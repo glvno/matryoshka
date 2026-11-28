@@ -4200,6 +4200,33 @@ showTempo();
 tempoBtn.onclick = () => tempo.set({ mode: tempo.global ? 'patch' : 'global' });
 meterSel.onchange = () => tempo.set({ meter: Number(meterSel.value) });
 
+// The editor's velocity to level (D-1460): FM-1 & MIDI > Velocity, Off (as made) or 5..100 %. Every patch with a Voicing gets
+// quieter the softer it is played, in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
+// own (GLO > PANEL 2/2 > VEL TO LEVEL) and no message carries one to the other.
+const VEL_LEVEL = 'matryoshka.vel-level';
+const velSel = $<HTMLSelectElement>('vel-level-sel');
+velSel.append(...Array.from({ length: 21 }, (_, k) => new Option(k ? `${k * 5} %` : 'Off', String(k * 5))));
+const velLevel = ((): number => {
+  try {
+    const v = Number(localStorage.getItem(VEL_LEVEL) ?? 0);
+    return Number.isInteger(v) && v >= 0 && v <= 100 && v % 5 === 0 ? v : 0;
+  } catch {
+    return 0;   // (storage blocked: off)
+  }
+})();
+velSel.value = String(velLevel);
+host.velLevel(velLevel);
+velSel.onchange = () => {
+  const v = Number(velSel.value);
+  try {
+    if (v) localStorage.setItem(VEL_LEVEL, String(v));
+    else localStorage.removeItem(VEL_LEVEL);
+  } catch {
+    /* storage blocked: the setting lasts until the page is reloaded */
+  }
+  host.velLevel(v);
+};
+
 // MIDI clock out: on, the ticked MIDI outputs get clock at Main's tempo and Start / Stop with Play, so several FM-1s play in
 // time with this page and each other. An output nobody ticked or unticked is ticked when it looks like an FM-1. The switch
 // and the ticks are remembered by this browser; switched on, the clock starts again with the page.
