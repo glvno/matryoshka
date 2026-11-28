@@ -543,6 +543,9 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       await fm1.quiet();
       expect(r.line).toBe('Consolidated 7 onto slot 20 · VERONA DRUM 1; slot 28 freed');
       expect([fm1.entries[6]?.slot, fm1.entries[6]?.devices.map((v) => v.name), fm1.slots[27].used]).toEqual([VERONA, ['WORKHORSE'], false]);
+      // (the entry names its preset's namespace, the instrument with its drawer: the FM-1 never takes a preset of the same
+      // name kept for the instrument alone, as the rig had, "workhorse")
+      expect(fm1.entries[6]?.devices[0].pstructure).toBe(parseInt(fm1.presets.find((p) => p.name === 'WORKHORSE')!.structure, 16));
       const wide = fm1.bins[VERONA]!;
       // (the slot without its new Drive is the slot as it was, its cables' order aside: every sound on it plays the same)
       expect(withSlotEffects(await read(narrow), await read(wide), (p) => link.encodeFor(p))?.off).toEqual(['Drive']);
