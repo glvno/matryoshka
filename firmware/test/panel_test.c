@@ -2006,6 +2006,10 @@ int main(void)
                 enc(3, 1);
             check("  a step a click, up to 100% and stays", cfg.vel_level == 100u && on_screen("100%") && eng_vel_level_get() == 65536
                   && setting_bar(MR_VEL_LEVEL, 70u) == 70u);
+            cfg_defaults();
+            check("  FACTORY RESET's defaults: VEL TO LEVEL OFF, the engine off", !cfg.vel_level && !eng_vel_level_get());
+            for (uint32_t k = 0; k < 25u; k++)
+                enc(3, 1);
             for (uint32_t k = 0; k < 25u; k++)
                 enc(3, -1);
             check("  and back to OFF, the engine off", !cfg.vel_level && on_screen("OFF") && !eng_vel_level_get());
