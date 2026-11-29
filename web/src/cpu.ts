@@ -95,7 +95,7 @@ export interface CpuTable {
   masterEq?: { firstUs: number; bandUs: number; survey: string };
   /** the velocity to level (GLO › PANEL 2/2 › VEL TO LEVEL, D-1460), a setting of the FM-1, not of a patch: us a block for a
    * poly patch it scales, and for each scaling of a part's module (engine.c vl_part, its leaving outputs) (scripts/cpu-costs.ts
-   * VEL_LEVEL). velLevelUse; cpuEstimate adds it while cpuSettings.velLevel is on */
+   * VEL_LEVEL). velLevelUse; cpuEstimate adds it unless the connected FM-1 reports it off (cpuSettings.velLevel) */
   velLevel?: { fixedUs: number; partUs: number; survey: string };
   /** the time per block the counted engine leaves out (the rest of the audio interrupt: key scan, USB poll), whatever the patch */
   fixedUs: number;
@@ -155,9 +155,14 @@ export const CPU_MARGIN = 0.01;
 export const masterEqUse = (bands: number, table: CpuTable = CPU): number =>
   bands > 0 && table.masterEq ? (table.masterEq.firstUs + (bands - 1) * table.masterEq.bandUs) / table.blockUs : 0;
 
-/** the FM-1 settings the estimate counts beyond the patch: velLevel, the velocity to level on (main.ts sets it from the
- * editor's FM-1 & MIDI › Velocity, D-1460) */
-export const cpuSettings = { velLevel: false };
+/** the FM-1 settings the estimate counts beyond the patch. velLevel: the FM-1's VEL TO LEVEL in % (0 off), or null when
+ * not known: then its cost is reserved, as if on (D-1461). The editor page sets it (main.ts readFm1Vel): what the
+ * connected FM-1 reports (DEVICE_SETTINGS' longer read), else null (no FM-1 connected, or its firmware cannot report it).
+ * The editor's own FM-1 & MIDI › Velocity plays only in the editor and does not count. Off as made: the scripts and
+ * tests estimate a patch alone, as the rig's surveys measured it */
+export const cpuSettings: { velLevel: number | null } = { velLevel: 0 };
+/** the velocity to level's cost counts: the FM-1 reports it on, or it is not known (D-1461) */
+export const velLevelCounted = (): boolean => cpuSettings.velLevel === null || cpuSettings.velLevel > 0;
 
 /** what the velocity to level (D-1460) adds to a patch's load at any amount, a fraction of the block. engine.c vl_build's
  * poly mode: the patch's time plus one vl_part a block for each part of each group module whose audio output a module
@@ -211,6 +216,8 @@ export interface CpuEstimate {
   splitGroups: number;
   /** on core 0, with the second core (cores 2) or without it (1) */
   us: number;
+  /** of it, the velocity to level's (D-1460): counted unless the connected FM-1 reports it off (velLevelCounted), else 0 */
+  velLevelUs: number;
   /** fraction of the block's time */
   use: number;
   /** per module, the costliest first */
@@ -471,10 +478,11 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
       parted = 1;
     }
   }
-  // the velocity to level while on (D-1460): all of it on core 0, as if no part were split (it cannot under-read)
-  const vl = cpuSettings.velLevel ? velLevelUse(source, table) * table.blockUs : 0;
+  // the velocity to level unless the FM-1 reports it off (D-1460, D-1461): all of it on core 0, as if no part were split
+  // (it cannot under-read)
+  const vl = velLevelCounted() ? velLevelUse(source, table) * table.blockUs : 0;
   const us = (cores === 2 && c ? oneCoreUs + c.idleUs - (c.splitEff * split) / table.cyclesPerUs : oneCoreUs) + vl;
-  return { cycles: counted, split, splitGroups: parted, oneCoreUs: oneCoreUs + vl, us, use: us / table.blockUs + CPU_MARGIN, modules };
+  return { cycles: counted, split, splitGroups: parted, oneCoreUs: oneCoreUs + vl, us, velLevelUs: vl, use: us / table.blockUs + CPU_MARGIN, modules };
 }
 
 /** what one card costs (#942): its share of the block's time (all its copies), and for a module or assembly inside a poly

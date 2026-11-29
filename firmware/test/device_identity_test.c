@@ -185,7 +185,7 @@ int main(void) {
     sl_clear_all(); /* physical serial is outside the erased settings */
     for(unsigned i=0;i<16;i++) assert(di_serial[i]==i+1);
     memcpy(flash,saved,sizeof flash); sl_scan();
-    uint8_t request[17]={ 'R','I','G' }, reply[34]; request[16]=40;
+    uint8_t request[17]={ 'R','I','G' }, reply[35]; request[16]=40;
     memcpy(saved,flash,sizeof flash); boot_safe=1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==6);
     assert(!memcmp(flash,saved,sizeof flash)); /* safe mode must never touch an unscanned bank */
@@ -197,6 +197,17 @@ int main(void) {
     cut=-1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==0 && !strcmp(di_name,"RIG") && di_level==40);
     assert(!sl_head(SL_SETTINGS,&h,1) && di_unpack((uint8_t*)h.name) && !strcmp(di_name,"RIG"));
+    {   /* D-1460: the one-byte read (1) adds VEL TO LEVEL after the 34 bytes and writes nothing; any other one byte is refused */
+        uint8_t more=1, other=2;
+        memcpy(saved,flash,sizeof flash); cfg.vel_level=35; reply[34]=0xEE;
+        assert(m1_device_settings(&more,1,reply)==35 && reply[0]==0 && !strcmp((char *)reply+1,"RIG") && reply[17]==40 && reply[34]==35);
+        assert(reply[18]==1 && reply[33]==16 && !memcmp(flash,saved,sizeof flash));
+        cfg.vel_level=0;
+        assert(m1_device_settings(&more,1,reply)==35 && reply[34]==0);
+        reply[34]=0xEE;
+        assert(m1_device_settings(&other,1,reply)==34 && reply[0]==1 && reply[34]==0xEE && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(request,0,reply)==34 && reply[0]==0 && reply[17]==40);
+    }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();
 }

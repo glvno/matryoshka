@@ -62,8 +62,8 @@ const MASTER_EQ = {
 /** The velocity to level (GLO › PANEL 2/2 › VEL TO LEVEL, D-1460): a setting of the FM-1 that scales a poly patch's parts
  * where they leave their group (engine.c vl_part, from the flash). Measured on the test rig at 100 % against OFF, the same
  * session, OFF / 100 % / OFF / 100 %, stopped and running (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four at 8
- * voices (4 modules leaving the group: 32 vl_parts a block) up to +142 us, Oracle V at 5 (1 module: 5) up to +36 us
- * stopped; fitted through both worst cases, so it reads at least either. */
+ * voices (4 modules leaving the group: 32 vl_parts a block; since #1427 its velocity VCA is the one: 8) up to +142 us,
+ * Oracle V at 5 (1 module: 5) up to +36 us stopped; fitted through both worst cases, so it reads at least either. */
 const VEL_LEVEL = {
   fixedUs: 17,
   partUs: 4,

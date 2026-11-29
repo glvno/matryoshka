@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The global velocity to level (D-1460, Engine.velLevel; engine.c vl_*): off it changes nothing, on it scales a poly patch's
-// parts where they leave their group and a mono-only patch's Output, never a patch without a Voicing.
-import { describe, expect, it } from 'vitest';
+// parts where they leave their group and a mono-only patch's Output, never a patch without a Voicing. The CPU estimate
+// counts the connected FM-1's setting and reserves it when not known (D-1461).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAssembly } from './assembly';
-import { CPU, cpuEstimate, cpuSettings, velLevelUse } from './cpu';
+import { CPU, cpuEstimate, cpuSettings, velLevelCounted, velLevelUse } from './cpu';
+import { DeviceLink } from './device';
+import { fakeAccess, fakeFm1, type FakeFm1 } from './test-fm1s';
 import { Engine } from './engine';
 import './factory-presets';
 import { PRESETS, make } from './presets';
@@ -93,16 +96,71 @@ describe('velocity to level (D-1460)', () => {
     };
     // every factory patch: a cost exactly where the engine scales (poly or mono-only), none where it does not
     for (const [name, mk] of Object.entries(PRESETS)) expect(velLevelUse(mk()) > 0, name).toBe(mode(mk()) !== 0);
-    expect(use('Algo Four', 8)).toBe(vl.fixedUs + 32 * vl.partUs);   // (4 modules leaving the group, 8 parts)
-    expect(use('Algo Four', 8)).toBeGreaterThanOrEqual(0.049 * CPU.blockUs);   // the rig's worst: +4.9 points
+    // the fit reads at least the rig's worst of each measured patch: Algo Four at 8 voices as measured (before #1427 its 4
+    // operators left the group: 32 vl_parts) +4.9 points, Oracle V at 5 (5 vl_parts) +1.2 stopped
+    expect(vl.fixedUs + 32 * vl.partUs).toBeGreaterThanOrEqual(0.049 * CPU.blockUs);
+    expect(vl.fixedUs + 5 * vl.partUs).toBeGreaterThanOrEqual(0.012 * CPU.blockUs);
+    expect(use('Algo Four', 8)).toBe(vl.fixedUs + 8 * vl.partUs);   // (since #1427 one VCA leaves the group, 8 parts)
     expect(use('Oracle V', 5)).toBe(vl.fixedUs + 5 * vl.partUs);
-    expect(use('Oracle V', 5)).toBeGreaterThanOrEqual(0.012 * CPU.blockUs);    // +1.2 points stopped
-    const p = PRESETS['Algo Four'](), off = cpuEstimate(p).use;
-    cpuSettings.velLevel = true;
+    const p = PRESETS['Algo Four'](), off = cpuEstimate(p);
+    expect(off.velLevelUs).toBe(0);   // (off as made: a patch alone, as the surveys measured it)
+    cpuSettings.velLevel = 100;
     try {
-      expect(cpuEstimate(p).use).toBeCloseTo(off + velLevelUse(p), 9);
+      expect(cpuEstimate(p).use).toBeCloseTo(off.use + velLevelUse(p), 9);
+      expect(cpuEstimate(p).velLevelUs).toBeCloseTo(velLevelUse(p) * CPU.blockUs, 9);
     } finally {
-      cpuSettings.velLevel = false;
+      cpuSettings.velLevel = 0;
     }
+  });
+});
+
+describe("the CPU estimate takes the connected FM-1's VEL TO LEVEL (D-1461)", () => {
+  const g = globalThis as unknown as { navigator: { requestMIDIAccess?: unknown } };
+  let saved: unknown;
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    vi.stubGlobal('window', globalThis);
+    saved = g.navigator.requestMIDIAccess;
+  });
+  afterEach(() => {
+    g.navigator.requestMIDIAccess = saved;
+    vi.unstubAllGlobals();
+    cpuSettings.velLevel = 0;
+  });
+  /** what main.ts readFm1Vel gives the estimate with this FM-1 connected (null: none): its VEL TO LEVEL, else null */
+  const reported = async (fm1: FakeFm1 | null): Promise<number | null> => {
+    if (!fm1) return null;
+    g.navigator.requestMIDIAccess = async () => fakeAccess(fm1);
+    const link = new DeviceLink();
+    await link.connect({});
+    return link.deviceVelLevel();
+  };
+  it('counts it while the FM-1 reports it on, leaves it out while off, and reserves it with no FM-1 or older firmware', async () => {
+    const p = PRESETS['Algo Four']();
+    for (const m of p.modules) if (m.type === 'alloc') m.params.voices = 8;
+    const alone = cpuEstimate(p).use, cost = velLevelUse(p);
+    expect(cost).toBeGreaterThan(0.015);
+    const cases: [string, FakeFm1 | null, number | null, number][] = [
+      ['FM-1 at 35 %', fakeFm1('a', { velLevel: 35 }), 35, cost],
+      ['FM-1 at 100 %', fakeFm1('b', { velLevel: 100 }), 100, cost],   // (the cost is the same at any amount)
+      ['FM-1 off', fakeFm1('c', { velLevel: 0 }), 0, 0],
+      ['firmware from before the longer read', fakeFm1('d'), null, cost],
+      ['firmware without DEVICE_SETTINGS', fakeFm1('e', { features: 128 }), null, cost],
+      ['no FM-1', null, null, cost],
+    ];
+    for (const [what, fm1, says, adds] of cases) {
+      const v = await reported(fm1);
+      expect(v, what).toBe(says);
+      cpuSettings.velLevel = v;
+      expect(velLevelCounted(), what).toBe(adds > 0);
+      expect(cpuEstimate(p).use, what).toBeCloseTo(alone + adds, 9);
+    }
+  });
+  it('a patch it does not scale (the 808 Kit) costs nothing, reserved or not', () => {
+    const p = PRESETS['808 Kit']();
+    const alone = cpuEstimate(p).use;
+    cpuSettings.velLevel = null;
+    expect(cpuEstimate(p).use).toBe(alone);
+    expect(cpuEstimate(p).velLevelUs).toBe(0);
   });
 });
