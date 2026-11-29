@@ -69,10 +69,7 @@ FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # P33 helpers that read the reset reason do). Only this file's functions: the compiler-rt helpers are not renamed.
 # Calls and tail calls between the flash and NOINIT are the 4-byte forms, within their +-4 MiB reach
 # (tools/emu/src/isa_tests.rs). ENG_RAMCODE=0 leaves everything in the flash. A benchmark build (M1_BENCH=1) defaults to
-# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there. Beyond the profile: vl_part (the
-# velocity to level, D-1460), called once per leaving output's module and part every block with the setting on; from the
-# flash its lines came back each call (Algo Four 8 voices +4 points on the rig), and batt_mark_sync (the UI loop's, never
-# the audio interrupt's) went back to the flash to make room.
+# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
     "toast_wanted", "bt_c1_job", "usb_retry", "eng_find", "eng_transport_running", "eng_steps_module", "eng_steps_take",
@@ -80,7 +77,7 @@ FAST_TEXT = (
     "unit_of", "fm1_adc_read", "uac_tap", "host_poll", "keys_report", "uac_render_start", "ctl_rate", "div64_lu",
     "fm1_timer2_irq", "ctl_ramp16", "value_of", "fm1_alnk0_irq", "eng_lane_run", "eng_section_at", "reverb_kernel",
     "group_cables", "fm1__sr_bits", "eng_records_end", "sch_lane", "eng_steps_rec", "eng_click_mix", "eng_rec_size",
-    "ana_init", "eng_udivmod64", "ctl_ramp30", "lcd_blit", "vl_part",
+    "ana_init", "eng_udivmod64", "batt_mark_sync", "ctl_ramp30", "lcd_blit",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
