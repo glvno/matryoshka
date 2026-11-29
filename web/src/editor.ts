@@ -15,7 +15,7 @@ import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-butto
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
 import { buttonEditor } from './button-editor';
 import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
-import { showToast, showUndo } from './toast';
+import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
 import { popMenu, type MenuItem } from './menu';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
@@ -33,7 +33,8 @@ import { outputRange } from './ranges';
 import { picker } from './picker';
 import { selector } from './selector';
 import type { OriginUpdate } from './pattern-origin';
-import { ALLOC, deviceView, copiesOf, makeRoom, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
+import { ALLOC, allocatorOf, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
+import { makeVoices, voicesOffers, type VoicesResult } from './auto-voices';
 import { trackDrumRows } from './drum-rows';
 import { dragControl } from './deck';
 import { isPin, PinsInUse, removeRoute } from './parameter-routing';
@@ -89,7 +90,7 @@ import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
 import { effectAmount, planTab, TAB_FOOT, TAB_HEAD, TAB_W } from './fx-tab';
 import type { FxMeterSpec } from './fx-meter';
-import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, insertEffect, moveEffect, outputDrawer, ownerOf, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
+import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, fixPassThrough, insertEffect, moveEffect, outputDrawer, ownerOf, passThroughAction, passThroughProblem, passThroughText, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
 import { PRESET_VALUES_MAX } from './protocol';
 import { armable, armDrawing, armedWith, deviceOfModule, keepArmed, keysTargets, noKeysReach, type DeviceKey } from './arm';
 import { PianoRoll } from './roll';
@@ -834,6 +835,82 @@ export class Editor {
     }
   }
 
+  // ---- voices outside assemblies (auto-voices.ts, D-1270)
+
+  /**
+   * A change that makes cables (a drag or a click between jacks, Quick patch): a new cable from a Voicing that lands on a
+   * top-level module makes what it plays per voice (auto-voices.ts makeVoices), in the same undo step, and a notice says
+   * so with Undo.
+   */
+  cabling(fn: () => unknown): boolean {
+    let said: VoicesResult[] = [];
+    const ok = this.change(() => {
+      const had = new Set(this.patch.cables);
+      fn();
+      const from = new Map<ModuleInst, number[]>();
+      for (const c of this.patch.cables) {
+        if (had.has(c) || assemblyOf(this.patch, c.to.module)) continue;
+        const v = this.patch.modules.find((m) => m.id === c.from.module && m.type === ALLOC);
+        if (v) from.set(v, [...(from.get(v) ?? []), c.to.module]);
+      }
+      said = [...from].map(([v, ids]) => makeVoices(this.patch, DEFS, v, ids)).filter((r): r is VoicesResult => !!r);
+      for (const r of said) if (r.kind !== 'limit') this.keepOnCanvas(r.asm);
+    });
+    if (ok && said.length) this.voicesMade(said);
+    return ok;
+  }
+
+  /** the offer when a patch opens with a Voicing that feeds plain modules (main.ts loadNamed): its text and what accepting
+   *  does (one undo step); null: none. Nothing changes until it is accepted */
+  voicesOffer(): { text: string; run: () => void } | null {
+    const offers = voicesOffers(this.patch);
+    const n = offers.reduce((s, o) => s + o.modules.length, 0);
+    if (!n) return null;
+    const ids = offers.map((o) => o.voicing.id);
+    return {
+      text: `Make these ${n} module${n === 1 ? '' : 's'} polyphonic? A Voicing feeds them; each voice costs CPU.`,
+      run: () => {
+        let said: VoicesResult[] = [];
+        if (this.change(() => {
+          said = ids.flatMap((id) => {
+            const v = this.patch.modules.find((m) => m.id === id && m.type === ALLOC);
+            const r = v && makeVoices(this.patch, DEFS, v);
+            return r ? [r] : [];
+          });
+          for (const r of said) if (r.kind !== 'limit') this.keepOnCanvas(r.asm);
+        }) && said.length) this.voicesMade(said);
+      },
+    };
+  }
+
+  /** after makeVoices: what each voices frame covers is pushed aside, as when a frame is expanded (#206; its members stay
+   *  where they are), and one notice says what happened, with Undo when it is the last undo step (a Quick patch chain is one
+   *  step when it ends) */
+  private voicesMade(results: VoicesResult[]): void {
+    const frames = results.flatMap((r) => (r.kind === 'limit' ? [] : [r.asm.id]));
+    for (const id of frames) this.expandedOnce.add(id);
+    this.settleOpened(frames, []);
+    const p = this.patch;
+    const names = (ids: number[]): string => ids.map((id) => {
+      const m = p.modules.find((x) => x.id === id);
+      return m ? moduleTitle(m, DEFS[m.type].label) : '';
+    }).join(', ');
+    const text = results.map((r) => {
+      if (r.kind === 'limit') return `${names(r.modules)} stay one voice: the FM-1 plays at most ${MAX_POLY} poly groups, and this patch has ${MAX_POLY}.`;
+      const voices = allocatorOf(p, r.asm)?.params.voices ?? 1;
+      const left = r.left.map((l) => ` ${names([l.module])} stays out: ${l.why}.`).join('');
+      return (r.kind === 'made'
+        ? `${names(r.modules)} play ${voices} voices now: the "${r.asm.label}" frame around them is a poly assembly. Drag a card in or out to change what plays per voice; poly off goes back to one voice.`
+        : `${names(r.modules)} joined "${r.asm.label}": per voice too.`) + left;
+    }).join(' ');
+    if (!results.some((r) => r.kind !== 'limit') || this.chain !== null) return showToast(text, 10000);
+    const step = this.history[this.history.length - 1];
+    showUndo(text, () => {
+      if (this.history[this.history.length - 1] === step) this.undo();
+      else this.ev.onError('Other changes came after the voices were made: undo them first with Undo');
+    });
+  }
+
   // ---- undo
   // Snapshots of the patch. A structural change (`change`) is one step; an edit by a control (a slider drag, a switch, a
   // card drag, a run of arrow keys) is a gesture: `touch` before its first change keeps the patch as it was, and the
@@ -991,6 +1068,8 @@ export class Editor {
    */
   private change(fn: () => unknown): boolean {
     const before = this.mark();
+    const inDrawers = (): AssemblyInst[] => drawers(this.patch).flatMap((d) => effectsOf(this.patch, d));
+    const had = new Set(inDrawers().map((e) => e.id));
     try {
       fn();
     } catch (e) {
@@ -1005,7 +1084,28 @@ export class Editor {
     if (!this.commit(before)) return false;
     this.rebuild();
     this.ev.onStructure(this.patch);
+    // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
+    for (const e of inDrawers()) {
+      const why = had.has(e.id) ? null : passThroughProblem(this.patch, e);
+      if (why) {
+        showAction(passThroughText(why), passThroughAction(this.patch, e)!, () => this.fixPassThrough(e.id), 12000);
+        break;
+      }
+    }
     return true;
+  }
+
+  /** an effect made to pass its input when switched off (fx-drawer.ts fixPassThrough: its Maths swapped for
+   *  Attenuverters, or the pass-through Mixer): one undo step */
+  private fixPassThrough(id: number): void {
+    const a = assemblyById(this.patch, id);
+    if (a) this.change(() => fixPassThrough(this.patch, a));
+  }
+
+  /** the ⋯ item that makes an effect pass its input when switched off, while it would go silent (D-1443) */
+  private passFixItems(a: AssemblyInst): MenuItem[] {
+    const fix = passThroughAction(this.patch, a);
+    return fix ? [{ text: fix, run: () => this.fixPassThrough(a.id) }] : [];
   }
 
   private key(id: number, port: string, dir: 'out' | 'in'): string {
@@ -4048,6 +4148,7 @@ export class Editor {
       { text: 'Save to library', rule: true, run: () => this.saveAssembly(a) },
       ...(parentOf(this.patch, a.id) || a.chain || effectKind(a.name) || childrenOf(this.patch, a).some((c) => c.drawer) ? []
         : [{ text: a.fxMode ? `Use as an effect: ${CHAIN_MODE_LABELS[a.fxMode]}…` : 'Use as an effect…', run: () => this.effectModeMenu(a, at) }]),
+      ...(!parentOf(this.patch, a.id) && !childrenOf(this.patch, a).some((c) => c.drawer) && typeof effectModes(this.patch, a) !== 'string' ? this.passFixItems(a) : []),
       ...(parentOf(this.patch, a.id) ? [] : this.presetItems(a)),
       { text: 'Ungroup', run: () => this.change(() => ungroup(this.patch, a.id)) },
       { text: 'Delete with its modules', danger: true, rule: true, run: () => this.change(() => deleteAssembly(this.patch, a.id)) },
@@ -6160,6 +6261,12 @@ export class Editor {
         tag.title = 'A drawer Reverb from before 1.27: the dry stays at full level and Mix adds the wet. A new drawer Reverb crossfades dry and wet, as on the canvas.';
         title.append(tag);
       }
+      // one that would go silent when switched off (D-1443): said on its card, a click adds the fix
+      const nothru = inDrawer && passThroughProblem(this.patch, a);
+      if (nothru) {
+        const tag = this.button('silent when off', `${passThroughText(nothru)}. Click: ${passThroughAction(this.patch, a)} (it sounds the same on, and passes the dry when off).`, () => this.fixPassThrough(a.id), 'fx-classic fx-nothru');
+        title.append(tag);
+      }
       const lead: HTMLElement[] = [];
       if (inDrawer) {
         const grip = document.createElement('span');
@@ -6513,7 +6620,12 @@ export class Editor {
       const amount = it.effect && it.mark !== 'gone' ? effectAmount(this.patch, it.effect) : null;
       if (it.effect && it.mark !== 'gone') row.dataset.asm = String(it.effect.id);
       row.style.setProperty('--p', String(amount ?? 0));
+      const nothru = !marks && it.effect ? passThroughProblem(this.patch, it.effect) : null;
       if (it.says) row.title = `${it.name}: ${it.says}`;
+      else if (nothru) {
+        row.title = `${it.name}: ${passThroughText(nothru)}. Its card's ⋯ menu: ${passThroughAction(this.patch, it.effect!)}`;
+        row.classList.add('nothru');
+      }
       const sw = it.effect && !preview && it.mark !== 'gone'
         ? this.button('⏻', `${it.name} on / off (bypass)`, () => this.switchAssembly(it.effect!), 'pw')
         : document.createElement('span');
@@ -7162,6 +7274,7 @@ export class Editor {
       { text: 'Rename', key: 'dbl-click', run: () => this.rename(a) },
       { text: 'Take out onto the canvas', run: () => this.takeOutEffect(d, a) },
       { text: 'Save to library', rule: true, run: () => this.saveAssembly(a) },
+      ...this.passFixItems(a),
       ...this.presetItems(a),
       { text: 'Remove', danger: true, rule: true, run: () => this.change(() => removeEffect(this.patch, a.id)) },
     ], at);
@@ -9534,7 +9647,7 @@ export class Editor {
     const [out, input] = a.dataset.dir === 'out' ? [a, b] : [b, a];
     const sources: Endpoint[] = [{ module: Number(out.dataset.mod), port: out.dataset.port! },
       ...(out.dataset.also ? JSON.parse(out.dataset.also) as Target[] : [])];
-    this.change(() => {
+    this.cabling(() => {
       // a chain jack of an FX drawer is wired by the drawer: refused with the reason (fx-drawer.ts chainCableProblem)
       const refuse = (from: Endpoint, to?: Endpoint): void => {
         const why = to ? chainCableProblem(this.patch, from, to) : chainJackProblem(this.patch, from, 'out');
