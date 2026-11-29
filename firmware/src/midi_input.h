@@ -25,6 +25,8 @@ static void mpe_zone(uint32_t members)          /* the zone (cfg.mpe, RPN 6): ev
     eng_mpe(members);
     RING_PUBLISH();
     mpe_members = mpe_zone_n = (uint8_t)(members > 15u ? 15u : members);
+    if (page == PAGE_MENU && !ui_dirty)         /* the MPE row shows the zone (an RPN 6 changes it from outside the menu) */
+        ui_dirty = 1;
 }
 /* CC 101 / 100 / 6 on channel chn with MPE on: 1 when an RPN this zone takes used it (the data entry) */
 static int mpe_rpn_cc(uint32_t chn, uint32_t n, uint32_t v)
