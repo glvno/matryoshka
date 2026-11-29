@@ -710,20 +710,19 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
   it('Send: each sound saved by 1.30.1 goes in as a preset on its factory slot; the 11 take the new key order, and the line says so', async () => {
     const all = rekeyed();
     expect(all.map(factoryOf)).toEqual(['Monolith D', 'Oracle V', 'Silver Box', 'Hera 6', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101']);
-    // (but Silver Box: 1.31 moved its accent threshold, a setting no card row holds, #1397, so that sound is stored; and
-    // Algo Four's engine gained its velocity row in 1.31, which the sound takes too)
-    const stays = (s: PaletteSound): boolean => factoryOf(s) === 'Silver Box';
+    // (Algo Four's engine gained its velocity row in 1.31, and Silver Box's accent threshold moved, a setting no card row
+    // holds (#1397): each sound takes that too, the line says so)
     const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
+    const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
     for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
       const { fm1, palette, said } = await reset();
       expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
       await fm1.quiet();
-      expect(sentCmds(fm1).includes(CMD.slot)).toBe(part.some(stays));
-      expect(fm1.entries.slice(0, part.length).map((e) => e?.slot)).toEqual(part.map((s) => (stays(s) ? NAMES.length : NAMES.indexOf(factoryOf(s)))));
+      expect(sentCmds(fm1)).not.toContain(CMD.slot);
+      expect(fm1.entries.slice(0, part.length).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
       for (const [i, s] of part.entries()) {
-        const at = `"${s.name}" is palette ${i + 1}`;
-        const on = `${at}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))} with preset ${s.name} (`;
-        expect(said.at(-1)).toContain(stays(s) ? `${at} (stored as a new patch in slot ${NAMES.length + 1}, as it changes settings no device preset holds: Silver Box › Logic thresh` : all.includes(s) ? `${on}takes ${also[factoryOf(s)] ?? ''}${factoryOf(s)}'s ${KEYS}` : on);
+        const on = `"${s.name}" is palette ${i + 1}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))} with preset ${s.name} (`;
+        expect(said.at(-1)).toContain(all.includes(s) ? `${on}takes ${also[factoryOf(s)] ?? ''}${factoryOf(s)}'s ${KEYS}${after[factoryOf(s)] ?? ''}` : on);
       }
       if (part.every((s) => !all.includes(s))) expect(said.at(-1)).not.toContain('takes');
     }
@@ -731,6 +730,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
 
   it('Consolidate: each stored whole as 1.30.0 sent it folds onto its factory slot, its row saying it takes the new key order', async () => {
     const part = rekeyed().slice(0, 8);
+    const s0 = (pos: number): PaletteSound => part[pos];
     const r = await reset();
     part.forEach((s, pos) => {
       const slot = NAMES.length + pos, name = deviceName(s.name), bin = r.link.encodeFor(s.patch);
@@ -741,9 +741,8 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     const plan = await r.palette.planConsolidate();
     if (typeof plan === 'string') throw new Error(plan);
     expect(plan.skipped).toEqual([]);
-    // (Silver Box, its 1.31 accent threshold no preset holds, offered as Fold anyway)
-    const adopts = (s: PaletteSound): string[] | undefined => (factoryOf(s) === 'Silver Box' ? ['Silver Box › Logic thresh 0.90 → 0.79'] : undefined);
-    expect(plan.items.map(({ step }) => [step.to.slot, step.adopts, step.takes?.at(-1)])).toEqual(part.map((s) => [NAMES.indexOf(factoryOf(s)), adopts(s), `${factoryOf(s)}'s ${KEYS}`]));
+    expect(plan.items.map(({ step }) => [step.to.slot, step.adopts, step.takes?.includes(`${factoryOf(s0(step.pos))}'s ${KEYS}`)])).toEqual(part.map((s) => [NAMES.indexOf(factoryOf(s)), undefined, true]));
+    expect(plan.items.find(({ step }) => step.pos === 2)?.step.takes?.at(-1)).toBe('Silver Box\'s new accent threshold: from velocity 101');
     await r.palette.consolidate(plan.items);
     await r.fm1.quiet();
     expect(r.fm1.entries.slice(0, 8).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
@@ -759,6 +758,11 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     mine.cables = mine.cables.filter((c) => !(c.to.module === arp.id && c.to.port === 'keys') && !out.includes(c));
     for (const c of out) mine.cables.push({ from: { module: steps.id, port: 'keys' }, to: c.to });
     expect(upgradeToSlot(mine, FM1_PRESETS['Wanderer']())).toBeNull();
+    // (a Silver Box whose accent threshold is the user's own, neither the factory's old value nor its new one: kept)
+    const box = structuredClone(rekeyed().find((s) => factoryOf(s) === 'Silver Box')!.patch);
+    box.modules.find((m) => m.type === 'logic')!.params.thresh = 0.5;
+    const up = upgradeToSlot(box, FM1_PRESETS['Silver Box']())!;
+    expect([up.takes, up.patch.modules.find((m) => m.type === 'logic')!.params.thresh]).toEqual([[`Silver Box's ${KEYS}`], 0.5]);
     const { fm1, palette } = await reset();
     expect(await palette.send([{ name: 'My Wanderer', patch: mine, presets: [] }], { id: 'u', name: 'Mine' })).toBe(true);
     await fm1.quiet();

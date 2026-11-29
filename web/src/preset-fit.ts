@@ -343,6 +343,12 @@ export const KEY_ORDER_REVISIONS: readonly { since: string; engines: readonly st
     says: 'new key order: Harmonizer before Steps',
   },
 ];
+/** the factory's revisions of a setting no card row holds, the lineage of a value no preset can carry (D-1227): from
+ *  `since`, the factory patch whose engine (its definition's name) is `engine` sets parameter `param` of its `type`
+ *  module to `now` where it had `was`. 1.31: Silver Box's accent from velocity 101 (#1397, the Logic's threshold) */
+export const VALUE_REVISIONS: readonly { since: string; engine: string; type: string; param: string; was: number; now: number; says: string }[] = [
+  { since: '1.31.0', engine: 'Silver Box', type: 'logic', param: 'thresh', was: 0.9, now: 0.79, says: 'new accent threshold: from velocity 101' },
+];
 /** the module types a keys-path revision rewires among */
 const KEY_CHAIN = new Set(KEY_ORDER_REVISIONS.flatMap((r) => r.now));
 /** a keys cable between two modules of KEY_CHAIN */
@@ -485,7 +491,22 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
     }
     if (!rekeyed) return null;
   }
-  if (!changed.length && !rekeyed) return null;
+  // (a setting no card row holds that the factory revised, VALUE_REVISIONS: the sound has the earlier value, the slot the
+  // new one; Q16 in a binary read back, so near is enough)
+  const near = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 1e-4;
+  const revalued: { id: number; param: string; now: number; says: string }[] = [];
+  const pairedAsms = new Set(asms.values());
+  for (const r of VALUE_REVISIONS) {
+    const engine = slot.assemblies?.find((a) => pairedAsms.has(a.id) && a.name === r.engine);
+    if (!engine) continue;
+    const inside = new Set(deviceModules(slot, engine));
+    for (const [sid, tid] of mods) {
+      const s = sound.modules.find((m) => m.id === sid), t = slot.modules.find((m) => m.id === tid);
+      if (s?.type === r.type && t && inside.has(tid) && near(s.params[r.param], r.was) && near(t.params[r.param], r.now))
+        revalued.push({ id: tid, param: r.param, now: t.params[r.param], says: `${engine.label || engine.name}'s ${r.says}` });
+    }
+  }
+  if (!changed.length && !rekeyed && !revalued.length) return null;
   // (the slot's patch with the sound's settings on the modules it had, in the slot's places)
   const out = structuredClone(slot);
   const ref = (key: string): string => {
@@ -517,13 +538,14 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
   }
   if (sound.midiLearn?.length) out.midiLearn = sound.midiLearn.map((x) => ({ ...x, module: mods.get(x.module) ?? x.module }));
   else delete out.midiLearn;
+  for (const v of revalued) out.modules.find((m) => m.id === v.id)!.params[v.param] = v.now;
   out.name = sound.name;
   const takes = changed.map(([, b]) => {
     const fresh = b.params.filter((r) => !paired.has(r.module) && added.has(r.module) && !EDITOR_ONLY.has(typeOf(slot, r.module) ?? '')).map((r) => r.label || r.param);
     const label = b.label || b.name;
     return fresh.length ? `${label}'s new ${fresh.join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
   });
-  return { patch: out, takes: rekeyed ? [...takes, rekeyed] : takes };
+  return { patch: out, takes: [...takes, ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
 }
 
 /** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, each of its
