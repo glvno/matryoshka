@@ -1672,7 +1672,7 @@ static void vl_build(void)
         vl_mode = VL_POLY;
 }
 /* part v of module m (a group's, one of vl_m) just rendered n frames: its outputs that leave the group, by its part's gain.
- * Not cold: with the setting on it runs for each such module and part every block (tools/build.py FAST_TEXT) */
+ * Not cold: with the setting on it runs for each such module and part every block (NOINIT has no room for it, FAST_TEXT) */
 static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n)
 {
     const node_t *nd = &E.node[m];
