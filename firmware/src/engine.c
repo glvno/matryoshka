@@ -1621,6 +1621,7 @@ static int32_t vl_pa;                    /* this block's amount for vl_part (ren
 static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
 static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
 static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so render_item calls vl_part for those only */
 #define VL_POLY 1u
 #define VL_MONO 2u
 void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
@@ -1631,6 +1632,8 @@ static void vl_build(void)
     uint32_t i, c, k, poly = 0;
     vl_mode = vl_n = 0;
     vl_g = ENG_ONE;
+    for (i = 0; i < sizeof vl_mod; i++)
+        vl_mod[i] = 0;
     for (i = 0; i < E.nmod; i++)
         if (E.node[i].grp) {
             vl_mode = VL_MONO;
@@ -1663,11 +1666,14 @@ static void vl_build(void)
                 break;
         }
     }
+    for (k = 0; k < vl_n; k++)
+        vl_mod[vl_m[k] >> 3] |= (uint8_t)(1u << (vl_m[k] & 7u));
     if (vl_n)
         vl_mode = VL_POLY;
 }
-/* part v of module m (a group's) just rendered n frames: its outputs that leave the group, by its part's gain */
-ENG_RARE void vl_part(uint32_t m, uint32_t v, uint32_t n)
+/* part v of module m (a group's, one of vl_m) just rendered n frames: its outputs that leave the group, by its part's gain.
+ * Not cold: with the setting on it runs for each such module and part every block (tools/build.py FAST_TEXT) */
+static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n)
 {
     const node_t *nd = &E.node[m];
     const int32_t g = ENG_ONE - mul16(vl_pa, ENG_ONE - E.pv[E.grp[nd->grp].pv0 + v].vel);
@@ -13483,7 +13489,7 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
         for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
     } else
         process(nd, it, n);
-    if (ENG_RARELY(vl_pa) && nd->grp)            /* the velocity to level (D-1460): the part's outputs that leave its group */
+    if (ENG_RARELY(vl_pa) && (vl_mod[m >> 3] >> (m & 7u) & 1u))   /* the velocity to level (D-1460): the part's outputs that leave its group */
         vl_part(m, v, n);
     ENG_PROF(3, m, v);
     ENG_ITEM_END(nd, it, t0);
