@@ -88,16 +88,16 @@ const RIG = {
   engines: {
     '8 Lire': 0.57, '808 kit': 0.89, '909 kit': 0.68, 'Algo Four': 0.49, 'Briefcase 3': 0.68,
     'Canvas': 0.76, 'Cassia 1': 0.5, 'Elvira 2': 0.83, 'Expander S': 0.57,
-    'Hera 4': 0.5, 'Io 4': 0.42, 'Meridian 8': 0.77, 'Monolith D': 0.84,
+    'Hera 4': 0.5, 'Io 4': 0.42, 'Meridian 8': 0.77, 'Monolith D': 0.85,
     'Oracle V': 0.6, 'Perun 4': 0.72, 'Sallen 20': 1, 'Scrounge': 0.83, 'Shush 101': 1.1,
     'Silver Box': 1, 'Spokes 6': 0.74, 'Vernon 100': 0.64, 'Verona Drum 1': 0.76,
     'Wanderer': 1.11, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
     'supersaw stack': 0.88,
   } as Record<string, number>,
   voices: { 'Algo Four': 0.49, 'Cassia 1': 0.5, 'Expander S': 0.57, 'Hera 4': 0.5, 'Io 4': 0.42, 'Oracle V': 0.6 } as Record<string, number>,
-  blockUs: { 'Algo Four': 187, 'Cassia 1': 320, 'Expander S': 277, 'Hera 4': 330, 'Io 4': 478, 'Oracle V': 284 } as Record<string, number>,
+  blockUs: { 'Algo Four': 192, 'Cassia 1': 320, 'Expander S': 277, 'Hera 4': 337, 'Io 4': 478, 'Oracle V': 284 } as Record<string, number>,
   fx: 0.53,
-  survey: 'docs/measurements/cpu-survey-2026-11-29-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json and their -run.json (#1434, the 1.31 candidate, on main at bdae1314, firmware CI run 46240542445: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on)',
+  survey: 'docs/measurements/cpu-survey-2026-11-29-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -final-recheck.json and their -run.json (#1434, the 1.31 candidate, on main at bdae1314, firmware CI run 46240542445: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the 11 closest and highest again on CI run 46243552037, the same code with the refit\'s DEF_TCOST)',
 };
 const BLOCKS = 24;
 const SKIP = 3; // blocks before the maximum is taken for a module kit (the first notes, envelopes starting)

@@ -21,7 +21,7 @@
    "Hera 4": 0.5,
    "Io 4": 0.42,
    "Meridian 8": 0.77,
-   "Monolith D": 0.84,
+   "Monolith D": 0.85,
    "Oracle V": 0.6,
    "Perun 4": 0.72,
    "Sallen 20": 1,
@@ -46,15 +46,15 @@
    "Oracle V": 0.6
   },
   "blockUs": {
-   "Algo Four": 187,
+   "Algo Four": 192,
    "Cassia 1": 320,
    "Expander S": 277,
-   "Hera 4": 330,
+   "Hera 4": 337,
    "Io 4": 478,
    "Oracle V": 284
   },
   "fx": 0.53,
-  "survey": "docs/measurements/cpu-survey-2026-11-29-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json and their -run.json (#1434, the 1.31 candidate, on main at bdae1314, firmware CI run 46240542445: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on)"
+  "survey": "docs/measurements/cpu-survey-2026-11-29-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -final-recheck.json and their -run.json (#1434, the 1.31 candidate, on main at bdae1314, firmware CI run 46240542445: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the 11 closest and highest again on CI run 46243552037, the same code with the refit's DEF_TCOST)"
  },
  "masterEq": {
   "firstUs": 105,
