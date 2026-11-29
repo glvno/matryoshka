@@ -16,7 +16,7 @@ import { assemblyOf, chainHelpers, rackOf } from './assembly';
 import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM } from './protocol';
 import { applyImport, backupFile, backupKeys, collectKeys, importSummary, receiveMigration } from './migrate';
 import { moveOffer, onPagesDev } from './move-offer';
-import { cardCosts, cardCostTitle, CPU, CPU_WARN } from './cpu';
+import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings } from './cpu';
 import { closeFloat, openFloat, setupPopoverPositioning } from './popover';
 import { AudioHost } from './audio';
 import type { HostMsg } from './worklet';
@@ -4216,6 +4216,8 @@ const velLevel = ((): number => {
 })();
 velSel.value = String(velLevel);
 host.velLevel(velLevel);
+cpuSettings.velLevel = velLevel > 0;   // (the CPU estimate counts its cost while on: cpu.ts velLevelUse)
+if (velLevel) showBudget();
 velSel.onchange = () => {
   const v = Number(velSel.value);
   try {
@@ -4225,6 +4227,8 @@ velSel.onchange = () => {
     /* storage blocked: the setting lasts until the page is reloaded */
   }
   host.velLevel(v);
+  cpuSettings.velLevel = v > 0;
+  showBudget();
 };
 
 // MIDI clock out: on, the ticked MIDI outputs get clock at Main's tempo and Start / Stop with Play, so several FM-1s play in

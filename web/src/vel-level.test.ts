@@ -3,6 +3,7 @@
 // parts where they leave their group and a mono-only patch's Output, never a patch without a Voicing.
 import { describe, expect, it } from 'vitest';
 import { makeAssembly } from './assembly';
+import { CPU, cpuEstimate, cpuSettings, velLevelUse } from './cpu';
 import { Engine } from './engine';
 import './factory-presets';
 import { PRESETS, make } from './presets';
@@ -82,5 +83,26 @@ describe('velocity to level (D-1460)', () => {
     expect(rms(render(many(16), 0.3, 1))).toBeLessThan(rms(render(many(16), 0.3)));
     expect(mode(many(17))).toBe(0);
     expect(render(many(17), 0.3, 1)).toEqual(render(many(17), 0.3));
+  });
+
+  it('the CPU estimate counts it while on, at least what the rig measured (docs/measurements/2026-11-28-rig-vel-level.md)', () => {
+    const vl = CPU.velLevel!, use = (name: string, voices?: number): number => {
+      const p = PRESETS[name]();
+      if (voices) for (const m of p.modules) if (m.type === 'alloc') m.params.voices = voices;
+      return velLevelUse(p) * CPU.blockUs;
+    };
+    // every factory patch: a cost exactly where the engine scales (poly or mono-only), none where it does not
+    for (const [name, mk] of Object.entries(PRESETS)) expect(velLevelUse(mk()) > 0, name).toBe(mode(mk()) !== 0);
+    expect(use('Algo Four', 8)).toBe(vl.fixedUs + 32 * vl.partUs);   // (4 modules leaving the group, 8 parts)
+    expect(use('Algo Four', 8)).toBeGreaterThanOrEqual(0.049 * CPU.blockUs);   // the rig's worst: +4.9 points
+    expect(use('Oracle V', 5)).toBe(vl.fixedUs + 5 * vl.partUs);
+    expect(use('Oracle V', 5)).toBeGreaterThanOrEqual(0.012 * CPU.blockUs);    // +1.2 points stopped
+    const p = PRESETS['Algo Four'](), off = cpuEstimate(p).use;
+    cpuSettings.velLevel = true;
+    try {
+      expect(cpuEstimate(p).use).toBeCloseTo(off + velLevelUse(p), 9);
+    } finally {
+      cpuSettings.velLevel = false;
+    }
   });
 });

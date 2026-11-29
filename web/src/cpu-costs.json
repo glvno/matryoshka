@@ -61,6 +61,11 @@
   "bandUs": 39,
   "survey": "emulator timing model, CI run 44632186636 (firmware/src/master_eq.h): 909 Kit +108/+147/+188 us, Cassia 1 +110/+149/+188 us, Expander S +102/+140 us for 1/2/3 bands"
  },
+ "velLevel": {
+  "fixedUs": 17,
+  "partUs": 4,
+  "survey": "test rig 2026-11-28, #1419 CI runs 46208626627 and 46210665857 (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four v8 (+fx) +3.2..+4.9 points, Oracle V v5 (+fx) -0.3..+1.2 stopped"
+ },
  "blockUs": 2901,
  "note": 72,
  "block": 1530,
