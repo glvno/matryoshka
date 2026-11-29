@@ -526,11 +526,15 @@ export function harmonyLfo(source: Patch, dev: Patch): boolean {
 /** the format encodePatch writes for this patch: the lowest that holds it (baseFormat), or COUNTED when that one does
  * not fit the FM-1's bytes and the counted records are smaller (`view`: its device form) */
 export const formatOf = (source: Patch, view: ReturnType<typeof deviceView> = deviceView(source, true)): number => layout(source, view).v;
-/** the newest format that appended an input this patch cables (PortDef.since), 0 when none (`dev`: its device form) */
+/** the newest format that appended a port this patch cables (PortDef.since: an input, or an output such as the Voicing's
+ * bend / pressure / timbre), 0 when none (`dev`: its device form) */
 export function cabledSince(dev: Patch): number {
   const typeOf = new Map(dev.modules.map((m) => [m.id, m.type]));
   let v = 0;
-  for (const c of dev.cables) v = Math.max(v, DEFS[typeOf.get(c.to.module) ?? '']?.inputs.find((p) => p.name === c.to.port)?.since ?? 0);
+  for (const c of dev.cables) {
+    v = Math.max(v, DEFS[typeOf.get(c.to.module) ?? '']?.inputs.find((p) => p.name === c.to.port)?.since ?? 0);
+    v = Math.max(v, DEFS[typeOf.get(c.from.module) ?? '']?.outputs.find((p) => p.name === c.from.port)?.since ?? 0);
+  }
   return v;
 }
 /** the lowest format that holds what this patch uses: VERSION, or WRITE_FLOOR when it uses nothing appended since (`dev`: its device form) */
