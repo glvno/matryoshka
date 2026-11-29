@@ -345,6 +345,9 @@ export function devicesOf(p: Patch, defs: Record<string, ModuleDef>): Device[] {
     }
     const down = [...keyReach(p, track)].map((id) => deviceOf.get(id)).filter(proc);
     for (const d of new Set([...up, t, ...down])) {
+      // (an Arpeggiator the track plays through is fed by it: the FM-1's ENV page indents it under the track, owner
+      // 2026-11-29, D-1228)
+      if (d.kind === 'arp' && down.includes(d)) d.track = track;
       out.push(d);
       placed.add(d);
     }
