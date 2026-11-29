@@ -300,6 +300,8 @@ export class AudioHost {
   mpe(on: boolean): void {
     this.mpeOn = on;
     this.send({ t: 'mpe', on });
+  }
+
   /** the editor's velocity to level (D-1460, main.ts): 0..100 %, 0 off; kept for when the worklet starts */
   private velOn = 0;
   velLevel(pct: number): void {
