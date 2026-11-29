@@ -16,6 +16,7 @@ export const HIGHLIGHTS: Record<string, string[]> = {
     'Oracle V, Cassia 1, Silver Box and Algo Four now follow how hard you play (factory sounds version 26); Velocity to level makes every patch follow it, off as made.',
     'Zoom far out: cards keep their controls, then show their names, then each assembly as a block. Zooming and playing big patches is faster.',
     'New: the Stereo utility module, Widen in Consolidate, and MPE (experimental, off by default).',
+    'Cable a Voicing into a plain patch and the editor makes the voices for you: a "voices" frame around the modules that play per voice, with Undo.',
   ],
   '1.30': [
     'Update your FM-1 to firmware 1.30 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
