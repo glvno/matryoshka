@@ -1310,19 +1310,33 @@ static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnecte
 /* ------------------------------------------------------------------ patch loading */
 
 /* each module after its sources; a cable into a Part (assign, unison, priority: read after the block, group_cables)
- * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder) */
-static void visit(uint32_t id, uint8_t *st)
+ * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder).
+ * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
+ * main stack per module, #1452): node[d] is the module at depth d, next[d] the cable its search goes on from (cables and
+ * modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
-    uint32_t c;
+    uint32_t c, d = 0;
+    node[0] = (uint8_t)id;
+    next[0] = 0;
     st[id] = 1;
-    for (c = 0; c < E.ncab; c++) {
-        if (E.to_m[c] != id || E.node[id].type == T_PART)
+    for (;;) {
+        uint32_t m = node[d];
+        for (c = next[d]; c < E.ncab; c++)
+            if (E.to_m[c] == m && E.node[m].type != T_PART && st[E.from_m[c]] == 0)
+                break;
+        if (c < E.ncab) {                        /* a source not visited yet: it first */
+            next[d++] = (uint8_t)(c + 1u);
+            node[d] = E.from_m[c];
+            next[d] = 0;
+            st[node[d]] = 1;
             continue;
-        if (st[E.from_m[c]] == 0)
-            visit(E.from_m[c], st);
+        }
+        st[m] = 2;
+        E.order[E.norder++] = (uint8_t)m;
+        if (!d--)
+            return;
     }
-    st[id] = 2;
-    E.order[E.norder++] = (uint8_t)id;
 }
 
 /* Signal buffers by lifetime (#800). A value (a connected output of one copy, or a summed input of one copy) lives from
@@ -3546,7 +3560,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.norder = 0;
     for (i = 0; i < E.nmod; i++)
         if (st[i] == 0)
-            visit(i, st);
+            visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
     /* the lines (placed last: line_place): counted here, their bytes listed once the schedule no longer needs the scratch */
     nl = 0;
     for (i = 0; i < E.nmod; i++)

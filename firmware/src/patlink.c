@@ -1045,7 +1045,8 @@ static uint32_t pl_doubled(const uint32_t *w, uint32_t n, uint32_t len, uint32_t
  * (a track that had not got p loses it), and p's locks on the steps the double wrote (all of them on such a track) gone,
  * the payload's there back. len[t]: track t's length before, has[t]: it had p, was[t]: its length parameter before,
  * pin[t]: its patterns that took the track's length as their own (p 0) */
-static void pl_undouble(uint32_t p, const uint8_t *b, const uint8_t *len, const uint8_t *has, const int32_t *was, const uint64_t *pin)
+static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, const uint8_t *len, const uint8_t *has,
+                                                  const int32_t *was, const uint64_t *pin)   /* (not inlined: #1452) */
 {
     uint8_t lk[7u * ENG_PAT_LOCKS];
     uint32_t nt = (uint32_t)eng_steps_count(), at = 6, got, t, m, q, j, c, k, nl, lo, hi;
@@ -1083,7 +1084,7 @@ static void pl_undouble(uint32_t p, const uint8_t *b, const uint8_t *len, const 
  * to the store meanwhile are linked as before (pl_mark). Pattern 1 doubles the track's length, and the track's other
  * patterns on the track's length get it as their own; a track without p gets it first from its pattern 1 (D-542). Links
  * and origins stay: a linked pattern is no longer clean (pl_hash), as after an edit. The playhead goes on where it is */
-static int pl_double(uint32_t p, uint32_t *longest)
+static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   /* (not inlined: one of the two at a time, #1452) */
 {
     uint32_t w[TRACK_NOTES_MAX];
     uint8_t lk[7u * ENG_PAT_LOCKS], len[ENG_MAX_TRACKS], has[ENG_MAX_TRACKS];
@@ -1184,7 +1185,7 @@ static int pl_double(uint32_t p, uint32_t *longest)
  * from its pattern 1, D-542), -4 the binary has no room. Refused, nothing changes (the patterns m1_pat_spill sent to the
  * store meanwhile linked as before, pl_unmark). Which length is pl_double's: pattern 1 halves the track's length, and the
  * track's other patterns on the track's length get it as their own. The playhead goes on as after LAST STEP */
-static int pl_halve(uint32_t p, uint32_t *longest)
+static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /* (not inlined: one of the two at a time, #1452) */
 {
     uint32_t w[TRACK_NOTES_MAX];
     uint8_t lk[7u * ENG_PAT_LOCKS], len[ENG_MAX_TRACKS], has[ENG_MAX_TRACKS], own[ENG_MAX_TRACKS], rn[ENG_MAX_TRACKS];
