@@ -1491,10 +1491,13 @@ async function main() {
         return window.__m1test.openFactory(n, JSON.stringify(factoryWithPatterns(n)));
       }, name);
       await check('seqShift: Silver Box with its patterns opens, synced', await openSynced('Silver Box', patterned));
-      const notesOf = async () => JSON.stringify(JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps')?.notes ?? []);
-      const before = await notesOf();
+      const notesOf = async () => JSON.stringify(JSON.parse(await patchJson()).modules.filter((m) => m.type === 'steps').map((m) => [m.notes, m.patterns, m.locks]));   // (every track, every pattern: the one shown may be any)
       await emu.tap(B.seq);
       await emu.elapse(400);
+      await emu.turn(ENC.preset, 1);                // (Silver Box's pattern 1 is empty: pattern 2 holds notes)
+      await check('seqShift: PRESET: pattern 2', await emu.waitText('P02', 3000));
+      await emu.elapse(300);
+      const before = await notesOf();
       await emu.key(B.seq, true);
       await emu.elapse(150);
       await emu.turn(ENC.algo, 1);
