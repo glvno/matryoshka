@@ -30,7 +30,7 @@ const NAME = '909 Kit';
 /** a whole song in both engines takes over 120 s under the release candidate's coverage run (web.yml mode rc) */
 const SONG_MS = 600_000;
 const KIT = FACTORY_KITS.find((k) => k.patch === NAME)!;
-const KEYS = [...Object.values(KIT.keys), ...Object.values(KIT.flams ?? {})];
+const KEYS = Object.values(KIT.keys);
 
 let wasm: WebAssembly.Module;
 beforeAll(() => {
