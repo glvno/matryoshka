@@ -2551,8 +2551,8 @@ uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
 }
 /* the end of format 73's wavetables section from `at` (ENG_WTABS, #1473: the patch's own tables, patchbin.ts
  * wavetableRecord), 0 if malformed: a table count of 1..ENG_WT_TABLES, frame counts of 0..ENG_WT_LEN, frames under
- * WT_FRAMES, shifts within +-48 semitones */
-static uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
+ * WT_FRAMES, shifts within +-48 semitones. Out of line: inlined, it grew eng_section_at (FAST_TEXT) past NOINIT */
+ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
     uint32_t t, n, k, h;
     if (at >= len || p[at] < 1u || p[at] > ENG_WT_TABLES)
