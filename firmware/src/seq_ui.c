@@ -2162,7 +2162,8 @@ static int seq_lrec_track(void)
 }
 /* K1..K4 (knob k, clicks, fast) on the device page in focus (panel.c panel_encoders): 1 when live P-lock recording took
  * the turn (2: an erase, SEQ held, whose release then switches no page), 0 when it is the row's normal turn */
-static int seq_lrec_turn(uint32_t k, int32_t clicks, int fast)
+static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, int fast)   /* (not inlined: its locals off
+                                                     * panel_encoders' frame, #1452) */
 {
     const ppage_t *pg = pages_now();
     lrec_t *s = &seq_lrec[k & 3u];
