@@ -4545,6 +4545,31 @@ for (const chain of [['harm', 'arp'], ['harm', 'steps'], ['steps', 'harm'], ['ha
   events[name] = [[0,'kon',60], [128*50,'koff',60]];
   ends[name] = 128*100;
 }
+// D-454 through the keys path: a Voicing on channel 1 (left) and one on channel 5 (right) behind Main's keys -> a Steps
+// track (chan-steps, the plain key routing) and behind Main's keys -> Harmonizer -> Steps -> Arpeggiator (chan-chain, Hera
+// 6's path, the chained routing). A key on channel 5 plays only the right one, a key on channel 1 only the left; the
+// track's own notes play both
+for (const chain of [['steps'], ['harm', 'steps', 'arp']]) {
+  const name = chain.length > 1 ? 'chan-chain' : 'chan-steps';
+  harmVoice(name, { type: 1 });
+  const p = tests[name], main = p.modules.find(m => m.type === 'fm1')!, h = p.modules.find(m => m.type === 'harm')!;
+  const al = p.modules.find(m => m.type === 'alloc')!, out = p.modules.find(m => m.type === 'output')!;
+  p.cables = p.cables.filter(c => c.from.port !== 'keys' && (c.to.module !== out.id || c.to.port !== 'r'));
+  if (!chain.includes('harm')) p.modules = p.modules.filter(m => m !== h);
+  const path = [main, ...chain.map(type => type === 'harm' ? h : addModule(p, DEFS[type], 0, 0)), al];
+  for (let i = 0; i + 1 < path.length; i++) connect(p, DEFS, { module: path[i].id, port: 'keys' }, { module: path[i + 1].id, port: 'keys' });
+  al.params.channel = 1;
+  const a = addModule(p, DEFS.alloc, 0, 0); Object.assign(a.params, { voices: 6, channel: 5 });
+  const o = addModule(p, DEFS.osc, 0, 0); Object.assign(o.params, { wave: 1, level: 0.35 });
+  const e = addModule(p, DEFS.adsr, 0, 0); Object.assign(e.params, { a: 0.003, d: 0.1, s: 0.6, r: 0.04 });
+  const v = addModule(p, DEFS.vca, 0, 0);
+  for (const [from, port, to, input] of [[path[path.length - 2].id, 'keys', a.id, 'keys'], [a.id, 'pitch', o.id, 'pitch'], [a.id, 'gate', e.id, 'gate'], [o.id, 'out', v.id, 'in'], [e.id, 'env', v.id, 'cv'], [v.id, 'out', out.id, 'r']] as const)
+    connect(p, DEFS, { module: from, port }, { module: to, port: input });
+  makeAssembly(p, [a.id, o.id, e.id, v.id], 'channel 5 voices').poly = {};
+  p.modules.find(m => m.type === 'steps')!.notes = [{ at: 0, len: 1, note: 55, vel: 100 }, { at: 4, len: 1, note: 67, vel: 100 }];
+  events[name] = [[0, 'run', 0], [128 * 30, 'on', 60, 5], [128 * 60, 'off', 60, 5], [128 * 90, 'on', 64, 1], [128 * 120, 'off', 64, 1], [128 * 300, 'stop', 0]];
+  ends[name] = 128 * 340;
+}
 {
   const name = 'route-dense-steps';
   const p = tests[name] = structuredClone(tests['route-steps-harm']);
