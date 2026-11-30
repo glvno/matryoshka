@@ -11770,6 +11770,30 @@ static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32
     }
     return *next ? y.pos : it->s.stp.pos;
 }
+/* note word w's micro timing as it plays on step k, on time `loop` round the pattern, on the track of the Steps module
+ * `node` (D-844, D-845; modules.ts microOf, the same): its own (its timing word tw), the track's feel, its Drum map row's
+ * offset (the first map in module order the track plays directly with a row on its note) and the humanize, hashed from
+ * the seed, the time round the pattern, the step and the note, so the same pass plays the same; at most 23 either way */
+static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t tw, uint32_t k, uint32_t loop)
+{
+    int32_t m = steps_micro(tw) + round_q16(EF(it, STEPS_P_FEEL)), h = round_q16(EF(it, STEPS_P_HUMAN));
+    uint32_t i, r, note = NW_NOTE(w);
+    if (E.trk_drum[E.node[node].trk])
+        for (i = 0; i < E.nmod; i++) {
+            const node_t *nd = &E.node[i];
+            if (nd->type != T_DRUMMAP || nd->ksrc != 2u + node)
+                continue;
+            for (r = 0; r < DRUMMAP_NOUT / 2u && (uint32_t)clampi(round_q16(nd->par[r]), 0, 127) != note; r++)
+                ;
+            if (r < DRUMMAP_NOUT / 2u) {
+                m += round_q16(nd->par[DRUMMAP_P_OFF1 + r]);
+                break;
+            }
+        }
+    if (h > 0)
+        m += (int32_t)(hash32(it->s.stp.seed ^ (loop * 0x9e3779b9u) ^ ((k + 1u) * 0x85ebca6bu) ^ ((note + 1u) * 0xc2b2ae35u) ^ 0x68756d61u) % (uint32_t)(2 * h + 1)) - h;
+    return clampi(m, -MICRO_MAX, MICRO_MAX);
+}
 /* note word w's hits queued in the first free slot, the first `cnt` samples from now (none free: they are not played) */
 static void steps_queue(uint32_t t, uint32_t w, int32_t cnt, int32_t every, uint32_t hits, uint32_t left, int32_t early)
 {
@@ -11863,7 +11887,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
         was = steps_sounding(t);
         for (i = TRK_FIRST(t); i < end; i = nx) {
             uint32_t w = E.trk_note[i], left, r;
-            int32_t key, note, every, off;
+            int32_t key, note, every, off, m;
             nx = steps_after(i, end, &tw);
             if (NW_AT(w) != (uint32_t)k || !NW_VEL(w))
                 continue;
@@ -11871,7 +11895,8 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 j++;
                 continue;
             }
-            if (early == k && steps_micro(tw) < 0 && !eng_note_drone(w)) {   /* (judged and queued at the step before: #677) */
+            m = eng_note_drone(w) ? 0 : steps_feel(it, node, w, tw, (uint32_t)k, it->s.stp.loop);
+            if (early == k && m < 0) {           /* (judged and queued at the step before: #677) */
                 j++;
                 continue;
             }
@@ -11898,7 +11923,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
              * micro timing (#677) late: all of them later (early: on the step, unless queued at the step before) */
             r = steps_ratchet(tw);
             every = r > 1u ? (sl / (int32_t)r > 1 ? sl / (int32_t)r : 1) : 0;
-            off = steps_micro(tw) > 0 ? (int32_t)(((int64_t)steps_micro(tw) * sl) / MICRO_STEPS) : 0;
+            off = m > 0 ? (int32_t)(((int64_t)m * sl) / MICRO_STEPS) : 0;
             if (off > 0) {
                 steps_queue(t, w, off, every, r, left, -1);
                 continue;
@@ -11935,8 +11960,8 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
             nx = steps_after(i, end, &tw);
             if (NW_AT(w) != (uint32_t)y.pos || !NW_VEL(w))
                 continue;
-            m = steps_micro(tw);
-            if (m >= 0 || eng_note_drone(w) || !steps_judge(it, t, i, (uint32_t)y.pos, jj, y.loop, pass)) {
+            m = eng_note_drone(w) ? 0 : steps_feel(it, node, w, tw, (uint32_t)y.pos, y.loop);
+            if (m >= 0 || !steps_judge(it, t, i, (uint32_t)y.pos, jj, y.loop, pass)) {
                 jj++;
                 continue;
             }

@@ -565,8 +565,13 @@ export class Engine {
     });
     // a track that plays a Drum map (directly or through the Arpeggiator it feeds) is never shifted by a song (engine.c
     // eng_steps_drummap)
-    for (const node of this.tracks)
-      (node.inst[0].state as StepsState).drum = this.maps.some(x => keyReach(source, node.id).has(x.src));
+    for (const node of this.tracks) {
+      const s = node.inst[0].state as StepsState;
+      s.drum = this.maps.some(x => keyReach(source, node.id).has(x.src));
+      // the Drum maps it plays directly, in module order: their rows' feel offsets (D-844, engine.c steps_feel)
+      s.rows = source.modules.filter((m) => m.type === 'drummap' && keysInto(source, m)?.id === node.id)
+        .flatMap((m) => { const n = this.order.find((x) => x.id === m.id); return n ? [n.params] : []; });
+    }
     for (const a of this.arps) if (a.byp !== a.node.bypass) this.arpSwitched(a); // (an edit switched it while the patch reloaded)
     for (const h of this.harms) if (h.byp !== h.node.bypass) this.harmSwitched(h);
   }
