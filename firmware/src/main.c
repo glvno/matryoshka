@@ -1333,8 +1333,7 @@ static const char *bank_patterns(const char **then)
     return moved ? "PATTERNS MOVED TO THE STORE" : 0;
 }
 
-static __attribute__((noinline)) void patch_boot(void)   /* the slot the settings record names (the first boot: the factory
-                                                         * bank first); not inlined: off fm1_main's frame (#1452) */
+static void patch_boot(void)                    /* the slot the settings record names (the first boot: the factory bank first) */
 {
     static uint8_t set[SET_LEN + 4u];
     uint32_t len = 0, slot = 0, module = 0;
