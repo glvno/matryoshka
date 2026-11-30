@@ -317,6 +317,8 @@ const pathOf = ([a, ...rest]: { x: number; y: number }[]): string => {
 /** how far (px) beyond the jack's sides the strip a docked cable is drawn in over the panel reaches: none, so a cable
  * that bends away (to a module below the canvas's view) shows only its straight stub above the jack */
 const CLIP_HALF = 0;
+/** the screen px between a cable's mark by the jack (L+R, its gain and offset) and its input jack (placeMarks) */
+const MARK_GAP = 12;
 /** presses closer than this belong to one gesture (a double-click's two presses) */
 const TYPE_GAP_MS = 400;
 /** a gesture made without a pointer (arrow keys, the wheel) ends this long after its last change */
@@ -560,6 +562,11 @@ export class Editor {
     this.preview = canvas.querySelector('#patch-preview')! as unknown as SVGSVGElement;
     this.glowLayer = canvas.querySelector('#cable-glow') as unknown as SVGSVGElement | null;
     this.world = canvas.querySelector('#patch-world')!;
+    // the cables' marks (#1141, #1475): their own layer over the cards, so a card never hides one
+    this.markLayer = document.createElementNS(SVGNS, 'svg') as SVGSVGElement;
+    this.markLayer.setAttribute('class', 'cables cable-marks');
+    this.markLayer.setAttribute('aria-hidden', 'true');
+    this.world.append(this.markLayer);
     this.spaceEl = canvas.querySelector('#canvas-space')!;
     this.report(fixAssemblies(this.patch, DEFS));
     this.snaps = Snapshots.fresh(this.patch);
@@ -3215,6 +3222,7 @@ export class Editor {
     if (this.layoutDrawers()) this.positionCables();
     else this.positionViewCables();
     this.applyLod();
+    this.placeMarks();   // (MARK_GAP is screen px)
     this.onZoom(this.zoom, live);
   }
 
@@ -9197,6 +9205,7 @@ export class Editor {
         rect.setAttribute('height', String(Math.max(0, j.top - o.top + j.height / 2)));
       }
     }
+    this.placeMarks();
   }
 
   /** a frame's box in world coordinates (as `center`) */
@@ -9366,8 +9375,31 @@ export class Editor {
       this.patch.cables.some((c) => c.from.module === Number(dot.dataset.mod) && c.from.port === dot.dataset.port && sameEnd(c.to, to)));
   }
 
-  /** the cables' L / R / L+R marks (#1141), made again with the cables */
-  private cableMarks: SVGTextElement[] = [];
+  /** the cables' L / R / L+R marks (#1141) and gain and offset (#1475), made again with the cables, in markLayer */
+  private cableMarks: { text: SVGTextElement; entry: CablePath; jack: boolean }[] = [];
+  private markLayer: SVGSVGElement;
+
+  /** put each mark on its cable, upright: a mark by the jack ends MARK_GAP screen px before the input jack, along the cable,
+   *  whatever the zoom; a side cable's L / R at its middle. Its type is the same size on screen at every zoom (style.css) */
+  private placeMarks(): void {
+    this.markLayer.style.setProperty('--mark-z', String(this.zoom));
+    for (const { text, entry, jack } of this.cableMarks) {
+      const { path, to, origin } = entry;
+      if (typeof path.getTotalLength !== 'function' || !path.getAttribute('d')) continue;   // (jsdom draws nothing)
+      const shown = path.checkVisibility();   // (a cable on a closed card or drawer: no mark)
+      text.style.display = shown ? '' : 'none';
+      if (!shown) continue;
+      const len = path.getTotalLength();
+      const at = jack ? Math.max(0, len - MARK_GAP / this.zoom - text.getComputedTextLength() / 2) : len / 2;
+      let p: Pt = path.getPointAtLength(at);
+      if (origin !== this.world) {
+        const a = this.center(to, origin), b = this.center(to);
+        p = { x: p.x - a.x + b.x, y: p.y - a.y + b.y };
+      }
+      text.setAttribute('x', p.x.toFixed(1));
+      text.setAttribute('y', p.y.toFixed(1));
+    }
+  }
 
   /** what a cable's mark says and whether it sits by the input jack (#1141): its side on a side cable; L+R by the jack on a
    *  stereo cable into a mono jack, which averages the two (C2); L by the jack on a Stereo utility's stereo outlet into a
@@ -9430,7 +9462,7 @@ export class Editor {
     this.positionSideCables();
     for (const { path } of this.cablePaths) path.remove();
     this.cablePaths = [];
-    for (const t of this.cableMarks) t.remove();
+    for (const { text } of this.cableMarks) text.remove();
     this.cableMarks = [];
     this.dockCables?.replaceChildren();
     this.overPaths.clear();
@@ -9508,21 +9540,17 @@ export class Editor {
       }
       layer.prepend(path);
       this.cablePaths.push({ path, from, to, origin, cable });
-      // its mark along the line (#1141): L / R on a side cable, L+R by the jack where a mono input averages the sides; its
-      // gain and offset by the jack when it is scaled (#1475), in the same label
+      // its mark (#1141): L / R at the middle of a side cable, L+R by the input jack where a mono input averages the sides;
+      // its gain and offset by the input jack when it is scaled (#1475), in the same label. Over the cards (placeMarks)
       const mark = cable && cableLabel(this.cableMark(cable), cable);
       if (mark) {
         path.id = `cable-path-${this.cablePaths.length}`;
         const text = document.createElementNS(SVGNS, 'text');
         text.setAttribute('class', 'cable-mark');
-        const along = document.createElementNS(SVGNS, 'textPath');
-        along.setAttribute('href', `#${path.id}`);
-        along.setAttribute('startOffset', mark.jack ? '85%' : '50%');
-        along.setAttribute('text-anchor', 'middle');
-        along.textContent = mark.text;
-        text.append(along);
-        layer.append(text);
-        this.cableMarks.push(text);
+        text.dataset.cable = path.id;
+        text.textContent = mark.text;
+        this.markLayer.append(text);
+        this.cableMarks.push({ text, entry: this.cablePaths[this.cablePaths.length - 1], jack: mark.jack });
       }
       // a gate's rail, a keys ribbon (#156) and a stereo cable's two lines: their inner lines are extra paths over the
       // cable, in the same place (positionCables sets them like the cable; they take no pointer, carry no `cable`, so the
