@@ -108,7 +108,7 @@ describe('the Stereo utility (#1324)', () => {
   it('runs swap, delay, invert, then width, then balance (#1474): one side inverted, width 0 cancels the sides', () => {
     const x = wave(600, 0.05, 0.6);
     for (const inp of [{ l: x, r: x }, { in: x, r: x }]) {   // (a mono cable into `in` reaches `r` too: feeds.ts)
-      for (const p of [{ invert: 1, width: 0 }, { invert: 2, width: 0, bal: 0.4 }, { invert: 1, width: 0, swap: 1, dl: 0.5, dr: 0.5 }]) {
+      for (const p of [{ invert: 1, width: 0 }, { invert: 2, width: 0, bal: 0.4 }, { invert: 1, width: 0, swap: 1, dl: 0.5, dr: 0.5 }] as Record<string, number>[]) {
         const o = run(inp, p);
         expect(o.l.every((v) => v === 0) && o.r.every((v) => v === 0)).toBe(true);
       }
