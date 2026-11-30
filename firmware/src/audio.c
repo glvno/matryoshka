@@ -138,8 +138,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         uint32_t half = fm1_audio_free_half(), i, t0 = fm1_ticks(), all, late, run;
         int32_t *o = &abuf[half * HALF_WORDS];
         uint8_t fx = usb_fixed;                     /* (read once: the main loop may clear it during the half) */
-        int32_t m1 = (int32_t)(((int64_t)master_q12 * patch_gain) >> 16), m0 = mix_m;   /* (MASTER's gain over the
-                                                                                          * half: m0 to m1, mix_half) */
+        int32_t m1 = (int32_t)((master_q12 * (uint32_t)patch_gain) >> 16), m0 = mix_m;   /* (MASTER's gain over the half:
+                                                                                         * m0 to m1, mix_half; patch_gain
+                                                                                         * <= 1.0, so 32 bits hold it) */
         mix_m = m1;
         if (snd_muted)
             m0 = m1 = 0;
@@ -169,7 +170,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                 pal_fade_half(eng_l, eng_r, HALF_FRAMES);
             /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below.
              * mr: MASTER at its default, the level of fx and of the test meter) */
-            int32_t mr = snd_muted ? 0 : (int32_t)(((int64_t)USB_FIXED_Q12 * patch_gain) >> 16);
+            int32_t mr = snd_muted ? 0 : (int32_t)((USB_FIXED_Q12 * (uint32_t)patch_gain) >> 16);
             if (fx || m0 == m1) {
                 int32_t m = fx ? mr : m1;
                 UNROLL4                                 /* (engine.c, #803) */
