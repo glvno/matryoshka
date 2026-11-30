@@ -98,7 +98,10 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     for (const m of maps) expect(p.cables.some((c) => c.from.module === tracks[0].id && c.from.port === 'keys' && c.to.module === m.id)).toBe(true);
     const card = assembliesOf(p).find((a) => a.name === '909 kit')!;
     const flam = card.params.find((r) => r.label === 'flam')!;
-    expect([flam.module, flam.param, flam.names]).toEqual([tracks[0].id, 'flam', ['1', '2', '3', '4', '5', '6', '7', '8']]);
+    // (no position names: a card row names only a Selector's positions, #358, and the editor's card check drops any
+    // other; the row shows the eight intervals, 10 ms to 38 ms)
+    expect([flam.module, flam.param, flam.names]).toEqual([tracks[0].id, 'flam', undefined]);
+    expect(DEFS.steps.params.find((d) => d.name === 'flam')!.choices).toHaveLength(8);
     for (const [label, pin, param] of [['shuffle', 'p1', 'swing'], ['scale', 'p2', 'rate']] as const) {
       const row = card.params.find((r) => r.label === label)!;
       expect(row.names?.length, label).toBeGreaterThan(1);

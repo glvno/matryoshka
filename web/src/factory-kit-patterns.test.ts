@@ -75,14 +75,16 @@ describe('the factory kits\' linked patterns', () => {
       expect(track.patterns).toHaveLength(kit.patterns.length);
       const links = main.seq!.links!;
       // (a 909 pattern with a flam, the track's since format 73, is no longer its stored entry, whose flams are FLAM row
-      // notes of the Drum map the kit had up to 1.32: it goes inline)
-      const flams = (x: (typeof kit.patterns)[number]) => [x.grid, x.fill?.grid ?? {}].some((g) => Object.values(g).some((s) => s.includes('f')));
-      const linked = kit.patterns.flatMap((x, k) => (flams(x) ? [] : [k + 1]));
+      // notes of the Drum map the kit had up to 1.32: it goes inline. So does BREAKS, whose fill's last snare, a FLAM row
+      // note in its entry, is plain since 1.33: G_BREAKS)
+      const inline = (x: (typeof kit.patterns)[number]) => (kit.patch === '909 Kit' && x.name === 'BREAKS')
+        || [x.grid, x.fill?.grid ?? {}].some((g) => Object.values(g).some((s) => s.includes('f')));
+      const linked = kit.patterns.flatMap((x, k) => (inline(x) ? [] : [k + 1]));
       expect(linked.length).toBe(kit.patch === '909 Kit' ? 6 : kit.patterns.length);
       kit.patterns.forEach((x, k) => {
         const entry = STORE.find((e) => e.id === kit.first + k)!;
         expect(decodePayload(Uint8Array.from(entry.payload.match(/../g)!, (x) => parseInt(x, 16))).tracks).toHaveLength(1);
-        if (flams(x)) return expect(links[k + 1]).toBeUndefined();
+        if (inline(x)) return expect(links[k + 1]).toBeUndefined();
         expect(links[k + 1].id).toBe(kit.first + k);
         expect(links[k + 1].hash).toBe(fnv(FNV0, Uint8Array.from(entry.payload.match(/../g)!, (x) => parseInt(x, 16))));
       });

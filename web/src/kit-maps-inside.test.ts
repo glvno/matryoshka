@@ -112,7 +112,7 @@ describe.each(FACTORY_KITS.map((k) => k.patch))('%s: its Drum maps (D-1059) and 
       return y;
     };
     // (the 909 Kit's third Drum map went with its FLAM rows, format 73: with two maps the card's member list costs 13 bytes
-    // more than the maps' and DRUMS' own place outside saves; it still fits with 597 to spare)
+    // more than the maps' and DRUMS' own place outside saves; it still fits with 615 to spare)
     expect(layout(bare(p)).counted).toBeLessThanOrEqual(layout(bare(o)).counted + (name === '909 Kit' ? 13 : -1));
     for (const x of [q, o]) {
       expect(p.modules.find((m) => m.type === 'fm1')!.seq).toEqual(x.modules.find((m) => m.type === 'fm1')!.seq);

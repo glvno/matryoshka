@@ -981,7 +981,7 @@ static void store(void)
     printf("patlink: a full patch stores pattern 1 as the others, refuses its edit with the store off (#1199, #1292)\n");
 }
 
-/* the 909 Kit loaded: 0. shipped: as the factory set has it (presets.h: its FX drawer, format 67, D-1055), else as 1.25
+/* the 909 Kit loaded: 0. shipped: as the factory set has it (presets.h: its FX drawer and FLAM row, format 73, D-1055), else as 1.25
  * saved it (pattern_cases.h PATTERNED_CASES: no drawer, format 64) with pattern 1 alone, its links to the legacy factory
  * patterns dropped */
 static int kit_909(int shipped)
