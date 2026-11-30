@@ -9,7 +9,10 @@
  *   - the engine stopped: both silent;
  *   - the device test mode's fixed USB level (#1170): taken only in the test mode, off when it ends; USB audio at
  *     MASTER's default with every knob while it is on, at MASTER's level while it is off (D-927), the analog half as
- *     without it.
+ *     without it;
+ *   - MASTER's gain (#1466): a change glides sample by sample over the next half, the knob at rest gives a flat half, and
+ *     a DC part under MASTER read through master_pot.h (a flickering reading, a slow turn) has no step, where the old
+ *     reading and per-half gain crackled.
  * The emulator has no USB audio, so this is where USB audio's side of these is checked.
  *   tools/audio_out_test.sh */
 #include <stdint.h>
@@ -287,6 +290,77 @@ static void usb_fixed_test(void)
     CHECK(usb_fixed_diag(101, 1, out) == 2u && !usb_fixed && out[0] == 0u, "fixed USB level: DIAG 101 turns it off");
 }
 
+/* ---- #1466: the crackle. A DC part (a Drive's SYM 1.00 gives the engine's full scale; half of it here) under MASTER read
+ * as main.c reads it, three pot readings a half (a main loop at about 1 kHz), before and after the fix: before, the reading
+ * smoothed only (master_poll's old code) and the gain stepping at each half; after, master_pot.h's hold and the ISR's
+ * glide. A step: two neighbouring output samples further apart than the gain's own resolution (1 / 4096 of the DC part:
+ * 512 in the 24-bit words, two least significant bits of USB audio's 16). `adc` gives reading r of half h: noise over
+ * 762..765 around 763.5, as the owner's FM-1 read 763 / 764 */
+#include "../src/master_pot.h"
+typedef int32_t (*adc_fn)(uint32_t h, uint32_t r);
+static uint32_t jit = 777u;
+static int32_t noise(void)
+{
+    uint32_t a = (jit = jit * 1103515245u + 12345u) >> 16, b = (jit = jit * 1103515245u + 12345u) >> 16;
+    return (int32_t)((a % 4u + b % 4u) / 2u) - 1;      /* -1..2, the middle two most often */
+}
+static int32_t adc_flip(uint32_t h, uint32_t r) { (void)h; (void)r; return 763 + noise(); }
+static int32_t adc_sweep(uint32_t h, uint32_t r) { return 200 + (int32_t)((h * 3u + r) * 700u / 6000u) + noise(); }
+static void crackle(adc_fn adc, uint32_t halves, uint32_t *steps_old, uint32_t *steps_new, int32_t *worst_old, int32_t *worst_new)
+{
+    master_pot_t p;
+    int32_t old_knob = adc(0, 0) * 16, prev_old, prev_new, dc = 32768;
+    uint32_t h, r, i;
+    *steps_old = *steps_new = 0;
+    *worst_old = *worst_new = 0;
+    for (i = 0; i < HALF_FRAMES; i++)
+        sig_l[i] = sig_r[i] = dc;
+    mp_init(&p, adc(0, 0));
+    master_q12 = (p.held * p.held) >> 8;
+    fm1_alnk0_irq();                                    /* (settled at the first reading) */
+    prev_new = abuf[2u * 127u];
+    prev_old = ((dc * (int32_t)(((uint32_t)(old_knob / 16) * (uint32_t)(old_knob / 16)) >> 8)) >> 12) << 6;
+    for (h = 1; h <= halves; h++) {
+        int32_t a = 0, o;
+        uint32_t k;
+        for (r = 0; r < 3u; r++) {
+            a = adc(h, r);
+            old_knob += (a * 16 - old_knob) / 8;        /* (the old master_poll) */
+            k = mp_step(&p, a);
+            master_q12 = (k * k) >> 8;
+        }
+        k = (uint32_t)(old_knob / 16);
+        o = ((dc * (int32_t)((k * k) >> 8)) >> 12) << 6;  /* (the old ISR: one gain for the whole half) */
+        if (o - prev_old > 512 || prev_old - o > 512) (*steps_old)++;
+        if (o - prev_old > *worst_old) *worst_old = o - prev_old;
+        if (prev_old - o > *worst_old) *worst_old = prev_old - o;
+        prev_old = o;
+        fm1_alnk0_irq();
+        for (i = 0; i < HALF_FRAMES; i++) {
+            int32_t d = abuf[2u * i] - prev_new;
+            d = d < 0 ? -d : d;
+            *steps_new += d > 512;
+            *worst_new = d > *worst_new ? d : *worst_new;
+            prev_new = abuf[2u * i];
+        }
+    }
+}
+static void crackle_test(void)
+{
+    uint32_t so, sn;
+    int32_t wo, wn;
+    out_mono = 0; out_off = 0; click_on = 0; return_on = 0; snd_muted = 0; eng_run = 1; usb_fixed = 0; meq_defaults();
+    crackle(adc_flip, 2000u, &so, &sn, &wo, &wn);
+    printf("      (knob at rest, ADC reading 762..765: before %u steps, the largest %d; after %u, the largest %d)\n", so, wo, sn, wn);
+    CHECK(so > 50u && sn == 0u && wn == 0,
+          "a DC part under MASTER at rest on a flickering reading (the owner's FM-1): a crackle before (%u steps in 5.8 s), none after", so);
+    crackle(adc_sweep, 2000u, &so, &sn, &wo, &wn);
+    printf("      (MASTER turned slowly, 700 codes in 5.8 s: before %u steps, the largest %d; after %u, the largest %d)\n", so, wo, sn, wn);
+    CHECK(so > 500u && sn == 0u && wn <= 512,
+          "a DC part under MASTER turned slowly: steps at nearly every half before (%u), after a glide whose samples move by the gain's resolution at most", so);
+    master_q12 = 2048;
+}
+
 int main(void)
 {
     static const uint32_t KNOBS[3] = {300, 2048, 4088};
@@ -413,6 +487,7 @@ int main(void)
         master_q12 = 2048;
     }
     usb_fixed_test();
+    crackle_test();
     meq_test();
     printf(fails ? "audio out test FAILED\n" : "audio out test passed\n");
     return fails != 0;
