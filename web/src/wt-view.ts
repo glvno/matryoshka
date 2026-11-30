@@ -196,6 +196,7 @@ export class WtCard {
           s.sel = s.sel === i ? -1 : i;
           this.host.redraw();
         }, 'wt-cell' + (i === s.sel ? ' sel' : ''));
+        c.setAttribute('aria-label', c.title);   /* (the shift's text would otherwise be its whole name) */
         c.append(wave(f));
         if (sh) c.append(div('wt-shift', `${sh > 0 ? '+' : ''}${sh}`));
         c.draggable = true;
