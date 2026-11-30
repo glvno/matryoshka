@@ -61,15 +61,19 @@ static int32_t eng_l[HALF_FRAMES], eng_r[HALF_FRAMES];
  * sample by sample over the next half (mix_half), so turning the knob is no step on a DC part of the sound (#1466) */
 static int32_t mix_m;
 /* the engine's half to the I2S words (Q16 +-1.0 -> 24 bit in the low bits, -6 dBFS ceiling) at MASTER's gain, from m0 at
- * the half's start to m1 at its last sample */
-static inline void mix_half(int32_t *o, int32_t m0, int32_t m1)
+ * the half's start to m1 at its last sample; nonzero when the half is heard (past SND_FLOOR). Out of line, in the flash:
+ * only a half whose gain changed, the master EQ's and the click's come here, and the audio interrupt's code in RAM
+ * (build.py FAST_TEXT) has no room to spare */
+static __attribute__((noinline)) uint32_t mix_half(int32_t *o, int32_t m0, int32_t m1)
 {
-    uint32_t i;
+    uint32_t i, loud = 0;
     for (i = 0; i < HALF_FRAMES; i++) {
         int32_t m = m0 + (m1 - m0) * (int32_t)(i + 1u) / (int32_t)HALF_FRAMES;
         o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
         o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
+        loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
     }
+    return loud;
 }
 #include "master_eq.h"                             /* GLO > EQ (#1107): on the analog output, after USB audio took the half */
 
@@ -172,11 +176,8 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                     o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
                     loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
                 }
-            } else {                                    /* MASTER or the patch level moved: the gain glides */
-                mix_half(o, m0, m1);
-                for (i = 0; i < HALF_FRAMES; i++)
-                    loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
-            }
+            } else                                      /* MASTER or the patch level moved: the gain glides */
+                loud = mix_half(o, m0, m1);
             if (loud)
                 snd_heard_ms = fm1_ms;
             if (tp_on) {                                /* (only once a script asked: no cost otherwise) */
