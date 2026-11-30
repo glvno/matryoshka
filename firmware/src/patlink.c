@@ -327,7 +327,7 @@ static int pl_apply_notes(uint32_t p, const uint8_t *b, uint32_t *at, uint32_t *
             if (t < nt && p)
                 eng_pattern_drop(m, p);
             else if (t < nt)
-                (void)eng_pattern_set_notes(m, 0, w, 0);
+                (void)eng_pattern_put_notes(m, 0, w, 0);
             continue;
         }
         sh = b[*at] & 0x80u;
@@ -336,7 +336,7 @@ static int pl_apply_notes(uint32_t p, const uint8_t *b, uint32_t *at, uint32_t *
             uint32_t v = sh ? (uint32_t)x[0] | (uint32_t)x[1] << 8 : pl_rd32(x);
             w[j] = sh ? NW(v & 15u, ((v >> 4) & 15u) + 1u, (v >> 8) & 127u, (v & 0x8000u) ? ACCENT_VEL : STEP_VEL, 0u) : v;
         }
-        if (t < nt && !eng_pattern_set_notes(m, p, w, n))
+        if (t < nt && !eng_pattern_put_notes(m, p, w, n))
             rc = -2;
         else if (t < nt && p)
             (void)eng_pattern_shape(m, p, b[*at] & 0x7Fu, b[*at + 1u]);
@@ -929,7 +929,7 @@ static int pl_has_notes(uint32_t p)
  * track without p gets no q. A plain pattern, linked to nothing, whatever p links (the payload the store would get, applied
  * as a load applies it). 0 done, -2 no room (the patch's bytes or the engine's notes: q is left empty, and the patterns
  * m1_pat_spill sent to the store meanwhile are linked as before, pl_unmark) */
-static int pl_copy(uint32_t p, uint32_t q)
+static __attribute__((noinline)) int pl_copy(uint32_t p, uint32_t q)   /* (its frame not seq_copy_press's: #1452) */
 {
     pl_out_t s = { m1_up, sizeof m1_up, 0, PT_FNV0 };
     pl_mark_t mk;
@@ -1138,7 +1138,7 @@ static int pl_double(uint32_t p, uint32_t *longest)
         c = (uint32_t)eng_locks_list(m, sp, lk, sizeof lk);
         n = (uint32_t)eng_pattern_notes(m, sp, &src);
         n = pl_doubled(src, n, L, w);
-        ok &= eng_pattern_set_notes(m, p, w, n) != 0;
+        ok &= eng_pattern_put_notes(m, p, w, n) != 0;
         if (p)
             (void)eng_pattern_shape(m, p, 2u * L, r < 0 ? 0xFFu : (uint32_t)r);
         else {
@@ -1232,7 +1232,7 @@ static int pl_halve(uint32_t p, uint32_t *longest)
                 n = (uint32_t)eng_pattern_notes(m, 0, &src);
                 for (j = 0; j < n; j++)          /* (a copy: setting p moves the engine's slices) */
                     w[j] = src[j];
-                ok &= eng_pattern_set_notes(m, p, w, n) != 0;
+                ok &= eng_pattern_put_notes(m, p, w, n) != 0;
                 c = (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
                 for (j = 0; j < c; j++)
                     ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], 0, (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
