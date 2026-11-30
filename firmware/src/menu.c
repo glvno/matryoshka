@@ -104,10 +104,10 @@ static void menu_value(uint32_t row, char *out)
         p += str_len(p);
         p = put(p, " MS");
         break;
-    case MR_MPE:                                 /* MPE (#1404): OFF; AUTO alone while no zone (no RPN 6 yet, or RPN 6 = 0:
-                                                  * short, so the row's label EXPERIMENTAL shows whole); else AUTO or ON and
-                                                  * the zone now, its member channels (2-16, CH 2), or NONE (ON: RPN 6
-                                                  * cleared it) */
+    case MR_MPE:                                 /* MPE (#1404): OFF; AUTO alone while no zone (no RPN 6 yet, or RPN 6 = 0);
+                                                  * else AUTO or ON and the zone now, its member channels (2-16, CH 2), or NONE
+                                                  * (ON: RPN 6 cleared it). The row's label, MPE EXP, is short enough that the
+                                                  * widest (AUTO 2-16) leaves it whole */
         if (cfg.mpe == MPE_OFF) {
             p = put(p, "OFF");
             break;

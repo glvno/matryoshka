@@ -4182,7 +4182,7 @@ $('dev-release').onclick = () => {
 
 // MPE (#1404, D-1358, D-1363: experimental; mpe-input.ts): off, auto (as made: the lower zone when the controller sends
 // RPN 6) or on (the whole lower zone) in the browser engines. This browser keeps the choice ('off' / 'auto' / 'on'; '1'
-// from before auto is on); the FM-1's own is MENU > MIDI 2/4 > MPE EXPERIMENTAL. The line beside it shows the zone now.
+// from before auto is on); the FM-1's own is MENU > MIDI 2/4 > MPE EXP. The line beside it shows the zone now.
 const MPE_KEY = 'matryoshka.mpe';
 const mpeSel = $<HTMLSelectElement>('mpe-sel');
 const mpeZone = $('mpe-zone');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * MPE in for the editor's engines (#1404, experimental: the FM-1 & MIDI menu's MPE choice, off / auto / on, auto as made;
- * the FM-1's own is MENU > MIDI 2/4 > MPE EXPERIMENTAL, firmware/src/midi_input.h, which this follows message for
+ * the FM-1's own is MENU > MIDI 2/4 > MPE EXP, firmware/src/midi_input.h, which this follows message for
  * message). With a zone, the lower one: master channel 1 plays the performance controls as the MIDI channel does without
  * it (channel aftertouch on Main's at, poly aftertouch on each key's part), member channels 2 .. 1 + `members` carry each
  * note's own bend, pressure (channel aftertouch) and timbre (CC 74), and the other channels' controls are not taken. RPN 6

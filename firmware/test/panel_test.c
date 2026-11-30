@@ -253,6 +253,15 @@ static int on_screen(const char *s)
             return 1;
     return 0;
 }
+/* text s drawn whole, as one text (a label cut short by its value is drawn as fewer characters) */
+static int on_screen_whole(const char *s)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && !strcmp(scr_text[i].s, s))
+            return 1;
+    return 0;
+}
 /* a pixel of colour c in the text line from row y (14 rows) */
 static int fb_has_hue(uint32_t y, uint16_t c)
 {
@@ -1901,9 +1910,9 @@ int main(void)
         check("  the header says MIDI 1/4 (#596, #1067)", on_screen("MIDI 1/4"));
         enc(1, 1);
         check("ALGO: MIDI's second page, TRANSPORT IN on K1, TRANSPORT OUT on K2, both ON as made (#596), CLOCK IN DELAY on K3 at 0 MS "
-              "(#870), MPE EXPERIMENTAL on K4, AUTO with no zone as made (#1404)", menu_tab == MT_MIDI && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_TIN
+              "(#870), MPE EXP on K4, AUTO with no zone as made (#1404)", menu_tab == MT_MIDI && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_TIN
               && pages_now()->par[1] == MR_TOUT && pages_now()->par[2] == MR_CLK_DELAY && pages_now()->par[3] == MR_MPE && on_screen("MIDI 2/4") && on_screen("TRANSPORT IN")
-              && on_screen("TRANSPORT OUT") && on_screen("CLOCK IN DELAY") && on_screen("0 MS") && on_screen("MPE EXPERIMENTAL") && cfg.transport_in && cfg.transport_out
+              && on_screen("TRANSPORT OUT") && on_screen("CLOCK IN DELAY") && on_screen("0 MS") && on_screen_whole("MPE EXP") && cfg.transport_in && cfg.transport_out
               && cfg.clock_delay == 0u && cfg.mpe == MPE_AUTO && on_screen("AUTO"));
         enc(2, -1);
         check("  K1 left: TRANSPORT IN OFF", cfg.transport_in == 0u && on_screen("OFF"));
@@ -1929,11 +1938,11 @@ int main(void)
         check("  far right: held at 200 MS", cfg.clock_delay == CIN_DELAY_MAX && on_screen("200 MS"));
         fm1_ms += 200;
         enc(5, 1);
-        check("  K4 right: MPE ON, no zone until the drain takes it (ON NONE)", cfg.mpe == MPE_ON && on_screen("ON NONE"));
+        check("  K4 right: MPE ON, no zone until the drain takes it (ON NONE), the label whole", cfg.mpe == MPE_ON && on_screen("ON NONE") && on_screen_whole("MPE EXP"));
         mpe_zone_n = 15;                               /* (midi_input.h mpe_zone: the whole lower zone) */
         ui_dirty = 1;
         loop();
-        check("  ON with the lower zone: ON 2-16", on_screen("ON 2-16"));
+        check("  ON with the lower zone: ON 2-16, the label whole", on_screen("ON 2-16") && on_screen_whole("MPE EXP"));
         fm1_ms += 200;
         enc(5, 1);
         check("  K4 right past ON: held at ON", cfg.mpe == MPE_ON);
@@ -1941,10 +1950,14 @@ int main(void)
         fm1_ms += 200;
         enc(5, -1);
         check("  K4 left: AUTO, the zone RPN 6 made (AUTO 2-5)", cfg.mpe == MPE_AUTO && on_screen("AUTO 2-5"));
+        mpe_zone_n = 15;
+        ui_dirty = 1;
+        loop();
+        check("  AUTO with the whole zone, the widest value (AUTO 2-16): the label whole", on_screen("AUTO 2-16") && on_screen_whole("MPE EXP"));
         mpe_zone_n = 0;
         fm1_ms += 200;
         enc(5, -1);
-        check("  K4 left: OFF", cfg.mpe == MPE_OFF && on_screen("OFF") && !on_screen("AUTO"));
+        check("  K4 left: OFF, the label whole", cfg.mpe == MPE_OFF && on_screen("OFF") && !on_screen("AUTO") && on_screen_whole("MPE EXP"));
         fm1_ms += 200;
         enc(5, -1);
         check("  K4 left past OFF: held at OFF", cfg.mpe == MPE_OFF);

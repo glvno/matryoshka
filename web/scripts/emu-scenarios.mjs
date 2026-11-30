@@ -1175,7 +1175,7 @@ async function main() {
       await emu.tap(B.glo);
       await check('clock: GLO again: the device page', await emu.waitOwnPage(3000));
     },
-    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXPERIMENTAL, AUTO as made: the zone over USB MIDI (RPN 6,
+    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
                     // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO
                     // again. The streams go through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s
@@ -1188,7 +1188,7 @@ async function main() {
       await emu.tap(B.glo);
       await emu.waitText('CLOCK OUT', 3000);
       await emu.turn(ENC.algo, 1);
-      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXPERIMENTAL, AUTO with no zone as made', await emu.waitText('EXPERIMENTAL', 3000)
+      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXP, AUTO with no zone as made', await emu.waitText('MPE EXP', 3000)
         && await emu.text('AUTO') && !(await emu.text('2-')));
       await midi(rpn(1, 6, 3));
       await check('mpe: AUTO: RPN 6 on channel 1 makes the zone (AUTO 2-4)', await emu.waitText('AUTO 2-4', 3000));

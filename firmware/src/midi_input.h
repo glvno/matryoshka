@@ -4,7 +4,7 @@
 /* USB and TRS events from midi_queue.h, dispatched on the main thread. */
 #include "clock_in.h"                          /* MIDI clock in: clock, Start / Continue / Stop, Song Position */
 
-/* MPE (#1404, MENU > MIDI 2/4 > MPE EXPERIMENTAL: cfg.mpe, OFF / AUTO / ON, AUTO as made). With a zone, the lower one: master
+/* MPE (#1404, MENU > MIDI 2/4 > MPE EXP: cfg.mpe, OFF / AUTO / ON, AUTO as made). With a zone, the lower one: master
  * channel 1 takes the MIDI channel's job (the controls, channel aftertouch on Main's at, MIDI learn, the pad map, poly
  * aftertouch, program change), member channels 2 .. 1 + mpe_members play notes that follow their own channel's bend,
  * pressure and timbre (CC 74: midi_queue.h mpe_coalesce, then mpe_flush). RPN 6 (the MPE Configuration Message) on the
