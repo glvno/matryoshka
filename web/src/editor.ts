@@ -18,6 +18,8 @@ import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
 import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
 import { popMenu, type MenuItem } from './menu';
+import { askName } from './name-prompt';
+import { cableLabel, cableScaleItems, cableTitle, parseScale, scaleEntryText } from './cable-scale';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
 import { parameterMenu } from './parameter-menu';
 import { sliderJack, valueBesideThumb } from './slider-jack';
@@ -47,6 +49,9 @@ import {
   disconnect,
   removeModule,
   sameEnd,
+  CABLE_SCALE_MAX,
+  cableValue,
+  normCableScale,
   type Cable,
   type Endpoint,
   type SideKey,
@@ -9373,6 +9378,53 @@ export class Editor {
     return sides === 'avg' ? { text: 'L+R', jack: true } : sides === 'left' ? { text: 'L', jack: true } : null;
   }
 
+  /** does cable c go into a keys input (it carries notes: no gain or offset, patch.ts normCableScale) */
+  private keysCable(c: Cable): boolean {
+    const m = this.patch.modules.find((x) => x.id === c.to.module);
+    return !!m && DEFS[m.type]?.inputs.find((p) => p.name === c.to.port)?.kind === 'keys';
+  }
+
+  /** a cable's right-click menu (#1475): its gain and its offset, each typed in a small field by the pointer, back to ×1 +0,
+   *  and disconnect (`remove`, as a click). `cables`: the patch cables drawn as this one, set together with the ones a card
+   *  row ties to them (#357, as a removal takes them) */
+  private cableMenu(cables: Cable[], remove: () => void, e: MouseEvent): void {
+    const all = [...new Set(cables.flatMap((c) => [c, ...this.tiedCables(c).flatMap((end) => this.patch.cables.filter((x) => sameEnd(x.from, c.from) && sameEnd(x.to, end)))]))];
+    const c = cables[0];
+    const range = `${-CABLE_SCALE_MAX}..${CABLE_SCALE_MAX}`;
+    const ask = (k: 'gain' | 'offset'): void => void askName({
+      title: k === 'gain' ? `Gain: what the cable carries is multiplied by it (−1 inverts it; ${range})` : `Offset: added to what the cable carries, after the gain (${range})`,
+      initial: scaleEntryText(c[k] ?? (k === 'gain' ? 1 : 0)),
+      at: { x: e.clientX, y: e.clientY },
+      ok: 'Set',
+    }).then((text) => {
+      if (text === null) return;
+      const v = parseScale(text);
+      if (v === null) this.ev.onError(`${k}: "${text}" is not a number`);
+      else this.scaleCables(all, (x) => { x[k] = cableValue(v); });
+    });
+    const w = this.world.getBoundingClientRect();
+    this.popMenu(cableScaleItems(c, {
+      gain: () => ask('gain'),
+      offset: () => ask('offset'),
+      reset: () => this.scaleCables(all, (x) => { delete x.gain; delete x.offset; }),
+      disconnect: remove,
+    }), { x: (e.clientX - w.left) / this.zoom, y: (e.clientY - w.top) / this.zoom });
+  }
+
+  /** `set` on each of these cables' gain or offset, held as the FM-1 holds them (normCableScale): one undo step, which
+   *  reloads the browser's engine and sends the patch to a linked FM-1 like every structural change (change, onStructure) */
+  private scaleCables(cables: Cable[], set: (c: Cable) => void): void {
+    this.change(() => {
+      for (const was of cables) {
+        // (the patch's own cable: the same object, unless an undo came while the field was open)
+        const c = this.patch.cables.includes(was) ? was : this.patch.cables.find((x) => sameEnd(x.from, was.from) && sameEnd(x.to, was.to) && x.side === was.side);
+        if (!c) continue;
+        set(c);
+        normCableScale(c, this.keysCable(c));
+      }
+    });
+  }
+
   /** Outside cables end at side jacks; internal branches are editable input-to-parameter routes. */
   drawCables(): void {
     this.positionSideCables();
@@ -9402,8 +9454,22 @@ export class Editor {
       return svg;
     };
     for (const dot of [...this.ports.values(), ...this.sliderPorts.map((p) => p.jack)]) dot.classList.remove('connected');
+    // the patch cables a drawn cable stands for (a card jack that feeds several inner inputs is drawn once), filled below:
+    // its right-click menu scales them together (#1475)
+    const together = new Map<Cable, Cable[]>();
     const add = (from: HTMLElement, to: HTMLElement, kind: string, remove: (() => void) | null, titleOf: string | (() => string), internal = false, cable?: Cable, own?: { layer: SVGSVGElement; origin: HTMLElement }): void => {
-      const title = typeof titleOf === 'string' ? titleOf : titleOf();
+      // (#1475) a cable that can be removed and does not carry notes: a right-click sets its gain and offset (cableMenu)
+      const scales = cable && remove && !this.keysCable(cable) ? together.get(cable) ?? [cable] : null;
+      const titled = (): string => {
+        const t = typeof titleOf === 'string' ? titleOf : titleOf();
+        return cable ? cableTitle(t, cable, !!scales) : t;
+      };
+      const title = titled();
+      const menu = scales && remove ? (e: MouseEvent): void => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.cableMenu(scales, remove, e);
+      } : null;
       // Alt-click on a cable: listen to its source (#939) instead of disconnecting it
       const listen = (e: MouseEvent): boolean => !!cable && e.altKey && (this.toggleListen(cable.from), true);
       const path = document.createElementNS(SVGNS, 'path');
@@ -9420,11 +9486,12 @@ export class Editor {
         path.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); remove(); }
         });
+        if (menu) path.addEventListener('contextmenu', menu);
       }
       const hint = document.createElementNS(SVGNS, 'title'); hint.textContent = title; path.append(hint);
       const titles: SVGTitleElement[] = [hint];
       // a title from a function (a cable's source range) is worked out again when the pointer comes
-      const retitle = (): void => { if (typeof titleOf !== 'string') { const t = titleOf(); for (const h of titles) h.textContent = t; } };
+      const retitle = (): void => { if (typeof titleOf !== 'string') { const t = titled(); for (const h of titles) h.textContent = t; } };
       let layer = this.svg;
       let origin = this.world;
       if (internal) {
@@ -9441,8 +9508,9 @@ export class Editor {
       }
       layer.prepend(path);
       this.cablePaths.push({ path, from, to, origin, cable });
-      // its mark along the line (#1141): L / R on a side cable, L+R by the jack where a mono input averages the sides
-      const mark = cable && this.cableMark(cable);
+      // its mark along the line (#1141): L / R on a side cable, L+R by the jack where a mono input averages the sides; its
+      // gain and offset by the jack when it is scaled (#1475), in the same label
+      const mark = cable && cableLabel(this.cableMark(cable), cable);
       if (mark) {
         path.id = `cable-path-${this.cablePaths.length}`;
         const text = document.createElementNS(SVGNS, 'text');
@@ -9522,6 +9590,7 @@ export class Editor {
           hit.addEventListener('click', (e) => { e.stopPropagation(); if (!listen(e)) remove(); });
           hit.addEventListener('pointerenter', () => hover(true));
           hit.addEventListener('pointerleave', () => hover(false));
+          if (menu) hit.addEventListener('contextmenu', menu);
           const t = document.createElementNS(SVGNS, 'title'); t.textContent = title; hit.append(t);
           titles.push(t);
           cardLayer(card, 'entry-cables', true).append(hit);
@@ -9541,6 +9610,7 @@ export class Editor {
         if (remove) {
           copy.addEventListener('pointerdown', (e) => e.stopPropagation());
           copy.addEventListener('click', (e) => { e.stopPropagation(); if (!listen(e)) remove(); });
+          if (menu) copy.addEventListener('contextmenu', menu);
         }
       }
       if (internal && remove) {
@@ -9566,7 +9636,7 @@ export class Editor {
         setInputRoute(m, DEFS[m.type], port, pd.name, false);
       }), `Disconnect ${this.nameOf(m)} ${port} → ${pd.name}`, true);
     }
-    const physicalCables = new Set<string>();
+    const physicalCables = new Map<string, Cable[]>();
     const chain = this.chainTest();
     for (const c of this.patch.cables) {
       if (chain(c)) {
@@ -9595,8 +9665,14 @@ export class Editor {
       const kind = `${role === 'signal' ? 'audio' : role === 'mod' ? 'control' : role} role-${role}`;
       if (b) {
         const key = `${a.dataset.mod}:${a.dataset.port}:${b.dataset.mod}:${b.dataset.port}`;
-        if (!physicalCables.has(key)) add(a, b, kind, () => this.removeCable(c), () => withRange(`${this.endName(c.from)} → ${this.endName(c.to)}. Click to disconnect it`, src, c.from.port), false, c);
-        physicalCables.add(key);
+        const same = physicalCables.get(key);
+        if (same) same.push(c);
+        else {
+          const drawn = [c];
+          physicalCables.set(key, drawn);
+          together.set(c, drawn);
+          add(a, b, kind, () => this.removeCable(c), () => withRange(`${this.endName(c.from)} → ${this.endName(c.to)}. Click to disconnect it`, src, c.from.port), false, c);
+        }
       } else
         // a pin has no jack: its cable is drawn to every thumb it feeds, and each drawn cable removes just that route
         for (const { jack, pd } of thumbs) add(a, jack, kind, () => this.change(() => {

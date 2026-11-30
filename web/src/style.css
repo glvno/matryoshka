@@ -151,7 +151,8 @@ main { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .cable-core { stroke: var(--panel); stroke-width: 2; } .cable-core.role-keys { stroke-width: 4.6; }
 .cable-wire { stroke: var(--ink); stroke-width: 1.2; }
 /* stereo (#1141): a cable from a stereo module is two lines (a wide stroke split by a core in the panel colour); a side
-   cable says L or R along it, a stereo cable a mono jack averages says L+R near that jack */
+   cable says L or R along it, a stereo cable a mono jack averages says L+R near that jack; a scaled cable (#1475) says its
+   gain and offset near that jack, in the same label */
 .cable.stereo { stroke-width: 5; } .cable-core.stereo { stroke-width: 1.4; }
 .cable-mark { font: 700 9px/1 'Barlow Condensed', system-ui, sans-serif; fill: var(--ink); stroke: var(--panel); stroke-width: 3px; paint-order: stroke;
   dominant-baseline: central; pointer-events: none; }

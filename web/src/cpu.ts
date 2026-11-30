@@ -11,7 +11,7 @@ import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
 import { deviceView } from './poly';
 import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
-import { feedModel, outputRead, sourcesInto, stereoAt } from './feeds';
+import { feedModel, outputRead, sourcesInto, stereoAt, summedInto } from './feeds';
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 
@@ -385,16 +385,16 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     const t = table.types[m.type];
     if (!def || !t) continue;
     const inputs = new Set<string>(), outputs = new Set<string>();
-    const sources = new Map<string, number>();
+    const sources = new Map<string, number>();   // a summed input's sources (two or more, or one through a scaled cable, #1475), else 0
     const i = at.get(m.id)!;
     for (const c of p.cables) if (c.to.module === m.id && !inputs.has(c.to.port)) {
       inputs.add(c.to.port);
-      sources.set(c.to.port, sourcesInto(fm, i, c.to.port));
+      sources.set(c.to.port, summedInto(fm, i, c.to.port) ? sourcesInto(fm, i, c.to.port) : 0);
     }
     for (const c of p.cables) if (c.from.module === m.id) outputs.add(c.from.port);
     for (const port of def.outputs) if (outputRead(fm, i, port.name)) outputs.add(port.name);   // (a pair's right output, #1141)
     let one = table.node + t.cv;
-    for (const n of sources.values()) if (n >= 2) one += table.sum.port + n * table.sum.source;
+    for (const n of sources.values()) if (n) one += table.sum.port + n * table.sum.source;
     const moved = new Set<string>();
     if (def.paramInputs) {
       for (const pin of ['p1', 'p2'] as const)
