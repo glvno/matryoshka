@@ -4882,9 +4882,9 @@ export class Editor {
     return true;
   }
 
-  /** Save preset (owner 2026-11-30, D-1482) on engines `ids` of the patch heard: each one edited (it holds no preset's
+  /** Save preset (owner 2026-11-30, D-1232) on engines `ids` of the patch heard: each one edited (it holds no preset's
    *  values, heldPreset) is saved over the preset it remembers (a factory one: a user preset of its name takes its place,
-   *  D-1479), one step; an edited one that remembers none opens Save as… instead. False when none was edited ("Saved") */
+   *  D-1229), one step; an edited one that remembers none opens Save as… instead. False when none was edited ("Saved") */
   savePresets(ids: readonly number[]): boolean {
     const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
     if (!edited.length) return false;
@@ -4901,7 +4901,7 @@ export class Editor {
     if (a) this.storePresetDialog(a);
   }
 
-  /** Add to palette's edited sound (D-1483): each of engines `ids` edited since its preset is saved as preset `name`,
+  /** Add to palette's edited sound (D-1233): each of engines `ids` edited since its preset is saved as preset `name`,
    *  one step, over a preset of that name. What it saved and from when, for main.ts to send on (no onPresetsSaved); null
    *  when none was edited or the store failed */
   savePresetsNamed(ids: readonly number[], name: string): { saved: SavedPreset[]; since: number } | null {
@@ -6135,7 +6135,7 @@ export class Editor {
   }
 
   /** the presets menu of an assembly device: load one, Save over the one it remembers, Save as…, rename, delete (or
-   *  Restore factory for a user preset in a factory one's place, D-1479). An instrument with an FX drawer lists its
+   *  Restore factory for a user preset in a factory one's place, D-1229). An instrument with an FX drawer lists its
    *  presets with the chain each holds and what loading it adds to or removes from the drawer; instrument-only ones are
    *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. */
   private presetItems(a: AssemblyInst): MenuItem[] {
@@ -6175,7 +6175,7 @@ export class Editor {
   }
 
   /** The Save dialog (Save as…): the preset's name, the one the assembly remembers to start with (owner 2026-11-30: a
-   *  name in use replaces that preset, with Undo; a factory one's takes its place, D-1479), and what it holds. An
+   *  name in use replaces that preset, with Undo; a factory one's takes its place, D-1229), and what it holds. An
    *  instrument with an FX drawer: the instrument and its chain as one sound, with the count of values against the 176 a
    *  preset holds; the Output drawer belongs to the patch and is not stored. An effect: its own controls, loadable onto
    *  any copy of it. */

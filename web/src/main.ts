@@ -1508,7 +1508,7 @@ nameInput.oninput = () => {
 };
 const saveBtn = $<HTMLButtonElement>('save-patch-btn');
 /** keep the open patch in Your patches (saved.ts) under its name, over the copy of that name (the one it was opened from,
- *  or another), always with Undo (owner 2026-11-30, D-1484) */
+ *  or another), always with Undo (owner 2026-11-30, D-1234) */
 const saveCurrent = (): void => {
   if (!editor.patch.name.trim()) {
     nameInput.focus();
@@ -1529,7 +1529,7 @@ const saveCurrent = (): void => {
   setTimeout(() => saveBtn.classList.remove('saved'), 900);
 };
 /** Save as… (the patch menu): the open patch under a name the user gives, a new patch in Your patches (a name in use
- *  replaces that patch, with Undo, D-1484) */
+ *  replaces that patch, with Undo, D-1234) */
 async function saveCurrentAs(anchor: HTMLElement): Promise<void> {
   const name = await askName({ title: 'Save to Your patches as', initial: editor.patch.name.trim() || 'Untitled', anchor, ok: 'Save' });
   if (!name) return;
@@ -1825,7 +1825,7 @@ const askPaletteName = (initial: string, anchor?: HTMLElement | null): Promise<s
 /** chip `pos` of the square on screen (where a name prompt for it opens) */
 const chipAt = (pos: number): HTMLElement | null => paletteShown()?.querySelector<HTMLElement>(`.pal-chip[data-pos="${pos}"]`) ?? null;
 /**
- * The name sound `patch` goes into a palette under (owner 2026-11-30, D-1483; snapshot-presets.ts soundName): exactly
+ * The name sound `patch` goes into a palette under (owner 2026-11-30, D-1233; snapshot-presets.ts soundName): exactly
  * presets (this browser's, or the FM-1's when `fm1`), no question; edited, asked, the preset it was loaded from filled in.
  * `heard`: it is the editor's patch, whose edited engines then take presets of the name given, over a preset of that name
  * (saved and sent as Save preset does, with Undo), so the sound goes in under presets. The name and the patch to add, or
@@ -1859,7 +1859,7 @@ const dropOnSaved = async (id: string, pos: number, item: PatchDragItem, anchor:
   const got = await nameSound(patch, item.name, anchor, { heard: !!item.heard, fm1: false });
   if (got) setSavedSound(id, pos, soundOf(got.name, got.patch));
 };
-/** position `pos` of saved palette `id` holds `sound`: what it held is replaced, with Undo (D-1483) */
+/** position `pos` of saved palette `id` holds `sound`: what it held is replaced, with Undo (D-1233) */
 function setSavedSound(id: string, pos: number, sound: PaletteSound): void {
   const p = paletteStore.get(id);
   const was = p?.sounds[pos] ?? null;
@@ -2125,7 +2125,7 @@ const importPalette = (raw: unknown): void => {
   const replaced = paletteStore.replaced;
   openSavedPalette(p.id);
   status.textContent = `Imported ${p.name}${replaced ? ', replacing the palette of that name' : ''}${got.dropped ? `: ${got.dropped} sound${got.dropped > 1 ? 's' : ''} could not be read and ${got.dropped > 1 ? 'are' : 'is'} left empty` : ''}`;
-  // (a name in use replaces that palette, with Undo, D-1484)
+  // (a name in use replaces that palette, with Undo, D-1234)
   if (!replaced) return void showToast(status.textContent);
   showUndo(status.textContent, () => {
     paletteStore.remove(p.id);
@@ -2306,7 +2306,7 @@ const saveSnapshotPatch = (s: Snapshot, why = ''): void => {
   if (!name) return;
   const { msg, replaced } = keepPatch({ ...p, name });
   status.textContent = `${msg}${why ? ` (a new patch, as ${why})` : ''}`;
-  // (a name in use replaces that patch, with Undo, D-1484)
+  // (a name in use replaces that patch, with Undo, D-1234)
   if (replaced) showUndo(`"${replaced.name}" replaced in Your patches`, () => {
     status.textContent = putBackSaved(replaced) ? `the earlier "${replaced.name}" is back in Your patches` : `"${replaced.name}" could not be put back: the browser refused the storage`;
   });
@@ -2333,7 +2333,7 @@ const saveSnapshot = async (s: Snapshot): Promise<void> => {
     status.textContent = r.line;
     return void showToast(r.line);
   }
-  // (the presets it made reach a linked FM-1 too, with Undo, D-1481)
+  // (the presets it made reach a linked FM-1 too, with Undo, D-1231)
   const sync = await syncSaved(r.made, device, since);
   status.textContent = `${r.line}. ${sync.line}`;
   showUndo(status.textContent, () => void sync.undo().then((t) => { status.textContent = t; libraryPanes.presets?.refresh(); }));
@@ -2363,7 +2363,7 @@ const revertCandidate = (letter: string): void => {
   showStop(letter);
   if (editor.revert()) status.textContent = `${snapTitle(editor.snaps.shown)} is back to how it was made (Ctrl/Cmd+Z undoes it)`;
 };
-/** Save preset (owner 2026-11-30, D-1482): each engine of the candidate heard edited since its preset is saved over it
+/** Save preset (owner 2026-11-30, D-1232): each engine of the candidate heard edited since its preset is saved over it
  *  (Editor.savePresets); none edited: "Saved", nothing to do */
 const savePreset = (): void => {
   const engines = presetEngines(editor.patch);
@@ -2642,7 +2642,7 @@ const commands = (): Command[] => {
     { kind: 'command', label: 'Previous candidate', detail: 'Alt+K', keywords: 'compare ab a/b switch flip cycle back current patch snapshot', run: inPatch(() => cycleSnapshots(-1)) },
     ...editor.snaps.list.filter((s) => s.letter !== editor.snaps.current).map((s) => ({ kind: 'command' as const, label: `Hear candidate ${snapTitle(s)}`, keywords: 'compare ab a/b switch show snapshot current patch', run: inPatch(() => showStop(s.letter)) })),
     { kind: 'command', label: snapSide.folded ? 'Open the Sound design sidebar' : 'Fold the Sound design sidebar', keywords: 'candidates rail snapshots side panel output scope', run: () => snapSide.setFolded(!snapSide.folded) },
-    // Save preset (D-1482): over each edited engine's preset; Save as…, one item per engine
+    // Save preset (D-1232): over each edited engine's preset; Save as…, one item per engine
     ...(presetEngines(editor.patch).length ? [{ kind: 'command' as const, label: 'Save preset', detail: presetsSaved(editor.patch) ? 'Saved: nothing changed' : 'over the presets the candidate you hear was loaded from', keywords: 'preset store save engine sound candidate overwrite', run: inPatch(() => savePreset()) }] : []),
     ...presetEngines(editor.patch).map((a) => ({ kind: 'command' as const, label: `Save preset of ${a.label} as…`, detail: 'the candidate you hear', keywords: 'preset store save engine sound candidate new', run: inPatch(() => editor.savePresetAs(a.id)) })),
     // Mutate and Randomize (#944): the selected cards' parameters, one undo step
@@ -3569,7 +3569,7 @@ function showLibrarySection(): void {
 }
 /** an FM-1 connected or went away: the Library's FM-1 columns follow (the one on screen reads the FM-1 now); once its
  *  palette is read, a slot Consolidate widened that holds its narrow patch again is offered to widen again, else the
- *  presets saved while no FM-1 was linked are offered to send (nothing syncs by itself, D-1481) */
+ *  presets saved while no FM-1 was linked are offered to send (nothing syncs by itself, D-1231) */
 function libraryDeviceChanged(): void {
   for (const [k, pane] of Object.entries(libraryPanes)) pane.deviceChanged(currentView === 'library' && k === librarySection);
   void palette?.connected().then(() => offerWidenAgain()).then((offered) => { if (!offered) offerUnsent(); });
@@ -3585,7 +3585,7 @@ async function offerWidenAgain(): Promise<boolean> {
   return true;
 }
 /** an FM-1 connected and this browser has presets saved while none was linked (marked "not on the FM-1"): the difference
- *  said, Send writes them over the FM-1's of those names, with Undo (owner 2026-11-30, D-1481: the user chooses) */
+ *  said, Send writes them over the FM-1's of those names, with Undo (owner 2026-11-30, D-1231: the user chooses) */
 function offerUnsent(): void {
   if (!device.connected || !device.hasPresets) return;
   const due = userPresets().filter((p) => p.unsent && fm1Takes(p, device));

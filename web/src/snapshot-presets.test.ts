@@ -132,7 +132,7 @@ describe('Save preset on the candidate heard (D-1426)', () => {
   });
 });
 
-describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1482, D-1479)', () => {
+describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D-1229)', () => {
   it('reads "Saved" while every engine plays a preset; Save does nothing then', () => {
     const { editor } = rig();
     expect(presetsSaved(editor.patch)).toBe(true);   // (a fresh engine holds its Init)
@@ -180,7 +180,7 @@ describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1482, D
     expect(userPresets().map((x) => x.name).sort()).toEqual(['Lead', 'Pad']);
   });
 
-  it('Add to palette\'s name (D-1483): exactly presets, no question and their names; edited, the preset it was loaded from', () => {
+  it('Add to palette\'s name (D-1233): exactly presets, no question and their names; edited, the preset it was loaded from', () => {
     const { editor, a } = rig();
     expect(soundName(editor.patch, 'Untitled B')).toEqual({ ask: false, name: 'Init', uses: ['Init'] });
     savePreset(editor, a.id, 'Pad');

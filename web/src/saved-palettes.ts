@@ -243,7 +243,7 @@ export class SavedPaletteStore {
     return this.palettes.get(id);
   }
 
-  /** the palette the last create or rename replaced (owner 2026-11-30, D-1484: saving under a name in use replaces that
+  /** the palette the last create or rename replaced (owner 2026-11-30, D-1234: saving under a name in use replaces that
    *  palette; it went to Recently deleted, and putBack brings it back), or null */
   replaced: SavedPalette | null = null;
 

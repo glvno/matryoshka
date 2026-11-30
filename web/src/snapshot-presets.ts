@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Save preset's engines (D-1426): the candidate heard is stored as a preset of one of its engines, an instrument with its FX
 // drawer (D-1403) as Store preset captures one; the Output drawer belongs to the patch and is never one. And the name
-// Add to palette gives a sound (D-1483): a sound that is exactly presets is added under their names with no question; an
+// Add to palette gives a sound (D-1233): a sound that is exactly presets is added under their names with no question; an
 // edited one is asked for a name, the preset it was loaded from filled in.
 import { assembliesOf, parentOf, type AssemblyInst } from './assembly';
 import { capturePreset, currentValues, heldPreset, presetsOf, rememberedPreset, type Preset } from './device-presets';
@@ -22,7 +22,7 @@ export const presetsSaved = (p: Patch): boolean => presetEngines(p).every((a) =>
 export type SoundName = { ask: false; name: string; uses: string[] } | { ask: true; initial: string };
 
 /**
- * How Add to palette (and a drop on a palette's chip) names sound `p` (owner 2026-11-30, D-1483). Each engine holding a
+ * How Add to palette (and a drop on a palette's chip) names sound `p` (owner 2026-11-30, D-1233). Each engine holding a
  * preset's values, one this browser has (heldPreset) or one of `onFm1` (the FM-1's own, compared as it keeps values),
  * makes the sound exactly presets: no question, the name is theirs. An engine edited since makes it ask, with the preset
  * that engine was loaded from filled in (choosing it saves over it). With no engine, or none loaded from a preset, it asks

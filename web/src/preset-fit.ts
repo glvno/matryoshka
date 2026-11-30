@@ -788,7 +788,7 @@ function drawersAsPlayed(p: Patch): Patch {
  * values differ from the slot's takes a preset of exactly those values: one this browser has (factory or the user's, the
  * one the device remembers first), else one of `extra` (a saved sound's own presets), else one of `onFm1` (the FM-1's
  * own user presets), else a new one named `name` (the name the sound is added under). A name in use is never numbered
- * (owner 2026-11-30, D-1479): the new preset replaces the browser's and the FM-1's of that name; but the slot's own
+ * (owner 2026-11-30, D-1229): the new preset replaces the browser's and the FM-1's of that name; but the slot's own
  * device preset name cannot (the FM-1 recalls a preset only by a name the slot's device is not on), and that is a reason
  * to store the patch. A user preset in a factory preset's place reaches the FM-1 only when `o.overFactory` (its firmware
  * lets it win, INFO byte 25 bit 6); else the factory preset is named when it has exactly those values, and otherwise it
@@ -857,7 +857,7 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
     else if (factory) pick = { preset: factory, from: 'factory', asm: a.id };
     else if (there) pick = { preset: { ...want, name: devicePresetName(there.name) }, from: 'fm1', asm: a.id };
     else {
-      // (never numbered: a preset of that name, the browser's or the FM-1's, is replaced, D-1479)
+      // (never numbered: a preset of that name, the browser's or the FM-1's, is replaced, D-1229)
       if (samePreset(h.preset, base)) return { why: `the slot's ${label} is on preset ${base} already, and the FM-1 recalls a preset only by a name the slot's device is not on` };
       if (!recalled({ ...want, name: base })) return { why: `preset ${base} would take the factory ${base}'s place, and this FM-1 plays the factory one by that name: update the FM-1` };
       pick = { preset: { ...want, name: base }, from: 'new', asm: a.id };

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Library > Presets (#218): two columns. "In this browser" lists the user's presets (device-presets.ts; the factory ones
 // ship with the app and are not listed), each with → (to the FM-1), Rename and Delete (at once, with Undo; one in a factory
-// preset's place has Restore factory instead, D-1479), one saved while no FM-1 was linked marked "not on the FM-1"
-// (D-1481), and under them the last presets saves replaced, each with Restore (D-1480). "FM-1" lists the FM-1's own
+// preset's place has Restore factory instead, D-1229), one saved while no FM-1 was linked marked "not on the FM-1"
+// (D-1231), and under them the last presets saves replaced, each with Restore (D-1230). "FM-1" lists the FM-1's own
 // presets (#195: its store, separate from the editor's), read on connect and on entering the section, each with ← (into
 // this browser) and Delete (on the FM-1, asks first). → and Send all write over the FM-1's preset of that name at once,
-// with Undo. Nothing syncs by itself when an FM-1 connects: the user chooses (D-1481).
+// with Undo. Nothing syncs by itself when an FM-1 connects: the user chooses (D-1231).
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { FACTORY } from './assemblies';
 import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, forgetReplaced, importPresets, presetsFor, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type Preset } from './device-presets';
@@ -117,7 +117,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
     refresh();
   };
 
-  /** send `list` to the FM-1 over its presets of those names, at once, with Undo (D-1481) */
+  /** send `list` to the FM-1 over its presets of those names, at once, with Undo (D-1231) */
   const send = (list: Preset[]): void => void run('Sending', async () => {
     const r = await sendToFm1(list, device);
     onFm1 = await device.listPresets();

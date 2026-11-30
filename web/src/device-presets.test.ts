@@ -113,7 +113,7 @@ describe('presets (#192)', () => {
     expect(applyPreset(p, o, userPresets()[0])).toBe(false);
   });
 
-  it('overwrite, rename, delete, step; a name in use is replaced, never numbered, and a factory one\'s takes its place (D-1479)', () => {
+  it('overwrite, rename, delete, step; a name in use is replaced, never numbered, and a factory one\'s takes its place (D-1229)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
     const s = structureOf(p, a);
@@ -153,7 +153,7 @@ describe('presets (#192)', () => {
     expect(stepPreset(p, a, -1)!.name).toBe('Bright');
   });
 
-  it('keeps the last REPLACED_MAX presets saves replaced, newest first, in localStorage, and restores one (D-1480)', () => {
+  it('keeps the last REPLACED_MAX presets saves replaced, newest first, in localStorage, and restores one (D-1230)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
     const row = rowOrder(p, a)[0];
@@ -179,7 +179,7 @@ describe('presets (#192)', () => {
     expect(restoreReplaced(99)).toBeNull();
   });
 
-  it('a user preset in a factory one\'s place: Restore factory takes it out (onto the replaced list) (D-1479)', () => {
+  it('a user preset in a factory one\'s place: Restore factory takes it out (onto the replaced list) (D-1229)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
     const s = structureOf(p, a);
@@ -196,7 +196,7 @@ describe('presets (#192)', () => {
     expect(restoreFactory({ ...put, name: 'Nothing' })).toBeNull();
   });
 
-  it('a preset saved is marked unsent until it reaches the FM-1; a file never carries the mark (D-1481)', () => {
+  it('a preset saved is marked unsent until it reaches the FM-1; a file never carries the mark (D-1231)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
     storePreset(p, a, 'Pad');

@@ -222,14 +222,14 @@ describe('a palette open', () => {
     expect(nameInput().value).toBe('Palette 1');
   });
 
-  it('a patch dropped on chip 3 goes to main with that chip (main names it and replaces what is there, D-1483)', async () => {
+  it('a patch dropped on chip 3 goes to main with that chip (main names it and replaces what is there, D-1233)', async () => {
     const { section, s, drop } = await rig([pal('a', 'Palette 1', 1000)]);
     section.open('a');
     await drop(2, item('NIGHT BUS B'));
     expect(s.dropped.map((d) => [d.id, d.pos, d.name, d.anchor.dataset.pos])).toEqual([['a', 2, 'NIGHT BUS B', '2']]);
   });
 
-  it('a name another palette has replaces that palette, and main is told (D-1484)', async () => {
+  it('a name another palette has replaces that palette, and main is told (D-1234)', async () => {
     const { store, section, s } = await rig([pal('a', 'Palette 1', 1000), pal('b', 'Pads', 900)]);
     section.open('a');
     nameInput().value = 'pads';

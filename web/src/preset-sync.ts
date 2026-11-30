@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Saving a preset reaches a linked FM-1 too (owner 2026-11-30, D-1481): a save writes this browser's preset and, with an
+// Saving a preset reaches a linked FM-1 too (owner 2026-11-30, D-1231): a save writes this browser's preset and, with an
 // FM-1 linked, the FM-1's of that name, over what either held, with no question; Undo puts both back as they were, and
-// each preset replaced stays restorable from Library › Presets (D-1480). Offline the preset is marked "not on the FM-1";
+// each preset replaced stays restorable from Library › Presets (D-1230). Offline the preset is marked "not on the FM-1";
 // nothing syncs by itself when an FM-1 connects: the editor says what differs and the user sends it. A user preset that
-// takes a factory preset's place (D-1479) stays in this browser while the FM-1's firmware plays its factory preset by
+// takes a factory preset's place (D-1235) stays in this browser while the FM-1's firmware plays its factory preset by
 // that name (no INFO byte 25 bit 6).
 import { factoryShadowed, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, type Preset, type StoredPreset } from './device-presets';
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
@@ -67,7 +67,7 @@ const listed = (names: readonly string[]): string => names.join(', ');
 
 /**
  * After a save stored `saved` in this browser (from `since`, Date.now() before it): each goes to the linked FM-1 too, over
- * its preset of that name (D-1481), or is left marked "not on the FM-1". The line says what was saved over or replaced
+ * its preset of that name (D-1231), or is left marked "not on the FM-1". The line says what was saved over or replaced
  * (owner: "replaced Pad"); Undo puts this browser's presets and the FM-1's back as they were and takes the history
  * entries the save made out again.
  */
@@ -137,7 +137,7 @@ export async function sendToFm1(list: readonly Preset[], d: PresetLink): Promise
 }
 
 /** Library › Presets, Restore: history entry `i` back as the user preset of its name (the one it replaces goes onto the
- *  history), sent to a linked FM-1 too (D-1480, D-1481). Its line */
+ *  history), sent to a linked FM-1 too (D-1230, D-1231). Its line */
 export async function restoreFromHistory(i: number, d: PresetLink): Promise<string> {
   const since = Date.now();
   const p = restoreReplaced(i);

@@ -707,7 +707,7 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     expect(fm1.entries.slice(0, 3).map((e) => [e?.slot, e?.devices.map((x) => x.name)])).toEqual([[0, ['Lead']], [0, ['Mine 1']], [0, ['THEIRS']]]);
     expect(userPresets().map((x) => x.name).sort()).toEqual(['Mine 1', 'THEIRS']);   // (the FM-1's own joins this browser's)
   });
-  it('a drop on a position holding a sound replaces it, with Undo putting that sound back (owner 2026-11-30, D-1483)', async () => {
+  it('a drop on a position holding a sound replaces it, with Undo putting that sound back (owner 2026-11-30, D-1233)', async () => {
     const { fm1, palette, held, synth, undos } = await monolith();
     const one = structuredClone(held), two = structuredClone(held);
     tweak(one, synth(one));
@@ -724,7 +724,7 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     await fm1.quiet();
     expect(fm1.entries[3]).toEqual(was);
   });
-  it('a user preset in a factory one\'s place (D-1479): this FM-1 recalls the factory one, so its values must be the factory\'s, else the patch is stored; firmware with bit 6 takes it', async () => {
+  it('a user preset in a factory one\'s place (D-1235): this FM-1 recalls the factory one, so its values must be the factory\'s, else the patch is stored; firmware with bit 6 takes it', async () => {
     const base = drawerScope(FM1_PRESETS['Monolith D'](), FM1_PRESETS['Monolith D']().assemblies!.find((a) => a.name === 'Monolith D')!)!.base;
     for (const over of [false, true]) {
       mem.clear();

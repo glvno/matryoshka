@@ -170,7 +170,7 @@ export interface SideView {
   deleted: readonly Deleted[];
   /** the engines Save preset saves (0: no Save preset button) */
   engines: number;
-  /** every engine plays its preset as stored: Save preset reads "Saved" and is off (D-1482) */
+  /** every engine plays its preset as stored: Save preset reads "Saved" and is off (D-1232) */
   saved: boolean;
   /** a Generate round that renders by ear (a category, #1033): found so far of the round's count, and how many were
    *  rendered of the most it renders; null when none runs */

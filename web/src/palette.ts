@@ -209,7 +209,7 @@ export interface PalettePorts {
     getPreset(structure: string, name: string): Promise<number[] | null>;
     putPreset(structure: string, name: string, values: number[]): Promise<void>;
     deletePreset(structure: string, name: string): Promise<void>;
-    /** a user preset of a factory preset's name wins over the factory one there (D-1479, INFO byte 25 bit 6) */
+    /** a user preset of a factory preset's name wins over the factory one there (D-1235, INFO byte 25 bit 6) */
     readonly presetsOverFactory: boolean;
   };
   /** this browser's patches that can be an entry's copy (bank.ts bankCandidates) */
@@ -234,7 +234,7 @@ export interface PalettePorts {
   /** Add to palette found no empty position: say `text` where the chips are, offering `replace` (the same sound into
    *  the position picked) (#1258) */
   full(text: string, replace: (pos: number) => void): void;
-  /** an add replaced something (the sound at its position, a preset of a name it gave, D-1479): say `line` with Undo,
+  /** an add replaced something (the sound at its position, a preset of a name it gave, D-1229): say `line` with Undo,
    *  which puts them back and says what it did */
   undoable?(line: string, undo: () => Promise<string>): void;
   /** a sound was stored into an FM-1 slot on its way into the palette: the Library's FM-1 column reads the bank again */
@@ -449,7 +449,7 @@ export class Palette {
    * the FM-1 column, pointed at as it is; `patch` null: one this browser has no copy of (its entry keeps no presets,
    * pattern 1). A failure takes back what was stored for it and says so. False when nothing was added. `presets`: a
    * saved sound's own presets, looked up after this browser's; one the entry uses joins this browser's presets. What it
-   * replaced (the sound at `pos`, a preset of the browser's or the FM-1's of a name it gives, D-1479) comes back with the
+   * replaced (the sound at `pos`, a preset of the browser's or the FM-1's of a name it gives, D-1229) comes back with the
    * Undo it offers (ports.undoable).
    */
   async add(name: string, patch: Patch | null, o: { pos?: number; slot?: { slot: number; name: string }; presets?: Preset[] } = {}): Promise<boolean> {
@@ -746,10 +746,10 @@ export class Palette {
   }
 
   /** send the FM-1 the user presets `want` (each under the name the entry gives it) that it has not got, or has with
-   *  other values (compared in Q16, as it keeps them): each one it replaces there goes onto the replaced presets (D-1480),
+   *  other values (compared in Q16, as it keeps them): each one it replaces there goes onto the replaced presets (D-1230),
    *  and each write's undo onto `undo`. A preset the FM-1 cannot take (its store full, firmware without presets or too old
    *  for it) is `lost`, with why; a user preset in a factory one's place its firmware would not recall stays in this
-   *  browser (the entry's slot carries its values, D-1479); any other failure throws */
+   *  browser (the entry's slot carries its values, D-1229); any other failure throws */
   private async sendPresets(want: { name: string; preset: Preset }[], undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = []): Promise<{ sent: string[]; updated: string[]; lost: { name: string; why: string }[] }> {
     const d = this.ports.device;
     const out = { sent: [] as string[], updated: [] as string[], lost: [] as { name: string; why: string }[] };

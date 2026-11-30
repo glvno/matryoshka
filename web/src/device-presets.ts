@@ -4,7 +4,7 @@
 // in the editor rebuilds the drawer to match. Older instrument-only presets ("no FX") load the instrument and leave its
 // drawer as it is. An effect has presets of its own (its card values), loadable onto any copy. A plain module never has
 // any. User presets live in localStorage `matryoshka.presets`; factory ones (#193) come with the app, read-only (a user
-// preset saved under one's name takes its place in the lists, D-1479; the presets saves replaced are kept to restore, D-1480). A patch remembers which preset each assembly was set to (AssemblyInst.preset), for display
+// preset saved under one's name takes its place in the lists, D-1229; the presets saves replaced are kept to restore, D-1230). A patch remembers which preset each assembly was set to (AssemblyInst.preset), for display
 // only: the patch plays its own values. Not the A/B snapshot, not a patch (a patch is the whole stored thing).
 import { type AssemblyDef, type AssemblyInst } from './assembly';
 import { DEFS } from './modules';
@@ -36,14 +36,14 @@ export interface Preset {
   /** shipped with the app: read-only */
   factory?: true;
   /** saved in this browser while no FM-1 was linked (or the FM-1 did not take it): Library › Presets marks it "not on the
-   *  FM-1", and the editor offers to send it when an FM-1 connects (D-1481) */
+   *  FM-1", and the editor offers to send it when an FM-1 connects (D-1231) */
   unsent?: true;
 }
 
 /** the file format of an exported library */
 export const PRESETS_FORMAT = 'matryoshka-presets';
 const STORE = 'matryoshka.presets';
-/** the user presets that saves replaced, newest first (D-1480) */
+/** the user presets that saves replaced, newest first (D-1230) */
 const REPLACED_STORE = 'matryoshka.presets.replaced';
 /** how many replaced presets Library › Presets keeps to restore */
 export const REPLACED_MAX = 10;
@@ -163,7 +163,7 @@ function writeUser(list: readonly Preset[]): void {
 const byName = (a: Preset, b: Preset): number => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 /** `list` without the factory presets whose name one of its user presets has: a user preset saved under a factory
- *  preset's name takes its place (D-1479) */
+ *  preset's name takes its place (D-1229) */
 const unshadowed = (list: Preset[]): Preset[] => list.filter((f) => !f.factory || !list.some((u) => !u.factory && sameName(u.name, f.name)));
 
 /** the presets of a structure: factory first (in their own order, Init first), then the user's by name; a factory one
@@ -172,7 +172,7 @@ export function presetsFor(structure: string): Preset[] {
   return unshadowed([...factoryFor(structure), ...userPresets().filter((p) => p.structure === structure).sort(byName)]);
 }
 
-/** the factory preset user preset `u` takes the place of (one of its instrument's with its name), if any (D-1479) */
+/** the factory preset user preset `u` takes the place of (one of its instrument's with its name), if any (D-1229) */
 export function factoryShadowed(u: Preset): Preset | undefined {
   const base = drawerPresetInfo(u)?.baseStructure;
   const pool = [...factoryFor(u.structure), ...factoryDrawerPresets(u.structure), ...(base ? [...factoryDrawerPresets(base), ...factoryFor(base)] : [])];
@@ -418,7 +418,7 @@ export function heldPreset(p: Patch, a: AssemblyInst): Preset | undefined {
 }
 
 /** what a save stored: the user preset, the user presets of the assembly's instrument it replaced (that name, any of its
- *  structures, D-1479), and the factory preset whose place it takes, if any */
+ *  structures, D-1229), and the factory preset whose place it takes, if any */
 export interface StoredPreset { put: Preset; replaced: Preset[]; factory?: Preset }
 
 /** store the assembly's values as a user preset under `name` (addPresetOf); the assembly remembers it. Returns the name */
@@ -436,7 +436,7 @@ export function storePresetOf(p: Patch, a: AssemblyInst, name: string): StoredPr
 }
 
 /** Store `preset` (values captured from the assembly `a` of `p`, or from a version of `p`: a snapshot, #1031) as a user
- *  preset of `a` under its own name, never numbered (owner 2026-11-30, D-1479): a user preset of that name the assembly
+ *  preset of `a` under its own name, never numbered (owner 2026-11-30, D-1229): a user preset of that name the assembly
  *  can load (its structure or another of its instrument's: with or without its FX drawer) is replaced, and goes to the
  *  replaced presets (replacedPresets); a factory preset of that name stays, and the user preset takes its place in the
  *  lists. It is marked unsent until it reaches the FM-1 (markSent). The assembly is left as it is. */
@@ -483,7 +483,7 @@ export function markSent(structure: string, name: string): void {
   writeUser(list);
 }
 
-/** a preset a save replaced (D-1480): as it was (`browser`: this browser's copy; else only the FM-1 had it, with these
+/** a preset a save replaced (D-1230): as it was (`browser`: this browser's copy; else only the FM-1 had it, with these
  *  values), when, and the FM-1's values it replaced on the FM-1 at the same time, if any */
 export interface ReplacedPreset { preset: Preset; at: number; browser: boolean; fm1?: number[] }
 
@@ -548,7 +548,7 @@ export function restoreReplaced(i: number): Preset | null {
   return put;
 }
 
-/** Restore factory (D-1479): user preset `u`, which takes a factory preset's place, out of the library (onto the
+/** Restore factory (D-1229): user preset `u`, which takes a factory preset's place, out of the library (onto the
  *  history), so the factory one is listed again. That factory preset, or null when `u` takes none's place */
 export function restoreFactory(u: Preset): Preset | null {
   const f = factoryShadowed(u);
@@ -564,7 +564,7 @@ export function restoreFactory(u: Preset): Preset | null {
  * case (which keeps its own spelling, and goes to the replaced presets when its values differ); a name in capitals only,
  * as the FM-1 writes them, otherwise takes the editor's style (INIT 2 -> Init 2). One of an earlier structure of a factory
  * engine moves to today's (D-865); an old "+ FX" one (FXP1) becomes an FX drawer preset. One with a factory preset's name
- * takes its place (D-1479). False for an empty name. Returns the name it is stored under */
+ * takes its place (D-1229). False for an empty name. Returns the name it is stored under */
 export function addUserPreset(structure: string, name: string, values: number[]): string | false {
   let n = fixName(name);
   const m = movedPreset(structure, n, values);   // (an FM-1 keeps such presets as they are from firmware 1.29, D-865)

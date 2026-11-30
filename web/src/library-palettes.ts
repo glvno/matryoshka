@@ -24,9 +24,9 @@ export interface PalettesEvents {
   /** after store.remove: main offers Undo */
   deleted(p: SavedPalette): void;
   /** a patch dropped on chip `pos` of palette `id` (main names it as Add to palette does and replaces what is there, with
-   *  Undo, D-1483); `anchor` the chip */
+   *  Undo, D-1233); `anchor` the chip */
   dropSound(id: string, pos: number, item: PatchDragItem, anchor: HTMLElement): void;
-  /** palette `p` was renamed from `was` over `replaced`, a palette of that name (D-1484): main offers Undo */
+  /** palette `p` was renamed from `was` over `replaced`, a palette of that name (D-1234): main offers Undo */
   renamed(p: SavedPalette, was: string, replaced: SavedPalette): void;
   /** the open patch's candidates, as drag sources */
   candidates(): { patchName: string; rows: { letter: string; name?: string; item: PatchDragItem }[] };

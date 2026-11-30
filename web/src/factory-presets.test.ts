@@ -39,7 +39,7 @@ describe('factory presets (#193)', () => {
     expect(new Set(FACTORY_PRESETS.map((p) => `${p.structure}/${p.name}`)).size).toBe(FACTORY_PRESETS.length);
   });
 
-  it('load on an inserted engine; read-only; saving under one\'s name makes a user preset in its place (D-1479)', () => {
+  it('load on an inserted engine; read-only; saving under one\'s name makes a user preset in its place (D-1229)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Hera 4')!, 0, 0);
     const list = presetsOf(p, a);

@@ -47,7 +47,7 @@ it.each([
   { partial: true, sendAll: true },
   { partial: false, sendAll: false },
   { partial: false, sendAll: true },
-])('refreshes an open Library after patch transfer (partial=$partial), then sends over the FM-1\'s at once with Undo (all=$sendAll, D-1481)', async ({ partial, sendAll }) => {
+])('refreshes an open Library after patch transfer (partial=$partial), then sends over the FM-1\'s at once with Undo (all=$sendAll, D-1231)', async ({ partial, sendAll }) => {
   const patch = newPatch(DEFS);
   const assembly = insertAssembly(patch, DEFS, FACTORY.find((d) => d.name === 'supersaw stack')!, 0, 0);
   storePreset(patch, assembly, 'My Stack');

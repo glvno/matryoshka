@@ -124,7 +124,7 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     expect(act.calls).toEqual(['savePreset', 'savePresetAs', 'addToPalette', 'more', 'remove C', 'remove D', 'hear A', 'hear B', 'more']);
   });
 
-  it('Save preset: "Save preset" while edited, "Saved" and off when nothing changed (D-1482), ▾ Save as…; with no engine it is not there', () => {
+  it('Save preset: "Save preset" while edited, "Saved" and off when nothing changed (D-1232), ▾ Save as…; with no engine it is not there', () => {
     const s = strip();
     const list = [cand('A'), cand('B')];
     renderList(s, view(list, 'B', { engines: 1 }), actions());

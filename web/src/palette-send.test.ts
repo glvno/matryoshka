@@ -322,7 +322,7 @@ describe('Save from FM-1: the FM-1\'s palette as sounds (#1236)', () => {
 });
 
 describe('the name an add is given names what it makes (owner 2026-11-24)', () => {
-  it('a card-value tweak makes a preset of that name; a second tweak under that name replaces it, never numbered, with Undo (D-1479)', async () => {
+  it('a card-value tweak makes a preset of that name; a second tweak under that name replaces it, never numbered, with Undo (D-1229)', async () => {
     const { p, a } = padPatch();
     const { fm1, link, palette, undos } = await linked({ candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
     fm1.slots[5] = { slot: 5, used: true, length: binLength(p), name: 'MY PAD' };

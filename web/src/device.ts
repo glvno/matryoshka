@@ -985,7 +985,7 @@ export class DeviceLink {
     return !!(this.info && this.info.features & 128);
   }
 
-  /** a user preset of a factory preset's name wins over the factory one on this FM-1 (INFO byte 25 bit 6, D-1479): the
+  /** a user preset of a factory preset's name wins over the factory one on this FM-1 (INFO byte 25 bit 6, D-1235): the
    *  editor sends such a preset there; older firmware plays the factory one by that name, so it stays in the browser */
   get presetsOverFactory(): boolean {
     return !!((this.info?.features25 ?? 0) & FEATURE25_PRESET_OVER_FACTORY);

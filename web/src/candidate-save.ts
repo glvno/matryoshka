@@ -19,7 +19,7 @@ export type CandidateSave =
 /**
  * Save `sound` (candidate `name`: its name, else "<Patch> <letter>") against `base`, the patch it is a version of (its
  * set's patch as opened): each device whose values differ takes a preset of them (presetFit: one this browser has, one of
- * `onFm1`, else a new user preset named `name`, which replaces one of that name, D-1479), kept in this browser. `encode`:
+ * `onFm1`, else a new user preset named `name`, which replaces one of that name, D-1229), kept in this browser. `encode`:
  * the binary the comparison uses; `overFactory`: the linked FM-1 lets a user preset take a factory one's place.
  */
 export function saveCandidate(sound: Patch, base: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], overFactory = false): CandidateSave {
