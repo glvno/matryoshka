@@ -4570,6 +4570,18 @@ for (const chain of [['steps'], ['harm', 'steps', 'arp']]) {
   events[name] = [[0, 'run', 0], [128 * 30, 'on', 60, 5], [128 * 60, 'off', 60, 5], [128 * 90, 'on', 64, 1], [128 * 120, 'off', 64, 1], [128 * 300, 'stop', 0]];
   ends[name] = 128 * 340;
 }
+// MPE with the channel carried (D-454, #1404): chan-chain with its left Voicing on the device's channel and the zone on
+// (members 2..16). Notes on member channels 2, 3 and 5 reach the left Voicing through the Harmonizer, the Steps track and
+// the Arpeggiator as before, channel 2's bend on its note; the right Voicing (channel 5, inside the zone) takes channel 5's
+// note too: an explicit channel inside the zone and the zone's Voicings both play it
+{
+  const name = 'chan-mpe';
+  const p = tests[name] = structuredClone(tests['chan-chain']);
+  p.modules.find(m => m.type === 'alloc' && m.params.channel === 1)!.params.channel = 0;
+  events[name] = [[0, 'mpe', 15], [128 * 4, 'run', 0], [128 * 30, 'on', 60, 2], [128 * 40, 'mbend', 2, 3000], [128 * 60, 'off', 60, 2], [128 * 70, 'on', 64, 3],
+    [128 * 100, 'off', 64, 3], [128 * 110, 'on', 67, 5], [128 * 250, 'off', 67, 5], [128 * 300, 'stop', 0], [128 * 310, 'mpe', 0]];
+  ends[name] = 128 * 340;
+}
 {
   const name = 'route-dense-steps';
   const p = tests[name] = structuredClone(tests['route-steps-harm']);
