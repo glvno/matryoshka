@@ -2321,10 +2321,13 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
 /* a counted binary raised to format v for an FM-1 edit of a parameter appended in v (the Harmonizer's `invkeys`, format 68,
  * #1311): one before ENG_SLIM takes its layout first (eng_slim), then it is made ENG_WIDE (eng_widen); the formats after
  * ENG_WIDE only append parameters, so the format byte is then all that changes (no type's parameter masks change width
- * from ENG_COUNTED on: eng_mask_bytes). 0 done, -1 not counted, an FX bus, malformed or too big for cap (left as it was) */
+ * from ENG_COUNTED on: eng_mask_bytes). One with disabled-input masks (flag bit 2) is not raised to ENG_WTABS or later,
+ * where that bit marks the patch's wavetables (#1473). 0 done, -1 not counted, an FX bus, masks across ENG_WTABS,
+ * malformed or too big for cap (left as it was) */
 static int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
 {
-    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || (p[1] < ENG_WIDE && *len + 1u > cap)
+    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < ENG_WTABS && v >= ENG_WTABS)
+        || (p[1] < ENG_WIDE && *len + 1u > cap)
         || (p[1] < ENG_SLIM && eng_slim(p, len, cap - 1u)) || eng_widen(p, len, cap))
         return -1;
     if (p[1] < v)
