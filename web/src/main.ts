@@ -1826,7 +1826,10 @@ const askPaletteName = (initial: string, anchor?: HTMLElement | null): Promise<s
 const chipAt = (pos: number): HTMLElement | null => paletteShown()?.querySelector<HTMLElement>(`.pal-chip[data-pos="${pos}"]`) ?? null;
 /**
  * The name sound `patch` goes into a palette under (owner 2026-11-30, D-1233; snapshot-presets.ts soundName): exactly
- * presets (this browser's, or the FM-1's when `fm1`), no question; edited, asked, the preset it was loaded from filled in.
+ * presets (this browser's, or the FM-1's when `fm1`), no question: a saved palette's sound takes their names; the FM-1's
+ * palette entry names them anyway (D-1457) and the line says "uses preset X", so it gets `fallback`, which names a patch
+ * the add has to store (a setting no preset holds changed) after its patch, not its preset. Edited, asked, the preset it
+ * was loaded from filled in.
  * `heard`: it is the editor's patch, whose edited engines then take presets of the name given, over a preset of that name
  * (saved and sent as Save preset does, with Undo), so the sound goes in under presets. The name and the patch to add, or
  * null when cancelled
@@ -1834,7 +1837,7 @@ const chipAt = (pos: number): HTMLElement | null => paletteShown()?.querySelecto
 async function nameSound(patch: Patch, fallback: string, anchor: HTMLElement | null | undefined, o: { heard: boolean; fm1: boolean }): Promise<{ name: string; patch: Patch } | null> {
   const onFm1 = o.fm1 && device.connected && device.hasPresets ? await fm1Presets(patch, device).catch(() => []) : [];
   const n = soundName(patch, fallback, onFm1);
-  if (!n.ask) return { name: n.name, patch };
+  if (!n.ask) return { name: o.fm1 ? fallback : n.name, patch };
   const name = await askPaletteName(n.initial, anchor);
   if (!name || !o.heard) return name ? { name, patch } : null;
   const r = editor.savePresetsNamed(presetEngines(editor.patch).map((a) => a.id), name);
@@ -4539,7 +4542,8 @@ try {
 libraryPanes.patches = buildPatchesSection($('lib-patches'), device, { remove: deleteSaved, slotsMoved: (moves) => void palette?.repoint(moves) });
 if (addedTitles().length) void loadCommunity().then(() => { fillPicker(); libraryPanes.patches?.refresh(); });
 libraryPanes.community = buildCommunitySection($('lib-community'), { status: (msg) => { status.textContent = msg; } }, () => device.bufferAllocation, () => device.budgetStore);
-libraryPanes.presets = buildPresetsSection($('lib-presets'), device, { changed: () => editor.rebuild() });
+// (a preset restored, renamed or deleted there can make the sound heard exactly its preset again: Save preset follows)
+libraryPanes.presets = buildPresetsSection($('lib-presets'), device, { changed: () => { editor.rebuild(); renderSnapshots(); } });
 // Library › Palettes (#1236): the saved palettes, one open at a time to edit; the dock square shows the open one in the
 // other sections, so their rows drop into it
 palettesPane = libraryPanes.palettes = buildPalettesSection($('lib-palettes'), {

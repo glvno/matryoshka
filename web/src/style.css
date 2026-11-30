@@ -1734,7 +1734,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lib-sub { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 #tab-library .lib-sub[hidden], #tab-library .bank-list[hidden] { display: none; }
 #tab-library .lib-status:empty, #tab-library .lib-count:empty { display: none; }
-#tab-library .lib-section .bank-row .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-library .lib-section .bank-row .grow { min-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the transfer arrows: the row's last tool, a little stronger than the rest */
 #tab-library .bank-row button.lib-move { min-width: 26px; color: var(--secondary); font-size: 14px; }
 @media (max-width: 700px) {
