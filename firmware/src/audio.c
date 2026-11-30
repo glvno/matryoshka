@@ -167,9 +167,11 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             bt_m[BT_M_REND1] = fm1_ticks();
             if (pal_fade_st)                            /* (a switch's few halves: pal_fade.h, in the flash) */
                 pal_fade_half(eng_l, eng_r, HALF_FRAMES);
-            /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below) */
+            /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below.
+             * mr: MASTER at its default, the level of fx and of the test meter) */
+            int32_t mr = snd_muted ? 0 : (int32_t)(((int64_t)USB_FIXED_Q12 * patch_gain) >> 16);
             if (fx || m0 == m1) {
-                int32_t m = fx ? (snd_muted ? 0 : (int32_t)(((int64_t)USB_FIXED_Q12 * patch_gain) >> 16)) : m1;
+                int32_t m = fx ? mr : m1;
                 UNROLL4                                 /* (engine.c, #803) */
                 for (i = 0; i < HALF_FRAMES; i++) {     /* Q16 (+-1.0) * MASTER -> 24 bit in the low bits, -6 dBFS ceiling */
                     o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
@@ -180,10 +182,8 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                 loud = mix_half(o, m0, m1);
             if (loud)
                 snd_heard_ms = fm1_ms;
-            if (tp_on) {                                /* (only once a script asked: no cost otherwise) */
-                int32_t mr = snd_muted ? 0 : (int32_t)(((int64_t)USB_FIXED_Q12 * patch_gain) >> 16);   /* MASTER at its default */
+            if (tp_on)                                  /* (only once a script asked: no cost otherwise) */
                 tp_block(eng_l, eng_r, HALF_FRAMES, mr);
-            }
         } else {
             for (i = 0; i < HALF_WORDS; i++)
                 o[i] = 0;

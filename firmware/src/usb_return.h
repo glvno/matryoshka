@@ -74,8 +74,10 @@ static void ur_mix(int32_t *out, uint32_t n)
         ur_playing = 1;
         g0 = g1;
     }
+    /* the glide in 1/256 steps: exact at the last sample for an n that divides 256 (the ISR's 128) */
+    int32_t acc = g0 * 256, step = (g1 - g0) * 256 / (int32_t)n;
     for (uint32_t i = 0; i < n; i++) {
-        int32_t gain = g0 == g1 ? g1 : g0 + (g1 - g0) * (int32_t)(i + 1u) / (int32_t)n;
+        int32_t gain = (acc += step) >> 8;
         if (ur_epoch != epoch || !ur_alt) { ur_playing = 0; ur_r = ur_w; return; }
         if (r == ur_w) { ur_playing = 0; ur_underruns++; break; }
         uint32_t s = ur_ring[r & (UR_N-1u)];
