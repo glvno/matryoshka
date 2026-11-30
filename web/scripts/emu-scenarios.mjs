@@ -1196,16 +1196,18 @@ async function main() {
         window.__m1test.save(JSON.stringify(p));
         return p.name;
       }, [name, held ?? null]);
-      const take = async (ms) => {
+      /** the notes the FM-1 sends while `act` runs and `ms` after it */
+      const take = async (ms, act = async () => true) => {
         await page.evaluate(() => { window.__noteLog = []; window.__noteAt = []; });
+        const ok = await act();
         await emu.elapse(ms);
-        return page.evaluate(() => ({ log: window.__noteLog.splice(0), at: window.__noteAt.splice(0) }));
+        return { ok, ...(await page.evaluate(() => ({ log: window.__noteLog.splice(0), at: window.__noteAt.splice(0) }))) };
       };
       const on = (d, note) => d[0] === 0x94 && d[1] === note && d[2] > 0;
       const off = (d, note) => (d[0] === 0x84 || (d[0] === 0x94 && d[2] === 0)) && d[1] === note;
       const show = (t) => `${t.log.length} messages: ${t.log.slice(0, 12).map((d) => d.map((b) => b.toString(16)).join(' ')).join(', ')}`;
       /** the notes alternate on, off, on.. (the first may be either), all of note 36 on channel 5, Note On at velocity 100 */
-      const paced = (t) => t.log.length >= 4 && t.log.every((d, i) => (on(d, 36) && d[2] === 100) || off(d, 36))
+      const paced = (t) => t.log.length >= 4 && t.log.every((d) => (on(d, 36) && d[2] === 100) || off(d, 36))
         && t.log.every((d, i) => i === 0 || on(d, 36) !== on(t.log[i - 1], 36));
       /** on the rig: each half period of the 2 Hz gate (250 ms) as the Mac heard it, within `tol` ms */
       const halves = (t) => t.at.slice(1).map((x, i) => x - t.at[i]);
@@ -1227,14 +1229,12 @@ async function main() {
       await emu.turn(ENC.k3, 1);
       await emu.elapse(300);
       await menuClose();
-      await check('note out: a gate held high opens, synced', await openSynced(await fixture('T1242 NOTE HELD', true)));
-      const c = await take(1500);
-      await check('note out: held: one Note On of note 50, and no Note Off while the gate stays high', c.log.filter((d) => on(d, 50)).length === 1
-        && !c.log.some((d) => off(d, 50)), show(c));
-      await page.evaluate(() => { window.__noteLog = []; window.__noteAt = []; });
-      await check('note out: another patch opens, synced', await openSynced(await fixture('T1242 NO NOTE OUT')));
-      await emu.elapse(600);
-      const d = await page.evaluate(() => ({ log: window.__noteLog.splice(0), at: window.__noteAt.splice(0) }));
+      const c = await take(1500, async () => openSynced(await fixture('T1242 NOTE HELD', true)));
+      await check('note out: a gate held high opens, synced', c.ok);
+      await check('note out: held: one Note On of note 50 as the patch starts, and no Note Off while the gate stays high',
+        c.log.filter((d) => on(d, 50)).length === 1 && !c.log.some((d) => off(d, 50)), show(c));
+      const d = await take(600, async () => openSynced(await fixture('T1242 NO NOTE OUT')));
+      await check('note out: another patch opens, synced', d.ok);
       await check('note out: the patch change sends note 50\'s Note Off, once, and nothing after', d.log.filter((x) => off(x, 50)).length === 1
         && !d.log.some((x) => on(x, 50) || x[1] === 36), show(d));
     },
