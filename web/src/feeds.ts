@@ -89,9 +89,12 @@ export function scaledWords(x: FeedModel, m: number, input: string, v: number): 
   const fs = feeds(x, m, input, v);
   return fs.some((f) => x.cables[f.cable].scaled) ? 1 + fs.length : 0;
 }
+/** is `input` of module m a scaled sum (engine.c SUM_SCL): a scaled cable feeds it, on either side (#1475) */
+export const scaledSumInto = (x: FeedModel, m: number, input: string): boolean =>
+  scaledWords(x, m, input, 0) > 0 || (stereoAt(x, m) && scaledWords(x, m, input, 1) > 0);
 /** does a copy of module m sum `input` (engine.c buf_nsrc >= 2): two sources or more, or a scaled cable feeds it (#1475) */
 export const summedInto = (x: FeedModel, m: number, input: string): boolean =>
-  sourcesInto(x, m, input) >= 2 || scaledWords(x, m, input, 0) > 0 || (stereoAt(x, m) && scaledWords(x, m, input, 1) > 0);
+  sourcesInto(x, m, input) >= 2 || scaledSumInto(x, m, input);
 
 /** output `port` of module m is read: a cable from it, or it is a pair's right output whose left one feeds a stereo module
  *  or splits into an input pair (pairSplit; engine.c out_read) */

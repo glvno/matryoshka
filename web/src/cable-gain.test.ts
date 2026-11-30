@@ -2,6 +2,7 @@
 // #1475: a cable's own gain and offset (format 73, the side section's SIDE_GAIN / SIDE_OFFSET bits). The engines' sound is
 // tools/golden.sh (the cable-gain kits); here the format, the binary round trip, the budget and the presets' view.
 import { describe, expect, it } from 'vitest';
+import { CPU, cpuEstimate } from './cpu';
 import { parseBinary } from './bin-parse';
 import { DEFS } from './modules';
 import { addModule, cableScaleText, cableValue, connect, newPatch, validatePatch, type Patch } from './patch';
@@ -85,5 +86,22 @@ describe('cable gain and offset (#1475)', () => {
     lfoCable(q, lfo).gain = 0.5;
     expect(unheldSettings(p, q)).toMatch(/^settings no device preset holds: cable gains/);
     expect(unheldChanges(p, q)).toEqual([expect.stringMatching(/×1 → ×0\.5$/)]);
+  });
+
+  it('the CPU estimate counts each scaled cable’s multiply: N scaled cables cost about N times the scaled sum more', () => {
+    const n = 6;
+    const make = (gain?: number): Patch => {
+      const p = newPatch(DEFS, 'cpu scaled');
+      for (let k = 0; k < n; k++) {
+        const lfo = addModule(p, DEFS.lfo, 20, 100 * k), vca = addModule(p, DEFS.vca, 340, 100 * k);
+        connect(p, DEFS, { module: lfo.id, port: 'out' }, { module: vca.id, port: 'cv' });
+        if (gain !== undefined) p.cables[p.cables.length - 1].gain = gain;
+        connect(p, DEFS, { module: vca.id, port: 'out' }, { module: p.modules[1].id, port: 'l' });   // (heard: counted)
+      }
+      return p;
+    };
+    const per = CPU.sum.scaled.port + CPU.sum.scaled.source;
+    expect(per).toBeGreaterThan(CPU.sum.source);
+    expect(cpuEstimate(make(0.5)).cycles - cpuEstimate(make()).cycles).toBeCloseTo(n * per, -1);
   });
 });
