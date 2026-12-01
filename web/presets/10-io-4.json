@@ -1801,6 +1801,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 72,
+   "type": "dyn",
+   "x": 926,
+   "y": 60,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -2800,9 +2831,10 @@
     "port": "out"
    },
    "to": {
-    "module": 57,
-    "port": "l"
-   }
+    "module": 72,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -2810,8 +2842,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 57,
-    "port": "l"
+    "module": 72,
+    "port": "in"
    }
   },
   {
@@ -2820,19 +2852,32 @@
     "port": "out"
    },
    "to": {
-    "module": 57,
-    "port": "r"
-   }
+    "module": 72,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 71,
-    "port": "mul"
+    "module": 72,
+    "port": "out"
+   },
+   "to": {
+    "module": 57,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 72,
+    "port": "out"
    },
    "to": {
     "module": 57,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -3827,8 +3872,94 @@
    "children": [
     3,
     4,
-    5
+    5,
+    7
    ]
+  },
+  {
+   "v": 1,
+   "id": 7,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 926,
+   "y": 60,
+   "open": false,
+   "modules": [
+    72
+   ],
+   "inputs": [
+    {
+     "module": 72,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 72,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 72,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 72,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 72,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 72,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 72,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 72,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 72,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 72,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 72,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ],
  "notes": "Jupiter-4 architecture, four voices. UNISON ON is UNISON I; SHARE is UNISON II: one key uses four voices, two keys use two each, three or four use one each. Assignment still uses separate assign and unison rows. Other control gaps remain under the 1.5 fidelity audit."

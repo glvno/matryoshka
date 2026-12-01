@@ -10,6 +10,22 @@
    "params": {
     "morph": 0,
     "tempo": 120
+   },
+   "panel": {
+    "kinds": {
+     "arp": "bypass"
+    },
+    "targets": {
+     "arp": {
+      "module": 90
+     }
+    },
+    "toggle": [
+     "arp"
+    ],
+    "labels": {
+     "arp": "SC OUT"
+    }
    }
   },
   {
@@ -2343,6 +2359,32 @@
     "",
     ""
    ]
+  },
+  {
+   "id": 90,
+   "type": "nout",
+   "x": 1263,
+   "y": 1700,
+   "params": {
+    "channel": 16,
+    "note": 36,
+    "send": 1,
+    "cc": 119
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "channel"
+    ],
+    "p2": [
+     "note"
+    ]
+   },
+   "name": "SC OUT",
+   "bypass": true
   }
  ],
  "cables": [
@@ -3705,6 +3747,26 @@
     "module": 82,
     "port": "reset"
    }
+  },
+  {
+   "from": {
+    "module": 2,
+    "port": "g1"
+   },
+   "to": {
+    "module": 90,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 2,
+    "port": "v1"
+   },
+   "to": {
+    "module": 90,
+    "port": "vel"
+   }
   }
  ],
  "assemblies": [
@@ -4433,6 +4495,16 @@
      "module": 73,
      "port": "out",
      "label": "r"
+    },
+    {
+     "module": 2,
+     "port": "g1",
+     "label": "voice 1"
+    },
+    {
+     "module": 2,
+     "port": "v1",
+     "label": "voice 1 vel"
     }
    ],
    "params": [

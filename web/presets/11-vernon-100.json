@@ -1871,6 +1871,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 78,
+   "type": "dyn",
+   "x": 926,
+   "y": 70,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -3120,9 +3151,10 @@
     "port": "out"
    },
    "to": {
-    "module": 60,
-    "port": "l"
-   }
+    "module": 78,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -3130,8 +3162,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 60,
-    "port": "l"
+    "module": 78,
+    "port": "in"
    }
   },
   {
@@ -3140,19 +3172,32 @@
     "port": "out"
    },
    "to": {
-    "module": 60,
-    "port": "r"
-   }
+    "module": 78,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 77,
-    "port": "mul"
+    "module": 78,
+    "port": "out"
+   },
+   "to": {
+    "module": 60,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 78,
+    "port": "out"
    },
    "to": {
     "module": 60,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -4025,8 +4070,94 @@
     2,
     3,
     4,
-    5
+    5,
+    7
    ]
+  },
+  {
+   "v": 1,
+   "id": 7,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 926,
+   "y": 70,
+   "open": false,
+   "modules": [
+    78
+   ],
+   "inputs": [
+    {
+     "module": 78,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 78,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 78,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 78,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 78,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 78,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 78,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 78,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 78,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 78,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 78,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ],
  "octave": -1

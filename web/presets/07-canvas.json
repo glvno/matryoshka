@@ -2180,6 +2180,37 @@
     ]
    },
    "bypass": true
+  },
+  {
+   "id": 87,
+   "type": "dyn",
+   "x": 624,
+   "y": 70,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -3989,9 +4020,10 @@
     "port": "out"
    },
    "to": {
-    "module": 80,
-    "port": "l"
-   }
+    "module": 87,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -3999,8 +4031,8 @@
     "port": "sub"
    },
    "to": {
-    "module": 80,
-    "port": "l"
+    "module": 87,
+    "port": "in"
    }
   },
   {
@@ -4009,19 +4041,32 @@
     "port": "r"
    },
    "to": {
-    "module": 80,
-    "port": "r"
-   }
+    "module": 87,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 84,
-    "port": "sub"
+    "module": 87,
+    "port": "out"
+   },
+   "to": {
+    "module": 80,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 87,
+    "port": "out"
    },
    "to": {
     "module": 80,
     "port": "r"
-   }
+   },
+   "side": "r"
   },
   {
    "from": {
@@ -4953,8 +4998,94 @@
     ]
    },
    "children": [
-    2
+    2,
+    4
    ]
+  },
+  {
+   "v": 1,
+   "id": 4,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 624,
+   "y": 70,
+   "open": false,
+   "modules": [
+    87
+   ],
+   "inputs": [
+    {
+     "module": 87,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 87,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 87,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 87,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 87,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 87,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 87,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 87,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 87,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 87,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 87,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ],
  "notes": "Music Easel patch field with four independent random outputs. Select PATCH to connect any control source to an input. FX fires the pulser. The Arpeggiator has a rate input in Hz. Missing: external audio/preamp/envelope detector and linear decay. Pulse/wave rows use numbers; sine is extra. Plates, trims, program cards and local/remote switching need hardware or storage. Low range starts at 0.22 Hz, not 0.17. Output split remains unverified."
