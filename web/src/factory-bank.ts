@@ -313,7 +313,7 @@ function withDuck(p: Patch): void {
   e.kept = kept;
 }
 
-/** SC OUT (D-1241): a top-level Note Out sending CC 119 on channel 16, off (bypassed), fed by the kick row: row 1 of the
+/** SC OUT (D-1241): a top-level Note Out as made (CC 119 on channel 16, D-1368), off (bypassed), fed by the kick row: row 1 of the
  *  kit's first Drum map whose row 1 is F3 (note 53), its gate and velocity exposed on the kit card that holds it under
  *  `label`. The ARP button is a Toggle of it, lit while it sends (buttons.ts litWhileEnabled). Off, the kit plays sample for
  *  sample as without it, and nothing goes out over MIDI. */
@@ -323,7 +323,6 @@ function withScOut(p: Patch, label: string): Patch {
   if (!map || !card) throw new Error(`${p.name}: SC OUT needs a kick row (row 1 at F3) in a card`);
   const out = addModule(p, DEFS.nout, card.x + 320, card.y);
   out.name = 'SC OUT';
-  Object.assign(out.params, { send: 1, channel: 16 });
   out.bypass = true;
   for (const [port, to] of [['g1', 'gate'], ['v1', 'vel']] as const) {
     if (!connect(p, DEFS, { module: map.id, port }, { module: out.id, port: to })) throw new Error(`${p.name}: cannot cable SC OUT`);
