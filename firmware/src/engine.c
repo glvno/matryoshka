@@ -11773,8 +11773,9 @@ static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32
 }
 /* note word w's micro timing as it plays on step k, on time `loop` round the pattern, on the track of the Steps module
  * `node` (D-844, D-845; modules.ts microOf, the same): its own (its timing word tw), the track's feel, its Drum map row's
- * offset (the first map in module order the track plays directly with a row on its note) and the humanize, hashed from
- * the seed, the time round the pattern, the step and the note, so the same pass plays the same; at most 23 either way */
+ * offset (the first map in module order the track plays directly or through a bypassed Arpeggiator, dm_src, with a row on
+ * its note) and the humanize, hashed from the seed, the time round the pattern, the step and the note, so the same pass
+ * plays the same; at most 23 either way */
 static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t tw, uint32_t k, uint32_t loop)
 {
     int32_t m = steps_micro(tw) + round_q16(EF(it, STEPS_P_FEEL)), h = round_q16(EF(it, STEPS_P_HUMAN));
@@ -11782,7 +11783,7 @@ static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t 
     if (E.trk_drum[E.node[node].trk])
         for (i = 0; i < E.nmod; i++) {
             const node_t *nd = &E.node[i];
-            if (nd->type != T_DRUMMAP || nd->ksrc != 2u + node)
+            if (nd->type != T_DRUMMAP || dm_src(nd) != 2u + node)
                 continue;
             for (r = 0; r < DRUMMAP_NOUT / 2u && (uint32_t)clampi(round_q16(nd->par[r]), 0, 127) != note; r++)
                 ;

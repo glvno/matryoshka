@@ -3892,6 +3892,30 @@ tests['steps-feel'].modules.find((m) => m.type === 'steps')!.notes = [
 events['steps-feel'] = [[128 * 4, 'run', 0], [128 * 900, 'stop', 0]];
 ends['steps-feel'] = 128 * 960;
 
+// The row offsets through a bypassed Arpeggiator (8 Lire's track > arp > Drum map, D-844): the snare row 8/24 late and
+// the closed hat 4/24 early, as when the track plays the map directly
+tests['steps-feel-arp'] = make('steps-feel-arp', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 110 });
+  const st = add('steps', 200, 0, { len: 4, rate: 4, gate: 0.4 });
+  const a = add('arp', 300, 0, { mode: 0, rate: 4, gate: 0.5 });
+  const dm = add('drummap', 400, 0, { off2: 8, off4: -4 });
+  const ml = add('mixer', 600, 0, { l1: 0.4, l2: 0.3, l3: 0.3 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', a, 'keys');
+  wire(a, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'g2', ml, 'in2');
+  wire(dm, 'g4', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+});
+tests['steps-feel-arp'].modules.find((m) => m.type === 'arp')!.bypass = true;
+tests['steps-feel-arp'].modules.find((m) => m.type === 'steps')!.notes = [
+  { at: 0, len: 1, note: 36, vel: 120 }, { at: 1, len: 1, note: 42, vel: 70 }, { at: 2, len: 1, note: 38, vel: 110 },
+  { at: 3, len: 1, note: 42, vel: 60 },
+];
+events['steps-feel-arp'] = [[128 * 4, 'run', 0], [128 * 500, 'stop', 0]];
+ends['steps-feel-arp'] = 128 * 540;
+
 // Humanize on a melodic track (no Drum map: no row offsets), the most (23/24), so hits move a lot, early and late, chords
 // too: the hits to come share the slots (STEPS_HITS) as a dense humanize does
 tests['steps-human'] = make('steps-human', (add, wire) => {

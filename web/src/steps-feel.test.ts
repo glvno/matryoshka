@@ -11,9 +11,9 @@ import { overdub, type StepNote } from './track';
 const SR = 48000;   // (120 bpm, 1/16: 6000 samples a step)
 const n = (at: number, note = 60, extra: Partial<StepNote> = {}): StepNote => ({ at, len: 1, note, vel: 100, ...extra });
 
-/** a track (its parameters, its notes) into a Drum map (its parameters) whose rows' gates are summed into the output's
- *  left: where each hit starts */
-function rig(params: Record<string, number>, notes: StepNote[], map: Record<string, number> = {}): { p: Patch; e: Engine } {
+/** a track (its parameters, its notes) into a Drum map (its parameters), through an Arpeggiator when `arp` says so,
+ *  bypassed or on; the track's trig into the output's left: where each hit starts */
+function rig(params: Record<string, number>, notes: StepNote[], map: Record<string, number> = {}, arp?: 'bypassed' | 'on'): { p: Patch; e: Engine } {
   const p = emptyPatch('feel');
   addModule(p, DEFS.fm1, 0, 0);
   const st = addModule(p, DEFS.steps, 0, 0), dm = addModule(p, DEFS.drummap, 0, 0), out = addModule(p, DEFS.output, 0, 0);
@@ -21,7 +21,12 @@ function rig(params: Record<string, number>, notes: StepNote[], map: Record<stri
   Object.assign(dm.params, map);
   st.notes = notes;
   out.params.level = 1;
-  connect(p, DEFS, { module: st.id, port: 'keys' }, { module: dm.id, port: 'keys' });
+  if (arp) {
+    const a = addModule(p, DEFS.arp, 0, 0);
+    a.bypass = arp === 'bypassed';
+    connect(p, DEFS, { module: st.id, port: 'keys' }, { module: a.id, port: 'keys' });
+    connect(p, DEFS, { module: a.id, port: 'keys' }, { module: dm.id, port: 'keys' });
+  } else connect(p, DEFS, { module: st.id, port: 'keys' }, { module: dm.id, port: 'keys' });
   connect(p, DEFS, { module: st.id, port: 'trig' }, { module: out.id, port: 'l' });
   const e = new Engine(SR);
   e.load(p);
@@ -46,6 +51,13 @@ describe('feel and humanize (D-844, D-845)', () => {
     const notes = [n(0, 36), n(2, 38, { micro: 2 })];
     const late = starts(rig({}, notes, { off2: 6 }).e, 24000);
     expect(late).toEqual(starts(rig({}, [n(0, 36), n(2, 38, { micro: 8 })]).e, 24000));
+  });
+  it("through a bypassed Arpeggiator (8 Lire's) the row's offset moves the row as when cabled directly; through one that is on, not", () => {
+    const notes = [n(0, 36), n(2, 38)];
+    const direct = starts(rig({}, notes, { off2: 6 }).e, 24000);
+    expect(direct).not.toEqual(starts(rig({}, notes).e, 24000));
+    expect(starts(rig({}, notes, { off2: 6 }, 'bypassed').e, 24000)).toEqual(direct);
+    expect(starts(rig({}, notes, { off2: 6 }, 'on').e, 24000)).toEqual(starts(rig({}, notes).e, 24000));
   });
   it('humanize moves hits, the same on every play, and a pass differs from the next', () => {
     const notes = [n(0), n(1), n(2), n(3)];

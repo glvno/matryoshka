@@ -3808,7 +3808,8 @@ export interface StepsState {
   songPos: number;
   shift: number;
   drum: boolean;
-  /** the parameters of the Drum maps the track plays directly (Engine.load): their rows' feel offsets (off1..off8, D-844) */
+  /** the parameters of the Drum maps the track plays directly or through a bypassed Arpeggiator (Engine.feelRows): their
+   * rows' feel offsets (off1..off8, D-844) */
   rows: Readonly<Record<string, number>>[];
   song: StepsSong;
   /** what the pitch / vel outputs hold: the last note that started (before the first: STEP_NOTE / STEP_VEL), pitch in
@@ -4167,8 +4168,9 @@ const steps: ModuleImpl<StepsState> = {
       return true;
     };
     // a note's micro timing as it plays (D-844, D-845; engine.c steps_feel, the same): its own, the track's feel, its Drum
-    // map row's offset (the first map the track plays directly with a row on its note) and the humanize, hashed from the
-    // seed, the time round the pattern, the step and the note, so the same pass plays the same; at most 23 either way
+    // map row's offset (the first map the track plays directly or through a bypassed Arpeggiator, with a row on its note)
+    // and the humanize, hashed from the seed, the time round the pattern, the step and the note, so the same pass plays
+    // the same; at most 23 either way
     const feel = Math.round(c.p.feel ?? 0), human = Math.round(c.p.human ?? 0);
     const microOf = (n: StepNote, k: number, loop: number): number => {
       let m = (n.micro ?? 0) + feel;
