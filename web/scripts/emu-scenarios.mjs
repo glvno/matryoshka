@@ -2117,6 +2117,44 @@ async function main() {
       await check('drum keys: HOME + black key 1 tapped: palette 1 plays (VERONA), at octave 0 (= OCT =)', (await emu.waitText('VERONA', 2000))
         && (await emu.waitText('= OCT =', 2000)) && !(await emu.text('OCT +')));
     },
+    async scroungeArmed() {   // #1517 (D-1056 amended): the SEQ page arms Scrounge's VOICE 1; every row still plays from the
+      // MIDI keys 53..64 and the 11 black keys, near its level with nothing armed (before #1517 only the kick did)
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      const KEYS = [...BLACK, 14 + 20, 14 + 22, 14 + 25];   // black keys 1..11
+      const NOTES = Array.from({ length: 12 }, (_, i) => 53 + i);
+      const hit = async (on, off) => {
+        const m = await emu.mark();
+        await on();
+        await emu.elapse(300);
+        const p = await emu.peak(m);
+        await off();
+        await emu.elapse(700);
+        return p;
+      };
+      const levels = async () => {
+        const out = [];
+        for (const n of NOTES) out.push([`MIDI key ${n}`, await hit(() => midi([[0x90, n, 100]]), () => midi([[0x80, n, 0]]))]);
+        for (const [i, k] of KEYS.entries()) out.push([`black key ${i + 1}`, await hit(() => emu.key(k, true), () => emu.key(k, false))]);
+        return out;
+      };
+      await check('scrounge armed: Scrounge opens, synced', await openSynced('Scrounge'));
+      await emu.elapse(300);
+      const free = await levels();
+      await emu.tap(B.seq, 120);
+      await check('scrounge armed: the SEQ page arms VOICE 1', await emu.waitText('VOICE 1', 3000));
+      await emu.elapse(1500);
+      const armed = await levels();
+      for (const [i, [name, p]] of armed.entries()) {
+        const was = free[i][1];
+        await loudCheck(`scrounge armed: ${name} plays its row with VOICE 1 armed, near its unarmed level`, p, p > QUIET && was > QUIET && p >= 0.5 * was,
+          `armed ${p}, unarmed ${was}`);
+      }
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+    },
     async playOnce() {   // #632 (D-820): SEQ held + PLAY counts in a bar with a click, plays the pattern once, stops by itself
       await check('play once: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await emu.key(B.seq, true);
