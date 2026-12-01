@@ -25,6 +25,7 @@ import { withParts } from '../src/test-poly';
 import { acid, cardRows } from '../src/test-patches';
 import { withFxBus } from '../src/factory-bank';
 import { fxBusOf } from '../src/fx-legacy';
+import { clearAllPatterns } from '../src/pattern-ops';
 import { addDrawer, catalogEffectDef, convertLegacyBus, EFFECT_CATALOG, insertEffect, type EffectSource } from '../src/fx-drawer';
 import { setKind, setSwitches, setTarget } from '../src/buttons';
 import PANEL_BANK from '../factory/bank.json';
@@ -4984,9 +4985,13 @@ if (process.argv.includes('--panel-fixtures')) {
   // Panel regressions exercise the original graph/card shapes, not whichever audition ROM
   // export-defs last selected. Keep the real ROM's assembly presets and pattern tables.
   // The 808 Kit's own factory pattern provenance gives the section-splice regression a section after the Page-button
-  // insertion point.
-  const panelPatches = [...PANEL_BANK, ...PANEL_EXAMPLES].map(({ name, patch }) =>
-    ({ name, binary: encodePatch(validatePatch(structuredClone(patch), DEFS), false, 0, 1) }));
+  // insertion point. Scrounge goes without its grooves, as it ships: with its POKE latches (D-1056 amended) they no longer
+  // fit the 3,840 bytes.
+  const panelPatches = [...PANEL_BANK, ...PANEL_EXAMPLES].map(({ name, patch }) => {
+    const p = validatePatch(structuredClone(patch), DEFS);
+    if (name === 'Scrounge') clearAllPatterns(p);
+    return { name, binary: encodePatch(p, false, 0, 1) };
+  });
   const panelHeader = ['/* SPDX-License-Identifier: GPL-3.0-only */',
     '/* Generated panel-only source graph fixtures; never replaces firmware/src/presets.h. */',
     '#pragma once', '#undef N_PRESETS', `#define N_PRESETS ${panelPatches.length}`,

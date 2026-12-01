@@ -2118,13 +2118,15 @@ async function main() {
         && (await emu.waitText('= OCT =', 2000)) && !(await emu.text('OCT +')));
     },
     async scroungeArmed() {   // #1517 (D-1056 amended): the SEQ page arms Scrounge's VOICE 1; every row still plays from the
-      // MIDI keys 53..64 and the 11 black keys, near its level with nothing armed (before #1517 only the kick did)
+      // MIDI keys and the black keys, near its level with nothing armed (before #1517 only the kick did). The seven rows sit
+      // on the white keys 53..64 and black keys 1..7; MIDI 54, 56, 58, 61, 63 and black keys 8, 10, 11 play nothing in either
+      // state, and black key 9 reaches a row's own track only (nothing armed), as on 1.32
       const midi = (msgs) => page.evaluate(async (m) => {
         const a = await navigator.requestMIDIAccess({ sysex: true });
         for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
       }, msgs);
-      const KEYS = [...BLACK, 14 + 20, 14 + 22, 14 + 25];   // black keys 1..11
-      const NOTES = Array.from({ length: 12 }, (_, i) => 53 + i);
+      const KEYS = BLACK.slice(0, 7);                       // black keys 1..7
+      const NOTES = [53, 55, 57, 59, 60, 62, 64];
       const hit = async (on, off) => {
         const m = await emu.mark();
         await on();
@@ -2152,14 +2154,11 @@ async function main() {
       await check('scrounge armed: Scrounge opens again, nothing armed', (await openSynced('Scrounge')) && await emu.waitText('KEYS WIRED', 3000));
       await emu.elapse(300);
       const free = await levels();
-      // Scrounge's seven rows sit on the white keys 53..64 and black keys 1..7; the other keys play nothing, armed or not
-      const rows = free.filter(([, p]) => p > LOUD).length;
-      await check('scrounge armed: nothing armed, the seven rows sound from MIDI and from the black keys (14 keys)', rows === 14,
+      await check('scrounge armed: nothing armed, the seven rows sound from MIDI and from the black keys', free.every(([, p]) => p > LOUD),
         free.map(([n, p]) => `${n} ${p}`).join(', '));
       for (const [i, [name, p]] of armed.entries()) {
         const was = free[i][1];
-        if (was <= LOUD) continue;
-        await loudCheck(`scrounge armed: ${name} plays its row with VOICE 1 armed, near its unarmed level`, p, p > QUIET && p >= 0.5 * was,
+        await loudCheck(`scrounge armed: ${name} plays its row with VOICE 1 armed, near its unarmed level`, p, p > LOUD && p >= 0.5 * was,
           `armed ${p}, unarmed ${was}`);
       }
       await emu.tap(B.seq, 120);
