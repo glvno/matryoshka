@@ -738,7 +738,7 @@ and its release as it falls. The receiving FM-1 has a Compressor with its `side`
 ([D-1273](ledger/modules.md#D-1273)). The editor sends nothing: Note Out does nothing in the browser.
 
 The factory patches have both ends built in, off as made ([D-1241](ledger/patches-and-presets.md#D-1241)): the 808
-Kit, Verona Drum 1 and Scrounge have an SC OUT card (a Note Out at CC 119 on channel 16 fed by the kick row's gate and
+Kit, the 909 Kit, Verona Drum 1 and Scrounge have an SC OUT card (a Note Out at CC 119 on channel 16 fed by the kick row's gate and
 velocity) that ARP switches on, and every melodic instrument's FX drawer but Cassia 1's ends in Duck, a Compressor at
 `side` MIDI ([D-1242](ledger/patches-and-presets.md#D-1242) to [D-1245](ledger/patches-and-presets.md#D-1245);
 `web/src/factory-bank.ts` `withScOut`, `withDuck`; `web/src/factory-duck.ts`). Off, each patch plays sample for sample
