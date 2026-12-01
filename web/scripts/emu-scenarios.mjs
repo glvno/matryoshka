@@ -2225,7 +2225,7 @@ async function main() {
     },
     // the owner, 2026-12-01 ("all synths should be able to drone in the seq"; D-807, D-819 amended): on the piano roll a step
     // record tie goes on across the loop point, and a chord tied round onto its own step is a drone. Hera 6's PATTERN (a
-    // roll, 16 steps): REC held + step 5's white key, a chord held, LFO twelve times to step 16, once more across the loop
+    // roll, 16 steps): REC held + step 5's white key, a chord held, LFO eleven times to step 16, once more across the loop
     // point to step 1 (no NO TIE PAST THE END), four more round onto step 5: three drones (DRONE), the keys' releases then
     // nothing; heard holding through a pass and its loop point. Relative to the chord's root, so the octave does not matter
     async rollDrone() {
@@ -2240,10 +2240,10 @@ async function main() {
       await check('roll drone: REC held + step 5\'s white key: step record on step 5', await emu.waitText('STEP 5/16', 4000));
       for (const k of chord) { await emu.key(k, true); await emu.elapse(80); }
       await emu.elapse(200);
-      for (let i = 0; i < 12; i++) await emu.tap(B.lfo);
+      for (let i = 0; i < 11; i++) await emu.tap(B.lfo);
       let ns = await notesUntil((x) => x.length === 3 && x.every((n) => n.len === 12));
       const root = Math.min(...ns.map((n) => n.note));
-      await check('roll drone: the chord held, LFO twelve times: tied through step 16 (12 steps), the cursor on step 16',
+      await check('roll drone: the chord held, LFO eleven times: tied through step 16 (12 steps), the cursor on step 16',
         ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 12 && !n.wrap) && [0, 4, 7].every((d) => noteAt(ns, 4, root + d))
         && (await emu.waitText('STEP 16/16', 2000)), fmt(ns));
       await emu.tap(B.lfo);
@@ -2263,15 +2263,16 @@ async function main() {
         ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 64 && n.wrap) && (await emu.text('STEP 5/16')), fmt(ns));
       await emu.tap(B.rec);
       await check('roll drone: REC ends step record', (await emu.waitText('ALGO track', 2000)) && !(await emu.text('STEP 5/16')));
-      // (the drones start on step 5, half a second into the pass, and hold through its loop point at 2 s: after their attack
-      // the level stays above half its peak; Hera 6's envelope decays to its sustain, 0.6, and the notes ended at the loop
-      // point would leave steps 1-4 silent)
+      // (the drones start on step 5, half a second into the pass, and hold through its loop point at 2 s. Hera 6's amp and
+      // filter envelopes take the chord from its attack down to its sustain within half a second; from there on, a second
+      // and more across the loop point, every window keeps half the median level: notes ended at the loop point would leave
+      // steps 1-4 silent)
       const w = await passProfile(), all = w.filter((x) => !x[2]).map((x) => x[1]);
-      const top = all.length ? Math.max(...all) : 0, v = all.slice(Math.max(0, all.findIndex((x) => x >= 0.8 * top)));
-      const low = v.length ? Math.min(...v) : 0;
+      const top = all.length ? Math.max(...all) : 0, held = all.slice(Math.max(0, all.findIndex((x) => x >= 0.8 * top)) + 20);
+      const mid = held.length ? [...held].sort((a, b) => a - b)[held.length >> 1] : 0, low = held.length ? Math.min(...held) : 0;
       console.log(`  roll drone peaks per 25 ms: ${prof(w)}`);
-      await loudCheck(`roll drone: the chord holds through the loop point (every window after its attack keeps half its peak and more, above ${QUIET})`, top,
-        top > LOUD && low >= 0.5 * top && low > QUIET, `peak ${top}, lowest ${low}`);
+      await loudCheck(`roll drone: the chord holds through the loop point (from 500 ms after its attack, a second and more of windows each at half the median level or more, above ${QUIET})`, top,
+        top > LOUD && held.length >= 40 && low >= 0.5 * mid && low > QUIET, `peak ${top}, median ${mid}, lowest ${low} over ${held.length} windows`);
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
     },
