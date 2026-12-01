@@ -115,6 +115,7 @@ describe('the Emulator view plays the drum banks as the FM-1 does (D-520)', () =
     oct(ui, 1);
     expect(blacks(keys)).toEqual([66, ...Array(10).fill(null)]);   // (the last bank, row 17: HI TOM 2)
     oct(ui, 0);
+    oct(ui, 0);
     expect(blacks(keys)).toEqual(rows.slice(0, 11));
     expect(ui.octave).toBe(0);
   }, 30_000);
