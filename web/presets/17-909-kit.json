@@ -626,7 +626,8 @@
     "rate": 4,
     "swing": 50,
     "gate": 0.45,
-    "dir": 0
+    "dir": 0,
+    "flam": 3
    },
    "att": [
     1,
