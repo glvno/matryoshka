@@ -88,7 +88,7 @@ describe('the Compressor\'s SIDE rows (D-1273)', () => {
 
 describe('Note Out\'s send as CC rows (D-1368)', () => {
   it('appends send (note / CC) and cc 119; a rise sends 127 with nothing in vel', () => {
-    expect(DEFS.nout.params.slice(2).map((q) => [q.name, q.min, q.max, q.default])).toEqual([['send', 0, 1, 0], ['cc', 0, 127, 119]]);
+    expect(DEFS.nout.params.slice(2).map((q) => [q.name, q.min, q.max, q.default])).toEqual([['send', 0, 1, 1], ['cc', 0, 127, 119]]);
     expect(DEFS.nout.params[2].choices).toEqual(['note', 'CC']);
     expect(NOTE_OUT_CC_VALUE).toBe(127);
   });
@@ -97,7 +97,8 @@ describe('Note Out\'s send as CC rows (D-1368)', () => {
 describe('the canvas badges (D-1502) and Mutate', () => {
   it('a Note Out and a Compressor at SIDE = MIDI show the same message and channel; SIDE = input shows none', () => {
     expect(midiLink({ type: 'nout', params: { send: 1, channel: 16, cc: 119 } })?.text).toBe('MIDI ⇢ CC119 ch16');
-    expect(midiLink({ type: 'nout', params: { channel: 5, note: 36 } })?.text).toBe(`MIDI ⇢ ${NOTE_NAMES[36]} ch5`);
+    expect(midiLink({ type: 'nout', params: {} })?.text).toBe('MIDI ⇢ CC119 ch16');
+    expect(midiLink({ type: 'nout', params: { send: 0, channel: 5, note: 36 } })?.text).toBe(`MIDI ⇢ ${NOTE_NAMES[36]} ch5`);
     expect(midiLink({ type: 'dyn', params: { sidesrc: 1, sidech: 16, sidemsg: 119 } })?.text).toBe('⇢ MIDI CC119 ch16');
     expect(midiLink({ type: 'dyn', params: { sidesrc: 1, sidech: 5, sidemsg: 128 + 36 } })?.text).toBe(`⇢ MIDI ${NOTE_NAMES[36]} ch5`);
     expect(midiLink({ type: 'dyn', params: { sidesrc: 0 } })).toBeNull();

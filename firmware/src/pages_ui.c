@@ -261,24 +261,6 @@ static void more_set(const uint8_t *x, int32_t v)
     }
 }
 
-/* module m's row j is about to take v from a knob or MIDI: a Note Out's `send` switching between note and CC takes its
- * channel along while that is still the other kind's own, 5 for a note, 16 (where a Compressor at SIDE = MIDI listens) for
- * a CC; a channel set to anything else stays (D-1368). The engine and the running binary; the editor applies the same rule
- * to the `send` it is told of (modules.ts noteOutChannel) */
-static void nout_follow(uint32_t m, uint32_t j, int32_t v)
-{
-    int32_t note = DEFS[T_NOUT].pdef[NOUT_P_CHANNEL], cc = DEFS[T_DYN].pdef[DYN_P_SIDECH], ch;
-    int to_cc = v >= 32768;
-    if (j != NOUT_P_SEND || m >= (uint32_t)eng_nmodules() || eng_type(m) != T_NOUT || (eng_get_param(m, j) >= 32768) == to_cc)
-        return;
-    ch = ((eng_get_param(m, NOUT_P_CHANNEL) + 32768) >> 16) << 16;
-    if (ch != (to_cc ? note : cc))
-        return;
-    ch = to_cc ? cc : note;
-    eng_set_param(m, NOUT_P_CHANNEL, ch);
-    m1_patch_param(m, NOUT_P_CHANNEL, ch);
-}
-
 /* knob k's row was set to v (pages_turn / pages_set_unit returned 0): the parameters it also sets follow */
 static void pages_also(uint32_t k, int32_t v)
 {
@@ -1143,7 +1125,6 @@ static int pages_map_move(uint32_t m, uint32_t j, int32_t u, uint32_t slot, uint
         if (!ui_dirty)
             ui_dirty = 1;
     }
-    nout_follow(*mod, *par, *v);                        /* (a Note Out's channel follows its send: D-1368) */
     eng_knob_param(ENG_KNOBS + slot % ENG_MAP_RAMPS, *mod, *par, *v);
     m1_patch_param(*mod, *par, *v);
     more_set(row_more(pg, k), *v);                      /* (the parameters the row also sets, #357) */

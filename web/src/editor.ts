@@ -9,7 +9,7 @@ import { isTextEntry } from './input';
 import { lockOf } from './relevance';
 import { clearAround, isPile, pushAside, tidy, tidyAssembly, type CardKey, type TidySizes } from './tidy';
 import { breedPatch, cardScope, ENVELOPES, isLocked, MUTATE_DEFAULT, MUTATE_SKIP, mutatePatch, setParamLock, type Category, type MutateMode, type MutateOptions, type MutateScope } from './mutate';
-import { buttonLabel, DEFS, drumRowName, FIXED_DOES, NOTE_OUT_CHANNEL, noteOutChannel, PANEL_BUTTONS, rowRange } from './modules';
+import { buttonLabel, DEFS, drumRowName, FIXED_DOES, PANEL_BUTTONS, rowRange } from './modules';
 import { FIXED_BUTTONS, setBy, type Range } from './patch';
 import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-buttons';
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
@@ -1613,29 +1613,8 @@ export class Editor {
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
-    // the matching MIDI badges of a sidechain across FM-1s (D-1502, midi-badge.ts): a Note Out's under its rows; a Compressor
-    // at SIDE = MIDI's on its side jack, which greys out (a cable in it stays, unread)
-    if (def.type === 'nout' || def.type === 'dyn') {
-      const badge = document.createElement('span');
-      badge.className = 'midi-badge';
-      const side = def.type === 'dyn' ? ins.find((x) => x.port === 'side')?.el : undefined;
-      if (side) side.append(badge);
-      else extra.push(badge);
-      let shown = '';
-      const sync = (): boolean => {
-        const link = midiLink(m);
-        const text = link?.text ?? '';
-        if (text === shown) return false;
-        shown = text;
-        badge.textContent = text;
-        badge.title = link?.title ?? '';
-        badge.hidden = !link;
-        side?.classList.toggle('midi-side', !!link);
-        return false;
-      };
-      sync();
-      this.parameterDisplays.push({ id: m.id, update: sync });
-    }
+    const badge = this.midiBadge(m, ins);
+    if (badge) extra.push(badge);
     body.append(...this.edgeLayout(ins, outs, params, extra));
     el.append(head, body);
     // pick mode: one check box for all of its parameters (#186)
@@ -2633,6 +2612,32 @@ export class Editor {
     return t;
   }
 
+  /** the matching MIDI badge of a sidechain across FM-1s (D-1502, midi-badge.ts) for a Note Out or a Compressor, kept in
+   *  step with its rows: a Compressor at SIDE = MIDI's hangs on its side jack when the card shows it, which greys out (a
+   *  cable in it stays, unread). Returns the badge when it has no jack to hang on (the card puts it under its rows) */
+  private midiBadge(m: ModuleInst, ins: EdgePort[]): HTMLElement | null {
+    if (m.type !== 'nout' && m.type !== 'dyn') return null;
+    const badge = document.createElement('span');
+    badge.className = 'midi-badge';
+    const side = m.type === 'dyn' ? ins.find((x) => x.module === m.id && x.port === 'side')?.el : undefined;
+    if (side) side.append(badge);
+    let shown = '';
+    const sync = (): boolean => {
+      const link = midiLink(m);
+      const text = link?.text ?? '';
+      if (text === shown) return false;
+      shown = text;
+      badge.textContent = text;
+      badge.title = link?.title ?? '';
+      badge.hidden = !link;
+      side?.classList.toggle('midi-side', !!link);
+      return false;
+    };
+    sync();
+    this.parameterDisplays.push({ id: m.id, update: sync });
+    return side ? null : badge;
+  }
+
   /**
    * A card's body: rows of [input jack | parameter | output jack], every jack on an edge of the card (D-556). A parameter's
    * dedicated input (ParamDef.input) sits on its row. Every other input goes on the left edge, in the free rows, with rows
@@ -3015,7 +3020,6 @@ export class Editor {
         return;
       }
       if (m.params[pd.name] !== v) this.touch();
-      const was = m.params[pd.name];
       m.params[pd.name] = v;
       // the text follows the thumb: the base itself, or with modulation the live value the drag holds under the pointer
       // (the engine's reports run a poll behind, so they are not shown until the edit ends)
@@ -3025,7 +3029,6 @@ export class Editor {
       if (def.params.some((q) => q.altText?.when === pd.name)) for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // (the LFO's range: how its rate shows)
       this.ev.onParam(m.id, pd.name, v);
       this.mirror(m.id, pd.name, v);
-      this.noteOutFollow(m, pd.name, was, v);
       this.chipsSoon();
       this.syncDials();
       this.relock(m.id);
@@ -6630,7 +6633,9 @@ export class Editor {
       const above = [...(lead.head ? [this.heading(a, first ? run.at : i)] : []), ...(first ? [this.copyPicker(a, run)] : [])];
       return [{ el: row, input: pd.input ? { module: m.id, port: pd.input } : undefined, col: !!lead.col, above, span: pd.screen ? r.span : undefined, gap: !!starts.get(first ? run.at : i) && !lead.col && !lead.head && !run }];
     });
-    body.append(...this.edgeLayout(ins, outs, params));
+    // a member Note Out's or Compressor's MIDI badge (D-1502): an effect card in an FX drawer shows its Compressor's too
+    const badges = arranging ? [] : allModules(this.patch, a).map((id) => mod(id)).flatMap((m) => this.midiBadge(m, ins) ?? []);
+    body.append(...this.edgeLayout(ins, outs, params, badges));
     // an effect's chain jacks in a drawer: the drawer wires them (dashed purple), a cable onto one is refused
     if (inDrawer && a.chain) {
       const mark = (refs: PortRef[], idx: readonly number[], dir: 'in' | 'out'): void => {
@@ -9945,25 +9950,13 @@ export class Editor {
     if (m) v = this.lengthCap(m, name, v);
     if (!m || m.params[name] === v) return;
     this.touch();
-    const was = m.params[name];
     m.params[name] = v;
     this.ev.onParam(id, name, v);
     this.mirror(id, name, v);
-    this.noteOutFollow(m, name, was, v);
     this.chipsSoon();
     this.syncDials();
     this.showDisplays(new Map(), id);
     this.relock(id);
-  }
-
-  /** a Note Out switched between note and CC: a channel still at the other kind's own follows, in the open undo step and
-   *  sent like any row (D-1368, modules.ts noteOutChannel); the card's channel row shows it */
-  private noteOutFollow(m: ModuleInst, name: string, was: number | undefined, v: number): void {
-    const ch = m.type === 'nout' && name === 'send' ? noteOutChannel(was ?? 0, v, m.params.channel ?? NOTE_OUT_CHANNEL) : null;
-    if (ch === null) return;
-    m.params.channel = ch;
-    this.ev.onParam(m.id, 'channel', ch);
-    this.showDisplays(new Map(), m.id);
   }
 
   /** the parameters card rows tie to this one (#357) take its new value too, each clamped to its range (they share it) */

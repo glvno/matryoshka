@@ -1676,18 +1676,19 @@ const eq: ModuleImpl<EqState> = {
   },
 };
 
-/** Note Out's channel (1..16) and note (0..127) when a patch leaves them alone: channel 5, C1 (a kick's note) */
-export const NOTE_OUT_CHANNEL = 5;
+/** Note Out's note (0..127) when a patch leaves it alone: C1 (a kick's note). Its channel as made is SIDE_CHANNEL (16) and
+ * its `send` CC, so as made it sends SIDE_CC on 16 (D-1368: MPE-safe; a note on 16 never takes a pad voice either) */
 export const NOTE_OUT_NOTE = 36;
 /** Note Out's velocity with nothing in `vel`; with `send` at CC, the value its rise sends with nothing in `vel` */
 export const NOTE_OUT_VEL = 100;
 export const NOTE_OUT_CC_VALUE = 127;
 /**
- * Note Out: sends a MIDI note from a gate, on the FM-1 only (for a sidechain across FM-1s: a host forwards it to another
- * FM-1, whose Voicing on that channel hears it). A rising `gate` (at 0.5, as every gate input) sends Note On `note` on
+ * Note Out: sends a MIDI note or control change from a gate, on the FM-1 only (for a sidechain across FM-1s: a host
+ * forwards it to another FM-1, whose Compressor at SIDE = MIDI ducks on it). As made `send` is CC: CC `cc` on `channel`
+ * (D-1368). At note, a rising `gate` (at 0.5, as every gate input) sends Note On `note` on
  * `channel` over USB, its velocity `vel` x 127 at that sample (1..127; nothing in vel: NOTE_OUT_VEL); a falling one sends
  * its Note Off. A note already on is turned off first; a patch change, a bypass or the transport stopping turns off what
- * it left on. With `send` at CC (D-1368) it sends control change `cc` instead: the rise its value from vel the same way
+ * it left on. At CC (as made) it sends control change `cc` instead: the rise its value from vel the same way
  * (nothing in vel: NOTE_OUT_CC_VALUE), the fall value 0, and what turns a note off sends value 0. engine.c m_nout reports
  * each message with its sample (eng_note_out), clock_out.h sends it when that sample sounds; MENU > MIDI OUT does not
  * apply (that is the panel's controls). It has no outputs. The browser's engines send no MIDI: here it does nothing. It
@@ -1701,9 +1702,9 @@ const nout: ModuleImpl<null> = {
     inputs: [gate('gate'), control('vel')],
     outputs: [],
     params: [
-      param('channel', 1, 16, NOTE_OUT_CHANNEL, { step: 1 }),
+      param('channel', 1, 16, SIDE_CHANNEL, { step: 1 }),
       param('note', 0, 127, NOTE_OUT_NOTE, { step: 1, choices: NOTE_NAMES }),
-      param('send', 0, 1, 0, { step: 1, choices: ['note', 'CC'] }),
+      param('send', 0, 1, 1, { step: 1, choices: ['note', 'CC'] }),
       param('cc', 0, 127, SIDE_CC, { step: 1 }),
     ],
   },
@@ -1712,17 +1713,6 @@ const nout: ModuleImpl<null> = {
     /* the FM-1 only (engine.c m_nout) */
   },
 };
-
-/**
- * Note Out's channel after `send` moves from `was` to `now` (D-1368): a channel still at the other kind's own channel
- * follows, NOTE_OUT_CHANNEL (5) for a note, SIDE_CHANNEL (16, where a Compressor at SIDE = MIDI listens) for a CC; a
- * channel set to anything else stays (null). The editor's card and the FM-1's knobs (pages_ui.c nout_follow) do the same.
- */
-export function noteOutChannel(was: number, now: number, channel: number): number | null {
-  const cc = now >= 0.5;
-  if ((was >= 0.5) === cc || Math.round(channel) !== (cc ? NOTE_OUT_CHANNEL : SIDE_CHANNEL)) return null;
-  return cc ? SIDE_CHANNEL : NOTE_OUT_CHANNEL;
-}
 
 /** Quantize one audio sample to a signed 16-bit word for bitwise operations. */
 const xorWord = (x: number): number => Math.max(-32768, Math.min(32767, Math.floor(x * 32768)));

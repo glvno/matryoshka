@@ -833,7 +833,6 @@ static void panel_encoders(int32_t *st)
             if (poly_row_set(mod, par & 0x7Fu, v))
                 continue;                         /* rejected: keep the old value in the editor too */
         } else {
-            nout_follow(mod, par, v);               /* (a Note Out's channel follows its send: D-1368) */
             eng_knob_param(k, mod, par, v);         /* (over 20 ms, #405) */
             m1_patch_param(mod, par, v);
             pages_also(k, v);                       /* (the parameters the row also sets, #357) */

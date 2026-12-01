@@ -781,7 +781,7 @@ kit('note-out', (add, wire) => {
   const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
   const o = add('osc', 0, 0, { wave: 2, level: 0.8 }), env = add('adsr', 0, 0, { a: 0.005, d: 0.2, s: 0.5, r: 0.2 }), vca = add('vca', 0, 0);
   const sq = add('lfo', 0, 0, { wave: 3, rate: 9, depth: 1 }), tri = add('lfo', 0, 0, { wave: 1, rate: 1.3, depth: 1 });
-  const a = add('nout', 0, 0), b = add('nout', 0, 0, { channel: 10, note: 42 }, { map: { p1: ['note'], p2: ['channel'] } });
+  const a = add('nout', 0, 0), b = add('nout', 0, 0, { send: 0, channel: 10, note: 42 }, { map: { p1: ['note'], p2: ['channel'] } });
   wire(kb, 'pitch', o, 'pitch'); wire(kb, 'gate', env, 'gate'); wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
   wire(vca, 'out', out, 'l'); wire(kb, 'gate', a, 'gate'); wire(sq, 'out', b, 'gate'); wire(tri, 'out', b, 'vel');
   wire(tri, 'out', b, 'p1'); wire(sq, 'out', b, 'p2'); wire(sq, 'out', out, 'r');
@@ -4843,8 +4843,6 @@ if (process.argv.includes('--panel-fixtures')) {
   }
   // the Freq shifter kit in a counted older format (51), its pm row left out: the FM-1's PM edit raises the copy to 70 (#1337)
   writeFileSync(new URL('shift-counted.m1p', out), encodePatch(tests.shift, true, COUNTED));
-  // the Note Out kit: its first Note Out at channel 5, the second at 10; the FM-1's SEND knob takes a default channel along (D-1368)
-  writeFileSync(new URL('note-out.m1p', out), encodePatch(tests['note-out'], true));
   {
     // a poly engine a Steps track drives through other cables, no keys cable reaching its Voicing (#633, D-295): basic
     // poly, Main's keys cable gone, a Steps track's pitch into its cutoff. Its group stays; the track byte keeps the track,

@@ -3,15 +3,15 @@
 // SIDE = MIDI says what it listens for, in the same words and the same colour, so the two ends of a link with no cable
 // match at a glance. Hovering either says what the other end is.
 import { NOTE_NAMES, type ModuleInst } from './patch';
-import { NOTE_OUT_CHANNEL, NOTE_OUT_NOTE, SIDE_CC, SIDE_CHANNEL } from './modules';
+import { NOTE_OUT_NOTE, SIDE_CC, SIDE_CHANNEL } from './modules';
 
 /** the message a module sends (Note Out) or listens for (a Compressor at SIDE = MIDI): `CC119 ch16`, `C1 ch5`; null when
  * it has no MIDI end (a Compressor at SIDE = input, any other module) */
 export function midiLink(m: Pick<ModuleInst, 'type' | 'params'>): { text: string; title: string } | null {
   const p = m.params;
   if (m.type === 'nout') {
-    const ch = Math.round(p.channel ?? NOTE_OUT_CHANNEL);
-    const cc = Math.round(p.send ?? 0) === 1;
+    const ch = Math.round(p.channel ?? SIDE_CHANNEL);
+    const cc = Math.round(p.send ?? 1) === 1;
     const n = Math.round(cc ? (p.cc ?? SIDE_CC) : (p.note ?? NOTE_OUT_NOTE));
     const what = cc ? `CC ${n}` : `note ${NOTE_NAMES[n]}`;
     return {

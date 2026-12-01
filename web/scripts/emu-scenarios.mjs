@@ -1182,8 +1182,8 @@ async function main() {
     },
     async noteOut() {   // D-1271, D-1366: a Note Out's gate sends its notes over USB MIDI, at the samples its gate moves, with
                         // MENU > MIDI OUT on or off; a patch change sends the Note Off of a note it left on
-      /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out as made
-       *  (channel 5, note 36), with `held` true a Constant at 1 into a Note Out on note 50, without `held` no Note Out */
+      /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out set to
+       *  send notes on channel 5 (note 36), with `held` true a Constant at 1 into one on note 50, without `held` no Note Out */
       const fixture = (name, held) => page.evaluate(async ([nm, h]) => {
         const { DEFS } = await import('/src/modules.ts');
         const { addModule, connect, newPatch } = await import('/src/patch.ts');
@@ -1191,7 +1191,7 @@ async function main() {
         if (h != null) {
           const src = h ? addModule(p, DEFS.const, 0, 0) : addModule(p, DEFS.lfo, 0, 0), n = addModule(p, DEFS.nout, 300, 0);
           Object.assign(src.params, h ? { value: 1 } : { wave: 3, rate: 2, depth: 1 });
-          if (h) n.params.note = 50;
+          Object.assign(n.params, { send: 0, channel: 5 }, h ? { note: 50 } : {});
           connect(p, DEFS, { module: src.id, port: 'out' }, { module: n.id, port: 'gate' });
         }
         window.__m1test.save(JSON.stringify(p));

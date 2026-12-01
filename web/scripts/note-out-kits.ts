@@ -34,7 +34,7 @@ const square = (rate: number) => ({ wave: 3, rate, depth: 1 });
 const output = (p: Patch): ModuleInst => p.modules.find((m) => m.type === 'output')!;
 
 kit('edges', (p, add, wire) => {
-  const lfo = add('lfo', square(37)), nout = add('nout');
+  const lfo = add('lfo', square(37)), nout = add('nout', { send: 0, channel: 5 });
   const out = output(p);
   out.params.level = 1;
   wire(lfo, 'out', nout, 'gate');
@@ -43,19 +43,19 @@ kit('edges', (p, add, wire) => {
 kit('vel', (_p, add, wire) => {
   const lfo = add('lfo', square(20));
   for (const [note, v] of [[40, 0.5], [41, -0.2], [42, 2]]) {
-    const n = add('nout', { channel: 1, note }), c = add('const', { value: v });
+    const n = add('nout', { send: 0, channel: 1, note }), c = add('const', { value: v });
     wire(lfo, 'out', n, 'gate');
     wire(c, 'out', n, 'vel');
   }
 });
 kit('held', (_p, add, wire) => {
-  const c = add('const', { value: 1 }), n = add('nout', { note: 50 });
+  const c = add('const', { value: 1 }), n = add('nout', { send: 0, channel: 5, note: 50 });
   wire(c, 'out', n, 'gate');
 });
 kit('many', (_p, add, wire) => {
   const lfo = add('lfo', square(50));
-  for (let note = 60; note < 66; note++) wire(lfo, 'out', add('nout', { note }), 'gate');
-  for (const rate of [13, 17]) wire(add('lfo', square(rate)), 'out', add('nout', { note: 70 }), 'gate');
+  for (let note = 60; note < 66; note++) wire(lfo, 'out', add('nout', { send: 0, channel: 5, note }), 'gate');
+  for (const rate of [13, 17]) wire(add('lfo', square(rate)), 'out', add('nout', { send: 0, channel: 5, note: 70 }), 'gate');
 });
 // send as CC (D-1368): the edges kit with the Note Out sending CC 119 on channel 16; a CC from a vel of 0.5; a CC held on
 kit('cc', (p, add, wire) => {

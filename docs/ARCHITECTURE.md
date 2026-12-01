@@ -738,8 +738,7 @@ and its release as it falls. The receiving FM-1 has a Compressor with its `side`
 ([D-1273](ledger/modules.md#D-1273)). The editor sends nothing: Note Out does nothing in the browser.
 
 1. Sender: cable the gate that should duck (a Steps track's gate, a Drum map row's trig, an Euclid's trig) into a Note
-   Out, and set `send as` to CC. Its `channel`, still 5 as made, moves to 16 with it (back to note moves 16 to 5; a
-   channel set to anything else stays), and `cc` is 119: the factory sidechain's message
+   Out. As made it sends CC 119 on channel 16: the factory sidechain's message
    ([D-1368](ledger/link-and-midi.md#D-1368)). An MPE controller never sends CC 119, so the two never collide.
 2. A host forwards the sender's USB MIDI to the receiver: a DAW or an iPad routing one FM-1's port to the other, or a USB
    MIDI host box with the sender on its USB port and its MIDI out into the receiver's TRS in.
@@ -749,10 +748,10 @@ and its release as it falls. The receiving FM-1 has a Compressor with its `side`
    usual job. Nothing claims the channel: a Voicing set to it, or an MPE zone over it, still plays its notes
    ([D-1369](ledger/link-and-midi.md#D-1369)).
 
-The note form still works: Note Out at `send as` note (channel 5, C1 as made) plays a Voicing on that channel, or a
+The note form still works: Note Out at `send as` note (on a channel you pick; C1 as made) plays a Voicing on that channel, or a
 Compressor whose `side msg` is that note. For the Voicing, set `low` and `high` both on C1, cable its `gate` (or `trig`)
 into a Pulse's `trig`, and the Pulse's `out` into a Compressor's `side`. Keep the sender's note out of the receiver's
-instrument: set its other Voicings to another channel (they then ignore channel 5 also when a Steps track, a Harmonizer
+instrument: set its other Voicings to another channel (they then ignore the sender's channel also when a Steps track, a Harmonizer
 or an Arpeggiator plays them, [D-454](ledger/link-and-midi.md#D-454)), or set the receiver's MIDI channel (GLO > MIDI >
 MIDI CHANNEL) to its own channel. While it is omni, Voicings on "the device's" channel, Drum maps and Steps tracks hear
 the sender's note too. A note on a channel inside an MPE zone also plays the zone's Voicings.
