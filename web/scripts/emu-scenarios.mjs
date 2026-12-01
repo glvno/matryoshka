@@ -2140,16 +2140,26 @@ async function main() {
         for (const [i, k] of KEYS.entries()) out.push([`black key ${i + 1}`, await hit(() => emu.key(k, true), () => emu.key(k, false))]);
         return out;
       };
+      // armed first, on a fresh load: a row its own track played keeps its height, which hid the bug when the keys came first
       await check('scrounge armed: Scrounge opens, synced', await openSynced('Scrounge'));
       await emu.elapse(300);
-      const free = await levels();
       await emu.tap(B.seq, 120);
       await check('scrounge armed: the SEQ page arms VOICE 1', await emu.waitText('VOICE 1', 3000));
       await emu.elapse(1500);
       const armed = await levels();
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+      await check('scrounge armed: Scrounge opens again, nothing armed', (await openSynced('Scrounge')) && await emu.waitText('KEYS WIRED', 3000));
+      await emu.elapse(300);
+      const free = await levels();
+      // Scrounge's seven rows sit on the white keys 53..64 and black keys 1..7; the other keys play nothing, armed or not
+      const rows = free.filter(([, p]) => p > LOUD).length;
+      await check('scrounge armed: nothing armed, the seven rows sound from MIDI and from the black keys (14 keys)', rows === 14,
+        free.map(([n, p]) => `${n} ${p}`).join(', '));
       for (const [i, [name, p]] of armed.entries()) {
         const was = free[i][1];
-        await loudCheck(`scrounge armed: ${name} plays its row with VOICE 1 armed, near its unarmed level`, p, p > QUIET && was > QUIET && p >= 0.5 * was,
+        if (was <= LOUD) continue;
+        await loudCheck(`scrounge armed: ${name} plays its row with VOICE 1 armed, near its unarmed level`, p, p > QUIET && p >= 0.5 * was,
           `armed ${p}, unarmed ${was}`);
       }
       await emu.tap(B.seq, 120);
