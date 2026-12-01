@@ -31,6 +31,7 @@ import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES
 import { PATTERN_OP, type MapEntry } from './protocol';
 import { cardCostText, cardCostTitle, type CardCost, type CardCosts } from './cpu';
 import { choiceName, formatValue, longName, moduleName, moduleTag, moduleTitle, paramHint } from './labels';
+import { midiLink } from './midi-badge';
 import { outputRange } from './ranges';
 import { picker } from './picker';
 import { selector } from './selector';
@@ -1612,6 +1613,29 @@ export class Editor {
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
+    // the matching MIDI badges of a sidechain across FM-1s (D-1502, midi-badge.ts): a Note Out's under its rows; a Compressor
+    // at SIDE = MIDI's on its side jack, which greys out (a cable in it stays, unread)
+    if (def.type === 'nout' || def.type === 'dyn') {
+      const badge = document.createElement('span');
+      badge.className = 'midi-badge';
+      const side = def.type === 'dyn' ? ins.find((x) => x.port === 'side')?.el : undefined;
+      if (side) side.append(badge);
+      else extra.push(badge);
+      let shown = '';
+      const sync = (): boolean => {
+        const link = midiLink(m);
+        const text = link?.text ?? '';
+        if (text === shown) return false;
+        shown = text;
+        badge.textContent = text;
+        badge.title = link?.title ?? '';
+        badge.hidden = !link;
+        side?.classList.toggle('midi-side', !!link);
+        return false;
+      };
+      sync();
+      this.parameterDisplays.push({ id: m.id, update: sync });
+    }
     body.append(...this.edgeLayout(ins, outs, params, extra));
     el.append(head, body);
     // pick mode: one check box for all of its parameters (#186)

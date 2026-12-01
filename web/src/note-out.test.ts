@@ -23,12 +23,12 @@ function rig() {
 }
 
 describe('Note Out (D-1271)', () => {
-  it('is appended after the Stereo utility: gate and vel in, no outputs, channel 1..16 (5) and note 0..127 (C1) by name', () => {
+  it('is appended after the Stereo utility: gate and vel in, no outputs, channel 1..16 (5), note 0..127 (C1) by name, send as note / CC and cc (119, D-1368)', () => {
     expect(TYPE_ORDER.slice(-2)).toEqual(['stutil', 'nout']);
     expect(DEFS.nout.label).toBe('Note Out');
     expect(DEFS.nout.inputs.map((i) => [i.name, i.kind])).toEqual([['gate', 'gate'], ['vel', 'control'], ['p1', 'control'], ['p2', 'control']]);
     expect(DEFS.nout.outputs).toEqual([]);
-    expect(DEFS.nout.params.map((q) => [q.name, q.min, q.max, q.default, q.step])).toEqual([['channel', 1, 16, 5, 1], ['note', 0, 127, 36, 1]]);
+    expect(DEFS.nout.params.map((q) => [q.name, q.min, q.max, q.default, q.step])).toEqual([['channel', 1, 16, 5, 1], ['note', 0, 127, 36, 1], ['send', 0, 1, 0, 1], ['cc', 0, 127, 119, 1]]);
     expect([NOTE_OUT_CHANNEL, NOTE_OUT_NOTE]).toEqual([5, 36]);
     expect(DEFS.nout.params[0].choices).toBeUndefined();
     expect(DEFS.nout.params[1].choices).toBe(NOTE_NAMES);
@@ -39,7 +39,7 @@ describe('Note Out (D-1271)', () => {
     expect(SHARED_TYPES.has('nout')).toBe(true);
     expect(MUTATE_SKIP.nout).toBe(true);
     expect(moduleTag('nout').tag).toBe('MIDI');
-    for (const q of ['channel', 'note']) expect(paramHint('nout', q)).toMatch(/^Sends MIDI from the FM-1 only/);
+    for (const q of ['channel', 'note', 'send', 'cc']) expect(paramHint('nout', q)).toMatch(/^Sends MIDI from the FM-1 only/);
   });
 
   it('stays in the FM-1\'s patch though it reaches nothing it is heard by: it sends MIDI', () => {
@@ -61,7 +61,7 @@ describe('Note Out (D-1271)', () => {
     expect(formatOf(p)).toBe(FORMAT_1_33);
     expect(encodePatch(p)[1]).toBe(FORMAT_1_33);
     const back = validatePatch(JSON.parse(JSON.stringify(p)), DEFS);
-    expect(back.modules.find((m) => m.type === 'nout')?.params).toEqual({ channel: 5, note: 36 });
+    expect(back.modules.find((m) => m.type === 'nout')?.params).toEqual({ channel: 5, note: 36, send: 0, cc: 119 });
   });
 
   it('the browser\'s engine sends nothing and sounds nothing from it', () => {
