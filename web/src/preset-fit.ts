@@ -238,8 +238,9 @@ function takePlaces(to: Patch, from: Patch): void {
 
 /** `slot` with the effects of its FX drawers that `sound`'s lack taken out, when its drawers hold every effect the
  *  sound's do, in the same order, and more; a drawer the sound has none of goes too (a Verona Drum 1 against one with a
- *  drawer holding a Drive). `off` lists those effects (their ids in `slot`, their names). Null otherwise, or when the
- *  sound lacks none */
+ *  drawer holding a Drive). Drawers pair by their owners' structures, or an owner's earlier structure in the factory
+ *  lineage (laterInLineage: Algo Four's velocity row, then DUCK, D-1241), so bringToSlot can bring such a sound up after.
+ *  `off` lists those effects (their ids in `slot`, their names). Null otherwise, or when the sound lacks none */
 export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: number; name: string }[] } | null {
   const narrowed = structuredClone(slot), off: { id: number; name: string }[] = [], gone: number[] = [];
   const ownerKey = (p: Patch, d: AssemblyInst): string => {
@@ -248,7 +249,9 @@ export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: 
   };
   const left = drawers(sound).map((d) => ({ key: ownerKey(sound, d), d }));
   for (const d of drawers(narrowed)) {
-    const k = left.findIndex((x) => x.key === ownerKey(narrowed, d));
+    const key = ownerKey(narrowed, d);
+    let k = left.findIndex((x) => x.key === key);
+    if (k < 0 && key !== 'output') k = left.findIndex((x) => x.key !== 'output' && laterInLineage(x.key.slice(1), key.slice(1)));
     const want = k < 0 ? [] : effectsOf(sound, left[k].d).map((e) => structureOf(sound, e));
     if (k < 0) gone.push(d.id);
     else left.splice(k, 1);

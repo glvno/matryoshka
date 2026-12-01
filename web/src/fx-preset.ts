@@ -75,7 +75,8 @@ const found = new Map<string, string[]>();
 const SEARCH_MAX = 400_000;
 
 /** The effects of an FXD1 preset of the instrument `a`: its own copies (Preset.fx), else the drawer's chain when it
- *  matches, else a search of the effects this patch and the Library have, by structure and value count. */
+ *  matches, else the chain of the factory drawer of that structure (factoryDrawerChains: the patch's own copy of each
+ *  effect it has), else a search of the effects this patch and the Library have, by structure and value count. */
 export function resolveEffects(p: Patch, a: AssemblyInst, preset: Preset, scope = drawerScope(p, a)): Resolved {
   const info = drawerPresetInfo(preset);
   if (!info || !scope || info.baseStructure !== scope.base) return 'Belongs to another instrument';
@@ -86,6 +87,11 @@ export function resolveEffects(p: Patch, a: AssemblyInst, preset: Preset, scope 
   const pool = knownEffects(p);
   if (scope.effects.length === info.count && fits(scope.effectStructures))
     return scope.effects.map((e, i) => pool.get(scope.effectStructures[i])!);
+  const chain = factoryDrawerChains().chains.get(preset.structure);
+  if (chain?.length === info.count && preset.values.length === rows + 4 + chain.reduce((n, f) => n + 1 + f.def.params.length, 0)) {
+    const own = new Set((p.assemblies ?? []).filter(x => x.chain).map(x => structureOf(p, x)));
+    return chain.map(f => (own.has(f.structure) ? pool.get(f.structure)! : known(f.name, f.def)));
+  }
   const key = `${preset.structure}/${preset.values.length}`;
   const hit = found.get(key);
   if (hit) return hit.every(s => pool.has(s)) ? hit.map(s => pool.get(s)!) : UNKNOWN_EFFECTS;
@@ -245,29 +251,37 @@ export function fxp1ToFxd1(preset: Preset): Preset {
   };
 }
 
-let duckMoves: Map<string, string> | undefined;
-/** each factory instrument's FX drawer presets before DUCK (its converted bus stages, FACTORY_FX_MASKS: 1.26.3 to 1.32)
- *  by structure, to the structure of today's drawer, those stages and DUCK last (D-1241) */
-function factoryDuckMoves(): Map<string, string> {
-  if (!duckMoves) {
-    duckMoves = new Map();
-    const duck = duckPresetEffect().effect.structure;
+let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]> } | undefined;
+/** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); and each structure from
+ *  before DUCK to today's */
+function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]> } {
+  if (!factoryDrawers) {
+    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>();
+    const duck = duckPresetEffect().effect;
     for (const def of FACTORY) {
       const mask = FACTORY_FX_MASKS[def.name];
-      if (mask === undefined || DUCK_LEFT_OUT.includes(def.name)) continue;
+      if (mask === undefined) continue;
       const base = defStructureAndOrder(def).structure;
-      const chain = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i))).map(f => f.structure);
-      duckMoves.set(drawerPresetStructure(base, chain), drawerPresetStructure(base, [...chain, duck]));
+      const was = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
+      const before = drawerPresetStructure(base, was.map(f => f.structure));
+      chains.set(before, was);
+      if (DUCK_LEFT_OUT.includes(def.name)) continue;
+      const now = [...was, duck];
+      const today = drawerPresetStructure(base, now.map(f => f.structure));
+      chains.set(today, now);
+      moves.set(before, today);
     }
+    factoryDrawers = { moves, chains };
   }
-  return duckMoves;
+  return factoryDrawers;
 }
 
 /** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,
  *  off as made (factory-duck.ts, D-1241), so it lists for the factory patch again and loading it keeps DUCK (presets are
  *  moved as D-865 moves them). Anything else comes back as it is. */
 export function withFactoryDuck(preset: Preset): Preset {
-  const to = factoryDuckMoves().get(preset.structure);
+  const to = factoryDrawerChains().moves.get(preset.structure);
   const info = to ? drawerPresetInfo(preset) : null;
   if (!to || !info) return preset;
   const duck = duckPresetEffect();
