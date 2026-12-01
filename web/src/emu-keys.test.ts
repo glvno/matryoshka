@@ -113,7 +113,7 @@ describe('the Emulator view plays the drum banks as the FM-1 does (D-520)', () =
     expect(ui.octave).toBe(0);
     expect(blacks(keys)).toEqual([67, 69, 71, 72, 54, 56, 63, 68, 66, null, null]);   // MID TOM CRASH RIDE ACCENT, then 1.32's FLAM keys
     oct(ui, 1);
-    expect(blacks(keys)[0]).toBe(67);   // (the last bank: OCT+ stays)
+    expect(blacks(keys)).toEqual([66, ...Array(10).fill(null)]);   // (the last bank, row 17: HI TOM 2)
     oct(ui, 0);
     expect(blacks(keys)).toEqual(rows.slice(0, 11));
     expect(ui.octave).toBe(0);
