@@ -30,7 +30,7 @@ describe('noteOutChannel (D-1368)', () => {
 });
 
 describe('the editor\'s Note Out card (D-1368)', () => {
-  it('send to CC at channel 5 sets 16 and tells the engine, one undo step; back to note sets 5; channel 7 stays', () => {
+  function card(): { editor: Editor; n: number; sent: [string, number][]; params: () => Record<string, number> } {
     document.body.innerHTML = '<div id="canvas"><div id="canvas-space"><div id="patch-world"><svg id="cables"></svg><div id="modules"></div><svg id="cable-glow"></svg><svg id="patch-preview"></svg></div></div></div>';
     const p = newPatch(DEFS, 'SC OUT');
     const n = addModule(p, DEFS.nout, 20, 300).id;
@@ -40,7 +40,11 @@ describe('the editor\'s Note Out card (D-1368)', () => {
       onTrack() {}, onTransport() {}, onLayout() {}, onError() {}, onSaveAssembly() {},
     };
     const editor = new Editor(document.getElementById('canvas')!, p, events);
-    const params = (): Record<string, number> => editor.patch.modules.find((m) => m.id === n)!.params;
+    return { editor, n, sent, params: () => editor.patch.modules.find((m) => m.id === n)!.params };
+  }
+
+  it('send to CC at channel 5 sets 16 and tells the engine, one undo step; back to note sets 5; channel 7 stays', () => {
+    const { editor, n, sent, params } = card();
     editor.setParam(n, 'send', 1);
     editor.endGesture();
     expect([params().send, params().channel]).toEqual([1, 16]);
@@ -56,5 +60,17 @@ describe('the editor\'s Note Out card (D-1368)', () => {
     editor.endGesture();
     editor.setParam(n, 'send', 1);
     expect([params().send, params().channel]).toEqual([1, 7]);
+  });
+
+  it('the card\'s send as row, stepped with the arrow keys, does the same and the channel row shows 16', () => {
+    const { editor, n, sent, params } = card();
+    const row = (name: string): HTMLElement => document.querySelector<HTMLElement>(`.module[data-id="${n}"] .param[data-param="${name}"]`)!;
+    row('send').querySelector('.sel-track')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect([params().send, params().channel]).toEqual([1, 16]);
+    expect(sent).toEqual([['send', 1], ['channel', 16]]);
+    expect(row('channel').textContent).toContain('16');
+    editor.endGesture();
+    editor.undo();
+    expect([params().send ?? 0, params().channel ?? 5]).toEqual([0, 5]);
   });
 });

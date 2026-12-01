@@ -2964,6 +2964,7 @@ export class Editor {
         return;
       }
       if (m.params[pd.name] !== v) this.touch();
+      const was = m.params[pd.name];
       m.params[pd.name] = v;
       // the text follows the thumb: the base itself, or with modulation the live value the drag holds under the pointer
       // (the engine's reports run a poll behind, so they are not shown until the edit ends)
@@ -2973,6 +2974,7 @@ export class Editor {
       if (def.params.some((q) => q.altText?.when === pd.name)) for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // (the LFO's range: how its rate shows)
       this.ev.onParam(m.id, pd.name, v);
       this.mirror(m.id, pd.name, v);
+      this.noteOutFollow(m, pd.name, was, v);
       this.chipsSoon();
       this.syncDials();
       this.relock(m.id);
@@ -9896,16 +9898,21 @@ export class Editor {
     m.params[name] = v;
     this.ev.onParam(id, name, v);
     this.mirror(id, name, v);
-    // Note Out switched between note and CC: a channel still at the other kind's own follows, in the same undo step (D-1368)
-    const ch = m.type === 'nout' && name === 'send' ? noteOutChannel(was ?? 0, v, m.params.channel ?? NOTE_OUT_CHANNEL) : null;
-    if (ch !== null) {
-      m.params.channel = ch;
-      this.ev.onParam(id, 'channel', ch);
-    }
+    this.noteOutFollow(m, name, was, v);
     this.chipsSoon();
     this.syncDials();
     this.showDisplays(new Map(), id);
     this.relock(id);
+  }
+
+  /** a Note Out switched between note and CC: a channel still at the other kind's own follows, in the open undo step and
+   *  sent like any row (D-1368, modules.ts noteOutChannel); the card's channel row shows it */
+  private noteOutFollow(m: ModuleInst, name: string, was: number | undefined, v: number): void {
+    const ch = m.type === 'nout' && name === 'send' ? noteOutChannel(was ?? 0, v, m.params.channel ?? NOTE_OUT_CHANNEL) : null;
+    if (ch === null) return;
+    m.params.channel = ch;
+    this.ev.onParam(m.id, 'channel', ch);
+    this.showDisplays(new Map(), m.id);
   }
 
   /** the parameters card rows tie to this one (#357) take its new value too, each clamped to its range (they share it) */
