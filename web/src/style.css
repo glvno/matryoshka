@@ -1478,7 +1478,7 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .module::after { content: ''; display: block; width: var(--card-min, 234px); height: 0; }
 .module.assembly.poly { --card-min: 298px; } /* room in the header for ×N and voice control */
 .erows { grid-template-columns: auto minmax(120px, 1fr) auto; }
-.erow > .em, .module .mbody > :not(.erows, .mfoot) { contain: inline-size; }
+.erow > .em, .module .mbody > :not(.erows, .mfoot, .midi-badge) { contain: inline-size; }
 .erow > :is(.el, .er) { max-width: 100px; }
 .erow .port > span:not(.dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
