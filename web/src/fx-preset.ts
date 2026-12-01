@@ -251,30 +251,38 @@ export function fxp1ToFxd1(preset: Preset): Preset {
   };
 }
 
-let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]> } | undefined;
+let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } | undefined;
 /** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
- *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); and each structure from
- *  before DUCK to today's */
-function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]> } {
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); each structure from
+ *  before DUCK to today's; and how many effects each of today's held before DUCK */
+function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } {
   if (!factoryDrawers) {
-    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>();
+    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>();
     const duck = duckPresetEffect().effect;
     for (const def of FACTORY) {
       const mask = FACTORY_FX_MASKS[def.name];
       if (mask === undefined) continue;
       const base = defStructureAndOrder(def).structure;
       const was = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
-      const before = drawerPresetStructure(base, was.map(f => f.structure));
-      chains.set(before, was);
+      const then = drawerPresetStructure(base, was.map(f => f.structure));
+      chains.set(then, was);
       if (DUCK_LEFT_OUT.includes(def.name)) continue;
       const now = [...was, duck];
       const today = drawerPresetStructure(base, now.map(f => f.structure));
       chains.set(today, now);
-      moves.set(before, today);
+      moves.set(then, today);
+      before.set(today, was.length);
     }
-    factoryDrawers = { moves, chains };
+    factoryDrawers = { moves, chains, before };
   }
   return factoryDrawers;
+}
+
+/** how many of the effects of an FX drawer of the instrument of structure `owner` (their structures, in order) that
+ *  instrument's factory drawer held before DUCK, when they are its factory drawer today: the effects after those, DUCK,
+ *  the factory added since (D-1241). Null when they are not */
+export function factoryDrawerBefore(owner: string, effects: string[]): number | null {
+  return factoryDrawerChains().before.get(drawerPresetStructure(owner, effects)) ?? null;
 }
 
 /** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,

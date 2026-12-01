@@ -17,6 +17,7 @@ import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
 import { addModule, connect, disconnect, removeModule, type Endpoint, type ModuleInst, type Patch } from './patch';
+import { structureOf } from './structure';
 
 /** Original card bindings, including selectors controlling an existing effect. Row indices are zero-based. */
 export const factoryFxAudit = AUDIT;
@@ -336,20 +337,25 @@ function withScOut(p: Patch, label: string): Patch {
   return p;
 }
 
+/** `p`'s SC OUT as withScOut makes it: the Note Out named SC OUT, off, the ARP button a Toggle of it, fed by two cables and
+ *  feeding none. Null otherwise */
+function scOutOf(p: Patch): { sc: ModuleInst; feeds: Patch['cables'] } | null {
+  const sc = p.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT');
+  const panel = p.modules.find((m) => m.type === 'fm1')?.panel, target = panel?.targets?.arp;
+  if (!sc?.bypass || !panel || panel.kinds?.arp !== 'bypass' || panel.labels?.arp !== 'SC OUT' || !target || !('module' in target) || target.module !== sc.id || !panel.toggle?.includes('arp')) return null;
+  const feeds = p.cables.filter((c) => c.to.module === sc.id);
+  return feeds.length === 2 && !p.cables.some((c) => c.from.module === sc.id) ? { sc, feeds } : null;
+}
+
 /** `p`, a kit of SC_OUT_KITS as built (withScOut), with SC OUT taken out again: the Note Out, its two cables, the kick
  *  row's two jacks on the card and the ARP button's settings (a Main panel left empty goes too; no factory kit's source
  *  sets ARP). What the checks that a protected kit holds its source compare (factory-bank.test.ts,
  *  scripts/factory-bank-audition.ts). Null unless SC OUT is there as withScOut makes it (D-1241) */
 export function scOutAside(p: Patch): Patch | null {
   const label = SC_OUT_KITS[p.name];
-  const out = structuredClone(p);
-  const sc = out.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT');
-  const main = out.modules.find((m) => m.type === 'fm1');
-  if (!label || !sc?.bypass || !main?.panel) return null;
-  const panel = main.panel, target = panel.targets?.arp;
-  if (panel.kinds?.arp !== 'bypass' || panel.labels?.arp !== 'SC OUT' || !target || !('module' in target) || target.module !== sc.id || !panel.toggle?.includes('arp')) return null;
-  const feeds = out.cables.filter((c) => c.to.module === sc.id);
-  if (feeds.length !== 2 || out.cables.some((c) => c.from.module === sc.id)) return null;
+  const out = structuredClone(p), found = label ? scOutOf(out) : null;
+  if (!found) return null;
+  const { sc, feeds } = found, main = out.modules.find((m) => m.type === 'fm1')!, panel = main.panel!;
   out.modules = out.modules.filter((m) => m !== sc);
   out.cables = out.cables.filter((c) => c.to.module !== sc.id);
   for (const a of assembliesOf(out)) {
@@ -359,9 +365,29 @@ export function scOutAside(p: Patch): Patch | null {
     delete panel[k]!.arp;
     if (!Object.keys(panel[k]!).length) delete panel[k];
   }
-  panel.toggle = panel.toggle.filter((b) => b !== 'arp');
+  panel.toggle = panel.toggle!.filter((b) => b !== 'arp');
   if (!panel.toggle.length) delete panel.toggle;
   if (!Object.keys(panel).length) delete main.panel;
+  return out;
+}
+
+/** `sound` with the SC OUT of `slot`, a kit that has it as withScOut makes it (D-1241), when `sound` is that kit from
+ *  before SC OUT: the card holding its kick row of the slot's card's structure, no SC OUT, its ARP button unassigned.
+ *  Off, SC OUT plays as without it, so a kit saved before 1.33 still reaches its factory slot (preset-fit.ts bringToSlot).
+ *  Its SC OUT sits where the slot's does (where the cards sit is the FM-1's device order, D-1458). Null otherwise */
+export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
+  const there = scOutOf(slot);
+  const map = there && slot.modules.find((m) => m.id === there.feeds[0].from.module);
+  const card = map && assembliesOf(slot).find((a) => !parentOf(slot, a.id) && !a.drawer && allModules(slot, a).includes(map.id));
+  const panel = sound.modules.find((m) => m.type === 'fm1')?.panel;
+  if (!there || !card || sound.modules.some((m) => m.type === 'nout' && m.name === 'SC OUT')) return null;
+  if (panel?.kinds?.arp || panel?.targets?.arp || panel?.labels?.arp || panel?.toggle?.includes('arp')) return null;
+  const kick = sound.modules.find((m) => m.type === 'drummap' && m.params.n1 === 53);
+  const own = kick && assembliesOf(sound).find((a) => !parentOf(sound, a.id) && !a.drawer && allModules(sound, a).includes(kick.id));
+  if (!own || structureOf(sound, own) !== structureOf(slot, card)) return null;
+  const out = withScOut(structuredClone(sound), card.outputs.find((o) => o.module === map.id && o.port === 'g1')?.label ?? 'g1');
+  const sc = out.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT')!;
+  [sc.x, sc.y] = [there.sc.x, there.sc.y];
   return out;
 }
 
