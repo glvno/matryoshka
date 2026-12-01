@@ -83,7 +83,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202) */
@@ -2220,6 +2220,59 @@ async function main() {
       await emu.elapse(300);
       ns = await notesUntil((x) => x.length === 1 && !x[0].wrap && x[0].len === 1);
       await check('row drone: FX + LFO again: an ordinary one-step hit on step 2 (DRONE OFF)', off && ns.length === 1 && noteAt(ns, 1, note)?.len === 1, fmt(ns));
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+    },
+    // the owner, 2026-12-01 ("all synths should be able to drone in the seq"; D-807, D-819 amended): on the piano roll a step
+    // record tie goes on across the loop point, and a chord tied round onto its own step is a drone. Hera 6's PATTERN (a
+    // roll, 16 steps): REC held + step 5's white key, a chord held, LFO eleven times to step 16, once more across the loop
+    // point to step 1 (no NO TIE PAST THE END), four more round onto step 5: three drones (DRONE), the keys' releases then
+    // nothing; heard holding through a pass and its loop point. Relative to the chord's root, so the octave does not matter
+    async rollDrone() {
+      await check('roll drone: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await check('roll drone: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
+      const chord = [7, 11, 14].map((n) => 14 + n);   // (C E G)
+      await emu.key(B.rec, true);
+      await emu.elapse(150);
+      await emu.tap(WHITE[4]);
+      await emu.key(B.rec, false);
+      await emu.elapse(200);
+      await check('roll drone: REC held + step 5\'s white key: step record on step 5', await emu.waitText('STEP 5/16', 4000));
+      for (const k of chord) { await emu.key(k, true); await emu.elapse(80); }
+      await emu.elapse(200);
+      for (let i = 0; i < 11; i++) await emu.tap(B.lfo);
+      let ns = await notesUntil((x) => x.length === 3 && x.every((n) => n.len === 12));
+      const root = Math.min(...ns.map((n) => n.note));
+      await check('roll drone: the chord held, LFO eleven times: tied through step 16 (12 steps), the cursor on step 16',
+        ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 12 && !n.wrap) && [0, 4, 7].every((d) => noteAt(ns, 4, root + d))
+        && (await emu.waitText('STEP 16/16', 2000)), fmt(ns));
+      await emu.tap(B.lfo);
+      ns = await notesUntil((x) => x.length === 3 && x.every((n) => n.wrap && n.len === 13));
+      await check('roll drone: LFO on the last step: the tie goes on across the loop point to step 1 (13 steps), the cursor on step 1, no refusal',
+        ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 13 && n.wrap) && (await emu.waitText('STEP 1/16', 2000))
+        && !(await emu.text('PAST THE END')), fmt(ns));
+      for (let i = 0; i < 4; i++) await emu.tap(B.lfo);
+      const said = await emu.waitText('DRONE', 1500);
+      ns = await notesUntil((x) => x.length === 3 && x.every((n) => n.wrap && n.len === 64));
+      await check('roll drone: four more, round onto the chord\'s own step 5: three drones (DRONE), the cursor on step 5',
+        said && ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 64 && n.wrap) && (await emu.waitText('STEP 5/16', 2000)), fmt(ns));
+      for (const k of chord) await emu.key(k, false);
+      await emu.elapse(400);
+      ns = await trackNotes();
+      await check('roll drone: the keys let go then: nothing more (the drones stay, the cursor on step 5)',
+        ns.length === 3 && ns.every((n) => n.at === 4 && n.len === 64 && n.wrap) && (await emu.text('STEP 5/16')), fmt(ns));
+      await emu.tap(B.rec);
+      await check('roll drone: REC ends step record', (await emu.waitText('ALGO track', 2000)) && !(await emu.text('STEP 5/16')));
+      // (the drones start on step 5, half a second into the pass, and hold through its loop point at 2 s. Hera 6's amp and
+      // filter envelopes take the chord from its attack down to its sustain within half a second; from there on, a second
+      // and more across the loop point, every window keeps half the median level: notes ended at the loop point would leave
+      // steps 1-4 silent)
+      const w = await passProfile(), all = w.filter((x) => !x[2]).map((x) => x[1]);
+      const top = all.length ? Math.max(...all) : 0, held = all.slice(Math.max(0, all.findIndex((x) => x >= 0.8 * top)) + 20);
+      const mid = held.length ? [...held].sort((a, b) => a - b)[held.length >> 1] : 0, low = held.length ? Math.min(...held) : 0;
+      console.log(`  roll drone peaks per 25 ms: ${prof(w)}`);
+      await loudCheck(`roll drone: the chord holds through the loop point (from 500 ms after its attack, a second and more of windows each at half the median level or more, above ${QUIET})`, top,
+        top > LOUD && held.length >= 40 && low >= 0.5 * mid && low > QUIET, `peak ${top}, median ${mid}, lowest ${low} over ${held.length} windows`);
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
     },
@@ -4584,6 +4637,35 @@ async function main() {
       await shot('preset-saves');
       for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
+    },
+    async factoryOffer() {   // D-1503 (owner 2026-12-01: "factory sounds aren't always offered"): an FM-1 on an older set gets
+      // the banner pinned at the top on connect, which Connect FM-1's toast of the last status line, Sync and the follow
+      // no longer replace; FM-1 & MIDI's Factory sounds line says the version against the newest, and Update brings it
+      if (DEVICE) return skip('factory offer: the banner offers the newer set', 'it writes the factory region twice: the emulator only');
+      const F = async () => (await T()).factory;
+      const done = (re) => until(async () => { const f = await F(); return !f.busy && re.test(f.banner ?? '') ? f : null; }, 120000);
+      // the emulated FM-1 gets 1.32's set (v27, b749a2), as the owner's FM-1 had it when he installed 1.33.0
+      const has = await page.evaluate(() => window.__m1test.installFactoryFile('factory/matryoshka-factory-v27-b749a2.bin'));
+      const old = has && (await done(/installed \(version 27\)/));
+      await check('factory offer: the set v27 installs on the FM-1', !!old, JSON.stringify(await F()));
+      if (!old) return;
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (FM-1 & MIDI's Reconnect)
+      const offered = await until(async () => { const f = await F(); return f.banner === 'Newer factory sounds (27 → 28)' ? f : null; }, 8000);
+      await check('factory offer: on connect the banner says "Newer factory sounds (27 → 28)"', !!offered, JSON.stringify(await F()));
+      // what used to take the toast's place: Connect FM-1's toast of the status line, Sync, following the panel, another toast
+      await page.evaluate(async () => (await import('/src/toast.ts')).showAction('3 presets saved here are not on the FM-1', 'Send', () => {}, 20000));
+      await page.waitForTimeout(3000);
+      const kept = await F();
+      await check('factory offer: no toast or status line replaces the banner', kept.banner === 'Newer factory sounds (27 → 28)'
+        && (await page.evaluate(() => [...document.querySelectorAll('.pinned-banner button')].filter((b) => !b.hidden).map((b) => b.textContent).join(','))) === 'Update,Not now', JSON.stringify(kept));
+      await check('factory offer: FM-1 & MIDI\'s Factory sounds line says 27 against 28, with Update', kept.line === 'Version 27 on this FM-1; the newest it can play: version 28.' && kept.action === 'Update', JSON.stringify(kept));
+      await shot('factory-offer');
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (Update)
+      const now = await done(/installed \(version 28\)/);
+      await check('factory offer: Update installs v28 and the line says it is the newest', now?.line === 'Version 28 on this FM-1, the newest it can play.' && now.action === 'Install again', JSON.stringify(await F()));
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
+      await check('factory offer: Close takes the banner down', (await F()).banner === null);
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
