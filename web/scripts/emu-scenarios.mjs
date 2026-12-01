@@ -3981,7 +3981,10 @@ async function main() {
       await page.type('#commands-input', 'add to palette');
       await page.keyboard.press('Enter');
       await acceptName();
-      await check('palette editor: Commands > Add to palette puts the patch into palette 1', !!(await until(async () => (await chip(0))?.name === 'SILVER BOX', 6000)), JSON.stringify(await chip(0)));
+      // (the name: the patch's, plus the heard candidate's letter when the set holds more than one, D-1240, as on the 808 Kit below;
+      // a run's earlier scenarios can leave Silver Box with candidates)
+      await check('palette editor: Commands > Add to palette puts the patch into palette 1', !!(await until(async () => (await chip(0))?.name.startsWith('SILVER BOX'), 6000)), JSON.stringify(await chip(0)));
+      const silverName = (await chip(0))?.name;
       // a patch this FM-1 has not got, dragged from Library > Patches onto chip 4: its device set to a preset only this
       // browser has (Mine), so the drop sends that preset (PRESET_PUT), stores the patch into a free slot (SLOT), then PUTs
       // (owner 2026-11-23: adding to the palette saves on the FM-1 the presets it needs)
@@ -4029,7 +4032,7 @@ async function main() {
       // a chip dragged onto an empty one: one ORDER
       const t1 = await now();
       await drag('#snap-column .pal-chip[data-pos="0"]', '#snap-column .pal-chip[data-pos="5"]');
-      await check('palette editor: chip 1 dragged onto chip 6 moves it there', !!(await until(async () => (await chip(5))?.name === 'SILVER BOX' && (await chip(0))?.state === 'empty', 6000)));
+      await check('palette editor: chip 1 dragged onto chip 6 moves it there', !!(await until(async () => (await chip(5))?.name === silverName && (await chip(0))?.state === 'empty', 6000)));
       await check('palette editor: the move was one ORDER', (await sentSince(t1)).filter((s) => s[0] === 0x1e && s[1] === 3).length === 1);
       // playing: a click on chip 4 waits for the bar line (NEXT), then the FM-1 plays it and the editor, under Live, opens its
       // copy without sending it back (no COMMIT)
