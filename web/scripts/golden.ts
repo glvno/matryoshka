@@ -4843,6 +4843,8 @@ if (process.argv.includes('--panel-fixtures')) {
   }
   // the Freq shifter kit in a counted older format (51), its pm row left out: the FM-1's PM edit raises the copy to 70 (#1337)
   writeFileSync(new URL('shift-counted.m1p', out), encodePatch(tests.shift, true, COUNTED));
+  // the Note Out kit: its first Note Out at channel 5, the second at 10; the FM-1's SEND knob takes a default channel along (D-1368)
+  writeFileSync(new URL('note-out.m1p', out), encodePatch(tests['note-out'], true));
   {
     // a poly engine a Steps track drives through other cables, no keys cable reaching its Voicing (#633, D-295): basic
     // poly, Main's keys cable gone, a Steps track's pitch into its cutoff. Its group stays; the track byte keeps the track,

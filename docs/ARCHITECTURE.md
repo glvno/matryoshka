@@ -738,7 +738,8 @@ and its release as it falls. The receiving FM-1 has a Compressor with its `side`
 ([D-1273](ledger/modules.md#D-1273)). The editor sends nothing: Note Out does nothing in the browser.
 
 1. Sender: cable the gate that should duck (a Steps track's gate, a Drum map row's trig, an Euclid's trig) into a Note
-   Out, and set `send as` to CC. Leave `cc` at 119 and set `channel` to 16: the factory sidechain's message
+   Out, and set `send as` to CC. Its `channel`, still 5 as made, moves to 16 with it (back to note moves 16 to 5; a
+   channel set to anything else stays), and `cc` is 119: the factory sidechain's message
    ([D-1368](ledger/link-and-midi.md#D-1368)). An MPE controller never sends CC 119, so the two never collide.
 2. A host forwards the sender's USB MIDI to the receiver: a DAW or an iPad routing one FM-1's port to the other, or a USB
    MIDI host box with the sender on its USB port and its MIDI out into the receiver's TRS in.

@@ -1713,6 +1713,17 @@ const nout: ModuleImpl<null> = {
   },
 };
 
+/**
+ * Note Out's channel after `send` moves from `was` to `now` (D-1368): a channel still at the other kind's own channel
+ * follows, NOTE_OUT_CHANNEL (5) for a note, SIDE_CHANNEL (16, where a Compressor at SIDE = MIDI listens) for a CC; a
+ * channel set to anything else stays (null). The editor's card and the FM-1's knobs (pages_ui.c nout_follow) do the same.
+ */
+export function noteOutChannel(was: number, now: number, channel: number): number | null {
+  const cc = now >= 0.5;
+  if ((was >= 0.5) === cc || Math.round(channel) !== (cc ? NOTE_OUT_CHANNEL : SIDE_CHANNEL)) return null;
+  return cc ? SIDE_CHANNEL : NOTE_OUT_CHANNEL;
+}
+
 /** Quantize one audio sample to a signed 16-bit word for bitwise operations. */
 const xorWord = (x: number): number => Math.max(-32768, Math.min(32767, Math.floor(x * 32768)));
 

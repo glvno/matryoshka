@@ -5552,6 +5552,47 @@ int main(void)
             check("PM: back at 0, still format 70", pv_bin[1] == 70u && eng_load(copy, pv_len) == 0
                   && eng_get_param(sn, SHIFT_P_PM) == 0);
         }
+        {   /* D-1368: a Note Out's SEND turned on its page takes the channel along while it is still the other kind's own
+             * (5 for a note, 16 for a CC), in the engine and the running binary; a channel set to anything else stays */
+            static uint8_t copy[sizeof pv_bin];
+            uint32_t d, g, k, i, nm = 0, nb = 0, found = 0, kk = 0;
+            int ok = load_fixture("build/panel-fixtures/note-out.m1p") == 0;
+            for (i = 0; ok && i < E.nmod; i++)
+                if (E.node[i].type == T_NOUT && eng_get_param(i, NOUT_P_CHANNEL) == 5 * ENG_ONE)
+                    nm = i, found++;
+                else if (E.node[i].type == T_NOUT)
+                    nb = i;
+            ok = ok && found == 1u && eng_get_param(nb, NOUT_P_CHANNEL) == 10 * ENG_ONE;
+            found = 0;
+            pv_gen++;
+            pages_ensure();
+            for (d = 0; d < pg_ndev && !found; d++)
+                for (g = 0; g < pg_dev[d].npg && !found; g++)
+                    for (k = 0; k < pg_page[pg_dev[d].pg0 + g].nrows && !found; k++)
+                        if (pg_page[pg_dev[d].pg0 + g].mod[k] == nm && pg_page[pg_dev[d].pg0 + g].par[k] == NOUT_P_SEND) {
+                            found = 1;
+                            kk = k;
+                            page = 0;
+                            pages_focus(d, g);
+                        }
+            later(100);
+            enc(2u + kk, 1);
+            for (i = 0; i < pv_len; i++) copy[i] = pv_bin[i];
+            check("SEND: note -> CC on the FM-1 takes channel 5 to 16, kept in the running binary", ok && found
+                  && eng_get_param(nm, NOUT_P_SEND) == ENG_ONE && eng_get_param(nm, NOUT_P_CHANNEL) == 16 * ENG_ONE
+                  && eng_load(copy, pv_len) == 0 && eng_get_param(nm, NOUT_P_SEND) == ENG_ONE
+                  && eng_get_param(nm, NOUT_P_CHANNEL) == 16 * ENG_ONE);
+            later(100);
+            enc(2u + kk, -1);
+            check("SEND: CC -> note takes channel 16 back to 5", eng_get_param(nm, NOUT_P_SEND) == 0
+                  && eng_get_param(nm, NOUT_P_CHANNEL) == 5 * ENG_ONE);
+            enc(2u + kk, -1);
+            check("SEND: turned past note, nothing moves", eng_get_param(nm, NOUT_P_CHANNEL) == 5 * ENG_ONE);
+            eng_set_param(nm, NOUT_P_CHANNEL, 7 * ENG_ONE);
+            enc(2u + kk, 1);
+            check("SEND: a channel set to 7 stays at 7 at CC", eng_get_param(nm, NOUT_P_SEND) == ENG_ONE
+                  && eng_get_param(nm, NOUT_P_CHANNEL) == 7 * ENG_ONE);
+        }
         (void)load("808 KIT");
         pv_gen++;
         page = 0;

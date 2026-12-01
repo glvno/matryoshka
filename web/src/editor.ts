@@ -9,7 +9,7 @@ import { isTextEntry } from './input';
 import { lockOf } from './relevance';
 import { clearAround, isPile, pushAside, tidy, tidyAssembly, type CardKey, type TidySizes } from './tidy';
 import { breedPatch, cardScope, ENVELOPES, isLocked, MUTATE_DEFAULT, MUTATE_SKIP, mutatePatch, setParamLock, type Category, type MutateMode, type MutateOptions, type MutateScope } from './mutate';
-import { buttonLabel, DEFS, drumRowName, FIXED_DOES, PANEL_BUTTONS, rowRange } from './modules';
+import { buttonLabel, DEFS, drumRowName, FIXED_DOES, NOTE_OUT_CHANNEL, noteOutChannel, PANEL_BUTTONS, rowRange } from './modules';
 import { FIXED_BUTTONS, setBy, type Range } from './patch';
 import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-buttons';
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
@@ -9892,9 +9892,16 @@ export class Editor {
     if (m) v = this.lengthCap(m, name, v);
     if (!m || m.params[name] === v) return;
     this.touch();
+    const was = m.params[name];
     m.params[name] = v;
     this.ev.onParam(id, name, v);
     this.mirror(id, name, v);
+    // Note Out switched between note and CC: a channel still at the other kind's own follows, in the same undo step (D-1368)
+    const ch = m.type === 'nout' && name === 'send' ? noteOutChannel(was ?? 0, v, m.params.channel ?? NOTE_OUT_CHANNEL) : null;
+    if (ch !== null) {
+      m.params.channel = ch;
+      this.ev.onParam(id, 'channel', ch);
+    }
     this.chipsSoon();
     this.syncDials();
     this.showDisplays(new Map(), id);
