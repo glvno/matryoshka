@@ -3857,13 +3857,15 @@ export interface StepsState {
   /** clk mode: samples since the last edge and between the last two (-1 / 0 before) */
   since: number;
   period: number;
-  /** keys out: the notes started (key | 0x80, velocity 1..127) and ended (key, 0) this block, in order; the engine hands
-   * them to the poly groups the track plays at the start of the next block */
+  /** keys out: the notes started (key | 0x80, velocity 1..127 | its key's MIDI channel (1..16, 0 none: one of its own) << 8)
+   * and ended (key, 0) this block, in order; the engine hands them to the poly groups the track plays at the start of the
+   * next block */
   ev: number[];
   coalesce: boolean;
   evSnapshot: (ReadonlyMap<number, number> | undefined)[];
   /** keys in while the track is armed (#134; editor only, the engine's noteOn / noteOff put them here): played notes
-   * (note | 0x80, velocity 1..127) and let go (note, 0), passed through at the start of the next block */
+   * (note | 0x80, velocity 1..127 | the key's MIDI channel << 8) and let go (note, 0), passed through at the start of the
+   * next block */
   thru: number[];
   thruSnapshot: (ReadonlyMap<number, number> | undefined)[];
   /** live recording (#135; editor only, Engine.setRec): the played notes become notes of the track while it runs */
@@ -4275,7 +4277,7 @@ const steps: ModuleImpl<StepsState> = {
       // live, a note lands on the nearest step (recAt) and lasts the whole steps it was held (at least one)
       const semis = Math.floor((q16(transpose[0]) * 12 + 32768) / 65536);
       for (let e = 0; e < s.thru.length; e += 2) {
-        const note = s.thru[e] & 0x7f;
+        const note = s.thru[e] & 0x7f, vel = s.thru[e + 1] & 0x7f;
         const at = s.snd.findIndex((x) => x.thru === note);
         if (at >= 0) end(at);
         const r = s.rin.findIndex((x) => x.note === note);
@@ -4287,16 +4289,16 @@ const steps: ModuleImpl<StepsState> = {
           s.took.push({ note: n, loop: x.loop, ...(!drone && x.micro !== undefined ? { timed: true } : {}) });
         }
         if (!(s.thru[e] & 0x80)) continue;
-        if (live) s.rin.push({ ...recAt(s, len, dir, swing), note, vel: s.thru[e + 1] });
+        if (live) s.rin.push({ ...recAt(s, len, dir, swing), note, vel });
         const was = s.snd.some((x) => x.cnt > 0);
         const key = Math.max(0, Math.min(127, note + semis));
         const same = s.snd.findIndex((x) => x.key === key);
         if (same >= 0) end(same);
         if (s.snd.length >= TRACK_POLY) end(0);
         s.snd.push({ key, left: 0, cnt: 1, thru: note });
-        emit(key | 0x80, s.thru[e + 1], s.thruSnapshot[e / 2]);
+        emit(key | 0x80, s.thru[e + 1], s.thruSnapshot[e / 2]); // (with the key's channel: Engine.trackKeys)
         s.pitch = stepPitch(note);
-        s.vel = s.thru[e + 1] / 127;
+        s.vel = vel / 127;
         s.gap = was;
       }
       s.thru.length = 0;
