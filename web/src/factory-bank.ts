@@ -336,6 +336,35 @@ function withScOut(p: Patch, label: string): Patch {
   return p;
 }
 
+/** `p`, a kit of SC_OUT_KITS as built (withScOut), with SC OUT taken out again: the Note Out, its two cables, the kick
+ *  row's two jacks on the card and the ARP button's settings (a Main panel left empty goes too; no factory kit's source
+ *  sets ARP). What the checks that a protected kit holds its source compare (factory-bank.test.ts,
+ *  scripts/factory-bank-audition.ts). Null unless SC OUT is there as withScOut makes it (D-1241) */
+export function scOutAside(p: Patch): Patch | null {
+  const label = SC_OUT_KITS[p.name];
+  const out = structuredClone(p);
+  const sc = out.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT');
+  const main = out.modules.find((m) => m.type === 'fm1');
+  if (!label || !sc?.bypass || !main?.panel) return null;
+  const panel = main.panel, target = panel.targets?.arp;
+  if (panel.kinds?.arp !== 'bypass' || panel.labels?.arp !== 'SC OUT' || !target || !('module' in target) || target.module !== sc.id || !panel.toggle?.includes('arp')) return null;
+  const feeds = out.cables.filter((c) => c.to.module === sc.id);
+  if (feeds.length !== 2 || out.cables.some((c) => c.from.module === sc.id)) return null;
+  out.modules = out.modules.filter((m) => m !== sc);
+  out.cables = out.cables.filter((c) => c.to.module !== sc.id);
+  for (const a of assembliesOf(out)) {
+    a.outputs = a.outputs.filter((o) => !feeds.some((c) => c.from.module === o.module && c.from.port === o.port && (o.label === label || o.label === `${label} vel`)));
+  }
+  for (const k of ['kinds', 'labels', 'targets'] as const) {
+    delete panel[k]!.arp;
+    if (!Object.keys(panel[k]!).length) delete panel[k];
+  }
+  panel.toggle = panel.toggle.filter((b) => b !== 'arp');
+  if (!panel.toggle.length) delete panel.toggle;
+  if (!Object.keys(panel).length) delete main.panel;
+  return out;
+}
+
 /** A kit's FX drawer of the 1.27 forms on its one card: `types`' Library effects in chain order, each off (its switch's
  * own form, bypassAssembly: none of its members was off, so all come back with it), a Waveshaper's DC filter off as the
  * kit was released (#1469). Off, the kit plays sample for sample as without it (kit-drawer.test.ts); the FM-1's FX button
