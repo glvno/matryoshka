@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The sidechain across FM-1s in the factory patches (D-1241): SC OUT on the 808 Kit, Verona Drum 1 and Scrounge (a Note Out
+// The sidechain across FM-1s in the factory patches (D-1241): SC OUT on the 808 Kit, the 909 Kit, Verona Drum 1 and Scrounge (a Note Out
 // sending CC 119 on channel 16 from the kick row, off, its ARP button a Toggle of it) and DUCK last in every melodic
 // instrument's FX drawer (the Compressor at SIDE = MIDI, off). Off, each patch plays sample for sample as without them, in
 // the browser engine and the FM-1 engine (engine.c as wasm); the factory drawer presets hold DUCK, a user's drawer preset
@@ -117,10 +117,15 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
     expect(same(a, b)).toBe(true);
   }, SLOW_MS);
 
-  it.each(KITS)('%s fits the FM-1 with its patterns, SC OUT off and on', (name) => {
-    const off = patchOf(withSc, name), on = patchOf(withSc, name);
-    scOut(on).bypass = false;
-    for (const p of [off, on]) {
+  it.each(KITS)('%s fits the FM-1 as it ships, and with its patterns if it did before, SC OUT off and on', (name) => {
+    // (the 909 Kit never fitted with the patterns of bank.json: 4,078 bytes before SC OUT; it ships without them, as every
+    // kit of UNSHIPPED_PATTERNS does)
+    const withPatterns = deviceBudget(patchOf(plain, name)).over.length === 0;
+    expect(withPatterns).toBe(name !== '909 Kit');
+    const shipped = buildSelectedFactoryBank();
+    const forms = [...(withPatterns ? [withSc] : []), shipped].flatMap((bank) => [patchOf(bank, name), patchOf(bank, name)]);
+    for (let i = 1; i < forms.length; i += 2) scOut(forms[i]).bypass = false;
+    for (const p of forms) {
       const b = deviceBudget(p);
       expect(b.over).toEqual([]);
       expect(encodePatch(p, true).length).toBeLessThanOrEqual(DEVICE.bytes);

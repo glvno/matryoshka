@@ -89,7 +89,7 @@ export const selectedFactoryProfile: Readonly<Record<string, SelectedFactoryOpti
 
 /** The factory drum machines with SC OUT (owner 2026-11-30, D-1241: "808 Verona Scrounge now, 909 after" flam in Steps),
  *  each with the label of the kick row's jacks on its card. */
-export const SC_OUT_KITS: Readonly<Record<string, string>> = { '808 Kit': 'kick', 'Verona Drum 1': 'kick', Scrounge: 'voice 1' };
+export const SC_OUT_KITS: Readonly<Record<string, string>> = { '808 Kit': 'kick', '909 Kit': 'kick', 'Verona Drum 1': 'kick', Scrounge: 'voice 1' };
 
 /** Selected names in source order, without building the patch graphs. */
 export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProfile[name]?.bankName ?? name);

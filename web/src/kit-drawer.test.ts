@@ -12,7 +12,7 @@ import { assembliesOf, bypassAssembly, drawerOf, effectsOf, parentOf } from './a
 import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset } from './device-presets';
 import { Engine } from './engine';
-import { buildFactoryBank, shippedFactoryBank } from './factory-bank';
+import { buildFactoryBank, scOutAside, shippedFactoryBank } from './factory-bank';
 import { applyFactoryLayout } from './factory-layout';
 import { FACTORY_KITS } from './factory-kit-patterns';
 import { factoryPresets } from './factory-presets';
@@ -30,7 +30,7 @@ const NAME = '909 Kit';
 /** a whole song in both engines takes over 120 s under the release candidate's coverage run (web.yml mode rc) */
 const SONG_MS = 600_000;
 const KIT = FACTORY_KITS.find((k) => k.patch === NAME)!;
-const KEYS = [...Object.values(KIT.keys), ...Object.values(KIT.flams ?? {})];
+const KEYS = Object.values(KIT.keys);
 
 let wasm: WebAssembly.Module;
 beforeAll(() => {
@@ -86,7 +86,7 @@ const same = (a: Float32Array, b: Float32Array): boolean => a.length === b.lengt
 
 describe('the 909 Kit\'s FX drawer (D-1055 amended 2026-11-25)', () => {
   it('holds a stereo Drive and a crossfading Reverb, named as the Library names them, both off; nothing else of the kit changes', () => {
-    const p = FM1_PRESETS[NAME](), plain = plainShipped();
+    const p = scOutAside(FM1_PRESETS[NAME]()), plain = plainShipped();   // (its SC OUT aside: factory-sidechain.test.ts, D-1241)
     const fx = effects(p);
     const library = (type: string) => EFFECT_CATALOG.find((e) => 'type' in e.source && e.source.type === type)!.name;
     expect(fx.map((e) => e.label)).toEqual([library('shape'), library('reverb')]);
@@ -99,7 +99,7 @@ describe('the 909 Kit\'s FX drawer (D-1055 amended 2026-11-25)', () => {
     const out = plain.modules.find((m) => m.type === 'output')!.id;
     for (const m of plain.modules) expect(p.modules.find((x) => x.id === m.id), `${m.type}#${m.id}`).toEqual(m);
     for (const c of plain.cables.filter((x) => x.to.module !== out)) expect(p.cables, JSON.stringify(c)).toContainEqual(c);
-    expect(encodePatch(p, true)[1]).toBe(67);   // (a stereo module and a Reverb's r: format 67, D-281)
+    expect(encodePatch(p, true)[1]).toBe(73);   // (a stereo module and a Reverb's r: format 67, D-281; its flams: 73, D-1550)
   });
 
   it.each([false, true])('off, plays its whole song sample for sample as without the drawer (FM-1 engine: %s)', (fm1) => {

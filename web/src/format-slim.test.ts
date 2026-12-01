@@ -82,8 +82,9 @@ describe("format 64's shorter layout (D-1025)", () => {
         continue;
       }
       if (rack.effects.length || rack.drawers.length) {
-        // (67 for the 909 Kit only: its drawer's stereo Drive and the Reverb's r, D-1055)
-        expect(l.v, name).toBe(name === '909 Kit' ? FORMAT_1_27 : FORMAT_RACK);
+        // (73 for the 909 Kit only: its DRUMS card's FLAM row turns the Steps `flam`, appended in format 73, D-1550; its
+        // drawer's stereo Drive and the Reverb's r alone would need 67, D-1055)
+        expect(l.v, name).toBe(name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK);
         expect(l.need, name).toBe(l.base.bytes);
         continue;
       }
@@ -101,8 +102,8 @@ describe("format 64's shorter layout (D-1025)", () => {
       expect(l.need, name).toBe(Math.min(l.base.bytes, l.counted, l.slim));
       expect(l.slim, name).toBeLessThan(l.base.bytes);
     }
-    // (the 909 Kit, the one patch that needed it for its VELOCITY row, D-1055, has its FX drawer, so format 67, which has
-    // the shorter layout too. Another one is a choice to make on purpose)
+    // (the 909 Kit, the one patch that needed it for its VELOCITY row, D-1055, has its FX drawer and its FLAM row, so
+    // format 73, which has the shorter layout too. Another one is a choice to make on purpose)
     expect(slim).toEqual([]);
     // (the room the shorter layout gives the 909 Kit holds its VELOCITY row and its FX drawer, D-1055)
     expect(DEVICE.bytes - layout(FM1_PRESETS['909 Kit']()).need).toBeGreaterThan(50);
