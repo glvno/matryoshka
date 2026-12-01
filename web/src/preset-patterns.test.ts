@@ -213,3 +213,17 @@ it.each([['control-only', false], ['direct-trig', true], ['ambiguous-gate', fals
   }
   expect(patternDriver(p, a, DEFS)).toBe(drives ? t.id : undefined);
 });
+
+// a factory patch's pattern origin names a factory pattern, and the notes the pattern holds (if any) are that pattern's: a
+// card refit (the 909 Kit's, D-1055) makes its patterns new revisions, and a stale origin leaves the FM-1 no factory sound
+// to switch from
+it('every factory patch\'s pattern origins are factory patterns, the notes it holds theirs', () => {
+  for (const c of buildFactoryBank())
+    for (const m of c.patch.modules)
+      m.factoryPatterns?.ids.forEach((id, k) => {
+        if (!id) return;
+        const known = PRESET_PATTERNS.find((e) => e.id === id), notes = k ? m.patterns?.[k]?.notes : m.notes, where = `${c.name} ${m.name ?? m.id} pattern ${k + 1}: ${id}`;
+        expect(known, where).toBeDefined();
+        if (notes?.length) expect(notes.map(noteWord), where).toEqual(known!.notes);
+      });
+});
