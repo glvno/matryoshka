@@ -749,7 +749,12 @@ and its release as it falls. The receiving FM-1 has a Compressor with its `side`
    ([D-1369](ledger/link-and-midi.md#D-1369)).
 
 The note form still works: Note Out at `send as` note (channel 5, C1 as made) plays a Voicing on that channel, or a
-Compressor whose `side msg` is that note. A note on a channel inside an MPE zone also plays the zone's Voicings.
+Compressor whose `side msg` is that note. For the Voicing, set `low` and `high` both on C1, cable its `gate` (or `trig`)
+into a Pulse's `trig`, and the Pulse's `out` into a Compressor's `side`. Keep the sender's note out of the receiver's
+instrument: set its other Voicings to another channel (they then ignore channel 5 also when a Steps track, a Harmonizer
+or an Arpeggiator plays them, [D-454](ledger/link-and-midi.md#D-454)), or set the receiver's MIDI channel (GLO > MIDI >
+MIDI CHANNEL) to its own channel. While it is omni, Voicings on "the device's" channel, Drum maps and Steps tracks hear
+the sender's note too. A note on a channel inside an MPE zone also plays the zone's Voicings.
 
 - Receiving (`firmware/src/midi_input.h`, `engine.c` `eng_side_midi`, `side_take`, `dyn_midi`; `engine.ts` `sideMidi`):
   the MIDI drain hands every CC and Note On it takes, USB or TRS, to `eng_side_midi` before their usual job. A queue of
