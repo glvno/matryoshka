@@ -345,6 +345,30 @@ for (const [k, [andOr, depth]] of [[2, 1.5], [1, 0.6]].entries()) {
     [128 * 120, 'at', 0], [128 * 150, 'off', 53], [128 * 150, 'off', 57]];
   ends[name] = 128 * 300;
 }
+// Scrounge's keys (D-1056 amended): four rows with nothing armed, then with VOICE 1 armed (the engine's Drum map alone: rows
+// 3, 5 and 6 take their POKE from it through their S&H and Selector), then VOICE 3 armed (its row alone), then none again
+{
+  const name = 'scrounge-armed';
+  const p = FM1_PRESETS.Scrounge();
+  // (the Scope last: the binary leaves it out, so a track's index here is its index there, which `arm` names in both)
+  p.modules.push(...p.modules.splice(p.modules.findIndex((m) => m.type === 'scope'), 1));
+  const at = (track: string): number => p.modules.findIndex((m) => m.type === 'steps' && m.name === track);
+  // (VOICE 1, 3, 5 and MOD X: VOICE 2's crushed square, VOICE 4's bent triangle and MOD Y's curve on them drift apart
+  // between the float and the Q16 engine past the tolerance, as a moving delay time does: #758)
+  const keys = [53, 57, 60, 62];
+  const ev: Ev[] = [];
+  let t = 0;
+  for (const arm of [-1, at('VOICE 1'), at('VOICE 3'), -1]) {
+    ev.push([t, 'arm', arm]);
+    for (const n of keys) {
+      ev.push([t, 'on', n], [t + 128 * 20, 'off', n]);
+      t += 128 * 40;
+    }
+  }
+  tests[name] = p;
+  events[name] = ev;
+  ends[name] = t;
+}
 // Elvira 2's lighter set (#858): each filter type (the second Selector's five behind `other`), the routing reversed, the
 // reverb in place of the delay, OUCH's feedback and diode, the LFOs at audio rate, synced (LFO 2's phase turned by an LFO
 // on TEMPO), LFO 2's S&H, and the voices' sequences on the transport (voice 1 droning; run, stop, run again)
