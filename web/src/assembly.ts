@@ -31,6 +31,7 @@ import {
   rangeOf,
   rowDef,
   topOf,
+  validInstrumentId,
 } from './patch';
 import { isPin } from './parameter-routing';
 import { migrateParts, oscDrift, takeDrift } from './poly';
@@ -412,10 +413,6 @@ export type ChainMode = 'stereo' | 'pair' | 'wet';
 const CHAIN_MODES: readonly ChainMode[] = ['stereo', 'pair', 'wet'];
 /** a chain mode from a file; undefined when it is none */
 export const fixChainMode = (raw: unknown): ChainMode | undefined => (CHAIN_MODES as readonly unknown[]).includes(raw) ? raw as ChainMode : undefined;
-
-/** an instrument identity's id as a patch or the presets may keep it (instrument.ts): `f:<engine>`, `s:<structure>` or
- *  `u:<random>` */
-export const validInstrumentId = (s: unknown): s is string => typeof s === 'string' && /^(f:.{1,60}|s:[0-9a-f]{8}|u:[0-9a-z]{4,24})$/.test(s);
 
 /** the stereo ports of an effect (fx-drawer.ts) */
 export interface ChainPorts {

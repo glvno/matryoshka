@@ -10,13 +10,13 @@
 // Factory versions come with the app; the user's versions, forks and the identities of other structures are kept in
 // localStorage `matryoshka.instruments`. The FM-1 knows none of it: it matches presets by exact structure.
 import LINEAGE from './preset-lineage.json';
-import { descendants, parentOf, rowTargets, toDef, validInstrumentId, type AssemblyInst } from './assembly';
+import { descendants, parentOf, rowTargets, toDef, type AssemblyInst } from './assembly';
 import { archivedOriginals } from './community-factory';
 import type { Preset } from './device-presets';
 import { instIsEngine } from './engines';
 import { drawerFooter, drawerPresetInfo } from './fx-preset-format';
 import { DEFS } from './modules';
-import { topOf, type ParamDef, type Patch } from './patch';
+import { topOf, validInstrumentId, type ParamDef, type Patch } from './patch';
 import { migrateValues, PRESET_MIGRATIONS, type MigrationOp } from './preset-migrate';
 import { matchRows, type LineageRow } from './row-match';
 import { defStructureAndOrder, drawerPresetStructure, rowOrder, structureOf } from './structure';

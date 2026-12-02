@@ -9,9 +9,9 @@
 // Each preset belongs to an instrument identity (instrument.ts, D-1650) and keeps exactly what it was made with (D-1654):
 // a card lists its identity's presets made on other versions too, translated as they load (presetsFor).
 import { DEFS } from './modules';
-import { topOf, type Patch } from './patch';
+import { topOf, validInstrumentId, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
-import { parentOf, validInstrumentId, type AssemblyDef, type AssemblyInst } from './assembly';
+import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { currentVersion, exportInstruments, forgetRecord, forkRecord, identityOf, importInstruments, instrumentOf, instrumentsStored, isOlder, learnVersion, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
@@ -224,17 +224,27 @@ function withOlder(mine: ListedPreset[], older: ListedPreset[], id: InstrumentId
 /** a user preset is of identity `id` */
 const ofInstrument = (p: Preset, id: InstrumentId): boolean => presetInstrument(p) === id;
 
+/** the factory presets (FX drawer ones with `drawer`) a user's own version `version` of factory instrument `id` lists:
+ *  today's factory version's, translated (D-1651: an edit keeps its presets listed); none on any other version */
+function carriedFactory(id: InstrumentId, version: VersionId, drawer: boolean): ListedPreset[] {
+  if (!id.startsWith('f:') || versionOf(id, version)?.kind !== 'user') return [];
+  const cur = currentVersion(id);
+  return cur ? (drawer ? factoryDrawerPresets(cur.structure) : factoryFor(cur.structure)).flatMap((p) => listedOlder(p, id, version)) : [];
+}
+
 /**
  * The instrument-only presets of identity `id` on version `version` (D-1650): that version's own (factory first, Init
  * first, unless `id` is a fork, which never lists its original's; then the user's by name), then the identity's user
- * presets made on other versions, translated for this one and flagged `older` (D-1656 for names they share). An FX
- * drawer preset is listed by drawerPresetsFor.
+ * presets made on other versions, translated for this one and flagged `older` (D-1656 for names they share); on the
+ * user's own version of a factory instrument, today's factory presets too (carriedFactory). An FX drawer preset is
+ * listed by drawerPresetsFor.
  */
 export function presetsFor(id: InstrumentId, version: VersionId): ListedPreset[] {
   const users = userPresets().filter((p) => !drawerPresetInfo(p) && ofInstrument(p, id));
   const factory = identityOf(version) === id ? factoryFor(version) : [];
   const mine = unshadowed([...factory, ...users.filter((p) => p.structure === version).sort(byName)]);
-  return withOlder(mine, users.filter((p) => p.structure !== version).flatMap((p) => listedOlder(p, id, version)), id);
+  const older = users.filter((p) => p.structure !== version).flatMap((p) => listedOlder(p, id, version));
+  return withOlder(mine, [...carriedFactory(id, version, false), ...older], id);
 }
 
 /** the factory preset user preset `u` takes the place of (one of its instrument's with its name), if any (D-1229) */
@@ -261,13 +271,15 @@ function boundedValues(p: Patch, a: AssemblyInst, rows: { module: number; param:
   return bounded ?? values;
 }
 
-/** an instrument's FX drawer presets on version `base` of identity `id`: the factory ones (not a fork's), then the user's
- *  by name (any chain: loading rebuilds the drawer), then the identity's made on other versions, translated (D-1650) */
+/** an instrument's FX drawer presets on version `base` of identity `id`: the factory ones (not a fork's; on the user's own
+ *  version, today's translated), then the user's by name (any chain: loading rebuilds the drawer), then the identity's
+ *  made on other versions, translated (D-1650) */
 function drawerPresetsFor(id: InstrumentId, base: VersionId): ListedPreset[] {
   const users = userPresets().filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id));
   const factory = identityOf(base) === id ? factoryDrawerPresets(base) : [];
   const mine = [...factory, ...users.filter((p) => presetVersion(p) === base).sort(byName)];
-  return withOlder(mine, users.filter((p) => presetVersion(p) !== base).flatMap((p) => listedOlder(p, id, base)), id);
+  const older = users.filter((p) => presetVersion(p) !== base).flatMap((p) => listedOlder(p, id, base));
+  return withOlder(mine, [...carriedFactory(id, base, true), ...older], id);
 }
 
 /** a preset of an instrument with its drawer that cannot be loaded here, and why */
@@ -701,10 +713,11 @@ export function importPresets(raw: unknown): number | null {
 export interface PresetUpdate { put: Preset; gone: Preset[]; replaced: Preset[]; translation: Translation; undo(): void }
 
 /** how an update meets the presets of version `to`: the original, its identity, its translation, a preset of its name
- *  with the same values (merged into) or with others (a clash) */
+ *  with the same values (merged into) or with others (a clash). Null for a factory preset carried to the user's version
+ *  (nothing of the user's to update) */
 function prepareUpdate(listed: ListedPreset, to: VersionId) {
   const original = listed.older?.original;
-  if (!original) return null;
+  if (!original || original.factory) return null;
   const id = presetInstrument(original);
   const t = translatePreset(original, to, id);
   if (!t) return null;
