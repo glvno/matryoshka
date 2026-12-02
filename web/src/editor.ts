@@ -5127,6 +5127,14 @@ export class Editor {
     return edited.length ? this.storePresets(edited.map((a) => ({ a, name })), false) : null;
   }
 
+  /** the sidebar's Save (owner 2026-12-02, Q10, D-1660): engines `list` (ids) saved as one step, each over the preset it
+   *  had loaded (`name`; a factory one: a user preset of its name takes its place, D-1229), or as a new preset of the name
+   *  the user gave. What it saved and from when, for main.ts to send on and to undo; null when the store failed */
+  savePresetsOver(list: readonly { id: number; name: string }[]): { saved: SavedPreset[]; since: number } | null {
+    const found = list.flatMap(({ id, name }) => { const a = assemblyById(this.patch, id); return a ? [{ a, name }] : []; });
+    return found.length ? this.storePresets(found, false) : null;
+  }
+
   /** store each assembly's values as its preset `name`, one undo step (a store that fails takes back the presets this one
    *  wrote), then (`tell`) tell main.ts (onPresetsSaved: the FM-1, the status line and its Undo). What it saved, or null */
   private storePresets(list: readonly { a: AssemblyInst; name: string }[], tell = true): { saved: SavedPreset[]; since: number } | null {
