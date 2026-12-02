@@ -28,7 +28,7 @@ import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
-import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
+import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type DevicePresetEntry, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
 import { chooseSlot } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
@@ -49,7 +49,7 @@ import { askUpdatePalette } from './update-palette-view';
 import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
 import { olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { Palette, type Chip as PaletteChip } from './palette';
-import { fm1Presets } from './preset-fit';
+import { entryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { saveBase, saveOpenPatch } from './patch-save';
 import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
@@ -5022,8 +5022,10 @@ if (import.meta.env.DEV) {
       uploadPending: linkBusy(),
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
-      // the FM-1's presets made on older versions (Q16, the scenario olderPresets): the pinned banner's text (null: hidden)
+      // the FM-1's presets made on older versions (Q16, the scenario updatePalette): the pinned banner's text (null:
+      // hidden); and the status line, where Update palette says what it did to each entry (Q15)
       olderPresets: { banner: olderBanner.shown ? olderBanner.text : null, busy: olderBusy },
+      line: status.textContent,
       // the palette's chips as drawn and whether they are live (#1196, the scenario paletteEditor)
       palette: palette ? { linked: palette.linked, chips: palette.chips(), cur: palette.now?.cur ?? null, next: palette.now?.next ?? null, from: palette.from } : null,
       // the saved palettes (#1236, the scenario paletteEditor): each one's name and its sounds' names
@@ -5107,6 +5109,11 @@ if (import.meta.env.DEV) {
     binFor: (json: string): number[] => Array.from(device.encodeFor(validatePatch(JSON.parse(json), DEFS))),
     paletteEntry: (pos: number): Promise<PaletteEntry | null> => device.readPaletteEntry(pos),
     putPaletteEntry: (pos: number, entry: PaletteEntry | null): Promise<void> => device.putPaletteEntry(pos, entry),
+    // the scenario updatePalette (Q15, Q16): the FM-1's user presets (PRESETS), one put there (PRESET_PUT), and a palette
+    // entry pointing at a slot with a patch's devices and presets
+    presets: (): Promise<DevicePresetEntry[]> => device.listPresets(),
+    putPreset: (structure: string, name: string, values: number[]): Promise<void> => device.putPreset(structure, name, values),
+    entryFor: (slot: number, name: string, json: string): PaletteEntry => entryOf(validatePatch(JSON.parse(json), DEFS), slot, name),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an
     // analyser's 2048 samples: comparable between asks, not a level); null while the audio does not run
