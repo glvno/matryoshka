@@ -28,7 +28,7 @@ import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
-import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PanelState, type SlotInfo } from './protocol';
+import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
 import { chooseSlot } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
@@ -4977,6 +4977,10 @@ if (import.meta.env.DEV) {
     eraseSlot: (slot: number): Promise<void> => device.eraseSlot(slot),
     storeBin: (slot: number, name: string, bytes: number[]): Promise<void> => device.uploadSlotBin(slot, name, Uint8Array.from(bytes)),
     slotBin: async (slot: number): Promise<number[] | null> => { const b = await device.readSlotBin(slot); return b && Array.from(b); },
+    // the scenario convertSlot (D-1668): a patch as this link writes it into a slot, and the FM-1's palette entries
+    binFor: (json: string): number[] => Array.from(device.encodeFor(validatePatch(JSON.parse(json), DEFS))),
+    paletteEntry: (pos: number): Promise<PaletteEntry | null> => device.readPaletteEntry(pos),
+    putPaletteEntry: (pos: number, entry: PaletteEntry | null): Promise<void> => device.putPaletteEntry(pos, entry),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an
     // analyser's 2048 samples: comparable between asks, not a level); null while the audio does not run

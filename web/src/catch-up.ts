@@ -11,7 +11,7 @@ import type { Palette } from './palette';
 import type { Patch } from './patch';
 import { convertible, convertKeep, convertText, olderInstruments, updateInstrument, updateLine, type Convertible } from './patch-update';
 import { entryOf, sameBytes, truePresetNames } from './preset-fit';
-import { presetsSaved } from './preset-sync';
+import { presetsSaved, sendToFm1 } from './preset-sync';
 import { FM1_PRESETS } from './presets';
 import type { PaletteEntry } from './protocol';
 import { soundOf, type PaletteSound, type SavedPaletteStore } from './saved-palettes';
@@ -118,13 +118,23 @@ async function convert(c: Convertible, patch: Patch, from: string, ports: CatchU
   const d = ports.device;
   const fm1 = d.connected ? await presetsSaved(kept.stored, d, since).catch(() => null) : null;
   if (fm1) parts.push(fm1.line);
+  // (a user preset of this browser the patch already had, which the FM-1 may lack: the entry names it)
+  const own = c.presets.filter((x) => !x.fresh && !x.preset.factory).map((x) => x.preset);
+  const sentOwn = d.connected && d.hasPresets && own.length ? await sendToFm1(own, d).catch(() => null) : null;
   let slot: { slot: number; name: string; bin: Uint8Array } | null = null;
   let entries: { pos: number; was: PaletteEntry }[] = [];
   if (d.connected) {
     try {
-      const len = d.encodeFor(patch).length, label = deviceName(patch.name.trim() || 'PATCH');
-      const s = (await d.readBank()).find((x) => x.used && x.name === label && x.length === len);
-      const bin = s && await d.readSlotBin(s.slot);
+      // (only a slot that holds this patch byte for byte as this link writes it: one of its name holding anything else, a
+      // version edited on the FM-1 say, is never written over)
+      const want = d.encodeFor(patch), label = deviceName(patch.name.trim() || 'PATCH');
+      const named = (await d.readBank()).filter((x) => x.used && x.name === label);
+      let s: (typeof named)[number] | undefined, bin: Uint8Array | null = null;
+      for (const x of named) {
+        const b = x.length === want.length ? await d.readSlotBin(x.slot) : null;
+        if (b && sameBytes(b, want)) { s = x; bin = b; break; }
+      }
+      if (!s && named.length) parts.push(`FM-1 slot ${named.map((x) => x.slot + 1).join(', ')} named ${label} holds another version of it: left as it is`);
       if (s && bin) {
         const factory = deviceName(c.factory);
         await d.uploadSlot(s.slot, factory, FM1_PRESETS[c.factory]());
@@ -151,7 +161,7 @@ async function convert(c: Convertible, patch: Patch, from: string, ports: CatchU
         }
       }
       for (const s of sounds) ports.palettes.setSound(s.id, s.pos, s.was);
-      const t = fm1 ? await fm1.undo() : '';
+      const t = [fm1 ? await fm1.undo() : '', sentOwn ? await sentOwn.undo() : ''].filter(Boolean).join('; ');
       kept.undo();
       return `${from ? `"${from}"` : 'The patch'} is back as before${t ? ` (${t})` : ''}${said.join('')}`;
     },
