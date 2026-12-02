@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly, type AssemblyInst } from './assembly';
-import { applyPreset, capturePreset, currentValues, presetsOf, setFactoryPresets, userPresets, type Preset } from './device-presets';
+import { applyPreset, capturePreset, currentValues, presetsOf, replacedPresets, setFactoryPresets, userPresets, type Preset } from './device-presets';
 import { translate, versionsOf } from './instrument';
 import { Editor, type EditorEvents } from './editor';
 import { DEFS } from './modules';
@@ -200,6 +200,24 @@ describe('Mutate, Generate and Randomize results (N5, N6)', () => {
     expect(userPresets().map((x) => x.name).sort()).toEqual(['Pad', 'Pad dark']);
     expect(editor.snaps.shown.grown).toBeUndefined();
     expect(soundLabel(editor.patch, never).text).toBe('Pad dark');
+  });
+
+  it('saving under the name of a preset made on an older version says which: "Replace "Velour Bass (v1.13)"", and keeps it to restore (D-1654, D-1230)', () => {
+    const { p, as: [a] } = patchOf();
+    const before = versionsOf('f:Oracle V').find((v) => v.tag === 'v1.13')!.structure;
+    const old = translate(currentValues(p, a), structureOf(p, a), before, 'f:Oracle V')!;
+    localStorage.setItem('matryoshka.presets', JSON.stringify([{ structure: before, name: 'Velour Bass', values: old.values, instrument: 'f:Oracle V' }]));
+    const editor = rig(p);
+    editor.savePresetAs(a.id);
+    const dlg = document.querySelector<HTMLDialogElement>('dialog.preset-store')!;
+    const input = dlg.querySelector('input')!;
+    input.value = 'Velour Bass';
+    input.dispatchEvent(new Event('input'));
+    expect(dlg.querySelector('button.primary')!.textContent).toBe('Replace "Velour Bass (v1.13)"');
+    dlg.returnValue = 'store';
+    dlg.dispatchEvent(new Event('close'));
+    expect(userPresets().map((x) => [x.name, x.structure])).toEqual([['Velour Bass', structureOf(p, a)]]);
+    expect(replacedPresets().map((r) => [r.preset.name, r.preset.structure])).toEqual([['Velour Bass', before]]);
   });
 
   it('the card\'s preset label: the live asterisk, and with no preset loaded a preset of its exact values (N7)', () => {

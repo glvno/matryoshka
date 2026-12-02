@@ -93,7 +93,7 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
 import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
@@ -6442,10 +6442,13 @@ export class Editor {
     store.value = 'store';
     store.disabled = tooMany;
     const note = el('p', '', 'muted preset-store-note');
-    /** the button and the note follow the name: a new preset, or the one of that name it replaces */
+    /** the button and the note follow the name: a new preset, or the one of that name it replaces (one made on an older
+     *  version of the instrument with its version, "Velour Bass (v1.13)", D-1654) */
     const follow = (): void => {
       const n = input.value.trim();
-      const mine = [...list, ...unloadable.map((u) => u.preset)].find((x) => !x.factory && sameName(x.name, n));
+      const all: ListedPreset[] = [...list, ...unloadable.map((u) => u.preset)];
+      const found = all.find((x) => !x.factory && sameName(x.name, n));
+      const mine = found && { name: found.older ? taggedName(found.older.original.name, found.older.tag) : found.name };
       const factory = list.find((x) => x.factory && sameName(x.name, n));
       if (o.grown) {
         const over = mine ?? factory;
