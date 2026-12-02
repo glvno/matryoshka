@@ -7,13 +7,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly, type AssemblyInst } from './assembly';
-import { applyPreset, capturePreset, currentValues, setFactoryPresets, userPresets, type Preset } from './device-presets';
+import { applyPreset, capturePreset, currentValues, presetsOf, setFactoryPresets, userPresets, type Preset } from './device-presets';
+import { translate, versionsOf } from './instrument';
 import { Editor, type EditorEvents } from './editor';
 import { DEFS } from './modules';
 import { newPatch, type Patch } from './patch';
 import { chipLabel, chipMeta } from './palette-view';
 import { differsFromSaved } from './saved';
-import { chipName, chipStar, engineName, setNamingPresets, soundLabel } from './sound-names';
+import { chipName, chipStar, engineName, soundLabel } from './sound-names';
 import { rowOrder, structureOf } from './structure';
 
 vi.hoisted(() => {
@@ -58,7 +59,6 @@ function rig(p: Patch): Editor {
 
 beforeEach(() => {
   localStorage.clear();
-  setNamingPresets(null);
 });
 
 describe('a sound\'s name (owner 2026-12-02, N1–N4)', () => {
@@ -119,15 +119,20 @@ describe('a sound\'s name (owner 2026-12-02, N1–N4)', () => {
     expect(differsFromSaved(p, saved)).toBe(true);
   });
 
-  it('the seam for other versions\' presets: names come from the presets it gives (instrument identity plugs in here)', () => {
+  it('a preset made on another version of the instrument names it too, translated (D-1650)', () => {
     const { p, as: [a] } = patchOf();
     delete a.preset;
     nudge(p, a, 0.01);
-    const translated: Preset = { ...capturePreset(p, a, 'Velour Bass') };
-    setNamingPresets(() => [translated]);
-    expect(soundLabel(p, never).text).toBe('Velour Bass');
-    setNamingPresets(null);
     expect(soundLabel(p, never).text).toBe('Night Bus');
+    // (Oracle V as it was in 1.13: a preset of its values on that version)
+    const before = versionsOf('f:Oracle V').find((v) => v.tag === 'v1.13')!.structure;
+    const old = translate(currentValues(p, a), structureOf(p, a), before, 'f:Oracle V')!;
+    localStorage.setItem('matryoshka.presets', JSON.stringify([{ structure: before, name: 'Velour Bass', values: old.values, instrument: 'f:Oracle V' }]));
+    const listed = presetsOf(p, a).find((x) => x.name === 'Velour Bass')!;
+    expect(listed.older?.tag).toBe('v1.13');
+    expect(applyPreset(p, a, listed)).toBe(true);
+    delete a.preset;
+    expect(soundLabel(p, never)).toEqual({ text: 'Velour Bass', star: false, presets: true });
   });
 });
 
