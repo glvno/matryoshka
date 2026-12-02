@@ -213,28 +213,42 @@ export const migrationsText = (m: Record<string, Migration>): string =>
 const ROOT = new URL('../../', import.meta.url).pathname;
 const git = (...a: string[]): string => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
 
-/** a structure some release tag's firmware has factory presets for (so user presets of it may exist); without git or
- * the tags, every one */
-export function releasedCheck(): (structure: string) => boolean {
+/** the first release whose firmware has factory presets for a structure (so user presets of it may exist), as "1.2.0";
+ * undefined when none has; null without git or the tags (a checkout without them: nothing is known) */
+export function firstRelease(): (structure: string) => string | undefined | null {
   let tags: string[] = [];
-  try { tags = git('tag', '-l', 'v*').split('\n').filter(Boolean); } catch { return () => true; }
-  if (!tags.length) return () => true;   // (a checkout without the tags: keep every one)
-  const seen = new Map<string, boolean>();
+  try { tags = git('tag', '-l', 'v*').split('\n').filter((t) => /^v\d+\.\d+\.\d+$/.test(t)); } catch { return () => null; }
+  if (!tags.length) return () => null;
+  const key = (t: string): number[] => t.slice(1).split('.').map(Number);
+  const seen = new Map<string, string | undefined>();
   return (s) => {
     if (!seen.has(s)) {
-      let hit = false;
-      try { hit = git('grep', '-l', '-F', `{0x${s}u, "`, ...tags, '--', 'firmware/src/presets.h').trim() !== ''; } catch { hit = false; }
-      seen.set(s, hit);
+      let hits: string[] = [];
+      try { hits = git('grep', '-l', '-F', `{0x${s}u, "`, ...tags, '--', 'firmware/src/presets.h').split('\n').filter(Boolean).map((l) => l.split(':')[0]); } catch { hits = []; }
+      hits.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+      seen.set(s, hits[0]?.slice(1));
     }
-    return seen.get(s)!;
+    return seen.get(s);
   };
+}
+
+/** each entry some release shipped gets that first release as its `since` where it has none (its Version.tag in
+ * instrument.ts) */
+export function fillSince(lineage: Lineage, first: (structure: string) => string | undefined | null): Lineage {
+  const engines = Object.fromEntries(Object.entries(lineage.engines).map(([name, list]) => [name, list.map((e) => {
+    const since = e.since ?? first(e.structure) ?? undefined;
+    return since ? { structure: e.structure, since, rows: e.rows } : e;
+  })]));
+  return { ...lineage, engines };
 }
 
 /** record today's structures in the lineage file and write the migrations (gen-assemblies, preset-lineage.ts) */
 export function updateLineage(): { lineage: Lineage; changed: string[] } & ReturnType<typeof migrationsOf> {
-  const { lineage, changed } = recordToday(readLineage(), todaysEngines(), releasedCheck());
+  const first = firstRelease();
+  const today = recordToday(readLineage(), todaysEngines(), (s) => first(s) !== undefined);
+  const lineage = fillSince(today.lineage, first);
   writeFileSync(LINEAGE_FILE, lineageText(lineage));
   const m = migrationsOf(lineage);
   writeFileSync(MIGRATIONS_FILE, migrationsText(m.migrations));
-  return { lineage, changed, ...m };
+  return { lineage, changed: today.changed, ...m };
 }

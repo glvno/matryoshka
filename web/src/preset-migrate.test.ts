@@ -4,7 +4,7 @@
 // The editor moves them; the FM-1 no longer does from 1.29.
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { entryOf, lineageText, migrationsOf, migrationsText, readLineage, todaysEngines, LINEAGE_FILE, MIGRATIONS_FILE, type LineageEntry } from '../scripts/lineage-lib';
+import { entryOf, fillSince, firstRelease, lineageText, migrationsOf, migrationsText, readLineage, todaysEngines, LINEAGE_FILE, MIGRATIONS_FILE, type LineageEntry } from '../scripts/lineage-lib';
 import { addUserPreset, applyPreset, importPresets, migrateUserPresets, presetsFor, presetsOf, PRESETS_FORMAT, userPresets, currentValues } from './device-presets';
 import { factoryPresets } from './factory-presets';
 import { renderPlay, ways } from './headroom';
@@ -59,6 +59,19 @@ describe('the lineage (#627)', () => {
       expect(m.to, from).toBe(today[today.length - 1].structure);
       expect(m.rows.length, from).toBe(today[today.length - 1].rows.length);
     }
+  });
+
+  it('gives every structure a release shipped the first release that shipped it, as `since` (its version\'s tag)', () => {
+    const first = firstRelease();
+    for (const [engine, list] of Object.entries(lineage.engines)) for (const e of list) {
+      const want = first(e.structure);
+      if (want === null) return;   // (a checkout without the release tags)
+      expect(e.since, `${engine} ${e.structure}`).toBe(want);
+    }
+    // (an entry no release shipped yet keeps none; one with a since keeps it)
+    const e = entry('d34140e9');
+    expect(fillSince({ ...lineage, engines: { x: [{ ...e, since: undefined }] } }, () => undefined).engines.x[0].since).toBeUndefined();
+    expect(fillSince({ ...lineage, engines: { x: [e] } }, () => '9.9.9').engines.x[0].since).toBe('1.5.0');
   });
 });
 
