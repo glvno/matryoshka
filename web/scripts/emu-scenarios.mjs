@@ -4763,24 +4763,27 @@ async function main() {
         return p && { ...p, older: dp.olderPresets().some((l) => l.older.original.name === x) };
       }, n);
       await check('older preset update: Hera 6 opens, synced', await openSynced('Hera 6'));
-      // (a preset of today's Hera 4 translated onto one of its older versions and kept in this browser only, as one made there)
+      // (an instrument-only preset of today's Hera 4 translated onto one of its older versions and kept in this browser only,
+      // as one made there)
       const seed = await page.evaluate(async (n) => {
         const ins = await import('/src/instrument.ts');
         const dp = await import('/src/device-presets.ts');
+        const { structureOf } = await import('/src/structure.ts');
         const p = JSON.parse(window.__m1test.patchJson());
         const a = p.assemblies.find((x) => x.name === 'Hera 4');
         const id = ins.instrumentOf(p, a);
         const old = ins.versionsOf(id).find((v) => !v.current && v.kind === 'factory');
-        const t = old && ins.translatePreset({ ...dp.capturePreset(p, a, n), name: n }, old.structure, id);
+        const t = old && ins.translatePreset({ structure: structureOf(p, a), name: n, values: dp.currentValues(p, a) }, old.structure, id);
         if (!t) return null;
         dp.addUserPreset(t.preset.structure, n, t.preset.values);
         return { tag: old.tag, structure: t.preset.structure };
       }, NAME);
       await check(`older preset update: ${NAME} stored on an older Hera 4 version`, !!seed && !!(await mine(NAME))?.older, JSON.stringify(seed));
-      await page.click('.preset-chip .preset-name');
-      const badge = page.locator('.ctx .ctx-row', { hasText: NAME }).locator('.ctx-badge');
-      await check(`older preset update: the card's menu shows ${NAME} with "${seed?.tag} older version · Update"`, ((await badge.textContent({ timeout: 3000 }).catch(() => '')) ?? '').includes(`${seed?.tag} older version · Update`));
-      await badge.click({ timeout: 3000 }).catch(() => {});
+      // (the chip and the badge clicked in the page: at the canvas's zoom the chip may be scaled out of reach)
+      await page.evaluate(() => document.querySelector('.preset-chip .preset-name')?.click());
+      const badgeText = await page.waitForFunction((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.textContent, NAME, { timeout: 3000 }).then((h) => h.jsonValue()).catch(() => '');
+      await check(`older preset update: the card's menu shows ${NAME} with "${seed?.tag} older version · Update"`, (badgeText ?? '').includes(`${seed?.tag} older version · Update`), badgeText);
+      await page.evaluate((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.click(), NAME);
       const put = await until(async () => { const p = await mine(NAME); return p && !p.older ? p : null; }, 3000);
       await check(`older preset update: one click rewrites ${NAME} for today's version, on the FM-1 too`, !!put && put.structure !== seed?.structure && !!(await until(async () => same(await onFm1(put.structure, NAME), put.values), 6000)) && (await statusText()).startsWith(`Updated preset ${NAME}`) && (await statusText()).includes('on the FM-1 too'), await statusText());
       await shot('older-preset-update');
