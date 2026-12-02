@@ -94,7 +94,12 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
 
   const ready = (): boolean => device.connected && device.hasPresets && !busy && !!onFm1;
   const onDevice = (p: Preset): DevicePresetEntry | undefined => onFm1?.find((e) => e.structure === p.structure && sameName(e.name, devicePresetName(p.name)));
-  const label = (structure: string, values?: readonly number[]): string => engineOf(structure, values) || 'your assembly';
+  /** the instrument a preset is of: its factory patch's name, else its instrument identity's (a preset of an older version
+   *  of Hera 4 is Hera 4's, D-1658), else "your assembly" */
+  const label = (structure: string, values: readonly number[] = []): string => {
+    const id = presetInstrument({ structure, values });
+    return engineOf(structure, values) || (id.startsWith('s:') ? '' : instrument(id)?.name ?? '') || 'your assembly';
+  };
   /** a mark on one of the FM-1's presets with fewer values than its engine has rows (stored before 1.8.2, D-858) */
   const short = (e: DevicePresetEntry): HTMLElement[] => {
     const rows = presetsOfStructure(e.structure).find((x) => x.factory)?.values.length ?? 0;
@@ -201,7 +206,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
         ...(old ? olderMark(old) : []),
         ...(factory ? [el('span', { class: 'muted', textContent: 'in place of the factory one', title: `This preset takes the factory "${factory.name}"'s place in the lists. Restore factory brings the factory one back.` })] : []),
         ...(away ? [el('span', { class: 'lib-away', textContent: 'not on the FM-1', title: fm1Takes(p, device) || !device.connected ? 'Saved here only: → sends it to the FM-1' : 'This FM-1 plays its factory preset of that name: update its firmware to send it' })] : []),
-        el('span', { class: 'muted', textContent: old ? `${instrumentName(old)} ${old.older!.tag}` : label(p.structure, p.values) }),
+        el('span', { class: 'muted', textContent: label(p.structure, p.values) }),
         el('button', { textContent: 'Rename', title: `rename "${p.name}"`, onclick: () => {
           const to = window.prompt(`Rename the preset "${p.name}" to:`, p.name)?.trim();
           if (!to || to === p.name) return;

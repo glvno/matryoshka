@@ -123,14 +123,11 @@ async function toFm1(puts: readonly Preset[], d: PresetLink, since: number, undo
   ];
 }
 
-/** the rows a translation could not carry as they were, said: "Drive not carried, Tone at its default, Cutoff rescaled";
- *  '' when it carried every row */
+/** the rows a translation could not carry as they were, said by kind: "not carried: Drive, Body · at the default: Tone ·
+ *  rescaled: Cutoff"; '' when it carried every row */
 export function notCarried(t: Pick<Translation, 'dropped' | 'defaulted' | 'rescaled'>): string {
-  return [
-    ...t.dropped.map((r) => `${r.label} not carried`),
-    ...t.defaulted.map((r) => `${r.label} at its default`),
-    ...t.rescaled.map((r) => `${r.label} rescaled`),
-  ].join(', ');
+  const kinds: [string, readonly { label: string }[]][] = [['not carried', t.dropped], ['at the default', t.defaulted], ['rescaled', t.rescaled]];
+  return kinds.filter(([, rows]) => rows.length).map(([kind, rows]) => `${kind}: ${rows.map((r) => r.label).join(', ')}`).join(' · ');
 }
 
 /** an Update's one preset said: "Velour Bass from v1.13 to v1.33", the preset of its name it replaced, the rows it could
@@ -177,11 +174,11 @@ export async function updateAllOlder(list: readonly ListedPreset[], what: string
   const r = updatePresets([...list]);
   const undo: (() => Promise<unknown>)[] = [];
   const where = await toFm1(r.done.map((u) => u.put), d, since, undo);
-  const notes = r.done.flatMap((u) => { const rows = notCarried(u.translation); return rows ? [`${u.put.name}: ${rows}`] : []; });
+  const notes = r.done.flatMap((u) => { const rows = notCarried(u.translation); return rows ? [`${u.put.name} (${rows})`] : []; });
   const n = r.done.length;
   const line = [
     `Updated ${n} older preset${n === 1 ? '' : 's'} of ${what}${n && !notes.length ? ', every row carried' : ''}`,
-    ...(notes.length ? [`not carried as they were: ${notes.join('; ')}`] : []),
+    ...(notes.length ? [`rows that could not come across as they were: ${notes.join('; ')}`] : []),
     ...(r.failed.length ? [`could not be updated: ${listed(r.failed.map((p) => p.name))}`] : []),
     ...(r.clashes.length ? [`${r.clashes.length} share${r.clashes.length === 1 ? 's' : ''} a name with a preset of the current version (${listed(r.clashes.map((p) => p.name))}): choose Replace or Keep both on ${r.clashes.length === 1 ? 'its row' : 'their rows'}`] : []),
     ...(n ? where : []),

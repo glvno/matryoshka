@@ -235,9 +235,10 @@ describe('updateAllOlder (Update all older presets of <instrument>, D-1659)', ()
     expect(d.store.size).toBe(0);
   });
 
-  it('says each row a translation could not carry as it was', () => {
-    expect(notCarried({ dropped: [{ row: 3, label: 'Drive' }], defaulted: [{ row: 5, label: 'Tone' }], rescaled: [{ row: 1, label: 'Cutoff' }] }))
-      .toBe('Drive not carried, Tone at its default, Cutoff rescaled');
+  it('says the rows a translation could not carry as they were, by kind', () => {
+    expect(notCarried({ dropped: [{ row: 3, label: 'Drive' }, { row: 4, label: 'Body' }], defaulted: [{ row: 5, label: 'Tone' }], rescaled: [{ row: 1, label: 'Cutoff' }] }))
+      .toBe('not carried: Drive, Body · at the default: Tone · rescaled: Cutoff');
+    expect(notCarried({ dropped: [], defaulted: [{ row: 5, label: 'Tone' }], rescaled: [] })).toBe('at the default: Tone');
     expect(notCarried({ dropped: [], defaulted: [], rescaled: [] })).toBe('');
   });
 });

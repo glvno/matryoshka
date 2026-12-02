@@ -1763,6 +1763,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 /* an older-version preset's "older version · Update" and the choice a name clash needs (D-1658, D-1659) */
 #tab-library .bank-row button.lib-older { min-height: 18px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
 #tab-library .bank-row button.lib-older:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#tab-library .bank-row button.lib-older b { font: inherit; font-weight: 600; text-transform: none; }
 #tab-library .toolbar[hidden] { display: none; }
 #tab-library .lib-sub { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 #tab-library .lib-sub[hidden], #tab-library .bank-list[hidden] { display: none; }
