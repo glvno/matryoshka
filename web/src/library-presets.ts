@@ -96,7 +96,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
   const onDevice = (p: Preset): DevicePresetEntry | undefined => onFm1?.find((e) => e.structure === p.structure && sameName(e.name, devicePresetName(p.name)));
   /** the instrument a preset is of: its factory patch's name, else its instrument identity's (a preset of an older version
    *  of Hera 4 is Hera 4's, D-1658), else "your assembly" */
-  const label = (structure: string, values: readonly number[] = []): string => {
+  const label = (structure: string, values: number[] = []): string => {
     const id = presetInstrument({ structure, values });
     return engineOf(structure, values) || (id.startsWith('s:') ? '' : instrument(id)?.name ?? '') || 'your assembly';
   };
