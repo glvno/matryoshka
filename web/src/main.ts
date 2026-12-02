@@ -49,7 +49,7 @@ import { askUpdatePalette } from './update-palette-view';
 import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
 import { olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { Palette, type Chip as PaletteChip } from './palette';
-import { entryOf, fm1Presets } from './preset-fit';
+import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { saveBase, saveOpenPatch } from './patch-save';
 import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
@@ -5113,7 +5113,7 @@ if (import.meta.env.DEV) {
     // entry pointing at a slot with a patch's devices and presets
     presets: (): Promise<DevicePresetEntry[]> => device.listPresets(),
     putPreset: (structure: string, name: string, values: number[]): Promise<void> => device.putPreset(structure, name, values),
-    entryFor: (slot: number, name: string, json: string): PaletteEntry => entryOf(validatePatch(JSON.parse(json), DEFS), slot, name),
+    entryFor: (slot: number, name: string, json: string): PaletteEntry => paletteEntryOf(validatePatch(JSON.parse(json), DEFS), slot, name),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an
     // analyser's 2048 samples: comparable between asks, not a level); null while the audio does not run
