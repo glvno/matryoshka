@@ -5008,8 +5008,8 @@ async function main() {
         const d = await add();
         const offer = await until(() => page.evaluate(() => { const t = document.querySelector('.toast'); return t && t.querySelector('button:not(.toast-close)')?.textContent === 'Update' ? t.querySelector('span')?.textContent ?? '' : null; }), 4000);
         await check(`palette factory preset: a slot from older factory sounds: stored as a patch, the line says so`,
-          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Consolidate… makes it a preset on that slot'), JSON.stringify(d));
-        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Consolidate…`), String(offer));
+          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Update palette makes it a preset on that slot'), JSON.stringify(d));
+        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Update palette`), String(offer));
         await shot('palette-factory-preset-older');
         await erase(d.stored);
       } finally {
