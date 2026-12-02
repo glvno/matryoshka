@@ -5,13 +5,10 @@
 // which records a changed structure as it writes the assemblies), export-defs.ts (the FM-1's copy in presets.h) and the
 // tests.
 //
-// How rows are matched from one structure to the next (an automatic map): a module is known by its type and its card rows
-// (each row's parameter and label). Modules alike in that are paired in card order (the order the card shows them: voice
-// 1 with voice 1; where one structure has more of a kind, the one of the same id first); a module left over is paired with the one of the same type and id (its rows were renamed). A row then
-// maps to the row of the paired module with the same parameter. The map is automatic only when every earlier row finds
-// its row: today's rows that have none are new and take the engine's Init value. Otherwise preset-maps.ts says what
-// happens: a hand-written map (which earlier rows feed which of today's, through a table where the meaning changed), or
-// none (the presets of that structure stay as they are).
+// How rows are matched from one structure to the next (an automatic map): src/row-match.ts. The map is automatic only when
+// every earlier row finds its row: today's rows that have none are new and take the engine's Init value. Otherwise
+// preset-maps.ts says what happens: a hand-written map (which earlier rows feed which of today's, through a table where
+// the meaning changed), or none (the presets of that structure stay as they are).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rowTargets, validateAssemblyDef, type AssemblyDef } from '../src/assembly';
@@ -21,10 +18,9 @@ import { HAND_MAPS, type HandMap } from '../src/preset-maps';
 import { kitCardDefs } from '../src/factory-presets';
 import { cardSlug } from '../src/preset-cards';
 import type { Migration, MigrationOp } from '../src/preset-migrate';
+import { matchRows, type LineageRow } from '../src/row-match';
 import { defStructureAndOrder } from '../src/structure';
 
-/** a card row: its target(s) as type#id.param (joined by + for a row that sets several), its label, its place on the card */
-export type LineageRow = [target: string, label: string, card: number];
 export interface LineageEntry {
   structure: string;
   /** the first release that shipped it (from the tags), when known */
@@ -82,64 +78,6 @@ export const todaysEngines = (): Map<string, AssemblyDef> => {
 type StepOp = { k: 'copy'; i: number } | { k: 'init' } | { k: 'table'; rows: number[]; lo: number[]; n: number[]; v: number[] }
   | { k: 'line'; x: number; key?: number; lo: number; mul: number[]; add: number[]; min: number; max: number };
 export interface Step { ops: StepOp[]; dropped: string[]; how: 'auto' | 'hand' | 'none'; why?: string }
-
-const parseTarget = (t: string): { type: string; id: number; param: string } => {
-  const m = /^([^#]+)#(\d+)\.(.+)$/.exec(t);
-  if (!m) throw new Error(`a row target "${t}"`);
-  return { type: m[1], id: Number(m[2]), param: m[3] };
-};
-/** a row's module (its first target's) and the parameters it sets, without module ids */
-const rowParts = (r: LineageRow): { mod: string; type: string; id: number; params: string } => {
-  const ts = r[0].split('+').map(parseTarget);
-  return { mod: `${ts[0].type}#${ts[0].id}`, type: ts[0].type, id: ts[0].id, params: ts.map((t) => t.param).join('+') };
-};
-
-/** the automatic row matching: for each newer row, the older row it is (-1 none) */
-export function matchRows(older: LineageRow[], newer: LineageRow[]): number[] {
-  interface Mod { key: string; type: string; id: number; sig: string; card: number }
-  const mods = (rows: LineageRow[]): Mod[] => {
-    const by = new Map<string, { type: string; id: number; parts: string[]; card: number }>();
-    for (const r of rows) {
-      const p = rowParts(r);
-      const m = by.get(p.mod) ?? { type: p.type, id: p.id, parts: [], card: Infinity };
-      m.parts.push(`${p.params}:${r[1]}`);
-      m.card = Math.min(m.card, r[2]);
-      by.set(p.mod, m);
-    }
-    return [...by.entries()].map(([key, m]) => ({ key, type: m.type, id: m.id, sig: `${m.type}|${m.parts.sort().join('|')}`, card: m.card })).sort((a, b) => a.card - b.card);
-  };
-  const a = mods(older), b = mods(newer);
-  const pair = new Map<string, string>();   // newer module -> older module
-  const usedA = new Set<string>();
-  // modules alike in type and card rows, in card order; where one structure has more of a kind than the other (a row
-  // renamed into another's name), the one of the same id first
-  const count = (l: Mod[], sig: string): number => l.filter((x) => x.sig === sig).length;
-  for (const m of b) {
-    if (count(a, m.sig) === count(b, m.sig)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.sig === m.sig && x.key === m.key);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  for (const m of b) {
-    if (pair.has(m.key)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.sig === m.sig);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  // a module left over: the one of the same type and id (renamed rows)
-  for (const m of b) {
-    if (pair.has(m.key)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.key === m.key);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  const used = new Set<number>();
-  return newer.map((r) => {
-    const p = rowParts(r);
-    const om = pair.get(p.mod);
-    if (!om) return -1;
-    const j = older.findIndex((x, k) => !used.has(k) && rowParts(x).mod === om && rowParts(x).params === p.params);
-    if (j >= 0) used.add(j);
-    return j;
-  });
-}
 
 /** the step from one structure to the next: a hand-written map if preset-maps.ts has one, else the automatic one when it
  * keeps every earlier row; null when neither (a structure change with no decision yet) */

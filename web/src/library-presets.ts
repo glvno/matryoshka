@@ -8,7 +8,7 @@
 // with Undo. Nothing syncs by itself when an FM-1 connects: the user chooses (D-1231).
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { FACTORY } from './assemblies';
-import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, forgetReplaced, importPresets, presetsFor, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type Preset } from './device-presets';
+import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, forgetReplaced, importPresets, presetsOfStructure, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type Preset } from './device-presets';
 import { devicePresetName, type DevicePresetEntry } from './protocol';
 import { defStructure, structureOf } from './structure';
 import { showUndo } from './toast';
@@ -88,7 +88,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
   const label = (structure: string, values?: readonly number[]): string => engineOf(structure, values) || 'your assembly';
   /** a mark on one of the FM-1's presets with fewer values than its engine has rows (stored before 1.8.2, D-858) */
   const short = (e: DevicePresetEntry): HTMLElement[] => {
-    const rows = presetsFor(e.structure).find((x) => x.factory)?.values.length ?? 0;
+    const rows = presetsOfStructure(e.structure).find((x) => x.factory)?.values.length ?? 0;
     return e.n < rows ? [el('span', { class: 'muted', textContent: `${e.n} of ${rows} rows`, title: shortPresetText(engineOf(e.structure) || 'this engine', rows - e.n, rows) })] : [];
   };
 

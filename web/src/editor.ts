@@ -95,6 +95,7 @@ import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, d
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
 import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
+import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
 import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
@@ -959,13 +960,19 @@ export class Editor {
   }
 
   /** one undo step from `before` (a snap) to now, if anything changed; inside an open gesture the gesture's step covers it,
-   *  inside Quick patch's open chain the chain's step does (beginStep) */
+   *  inside Quick patch's open chain the chain's step does (beginStep). A step that changed an instrument's structure
+   *  records it as a new version of that instrument (instrument.ts recordEdits, D-1651) */
   private commit(before: string): boolean {
     if (before === this.snap()) return false;
     if (this.gesture !== null || this.chain !== null) return true;
     this.history.push({ s: before });
     if (this.history.length > HISTORY) this.history.shift();
     this.future = [];
+    try {
+      recordEdits(JSON.parse(before) as Patch, this.patch);
+    } catch {
+      // (a patch the recording cannot read: its instruments' identities are found by their structure)
+    }
     return true;
   }
 
@@ -6360,28 +6367,31 @@ export class Editor {
       const tail = !view ? '' : view.noFx ? ' · no FX · instrument only, your drawer stays'
         : ` · ${!view.chain.length ? 'empty drawer' : lit.length ? lit.join(', ') : 'all effects off'}${change ? ` · ${change}` : ''}`;
       // ("(factory)" only for a current factory set's: an archived Community instrument's are an earlier engine's, owner
-      // 2026-12-02)
-      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${tail}`, run: () => this.loadPreset(a, pr),
+      // 2026-12-02; one made on another version of the instrument loads translated, D-1650)
+      const older = pr.older ? ` · made on ${pr.older.tag}, may sound different` : '';
+      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${older}${tail}`, run: () => this.loadPreset(a, pr),
         ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}) };
     });
     for (const u of unloadable) items.push({ text: `${u.preset.name} · cannot be loaded`, run: () => this.ev.onError(`${a.label}: preset "${u.preset.name}" cannot be loaded. ${u.reason}.`) });
     const edited = !heldPreset(this.patch, a);
     if (cur && edited) items.push({ text: `Save over "${cur.name}"`, rule: list.length + unloadable.length > 0, run: () => this.storePresets([{ a, name: cur.name }]) });
     items.push({ text: 'Save as…', rule: !(cur && edited) && list.length + unloadable.length > 0, run: () => this.storePresetDialog(a) });
-    if (cur && !cur.factory) {
+    // (one made on another version: renamed or deleted as it is stored)
+    const stored = cur?.older?.original ?? cur;
+    if (cur && stored && !cur.factory) {
       items.push({ text: 'Rename preset…', run: () => {
-        const n = window.prompt('Rename the preset', cur.name)?.trim();
-        if (n && n !== cur.name && renamePreset(cur.structure, cur.name, n)) this.change(() => (a.preset = n));
+        const n = window.prompt('Rename the preset', stored.name)?.trim();
+        if (n && n !== stored.name && renamePreset(stored.structure, stored.name, n)) this.change(() => (a.preset = n));
       } });
-      const factory = factoryShadowed(cur);
+      const factory = factoryShadowed(stored);
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
         const since = Date.now();
-        if (!restoreFactory(cur)) return;
+        if (!restoreFactory(stored)) return;
         this.change(() => applyPreset(this.patch, a, factory, true));
-        this.ev.onFactoryRestored?.(cur, factory, since);
+        this.ev.onFactoryRestored?.(stored, factory, since);
       } });
       else items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
-        if (deletePreset(cur.structure, cur.name)) this.change(() => delete a.preset);
+        if (deletePreset(stored.structure, stored.name)) this.change(() => delete a.preset);
       } });
     }
     return items;

@@ -1090,11 +1090,9 @@ let emuTimer = 0;
 /** the editor's notes as the emulated FM-1's keys while its view shows (emu-keys.ts) */
 const emuKeys = new EmuKeys(emu, index => deviceView(editor.patch, true).patch.modules[index]?.id ?? -1);
 const firstPatch = loadSaved() ?? starterPatch();
-// the user's presets stored for an earlier structure of a factory engine move to today's (D-865), before any list shows them
-{
-  const moved = migrateUserPresets();
-  if (moved) showToast(`${moved} of your presets moved to the updated factory engines`);
-}
+// once: the user's presets get their instrument identities, and the instruments of their patches that are no factory
+// version have their rows recorded (D-1655); nothing moves: presets of other versions are translated as they load (D-1654)
+migrateUserPresets([firstPatch, ...savedPatches().map((s) => s.patch)]);
 // once: the archived Community originals took titles with their release ("Monolith D v1.13", owner 2026-12-02); a copy of
 // one saved under the bare name takes the title too
 {

@@ -382,6 +382,9 @@ export interface AssemblyInst extends AssemblyLayout {
   poly?: PolyCards;
   /** the preset it was last set to (#192, device-presets.ts): shown by name, for display only (the patch plays its values) */
   preset?: string;
+  /** its instrument identity (instrument.ts, D-1650): given by a structural edit (so the identity sticks, D-1651) or a fork
+   *  (D-1657); absent: its structure's identity */
+  instrument?: string;
   /** the whole card is locked: Mutate and Randomize leave every parameter of its members alone, nested ones too (#944) */
   mutateLockAll?: true;
   /** this assembly is an FX drawer (fx-drawer.ts): its children are its effects in signal order and it has no modules of
@@ -409,6 +412,10 @@ export type ChainMode = 'stereo' | 'pair' | 'wet';
 const CHAIN_MODES: readonly ChainMode[] = ['stereo', 'pair', 'wet'];
 /** a chain mode from a file; undefined when it is none */
 export const fixChainMode = (raw: unknown): ChainMode | undefined => (CHAIN_MODES as readonly unknown[]).includes(raw) ? raw as ChainMode : undefined;
+
+/** an instrument identity's id as a patch or the presets may keep it (instrument.ts): `f:<engine>`, `s:<structure>` or
+ *  `u:<random>` */
+export const validInstrumentId = (s: unknown): s is string => typeof s === 'string' && /^(f:.{1,60}|s:[0-9a-f]{8}|u:[0-9a-z]{4,24})$/.test(s);
 
 /** the stereo ports of an effect (fx-drawer.ts) */
 export interface ChainPorts {
@@ -1985,6 +1992,7 @@ export function fixAssemblies(p: Patch, defs: Record<string, ModuleDef>): string
       if (cards.length) a.cards = cards;
     }
     if (typeof e.preset === 'string' && e.preset.trim()) a.preset = e.preset.trim().slice(0, 24);
+    if (validInstrumentId(e.instrument)) a.instrument = e.instrument;
     if (e.bypass) {
       // the group switch is off: without it the card read on while every member stayed off, and the switch could not bring them back
       // (members of nested ones and of a drawer's effects included: reconcile keeps those still inside)

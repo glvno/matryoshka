@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// User presets move when a factory engine's structure changes (#627, docs/ledger/patches-and-presets.md D-865). A preset
-// is matched to its engine by the structure fingerprint (structure.ts), so a factory engine rebuilt with another structure
-// no longer lists the presets stored for its earlier one. preset-migrations.json (written by scripts/preset-lineage.ts
-// from preset-lineage.json and preset-maps.ts) says, for each earlier structure of a factory engine, how its values
-// become the values of today's structure: one entry for each of today's rows, in canonical row order. The editor moves
-// them (device-presets.ts); the FM-1 moved them too up to firmware 1.28 and keeps them as they are from 1.29 (D-865).
+// How user presets carry to today's structure when a factory engine's structure changes (#627,
+// docs/ledger/patches-and-presets.md D-865). preset-migrations.json (written by scripts/preset-lineage.ts from
+// preset-lineage.json and preset-maps.ts) says, for each earlier structure of a factory engine, how its values become the
+// values of today's structure: one entry for each of today's rows, in canonical row order. The editor keeps each preset as
+// it was made and translates it as it loads (instrument.ts, D-1654), along these maps; the FM-1 moved them too up to
+// firmware 1.28 and keeps them as they are from 1.29 (D-865).
 import MIGRATIONS from './preset-migrations.json';
 
 /** how one of today's rows gets its value: a number is the earlier preset's row of that index (kept as it was); -1 the
@@ -69,17 +69,3 @@ export function migrateValues(m: Migration, values: number[], init: number[]): n
     return op.v[idx];
   });
 }
-
-/** an earlier preset moved to today's structure; null when its structure does not move (or it has more values than that
- * structure has rows: not one of its presets) */
-export function movePreset(structure: string, values: number[], initOf: (structure: string) => number[] | undefined): { structure: string; values: number[] } | null {
-  const m = PRESET_MIGRATIONS[structure];
-  if (!m || values.length > m.n) return null;
-  const init = initOf(m.to);
-  if (!init || init.length !== m.rows.length) return null;
-  return { structure: m.to, values: migrateValues(m, values, init) };
-}
-
-/** the order presets are moved in: the older structure first, so of two presets that land on the same name, the one
- * stored for the newer structure wins (it is written last) */
-export const migrationRank = (structure: string): number => Object.keys(PRESET_MIGRATIONS).indexOf(structure);
