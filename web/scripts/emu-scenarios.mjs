@@ -5177,7 +5177,8 @@ async function main() {
       const bytes = await page.evaluate((json) => window.__m1test.binFor(json), old.json);
       await page.evaluate(async ([slot, b, json]) => { await window.__m1test.storeBin(slot, 'ALGO FOUR T', b); await window.__m1test.putPaletteEntry(0, window.__m1test.entryFor(slot, 'ALGO FOUR T', json)); }, [free, bytes, old.json]);
       await page.evaluate(() => document.getElementById('dev-btn').click());
-      const chip = await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[0]?.name === 'ALGO FOUR T' ? p.chips[0] : null; }, 15000);
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      const chip = await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[0]?.name === 'ALGO FOUR T' && p.chips[0].fromFm1 ? p.chips[0] : null; }, 15000);
       await check('update palette: palette 1 plays the stored ALGO FOUR T', !!chip, JSON.stringify((await T()).palette?.chips[0]));
       await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
       const row = await until(() => page.evaluate(() => document.querySelector('form.consolidate .consolidate-line')?.textContent ?? null), 60000);

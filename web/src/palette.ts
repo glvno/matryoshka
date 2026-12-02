@@ -1123,7 +1123,7 @@ export class Palette {
     const why = this.blocked();
     if (why) return why;
     const d = this.ports.device;
-    if (!d.readsSlots) return 'Consolidating needs an FM-1 that sends its slots back: update the FM-1';
+    if (!d.readsSlots) return 'Update palette needs an FM-1 that sends its slots back: update the FM-1';
     await this.take(await d.readPalette(), false);
     const now = this.now!;
     const used = (await d.readBank()).filter((s) => s.used);
