@@ -118,6 +118,17 @@ describe('Convert (Q19: "Can become <factory patch> + preset \'<name>\' · Conve
     expect(savedPatches().map((e) => e.name)).toEqual(['My Mono']);
     expect(replacedPatches()).toEqual([]);
   });
+  it('with revisions (Update palette): a patch from before a factory revision converts, saying what it takes', () => {
+    const p = { ...FM1_PRESETS['Silver Box'](), name: 'Old box' };
+    tweak(p, engine(p, 'Silver Box'));
+    const logic = p.modules.find((m) => m.type === 'logic' && Math.abs(m.params.thresh - 0.79) < 1e-6)!;
+    logic.params.thresh = 0.9;
+    expect(convertible(p)).toBeNull();
+    const c = convertible(p, 'Old box', undefined, { revisions: true })!;
+    expect(c.factory).toBe('Silver Box');
+    expect(c.takes).toEqual(["Silver Box's new accent threshold: from velocity 101"]);
+    expect(convertible(tweaked())!.takes).toEqual([]);
+  });
   it('a replaced patch restores, and one of its name saved since goes to the history in its turn', () => {
     const p = tweaked();
     savePatch(p);

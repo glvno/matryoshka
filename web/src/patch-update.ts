@@ -198,13 +198,19 @@ export function updateLine(u: InstrumentUpdate): string {
 export interface ConvertPreset { asm: number; preset: Preset; fresh: boolean }
 
 /** a patch Convert (Q19) makes into factory patch `factory` with `presets`: `base` is that factory patch with the
- *  presets loaded, which plays as the patch did; `off`: its drawer effects the patch lacked, switched off */
-export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[] }
+ *  presets loaded, which plays as the patch did; `off`: its drawer effects the patch lacked, switched off; `takes`: with
+ *  `revisions`, what the factory revisions it was brought up to gave it (preset-fit.ts upgradeToSlot) */
+export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[]; takes: string[] }
 
 /** `p`'s instruments as Convert compares them first: its top-level cards' structures (FX drawers aside: a drawer's
- *  effects differ between a patch and its factory patch Convert may still take), in no order */
-const instrumentsKey = (p: Patch): string =>
-  assembliesOf(p).filter((a) => !a.drawer && !a.chain && !parentOf(p, a.id)).map((a) => structureOf(p, a)).sort().join(' ');
+ *  effects differ between a patch and its factory patch Convert may still take), in no order; `revisions`: an older
+ *  version of a factory instrument counted as today's */
+function instrumentsKey(p: Patch, revisions = false): string {
+  return assembliesOf(p).filter((a) => !a.drawer && !a.chain && !parentOf(p, a.id)).map((a) => {
+    const s = structureOf(p, a), id = revisions ? instrumentOf(p, a) : '';
+    return revisions && id.startsWith('f:') && isOlder(id, s) ? currentVersion(id)?.structure ?? s : s;
+  }).sort().join(' ');
+}
 /** each factory patch's instrumentsKey, worked out once */
 const factoryKeys = new Map<string, string>();
 function factoryKey(name: string, make: () => Patch): string {
@@ -217,10 +223,12 @@ function factoryKey(name: string, make: () => Patch): string {
  * Whether `p` is exactly a factory patch plus what presets hold (Q19, see the top of this file), and how: the first
  * factory patch it is a version of. `name`: the name a new preset takes (default: the patch's; the caller asks for one).
  * Null when it is none, when presets would change nothing (it is that factory patch), or when it differs in tempo,
- * patterns or songs (presets hold those from firmware 1.34). `encode`: the binary the comparison uses.
+ * patterns or songs (presets hold those from firmware 1.34). `encode`: the binary the comparison uses. `o.revisions`
+ * (Update palette, D-1669): a patch that needs a later factory revision of an instrument first counts too, brought up to
+ * it (`takes` says what it gained); per patch Convert leaves that to Update instrument.
  */
-export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8Array = (q) => encodePatch(q, true)): Convertible | null {
-  const key = instrumentsKey(p);
+export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8Array = (q) => encodePatch(q, true), o: { revisions?: boolean } = {}): Convertible | null {
+  const key = instrumentsKey(p, o.revisions);
   for (const [factory, make] of Object.entries(FM1_PRESETS)) {
     if (factoryKey(factory, make) !== key) continue;
     const slot = make();
@@ -230,8 +238,8 @@ export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8
     } catch {
       continue;
     }
-    // (a later factory revision is Update instrument's to bring, never Convert's)
-    const sound = brought && !brought.takes?.length ? brought.patch : p;
+    // (a later factory revision is Update instrument's to bring, unless o.revisions)
+    const sound = brought && (o.revisions || !brought.takes?.length) ? brought.patch : p;
     let fit: PresetFit | { why: string };
     try {
       fit = presetFit(sound, slot, name.trim() || factory, encode, [], [], { overFactory: true });
@@ -246,7 +254,7 @@ export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8
       const a = assemblyById(base, x.asm);
       if (!a || !applyPreset(base, a, x.preset, true)) return null;
     }
-    return { factory, base, presets, off: brought?.off ?? [] };
+    return { factory, base, presets, off: brought?.off ?? [], takes: sound === p ? [] : brought?.takes ?? [] };
   }
   return null;
 }
