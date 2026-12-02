@@ -160,10 +160,10 @@ it('an older-version preset\'s row: "<tag> older version · Update", a clash\'s 
     const t = translatePreset({ structure: s, name, values }, old.structure, id)!;
     addUserPreset(t.preset.structure, name, t.preset.values);
   };
+  storePreset(patch, hera, 'Velour Bass');   // (today's, other values: a name clash; saved first, as a save replaces its older namesake)
   add('Pad', 0);
   add('Lead', 2);
   add('Velour Bass', 4);
-  storePreset(patch, hera, 'Velour Bass');   // (today's, other values: a name clash)
   const putPreset = vi.fn(async () => {});
   const device = { connected: false, hasPresets: false, presetsOverFactory: false, presetFits: () => true, listPresets: async () => [], putPreset } as unknown as DeviceLink;
   const root = document.createElement('div');

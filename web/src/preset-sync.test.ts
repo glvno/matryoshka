@@ -195,8 +195,9 @@ describe('updateOlder (an older-version preset\'s Update, D-1658)', () => {
   });
 
   it('a name clash on today\'s version (other values): null until the user chooses; Replace replaces it with Undo, Keep both keeps the version tag as its name (Q20, never "2")', async () => {
-    const { p, a, s, old, listed } = olderHera('Velour Bass', 4);
-    storePresetOf(p, a, 'Velour Bass');   // (today's, with other values)
+    const h = hera();
+    storePresetOf(h.p, h.a, 'Velour Bass');   // (today's, with other values; saved first: a save replaces its older namesake)
+    const { s, old, listed } = olderHera('Velour Bass', 4);
     const d = fakeFm1();
     const clash = listed();
     expect(updateOlder(clash, d)).toBeNull();
@@ -215,10 +216,11 @@ describe('updateOlder (an older-version preset\'s Update, D-1658)', () => {
 
 describe('updateAllOlder (Update all older presets of <instrument>, D-1659)', () => {
   it('updates every one with one Undo, lists the rows not carried, and leaves the clashes to choose for', async () => {
-    const { p, a, s, listed } = olderHera('Pad');
+    const h = hera();
+    storePresetOf(h.p, h.a, 'Velour Bass');   // (today's: saved first, as a save replaces its older namesake)
+    const { s, listed } = olderHera('Pad');
     olderHera('Lead', 2);
     olderHera('Velour Bass', 4);
-    storePresetOf(p, a, 'Velour Bass');
     const d = fakeFm1();
     const list = ['Pad', 'Lead', 'Velour Bass'].map((n) => listed(n));
     const r = await updateAllOlder(list, 'Hera 4', d);
