@@ -641,6 +641,68 @@ asm('vowel voice', 'Voices', (b) => {
   b.param('release', env, 'r');
 });
 
+// a formant speech voice after Dennis Klatt's cascade synthesizer (MITalk, DECtalk; #1553). The source: a saw for voicing
+// (its -6 dB per octave stands in for the glottal pulse plus the lips' radiation) and white noise for aspiration, each
+// through a VCA (AV, AH). The filter: formant resonators in series, Multimode filters on lp12 (unity gain below the cutoff,
+// a peak at it: the shape of Klatt's resonator), F1..F3 moved by tracks, F4 fixed. Each Klatt parameter track is an Env 8:
+// a step is a target and the time to reach it (a step at the level it already has holds it), so a gate speaks the word once.
+// The voicing track holds its step 7 while the gate does (the last vowel sings on) and fades in step 8 when it falls.
+// A formant track at level l puts its filter at base * 2^(l * oct) Hz (the filter's cutoff and cvamt).
+const KLATT_F = [
+  { base: 250, oct: 2, res: 0.85 },
+  { base: 700, oct: 2, res: 0.9 },
+  { base: 2000, oct: 1, res: 0.9 },
+];
+/** "hello" /h ɛ l oʊ/, one row per Env 8 step: seconds to reach it, F1 F2 F3 (Hz), voicing AV and aspiration AH (0..1) */
+const KLATT_HELLO: [number, number, number, number, number, number][] = [
+  [0.01, 530, 1840, 2480, 0, 0.5], // h: aspiration through the next vowel's formants
+  [0.08, 530, 1840, 2480, 0, 0.5],
+  [0.04, 530, 1840, 2480, 1, 0], // ɛ
+  [0.1, 530, 1840, 2480, 1, 0],
+  [0.05, 360, 1000, 2700, 0.7, 0], // l
+  [0.06, 360, 1000, 2700, 0.7, 0],
+  [0.08, 540, 1100, 2300, 1, 0], // oʊ: o, then gliding to ʊ
+  [0.25, 380, 950, 2300, 0, 0], // AV: the release after the gate falls
+];
+asm('klatt voice', 'Voices', (b) => {
+  const osc = b.add('osc', 0, 0, { wave: 2, coarse: -12, level: 1 });
+  const nz = b.add('noise', 1, 0, { level: 1 });
+  const av = b.add('vca', 2, 0, { gain: 1 });
+  const ah = b.add('vca', 3, 0, { gain: 1 });
+  const mix = b.add('mixer', 4, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }); // the resonances' peaks are loud
+  const fs = KLATT_F.map((f, k) => b.add('filter', k, 1, { cutoff: f.base, cvamt: f.oct, res: f.res }));
+  const f4 = b.add('filter', 3, 1, { cutoff: 3500, res: 0.8 });
+  const track = (col: number, at: (row: (typeof KLATT_HELLO)[number]) => number, o: { end?: number; sus?: number } = {}): number => {
+    const p: Record<string, number> = { sus: o.sus ?? 0, end: o.end ?? 8 };
+    KLATT_HELLO.forEach((row, k) => {
+      p[`l${k + 1}`] = Math.round(at(row) * 100) / 100;
+      p[`r${k + 1}`] = row[0];
+    });
+    return b.add('env8', col, 2, p);
+  };
+  const ft = KLATT_F.map((f, k) => track(k, (row) => Math.log2(row[k + 1] / f.base) / f.oct));
+  const avt = track(3, (row) => row[4], { sus: 7 });
+  const aht = track(4, (row) => row[5], { end: 3 });
+  b.wire(osc, 'out', av, 'in');
+  b.wire(nz, 'out', ah, 'in');
+  b.wire(avt, 'env', av, 'cv');
+  b.wire(aht, 'env', ah, 'cv');
+  b.wire(av, 'out', mix, 'in1');
+  b.wire(ah, 'out', mix, 'in2');
+  b.wire(mix, 'out', fs[0], 'in');
+  fs.forEach((f, k) => {
+    b.wire(ft[k], 'env', f, 'cv');
+    b.wire(f, 'lp12', k + 1 < fs.length ? fs[k + 1] : f4, 'in');
+  });
+  b.input('pitch', osc, 'pitch');
+  b.input('gate', ft[0], 'gate', [ft[1], 'gate'], [ft[2], 'gate'], [avt, 'gate'], [aht, 'gate']);
+  b.output('out', f4, 'lp12');
+  b.param('tune', osc, 'coarse');
+  b.param('voice', av, 'gain');
+  b.param('breath', ah, 'gain');
+  b.param('F4', f4, 'cutoff');
+});
+
 // ---- the recipes of the factory patches (presets.ts voice() / toOut()), so a patch opens as a few cards
 
 // one oscillator through a filter into a VCA with one ADSR (the filter's cv is exposed for an envelope or LFO)
