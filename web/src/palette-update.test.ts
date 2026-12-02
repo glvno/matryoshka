@@ -50,14 +50,21 @@ const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 const versions = (bin: Uint8Array | null): string[] => (bin ? parseBinary(bin)?.extras.map((e) => hex(e.structure)) ?? [] : []);
 
 describe('Update palette on a saved palette (Q15)', () => {
-  it('a sound on an older Algo Four: updated to today\'s, its presets translated for it', () => {
+  it('a sound stored whole on an older Algo Four folds into the factory Algo Four with a preset of its name, saying what it takes', () => {
     const s = oldAlgo();
     expect(olderInstruments(s.patch).map((o) => o.fromTag)).toEqual(['v1.13']);
     const u = updateSound(s);
     expect(u.older).toBe(true);
+    expect(u.says).toMatch(/^folded: the factory Algo Four with preset Algo Four T \(takes /);
+    expect(patchStructure(u.sound!.patch)).toBe(patchStructure(FM1_PRESETS['Algo Four']()));
+    expect(u.sound!.presets.map((p) => [presetVersion(p), p.name])).toEqual([[today(), 'Algo Four T']]);
+  });
+
+  it('the user\'s own patch on an older Algo Four: its instrument updated, its own settings kept', () => {
+    const u = updateSound({ name: 'Mine', patch: myAlgo(), presets: [] });
     expect(u.says).toMatch(/^updated Algo Four v1\.13 → v\S+/);
     expect(structureOf(u.sound!.patch, engine(u.sound!.patch))).toBe(today());
-    expect(u.sound!.presets.every((p) => presetVersion(p) === today())).toBe(true);
+    expect(u.sound!.patch.modules.find((m) => m.type === 'output')!.params.level).toBe(0.5);
     expect(olderInstruments(u.sound!.patch)).toEqual([]);
   });
 
@@ -66,8 +73,6 @@ describe('Update palette on a saved palette (Q15)', () => {
     const u = updateSound(canvas);
     expect([u.older, u.says]).toEqual([false, 'folded: the factory Canvas with preset Canvas T']);
     expect(patchStructure(u.sound!.patch)).toBe(patchStructure(FM1_PRESETS.Canvas()));
-    const mine = updateSound({ name: 'Mine', patch: myAlgo(), presets: [] });
-    expect(mine.sound!.patch.modules.find((m) => m.type === 'output')!.params.level).toBe(0.5);
     const factory = updateSound({ name: 'Algo', patch: FM1_PRESETS['Algo Four'](), presets: [] });
     expect([factory.sound, factory.older]).toEqual([undefined, false]);
   });
@@ -82,7 +87,7 @@ describe('Update palette on a saved palette (Q15)', () => {
   });
 });
 
-async function reset() {
+async function reset(mine: Patch[] = []) {
   const fm1 = new PaletteFm1({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
@@ -90,7 +95,7 @@ async function reset() {
   const link = new DeviceLink();
   await link.connect();
   const ports: PalettePorts = {
-    device: link, candidates: () => NAMES.map((name) => ({ name, patch: FM1_PRESETS[name], factory: true })), live: () => false,
+    device: link, candidates: () => [...NAMES.map((name) => ({ name, patch: FM1_PRESETS[name], factory: true })), ...mine.map((p) => ({ name: p.name, patch: () => p, factory: false }))], live: () => false,
     current: () => FM1_PRESETS['Algo Four'](), versions: () => [], open: () => {}, kept: () => {}, liveOff: () => {}, say: () => {}, full: () => {}, changed: () => {},
   };
   const palette = new Palette(ports, storage);
@@ -127,15 +132,16 @@ describe('Update palette on the FM-1 (Q15: "Replaces the Consolidate / Fold anyw
     await fm1.quiet();
     expect(r.entries).toEqual([expect.stringMatching(new RegExp(`^1 · ALGO FOUR T: folded onto slot ${ALGO + 1} · ALGO FOUR as preset ALGO FOUR T.*; slot ${at + 1} freed$`))]);
     expect([fm1.entries[0]?.slot, fm1.slots[at].used]).toEqual([ALGO, false]);
-    expect(fm1.presets.map((p) => [p.structure, p.name])).toEqual([[today(), 'ALGO FOUR T']]);
+    expect(fm1.presets.map((p) => [presetVersion({ structure: p.structure, values: p.q16.map((v) => v / 65536) }), p.name])).toEqual([[today(), 'ALGO FOUR T']]);
     expect(await r.undo!()).toBe('Update palette undone: every entry, slot and preset is back as it was');
     await fm1.quiet();
     expect([fm1.entries[0]?.slot, fm1.slots[at].used, fm1.presets]).toEqual([at, true, []]);
   });
 
   it('the user\'s own patch on an older Algo Four: its slot rewritten with today\'s Algo Four; Undo stores it back as it was', async () => {
-    const { fm1, palette, store } = await reset();
-    const at = store(0, myAlgo(), 'MY ALGO');
+    const patch = myAlgo();
+    const { fm1, palette, store } = await reset([patch]);
+    const at = store(0, patch, 'MY ALGO');
     const was = fm1.bins[at]!;
     await palette.connected();
     expect(await palette.olderEntries()).toBe(1);

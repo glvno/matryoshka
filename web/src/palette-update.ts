@@ -28,27 +28,27 @@ export function translatedPresets(presets: readonly Preset[], updated: readonly 
 }
 
 /**
- * Update palette for one saved sound: its older instruments updated (olderInstruments, updateInstrumentsIn) and its
- * presets translated for them; then, when it is a factory patch plus what presets hold (convertible, new presets named
- * after the sound) and not that factory patch already, the factory patch with those presets, keeping the sound's tempo
- * and patterns (they go with the palette entry). Otherwise it is kept as a patch, and `says` why.
+ * Update palette for one saved sound: when it is a factory patch plus what presets hold (convertible, a later factory
+ * revision of it or an older version of its instruments brought up first, `takes`) and not that factory patch already,
+ * it is folded: that factory patch with those presets (new ones named after the sound), keeping the sound's tempo and
+ * patterns (they go with the palette entry). Else its older instruments are updated (olderInstruments,
+ * updateInstrumentsIn) and the presets it carries translated for them. Otherwise it is left as it is, `says` saying so.
  */
 export function updateSound(s: PaletteSound): SoundUpdate {
   const olderOnes = olderInstruments(s.patch), older = olderOnes.length > 0;
-  const up = older ? updateInstrumentsIn(s.patch) : null;
-  const patch = up?.patch ?? s.patch, presets = up ? translatedPresets(s.presets, up.updated) : s.presets;
-  const updated = up?.updated.map(updateLine) ?? [];
-  const c = convertible(patch, s.name);
-  if (c && patchStructure(c.base) !== patchStructure(patch)) {
+  const c = convertible(s.patch, s.name, undefined, { revisions: true });
+  if (c && patchStructure(c.base) !== patchStructure(s.patch)) {
     const base = structuredClone(c.base), named = c.presets.map((x) => x.preset);
-    takeTempoAndPatterns(base, patch);
+    takeTempoAndPatterns(base, s.patch);
     const names = named.map((p) => p.name);
+    const notes = [...(c.takes.length ? [`takes ${c.takes.join(', ')}`] : []), ...(c.off.length ? [`${c.off.join(', ')} switched off`] : [])];
     return {
-      sound: soundOf(s.name, base, [...named, ...presets]), older,
-      says: `folded: the factory ${c.factory} with preset${names.length > 1 ? 's' : ''} ${names.join(', ')}${c.off.length ? ` (${c.off.join(', ')} switched off)` : ''}${updated.length ? `; updated ${updated.join('; ')}` : ''}`,
+      sound: soundOf(s.name, base, named), older,
+      says: `folded: the factory ${c.factory} with preset${names.length > 1 ? 's' : ''} ${names.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
     };
   }
-  if (up) return { sound: soundOf(s.name, patch, presets), older, says: `updated ${updated.join('; ')}` };
+  const up = older ? updateInstrumentsIn(s.patch) : null;
+  if (up) return { sound: soundOf(s.name, up.patch, translatedPresets(s.presets, up.updated)), older, says: `updated ${up.updated.map(updateLine).join('; ')}` };
   if (older) return { older, says: `kept as it is: ${olderOnes.map((o) => `${o.label} (${o.fromTag})`).join(', ')} could not be updated` };
   // (a sound kept whole here still goes in on its factory slot when Send to FM-1 finds one it reaches by presets)
   return { older, says: c ? `up to date: the factory ${c.factory} with presets` : 'up to date' };

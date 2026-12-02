@@ -1453,24 +1453,34 @@ export class Palette {
         if (!skippedAt.has(pos)) kept.push(`${pos + 1} · ${p.name} kept as it is: its slot could not be read back`);
         continue;
       }
-      const played = await this.played(read.patch, e, d.hasPresets ? list : null);
+      // (this browser's copy of the slot's patch, byte for byte, knows its older instruments' definitions; one read back
+      // from the FM-1 has a card rebuilt from its pages for an engine this editor no longer ships)
+      const slotPatch = (await this.exactCopy(p))?.patch ?? read.patch;
+      const played = await this.played(slotPatch, e, d.hasPresets ? list : null);
       const up = olderInstruments(played.patch).length ? updateInstrumentsIn(played.patch) : null;
       const sound = up?.patch ?? played.patch, lines = up?.updated.map(updateLine) ?? [];
-      // (Convert, Q19: a factory patch plus what presets hold, onto the slot of that factory patch)
-      const conv = convertible(sound, x.name, (q) => d.encodeFor(q));
+      // (Convert, Q19: a factory patch plus what presets hold, a later factory revision or an older version of its
+      // instruments brought up first, onto the slot of that factory patch; the sound as it is, else updated)
+      const conv = convertible(played.patch, x.name, (q) => d.encodeFor(q), { revisions: true });
       let why = '';
-      if (conv && patchStructure(conv.base) !== patchStructure(sound)) {
+      if (conv && patchStructure(conv.base) !== patchStructure(played.patch)) {
         const base = used.find((s) => s.slot !== x.slot && deviceName(s.name) === deviceName(conv.factory));
-        const fit = base ? await this.presetPlace(sound, x.name, [base], played.extra, bin) : { why: `no slot holds the factory ${conv.factory}` };
+        let fit: Placed | { why: string } = { why: `no slot holds the factory ${conv.factory}` }, as = played.patch;
+        for (const q of base ? [played.patch, ...(up ? [up.patch] : [])] : []) {
+          fit = await this.presetPlace(q, x.name, [base!], played.extra, q === played.patch ? bin : undefined);
+          as = q;
+          if (!('why' in fit)) break;
+        }
         if (base && !('why' in fit)) {
-          const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(fit.off ? { off: fit.off } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(lines.length ? { updates: lines } : {}) };
-          folds.push({ step, sound, extra: played.extra, was: e, bin });
+          const updates = as === played.patch ? [] : lines;
+          const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(fit.off ? { off: fit.off } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(updates.length ? { updates } : {}) };
+          folds.push({ step, sound: as, extra: played.extra, was: e, bin });
           continue;
         }
         if ('why' in fit) why = fit.why;
       }
       if (up) {
-        const slotUp = FACTORY_SLOTS.has(deviceName(x.name)) ? null : updateInstrumentsIn(read.patch);
+        const slotUp = FACTORY_SLOTS.has(deviceName(x.name)) ? null : updateInstrumentsIn(slotPatch);
         if (!slotUp) {
           kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? `slot ${x.slot + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again` : 'its slot\'s instruments could not be updated'}`);
           continue;
@@ -1488,6 +1498,10 @@ export class Palette {
         const says = `updated ${lines.join('; ')}; slot ${x.slot + 1} rewritten with today's version${lines.length > 1 ? 's' : ''}${presets.length ? `; ${presetWord(presets.map((q) => q.name))} sent for ${lines.length > 1 ? 'them' : 'it'}` : ''}`;
         const notes = [...lines.map((l) => `updated ${l}`), `slot ${x.slot + 1} · ${x.name} rewritten with today's version${lines.length > 1 ? 's' : ''}`, ...(presets.length ? [`${presetWord(presets.map((q) => q.name))} sent to the FM-1`] : []), ...(why ? [`not folded: ${why}`] : [])];
         updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes }, says, rewrite: { slot: x.slot, label: x.name, patch: slotUp.patch, was: bin }, presets, entry });
+        continue;
+      }
+      if (olderSlot(x.slot)) {
+        if (!skippedAt.has(pos)) kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? `slot ${x.slot + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again` : `slot ${x.slot + 1} holds an older instrument and this browser has no copy of its patch to update it from`}`);
         continue;
       }
       const older = await this.olderNamed(read.patch, e, list);
