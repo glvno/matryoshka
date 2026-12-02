@@ -9,9 +9,15 @@ import { closeFloat, openFloat } from './popover';
 /** ask for a name: `initial` filled in and selected, `title` above it (what the name is for), shown under `anchor`, else at
  *  `at` (a point of the window: a right-click's), else in the middle of the window. The name typed, trimmed; null when
  *  cancelled or left empty */
-export function askName(o: { title: string; initial: string; anchor?: HTMLElement | null; at?: { x: number; y: number }; ok?: string }): Promise<string | null> {
+export async function askName(o: { title: string; initial: string; anchor?: HTMLElement | null; at?: { x: number; y: number }; ok?: string }): Promise<string | null> {
+  return (await askNameAndCheck(o))?.name ?? null;
+}
+
+/** askName with a tick box under the field (`check`: its label and whether it starts ticked): the name and the tick, or
+ *  null when cancelled or left empty */
+export function askNameAndCheck(o: { title: string; initial: string; anchor?: HTMLElement | null; at?: { x: number; y: number }; ok?: string; check?: { label: string; checked: boolean } }): Promise<{ name: string; checked: boolean } | null> {
   return new Promise((resolve) => {
-    let answer: string | null = null;
+    let answer: { name: string; checked: boolean } | null = null;
     const form = document.createElement('form');
     form.className = 'name-prompt';
     form.setAttribute('role', 'dialog');
@@ -38,10 +44,21 @@ export function askName(o: { title: string; initial: string; anchor?: HTMLElemen
     cancel.textContent = 'Cancel';
     cancel.onclick = () => closeFloat(true, form);
     actions.append(ok, cancel);
-    form.append(label, actions);
+    form.append(label);
+    const tick = document.createElement('input');
+    if (o.check) {
+      const row = document.createElement('label');
+      row.className = 'name-prompt-check';
+      tick.type = 'checkbox';
+      tick.checked = o.check.checked;
+      row.append(tick, o.check.label);
+      form.append(row);
+    }
+    form.append(actions);
     form.onsubmit = (e) => {
       e.preventDefault();
-      answer = input.value.trim() || null;
+      const name = input.value.trim();
+      answer = name ? { name, checked: tick.checked } : null;
       closeFloat(true, form);
     };
     document.body.append(form);

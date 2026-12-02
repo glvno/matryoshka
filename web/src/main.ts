@@ -1332,6 +1332,16 @@ const editor = new Editor($('canvas'), firstPatch, {
     void showPresetChange(r.sent);
     return r.put;
   },
+  onForked(name, copied, undo) {
+    const line = `${name} is a new instrument${copied ? ` with ${copied} preset${copied === 1 ? '' : 's'} copied from the one it came from` : ''}: what you save on it from now on is its own`;
+    status.textContent = line;
+    libraryPanes.presets?.refresh();
+    showUndo(line, () => {
+      undo();
+      status.textContent = `${name} is the instrument it came from again`;
+      libraryPanes.presets?.refresh();
+    });
+  },
   onFactoryRestored(was, factory, since) {
     status.textContent = `Preset ${factory.name} is the factory one again (your ${was.name} is under Replaced in Library › Presets)`;
     showUndo(status.textContent, () => {
