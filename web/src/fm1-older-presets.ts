@@ -21,8 +21,8 @@ export interface OlderOnFm1 { original: Preset; update: Preset; tag: string; dro
 const sameValues = (a: readonly number[] | null, b: readonly number[]): boolean => !!a && a.length === b.length && a.every((v, i) => q16(v) === q16(b[i]));
 
 /** `name` with its version, as Q20 keeps both: "Velour Bass (v1.13)", the name shortened so the tag stays within the
- *  FM-1's PRESET_NAME_BYTES characters */
-export function taggedName(name: string, tag: string): string {
+ *  FM-1's PRESET_NAME_BYTES characters (device-presets.ts taggedName keeps the editor's longer names) */
+export function fm1TaggedName(name: string, tag: string): string {
   const suffix = ` (${tag})`;
   return `${devicePresetName(name).slice(0, Math.max(1, PRESET_NAME_BYTES - suffix.length)).trim()}${suffix}`;
 }
@@ -59,7 +59,7 @@ export const olderOnFm1Text = (n: number): string => `${n} preset${n === 1 ? '' 
 /**
  * Update (Q16): each of `list` written back for its instrument's current version, the original deleted from the FM-1 and
  * kept on the Replaced history (one batch from `since`). A name the current version holds already with the same values
- * merges; with other values the translation takes its tagged name (taggedName). One that does not fit the FM-1 or fails
+ * merges; with other values the translation takes its tagged name (fm1TaggedName). One that does not fit the FM-1 or fails
  * is left as it was, said. Undo puts every original back and takes the translations out again.
  */
 export async function updateOlderOnFm1(list: readonly OlderOnFm1[], d: PresetLink): Promise<PresetChange & { updated: number }> {
@@ -74,7 +74,7 @@ export async function updateOlderOnFm1(list: readonly OlderOnFm1[], d: PresetLin
       let there = holds(put) ? await d.getPreset(put.structure, put.name) : null;
       const same = sameValues(there, put.values);
       if (there && !same) {
-        put = { ...put, name: taggedName(put.name, o.tag) };
+        put = { ...put, name: fm1TaggedName(put.name, o.tag) };
         there = holds(put) ? await d.getPreset(put.structure, put.name) : null;
       }
       if (!same && !d.presetFits(put.values.length, put)) {

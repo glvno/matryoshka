@@ -5022,6 +5022,8 @@ if (import.meta.env.DEV) {
       uploadPending: linkBusy(),
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
+      // the FM-1's presets made on older versions (Q16, the scenario olderPresets): the pinned banner's text (null: hidden)
+      olderPresets: { banner: olderBanner.shown ? olderBanner.text : null, busy: olderBusy },
       // the palette's chips as drawn and whether they are live (#1196, the scenario paletteEditor)
       palette: palette ? { linked: palette.linked, chips: palette.chips(), cur: palette.now?.cur ?? null, next: palette.now?.next ?? null, from: palette.from } : null,
       // the saved palettes (#1236, the scenario paletteEditor): each one's name and its sounds' names

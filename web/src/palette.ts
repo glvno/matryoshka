@@ -21,8 +21,7 @@ import { readLabel } from './patch-reader';
 import { capturePreset, fm1Copy, fm1Refusal, forgetReplaced, keepUserPresets, markSent, presetsFor, presetsOf, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
 import { identityOf, instrumentOf, isOlder, presetVersion, translatePreset, versionOf } from './instrument';
 import { parseBinary } from './bin-parse';
-import { convertible, updateInstrumentsIn } from './patch-update';
-import { instrumentLine, olderDevices } from './palette-update';
+import { convertible, olderInstruments, updateInstrumentsIn, updateLine } from './patch-update';
 import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
@@ -1438,7 +1437,10 @@ export class Palette {
     const used = (await d.readBank()).filter((s) => s.used);
     const bins = new Map<number, Uint8Array | null>();
     const list: { on?: DevicePresetEntry[] } = {};
-    const folds: ConsolidateItem[] = [...plan.items], updates: UpdateItem[] = [];
+    // (an entry whose only fold is Fold anyway or Widen, opt-in steps that change its sound or its base slot, while its
+    // slot holds an older instrument: updated in place instead, which keeps its sound, Q14)
+    const olderSlot = (slot: number): boolean => !!this.structures.get(slot)?.versions.some((v) => isOlder(identityOf(v), v));
+    const folds: ConsolidateItem[] = plan.items.filter((i) => !(i.step.adopts || i.step.widen) || !olderSlot(i.step.from.slot)), updates: UpdateItem[] = [];
     const kept = plan.skipped.map(keptLine), skippedAt = new Set(plan.skipped.map((s) => Number.parseInt(s, 10) - 1));
     let current = 0;
     for (let pos = 0; pos < PALETTE_SIZE; pos++) {
@@ -1452,10 +1454,10 @@ export class Palette {
         continue;
       }
       const played = await this.played(read.patch, e, d.hasPresets ? list : null);
-      const up = olderDevices(played.patch).length ? updateInstrumentsIn(played.patch) : null;
-      const sound = up?.patch ?? played.patch, lines = up?.updated.map(instrumentLine) ?? [];
+      const up = olderInstruments(played.patch).length ? updateInstrumentsIn(played.patch) : null;
+      const sound = up?.patch ?? played.patch, lines = up?.updated.map(updateLine) ?? [];
       // (Convert, Q19: a factory patch plus what presets hold, onto the slot of that factory patch)
-      const conv = convertible(sound);
+      const conv = convertible(sound, x.name, (q) => d.encodeFor(q));
       let why = '';
       if (conv && patchStructure(conv.base) !== patchStructure(sound)) {
         const base = used.find((s) => s.slot !== x.slot && deviceName(s.name) === deviceName(conv.factory));
@@ -1465,7 +1467,7 @@ export class Palette {
           folds.push({ step, sound, extra: played.extra, was: e, bin });
           continue;
         }
-        why = fit.why;
+        if ('why' in fit) why = fit.why;
       }
       if (up) {
         const slotUp = FACTORY_SLOTS.has(deviceName(x.name)) ? null : updateInstrumentsIn(read.patch);
@@ -1476,15 +1478,15 @@ export class Palette {
         // (the presets its updated devices name, captured for today's versions; a factory one of that name and values
         // there already is named, not sent)
         const presets = up.updated.flatMap((u) => {
-          const a = assemblyById(sound, u.asm), name = assemblyById(played.patch, u.asm)?.preset;
+          const a = assemblyById(sound, u.asm), name = a?.preset;
           if (!a || !name) return [];
           const fresh = capturePreset(sound, a, name);
           const factory = presetsOf(sound, a).some((f) => f.factory && f.structure === fresh.structure && sameName(f.name, name) && f.values.length === fresh.values.length && f.values.every((v, i) => q16(v) === q16(fresh.values[i])));
           return factory ? [] : [fresh];
         });
         const entry = entryOf(truePresetNames(sound, presets), x.slot, x.name);
-        const says = `updated ${lines.join(', ')}; slot ${x.slot + 1} rewritten with today's version${lines.length > 1 ? 's' : ''}${presets.length ? `; ${presetWord(presets.map((q) => q.name))} sent for ${lines.length > 1 ? 'them' : 'it'}` : ''}`;
-        const notes = [`updated ${lines.join(', ')}`, `slot ${x.slot + 1} · ${x.name} rewritten with today's version${lines.length > 1 ? 's' : ''}`, ...(presets.length ? [`${presetWord(presets.map((q) => q.name))} sent to the FM-1`] : []), ...(why ? [`not folded: ${why}`] : [])];
+        const says = `updated ${lines.join('; ')}; slot ${x.slot + 1} rewritten with today's version${lines.length > 1 ? 's' : ''}${presets.length ? `; ${presetWord(presets.map((q) => q.name))} sent for ${lines.length > 1 ? 'them' : 'it'}` : ''}`;
+        const notes = [...lines.map((l) => `updated ${l}`), `slot ${x.slot + 1} · ${x.name} rewritten with today's version${lines.length > 1 ? 's' : ''}`, ...(presets.length ? [`${presetWord(presets.map((q) => q.name))} sent to the FM-1`] : []), ...(why ? [`not folded: ${why}`] : [])];
         updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes }, says, rewrite: { slot: x.slot, label: x.name, patch: slotUp.patch, was: bin }, presets, entry });
         continue;
       }
@@ -1517,10 +1519,10 @@ export class Palette {
     const d = this.ports.device, devs = layout(slot).devs;
     const out = { presets: [] as Preset[], devices: new Map<number, PaletteEntry['devices'][number]>(), from: [] as string[], dropped: [] as string[] };
     if (!d.hasPresets) return out;
-    for (const dv of paletteDevices(slot)) {
-      const x = e.devices.find((v) => v.dev === dv.dev), asm = devs[dv.dev]?.asm, a = asm === undefined ? undefined : assemblyById(slot, asm);
-      if (!x?.name || !a) continue;
-      const s = hex(dv.structure), ps = dv.pstructure ? hex(dv.pstructure) : null;
+    for (const x of e.devices) {
+      const asm = devs[x.dev]?.asm, a = asm === undefined ? undefined : assemblyById(slot, asm);
+      if (!x.name || !a) continue;
+      const s = structureAndRows(slot, a).structure, ps = drawerScope(slot, a)?.structure ?? null;
       const named = (n: string): boolean => devicePresetName(n).toLowerCase() === devicePresetName(x.name).toLowerCase();
       list.on ??= await d.listPresets();
       if (list.on.some((f) => named(f.name) && (f.structure === s || f.structure === ps))) continue;
@@ -1540,7 +1542,7 @@ export class Palette {
       if (!source || !t || ![s, ps].includes(t.preset.structure)) continue;
       const put = { ...t.preset, name: x.name };
       out.presets.push(put);
-      out.devices.set(dv.dev, { ...x, structure: dv.structure, pstructure: dv.pstructure });
+      out.devices.set(x.dev, { ...x, structure: parseInt(s, 16) >>> 0, pstructure: put.structure === s ? 0 : parseInt(put.structure, 16) >>> 0 });
       out.from.push(`${a.label || a.name} ${versionOf(id, presetVersion(source))?.tag ?? 'an older version'}`);
       if (t.dropped.length) out.dropped.push(`${x.name}: ${t.dropped.map((r) => r.label).join(', ')}`);
     }
