@@ -59,7 +59,12 @@ def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
+    # also left as they were: every function that calls a static one of those or on the audio path (at -Oz it would inline
+    # less of it, and made internal it could vanish with its call: either changes the callee's uses, which the inliner
+    # weighs for a static function, and so the code of the audio path and the interrupts, which must stay as it is)
     timing = speed_set(ir, TIMING_ROOTS + tuple(keep_out))
+    static = {m.group(2) for m in IR_DEF.finditer(ir) if m.group(1).startswith("define internal ")} & (speed | timing)
+    timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not static.isdisjoint(IR_REF.findall(m.group(2)))}
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
 
