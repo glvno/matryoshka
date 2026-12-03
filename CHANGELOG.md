@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## 1.34.0 — 2026-12-03
 
 - **Firmware 1.34.0: the FM-1 talks, presets glide and hold up to 351 values with their pattern, SAVE on the FM-1 keeps presets, a palette entry keeps its tempo** ([D-1194](docs/ledger/releases.md#D-1194)). This editor still syncs with firmware 1.33: only a patch with a Speak needs 1.34, and only such a patch is saved in the new patch format 74 ([D-1700](docs/ledger/patch-format.md#D-1700)); every other patch keeps its format byte for byte. Once the FM-1 runs 1.34.0 the editor offers factory sounds version 29: Cassia 1 gets Duck and every drawer Drive its dc row, both off, so the factory patches sound as before. An FM-1 on 1.33 keeps version 28.
