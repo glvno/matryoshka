@@ -58,6 +58,8 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
 static int m1_flash_ok(void) { return 1; }
 static void m1_ui_changed(void) {}
 static void m1_ui_rows(void) {}
+static uint32_t live_begins, live_ends;
+static void m1_preset_live(uint32_t dev, int begin, const char *name) { (void)dev; (void)name; if (begin) live_begins++; else live_ends++; }
 static int transport_calls;
 static void m1_transport(int run) { (void)run; transport_calls++; }
 static uint32_t focus_calls, focus_dev, focus_page;
