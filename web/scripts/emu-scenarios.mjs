@@ -3920,7 +3920,7 @@ async function main() {
         } finally {
           await emu.key(C4, false);
         }
-        const before = h.peak(-30, 0), steady = h.low(-30, 0), low = h.low(0, 200), quiet = h.low(0, 230);
+        const before = h.peak(-30, 0), steady = h.low(-30, 0), low = h.low(0, 200), back = h.low(200, 230);
         // what the step changed: 'stepped' (a stepped row), 'glide' (continuous rows only) or 'none', and its effect switches
         const step = await page.evaluate(async (was) => {
           const { presetStepped } = await import('/src/patch.ts');
@@ -3943,8 +3943,11 @@ async function main() {
         const dip = low < 0.6 * steady;
         const detail = `${step.kind}${step.kind === 'stepped' ? (dip ? ', dipped' : ', no dip heard') : ''}, ${step.switches} effect switches (${step.named}); PRESET_LIVE ${s.presetLives - start.presetLives}, uploads ${s.uploads - start.uploads}${s.uploadPending ? ' (one pending)' : ''}; before ${before} (lowest ${steady}), lowest ${low} at ${h.lowAt(0, 200)} ms, after ${h.peak(200, 230)}`;
         await check(`preset live: step ${i} went as one PRESET_LIVE, no upload`, s.presetLives - start.presetLives === i && s.uploads === start.uploads && !s.uploadPending, detail);
-        // (an upload stops the engine: silence; a preset of a short decay may fall to a tenth of the sound before it itself)
-        await check(`preset live: step ${i}: the held note keeps sounding (no window under 0.03 of the sound before it)`, quiet >= 0.03 * before, detail);
+        // (an upload stops the engine: silence; a preset of a short decay may fall to a tenth of the sound before it itself.
+        // Judged after the dip, 200 to 230 ms: a stepped step dips the instrument's output to a silent bottom by design,
+        // D-1696, so across the dip only the drawer's tails are left: step 3's lowest window read 0.03 to 0.07 of the sound
+        // before it from run to run, as the PRESET_LIVE's arrival moved)
+        await check(`preset live: step ${i}: the held note keeps sounding (after the dip, no window under 0.03 of the sound before it)`, back >= 0.03 * before, `${detail}; lowest after the dip ${back}`);
         if (step.kind === 'stepped') {
           stepped++;
           if (dip) dipped++;
