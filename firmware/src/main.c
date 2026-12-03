@@ -1074,7 +1074,7 @@ static int m1_preset_get(uint32_t structure, const char *name, int32_t *vals, ui
     if (s < 0 || ps_read((uint32_t)s, &st, nm, n))
         return -1;
     for (i = 0; i < *n; i++)
-        vals[i] = ps_vbuf[i];
+        vals[i] = ps_vals()[i];
     return 0;
 }
 static int m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n)

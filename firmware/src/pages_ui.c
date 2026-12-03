@@ -2991,6 +2991,8 @@ static int32_t pr_vals[PS_MAXV] ENG_POOL;              /* existing store/factory
 static uint8_t dp_short;                                /* the entry dp_load loaded last had fewer values than the device's rows */
 static const int32_t *pr_at = pr_vals;                  /* decoded entry values; no heap or audio-path decompression */
 static uint32_t pr_structure;                           /* identity of the last dp_entry, including scoped factory entries */
+static uint32_t pr_key;                                 /* the last dp_entry's namespace in its store (a v2 drawer preset's:
+                                                         * its instrument's structure; pr_structure: its drawer's FXD1) */
 
 /* The patch a preset's values go into (dp_rows, the one row walker: the device's rows, its poly rows, the further
  * parameters a row also sets, an FX-scoped preset's effects). Either the running patch (pb 0: the engine, m1_cur through
@@ -3631,6 +3633,31 @@ static uint32_t dp_unshadow(uint32_t nf, uint32_t n)
     return w;
 }
 
+/* the FXD1 namespace of the v2 record read last (ps_read) for an instrument of structure base: the hash over its DRAWER
+ * section's effects (ds_scope's); 0 when it has none or a malformed one (fw-contract.md (a), D-1676) */
+static uint32_t dp_drawer_key(uint32_t base)
+{
+    const int32_t *s;
+    uint32_t w, h, k;
+    if (!(s = ps_section(PS_SEC_DRAWER, &w)) || !w || (uint32_t)s[0] + 1u != w || (uint32_t)s[0] > 32u)
+        return 0;
+    h = dp_fnv(dp_fnv(dp_fnv(2166136261u, 0x31445846u, 4u), base, 4u), (uint32_t)s[0], 1u);   /* ('F','X','D','1') */
+    for (k = 1; k < w; k++)
+        h = dp_fnv(h, (uint32_t)s[k], 4u);
+    return h;
+}
+
+/* user record `slot` of the device's own structure (base) lists for it: a v2 drawer preset only while the device's drawer
+ * holds its effects (scoped, its FXD1 namespace now: there is no drawer rebuild yet), any other record always */
+static int dp_user_listed(uint32_t slot, uint32_t scoped, uint32_t base)
+{
+    uint32_t st, n, w;
+    char nm[PS_NAME + 1u];
+    if (ps_read(slot, &st, nm, &n))
+        return 0;
+    return !ps_section(PS_SEC_DRAWER, &w) || dp_drawer_key(base) == scoped;
+}
+
 /* Prefer the authored factory bank for this exact rack, falling back to base factory sounds.
  * Both user namespaces remain visible; factory entries are never synthesized at recall time. A factory entry whose name
  * a user entry of the list has is left out: that user preset takes its place (D-1235, as in the editor's lists,
@@ -3651,7 +3678,8 @@ static uint32_t dp_list(uint32_t d)
     nf = n;
     m = ps_list(pg_dev[d].structure, slots, PS_SLOTS);
     for (k = 0; k < m && k < PS_SLOTS; k++)
-        pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
+        if (dp_user_listed(slots[k], scoped, pg_dev[d].structure))
+            pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
     if (scoped != pg_dev[d].structure) {
         m = ps_list(scoped, slots, PS_SLOTS);
         for (k = 0; k < m && k < PS_SLOTS; k++)
@@ -3667,13 +3695,14 @@ static int dp_entry(uint16_t e, char *name)
     if (e & PR_USER) {
         if (ps_read(e & 0xFFu, &st, name, &n))
             return -1;
-        pr_structure = st;
+        pr_key = st;
+        pr_structure = ps_section(PS_SEC_DRAWER, &k) ? dp_drawer_key(st) : st;   /* (a v2 drawer preset: its drawer's) */
         for (k = 0; k < n; k++)
-            pr_vals[k] = ps_vbuf[k];
+            pr_vals[k] = ps_vals()[k];
         pr_at = pr_vals;
         return (int)n;
     }
-    pr_structure = fc_preset_structure(e);
+    pr_key = pr_structure = fc_preset_structure(e);
     k = (uint32_t)fc_preset_name(e, name);
     pr_at = (int)k >= 0 ? fc_preset_values(e, pr_vals, sizeof pr_vals / sizeof *pr_vals) : 0;
     return pr_at ? (int)k : -1;
@@ -3752,7 +3781,7 @@ static int dp_current(uint32_t d, uint32_t n)
         c = dp_entry(pr_list[k], nm);
         if (c < 0 || !dp_validate(d, c)) continue;
         if (pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])) {
-            if (pg_pstructure[d] && pg_pstructure[d] == pr_structure) return (int)k;
+            if (pg_pstructure[d] && pg_pstructure[d] == pr_key) return (int)k;
             if (dp_same(d, c)) {
                 if (same < 0 || pr_structure != pg_dev[d].structure) same = (int)k;
             }
@@ -3773,7 +3802,7 @@ static void dp_remember_names(void)
     for (d = 0; d < pg_ndev; d++) if (pg_pname[d][0] && !pg_pstructure[d]) {
         int k = dp_current(d, dp_list(d));
         char nm[17];
-        if (k >= 0 && dp_entry(pr_list[k], nm) >= 0) pg_pstructure[d] = pr_structure;
+        if (k >= 0 && dp_entry(pr_list[k], nm) >= 0) pg_pstructure[d] = pr_key;
     }
 }
 
@@ -3991,7 +4020,7 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
  * values at pr_at[at ..] */
 static int dp_prepare_poly(uint32_t d, uint32_t at)
 {
-    int32_t before[PS_MAXV];
+    static int32_t before[PS_MAXV] ENG_POOL;            /* (351 rows: off the stack) */
     uint32_t i, count = pg_dev[d].nrows;
     for (i = 0; i < count; i++) before[i] = dp_row_value(d, i);
     for (i = 0; i < count; i++) {
@@ -4193,7 +4222,7 @@ static int dp_load(uint32_t d, uint32_t k)
     if (dp_rows(dp_eng(&s, d), n, (int)scoped))
         return -1;
     dp_name_set(d, nm);
-    pg_pstructure[d] = structure;
+    pg_pstructure[d] = pr_key;
     return 0;
 }
 
