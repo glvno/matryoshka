@@ -88,8 +88,8 @@ for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw ne
 const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
- *  check's do (their own reason: the palette's switch tick, DIAG 202) */
-const RP_SCENARIOS = ['paletteFm1', 'paletteNames'];
+ *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
+const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save'];
 if (flag('--list')) {
   console.log(SCENARIOS.join('\n'));
   process.exit(0);
@@ -4179,7 +4179,6 @@ async function main() {
       const slot = slots.findIndex((s) => s.used && s.name.toUpperCase() === '8 LIRE');
       const other = slots.findIndex((s, i) => s.used && i !== slot);
       if (slot < 0 || other < 0) return skip('fm1 save: SAVE on a factory slot', `no 8 LIRE and another slot in the bank (${slots.filter((s) => s.used).map((s) => s.name).join(', ')})`);
-      const before = await page.evaluate(() => window.__m1test.presets());
       let added = [];
       try {
         await check('fm1 save: Live off', await live(false));
@@ -4187,19 +4186,24 @@ async function main() {
         await check('fm1 save: HOME + PRESET to 8 LIRE', at.ok, `slots ${at.seen.join(' ')}`);
         await emu.elapse(1500);
         const was = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
-        await check('fm1 save: N7: the footer names the engine\'s preset, no asterisk', !(await emu.text('*')) && (await emu.text('INIT')), (await emu.texts()).join(' | '));
+        // (the screen's texts, TEST_SCREEN: a lone '*' matched in the LCD's pixels finds one in other drawings)
+        const named = async (s) => { const t = await emu.texts(); return t.includes(s) && !t.some((x) => x.includes('*')); };
+        await check('fm1 save: N7: the footer names the engine\'s preset, no asterisk', await named('INIT'), (await emu.texts()).join(' | '));
         await emu.turn(ENC.k1, 3);
         await check('fm1 save: N7: K1 turned: the asterisk', await emu.waitText('INIT*', 2000), (await emu.texts()).join(' | '));
         await emu.elapse(600);
+        const before = await page.evaluate(() => window.__m1test.presets());
         await emu.tap(B.save);
         await check('fm1 save: SAVE: SAVED: INIT, no + PATCH', await emu.waitText('SAVED:', 3000) && (await emu.texts()).some((t) => /SAVED: INIT$/i.test(t)), (await emu.texts()).join(' | '));
         await emu.snap('fm1-save');
+        const kept = (await emu.texts()).find((t) => /^-?\d+\.\d\d$/.test(t));   // (K1's value as SAVE kept it)
         await emu.elapse(2500);
         const now = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
         await check('fm1 save: the factory slot\'s bytes are as they were', !!was && !!now && now.length === was.length && now.every((b, i) => b === was[i]), `${was?.length} -> ${now?.length} bytes`);
         const after = await page.evaluate(() => window.__m1test.presets());
         added = after.filter((p) => !before.some((q) => q.structure === p.structure && q.name === p.name));
-        await check('fm1 save: the FM-1 holds a user preset INIT', added.some((p) => p.name.toUpperCase() === 'INIT'), JSON.stringify(added));
+        // (added may also hold the editor's Init patch preset, which the editor's preset sync sends meanwhile: PRESET_PUT2)
+        await check('fm1 save: the FM-1 holds a user preset INIT', added.some((p) => p.name.toUpperCase() === 'INIT' && !(p.flags & 1)), JSON.stringify(added));
         await emu.tap(B.save);
         await check('fm1 save: SAVE again: NOTHING TO SAVE', await emu.waitText('NOTHING TO SAVE', 3000), (await emu.texts()).join(' | '));
         await emu.elapse(2500);
@@ -4207,7 +4211,7 @@ async function main() {
         at = await presetTo(slot);
         await check('fm1 save: HOME + PRESET round the bank and back', away.ok && at.ok, `slots ${away.seen.join(' ')} / ${at.seen.join(' ')}`);
         await emu.elapse(1500);
-        await check('fm1 save: loaded again it plays the saved preset (INIT, no asterisk: its values)', (await emu.text('INIT')) && !(await emu.text('*')), (await emu.texts()).join(' | '));
+        await check('fm1 save: loaded again it plays the saved preset (INIT, no asterisk, K1 at its saved value)', await named('INIT') && !!kept && (await emu.texts()).includes(kept), `K1 ${kept}: ${(await emu.texts()).join(' | ')}`);
       } finally {
         for (const p of added) await page.evaluate(([s, n]) => window.__m1test.dropFm1Preset(s, n), [p.structure, p.name]).catch(() => {});
         await live(true);
