@@ -15,7 +15,7 @@ import { newPatch, validatePatch, type Patch } from './patch';
 import { Palette, type PalettePorts } from './palette';
 import { sendPatchPresets } from './patch-presets';
 import { presetsSaved, restoreFromHistory, sendToFm1 } from './preset-sync';
-import { FEATURE5_FX_DRAWERS } from './protocol';
+import { FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS } from './protocol';
 import { rowOrder, structureOf } from './structure';
 import { PaletteFm1 } from './test-palette-fm1';
 
@@ -53,7 +53,7 @@ const stored = (): Preset => userPresets().find((x) => x.name === 'Velour Bass' 
 
 /** the editor's link to a stand-in FM-1 (firmware 1.33: presets, FX drawer presets, the palette) */
 async function linked() {
-  const fm1 = new PaletteFm1({ features25: FEATURE5_FX_DRAWERS });
+  const fm1 = new PaletteFm1({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -177,15 +177,17 @@ describe('Add to palette (palette.ts)', () => {
     return q;
   };
 
-  it('as a preset on the slot holding today\'s Algo Four: the translation goes under its stored name and the entry names it', async () => {
+  it('as a preset on the slot holding today\'s Algo Four (its FX drawer as the slot has it): the translation goes under its stored name, the entry names it, no slot written', async () => {
     const v = velour();
     const { fm1, link } = await linked();
     fm1.slots[5] = { slot: 5, used: true, length: link.encodeFor(v.now.p).length, name: 'ALGO FOUR' };
     fm1.bins[5] = link.encodeFor(v.now.p);
-    const { pal } = await palette(link);
+    const { pal, said } = await palette(link);
     expect(await pal.add('Velour', onVelour(v))).toBe(true);
+    expect(said.at(-1)).toMatch(/^"Velour" is palette 1: slot 6 · ALGO FOUR, uses preset Velour Bass \(preset Velour Bass sent to the FM-1\)$/);
     holdsTranslation(fm1, v);
-    expect(fm1.entries.find((e) => e)?.devices.map((d) => d.name)).toContain('Velour Bass');
+    expect(fm1.slots.filter((s) => s.used).map((s) => s.slot)).toEqual([5]);
+    expect(fm1.entries.find((e) => e)).toMatchObject({ slot: 5, devices: [expect.objectContaining({ name: 'Velour Bass' })] });
   });
 
   it('stored as a new patch: the preset its entry names goes too, translated', async () => {
