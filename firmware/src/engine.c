@@ -1367,26 +1367,56 @@ static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnecte
 
 /* ------------------------------------------------------------------ patch loading */
 
+/* #1552: the patch's cables into each module and out of it, in cable order: those into module m are cab_in[k] for k from
+ * cab_in0[m] up to cab_in0[m + 1], those out of it the same in cab_out and cab_out0 (eng_load, once its cables are read).
+ * The load's walks over the cables go through these instead of every cable for every module, copy and port (on the FM-1
+ * that took most of a load). In the pool: the RAM region has no room to spare */
+static uint8_t cab_in[ENG_MAX_CABLES], cab_out[ENG_MAX_CABLES], cab_in0[ENG_MAX_MODULES + 1u], cab_out0[ENG_MAX_MODULES + 1u] ENG_POOL;
+typedef char cab_index_fits[ENG_MAX_CABLES <= 255u && ENG_MAX_MODULES + 1u <= 255u ? 1 : -1];   /* (a byte each) */
+static void cab_index(void)
+{
+    uint32_t c, m;
+    for (m = 0; m <= E.nmod; m++)
+        cab_in0[m] = cab_out0[m] = 0;
+    for (c = 0; c < E.ncab; c++) {               /* each module's count, after it */
+        cab_in0[E.to_m[c] + 1u]++;
+        cab_out0[E.from_m[c] + 1u]++;
+    }
+    for (m = 0; m < E.nmod; m++) {               /* each module's first */
+        cab_in0[m + 1u] = (uint8_t)(cab_in0[m + 1u] + cab_in0[m]);
+        cab_out0[m + 1u] = (uint8_t)(cab_out0[m + 1u] + cab_out0[m]);
+    }
+    for (c = 0; c < E.ncab; c++) {               /* each in place (then each module's entry is the next one's first) */
+        cab_in[cab_in0[E.to_m[c]]++] = (uint8_t)c;
+        cab_out[cab_out0[E.from_m[c]]++] = (uint8_t)c;
+    }
+    for (m = E.nmod; m > 0; m--) {
+        cab_in0[m] = cab_in0[m - 1u];
+        cab_out0[m] = cab_out0[m - 1u];
+    }
+    cab_in0[0] = cab_out0[0] = 0;
+}
+
 /* each module after its sources; a cable into a Part (assign, unison, priority: read after the block, group_cables)
  * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder).
  * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
- * main stack per module, #1452): node[d] is the module at depth d, next[d] the cable its search goes on from (cables and
- * modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+ * main stack per module, #1452): node[d] is the module at depth d, next[d] where its search goes on in its cables in
+ * cab_in (cables and modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
 static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
-    uint32_t c, d = 0;
+    uint32_t k, d = 0;
     node[0] = (uint8_t)id;
-    next[0] = 0;
+    next[0] = cab_in0[id];
     st[id] = 1;
     for (;;) {
-        uint32_t m = node[d];
-        for (c = next[d]; c < E.ncab; c++)
-            if (E.to_m[c] == m && E.node[m].type != T_PART && st[E.from_m[c]] == 0)
+        uint32_t m = node[d], end = E.node[m].type == T_PART ? 0u : cab_in0[m + 1u];
+        for (k = next[d]; k < end; k++)
+            if (st[E.from_m[cab_in[k]]] == 0)
                 break;
-        if (c < E.ncab) {                        /* a source not visited yet: it first */
-            next[d++] = (uint8_t)(c + 1u);
-            node[d] = E.from_m[c];
-            next[d] = 0;
+        if (k < end) {                           /* a source not visited yet: it first */
+            next[d++] = (uint8_t)(k + 1u);
+            node[d] = E.from_m[cab_in[k]];
+            next[d] = cab_in0[node[d]];
             st[node[d]] = 1;
             continue;
         }
@@ -1507,10 +1537,10 @@ static uint32_t cab_reads(uint32_t c, uint32_t p, uint32_t s)
  * splits into an input pair (cab_split; feeds.ts outputRead) */
 static int out_read(uint32_t m, uint32_t p)
 {
-    uint32_t c;
-    for (c = 0; c < E.ncab; c++)
-        if (E.from_m[c] == m && (E.from_p[c] == p ||
-            ((int32_t)p == DEF_ROUT(E.node[m].type) && !E.from_p[c] && (ST_NODE(&E.node[E.to_m[c]]) || cab_split(c)))))
+    uint32_t k, c;
+    for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++)   /* (the cables out of m: cab_index) */
+        if (E.from_p[c = cab_out[k]] == p ||
+            ((int32_t)p == DEF_ROUT(E.node[m].type) && !E.from_p[c] && (ST_NODE(&E.node[E.to_m[c]]) || cab_split(c))))
             return 1;
     return 0;
 }
@@ -1538,12 +1568,12 @@ static int cab_scale(uint32_t c, int32_t *g, int32_t *o)
 static uint32_t scl_words(uint32_t m, uint32_t j, uint32_t v)
 {
     const node_t *nd = &E.node[m];
-    uint32_t c, q, n = 0, s = 0;
+    uint32_t k, c, q, n = 0, s = 0;
     int32_t g, o;
     if (!E.nscab || ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j]))
         return 0;
-    for (c = 0; c < E.ncab; c++)
-        if (E.to_m[c] == m && (q = cab_feed(c, j, v) & 0xFFu)) {
+    for (k = cab_in0[m]; k < cab_in0[m + 1u]; k++)   /* (the cables into m: cab_index) */
+        if ((q = cab_feed(c = cab_in[k], j, v) & 0xFFu)) {
             s |= (uint32_t)cab_scale(c, &g, &o);
             for (; q; q &= q - 1u)
                 n++;
@@ -1555,14 +1585,13 @@ static uint32_t scl_words(uint32_t m, uint32_t j, uint32_t v)
 static uint32_t buf_nsrc(uint32_t m, uint32_t j)
 {
     const node_t *nd = &E.node[m];
-    uint32_t c, v, q, n[2] = {0, 0};
+    uint32_t k, v, q, n[2] = {0, 0};
     if ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j])
         return 0;
-    for (c = 0; c < E.ncab; c++)
-        if (E.to_m[c] == m)
-            for (v = 0; v < (ST_NODE(nd) ? 2u : 1u); v++)
-                for (q = cab_feed(c, j, v) & 0xFFu; q; q &= q - 1u)
-                    n[v]++;
+    for (k = cab_in0[m]; k < cab_in0[m + 1u]; k++)   /* (the cables into m: cab_index) */
+        for (v = 0; v < (ST_NODE(nd) ? 2u : 1u); v++)
+            for (q = cab_feed(cab_in[k], j, v) & 0xFFu; q; q &= q - 1u)
+                n[v]++;
     for (v = 0; E.nscab && v < (ST_NODE(nd) ? 2u : 1u); v++)
         if (n[v] < 2u && scl_words(m, j, v))
             n[v] = 2u;
@@ -1573,11 +1602,11 @@ static int32_t buf_end(uint32_t m, uint32_t p, uint32_t s, int32_t d, uint32_t l
 {
     const node_t *f = &E.node[m];
     int32_t end = d;
-    uint32_t c, w, rd;
-    for (c = 0; c < E.ncab; c++) {
-        uint32_t t = E.to_m[c], tp = CAB_TP(c);
+    uint32_t k, w, rd;
+    for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++) {   /* (the cables out of m: cab_index) */
+        uint32_t c = cab_out[k], t = E.to_m[c], tp = CAB_TP(c);
         const node_t *r = &E.node[t];
-        if (E.from_m[c] != m || ((r->disabled_inputs & (1u << tp)) && !r->input_map[tp]) || !(rd = cab_reads(c, p, s)))
+        if (((r->disabled_inputs & (1u << tp)) && !r->input_map[tp]) || !(rd = cab_reads(c, p, s)))
             continue;                                /* (a disabled input reads zeros) */
         if ((int32_t)pos[t] <= d || (f->grp && r->grp != f->grp) || buf_late(r))
             return BUF_FOREVER;
@@ -3334,6 +3363,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.grp[E.node[tm].grp].mode = tm;
         }
     }
+    cab_index();
     E.nscab = 0;
     E.scab = E.sclw = 0;
     if (p[1] >= ENG_SIDES) {                     /* the side section (#1141; eng_cables_to checked it): each cable's side in
@@ -3799,12 +3829,6 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t sw = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
-        uint32_t c0 = ncab, c1 = 0;                  /* (#1552: the cables into module i lie in c0..c1 - 1) */
-        for (c = 0; c < ncab; c++)
-            if (E.to_m[c] == i) {
-                c0 = c0 < c ? c0 : c;
-                c1 = c + 1u;
-            }
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->sum0 = E.nsum;
@@ -3816,11 +3840,11 @@ int eng_load(const uint8_t *p, uint32_t len)
                     it->in[j] = zero_buf;
                     continue;
                 }
-                for (c = c0; c < c1; c++) {
+                for (v = cab_in0[i]; v < cab_in0[i + 1u]; v++) {   /* (the cables into module i: cab_index) */
                     uint32_t x, q;
                     int32_t g = ENG_ONE, o = 0;
                     int sc;
-                    if (E.to_m[c] != i || !((x = cab_feed(c, j, k)) & 0xFFu))
+                    if (!((x = cab_feed(c = cab_in[v], j, k)) & 0xFFu))
                         continue;                        /* (no source of this copy's input j through it) */
                     sc = w && cab_scale(c, &g, &o);
                     if (j != CAB_TP(c))
@@ -14731,15 +14755,17 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
 {
     const node_t *nd = &E.node[m];
     const uint8_t *pos = a->b->pos;
-    uint32_t c, o, w;
-    for (c = 0; c < E.ncab; c++) {
-        uint32_t f = E.from_m[c], t = E.to_m[c];
-        if (f == t)
-            continue;
-        if (t == m && pos[f] < pos[m])
-            sch_copies(a, c, v);
-        else if (f == m && pos[t] < pos[m])
-            sch_readers(a, c, v);
+    uint32_t i = cab_in0[m], ie = cab_in0[m + 1u], u = cab_out0[m], ue = cab_out0[m + 1u], o, w;
+    while (i < ie || u < ue) {                   /* the cables into m and out of it (cab_index), in cable order */
+        if (u >= ue || (i < ie && cab_in[i] < cab_out[u])) {
+            uint32_t c = cab_in[i++];
+            if (pos[E.from_m[c]] < pos[m])
+                sch_copies(a, c, v);
+        } else {
+            uint32_t c = cab_out[u++];
+            if (pos[E.to_m[c]] < pos[m])
+                sch_readers(a, c, v);
+        }
     }
     if (v && nd->fxrun)
         sch_dep(a, nd->inst0);
