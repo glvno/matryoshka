@@ -33,8 +33,8 @@ ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq"
 # FAST_TEXT, instruction for instruction, with the build before -Oz (CI runs 47048709739, 47050097021, 47054924637:
 # eng_render and eng_lane_run then called fm1_cpu1_wait, eng_records_end eng_rec_ok).
 # KEEP_CALLERS: its callers stay at -Os ('alwaysinline' on fm1_cpu1_wait stops eng_render inlining eng_lane_wait, run
-# 47057933269); ALWAYS_INLINE: its calls from the interrupts' and FAST_TEXT's reach are marked 'alwaysinline' (its
-# callers are big: kept at -Os they cost 1.3 KB, run 47056571251; the whole function 'alwaysinline' 1.9 KB, 47059074308)
+# 47057933269); ALWAYS_INLINE: its calls from the interrupts' reach and from FAST_TEXT's functions themselves are marked
+# 'alwaysinline' (callers kept at -Os cost 1.3 KB, run 47056571251; inlined in all of FAST_TEXT's reach 1.9 KB, 47060474678)
 KEEP_CALLERS = ("fm1_cpu1_wait",)
 ALWAYS_INLINE = ("eng_rec_ok",)
 IR_CALL = re.compile(r"\bcall [^\n@]*@(" + "|".join(ALWAYS_INLINE) + r")\(")
@@ -108,8 +108,8 @@ def main(src, dst, *keep_out):
             local.append(name)
         return head + " optsize minsize" + m.group(3)
     out = IR_DEF.sub(mark, ir)
-    keep = speed | timing
-    out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in keep else m.group(0), out)
+    hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
+    out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in hot else m.group(0), out)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
