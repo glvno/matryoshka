@@ -91,8 +91,9 @@ static void splash_image(splash_dec_t *d, const uint8_t *h)
     d->off = d->end;
 }
 
-/* the factory region's logo and wordmark: 1 drawn, 0 none there (or a version this firmware does not draw) */
-static int splash_logo(void)
+/* the factory region's logo and wordmark: 1 drawn, 0 none there (or a version this firmware does not draw). Not inlined:
+ * the decoder's 1.3 KB is on the stack only while it draws, not in fm1_main's frame under the main loop (#1452) */
+static __attribute__((noinline)) int splash_logo(void)
 {
     splash_dec_t d;
     uint8_t h[SPLASH_HEAD];
