@@ -3832,14 +3832,18 @@ async function main() {
           const across = await emu.windows(10, 5);
           await emu.elapse(150);
           const after = await emu.windows(6, 5);
-          const around = Math.max(max(before), max(after)), detail = `before ${max(before)}, across ${across.map((x) => x[1]).join(' ')}, after ${max(after)}`;
+          // (around: the new preset settles where the last window across ends; Silver Box's next preset swells there and then
+          // decays, so `after`, 150 ms on, is no measure of a click)
+          const around = Math.max(max(before), max(after), across[across.length - 1][1]), detail = `before ${max(before)}, across ${across.map((x) => x[1]).join(' ')}, after ${max(after)}`;
           if (i === want.stepped) {
-            await check('preset smooth: a stepped row\'s change dips the sound under half of what is around it', min(across) * 2 < Math.min(max(before), max(after)), detail);
-            await check('preset smooth: and no window is louder than the sound before and after it (no click)', max(across) <= around * 1.25 + 64, detail);
+            // (against the sound before it: its Chorus and Delay drawer keep ringing through the dip, D-1695, so it reaches about
+            // half of it in 5 ms windows; without the dip, the lowest window stays above 0.7 of it)
+            await check('preset smooth: a stepped row\'s change dips the sound under 0.6 of the sound before it', min(across) < 0.6 * max(before), detail);
+            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
           }
           if (i === want.glide) {
             await check('preset smooth: only continuous rows changed: no dip, the sound glides', min(across) >= 0.6 * Math.min(min(before), min(after)), detail);
-            await check('preset smooth: and no window is louder than the sound before and after it (no click)', max(across) <= around * 1.25 + 64, detail);
+            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
           }
         }
       } finally {
