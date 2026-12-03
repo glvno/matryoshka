@@ -13759,11 +13759,12 @@ static void spk_set(speak_t *s, uint32_t j, float a, float b)
     s->b[j] = b;
     s->hold &= ~(1u << j);
 }
-static void spk_formants(speak_t *s, const float *f, const float *g)
+/* the formants to rows f and g of the int16 tables (octaves x SPK_OCT_Q, a power of two: the floats speak.ts has) */
+static void spk_formants(speak_t *s, const int16_t *f, const int16_t *g)
 {
     uint32_t j;
     for (j = 0; j < 3u; j++)
-        spk_set(s, j, f[j], g[j]);
+        spk_set(s, j, (float)f[j] * (1.0f / SPK_OCT_Q), (float)g[j] * (1.0f / SPK_OCT_Q));
 }
 static void spk_levels(speak_t *s, float av, float ah, float af, float ab, float an)
 {
@@ -13778,10 +13779,12 @@ static ENG_SMALL int spk_plan(speak_t *s, float k, float inton)
 {
     int i = spk_at(s, s->pos), n = spk_at(s, s->pos + 1u);
     uint32_t sub = s->sub, stressed = (s->data[s->pos] & SPK_STRESS) != 0u;
-    const float *lv;
+    float lv[5];
+    uint32_t j;
     if (i < 0)
         return 0;
-    lv = SPK_LV[i];
+    for (j = 0; j < 5u; j++)
+        lv[j] = (float)SPK_LV[i][j] / 100.0f;   /* (percent: the division gives the float nearest av ah af ab an, as before) */
     s->tf = spk_len(SPK_MS_TF, k);
     s->tp = spk_len(SPK_MS_TP, k);
     s->ta = spk_len(SPK_MS_TA, k);
@@ -13789,7 +13792,6 @@ static ENG_SMALL int spk_plan(speak_t *s, float k, float inton)
     switch (SPK_KIND[i]) {
     case SPK_K_VOWEL: case SPK_K_DIPHTHONG: {
         int last = 1;   /* (no vowel after it before a sentence end or the phrase's end) */
-        uint32_t j;
         float accent = stressed ? inton : 0.0f;
         if (sub)
             return 0;
