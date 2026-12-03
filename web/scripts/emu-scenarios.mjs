@@ -930,7 +930,13 @@ async function main() {
       }
       return { v: Math.round(lo * 32768), ms: Math.round((k * 1000) / rate - (t1 - t0)) };
     };
-    return { peak, low: (a, b) => lowest(a, b).v, lowAt: (a, b) => lowest(a, b).ms };
+    // jump(a, b): the largest step from one sample to the next, either side: what a click is (a level's swell is not)
+    const jump = (a, b) => {
+      let j = 0;
+      for (let i = Math.max(1, at(a)); i < at(b); i++) j = Math.max(j, Math.abs(l[i] - l[i - 1]), Math.abs(r[i] - r[i - 1]));
+      return Math.round(j * 32768);
+    };
+    return { peak, low: (a, b) => lowest(a, b).v, lowAt: (a, b) => lowest(a, b).ms, jump };
   }
   /** a patch opened in the editor and on the FM-1 (synced), the FM-1 on its device page */
   async function openSynced(name, opener = open) {
@@ -3858,19 +3864,21 @@ async function main() {
           // 30 ms before the turn, 50 across it, 150 on, 30 after
           const h = await heardAround(`preset-smooth-${i}`, 30, 230, () => emu.turn(ENC.preset, 1));
           const before = h.peak(-30, 0), after = h.peak(200, 230), low = h.low(0, 50), high = h.peak(0, 50);
-          // (around: the new preset settles where the window across ends, its last 10 ms (a period of the note and more: a
-          // shorter window can miss its peak); Silver Box's next preset swells there and then decays, so `after`, 150 ms on,
-          // is no measure of a click)
-          const steady = h.low(-30, 0), around = Math.max(before, after, h.peak(40, 50)), detail = `before ${before} (lowest ${steady}), across ${low} (at ${h.lowAt(0, 50)} ms)..${high}, after ${after} (lowest ${h.low(200, 230)})`;
+          // (a click is a step from one sample to the next, not a level: the new preset's own swell, up to 1.25 times its
+          // settled level, is not one. Against the same measure in the settled sound before the turn and after it, 50 to 80 ms
+          // and 200 to 230 ms on, the glide's 29 ms and the dip's 23 over by then. A load across the glide and the dip steps
+          // up to 2.8 times the settled sound's; the stepped turn without them, 6.4 times)
+          const steady = h.low(-30, 0), settled = Math.max(h.jump(-30, 0), h.jump(50, 80), h.jump(200, 230)), step = h.jump(0, 50);
+          const detail = `before ${before} (lowest ${steady}), across ${low} (at ${h.lowAt(0, 50)} ms)..${high}, after ${after} (lowest ${h.low(200, 230)}); largest sample step across ${step}, settled ${settled}`;
           if (i === want.stepped) {
             // (against the sound before it, its lowest window: its Chorus and Delay drawer keep ringing through the dip,
             // D-1695, so it reaches a fifth to two fifths of it; without the dip, the lowest window stays above 0.9 of it)
             await check('preset smooth: a stepped row\'s change dips the sound under 0.6 of the sound before it', low < 0.6 * steady, detail);
-            await check('preset smooth: and no window is louder than the sound around it (no click)', high <= around * 1.25 + 64, detail);
+            await check('preset smooth: and no sample step is 4 times the settled sound\'s (no click)', step <= settled * 4 + 64, detail);
           }
           if (i === want.glide) {
             await check('preset smooth: only continuous rows changed: no dip, the sound glides', low >= 0.6 * Math.min(h.low(-30, 0), h.low(200, 230)), detail);
-            await check('preset smooth: and no window is louder than the sound around it (no click)', high <= around * 1.25 + 64, detail);
+            await check('preset smooth: and no sample step is 4 times the settled sound\'s (no click)', step <= settled * 4 + 64, detail);
           }
         }
       } finally {
