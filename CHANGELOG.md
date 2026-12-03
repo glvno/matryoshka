@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Firmware 1.35: the 808 Kit's and 909 Kit's old factory patterns are no longer in the firmware** ([D-1701](docs/ledger/patch-format.md#D-1701), amending [D-1033](docs/ledger/patch-format.md#D-1033)). Firmware 1.26 to 1.34 copied them into your pattern store the first time it booted, so a slot it ever booted keeps every pattern. Only a slot saved by 1.25 or older that never booted on 1.26 to 1.34 still links them: it loads, but those patterns are empty, and their tracks play pattern 1. This frees 2.8 KB of the firmware for the drawer rebuild.
+- **The FM-1's boot logo now comes with the factory sounds, which frees firmware space for 1.35's effect store** ([D-1465](docs/ledger/device-ui.md#D-1465), amending [D-206](docs/ledger/device-ui.md#D-206)). The logo and wordmark on the loading screen look exactly as before, but they are stored, losslessly compressed to 2,416 bytes, at the end of the factory sounds you install from the editor, not in the firmware. An FM-1 without those factory sounds, or with ones installed before 1.35, shows MATRYOSHKA in letters in their place, and so does safe mode after a boot that failed. Firmware 1.34 ignores the logo, so the new factory sounds still install and play on it.
 
 ## 1.34.0 — 2026-12-03
 
