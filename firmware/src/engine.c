@@ -14699,6 +14699,7 @@ typedef struct {                        /* (sched_build's, on the main loop's st
     uint8_t *at;                        /* [SCH_KIX + SCH_KMAX] its place in its lane */
     uint8_t *pos;                       /* [ENG_MAX_MODULES] a module's place in E.order */
     uint8_t km[SCH_KMAX], kl[SCH_KMAX], nk;   /* the kernels: their Reverb, their lane; how many */
+    uint8_t st[ENG_MAX_TRACKS], nst;     /* the Steps modules, in module order; how many (#1552: sch_deps) */
     const uint16_t *wl, *wat, *wn;      /* each copy's waits as sch_deps finds them (wl from wat[ix], wn[ix] of them), recorded
                                          * once in the arena's free bytes; wl 0: no room, found again each time */
 } sch_build_t;
@@ -14755,7 +14756,7 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
 {
     const node_t *nd = &E.node[m];
     const uint8_t *pos = a->b->pos;
-    uint32_t i = cab_in0[m], ie = cab_in0[m + 1u], u = cab_out0[m], ue = cab_out0[m + 1u], o, w;
+    uint32_t i = cab_in0[m], ie = cab_in0[m + 1u], u = cab_out0[m], ue = cab_out0[m + 1u], o, w, k;
     while (i < ie || u < ue) {                   /* the cables into m and out of it (cab_index), in cable order */
         if (u >= ue || (i < ie && cab_in[i] < cab_out[u])) {
             uint32_t c = cab_in[i++];
@@ -14769,10 +14770,16 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
     }
     if (v && nd->fxrun)
         sch_dep(a, nd->inst0);
-    for (o = 0; o < E.nmod; o++)
-        if (pos[o] < pos[m] && (nd->type == T_STEPS || E.node[o].type == T_STEPS))
-            for (w = 0; w < E.node[o].ninst; w++)
-                sch_dep(a, E.node[o].inst0 + w);
+    if (nd->type == T_STEPS) {
+        for (o = 0; o < E.nmod; o++)
+            if (pos[o] < pos[m])
+                for (w = 0; w < E.node[o].ninst; w++)
+                    sch_dep(a, E.node[o].inst0 + w);
+    } else
+        for (k = 0; k < a->b->nst; k++)
+            if (pos[o = a->b->st[k]] < pos[m])
+                for (w = 0; w < E.node[o].ninst; w++)
+                    sch_dep(a, E.node[o].inst0 + w);
     for (w = 0; w < a->b->nk; w++)               /* a Reverb waits for its kernel (D-1103) */
         if (a->b->km[w] == m)
             sch_dep(a, SCH_KIX + w);
@@ -14882,6 +14889,9 @@ static void sched_build(load_scratch_t *s)
     for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk < ENG_MAX_INST + 1u; k++)
         if (E.node[E.order[k]].type == T_REVERB)
             b.km[b.nk++] = (uint8_t)E.order[k];
+    for (k = b.nst = 0; k < E.nmod; k++)
+        if (E.node[k].type == T_STEPS)
+            b.st[b.nst++] = (uint8_t)k;
     b.wl = 0;
     {   /* each copy's waits, recorded once for every pass below, in the arena's free bytes (given back at the end: the
          * buffers and the lines are placed after this) */
