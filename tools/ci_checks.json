@@ -139,12 +139,13 @@
     "fm1-save": ["sh", "tools/fm1_save_test.sh"],
     "factory": ["sh", "tools/factory_test.sh"],
     "splash": ["sh", "tools/splash_test.sh"],
+    "factory-downgrade": ["sh", "tools/factory_downgrade_test.sh"],
     "font-area": ["sh", "tools/font_area_test.sh"],
     "floor": ["sh", "tools/floor_test.sh"],
     "dx7": ["sh", "tools/dx7_test.sh"],
     "worktree-gc": ["python3", "tools/worktree_gc_test.py"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "splash", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "fm1-save", "dx7"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "factory-downgrade", "splash", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "fm1-save", "dx7"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
