@@ -2570,6 +2570,12 @@ static void pat_shift(uint32_t t, uint32_t p, uint32_t d)
 
 static int aot_buffer_guard(const uint8_t *p, uint32_t len);
 static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines);   /* aot.c (#808) */
+/* eng_load's phases (#1552), timed on the device: a timestamp at its start and after each phase (modular.c ENG_LMARK,
+ * DIAG page 203, tools/m1_link.py loadtime). Compiled out unless ENG_LMARK is defined. */
+enum { LM_START, LM_RECORDS, LM_SECTIONS, LM_COPIES, LM_ORDER, LM_SCHED, LM_PLACE, LM_SUMS, LM_LINES, LM_TAIL, LM_AOT, LM_N };
+#ifndef ENG_LMARK
+#define ENG_LMARK(k) ((void)0)
+#endif
 /* eng_load's scratch on the main loop's stack (#1452): one area its phases take in turn, as none needs another's lists */
 typedef union {
     struct {                                     /* reading the records: each module's poly group, the parameters its
@@ -3008,6 +3014,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                                                   * holds (member and held until the morph set, st until the order) */
     uint32_t *const line_sz = s.ln.sz, *const line_off = s.ln.off;   /* the lines: their bytes and places (after sched_build) */
     uint8_t *const line_reg = s.ln.reg;
+    ENG_LMARK(LM_START);
     E.loaded = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
@@ -3259,6 +3266,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.nharm++;
         }
     }
+    ENG_LMARK(LM_RECORDS);
     for (i = 1; i <= E.ngrp; i++)                /* a group's note source must be an arpeggiator, a Steps module or a Harmonizer of the patch */
         if (E.grp[i].src && (E.grp[i].src > E.nmod || (E.node[E.grp[i].src - 1u].type != T_ARP && E.node[E.grp[i].src - 1u].type != T_STEPS
                                                        && E.node[E.grp[i].src - 1u].type != T_HARM)))
@@ -3701,6 +3709,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.node[mod].ranged[pin] |= 1u << par;
         }
     }
+    ENG_LMARK(LM_SECTIONS);
     /* the instances (their copies were taken with their records): state and effective values; and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
     for (i = 0; i < E.nmod; i++) {
@@ -3722,6 +3731,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             init_state(nd, it, i, k);
         }
     }
+    ENG_LMARK(LM_COPIES);
     {                                             /* the order and the Output modules' bytes, from the arena's top */
         uint32_t nout = 0, bytes;
         for (i = 0; i < E.nmod; i++)
@@ -3755,9 +3765,11 @@ int eng_load(const uint8_t *p, uint32_t len)
         ar_hi += 4u * w;
         E.sclw = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
     }
+    ENG_LMARK(LM_ORDER);
     /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
      * (which the editor's budget counts) */
     sched_build(&s);
+    ENG_LMARK(LM_SCHED);
     nl = 0;
     for (i = 0; i < E.nmod; i++) {
         uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
@@ -3778,6 +3790,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             sched_off();
         }
     }
+    ENG_LMARK(LM_PLACE);
     /* inputs of every instance: none -> zeros, one source -> that buffer itself, several -> a summing buffer. What each
      * copy reads: cab_feed (feeds.ts; engine.ts wire): its own part of an output of its group, the one buffer of a module
      * that runs once, every part (summed) of another group's output, a stereo source's side or both halves (#1141). An
@@ -3842,6 +3855,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             it->nsum = (uint8_t)(E.nsum - it->sum0);
         }
     }
+    ENG_LMARK(LM_SUMS);
     /* the lines of the line-type modules, last: into what the arena has left and line_low (line_place) */
     if (line_place(line_sz, nl, line_reg, line_off))
         return -4;
@@ -3881,6 +3895,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             }
         }
     }
+    ENG_LMARK(LM_LINES);
     E.nout = 0;
     for (i = 0; i < E.norder; i++)
         if (E.node[E.order[i]].type == T_OUTPUT)
@@ -3894,10 +3909,12 @@ int eng_load(const uint8_t *p, uint32_t len)
     tempo_own = E.main != NO_MAIN ? E.node[E.main].par[FM1_P_TEMPO] : (int32_t)(TEMPO_DEFAULT << 16);
     if (tempo_glo)                               /* the global tempo (D-907): the patch plays at it, its own value kept */
         tempo_apply();
+    ENG_LMARK(LM_TAIL);
     for (k = 0, c = 0; k < nl; k++)              /* (#808: the compiled assemblies' state goes after the lines) */
         if (line_reg[k])
             c += line_sz[k];
     aot_bind(p, len, c);
+    ENG_LMARK(LM_AOT);
     return 0;
 }
 
