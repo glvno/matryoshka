@@ -1371,7 +1371,8 @@ static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnecte
  * cab_in0[m] up to cab_in0[m + 1], those out of it the same in cab_out and cab_out0 (eng_load, once its cables are read).
  * The load's walks over the cables go through these instead of every cable for every module, copy and port (on the FM-1
  * that took most of a load). In the pool: the RAM region has no room to spare */
-static uint8_t cab_in[ENG_MAX_CABLES], cab_out[ENG_MAX_CABLES], cab_in0[ENG_MAX_MODULES + 1u], cab_out0[ENG_MAX_MODULES + 1u] ENG_POOL;
+static uint8_t cab_in[ENG_MAX_CABLES] ENG_POOL, cab_out[ENG_MAX_CABLES] ENG_POOL;   /* (the attribute is each declarator's) */
+static uint8_t cab_in0[ENG_MAX_MODULES + 1u] ENG_POOL, cab_out0[ENG_MAX_MODULES + 1u] ENG_POOL;
 typedef char cab_index_fits[ENG_MAX_CABLES <= 255u && ENG_MAX_MODULES + 1u <= 255u ? 1 : -1];   /* (a byte each) */
 static void cab_index(void)
 {
