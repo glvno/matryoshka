@@ -697,3 +697,23 @@ static int ps_name_of(uint32_t i, char *name)
     name[PS_NAME] = 0;
     return 0;
 }
+
+/* every stored-pattern id a live record's PATTERN or SONG section names, to each (once per mention; patlink.c pl_gc and
+ * PAT_DEL keep them, D-1677). Reads every v2 record (ps_vbuf: the record read last changes) */
+static void ps_pointer_ids(void (*each)(uint32_t id, void *ctx), void *ctx)
+{
+    ps_hdr_t h;
+    const int32_t *s;
+    uint32_t i, w, k;
+    ps_ensure();
+    for (i = 0; i < PS_SLOTS; i++) {
+        if (ps_state[i] != PS_LIVE || ps_check(i, &h, 0) || h.magic != PS_MAGIC2 || ps_check(i, &h, 1))
+            continue;
+        if ((s = ps_section(PS_SEC_PATTERN, &w)) && w >= 1u && ((uint32_t)s[0] & 0xFFFFu))
+            each((uint32_t)s[0] & 0xFFFFu, ctx);
+        if ((s = ps_section(PS_SEC_SONG, &w)) != 0)
+            for (k = 1; k < w; k++)
+                if ((uint32_t)s[k] >> 16)
+                    each((uint32_t)s[k] >> 16, ctx);
+    }
+}
