@@ -34,7 +34,7 @@ import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
 import { keysDrumRows, keysHarm, SandboxKeys } from './sandbox-keys';
 import { LinkedHarmKeys } from './linked-harm-keys';
-import { Editor, NOTHING_TO_MOVE, ZOOM_MAX, ZOOM_MIN, type OpenHow } from './editor';
+import { Editor, NOTHING_TO_MOVE, ZOOM_MAX, ZOOM_MIN, type OpenHow, type PresetGlide } from './editor';
 import { navKey, WHEEL_SETTINGS, type NavKey, type WheelSetting } from './canvas-nav';
 import { CANDIDATE_LIMIT, originText, paletteName, snapshotKey, type CandidateSet, type Snapshot, type SnapshotKey } from './snapshots';
 import { ScopeScreens } from './scope-view';
@@ -318,6 +318,35 @@ function structureChanged(): void {
   if (bin && onEditorPatch && !uploadGate.needs(bin)) return;
   uploadGate.forget();   // (until the upload: the FM-1 holds the old bytes)
   queueUpload();
+}
+/** a preset's load under Live (#1545): when the FM-1 holds the patch as it was before and the load changed only rows and
+ *  the preset's name, its rows go as one PRESET_LIVE, so the FM-1 glides them (D-1695) instead of loading the patch again.
+ *  False: the load goes as a structural change */
+function presetLive(p: Patch, g: PresetGlide): boolean {
+  if (!onEditorPatch || !device.presetSmooth || !indexedLiveReady()) return false;
+  let held: Uint8Array, now: Uint8Array;
+  try { held = device.encodeFor(g.before); now = device.encodeFor(p); } catch { return false; }
+  if (uploadGate.needs(held)) return false;   // (the FM-1 does not hold the patch as it was)
+  const test: Patch = { ...structuredClone(g.before), assemblies: structuredClone(p.assemblies) };
+  const rows: [number, string, number][] = [];
+  for (const m of p.modules) {
+    const o = test.modules.find((x) => x.id === m.id);
+    if (!o || o.type !== m.type) return false;
+    for (const pd of DEFS[m.type].params) {
+      const v = m.params[pd.name] ?? pd.default;
+      if ((o.params[pd.name] ?? pd.default) === v) continue;
+      if (m.type === ALLOC || pd.fixed) return false;   // (the groups or a line's size change: the patch again)
+      rows.push([m.id, pd.name, v]);
+      o.params[pd.name] = v;
+    }
+  }
+  let same: Uint8Array;
+  try { same = device.encodeFor(test); } catch { return false; }
+  if (same.length !== now.length || same.some((b, i) => b !== now[i])) return false;   // (more than rows changed)
+  const at = binaryPage(p, `a${g.asm}`, 0);
+  if (!at || !device.presetLive(p, at[0], rows, g.name)) return false;
+  liveEdited();
+  return true;
 }
 const devStatus = (s: string): void => {
   $('dev-status').textContent = s;
@@ -1136,12 +1165,12 @@ const editor = new Editor($('canvas'), firstPatch, {
     capabilityInspector?.sync();
     $<HTMLInputElement>('patch-name').value = p.name;
     syncSides();
-    host.setPatch(p, glide);
+    host.setPatch(p, glide?.members);
     queueSave(p);
     showBudget();
     patternsPane?.refresh();
     if (fromDevice) uploadGate.changedThere();   // (from the FM-1: P-locks set there, #524; it has them, its bytes are not known)
-    else if (live()) structureChanged();
+    else if (live() && !(glide && presetLive(p, glide))) structureChanged();
     if (!fromEmu) queueEmu();
     showLearned();
     showPads();   // (the open kit names the rows)
