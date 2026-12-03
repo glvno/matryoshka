@@ -27,11 +27,11 @@ LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "m
 TIMING_ROOTS = ("fm1_timer5_irq", "fm1_timer2_irq")
 # named by the assembly (crt0.S, hal/*.S): external, or the compiler would drop them
 ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main")
-# static functions on the audio path that the main loop calls too, and that every main-loop caller inlines at -Os: their
-# callers stay at -Os (see main). Found by comparing every function reachable from the three interrupts, instruction for
-# instruction, with the build before -Oz (CI runs 47048709739 and 47050097021: eng_render and eng_lane_run then called
-# fm1_cpu1_wait out of line)
-SHARED_STATIC = ("fm1_cpu1_wait",)
+# static functions on the audio path or in FAST_TEXT's reach that the main loop calls too, and that every main-loop caller
+# inlines at -Os: their callers stay at -Os (see main). Found by comparing every function reachable from the three
+# interrupts and from FAST_TEXT, instruction for instruction, with the build before -Oz (CI runs 47048709739, 47050097021
+# and 47054924637: eng_render and eng_lane_run then called fm1_cpu1_wait out of line, eng_records_end eng_rec_ok)
+SHARED_STATIC = ("fm1_cpu1_wait", "eng_rec_ok")
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
