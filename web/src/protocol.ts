@@ -120,6 +120,11 @@
 //                                                    or out of order, 4 flash, 6 no store, 7 full); 2 DEL structure u32,
 //                                                    force u8: ACK (seq 2: 0 ok, 8 none, 9 a preset names it); 3 GET
 //                                                    structure u32, offset u16: EFFECT op 3
+//   0C PRESET_LOAD  device u8, key u32, name 16 bytes   the editor's Live pick of a stored preset (INFO byte 26 bit 1, D-1698):
+//                                                    device (its index in the binary's device list) loads it as its PRESET
+//                                                    turn does; ACK (0 its drawer rebuild waits for the switch, DRAWER_NOW
+//                                                    follows; 8 not in the device's list; 3 loaded without a rebuild or
+//                                                    not at all; 1 short)
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test
@@ -879,6 +884,12 @@ export function presetPut2Frames(structure: string, name: string, words: readonl
     frame(PRESET_PUT2, [...presetKey(structure, name), k, count, ...u16le(total), ...bytes.slice(k * PRESET2_CHUNK, (k + 1) * PRESET2_CHUNK)]));
 }
 export const presetGet2Frame = (structure: string, name: string, k: number): Uint8Array => frame(PRESET_GET2, [...presetKey(structure, name), k & 0xff]);
+/** the editor's Live pick of the stored preset keyed `key` named `name` into device `device` (its index in the binary's
+ *  device list), loaded there as its PRESET turn loads it (1.35, FEATURE26_DRAWER_REBUILD, D-1698; firmware/src/proto.c
+ *  C_PRESET_LOAD): ACK (seq 0) 0 the drawer rebuild waits for its switch (DRAWER_NOW follows), 8 not in the device's
+ *  list, 3 loaded without a rebuild or not at all */
+export const PRESET_LOAD = 0x0c;
+export const presetLoadFrame = (device: number, key: string, name: string): Uint8Array => frame(PRESET_LOAD, [device & 0xff, ...presetKey(key, name)]);
 /** one PRESET_DATA2: chunk k of `count`, the record's payload bytes in all (null: the FM-1 has none of that name) and this
  *  chunk's bytes */
 export interface PresetData2 { structure: string; name: string; k: number; count: number; total: number | null; bytes: number[] }

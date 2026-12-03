@@ -66,6 +66,16 @@ static void m1_preset_live(uint32_t dev, int begin, const char *name)
     snprintf(live_name, sizeof live_name, "%s", name);
     if (begin) live_begins++; else live_ends++;
 }
+static uint32_t pload_calls, pload_dev, pload_key, pload_rc;
+static char pload_name[17];
+static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name)
+{
+    pload_calls++;
+    pload_dev = dev;
+    pload_key = key;
+    snprintf(pload_name, sizeof pload_name, "%s", name);
+    return pload_rc;
+}
 static int transport_calls;
 static void m1_transport(int run) { (void)run; transport_calls++; }
 static uint32_t focus_calls, focus_dev, focus_page;
@@ -1518,6 +1528,27 @@ int main(int argc, char **argv)
         n = 4u + m1_pack7(b, 1u, q + 4);
         CHECK(m1_handle(q, n) == 1);
         CHECK(live_begins == 1u && live_ends == 1u && nreplies == 0);
+    }
+    /* PRESET_LOAD (feature bit 41, D-1698): device, key u32 LE, name[16] reach the hook; ACK(PRESET_LOAD, 0) carries its
+     * status as it is; a frame short of the name is refused (S_RANGE) before the hook */
+    {
+        uint8_t pl[21] = {2, 0x78, 0x56, 0x34, 0x12, 'Z', 'Z', ' ', 'D', 'R', 'A', 'W', 'E', 'R'}, p[8];
+        uint32_t n;
+        nreplies = 0;
+        pload_rc = S_OK;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl) == 1 && pload_calls == 1u && pload_dev == 2u && pload_key == 0x12345678u
+              && strcmp(pload_name, "ZZ DRAWER") == 0);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && replies[0][4] == R_ACK && n == 4u && p[0] == C_PRESET_LOAD && p[1] == 0u && p[2] == S_OK);
+        pload_rc = S_MISSING;
+        nreplies = 0;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl) == 1 && pload_calls == 2u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_PRESET_LOAD && p[2] == S_MISSING);
+        nreplies = 0;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl - 1u) == 1 && pload_calls == 2u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_PRESET_LOAD && p[2] == S_RANGE);
     }
     /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and MENU > MIDI OUT in flag bit 2 */
     {
