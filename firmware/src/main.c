@@ -1041,6 +1041,154 @@ static int preset_load(uint32_t n)
 #include "live.c"                                   /* the editor's Live: PRESET and program change wait (#185); sandbox mode */
 #include "palette.c"                                /* the palette (#1196): switch at the bar line, save to a position */
 
+/* ---- the FX drawer rebuild's switch (Q1b, #1544, drawer.c): bank_buf holds the rebuilt patch with the preset's values;
+ * it becomes the running patch as a palette switch does (pal_fade.h: 10 ms out ending on the bar line while the transport
+ * runs, at once (5 ms) while it is stopped, 2.9 ms in), but in place: m1_cur takes it as an edit (the slot, the label and
+ * the page focus stay, m1_edited), its links' patterns again from the store, then drw_commit names the device's preset */
+static uint8_t drw_wait;                            /* a rebuilt patch waits in bank_buf for its switch */
+static uint32_t drw_len;
+static uint8_t *drw_buf(uint32_t *cap)
+{
+    pal_cancel();                                   /* (a palette switch waiting in bank_buf is called off) */
+    drw_wait = 0;
+    *cap = M1_PATCH_MAX;
+    return bank_buf;
+}
+static void drw_switch(uint32_t len)
+{
+    int32_t bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
+    drw_len = len;
+    drw_wait = 1;
+    if (eng_run || pal_fade_st)
+        pal_fade_arm(bar);                          /* (armed already: the earlier bar line stays) */
+}
+/* the main loop, beside pal_switch_poll: the engine stopped on the bar (or at once): the rebuilt patch loads */
+static void drw_poll(void)
+{
+    uint64_t priv = pl_priv;
+    int rc, faded;
+    if (!drw_wait)
+        return;
+    if (pal_next != PAL_NONE) {                     /* (a palette switch asked for since: it has bank_buf) */
+        drw_wait = 0;
+        return;
+    }
+    if (!pal_fade_stopped() && (eng_run || pal_fade_st))
+        return;
+    drw_wait = 0;
+    faded = pal_fade_stopped();
+    rc = m1_engine_load(bank_buf, drw_len);
+    if (rc)
+        (void)m1_engine_load(m1_cur, m1_cur_len);   /* (never: the old patch plays on) */
+    if (faded)
+        pal_fade_resume();
+    else
+        eng_resume();
+    if (rc) {
+        ui_msg(MSG_DRAWER_KEPT, 1500);
+        return;
+    }
+    memcpy(m1_cur, bank_buf, drw_len);
+    m1_cur_len = drw_len;
+    m1_pat_load();                                  /* (the engine loaded the binary again: its linked patterns from the store) */
+    pl_priv = priv;
+    m1_edited = 1;
+    drw_commit();
+    ui_full = 1;
+}
+
+/* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (fx_builtin.h), then the effect store's (patstore.c EFX1) */
+static uint32_t fx_put_got;                         /* EFFECTS PUT: the bytes gathered in m1_up so far */
+static uint32_t m1_fx_count(void)
+{
+    uint32_t n = FX_BUILTIN_N, s;
+    pt_hdr_t h;
+    while (!pt_fx_at(n - FX_BUILTIN_N, &s, &h))
+        n++;
+    return n;
+}
+static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
+{
+    uint32_t s, i, id = 0, len, end = 0;
+    const char *name;
+    pt_hdr_t h;
+    if (k < FX_BUILTIN_N) {
+        s = FX_BUILTIN[k].structure;
+        len = FX_BUILTIN[k].len;
+        name = FX_BUILTIN[k].name;
+    } else if (!pt_fx_at(k - FX_BUILTIN_N, &s, &h)) {
+        id = h.id;
+        len = h.len;
+        name = h.name;
+    } else
+        return 0;
+    out[0] = (uint8_t)s, out[1] = (uint8_t)(s >> 8), out[2] = (uint8_t)(s >> 16), out[3] = (uint8_t)(s >> 24);
+    out[4] = (uint8_t)id, out[5] = (uint8_t)(id >> 8), out[6] = (uint8_t)len, out[7] = (uint8_t)(len >> 8);
+    out[8] = k < FX_BUILTIN_N ? 1u : 2u;
+    for (i = 0; i < 16u; i++) {                    /* (a stored name fills all 16: no terminator) */
+        end |= !name[i];
+        out[9u + i] = end ? 0u : (uint8_t)name[i];
+    }
+    return 25u;
+}
+static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    drw_def_t f;
+    char name[17];
+    uint32_t i, id;
+    int rc;
+    if (!pt_on)
+        return S_NONE;
+    if (off != (off ? fx_put_got : 0u) || total < 30u || total > PT_MAX || off + n > total || n > 256u) {
+        fx_put_got = 0;
+        return S_RANGE;
+    }
+    for (i = 0; i < n; i++)
+        m1_up[off + i] = p[i];
+    fx_put_got = off + n;
+    m1_up_got = m1_up_total = 0;                    /* (m1_up holds the definition now, not a patch's chunks) */
+    if (fx_put_got < total)
+        return S_OK;
+    fx_put_got = 0;
+    if (drw_parse(m1_up, total, structure, &f))
+        return S_RANGE;
+    for (i = 0; i < FX_BUILTIN_N; i++)
+        if (FX_BUILTIN[i].structure == structure)
+            return S_OK;                            /* (built in: nothing to keep) */
+    for (i = 0; i < 16u; i++)
+        name[i] = (char)m1_up[12u + i];
+    name[16] = 0;
+    rc = pt_fx_put(name, m1_up, total, &id);
+    return rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH;
+}
+static uint32_t m1_fx_del(uint32_t structure, uint32_t force)
+{
+    int rc;
+    if (!pt_on)
+        return S_NONE;
+    if (!force && drw_fx_used(structure))
+        return S_USED;
+    rc = pt_fx_del(structure);
+    return rc == 0 ? S_OK : rc == -4 ? S_MISSING : S_FLASH;
+}
+static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)
+{
+    drw_def_t f;
+    int32_t n;
+    uint32_t i;
+    for (i = 0; i < FX_BUILTIN_N; i++)
+        if (FX_BUILTIN[i].structure == structure) {
+            if (drw_load(structure, &f))
+                return 0;
+            *len = FX_BUILTIN[i].len;
+            return drw_rec;
+        }
+    if ((n = pt_fx_get(structure, drw_rec, sizeof drw_rec)) < 0)
+        return 0;
+    *len = (uint32_t)n;
+    return drw_rec;
+}
+
 static void preset_step(int32_t d)                  /* the PRESET knob: the next / previous occupied slot */
 {
     uint32_t s = cur_preset, i;
@@ -1129,8 +1277,10 @@ static int m1_preset_del(uint32_t structure, const char *name)
         return -1;
     dp_remember_names();                         /* infer saved display-only names before either namespace disappears */
     rc = ps_del(structure, name);
-    if (!rc)
+    if (!rc) {
         dp_deleted(structure, name);             /* (a device set to it drops the name: pages_ui.c) */
+        drw_fx_gc();                             /* (an effect definition only it named goes, D-1687) */
+    }
     return rc;
 }
 
@@ -1363,6 +1513,7 @@ static const char *bank_patterns(const char **then)
             moved = 1;
     }
     pl_gc();
+    drw_fx_gc();                                 /* (the effect store: definitions no preset names, D-1687) */
     if (full) {
         *then = "SOME STAYED IN THEIR PATCHES";
         return "PATTERN STORE FULL:";
@@ -2059,6 +2210,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         }
         panel_status();
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
+        drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
         midi_drain();
         keys_poll();
         keys_report();

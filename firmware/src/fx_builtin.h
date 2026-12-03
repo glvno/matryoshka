@@ -41,41 +41,41 @@ static const uint8_t FXB_32[192] = {247,3,69,70,68,49,159,166,88,57,66,1,1,6,67,
 static const uint8_t FXB_33[249] = {242,8,69,70,68,49,125,88,139,146,66,1,0,6,84,105,109,101,32,115,109,101,97,114,0,1,0,241,12,1,0,2,1,0,2,4,1,1,2,0,3,2,0,3,4,1,229,0,161,66,10,0,14,0,32,81,32,0,240,1,12,1,102,38,0,0,5,128,5,128,31,130,0,128,0,0,4,0,129,31,128,10,131,0,0,144,1,16,0,0,66,0,16,130,6,0,192,154,25,0,0,5,129,205,76,0,0,33,135,26,0,0,10,0,181,0,0,8,0,0,0,244,255,51,51,0,112,0,32,25,129,30,0,208,4,32,18,16,34,1,0,4,16,2,1,4,17,133,0,246,4,9,0,3,1,3,0,6,0,5,0,7,2,8,1,3,0,2,1,10,173,0,145,2,0,0,2,0,4,9,0,5,14,0,240,19,5,0,0,5,1,8,102,101,101,100,98,97,99,107,8,3,0,0,1,2,0,1,6,1,5,100,114,105,102,116,0,0,2,255,239,0,244,0,0,5,9,0,6,1,5,1,5,0,8,3,137,1,255,127,0,112,1,0,0,1,255,0,1};   /* Time smear */
 static const uint8_t FXB_34[140] = {247,3,69,70,68,49,172,88,120,155,66,2,2,4,68,114,105,118,101,0,1,0,241,8,1,0,2,1,0,1,2,0,3,2,0,1,2,150,0,161,66,3,0,2,0,32,81,28,0,128,12,1,102,38,0,0,14,133,38,0,4,46,0,4,1,0,15,22,0,3,17,2,80,0,49,2,1,5,104,0,16,1,27,0,48,4,1,64,96,0,80,0,1,65,0,1,107,0,192,66,0,1,2,2,0,1,68,0,1,2,4,50,0,16,255,155,0,32,0,4,133,0,132,1,1,1,4,2,1,2,255,86,0,2,76,0,48,255,0,1};   /* Drive */
 static const uint8_t FXB_35[194] = {246,4,69,70,68,49,12,230,214,151,66,2,1,6,82,101,118,101,114,98,0,1,0,241,13,2,0,2,2,0,2,6,2,1,3,0,3,3,0,3,6,2,1,171,0,161,66,7,0,9,0,32,81,33,0,224,12,1,102,38,0,0,11,134,0,128,0,0,102,102,18,0,17,1,24,0,34,205,76,65,0,96,5,128,5,128,31,130,30,0,0,4,0,32,42,129,24,0,245,9,31,128,20,0,2,2,2,0,6,32,3,1,6,33,4,0,2,0,3,1,1,0,5,1,129,0,16,2,121,0,64,4,1,0,0,23,0,240,3,0,3,109,105,120,1,3,0,0,1,2,0,2,1,4,0,1,5,152,0,16,255,179,0,242,2,0,6,5,0,1,1,1,5,1,4,1,3,1,0,134,1,255,116,0,16,1,2,0,80,1,1,255,0,1};   /* Reverb */
-static const struct { uint32_t structure; const uint8_t *lz; uint16_t lz_len, len; } FX_BUILTIN[FX_BUILTIN_N] = {
-    {0xce40b01cu, FXB_0, sizeof FXB_0, 165},   /* Drive */
-    {0x8b1d579au, FXB_1, sizeof FXB_1, 192},   /* Multimode filter */
-    {0x352051a9u, FXB_2, sizeof FXB_2, 186},   /* Ladder */
-    {0x88533104u, FXB_3, sizeof FXB_3, 151},   /* Formant filter */
-    {0xc7b20163u, FXB_4, sizeof FXB_4, 168},   /* Phaser */
-    {0x1b63e1a5u, FXB_5, sizeof FXB_5, 149},   /* Bitcrusher */
-    {0x402119aeu, FXB_6, sizeof FXB_6, 213},   /* Compressor */
-    {0xa5a4fe03u, FXB_7, sizeof FXB_7, 159},   /* Comb filter */
-    {0x21d37e27u, FXB_8, sizeof FXB_8, 171},   /* Resonator */
-    {0xecd02f44u, FXB_9, sizeof FXB_9, 160},   /* Freq shifter */
-    {0x46361806u, FXB_10, sizeof FXB_10, 155},   /* Limiter */
-    {0x385ac3c3u, FXB_11, sizeof FXB_11, 150},   /* EQ */
-    {0x33b0bc24u, FXB_12, sizeof FXB_12, 197},   /* Chorus */
-    {0xa2d9b7f9u, FXB_13, sizeof FXB_13, 268},   /* Delay */
-    {0x54b52dd4u, FXB_14, sizeof FXB_14, 160},   /* Pan */
-    {0x8fd22abfu, FXB_15, sizeof FXB_15, 173},   /* Reverb */
-    {0xdc15d435u, FXB_16, sizeof FXB_16, 231},   /* Granular */
-    {0x115f9a32u, FXB_17, sizeof FXB_17, 223},   /* Auto pan */
-    {0x96aa6ac1u, FXB_18, sizeof FXB_18, 263},   /* Overdrive */
-    {0xed5d1b20u, FXB_19, sizeof FXB_19, 400},   /* Octave fuzz */
-    {0xbef93e95u, FXB_20, sizeof FXB_20, 236},   /* Three-band EQ */
-    {0xa347e3f0u, FXB_21, sizeof FXB_21, 397},   /* Envelope filter */
-    {0xe2da6fffu, FXB_22, sizeof FXB_22, 266},   /* Talking filter */
-    {0x2d441e46u, FXB_23, sizeof FXB_23, 232},   /* Barber pole */
-    {0x101c0829u, FXB_24, sizeof FXB_24, 290},   /* Resonator bank */
-    {0x3cd6878au, FXB_25, sizeof FXB_25, 227},   /* Sidechain pump */
-    {0xb4e6db09u, FXB_26, sizeof FXB_26, 459},   /* Slicer */
-    {0x3c59f08bu, FXB_27, sizeof FXB_27, 318},   /* Stutter */
-    {0xf2dfde8bu, FXB_28, sizeof FXB_28, 236},   /* Echo */
-    {0x95d3144au, FXB_29, sizeof FXB_29, 262},   /* Ducking delay */
-    {0xf1b4c5a7u, FXB_30, sizeof FXB_30, 281},   /* Shimmer */
-    {0x8913e832u, FXB_31, sizeof FXB_31, 302},   /* Gated reverb */
-    {0x3958a69fu, FXB_32, sizeof FXB_32, 218},   /* Cloud */
-    {0x928b587du, FXB_33, sizeof FXB_33, 277},   /* Time smear */
-    {0x9b7858acu, FXB_34, sizeof FXB_34, 194},   /* Drive */
-    {0x97d6e60cu, FXB_35, sizeof FXB_35, 220},   /* Reverb */
+static const struct { uint32_t structure; const char *name; const uint8_t *lz; uint16_t lz_len, len; } FX_BUILTIN[FX_BUILTIN_N] = {
+    {0xce40b01cu, "Drive", FXB_0, sizeof FXB_0, 165},
+    {0x8b1d579au, "Multimode filter", FXB_1, sizeof FXB_1, 192},
+    {0x352051a9u, "Ladder", FXB_2, sizeof FXB_2, 186},
+    {0x88533104u, "Formant filter", FXB_3, sizeof FXB_3, 151},
+    {0xc7b20163u, "Phaser", FXB_4, sizeof FXB_4, 168},
+    {0x1b63e1a5u, "Bitcrusher", FXB_5, sizeof FXB_5, 149},
+    {0x402119aeu, "Compressor", FXB_6, sizeof FXB_6, 213},
+    {0xa5a4fe03u, "Comb filter", FXB_7, sizeof FXB_7, 159},
+    {0x21d37e27u, "Resonator", FXB_8, sizeof FXB_8, 171},
+    {0xecd02f44u, "Freq shifter", FXB_9, sizeof FXB_9, 160},
+    {0x46361806u, "Limiter", FXB_10, sizeof FXB_10, 155},
+    {0x385ac3c3u, "EQ", FXB_11, sizeof FXB_11, 150},
+    {0x33b0bc24u, "Chorus", FXB_12, sizeof FXB_12, 197},
+    {0xa2d9b7f9u, "Delay", FXB_13, sizeof FXB_13, 268},
+    {0x54b52dd4u, "Pan", FXB_14, sizeof FXB_14, 160},
+    {0x8fd22abfu, "Reverb", FXB_15, sizeof FXB_15, 173},
+    {0xdc15d435u, "Granular", FXB_16, sizeof FXB_16, 231},
+    {0x115f9a32u, "Auto pan", FXB_17, sizeof FXB_17, 223},
+    {0x96aa6ac1u, "Overdrive", FXB_18, sizeof FXB_18, 263},
+    {0xed5d1b20u, "Octave fuzz", FXB_19, sizeof FXB_19, 400},
+    {0xbef93e95u, "Three-band EQ", FXB_20, sizeof FXB_20, 236},
+    {0xa347e3f0u, "Envelope filter", FXB_21, sizeof FXB_21, 397},
+    {0xe2da6fffu, "Talking filter", FXB_22, sizeof FXB_22, 266},
+    {0x2d441e46u, "Barber pole", FXB_23, sizeof FXB_23, 232},
+    {0x101c0829u, "Resonator bank", FXB_24, sizeof FXB_24, 290},
+    {0x3cd6878au, "Sidechain pump", FXB_25, sizeof FXB_25, 227},
+    {0xb4e6db09u, "Slicer", FXB_26, sizeof FXB_26, 459},
+    {0x3c59f08bu, "Stutter", FXB_27, sizeof FXB_27, 318},
+    {0xf2dfde8bu, "Echo", FXB_28, sizeof FXB_28, 236},
+    {0x95d3144au, "Ducking delay", FXB_29, sizeof FXB_29, 262},
+    {0xf1b4c5a7u, "Shimmer", FXB_30, sizeof FXB_30, 281},
+    {0x8913e832u, "Gated reverb", FXB_31, sizeof FXB_31, 302},
+    {0x3958a69fu, "Cloud", FXB_32, sizeof FXB_32, 218},
+    {0x928b587du, "Time smear", FXB_33, sizeof FXB_33, 277},
+    {0x9b7858acu, "Drive", FXB_34, sizeof FXB_34, 194},
+    {0x97d6e60cu, "Reverb", FXB_35, sizeof FXB_35, 220},
 };

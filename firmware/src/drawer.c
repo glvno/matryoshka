@@ -487,13 +487,14 @@ static int drw_refs_down(uint8_t *p, uint32_t *len, uint32_t m)
         if (!p[at])
             eng_cut(p, len, at, 1u);                  /* (no section: no mappings) */
     }
-    if ((p[6] & 2u) && (at = drw_ranges_at(p, *len)))                     /* macro ranges: u8 n, 5 bytes each */
+    if ((p[6] & 2u) && (at = drw_ranges_at(p, *len))) {                   /* macro ranges: u8 n, 5 bytes each */
         for (n = p[at], e = at + 1u, k = 0; k < n; k++)
             if (p[e] == m) {
                 eng_cut(p, len, e, 5u);
                 p[at]--;
             } else
                 (void)drw_down(&p[e], m), e += 5u;
+    }
     if ((p[7] & (ENG_FLAG_FX_BUS >> 8)) && (at = eng_section_at(p, *len, ENG_SEC_FX)))   /* the rack's targets */
         for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
             for (c = 0; c < p[e + 1u];)
@@ -525,13 +526,14 @@ static int drw_refs_down(uint8_t *p, uint32_t *len, uint32_t m)
     if ((p[6] & 64u) && (at = eng_section_at(p, *len, ENG_SEC_BUTTONS))) {   /* the Toggles' modules */
         const uint32_t kinds = at;
         for (e = at + ENG_PANEL_BUTTONS, k = 0; k < ENG_PANEL_BUTTONS; k++) {
-            if (p[kinds + k] == ENG_BTN_TOGGLE)
+            if (p[kinds + k] == ENG_BTN_TOGGLE) {
                 for (c = 0; c < p[e];)
                     if (p[e + 1u + c] == m) {
                         eng_cut(p, len, e + 1u + c, 1u);
                         p[e]--;
                     } else
                         (void)drw_down(&p[e + 1u + c++], m);
+            }
             if (p[kinds + k] == ENG_BTN_TOGGLE || p[kinds + k] == ENG_BTN_PAGE)
                 e += 1u + (p[kinds + k] == ENG_BTN_PAGE ? 2u : 1u) * p[e];
         }
@@ -757,7 +759,7 @@ static int drw_devs_shift(uint8_t *p, uint32_t *len, uint32_t d, int ins)
     if ((p[6] & 64u) && (at = eng_section_at(p, *len, ENG_SEC_BUTTONS))) {   /* the Page buttons' devices */
         for (e = at + ENG_PANEL_BUTTONS, k = 0; k < ENG_PANEL_BUTTONS; k++) {
             uint32_t kind = p[at + k], c;
-            if (kind == ENG_BTN_PAGE)
+            if (kind == ENG_BTN_PAGE) {
                 for (c = 0; c < p[e];)
                     if (!ins && p[e + 1u + 2u * c] == d) {
                         eng_cut(p, len, e + 1u + 2u * c, 2u);
@@ -767,6 +769,7 @@ static int drw_devs_shift(uint8_t *p, uint32_t *len, uint32_t d, int ins)
                         if (*v >= d + (ins ? 0u : 1u))
                             *v = (uint8_t)(ins ? *v + 1u : *v - 1u);
                     }
+            }
             if (kind == ENG_BTN_TOGGLE || kind == ENG_BTN_PAGE)
                 e += 1u + (kind == ENG_BTN_PAGE ? 2u : 1u) * p[e];
         }
@@ -1240,6 +1243,8 @@ static int drw_preset(uint32_t d, const char *nm, int n)
         drw_name[k] = 0;
         drw_dev = d;
         drw_key = key;
+        dp_name_set(d, nm);                             /* (named now: the next PRESET turn steps on from it) */
+        pg_pstructure[d] = key;
         drw_switch(len);
         return 0;
     }

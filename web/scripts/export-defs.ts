@@ -568,8 +568,8 @@ writeFileSync(new URL('../../firmware/src/aot_gen.h', import.meta.url), aotHeade
     '#pragma once', '#include <stdint.h>',
     `#define FX_BUILTIN_N ${defs.length}`,
     ...packed.map((z, i) => `static const uint8_t FXB_${i}[${z.length}] = {${Array.from(z).join(',')}};   /* ${defs[i].name} */`),
-    'static const struct { uint32_t structure; const uint8_t *lz; uint16_t lz_len, len; } FX_BUILTIN[FX_BUILTIN_N] = {',
-    ...defs.map((d, i) => `    {0x${d.structure}u, FXB_${i}, sizeof FXB_${i}, ${d.bytes.length}},   /* ${d.name} */`),
+    'static const struct { uint32_t structure; const char *name; const uint8_t *lz; uint16_t lz_len, len; } FX_BUILTIN[FX_BUILTIN_N] = {',
+    ...defs.map((d, i) => `    {0x${d.structure}u, ${JSON.stringify(d.name)}, FXB_${i}, sizeof FXB_${i}, ${d.bytes.length}},`),
     '};', ''].join('\n'));
   console.log(`built-in effects: ${defs.length} structures, ${defs.reduce((s, d) => s + d.bytes.length, 0)} bytes, ${packed.reduce((s, z) => s + z.length, 0)} packed`);
 }
