@@ -4520,6 +4520,48 @@ static __attribute__((unused)) uint32_t pal_presets_into(uint8_t *buf, uint32_t 
     return written;
 }
 
+/* the palette's tempo (v2, Q11a, palette.c): the patch binary p's Main (its first T_FM1 module): where its record starts
+ * and its index in *mod; 0 none or malformed */
+static uint32_t pal_main_at(const uint8_t *p, uint32_t len, uint32_t *mod)
+{
+    uint32_t at = eng_records_at(p, len), i;
+    for (i = 0; at && i < p[2]; i++) {
+        if (!eng_rec_ok(p, len, at))
+            return 0;
+        if ((p[at] & 0x7Fu) == T_FM1) {
+            *mod = i;
+            return at;
+        }
+        at += eng_rec_size(p, at);
+    }
+    return 0;
+}
+/* Main's TEMPO row as the binary holds it (the patch's own, never the global tempo): Q16, 0 none (no Main, or its record
+ * leaves the row out at its default) */
+static __attribute__((unused)) int32_t pal_tempo_of(const uint8_t *p, uint32_t len)
+{
+    uint32_t mod, at = pal_main_at(p, len, &mod);
+    if (!at || FM1_P_TEMPO >= eng_rec_npar(p, at))
+        return 0;
+    return (int32_t)rd32(p + at + eng_rec_head(p[1]) + 4u * FM1_P_TEMPO);
+}
+/* v into Main's TEMPO row of the binary buf (*len bytes, room for cap) before it loads (m1_patch_param's way: a counted
+ * record that leaves it out grows, a B side keeps its value); no Main, or no room: left as it was */
+static __attribute__((unused)) void pal_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap, int32_t v)
+{
+    uint32_t mod, at = pal_main_at(buf, *len, &mod), k;
+    if (!at)
+        return;
+    if (FM1_P_TEMPO >= eng_rec_npar(buf, at) && (buf[1] < ENG_COUNTED || eng_rec_grow(buf, len, cap, mod, FM1_P_TEMPO + 1u)
+                                                 || !(at = pal_main_at(buf, *len, &mod))))
+        return;
+    if (eng_b_keep(buf, len, cap, mod, FM1_P_TEMPO))
+        return;
+    at += eng_rec_head(buf[1]) + 4u * FM1_P_TEMPO;
+    for (k = 0; k < 4u; k++)
+        buf[at + k] = (uint8_t)((uint32_t)v >> (8u * k));
+}
+
 /* device d's values now into pr_vals, as a preset of its namespace (dp_structure) holds them: its rows in canonical
  * order; with an FX drawer then each effect's on/off and rows and the FXD1 footer, an FXP1 instrument the bus's stages
  * and its footer: how many, 0 none (more than PS_MAXV: never cut short) */

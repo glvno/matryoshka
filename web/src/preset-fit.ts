@@ -57,9 +57,11 @@ export const sameBytes = (a: ArrayLike<number>, b: ArrayLike<number>): boolean =
 export const patchPattern = (patch: Patch): number => patch.modules.find((m) => m.type === 'fm1')?.seq?.pattern ?? 0;
 
 /** the entry of `patch` in slot `slot` under `name`, the slot's own name (default: the patch's, as the editor names the
- *  slots it stores) */
-export const entryOf = (patch: Patch, slot: number, name = deviceName(patch.name.trim() || 'PATCH')): PaletteEntry =>
-  ({ slot, pattern: patchPattern(patch), name, devices: paletteDevices(patch) });
+ *  slots it stores), with the patch's own tempo (Main's TEMPO row, Q11a: the FM-1 keeps it with FEATURE26_PALETTE_TEMPO) */
+export const entryOf = (patch: Patch, slot: number, name = deviceName(patch.name.trim() || 'PATCH')): PaletteEntry => {
+  const tempo = patch.modules.find((m) => m.type === 'fm1')?.params.tempo;
+  return { slot, pattern: patchPattern(patch), name, devices: paletteDevices(patch), ...(tempo ? { tempo } : {}) };
+};
 
 /** device `a` of `p` still plays its card's preset name (owner 2026-11-27, D-1226: a palette entry records a preset name
  *  only when it is true): its card values are exactly those of a preset of that name, one this browser has (factory or
