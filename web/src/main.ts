@@ -551,6 +551,20 @@ device.onEvent = (e) => {
     }).catch(() => {});
     return;
   }
+  if (e.kind === 'drawerNow') {   // the FM-1 rebuilt a drawer loading a preset (DRAWER_NOW, Q1): the editor's copy the same, not sent back
+    if (!live() || linkBusy()) return;
+    const take = (record?: { structure: string; name: string; values: number[] }): boolean => {
+      if (!live() || linkBusy()) return true;   // (the FM-1 holds another patch by now: nothing to follow)
+      fromDevice = true;
+      try { return editor.drawerPresetFromDevice(e.device, e.key, e.name, record); } finally { fromDevice = false; }
+    };
+    if (take()) return;
+    // (a preset the editor's lists have not got: as the FM-1 holds it, its effects found by structure)
+    void device.getPresetRecord(e.key, e.name).then((r) => {
+      if (!(r && take({ structure: r.structure, name: e.name, values: r.values }))) devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
+    }).catch(() => {});
+    return;
+  }
   if (e.kind === 'palette') return palette?.received(e.now);   // (a switch, a hold-save, a write on the FM-1: the chips follow)
   if (e.kind === 'paletteEntry') return;
   if (e.kind === 'link') {   // the FM-1's SEQ page loaded, saved or linked a stored pattern, or its SAVE wrote one (#901)

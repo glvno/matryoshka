@@ -277,7 +277,8 @@ static uint32_t host_pages_capacity = sizeof pv_bin;
 static uint32_t pages_capacity(void) { return host_pages_capacity; }
 static uint32_t pv_gen = 1;               /* another patch in pv_bin: +1 */
 static uint32_t pages_gen(void) { return pv_gen; }
-/* the FX drawer rebuild (drawer.c): the rebuilt patch made in host_drw_buf, its switch at once (no audio here), counted */
+/* the FX drawer rebuild (drawer.c): the rebuilt patch made in host_drw_buf (M1_PATCH_MAX, main.c's bank_buf), its switch at
+ * once (no audio here) as main.c drw_poll does it: the engine loads it, then drw_commit; counted */
 static uint8_t host_drw_buf[3840];
 static uint32_t host_drw_switches, host_drw_told, host_drw_told_dev, host_drw_told_key;
 static uint8_t *drw_buf(uint32_t *cap) { *cap = sizeof host_drw_buf; return host_drw_buf; }
@@ -286,6 +287,8 @@ static void drw_switch(uint32_t len)
     memcpy(pv_bin, host_drw_buf, len);
     pv_len = len;
     host_drw_switches++;
+    if (!eng_load(pv_bin, pv_len))
+        pv_gen++;
     drw_commit();
 }
 static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name)

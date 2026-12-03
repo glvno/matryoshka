@@ -23,6 +23,9 @@ SPEED_ROOTS = ("fm1_alnk0_irq",)                 # hal/fm1_isr.S isr_alnk0 -> au
 # in the IR
 LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "memcpy", "memset")
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
+# off the audio path and run once per user action, built for the smallest code ('minsize', what -Oz gives a function:
+# almost no inlining): the FX drawer rebuild and the effect store (drawer.c, #1544 / #1546)
+MINSIZE_PREFIXES = ("drw_", "pt_fx_", "m1_fx_", "fc_effect")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
 IR_BODY = re.compile(r"^define [^\n]*?@\"?([\w.$]+)\"?\((.*?)^\}", re.M | re.S)
@@ -61,7 +64,7 @@ def main(src, dst):
         if name in speed and not any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS):
             return m.group(0)
         (ram if name in speed else sized).append(name)
-        return m.group(1) + " optsize" + m.group(3)
+        return m.group(1) + (" optsize minsize" if name.startswith(MINSIZE_PREFIXES) and name not in speed else " optsize") + m.group(3)
     out = IR_DEF.sub(mark, ir)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")

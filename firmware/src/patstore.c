@@ -530,7 +530,7 @@ static int pt_fx_find(uint32_t structure, pt_hdr_t *out)
 }
 
 /* write a record of this magic: over the pattern *id (fx 0; *id 0 a new one), or over the effect definition of structure
- * fx (a new id each time); the old record is killed once the new one is committed */
+ * fx (its id kept, a new one for a new structure); the old record is killed once the new one is committed */
 static int pt_write(uint32_t *id, const char *name, const uint8_t *p, uint32_t len, uint32_t magic, uint32_t fx)
 {
     pt_hdr_t h, o;
@@ -545,8 +545,9 @@ static int pt_write(uint32_t *id, const char *name, const uint8_t *p, uint32_t l
         if (sec == PT_NSEC)
             return -2;
     }
-    if (fx)
-        old = pt_fx_find(fx, &o);                       /* (compaction moves records) */
+    if (fx && (old = pt_fx_find(fx, &o)) >= 0)          /* (compaction moves records) */
+        *id = o.id;                                     /* (a replacement keeps its id: a cut before the kill leaves twins
+                                                         * the scan settles by id, as for patterns) */
     else if (*id)
         old = pt_find(*id, &o);
     h.magic = magic;

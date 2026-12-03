@@ -9,21 +9,25 @@
  * EFD1 record, web/src/effect-def.ts): the Library's factory effects come with the factory sounds (the factory region's
  * layout 5, factory.c fc_effect, written by export-defs), the user's own are in the effect store (patstore.c EFX1
  * records, the editor's EFFECTS PUT). Lookup is by structure, built in first. The copy:
- *   - the old effects go: their devices (pages, extras, rack entries; device indices after them move down), their modules
- *     (records, membership bytes, B set entries, the cables to and from them; every module index after them moves down);
+ *   - one walk over every section (drw_remap) takes the old effects out and makes room for the new ones: their devices'
+ *     pages, extras and rack entries go, every module and device index after them moves (two maps: old index -> new,
+ *     0xFF gone), the cables, MIDI maps, macro ranges, routes, toggles and page buttons on what goes go with it; then their
+ *     records (membership bytes, B set entries, mask bytes);
  *   - each new effect's modules are appended (its body's members, their records and B entries, the cables between them
- *     with their side entries), its device goes in where the drawer's devices are (pages and extras entries, its module
+ *     with their side entries), its device goes in where the drawer's devices were (pages and extras entries, its module
  *     indices the patch's), its rack entry goes in at its place in the drawer;
  *   - the chain is wired taps -> E1 -> .. -> En -> destinations as fx-drawer.ts applyChain wires it (side cables where a
  *     one-module stereo effect meets its neighbours, the jack-pair rule).
  * The taps and the destinations are read off the old chain: the cables into its first effect's chain inputs and out of its
- * last one's chain outputs (their definitions say which jacks those are); an empty drawer's are its instrument's cables into
- * the Output. A patch this cannot take apart (an effect module a Steps track, a P-lock or a poly group names, an old
- * effect with no definition, a chain with no ends) is refused (DRW_SHAPE) and the preset loads as the drawer lets it.
+ * last one's chain outputs (their definitions say which jacks those are). The cables stay ungrouped (4 bytes each).
+ * A patch this does not take apart is refused (DRW_SHAPE) and the preset loads as the drawer lets it (drw_partial, the bar
+ * says FX DRAWER NOT REBUILT): an empty drawer (no chain to read the ends off), an old effect with no definition, and
+ * the rare references to an effect module that cannot simply go: a P-lock, a pattern origin, a Drum map's row names, a
+ * Steps track, a poly group's note source, a device page of the module alone (D-1686).
  * Everything works in the caller's buffer and drw_rec; the patch it copies is never written. */
 
 #define DRW_REC_MAX 2048u                   /* an EFD1 record's longest (patstore.c PT_MAX) */
-#define DRW_ENDS 8u                         /* endpoints one channel of a chain jack holds at most */
+#define DRW_ENDS 16u                        /* endpoints one channel of a chain jack holds at most (a drum kit's voices) */
 #define DRW_DEVS 32u                        /* the devices a binary lists (patchbin.ts MAX_DEVICES) */
 enum { DRW_OK = 0, DRW_MISSING = -1, DRW_ROOM = -2, DRW_SHAPE = -3 };
 enum { DRW_IN_L, DRW_IN_R, DRW_OUT_L, DRW_OUT_R };
@@ -31,6 +35,8 @@ enum { DRW_IN_L, DRW_IN_R, DRW_OUT_L, DRW_OUT_R };
 
 static uint8_t drw_rec[DRW_REC_MAX] UI_POOL;   /* the definition being read (a built-in unpacked, or the store's) */
 static uint8_t drw_map[256] UI_POOL;           /* a body's module -> the patch's (0xFF: not the effect's) */
+static uint8_t drw_mm[256] UI_POOL;            /* the rebuild's module map: old index -> new, 0xFF an old effect's */
+static uint8_t drw_dm[256] UI_POOL;            /* ... its device map */
 static uint8_t drw_ma[256] UI_POOL;            /* the members of a device of the patch */
 static uint8_t drw_mb[256] UI_POOL;            /* ... of a body's effect device */
 
@@ -149,14 +155,19 @@ static uint32_t drw_side_size(const uint8_t *p, uint32_t b)
 {
     return 2u + (p[1] >= ENG_SCALED && (b & ENG_SIDE_GAIN) ? 4u : 0u) + (p[1] >= ENG_SCALED && (b & ENG_SIDE_OFFSET) ? 4u : 0u);
 }
-/* cable i's side entry in p, 0 none */
-static uint32_t drw_side_of(const uint8_t *p, uint32_t len, uint32_t i)
+/* cable i's entry in the side section at v[at] (its entries sized as binary p's format has them), 0 none */
+static uint32_t drw_side_in(const uint8_t *v, uint32_t at, const uint8_t *p, uint32_t i)
 {
-    uint32_t at = drw_side_at(p, len), n = p[at++], k;
-    for (k = 0; k < n; k++, at += drw_side_size(p, p[at + 1u]))
-        if (p[at] == i)
+    uint32_t n = v[at++], k;
+    for (k = 0; k < n; k++, at += drw_side_size(p, v[at + 1u]))
+        if (v[at] == i)
             return at;
     return 0;
+}
+/* cable i's side entry in p, 0 none (a body before format 67 has no side section) */
+static uint32_t drw_side_of(const uint8_t *p, uint32_t len, uint32_t i)
+{
+    return p[1] < ENG_SIDES ? 0u : drw_side_in(p, drw_side_at(p, len), p, i);
 }
 static int drw_stereo(const uint8_t *p, uint32_t len, uint32_t m)
 {
@@ -175,12 +186,6 @@ static int drw_builtin(uint32_t structure)
             return 1;
     return 0;
 }
-/* a definition of this structure: built in, else in the effect store */
-static int drw_has(uint32_t structure)
-{
-    pt_hdr_t h;
-    return drw_builtin(structure) || pt_fx_find(structure, &h) >= 0;
-}
 
 /* the EFD1 record r (n bytes) of `structure` read into d; 0 ok, -1 not one (a body this code cannot splice) */
 static int drw_parse(const uint8_t *r, uint32_t n, uint32_t structure, drw_def_t *d)
@@ -198,7 +203,7 @@ static int drw_parse(const uint8_t *r, uint32_t n, uint32_t structure, drw_def_t
         return -1;
     b = d->b = r + at + 2u;
     d->blen = drw_rd16(r + at);
-    if (d->blen < 8u || b[0] != 0xA1u || b[1] != r[8] || b[1] < ENG_SIDES || b[1] > ENG_PATCH_VERSION || !eng_flags_ok(b)
+    if (d->blen < 8u || b[0] != 0xA1u || b[1] != r[8] || b[1] < 66u || b[1] > ENG_PATCH_VERSION || !eng_flags_ok(b)
         || !(b[6] & 32u) || !(b[7] & ENG_FLAG_EXTRAS) || !eng_records_end(b, d->blen, 0)
         || !eng_cables_to(b, d->blen, eng_records_end(b, d->blen, 0)) || !(at = eng_section_at(b, d->blen, ENG_SEC_DEVICES))
         || !eng_devices_end(b, d->blen, at) || !(at = eng_section_at(b, d->blen, ENG_SEC_EXTRAS)) || !eng_extras_end(b, d->blen, at))
@@ -234,7 +239,7 @@ static int drw_load(uint32_t structure, drw_def_t *d)
     return n < 0 ? -1 : drw_parse(drw_rec, (uint32_t)n, structure, d);
 }
 
-/* ---- editing the copy (it stays one eng_load takes after every step but the module cut's middle) */
+/* ---- editing the copy */
 
 static int drw_gap(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t at, uint32_t n)
 {
@@ -243,135 +248,145 @@ static int drw_gap(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t at, uint32_
     eng_gap(p, len, at, n);
     return 0;
 }
-
-/* cables (ungrouped: 4 bytes each). Delete cable q, its side entry with it */
-static void drw_cab_del(uint8_t *p, uint32_t *len, uint32_t q)
+static void drw_count(uint8_t *p, uint32_t at, uint32_t wide, uint32_t n)   /* a section's count (u8, or u16 LE) */
 {
-    uint32_t at = drw_side_at(p, *len), n = p[at], k, e = at + 1u, sz;
+    p[at] = (uint8_t)n;
+    if (wide)
+        p[at + 1u] = (uint8_t)(n >> 8);
+}
+
+/* the copy's cables while it is rebuilt are out of it, here (the copy holds none meanwhile, so a grouped section's growth to
+ * 4 bytes a cable takes none of the patch's room): u16 n, n x (from, output, to, input), then its side section (sized as
+ * the copy's format has them). drw_cab_put puts them back, grouped again where they can be */
+#define DRW_CB_MAX 1536u
+static uint8_t drw_cb[DRW_CB_MAX] UI_POOL;
+static uint32_t drw_cbl;                            /* its bytes */
+static uint32_t drw_cbn(void) { return drw_rd16(drw_cb); }
+static uint8_t *drw_cab(uint32_t i) { return drw_cb + 2u + 4u * i; }
+
+/* delete cable q, its side entry with it */
+static void drw_cab_del(const uint8_t *p, uint32_t q)
+{
+    uint32_t at = 2u + 4u * drw_cbn(), n = drw_cb[at], k, e = at + 1u, sz;
     for (k = 0; k < n; k++) {
-        sz = drw_side_size(p, p[e + 1u]);
-        if (p[e] == q) {
-            eng_cut(p, len, e, sz);
-            p[at]--;
+        sz = drw_side_size(p, drw_cb[e + 1u]);
+        if (drw_cb[e] == q) {
+            eng_cut(drw_cb, &drw_cbl, e, sz);
+            drw_cb[at]--;
             continue;
         }
-        if (p[e] > q)
-            p[e]--;
+        if (drw_cb[e] > q)
+            drw_cb[e]--;
         e += sz;
     }
-    eng_cut(p, len, eng_records_end(p, *len, 0) + 4u * q, 4u);
-    k = drw_ncab(p) - 1u;
-    p[4] = (uint8_t)k;
-    p[5] = (uint8_t)(k >> 8);
+    eng_cut(drw_cb, &drw_cbl, 2u + 4u * q, 4u);
+    drw_count(drw_cb, 0, 1u, drw_cbn() - 1u);
 }
-/* insert cable c (from, out, to, in) after the last one into a module up to c's (the cables stay in the order their
- * grouped form needs), its side byte sb (0 none) and that entry's gain / offset bytes x; 0 ok, -1 no room */
-static int drw_cab_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *c, uint32_t sb, const uint8_t *x)
+/* cable c (from, out, to, in) appended, its side byte sb (0 none) and that entry's gain / offset bytes x after the side
+ * entries (the last place: they stay ascending); 0 ok, -1 no room */
+static int drw_cab_add(const uint8_t *p, const uint8_t *c, uint32_t sb, const uint8_t *x)
 {
-    uint32_t n = drw_ncab(p), cab = eng_records_end(p, *len, 0), q, at, e, k, cnt, sz = sb ? drw_side_size(p, sb) : 0u;
-    for (q = n; q > 0u && p[cab + 4u * (q - 1u) + 2u] > c[2]; q--)
-        ;
-    if (n >= 255u || *len + 4u + sz > cap)
+    uint32_t n = drw_cbn(), at = 2u + 4u * n, e = at + 1u, k, sz = sb ? drw_side_size(p, sb) : 0u;
+    if (n >= 255u || drw_cbl + 4u + sz > DRW_CB_MAX)
         return -1;
-    at = cab + 4u * n;                                  /* (the side section) */
-    for (cnt = p[at], e = at + 1u, k = 0; k < cnt && p[e] < q; k++)
-        e += drw_side_size(p, p[e + 1u]);
-    for (at = e; k < cnt; k++) {
-        p[at]++;
-        at += drw_side_size(p, p[at + 1u]);
-    }
     if (sb) {
-        eng_gap(p, len, e, sz);
-        p[e] = (uint8_t)q;
-        p[e + 1u] = (uint8_t)sb;
+        for (k = 0; k < drw_cb[at]; k++)
+            e += drw_side_size(p, drw_cb[e + 1u]);
+        eng_gap(drw_cb, &drw_cbl, e, sz);
+        drw_cb[e] = (uint8_t)n;
+        drw_cb[e + 1u] = (uint8_t)sb;
         for (k = 2; k < sz; k++)
-            p[e + k] = x[k - 2u];
-        p[cab + 4u * n]++;
+            drw_cb[e + k] = x[k - 2u];
+        drw_cb[at]++;
     }
-    eng_gap(p, len, cab + 4u * q, 4u);
-    for (k = 0; k < 4u; k++)
-        p[cab + 4u * q + k] = c[k];
-    p[4] = (uint8_t)(n + 1u);
-    p[5] = (uint8_t)((n + 1u) >> 8);
+    eng_gap(drw_cb, &drw_cbl, at, 4u);
+    memcpy(drw_cb + at, c, 4u);
+    drw_count(drw_cb, 0, 1u, n + 1u);
     return 0;
 }
-/* a grouped cable section as 4-byte cables, in its order (the side places stay); scratch: drw_rec */
-static int drw_ungroup(uint8_t *p, uint32_t *len, uint32_t cap)
+/* the copy's cables (either form) and side section out into drw_cb; the copy keeps none (ungrouped, an empty side
+ * section). 0 ok, -1 too many */
+static int drw_cab_take(uint8_t *p, uint32_t *len)
 {
-    uint32_t n = drw_ncab(p), at = eng_records_end(p, *len, 0), nb = (p[2] + 1u) / 2u, k;
-    uint8_t c[4];
-    if (!eng_cables_grouped(p))
-        return 0;
-    if (4u * n > sizeof drw_rec || *len + 4u * n - nb - 2u * n > cap)
+    uint32_t n = drw_ncab(p), at = eng_records_end(p, *len, 0), s = drw_side_at(p, *len), e = eng_cables_to(p, *len, at), k;
+    if (!e || 2u + 4u * n + (e - s) > DRW_CB_MAX)
         return -1;
-    for (k = 0; k < n; k++) {
-        drw_cable(p, *len, k, c);
-        drw_rec[4u * k] = c[0], drw_rec[4u * k + 1u] = c[1], drw_rec[4u * k + 2u] = c[2], drw_rec[4u * k + 3u] = c[3];
-    }
-    if (4u * n >= nb + 2u * n)
-        eng_gap(p, len, at, 4u * n - nb - 2u * n);
-    else
-        eng_cut(p, len, at, nb + 2u * n - 4u * n);
-    for (k = 0; k < 4u * n; k++)
-        p[at + k] = drw_rec[k];
+    drw_count(drw_cb, 0, 1u, n);
+    for (k = 0; k < n; k++)
+        drw_cable(p, *len, k, drw_cab(k));
+    memcpy(drw_cb + 2u + 4u * n, p + s, e - s);
+    drw_cbl = 2u + 4u * n + (e - s);
+    eng_cut(p, len, at + 1u, e - at - 1u);
+    p[at] = 0;
+    p[4] = p[5] = 0;
     p[7] &= (uint8_t)~ENG_FLAG_CABLES3;
     return 0;
 }
-/* the 4-byte cables grouped again when they can be (in order of the module they go into, ports under 16, at most 15 into
- * a module) and it saves bytes, as the editor writes them (patchbin.ts cablesGrouped) */
-static void drw_regroup(uint8_t *p, uint32_t *len)
+/* drw_cb's cables back into the copy: grouped by the module they go into when every port is under 16 and no module takes
+ * more than 15 (patchbin.ts cablesGrouped), else as they are; the side entries follow their cables. 0 ok, -1 no room */
+static int drw_cab_put(uint8_t *p, uint32_t *len, uint32_t cap)
 {
-    uint32_t n = drw_ncab(p), at = eng_records_end(p, *len, 0), nb = (p[2] + 1u) / 2u, k, t;
-    for (k = 0; k < sizeof drw_rec && k < nb; k++)
-        drw_rec[k] = 0;
+    uint32_t n = drw_cbn(), nm = p[2], nb = (nm + 1u) / 2u, at = eng_records_end(p, *len, 0), side = 2u + 4u * n, g = 1, k, t, i,
+             w, s;
+    memset(drw_mb, 0, sizeof drw_mb);                   /* (each module's cables in) */
     for (k = 0; k < n; k++) {
-        const uint8_t *c = p + at + 4u * k;
-        if (c[1] > 15u || c[3] > 15u || (k && c[2] < c[-2]) || nb + 2u * n > sizeof drw_rec)
-            return;
-        t = c[2];
-        if ((drw_rec[t >> 1] >> (4u * (t & 1u)) & 15u) == 15u)
-            return;
-        drw_rec[t >> 1] = (uint8_t)(drw_rec[t >> 1] + (1u << (4u * (t & 1u))));
-        drw_rec[nb + 2u * k] = c[0];
-        drw_rec[nb + 2u * k + 1u] = (uint8_t)(c[1] << 4 | c[3]);
+        const uint8_t *c = drw_cab(k);
+        g &= c[1] < 16u && c[3] < 16u && ++drw_mb[c[2]] < 16u;
     }
-    if (nb + 2u * n >= 4u * n)
-        return;
-    eng_cut(p, len, at, 4u * n - nb - 2u * n);
-    for (k = 0; k < nb + 2u * n; k++)
-        p[at + k] = drw_rec[k];
-    p[7] |= ENG_FLAG_CABLES3;
-}
-
-/* a module index: kept above m moved down; -1 when it is m (the caller drops what holds it) */
-static int drw_down(uint8_t *v, uint32_t m)
-{
-    if (*v == m)
+    w = (g ? nb + 2u * n : 4u * n) + (drw_cbl - side);
+    if (*len - 1u + w > cap)
         return -1;
-    if (*v > m && *v != 0xFFu)
-        (*v)--;
+    eng_gap(p, len, at, w - 1u);
+    for (k = 0, t = 0; k < n && t < 256u; t++)          /* (the new order, drw_ma: new place -> old) */
+        for (i = 0; i < n; i++)
+            if (g ? drw_cab(i)[2] == t : i == k)
+                drw_ma[k++] = (uint8_t)i;
+    w = at;
+    if (g) {
+        for (k = 0; k < nb; k++)
+            p[w++] = (uint8_t)(drw_mb[2u * k] | (2u * k + 1u < nm ? drw_mb[2u * k + 1u] : 0u) << 4);
+        p[7] |= ENG_FLAG_CABLES3;
+    }
+    for (k = 0; k < n; k++) {
+        const uint8_t *c = drw_cab(drw_ma[k]);
+        if (g) {
+            p[w++] = c[0];
+            p[w++] = (uint8_t)(c[1] << 4 | c[3]);
+        } else {
+            memcpy(p + w, c, 4u);
+            w += 4u;
+        }
+    }
+    p[s = w++] = 0;                                     /* (the side section, its entries by their cables' new places) */
+    for (k = 0; k < n; k++)
+        if ((t = drw_side_in(drw_cb, side, p, drw_ma[k])) != 0u) {
+            i = drw_side_size(p, drw_cb[t + 1u]);
+            memcpy(p + w, drw_cb + t, i);
+            p[w] = (uint8_t)k;
+            w += i;
+            p[s]++;
+        }
+    drw_count(p, 4u, 1u, n);
     return 0;
 }
-static void drw_jack_down(drw_jack_t *j, uint32_t m)
+
+/* a module index through map m (0xFF stays: none); -1 when it goes */
+static int drw_mv(uint8_t *v, const uint8_t *m)
 {
-    uint32_t c, k;
-    for (c = 0; c < 2u; c++)
-        for (k = 0; k < j->n[c]; k++)
-            (void)drw_down(&j->m[c][k], m);
+    if (*v == 0xFFu)
+        return 0;
+    *v = m[*v];
+    return *v == 0xFFu ? -1 : 0;
 }
 
-/* the page entry at p[at] (*end past it): rows on module m leave, indices past m move down (op 0); or every module index
- * becomes drw_map's (op 1, a body's entry put in). 0 ok, -1 a plain device of m (op 0) */
-static int drw_page_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, int op, uint32_t m)
+/* the page entry at p[at] (*end past it): its module indices through mm, a row or a further parameter on a module that
+ * goes leaves, a display on one goes to none. -1 a plain device of one */
+static int drw_page_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, const uint8_t *mm)
 {
     uint32_t g, r, np, nr, cnt, k;
     if (p[at] == 0u || p[at] == ENG_DEV_NAMED) {
-        if (op)
-            p[at + 1u] = drw_map[p[at + 1u]];
-        else if (drw_down(&p[at + 1u], m))
-            return -1;
         *end = drw_page_next(p, at);
-        return 0;
+        return drw_mv(&p[at + 1u], mm);
     }
     at++;
     at += 1u + p[at];
@@ -379,86 +394,57 @@ static int drw_page_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, i
         uint32_t pg;
         at += 1u + p[at];
         pg = at;                                        /* (part, parts, display, rows) */
-        if (p[at + 2u]) {
-            uint8_t e = (uint8_t)(p[at + 2u] - 1u);
-            if (op)
-                e = drw_map[e];
-            p[at + 2u] = (uint8_t)(op ? e + 1u : drw_down(&e, m) ? 0u : e + 1u);
-        }
+        if (p[at + 2u])
+            p[at + 2u] = (uint8_t)(mm[p[at + 2u] - 1u] + 1u);   /* (0xFF + 1: none) */
         nr = p[at + 3u];
         at += 4u;
         for (r = 0; r < nr; r++) {
-            uint32_t next = drw_row_next(p, at), more = (p[at + 1u] & ENG_ROW_MORE) && !(p[at + 1u] & 0x80u), x;
-            if (op)
-                p[at] = drw_map[p[at]];
-            else if (p[at] == m) {
-                eng_cut(p, len, at, next - at);
+            uint32_t more = (p[at + 1u] & ENG_ROW_MORE) && !(p[at + 1u] & 0x80u), x;
+            if (drw_mv(&p[at], mm)) {
+                eng_cut(p, len, at, drw_row_next(p, at) - at);
                 p[pg + 3u]--;
                 continue;
-            } else
-                (void)drw_down(&p[at], m);
+            }
             if (more) {
                 x = at + 2u + 1u + p[at + 2u];             /* (the further parameters: u8 n, n x (module, parameter)) */
-                for (cnt = p[x], k = 0; k < cnt;) {
-                    uint8_t *v = p + x + 1u + 2u * k;
-                    if (op) {
-                        *v = drw_map[*v];
-                        k++;
-                    } else if (*v == m) {
+                for (cnt = p[x], k = 0; k < cnt;)
+                    if (drw_mv(&p[x + 1u + 2u * k], mm)) {
                         eng_cut(p, len, x + 1u + 2u * k, 2u);
                         p[x]--;
                         cnt--;
-                    } else {
-                        (void)drw_down(v, m);
+                    } else
                         k++;
-                    }
-                }
-                next = drw_row_next(p, at);
             }
-            at = next;
+            at = drw_row_next(p, at);
         }
     }
     *end = at;
     return 0;
 }
-/* the extras entry at p[at]: as drw_page_fix (a row on m becomes "not got", m leaves the members); -1 when m sits inside
- * a run of members */
-static int drw_extra_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, int op, uint32_t m)
+/* the extras entry at p[at]: as drw_page_fix (a row on a module that goes becomes "not got", it leaves the members); -1
+ * when a run of members does not stay a run */
+static int drw_extra_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, const uint8_t *mm)
 {
     uint32_t n, run, from, k;
     at += 6u + p[at + 5u];
     for (n = p[at++], k = 0; k < n; k++, at += 2u)
-        if (p[at] != 0xFFu) {
-            if (op)
-                p[at] = drw_map[p[at]];
-            else if (p[at] == m)
-                p[at] = p[at + 1u] = 0xFFu;
-            else
-                (void)drw_down(&p[at], m);
-        }
+        if (drw_mv(&p[at], mm))
+            p[at + 1u] = 0xFFu;
     (void)eng_members(p, at, &n, &run, &from);
     if (run) {
-        if (op)
-            p[from] = drw_map[p[from]];
-        else if (m >= p[from] && m < p[from] + n)
+        for (k = 1; k < n; k++)
+            if (mm[p[from] + k] != mm[p[from]] + k)
+                return -1;
+        if (drw_mv(&p[from], mm))
             return -1;
-        else if (p[from] > m)
-            p[from]--;
     } else
-        for (k = 0; k < n;) {
-            if (op) {
-                p[from + k] = drw_map[p[from + k]];
-                k++;
-            } else if (p[from + k] == m) {
+        for (k = 0; k < n;)
+            if (drw_mv(&p[from + k], mm)) {
                 eng_cut(p, len, from + k, 1u);
-                if (p[at] == ENG_MEMBER_WIDE)
-                    p[at + 1u]--;
-                else
-                    p[at]--;
+                p[at + (p[at] == ENG_MEMBER_WIDE)]--;
                 n--;
             } else
-                (void)drw_down(&p[from + k++], m);
-        }
+                k++;
     *end = at + eng_members_size(p, at);
     return 0;
 }
@@ -470,89 +456,130 @@ static uint32_t drw_ranges_at(const uint8_t *p, uint32_t len)
     return at ? eng_rack_end(p, len, at) : 0u;
 }
 
-/* every reference to module m after the cables leaves (or refuses: -1), every index past it moves down; the records,
- * the cables and the B set stay as they are. The sections from the last to the first, each found past the ones before it,
- * which are not touched yet (the routes' walk asks each route's module for its type) */
-static int drw_refs_down(uint8_t *p, uint32_t *len, uint32_t m)
+/* a list section at p[at] whose entries name a module: MIDI maps (5 bytes, the module second), macro ranges (5), pattern
+ * origins (u16 count, 6), Drum map row names, notes, routes (sized as they say). The module through mm; an entry on one
+ * that goes leaves (maps, ranges, routes) or refuses (-1: origins, names, notes) */
+enum { DRW_L_MAPS, DRW_L_RANGES, DRW_L_ROUTES, DRW_L_ORIGINS, DRW_L_NAMES, DRW_L_NOTES };
+static int drw_list(uint8_t *p, uint32_t *len, uint32_t at, uint32_t kind, const uint8_t *mm)
 {
-    uint32_t at, n, k, e, end, t, c;
-    if ((at = eng_maps_at(p, *len)) && at < *len) {                       /* MIDI maps: u8 n, 5 bytes each */
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++)
-            if (p[e + 1u] == m) {
-                eng_cut(p, len, e, ENG_MAP_BYTES);
-                p[at]--;
-            } else
-                (void)drw_down(&p[e + 1u], m), e += ENG_MAP_BYTES;
+    uint32_t w = kind == DRW_L_ORIGINS, n = w ? drw_rd16(p + at) : p[at], e = at + 1u + w, o = kind == DRW_L_MAPS, k, sz, b;
+    int ty;
+    for (k = 0; k < n; k++) {
+        if (kind <= DRW_L_RANGES)
+            sz = 5u;
+        else if (kind == DRW_L_ORIGINS)
+            sz = 6u;
+        else if (kind == DRW_L_NAMES)
+            sz = names_entry(p, *len, e);
+        else if (kind == DRW_L_NOTES)
+            sz = eng_count_at(p, e + 1u, &b), sz = 1u + b + 4u * sz;
+        else if ((ty = eng_type_at(p, *len, p[e])) < 0)          /* (the routes: the records are still the old ones) */
+            return -1;
+        else
+            sz = 2u + eng_mask_bytes(&DEFS[ty], p[1]);
+        if (!drw_mv(&p[e + o], mm)) {
+            e += sz;
+            continue;
+        }
+        if (kind >= DRW_L_ORIGINS)
+            return -1;
+        eng_cut(p, len, e, sz);
+        drw_count(p, at, w, (w ? drw_rd16(p + at) : p[at]) - 1u);
+    }
+    return 0;
+}
+
+/* the one walk of the rebuild: every module index through mm and every device index through dm (0xFF: it goes), what
+ * names one that goes leaves with it or refuses (-1, the file's header). The records, their B set and mask bytes stay
+ * (drw_rec_del). The sections from the last to the first, each found past the ones before it, which are not touched yet
+ * (the routes' walk asks each route's module for its type) */
+static int drw_remap(uint8_t *p, uint32_t *len, const uint8_t *mm, const uint8_t *dm)
+{
+    uint32_t at, n, k, e, c, t, r;
+    if ((at = eng_maps_at(p, *len)) && at < *len) {                       /* MIDI maps */
+        (void)drw_list(p, len, at, DRW_L_MAPS, mm);
         if (!p[at])
             eng_cut(p, len, at, 1u);                  /* (no section: no mappings) */
     }
-    if ((p[6] & 2u) && (at = drw_ranges_at(p, *len))) {                   /* macro ranges: u8 n, 5 bytes each */
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++)
-            if (p[e] == m) {
-                eng_cut(p, len, e, 5u);
-                p[at]--;
-            } else
-                (void)drw_down(&p[e], m), e += 5u;
-    }
-    if ((p[7] & (ENG_FLAG_FX_BUS >> 8)) && (at = eng_section_at(p, *len, ENG_SEC_FX)))   /* the rack's targets */
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
+    if ((p[6] & 2u) && (at = drw_ranges_at(p, *len)))
+        (void)drw_list(p, len, at, DRW_L_RANGES, mm);
+    if ((p[7] & (ENG_FLAG_FX_BUS >> 8)) && (at = eng_section_at(p, *len, ENG_SEC_FX))) {   /* the rack */
+        for (n = p[at], e = at + 1u, k = 0; k < n;) {
+            if (dm[p[e]] == 0xFFu) {                    /* (its effect: out of the list and its drawer) */
+                uint32_t dr = at + 1u, j;
+                eng_cut(p, len, e, 2u + p[e + 1u]);
+                p[at] = (uint8_t)--n;
+                for (j = 0; j < n; j++)
+                    dr += 2u + p[dr + 1u];
+                for (t = p[dr++], j = 0; j < t; j++, dr += 3u)
+                    if (p[dr + 1u] > k)
+                        p[dr + 1u]--;
+                    else if (p[dr + 1u] + p[dr + 2u] > k)
+                        p[dr + 2u]--;
+                continue;
+            }
+            p[e] = dm[p[e]];
             for (c = 0; c < p[e + 1u];)
-                if (p[e + 2u + c] == m) {
+                if (drw_mv(&p[e + 2u + c], mm)) {
                     eng_cut(p, len, e + 2u + c, 1u);
                     p[e + 1u]--;
                 } else
-                    (void)drw_down(&p[e + 2u + c++], m);
+                    c++;
             e += 2u + p[e + 1u];
+            k++;
         }
-    if ((p[7] & ENG_FLAG_ORIGINS) && (at = eng_section_at(p, *len, ENG_SEC_ORIGINS))) {   /* u16 n, (module, pattern, u32) */
-        for (n = drw_rd16(p + at), e = at + 2u, k = 0; k < n; k++)
-            if (p[e] == m) {
-                eng_cut(p, len, e, 6u);
-                t = drw_rd16(p + at) - 1u;
-                p[at] = (uint8_t)t, p[at + 1u] = (uint8_t)(t >> 8);
-            } else
-                (void)drw_down(&p[e], m), e += 6u;
+        for (n = p[e++], k = 0; k < n; k++, e += 3u)    /* (the drawers' owners) */
+            if (p[e] != ENG_RACK_OUTPUT && (p[e] = dm[p[e]]) == 0xFFu)
+                return -1;
     }
-    if ((p[6] & 128u) && (at = eng_section_at(p, *len, ENG_SEC_NAMES)))   /* Drum map row names: per map its module */
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
-            uint32_t sz = names_entry(p, *len, e);
-            if (p[e] == m) {
-                eng_cut(p, len, e, sz);
-                p[at]--;
-            } else
-                (void)drw_down(&p[e], m), e += sz;
-        }
-    if ((p[6] & 64u) && (at = eng_section_at(p, *len, ENG_SEC_BUTTONS))) {   /* the Toggles' modules */
-        const uint32_t kinds = at;
+    if ((p[7] & ENG_FLAG_ORIGINS) && (at = eng_section_at(p, *len, ENG_SEC_ORIGINS)) && drw_list(p, len, at, DRW_L_ORIGINS, mm))
+        return -1;
+    if ((p[6] & 128u) && (at = eng_section_at(p, *len, ENG_SEC_NAMES)) && drw_list(p, len, at, DRW_L_NAMES, mm))
+        return -1;
+    if ((p[6] & 64u) && (at = eng_section_at(p, *len, ENG_SEC_BUTTONS)))   /* the Toggles' modules, the Page buttons' devices */
         for (e = at + ENG_PANEL_BUTTONS, k = 0; k < ENG_PANEL_BUTTONS; k++) {
-            if (p[kinds + k] == ENG_BTN_TOGGLE) {
-                for (c = 0; c < p[e];)
-                    if (p[e + 1u + c] == m) {
-                        eng_cut(p, len, e + 1u + c, 1u);
-                        p[e]--;
-                    } else
-                        (void)drw_down(&p[e + 1u + c++], m);
-            }
-            if (p[kinds + k] == ENG_BTN_TOGGLE || p[kinds + k] == ENG_BTN_PAGE)
-                e += 1u + (p[kinds + k] == ENG_BTN_PAGE ? 2u : 1u) * p[e];
+            uint32_t w = p[at + k] == ENG_BTN_PAGE ? 2u : 1u;
+            const uint8_t *m = w == 2u ? dm : mm;
+            if (p[at + k] != ENG_BTN_TOGGLE && w == 1u)
+                continue;
+            for (c = 0; c < p[e];)
+                if (drw_mv(&p[e + 1u + w * c], m)) {
+                    eng_cut(p, len, e + 1u + w * c, w);
+                    p[e]--;
+                } else
+                    c++;
+            e += 1u + w * p[e];
         }
-    }
     if ((p[7] & ENG_FLAG_EXTRAS) && (at = eng_section_at(p, *len, ENG_SEC_EXTRAS)))
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++, e = end)
-            if (drw_extra_fix(p, len, e, &end, 0, m))
-                return -1;
-    if ((p[6] & 32u) && (at = eng_section_at(p, *len, ENG_SEC_DEVICES)))
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++, e = end)
-            if (drw_page_fix(p, len, e, &end, 0, m))
-                return -1;
-    if ((p[7] & ENG_FLAG_LOCKS) && (at = eng_section_at(p, *len, ENG_SEC_LOCKS)))   /* a track or a locked row on m: refused */
         for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
-            uint32_t rows = p[e + 1u], r;
-            if (drw_down(&p[e], m))
+            if (dm[k] == 0xFFu) {
+                eng_cut(p, len, e, drw_extra_next(p, e) - e);
+                p[at]--;
+                continue;
+            }
+            if ((t = p[e]) < ENG_KEYS_UNREACHED) {       /* (the track byte: a device, its flag) */
+                c = dm[t & 0x7Fu];
+                p[e] = (uint8_t)(c != 0xFFu ? (t & ENG_KEYS_UNREACHED_TRACK) | c : t & ENG_KEYS_UNREACHED_TRACK ? ENG_KEYS_UNREACHED : ENG_NO_TRACK);
+            }
+            if (drw_extra_fix(p, len, e, &e, mm))
+                return -1;
+        }
+    if ((p[6] & 32u) && (at = eng_section_at(p, *len, ENG_SEC_DEVICES)))
+        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
+            if (dm[k] == 0xFFu) {
+                eng_cut(p, len, e, drw_page_next(p, e) - e);
+                p[at]--;
+            } else if (drw_page_fix(p, len, e, &e, mm))
+                return -1;
+        }
+    if ((p[7] & ENG_FLAG_LOCKS) && (at = eng_section_at(p, *len, ENG_SEC_LOCKS)))   /* a track or a locked row on one: refused */
+        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
+            uint32_t rows = p[e + 1u];
+            if (drw_mv(&p[e], mm))
                 return -1;
             for (e += 2u, r = 0; r < rows; r++) {
                 for (c = 0; c < p[e]; c++)
-                    if (drw_down(&p[e + 1u + 2u * c], m))
+                    if (drw_mv(&p[e + 1u + 2u * c], mm))
                         return -1;
                 e += 1u + 2u * p[e];
             }
@@ -562,7 +589,7 @@ static int drw_refs_down(uint8_t *p, uint32_t *len, uint32_t m)
     if ((p[7] & ENG_FLAG_PATTERNS) && (at = eng_section_at(p, *len, ENG_SEC_PATTERNS))) {
         uint32_t np, q, b;
         for (n = p[at + 2u], e = at + 3u, k = 0; k < n; k++) {
-            if (drw_down(&p[e], m))
+            if (drw_mv(&p[e], mm))
                 return -1;
             for (np = p[e + 1u], e += 2u, q = 0; q < np; q++) {
                 if (p[e] == 0xFFu) {
@@ -575,72 +602,42 @@ static int drw_refs_down(uint8_t *p, uint32_t *len, uint32_t m)
             }
         }
     }
-    if ((p[6] & 16u) && (at = eng_section_at(p, *len, ENG_SEC_NOTES))) {
-        uint32_t b;
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
-            if (drw_down(&p[e], m))
-                return -1;
-            c = eng_count_at(p, e + 1u, &b);
-            e += 1u + b + 4u * c;
-        }
-    }
-    if ((p[6] & 8u) && (at = eng_section_at(p, *len, ENG_SEC_NOTES))) {   /* the routes end where the notes would start */
-        uint32_t r = eng_cables_end(p, *len);
+    if ((p[6] & 16u) && (at = eng_section_at(p, *len, ENG_SEC_NOTES)) && drw_list(p, len, at, DRW_L_NOTES, mm))
+        return -1;
+    if ((p[6] & 8u) && eng_section_at(p, *len, ENG_SEC_NOTES)) {         /* the routes end where the notes would start */
+        r = eng_cables_end(p, *len);
         if ((p[6] & 4u))
             r = p[1] >= ENG_WTABS ? eng_wtab_end(p, *len, r) : r + p[2];
-        for (n = p[r], e = r + 1u, k = 0; k < n; k++) {
-            int ty = eng_type_at(p, *len, p[e]);
-            uint32_t sz = 2u + (ty < 0 ? 0u : eng_mask_bytes(&DEFS[ty], p[1]));
-            if (ty < 0)
-                return -1;
-            if (p[e] == m) {
-                eng_cut(p, len, e, sz);
-                p[r]--;
-            } else
-                (void)drw_down(&p[e], m), e += sz;
-        }
+        if (drw_list(p, len, r, DRW_L_ROUTES, mm))
+            return -1;
     }
+    for (k = drw_cbn(); k-- > 0u;) {                                      /* the cables (drw_cb) */
+        uint8_t *q = drw_cab(k);
+        if (mm[q[0]] == 0xFFu || mm[q[2]] == 0xFFu)
+            drw_cab_del(p, k);
+        else
+            q[0] = mm[q[0]], q[2] = mm[q[2]];
+    }
+    for (k = 0; k < p[3]; k++) {                                          /* a poly group's note source: 1 + its module */
+        uint8_t *s = p + 8u + ENG_GROUP_REC * k + 44u;
+        if (*s && (*s = (uint8_t)(mm[*s - 1u] + 1u)) == 0u)
+            return -1;
+    }
+    for (at = eng_records_at(p, *len), k = 0; k < p[2]; k++, at += eng_rec_size(p, at))   /* a Drum map's keys source: 2 + its module */
+        if ((p[at] & 0x7Fu) == T_DRUMMAP) {
+            uint8_t *s = p + at + eng_rec_size(p, at) - DRUMMAP_NDATA;
+            if (*s >= 2u)
+                *s = mm[*s - 2u] == 0xFFu ? 0u : (uint8_t)(mm[*s - 2u] + 2u);
+        }
     return 0;
 }
 
-/* module m leaves the copy: every reference to it (drw_refs_down), its cables, then its record, membership byte, B
- * entry and disabled-input mask byte together; the taps and destinations follow. 0 ok, -1 refused */
-static int drw_mod_del(uint8_t *p, uint32_t *len, uint32_t m)
+/* module m's record leaves the copy, with its membership byte, B entry and disabled-input mask byte (nothing names it:
+ * drw_remap took the references) */
+static void drw_rec_del(uint8_t *p, uint32_t *len, uint32_t m)
 {
-    uint32_t n = p[2], g = p[3], at, q, rec, rsz, bmask = 0, bent = 0, bsz = 0, msk = 0, k;
-    uint8_t *c;
-    if (drw_refs_down(p, len, m))
-        return -1;
-    for (q = drw_ncab(p); q-- > 0u;) {
-        c = p + eng_records_end(p, *len, 0) + 4u * q;
-        if (c[0] == m || c[2] == m)
-            drw_cab_del(p, len, q);
-    }
-    at = eng_records_end(p, *len, 0);
-    for (q = 0; q < drw_ncab(p); q++)
-        (void)drw_down(&p[at + 4u * q], m), (void)drw_down(&p[at + 4u * q + 2u], m);
-    for (k = 0; k < g; k++) {                                   /* a poly group's note source: 1 + its module */
-        uint8_t *src = p + 8u + ENG_GROUP_REC * k + 44u;
-        if (*src == m + 1u)
-            return -1;
-        if (*src > m + 1u)
-            (*src)--;
-    }
-    for (rec = eng_records_at(p, *len), k = 0; k < n; k++) {   /* a Drum map's keys source: 2 + its module */
-        if ((p[rec] & 0x7Fu) == T_DRUMMAP) {
-            uint8_t *ks = p + rec + eng_rec_size(p, rec) - DRUMMAP_NDATA;
-            if (*ks == m + 2u)
-                *ks = 0;
-            else if (*ks > m + 2u)
-                (*ks)--;
-        }
-        if (k == m)
-            at = rec;
-        rec += eng_rec_size(p, rec);
-    }
-    rec = at;
-    rsz = eng_rec_size(p, rec);
-    at = eng_cables_to(p, *len, eng_records_end(p, *len, 0));   /* (the B set's mask, or what follows the cables) */
+    uint32_t n = p[2], g = p[3], rec = eng_rec_at(p, *len, m), rsz = eng_rec_size(p, rec), bmask = 0, bent = 0, bsz = 0, k,
+             at = eng_cables_to(p, *len, eng_records_end(p, *len, 0));   /* (the B set's mask, or what follows the cables) */
     if (p[6] & 1u) {
         bmask = at;
         if ((bent = eng_bset_walk(p, *len, at, m)) != 0u) {
@@ -650,9 +647,7 @@ static int drw_mod_del(uint8_t *p, uint32_t *len, uint32_t m)
         at = eng_bset_walk(p, *len, at, 0xFFu);
     }
     if ((p[6] & 4u) && p[1] < ENG_WTABS)
-        msk = at + m;
-    if (msk)
-        eng_cut(p, len, msk, 1u);
+        eng_cut(p, len, at + m, 1u);
     if (bent)
         eng_cut(p, len, bent, bsz);
     if (bmask) {                                                /* the mask's bits past m move down one */
@@ -668,9 +663,6 @@ static int drw_mod_del(uint8_t *p, uint32_t *len, uint32_t m)
     if (g)
         eng_cut(p, len, 8u + ENG_GROUP_REC * g + m, 1u);
     p[2] = (uint8_t)(n - 1u);
-    drw_jack_down(&drw_from, m);
-    drw_jack_down(&drw_to, m);
-    return 0;
 }
 
 /* the record rec (rlen bytes) appended as module p[2], its B entry b (blen bytes, 0 none); 0 ok, -1 no room */
@@ -721,93 +713,13 @@ static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *r
     return 0;
 }
 
-/* the device references after the devices at d and up move by one (ins) or down past d (d itself: -1 when it is a
- * drawer's owner; its rack entry goes, the drawers close the gap) */
-static int drw_devs_shift(uint8_t *p, uint32_t *len, uint32_t d, int ins)
-{
-    uint32_t at, n, k, e, nd, end;
-    if ((p[7] & (ENG_FLAG_FX_BUS >> 8)) && (at = eng_section_at(p, *len, ENG_SEC_FX))) {
-        for (n = p[at], e = at + 1u, k = 0; k < n;) {
-            if (!ins && p[e] == d) {                    /* (its effect: out of the list and its drawer) */
-                uint32_t dr = at + 1u, j, i;
-                eng_cut(p, len, e, 2u + p[e + 1u]);
-                p[at]--;
-                n--;
-                for (j = 0; j < n; j++)
-                    dr += 2u + p[dr + 1u];
-                for (nd = p[dr++], i = 0; i < nd; i++, dr += 3u)
-                    if (p[dr + 1u] > k)
-                        p[dr + 1u]--;
-                    else if (p[dr + 1u] + p[dr + 2u] > k)
-                        p[dr + 2u]--;
-                continue;
-            }
-            if (p[e] >= d + (ins ? 0u : 1u))
-                p[e] = (uint8_t)(ins ? p[e] + 1u : p[e] - 1u);
-            e += 2u + p[e + 1u];
-            k++;
-        }
-        for (nd = p[e++], k = 0; k < nd; k++, e += 3u)
-            if (p[e] != ENG_RACK_OUTPUT) {
-                if (!ins && p[e] == d)
-                    return -1;
-                if (p[e] >= d + (ins ? 0u : 1u))
-                    p[e] = (uint8_t)(ins ? p[e] + 1u : p[e] - 1u);
-            }
-    }
-    if ((p[6] & 64u) && (at = eng_section_at(p, *len, ENG_SEC_BUTTONS))) {   /* the Page buttons' devices */
-        for (e = at + ENG_PANEL_BUTTONS, k = 0; k < ENG_PANEL_BUTTONS; k++) {
-            uint32_t kind = p[at + k], c;
-            if (kind == ENG_BTN_PAGE) {
-                for (c = 0; c < p[e];)
-                    if (!ins && p[e + 1u + 2u * c] == d) {
-                        eng_cut(p, len, e + 1u + 2u * c, 2u);
-                        p[e]--;
-                    } else {
-                        uint8_t *v = p + e + 1u + 2u * c++;
-                        if (*v >= d + (ins ? 0u : 1u))
-                            *v = (uint8_t)(ins ? *v + 1u : *v - 1u);
-                    }
-            }
-            if (kind == ENG_BTN_TOGGLE || kind == ENG_BTN_PAGE)
-                e += 1u + (kind == ENG_BTN_PAGE ? 2u : 1u) * p[e];
-        }
-    }
-    if ((p[7] & ENG_FLAG_EXTRAS) && (at = eng_section_at(p, *len, ENG_SEC_EXTRAS)))   /* the track bytes */
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++, e = end) {
-            uint32_t t = p[e], flag = t < ENG_KEYS_UNREACHED ? t & ENG_KEYS_UNREACHED_TRACK : 0u, v = t < ENG_KEYS_UNREACHED ? t & 0x7Fu : 0xFFu;
-            end = drw_extra_next(p, e);
-            if (v == 0xFFu)
-                continue;
-            if (!ins && v == d)
-                p[e] = flag ? ENG_KEYS_UNREACHED : ENG_NO_TRACK;
-            else if (v >= d + (ins ? 0u : 1u))
-                p[e] = (uint8_t)(flag | (ins ? v + 1u : v - 1u));
-        }
-    return 0;
-}
-/* device d (its pages and extras entries, its rack entry) leaves the copy; 0 ok, -1 refused */
-static int drw_dev_del(uint8_t *p, uint32_t *len, uint32_t d)
-{
-    uint32_t at, end;
-    if (drw_devs_shift(p, len, d, 0) || !(at = drw_extra_at(p, *len, d, &end)))
-        return -1;
-    eng_cut(p, len, at, end - at);
-    p[eng_section_at(p, *len, ENG_SEC_EXTRAS)]--;
-    if (!(at = drw_page_at(p, *len, d, &end)))
-        return -1;
-    eng_cut(p, len, at, end - at);
-    p[eng_section_at(p, *len, ENG_SEC_DEVICES)]--;
-    return 0;
-}
-/* the body's effect device goes in as device d of the copy (its module indices drw_map's); 0 ok, -1 no room */
+/* the body's effect device goes in as device d of the copy (its module indices drw_map's; drw_remap made its room in the
+ * device indices); 0 ok, -1 no room */
 static int drw_dev_add(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t d, const drw_def_t *f)
 {
-    uint32_t at, end, sec, n, k, e;
-    sec = eng_section_at(p, *len, ENG_SEC_DEVICES);
-    if (!sec || (n = p[sec]) >= DRW_DEVS || d > n || *len + (f->page_end - f->page) + (f->ext_end - f->ext) > cap)
+    uint32_t at, sec, k;
+    if (*len + (f->page_end - f->page) + (f->ext_end - f->ext) > cap)
         return -1;
-    (void)drw_devs_shift(p, len, d, 1);
     sec = eng_section_at(p, *len, ENG_SEC_EXTRAS);
     for (at = sec + 1u, k = 0; k < d; k++)
         at = drw_extra_next(p, at);
@@ -819,14 +731,14 @@ static int drw_dev_add(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t d, cons
         eng_cut(p, len, at + 6u, p[at + 5u]);
         p[at + 5u] = 0;
     }
-    (void)drw_extra_fix(p, len, at, &e, 1, 0);
+    (void)drw_extra_fix(p, len, at, &k, drw_map);
     p[sec]++;
     sec = eng_section_at(p, *len, ENG_SEC_DEVICES);
     for (at = sec + 1u, k = 0; k < d; k++)
         at = drw_page_next(p, at);
     eng_gap(p, len, at, f->page_end - f->page);
     memcpy(p + at, f->b + f->page, f->page_end - f->page);
-    (void)drw_page_fix(p, len, at, &end, 1, 0);
+    (void)drw_page_fix(p, len, at, &k, drw_map);
     p[sec]++;
     return 0;
 }
@@ -860,17 +772,6 @@ static int drw_rack_add(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t r, uin
 
 /* ---- the chain */
 
-static void drw_end_add(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
-{
-    uint32_t k;
-    for (k = 0; k < j->n[ch]; k++)
-        if (j->m[ch][k] == m && j->q[ch][k] == q)
-            return;
-    if (j->n[ch] < DRW_ENDS) {
-        j->m[ch][j->n[ch]] = (uint8_t)m;
-        j->q[ch][j->n[ch]++] = (uint8_t)q;
-    }
-}
 static int drw_has_end(const drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
 {
     uint32_t k;
@@ -878,6 +779,18 @@ static int drw_has_end(const drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
         if (j->m[ch][k] == m && j->q[ch][k] == q)
             return 1;
     return 0;
+}
+static uint8_t drw_full;                             /* an endpoint past DRW_ENDS came: the rebuild refuses */
+static void drw_end_add(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
+{
+    if (drw_has_end(j, ch, m, q))
+        return;
+    if (j->n[ch] >= DRW_ENDS) {
+        drw_full = 1;
+        return;
+    }
+    j->m[ch][j->n[ch]] = (uint8_t)m;
+    j->q[ch][j->n[ch]++] = (uint8_t)q;
 }
 static int drw_same(const drw_jack_t *j)                 /* both channels the same endpoints (fx-drawer.ts sameEnds) */
 {
@@ -889,153 +802,109 @@ static int drw_same(const drw_jack_t *j)                 /* both channels the sa
             return 0;
     return 1;
 }
-static int drw_all_stereo(const uint8_t *p, uint32_t len, const drw_jack_t *j, uint32_t ch)
+/* the same endpoints on both channels, every one a stereo module (one jack carries both) */
+static int drw_stereo_jack(const uint8_t *p, uint32_t len, const drw_jack_t *j)
 {
     uint32_t k;
-    for (k = 0; k < j->n[ch]; k++)
-        if (!drw_stereo(p, len, j->m[ch][k]))
+    if (!drw_same(j) || !j->n[0])
+        return 0;
+    for (k = 0; k < j->n[0]; k++)
+        if (!drw_stereo(p, len, j->m[0][k]))
             return 0;
-    return j->n[ch] > 0u;
+    return 1;
 }
 /* the effect's chain jacks (its definition's endpoints through drw_map) */
 static void drw_jacks(const drw_def_t *f, drw_jack_t *in, drw_jack_t *out)
 {
     uint32_t k;
-    in->n[0] = in->n[1] = out->n[0] = out->n[1] = 0;
+    memset(in, 0, sizeof *in);
+    memset(out, 0, sizeof *out);
     for (k = 0; k < f->nports; k++) {
         const uint8_t *e = f->ports + 3u * k;
         drw_end_add(e[0] < DRW_OUT_L ? in : out, e[0] & 1u, drw_map[e[1]], e[2]);
     }
 }
-/* a cable from (fm, fq) to (tm, tq), side sb (0 whole, 1 L, 2 R), unless the copy has it */
-static int drw_link(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t fm, uint32_t fq, uint32_t tm, uint32_t tq, uint32_t sb)
-{
-    uint32_t at = eng_records_end(p, *len, 0), k, n = drw_ncab(p);
-    uint8_t c[4];
-    for (k = 0; k < n; k++)
-        if (p[at + 4u * k] == fm && p[at + 4u * k + 1u] == fq && p[at + 4u * k + 2u] == tm && p[at + 4u * k + 3u] == tq)
-            return 0;
-    c[0] = (uint8_t)fm, c[1] = (uint8_t)fq, c[2] = (uint8_t)tm, c[3] = (uint8_t)tq;
-    return drw_cab_add(p, len, cap, c, sb, 0);
-}
-/* t (on channel R) is the right jack of an input pair whose left jack `to` lists on channel L (fx-drawer.ts pairRight) */
-static int drw_pair_right(const uint8_t *p, uint32_t len, const drw_jack_t *to, uint32_t m, uint32_t q)
+/* the right input of module m's pair when q is its left one (DEF_RIN), else q */
+static uint32_t drw_rin(const uint8_t *p, uint32_t len, uint32_t m, uint32_t q)
 {
     int ty = eng_type_at(p, len, m), r = ty >= 0 && ty != T_STUTIL ? DEF_RIN((uint32_t)ty) : -1;
-    return r >= 0 && q == (uint32_t)r && drw_has_end(to, 0, m, 0);
+    return r >= 0 && q == 0u ? (uint32_t)r : q;
 }
-/* fx-drawer.ts applyChain's step: from's jacks into to's */
+/* fx-drawer.ts applyChain's step: from's jacks into to's, channel by channel. Where one side is a stereo jack and the
+ * other is not (mode 1: to, mode 2: from), the other side's endpoint on one channel only takes a side cable (L / R) and
+ * one on both a whole one; else L into L, R into R, but not a mono source's R into the right jack of a pair whose left
+ * jack it feeds (fx-drawer.ts pairRight). A cable the copy has already is not doubled */
 static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *from, const drw_jack_t *to)
 {
-    uint32_t i, j, rc = 0;
-    int fs = drw_same(from), ts = drw_same(to);
-    if (ts && drw_all_stereo(p, *len, to, 0) && !fs) {
-        for (i = 0; i < from->n[0]; i++)
-            for (j = 0; j < to->n[0]; j++)
-                rc |= (uint32_t)drw_link(p, len, cap, from->m[0][i], from->q[0][i], to->m[0][j], to->q[0][j],
-                                         drw_has_end(from, 1, from->m[0][i], from->q[0][i]) ? 0u : 1u);
-        for (i = 0; i < from->n[1]; i++)
-            if (!drw_has_end(from, 0, from->m[1][i], from->q[1][i]))
-                for (j = 0; j < to->n[0]; j++)
-                    rc |= (uint32_t)drw_link(p, len, cap, from->m[1][i], from->q[1][i], to->m[0][j], to->q[0][j], 2u);
-    } else if (fs && drw_all_stereo(p, *len, from, 0) && !ts) {
-        for (j = 0; j < to->n[0]; j++)
-            for (i = 0; i < from->n[0]; i++)
-                rc |= (uint32_t)drw_link(p, len, cap, from->m[0][i], from->q[0][i], to->m[0][j], to->q[0][j],
-                                         drw_has_end(to, 1, to->m[0][j], to->q[0][j]) ? 0u : 1u);
-        for (j = 0; j < to->n[1]; j++)
-            if (!drw_has_end(to, 0, to->m[1][j], to->q[1][j]))
-                for (i = 0; i < from->n[1]; i++)
-                    rc |= (uint32_t)drw_link(p, len, cap, from->m[1][i], from->q[1][i], to->m[1][j], to->q[1][j], 2u);
-    } else {
-        for (i = 0; i < from->n[0]; i++)
-            for (j = 0; j < to->n[0]; j++)
-                rc |= (uint32_t)drw_link(p, len, cap, from->m[0][i], from->q[0][i], to->m[0][j], to->q[0][j], 0u);
-        for (j = 0; j < to->n[1]; j++)
-            if (!fs || !drw_pair_right(p, *len, to, to->m[1][j], to->q[1][j]))
-                for (i = 0; i < from->n[1]; i++)
-                    rc |= (uint32_t)drw_link(p, len, cap, from->m[1][i], from->q[1][i], to->m[1][j], to->q[1][j], 0u);
-    }
-    return rc ? -1 : 0;
+    uint32_t ch, i, j, k, n, sb, mode = drw_stereo_jack(p, *len, to) && !drw_same(from) ? 1u
+                                       : drw_stereo_jack(p, *len, from) && !drw_same(to) ? 2u : 0u;
+    int fs = drw_same(from);
+    uint8_t c[4];
+    for (ch = 0; ch < 2u; ch++)
+        for (i = 0; i < from->n[ch]; i++)
+            for (j = 0; j < to->n[ch]; j++) {
+                c[0] = from->m[ch][i], c[1] = from->q[ch][i], c[2] = to->m[ch][j], c[3] = to->q[ch][j];
+                sb = 0;
+                if (mode) {
+                    const drw_jack_t *x = mode == 1u ? from : to;
+                    const uint8_t *e = mode == 1u ? c : c + 2;
+                    if (drw_has_end(x, ch ^ 1u, e[0], e[1])) {
+                        if (ch)
+                            continue;
+                    } else
+                        sb = ch + 1u;
+                } else if (ch && fs && c[3] != 0u && drw_rin(p, *len, c[2], 0u) == c[3] && drw_has_end(to, 0, c[2], 0u))
+                    continue;
+                for (k = 0, n = drw_cbn(); k < n && memcmp(drw_cab(k), c, 4u); k++)
+                    ;
+                if (k == n && drw_cab_add(p, c, sb, 0))
+                    return -1;
+            }
+    return 0;
 }
 
-/* the chain's ends off the old drawer (its first effect's inputs, its last one's outputs; their definitions name the jacks),
- * or off an empty drawer's instrument (its cables into the Output, which go): drw_from, drw_to. dv: the old effects'
- * devices (cnt), own: the instrument's device; in: the old effects' modules (bit set). 0 ok, -1 no ends */
-static int drw_ends(uint8_t *p, uint32_t *len, const uint8_t *dv, uint32_t cnt, uint32_t own, const uint8_t *in)
+/* the chain's ends off the old drawer (devices d0 .. d0 + cnt - 1, its modules drw_mm's 0xFF): the cables into its first
+ * effect's chain inputs and out of its last one's chain outputs (their definitions name the jacks), into drw_from, drw_to.
+ * 0 ok, -1 no ends */
+static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
 {
     drw_def_t f;
-    drw_jack_t ji, jo;
+    static drw_jack_t ji UI_POOL, jo UI_POOL;
     uint32_t at, end, k, q, n, side, ch, edge;
-    uint8_t c[4];
-    drw_from.n[0] = drw_from.n[1] = drw_to.n[0] = drw_to.n[1] = 0;
-    if (!cnt) {
-        if (!(at = drw_extra_at(p, *len, own, &end)))
+    const uint8_t *c;
+    memset(&drw_from, 0, sizeof drw_from);
+    memset(&drw_to, 0, sizeof drw_to);
+    for (edge = 0; edge < 2u; edge++) {                         /* (0: the first effect's inputs, 1: the last's outputs) */
+        const drw_jack_t *j = edge ? &jo : &ji;
+        uint32_t mine = edge ? 0u : 2u, other = 2u - mine;
+        int st, split;
+        if (!(at = drw_extra_at(p, len, d0 + (edge ? cnt - 1u : 0u), &end)) || drw_load((uint32_t)rd32(p + at + 1u), &f)
+            || (n = drw_members(p, at, drw_ma)) != drw_members(f.b, f.ext, drw_mb))
             return -1;
-        n = drw_members(p, at, drw_ma);
-        for (q = drw_ncab(p); q-- > 0u;) {
-            drw_cable(p, *len, q, c);
-            for (k = 0; k < n && drw_ma[k] != c[0]; k++)
-                ;
-            if (k == n || eng_type_at(p, *len, c[2]) != T_OUTPUT || c[3] > OUTPUT_I_R)
-                continue;
-            drw_end_add(&drw_from, c[3], c[0], c[1]);
-            drw_end_add(&drw_to, c[3], c[2], c[3]);
-            drw_cab_del(p, len, q);
+        memset(drw_map, 0xFF, sizeof drw_map);                  /* (the body's members, in order, are the patch's) */
+        for (k = 0; k < n; k++)
+            drw_map[drw_mb[k]] = drw_ma[k];
+        drw_jacks(&f, &ji, &jo);
+        st = drw_stereo_jack(p, len, j);
+        split = !drw_same(j);                                   /* (L and R apart: an endpoint on both, a jack's `also`, names
+                                                                 * no channel; the ones on one do) */
+        for (q = 0; q < drw_cbn(); q++) {
+            c = drw_cab(q);
+            if (drw_mm[c[other]] == 0xFFu || (split && drw_has_end(j, 0, c[mine], c[mine + 1u]) && drw_has_end(j, 1, c[mine], c[mine + 1u])))
+                continue;                                       /* (inside the drawer, or a shared endpoint) */
+            side = (k = drw_side_in(drw_cb, 2u + 4u * drw_cbn(), p, q)) ? drw_cb[k + 1u] & 3u : 0u;
+            for (ch = 0; ch < 2u; ch++)
+                if (drw_has_end(j, ch, c[mine], c[mine + 1u]) && (!st || !side || side == ch + 1u))
+                    drw_end_add(edge ? &drw_to : &drw_from, ch, c[other], c[other + 1u]);
         }
-    } else
-        for (edge = 0; edge < 2u; edge++) {                     /* (0: the first effect's inputs, 1: the last's outputs) */
-            uint32_t e = dv[edge ? cnt - 1u : 0u], structure;
-            if (!(at = drw_extra_at(p, *len, e, &end)))
-                return -1;
-            structure = (uint32_t)rd32(p + at + 1u);
-            n = drw_members(p, at, drw_ma);
-            if (drw_load(structure, &f))
-                return -1;
-            {                                                   /* (the body's members, in order, are the patch's) */
-                uint32_t bn = drw_members(f.b, f.ext, drw_mb), i;
-                if (bn != n)
-                    return -1;
-                for (i = 0; i < 256u; i++)
-                    drw_map[i] = 0xFFu;
-                for (i = 0; i < n; i++)
-                    if (eng_type_at(f.b, f.blen, drw_mb[i]) != eng_type_at(p, *len, drw_ma[i]))
-                        return -1;
-                    else
-                        drw_map[drw_mb[i]] = drw_ma[i];
-            }
-            drw_jacks(&f, &ji, &jo);
-            {
-                const drw_jack_t *j = edge ? &jo : &ji;
-                int st = drw_same(j) && drw_all_stereo(p, *len, j, 0);
-                for (q = 0; q < drw_ncab(p); q++) {
-                    uint32_t mine = edge ? 0u : 2u, other = edge ? 2u : 0u, s;
-                    drw_cable(p, *len, q, c);
-                    if (in[c[other] >> 3] >> (c[other] & 7u) & 1u)
-                        continue;                               /* (inside the drawer) */
-                    s = drw_side_of(p, *len, q);
-                    side = s ? p[s + 1u] & 3u : 0u;
-                    for (ch = 0; ch < 2u; ch++) {
-                        if (!drw_has_end(j, ch, c[mine], c[mine + 1u]))
-                            continue;
-                        if (st && side && side != ch + 1u)
-                            continue;
-                        drw_end_add(edge ? &drw_to : &drw_from, ch, c[other], c[other + 1u]);
-                    }
-                }
-            }
-        }
+    }
     if (!drw_from.n[0] || !drw_to.n[0])
         return -1;
-    for (ch = 0; ch < 2u; ch++)                                 /* (the source copied to an R that had none) */
-        if (!drw_from.n[1])
-            for (k = 0; k < drw_from.n[0]; k++)
-                drw_end_add(&drw_from, 1, drw_from.m[0][k], drw_from.q[0][k]);
+    if (!drw_from.n[1])                                          /* (the source copied to an R that had none) */
+        drw_from.n[1] = drw_from.n[0], memcpy(drw_from.m[1], drw_from.m[0], DRW_ENDS), memcpy(drw_from.q[1], drw_from.q[0], DRW_ENDS);
     if (!drw_to.n[1])                                            /* (the jack-pair rule left R free: its right jack) */
-        for (k = 0; k < drw_to.n[0]; k++) {
-            int ty = eng_type_at(p, *len, drw_to.m[0][k]), r = ty >= 0 && ty != T_STUTIL ? DEF_RIN((uint32_t)ty) : -1;
-            drw_end_add(&drw_to, 1, drw_to.m[0][k], r >= 0 && drw_to.q[0][k] == 0u ? (uint32_t)r : drw_to.q[0][k]);
-        }
+        for (k = 0; k < drw_to.n[0]; k++)
+            drw_end_add(&drw_to, 1, drw_to.m[0][k], drw_rin(p, len, drw_to.m[0][k], drw_to.q[0][k]));
     return 0;
 }
 
@@ -1047,21 +916,11 @@ static int drw_ends(uint8_t *p, uint32_t *len, const uint8_t *dv, uint32_t cnt, 
 static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *len, uint32_t cap, uint32_t own,
                      const uint32_t *st, uint32_t n, uint32_t *miss)
 {
-    static uint8_t dv[ENG_FX_EFFECTS] UI_POOL, in[32] UI_POOL;
     drw_def_t f;
-    drw_jack_t ji, jo, prev;
-    uint32_t at, k, nd, r = 0, first = 0, cnt = 0, need = ENG_SIDES, grouped, place, e, runs = 0, i, end, nm;
-    if (n > ENG_FX_EFFECTS)
-        return DRW_ROOM;
-    for (k = 0; k < n; k++)
-        if (!drw_has(st[k])) {
-            *miss = k;
-            return DRW_MISSING;
-        }
-    if (slen > cap || slen < 8u || src[1] < 66u || !(src[7] & (ENG_FLAG_FX_BUS >> 8)))
+    static drw_jack_t ji UI_POOL, jo UI_POOL, prev UI_POOL;
+    uint32_t at, e, k, i, nd, r, first, cnt, d0 = 0, need = ENG_SIDES, runs = 0, nmod, ndev, end;
+    if (n > ENG_FX_EFFECTS || slen > cap || slen < 8u || src[1] < 66u || !(src[7] & (ENG_FLAG_FX_BUS >> 8)))
         return DRW_SHAPE;
-    memcpy(p, src, slen);
-    *len = slen;
     for (k = 0; k < n; k++) {
         if (drw_load(st[k], &f)) {
             *miss = k;
@@ -1070,50 +929,48 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         if (f.b[1] > need)
             need = f.b[1];
     }
-    if (p[1] < need && eng_raise(p, len, cap, need))
-        return DRW_SHAPE;
-    grouped = eng_cables_grouped(p);
-    if (drw_ungroup(p, len, cap))
+    memcpy(p, src, slen);
+    *len = slen;
+    if ((p[1] < need && eng_raise(p, len, cap, need)) || drw_cab_take(p, len))
         return DRW_ROOM;
-    at = eng_section_at(p, *len, ENG_SEC_FX);                   /* the drawer: its effects' devices */
+    at = eng_section_at(p, *len, ENG_SEC_FX);                   /* the drawer: its effects' devices, d0 on */
     for (k = 0, e = at + 1u; k < p[at]; k++)
         e += 2u + p[e + 1u];
-    for (nd = p[e++]; r < nd && p[e + 3u * r] != own; r++)
+    for (nd = p[e++], r = 0; r < nd && p[e + 3u * r] != own; r++)
         ;
-    if (r == nd)
+    if (r == nd || !(cnt = p[e + 3u * r + 2u]))
         return DRW_SHAPE;
     first = p[e + 3u * r + 1u];
-    cnt = p[e + 3u * r + 2u];
-    for (k = 0, e = at + 1u; k < first + cnt; k++) {
-        if (k >= first)
-            dv[k - first] = p[e];
-        e += 2u + p[e + 1u];
-    }
-    memset(in, 0, sizeof in);
+    for (k = 0, e = at + 1u; k < first + cnt; k++, e += 2u + p[e + 1u])
+        if (k == first)
+            d0 = p[e];
+        else if (k > first && p[e] != d0 + k - first)
+            return DRW_SHAPE;
+    nmod = p[2];
+    ndev = p[eng_section_at(p, *len, ENG_SEC_DEVICES)];
+    if (ndev - cnt + n > DRW_DEVS || d0 + cnt > ndev)
+        return DRW_ROOM;
+    memset(drw_mm, 0, sizeof drw_mm);                           /* the maps: the old effects' modules and devices go */
     for (k = 0; k < cnt; k++) {
-        if (!(at = drw_extra_at(p, *len, dv[k], &end)) || (k && dv[k] != dv[k - 1u] + 1u))
+        if (!(at = drw_extra_at(p, *len, d0 + k, &end)))
             return DRW_SHAPE;
-        for (nm = drw_members(p, at, drw_ma), i = 0; i < nm; i++)
-            in[drw_ma[i] >> 3] |= (uint8_t)(1u << (drw_ma[i] & 7u));
+        for (e = drw_members(p, at, drw_ma), i = 0; i < e; i++)
+            drw_mm[drw_ma[i]] = 0xFFu;
     }
-    place = cnt ? dv[0] : own + 1u;                              /* (the drawer's devices follow its instrument's) */
-    if (drw_ends(p, len, dv, cnt, own, in))
+    for (k = 0, i = 0; k < 256u; k++) {
+        if (drw_mm[k] != 0xFFu)
+            drw_mm[k] = (uint8_t)(k < nmod ? i++ : k);
+        drw_dm[k] = (uint8_t)(k < d0 || k >= ndev ? k : k < d0 + cnt ? 0xFFu : k - cnt + n);
+    }
+    drw_full = 0;
+    if (drw_ends(p, *len, d0, cnt) || drw_full || drw_remap(p, len, drw_mm, drw_dm))
         return DRW_SHAPE;
-    for (k = cnt; k-- > 0u;) {                                   /* the old effects go: their devices, then their modules */
-        if (!(at = drw_extra_at(p, *len, dv[k], &end)))
-            return DRW_SHAPE;
-        nm = drw_members(p, at, drw_ma);
-        if (drw_dev_del(p, len, dv[k]))
-            return DRW_SHAPE;
-        for (i = 0; i < nm; i++) {                               /* (highest first: the rest keep their indices) */
-            uint32_t j, top = 0, ti = 0;
-            for (j = 0; j < nm; j++)
-                if (drw_ma[j] != 0xFFu && drw_ma[j] >= top)
-                    top = drw_ma[j], ti = j;
-            drw_ma[ti] = 0xFFu;
-            if (drw_mod_del(p, len, top))
-                return DRW_SHAPE;
-        }
+    for (k = nmod; k-- > 0u;)
+        if (drw_mm[k] == 0xFFu)
+            drw_rec_del(p, len, k);
+    for (k = 0; k < 2u * DRW_ENDS; k++) {                       /* (the ends are outside the drawer: they stay) */
+        drw_from.m[k / DRW_ENDS][k % DRW_ENDS] = drw_mm[drw_from.m[k / DRW_ENDS][k % DRW_ENDS]];
+        drw_to.m[k / DRW_ENDS][k % DRW_ENDS] = drw_mm[drw_to.m[k / DRW_ENDS][k % DRW_ENDS]];
     }
     at = eng_section_at(p, *len, ENG_SEC_FX);                    /* (the other effects' targets count against the runs) */
     for (k = 0, e = at + 1u; k < p[at]; k++) {
@@ -1153,21 +1010,17 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
             c[0] = drw_map[c[0]];
             c[2] = drw_map[c[2]];
             s = drw_side_of(f.b, f.blen, i);
-            if (drw_cab_add(p, len, cap, c, s ? f.b[s + 1u] : 0u, s ? f.b + s + 2u : 0))
+            if (drw_cab_add(p, c, s ? f.b[s + 1u] : 0u, s ? f.b + s + 2u : 0))
                 return DRW_ROOM;
         }
-        if (drw_dev_add(p, len, cap, place + k, &f) || drw_rack_add(p, len, cap, r, first + k, place + k, &f, &runs))
+        if (drw_dev_add(p, len, cap, d0 + k, &f) || drw_rack_add(p, len, cap, r, first + k, d0 + k, &f, &runs))
             return DRW_ROOM;
         drw_jacks(&f, &ji, &jo);
         if (drw_step(p, len, cap, &prev, &ji))
             return DRW_ROOM;
         prev = jo;
     }
-    if (drw_step(p, len, cap, &prev, &drw_to))
-        return DRW_ROOM;
-    if (grouped)
-        drw_regroup(p, len);
-    return DRW_OK;
+    return drw_step(p, len, cap, &prev, &drw_to) || drw_cab_put(p, len, cap) ? DRW_ROOM : DRW_OK;
 }
 
 /* ---- loading a drawer preset (pages_ui.c dp_load) */
@@ -1294,22 +1147,15 @@ static int drw_fx_used(uint32_t structure)
 }
 
 /* the effect store keeps a definition while a live preset's DRAWER section names its structure (fw-contract.md (b)); the
- * others go, so does an older twin of one (a cut between a put's commit and its kill). After every preset store or delete
- * and at boot, with the pattern store's pl_gc. The built-ins are never in the store */
+ * others go. After every preset delete and at boot, with the pattern store's pl_gc (a cut replacement's twin keeps its id:
+ * the store's scan settles it). The built-ins are never in the store */
 static void drw_fx_gc(void)
 {
-    pt_hdr_t h, o, x;
-    uint32_t k = 0, j, structure, at;
-    while (!pt_fx_at(k, &structure, &h)) {
-        if (pt_fx_find(structure, &o) >= 0 && o.seq == h.seq && drw_fx_used(structure)) {
+    pt_hdr_t h;
+    uint32_t k = 0, structure;
+    while (!pt_fx_at(k, &structure, &h))
+        if (drw_fx_used(structure))
             k++;
-            continue;
-        }
-        for (at = 0, j = 0; !pt_iter(&at, &x); at += pt_size(x.len))   /* (the k-th: killed by its place) */
-            if (x.magic == PT_EMAGIC && x.len >= 8u && j++ == k) {
-                if (pt_kill(at))
-                    return;
-                break;
-            }
-    }
+        else if (pt_fx_del(structure))
+            return;
 }
