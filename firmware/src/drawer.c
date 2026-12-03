@@ -6,9 +6,9 @@
  * A v2 drawer preset (presetstore.c, its DRAWER section) names the effects of its instrument's drawer in chain order. When
  * the drawer holds others, loading it rebuilds the drawer as the editor's applyDrawerPreset does (D-1216): drw_build makes
  * a copy of the running patch whose drawer holds exactly the preset's effects. Each effect comes from its definition (an
- * EFD1 record, web/src/effect-def.ts): the Library's factory effects are compiled in (fx_builtin.h, export-defs), the
- * user's own are in the effect store (patstore.c EFX1 records, the editor's EFFECTS PUT). Lookup is by structure, built in
- * first. The copy:
+ * EFD1 record, web/src/effect-def.ts): the Library's factory effects come with the factory sounds (the factory region's
+ * layout 5, factory.c fc_effect, written by export-defs), the user's own are in the effect store (patstore.c EFX1
+ * records, the editor's EFFECTS PUT). Lookup is by structure, built in first. The copy:
  *   - the old effects go: their devices (pages, extras, rack entries; device indices after them move down), their modules
  *     (records, membership bytes, B set entries, the cables to and from them; every module index after them moves down);
  *   - each new effect's modules are appended (its body's members, their records and B entries, the cables between them
@@ -21,8 +21,6 @@
  * the Output. A patch this cannot take apart (an effect module a Steps track, a P-lock or a poly group names, an old
  * effect with no definition, a chain with no ends) is refused (DRW_SHAPE) and the preset loads as the drawer lets it.
  * Everything works in the caller's buffer and drw_rec; the patch it copies is never written. */
-#include "lz_unpack.h"
-#include "fx_builtin.h"
 
 #define DRW_REC_MAX 2048u                   /* an EFD1 record's longest (patstore.c PT_MAX) */
 #define DRW_ENDS 8u                         /* endpoints one channel of a chain jack holds at most */
@@ -168,15 +166,20 @@ static int drw_stereo(const uint8_t *p, uint32_t len, uint32_t m)
 
 /* ---- the definitions */
 
+/* a built-in definition of this structure (the factory region's, factory.c fc_effect) */
+static int drw_builtin(uint32_t structure)
+{
+    uint32_t k, s, n;
+    for (k = 0; !fc_effect_at(k, &s, &n); k++)
+        if (s == structure)
+            return 1;
+    return 0;
+}
 /* a definition of this structure: built in, else in the effect store */
 static int drw_has(uint32_t structure)
 {
-    uint32_t i;
     pt_hdr_t h;
-    for (i = 0; i < FX_BUILTIN_N; i++)
-        if (FX_BUILTIN[i].structure == structure)
-            return 1;
-    return pt_fx_find(structure, &h) >= 0;
+    return drw_builtin(structure) || pt_fx_find(structure, &h) >= 0;
 }
 
 /* the EFD1 record r (n bytes) of `structure` read into d; 0 ok, -1 not one (a body this code cannot splice) */
@@ -225,12 +228,8 @@ static int drw_parse(const uint8_t *r, uint32_t n, uint32_t structure, drw_def_t
 /* the definition of `structure` into drw_rec and d; 0 ok, -1 none or not readable */
 static int drw_load(uint32_t structure, drw_def_t *d)
 {
-    uint32_t i;
-    int32_t n = -1;
-    for (i = 0; i < FX_BUILTIN_N && n < 0; i++)
-        if (FX_BUILTIN[i].structure == structure)
-            n = lz_unpack(FX_BUILTIN[i].lz, FX_BUILTIN[i].lz_len, drw_rec, sizeof drw_rec) == FX_BUILTIN[i].len ? FX_BUILTIN[i].len : -2;
-    if (n == -1)
+    int32_t n = fc_effect(structure, drw_rec, sizeof drw_rec);
+    if (n < 0)
         n = pt_fx_get(structure, drw_rec, sizeof drw_rec);
     return n < 0 ? -1 : drw_parse(drw_rec, (uint32_t)n, structure, d);
 }

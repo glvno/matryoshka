@@ -1097,26 +1097,27 @@ static void drw_poll(void)
     ui_full = 1;
 }
 
-/* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (fx_builtin.h), then the effect store's (patstore.c EFX1) */
+/* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
+ * store's (patstore.c EFX1) */
 static uint32_t fx_put_got;                         /* EFFECTS PUT: the bytes gathered in m1_up so far */
 static uint32_t m1_fx_count(void)
 {
-    uint32_t n = FX_BUILTIN_N, s;
+    uint32_t nb = fc_neffects(), n = nb, s;
     pt_hdr_t h;
-    while (!pt_fx_at(n - FX_BUILTIN_N, &s, &h))
+    while (!pt_fx_at(n - nb, &s, &h))
         n++;
     return n;
 }
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
 {
-    uint32_t s, i, id = 0, len, end = 0;
+    uint32_t s, i, id = 0, len, end = 0, nb = fc_neffects();
     const char *name;
     pt_hdr_t h;
-    if (k < FX_BUILTIN_N) {
-        s = FX_BUILTIN[k].structure;
-        len = FX_BUILTIN[k].len;
-        name = FX_BUILTIN[k].name;
-    } else if (!pt_fx_at(k - FX_BUILTIN_N, &s, &h)) {
+    if (k < nb) {
+        if (fc_effect_at(k, &s, &len) || fc_effect(s, drw_rec, sizeof drw_rec) < 30)
+            return 0;
+        name = (const char *)drw_rec + 12;              /* (the record's name, 16 bytes) */
+    } else if (!pt_fx_at(k - nb, &s, &h)) {
         id = h.id;
         len = h.len;
         name = h.name;
@@ -1124,8 +1125,8 @@ static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
         return 0;
     out[0] = (uint8_t)s, out[1] = (uint8_t)(s >> 8), out[2] = (uint8_t)(s >> 16), out[3] = (uint8_t)(s >> 24);
     out[4] = (uint8_t)id, out[5] = (uint8_t)(id >> 8), out[6] = (uint8_t)len, out[7] = (uint8_t)(len >> 8);
-    out[8] = k < FX_BUILTIN_N ? 1u : 2u;
-    for (i = 0; i < 16u; i++) {                    /* (a stored name fills all 16: no terminator) */
+    out[8] = k < nb ? 1u : 2u;
+    for (i = 0; i < 16u; i++) {                    /* (a name of 16 has no terminator) */
         end |= !name[i];
         out[9u + i] = end ? 0u : (uint8_t)name[i];
     }
@@ -1152,9 +1153,8 @@ static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, cons
     fx_put_got = 0;
     if (drw_parse(m1_up, total, structure, &f))
         return S_RANGE;
-    for (i = 0; i < FX_BUILTIN_N; i++)
-        if (FX_BUILTIN[i].structure == structure)
-            return S_OK;                            /* (built in: nothing to keep) */
+    if (drw_builtin(structure))
+        return S_OK;                                /* (built in: nothing to keep) */
     for (i = 0; i < 16u; i++)
         name[i] = (char)m1_up[12u + i];
     name[16] = 0;
@@ -1173,17 +1173,8 @@ static uint32_t m1_fx_del(uint32_t structure, uint32_t force)
 }
 static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)
 {
-    drw_def_t f;
-    int32_t n;
-    uint32_t i;
-    for (i = 0; i < FX_BUILTIN_N; i++)
-        if (FX_BUILTIN[i].structure == structure) {
-            if (drw_load(structure, &f))
-                return 0;
-            *len = FX_BUILTIN[i].len;
-            return drw_rec;
-        }
-    if ((n = pt_fx_get(structure, drw_rec, sizeof drw_rec)) < 0)
+    int32_t n = fc_effect(structure, drw_rec, sizeof drw_rec);
+    if (n < 0 && (n = pt_fx_get(structure, drw_rec, sizeof drw_rec)) < 0)
         return 0;
     *len = (uint32_t)n;
     return drw_rec;

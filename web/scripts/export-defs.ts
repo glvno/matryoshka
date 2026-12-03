@@ -338,6 +338,19 @@ const binaries = presetNames.map(name => {
   if (binary.length > DEVICE.bytes) throw new Error(`${name}: selected factory patch exceeds native byte limit`);
   return binary;
 });
+// the built-in factory effects (Q17, #1546, firmware/src/drawer.c, kept in the factory region: factory-region.ts layout 5):
+// every Library effect in its 1.27 form, the legacy Drive and Reverb (the 1.26 drawers' and converted buses' forms; legacy
+// Chorus and Delay are the 1.27 ones), Duck (the Compressor's structure: one definition serves both), one EFD1 record
+// (src/effect-def.ts) per structure
+const builtinEffects = ((): Uint8Array[] => {
+  const forms: (() => EffectDefinition)[] = [
+    ...EFFECT_CATALOG.map((e) => () => effectDefinition(catalogEffectDef(e), e.name, e.mode === 'wet' ? EFD1_FLAG_STEREO_DRY : 0)),
+    ...(['drive', 'chorus', 'delay', 'reverb'] as const).map((k) => () => effectDefinition(legacyEffectDef(k), k[0].toUpperCase() + k.slice(1), EFD1_FLAG_LEGACY)),
+    () => effectDefinition(duckDef(), DUCK_NAME),
+  ];
+  const seen = new Set<string>();
+  return forms.map((make) => make()).filter((d) => !seen.has(d.structure) && !!seen.add(d.structure)).map((d) => d.bytes);
+})();
 let setId = 0;
 { // the factory set's fingerprint (24 bits of FNV-1a over every name and binary, never 0, never the tier-only 0xFFFFFF):
   // stored in the settings record, a change checks new factory names and released copies, without rewriting saved patches
@@ -348,9 +361,11 @@ let setId = 0;
   // then the firmware-tier overrides, when there are any: a region that gains a copy of a tier patch is new content, which
   // the editor offers to an FM-1 that has the region before it (factory-content.ts factoryOffer compares the sets)
   if (FIRMWARE_TIER_OVERRIDES.length) for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER_OVERRIDES))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
+  // then the built-in effects' records: a changed effect is new content too
+  for (const r of builtinEffects) for (const x of r) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   setId = (h & 0xffffff) || 1;
   if (setId === TIER_SET) setId = TIER_SET - 1;
-  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any),', '   24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names new to the bank (main.c bank_add)', '   and gives an untouched released copy today\'s patch (bank_upgrade.h). */');
+  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any, then the', '   built-in effects\' EFD1 records), 24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names', '   new to the bank (main.c bank_add) and gives an untouched released copy today\'s patch (bank_upgrade.h). */');
   P.push(`#define FACTORY_SET_ID 0x${setId.toString(16).padStart(6, '0')}u`);
 }
 P.push('', `#define N_PRESETS ${presetNames.length}`);
@@ -504,7 +519,7 @@ const tier = buildRegion({
 // (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2
 const region = buildRegion({
   kind: KIND_REGION, set: setId, version, released: imageReleased(regionIndexes), minFormat: FORMAT_1_30,
-  copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns,
+  copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
 });
 writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url), region);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares
@@ -549,28 +564,4 @@ writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), control
   writeFileSync(readme, readmeWithControls(readFileSync(readme, 'utf8')));
 }
 writeFileSync(new URL('../../firmware/src/aot_gen.h', import.meta.url), aotHeader());   // the compiled factory assemblies (#808)
-{ // the built-in factory effects (Q17, #1546, firmware/src/drawer.c): every Library effect in its 1.27 form, the legacy
-  // Drive and Reverb (the 1.26 drawers' and converted buses' forms; legacy Chorus and Delay are the 1.27 ones), Duck (the
-  // Compressor's structure: one definition serves both), one EFD1 record (src/effect-def.ts) per structure, each packed
-  const forms: (() => EffectDefinition)[] = [
-    ...EFFECT_CATALOG.map((e) => () => effectDefinition(catalogEffectDef(e), e.name, e.mode === 'wet' ? EFD1_FLAG_STEREO_DRY : 0)),
-    ...(['drive', 'chorus', 'delay', 'reverb'] as const).map((k) => () => effectDefinition(legacyEffectDef(k), k[0].toUpperCase() + k.slice(1), EFD1_FLAG_LEGACY)),
-    () => effectDefinition(duckDef(), DUCK_NAME),
-  ];
-  const seen = new Set<string>();
-  const defs = forms.map((make) => make()).filter((d) => !seen.has(d.structure) && !!seen.add(d.structure));
-  const packed = defs.map((d) => lzPack(d.bytes));
-  writeFileSync(new URL('../../firmware/src/fx_builtin.h', import.meta.url), [
-    '/* SPDX-License-Identifier: GPL-3.0-only */',
-    '/* Generated by web/scripts/export-defs.ts. Do not edit. The built-in factory effects (Q17, #1546): one EFD1 record',
-    '   (web/src/effect-def.ts) per effect structure, each packed (lz_unpack.h); firmware/src/drawer.c looks them up by',
-    '   structure before the effect store. */',
-    '#pragma once', '#include <stdint.h>',
-    `#define FX_BUILTIN_N ${defs.length}`,
-    ...packed.map((z, i) => `static const uint8_t FXB_${i}[${z.length}] = {${Array.from(z).join(',')}};   /* ${defs[i].name} */`),
-    'static const struct { uint32_t structure; const char *name; const uint8_t *lz; uint16_t lz_len, len; } FX_BUILTIN[FX_BUILTIN_N] = {',
-    ...defs.map((d, i) => `    {0x${d.structure}u, ${JSON.stringify(d.name)}, FXB_${i}, sizeof FXB_${i}, ${d.bytes.length}},`),
-    '};', ''].join('\n'));
-  console.log(`built-in effects: ${defs.length} structures, ${defs.reduce((s, d) => s + d.bytes.length, 0)} bytes, ${packed.reduce((s, z) => s + z.length, 0)} packed`);
-}
-console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, aot_gen.h, fx_builtin.h');
+console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, aot_gen.h');
