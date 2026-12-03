@@ -22,6 +22,11 @@ SPEED_ROOTS = ("fm1_alnk0_irq",)                 # hal/fm1_isr.S isr_alnk0 -> au
 # the compiler's helpers (64-bit division: div64.c; block copies: libc.c): the audio path calls them without naming them
 # in the IR
 LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "memcpy", "memset")
+# the two other interrupts (the USB poll and panel scan, the second core's handshake) and the hot main-loop code build.py
+# moves to RAM (FAST_TEXT, passed on the command line), with all they reach, stay at -Os: no -Oz (minsize), linkage kept
+TIMING_ROOTS = ("fm1_timer5_irq", "fm1_timer2_irq")
+# named by the assembly (crt0.S, hal/*.S): external, or the compiler would drop them
+ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main")
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
@@ -30,14 +35,14 @@ IR_GLOBAL = re.compile(r"^@\"?([\w.$]+)\"? = ([^\n]*)$", re.M)
 IR_REF = re.compile(r"@\"?([\w.$]+)\"?")
 
 
-def speed_set(ir):
-    """the functions the audio interrupt can run: SPEED_ROOTS and every function their bodies call or name, also
-    through a table that names it (a pointer taken counts as called); from the unoptimised IR, before inlining (a
-    superset)"""
+def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
+    """the functions the audio interrupt (or the given roots) can run: SPEED_ROOTS and every function their bodies call
+    or name, also through a table that names it (a pointer taken counts as called); from the unoptimised IR, before
+    inlining (a superset)"""
     body = {m.group(1): m.group(2) for m in IR_BODY.finditer(ir)}
     table = {m.group(1): m.group(2) for m in IR_GLOBAL.finditer(ir)}
-    seen, todo, fns = set(), [r for r in SPEED_ROOTS + LIBCALLS if r in body], set()
-    missing = [r for r in SPEED_ROOTS if r not in body]
+    seen, todo, fns = set(), [r for r in roots if r in body], set()
+    missing = [r for r in SPEED_ROOTS + TIMING_ROOTS if r not in body]
     if missing:
         raise SystemExit(f"size_fns: no definition of {', '.join(missing)} in the IR")
     while todo:
@@ -51,25 +56,39 @@ def speed_set(ir):
     return fns
 
 
-def main(src, dst):
+def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
-    sized, ram = [], []
+    timing = speed_set(ir, TIMING_ROOTS + tuple(keep_out))
+    external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
+    sized, ram, small, local = [], [], [], []
 
     def mark(m):
         name = m.group(2)
-        if name in speed and not any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS):
+        ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
+        if name in speed and not ramcode:
             return m.group(0)
         (ram if name in speed else sized).append(name)
-        return m.group(1) + " optsize" + m.group(3)
+        if name in timing or ramcode:
+            return m.group(1) + " optsize" + m.group(3)
+        # the rest (the UI, the stores, the menus, the editor link): -Oz, and internal linkage, so the compiler keeps no
+        # out-of-line copy of a function it inlined everywhere (the app link has no --gc-sections)
+        small.append(name)
+        head = m.group(1)
+        if name not in external and not re.match(r"define (?:internal|private|linkonce|weak|available_externally|"
+                                                  r"extern_weak|common)", head):
+            head = "define internal " + head[len("define "):]
+            local.append(name)
+        return head + " optsize minsize" + m.group(3)
     out = IR_DEF.sub(mark, ir)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
     print(f"size_fns: {len(speed) - len(ram)} functions on the audio path built for speed, {len(sized)} for size"
-          + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else ""))
+          + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")
+          + f"; {len(small)} of those at -Oz (minsize), {len(local)} made internal")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:3]))
+    sys.exit(main(*sys.argv[1:]))
