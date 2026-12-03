@@ -58,8 +58,14 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
 static int m1_flash_ok(void) { return 1; }
 static void m1_ui_changed(void) {}
 static void m1_ui_rows(void) {}
-static uint32_t live_begins, live_ends;
-static void m1_preset_live(uint32_t dev, int begin, const char *name) { (void)dev; (void)name; if (begin) live_begins++; else live_ends++; }
+static uint32_t live_begins, live_ends, live_dev;
+static char live_name[17];
+static void m1_preset_live(uint32_t dev, int begin, const char *name)
+{
+    live_dev = dev;
+    snprintf(live_name, sizeof live_name, "%s", name);
+    if (begin) live_begins++; else live_ends++;
+}
 static int transport_calls;
 static void m1_transport(int run) { (void)run; transport_calls++; }
 static uint32_t focus_calls, focus_dev, focus_page;
@@ -1452,6 +1458,22 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, n) == 1);
         CHECK(live_calls == 2 && live_paused_arg == 1u && nreplies == 0);
+    }
+    /* PRESET_LIVE (#1545): begin names the device; end carries the name (non-printing bytes read as spaces, 16 at most);
+     * a frame without its device byte reaches no hook; never a reply */
+    {
+        uint8_t b[2] = {1, 3}, e[20] = {0, 3, 'B', 'a', 's', 's', 1, 'X', 'Y', 'Z', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'};
+        uint8_t q[40] = {0x7D, 0x4D, 0x31, C_PRESET_LIVE};
+        uint32_t n = 4u + m1_pack7(b, sizeof b, q + 4);
+        nreplies = 0;
+        CHECK(m1_handle(q, n) == 1);
+        CHECK(live_begins == 1u && live_ends == 0u && live_dev == 3u && live_name[0] == 0 && nreplies == 0);
+        n = 4u + m1_pack7(e, sizeof e, q + 4);
+        CHECK(m1_handle(q, n) == 1);
+        CHECK(live_begins == 1u && live_ends == 1u && live_dev == 3u && strcmp(live_name, "Bass XYZABCDEFGH") == 0 && nreplies == 0);
+        n = 4u + m1_pack7(b, 1u, q + 4);
+        CHECK(m1_handle(q, n) == 1);
+        CHECK(live_begins == 1u && live_ends == 1u && nreplies == 0);
     }
     /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and MENU > MIDI OUT in flag bit 2 */
     {
