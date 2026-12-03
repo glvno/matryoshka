@@ -3926,42 +3926,49 @@ typedef struct {
     uint8_t song_index, has_song;               /* SONG: the song (0-based), the record has one */
     uint32_t song[ENG_SONG_LEN];                /* an entry: pattern | shift << 8 | stored id << 16 (0: not carried) */
 } dp_ptrs_t;
-static dp_ptrs_t dp_ptr_new ENG_POOL, dp_ptr_cur ENG_POOL;   /* the preset loading; the one the device is set to */
+static dp_ptrs_t dp_ptr_new ENG_POOL;                        /* the preset loading (the one the device is set to: read
+                                                              * where judged, dp_cur_read, never copied: pool, #1578) */
 static uint8_t dp_mem[256] ENG_POOL;                         /* a device's members (dp_tracks_of) */
 
+/* the SONG section of the record ps_read read last: its entries (pattern | shift << 8 | stored id << 16), how many into
+ * *n, the song (0-based) into *s; 0 none or malformed */
+static const int32_t *dp_song_sec(uint32_t *n, uint32_t *s)
+{
+    uint32_t w;
+    const int32_t *x = ps_section(PS_SEC_SONG, &w);
+    if (!x || !w)
+        return 0;
+    *n = ((uint32_t)x[0] >> 8) & 0xFFu;
+    *s = (uint32_t)x[0] & 0xFFu;
+    return *s < ENG_SONGS && *n <= ENG_SONG_LEN && *n + 1u == w ? x + 1 : 0;
+}
 /* the pointers of the record ps_read read last */
 static void dp_ptrs_read(dp_ptrs_t *o)
 {
     const int32_t *s;
-    uint32_t w, k, n;
+    uint32_t w, k, n, si;
     o->pat_id = o->song_n = 0;
     o->has_song = o->song_index = 0;
     if ((s = ps_section(PS_SEC_PATTERN, &w)) != 0 && w >= 1u)
         o->pat_id = (uint16_t)s[0];
-    if ((s = ps_section(PS_SEC_SONG, &w)) != 0 && w >= 1u) {
-        n = ((uint32_t)s[0] >> 8) & 0xFFu;
-        if (((uint32_t)s[0] & 0xFFu) < ENG_SONGS && n <= ENG_SONG_LEN && n + 1u == w) {
-            o->has_song = 1;
-            o->song_index = (uint8_t)s[0];
-            o->song_n = (uint16_t)n;
-            for (k = 0; k < n; k++)
-                o->song[k] = (uint32_t)s[1u + k];
-        }
+    if ((s = dp_song_sec(&n, &si)) != 0) {
+        o->has_song = 1;
+        o->song_index = (uint8_t)si;
+        o->song_n = (uint16_t)n;
+        for (k = 0; k < n; k++)
+            o->song[k] = (uint32_t)s[k];
     }
 }
-/* the pointers of the user preset device d is set to now (none: none) */
-static void dp_ptrs_of(uint32_t d, dp_ptrs_t *o)
+/* the user preset device d is set to now read (ps_read: its sections then by ps_section, dp_song_sec); 0 none */
+static int dp_cur_read(uint32_t d)
 {
     char nm[PS_NAME + 1u];
     uint32_t st, n;
     int slot;
-    o->pat_id = o->song_n = 0;
-    o->has_song = 0;
     if (!pg_pname[d][0])
-        return;
+        return 0;
     slot = ps_find(pg_pstructure[d] ? pg_pstructure[d] : pg_dev[d].structure, pg_pname[d]);
-    if (slot >= 0 && !ps_read((uint32_t)slot, &st, nm, &n))
-        dp_ptrs_read(o);
+    return slot >= 0 && !ps_read((uint32_t)slot, &st, nm, &n);
 }
 /* device d's driving tracks into mods and its members into dp_mem (*nm of them): how many tracks */
 static uint32_t dp_tracks_of(uint32_t d, uint8_t *mods, uint32_t *nm)
@@ -3997,18 +4004,21 @@ static int dp_pattern_is(uint32_t d, const uint8_t *mods, uint32_t nt, uint32_t 
 static int dp_pattern_unedited(uint32_t d, uint32_t p)
 {
     uint8_t mods[ENG_MAX_TRACKS];
-    uint32_t nm, nt, k;
+    uint32_t nm, nt, k, w, n, s;
+    const int32_t *x;
     fc_pattern_t f;
     if (d >= pg_ndev || p >= ENG_PATTERNS || !(nt = dp_tracks_of(d, mods, &nm)))
         return 0;
     if (dp_pattern_bare(mods, nt, p))
         return 1;
-    dp_ptrs_of(d, &dp_ptr_cur);
-    if (dp_pattern_is(d, mods, nt, nm, p, dp_ptr_cur.pat_id))
-        return 1;
-    for (k = 0; k < dp_ptr_cur.song_n; k++)
-        if ((dp_ptr_cur.song[k] & 0xFFu) == p && dp_pattern_is(d, mods, nt, nm, p, dp_ptr_cur.song[k] >> 16))
+    if (dp_cur_read(d)) {
+        if ((x = ps_section(PS_SEC_PATTERN, &w)) != 0 && w >= 1u && dp_pattern_is(d, mods, nt, nm, p, (uint16_t)x[0]))
             return 1;
+        if ((x = dp_song_sec(&n, &s)) != 0)
+            for (k = 0; k < n; k++)
+                if (((uint32_t)x[k] & 0xFFu) == p && dp_pattern_is(d, mods, nt, nm, p, (uint32_t)x[k] >> 16))
+                    return 1;
+    }
     return nt == 1u && !preset_pattern_identity(m1_pattern_origin(mods[0], p), &f) && f.structure == pg_dev[d].structure
         && preset_pattern_untouched(mods[0], p, &f);
 }
@@ -4026,17 +4036,18 @@ static uint32_t dp_pattern_payload(uint32_t d, uint32_t p, uint8_t *out, uint32_
     return n <= cap ? n : 0u;
 }
 
-/* song s is empty, or holds c's song (its patterns and shifts) */
-static int dp_song_unedited(uint32_t s, const dp_ptrs_t *c)
+/* song s is empty, or holds the song of the preset device d is set to now (its patterns and shifts) */
+static int dp_song_unedited(uint32_t d, uint32_t s)
 {
     int n = eng_song_len(s);
-    uint32_t k;
+    uint32_t k, cn, cs;
+    const int32_t *c;
     if (n <= 0)
         return 1;
-    if (!c->has_song || c->song_index != s || c->song_n != (uint32_t)n)
+    if (!dp_cur_read(d) || !(c = dp_song_sec(&cn, &cs)) || cs != s || cn != (uint32_t)n)
         return 0;
     for (k = 0; k < (uint32_t)n; k++)
-        if (((uint32_t)eng_song_get(s, k) & 0xFFFFu) != (c->song[k] & 0xFFFFu))
+        if (((uint32_t)eng_song_get(s, k) & 0xFFFFu) != ((uint32_t)c[k] & 0xFFFFu))
             return 0;
     return 1;
 }
@@ -4053,10 +4064,8 @@ static void dp_ptrs_apply(uint32_t d, const dp_ptrs_t *n)
     int sel = eng_pattern();
     if ((!n->pat_id && !n->has_song) || !dp_tracks_of(d, mods, &nm))
         return;
-    if (n->has_song) {
-        dp_ptrs_of(d, &dp_ptr_cur);
-        song_ok = dp_song_unedited(s, &dp_ptr_cur);
-    }
+    if (n->has_song)
+        song_ok = dp_song_unedited(d, s);
     if (n->pat_id && sel >= 0) {
         done |= (uint64_t)1u << sel;
         if (dp_pattern_unedited(d, (uint32_t)sel) && (nt = dp_tracks_of(d, mods, &nm)) != 0u)
@@ -4094,9 +4103,9 @@ static void dp_ptrs_apply(uint32_t d, const dp_ptrs_t *n)
  * just loaded: a user preset that takes a factory one's place brings its saved patterns back, Q13) */
 static void dp_pointers_apply(uint32_t d)
 {
-    if (d >= pg_ndev)
+    if (d >= pg_ndev || !dp_cur_read(d))
         return;
-    dp_ptrs_of(d, &dp_ptr_new);
+    dp_ptrs_read(&dp_ptr_new);
     dp_ptrs_apply(d, &dp_ptr_new);
 }
 
