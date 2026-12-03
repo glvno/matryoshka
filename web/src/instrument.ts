@@ -35,7 +35,8 @@ export interface Version {
   structure: VersionId;
   /** its place in the identity's list, from 1 */
   n: number;
-  /** what the editor shows: the release it shipped in ("v1.13"), else `v<n>` */
+  /** what the editor shows: the release that first shipped it ("v1.13"); the user's own version of a factory instrument
+   *  "edit <k>" (its k-th); another identity's `v<n>` */
   tag: string;
   kind: 'factory' | 'community' | 'user';
   /** the identity's newest version (a factory instrument's: today's factory structure) */
@@ -133,7 +134,9 @@ function lineageRows(e: LineageEntry): RowSpec[] {
 /** the engine a name is (the lineage keys some in lower case: "drift poly") */
 const engineNamed = (name: string): string | undefined => Object.keys(ENGINES).find((k) => k.toLowerCase() === name.trim().toLowerCase());
 
-/** the rows of assembly `a` of `p`, in canonical order, its structure with them */
+/** the rows of assembly `a` of `p`, in canonical order, its structure with them: each its parameter's whole range, as a
+ *  factory version's lineage rows have it (a row's `top`, the FM-1-only voices cap, is applied as a preset loads, never
+ *  here: a map between the two is exact) */
 export function versionRows(p: Patch, a: AssemblyInst): { structure: VersionId; rows: RowSpec[] } {
   const { structure, order } = defStructureAndOrder(toDef(p, a, true));
   const rows = order.map((i): RowSpec => {
@@ -141,7 +144,7 @@ export function versionRows(p: Patch, a: AssemblyInst): { structure: VersionId; 
     const m = p.modules.find((x) => x.id === r.module);
     const target = rowTargets(r).map((t) => `${p.modules.find((x) => x.id === t.module)?.type}#${t.module}.${t.param}`).join('+');
     const pd = m && DEFS[m.type]?.params.find((d) => d.name === r.param);
-    return { target, label: r.label || r.param, min: pd?.min ?? 0, max: Math.min(pd ? topOf(pd) : 1, r.top ?? Infinity), init: m?.params[r.param] ?? pd?.default ?? 0, card: i };
+    return { target, label: r.label || r.param, min: pd?.min ?? 0, max: pd ? topOf(pd) : 1, init: m?.params[r.param] ?? pd?.default ?? 0, card: i };
   });
   return { structure, rows };
 }
@@ -168,6 +171,8 @@ function archivedVersions(): Archived[] {
 // ---- the store
 
 let cache: { raw: string | null; list: InstrumentRecord[] } = { raw: null, list: [] };
+/** bumped whenever the records read change (written here or by another tab) */
+let generation = 0;
 
 const fixRow = (r: unknown): StoredRow | null =>
   Array.isArray(r) && r.length === 6 && typeof r[0] === 'string' && typeof r[1] === 'string' && r.slice(2).every((v) => typeof v === 'number' && Number.isFinite(v)) ? (r as StoredRow) : null;
@@ -213,17 +218,21 @@ export function instrumentRecords(): InstrumentRecord[] {
       list = [];
     }
     cache = { raw, list };
+    generation++;
   }
   return cache.list;
 }
 
-function writeRecords(list: InstrumentRecord[]): void {
+/** the records written; false when storage is full or blocked (they stay as they were) */
+function writeRecords(list: InstrumentRecord[]): boolean {
   const raw = JSON.stringify({ v: 1, instruments: list });
   try {
     localStorage.setItem(STORE, raw);
     cache = { raw, list };
+    generation++;
+    return true;
   } catch {
-    // storage full or blocked: the records stay as they were
+    return false;
   }
 }
 
@@ -237,7 +246,13 @@ export const instrumentsStored = (): boolean => {
 };
 
 /** the store written as it is (an empty one: the Q9 migration has run) */
-export const touchInstruments = (): void => writeRecords([...instrumentRecords()]);
+export const touchInstruments = (): boolean => writeRecords([...instrumentRecords()]);
+
+/** a number that changes whenever the identity records change (a cache of translations is good while it stays) */
+export const instrumentsGeneration = (): number => {
+  instrumentRecords();
+  return generation;
+};
 
 const recordOf = (id: InstrumentId): InstrumentRecord | undefined => instrumentRecords().find((r) => r.id === id);
 const storedSpecs = (rows: StoredRow[]): RowSpec[] => rows.map(([target, label, min, max, init, card]) => ({ target, label, min, max, init, card }));
@@ -291,9 +306,11 @@ export function versionsOf(id: InstrumentId): Version[] {
   }
   // (a factory instrument's current version is today's factory one, whatever the user made of it since)
   const current = factoryCount ? factoryCount - 1 : out.length - 1;
+  let edits = 0;
   return out.map((v, i) => {
     const r = release.get(v.structure);
-    return { ...v, n: i + 1, tag: r ? `v${r}` : `v${i + 1}`, current: i === current };
+    const tag = r ? `v${r}` : factoryCount && v.kind === 'user' ? `edit ${++edits}` : `v${i + 1}`;
+    return { ...v, n: i + 1, tag, current: i === current };
   });
 }
 

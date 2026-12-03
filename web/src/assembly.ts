@@ -458,6 +458,8 @@ export interface AssemblyDef extends AssemblyLayout {
   blurb?: string;
   /** saved by the tutorial under this tag ("my-voice"); later chapters find it by the tag whatever its name */
   tutorial?: string;
+  /** its instrument identity (AssemblyInst.instrument, D-1650): a copy, a paste or a Library entry of a fork stays the fork */
+  instrument?: string;
   /** every module inside, the nested ones included */
   modules: ModuleInst[];
   cables: Cable[];
@@ -1556,6 +1558,7 @@ export function toDef(p: Patch, a: AssemblyInst, base = false): AssemblyDef {
   const cards = (list: number[]): number[] => list.filter((id) => localAsm.has(id)).map((id) => localAsm.get(id)!);
   if (a.chain) def.chain = mapChain(a.chain, local);
   if (a.fxMode) def.fxMode = a.fxMode;
+  if (!base && validInstrumentId(a.instrument)) def.instrument = a.instrument;
   if (nested.length) {
     def.children = (a.children ?? []).filter((id) => localAsm.has(id)).map((id) => localAsm.get(id)!);
     if (a.cards && cards(a.cards).length) def.cards = cards(a.cards);
@@ -1681,6 +1684,7 @@ export function insertAssembly(p: Patch, defs: Record<string, ModuleDef>, def: A
   if (def.poly) a.poly = fixCards(def.poly);
   if (def.chain) a.chain = mapChain(def.chain, fresh);
   if (def.fxMode) a.fxMode = def.fxMode;
+  if (validInstrumentId(def.instrument)) a.instrument = def.instrument;
   if (def.cards?.length) a.cards = def.cards.map((id) => freshAsm.get(id)!);
   p.assemblies = [...assembliesOf(p), ...made, a];
   for (const n of [...made].reverse()) reconcile(p, n, defs);
@@ -1770,6 +1774,7 @@ export function validateAssemblyDef(raw: unknown, defs: Record<string, ModuleDef
   if (d.category !== undefined && typeof d.category !== 'string') delete d.category;
   if (d.tutorial !== undefined && typeof d.tutorial !== 'string') delete d.tutorial;
   if (d.blurb !== undefined && typeof d.blurb !== 'string') delete d.blurb;
+  if (d.instrument !== undefined && !validInstrumentId(d.instrument)) delete d.instrument;
   const seen = new Set<number>();
   for (const m of d.modules) {
     const def = defs[m.type];

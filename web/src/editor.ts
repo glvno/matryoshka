@@ -93,7 +93,7 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
 import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
@@ -6233,7 +6233,7 @@ export class Editor {
   /** load the selected preset into an assembly: one undo step (an FX drawer preset rebuilds the drawer to match first).
    *  An instrument with a drawer then shows a note of what changed, with Undo, and marks the changes on its drawer
    *  (fxsound design D, owner 2026-11-24) */
-  private loadPreset(a: AssemblyInst, pr: Preset): void {
+  private loadPreset(a: AssemblyInst, pr: ListedPreset): void {
     const missing = shortBy(this.patch, a, pr);
     const scope = drawerScope(this.patch, a);
     const diff = scope && presetDiff(this.patch, a, pr, scope);
@@ -6241,10 +6241,13 @@ export class Editor {
     if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
+    // (one made on another version: which of its rows the translation dropped or defaulted, Q5)
+    const made = pr.older ? `; ${olderLoadText(pr.older)}` : '';
     if (!scope || !diff) {
-      if (!missing) this.ev.onError(`${a.label}: preset "${pr.name}"`);
+      if (!missing) this.ev.onError(`${a.label}: preset "${pr.name}"${made}`);
       return;
     }
+    if (made) this.ev.onError(`${a.label}: preset "${pr.name}"${made}`);
     // the changes on the effects as they are after the load (the chain in the preset's order)
     const chain = effectsOf(this.patch, scope.drawer);
     let k = 0;
@@ -6381,7 +6384,7 @@ export class Editor {
     if (cur && stored && !cur.factory) {
       items.push({ text: 'Rename preset…', run: () => {
         const n = window.prompt('Rename the preset', stored.name)?.trim();
-        if (n && n !== stored.name && renamePreset(stored.structure, stored.name, n)) this.change(() => (a.preset = n));
+        if (n && n !== stored.name && renamePreset(stored.structure, stored.name, n, stored.instrument)) this.change(() => (a.preset = n));
       } });
       const factory = factoryShadowed(stored);
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
@@ -6391,7 +6394,7 @@ export class Editor {
         this.ev.onFactoryRestored?.(stored, factory, since);
       } });
       else items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
-        if (deletePreset(stored.structure, stored.name)) this.change(() => delete a.preset);
+        if (deletePreset(stored.structure, stored.name, stored.instrument)) this.change(() => delete a.preset);
       } });
     }
     return items;

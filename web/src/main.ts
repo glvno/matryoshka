@@ -8,7 +8,7 @@ import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
-import { addUserPreset, capturePreset, exportPresets, forgetReplaced, importPresets, migrateUserPresets, presetsOf, replaceUserPresets, userPresets } from './device-presets';
+import { addUserPreset, capturePreset, exportPresets, forgetReplaced, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, replaceUserPresets, userPresets } from './device-presets';
 import { presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import { chipStar, soundLabel } from './sound-names';
 import { fm1Takes, presetsSaved as syncSaved, sendToFm1, type SavedPreset } from './preset-sync';
@@ -1092,7 +1092,8 @@ const emuKeys = new EmuKeys(emu, index => deviceView(editor.patch, true).patch.m
 const firstPatch = loadSaved() ?? starterPatch();
 // once: the user's presets get their instrument identities, and the instruments of their patches that are no factory
 // version have their rows recorded (D-1655); nothing moves: presets of other versions are translated as they load (D-1654)
-migrateUserPresets([firstPatch, ...savedPatches().map((s) => s.patch)]);
+// (storage full or blocked: nothing changed, it runs again next start, D-1655)
+if (migrateUserPresets([firstPatch, ...savedPatches().map((s) => s.patch)]) === null) showToast(MIGRATION_FAILED_TEXT, 12000);
 // once: the archived Community originals took titles with their release ("Monolith D v1.13", owner 2026-12-02); a copy of
 // one saved under the bare name takes the title too
 {

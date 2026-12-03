@@ -150,7 +150,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
         el('button', { textContent: 'Rename', title: `rename "${p.name}"`, onclick: () => {
           const to = window.prompt(`Rename the preset "${p.name}" to:`, p.name)?.trim();
           if (!to || to === p.name) return;
-          status.textContent = renamePreset(p.structure, p.name, to) ? `"${p.name}" is now "${to}"` : `"${to}" is taken for this ${label(p.structure, p.values)}`;
+          status.textContent = renamePreset(p.structure, p.name, to, p.instrument) ? `"${p.name}" is now "${to}"` : `"${to}" is taken for this ${label(p.structure, p.values)}`;
           ev.changed();
           refresh();
         } }),
@@ -168,7 +168,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
             });
           } })
           : el('button', { class: 'delete', textContent: 'Delete', title: `delete "${p.name}" from this browser (you can undo it; the FM-1's copy stays)`, onclick: () => {
-            if (!deletePreset(p.structure, p.name)) return;
+            if (!deletePreset(p.structure, p.name, p.instrument)) return;
             ev.changed();
             refresh();
             showUndo(`Preset "${p.name}" deleted`, () => putBack(p));
