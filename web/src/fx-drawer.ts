@@ -220,6 +220,12 @@ export function withDcRows(p: Patch): Patch | null {
   return addDcRows(out) ? out : null;
 }
 
+/** structure `now` is structure `was` given addDcRows' row: a drawer Drive or Overdrive from before the row, as a binary
+ *  it was read back from keeps it, that withDcRows has given the row since (preset-fit.ts deviceStructures) */
+export function dcRowAdded(was: string, now: string): boolean {
+  return dcEffectForms().some((f) => defStructure(f.before) === was && defStructure(f.def) === now);
+}
+
 /** a 1.26 drawer Reverb (the helper form: dry at unity, the wet × Mix added), unlike a new one that crossfades: its card
  *  says "classic mix" */
 export function classicMix(p: Patch, e: AssemblyInst): boolean {
