@@ -3429,6 +3429,49 @@ async function main() {
       await emu.tap(B.env, 120);
       await emu.waitOwnPage(3000);
     },
+    // #1518 (D-1554): opening the SEQ page arms the track it shows (D-545), and a chord held then keeps sounding until its
+    // keys are let go: Hera 6 as it ships, C4 E4 G4 held on the panel and then from a MIDI keyboard (USB MIDI), SEQ tapped;
+    // the chord still sounds on the SEQ page, stops when let go, and a key pressed after that plays through the armed track
+    async seqHeldChord() {
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      const CHORD = [WHITE[4], WHITE[6], WHITE[8]];   // (C4 E4 G4)
+      const holds = [
+        ['the panel', async (down) => { for (const k of CHORD) await emu.key(k, down); }],
+        ['a MIDI keyboard', (down) => midi([60, 64, 67].map((n) => (down ? [0x90, n, 100] : [0x80, n, 0])))],
+      ];
+      for (const [from, hold] of holds) {
+        await check(`seq held chord (${from}): Hera 6 opens, synced`, await openSynced('Hera 6'));
+        await emu.waitOwnPage(3000);
+        await emu.elapse(500);
+        await hold(true);
+        await emu.elapse(800);
+        await emu.tap(B.seq, 120);
+        await check(`seq held chord (${from}): SEQ opens the SEQ page`, await emu.waitText('PATTERN', 3000));
+        await emu.elapse(300);
+        const m = await emu.mark();
+        await emu.elapse(600);
+        const p = await emu.peak(m);
+        await loudCheck(`seq held chord (${from}): the chord held still sounds on the SEQ page`, p, p > LOUD, `peak ${p}`);
+        await hold(false);
+        await emu.elapse(2500);
+        const q = await emu.mark();
+        await emu.elapse(300);
+        const r = await emu.peak(q);
+        await check(`seq held chord (${from}): let go, it fades (under a quarter of the held peak after 2.5 s)`, r < p / 4, `peak ${r} (held ${p})`);
+        const k = await emu.mark();
+        await emu.key(C4, true);
+        await emu.elapse(400);
+        await emu.key(C4, false);
+        const kp = await emu.peak(k);
+        await loudCheck(`seq held chord (${from}): then a key plays through the armed track`, kp, kp > LOUD, `peak ${kp}`);
+        await emu.tap(B.seq, 120);
+        await emu.elapse(2000);
+      }
+    },
+
     // #721 (the owner, 2026-11-07: "let's raise the module cap to fit the canvas"): a patch of more than 64 modules plays on
     // the FM-1, and arming reaches past module 63 both ways: Silver Box with 64 silent VCAs before its modules (85 in all),
     // SEL on the FM-1 arms its device (ARMS_NOW's four words: the editor shows it), the editor's own arming reaches the FM-1
@@ -5041,14 +5084,15 @@ async function main() {
       // (the factory Velour Lead back in this browser, for the runs after)
       await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); const u = m.userPresets().find((p) => p.name === 'Velour Lead'); if (u) m.restoreFactory(u); });
       // Community's Monolith D v1.13 (a preserved former factory instrument: today's Monolith D engine in its patch from
-      // before the FX drawer, opened by its Community title since #1532, D-1247): a patch of its own, and the line says
-      // which Monolith D it is. (Folding it onto slot 1 as a preset: #1563; Main 2026-12-02.) Edited from every
-      // preset, it is asked a name, the patch's, never a candidate's letter (N4)
+      // before the FX drawer, opened by its Community title since #1532, D-1247): it goes on the factory Monolith D's slot
+      // as a preset (#1563, D-1248), the slot's FX drawer every effect off and its Harmonizer off, and the line says which
+      // Monolith D it is. Edited from every preset, it is asked a name, the patch's, never a candidate's letter (N4)
       await check('palette factory preset: Community\'s Monolith D v1.13 opens, synced', await openSynced('Monolith D v1.13', open));
       const c = await add();
-      await check('palette factory preset: Community\'s Monolith D v1.13 is stored as a patch, and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, not the factory patch in slot 1',
-        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.startsWith('"Monolith D v1.13" is palette')
-          && c.line.includes('this Monolith D v1.13 is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot 1'), JSON.stringify(c));
+      await check('palette factory preset: Community\'s Monolith D v1.13 goes on slot MONOLITH D, no patch stored (no SLOT), and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, its Harmonizer off',
+        c.chip?.name === 'MONOLITH D' && !c.sent.includes(0x13) && !c.stored.length && c.line.startsWith('"Monolith D v1.13" is palette')
+          && /this Monolith D v1\.13 is Community's: the factory Monolith D's engine, in its patch from before the FX drawer, so it goes on slot \d+/.test(c.line)
+          && c.line.includes('Harmonizer off, not in this sound'), JSON.stringify(c));
       await shot('palette-factory-preset-community');
       await erase(c.stored);
       await clear();
