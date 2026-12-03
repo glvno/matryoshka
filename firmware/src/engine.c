@@ -2963,7 +2963,7 @@ static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg
                     return -6;
         }
         for (j = 0; j < DEFS[nd->type].nout; j++)    /* its outputs something reads (out_read) */
-            for (v = 0; out_read(m, j) && v < nd->ninst; v++)
+            for (v = 0, i = out_read(m, j) ? nd->ninst : 0u; v < i; v++)
                 if (!(inst_pool[nd->inst0 + v].out[j] = buf_take(&bs, (int32_t)k, buf_end(m, j, v, (int32_t)k, LANE_OF(nd->inst0 + v), pos, seg_end), LANE_OF(nd->inst0 + v))))
                     return -6;
     }
@@ -3801,6 +3801,12 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t sw = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
+        uint32_t c0 = ncab, c1 = 0;                  /* (#1552: the cables into module i lie in c0..c1 - 1) */
+        for (c = 0; c < ncab; c++)
+            if (E.to_m[c] == i) {
+                c0 = c0 < c ? c0 : c;
+                c1 = c + 1u;
+            }
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->sum0 = E.nsum;
@@ -3812,11 +3818,14 @@ int eng_load(const uint8_t *p, uint32_t len)
                     it->in[j] = zero_buf;
                     continue;
                 }
-                for (c = 0; c < ncab; c++) {
-                    uint32_t x = E.to_m[c] == i ? cab_feed(c, j, k) : 0u, q;
+                for (c = c0; c < c1; c++) {
+                    uint32_t x, q;
                     int32_t g = ENG_ONE, o = 0;
-                    int sc = w && (x & 0xFFu) && cab_scale(c, &g, &o);
-                    if ((x & 0xFFu) && j != CAB_TP(c))
+                    int sc;
+                    if (E.to_m[c] != i || !((x = cab_feed(c, j, k)) & 0xFFu))
+                        continue;                        /* (no source of this copy's input j through it) */
+                    sc = w && cab_scale(c, &g, &o);
+                    if (j != CAB_TP(c))
                         nd->conn |= (uint16_t)(1u << j);    /* (the right jack of a split pair) */
                     off += o;
                     for (q = 0; q < 8u; q++)
