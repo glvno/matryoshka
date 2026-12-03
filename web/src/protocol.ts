@@ -100,7 +100,16 @@
 //   2F PRESET_PUT  structure u32, name 16 bytes, n u8, n i32 values (Q16, canonical row order)   store it (over one of
 //                                                    that structure and name); ACK (7 = full). n at most 176 with
 //                                                    feature bit 17 (two store slots, #485), else 88
-//   30 PRESET_DEL  structure u32, name 16 bytes      delete it; ACK (8 = no such preset)
+//   30 PRESET_DEL  structure u32, name 16 bytes      delete it (either version); ACK (8 = no such preset)
+//   04 PRESET_PUT2  structure u32, name 16 bytes, k u8, K u8 (1..3), total u16 (= 4 x words), then up to 700 bytes: chunk
+//                                                    k of a preset record v2's payload words, bytes 700k .. (preset-v2.ts;
+//                                                    INFO byte 26 bit 0). Each chunk but the last answers ACK (seq k); the
+//                                                    last stores it and answers ACK (seq k: 0 ok, 1 refused, 4 flash, 7
+//                                                    full), no PRESET_STORED; a chunk out of order answers status 1 and
+//                                                    drops the gathered ones. A drawer instrument's record is keyed by its
+//                                                    base structure, its DRAWER section names the effects
+//   05 PRESET_GET2  structure u32, name 16 bytes, k u8   device answers PRESET_DATA2 (6B) with chunk k
+//   06 EFFECTS  op u8, ...                           the effect definitions (INFO byte 26 bit 3; fw-contract.md (d))
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test
@@ -154,8 +163,15 @@
 //                                                    whenever it changed (firmware/src/help_ui.c guide_state)
 //   47 PARAM_NOW  module u8, param u8, value i32      unasked: a parameter turned on the FM-1 (K1..K4 on a device page)
 //   48 FOCUS_NOW  device u8, page u8                  unasked: the device page the FM-1 shows now (SELECT / ALGO / HOME)
-//   4C PRESET   index u8, count u8, structure u32, name 16 bytes, n u8   one of the FM-1's user presets (count 0: none)
-//   4D PRESET_DATA  structure u32, name 16 bytes, n u8 (0xFF: none), n i32 values (n up to 176 with feature bit 17)
+//   4C PRESET   index u8, count u8, structure u32, name 16 bytes, n u8, [nvals high u8, flags u8 (bit0 a v2 record,
+//               bit1 DRAWER, bit2 PATTERN, bit3 SONG): INFO byte 26 bit 0]   one of the FM-1's user presets (count 0: none;
+//                                                    its values n + 256 x nvals high)
+//   4D PRESET_DATA  structure u32, name 16 bytes, n u8 (0xFF: none, or a v2 record), n i32 values (n up to 176 with
+//                                                    feature bit 17)
+//   6B PRESET_DATA2  structure u32, name 16 bytes, k u8, K u8, total u16 (0xFFFF: none, K 0), then up to 700 bytes of
+//                                                    the record's payload words from 700 x k (a v1 record answers as v2:
+//                                                    its descriptor and values, no sections)
+//   6C EFFECT   op u8, ...                           an effect definition (INFO byte 26 bit 3; fw-contract.md (d))
 //   4E PRESET_STORED  structure u32, name 16 bytes  unasked: a preset stored on the FM-1 (ENV held + SAVE)
 //   50 SCREEN   k u8 = 0xFF, count u8, page u8, flags u8 (bit0 sandbox mode, bit1 the boot screen), [buttons u16: Main's
 //               patch buttons as their jacks stand, bit 0 FX .. bit 6 ARP; #368, absent from older firmware]; then k = 0..count-1:
@@ -226,7 +242,10 @@
 //               48 patches: FONT BEGIN answers status 10); bytes21..24 the font's id, u32 LE],
 //               [byte25 features from 1.26 on: bit0 a card holding its Steps track is that track's device (#1202 K2),
 //               bit1 every pattern 2..64 lives in the pattern store (#1202: SAVE stores and links them, the editor sends
-//               them as stored entries), bit2 SLOT_GET and PAT's kept flag (#1202 G8)]. Also unasked
+//               them as stored entries), bit2 SLOT_GET and PAT's kept flag (#1202 G8)],
+//               [byte26 features from 1.34 on (Info.features26): bit0 PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2 and the
+//               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
+//               bit5 SAVE on the FM-1 keeps presets, bit6 screen names]. Also unasked
 //               after a LIVE when MIDI OUT changed since the editor last heard (feature bit 8), and when EDITOR changed after
 //               a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
@@ -254,6 +273,8 @@ export const CHUNK_BYTES = 384;
 export const STATUS_TEXT = ['ok', 'bad offset or size', 'checksum mismatch', 'the firmware refused the patch', 'flash error', 'unknown command', 'nothing to store', 'the preset store is full', 'no such preset', 'still in use', 'the bank holds more than 48 patches'];
 /** an ACK's status for PRESET_PUT when the FM-1's preset store has no room (STATUS_TEXT[7]) */
 export const STATUS_PRESETS_FULL = 7;
+/** an ACK's status for PRESET_DEL when the FM-1 has no preset of that structure and name (STATUS_TEXT[8]) */
+export const STATUS_NO_PRESET = 8;
 
 export function pack7(bytes: ArrayLike<number>): number[] {
   const out: number[] = [];
@@ -521,7 +542,26 @@ export interface Info {
   /** INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): FEATURE25_TRACK_CARD,
    *  FEATURE25_PATTERNS_STORED; 0 from firmware that sends fewer bytes */
   features25: number;
+  /** INFO byte 26 (M1_FEATURES6, feature bits 40..47), the feature bits from 1.34 on: FEATURE26_*; 0 from firmware that
+   *  sends fewer bytes */
+  features26: number;
 }
+/** INFO byte 26 bit 0 (feature bit 40, 1.34): PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2, preset records v2 of up to 352
+ *  words with sections (preset-v2.ts), PRESET's two extra bytes; pattern / song pointers applied on preset load */
+export const FEATURE26_PRESET_V2 = 1;
+/** INFO byte 26 bit 1 (feature bit 41): loading a v2 drawer preset rebuilds the FM-1's drawer, with fades */
+export const FEATURE26_DRAWER_REBUILD = 2;
+/** INFO byte 26 bit 2 (feature bit 42): the palette record v2 (an entry's tempo) */
+export const FEATURE26_PALETTE_TEMPO = 4;
+/** INFO byte 26 bit 3 (feature bit 43): EFFECTS / EFFECT, the built-in factory effects and the effect store */
+export const FEATURE26_EFFECTS = 8;
+/** INFO byte 26 bit 4 (feature bit 44): preset loads glide on the FM-1 */
+export const FEATURE26_PRESET_SMOOTH = 16;
+/** INFO byte 26 bit 5 (feature bit 45): SAVE on the FM-1 keeps changed devices as presets; PRESET_STORED may name v2
+ *  records */
+export const FEATURE26_FM1_SAVE_PRESETS = 32;
+/** INFO byte 26 bit 6 (feature bit 46): the FM-1 names sounds by their presets (asterisk) */
+export const FEATURE26_SCREEN_NAMES = 64;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
@@ -703,11 +743,13 @@ const INFO_EDITOR_IGNORE = 8;
 /** a preset's values at most over the link: with feature bit 17, and before it */
 export const PRESET_VALUES_MAX = 176;
 export const PRESET_VALUES_OLD = 88;
+/** a preset's values at most in a 1.34 FM-1's v2 record (FEATURE26_PRESET_V2: 352 words, the descriptor takes one) */
+export const PRESET_VALUES_V2_MAX = 351;
 export function parseInfo(p: Parsed): Info | null {
   if (p.cmd !== CMD.info || p.payload.length < 5) return null;
   const features = (p.payload[5] ?? 0) | ((p.payload[6] ?? 0) << 8) | ((p.payload[12] ?? 0) << 16) | ((p.payload[14] ?? 0) << 24);
   return { version: p.payload[0], maxModules: p.payload[1], maxCables: p.payload[2], flashOk: !!(p.payload[3] & 1), patchLoaded: !!(p.payload[3] & 2), delays: p.payload[4], features,
-    features25: p.payload[25] ?? 0,
+    features25: p.payload[25] ?? 0, features26: p.payload[26] ?? 0,
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),
@@ -743,16 +785,24 @@ const readKey = (p: number[], at: number): { structure: string; name: string } =
 const i32 = (v: number): number[] => { const x = v | 0; return [x & 0xff, (x >> 8) & 0xff, (x >> 16) & 0xff, (x >>> 24) & 0xff]; };
 export const presetsFrame = (): Uint8Array => frame(CMD.presets);
 export const presetGetFrame = (structure: string, name: string): Uint8Array => frame(CMD.presetGet, presetKey(structure, name));
+/** a preset value as the editor keeps it (a real number) as the FM-1 stores it: Q16, a signed 32-bit word */
+export const presetQ16 = (v: number): number => Math.round(v * 65536) | 0;
 /** values as the editor keeps them (real numbers), sent as Q16; more than PRESET_VALUES_MAX throws (DeviceLink.putPreset
  * refuses more than PRESET_VALUES_OLD to older firmware before it gets here) */
 export function presetPutFrame(structure: string, name: string, values: number[]): Uint8Array {
   if (values.length > PRESET_VALUES_MAX) throw new Error(`a preset holds ${PRESET_VALUES_MAX} values at most`);
-  return frame(CMD.presetPut, [...presetKey(structure, name), values.length, ...values.flatMap((v) => i32(Math.round(v * 65536)))]);
+  return frame(CMD.presetPut, [...presetKey(structure, name), values.length, ...values.flatMap((v) => i32(presetQ16(v)))]);
 }
 export const presetDelFrame = (structure: string, name: string): Uint8Array => frame(CMD.presetDel, presetKey(structure, name));
-export interface DevicePresetEntry { index: number; count: number; structure: string; name: string; n: number }
+/** a PRESET of the list: `n` its values; `flags` (PRESET_FLAG_*) only from an FM-1 with FEATURE26_PRESET_V2, which sends
+ *  PRESET's two extra bytes */
+export interface DevicePresetEntry { index: number; count: number; structure: string; name: string; n: number; flags?: number }
+/** PRESET's flags byte (1.34): a v2 record, and the sections it holds */
+export const PRESET_FLAG_V2 = 1, PRESET_FLAG_DRAWER = 2, PRESET_FLAG_PATTERN = 4, PRESET_FLAG_SONG = 8;
 export const parsePresetEntry = (p: Parsed): DevicePresetEntry | null =>
-  p.cmd === CMD.preset && p.payload.length >= 23 ? { index: p.payload[0], count: p.payload[1], ...readKey(p.payload, 2), n: p.payload[22] } : null;
+  p.cmd !== CMD.preset || p.payload.length < 23 ? null
+    : p.payload.length >= 25 ? { index: p.payload[0], count: p.payload[1], ...readKey(p.payload, 2), n: p.payload[22] | (p.payload[23] << 8), flags: p.payload[24] }
+      : { index: p.payload[0], count: p.payload[1], ...readKey(p.payload, 2), n: p.payload[22] };
 /** a PRESET_DATA: the values back as real numbers; null values: the FM-1 has none of that name */
 export function parsePresetData(p: Parsed): { structure: string; name: string; values: number[] | null } | null {
   if (p.cmd !== CMD.presetData || p.payload.length < 21) return null;
@@ -765,6 +815,40 @@ export function parsePresetData(p: Parsed): { structure: string; name: string; v
 }
 export const parsePresetStored = (p: Parsed): { structure: string; name: string } | null =>
   p.cmd === CMD.presetStored && p.payload.length >= 20 ? readKey(p.payload, 0) : null;
+
+// ---- preset records v2 (1.34, FEATURE26_PRESET_V2; fw-contract.md (a), (d)): a record's payload words (preset-v2.ts) in
+// chunks of PRESET2_CHUNK bytes
+
+export const PRESET_PUT2 = 0x04, PRESET_GET2 = 0x05, PRESET_DATA2 = 0x6b;
+/** the effect definitions' command and answer (FEATURE26_EFFECTS; fw-contract.md (d)) */
+export const EFFECTS = 0x06, EFFECT = 0x6c;
+/** the payload bytes one PRESET_PUT2 / PRESET_DATA2 carries at most (175 words: a record of 352 takes 3 chunks) */
+export const PRESET2_CHUNK = 700;
+/** a v2 record's payload words at most (4 store slots of 88 words) */
+export const PRESET2_WORDS_MAX = 352;
+/** PRESET_DATA2's total when the FM-1 has no record of that structure and name */
+export const PRESET2_NONE = 0xffff;
+/** a v2 record's payload words (signed 32-bit, preset-v2.ts encodePresetV2) as PRESET_PUT2 chunks: chunk k carries bytes
+ *  700k .. of the words, little-endian; more than PRESET2_WORDS_MAX words throws */
+export function presetPut2Frames(structure: string, name: string, words: readonly number[]): Uint8Array[] {
+  if (!words.length || words.length > PRESET2_WORDS_MAX) throw new Error(`a preset record holds 1 to ${PRESET2_WORDS_MAX} words`);
+  const bytes = words.flatMap(i32), total = bytes.length, count = Math.ceil(total / PRESET2_CHUNK);
+  return Array.from({ length: count }, (_, k) =>
+    frame(PRESET_PUT2, [...presetKey(structure, name), k, count, ...u16le(total), ...bytes.slice(k * PRESET2_CHUNK, (k + 1) * PRESET2_CHUNK)]));
+}
+export const presetGet2Frame = (structure: string, name: string, k: number): Uint8Array => frame(PRESET_GET2, [...presetKey(structure, name), k & 0xff]);
+/** one PRESET_DATA2: chunk k of `count`, the record's payload bytes in all (null: the FM-1 has none of that name) and this
+ *  chunk's bytes */
+export interface PresetData2 { structure: string; name: string; k: number; count: number; total: number | null; bytes: number[] }
+export function parsePresetData2(p: Parsed): PresetData2 | null {
+  if (p.cmd !== PRESET_DATA2 || p.payload.length < 24) return null;
+  const total = p.payload[22] | (p.payload[23] << 8);
+  return { ...readKey(p.payload, 0), k: p.payload[20], count: p.payload[21], total: total === PRESET2_NONE ? null : total, bytes: p.payload.slice(24) };
+}
+/** little-endian bytes as signed 32-bit words (a v2 record's payload put together from its chunks) */
+export function bytesToWords(bytes: readonly number[]): number[] {
+  return Array.from({ length: bytes.length >> 2 }, (_, i) => bytes[4 * i] | (bytes[4 * i + 1] << 8) | (bytes[4 * i + 2] << 16) | (bytes[4 * i + 3] << 24));
+}
 
 // ---- the pattern store (#901, feature bit 25): stored patterns by id (pattern-store.ts has the payload)
 

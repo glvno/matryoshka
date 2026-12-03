@@ -542,8 +542,9 @@ device.onEvent = (e) => {
   }
   if (e.kind === 'presetStored') {   // a preset stored on the FM-1 (#195): under Live it comes into the editor's library
     if (!live()) return;
-    void device.getPreset(e.structure, e.name).then((v) => {
-      const as = v && addUserPreset(e.structure, e.name, v);
+    // (a 1.34 FM-1's v2 record of a drawer instrument is keyed by its base structure: the record says its FXD1 one)
+    void device.getPresetRecord(e.structure, e.name).then((r) => {
+      const as = r && addUserPreset(r.structure, e.name, r.values);
       if (!as) return;
       editor.rebuild();
       devStatus(`preset "${as}" stored on the FM-1: now in your presets too`);
@@ -5087,7 +5088,7 @@ if (import.meta.env.DEV) {
       const pr = a && presetsOf(editor.patch, a).find((p) => p.name === from);
       if (!pr) return -1;
       if (drop) return device.deletePreset(pr.structure, as).then(() => 0);
-      await device.putPreset(pr.structure, as, pr.values);
+      await device.putPreset(pr.structure, as, pr.values, pr);
       const back = await device.getPreset(pr.structure, as);
       return back && back.every((v, i) => Math.abs(v - pr.values[i]) < 1e-4) ? back.length : -1;
     },

@@ -218,7 +218,8 @@ export interface PalettePorts {
     presetFits(n: number, preset?: { structure: string; values: number[] }): boolean;
     listPresets(): Promise<DevicePresetEntry[]>;
     getPreset(structure: string, name: string): Promise<number[] | null>;
-    putPreset(structure: string, name: string, values: number[]): Promise<void>;
+    /** `more`: an FX drawer preset's effects (a Preset's `fx`), what a 1.34 FM-1's v2 record names (device.ts PresetSend) */
+    putPreset(structure: string, name: string, values: number[], more?: { fx?: readonly { structure: string }[] }): Promise<void>;
     deletePreset(structure: string, name: string): Promise<void>;
     /** a user preset of a factory preset's name wins over the factory one there (D-1235, INFO byte 25 bit 6) */
     readonly presetsOverFactory: boolean;
@@ -866,7 +867,7 @@ export class Palette {
         continue;
       }
       try {
-        await d.putPreset(preset.structure, preset.name, preset.values);
+        await d.putPreset(preset.structure, preset.name, preset.values, preset);
       } catch (e) {
         if (!(e instanceof Error && 'status' in e && e.status === STATUS_PRESETS_FULL)) throw e;
         out.lost.push({ name, why: 'its preset store is full' });
@@ -874,7 +875,7 @@ export class Palette {
       }
       markSent(stored.structure, stored.name, stored.instrument);
       if (old) rememberFm1Replaced(preset.structure, preset.name, old, since);
-      const restore = old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name);
+      const restore = old ? () => d.putPreset(preset.structure, preset.name, old, preset) : () => d.deletePreset(preset.structure, preset.name);
       undo.push(restore);
       if (old) back.push(restore);
       (old ? out.updated : out.sent).push(name);
