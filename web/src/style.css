@@ -1785,7 +1785,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lpal-list { padding-top: 12px; }
 .lpal-list[hidden] { display: none; }
 #tab-library .lpal-row { cursor: pointer; }
-#tab-library .lpal-row .lpal-count { flex: none; white-space: nowrap; }
+#tab-library .lpal-row .lpal-count, #tab-library .lpal-row .lpal-older { flex: none; white-space: nowrap; }
 #tab-library .lpal-row .lpal-pname, #tab-library .lpal-row-deleted .lpal-pname { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lpal-empty { margin: 4px 0 0; font-size: 13px; }
 .lpal-empty[hidden], .lpal-rows[hidden], .lpal-deleted[hidden] { display: none; }
@@ -2110,6 +2110,12 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .steps-name { flex: 1 1 72px; min-width: 72px; height: 20px; box-sizing: border-box; padding: 0 5px; line-height: 18px; font: var(--cap); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .steps-name::placeholder { color: var(--muted); }
+/* a Speak card's phrases (#1553, speak-view.ts): ARPAbet text, and why a phrase was not taken */
+.speak-box { display: grid; gap: 3px; pointer-events: auto; }
+.speak-phrase { width: 100%; box-sizing: border-box; padding: 3px 5px; resize: vertical; font: 500 11px/1.35 ui-monospace, Menlo, monospace;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.speak-why { font: var(--cap); font-size: 10px; color: var(--danger); }
+.speak-why:empty { display: none; }
 .steps-mute, .steps-solo, .steps-fill, .steps-shift { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   background: transparent; border: 1px solid var(--line); border-radius: 4px; }
 .steps-shift { padding: 2px 4px; }
@@ -2444,6 +2450,9 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .statusline .sl-tag:empty { display: none; }
 .statusline .sl-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .statusline .sl-text.idle { color: var(--muted); }
+/* the open patch's catch-up offer (statusline.ts offerStatus): its own place after the text, kept while hovering or armed */
+.statusline .sl-offer { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.statusline .sl-offer[hidden] { display: none; }
 /* what the last action did (#audio-status, #166): after the hover text, which gives way first */
 .statusline .sl-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .statusline .sl-status:empty { display: none; }
