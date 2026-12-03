@@ -27,6 +27,11 @@ LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "m
 TIMING_ROOTS = ("fm1_timer5_irq", "fm1_timer2_irq")
 # named by the assembly (crt0.S, hal/*.S): external, or the compiler would drop them
 ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main")
+# static functions on the audio path that the main loop calls too, and that every main-loop caller inlines at -Os: their
+# callers stay at -Os (see main). Found by comparing every function reachable from the three interrupts, instruction for
+# instruction, with the build before -Oz (CI runs 47048709739 and 47050097021: eng_render and eng_lane_run then called
+# fm1_cpu1_wait out of line)
+SHARED_STATIC = ("fm1_cpu1_wait",)
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
@@ -59,12 +64,10 @@ def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
-    # also left as they were: every function that calls a static one of those or on the audio path (at -Oz it would inline
-    # less of it, and made internal it could vanish with its call: either changes the callee's uses, which the inliner
-    # weighs for a static function, and so the code of the audio path and the interrupts, which must stay as it is)
+    # also left as they were: the callers of SHARED_STATIC (at -Oz they stop inlining it, so its out-of-line copy stays and
+    # the audio path's callers lose the inliner's last-call bonus: different code on the audio path)
     timing = speed_set(ir, TIMING_ROOTS + tuple(keep_out))
-    static = {m.group(2) for m in IR_DEF.finditer(ir) if m.group(1).startswith("define internal ")} & (speed | timing)
-    timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not static.isdisjoint(IR_REF.findall(m.group(2)))}
+    timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not set(SHARED_STATIC).isdisjoint(IR_REF.findall(m.group(2)))}
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
 
