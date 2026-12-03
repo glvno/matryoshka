@@ -33,9 +33,26 @@ ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq"
 # FAST_TEXT, instruction for instruction, with the build before -Oz (CI runs 47048709739, 47050097021, 47054924637:
 # eng_render and eng_lane_run then called fm1_cpu1_wait, eng_records_end eng_rec_ok).
 # KEEP_CALLERS: its callers stay at -Os ('alwaysinline' on fm1_cpu1_wait stops eng_render inlining eng_lane_wait, run
-# 47057933269); ALWAYS_INLINE: marked 'alwaysinline' (its callers are big: kept at -Os they cost 1.3 KB, run 47056571251)
+# 47057933269); ALWAYS_INLINE: its calls from the interrupts' and FAST_TEXT's reach are marked 'alwaysinline' (its
+# callers are big: kept at -Os they cost 1.3 KB, run 47056571251; the whole function 'alwaysinline' 1.9 KB, 47059074308)
 KEEP_CALLERS = ("fm1_cpu1_wait",)
 ALWAYS_INLINE = ("eng_rec_ok",)
+IR_CALL = re.compile(r"\bcall [^\n@]*@(" + "|".join(ALWAYS_INLINE) + r")\(")
+
+
+def inline_calls(body):
+    """body with every call to an ALWAYS_INLINE function marked 'alwaysinline' (after its argument list)"""
+    out, at = [], 0
+    for m in IR_CALL.finditer(body):
+        depth, i = 1, m.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(body[i], 0)
+            i += 1
+        out += [body[at:i], " alwaysinline"]
+        at = i
+    return "".join(out) + body[at:]
+
+
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
@@ -76,12 +93,11 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
-        always = " alwaysinline" if name in ALWAYS_INLINE else ""
         if name in speed and not ramcode:
-            return m.group(1) + always + m.group(3)
+            return m.group(0)
         (ram if name in speed else sized).append(name)
         if name in timing or ramcode:
-            return m.group(1) + " optsize" + always + m.group(3)
+            return m.group(1) + " optsize" + m.group(3)
         # the rest (the UI, the stores, the menus, the editor link): -Oz, and internal linkage, so the compiler keeps no
         # out-of-line copy of a function it inlined everywhere
         small.append(name)
@@ -92,6 +108,8 @@ def main(src, dst, *keep_out):
             local.append(name)
         return head + " optsize minsize" + m.group(3)
     out = IR_DEF.sub(mark, ir)
+    keep = speed | timing
+    out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in keep else m.group(0), out)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
