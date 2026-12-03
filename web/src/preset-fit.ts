@@ -923,10 +923,12 @@ function drawersAsPlayed(p: Patch): Patch {
  * is a reason to store the patch. A device whose values agree keeps the slot's preset name, which the FM-1 leaves
  * as it is. Then the entry applied to `slot` (applyEntry) must give the sound byte for byte as `encode` writes it,
  * tempo and patterns aside (the entry plays the slot's, with the sound's selected pattern): anything else (a module's
- * setting outside its card, a device past PRESET_VALUES_MAX values, the panel, names) is a reason to store the patch.
+ * setting outside its card, a device past `o.maxValues` values (default PRESET_VALUES_MAX; a 1.34 FM-1 takes
+ * PRESET_VALUES_V2_MAX), the panel, names) is a reason to store the patch.
  * Both are taken as the FM-1 plays their FX drawers (drawersAsPlayed).
  */
-export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], extra: readonly Preset[] = [], o: { overFactory?: boolean } = {}): PresetFit | { why: string } {
+export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], extra: readonly Preset[] = [], o: { overFactory?: boolean; maxValues?: number } = {}): PresetFit | { why: string } {
+  const maxValues = o.maxValues ?? PRESET_VALUES_MAX;
   /** a preset the FM-1 recalls as this browser holds it: not a user preset in a factory one's place on firmware that
    *  plays the factory one by that name */
   const recalled = (p: Preset): boolean => !!o.overFactory || p.factory || !factoryShadowed(p);
@@ -966,7 +968,7 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
       continue;
     }
     const label = a.label || a.name;
-    if (want.values.length > PRESET_VALUES_MAX) return { why: `${label} needs ${want.values.length} preset values, ${PRESET_VALUES_MAX} at most` };
+    if (want.values.length > maxValues) return { why: `${label} needs ${want.values.length} preset values, ${maxValues} at most` };
     // (a preset of the slot's device's name is never applied by the FM-1: the name is all it compares)
     const usable = (p: Preset): boolean => p.structure === want.structure && !samePreset(h.preset, p.name);
     const known = presetsOf(named, a);

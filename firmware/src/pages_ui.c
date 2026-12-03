@@ -3967,7 +3967,7 @@ static void dp_ptrs_of(uint32_t d, dp_ptrs_t *o)
 static uint32_t dp_tracks_of(uint32_t d, uint8_t *mods, uint32_t *nm)
 {
     uint32_t nt = dp_pattern_tracks(d, mods), k;
-    *nm = pg_dev[d].nmem < sizeof dp_mem ? pg_dev[d].nmem : (uint32_t)sizeof dp_mem;
+    *nm = pg_dev[d].nmem;                               /* (a uint8_t: dp_mem's 256 always hold them) */
     for (k = 0; k < *nm; k++)
         dp_mem[k] = (uint8_t)pg_mem(d, k);
     return nt;

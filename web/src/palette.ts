@@ -26,7 +26,7 @@ import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
-import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
+import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, bringToSlot, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { withSlotScOut } from './factory-bank';
@@ -34,6 +34,9 @@ import { archivedBase, relocatedPatches } from './community-factory';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
 import { structureAndRows, structureOf } from './structure';
+
+/** the values a preset holds at most on this FM-1: a 1.34 one's v2 record takes PRESET_VALUES_V2_MAX (D-1683) */
+const presetValuesMax = (d: { presetFits(n: number): boolean }): number => d.presetFits(PRESET_VALUES_V2_MAX) ? PRESET_VALUES_V2_MAX : PRESET_VALUES_MAX;
 
 /** where this browser keeps the last palette read (the chips show it, greyed, with no FM-1) */
 export const PALETTE_STORE = 'matryoshka.palette';
@@ -719,7 +722,7 @@ export class Palette {
       }
       const theirs = onFm1.get(taken) ?? (await fm1Presets(taken, d));
       onFm1.set(taken, theirs);
-      const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory });
+      const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory, maxValues: presetValuesMax(d) });
       if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off?.length ? { off } : {}), ...(takes ? { takes } : {}) };
       why ||= fit.why;
     }
@@ -1272,7 +1275,7 @@ export class Palette {
     const budget = deviceBudget(w.patch);
     if (!budget.fits) return { why: `with ${effectsSaid(adds)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
     const onFm1 = await fm1Presets(kit, d);
-    const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory });
+    const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory, maxValues: presetValuesMax(d) });
     if ('why' in fit) return fit;
     return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds };
   }
