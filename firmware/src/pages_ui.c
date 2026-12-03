@@ -4251,9 +4251,9 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
  * values at pr_at[at ..] */
 static int dp_prepare_poly(uint32_t d, uint32_t at)
 {
-    static int32_t before[PS_MAXV] ENG_POOL;            /* (351 rows: off the stack) */
+    static int16_t before[PS_MAXV] ENG_POOL;            /* each row's poly value (eng_poly_get: -1 .. 255; 351 rows: off the stack) */
     uint32_t i, count = pg_dev[d].nrows;
-    for (i = 0; i < count; i++) before[i] = dp_row_value(d, i);
+    for (i = 0; i < count; i++) before[i] = (int16_t)(dp_row_value(d, i) / 65536);
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
@@ -4264,8 +4264,8 @@ static int dp_prepare_poly(uint32_t d, uint32_t at)
             while (i) {
                 i--;
                 m = pg_dev[d].rows[2u * i]; p = pg_dev[d].rows[2u * i + 1u];
-                if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i] / 65536)
-                    (void)poly_row_set(m, p & 0x7Fu, before[i] / 65536);
+                if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i])
+                    (void)poly_row_set(m, p & 0x7Fu, before[i]);
             }
             return 0;
         }
