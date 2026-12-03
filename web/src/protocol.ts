@@ -521,10 +521,14 @@ export interface Info {
   /** INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): FEATURE25_TRACK_CARD,
    *  FEATURE25_PATTERNS_STORED; 0 from firmware that sends fewer bytes */
   features25: number;
+  /** INFO byte 26, the feature bits from 1.34 on: FEATURE26_PALETTE_TEMPO, …; 0 from firmware that sends fewer bytes */
+  features26: number;
 }
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
+/** INFO byte 26 bit 2 (Info.features26; 1.34, Q11a, feature bit 42): a palette ENTRY may carry the patch's tempo */
+export const FEATURE26_PALETTE_TEMPO = 4;
 export interface Ack {
   cmd: number;
   seq: number;
@@ -708,6 +712,7 @@ export function parseInfo(p: Parsed): Info | null {
   const features = (p.payload[5] ?? 0) | ((p.payload[6] ?? 0) << 8) | ((p.payload[12] ?? 0) << 16) | ((p.payload[14] ?? 0) << 24);
   return { version: p.payload[0], maxModules: p.payload[1], maxCables: p.payload[2], flashOk: !!(p.payload[3] & 1), patchLoaded: !!(p.payload[3] & 2), delays: p.payload[4], features,
     features25: p.payload[25] ?? 0,
+    features26: p.payload[26] ?? 0,
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),
@@ -1048,8 +1053,10 @@ export const PAL_GO_NOW = 0, PAL_GO_WAITING = 1, PAL_GO_CANCELLED = 2;
 /** one device's preset in an entry: the device's index in the patch's device extras, its structure and the preset's
  *  namespace (0: not known, the FM-1 looks it up by name), and the preset's name (1..16 characters) */
 export interface PaletteDevice { dev: number; structure: number; pstructure: number; name: string }
-/** an entry: the slot (0..63), the pattern (0-based), the slot's patch name when saved, and the devices' presets */
-export interface PaletteEntry { slot: number; pattern: number; name: string; devices: PaletteDevice[] }
+/** an entry: the slot (0..63), the pattern (0-based), the slot's patch name when saved, the devices' presets, and the
+ *  patch's own tempo (Main's TEMPO row in BPM, Q11a; absent: the entry keeps none; only an FM-1 with
+ *  FEATURE26_PALETTE_TEMPO keeps it) */
+export interface PaletteEntry { slot: number; pattern: number; name: string; devices: PaletteDevice[]; tempo?: number }
 /** a position as PALETTE_NOW lists it: 0 empty, 1 ok, 2 missing; hash: CRC-16 of the entry's bytes; len: the slot's
  *  binary length now (0 when missing or empty), for D-605 matching */
 export interface PalettePos { state: 0 | 1 | 2; slot: number; pattern: number; hash: number; len: number; name: string }
@@ -1067,12 +1074,15 @@ const readName = (p: ArrayLike<number>, at: number, n: number): string => {
 const u32le = (v: number): number[] => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
 
 /** an entry's bytes, the same in the FM-1's flash and on the link: slot, pattern, name[20], ndev, then per device dev u8,
- *  structure u32, pstructure u32, nl u8, name[nl]. The name is written as given (callers pass deviceName); a preset name
+ *  structure u32, pstructure u32, nl u8, name[nl]; then, with a tempo (and `tempo` not false: an FM-1 without
+ *  FEATURE26_PALETTE_TEMPO), i32 LE tempo in Q16 BPM. The name is written as given (callers pass deviceName); a preset name
  *  is cut to 16 printable characters, and devices past PALETTE_DEVS or without a name are left out */
-export function encodePaletteEntry(e: PaletteEntry): number[] {
+export function encodePaletteEntry(e: PaletteEntry, tempo = true): number[] {
   const devs = e.devices.map((d) => ({ ...d, name: devicePresetName(d.name) })).filter((d) => d.name).slice(0, PALETTE_DEVS);
   const out = [e.slot & 0xff, e.pattern & 0xff, ...nameBytes(e.name, NAME_BYTES), devs.length];
   for (const d of devs) out.push(d.dev & 0xff, ...u32le(d.structure), ...u32le(d.pstructure), d.name.length, ...nameBytes(d.name, d.name.length));
+  const q = tempo && e.tempo ? Math.round(e.tempo * 65536) | 0 : 0;
+  if (q) out.push(...u32le(q));
   return out;
 }
 /** the entry from its bytes, null when malformed (short, too many devices, a name length out of 1..16) */
@@ -1090,16 +1100,19 @@ export function decodePaletteEntry(bytes: ArrayLike<number>): PaletteEntry | nul
     devices.push({ dev: b[at], structure: u32at(b, at + 1), pstructure: u32at(b, at + 5), name: readName(b, at + 10, nl) });
     at += 10 + nl;
   }
-  return { slot: b[0], pattern: b[1], name: readName(b, 2, NAME_BYTES), devices };
+  if (at !== b.length && at + 4 !== b.length) return null;
+  const q = at + 4 === b.length ? u32at(b, at) | 0 : 0;
+  return { slot: b[0], pattern: b[1], name: readName(b, 2, NAME_BYTES), devices, ...(q ? { tempo: q / 65536 } : {}) };
 }
 /** PALETTE_NOW's hash of an entry: CRC-16/CCITT-FALSE of its bytes */
 export const paletteHash = (e: PaletteEntry): number => crc16(encodePaletteEntry(e));
 
 export const paletteGetFrame = (): Uint8Array => frame(PALETTE.cmd, [PALETTE.get]);
 export const paletteEntryGetFrame = (pos: number): Uint8Array => frame(PALETTE.cmd, [PALETTE.entryGet, pos]);
-/** PUT: position `pos` takes the entry, or empties (null) */
-export const palettePutFrame = (pos: number, e: PaletteEntry | null): Uint8Array =>
-  frame(PALETTE.cmd, [PALETTE.put, pos, ...(e ? encodePaletteEntry(e) : [])]);
+/** PUT: position `pos` takes the entry, or empties (null); `tempo` false leaves the entry's tempo out (an FM-1 without
+ *  FEATURE26_PALETTE_TEMPO) */
+export const palettePutFrame = (pos: number, e: PaletteEntry | null, tempo = true): Uint8Array =>
+  frame(PALETTE.cmd, [PALETTE.put, pos, ...(e ? encodePaletteEntry(e, tempo) : [])]);
 /** ORDER: new position i takes old position from[i] (null: empty) */
 export function paletteOrderFrame(from: readonly (number | null)[]): Uint8Array {
   if (from.length !== PALETTE_SIZE) throw new Error(`ORDER takes ${PALETTE_SIZE} positions`);

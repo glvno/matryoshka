@@ -23,7 +23,7 @@ import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD,
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
-import { FEATURE25_VOICE, parseVoiceNow, VOICE, voiceFrame } from './protocol';
+import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
@@ -1109,6 +1109,11 @@ export class DeviceLink {
     this.out!.send(liveFrame(paused));
   }
 
+  /** the FM-1 keeps a palette entry's tempo (1.34, Q11a, INFO byte 26 bit 2, feature bit 42) */
+  get paletteTempo(): boolean {
+    return !!((this.info?.features26 ?? 0) & FEATURE26_PALETTE_TEMPO);
+  }
+
   /** the FM-1 keeps a palette (#1196, INFO feature bit 31: PALETTE, PALETTE_NOW, PALETTE_ENTRY) */
   get hasPalette(): boolean {
     return !!this.info && hasPaletteFeature(this.info.features);
@@ -1132,7 +1137,7 @@ export class DeviceLink {
   /** position `pos` takes `entry`, or empties (null): one flash write. The FM-1 refuses an entry whose slot does not hold
    *  its name now (PAL_MISSING) */
   putPaletteEntry(pos: number, entry: PaletteEntry | null): Promise<void> {
-    return this.serial(async () => { await this.ackFor(palettePutFrame(pos, entry), PALETTE.cmd, pos, FLASH_TIMEOUT, PAL_STATUS); });
+    return this.serial(async () => { await this.ackFor(palettePutFrame(pos, entry, this.paletteTempo), PALETTE.cmd, pos, FLASH_TIMEOUT, PAL_STATUS); });
   }
 
   /** reorder and remove in one write: new position i takes old position from[i] (null empty). Sent once, never again on
