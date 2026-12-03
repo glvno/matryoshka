@@ -3851,6 +3851,59 @@ async function main() {
         await emu.elapse(1200);
       }
     },
+    // #1545 (D-1697): under Live, the editor's preset chip steps Silver Box through its presets with a note held. Each step
+    // goes as one PRESET_LIVE, its drawer's effect switches inside it, and never as an upload: the held note keeps sounding
+    // (an upload starts the engine again and cuts it), and a step that changes a stepped row dips it, as presetSmooth's turns
+    async presetLive() {
+      await check('preset live: Silver Box opens, synced', await openSynced('Silver Box'));
+      await emu.elapse(300);
+      const next = page.locator('button[title="Next preset"]').first();
+      const max = (w) => Math.max(...w.map((x) => x[1])), min = (w) => Math.min(...w.map((x) => x[1]));
+      const start = await T();
+      let dips = 0, switched = 0;
+      await emu.key(C4, true);
+      try {
+        await emu.elapse(400);
+        for (let i = 1; i <= 6; i++) {
+          const was = await page.evaluate(() => window.__m1test.patchJson());
+          const before = await emu.windows(6, 5);
+          await next.click();
+          const across = await emu.windows(10, 5);
+          await emu.elapse(150);
+          const after = await emu.windows(6, 5);
+          // what the step changed: 'stepped' (a stepped row), 'glide' (continuous rows only) or 'none', and its effect switches
+          const step = await page.evaluate(async (was) => {
+            const { presetStepped } = await import('/src/patch.ts');
+            const { DEFS } = await import('/src/modules.ts');
+            const x = JSON.parse(was), y = JSON.parse(window.__m1test.patchJson());
+            let kind = 'none', switches = 0;
+            for (const m of y.modules) {
+              const o = x.modules.find((n) => n.id === m.id);
+              if (!!o?.bypass !== !!m.bypass) switches++;
+              for (const pd of DEFS[m.type]?.params ?? []) {
+                if ((o?.params[pd.name] ?? pd.default) === (m.params[pd.name] ?? pd.default)) continue;
+                if (presetStepped(pd)) kind = 'stepped';
+                else if (kind === 'none') kind = 'glide';
+              }
+            }
+            return { kind, switches };
+          }, was);
+          const s = await T();
+          const detail = `${step.kind}, ${step.switches} effect switches; PRESET_LIVE ${s.presetLives - start.presetLives}, uploads ${s.uploads - start.uploads}${s.uploadPending ? ' (one pending)' : ''}; before ${max(before)}, across ${across.map((x) => x[1]).join(' ')}, after ${max(after)}`;
+          await check(`preset live: step ${i} went as one PRESET_LIVE, no upload`, s.presetLives - start.presetLives === i && s.uploads === start.uploads && !s.uploadPending, detail);
+          await check(`preset live: step ${i}: the held note keeps sounding`, max(after) >= 0.25 * max(before) && min(across) > 0, detail);
+          if (step.kind === 'stepped') {
+            dips++;
+            await check(`preset live: step ${i} changed a stepped row: the sound dips under 0.6 of the sound before it`, min(across) < 0.6 * max(before), detail);
+          }
+          if (step.switches) switched++;
+        }
+        await check('preset live: the steps changed a stepped row and switched an effect', dips > 0 && switched > 0, `${dips} stepped, ${switched} with effect switches`);
+      } finally {
+        await emu.key(C4, false);
+        await emu.elapse(1200);
+      }
+    },
     // #1214 (the FX drawer, 1.26.3): Oracle V with the old master FX bus (factory-bank.ts withFxBus, as the factory bank
     // shipped it) becomes Oracle V with its FX drawer when the editor opens it (validatePatch); on the FM-1 FX opens the
     // drawer's first effect and SELECT walks its effects in chain order (devices right after the instrument); a patch with

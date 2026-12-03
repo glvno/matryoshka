@@ -1338,9 +1338,10 @@ export class DeviceLink {
   }
 
   /** a preset loaded into device `dev` (its index in the binary's device list) under Live, as one PRESET_LIVE: its rows
-   *  ([module id, parameter, value]) between the begin and the end, which names the preset (#1545). False when it cannot
-   *  go so (no FM-1, an older one, a row the binary lacks) */
-  presetLive(patch: Patch, dev: number, rows: readonly [number, string, number][], name: string): boolean {
+   *  ([module id, parameter, value]), then its effect switches ([module id, bypassed], as the ⏻ switch sends them),
+   *  between the begin and the end, which names the preset (#1545). False when it cannot go so (no FM-1, an older one, a
+   *  row or module the binary lacks) */
+  presetLive(patch: Patch, dev: number, rows: readonly [number, string, number][], switches: readonly [number, boolean][], name: string): boolean {
     if (!this.presetSmooth || dev < 0) return false;
     const frames: Uint8Array[] = [];
     for (const [id, row, v] of rows) {
@@ -1348,6 +1349,11 @@ export class DeviceLink {
       const pi = m ? DEFS[m.type].params.findIndex((p) => p.name === row) : -1;
       if (mi < 0 || pi < 0) return false;
       frames.push(paramFrame(mi, pi, toQ16(v)));
+    }
+    for (const [id, on] of switches) {
+      const mi = deviceIndex(patch, id);
+      if (mi < 0) return false;
+      frames.push(bypassFrame(mi, on));
     }
     this.out!.send(presetLiveFrame(true, dev));
     for (const f of frames) this.out!.send(f);

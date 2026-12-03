@@ -105,8 +105,9 @@ enum { C_FACT_BEGIN = 0x16, C_FACT_WRITE = 0x17, C_FACT_SUM = 0x18, C_FACT_READ 
        R_FACT_INFO = 0x5F, R_FACT_SUM = 0x60, R_FACT_DATA = 0x61 };   /* the factory region (#915, D-490, factory.c) */
 enum { C_PRESET_LIVE = 0x07 };                              /* #1545 (feature bit 44): the editor's preset load under Live: u8 1, u8
                                                              * device (begin; the PARAMs that follow glide, a stepped row dips the
-                                                             * device's sound, eng_preset_*), then u8 0, u8 device, the preset's
-                                                             * name (up to 16 bytes; end). No reply */
+                                                             * device's sound, eng_preset_*; a BYPASS among them switches a drawer
+                                                             * effect as always, after the dip point), then u8 0, u8 device, the
+                                                             * preset's name (up to 16 bytes; end). No reply */
 enum { C_MASTER_EQ = 0x1B, R_MASTER_EQ = 0x62 };            /* GLO > EQ, the master EQ (#1107, master_eq.h; main.c m1_master_eq):
                                                               * empty reads, LOW, MID, HIGH (half decibels, two's complement)
                                                               * and MID FREQ (an index) set; -> MASTER_EQ status (0 ok, 1 out of

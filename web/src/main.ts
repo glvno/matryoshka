@@ -121,6 +121,7 @@ import { addableModules, assemblyShelves, openableByValue, openableGroups } from
 import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { WT_BUILTIN } from './wt-custom';
 import { UploadGate } from './upload-gate';
+import { presetLivePlan } from './preset-live';
 import { ALLOC, deviceView } from './poly';
 import { AboutCard } from './about';
 import { whatsNew } from './whats-new';
@@ -286,6 +287,9 @@ let dirty = false;
 /** patches opened, and which of them the last finished upload sent (the emulator scenarios wait on it, __m1test, #588) */
 let loadsSeen = 0;
 let uploadedLoad = -1;
+/** uploads finished and preset loads sent as PRESET_LIVE (the emulator scenario presetLive counts them, __m1test, #1545) */
+let uploadsDone = 0;
+let presetLives = 0;
 /** the encoded patch the FM-1 holds under Live: a structural change that leaves it the same (a comment, the layout) sends
  *  nothing (upload-gate.ts) */
 const uploadGate = new UploadGate();
@@ -319,32 +323,17 @@ function structureChanged(): void {
   uploadGate.forget();   // (until the upload: the FM-1 holds the old bytes)
   queueUpload();
 }
-/** a preset's load under Live (#1545): when the FM-1 holds the patch as it was before and the load changed only rows and
- *  the preset's name, its rows go as one PRESET_LIVE, so the FM-1 glides them (D-1695) instead of loading the patch again.
- *  False: the load goes as a structural change */
+/** a preset's load under Live (#1545, D-1697): when the load changed only rows, the preset's name and its instrument's
+ *  effect switches (preset-live.ts), and the FM-1 takes live edits (indexedLiveReady: its layout installed, nothing in
+ *  flight), they go as one PRESET_LIVE, so the FM-1 glides the rows (D-1695) instead of loading the patch again. False:
+ *  the load goes as a structural change */
 function presetLive(p: Patch, g: PresetGlide): boolean {
-  if (!onEditorPatch || !device.presetSmooth || !indexedLiveReady()) return false;
-  let held: Uint8Array, now: Uint8Array;
-  try { held = device.encodeFor(g.before); now = device.encodeFor(p); } catch { return false; }
-  if (uploadGate.needs(held)) return false;   // (the FM-1 does not hold the patch as it was)
-  const test: Patch = { ...structuredClone(g.before), assemblies: structuredClone(p.assemblies) };
-  const rows: [number, string, number][] = [];
-  for (const m of p.modules) {
-    const o = test.modules.find((x) => x.id === m.id);
-    if (!o || o.type !== m.type) return false;
-    for (const pd of DEFS[m.type].params) {
-      const v = m.params[pd.name] ?? pd.default;
-      if ((o.params[pd.name] ?? pd.default) === v) continue;
-      if (m.type === ALLOC || pd.fixed) return false;   // (the groups or a line's size change: the patch again)
-      rows.push([m.id, pd.name, v]);
-      o.params[pd.name] = v;
-    }
-  }
-  let same: Uint8Array;
-  try { same = device.encodeFor(test); } catch { return false; }
-  if (same.length !== now.length || same.some((b, i) => b !== now[i])) return false;   // (more than rows changed)
+  if (!onEditorPatch || !device.presetSmooth) return false;
+  const plan = presetLivePlan(g.before, p, g.asm, (x) => device.encodeFor(x));
+  if (!plan || !indexedLiveReady()) return false;
   const at = binaryPage(p, `a${g.asm}`, 0);
-  if (!at || !device.presetLive(p, at[0], rows, g.name)) return false;
+  if (!at || !device.presetLive(p, at[0], plan.rows, plan.switches, g.name)) return false;
+  presetLives++;
   liveEdited();
   return true;
 }
@@ -753,6 +742,7 @@ async function sendPatch(): Promise<boolean> {
       onEditorPatch = true;
       baseline = JSON.stringify(editor.patch);
       uploadedLoad = load;
+      uploadsDone++;
       devStatus(sent.inline.length ? `patch on the FM-1. ${storeFullText(editor.patch.name, sent.inline)}` : 'patch on the FM-1');
       device.sendLiveName(deviceName(editor.patch.name.trim() || 'PATCH'));   // (a hold-save of it on the FM-1 names its slot so)
       if (dirty) continue;   // the next upload must finish before sending indices from the changed patch
@@ -5084,7 +5074,7 @@ if (import.meta.env.DEV) {
       playing: editor.playing, deviceRunning: device.running, octave: noteKeys.octave(), focus: editor.focus, patch: editor.patch.name,
       focusName: editor.devices.find((d) => d.key === editor.focus?.device)?.name ?? '',
       syncAsk: syncAsk.open, status: $('dev-status').textContent, armed: [...editor.armedSet],
-      loads: loadsSeen, uploadedLoad, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
+      loads: loadsSeen, uploadedLoad, uploads: uploadsDone, presetLives, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
       uploadPending: linkBusy(),
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
