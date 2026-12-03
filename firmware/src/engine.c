@@ -1223,6 +1223,15 @@ static uint32_t arena_free(void)
                   + ar_hi - ar_nnode * (uint32_t)sizeof(node_t) - ar_npad + ar_nnode * ENG_NODE_BYTES;
     return used < arena_size ? arena_size - used : 0u;
 }
+/* `bytes` (a multiple of 4) at word-aligned p zeroed a word at a time (#1552: a byte loop took 4 stores a word: a
+ * patch's lines alone took 3 ms of a load on the FM-1) */
+static void zero_words(void *p, uint32_t bytes)
+{
+    uint32_t *w = (uint32_t *)p, i;
+    for (i = 0; i < bytes / 4u; i++)
+        w[i] = 0;
+}
+typedef char zero_words_fit[sizeof(inst_t) % 4u == 0 && sizeof(node_t) % 4u == 0 && __alignof__(node_t) % 4u == 0 ? 1 : -1];
 /* n bytes from the bottom (a multiple of 4), 0 if they do not fit */
 static void *arena_lo(uint32_t n)
 {
@@ -1235,32 +1244,25 @@ static void *arena_lo(uint32_t n)
 /* `count` zeroed module copies in a row, their first index, -1 if they do not fit (or past ENG_MAX_INST) */
 static int arena_inst(uint32_t count)
 {
-    uint32_t i0 = ar_ninst, j;
-    uint8_t *z;
+    uint32_t i0 = ar_ninst;
     if (ar_ninst + count > ENG_MAX_INST + 1u || (count && arena_free() < count * ENG_INST_BYTES))
         return -1;
-    z = (uint8_t *)&inst_pool[i0];
     ar_lo += count * (uint32_t)sizeof(inst_t);
     ar_ninst += count;
-    for (j = 0; j < count * sizeof(inst_t); j++)
-        z[j] = 0;
+    zero_words(&inst_pool[i0], count * (uint32_t)sizeof(inst_t));
     return (int)i0;
 }
 /* n zeroed nodes from the arena's top, before anything else is taken from there (eng_load); 0 if they do not fit */
 static node_t *arena_nodes(uint32_t n)
 {
     uintptr_t top = (uintptr_t)eng_arena + ENG_ARENA_HOST, q;
-    uint32_t j;
-    uint8_t *z;
     if (ar_hi || n * ENG_NODE_BYTES > arena_free())
         return 0;
     q = (top - n * (uint32_t)sizeof(node_t)) & ~(uintptr_t)(__alignof__(node_t) - 1u);
     ar_npad = (uint32_t)(top - q) - n * (uint32_t)sizeof(node_t);   /* (0 on the FM-1: the arena's size is a multiple of 4) */
     ar_hi = (uint32_t)(top - q);
     ar_nnode = n;
-    z = (uint8_t *)q;
-    for (j = 0; j < n * sizeof(node_t); j++)
-        z[j] = 0;
+    zero_words((void *)q, n * (uint32_t)sizeof(node_t));
     return (node_t *)q;
 }
 /* a Delay's line, samples, from its length (Q16 ms, rounded to whole ms, 10..1900): the length's samples rounded up to an
@@ -1331,12 +1333,10 @@ static int line_place(const uint32_t *bytes, uint32_t n, uint8_t *reg, uint32_t 
     }
     return 0;
 }
-static void *line_at(uint8_t reg, uint32_t at, uint32_t bytes)   /* zeroed */
+static void *line_at(uint8_t reg, uint32_t at, uint32_t bytes)   /* zeroed (every place and size a multiple of 4) */
 {
     uint8_t *z = (uint8_t *)(reg ? (uint32_t *)((uint8_t *)eng_arena + ar_lo) : line_low) + at;
-    uint32_t j;
-    for (j = 0; j < bytes; j++)
-        z[j] = 0;
+    zero_words(z, bytes);
     return z;
 }
 /* the parameter values (#351): each node gets its type's npar values (twice that with a morph B side), each instance its
@@ -3155,10 +3155,8 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
         const def_t *d;
-        uint8_t *z = (uint8_t *)nd;
         uint32_t cnt;
-        for (j = 0; j < sizeof *nd; j++)
-            z[j] = 0;
+        zero_words(nd, (uint32_t)sizeof *nd);
         nd->par = par_spare;
         if (!eng_rec_ok(p, len, at))
             return -3;
