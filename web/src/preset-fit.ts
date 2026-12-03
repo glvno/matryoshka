@@ -5,7 +5,7 @@
 // with it; a candidate's Save… (candidate-save.ts) stores those presets instead of a new patch.
 import { assemblyById, bypassAssembly, deleteAssembly, descendants, deviceModules, drawers, effectsOf, moveAssembly, ownerOf, parentOf, type AssemblyInst } from './assembly';
 import { parseBinary, type BinPatch } from './bin-parse';
-import { removeEffect } from './fx-drawer';
+import { dcEffectForms, removeEffect, withDcRows } from './fx-drawer';
 import { deviceName } from './bank';
 import { KIND_LABEL, kindOf, type ButtonKind } from './buttons';
 import type { DeviceLink } from './device';
@@ -19,7 +19,7 @@ import { placeOf, type Device } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
 import { devicePresetName, PALETTE_DEVS, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
-import { rowOrder, structureAndRows, structureOf } from './structure';
+import { defStructure, rowOrder, structureAndRows, structureOf } from './structure';
 import { fixSeq } from './track';
 
 /** the characters of a preset name the patch binary keeps (the FM-1 compares this many) */
@@ -653,11 +653,16 @@ function withoutFactoryAdded(a: BinPatch, b: BinPatch): Pick<BinPatch, 'modules'
   };
 }
 
-/** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, each of its
- *  other devices' structures being one the slot has too; or both hold the same devices and modules and differ only in
- *  cables among KEY_CHAIN's modules (a factory revision of the keys path, KEY_ORDER_REVISIONS) or in what the factory
- *  added to the slot's patch since (withoutFactoryAdded): worth reading both back to bring the one up to the other
- *  (bringToSlot) */
+let dcUpgrades: Map<string, string> | undefined;
+/** each drawer Drive's and Overdrive's structure from before the dc row, to the one with it (#1513) */
+const dcUpgradeOf = (s: string): string | undefined =>
+  (dcUpgrades ??= new Map(dcEffectForms().map((f) => [defStructure(f.before), defStructure(f.def)]))).get(s);
+
+/** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, or a drawer
+ *  Drive or Overdrive from before the dc row whose card with it the slot holds (#1513), each of its other devices'
+ *  structures being one the slot has too; or both hold the same devices and modules and differ only in cables among
+ *  KEY_CHAIN's modules (a factory revision of the keys path, KEY_ORDER_REVISIONS) or in what the factory added to the
+ *  slot's patch since (withoutFactoryAdded): worth reading both back to bring the one up to the other (bringToSlot) */
 export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boolean {
   const a = parseBinary(bin), full = parseBinary(slot);
   if (!a || !full) return false;
@@ -667,7 +672,7 @@ export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boo
   for (const e of a.extras) {
     const s = hex(e.structure);
     if (!e.structure || theirs.includes(s)) continue;
-    if (!theirs.some((t) => laterVersion(s, t))) return false;
+    if (!theirs.some((t) => laterVersion(s, t) || t === dcUpgradeOf(s))) return false;
     later = true;
   }
   if (later) return true;
@@ -860,11 +865,14 @@ export interface Brought { patch: Patch; off?: string[]; takes?: string[]; aroun
  *  (withSlotEffects), or brought up to a later factory revision (upgradeToSlot), or both: brought up to the slot narrowed
  *  to its effects (narrowTo), then taken with the others off; or the slot holding its instruments with devices the
  *  factory added around them (aroundEngines, #1563). A kit from before its SC OUT takes the slot's first, off as made and
- *  unnamed, as DUCK (withSlotScOut, D-1241). Null when none fits */
+ *  unnamed, as DUCK (withSlotScOut, D-1241); a sound whose drawer Drives or Overdrives are from before the dc row takes
+ *  it first, every switch as it was, when the slot's have it (fx-drawer.ts withDcRows, #1513). Null when none fits */
 export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): Brought | null {
   const sc = withSlotScOut(sound, slot);
   // (its devices no longer the binary's it was read back from)
   if (sc) return patchStructure(sc) === patchStructure(slot) ? { patch: sc } : bringToSlot(sc, slot, encode, { slot: bins.slot });
+  const dc = withDcRows(sound);
+  if (dc && !withDcRows(slot)) return patchStructure(dc) === patchStructure(slot) ? { patch: dc } : bringToSlot(dc, slot, encode, { slot: bins.slot });
   const w = withSlotEffects(sound, slot, encode);
   if (w) return { patch: w.patch, ...(w.off.length ? { off: w.off } : {}) };
   const up = upgradeToSlot(sound, slot, bins);
