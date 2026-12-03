@@ -4661,7 +4661,8 @@ static void dp_pointers_apply(uint32_t d);
 #define DS_PATTERN 1u                                   /* the device's pattern went to the pattern store, the record points at it */
 #define DS_PATFULL 2u                                   /* its edited pattern could not be stored (the store full or off) */
 enum { DS_OK = 0, DS_ASSEMBLY = -1, DS_NAME_FULL = -2, DS_VALUES = -3, DS_FULL = -4, DS_FLASH = -5 };
-static int32_t dp_body[PS_MAXW] ENG_POOL;              /* the v2 payload dp_save builds (ps_put2's must not be ps_vbuf) */
+#define dp_body ((int32_t *)(void *)sl_buf)             /* the v2 payload dp_save builds, in slotstore.c's sl_buf (ps_put2's must not be ps_vbuf) */
+_Static_assert(4u * PS_MAXW <= M1_PATCH_MAX, "dp_body fits in sl_buf");
 
 /* the PATTERN section (fw-contract.md (a), Q11c) of device d's record into w (its head and 3 words): the selected pattern
  * of the tracks that drive it, into the pattern store (pt_put, before the record that points at it: a cut between them
@@ -4707,9 +4708,9 @@ static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int
 static int dp_save(uint32_t d, char *nm, uint32_t *what)
 {
     char base[17], num[8];
-    int32_t op[3];
+    int32_t op[3], pw[4];
     const int32_t *sec;
-    uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0;
+    uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np;
     int rc, old;
     *what = 0;
     pages_ensure();
@@ -4756,6 +4757,13 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
     n = dp_values(d);                                   /* (after the names: dp_entry reads a user one's values into pr_vals) */
     if (!n)
         return DS_VALUES;                               /* (never cut short: the rack or the synth whole, or nothing) */
+    if ((old = ps_find(key, nm)) >= 0 && ps_read((uint32_t)old, &k, base, &len))   /* (the record it replaces: its pointers) */
+        old = -1;
+    if (old >= 0 && (sec = ps_section(PS_SEC_PATTERN, &w)) != 0 && w == 3u) {
+        op[0] = sec[0], op[1] = sec[1], op[2] = sec[2];
+        has_op = 1;
+    }
+    np = dp_pattern_sec(d, nm, pw, has_op ? op : 0, what);   /* (before dp_body: pt_put works in sl_buf) */
     for (k = 0; k < n; k++)
         dp_body[1u + k] = pr_vals[k];
     nw = 1u + n;
@@ -4766,20 +4774,15 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
             dp_body[nw++] = (int32_t)pg_dev[pages_dev_of(eng_fx_device(k))].structure;
         nsec++;
     }
-    if ((old = ps_find(key, nm)) >= 0 && !ps_read((uint32_t)old, &k, base, &len)) {   /* (the record it replaces: its pointers) */
-        if ((sec = ps_section(PS_SEC_PATTERN, &w)) != 0 && w == 3u) {
-            op[0] = sec[0], op[1] = sec[1], op[2] = sec[2];
-            has_op = 1;
-        }
-        if ((sec = ps_section(PS_SEC_SONG, &w)) != 0 && nw + 1u + w + 4u <= PS_MAXW) {
-            dp_body[nw++] = (int32_t)(PS_SEC_SONG | w << 16);
-            for (k = 0; k < w; k++)
-                dp_body[nw++] = sec[k];
-            nsec++;
-        }
+    if (old >= 0 && (sec = ps_section(PS_SEC_SONG, &w)) != 0 && nw + 1u + w + 4u <= PS_MAXW) {
+        dp_body[nw++] = (int32_t)(PS_SEC_SONG | w << 16);
+        for (k = 0; k < w; k++)
+            dp_body[nw++] = sec[k];
+        nsec++;
     }
-    if (nw + 4u <= PS_MAXW && (w = dp_pattern_sec(d, nm, dp_body + nw, has_op ? op : 0, what)) != 0u) {
-        nw += w;
+    if (np && nw + 4u <= PS_MAXW) {
+        for (k = 0; k < np; k++)
+            dp_body[nw++] = pw[k];
         nsec++;
     }
     if (!nsec && n <= PS_V1_MAXV) {
