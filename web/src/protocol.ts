@@ -565,8 +565,6 @@ export const FEATURE26_SCREEN_NAMES = 64;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
-/** INFO byte 26 bit 2 (Info.features26; 1.34, Q11a, feature bit 42): a palette ENTRY may carry the patch's tempo */
-export const FEATURE26_PALETTE_TEMPO = 4;
 export interface Ack {
   cmd: number;
   seq: number;
