@@ -423,6 +423,7 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 }
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
+typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];   /* (modular.c's marks: one per engine.c LM_*) */
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
@@ -439,7 +440,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return pal_diag(out);
     if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
                                                  * each as u16 (tools/m1_link.py loadtime) */
-        typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];
         for (i = 0; i + 1u < LM_N; i++) {
             uint32_t us = (ld_t[i + 1u] - ld_t[i]) / FM1_TICKS_PER_US;
             us = us > 65535u ? 65535u : us;
