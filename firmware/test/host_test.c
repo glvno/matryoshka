@@ -329,8 +329,9 @@ int main(int argc, char **argv)
             else if (!strcmp(kind, "ppar"))
                 fscanf(ev, "%u %u %d", &note, &vel, &v);
 #ifdef GL_BLOCKS /* engine_exact.sh also builds this harness with older engine headers */
+            static uint32_t area[ENG_GLIDE_BYTES / 4u];   /* (main.c's bank_buf on the FM-1) */
             if (!strcmp(kind, "pbeg"))
-                eng_preset_begin();
+                eng_preset_begin(area);
             else if (!strcmp(kind, "pend"))
                 eng_preset_end();
             else if (!strcmp(kind, "pmem"))

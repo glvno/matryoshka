@@ -728,11 +728,14 @@ void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
  * scales what leaves them; none named: what reaches the Output), eng_preset_param for each row (as eng_set_param: the
  * parameter at once; a continuous row glides there over 29 ms, a stepped one switches under a 12 ms dip of the
  * instrument's sound before its FX drawer, a Delay's time glides itself), eng_preset_end. A row set to the value it has
- * changes nothing */
-void eng_preset_begin(void);
+ * changes nothing. The glides live in the area eng_preset_begin is lent (ENG_GLIDE_BYTES, 4-aligned; 0: none, the rows
+ * at once), its owner's again after eng_preset_snap: every glide and dip over, the rows at their new values */
+#define ENG_GLIDE_BYTES 928u
+void eng_preset_begin(void *area);
 void eng_preset_member(uint32_t m);
 void eng_preset_param(uint32_t module, uint32_t param, int32_t q16);
 void eng_preset_end(void);
+void eng_preset_snap(void);
 uint32_t delay_div(int32_t time_q16);                               /* the note length (DELAY_DIV_*) a synced delay's time value selects */
 int32_t eng_get_param(uint32_t module, uint32_t param);
 int32_t eng_get_eff(uint32_t module, uint32_t param);               /* what the last block used: base + modulation */
