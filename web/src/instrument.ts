@@ -364,10 +364,11 @@ export const versionOf = (id: InstrumentId, structure: VersionId): Version | und
 export const currentVersion = (id: InstrumentId): Version | undefined => versionsOf(id).find((v) => v.current);
 /** a version of `id` that a later one replaced: a factory instrument's earlier factory or Community version, a user
  *  identity's version before its newest. The user's own versions of a factory instrument are branches of it, never older
- *  (their presets are right for the patch that has them) */
+ *  (their presets are right for the patch that has them); nor is a drawer Drive's or Overdrive's card from before its dc
+ *  row (effectLineages, D-1127): the patch that has it keeps it, and its presets carry over where they are listed */
 export const isOlder = (id: InstrumentId, structure: VersionId): boolean => {
   const v = versionOf(id, structure);
-  return !!v && !v.current && !(v.kind === 'user' && id.startsWith('f:'));
+  return !!v && !v.current && !(v.kind === 'user' && id.startsWith('f:')) && !effectLineages().byId.has(id);
 };
 
 /** the version of identity `id` an FM-1 holds for a preset made on version `made` (D-1654, D-1231: "sending it to an FM-1

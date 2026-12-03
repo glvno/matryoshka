@@ -102,8 +102,8 @@ describe('presets made before the dc row carry over (the effect versions, instru
     const ep = effectPresets().find((x) => x.preset.name === 'Crunch')!;
     expect(ep.entry.name).toBe('Drive');
     expect(defStructure(presetSource(ep).def)).toBe(defStructure(form.def));
-    // and Update rewrites it for today's card
-    expect(olderPresets().map((x) => x.name)).toEqual(['Crunch']);
+    // and its Update rewrites it for today's card (an old card is no older instrument: Library's "Update all" leaves it)
+    expect(olderPresets()).toEqual([]);
     expect(updatePreset(listed)!.put.structure).toBe(defStructure(form.def));
   });
 
@@ -140,6 +140,8 @@ describe('presets made before the dc row carry over (the effect versions, instru
     expect(driveOf(p).params.map((r) => r.param)).toContain('dc');
     expect(shapes(p, driveOf(p)).map((m) => [m.params.drive, m.params.dc])).toEqual([[7, 0], [7, 0]]);
     expect(capturePreset(p, a, 'x').structure).toBe(listed.structure);
+    // (Library's "Update all" offers it: its Drive is older than today's)
+    expect(olderPresets().map((x) => x.name)).toContain('Old Hot');
   });
 });
 
