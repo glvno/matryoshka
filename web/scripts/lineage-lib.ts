@@ -17,7 +17,7 @@ import { DEFS } from '../src/modules';
 import { HAND_MAPS, type HandMap } from '../src/preset-maps';
 import { kitCardDefs } from '../src/factory-presets';
 import { cardSlug } from '../src/preset-cards';
-import type { Migration, MigrationOp } from '../src/preset-migrate';
+import { migrateValues, type Migration, type MigrationOp } from '../src/preset-migrate';
 import { matchRows, type LineageRow } from '../src/row-match';
 import { defStructureAndOrder } from '../src/structure';
 
@@ -76,7 +76,8 @@ export const todaysEngines = (): Map<string, AssemblyDef> => {
 
 /** a step from one structure to the next: for each of the newer's rows, how it gets its value from the older's */
 type StepOp = { k: 'copy'; i: number } | { k: 'init' } | { k: 'table'; rows: number[]; lo: number[]; n: number[]; v: number[] }
-  | { k: 'line'; x: number; key?: number; lo: number; mul: number[]; add: number[]; min: number; max: number };
+  | { k: 'line'; x: number; key?: number; lo: number; mul: number[]; add: number[]; min: number; max: number }
+  | { k: 'curve'; x: number; at: number[]; v: number[]; by?: number; plus?: number };
 export interface Step { ops: StepOp[]; dropped: string[]; how: 'auto' | 'hand' | 'none'; why?: string }
 
 /** the step from one structure to the next: a hand-written map if preset-maps.ts has one, else the automatic one when it
@@ -101,7 +102,11 @@ export function stepOf(engine: string, older: LineageEntry, newer: LineageEntry,
         if (!how.mul.length || how.mul.length !== how.add.length || (how.key === undefined && how.mul.length !== 1)) throw new Error(`preset-maps.ts: ${engine} ${t}: a line's sizes`);
         const q = (v: number): number => Math.round(v * 65536);   // (Q16, as the FM-1 computes it)
         ops[k] = { k: 'line', x: oldAt(how.line), ...(how.key !== undefined ? { key: oldAt(how.key) } : {}), lo: how.lo ?? 0, mul: how.mul.map(q), add: how.add.map(q), min: q(how.min), max: q(how.max) };
-      } else {
+      } else if ('curve' in how) {
+        if (how.at.length < 2 || how.at.length !== how.v.length || how.at.some((a, i) => i > 0 && a < how.at[i - 1])) throw new Error(`preset-maps.ts: ${engine} ${t}: a curve's points`);
+        ops[k] = { k: 'curve', x: oldAt(how.curve), at: how.at, v: how.v, ...(how.by !== undefined ? { by: oldAt(how.by) } : {}), ...(how.plus !== undefined ? { plus: oldAt(how.plus) } : {}) };
+      } else if ('value' in how) ops[k] = { k: 'table', rows: [], lo: [], n: [], v: [how.value] };   // (a table of no rows: one value)
+      else {
         const size = how.n.reduce((x, y) => x * y, 1);
         if (how.table.length !== how.lo.length || how.table.length !== how.n.length || how.v.length !== size || how.table.length > 2) throw new Error(`preset-maps.ts: ${engine} ${t}: a table's sizes`);
         ops[k] = { k: 'table', rows: how.table.map(oldAt), lo: how.lo, n: how.n, v: how.v };
@@ -113,32 +118,50 @@ export function stepOf(engine: string, older: LineageEntry, newer: LineageEntry,
     if (op.k === 'copy') read.add(op.i);
     else if (op.k === 'table') op.rows.forEach((i) => read.add(i));
     else if (op.k === 'line') [op.x, ...(op.key !== undefined ? [op.key] : [])].forEach((i) => read.add(i));
+    else if (op.k === 'curve') [op.x, op.by, op.plus].forEach((i) => i !== undefined && read.add(i));
   }
   const dropped = older.rows.filter((_, i) => !read.has(i)).map((r) => `${r[0]} "${r[1]}"`);
   if (!hand && dropped.length) return null;
   return { ops, dropped, how: hand ? 'hand' : 'auto', why: hand && 'why' in hand ? hand.why : undefined };
 }
 
-/** a step after another: the earlier rows each of the last structure's rows reads (null: a table or a line over a row
- * that is not kept as it was, which no map needs yet). A line over a row that took its Init takes the newer Init (a row a
- * structure added has no earlier value to move: Verona Drum 1's drum 2 FM FREQ, #866) */
+/** a step after another: the earlier rows each of the last structure's rows reads (null: a table, a line or a curve over
+ * a row the first step made in a way they cannot follow, which no map needs). A line, a table or a curve over rows that
+ * took their Init take the newer Init (a row a structure added has no earlier value to move: Verona Drum 1's drum 2 FM
+ * FREQ, #866). A line or a one-row table over a row the first step made through a curve: that curve, its values moved by
+ * the line or looked up in the table */
 function compose(first: StepOp[], then: StepOp[]): StepOp[] | null {
   const out: StepOp[] = [];
+  const lineAt = (op: Extract<StepOp, { k: 'line' }>, v: number): number => Math.min(op.max, Math.max(op.min, Math.round(v * 65536) * op.mul[0] / 65536 + op.add[0])) / 65536;
   for (const op of then) {
     if (op.k === 'init') out.push(op);
     else if (op.k === 'copy') out.push(first[op.i]);
-    else if (op.k === 'line') {
-      const x = first[op.x], key = op.key !== undefined ? first[op.key] : undefined;
-      if (x.k === 'init' && op.key === undefined) {
-        out.push(x);
-        continue;
-      }
-      if (x.k !== 'copy' || (key && key.k !== 'copy')) return null;
-      out.push({ ...op, x: x.i, ...(key && key.k === 'copy' ? { key: key.i } : {}) });
+    else if (op.k === 'line' || op.k === 'curve') {
+      // (a keyed line whose key the first step set to one value: that value's line, unkeyed)
+      const k0 = op.k === 'line' && op.key !== undefined ? first[op.key] : undefined;
+      const place = k0?.k === 'table' && !k0.rows.length && op.k === 'line' ? Math.min(op.mul.length - 1, Math.max(0, Math.round(k0.v[0]) - op.lo)) : -1;
+      const o: StepOp = place >= 0 && op.k === 'line' ? { ...op, key: undefined, lo: 0, mul: [op.mul[place]], add: [op.add[place]] } : op;
+      const x = first[o.x], key = o.k === 'line' && o.key !== undefined ? first[o.key] : undefined;
+      const by = o.k === 'curve' && o.by !== undefined ? first[o.by] : undefined, plus = o.k === 'curve' && o.plus !== undefined ? first[o.plus] : undefined;
+      // (a curve times or plus a row, before or after: only over rows kept as they were)
+      const plain = !(x.k === 'curve' && (x.by !== undefined || x.plus !== undefined)) && !by && !plus;
+      if (x.k === 'init' && plain && (o.k === 'curve' || o.key === undefined)) out.push(x);
+      else if (plain && x.k === 'table' && !x.rows.length && o.k === 'line' && o.key === undefined) out.push({ ...x, v: [lineAt(o, x.v[0])] });
+      else if (plain && x.k === 'table' && !x.rows.length && o.k === 'curve') out.push({ ...x, v: migrateValues({ engine: '', to: '', n: 1, rows: [{ x: 0, at: o.at, v: o.v }] }, x.v, [0]) });
+      else if (plain && x.k === 'curve' && o.k === 'line' && o.key === undefined) out.push({ ...x, v: x.v.map((v) => lineAt(o, v)) });
+      else if (x.k !== 'copy' || [key, by, plus].some((r) => r && r.k !== 'copy')) return null;
+      else if (o.k === 'curve') out.push({ ...o, x: x.i, ...(by?.k === 'copy' ? { by: by.i } : {}), ...(plus?.k === 'copy' ? { plus: plus.i } : {}) });
+      else out.push({ ...o, x: x.i, ...(key && key.k === 'copy' ? { key: key.i } : {}) });
     } else {
       const rows = op.rows.map((i) => first[i]);
-      if (rows.some((r) => r.k !== 'copy')) return null;
-      out.push({ ...op, rows: rows.map((r) => (r as { i: number }).i) });
+      const one = rows.length === 1 ? rows[0] : undefined;
+      const place = (v: number): number => op.v[Math.min(op.n[0] - 1, Math.max(0, Math.round(v) - op.lo[0]))];
+      if (!rows.length) out.push(op);
+      else if (rows.every((r) => r.k === 'init')) out.push({ k: 'init' });
+      else if (one?.k === 'curve' && one.by === undefined && one.plus === undefined) out.push({ ...one, v: one.v.map(place) });
+      else if (one?.k === 'table' && !one.rows.length) out.push({ ...one, v: [place(one.v[0])] });
+      else if (rows.some((r) => r.k !== 'copy')) return null;
+      else out.push({ ...op, rows: rows.map((r) => (r as { i: number }).i) });
     }
   }
   return out;
@@ -175,6 +198,7 @@ export function migrationsOf(lineage: Lineage, hands: HandMap[] = HAND_MAPS): { 
         engine, to: today.structure, n: list[i].rows.length,
         rows: ops.map((op): MigrationOp => (op.k === 'copy' ? op.i : op.k === 'init' ? -1 : op.k === 'line'
           ? { x: op.x, ...(op.key !== undefined ? { key: op.key, lo: op.lo } : {}), mul: op.mul, add: op.add, min: op.min, max: op.max }
+          : op.k === 'curve' ? { x: op.x, at: op.at, v: op.v, ...(op.by !== undefined ? { by: op.by } : {}), ...(op.plus !== undefined ? { plus: op.plus } : {}) }
           : { rows: op.rows, lo: op.lo, n: op.n, v: op.v })),
       };
     }

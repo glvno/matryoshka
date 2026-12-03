@@ -18,7 +18,7 @@ import { drawerFooter, drawerPresetInfo } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, validInstrumentId, type ParamDef, type Patch } from './patch';
 import { migrateValues, PRESET_MIGRATIONS, type MigrationOp } from './preset-migrate';
-import { matchRows, type LineageRow } from './row-match';
+import { matchRows, nameCopy, type LineageRow, type NameRow } from './row-match';
 import { defStructureAndOrder, drawerPresetStructure, rowOrder, structureOf } from './structure';
 
 /** `f:<engine>` a factory instrument (its key in preset-lineage.json); `s:<structure>` one first seen as that structure;
@@ -397,9 +397,16 @@ const paramKey = (r: RowSpec): string => r.target.replace(/#\d+\./, '.').split('
 
 interface Walk { values: number[]; src: (Set<number> | null)[]; conv: boolean[] }
 
+/** a row as the name matching weighs it (row-match.ts nameCopy) */
+function nameRow(r: RowSpec): NameRow {
+  const pd = paramDef(r.target);
+  return { param: paramKey(r), min: r.min, max: r.max, stepped: !!pd && (!!pd.choices || !!pd.toggle || (pd.step ?? 0) >= 1) };
+}
+
 /** one step of a translation: `ops` over the values (rows `fromRows`) give the values of rows `toRows`. A row copied is
  *  rescaled when its range changed: by an exact map only where it is the same parameter (a map that joins two others
- *  means the value as it is, D-865), by names always */
+ *  means the value as it is, D-865); by names as nameCopy says (a stepped row only onto the same parameter and choices,
+ *  else the newer row's init) */
 function step(w: Walk, ops: MigrationOp[], fromRows: RowSpec[] | undefined, toRows: RowSpec[] | undefined, init: number[], byName = false): Walk {
   const values = migrateValues({ engine: '', to: '', n: w.values.length, rows: ops }, w.values, init);
   const src: (Set<number> | null)[] = [], conv: boolean[] = [];
@@ -407,16 +414,23 @@ function step(w: Walk, ops: MigrationOp[], fromRows: RowSpec[] | undefined, toRo
   ops.forEach((op, k) => {
     if (typeof op === 'number') {
       const s = known(op);
+      const a = fromRows?.[op], b = toRows?.[k];
+      const how = !s || !a || !b ? 'copy' : byName ? nameCopy(nameRow(a), nameRow(b)) : !sameRange(a, b) && paramKey(a) === paramKey(b) ? 'rescale' : 'copy';
+      if (how === 'default') {
+        values[k] = init[k];
+        src.push(null);
+        conv.push(false);
+        return;
+      }
       src.push(s);
       conv.push(!!s && w.conv[op]);
-      const a = fromRows?.[op], b = toRows?.[k];
-      if (s && a && b && !sameRange(a, b) && (byName || paramKey(a) === paramKey(b))) {
-        values[k] = rescale(values[k], a, b);
+      if (how === 'rescale') {
+        values[k] = rescale(values[k], a!, b!);
         conv[k] = true;
       }
       return;
     }
-    const read = 'x' in op ? [op.x, ...(op.key !== undefined ? [op.key] : [])] : op.rows;
+    const read = 'at' in op ? [op.x, op.by, op.plus].filter((i): i is number => i !== undefined) : 'x' in op ? [op.x, ...(op.key !== undefined ? [op.key] : [])] : op.rows;
     const sets = read.map(known);
     src.push(sets.some((s) => !s) ? null : new Set(sets.flatMap((s) => [...s!])));
     conv.push(true);

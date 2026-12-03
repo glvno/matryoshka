@@ -59,8 +59,8 @@ describe('factory lineage (D-1655: every released structure joins its factory in
     }
   });
 
-  it('an earlier structure with a map translates to today\'s by it exactly (D-1652), and one without by names', () => {
-    let mapped = 0, named = 0;
+  it('every earlier factory structure translates to today\'s by its map, exactly (D-1652, D-865)', () => {
+    let mapped = 0;
     for (const [engine, list] of Object.entries(ENGINES)) {
       const today = list[list.length - 1].structure;
       for (const e of list.slice(0, -1)) {
@@ -69,23 +69,18 @@ describe('factory lineage (D-1655: every released structure joins its factory in
         expect(t, `${engine} ${e.structure}`).not.toBeNull();
         expect(t.values).toHaveLength(list[list.length - 1].rows.length);
         const m = PRESET_MIGRATIONS[e.structure];
-        if (m) {
-          mapped++;
-          expect(t.how).toBe('map');
-          expect(t.values, `${engine} ${e.structure}`).toEqual(migrateValues(m, vals, initOf(today)));
-        } else {
-          named++;
-          expect(t.how).toBe('names');
-        }
+        expect(m, `${engine} ${e.structure} has a map`).toBeDefined();
+        mapped++;
+        expect(t.how).toBe('map');
+        expect(t.values, `${engine} ${e.structure}`).toEqual(migrateValues(m, vals, initOf(today)));
         // (every row of today's took a value: a carried one, or its default)
         expect(t.values.every(Number.isFinite)).toBe(true);
       }
     }
-    expect(mapped).toBeGreaterThan(50);
-    expect(named).toBeGreaterThan(0);
+    expect(mapped).toBeGreaterThan(55);
   });
 
-  it('the 909 refit (D-1055): the lean card\'s shared knobs keep their values, the mix levels are dropped, the new voices take Init', () => {
+  it('the 909 refit (D-1055): the lean card\'s shared knobs keep their values, the mix levels move the voices\' levels, the new voices take Init', () => {
     const list = ENGINES['909 kit'];
     const lean = list[0], today = list[list.length - 1];
     const vals = lean.rows.map((_, i) => 0.1 + i / 100);
@@ -94,10 +89,10 @@ describe('factory lineage (D-1655: every released structure joins its factory in
     // (the kick's tune, a coarse row, is a knob of both)
     const coarse = lean.rows.findIndex((r) => r[0].endsWith('.coarse'));
     expect(t.values).toContain(vals[coarse]);
-    expect(t.defaulted.length).toBeGreaterThan(t.values.length / 2);
     for (const d of t.defaulted) expect(t.values[d.row]).toBe(initOf(today.structure)[d.row]);
-    // (the three mix levels: the voices' own levels replace them)
-    expect(t.dropped.map((d) => d.label)).toEqual(expect.arrayContaining(['kick', 'snare', 'hats and perc']));
+    // (the three mix levels set the voices' own levels; the lean card's inner rows go)
+    expect(t.dropped.map((d) => d.label)).not.toEqual(expect.arrayContaining(['kick']));
+    expect(t.dropped.map((d) => d.label)).toEqual(expect.arrayContaining(['drive', 'snare tail', 'cowbell']));
   });
 
   it('a translation walks a map backwards too: today\'s preset on an earlier version', () => {
@@ -193,6 +188,21 @@ describe('translation by names, rescaling, defaults and dropped rows (D-1652, D-
     expect(t.rescaled).toEqual([{ row: 0, label: 'cutoff' }]);
     expect(t.defaulted).toEqual([{ row: 2, label: 'attack' }]);
     expect(t.dropped).toEqual([{ row: 2, label: 'rate' }]);
+  });
+
+  it('by names a stepped row carries only onto the same parameter and choices; a semitone tune on an octave Selector, or an amount 0..4 on a -4..4 one, takes its default (S2)', () => {
+    importInstruments([{
+      id: 's:cccccccc', name: 'Mono', versions: [
+        { structure: 'cccccccc', at: 1, rows: [['osc#1.coarse', 'range', -48, 48, 0, 0], ['ladder#2.cvamt', 'contour', 0, 4, 2, 1], ['osc#1.wave', 'wave', 0, 5, 2, 2], ['ladder#2.res', 'emphasis', 0, 1, 0.2, 3]] },
+        { structure: 'dddddddd', at: 2, rows: [['select#3.pos', 'range', 1, 8, 4, 0], ['scale#4.gain', 'contour', -4, 4, 1, 1], ['osc#5.wave', 'wave', 0, 5, 2, 2], ['filter#6.res', 'emphasis', 0, 1, 0.2, 3]] },
+      ],
+    }]);
+    const t = translate([-12, 0, 3, 0.7], 'cccccccc', 'dddddddd', 's:cccccccc')!;
+    expect(t.how).toBe('names');
+    // range: the Selector's init, not -12 semitones rescaled onto positions; contour 0 stays the default, not -4
+    expect(t.values).toEqual([4, 1, 3, 0.7]);
+    expect(t.defaulted).toEqual([{ row: 0, label: 'range' }, { row: 1, label: 'contour' }]);
+    expect(t.dropped).toEqual([{ row: 0, label: 'range' }, { row: 1, label: 'contour' }]);
   });
 
   it('a preset of more values than its version has rows is not translated', () => {

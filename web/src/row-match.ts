@@ -4,10 +4,27 @@
 // paired in card order (the order the card shows them: voice 1 with voice 1; where one version has more of a kind, the one
 // of the same id first); a module left over is paired with the one of the same type and id (its rows were renamed). A row
 // then maps to the row of the paired module with the same parameter. scripts/lineage-lib.ts makes the factory engines'
-// automatic maps with it; instrument.ts falls back on it where no exact map joins two versions.
+// automatic maps with it; instrument.ts falls back on it where no exact map joins two versions, and carries each value
+// of such a match by `nameCopy`.
 
 /** a card row: its target(s) as type#id.param (joined by + for a row that sets several), its label, its place on the card */
 export type LineageRow = [target: string, label: string, card: number];
+
+/** a row as `nameCopy` weighs it: its parameter (`type.param`), its range, and whether it is stepped (a choice, a switch
+ * or a whole-number parameter) */
+export interface NameRow { param: string; min: number; max: number; stepped: boolean }
+/**
+ * How a value carries along a match by name (D-1652): as it is where the two rows have the same range; a stepped row only
+ * to the same parameter with the same choices (a position means nothing on another parameter's choices: a semitone tune
+ * on an octave Selector, a wave on another wave list), else the newer row's default; a continuous row rescaled to the
+ * other range, but defaulted across unipolar and bipolar ranges of different parameters (no amount 0 becoming -4).
+ */
+export function nameCopy(a: NameRow, b: NameRow): 'copy' | 'rescale' | 'default' {
+  const same = a.min === b.min && a.max === b.max;
+  if (a.stepped || b.stepped) return same && a.param === b.param ? 'copy' : 'default';
+  if (same) return 'copy';
+  return a.param !== b.param && (a.min < 0) !== (b.min < 0) ? 'default' : 'rescale';
+}
 
 const parseTarget = (t: string): { type: string; id: number; param: string } => {
   const m = /^([^#]+)#(\d+)\.(.+)$/.exec(t);

@@ -9,10 +9,11 @@ import MIGRATIONS from './preset-migrations.json';
 
 /** how one of today's rows gets its value: a number is the earlier preset's row of that index (kept as it was); -1 the
  * engine's Init value (a new row, or one the earlier preset lacks); a table reads one or two earlier rows as whole numbers
- * (rounded, then held inside lo .. lo + n - 1) and gives the value at that place (a Selector's position, say) */
-export type MigrationOp = number | MigrationTable | MigrationLine;
+ * (rounded, then held inside lo .. lo + n - 1) and gives the value at that place (a Selector's position, say); a line and
+ * a curve read one earlier row as a number */
+export type MigrationOp = number | MigrationTable | MigrationLine | MigrationCurve;
 export interface MigrationTable {
-  /** the earlier rows read (one or two) */
+  /** the earlier rows read (one or two; none: one value, whatever the earlier preset) */
   rows: number[];
   /** each row's lowest whole number */
   lo: number[];
@@ -33,6 +34,19 @@ export interface MigrationLine {
   min: number;
   max: number;
 }
+/** a curve: one earlier row x through the points (at[i], v[i]), straight between them and held at the ends (`at`
+ * ascending), times the earlier row `by` and plus the earlier row `plus` where it has them. It follows what no line can: a
+ * time in seconds to the place of a 0..1 knob over a logarithmic range, a continuous value to the Selector position
+ * nearest it (two points close together make a step), an amount that only played as far as another row let it (a
+ * modulation index times its source's level), two rows that become one (a pulse width and its modulation on one knob).
+ * Editor only: the FM-1 never moved presets with one (it stopped moving them at 1.29) */
+export interface MigrationCurve {
+  x: number;
+  at: number[];
+  v: number[];
+  by?: number;
+  plus?: number;
+}
 export interface Migration {
   /** the factory engine */
   engine: string;
@@ -52,6 +66,14 @@ export function migrateValues(m: Migration, values: number[], init: number[]): n
   const at = (i: number): number | undefined => (i >= 0 && i < values.length ? values[i] : undefined);
   return m.rows.map((op, k) => {
     if (typeof op === 'number') return at(op) ?? init[k];
+    if ('at' in op) {
+      const x = at(op.x), by = op.by === undefined ? 1 : at(op.by), plus = op.plus === undefined ? 0 : at(op.plus);
+      if (x === undefined || by === undefined || plus === undefined) return init[k];
+      const j = op.at.findIndex((a) => a >= x);
+      const f = j <= 0 ? 0 : (x - op.at[j - 1]) / (op.at[j] - op.at[j - 1]);
+      const v = j < 0 ? op.v[op.v.length - 1] : j === 0 ? op.v[0] : op.v[j - 1] + f * (op.v[j] - op.v[j - 1]);
+      return v * by + plus;
+    }
     if ('x' in op) {
       const x = at(op.x);
       const key = op.key === undefined ? 0 : at(op.key);
