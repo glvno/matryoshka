@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What changed since the last visit: the About card links to this version's release notes, and someone who used an
-// earlier version sees a card once with the main changes of the new one (a minor or major version: a patch release
-// shows nothing). A first visit shows nothing; the tutorial's welcome is for them.
+// earlier version sees a card once with the main changes of the new one (a minor or major version; a patch release only
+// when it has an entry of its own). A first visit shows nothing; the tutorial's welcome is for them.
 import { version } from '../package.json';
 
 const REPO = 'https://github.com/glvno/matryoshka';
@@ -9,8 +9,15 @@ const SEEN = 'matryoshka.seen-version';
 /** keys that only someone who used the app before has */
 const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modular-1.patches'];
 
-/** the main changes, by "major.minor"; a version without an entry shows no card */
+/** the main changes, by "major.minor", and by "major.minor.patch" for a patch release worth a card of its own; a version
+ * without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.33.1': [
+    'Presets now stay with their instrument across versions: one made on an older version (Community\'s Algo Four v1.13, say) is listed with an "older version · Update" badge, and Update or Update all brings it to today\'s.',
+    'Save on a factory patch saves your changes as presets, not a new patch; Save as new instrument… makes a card an instrument of its own.',
+    'Update instrument brings an old patch\'s factory instrument to today\'s version, Convert turns a patch that is only a factory patch with other settings into that patch plus a preset, and Update palette does both for a whole palette.',
+    'Sounds are named after their presets, with an asterisk while you\'ve changed them; Mutate, Generate and Randomize results carry a seedling or dice icon.',
+  ],
   '1.33': [
     'Update your FM-1 to firmware 1.33 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
     'Sidechain across two FM-1s: ARP on a drum kit switches SC OUT on, and Duck in an instrument\'s FX drawer ducks it on every kick (factory sounds version 28).',
@@ -90,11 +97,26 @@ export function notesUrl(v: string = version): string {
   return v.endsWith('-dev') ? `${REPO}/blob/main/CHANGELOG.md` : `${REPO}/releases/tag/v${v}`;
 }
 
-/** whether to show the card: someone who used the app before, last saw an older minor version (or none recorded:
- * versions before 1.2 kept no record), and this version has highlights */
+/** a patch release's own card comes first, while the seen version is an older release */
+const olderRelease = (a: string, b: string): boolean => {
+  const x = a.split('-')[0].split('.').map(Number), y = b.split('-')[0].split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+};
+
+/** the card for someone who last saw `seen` (null: none recorded, versions before 1.2 kept no record): this patch
+ * release's entry if they saw an older release, then its minor version's if they saw an older minor one; titled after
+ * the patch release when its entry leads */
+export function highlightsFor(seen: string | null, current: string): { title: string; items: string[] } {
+  const rel = current.split('-')[0], minor = minorOf(current);
+  const patch = HIGHLIGHTS[rel] && (seen === null || olderRelease(seen, current)) ? HIGHLIGHTS[rel] : [];
+  const main = HIGHLIGHTS[minor] && (seen === null || older(seen, current)) ? HIGHLIGHTS[minor] : [];
+  return { title: patch.length ? rel : minor, items: [...patch, ...main] };
+}
+
+/** whether to show the card: someone who used the app before, with highlights due (highlightsFor) */
 export function shouldShow(seen: string | null, current: string, returning: boolean): boolean {
-  if (!returning || !HIGHLIGHTS[minorOf(current)]) return false;
-  return seen === null || older(seen, current);
+  return returning && highlightsFor(seen, current).items.length > 0;
 }
 
 /** read before the app writes anything, so a first visit is told apart from a returning one */
@@ -110,12 +132,13 @@ export function whatsNew(): boolean {
     localStorage.setItem(SEEN, version);
   } catch { return false; /* storage blocked: it could never be dismissed for good */ }
   if (!shouldShow(seen, version, RETURNING)) return false;
+  const { title, items: list } = highlightsFor(seen, version);
   const card = document.createElement('section');
   card.className = 'tutorial-offer spanel whats-new';
   card.setAttribute('role', 'dialog');
   card.setAttribute('aria-labelledby', 'whats-new-title');
-  const items = HIGHLIGHTS[minorOf(version)].map((t) => `<li>${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`).join('');
-  card.innerHTML = `<div class="shead"><span class="mtag mod">NEW</span><span class="stitle" id="whats-new-title">Matryoshka ${minorOf(version)}: what’s new</span></div>
+  const items = list.map((t) => `<li>${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`).join('');
+  card.innerHTML = `<div class="shead"><span class="mtag mod">NEW</span><span class="stitle" id="whats-new-title">Matryoshka ${title}: what’s new</span></div>
     <div class="tutorial-body"><ul>${items}</ul>
     <div class="tour-actions"><button type="button" class="primary">Got it</button><a class="btn" href="${notesUrl()}" target="_blank" rel="noopener">All changes ↗</a></div></div>`;
   const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') close(); };

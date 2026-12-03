@@ -85,7 +85,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202) */
@@ -3343,10 +3343,11 @@ async function main() {
       await page.evaluate(() => window.__m1test.arm([]));
       await emu.waitText('KEYS WIRED', 3000);
       await emu.elapse(1000);
-      // an instrument whose keys come through its Arpeggiator alone (Io 4: no PATTERN track, the rig shed voices with it; Vernon
-      // 100 has its track since format 51, #667): SEL on its first page arms it, and the keys play it; the Arpeggiator alone
-      // takes no keys
-      await check('arming: Io 4 opens, synced', await openSynced('Io 4'));
+      // an instrument whose keys come through its Arpeggiator alone (Community's Io 4 v1.13: no PATTERN track, the rig shed
+      // voices with it; today's factory Io 4 has one, and Vernon 100 has its track since format 51, #667): SEL on its first
+      // page arms it, and the keys play it; the Arpeggiator alone takes no keys. (Opened by its Community title since #1532,
+      // D-1247: the bare "Io 4" is the factory one)
+      await check('arming: Community\'s Io 4 v1.13 opens, synced', await openSynced('Io 4 v1.13'));
       await emu.tap(B.scl);
       await check('arming: SEL on Io 4\'s first page arms it', await emu.waitText('IO 4 ARMED', 1500));
       await emu.elapse(1300);
@@ -4335,14 +4336,15 @@ async function main() {
       });
       const t5 = await now();
       await addInCommands();
-      const tweakName = 'MONOLITH D B';
-      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D B', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && holds(c, tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
+      // (asked a name: no preset was loaded on the edited engine, so the patch's, never the candidate's letter: N4, D-1233)
+      const tweakName = 'Monolith D';
+      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D (the patch\'s name, no candidate letter)', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && c.presets.includes(tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
       const sent5 = await sentSince(t5);
       await check('palette editor: it sent one preset (PRESET_PUT) and stored no patch (no SLOT)', sent5.filter((s) => s[0] === 0x2f).length === 1 && !sent5.some((s) => s[0] === 0x13), JSON.stringify(sent5.map((s) => s[0].toString(16))));
       const kept = await page.evaluate(async () => {
         const { userPresets } = await import('/src/device-presets.ts');
         const { drawerPresetInfo } = await import('/src/fx-preset-format.ts');
-        const mine = userPresets().find((x) => x.name === 'Monolith D B');
+        const mine = userPresets().find((x) => x.name === 'Monolith D');
         const held = mine ? await window.__m1test.fm1Preset(mine.structure, mine.name) : null;
         return { mine: !!mine, drawer: !!mine && !!drawerPresetInfo(mine), same: !!held && held.length === mine.values.length && held.every((v, i) => Math.abs(v - mine.values[i]) < 1e-4) };
       });
@@ -4573,6 +4575,107 @@ async function main() {
       }
       await openSynced('Init');
     },
+    async convertSlot() {   // D-1668: Convert on a saved patch that is Monolith D with other card values writes the factory Monolith D back to the FM-1 slot that holds the patch byte for byte, sends the preset, points its palette entry at it with the preset; Undo puts slot, presets and entry back. A slot of its name holding another version is never written
+      const SOUND = 'Conv Mono', NAME = 'CONV MONO', GIVEN = 'Conv Dusty';
+      const pal = async () => (await T()).palette;
+      const toastText = () => page.evaluate(() => document.querySelector('.toast span')?.textContent ?? '');
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      /** Monolith D named Conv Mono, its first card row moved; `tempo`: a change no preset holds (the negative case) */
+      const variant = (tempo) => page.evaluate(async ([n, t]) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { rowOrder } = await import('/src/structure.ts');
+        const { currentValues } = await import('/src/device-presets.ts');
+        const { setRows } = await import('/src/fx-preset.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = FM1_PRESETS['Monolith D']();
+        p.name = n;
+        const a = p.assemblies.find((x) => x.name === 'Monolith D' && !x.drawer);
+        const rows = rowOrder(p, a), values = currentValues(p, a);
+        const pd = DEFS[p.modules.find((x) => x.id === rows[0].module).type].params.find((x) => x.name === rows[0].param);
+        const step = (pd.max - pd.min) * 0.15;
+        values[0] += values[0] + step <= pd.max ? step : -step;
+        setRows(p, rows, values);
+        if (t !== undefined) p.modules.find((m) => m.type === 'fm1').params.tempo = t;
+        return JSON.stringify(p);
+      }, [SOUND, tempo]);
+      const factoryBin = () => page.evaluate(async () => { const { FM1_PRESETS } = await import('/src/presets.ts'); return window.__m1test.binFor(JSON.stringify(FM1_PRESETS['Monolith D']())); });
+      /** the Library's Convert button on Conv Mono, the name prompt answered; the line it left */
+      const convert = async () => {
+        await page.click('#view-switch [data-view="library"]');
+        await page.click('#library-tabs [data-section="patches"]').catch(() => {});
+        const btn = page.locator('#lib-patches .bank-row', { hasText: SOUND }).locator('button', { hasText: 'Convert' });
+        await btn.click({ timeout: 5000 });
+        if (await page.waitForSelector('.name-prompt input', { timeout: 3000 }).catch(() => null)) {
+          await page.fill('.name-prompt input', GIVEN);
+          await page.keyboard.press('Enter');
+        }
+        return until(async () => { const t = await toastText(); return t.includes('became the Monolith D') ? t : null; }, 20000);
+      };
+      const undo = async () => {
+        await page.locator('.toast button', { hasText: 'Undo' }).click({ timeout: 3000 });
+        return !!(await until(async () => /is back as before/.test(await page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '')) || null, 20000));
+      };
+      await check('convert slot: Init opens, synced', await openSynced('Init'));
+      await check('convert slot: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      if ((await pal()).chips.every((c) => c.state !== 'empty')) {
+        await page.evaluate(() => document.querySelector('#snap-column .pal-chip[data-pos="7"] .pal-x')?.click());
+        await until(async () => (await pal()).chips[7]?.state === 'empty', 4000);
+      }
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      const slot = slots.findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
+      if (slot < 0 || pos < 0) return skip('convert slot: Convert writes the factory patch back to the slot', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
+      const sound = await variant();
+      const entry = { slot, pattern: 0, name: NAME, devices: [] };
+      try {
+        await check('convert slot: Conv Mono (Monolith D, a card row moved) saved in Your patches', await page.evaluate((j) => window.__m1test.save(j), sound));
+        // the negative case: a slot of its name holding another version (its tempo changed: no preset holds it)
+        const other = await page.evaluate((j) => window.__m1test.binFor(j), await variant(97));
+        await page.evaluate(([n, nm, b]) => window.__m1test.storeBin(n, nm, b), [slot, NAME, other]);
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, entry]);
+        const entry0 = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        const line0 = await convert();
+        const kept0 = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        await check(`convert slot: a slot named ${NAME} holding another version is left byte for byte, and the line says so`, same(kept0, other) && !!line0?.includes('left as it is'), line0 ?? '');
+        await check('convert slot: its palette entry is left as it was', same(await page.evaluate((p) => window.__m1test.paletteEntry(p), pos), entry0) && entry0?.name === NAME, JSON.stringify(entry0));
+        await check('convert slot: Undo puts Conv Mono back in Your patches', await undo());
+        // the case Convert is for: the slot holds Conv Mono byte for byte, palette position on it
+        const bin = await page.evaluate((j) => window.__m1test.binFor(j), sound);
+        await page.evaluate(([n, nm, b]) => window.__m1test.storeBin(n, nm, b), [slot, NAME, bin]);
+        const entryBefore = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        const line = await convert();
+        await shot('convert-slot');
+        await check('convert slot: Convert said what it did', !!line, line ?? await toastText());
+        const after = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        const names = await page.evaluate(() => window.__m1test.slots());
+        await check(`convert slot: slot ${slot + 1} holds the factory Monolith D byte for byte, named MONOLITH D`, same(after, await factoryBin()) && names[slot]?.name === 'MONOLITH D', JSON.stringify([names[slot], after?.length]));
+        const preset = await page.evaluate(async (g) => {
+          const { userPresets } = await import('/src/device-presets.ts');
+          const mine = userPresets().find((x) => x.name === g);
+          const there = mine ? await window.__m1test.fm1Preset(mine.structure, mine.name) : null;
+          return { mine: mine && { structure: mine.structure, values: mine.values }, same: !!there && there.length === mine.values.length && there.every((v, i) => Math.abs(v - mine.values[i]) < 1e-4) };
+        }, GIVEN);
+        await check(`convert slot: preset ${GIVEN} in this browser and in the FM-1's preset store, same values`, !!preset.mine && preset.same, JSON.stringify(preset.same));
+        const e1 = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        await check(`convert slot: palette ${pos + 1} plays slot ${slot + 1} as MONOLITH D with preset ${GIVEN}`, e1?.slot === slot && e1?.name === 'MONOLITH D' && e1.devices.some((d) => d.name.toLowerCase() === GIVEN.toLowerCase()), JSON.stringify(e1));
+        await check(`convert slot: chip ${pos + 1} is live on it`, !!(await until(async () => { const c = (await pal()).chips[pos]; return c?.state === 'ok' && c.presets.some((x) => x.toLowerCase() === GIVEN.toLowerCase()); }, 6000)), JSON.stringify((await pal()).chips[pos]));
+        await check('convert slot: Undo', await undo());
+        const back = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        const backNames = await page.evaluate(() => window.__m1test.slots());
+        await check(`convert slot: Undo puts slot ${slot + 1} back byte for byte as ${NAME}`, same(back, bin) && backNames[slot]?.name === NAME, JSON.stringify(backNames[slot]));
+        await check(`convert slot: Undo puts palette ${pos + 1} back as it was`, same(await page.evaluate((p) => window.__m1test.paletteEntry(p), pos), entryBefore));
+        const gone = await page.evaluate(async ([g, m]) => {
+          const { userPresets } = await import('/src/device-presets.ts');
+          return { browser: userPresets().some((x) => x.name === g), fm1: m ? await window.__m1test.fm1Preset(m.structure, g) : null };
+        }, [GIVEN, preset.mine]);
+        await check(`convert slot: Undo takes preset ${GIVEN} out of this browser and the FM-1`, !gone.browser && !gone.fm1, JSON.stringify(gone));
+      } finally {
+        await page.evaluate((p) => window.__m1test.putPaletteEntry(p, null), pos).catch(() => {});
+        await page.evaluate((n) => window.__m1test.eraseSlot(n), slot).catch((err) => console.log(`  note: slot ${slot + 1} not emptied: ${err.message}`));
+        await page.evaluate((n) => window.__m1test.unsave(n), SOUND).catch(() => {});
+        await page.click('#view-switch [data-view="patch"]').catch(() => {});
+      }
+      await openSynced('Init');
+    },
     async paletteStructure() {   // owner 2026-11-27 (D-1227): a sound is recognised by its structure, not its name: a Hera 6 tweak under a name no slot has goes in as a preset on a slot that holds Hera 6; and what reading every slot back costs
       const BASE = 'PAL ST BASE', SOUND = 'Pal St Sound', GIVEN = ['Pal St one', 'Pal St two'];
       const pal = async () => (await T()).palette;
@@ -4751,6 +4854,275 @@ async function main() {
       for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
     },
+    async olderPresetUpdate() {   // owner 2026-12-02 (Q8, D-1658): an older-version preset's "older version · Update" on the card's preset menu rewrites it for today's version in one click; the result reaches the linked FM-1 as a saved preset does (D-1231), and Undo puts both back
+      const NAME = `Old Pad ${Date.now() % 10000}`;   // (a name no earlier run left on the FM-1)
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const onFm1 = (structure, name) => page.evaluate(([s, n]) => window.__m1test.fm1Preset(s, n), [structure, name]);
+      const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+      /** this browser's preset `n`, and whether it is listed as an older-version one */
+      const mine = (n) => page.evaluate(async (x) => {
+        const dp = await import('/src/device-presets.ts');
+        const p = dp.userPresets().find((q) => q.name === x) ?? null;
+        return p && { ...p, older: dp.olderPresets().some((l) => l.older.original.name === x) };
+      }, n);
+      await check('older preset update: Hera 6 opens, synced', await openSynced('Hera 6'));
+      // (an instrument-only preset of today's Hera 4 translated onto one of its older versions and kept in this browser only,
+      // as one made there)
+      const seed = await page.evaluate(async (n) => {
+        const ins = await import('/src/instrument.ts');
+        const dp = await import('/src/device-presets.ts');
+        const { structureOf } = await import('/src/structure.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => x.name === 'Hera 4');
+        const id = ins.instrumentOf(p, a);
+        const old = ins.versionsOf(id).find((v) => !v.current && v.kind === 'factory');
+        const t = old && ins.translatePreset({ structure: structureOf(p, a), name: n, values: dp.currentValues(p, a) }, old.structure, id);
+        if (!t) return null;
+        dp.addUserPreset(t.preset.structure, n, t.preset.values);
+        return { tag: old.tag, structure: t.preset.structure };
+      }, NAME);
+      await check(`older preset update: ${NAME} stored on an older Hera 4 version`, !!seed && !!(await mine(NAME))?.older, JSON.stringify(seed));
+      // (the chip and the badge clicked in the page: at the canvas's zoom the chip may be scaled out of reach)
+      await page.evaluate(() => document.querySelector('.preset-chip .preset-name')?.click());
+      const badgeText = await page.waitForFunction((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.textContent, NAME, { timeout: 3000 }).then((h) => h.jsonValue()).catch(() => '');
+      await check(`older preset update: the card's menu shows ${NAME} with "${seed?.tag} older version · Update"`, (badgeText ?? '').includes(`${seed?.tag} older version · Update`), badgeText);
+      await page.evaluate((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.click(), NAME);
+      const put = await until(async () => { const p = await mine(NAME); return p && !p.older ? p : null; }, 3000);
+      await check(`older preset update: one click rewrites ${NAME} for today's version, on the FM-1 too`, !!put && put.structure !== seed?.structure && !!(await until(async () => same(await onFm1(put.structure, NAME), put.values), 6000)) && (await statusText()).startsWith(`Updated preset ${NAME}`) && (await statusText()).includes('on the FM-1 too'), await statusText());
+      await shot('older-preset-update');
+      await page.locator('.toast button', { hasText: /^Undo$/i }).click({ timeout: 3000 }).catch(() => {});
+      await check(`older preset update: Undo puts ${NAME} back on its older version and takes the FM-1's copy out`, !!(await until(async () => (await mine(NAME))?.structure === seed?.structure, 3000)) && !!put && !!(await until(async () => (await onFm1(put.structure, NAME)) === null, 6000)), await statusText());
+      await page.evaluate(async (n) => { const dp = await import('/src/device-presets.ts'); for (const p of dp.userPresets().filter((q) => q.name === n)) dp.deletePreset(p.structure, p.name); }, NAME);
+      await openSynced('Init');
+    },
+    async paletteFactoryPreset() {   // owner 2026-12-01 ("velour bass on the monolith d", FM-1 on factory v28): a custom preset of a factory patch goes into the palette as a preset on its factory slot; Community's Monolith D and a slot from older factory sounds say why they take a patch
+      const SUF = Date.now() % 1000, BASS = `Velour Bass ${SUF}`;   // (a name no earlier run left on the FM-1)
+      const pal = async () => (await T()).palette;
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const sentSince = (t) => page.evaluate((t0) => window.__sent.filter((s) => s[0] >= t0).map((s) => s[1]), t);
+      const now = () => page.evaluate(() => Math.round(performance.now()));
+      const slots = () => page.evaluate(() => window.__m1test.slots());
+      const clear = async () => {
+        for (let p = 0; p < 8; p++) {
+          if ((await pal()).chips[p]?.state === 'empty') continue;
+          await page.evaluate((x) => document.querySelector(`#snap-column .pal-chip[data-pos="${x}"] .pal-x`)?.click(), p);
+          await until(async () => (await pal()).chips[p]?.state === 'empty', 4000);
+        }
+      };
+      /** the engine `name`'s first card row moved by a step */
+      const tweak = (name) => page.evaluate(async (n) => {
+        const { rowOrder } = await import('/src/structure.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => x.name === n);
+        const r = rowOrder(p, a)[0], m = p.modules.find((x) => x.id === r.module);
+        const pd = DEFS[m.type].params.find((x) => x.name === r.param), v = m.params[r.param] ?? pd.min;
+        const by = pd.step ?? (pd.max - pd.min) / 10;
+        window.__m1test.param(m.id, r.param, v + by <= pd.max ? v + by : v - by);
+      }, name);
+      /** Save as… from the sidebar's ▾, under `name` */
+      const saveAs = async (name) => {
+        await page.click('.snap-preset-as');
+        if (!(await page.waitForSelector('dialog[open] input', { timeout: 3000 }).catch(() => null))) return false;
+        await page.fill('dialog[open] input', name);
+        await page.keyboard.press('Enter');
+        return !!(await until(async () => (await statusText()).startsWith('Saved preset'), 6000));
+      };
+      /** Add to palette in Commands (a name asked only for an edited sound, D-1233): the chip it filled, the frames it
+       *  sent and the slots it stored */
+      const add = async () => {
+        const before = await slots(), t0 = await now();
+        await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+        await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
+        await page.fill('#commands-input', 'add to palette');
+        await page.keyboard.press('Enter');
+        const asked = !!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null));
+        if (asked) await page.keyboard.press('Enter');
+        const chip = await until(async () => (await pal()).chips.find((x) => x.state !== 'empty') ?? null, 30000);
+        await until(async () => /palette \d/.test(await statusText()), 10000);
+        const sent = await sentSince(t0);
+        const stored = (await slots()).filter((s) => s.used && !before[s.slot]?.used);
+        return { asked, chip, sent, stored, line: await statusText() };
+      };
+      const erase = async (list) => { for (const s of list) await page.evaluate((n) => window.__m1test.eraseSlot(n), s.slot).catch(() => {}); };
+      await check('palette factory preset: the factory Monolith D opens, synced', await openSynced('Monolith D', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+      await check('palette factory preset: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      await clear();
+      // the owner's path: factory preset Velour Lead loaded from the card's menu, a row changed, Save as… Velour Bass, Add
+      await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Monolith D'))?.click());
+      const lead = page.locator('.ctx-fixed [role="menuitem"]', { hasText: /^Velour Lead \(factory\)/ }).first();
+      await check('palette factory preset: the card\'s menu lists Velour Lead (factory)', await lead.click({ timeout: 3000 }).then(() => true, () => false));
+      await until(async () => JSON.parse(await patchJson()).assemblies.find((x) => x.name === 'Monolith D')?.preset === 'Velour Lead', 3000);
+      await tweak('Monolith D');
+      await emu.elapse(300);
+      await check(`palette factory preset: Save as… ${BASS}, on the FM-1 too`, await saveAs(BASS), await statusText());
+      const a = await add();
+      await check(`palette factory preset: Add to palette asks nothing and puts ${BASS} on slot MONOLITH D, no patch stored (no SLOT)`,
+        !a.asked && a.chip?.name === 'MONOLITH D' && a.chip.presets.includes(BASS) && !a.sent.includes(0x13) && !a.stored.length, JSON.stringify(a));
+      await shot('palette-factory-preset');
+      await erase(a.stored);
+      await clear();
+      // a user preset in a factory preset's place (D-1235): Save as… Velour Lead over the factory one, Add
+      await tweak('Monolith D');
+      await emu.elapse(300);
+      await check('palette factory preset: Save as… Velour Lead takes the factory Velour Lead\'s place, on the FM-1 too', await saveAs('Velour Lead'), await statusText());
+      const b = await add();
+      await check('palette factory preset: Add to palette puts Velour Lead on slot MONOLITH D, no patch stored (no SLOT)',
+        !b.asked && b.chip?.name === 'MONOLITH D' && b.chip.presets.includes('Velour Lead') && !b.sent.includes(0x13) && !b.stored.length, JSON.stringify(b));
+      await erase(b.stored);
+      await clear();
+      // (the factory Velour Lead back in this browser, for the runs after)
+      await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); const u = m.userPresets().find((p) => p.name === 'Velour Lead'); if (u) m.restoreFactory(u); });
+      // Community's Monolith D v1.13 (a preserved former factory instrument: today's Monolith D engine in its patch from
+      // before the FX drawer, opened by its Community title since #1532, D-1247): a patch of its own, and the line says
+      // which Monolith D it is. (Folding it onto slot 1 as a preset: #1563; Main 2026-12-02.) Edited from every
+      // preset, it is asked a name, the patch's, never a candidate's letter (N4)
+      await check('palette factory preset: Community\'s Monolith D v1.13 opens, synced', await openSynced('Monolith D v1.13', open));
+      const c = await add();
+      await check('palette factory preset: Community\'s Monolith D v1.13 is stored as a patch, and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, not the factory patch in slot 1',
+        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.startsWith('"Monolith D v1.13" is palette')
+          && c.line.includes('this Monolith D v1.13 is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot 1'), JSON.stringify(c));
+      await shot('palette-factory-preset-community');
+      await erase(c.stored);
+      await clear();
+      // (the preset the asked name saved, off the FM-1 and out of this browser, for the runs after)
+      await page.evaluate(() => window.__m1test.presetOnFm1('Monolith D', 'Monolith D v1.13', 'Monolith D v1.13', true)).catch(() => {});
+      await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); for (const p of m.userPresets().filter((x) => x.name === 'Monolith D v1.13')) m.deletePreset(p.structure, p.name); });
+      // a slot from older factory sounds (Hera 6 of set v27, no DUCK, as a 1.33 FM-1 keeps it until the factory update):
+      // a patch of its own, the line says so, and a toast offers Update. The slot gets its bytes back after
+      if (DEVICE) return skip('palette factory preset: a slot from older factory sounds offers the update', 'it rewrites a factory slot: the emulator only');
+      const hera = (await slots()).find((s) => s.used && s.name.toUpperCase() === 'HERA 6');
+      if (!hera) return skip('palette factory preset: a slot from older factory sounds offers the update', 'no HERA 6 in the bank');
+      const was = await page.evaluate((n) => window.__m1test.slotBin(n), hera.slot);
+      const v27 = await page.evaluate(async () => {
+        const { lzUnpack } = await import('/scripts/factory-lz.ts');
+        const img = new Uint8Array(await (await fetch('/firmware/factory/matryoshka-factory-v27-b749a2.bin')).arrayBuffer());
+        const h = new DataView(img.buffer), dir = h.getUint32(32, true);
+        for (let i = 0; i < h.getUint16(20, true); i++) {
+          const e = dir + 36 * i;
+          if (String.fromCharCode(...img.subarray(e, e + 20)).replace(/\0+$/, '').toUpperCase() !== 'HERA 6') continue;
+          const at = h.getUint32(e + 20, true);
+          return Array.from(lzUnpack(img.subarray(at, at + h.getUint16(e + 24, true))).slice(0, h.getUint16(e + 26, true)));
+        }
+        return null;
+      });
+      try {
+        await page.evaluate(([n, nm, bin]) => window.__m1test.storeBin(n, nm, bin), [hera.slot, hera.name, v27]);
+        await check('palette factory preset: Hera 6 of factory set v27 into its slot', JSON.stringify(await page.evaluate((n) => window.__m1test.slotBin(n), hera.slot)) === JSON.stringify(v27));
+        await check('palette factory preset: today\'s Hera 6 opens, synced', await openSynced('Hera 6', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+        await tweak('Hera 4');
+        await emu.elapse(300);
+        await check(`palette factory preset: Save as… Hera Bass ${SUF} on Hera 6`, await saveAs(`Hera Bass ${SUF}`), await statusText());
+        const d = await add();
+        const offer = await until(() => page.evaluate(() => { const t = document.querySelector('.toast'); return t && t.querySelector('button:not(.toast-close)')?.textContent === 'Update' ? t.querySelector('span')?.textContent ?? '' : null; }), 4000);
+        await check(`palette factory preset: a slot from older factory sounds: stored as a patch, the line says so`,
+          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Update palette makes it a preset on that slot'), JSON.stringify(d));
+        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Update palette`), String(offer));
+        await shot('palette-factory-preset-older');
+        await erase(d.stored);
+      } finally {
+        await clear();
+        if (was) await page.evaluate(([n, nm, bin]) => window.__m1test.storeBin(n, nm, bin), [hera.slot, hera.name, was]);
+      }
+      await openSynced('Init');
+    },
+    async olderPresetSends() {   // owner 2026-12-02, Q6 (D-1654, D-1231): a preset made on Community's Algo Four v1.13 reaches the FM-1 as its translation for today's Algo Four, under its stored name, by Send all, Add to palette and Send this patch's presets
+      const SUF = Date.now() % 1000, NAME = `Velour Old ${SUF}`;   // (a name no earlier run left on the FM-1)
+      const pal = async () => (await T()).palette;
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const sentSince = (t) => page.evaluate((t0) => window.__sent.filter((s) => s[0] >= t0).map((s) => s[1]), t);
+      const now = () => page.evaluate(() => Math.round(performance.now()));
+      const slots = () => page.evaluate(() => window.__m1test.slots());
+      const onFm1 = (structure, name) => page.evaluate(([s, n]) => window.__m1test.fm1Preset(s, n), [structure, name]);
+      const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+      const clear = async () => {
+        for (let p = 0; p < 8; p++) {
+          if ((await pal()).chips[p]?.state === 'empty') continue;
+          await page.evaluate((x) => document.querySelector(`#snap-column .pal-chip[data-pos="${x}"] .pal-x`)?.click(), p);
+          await until(async () => (await pal()).chips[p]?.state === 'empty', 4000);
+        }
+      };
+      /** NAME made on Community's Algo Four v1.13 (its first row moved off Init), stored as made and marked not on the
+       *  FM-1; how today's Algo Four card lists it, and that card's label */
+      const make = () => page.evaluate(async (n) => {
+        const { archivedOriginals } = await import('/src/community-factory.ts');
+        const { identityOf, instrumentOf } = await import('/src/instrument.ts');
+        const { rowOrder, structureOf } = await import('/src/structure.ts');
+        const { setRows } = await import('/src/fx-preset.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const m = await import('/src/device-presets.ts');
+        const old = archivedOriginals().find((o) => o.title === 'Algo Four v1.13').patch();
+        const oa = old.assemblies.find((x) => !x.drawer && identityOf(structureOf(old, x)).startsWith('f:'));
+        const rows = rowOrder(old, oa), values = m.currentValues(old, oa);
+        const pd = DEFS[old.modules.find((x) => x.id === rows[0].module).type].params.find((d) => d.name === rows[0].param);
+        values[0] = pd.min + (pd.max - pd.min) * 0.37;
+        setRows(old, rows, values);
+        m.storePresetOf(old, oa, n);
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => instrumentOf(p, x) === 'f:Algo Four');
+        const listed = a && m.presetsOf(p, a).find((x) => x.name === n);
+        const stored = m.userPresets().find((x) => x.name === n && x.structure === structureOf(old, oa));
+        return { made: stored?.structure, unsent: !!stored?.unsent, label: a?.label ?? '', listed: listed ? { structure: listed.structure, values: listed.values, tag: listed.older?.tag } : null };
+      }, NAME);
+      /** the stored NAME is no longer marked not on the FM-1 */
+      const sent = (made) => page.evaluate(([s, n]) => import('/src/device-presets.ts').then((m) => { const p = m.userPresets().find((x) => x.structure === s && x.name === n); return !!p && !p.unsent; }), [made, NAME]);
+      /** NAME taken off the FM-1 (today's Algo Four's), and made again here, unsent */
+      const again = async (label) => {
+        await page.evaluate(([l, n]) => window.__m1test.presetOnFm1(l, n, n, true), [label, NAME]);
+        return make();
+      };
+      await check('older preset sends: the factory Algo Four opens, synced', await openSynced('Algo Four', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+      const v = await make();
+      await check(`older preset sends: ${NAME} made on v1.13 is listed on today's Algo Four as made on v1.13, not on the FM-1`, !!v.listed && v.listed.tag === 'v1.13' && v.listed.structure !== v.made && v.unsent && !(await onFm1(v.listed.structure, NAME)), JSON.stringify(v));
+      if (!v.listed) return;
+      /** the FM-1 lists NAME on today's Algo Four with the values that card loads, and none for v1.13 */
+      const lists = async () => !!(await until(async () => same(await onFm1(v.listed.structure, NAME), v.listed.values), 8000)) && !(await onFm1(v.made, NAME)) && (await sent(v.made));
+      try {
+        // Library › Presets, Send all
+        await page.click('#view-switch [data-view="library"]');
+        await page.click('#library-tabs [data-section="presets"]');
+        await page.locator('button', { hasText: /^Send all to FM-1$/ }).click({ timeout: 3000 });
+        await check(`older preset sends: Send all puts ${NAME} on today's Algo Four, under its stored name, translated; no longer marked not on the FM-1`, await lists(), await statusText());
+        await shot('older-preset-send-all');
+        await page.click('#view-switch [data-view="patch"]');
+        // Add to palette: the card loads NAME (made on v1.13), the sound goes in as a preset on slot ALGO FOUR
+        await check(`older preset sends: ${NAME} off the FM-1 again, made again here`, !(await onFm1((await again(v.label)).listed.structure, NAME)));
+        await check('older preset sends: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+        await clear();
+        await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Algo Four'))?.click());
+        // (its row: the name, then the "v1.13 older version · Update" badge, #1556, D-1658; the name loads it)
+        const row = page.locator('.ctx-fixed .ctx-row').filter({ has: page.locator('.ctx-badge', { hasText: /^v1\.13 older version · Update$/ }) })
+          .filter({ has: page.locator('[role="menuitem"]:not(.ctx-badge)', { hasText: new RegExp(`^${NAME}( · |$)`) }) }).first();
+        await check(`older preset sends: the card's menu lists ${NAME} with its v1.13 older version · Update badge`, await row.locator('[role="menuitem"]:not(.ctx-badge)').click({ timeout: 3000 }).then(() => true, () => false));
+        await until(async () => JSON.parse(await patchJson()).assemblies.find((x) => x.label === v.label)?.preset === NAME, 3000);
+        const before = await slots(), t0 = await now();
+        await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+        await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
+        await page.fill('#commands-input', 'add to palette');
+        await page.keyboard.press('Enter');
+        const asked = !!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null));
+        if (asked) await page.keyboard.press('Enter');
+        const chip = await until(async () => (await pal()).chips.find((x) => x.state !== 'empty') ?? null, 30000);
+        await until(async () => /palette \d/.test(await statusText()), 10000);
+        const stored = (await slots()).filter((s) => s.used && !before[s.slot]?.used);
+        const a = { asked, chip, sent: await sentSince(t0), stored, line: await statusText() };
+        await check(`older preset sends: Add to palette asks nothing, puts ${NAME} on slot ALGO FOUR (no SLOT), and sends it translated under its stored name`,
+          !a.asked && a.chip?.name === 'ALGO FOUR' && a.chip.presets.includes(NAME) && !a.sent.includes(0x13) && !a.stored.length && (await lists()), JSON.stringify(a));
+        await shot('older-preset-add-to-palette');
+        for (const s of stored) await page.evaluate((n) => window.__m1test.eraseSlot(n), s.slot).catch(() => {});
+        await clear();
+        // FM-1 & MIDI, Send this patch's presets
+        await check(`older preset sends: ${NAME} off the FM-1 again, made again here (2)`, !(await onFm1((await again(v.label)).listed.structure, NAME)));
+        page.once('dialog', (d) => void d.accept());
+        await page.evaluate(() => document.getElementById('dev-presets')?.click());
+        await check(`older preset sends: Send this patch's presets sends ${NAME} translated under its stored name`, await lists(), await statusText());
+      } finally {
+        await page.evaluate(([l, n]) => window.__m1test.presetOnFm1(l, n, n, true), [v.label, NAME]).catch(() => {});
+        await page.evaluate(([s, n]) => import('/src/device-presets.ts').then((m) => m.deletePreset(s, n)), [v.made, NAME]).catch(() => {});
+        await clear().catch(() => {});
+      }
+      await openSynced('Init');
+    },
     async factoryOffer() {   // D-1503 (owner 2026-12-01: "factory sounds aren't always offered"): an FM-1 on an older set gets
       // the banner pinned at the top on connect, which Connect FM-1's toast of the last status line, Sync and the follow
       // no longer replace; FM-1 & MIDI's Factory sounds line says the version against the newest, and Update brings it
@@ -4779,6 +5151,56 @@ async function main() {
       await check('factory offer: Update installs v28 and the line says it is the newest', now?.line === 'Version 28 on this FM-1, the newest it can play.' && now.action === 'Install again', JSON.stringify(await F()));
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
       await check('factory offer: Close takes the banner down', (await F()).banner === null);
+    },
+    async updatePalette() {   // Q16, Q15 (issues #1541, #1540): a preset made on an older version on the FM-1 is offered in
+      // the pinned banner on connect, and Update writes it back for today's version; a palette entry stored as a whole patch
+      // of an older Algo Four becomes a preset on the factory ALGO FOUR slot through Update palette, its slot freed
+      if (DEVICE) return skip('update palette: older presets and an old entry brought up to date', 'it writes presets, slots and the palette: the emulator only');
+      // (Algo Four as the 1.29 editor saved it into a palette: its engine an older version, v1.13)
+      const old = await page.evaluate(async () => {
+        const file = await (await fetch('/src/test-fixtures/palette-4-1.29.0.palette.json')).json();
+        const { validatePatch } = await import('/src/patch.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const { currentValues } = await import('/src/device-presets.ts');
+        const { structureOf } = await import('/src/structure.ts');
+        const p = validatePatch(file.sounds.find((s) => s?.name === 'Algo Four T').patch, DEFS);
+        const a = p.assemblies.find((x) => x.name === 'Algo Four' && !x.drawer);
+        return { structure: structureOf(p, a), values: currentValues(p, a), json: JSON.stringify(p) };
+      });
+      await page.evaluate((o) => window.__m1test.putPreset(o.structure, 'OLD VELOUR', o.values), old);
+      const O = async () => (await T()).olderPresets;
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (FM-1 & MIDI's Reconnect)
+      const offered = await until(async () => { const o = await O(); return o.banner === '1 preset on your FM-1 was made on older versions' ? o : null; }, 15000);
+      await check('update palette: on connect the banner says "1 preset on your FM-1 was made on older versions"', !!offered, JSON.stringify(await O()));
+      await shot('update-palette-banner');
+      await page.evaluate(() => [...document.querySelectorAll('.pinned-banner')].find((b) => b.textContent.includes('older versions'))?.querySelector('button.primary')?.click());   // (Update)
+      const done = await until(async () => { const o = await O(); return !o.busy && /^1 preset on the FM-1 updated/.test(o.banner ?? '') ? o : null; }, 15000);
+      const presets = await page.evaluate(() => window.__m1test.presets());
+      const velour = presets.filter((p) => p.name === 'OLD VELOUR');
+      await check('update palette: Update writes it back for today\'s Algo Four and takes the original off the FM-1', !!done && velour.length === 1 && velour[0].structure !== old.structure, JSON.stringify({ banner: (await O()).banner, velour }));
+      await shot('update-palette-banner-done');
+      await page.evaluate(() => [...document.querySelectorAll('.pinned-banner')].find((b) => b.textContent.includes('updated'))?.querySelector('button.primary')?.click());   // (its Close)
+      // (the same patch stored whole in a free slot, palette 1 pointing at it, as an editor before 1.30 stored it)
+      const free = (await page.evaluate(() => window.__m1test.slots())).find((s) => !s.used)?.slot;
+      await check('update palette: the FM-1 has a free slot', free !== undefined);
+      if (free === undefined) return;
+      const bytes = await page.evaluate((json) => window.__m1test.binFor(json), old.json);
+      await page.evaluate(async ([slot, b, json]) => { await window.__m1test.storeBin(slot, 'ALGO FOUR T', b); await window.__m1test.putPaletteEntry(0, window.__m1test.entryFor(slot, 'ALGO FOUR T', json)); }, [free, bytes, old.json]);
+      await page.evaluate(() => document.getElementById('dev-btn').click());
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      const chip = await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[0]?.name === 'ALGO FOUR T' && p.chips[0].fromFm1 ? p.chips[0] : null; }, 15000);
+      await check('update palette: palette 1 plays the stored ALGO FOUR T', !!chip, JSON.stringify((await T()).palette?.chips[0]));
+      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      const row = await until(() => page.evaluate(() => document.querySelector('form.consolidate .consolidate-line')?.textContent ?? null), 60000);
+      await check('update palette: its confirmation lists palette 1 folding onto slot 7 · ALGO FOUR', !!row && row.startsWith('1 · ALGO FOUR T → slot 7 · ALGO FOUR'), String(row));
+      await shot('update-palette-confirm');
+      await page.evaluate(() => document.querySelector('form.consolidate button.primary')?.click());
+      const line = await until(async () => { const l = (await T()).line ?? ''; return /^Updated the FM-1’s palette/.test(l) ? l : null; }, 60000);
+      const after = (await T()).palette?.chips[0];
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      await check('update palette: the summary says palette 1 folded onto slot 7, its slot freed', !!line && line.includes('1 · ALGO FOUR T: folded onto slot 7 · ALGO FOUR') && line.includes(`slot ${free + 1} freed`), String(line));
+      await check('update palette: the extra slot is free and palette 1 still plays its sound', !slots.find((s) => s.slot === free)?.used && !!after && after.state === 'ok', JSON.stringify(after));
+      await shot('update-palette-done');
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
