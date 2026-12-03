@@ -1773,7 +1773,7 @@ static uint16_t para_w(uint32_t m, uint32_t p)
  * on top of whatever the patch does with velocity. Built at load (vl_build):
  *   - a poly patch (a group with a module besides its Part): each part's sound is scaled where it leaves its group, on every
  *     audio output of a module of the group that a module outside the group reads (with a pair's right output read through
- *     the cable, cab_rport), right after that part of the module renders (vl_after, in render_item's callers). More than VL_MAX such
+ *     the cable, cab_rport), right after that part of the module renders (item_after, in render_item's callers). More than VL_MAX such
  *     outputs: nothing is scaled;
  *   - a mono-only patch (every group is only its Part): the Output modules' sum by the gain of the part started last (the
  *     highest on_stamp; none yet: 1), ramped over each block from the last block's gain (out_block_vel);
@@ -1785,7 +1785,7 @@ static int32_t vl_pa;                    /* this block's amount for vl_part (ren
 static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
 static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
 static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
-static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so vl_after calls vl_part for those only */
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so item_after calls vl_part for those only */
 #define VL_POLY 1u
 #define VL_MONO 2u
 void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
@@ -1851,10 +1851,6 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
                 o[i] = mul16(o[i], g);
         }
 }
-/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460).
- * In render_item's callers, not in render_item: there m, v and n would stay live across the inlined module code, and every
- * copy of every patch would pay for it with the setting off */
-#define vl_after(m, v, n) do { if (ENG_RARELY(vl_pa) && (vl_mod[(m) >> 3] >> ((m) & 7u) & 1u)) vl_part(m, v, n); } while (0)
 
 /* Preset loads hide their seam (#1545, Q7; eng_preset_begin .. eng_preset_end, engine.ts presetBegin .. presetEnd, the same
  * rule). A row the load changes takes its new value at once (par[]: eng_get_param, the editor's mirror and a save see it);
@@ -1865,7 +1861,7 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
  *     value (gl.h, ramp_base) while the instrument's sound dips: down over GL_DIP_BLOCKS blocks (12 ms), the new value at
  *     the bottom, back up over as many. The dip scales the instrument's audio outputs that leave it (its modules, from
  *     eng_preset_member: what its FX drawer, the Output or another device reads), right after each part of such a module
- *     renders (gl_after, as vl_after), so the drawer's Delay and Reverb hear the dip and their tails ring on. A load that
+ *     renders (item_after), so the drawer's Delay and Reverb hear the dip and their tails ring on. A load that
  *     names no module dips what reaches the Output modules;
  *   - a Delay's time, note and sync are set at once: the Delay glides its read point to a new time itself, tape-like
  *     (dly_glide, #484).
@@ -1885,7 +1881,7 @@ typedef struct {
     ramp_t r[GL_SLOTS];                  /* the continuous rows' glides (gl.n in use) */
     gl_hold_t h[GL_HOLDS];               /* the stepped rows' old values until the dip's bottom (gl.nh in use) */
     uint8_t mem[(ENG_MAX_MODULES + 7u) / 8u];    /* the instrument's modules (eng_preset_member) */
-    uint8_t xmod[(ENG_MAX_MODULES + 7u) / 8u];   /* the modules among xm, so gl_after calls gl_dip for those only */
+    uint8_t xmod[(ENG_MAX_MODULES + 7u) / 8u];   /* the modules among xm, so item_after calls gl_dip for those only */
     uint8_t xm[GL_EXITS], xp[GL_EXITS];  /* the dip's outputs: module, output (gl.nx of them) */
     int32_t g0, g1;                      /* this block's dip: the gain at its start and at its end (Q16) */
     uint8_t n, nh, nx, lock, held, on, pos;   /* held: this load changed a stepped row; on: the dip scales this block; pos: */
@@ -1949,7 +1945,19 @@ static __attribute__((noinline)) void gl_dip(uint32_t m, uint32_t v, uint32_t n)
                 o[i] = mul16(o[i], g0 + ((d * (int32_t)(i + 1u)) >> 8));
         }
 }
-#define gl_after(m, v, n) do { if (ENG_RARELY(gl.on) && GL_BIT(gl.xmod, (m))) gl_dip(m, v, n); } while (0)
+/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460,
+ * vl_part) and a preset load's dip (#1545, gl_dip). item_post says either runs this block (set before render_sched), so
+ * a block with neither pays one test a copy. In render_item's callers, not in render_item: there m, v and n would stay live
+ * across the inlined module code, and every copy of every patch would pay for it */
+static uint8_t item_post;
+static __attribute__((noinline)) void item_post_part(uint32_t m, uint32_t v, uint32_t n)
+{
+    if (vl_pa && (vl_mod[m >> 3] >> (m & 7u) & 1u))
+        vl_part(m, v, n);
+    if (gl.on && GL_BIT(gl.xmod, m))
+        gl_dip(m, v, n);
+}
+#define item_after(m, v, n) do { if (ENG_RARELY(item_post)) item_post_part(m, v, n); } while (0)
 
 static inline int32_t rd32(const uint8_t *p)
 {
@@ -14866,8 +14874,7 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
             render_item(E.order[k], v, n, prev, means);
-            vl_after(E.order[k], v, n);
-            gl_after(E.order[k], v, n);
+            item_after(E.order[k], v, n);
             prev = &inst_pool[nd->inst0 + v];
         }
         if (nd->type == T_STEPS && E.nlt && first == 0u)   /* its P-locks for the step it is on (#524) */
@@ -15241,8 +15248,7 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
-    vl_after(m, v, n);
-    gl_after(m, v, n);
+    item_after(m, v, n);
     c->nd = nd;
     c->it = it;
     if (nd->type == T_STEPS && E.nlt)            /* its P-locks for the step it is on (#524) */
@@ -15738,6 +15744,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         E.idle_blk = (uint8_t)((E.idle_blk + 1u) % IDLE_CHECK);
         ENG_TMARK(0);
         vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
+        item_post = (uint8_t)(vl_pa || gl.on);      /* (item_after: either scales outputs this block) */
         render_sched(n);
         E.frames += n;
         ENG_TMARK(1);
