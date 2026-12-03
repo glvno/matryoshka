@@ -103,13 +103,14 @@ when its plan says `emu`: a firmware change (`firmware_paths` in `tools/ci_check
 push) or a dispatch with `emu`. After the `build` job:
 
 - `emu-smoke` (Linux): `emu:boot` on `matryoshka.bin` with the bridge build's link checks, then `emu:smoke`. Its
-  snapshots are the `emu-smoke` artifact.
+  snapshots are `emu-smoke.tgz` in the `emu-smoke` artifact (an archive: their names hold colons, which an artifact refuses).
 - `emu-scenarios` (macOS, four jobs): `npm run emu:scenarios -- matryoshka-emu.bin --part K/4 --timings FILE`. `--part K/N`
   is part K of a release candidate's full run (every scenario but `PER_PR_SCENARIOS`), dealt over N machines by the times
   in FILE as `--shards` deals over emulators; given the same file, the N parts run every scenario once, each after its
   own `connect` and with the main stack's canary at its end. Each part's results and snapshots are the
-  `emu-scenarios-K` artifact. `emu-scenarios-report` puts the parts' checks in the run's summary, and a green run's times
-  go into the Actions cache for the next run's deal (the `changes` job hands one copy to all four parts).
+  `emu-scenarios-K` artifact. `emu-scenarios-report` puts the parts' checks in the run's summary (a part with no results
+  says so), and the times of a run whose every part ran to its end go into the Actions cache for the next run's deal (the
+  `changes` job hands one copy to all four parts; with none yet, the parts are dealt in turn).
 - `budget`: the image, static RAM, pool, `.lowram`, `.fast_text` and the factory region (`tools/budget_report.py measure`
   on the build's log, artifact `matryoshka-budget`) against main's last green run and the release budget in
   `tools/budget135.json`, in the job summary and one comment on the pull request that each run updates. It warns; the

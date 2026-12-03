@@ -299,13 +299,15 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: web
         run: npm run emu:smoke -- ../build/ci/matryoshka.bin
+      # (one archive: the snapshots' names hold colons, which an artifact refuses)
+      - name: the boot and smoke snapshots
+        if: ${{ !cancelled() }}
+        run: cd build/emu 2>/dev/null && tar -czf ../emu-smoke.tgz boot smoke || true
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: emu-smoke
-          path: |
-            build/emu/boot/
-            build/emu/smoke/
+          path: build/emu-smoke.tgz
           retention-days: 7
           if-no-files-found: ignore
 
@@ -368,36 +370,48 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # the parts' checks in one summary; a green run's times become the next run's deal
+  # the parts' checks in one summary; the times of a run whose every part ran to its end become the next run's deal (a
+  # failed check costs its scenario no time; one that timed out is dealt long once, then measured again)
   emu-scenarios-report:
     needs: emu-scenarios
     if: ${{ !cancelled() && needs.emu-scenarios.result != 'skipped' }}
     runs-on: ubuntu-latest
+    env:
+      PARTS: 4   # (emu-scenarios' matrix)
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: emu-scenarios-*
           path: parts
       - name: the parts' checks
+        id: parts
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, pathlib
+          import json, os, pathlib
           print('### Emulator scenarios on this run\'s bytes (D-1195)\n')
           print('| part | scenarios | checks | failed | wall |\n|---|--:|--:|--:|--:|')
-          fails, times = [], []
-          for d in sorted(pathlib.Path('parts').glob('emu-scenarios-*')):
+          fails, times, ran = [], [], 0
+          for k in range(1, int(os.environ['PARTS']) + 1):
+              d = pathlib.Path(f'parts/emu-scenarios-{k}')
+              if not (d / 'timings.json').is_file():
+                  fails.append(f'- part {k}: no results (its job ended before its scenarios did: see its log)')
+                  print(f'| {k} | – | – | – | – |')
+                  continue
               res = json.loads((d / 'results.json').read_text()) if (d / 'results.json').is_file() else []
-              tim = json.loads((d / 'timings.json').read_text()) if (d / 'timings.json').is_file() else []
+              tim = json.loads((d / 'timings.json').read_text())
+              ran += 1
               times += tim
               bad = [r for r in res if not r.get('ok') and not r.get('skipped')]
-              fails += [f"- part {d.name.rsplit('-', 1)[1]}: {r['name']}: {r.get('detail', '')}" for r in bad]
-              print(f"| {d.name.rsplit('-', 1)[1]} | {len([t for t in tim if t['scenario'] != '(setup)'])} | {len(res)} | {len(bad)} | {sum(t['wallMs'] for t in tim) / 60000:.1f} min |")
+              fails += [f"- part {k}: {r['name']}: {r.get('detail', '')}" for r in bad]
+              print(f"| {k} | {len([t for t in tim if t['scenario'] != '(setup)'])} | {len(res)} | {len(bad)} | {sum(t['wallMs'] for t in tim) / 60000:.1f} min |")
           print('\n**Failed:**\n\n' + '\n'.join(fails) if fails else '\nEvery check passed.')
           pathlib.Path('timings.json').write_text(json.dumps(times, indent=1))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"complete={str(ran == int(os.environ['PARTS'])).lower()}\n")
           PY
           mkdir -p build/emu-timings && mv timings.json build/emu-timings/
       - uses: actions/cache/save@v5
-        if: needs.emu-scenarios.result == 'success'
+        if: steps.parts.outputs.complete == 'true'
         with:
           path: build/emu-timings/timings.json
           key: emu-timings-${{ github.run_id }}-${{ github.run_attempt }}
