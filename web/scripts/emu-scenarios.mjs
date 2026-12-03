@@ -4336,14 +4336,15 @@ async function main() {
       });
       const t5 = await now();
       await addInCommands();
-      const tweakName = 'MONOLITH D B';
-      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D B', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && holds(c, tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
+      // (asked a name: no preset was loaded on the edited engine, so the patch's, never the candidate's letter: N4, D-1233)
+      const tweakName = 'Monolith D';
+      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D (the patch\'s name, no candidate letter)', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && c.presets.includes(tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
       const sent5 = await sentSince(t5);
       await check('palette editor: it sent one preset (PRESET_PUT) and stored no patch (no SLOT)', sent5.filter((s) => s[0] === 0x2f).length === 1 && !sent5.some((s) => s[0] === 0x13), JSON.stringify(sent5.map((s) => s[0].toString(16))));
       const kept = await page.evaluate(async () => {
         const { userPresets } = await import('/src/device-presets.ts');
         const { drawerPresetInfo } = await import('/src/fx-preset-format.ts');
-        const mine = userPresets().find((x) => x.name === 'Monolith D B');
+        const mine = userPresets().find((x) => x.name === 'Monolith D');
         const held = mine ? await window.__m1test.fm1Preset(mine.structure, mine.name) : null;
         return { mine: !!mine, drawer: !!mine && !!drawerPresetInfo(mine), same: !!held && held.length === mine.values.length && held.every((v, i) => Math.abs(v - mine.values[i]) < 1e-4) };
       });
