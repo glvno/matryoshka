@@ -3633,26 +3633,13 @@ static int dp_vals_open(int n, uint32_t at, uint32_t k)
         pr_vals[at + j] = 0;
     return n + (int)k;
 }
-/* the effect whose on/off is pr_vals[at] (n values) in the pre-dc form of drawer_older.h's k as today's, in place: its
- * rows mapped onto the form with the dc row (one up once the dc row's room opens), that row 0 (off). The new count, 0 no
- * room */
-static int dp_dc_open(int n, uint32_t at, uint32_t k)
-{
-    int32_t was[DO_DC_ROWS];
-    uint32_t i;
-    n = at + 1u + DO_DC_ROWS <= PS_MAXV ? dp_vals_open(n, at + 1u, 1u) : 0;
-    for (i = 0; n && i + 1u < DO_DC_NROWS[k]; i++)
-        was[i] = pr_vals[at + 2u + i];
-    for (i = 0; n && i < DO_DC_NROWS[k]; i++)
-        pr_vals[at + 1u + i] = DO_DC_OPS[k][i] == DO_DC ? 0 : was[DO_DC_OPS[k][i]];
-    return n;
-}
 /* a user record of the walker's instrument's drawer in older form `form` (ds_fxd_key; its n values in pr_vals) as
  * today's, in place (D-1684): form 2, DUCK off at its rows as made before the footer and counted there; each Drive and
  * Overdrive its rows mapped onto its form with the dc row, that row 0 (off). The new count, 0 when it does not fit */
 static int ds_older_vals(dp_at_t *s, int n, uint32_t form)
 {
     uint32_t own = ds_bin(s), first, cnt, e, at = ds_nrows(s), k, i;
+    int32_t was[DO_DC_ROWS];
     if (pr_at != pr_vals || n < 4 || !ds_drawer(s, own, &first, &cnt))
         return 0;
     if (form == 2u) {
@@ -3667,8 +3654,13 @@ static int ds_older_vals(dp_at_t *s, int n, uint32_t form)
             n = 0;
         for (k = 0; n && k < DO_DC_N && DO_DC_NOW[k] != ds_structure(s); k++)
             ;
-        if (n && k < DO_DC_N)
-            n = dp_dc_open(n, at, k);
+        if (n && k < DO_DC_N) {                         /* (its rows as they were: one up once the dc row's room opens) */
+            n = at + 1u + DO_DC_ROWS <= PS_MAXV ? dp_vals_open(n, at + 1u, 1u) : 0;
+            for (i = 0; n && i + 1u < DO_DC_NROWS[k]; i++)
+                was[i] = pr_vals[at + 2u + i];
+            for (i = 0; n && i < DO_DC_NROWS[k]; i++)
+                pr_vals[at + 1u + i] = DO_DC_OPS[k][i] == DO_DC ? 0 : was[DO_DC_OPS[k][i]];
+        }
         at += 1u + ds_nrows(s);
     }
     (void)ds_point(s, own);
@@ -4569,41 +4561,23 @@ static int dp_rows(dp_at_t *s, int n, int scoped)
     return 0;
 }
 
-static int dp_drawer_older(uint32_t d, uint32_t *st, uint32_t ns, int n);
-#include "drawer.c"                                     /* the FX drawer rebuild (Q1, #1544) and the effect definitions (Q17, #1546) */
-
-/* a v2 drawer preset of device d (its n values in pr_vals) whose DRAWER section (st, ns effects) names a Drive or
- * Overdrive in its 1.33 form, without the dc row, before the rebuild (drw_preset): each such effect becomes today's form
- * (drawer_older.h), its rows mapped and the dc row 0 (off), as ds_check does for today's drawer (D-1684); pr_structure
- * the hash of the drawer it names now. The new count (n when it names none), 0 no room; an effect before it the FM-1
- * has no definition of leaves the rest as they are (the rebuild then says EFFECT MISSING) */
-static int dp_drawer_older(uint32_t d, uint32_t *st, uint32_t ns, int n)
+/* a v2 drawer preset's DRAWER effects st (n) with each Drive and Overdrive of form from[] made form to[] (drawer_older.h's
+ * DO_DC_WAS / DO_DC_NOW): how many. Before a rebuild (drawer.c drw_preset) a 1.33 one becomes today's, so the rebuilt
+ * drawer holds today's effect and ds_check then takes the record as that drawer's 1.33 form, its rows mapped and the dc
+ * row off (D-1684: translated first, then rebuilt); back again for a drawer that could not be rebuilt (drw_partial) */
+static uint32_t dp_dc_swap(uint32_t *st, uint32_t n, const uint32_t *from, const uint32_t *to)
 {
-    drw_def_t f;
-    uint32_t i, k, at = pg_dev[d].nrows, h, last = 0;
-    for (i = 0; i < ns * DO_DC_N; i++)                  /* (past the last older one: nothing to walk) */
-        if (st[i / DO_DC_N] == DO_DC_WAS[i % DO_DC_N])
-            last = i / DO_DC_N + 1u;
-    for (i = 0; n > 0 && i < last; i++) {
-        for (k = 0; k < DO_DC_N && DO_DC_WAS[k] != st[i]; k++)
-            ;
-        if (k < DO_DC_N) {
-            n = dp_dc_open(n, at, k);
-            st[i] = DO_DC_NOW[k];
-            at += 1u + DO_DC_NROWS[k];
-        } else if (!drw_load(st[i], &f))
-            at += 1u + f.b[f.ext + 6u + f.b[f.ext + 5u]];
-        else
-            break;
-    }
-    if (last) {
-        h = dp_fnv(dp_fnv(dp_fnv(2166136261u, 0x31445846u, 4u), pg_dev[d].structure, 4u), ns, 1u);   /* ('F','X','D','1') */
-        for (i = 0; i < ns; i++)
-            h = dp_fnv(h, st[i], 4u);
-        pr_structure = h;
-    }
-    return n;
+    uint32_t i, k, c = 0;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < DO_DC_N; k++)
+            if (st[i] == from[k]) {
+                st[i] = to[k];
+                c++;
+                break;
+            }
+    return c;
 }
+#include "drawer.c"                                     /* the FX drawer rebuild (Q1, #1544) and the effect definitions (Q17, #1546) */
 
 /* load list entry k of device d: its rows take the values (the running binary and the editor too); an entry of fewer
  * values than the device has rows (a Cassia 1 preset stored before 1.8.2 kept 88 of its 118, #485, D-858) sets the rows it
