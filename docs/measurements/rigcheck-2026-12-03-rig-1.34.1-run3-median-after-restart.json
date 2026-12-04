@@ -1,0 +1,321 @@
+{
+ "time": "Thu Dec  3 21:22:14 2026",
+ "T_DB": 4.0,
+ "MARGIN_DB": 1.0,
+ "passes": {
+  "B": {
+   "setup": "none: the replica as stored before the restart",
+   "entries": [
+    {
+     "pos": 1,
+     "want": "HERA 6 2",
+     "go": 0,
+     "footer": "HERA 6 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -62.0,
+       "d_intended": 2.94,
+       "d_bare": 19.52
+      },
+      {
+       "level_dbfs": -62.5,
+       "d_intended": 2.95,
+       "d_bare": 18.73
+      },
+      {
+       "level_dbfs": -63.0,
+       "d_intended": 2.83,
+       "d_bare": 18.5
+      }
+     ],
+     "level_dbfs": -62.5,
+     "d_intended": 2.94,
+     "d_bare": 18.73,
+     "d_intended_bare": 28.89,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 2,
+     "want": "HERA 6 3",
+     "go": 0,
+     "footer": "HERA 6 3 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -62.4,
+       "d_intended": 8.27,
+       "d_bare": 22.64
+      },
+      {
+       "level_dbfs": -63.3,
+       "d_intended": 6.4,
+       "d_bare": 22.07
+      },
+      {
+       "level_dbfs": -64.2,
+       "d_intended": 3.67,
+       "d_bare": 22.3
+      }
+     ],
+     "level_dbfs": -63.3,
+     "d_intended": 6.4,
+     "d_bare": 22.3,
+     "d_intended_bare": 31.89,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 3,
+     "want": "IO 4 2",
+     "go": 0,
+     "footer": "IO 4 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 1.26,
+       "d_bare": 9.08
+      },
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 1.77,
+       "d_bare": 10.15
+      },
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 1.57,
+       "d_bare": 9.71
+      }
+     ],
+     "level_dbfs": -53.9,
+     "d_intended": 1.57,
+     "d_bare": 9.71,
+     "d_intended_bare": 10.22,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 4,
+     "want": "",
+     "go": 0,
+     "footer": "INIT KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -57.1,
+       "d_intended": 2.06,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -56.8,
+       "d_intended": 1.98,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -56.7,
+       "d_intended": 2.02,
+       "d_bare": null
+      }
+     ],
+     "level_dbfs": -56.8,
+     "d_intended": 2.02,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 5,
+     "want": "CANVAS 2",
+     "go": 0,
+     "footer": "CANVAS 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -47.9,
+       "d_intended": 2.96,
+       "d_bare": 2.96
+      },
+      {
+       "level_dbfs": -47.9,
+       "d_intended": 2.63,
+       "d_bare": 2.63
+      },
+      {
+       "level_dbfs": -48.1,
+       "d_intended": 3.03,
+       "d_bare": 3.03
+      }
+     ],
+     "level_dbfs": -47.9,
+     "d_intended": 2.96,
+     "d_bare": 2.96,
+     "d_intended_bare": 0.0,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 6,
+     "want": "EXPANDER S 2",
+     "go": 0,
+     "footer": "EXPANDER S 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -51.8,
+       "d_intended": 2.5,
+       "d_bare": 19.64
+      },
+      {
+       "level_dbfs": -53.2,
+       "d_intended": 3.55,
+       "d_bare": 20.0
+      },
+      {
+       "level_dbfs": -52.7,
+       "d_intended": 3.99,
+       "d_bare": 20.87
+      }
+     ],
+     "level_dbfs": -52.7,
+     "d_intended": 3.55,
+     "d_bare": 20.0,
+     "d_intended_bare": 22.24,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 7,
+     "want": "TREMOR",
+     "go": 0,
+     "footer": "TREMOR KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -52.9,
+       "d_intended": 1.65,
+       "d_bare": 18.27
+      },
+      {
+       "level_dbfs": -52.1,
+       "d_intended": 2.39,
+       "d_bare": 19.38
+      },
+      {
+       "level_dbfs": -55.4,
+       "d_intended": 3.2,
+       "d_bare": 20.12
+      }
+     ],
+     "level_dbfs": -52.9,
+     "d_intended": 2.39,
+     "d_bare": 19.38,
+     "d_intended_bare": 18.06,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 8,
+     "want": "ALGO FOUR 3",
+     "go": 0,
+     "footer": "ALGO FOUR 3 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -55.8,
+       "d_intended": 3.67,
+       "d_bare": 8.27
+      },
+      {
+       "level_dbfs": -55.7,
+       "d_intended": 3.51,
+       "d_bare": 7.07
+      },
+      {
+       "level_dbfs": -55.9,
+       "d_intended": 2.14,
+       "d_bare": 6.3
+      }
+     ],
+     "level_dbfs": -55.8,
+     "d_intended": 3.51,
+     "d_bare": 7.07,
+     "d_intended_bare": 7.37,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    }
+   ]
+  }
+ },
+ "firmware": "1.34.1",
+ "master_q12": 187,
+ "master_db": -20.25,
+ "rig_presets_kept": [
+  "ALGO FOUR",
+  "ALGO FOUR 2",
+  "ALGO FOUR 2",
+  "ALGO FOUR 3",
+  "AR",
+  "AR",
+  "AR",
+  "AZ",
+  "BRASS",
+  "CANVAS 2",
+  "Crechepad",
+  "EXPANDER S 2",
+  "Expander S lazy",
+  "Expander S windy",
+  "GAUZE 2",
+  "GROWL",
+  "HERA 6 2",
+  "HERA 6 2",
+  "HERA 6 3",
+  "HERA 6 3",
+  "HERA 6 T",
+  "HERA 6 T",
+  "Hera 6 padding",
+  "Hera 6 padding",
+  "Hollow Square 2",
+  "INIT 2",
+  "IO 4 2",
+  "Low Pillow 2",
+  "Low Pillow 2",
+  "M",
+  "MATRYOSHKA RIG",
+  "Monolith D R",
+  "Monolith D R 2",
+  "Oracle V G",
+  "Oracle V lopad",
+  "PADDING",
+  "Plunk",
+  "TREMOR",
+  "TREMOR",
+  "Throbpad",
+  "WORKHORSE 2",
+  "WORKHORSE 2 2",
+  "WORKHORSE 2 3",
+  "easel",
+  "gauze",
+  "gauze 2",
+  "gauze 2",
+  "juggle",
+  "padding",
+  "pluck pad 1",
+  "pluck pad 1",
+  "pluck pad 1 2",
+  "pluck pad 2",
+  "pluck pad 3",
+  "stub",
+  "waver",
+  "workhorse"
+ ],
+ "all_pass": true
+}

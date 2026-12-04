@@ -1,0 +1,551 @@
+{
+ "time": "Thu Dec  3 21:08:32 2026",
+ "T_DB": 4.0,
+ "MARGIN_DB": 1.0,
+ "passes": {
+  "A": {
+   "setup": {
+    "cleared": "0 presets of an earlier pass deleted (statuses [])",
+    "slot 4": "HERA 6 2322 B: status 0",
+    "slot 6": "EXPANDER S 2073 B: status 0",
+    "slot 7": "ALGO FOUR 2031 B: status 0",
+    "slot 8": "CANVAS 3620 B: status 0",
+    "slot 11": "IO 4 2703 B: status 0",
+    "slot 22": "GROWL 2703 B: status 0",
+    "presets": "36 v1 PRESET_PUT ok; not sent as v1: []",
+    "entry 1": "HERA 6 ['PADDING']: status 0",
+    "entry 2": "HERA 6 ['HERA 6 T']: status 0",
+    "entry 3": "GROWL []: status 0",
+    "entry 4": "ALGO FOUR ['ALGO FOUR']: status 0",
+    "entry 5": "CANVAS ['juggle']: status 0",
+    "entry 6": "EXPANDER S ['Expander S w']: status 0",
+    "entry 7": "ORACLE V ['Oracle V G']: status 0",
+    "entry 8": "ALGO FOUR ['ALGO FOUR 2']: status 0"
+   },
+   "entries": [
+    {
+     "pos": 1,
+     "want": "PADDING",
+     "go": 0,
+     "footer": "PADDING KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 2.97,
+       "d_bare": 22.84
+      },
+      {
+       "level_dbfs": -54.3,
+       "d_intended": 2.89,
+       "d_bare": 21.79
+      },
+      {
+       "level_dbfs": -54.5,
+       "d_intended": 2.82,
+       "d_bare": 21.86
+      }
+     ],
+     "level_dbfs": -54.3,
+     "d_intended": 2.89,
+     "d_bare": 21.86,
+     "d_intended_bare": 29.26,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 2,
+     "want": "HERA 6 T",
+     "go": 0,
+     "footer": "HERA 6 T KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -54.2,
+       "d_intended": 8.24,
+       "d_bare": 24.46
+      },
+      {
+       "level_dbfs": -55.0,
+       "d_intended": 6.59,
+       "d_bare": 24.07
+      },
+      {
+       "level_dbfs": -55.8,
+       "d_intended": 3.63,
+       "d_bare": 25.4
+      }
+     ],
+     "level_dbfs": -55.0,
+     "d_intended": 6.59,
+     "d_bare": 24.46,
+     "d_intended_bare": 32.28,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 3,
+     "want": null,
+     "go": 0,
+     "footer": "WAVER* KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -35.0,
+       "d_intended": 3.07,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -35.0,
+       "d_intended": 2.93,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -35.0,
+       "d_intended": 2.91,
+       "d_bare": null
+      }
+     ],
+     "level_dbfs": -35.0,
+     "d_intended": 2.93,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 4,
+     "want": "ALGO FOUR",
+     "go": 0,
+     "footer": "ALGO FOUR KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -61.3,
+       "d_intended": 1.64,
+       "d_bare": 7.24
+      },
+      {
+       "level_dbfs": -61.2,
+       "d_intended": 1.6,
+       "d_bare": 6.77
+      },
+      {
+       "level_dbfs": -61.2,
+       "d_intended": 2.11,
+       "d_bare": 7.73
+      }
+     ],
+     "level_dbfs": -61.2,
+     "d_intended": 1.64,
+     "d_bare": 7.24,
+     "d_intended_bare": 7.13,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 5,
+     "want": "juggle",
+     "go": 0,
+     "footer": "JUGGLE KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -48.8,
+       "d_intended": 2.98,
+       "d_bare": 2.98
+      },
+      {
+       "level_dbfs": -48.8,
+       "d_intended": 2.27,
+       "d_bare": 2.27
+      },
+      {
+       "level_dbfs": -48.9,
+       "d_intended": 2.79,
+       "d_bare": 2.79
+      }
+     ],
+     "level_dbfs": -48.8,
+     "d_intended": 2.79,
+     "d_bare": 2.79,
+     "d_intended_bare": 0.0,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 6,
+     "want": "Expander S w",
+     "go": 0,
+     "footer": "EXPANDER S W KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -57.5,
+       "d_intended": 3.2,
+       "d_bare": 20.66
+      },
+      {
+       "level_dbfs": -58.6,
+       "d_intended": 4.24,
+       "d_bare": 20.04
+      },
+      {
+       "level_dbfs": -57.4,
+       "d_intended": 4.46,
+       "d_bare": 20.74
+      }
+     ],
+     "level_dbfs": -57.5,
+     "d_intended": 4.24,
+     "d_bare": 20.66,
+     "d_intended_bare": 26.85,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 7,
+     "want": "Oracle V G",
+     "go": 0,
+     "footer": "ORACLE V G KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -60.6,
+       "d_intended": 1.81,
+       "d_bare": 5.37
+      },
+      {
+       "level_dbfs": -60.3,
+       "d_intended": 1.74,
+       "d_bare": 5.41
+      },
+      {
+       "level_dbfs": -61.4,
+       "d_intended": 1.89,
+       "d_bare": 4.94
+      }
+     ],
+     "level_dbfs": -60.6,
+     "d_intended": 1.81,
+     "d_bare": 5.37,
+     "d_intended_bare": 5.68,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 8,
+     "want": "ALGO FOUR 2",
+     "go": 0,
+     "footer": "ALGO FOUR 2* KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -54.7,
+       "d_intended": 3.48,
+       "d_bare": 7.79
+      },
+      {
+       "level_dbfs": -54.7,
+       "d_intended": 3.62,
+       "d_bare": 8.47
+      },
+      {
+       "level_dbfs": -54.7,
+       "d_intended": 2.15,
+       "d_bare": 7.45
+      }
+     ],
+     "level_dbfs": -54.7,
+     "d_intended": 3.48,
+     "d_bare": 7.79,
+     "d_intended_bare": 6.83,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    }
+   ],
+   "oracle_v_g": true
+  },
+  "B": {
+   "setup": {
+    "cleared": "36 presets of an earlier pass deleted (statuses [0])",
+    "slot 4": "HERA 6 2484 B: status 0",
+    "slot 6": "EXPANDER S 2229 B: status 0",
+    "slot 7": "ALGO FOUR 2188 B: status 0",
+    "slot 8": "CANVAS 3744 B: status 0",
+    "slot 11": "IO 4 2866 B: status 0",
+    "presets": "43 v1 PRESET_PUT ok; not sent as v1: ['AR', 'BRASS', 'HERA 6 2', 'HERA 6 3', 'Hera 6 padding', 'HERA 6 T', 'Hollow Square 2', 'INIT 2', 'Low Pillow 2', 'padding', 'pluck pad 1', 'pluck pad 1 2', 'pluck pad 2', 'pluck pad 3']",
+    "presets v2": "13 of 14 PRESET_PUT2 ok; failed: ['pluck pad 3']",
+    "entry 1": "HERA 6 ['HERA 6 2']: status 0",
+    "entry 2": "HERA 6 ['HERA 6 3']: status 0",
+    "entry 3": "IO 4 ['IO 4 2']: status 0",
+    "entry 4": "ORACLE V []: status 0",
+    "entry 5": "CANVAS ['CANVAS 2']: status 0",
+    "entry 6": "EXPANDER S ['EXPANDER S 2']: status 0",
+    "entry 7": "IO 4 ['TREMOR']: status 0",
+    "entry 8": "ALGO FOUR ['ALGO FOUR 3']: status 0"
+   },
+   "entries": [
+    {
+     "pos": 1,
+     "want": "HERA 6 2",
+     "go": 0,
+     "footer": "HERA 6 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -62.5,
+       "d_intended": 3.12,
+       "d_bare": 19.24
+      },
+      {
+       "level_dbfs": -62.0,
+       "d_intended": 2.94,
+       "d_bare": 19.04
+      },
+      {
+       "level_dbfs": -62.6,
+       "d_intended": 2.82,
+       "d_bare": 18.87
+      }
+     ],
+     "level_dbfs": -62.5,
+     "d_intended": 2.94,
+     "d_bare": 19.04,
+     "d_intended_bare": 28.89,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 2,
+     "want": "HERA 6 3",
+     "go": 0,
+     "footer": "HERA 6 3 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -62.4,
+       "d_intended": 8.27,
+       "d_bare": 22.52
+      },
+      {
+       "level_dbfs": -63.2,
+       "d_intended": 6.52,
+       "d_bare": 21.89
+      },
+      {
+       "level_dbfs": -64.0,
+       "d_intended": 3.64,
+       "d_bare": 22.62
+      }
+     ],
+     "level_dbfs": -63.2,
+     "d_intended": 6.52,
+     "d_bare": 22.52,
+     "d_intended_bare": 31.89,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 3,
+     "want": "IO 4 2",
+     "go": 0,
+     "footer": "IO 4 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 1.26,
+       "d_bare": 9.1
+      },
+      {
+       "level_dbfs": -53.9,
+       "d_intended": 1.76,
+       "d_bare": 10.16
+      },
+      {
+       "level_dbfs": -54.1,
+       "d_intended": 1.64,
+       "d_bare": 9.68
+      }
+     ],
+     "level_dbfs": -53.9,
+     "d_intended": 1.64,
+     "d_bare": 9.68,
+     "d_intended_bare": 10.22,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 4,
+     "want": "",
+     "go": 0,
+     "footer": "INIT KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -57.1,
+       "d_intended": 2.03,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -56.8,
+       "d_intended": 1.93,
+       "d_bare": null
+      },
+      {
+       "level_dbfs": -56.7,
+       "d_intended": 1.93,
+       "d_bare": null
+      }
+     ],
+     "level_dbfs": -56.8,
+     "d_intended": 1.93,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 5,
+     "want": "CANVAS 2",
+     "go": 0,
+     "footer": "CANVAS 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -47.9,
+       "d_intended": 3.14,
+       "d_bare": 3.14
+      },
+      {
+       "level_dbfs": -47.9,
+       "d_intended": 2.57,
+       "d_bare": 2.57
+      },
+      {
+       "level_dbfs": -48.1,
+       "d_intended": 3.03,
+       "d_bare": 3.03
+      }
+     ],
+     "level_dbfs": -47.9,
+     "d_intended": 3.03,
+     "d_bare": 3.03,
+     "d_intended_bare": 0.0,
+     "audio_ok": true,
+     "decided_by": "footer + median d(intended) <= T_DB (intended and bare renders alike)",
+     "pass": true
+    },
+    {
+     "pos": 6,
+     "want": "EXPANDER S 2",
+     "go": 0,
+     "footer": "EXPANDER S 2 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -51.8,
+       "d_intended": 2.53,
+       "d_bare": 19.81
+      },
+      {
+       "level_dbfs": -53.2,
+       "d_intended": 3.66,
+       "d_bare": 20.0
+      },
+      {
+       "level_dbfs": -52.7,
+       "d_intended": 3.8,
+       "d_bare": 21.03
+      }
+     ],
+     "level_dbfs": -52.7,
+     "d_intended": 3.66,
+     "d_bare": 20.0,
+     "d_intended_bare": 22.24,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 7,
+     "want": "TREMOR",
+     "go": 0,
+     "footer": "TREMOR KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -52.6,
+       "d_intended": 1.57,
+       "d_bare": 18.32
+      },
+      {
+       "level_dbfs": -52.0,
+       "d_intended": 2.45,
+       "d_bare": 19.49
+      },
+      {
+       "level_dbfs": -52.7,
+       "d_intended": 1.65,
+       "d_bare": 18.22
+      }
+     ],
+     "level_dbfs": -52.6,
+     "d_intended": 1.65,
+     "d_bare": 18.32,
+     "d_intended_bare": 18.06,
+     "audio_ok": true,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": true
+    },
+    {
+     "pos": 8,
+     "want": "ALGO FOUR 3",
+     "go": 0,
+     "footer": "ALGO FOUR 3 KEYS WIRED 137 = OCT =",
+     "footer_ok": true,
+     "takes": [
+      {
+       "level_dbfs": -55.8,
+       "d_intended": 5.41,
+       "d_bare": 8.53
+      },
+      {
+       "level_dbfs": -55.8,
+       "d_intended": 5.84,
+       "d_bare": 9.17
+      },
+      {
+       "level_dbfs": -55.8,
+       "d_intended": 2.24,
+       "d_bare": 8.28
+      }
+     ],
+     "level_dbfs": -55.8,
+     "d_intended": 5.41,
+     "d_bare": 8.53,
+     "d_intended_bare": 7.37,
+     "audio_ok": false,
+     "decided_by": "footer + median audio (intended vs bare)",
+     "pass": false
+    }
+   ]
+  }
+ },
+ "firmware": "1.34.1",
+ "master_q12": 187,
+ "master_db": -20.25,
+ "rig_presets_kept": [
+  "MATRYOSHKA RIG"
+ ],
+ "all_pass": false
+}
