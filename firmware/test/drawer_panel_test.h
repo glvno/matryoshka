@@ -646,7 +646,7 @@ static void drt_older_rebuild(void)
         nr = pg_dev[d].nrows;
         (void)dp_values(d);
         memcpy(rows, pr_vals, 4u * nr);
-        check("older drawer rebuild: a v2 preset of Hera 6's 1.33 drawer stores", !drt_preset_put(d, "OLD HERA", rows, nr, old, nold, was, n));
+        check("older drawer rebuild: a v2 preset of Hera 6's 1.33 drawer stores", !drt_preset_put(d, "OLD HERA", rows, nr, old, nold, was, n, 0, 0));
         memcpy(want, rows, 4u * nr);
         memcpy(want + nr, fx, 4u * nfx);
         r = fx_preset_index(d, fxd_hash(pg_dev[d].structure, n, was), "OLD HERA");
