@@ -4361,6 +4361,78 @@ async function main() {
         await page.evaluate(([st, nm]) => window.__m1test.dropFm1Preset(st, nm), [hex(OLD), NAME]).catch(() => {});
       }
     },
+    // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
+    // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
+    // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
+    // rows moved over and the dc row off, not the old Drive. Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the
+    // device as it now is, and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
+    async olderDrawerRebuild() {
+      const BASE = 0x24fe2e10, NOW = 'a83a1500', OLD = '5966904f', NAME = 'HERA 6 2', VARIANT = 'ZZ DRAWER';
+      const DRAWER = ['9b7858ac', 'a2d9b7f9', '97d6e60c', '402119ae'];   // (1.33: the 1.26 Drive before its dc row, D-1127)
+      const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+        65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+        5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+        65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+      const hex = (v) => (v >>> 0).toString(16).padStart(8, '0');
+      const live = async (on) => {
+        if ((await T()).live === on) return true;
+        await page.evaluate(() => document.getElementById('dev-sync-btn')?.click());
+        if (on && (await until(async () => (await T()).syncAsk, 1500))) await page.click('#sync-ask button[value="sync"]');
+        return !!(await until(async () => (await T()).live === on && (!on || (await T()).chip === 'synced'), 6000));
+      };
+      const drop = async () => {
+        for (const p of (await page.evaluate(() => window.__m1test.presets()).catch(() => [])).filter((x) => x.name === NAME))
+          await page.evaluate(([s, n]) => window.__m1test.dropFm1Preset(s, n), [p.structure, p.name]).catch(() => {});
+      };
+      await check('older drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      await check('older drawer rebuild: Hera 6\'s factory drawer is today\'s (a83a1500)', (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === NOW);
+      try {
+        await drop();
+        await page.evaluate(async ([st, nm, q, drawer]) => {
+          const { presetPut2Frames } = await import('/src/protocol.ts');
+          const { encodePresetV2 } = await import('/src/preset-v2.ts');
+          for (const f of presetPut2Frames(st, nm, encodePresetV2({ values: q.map((v) => v / 65536), drawer }))) window.__m1out.send(f);
+        }, [hex(BASE), NAME, Q, DRAWER]);
+        const listed = await until(async () => (await page.evaluate(() => window.__m1test.presets()))
+          .find((p) => p.structure === OLD && p.name === NAME && p.n === Q.length), 3000);
+        await check('older drawer rebuild: HERA 6 2 stored as a v2 record of the 1.33 Hera 6 drawer (5966904f, 65 values)', !!listed);
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), VARIANT);
+        await check('older drawer rebuild: a variant of one effect stored', !!r && r.values > 0, JSON.stringify(r));
+        if (!listed || !r) return;
+        await check('older drawer rebuild: Hera 6 opens again', await openSynced('Hera 6'));
+        let at = false;
+        for (let i = 0; i < 6 && !at; i++) {   // (the user presets after the factory ones: the variant sorts last)
+          await emu.turn(ENC.preset, -1);
+          at = await emu.waitText(`PRESET ${VARIANT}`, 1200);
+        }
+        await check('older drawer rebuild: PRESET loads the variant: Hera 6\'s drawer is another chain now', at
+          && !!(await until(async () => (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === r.structure, 5000)));
+        await emu.elapse(600);
+        await emu.turn(ENC.preset, -1);
+        const loaded = await emu.waitText(`PRESET ${NAME}`, 2000);
+        await check('older drawer rebuild: PRESET left loads HERA 6 2', loaded);
+        if (!loaded) return;
+        await check('older drawer rebuild: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.waitText('EFFECT MISSING', 800)) && !(await emu.text('NOT REBUILT')));
+        await emu.snap('older-drawer-rebuild');
+        await emu.elapse(1200);
+        await check('older drawer rebuild: Live off', await live(false));
+        await emu.key(B.env, true);
+        await emu.elapse(150);
+        await emu.tap(B.save);
+        await emu.elapse(150);
+        await emu.key(B.env, false);
+        await check(`older drawer rebuild: ENV held + SAVE stores ${NAME}`, await emu.waitText(`STORED ${NAME}`, 3000));
+        const saved = await until(async () => (await page.evaluate(() => window.__m1test.presets())).find((p) => p.name === NAME && p.structure !== OLD), 3000);
+        await check('older drawer rebuild: the FM-1\'s rebuilt drawer is today\'s Hera 6 drawer (the Drive with its dc row), its value count one more',
+          saved?.structure === NOW && saved.n === Q.length + 1, JSON.stringify(saved));
+      } finally {
+        await drop();
+        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), VARIANT).catch(() => {});
+        await live(true);
+        await openSynced('Hera 6');
+      }
+    },
     // 1.34 (#1550 Q13, D-1691..D-1693; #1551 N7, D-1694): SAVE on a factory slot (8 Lire: its engine is on Init). K1 turned
     // on the FM-1: the footer's preset name gains the asterisk; SAVE says SAVED: <PRESET>, the slot's bytes stay as they
     // were and the FM-1's store holds the user preset of that name; SAVE again: NOTHING TO SAVE. The bank round and back
