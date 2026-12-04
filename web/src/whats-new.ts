@@ -11,6 +11,10 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.34.1': [
+    'Fixed: palette entries whose FX drawer preset you saved before 1.34 played the bare factory patch. The FM-1 plays those presets again, and Update palette finds and repairs them under their own names.',
+    'Turning your own sound into a factory patch with presets no longer drops its Output level, its Harmonizer or any other setting. A sound that would lose one keeps its own slot.',
+  ],
   '1.34': [
     'Speak: a new module that says what you type, with the klatt voice on the Voices shelf. A patch with a Speak needs firmware 1.34 on the FM-1; every other patch still syncs with 1.33.',
     'Presets glide into place instead of clicking, on the FM-1 and in the editor (under Live too), and a preset on the FM-1 can hold up to 351 values with its pattern.',
