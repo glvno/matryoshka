@@ -5694,9 +5694,13 @@ async function main() {
       const listed = (await page.evaluate(() => window.__m1test.presets())).filter((p) => p.name === 'KIT DUSTY');
       await check('older drawer: the FM-1 holds KIT DUSTY as a v1 record under the 1.33 hash', listed.length === 1 && listed[0].structure === made.from && !listed[0].flags, JSON.stringify(listed));
       await page.evaluate(() => document.getElementById('dev-btn').click());   // (Reconnect: the palette read again)
-      await until(async () => (await T()).palette?.chips[1]?.name === '808 KIT', 15000);
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[1]?.name === '808 KIT' && p.chips[1].fromFm1; }, 15000);
+      const banner = (await until(async () => { const b = (await T()).olderPresets?.banner ?? ''; return /made on older versions/.test(b) ? b : null; }, 15000)) ?? '';
+      await check('older drawer: on connect the banner counts it among the presets made on older versions', /made on older versions/.test(banner), banner);
       await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
-      const rows = await until(() => page.evaluate(() => [...document.querySelectorAll('form.consolidate .consolidate-step')].map((r) => r.textContent)), 60000);
+      // (the confirmation comes after Update palette has read the slots and presets: an empty list is no answer yet)
+      const rows = await until(() => page.evaluate(() => { const r = [...document.querySelectorAll('form.consolidate .consolidate-step')].map((x) => x.textContent); return r.length ? r : null; }), 60000);
       const row = rows?.find((r) => r.startsWith('2 · 808 KIT'));
       await check('older drawer: Update palette lists palette 2: KIT DUSTY from the 1.33 FX drawer, translated and sent', !!row && row.includes('preset KIT DUSTY from the 1.33 FX drawer'), JSON.stringify(rows));
       await shot('older-drawer-confirm');
