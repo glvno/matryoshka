@@ -14,13 +14,16 @@
 // whose preset entries keep the high bits of their values' count in byte 14 (spare, 0, before): a factory preset holds up
 // to PRESET_VALUES; 1.30 .. 1.33 read layout 4 alone and keep v1.33.0's v28 image. A layout 5 image may end with the
 // boot logo (1.35: tools/gen_splash.py's web/scripts/splash-logo.bin, after the 16 zero bytes; header bytes 60..61 its
-// length, 0 none), which firmware before 1.35 never reads (firmware/src/factory.c fc_logo, splash.c).
+// length, 0 none), which firmware before 1.35 never reads (firmware/src/factory.c fc_logo, splash.c). Layout 6 (1.36,
+// D-1703) is layout 5 whose patches are coded with factory-coder.ts (firmware/src/mc_unpack.h) instead of LZ; 1.34 and
+// 1.35 read layout 5 alone, refuse a layout 6 region as newer and keep v1.35.0's v30 image. The built-in effects stay LZ.
 import { lzPack, lzUnpack } from './factory-lz';
+import { mcCheckInPlace, mcPack } from './factory-coder';
 
 export const REGION_SIZE = 18 * 0x1000;
 export const HEADER = 64;
 export const MAGIC = 0x3143464d;            // "MFC1"
-export const LAYOUT = 5;
+export const LAYOUT = 6;
 export const PRESET_VALUES = 351;           // a factory preset's values at most (factory.c FC_VALUES, presetstore.c PS_MAXV)
 export const TIER_SET = 0xffffff;           // the factory set of a bank written from the firmware tier alone (factory.c FC_TIER_SET)
 export const UNPACK_CAP = 3840;             // the buffer the FM-1 unpacks a patch into in place (proto.c M1_PATCH_MAX)
@@ -126,26 +129,6 @@ export function looksLikeRecord(r: ArrayLike<number>): boolean {
   }
   const crc = r[0] | r[1] << 8;
   return (r[6] | r[7] << 8) === 0x5441 && crc !== 0 && crc === c;
-}
-
-/** lz_unpack.h run in place: the packed bytes at the end of a buffer of `cap` bytes, unpacked from its start. Throws when
- *  a write would reach a packed byte not read yet */
-export function checkInPlace(z: Uint8Array, cap: number): void {
-  const base = cap - z.length;
-  let i = 0, o = 0;
-  const put = (): void => { if (i < z.length && o >= base + i) throw new Error(`unpacking in place overruns at ${o}`); o++; };
-  const more = (len: number): number => { for (let d = 255; d === 255; len += d) d = z[i++]; return len; };
-  while (i < z.length) {
-    const t = z[i++];
-    let len = t >> 4;
-    if (len === 15) len = more(len);
-    for (; len; len--) { i++; put(); }
-    if (i === z.length) break;
-    i += 2;
-    len = (t & 15) + 4;
-    if (len === 19) len = more(len);
-    for (; len; len--) put();
-  }
 }
 
 class Writer {
@@ -255,9 +238,8 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   w.raw(new Array(pad).fill(0));
   let format = input.minFormat ?? 0;
   input.patches.forEach((p, i) => {
-    const z = lzPack(p.binary);
-    if (lzUnpack(z, UNPACK_CAP).length !== p.binary.length) throw new Error(`${p.name}: packing does not round-trip`);
-    checkInPlace(z, UNPACK_CAP);
+    const z = mcPack(p.binary);
+    mcCheckInPlace(z, p.binary, UNPACK_CAP);
     // (the region's format is its newest patch's, or minFormat when higher, and firmware older than it refuses the whole
     // region, factory.c FC_NEWER: each binary keeps its lowest format, D-281, so the patches alone keep the set at 66)
     format = Math.max(format, p.binary[1]);

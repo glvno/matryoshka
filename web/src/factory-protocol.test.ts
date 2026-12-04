@@ -48,7 +48,7 @@ describe('the factory region image and the firmware tier', () => {
   it('the region image fits the region, its header and CRC-32 check, no sector looks like an update record', () => {
     const h = readHeader(image)!;
     expect(h.layout).toBe(LAYOUT);
-    expect(LAYOUT).toBe(5);   // (layout 4 whose presets keep their count's high bits in entry byte 14: up to 351 values, D-1682; 4: no demo sets, #1202 G8; 3: kit cards that hold DRUMS, #1202 K2)
+    expect(LAYOUT).toBe(6);   // (layout 5 whose patches are coded with factory-coder.ts, D-1703; 5: presets keep their count's high bits in entry byte 14, up to 351 values, D-1682; 4: no demo sets, #1202 G8; 3: kit cards that hold DRUMS, #1202 K2)
     expect(h.kind).toBe(KIND_REGION);
     expect(image.length).toBeLessThanOrEqual(REGION_SIZE);
     expect(h.len + 64).toBe(image.length);
@@ -61,11 +61,16 @@ describe('the factory region image and the firmware tier', () => {
     expect(crc32(tier.subarray(64))).toBe(t.crc);
     expect([t.layout, t.set, t.version]).toEqual([r.layout, r.set, r.version]);
   });
-  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, 1.33 (layout 4, format 73) the frozen v28 image, today\'s firmware (layout 5) today\'s (D-1020, D-1246, D-1682, #1202 K2, G8)', () => {
+  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, 1.33 (layout 4, format 73) the frozen v28 image, 1.34–1.35 (layout 5) the frozen v30 image, today\'s firmware (layout 6) today\'s (D-1020, D-1246, D-1682, D-1703, #1202 K2, G8)', () => {
     const sets = (JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] }).sets;
     const offered = (reads: number, plays = 73): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
-    expect(offered(5)?.file).toBe('matryoshka-factory.bin');
+    expect(offered(6)?.file).toBe('matryoshka-factory.bin');
+    // today's patches are coded for layout 6 (D-1703): 1.34.x and 1.35.0 (layout 5) keep v30 c8ed42, v1.35.0's image byte
+    // for byte (D-1020)
+    expect(offered(5)?.file).toBe('factory/matryoshka-factory-v30-c8ed42.bin');
+    const v30 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v30-c8ed42.bin', import.meta.url));
+    expect(createHash('sha256').update(v30).digest('hex')).toBe('3132193f255c925995ebb25644eb2d398ff7011a27b151993b0c4791814291aa');
     expect(readHeader(image)!.format).toBe(73);
     // today's Cassia 1 presets hold DUCK, 187 values (D-1682; the Drive's dc row, #1513): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
     // image byte for byte (D-1020)
