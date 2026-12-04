@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Firmware 1.36: the factory patches are stored about a quarter smaller, which frees 3.4 KB of firmware space and 6.5 KB of the factory region** ([D-1703](docs/ledger/patch-format.md#D-1703)). Every factory patch plays exactly as before, and loading a factory slot is as quick as on 1.35. Firmware 1.34 and 1.35 cannot read the new factory sounds, so the editor keeps offering them factory sounds version 30.
+
 ## 1.35.0 — 2026-12-04
 
 - **Firmware 1.35: loading an FX drawer preset on the FM-1 swaps the drawer's effects to the preset's, keeping every setting, and the FM-1 keeps effect definitions of its own** ([D-1197](docs/ledger/releases.md#D-1197)). Factory sounds version 30 bring the Library's effects and the boot logo with them, and every patch keeps its format. Firmware 1.34 installs and plays version 30 too.
