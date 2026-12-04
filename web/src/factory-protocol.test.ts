@@ -147,11 +147,16 @@ describe('the factory region image and the firmware tier', () => {
       expect([rec.length, rv.getUint32(0, true), rv.getUint32(4, true)]).toEqual([h.getUint16(e + 10, true), 0x31444645, h.getUint32(e, true)]);
     }
   });
-  it('refuses content over the region', () => {
+  it('refuses content over the region, and a patch the FM-1 could not decode in place', () => {
     let x = 0x2545f491;
     const noise = (): number => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return x & 0xff; };
-    const big = Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, binary: Uint8Array.from({ length: 3800 }, noise), slot: i }));
-    expect(() => buildRegion({ kind: KIND_REGION, set: 1, version: 1, patches: big, presets: [], patterns: [], released: [], copies: [] })).toThrow();
+    const region = (patches: { name: string; binary: Uint8Array; slot: number }[]): Uint8Array =>
+      buildRegion({ kind: KIND_REGION, set: 1, version: 1, patches, presets: [], patterns: [], released: [], copies: [] });
+    // (6 bits of noise a byte: each patch codes to about 2,900 bytes, 40 of them over the region)
+    const big = Array.from({ length: 40 }, (_, i) => ({ name: `P${i}`, binary: Uint8Array.from({ length: 3800 }, () => noise() & 0x3f), slot: i }));
+    expect(() => region(big)).toThrow(/the region 73728/);
+    // (8 bits of noise: the coded bytes outgrow the FM-1's buffer)
+    expect(() => region([{ name: 'NOISE', binary: Uint8Array.from({ length: 3800 }, noise), slot: 0 }])).toThrow(/over 3840/);
   });
   it('one structure has at most the factory presets the firmware lists (factory.c FC_STRUCT_PRESETS, pages_ui.c pr_list)', () => {
     const c = readFileSync(new URL('../../firmware/src/factory.c', import.meta.url), 'utf8');
