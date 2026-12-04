@@ -4297,7 +4297,8 @@ async function main() {
         await emu.key(B.home, false);
         const shown = await emu.waitText(NAME, 4000);
         await emu.snap('older-drawer-preset');
-        await check('older drawer preset: palette 8 plays HERA 6 2, not the bare patch (the footer names it)', shown, (await emu.texts()).join(' | '));
+        await check('older drawer preset: palette 8 plays HERA 6 2, not the bare patch (the footer names it)', shown,
+          DEVICE ? (await emu.texts()).join(' | ') : 'the emulator\'s LCD: older-drawer-preset.png');
       } finally {
         await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
         await page.evaluate(([st, nm]) => window.__m1test.dropFm1Preset(st, nm), [hex(OLD), NAME]).catch(() => {});
