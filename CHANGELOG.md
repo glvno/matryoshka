@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.34.1
+
+- **Fixed: on firmware 1.34.0, FX drawer presets you saved on 1.33 or earlier did not load, and palette entries that named them played the bare factory patch** ([D-1684](docs/ledger/patches-and-presets.md#D-1684)). Installing 1.34.0 gave each factory instrument's FX drawer Drive its dc row, and 1.33.0 had added Duck to the factory drawers. A drawer preset belongs to its exact drawer, so the FM-1 no longer listed those presets, and a palette entry or a factory slot that named one played the instrument with every effect off. Firmware 1.34.1 lists and loads them as presets of today's drawer: the Drive's dc row comes in off, and a preset from 1.32 or earlier gets Duck, off, as the editor already showed them. Palette entries that name them play them again, with no change to the palette.
+
 ## 1.34.0 — 2026-12-03
 
 - **Firmware 1.34.0: the FM-1 talks, presets glide and hold up to 351 values with their pattern, SAVE on the FM-1 keeps presets, a palette entry keeps its tempo** ([D-1194](docs/ledger/releases.md#D-1194)). This editor still syncs with firmware 1.33: only a patch with a Speak needs 1.34, and only such a patch is saved in the new patch format 74 ([D-1700](docs/ledger/patch-format.md#D-1700)); every other patch keeps its format byte for byte. Once the FM-1 runs 1.34.0 the editor offers factory sounds version 29: Cassia 1 gets Duck and every drawer Drive its dc row, both off, so the factory patches sound as before. An FM-1 on 1.33 keeps version 28.
