@@ -11,6 +11,10 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.35.1': [
+    'Update FX drawer: a sound saved on 1.32 or 1.33 keeps the FX drawer its instrument had then. Open it and the status line offers Update FX drawer, which adds Duck and the Drive\'s dc row, both off, and keeps every other setting. Library › Your patches does all your patches at once.',
+    'The update needs firmware 1.34.1 or later on your FM-1, so that presets saved with the older drawer keep playing. With older firmware the editor asks you to update the FM-1 first.',
+  ],
   '1.35': [
     'On the FM-1, turning PRESET to an FX drawer preset with other effects now swaps the drawer to those effects. While the sequencer plays, the swap fades out and back in on the bar line.',
     'A drawer preset keeps every setting of its effects, and a swap never drops one: an effect that stays keeps its settings, one that comes in takes the preset\'s.',
