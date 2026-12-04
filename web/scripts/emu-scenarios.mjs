@@ -4364,8 +4364,9 @@ async function main() {
     // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
     // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
     // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
-    // rows moved over and the dc row off, not the old Drive. Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the
-    // device as it now is, and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
+    // rows moved over and the dc row off, not the old Drive, and the editor's copy follows it the same way (DRAWER_NOW:
+    // older-drawer.ts rebuiltRecord). Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the device as it now is,
+    // and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
     async olderDrawerRebuild() {
       const BASE = 0x24fe2e10, NOW = 'a83a1500', OLD = '5966904f', NAME = 'HERA 6 2', VARIANT = 'ZZ DRAWER';
       const DRAWER = ['9b7858ac', 'a2d9b7f9', '97d6e60c', '402119ae'];   // (1.33: the 1.26 Drive before its dc row, D-1127)
@@ -4414,6 +4415,9 @@ async function main() {
         await check('older drawer rebuild: PRESET left loads HERA 6 2', loaded);
         if (!loaded) return;
         await check('older drawer rebuild: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.waitText('EFFECT MISSING', 800)) && !(await emu.text('NOT REBUILT')));
+        const follow = await until(async () => { const x = await page.evaluate(() => window.__m1test.drawerNow('Hera 6')); return x?.structure === NOW ? x : null; }, 5000);
+        await check('older drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer is today\'s too (the Drive with its dc row)', !!follow,
+          JSON.stringify(await page.evaluate(() => window.__m1test.drawerNow('Hera 6'))));
         await emu.snap('older-drawer-rebuild');
         await emu.elapse(1200);
         await check('older drawer rebuild: Live off', await live(false));
