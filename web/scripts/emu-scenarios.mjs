@@ -5342,6 +5342,10 @@ async function main() {
       };
       await check('fx drawer update: Init opens, synced', await openSynced('Init'));
       await check('fx drawer update: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      if ((await pal()).chips.every((c) => c.state !== 'empty')) {   // (a full palette, as the scenarios before leave it: position 8 freed)
+        await page.evaluate(() => document.querySelector('#snap-column .pal-chip[data-pos="7"] .pal-x')?.click());
+        await until(async () => (await pal()).chips[7]?.state === 'empty', 4000);
+      }
       const slot = (await page.evaluate(() => window.__m1test.slots())).findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
       if (slot < 0 || pos < 0) return skip('fx drawer update: a 1.32 slot updated, its palette entry still plays its preset', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
       // (the 1.32 Hera 6: today's factory one without DUCK and its Drive's dc row; its preset: its values, the first card row
