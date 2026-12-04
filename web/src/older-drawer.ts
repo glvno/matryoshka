@@ -67,8 +67,14 @@ export function olderDrawers(base: string, effects: readonly DrawerEffect[]): Ol
  */
 export function drawerRecordUpdate(key: string, values: readonly number[], base: string, effects: readonly DrawerEffect[]): number[] | null {
   const form = olderDrawers(base, effects).find((f) => f.key === key);
+  return form ? formUpdate(form, values, base, effects) : null;
+}
+
+/** record `values` of older form `form` translated for the drawer of `base` holding `effects` today (drawerRecordUpdate);
+ *  null when the values are not a record of that form */
+function formUpdate(form: OlderDrawer, values: readonly number[], base: string, effects: readonly DrawerEffect[]): number[] | null {
   const info = drawerPresetInfo({ values });
-  if (!form || !info || info.baseStructure !== base || info.count !== form.effects.length) return null;
+  if (!info || info.baseStructure !== base || info.count !== form.effects.length) return null;
   const n = values.length, own = n - 4 - form.effects.reduce((k, e) => k + 1 + e.rows, 0);
   if (own < 0) return null;
   const out = values.slice(0, own), forms = dcForms();
@@ -130,7 +136,8 @@ export function rebuiltRecord(p: Patch, a: AssemblyInst, r: Preset): Preset {
     const f = forms.find((x) => defStructure(x.before) === e.structure);
     return f ? { name: e.name, structure: defStructure(f.def), rows: f.def.params.length, def: f.def } : e;
   });
-  if (today.every((e, i) => e.structure === effects[i].structure)) return r;
-  const values = drawerRecordUpdate(r.structure, r.values, scope.base, today);
+  const dc = today.flatMap((e, i) => (e.structure !== effects[i].structure ? [i] : []));
+  if (!dc.length) return r;
+  const values = formUpdate({ key: r.structure, effects, dc, duck: false }, r.values, scope.base, today);
   return values ? { structure: drawerPresetStructure(scope.base, today.map((e) => e.structure)), name: r.name, values, fx: today.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) } : r;
 }
