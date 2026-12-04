@@ -124,8 +124,10 @@ describe('a drawer preset of another chain loaded by the FM-1 and by the editor,
         for (const pr of factory.slice(0, 2)) {
           const n = drawerPresetInfo(pr)!.count, all = [...Array(n).keys()];
           // its first k effects, every one but the first (Duck last, D-1244), every one in the reverse order; all of them
-          // onto the drawer without its first, its last, every other one (the rebuild adds those)
-          const cases = [...all.slice(1).map((k) => all.slice(0, k)), all.slice(1), [...all].reverse()].map((which) => ({ which, gone: [] as number[] }))
+          // onto the drawer without its first, its last, every other one (the rebuild adds those). Not every one but the
+          // last: that is the drawer's 1.26.3 to 1.32 form (no DUCK last), which the FM-1 loads onto today's drawer
+          // without a rebuild (D-1684)
+          const cases = [...all.slice(1, n - 1).map((k) => all.slice(0, k)), all.slice(1), [...all].reverse()].map((which) => ({ which, gone: [] as number[] }))
             .concat([[0], [n - 1], all.filter((i) => i % 2)].map((gone) => ({ which: all, gone })));
           for (const { which, gone } of cases) {
             const before = make(), tag = `${pr.name} / ${which.join('')}${gone.length ? ` onto a drawer without ${gone.join('')}` : ''}`;
