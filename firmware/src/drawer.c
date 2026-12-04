@@ -1110,6 +1110,7 @@ static int drw_preset(uint32_t d, const char *nm, int n)
         return -1;
     for (k = 0; k < ns; k++)
         st[k] = (uint32_t)sec[1u + k];
+    n = dp_drawer_older(d, st, ns, n);                  /* (a 1.33 Drive / Overdrive as today's first, D-1684) */
     src = pages_src(&slen);
     buf = src ? drw_buf(&cap) : 0;
     rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss) : DRW_SHAPE;
