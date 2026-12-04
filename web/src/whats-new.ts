@@ -11,6 +11,10 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.35.2': [
+    'Update FX drawer on a sound opened from the FM-1 now writes its slot on the FM-1 in the same click, and Undo puts the old slot back. Library › Patches can update every slot with an older drawer at once.',
+    'Update palette no longer fails with "no answer from the FM-1" when one reply of the preset or pattern list is lost: the editor asks again.',
+  ],
   '1.35.1': [
     'Update FX drawer: a sound saved on 1.32 or 1.33 keeps the FX drawer its instrument had then. Open it and the status line offers Update FX drawer, which adds Duck and the Drive\'s dc row, both off, and keeps every other setting. Library › Your patches does all your patches at once.',
     'The update needs firmware 1.34.1 or later on your FM-1, so that presets saved with the older drawer keep playing. With older firmware the editor asks you to update the FM-1 first.',
