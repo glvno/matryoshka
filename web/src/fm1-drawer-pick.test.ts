@@ -3,23 +3,29 @@
 // run here as the FM-1's UI in WebAssembly: pages_ui.c m1_preset_load, drawer.c's rebuild) instead of taking the whole
 // patch, so the patch it then plays must be the editor's own load of that preset, module for module: the editor's live
 // edits after it address its modules by index. Every factory instrument with a drawer, each variant of its first two
-// factory drawer presets that keeps the first k of their effects (as the emulator scenarios make one), is picked;
-// preset-live.ts drawerPickPlan must send each one, and the FM-1's patch after it must read as the editor's binary does.
+// factory drawer presets that keeps the first k of their effects (as the emulator scenarios make one), every one but the
+// first, all in reverse, and all of them onto a drawer that lacks some, is picked; preset-live.ts drawerPickPlan must send
+// each one, and the FM-1's patch after it must read as the editor's binary does. Every setting survives (D-1236, D-1237):
+// each drawer effect's parameters outside its rows are moved first, an effect that stays keeps every one of them, one the
+// rebuild adds takes the preset's SETTINGS (moved otherwise), on both sides.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { deviceModules, tiedTo, type AssemblyInst } from './assembly';
 import { parseBinary, type BinPatch } from './bin-parse';
 import { applyPreset, presetsOf, type Preset } from './device-presets';
 import './factory-presets';
 import { Fm1Ui } from './fm1-ui';
-import { drawerScope, resolveEffects } from './fx-preset';
+import { removeEffect } from './fx-drawer';
+import { drawerScope, effectSettings, resolveEffects } from './fx-preset';
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
-import type { Patch } from './patch';
+import { DEFS } from './modules';
+import { topOf, type Patch } from './patch';
 import { binaryPage, encodePatch } from './patchbin';
-import { encodePresetV2 } from './preset-v2';
+import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
-import { drawerPresetStructure } from './structure';
+import { drawerPresetStructure, rowOrder } from './structure';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -33,26 +39,63 @@ beforeAll(() => {
   bytes = new Uint8Array(readFileSync(WASM));
 }, 120_000);
 
+/** effect e's parameters its rows set (each row and what it also sets), as `module/param` */
+const rowSet = (p: Patch, e: AssemblyInst): Set<string> => new Set(rowOrder(p, e).flatMap((r) => tiedTo(p, r.module, r.param)).map((t) => `${t.module}/${t.param}`));
+
+/** every parameter outside its rows of each effect in instrument `asm`'s drawer moved to `at` of its range (Q16 exact; a
+ *  parameter the patch sets only as it loads, a Delay's length, stays) */
+function moveSettings(p: Patch, asm: number, at: number): void {
+  for (const e of drawerScope(p, p.assemblies!.find((x) => x.id === asm)!)!.effects) {
+    const rows = rowSet(p, e);
+    for (const id of deviceModules(p, e)) {
+      const m = p.modules.find((x) => x.id === id)!;
+      for (const pd of DEFS[m.type].params)
+        if (!rows.has(`${id}/${pd.name}`) && !pd.fixed && topOf(pd) > pd.min) m.params[pd.name] = Math.round((pd.min + (topOf(pd) - pd.min) * at) * 65536) / 65536;
+    }
+  }
+}
+
 /** the user preset `as` made of factory drawer preset `pr` of instrument `asm` in `p` with its effects at `which`, in that
- *  order (its first k: main.ts __m1test.drawerPresetOnFm1's variant), its DRAWER section's structures; null: `which`
- *  names an effect it has not got */
-function variant(p: Patch, asm: number, pr: Preset, which: readonly number[], as: string): { preset: Preset; drawer: string[] } | null {
+ *  order (its first k: main.ts __m1test.drawerPresetOnFm1's variant), its DRAWER section's structures, and each effect's
+ *  SETTINGS block from `from` (that instrument's drawer, its settings moved: the factory chain, effect for effect); null:
+ *  `which` names an effect it has not got */
+function variant(p: Patch, asm: number, pr: Preset, which: readonly number[], as: string, from: Patch): { preset: Preset; drawer: string[] } | null {
   const a = p.assemblies!.find((x) => x.id === asm)!;
-  const scope = drawerScope(p, a);
+  const scope = drawerScope(p, a), own = drawerScope(from, from.assemblies!.find((x) => x.id === asm)!)!;
   const effects = scope && drawerPresetInfo(pr) ? resolveEffects(p, a, pr, scope) : null;
   if (!scope || !effects || typeof effects === 'string' || which.some((i) => i >= effects.length)) return null;
   const split = splitDrawerValues(pr.values, pr.values.length - 4 - effects.reduce((n, e) => n + 1 + e.rows, 0), effects.map((e) => e.rows));
   if (!split) return null;
   const kept = which.map((i) => effects[i]), drawer = kept.map((e) => e.structure);
   const values = drawerPresetValues(scope.base, split.rows, which.map((i) => split.effects[i]));
-  return { preset: { structure: drawerPresetStructure(scope.base, drawer), name: as, values, fx: kept.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) }, drawer };
+  const settings = which.map((i) => (own.effectStructures[i] === effects[i].structure ? effectSettings(from, own.effects[i]) : null));
+  return { preset: { structure: drawerPresetStructure(scope.base, drawer), name: as, values, fx: kept.map((e) => ({ name: e.name, structure: e.structure, def: e.def })), settings }, drawer };
+}
+
+/** where the editor's loaded patch `ed` lets a setting go (null: nowhere): each effect of instrument `asm`'s drawer that
+ *  stayed (its id `before`'s) has every parameter outside its rows as before, each it added (preset effect k) has its
+ *  SETTINGS block's (the bypass bits: differs, against the FM-1's) */
+function lost(before: Patch, ed: Patch, asm: number, settings: readonly (EffectSettings | null)[]): string | null {
+  const q = (v: number): number => Math.round(v * 65536);
+  const scope = drawerScope(ed, ed.assemblies!.find((x) => x.id === asm)!)!;
+  for (const [k, e] of scope.effects.entries()) {
+    const was = before.assemblies!.find((x) => x.id === e.id);
+    const want = was ? effectSettings(before, was) : settings[k];
+    if (!want) return `${e.label}: no SETTINGS block`;
+    const rows = rowSet(ed, e), now = effectSettings(ed, e), ids = deviceModules(ed, e);
+    for (const [i, m] of now.entries())
+      for (const [j, v] of m.values.entries()) {
+        const pd = DEFS[ed.modules.find((x) => x.id === ids[i])!.type].params[j];
+        if (!rows.has(`${ids[i]}/${pd.name}`) && q(v) !== q(want[i].values[j])) return `${e.label}${was ? ' (kept)' : ' (added)'}: ${pd.name} ${v}, was ${want[i].values[j]}`;
+      }
+  }
+  return null;
 }
 
 /** where the FM-1's rebuilt binary `a` reads otherwise than the editor's `b` (null: nowhere). Not compared: the format
  *  byte (the FM-1 keeps the format of the patch it rebuilt, the editor writes the lowest that holds it, D-1041), the
- *  parameters a later format appends to a record (at their defaults), the cables' order (the FM-1 writes the rebuilt
- *  patch's cables ungrouped, drawer.c) and the drawer's effects' device names (the FM-1 names each as its definition does:
- *  a Duck is the built-in Compressor) */
+ *  parameters a later format appends to a record (at their defaults) and the cables' order (the FM-1 writes the rebuilt
+ *  patch's cables ungrouped, drawer.c) */
 function differs(a: BinPatch, b: BinPatch): string | null {
   const text = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v instanceof Map ? [...v] : v));
   if (a.modules.length !== b.modules.length) return `${a.modules.length} modules, the editor's ${b.modules.length}`;
@@ -62,9 +105,6 @@ function differs(a: BinPatch, b: BinPatch): string | null {
       return `module ${i}: ${text(a.modules[i])}, the editor's ${text(b.modules[i])}`;
   }
   if (text(a.cables.map(text).sort()) !== text(b.cables.map(text).sort())) return 'the cables';
-  const effects = new Set(b.rack?.effects.map((e) => e.device));
-  const unnamed = (x: BinPatch): BinPatch => ({ ...x, devices: x.devices.map((d, i) => (effects.has(i) ? { ...d, name: '' } : d)) });
-  [a, b] = [unnamed(a), unnamed(b)];
   for (const k of Object.keys(b) as (keyof BinPatch)[]) {
     if (['version', 'modules', 'cables', 'cableForm'].includes(k) || text(a[k]) === text(b[k])) continue;
     const x = a[k], y = b[k], at = Array.isArray(x) && Array.isArray(y) ? x.findIndex((e, i) => text(e) !== text(y[i])) : -1;
@@ -73,21 +113,29 @@ function differs(a: BinPatch, b: BinPatch): string | null {
   return null;
 }
 
-describe('a drawer preset of another chain loaded by the FM-1 itself (D-1698)', () => {
+describe('a drawer preset of another chain loaded by the FM-1 itself (D-1698), every setting kept (D-1236, D-1237)', () => {
   for (const [patchName, make] of Object.entries(PRESETS)) {
     const probe = make();
     const drawered = (probe.assemblies ?? []).filter((a) => drawerScope(probe, a)?.effects.length);
     for (const inst of drawered) {
-      it(`${patchName}: ${inst.label}: each variant's pick goes as PRESET_LOAD and leaves the FM-1 the editor's patch`, async () => {
+      it(`${patchName}: ${inst.label}: each variant's pick goes as PRESET_LOAD and leaves the FM-1 the editor's patch, every setting kept`, async () => {
         const factory = presetsOf(probe, inst).filter((x) => x.factory && (drawerPresetInfo(x)?.count ?? 0) >= 2);
         const diffs: string[] = [];
-        let picked = 0;
+        let picked = 0, added = 0;
+        const from = make();
+        moveSettings(from, inst.id, 0.61);
         for (const pr of factory.slice(0, 2)) {
           const n = drawerPresetInfo(pr)!.count, all = [...Array(n).keys()];
-          // its first k effects, every one but the first (Duck last, D-1244), every one in the reverse order
-          for (const which of [...all.slice(1).map((k) => all.slice(0, k)), all.slice(1), [...all].reverse()]) {
-            const before = make(), tag = `${pr.name} / ${which.join('')}`;
-            const v = variant(before, inst.id, pr, which, `ZZ ${which.join('')}`);   // (12 characters at most: the binary's own)
+          // its first k effects, every one but the first (Duck last, D-1244), every one in the reverse order; all of them
+          // onto the drawer without its first, its last, every other one (the rebuild adds those)
+          const cases = [...all.slice(1).map((k) => all.slice(0, k)), all.slice(1), [...all].reverse()].map((which) => ({ which, gone: [] as number[] }))
+            .concat([[0], [n - 1], all.filter((i) => i % 2)].map((gone) => ({ which: all, gone })));
+          for (const { which, gone } of cases) {
+            const before = make(), tag = `${pr.name} / ${which.join('')}${gone.length ? ` onto a drawer without ${gone.join('')}` : ''}`;
+            moveSettings(before, inst.id, 0.37);
+            const fx = drawerScope(before, before.assemblies!.find((x) => x.id === inst.id)!)!.effects;
+            for (const i of gone) if (fx[i]) removeEffect(before, fx[i].id);
+            const v = variant(before, inst.id, pr, which, `ZZ ${which.join('')}`, from);   // (12 characters at most: the binary's own)
             if (!v) continue;
             const ed = structuredClone(before);
             const a = ed.assemblies!.find((x) => x.id === inst.id)!;
@@ -96,16 +144,18 @@ describe('a drawer preset of another chain loaded by the FM-1 itself (D-1698)', 
             if (!plan) { diffs.push(`${tag}: not planned as a drawer pick`); continue; }
             const ui = await Fm1Ui.create(bytes);
             expect(ui.load(encodePatch(before), patchName.toUpperCase())).toBe(0);
-            const r = ui.presetLoad(binaryPage(before, `a${inst.id}`, 0)![0], plan.key, plan.name, encodePresetV2({ values: v.preset.values, drawer: v.drawer }))!;
+            const r = ui.presetLoad(binaryPage(before, `a${inst.id}`, 0)![0], plan.key, plan.name, encodePresetV2({ values: v.preset.values, drawer: v.drawer, settings: v.preset.settings }))!;
             const want = parseBinary(encodePatch(ed))!, got = parseBinary(r.bin);
             picked++;
-            const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want) : 'the FM-1\'s binary does not read';
+            added += drawerScope(ed, a)!.effects.filter((e) => !before.assemblies!.some((x) => x.id === e.id)).length;
+            const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want) ?? lost(before, ed, inst.id, v.preset.settings!) : 'the FM-1\'s binary does not read';
             if (why) diffs.push(`${tag}: ${why}`);
           }
         }
         expect(diffs).toEqual([]);
         if (factory.length) expect(picked).toBeGreaterThan(0);
-      }, 120_000);
+        if (factory.length) expect(added).toBeGreaterThan(0);
+      }, 240_000);
     }
   }
 });
