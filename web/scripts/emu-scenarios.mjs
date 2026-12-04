@@ -4579,7 +4579,7 @@ async function main() {
         if (!r) return;
         const factory = await drawerNow();
         await check('drawer pick: Hera 6 plays its factory drawer, another chain than the variant\'s', !!factory && factory.structure !== r.structure, JSON.stringify(factory));
-        const start = await T(), had = JSON.parse(await patchJson()).assemblies.filter((a) => a.chain).map((a) => a.id);
+        const start = await T();
         await page.evaluate(() => window.__sent.splice(0));
         let h = null, span = 0, s = start;
         await emu.key(C4, true);
@@ -4595,6 +4595,7 @@ async function main() {
           });
         } finally {
           await emu.key(C4, false);
+          await emu.elapse(150);   // (the key up before the next press of it: a press of a key still held is no press)
         }
         const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
         const detail = `picks ${s.drawerPicks - start.drawerPicks}, uploads ${s.uploads - start.uploads}${s.uploadPending ? ' (one pending)' : ''}; sent ${[...new Set(sent)].map((c) => c.toString(16)).join(' ')}; status ${s.status}`;
@@ -4613,17 +4614,17 @@ async function main() {
         await loudCheck('drawer pick: a key after it plays through the rebuilt drawer', p0, p0 > 0, `peak ${p0}`);
         // a live edit by the rebuilt patch's module index: the variant's effect's first row from the editor
         await page.evaluate(() => window.__sent.splice(0));
-        const edited = await page.evaluate((had) => {
+        const edited = await page.evaluate(() => {
           const p = JSON.parse(window.__m1test.patchJson());
           const hera = p.assemblies.find((a) => a.label === 'Hera 6');
-          const fx = p.assemblies.find((a) => a.chain && !had.includes(a.id) && a.params?.length);   // (the rebuild's new effect)
+          const fx = p.assemblies.find((a) => a.chain && a.params?.length);   // (the rebuilt drawer's effect: it keeps its assembly id, D-1698)
           const row = fx?.params[0];
           if (!hera || !row) return null;
           const m = p.modules.find((x) => x.id === row.module);
           const v = m.params[row.param] ?? 0;
           window.__m1test.param(row.module, row.param, v === 0 ? 0.25 : v * 0.5);
           return { effect: fx.label, module: row.module, param: row.param };
-        }, had);
+        });
         await emu.elapse(400);
         const s2 = await T(), sent2 = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
         await check('drawer pick: a live edit of the new effect after it goes as PARAM, no upload', !!edited && sent2.includes(0x20) && !sent2.includes(0x10) && s2.uploads === start.uploads && !s2.uploadPending,
