@@ -266,6 +266,16 @@ int main(void)
               fc_mc(buf + sizeof buf - z, z - 8u, buf, n) == -1);
         memcpy(buf + sizeof buf - z, FC_TIER + fc_u32(e + 20), z);
         check("  ... whole: decoded", fc_mc(buf + sizeof buf - z, z, buf, n) == 0);
+        {
+            uint32_t i, c;
+            int all = fc_npatches() > ft.npatch;
+            for (i = 0; i < fc_npatches(); i++)
+                all &= !fc_patch_crc(i, &c);
+            check("  every patch record (40 bytes) carries the CRC-32 of what a factory slot keeps of it, which a load "
+                  "compares instead of decoding (fc_patch_crc, D-1703; fm1_save_test checks each against its patch)", all);
+            check("  fc_crc32, a nibble at a time, is CRC-32 (\"123456789\": CBF43926)",
+                  ~fc_crc32(0xFFFFFFFFu, (const uint8_t *)"123456789", 9u) == 0xCBF43926u);
+        }
 
         /* the layout 5 image kept for 1.34 and 1.35 (v1.35.0's): this firmware reads it as before (LZ). While today's set
          * is still v1.35.0's, its content is presets.h's; after a factory change each patch still unpacks whole */
@@ -275,13 +285,17 @@ int main(void)
             fclose(f);
         fc_scan();
         {
-            uint32_t i, l;
-            int whole = fc_npatches() > ft.npatch;
-            for (i = 0; i < fc_npatches(); i++)
+            uint32_t i, l, c;
+            int whole = fc_npatches() > ft.npatch, crcs = 1;
+            for (i = 0; i < fc_npatches(); i++) {
                 whole &= !fc_patch_info(i, (char *)e, &l, 0) && fc_patch(i, buf, sizeof buf) == (int32_t)l;
+                crcs &= !fc_patch_crc(i, &c) == !fc_patch_region(i);
+            }
             check("the kept layout 5 image (" KEPT_V30 "): valid, its patches unpacked with lz_unpack.h, the content presets.h "
                   "has while the set is the same", n > FC_HDR && fr.layout == 5u && fc_state == FC_OK && whole &&
                   (fr.set != FACTORY_SET_ID || same_as_presets_h()));
+            check("  its records (36 bytes) carry no CRC: a load decodes its patches (LZ, as before 1.36); the tier's carry one",
+                  crcs);
         }
     }
 

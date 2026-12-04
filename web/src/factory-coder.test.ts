@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MC_FLAGS, MC_HASH, mcCheckInPlace, mcPack, mcUnpack } from '../scripts/factory-coder';
 import { lzPack, presetsHPatches } from '../scripts/factory-lz';
-import { crc16, UNPACK_CAP } from '../scripts/factory-region';
+import { crc16, patchRec, UNPACK_CAP } from '../scripts/factory-region';
 
 // The factory patches' coder from the factory region's layout 6 on (D-1703): scripts/factory-coder.ts codes them,
 // firmware/src/mc_unpack.h decodes them on the FM-1, in place. Both decoders must give back exactly what was coded, the
@@ -28,7 +28,7 @@ const edges: [string, Uint8Array][] = [
 function records(img: Uint8Array): { name: string; z: Uint8Array; len: number }[] {
   const h = new DataView(img.buffer, img.byteOffset, img.length), dir = h.getUint32(32, true);
   return Array.from({ length: h.getUint16(20, true) }, (_, i) => {
-    const e = dir + 36 * i, at = h.getUint32(e + 20, true), z = img.subarray(at, at + h.getUint16(e + 24, true));
+    const e = dir + patchRec(img[4]) * i, at = h.getUint32(e + 20, true), z = img.subarray(at, at + h.getUint16(e + 24, true));
     expect(crc16(z)).toBe(h.getUint16(e + 28, true));
     return { name: String.fromCharCode(...img.subarray(e, e + 20)).replace(/\0+$/, ''), z, len: h.getUint16(e + 26, true) };
   });

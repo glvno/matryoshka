@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACT, FACT_SIZE, factCommitFrame, factReadFrame, factWriteFrame, parse, parseFactoryInfo, frame } from './protocol';
 import { pickSet, type FactorySet } from './factory-content';
-import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readPatches, REGION_SIZE, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
+import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readPatches, REGION_SIZE, restCrc, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
 import { lzUnpack, presetsHPatches } from '../scripts/factory-lz';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
@@ -105,6 +105,10 @@ describe('the factory region image and the firmware tier', () => {
     expect(inTier.map((p) => p.name).sort()).toEqual(FIRMWARE_TIER.map(up).sort());
     expect([...inTier, ...inRegion].map((p) => p.name).sort()).toEqual([...bank, ...FIRMWARE_TIER_OVERRIDES.map(up)].sort());
     for (const p of [...inTier, ...inRegion]) expect(bank[p.slot]).toBe(p.name);
+    // (layout 6, D-1703: each record carries the CRC-32 of what a factory slot keeps of its patch, which a load compares;
+    // fm1_save_test checks the firmware's fs_rest_crc of each decoded patch against it)
+    const bytes = Object.fromEntries(presetsHPatches(readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8')).map((p) => [p.name, p.bytes]));
+    for (const p of [...inTier, ...inRegion]) expect(p.rest, p.name).toBe(restCrc(bytes[p.name]));
   });
   it('each firmware-tier override outranks the built-in copy of the newest released firmware (its revision is higher)', () => {
     // (today's set is left out: it is the overrides' own content, recorded once a content-only release shipped it; a firmware
@@ -157,6 +161,8 @@ describe('the factory region image and the firmware tier', () => {
     expect(() => region(big)).toThrow(/the region 73728/);
     // (8 bits of noise: the coded bytes outgrow the FM-1's buffer)
     expect(() => region([{ name: 'NOISE', binary: Uint8Array.from({ length: 3800 }, noise), slot: 0 }])).toThrow(/over 3840/);
+    // (a binary the editor does not read: no CRC of what a factory slot keeps of it, firmware/src/fm1_save.h fs_rest_crc)
+    expect(() => region([{ name: 'JUNK', binary: Uint8Array.of(0xa1, 0, 0, 0), slot: 0 }])).toThrow(/restCrc/);
   });
   it('one structure has at most the factory presets the firmware lists (factory.c FC_STRUCT_PRESETS, pages_ui.c pr_list)', () => {
     const c = readFileSync(new URL('../../firmware/src/factory.c', import.meta.url), 'utf8');
