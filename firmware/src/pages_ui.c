@@ -4645,7 +4645,7 @@ static int dp_load(uint32_t d, uint32_t k)
     return 0;
 }
 
-/* PRESET_LOAD (proto.c, feature bit 41, D-1698): the editor's Live pick of the stored preset (key, name) for device dev (its
+/* PRESET_LOAD (proto.c, feature bit 48, D-1698): the editor's Live pick of the stored preset (key, name) for device dev (its
  * index in the binary's device list), loaded as a PRESET turn to it loads it (dp_load: a v2 drawer preset whose drawer is
  * not the device's rebuilds the drawer, the palette's fades; drw_commit tells the editor, DRAWER_NOW). S_OK the rebuild
  * waits for its switch (drw_key: the one drw_preset made), S_MISSING the device's list has no such entry, S_LOAD it

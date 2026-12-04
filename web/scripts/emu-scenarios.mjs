@@ -4559,7 +4559,7 @@ async function main() {
         await openSynced('Hera 6');
       }
     },
-    // 1.35 (D-1698): under Live, a preset picked in the editor whose drawer chain is not Hera 6's goes to the FM-1 as the
+    // 1.36 (D-1698): under Live, a preset picked in the editor whose drawer chain is not Hera 6's goes to the FM-1 as the
     // preset, not as the whole patch: its record (PRESET_PUT2; EFFECTS PUT of effects the FM-1 lacks: Hera 6's are built
     // in), then PRESET_LOAD, and the FM-1 rebuilds the drawer itself with the palette's fades (the transport stopped: at
     // once). Its DRAWER_NOW confirms the pick: the editor's card holds the variant's chain from the pick on and is not

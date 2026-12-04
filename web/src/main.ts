@@ -342,15 +342,15 @@ function presetLive(p: Patch, g: PresetGlide): boolean {
   liveEdited();
   return true;
 }
-/** an FX drawer preset's load under Live that changes its instrument's drawer chain (D-1698): when the FM-1 rebuilds
- *  drawers itself (feature bit 41), holds the patch from before the load (its layout installed, nothing in flight) and its
- *  load of the preset's stored copy gives the editor's patch (preset-live.ts drawerPickPlan), the FM-1 gets the effects it
+/** an FX drawer preset's load under Live that changes its instrument's drawer chain (D-1698): when the FM-1 takes
+ *  PRESET_LOAD (feature bit 48, 1.36), holds the patch from before the load (its layout installed, nothing in flight) and
+ *  its load of the preset's stored copy gives the editor's patch (preset-live.ts drawerPickPlan), the FM-1 gets the effects it
  *  lacks, the record when it has not got it, then PRESET_LOAD: it rebuilds the drawer with the palette's fades instead of
  *  taking the whole patch (and its gap). Until its DRAWER_NOW confirms the switch the link counts as busy (live edits wait
  *  for an upload after it); one it does not confirm goes as the whole patch after all. False: the load goes as a
  *  structural change */
 function drawerPick(p: Patch, g: PresetGlide): boolean {
-  if (!onEditorPatch || !device.drawerRebuild || linkBusy() || installedLayout !== deviceLayoutKey(g.before)) return false;
+  if (!onEditorPatch || !device.presetLoad || linkBusy() || installedLayout !== deviceLayoutKey(g.before)) return false;
   const plan = drawerPickPlan(g.before, p, g.asm, g.preset, (x) => device.encodeFor(x));
   const at = plan && binaryPage(g.before, `a${g.asm}`, 0);
   if (!plan || !at) return false;

@@ -309,7 +309,7 @@ WASM_EXPORT("fm1w_load") int32_t fm1w_load(uint32_t len, uint32_t slot, uint32_t
 }
 
 /* a drawer preset loaded as the editor's Live pick (proto.c PRESET_LOAD, D-1698) loads it, which is as the FM-1's PRESET turn
- * loads it (dp_load; a drawer of other effects rebuilt, drawer.c), for fm1-drawer-rebuild.test.ts and fm1-drawer-pick.test.ts:
+ * loads it (dp_load; a drawer of other effects rebuilt, drawer.c), for fm1-drawer-rebuild.test.ts:
  * a v2 payload of nw words put at fm1w_preset_buf stored under (structure, the name at fm1w_preset_name) as PRESET_PUT2
  * stores it (after a fm1w_load: the store is set up there) -> ps_put2's code; then loaded into device dev (its index in the
  * binary's device list) -> its status (proto.c S_*): S_OK the drawer rebuilt (its switch done at once here), S_MISSING not in

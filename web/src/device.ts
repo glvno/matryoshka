@@ -24,7 +24,7 @@ import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
 import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
-import { FEATURE26_DRAWER_REBUILD, FEATURE26_PRESET_SMOOTH, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
+import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
@@ -1226,10 +1226,10 @@ export class DeviceLink {
     return !!this.info && (this.info.features26 & FEATURE26_EFFECTS) !== 0;
   }
 
-  /** the FM-1 rebuilds the drawer as it loads a v2 drawer preset (INFO byte 26 bit 1, D-1685) and takes PRESET_LOAD
-   *  (D-1698) */
-  get drawerRebuild(): boolean {
-    return this.connected && !!((this.info?.features26 ?? 0) & FEATURE26_DRAWER_REBUILD);
+  /** the FM-1 takes PRESET_LOAD (INFO byte 27 bit 0, 1.36, D-1698): it loads a stored v2 drawer preset as its PRESET turn
+   *  does, rebuilding the drawer (1.35.0 rebuilds drawers, INFO byte 26 bit 1, without it) */
+  get presetLoad(): boolean {
+    return this.connected && !!((this.info?.features27 ?? 0) & FEATURE27_PRESET_LOAD);
   }
 
   /** an FX drawer preset of another chain loaded under Live by the FM-1 itself (D-1698): its record written there first
@@ -1241,7 +1241,7 @@ export class DeviceLink {
    *  FM-1 could not take, a load without a rebuild, or no switch within DRAWER_SWITCH_MS */
   async loadDrawerPreset(dev: number, pick: DrawerPickPlan): Promise<boolean> {
     const { preset, key, name } = pick, u32 = (s: string): number => parseInt(s, 16) >>> 0;
-    const form = this.drawerRebuild && this.hasPresetsV2 ? presetV2Form(preset.structure, preset.values, { fx: preset.fx }) : null;
+    const form = this.presetLoad && this.hasPresetsV2 ? presetV2Form(preset.structure, preset.values, { fx: preset.fx }) : null;
     const drawer = form?.drawer;
     if (!form || !drawer || u32(form.key) !== u32(key)) return false;
     const stored = await this.serial(async () => {
