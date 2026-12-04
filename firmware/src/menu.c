@@ -251,13 +251,14 @@ static uint32_t man_n(void)                         /* the GUIDE's lines */
 static void manual_draw(void)
 {
     uint32_t at = fc_help(), n = fc_help_guide(at), i, h = MAN_VIS * MAN_PITCH, thumb, ty;
-    char b[MAN_COLS + 5u];
+    char b[MAN_VIS][MAN_COLS + 5u];                 /* the visible lines, each block read once (fc_help_str) */
+    int ok = at && fc_help_str(at, CTL_NLINES + man_top, MAN_VIS, b[0], sizeof b[0]) >= 0;
     if (!n)
         n = HELP_NONE_N;
     for (i = 0; i < MAN_VIS; i++) {
         uint32_t k = man_top + i, y = MAN_Y + i * MAN_PITCH, c = 0, nm = 0, w;
         uint16_t col = C_FG;
-        const char *s = k >= n ? "" : !at ? HELP_NONE[k] : fc_help_str(at, CTL_NLINES + k, b, sizeof b) >= 0 ? b : "";
+        const char *s = k >= n ? "" : !at ? HELP_NONE[k] : ok ? b[i] : "";
         if (s[0] == '#')
             col = C_ACC;
         else if (s[0] == '~')

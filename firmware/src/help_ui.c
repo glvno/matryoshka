@@ -196,7 +196,7 @@ static const char *help_text(uint32_t i, char *b)
             j += help_line[k] == CTL_PATCH;
         return help_btn_row[j];
     }
-    if (fc_help_str(fc_help(), help_line[i], b, HELP_LINE) < 0)
+    if (fc_help_str(fc_help(), help_line[i], 1u, b, HELP_LINE) < 0)
         b[0] = 0;
     return help_fill(b);
 }

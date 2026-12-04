@@ -439,13 +439,24 @@ static void help_region_suite(void)
         }
     check("  each tab's lines as controls.h has them", bad == 0u);
     for (k = bad = 0; k < CTL_NLINES; k++) {
-        int32_t n = fc_help_str(at, k, b, sizeof b);
+        int32_t n = fc_help_str(at, k, 1u, b, sizeof b);
         bad += n < 0 || (k == CTL_PATCH_LINE) != (n == 0) || (n > 0 && !strchr(b, ':'));
     }
     check("  every line's words, only the patch buttons' place empty", bad == 0u);
-    check("  then the GUIDE's lines; none past them", fc_help_guide(at) > 100u && fc_help_str(at, CTL_NLINES, b, sizeof b) > 0
-          && !strcmp(b, "#PRESS OCT- + OCT+") && fc_help_str(at, CTL_NLINES + fc_help_guide(at), b, sizeof b) < 0);
-    check("  a string cut to the room given", fc_help_str(at, CTL_NLINES, b, 6u) == 5 && !strcmp(b, "#PRES"));
+    check("  then the GUIDE's lines; none past them", fc_help_guide(at) > 100u && fc_help_str(at, CTL_NLINES, 1u, b, sizeof b) > 0
+          && !strcmp(b, "#PRESS OCT- + OCT+") && fc_help_str(at, CTL_NLINES + fc_help_guide(at), 1u, b, sizeof b) < 0);
+    check("  a string cut to the room given", fc_help_str(at, CTL_NLINES, 1u, b, 6u) == 5 && !strcmp(b, "#PRES"));
+    {
+        char many[12][48], one[48];                     /* (12 at a time from every line: across the blocks' edges) */
+        uint32_t total = CTL_NLINES + fc_help_guide(at), q;
+        for (k = bad = 0; k < total; k++) {
+            bad += fc_help_str(at, k, 12u, many[0], sizeof many[0]) < 0;
+            for (q = 0; q < 12u; q++)
+                bad += k + q < total ? fc_help_str(at, k + q, 1u, one, sizeof one) < 0 || strcmp(one, many[q]) != 0
+                                     : many[q][0] != 0;
+        }
+        check("  many strings at once: each as read alone, empty past the last", bad == 0u);
+    }
     check("FACT_INFO bytes 26..30: the HELP section this firmware reads, found", m1_fact_info(info) == 31u
           && fc_u32(info + 26) == FC_HELP_SIG && info[30] == 1u);
     host_fr_blank();

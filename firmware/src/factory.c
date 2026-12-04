@@ -492,40 +492,52 @@ static int fc_help_tab(uint32_t at, uint32_t k, uint8_t *out, uint32_t cap)
     return 0;
 }
 
-/* string i of the section at `at` (fc_help) into dst (cap bytes, NUL ended, cut to fit): its length, -1 none. Its block is
- * read into a buffer's end and, coded, unpacked in place (fc_mc; help-section.ts checks that for FC_HELP_BLK). Not
- * inlined: the buffer is on the stack only while it reads */
-static __attribute__((noinline)) int32_t fc_help_str(uint32_t at, uint32_t i, char *dst, uint32_t cap)
+/* strings i .. i + cnt - 1 of the section at `at` (fc_help) into dst, cap bytes each (NUL ended, cut to fit; one past the
+ * last string empty): the last one's length, -1 none (i past the last, a block unreadable). Each block is read once for
+ * all its strings: into a buffer's end and, coded, unpacked in place (fc_mc; help-section.ts checks that for
+ * FC_HELP_BLK). Not inlined: the buffer is on the stack only while it reads */
+static __attribute__((noinline)) int32_t fc_help_str(uint32_t at, uint32_t i, uint32_t cnt, char *dst, uint32_t cap)
 {
     uint8_t buf[FC_HELP_BLK], e[FC_HELP_HEAD];
-    uint32_t nb, dir, k, z, n, p, end, j;
-    if (!at || !cap || fc_rd(1, at, e, FC_HELP_HEAD) || i >= fc_u16(e + 2) + fc_u16(e + 4))
+    uint32_t nb, dir, total, k = 0, z, n, p = 0, end = 0, j = 0, q, r, s;
+    if (!at || !cap || fc_rd(1, at, e, FC_HELP_HEAD) || i >= (total = fc_u16(e + 2) + fc_u16(e + 4)))
         return -1;
     nb = e[1];
     dir = at + FC_HELP_HEAD + 2u * e[6];
-    for (k = nb; k--;) {                            /* the last block whose first string is i or before */
-        if (fc_rd(1, dir + 8u * k, e, 8u))
-            return -1;
-        if (fc_u16(e + 6) <= i)
-            break;
+    for (q = 0; q < cnt; q++) {
+        char *d = dst + q * cap;
+        s = i + q;
+        d[0] = 0;
+        if (s >= total)
+            continue;
+        for (; j < s && p < end; p++)                   /* on in the block read last */
+            j += !buf[p];
+        if (p >= end) {                                 /* not in it: read the last block whose first string is s or before */
+            for (k = nb; k--;) {
+                if (fc_rd(1, dir + 8u * k, e, 8u))
+                    return -1;
+                if (fc_u16(e + 6) <= s)
+                    break;
+            }
+            z = fc_u16(e + 2);
+            n = fc_u16(e + 4);
+            if (k >= nb || n > FC_HELP_BLK || z > n || fc_rd(1, at + fc_u16(e), buf + FC_HELP_BLK - z, z))
+                return -1;
+            p = FC_HELP_BLK - z;                        /* stored: the block where it was read */
+            end = FC_HELP_BLK;
+            if (z < n) {
+                if (fc_mc(buf + FC_HELP_BLK - z, z, buf, n))
+                    return -1;
+                p = 0;
+                end = n;
+            }
+            for (j = fc_u16(e + 6); j < s && p < end; p++)
+                j += !buf[p];
+        }
+        for (k = 0, r = p; r < end && buf[r] && k + 1u < cap; r++)
+            d[k++] = (char)buf[r];
+        d[k] = 0;
     }
-    z = fc_u16(e + 2);
-    n = fc_u16(e + 4);
-    if (k >= nb || n > FC_HELP_BLK || z > n || fc_rd(1, at + fc_u16(e), buf + FC_HELP_BLK - z, z))
-        return -1;
-    p = FC_HELP_BLK - z;                            /* stored: the block where it was read */
-    end = FC_HELP_BLK;
-    if (z < n) {
-        if (fc_mc(buf + FC_HELP_BLK - z, z, buf, n))
-            return -1;
-        p = 0;
-        end = n;
-    }
-    for (j = fc_u16(e + 6); j < i && p < end; p++)
-        j += !buf[p];
-    for (k = 0; p < end && buf[p] && k + 1u < cap; p++)
-        dst[k++] = (char)buf[p];
-    dst[k] = 0;
     return (int32_t)k;
 }
 

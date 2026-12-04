@@ -2196,7 +2196,7 @@ int main(void)
             check("  the GUIDE's lines come from the factory region's HELP section", n > 2u);
             for (i = 0; i < n; i++) {
                 char lb[64];
-                const char *l = fc_help_str(fc_help(), CTL_NLINES + i, lb, sizeof lb) >= 0 ? lb : ";";
+                const char *l = fc_help_str(fc_help(), CTL_NLINES + i, 1u, lb, sizeof lb) >= 0 ? lb : ";";
                 bad += strlen(l) > MAN_COLS + 1u || strchr(l, ';') != 0 || (l[0] && l[0] != '#' && l[0] != ' ' && l[0] != '~');
                 for (k = 0; l[k]; k++)
                     bad += l[k] >= 'a' && l[k] <= 'z';

@@ -837,7 +837,7 @@ static int ct_list_named(const char *name)
     uint32_t n = help_rows(0, r), k, lines = 0;
     for (l = CTL_SHEET[0][HS_DEVICE]; *l != CTL_END; l++) {
         char spec[HELP_LINE];
-        const char *m = fc_help_str(fc_help(), *l, spec, sizeof spec) >= 0 ? strstr(spec, "{list}") : 0;
+        const char *m = fc_help_str(fc_help(), *l, 1u, spec, sizeof spec) >= 0 ? strstr(spec, "{list}") : 0;
         char want[64];
         int found = 0;
         if (!m)
