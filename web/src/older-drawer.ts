@@ -16,7 +16,7 @@ import { toDef, type AssemblyInst } from './assembly';
 import type { Preset, PresetEffect } from './device-presets';
 import { DC_PARAM } from './fx-dc';
 import { dcEffectForms } from './fx-drawer';
-import { drawerScope, factoryPresetDrawer } from './fx-preset';
+import { drawerScope, factoryPresetDrawer, resolveEffects } from './fx-preset';
 import { drawerFooter, drawerPresetInfo } from './fx-preset-format';
 import { duckPresetEffect } from './factory-duck';
 import { identityOf, translate } from './instrument';
@@ -115,3 +115,22 @@ export function drawerRecordFor(r: Pick<Preset, 'structure' | 'name' | 'values'>
 
 /** the release whose drawer `key` is, for its row: "1.32" (before DUCK) or "1.33" (a Drive before the dc row) */
 export const olderDrawerRelease = (key: string, d: TodayDrawer): string => (olderDrawers(d.base, d.effects).find((f) => f.key === key)?.duck ? '1.32' : '1.33');
+
+/**
+ * Record `r` of top-level assembly `a` that the FM-1 loaded rebuilding the drawer (DRAWER_NOW, D-1690) as the FM-1 1.35
+ * rebuilt it: when its drawer holds an effect in its form from before the dc row, that effect in today's form, its rows
+ * mapped and the dc row 0, with copies of today's effects (firmware pages_ui.c dp_drawer_older, D-1684: translated first,
+ * then rebuilt), so the editor's copy gets the drawer the FM-1 now plays; else `r` as it is.
+ */
+export function rebuiltRecord(p: Patch, a: AssemblyInst, r: Preset): Preset {
+  const scope = drawerScope(p, a), effects = scope && resolveEffects(p, a, r, scope);
+  if (!scope || !effects || typeof effects === 'string') return r;
+  const forms = dcEffectForms();
+  const today = effects.map((e) => {
+    const f = forms.find((x) => defStructure(x.before) === e.structure);
+    return f ? { name: e.name, structure: defStructure(f.def), rows: f.def.params.length, def: f.def } : e;
+  });
+  if (today.every((e, i) => e.structure === effects[i].structure)) return r;
+  const values = drawerRecordUpdate(r.structure, r.values, scope.base, today);
+  return values ? { structure: drawerPresetStructure(scope.base, today.map((e) => e.structure)), name: r.name, values, fx: today.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) } : r;
+}
