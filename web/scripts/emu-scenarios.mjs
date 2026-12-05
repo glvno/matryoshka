@@ -991,6 +991,27 @@ async function main() {
     }
     return !!s && (await emu.waitOwnPage(6000));
   }
+  /** keep the Undo button of the next toast whose text has `text`, from the moment it shows: a toast goes after 8 s of
+   *  wall clock or when another replaces it, and under a full run's load the checks between an action and its Undo can
+   *  outlast it (fxDrawerUpdate failed so in two full runs, passing alone) */
+  const keepUndo = (text) => page.evaluate((t) => {
+    window.__keptUndo = null;
+    window.__keepUndo?.disconnect();
+    window.__keepUndo = new MutationObserver((rs) => {
+      for (const r of rs) for (const n of r.addedNodes)
+        if (n.classList?.contains('toast') && n.textContent.includes(t)) window.__keptUndo = [...n.querySelectorAll('button')].find((b) => b.textContent === 'Undo') ?? window.__keptUndo;
+    });
+    window.__keepUndo.observe(document.body, { childList: true });
+  }, text);
+  /** run the Undo keepUndo kept: the toast's own button, which runs its Undo also once the toast went; whether there was one */
+  const keptUndo = () => page.evaluate(() => {
+    const b = window.__keptUndo;
+    window.__keptUndo = null;
+    window.__keepUndo?.disconnect();
+    window.__keepUndo = null;
+    b?.click();
+    return !!b;
+  });
   /** the SEQ page, its selected track cleared (SEQ held + REC, REC again), so the steps measured are the only ones */
   async function seqCleared() {
     await emu.tap(B.seq, 120);
@@ -5485,6 +5506,7 @@ async function main() {
         const UPDATED = `Updated the FX drawer of slot ${slot + 1} on the FM-1. Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off; every setting kept`;
         const update = async (what) => {
           const n = (await T()).uploads;
+          await keepUndo('Updated the FX drawer');
           await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
           const line = await until(async () => { const l = (await T()).line ?? ''; return l.startsWith('Updated') ? l : null; }, 8000);
           await check(`fx drawer update: ${what}: one click: Duck and the dc row added, off, every setting kept, written into slot ${slot + 1}`, line === UPDATED, line ?? (await T()).line);
@@ -5497,8 +5519,8 @@ async function main() {
         };
         await update('Update FX drawer');
         await shot('fx-drawer-update');
-        // (this update's own toast: one an earlier scenario left, the candidates of Scrounge say, has an Undo too)
-        await page.locator('.toast', { hasText: 'Updated the FX drawer' }).last().locator('button', { hasText: 'Undo' }).click({ timeout: 3000 });
+        // (this update's own toast's Undo, kept as it showed: by now it may have gone)
+        await check('fx drawer update: Undo (the toast\'s own button)', await keptUndo());
         const back = await until(async () => { const l = (await T()).line ?? ''; return l.includes('back as before') ? l : null; }, 10000);
         await check(`fx drawer update: Undo puts back the editor's drawer and slot ${slot + 1}`, back === `The FX drawer is back as before, in the editor and in FM-1 slot ${slot + 1}`, back ?? (await T()).line);
         const was = await slotNow();
@@ -5541,7 +5563,7 @@ async function main() {
       };
       const offerText = () => page.evaluate(() => { const o = document.querySelector('.sl-offer'); return o && !o.hidden && o.textContent.includes('FX drawer') ? o.textContent : null; });
       const undo = async () => {
-        await page.locator('.toast', { hasText: 'Updated the FX drawer' }).last().locator('button', { hasText: 'Undo' }).click({ timeout: 4000 });
+        if (!(await keptUndo())) return null;
         return until(async () => { const l = (await T()).line ?? ''; return l.includes('back as before') ? l : null; }, 15000);
       };
       await check('fx drawer entries: Init opens, synced', await openSynced('Init'));
@@ -5580,9 +5602,12 @@ async function main() {
           await play(k);
           // (the offer still up, the entry before's, clicked at once while the editor follows this one)
           if (await offerText()) {
+            const was = (await T()).line ?? '';
+            await keepUndo('Updated the FX drawer');
             await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
-            await emu.elapse(400);
-            const l = (await T()).line ?? '', w = /^Updated the FX drawer of slot (\d+) on the FM-1\. (.+?)'s FX drawer/.exec(l);
+            // (what that click says, if anything: an offer worked out again says nothing)
+            const l = (await until(async () => { const x = (await T()).line ?? ''; return x !== was ? x : null; }, 3000)) ?? '';
+            const w = /^Updated the FX drawer of slot (\d+) on the FM-1\. (.+?)'s FX drawer/.exec(l);
             const at = w ? free.indexOf(Number(w[1]) - 1) : -1;
             await check(`fx drawer entries: palette ${k + 1}: a click on the offer up as the FM-1 switches writes only the slot of the patch its line names`, !w || (at >= 0 && made[at].kind === w[2]), l);
             if (w) await check(`fx drawer entries: palette ${k + 1}: that click's Undo`, !!(await undo()));
@@ -5590,6 +5615,7 @@ async function main() {
           const offer = await until(async () => { const o = await offerText(); const d = await page.evaluate((x) => window.__m1test.drawerNow(x), label); return o === `Uses an older FX drawer: ${label} (1.32) Update FX drawer` && d?.structure === m.key ? o : null; }, 10000);
           await check(`fx drawer entries: palette ${k + 1}: the editor follows slot ${slot + 1}, the offer names ${label}`, !!offer, `${await offerText()} / ${(await T()).status}`);
           const before = await bytes(free), was = (await T()).line ?? '';
+          await keepUndo('Updated the FX drawer');
           await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
           // (this click's own line: the one before can be the early click's "nothing was updated")
           const line = await until(async () => { const l = (await T()).line ?? ''; return l !== was && (l.startsWith('Updated') || l.includes('nothing was updated')) ? l : null; }, 10000);
