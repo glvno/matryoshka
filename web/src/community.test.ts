@@ -9,7 +9,8 @@ import {
 import { relocatedPatches } from './community-factory';
 import { deviceName } from './bank';
 import { chipOf } from './sandbox';
-import { DEFS } from './modules';
+import { DEFS, DEVICE_SR, PANEL_BUTTONS } from './modules';
+import { Engine } from './engine';
 import { PRESETS } from './presets';
 import { NAME_BYTES } from './protocol';
 import { decodeShare, encodeShare } from './share';
@@ -219,5 +220,60 @@ describe('archived originals carry the release they last shipped in (owner 2026-
     const families = familiesOf(communityEntries().map((entry) => ({ entry })));
     expect(families.find((f) => f.name === 'Oracle V v1.13')?.members.map((m) => m.entry.title)).toEqual(['Oracle V v1.13', 'Oracle V XL']);
     expect(families.find((f) => f.name === 'Hera 4 v1.13')?.members.map((m) => m.entry.title)).toEqual(['Hera 4 v1.13', 'Hera 6 XL']);
+  });
+});
+
+describe('Clay 16 (#1677)', () => {
+  /** the patch playing in the browser engine, and its 16 bits after each block: steps 1-8 then steps 9-16, step 1 highest */
+  const play = async (): Promise<{ e: Engine; word: () => number }> => {
+    const entry = communityEntries().find((x) => x.title === 'Clay 16')!;
+    const p = await decodeShare(entry.code, DEFS);
+    const e = new Engine(DEVICE_SR);
+    e.load(p);
+    const id = (name: string): number => p.modules.find((m) => m.name === name)!.id;
+    const a = id('STEPS 1-8'), b = id('STEPS 9-16');
+    const l = new Float32Array(128), r = new Float32Array(128);
+    return {
+      e,
+      word: () => {
+        e.render(l, r);
+        return (Math.round(e.probe(a, 'dac')![127] * 255) << 8) | Math.round(e.probe(b, 'dac')![127] * 255);
+      },
+    };
+  };
+  /** the next `n` different words */
+  const words = (word: () => number, n: number): number[] => {
+    const out = [word()];
+    while (out.length < n) {
+      const w = word();
+      if (w !== out[out.length - 1]) out.push(w);
+    }
+    return out;
+  };
+  const rot = (w: number): number => (w >>> 1) | ((w & 1) << 15);
+
+  it('fits the FM-1', async () => {
+    const c = (await loadCommunity()).find((x) => x.entry.title === 'Clay 16')!;
+    expect(chipOf(c.patch!).fits).toBe(true);
+  });
+
+  it('turns its two Shift registers into one loop of 16 steps', async () => {
+    const { word } = await play();
+    const w = words(word, 34);
+    for (let k = 1; k < w.length; k++) expect(w[k]).toBe(rot(w[k - 1]));
+    expect(w[16]).toBe(w[0]);
+  });
+
+  it('writes the PATTERN track into the loop while LOAD is held', async () => {
+    const { e, word } = await play();
+    e.setButton(PANEL_BUTTONS.indexOf('edit'), true);
+    words(word, 20);
+    e.setButton(PANEL_BUTTONS.indexOf('edit'), false);
+    const w = words(word, 17);
+    for (let k = 1; k < w.length; k++) expect(w[k]).toBe(rot(w[k - 1]));
+    // step 1 holds the newest bit: read from step 16 to step 1, the loop plays the track's notes (steps 1, 4, 7, 9, 11, 14)
+    const track = parseInt('1001001010100100', 2);
+    const played = parseInt(w[0].toString(2).padStart(16, '0').split('').reverse().join(''), 2);
+    expect(Array.from({ length: 16 }, (_, k) => (((track << k) | (track >>> (16 - k))) & 0xffff)).includes(played)).toBe(true);
   });
 });

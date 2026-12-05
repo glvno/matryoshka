@@ -729,6 +729,30 @@ kit('shreg-data', (add, wire) => {
   wire(sr, 'dac', out, 'l');
   wire(sr, 's6', out, 'r');
 });
+// two Shift registers as one 16-step loop (#1677, the community patch Clay 16): each one's input is the other's s8 through
+// a S&H taken on the clock's falling edge, so both shift in the bit they held before the rising edge whichever runs first
+// (a direct cable makes the second read the first's new s8 and drop a bit each clock). The clock is 1/16 on the tempo
+// (the patch's), whose edges fall on the same sample in both engines; the dacs show both registers
+kit('shreg-chain16', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 240 });
+  const clk = add('lfo', 0, 0, { wave: 3, sync: 1, bpm: 39, div: 1, depth: 1 });
+  const fall = add('logic', 0, 0, {});
+  const a = add('shreg', 0, 0, { len: 8, flip: 0, bits: 8 });
+  const b = add('shreg', 0, 0, { len: 8, flip: 0, bits: 8 });
+  const ha = add('sh', 0, 0, {}), hb = add('sh', 0, 0, {});
+  const out = add('output', 0, 0, { level: 1 });
+  for (const m of [a, b]) wire(clk, 'out', m, 'clock');
+  wire(clk, 'out', fall, 'a');
+  for (const h of [ha, hb]) wire(fall, 'not', h, 'clock');
+  wire(a, 's8', hb, 'in');
+  wire(hb, 'out', b, 'in');
+  wire(b, 's8', ha, 'in');
+  wire(ha, 'out', a, 'in');
+  wire(a, 'dac', out, 'l');
+  wire(b, 'dac', out, 'r');
+});
+events['shreg-chain16'] = [];
+ends['shreg-chain16'] = 128 * 800;   // (37 clocks: more than twice round the loop)
 // the Comparator (#438): a sine against a slow triangle with hysteresis (gt, trig), and a saw against a threshold moved
 // through p1 (lt)
 kit('comp-hyst', (add, wire) => {
