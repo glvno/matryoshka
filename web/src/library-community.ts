@@ -17,6 +17,7 @@ import { patchDragSource } from './patch-drag';
 import { patchStructure } from './preset-fit';
 import { chipEl } from './sandbox';
 import { isSaved, onSavedChange, renameSaved, savedPatches } from './saved';
+import { libRow } from './library-row';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -102,13 +103,14 @@ export function buildCommunitySection(root: HTMLElement, ev: CommunityEvents, al
       name.title = 'Drag onto a palette chip to add it to the FM-1’s palette';
       patchDragSource(name, () => ({ name: c.entry.title, patch: () => openCommunity(c) }));
     }
-    return el('div', { class: 'bank-row' },
+    return libRow('', [
       name,
       ...(archivedTitles.has(c.entry.title) ? [el('span', { class: 'muted', textContent: 'Archived factory', title: 'Original version, kept separately from current factory patches.' })] : []),
       ...(c.entry.author !== base.entry.author ? [el('span', { class: 'muted', textContent: c.entry.author })] : []),
       ...(c.entry.source !== base.entry.source ? [el('a', { href: c.entry.source, target: '_blank', rel: 'noopener', textContent: 'Source ↗' })] : []),
       ...(c.entry.licence !== base.entry.licence ? [el('a', { href: LICENCES[c.entry.licence].url, target: '_blank', rel: 'noopener', textContent: LICENCES[c.entry.licence].name })] : []),
       chipEl(chipOfEntry(c, allocation(), store())),
+    ], [
       el('button', {
         type: 'button',
         class: added ? 'comm-add added' : 'comm-add',
@@ -117,7 +119,7 @@ export function buildCommunitySection(root: HTMLElement, ev: CommunityEvents, al
         disabled: !c.patch,
         onclick: () => toggle(c),
       }),
-    );
+    ]);
   };
 
   const card = (members: CommunityPatch[], name: string): HTMLElement => {

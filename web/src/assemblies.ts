@@ -7,6 +7,7 @@ import { renamedKey } from './storage-key';
 import { DEFS } from './modules';
 import { defIsEngine } from './engines';
 import { showUndo } from './toast';
+import { libRow } from './library-row';
 
 const STORE = renamedKey('matryoshka.assemblies', 'modular-1.assemblies');
 
@@ -179,10 +180,7 @@ export function buildAssembliesSection(root: HTMLElement, ev: LibraryEvents): ()
   const userEl = el('div', { class: 'bank-list' });
   const count = el('span', { class: 'muted' });
   const row = (d: AssemblyDef): HTMLElement =>
-    el(
-      'div',
-      { class: 'bank-row' },
-      el('span', { class: 'grow' }, ...(defIsEngine(d) ? [engineTag(), ' '] : []), el('b', { textContent: d.name }), ' ', el('span', { class: 'muted', textContent: describe(d) })),
+    libRow('', [el('span', { class: 'grow' }, ...(defIsEngine(d) ? [engineTag(), ' '] : []), el('b', { textContent: d.name }), ' ', el('span', { class: 'muted', textContent: describe(d) }))], [
       el('button', { textContent: 'Rename', title: `rename "${d.name}"`, onclick: () => {
         const to = window.prompt(`Rename the assembly "${d.name}" to:`, d.name)?.trim();
         if (!to || to === d.name) return;
@@ -204,7 +202,7 @@ export function buildAssembliesSection(root: HTMLElement, ev: LibraryEvents): ()
           });
         },
       }),
-    );
+    ]);
   const refresh = (): void => {
     const list = loadLibrary();
     count.textContent = `${list.length} assembl${list.length === 1 ? 'y' : 'ies'}`;

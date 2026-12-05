@@ -21,6 +21,7 @@ import { restoreKept, savedKept } from './bank-backup';
 import { kb } from './patchbin';
 import type { StoredPatternEntry } from './protocol';
 import { patternName, READ_ONLY_ID, type PatternLink } from './track';
+import { libRow } from './library-row';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -201,18 +202,19 @@ export function buildPatternsSection(root: HTMLElement, device: DeviceLink, ev: 
     const layout = layoutOf(deviceView(patch, true).patch);
     listEl.replaceChildren(...(store() ? user() : []).map((e) => {
       const linkedAs = Object.entries(links).filter(([, l]) => l.id === e.id).map(([k]) => patternName(Number(k)));
-      return el('div', { class: 'bank-row' },
+      return libRow('', [
         el('span', { class: 'grow', textContent: e.name }),
         ...(e.kept ? [el('span', { class: 'muted', textContent: 'kept', title: 'A kept copy: no patch links it, and the FM-1 keeps it until you delete it' })] : []),
         ...(linkedAs.length ? [el('span', { class: 'muted', textContent: `linked as ${linkedAs.join(', ')}` })] : []),
         el('span', { class: 'muted', textContent: `${e.tracks} track${e.tracks === 1 ? '' : 's'} · ${e.len} B` }),
         ...(e.layout ? [el('span', { class: 'muted', textContent: e.layout === layout ? 'locks' : 'locks left out',
           title: e.layout === layout ? 'Its P-locks were written for this patch’s layout: they load too' : 'Its P-locks were written for another patch layout: only its notes load here' })] : []),
+      ], [
         el('button', { textContent: 'Load', title: `Load it into ${patternName(ev.pattern())}${ev.pattern() ? ' and link it' : ' (a copy: pattern 1 is never linked)'}`, disabled: !ready(), onclick: () => load(e) }),
         el('button', { textContent: 'Rename', title: `rename "${e.name}" on the FM-1`, disabled: !ready(), onclick: () => rename(e) }),
         el('button', { class: 'delete', textContent: 'Delete', title: `delete "${e.name}" on the FM-1 (asks first)`, disabled: !ready(), onclick: () => remove(e) }),
         el('button', { textContent: 'Download', title: 'Save it as a pattern file', disabled: !ready(), onclick: () => download(e) }),
-      );
+      ]);
     }));
   };
 
