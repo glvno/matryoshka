@@ -70,6 +70,35 @@ function chipTitle(c: Chip, mode: PaletteMode): string {
     : `${what}${here}. Click to open it`;
 }
 
+/** the saved palettes' check in progress (D-1514): a thin bar and "checking 3 of 20" (`set`: palette `n` of `of`; null
+ *  hides it), on Library › Palettes and on a saved palette's square */
+export function progressLine(): { el: HTMLElement; set(p: { n: number; of: number } | null): void } {
+  const el = document.createElement('div');
+  el.className = 'palette-progress';
+  el.hidden = true;
+  el.setAttribute('role', 'progressbar');
+  const bar = document.createElement('span');
+  bar.className = 'palette-progress-bar';
+  const fill = document.createElement('span');
+  bar.append(fill);
+  const text = document.createElement('span');
+  text.className = 'palette-progress-text';
+  el.append(bar, text);
+  return {
+    el,
+    set(p) {
+      el.hidden = !p;
+      if (!p) return;
+      text.textContent = `checking ${p.n} of ${p.of}`;
+      fill.style.width = `${Math.round(((p.n - 1) / p.of) * 100)}%`;
+      el.setAttribute('aria-valuemin', '0');
+      el.setAttribute('aria-valuemax', String(p.of));
+      el.setAttribute('aria-valuenow', String(p.n - 1));
+      el.setAttribute('aria-label', `Checking the saved palettes for older versions: ${p.n} of ${p.of}`);
+    },
+  };
+}
+
 export class PaletteView {
   readonly el: HTMLElement;
   private grid: HTMLElement;
@@ -81,6 +110,8 @@ export class PaletteView {
   private updateBtn: HTMLButtonElement;
   private older: HTMLElement;
   private olderText: HTMLElement;
+  private olderGo: HTMLButtonElement;
+  private progress = progressLine();
 
   constructor(private act: PaletteActions, className = '') {
     this.el = document.createElement('div');
@@ -116,7 +147,7 @@ export class PaletteView {
     this.older.className = 'palette-older';
     this.older.hidden = true;
     this.olderText = document.createElement('span');
-    const go = document.createElement('button');
+    const go = this.olderGo = document.createElement('button');
     go.type = 'button';
     go.className = 'palette-older-go';
     go.textContent = 'Update palette';
@@ -126,7 +157,7 @@ export class PaletteView {
     this.grid.className = 'palette-grid';
     this.note = document.createElement('p');
     this.note.className = 'palette-note';
-    this.el.append(head, this.older, this.grid, this.note);
+    this.el.append(head, this.older, this.progress.el, this.grid, this.note);
   }
 
   /** the head: the FM-1's square says ON THE FM-1 and, after Send to FM-1, "· from Palette 3" (`sub`); a saved palette
@@ -145,12 +176,24 @@ export class PaletteView {
   }
 
   /** Update palette…: shown with `title` as its hover text, or hidden (null); `note` ("3 entries use older versions")
-   *  shows the line under the head with its own Update palette, none hides it */
-  setUpdate(title: string | null, note: string | null = null): void {
+   *  shows the line under the head with its own Update palette, none hides it. A saved palette's (D-1514): `stale`, a
+   *  stored note from before the palette, the editor or the instrument versions changed, dimmed; `checking`, the
+   *  buttons say "checking…" while it is worked out first */
+  setUpdate(title: string | null, note: string | null = null, o: { stale?: boolean; checking?: boolean } = {}): void {
     this.updateBtn.hidden = title === null || !this.act.update;
     this.updateBtn.title = title ?? '';
     this.older.hidden = title === null || !note || !this.act.update;
     this.olderText.textContent = note ?? '';
+    this.older.classList.toggle('stale', !!o.stale);
+    for (const [b, text] of [[this.updateBtn, 'Update palette…'], [this.olderGo, 'Update palette']] as const) {
+      b.textContent = o.checking ? 'checking…' : text;
+      b.disabled = !!o.checking;
+    }
+  }
+
+  /** the saved palettes being checked (D-1514): palette `n` of `of`, a thin bar and "checking 3 of 20"; null hides it */
+  setProgress(p: { n: number; of: number } | null): void {
+    this.progress.set(p);
   }
 
   render(chips: Chip[], mode: PaletteMode): void {

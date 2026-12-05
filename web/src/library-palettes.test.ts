@@ -45,8 +45,10 @@ async function rig(seed: SavedPalette[] = []) {
     sent: [] as string[], saved: 0, exported: [] as string[], imported: 0, deleted: [] as string[],
     dropped: [] as { id: string; pos: number; name: string; anchor: HTMLElement }[], renamed: [] as { id: string; was: string; replaced: string }[],
     opened: [] as (string | null)[], said: [] as string[],
-    /** palettes (ids) whose Update palette would change something, with its note; those updated */
-    older: new Map<string, string>(), updated: [] as string[],
+    /** palettes (ids) whose Update palette would change something, with its stored marker; those updated; the check's
+     *  progress */
+    older: new Map<string, { note: string | null; stale?: boolean; checking?: boolean }>(), updated: [] as string[],
+    progress: null as { n: number; of: number } | null,
   };
   const ev: PalettesEvents = {
     store,
@@ -62,7 +64,8 @@ async function rig(seed: SavedPalette[] = []) {
     candidates: () => s.cands,
     opened: (id) => void s.opened.push(id),
     say: (t) => void s.said.push(t),
-    older: (p) => s.older.get(p.id) ?? null,
+    older: (p) => ({ note: null, stale: false, checking: false, ...s.older.get(p.id) }),
+    progress: () => s.progress,
     update: (p) => void s.updated.push(p.id),
   };
   const section: PalettesSection = buildPalettesSection(root, ev);
@@ -315,7 +318,7 @@ describe('a palette open', () => {
 describe('Update palette on a saved palette (owner 2026-12-02, Q15), on its own row and page', () => {
   it('the row and the open palette say "1 entry uses older versions" with Update palette; none shown when it changes nothing (the 1.33.1 checklist found it only on the dock)', async () => {
     const { s, section } = await rig([pal('a', 'Old Set', 2000, ['OLD HARP']), pal('b', 'New Set', 1000, ['NEW'])]);
-    s.older.set('a', '1 entry uses older versions');
+    s.older.set('a', { note: '1 entry uses older versions' });
     section.refresh();
     const [old, fresh] = rows();
     expect(old.querySelector('.lpal-older')!.textContent).toBe('1 entry uses older versions');
@@ -333,5 +336,31 @@ describe('Update palette on a saved palette (owner 2026-12-02, Q15), on its own 
     expect(s.updated).toEqual(['a', 'a']);
     section.open('b');
     expect(openView().querySelector<HTMLElement>('.palette-older')!.hidden).toBe(true);
+  });
+
+  it('a stale stored marker shows dimmed; a palette worked out first says "checking…" on its button; the check\'s progress shows on the list and the open palette, redrawn by marks() without redrawing its chips', async () => {
+    const { s, section } = await rig([pal('a', 'Old Set', 2000, ['OLD HARP']), pal('b', 'New Set', 1000, ['NEW'])]);
+    s.older.set('a', { note: '2 entries use older versions', stale: true });
+    s.older.set('b', { note: null, stale: true, checking: true });
+    s.progress = { n: 3, of: 20 };
+    section.marks();
+    const [old, fresh] = rows();
+    expect(old.querySelector('.lpal-older')!.classList.contains('stale')).toBe(true);
+    expect(btn(fresh, 'checking…')!.disabled).toBe(true);
+    const bar = document.querySelector<HTMLElement>('.lpal-list .palette-progress')!;
+    expect([bar.hidden, bar.textContent]).toEqual([false, 'checking 3 of 20']);
+
+    section.open('a');
+    const chips = openView().querySelector('.palette-grid')!.firstElementChild;
+    s.older.set('a', { note: '2 entries use older versions', checking: true });
+    s.progress = { n: 4, of: 20 };
+    section.marks();
+    expect(openView().querySelector('.palette-grid')!.firstElementChild).toBe(chips);
+    expect(openView().querySelector('.palette-older')!.classList.contains('stale')).toBe(false);
+    expect(openView().querySelector<HTMLButtonElement>('.palette-older-go')!.textContent).toBe('checking…');
+    expect(openView().querySelector('.palette-progress')!.textContent).toBe('checking 4 of 20');
+    s.progress = null;
+    section.marks();
+    expect(openView().querySelector<HTMLElement>('.palette-progress')!.hidden).toBe(true);
   });
 });
