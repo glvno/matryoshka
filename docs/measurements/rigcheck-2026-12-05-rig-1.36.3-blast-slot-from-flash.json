@@ -1,0 +1,28 @@
+{
+ "time": "Sat Dec  5 16:57:24 2026",
+ "phase": "blastslot",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/lim"
+ ],
+ "checks": [
+  {
+   "id": "r2c-set",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r2c",
+   "name": "slot RIG BLAST holds the raw binary (Output level 13483) as written, and a program change loads it from flash (SLOT_NOW)",
+   "ok": true,
+   "detail": "slot 48, write 0, read back = sent True, SLOT_NOW [48]"
+  },
+  {
+   "id": "r2c",
+   "name": "loaded from flash it plays as the 0.15 patch: chord within 1.0 dB, plays (> -90 dBFS), no TOO LOUD",
+   "ok": true,
+   "detail": "-72.18 vs -72.0 dBFS, TOO LOUD False, master_q12 187"
+  }
+ ],
+ "all_pass": true
+}

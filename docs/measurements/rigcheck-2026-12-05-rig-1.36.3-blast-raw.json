@@ -1,0 +1,30 @@
+{
+ "rejudged": "2026-12-05, Main: the stored running patch = the bytes sent; \"plays\" = > -90 dBFS",
+ "checks": [
+  {
+   "id": "r2-set",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r2",
+   "name": "the scratch slot (RIG SCRATCH) is current",
+   "ok": true,
+   "detail": 48
+  },
+  {
+   "id": "r2",
+   "name": "the blast patch (Output level 13483, sent raw) is taken (ACK 0); the FM-1 stores what it received (each stored running patch = the bytes sent; the clamp applies at every load and set, D-1129)",
+   "ok": true,
+   "detail": "acks 0/0, stores 0/0; blast-legit-fm1.bin = blast-legit.m1p True, blast-raw-fm1.bin = blast-raw.m1p True (run: acks 0/0, stores 0/0, lengths 2527/2527, differing bytes [769, 770, 771, 772], word (9830, 883621888, 769))"
+  },
+  {
+   "id": "r2",
+   "name": "it plays quiet: the chord = the 0.15 patch's within 1.0 dB, plays (> -90 dBFS), no TOO LOUD",
+   "ok": true,
+   "detail": "-72.19 vs -71.62 dBFS (-0.57 dB), TOO LOUD False"
+  }
+ ],
+ "all_pass": true
+}

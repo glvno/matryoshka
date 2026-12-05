@@ -1,0 +1,40 @@
+{
+ "time": "Sat Dec  5 16:48:34 2026",
+ "phase": "mute",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/lim"
+ ],
+ "checks": [
+  {
+   "id": "r3-set",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r3",
+   "name": "round 1: LIM LOUD at LIMITER -6: sound for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH",
+   "ok": false,
+   "detail": "sound 0.25 s from 0.12 s, loudest frame -38.8 dBFS, peak 0.011; after: 3.22 s, loudest -56.2 dBFS; bar ['TOO LOUD: CHANGE PATCH']"
+  },
+  {
+   "id": "r3",
+   "name": "the next patch load (LIM BACK) plays again: level = before the mute within 1.0 dB, the bar note gone",
+   "ok": true,
+   "detail": "-43.33 vs -43.33 dBFS, bar []"
+  },
+  {
+   "id": "r3",
+   "name": "round 2: LIM LOUD at LIMITER -6: sound for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH",
+   "ok": true,
+   "detail": "sound 0.26 s from 0.12 s, loudest frame -38.8 dBFS, peak 0.011; after: 3.21 s, loudest -120.0 dBFS; bar ['TOO LOUD: CHANGE PATCH']"
+  },
+  {
+   "id": "r3",
+   "name": "the next patch load (Hera 6 by program change) plays again: chord = before within 2.0 dB, the bar note gone",
+   "ok": true,
+   "detail": "-50.35 vs -50.35 dBFS"
+  }
+ ],
+ "all_pass": false
+}
