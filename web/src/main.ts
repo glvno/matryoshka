@@ -23,7 +23,7 @@ import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings, velLevelUse } fro
 import { closeFloat, openFloat, setupPopoverPositioning } from './popover';
 import { AudioHost } from './audio';
 import type { HostMsg } from './worklet';
-import { chipState, DeviceLink, deviceIndex, deviceLayoutKey, IGNORED_NOW, liveSync, sandboxChip, storeFullText, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, type ChipState, type DeviceEvent } from './device';
+import { chipState, DeviceLink, deviceIndex, deviceLayoutKey, IGNORED_NOW, liveSync, losesEditorPatch, sandboxChip, takesIndexed, storeFullText, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, type ChipState, type DeviceEvent } from './device';
 import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
@@ -224,10 +224,15 @@ const live = (): boolean => liveSync.syncs(device.connected, liveOn, fitsDevice)
 /** the FM-1 plays the editor's patch as uploaded (set by an upload; an FM-1 without LIVE, #185, may load a slot of its own
  * under it, which clears it) */
 let onEditorPatch = false;
+/** the FM-1's module indices are the editor's patch's (device.ts losesEditorPatch, D-1371): set with onEditorPatch by an
+ *  upload or a patch taken as the FM-1's, cleared by a slot it loads or stores, another program's upload, a new or lost
+ *  link, or a drawer rebuild the editor could not copy. Until then nothing it reports by module index is taken. Kept apart
+ *  from onEditorPatch, which a palette switch must still see as it was before the switch's SLOT_NOW to follow it */
+let indicesHeld = false;
 /** Live with an FM-1 on the editor's patch that reports its knobs and pages exactly (PARAM_NOW / FOCUS_NOW, feature bit 4):
  * a knob turn names its module and parameter, so it cannot land on another row (#185); otherwise (Live off, another firmware)
  * the mirror's K1..K4 positions turn the rows of the editor's page in focus */
-const exactKnobs = (): boolean => live() && onEditorPatch && device.hasPages;
+const exactKnobs = (): boolean => live() && onEditorPatch && indicesHeld && device.hasPages;
 // while Live is on, the FM-1 holds PRESET and program change (LIVE, #185; it lapses 5 s after the last); with the patch over
 // the budget too, paused (#200): nothing is sent, but PRESET still waits and the FM-1 says why
 const sayLive = (): void => {
@@ -450,7 +455,7 @@ device.onStatus = (msg) => {
   devStatus(msg);
   showPads();
   if (!device.connected) {
-    clearDevicePatternOrigins(); installedLayout = null;
+    clearDevicePatternOrigins(); installedLayout = null; indicesHeld = false;
     readFm1Vel();   // (reserved again: no FM-1)
     showBudget(); libraryDeviceChanged();
     factoryGone();
@@ -527,6 +532,11 @@ function alignSoon(): void {
   if (fm1Panel && panelReported()) panelAlign.soon();
 }
 device.onEvent = (e) => {
+  if (losesEditorPatch(e)) {   // (what it reports by module index names another patch's modules now, and edits wait for an upload)
+    indicesHeld = false;
+    installedLayout = null;
+  }
+  if (e.kind === 'committed') return devStatus('Another program sent the FM-1 a patch: the editor follows the FM-1 again once it sends its own');
   if (e.kind === 'info') {
     if (editorSkips(device.info)) {   // (#702: set to ignore the editor while linked: the editor lets go of it, and of its panel)
       const port = device.input;
@@ -569,7 +579,7 @@ device.onEvent = (e) => {
     palette?.slotNow();   // (a hold-save stored the patch as it is before this: the palette compares the slot with it)
     clearDevicePatternOrigins();
     installedLayout = null;
-    if (!device.hasLive) onEditorPatch = false;   // (an FM-1 that takes LIVE loads no slot under Live: this is SAVE or a boot)
+    if (!device.hasLive) onEditorPatch = false;   // (an FM-1 that takes LIVE loads no slot under Live: this is SAVE, a boot or a palette switch)
     deviceSlot = { slot: e.slot, name: e.name };
     devStatus(`FM-1 plays slot ${slotLabel(e.slot)} ${e.name}`);
     return;
@@ -618,9 +628,13 @@ device.onEvent = (e) => {
     };
     if (take()) return;
     // (a preset the editor's lists have not got: as the FM-1 holds it, its effects found by structure)
+    const lost = (): void => {   // (its module indices are not the editor's now: nothing it reports by them is taken)
+      indicesHeld = false;
+      devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
+    };
     void device.getPresetRecord(e.key, e.name).then((r) => {
-      if (!(r && take({ structure: r.structure, name: e.name, values: r.values, ...(r.settings ? { settings: r.settings } : {}) }))) devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
-    }).catch(() => {});
+      if (!(r && take({ structure: r.structure, name: e.name, values: r.values, ...(r.settings ? { settings: r.settings } : {}) }))) lost();
+    }).catch(lost);
     return;
   }
   if (e.kind === 'palette') return palette?.received(e.now);   // (a switch, a hold-save, a write on the FM-1: the chips follow)
@@ -673,8 +687,7 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
     } finally { mark(false); }
     return;
   }
-  // (by module or device index, while the FM-1 still holds the patch from before an upload: see linkBusy)
-  if (from === 'device' && linkBusy() && ['track', 'voice', 'mute', 'locks', 'param', 'arms', 'focus', 'patternOp'].includes(e.kind)) return;
+  if (from === 'device' && !takesIndexed(e, linkBusy(), onEditorPatch && indicesHeld)) return;
   // the copy's own edits while it replays an FM-1 that reports its panel (#549): the FM-1 sends its own (TRACK_NOW,
   // LOCKS_NOW, PATTERN_NOW, SONG_NOW, MUTE, PATTERN_OP, VOICE_NOW), under Live; the copy's would be the same edit twice, or
   // one the FM-1's patch did not take
@@ -796,6 +809,7 @@ async function sendPatch(): Promise<boolean> {
       uploadGate.took(sent.bin);
       installedLayout = layout;
       onEditorPatch = true;
+      indicesHeld = true;
       baseline = JSON.stringify(editor.patch);
       uploadedLoad = load;
       uploadsDone++;
@@ -2189,12 +2203,14 @@ palette = new Palette({
     fm1Origin = o.slot ?? null;
     uploadGate.forget();
     onEditorPatch = true;
+    indicesHeld = true;
     installedLayout = deviceLayoutKey(editor.patch);
   },
   kept(slot) {
     // the FM-1 saved the patch it plays from the editor into the palette (HOME + a black key held, #1244): nothing loads
     // there, so the editor keeps its patch, and Live edits go on to the FM-1's
     onEditorPatch = true;
+    indicesHeld = true;
     if (slot) fm1Origin = slot;
     installedLayout = deviceLayoutKey(editor.patch);
   },
@@ -4010,6 +4026,7 @@ try {
 async function connectFm1(ask = false): Promise<void> {
   if (device.connected) clearDevicePatternOrigins();
   installedLayout = null;
+  indicesHeld = false;   // (another FM-1, or the same one again: its indices are the editor's once the patch is sent)
   padMap = null;   // (this FM-1's own map comes with its PADS_NOW)
   factoryGone();   // (another FM-1, or the same one again: its offer comes again below)
   try {
