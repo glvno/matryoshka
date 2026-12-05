@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.36.1 — 2026-12-05
+
+- **Editor 1.36.1: a Live preset pick that adds DUCK keeps the name Duck, and Save after it updates the patch instead of making a new one** ([D-1751](docs/ledger/releases.md#D-1751)). This is an editor update only: the FM-1 stays on firmware 1.36.0 with factory sounds version 30, and the firmware the editor offers is still 1.36.0's.
 - **Fixed: after picking a preset without Duck and then one with it, the FX panel showed Duck for a moment and then called it Compressor** ([D-1239](docs/ledger/patches-and-presets.md#D-1239)). Duck is the Library's Compressor set up to duck, and a preset load that put it back into the FX drawer named it after the Compressor. It now keeps the name the preset gives it. The FM-1's own screen still calls an effect it adds that way COMPRESSOR; the next firmware release renames Duck to Compressor everywhere.
 - **Fixed: Save made a new patch after an FX drawer preset was picked and the drawer came back to the chain the patch opened with** ([D-1699](docs/ledger/patches-and-presets.md#D-1699)). Effects a preset load puts back are new copies, and Save took them for a changed patch. Save, a candidate's Save… and Add to palette now take each such effect as the one the patch had in its place, with everything that refers to it, so the patch updates as it should; a real difference, such as a MIDI mapping on another row, still makes a new patch.
 
