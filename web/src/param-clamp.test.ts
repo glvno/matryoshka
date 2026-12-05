@@ -8,7 +8,7 @@ import { parseBinary } from './bin-parse';
 import { Editor, type EditorEvents } from './editor';
 import { Engine } from './engine';
 import { DEFS } from './modules';
-import { clampLine, clampPatch, loadClamps, newPatch, safeValue, topOf, validatePatch, type Patch } from './patch';
+import { clampLine, clampPatch, loadClamps, newPatch, safeValue, topOf, validatePatch, type ParamDef, type Patch } from './patch';
 import { encodePatch } from './patchbin';
 import HERA from './test-fixtures/HERA_6-blast.json';
 
@@ -24,6 +24,8 @@ vi.hoisted(() => {
 const hera = (): unknown => structuredClone(HERA);
 const output = (p: Patch) => p.modules.find((m) => m.type === 'output')!;
 const level = DEFS.output.params.find((q) => q.name === 'level')!;
+/** the bounds safeValue holds a parameter to */
+const bounds = (pd: ParamDef): [number, number] => pd.limits ?? [pd.min, topOf(pd)];
 
 /** every parameter the binary carries, as a value, outside its range (allowing the Q16 rounding) */
 function outOfRange(bin: Uint8Array): string[] {
@@ -34,7 +36,7 @@ function outOfRange(bin: Uint8Array): string[] {
     const ps = DEFS[m.type]?.params ?? [];
     for (const side of [m.params, m.b ?? []]) side.forEach((raw, j) => {
       const pd = ps[j], v = raw / 65536;
-      if (pd && (v < pd.min - 1 / 65536 || v > topOf(pd) + 1 / 65536)) bad.push(`${m.type}.${pd.name}=${v}`);
+      if (pd && (v < bounds(pd)[0] - 1 / 65536 || v > bounds(pd)[1] + 1 / 65536)) bad.push(`${m.type}.${pd.name}=${v}`);
     });
   }
   return bad;
@@ -58,7 +60,7 @@ describe('parameter clamp', () => {
     expect(output(p).params.level).toBe(0.15);
     for (const m of p.modules) for (const pd of DEFS[m.type].params) {
       const v = m.params[pd.name];
-      expect(v >= pd.min && v <= topOf(pd), `${m.type}.${pd.name}=${v}`).toBe(true);
+      expect(v >= bounds(pd)[0] && v <= bounds(pd)[1], `${m.type}.${pd.name}=${v}`).toBe(true);
     }
     const lines = loadClamps(p);
     expect(lines[0]).toBe('Output level was out of range (13483); set to 0.15');
