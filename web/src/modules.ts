@@ -2691,7 +2691,7 @@ const output: ModuleImpl<null> = {
     label: 'Output',
     inputs: [{ ...audio('l'), label: 'l (mono)' }, audio('r')],
     outputs: [],
-    params: [param('level', 0, 1, 0.15, { step: 0.01 })], // low by default: a new patch's first, unshaped note should not be loud
+    params: [param('level', 0, 1, 0.15, { step: 0.01, safeDefault: true })], // low by default: a new patch's first, unshaped note should not be loud; a garbage level loads as this, never full volume
   },
   init: () => null,
   process() {

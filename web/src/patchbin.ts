@@ -148,7 +148,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 
 import { DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
-import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef, type Patch } from './patch';
+import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, safeValue, SOURCES, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef, type Patch } from './patch';
 import { countBytes, hasTiming, noteWords, patternWords, TRACK_NOTES_1_26, wordCount } from './track';
 import { payloadHash } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
@@ -1321,7 +1321,7 @@ export function encodePatch(source: Patch, anyway = false, force = 0, allocation
     const pres = def.paramInputs && ver >= COUNTED ? presenceOf(m) : 0;
     if (ver >= COUNTED) out[at++] = ps.length | (def.paramInputs && !pres ? REC_TEMPLATE : 0) | (stereoIn(m, groups) ? REC_STEREO : 0);
     for (const pd of ps) {
-      dv.setInt32(at, toQ16(m.params[pd.name] ?? pd.default), true);
+      dv.setInt32(at, toQ16(safeValue(pd, m.params[pd.name])), true);   // (the last line of defence: nothing out of range reaches the FM-1)
       at += 4;
     }
     if (def.paramInputs) {
@@ -1381,7 +1381,7 @@ export function encodePatch(source: Patch, anyway = false, force = 0, allocation
     at += sides.length;
   }
   const bValue = (m: ModuleInst, pd: ParamDef): void => {
-    dv.setInt32(at, toQ16(m.paramsB?.[pd.name] ?? m.params[pd.name] ?? pd.default), true);
+    dv.setInt32(at, toQ16(safeValue(pd, m.paramsB?.[pd.name] ?? m.params[pd.name])), true);
     at += 4;
   };
   const moduleMask = (): void => {

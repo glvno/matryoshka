@@ -10,7 +10,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, clampPatch, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
@@ -381,6 +381,7 @@ export class Engine {
       this.groups = [];
     }
     const was = glide && !fresh ? new Map([...this.nodes].map(([id, n]) => [id, { node: n, params: n.params }])) : null;
+    clampPatch(source, DEFS);   // (the preview never plays a value outside its range, however the patch got here)
     const routingError = keyRouteError(source);
     if (routingError) throw new Error(routingError);
     const rack = rackPlan(source);   // (the binary's FX rack: the FM-1 runs the same targets, engine.c fx_load)
@@ -1058,6 +1059,8 @@ export class Engine {
 
   setParam(id: number, name: string, value: number): void {
     const m = this.src?.modules.find((x) => x.id === id);
+    const pd = m && DEFS[m.type]?.params.find((q) => q.name === name);
+    if (pd) value = safeValue(pd, value);
     if (m?.type === ALLOC) {
       // the voice count, assign, legato, priority, unison: the groups change, the patch loads again (running modules keep their
       // state), as it plays now: a preset's rows set just before stay
