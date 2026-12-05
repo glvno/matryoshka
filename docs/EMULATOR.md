@@ -104,7 +104,12 @@ authored as the owner) with a firmware change (`firmware_paths` in `tools/ci_che
 scripts (`emu_paths`), a pull request labelled `emu-full` (read when the run starts: add the label, then re-run the
 workflow or push), a dispatch with `emu`, or a release-candidate dispatch. It never runs by itself for the owner's pull
 requests or a push to `main`. `emu-smoke` and each `emu-scenarios` part use the GitHub environment `emulator`, whose
-required reviewer is the owner: when gated in they wait for his approval instead of running by themselves. The required
+required reviewer is the owner: when gated in they wait for an approval instead of running by themselves. The approval
+comes from the owner or from the main agent on his behalf, through the owner's account (`glvno`): the run's "Review
+deployments", or `gh api -X POST repos/glvno/matryoshka/actions/runs/RUN/pending_deployments` with the `emulator`
+environment's id and `state=approved`. Before approving, the main agent reads the pull request's diff for changes to
+the CI workflows (`.github/`), the build or test scripts, or anything else that would run differently on the runners;
+if it finds any, it does not approve, and the run waits for the owner. The required
 check is `emu-gate`, which needs them: it passes when `changes` leaves the suite out (the owner's pull requests, which
 ask no approval), fails when an emulator job fails or its approval is refused, and stays pending while the approval waits. The
 `budget` job needs only `build` and runs on every firmware change. After the `build` job:
