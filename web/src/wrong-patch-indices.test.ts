@@ -51,7 +51,7 @@ describe('a patch the editor never sent: its rows by index', () => {
     expect(losesEditorPatch({ kind: 'committed' })).toBe(true);
     expect(losesEditorPatch({ kind: 'info' })).toBe(false);   // (the first LIVE after Live starts or lapses brings one)
     expect(losesEditorPatch(params(56, 0, 13483))).toBe(false);
-    let held = true;   // (main.ts onEditorPatch: Hera 6 sent, Live on)
+    let held = true;   // (main.ts indicesHeld: Hera 6 sent, Live on)
     for (const e of [{ kind: 'slot', slot: 19, name: 'VERONA DRUM 1' } as DeviceEvent, ...VERONA_ROWS.map(([i, j, v]) => params(i, j, v))]) {
       if (losesEditorPatch(e)) held = false;
       if (e.kind === 'param') expect(takesIndexed(e, false, held), `${e.module}.${e.param}`).toBe(false);

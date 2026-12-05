@@ -86,7 +86,7 @@ export const liveSync = {
   sandboxRuns: (fm1Runs: boolean, editorPlays: boolean): boolean => fm1Runs || editorPlays,
 };
 /**
- * An FM-1 event after which it may no longer hold the patch the editor sent it (main.ts onEditorPatch, #185): a slot it
+ * An FM-1 event after which it may no longer hold the patch the editor sent it (main.ts indicesHeld, #185): a slot it
  * loaded or stored (SLOT_NOW: a palette switch, a boot, a SAVE, PRESET on firmware without LIVE), or a patch another
  * program uploaded to it (`committed`: a second editor tab, the emulator checks, a tool). Not an INFO nobody here asked
  * for: the first LIVE after Live starts or lapses (a tab in the background) brings one too. Until the editor sends its
@@ -96,7 +96,7 @@ export const liveSync = {
  */
 export const losesEditorPatch = (e: DeviceEvent): boolean => e.kind === 'slot' || e.kind === 'committed';
 /** an FM-1 event that names a module by its device index (deviceIndex) is taken into the editor's patch only while the FM-1
- *  holds that patch as the editor's indices have it: `held` (main.ts onEditorPatch: sent or taken as the FM-1's since the
+ *  holds that patch as the editor's indices have it: `held` (main.ts onEditorPatch and indicesHeld: sent or taken as the FM-1's since the
  *  last losesEditorPatch event) and no upload queued or under way (`busy`: the FM-1 holds the patch from before it, whose
  *  indices can differ). Every other event is taken */
 export const takesIndexed = (e: DeviceEvent, busy: boolean, held: boolean): boolean =>
@@ -355,7 +355,7 @@ export class DeviceLink {
   private inp: MIDIInput | null = null;
   private waiter: { match: (p: ReturnType<typeof parse>) => boolean; done: (p: NonNullable<ReturnType<typeof parse>>) => void } | null = null;
   /** when this link last sent an upload's COMMIT (performance.now()): an answer to it is not another program's */
-  private ownCommit = 0;
+  private ownCommit = -Infinity;
   private chain: Promise<unknown> = Promise.resolve();
   private paramQueue = new Map<string, [number, number, number]>();
   private paramTimer = 0;
