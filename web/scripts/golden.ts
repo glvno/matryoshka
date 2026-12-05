@@ -31,7 +31,7 @@ import { addDrawer, catalogEffectDef, convertLegacyBus, EFFECT_CATALOG, insertEf
 import { setKind, setSwitches, setTarget } from '../src/buttons';
 import PANEL_BANK from '../factory/bank.json';
 import PANEL_EXAMPLES from '../factory/examples.json';
-import { validatePatch } from '../src/patch';
+import { validatePatch, withinRange } from '../src/patch';
 import { packedListC } from './factory-lz';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
@@ -5817,7 +5817,7 @@ if (process.env.GOLDEN_PATCHES) {
 for (const [name, patch] of Object.entries(tests)) {
   if (process.env.GOLDEN_ONLY && name !== process.env.GOLDEN_ONLY) continue;
   const e = new Engine(SR);
-  e.load(patch);
+  e.load(withinRange(patch, DEFS));   // (as the FM-1 gets it: encodePatch puts a kit's value past its range back in it)
   const END = ends[name] ?? END_DEFAULT;
   const l = new Float32Array(END);
   const r = new Float32Array(END);
