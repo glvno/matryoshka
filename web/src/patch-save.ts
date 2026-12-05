@@ -6,6 +6,7 @@
 // Performance state is never saved: the selected pattern (the global tempo, mutes, solos, arming and QUANTIZE are not
 // in a patch). The patch tempo goes with the palette entry from firmware 1.34, so in 1.33.1 it is kept out of the patch.
 import { assemblyById, fixAssemblies } from './assembly';
+import { alignDrawers } from './drawer-align';
 import { applyPreset, capturePreset, heldPreset, rememberedPreset, sameName } from './device-presets';
 import { DEFS } from './modules';
 import { ensureMain, type Patch } from './patch';
@@ -107,9 +108,11 @@ function structureChange(a: Patch, b: Patch): string {
  * in Your patches). Each top-level engine with presets (presetEngines) of the same structure as in `base` whose card
  * values (with its FX drawer) differ is a changed device, unless it now plays a preset exactly as stored. The preset it
  * had loaded: the one its card remembers, else the one `base` played exactly (a factory engine opens on Init's values).
- * Everything else that differs needs a patch, with the reason; the tempo is reported apart.
+ * Everything else that differs needs a patch, with the reason; the tempo is reported apart. A drawer that preset loads
+ * rebuilt back to `base`'s chain is `base`'s (drawer-align.ts alignDrawers, D-1699).
  */
-export function planSave(sound: Patch, base: Patch): SavePlan {
+export function planSave(heard: Patch, base: Patch): SavePlan {
+  const sound = alignDrawers(heard, base);
   const devices: ChangedDevice[] = [], playing: SavePlan['playing'] = [];
   const t0 = tempoOf(base), t1 = tempoOf(sound);
   const tempo = q16(t0) === q16(t1) ? null : { from: t0, to: t1 };

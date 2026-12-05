@@ -4792,6 +4792,56 @@ async function main() {
         await openSynced('Hera 6');
       }
     },
+    // The owner's report (2026-12-05, D-1239, D-1699): under Live, Hera 6 picks a drawer preset without DUCK (its Drive
+    // only), then factory Init, whose drawer ends in DUCK. Both go to the FM-1 as PRESET_LOAD (D-1698) and the drawer is
+    // rebuilt each time; the rebuilt DUCK's card is named Duck, as Init names it (the FX tab said Duck from the load's marks,
+    // then Compressor, its definition's name), and Save finds the patch as opened (it made a new patch: the rebuilt
+    // effects' new ids read as a structure change)
+    async duckPick() {
+      const NAME = 'ZZ NODUCK';
+      const drawer = () => page.evaluate(() => {
+        const p = JSON.parse(window.__m1test.patchJson());
+        const all = (p.assemblies ?? []).filter(Boolean);
+        const hera = all.find((a) => a.label === 'Hera 6');
+        const d = all.find((a) => a.drawer && hera?.children?.includes(a.id));
+        return { fx: (d?.children ?? []).map((id) => all.find((x) => x.id === id)?.label ?? ''), tab: [...document.querySelectorAll('.fx-tr')].map((e) => e.textContent) };
+      });
+      const drop = () => page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true, true), NAME).catch(() => {});
+      /** preset `nm` picked from Hera 6's menu: how it went to the FM-1 (picks confirmed by DRAWER_NOW, uploads) */
+      const pick = async (nm) => {
+        const s0 = await T();
+        await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Hera 6'))?.click());
+        await page.locator('.ctx-fixed [role="menuitem"]', { hasText: nm }).first().click({ timeout: 3000 }).catch(() => {});
+        const s = (await until(async () => { const x = await T(); return x.drawerPicks > s0.drawerPicks && !x.uploadPending ? x : null; }, 8000)) ?? (await T());
+        await emu.elapse(300);
+        return `picks ${s.drawerPicks - s0.drawerPicks}, uploads ${s.uploads - s0.uploads}; status ${s.status}`;
+      };
+      await check('duck pick: Hera 6 opens, synced', await openSynced('Hera 6'));
+      try {
+        await drop();
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, false, true), NAME);
+        await check('duck pick: a preset of Hera 6 without DUCK (its Drive only) is one of the editor\'s presets', !!r && r.drawer === 1, JSON.stringify(r));
+        if (!r) return;
+        const one = await pick(NAME);
+        const d1 = await drawer();
+        await check('duck pick: picking it goes as PRESET_LOAD; the drawer holds Drive', one.startsWith('picks 1, uploads 0') && JSON.stringify(d1.fx) === '["Drive"]', `${one}; ${JSON.stringify(d1)}`);
+        const two = await pick(r.from);
+        await sleep(1500);   // (the load's marks on the FX tab: what it shows after them is the cards' names)
+        const d2 = await drawer();
+        await check(`duck pick: then ${r.from} goes as PRESET_LOAD; the rebuilt drawer is Drive, Delay, Reverb, Duck (not Compressor)`,
+          two.startsWith('picks 1, uploads 0') && JSON.stringify(d2.fx) === '["Drive","Delay","Reverb","Duck"]' && !d2.tab.some((t) => t.includes('Compressor')), `${two}; ${JSON.stringify(d2)}`);
+        const plan = await page.evaluate(async () => {
+          const { planSave, saveBase } = await import('/src/patch-save.ts');
+          const p = JSON.parse(window.__m1test.patchJson());
+          const base = saveBase(p, '', []);
+          return base && planSave(p, base.patch);
+        });
+        await check('duck pick: Save finds Hera 6 as opened (no new patch, nothing to save over)', !!plan && plan.patch === '' && !plan.devices.length, JSON.stringify(plan));
+      } finally {
+        await drop();
+        await openSynced('Hera 6');
+      }
+    },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
     // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
     // Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B keeps its edits across

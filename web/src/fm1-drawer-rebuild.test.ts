@@ -16,6 +16,7 @@ import { parseBinary, type BinPatch } from './bin-parse';
 import { applyPreset, presetsOf, type Preset } from './device-presets';
 import './factory-presets';
 import { Fm1Ui } from './fm1-ui';
+import { DUCK_NAME } from './factory-duck';
 import { removeEffect } from './fx-drawer';
 import { drawerScope, effectSettings, resolveEffects } from './fx-preset';
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
@@ -148,7 +149,13 @@ describe('a drawer preset of another chain loaded by the FM-1 (PRESET, PRESET_LO
             const ui = await Fm1Ui.create(bytes);
             expect(ui.load(encodePatch(before), patchName.toUpperCase())).toBe(0);
             const r = ui.presetLoad(binaryPage(before, `a${inst.id}`, 0)![0], plan.key, plan.name, encodePresetV2({ values: v.preset.values, drawer: v.drawer, settings: v.preset.settings }))!;
-            const want = parseBinary(encodePatch(ed))!, got = parseBinary(r.bin);
+            // (the FM-1 names an effect it adds by its built-in record, one per structure: DUCK's is the Library
+            // Compressor's, so a DUCK the rebuild adds is Compressor there and Duck in the editor, D-1239, until DUCK is
+            // renamed Compressor everywhere, owner 2026-12-05)
+            const named = structuredClone(ed);
+            for (const e of drawerScope(named, named.assemblies!.find((x) => x.id === inst.id)!)!.effects)
+              if (e.label === DUCK_NAME && before.assemblies!.find((x) => x.id === e.id)?.label !== DUCK_NAME) e.label = 'Compressor';
+            const want = parseBinary(encodePatch(named))!, got = parseBinary(r.bin);
             picked++;
             added += drawerScope(ed, a)!.effects.filter((e) => !before.assemblies!.some((x) => x.id === e.id)).length;
             const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want) ?? lost(before, ed, inst.id, v.preset.settings!) : 'the FM-1\'s binary does not read';

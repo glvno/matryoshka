@@ -84,8 +84,9 @@ export interface EffectEntry {
   source: { type: string } | { def: AssemblyDef };
   dc?: true;
 }
-/** what insertEffect takes: a module or an assembly in the patch, a saved assembly, or a module type */
-export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef } | { type: string };
+/** what insertEffect takes: a module or an assembly in the patch, a saved assembly (`name`: its card's name, when it is
+ *  not the definition's: a drawer rebuild adds DUCK, the Library Compressor's definition, as Duck), or a module type */
+export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef; name?: string } | { type: string };
 
 // ---- the effects there are ----
 
@@ -562,20 +563,19 @@ export function insertEffect(p: Patch, drawer: AssemblyInst, effect: EffectSourc
     for (const s of extra.sources[ch]) addOnce(ends.sources[ch], s);
     for (const t of extra.dests[ch]) addOnce(ends.dests[ch], t);
   }
-  // its card's name (#1298): its own, numbered only when another effect of this drawer already has it ("Smear",
-  // "Smear 2"); cards elsewhere in the patch do not count, and the number comes from what the drawer holds now, so an
-  // add that was undone leaves none behind
-  e.label = uniqueLabel(effectsOf(p, drawer).filter((x) => x.id !== e.id).map((x) => x.label), ownName(e));
+  // its card's name (#1298): its own (a definition's: the name given with it, else the definition's), numbered only when
+  // another effect of this drawer already has it ("Smear", "Smear 2"); cards elsewhere in the patch do not count, and the
+  // number comes from what the drawer holds now, so an add that was undone leaves none behind
+  e.label = uniqueLabel(effectsOf(p, drawer).filter((x) => x.id !== e.id).map((x) => x.label), ownName(e, 'def' in effect ? effect.name : undefined));
   addChild(p, drawer, e.id);
   place(drawer, e.id, at);
   applyChain(p, drawer, ends);
   return e;
 }
 
-/** an effect's own name: its label, less a number it took only because another card had the same name ("Smear 2" of an
- *  effect named "Smear"); a name the user gave it stays */
-function ownName(a: AssemblyInst): string {
-  const label = a.label || a.name;
+/** an effect's own name: its label (or `label`), less a number it took only because another card had the same name
+ *  ("Smear 2" of an effect named "Smear"); a name the user gave it stays */
+function ownName(a: AssemblyInst, label = a.label || a.name): string {
   const n = label.startsWith(`${a.name} `) ? label.slice(a.name.length + 1) : '';
   return /^\d+$/.test(n) ? a.name : label;
 }
