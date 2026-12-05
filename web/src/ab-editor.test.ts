@@ -273,6 +273,27 @@ describe('candidates in the editor (D-970, D-1425)', () => {
     expect(editor.makeCandidates(1)[0].letter).toBe('E');   // (letters are never given twice)
   });
 
+  it('Clear candidate list: the one heard stays as it is, nothing is played or sent, its undo stays; Undo puts the rest back at their places', () => {
+    const { editor, fm1, log } = rig(relocatedPatches['Oracle V']());
+    editor.makeCandidates(3);   // B, C, D; on B
+    editor.showSnapshot('C');
+    editor.mutate('mutate', { modules: [movable(editor.patch).id], assemblies: [] });   // (C tweaked: an undo step of C)
+    const heard = sound(editor.patch);
+    log.length = 0;
+    const gone = editor.clearSnapshots();
+    expect(gone.map((d) => d.s.letter)).toEqual(['A', 'B', 'D']);
+    expect([letters(editor), editor.snaps.current]).toEqual([['C'], 'C']);
+    expect([sound(editor.patch), sound(fm1())]).toEqual([heard, heard]);
+    expect(log).toEqual([]);   // (no load, no param: the FM-1 and the engine play on)
+    expect(editor.snaps.deleted.slice(0, 3)).toEqual(gone);
+    expect(editor.clearSnapshots()).toEqual([]);
+    expect(editor.putBackAll(gone).map((s) => s.letter)).toEqual(['A', 'B', 'D']);
+    expect([letters(editor), editor.snaps.current]).toEqual([['A', 'B', 'C', 'D'], 'C']);
+    expect(editor.putBackAll(gone)).toEqual([]);   // (back already)
+    editor.undo();   // (C's own step, kept through the clear)
+    expect(sound(editor.patch)).not.toBe(heard);
+  });
+
   it('Mutate edits the candidate heard in place, one undo step of it, and keeps no copy (D-975)', () => {
     const { editor } = rig(relocatedPatches['Oracle V']());
     const before = sound(editor.patch);
