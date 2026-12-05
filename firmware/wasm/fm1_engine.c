@@ -158,6 +158,18 @@ WASM_EXPORT("fm1e_vel_level") void fm1e_vel_level(uint32_t pct)   /* the editor'
 }
 WASM_EXPORT("fm1e_limiter") void fm1e_limiter(uint32_t v) { eng_limiter(v); }   /* the ear guard: 0 OFF, k = 1..4 -3k dB (D-1128) */
 WASM_EXPORT("fm1e_limiter_muted") uint32_t fm1e_limiter_muted(void) { return (uint32_t)eng_limiter_muted(); }   /* the ear guard muted the patch: until the next load or OFF */
+/* the ear guard alone on n <= ENG_BLOCK frames already in fm1e_l / fm1e_r (web/src/limiter-parity.test.ts: the C guard against
+ * engine.ts's on the same blocks); nonfinite: a float state turned NaN first (nf_check). Whether it is muted */
+WASM_EXPORT("fm1e_guard") uint32_t fm1e_guard(uint32_t n, uint32_t nonfinite)
+{
+    float bad[1] = {0.0f};
+    if (nonfinite) {
+        bad[0] = __builtin_nanf("");
+        nf_check(bad, 1);
+    }
+    ear_guard(out_l, out_r, n > ENG_BLOCK ? ENG_BLOCK : n);
+    return (uint32_t)eng_limiter_muted();
+}
 WASM_EXPORT("fm1e_clock_tick") void fm1e_clock_tick(void) { eng_clock_tick(); }
 WASM_EXPORT("fm1e_clock_external") void fm1e_clock_external(uint32_t on) { eng_clock_external((int)on); }
 
