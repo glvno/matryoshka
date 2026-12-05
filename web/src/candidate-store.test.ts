@@ -99,6 +99,30 @@ describe('candidate sets per patch (D-972 as amended)', () => {
     expect(store.get('s0')).toBeDefined();
   });
 
+  it('Clear all candidate lists: every set but the open one removed and written so; Undo puts each back as it was, opened as it was', async () => {
+    const { backend, landed } = recorder();
+    const store = new CandidateStore(backend, validate);
+    await store.ready;
+    for (let i = 0; i < 3; i++) store.save(two(`s${i}`, `S${i}`, 10 + i));
+    store.get('s0')!.deleted = [{ s: cand('C', patch('S0')), at: 2 }];
+    await settle();
+    landed.length = 0;
+    const gone = store.removeAll('s1');
+    expect(gone.map((s) => s.id)).toEqual(['s2', 's0']);
+    expect(store.all().map((s) => s.id)).toEqual(['s1']);
+    await settle();
+    expect(landed.sort()).toEqual(['delete s0', 'delete s2']);
+    store.putBack(gone);
+    expect(store.all().map((s) => [s.id, s.opened])).toEqual([['s2', 12], ['s1', 11], ['s0', 10]]);
+    expect(store.get('s0')!.deleted).toHaveLength(1);   // (its Recently deleted with it, this session)
+    // (a set of that id stored again since is not replaced)
+    store.removeAll('s1');
+    store.save(two('s2', 'again', 20));
+    store.putBack(gone);
+    expect(store.get('s2')!.name).toBe('again');
+    expect(store.removeAll('none').map((s) => s.id)).toEqual(['s2', 's1', 's0']);
+  });
+
   it('the writes of a set land in order, and Recently deleted is never written but stays in memory', async () => {
     const { backend, landed, written } = recorder();
     const store = new CandidateStore(backend, validate);

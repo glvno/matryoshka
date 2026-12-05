@@ -46,7 +46,8 @@ import { LimiterMeters } from './limit-view';
 import { EnvScreens } from './env-view';
 import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
 import { askUpdatePalette } from './update-palette-view';
-import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
+import { updateNote } from './palette-update';
+import { idbPlans, memoryPlans, PalettePlans, workerRunner } from './palette-plans';
 import { drawerClash, olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { Palette, type Chip as PaletteChip, type SlotOrigin } from './palette';
 import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
@@ -2045,6 +2046,27 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--snap-col-
 // Library (its rows are dragged onto it), a dot per position on the folded rail. Saved palettes (#1236, saved-palettes.ts,
 // library-palettes.ts): kept in this browser, edited in Library › Palettes, sent to the FM-1 and saved from it
 const paletteStore = new SavedPaletteStore(paletteBackend() ?? paletteMemory(), (p) => validatePatch(p, DEFS));
+/** the saved palettes' Update palette markers: stored in this browser, the stale ones worked out again in a worker
+ *  (palette-plans.ts, D-1514) */
+const palettePlans = new PalettePlans({
+  backend: idbPlans() ?? memoryPlans(),
+  run: workerRunner(() => new Worker(new URL('./palette-plan-worker.ts', import.meta.url), { type: 'module' })),
+  palette: (id) => paletteStore.get(id),
+  onChange: () => { palettesPane?.marks(); dockMarks(); },
+});
+/** Update palette's marker on saved palette `p` as stored (D-1514): its note, only when it would change something */
+function savedMarker(p: SavedPalette): { note: string | null; stale: boolean; checking: boolean } {
+  const m = palettePlans.marker(p);
+  return { note: m?.changes ? updateNote(m.older, m.changes) : null, stale: !!m?.stale, checking: !!m?.checking };
+}
+/** the Library's dock square, when it shows a saved palette: its marker and the check's progress */
+function dockMarks(): void {
+  const p = dockState()?.saved;
+  if (!p) return;
+  const m = savedMarker(p);
+  paletteLib.setUpdate(m.note || m.checking ? SAVED_UPDATE_TITLE : null, m.note, m);
+  paletteLib.setProgress(palettePlans.progress());
+}
 /** the Library's dock square now: hidden (a palette open in Library › Palettes shows its own chips), or the saved palette
  *  open there, which it shows in the other sections so their rows can be dropped into it (null: the FM-1's); set once the
  *  Library's sections are made */
@@ -2127,7 +2149,7 @@ const dockActs: PaletteActions = {
   move: (from, to) => { const p = dockState()?.saved; if (p) paletteStore.move(p.id, from, to); else paletteActs.move(from, to); },
   drop: (pos, item) => { const p = dockState()?.saved; if (p) void dropOnSaved(p.id, pos, item, chipAt(pos)); else paletteActs.drop(pos, item); },
   save: paletteActs.save,
-  update: (anchor) => { const p = dockState()?.saved; if (p) updateSavedPalette(p); else paletteActs.update?.(anchor); },
+  update: (anchor) => { const p = dockState()?.saved; if (p) void updateSavedPalette(p); else paletteActs.update?.(anchor); },
 };
 const paletteSide = new PaletteView(paletteActs);
 snapColumn.querySelector('.snap-foot')!.after(paletteSide.el);
@@ -2174,10 +2196,12 @@ function renderPalette(): void {
   if (dock?.saved) {
     paletteLib.setHead(dock.saved.name);
     paletteLib.setSave(null);
-    const plan = savedPlan(dock.saved);
-    paletteLib.setUpdate(plan.changes ? SAVED_UPDATE_TITLE : null, updateNote(plan.older, plan.changes));
+    dockMarks();
     paletteLib.render(dock.saved.sounds.map(soundChip), 'saved');
-  } else paletteLib.render(chips, mode);
+  } else {
+    paletteLib.setProgress(null);
+    paletteLib.render(chips, mode);
+  }
   renderPaletteRail(paletteRail, chips, mode, paletteActs.click);
   // (the FM-1 tab's HOME-held overview shows the same palette, as the FM-1 has it or as last read, each entry by its first
   // preset's name and its patch's, D-942)
@@ -2328,15 +2352,6 @@ function olderFm1Entries(): void {
     if (n) renderPalette();
   });
 }
-/** Update palette on a saved palette (Q15) as planned for its sounds (planSavedUpdate), kept while they stay the same */
-const savedPlans = new Map<string, { changed: number; plan: SavedUpdatePlan }>();
-function savedPlan(p: SavedPalette): SavedUpdatePlan {
-  const kept = savedPlans.get(p.id);
-  if (kept?.changed === p.changed) return kept.plan;
-  const plan = planSavedUpdate(p.sounds);
-  savedPlans.set(p.id, { changed: p.changed, plan });
-  return plan;
-}
 /** the summary of an Update palette: each entry's line, then the status line and a toast with Undo */
 function sayUpdated(head: string, entries: readonly string[], undo: (() => Promise<string> | string) | null): void {
   status.textContent = `${head}${entries.length ? ` · ${entries.join(' · ')}` : ''}`;
@@ -2344,17 +2359,23 @@ function sayUpdated(head: string, entries: readonly string[], undo: (() => Promi
   showUndo(status.textContent, () => void Promise.resolve(undo()).then((t) => { status.textContent = t; showToast(t); renderPalette(); libraryPanes.presets?.refresh(); }));
 }
 /** Update palette on saved palette `p` (owner 2026-12-02, Q15): each sound updated or folded (palette-update.ts), the
- *  rest kept, said per entry; one Undo puts every sound back */
-function updateSavedPalette(p: SavedPalette): void {
-  const plan = savedPlan(p), was = [...p.sounds];
+ *  rest kept, said per entry; one Undo puts every sound back. Its plan is worked out fresh in the worker, first in its
+ *  queue, with this browser's presets as they are (D-1514) */
+async function updateSavedPalette(p: SavedPalette): Promise<void> {
+  const plan = await palettePlans.full(p.id).catch((e: Error) => `Update palette failed: ${e.message}`);
+  if (typeof plan === 'string') {
+    status.textContent = plan;
+    return void showToast(plan);
+  }
+  const now = paletteStore.get(p.id);
+  if (!now) return;
+  const was = [...now.sounds];
   const entries = plan.updates.flatMap((u, pos) => (u && was[pos] ? [`${pos + 1} · ${was[pos]!.name}: ${u.says}`] : []));
-  plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(p.id, pos, u.sound); });
-  savedPlans.delete(p.id);
-  if (!plan.changes) return sayUpdated(`${p.name} is up to date`, entries, null);
-  sayUpdated(`Updated ${p.name}: ${plan.changes} entr${plan.changes === 1 ? 'y' : 'ies'} changed`, entries, () => {
-    plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(p.id, pos, was[pos]); });
-    savedPlans.delete(p.id);
-    return `${p.name} is back as it was`;
+  plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(now.id, pos, u.sound); });
+  if (!plan.changes) return sayUpdated(`${now.name} is up to date`, entries, null);
+  sayUpdated(`Updated ${now.name}: ${plan.changes} entr${plan.changes === 1 ? 'y' : 'ies'} changed`, entries, () => {
+    plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(now.id, pos, was[pos]); });
+    return `${now.name} is back as it was`;
   });
 }
 /** Update palette on the FM-1 (owner 2026-12-02, Q15, replacing Consolidate…, D-1441): what each entry needs, listed in
@@ -2566,7 +2587,8 @@ $('snap-generate').onclick = () => makeCandidates();
 $('snap-count').onclick = (e) => pickCount(e.currentTarget as HTMLElement);
 $('snap-duplicate').onclick = () => duplicate();
 $('snap-stop').onclick = () => { if (byEar) byEar.stop = true; };
-/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard */
+/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard, then
+ *  clearing the candidate lists */
 const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: 'Mutate', key: 'Alt+M', run: inPatch(() => void editor.mutate('mutate')) },
   { text: 'Randomize', run: inPatch(() => void editor.mutate('randomize')) },
@@ -2576,6 +2598,10 @@ const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: `Candidates per round: ${candidates} …`, run: () => pickCount(anchor) },
   { text: 'Duplicate', key: 'Shift+Alt+B', rule: true, run: () => duplicate() },
   { text: 'Save…', run: () => void saveSnapshot(editor.snaps.shown) },
+  { text: 'Clear candidates ▸', rule: true, danger: true, run: () => popMenu([
+    { text: 'For this patch', danger: true, run: () => clearCandidates() },
+    { text: 'For all patches', danger: true, run: () => clearAllCandidates() },
+  ], anchor) },
 ];
 /** a candidate's menu (right-click, double-click, ⋯ on the row heard), under `anchor` */
 const snapshotMenu = (s: Snapshot, anchor: HTMLElement): MenuItem[] => {
@@ -2660,6 +2686,40 @@ const putBack = (i: number): void => {
   const s = editor.putBack(i);
   status.textContent = s ? `candidate ${snapTitle(s)} is back` : `${CANDIDATE_LIMIT} candidates is the most for one patch: delete one first`;
 };
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** Clear candidates › For this patch (the ⋯ menu, Commands): every candidate of the open patch but the one heard into
+ *  Recently deleted, with Undo in a toast, as a delete does. The one heard is the current patch and stays as it is:
+ *  nothing is played or sent, so the patch as saved is what you hear */
+const clearCandidates = (): void => {
+  const gone = editor.clearSnapshots();
+  if (!gone.length) return void (status.textContent = 'nothing to clear: the one you hear is the only candidate');
+  const what = plural(gone.length, 'candidate');
+  status.textContent = `${what} cleared, you hear ${snapTitle(editor.snaps.shown)} as before (Undo, or Recently deleted under the list, puts them back)`;
+  showUndo(`${what} cleared`, () => {
+    const back = editor.putBackAll(gone);
+    status.textContent = `${plural(back.length, 'candidate')} back`;
+  });
+};
+/** Clear candidates › For all patches (the ⋯ menu, Commands): every patch's candidates this browser keeps
+ *  (candidate-store.ts) and the open patch's but the one heard, at once, without asking (owner 2026-12-05, D-1513); Undo
+ *  in a toast puts every one back. No patch changes: the one heard stays, and a patch opened later opens as saved, alone
+ *  as A */
+const clearAllCandidates = (): void => void candidateStore.ready.then(() => {
+  const others = candidateStore.all().filter((s) => s.id !== editor.snaps.id);
+  const here = editor.snaps.list.length - 1;
+  const n = here + others.reduce((t, s) => t + s.list.length, 0);
+  if (!n) return void (status.textContent = 'nothing to clear: no patch has candidates');
+  const patches = others.length + (here ? 1 : 0);
+  const what = `${plural(n, 'candidate')} ${patches === 1 ? 'of 1 patch' : `across ${patches} patches`}`;
+  const sets = candidateStore.removeAll(editor.snaps.id);
+  const gone = editor.clearSnapshots();
+  status.textContent = `${what} cleared, you hear ${snapTitle(editor.snaps.shown)} as before (Undo brings them back)`;
+  showUndo(`${what} cleared`, () => {
+    candidateStore.putBack(sets);
+    editor.putBackAll(gone);
+    status.textContent = `${what} back`;
+  });
+});
 /** revert (D-1425): candidate `letter` heard, then back to how it was made (one undo step of it) */
 const revertCandidate = (letter: string): void => {
   showStop(letter);
@@ -2939,6 +2999,8 @@ const commands = (): Command[] => {
     { kind: 'command', label: generateText(picks), detail: `Alt+N · ${candidates} candidates`, keywords: 'generate make candidates breed parents mutate variations snapshots audition sound design', run: inPatch(makeCandidates) },
     ...CANDIDATE_COUNTS.map((c) => ({ kind: 'command' as const, label: `Candidates per round: ${c}`, detail: c === candidates ? 'now' : undefined, keywords: 'generate rank cut make how many', run: () => setCandidates(c) })),
     { kind: 'command', label: 'Delete this candidate', detail: 'Alt+X · Undo or Recently deleted puts it back', keywords: 'remove drop cut loser snapshot', run: inPatch(() => removeCandidate(editor.snaps.current)) },
+    { kind: 'command', label: 'Clear candidates for this patch', detail: 'all but the one you hear · Undo or Recently deleted puts them back', keywords: 'clear delete remove empty reset all candidates snapshots list sound design', run: inPatch(clearCandidates) },
+    { kind: 'command', label: 'Clear candidates for all patches', detail: 'every patch’s candidates · Undo puts them back', keywords: 'clear delete remove empty reset every all patches candidates snapshots lists sound design', run: inPatch(clearAllCandidates) },
     ...(editor.tweaked(editor.snaps.shown) ? [{ kind: 'command' as const, label: 'Revert this candidate', detail: 'back to how it was made', keywords: 'original as made undo reset tweaked candidate', run: inPatch(() => revertCandidate(editor.snaps.current)) }] : []),
     ...editor.snaps.deleted.map((d, i) => ({ kind: 'command' as const, label: `Put back candidate ${snapTitle(d.s)}`, keywords: 'recently deleted restore undo candidate', run: inPatch(() => putBack(i)) })),
     { kind: 'command', label: 'Next candidate', detail: 'Alt+B · Alt+J', keywords: 'compare ab a/b switch flip cycle current patch snapshot', run: inPatch(() => cycleSnapshots(1)) },
@@ -5004,21 +5066,41 @@ palettesPane = libraryPanes.palettes = buildPalettesSection($('lib-palettes'), {
       status.textContent = `${was} keeps its name, and ${replaced.name} is back`;
     });
   },
-  opened: () => renderPalette(),
+  opened: (id) => {
+    if (id) palettePlans.front(id);
+    renderPalette();
+  },
   say: (text) => { status.textContent = text; },
-  older: (p) => { const plan = savedPlan(p); return plan.changes ? updateNote(plan.older, plan.changes) : null; },
-  update: (p) => updateSavedPalette(p),
+  older: (p) => savedMarker(p),
+  progress: () => palettePlans.progress(),
+  update: (p) => void updateSavedPalette(p),
 });
 dockState = () => {
   const id = palettesPane?.openId() ?? null;
   const inPalettes = librarySection === 'palettes';
   return { hidden: currentView !== 'library' || (inPalettes && !!id), saved: !inPalettes && id ? paletteStore.get(id) ?? null : null };
 };
+/** the stored markers are checked against the palettes kept once both have loaded (before, a palette not loaded yet
+ *  would lose its result) */
+let plansSynced = false;
 paletteStore.onChange = () => {
   palettesPane?.refresh();
   renderPalette();
+  if (plansSynced) palettePlans.sync(paletteStore.all());
 };
 void paletteStore.ready.then(renderPalette);
+// (the stored markers show as soon as they load; the stale ones are worked out in the worker once the page is idle,
+// nothing of it before: D-1514)
+void Promise.all([paletteStore.ready, palettePlans.ready]).then(() => {
+  palettesPane?.marks();
+  dockMarks();
+  const sync = (): void => {
+    plansSynced = true;
+    palettePlans.sync(paletteStore.all());
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(sync, { timeout: 3000 });
+  else setTimeout(sync, 1000);
+});
 // Library › Effects is built when it first shows (each effect's CPU share is estimated then), Add effect when it opens
 let effectsSection: { refresh(): void } | null = null;
 refreshEffects = () => {

@@ -6,7 +6,7 @@
 // name, a chip dragged onto another moves there or the two swap, × empties it), Send to FM-1, Export, Delete, and beside
 // the chips the open patch's candidates to drag in. main.ts does the rest (the send's confirm, files, toasts, the dock).
 import type { LibrarySection } from './bank';
-import { PaletteView } from './palette-view';
+import { PaletteView, progressLine } from './palette-view';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { PALETTE_SLOTS, soundChip, type PaletteSound, type SavedPalette, type SavedPaletteStore } from './saved-palettes';
 
@@ -33,9 +33,12 @@ export interface PalettesEvents {
   /** the open palette changed (main's Library dock follows) */
   opened(id: string | null): void;
   say(text: string): void;
-  /** what Update palette would do to palette `p` (owner 2026-12-02, Q15): "3 entries use older versions" (palette-update.ts
-   *  updateNote), or null when it would change nothing */
-  older(p: SavedPalette): string | null;
+  /** Update palette's marker on palette `p` (owner 2026-12-02, Q15; stored, D-1514): `note` "3 entries use older versions"
+   *  (palette-update.ts updateNote) or null when it would change nothing or was never worked out, `stale` from before the
+   *  palette, the editor or the instrument versions changed (dimmed), `checking` while it is worked out first */
+  older(p: SavedPalette): { note: string | null; stale: boolean; checking: boolean };
+  /** the saved palettes being checked: palette `n` of `of`, or null */
+  progress(): { n: number; of: number } | null;
   /** Update palette on `p` (main says what it did, with Undo) */
   update(p: SavedPalette): void;
 }
@@ -47,6 +50,8 @@ export interface PalettesSection extends LibrarySection {
   /** show a palette open (null, deleted or unknown: the list) */
   open(id: string | null): void;
   openId(): string | null;
+  /** the stored markers or the check's progress moved: they are drawn again (not the rest, a drag may be under way) */
+  marks(): void;
 }
 
 /** why Send / Save from FM-1 cannot work now */
@@ -84,6 +89,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
   binRows.setAttribute('aria-label', 'Recently deleted');
   const binEl = el('section', { class: 'lpal-deleted' }, el('h3', { class: 'lpal-sub', textContent: 'Recently deleted' }), binRows);
   const saveBtn = button('Save from FM-1', '', () => ev.saveFromFm1());
+  const progress = progressLine();
   const listView = el('section', { class: 'card lib-single lpal-list' },
     el('p', { class: 'muted lpal-intro', textContent: 'Palettes you keep in this browser, 8 sounds each, to send to the FM-1. The sidebar’s chips are the palette ON THE FM-1.' }),
     el('div', { class: 'toolbar' },
@@ -95,7 +101,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
       button('Import…', 'Open a palette file (.palette.json) as a new palette', () => ev.importFile()),
       saveBtn,
     ),
-    emptyEl, rowsEl, binEl,
+    progress.el, emptyEl, rowsEl, binEl,
   );
 
   // a palette open
@@ -177,17 +183,20 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     rowsEl.hidden = !all.length;
     saveBtn.disabled = !ev.linked();
     saveBtn.title = saveBtn.disabled ? NOT_LINKED : 'Save the FM-1’s palette as a new palette';
+    progress.set(ev.progress());
     rowsEl.replaceChildren(...all.map((p) => {
       const names = p.sounds.flatMap((s) => (s ? [s.name] : [])).join(' · ');
       const send = button('Send to FM-1', '', () => ev.send(p));
       sendState(send, p);
       const older = ev.older(p);
+      const update = button(older.checking ? 'checking…' : 'Update palette', SAVED_UPDATE_TITLE, () => ev.update(p), 'lpal-update');
+      update.disabled = older.checking;
       const row = el('div', { class: 'bank-row lpal-row', title: `Open ${p.name}`, onclick: () => open(p.id) },
         el('span', { class: 'lpal-pname', textContent: p.name }),
         el('span', { class: 'muted lpal-count', textContent: soundsLabel(p) }),
         el('span', { class: 'grow muted lpal-sounds', textContent: names, title: names }),
         // (Update palette on the palette's own row, Q15, not only on the Library's dock square)
-        ...(older ? [el('span', { class: 'lpal-older', textContent: older }), button('Update palette', SAVED_UPDATE_TITLE, () => ev.update(p), 'lpal-update')] : []),
+        ...(older.note || older.checking ? [el('span', { class: `lpal-older${older.stale ? ' stale' : ''}`, textContent: older.note ?? '' }), update] : []),
         button('Open', `Open ${p.name} to change its sounds`, () => open(p.id)),
         send,
         button('Export', `Save ${p.name} as a file (.palette.json)`, () => ev.exportFile(p)),
@@ -215,8 +224,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     nameEl.dataset.id = p.id;
     view.setHead(p.name, `${soundCount(p)} of ${PALETTE_SLOTS}`);
     view.render(p.sounds.map((s, i) => soundChip(s, i)), 'saved');
-    const older = ev.older(p);
-    view.setUpdate(older ? SAVED_UPDATE_TITLE : null, older);
+    marksOpen(p);
     sendState(sendBtn, p);
     exportBtn.title = `Save ${p.name} as a file (.palette.json)`;
     deleteBtn.title = `Delete ${p.name} (you can undo it)`;
@@ -244,6 +252,13 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     if (changed) ev.opened(to);
   }
 
+  /** the open palette's marker and the check's progress */
+  function marksOpen(p: SavedPalette): void {
+    const older = ev.older(p);
+    view.setUpdate(older.note || older.checking ? SAVED_UPDATE_TITLE : null, older.note, older);
+    view.setProgress(ev.progress());
+  }
+
   function refresh(): void {
     const p = current();
     if (openId && !p) {
@@ -263,5 +278,10 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     deviceChanged: refresh,
     open,
     openId: () => openId,
+    marks() {
+      const p = current();
+      if (p) marksOpen(p);
+      else renderList();
+    },
   };
 }

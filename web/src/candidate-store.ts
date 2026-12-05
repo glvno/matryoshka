@@ -208,6 +208,19 @@ export class CandidateStore {
     this.write(id, (b) => b.delete(id));
   }
 
+  /** Clear all candidate lists: every set but `keep` (the open patch's, which the editor clears itself) removed. The sets
+   *  removed, most recently opened first, with their Recently deleted (the Undo puts them back with putBack) */
+  removeAll(keep: string): CandidateSet[] {
+    const gone = this.all().filter((s) => s.id !== keep);
+    for (const s of gone) this.remove(s.id);
+    return gone;
+  }
+
+  /** the Undo of removeAll: each set back as it was, opened when it was, unless a set of its id is stored again since */
+  putBack(sets: readonly CandidateSet[]): void {
+    for (const s of sets) if (!this.sets.has(s.id)) this.put(s);
+  }
+
   /** a copy of s in memory (with the same Recently deleted: it lasts the session) and a copy without it written */
   private put(s: CandidateSet): void {
     const { deleted, ...rest } = s;

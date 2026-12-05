@@ -80,6 +80,20 @@ describe('the candidates of a patch (D-970, D-1425)', () => {
     expect(letters(s)).toEqual(['A', 'B', 'D']);
   });
 
+  it('Clear candidate list: all but the one heard into Recently deleted, each with its place; put back in order, the list is whole again', () => {
+    const p = oracle();
+    const s = Snapshots.fresh(p);
+    for (let i = 0; i < 4; i++) s.take(p);   // A..E
+    s.current = 'C';
+    const gone = s.clear();
+    expect(letters(s)).toEqual(['C']);
+    expect(gone.map((d) => [d.s.letter, d.at])).toEqual([['A', 0], ['B', 1], ['D', 3], ['E', 4]]);
+    expect(s.deleted.slice(0, 4)).toEqual(gone);   // (Recently deleted, as a delete leaves them)
+    for (const d of gone) s.putBack(s.deleted.indexOf(d));
+    expect([letters(s), s.current]).toEqual([['A', 'B', 'C', 'D', 'E'], 'C']);
+    expect(Snapshots.fresh(p).clear()).toEqual([]);   // (the one heard alone: nothing to clear)
+  });
+
   it(`up to ${CANDIDATE_LIMIT} candidates: no room, no put back; Recently deleted keeps the newest ${CANDIDATE_LIMIT} (D-972)`, () => {
     const p = oracle();
     const s = Snapshots.fresh(p);
