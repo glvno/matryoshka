@@ -166,7 +166,8 @@ export function drawerChange(scope: DrawerScope, effects: readonly KnownEffect[]
 /** Make the drawer's chain the preset's (D-1236, as the FM-1's drawer.c drw_build makes it): each of the preset's effects
  *  keeps the drawer's first effect of its structure not kept yet, whole (its modules, its id, every setting), the drawer's
  *  other effects go, the rest go in from their definitions (their modules after every other module, in chain order),
- *  each taking its block of `settings` (the preset's, one per effect, applySettings), then they are put in the preset's
+ *  each named as the preset names it (KnownEffect.name: DUCK goes in as Duck, not as its definition's Compressor), each
+ *  taking its block of `settings` (the preset's, one per effect, applySettings), then they are put in the preset's
  *  order. The FM-1's rebuilt patch is the editor's module for module. The effects, in that order. */
 export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly KnownEffect[], settings?: readonly (EffectSettings | null)[]): AssemblyInst[] {
   const free = scope.effects.map((e, i) => ({ e, s: scope.effectStructures[i], used: false }));
@@ -180,7 +181,7 @@ export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly Kn
   const blocks = settings?.length === effects.length ? settings : undefined;
   const out = effects.map((want, k) => {
     if (chosen[k]) return chosen[k];
-    const e = insertEffect(p, scope.drawer, { def: want.def });
+    const e = insertEffect(p, scope.drawer, { def: want.def, name: want.name });
     const block = blocks?.[k];
     if (block) applySettings(p, e, block);
     return e;
