@@ -822,6 +822,8 @@ static uint32_t popcount64(uint64_t v)
     return n;
 }
 static int slot_used(uint32_t s) { return s < bank_slots && (bank_mask >> s & 1u); }
+/* slot s holds neither a patch nor a stored sample's piece (D-1601) */
+static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_mask) >> s & 1u); }
 
 /* the settings record: version, slot, octave + 8, LED mode, knob accel (bit 0; bit 1: the quick start off, D-247: a record
  * from before reads as on, and an older firmware reads the accel as before; bits 2..3: OUTPUT, #612: 0 STEREO, 1 MONO, 2
@@ -1325,7 +1327,10 @@ static int m1_preset_del(uint32_t structure, const char *name)
  * m1_up, is written by then) */
 static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len)
 {
-    int rc = store_write(slot, name, p, len);
+    int rc;
+    if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
+        return -2;                               /* (a sample's piece: SLOT answers S_USED, D-1601) */
+    rc = store_write(slot, name, p, len);
     if (!rc)
         pl_gc();
     pal_bank_changed();
@@ -1336,6 +1341,8 @@ static int m1_slot_erase(uint32_t slot)
     int rc;
     if (!flash_ok)
         return -1;
+    if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
+        return -1;                               /* (a sample's piece: the sample is deleted whole, D-1606) */
     rc = sl_erase(slot);
     if (!rc)
         pl_gc();
@@ -1345,13 +1352,13 @@ static int m1_slot_erase(uint32_t slot)
 static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len)   /* (not inlined: #1452) */
 {
     sl_hdr_t h;
-    uint32_t i;
-    if (!flash_ok || !slot_used(slot) || sl_head(slot, &h, 0))
+    uint32_t i, piece = slot < bank_slots && (smp_mask >> slot & 1u);
+    if (!flash_ok || !(slot_used(slot) || piece) || sl_head(slot, &h, 0))
         return 0;
     *len = h.len;
     for (i = 0; i < M1_NAME; i++)
         name[i] = h.name[i];
-    return 1;
+    return piece ? 2 : 1;                        /* (2: a stored sample's piece, its sample's name: D-1601) */
 }
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
@@ -1448,7 +1455,7 @@ static int bank_add(uint32_t set, char *msg)
                 named |= (uint64_t)1 << i;
         }
     }
-    bn_plan(set, bank_mask, named, bank_slots, &plan);
+    bn_plan(set, bank_mask | smp_mask, named, bank_slots, &plan);   /* (a sample's slots are taken: D-1601) */
     for (i = 0; i < fc_npatches(); i++)
         if (plan.slot[i] != BN_NONE)
             factory_write(plan.slot[i], i);
@@ -1582,6 +1589,8 @@ static void patch_boot(void)                    /* the slot the settings record 
     pt_claim();                                  /* (the pattern store's sectors, before any factory patch is placed: #901) */
     if (pt_on)
         pt_scan();                               /* (before anything else uses m1_up and sl_buf, its table) */
+    smp_scan(1);                                 /* the stored samples; the pieces of a cut write go (D-1601) */
+    smp_to_engine();                             /* (and to the Sampler, D-1612) */
     fa_scan();                                   /* (the font area, once the claim says whose its bank-range sectors are, #602) */
     boot_step("FACTORY");
     fc_ready();                                  /* (the firmware tier, and the factory region when valid, #915: the loading
@@ -1655,6 +1664,7 @@ static void defaults_now(void)
     if (flash_ok) {
         ui_msg("WRITING THE FACTORY BANK", 10000);
         eng_run = 0;
+        smp_reset();                             /* (no stored sample is left, and the Sampler plays none: D-1606) */
         sl_clear_all();
         pt_clear_all();                          /* (the pattern store's sectors erased and formatted) */
         pal_clear_all();                         /* (the palette empty, #1196) */

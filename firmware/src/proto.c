@@ -6,9 +6,11 @@
  *   static int  m1_store(const uint8_t *patch, uint32_t len);   write it to flash, 0 = ok
  *   static int  m1_flash_ok(void);
  *   static void m1_send(const uint8_t *f, uint32_t n);          a full F0 .. F7 message to the host
- *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok
+ *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok,
+ *                                                               -2 = the slot holds a stored sample's piece
  *   static int  m1_slot_erase(uint32_t slot);
- *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset
+ *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset,
+ *                                                               2 = a stored sample's piece (D-1601), 0 = empty
  *   static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   SLOT_GET: the slot's
  *                                                               patch binary (mode 0 as stored, mode 1 with every pattern
  *                                                               inside, borrowing the running patch), *len its bytes, else 0
@@ -201,7 +203,12 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > SYSTEM > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
 #define M1_FEATURES4 253u                                     /* INFO byte 14, feature bits 24..31: bit 24 = complete FX-scoped preset recall; bit 25 = the pattern store is on (#901: PATS, PAT_GET, PAT_PUT, PAT_DEL, PAT_LINK_NOW, format 59's links; m1_pat_info sets it); bit 26 = the factory region (#915, D-490: FACT_INFO, FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_READ, FACT_COMMIT); bit 27 = MASTER_EQ (#1107); bit 28 = MIDI learn (#1067: MAP, MAP_NOW, the mapping section after the macro ranges); bit 29 = the global pad map (#1067: PADS, PADS_NOW); bit 30 = PATTERN_OP (#1177, #1178: the SEQ page's copy and clear all); bit 31 = the palette (#1196: PALETTE, PALETTE_NOW, PALETTE_ENTRY; the last free bit: later features go in M1_FEATURES5) */
 #define M1_FEATURES5 253u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY); bit 7 (feature bit 39) = MUTE / MUTE_NOW carry a track's drum row mutes (16 bytes, #1510, D-1552; web protocol.ts FEATURE25_ROW_MUTE) */
-#define M1_FEATURES6 127u                                     /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694) */
+#ifdef M1_SAMPLES
+#define M1_FEATURES6_SAMPLES 128u
+#else
+#define M1_FEATURES6_SAMPLES 0u
+#endif
+#define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
 #define M1_FEATURES7 1u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
@@ -213,6 +220,9 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 static uint32_t bank_slots = M1_SLOTS;                       /* the slots there are (slotstore.c pt_claim: 60 once the pattern store is on) */
 #define M1_NAME 20u
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK };
+#ifdef M1_SAMPLES
+static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
+#endif
 
 static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL, m1_cur[M1_PATCH_MAX] ENG_POOL;     /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
@@ -1545,7 +1555,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ack(C_SLOT, slot, S_LOAD, 0);
             break;
         }
-        m1_ack(C_SLOT, slot, m1_slot_write(slot, name, m1_up, total) ? S_FLASH : S_OK, 0);
+        i = (uint32_t)m1_slot_write(slot, name, m1_up, total);
+        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i ? S_FLASH : S_OK, 0);   /* (S_USED: a sample's piece, D-1601) */
         m1_up_got = m1_up_total = 0;
         break;
     }
@@ -1883,6 +1894,14 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_pat_stored(id, i, 0);
         break;
     }
+#ifdef M1_SAMPLES
+    case 0x08:                                               /* the stored samples (D-1614): SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET */
+    case 0x09:
+    case 0x0A:
+    case 0x0B:
+        m1_smp_cmd(f[3], d, len);
+        break;
+#endif
     case C_PAT_DEL: {                                        /* #901: id u16, force u8 -> PAT_STORED */
         uint32_t id, count = 0, st;
         if (len < 3u) {

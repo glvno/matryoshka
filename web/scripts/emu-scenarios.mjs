@@ -3282,6 +3282,106 @@ async function main() {
       await check('speak: silent once the key is let go', after < 30, `peak ${after}`);
       await openSynced('Init');
     },
+    // docs/ledger/samples.md (D-1601, D-1609, D-1612, D-1614): a stored sample sent from the editor plays through a Sampler
+    // on the FM-1; SMP_GET gives each piece back byte for byte as sent but for the write ID the FM-1 stamps into bytes 12..15
+    // of every piece header (samplestore.c smp_put: one nonzero ID, the same in every piece of the write); its slots read
+    // back as a sample's (SLOT_INFO 2), not as empty or as a patch, and a patch stored there is refused (S_USED); SMP_DEL
+    // gives the slots back and the Sampler goes silent. (A cut write and FACTORY RESET are checked on the host,
+    // tools/sample_link_test.sh: the emulator has no reboot or menu path for them here)
+    async storedSample() {
+      const NUM = 3, NAME = 'T SAMPLER';
+      if (!(await page.evaluate(() => window.__m1test.hasSamples()))) {
+        await check('stored sample: the FM-1 says it keeps stored samples (INFO byte 26 bit 7)', false);
+        return;
+      }
+      const sent = await page.evaluate(async ([num]) => {
+        const { packSample } = await import('/src/adpcm.ts');
+        const t = window.__m1test, bank = await t.slots();
+        // (a 220 Hz tone, 1 s: three pieces, looped while held, into the bank's last empty slots as the Samples page puts them)
+        const pcm = Int16Array.from({ length: 22059 }, (_, i) => Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / 22059)));
+        const pieces = packSample({ num, name: 'TONE', pcm, root: 60, start: 0, loopStart: 2205, loopEnd: 2205 + 1103, release: 2205 + 1103, loop: true, releaseOn: true });
+        const free = bank.filter((s) => !s.used).map((s) => s.slot).slice(-pieces.length);
+        if (free.length < pieces.length) return { slots: [], why: `${free.length} empty slots` };
+        await t.sendSample(num, 'TONE', pieces.map((p) => Array.from(p)), free);
+        return { slots: free, list: await t.samples(), pieces: pieces.map((p) => Array.from(p)) };
+      }, [NUM]);
+      await check('stored sample: SMP_PUT stores a 3-piece sample in the bank\'s last empty slots', sent.slots.length === 3
+        && sent.list.some((s) => s.num === NUM && s.whole), JSON.stringify(sent).slice(0, 300));
+      const back = await page.evaluate(([num, count]) => window.__m1test.readSample(num, count), [NUM, sent.slots.length]);
+      // every byte that differs, as piece:offset sent→read; the write ID is the only field the FM-1 writes itself
+      const diff = sent.pieces.flatMap((p, k) => (back[k]?.length === p.length ? p.flatMap((b, i) => (back[k][i] === b ? [] : [`${k}:${i} ${b}→${back[k][i]}`])) : [`${k}: ${p.length} bytes sent, ${back[k]?.length} read`]));
+      const uid = (p) => (p[12] | (p[13] << 8) | (p[14] << 16) | (p[15] << 24)) >>> 0;
+      const stampOnly = back.length === sent.pieces.length && diff.every((d) => /^\d+:1[2-5] /.test(d))
+        && sent.pieces.every((p) => uid(p) === 0) && uid(back[0]) !== 0 && back.every((p) => uid(p) === uid(back[0]));
+      await check('stored sample: SMP_GET reads every piece back as sent, but for the write ID the FM-1 stamps in (bytes 12..15)', stampOnly,
+        `write ID ${back[0] ? uid(back[0]) : '-'}; differing ${diff.length}: ${diff.join(', ').slice(0, 300)}`);
+      const read = await page.evaluate(() => window.__m1test.slots());
+      const mine = read.filter((s) => sent.slots.includes(s.slot));
+      await check('stored sample: its slots read back as a stored sample\'s (SLOT_INFO 2), not empty, not a patch',
+        mine.length === 3 && mine.every((s) => s.used && s.sample), JSON.stringify(mine));
+      const refused = await page.evaluate(async ([slot]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { newPatch } = await import('/src/patch.ts');
+        const t = window.__m1test, bin = t.binFor(JSON.stringify(newPatch(DEFS, 'OVER')));
+        try { await t.storeBin(slot, 'OVER', bin); return 'stored'; } catch (e) { return String(e?.message ?? e); }
+      }, [sent.slots[0]]);
+      await check('stored sample: a patch stored over one of its slots is refused, and the piece stays',
+        refused !== 'stored' && (await page.evaluate(([slot]) => window.__m1test.slots().then((b) => !!b[slot].sample), [sent.slots[0]])), refused);
+      const name = await page.evaluate(async ([nm, num]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        const main = p.modules.find((m) => m.type === 'fm1'), out = p.modules.find((m) => m.type === 'output');
+        const smp = addModule(p, DEFS.sampler, 300, 0);
+        Object.assign(smp.params, { sample: num, level: 1 });
+        connect(p, DEFS, { module: main.id, port: 'pitch' }, { module: smp.id, port: 'pitch' });
+        connect(p, DEFS, { module: main.id, port: 'gate' }, { module: smp.id, port: 'gate' });
+        connect(p, DEFS, { module: smp.id, port: 'out' }, { module: out.id, port: 'l' });
+        connect(p, DEFS, { module: smp.id, port: 'out' }, { module: out.id, port: 'r' });
+        window.__m1test.save(JSON.stringify(p));
+        return nm;
+      }, [NAME, NUM]);
+      await check('stored sample: a patch with a Sampler (format 75) opens, synced', await openSynced(name));
+      const played = await emu.notePeak(C4, 900);   // (900 ms: past the 1 s tone's loop many times)
+      await check('stored sample: C4 held on the FM-1 plays it (looped past its first 150 ms)', played > 300, `peak ${played}`);
+      await page.evaluate(([num]) => window.__m1test.deleteSample(num), [NUM]);
+      const after = await page.evaluate(async ([num, slots]) => {
+        const t = window.__m1test, bank = await t.slots();
+        return { list: await t.samples(), free: slots.every((s) => !bank[s].used) };
+      }, [NUM, sent.slots]);
+      await check('stored sample: SMP_DEL deletes it and its slots are empty patch slots again',
+        after.free && !after.list.some((s) => s.num === NUM && s.whole), JSON.stringify(after).slice(0, 300));
+      const silent = await emu.notePeak(C4, 400);
+      await check('stored sample: the Sampler is silent once its sample is gone', silent < 30, `peak ${silent}`);
+      // a half-rate sample (D-1623): the same 220 Hz tone stored at 11,029 Hz, 1 s in two slots; SMP_INFO says
+      // half rate, and the Sampler plays it at its pitch (220 Hz at its root C4, not the 440 Hz of its frames read at the
+      // usual rate); deleted again after
+      const half = await page.evaluate(async ([num]) => {
+        const { packSample } = await import('/src/adpcm.ts');
+        const t = window.__m1test, bank = await t.slots();
+        const pcm = Int16Array.from({ length: 11029 }, (_, i) => Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / 11029.5)));
+        const pieces = packSample({ num, name: 'HALF', pcm, root: 60, start: 0, loopStart: 1103, loopEnd: 1103 + 551, release: 1103 + 551, loop: true, releaseOn: true, half: true });
+        const free = bank.filter((s) => !s.used).map((s) => s.slot).slice(-pieces.length);
+        if (free.length < pieces.length) return { slots: [], why: `${free.length} empty slots` };
+        await t.sendSample(num, 'HALF', pieces.map((p) => Array.from(p)), free);
+        return { slots: free, list: await t.samples() };
+      }, [NUM]);
+      await check('stored sample: a half-rate sample of 1 s takes 2 slots and SMP_INFO says half rate', half.slots.length === 2
+        && half.list.some((s) => s.num === NUM && s.whole && s.half), JSON.stringify(half).slice(0, 300));
+      await emu.key(C4, true);
+      await emu.elapse(300);
+      const rec = await emu.record('stored-sample-half');
+      await emu.elapse(600);
+      const a = await rec.stop();
+      await emu.key(C4, false);
+      await emu.elapse(400);
+      const lv = (f) => toneLevel(a.l, a.rate, f, 0, a.l.length) + toneLevel(a.r, a.rate, f, 0, a.r.length);
+      const at220 = lv(220), at440 = lv(440);
+      await check('stored sample: C4 plays the half-rate tone at its pitch, 220 Hz (not 440 Hz)', at220 > 4 * at440 && at220 > 0.01,
+        `220 Hz ${(at220 * 1000).toFixed(2)}, 440 Hz ${(at440 * 1000).toFixed(2)} (thousandths)`);
+      await page.evaluate(([num]) => window.__m1test.deleteSample(num), [NUM]);
+      await openSynced('Init');
+    },
     // #1329 (D-1262, D-1042): the Harmonizer's RETRIG row on the polyphonic Hera 6 (chords need one: owner 2026-11-26), its
     // Harmonizer on with TYPE maj. C4 held on the FM-1, then its chord button min (black key 2): OFF keeps C major sounding
     // (D-778); ALL and DIFF sound C minor at once: E♭4 heard and E4 gone in the FM-1's own output (Goertzel). The same

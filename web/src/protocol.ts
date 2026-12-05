@@ -144,6 +144,8 @@
 //                                                    low 15 bits are the total. Firmware before 1.26 refuses it (S_RANGE)
 //   3E PAT_DEL  id u16, force u8                     delete it; PAT_STORED. Without force, an id the bank's patches link
 //                                                    answers S_USED with how many slots link it
+//   08..0B SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET       the stored samples (D-1614, INFO byte 26 bit 7): their layout, and the
+//                                                    replies SMP (6D) and SMP_DATA (6E), are in sample-link.ts
 // device -> host
 //   42 SLOT    slot u8, used u8 (0/1), length u16, name 20 bytes
 //   43 SLOT_NOW  slot u8, name 20 bytes                unasked: the slot the FM-1 plays now (a patch from its panel, program
@@ -407,10 +409,14 @@ export interface SlotInfo {
   used: boolean;
   length: number;
   name: string;
+  /** it holds a piece of a stored sample (SLOT_INFO's used byte 2, D-1601): taken, but not a patch */
+  sample?: boolean;
 }
+/** the slot holds a patch (not a stored sample's piece) */
+export const holdsPatch = (s: SlotInfo): boolean => s.used && !s.sample;
 export const parseSlot = (p: Parsed): SlotInfo | null =>
   p.cmd === CMD.slotReply && p.payload.length >= 4 + NAME_BYTES
-    ? { slot: p.payload[0], used: !!p.payload[1], length: p.payload[2] | (p.payload[3] << 8), name: String.fromCharCode(...p.payload.slice(4, 4 + NAME_BYTES).filter((c) => c >= 32 && c < 127)) }
+    ? { slot: p.payload[0], used: !!p.payload[1], ...(p.payload[1] === 2 ? { sample: true } : {}), length: p.payload[2] | (p.payload[3] << 8), name: String.fromCharCode(...p.payload.slice(4, 4 + NAME_BYTES).filter((c) => c >= 32 && c < 127)) }
     : null;
 /** SLOT_GET's modes: the binary as stored, or with every linked pattern inside and no links (what firmware before 1.26 reads) */
 export const SLOT_STORED = 0, SLOT_INLINE = 1;

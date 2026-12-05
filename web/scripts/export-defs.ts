@@ -32,6 +32,7 @@ import patternDefaults from '../src/preset-patterns.json';
 import { releasedFactoryHas } from './released-factory-names';
 import { packedListC } from './factory-lz';
 import { patternCasesHeader } from './pattern-vectors';
+import { adpcmCasesHeader } from './adpcm-vectors';
 import { helpSection, helpSig, helpSigs, helpText } from './help-section';
 const FACTORY_PRESETS = [...factoryPresets(), ...factoryRackPresets()];
 
@@ -531,6 +532,8 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
 }
 // the stored pattern payload's cross-language vectors (#901, pattern-vectors.ts; firmware/test reads them)
 writeFileSync(new URL('../../firmware/test/pattern_cases.h', import.meta.url), patternCasesHeader());
+// the stored samples' codec and pieces, cross-language (adpcm-vectors.ts; firmware/test/adpcm_test.c, samplestore_test.c)
+writeFileSync(new URL('../../firmware/test/adpcm_cases.h', import.meta.url), adpcmCasesHeader());
 writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), controlsHeader(
   readFileSync(new URL('../../firmware/src/help_ui.c', import.meta.url), 'utf8'), readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8')));
 { // the README's list of the FM-1's controls (between its controls markers), from the same table
@@ -539,4 +542,4 @@ writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), control
 }
 writeFileSync(new URL('../../firmware/src/aot_gen.h', import.meta.url), aotHeader());   // the compiled factory assemblies (#808)
 writeFileSync(new URL('../../firmware/src/drawer_older.h', import.meta.url), drawerOlderHeader());   // older drawer forms (D-1684)
-console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, aot_gen.h, drawer_older.h');
+console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, test/adpcm_cases.h, aot_gen.h, drawer_older.h');

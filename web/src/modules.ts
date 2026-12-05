@@ -11,7 +11,8 @@ import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } f
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
-import { DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
+import { DSP_TABLES, DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
+import { adpcmCode, adpcmNext, ENG_SR as SAMPLE_ENG_SR, pieceFirst, pieceOf, SAMPLE_MAX, STORED_SAMPLES, type AdpcmState, type StoredSample } from './adpcm';
 import { DX7_INIT_VOICE } from './dx7-voice';
 import { SPEAK_BYTES, SPEAK_PHRASES, SPEAK_TRACKS, speakBlock, speakInit, type SpeakState } from './speak';
 
@@ -5579,7 +5580,167 @@ const speak: ModuleImpl<SpeakState> = {
   },
 };
 
-const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout, speak];
+/** firmware/src/engine.c exp2_q16: 2^(e / 65536) as a whole number, from the table of 2^(i/256) in Q28 (0 below 2^0,
+ *  0x7fffffff past 2^31); e an int32 */
+export function exp2q16(e: number): number {
+  const T = DSP_TABLES.EXP2_T, n = e >> 16, fr = e & 0xffff, i = fr >> 8, r = fr & 255;
+  const m = T[i] + Math.floor(((T[i + 1] - T[i]) * r) / 256);   // Q28
+  if (n < 0) return 0;
+  if (n > 31) return 0x7fffffff;
+  return Math.min(0x7fffffff, n >= 28 ? m * 2 ** (n - 28) : Math.floor(m / 2 ** (28 - n)));
+}
+
+/** the Sampler's rate is worked out again every SAMPLER_SPAN samples (from the pitch at that sample), and held between */
+export const SAMPLER_SPAN = 8;
+/** the fastest it reads its sample: 2 stored frames a sample (Q16), two octaves above the root (D-1622: decoding is its
+ * cost, which grows with the speed; cpu.ts charges a patched pitch at this); a half-rate sample: half of it, the same two
+ * octaves (D-1623) */
+export const SAMPLER_INC_MAX = 2 << 16;
+
+interface SamplerState {
+  on: boolean;          // playing
+  rel: boolean;         // the gate fell with the release on: no more looping
+  leave: boolean;       // and it fell inside the loop: at loop end, on from the release point (D-1618)
+  g1: boolean;          // the gate at the last sample
+  f: number;            // the frame it is at
+  frac: number;         // and how far past it, Q16
+  nx: number;           // the next frame to decode
+  s0: number;           // the values of frames f and f + 1
+  s1: number;
+  dec: AdpcmState;      // the decoder's state before frame nx
+  inc: number;          // frames a sample, Q16
+  smp: StoredSample | null;   // the sample it is playing (its gate rose with it)
+  num: number;          // its number: when STORED_SAMPLES[num] is another one (replaced or deleted), the voice stops (D-1613)
+  lsv: number;          // the values of frames loopStart and release: what follows loop end's last frame (D-1621)
+  rlv: number;
+}
+
+/** the next frame into s1 (s0 takes the last); past the sample's end s1 holds (a loop that ends at the last frame reads
+ *  frame loopEnd, which is not there) */
+function samplerDecode(s: SamplerState, x: StoredSample): void {
+  s.s0 = s.s1;
+  if (s.nx < x.frames) {
+    const k = pieceOf(s.nx);
+    s.s1 = adpcmNext(s.dec, adpcmCode(x.audio[k], s.nx - pieceFirst(k)));
+  }
+  s.nx++;
+}
+
+/** the value of frame `f` decoded from the state `at` before it (engine.c smp_value); 0 past the end */
+function samplerValue(x: StoredSample, f: number, at: AdpcmState): number {
+  if (f >= x.frames) return 0;
+  const k = pieceOf(f);
+  return adpcmNext({ ...at }, adpcmCode(x.audio[k], f - pieceFirst(k)));
+}
+
+/** s0, s1: the values of frames `to` and to + 1, decoding from frame `from` with the decoder state `at` (from <= to) */
+function samplerSeek(s: SamplerState, x: StoredSample, from: number, at: AdpcmState, to: number): void {
+  s.nx = from;
+  s.dec = { ...at };
+  s.s1 = 0;
+  while (s.nx < to + 2) samplerDecode(s, x);
+}
+
+/**
+ * Sampler (docs/ledger/samples.md D-1603, D-1604, D-1612): plays stored sample `sample` (1..8; 0 none) from the FM-1's
+ * store (the editor's copy: adpcm.ts STORED_SAMPLES). A rising `gate` plays from the sample's start; with its loop on, it
+ * goes back to loop start each time it reaches loop end while the gate is held; the gate falling with its release on jumps
+ * to the release point (unless already past it) and plays to the end, but inside the loop, with the release point at or
+ * past loop end, it plays on to loop end first (D-1618); with the release off and the loop on it keeps
+ * looping. `pitch` (octaves, 0 = C4) plays it at its own speed at its root note; `tune` moves it -24..24 semitones. Linear
+ * interpolation between stored values. Integers throughout, as engine.c m_sampler, so both engines give the same samples:
+ * the rate is 2^(octaves + 15) frames a sample in Q16 (the sample's own rate is half the FM-1's; a half-rate sample's a
+ * quarter, so 2^(octaves + 14), D-1623), worked out when the gate rises and every SAMPLER_SPAN samples, at most
+ * SAMPLER_INC_MAX (half of it for a half-rate sample).
+ */
+const sampler: ModuleImpl<SamplerState> = {
+  def: {
+    type: 'sampler',
+    label: 'Sampler',
+    since: 75,
+    inputs: [control('pitch'), gate('gate')],
+    outputs: [audio('out')],
+    params: [
+      param('sample', 0, SAMPLE_MAX, 1, { step: 1, choices: ['none', ...Array.from({ length: SAMPLE_MAX }, (_, i) => `${i + 1}`)] }),
+      param('tune', -24, 24, 0, { unit: 'st', step: 0.01 }),
+      param('level', 0, 1, 0.8, { step: 0.01 }),
+    ],
+  },
+  init: () => ({ on: false, rel: false, leave: false, g1: false, f: 0, frac: 0, nx: 0, s0: 0, s1: 0, dec: { pred: 0, step: 0 }, inc: 0, smp: null, num: 0, lsv: 0, rlv: 0 }),
+  process(c, s) {
+    const n = c.n, pitch = c.inp.pitch, gt = c.inp.gate, o = c.out.out;
+    const num = (q16s(c.p.sample ?? 1) + 32768) >> 16, lvl = Math.max(0, Math.min(65536, q16s(c.p.level ?? 0.8)));
+    const tune = Math.max(-24 * 65536, Math.min(24 * 65536, q16s(c.p.tune ?? 0)));
+    const cur = num >= 1 && num <= SAMPLE_MAX ? STORED_SAMPLES[num] : null;
+    const scale = c.sr === SAMPLE_ENG_SR ? 1 : SAMPLE_ENG_SR / c.sr;   // (the browser's rate; the FM-1's: exact)
+    if (s.on && STORED_SAMPLES[s.num] !== s.smp) s.on = false;   // (its sample was replaced or deleted while it played)
+    for (let i = 0; i < n; i++) {
+      const g = q16s(gt[i]) >= 32768;
+      let fresh = false;
+      if (g && !s.g1) {
+        fresh = true;   // (its rate now, not at the span's next start)
+        s.smp = cur;
+        if (cur) s.num = num;
+        s.on = !!cur && cur.start + 1 < cur.frames;
+        s.rel = false;
+        s.leave = false;
+        s.frac = 0;
+        if (s.on && cur) {
+          s.lsv = samplerValue(cur, cur.loopStart, cur.atLoop);
+          s.rlv = samplerValue(cur, cur.release, cur.atRelease);
+          s.f = cur.start;
+          samplerSeek(s, cur, cur.start, cur.atStart, cur.start);
+        }
+      } else if (!g && s.g1 && s.on && s.smp?.releaseOn) {
+        const x = s.smp, inLoop = x.loop && !s.rel && s.f >= x.loopStart && s.f < x.loopEnd;
+        s.rel = true;
+        // (inside the loop, with the release point at or past loop end: on to loop end, then from the release point, so
+        // the sound is not cut mid-cycle; at loop end itself that is no jump at all, D-1618)
+        if (inLoop && x.release >= x.loopEnd) s.leave = x.release > x.loopEnd;
+        else if (s.f < x.release) {
+          if (x.release + 1 < x.frames) {
+            s.f = x.release;
+            samplerSeek(s, x, x.release, x.atRelease, x.release);
+          } else s.on = false;
+        }
+      }
+      s.g1 = g;
+      const x = s.smp;
+      if (!s.on || !x) {
+        o[i] = 0;
+        continue;
+      }
+      if (i % SAMPLER_SPAN === 0 || fresh) {
+        const half = x.half ? 1 : 0, top = SAMPLER_INC_MAX >> half;
+        const e = q16s(pitch[i]) + Math.trunc((tune - ((x.root - 60) << 16)) / 12) + ((15 - half) << 16);
+        const inc = Math.min(top, exp2q16(Math.max(-0x80000000, Math.min(0x7fffffff, e))));
+        s.inc = scale === 1 ? inc : Math.min(top, Math.round(inc * scale));
+      }
+      // (the frame after loop end's last is loop start's, or the release point's when it leaves there: D-1621)
+      const s1 = s.f + 1 !== x.loopEnd ? s.s1 : x.loop && !s.rel ? s.lsv : s.leave ? s.rlv : s.s1;
+      const v = s.s0 + Math.floor(((s1 - s.s0) * s.frac) / 65536);
+      o[i] = Math.floor((v * lvl) / 32768) / 65536;
+      s.frac += s.inc;
+      s.f += s.frac >>> 16;
+      s.frac &= 0xffff;
+      const wrap = x.loop && !s.rel && s.f >= x.loopEnd, out = s.leave && s.f >= x.loopEnd;
+      if (wrap) s.f = x.loopStart + ((s.f - x.loopEnd) % (x.loopEnd - x.loopStart));
+      if (out) {
+        s.leave = false;
+        s.f = x.release + (s.f - x.loopEnd);
+      }
+      if (s.f + 1 >= x.frames && !(x.loop && !s.rel)) {   // (the end; a loop wraps before it)
+        s.on = false;
+        continue;
+      }
+      if (wrap) samplerSeek(s, x, x.loopStart, x.atLoop, s.f);
+      else if (out) samplerSeek(s, x, x.release, x.atRelease, s.f);
+      else while (s.nx < s.f + 2) samplerDecode(s, x);
+    }
+  },
+};
+
+const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout, speak, sampler];
 
 /**
  * Every module except the FM-1 panel (the input) and the output has two parameter inputs, p1 and p2, each with an

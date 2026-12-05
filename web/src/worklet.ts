@@ -3,6 +3,7 @@
 // WebAssembly module both run on every block and take the same messages, and the output is one or the other (a short
 // crossfade between them), so the two can be compared while playing. The displays (Scope screens, slider sources,
 // envelope dots, Steps playheads, live values) always show the browser engine.
+import { setStoredSample } from './adpcm';
 import { Engine } from './engine';
 import { Fm1Engine, type Fm1Op } from './fm1-engine';
 import type { Patch, Range } from './patch';
@@ -44,6 +45,8 @@ export type HostMsg =
   | { t: 'track'; id: number; notes: StepNote[] | undefined; pat?: number }
   /** a DX7's voice edited (#1338, ModuleInst.voice as hex): its copies play it, no reload */
   | { t: 'voice'; id: number; voice: string }
+  /** stored sample `num`'s pieces for the Sampler (D-1613; null: none), from Library > Samples (adpcm.ts setStoredSample) */
+  | { t: 'sample'; num: number; pieces: Uint8Array[] | null }
   | { t: 'pattern'; p: number }
   | { t: 'song'; n: number }
   | { t: 'songs'; songs: SongEntry[][] }
@@ -144,6 +147,8 @@ class ModularProcessor extends AudioWorkletProcessor {
   /** the FM-1 engine (#941), once the page sent its WebAssembly and it compiled; heard while useFm1, through a crossfade
    * (mix 0 the browser engine .. 1 the FM-1 engine) */
   private fm1: Fm1Engine | null = null;
+  /** the stored samples the page sent (D-1613), kept for an FM-1 engine that starts later */
+  private samples = new Map<number, Uint8Array[] | null>();
   /** its messages while it compiles (null: not compiling) */
   private fm1Waiting: Fm1Op[] | null = null;
   private useFm1 = false;
@@ -161,6 +166,7 @@ class ModularProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ fm1error: String(e) });   // (the browser engine plays on)
       return;
     }
+    for (const [num, pieces] of this.samples) this.fm1.sample(num, pieces);
     this.fm1.hear({ t: 'transport', on: this.engine.transportRunning });
     this.fm1.hear({ t: 'tempo', bpm: this.engine.tempoGlobal });
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
@@ -202,6 +208,12 @@ class ModularProcessor extends AudioWorkletProcessor {
         if (m.t === 'fm1') {
           if (this.fm1Waiting) this.fm1Waiting.push(m.o);
           else this.applyFm1(m.o);
+          return;
+        }
+        if (m.t === 'sample') {
+          setStoredSample(m.num, m.pieces);
+          this.samples.set(m.num, m.pieces);
+          this.fm1?.sample(m.num, m.pieces);   // (the FM-1 engine's Samplers too, D-1613)
           return;
         }
         if (m.t === 'mpe') {

@@ -116,6 +116,8 @@ static int eng_lane_wait(void)             /* -1: given up (held, barred): core 
     bt_waited(t, rc);
     return rc;
 }
+static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);   /* samplestore.c: the Sampler's pieces in place (D-1620) */
+#define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)
 #include "engine.c"
 typedef char mt_modules_check[MT_MODULES <= ENG_MAX_MODULES ? 1 : -1];   /* (ENG_ITEM_END meters modules below MT_MODULES) */
 static void bt_parts(uint32_t arg)         /* the awake items handed over, per lane: the schedule's (#802), or a poly */
@@ -209,6 +211,7 @@ static uint32_t m1_fx_del(uint32_t structure, uint32_t force);
 static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
+#define M1_SAMPLES 1           /* the stored samples' link commands (smp_link.c, D-1614) */
 #include "proto.c"
 #if FELUCCA_OTA
 /* usb.c's frame holds the longest frame proto.c's m1_handle and ota.c's ota_take accept: (8 M + 7) / 7 wire bytes is the
@@ -221,6 +224,8 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 #include "font_area.c"         /* the type's larger sizes in their own flash sectors (#602) */
 #include "slotstore.c"
 #include "patstore.c"          /* the pattern store in the bank's last 4 sectors (#901; slotstore.c pt_claim hands them over) */
+#include "samplestore.c"       /* stored samples: pieces in the bank's slots (D-1600 .. D-1606) */
+#include "smp_link.c"          /* their link commands and the engine's table of them (D-1613, D-1614) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */
 #include "presetstore.c"
 #if M1_BENCH
