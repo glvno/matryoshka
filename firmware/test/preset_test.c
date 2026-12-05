@@ -11,6 +11,7 @@
 static uint8_t flash[FLASH_N];
 static long cut_after = -1;            /* bytes the next programs may write before the "power" goes, -1 no cut */
 static int erases;
+static long erase_cut = -1;            /* erases that may run before the "power" goes (then nothing more), -1 no cut */
 static int cut_hit;                    /* a program or erase was refused for the cut */
 static unsigned long hdr_reads;        /* reads of a slot's header (32 bytes at its start: list_tests) */
 
@@ -26,10 +27,13 @@ static int st_read(uint32_t off, void *dst, uint32_t n)
 }
 static int st_erase(uint32_t off)
 {
-    if (cut_after == 0) {               /* (the power is gone: an erase is not modelled half done) */
+    if (cut_after == 0 || erase_cut == 0) { /* (the power is gone: an erase is not modelled half done) */
+        cut_after = 0;
         cut_hit = 1;
         return -9;
     }
+    if (erase_cut > 0)
+        erase_cut--;
     if (off < FLASH_LO || off + 0x1000u > FLASH_LO + FLASH_N || (off & 0xFFFu))
         return -8;
     memset(flash + (off - FLASH_LO), 0xFF, 0x1000u);
@@ -458,6 +462,54 @@ static uint32_t body_of(int32_t *b, uint32_t nv, uint32_t seed)
     return at;
 }
 
+/* FACTORY RESET (ps_clear_all): the presets go; a power cut after any byte of its marker or before any of its erases
+ * leaves all of them or none, and a store that takes presets */
+static void reset_tests(void)
+{
+    static uint8_t snap2[FLASH_N];
+    static int32_t v[PS_MAXV];
+    uint32_t c, k, all = 0, none = 0, bad = 0;
+    mreset();
+    for (k = 0; k < 6u; k++)
+        CHECK(mput(k, k & 1u ? 118u : 20u, k) == 0, "(a preset stored)");
+    memcpy(snap2, flash, sizeof flash);
+    ps_clear_all();
+    ps_scan();
+    CHECK(ps_list(0, 0, 0) == 0u, "FACTORY RESET: no presets");
+    CHECK(mput(0, 20, 9) == 0 && ps_list(0, 0, 0) == 1u, "and storing works after it");
+    for (c = 0; c < 8u + 2u * PS_NSEC; c++) {           /* the marker's 8 bytes, then before each erase */
+        memcpy(flash, snap2, sizeof flash);
+        ps_scan();
+        cut_hit = 0;
+        if (c < 8u)
+            cut_after = (long)c;
+        else
+            erase_cut = (long)(c - 8u);
+        ps_clear_all();
+        cut_after = erase_cut = -1;
+        if (!cut_hit)
+            break;
+        ps_scan();
+        k = ps_list(0, 0, 0);
+        all += k == 6u;
+        none += k == 0u;
+        if (k == 6u) {                                  /* (all: the right values) */
+            uint32_t j;
+            for (j = 0; j < 6u; j++)
+                bad += !holds(j, j & 1u ? 118u : 20u, j);
+        } else if (k)
+            bad++;
+        mvals(v, 20, 77);
+        if (ps_put(MST, "AFTER", v, 20) || ps_list(0, 0, 0) != (k == 0u ? 1u : 7u))
+            bad++;
+        ps_scan();                                      /* (another power cycle: the old ones stay gone) */
+        if (ps_list(0, 0, 0) != (k == 0u ? 1u : 7u))
+            bad++;
+    }
+    CHECK(!bad && all && none, "FACTORY RESET cut at each marker byte and before each erase: all presets or none, the store works");
+    printf("      (%u cuts: %u all, %u none)\n", c, all, none);
+}
+
 static void v2_tests(void)
 {
     static int32_t b[PS_MAXW + 8u], v[PS_MAXV];
@@ -869,6 +921,7 @@ int main(void)
     pair_tests();
     v2_tests();
     list_tests();
+    reset_tests();
     printf(fails ? "preset store test FAILED\n" : "preset store test passed\n");
     return fails != 0;
 }

@@ -4010,6 +4010,43 @@ async function main() {
       await check('device preset: the first PRESET turn left loads the last of its list, not INIT', shown && !(await emu.text('PRESET INIT')));
       await emu.elapse(1200);
     },
+    // 1.36 (owner 2026-12-04): FACTORY RESET empties the user preset store. A Silver Box preset stored on the FM-1 (it sorts
+    // after the factory ones: PRESET left loads it), then GLO > SYSTEM > FACTORY RESET by its hold: PRESETS lists none, and
+    // PRESET left on Silver Box loads the last factory preset again (the factory region's presets stay)
+    async factoryResetPresets() {
+      const NAME = 'ZZ RESET';
+      await check('factory reset presets: Silver Box opens, synced', await openSynced('Silver Box'));
+      const factory = await factoryPresets('Silver Box');
+      // (from the second factory preset: one with Init's values would match the device as it opens, and the first turn
+      // left would then step past it)
+      const n = await page.evaluate(([f, nm]) => window.__m1test.presetOnFm1('Silver Box', f, nm), [factory[1]?.name, NAME]);
+      const before = await page.evaluate(() => window.__m1test.presets()).catch(() => null);
+      await check('factory reset presets: a user preset stored, PRESETS lists it', n > 0 && !!before?.some((p) => p.name === NAME), JSON.stringify(before?.map((p) => p.name)));
+      await check('factory reset presets: Silver Box opens again, synced (the FM-1 reads its list at the load)', await openSynced('Silver Box'));
+      await emu.turn(ENC.preset, -1);
+      const userShown = await emu.waitText(`PRESET ${NAME}`, 2000);
+      await emu.snap('factory-reset-presets-before');
+      await check('factory reset presets: before the reset, PRESET left loads it (the last of the list)', userShown, 'factory-reset-presets-before.png');
+      await emu.elapse(1200);
+      const tab = await menuTo('QUICK START');
+      await check('factory reset presets: GLO > SYSTEM 1/2', tab);
+      if (!tab) return;
+      await emu.turn(ENC.k2, 1);
+      await check('factory reset presets: K2 right arms FACTORY RESET (the bar says ERASE ALL)', await emu.waitText('ERASE ALL', 2000));
+      await emu.press(B.glo, 2300);                     // (the reset runs at 2 s, the hold still down: WRITING THE FACTORY BANK)
+      await emu.elapse(5000);
+      if (await emu.text('ALGO tab')) await menuClose();  // (the reset leaves the menu open; its footer reads = OCT = too)
+      await check('factory reset presets: back on a device page', !(await emu.text('ALGO tab')) && await emu.home(10));
+      const after = await until(async () => page.evaluate(() => window.__m1test.presets()).catch(() => null), 5000);
+      await check('factory reset presets: PRESETS lists none', !!after && after.length === 0, JSON.stringify(after?.map((p) => p.name)));
+      await check('factory reset presets: Silver Box opens again, synced', await openSynced('Silver Box'));
+      await emu.turn(ENC.preset, -1);
+      const lastShown = await emu.waitText(`PRESET ${factory.at(-1)?.name.toUpperCase()}`, 2000);
+      await emu.snap('factory-reset-presets-after');
+      await check('factory reset presets: PRESET left loads the last factory preset (none of the user\'s left)',
+        lastShown && !(await emu.text(`PRESET ${NAME}`)), `want PRESET ${factory.at(-1)?.name.toUpperCase()}: factory-reset-presets-after.png`);
+      await emu.elapse(1200);
+    },
     // #1545 (Q7, D-1695, D-1696): a note held through PRESET turns on Silver Box's device page, the output recorded and its
     // peak read in 5 ms windows slid a sample at a time (heardAround). A turn whose preset changes a stepped row (a wave, a
     // mode) dips the sound (12 ms down, 12 up: a window under half the sound around it) and no window is louder than the

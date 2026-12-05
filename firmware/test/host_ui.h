@@ -343,7 +343,7 @@ static void leds_octave(void);
 #endif
 static int host_updates, host_defaults;    /* UPDATE MODE / FACTORY RESET reached (panel_test.c) */
 static void update_only(const char *why) { (void)why; host_updates++; }
-static void defaults_now(void) { host_defaults++; }
+static void defaults_now(void) { host_defaults++; ps_clear_all(); }   /* (main.c's: of its stores, the presets here) */
 #ifndef HOST_TEMPO_HOOK                     /* (the wasm build tells the page) */
 static uint32_t host_tempo_told;            /* proto.c's TEMPO_NOW sent (panel_test.c) */
 static void m1_tempo_now(void) { host_tempo_told++; }

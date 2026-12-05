@@ -101,7 +101,7 @@
 #define MSG_TEST_REFUSED "TEST INPUT: REFUSED"
 #define MSG_HOLD_GLO "HOLD GLO 2 S"
 #define MSG_HOLD_UPDATE MSG_HOLD_GLO ": UPDATE MODE"
-#define MSG_HOLD_RESET MSG_HOLD_GLO ": RESET BANK"
+#define MSG_HOLD_RESET MSG_HOLD_GLO ": ERASE ALL"     /* (the bank, patterns, palette and presets: main.c defaults_now) */
 #define MSG_HOLD_PADS MSG_HOLD_GLO ": CLEAR PADS"
 #define MSG_LOW_BATTERY "LOW BATTERY"
 
