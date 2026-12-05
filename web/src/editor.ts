@@ -49,6 +49,7 @@ import {
   toUnit,
   connect,
   disconnect,
+  removable,
   removeModule,
   sameEnd,
   CABLE_SCALE_MAX,
@@ -356,6 +357,8 @@ type Pt = { x: number; y: number };
 type MenuAt = Pt & { from?: HTMLElement; end?: boolean };
 /** the ARP menu's name for popover.ts (its button's next press closes it) */
 const ARP_MENU = 'arp-menu';
+/** what Delete says when the selection holds the patch's last Output, which stays (#1699) */
+export const OUTPUT_STAYS = 'The Output stays: a patch always keeps one, or it makes no sound.';
 /** the footprint of a new card for the free-spot search: a grid cell less its gutters */
 const CARD_W = 300;
 const CARD_H = 540;
@@ -4443,7 +4446,7 @@ export class Editor {
       const on = !!this.listening?.srcs.some((s) => sameEnd(s, { module: m.id, port: p.name }));
       items.push({ text: on ? 'Stop listening' : `Listen to ${longName(def.type, p.name)}`, key: '⌥-click', run: () => (on ? this.stopListening() : this.toggleListen({ module: m.id, port: p.name })) });
     }
-    items.push({ text: 'Duplicate', key: '⌘D', run: () => {
+    if (def.type !== 'output') items.push({ text: 'Duplicate', key: '⌘D', run: () => {
       this.selected.clear();
       this.selected.add(m.id);
       this.duplicateSelected();
@@ -4453,7 +4456,8 @@ export class Editor {
       this.showSelection();
     } });
     if (!MUTATE_SKIP[def.type]) items.push(...this.mutateItems({ modules: [m.id], assemblies: [] }, m));
-    items.push({ text: 'Delete', key: 'Del', danger: true, rule: true, run: () => this.change(() => removeModule(this.patch, m.id)) });
+    // (the patch's last Output has no Delete, #1699)
+    if (removable(this.patch, m.id)) items.push({ text: 'Delete', key: 'Del', danger: true, rule: true, run: () => this.change(() => removeModule(this.patch, m.id)) });
     this.popMenu(items, at);
   }
 
@@ -4652,16 +4656,20 @@ export class Editor {
 
   // ---- keyboard actions (main.ts shortcuts): the selection
 
-  /** remove the selected modules (and their cables) */
+  /** remove the selected modules (and their cables); the patch's last Output stays, and a toast says why (#1699) */
   removeSelected(): boolean {
     const { mods, asms } = this.dragSet();
     const notes = this.selectedNotes();
     if (!mods.length && !asms.length && !notes.length) return false;
-    return this.change(() => {
+    if (!asms.length && !notes.length && !mods.some((m) => removable(this.patch, m.id))) return (showToast(OUTPUT_STAYS), true);
+    let kept = false;
+    const done = this.change(() => {
       for (const a of asms) deleteAssembly(this.patch, a.id);
-      for (const m of mods) if (this.patch.modules.includes(m)) removeModule(this.patch, m.id);
+      for (const m of mods) if (this.patch.modules.includes(m) && !removeModule(this.patch, m.id)) kept = true;
       removeComments(this.patch, notes.map((c) => c.id));
     });
+    if (kept) showToast(OUTPUT_STAYS);
+    return done;
   }
 
   /** flip the bypass of the selected modules (all on if any was off) */
@@ -4698,7 +4706,7 @@ export class Editor {
   /** copies of the selected modules with their parameters, matrix and the cables among them, placed below the originals and selected */
   duplicateSelected(): boolean {
     const set = this.dragSet();
-    const ids = set.mods.filter((m) => m.type !== 'fm1').map((m) => m.id);
+    const ids = set.mods.filter((m) => m.type !== 'fm1' && m.type !== 'output').map((m) => m.id); // (a patch has one Output, #1699)
     const notes = this.selectedNotes();
     if (!ids.length && !set.asms.length && !notes.length) return false;
     return this.change(() => {
