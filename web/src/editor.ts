@@ -5147,6 +5147,29 @@ export class Editor {
     return s;
   }
 
+  /** Clear candidate list: every candidate but the current one into Recently deleted at once. The current one, the patch
+   *  heard, stays as it is: nothing is played, sent or made, and its undo steps stay. The ones taken out (snapshots.ts
+   *  clear); none when it is the only one */
+  clearSnapshots(): Deleted[] {
+    const gone = this.snaps.clear();
+    for (const d of gone) this.stacks.delete(d.s.letter);
+    if (gone.length) this.ev.onSnapshots?.();
+    return gone;
+  }
+
+  /** the Undo of Clear candidate list: each of `gone` still in Recently deleted back at its place, not heard, in their
+   *  order; those put back (not every one when there is no room) */
+  putBackAll(gone: readonly Deleted[]): Snapshot[] {
+    const back: Snapshot[] = [];
+    for (const d of gone) {
+      const i = this.snaps.deleted.indexOf(d);
+      const s = i < 0 ? undefined : this.snaps.putBack(i);
+      if (s) back.push(s);
+    }
+    if (back.length) this.ev.onSnapshots?.();
+    return back;
+  }
+
   renameSnapshot(letter: string, name: string): void {
     const s = this.snaps.get(letter);
     if (!s) return;

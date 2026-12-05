@@ -2566,7 +2566,8 @@ $('snap-generate').onclick = () => makeCandidates();
 $('snap-count').onclick = (e) => pickCount(e.currentTarget as HTMLElement);
 $('snap-duplicate').onclick = () => duplicate();
 $('snap-stop').onclick = () => { if (byEar) byEar.stop = true; };
-/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard */
+/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard, then
+ *  clearing the candidate lists */
 const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: 'Mutate', key: 'Alt+M', run: inPatch(() => void editor.mutate('mutate')) },
   { text: 'Randomize', run: inPatch(() => void editor.mutate('randomize')) },
@@ -2576,6 +2577,8 @@ const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: `Candidates per round: ${candidates} …`, run: () => pickCount(anchor) },
   { text: 'Duplicate', key: 'Shift+Alt+B', rule: true, run: () => duplicate() },
   { text: 'Save…', run: () => void saveSnapshot(editor.snaps.shown) },
+  { text: 'Clear candidate list', rule: true, danger: true, run: () => clearCandidates() },
+  { text: 'Clear all candidate lists…', danger: true, run: () => clearAllCandidates() },
 ];
 /** a candidate's menu (right-click, double-click, ⋯ on the row heard), under `anchor` */
 const snapshotMenu = (s: Snapshot, anchor: HTMLElement): MenuItem[] => {
@@ -2660,6 +2663,41 @@ const putBack = (i: number): void => {
   const s = editor.putBack(i);
   status.textContent = s ? `candidate ${snapTitle(s)} is back` : `${CANDIDATE_LIMIT} candidates is the most for one patch: delete one first`;
 };
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** Clear candidate list (the ⋯ menu, Commands): every candidate of the open patch but the one heard into Recently deleted,
+ *  with Undo in a toast, as a delete does. The one heard is the current patch and stays as it is: nothing is played or
+ *  sent, so the patch as saved is what you hear */
+const clearCandidates = (): void => {
+  const gone = editor.clearSnapshots();
+  if (!gone.length) return void (status.textContent = 'nothing to clear: the one you hear is the only candidate');
+  const what = plural(gone.length, 'candidate');
+  status.textContent = `${what} cleared, you hear ${snapTitle(editor.snaps.shown)} as before (Undo, or Recently deleted under the list, puts them back)`;
+  showUndo(`${what} cleared`, () => {
+    const back = editor.putBackAll(gone);
+    status.textContent = `${plural(back.length, 'candidate')} back`;
+  });
+};
+/** Clear all candidate lists (the ⋯ menu, Commands): every patch's candidates this browser keeps (candidate-store.ts) and
+ *  the open patch's but the one heard, after a question that counts them (a bulk clear asks first and Undo brings it back,
+ *  as the pattern strip's clear all does); Undo in a toast puts every one back. No patch changes: the one heard stays,
+ *  and a patch opened later opens as saved, alone as A */
+const clearAllCandidates = (): void => void candidateStore.ready.then(() => {
+  const others = candidateStore.all().filter((s) => s.id !== editor.snaps.id);
+  const here = editor.snaps.list.length - 1;
+  const n = here + others.reduce((t, s) => t + s.list.length, 0);
+  if (!n) return void (status.textContent = 'nothing to clear: no patch has candidates');
+  const patches = others.length + (here ? 1 : 0);
+  const what = `${plural(n, 'candidate')} ${patches === 1 ? 'of 1 patch' : `across ${patches} patches`}`;
+  if (!window.confirm(`Clear ${what}? The one you hear stays, and every patch stays as saved. Undo brings them back.`)) return;
+  const sets = candidateStore.removeAll(editor.snaps.id);
+  const gone = editor.clearSnapshots();
+  status.textContent = `${what} cleared, you hear ${snapTitle(editor.snaps.shown)} as before (Undo brings them back)`;
+  showUndo(`${what} cleared`, () => {
+    candidateStore.putBack(sets);
+    editor.putBackAll(gone);
+    status.textContent = `${what} back`;
+  });
+});
 /** revert (D-1425): candidate `letter` heard, then back to how it was made (one undo step of it) */
 const revertCandidate = (letter: string): void => {
   showStop(letter);
@@ -2939,6 +2977,8 @@ const commands = (): Command[] => {
     { kind: 'command', label: generateText(picks), detail: `Alt+N · ${candidates} candidates`, keywords: 'generate make candidates breed parents mutate variations snapshots audition sound design', run: inPatch(makeCandidates) },
     ...CANDIDATE_COUNTS.map((c) => ({ kind: 'command' as const, label: `Candidates per round: ${c}`, detail: c === candidates ? 'now' : undefined, keywords: 'generate rank cut make how many', run: () => setCandidates(c) })),
     { kind: 'command', label: 'Delete this candidate', detail: 'Alt+X · Undo or Recently deleted puts it back', keywords: 'remove drop cut loser snapshot', run: inPatch(() => removeCandidate(editor.snaps.current)) },
+    { kind: 'command', label: 'Clear candidate list', detail: 'all but the one you hear · Undo or Recently deleted puts them back', keywords: 'clear delete remove empty reset all candidates snapshots list sound design', run: inPatch(clearCandidates) },
+    { kind: 'command', label: 'Clear all candidate lists…', detail: 'every patch’s candidates · asks first, Undo puts them back', keywords: 'clear delete remove empty reset every all patches candidates snapshots lists sound design', run: inPatch(clearAllCandidates) },
     ...(editor.tweaked(editor.snaps.shown) ? [{ kind: 'command' as const, label: 'Revert this candidate', detail: 'back to how it was made', keywords: 'original as made undo reset tweaked candidate', run: inPatch(() => revertCandidate(editor.snaps.current)) }] : []),
     ...editor.snaps.deleted.map((d, i) => ({ kind: 'command' as const, label: `Put back candidate ${snapTitle(d.s)}`, keywords: 'recently deleted restore undo candidate', run: inPatch(() => putBack(i)) })),
     { kind: 'command', label: 'Next candidate', detail: 'Alt+B · Alt+J', keywords: 'compare ab a/b switch flip cycle current patch snapshot', run: inPatch(() => cycleSnapshots(1)) },
