@@ -54,6 +54,9 @@ export interface ParamDef {
   /** a value past the top loads (and is taken from the FM-1) as the default, not the top: the Output's level, where a
    *  garbage value at full volume could hurt (safeValue) */
   safeDefault?: true;
+  /** the clamp's bounds (safeValue) where patches hold values past min..top on purpose and both engines play them: a
+   *  Scale's gain, a Select's step values (factory patches use 5.7 and -8.6). Editor-only */
+  limits?: [number, number];
   step?: number;
   unit?: string;
   /** names for integer-valued choice params (waveform etc.) */
@@ -106,14 +109,15 @@ export function fromUnit(pd: ParamDef, u: number): number {
 /** the most a parameter takes in the browser: its browser-only stretch (browserMax), its stretch (top) or its max */
 export const topOf = (pd: ParamDef): number => pd.browserMax ?? pd.top ?? pd.max;
 
-/** a parameter's value as the engines and the FM-1 may take it: within min..topOf, a non-finite one (or no number) its
- *  default. Past the top, a `safeDefault` parameter (the Output's level) takes its default, not its top: a patch whose
- *  level was garbage must not open at full volume */
+/** a parameter's value as the engines and the FM-1 may take it: within min..topOf (or its `limits`), a non-finite one (or
+ *  no number) its default. Past the top, a `safeDefault` parameter (the Output's level) takes its default, not its top: a
+ *  patch whose level was garbage must not open at full volume */
 export function safeValue(pd: ParamDef, v: unknown): number {
   const x = typeof v === 'string' && v.trim() ? Number(v) : v;
   if (typeof x !== 'number' || !Number.isFinite(x)) return pd.default;
-  if (x > topOf(pd)) return pd.safeDefault ? pd.default : topOf(pd);
-  return x < pd.min ? pd.min : x;
+  const [lo, hi] = pd.limits ?? [pd.min, topOf(pd)];
+  if (x > hi) return pd.safeDefault ? pd.default : hi;
+  return x < lo ? lo : x;
 }
 
 /** a short value for the status line: 13483, 0.15, 1.04 */
@@ -140,6 +144,15 @@ export function clampPatch(p: Pick<Patch, 'modules'>, defs: Record<string, Modul
     }
   }
   return out;
+}
+
+/** `p` when every parameter is within its range, else a copy with each put back (clampPatch): `p` itself never changes */
+export function withinRange(p: Patch, defs: Record<string, ModuleDef>): Patch {
+  const off = p.modules.some((m) => [m.params, m.paramsB].some((side) => side && (defs[m.type]?.params ?? []).some((pd) => pd.name in side && !Object.is(safeValue(pd, side[pd.name]), side[pd.name]))));
+  if (!off) return p;
+  const copy = structuredClone(p);
+  clampPatch(copy, defs);
+  return copy;
 }
 
 /** the lines clampPatch gave a patch as validatePatch read it, until loadClamps takes them */
