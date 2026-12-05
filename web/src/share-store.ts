@@ -3,7 +3,8 @@
 // bound as PATCHES; web/functions/api/patch*.ts) and shared as `#s=<id>`. The id is the start of the SHA-256 of the
 // share code, so the same patch always gets the same id and an entry is never overwritten. The server keeps only what
 // looks like a patch (inflates within a cap, a JSON object with version, modules and cables); the app runs validatePatch
-// when it opens one, as for any link. No imports: the functions bundle this file and nothing else of the app.
+// when it opens one, as for any link. New entries are rate-limited per address and per site (storeCode); posting a patch
+// that is already stored writes nothing. No imports: the functions bundle this file and nothing else of the app.
 
 /** the longest share code the site stores (deflated, base64url characters) */
 export const STORE_MAX = 400_000;
@@ -13,6 +14,13 @@ export const INFLATED_MAX = 4_000_000;
 export const ID_LENGTH = 12;
 export const isStoreId = (s: string): boolean => new RegExp(`^[A-Za-z0-9_-]{${ID_LENGTH}}$`).test(s);
 const CODE_RE = /^[A-Za-z0-9_-]+$/;
+/** how many new patches one address (an IPv4 address, or an IPv6 /64) may store per window */
+export const ADDRESS_LIMIT = 20;
+/** the address window: an hour (seconds) */
+export const ADDRESS_WINDOW = 3600;
+/** how many new patches the whole site stores per UTC day (with the two counters, at most 3 KV writes each) */
+export const SITE_LIMIT = 300;
+const DAY = 86_400;
 
 export const b64url = (bytes: Uint8Array): string => {
   let bin = '';
@@ -70,18 +78,51 @@ export async function codeProblem(code: string): Promise<string | null> {
 /** the part of a KV namespace the store uses */
 export interface Kv {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expiration?: number }): Promise<void>;
 }
 const key = (id: string): string => `p:${id}`;
 
-/** store a code (POST /api/patch): its id, or an HTTP status and why not */
-export async function storeCode(kv: Kv, code: string): Promise<{ id: string } | { status: number; error: string }> {
+/** what a request is counted under: an IPv4 address as it is, an IPv6 address by its /64 (one subscriber's block) */
+export function addressKey(ip: string): string {
+  if (!ip.includes(':')) return ip || 'unknown';
+  const [head, tail] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+export type StoreResult = { id: string } | { status: number; error: string; retryAfter?: number };
+
+/** store a code (POST /api/patch) for `address` (addressKey): its id, or an HTTP status and why not (with 429, the
+ *  seconds to wait). A patch already stored answers its id and writes and counts nothing. A new one is counted against
+ *  ADDRESS_LIMIT per ADDRESS_WINDOW and SITE_LIMIT per UTC day, in KV keys that expire with their window
+ *  (`r:<hash of the address>:<window>`, so no address is kept; `n:<day>`); both counters are written before the patch,
+ *  so a write KV refuses (it takes one write per key per second) stores nothing. KV is eventually consistent, so the
+ *  counts are approximate across locations. */
+export async function storeCode(kv: Kv, code: string, address = 'unknown', now = Date.now()): Promise<StoreResult> {
+  if (code.length > STORE_MAX) return { status: 413, error: `over ${STORE_MAX} characters` };
+  const [id, who] = await Promise.all([storeId(code), storeId(address)]);
+  const t = Math.floor(now / 1000);
+  const win = Math.floor(t / ADDRESS_WINDOW);
+  const day = Math.floor(t / DAY);
+  const counters = [
+    { key: `r:${who}:${win}`, limit: ADDRESS_LIMIT, ends: (win + 1) * ADDRESS_WINDOW, error: `the most new patches one address may store in an hour is ${ADDRESS_LIMIT}` },
+    { key: `n:${day}`, limit: SITE_LIMIT, ends: (day + 1) * DAY, error: `the site has stored the ${SITE_LIMIT} new patches it takes in a day` },
+  ];
+  const [there, counts] = await Promise.all([kv.get(key(id)), Promise.all(counters.map(async (c) => Number(await kv.get(c.key)) || 0))]);
+  if (there === code) return { id };
+  for (const [i, c] of counters.entries()) if (counts[i]! >= c.limit) return { status: 429, error: c.error, retryAfter: Math.max(1, c.ends - t) };
   const problem = await codeProblem(code);
-  if (problem) return { status: code.length > STORE_MAX ? 413 : 400, error: problem };
-  const id = await storeId(code);
-  const there = await kv.get(key(id));
-  if (there === null) await kv.put(key(id), code);
-  else if (there !== code) return { status: 409, error: 'another patch has this id' }; // (a 72-bit hash collision)
+  if (problem) return { status: 400, error: problem };
+  if (there !== null) return { status: 409, error: 'another patch has this id' }; // (a 72-bit hash collision)
+  try {
+    // (KV wants an expiry at least 60 s ahead)
+    await Promise.all(counters.map((c, i) => kv.put(c.key, String(counts[i]! + 1), { expiration: c.ends + 60 })));
+  } catch {
+    return { status: 429, error: 'the site is busy', retryAfter: 1 };
+  }
+  await kv.put(key(id), code);
   return { id };
 }
 
