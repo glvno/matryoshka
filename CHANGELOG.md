@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fixed: in the Library, a row's buttons (Rename, Export, Delete and the rest) could scroll sideways out of reach when a name was long** (#1697). In every Library list (Patches, Palettes, Assemblies, Presets, Patterns, Samples, Community) the buttons now stay at the row's right edge; only the name and its notes give way.
+- **Clear candidates is a button under Generate and Duplicate in the Sound design sidebar** (issue #1692, [D-1513](docs/ledger/editor.md#D-1513)). It used to be in the sidebar's ⋯ menu, which no longer has it. The button opens the same two choices, For this patch and For all patches, and each still offers Undo.
 
 ## 1.36.3 — 2026-12-05
 
