@@ -70,6 +70,8 @@ export class AudioHost {
   }
   /** the Output's loudness (#940): the mean squares of the K-weighted 100 ms steps the engine rendered (loudness.ts KMeter) */
   onLoud: (steps: number[]) => void = () => {};
+  /** the heard engine's ear guard muted the output (LIMITER), once per mute */
+  onLoudMuted: () => void = () => {};
 
   /** the FM-1 engine loaded the patch (null) or why it could not (it is silent then) */
   onFm1: (error: string | null) => void = () => {};
@@ -183,6 +185,8 @@ export class AudioHost {
           this.onEnv(ev.data.env, ev.data.states);
         } else if (Array.isArray(ev.data?.loud)) {
           this.onLoud(ev.data.loud);
+        } else if (ev.data?.loudMuted === true) {
+          this.onLoudMuted();
         } else if (typeof ev.data?.view === 'string') {
           this.onView(ev.data.view, ev.data.chans, ev.data.sr, ev.data.voices ?? null);
         }
@@ -212,6 +216,7 @@ export class AudioHost {
       this.send({ t: 'meter', meter: this.meterOn });
       if (this.mpeMode !== 'off') this.send({ t: 'mpe', mode: this.mpeMode });   // (the worklet starts with it off)
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
+      if (this.limiterOn !== 2) this.send({ t: 'limiter', v: this.limiterOn });   // (2, -6 dB, is what it starts with)
       if (this.quantOn) this.send({ t: 'quant', q: this.quantOn });   // (100 %, REC_QUANT_FULL, is what it starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
@@ -318,6 +323,12 @@ export class AudioHost {
   velLevel(pct: number): void {
     this.velOn = pct;
     this.send({ t: 'vlev', pct });
+  }
+  /** the ear guard (GLO › SYSTEM › LIMITER, main.ts): the linked FM-1's 0..4, else 2; kept for when the worklet starts */
+  private limiterOn = 2;
+  limiter(v: number): void {
+    this.limiterOn = v;
+    this.send({ t: 'limiter', v });
   }
 
   /** the editor's QUANTIZE for a live take (D-843, main.ts): REC_QUANT_*; kept for when the worklet starts */

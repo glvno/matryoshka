@@ -31,6 +31,7 @@
 //!     1, open) is still down cuts the open hat
 //! 13. hardware the emulator does not model: any register besides P33 fails the test (P33's supply registers are
 //!     modelled, p33.rs: the menu's 2 CORES needs the supply setup's check to pass, and a check reads the rails after it)
+//! 14. LIMITER (D-1468): GLO > SYSTEM 2/2 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
 //!
 //! Snapshots of every step go to OUT (PNG); a WAV of the first run too. Steps 1..7 and 13 share one machine; the K1..K4
 //! knobs and steps 8..12 boot their own, so they run as parts side by side, a thread each (`run_parts`), each part's
@@ -594,6 +595,7 @@ pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool) -> ExitCod
         ("long-delay", Box::new(move |t: &mut Run, e: &mut u64| long_delay(app, t, e))),
         ("verona", Box::new(move |t: &mut Run, e: &mut u64| verona_hats(app, t, e, p))),
         ("pad-map", Box::new(move |t: &mut Run, e: &mut u64| pad_map(app, t, e, p))),
+        ("limiter", Box::new(move |t: &mut Run, e: &mut u64| limiter(app, t, e))),
     ];
     run_parts(&mut t, &mut emulated, parts);
     let wall = t0.elapsed().as_secs_f64();
@@ -1279,6 +1281,41 @@ fn bank_with_7ph(app: &[u8], presets: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, 
     let slot = presets.len() as u32;
     f[AT..AT + 0x1000].copy_from_slice(&record(slot, 1, "<7PH", &gb, false));
     Ok((f, slot as u8))
+}
+
+/// GLO > SYSTEM 2/2 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
+/// SAVE (the settings extension, written 5 s after the change)
+fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
+    let open = |flash: Option<&[u8]>| -> Result<(Machine, bool), String> {
+        let mut m = Machine::boot(app, flash);
+        quick_start(&mut m, 9000)?;
+        wait_text(&mut m, DEVICE_PAGE, 9000)?;
+        m.run_for(2500)?;
+        m.tap(GLO, 120, 400)?;
+        let on = turn_until(&mut m, ALGO, 1, "LIMITER", 8)?;
+        Ok((m, on))
+    };
+    let (mut m, on) = open(None)?;
+    t.check("limiter: GLO > SYSTEM 2/2: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
+    m.turn(K4, -1, 400)?;
+    m.turn(K4, -1, 400)?;
+    t.screen(&m, "  K4 left twice: OFF", "OFF");
+    m.run_for(6000)?; // (kept 5 s after the change, without SAVE)
+    let flash = m.flash();
+    *emulated += m.ms();
+    let (mut m, on) = open(Some(&flash))?;
+    t.check("  after a boot without SAVE: LIMITER OFF (kept)", on && font::on_screen(m.lcd(), "OFF") && !font::on_screen(m.lcd(), "-6 DB"), String::new());
+    for _ in 0..4 {
+        m.turn(K4, 1, 400)?;
+    }
+    t.screen(&m, "  K4 right four times: -12 DB", "-12 DB");
+    m.run_for(6000)?;
+    let flash = m.flash();
+    *emulated += m.ms();
+    let (m, on) = open(Some(&flash))?;
+    t.check("  after another boot: LIMITER -12 DB (kept)", on && font::on_screen(m.lcd(), "-12 DB"), String::new());
+    *emulated += m.ms();
+    Ok(())
 }
 
 /// Silver Box as 1.25 saved it (pattern_cases.h PATTERNED_CASES: its patterns 2..64 and its song inline) into the bank's

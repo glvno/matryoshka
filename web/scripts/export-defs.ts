@@ -260,6 +260,21 @@ w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
   w('/* parameter j of type t is set when a patch loads (ParamDef.fixed: a Delay\'s length, its line\'s size), never while it plays */');
   w(`#define DEF_FIXED(t, j) (${fixed.join(' || ') || '0'})`);
 }
+{
+  // the wider bounds of the values patches hold past min..top on purpose (ParamDef.limits): the FM-1's clamp of a loaded or
+  // set value (engine.c par_fit, D-1129) takes these, so it changes no factory or community patch. lo is -hi below a
+  // negative min, else min
+  const lim = TYPE_ORDER.flatMap((t) => DEFS[t].params.flatMap((p, j) => {
+    if (!p.limits) return [];
+    const [lo, hi] = p.limits;
+    if (!Number.isInteger(hi) || hi < 1 || hi > 255 || lo !== (p.min < 0 ? -hi : p.min)) throw new Error(`${t}.${p.name}: limits must be [-hi, hi] (a negative min) or [min, hi], hi a whole 1..255`);
+    return [`{T_${up(t)}, ${j}, ${hi}}`];
+  }));
+  w('/* the values past min..top patches hold on purpose (ParamDef.limits): type, parameter, the top in whole units (the');
+  w(' * bottom: -top under a negative min, else min); engine.c par_fit (D-1129) */');
+  w(`#define PAR_LIMITS_N ${lim.length}u`);
+  w(`static const uint8_t PAR_LIMITS[PAR_LIMITS_N][3] = {${lim.join(', ')}};`);
+}
 w();
 const choiceLists = new Map<string, string>();
 for (const t of TYPE_ORDER) {

@@ -843,7 +843,7 @@ static void pages_patch_ask(void)
  * out (#473); its second page (ALGO again, #596): TRANSPORT IN, TRANSPORT OUT, CLOCK IN DELAY (#870, clock_in.h); PANEL:
  * the LEDs, knob acceleration; its second page: TIME SIG (#1011), VEL TO LEVEL (D-1460, engine.h eng_vel_level), QUANTIZE (D-843);
  * SYSTEM: update mode, factory reset (a turn arms the row, GLO held 2 s does it: menu.c
- * menu_fire), the quick start after power-on (D-247), OUTPUT (D-919); its second page (ALGO again, #702): EDITOR, 3.5MM OUT (#631); EQ:
+ * menu_fire), the quick start after power-on (D-247), OUTPUT (D-919); its second page (ALGO again, #702): EDITOR, 3.5MM OUT (#631), USB RETURN, LIMITER (D-1128); EQ:
  * the master EQ's LOW, MID, HIGH and MID FREQ (master_eq.h, #1107). The settings live in the state (SAVE), never in a patch (menu.c setting_step). A row of them is a setting,
  * not a module's parameter: SETTING_ROW in its module byte. */
 #define SETTING_ROW 0xFFu
@@ -858,14 +858,14 @@ static ppage_t pg_menu;
 static const ppage_t *menu_tab_page(void)
 {
     static const char *const LAB[9][PG_ROWS] = {{"MIDI CHANNEL", "CLOCK IN", "MIDI OUT", "CLOCK OUT"}, {"LEDS", "KNOB ACCEL", "COUNT-IN", "TEMPO"}, {"UPDATE MODE", "FACTORY RESET", "QUICK START", "OUTPUT"},
-                                                {"LOW", "MID", "HIGH", "MID FREQ"}, {"TIME SIG", "VEL TO LEVEL", "QUANTIZE", ""}, {"EDITOR", "3.5MM OUT", "USB RETURN", ""},
+                                                {"LOW", "MID", "HIGH", "MID FREQ"}, {"TIME SIG", "VEL TO LEVEL", "QUANTIZE", ""}, {"EDITOR", "3.5MM OUT", "USB RETURN", "LIMITER"},
                                                 {"TRANSPORT IN", "TRANSPORT OUT", "CLOCK IN DELAY", "MPE EXP"}, {"", "CLEAR", "LEARN", ""}, {"PAD MAP", "", "CLEAR", "CLEAR ALL"}};
     static const uint8_t ROW[9][PG_ROWS] = {{MR_CH, MR_CLOCK, MR_MOUT, MR_CLKOUT}, {MR_LEDS, MR_ACCEL, MR_CIN, MR_TEMPO}, {MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_OUTPUT},
-                                            {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_METER, MR_VEL_LEVEL, MR_QUANT, MR_METER}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_OUT35},
+                                            {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_METER, MR_VEL_LEVEL, MR_QUANT, MR_METER}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_LIMITER},
                                             {MR_TIN, MR_TOUT, MR_CLK_DELAY, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_LEARN},
                                             {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}};
-    static const uint8_t N[9] = {4, 4, 4, 4, 3, 3, 4, 3, 4};   /* (the tabs, then the later pages: PANEL's, #1011, D-1460, D-843, SYSTEM's,
-                                                         * #702, MIDI's 2/4, #596, #870, MPE #1404, 3/4, MIDI learn, and 4/4, the pad map, #1067) */
+    static const uint8_t N[9] = {4, 4, 4, 4, 3, 4, 4, 3, 4};   /* (the tabs, then the later pages: PANEL's, #1011, D-1460, D-843, SYSTEM's,
+                                                         * #702, D-1128, MIDI's 2/4, #596, #870, MPE #1404, 3/4, MIDI learn, and 4/4, the pad map, #1067) */
     uint32_t tab = menu_tab > MT_EQ ? MT_MIDI : menu_tab, t = tab, k;
     if (menu_page2 && menu_two(tab))
         t = tab == MT_PANEL ? 4u : tab == MT_SYSTEM ? 5u : 5u + menu_page2;
@@ -896,6 +896,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_CLK_DELAY ? cfg.clock_delay * width / CIN_DELAY_MAX
          : row == MR_VEL_LEVEL ? cfg.vel_level * width / 100u
          : row == MR_QUANT ? cfg.quantize * width / 2u     /* (100%, 50%, OFF) */
+         : row == MR_LIMITER ? cfg.limiter * width / 4u    /* (OFF, -3 .. -12 dB) */
          : row == MR_UPDATE || row == MR_DEFAULTS || row == MR_PADS_CLEAR ? (menu_armed == row ? width : 0u)
          : row == MR_LEARN || row == MR_MAPS || row == MR_MAP_CLEAR || row == MR_PAD_ROW || row == MR_PAD_CLEAR ? map_bar(row, width)
          : row == MR_PADS_ON ? pad_on * width

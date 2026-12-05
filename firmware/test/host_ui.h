@@ -16,7 +16,9 @@ static uint32_t fm1_ms;
 static uint32_t lcd_px, lcd_xfers;         /* the pixels sent to the LCD and the transfers (a window each) since zeroed: the cost of a draw */
 static uint32_t fm1_ticks(void) { return 0; }
 static uint32_t eng_us_last = 316, eng_us_max = 358;
-static uint8_t eng_overload;               /* audio.c: the overload guard muted the patch */
+static uint8_t eng_overload;               /* audio.c: the overload guard (1) or the ear guard (2, D-1128) muted the patch */
+static volatile uint8_t eng_run = 1;       /* audio.c: the engine renders */
+static void eng_resume(void) { eng_run = (uint8_t)!eng_overload; }   /* (audio.c's) */
 static int32_t patch_gain;                 /* audio.c: the mixer level */
 static volatile uint8_t snd_muted;         /* audio.c: sandbox mode muted the FM-1 */
 static volatile uint8_t out_mono;          /* audio.c: GLO > SYSTEM > OUTPUT: 0 STEREO, 1 MONO, 2 MONO L (#612) */

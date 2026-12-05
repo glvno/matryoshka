@@ -1696,6 +1696,17 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
                 ui_dirty = 1;
         }
     }
+    if (eng_limiter_muted() != (eng_overload == 2u)) {   /* the ear guard muted the patch (engine.c ear_guard, D-1128): the engine
+                                                     * stops as after an overload, TOO LOUD on the top bar, until a patch loads;
+                                                     * LIMITER OFF lets it play again */
+        if (eng_limiter_muted()) {
+            eng_run = 0;
+            eng_overload = 2;
+        } else if (eng_overload == 2u) {
+            eng_overload = 0;
+            eng_resume();
+        }
+    }
     if (eng_overload != ovl_seen) {                 /* audio.c's overload guard: muted, or a part fewer */
         ovl_seen = eng_overload;
         header_draw();

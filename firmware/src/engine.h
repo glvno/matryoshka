@@ -881,6 +881,12 @@ uint32_t eng_beat_ticks(void);            /* a count-in click's ticks (METER_BEA
 #define ENG_VEL_LEVEL
 void eng_vel_level(int32_t q16);
 int32_t eng_vel_level_get(void);
+/* The ear guard (D-1128, GLO > SYSTEM > LIMITER; engine.ts limiter): v 0 OFF, 1..4 a loudness cap at -3 v dB RMS of the
+ * output's full scale (+-1.0); as made 2 (-6 dB). On, it also mutes the output when it stays pinned at the clamp or a
+ * float kernel's state turns non-finite (engine.c ear_guard). OFF lifts a mute. Applied from the next block */
+void eng_limiter(uint32_t v);
+/* the ear guard muted the output: silent until the next patch load (eng_load) or LIMITER OFF */
+int eng_limiter_muted(void);
 uint32_t eng_buttons_get(void);
 /* the patch buttons' LEDs (the FM-1, the EMU view): eng_buttons_get, but ARP as a Toggle of Arpeggiators or Note Outs (a
  * factory kit's SC OUT, D-1241) is lit while they play, not while they are bypassed (D-231; the editor: buttons.ts

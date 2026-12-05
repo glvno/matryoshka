@@ -134,3 +134,20 @@ it('per-voice Scope inputs (#54): one ring per voice, summing to the trace', () 
     for (let k = 0; k < 4; k++) expect(b[k].raw[i]).toBeCloseTo(2 * a[k].raw[i], 5);
   }
 });
+
+it("the ear guard (LIMITER): a patch pinned at full scale mutes, reported once; 'limiter' OFF lifts it and stops it muting", () => {
+  const patch = emptyPatch();
+  const c = addModule(patch, DEFS.const, 0, 0), output = addModule(patch, DEFS.output, 0, 0);
+  c.params.value = 1; output.params.level = 1;
+  connect(patch, DEFS, { module: c.id, port: 'out' }, { module: output.id, port: 'l' });
+  connect(patch, DEFS, { module: c.id, port: 'out' }, { module: output.id, port: 'r' });
+  const processor = new Processor();
+  const mutes = () => processor.port.postMessage.mock.calls.filter(([m]) => m.loudMuted === true).length;
+  send(processor, { t: 'patch', patch, revision: 1 });
+  render(processor, 120);
+  expect(mutes()).toBe(1);
+  expect(render(processor, 1)[0].every((v) => v === 0)).toBe(true);
+  send(processor, { t: 'limiter', v: 0 });
+  expect(render(processor, 120)[0][127]).toBe(1);
+  expect(mutes()).toBe(1);
+});

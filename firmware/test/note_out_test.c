@@ -157,6 +157,7 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : "build/note-out";
     char what[200];
     int at, i, k;
+    eng_limiter(0);                              /* (the kits' full-scale squares would trip the ear guard's mute, D-1128) */
     check("the kits load (web/scripts/note-out-kits.ts)", !load(K_EDGES, dir, "edges") && !load(K_VEL, dir, "vel")
           && !load(K_HELD, dir, "held") && !load(K_MANY, dir, "many"));
     check("  a format 73 binary", bins[K_EDGES][1] == 73u && ENG_PATCH_VERSION >= 73);   /* (74: the Speak, D-1700; 75: the Sampler, D-1612) */

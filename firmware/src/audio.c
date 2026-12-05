@@ -107,7 +107,8 @@ static void clk_out_block(uint32_t t0, int rendered);   /* MIDI clock out (clock
 #include "ovl_guard.h"
 #define OVL_HALF_TICKS ((HALF_FRAMES * 1000000u / FS) * FM1_TICKS_PER_US)
 #define OVL_TICKS (OVL_HALF_TICKS / 100u * 85u)   /* "hot": over 85 % of a half (DIAG page 119 only) */
-static volatile uint8_t eng_overload;            /* muted after an overload: until the next patch load */
+static volatile uint8_t eng_overload;            /* muted after an overload (1), or by the ear guard (2: panel.c, engine.c
+                                                  * ear_guard, D-1128): until the next patch load */
 static volatile uint32_t eng_shed_count;         /* parts dropped since the last patch load (the LCD says so) */
 static ovl_guard_t ovl_g;
 static uint8_t shed_req;

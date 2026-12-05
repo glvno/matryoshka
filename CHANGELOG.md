@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New: a limiter guards your ears, on by default** ([D-1128](docs/ledger/engine.md#D-1128), [D-1468](docs/ledger/device-ui.md#D-1468)). Everything the FM-1 plays (the speaker, the headphone jack and USB audio), and both of the editor's engines, now ends with a limiter that keeps the sound's loudness under a ceiling, with no added delay. Set it at GLO › SYSTEM, second page, LIMITER: -6 DB as made, or -3, -9, -12 DB, or OFF. The FM-1 keeps your choice, OFF included, like its other settings. A patch stuck at full volume, or one whose filter or reverb breaks down into noise, goes silent within a quarter of a second, and the top bar says TOO LOUD: CHANGE PATCH until you load a patch. The factory sounds play as before, apart from a dB or two off a few bass attacks. The editor follows the connected FM-1's setting, or -6 dB without one. The master EQ can no longer push the headphone output past its usual maximum.
+- **Fixed: the FM-1 could play a value far outside a setting's range, such as an Output level of 13483, at a dangerous volume** ([D-1129](docs/ledger/engine.md#D-1129)). The FM-1 now keeps every setting within its range when it loads a patch and whenever a value is set, as the editor has since 1.36.1. An Output level that is too high plays at its default of 0.15. No factory or community patch changes.
+
 ## 1.36.2 — 2026-12-05
 
 - **Editor 1.36.2: the page responds at once after it loads, also with many saved palettes, and Clear candidates empties the candidate list of one patch or of all patches** ([D-1752](docs/ledger/releases.md#D-1752)). This is an editor update only: the FM-1 stays on firmware 1.36.0 with factory sounds version 30, and the firmware the editor offers is still 1.36.0's.

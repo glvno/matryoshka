@@ -67,6 +67,7 @@ function ts(p: Patch, secs: number, song?: number): Float32Array {
 function fm1(p: Patch, secs: number, song?: number): Float32Array {
   const e = new Fm1Engine(wasm, SR);
   expect(e.apply(new Fm1Bridge().load(p))).toBe(0);
+  e.hear({ t: 'limiter', v: 0 });   // (LIMITER OFF, as `ts`'s Engine: the timing rows hear DRUMS' trigger at full scale)
   if (song !== undefined) e.hear({ t: 'song', n: song });
   e.hear({ t: 'transport', on: true });
   return render((l, r) => e.render(l, r), secs);

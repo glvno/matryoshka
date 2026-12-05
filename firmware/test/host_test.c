@@ -89,6 +89,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: host_test NAME.m1p NAME.ev NAME.f32\n");
         return 2;
     }
+    eng_limiter(0);                          /* (the patch engine against the reference, which renders without the ear guard: the
+                                              * kits' full-scale test tones would trip it; tools/ear_guard_test.sh and
+                                              * web/src/limiter.test.ts test the guard itself, D-1128) */
     patch = slurp(argv[1], &np);
     load_samples(argv[1]);
     ref_raw = slurp(argv[3], &nr);

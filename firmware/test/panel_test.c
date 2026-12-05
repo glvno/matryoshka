@@ -2100,7 +2100,7 @@ int main(void)
         check("  and back to STEREO", !out_mono && on_screen("STEREO"));
         check("  the header says SYSTEM 1/2 (#702)", on_screen("SYSTEM 1/2"));
         enc(1, 1);
-        check("ALGO again: SYSTEM's second page, EDITOR on K1 (#702)", menu_tab == MT_SYSTEM && menu_page2 && menu_page() && pages_now()->nrows == 3u
+        check("ALGO again: SYSTEM's second page, EDITOR on K1 (#702)", menu_tab == MT_SYSTEM && menu_page2 && menu_page() && pages_now()->nrows == 4u
               && pages_now()->par[0] == MR_EDITOR && on_screen("SYSTEM 2/2") && on_screen("EDITOR") && on_screen("ALLOW"));
         check("  no armed-row line in the controls sheet's conditions there", !hc_menu_system());
         enc(2, 1);
@@ -2137,6 +2137,42 @@ int main(void)
         ui_full = 1;
         loop();
         check("  K2 right: ON again, the mark gone", out_off == 0u && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN && !on_screen(MSG_FOOT_OUT35_OFF));
+        check("K4 on SYSTEM 2/2: LIMITER, -6 DB as made (D-1468)", pages_now()->par[3] == MR_LIMITER && cfg.limiter == 2u && eg_cap == 2u
+              && on_screen("LIMITER") && on_screen("-6 DB"));
+        enc(5, 1);
+        enc(5, 1);
+        check("  K4 right twice: -12 DB, to the engine", cfg.limiter == 4u && eg_cap == 4u && on_screen("-12 DB"));
+        enc(5, 1);
+        check("  stays at -12 DB", cfg.limiter == 4u);
+        enc(5, -1);
+        enc(5, -1);
+        enc(5, -1);
+        check("  K4 left three times: -3 DB", cfg.limiter == 1u && eg_cap == 1u && on_screen("-3 DB"));
+        enc(5, -1);
+        check("  then OFF, the engine's limiter off", cfg.limiter == 0u && eg_cap == 0u && on_screen("OFF"));
+        {
+            uint8_t leds = cfg.leds, ign = cfg.editor_ignore;
+            cfg_defaults();
+            check("  FACTORY RESET's defaults: -6 DB", cfg.limiter == 2u && eg_cap == 2u);
+            cfg.leds = leds;
+            cfg.editor_ignore = ign;
+        }
+        eg.muted = 1;                                   /* (the ear guard tripped: engine.c ear_guard, D-1128) */
+        ui_full = 1;
+        loop();
+        check("  the ear guard's mute: the engine stopped, TOO LOUD: CHANGE PATCH on the top bar", eng_overload == 2u && !eng_run
+              && on_screen("TOO LOUD: CHANGE PATCH"));
+        enc(5, -1);
+        loop();
+        check("  -3 DB: still muted", cfg.limiter == 1u && eng_limiter_muted() && eng_overload == 2u);
+        enc(5, -1);
+        ui_full = 1;
+        loop();
+        check("  LIMITER OFF lifts it: playing again, the bar back", cfg.limiter == 0u && !eng_limiter_muted() && !eng_overload && eng_run
+              && !on_screen("TOO LOUD"));
+        enc(5, 1);
+        enc(5, 1);
+        check("  back at -6 DB", cfg.limiter == 2u && eg_cap == 2u);
         enc(1, -1);
         check("ALGO back: SYSTEM 1/2", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/2"));
         enc(1, 1);
