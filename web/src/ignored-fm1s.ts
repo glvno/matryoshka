@@ -35,8 +35,9 @@ export class IgnoredFm1s {
     return this.ignored.has(port.id);
   }
 
-  /** forget the ports gone, listen to the FM-1-named pairs new since, and ask them HELLO. The emulator's port is left out:
-   *  it plays nothing here anyway (input.ts emulatorElsewhere), and a HELLO would reach the scenario that drives it */
+  /** forget the ports gone, listen to the FM-1-named pairs new since, and ask them HELLO. The emulator's port is no pair
+   *  here (device.ts linkCandidates): it plays nothing anyway (input.ts emulatorElsewhere), and a HELLO would reach the
+   *  scenario that drives it */
   private survey(): void {
     for (const [id, h] of this.heard) {
       if (h.inp.state !== 'disconnected') continue;
@@ -45,7 +46,7 @@ export class IgnoredFm1s {
       this.ignored.delete(id);
     }
     for (const { inp, out, named } of linkCandidates(this.access.inputs.values(), this.access.outputs.values())) {
-      if (!named || this.heard.has(inp.id) || emulatorElsewhere(inp)) continue;
+      if (!named || this.heard.has(inp.id)) continue;
       let answered = false;
       const listener = (ev: Event): void => {
         const data = (ev as MIDIMessageEvent).data;
