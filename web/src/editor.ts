@@ -10,7 +10,7 @@ import { lockOf } from './relevance';
 import { clearAround, isPile, pushAside, tidy, tidyAssembly, type CardKey, type TidySizes } from './tidy';
 import { breedPatch, cardScope, ENVELOPES, isLocked, MUTATE_DEFAULT, MUTATE_SKIP, mutatePatch, setParamLock, type Category, type MutateMode, type MutateOptions, type MutateScope } from './mutate';
 import { buttonLabel, DEFS, drumRowName, FIXED_DOES, PANEL_BUTTONS, rowRange } from './modules';
-import { FIXED_BUTTONS, setBy, type Range } from './patch';
+import { FIXED_BUTTONS, safeValue, setBy, type Range } from './patch';
 import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-buttons';
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
 import { buttonEditor } from './button-editor';
@@ -10164,6 +10164,8 @@ export class Editor {
   setParam(id: number, name: string, v: number): void {
     const m = this.patch.modules.find((x) => x.id === id);
     if (m && isGlobalTempo(m.type, name)) return tempo.set({ bpm: v });   // (the global tempo, not the patch's: D-907)
+    const pd = m && DEFS[m.type]?.params.find((q) => q.name === name);
+    if (pd) v = safeValue(pd, v);   // (every edit, a knob on the FM-1 among them: never a value outside the range)
     if (m) v = this.lengthCap(m, name, v);
     if (!m || m.params[name] === v) return;
     this.touch();

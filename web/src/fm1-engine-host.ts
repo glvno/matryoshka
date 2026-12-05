@@ -7,7 +7,7 @@ import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { armMask } from './arm';
 import type { Fm1Op } from './fm1-engine';
 import { DEFS } from './modules';
-import type { Patch } from './patch';
+import { safeValue, type Patch } from './patch';
 import { encodePatch, toQ16 } from './patchbin';
 import { ALLOC, deviceView } from './poly';
 import { noteWords, TRACK_NOTES_MAX } from './track';
@@ -40,7 +40,7 @@ export class Fm1Bridge {
         // a Voice allocator's setting (the poly groups: in the device form the allocator is its group's Part) and a parameter
         // fixed at load (a Delay's length) reach the FM-1 only with the whole patch (main.ts onParam)
         if (type === ALLOC || DEFS[type].params[par]?.fixed) return 'reload';
-        return mod === undefined || par < 0 ? [] : [{ op: 'param', mod, par, v: toQ16(m.value) }];
+        return mod === undefined || par < 0 ? [] : [{ op: 'param', mod, par, v: toQ16(safeValue(DEFS[type].params[par], m.value)) }];
       }
       case 'att': return mod === undefined ? [] : [{ op: 'att', mod, input: m.index, v: toQ16(m.value) }];
       case 'bypass': return mod === undefined ? [] : [{ op: 'param', mod, par: BYPASS, v: m.on ? 1 : 0 }];
