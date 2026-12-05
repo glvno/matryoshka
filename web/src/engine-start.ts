@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// "Start with an engine" (glvno/matryoshka#160): New patch opens this dialog outside the tutorial. One tile per factory
+// "Start with an engine" (glvno/matryoshka#160): New patch opens this dialog outside the tutorial. The first tile is From
+// scratch (#1700): the empty canvas, today's New patch (also Esc), drawn as an engine tile. Then one tile per factory
 // engine (the Engines shelf, engines.ts) with its name, its one-line description (the blurb, else the module list), MONO / STEREO and the estimated CPU on the FM-1; a pick
-// gives a new patch with that engine wired to the keys and the Output (Editor.insert). Under the grid: the empty canvas
-// (today's New patch, also Esc) and the factory patches (the Open picker).
+// gives a new patch with that engine wired to the keys and the Output (Editor.insert). Under the grid: the factory
+// patches (the Open picker).
 import { describe, ENGINE_SHELF } from './assemblies';
 import { insertAssembly, type AssemblyDef } from './assembly';
 import { assemblyShelves } from './catalog';
@@ -27,20 +28,28 @@ export function enginePatch(def: AssemblyDef): Patch {
   return p;
 }
 
+/** the CPU % of a new patch on the FM-1, null when it would not fit or cannot be counted */
+function patchCpu(make: () => Patch): number | null {
+  try {
+    const b = deviceBudget(make());
+    return b.fits ? Math.round(b.cpu.use * 100) : null;
+  } catch {
+    return null; // (cannot be counted: shown as —)
+  }
+}
+
 const cpuMemo = new Map<string, number | null>();
 /** the CPU % of a new patch with this engine, counted once per name */
 export function engineCpu(def: AssemblyDef): number | null {
-  if (!cpuMemo.has(def.name)) {
-    let pct: number | null = null;
-    try {
-      const b = deviceBudget(enginePatch(def));
-      if (b.fits) pct = Math.round(b.cpu.use * 100);
-    } catch {
-      /* cannot be counted: shown as — */
-    }
-    cpuMemo.set(def.name, pct);
-  }
+  if (!cpuMemo.has(def.name)) cpuMemo.set(def.name, patchCpu(() => enginePatch(def)));
   return cpuMemo.get(def.name)!;
+}
+
+let scratchMemo: { cpu: number | null } | undefined;
+/** the From scratch tile (#1700): what the empty canvas holds, as New patch makes it (newPatch), with its CPU % */
+export function scratchTile(): { name: string; line: string; cpu: number | null } {
+  scratchMemo ??= { cpu: patchCpu(() => newPatch(DEFS)) };
+  return { name: 'From scratch', line: 'An empty canvas with Main and the Output. Build the instrument yourself, module by module.', cpu: scratchMemo.cpu };
 }
 
 /** the tiles: the Engines shelf in its order */
@@ -74,7 +83,7 @@ export class EngineStart {
 
   constructor(private dlg: HTMLDialogElement, private ev: EngineStartEvents) {
     this.grid.setAttribute('role', 'group');
-    this.grid.setAttribute('aria-label', 'Engines');
+    this.grid.setAttribute('aria-label', 'From scratch or an engine');
     const link = (text: string, run: () => void): HTMLButtonElement => {
       const b = el('button', { type: 'button', class: 'link', textContent: text });
       b.onclick = run;
@@ -88,13 +97,12 @@ export class EngineStart {
       el(
         'div',
         { class: 'engine-start-body' },
-        el('h2', { id: 'engine-start-title', textContent: 'Start with an engine' }),
+        el('h2', { id: 'engine-start-title', textContent: 'Start from scratch or with an engine' }),
         el('p', { class: 'muted', textContent: 'An engine is a whole instrument: it takes keys and makes sound. Pick one and it arrives wired to the keyboard, ready to play. The effects, the sequencing and the routing are yours to add.' }),
         this.grid,
         el(
           'div',
           { class: 'engine-start-links' },
-          el('span', {}, 'Know what you’re doing? ', link('Start from an empty canvas', () => this.dlg.close())),
           el('span', {}, 'Or ', link('open a factory patch', () => this.done(() => this.ev.openPicker()))),
         ),
       ),
@@ -110,19 +118,22 @@ export class EngineStart {
 
   open(): void {
     this.handled = false;
-    const tiles = engineTiles();
+    // a tile: the out line and the CPU on top, the name, the line; From scratch first, drawn as the engines are (#1700)
+    const tile = (out: string, cpu: number | null, name: string, line: string, run: () => void): HTMLButtonElement => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'engine-tile' },
+        el('span', { class: 'engine-tile-top' }, el('span', { class: 'engine-out', textContent: out }), el('span', { class: 'engine-cpu', textContent: cpu === null ? 'CPU —' : `CPU ${cpu} %`, title: 'Estimated load on the FM-1' })),
+        el('span', { class: 'engine-name', textContent: name }),
+        el('span', { class: 'engine-line', textContent: line }),
+      );
+      b.onclick = () => this.done(run);
+      return b;
+    };
+    const scratch = scratchTile();
     this.grid.replaceChildren(
-      ...tiles.map((t) => {
-        const b = el(
-          'button',
-          { type: 'button', class: 'engine-tile' },
-          el('span', { class: 'engine-tile-top' }, el('span', { class: 'engine-out', textContent: t.stereo ? 'STEREO' : 'MONO' }), el('span', { class: 'engine-cpu', textContent: t.cpu === null ? 'CPU —' : `CPU ${t.cpu} %`, title: 'Estimated load on the FM-1' })),
-          el('span', { class: 'engine-name', textContent: t.name }),
-          el('span', { class: 'engine-line', textContent: t.line }),
-        );
-        b.onclick = () => this.done(() => this.ev.pick(t.def));
-        return b;
-      }),
+      tile('EMPTY', scratch.cpu, scratch.name, scratch.line, () => this.ev.empty()),
+      ...engineTiles().map((t) => tile(t.stereo ? 'STEREO' : 'MONO', t.cpu, t.name, t.line, () => this.ev.pick(t.def))),
     );
     this.dlg.showModal();
     this.grid.querySelector<HTMLButtonElement>('button')?.focus();
