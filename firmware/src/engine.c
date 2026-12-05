@@ -583,6 +583,8 @@ static uint32_t isqrt32(uint32_t x)
     return r;
 }
 
+static void eg_reset(void);                       /* (the ear guard, after out_block) */
+static void nf_check(float *s, uint32_t n);
 /* a parameter's position in its range as Q16 0..1: linear, or logarithmic for the cutoff (plog 2: bent, the position is
  * the square root of the octave fraction, so the low end gets more of the knob) */
 static int32_t unit_of(const def_t *d, uint32_t j, int32_t v)
@@ -3173,6 +3175,30 @@ ENG_RARE int wt_load(const uint8_t *p, uint32_t len, uint32_t *at)
     *at = end;
     return 0;
 }
+
+/* the most parameter j of def d takes as its value: its stretch (DEF_TOP), the Delay's time up to the longest length */
+static inline int32_t par_reach(const def_t *d, uint32_t j)
+{
+    return d == &DEFS[T_DELAY] && j == DELAY_P_TIME ? DELAY_TIME_TOP : DEF_TOP(d, j);
+}
+/* D-1129: v as parameter j of type t may hold it: within pmin .. par_reach, or the wider bounds patches use on purpose
+ * (PAR_LIMITS, modules.ts limits: no factory or community patch changes); the Output's level past its top is its
+ * default, never full volume (modules.ts safeDefault). The modules trust their values: past its range a value can be
+ * deafening (an Output level of 13483), read out of bounds (a Chorus's depth) or turn a float state to NaN */
+static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
+{
+    const def_t *d = &DEFS[t];
+    int32_t lo = d->pmin[j], hi = par_reach(d, j);
+    uint32_t k;
+    for (k = 0; k < PAR_LIMITS_N; k++)
+        if (PAR_LIMITS[k][0] == t && PAR_LIMITS[k][1] == j) {
+            hi = (int32_t)PAR_LIMITS[k][2] << 16;
+            lo = lo < 0 ? -hi : lo;
+        }
+    if (v > hi)
+        return t == T_OUTPUT ? d->pdef[j] : hi;
+    return v < lo ? lo : v;
+}
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
@@ -3196,6 +3222,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_RAMPS; i++)              /* (a knob ramp of the patch before: gone) */
         ramp[i].left = 0;
     ramp_any = 0;
+    eg_reset();                                  /* (the ear guard's mute and envelope: the new patch starts afresh, D-1128) */
     gl_reset();                                  /* (a preset load's glides and dip of the patch before: gone) */
     E.clk_seen = clk_ticks;
     E.clk_pulse = 0;
@@ -3346,7 +3373,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
         for (j = 0; j < d->npar; j++)
             if (j < n0) {
-                nd->par[j] = rd32(p + at);
+                nd->par[j] = par_fit(nd->type, j, rd32(p + at));   /* (D-1129) */
                 at += 4;
             } else
                 nd->par[j] = d->pdef[j];          /* added since the binary's format, or after a counted record's count */
@@ -4293,15 +4320,9 @@ void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
 {
     if (module < E.nmod && param < DEFS[E.node[module].type].npar && !DEF_FIXED(E.node[module].type, param)) {   /* (a row set
                                                      * when the patch loads, a Delay's length: only a load changes it) */
-        E.node[module].par[param] = q16;
+        E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (D-1129) */
         tempo_follow(module, param, q16);
     }
-}
-
-/* the most parameter j of def d takes as its value: its stretch (DEF_TOP), the Delay's time up to the longest length */
-static inline int32_t par_reach(const def_t *d, uint32_t j)
-{
-    return d == &DEFS[T_DELAY] && j == DELAY_P_TIME ? DELAY_TIME_TOP : DEF_TOP(d, j);
 }
 
 /* #1453: does the running patch have module `module` with a parameter `param` an edit sets (not a row only a load sets),
@@ -4489,7 +4510,7 @@ void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
         return;
     d = &DEFS[E.node[module].type];
     was = E.node[module].par[param];
-    E.node[module].par[param] = q16;                /* (as eng_set_param: the parameter at once) */
+    E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (as eng_set_param: at once, D-1129) */
     tempo_follow(module, param, q16);
     if (knob < ENG_RAMPS && was != q16 && !(d->pchoice && d->pchoice[param]))
         ramp_start(knob, (int32_t)module, (int32_t)param, was, q16);
@@ -9421,6 +9442,7 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
     it->s.flt.ic2 = ic2;
     it->s.flt.jc1 = jc1;
     it->s.flt.jc2 = jc2;
+    nf_check(&it->s.flt.ic1, 4u);                /* (ic1, ic2, jc1, jc2: D-1128) */
 }
 
 static __attribute__((noinline)) void m_filter(const node_t *nd, inst_t *it, uint32_t n)
@@ -9465,6 +9487,7 @@ static void ladder_end(inst_t *it, const esig_t *in, uint32_t n, float s0, float
     s[3] = s3;
     if (ring_endf(s, 4) && ring_quiet(in, n))
         s[0] = s[1] = s[2] = s[3] = 0.0f;
+    nf_check(s, 4u);                             /* (D-1128) */
 }
 
 /* stsat (#672): a constant at each call; the saturator at the input of stages 2, 3 and 4 too */
@@ -11081,6 +11104,7 @@ static void m_reverb(const node_t *nd, inst_t *it, uint32_t n)
     if (!it->s.rev.kdone)
         reverb_kernel(it, n);
     it->s.rev.kdone = 0;
+    nf_check(it->s.rev.lp, 8u);                  /* (the damping states, whichever caller ran the kernel: D-1128) */
     hw = it->s.rev.hw;
     if (nd->conn >> REVERB_I_R & 1u)
         for (i = 0; i < n; i++) {
@@ -11720,6 +11744,7 @@ static void m_modal(const node_t *nd, inst_t *it, uint32_t n)
             sv[i] = v[i];
         }
     }
+    nf_check(su, 4u * MODAL_N);                  /* (u, v, r, b: D-1128) */
     (void)nd;
 }
 
@@ -13396,6 +13421,7 @@ static void m_lpg(const node_t *nd, inst_t *it, uint32_t n)
     it->s.lpg.y1 = y1;
     it->s.lpg.y2 = y2;
     it->s.lpg.t1 = t1;
+    nf_check(&it->s.lpg.vac, 3u);                /* (vac, y1, y2: D-1128) */
     (void)nd;
 }
 
@@ -13471,6 +13497,7 @@ static void m_eq(const node_t *nd, inst_t *it, uint32_t n)
     }
     it->s.eq.s1 = s1;
     it->s.eq.s2 = s2;
+    nf_check(&it->s.eq.s1, 2u);                  /* (D-1128) */
     (void)nd;
 }
 
@@ -13769,6 +13796,7 @@ static void m_vowel(const node_t *nd, inst_t *it, uint32_t n)
     s2[0] = q0;
     s2[1] = q1;
     s2[2] = q2;
+    nf_check(s1, 6u);                            /* (ic1, ic2: D-1128) */
 }
 
 #define INC_20HZ ((uint32_t)((20ull << 32) / ENG_SR))   /* 20 Hz as a phase increment */
@@ -15838,6 +15866,83 @@ ENG_RARE void out_block_vel(int32_t *left, int32_t *right, uint32_t n)
     }
     vl_g = g1;
 }
+/* The ear guard (D-1128; engine.ts limiter, the same steps): on the clamped block the Output modules wrote, in place, while
+ * GLO > SYSTEM > LIMITER is on (eg_cap k = 1..4: a cap at -3k dB RMS of full scale). The cap: the block's mean square over
+ * both sides, an envelope that takes a louder block at once and falls over 0.5 s (EG_KR), and the gain that brings the
+ * envelope down to the cap, worked out on the block it scales (no delay, no lookahead line), glided from the last block's
+ * gain up and taken at once down. The mute: half of a block's samples or more at the clamp (+-1.0, either side) for
+ * EG_PIN_BLOCKS running (250 ms; no factory patch puts one sample there), or a float kernel's state gone non-finite
+ * (nf_check): the block fades to silence and the output stays silent until the next patch load (eg_reset) or LIMITER OFF */
+#define EG_KR 380u                                /* Q16: 1 - exp(-128 / (44118 Hz x 0.5 s)) */
+#define EG_PIN_BLOCKS (ENG_SR / 4u / ENG_BLOCK)   /* 250 ms of blocks (86) */
+static const uint32_t EG_CAP2[4] = {2102142u, 1053558u, 528064u, 264655u};   /* the caps' mean squares, Q22: 10^(-3k / 10) x 2^22 */
+static struct { uint32_t env; int32_t g; uint16_t pin; uint8_t muted, nonfinite; } eg = {0u, ENG_ONE, 0u, 0u, 0u};
+static uint8_t eg_cap = 2u;
+static void eg_reset(void)
+{
+    eg.env = 0;
+    eg.g = ENG_ONE;
+    eg.pin = 0;
+    eg.muted = eg.nonfinite = 0;
+}
+void eng_limiter(uint32_t v)
+{
+    uint32_t was = eg_cap;
+    eg_cap = (uint8_t)(v <= 4u ? v : 2u);
+    if (!eg_cap || !was)                          /* (OFF lifts a mute; back on, it starts afresh) */
+        eg_reset();
+}
+int eng_limiter_muted(void) { return eg.muted; }
+/* a float kernel's state (n floats): a NaN or an infinity there (one would turn its output into full-scale garbage, and
+ * never leave) puts it back at rest and has the ear guard mute the output. Once a block, after the kernel's samples */
+static __attribute__((noinline)) void nf_check(float *s, uint32_t n)
+{
+    uint32_t i, bad = 0;
+    for (i = 0; i < n; i++) {
+        union { float f; uint32_t u; } b;
+        b.f = s[i];
+        bad |= (b.u & 0x7F800000u) == 0x7F800000u;
+    }
+    if (bad) {
+        for (i = 0; i < n; i++)
+            s[i] = 0.0f;
+        eg.nonfinite = 1;
+    }
+}
+static __attribute__((noinline)) void ear_guard(int32_t *l, int32_t *r, uint32_t n)
+{
+    uint32_t i, acc = 0, pinned = 0, ms, c2;
+    int32_t g0 = eg.g, g1 = ENG_ONE, d;
+    if (!eg_cap)
+        return;
+    for (i = 0; i < n; i++) {                     /* (n <= ENG_BLOCK: 2 x 128 x (2^11)^2 = 2^30) */
+        int32_t a = l[i] >> 5, b = r[i] >> 5;
+        acc += (uint32_t)(a * a + b * b);
+        pinned += (uint32_t)(l[i] + ENG_ONE - 1) >= 2u * ENG_ONE - 1u || (uint32_t)(r[i] + ENG_ONE - 1) >= 2u * ENG_ONE - 1u;
+    }
+    ms = acc / (2u * n);                          /* Q22 */
+    eg.env = ms > eg.env ? ms : eg.env - (((eg.env - ms) * EG_KR) >> 16);
+    eg.pin = (uint16_t)(2u * pinned >= n ? eg.pin + 1u : 0u);
+    if (eg.pin >= EG_PIN_BLOCKS || eg.nonfinite)
+        eg.muted = 1;
+    c2 = EG_CAP2[eg_cap - 1u];
+    if (eg.muted)
+        g1 = 0;                                   /* (faded over this block) */
+    else if (eg.env > c2) {                       /* sqrt(cap / env), Q16: the ratio Q30 (under 1), then Q32 under the root */
+        g1 = (int32_t)isqrt32((uint32_t)(int32_t)((float)c2 / (float)eg.env * 1073741824.0f) << 2);
+        if (g1 < g0)
+            g0 = g1;
+    }
+    eg.g = g1;
+    if (g0 == ENG_ONE && g1 == ENG_ONE)
+        return;
+    d = (g1 - g0) / (int32_t)n;
+    for (i = 0; i < n; i++) {
+        g0 += d;
+        l[i] = mul16(l[i], g0);
+        r[i] = mul16(r[i], g0);
+    }
+}
 static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the patch, clamped */
 {
     uint32_t off, i, k, v;
@@ -16101,6 +16206,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             out_block_vel(left + off, right + off, n);   /* (a mono-only patch's velocity to level, D-1460) */
         else
             out_block(left + off, right + off, n);
+        ear_guard(left + off, right + off, n);   /* (D-1128: the loudness cap and the mute, on the clamped block) */
         if (once_st == 2u)
             once_check();
         if (click_at >= 0 || click_k >= 0)

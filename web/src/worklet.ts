@@ -40,6 +40,8 @@ export type HostMsg =
   | { t: 'meter'; meter: number }
   /** the editor's velocity to level (D-1460, Engine.velLevel): 0..100 %, 0 off; the browser's own setting, not the FM-1's */
   | { t: 'vlev'; pct: number }
+  /** the ear guard (GLO › SYSTEM › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
+  | { t: 'limiter'; v: number }
   | { t: 'button'; i: number; on: boolean }
   /** a Steps module's notes edited (#133), a Steps module muted */
   | { t: 'track'; id: number; notes: StepNote[] | undefined; pat?: number }
@@ -114,7 +116,7 @@ const REC_CHUNK = 16384;
 const SWITCH_FADE = 0.02;
 
 class ModularProcessor extends AudioWorkletProcessor {
-  private engine = new Engine(sampleRate);
+  private engine = Object.assign(new Engine(sampleRate), { limiter: 2 });   // (the FM-1's default LIMITER, -6 dB RMS: audio.ts limiter)
   /** blocks since the last MIDI clock tick: after half a second without one the Main module's tempo drives the clock again,
    * unless the transport runs on MIDI clock: then it waits for the clock (a stalled host, #870; clock_in.h the same) */
   private sinceClock = Infinity;
@@ -153,6 +155,8 @@ class ModularProcessor extends AudioWorkletProcessor {
   private fm1Waiting: Fm1Op[] | null = null;
   private useFm1 = false;
   private mix = 0;
+  /** the heard engine's ear guard muted it (reported once per mute) */
+  private loudMuted = false;
   private fm1L = new Float32Array(128);
   private fm1R = new Float32Array(128);
   /** the FM-1 engine from its compiled module: what the page set before (the transport, the tempo, the clock), then the
@@ -171,6 +175,7 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.fm1.hear({ t: 'tempo', bpm: this.engine.tempoGlobal });
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
     this.fm1.hear({ t: 'vlev', pct: Math.round(this.engine.velLevel * 100) });
+    this.fm1.hear({ t: 'limiter', v: this.engine.limiter });
     if (this.sinceClock <= CLOCK_GONE) this.fm1.clockExternal(true);
     for (const o of waiting) this.applyFm1(o);
     this.mpeIn.replay(this.fm1);
@@ -260,6 +265,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'tempo') this.engine.tempoGlobal = m.bpm;
         else if (m.t === 'meter') this.engine.meter = meterOf(m.meter);
         else if (m.t === 'vlev') this.engine.velLevel = Math.max(0, Math.min(100, m.pct)) / 100;
+        else if (m.t === 'limiter') this.engine.setLimiter(m.v);
         else if (m.t === 'button') this.engine.setButton(m.i, m.on);
         else if (m.t === 'track') this.engine.setTrack(m.id, m.notes, m.pat);
         else if (m.t === 'voice') this.engine.setVoice(m.id, m.voice);
@@ -421,6 +427,11 @@ class ModularProcessor extends AudioWorkletProcessor {
       }
       this.engine.render(out[0], out[1] ?? out[0]);
       if (this.fm1) this.mixFm1(out[0], out[1]);
+      const muted = this.useFm1 && this.fm1 ? this.fm1.limiterMuted : this.engine.limiterMuted;
+      if (muted !== this.loudMuted) {
+        this.loudMuted = muted;
+        if (muted) this.port.postMessage({ loudMuted: true });   // (once per mute: the page says why it went silent)
+      }
       if (this.rec) this.feedRec(out[0], out[1] ?? out[0]);   // (what is heard: either engine)
       this.meter.push(out[0], out[1] ?? null, out[0].length);
       const steps = this.meter.take();

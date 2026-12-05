@@ -36,6 +36,9 @@ interface Exports {
   fm1e_tempo(bpm: number): void;
   fm1e_meter(m: number): void;
   fm1e_vel_level(pct: number): void;
+  /** (absent from a wasm built before 1.36.2) the ear guard: 0 OFF, k = 1..4 caps at -3k dB RMS; whether it muted */
+  fm1e_limiter?(v: number): void;
+  fm1e_limiter_muted?(): number;
   fm1e_clock_tick(): void;
   fm1e_clock_external(on: number): void;
   fm1e_pattern(p: number): void;
@@ -112,6 +115,10 @@ export class Fm1Engine {
   get running(): boolean {
     return this.x.fm1e_running() !== 0;
   }
+  /** the ear guard muted the output (until the next load or LIMITER OFF) */
+  get limiterMuted(): boolean {
+    return (this.x.fm1e_limiter_muted?.() ?? 0) !== 0;
+  }
 
   /** stored sample `num` (its pieces, null: none) for the engine's Samplers (D-1613): written into the wasm's memory, where
    *  it reads them in place; eng_sample_set's result (-1 when this wasm has no samples or the pieces make no sample) */
@@ -173,6 +180,7 @@ export class Fm1Engine {
       case 'tempo': x.fm1e_tempo(m.bpm === null ? 0 : Math.round(m.bpm)); break;
       case 'meter': x.fm1e_meter(m.meter); break;
       case 'vlev': x.fm1e_vel_level(Math.max(0, Math.min(100, Math.round(m.pct)))); break;
+      case 'limiter': x.fm1e_limiter?.(Math.max(0, Math.min(4, Math.round(m.v)))); break;
       case 'button': x.fm1e_button(m.i, m.on ? 1 : 0); break;
       case 'pattern': x.fm1e_pattern(m.p); break;
       case 'song': x.fm1e_song(m.n); break;

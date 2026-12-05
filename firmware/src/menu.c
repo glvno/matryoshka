@@ -137,6 +137,15 @@ static void menu_value(uint32_t row, char *out)
         *p++ = '%';
         break;
     case MR_QUANT: p = put(p, cfg.quantize == ENG_QUANT_OFF ? "OFF" : cfg.quantize == ENG_QUANT_HALF ? "50%" : "100%"); break;   /* (D-843) */
+    case MR_LIMITER:                             /* LIMITER (D-1128): OFF, -3 DB .. -12 DB */
+        if (!cfg.limiter) {
+            p = put(p, ONOFF[0]);
+            break;
+        }
+        *p++ = '-';
+        fmt_int(p, 3 * cfg.limiter);
+        p = put(p + str_len(p), " DB");
+        break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
@@ -397,6 +406,17 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         int32_t v = (int32_t)cfg.quantize + d;
         cfg.quantize = (uint8_t)(v < ENG_QUANT_FULL ? ENG_QUANT_FULL : v > ENG_QUANT_OFF ? ENG_QUANT_OFF : v);
         quantize_apply();
+        break;
+    }
+    case MR_LIMITER: {                                  /* LIMITER (D-1128): OFF, -3, -6, -9, -12 dB, to the engine now; kept 5 s
+                                                         * later without SAVE, as the master EQ (tempo_glo.h gt_changed) */
+        int32_t v = (int32_t)cfg.limiter + d;
+        v = v < 0 ? 0 : v > 4 ? 4 : v;
+        if ((uint32_t)v != cfg.limiter) {
+            cfg.limiter = (uint8_t)v;
+            limiter_apply();
+            gt_changed(fm1_ms);
+        }
         break;
     }
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */

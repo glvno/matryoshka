@@ -31,6 +31,11 @@ const SIDE_EV = 8;
 const NO_SIDE: readonly number[] = [];
 
 const FX_RAMP = 1024, FX_FULL = 2 ** 30;
+/** the ear guard (engine.c ear_guard): the envelope's fall per block (0.5 s), the blocks pinned at the clamp that mute
+ *  (250 ms) and the caps' mean squares, Q22 */
+const EG_KR = 380 / 65536;
+const EG_PIN_BLOCKS = Math.floor(44118 / 4 / BLOCK);
+const EG_CAP2 = [2102142, 1053558, 528064, 264655];
 /** quiet: consecutive OFF samples whose natural tail stayed within IDLE at mix qmix (runFx ends it; engine.c fx_run_t) */
 interface FxRun { gain: number; fade: number; tail: number; quiet: number; qmix: number }
 /** an effect of the FX rack (rack-plan.ts): its targets share one on/off and run as a master FX stage's did (D-1100;
@@ -270,6 +275,57 @@ export class Engine {
    * VEL_OUTS_MAX: none); a patch whose groups are only their Part scales the Output by the gain of the part started last,
    * ramped across each block from the last block's (velGain); no group: nothing. At 0 none of it runs */
   velLevel = 0;
+  /** the ear guard (GLO › SYSTEM › LIMITER, engine.c ear_guard, the same): 0 OFF, k = 1..4 caps the output's block RMS at
+   *  -3k dB of full scale; the output pinned at the clamp for 250 ms or a non-finite sample mutes it until the next load or
+   *  OFF (setLimiter). OFF as made, so the offline renders (headroom, phrase-render) measure the patch itself; the worklet
+   *  sets 2, the FM-1's default, or the linked FM-1's */
+  private limiterK = 0;
+  private eg = { env: 0, g: 1, pin: 0, muted: false, nonfinite: false };
+  get limiter(): number {
+    return this.limiterK;
+  }
+  set limiter(v: number) {
+    this.setLimiter(v);
+  }
+  setLimiter(v: number): void {
+    const k = Math.max(0, Math.min(4, Math.round(v) || 0));
+    if (k === this.limiterK) return;
+    if (!k || !this.limiterK) this.egReset();
+    this.limiterK = k;
+  }
+  /** the ear guard muted the output (until the next load or LIMITER OFF) */
+  get limiterMuted(): boolean {
+    return this.eg.muted;
+  }
+  private egReset(): void {
+    this.eg = { env: 0, g: 1, pin: 0, muted: false, nonfinite: false };
+  }
+  /** one block of the clamped output, n <= 128 frames from `off` (r may be l: mono) */
+  private earGuard(l: Float32Array, r: Float32Array, off: number, n: number): void {
+    const k = this.limiterK, eg = this.eg;
+    if (!k || n <= 0) return;
+    let acc = 0, pinned = 0;
+    for (let i = off; i < off + n; i++) {
+      acc += l[i] * l[i] + r[i] * r[i];
+      if (Math.abs(l[i]) >= 1 || Math.abs(r[i]) >= 1) pinned++;
+    }
+    const ms = acc / (2 * n);
+    eg.env = ms > eg.env ? ms : eg.env - (eg.env - ms) * EG_KR;
+    eg.pin = 2 * pinned >= n ? eg.pin + 1 : 0;
+    if (eg.pin >= EG_PIN_BLOCKS || eg.nonfinite) eg.muted = true;
+    const c2 = EG_CAP2[k - 1] / 4194304;
+    let g0 = eg.g;
+    const g1 = eg.muted ? 0 : eg.env > c2 ? Math.sqrt(c2 / eg.env) : 1;
+    if (!eg.muted && g1 < g0) g0 = g1;
+    eg.g = g1;
+    if (g0 === 1 && g1 === 1) return;
+    const d = (g1 - g0) / n;
+    for (let i = off; i < off + n; i++) {
+      g0 += d;
+      l[i] *= g0;
+      if (r !== l) r[i] *= g0;
+    }
+  }
   private velMode = 0;
   private velOuts = new Map<Node, string[]>();
   private velGain = 1;
@@ -374,6 +430,7 @@ export class Engine {
   /** `glide`: the load is a preset's (#1545, Q7): the rows of the modules that keep running reach their new values as
    *  presetParam takes them, for the instrument made of these modules (its dip; empty: what reaches the Output) */
   load(source: Patch, compile = false, fresh = false, glide?: readonly number[]): void {
+    this.egReset(); // (the new patch starts afresh: engine.c eng_load eg_reset)
     if (fresh) {
       this.armWait = null; // (keys held before a fresh load are no longer held for an arm: engine.c eng_load)
       this.allNotesOff();
@@ -2469,9 +2526,14 @@ export class Engine {
     }
     DYN_SIDE.ev = NO_SIDE;
     if (this.sideEv.length) this.sideEv = [];
-    for (let i = 0; i < total; i++) {
-      left[i] = Number.isFinite(left[i]) ? Math.max(-1, Math.min(1, left[i])) : 0;
-      right[i] = Number.isFinite(right[i]) ? Math.max(-1, Math.min(1, right[i])) : 0;
+    for (let off = 0; off < total; off += BLOCK) { // held to full scale, then the ear guard, a block at a time (engine.c ear_guard)
+      const end = Math.min(total, off + BLOCK);
+      for (let i = off; i < end; i++) {
+        if (!Number.isFinite(left[i]) || !Number.isFinite(right[i])) this.eg.nonfinite = true; // (mutes: D-1128)
+        left[i] = Number.isFinite(left[i]) ? Math.max(-1, Math.min(1, left[i])) : 0;
+        right[i] = Number.isFinite(right[i]) ? Math.max(-1, Math.min(1, right[i])) : 0;
+      }
+      this.earGuard(left, right, off, end - off);
     }
     if (clicked) // (after the patch is held to full scale, as the FM-1 adds it to its analog output: D-820)
       for (let i = 0; i < total; i++) {

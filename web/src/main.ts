@@ -497,16 +497,20 @@ let fm1Panel: PanelState | null = null;
 let fm1Vel: number | 'old' | null = null;
 cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
 let fm1VelAsk = 0;
+/** also the FM-1's LIMITER (GLO › SYSTEM, 1.36.2), which the editor's engines follow: the FM-1's when it reports it, else 2
+ *  (-6 dB RMS); read in the same request */
 function readFm1Vel(): void {
   const ask = ++fm1VelAsk;
-  const set = (v: number | 'old' | null): void => {
-    if (ask !== fm1VelAsk || v === fm1Vel) return;
+  const set = (v: number | 'old' | null, limiter: number | null): void => {
+    if (ask !== fm1VelAsk) return;
+    host.limiter(limiter ?? 2);
+    if (v === fm1Vel) return;
     fm1Vel = v;
     cpuSettings.velLevel = typeof v === 'number' ? v : null;
     showBudget();
   };
-  if (!device.connected) return set(null);
-  device.deviceVelLevel().then((v) => set(v ?? 'old'), () => set(null));
+  if (!device.connected) return set(null, null);
+  device.deviceVelLimiter().then((r) => set(r.velLevel ?? 'old', r.limiter), () => set(null, null));
 }
 /** the reports are ignored, as from older firmware (the emulator scenarios' check of the old path) */
 let panelIgnored = false;
@@ -1066,6 +1070,9 @@ host.onView = (key, chans, sr, voices) => {
 // the Output card's loudness readout (#940): the reading carries on through rebuilds, a patch opened starts it again
 const loudness = new OutputLoudness();
 host.onLoud = (steps) => loudness.push(steps);
+host.onLoudMuted = () => {
+  status.textContent = 'Too loud: the output is muted until the patch loads again (LIMITER).';
+};
 // the Limiter cards' gain reduction readouts (#1019): each watches its card's gr output
 const limiters = new LimiterMeters((msg) => host.send(msg));
 // listening to one signal (#939): the chip over the canvas says what plays instead of the Output, and goes back

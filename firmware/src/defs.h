@@ -1513,6 +1513,10 @@ typedef struct {
 #define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])
 /* parameter j of type t is set when a patch loads (ParamDef.fixed: a Delay's length, its line's size), never while it plays */
 #define DEF_FIXED(t, j) (((t) == T_DELAY && (j) == DELAY_P_LENGTH))
+/* the values past min..top patches hold on purpose (ParamDef.limits): type, parameter, the top in whole units (the
+ * bottom: -top under a negative min, else min); engine.c par_fit (D-1129) */
+#define PAR_LIMITS_N 15u
+static const uint8_t PAR_LIMITS[PAR_LIMITS_N][3] = {{T_LFO, 1, 100}, {T_CONST, 0, 16}, {T_SCALE, 0, 16}, {T_SCALE, 1, 16}, {T_MATH, 0, 16}, {T_MATH, 1, 16}, {T_MATH, 2, 16}, {T_SELECT, 3, 16}, {T_SELECT, 4, 16}, {T_SELECT, 5, 16}, {T_SELECT, 6, 16}, {T_SELECT, 7, 16}, {T_SELECT, 8, 16}, {T_SELECT, 9, 16}, {T_SELECT, 10, 16}};
 
 static const char *const FM1_INNAMES[] = {"MORPH"};
 static const int32_t FM1_MIN[] = {0, 1310720};

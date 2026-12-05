@@ -156,6 +156,8 @@ WASM_EXPORT("fm1e_vel_level") void fm1e_vel_level(uint32_t pct)   /* the editor'
 {
     eng_vel_level((int32_t)((pct > 100u ? 100u : pct) * 65536u / 100u));
 }
+WASM_EXPORT("fm1e_limiter") void fm1e_limiter(uint32_t v) { eng_limiter(v); }   /* the ear guard: 0 OFF, k = 1..4 -3k dB (D-1128) */
+WASM_EXPORT("fm1e_limiter_muted") uint32_t fm1e_limiter_muted(void) { return (uint32_t)eng_limiter_muted(); }   /* the ear guard muted the patch: until the next load or OFF */
 WASM_EXPORT("fm1e_clock_tick") void fm1e_clock_tick(void) { eng_clock_tick(); }
 WASM_EXPORT("fm1e_clock_external") void fm1e_clock_external(uint32_t on) { eng_clock_external((int)on); }
 

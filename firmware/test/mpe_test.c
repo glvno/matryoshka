@@ -13,7 +13,6 @@
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #include "../src/midi_queue.h"
 #include "../src/midi_uart.c"
-static uint8_t eng_run = 1;
 static int slot_used(uint32_t s) { return s < 64u && (bank_mask >> s & 1u); }
 static int preset_load(uint32_t n) { return load_at(n); }
 #include "../src/midi_input.h"

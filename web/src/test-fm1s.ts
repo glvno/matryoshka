@@ -40,11 +40,12 @@ function port(id: string, name: string): FakePort {
 /**
  * An FM-1 on ports `id` (input) and `id`.toUpperCase() (output) named `name`. `features`: INFO's feature bits; `name`
  * and `serial` (32 hexadecimal digits) what DEVICE_SETTINGS reads; `velLevel`: its VEL TO LEVEL, what DEVICE_SETTINGS'
- * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `rig`: it carries the test
+ * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `limiter`: its LIMITER, what
+ * read [2] adds after VEL TO LEVEL (1.36.2; without it a firmware from before, which refuses it); `rig`: it carries the test
  * rig's mark; `ignore`: GLO > SYSTEM > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
  * (`ota-FM-1_700`: an update loader, which answers nothing else).
  */
-export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {
+export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {
   const portName = o.port ?? 'Matryoshka';
   const i = port(id, portName), out = port(id.toUpperCase(), portName);
   const deliver = (data: ArrayLike<number>): void => void setTimeout(() => (i as FakePort & { deliver: (d: Uint8Array) => void }).deliver(Uint8Array.from(data)), 1);
@@ -68,8 +69,9 @@ export function fakeFm1(id: string, o: { port?: string; features?: number; name?
     else if (p?.cmd === CMD.deviceSettings && features & FEATURE_DEVICE_SETTINGS) {
       const name = Array.from({ length: 16 }, (_, k) => o.name?.charCodeAt(k) ?? 0);
       const serial = Array.from({ length: 16 }, (_, k) => parseInt((o.serial ?? '0'.repeat(32)).slice(2 * k, 2 * k + 2), 16));
-      const more = p.payload.length === 1 && p.payload[0] === 1;
-      deliver(frame(CMD.deviceSettingsReply, [more && o.velLevel === undefined ? 1 : 0, ...name, 50, ...serial, ...(more && o.velLevel !== undefined ? [o.velLevel] : [])]));
+      const more = p.payload.length === 1 && p.payload[0] === 1, lim = p.payload.length === 1 && p.payload[0] === 2;
+      const no = (more && o.velLevel === undefined) || (lim && o.limiter === undefined);
+      deliver(frame(CMD.deviceSettingsReply, [no ? 1 : 0, ...name, 50, ...serial, ...(no ? [] : more ? [o.velLevel!] : lim ? [o.velLevel ?? 0, o.limiter!] : [])]));
     } else if (p?.cmd === CMD.presetGet && features & 128)
       deliver(frame(CMD.presetData, [...p.payload.slice(0, 20), ...(o.rig ? [1, 0, 0, 1, 0] : [0xff])]));
   };

@@ -37,7 +37,7 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
@@ -76,12 +76,15 @@ static struct {
                                          * ..100 in VEL_LEVEL_STEP steps (engine.h eng_vel_level); kept in the settings extension */
     uint8_t quantize;                   /* QUANTIZE (D-843): how much a live take snaps to the steps, ENG_QUANT_FULL (100 %), _HALF
                                          * (50 %) or _OFF (engine.h eng_rec_quantize); kept in the settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO};
+    uint8_t limiter;                    /* LIMITER (D-1128): 0 OFF, k = 1..4 the ear guard's cap at -3k dB (engine.h eng_limiter),
+                                         * as made 2 (-6 dB); kept in the settings extension */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2};
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
 static void vel_level_apply(void) { eng_vel_level((int32_t)(cfg.vel_level * 65536u / 100u)); }   /* (to the engine, now) */
 static void quantize_apply(void) { eng_rec_quantize(cfg.quantize); }   /* (to the engine, now) */
+static void limiter_apply(void) { eng_limiter(cfg.limiter); }   /* (to the engine, now) */
 static uint8_t editor_info_due;         /* EDITOR changed (menu.c): INFO goes to an editor that said HELLO (main.c editor_poll, #702) */
 static void cfg_defaults(void)
 {
@@ -92,6 +95,8 @@ static void cfg_defaults(void)
     vel_level_apply();
     cfg.quantize = ENG_QUANT_FULL;      /* (and QUANTIZE at 100 %, D-843) */
     quantize_apply();
+    cfg.limiter = 2;                    /* (and LIMITER at -6 dB, D-1128) */
+    limiter_apply();
     cfg.leds = 2;
     cfg.ch = 0;
     cfg.count_in = 0;
@@ -455,8 +460,9 @@ static void header_draw_now(void)
         msg_until = 0;
         return;
     }
-    if (eng_overload) {                     /* audio.c: the patch was too heavy and is muted until another one loads */
-        bar_text("OVERLOAD: CHANGE PATCH", C_RED);
+    if (eng_overload) {                     /* audio.c: the patch was too heavy (1) or too loud (2: the ear guard, D-1128) and is
+                                             * muted until another one loads */
+        bar_text(eng_overload == 2u ? "TOO LOUD: CHANGE PATCH" : "OVERLOAD: CHANGE PATCH", C_RED);
     } else if (load_err) {
         char b[24], num[12], *p = b;
         p = put(p, "LOAD ERR ");

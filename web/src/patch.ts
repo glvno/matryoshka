@@ -55,7 +55,8 @@ export interface ParamDef {
    *  garbage value at full volume could hurt (safeValue) */
   safeDefault?: true;
   /** the clamp's bounds (safeValue) where patches hold values past min..top on purpose and both engines play them: a
-   *  Scale's gain, a Select's step values (factory patches use 5.7 and -8.6). Editor-only */
+   *  Scale's gain, a Select's step values (factory patches use 5.7 and -8.6). The FM-1's clamp takes the same bounds
+   *  (export-defs PAR_LIMITS, engine.c par_fit): [-hi, hi] under a negative min, else [min, hi], hi a whole 1..255 */
   limits?: [number, number];
   step?: number;
   unit?: string;

@@ -65,7 +65,8 @@ typedef struct {
     uint8_t on;                            /* the band runs: its gain is not 0, or it fades to 0 dB this block */
 } meq_band_t;
 static meq_band_t meq_b[3];
-#define MEQ_LIM 524287.0f                  /* a band's output, Q16, held to +-8.0: MASTER's multiply stays in 32 bits */
+#define MEQ_LIM 65536.0f                   /* a band's output, Q16, held to +-1.0 as the engine's (D-1128): a boost never takes the
+                                            * analog output past -6 dBFS, nor the 24-bit word past full scale */
 
 /* one band over the block, both sides (io: the engine's half, Q16, in place): the EQ module's state variable filter
  * (engine.c m_eq), its six numbers going from c to t in straight lines when they changed (ramp) */
