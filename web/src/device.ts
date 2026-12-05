@@ -1073,7 +1073,7 @@ export class DeviceLink {
     });
   }
 
-  /** the FM-1's VEL TO LEVEL (as deviceVelLevel) and LIMITER (GLO › SYSTEM, 1.36.2: 0 OFF, k = 1..4 -3k dB RMS) in one
+  /** the FM-1's VEL TO LEVEL (as deviceVelLevel) and LIMITER (GLO › SYSTEM, 1.36.3: 0 OFF, k = 1..4 -3k dB RMS) in one
    *  request, DEVICE_SETTINGS' read [2]; a firmware from before it: VEL TO LEVEL by the longer read, LIMITER null */
   deviceVelLimiter(): Promise<{ velLevel: number | null; limiter: number | null }> {
     return this.serial(async () => {

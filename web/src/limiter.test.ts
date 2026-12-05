@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The ear guard (GLO › SYSTEM › LIMITER, 1.36.2; engine.c ear_guard): the browser engine's copy, DEVICE_SETTINGS' read [2]
+// The ear guard (GLO › SYSTEM › LIMITER, 1.36.3; engine.c ear_guard): the browser engine's copy, DEVICE_SETTINGS' read [2]
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { CMD, deviceSettingsLimiterFrame, frame, parse, parseDeviceSettingsLimiter } from './protocol';
@@ -60,7 +60,7 @@ describe('the ear guard', () => {
   });
 });
 
-describe("DEVICE_SETTINGS' read [2] (1.36.2)", () => {
+describe("DEVICE_SETTINGS' read [2] (1.36.3)", () => {
   const name = [...Array.from('RIG', (c) => c.charCodeAt(0)), ...Array(13).fill(0)], serial = Array.from({ length: 16 }, (_, i) => i);
   const reply = (status: number, ...more: number[]) => parse(frame(CMD.deviceSettingsReply, [status, ...name, 40, ...serial, ...more]));
   it('answers the 35 bytes and LIMITER; older firmware refuses it', () => {

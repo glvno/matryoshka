@@ -41,7 +41,7 @@ function port(id: string, name: string): FakePort {
  * An FM-1 on ports `id` (input) and `id`.toUpperCase() (output) named `name`. `features`: INFO's feature bits; `name`
  * and `serial` (32 hexadecimal digits) what DEVICE_SETTINGS reads; `velLevel`: its VEL TO LEVEL, what DEVICE_SETTINGS'
  * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `limiter`: its LIMITER, what
- * read [2] adds after VEL TO LEVEL (1.36.2; without it a firmware from before, which refuses it); `rig`: it carries the test
+ * read [2] adds after VEL TO LEVEL (1.36.3; without it a firmware from before, which refuses it); `rig`: it carries the test
  * rig's mark; `ignore`: GLO > SYSTEM > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
  * (`ota-FM-1_700`: an update loader, which answers nothing else).
  */

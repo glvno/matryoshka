@@ -497,7 +497,7 @@ let fm1Panel: PanelState | null = null;
 let fm1Vel: number | 'old' | null = null;
 cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
 let fm1VelAsk = 0;
-/** also the FM-1's LIMITER (GLO › SYSTEM, 1.36.2), which the editor's engines follow: the FM-1's when it reports it, else 2
+/** also the FM-1's LIMITER (GLO › SYSTEM, 1.36.3), which the editor's engines follow: the FM-1's when it reports it, else 2
  *  (-6 dB RMS); read in the same request */
 function readFm1Vel(): void {
   const ask = ++fm1VelAsk;
