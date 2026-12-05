@@ -29,8 +29,8 @@
  * into clean slots elsewhere, then it is erased; PS_KEEP slots stay free for that, so at most PS_MAX slots are live (a
  * record of k slots counts k). A cut at any point leaves the old record or the new one; the next scan keeps the newest of
  * a (structure, name) and kills the rest. Foreign bytes (another firmware's data) fail the magic or the CRC and are
- * treated as dead. Needs st_read / st_erase / st_prog (storage_hw.c), m1_crc16 (proto.c), fm1_wdt_feed. Host tests:
- * tools/preset_test.sh. */
+ * treated as dead. FACTORY RESET empties the store all or none (ps_clear_all, D-1467). Needs st_read / st_erase / st_prog
+ * (storage_hw.c), m1_crc16 (proto.c), fm1_wdt_feed. Host tests: tools/preset_test.sh. */
 #ifndef ENG_POOL
 #define ENG_POOL                        /* (modular.c: the pool section; the host tests: plain RAM) */
 #endif
@@ -53,6 +53,7 @@
 #define PS_TAILM 0x32535250u            /* "PRS2": the second slot of a v1 record of more than PS_SLOTV values */
 #define PS_MAGIC2 0x33535250u           /* "PRS3": a v2 record's first slot */
 #define PS_TAIL2 0x34535250u            /* "PRS4": a v2 record's slot 1..3 */
+#define PS_WIPE 0x30535250u             /* "PRS0": FACTORY RESET under way (ps_clear_all): records of a lower number are dead */
 #define PS_LAYOUT2 2u                   /* a v2 payload's descriptor, bits 24..31 */
 #define PS_NONE 0xFFu                   /* ps_link: no further slot */
 enum { PS_SEC_DRAWER = 1, PS_SEC_PATTERN = 2, PS_SEC_SONG = 3, PS_SEC_SETTINGS = 4 };   /* v2 section types (fw-contract.md (a)) */
@@ -275,6 +276,7 @@ static int ps_find(uint32_t structure, const char *name)
 static void ps_scan(void)
 {
     static uint32_t tseq[PS_SLOTS] ENG_POOL;        /* a candidate further slot's sequence number */
+    uint32_t wipe = 0;                              /* a FACTORY RESET cut short: its marker's number */
     uint8_t claimed[PS_SLOTS];
     ps_hdr_t h, o;
     uint32_t i, j, k;
@@ -301,6 +303,14 @@ static void ps_scan(void)
                 ps_seq = h.seq + 1u;
         } else
             ps_state[i] = ff ? PS_BLANK : PS_DEAD;  /* (the whole slot is read only when it is about to be written: boot stays quick) */
+        if (h.magic == PS_WIPE && h.seq >= wipe)
+            wipe = h.seq;
+    }
+    if (wipe >= ps_seq)
+        ps_seq = wipe + 1u;
+    for (i = 0; i < PS_SLOTS; i++) {                    /* records older than the marker: killed for good (the marker's sector may go first) */
+        if (wipe && ps_state[i] == PS_LIVE && !st_read(ps_addr(i), &h, sizeof h) && h.seq < wipe)
+            ps_kill_slot(i);
     }
     for (i = 0; i < PS_SLOTS; i++) {
         uint32_t prev = i, ns;
@@ -341,6 +351,28 @@ static void ps_scan(void)
                 ps_kill(j);
             }
     }
+}
+
+/* FACTORY RESET (main.c, after pal_clear_all): every user preset gone, all or none at a power cut. A marker in a clean slot
+ * (magic PS_WIPE, a number above every record's) is the commit: a scan kills the records below it. Then the sectors are
+ * erased, the marker's last. Factory presets (the factory region) stay */
+static void ps_clear_all(void)
+{
+    uint32_t i, ms = PS_NSEC, sec;
+    const uint32_t w = PS_WIPE;
+    ps_ensure();
+    for (i = 0; i < PS_SLOTS && ms == PS_NSEC; i++)
+        if ((ps_state[i] == PS_CLEAN || ps_state[i] == PS_BLANK) && ps_clean(i)) {
+            if (st_prog(ps_addr(i) + 4u, &ps_seq, 4u) || st_prog(ps_addr(i), &w, 4u))
+                return;                                 /* (no marker: the presets stay) */
+            ms = i / PS_PER_SEC;
+        }
+    for (sec = 0; sec < PS_NSEC; sec++)
+        if (sec != ms)
+            (void)st_erase(PS_BASE + sec * 0x1000u);
+    if (ms < PS_NSEC)
+        (void)st_erase(PS_BASE + ms * 0x1000u);
+    ps_scanned = 0;                                     /* (the next use scans the empty store) */
 }
 
 /* the sector a store keeps whole: the only sector all of whose slots are clean (or blank), PS_NSEC when there is none or

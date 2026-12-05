@@ -2295,6 +2295,10 @@ int main(void)
         loop();
         check("test input: UPDATE MODE's hold refused, and said so", host_updates == 0 && on_screen(MSG_TEST_REFUSED) && page == PAGE_MENU);
         fm1_ms += TEST_HOLD_MS;
+        {
+            static const int32_t pv[4] = {1, 2, 3, 4};
+            check("(a user preset stored)", ps_put(0x5E5E0001u, "GONE", pv, 4) == 0 && ps_list(0, 0, 0) > 0u);
+        }
         enc(3, 1);
         panel_held |= 1u << BTN_GLO;
         panel_edges(1u << BTN_GLO, 0);
@@ -2303,6 +2307,7 @@ int main(void)
         panel_edges(0, 1u << BTN_GLO);
         loop();
         check("  10 s after the last test input: K2 right, GLO held 2 s: FACTORY RESET by hand again", host_defaults == 1 && menu_armed == MR_COUNT);
+        check("  FACTORY RESET: the user's presets gone (ps_clear_all)", ps_list(0, 0, 0) == 0u);
         host_defaults = 0;
         test_input_ms = 0;
         menu_tab = MT_MIDI;

@@ -1668,6 +1668,7 @@ static void defaults_now(void)
         sl_clear_all();
         pt_clear_all();                          /* (the pattern store's sectors erased and formatted) */
         pal_clear_all();                         /* (the palette empty, #1196) */
+        ps_clear_all();                          /* (the user's presets gone; the factory region's stay) */
         eng_resume();
         factory_bank();
     }
