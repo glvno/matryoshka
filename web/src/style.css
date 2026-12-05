@@ -471,13 +471,17 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .snap-progress-bar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .snap-progress-bar span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .2s; }
 .snap-progress-stop { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-/* the footer: Generate (coral, wide; its ×N sets the count) and Duplicate (seafoam) */
+/* the footer: Generate (coral, wide; its ×N sets the count) and Duplicate (seafoam), and under both Clear candidates
+   (quiet, the whole width; its menu: for this patch, for all patches, D-1513) */
 .snap-foot { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
 .snap-generate { display: flex; min-width: 0; }
 .snap-btn { height: 34px; padding: 0 12px; border: 0; border-radius: 7px; font: 600 13px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .snap-btn:hover { filter: brightness(1.08); }
 .snap-btn.coral { background: var(--accent); color: var(--accent-ink); }
 .snap-btn.seafoam { background: var(--secondary); color: var(--accent-ink); }
+.snap-btn.ghost { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.snap-btn.ghost:hover { color: var(--ink); }
+.snap-clear { grid-column: 1 / -1; height: 28px; }
 .snap-generate .snap-btn:first-child { flex: 1; min-width: 0; border-radius: 7px 0 0 7px; }
 .snap-generate .snap-count { padding: 0 10px; border-radius: 0 7px 7px 0; border-left: 1px solid color-mix(in srgb, var(--accent-ink) 30%, transparent);
   font: 500 12px/1 var(--snap-body); letter-spacing: 0; text-transform: none; }
