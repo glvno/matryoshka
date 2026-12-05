@@ -1243,14 +1243,13 @@ static void preset_step(int32_t d)                  /* the PRESET knob: the next
 }
 
 /* proto.c hooks: the bank */
-/* the preset store for the editor link (proto.c, #195) */
+/* the preset store for the editor link (proto.c, #195): the list is made at the count, once a PRESETS (#1643) */
 static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t *n)
 {
     static uint8_t list[PS_SLOTS];
-    uint32_t cnt = ps_list(0, list, PS_SLOTS);
-    if (k < cnt && structure && name && n)
-        (void)ps_read(list[k], structure, name, n);
-    return cnt;
+    if (k >= PS_SLOTS)
+        return ps_list(0, list, PS_SLOTS);
+    return structure && name && n && !ps_read(list[k], structure, name, n) ? k + 1u : 0u;
 }
 _Static_assert(M1_P2_WORDS == PS_MAXW, "PRESET_PUT2 carries a whole v2 record");
 /* the record m1_presets read last: bit 0 v2, bit 1 its DRAWER section, bit 2 PATTERN, bit 3 SONG (PRESET's flags byte) */

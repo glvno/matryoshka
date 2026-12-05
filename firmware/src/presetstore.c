@@ -650,19 +650,28 @@ static int ps_del(uint32_t structure, const char *name)
     return 0;
 }
 
-/* the live presets of a structure (structure 0: every one), in name order: how many; with out != 0 their slots, at most max */
+/* the live presets of a structure (structure 0: every one), in name order (equal names in slot order): how many; with
+ * out != 0 their slots, at most max. Each record's place is found by a binary search over those listed, so a list of n
+ * reads n headers and some n log2 n more (an insertion read n^2 / 4, and PRESETS listed once a frame: #1643) */
 static uint32_t ps_list(uint32_t structure, uint8_t *out, uint32_t max)
 {
-    uint32_t i, n = 0, k;
+    uint32_t i, n = 0, lo, hi, m;
     ps_hdr_t h, o;
     ps_ensure();
     for (i = 0; i < PS_SLOTS; i++) {
         if (ps_state[i] != PS_LIVE || ps_check(i, &h, 0) || (structure && h.structure != structure))
             continue;
-        if (out && n < max) {                           /* insertion by name */
-            for (k = n; k > 0 && !ps_check(out[k - 1u], &o, 0) && ps_name_cmp(o.name, h.name) > 0; k--)
-                out[k] = out[k - 1u];
-            out[k] = (uint8_t)i;
+        if (out && n < max) {
+            for (lo = 0, hi = n; lo < hi;) {            /* the first listed whose name comes after h's */
+                m = (lo + hi) / 2u;
+                if (!ps_check(out[m], &o, 0) && ps_name_cmp(o.name, h.name) > 0)
+                    hi = m;
+                else
+                    lo = m + 1u;
+            }
+            for (m = n; m > lo; m--)
+                out[m] = out[m - 1u];
+            out[lo] = (uint8_t)i;
         }
         n++;
     }

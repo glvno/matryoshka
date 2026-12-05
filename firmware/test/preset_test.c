@@ -12,12 +12,15 @@ static uint8_t flash[FLASH_N];
 static long cut_after = -1;            /* bytes the next programs may write before the "power" goes, -1 no cut */
 static int erases;
 static int cut_hit;                    /* a program or erase was refused for the cut */
+static unsigned long hdr_reads;        /* reads of a slot's header (32 bytes at its start: list_tests) */
 
 static void fm1_wdt_feed(void) {}
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
     if (off < FLASH_LO || off + n > FLASH_LO + FLASH_N)
         return -8;
+    if (n == 32u && (off - FLASH_LO) % 0x1000u % 384u == 0u)
+        hdr_reads++;
     memcpy(dst, flash + (off - FLASH_LO), n);
     return 0;
 }
@@ -609,6 +612,172 @@ static void v2_tests(void)
     }
 }
 
+/* ---- the PRESETS list (#1643): as before, with n log n header reads once a request ---- */
+
+/* ps_list before #1643: an insertion by name, a header read each comparison */
+static uint32_t ps_list_old(uint32_t structure, uint8_t *out, uint32_t max)
+{
+    uint32_t i, n = 0, k;
+    ps_hdr_t h, o;
+    ps_ensure();
+    for (i = 0; i < PS_SLOTS; i++) {
+        if (ps_state[i] != PS_LIVE || ps_check(i, &h, 0) || (structure && h.structure != structure))
+            continue;
+        if (out && n < max) {
+            for (k = n; k > 0 && !ps_check(out[k - 1u], &o, 0) && ps_name_cmp(o.name, h.name) > 0; k--)
+                out[k] = out[k - 1u];
+            out[k] = (uint8_t)i;
+        }
+        n++;
+    }
+    return n;
+}
+
+/* main.c's m1_presets before #1643 (the list made at every call) and now (at the count) */
+static uint32_t presets_old(uint32_t k, uint32_t *structure, char *name, uint32_t *n)
+{
+    static uint8_t list[PS_SLOTS];
+    uint32_t cnt = ps_list_old(0, list, PS_SLOTS);
+    if (k < cnt && structure && name && n)
+        (void)ps_read(list[k], structure, name, n);
+    return cnt;
+}
+static uint32_t presets_new(uint32_t k, uint32_t *structure, char *name, uint32_t *n)
+{
+    static uint8_t list[PS_SLOTS];
+    if (k >= PS_SLOTS)
+        return ps_list(0, list, PS_SLOTS);
+    return structure && name && n && !ps_read(list[k], structure, name, n) ? k + 1u : 0u;
+}
+
+/* proto.c's PRESETS: its PRESET frames' payloads back to back (key, value count, main.c's m1_preset_flags); the bytes */
+static uint32_t presets_reply(uint32_t (*presets)(uint32_t, uint32_t *, char *, uint32_t *), uint8_t *out)
+{
+    char name[PS_NAME + 1u];
+    uint32_t cnt = presets(0xFFFFFFFFu, 0, 0, 0), k, st, nv, w, i, at = 0;
+    const int32_t *b;
+    for (k = 0; k == 0u || k < cnt; k++) {
+        uint8_t *p = out + at;
+        memset(p, 0, 25u);
+        p[0] = (uint8_t)k;
+        p[1] = (uint8_t)cnt;
+        if (cnt && presets(k, &st, name, &nv) > k) {
+            for (i = 0; i < 4u; i++)
+                p[2u + i] = (uint8_t)(st >> 8u * i);
+            for (i = 0; i < PS_NAME && name[i]; i++)
+                p[6u + i] = (uint8_t)name[i];
+            p[22] = (uint8_t)nv;
+            p[23] = (uint8_t)(nv >> 8);
+            p[24] = (uint8_t)(!ps_body(&b) ? 0u : 1u | (ps_section(PS_SEC_DRAWER, &w) ? 2u : 0u)
+                              | (ps_section(PS_SEC_PATTERN, &w) ? 4u : 0u) | (ps_section(PS_SEC_SONG, &w) ? 8u : 0u));
+        }
+        at += 25u;
+    }
+    return at;
+}
+
+static uint32_t lt_rng;
+static uint32_t lt_rnd(uint32_t n)
+{
+    lt_rng = lt_rng * 1103515245u + 12345u;
+    return (lt_rng >> 8) % n;
+}
+
+/* a name: often one of a few that differ in case only or share a start, else random up to the full 16 characters */
+static void lt_name(char *nm)
+{
+    static const char *few[] = {"PAD", "pad", "Pad", "PAD 2", "BASS", "bass 1", "BASS1", "A", "a", "AB", "Ab", "~",
+                                "ZZZZZZZZZZZZZZZZ", "zzzzzzzzzzzzzzzz", "LEAD", "LEAD "};
+    static const char cs[] = "ABab zZ09-_~{";
+    uint32_t i, len;
+    memset(nm, 0, PS_NAME + 1u);
+    if (lt_rnd(3) == 0u) {
+        strcpy(nm, few[lt_rnd(sizeof few / sizeof few[0])]);
+        return;
+    }
+    for (i = 0, len = 1u + lt_rnd(PS_NAME); i < len; i++)
+        nm[i] = cs[lt_rnd(sizeof cs - 1u)];
+}
+
+/* a random store: v1 records of one and two slots, v2 ones with sections, of a few structures, some deleted; up to
+ * `want` live presets (all of one slot: 57 fit) */
+static void lt_store(uint32_t want, int one_slot)
+{
+    static const uint32_t sts[] = {0x11111111u, 0x22222222u, 0xBA5E0001u, 0xFFFFFFFEu};
+    static int32_t b[PS_MAXW + 16u];
+    char nm[PS_NAME + 1u];
+    uint32_t op, st, nv;
+    mreset();
+    for (op = 0; op < 2000u && ps_list(0, 0, 0) < want; op++) {
+        st = sts[lt_rnd(4)];
+        lt_name(nm);
+        if (lt_rnd(6) == 0u) {                          /* delete one of the list (its own case) */
+            uint8_t l[PS_SLOTS];
+            uint32_t c = ps_list(0, l, PS_SLOTS), n2;
+            if (c && !ps_read(l[lt_rnd(c)], &st, nm, &n2))
+                (void)ps_del(st, nm);
+            continue;
+        }
+        switch (lt_rnd(one_slot ? 2 : 4)) {
+        case 0:
+            mvals(b, nv = 1u + lt_rnd(PS_SLOTV), op);
+            (void)ps_put(st, nm, b, nv);
+            break;
+        case 1:
+            (void)ps_put2(st, nm, b, body_of(b, 1u + lt_rnd(PS_SLOTV - 12u), op));
+            break;
+        case 2:
+            mvals(b, nv = PS_SLOTV + 1u + lt_rnd(PS_SLOTV), op);
+            (void)ps_put(st, nm, b, nv);
+            break;
+        default:
+            (void)ps_put2(st, nm, b, body_of(b, 100u + lt_rnd(200), op));
+            break;
+        }
+    }
+}
+
+static void list_tests(void)
+{
+    static const uint32_t sts[] = {0x11111111u, 0x22222222u, 0xBA5E0001u, 0xFFFFFFFEu, 0x33333333u};
+    static uint8_t ra[PS_SLOTS * 25u + 25u], rb[PS_SLOTS * 25u + 25u];
+    uint8_t la[PS_SLOTS], lb[PS_SLOTS];
+    uint32_t seed, j, na, nb, cnt, ok = 1, maxn = 0, mx;
+    unsigned long old_reads, new_reads;
+    for (seed = 1; seed <= 300u && ok; seed++) {
+        lt_rng = seed;
+        lt_store(seed % 3u ? 1u + lt_rnd(57) : 57u, seed % 2u);
+        na = presets_reply(presets_old, ra);
+        nb = presets_reply(presets_new, rb);
+        ok = na == nb && !memcmp(ra, rb, na);
+        for (j = 0; j < 5u && ok; j++)
+            for (mx = 0; mx <= PS_SLOTS && ok; mx += mx < 8u ? 1u : PS_SLOTS - 8u) {
+                memset(la, 0xEE, sizeof la);
+                memset(lb, 0xEE, sizeof lb);
+                ok = ps_list_old(j < 4u ? sts[j] : 0u, la, mx) == ps_list(j < 4u ? sts[j] : 0u, lb, mx)
+                  && !memcmp(la, lb, sizeof la);
+            }
+        cnt = ps_list(0, 0, 0);
+        maxn = cnt > maxn ? cnt : maxn;
+        if (!ok)
+            printf("      (seed %u: %u presets, replies differ)\n", seed, cnt);
+    }
+    CHECK(ok && maxn == 57u, "300 random stores of up to 57 presets, v1 and v2, names alike but for case: the same PRESET frames, the same lists");
+
+    lt_rng = 7;
+    lt_store(57, 1);
+    cnt = ps_list(0, 0, 0);
+    hdr_reads = 0;
+    na = presets_reply(presets_old, ra);
+    old_reads = hdr_reads;
+    hdr_reads = 0;
+    nb = presets_reply(presets_new, rb);
+    new_reads = hdr_reads;
+    printf("      (%u presets: one PRESETS read %lu headers before, %lu now)\n", cnt, old_reads, new_reads);
+    CHECK(cnt == 57u && na == nb && !memcmp(ra, rb, na) && new_reads <= PS_SLOTS + 57u * 6u + 57u,
+          "57 presets: one PRESETS reads each header once, a binary search's more, and each record once");
+}
+
 int main(void)
 {
     int32_t v[PS_MAXV], got;
@@ -699,6 +868,7 @@ int main(void)
     CHECK(ps_put(0xABCD1234u, "NEW", v, 10) == 0 && ps_list(0, 0, 0) == 1u, "and storing works (dead slots compacted)");
     pair_tests();
     v2_tests();
+    list_tests();
     printf(fails ? "preset store test FAILED\n" : "preset store test passed\n");
     return fails != 0;
 }

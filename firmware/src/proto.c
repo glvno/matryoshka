@@ -27,8 +27,10 @@
  *                                                               or not at all
  *   static void m1_live(uint32_t paused);                       LIVE: the editor drives the FM-1 (PRESET and program change wait);
  *                                                               paused: its patch is over the budget, so not here (#200)
- *   static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t *n);   the FM-1's user presets (#195): how
- *                                                               many; with k below that, preset k's structure, name (17 bytes), value count
+ *   static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t *n);   the FM-1's user presets (#195): k
+ *                                                               0xFFFFFFFF: how many (the list is made then, #1643); with k
+ *                                                               below that, preset k's structure, name (17 bytes), value count
+ *                                                               from that list: above k if read
  *   static int  m1_preset_get(uint32_t structure, const char *name, int32_t *vals, uint32_t *n);   0 = found
  *   static int  m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n);   0 = ok, -2 full, else flash
  *   static int  m1_preset_del(uint32_t structure, const char *name);   0 = ok, -1 none
