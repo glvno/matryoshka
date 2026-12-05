@@ -6,6 +6,7 @@
 // patches, with the reason a preset could not hold it.
 import { assemblyById } from './assembly';
 import { addPresetOf, markSent, type Preset, type StoredPreset } from './device-presets';
+import { alignDrawers } from './drawer-align';
 import type { Patch } from './patch';
 import { patchPattern, presetFit, samePatch } from './preset-fit';
 
@@ -17,12 +18,14 @@ export type CandidateSave =
   | { kind: 'patch'; why: string };
 
 /**
- * Save `sound` (candidate `name`: its name, else "<Patch> <letter>") against `base`, the patch it is a version of (its
+ * Save `heard` (candidate `name`: its name, else "<Patch> <letter>") against `base`, the patch it is a version of (its
  * set's patch as opened): each device whose values differ takes a preset of them (presetFit: one this browser has, one of
  * `onFm1`, else a new user preset named `name`, which replaces one of that name, D-1229), kept in this browser. `encode`:
- * the binary the comparison uses; `overFactory`: the linked FM-1 lets a user preset take a factory one's place.
+ * the binary the comparison uses; `overFactory`: the linked FM-1 lets a user preset take a factory one's place. A drawer
+ * that preset loads rebuilt back to `base`'s chain is `base`'s (drawer-align.ts alignDrawers, D-1699).
  */
-export function saveCandidate(sound: Patch, base: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], overFactory = false): CandidateSave {
+export function saveCandidate(heard: Patch, base: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], overFactory = false): CandidateSave {
+  const sound = alignDrawers(heard, base);
   const patch = base.name.trim() || 'Untitled';
   // (Save… compares with the patch the candidate is a version of, its name included, D-1426; Add to palette's reason
   // speaks of the FM-1's slots)
