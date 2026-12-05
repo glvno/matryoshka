@@ -5,6 +5,7 @@
 - **Fixed: in the Library, a row's buttons (Rename, Export, Delete and the rest) could scroll sideways out of reach when a name was long** (#1697). In every Library list (Patches, Palettes, Assemblies, Presets, Patterns, Samples, Community) the buttons now stay at the row's right edge; only the name and its notes give way.
 - **Clear candidates is a button under Generate and Duplicate in the Sound design sidebar** (issue #1692, [D-1513](docs/ledger/editor.md#D-1513)). It used to be in the sidebar's ⋯ menu, which no longer has it. The button opens the same two choices, For this patch and For all patches, and each still offers Undo.
 - **Fixed: the Output card could be deleted, leaving a patch that makes no sound** (issue #1699, [D-1516](docs/ledger/editor.md#D-1516), proposed). The Output card's menu no longer has Delete or Duplicate. Pressing Delete, Delete selection or Cut with the Output selected takes the other cards and leaves the Output, and a toast says why. Duplicate no longer copies it, and deleting a card or updating an instrument never takes it. A second Output you added can still be deleted.
+- **New patch: From scratch is the first choice, a tile like the engines'** (issue #1700, [D-581](docs/ledger/editor.md#D-581), amendment proposed). The empty canvas used to be a link under all the engines. It now leads the grid, with the engines' look: EMPTY, its CPU estimate, its name and what it holds, and it has the focus when the dialog opens. A from-scratch patch holds what it held before: Main and the Output.
 
 ## 1.36.3 — 2026-12-05
 
