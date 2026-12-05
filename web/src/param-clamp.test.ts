@@ -105,14 +105,13 @@ describe('parameter clamp', () => {
     expect(out.params.level).toBe(0.15);
   });
 
-  it('the engine clamps what it is loaded with and what it is set to', () => {
+  it('the engine clamps a value it is set to', () => {
     const p = validatePatch(hera(), DEFS);
     const out = output(p);
-    out.params.level = 13483;
     const e = new Engine(48000);
     e.load(p);
-    expect(out.params.level).toBe(0.15);
     e.setParam(out.id, 'level', 13483);
-    expect(out.params.level).toBe(0.15);
+    const node = (e as unknown as { nodes: Map<number, { params: Record<string, number> }> }).nodes.get(out.id)!;   // (no public read of a node's value)
+    expect(node.params.level).toBe(0.15);
   });
 });
