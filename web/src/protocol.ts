@@ -1221,7 +1221,7 @@ export function parseDeviceSettingsMore(p: Parsed | null): (DeviceSettings & { v
   if (p.payload[34] > 100) throw new Error('The FM-1 sent invalid settings.');
   return { ...parseDeviceSettings({ ...p, payload: p.payload.slice(0, 34) }), velLevel: p.payload[34] };
 }
-/** DEVICE_SETTINGS' read [2] (1.36.2): the longer read's 35 bytes, then LIMITER (GLO › SYSTEM: 0 OFF, k = 1..4 caps the
+/** DEVICE_SETTINGS' read [2] (1.36.3): the longer read's 35 bytes, then LIMITER (GLO › SYSTEM: 0 OFF, k = 1..4 caps the
  *  output at -3k dB RMS). A firmware before it answers status 1 with the 34 bytes (parseDeviceSettingsLimiter: null) */
 export const deviceSettingsLimiterFrame = (): Uint8Array => frame(CMD.deviceSettings, [2]);
 /** read [2]'s reply: the settings, VEL TO LEVEL and LIMITER, or null from a firmware that cannot report them */

@@ -36,7 +36,7 @@ interface Exports {
   fm1e_tempo(bpm: number): void;
   fm1e_meter(m: number): void;
   fm1e_vel_level(pct: number): void;
-  /** (absent from a wasm built before 1.36.2) the ear guard: 0 OFF, k = 1..4 caps at -3k dB RMS; whether it muted */
+  /** (absent from a wasm built before 1.36.3) the ear guard: 0 OFF, k = 1..4 caps at -3k dB RMS; whether it muted */
   fm1e_limiter?(v: number): void;
   fm1e_limiter_muted?(): number;
   fm1e_clock_tick(): void;
