@@ -237,3 +237,33 @@ describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D
     expect(userPresets().map((x) => x.name)).toEqual(['Pad']);
   });
 });
+
+describe('a preset change alone is not a tweak (#1690, D-1425)', () => {
+  it('preset A, then preset B, both unedited: not tweaked; one edit: tweaked, and revert goes back to B', () => {
+    const { editor, a } = rig();
+    const structure = structureOf(editor.patch, a);
+    setFactoryPresets([
+      { structure, name: 'Init', values: valuesOf(editor.patch, a.id), factory: true },
+      { structure, name: 'Bright', values: valuesOf(version(editor, a, 0.2), a.id), factory: true },
+      { structure, name: 'Dark', values: valuesOf(version(editor, a, -0.2), a.id), factory: true },
+    ]);
+    const next = (): void => document.querySelector<HTMLButtonElement>(`[data-asm="${a.id}"] .preset-chip .preset-step[aria-label="Next preset"]`)!.click();
+    const engine = (): AssemblyInst => editor.patch.assemblies!.find((x) => x.id === a.id)!;
+    const tweaked = (): boolean => editor.tweaked(editor.snaps.shown);
+    next();
+    expect([engine().preset, tweaked()]).toEqual(['Bright', false]);
+    next();
+    expect([engine().preset, tweaked()]).toEqual(['Dark', false]);
+    const dark = valuesOf(editor.patch, a.id);
+    // (undo and redo of a load keep it untweaked: each step brings back the original it had)
+    editor.undo();
+    expect([engine().preset, tweaked()]).toEqual(['Bright', false]);
+    editor.redo();
+    expect([engine().preset, tweaked(), valuesOf(editor.patch, a.id)]).toEqual(['Dark', false, dark]);
+    nudge(editor, engine());
+    expect(tweaked()).toBe(true);
+    editor.endGesture();
+    expect(editor.revert()).toBe(true);
+    expect([valuesOf(editor.patch, a.id), tweaked()]).toEqual([dark, false]);
+  });
+});
