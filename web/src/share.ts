@@ -94,11 +94,20 @@ export async function encodeShare(patch: Patch, opts: { layout?: boolean; base?:
 /** the API that stores and serves patches (web/functions/api/patch*.ts): on the page's own site */
 const api = (path: string): string => new URL(`/api/patch${path}`, typeof location === 'undefined' ? PAGES_URL : location.origin).href;
 
-/** store a share code on the site: its id */
+/** "in 5 minutes": a Retry-After in words */
+export function retryText(seconds: number): string {
+  if (!(seconds > 0)) return 'later';
+  const [n, unit] = seconds < 60 ? [Math.ceil(seconds), 'second'] : seconds < 3600 ? [Math.ceil(seconds / 60), 'minute'] : [Math.ceil(seconds / 3600), 'hour'];
+  return `in ${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/** store a share code on the site: its id. A 429 (share-store.ts storeCode's limits) throws why and when to try again. */
 export async function storeShare(code: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   const r = await fetchImpl(api(''), { method: 'POST', headers: { 'content-type': 'text/plain' }, body: code });
   const body = (await r.json().catch(() => ({}))) as { id?: unknown; error?: unknown };
-  if (!r.ok || typeof body.id !== 'string' || !isStoreId(body.id)) throw new Error(typeof body.error === 'string' ? body.error : `the site answered ${r.status}`);
+  const why = typeof body.error === 'string' ? body.error : null;
+  if (r.status === 429) throw new Error(`${why ?? 'too many patches stored'}; try again ${retryText(Number(r.headers.get('retry-after')))}`);
+  if (!r.ok || typeof body.id !== 'string' || !isStoreId(body.id)) throw new Error(why ?? `the site answered ${r.status}`);
   return body.id;
 }
 

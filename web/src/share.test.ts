@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { decodeShare, encodeShare, handOut, LINK_MAX, openShareLink, PAGES_URL, shareCodeOf, shareLink, storedIdOf, storedLink } from './share';
+import { decodeShare, encodeShare, handOut, LINK_MAX, openShareLink, PAGES_URL, retryText, shareCodeOf, shareLink, storedIdOf, storedLink, storeShare } from './share';
 import { fetchCode, storeCode, type Kv } from './share-store';
 import { DEFS } from './modules';
 import { PRESETS } from './presets';
@@ -89,13 +89,22 @@ describe('share links', () => {
     expect(back!.assemblies?.length).toBe(demo.assemblies?.length);
     // the same patch, the same id: nothing is stored twice
     expect((await handOut(s, { base: PAGES_URL, store })).link).toBe(h.link);
-    expect(kv.size()).toBe(1);
+    expect(kv.size()).toBe(3); // the patch and the limits' two counters
   });
 
   it('the Demo when the site cannot store it: no link (its lean form keeps the assemblies and is over the limit too)', async () => {
     const s = await encodeShare(demoPatch(), { base: PAGES_URL });
     expect(s.fits).toBe(false);
     await expect(handOut(s, { store: async () => { throw new Error('offline'); } })).rejects.toThrow(/offline/);
+  });
+
+  it('a 429 from the site (its limits on new stored patches) says why and when to try again', async () => {
+    const tooMany = (async () =>
+      Response.json({ error: 'the most new patches one address may store in an hour is 20' }, { status: 429, headers: { 'retry-after': '840' } })) as unknown as typeof fetch;
+    await expect(storeShare('abc', tooMany)).rejects.toThrow('the most new patches one address may store in an hour is 20; try again in 14 minutes');
+    const s = await encodeShare(demoPatch(), { base: PAGES_URL });
+    await expect(handOut(s, { store: (c) => storeShare(c, tooMany) })).rejects.toThrow(/could not store it \(the most new patches .* try again in 14 minutes\)/);
+    expect([retryText(1), retryText(59.2), retryText(3600), retryText(20_000), retryText(NaN)]).toEqual(['in 1 second', 'in 60 seconds', 'in 1 hour', 'in 6 hours', 'later']);
   });
 
   it('a patch with the layout unticked that fits: the lean `#p=` link, nothing stored', async () => {

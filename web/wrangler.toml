@@ -5,7 +5,9 @@ name = "matry0shka"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-10-01"
 
-# stored share links: the KV namespace PATCHES (`npx wrangler kv namespace create PATCHES`)
+# stored share links: the KV namespace PATCHES (`npx wrangler kv namespace create PATCHES`). It also holds the limits'
+# counters (keys r:<hash of the address>:<hour> and n:<day>, expiring; share-store.ts storeCode), so the limits need no other binding
+# and no dashboard setting: Pages Functions cannot bind Workers' rate-limiting API.
 [[kv_namespaces]]
 binding = "PATCHES"
 id = "3ff29d141f244a6587347bbca303a35d"
