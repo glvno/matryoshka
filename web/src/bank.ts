@@ -37,6 +37,7 @@ import { showToast, showUndo } from './toast';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { linkedIds, readFromFm1, readLabel, type FromFm1 } from './patch-reader';
 import { browserLibrary } from './assembly-match';
+import { libRow } from './library-row';
 
 interface Entry {
   name: string;
@@ -541,13 +542,14 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       ...(total ? [...mine.map((e) => {
         const ok = fits(e.patch, device.bufferAllocation, store());
         const c = ev.convert ? convertible(e.patch) : null;
-        return el('div', { class: 'bank-row' },
+        return libRow('', [
           dragName(el('span', { class: 'grow', textContent: e.name }), { name: e.name, patch: () => e.patch }),
           ...(ok ? [] : [sandbox()]),
           ...olderInstruments(e.patch).map((o) => el('span', { class: 'muted', textContent: `older ${o.name}`, title: `Uses ${o.name} ${o.fromTag}; the current version is ${o.toTag}. Update instruments in all patches (below) brings it up to date.` })),
           ...olderFxDrawers(e.patch).map((o) => el('span', { class: 'muted', textContent: `older FX drawer (${o.label})`, title: `${o.label}’s FX drawer is the factory one as ${o.release} built it. Update FX drawers in all patches (below) brings it up to date, every setting kept.` })),
-          ...(c ? [el('button', { textContent: 'Convert', title: `${convertText(c)}: saves the preset, points palette entries at the factory patch, and moves "${e.name}" to Replaced (you can undo it)`, onclick: () => ev.convert?.(e.name, e.patch) })] : []),
           el('span', { class: 'muted', textContent: e.saved ? new Date(e.saved).toLocaleDateString() : '' }),
+        ], [
+          ...(c ? [el('button', { textContent: 'Convert', title: `${convertText(c)}: saves the preset, points palette entries at the factory patch, and moves "${e.name}" to Replaced (you can undo it)`, onclick: () => ev.convert?.(e.name, e.patch) })] : []),
           el('button', { textContent: 'Rename', title: `rename "${e.name}"`, onclick: () => {
             const to = window.prompt(`Rename "${e.name}" to:`, e.name)?.trim();
             if (!to || to === e.name) return;
@@ -555,20 +557,21 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
           } }),
           el('button', { class: 'delete', textContent: 'Delete', title: `delete "${e.name}" from Your patches (you can undo it)`, onclick: () => ev.remove(e.name) }),
           toFm1Btn(e.name, ok, () => e.patch),
-        );
+        ]);
       }), ...added.map((c) => {
         const name = c.entry.title;
         const ok = fits(c.patch, device.bufferAllocation, store());
-        return el('div', { class: 'bank-row' },
+        return libRow('', [
           dragName(el('span', { class: 'grow' }, name, el('span', { class: 'muted', textContent: ` · ${c.entry.author}` })), { name, patch: () => openCommunity(c) }),
           ...(ok ? [] : [sandbox()]),
           el('span', { class: 'muted', textContent: 'community', title: 'Added from Library > Community: it follows the bundled patch until you save it as your own' }),
+        ], [
           el('button', { class: 'delete', textContent: 'Remove', title: `take "${name}" out of Your patches (you can undo it; Library > Community still has it)`, onclick: () => {
             if (!removeCommunity(name)) return;
             showUndo(`"${name}" taken out of Your patches`, () => { addCommunity(name); });
           } }),
           toFm1Btn(name, ok, () => openCommunity(c)),
-        );
+        ]);
       })] : [el('p', { class: 'muted', textContent: 'None yet. Save (beside New patch, or Ctrl/Cmd+S) keeps the open patch here.' })]),
     );
     updateAll.disabled = !mine.some((e) => olderInstruments(e.patch).length);
@@ -577,13 +580,14 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     const gone = replacedPatches();
     replacedHead.hidden = replacedEl.hidden = !gone.length;
     replacedHead.textContent = `Replaced (the last ${REPLACED_PATCHES_MAX})`;
-    replacedEl.replaceChildren(...gone.map((r, i) => el('div', { class: 'bank-row' },
+    replacedEl.replaceChildren(...gone.map((r, i) => libRow('', [
       el('span', { class: 'grow', textContent: r.entry.name, title: r.why }),
       el('span', { class: 'muted', textContent: `${r.why} · ${new Date(r.at).toLocaleDateString()}` }),
+    ], [
       el('button', { textContent: 'Restore', title: `"${r.entry.name}" back in Your patches (one of its name saved since goes here in its turn)`, onclick: () => {
         say(restoreReplacedPatch(i) ? `"${r.entry.name}" is back in Your patches` : `"${r.entry.name}" could not be restored: the browser refused the storage`);
       } }),
-    )));
+    ])));
     factorySel.replaceChildren(new Option('Add from factory ▾', ''), ...Object.keys(FM1_PRESETS).map((n) => new Option(n, n)));
     factorySel.disabled = busy || full || waiting;
 
@@ -611,9 +615,10 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       const reads = device.readsSlots;
       bankEl.replaceChildren(...(used.length ? used.map((s) => {
         const copy = knownCopy(s, known, lengthIn);
-        return el('div', { class: 'bank-row' },
+        return libRow('', [
           el('span', { class: 'slot', textContent: slotLabel(s.slot) }),
           dragName(el('span', { class: 'grow', textContent: s.name }), { name: copy?.name ?? s.name, patch: () => copy?.patch ?? null, slot: { slot: s.slot, name: s.name } }),
+        ], [
           el('button', { class: 'delete', textContent: '×', title: 'Erase this slot on the FM-1 (asks first)', ariaLabel: `erase slot ${slotLabel(s.slot)} on the FM-1`, disabled: busy, onclick: () => {
             if (!window.confirm(`Erase FM-1 slot ${slotLabel(s.slot)} ("${s.name}")? ${copy ? 'This browser keeps its copy.' : reads ? 'This browser has no copy of it (← reads it from the FM-1 into Your patches first), so it is gone for good.' : 'This browser has no copy of it, so it is gone for good.'}`)) return;
             void run('Erasing', async () => {
@@ -636,14 +641,15 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
                 status.textContent = `${status.textContent}. ${readLabel(r)}`;
               });
             } }),
-        );
+        ]);
       }) : [el('p', { class: 'muted', textContent: 'The bank is empty: HOME + PRESET steps through the factory patches built into the firmware.' })]));
       countEl.textContent = `${used.length} of ${device.bankSlots} slots used on the FM-1`;
     } else {
-      bankEl.replaceChildren(...(list.length ? list.map((e, i) => el('div', { class: 'bank-row' },
+      bankEl.replaceChildren(...(list.length ? list.map((e, i) => libRow('', [
         el('span', { class: 'slot', textContent: slotLabel(i) }),
         dragName(el('span', { class: 'grow', textContent: e.name }), { name: e.name, patch: () => patchOf(e) }),
         ...(e.patch ? [] : [el('span', { class: 'muted', textContent: 'factory' })]),
+      ], [
         el('button', { textContent: '▲', title: 'move up', ariaLabel: `move "${e.name}" up`, disabled: busy || i === 0, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; changed(); } }),
         el('button', { textContent: '▼', title: 'move down', ariaLabel: `move "${e.name}" down`, disabled: busy || i === list.length - 1, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; changed(); } }),
         el('button', { textContent: 'Rename', title: `rename "${e.name}" in the bank (the FM-1 shows the first ${NAME_BYTES} characters, in capitals)`, disabled: busy, onclick: () => {
@@ -655,7 +661,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         } }),
         el('button', { class: 'delete', textContent: '×', title: 'take it out of the bank (Your patches keep theirs)', ariaLabel: `take "${e.name}" out of the bank`, disabled: busy, onclick: () => { list.splice(i, 1); changed(); } }),
         el('button', { class: 'lib-move', textContent: '←', ariaLabel: `copy "${e.name}" into Your patches`, title: 'Copy into Your patches', disabled: busy, onclick: () => toBrowser(e.name, patchOf(e)) }),
-      )) : [el('p', { class: 'muted', textContent: 'Empty. → beside a patch, or Add from factory, puts one here.' })]));
+      ])) : [el('p', { class: 'muted', textContent: 'Empty. → beside a patch, or Add from factory, puts one here.' })]));
       countEl.textContent = live() ? '' : `${list.length} of ${BANK_SLOTS} slots${list.length > BANK_SLOTS ? `: the last ${list.length - BANK_SLOTS} do not fit the ${BANK_SLOTS} slots of a 1.26 FM-1` : ''}`;
     }
   };

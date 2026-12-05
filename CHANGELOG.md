@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: in the Library, a row's buttons (Rename, Export, Delete and the rest) could scroll sideways out of reach when a name was long** (#1697). In every Library list (Patches, Palettes, Assemblies, Presets, Patterns, Samples, Community) the buttons now stay at the row's right edge; only the name and its notes give way.
+
 ## 1.36.3 — 2026-12-05
 
 - **Firmware 1.36.3: a limiter guards your ears, on by default at -6 dB, a patch stuck at full volume goes silent, and the FM-1 keeps every setting within its range** ([D-1753](docs/ledger/releases.md#D-1753)). Install it from the editor's Install firmware panel. The factory sounds stay version 30.
