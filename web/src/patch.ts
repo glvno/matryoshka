@@ -51,6 +51,12 @@ export interface ParamDef {
    * parameters only. */
   top?: number;
   default: number;
+  /** a value past the top loads (and is taken from the FM-1) as the default, not the top: the Output's level, where a
+   *  garbage value at full volume could hurt (safeValue) */
+  safeDefault?: true;
+  /** the clamp's bounds (safeValue) where patches hold values past min..top on purpose and both engines play them: a
+   *  Scale's gain, a Select's step values (factory patches use 5.7 and -8.6). Editor-only */
+  limits?: [number, number];
   step?: number;
   unit?: string;
   /** names for integer-valued choice params (waveform etc.) */
@@ -102,6 +108,66 @@ export function fromUnit(pd: ParamDef, u: number): number {
 
 /** the most a parameter takes in the browser: its browser-only stretch (browserMax), its stretch (top) or its max */
 export const topOf = (pd: ParamDef): number => pd.browserMax ?? pd.top ?? pd.max;
+
+/** a parameter's value as the engines and the FM-1 may take it: within min..topOf (or its `limits`), a non-finite one (or
+ *  no number) its default. Past the top, a `safeDefault` parameter (the Output's level) takes its default, not its top: a
+ *  patch whose level was garbage must not open at full volume */
+export function safeValue(pd: ParamDef, v: unknown): number {
+  const x = typeof v === 'string' && v.trim() ? Number(v) : v;
+  if (typeof x !== 'number' || !Number.isFinite(x)) return pd.default;
+  const [lo, hi] = pd.limits ?? [pd.min, topOf(pd)];
+  if (x > hi) return pd.safeDefault ? pd.default : hi;
+  return x < lo ? lo : x;
+}
+
+/** a short value for the status line: 13483, 0.15, 1.04 */
+const shortNum = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : String(v));
+
+/** every parameter of `p` (both morph sides) put within its range (safeValue); a line per value changed ("Output level was
+ *  out of range (13483); set to 0.15"). Unknown module types are left alone (validatePatch rejects them) */
+export function clampPatch(p: Pick<Patch, 'modules'>, defs: Record<string, ModuleDef>): string[] {
+  const out: string[] = [];
+  for (const m of p.modules) {
+    const def = defs[m?.type];
+    if (!def || !m.params) continue;
+    for (const side of [m.params, m.paramsB]) {
+      if (!side) continue;
+      for (const pd of def.params) {
+        if (!(pd.name in side)) continue;
+        const was: unknown = side[pd.name], now = safeValue(pd, was);
+        if (Object.is(was, now)) continue;
+        side[pd.name] = now;
+        const line = `${m.name || def.label} ${pd.name} was out of range (${shortNum(was)}); set to ${shortNum(now)}`;
+        if (pd.safeDefault) out.unshift(line);   // (the level first: the status line names it)
+        else out.push(line);
+      }
+    }
+  }
+  return out;
+}
+
+/** `p` when every parameter is within its range, else a copy with each put back (clampPatch): `p` itself never changes */
+export function withinRange(p: Patch, defs: Record<string, ModuleDef>): Patch {
+  const off = p.modules.some((m) => [m.params, m.paramsB].some((side) => side && (defs[m.type]?.params ?? []).some((pd) => pd.name in side && !Object.is(safeValue(pd, side[pd.name]), side[pd.name]))));
+  if (!off) return p;
+  const copy = structuredClone(p);
+  clampPatch(copy, defs);
+  return copy;
+}
+
+/** the lines clampPatch gave a patch as validatePatch read it, until loadClamps takes them */
+const clampedOnLoad = new WeakMap<object, string[]>();
+
+/** what validatePatch had to put within range in `p` (taken: a second call gives none) */
+export function loadClamps(p: Patch): string[] {
+  const got = clampedOnLoad.get(p) ?? [];
+  clampedOnLoad.delete(p);
+  return got;
+}
+
+/** the status line for clampPatch's lines: the first, and how many more */
+export const clampLine = (lines: readonly string[]): string =>
+  lines.length > 1 ? `${lines[0]}, and ${lines.length - 1} more value${lines.length > 2 ? 's' : ''} out of range were reset` : lines[0] ?? '';
 
 /** a parameter's base value moved by `mod` of its range (mean of a parameter input x attenuverter), clamped to the range; a
  * base past max (a stretch, browserMax or top) is clamped to the stretch instead, so modulation does not pull it back to max */
@@ -1039,6 +1105,8 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   if (v && typeof v === 'object' && [v.zoom, v.x, v.y].every((n) => typeof n === 'number' && Number.isFinite(n)) && (v.zoom as number) > 0)
     p.view = { zoom: v.zoom as number, x: v.x as number, y: v.y as number };
   else delete p.view;
+  const clamped = clampPatch(p as Patch, defs);   // (no value outside its range is ever heard or sent)
+  if (clamped.length) clampedOnLoad.set(p, clamped);
   return p as Patch;
 }
 

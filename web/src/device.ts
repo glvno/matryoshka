@@ -3,7 +3,7 @@ import { bufferAllocation, type BufferAllocation } from './signal-buffers';
 import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pattern-origin';
 // The FM-1 as a Web MIDI SysEx peer: patch upload, store, live parameters (wire format: protocol.ts).
 import { DEFS } from './modules';
-import type { Patch, Range } from './patch';
+import { safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
 import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, VERSION, type BudgetStore, type LinkStore } from './patchbin';
 import { FNV0, fnv, PAYLOAD_MAX, storePlan, withLinks } from './pattern-store';
@@ -1069,9 +1069,9 @@ export class DeviceLink {
     if (!this.connected) return;
     const mi = deviceIndex(patch, moduleId);
     if (mi < 0) return;
-    const pi = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params.findIndex((p) => p.name === name);
+    const pds = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params, pi = pds.findIndex((p) => p.name === name);
     if (pi < 0) return;
-    this.paramQueue.set(`${mi}.${pi}`, [mi, pi, toQ16(value)]);
+    this.paramQueue.set(`${mi}.${pi}`, [mi, pi, toQ16(safeValue(pds[pi], value))]);
     if (!this.paramTimer)
       this.paramTimer = window.setTimeout(() => {
         this.paramTimer = 0;
@@ -1568,7 +1568,7 @@ export class DeviceLink {
       const mi = deviceIndex(patch, id), m = patch.modules.find((x) => x.id === id);
       const pi = m ? DEFS[m.type].params.findIndex((p) => p.name === row) : -1;
       if (mi < 0 || pi < 0) return false;
-      frames.push(paramFrame(mi, pi, toQ16(v)));
+      frames.push(paramFrame(mi, pi, toQ16(safeValue(DEFS[m!.type].params[pi], v))));
     }
     for (const [id, on] of switches) {
       const mi = deviceIndex(patch, id);

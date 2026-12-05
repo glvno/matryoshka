@@ -95,7 +95,7 @@ import { DeckControls } from './deck';
 import { releaseFocusAfterPointer } from './focus';
 import { DEFS, METERS } from './modules';
 import { voiceBytes, voiceHex } from './dx7-voice';
-import { addModule, newPatch, NOTE_NAMES, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
+import { addModule, clampLine, clampPatch, loadClamps, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
 import { diffCount, diffLines, diffPatches } from './diff';
 import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
@@ -756,6 +756,10 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
     // a poly group's setting is the Voice allocator's parameter (the allocator's Part has its id: patchbin.ts rowParam)
     const name = m && (e.param & POLY_ROW ? POLY_ROW_PARAMS[e.param & 0x7f] : DEFS[m.type].params[e.param]?.name);
     if (!m || !name) return;
+    // a value outside the row's range is no knob of this patch (an FM-1 or emulator holding another patch, its row of the
+    // same index): dropped, not clamped, so it cannot set a level to the top either
+    const pd = e.param & POLY_ROW ? undefined : DEFS[m.type].params[e.param];
+    if (pd && safeValue(pd, e.value) !== e.value) return;
     mark(true);                              // (not sent back: the FM-1 already has it)
     try { editor.setParam(m.id, name, e.param & POLY_ROW ? Math.round(e.value) : e.value); } finally { mark(false); }
     return;
@@ -1519,6 +1523,7 @@ showBudget();
 // the morph picker's B side offers the other candidates of the patch (D-970)
 snapshotCandidates = () => editor.snaps.list.filter((s) => s.letter !== editor.snaps.current).map((s) => ({ name: `Candidate ${s.letter}`, patch: { ...JSON.parse(s.patch) as Patch, name: `Candidate ${s.letter}` } }));
 host.setPatch(editor.patch);
+if (editor.patch === firstPatch) { const fixed = loadClamps(firstPatch); if (fixed.length) status.textContent = clampLine(fixed); }   // (values put back in range as it loaded)
 const tutorial = new Tutorial({
   editor,
   audioOn: () => host.running && !host.muted,
@@ -3012,6 +3017,7 @@ const commands = (): Command[] => {
  * offers Undo (#148).
  */
 const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean; quiet?: boolean; palette?: boolean; fresh?: boolean } = {}): void => {
+  const fixed = [...loadClamps(p), ...clampPatch(p, DEFS)];   // (values outside their range, put back as it opens: said once below)
   const prev = structuredClone(editor.patch);
   const prevFrom = openedFrom;
   const prevSet = editor.snaps.id;
@@ -3038,6 +3044,7 @@ const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean;
   else if (how === 'added' && editor.snaps.id === prevSet) status.textContent = `"${editor.patch.name}" joins this patch's candidates as ${editor.snaps.current}`;
   else if (how !== 'fresh') status.textContent = `"${editor.patch.name}" opens with its ${n} candidates: you hear ${editor.snaps.current}`;
   if (how !== 'fresh') { audition.restart(); tutorial.flipped(); }
+  if (fixed.length) status.textContent = clampLine(fixed);
   // a Voicing feeding plain modules: offered, never changed on its own (D-1270); the not-saved Undo below wins the one toast
   const voices = o.quiet || o.palette ? null : editor.voicesOffer();
   if (voices && (editor.snaps.id === prevSet || !(chained || losing))) showAction(voices.text, 'Make polyphonic', voices.run, 20000);
