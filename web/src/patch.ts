@@ -882,11 +882,20 @@ export function addModule(p: Patch, def: ModuleDef, x: number, y: number): Modul
   return m;
 }
 
+/** whether module `id` may leave the patch: every module but its last Output, which a patch always keeps (#1699): without
+ *  it the patch makes no sound. A second Output may go */
+export function removable(p: Patch, id: number): boolean {
+  const m = p.modules.find((x) => x.id === id);
+  return m?.type !== 'output' || p.modules.some((x) => x.type === 'output' && x.id !== id);
+}
+
 /** Take module `id` out of the patch with every reference to it (#1663): its cables, the sidebar sliders it feeds, its
  *  MIDI learn bindings, the P-locks on its rows (pattern 1's and patterns 2..'s), Main's Toggle targets and Page-list
  *  entries naming it (dropPanelRefs). A module added later takes the next free id, so nothing left behind can land on it
- *  (the FM-1's drawer rebuild drops an effect's maps, toggles and pages the same way, drawer.c drw_remap) */
-export function removeModule(p: Patch, id: number): void {
+ *  (the FM-1's drawer rebuild drops an effect's maps, toggles and pages the same way, drawer.c drw_remap). The patch's
+ *  last Output is refused (removable): false, and nothing changes; every path that deletes a card comes through here */
+export function removeModule(p: Patch, id: number): boolean {
+  if (!removable(p, id)) return false;
   p.modules = p.modules.filter((m) => m.id !== id);
   p.cables = p.cables.filter((c) => c.from.module !== id && c.to.module !== id);
   for (const k of SIDE_KEYS) if (p[k]?.module === id) delete p[k];
@@ -896,6 +905,7 @@ export function removeModule(p: Patch, id: number): void {
   }
   dropLocks(p, (m) => m === id);
   dropPanelRefs(p, { module: id });
+  return true;
 }
 
 /** the P-locks on modules `gone` names taken out of every Steps module's patterns (pattern 1's and patterns 2..'s) */
