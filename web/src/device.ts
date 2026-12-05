@@ -9,6 +9,7 @@ import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, F
 import { FNV0, fnv, PAYLOAD_MAX, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
+import { isEmulatorPort } from './input';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
  * the Scope are not there, so the editor's order is not the device's); -1 when the device does not have it */
@@ -84,6 +85,22 @@ export const liveSync = {
    *  a sequence the FM-1 was playing goes on in the browser and the FM-1's steps do not run on, silent, on their own */
   sandboxRuns: (fm1Runs: boolean, editorPlays: boolean): boolean => fm1Runs || editorPlays,
 };
+/**
+ * An FM-1 event after which it may no longer hold the patch the editor sent it (main.ts onEditorPatch, #185): a slot it
+ * loaded or stored (SLOT_NOW: a palette switch, a boot, a SAVE, PRESET on firmware without LIVE), or a patch another
+ * program uploaded to it (`committed`: a second editor tab, the emulator checks, a tool). Not an INFO nobody here asked
+ * for: the first LIVE after Live starts or lapses (a tab in the background) brings one too. Until the editor sends its
+ * patch again, or takes the FM-1's as its own (a palette switch it follows, a hold-save of its own patch), what the FM-1
+ * reports by module index (PARAM_NOW, TRACK_NOW, LOCKS_NOW...) may name another patch's modules, so none of it is taken:
+ * on 2026-12-05 a Verona Drum 1's filter row set a Hera 6's Output level to 13483 by index (D-1371).
+ */
+export const losesEditorPatch = (e: DeviceEvent): boolean => e.kind === 'slot' || e.kind === 'committed';
+/** an FM-1 event that names a module by its device index (deviceIndex) is taken into the editor's patch only while the FM-1
+ *  holds that patch as the editor's indices have it: `held` (main.ts onEditorPatch: sent or taken as the FM-1's since the
+ *  last losesEditorPatch event) and no upload queued or under way (`busy`: the FM-1 holds the patch from before it, whose
+ *  indices can differ). Every other event is taken */
+export const takesIndexed = (e: DeviceEvent, busy: boolean, held: boolean): boolean =>
+  !(busy || !held) || !['track', 'voice', 'mute', 'locks', 'param', 'arms', 'focus', 'patternOp'].includes(e.kind);
 /** a MIDI Start or Continue (true), Stop (false), or neither (null): the FM-1's PLAY as it goes out (panel.c play_toggle) */
 export const transportOf = (data: ArrayLike<number> | null | undefined): boolean | null =>
   !data || data.length !== 1 ? null : data[0] === 0xfa || data[0] === 0xfb ? true : data[0] === 0xfc ? false : null;
@@ -161,10 +178,13 @@ export interface LinkCandidate { inp: MIDIInput; out: MIDIOutput; named: boolean
  * another device with the same test id 1209:0001, shows under that old name, and so does a device renamed in Audio MIDI
  * Setup. HELLO is a SysEx frame under the non-commercial id 7D, which other gear ignores. Left out: disconnected ports,
  * an update loader, and Apple's own ports (the IAC bus, network sessions: a DAW could record what goes there). With no
- * same-named pair, an FM-1-named input and output pair as before.
+ * same-named pair, an FM-1-named input and output pair as before. An emulator's port (`m1emu serve`, input.ts
+ * isEmulatorPort) is a pair only with `emulators`: the published editor links to one only when the user asks to choose
+ * (Choose FM-1…), never on its own, so an editor tab open beside the emulator checks never takes their emulated FM-1 for
+ * its own and follows a patch it never sent (D-1370, the incident of 2026-12-05).
  */
-export function linkCandidates(inputs: Iterable<MIDIInput>, outputs: Iterable<MIDIOutput>): LinkCandidate[] {
-  const live = <T extends MIDIPort>(ps: Iterable<T>): T[] => [...ps].filter((p) => p.state !== 'disconnected' && !LOADER.test(p.name ?? ''));
+export function linkCandidates(inputs: Iterable<MIDIInput>, outputs: Iterable<MIDIOutput>, emulators = false): LinkCandidate[] {
+  const live = <T extends MIDIPort>(ps: Iterable<T>): T[] => [...ps].filter((p) => p.state !== 'disconnected' && !LOADER.test(p.name ?? '') && (emulators || !isEmulatorPort(p)));
   const ins = live(inputs), outs = live(outputs);
   const pairs: LinkCandidate[] = [];
   for (const inp of ins) {
@@ -179,15 +199,20 @@ export function linkCandidates(inputs: Iterable<MIDIInput>, outputs: Iterable<MI
   }
   return [...pairs.filter((p) => p.named), ...pairs.filter((p) => !p.named)];
 }
+/** emulator ports join Connect FM-1's pairs: on the development server (the emulator checks' pages link to theirs), or
+ *  when the user asked to choose */
+export const emulatorsLinkable = (ask: boolean): boolean => ask || import.meta.env.DEV;
 
 /** Connect FM-1's message when no port answered HELLO (`tried`: some pair was asked), with the ports it saw, so the user
- *  can tell what the computer calls the FM-1 */
-export function notFound(inputs: Iterable<MIDIPort>, outputs: Iterable<MIDIPort>, tried: boolean): string {
-  const names = [...new Set([...inputs, ...outputs].filter((p) => p.state !== 'disconnected').map((p) => p.name || '(no name)'))];
+ *  can tell what the computer calls the FM-1; an emulator's port left out says how to link to it */
+export function notFound(inputs: Iterable<MIDIPort>, outputs: Iterable<MIDIPort>, tried: boolean, emulators = true): string {
+  const ports = [...inputs, ...outputs].filter((p) => p.state !== 'disconnected');
+  const names = [...new Set(ports.map((p) => p.name || '(no name)'))];
   const seen = names.length ? `MIDI ports: ${names.join(', ')}` : 'the browser sees no MIDI ports';
-  return tried
+  const emu = !emulators && ports.some((p) => isEmulatorPort(p)) ? '. An emulator links only from Choose FM-1…' : '';
+  return (tried
     ? `No FM-1 answered as Matryoshka (${seen}). Is it running the Matryoshka firmware? Just after an install, wait until it shows its pages, then connect again`
-    : `FM-1 not found (${seen}). Is it connected by USB and switched on?`;
+    : `FM-1 not found (${seen}). Is it connected by USB and switched on?`) + emu;
 }
 
 /** Connect FM-1's message when every FM-1 that answered is set to ignore the editor (GLO > SYSTEM > EDITOR at IGNORE,
@@ -238,6 +263,9 @@ export type DeviceEvent =
   | { kind: 'presetStored'; structure: string; name: string }
   /** an INFO nobody asked for: MENU > MIDI OUT changed under Live (feature bit 8; `info` has it) */
   | { kind: 'info' }
+  /** an upload's COMMIT this link did not send was taken (the FM-1 answers every program on its port: a second editor
+   *  tab, the emulator checks, a tool sent it a patch), so it plays a patch the editor never sent */
+  | { kind: 'committed' }
   /** GLO > PANEL > TEMPO, the global tempo and TIME SIG as the FM-1 has them (TEMPO_NOW, D-907, #1011): after HELLO, and
    *  when they change there; bpm 0: not known yet; meter (a METERS index) only from firmware that has it */
   | { kind: 'tempo'; global: boolean; bpm: number; meter?: number }
@@ -326,6 +354,8 @@ export class DeviceLink {
   private out: MIDIOutput | null = null;
   private inp: MIDIInput | null = null;
   private waiter: { match: (p: ReturnType<typeof parse>) => boolean; done: (p: NonNullable<ReturnType<typeof parse>>) => void } | null = null;
+  /** when this link last sent an upload's COMMIT (performance.now()): an answer to it is not another program's */
+  private ownCommit = 0;
   private chain: Promise<unknown> = Promise.resolve();
   private paramQueue = new Map<string, [number, number, number]>();
   private paramTimer = 0;
@@ -408,7 +438,8 @@ export class DeviceLink {
     };
     const inputs = [...access.inputs.values()], outputs = [...access.outputs.values()];
     // the ports named like an FM-1 first; then, as macOS may show it under another name (#187), every other in / out pair
-    const pairs = linkCandidates(inputs, outputs);
+    const emulators = emulatorsLinkable(!!o.ask);
+    const pairs = linkCandidates(inputs, outputs, emulators);
     const found: { c: LinkCandidate; info: Info }[] = [];
     const ids: Fm1Id[] = [];
     let ignored = 0;   // FM-1s set to ignore the editor (#702): skipped, and said
@@ -427,7 +458,7 @@ export class DeviceLink {
         }
         this.detach();
       }
-      if (!found.length) throw new Error(ignored ? ignoredFound(ignored) : notFound(inputs, outputs, pairs.length > 0));
+      if (!found.length) throw new Error(ignored ? ignoredFound(ignored) : notFound(inputs, outputs, pairs.length > 0, emulators));
       if (found.length > 1)
         for (const [i, f] of found.entries()) {
           this.attach(f.c.inp, f.c.out);
@@ -600,6 +631,9 @@ export class DeviceLink {
         this.info = info;
         this.onEvent({ kind: 'info' });
       }
+      // (an answer to this link's own COMMIT arrives within its tries: a second answer to a resent one is not another's)
+      if (p?.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0 && performance.now() - this.ownCommit > ACK_TIMEOUT * (TRIES + 1))
+        this.onEvent({ kind: 'committed' });
     };
   }
 
@@ -703,6 +737,7 @@ export class DeviceLink {
       const checked = sent?.bin ?? encodePatch(submitted, false, 0, this.bufferAllocation, store);
       if (bytes && !sameBinary(bytes, checked)) throw new Error('Patch changed before upload: send it again');
       await this.sendChunks(checked);
+      this.ownCommit = performance.now();
       await this.ackFor(commitFrame(checked), CMD.commit);
       return { bin: checked, inline: sent?.inline ?? [] };
     };
