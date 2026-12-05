@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "version": "1.36.1",
+  "kind": "web-only release (D-1160), cut from release/1.36.1 off v1.36.0 (D-1751, as D-1199); an unqualified hotfix",
+  "firmware_product": "FM-1_7013600",
+  "source_commit": "6ad08f125fff9df3cbf73253c1ecfb008fb5efde",
+  "source_branch": "release/1.36.1",
+  "source_tree": "1a803a45fb57ca1856cb56cb5926517d39c99212",
+  "tag_branch": "release/1.36.1: v1.36.0 + the freeze (PR #1664: PR #1661 cherry-picked, version, CHANGELOG 1.36.1, D-1751) + PR #1669 (#1665, #1666 cherry-picked; the frozen commit) + this record and its coverage (D-1751, D-1163)",
+  "status": "unqualified hotfix (owner 2026-12-05): CI only",
+  "release_approval": {
+    "status": "owner 2026-12-05: \"this output level fix is priority 1 and we need to release an attempted hotfix NOW without waiting for qualification\"; earlier the same day: \"ship it now\" and \"i want this fix out as fast as possible, save as much time as you can on qualification\" (D-1751)",
+    "scope": "Publication of v1.36.1 on 6ad08f12 + this record and its coverage, with v1.36.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1751 (freeze PR #1664, PR #1669 = 6ad08f12)",
+  "qualification": "none beyond CI, by the owner's override of 2026-12-05: \"this output level fix is priority 1 and we need to release an attempted hotfix NOW without waiting for qualification\". Done: the web release-candidate run on F and its coverage record, and pipeline_reuse's byte checks (the package rebuilt byte for byte, firmware/ and web/public/firmware/ = v1.36.0's). Not done: emu:boot, emu:smoke, emu:scenarios, any rig run.",
+  "contents": [
+    "a Live preset pick that adds DUCK keeps the name \"Duck\" in the FX panel (not \"Compressor\"), and Save after a drawer rebuild updates the patch instead of making a new one (D-1239, D-1699) (PR #1661)",
+    "every parameter kept within its range on load, from the FM-1, in the preview and in the binary; an Output level past its top goes back to its default 0.15 (the owner's Hera 6 at Output level 13483) (PR #1665)",
+    "the editor takes what the FM-1 reports by module index only while it plays the editor's patch, and the published editor no longer links to the emulator on its own (D-1370, D-1371, proposed) (PR #1666)",
+    "freeze: version 1.36.1, CHANGELOG 1.36.1, D-1751 (PR #1664), into release/1.36.1; no What's new card (HIGHLIGHTS is keyed by major.minor)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.36.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610603,
+      "sha256": "8725d67fd8950c41bae17cb590bee3653051bb704e6b2547d6049149d17d0789"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.36.0 tag's; firmware/ equals v1.36.0's but for the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ only CI's ci_checks.json",
+    "rebuild": "D-144: release run 47556004617 (package mode, version 1.36.0) on the probe 8e9e0c75 (F with the -DEV default at v1.36.0's) built 8725d67fd8950c41bae17cb590bee3653051bb704e6b2547d6049149d17d0789 byte for byte; matryoshka-1.36.0-app.bin = 1.36.0's; bridge = 1.36.0's"
+  },
+  "factory_content": "unchanged from v1.36.0 (version 30, set c8ed42, layout 6, header format 73): byte-identical",
+  "ci_runs": {
+    "release_probe": 47556004617,
+    "web_rc": 47556008629,
+    "freeze_pr": 1664,
+    "head_pr": 1669
+  },
+  "full_web": {
+    "rc_run": 47556008629,
+    "result": "web release-candidate run 47556008629 exited 0 on 6ad08f12",
+    "coverage_record": "release/coverage/v1.36.1: current, measured on 6ad08f12 (D-147); coverage record: current, measured 6ad08f12, fingerprint matches the frozen commit"
+  },
+  "local_vitest": "skipped (unqualified hotfix, owner 2026-12-05: CI only; the web RC run above runs the suite)",
+  "old_format": "against v1.36.0: exit 1: older format ok: 797 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 355 differ, 437 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 791 raised to format 75 render the same; 0 over a slot skipped; the only DIFFERS lines are the five sampler-* fixtures with a MIDI mapping section, which v1.36.0 run on itself reports identically (build/release-1.36.1/qual/oldfmt-baseline-v1.36.0-on-itself.log): not from this release, issue #1667",
+  "emulator": "no release emulator run (unqualified hotfix, owner 2026-12-05). On PR #1666's own branch (main, before the cherry-pick), its author ran the 1.36.0 emu-midi build with the editor: \"connect, drumKeys, longPreset, duckPick, abFlip, paletteEditor 96/97 (openFromFm1 skipped: palette full after paletteEditor), then openFromFm1 alone 18/18\" (PR #1666's comment)",
+  "rig_scenarios": {
+    "result": "not run (unqualified hotfix, owner 2026-12-05)"
+  },
+  "owner_checks": {
+    "status": "none (owner 2026-12-05: unqualified hotfix)"
+  }
+}
