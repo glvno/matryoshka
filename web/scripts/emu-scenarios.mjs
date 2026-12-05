@@ -4770,7 +4770,9 @@ async function main() {
         await emu.snap('drawer-pick');
         const p0 = await emu.notePeak();
         await loudCheck('drawer pick: a key after it plays through the rebuilt drawer', p0, p0 > 0, `peak ${p0}`);
-        // a live edit by the rebuilt patch's module index: the variant's effect's first row from the editor
+        // a live edit by the rebuilt patch's module index: the variant's effect's first row from the editor, to a value
+        // within its range (the editor keeps every value in range since 1.36.1, #1665: a lower one past its min, such as
+        // the Drive's drive at 1, its min, halved, is put back to the value it holds, which is no edit and sends nothing)
         await page.evaluate(() => window.__sent.splice(0));
         const edited = await page.evaluate(() => {
           const p = JSON.parse(window.__m1test.patchJson());
@@ -4778,14 +4780,15 @@ async function main() {
           const fx = p.assemblies.find((a) => a.chain && a.params?.length);   // (the rebuilt drawer's effect: it keeps its assembly id, D-1698)
           const row = fx?.params[0];
           if (!hera || !row) return null;
-          const m = p.modules.find((x) => x.id === row.module);
-          const v = m.params[row.param] ?? 0;
-          window.__m1test.param(row.module, row.param, v === 0 ? 0.25 : v * 0.5);
-          return { effect: fx.label, module: row.module, param: row.param };
+          const now = () => JSON.parse(window.__m1test.patchJson()).modules.find((x) => x.id === row.module).params[row.param] ?? 0;
+          const from = now();
+          window.__m1test.param(row.module, row.param, from === 0 ? 0.25 : from * 0.5);
+          if (now() === from) window.__m1test.param(row.module, row.param, from * 1.5);   // (half was past its min)
+          return { effect: fx.label, module: row.module, param: row.param, from, to: now() };
         });
         await emu.elapse(400);
         const s2 = await T(), sent2 = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
-        await check('drawer pick: a live edit of the new effect after it goes as PARAM, no upload', !!edited && sent2.includes(0x20) && !sent2.includes(0x10) && s2.uploads === start.uploads && !s2.uploadPending,
+        await check('drawer pick: a live edit of the new effect after it goes as PARAM, no upload', !!edited && edited.to !== edited.from && sent2.includes(0x20) && !sent2.includes(0x10) && s2.uploads === start.uploads && !s2.uploadPending,
           `${JSON.stringify(edited)}; sent ${[...new Set(sent2)].map((c) => c.toString(16)).join(' ')}; uploads ${s2.uploads - start.uploads}`);
       } finally {
         await drop();
