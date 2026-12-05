@@ -148,7 +148,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 
 import { DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
-import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef, type Patch } from './patch';
+import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
 import { countBytes, hasTiming, noteWords, patternWords, TRACK_NOTES_1_26, wordCount } from './track';
 import { payloadHash } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
@@ -1256,7 +1256,10 @@ export const drumMaps = (p: Patch): number[] => p.modules.flatMap((m, i) => (m.t
  * SLIM: tests, golden kits; layout). `store`: the pattern store of the FM-1 it goes to (LinkStore; the budget assumes it
  * holds every link's pattern, so a store that does not can make the binary bigger than the budget said: refused too;
  * `every` and `spill` count as they write, with stand-in ids: a binary's length, never one to send) */
-export function encodePatch(source: Patch, anyway = false, force = 0, allocation: BufferAllocation = 0, store: LinkStore = 'assume'): Uint8Array {
+export function encodePatch(given: Patch, anyway = false, force = 0, allocation: BufferAllocation = 0, store: LinkStore = 'assume'): Uint8Array {
+  // the last line of defence: no value of the patch outside its range reaches the FM-1 (the helpers the device form adds
+  // keep theirs: a Scale's gain or a Select's value past the range there is how the FM-1 plays the patch)
+  const source = withinRange(given, DEFS);
   const routingError = keyRouteError(source);
   if (routingError) throw new Error(routingError);
   const budget = deviceBudget(source, allocation, store === 'every' || store === 'spill' ? store : 'assume');

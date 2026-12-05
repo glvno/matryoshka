@@ -121,6 +121,10 @@ const param = (name: string, min: number, max: number, def: number, extra: Parti
   ...extra,
 });
 
+/** the clamp's bounds of a control value patches set past ±4 on purpose (factory patches: an offset of -15, a gain of 15.6;
+ *  ParamDef.limits) */
+const CV_LIMITS: [number, number] = [-16, 16];
+
 /** where a filter's cutoff rests with a steady cv: cvamt octaves per unit (the editor clamps it to the range) */
 const cutoffRest = (p: Record<string, number>, cv: number): number => (p.cutoff ?? 1000) * Math.pow(2, cv * (p.cvamt ?? 1));
 
@@ -797,7 +801,7 @@ const lfo: ModuleImpl<LfoState> = {
     outputs: [control('out')],
     params: [
       param('wave', 0, 4, 0, { step: 1, choices: LFO_WAVES, top: LFO_RANDOM, grew: { since: 49, from: 4 } }),
-      param('rate', 0.02, 40, 4, { unit: 'Hz', step: 0.01, log: true, altText: { when: 'range', text: lfoRateText } }),
+      param('rate', 0.02, 40, 4, { unit: 'Hz', step: 0.01, log: true, altText: { when: 'range', text: lfoRateText }, limits: [0.02, 100] }),   // (limits: a community kit's LFO runs at 100 Hz)
       param('depth', 0, 1, 1, { step: 0.01 }),
       param('sync', 0, 1, 0, { step: 1, choices: ['free', 'tempo'], toggle: true }),
       param('div', 0, DELAY_DIVS.length - 1, 6, { step: 1, choices: DELAY_DIVS.map((d) => d.name) }),
@@ -911,7 +915,7 @@ const noise: ModuleImpl<{ seed: number; y: number }> = {
 };
 
 const constant: ModuleImpl<null> = {
-  def: { type: 'const', label: 'Offset', inputs: [], outputs: [control('out')], params: [param('value', -4, 4, 0, { step: 0.01 })] },
+  def: { type: 'const', label: 'Offset', inputs: [], outputs: [control('out')], params: [param('value', -4, 4, 0, { step: 0.01, limits: CV_LIMITS })] },
   init: () => null,
   process(c) {
     c.out.out.fill(c.p.value ?? 0, 0, c.n);
@@ -934,7 +938,7 @@ const scale: ModuleImpl<null> = {
     label: 'Attenuverter',
     inputs: [control('in')],
     outputs: [control('out')],
-    params: [param('gain', -4, 4, 1, { step: 0.01 }), param('offset', -4, 4, 0, { step: 0.01 })],
+    params: [param('gain', -4, 4, 1, { step: 0.01, limits: CV_LIMITS }), param('offset', -4, 4, 0, { step: 0.01, limits: CV_LIMITS })],
   },
   init: () => null,
   process(c) {
@@ -1727,7 +1731,7 @@ const math: ModuleImpl<null> = {
     label: 'Math',
     inputs: [control('a'), control('b')],
     outputs: [control('add'), control('sub'), control('mul'), control('min'), control('max'), control('abs'), gate('cmp'), audio('xor')],
-    params: [param('ka', -4, 4, 1, { step: 0.01 }), param('kb', -4, 4, 1, { step: 0.01 }), param('off', -4, 4, 0, { step: 0.01 })],
+    params: [param('ka', -4, 4, 1, { step: 0.01, limits: CV_LIMITS }), param('kb', -4, 4, 1, { step: 0.01, limits: CV_LIMITS }), param('off', -4, 4, 0, { step: 0.01, limits: CV_LIMITS })],
   },
   init: () => null,
   process(c) {
@@ -2691,7 +2695,7 @@ const output: ModuleImpl<null> = {
     label: 'Output',
     inputs: [{ ...audio('l'), label: 'l (mono)' }, audio('r')],
     outputs: [],
-    params: [param('level', 0, 1, 0.15, { step: 0.01 })], // low by default: a new patch's first, unshaped note should not be loud
+    params: [param('level', 0, 1, 0.15, { step: 0.01, safeDefault: true })], // low by default: a new patch's first, unshaped note should not be loud; a garbage level loads as this, never full volume
   },
   init: () => null,
   process() {
@@ -4741,7 +4745,7 @@ const select: ModuleImpl<SelectState> = {
       param('pos', 1, SELECT_N, 1, { step: 1, input: 'pos', rest: (p, cv) => selectPos(p.pos ?? 1, p.count ?? SELECT_N, cv) }),
       param('count', 2, SELECT_N, SELECT_N, { step: 1 }),
       param('fade', 0, 100, 0, { step: 0.1, unit: 'ms' }),
-      ...Array.from({ length: SELECT_N }, (_, k) => param(`v${k + 1}`, -4, 4, 0, { step: 0.001 })),
+      ...Array.from({ length: SELECT_N }, (_, k) => param(`v${k + 1}`, -4, 4, 0, { step: 0.001, limits: CV_LIMITS })),
     ],
   },
   init: () => ({ w: Array(SELECT_N).fill(0), k: -1, fading: false }),
