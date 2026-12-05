@@ -1,0 +1,19 @@
+{
+ "time": "Sat Dec  5 00:45:37 2026",
+ "phase": "delete",
+ "checks": [
+  {
+   "id": "s4",
+   "name": "SMP_DEL 1 and 2: SMP_INFO not whole, no sample-piece slot left",
+   "ok": true,
+   "detail": "acks [None, None], info [{'num': 1, 'whole': False, 'count': 0, 'root': 0, 'flags': 0, 'name': '', 'slots': []}, {'num': 2, 'whole': False, 'count': 0, 'root': 0, 'flags': 0, 'name': '', 'slots': []}], sample-piece slots 0"
+  },
+  {
+   "id": "s4",
+   "name": "C4 on smpF0 after the delete: silent (<= -90 dBFS)",
+   "ok": true,
+   "detail": "-120.0 dBFS, master_q12 187"
+  }
+ ],
+ "all_pass": true
+}

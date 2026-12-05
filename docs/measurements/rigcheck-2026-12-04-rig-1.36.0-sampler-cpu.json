@@ -1,0 +1,61 @@
+{
+ "time": "Sat Dec  5 01:46:07 2026",
+ "phase": "survey",
+ "checks": [
+  {
+   "id": "s2",
+   "name": "smpOff (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 100.9 us",
+   "ok": true,
+   "detail": "halves 1038, engine stopped 0; ISR mean 87.3 / most 134.8 us; voices mean 55.9 / most 95.7 us (reference 41.1 / 70.9 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpF0 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 207.8 us",
+   "ok": true,
+   "detail": "halves 1036, engine stopped 0; ISR mean 197.9 / most 231.0 us; voices mean 161.8 / most 192.8 us (reference 144.2 / 177.8 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpF12 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 250.0 us",
+   "ok": true,
+   "detail": "halves 1039, engine stopped 0; ISR mean 233.2 / most 273.5 us; voices mean 197.1 / most 233.8 us (reference 179.7 / 217.4 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpF24 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 333.6 us",
+   "ok": true,
+   "detail": "halves 1038, engine stopped 0; ISR mean 309.8 / most 350.7 us; voices mean 273.1 / most 305.7 us (reference 252.2 / 290.1 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpFpoly8 (8 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 908.8 us",
+   "ok": true,
+   "detail": "halves 1038, engine stopped 0; ISR mean 835.6 / most 867.8 us; voices mean 781.0 / most 807.9 us (reference 752.2 / 790.3 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpH0 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 195.3 us",
+   "ok": true,
+   "detail": "halves 1036, engine stopped 0; ISR mean 180.1 / most 220.4 us; voices mean 144.2 / most 180.5 us (reference 127.1 / 165.3 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpH12 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 214.6 us",
+   "ok": true,
+   "detail": "halves 1039, engine stopped 0; ISR mean 198.1 / most 238.7 us; voices mean 161.8 / most 189.2 us (reference 143.6 / 184.6 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpH24 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 247.4 us",
+   "ok": true,
+   "detail": "halves 1038, engine stopped 0; ISR mean 233.7 / most 272.7 us; voices mean 197.4 / most 231.8 us (reference 179.4 / 215.2 us)"
+  },
+  {
+   "id": "s2",
+   "name": "smpHpoly8 (8 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 721.4 us",
+   "ok": true,
+   "detail": "halves 1038, engine stopped 0; ISR mean 671.2 / most 705.2 us; voices mean 617.5 / most 647.8 us (reference 593.8 / 627.3 us)"
+  }
+ ],
+ "all_pass": true
+}

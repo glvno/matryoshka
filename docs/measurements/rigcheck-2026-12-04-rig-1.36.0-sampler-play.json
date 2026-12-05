@@ -1,0 +1,19 @@
+{
+ "time": "Sat Dec  5 00:45:25 2026",
+ "phase": "play",
+ "checks": [
+  {
+   "id": "s3",
+   "name": "smpF0: C4 held plays the stored full sample: level within 6 dB of -46.5 dBFS (the reference at master_q12 187), 220 Hz >= 2 x 440 Hz",
+   "ok": true,
+   "detail": "-46.5 dBFS, 220 Hz 0.00601, 440 Hz 0.00175, master_q12 187"
+  },
+  {
+   "id": "s3",
+   "name": "smpH0: C4 held plays the stored half sample: level within 6 dB of -46.5 dBFS (the reference at master_q12 187), 220 Hz >= 2 x 440 Hz",
+   "ok": true,
+   "detail": "-46.51 dBFS, 220 Hz 0.00600, 440 Hz 0.00175, master_q12 187"
+  }
+ ],
+ "all_pass": true
+}

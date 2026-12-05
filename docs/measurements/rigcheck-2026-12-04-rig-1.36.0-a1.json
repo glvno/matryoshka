@@ -1,0 +1,159 @@
+{
+ "time": "Sat Dec  5 00:03:28 2026",
+ "phase": "a1key",
+ "expect": {
+  "dir": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135",
+  "made": "2026-12-05T04:06:09.335Z",
+  "tree": "/Users/mg/projects/music/fm1/wt/rel136"
+ },
+ "checks": [
+  {
+   "id": "S0",
+   "name": "a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+   "ok": true,
+   "detail": "slot 48"
+  },
+  {
+   "id": "A1",
+   "name": "Hera 6, transport running, chord held, PRESET to ZZ C1F (a rebuild to one effect): the bar names it",
+   "ok": true,
+   "detail": "[['PRESET ZZ C1F'], ['PRESET ZZ C1F'], ['PRESET ZZ C1F']]"
+  },
+  {
+   "id": "A1",
+   "name": "the swap lands on the bar line: median distance <= 0.15 s (bar 1.752 s at 137 bpm)",
+   "ok": true,
+   "detail": "[0.009, 0.007, 0.006]"
+  },
+  {
+   "id": "A1",
+   "name": "no click: median click index at the swap <= max(1.5, the same-chain preset turn's 1.08)",
+   "ok": true,
+   "detail": "swap [0.82, 0.99, 0.9], reference [1.08, 1.33, 1.0]"
+  },
+  {
+   "id": "A1",
+   "name": "a key pressed after the swap plays (each take: C4 after the swap, its level > -70 dBFS and within 20 dB of the chord before the swap)",
+   "ok": true,
+   "detail": "[(-51.2, -120.0, -56.8, True), (-51.4, -120.0, -56.7, True), (-51.4, -120.0, -56.9, True)] (before / between the swap and the key / the key)"
+  }
+ ],
+ "cases": [],
+ "firmware": "1.36.0",
+ "scratch_seen": {
+  "slot_now": [
+   48
+  ]
+ },
+ "scratch": 48,
+ "audio": {
+  "master_q12": 187,
+  "tempo": [
+   0,
+   137,
+   2
+  ],
+  "bar_s": 1.7518248175182483,
+  "takes": [
+   {
+    "t_turn": 2.637,
+    "t_dip": 3.735,
+    "pre_db": -51.2,
+    "low_db": -120.0,
+    "post_db": -120.0,
+    "dip_db": 0.0,
+    "bar_off_s": 0.009,
+    "click": 0.82,
+    "onset_s": 0.629,
+    "bar": [
+     "PRESET ZZ C1F"
+    ],
+    "t_key": 5.554,
+    "between_db": -120.0,
+    "key_db": -56.8,
+    "key_after_swap": true
+   },
+   {
+    "t_turn": 2.639,
+    "t_dip": 3.735,
+    "pre_db": -51.4,
+    "low_db": -120.0,
+    "post_db": -120.0,
+    "dip_db": 0.0,
+    "bar_off_s": 0.007,
+    "click": 0.99,
+    "onset_s": 0.631,
+    "bar": [
+     "PRESET ZZ C1F"
+    ],
+    "t_key": 5.555,
+    "between_db": -120.0,
+    "key_db": -56.7,
+    "key_after_swap": true
+   },
+   {
+    "t_turn": 2.642,
+    "t_dip": 3.735,
+    "pre_db": -51.4,
+    "low_db": -120.0,
+    "post_db": -120.0,
+    "dip_db": 0.0,
+    "bar_off_s": 0.006,
+    "click": 0.9,
+    "onset_s": 0.636,
+    "bar": [
+     "PRESET ZZ C1F"
+    ],
+    "t_key": 5.554,
+    "between_db": -120.0,
+    "key_db": -56.9,
+    "key_after_swap": true
+   }
+  ],
+  "ref": [
+   {
+    "t_turn": 2.638,
+    "t_dip": 4.59,
+    "pre_db": -51.5,
+    "low_db": -59.2,
+    "post_db": -51.5,
+    "dip_db": 7.7,
+    "bar_off_s": 0.864,
+    "click": 0.96,
+    "onset_s": 0.63,
+    "click_at_turn": 1.08
+   },
+   {
+    "t_turn": 2.629,
+    "t_dip": 4.115,
+    "pre_db": -51.4,
+    "low_db": -58.0,
+    "post_db": -51.5,
+    "dip_db": 6.5,
+    "bar_off_s": 0.389,
+    "click": 0.95,
+    "onset_s": 0.626,
+    "click_at_turn": 1.33
+   },
+   {
+    "t_turn": 2.641,
+    "t_dip": 6.085,
+    "pre_db": -51.0,
+    "low_db": -60.1,
+    "post_db": -51.1,
+    "dip_db": 9.0,
+    "bar_off_s": 0.607,
+    "click": 1.18,
+    "onset_s": 0.633,
+    "click_at_turn": 1.0
+   }
+  ],
+  "put": [
+   0
+  ],
+  "bar_off": 0.007,
+  "click": 0.9,
+  "ref_click": 1.08
+ },
+ "all_pass": true
+}

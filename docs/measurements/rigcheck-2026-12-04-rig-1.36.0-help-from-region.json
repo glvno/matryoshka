@@ -1,0 +1,26 @@
+{
+ "time": "Sat Dec  5 01:03:45 2026",
+ "phase": "helpcmp",
+ "checks": [
+  {
+   "id": "h1",
+   "name": "sheet0: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help",
+   "ok": true,
+   "detail": "5 screens (5 on 1.35.0, 5 again), 160 texts, volatile left out [], differ []"
+  },
+  {
+   "id": "h1",
+   "name": "sheet1: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help",
+   "ok": true,
+   "detail": "12 screens (12 on 1.35.0, 12 again), 497 texts, volatile left out [], differ []"
+  },
+  {
+   "id": "h1",
+   "name": "guide: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help",
+   "ok": true,
+   "detail": "98 screens (98 on 1.35.0, 98 again), 1867 texts, volatile left out [], differ []"
+  }
+ ],
+ "cases": [],
+ "all_pass": true
+}

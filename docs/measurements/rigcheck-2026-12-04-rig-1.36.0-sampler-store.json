@@ -1,0 +1,31 @@
+{
+ "time": "Sat Dec  5 00:44:30 2026",
+ "phase": "store",
+ "checks": [
+  {
+   "id": "s1",
+   "name": "RIG FULL stored (SMP_PUT x3): SMP_INFO whole, named, half-rate flag False, 3 pieces in slots [45, 46, 47], each a sample piece",
+   "ok": true,
+   "detail": "acks [None, None, None], info {'num': 1, 'whole': True, 'count': 3, 'root': 60, 'flags': 3, 'name': 'RIG FULL', 'slots': [44, 45, 46]}, slot kinds [2, 2, 2]"
+  },
+  {
+   "id": "s1",
+   "name": "RIG HALF stored (SMP_PUT x2): SMP_INFO whole, named, half-rate flag True, 2 pieces in slots [43, 44], each a sample piece",
+   "ok": true,
+   "detail": "acks [None, None], info {'num': 2, 'whole': True, 'count': 2, 'root': 60, 'flags': 7, 'name': 'RIG HALF', 'slots': [42, 43]}, slot kinds [2, 2]"
+  },
+  {
+   "id": "s1",
+   "name": "RIG FULL: SMP_GET of every piece = the bytes sent (bytes 12..15 aside: the write's uid, one per sample, D-1609)",
+   "ok": true,
+   "detail": "pieces equal [True, True, True], uids ['01000000']"
+  },
+  {
+   "id": "s1",
+   "name": "RIG HALF: SMP_GET of every piece = the bytes sent (bytes 12..15 aside: the write's uid, one per sample, D-1609)",
+   "ok": true,
+   "detail": "pieces equal [True, True], uids ['02000000']"
+  }
+ ],
+ "all_pass": true
+}

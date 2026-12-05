@@ -1,0 +1,678 @@
+{
+ "time": "Sat Dec  5 00:04:46 2026",
+ "phase": "live",
+ "checks": [
+  {
+   "id": "S0",
+   "name": "a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+   "ok": true,
+   "detail": "slot 48"
+  },
+  {
+   "id": "live-c1-fewer",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 22 pages, 204 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2006 B, landed)"
+  },
+  {
+   "id": "live-c1-reorder",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 29 pages, 274 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2494 B, landed)"
+  },
+  {
+   "id": "live-c1-add",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 29 pages, 274 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2490 B, landed)"
+  },
+  {
+   "id": "live-d1-1-reorder",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ D1R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 29 pages, 274 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2562 B, landed)"
+  },
+  {
+   "id": "live-d1-1-add",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ D1A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 29 pages, 274 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2558 B, landed)"
+  },
+  {
+   "id": "live-c2-fewer",
+   "name": "Live pick (PRESET_LOAD) Expander S: ZZ C2F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 23 pages, 218 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (1667 B, landed)"
+  },
+  {
+   "id": "live-c2-reorder",
+   "name": "Live pick (PRESET_LOAD) Expander S: ZZ C2R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 31 pages, 298 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2237 B, landed)"
+  },
+  {
+   "id": "live-c2-add",
+   "name": "Live pick (PRESET_LOAD) Expander S: ZZ C2A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 31 pages, 298 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2235 B, landed)"
+  },
+  {
+   "id": "live-d1-2-reorder",
+   "name": "Live pick (PRESET_LOAD) Expander S: ZZ D2R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 31 pages, 298 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2309 B, landed)"
+  },
+  {
+   "id": "live-d1-2-add",
+   "name": "Live pick (PRESET_LOAD) Expander S: ZZ D2A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 31 pages, 298 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2307 B, landed)"
+  },
+  {
+   "id": "live-c3-fewer",
+   "name": "Live pick (PRESET_LOAD) Algo Four: ZZ C3F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 22 pages, 219 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (1626 B, landed)"
+  },
+  {
+   "id": "live-c3-reorder",
+   "name": "Live pick (PRESET_LOAD) Algo Four: ZZ C3R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 30 pages, 299 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2190 B, landed)"
+  },
+  {
+   "id": "live-c3-add",
+   "name": "Live pick (PRESET_LOAD) Algo Four: ZZ C3A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 30 pages, 299 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2194 B, landed)"
+  },
+  {
+   "id": "live-c4-fewer",
+   "name": "Live pick (PRESET_LOAD) Io 4: ZZ C4F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 25 pages, 238 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2419 B, landed)"
+  },
+  {
+   "id": "live-c4-reorder",
+   "name": "Live pick (PRESET_LOAD) Io 4: ZZ C4R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 32 pages, 308 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2874 B, landed)"
+  },
+  {
+   "id": "live-c4-add",
+   "name": "Live pick (PRESET_LOAD) Io 4: ZZ C4A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 32 pages, 308 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2872 B, landed)"
+  },
+  {
+   "id": "live-c5-fewer",
+   "name": "Live pick (PRESET_LOAD) Cassia 1: ZZ C5F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 42 pages, 438 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (3277 B, landed)"
+  },
+  {
+   "id": "live-c5-reorder",
+   "name": "Live pick (PRESET_LOAD) Cassia 1: ZZ C5R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 49 pages, 508 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (3732 B, landed)"
+  },
+  {
+   "id": "live-c5-add",
+   "name": "Live pick (PRESET_LOAD) Cassia 1: ZZ C5A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 49 pages, 508 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (3730 B, landed)"
+  },
+  {
+   "id": "live-c6-fewer",
+   "name": "Live pick (PRESET_LOAD) Monolith D: ZZ C6F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 22 pages, 208 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2260 B, landed)"
+  },
+  {
+   "id": "live-c6-reorder",
+   "name": "Live pick (PRESET_LOAD) Monolith D: ZZ C6R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 30 pages, 288 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2824 B, landed)"
+  },
+  {
+   "id": "live-c6-add",
+   "name": "Live pick (PRESET_LOAD) Monolith D: ZZ C6A",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 30 pages, 288 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (2828 B, landed)"
+  },
+  {
+   "id": "live-l-miss",
+   "name": "PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)",
+   "ok": true,
+   "detail": "ACK 8, store 0"
+  }
+ ],
+ "cases": [
+  {
+   "id": "live-c1-fewer",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c1-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c1-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 204,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c1-reorder",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1R",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c1-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c1-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 274,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c1-add",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1A",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c1-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c1-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 274,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-d1-1-reorder",
+   "group": "d",
+   "label": "Hera 6",
+   "name": "ZZ D1R",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-d1-1-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/d1-1-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 274,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-d1-1-add",
+   "group": "d",
+   "label": "Hera 6",
+   "name": "ZZ D1A",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-d1-1-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/d1-1-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 274,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c2-fewer",
+   "group": "c",
+   "label": "Expander S",
+   "name": "ZZ C2F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c2-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c2-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 218,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c2-reorder",
+   "group": "c",
+   "label": "Expander S",
+   "name": "ZZ C2R",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c2-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c2-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 298,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c2-add",
+   "group": "c",
+   "label": "Expander S",
+   "name": "ZZ C2A",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c2-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c2-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 298,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-d1-2-reorder",
+   "group": "d",
+   "label": "Expander S",
+   "name": "ZZ D2R",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-d1-2-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/d1-2-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 298,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-d1-2-add",
+   "group": "d",
+   "label": "Expander S",
+   "name": "ZZ D2A",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-d1-2-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/d1-2-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 298,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c3-fewer",
+   "group": "c",
+   "label": "Algo Four",
+   "name": "ZZ C3F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c3-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c3-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 219,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c3-reorder",
+   "group": "c",
+   "label": "Algo Four",
+   "name": "ZZ C3R",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c3-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c3-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 299,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c3-add",
+   "group": "c",
+   "label": "Algo Four",
+   "name": "ZZ C3A",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c3-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c3-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 299,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c4-fewer",
+   "group": "c",
+   "label": "Io 4",
+   "name": "ZZ C4F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c4-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c4-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 238,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c4-reorder",
+   "group": "c",
+   "label": "Io 4",
+   "name": "ZZ C4R",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c4-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c4-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 308,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c4-add",
+   "group": "c",
+   "label": "Io 4",
+   "name": "ZZ C4A",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c4-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c4-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 308,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c5-fewer",
+   "group": "c",
+   "label": "Cassia 1",
+   "name": "ZZ C5F",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c5-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c5-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 438,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c5-reorder",
+   "group": "c",
+   "label": "Cassia 1",
+   "name": "ZZ C5R",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c5-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c5-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 508,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c5-add",
+   "group": "c",
+   "label": "Cassia 1",
+   "name": "ZZ C5A",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c5-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c5-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 508,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c6-fewer",
+   "group": "c",
+   "label": "Monolith D",
+   "name": "ZZ C6F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c6-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c6-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 208,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c6-reorder",
+   "group": "c",
+   "label": "Monolith D",
+   "name": "ZZ C6R",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c6-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c6-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 288,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c6-add",
+   "group": "c",
+   "label": "Monolith D",
+   "name": "ZZ C6A",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-c6-add-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c6-add-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 288,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-l-miss",
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/bins/live-l-miss-fm1.bin",
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.0/qual/rig/expect135/c1-fewer-base.bin",
+   "load": 8
+  }
+ ],
+ "firmware": "1.36.0",
+ "scratch": 48,
+ "all_pass": true
+}

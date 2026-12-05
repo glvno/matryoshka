@@ -1,0 +1,15 @@
+{
+ "time": "Sat Dec  5 00:45:56 2026",
+ "phase": "reset",
+ "checks": [
+  {
+   "id": "f1",
+   "name": "FACTORY RESET over the device test mode: GLO > SYSTEM, K2 right on FACTORY RESET: TEST INPUT: REFUSED, never armed (ERASE ALL) nor run; the presets the same",
+   "ok": true,
+   "detail": "SYSTEM tab True, refused True, armed/run False, presets 2 -> 2 (equal True); texts seen ['TEST INPUT: REFUSED']"
+  }
+ ],
+ "cases": [],
+ "firmware": "1.36.0",
+ "all_pass": true
+}

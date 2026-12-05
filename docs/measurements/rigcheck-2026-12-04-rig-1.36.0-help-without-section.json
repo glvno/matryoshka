@@ -1,0 +1,26 @@
+{
+ "time": "Fri Dec  4 22:15:27 2026",
+ "phase": "helpcmp",
+ "checks": [
+  {
+   "id": "h0",
+   "name": "sheet0: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 4 help lines)",
+   "ok": true,
+   "detail": "1 screens; note shown; help lines shown []"
+  },
+  {
+   "id": "h0",
+   "name": "sheet1: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 6 help lines)",
+   "ok": true,
+   "detail": "1 screens; note shown; help lines shown []"
+  },
+  {
+   "id": "h0",
+   "name": "guide: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 74 help lines)",
+   "ok": true,
+   "detail": "1 screens; note shown; help lines shown []"
+  }
+ ],
+ "cases": [],
+ "all_pass": true
+}

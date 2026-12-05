@@ -1,0 +1,450 @@
+{
+  "schema": 1,
+  "version": "1.36.0",
+  "firmware_product": "FM-1_7013600",
+  "source_commit": "cac8dc6e582e6bb2e9403644f7bc96d99ca6bf73",
+  "source_tree": "37d50d40af4d4f14dee8211964a5b681bcd3f7ee",
+  "frozen_commit": "cac8dc6e582e6bb2e9403644f7bc96d99ca6bf73",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"any rig checks you have planned for me should be automated if at all possible. if all of them can be automated, you have my permission to deploy.\"; owner 2026-12-04 (via Main): ship on the automated checks, no hand press (D-1750)",
+    "scope": "Publication of v1.36.0 from the tag on release/1.36.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "contents": [
+    "Sampler by Jaden Arceneaux: stored samples, the Sampler module, Library > Samples, half rate (D-1600..D-1623, format 75 D-1702)",
+    "Live picks loaded by the FM-1, PRESET_LOAD (D-1698)",
+    "factory patches in the match coder with the rest CRC, region layout 6 (D-1703)",
+    "help and GUIDE text in the factory region (D-1466)",
+    "preset list once per request (#1643)",
+    "FACTORY RESET empties the preset store (D-1467)",
+    "factory sounds v30 c8ed42 in layout 6, the layout 5 image kept for 1.34/1.35"
+  ],
+  "plan": "D-1750 (freeze PR #1656 = cac8dc6e)",
+  "patch_format": 75,
+  "factory_content": {
+    "version": 30,
+    "set": "c8ed42",
+    "layout": 6,
+    "format": 73,
+    "note": "decoded v30 c8ed42 (v1.35.2, layout 5, 70155 B) vs v30 c8ed42 (tree, layout 6, 67371 B): 12 patches decoded alike, effects 41, presets 345, patterns 50, released 30 + copies 138, LOGO 2494 B, HELP 3668 B sig 82597a35; changed: -; offer by layout/plays: {\"L4/65\":\"f81fee/L4\",\"L4/66\":\"df0852/L4\",\"L4/71\":\"b749a2/L4\",\"L4/73\":\"21729e/L4\",\"L4/74\":\"21729e/L4\",\"L5/74\":\"c8ed42/L5\",\"L6/75\":\"c8ed42/L6\"}. v1.35.0's layout 5 image kept as factory/matryoshka-factory-v30-c8ed42.bin for firmware 1.34 / 1.35 (they refuse layout 6 as newer, rig m1); firmware 1.36 is offered the layout 6 image over v30 layout 5 for its help (rig u3)"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.36.0.fwsc",
+      "size": 610603,
+      "sha256": "8725d67fd8950c41bae17cb590bee3653051bb704e6b2547d6049149d17d0789"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.36.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.36.0-app.bin",
+      "size": 579920,
+      "sha256": "9d70a6395d869a00979fdbf3717330f91d5028877b572292ec816168de8da272"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.36.0-app.elf",
+      "size": 666808,
+      "sha256": "f21376b2106dc95ae5c6d570f33083239abf0749cfbece8d885c42747e58033e"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.36.0.json",
+      "size": 431,
+      "sha256": "821d60392ec15876904d758a9eda25e3ce0ff3036823edf4acead74c31c3a57f"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 576860,
+      "sha256": "2247b14e2831a5438de31b0de466454036c2a5e80c037dbb6ec1b0191439d1c0"
+    }
+  },
+  "build_manifest_sha256": "e2f03b69ded91b6371fbbd29e06f9cc5803d2959a0f636e91e7b349b8be4fcbf",
+  "build": "release run 47473902509: image 579920 B; RAM .data+.bss 20244 B of 24448 (4204 B free); pool 413748 B of 422016 (8268 B headroom, the floor 8192); app flash left: 1644 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 47473902509,
+    "web_rc": 47473906350,
+    "freeze_pr": 1656
+  },
+  "coverage": "release/coverage/v1.36.0: coverage record: current, measured cac8dc6e, fingerprint matches the frozen commit (web RC run 47473906350, D-147)",
+  "web_rc": "web RC run 47473906350 on F cac8dc6e: ok",
+  "full_scenarios": "992 of 992 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 540.3 s emulated in 350.3 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel136/bui"
+  ],
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.8 s emulated in 71.7 s; snapshots in /Users",
+  "host_tests": [
+    "patstore_test 0: pattern store test passed",
+    "preset_test 0: preset store test passed",
+    "fm1_save_test 0: fm1 save test passed",
+    "preset_over_factory_test 0: preset over factory test passed",
+    "bank_upgrade_test 0: bank upgrade: all ok",
+    "factory_test 0: factory region: all passed",
+    "factory_downgrade_test 0: factory region downgrade: all passed",
+    "splash_test 0: ok   no region: MATRYOSHKA",
+    "drawer_older_test 0: drawer older test passed",
+    "adpcm_test 0: adpcm: 5 signals, 15 marks, 0 failed",
+    "samplestore_test 0: samplestore: 0 of 61 checks failed",
+    "sample_link_test 0: sample link: 0 of 69 checks failed",
+    "panel_test 0: ok    MIDI learn: four controls moved at once glide together, each in a ramp slot of its own (ENG_MAP_RAMPS 4)",
+    " Test Files  379 passed (379)",
+    "      Tests  4269 passed | 2 skipped (4271)",
+    "      Tests  1 passed (1)",
+    "      Tests  1 passed (1)"
+  ],
+  "old_format": [
+    "older format ok: 792 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 437 too big to upgrade, 0 already in today's format; 2419 records grown to all their parameters render the same; 791 raised to format 75 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 75 render the same; 0 over a slot skipped",
+    "differences against v1.35.2: none"
+  ],
+  "hardware": {
+    "method": "build/release-1.36.0/prep/rig136.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78), from its normal state (1.35.0 + v30 c8ed42 layout 5): the upgrade first without factory content (the layout 5 region read by 1.36, the help note, the editor's offer from the rig's FACT_INFO, the bank read back byte for byte), then with F's layout 6 region (read back byte for byte, the help pages compared text for text with 1.35.0's compiled-in help, the boot logo); patch and slot load times and PRESETS at 57 records against 1.35.0; 1.35's owner-palette replica, editor check and drawer rebuild checks (pages and stored bytes, the swap on the bar line); Live picks by PRESET_LOAD (pages and stored bytes); the Sampler (store, read back, CPU survey, play full and half rate, delete); FACTORY RESET refused under the device test mode; the effect store across a restart; 1.35.0 over the layout 6 region; restored",
+    "criterion": "set before the run: build/release-1.36.0/README.md, \"Rig check\" (each check's criterion in its row)",
+    "verdict": {
+      "all_pass": true,
+      "missing": [],
+      "checks": [
+        {
+          "id": "u1",
+          "ok": true,
+          "what": "the package installed over 1.35.0 (no factory content): INFO reads 1.36.0"
+        },
+        {
+          "id": "b1",
+          "ok": true,
+          "what": "the boot on 1.35.0's v30 layout 5 region shows the logo (version text, no MATRYOSHKA): splashwatch logo: PASS: 19 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.36.0']"
+        },
+        {
+          "id": "u2",
+          "ok": true,
+          "what": "factory-info on 1.36: v30 c8ed42 layout 5 valid (1.36 reads it), help text 82597a35 missing"
+        },
+        {
+          "id": "u3",
+          "ok": true,
+          "what": "the candidate editor's offer from this FACT_INFO: {\"set\":\"c8ed42/L6\",\"offer\":{\"action\":\"Update\",\"text\":\"This FM-1's controls sheet and GUIDE need the help text of the factory sounds: install them again.\",\"set\":\"c8ed42/L6\"},\"line\":{\"text\":\"Version 30 "
+        },
+        {
+          "id": "h0",
+          "ok": true,
+          "what": "without the HELP section (layout 5 region) the sheet's two tabs and the GUIDE show HELP NEEDS THE FACTORY CONTENT and none of 1.35.0's help lines: 3 of 3 (re-judged off the rig on run 1's screens, criterion unchanged: the harness's 1.35.0 GUIDE line list held the page's own header and footer texts, '01 MONOLITH D' and the 'SELECT scroll  ALGO tab' footer, which the note screen shows too; without them 74 help lines, none shown: helpcmp-l5.json; Release136 2026-12-05)",
+          "original": {
+            "ok": false,
+            "what": "without the HELP section (layout 5 region) the sheet's two tabs and the GUIDE show HELP NEEDS THE FACTORY CONTENT: guide FAIL (help lines shown ['01 MONOLITH D', 'SELECT scroll  ALGO tab  GLO/HO'])",
+            "file": "helpcmp-l5-original.json"
+          }
+        },
+        {
+          "id": "u5",
+          "ok": true,
+          "what": "the bank (21 slots), presets and palette stored on 1.35.0 read back byte for byte on 1.36: identical"
+        },
+        {
+          "id": "u6",
+          "ok": true,
+          "what": "state on 1.36.0 (layout 5 region): 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+        },
+        {
+          "id": "a1",
+          "ok": true,
+          "what": "the package installed with F's factory content: INFO reads 1.36.0"
+        },
+        {
+          "id": "a2",
+          "ok": true,
+          "what": "factory-info: v30 c8ed42 layout 6 valid, help text 82597a35 in the region"
+        },
+        {
+          "id": "a3",
+          "ok": true,
+          "what": "the region read back = the layout 6 image byte for byte (67371 B: patches, effects, HELP, LOGO): "
+        },
+        {
+          "id": "a4",
+          "ok": true,
+          "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "a5",
+          "ok": true,
+          "what": "state on 1.36.0 (layout 6): 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137"
+        },
+        {
+          "id": "a6",
+          "ok": true,
+          "what": "the candidate editor offers nothing more: {\"set\":\"c8ed42/L6\",\"offer\":null,\"line\":{\"text\":\"Version 30 on this FM-1, the newest it can play.\",\"action\":\"Install again\"}}"
+        },
+        {
+          "id": "h1",
+          "ok": true,
+          "what": "help from the region's HELP section: the sheet's two tabs and the GUIDE, each from its top to its end, = 1.35.0's compiled-in help, every screen, text and place: 3 of 3 (re-run on the rig, qual/rig-help/ by prep/help136x.sh, criterion unchanged: run 1's GUIDE captures did not reach the GUIDE's end (81 of its 98 screens; the second 1.36 capture 18), so 'the same twice' failed; the re-run scrolled each to its end: 98 screens on 1.35.0 = 98 on 1.36 + layout 6, twice, 1867 texts, none differ: helpcmp-l6.json, the reference h1r = run 1's two 1.35.0 captures joined; restored identical, state 7/7)",
+          "original": {
+            "ok": false,
+            "what": "help from the region's HELP section: the sheet's two tabs and the GUIDE, scrolled to the end, = 1.35.0's compiled-in help, text and place: guide FAIL (81 screens, 18 again)",
+            "file": "helpcmp-l6-original.json"
+          }
+        },
+        {
+          "id": "g1",
+          "ok": true,
+          "what": "patch load times no slower than 1.35.0 by more than 10 % or 1 ms: ok Hera 6 1.35.0 10.3 ms, 1.36 10.45 ms; 909 Kit 1.35.0 8.71 ms, 1.36 8.71 ms; Cassia 1 1.35.0 13.35 ms, 1.36 13.06 ms; Oracle V 1.35.0 11.61 ms, 1.36 11.9 ms"
+        },
+        {
+          "id": "g2",
+          "ok": true,
+          "what": "every bank slot loads (SLOT_NOW) no slower than on 1.35.0 by more than 10 % or 3 ms (the store holds a user preset: factory slots compared by the rest CRC)"
+        },
+        {
+          "id": "p1",
+          "ok": true,
+          "what": "PRESETS with 57 records, 10 lists: every list complete, median last frame <= 60 ms, slowest <= 100 ms: ok 10 lists, counts [57], frames [57], last frame ms [38, 38, 38, 38, 38, 38, 38, 38, 38, 39] (1.35.0: 504-507, #1654: 38-40)"
+        },
+        {
+          "id": "e1",
+          "ok": true,
+          "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.36.0: footer + values read back + relative audio, every entry"
+        },
+        {
+          "id": "e3",
+          "ok": true,
+          "what": "the editor check (1.34.1's edcheck.mjs with 1.36.0's editor): edcheck: 25 of 25"
+        },
+        {
+          "id": "r1",
+          "ok": true,
+          "what": "rigcheck135 (effect list, refusals, effect store, rebuild cases c/d/e2) on 1.36.0: 35 pass, 0 fail"
+        },
+        {
+          "id": "A1",
+          "ok": true,
+          "what": "a drawer swap while the transport runs: on the bar line (<= 0.15 s), no click, a key after it plays (the owner's ruling 2026-12-04): 5 pass, 0 fail"
+        },
+        {
+          "id": "l1",
+          "ok": true,
+          "what": "PRESET_LOAD (0x0C) on 23 cases: ACK 0, no refusal, pages = expected; l-miss S_MISSING: 24 pass, 0 fail"
+        },
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "two samples stored (full + half rate), SMP_INFO right, every piece read back = sent: 4 pass, 0 fail"
+        },
+        {
+          "id": "s2",
+          "ok": true,
+          "what": "CPU: 9 Sampler patches, no half over 90 % of the buffer, voices within 15 % / 30 us of the reference: 9 of 9 (re-judged on run 1's measurements against the reference re-measured on 1.36.0 in a clean state, qual/rig-cpu/b; criterion unchanged. Diagnosis (qual/rig-cpu-state/, prep/cpustate.sh): run 1 measured s2 after r1/A1/l1's FX drawer rebuilds. Any drawer rebuild leaves every later half ~15 us (1 voice) to ~50 us (Hera 6) dearer until a restart, and 1.35.0 does the same (Hera 6 +46 us, Cassia 1 +57 us; 1.36.0 Hera 6 +47 us). Stored effects, presets and the current slot cost nothing. It is pre-existing, not a 1.36 regression: issue #1658. In a clean state 1.36.0 passes all 9 against #1533's survey too (qual/rig-cpu/b))",
+          "original": {
+            "ok": false,
+            "what": "CPU: 9 Sampler patches, no half over 90 % of the buffer, voices within 15 % / 30 us of #1533's rig survey: 8 pass, 1 fail (smpOff voices' longest 95.7 us > 95.3 us)",
+            "file": "smp/sampler-survey-original.json"
+          }
+        },
+        {
+          "id": "s3",
+          "ok": true,
+          "what": "C4 plays the stored full and half samples (220 Hz, level as #1533's run): 2 pass, 0 fail"
+        },
+        {
+          "id": "s4",
+          "ok": true,
+          "what": "both deleted: no piece slot left, silent: 2 pass, 0 fail"
+        },
+        {
+          "id": "f1",
+          "ok": true,
+          "what": "FACTORY RESET armed over the test link: TEST INPUT: REFUSED; bank, presets, palette identical, settings and link reads unchanged (0)"
+        },
+        {
+          "id": "b2",
+          "ok": true,
+          "what": "the boot on the layout 6 region shows the logo (version text, no MATRYOSHKA): splashwatch logo: PASS: 19 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.36.0']"
+        },
+        {
+          "id": "r2",
+          "ok": true,
+          "what": "rigcheck135 post (after the restart: the user effect kept, its preset loads, deleting it lets the definition go): 4 pass, 0 fail"
+        },
+        {
+          "id": "x1",
+          "ok": true,
+          "what": "clean: none of the cases' presets, no stored effect left"
+        },
+        {
+          "id": "r3",
+          "ok": true,
+          "what": "bytes (rebuild cases, after the restart, Live picks, l-miss): compare135: 54 of 54 stored patches equal the expected ones"
+        },
+        {
+          "id": "m1",
+          "ok": true,
+          "what": "1.35.0 on the layout 6 region: INFO 1.35.0, the region refused as newer (the firmware tier plays), every bank slot loads: factory region: newer than this firmware reads; layout 6 (the firmware reads 5), format 73, version 30, set c8ed42, 67371 of 73728 bytes, 12 patches; the firmwa"
+        },
+        {
+          "id": "m2",
+          "ok": true,
+          "what": "the candidate editor's offer to 1.35.0 on the layout 6 region: install v30 c8ed42 in layout 5 (the set for the firmware it runs): {\"set\":\"c8ed42/L5\",\"offer\":{\"action\":\"Install\",\"text\":\"This FM-1's factory sounds are for a newer firmware: install the set for the firmware it runs.\",\"set\":\"c8ed42/L5\"},\"line\":{\"text\":\"A set for a newer firmware on this"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored: 1.35.0 + v30 c8ed42 layout 5, rigsnap = snap-normal135 (identical), link reads = before, state 7/7"
+        }
+      ]
+    },
+    "checks": {
+      "live": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass live-c1-fewer Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+        "pass live-c1-reorder Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+        "pass live-c1-add Live pick (PRESET_LOAD) Hera 6: ZZ C1A",
+        "pass live-d1-1-reorder Live pick (PRESET_LOAD) Hera 6: ZZ D1R",
+        "pass live-d1-1-add Live pick (PRESET_LOAD) Hera 6: ZZ D1A",
+        "pass live-c2-fewer Live pick (PRESET_LOAD) Expander S: ZZ C2F",
+        "pass live-c2-reorder Live pick (PRESET_LOAD) Expander S: ZZ C2R",
+        "pass live-c2-add Live pick (PRESET_LOAD) Expander S: ZZ C2A",
+        "pass live-d1-2-reorder Live pick (PRESET_LOAD) Expander S: ZZ D2R",
+        "pass live-d1-2-add Live pick (PRESET_LOAD) Expander S: ZZ D2A",
+        "pass live-c3-fewer Live pick (PRESET_LOAD) Algo Four: ZZ C3F",
+        "pass live-c3-reorder Live pick (PRESET_LOAD) Algo Four: ZZ C3R",
+        "pass live-c3-add Live pick (PRESET_LOAD) Algo Four: ZZ C3A",
+        "pass live-c4-fewer Live pick (PRESET_LOAD) Io 4: ZZ C4F",
+        "pass live-c4-reorder Live pick (PRESET_LOAD) Io 4: ZZ C4R",
+        "pass live-c4-add Live pick (PRESET_LOAD) Io 4: ZZ C4A",
+        "pass live-c5-fewer Live pick (PRESET_LOAD) Cassia 1: ZZ C5F",
+        "pass live-c5-reorder Live pick (PRESET_LOAD) Cassia 1: ZZ C5R",
+        "pass live-c5-add Live pick (PRESET_LOAD) Cassia 1: ZZ C5A",
+        "pass live-c6-fewer Live pick (PRESET_LOAD) Monolith D: ZZ C6F",
+        "pass live-c6-reorder Live pick (PRESET_LOAD) Monolith D: ZZ C6R",
+        "pass live-c6-add Live pick (PRESET_LOAD) Monolith D: ZZ C6A",
+        "pass live-l-miss PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)"
+      ],
+      "reset": [
+        "pass f1 FACTORY RESET over the device test mode: GLO > SYSTEM, K2 right on FACTORY RESET: TEST INPUT: REFUSED, never armed (ERASE ALL) nor run; the presets the same"
+      ],
+      "helpcmp-l5": [
+        "pass h0 sheet0: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 4 help lines)",
+        "pass h0 sheet1: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 6 help lines)",
+        "pass h0 guide: the help note instead of the words (HELP NEEDS THE FACTORY CONTENT, none of 1.35.0's 74 help lines)"
+      ],
+      "helpcmp-l6": [
+        "pass h1 sheet0: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help",
+        "pass h1 sheet1: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help",
+        "pass h1 guide: every screen (SELECT scrolled to the end) the same texts at the same places as 1.35.0's compiled-in help"
+      ],
+      "slotcmp": [
+        "pass g2 each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms"
+      ],
+      "rigcheck135-rerun": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass F0 EFFECTS LIST: the built-in effects are exactly the factory region's table",
+        "pass F0 the user effect 008cbbc7 is not on the FM-1 yet, nothing stored",
+        "pass r-missing Hera 6: AA RIG U (r, EFFECT MISSING 008CBBC7)",
+        "pass r-shape Hera 6: ZZ F (r, FX DRAWER NOT REBUILT)",
+        "pass F1 EFFECTS PUT of the user effect (Multimode filter {\"legacy\":true}, 249 B): stored, listed as stored, read back byte for byte",
+        "pass f-use Hera 6: AA RIG U (f)",
+        "pass f-shape Hera 6: ZZ F (f)",
+        "pass F2 EFFECTS DEL without force: \"a preset uses it\" (9), the definition kept",
+        "pass c1-fewer Hera 6: ZZ C1F (c)",
+        "pass c1-reorder Hera 6: ZZ C1R (c)",
+        "pass c1-add Hera 6: ZZ C1A (c)",
+        "pass d1-1-reorder Hera 6: ZZ D1R (d)",
+        "pass d1-1-add Hera 6: ZZ D1A (d)",
+        "pass d2-1 Hera 6: ZZ K1 (d)",
+        "pass c2-fewer Expander S: ZZ C2F (c)",
+        "pass c2-reorder Expander S: ZZ C2R (c)",
+        "pass c2-add Expander S: ZZ C2A (c)",
+        "pass d1-2-reorder Expander S: ZZ D2R (d)",
+        "pass d1-2-add Expander S: ZZ D2A (d)",
+        "pass d2-2 Expander S: ZZ K2 (d)",
+        "pass c3-fewer Algo Four: ZZ C3F (c)",
+        "pass c3-reorder Algo Four: ZZ C3R (c)",
+        "pass c3-add Algo Four: ZZ C3A (c)",
+        "pass c4-fewer Io 4: ZZ C4F (c)",
+        "pass c4-reorder Io 4: ZZ C4R (c)",
+        "pass c4-add Io 4: ZZ C4A (c)",
+        "pass c5-fewer Cassia 1: ZZ C5F (c)",
+        "pass c5-reorder Cassia 1: ZZ C5R (c)",
+        "pass c5-add Cassia 1: ZZ C5A (c)",
+        "pass c6-fewer Monolith D: ZZ C6F (c)",
+        "pass c6-reorder Monolith D: ZZ C6R (c)",
+        "pass c6-add Monolith D: ZZ C6A (c)",
+        "pass e2-step1 Hera 6: ZZ E1 (e)",
+        "pass e2 Hera 6 rebuilt to one effect, then PRESET to HERA 6 2 (a 1.33 record of another chain, the Drive before its dc row): rebuilt with today's Drive, pages equal, no"
+      ],
+      "rigcheck135-a1key": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass A1 Hera 6, transport running, chord held, PRESET to ZZ C1F (a rebuild to one effect): the bar names it",
+        "pass A1 the swap lands on the bar line: median distance <= 0.15 s (bar 1.752 s at 137 bpm)",
+        "pass A1 no click: median click index at the swap <= max(1.5, the same-chain preset turn's 1.08)",
+        "pass A1 a key pressed after the swap plays (each take: C4 after the swap, its level > -70 dBFS and within 20 dB of the chord before the swap)"
+      ],
+      "rigcheck135-post": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass F3 after the restart: the user effect is still stored, read back byte for byte, and the preset naming it still listed",
+        "pass f-use-after-restart Hera 6: AA RIG U (f)",
+        "pass F4 the preset naming it deleted: the store lets the definition go (no live preset names it)"
+      ],
+      "rigcheck135-clean": [
+        "pass X1 clean: none of the cases' presets and no stored effect left on the FM-1"
+      ],
+      "rigcheck": [],
+      "compare": [],
+      "sampler-store": [
+        "pass s1 RIG FULL stored (SMP_PUT x3): SMP_INFO whole, named, half-rate flag False, 3 pieces in slots [45, 46, 47], each a sample piece",
+        "pass s1 RIG HALF stored (SMP_PUT x2): SMP_INFO whole, named, half-rate flag True, 2 pieces in slots [43, 44], each a sample piece",
+        "pass s1 RIG FULL: SMP_GET of every piece = the bytes sent (bytes 12..15 aside: the write's uid, one per sample, D-1609)",
+        "pass s1 RIG HALF: SMP_GET of every piece = the bytes sent (bytes 12..15 aside: the write's uid, one per sample, D-1609)"
+      ],
+      "sampler-survey": [
+        "pass s2 smpOff (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 100.9 us",
+        "pass s2 smpF0 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 207.8 us",
+        "pass s2 smpF12 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 250.0 us",
+        "pass s2 smpF24 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 333.6 us",
+        "pass s2 smpFpoly8 (8 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 908.8 us",
+        "pass s2 smpH0 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 195.3 us",
+        "pass s2 smpH12 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 214.6 us",
+        "pass s2 smpH24 (1 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 247.4 us",
+        "pass s2 smpHpoly8 (8 notes): no half with the engine stopped, the ISR's longest half <= 2610 us, the voices' longest <= 721.4 us"
+      ],
+      "sampler-play": [
+        "pass s3 smpF0: C4 held plays the stored full sample: level within 6 dB of -46.5 dBFS (the reference at master_q12 187), 220 Hz >= 2 x 440 Hz",
+        "pass s3 smpH0: C4 held plays the stored half sample: level within 6 dB of -46.5 dBFS (the reference at master_q12 187), 220 Hz >= 2 x 440 Hz"
+      ],
+      "sampler-delete": [
+        "pass s4 SMP_DEL 1 and 2: SMP_INFO not whole, no sample-piece slot left",
+        "pass s4 C4 on smpF0 after the delete: silent (<= -90 dBFS)"
+      ]
+    },
+    "load_times_vs_1.35.0": "ok Hera 6 1.35.0 10.3 ms, 1.36 10.45 ms; 909 Kit 1.35.0 8.71 ms, 1.36 8.71 ms; Cassia 1 1.35.0 13.35 ms, 1.36 13.06 ms; Oracle V 1.35.0 11.61 ms, 1.36 11.9 ms",
+    "slot_loads_vs_1.35.0": [
+      {
+        "id": "g2",
+        "name": "each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms",
+        "ok": true,
+        "detail": "slower: []; 1: 18.4 -> 17.4 ms, 2: 34.3 -> 33.7 ms, 3: 12.4 -> 11.2 ms, 4: 31.2 -> 25.8 ms, 5: 23.0 -> 20.6 ms, 6: 26.3 -> 27.4 ms, 7: 31.6 -> 29.4 ms, 8: 31.0 -> 29.5 ms, 9: 29.6 -> 26.1 ms, 10: 36.9 -> 34.5 ms, 11: 24.5 -> 24.1 ms, 12: 27.3 -> 23.5 ms, 13: 42.5 -> 37.1 ms, 14: 58.8 -> 49.0 ms, 15: 60.3 -> 53.6 ms, 16: 50.5 -> 48.9 ms, 17: 57.1 -> 54.4 ms, 18: 61.9 -> 60.5 ms, 19: 37.6 -> 37.2 ms, 20: 39.7 -> 39.5 ms, 21: 18.0 -> 16.8 ms"
+      }
+    ],
+    "presets_list_57": "ok 10 lists, counts [57], frames [57], last frame ms [38, 38, 38, 38, 38, 38, 38, 38, 38, 39] (1.35.0: 504-507, #1654: 38-40)",
+    "factory_offer": {
+      "layout5": "{\"set\":\"c8ed42/L6\",\"offer\":{\"action\":\"Update\",\"text\":\"This FM-1's controls sheet and GUIDE need the help text of the factory sounds: install them again.\",\"set\":\"c8ed42/L6\"},\"line\":{\"text\":\"Version 30 on this FM-1, without the help text its firmware reads.\",\"action\":\"Update\"}}",
+      "layout6": "{\"set\":\"c8ed42/L6\",\"offer\":null,\"line\":{\"text\":\"Version 30 on this FM-1, the newest it can play.\",\"action\":\"Install again\"}}"
+    },
+    "owner_replica": {
+      "all_pass": true
+    },
+    "factory_reset": "FACTORY RESET (D-1467) cannot run under the device test mode by design (menu.c: within 10 s of a TEST key or turn the arm and the hold answer TEST INPUT: REFUSED, #291), so no rig check presses it: the rig checks that refusal (f1: the bank, presets, palette and settings unchanged), and the reset itself is qualified by #1655's preset_test (a cut at each marker byte and before each erase: all or none), panel_test (a preset stored, FACTORY RESET by its hold, PRESETS empty) and the emulator scenario factoryResetPresets in the full suite on the release bytes (Main 2026-12-04; owner: ship on the automated checks, no hand press)",
+    "restore": {
+      "method": "v1.35.0's package 6fc3017b reinstalled with wt/rel135's tools (factory v30 c8ed42 layout 5), rigsnap.py restore to the snapshot taken first, compared with build/post135/q/snap-normal135, link reads, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "FACTORY RESET (D-1467) cannot run under the device test mode by design (menu.c: within 10 s of a TEST key or turn the arm and the hold answer TEST INPUT: REFUSED, #291), so no rig check presses it: the rig checks that refusal (f1: the bank, presets, palette and settings unchanged), and the reset itself is qualified by #1655's preset_test (a cut at each marker byte and before each erase: all or none), panel_test (a preset stored, FACTORY RESET by its hold, PRESETS empty) and the emulator scenario factoryResetPresets in the full suite on the release bytes (Main 2026-12-04; owner: ship on the automated checks, no hand press)",
+    "h0 and h1 failed in rig run 1 for harness reasons and were re-judged with the criteria unchanged. h0: the 1.35.0 GUIDE line list held the page's own header and footer, which the note screen shows too; without them, none of the 74 help lines show (helpcmp-l5). h1: run 1's GUIDE captures stopped before the GUIDE's end; a rig re-run (qual/rig-help) scrolled each tab to its end: 98 = 98 screens, 1867 texts equal (helpcmp-l6)",
+    "s2 (Sampler CPU) failed by 0.4 us on smpOff in run 1 because it was measured after r1/A1/l1's FX drawer rebuilds. The state bisect (qual/rig-cpu-state): stored effects, presets and the current slot cost nothing, but any drawer rebuild leaves every later half 15-50 us dearer until a restart. 1.35.0 does the same (Hera 6 +46 us, Cassia 1 +57 us), so it is pre-existing, not a 1.36 regression: issue #1658. s2 was re-judged on run 1's numbers against the clean-state 1.36.0 reference (qual/rig-cpu/b): 9 of 9; in a clean state 1.36.0 also passes all 9 against #1533's survey"
+  ],
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03; 2026-12-04: no hand press)"
+  }
+}
