@@ -9,6 +9,7 @@ import type { LibrarySection } from './bank';
 import { PaletteView, progressLine } from './palette-view';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { PALETTE_SLOTS, soundChip, type PaletteSound, type SavedPalette, type SavedPaletteStore } from './saved-palettes';
+import { libRow } from './library-row';
 
 export interface PalettesEvents {
   store: SavedPaletteStore;
@@ -191,28 +192,31 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
       const older = ev.older(p);
       const update = button(older.checking ? 'checking…' : 'Update palette', SAVED_UPDATE_TITLE, () => ev.update(p), 'lpal-update');
       update.disabled = older.checking;
-      const row = el('div', { class: 'bank-row lpal-row', title: `Open ${p.name}`, onclick: () => open(p.id) },
+      const row = libRow('lpal-row', [
         el('span', { class: 'lpal-pname', textContent: p.name }),
         el('span', { class: 'muted lpal-count', textContent: soundsLabel(p) }),
         el('span', { class: 'grow muted lpal-sounds', textContent: names, title: names }),
+        ...(older.note || older.checking ? [el('span', { class: `lpal-older${older.stale ? ' stale' : ''}`, textContent: older.note ?? '' })] : []),
+      ], [
         // (Update palette on the palette's own row, Q15, not only on the Library's dock square)
-        ...(older.note || older.checking ? [el('span', { class: `lpal-older${older.stale ? ' stale' : ''}`, textContent: older.note ?? '' }), update] : []),
+        ...(older.note || older.checking ? [update] : []),
         button('Open', `Open ${p.name} to change its sounds`, () => open(p.id)),
         send,
         button('Export', `Save ${p.name} as a file (.palette.json)`, () => ev.exportFile(p)),
         button('✕', `Delete ${p.name}`, () => { if (store.remove(p.id)) ev.deleted(p); }, 'delete'),
-      );
+      ]);
+      row.title = `Open ${p.name}`;
+      row.onclick = () => open(p.id);
       row.setAttribute('role', 'listitem');
       return row;
     }));
     const bin = store.deleted();
     binEl.hidden = !bin.length;
     binRows.replaceChildren(...bin.map(({ palette: p }) => {
-      const row = el('div', { class: 'bank-row lpal-row-deleted' },
+      const row = libRow('lpal-row-deleted', [
         el('span', { class: 'lpal-pname', textContent: p.name }),
         el('span', { class: 'grow muted', textContent: soundsLabel(p) }),
-        button('put back', `Put ${p.name} back in the list`, () => store.putBack(p.id)),
-      );
+      ], [button('put back', `Put ${p.name} back in the list`, () => store.putBack(p.id))]);
       row.setAttribute('role', 'listitem');
       return row;
     }));

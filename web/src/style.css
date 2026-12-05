@@ -715,10 +715,13 @@ progress { width: 100%; }
 .bank-cols .card { margin-bottom: 0; }
 .card h4 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .bank-list { display: grid; gap: 2px; max-height: 520px; overflow: auto; }
-.bank-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.bank-row { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 4px; border-radius: 4px; }
 .bank-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .bank-row .grow { flex: 1; }
-.bank-row > span:first-child:not(.slot) { flex: 1; }
+.bank-row > span:first-child:not(.slot), .bank-row-info > span:first-child:not(.slot) { flex: 1; }
+/* (a Library row, #1697: the text scrolls sideways on its own; the buttons stay pinned at the row's right edge) */
+.bank-row-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.bank-row-actions { flex: none; display: flex; align-items: center; gap: 6px; }
 .bank-row .slot { color: var(--muted); font-variant-numeric: tabular-nums; width: 1.6em; }
 .bank-row button { padding: 0 8px; line-height: 1.5; }
 
@@ -1773,7 +1776,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 .sample-field { display: inline-flex; align-items: center; gap: 4px; }
 .sample-row { flex-wrap: wrap; row-gap: 4px; }
 .sample-row .grow { min-width: 10em; }
-.bank-row.sample-row > span.mtag:first-child { flex: none; }
+.bank-row.sample-row .bank-row-info > span.mtag:first-child { flex: none; }
 .sample-editor button[aria-pressed="true"] { outline: 2px solid var(--accent); }
 #tab-library .card > h2 .lib-state { margin-left: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
   font: 500 12px/1 'Barlow', system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
@@ -2722,7 +2725,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 #tab-library .comm-card .bank-row button.comm-add.added:hover:not(:disabled) { color: var(--ink); background: transparent; }
 .comm-source { margin: 8px 0 0; font-size: 12px; }
 .comm-foot { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 18px 0 0; font-size: 13px; }
-#tab-library .lib-section .bank-row > .fit-chip { cursor: help; }
+#tab-library .lib-section .bank-row-info > .fit-chip { cursor: help; }
 /* the move offer at the pages.dev address (move-offer.ts): a bar at the top, above the app, like a toast */
 .move-bar { position: fixed; z-index: 61; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
   width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px 8px 8px 14px; border: 1px solid var(--secondary); border-radius: 6px;
