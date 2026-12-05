@@ -408,6 +408,18 @@ describe('DeviceLink.connect', () => {
     if (queued) await expect(queued).rejects.toThrow(/Update the FM-1/);
     link.release();
   });
+  it('an upload another program committed is said (`committed`, D-1371); a refused one is not', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
+    answering(out, inp);
+    const link = new DeviceLink();
+    await withMidi([inp], [out], () => link.connect());
+    const kinds: string[] = [];
+    link.onEvent = (e) => void kinds.push(e.kind);
+    inp.onmidimessage?.({ data: frame(CMD.ack, [CMD.commit, 0, 0]) });   // (no COMMIT of this link's waits)
+    inp.onmidimessage?.({ data: frame(CMD.ack, [CMD.commit, 0, 2]) });   // (a refused one: the FM-1 kept its patch)
+    expect(kinds).toEqual(['committed']);
+    link.release();
+  });
   it('finds an FM-1 that macOS shows under a name no FM-1 has, by asking each pair HELLO', async () => {
     const other = { i: port('k', 'Launchkey MIDI'), o: port('K', 'Launchkey MIDI') };
     const fm1 = { i: port('u', 'USB MIDI Device'), o: port('U', 'USB MIDI Device') };
