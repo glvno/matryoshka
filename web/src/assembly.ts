@@ -18,6 +18,7 @@ import {
   fixInputRoutes,
   fixTrack,
   MAX_PARTS,
+  dropPanelRefs,
   removeModule,
   sameEnd,
   cableOwn,
@@ -950,6 +951,7 @@ export function reconcileAll(p: Patch, defs?: Record<string, ModuleDef>): string
       dropped.push(a.label);
       detach(p, a.id);
       p.assemblies = assembliesOf(p).filter((x) => x.id !== a.id);
+      dropPanelRefs(p, { asm: a.id });
       changed = true;
     }
     if (!changed) break;
@@ -1025,7 +1027,8 @@ export function ungroup(p: Patch, id: number): void {
   if (parent) reconcile(p, parent);
 }
 
-/** delete the assembly with everything inside it: its nested assemblies, all their modules and those modules' cables (#560) */
+/** delete the assembly with everything inside it: its nested assemblies, all their modules with their cables and every
+ *  reference to them (removeModule), and Main's Toggles and pages naming the assemblies (#560, #1663) */
 export function deleteAssembly(p: Patch, id: number): void {
   const a = assemblyById(p, id);
   if (!a) return;
@@ -1034,6 +1037,7 @@ export function deleteAssembly(p: Patch, id: number): void {
   const parent = parentOf(p, id);
   detach(p, id);
   p.assemblies = assembliesOf(p).filter((x) => !gone.has(x.id));
+  for (const g of gone) dropPanelRefs(p, { asm: g });
   if (!p.assemblies.length) delete p.assemblies;
   if (parent) reconcile(p, parent);
 }

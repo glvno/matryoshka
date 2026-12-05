@@ -27,6 +27,7 @@ import { drawerScope, rebuildDrawer, setEffectEnabled } from './fx-preset';
 import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf, type InstrumentId, type RowNote, type VersionId } from './instrument';
 import { DEFS } from './modules';
 import { removeModule, type Patch } from './patch';
+import { fixLocks, type StepLock } from './track';
 import { olderDrawers, type OlderDrawer, type TodayDrawer } from './older-drawer';
 import { encodePatch } from './patchbin';
 import { bringToSlot, patchPattern, presetFit, slotPlays, type Brought, type PresetFit } from './preset-fit';
@@ -112,6 +113,10 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   const was = { ...a, inputs: a.inputs, outputs: a.outputs };
   const index = assembliesOf(p).indexOf(a);
   const gone = new Set(assembliesOf(p).filter((x) => x.id === a.id || (x.id !== drawer?.id && [...mine].some((m) => x.modules.includes(m)))).map((x) => x.id));
+  // (removeModule drops what names a module that goes: taken first, to be turned to the new card's modules below)
+  const learn = p.midiLearn ?? [];
+  const aimed = p.modules.flatMap((m) => Object.entries(m.panel?.targets ?? {}).flatMap(([b, x]) => ('module' in x && mine.has(x.module) ? [{ m, b, module: x.module }] : [])));
+  const locked = p.modules.map((m) => ({ m, one: m.locks, more: m.patterns?.map((x) => x?.locks) }));
   for (const m of mine) removeModule(p, m);
   p.assemblies = assembliesOf(p).filter((x) => !gone.has(x.id));
   const n = insertAssembly(p, DEFS, withoutDrawers(def), a.x, a.y);
@@ -151,16 +156,16 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   applyPreset(p, n, { structure: older.to, name: '', values: t.values });
   if (was.preset) n.preset = was.preset;
   else delete n.preset;
-  // (MIDI learn on a row: the row of that name; Main's Toggle on a module inside: the module of its type at its place)
-  if (p.midiLearn) {
-    p.midiLearn = p.midiLearn.flatMap((b) => {
-      if (!mine.has(b.module)) return [b];
-      const label = rowLabel(b.module, b.param);
-      const r = label === undefined ? undefined : n.params.find((x) => x.label === label);
-      return r ? [{ ...b, module: r.module, param: r.param }] : [];
-    });
-    if (!p.midiLearn.length) delete p.midiLearn;
-  }
+  // (MIDI learn on a row: the row of that name; Main's Toggle on a module inside, a P-lock on a row of one: the module of
+  // its type at its place)
+  const bound = learn.flatMap((b) => {
+    if (!mine.has(b.module)) return [b];
+    const label = rowLabel(b.module, b.param);
+    const r = label === undefined ? undefined : n.params.find((x) => x.label === label);
+    return r ? [{ ...b, module: r.module, param: r.param }] : [];
+  });
+  if (bound.length) p.midiLearn = bound;
+  else delete p.midiLearn;
   const newMods = deviceModules(p, n).map((id) => ({ id, type: typeOf(id) }));
   const pair = (id: number): number | undefined => {
     const k = oldMods.findIndex((m) => m.id === id);
@@ -168,15 +173,26 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
     const nth = oldMods.slice(0, k).filter((m) => m.type === type).length;
     return newMods.filter((m) => m.type === type)[nth]?.id;
   };
-  for (const m of p.modules) {
-    const targets = m.panel?.targets;
-    if (!targets) continue;
-    for (const [b, x] of Object.entries(targets)) {
-      if (!('module' in x) || !mine.has(x.module)) continue;
-      const to = pair(x.module);
-      if (to === undefined) delete targets[b];
-      else targets[b] = { module: to };
-    }
+  for (const { m, b, module } of aimed) {
+    const to = pair(module);
+    if (to !== undefined && m.panel) m.panel.targets = { ...m.panel.targets, [b]: { module: to } };
+  }
+  const relock = (list: StepLock[] | undefined): StepLock[] | undefined => fixLocks((list ?? []).flatMap((l) => {
+    if (!mine.has(l.module)) return [l];
+    const to = pair(l.module);
+    return to !== undefined ? [{ ...l, module: to }] : [];
+  }));
+  for (const { m, one, more } of locked) {
+    if (!p.modules.includes(m)) continue;
+    const l1 = relock(one);
+    if (l1) m.locks = l1;
+    else delete m.locks;
+    m.patterns?.forEach((pat, i) => {
+      if (!pat) return;
+      const l = relock(more?.[i]);
+      if (l) pat.locks = l;
+      else delete pat.locks;
+    });
   }
   if (was.bypass) bypassAssembly(p, n, true);
   return {

@@ -881,10 +881,58 @@ export function addModule(p: Patch, def: ModuleDef, x: number, y: number): Modul
   return m;
 }
 
+/** Take module `id` out of the patch with every reference to it (#1663): its cables, the sidebar sliders it feeds, its
+ *  MIDI learn bindings, the P-locks on its rows (pattern 1's and patterns 2..'s), Main's Toggle targets and Page-list
+ *  entries naming it (dropPanelRefs). A module added later takes the next free id, so nothing left behind can land on it
+ *  (the FM-1's drawer rebuild drops an effect's maps, toggles and pages the same way, drawer.c drw_remap) */
 export function removeModule(p: Patch, id: number): void {
   p.modules = p.modules.filter((m) => m.id !== id);
   p.cables = p.cables.filter((c) => c.from.module !== id && c.to.module !== id);
   for (const k of SIDE_KEYS) if (p[k]?.module === id) delete p[k];
+  if (p.midiLearn) {
+    p.midiLearn = p.midiLearn.filter((b) => b.module !== id);
+    if (!p.midiLearn.length) delete p.midiLearn;
+  }
+  dropLocks(p, (m) => m === id);
+  dropPanelRefs(p, { module: id });
+}
+
+/** the P-locks on modules `gone` names taken out of every Steps module's patterns (pattern 1's and patterns 2..'s) */
+function dropLocks(p: Patch, gone: (module: number) => boolean): void {
+  for (const m of p.modules) {
+    if (m.locks) {
+      m.locks = m.locks.filter((l) => !gone(l.module));
+      if (!m.locks.length) delete m.locks;
+    }
+    for (const pat of m.patterns ?? []) {
+      if (!pat?.locks) continue;
+      pat.locks = pat.locks.filter((l) => !gone(l.module));
+      if (!pat.locks.length) delete pat.locks;
+    }
+  }
+}
+
+/** Main's panel references to a device that is gone (module `module` or assembly `asm`, pages.ts device keys `m<id>` /
+ *  `a<id>`): a Toggle aimed at it loses its target (the button keeps its kind, as on open), a Page button's list loses
+ *  that device's pages (removeModule; assembly.ts for a card that goes) */
+export function dropPanelRefs(p: Patch, gone: { module: number } | { asm: number }): void {
+  const key = 'module' in gone ? `m${gone.module}` : `a${gone.asm}`;
+  for (const m of p.modules) {
+    const panel = m.panel;
+    if (panel?.targets) {
+      for (const [b, t] of Object.entries(panel.targets))
+        if ('module' in gone ? 'module' in t && t.module === gone.module : 'asm' in t && t.asm === gone.asm) delete panel.targets[b];
+      if (!Object.keys(panel.targets).length) delete panel.targets;
+    }
+    if (panel?.pages) {
+      for (const [b, list] of Object.entries(panel.pages)) {
+        const left = list.filter((x) => x.device !== key);
+        if (left.length) panel.pages[b] = left;
+        else delete panel.pages[b];
+      }
+      if (!Object.keys(panel.pages).length) delete panel.pages;
+    }
+  }
 }
 
 /** Connect an output to an input (`side`: a side cable, Cable.side). Several cables into one input are summed. Returns false if rejected. */
@@ -1071,14 +1119,19 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   const routingError = keyRouteError(p as Patch);
   if (routingError) throw new Error(routingError);
   convertLegacyBus(p as Patch, defs); // a D-1010 master FX bus becomes an FX drawer (fx-legacy.ts); nothing that plays changes
-  {   // a Toggle's target that is gone: the button keeps its kind, without a target
+  {   // what names a module or card that is gone (#1663): a Toggle keeps its kind without a target, a Page list loses its
+    // pages, a P-lock goes (as removeModule leaves the patch)
+    const mods = new Set(p.modules.map((m) => m.id));
+    const asms = new Set((p.assemblies ?? []).map((a) => a?.id));
     const main = p.modules.find((m) => m.type === 'fm1');
-    const t = main?.panel?.targets;
-    if (main?.panel && t) {
-      for (const [b, x] of Object.entries(t))
-        if ('module' in x ? !p.modules.some((m) => m.id === x.module) : !(p.assemblies ?? []).some((a) => a?.id === x.asm)) delete t[b];
-      if (!Object.keys(t).length) delete main.panel.targets;
-    }
+    const gone: ({ module: number } | { asm: number })[] = Object.values(main?.panel?.targets ?? {}).filter((x) => ('module' in x ? !mods.has(x.module) : !asms.has(x.asm)));
+    for (const list of Object.values(main?.panel?.pages ?? {}))
+      for (const { device } of list) {
+        const id = Number(device.slice(1));
+        if (device[0] === 'm' ? !mods.has(id) : !asms.has(id)) gone.push(device[0] === 'm' ? { module: id } : { asm: id });
+      }
+    for (const g of gone) dropPanelRefs(p as Patch, g);
+    dropLocks(p as Patch, (id) => !mods.has(id));
   }
   p.name = String(p.name ?? 'patch');
   if (typeof p.notes !== 'string' || !p.notes.trim()) delete p.notes;
