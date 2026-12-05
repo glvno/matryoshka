@@ -11,6 +11,13 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.36': [
+    'Sampler, by Jaden Arceneaux: a new module that plays one of up to 8 samples stored on the FM-1, from its start, round its loop while you hold the key, and from its release point when you let go. Make samples in Library › Samples and send them to the FM-1.',
+    'A sample can be stored at half rate: twice the seconds in the same space, at a lower quality.',
+    'Under Live, picking a preset with another FX drawer sends only the preset: the FM-1 loads it and rebuilds the drawer itself.',
+    'Firmware 1.36 sends its preset list at once, even with a full store, and FACTORY RESET now erases your presets too.',
+    'The controls sheet and the GUIDE now come with the factory sounds: after the update, install them again when the editor offers it.',
+  ],
   '1.35': [
     'On the FM-1, turning PRESET to an FX drawer preset with other effects now swaps the drawer to those effects. While the sequencer plays, the swap fades out and back in on the bar line.',
     'A drawer preset keeps every setting of its effects, and a swap never drops one: an effect that stays keeps its settings, one that comes in takes the preset\'s.',
