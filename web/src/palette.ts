@@ -29,6 +29,7 @@ import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, holdsPatch, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_FLAG_V2, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
+import { alignDrawers } from './drawer-align';
 import { withDcRows } from './fx-drawer';
 import { withSlotScOut } from './factory-bank';
 import { archivedBase, relocatedPatches } from './community-factory';
@@ -684,7 +685,9 @@ export class Palette {
       }
       const key = bin.join();
       if (seen.has(key)) continue;
-      if (patchStructure(held) === shape) pairs.push({ held, bin, sound });
+      // (a drawer preset loads rebuilt back to `held`'s chain is `held`'s, its effects renumbered as there, D-1699)
+      const aligned = alignDrawers(sound, held);
+      if (patchStructure(held) === patchStructure(aligned)) pairs.push({ held, bin, sound: aligned });
       else {
         const related = (core && binCore(bin) === core) || (lineBin && binLineage(lineBin, bin)) || (cards && cardsKey(held) === cards);
         const r = related ? bringToSlot(sound, held, encode, { sound: from }) : null;
