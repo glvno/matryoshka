@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Clear candidate list and Clear all candidate lists, in the Sound design sidebar's ⋯ menu and in Commands** ([D-1513](docs/ledger/editor.md#D-1513), proposed). Clear candidate list deletes every candidate of the open patch except the one you hear; they go to Recently deleted, and Undo puts them back. Clear all candidate lists also clears every other patch's candidates kept in this browser, after asking, for example "Clear 23 candidates across 7 patches?"; Undo brings them all back. Neither changes a patch or sends anything to the FM-1: you keep hearing the patch as saved, and a patch opened later opens alone, as saved.
+- **Clear candidates, in the Sound design sidebar's ⋯ menu: For this patch or For all patches** ([D-1513](docs/ledger/editor.md#D-1513)). For this patch deletes every candidate of the open patch except the one you hear; they go to Recently deleted, and Undo puts them back. For all patches also clears every other patch's candidates kept in this browser; the toast says how many, for example "23 candidates across 7 patches cleared", and Undo brings them all back. Neither asks first. Commands has both. Neither changes a patch or sends anything to the FM-1: you keep hearing the patch as saved, and a patch opened later opens alone, as saved.
 
 ## 1.36.1 — 2026-12-05
 

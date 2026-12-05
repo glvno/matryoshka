@@ -49,7 +49,7 @@ export class SnapSidebar {
     const head = document.createElement('div');
     head.className = 'snap-side-head';
     head.append(title,
-      button('snap-side-menu', '⋯', 'Mutate, Randomize, Lock envelopes, the Mutate settings, candidates per round, storing and saving, clearing the candidate lists', (b) => onMenu(b)),
+      button('snap-side-menu', '⋯', 'Mutate, Randomize, Lock envelopes, the Mutate settings, candidates per round, storing and saving, clearing candidates', (b) => onMenu(b)),
       button('snap-side-fold', '»', 'Fold the sidebar to a rail', () => this.setFolded(true)));
     this.rail = document.createElement('div');
     this.rail.className = 'snap-rail-body';
