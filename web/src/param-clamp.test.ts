@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // @vitest-environment jsdom
-// No parameter value outside its declared range is ever heard or sent: a patch whose Output level was 13483 (a raw Q16
-// written unscaled) nearly blew a user's ears out. Loading clamps (validatePatch), the encoder clamps (the last line of
-// defence before the FM-1), every edit clamps (Editor.setParam: a knob on the FM-1 among them), the engine clamps.
+// No parameter value outside its declared range is ever heard or sent: a patch whose Output level was 13483 (another
+// patch's filter cutoff in Hz, a PARAM_NOW applied by index to the wrong module) nearly blew a user's ears out. Loading
+// clamps (validatePatch), the encoder clamps (the last line of defence before the FM-1), every edit clamps
+// (Editor.setParam), an FM-1 value outside its row's range is dropped (main.ts fm1Event), the engine clamps.
 import { describe, expect, it, vi } from 'vitest';
 import { parseBinary } from './bin-parse';
 import { Editor, type EditorEvents } from './editor';
