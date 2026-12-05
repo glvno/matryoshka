@@ -1,0 +1,102 @@
+{
+ "time": "Sat Dec  5 16:47:07 2026",
+ "phase": "cap",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/lim"
+ ],
+ "checks": [
+  {
+   "id": "r4-set2",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r4-set4",
+   "name": "LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB",
+   "ok": true,
+   "detail": "page found True, clicks [1, 1], row '-12 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 4}"
+  },
+  {
+   "id": "r4-set0",
+   "name": "LIMITER set to OFF on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 0, row OFF",
+   "ok": true,
+   "detail": "page found True, clicks [-1, -1, -1, -1], row 'OFF', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 0}"
+  },
+  {
+   "id": "r4-set2-end",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [1, 1], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r4",
+   "name": "every take uploaded (ACK 0) and none clipped in the capture (peak < 0.999)",
+   "ok": true,
+   "detail": "peak 0.0206, acks [0, 0, 0, 0, 0, 0]"
+  },
+  {
+   "id": "r4",
+   "name": "LIMITER -6 DB: LIM TONE -5.06 dB from OFF (engine.ts: -6.02 vs -0.96 dBFS) within 1.0 dB",
+   "ok": true,
+   "detail": "-5.05 dB (-38.84 vs -33.79 dBFS)"
+  },
+  {
+   "id": "r4",
+   "name": "LIMITER -12 DB: LIM TONE -11.06 dB from OFF (engine.ts: -12.02 vs -0.96 dBFS) within 1.0 dB",
+   "ok": true,
+   "detail": "-11.06 dB (-44.85 vs -33.79 dBFS)"
+  },
+  {
+   "id": "r4",
+   "name": "LIMITER OFF takes nothing off: LIM TONE - LIM BACK = 9.55 dB (engine.ts) within 1.0 dB",
+   "ok": true,
+   "detail": "9.54 dB (-33.79 vs -43.33 dBFS)"
+  },
+  {
+   "id": "r4",
+   "name": "the -6 dB cap leaves a quiet sound alone: LIM BACK at -6 = at OFF within 0.5 dB",
+   "ok": true,
+   "detail": "0.00 dB"
+  },
+  {
+   "id": "r4",
+   "name": "MASTER untouched (the pot: +-3 q12)",
+   "ok": true,
+   "detail": "master_q12 187 -> 187"
+  }
+ ],
+ "takes": {
+  "tone2": {
+   "db": -38.84,
+   "peak": 0.0115,
+   "ack": 0
+  },
+  "back2": {
+   "db": -43.33,
+   "peak": 0.0069,
+   "ack": 0
+  },
+  "tone4": {
+   "db": -44.85,
+   "peak": 0.0058,
+   "ack": 0
+  },
+  "back4": {
+   "db": -44.85,
+   "peak": 0.0058,
+   "ack": 0
+  },
+  "tone0": {
+   "db": -33.79,
+   "peak": 0.0206,
+   "ack": 0
+  },
+  "back0": {
+   "db": -43.33,
+   "peak": 0.0069,
+   "ack": 0
+  }
+ },
+ "all_pass": true
+}

@@ -1,0 +1,29 @@
+{
+ "time": "Sat Dec  5 16:59:49 2026",
+ "phase": "levelcmp",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/levels-136.json",
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/levels-c.json"
+ ],
+ "checks": [
+  {
+   "id": "r5c",
+   "name": "Hera 6: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 1.77 dB), every take > -60 dBFS",
+   "ok": true,
+   "detail": "1.36.0 [-51.04, -49.27] (mean -50.16), candidate [-50.34, -49.33] (mean -49.84), master_q12 187 / 187"
+  },
+  {
+   "id": "r5c",
+   "name": "Cassia 1: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.00 dB), every take > -60 dBFS",
+   "ok": true,
+   "detail": "1.36.0 [-47.06, -47.06] (mean -47.06), candidate [-47.13, -47.08] (mean -47.11), master_q12 187 / 187"
+  },
+  {
+   "id": "r5c",
+   "name": "Oracle V: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.33 dB), every take > -60 dBFS",
+   "ok": true,
+   "detail": "1.36.0 [-52.39, -52.06] (mean -52.23), candidate [-52.4, -52.01] (mean -52.20), master_q12 187 / 187"
+  }
+ ],
+ "all_pass": true
+}

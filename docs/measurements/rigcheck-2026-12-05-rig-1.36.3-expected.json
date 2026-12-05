@@ -1,0 +1,82 @@
+{
+ "tree": "/Users/mg/projects/music/fm1/wt/rel1363",
+ "blast": {
+  "offset": 769,
+  "legit": 9830,
+  "raw": 883621888,
+  "length": 2527
+ },
+ "tone": {
+  "off": {
+   "db": -0.96,
+   "pinned": 0,
+   "peak": 0.9,
+   "muteBlock": -1
+  },
+  "cap": {
+   "1": {
+    "db": -3.02,
+    "pinned": 0,
+    "peak": 0.7106,
+    "muteBlock": -1
+   },
+   "2": {
+    "db": -6.02,
+    "pinned": 0,
+    "peak": 0.5031,
+    "muteBlock": -1
+   },
+   "3": {
+    "db": -9.02,
+    "pinned": 0,
+    "peak": 0.3562,
+    "muteBlock": -1
+   },
+   "4": {
+    "db": -12.02,
+    "pinned": 0,
+    "peak": 0.2521,
+    "muteBlock": -1
+   }
+  }
+ },
+ "back": {
+  "off": {
+   "db": -10.51,
+   "pinned": 0,
+   "peak": 0.3,
+   "muteBlock": -1
+  },
+  "cap6": {
+   "db": -10.51,
+   "pinned": 0,
+   "peak": 0.3,
+   "muteBlock": -1
+  }
+ },
+ "loud": {
+  "off": {
+   "db": -0.01,
+   "pinned": 0.996,
+   "peak": 1,
+   "muteBlock": -1
+  },
+  "cap6": {
+   "db": -120,
+   "pinned": 0,
+   "peak": 0,
+   "muteBlock": 85
+  },
+  "muteSeconds": 0.25
+ },
+ "quiet": {
+  "off": {
+   "db": -120,
+   "pinned": 0,
+   "peak": 0,
+   "muteBlock": -1
+  }
+ },
+ "ok": true,
+ "problems": []
+}

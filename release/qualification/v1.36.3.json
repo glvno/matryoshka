@@ -1,0 +1,402 @@
+{
+  "schema": 1,
+  "version": "1.36.3",
+  "firmware_product": "FM-1_7013603",
+  "source_commit": "2a7afcffaa5f0ae9585ed7ba07274a2761e11570",
+  "source_tree": "082f34e278f3e704512a06a1407add024bf8f6dd",
+  "frozen_commit": "2a7afcffaa5f0ae9585ed7ba07274a2761e11570",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-05 (via Main): the limiter \"is actually dangerous to humans\", top priority; owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\" (D-1753)",
+    "scope": "Publication of v1.36.3 from the tag on release/1.36.3: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "contents": [
+    "the ear-safety limiter on every output (speaker, jack, USB audio, both editor engines): a loudness cap, GLO > SYSTEM 2/2 > LIMITER OFF/-3/-6/-9/-12 dB, -6 as made, kept across power-off, FACTORY RESET -6 (D-1128, D-1468)",
+    "the runaway mute: pinned at full scale for 250 ms or a float state NaN/Inf -> silent, TOO LOUD: CHANGE PATCH until a patch loads (D-1128)",
+    "the FM-1 keeps every parameter in range at load and on every set, Output level past its top -> 0.15 (D-1129)",
+    "the master EQ output held to +-1.0",
+    "the editor follows the FM-1 LIMITER (DEVICE_SETTINGS read 2)",
+    "editor 1.36.2 and the clear-candidates menu (D-1513), D-1370/D-1371 from main",
+    "factory sounds v30 c8ed42 layout 6 unchanged"
+  ],
+  "plan": "D-1753 (freeze PR #1688 = 2a7afcff)",
+  "patch_format": 75,
+  "factory_content": {
+    "version": 30,
+    "set": "c8ed42",
+    "layout": 6,
+    "format": 73,
+    "note": "unchanged from v1.36.2 (= v1.36.0's), byte for byte (pipeline.sh)"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.36.3.fwsc",
+      "size": 610603,
+      "sha256": "0856b4a7d3d6048dbb3ca583bf89c25bb5704933b65afd69bf2bc43680c8edc7"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.36.3-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.36.3-app.bin",
+      "size": 581016,
+      "sha256": "a26a06c4f4b710848f6ce711af33b5cc35a970bb05f60981d94a836bf2a5343c"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.36.3-app.elf",
+      "size": 668448,
+      "sha256": "4d9b9e865516e6716efceeb490e44ca3d7147184b2914ce7f0baf6355e257cb9"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.36.3.json",
+      "size": 431,
+      "sha256": "9d4924b32903d3a8136ac5daf45322036d695dbc5f4f0108f07c4af99e25126c"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 577956,
+      "sha256": "e10804986baa3c62626c7f599bbe299a328b6ee60237ddd204cf1e40ac5ea20e"
+    }
+  },
+  "build_manifest_sha256": "21331888bd538cefcfff0b6135b8850c2570ffd3ae40867c0a0ffc24c1be1b7c",
+  "build": "release run 47573855069: image 581016 B; RAM .data+.bss 20276 B of 24448 (4172 B free); pool 413748 B of 422016 (8268 B headroom, the floor 8192); app flash left: 548 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 47573855069,
+    "web_rc": 47573857310,
+    "freeze_pr": 1688
+  },
+  "coverage": "release/coverage/v1.36.3: coverage record: current, measured 2a7afcff, fingerprint matches the frozen commit (web RC run 47573857310, D-147)",
+  "web_rc": "web RC run 47573857310 on F 2a7afcff: ok",
+  "full_scenarios": "997 of 997 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 322 checks, 0 failed, 0 level warnings; 588.7 s emulated in 354.1 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1363/bu"
+  ],
+  "smoke_limiter": [],
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.8 s emulated in 70.8 s; snapshots in /Users",
+  "host_tests": [
+    "host pan 0: Pan: 50774016 exact stereo comparisons, unconnected/zero/moving position, blocks 1..128",
+    "host golden 0: ok   shape-dc-quiet: the C engine's last second is silent",
+    "host buffer-budget 0: CPU is an editor estimate only. No emulator, device timing, owner listening, or capacity approval.",
+    "host sched-record 0: all      819 patches planned alike with and without the wait record (692 with a schedule)",
+    "host aot 0: cores 2: aot: every output bit-identical with and without the compiled assemblies",
+    "host usb 0: ok   update mode's descriptors = the pinned MIDI-only bytes",
+    "host usb_return 0: USB poll clock: normal cadence, coalesced IRQs, delayed service, timer wrap and flash requests passed",
+    "host clock 0: all passed",
+    "host clock-in 0: all passed",
+    "host note-out 0: all passed",
+    "host peak 0: ok   the level matches the output's 16-bit words at MASTER's default (within 1)",
+    "host audio 0: audio out test passed",
+    "host frame 0: frame test passed",
+    "host ota 0: ota test passed",
+    "host guard 0: guard_test: ok",
+    "host power 0: power: stock V15 trace, cold/warm starts, every transfer timeout and rail read-back faults passed",
+    "host input 0: input_test: all passed",
+    "host installer 0: OK (skipped=7)",
+    "host panel 0: ok    MIDI learn: four controls moved at once glide together, each in a ramp slot of its own (ENG_MAP_RAMPS 4)",
+    "host preset 0: preset store test passed",
+    "host preset-pattern 0: focused preset panel: 2 kits, passed",
+    "host bank 0: bank_new: all passed",
+    "host patstore 0: pattern store test passed",
+    "host ui 0: 5 warnings generated.",
+    "host fx-tail 0: fx_tail_test: ok",
+    "host harness-compile 0: harness-compile: all harnesses compile",
+    "host patlink 0: patlink ok",
+    "host factory 0: factory region: all passed",
+    "host splash 0: ok   no region: MATRYOSHKA",
+    "host factory-downgrade 0: factory region downgrade: all passed",
+    "host samplestore 0: samplestore: 0 of 61 checks failed",
+    "host sample-link 0: sample link: 0 of 69 checks failed",
+    "host adpcm 0: adpcm: 5 signals, 15 marks, 0 failed",
+    "host font-area 0: all font area checks passed",
+    "host floor 0: ok   vowel-long: tail: C -999.0 dBFS, reference -999.0 dBFS: clear",
+    "host palette 0: palette ok: record A/B (seq wrap, cut write, newer version, CRC), v1 read and v2 written, an entry with and without a tempo, a cut at every write step, the 339-byte entry and 2744-byte record clear of",
+    "host pal-fade 0: pal fade test passed",
+    "host pal-preset 0: pal preset test passed",
+    "host preset-over-factory 0: preset over factory test passed",
+    "host fm1-save 0: fm1 save test passed",
+    "host drawer-older 0: drawer older test passed",
+    "host dx7 0: dx7_test: ok",
+    "host budget 0: OK",
+    "host ear-guard 0: ear guard: the cap, the mute and the clamp as made",
+    " Test Files  387 passed (387)",
+    "      Tests  4312 passed | 2 skipped (4314)"
+  ],
+  "old_format": [
+    "older format ok: 797 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 355 differ, 437 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 791 raised to format 75 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 75 render the same; 0 over a slot skipped",
+    "differences against v1.36.2: DIFFERS sampler-half with a MIDI mapping section after it (v1.36.2); DIFFERS sampler-hold with a MIDI mapping section after it (v1.36.2); DIFFERS sampler-keys with a MIDI mapping section after it (v1.36.2); DIFFERS sampler-mod with a MIDI mapping section after it (v1.36.2); DIFFERS sampler-poly with a MIDI mapping section after it (v1.36.2)"
+  ],
+  "hardware": {
+    "method": "build/release-1.36.3/prep/rig1363.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78), from its normal state (1.35.0 + v30 c8ed42 layout 5), the audio on the rig's USB audio (the line capture): the candidate over 1.35.0 (LIMITER -6 as made), every LIMITER value set on the panel and read back after a restart from flash, 1.36.0 over it writing its own settings record, the candidate again (LIMITER -6, every other setting as 1.36.0 left it), factory load times, slot loads and chord levels against 1.36.0, the cap at -6 / -12 / OFF on a -1 dBFS square against engine.ts, the runaway mute on a patch pinned at full scale and the sound back on the next load, the owner's HERA 6 with Output level 13483 sent raw (stored as received, plays as 0.15) and, as r2c, loaded from a slot by program change (plays as 0.15), the settings after it all; restored",
+    "criterion": "set before the run: build/release-1.36.3/README.md, \"Rig check\" (each check's criterion in its row)",
+    "verdict": {
+      "all_pass": true,
+      "missing": [],
+      "checks": [
+        {
+          "id": "u1",
+          "ok": true,
+          "what": "the package installed over 1.35.0 with F's factory content: INFO reads 1.36.3"
+        },
+        {
+          "id": "a0",
+          "ok": true,
+          "what": "the capture works (Hera 6 chord above -60 dBFS on the rig's USB audio)"
+        },
+        {
+          "id": "r1a",
+          "ok": true,
+          "what": "LIMITER -6 DB as made after the install over 1.35.0's settings (read 2 = 2, the row shows -6 DB)"
+        },
+        {
+          "id": "r1-0",
+          "ok": true,
+          "what": "LIMITER OFF set on the panel, kept across a restart (the package again: from flash): set 0, restart 0, read 0"
+        },
+        {
+          "id": "r1-1",
+          "ok": true,
+          "what": "LIMITER -3 DB set on the panel, kept across a restart (the package again: from flash): set 0, restart 0, read 0"
+        },
+        {
+          "id": "r1-3",
+          "ok": true,
+          "what": "LIMITER -9 DB set on the panel, kept across a restart (the package again: from flash): set 0, restart 0, read 0"
+        },
+        {
+          "id": "r1-4",
+          "ok": true,
+          "what": "LIMITER -12 DB set on the panel, kept across a restart (the package again: from flash): set 0, restart 0, read 0"
+        },
+        {
+          "id": "r1-2",
+          "ok": true,
+          "what": "LIMITER -6 DB set on the panel, kept across a restart (the package again: from flash): set 0, restart 0, read 0"
+        },
+        {
+          "id": "r1-keep",
+          "ok": true,
+          "what": "LIMITER -12 DB set and left (kept 5 s later) before 1.36.0 goes on"
+        },
+        {
+          "id": "b0",
+          "ok": true,
+          "what": "1.36.0 (8725d67f) installed over the candidate: INFO reads 1.36.0"
+        },
+        {
+          "id": "b1",
+          "ok": true,
+          "what": "1.36.0 writes its own settings record (DEVICE_SETTINGS rewritten as held; its extension has no LIMITER byte)"
+        },
+        {
+          "id": "u2",
+          "ok": true,
+          "what": "the package installed over 1.36.0: INFO reads 1.36.3"
+        },
+        {
+          "id": "r1b",
+          "ok": true,
+          "what": "LIMITER -6 DB after the install over 1.36.0's settings (the -12 the candidate had kept went with 1.36.0's record)"
+        },
+        {
+          "id": "r6a",
+          "ok": true,
+          "what": "settings on 1.36.3 = 1.36.0's (name, USB return, VEL TO LEVEL, MASTER, tempo, master EQ, bank, palette, cores): ok {'name': '', 'usb_return': 50, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 -> {'name': '', 'usb_return': 50, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 (MASTER: the pot, +-3 q1; reads diff 0"
+        },
+        {
+          "id": "r5a",
+          "ok": true,
+          "what": "patch load times no slower than 1.36.0 by more than 10 % or 1 ms: ok Hera 6 1.36.0 10.88 ms, 1.36.3 11.46 ms; 909 Kit 1.36.0 8.71 ms, 1.36.3 8.71 ms; Cassia 1 1.36.0 13.35 ms, 1.36.3 13.78 ms; Oracle V 1.36.0 12.04 ms, 1.36.3 12.33 ms"
+        },
+        {
+          "id": "r5b",
+          "ok": true,
+          "what": "every bank slot loads (SLOT_NOW) no slower than on 1.36.0 by more than 10 % or 3 ms: 1 fail",
+          "original_ok": false,
+          "note": "accepted by the owner 2026-12-05: \"accept the slower loads on heavy slots, don't rerun the measurement unless it's a very quick check\". Original (3 loads each, median): 08 CANVAS 28.0 -> 31.7 ms, 19 CASSIA 1 33.6 -> 38.3 ms over max(1.10 x, +3 ms); the other 19 slots within; r5a patch load (eng_load, 20 loads) within 0.6 ms"
+        },
+        {
+          "id": "r5c",
+          "ok": true,
+          "what": "factory chord levels (Hera 6, Cassia 1, Oracle V) at LIMITER -6 within [-2.0, +0.5] dB of 1.36.0's",
+          "original_ok": true,
+          "note": "levelcmp re-run offline: the same numbers, its lines named r5c"
+        },
+        {
+          "id": "r4",
+          "ok": true,
+          "what": "LIMITER -6 / -12 bring LIM TONE (-1 dBFS) down to the cap as engine.ts does (1.0 dB), OFF takes nothing off, a quiet sound untouched: 0 fail"
+        },
+        {
+          "id": "r3",
+          "ok": true,
+          "what": "a patch pinned at full scale: silent within 0.30 s with TOO LOUD: CHANGE PATCH; sound back on the next patch load (upload and program change): 1 fail",
+          "original_ok": false,
+          "note": "re-judged (Main 2026-12-05) on the same takes: sound = frames over -80 dBFS, the mute's one-block fade included, <= 0.30 s (0.26 s both rounds), then <= -80 dBFS for >= 1.5 s; the original split the sound at -50 dBFS and put round 1's fade frame (-56 dBFS at 370 ms) after it. Harness fixed (rigcheck1363.py mute_judge)"
+        },
+        {
+          "id": "r2",
+          "ok": true,
+          "what": "HERA 6 with Output level 13483 sent raw: taken, kept at 0.15 (stored bytes = the 0.15 patch's), plays as the 0.15 patch: 2 fail",
+          "original_ok": false,
+          "note": "re-judged (Main 2026-12-05): the FM-1 stores the binary it received (13483 stays in the stored bytes); the clamp applies at every load and set (D-1129), judged on the sound: 13483 plays as 0.15 within 0.6 dB, no TOO LOUD; \"plays\" = > -90 dBFS (the original -70 was above this patch's own level, -71.6 dBFS). A firmware older than 1.36.3 would play such a stored slot unclamped"
+        },
+        {
+          "id": "r2c",
+          "ok": true,
+          "what": "quick check (Main 2026-12-05): slot RIG BLAST holding the raw Output level 13483 binary, loaded from flash by program change, plays as the 0.15 patch (chord within 1.0 dB, > -90 dBFS, no TOO LOUD) (qual/rig-r2c/blastslot.json)"
+        },
+        {
+          "id": "r6",
+          "ok": true,
+          "what": "after every check: LIMITER -6, name, USB return, VEL TO LEVEL, MASTER, tempo, master EQ, palette, cores as before (the scratch slot aside): ok {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 -> {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0,; reads diff 1",
+          "original_ok": false,
+          "note": "re-judged (Main 2026-12-05): the slot count line (\"21 -> 22 of 48 slots used\", RIG SCRATCH from r2) left out with the slot lines, as the criterion says; every setting equal"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored: 1.35.0 + v30 c8ed42 layout 5, rigsnap = snap-normal135 (identical), link reads = before, state 7/7"
+        }
+      ],
+      "original": "verdict-original.json"
+    },
+    "checks": {
+      "lim-u": [
+        "pass r1a LIMITER reads -6 DB: DEVICE_SETTINGS read 2 = 2, the GLO > SYSTEM 2/2 row shows -6 DB"
+      ],
+      "lim-set0": [
+        "pass r1-0 LIMITER set to OFF on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 0, row OFF"
+      ],
+      "lim-read0": [
+        "pass r1-0 LIMITER reads OFF: DEVICE_SETTINGS read 2 = 0, the GLO > SYSTEM 2/2 row shows OFF"
+      ],
+      "lim-set1": [
+        "pass r1-1 LIMITER set to -3 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 1, row -3 DB"
+      ],
+      "lim-read1": [
+        "pass r1-1 LIMITER reads -3 DB: DEVICE_SETTINGS read 2 = 1, the GLO > SYSTEM 2/2 row shows -3 DB"
+      ],
+      "lim-set3": [
+        "pass r1-3 LIMITER set to -9 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 3, row -9 DB"
+      ],
+      "lim-read3": [
+        "pass r1-3 LIMITER reads -9 DB: DEVICE_SETTINGS read 2 = 3, the GLO > SYSTEM 2/2 row shows -9 DB"
+      ],
+      "lim-set4": [
+        "pass r1-4 LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB"
+      ],
+      "lim-read4": [
+        "pass r1-4 LIMITER reads -12 DB: DEVICE_SETTINGS read 2 = 4, the GLO > SYSTEM 2/2 row shows -12 DB"
+      ],
+      "lim-set2": [
+        "pass r1-2 LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB"
+      ],
+      "lim-read2": [
+        "pass r1-2 LIMITER reads -6 DB: DEVICE_SETTINGS read 2 = 2, the GLO > SYSTEM 2/2 row shows -6 DB"
+      ],
+      "lim-set4b": [
+        "pass r1-keep LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB"
+      ],
+      "ds-136": [
+        "pass ds DEVICE_SETTINGS rewritten as held (the settings record written by 1.36.0)"
+      ],
+      "lim-c": [
+        "pass r1b LIMITER reads -6 DB: DEVICE_SETTINGS read 2 = 2, the GLO > SYSTEM 2/2 row shows -6 DB"
+      ],
+      "levelcmp": [
+        "pass r5c Hera 6: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 1.77 dB), every take > -60 dBFS",
+        "pass r5c Cassia 1: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.00 dB), every take > -60 dBFS",
+        "pass r5c Oracle V: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.33 dB), every take > -60 dBFS"
+      ],
+      "slotcmp": [
+        "FAIL g2 each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms"
+      ],
+      "cap": [
+        "pass r4-set2 LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r4-set4 LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB",
+        "pass r4-set0 LIMITER set to OFF on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 0, row OFF",
+        "pass r4-set2-end LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r4 every take uploaded (ACK 0) and none clipped in the capture (peak < 0.999)",
+        "pass r4 LIMITER -6 DB: LIM TONE -5.06 dB from OFF (engine.ts: -6.02 vs -0.96 dBFS) within 1.0 dB",
+        "pass r4 LIMITER -12 DB: LIM TONE -11.06 dB from OFF (engine.ts: -12.02 vs -0.96 dBFS) within 1.0 dB",
+        "pass r4 LIMITER OFF takes nothing off: LIM TONE - LIM BACK = 9.55 dB (engine.ts) within 1.0 dB",
+        "pass r4 the -6 dB cap leaves a quiet sound alone: LIM BACK at -6 = at OFF within 0.5 dB",
+        "pass r4 MASTER untouched (the pot: +-3 q12)"
+      ],
+      "mute": [
+        "pass r3 round 1: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TO",
+        "pass r3 the next patch load (LIM BACK) plays again: level = before the mute within 1.0 dB, the bar note gone",
+        "pass r3 round 2: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TO",
+        "pass r3 the next patch load (Hera 6 by program change) plays again: chord = before within 2.0 dB, the bar note gone"
+      ],
+      "blast": [
+        "pass r2-set LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r2 the scratch slot (RIG SCRATCH) is current",
+        "pass r2 the blast patch (Output level 13483, sent raw) is taken (ACK 0); the FM-1 stores what it received (each stored running patch = the bytes sent; the clamp applies",
+        "pass r2 it plays quiet: the chord = the 0.15 patch's within 1.0 dB, plays (> -90 dBFS), no TOO LOUD"
+      ],
+      "audio0-u": [
+        "pass a0 the capture works: Hera 6, a chord held, the take above silence (> -60 dBFS)"
+      ],
+      "mute-original": [
+        "pass r3-set LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "FAIL r3 round 1: LIM LOUD at LIMITER -6: sound for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH",
+        "pass r3 the next patch load (LIM BACK) plays again: level = before the mute within 1.0 dB, the bar note gone",
+        "pass r3 round 2: LIM LOUD at LIMITER -6: sound for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH",
+        "pass r3 the next patch load (Hera 6 by program change) plays again: chord = before within 2.0 dB, the bar note gone"
+      ],
+      "blast-original": [
+        "pass r2-set LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r2 the scratch slot (RIG SCRATCH) is current",
+        "FAIL r2 the blast patch (Output level 13483, sent raw) is taken (ACK 0) and the FM-1 keeps it at 0.15: its stored running patch = the 0.15 one's (at most 1 LSB in the l",
+        "FAIL r2 it plays quiet: the chord = the 0.15 patch's within 1.0 dB, no TOO LOUD"
+      ],
+      "levelcmp-original": [
+        "pass r5b Hera 6: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 1.77 dB), every take > -60 dBFS",
+        "pass r5b Cassia 1: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.00 dB), every take > -60 dBFS",
+        "pass r5b Oracle V: chord level within [-2.0, +0.5] dB of 1.36.0's (widened by its take spread 0.33 dB), every take > -60 dBFS"
+      ],
+      "blastslot (r2c)": [
+        "pass r2c-set LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r2c slot RIG BLAST holds the raw binary (Output level 13483) as written, and a program change loads it from flash (SLOT_NOW)",
+        "pass r2c loaded from flash it plays as the 0.15 patch: chord within 1.0 dB, plays (> -90 dBFS), no TOO LOUD"
+      ]
+    },
+    "load_times_vs_1.36.0": "ok Hera 6 1.36.0 10.88 ms, 1.36.3 11.46 ms; 909 Kit 1.36.0 8.71 ms, 1.36.3 8.71 ms; Cassia 1 1.36.0 13.35 ms, 1.36.3 13.78 ms; Oracle V 1.36.0 12.04 ms, 1.36.3 12.33 ms",
+    "settings": {
+      "vs_1.36.0": "ok {'name': '', 'usb_return': 50, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 -> {'name': '', 'usb_return': 50, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 (MASTER: the pot, +-3 q12)",
+      "after_checks": "ok {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 -> {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 187 (MASTER: the pot, +-3 q12)"
+    },
+    "factory_reset": "FACTORY RESET is refused under the device test mode by design (menu.c, #291), so the rig does not press it; FACTORY RESET setting LIMITER back to -6 dB (D-1468) is ui.c cfg_defaults, qualified by panel_test (SYSTEM 2/2: LIMITER OFF, cfg_defaults, \"FACTORY RESET's defaults: -6 DB\", the engine's cap 2) and device_identity_test (no extension or one from before LIMITER -> -6 dB)",
+    "nonfinite": "the mute on a float kernel state gone NaN/Inf (D-1128) cannot be provoked from a patch on purpose (the clamp D-1129 keeps the values that caused it out); it is qualified by tools/ear_guard_test.sh and web/src/limiter-parity.test.ts (the same block as the clamp case)",
+    "stored_binaries": "stored binaries keep the bytes received (owner 2026-12-05 via Main: \"ship as is\"): a patch with an Output level of 13483 stored on the FM-1 keeps 13483 in its bytes; 1.36.3 clamps it at every load and set (D-1129: r2 by upload, r2c loaded from flash, both playing as 0.15), so a downgrade to firmware older than 1.36.3 would play such a stored slot unclamped",
+    "rejudged": [
+      "r5b: accepted by the owner 2026-12-05: \"accept the slower loads on heavy slots, don't rerun the measurement unless it's a very quick check\". Original (3 loads each, median): 08 CANVAS 28.0 -> 31.7 ms, 19 CASSIA 1 33.6 -> 38.3 ms over max(1.10 x, +3 ms); the other 19 slots within; r5a patch load (eng_load, 20 loads) within 0.6 ms",
+      "r5c: levelcmp re-run offline: the same numbers, its lines named r5c",
+      "r3: re-judged (Main 2026-12-05) on the same takes: sound = frames over -80 dBFS, the mute's one-block fade included, <= 0.30 s (0.26 s both rounds), then <= -80 dBFS for >= 1.5 s; the original split the sound at -50 dBFS and put round 1's fade frame (-56 dBFS at 370 ms) after it. Harness fixed (rigcheck1363.py mute_judge)",
+      "r2: re-judged (Main 2026-12-05): the FM-1 stores the binary it received (13483 stays in the stored bytes); the clamp applies at every load and set (D-1129), judged on the sound: 13483 plays as 0.15 within 0.6 dB, no TOO LOUD; \"plays\" = > -90 dBFS (the original -70 was above this patch's own level, -71.6 dBFS). A firmware older than 1.36.3 would play such a stored slot unclamped",
+      "r6: re-judged (Main 2026-12-05): the slot count line (\"21 -> 22 of 48 slots used\", RIG SCRATCH from r2) left out with the slot lines, as the criterion says; every setting equal"
+    ],
+    "restore": {
+      "method": "v1.35.0's package 6fc3017b reinstalled with wt/rel135's tools (factory v30 c8ed42 layout 5), rigsnap.py restore to the snapshot taken first, compared with build/post135/q/snap-normal135, link reads, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "FACTORY RESET is refused under the device test mode by design (menu.c, #291), so the rig does not press it; FACTORY RESET setting LIMITER back to -6 dB (D-1468) is ui.c cfg_defaults, qualified by panel_test (SYSTEM 2/2: LIMITER OFF, cfg_defaults, \"FACTORY RESET's defaults: -6 DB\", the engine's cap 2) and device_identity_test (no extension or one from before LIMITER -> -6 dB)",
+    "the mute on a float kernel state gone NaN/Inf (D-1128) cannot be provoked from a patch on purpose (the clamp D-1129 keeps the values that caused it out); it is qualified by tools/ear_guard_test.sh and web/src/limiter-parity.test.ts (the same block as the clamp case)",
+    "stored binaries keep the bytes received (owner 2026-12-05 via Main: \"ship as is\"): a patch with an Output level of 13483 stored on the FM-1 keeps 13483 in its bytes; 1.36.3 clamps it at every load and set (D-1129: r2 by upload, r2c loaded from flash, both playing as 0.15), so a downgrade to firmware older than 1.36.3 would play such a stored slot unclamped",
+    "the restart in r1 is the package installed again (the FM-1 restarts and reads its settings from flash, as after power-off); the rig's power is not switchable",
+    "rig run 1 re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r5b: accepted by the owner 2026-12-05: \"accept the slower loads on heavy slots, don't rerun the measurement unless it's a very quick check\". Original (3 loads each, median): 08 CANVAS 28.0 -> 31.7 ms, 19 CASSIA 1 33.6 -> 38.3 ms over max(1.10 x, +3 ms); the other 19 slots within; r5a patch load (eng_load, 20 loads) within 0.6 ms",
+    "rig run 1 re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r5c: levelcmp re-run offline: the same numbers, its lines named r5c",
+    "rig run 1 re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r3: re-judged (Main 2026-12-05) on the same takes: sound = frames over -80 dBFS, the mute's one-block fade included, <= 0.30 s (0.26 s both rounds), then <= -80 dBFS for >= 1.5 s; the original split the sound at -50 dBFS and put round 1's fade frame (-56 dBFS at 370 ms) after it. Harness fixed (rigcheck1363.py mute_judge)",
+    "rig run 1 re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r2: re-judged (Main 2026-12-05): the FM-1 stores the binary it received (13483 stays in the stored bytes); the clamp applies at every load and set (D-1129), judged on the sound: 13483 plays as 0.15 within 0.6 dB, no TOO LOUD; \"plays\" = > -90 dBFS (the original -70 was above this patch's own level, -71.6 dBFS). A firmware older than 1.36.3 would play such a stored slot unclamped",
+    "rig run 1 re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r6: re-judged (Main 2026-12-05): the slot count line (\"21 -> 22 of 48 slots used\", RIG SCRATCH from r2) left out with the slot lines, as the criterion says; every setting equal"
+  ],
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}

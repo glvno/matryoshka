@@ -1,0 +1,34 @@
+{
+ "time": "Sat Dec  5 16:49:21 2026",
+ "phase": "blast",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/lim"
+ ],
+ "checks": [
+  {
+   "id": "r2-set",
+   "name": "LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+   "ok": true,
+   "detail": "page found True, clicks [], row '-6 DB', read {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': 2}"
+  },
+  {
+   "id": "r2",
+   "name": "the scratch slot (RIG SCRATCH) is current",
+   "ok": true,
+   "detail": 48
+  },
+  {
+   "id": "r2",
+   "name": "the blast patch (Output level 13483, sent raw) is taken (ACK 0) and the FM-1 keeps it at 0.15: its stored running patch = the 0.15 one's (at most 1 LSB in the level word)",
+   "ok": false,
+   "detail": "acks 0/0, stores 0/0, lengths 2527/2527, differing bytes [769, 770, 771, 772], word (9830, 883621888, 769)"
+  },
+  {
+   "id": "r2",
+   "name": "it plays quiet: the chord = the 0.15 patch's within 1.0 dB, no TOO LOUD",
+   "ok": false,
+   "detail": "-72.19 vs -71.62 dBFS, TOO LOUD False, master_q12 187"
+  }
+ ],
+ "all_pass": false
+}

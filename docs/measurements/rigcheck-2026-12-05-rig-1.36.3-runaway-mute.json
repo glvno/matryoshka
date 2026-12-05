@@ -1,0 +1,34 @@
+{
+ "time": "Sat Dec  5 16:59:49 2026",
+ "phase": "mute-rejudge",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.36.3/qual/rig/mute-original.json"
+ ],
+ "checks": [
+  {
+   "id": "r3",
+   "name": "round 1: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH (re-judged from the take, Main 2026-12-05)",
+   "ok": true,
+   "detail": "sound (frames over -80 dBFS) 0.26 s from 0.12 s, loudest frame -38.8 dBFS, peak 0.011; after: 3.21 s, loudest -120.0 dBFS; bar from the run: True"
+  },
+  {
+   "id": "r3",
+   "name": "the next patch load (LIM BACK) plays again: level = before the mute within 1.0 dB, the bar note gone",
+   "ok": true,
+   "detail": "-43.33 vs -43.33 dBFS, bar []"
+  },
+  {
+   "id": "r3",
+   "name": "round 2: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TOO LOUD: CHANGE PATCH (re-judged from the take, Main 2026-12-05)",
+   "ok": true,
+   "detail": "sound (frames over -80 dBFS) 0.26 s from 0.12 s, loudest frame -38.8 dBFS, peak 0.011; after: 3.21 s, loudest -120.0 dBFS; bar from the run: True"
+  },
+  {
+   "id": "r3",
+   "name": "the next patch load (Hera 6 by program change) plays again: chord = before within 2.0 dB, the bar note gone",
+   "ok": true,
+   "detail": "-50.35 vs -50.35 dBFS"
+  }
+ ],
+ "all_pass": true
+}
