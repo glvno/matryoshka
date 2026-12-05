@@ -230,6 +230,15 @@ export class Snapshots {
     return d.s;
   }
 
+  /** Clear candidate list: every candidate but the current one into Recently deleted, the last first so each keeps its
+   *  place then. The ones taken out, the first in the list first: put back in that order, each goes back to its place */
+  clear(): Deleted[] {
+    const keep = this.shown;
+    const gone: Deleted[] = [];
+    for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i] !== keep) gone.unshift(this.remove(this.list[i].letter)!);
+    return gone;
+  }
+
   /** put a candidate at place `to` of the list (#1040): its letter stays, the switch follows the new order */
   move(letter: string, to: number): void {
     const i = this.list.findIndex((s) => s.letter === letter);
