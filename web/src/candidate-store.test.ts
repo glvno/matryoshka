@@ -39,12 +39,16 @@ function recorder(seed: CandidateSet[] = []) {
 const settle = () => new Promise((r) => setTimeout(r, 60));
 
 describe('candidate sets per patch (D-972 as amended)', () => {
-  it('a set is worth keeping with 2 or more candidates, or one tweaked; layout and name are not tweaks', () => {
+  it('a set is worth keeping with 2 or more candidates, or one tweaked or with a preset loaded since it was made; layout and name are not tweaks', () => {
     const p = patch('Pad');
     expect(worthKeeping(set('s', 'Pad', [cand('A', p)]))).toBe(false);
     expect(worthKeeping(set('s', 'Pad', [cand('A', patch('Moved', 40), p)]))).toBe(false);
     expect(worthKeeping(set('s', 'Pad', [cand('A', patch('Pad', 0, { tag: 1 }), p)]))).toBe(true);
     expect(worthKeeping(set('s', 'Pad', [cand('A', p), cand('B', p)]))).toBe(true);
+    // (#1690: a preset loaded untweaked made the patch as loaded its original; the patch as made says it changed)
+    const loaded = patch('Pad', 0, { tag: 'preset' });
+    expect(worthKeeping(set('s', 'Pad', [{ ...cand('A', loaded), asMade: JSON.stringify(p) }]))).toBe(true);
+    expect(worthKeeping(set('s', 'Pad', [{ ...cand('A', p), asMade: JSON.stringify(p) }]))).toBe(false);
   });
 
   it('find: a candidate holding the patch beats a set with its name; most recently opened first; `except` skipped', async () => {

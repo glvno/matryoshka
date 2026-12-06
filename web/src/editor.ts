@@ -212,8 +212,9 @@ function kindMark(kind: ButtonKind | 'main'): SVGSVGElement {
   return svg;
 }
 const HISTORY = 40;
-/** an undo step: the patch (Editor.snap). Each candidate has its own steps (owner 2026-11-24): a switch is not a step */
-type UndoStep = { s: string };
+/** an undo step: the patch (Editor.snap). Each candidate has its own steps (owner 2026-11-24): a switch is not a step.
+ *  `made`: the candidate's original before the step, when the step changed it (a preset loaded, presetChange) */
+type UndoStep = { s: string; made?: string };
 /** a logarithmic slider's value rounded to the parameter's step (a glide time to the ms, a cutoff to the Hz), not to a whole number */
 function snapTo(pd: ParamDef, v: number): number {
   const step = pd.step ?? 0;
@@ -1060,7 +1061,7 @@ export class Editor {
     this.endPass(); // (a pass being recorded is a step of its own)
     const e = this.history.pop();
     if (e === undefined) return this.ev.onError(`nothing to undo${this.snaps.list.length > 1 ? ` on ${this.snaps.current}: each candidate has its own undo` : ''}`);
-    this.future.push({ s: this.snap() });
+    this.future.push(this.stepBack(e));
     this.restore(e.s);
     this.ev.onHistory?.('undo');
   }
@@ -1071,9 +1072,21 @@ export class Editor {
     this.endPass(); // (a pass being recorded is a step of its own)
     const e = this.future.pop();
     if (e === undefined) return this.ev.onError(`nothing to redo${this.snaps.list.length > 1 ? ` on ${this.snaps.current}` : ''}`);
-    this.history.push({ s: this.snap() });
+    this.history.push(this.stepBack(e));
     this.restore(e.s);
     this.ev.onHistory?.('redo');
+  }
+
+  /** the step back to now from undo step `e` about to be taken: a step that changed the candidate's original (`made`)
+   *  puts it back, and the step back keeps the one it replaces */
+  private stepBack(e: UndoStep): UndoStep {
+    const now: UndoStep = { s: this.snap() };
+    if (e.made !== undefined) {
+      now.made = this.snaps.shown.original;
+      this.snaps.shown.original = e.made;
+      this.madeNow = null;
+    }
+    return now;
   }
 
   /** a structural change from outside (the tutorial's "do it for me"): undoable like the editor's own */
@@ -1121,9 +1134,10 @@ export class Editor {
 
   /**
    * A structural change: run it, keep the assemblies consistent, remember the previous state for undo, redraw and tell
-   * the host. An error undoes the change and goes to the status line. Returns whether something changed.
+   * the host. An error undoes the change and goes to the status line. Returns whether something changed. `after` runs
+   * once the change is a step, before the redraw.
    */
-  private change(fn: () => unknown): boolean {
+  private change(fn: () => unknown, after?: () => void): boolean {
     const glide = this.glideNext;
     this.glideNext = undefined;
     const before = this.mark();
@@ -1141,6 +1155,7 @@ export class Editor {
     this.report(reconcileAll(this.patch, DEFS).map((l) => `assembly "${l}" is empty and was removed`));
     syncTied(this.patch, DEFS);   // (what a card row sets follows its first: a cable, a route or a range made on it, #357)
     if (!this.commit(before)) return false;
+    after?.();
     this.rebuild();
     this.ev.onStructure(this.patch, glide && { ...glide, before: this.revive(before) });
     // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
@@ -6396,6 +6411,25 @@ export class Editor {
     });
   }
 
+  /** a preset loaded into the candidate heard (change): a preset change alone is not a tweak (#1690, D-1425). A candidate
+   *  as made before the load is as made after it: the patch as loaded becomes its original, so "tweaked", revert and the
+   *  sliders' grey ticks wait for an edit to a value. The step keeps the original it replaces (`made`), and undo puts it
+   *  back. The first such load keeps the patch as made (`asMade`), so the candidate is still kept with the patch when
+   *  another patch is opened (candidate-store.ts worthKeeping). A candidate already tweaked keeps its original */
+  private presetChange(fn: () => unknown): boolean {
+    const s = this.snaps.shown;
+    const clean = !this.tweaked(s);
+    const was = this.history[this.history.length - 1];
+    return this.change(fn, () => {
+      const step = this.history[this.history.length - 1];
+      if (!clean || !step || step === was) return;   // (inside an open gesture or chain: no step of its own)
+      step.made = s.original;
+      s.asMade ??= s.original;
+      s.original = JSON.stringify(this.patch);
+      this.madeNow = null;
+    });
+  }
+
   /** load the selected preset into an assembly: one undo step (an FX drawer preset rebuilds the drawer to match first).
    *  An instrument with a drawer then shows a note of what changed, with Undo, and marks the changes on its drawer
    *  (fxsound design D, owner 2026-11-24) */
@@ -6405,7 +6439,7 @@ export class Editor {
     const diff = scope && presetDiff(this.patch, a, pr, scope);
     this.dropNote();
     this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: pr.name, preset: pr };   // (the engines hide the seam, #1545)
-    if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
+    if (!this.presetChange(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
     // (one made on another version: which of its rows the translation dropped or defaulted, Q5)
@@ -6577,7 +6611,7 @@ export class Editor {
         const since = Date.now();
         if (!restoreFactory(stored)) return;
         this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: factory.name, preset: factory };   // (#1545)
-        this.change(() => applyPreset(this.patch, a, factory, true));
+        this.presetChange(() => applyPreset(this.patch, a, factory, true));
         this.ev.onFactoryRestored?.(stored, factory, since);
       } });
       else items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
