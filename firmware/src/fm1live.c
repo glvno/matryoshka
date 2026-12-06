@@ -318,8 +318,9 @@ static void rdr_poll(void)
     for (i = rdr_at; i < n && (e = rdr_add(o, k, p, &scr_text[idx[i]])) != RDR_FULL; i++)
         if (e != k)                         /* (as many texts as one SAY holds) */
             k = e, p = &scr_text[idx[i]];
-    if (k && !live_room(k + 9u + (ann.later_set ? (uint32_t)strlen(ann.later) + 9u : 0u)))
+    if (k && !live_room(k + 9u))
         return;                             /* (no room for it whole: the next pass) */
+    ann.later_set = 0;                      /* (a readout still waiting is part of the screen being said) */
     if (k)
         ann_say(o, 0, rdr_now ? ANN_NOW : 0u);
     rdr_now = 0;
