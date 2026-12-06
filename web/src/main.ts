@@ -16,7 +16,7 @@ import { CandidateStore, idbBackend, legacySet, LEGACY_STORE, memoryBackend, SET
 import { armedFromMask, armMask } from './arm';
 import './factory-presets'; // the factory engines' presets (#193)
 import { assemblyOf, chainHelpers, rackOf } from './assembly';
-import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM } from './protocol';
+import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM, oneCoreText } from './protocol';
 import { applyImport, backupFile, backupKeys, collectKeys, importSummary, receiveMigration } from './migrate';
 import { moveOffer, onPagesDev } from './move-offer';
 import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings, velLevelUse } from './cpu';
@@ -4103,7 +4103,8 @@ async function connectFm1(ask = false): Promise<void> {
     showBudget();
     readFm1Vel();
     const several = (device.identity?.count ?? 1) > 1 ? `; ${device.identity!.count} FM-1s answered, Choose FM-1… switches` : '';
-    devStatus(`${fm1Name()} connected (protocol ${info.version}, up to ${info.maxModules} modules, flash ${info.flashOk ? 'ok' : 'not available'})${several}`);
+    const oneCore = oneCoreText(info);   // (#1702: the FM-1 gave up its second core until power-off, and why)
+    devStatus(`${fm1Name()} connected (protocol ${info.version}, up to ${info.maxModules} modules, flash ${info.flashOk ? 'ok' : 'not available'})${several}${oneCore ? `; ${oneCore}` : ''}`);
     for (const id of ['dev-send', 'dev-store', 'dev-presets']) $<HTMLInputElement>(id).disabled = false;
     $('dev-btn').textContent = 'Reconnect';
     armsReported = false;                                   // (whether this firmware reports its armed set shows with its first ARMS_NOW)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **New: the FM-1 says when it gives up its second core, and keeps why** (issue #1702, [D-1130](docs/ledger/engine.md#D-1130)). When the FM-1 stops using its second core, it runs on one core until you switch it off. The top bar now says `1 CORE: POWER OFF TO RESET` once, on any page, and again after a restart that kept one core. Switch the FM-1 off and on to get both cores back. The FM-1 also keeps the reason (a job it refused, a job back late, a wrong self-test answer, or a crash) and when it happened, until you switch it off. When the editor connects, its status line says "FM-1 is on 1 core since …", and `tools/m1_link.py cores` prints the whole record.
+
 ## 1.36.4 — 2026-12-06
 
 - **Editor 1.36.4: the Output card can no longer be deleted, a preset change alone no longer marks a sound as tweaked, Clear candidates is a button, New patch starts with From scratch, and a Library row's buttons stay in reach** ([D-1754](docs/ledger/releases.md#D-1754)). This is an editor update only: the FM-1 stays on firmware 1.36.3, and the firmware the editor offers is still 1.36.3's.

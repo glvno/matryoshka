@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
+import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE_PALETTE, hasPaletteFeature, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry } from './protocol';
 
@@ -162,6 +162,18 @@ describe('sandbox mode on the wire', () => {
     expect(editorSkips(info(1 | 8, 15), false)).toBe(true);
     expect(editorSkips(info(1 | 8, 15), true)).toBe(false);   // (the test tools' page: the rig is set to IGNORE)
     expect(editorSkips(null, false)).toBe(false);
+  });
+
+  it('INFO byte 28 (#1702): why the FM-1 is on one core until power-off, and the status line\'s words for it', () => {
+    const info = (b28?: number) => parseInfo(parse(frame(CMD.info, [1, 64, 255, 1, 8, 246, 255, 31, 48, 1, 36, 0, 0, 0, 0, 48, ...Array<number>(12).fill(0), ...(b28 === undefined ? [] : [b28])]))!)!;
+    expect(info().oneCore).toBeUndefined();   // (firmware before it: 28 bytes)
+    expect(info(0).oneCore).toBeUndefined();   // (both cores)
+    expect(oneCoreText(info(0))).toBe('');
+    expect(info(2).oneCore).toBe(2);
+    expect(oneCoreText(info(2))).toBe('FM-1 is on 1 core since a job came back late: power it off to reset');
+    expect(oneCoreText(info(1))).toBe('FM-1 is on 1 core since it refused a job: power it off to reset');
+    expect(oneCoreText(info(4))).toBe('FM-1 is on 1 core since its self-test answered wrong: power it off to reset');
+    expect(oneCoreText(info(5))).toBe('FM-1 is on 1 core since a crash: power it off to reset');
   });
 
   it('ARMS (#191): the editor\'s armed set as proto.c reads it (u32 LE words), feature bit 20; four words with bit 21 (#721), eight with INFO byte 25 bit 4 (#1286)', async () => {

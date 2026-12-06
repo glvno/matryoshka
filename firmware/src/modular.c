@@ -37,6 +37,9 @@
 #include "fm1_sys.h"
 #include "fm1_irq.h"
 #include "fm1_guard.h"
+static volatile uint32_t fm1_ms;                   /* milliseconds since boot (TIMER5 ISR) */
+static volatile uint32_t eng_halves;               /* the audio halves rendered since boot (audio.c's, declared there too):
+                                                    * with fm1_ms, when fm1_cpu1.h's bar was set (#1702) */
 #include "fm1_cpu1.h"          /* the second core (#271: main.c starts and checks it; engine.c render_split hands it parts) */
 #include "fm1_timer.h"
 #define FM1_TICK_SPLIT_ARM(ticks) fm1_timer2_once(ticks)   /* a split dim pulse ends in TIMER2 (#803; main.c fm1_timer2_irq) */
@@ -53,7 +56,6 @@
 #include "fm1_lcd_hw.h"
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 
-static volatile uint32_t fm1_ms;                   /* milliseconds since boot (TIMER5 ISR) */
 struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
 #define BOOTGUARD_MAGIC 0x42475244u
 
@@ -172,6 +174,7 @@ static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the ed
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */
 static int m1_midi_out(void);                                  /* main.c: MENU > MIDI OUT (INFO says it) */
 static int m1_editor_ignore(void);                             /* main.c: GLO > SYSTEM > EDITOR at IGNORE (INFO says it, #702) */
+static uint32_t m1_one_core(void);                             /* main.c: why the second core is barred (INFO byte 28, #1702) */
 #include "sandbox_msg.h"
 static void m1_sandbox(const sb_page_t *s);                    /* sandbox_ui.c: the editor's page in sandbox mode */
 static int m1_test_key(uint32_t id, int down);                 /* main.c: the device test mode (#291) */

@@ -104,6 +104,7 @@
 #define MSG_HOLD_RESET MSG_HOLD_GLO ": ERASE ALL"     /* (the bank, patterns, palette and presets: main.c defaults_now) */
 #define MSG_HOLD_PADS MSG_HOLD_GLO ": CLEAR PADS"
 #define MSG_LOW_BATTERY "LOW BATTERY"
+#define MSG_ONE_CORE "1 CORE: POWER OFF TO RESET"      /* the second core given up (main.c c1_poll, #1702; 26 characters) */
 
 /* the footer (pages_ui.c foot_layout, seq_ui.c seq_arm_label) */
 #define MSG_FOOT_OCT "= OCT ="                          /* no octave shift */
