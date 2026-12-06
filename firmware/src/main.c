@@ -1038,7 +1038,11 @@ static const char *m1_patch_name(void) { return label_buf[0] ? label_buf : patch
 static void fallback_boot(void);
 
 /* a slot's patch as read (preset_load), a factory patch unpacked (factory_write); between them a preset load's glides
- * (#1545: m1_glide_area, engine.c eng_preset_begin) or a rebuilt FX drawer's patch waiting for its switch (drw_buf) */
+ * (#1545: m1_glide_area, engine.c eng_preset_begin) or a rebuilt FX drawer's patch waiting for its switch (drw_buf).
+ * FM-1 Live's Big Screen (#1716, D-1376: borrowed, no RAM of its own) is to queue its rows here while
+ * a viewer listens and bank_buf holds nothing (no palette switch, rebuilt drawer, SLOT_GET borrow or glide under way):
+ * every other user takes it back first, bank_claim and m1_glide_area dropping the queue and asking for a full repaint,
+ * which a patch change needs anyway. 3,840 bytes, of the 2 to 4 KB Big Screen asks */
 static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
 static void drw_unwait(void);
