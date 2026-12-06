@@ -52,7 +52,7 @@ class BudgetReportTests(unittest.TestCase):
         self.assertEqual(581564 - br.target(m['image'], 581564), 3152)
         self.assertEqual(br.target(m['pool'], 422016), 422016 - 8192)
         self.assertEqual(73728 - br.target(m['factory'], 73728), 4623)
-        self.assertEqual(br.target(m['ram'], 24448), 20228)   # no new static RAM
+        self.assertEqual(br.target(m['ram'], 24960), 20740)   # FM-1 Live's 512 B, the only new static RAM (D-1379)
 
     def test_report_columns_and_warnings(self):
         cur = {'sizes': dict(br.parse_log(LOG), factory={'used': 59217, 'capacity': 73728})}
