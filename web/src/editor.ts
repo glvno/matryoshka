@@ -6414,15 +6414,17 @@ export class Editor {
   /** a preset loaded into the candidate heard (change): a preset change alone is not a tweak (#1690, D-1425). A candidate
    *  as made before the load is as made after it: the patch as loaded becomes its original, so "tweaked", revert and the
    *  sliders' grey ticks wait for an edit to a value. The step keeps the original it replaces (`made`), and undo puts it
-   *  back. A candidate already tweaked keeps its original */
+   *  back. The first such load keeps the patch as made (`asMade`), so the candidate is still kept with the patch when
+   *  another patch is opened (candidate-store.ts worthKeeping). A candidate already tweaked keeps its original */
   private presetChange(fn: () => unknown): boolean {
     const s = this.snaps.shown;
-    const asMade = !this.tweaked(s);
+    const clean = !this.tweaked(s);
     const was = this.history[this.history.length - 1];
     return this.change(fn, () => {
       const step = this.history[this.history.length - 1];
-      if (!asMade || !step || step === was) return;   // (inside an open gesture or chain: no step of its own)
+      if (!clean || !step || step === was) return;   // (inside an open gesture or chain: no step of its own)
       step.made = s.original;
+      s.asMade ??= s.original;
       s.original = JSON.stringify(this.patch);
       this.madeNow = null;
     });

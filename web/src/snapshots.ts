@@ -19,8 +19,12 @@ export interface Snapshot {
   name?: string;
   /** the patch (JSON); for the current candidate as of the last sync (the editor's patch is newer) */
   patch: string;
-  /** the patch as the candidate was made (JSON): what "revert" brings back, and what "tweaked" compares with */
+  /** the patch as the candidate was made (JSON), or as a preset loaded into it untweaked left it (#1690): what "revert"
+   *  brings back, and what "tweaked" compares with */
   original: string;
+  /** the patch as the candidate was made (JSON), kept once a preset load replaced `original` (#1690): a candidate that
+   *  differs from it is worth keeping (candidate-store.ts worthKeeping), tweaked or not */
+  asMade?: string;
   /** where it came from: `opened`; a candidate's letter (made from it by Generate); letters joined by + (bred from those);
    *  `copy:D` (Duplicate of D); from before 1.26.4: none (nominated by hand), `mutate` (kept before a Mutate), `use` (the
    *  current patch that Use replaced) */

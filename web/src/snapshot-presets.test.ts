@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FACTORY } from './assemblies';
 import { assembliesOf, insertAssembly, parentOf, type AssemblyInst } from './assembly';
+import { CandidateStore, memoryBackend } from './candidate-store';
 import { capturePreset, currentValues, replacedPresets, setFactoryPresets, userPresets } from './device-presets';
 import { buildSelectedFactoryBank } from './factory-bank';
 import { drawerScope } from './fx-preset';
@@ -30,18 +31,22 @@ vi.hoisted(() => {
 
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
+/** an editor on a patch, its engine, and the store its candidate sets are put away in (onPutAway) */
+interface Rig { editor: Editor; a: AssemblyInst; store: CandidateStore }
+
 /** a patch on an editor: one Oracle V that has an Init preset, or `start` and its engine `engine` */
-function rig(start?: { patch: Patch; engine: number }): { editor: Editor; a: AssemblyInst } {
+function rig(start?: { patch: Patch; engine: number }): Rig {
   const p = start?.patch ?? newPatch(DEFS);
   const a = start ? p.assemblies!.find((x) => x.id === start.engine)! : insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Oracle V')!, 0, 0);
   if (!start) setFactoryPresets([{ structure: structureOf(p, a), name: 'Init', values: currentValues(p, a), factory: true }]);
   document.body.innerHTML = '<div id="canvas"><div id="canvas-space"><div id="patch-world"><svg id="cables"></svg><div id="modules"></div><svg id="cable-glow"></svg><svg id="patch-preview"></svg></div></div></div>';
+  const store = new CandidateStore(memoryBackend(), (q) => q as Patch);
   const ev: EditorEvents = {
     onStructure() {}, onParam() {}, onAtt() {}, onBypass() {}, onRange() {}, onTrack() {}, onTransport() {},
-    onLayout() {}, onError() {}, onSaveAssembly() {}, onPresetsSaved: (s) => void told.push(s),
+    onLayout() {}, onError() {}, onSaveAssembly() {}, onPresetsSaved: (s) => void told.push(s), onPutAway: (set) => void store.save(set),
   };
   const editor = new Editor(document.getElementById('canvas')!, copy(p), ev);
-  return { editor, a: editor.patch.assemblies!.find((x) => x.id === a.id)! };
+  return { editor, a: editor.patch.assemblies!.find((x) => x.id === a.id)!, store };
 }
 
 /** a version of the editor's patch with the engine's card rows moved by `by` (each within its range) */
@@ -239,16 +244,25 @@ describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D
 });
 
 describe('a preset change alone is not a tweak (#1690, D-1425)', () => {
-  it('preset A, then preset B, both unedited: not tweaked; one edit: tweaked, and revert goes back to B', () => {
-    const { editor, a } = rig();
+  /** the rig with three factory presets of its Oracle V (Init, the values it holds; Bright; Dark) and its chip's › */
+  function presets(): Rig & { next: () => void; engine: () => AssemblyInst } {
+    const r = rig();
+    const { editor, a } = r;
     const structure = structureOf(editor.patch, a);
     setFactoryPresets([
       { structure, name: 'Init', values: valuesOf(editor.patch, a.id), factory: true },
       { structure, name: 'Bright', values: valuesOf(version(editor, a, 0.2), a.id), factory: true },
       { structure, name: 'Dark', values: valuesOf(version(editor, a, -0.2), a.id), factory: true },
     ]);
-    const next = (): void => document.querySelector<HTMLButtonElement>(`[data-asm="${a.id}"] .preset-chip .preset-step[aria-label="Next preset"]`)!.click();
-    const engine = (): AssemblyInst => editor.patch.assemblies!.find((x) => x.id === a.id)!;
+    return {
+      ...r,
+      next: () => document.querySelector<HTMLButtonElement>(`[data-asm="${a.id}"] .preset-chip .preset-step[aria-label="Next preset"]`)!.click(),
+      engine: () => editor.patch.assemblies!.find((x) => x.id === a.id)!,
+    };
+  }
+
+  it('preset A, then preset B, both unedited: not tweaked; one edit: tweaked, and revert goes back to B', () => {
+    const { editor, a, next, engine } = presets();
     const tweaked = (): boolean => editor.tweaked(editor.snaps.shown);
     next();
     expect([engine().preset, tweaked()]).toEqual(['Bright', false]);
@@ -265,5 +279,20 @@ describe('a preset change alone is not a tweak (#1690, D-1425)', () => {
     editor.endGesture();
     expect(editor.revert()).toBe(true);
     expect([valuesOf(editor.patch, a.id), tweaked()]).toEqual([dark, false]);
+  });
+
+  it('a preset loaded into an unedited candidate is kept with the patch: open another patch, come back, it is there, not tweaked (owner 2026-12-06)', () => {
+    const { editor, a, store, next } = presets();
+    const find = (p: Patch, except: string) => store.find(p, except);
+    const saved = copy(editor.patch);
+    const set = editor.snaps.id;
+    next();   // (Bright)
+    editor.openPatch(newPatch(DEFS, 'Other'), find);
+    expect(store.get(set)?.list.map((s) => s.letter)).toEqual(['A']);
+    // the patch as saved again: its set comes back, A with Bright beside it as an open joins it (D-972)
+    expect(editor.openPatch(copy(saved), find)).toEqual({ how: 'added', letter: 'B' });
+    const kept = editor.snaps.get('A')!;
+    const preset = (JSON.parse(kept.patch) as Patch).assemblies!.find((x) => x.id === a.id)!.preset;
+    expect([editor.snaps.id, preset, editor.tweaked(kept)]).toEqual([set, 'Bright', false]);
   });
 });
