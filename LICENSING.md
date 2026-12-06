@@ -32,6 +32,15 @@ Source: <https://github.com/keremimo/melodee> (Kerem Kilic, Ellic Studio, a Felu
 
 - `firmware/src/usb.c`: the playback endpoint setup and receive-buffer release follow `firmware/src/usb_audio.c` at full commit `165d177a425944f3d30b0b669255a6ed0050c3a5`. The feedback endpoint layout follows `usb_audio_desc.h`. Matryoshka keeps its capture endpoint and uses its own smaller playback ring and interrupt hand-off. The copied hardware sequence keeps Kerem Kilic’s notice.
 
+## FM-1 Big Screen's screen mirror (MIT)
+
+Source: <https://github.com/pfkellogg/fm1_open/tree/screen-out/screen_mirror> (Patrick F. Kellogg) at commit `ba7f7c5`. MIT (`LICENSES/MIT-screen-mirror.txt`).
+
+- `firmware/src/screen_mirror.c`, `firmware/src/screen_mirror.h`: unchanged, with their SPDX headers. `firmware/src/fm1live.c` includes them and gives the queue `bank_buf`'s memory ([D-1379](docs/ledger/link-and-midi.md#D-1379)).
+- `firmware/test/screen_mirror_upstream_test.c`: the folder's `test.c`, unchanged; `tools/fm1live_test.sh` runs it.
+
+The message formats are Big Screen's (`BIG_SCREEN.md`, MIT). The FM-1 Big Screen app (pfkellogg/fm1-mirror) is GPL-3.0; none of it is shipped here.
+
 ## Bundled samples (CC0)
 
 `web/public/samples/grand-piano-c4.wav` is made from one note of the Versilian Community Sample Library (VCSL, <https://github.com/sgossner/VCSL>, Versilian Studios LLC), released under CC0 1.0 Universal (public domain). `web/public/samples/trumpet-bb3.wav` is made from one note of VS Chamber Orchestra: Community Edition (VSCO 2 CE, <https://github.com/sgossner/VSCO-2-CE>, Versilian Studios, recorded by Sam Gossner and Simon Dalzell), also CC0 1.0 Universal. `web/public/samples/guitar-c4.wav` is made from one note of FreePats' Spanish classical guitar (<https://github.com/freepats/spanish-classical-guitar>, recorded by roberto@zenvoid.org), also CC0 1.0 Universal. Their source files and processing are listed in `web/public/samples/README.md`.

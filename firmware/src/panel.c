@@ -1726,6 +1726,17 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
     }
 }
 
+/* the whole screen again, every pixel (fm1live.c: Big Screen's new viewer, or rows it could not send): cleared now, and
+ * the header, the page, the footer's battery and a card on show drawn whole at the next panel_draw */
+static void panel_repaint(void)
+{
+    lcd_fill(0, 0, 240, 240, C_BG);
+    ui_full = 1;
+    batt_drawn = BATT_NONE;
+    if (help_on)
+        help_due = 2;
+}
+
 /* the keys while a redraw runs (#230): a full page is ~0.15 s of LCD transfers, and a note waited for all of it. main.c
  * (the tests) set panel_yield: the key edges latched so far, through panel_key_queue quick. panel_draw hands it to the LCD
  * (lcd_yield: lcd.c calls it while a transfer runs) for its own time only, so a key is never taken in the middle of

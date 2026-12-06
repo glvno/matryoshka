@@ -1400,6 +1400,53 @@ async function main() {
         Math.abs(pair / same - 0.284) < 0.04, `peak ${same} -> ${pair} (${(pair / same).toFixed(3)})`);
       await openSynced('Init');   // (its drone takes no keys: the next scenario on this shard gets a playable patch)
     },
+    async bigScreen() {   // #1716 (D-1379): FM-1 Big Screen's hello (F0 7D 'F' 'S' 00/01 F7, about once a second) asks for
+                          // the screen: nothing before it, the whole screen after 01, rows as the screen changes while it
+                          // is said, and none from 3 s after the last one
+      const listen = () => page.evaluate(async () => {
+        if (window.__bs) return;
+        window.__bs = { rows: 0, ys: new Set(), name: '' };
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const i of a.inputs.values()) if (/FM-1|Matryoshka/i.test(i.name ?? '')) i.addEventListener('midimessage', (e) => {
+          const d = e.data;
+          if (d[0] !== 0xf0 || d[1] !== 0x7d || d[2] !== 0x46 || d[3] !== 0x53) return;
+          if (d[4] === 1) { window.__bs.rows++; window.__bs.ys.add(d[5] | (d[6] << 7)); }
+          else if (d[4] === 2) window.__bs.name = String.fromCharCode(...d.slice(5, -1));
+        });
+      });
+      const hello = (cmd) => page.evaluate(async (c) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) o.send([0xf0, 0x7d, 0x46, 0x53, c, 0xf7]);
+      }, cmd);
+      const seen = async () => { await sleep(400); return page.evaluate(() => ({ rows: window.__bs.rows, ys: window.__bs.ys.size, name: window.__bs.name })); };
+      const redraw = async () => { await emu.turn(2, 1); await emu.elapse(150); await emu.turn(2, -1); await emu.elapse(150); };
+      await check('big screen: a device page', await emu.home());
+      await listen();
+      await redraw();
+      await emu.elapse(500);
+      const quiet = await seen();
+      await check('big screen: no row before a hello', quiet.rows === 0, `${quiet.rows} rows`);
+      await hello(1);                                  // a new viewer: the whole screen (said again once a second, up to 5 s)
+      let whole = await seen();
+      for (let i = 0; i < 5 && whole.ys < 240; i++) {
+        await emu.elapse(1000);
+        await hello(0);
+        whole = await seen();
+      }
+      await check('big screen: after the hello, every row of the screen arrives', whole.ys === 240, `${whole.ys} rows of 240 (${whole.rows} messages)`);
+      await check('big screen: the sound\'s name arrives', whole.name.length > 0, `'${whole.name}'`);
+      await hello(0);                                  // the last hello
+      await emu.elapse(1500);
+      await redraw();
+      const on = await seen();
+      await check('big screen: 1.5 s after the last hello a redraw still sends rows', on.rows > whole.rows, `${whole.rows} -> ${on.rows}`);
+      await emu.elapse(2000);                          // past 3 s since the last hello
+      const off = await seen();
+      await redraw();
+      await emu.elapse(500);
+      const after = await seen();
+      await check('big screen: from 3 s after the last hello no row is sent', after.rows === off.rows, `${off.rows} -> ${after.rows}`);
+    },
     async seqSidechain() {   // D-1367 (owner bug, 1.33-dev): a sidechain's Voicing on its own channel (channel 5, C1 only, as
                              // the other FM-1's Note Out plays it) keeps taking its notes after the SEQ page armed the track
                              // (D-545) and after leaving it; the armed track still takes the device's channel
