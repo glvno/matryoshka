@@ -263,12 +263,22 @@ export class ShareSheet {
     this.say(h.stored ? `The form is open with the link. The patch is kept on ${SITE_HOST}.` : `The form is open with the plain link: ${SITE_HOST} could not store the patch (${h.fallback}).`);
   }
 
-  /** copy the link, open the submit page (while the press still counts as one, so it is not blocked), save the card */
+  /** copy the link, open the submit page, save the card. The clipboard write and the tab both start within the press:
+   *  Safari blocks a tab opened after the store's round trip, so it opens blank and gets Reddit's address once the link
+   *  is copied (cut from this page first, as `noopener` would) */
   private async post(): Promise<void> {
-    const h = await this.copy();
-    if (!h) return;
-    window.open(redditSubmitUrl(this.ev.patch().name.trim() || 'Untitled patch'), '_blank', 'noopener');
+    const copying = this.copy();
+    const tab = window.open('', '_blank');
+    const h = await copying;
+    if (!h) {
+      tab?.close();
+      return;
+    }
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = redditSubmitUrl(this.ev.patch().name.trim() || 'Untitled patch');
+    }
     await this.saveCard();
-    this.say(`${copiedText(h, SITE_HOST)} The card is saved. On Reddit: drop the card in as the image, then paste the link as the first comment.`);
+    this.say(`${copiedText(h, SITE_HOST)} The card is saved. ${tab ? 'On Reddit: drop the card in as the image, then paste the link as the first comment.' : 'The browser blocked the new tab: allow pop-ups to open Reddit.'}`);
   }
 }
