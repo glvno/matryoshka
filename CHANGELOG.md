@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.36.4 — 2026-12-06
+
+- **Editor 1.36.4: the Output card can no longer be deleted, a preset change alone no longer marks a sound as tweaked, Clear candidates is a button, New patch starts with From scratch, and a Library row's buttons stay in reach** ([D-1754](docs/ledger/releases.md#D-1754)). This is an editor update only: the FM-1 stays on firmware 1.36.3, and the firmware the editor offers is still 1.36.3's.
 - **Fixed: in the Library, a row's buttons (Rename, Export, Delete and the rest) could scroll sideways out of reach when a name was long** (#1697). In every Library list (Patches, Palettes, Assemblies, Presets, Patterns, Samples, Community) the buttons now stay at the row's right edge; only the name and its notes give way.
 - **Clear candidates is a button under Generate and Duplicate in the Sound design sidebar** (issue #1692, [D-1513](docs/ledger/editor.md#D-1513)). It used to be in the sidebar's ⋯ menu, which no longer has it. The button opens the same two choices, For this patch and For all patches, and each still offers Undo.
 - **Fixed: the Output card could be deleted, leaving a patch that makes no sound** (issue #1699, [D-1516](docs/ledger/editor.md#D-1516), proposed). The Output card's menu no longer has Delete or Duplicate. Pressing Delete, Delete selection or Cut with the Output selected takes the other cards and leaves the Output, and a toast says why. Duplicate no longer copies it, and deleting a card or updating an instrument never takes it. A second Output you added can still be deleted.
