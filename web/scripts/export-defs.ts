@@ -4,7 +4,8 @@
 // fallback patch and the firmware tier, compiled in) and the factory region's (web/public/firmware/matryoshka-factory.bin,
 // its manifest web/public/firmware/factory-sets.json, and firmware/test/factory_region.h for the host tests),
 // firmware/src/controls.h and the README's list of controls (the FM-1's controls, src/controls.ts), firmware/src/aot_gen.h
-// (the factory assemblies the FM-1 runs compiled, scripts/gen-aot.ts).
+// (the factory assemblies the FM-1 runs compiled, scripts/gen-aot.ts), firmware/test/choice_names.h (every choice
+// parameter's names, for panel_test.c).
 // Run from web/: npx vite-node scripts/export-defs.ts
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ADSR_LONG, ANALOG_CURVE, ANALOG_DIP, ANALOG_DIP_S, ANALOG_PWO, ANALOG_SKEW, ANALOG_TOL, ASSIGN_MODES, DEFS, ESP_ATTACK, FILTER_OSC_CLIP, FILTER_OSC_FROM, FILTER_OSC_GAIN, FILTER_OSC_K, FILTER_OSC_SEED, FILTER_DRIVE_KNEE, FILTER_DRIVE_TOP, DIODE_W180, DIODE_KCRIT, ESP_CLIP, ESP_FLOOR, ESP_GLIDE_SHIFT, ESP_MAX_PERIOD, ESP_MIN_PERIOD, ESP_PEAK_SHIFT, ESP_RELEASE, DELAY_DIVS, DELAY_CLK_PPQN, DELAY_LENGTH_MAX, DELAY_REACH_MAX, DELAY_RATES, DELAY_TAIL, delayAaCoefs, DEVICE_SR, DELAY_TAPE_LP, DELAY_TAPE_HP, delayTapePole, DELAY_WOW_HZ, DELAY_FLUTTER_HZ, DELAY_WOW_MS, DELAY_FLUTTER_MS, turnInc, delayDepth8, DELAY_HEADS, DELAY_HEAD_MASK, DELAY_HEAD_GAIN, DELAY_LENGTH_MIN, DELAY_NOTES, DELAY_SYNC_TOP, DELAY_SWELL_DEN, DELAY_SWELL_NUM, LEGATO_MODES, LFO_MULTS, LFO_RANGE_K, LFO_TEMPO, RATIO_OCT, RATIO_DETUNE_OCT, PRIORITIES, RANGE_T_MAX, SHREG_FLIP_SEED, SHREG_PAT_SEED, SHREG_PAT_ZERO, SHREG_STAGES, TRACK_POLY, METERS, METER_DEFAULT, CLICK_MS, CLICK_LEVEL_Q16, CLICK_HZ, CLICK_ACCENT_HZ } from '../src/modules';
@@ -14,9 +15,9 @@ import { effectDefinition, EFD1_FLAG_LEGACY, EFD1_FLAG_STEREO_DRY, type EffectDe
 import { duckDef, DUCK_NAME } from '../src/factory-duck';
 import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, LIMIT_AHEAD, LIMIT_CHUNK, LIMIT_KA, NOTE_OUT_CC_VALUE, NOTE_OUT_VEL, STU_DELAY_MAX } from '../src/modules';
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
-import { FLAW_RANGE, MAX_PARTS, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
+import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
 import { ACCENT_VEL, FLAM_CODE, FLAM_MS, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
-import { DRUM_MAP_DEFAULT, DRUM_ROWS, STEPS_HITS } from '../src/modules';
+import { DRUM_MAP_DEFAULT, DRUM_ROWS, RATIOS, SIDE_MSGS, STEPS_HITS } from '../src/modules';
 import { MAX_POLY } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
 import { FALLBACK_NAME, fallbackPatch } from '../src/fallback';
@@ -246,7 +247,8 @@ w('    const char *const *pname;');
 w('    const char *const *inname;              /* input names, upper case */');
 w('    const uint8_t *plog;                    /* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff) */');
 w('    const char *const *punit;               /* "HZ", "ST", ... or "" */');
-w('    const char *const *const *pchoice;      /* per parameter: the names of a choice parameter (0-terminated), or 0 */');
+w('    const char *const *const *pchoice;      /* per parameter: the names of a choice parameter (0-terminated, or a CHOICE_CODED');
+w('                                             * marker: def_nchoice counts them, ui.c choice_put writes one), or 0 */');
 w('    const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */');
 w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an');
 w('                             * older format holds fewer (engine.c eng_npar) */');
@@ -276,7 +278,38 @@ w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
   w(`static const uint8_t PAR_LIMITS[PAR_LIMITS_N][3] = {${lim.join(', ')}};`);
 }
 w();
-const choiceLists = new Map<string, string>();
+// the long choice lists whose names follow a rule: the firmware writes them by code (ui.c choice_put) instead of storing
+// 4.5 KB of strings and pointers. A parameter's list points at its marker, CHOICE_CODED[k]; firmware/test/choice_names.h
+// holds every list as text, and panel_test.c checks the LCD writes each name the same
+const CODED: { name: string; list: string[] }[] = [
+  { name: 'CH_NOTE', list: NOTE_NAMES },                      // C-1 .. G9 (seq_ui.c seq_note_name)
+  { name: 'CH_SIDE', list: SIDE_MSGS },                       // CC 0 .. CC 127, then NOTE C-1 .. NOTE G9
+  { name: 'CH_RATIO', list: RATIOS.map((r) => r.toFixed(2)) }, // 0.50 .. 25.95 (RATIO_X100)
+];
+const quoted = (list: string[]): string => list.map((c) => `"${c.toUpperCase()}"`).join(', ');
+if (SIDE_MSGS.length !== 256 || SIDE_MSGS.some((s, i) => s !== (i < 128 ? `CC ${i}` : `note ${NOTE_NAMES[i - 128]}`))) throw new Error('SIDE_MSGS: ui.c choice_put writes CC n, then NOTE and a note name');
+if (RATIOS.some((r) => Math.round(r * 100) / 100 !== r)) throw new Error('RATIOS: ui.c choice_put writes two decimals');
+w('/* choice lists whose names the firmware writes by code (ui.c choice_put), not stored: a parameter\'s pchoice points at');
+w(' * its marker CHOICE_CODED[k] */');
+w(`enum { ${CODED.map((c) => c.name).join(', ')}, CH_CODED };`);
+w(`static const char *const CHOICE_CODED[CH_CODED][1] = {${CODED.map(() => '{0}').join(', ')}};`);
+w(`static const uint16_t CHOICE_CODED_N[CH_CODED] = {${CODED.map((c) => c.list.length).join(', ')}};`);
+w('/* the ratios\' names in hundredths (modules.ts RATIOS) */');
+w(`static const uint16_t RATIO_X100[${RATIOS.length}] = {${RATIOS.map((r) => Math.round(r * 100)).join(', ')}};`);
+w('/* the number of names of choice parameter j of def d, 0: not a choice */');
+w('static inline uint32_t def_nchoice(const def_t *d, uint32_t j)');
+w('{');
+w('    const char *const *c = d->pchoice ? d->pchoice[j] : 0;');
+w('    uint32_t n = 0, k = (uint32_t)(((uintptr_t)c - (uintptr_t)CHOICE_CODED[0]) / sizeof CHOICE_CODED[0]);');
+w('    if (c && k < CH_CODED && c == CHOICE_CODED[k])');
+w('        return CHOICE_CODED_N[k];');
+w('    while (c && c[n])');
+w('        n++;');
+w('    return n;');
+w('}');
+w();
+const choiceLists = new Map<string, string>(CODED.map((c) => [quoted(c.list), `CHOICE_CODED[${c.name}]`]));
+const choiceRef: { t: string; i: number; text: string }[] = [];   // every choice parameter, for firmware/test/choice_names.h
 for (const t of TYPE_ORDER) {
   const ps = DEFS[t].params;
   w(`static const char *const ${up(t)}_INNAMES[] = {${DEFS[t].inputs.map((p) => `"${p.name.toUpperCase()}"`).join(', ') || '0'}};`);
@@ -308,7 +341,8 @@ for (const t of TYPE_ORDER) {
   // a list of choices written once and shared (the Drum map's eight note rows, the allocator's key range: NOTE_NAMES)
   const chName = ps.map((p, i) => {
     if (!p.choices) return '0';
-    const text = p.choices.map((c) => `"${c.toUpperCase()}"`).join(', ');
+    const text = quoted(p.choices);
+    choiceRef.push({ t, i, text });
     const have = choiceLists.get(text);
     if (have) return have;
     const name = `${up(t)}_CH${i}`;
@@ -343,6 +377,23 @@ for (const [name, ports] of [['IN', 'inputs'], ['OUT', 'outputs']] as const)
   w(`static const uint32_t PRESET_GATE_${name}[] = {${TYPE_ORDER.map((t) => DEFS[t][ports].reduce((bits, p, i) => bits + (p.kind === 'gate' ? 2 ** i : 0), 0) + 'u').join(',')}};`);
 w();
 writeFileSync(new URL('../../firmware/src/defs.h', import.meta.url), L.join('\n'));
+{
+  // every choice parameter's names as modules.ts lists them, for panel_test.c: what the LCD writes for each value
+  const C: string[] = ['/* SPDX-License-Identifier: GPL-3.0-only */',
+    '/* Generated by web/scripts/export-defs.ts from web/src/modules.ts. Do not edit. Every choice parameter\'s names as the',
+    '   editor lists them, for panel_test.c: the LCD (ui.c put_param) writes each one the same, stored or written by code. */',
+    '#pragma once', ''];
+  const lists = new Map<string, string>();
+  for (const { text } of choiceRef) if (!lists.has(text)) {
+    lists.set(text, `CHREF_${lists.size}`);
+    C.push(`static const char *const CHREF_${lists.size - 1}[] = {${text}, 0};`);
+  }
+  C.push(`#define CHOICE_REF_N ${choiceRef.length}u`);
+  C.push('static const struct { uint8_t type, par; const char *const *names; } CHOICE_REF[CHOICE_REF_N] = {');
+  for (const { t, i, text } of choiceRef) C.push(`    {T_${up(t)}, ${i}, ${lists.get(text)}},`);
+  C.push('};', '');
+  writeFileSync(new URL('../../firmware/test/choice_names.h', import.meta.url), C.join('\n'));
+}
 
 // presets.h: the whole factory content as C tables, for the host tests and tools only. The firmware does not compile it: it
 // reads its firmware tier (factory_tier.h) and the factory region (factory-region.ts, firmware/src/factory.c), #915
