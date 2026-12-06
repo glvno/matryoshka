@@ -28,7 +28,8 @@
   tools/m1_link.py cores [inject | split on|off | stress on|off]   (#271: the second core: 2 CORES / 1 CORE, its self-tests; inject: one
                                            wrong job, which must fall back to one core until power-off; split off: core 0
                                            renders every part, core 1 stays up, for measuring; on again at boot; stress on:
-                                           the self-test every 1 ms with its hand-off's race window widened, off at boot)
+                                           the self-test every 1 ms with its hand-off's race window widened, off at boot;
+                                           #1702: once barred, why, the job and when, kept until power-off)
   tools/m1_link.py uitime [reset]         (the LCD's draw times: the last and the worst of each kind, in ms; reset zeroes them)
   tools/m1_link.py clock [SECONDS [BPM [run]]]   (#473: MIDI clock out, DIAG page 116: ticks sent and dropped; SECONDS:
                                            also time the ticks this computer receives, by CoreMIDI's timestamps, and print
@@ -712,7 +713,7 @@ def main():
         w = [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
         on, gave, barred, skip = w[0] & 0xFF, (w[0] >> 8) & 0xFF, (w[0] >> 16) & 0xFF, (w[0] >> 24) & 0x7F
         why = {0: "", 1: " (wrong job refused)", 2: " (job late)", 3: " (barred: one core until power-off)",
-               4: " (wrong self-test answer)"}.get(gave, f" ({gave})")
+               4: " (wrong self-test answer)", 5: " (crash beside it)"}.get(gave, f" ({gave})")
         skipped = {1: ", not started: update mode", 2: ", not started: the last boot failed",
                    3: ", not started: the supply setup failed (cpuclock)"}.get(skip, "")
         print(f"{'2 CORES' if on else '1 CORE'}{why if gave else ''}{skipped}; barred {'yes' if barred else 'no'}; "
@@ -723,10 +724,16 @@ def main():
             print("one wrong check word armed for the next self-test (within 100 ms): run `cores` again")
         q = link.ask(frame(0x2B, [115]), (0x4B, 115))      # the last failed self-test (DIAG 115, firmware since the race fix)
         if len(q) >= 13:
-            x = [int.from_bytes(bytes(q[1 + 4 * i:5 + 4 * i]), "little") for i in range(3)]
+            x = [int.from_bytes(bytes(q[1 + 4 * i:5 + 4 * i]), "little") for i in range(len(q) // 4)]
             if w[3]:
                 print(f"last failed self-test: answer {x[2]:#010x}, wrong bits {x[0]:#010x}"
                       f"{' (never written: the job did not run)' if x[0] == 0xFFFFFFFF else ''}, seed {x[1]:#010x}")
+            if len(x) >= 8 and x[3] & 0xFF:                 # #1702: why and when it was barred (kept until power-off)
+                reason = {1: "it refused a job", 2: "a job came back late (8 ms)", 4: "it answered the self-test wrong",
+                          5: "core 0 crashed beside it"}.get(x[3] & 0xFF, f"reason {x[3] & 0xFF}")
+                kind = {1: "the self-test", 2: "a render lane job"}.get((x[3] >> 8) & 0xFF, "a job")
+                print(f"barred until power-off since {reason}: {kind} (number {x[4]}, argument {x[5]}), "
+                      f"{x[6] / 1000:.1f} s after that boot, at audio half {x[7]}")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:

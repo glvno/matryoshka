@@ -30,12 +30,14 @@
  * the flash off only with interrupts off. So the flash is never off under it. */
 #pragma once
 #include <stdint.h>
+#ifndef FM1_CPU1_HOST_TEST                     /* firmware/test/cpu1_test.c gives its own (#1702) */
 #include "fm1_core1_stop.h"
-
 #define FM1_C1_CON (*(volatile uint32_t *)0x1EEE004u)
 #define FM1_C1_CLK (*(volatile uint32_t *)0x00010008u)
 #define FM1_C1_T4 (*(volatile uint32_t *)0x10804u)       /* TIMER4, 24 MHz */
 #define FM1_C1_SYNC() __asm__ volatile("csync" ::: "memory")
+#define FM1_C1_SECTION(s) __attribute__((section(s)))
+#endif
 #define FM1_C1_RELAX 16u                         /* idle core 1: 16 x 4 nops between two looks at its mailbox (Matryoshka;
                                                  * short: the render hands it jobs and waits for them) */
 
@@ -55,15 +57,34 @@ static fm1_c1_mb_t fm1_c1_mb __attribute__((aligned(64)));
 volatile uint32_t fm1_c1_trace;                 /* breadcrumbs (fm1_cpu1.S, fm1_c1_main) */
 static uint8_t fm1_c1_on;                       /* started and answering: core 0 may hand it work */
 #define FM1_C1_CHECK(fn, arg, job) ((uint32_t)(uintptr_t)(fn) ^ (arg) ^ (job) * 0x9E3779B1u)
-static uint8_t fm1_c1_gave_up;                  /* 1 = it read a wrong job, 2 = it did not finish one, 3 = barred */
+/* why core 0 gave core 1 up (fm1_c1_gave_up, the bar's why: #1702): it refused a job (a wrong check word), did not finish one
+ * in 8 ms, was barred already at the start (a bar from before a warm reset: the bar keeps the first reason), answered the
+ * self-test wrong (main.c c1_test), or core 0 crashed beside it (main.c fm1_fault) */
+enum { FM1_C1_REFUSED = 1, FM1_C1_LATE, FM1_C1_BARRED, FM1_C1_WRONG, FM1_C1_CRASH };
+static uint8_t fm1_c1_gave_up;                  /* an FM1_C1_*; 0 while it runs (or was never started) */
 /* one core until power-off (after Melodee 1.0.2): set when core 1 is given up or core 0 crashes beside it;
- * .noinit survives a warm reset, power-off clears it. Not static: see fm1_crash (fm1_irq.h) */
+ * .noinit survives a warm reset, power-off clears it. With it what was going on (#1702): the reason (an FM1_C1_*), the
+ * job on hand (the mailbox's number, function and argument: bt_c1_job is a render lane's job, its argument the poly group
+ * or the schedule's node; c1_job the self-test's), and when, in the boot that set it: fm1_ms and the audio halves rendered
+ * (eng_halves; modular.c declares both ahead of this). DIAG page 115 reads it. Not static: see fm1_crash (fm1_irq.h) */
 #define FM1_C1_BAR_MAGIC 0x43314241u            /* "C1BA" */
-struct { uint32_t magic, barred; } fm1_c1_bar __attribute__((section(".noinit")));
-static void fm1_cpu1_bar(void) { fm1_c1_bar.magic = FM1_C1_BAR_MAGIC; fm1_c1_bar.barred = 1; }
+struct { uint32_t magic, barred, why, job, fn, arg, ms, halves; } fm1_c1_bar FM1_C1_SECTION(".noinit");
+static void fm1_cpu1_bar(uint32_t why)
+{
+    fm1_c1_bar.why = why;
+    fm1_c1_bar.job = fm1_c1_mb.job;
+    fm1_c1_bar.fn = (uint32_t)(uintptr_t)fm1_c1_mb.fn;
+    fm1_c1_bar.arg = fm1_c1_mb.arg;
+    fm1_c1_bar.ms = fm1_ms;
+    fm1_c1_bar.halves = eng_halves;
+    fm1_c1_bar.magic = FM1_C1_BAR_MAGIC;
+    fm1_c1_bar.barred = 1;
+    fm1_c1_gave_up = (uint8_t)why;
+}
+static int fm1_cpu1_barred(void) { return fm1_c1_bar.magic == FM1_C1_BAR_MAGIC && fm1_c1_bar.barred == 1u; }
 
 void fm1_c1_main(void);
-void __attribute__((section(".c1_text"), noreturn, used)) fm1_c1_main(void)
+void FM1_C1_SECTION(".c1_text") __attribute__((noreturn, used)) fm1_c1_main(void)
 {
     /* its own guards, as Melodee sets them (its fm1_core1_main): a stack limit in core 1's EMU bank
      * (core 0's is at 0x1EEF0D0) over both its stacks less the lowest 256 bytes, and EMU_CON bit 2
@@ -135,8 +156,8 @@ static int fm1_cpu1_start(void)
     if (fm1_c1_on)
         return 0;
     fm1_cpu1_hold();
-    if (fm1_c1_bar.magic == FM1_C1_BAR_MAGIC && fm1_c1_bar.barred == 1u) {
-        fm1_c1_gave_up = 3;
+    if (fm1_cpu1_barred()) {
+        fm1_c1_gave_up = FM1_C1_BARRED;
         return -1;
     }
     for (i = 0; _c1_ustack + i < _c1_ustack_top; i++)
@@ -201,16 +222,14 @@ static inline int fm1_cpu1_poll(uint32_t t0)
         return -1;
     if (fm1_c1_mb.bad) {                        /* a unit that cannot run it: one core */
         fm1_cpu1_hold();
-        fm1_cpu1_bar();
-        fm1_c1_gave_up = 1;
+        fm1_cpu1_bar(FM1_C1_REFUSED);
         return -1;
     }
     if (fm1_c1_mb.done == fm1_c1_mb.job)
         return 1;
     if (FM1_C1_T4 - t0 > 24000u * 8u) {         /* 8 ms: far past any stretch (or it faulted) */
         fm1_cpu1_hold();
-        fm1_cpu1_bar();
-        fm1_c1_gave_up = 2;
+        fm1_cpu1_bar(FM1_C1_LATE);
         return -1;
     }
     return 0;

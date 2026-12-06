@@ -47,6 +47,8 @@
  *   static int  m1_midi_out(void);                              MENU > MIDI OUT is on (INFO says so, with feature bit 8)
  *   static int  m1_editor_ignore(void);                         GLO > SYSTEM > EDITOR is at IGNORE (INFO says so, with feature
  *                                                               bit 19; the firmware refuses nothing, #702)
+ *   static uint32_t m1_one_core(void);                          why the FM-1 runs on one core until power-off (INFO byte 28,
+ *                                                               #1702: hal/fm1_cpu1.h FM1_C1_*), 0 = not barred
  *   static int  m1_test_key(uint32_t id, int down);             the device test mode (#291): a panel key held / let go as if
  *                                                               by a hand (ids as the HAL's: 0..13 buttons, 14..40 the keys); 0 = ok
  *   static int  m1_test_turn(uint32_t enc, int32_t clicks);     an encoder turned (0 SELECT, 1 ALGO, 2..5 K1..K4, 6 PRESET); 0 = ok
@@ -317,10 +319,12 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * #1202; bit 34: SLOT_GET and PAT's kept flag; bit 35: the FX rack and FX drawer presets, #1214; bit 36: format 67 and
  * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235; bit 39: MUTE / MUTE_NOW
  * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Byte 27: feature bits 48..55
- * (M1_FEATURES7, 1.36). Older firmware ends at byte 19 and has its type compiled in. */
+ * (M1_FEATURES7, 1.36). Byte 28 (#1702): why the second core is barred until power-off (hal/fm1_cpu1.h FM1_C1_*: 1 a job
+ * refused, 2 a job late, 4 a wrong self-test answer, 5 a crash beside it), 0 when it is not. Older firmware ends at byte
+ * 19 and has its type compiled in. */
 static void m1_info(void)
 {
-    uint8_t p[28] = { 0 };
+    uint8_t p[29] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_MAX_MODULES;
     p[2] = ENG_MAX_CABLES;
@@ -340,6 +344,7 @@ static void m1_info(void)
     p[25] = M1_FEATURES5;                                    /* (feature bits 32..39: m1_pat_info sets bit 33) */
     p[26] = M1_FEATURES6;
     p[27] = M1_FEATURES7;
+    p[28] = (uint8_t)m1_one_core();
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);

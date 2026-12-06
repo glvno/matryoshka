@@ -78,11 +78,11 @@ static uint32_t stack_deepest(char *lo, char *top)     /* the most bytes the sta
  * word) or one not back in 8 ms holds it for good and bars it: one core until power-off (Melodee's fallback, the owner's
  * ruling of 2026-11-04). Update mode and the chip's boot mode hold it first; fm1_reboot and fm1_enter_update hold it too
  * (fm1_sys.h). DIAG page 114 (tools/m1_link.py cores) reports it, page 113 arms one wrong check word (the fallback's
- * test); MENU > INFO > PROCESSOR says 2 CORES or 1 CORE (ui.c cores_up). */
+ * test), page 115 reads why and when it was barred (#1702, kept until power-off); MENU > INFO > PROCESSOR says 2 CORES or
+ * 1 CORE (ui.c cores_up), and the bar says 1 CORE: POWER OFF TO RESET once when it is given up (#1702: c1_poll). */
 #define C1_TEST_MS 100u
 static uint32_t c1_test_ms = C1_TEST_MS;        /* DIAG 108 (a stress test, until 109 or a restart): every 1 ms, and the
                                                  * hand-off's race window widened to 100 us (fm1_c1_race_ticks) */
-#define C1_WRONG 4u                             /* fm1_c1_gave_up: its answer was wrong (1 refused a job, 2 late, 3 barred) */
 enum { C1_TRIED, C1_SKIP_UPDATE, C1_SKIP_FAILED, C1_SKIP_POWER };
 static volatile uint32_t c1_out;                /* the self-test's answer, written by core 1 */
 static uint32_t c1_pass, c1_fail, c1_wait_max, c1_last;
@@ -135,8 +135,7 @@ static void c1_test(int irqs)                   /* irqs: the interrupts are on (
         c1_bad_seed = seed;
         c1_bad_out = c1_out;
         fm1_cpu1_hold();
-        fm1_cpu1_bar();
-        fm1_c1_gave_up = C1_WRONG;
+        fm1_cpu1_bar(FM1_C1_WRONG);
         c1_fail++;
         return;
     }
@@ -165,10 +164,14 @@ static void c1_boot(int update)                 /* fm1_main, before the audio an
     if (locked)
         fm1_guard_lock_top();
     c1_test(0);
-    cores_up = fm1_c1_on ? 2u : 1u;
+    cores_up = fm1_c1_on || fm1_c1_gave_up ? 2u : 1u;   /* given up at the boot's self-test or barred from before a warm
+                                                         * reset (#1702): c1_poll's first look says so in the bar */
 }
 
-static void c1_poll(void)                       /* the main loop */
+/* the main loop. Once core 1 is given up, MENU > INFO > PROCESSOR says 1 CORE and the bar says so once, with what to do
+ * (#1702: cheaper than a mark the bar's every drawer keeps, and seen on any page while playing); a message on show is
+ * left to end first */
+static void c1_poll(void)
 {
     uint8_t up;
     if (fm1_ms - c1_last >= c1_test_ms) {
@@ -176,11 +179,13 @@ static void c1_poll(void)                       /* the main loop */
         c1_test(1);
     }
     up = fm1_c1_on ? 2u : 1u;
-    if (up != cores_up) {
+    if (up != cores_up && !msg_until) {
         cores_up = up;
         menu_value_draw(MR_CORES);
+        ui_msg(MSG_ONE_CORE, 5000);
     }
 }
+static uint32_t m1_one_core(void) { return fm1_cpu1_barred() ? fm1_c1_bar.why : 0u; }   /* (proto.c INFO byte 28) */
 
 /* #729: TIMER5's longest wait between two entries (TIMER4 ticks) since DIAG page 130 was read, and the fm1_ms it ended
  * at. TIMER5 nests in the audio interrupt, so only the interrupts off (or its own long run) hold it back, and with it
@@ -257,7 +262,7 @@ static void fm1_fault(const fm1_crash_t *c)
     char b[12];
     uint32_t t0;
     if (fm1_c1_on)
-        fm1_cpu1_bar();                         /* a crash beside the second core: one core until power-off (X0X's, #271) */
+        fm1_cpu1_bar(FM1_C1_CRASH);             /* a crash beside the second core: one core until power-off (X0X's, #271) */
     fm1_audio_stop();
     lcd_service = lcd_yield = 0;                  /* a fault screen must not resume input or engine work */
     lcd_wake_now();
@@ -575,11 +580,21 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         page = 114u;
     }
     if (page == 115u) {                         /* #271: the last failed self-test: its answer XOR the right one (all ones:
-                                                 * never written), the seed, the answer */
-        uint32_t v[3];
+                                                 * never written), the seed, the answer. #1702: then the bar's record
+                                                 * (hal/fm1_cpu1.h, kept until power-off; zeros when not barred): its why
+                                                 * | the job's kind << 8 (1 the self-test, 2 a render lane's job), the
+                                                 * job's number, its argument, fm1_ms and eng_halves when it was set */
+        uint32_t v[8] = { 0 }, f = fm1_c1_bar.fn;
         v[0] = c1_bad_xor;
         v[1] = c1_bad_seed;
         v[2] = c1_bad_out;
+        if (fm1_cpu1_barred()) {
+            v[3] = fm1_c1_bar.why | (f == (uint32_t)(uintptr_t)c1_job ? 1u : f == (uint32_t)(uintptr_t)bt_c1_job ? 2u : 0u) << 8;
+            v[4] = fm1_c1_bar.job;
+            v[5] = fm1_c1_bar.arg;
+            v[6] = fm1_c1_bar.ms;
+            v[7] = fm1_c1_bar.halves;
+        }
         for (i = 0; i < sizeof v; i++)
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
@@ -592,7 +607,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         if (page == 110u || page == 111u)
             lanes_off = page == 110u;
         v[0] = (uint32_t)fm1_c1_on | (uint32_t)fm1_c1_gave_up << 8 |
-               (uint32_t)(fm1_c1_bar.magic == FM1_C1_BAR_MAGIC && fm1_c1_bar.barred == 1u) << 16 | (uint32_t)c1_skip << 24 |
+               (uint32_t)fm1_cpu1_barred() << 16 | (uint32_t)c1_skip << 24 |
                (uint32_t)lanes_off << 31;
         v[1] = fm1_c1_trace;
         v[2] = c1_pass;

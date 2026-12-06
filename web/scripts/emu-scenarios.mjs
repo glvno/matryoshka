@@ -87,12 +87,14 @@ const RIG_SCENARIOS = {
 };
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
- *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette', 'olderDrawer'];
+ *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not. oneCore too: it leaves the
+ *  FM-1 on one core until power-off, which the emulator does not end, so it runs alone (#1702) */
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette', 'olderDrawer', 'oneCore'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
- *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
-const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save'];
+ *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar; oneCore:
+ *  DIAG 113..115 and the INFO tab's PROCESSOR row) */
+const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save', 'oneCore'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
  *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
@@ -6454,6 +6456,27 @@ async function main() {
       await check('editor ignore: at ALLOW, Connect links and syncs again', back.connected && back.live && back.chip === 'synced', `chip ${back.chip}`);
       // (a Connect click while still linked opens FM-1 & MIDI: closed, so the next scenarios' clicks reach the page)
       await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+    },
+    async oneCore() {   // #1702 (owner 2026-12-06, "yes for one core"): a second core given up shows in the bar and keeps why
+      // (one core until power-off from here: a per-PR scenario, run alone, never before another one)
+      const why = (w) => ({ why: w[3] & 0xff, kind: (w[3] >> 8) & 0xff, job: w[4], arg: w[5], ms: w[6], halves: w[7] });
+      const [c0] = await emu.diagWords(114);
+      const r0 = why(await emu.diagWords(115));
+      await check('one core: both cores run and nothing is barred before (DIAG 114, 115)', (c0 & 0xff) === 1 && !((c0 >> 16) & 0xff) && r0.why === 0,
+        `DIAG 114 word 0 ${c0.toString(16)}, 115 ${JSON.stringify(r0)}`);
+      await emu.diagWords(113);                         // (one wrong check word for the next self-test, within 100 ms)
+      await check('one core: core 1 refuses the wrong job; the bar says 1 CORE: POWER OFF TO RESET', await emu.waitText('1 CORE: POWER OFF TO RESET', 3000));
+      await emu.snap('one-core-bar');
+      const [c1] = await emu.diagWords(114);
+      const r1 = why(await emu.diagWords(115));
+      await check('one core: held and barred, given up for a refused job (DIAG 114)', (c1 & 0xff) === 0 && ((c1 >> 8) & 0xff) === 1 && ((c1 >> 16) & 0xff) === 1,
+        `word 0 ${c1.toString(16)}`);
+      await check('one core: DIAG 115 keeps why (refused), the job (the self-test\'s) and when (fm1_ms, audio halves)',
+        r1.why === 1 && r1.kind === 1 && r1.job > 0 && r1.ms > 0 && r1.halves > 0, JSON.stringify(r1));
+      const tab = await menuTo('PROCESSOR');
+      const v = tab ? await rowValue('PROCESSOR') : null;
+      await check('one core: MENU > INFO > PROCESSOR reads 1 CORE', v === '1 CORE', `${tab ? 'the INFO tab' : 'no INFO tab'}: ${v}`);
+      await menuClose();
     },
   };
   // the owner's device check of the release, as scenarios (device-check.mjs, the checks that need no ears, hands or power

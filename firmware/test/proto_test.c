@@ -226,6 +226,8 @@ static int midi_out_on = 1;                                   /* MENU > MIDI OUT
 static int m1_midi_out(void) { return midi_out_on; }
 static int editor_ignore_on;                                   /* GLO > SYSTEM > EDITOR at IGNORE (INFO's flag bit 3, #702) */
 static int m1_editor_ignore(void) { return editor_ignore_on; }
+static uint32_t one_core_why;                                  /* why the second core is barred (INFO byte 28, #1702), 0 none */
+static uint32_t m1_one_core(void) { return one_core_why; }
 #include "../src/sandbox_msg.h"
 static sb_page_t sb_got;                                      /* the last SANDBOX page */
 static int sb_calls;
@@ -1326,7 +1328,7 @@ int main(int argc, char **argv)
         uint32_t n;
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
+        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
               && (p[27] & 1u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698) */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
@@ -1558,7 +1560,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
+        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
               && p[26] == M1_FEATURES6 && (p[26] & 2u) && (p[26] & 8u));   /* (byte 26, feature bits 40..47, 1.34: bit 41
                                                     * the drawer rebuild, bit 43 EFFECTS) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
@@ -1578,7 +1580,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
+        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
         CHECK(!(p[3] & M1_INFO_MIDI_OUT));
         midi_out_on = 1;
         /* #702: EDITOR at IGNORE is flag bit 3; at ALLOW the bit is clear (as in older firmware) */
@@ -1587,8 +1589,15 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 28u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
+        CHECK(n == 29u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
         editor_ignore_on = 0;
+        CHECK(!p[28]);                                        /* #1702: byte 28, both cores (not barred) */
+        one_core_why = 2u;                                    /* barred: a job came back late (hal/fm1_cpu1.h FM1_C1_LATE) */
+        nreplies = 0;
+        CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(n == 29u && p[28] == 2u && p[14] == M1_FEATURES4);
+        one_core_why = 0;
         CHECK(p[14] & 4u);                                    /* #915: feature bit 26, the factory region's commands */
         CHECK(p[14] & 8u);                                    /* #1107: feature bit 27, MASTER_EQ */
         CHECK(p[14] & 32u);                                   /* #1067: feature bit 29, PADS and PADS_NOW */

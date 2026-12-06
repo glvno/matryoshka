@@ -590,7 +590,15 @@ export interface Info {
   /** INFO byte 27 (M1_FEATURES7, feature bits 48..55), the feature bits from 1.36 on: FEATURE27_*; 0 from firmware that
    *  sends fewer bytes */
   features27: number;
+  /** INFO byte 28 (#1702): why the FM-1 gave up its second core until power-off (ONE_CORE_WHY's keys); absent when it runs
+   *  both, and from firmware before it */
+  oneCore?: number;
 }
+/** INFO byte 28's reasons (firmware/hal/fm1_cpu1.h FM1_C1_*: 3, barred at the start, never stays in the record) */
+const ONE_CORE_WHY: Record<number, string> = { 1: 'it refused a job', 2: 'a job came back late', 4: 'its self-test answered wrong', 5: 'a crash' };
+/** what the editor's status line adds when the FM-1 runs on one core until power-off (#1702), '' when it runs both */
+export const oneCoreText = (info: Info): string =>
+  info.oneCore ? `FM-1 is on 1 core since ${ONE_CORE_WHY[info.oneCore] ?? `reason ${info.oneCore}`}: power it off to reset` : '';
 /** INFO byte 26 bit 0 (feature bit 40, 1.34): PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2, preset records v2 of up to 352
  *  words with sections (preset-v2.ts), PRESET's two extra bytes; pattern / song pointers applied on preset load */
 export const FEATURE26_PRESET_V2 = 1;
@@ -818,7 +826,8 @@ export function parseInfo(p: Parsed): Info | null {
     ...(p.payload.length >= 16 && p.payload[15] ? { slots: p.payload[15] } : {}),
     ...(p.payload.length >= 20 ? { store: { free: p.payload[16] | (p.payload[17] << 8), total: p.payload[18] | (p.payload[19] << 8) } } : {}),
     ...(p.payload.length >= 25 && p.payload[20] & 1 ? { font: { valid: !!(p.payload[20] & 2), writing: !!(p.payload[20] & 4),
-      blocked: !!(p.payload[20] & 8), id: (p.payload[21] | p.payload[22] << 8 | p.payload[23] << 16 | p.payload[24] << 24) >>> 0 } } : {}) };
+      blocked: !!(p.payload[20] & 8), id: (p.payload[21] | p.payload[22] << 8 | p.payload[23] << 16 | p.payload[24] << 24) >>> 0 } } : {}),
+    ...(p.payload[28] ? { oneCore: p.payload[28] } : {}) };
 }
 /** the test tools drive the editor's own page against the test rig, which is set to IGNORE so the site leaves it alone
  *  (#702): their page (scripts/emu-scenarios.mjs --device) sets this before it loads. Nothing else does */
