@@ -433,14 +433,16 @@ let setId = 0;
   presetNames.forEach((n, i) => {
     for (const x of [...new TextEncoder().encode(n.toUpperCase()), 0, ...binaries[i]]) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   });
-  // then the firmware-tier overrides, when there are any: a region that gains a copy of a tier patch is new content, which
-  // the editor offers to an FM-1 that has the region before it (factory-content.ts factoryOffer compares the sets)
+  // then the firmware tier's names and its overrides, when there are any: a region that gains a patch leaving the tier, or
+  // a copy of a tier patch, is new content, which the editor offers to an FM-1 that has the region before it
+  // (factory-content.ts factoryOffer compares the sets; without it the patches that left the tier play nowhere, D-185)
+  for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER.map((n) => n.toUpperCase()).sort()))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   if (FIRMWARE_TIER_OVERRIDES.length) for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER_OVERRIDES))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   // then the built-in effects' records: a changed effect is new content too
   for (const r of builtinEffects) for (const x of r) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   setId = (h & 0xffffff) || 1;
   if (setId === TIER_SET) setId = TIER_SET - 1;
-  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any, then the', '   built-in effects\' EFD1 records), 24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names', '   new to the bank (main.c bank_add) and gives an untouched released copy today\'s patch (bank_upgrade.h). */');
+  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then the firmware tier\'s names and FIRMWARE_TIER_OVERRIDES as', '   JSON, the overrides when it has any, then the built-in effects\' EFD1 records), 24 bits of FNV-1a, never 0: kept in the', '   settings record. A change adds the factory names new to the bank (main.c bank_add) and gives an untouched released copy', '   today\'s patch (bank_upgrade.h). */');
   P.push(`#define FACTORY_SET_ID 0x${setId.toString(16).padStart(6, '0')}u`);
 }
 P.push('', `#define N_PRESETS ${presetNames.length}`);
