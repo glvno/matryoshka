@@ -1434,18 +1434,25 @@ async function main() {
         whole = await seen();
       }
       await check('big screen: after the hello, every row of the screen arrives', whole.ys === 240, `${whole.ys} rows of 240 (${whole.rows} messages)`);
-      await check('big screen: the sound\'s name arrives', whole.name.length > 0, `'${whole.name}'`);
       await hello(0);                                  // the last hello
       await emu.elapse(1500);
       await redraw();
       const on = await seen();
       await check('big screen: 1.5 s after the last hello a redraw still sends rows', on.rows > whole.rows, `${whole.rows} -> ${on.rows}`);
+      // (the sound's name waits behind the whole screen's rows in the SysEx ring: looked for once they have gone)
+      await check('big screen: the sound\'s name arrives', on.name.length > 0, `'${on.name}'`);
       await emu.elapse(2000);                          // past 3 s since the last hello
       const off = await seen();
       await redraw();
       await emu.elapse(500);
       const after = await seen();
       await check('big screen: from 3 s after the last hello no row is sent', after.rows === off.rows, `${off.rows} -> ${after.rows}`);
+      await page.evaluate(() => { window.__bs.name = ''; });
+      await hello(2);                                  // only the sound's name: no rows
+      await emu.elapse(1000);
+      const named = await seen();
+      await check('big screen: a name-only hello (02) sends the sound\'s name and no row',
+        named.name.length > 0 && named.rows === after.rows, `'${named.name}', ${after.rows} -> ${named.rows} rows`);
     },
     async seqSidechain() {   // D-1367 (owner bug, 1.33-dev): a sidechain's Voicing on its own channel (channel 5, C1 only, as
                              // the other FM-1's Note Out plays it) keeps taking its notes after the SEQ page armed the track
