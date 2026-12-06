@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "version": "1.36.4",
+  "kind": "web-only release (D-1160), cut from release/1.36.4 off v1.36.3 (D-1754, as D-1752)",
+  "firmware_product": "FM-1_7013603",
+  "source_commit": "28cd6762358e9a28837b56f5e15ecfbaeaf0401d",
+  "source_branch": "release/1.36.4",
+  "source_tree": "c46e0eeb5dec5234c8ba3e5b45ab733a42f398be",
+  "tag_branch": "release/1.36.4: v1.36.3 + the freeze (PR #1712: PRs #1705, #1709, #1706, #1707, #1711, #1708 cherry-picked from main, version, CHANGELOG 1.36.4, D-1754; the frozen commit) + this record and its coverage (D-1754, D-1163)",
+  "status": "automated, reduced: CI + targeted emulator scenarios, no rig (editor-only)",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\"; the main agent's release order 2026-12-06 (D-1754)",
+    "scope": "Publication of v1.36.4 on 28cd6762 + this record and its coverage, with v1.36.3's firmware package, screen font and factory region."
+  },
+  "plan": "D-1754 (freeze PR #1712 = 28cd6762)",
+  "qualification": "reduced (D-144, CLAUDE.md \"Emulator checks on a pull request\"): CI (the web release-candidate run on F, which runs the whole vitest, and its coverage record), pipeline_reuse's byte checks (the package rebuilt byte for byte; firmware/ and web/public/firmware/ = v1.36.3's), old formats against v1.36.3, and only the existing emulator scenarios that exercise what changed, on v1.36.3's release bytes with F's editor. No scenario drives the new-patch dialog (#1707); its vitest covers it. No emu:boot (no build goes on a rig), no full suite, no rig run: editor-only, nothing on the link or the firmware changes.",
+  "contents": [
+    "Library rows: the row buttons stay pinned outside the scrolling text in every list (PR #1705, #1697)",
+    "Sound design: Clear candidates is a button under Generate and Duplicate (PR #1709, #1692)",
+    "the patch's last Output cannot be deleted on any path (PR #1706, #1699, D-1516)",
+    "New patch: From scratch comes first, drawn as an engine tile (PR #1707, #1700, D-581 amendment)",
+    "ledger: the owner approves D-1515, D-1516, D-581's amendment, D-1236, D-1237, D-1686, D-1688–D-1690, D-1698 (PR #1711)",
+    "Sound design: a preset change alone is not a tweak (PR #1708, #1690, D-1425)",
+    "freeze: version 1.36.4, CHANGELOG 1.36.4, D-1754 (PR #1712), into release/1.36.4; no What's new card (HIGHLIGHTS is keyed by major.minor)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.36.3",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610603,
+      "sha256": "0856b4a7d3d6048dbb3ca583bf89c25bb5704933b65afd69bf2bc43680c8edc7"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.36.3 tag's; firmware/ equals v1.36.3's but for the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ only CI's ci_checks.json",
+    "rebuild": "D-144: release run 47625562577 (package mode, version 1.36.3) on the probe 869338b1 (F with the -DEV default at v1.36.3's) built 0856b4a7d3d6048dbb3ca583bf89c25bb5704933b65afd69bf2bc43680c8edc7 byte for byte; matryoshka-1.36.3-app.bin = 1.36.3's; bridge = 1.36.3's"
+  },
+  "factory_content": "unchanged from v1.36.3: byte-identical",
+  "ci_runs": {
+    "release_probe": 47625562577,
+    "web_rc": 47625565353,
+    "freeze_pr": 1712
+  },
+  "full_web": {
+    "rc_run": 47625565353,
+    "result": "web release-candidate run 47625565353 passed on 28cd6762 (attempt 2: attempt 1's test job timed out in limiter-parity.test.ts's beforeAll (its 10 s hook timeout while building the engine wasm under CI load; the file passes locally in 4.7 s on F), so the failed job was rerun once)",
+    "coverage_record": "release/coverage/v1.36.4: current, measured on 28cd6762 (D-147); coverage record: current, measured 28cd6762, fingerprint matches the frozen commit"
+  },
+  "local_vitest": "skipped (CI: the web RC run above runs the suite)",
+  "old_format": "against v1.36.3: exit 1: older format ok: 798 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 356 differ, 437 too big to upgrade, 5 already in today's format; 2427 records grown to all their parameters render the same; 792 raised to format 75 render the same; 0 over a slot skipped; the only DIFFERS lines are the five sampler-* fixtures with a MIDI mapping section, which v1.36.0 run on itself reports identically: not from this release, issue #1667",
+  "targeted_scenarios": {
+    "only": "connect,abFlip,paletteEditor,openFromFm1,presetSaves,liveCompile",
+    "result": "95 of 96 checks passed, 1 skipped (open from FM-1: a slot this browser has no copy of opens from the FM-1: the palette has no empty position)",
+    "reruns_alone": {
+      "openFromFm1": "18 of 18 checks passed"
+    },
+    "note": "the targeted emu:scenarios once on v1.36.3's release bytes (app + bridge) with F's editor: abFlip for Sound design candidates (Duplicate, A/B, tweaks), paletteEditor and openFromFm1 for the Library, presetSaves for presets and Save, liveCompile for a patch built with patch.ts. openFromFm1's slot check was skipped in that run (paletteEditor before it left the palette with no empty position), so openFromFm1 ran alone once and passed. No scenario drives the new-patch dialog (#1707); engine-start-dialog.test.ts covers it in the web RC"
+  },
+  "rig_scenarios": {
+    "result": "not run (editor-only; nothing on the link or the firmware changes)"
+  },
+  "owner_checks": {
+    "status": "none"
+  }
+}
