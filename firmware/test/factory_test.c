@@ -133,7 +133,9 @@ static int bank_index(const char *name)
 }
 
 /* the merged patches (scanned) are factory patches: each once, in its own slot, its bytes presets.h's; the released sets
- * are presets.h's over them. How many, -1 when one is not */
+ * are presets.h's over those the region knows (its own patches, and from 1.37 its others: the tier's by name). The tier
+ * lists none (flash plan C): without a region no set is known, as main.c factory_sync never asks then; a region from
+ * before 1.37 knows its own patches alone. How many, -1 when one is not */
 static int merged_ok(void)
 {
     static uint8_t buf[M1_PATCH_MAX], ref[M1_PATCH_MAX];
@@ -150,12 +152,21 @@ static int merged_ok(void)
             return -1;
         seen |= (uint64_t)1 << b[i];
     }
-    for (k = 0; k < N_RELEASED_SETS; k++) {
-        uint64_t has = 0, any, want = 0;
-        for (i = 0; i < fc_npatches(); i++)
-            want |= (uint64_t)(RELEASED_SETS[k].has >> b[i] & 1u) << i;
-        if (!fc_released(RELEASED_SETS[k].set, &has, &any) || has != want)
-            return -1;
+    {
+        uint32_t r, at, nx = fc_others(&at);
+        uint64_t known = 0;
+        for (r = 0; fc_region && r < fr.npatch + nx; r++)
+            if (fc_ridx[r] != FC_NOIDX)
+                known |= (uint64_t)1 << fc_ridx[r];
+        for (k = 0; k < N_RELEASED_SETS; k++) {
+            uint64_t has = 0, any, want = 0;
+            int found = fc_released(RELEASED_SETS[k].set, &has, &any);
+            for (i = 0; i < fc_npatches(); i++)
+                want |= (uint64_t)(RELEASED_SETS[k].has >> b[i] & 1u) << i;
+            if (!fc_region ? found || has || any                          /* (a region before 1.37: a set newer than it, has = any) */
+                           : found ? has != (want & known) : nx || has != any)
+                return -1;
+        }
     }
     return (int)fc_npatches();
 }
@@ -237,6 +248,13 @@ int main(void)
     fc_scan();
     check("the firmware tier and today's region: valid, the content presets.h has (each patch once, in its own slot, "
           "unpacked in place; presets, patterns, released sets)", fc_state == FC_OK && same_as_presets_h());
+    {
+        uint32_t r, at, nx = fc_others(&at), mapped = 0;
+        for (r = fr.npatch; r < fr.npatch + nx; r++)
+            mapped += fc_ridx[r] < ft.npatch;
+        check("  its others are the tier's patches it does not hold, each found by name; the tier lists no released set or copy "
+              "(1.37, flash plan C)", nx > 0 && mapped == nx && ft.nreleased == 0 && ft.ncopy == 0);
+    }
     printf("        (the region: %u of %u bytes, %u patches; the firmware tier: %u bytes, %u patches)\n", (unsigned)len,
            (unsigned)FC_SIZE, (unsigned)fr.npatch, (unsigned)sizeof FC_TIER, (unsigned)ft.npatch);
     check("  it fits the region with the header", len <= FC_SIZE && fr.len + FC_HDR == len);
@@ -310,8 +328,8 @@ int main(void)
             nm[M1_NAME] = 0;
             mo |= !fc_patch_info(i, nm, 0, 0) && !strcmp(nm, "MONOLITH D");
         }
-        check("a blank region: the firmware tier alone, each patch a factory patch in its own slot, its bytes, the released "
-              "sets over it", !fc_region && fc_state == FC_NONE && fc_set() == FC_TIER_SET && merged_ok() == (int)ft.npatch &&
+        check("a blank region: the firmware tier alone, each patch a factory patch in its own slot, its bytes, no released "
+              "set known (main.c factory_sync never asks without a region)", !fc_region && fc_state == FC_NONE && fc_set() == FC_TIER_SET && merged_ok() == (int)ft.npatch &&
               ft.npatch > 0 && ft.npatch < N_PRESETS && mo);
         check("  no factory presets, no drum patterns", !fc_npresets() && !fc_npatterns() &&
               fc_preset_find(FPRESET_LIST[0].structure, 0) < 0);

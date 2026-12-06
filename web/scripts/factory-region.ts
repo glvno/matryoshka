@@ -20,7 +20,9 @@
 // a load compares instead of decoding (firmware/src/fm1_save.h fs_factory); 1.34 and 1.35 read layout 5 alone, refuse a
 // layout 6 region as newer and keep v1.35.0's v30 image. The built-in effects stay LZ.
 // From 1.36 the HELP sections (help-section.ts: the controls sheet's and the GUIDE's words, D-1466) come between those
-// zero bytes and the logo; firmware before 1.36 never reads them.
+// zero bytes and the logo; firmware before 1.36 never reads them. From 1.37 (flash plan C) the region also lists the
+// released sets and copies of the firmware tier's patches, named after its copies (`others`), and the tier lists none:
+// they are read only with a region (firmware/src/main.c factory_sync).
 import { sectionCuts } from '../src/bin-parse';
 import { lzPack, lzUnpack } from './factory-lz';
 import { mcCheckInPlace, mcPack } from './factory-coder';
@@ -58,6 +60,10 @@ export interface RegionInput {
   patterns: RegionPattern[];
   released: { set: number; has: bigint }[];
   copies: ImageCopy[];
+  /** factory patches the image does not hold whose released sets and copies it lists all the same (1.37, flash plan C:
+   *  the firmware tier's), by name: in the sets' bits and the copies' patch indexes they come after the image's own
+   *  patches, and their names follow the copies (see layout) */
+  others?: RegionPatch[];
   /** the least format the header names (default: none), so firmware older than it refuses the image (factory.c FC_NEWER)
    *  and the editor offers that firmware its frozen set instead (D-1020) */
   minFormat?: number;
@@ -287,9 +293,18 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   for (const r of input.released) { w.u32(r.set); w.u32(Number(r.has & 0xffffffffn)); w.u32(Number(r.has >> 32n)); }
   // the released copies right after the released sets (header bytes 58..59 count them; a firmware before them reads
   // neither): 12 bytes each
+  const others = input.others ?? [];
+  if (input.patches.length + others.length > PATCHES) throw new Error(`${input.patches.length} patches and ${others.length} others, over ${PATCHES}`);
   for (const c of input.copies) {
-    if (c.patch >= input.patches.length || c.len > UNPACK_CAP) throw new Error(`released copy of patch ${c.patch}: out of range`);
+    if (c.patch >= input.patches.length + others.length || c.len > UNPACK_CAP) throw new Error(`released copy of patch ${c.patch}: out of range`);
     w.u32(c.fnv >>> 0); w.u32(c.crc >>> 0); w.u16(c.len); w.u8(c.patch); w.u8(0);
+  }
+  // the others' names (1.37, factory.c fc_others) right after the copies: u16 their count, then 20 bytes each. A firmware
+  // before them reads neither: it takes no set bit and no copy past its image's own patches. Every image before them has
+  // the built-in effects right after the copies, so a gap there is this section
+  if (others.length) {
+    w.u16(others.length);
+    for (const p of others) w.text(ascii(p.name, NAME), NAME);
   }
   // the built-in effects (layout 5, #1546; firmware/src/factory.c fc_effect), where layouts 1..4 kept the (empty)
   // migrations: 12 bytes each, u32 structure (the record's bytes 4..7), u32 offset of its packed bytes (from the image's
@@ -365,6 +380,14 @@ export function readCopies(img: Uint8Array): ImageCopy[] {
     const e = at + 12 * k;
     return { patch: img[e + 10], len: h.getUint16(e + 8, true), fnv: h.getUint32(e, true), crc: h.getUint32(e + 4, true) };
   });
+}
+
+/** the others' names (the patches past the image's own that its released sets and copies name; none before 1.37) */
+export function readOthers(img: Uint8Array): string[] {
+  const h = new DataView(img.buffer, img.byteOffset, img.length);
+  const at = h.getUint32(48, true) + 12 * (h.getUint16(26, true) + h.getUint16(58, true));
+  if (h.getUint32(52, true) <= at) return [];
+  return Array.from({ length: h.getUint16(at, true) }, (_, k) => String.fromCharCode(...img.subarray(at + 2 + NAME * k, at + 2 + NAME * (k + 1))).replace(/\0+$/, ''));
 }
 
 /** the patch records' names, slots, revisions and (layout 6 on) rest CRCs (restCrc; 0 before), for the tools and tests */

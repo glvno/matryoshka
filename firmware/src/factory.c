@@ -41,11 +41,16 @@
  *   patterns: 24 bytes each: u32 identity, u32 structure, u16 offset of its note words (u32 each), u8 notes, u8 len,
  *     u8 rate, u8 swing, u8 dir, u8 spare, i32 gate, u16 offset of its name, u16 CRC-16 of the note words; offsets from
  *     the patterns' start;
- *   released sets: 12 bytes each: u32 set, u64 which of this image's patches it had (bit n: patch n);
+ *   released sets: 12 bytes each: u32 set, u64 which of this image's patches it had (bit n: patch n; past its own
+ *     patches, its others below);
  *   released copies, right after the released sets (a firmware before them reads the count as spare bytes, and neither):
- *     12 bytes each: u32 FNV-1a and u32 CRC-32 of the bytes, u16 their length, u8 this image's patch, u8 spare. Each is
- *     a copy of that patch's name a release wrote whose bytes differ from today's (web/scripts/released-factory.json):
- *     a slot that still holds one gets today's patch (bank_upgrade.h, D-887);
+ *     12 bytes each: u32 FNV-1a and u32 CRC-32 of the bytes, u16 their length, u8 this image's patch (or other), u8
+ *     spare. Each is a copy of that patch's name a release wrote whose bytes differ from today's
+ *     (web/scripts/released-factory.json): a slot that still holds one gets today's patch (bank_upgrade.h, D-887);
+ *   the others (1.37, flash plan C), right after the copies, in the region alone: u16 their count, then M1_NAME bytes of
+ *     name each: the factory patches the image does not hold (the tier's) whose released sets and copies it lists, by
+ *     name (fc_others). A firmware before them takes no set bit and no copy past the image's own patches. From 1.37 the
+ *     tier lists no released sets or copies: only main.c factory_sync reads them, and only with a region;
  *   the boot logo (layout 5 on, 1.35: header bytes 60..61 its length N, 0 none; spare in layouts 4 and 5 before, which
  *     no firmware reads): the image's last N bytes, after the body's 16 zero bytes (tools/gen_splash.py, splash.c);
  *   the HELP sections (1.36, D-1466: the controls sheet's and the GUIDE's words), between those zero bytes and the logo,
@@ -226,18 +231,39 @@ static uint32_t fc_check(fc_hdr_t *h)
     return ~c == h->crc ? FC_OK : FC_DAMAGED;
 }
 
+/* the region's others (1.37, flash plan C; factory-region.ts `others`): the factory patches it does not hold whose released
+ * sets and copies it lists after its own patches (the firmware tier's), by name. Their count, 0 none (no region, an image
+ * from before them); *at their names (M1_NAME bytes each). Every image before them has the effects' section (header bytes
+ * 52..55, the migrations' in layouts 1..4) right after the copies, so a gap there is theirs: u16 the count, the names */
+static uint32_t fc_others(uint32_t *at)
+{
+    uint8_t b[4], c[2];
+    uint32_t n;
+    if (!fc_region)
+        return 0;
+    *at = fr.released + 12u * ((uint32_t)fr.nreleased + fr.ncopy);
+    if (fc_rd(1, 52u, b, 4u) || fc_u32(b) < *at + 2u || fc_rd(1, *at, c, 2u))
+        return 0;
+    n = fc_u16(c);
+    if (n > FC_PATCHES - fr.npatch || *at + 2u + M1_NAME * n > fc_u32(b))
+        return 0;
+    *at += 2u;
+    return n;
+}
+
 /* the merged patch list (see the top): the tier's in order, a region record of the same name in its place when that
- * one's revision is higher, then the region's others */
+ * one's revision is higher, then the region's others; fc_ridx also maps the region's others to the tier's patches */
 static void fc_merge(void)
 {
     uint8_t a[FC_REC], b[FC_REC];
-    uint32_t t, r, k;
+    uint32_t t, r, k, at, nx = fc_others(&at);
     for (t = 0; t < ft.npatch; t++)
         fc_pmap[t] = (uint8_t)t;
     fc_np = (uint8_t)ft.npatch;
-    for (r = 0; fc_region && r < fr.npatch; r++) {
+    for (r = 0; fc_region && r < fr.npatch + nx; r++) {
+        uint32_t other = r >= fr.npatch;
         fc_ridx[r] = FC_NOIDX;
-        if (fc_rd(1, fr.patch + fc_recsz(&fr) * r, a, fc_recsz(&fr)))
+        if (other ? fc_rd(1, at + M1_NAME * (r - fr.npatch), a, M1_NAME) : fc_rd(1, fr.patch + fc_recsz(&fr) * r, a, fc_recsz(&fr)))
             continue;
         for (t = 0; t < ft.npatch; t++) {
             if (fc_rd(0, ft.patch + fc_recsz(&ft) * t, b, fc_recsz(&ft)))
@@ -249,9 +275,9 @@ static void fc_merge(void)
         }
         if (t < ft.npatch) {                            /* a firmware-tier patch's copy: the newer revision plays */
             fc_ridx[r] = (uint8_t)t;
-            if (fc_u16(a + 32) > fc_u16(b + 32))
+            if (!other && fc_u16(a + 32) > fc_u16(b + 32))
                 fc_pmap[t] = (uint8_t)(FC_IN_REGION | r);
-        } else if (fc_np < FC_PATCHES) {
+        } else if (!other && fc_np < FC_PATCHES) {
             fc_pmap[fc_np] = (uint8_t)(FC_IN_REGION | r);
             fc_ridx[r] = fc_np++;
         }
@@ -359,46 +385,38 @@ static int32_t fc_patch(uint32_t i, uint8_t *buf, uint32_t cap)
     return lz_unpack(buf + cap - lz, lz, buf, cap) == (int32_t)len ? (int32_t)len : -1;
 }
 
-/* the released set `set`: which of the merged patches it had (*has; an image that does not know the set counts as
- * having every patch some released set of it had, a build between releases); *any: those any released set had. 1 when
- * an image knows the set */
+/* the released set `set`: which of the merged patches it had (*has; a region that does not know the set counts as having
+ * every patch some released set of it had, a build between releases); *any: those any released set had. 1 when the
+ * region knows the set. The region lists them for its own patches and its others (the tier's, by name); the tier lists
+ * none (1.37, flash plan C): only main.c factory_sync reads them, and only with a region */
 static int fc_released(uint32_t set, uint64_t *has, uint64_t *any)
 {
     uint8_t e[12];
-    uint32_t k, n, img;
-    int found = 0;
+    uint32_t k, n, at, nx;
+    uint64_t mine = 0;
+    int got = 0;
     fc_ready();
-    *has = *any = 0;
-    for (img = 0; img < 2u; img++) {
-        const fc_hdr_t *h = img ? &fr : &ft;
-        uint64_t mine = 0, all = 0;
-        int got = 0;
-        if (img && !fc_region)
+    *any = 0;
+    nx = fc_others(&at);
+    for (k = 0; fc_region && k < fr.nreleased; k++) {
+        uint64_t bits, m = 0;
+        if (fc_rd(1, fr.released + 12u * k, e, sizeof e))
             break;
-        for (k = 0; k < h->nreleased; k++) {
-            uint64_t bits, m = 0;
-            if (fc_rd((int)img, h->released + 12u * k, e, sizeof e))
-                break;
-            bits = (uint64_t)fc_u32(e + 4) | (uint64_t)fc_u32(e + 8) << 32;
-            for (n = 0; n < h->npatch; n++) {               /* (this image's patch n: its merged index) */
-                uint32_t at = img ? fc_ridx[n] : n;
-                if ((bits >> n & 1u) && at != FC_NOIDX)
-                    m |= (uint64_t)1 << at;
-            }
-            all |= m;
-            if (fc_u32(e) == set) {
-                mine = m;
-                got = 1;
-            }
+        bits = (uint64_t)fc_u32(e + 4) | (uint64_t)fc_u32(e + 8) << 32;
+        for (n = 0; n < fr.npatch + nx; n++)            /* (the region's patch or other n: its merged index) */
+            if ((bits >> n & 1u) && fc_ridx[n] != FC_NOIDX)
+                m |= (uint64_t)1 << fc_ridx[n];
+        *any |= m;
+        if (fc_u32(e) == set) {
+            mine = m;
+            got = 1;
         }
-        *any |= all;
-        *has |= got ? mine : all;
-        found |= got;
     }
-    return found;
+    *has = got ? mine : *any;
+    return got;
 }
 
-/* ---- released copies (D-887 amended 2026-11-19, bank_upgrade.h): the tier's, then the region's */
+/* ---- released copies (D-887 amended 2026-11-19, bank_upgrade.h): the region's, of its patches and its others */
 
 static uint32_t fc_fnv32(uint32_t h, const uint8_t *p, uint32_t n)   /* FNV-1a from h (0x811C9DC5 to start) */
 {
@@ -407,27 +425,23 @@ static uint32_t fc_fnv32(uint32_t h, const uint8_t *p, uint32_t n)   /* FNV-1a f
     return h;
 }
 
-static uint32_t fc_ncopies(void) { fc_ready(); return ft.ncopy + (fc_region ? fr.ncopy : 0u); }
+static uint32_t fc_ncopies(void) { fc_ready(); return fc_region ? fr.ncopy : 0u; }
 
-/* released copy k: its length, FNV-1a and CRC-32 into *len, *fnv, *crc; the merged patch it is a copy of, -1 none (an
- * image's patch the merged list has no room for, a section past the body) */
+/* released copy k: its length, FNV-1a and CRC-32 into *len, *fnv, *crc; the merged patch it is a copy of, -1 none (a
+ * patch the merged list has no room for, an other the tier does not have, a section past the body) */
 static int fc_copy(uint32_t k, uint32_t *len, uint32_t *fnv, uint32_t *crc)
 {
     uint8_t e[12];
-    uint32_t region, at;
-    const fc_hdr_t *h;
+    uint32_t at, names;
     if (k >= fc_ncopies())                              /* (scans first) */
         return -1;
-    region = k >= ft.ncopy;
-    h = region ? &fr : &ft;
-    k -= region ? ft.ncopy : 0u;
-    at = h->released + 12u * (h->nreleased + k);
-    if (at + 12u > FC_HDR + h->len || fc_rd((int)region, at, e, sizeof e) || e[10] >= h->npatch)
+    at = fr.released + 12u * (fr.nreleased + k);
+    if (at + 12u > FC_HDR + fr.len || fc_rd(1, at, e, sizeof e) || e[10] >= fr.npatch + fc_others(&names))
         return -1;
     *fnv = fc_u32(e);
     *crc = fc_u32(e + 4);
     *len = fc_u16(e + 8);
-    at = region ? fc_ridx[e[10]] : e[10];
+    at = fc_ridx[e[10]];
     return at == FC_NOIDX ? -1 : (int)at;
 }
 

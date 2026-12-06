@@ -525,11 +525,12 @@ P.push('};', '');
 writeFileSync(new URL('../../firmware/src/presets.h', import.meta.url), P.join('\n'));
 
 // the factory content's two images (#915, factory-region.ts): the firmware tier (factory_tier.h FC_TIER, compiled in:
-// web/src/factory-tiers.ts FIRMWARE_TIER, the released sets as far as its patches go) and the factory
-// region's (every other factory patch, the firmware-tier patches listed in FIRMWARE_TIER_OVERRIDES, every factory engine
-// preset, every drum pattern). No firmware-tier patch needs a drum pattern to boot (a patch carries its own patterns), so
-// the tier carries none. Each image's released sets say which of its own patches a released set had, and its released
-// copies how a release wrote each of its patches unlike today's (firmware/src/bank_upgrade.h)
+// web/src/factory-tiers.ts FIRMWARE_TIER) and the factory region's (every other factory patch, the firmware-tier patches
+// listed in FIRMWARE_TIER_OVERRIDES, every factory engine preset, every drum pattern). No firmware-tier patch needs a drum
+// pattern to boot (a patch carries its own patterns), so the tier carries none. The region's released sets say which
+// factory patches a released set had, and its released copies how a release wrote each patch unlike today's
+// (firmware/src/bank_upgrade.h): its own patches, then the tier's others by name (1.37, flash plan C: only main.c
+// factory_sync reads them, and only with a region, so the tier carries none)
 const regionPresets = FACTORY_PRESETS.map((p) => ({ structure: p.structure, name: p.name, values: p.values.map(toQ16) }));
 const regionPatterns = patternDefaults.map((p) => ({ identity: Number.parseInt(p.id, 16), structure: p.structure, name: p.name, notes: p.notes, len: p.len, rate: p.rate, swing: p.swing, dir: p.dir, gate: toQ16(p.gate) }));
 const version = contentVersion(setId, releasedSets);
@@ -544,11 +545,9 @@ const regionIndexes = presetNames.map((_, i) => i).filter((i) => !tierIndexes.in
 const imageReleased = (indexes: number[]): { set: number; has: bigint }[] =>
   released.map((r) => ({ set: r.set, has: indexes.reduce((m, i, k) => (r.has >> BigInt(i) & 1n ? m | (1n << BigInt(k)) : m), 0n) }));
 const imagePatches = (indexes: number[]): { name: string; binary: Uint8Array; slot: number }[] => indexes.map((i) => ({ name: presetNames[i], binary: binaries[i], slot: i }));
-const tierPatches = imagePatches(tierIndexes), regionPatches = imagePatches(regionIndexes);
-const tier = buildRegion({
-  kind: KIND_TIER, set: setId, version, released: imageReleased(tierIndexes), copies: imageCopies(tierPatches, releasedCopies),
-  patches: tierPatches, presets: [], patterns: [],
-});
+const otherIndexes = tierIndexes.filter((i) => !regionIndexes.includes(i));   // (the tier's patches the region does not hold)
+const tierPatches = imagePatches(tierIndexes), regionPatches = imagePatches(regionIndexes), otherPatches = imagePatches(otherIndexes);
+const tier = buildRegion({ kind: KIND_TIER, set: setId, version, released: [], copies: [], patches: tierPatches, presets: [], patterns: [] });
 // the region names at least format 71 (1.30): its device order (the Tidy layout, D-1458) opens the Harmonizer-first
 // patches on their instrument only on firmware 1.30 (pages_ui.c), so 1.26.3..1.29.x keep the frozen v24 df0852 image
 // (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2.
@@ -556,8 +555,9 @@ const tier = buildRegion({
 // and the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), both outside the set's fingerprint
 const helpNow = helpText();
 const region = buildRegion({
-  kind: KIND_REGION, set: setId, version, released: imageReleased(regionIndexes), minFormat: FORMAT_1_30,
-  copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
+  kind: KIND_REGION, set: setId, version, released: imageReleased([...regionIndexes, ...otherIndexes]), minFormat: FORMAT_1_30,
+  copies: imageCopies([...regionPatches, ...otherPatches], releasedCopies), others: otherPatches,
+  patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
   help: [helpSection(helpNow)],
   logo: new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url))),
 });
