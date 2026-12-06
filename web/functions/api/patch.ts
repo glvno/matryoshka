@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// POST /api/patch: store a share code too long for a `#p=` link (share-store.ts); answers { id } or { error }, and with
+// POST /api/patch: store a shared patch's code (share-store.ts); answers { id } or { error }, and with
 // 429 (too many new patches from the address or the site: storeCode) a Retry-After in seconds.
 import { addressKey, STORE_MAX, storeCode } from '../../src/share-store';
 import type { Handler } from '../types';

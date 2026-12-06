@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// A patch as a link: the JSON (layout and assemblies included) deflated and base64url-encoded in the URL fragment,
-// `#p=…`. Opening such a link loads the patch into the editor without touching the saved one until the user acts.
-// Over LINK_MAX characters (a Reddit comment, GitHub's issue form) the whole patch is stored on the site instead
-// (share-store.ts, web/functions/) and the link is `#s=<id>`; when the site cannot be reached, a `#p=` link without the
-// card positions (the assemblies stay; the editor tidies the pile it opens as) is the fallback while that fits.
+// A patch as a link. Every share is stored on the site (share-store.ts, web/functions/) and handed out as `#s=<id>`, a
+// short link whatever the patch's size. When storing fails (offline, the site's limits, a KV error), the fallback is the
+// plain link: the patch JSON (layout and assemblies included) deflated and base64url-encoded in the URL fragment, `#p=…`,
+// without the card positions when the whole of it is over LINK_MAX characters (the assemblies stay; the editor tidies the
+// pile it opens as). Opening either loads the patch into the editor without touching the saved one until the user acts;
+// a `#p=` link keeps opening forever.
 import { DEFS } from './modules';
 import { validatePatch, type ModuleDef, type Patch } from './patch';
 import { SITE_URL } from './site';
@@ -26,22 +27,21 @@ export async function inflate(code: string): Promise<string> {
 }
 
 export interface Share {
-  /** the `#p=` link: its fragment value and the whole link (with the layout when that was asked for and fits) */
+  /** the plain `#p=` link, the fallback when storing fails: its fragment value and the whole link (with the layout when
+   *  that was asked for and fits under LINK_MAX) */
   code: string;
   link: string;
-  /** the link's length in characters */
+  /** the plain link's length in characters */
   length: number;
   /** the card positions are in `link` */
   layout: boolean;
-  /** the full form (with the layout) fits under LINK_MAX */
-  layoutFits: boolean;
-  /** `link` is under LINK_MAX: it can be handed out (or is the fallback when storing fails) */
+  /** `link` is under LINK_MAX: it can be the fallback when storing fails */
   fits: boolean;
-  /** the link handed out is a stored one (`handOut`): what was asked for does not fit a `#p=` link */
-  stores: boolean;
-  /** the full form's code, what a stored link holds */
-  full: string;
-  /** neither a `#p=` link nor the site can hold it: Save file instead */
+  /** the code a stored link holds: the form asked for (with the layout unless it was unticked) while the site takes it */
+  store: string;
+  /** the card positions are in `store` */
+  storeLayout: boolean;
+  /** neither the site nor a `#p=` link can hold it: Save file instead */
   tooLong: boolean;
 }
 
@@ -68,11 +68,12 @@ export const PAGES_URL = SITE_URL;
 const here = (): string => (typeof location === 'undefined' ? PAGES_URL : location.href);
 
 /**
- * A patch as a link, with its layout (`layout`, the default) while that fits under LINK_MAX characters, else without it
- * (the assemblies are always kept). `stores`: the layout was asked for and does not fit, or even the lean link does not:
- * `handOut` stores the full form on the site. The link carries every pattern inside the patch and no link to a pattern
- * store (portablePatch, G2 of #1202): a link belongs to one FM-1, and whoever opens it may have another or none. A link
- * made before 1.26 left out the patterns its factory links held: decodeShare puts them back (#923).
+ * A patch as a link: what a stored link holds (`store`, handed out by `handOut`) and the plain `#p=` link that is the
+ * fallback. Both carry the layout (`layout`, the default) unless it was unticked; the plain link also drops it when the
+ * whole patch does not fit under LINK_MAX characters (the assemblies are always kept). A link carries every pattern
+ * inside the patch and no link to a pattern store (portablePatch, G2 of #1202): a link belongs to one FM-1, and whoever
+ * opens it may have another or none. A link made before 1.26 left out the patterns its factory links held: decodeShare
+ * puts them back (#923).
  */
 export async function encodeShare(patch: Patch, opts: { layout?: boolean; base?: string } = {}): Promise<Share> {
   const p = portablePatch(patch);
@@ -82,13 +83,12 @@ export async function encodeShare(patch: Patch, opts: { layout?: boolean; base?:
     return { code, link, length: link.length };
   };
   const full = make(await deflate(JSON.stringify(p)));
-  const layoutFits = full.length <= LINK_MAX;
   const wanted = opts.layout !== false;
-  const tooLong = full.code.length > STORE_MAX;
-  if (wanted && layoutFits) return { ...full, layout: true, layoutFits, fits: true, stores: false, full: full.code, tooLong };
-  const lean = make(await deflate(JSON.stringify(slim(p))));
-  const fits = lean.length <= LINK_MAX;
-  return { ...lean, layout: false, layoutFits, fits, stores: wanted || !fits, full: full.code, tooLong: tooLong && !fits };
+  // (a full form that fits a plain link fits the site too: LINK_MAX is far under STORE_MAX)
+  const lean = wanted && full.length <= LINK_MAX ? null : make(await deflate(JSON.stringify(slim(p))));
+  const plain = lean ?? full;
+  const kept = wanted && full.code.length <= STORE_MAX ? full : lean!;
+  return { ...plain, layout: !lean, fits: plain.length <= LINK_MAX, store: kept.code, storeLayout: kept === full, tooLong: kept.code.length > STORE_MAX };
 }
 
 /** the API that stores and serves patches (web/functions/api/patch*.ts): on the page's own site */
@@ -103,7 +103,12 @@ export function retryText(seconds: number): string {
 
 /** store a share code on the site: its id. A 429 (share-store.ts storeCode's limits) throws why and when to try again. */
 export async function storeShare(code: string, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const r = await fetchImpl(api(''), { method: 'POST', headers: { 'content-type': 'text/plain' }, body: code });
+  let r: Response;
+  try {
+    r = await fetchImpl(api(''), { method: 'POST', headers: { 'content-type': 'text/plain' }, body: code });
+  } catch {
+    throw new Error('the site could not be reached');
+  }
   const body = (await r.json().catch(() => ({}))) as { id?: unknown; error?: unknown };
   const why = typeof body.error === 'string' ? body.error : null;
   if (r.status === 429) throw new Error(`${why ?? 'too many patches stored'}; try again ${retryText(Number(r.headers.get('retry-after')))}`);
@@ -122,26 +127,41 @@ export async function fetchStored(id: string, fetchImpl: typeof fetch = fetch): 
 export interface HandedOut {
   link: string;
   length: number;
-  /** the card positions are in it (a stored link always has them) */
+  /** the card positions are in it */
   layout: boolean;
   stored: boolean;
   /** storing failed and this is the `#p=` fallback: why */
   fallback?: string;
 }
 
-/** the link to hand out: the `#p=` one, or (`stores`) the full patch stored on the site, or that failing the `#p=` one
- *  while it fits. Throws when nothing can be handed out. */
+/** the link to hand out: the patch stored on the site (`#s=`), or that failing the plain `#p=` one while it fits. The
+ *  same patch always gets the same id, and the site writes nothing for one it already holds. Throws when nothing can be
+ *  handed out. */
 export async function handOut(s: Share, opts: { base?: string; store?: (code: string) => Promise<string> } = {}): Promise<HandedOut> {
-  const own = { link: s.link, length: s.length, layout: s.layout, stored: false };
-  if (!s.stores) return own;
   if (s.tooLong) throw new Error('the patch is too big for a link: save the file instead');
   try {
-    const link = storedLink(await (opts.store ?? storeShare)(s.full), opts.base);
-    return { link, length: link.length, layout: true, stored: true };
+    const link = storedLink(await (opts.store ?? storeShare)(s.store), opts.base);
+    return { link, length: link.length, layout: s.storeLayout, stored: true };
   } catch (e) {
     if (!s.fits) throw new Error(`the patch is too big for a plain link and the site could not store it (${(e as Error).message})`);
-    return { ...own, fallback: (e as Error).message };
+    return { link: s.link, length: s.length, layout: s.layout, stored: false, fallback: (e as Error).message };
   }
+}
+
+/** what to say once a handed-out link is copied (`host`: the site that keeps stored patches) */
+export function copiedText(h: HandedOut, host: string): string {
+  const tidied = h.layout ? '' : ', without the layout: the cards are tidied when it opens';
+  if (h.stored) return `Link copied. The patch is kept on ${host}${tidied}.`;
+  return `Link copied, but ${host} could not store the patch (${h.fallback}). The link holds the whole patch instead: ${h.length.toLocaleString('en')} characters${tidied}.`;
+}
+
+/** copy a link that is still being made (storing the patch takes a trip to the site). Call it within the press, before
+ *  any await: Safari lets a page write the clipboard only there, so the text goes in as a promise in a ClipboardItem.
+ *  Without ClipboardItem the text is written once it is ready. Rejects when `text` does. */
+export async function copyWhenReady(text: Promise<string>): Promise<void> {
+  if (typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard.write === 'function')
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+  else await navigator.clipboard.writeText(await text);
 }
 
 export async function decodeShare(code: string, defs: Record<string, ModuleDef>): Promise<Patch> {

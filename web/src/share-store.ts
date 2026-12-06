@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Stored share links: a patch too big for a `#p=` link is kept on the site (Cloudflare Pages Functions, the KV namespace
-// bound as PATCHES; web/functions/api/patch*.ts) and shared as `#s=<id>`. The id is the start of the SHA-256 of the
+// Stored share links: every shared patch is kept on the site (Cloudflare Pages Functions, the KV namespace bound as
+// PATCHES; web/functions/api/patch*.ts) and shared as `#s=<id>` (share.ts handOut). The id is the start of the SHA-256 of the
 // share code, so the same patch always gets the same id and an entry is never overwritten. The server keeps only what
 // looks like a patch (inflates within a cap, a JSON object with version, modules and cables); the app runs validatePatch
 // when it opens one, as for any link. New entries are rate-limited per address and per site (storeCode); posting a patch

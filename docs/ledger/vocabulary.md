@@ -622,7 +622,7 @@ The 65th record of the bank (`SL_SETTINGS`): the slot to boot, octave, LED mode 
 
 ### Share link
 
-A URL whose fragment `#p=` carries the patch.
+A URL that opens a patch: a [stored link](#stored-link) `#s=<id>`, or one whose fragment `#p=` carries the patch.
 
 ### Share sheet
 
@@ -690,7 +690,7 @@ A module that runs as two copies, L and R, with one set of parameters, switched 
 
 ### Stored link
 
-A share link `#s=<id>` whose patch is kept on the site because the inline link would be too long.
+A share link `#s=<id>` whose patch is kept on the site. Every share is one, unless storing fails.
 
 ### Stored sample
 

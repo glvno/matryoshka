@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The share sheet (glvno/matryoshka#165; design board "Sharing + community", option A): the PATCH panel's Share button, the ⋯ menu's Share… and the
 // Commands open it. The title (the patch's name) and "What's going on" (Patch.notes) write back to the patch; the facts
-// (modules, engines, the FM-1 fit) and the card preview (patch-card.ts) follow them. "Keep my layout and assemblies in
-// the link" with the link's length live; a patch too big for a link even without its layout gets Save file instead, and
-// no over-long link is ever copied. Post to Reddit copies the link, opens r/MVaveFM1's submit page with the title and
-// saves the card, for the user to drop in as the image (the link goes in the first comment). No server: per-patch link
-// previews and short links are after 1.0.
+// (modules, engines, the FM-1 fit) and the card preview (patch-card.ts) follow them. Every link handed out is stored on
+// the site (share.ts handOut): a short `#s=` link. When storing fails, the plain `#p=` link is copied instead and the
+// sheet says why; a patch too big for that too gets Save file instead, and no over-long link is ever copied. "Keep my
+// layout and assemblies in the link" decides whether the card positions go along. Post to Reddit copies the link, opens
+// r/MVaveFM1's submit page with the title and saves the card, for the user to drop in as the image (the link goes in the
+// first comment).
 import { DEFS } from './modules';
 import { fitLine, paintPatchCard, patchFacts, savePatchCard } from './patch-card';
 import { NOTES_MAX, type Patch } from './patch';
 import { submitUrl } from './community';
-import { encodeShare, handOut, LINK_MAX, type HandedOut, type Share } from './share';
+import { copiedText, copyWhenReady, encodeShare, handOut, type HandedOut, type Share } from './share';
 
 export const SUBREDDIT = 'MVaveFM1';
 /** Reddit's submit page with the title filled in (the documented `title` parameter; `url` is left out on purpose: the post
@@ -191,16 +192,13 @@ export class ShareSheet {
     const s = await encodeShare(this.ev.patch(), { layout: this.wantLayout });
     if (mine !== this.seq) return;
     this.share = s;
-    this.layout.disabled = !s.layoutFits;
-    this.layout.checked = s.layout;
-    this.readout.classList.toggle('over', s.tooLong || (!s.layoutFits && !s.stores));
+    this.layout.disabled = this.wantLayout && !s.storeLayout;
+    this.layout.checked = s.storeLayout;
+    this.readout.classList.toggle('over', s.tooLong);
     this.readout.textContent = s.tooLong
       ? `This patch is too big for a link. Save file (.json) instead and share the file.`
-      : s.stores
-        ? `Over ${n(LINK_MAX)} characters as a plain link: the patch is stored on ${SITE_HOST} and the link is short. It keeps the layout.`
-        : !s.layoutFits
-          ? `Link: ${n(s.length)} characters, without the layout: the cards are tidied when it opens.`
-          : `Link: ${n(s.length)} characters.`;
+      : `Short link: the patch is kept on ${SITE_HOST}${s.storeLayout ? '' : ', without the layout: the cards are tidied when it opens'}. ` +
+        (s.fits ? `If the site cannot store it, you get a plain link of ${n(s.length)} characters instead.` : 'If the site cannot store it, save the file instead.');
     this.copyBtn.disabled = this.postBtn.disabled = this.submitBtn.disabled = s.tooLong;
     this.fileBtn.classList.toggle('primary', s.tooLong);
   }
@@ -216,11 +214,11 @@ export class ShareSheet {
     this.msg.textContent = text;
   }
 
-  /** the link to hand out for the current settings (storing the patch on the site when it does not fit), or null after
-   *  saying why there is none */
+  /** the link to hand out for the current settings (the patch stored on the site, or that failing the plain link), or
+   *  null after saying why there is none */
   private async handed(): Promise<HandedOut | null> {
     const s = await this.current();
-    if (s.stores && !s.tooLong) this.say(`Storing the patch on ${SITE_HOST}\u2026`);
+    if (!s.tooLong) this.say(`Storing the patch on ${SITE_HOST}\u2026`);
     try {
       return await handOut(s);
     } catch (e) {
@@ -229,24 +227,19 @@ export class ShareSheet {
     }
   }
 
-  private async copy(): Promise<boolean> {
-    const h = await this.handed();
-    if (!h) return false;
+  /** copy the link (the clipboard write starts within the press: copyWhenReady), or null after saying why not */
+  private async copy(): Promise<HandedOut | null> {
+    const handed = this.handed();
     try {
-      await navigator.clipboard.writeText(h.link);
+      await copyWhenReady(handed.then((h) => h?.link ?? Promise.reject(new Error('no link'))));
     } catch (e) {
-      this.say(`The link could not be copied: ${(e as Error).message}`);
-      return false;
+      if (await handed) this.say(`The link could not be copied: ${(e as Error).message}`);
+      return null;
     }
-    this.say(
-      h.stored
-        ? `Link copied (stored on ${SITE_HOST}).`
-        : h.fallback
-          ? `Link copied without the layout: the site could not store the patch (${h.fallback}).`
-          : `Link copied (${n(h.length)} characters${h.layout ? '' : '; the cards are tidied when it opens'}).`,
-    );
+    const h = (await handed)!;
+    this.say(copiedText(h, SITE_HOST));
     this.ev.copied(h.link);
-    return true;
+    return h;
   }
 
   private async saveCard(): Promise<void> {
@@ -265,15 +258,17 @@ export class ShareSheet {
       tab?.close();
       return;
     }
-    if (tab) tab.location.href = submitUrl(this.ev.patch(), h.link);
-    else this.say('The browser blocked the new tab: allow pop-ups to open the form.');
+    if (!tab) return this.say('The browser blocked the new tab: allow pop-ups to open the form.');
+    tab.location.href = submitUrl(this.ev.patch(), h.link);
+    this.say(h.stored ? `The form is open with the link. The patch is kept on ${SITE_HOST}.` : `The form is open with the plain link: ${SITE_HOST} could not store the patch (${h.fallback}).`);
   }
 
   /** copy the link, open the submit page (while the press still counts as one, so it is not blocked), save the card */
   private async post(): Promise<void> {
-    if (!(await this.copy())) return;
+    const h = await this.copy();
+    if (!h) return;
     window.open(redditSubmitUrl(this.ev.patch().name.trim() || 'Untitled patch'), '_blank', 'noopener');
     await this.saveCard();
-    this.say('Link copied and card saved. On Reddit: drop the card in as the image, then paste the link as the first comment.');
+    this.say(`${copiedText(h, SITE_HOST)} The card is saved. On Reddit: drop the card in as the image, then paste the link as the first comment.`);
   }
 }

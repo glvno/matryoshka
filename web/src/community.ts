@@ -3,8 +3,9 @@ import type { BufferAllocation } from './signal-buffers';
 // Community patches (glvno/matryoshka#157): a curated list bundled with the app, `community.json`, fed by the GitHub issue
 // form `.github/ISSUE_TEMPLATE/community-patch.yml`. Accepted submissions and former factory patches become entries in
 // commits. Each entry retains its own licence and attribution (LICENSING.md). No live fetching: the app reads only the
-// bundled JSON, and "More on r/MVaveFM1" is a plain link. Each entry's `code` is a share link's `#p=` value, decoded lazily
-// (share.ts) the first time Library > Community shows or an added entry is listed.
+// bundled JSON, and "More on r/MVaveFM1" is a plain link. Each entry's `code` is a share code (a `#p=` link's value; a
+// submitted `#s=` link's is fetched once by scripts/share-code.ts, #211), decoded lazily (share.ts) the first time
+// Library > Community shows or an added entry is listed.
 // Community is opt-in: nothing from it shows anywhere until the user adds an entry in Library > Community. An added entry
 // is listed in Your patches with its author ("Sol 29N XL · michael glaviano"); it stays linked to the bundled entry (it
 // loads by decoding it, so a fix to the entry reaches the user) until the user saves it under its name, which makes it
@@ -26,7 +27,7 @@ export interface CommunityEntry {
   licence: 'CC-BY-SA-4.0' | 'GPL-3.0-only';
   /** where it was posted: the Reddit post or the GitHub issue */
   source: string;
-  /** the share link's `#p=` value */
+  /** the share code: a `#p=` link's value (scripts/share-code.ts gives a stored `#s=` link's) */
   code: string;
   /** when it was added to the list, an ISO date (YYYY-MM-DD) */
   added: string;

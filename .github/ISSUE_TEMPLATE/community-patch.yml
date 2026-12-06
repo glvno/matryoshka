@@ -13,7 +13,8 @@ body:
         anyone may play, change and share them, crediting you and sharing changes under the same licence. The app's code
         stays GPL-3.0-only; the licence covers only your patch.
 
-        To get the link: open the patch in Matryoshka and share it (the link ends in `#p=…`).
+        To get the link: open the patch in Matryoshka and share it. The link ends in `#s=…`, or in `#p=…` when the site
+        could not store the patch; either works.
   - type: input
     id: patch-title
     attributes:
@@ -26,8 +27,8 @@ body:
     id: link
     attributes:
       label: Patch link
-      description: The share link from Matryoshka, with `#p=…` at the end.
-      placeholder: https://matryoshka.lol/#p=…
+      description: The share link from Matryoshka, with `#s=…` or `#p=…` at the end.
+      placeholder: https://matryoshka.lol/#s=…
     validations:
       required: true
   - type: input
