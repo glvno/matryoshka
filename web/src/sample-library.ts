@@ -15,6 +15,7 @@ import { BUNDLED_SAMPLES, bundledEdit } from './sample-bank';
 import { costOf, editOf, freeSlots, loadLocalSamples, mixdown, packEdit, parseSlots, resample, saveLocalSamples, snapZero, specOf, toPcm16, type LocalSample, type SampleEdit } from './sample-edit';
 import type { SampleInfo } from './sample-link';
 import { hitMark, keyMove, layoutHandles, MARK_TEXT, MARKS, moveMark, shownMarks, snapMark, snapRadius, TAB_H, TAB_LABEL, TAB_W, type Mark, type MarkPoints } from './sample-marks';
+import { libRow } from './library-row';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -315,10 +316,11 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     const mine = local.find((s) => s.num === num), there = onFm1?.find((s) => s.num === num && s.whole);
     const desc = (frames: number, half: boolean): string => { const c = costOf(frames, half); return `${c.seconds.toFixed(2)} s${half ? ' at half rate' : ''} · ${c.slots} slot${c.slots === 1 ? '' : 's'}`; };
     const mineSmp = mine ? readSample(mine.pieces) : null;
-    return el('div', { class: 'bank-row sample-row' },
+    return libRow('sample-row', [
       el('span', { class: 'mtag src', textContent: String(num) }),
       el('span', { class: 'grow', textContent: mine ? `${mine.name} (${desc(mineSmp?.frames ?? 0, !!mineSmp?.half)})` : '—', title: 'In this browser: what the editor’s Sampler plays' }),
       ...(connected() ? [el('span', { class: 'grow muted', textContent: !onFm1 ? 'FM-1: not read' : there ? `FM-1: ${there.name} (${desc(there.frames, there.half)}), slots ${there.slots.map(slotLabel).join(' ')}` : 'FM-1: —' })] : []),
+    ], [
       el('button', { textContent: 'Edit', disabled: !mineSmp || !ready(), title: 'Open this browser’s copy in the editor above', onclick: () => { const e = mine && editOf(num, mine.name, mine.pieces); if (e) setEdit(e); } }),
       el('button', { textContent: 'From FM-1', disabled: !there || !ready(), title: 'Read the FM-1’s sample into this browser (the editor’s Sampler then plays it too)', onclick: () => void run('Reading the sample', async () => {
         const pieces = await device.readSample(num, there!.slots.length);
@@ -336,7 +338,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
           status.textContent = `Sample ${num} deleted on the FM-1`;
         });
       } }),
-    );
+    ]);
   };
 
   /** what the edit's points show: the Place buttons, the points' and the cost's lines, the waveform (a drag and a nudge

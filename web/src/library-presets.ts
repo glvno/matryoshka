@@ -23,6 +23,7 @@ import { assemblyById, type AssemblyInst } from './assembly';
 import { devicesOf } from './pages';
 import { DEFS } from './modules';
 import type { Patch } from './patch';
+import { libRow } from './library-row';
 
 let engineNames: Map<string, string> | undefined;
 
@@ -205,12 +206,13 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
       const factory = factoryShadowed(p);
       const away = p.unsent || (ready() && !onDevice(p));
       const old = olderOf.get(key(p));
-      return el('div', { class: 'bank-row' },
+      return libRow('', [
         el('span', { class: 'grow', textContent: p.name }),
         ...(old ? olderMark(old) : []),
         ...(factory ? [el('span', { class: 'muted', textContent: 'in place of the factory one', title: `This preset takes the factory "${factory.name}"'s place in the lists. Restore factory brings the factory one back.` })] : []),
         ...(away ? [el('span', { class: 'lib-away', textContent: 'not on the FM-1', title: fm1Takes(p, device) || !device.connected ? 'Saved here only: → sends it to the FM-1' : 'This FM-1 plays its factory preset of that name: update its firmware to send it' })] : []),
         el('span', { class: 'muted', textContent: label(p.structure, p.values) }),
+      ], [
         el('button', { textContent: 'Rename', title: `rename "${p.name}"`, onclick: () => {
           const to = window.prompt(`Rename the preset "${p.name}" to:`, p.name)?.trim();
           if (!to || to === p.name) return;
@@ -239,19 +241,20 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
             }
             send([p]);
           } }),
-      );
+      ]);
     }) : [el('p', { class: 'muted', textContent: 'None yet. Save one with Save preset, or from an assembly card’s preset chip (factory presets come with the app and are not listed).' })]));
     const gone = replacedPresets();
     replacedHead.hidden = replacedEl.hidden = !gone.length;
-    replacedEl.replaceChildren(...gone.map((r, i) => el('div', { class: 'bank-row' },
+    replacedEl.replaceChildren(...gone.map((r, i) => libRow('', [
       el('span', { class: 'grow', textContent: r.preset.name }),
       el('span', { class: 'muted', textContent: `${label(r.preset.structure, r.preset.values)} · replaced ${ago(r.at)}${!r.browser ? ' on the FM-1' : ''}` }),
+    ], [
       el('button', { textContent: 'Restore', title: `"${r.preset.name}" as it was, back in this browser (and on a linked FM-1); the one of that name now goes into this list`, disabled: busy, onclick: () => void run('Restoring', async () => {
         status.textContent = await restoreFromHistory(i, device);
         if (device.connected && device.hasPresets) onFm1 = await device.listPresets();
         ev.changed();
       }) }),
-    )));
+    ])));
 
     stateEl.textContent = !device.connected ? 'Not connected' : !device.hasPresets ? 'Keeps no presets' : !onFm1 ? 'Connected · reading…' : `On the FM-1 · ${onFm1.length} preset${onFm1.length === 1 ? '' : 's'}`;
     stateEl.className = `lib-state${ready() || (busy && onFm1) ? ' live' : ''}`;
@@ -259,10 +262,11 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
     readBtn.hidden = !device.connected;
     readBtn.disabled = busy || !device.hasPresets;
     const kept = (e: DevicePresetEntry): Preset | undefined => mine.find((x) => x.structure === e.structure && sameName(devicePresetName(x.name), e.name));
-    fm1El.replaceChildren(...(device.connected && onFm1 && onFm1.length ? onFm1.map((e) => el('div', { class: 'bank-row' },
+    fm1El.replaceChildren(...(device.connected && onFm1 && onFm1.length ? onFm1.map((e) => libRow('', [
       el('span', { class: 'grow', textContent: e.name }),
       ...short(e),
       el('span', { class: 'muted', textContent: label(e.structure) }),
+    ], [
       el('button', { class: 'delete', textContent: 'Delete', title: 'delete it on the FM-1 (asks first; a device set to it keeps its sound)', disabled: !ready(), onclick: () => {
         const copy = !!kept(e);
         if (!window.confirm(`Delete the preset "${e.name}" on the FM-1? ${copy ? 'Your copy in this browser stays.' : 'This browser has no copy (← keeps one), so it is gone for good.'} A device set to it keeps its sound but no longer names it.`)) return;
@@ -282,7 +286,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
           status.textContent = as ? `"${as}" is in your presets` : `"${e.name}" is a factory preset's name: not copied`;
           if (as && before) showUndo(`Preset "${before.name}" replaced`, () => putBack(before));
         }) }),
-    )) : [el('p', { class: 'muted', textContent: !device.connected ? 'Connect an FM-1 to see its presets (ENV held + SAVE stores one there).' : !device.hasPresets ? 'This firmware keeps no presets: update it.' : onFm1 ? 'None yet. ENV held + SAVE on the FM-1 stores one.' : 'Reading…' })]));
+    ])) : [el('p', { class: 'muted', textContent: !device.connected ? 'Connect an FM-1 to see its presets (ENV held + SAVE stores one there).' : !device.hasPresets ? 'This firmware keeps no presets: update it.' : onFm1 ? 'None yet. ENV held + SAVE on the FM-1 stores one.' : 'Reading…' })]));
   };
 
   sendAll.onclick = () => send(userPresets());

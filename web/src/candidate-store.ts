@@ -78,12 +78,15 @@ export function idbBackend(factory: IDBFactory | undefined = globalThis.indexedD
   };
 }
 
-/** a set worth keeping: 2 or more candidates, or one tweaked (a set that is just its untouched A is what opening the patch
- *  again gives, so it is not stored and browsing patches never puts real work away) */
+/** a set worth keeping: 2 or more candidates, or one tweaked or with a preset loaded since it was made (#1690: `asMade`).
+ *  A set that is just its untouched A is what opening the patch again gives, so it is not stored and browsing patches
+ *  never puts real work away */
 export function worthKeeping(s: CandidateSet): boolean {
   if (s.list.length > 1) return true;
   const c = s.list[0];
-  return !!c && body(JSON.parse(c.patch) as Patch) !== body(JSON.parse(c.original) as Patch);
+  if (!c) return false;
+  const now = body(JSON.parse(c.patch) as Patch);
+  return now !== body(JSON.parse(c.original) as Patch) || (c.asMade !== undefined && now !== body(JSON.parse(c.asMade) as Patch));
 }
 
 /** a candidate's patch as `validate` has it (format bumps migrated), re-serialized; null when it fails */
@@ -96,8 +99,8 @@ function checked(text: unknown, validate: (p: unknown) => Patch): string | null 
   }
 }
 
-/** a set as read from the backend: each candidate's patch and original checked (a failing candidate is dropped); null when
- *  no candidate is left or it is no set */
+/** a set as read from the backend: each candidate's patch, original and patch as made checked (a failing candidate is
+ *  dropped, a failing patch as made forgotten); null when no candidate is left or it is no set */
 function loaded(raw: unknown, validate: (p: unknown) => Patch): CandidateSet | null {
   const r = raw as Partial<CandidateSet> | null;
   if (!r || typeof r.id !== 'string' || !Array.isArray(r.list)) return null;
@@ -107,7 +110,11 @@ function loaded(raw: unknown, validate: (p: unknown) => Patch): CandidateSet | n
     const patch = checked(c.patch, validate);
     const original = patch === null ? null : checked(c.original, validate);
     if (patch === null || original === null) continue;
-    list.push({ ...c, letter: c.letter, patch, original });
+    const s: Snapshot = { ...c, letter: c.letter, patch, original };
+    const asMade = checked(c.asMade, validate);
+    if (asMade === null) delete s.asMade;
+    else s.asMade = asMade;
+    list.push(s);
   }
   if (!list.length) return null;
   const top = Math.max(...list.map((c) => letterIndex(c.letter) + 1));

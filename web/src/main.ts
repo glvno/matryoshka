@@ -2593,9 +2593,13 @@ function renderSnapshots(): void {
 $('snap-generate').onclick = () => makeCandidates();
 $('snap-count').onclick = (e) => pickCount(e.currentTarget as HTMLElement);
 $('snap-duplicate').onclick = () => duplicate();
+// Clear candidates (D-1513), under Generate and Duplicate: its menu of two, each with Undo in a toast
+$('snap-clear').onclick = (e) => popMenu([
+  { text: 'For this patch', danger: true, run: () => clearCandidates() },
+  { text: 'For all patches', danger: true, run: () => clearAllCandidates() },
+], e.currentTarget as HTMLElement);
 $('snap-stop').onclick = () => { if (byEar) byEar.stop = true; };
-/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard, then
- *  clearing the candidate lists */
+/** the head's ⋯ menu (#1048): Mutate and its settings, candidates per round, then Duplicate and saving the one heard */
 const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: 'Mutate', key: 'Alt+M', run: inPatch(() => void editor.mutate('mutate')) },
   { text: 'Randomize', run: inPatch(() => void editor.mutate('randomize')) },
@@ -2605,10 +2609,6 @@ const sideMenu = (anchor: HTMLElement): MenuItem[] => [
   { text: `Candidates per round: ${candidates} …`, run: () => pickCount(anchor) },
   { text: 'Duplicate', key: 'Shift+Alt+B', rule: true, run: () => duplicate() },
   { text: 'Save…', run: () => void saveSnapshot(editor.snaps.shown) },
-  { text: 'Clear candidates ▸', rule: true, danger: true, run: () => popMenu([
-    { text: 'For this patch', danger: true, run: () => clearCandidates() },
-    { text: 'For all patches', danger: true, run: () => clearAllCandidates() },
-  ], anchor) },
 ];
 /** a candidate's menu (right-click, double-click, ⋯ on the row heard), under `anchor` */
 const snapshotMenu = (s: Snapshot, anchor: HTMLElement): MenuItem[] => {
@@ -2694,9 +2694,9 @@ const putBack = (i: number): void => {
   status.textContent = s ? `candidate ${snapTitle(s)} is back` : `${CANDIDATE_LIMIT} candidates is the most for one patch: delete one first`;
 };
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-/** Clear candidates › For this patch (the ⋯ menu, Commands): every candidate of the open patch but the one heard into
- *  Recently deleted, with Undo in a toast, as a delete does. The one heard is the current patch and stays as it is:
- *  nothing is played or sent, so the patch as saved is what you hear */
+/** Clear candidates › For this patch (the button under Generate and Duplicate, Commands): every candidate of the open
+ *  patch but the one heard into Recently deleted, with Undo in a toast, as a delete does. The one heard is the current
+ *  patch and stays as it is: nothing is played or sent, so the patch as saved is what you hear */
 const clearCandidates = (): void => {
   const gone = editor.clearSnapshots();
   if (!gone.length) return void (status.textContent = 'nothing to clear: the one you hear is the only candidate');
@@ -2707,10 +2707,10 @@ const clearCandidates = (): void => {
     status.textContent = `${plural(back.length, 'candidate')} back`;
   });
 };
-/** Clear candidates › For all patches (the ⋯ menu, Commands): every patch's candidates this browser keeps
- *  (candidate-store.ts) and the open patch's but the one heard, at once, without asking (owner 2026-12-05, D-1513); Undo
- *  in a toast puts every one back. No patch changes: the one heard stays, and a patch opened later opens as saved, alone
- *  as A */
+/** Clear candidates › For all patches (the button under Generate and Duplicate, Commands): every patch's candidates
+ *  this browser keeps (candidate-store.ts) and the open patch's but the one heard, at once, without asking (owner
+ *  2026-12-05, D-1513); Undo in a toast puts every one back. No patch changes: the one heard stays, and a patch opened
+ *  later opens as saved, alone as A */
 const clearAllCandidates = (): void => void candidateStore.ready.then(() => {
   const others = candidateStore.all().filter((s) => s.id !== editor.snaps.id);
   const here = editor.snaps.list.length - 1;
