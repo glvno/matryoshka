@@ -224,8 +224,9 @@ static void rp_frame(const uint8_t *p)      /* 7D 'F' 'S' cmd a b, while an app 
 static int po_wire_send(const uint8_t *p, uint32_t n) { return live_send(p, n) ? -1 : 0; }
 static const uint8_t PO_KNOB_ID[7] = {4, 5, 0, 1, 2, 3, 6};   /* the HAL's encoder -> PANEL OUT's knob id */
 
-/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's) */
-static int live_frame(const uint8_t *p, uint32_t n)
+/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's). Not inlined:
+ * host_poll is fast text (tools/build.py FAST_TEXT, in NOINIT), which has no room for FM-1 Live's protocols */
+static __attribute__((noinline)) int live_frame(const uint8_t *p, uint32_t n)
 {
     if (po_frame(p, n, fm1_ms))
         return 1;
