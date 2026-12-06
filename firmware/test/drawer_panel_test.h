@@ -309,6 +309,16 @@ static int drt_pick(const char *patch, uint32_t not_first, uint32_t *d, uint32_t
     return -1;
 }
 
+/* 1 when factory patch i is the one the rebuild cases below were written on, Monolith D: picked by name, as the merged
+ * factory list's order follows the firmware tier's contents (D-187 put Canvas first; its drawer does not take these
+ * rebuilds apart) */
+static int drt_rebuild_patch(uint32_t i)
+{
+    char q[M1_NAME + 1u];
+    q[M1_NAME] = 0;
+    return !fc_patch_info(i, q, 0, 0) && !strcmp(q, "MONOLITH D");
+}
+
 static void drt_preset_load(void)
 {
     static int32_t fx[PS_MAXV], rows[PS_MAXV], want[PS_MAXV], set[PS_MAXW], keep[PS_MAXW];
@@ -546,7 +556,10 @@ static void drt_refusals(void)
     {                                                   /* a P-lock section made for it: one track, a locked row */
         uint32_t t = 0, at, d0 = 0, x, end, la, lk2, miss, c, k2, fr, st2[ENG_FX_EFFECTS];
         uint8_t mem[256];
-        int32_t ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src);
+        int32_t ls;
+        while (t + 1u < drt_ntgt && !drt_rebuild_patch(drt_tgt_patch[t]))
+            t++;
+        ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src);
         int ok = ls > 0 && !(drt_src[7] & ENG_FLAG_LOCKS) && drt_drawer(drt_src, (uint32_t)ls, drt_tgt_own[t], st2, &d0) > 0
                  && (x = drw_extra_at(drt_src, (uint32_t)ls, d0, &end)) != 0u && drw_members(drt_src, x, mem)
                  && (at = eng_section_at(drt_src, (uint32_t)ls, ENG_SEC_LOCKS)) != 0u && (uint32_t)ls + 7u <= sizeof drt_src
@@ -633,11 +646,11 @@ static void drt_older_rebuild(void)
     }
     check("older drawer rebuild: Hera 6's drawer holds a Drive with its dc row", older > 0u && at == nfx);
     for (t = 0; t < 2u; t++) {
-        /* first Hera 6 itself (its drawer's 1.33 form: no rebuild, ds_check translates), then the first factory instrument
-         * whose drawer is another chain (the rebuild, the Drive as today's first) */
+        /* first Hera 6 itself (its drawer's 1.33 form: no rebuild, ds_check translates), then Monolith D, whose drawer is
+         * another chain (drt_rebuild_patch: the rebuild, the Drive as today's first) */
         dst[0] = 0;
         for (i = 0; i < fc_npatches() && !dst[0]; i++)
-            if (!fc_patch_info(i, nm, 0, 0) && !drt_pick(nm, 0, &d, sth, &nh)
+            if (!fc_patch_info(i, nm, 0, 0) && (!t || drt_rebuild_patch(i)) && !drt_pick(nm, 0, &d, sth, &nh)
                 && (t ? nh != n || memcmp(sth, st, 4u * n) : !strcmp(nm, "HERA 6")))
                 memcpy(dst, nm, sizeof dst);
         check(t ? "older drawer rebuild: a factory instrument of another chain" : "older drawer rebuild: back on Hera 6", dst[0] != 0);

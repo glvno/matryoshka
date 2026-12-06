@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lzPack, lzUnpack, presetsHPatches } from '../scripts/factory-lz';
-import { FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
+import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 
 // The factory patches are stored packed in presets.h (scripts/factory-lz.ts packs, firmware/src/lz_unpack.h unpacks on the
 // FM-1). Both decoders must give back exactly what was packed, and the C one must stay inside its buffers on any input.
@@ -96,13 +96,15 @@ int main(void)
     const fromC = lines.slice(0, factory.length).map(unhex);
     expect(fromC).toEqual(factory.map((p) => p.bytes));
     expect(lines.slice(factory.length).map(unhex)).toEqual(edges.map(([, bytes]) => bytes));
-    // the factory set id (export-defs.ts) is FNV-1a over the names and the unpacked bytes, then the firmware-tier overrides
-    // when there are any, then the built-in effects' EFD1 records (D-1687), here as the factory region stores them (header
-    // bytes 30..31 count them, 52..55 place their 12-byte entries: u32 structure, u32 offset, u16 packed, u16 length)
+    // the factory set id (export-defs.ts) is FNV-1a over the names and the unpacked bytes, then the firmware tier's names
+    // (sorted, as JSON: D-185) and its overrides when there are any, then the built-in effects' EFD1 records (D-1687), here
+    // as the factory region stores them (header bytes 30..31 count them, 52..55 place their 12-byte entries: u32
+    // structure, u32 offset, u16 packed, u16 length)
     let h = 0x811c9dc5;
     factory.forEach((p, i) => {
       for (const x of [...new TextEncoder().encode(p.name), 0, ...fromC[i]]) h = Math.imul(h ^ x, 0x01000193) >>> 0;
     });
+    for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER.map((n) => n.toUpperCase()).sort()))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
     if (FIRMWARE_TIER_OVERRIDES.length) for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER_OVERRIDES))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
     const region = readFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url));
     const rv = new DataView(region.buffer, region.byteOffset, region.length);

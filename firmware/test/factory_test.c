@@ -322,15 +322,15 @@ int main(void)
     fc_scan();
     {
         uint32_t i;
-        int mo = 0;
+        int kit = 0;                                    /* (the 808 Kit stays in the tier, D-185) */
         for (i = 0; i < fc_npatches(); i++) {
             char nm[M1_NAME + 1u];
             nm[M1_NAME] = 0;
-            mo |= !fc_patch_info(i, nm, 0, 0) && !strcmp(nm, "MONOLITH D");
+            kit |= !fc_patch_info(i, nm, 0, 0) && !strcmp(nm, "808 KIT");
         }
         check("a blank region: the firmware tier alone, each patch a factory patch in its own slot, its bytes, no released "
               "set known (main.c factory_sync never asks without a region)", !fc_region && fc_state == FC_NONE && fc_set() == FC_TIER_SET && merged_ok() == (int)ft.npatch &&
-              ft.npatch > 0 && ft.npatch < N_PRESETS && mo);
+              ft.npatch > 0 && ft.npatch < N_PRESETS && kit);
         check("  no factory presets, no drum patterns", !fc_npresets() && !fc_npatterns() &&
               fc_preset_find(FPRESET_LIST[0].structure, 0) < 0);
     }

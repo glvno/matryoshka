@@ -11,6 +11,10 @@
  *   - a second run writes nothing;
  *   - with the firmware tier alone only the tier's copies count; the region installed later (the editor while the FM-1
  *     runs: factory.c rescans, main.c factory_installed runs it again) brings the region's;
+ *   - an update from 1.36.x, whose firmware tier had nine patches (D-185 cut it): with 1.36.x's region (argv[1], v1.36.4's
+ *     image) and then today's, and without a region and then today's, main.c factory_sync (bank_upgrade.h, then
+ *     bank_new.h's plan) never changes a slot the bank held: today's region places the patches new to it in empty slots,
+ *     and a patch that left the tier is never placed twice;
  *   - a power cut after every byte the run programs, and at every erase: each slot holds the old patch or the new one,
  *     every other slot is intact, and the run from there finishes with the same bank.
  *   tools/bank_upgrade_test.sh */
@@ -106,6 +110,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 #include "../src/slotstore.c"
 #include "../src/patstore.c"
 #include "../src/bank_upgrade.h"
+#include "../src/bank_new.h"
 #include "released_cases.h"
 
 static int fails;
@@ -200,7 +205,179 @@ static int kept(void)
 
 static uint8_t buf[M1_PATCH_MAX];
 
-int main(void)
+/* ---- an update from 1.36.x (D-185) */
+
+/* 1.36.x's firmware tier (D-179): what its first boot wrote without a region */
+static const char *const TIER_136[] = { "MONOLITH D", "SILVER BOX", "EXPANDER S", "IO 4", "CANVAS", "SHUSH 101", "808 KIT",
+                                        "909 KIT", "VERONA DRUM 1" };
+#define SET_136 0xC8ED42u                       /* 1.35.0 .. 1.36.4's factory set */
+enum { S_OWN_EDIT = 40 };
+static uint8_t snap[M1_SLOTS][M1_PATCH_MAX];
+static sl_hdr_t snap_h[M1_SLOTS];
+static uint64_t snap_mask;
+
+/* the region's bytes: a file's (1.36.x's image), else blank; rescanned */
+static int region_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    uint32_t n;
+    host_fr_blank();
+    n = f ? (uint32_t)fread(host_fr_flash, 1, HOST_FR_SIZE, f) : 0u;
+    if (f)
+        fclose(f);
+    fc_scan();
+    return n > FC_HDR;
+}
+
+/* a 1.36.x bank: today's patches of `names` (n of them; 1.36.x's bytes, as its factory set is today's but for the tier's
+ * names) in their own slots, and two of the owner's: an edited Monolith D and a patch of their own in a region patch's own
+ * slot. Today's region must be scanned (it has every factory patch) */
+static void bank_136(const char *const *names, uint32_t n)
+{
+    uint32_t k, slot, mine_slot = M1_SLOTS;
+    int32_t len;
+    int i;
+    char name[M1_NAME + 1u];
+    for (i = 0; mine_slot == M1_SLOTS && i < (int)fc_npatches(); i++) {   /* (a region patch 1.36.x's tier lacked: its own slot) */
+        name[M1_NAME] = 0;
+        for (k = 0; !fc_patch_info((uint32_t)i, name, 0, &slot) && k < sizeof TIER_136 / sizeof *TIER_136 && strcmp(name, TIER_136[k]); k++)
+            ;
+        if (k == sizeof TIER_136 / sizeof *TIER_136)
+            mine_slot = slot;
+    }
+    memset(flash + FLASH_LO, 0xFF, FLASH_HI - FLASH_LO);
+    boot();
+    for (k = 0; k < n; k++)
+        if ((i = factory_index(names[k])) >= 0 && !fc_patch_info((uint32_t)i, (char *)buf, 0, &slot) &&
+            (len = fc_patch((uint32_t)i, buf, sizeof buf)) > 0)
+            (void)sl_write(slot, nm(names[k]), buf, (uint32_t)len);
+    if ((i = factory_index("MONOLITH D")) >= 0 && (len = fc_patch((uint32_t)i, buf, sizeof buf)) > 0) {
+        buf[len - 1] ^= 1u;
+        (void)sl_write(S_OWN_EDIT, nm("MONOLITH D"), buf, (uint32_t)len);
+    }
+    if (mine_slot < M1_SLOTS)
+        (void)sl_write(mine_slot, nm("MINE"), mine, old_len[1]);
+    boot();
+}
+
+/* every used slot's header and bytes */
+static void snapshot(void)
+{
+    uint32_t s;
+    snap_mask = bank_mask;
+    for (s = 0; s < M1_SLOTS; s++)
+        if ((snap_mask >> s & 1u) && !sl_head(s, &snap_h[s], 1))
+            memcpy(snap[s], sl_buf, snap_h[s].len);
+}
+
+/* the slots the snapshot had: each still holds its name and bytes */
+static int unchanged(void)
+{
+    sl_hdr_t h;
+    uint32_t s;
+    for (s = 0; s < M1_SLOTS; s++)
+        if ((snap_mask >> s & 1u) && (!(bank_mask >> s & 1u) || sl_head(s, &h, 1) || h.len != snap_h[s].len ||
+            memcmp(h.name, snap_h[s].name, M1_NAME) || memcmp(sl_buf, snap[s], h.len)))
+            return 0;
+    return 1;
+}
+
+/* slots holding a patch named `name` */
+static uint32_t named_slots(const char *name)
+{
+    sl_hdr_t h;
+    uint32_t s, c = 0;
+    for (s = 0; s < M1_SLOTS; s++)
+        c += (bank_mask >> s & 1u) && !sl_head(s, &h, 0) && !memcmp(h.name, nm(name), M1_NAME);
+    return c;
+}
+
+/* main.c factory_sync's writes for a bank brought to factory set `was`, the format aside (a format change runs it at the same
+ * set): bank_upgrade.h, then bank_add's plan (bank_new.h) written as factory_write does. Nothing without a region. The
+ * patches placed */
+static uint32_t sync(uint32_t was)
+{
+    static bn_plan_t p;
+    char name[M1_NAME];
+    uint64_t named = 0;
+    uint32_t s, i;
+    int32_t len;
+    sl_hdr_t h;
+    if (!fc_region)
+        return 0;
+    (void)bu_run(buf, sizeof buf);
+    for (s = 0; s < bank_slots; s++)
+        for (i = 0; (bank_mask >> s & 1u) && !sl_head(s, &h, 0) && i < fc_npatches(); i++)
+            if (!fc_patch_info(i, name, 0, 0) && bu_same(h.name, name))
+                named |= (uint64_t)1 << i;
+    bn_plan(was, bank_mask, named, bank_slots, &p);
+    for (i = 0; i < fc_npatches(); i++)
+        if (p.slot[i] != BN_NONE && !fc_patch_info(i, name, 0, 0) && (len = fc_patch(i, buf, sizeof buf)) > 0)
+            (void)sl_write(p.slot[i], name, buf, (uint32_t)len);
+    return p.placed;
+}
+
+static void update_136(const char *old)
+{
+    uint32_t placed;
+    int i;
+    printf("an update from 1.36.x (D-185: its firmware tier had nine patches, today's has %u)\n", (unsigned)ft.npatch);
+    host_fr_load();
+    fc_scan();
+    bank_136(TIER_136, sizeof TIER_136 / sizeof *TIER_136);
+    snapshot();
+    check("  without a region: 1.36.x's tier bank; today's firmware tier is smaller and holds the 808 Kit and the 909 Kit",
+          region_file("") == 0 && !fc_region && ft.npatch < sizeof TIER_136 / sizeof *TIER_136 &&
+          factory_index("808 KIT") >= 0 && factory_index("909 KIT") >= 0 && factory_index("MONOLITH D") < 0);
+    programmed = 0;
+    check("  without a region nothing is written: every slot keeps its bytes", !sync(FC_TIER_SET) && !programmed && unchanged());
+    host_fr_load();
+    fc_scan();                                  /* (the editor installs today's region: FACT_COMMIT rescans) */
+    placed = sync(FC_TIER_SET);
+    check("  today's region then: every slot the bank held keeps its name and bytes, the patches new to it placed in empty slots",
+          placed > 0 && unchanged());
+    check("  a patch that left the tier is not placed again: one MONOLITH D besides the owner's edit, one SILVER BOX",
+          named_slots("MONOLITH D") == 2u && named_slots("SILVER BOX") == 1u && named_slots("SHUSH 101") == 1u &&
+          named_slots("EXPANDER S") == 1u);
+    boot();
+    programmed = 0;
+    check("  a second run writes nothing", !sync(fc_set()) && !programmed);
+
+    /* with 1.36.x's region: every factory patch in its own slot, factory set SET_136 */
+    host_fr_load();
+    fc_scan();
+    {
+        const char *all[FC_PATCHES];
+        static char names[FC_PATCHES][M1_NAME + 1u];
+        uint32_t k, n = 0;
+        for (k = 0; k < fc_npatches() && n < FC_PATCHES; k++)
+            if (!fc_patch_info(k, names[n], 0, 0)) {
+                names[n][M1_NAME] = 0;
+                all[n] = names[n];
+                n++;
+            }
+        bank_136(all, n);
+    }
+    snapshot();
+    if (!region_file(old)) {
+        check("  1.36.x's region image (tools/bank_upgrade_test.sh: v1.36.4's) is there", 0);
+        return;
+    }
+    check("  with 1.36.x's region: its set, the patches that left the tier not in it (the editor offers today's: the sets differ)",
+          fc_region && fc_set() == SET_136 && factory_index("MONOLITH D") < 0 &&
+          factory_index("808 KIT") >= 0);
+    programmed = 0;
+    check("  main.c factory_sync does not run (the bank's set is the region's); were it to (a format change), nothing is written",
+          fc_set() == SET_136 && !sync(SET_136) && !programmed && unchanged());
+    host_fr_load();
+    fc_scan();
+    i = factory_index("MONOLITH D");
+    programmed = 0;
+    check("  today's region then: the patches that left the tier are region patches; nothing new, nothing written, every slot kept",
+          i >= 0 && fc_patch_region((uint32_t)i) && fc_set() != SET_136 && !sync(SET_136) && !programmed && unchanged());
+}
+
+int main(int argc, char **argv)
 {
     uint32_t c, k, i, len, fnv, crc, bad = 0, total, cuts = 0, mixed = 0;
     long seq[2];
@@ -295,6 +472,8 @@ int main(void)
     printf("  %u cuts over %u bytes programmed\n", cuts, total);
     check("  every cut leaves each slot with its old patch or today's, the others intact, and the next run finishes",
           cuts > 0 && !mixed);
+
+    update_136(argc > 1 ? argv[1] : "build/factory-region-v1.36.4.bin");
 
     printf(fails ? "bank upgrade: %d FAILED\n" : "bank upgrade: all ok\n", fails);
     return fails ? 1 : 0;
