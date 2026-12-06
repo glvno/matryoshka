@@ -6459,20 +6459,19 @@ async function main() {
     },
     async oneCore() {   // #1702 (owner 2026-12-06, "yes for one core"): a second core given up shows in the bar and keeps why
       // (one core until power-off from here: a per-PR scenario, run alone, never before another one)
-      const why = (w) => ({ why: w[3] & 0xff, kind: (w[3] >> 8) & 0xff, job: w[4], arg: w[5], ms: w[6], halves: w[7] });
+      // (DIAG 115's record words count only while DIAG 114 says barred: before, .noinit holds whatever power-on left)
+      const rec = (w) => ({ why: w[3] & 0xff, selfTest: (w[3] >> 8) & 1, fn: w[4].toString(16), arg: w[5], ms: w[6], halves: w[7] });
       const [c0] = await emu.diagWords(114);
-      const r0 = why(await emu.diagWords(115));
-      await check('one core: both cores run and nothing is barred before (DIAG 114, 115)', (c0 & 0xff) === 1 && !((c0 >> 16) & 0xff) && r0.why === 0,
-        `DIAG 114 word 0 ${c0.toString(16)}, 115 ${JSON.stringify(r0)}`);
+      await check('one core: both cores run and nothing is barred before (DIAG 114)', (c0 & 0xff) === 1 && !((c0 >> 16) & 0xff), `word 0 ${c0.toString(16)}`);
       await emu.diagWords(113);                         // (one wrong check word for the next self-test, within 100 ms)
       await check('one core: core 1 refuses the wrong job; the bar says 1 CORE: POWER OFF TO RESET', await emu.waitText('1 CORE: POWER OFF TO RESET', 3000));
       await emu.snap('one-core-bar');
       const [c1] = await emu.diagWords(114);
-      const r1 = why(await emu.diagWords(115));
+      const r1 = rec(await emu.diagWords(115));
       await check('one core: held and barred, given up for a refused job (DIAG 114)', (c1 & 0xff) === 0 && ((c1 >> 8) & 0xff) === 1 && ((c1 >> 16) & 0xff) === 1,
         `word 0 ${c1.toString(16)}`);
       await check('one core: DIAG 115 keeps why (refused), the job (the self-test\'s) and when (fm1_ms, audio halves)',
-        r1.why === 1 && r1.kind === 1 && r1.job > 0 && r1.ms > 0 && r1.halves > 0, JSON.stringify(r1));
+        r1.why === 1 && r1.selfTest === 1 && r1.ms > 0 && r1.halves > 0, JSON.stringify(r1));
       const tab = await menuTo('PROCESSOR');
       const v = tab ? await rowValue('PROCESSOR') : null;
       await check('one core: MENU > INFO > PROCESSOR reads 1 CORE', v === '1 CORE', `${tab ? 'the INFO tab' : 'no INFO tab'}: ${v}`);

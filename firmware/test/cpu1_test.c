@@ -60,8 +60,7 @@ int main(void)
     CHECK(fm1_cpu1_poll(t0) == -1, "late job not given up");
     CHECK(!fm1_c1_on && holds == 1u && fm1_c1_gave_up == FM1_C1_LATE, "on %u holds %u gave_up %u", fm1_c1_on, holds, fm1_c1_gave_up);
     CHECK(fm1_cpu1_barred() && fm1_c1_bar.why == FM1_C1_LATE, "why %u", fm1_c1_bar.why);
-    CHECK(fm1_c1_bar.job == 2u && fm1_c1_bar.fn == (uint32_t)(uintptr_t)job_b && fm1_c1_bar.arg == 3u,
-          "job %u fn %#x arg %u", fm1_c1_bar.job, fm1_c1_bar.fn, fm1_c1_bar.arg);
+    CHECK(fm1_c1_bar.fn == (uint32_t)(uintptr_t)job_b && fm1_c1_bar.arg == 3u, "fn %#x arg %u", fm1_c1_bar.fn, fm1_c1_bar.arg);
     CHECK(fm1_c1_bar.ms == 61234u && fm1_c1_bar.halves == 21100u, "ms %u halves %u", fm1_c1_bar.ms, fm1_c1_bar.halves);
 
     /* a later look (the self-test, the next lane job) neither hands work over nor writes the record again */
@@ -86,9 +85,9 @@ int main(void)
     CHECK(fm1_cpu1_run_mischecked(job_a, 0xBEEFu) == 1, "mischecked run refused");
     fm1_c1_mb.bad = 1u;                             /* (core 1 counted it and ran nothing) */
     CHECK(fm1_cpu1_wait() == -1 && !fm1_c1_on && holds == 1u && fm1_c1_gave_up == FM1_C1_REFUSED, "refused job not given up");
-    CHECK(fm1_cpu1_barred() && fm1_c1_bar.why == FM1_C1_REFUSED && fm1_c1_bar.job == 1u && fm1_c1_bar.arg == 0xBEEFu
+    CHECK(fm1_cpu1_barred() && fm1_c1_bar.why == FM1_C1_REFUSED && fm1_c1_bar.arg == 0xBEEFu
           && fm1_c1_bar.fn == (uint32_t)(uintptr_t)job_a && fm1_c1_bar.ms == 812u && fm1_c1_bar.halves == 280u,
-          "why %u job %u arg %#x ms %u halves %u", fm1_c1_bar.why, fm1_c1_bar.job, fm1_c1_bar.arg, fm1_c1_bar.ms, fm1_c1_bar.halves);
+          "why %u arg %#x ms %u halves %u", fm1_c1_bar.why, fm1_c1_bar.arg, fm1_c1_bar.ms, fm1_c1_bar.halves);
 
     /* main.c's own reasons (a wrong self-test answer, a crash beside it) go through the same record */
     memset(&fm1_c1_bar, 0, sizeof fm1_c1_bar);

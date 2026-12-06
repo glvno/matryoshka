@@ -728,11 +728,11 @@ def main():
             if w[3]:
                 print(f"last failed self-test: answer {x[2]:#010x}, wrong bits {x[0]:#010x}"
                       f"{' (never written: the job did not run)' if x[0] == 0xFFFFFFFF else ''}, seed {x[1]:#010x}")
-            if len(x) >= 8 and x[3] & 0xFF:                 # #1702: why and when it was barred (kept until power-off)
+            if len(x) >= 8 and barred:                       # #1702: why and when it was barred (kept until power-off)
                 reason = {1: "it refused a job", 2: "a job came back late (8 ms)", 4: "it answered the self-test wrong",
                           5: "core 0 crashed beside it"}.get(x[3] & 0xFF, f"reason {x[3] & 0xFF}")
-                kind = {1: "the self-test", 2: "a render lane job"}.get((x[3] >> 8) & 0xFF, "a job")
-                print(f"barred until power-off since {reason}: {kind} (number {x[4]}, argument {x[5]}), "
+                kind = "the self-test" if x[3] >> 8 & 1 else "a render lane job"
+                print(f"barred until power-off since {reason}: {kind} (function {x[4]:#010x}, argument {x[5]}), "
                       f"{x[6] / 1000:.1f} s after that boot, at audio half {x[7]}")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))

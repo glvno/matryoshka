@@ -581,20 +581,18 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page == 115u) {                         /* #271: the last failed self-test: its answer XOR the right one (all ones:
                                                  * never written), the seed, the answer. #1702: then the bar's record
-                                                 * (hal/fm1_cpu1.h, kept until power-off; zeros when not barred): its why
-                                                 * | the job's kind << 8 (1 the self-test, 2 a render lane's job), the
-                                                 * job's number, its argument, fm1_ms and eng_halves when it was set */
-        uint32_t v[8] = { 0 }, f = fm1_c1_bar.fn;
+                                                 * (hal/fm1_cpu1.h; meaningful while page 114 says barred, until power-off):
+                                                 * its why | 1 << 8 for the self-test's job (else a render lane's), the
+                                                 * job's function and argument, fm1_ms and eng_halves when it was set */
+        uint32_t v[8];
         v[0] = c1_bad_xor;
         v[1] = c1_bad_seed;
         v[2] = c1_bad_out;
-        if (fm1_cpu1_barred()) {
-            v[3] = fm1_c1_bar.why | (f == (uint32_t)(uintptr_t)c1_job ? 1u : f == (uint32_t)(uintptr_t)bt_c1_job ? 2u : 0u) << 8;
-            v[4] = fm1_c1_bar.job;
-            v[5] = fm1_c1_bar.arg;
-            v[6] = fm1_c1_bar.ms;
-            v[7] = fm1_c1_bar.halves;
-        }
+        v[3] = fm1_c1_bar.why | (uint32_t)(fm1_c1_bar.fn == (uint32_t)(uintptr_t)c1_job) << 8;
+        v[4] = fm1_c1_bar.fn;
+        v[5] = fm1_c1_bar.arg;
+        v[6] = fm1_c1_bar.ms;
+        v[7] = fm1_c1_bar.halves;
         for (i = 0; i < sizeof v; i++)
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;

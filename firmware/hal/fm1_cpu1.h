@@ -64,15 +64,15 @@ enum { FM1_C1_REFUSED = 1, FM1_C1_LATE, FM1_C1_BARRED, FM1_C1_WRONG, FM1_C1_CRAS
 static uint8_t fm1_c1_gave_up;                  /* an FM1_C1_*; 0 while it runs (or was never started) */
 /* one core until power-off (after Melodee 1.0.2): set when core 1 is given up or core 0 crashes beside it;
  * .noinit survives a warm reset, power-off clears it. With it what was going on (#1702): the reason (an FM1_C1_*), the
- * job on hand (the mailbox's number, function and argument: bt_c1_job is a render lane's job, its argument the poly group
- * or the schedule's node; c1_job the self-test's), and when, in the boot that set it: fm1_ms and the audio halves rendered
- * (eng_halves; modular.c declares both ahead of this). DIAG page 115 reads it. Not static: see fm1_crash (fm1_irq.h) */
+ * job on hand (the mailbox's function and argument: bt_c1_job is a render lane's job, its argument the poly group or the
+ * schedule's node; c1_job the self-test's), and when, in the boot that set it: fm1_ms and the audio halves rendered
+ * (eng_halves; modular.c declares both ahead of this). DIAG page 115 reads it. Not inlined: fm1_cpu1_poll is, at every
+ * lane hook. Not static: see fm1_crash (fm1_irq.h) */
 #define FM1_C1_BAR_MAGIC 0x43314241u            /* "C1BA" */
-struct { uint32_t magic, barred, why, job, fn, arg, ms, halves; } fm1_c1_bar FM1_C1_SECTION(".noinit");
-static void fm1_cpu1_bar(uint32_t why)
+struct { uint32_t magic, barred, why, fn, arg, ms, halves; } fm1_c1_bar FM1_C1_SECTION(".noinit");
+static __attribute__((noinline)) void fm1_cpu1_bar(uint32_t why)
 {
     fm1_c1_bar.why = why;
-    fm1_c1_bar.job = fm1_c1_mb.job;
     fm1_c1_bar.fn = (uint32_t)(uintptr_t)fm1_c1_mb.fn;
     fm1_c1_bar.arg = fm1_c1_mb.arg;
     fm1_c1_bar.ms = fm1_ms;
