@@ -236,6 +236,35 @@ static uint32_t kl_count(uint32_t from, uint32_t *last)   /* Key Lights messages
             *last = i, n++;
     return n;
 }
+/* PANEL OUT: main.c's po_tick each millisecond with the panel as it is; the messages since `from` (cmd, args) */
+static uint32_t po_btns, po_keys;
+static int32_t po_oct, po_master = 127;
+static void po_pump(uint32_t ms)
+{
+    while (ms--) {
+        pump(1);
+        po_tick(fm1_ms, po_btns, po_keys, po_oct, (uint32_t)(53 + 12 * po_oct), po_master);
+    }
+}
+typedef struct { uint32_t t; uint8_t a[48]; uint32_t n; } po_msg_t;
+static po_msg_t po_got[256];
+static uint32_t po_n, po_at;
+static void po_read(void)              /* (every PANEL OUT message since the last read, with the time it was read at) */
+{
+    while (po_at < wire_n) {
+        uint32_t s = po_at, e = s;
+        while (e < wire_n && wire[e] != 0xF7)
+            e++;
+        po_at = e + 1u;
+        if (e - s >= 4u && wire[s] == 0xF0 && wire[s + 1] == 0x7D && wire[s + 2] == 0x50 && wire[s + 3] == 0x4F && po_n < 256u) {
+            po_got[po_n].t = fm1_ms;
+            po_got[po_n].n = e - s - 4u < 48u ? e - s - 4u : 48u;
+            memcpy(po_got[po_n].a, wire + s + 4u, po_got[po_n].n);
+            po_n++;
+        }
+    }
+}
+static void po_step(uint32_t ms) { while (ms--) { po_pump(1); po_read(); } }
 static uint32_t picture_diff(void)
 {
     uint32_t i, d = 0;
@@ -436,6 +465,85 @@ int main(void)
     }
     printf("%s  Key Lights (lit and glowing, on change, once a second) and the remote panel (turns, presses, MASTER "
            "ignored, let go at the end)\n", fails ? "FAIL" : "ok  ");
+
+    /* PANEL OUT: PolarPatch's tests/panel_out_test.py, its checks against po_* as main.c drives them */
+    {
+        const uint8_t po_hello[5] = {0x7D, 0x50, 0x4F, 1, 1}, po_bye[4] = {0x7D, 0x50, 0x4F, 2};
+        uint32_t i, hellos = 0, k1 = 0, k1_ok = 1, last_k1 = 0, sel = 0, mst = 0, edit = 0, keys5 = 0, keys0 = 0, oct65 = 0;
+        int first_state = 0;
+        po_at = wire_n;
+        po_n = 0;
+        po_btns = 1u << 6;                     /* EDIT held, a knob turned: nothing sent before a HELLO */
+        po_knob(2, 5);
+        po_step(500);
+        po_btns = 0;
+        CHECK(po_n == 0u, "panel out: nothing sent before a HELLO (%u)", (unsigned)po_n);
+        CHECK(live_frame(po_hello, 5), "panel out: a HELLO is taken");
+        po_step(500);
+        po_btns = 1u << 6;                     /* EDIT */
+        po_step(100);
+        po_keys = 5;                           /* keys 0 and 2 */
+        po_step(200);
+        po_keys = 0;
+        po_step(200);
+        po_knob(0, 5), po_step(5), po_knob(0, 3);   /* KNOB 1: 5, then 3 within 20 ms */
+        po_step(195);
+        po_knob(4, -2);                        /* SELECT */
+        po_step(200);
+        po_oct = 1;                            /* OCT+ */
+        po_step(600);
+        CHECK(live_frame(po_hello, 5), "panel out: a second HELLO");
+        po_step(2000);
+        CHECK(live_frame(po_hello, 5), "panel out: a third HELLO");
+        po_step(500);
+        for (i = 0; i < po_n; i++) {
+            const uint8_t *a = po_got[i].a;
+            if (a[0] == 1) {
+                hellos++;
+                if (hellos == 1u)
+                    CHECK(po_got[i].n > 6u && a[1] == 1 && a[2] == 53 && a[3] == 64 && a[4] == 27 && a[5] == 14 &&
+                          !memcmp(a + 6, "MATRYOSHKA", 10), "panel out: the HELLO's answer: version 1, key 0 F3 (53) at "
+                          "octave 0, 27 keys, 14 buttons, the name");
+            } else if (a[0] == 16) {
+                if (!first_state++)
+                    CHECK(!a[1] && !a[2] && !a[3] && !a[4] && !a[5] && !a[6] && a[7] == 64, "panel out: STATE after the "
+                          "HELLO: nothing down, octave 0");
+                edit |= a[1] == 64;
+                keys5 |= a[3] == 5;
+                keys0 |= keys5 && a[3] == 0;
+                oct65 |= a[7] == 65;
+            } else if (a[0] == 17) {
+                if (a[1] == 0) {
+                    k1 += (uint32_t)(a[3] - 64);
+                    k1_ok &= a[2] == 0 && (!last_k1 || po_got[i].t - last_k1 >= 20u);
+                    last_k1 = po_got[i].t;
+                }
+                sel |= a[1] == 4 && a[3] == 62;
+                mst |= a[1] == 7 && a[2] == 1 && a[3] == 127;
+            }
+        }
+        CHECK(hellos == 3u, "panel out: an answer to each HELLO (%u)", (unsigned)hellos);
+        CHECK(edit, "panel out: EDIT down: bit 6");
+        CHECK(keys5 && keys0, "panel out: keys 0 and 2 down, then up");
+        CHECK(oct65, "panel out: OCT+: the octave + 1 (65)");
+        CHECK(k1 == 8u && k1_ok, "panel out: KNOB 1: 8 steps in all, relative, no two messages within 20 ms (%u)", (unsigned)k1);
+        CHECK(sel, "panel out: SELECT: id 4, -2");
+        CHECK(mst, "panel out: MASTER: its place after the HELLO (id 7, absolute, 127 here)");
+        CHECK(live_frame(po_bye, 4), "panel out: BYE taken");
+        i = po_n;
+        po_btns = 1u << 6, po_knob(3, 4);
+        po_step(500);
+        CHECK(po_n == i, "panel out: BYE: silent");
+        CHECK(live_frame(po_hello, 5), "panel out: HELLO again");
+        po_step(5100);
+        i = po_n;
+        po_btns = 0;
+        po_step(500);
+        CHECK(po_n == i, "panel out: an app not heard from for 5 s: silent");
+        po_oct = 0;
+    }
+    printf("%s  PANEL OUT: PolarPatch's checks (HELLO answer, STATE, knobs at most every 20 ms, MASTER, BYE, 5 s)\n",
+           fails ? "FAIL" : "ok  ");
 
     /* 3 s after the last hello */
     app_on = 0;
