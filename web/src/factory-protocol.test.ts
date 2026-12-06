@@ -3,11 +3,11 @@
 // the firmware tier (firmware/src/factory_tier.h FC_TIER): together every factory patch once, the tier exactly
 // web/src/factory-tiers.ts FIRMWARE_TIER, every factory preset and drum pattern in the region.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACT, FACT_SIZE, factCommitFrame, factReadFrame, factWriteFrame, parse, parseFactoryInfo, frame } from './protocol';
 import { pickSet, type FactorySet } from './factory-content';
-import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readPatches, REGION_SIZE, restCrc, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
+import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readOthers, readPatches, REGION_SIZE, restCrc, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
 import { lzUnpack, presetsHPatches } from '../scripts/factory-lz';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
@@ -124,22 +124,31 @@ describe('the factory region image and the firmware tier', () => {
     const inRegion = readPatches(image);
     for (const name of FIRMWARE_TIER_OVERRIDES) expect(inRegion.find((p) => p.name === up(name))?.revision).toBeGreaterThan(released);
   });
-  it('each image lists the released copies of its own patches, every one unlike today\'s bytes of that patch', () => {
+  it('the region lists the released copies of its own patches and of the tier\'s others (by name, 1.37), every one unlike today\'s bytes of that patch; the tier lists none', () => {
     const rel = (JSON.parse(readFileSync(new URL('../scripts/released-factory.json', import.meta.url), 'utf8')) as { sets: { copies?: ReleasedCopy[] }[] }).sets.flatMap((s) => s.copies ?? []);
     const bank = Object.fromEntries(presetsHPatches(readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8')).map((p) => [p.name, p.bytes]));
-    for (const img of [tier, image]) {
-      const names = readPatches(img).map((p) => p.name), copies = readCopies(img);
-      expect(readHeader(img)!.copies).toBe(copies.length);
-      for (const c of copies) {
-        const now = copyFingerprint(bank[names[c.patch]]);
-        expect(rel.some((r) => r.name === names[c.patch] && r.len === c.len && parseInt(r.fnv, 16) === c.fnv && parseInt(r.crc, 16) === c.crc)).toBe(true);
-        expect([c.len, c.fnv, c.crc]).not.toEqual([now.len, parseInt(now.fnv, 16), parseInt(now.crc, 16)]);
-      }
-      for (const name of names) {
-        const now = copyFingerprint(bank[name]);
-        const want = new Set(rel.filter((r) => r.name === name && !(r.len === now.len && r.fnv === now.fnv && r.crc === now.crc)).map((r) => `${r.len}/${r.fnv}/${r.crc}`));
-        expect(copies.filter((c) => names[c.patch] === name).length, name).toBe(want.size);
-      }
+    const own = readPatches(image).map((p) => p.name), others = readOthers(image), tierNames = readPatches(tier).map((p) => p.name);
+    expect([readHeader(tier)!.copies, new DataView(tier.buffer, tier.byteOffset).getUint16(26, true), readOthers(tier).length]).toEqual([0, 0, 0]);
+    expect(others).toEqual(tierNames.filter((n) => !own.includes(n)));
+    const names = [...own, ...others], copies = readCopies(image);
+    expect(readHeader(image)!.copies).toBe(copies.length);
+    for (const c of copies) {
+      const now = copyFingerprint(bank[names[c.patch]]);
+      expect(rel.some((r) => r.name === names[c.patch] && r.len === c.len && parseInt(r.fnv, 16) === c.fnv && parseInt(r.crc, 16) === c.crc)).toBe(true);
+      expect([c.len, c.fnv, c.crc]).not.toEqual([now.len, parseInt(now.fnv, 16), parseInt(now.crc, 16)]);
+    }
+    for (const name of names) {
+      const now = copyFingerprint(bank[name]);
+      const want = new Set(rel.filter((r) => r.name === name && !(r.len === now.len && r.fnv === now.fnv && r.crc === now.crc)).map((r) => `${r.len}/${r.fnv}/${r.crc}`));
+      expect(copies.filter((c) => names[c.patch] === name).length, name).toBe(want.size);
+    }
+  });
+  it('every kept image for older firmware has its effects (migrations) section right after its copies, so a gap there is only ever the others (factory.c fc_others)', () => {
+    const kept = new URL('../public/firmware/factory/', import.meta.url);
+    for (const f of readdirSync(kept).filter((x) => x.endsWith('.bin'))) {
+      const img = new Uint8Array(readFileSync(new URL(f, kept))), h = new DataView(img.buffer, img.byteOffset);
+      expect(h.getUint32(52, true), f).toBe(h.getUint32(48, true) + 12 * (h.getUint16(26, true) + h.getUint16(58, true)));
+      expect(readOthers(img), f).toEqual([]);
     }
   });
   it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29); the region\'s bytes 30..31 count its built-in effects (layout 5, D-1687)', () => {

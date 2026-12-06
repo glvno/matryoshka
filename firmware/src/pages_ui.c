@@ -982,9 +982,7 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
     d = &DEFS[eng_type(m)];
     lag_note(k, m, j);                                  /* (the engine runs with it from its next block) */
     if (d->pchoice && d->pchoice[j]) {                  /* a choice steps one name a click */
-        int32_t n = 0, i = (eng_get_param(m, j) + 32768) >> 16;
-        while (d->pchoice[j][n])
-            n++;
+        int32_t n = (int32_t)def_nchoice(d, j), i = (eng_get_param(m, j) + 32768) >> 16;
         i = clampi(i + (clicks > 0 ? 1 : -1), 0, n - 1);
         *v = i << 16;
     } else if (eng_param_is_log(m, j)) {
@@ -1051,9 +1049,7 @@ static int pages_lock_turn(const ppage_t *pg, uint32_t k, int32_t cur, int32_t c
     j = pg->par[k];
     d = &DEFS[eng_type(m)];
     if (d->pchoice && d->pchoice[j]) {
-        int32_t n = 0, i = (cur + 32768) >> 16;
-        while (d->pchoice[j][n])
-            n++;
+        int32_t n = (int32_t)def_nchoice(d, j), i = (cur + 32768) >> 16;
         *v = clampi(i + (clicks > 0 ? 1 : -1), 0, n - 1) << 16;
     } else if (eng_param_is_log(m, j))
         *v = eng_step_value(m, j, cur, clicks * (fast ? 5 : 1), 655);
@@ -1082,9 +1078,7 @@ static int row_set_unit(const ppage_t *pg, uint32_t k, int32_t u, uint32_t *mod,
         return -1;
     d = &DEFS[eng_type(m)];
     if (d->pchoice && d->pchoice[j]) {
-        int32_t n = 0;
-        while (d->pchoice[j][n])
-            n++;
+        int32_t n = (int32_t)def_nchoice(d, j);
         *v = (int32_t)((((int64_t)u * (n - 1)) + 32768) >> 16) << 16;
     } else if (row_top(m, j, d) != DEF_TOP(d, j)) {      /* a Selector's position: over the positions in use */
         int32_t lo = d->pmin[j] >> 16, hi = row_top(m, j, d) >> 16;

@@ -8,6 +8,7 @@
 #define FB_WATCH
 #define HOST_PANEL_FIXTURES
 #include "ui_preview.c"
+#include "choice_names.h"                           /* (generated: every choice parameter's names, the editor's) */
 
 /* what panel.c asks of proto.c and audio.c */
 static volatile uint32_t eng_shed_count;
@@ -1501,6 +1502,33 @@ int main(void)
         check("whole-step row: a value typed between its steps keeps its decimals (2.50)", !strcmp(num, "2.50"));
         value_parts(&DEFS[T_LFO], LFO_P_DEPTH, 65536, num, unit);
         check("a row of fractional steps keeps its decimals (1.00)", !strcmp(num, "1.00"));
+    }
+    {                                                       /* every choice name the LCD writes, stored or written by code (defs.h
+                                                             * CHOICE_CODED), is the editor's (test/choice_names.h), byte for byte */
+        uint32_t r, t, j, n = 0, rows = 0, bad = 0;
+        char out[40];
+        for (r = 0; r < CHOICE_REF_N; r++) {
+            const def_t *d = &DEFS[CHOICE_REF[r].type];
+            const char *const *ref = CHOICE_REF[r].names;
+            uint32_t i, k = 0;
+            while (ref[k])
+                k++;
+            bad += def_nchoice(d, CHOICE_REF[r].par) != k;
+            for (i = 0; i < k; i++, n++) {
+                put_param(out, d, CHOICE_REF[r].par, (int32_t)(i << 16));
+                if (strcmp(out, ref[i]) && bad++ < 8)
+                    printf("      %s %s %u: \"%s\", not \"%s\"\n", d->name, d->pname[CHOICE_REF[r].par], (unsigned)i, out, ref[i]);
+            }
+            put_param(out, d, CHOICE_REF[r].par, -65536);   /* (past either end: the end's name) */
+            bad += strcmp(out, ref[0]) != 0;
+            put_param(out, d, CHOICE_REF[r].par, (int32_t)(k << 16));
+            bad += strcmp(out, ref[k - 1]) != 0;
+        }
+        for (t = 0; t < N_TYPES; t++)
+            for (j = 0; j < DEFS[t].npar; j++)
+                rows += def_nchoice(&DEFS[t], j) > 0;
+        printf("      (%u choice parameters, %u names)\n", (unsigned)rows, (unsigned)n);
+        check("every choice name on the LCD is the editor's, byte for byte, stored or written by code", !bad && rows == CHOICE_REF_N && n > 0);
     }
     {                                                       /* #396: a bent (plog 2) cutoff at its top read as at its bottom, so the
                                                              * bar went empty at 20 kHz and the next click up landed near 20 Hz */

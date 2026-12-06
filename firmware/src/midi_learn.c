@@ -100,12 +100,11 @@ static int map_switch(uint32_t m, uint32_t j)
 {
     int t = eng_type(m);
     const def_t *d;
-    uint32_t n = 0;
+    uint32_t n;
     if (t < 0)
         return 0;
     d = &DEFS[t];
-    while (d->pchoice && d->pchoice[j] && d->pchoice[j][n])
-        n++;
+    n = def_nchoice(d, j);
     return n == 2u || (!n && d->pmin[j] == 0 && d->pmax[j] == 65536 && d->pinc[j] == 65536);
 }
 

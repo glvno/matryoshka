@@ -1503,7 +1503,8 @@ typedef struct {
     const char *const *inname;              /* input names, upper case */
     const uint8_t *plog;                    /* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff) */
     const char *const *punit;               /* "HZ", "ST", ... or "" */
-    const char *const *const *pchoice;      /* per parameter: the names of a choice parameter (0-terminated), or 0 */
+    const char *const *const *pchoice;      /* per parameter: the names of a choice parameter (0-terminated, or a CHOICE_CODED
+                                             * marker: def_nchoice counts them, ui.c choice_put writes one), or 0 */
     const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */
     const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an
                              * older format holds fewer (engine.c eng_npar) */
@@ -1517,6 +1518,25 @@ typedef struct {
  * bottom: -top under a negative min, else min); engine.c par_fit (D-1129) */
 #define PAR_LIMITS_N 15u
 static const uint8_t PAR_LIMITS[PAR_LIMITS_N][3] = {{T_LFO, 1, 100}, {T_CONST, 0, 16}, {T_SCALE, 0, 16}, {T_SCALE, 1, 16}, {T_MATH, 0, 16}, {T_MATH, 1, 16}, {T_MATH, 2, 16}, {T_SELECT, 3, 16}, {T_SELECT, 4, 16}, {T_SELECT, 5, 16}, {T_SELECT, 6, 16}, {T_SELECT, 7, 16}, {T_SELECT, 8, 16}, {T_SELECT, 9, 16}, {T_SELECT, 10, 16}};
+
+/* choice lists whose names the firmware writes by code (ui.c choice_put), not stored: a parameter's pchoice points at
+ * its marker CHOICE_CODED[k] */
+enum { CH_NOTE, CH_SIDE, CH_RATIO, CH_CODED };
+static const char *const CHOICE_CODED[CH_CODED][1] = {{0}, {0}, {0}};
+static const uint16_t CHOICE_CODED_N[CH_CODED] = {128, 256, 64};
+/* the ratios' names in hundredths (modules.ts RATIOS) */
+static const uint16_t RATIO_X100[64] = {50, 71, 78, 87, 100, 141, 157, 173, 200, 282, 300, 314, 346, 400, 424, 471, 500, 519, 565, 600, 628, 692, 700, 707, 785, 800, 848, 865, 900, 942, 989, 1000, 1038, 1099, 1100, 1130, 1200, 1211, 1256, 1272, 1300, 1384, 1400, 1410, 1413, 1500, 1555, 1557, 1570, 1696, 1727, 1730, 1837, 1884, 1903, 1978, 2041, 2076, 2120, 2198, 2249, 2355, 2422, 2595};
+/* the number of names of choice parameter j of def d, 0: not a choice */
+static inline uint32_t def_nchoice(const def_t *d, uint32_t j)
+{
+    const char *const *c = d->pchoice ? d->pchoice[j] : 0;
+    uint32_t n = 0, k = (uint32_t)(((uintptr_t)c - (uintptr_t)CHOICE_CODED[0]) / sizeof CHOICE_CODED[0]);
+    if (c && k < CH_CODED && c == CHOICE_CODED[k])
+        return CHOICE_CODED_N[k];
+    while (c && c[n])
+        n++;
+    return n;
+}
 
 static const char *const FM1_INNAMES[] = {"MORPH"};
 static const int32_t FM1_MIN[] = {0, 1310720};
@@ -1864,8 +1884,7 @@ static const char *const DYN_PN[] = {"THRESH", "RATIO", "ATTACK", "RELEASE", "GA
 static const uint8_t DYN_LOG[] = {0, 0, 1, 1, 0, 0, 0, 0, 1};
 static const char *const DYN_UNIT[] = {"DB", "", "S", "S", "DB", "", "", "", "S"};
 static const char *const DYN_CH5[] = {"INPUT", "MIDI", 0};
-static const char *const DYN_CH7[] = {"CC 0", "CC 1", "CC 2", "CC 3", "CC 4", "CC 5", "CC 6", "CC 7", "CC 8", "CC 9", "CC 10", "CC 11", "CC 12", "CC 13", "CC 14", "CC 15", "CC 16", "CC 17", "CC 18", "CC 19", "CC 20", "CC 21", "CC 22", "CC 23", "CC 24", "CC 25", "CC 26", "CC 27", "CC 28", "CC 29", "CC 30", "CC 31", "CC 32", "CC 33", "CC 34", "CC 35", "CC 36", "CC 37", "CC 38", "CC 39", "CC 40", "CC 41", "CC 42", "CC 43", "CC 44", "CC 45", "CC 46", "CC 47", "CC 48", "CC 49", "CC 50", "CC 51", "CC 52", "CC 53", "CC 54", "CC 55", "CC 56", "CC 57", "CC 58", "CC 59", "CC 60", "CC 61", "CC 62", "CC 63", "CC 64", "CC 65", "CC 66", "CC 67", "CC 68", "CC 69", "CC 70", "CC 71", "CC 72", "CC 73", "CC 74", "CC 75", "CC 76", "CC 77", "CC 78", "CC 79", "CC 80", "CC 81", "CC 82", "CC 83", "CC 84", "CC 85", "CC 86", "CC 87", "CC 88", "CC 89", "CC 90", "CC 91", "CC 92", "CC 93", "CC 94", "CC 95", "CC 96", "CC 97", "CC 98", "CC 99", "CC 100", "CC 101", "CC 102", "CC 103", "CC 104", "CC 105", "CC 106", "CC 107", "CC 108", "CC 109", "CC 110", "CC 111", "CC 112", "CC 113", "CC 114", "CC 115", "CC 116", "CC 117", "CC 118", "CC 119", "CC 120", "CC 121", "CC 122", "CC 123", "CC 124", "CC 125", "CC 126", "CC 127", "NOTE C-1", "NOTE C#-1", "NOTE D-1", "NOTE D#-1", "NOTE E-1", "NOTE F-1", "NOTE F#-1", "NOTE G-1", "NOTE G#-1", "NOTE A-1", "NOTE A#-1", "NOTE B-1", "NOTE C0", "NOTE C#0", "NOTE D0", "NOTE D#0", "NOTE E0", "NOTE F0", "NOTE F#0", "NOTE G0", "NOTE G#0", "NOTE A0", "NOTE A#0", "NOTE B0", "NOTE C1", "NOTE C#1", "NOTE D1", "NOTE D#1", "NOTE E1", "NOTE F1", "NOTE F#1", "NOTE G1", "NOTE G#1", "NOTE A1", "NOTE A#1", "NOTE B1", "NOTE C2", "NOTE C#2", "NOTE D2", "NOTE D#2", "NOTE E2", "NOTE F2", "NOTE F#2", "NOTE G2", "NOTE G#2", "NOTE A2", "NOTE A#2", "NOTE B2", "NOTE C3", "NOTE C#3", "NOTE D3", "NOTE D#3", "NOTE E3", "NOTE F3", "NOTE F#3", "NOTE G3", "NOTE G#3", "NOTE A3", "NOTE A#3", "NOTE B3", "NOTE C4", "NOTE C#4", "NOTE D4", "NOTE D#4", "NOTE E4", "NOTE F4", "NOTE F#4", "NOTE G4", "NOTE G#4", "NOTE A4", "NOTE A#4", "NOTE B4", "NOTE C5", "NOTE C#5", "NOTE D5", "NOTE D#5", "NOTE E5", "NOTE F5", "NOTE F#5", "NOTE G5", "NOTE G#5", "NOTE A5", "NOTE A#5", "NOTE B5", "NOTE C6", "NOTE C#6", "NOTE D6", "NOTE D#6", "NOTE E6", "NOTE F6", "NOTE F#6", "NOTE G6", "NOTE G#6", "NOTE A6", "NOTE A#6", "NOTE B6", "NOTE C7", "NOTE C#7", "NOTE D7", "NOTE D#7", "NOTE E7", "NOTE F7", "NOTE F#7", "NOTE G7", "NOTE G#7", "NOTE A7", "NOTE A#7", "NOTE B7", "NOTE C8", "NOTE C#8", "NOTE D8", "NOTE D#8", "NOTE E8", "NOTE F8", "NOTE F#8", "NOTE G8", "NOTE G#8", "NOTE A8", "NOTE A#8", "NOTE B8", "NOTE C9", "NOTE C#9", "NOTE D9", "NOTE D#9", "NOTE E9", "NOTE F9", "NOTE F#9", "NOTE G9", 0};
-static const char *const *const DYN_CH[] = {0, 0, 0, 0, 0, DYN_CH5, 0, DYN_CH7, 0};
+static const char *const *const DYN_CH[] = {0, 0, 0, 0, 0, DYN_CH5, 0, CHOICE_CODED[CH_SIDE], 0};
 static const char *const MATH_INNAMES[] = {"A", "B", "P1", "P2"};
 static const int32_t MATH_MIN[] = {-262144, -262144, -262144};
 static const int32_t MATH_MAX[] = {262144, 262144, 262144};
@@ -1956,8 +1975,7 @@ static const char *const ALLOC_CH2[] = {"AUTO", "OFF", "ON", 0};
 static const char *const ALLOC_CH3[] = {"LAST", "LOW", "HIGH", 0};
 static const char *const ALLOC_CH4[] = {"OFF", "ON", "SHARE", 0};
 static const char *const ALLOC_CH5[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", 0};
-static const char *const ALLOC_CH6[] = {"C-1", "C#-1", "D-1", "D#-1", "E-1", "F-1", "F#-1", "G-1", "G#-1", "A-1", "A#-1", "B-1", "C0", "C#0", "D0", "D#0", "E0", "F0", "F#0", "G0", "G#0", "A0", "A#0", "B0", "C1", "C#1", "D1", "D#1", "E1", "F1", "F#1", "G1", "G#1", "A1", "A#1", "B1", "C2", "C#2", "D2", "D#2", "E2", "F2", "F#2", "G2", "G#2", "A2", "A#2", "B2", "C3", "C#3", "D3", "D#3", "E3", "F3", "F#3", "G3", "G#3", "A3", "A#3", "B3", "C4", "C#4", "D4", "D#4", "E4", "F4", "F#4", "G4", "G#4", "A4", "A#4", "B4", "C5", "C#5", "D5", "D#5", "E5", "F5", "F#5", "G5", "G#5", "A5", "A#5", "B5", "C6", "C#6", "D6", "D#6", "E6", "F6", "F#6", "G6", "G#6", "A6", "A#6", "B6", "C7", "C#7", "D7", "D#7", "E7", "F7", "F#7", "G7", "G#7", "A7", "A#7", "B7", "C8", "C#8", "D8", "D#8", "E8", "F8", "F#8", "G8", "G#8", "A8", "A#8", "B8", "C9", "C#9", "D9", "D#9", "E9", "F9", "F#9", "G9", 0};
-static const char *const *const ALLOC_CH[] = {0, ALLOC_CH1, ALLOC_CH2, ALLOC_CH3, ALLOC_CH4, ALLOC_CH5, ALLOC_CH6, ALLOC_CH6, ADSR_CH4, ALLOC_CH5};
+static const char *const *const ALLOC_CH[] = {0, ALLOC_CH1, ALLOC_CH2, ALLOC_CH3, ALLOC_CH4, ALLOC_CH5, CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], ADSR_CH4, ALLOC_CH5};
 static const char *const ARP_INNAMES[] = {"KEYS", "CLK", "RATE"};
 static const int32_t ARP_MIN[] = {0, 0, 65536, 6554, 0, 3276800};
 static const int32_t ARP_MAX[] = {262144, 393216, 262144, 65536, 65536, 4915200};
@@ -2007,7 +2025,7 @@ static const uint8_t DRUMMAP_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 35, 73, 73, 73, 
 static const char *const DRUMMAP_PN[] = {"N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "REPEAT", "OFF1", "OFF2", "OFF3", "OFF4", "OFF5", "OFF6", "OFF7", "OFF8"};
 static const uint8_t DRUMMAP_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const char *const DRUMMAP_UNIT[] = {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""};
-static const char *const *const DRUMMAP_CH[] = {ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ALLOC_CH6, ADSR_CH4, 0, 0, 0, 0, 0, 0, 0, 0};
+static const char *const *const DRUMMAP_CH[] = {CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], CHOICE_CODED[CH_NOTE], ADSR_CH4, 0, 0, 0, 0, 0, 0, 0, 0};
 static const char *const PD_INNAMES[] = {"PITCH", "DCW", "PM", "SYNC", "P1", "P2"};
 static const int32_t PD_MIN[] = {0, 0, 0, 0, -3145728, -6553600, 0, 0};
 static const int32_t PD_MAX[] = {458752, 524288, 65536, 327680, 3145728, 6553600, 524288, 65536};
@@ -2061,9 +2079,8 @@ static const int32_t RATIO_STEP[] = {65536, 65536};
 static const char *const RATIO_PN[] = {"RATIO", "DETUNE"};
 static const uint8_t RATIO_LOG[] = {0, 0};
 static const char *const RATIO_UNIT[] = {"", ""};
-static const char *const RATIO_CH0[] = {"0.50", "0.71", "0.78", "0.87", "1.00", "1.41", "1.57", "1.73", "2.00", "2.82", "3.00", "3.14", "3.46", "4.00", "4.24", "4.71", "5.00", "5.19", "5.65", "6.00", "6.28", "6.92", "7.00", "7.07", "7.85", "8.00", "8.48", "8.65", "9.00", "9.42", "9.89", "10.00", "10.38", "10.99", "11.00", "11.30", "12.00", "12.11", "12.56", "12.72", "13.00", "13.84", "14.00", "14.10", "14.13", "15.00", "15.55", "15.57", "15.70", "16.96", "17.27", "17.30", "18.37", "18.84", "19.03", "19.78", "20.41", "20.76", "21.20", "21.98", "22.49", "23.55", "24.22", "25.95", 0};
 static const char *const RATIO_CH1[] = {"-3", "-2", "-1", "0", "+1", "+2", "+3", 0};
-static const char *const *const RATIO_CH[] = {RATIO_CH0, RATIO_CH1};
+static const char *const *const RATIO_CH[] = {CHOICE_CODED[CH_RATIO], RATIO_CH1};
 static const char *const ESP_INNAMES[] = {"IN", "P1", "P2"};
 static const int32_t ESP_MIN[] = {0, 1310720, 3276800, -786432, 0};
 static const int32_t ESP_MAX[] = {262144, 327680000, 655360000, 786432, 65536};
@@ -2128,7 +2145,7 @@ static const char *const HARM_CH0[] = {"NONE", "MAJ", "MIN", "DIM", 0};
 static const char *const HARM_CH1[] = {"NONE", "SUS2", "SUS4", "SUS2+4", 0};
 static const char *const HARM_CH2[] = {"NONE", "7", "9", "7+9", 0};
 static const char *const HARM_CH7[] = {"OFF", "ALL", "DIFF", 0};
-static const char *const *const HARM_CH[] = {HARM_CH0, HARM_CH1, HARM_CH2, 0, ADSR_CH4, ALLOC_CH6, ADSR_CH4, HARM_CH7};
+static const char *const *const HARM_CH[] = {HARM_CH0, HARM_CH1, HARM_CH2, 0, ADSR_CH4, CHOICE_CODED[CH_NOTE], ADSR_CH4, HARM_CH7};
 static const char *const LPG_INNAMES[] = {"IN", "CV", "STRIKE", "P1", "P2"};
 static const int32_t LPG_MIN[] = {0, 1311, 0, 0, 0};
 static const int32_t LPG_MAX[] = {131072, 196608, 65536, 131072, 65536};
@@ -2206,7 +2223,7 @@ static const char *const NOUT_PN[] = {"CHANNEL", "NOTE", "SEND", "CC"};
 static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
 static const char *const NOUT_UNIT[] = {"", "", "", ""};
 static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
-static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
+static const char *const *const NOUT_CH[] = {0, CHOICE_CODED[CH_NOTE], NOUT_CH2, 0};
 static const char *const SPEAK_INNAMES[] = {"GATE", "P1", "P2"};
 static const int32_t SPEAK_MIN[] = {65536, 16384, 0, 0};
 static const int32_t SPEAK_MAX[] = {524288, 262144, 786432, 65536};

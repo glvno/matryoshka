@@ -216,7 +216,7 @@ int main(void)
             ((uint32_t)n == len && bu_is(buf, len, fnv, crc)))
             bad++;
     }
-    check("the tier and the region list released copies", ft.ncopy > 0 && fr.ncopy > 0);
+    check("the region lists released copies, the tier's patches' too (1.37, flash plan C); the tier none", ft.ncopy == 0 && ft.nreleased == 0 && fr.ncopy > 0);
     check("each released copy belongs to one of today's factory patches and is unlike today's bytes of it", !bad);
 
     for (c = 0; c < 2u; c++) {
@@ -253,18 +253,18 @@ int main(void)
     programmed = 0;
     check("  a second run writes nothing", !bu_run(buf, sizeof buf) && !programmed);
 
-    printf("the firmware tier alone, then the region installed while the FM-1 runs\n");
+    printf("the firmware tier alone (main.c factory_sync never runs then: nothing to read), then the region installed while the FM-1 runs\n");
     host_fr_blank();
     fc_scan();
     old_bank();
     up = bu_run(buf, sizeof buf);
-    check("  the tier patch's copy has today's patch", holds(own[0], RELEASED_CASES[0].name, today[0], today_len[0]) >= 0);
-    check("  the region patch's copy waits for the region", up == (uint64_t)1 << own[0] &&
-          holds(own[1], RELEASED_CASES[1].name, old[1], old_len[1]) >= 0);
+    check("  without the region no copy is known, every slot waits", !up && fc_ncopies() == 0 &&
+          holds(own[0], RELEASED_CASES[0].name, old[0], old_len[0]) >= 0 && holds(own[1], RELEASED_CASES[1].name, old[1], old_len[1]) >= 0);
     host_fr_load();
     fc_scan();                                  /* (what FACT_COMMIT does) */
     up = bu_run(buf, sizeof buf);
-    check("  with the region installed it has today's patch too", up == (uint64_t)1 << own[1] &&
+    check("  with the region installed the tier patch's and the region patch's copies have today's patch",
+          up == ((uint64_t)1 << own[0] | (uint64_t)1 << own[1]) && holds(own[0], RELEASED_CASES[0].name, today[0], today_len[0]) >= 0 &&
           holds(own[1], RELEASED_CASES[1].name, today[1], today_len[1]) >= 0 && kept());
 
     printf("a power cut during the run\n");
