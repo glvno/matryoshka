@@ -12,7 +12,8 @@
       "label": "static RAM (.data+.bss)",
       "base": 20228,
       "floor": 4096,
-      "note": "no new static RAM (124 B over the floor at 1.34.0)"
+      "items": {"FM-1 Live's state, from 512 B of the main stack moved to RAM (D-1379, D-373)": 512},
+      "note": "no other new static RAM (124 B over the floor at 1.34.0)"
     },
     "pool": {
       "label": "pool",
