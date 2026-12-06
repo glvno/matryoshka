@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { decodeShare, encodeShare, handOut, LINK_MAX, openShareLink, PAGES_URL, retryText, shareCodeOf, shareLink, storedIdOf, storedLink, storeShare } from './share';
-import { fetchCode, storeCode, type Kv } from './share-store';
+import { copiedText, decodeShare, encodeShare, handOut, LINK_MAX, openShareLink, PAGES_URL, retryText, shareCodeOf, shareLink, storedIdOf, storedLink, storeShare } from './share';
+import { fetchCode, storeCode, storeId, type Kv } from './share-store';
 import { DEFS } from './modules';
 import { PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
@@ -11,10 +11,19 @@ import { insertAssembly } from './assembly';
 import { demoPatch } from './demo';
 import { emptyPatch, addModule, validatePatch } from './patch';
 
-const memoryKv = (): Kv & { size(): number } => {
+const memoryKv = (): Kv & { size(): number; writes: number } => {
   const m = new Map<string, string>();
-  return { get: async (k) => m.get(k) ?? null, put: async (k, v) => void m.set(k, v), size: () => m.size };
+  const kv = { writes: 0, get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => void (kv.writes++, m.set(k, v)), size: () => m.size };
+  return kv;
 };
+/** handOut's `store`, through the site's own storeCode on `kv` */
+const storeIn = (kv: Kv) => async (code: string): Promise<string> => {
+  const r = await storeCode(kv, code);
+  if (!('id' in r)) throw new Error(r.error);
+  return r.id;
+};
+const tooMany = (async () =>
+  Response.json({ error: 'the most new patches one address may store in an hour is 20' }, { status: 429, headers: { 'retry-after': '840' } })) as unknown as typeof fetch;
 
 describe('share links', () => {
   it('round-trips factory and relocated community patches through share links', async () => {
@@ -24,12 +33,11 @@ describe('share links', () => {
       expect(s.length).toBe(s.link.length);
       expect(/^[A-Za-z0-9_-]+$/.test(s.code)).toBe(true);
       if (xlBase(p.name)) {
-        // an XL may be over LINK_MAX: then it is handed out as a stored link (docs/ledger/editor.md D-586), whole, with
-        // its layout
+        // an XL may be over LINK_MAX: the stored link still holds it whole, with its layout (docs/ledger/editor.md D-586)
         expect(s.tooLong, p.name).toBe(false);
         const h = await handOut(s, { base: 'https://example.test/x/', store: async () => 'abcdefghijkl' });
         expect(h.layout, p.name).toBe(true);
-        expect(await decodeShare(s.full, DEFS)).toEqual(p);
+        expect(await decodeShare(s.store, DEFS)).toEqual(p);
       } else {
         // a working link: with its layout, or (the 909 Kit, the whole TR-909 with its FX drawer, D-1055: about 7,980) without it
         expect(s, p.name).toMatchObject({ fits: true, tooLong: false });
@@ -58,7 +66,7 @@ describe('share links', () => {
   it('drops the layout when asked to, or when it does not fit (the Demo); the slim form is still checked', async () => {
     const oracle = relocatedPatches['Oracle V']();
     const lean = await encodeShare(oracle, { layout: false });
-    expect(lean).toMatchObject({ layout: false, layoutFits: true, tooLong: false });
+    expect(lean).toMatchObject({ layout: false, storeLayout: false, tooLong: false });
     // the positions go, the assemblies (which modules they hold) stay
     const back = await decodeShare(lean.code, DEFS);
     expect(back.modules.every((m) => m.x === 0 && m.y === 0)).toBe(true);
@@ -69,13 +77,9 @@ describe('share links', () => {
   it('the Demo: too long for a plain link, so it is stored whole (layout and assemblies) and opens as it was', async () => {
     const demo = demoPatch();
     const s = await encodeShare(demo, { base: PAGES_URL });
-    expect(s).toMatchObject({ layout: false, layoutFits: false, stores: true, tooLong: false });
+    expect(s).toMatchObject({ layout: false, fits: false, storeLayout: true, tooLong: false });
     const kv = memoryKv();
-    const store = async (code: string): Promise<string> => {
-      const r = await storeCode(kv, code);
-      if (!('id' in r)) throw new Error(r.error);
-      return r.id;
-    };
+    const store = storeIn(kv);
     const h = await handOut(s, { base: PAGES_URL, store });
     expect(h).toMatchObject({ stored: true, layout: true });
     expect(h.length).toBeLessThan(100);
@@ -99,19 +103,55 @@ describe('share links', () => {
   });
 
   it('a 429 from the site (its limits on new stored patches) says why and when to try again', async () => {
-    const tooMany = (async () =>
-      Response.json({ error: 'the most new patches one address may store in an hour is 20' }, { status: 429, headers: { 'retry-after': '840' } })) as unknown as typeof fetch;
     await expect(storeShare('abc', tooMany)).rejects.toThrow('the most new patches one address may store in an hour is 20; try again in 14 minutes');
     const s = await encodeShare(demoPatch(), { base: PAGES_URL });
     await expect(handOut(s, { store: (c) => storeShare(c, tooMany) })).rejects.toThrow(/could not store it \(the most new patches .* try again in 14 minutes\)/);
+    // a patch that fits a plain link gets that instead
+    const init = await encodeShare(PRESETS.Init(), { base: PAGES_URL });
+    expect(await handOut(init, { store: (c) => storeShare(c, tooMany) })).toMatchObject({ link: init.link, stored: false, fallback: 'the most new patches one address may store in an hour is 20; try again in 14 minutes' });
     expect([retryText(1), retryText(59.2), retryText(3600), retryText(20_000), retryText(NaN)]).toEqual(['in 1 second', 'in 60 seconds', 'in 1 hour', 'in 6 hours', 'later']);
   });
 
-  it('a patch with the layout unticked that fits: the lean `#p=` link, nothing stored', async () => {
+  it('a short patch is stored too; sharing it again is the same id and writes nothing', async () => {
+    const init = PRESETS.Init();
+    const s = await encodeShare(init, { base: PAGES_URL });
+    expect(s).toMatchObject({ layout: true, fits: true, storeLayout: true, tooLong: false });
+    expect(s.store).toBe(s.code);   // (the stored link holds what the plain link would)
+    const kv = memoryKv();
+    const h = await handOut(s, { base: PAGES_URL, store: storeIn(kv) });
+    expect(h).toMatchObject({ stored: true, layout: true });
+    expect(h.link).toBe(storedLink(await storeId(s.store), PAGES_URL));
+    expect(storedIdOf(h.link)).not.toBeNull();
+    expect(h.length).toBeLessThan(s.length);
+    expect(kv.writes).toBe(3); // the patch and the limits' two counters
+    const again = await handOut(await encodeShare(init, { base: PAGES_URL }), { base: PAGES_URL, store: storeIn(kv) });
+    expect(again.link).toBe(h.link);
+    expect(kv.writes).toBe(3);
+    expect(copiedText(h, 'matryoshka.lol')).toBe('Link copied. The patch is kept on matryoshka.lol.');
+  });
+
+  it('when storing fails, the plain `#p=` link is handed out with why', async () => {
+    const s = await encodeShare(PRESETS.Init(), { base: PAGES_URL });
+    const offline = (async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+    const h = await handOut(s, { base: PAGES_URL, store: (c) => storeShare(c, offline) });
+    expect(h).toEqual({ link: s.link, length: s.length, layout: true, stored: false, fallback: 'the site could not be reached' });
+    expect(shareCodeOf(h.link)).toBe(s.code);
+    expect(copiedText(h, 'matryoshka.lol')).toBe(
+      `Link copied, but matryoshka.lol could not store the patch (the site could not be reached). The link holds the whole patch instead: ${s.length.toLocaleString('en')} characters.`,
+    );
+    const kvDown = (async () => Response.json({ error: 'KV PUT failed: 500' }, { status: 500 })) as unknown as typeof fetch;
+    expect((await handOut(s, { store: (c) => storeShare(c, kvDown) })).fallback).toBe('KV PUT failed: 500');
+  });
+
+  it('the layout unticked: the lean form is stored', async () => {
     const s = await encodeShare(relocatedPatches['Oracle V'](), { layout: false });
-    const h = await handOut(s, { store: async () => { throw new Error('must not store'); } });
-    expect(h).toMatchObject({ stored: false, layout: false });
-    expect(h.link).toBe(s.link);
+    expect(s).toMatchObject({ layout: false, storeLayout: false });
+    expect(s.store).toBe(s.code);
+    const h = await handOut(s, { store: async () => 'abcdefghijkl' });
+    expect(h).toMatchObject({ stored: true, layout: false });
+    expect(copiedText(h, 'matryoshka.lol')).toBe('Link copied. The patch is kept on matryoshka.lol, without the layout: the cards are tidied when it opens.');
   });
 
   it('a patch too long for any plain link is stored', async () => {
@@ -124,7 +164,7 @@ describe('share links', () => {
       for (const k of Object.keys(m.params)) m.params[k] = rnd();
     }
     const s = await encodeShare(p);
-    expect(s).toMatchObject({ layout: false, layoutFits: false, fits: false, stores: true, tooLong: false });
+    expect(s).toMatchObject({ layout: false, fits: false, storeLayout: true, tooLong: false });
     expect(s.length).toBeGreaterThan(LINK_MAX);
     expect((await handOut(s, { store: async () => 'abcdefghijkl' })).link.endsWith('#s=abcdefghijkl')).toBe(true);
   });

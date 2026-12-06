@@ -107,7 +107,7 @@ import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-pr
 import { drawerPresetStructure } from './structure';
 import { defIsEngine, feedsOutput } from './engines';
 import { EngineStart } from './engine-start';
-import { encodeShare, handOut, isShareLink, openShareLink, shareCodeOf } from './share';
+import { copiedText, copyWhenReady, encodeShare, handOut, isShareLink, openShareLink, shareCodeOf } from './share';
 import { addedTitles, loadCommunity, onAddedChange, unlinkSaved } from './community';
 import { chipEl, sandboxCardDue, sandboxWords, showSandboxCard, type Chip } from './sandbox';
 import { ShareSheet } from './share-sheet';
@@ -4359,12 +4359,11 @@ $('dev-store').onclick = async () => {
 
 /** copy the link without the sheet (the tutorial's host); a patch too big for a link is not copied */
 const sharePatch = async (): Promise<void> => {
+  status.textContent = 'storing the patch on the site\u2026';
+  const handed = encodeShare(editor.patch).then((s) => handOut(s));
   try {
-    const h = await handOut(await encodeShare(editor.patch));
-    await navigator.clipboard.writeText(h.link);
-    status.textContent = h.stored
-      ? 'link copied (the patch is stored on the site)'
-      : `link copied (${h.length} characters${h.layout ? '' : `; without the layout${h.fallback ? `: the site could not store the patch (${h.fallback})` : ''}`})`;
+    await copyWhenReady(handed.then((h) => h.link));
+    status.textContent = copiedText(await handed, location.host);
     tutorial.shared();
   } catch (e) {
     status.textContent = `share failed: ${(e as Error).message}`;

@@ -240,7 +240,7 @@ describe('format 59: stored pattern links', () => {
     expect(main(withoutLinks(p)).seq).toEqual({ pattern: 1 });
     expect(main(p).seq?.links).toBeDefined();   // (the patch itself keeps them)
     const s = await encodeShare(p);
-    const shared = JSON.parse(await inflate(s.full)) as Patch;
+    const shared = JSON.parse(await inflate(s.store)) as Patch;
     expect(main(shared).seq).toEqual({ pattern: 1 });
     expect(shared.modules.find((m) => m.id === a.id)!.patterns).toEqual(a.patterns);   // (the linked pattern's own notes)
     const plain = rig().p;
@@ -254,7 +254,7 @@ describe('format 59: stored pattern links', () => {
     expect(main(out).seq?.links).toBeUndefined();
     expect(fnv(FNV0, encodePayload(out, 2))).toBe(kit.hash);
     expect(main(q).seq?.links?.[2]).toEqual({ id: kit.id, hash: kit.hash });   // (the editor's own copy keeps it)
-    expect(main(JSON.parse(await inflate((await encodeShare(q)).full)) as Patch).seq?.links).toBeUndefined();
+    expect(main(JSON.parse(await inflate((await encodeShare(q)).store)) as Patch).seq?.links).toBeUndefined();
   });
 
   it('for an FM-1 that stores every pattern (#1202), each pattern with content is a link and a reference, and only pattern 1 counts', () => {
