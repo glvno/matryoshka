@@ -118,6 +118,45 @@ static char *pal_label(char *out, uint32_t pos, uint32_t px)
 }
 static const char *m1_patch_name(void) { return "TEST PATCH"; }
 #define FELUCCA_VERSION "v1.37.0"
+/* hal/fm1_input.h's matrix and LEDs, main.c's device test mode (what the remote panel drives) */
+#define FM1_NCOL 11u
+#define FM1_NKEY 41u
+static const int8_t FM1_KEYMAP[6][FM1_NCOL] = {
+    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+    { 5, 11,  4, 10,  3,  9,  2,  8, -1, -1, -1},
+    {34, 35, 36, 37, 38, 40, 39, 13,  7,  6, 12},
+    {23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33},
+    { 0,  1, 15, 14, 17, 16, 19, 18, 20, 21, 22},
+    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+};
+static uint8_t fm1_led[FM1_NCOL], fm1_led_dim[FM1_NCOL], fm1_led_breath[FM1_NCOL], fm1_led_mid[FM1_NCOL];
+static void led_set(uint8_t *a, uint32_t id, int on)   /* (hal's fm1_led_key, on any of the four) */
+{
+    uint32_t p, r;
+    for (p = 0; p < FM1_NCOL; p++)
+        for (r = 1; r < 5u; r++)
+            if (FM1_KEYMAP[r][p] == (int8_t)id)
+                a[p] = (uint8_t)(on ? a[p] | 1u << r : a[p] & ~(1u << r));
+}
+static uint32_t held_btn, held_note;
+static int32_t turned[7];
+static int m1_test_key(uint32_t id, int down)
+{
+    if (id >= FM1_NKEY)
+        return -1;
+    if (id < 14u)
+        held_btn = down ? held_btn | 1u << id : held_btn & ~(1u << id);
+    else
+        held_note = down ? held_note | 1u << (id - 14u) : held_note & ~(1u << (id - 14u));
+    return 0;
+}
+static int m1_test_turn(uint32_t enc, int32_t clicks)
+{
+    if (enc >= 7u)
+        return -1;
+    turned[enc] += clicks;
+    return 0;
+}
 #include "../src/fm1live.c"
 
 /* ---- time: lcd.c's lcd_service runs during every transfer, and fm1live.c's wait calls it: a millisecond each ---- */
@@ -187,6 +226,15 @@ static void app_read(void)
             app_names++;
         }
     }
+}
+static uint32_t kl_count(uint32_t from, uint32_t *last)   /* Key Lights messages sent since `from` (the last's offset) */
+{
+    uint32_t i, n = 0;
+    for (i = from; i + 18u <= wire_n; i++)
+        if (wire[i] == 0xF0 && wire[i + 1] == 0x7D && wire[i + 2] == 'F' && wire[i + 3] == 'S' && wire[i + 4] == 5 &&
+            wire[i + 17] == 0xF7)
+            *last = i, n++;
+    return n;
 }
 static uint32_t picture_diff(void)
 {
@@ -336,6 +384,58 @@ int main(void)
         usb.config = 1;
     }
     printf("%s  rows let notes out first\n", fails ? "FAIL" : "ok  ");
+
+    /* Key Lights and the remote panel */
+    {
+        const uint8_t turn_ccw[6] = {0x7D, 'F', 'S', 4, 2, 125}, turn_cw[6] = {0x7D, 'F', 'S', 4, 5, 3};
+        const uint8_t edit_down[6] = {0x7D, 'F', 'S', 7, 6, 1}, key_down[6] = {0x7D, 'F', 'S', 7, 14 + 26, 1};
+        const uint8_t master[6] = {0x7D, 'F', 'S', 6, 0x7F, 7};
+        uint32_t at, last = 0, n;
+        app_on = 0;
+        pump(3100);                            /* (nobody asks) */
+        CHECK(live_frame(turn_cw, 6) && turned[5] == 0, "a turn while no app asks does nothing");
+        app_on = 1;
+        hello(0);
+        led_set(fm1_led, 6, 1);                /* EDIT lit */
+        led_set(fm1_led, 14 + 3, 1);           /* key 3 lit */
+        led_set(fm1_led_dim, 8, 1);            /* HOME glowing */
+        led_set(fm1_led_breath, 14 + 26, 1);   /* key 26 breathing */
+        led_set(fm1_led_dim, 6, 1);            /* (EDIT lit and in the glow: lit) */
+        at = wire_n;
+        pump(2);
+        n = kl_count(at, &last);
+        CHECK(n == 1u, "Key Lights at once for a new viewer (%u)", (unsigned)n);
+        if (n) {
+            uint32_t k = wire[last + 5] | wire[last + 6] << 7 | wire[last + 7] << 14 | (uint32_t)wire[last + 8] << 21;
+            uint32_t b = wire[last + 9] | wire[last + 10] << 7;
+            uint32_t gk = wire[last + 11] | wire[last + 12] << 7 | wire[last + 13] << 14 | (uint32_t)wire[last + 14] << 21;
+            uint32_t gb = wire[last + 15] | wire[last + 16] << 7;
+            CHECK(k == 1u << 3 && b == 1u << 6 && gk == 1u << 26 && gb == 1u << 8,
+                  "lit key 3 and EDIT, glowing key 26 and HOME (%x %x %x %x)", k, b, gk, gb);
+        }
+        at = wire_n;
+        pump(500);
+        CHECK(kl_count(at, &last) == 0u, "no Key Lights while nothing changes, within a second");
+        led_set(fm1_led, 0, 1);                /* OCT- lit: sent within 20 ms */
+        pump(25);
+        CHECK(kl_count(at, &last) == 1u && wire[last + 9] == (1u | 1u << 6), "a change sent at once");
+        at = wire_n;
+        pump(1000);
+        CHECK(kl_count(at, &last) == 1u, "and once a second anyway");
+        CHECK(live_frame(turn_ccw, 6) && turned[2] == -3, "04 2 125: K1 turned 3 clicks back (%d)", (int)turned[2]);
+        CHECK(live_frame(turn_cw, 6) && turned[5] == 3, "04 5 3: K4 turned 3 clicks on (%d)", (int)turned[5]);
+        CHECK(live_frame(edit_down, 6) && held_btn == 1u << 6, "07 6 1: EDIT pressed");
+        CHECK(live_frame(key_down, 6) && held_note == 1u << 26, "07 40 1: key G5 pressed");
+        CHECK(live_frame(master, 6) && held_btn == 1u << 6 && held_note == 1u << 26 && !turned[0] && !turned[1] &&
+              !turned[6], "06: MASTER taken and ignored (D-1373)");
+        app_on = 0;
+        pump(3100);
+        CHECK(!held_btn && !held_note, "what the app held is let go when its hellos stop");
+        led_set(fm1_led, 0, 0), led_set(fm1_led, 6, 0), led_set(fm1_led, 17, 0);
+        led_set(fm1_led_dim, 8, 0), led_set(fm1_led_breath, 40, 0), led_set(fm1_led_dim, 6, 0);
+    }
+    printf("%s  Key Lights (lit and glowing, on change, once a second) and the remote panel (turns, presses, MASTER "
+           "ignored, let go at the end)\n", fails ? "FAIL" : "ok  ");
 
     /* 3 s after the last hello */
     app_on = 0;
