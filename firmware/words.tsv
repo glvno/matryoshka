@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The screen reader's words (#1716, D-1381): the FM-1's screen text <TAB> what fm1-reader says for it. A line with a tab
+# is an entry; "#" in both takes a number, "*" on the left takes a word and drops it (fm1-reader web/words.js). The firmware
+# sends the screen's text as it is (fm1live.c speak, speak_text.h); tools/gen_words.py makes web/public/words/<id>.json
+# from this file, and firmware/src/ann_words.h with its link (tools/reader_test.sh checks that both are current).
+# Check a change with firmware/test/speakdump.c and fm1-reader's tools/audit.mjs (speakdump.c says how).
+# url: https://matryoshka.lol/words/
+FM-1	F M 1
+MATRYOSHKA.LOL	matryoshka dot lol
+INIT	initial
+INIT #	initial #
+P#	pattern #
+PATTERN P#	pattern #
+FM	F M
+OFF#	off #
+EML	E M L
+INVKEYS	inversion keys
+#B	# B
+P#:	pattern #:
+PG.#	page #
+OCT +	octave up
+OCT -	octave down
+OCT OCT	octave buttons, octave
+AND / OR	and, or
+ON/OFF	on or off
+HI/LO	high or low
+UP/DOWN	up or down
+POLY/MONO	poly or mono
+TRI/SAW	triangle or saw
+NORM/WIDE	normal or wide
+WHITE/PINK	white or pink
+NOISE/RING	noise or ring
+N/R	noise or ring
+DELAY/BEND	delay or bend
+HP/LP	high-pass or low-pass
+GLO/HOME	global or home
+GLO/HO	global or home
+BLACK/SELECT	black or select
+N/16	n of 16
+S/H	sample and hold
+S&H	sample and hold
+KB/OCT	keyboard or octave
+KB1/KB2	keyboard 1 or keyboard 2
+EG1/EXT	envelope 1 or external
+EG2/EXT	envelope 2 or external
+OSC #/EXT	oscillator # or external
+#/EXT	# or external
+#/ENV	# or envelope
+OSC #/ENV #	oscillator # or envelope #
+ENV #/ENV #	envelope # or envelope #
+MG/T.EXT	modulation or external
+BD	bass drum
+SD	snare drum
+CP	clap
+MA	maracas
+CP/MA	clap or maracas
+CLAP/MARACA	clap or maracas
+LT	low tom
+LC	low conga
+LT/LC	low tom or low conga
+MT	mid tom
+MC	mid conga
+MT/MC	mid tom or mid conga
+HT	high tom
+HC	high conga
+HT/HC	high tom or high conga
+TOM/CONGA	tom or conga
+RS	rimshot
+CL	claves
+RS/CL	rimshot or claves
+RIM/CLAVES	rimshot or claves
+CB	cowbell
+CY	cymbal
+HH	hi-hat
+HIHAT	hi-hat
+OH	open hat
+AC	accent
+ACC	accent
+#MM	# millimetre
+DX7	D X 7
+EQ	E Q
+MPE	M P E
+EXP	expression
+SEL	select
+VEL	velocity
+ACCEL	acceleration
+UNI	unison
+OP	operator
+OP #	operator #
+OPS	operators
+EXT	external
+DIR	direction
+RETRIG	retrigger
+DIFF	diffusion
+CTRL	control
+CTL	control
+KB	keyboard
+KB#	keyboard #
+KBD	keyboard
+KYBD	keyboard
+PW	pulse width
+PWM	pulse width modulation
+FILT	filter
+DCO	D C O
+DCA	D C A
+DCW	D C W
+VCO	V C O
+VCF	V C F
+VCA	V C A
+HPF	high-pass filter
+LPF	low-pass filter
+LOPASS	low-pass
+HIGHPASS	high-pass
+LOWPASS	low-pass
+II	two
+EG	envelope
+EG#	envelope #
+EGS	envelopes
+CV	C V
+CVAMT	C V amount
+SRC	source
+PROC	processor
+CHAN	channel
+CH	channel
+ADSR	A D S R
+INV	invert
+INV#	inversion #
+CRS	coarse
+FB	feedback
+FDBK	feedback
+GLB	global
+SYS	system
+BW	bandwidth
+CUTO	cutoff
+KF	key follow
+DBL	double
+INT	internal
+PM	phase modulation
+PM#	phase modulation #
+PMD	pitch modulation depth
+PMS	pitch modulation sensitivity
+DEST	destination
+DN	down
+SW	swing
+PB	pitch bend
+PERC	percussion
+SYM	symmetry
+VIB	vibrato
+IN#	input #
+SUS#	suspended #
+MIN#	minor #
+ADD#	add #
+DRUM#	drum #
+INFO	information
+AF	aftertouch

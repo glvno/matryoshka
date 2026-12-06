@@ -45,6 +45,16 @@ The message formats are Big Screen's (`BIG_SCREEN.md`, MIT). The FM-1 Big Screen
 
 Source: <https://github.com/PolarPatch/Arctic-scream-FM-1> (PolarPatch) at commit `570eb73`. `firmware/src/panel_out.c` is MIT on its own (`LICENSES/MIT-panel-out.txt`), unchanged, with its SPDX header; the protocol (`docs/PANEL_OUT.md` there) is CC0. The rest of Arctic Scream is GPL-3.0; none of it is shipped here. `firmware/test/fm1live_test.c` repeats the checks of its `tests/panel_out_test.py` ([D-1380](docs/ledger/link-and-midi.md#D-1380)).
 
+## Screen reader: fm1-base's announce.c and gen_words.py (MPL-2.0)
+
+Source: <https://github.com/charlesvestal/fm1-base> (Charles Vestal) at commit `12f0a0d`. MPL-2.0 (`LICENSES/MPL-2.0.txt`), file by file: these files stay MPL-2.0 inside the GPL-3.0-only firmware, and their source is the files themselves.
+
+- `firmware/src/announce.c`: `device/announce.c`, unchanged, with its SPDX header. `firmware/src/fm1live.c` includes it ([D-1381](docs/ledger/link-and-midi.md#D-1381)).
+- `tools/gen_words.py`: unchanged. It makes `web/public/words/<id>.json` and `firmware/src/ann_words.h` from `firmware/words.tsv` (ours, GPL-3.0-only).
+- `firmware/test/announce_test.c` and `tools/gen_words_test.py`: its `tests/announce_test.c` (only the include of `announce.c` points into `firmware/src`) and `tests/gen_words_test.py` (unchanged); `tools/reader_test.sh` runs them.
+
+The protocol is fm1-reader's (<https://github.com/charlesvestal/fm1-reader>, `PROTOCOL.md`, MIT). Its page, which speaks what the FM-1 sends, is not shipped here; its `tools/audit.mjs` checks `firmware/words.tsv` and is not shipped either.
+
 ## Bundled samples (CC0)
 
 `web/public/samples/grand-piano-c4.wav` is made from one note of the Versilian Community Sample Library (VCSL, <https://github.com/sgossner/VCSL>, Versilian Studios LLC), released under CC0 1.0 Universal (public domain). `web/public/samples/trumpet-bb3.wav` is made from one note of VS Chamber Orchestra: Community Edition (VSCO 2 CE, <https://github.com/sgossner/VSCO-2-CE>, Versilian Studios, recorded by Sam Gossner and Simon Dalzell), also CC0 1.0 Universal. `web/public/samples/guitar-c4.wav` is made from one note of FreePats' Spanish classical guitar (<https://github.com/freepats/spanish-classical-guitar>, recorded by roberto@zenvoid.org), also CC0 1.0 Universal. Their source files and processing are listed in `web/public/samples/README.md`.
