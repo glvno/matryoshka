@@ -6472,7 +6472,11 @@ async function main() {
         `word 0 ${c1.toString(16)}`);
       await check('one core: DIAG 115 keeps why (refused), the job (the self-test\'s) and when (fm1_ms, audio halves)',
         r1.why === 1 && r1.selfTest === 1 && r1.ms > 0 && r1.halves > 0, JSON.stringify(r1));
-      const tab = await menuTo('PROCESSOR');
+      // (the INFO tab comes after EQ, past menuTo's eight turns: ALGO until its VERSION row shows, as emu:smoke does)
+      await emu.tap(B.glo);
+      let tab = await emu.waitText('ALGO tab', 3000);
+      for (let i = 0; tab && i < 12 && !(await emu.waitText('VERSION', 600 / SLACK)); i++) await emu.turn(ENC.algo, 1);
+      tab &&= await emu.waitText('VERSION', 1000);
       const v = tab ? await rowValue('PROCESSOR') : null;
       await check('one core: MENU > INFO > PROCESSOR reads 1 CORE', v === '1 CORE', `${tab ? 'the INFO tab' : 'no INFO tab'}: ${v}`);
       await menuClose();
