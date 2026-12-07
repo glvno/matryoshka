@@ -233,6 +233,9 @@ void fm1_timer5_irq(uint32_t *f)                /* f: the saved r0..r3, reti, re
         clk_out_poll(t0);                       /* MIDI clock out: the ticks due now to the USB ring (clock_out.h) */
         usb_poll();                             /* 2 kHz: all USB SIE traffic lives here */
         uart_midi_poll();                       /* the TRS jack's DMA ring (128 bytes = 41 ms) */
+#if M1_BLE
+        ble_midi_poll();                        /* BLE MIDI in to the ring (midi_ble.c, #594 spike) */
+#endif
         t5p_un++;
         t5p_usb += fm1_ticks() - t1;
     }
@@ -454,6 +457,10 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         }
         return 2u * (LM_N - 1u);
     }
+#if M1_BLE
+    if (page >= 210u && page <= 228u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
+        return ble_diag(page, out);
+#endif
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
@@ -2244,6 +2251,9 @@ static void fm1_main(int update)                    /* update: the boot guard sa
     fm1_timer2_init(isr_timer2, 4);                     /* (before TIMER5: the scan's split pulses end in it) */
     fm1_timer5_start(isr_timer5, 4);
     fm1_guard_lock_top();
+#if M1_BLE
+    ble_boot();                                         /* the radio trims read, BLE's vectors attached masked (#594 spike) */
+#endif
     fm1_irq_enable_all();
     st_serve = st_jedec == ST_STEP_JEDEC;               /* store writes run in steps the interrupts get between (#656), on
                                                          * the chip whose suspend is known (#739: others write as before) */

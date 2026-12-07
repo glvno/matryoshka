@@ -373,6 +373,9 @@ static volatile uint32_t mo_w, mo_r;
 
 static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 {
+#if defined(M1_BLE) && M1_BLE
+    ble_midi_out(pkt);                              /* (midi_ble.c, #594 spike: the same stream to a BLE central) */
+#endif
     if (usb.config && mo_w - mo_r < MQ) {
         midi_out_q[mo_w % MQ] = pkt;
         RING_PUBLISH();

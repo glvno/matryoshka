@@ -31,6 +31,9 @@
 #ifndef M1_BENCH
 #define M1_BENCH 0               /* the CPU benchmark (bench.c, DIAG pages 178..; #950): tools/build.py with M1_BENCH=1 */
 #endif
+#ifndef M1_BLE
+#define M1_BLE 1                 /* Bluetooth MIDI, peripheral only (midi_ble.c; #594 spike, a rig-only build): M1_BLE=0 without */
+#endif
 
 #include <stdint.h>
 #include "fm1_time.h"
@@ -146,11 +149,17 @@ static void bt_parts(uint32_t arg)         /* the awake items handed over, per l
 #define UR_DMA_MEM ENG_POOL
 #define USB_LOG_STATE_MEM ENG_POOL
 #define USB_LOG_MEM ENG_LOWRAM      /* usb.c: the USB setup log (#535), 1,092 B (#725) */
+#if M1_BLE
+static void ble_midi_out(uint32_t pkt);   /* midi_ble.c: usb.c's midi_out_event sends to BLE too (#594 spike) */
+#endif
 #include "usb.c"
 #include "midi_uart.c"
 #include "storage_hw.c"
 #include "ota.c"
 #include "ota_hw.c"
+#if M1_BLE
+#include "midi_ble.c"                /* Bluetooth MIDI, peripheral only (#594 spike, rig only) */
+#endif
 static int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out);
 static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out);   /* main.c: GLO > EQ over the link (#1107) */
 static void m1_palette(const uint8_t *d, uint32_t len);       /* palette.c: the link's PALETTE command (#1196) */
