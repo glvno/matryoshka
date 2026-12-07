@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lzPack, lzUnpack, presetsHPatches } from '../scripts/factory-lz';
+import { mcUnpack } from '../scripts/factory-coder';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 
 // The factory patches are stored packed in presets.h (scripts/factory-lz.ts packs, firmware/src/lz_unpack.h unpacks on the
@@ -99,7 +100,7 @@ int main(void)
     // the factory set id (export-defs.ts) is FNV-1a over the names and the unpacked bytes, then the firmware tier's names
     // (sorted, as JSON: D-185) and its overrides when there are any, then the built-in effects' EFD1 records (D-1687), here
     // as the factory region stores them (header bytes 30..31 count them, 52..55 place their 12-byte entries: u32
-    // structure, u32 offset, u16 packed, u16 length)
+    // structure, u32 offset, u16 coded, u16 length; coded with factory-coder.ts from layout 7, D-1705)
     let h = 0x811c9dc5;
     factory.forEach((p, i) => {
       for (const x of [...new TextEncoder().encode(p.name), 0, ...fromC[i]]) h = Math.imul(h ^ x, 0x01000193) >>> 0;
@@ -109,8 +110,8 @@ int main(void)
     const region = readFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url));
     const rv = new DataView(region.buffer, region.byteOffset, region.length);
     for (let i = 0, fx = rv.getUint32(52, true); i < rv.getUint16(30, true); i++) {
-      const at = rv.getUint32(fx + 12 * i + 4, true), packed = rv.getUint16(fx + 12 * i + 8, true);
-      for (const x of lzUnpack(region.subarray(at, at + packed), rv.getUint16(fx + 12 * i + 10, true))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
+      const at = rv.getUint32(fx + 12 * i + 4, true), coded = rv.getUint16(fx + 12 * i + 8, true);
+      for (const x of mcUnpack(region.subarray(at, at + coded), rv.getUint16(fx + 12 * i + 10, true))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
     }
     expect(parseInt(presetsH.match(/#define FACTORY_SET_ID 0x([0-9a-f]+)u/)![1], 16)).toBe((h & 0xffffff) || 1);
   });
