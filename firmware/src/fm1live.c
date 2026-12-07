@@ -139,6 +139,83 @@ static void live_info(void)
     (void)live_send(m, sizeof head + i + 1u);
 }
 
+/* Key Lights and the remote panel (BIG_SCREEN.md, MIT messages, written from it; D-1373, D-1382), only while an app asks
+ * for the screen. Key Lights: F0 7D 'F' 'S' 05 keys (4 x 7 bits) buttons (2) glowing keys (4) glowing buttons (2) F7, from
+ * the LEDs as the scan lights them (lit: fm1_led; glowing: the glow, a breath or the mid level, not lit), when they change
+ * (at most every KL_MS) and every KL_EVERY_MS anyway. The remote panel: 04 e n turns encoder e by n clicks (7-bit signed),
+ * 07 id down presses or lets go of button id (0..13) or key id - 14, through the device test mode's paths (main.c
+ * m1_test_turn, m1_test_key: the scan's debounce, the panel's code, UPDATE MODE and FACTORY RESET refused meanwhile). Big
+ * Screen's ids are the HAL's. 06 (MASTER) is taken and ignored: the app never reaches MASTER. What the app holds is let go
+ * when its hellos stop. */
+#define KL_MS 20u
+#define KL_EVERY_MS 1000u
+static int m1_test_key(uint32_t id, int down);
+static int m1_test_turn(uint32_t enc, int32_t clicks);
+static uint32_t kl_sent[4], kl_t;           /* keys, buttons, glowing keys, glowing buttons as last sent; when */
+static uint8_t kl_new = 1;                  /* a new viewer: Key Lights at once */
+static uint32_t rp_btn, rp_key;             /* what the app holds: buttons, keys */
+
+static void kl_read(uint32_t *l)            /* the lights now: l[0] keys, l[1] buttons, l[2] glowing keys, l[3] glowing buttons */
+{
+    uint32_t p, r;
+    l[0] = l[1] = l[2] = l[3] = 0;
+    for (p = 0; p < FM1_NCOL; p++)
+        for (r = 1; r < 5u; r++) {
+            int32_t id = FM1_KEYMAP[r][p];
+            uint32_t bit = 1u << r, glow = (uint32_t)(fm1_led_dim[p] | fm1_led_breath[p] | fm1_led_mid[p]) & bit;
+            if (id < 0)
+                continue;
+            if (fm1_led[p] & bit)
+                l[id < 14 ? 1 : 0] |= 1u << (id < 14 ? id : id - 14);
+            else if (glow)
+                l[id < 14 ? 3 : 2] |= 1u << (id < 14 ? id : id - 14);
+        }
+}
+static void kl_poll(void)
+{
+    uint32_t l[4], i;
+    uint8_t m[18];
+    if (!kl_new && fm1_ms - kl_t < KL_MS)
+        return;
+    kl_read(l);
+    if (!kl_new && l[0] == kl_sent[0] && l[1] == kl_sent[1] && l[2] == kl_sent[2] && l[3] == kl_sent[3] &&
+        fm1_ms - kl_t < KL_EVERY_MS)
+        return;
+    m[0] = 0xF0, m[1] = 0x7D, m[2] = 'F', m[3] = 'S', m[4] = 5, m[17] = 0xF7;
+    for (i = 0; i < 4u; i++) {
+        m[5u + i] = (uint8_t)(l[0] >> (7u * i) & 127u);
+        m[11u + i] = (uint8_t)(l[2] >> (7u * i) & 127u);
+    }
+    m[9] = (uint8_t)(l[1] & 127u), m[10] = (uint8_t)(l[1] >> 7 & 127u);
+    m[15] = (uint8_t)(l[3] & 127u), m[16] = (uint8_t)(l[3] >> 7 & 127u);
+    if (live_send(m, sizeof m) == 0) {
+        for (i = 0; i < 4u; i++)
+            kl_sent[i] = l[i];
+        kl_t = fm1_ms;
+        kl_new = 0;
+    }
+}
+/* the app's presses let go (its hellos stopped) */
+static void rp_release(void)
+{
+    uint32_t id;
+    for (id = 0; id < FM1_NKEY; id++)
+        if (id < 14u ? rp_btn >> id & 1u : rp_key >> (id - 14u) & 1u)
+            (void)m1_test_key(id, 0);
+    rp_btn = rp_key = 0;
+}
+static void rp_frame(const uint8_t *p)      /* 7D 'F' 'S' cmd a b, while an app asks */
+{
+    if (!sm_on())
+        return;
+    if (p[3] == 4u)
+        (void)m1_test_turn(p[4], p[5] < 64u ? (int32_t)p[5] : (int32_t)p[5] - 128);
+    else if (p[3] == 7u && p[4] < FM1_NKEY && !m1_test_key(p[4], p[5] != 0)) {
+        uint32_t *h = p[4] < 14u ? &rp_btn : &rp_key, bit = 1u << (p[4] < 14u ? p[4] : p[4] - 14u);
+        *h = p[5] ? *h | bit : *h & ~bit;
+    }
+}
+
 /* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's) */
 static int live_frame(const uint8_t *p, uint32_t n)
 {
@@ -148,7 +225,8 @@ static int live_frame(const uint8_t *p, uint32_t n)
         if (n == 4u) {
             const uint8_t m[6] = {0xF0, 0x7D, 'F', 'S', p[3], 0xF7};
             (void)sm_sysex(m, 6u);
-        }
+        } else if (n == 6u)
+            rp_frame(p);
         return 1;
     }
     if (p[2] == 'L' && n == 4u && p[3] == 1u) {
@@ -174,7 +252,11 @@ static void live_poll(void)
         if (mir_have)
             mir_drop();                     /* (nobody watching: bank_buf back) */
         mir_lost = 0;
-    }
+        kl_new = 1;
+        if (rp_btn | rp_key)
+            rp_release();
+    } else
+        kl_poll();
     if (fm1_ms - mir_name_t >= MIR_NAME_MS && (sm_name_hello || sm_name_live)) {   /* (screen_mirror.c's: an app asks) */
         char s[PAL_LABEL];
         mir_name_t = fm1_ms;
