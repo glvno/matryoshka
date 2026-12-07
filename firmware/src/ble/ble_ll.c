@@ -70,19 +70,20 @@ static struct ble_ll_state bll BLE_LL_MEM;
 /* Matryoshka (#1767): the central's control PDUs and how links end, counted in every build (BLE_DIAG off), for the
  * firmware's DIAG page 215 (midi_ble.c): control PDUs since the radio started, connection updates and channel map
  * changes, the last opcode, each procedure's lead (its instant less the next event, at its arrival: 0 = the next
- * event, 32767 and over = already passed) last, and the least lead plus 1 (0: none yet), and the last close: its
- * reason, by whom (BDC_*), its event and the time since the last good packet */
+ * event, 32767 and over = already passed) last, and the least lead not passed plus 1 (0: none yet), and the links
+ * closed (wraps at 256) and the last close: its reason, by whom (BDC_*), its event and the time since the last good
+ * packet */
 static struct {
     uint32_t ctl_n, close_since_rx_us;
     uint16_t upd_n, chm_n, upd_lead, chm_lead, lead_min, close_evt;
-    uint8_t last_op, close_reason, close_by;
+    uint8_t last_op, close_reason, close_by, closes;
 } ble_ll_ctl BLE_MEM;
 
 static void ll_lead(uint16_t instant, uint16_t *last)
 {
     uint16_t lead = (uint16_t)(instant - (uint16_t)(bll.last_evt + 1u));
     *last = lead;
-    if (lead < 0xFFFFu && (!ble_ll_ctl.lead_min || lead + 1u < ble_ll_ctl.lead_min))
+    if (lead < 32767u && (!ble_ll_ctl.lead_min || lead + 1u < ble_ll_ctl.lead_min))
         ble_ll_ctl.lead_min = (uint16_t)(lead + 1u);
 }
 
@@ -176,6 +177,7 @@ static void ll_idle(void);
 static void ll_close_by(uint8_t reason, uint8_t by)
 {
     uint32_t now = ble_hw_time_us();
+    ble_ll_ctl.closes++;
     ble_ll_ctl.close_reason = reason;
     ble_ll_ctl.close_by = by;
     ble_ll_ctl.close_evt = bll.last_evt;

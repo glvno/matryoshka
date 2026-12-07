@@ -48,10 +48,12 @@
   tools/m1_link.py cpuclock               (#735, DIAG page 131: the CPU clock from the PLL's multiplier, the rails' levels and
                                            dependent adds a microsecond timed on the 24 MHz timer; reads only, writes nothing;
                                            then the stock supply setup at boot: its result, and the rails before it)
-  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..214: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
-                                           connected, the last start's answer, the address), the MIDI counters each way and
-                                           the baseband driver's; `on` / `off` start or stop the radio as the menu row does
-                                           (page 211 / 212, not saved) and print the start's time and the calibration)
+  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..215: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
+                                           connected, the last start's answer, the address), the MIDI counters each way,
+                                           the baseband driver's, the central's link-control messages with their instants'
+                                           leads, how the last link ended, and the incoming spacing (#1767, D-1391); `on` /
+                                           `off` start or stop the radio as the menu row does (page 211 / 212, not saved)
+                                           and print the start's time and the calibration)
   tools/m1_link.py blocktime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
                                           (#802, #803, DIAG pages 132..139: what an audio block's time is made of, over
                                            SECONDS (default 3): each part of the audio interrupt, the voices, TIMER5's
@@ -768,6 +770,20 @@ def main():
         h = words(BLE_PAGE + 4)
         print(f"driver: {h[0]} events, rx {h[1]} ({h[2]} repeats, {h[3]} errors), tx {h[4]} ({h[5]} acked), "
               f"{h[6] & 0xFFFF} connects, {h[6] >> 16} late instants, longest interrupt {h[7] / 24:.0f} us since the last read")
+        c = words(BLE_PAGE + 5)
+        lead = lambda x: "passed" if x >= 32767 else f"{x} events"
+        ops = {0: "connection update", 1: "channel map", 2: "terminate", 3: "encryption request", 8: "feature request",
+               12: "version", 18: "ping", 20: "length request", 22: "PHY request", 15: "parameters request"}
+        ends = ["local", "the central", "supervision timeout", "never established", "procedure timeout", "protocol",
+                "our terminate unacknowledged"]
+        print(f"link control: {c[0]} messages (last {ops.get(c[3] >> 16 & 0xFF, f'opcode {c[3] >> 16 & 0xFF:#04x}')}); "
+              f"{c[1] & 0xFFFF} connection updates (last lead {lead(c[2] & 0xFFFF)}), {c[1] >> 16} channel maps (last lead "
+              f"{lead(c[2] >> 16)}); least lead {lead((c[3] & 0xFFFF) - 1) if c[3] & 0xFFFF else 'none yet'}; "
+              f"link now: {f'interval {(c[6] & 0xFFFF) * 1.25:g} ms, timeout {(c[6] >> 16) * 10} ms' if c[6] else 'none'}")
+        by = c[4] >> 8 & 0xFF
+        print(f"links closed: {c[3] >> 24} (wraps at 256); the last by {ends[by] if by < len(ends) else by}, reason "
+              f"{c[4] & 0xFF:#04x}, at event {c[4] >> 16}, {c[5] / 1000:.1f} ms after the last good packet")
+        print(f"MIDI in spacing (D-1391): longest hold {c[7] & 0xFFFF} ms, {c[7] >> 16} restarts of the base")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:
@@ -1103,7 +1119,7 @@ def blocktime(link, a):
 
 
 CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)
-BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..214, m1_link.py ble)
+BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..215, m1_link.py ble)
 
 
 FPU_PAGE = 178        # firmware/src/bench.c BENCH_PAGE
