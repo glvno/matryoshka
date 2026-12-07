@@ -22,7 +22,7 @@
  *         this boot (D-1386; a failed boot in the first 30 s is safe mode, where it is off anyway).
  *   halt  an update session takes ota_dec back and update mode runs nothing Bluetooth: ble_halt stops the radio and it
  *         stays off until the next boot (D-1375, D-1383).
- * DIAG pages BLE_DIAG_FIRST..BLE_DIAG_LAST (tools/m1_link.py ble): ble_diag below. */
+ * DIAG pages BLE_PAGE_FIRST..BLE_PAGE_LAST (tools/m1_link.py ble): ble_diag below. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
@@ -44,8 +44,8 @@ struct ble_ll_state;
 #include "ble/ble_vm.c"
 _Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
 
-#define BLE_DIAG_FIRST 210u
-#define BLE_DIAG_LAST 214u
+#define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
+#define BLE_PAGE_LAST 214u
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */

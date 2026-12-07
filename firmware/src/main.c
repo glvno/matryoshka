@@ -447,7 +447,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
-    if (page >= BLE_DIAG_FIRST && page <= BLE_DIAG_LAST)   /* Bluetooth MIDI (midi_ble.c ble_diag; tools/m1_link.py ble): its
+    if (page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST)   /* Bluetooth MIDI (midi_ble.c ble_diag; tools/m1_link.py ble): its
                                                  * state, start / stop, counters (D-1383: a start only once the boot is up and
                                                  * not in safe mode; update mode serves no DIAG) */
         return ble_diag(page, out);

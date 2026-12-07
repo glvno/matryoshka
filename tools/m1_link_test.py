@@ -192,8 +192,10 @@ class DiagPages(unittest.TestCase):
         body = main[main.index("m1_diag(uint32_t page, uint8_t *out)"):]
         body = body[:body.index("\n}\n")]
         bench = self.define("BENCH_PAGE", self.read("bench.c"))
+        ble = self.read("midi_ble.c")
         names = {"USB_LOG_N": self.define("USB_LOG_N", self.read("usb.c")),
-                 "BENCH_PAGE": bench, "BENCH_K": 199 - bench}   # (the benchmark's kernels: up to page 199)
+                 "BENCH_PAGE": bench, "BENCH_K": 199 - bench,   # (the benchmark's kernels: up to page 199)
+                 "BLE_PAGE_FIRST": self.define("BLE_PAGE_FIRST", ble), "BLE_PAGE_LAST": self.define("BLE_PAGE_LAST", ble)}
         out = []
         for m in re.finditer(r"\n    if \(", body):
             i, depth = m.end(), 1
@@ -222,6 +224,9 @@ class DiagPages(unittest.TestCase):
         self.assertEqual(m1_link.CIN_PAGE, cin)
         self.assertEqual({claims[cin + k] for k in range(3)}, {f"page >= {cin}u && page <= {cin + 2}u"})
         self.assertEqual({claims[p] for p in range(144, 177)}, {"page >= 144u && page <= 176u"})   # (modtime's pages)
+        first = self.define("BLE_PAGE_FIRST", self.read("midi_ble.c"))   # (m1_link.py ble's pages, D-1389)
+        self.assertEqual(m1_link.BLE_PAGE, first)
+        self.assertEqual({claims[first + k] for k in range(5)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
 
 
 if __name__ == "__main__":

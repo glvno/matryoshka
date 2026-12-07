@@ -48,6 +48,10 @@
   tools/m1_link.py cpuclock               (#735, DIAG page 131: the CPU clock from the PLL's multiplier, the rails' levels and
                                            dependent adds a microsecond timed on the 24 MHz timer; reads only, writes nothing;
                                            then the stock supply setup at boot: its result, and the rails before it)
+  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..214: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
+                                           connected, the last start's answer, the address), the MIDI counters each way and
+                                           the baseband driver's; `on` / `off` start or stop the radio as the menu row does
+                                           (page 211 / 212, not saved) and print the start's time and the calibration)
   tools/m1_link.py blocktime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
                                           (#802, #803, DIAG pages 132..139: what an audio block's time is made of, over
                                            SECONDS (default 3): each part of the audio interrupt, the voices, TIMER5's
@@ -739,6 +743,33 @@ def main():
                 kind = "the self-test" if x[3] >> 8 & 1 else "a render lane job"
                 print(f"barred until power-off since {reason}: {kind} (function {x[4]:#010x}, argument {x[5]}), "
                       f"{x[6] / 1000:.1f} s after that boot, at audio half {x[7]}")
+    elif a[0] == "ble":
+        def words(pg):
+            p = link.ask(frame(0x2B, [pg]), (0x4B, pg))
+            if len(p) < 33:
+                sys.exit("no Bluetooth pages: firmware before 1.38")
+            return [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
+        why = ["ok", "already so", "no radio section in the factory content", "waiting for quiet", "skipped this boot",
+               "not now (boot not up or safe mode)", "halted for an update"]
+        if len(a) > 1 and a[1] in ("on", "off"):
+            w = words(BLE_PAGE + (1 if a[1] == "on" else 2))
+            print(f"{a[1]}: {why[w[0]] if w[0] < len(why) else w[0]}; start took {w[1]} us; calibration "
+                  f"{'measured' if w[2] & 1 else 'stock trims'} (scan {w[4]} us, total {w[5]} us, rc {w[3] & 0xFF}/{w[3] >> 8 & 0xFF})")
+        s = words(BLE_PAGE)
+        f = s[0]
+        flags = [n for b, n in ((11, "saved ON"), (1, "radio up"), (3, "connected"), (4, "MIDI out on"), (6, "armed"),
+                                (7, "skipped this boot"), (0, "stock trims found"), (9, "measured calibration")) if f >> b & 1]
+        last = f >> 16 & 0xFF
+        print(f"state: {', '.join(flags) or 'off'}; last start: {why[last] if last < len(why) else last}; address "
+              f"{s[7] >> 24:02X}:{s[7] >> 16 & 0xFF:02X}:..:{s[7] >> 8 & 0xFF:02X}:{s[7] & 0xFF:02X}"
+              f" (name Matryoshka {s[7] >> 8 & 0xFF:02X}{s[7] & 0xFF:02X})")
+        print(f"radio: {s[4]} ops, {s[5]} sections, {s[6] & 0xFFFF} baseband / {s[6] >> 16} SPI timeouts; {s[2]} interrupts")
+        m = words(BLE_PAGE + 3)
+        print(f"MIDI in: {m[0]} taken, {m[1]} dropped, {m[2]} queue full, {m[3]} drained; out: {m[4]} queued, "
+              f"{m[5]} queue full, {m[6]} sent; {m[7]} connections since boot")
+        h = words(BLE_PAGE + 4)
+        print(f"driver: {h[0]} events, rx {h[1]} ({h[2]} repeats, {h[3]} errors), tx {h[4]} ({h[5]} acked), "
+              f"{h[6] & 0xFFFF} connects, {h[6] >> 16} late instants, longest interrupt {h[7] / 24:.0f} us since the last read")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:
@@ -1102,6 +1133,7 @@ def t5parts(link, a):
 
 
 CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)
+BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..214, m1_link.py ble)
 
 
 FPU_PAGE = 178        # firmware/src/bench.c BENCH_PAGE
