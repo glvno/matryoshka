@@ -35,7 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter; } cfg = {0, 0, 0, 0, 2};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth; } cfg = {0, 0, 0, 0, 2, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
