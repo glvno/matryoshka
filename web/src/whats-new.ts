@@ -11,6 +11,13 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.37': [
+    'FM-1 Big Screen and FM-1 Live show the FM-1\'s screen and lights on your computer over USB, and their on-screen panel can play it.',
+    'A screen reader can speak the FM-1\'s screen: open fm1-reader\'s page with the FM-1 plugged in over USB.',
+    'The FM-1 says 1 CORE: POWER OFF TO RESET when it drops to one processor core. Switch it off and on to get both back.',
+    'New factory sounds, version 31: install them when the editor offers. Until then Monolith D, Silver Box, Expander S and Shush 101 are not counted as factory patches.',
+    'Duck is now called Compressor. Every shared link is short now: the site keeps every patch you share.',
+  ],
   '1.36': [
     'Sampler, by Jaden Arceneaux: a new module that plays one of up to 8 samples stored on the FM-1, from its start, round its loop while you hold the key, and from its release point when you let go. Make samples in Library › Samples and send them to the FM-1.',
     'A sample can be stored at half rate: twice the seconds in the same space, at a lower quality.',
