@@ -312,6 +312,11 @@ static void ble_poll(void)
             ble_last = (uint8_t)ble_set(0);
         return;
     }
+    if (ble_up && ble_on) {             /* #1767: a link whose events stopped still times out, and advertising resumes */
+        fm1_ble_irqs_hold(1);
+        ble_ll_supervise();
+        fm1_ble_irqs_hold(0);
+    }
     if (ble_on || !ble_allowed || ble_gone || ble_skip ||
         fm1_ms - ble_try_ms < (ble_last == BLE_NO_RADIO ? 5000u : 500u))
         return;

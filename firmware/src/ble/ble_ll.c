@@ -67,6 +67,24 @@ struct ble_ll_state {                              /* (Matryoshka #594: named, s
 #else
 static struct ble_ll_state bll BLE_LL_MEM;
 #endif
+/* Matryoshka (#1767): the central's control PDUs and how links end, counted in every build (BLE_DIAG off), for the
+ * firmware's DIAG page 215 (midi_ble.c): control PDUs since the radio started, connection updates and channel map
+ * changes, the last opcode, each procedure's lead (its instant less the next event, at its arrival: 0 = the next
+ * event, 32767 and over = already passed) last, and the least lead plus 1 (0: none yet), and the last close: its
+ * reason, by whom (BDC_*), its event and the time since the last good packet */
+static struct {
+    uint32_t ctl_n, close_since_rx_us;
+    uint16_t upd_n, chm_n, upd_lead, chm_lead, lead_min, close_evt;
+    uint8_t last_op, close_reason, close_by;
+} ble_ll_ctl BLE_MEM;
+
+static void ll_lead(uint16_t instant, uint16_t *last)
+{
+    uint16_t lead = (uint16_t)(instant - (uint16_t)(bll.last_evt + 1u));
+    *last = lead;
+    if (lead < 0xFFFFu && (!ble_ll_ctl.lead_min || lead + 1u < ble_ll_ctl.lead_min))
+        ble_ll_ctl.lead_min = (uint16_t)(lead + 1u);
+}
 
 /* ------------------------------------------------------------------------------------------ advertising --- */
 
@@ -157,11 +175,11 @@ static void ll_idle(void);
 
 static void ll_close_by(uint8_t reason, uint8_t by)
 {
-#if BLE_DIAG
     uint32_t now = ble_hw_time_us();
-#else
-    (void)ble_hw_time_us();                                /* (the link layer's clock still steps) */
-#endif
+    ble_ll_ctl.close_reason = reason;
+    ble_ll_ctl.close_by = by;
+    ble_ll_ctl.close_evt = bll.last_evt;
+    ble_ll_ctl.close_since_rx_us = now - bll.t_rx;
     BLE_DG(ble_dg.closes++);
     BLE_DG(ble_dg.close_reason = reason);
     BLE_DG(ble_dg.close_by = by);
@@ -557,6 +575,8 @@ static void ll_rx_ctrl(const uint8_t *p, uint8_t n)
     BLE_DG(ble_diag_last(ble_dg.ctl_rx, &ble_dg.ctl_rx_n, op));
     ll_diag_enc(0, p, n);
     ble_diag_ev(BDE_CTRL_RX, op | (uint32_t)n << 8);
+    ble_ll_ctl.ctl_n++;
+    ble_ll_ctl.last_op = op;
     if (op >= sizeof LEN || n != LEN[op]) {        /* unknown, or not its length */
         ll_unknown(op);
         return;
@@ -568,6 +588,8 @@ static void ll_rx_ctrl(const uint8_t *p, uint8_t n)
     switch (op) {
     case LL_CONNECTION_UPDATE_IND: {
         uint16_t instant = ble_rd16(p + 10);
+        ble_ll_ctl.upd_n++;
+        ll_lead(instant, &ble_ll_ctl.upd_lead);
         if (!ll_instant_ok(instant)) {
             ll_close(BLE_ERR_INSTANT_PASSED);
             return;
@@ -591,6 +613,8 @@ static void ll_rx_ctrl(const uint8_t *p, uint8_t n)
     case LL_CHANNEL_MAP_IND: {
         struct ble_chmap m;
         uint16_t instant = ble_rd16(p + 6);
+        ble_ll_ctl.chm_n++;
+        ll_lead(instant, &ble_ll_ctl.chm_lead);
         if (!ll_instant_ok(instant)) {
             ll_close(BLE_ERR_INSTANT_PASSED);
             return;
@@ -842,4 +866,17 @@ BLE_API void ble_ll_hw_event_end(uint16_t counter, uint8_t rx_ok)
     ll_start_procs(now);
     if (bll.lproc != P_TERM)
         ble_host_event();
+}
+
+BLE_API void ble_ll_supervise(void)
+{
+    uint32_t now = ble_hw_time_us(), grace;
+    if (bll.state != LL_CONN)
+        return;
+    grace = 2u * 1250u * (uint32_t)bll.interval;               /* (two intervals: the event path closes first) */
+    if (!bll.established) {
+        if (now - bll.t_start > (1u + bll.win_offset + bll.win_size + 6u * (uint32_t)bll.interval) * 1250u + grace)
+            ll_close_by(BLE_ERR_CONN_FAILED, BDC_ESTABLISH);
+    } else if (now - bll.t_rx > (uint32_t)bll.timeout * 10000u + grace)
+        ll_close_by(BLE_ERR_CONN_TIMEOUT, BDC_SUPERVISION);
 }
