@@ -1582,7 +1582,7 @@ async function main() {
     },
     async factorySidechain() {   // D-1241: the 808 Kit as it ships sends nothing; ARP (its SC OUT Toggle) switches SC OUT on,
                                  // and then each kick (F3, the kick row) sends CC 119 on channel 16 and nothing else; Hera 6
-                                 // with its DUCK switched on ducks a held chord to CC 119 on channel 16
+                                 // with its factory Compressor switched on ducks a held chord to CC 119 on channel 16
       const midi = (msgs) => page.evaluate(async (m) => {
         const a = await navigator.requestMIDIAccess({ sysex: true });
         for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
@@ -1617,10 +1617,10 @@ async function main() {
         const { FM1_PRESETS } = await import('/src/presets.ts');
         const { assembliesOf, bypassAssembly } = await import('/src/assembly.ts');
         const p = FM1_PRESETS[x]();
-        bypassAssembly(p, assembliesOf(p).find((a) => a.label === 'Duck'), false);
+        bypassAssembly(p, assembliesOf(p).find((a) => a.label === 'Compressor'), false);
         return window.__m1test.openFactory(x, JSON.stringify(p));
       }, n);
-      await check('factory sidechain: Hera 6 with its DUCK switched on opens, synced', await openSynced('Hera 6', ducked));
+      await check('factory sidechain: Hera 6 with its factory Compressor switched on opens, synced', await openSynced('Hera 6', ducked));
       await midi([[0x90, 48, 100], [0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]);
       await emu.elapse(1500);
       let m = await emu.mark();
@@ -2991,7 +2991,7 @@ async function main() {
     // is left in an older format with a row it cannot hold); turned on at the FM-1, the editor keeps knowing its copy's
     // format (68 now), so turning it off in the editor is a PARAM, not an upload; turned on at the FM-1 on the factory Hera 6
     // as 1.32 shipped it (format 66, as every factory patch with a Harmonizer did) stored in the bank, the FM-1 raises its
-    // copy and SAVE keeps it. Hera 6 without its DUCK throughout: DUCK (D-1244) made today's factory Hera 6 format 73; and
+    // copy and SAVE keeps it. Hera 6 without its factory Compressor throughout: it (D-1244) made today's factory Hera 6 format 73; and
     // without its drawer Drive's dc row, as before #1581: the row (D-1125 amended, D-1127, factory set v29) makes it 73 too
     async invKeys() {
       const NAME = 'T1311 INV KEYS';
@@ -3000,7 +3000,7 @@ async function main() {
         const { assembliesOf } = await import('/src/assembly.ts');
         const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = PRESETS['Hera 6']();
-        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Compressor').id);
         for (const a of assembliesOf(p)) if (a.label === 'Drive') a.params = a.params.filter((r) => r.param !== 'dc');   // (D-1127: no dc row, format 66)
         p.name = nm;
         const h = p.modules.find((m) => m.type === 'harm');
@@ -3178,7 +3178,7 @@ async function main() {
       await check('inv keys: set on the FM-1, then off in the editor: a PARAM, no upload (the copy\'s format is known: 68)',
         sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11) && (await invkeys()) === 0, `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
 
-      // the factory Hera 6 as 1.32 shipped it (presets.ts FM1_PRESETS without DUCK, encoded as export-defs encodes the
+      // the factory Hera 6 as 1.32 shipped it (presets.ts FM1_PRESETS without the factory Compressor, encoded as export-defs encodes the
       // factory content: format 66; the bank's own is 73 since D-1246), its Harmonizer on so the keys reach it, stored in a
       // free slot; Live off, HOME + PRESET to it, INVKEYS on at the FM-1: it raises its copy (no FX bus), SAVE keeps the row.
       // (Copies older than format 64, eng_slim, are host-tested: proto_test --same, old_format.sh, panel_test I1.)
@@ -3192,7 +3192,7 @@ async function main() {
         const { assembliesOf } = await import('/src/assembly.ts');
         const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = FM1_PRESETS['Hera 6']();
-        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Compressor').id);
         for (const a of assembliesOf(p)) if (a.label === 'Drive') a.params = a.params.filter((r) => r.param !== 'dc');   // (D-1127: 1.32's Drive, no dc row)
         delete p.modules.find((m) => m.type === 'harm').bypass;
         return Array.from(encodePatch(p, true, 0, 1));
@@ -3220,7 +3220,7 @@ async function main() {
         return { ok: false, seen };
       };
       try {
-        await check('inv keys: the factory Hera 6 as 1.32 shipped it (no DUCK), its Harmonizer on, is older than 68', was[1] < 68, `format ${was[1]}`);
+        await check('inv keys: the factory Hera 6 as 1.32 shipped it (no factory Compressor), its Harmonizer on, is older than 68', was[1] < 68, `format ${was[1]}`);
         await page.evaluate(([n, b]) => window.__m1test.storeBin(n, 'T1311 INV SAVE', b), [slot, was]);
         await check(`inv keys: copied into slot ${slot + 1}`, await page.evaluate((n) => window.__m1test.slots().then((x) => x[n].used), slot));
         await check('inv keys: Live off', await live(false));
@@ -3444,7 +3444,7 @@ async function main() {
     // with Hera 6's Arpeggiator on after the Harmonizer, running on the held root: its next steps play the new chord. RETRIG
     // turned on in the editor under Live moves the patch to format 69, so the whole patch goes; set on the FM-1 (K4 on the
     // Harmonizer's second page: LOCK, SPLIT, INVKEYS, RETRIG) the editor follows, and the FM-1 raised its copy to 69, so OFF
-    // from the editor is a PARAM. Hera 6 without its DUCK, as 1.32 shipped it: DUCK (D-1244) makes it format 73 already, as
+    // from the editor is a PARAM. Hera 6 without its factory Compressor, as 1.32 shipped it: that (D-1244) makes it format 73 already, as
     // does its drawer Drive's dc row since #1581 (D-1125 amended, D-1127, factory set v29), so that goes too
     async retrig() {
       const NAME = 'T1329 RETRIG';
@@ -3453,7 +3453,7 @@ async function main() {
         const { assembliesOf } = await import('/src/assembly.ts');
         const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = PRESETS['Hera 6']();
-        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Compressor').id);
         for (const a of assembliesOf(p)) if (a.label === 'Drive') a.params = a.params.filter((r) => r.param !== 'dc');   // (D-1127: no dc row, format 66)
         p.name = nm;
         const h = p.modules.find((m) => m.type === 'harm');
@@ -4491,7 +4491,7 @@ async function main() {
       await emu.elapse(1200);
       await page.evaluate((nm) => window.__m1test.presetOnFm1('Cassia 1', 'Glass Bell', nm, true), NAME);
     },
-    // 1.34 (#1578, D-1675..D-1683): a v2 preset record. Cassia 1's Glass Bell (with its Duck since D-1682: 186 values,
+    // 1.34 (#1578, D-1675..D-1683): a v2 preset record. Cassia 1's Glass Bell (with its factory Compressor since D-1682: 186 values,
     // more than a v1 record's 176) goes to the FM-1 as PRESET_PUT2 with its DRAWER section and a SONG pointer of 80
     // entries, so the record takes all 4 store slots (1 + 186 + 3 + 82 = 272 words); PRESET_GET2 reads it back whole;
     // PRESET left from Init loads its 186 values on the FM-1 (a song of more than 64 entries is no song there: the values
@@ -4501,7 +4501,7 @@ async function main() {
       await check('v2 preset: Cassia 1 opens, synced', await openSynced('Cassia 1'));
       await emu.elapse(300);
       const rows = (await factoryPresets('Cassia 1')).find((x) => x.name === 'Glass Bell')?.rows;
-      await check(`v2 preset: Glass Bell holds more than 176 values (${rows}), its Duck included`, !!rows && rows > 176);
+      await check(`v2 preset: Glass Bell holds more than 176 values (${rows}), its Compressor included`, !!rows && rows > 176);
       await page.evaluate(() => window.__sent.splice(0));
       const r = await page.evaluate((nm) => window.__m1test.presetV2OnFm1('Cassia 1', 'Glass Bell', nm, 80), NAME);
       const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
@@ -4575,7 +4575,7 @@ async function main() {
         await page.evaluate(([st, nm]) => window.__m1test.dropFm1Preset(st, nm), [hex(OLD), NAME]).catch(() => {});
       }
     },
-    // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
+    // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, the factory Compressor off) as a v2
     // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
     // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
     // rows moved over and the dc row off, not the old Drive, and the editor's copy follows it the same way (DRAWER_NOW:
@@ -4851,13 +4851,13 @@ async function main() {
         await openSynced('Hera 6');
       }
     },
-    // The owner's report (2026-12-05, D-1239, D-1699): under Live, Hera 6 picks a drawer preset without DUCK (its Drive
-    // only), then factory Init, whose drawer ends in DUCK. Both go to the FM-1 as PRESET_LOAD (D-1698) and the drawer is
-    // rebuilt each time; the rebuilt DUCK's card is named Duck, as Init names it (the FX tab said Duck from the load's marks,
-    // then Compressor, its definition's name), and Save finds the patch as opened (it made a new patch: the rebuilt
-    // effects' new ids read as a structure change)
-    async duckPick() {
-      const NAME = 'ZZ NODUCK';
+    // The owner's report (2026-12-05, D-1239, D-1699): under Live, Hera 6 picks a drawer preset without the factory
+    // Compressor (its Drive only), then factory Init, whose drawer ends in it. Both go to the FM-1 as PRESET_LOAD (D-1698)
+    // and the drawer is rebuilt each time; the rebuilt card is named Compressor, as Init names it and as the FM-1 names it
+    // from its built-in record (D-1249; until 1.37 the FX tab said Duck from the load's marks, then Compressor), and Save
+    // finds the patch as opened (it made a new patch: the rebuilt effects' new ids read as a structure change)
+    async compressorPick() {
+      const NAME = 'ZZ NO COMP';
       const drawer = () => page.evaluate(() => {
         const p = JSON.parse(window.__m1test.patchJson());
         const all = (p.assemblies ?? []).filter(Boolean);
@@ -4875,27 +4875,27 @@ async function main() {
         await emu.elapse(300);
         return `picks ${s.drawerPicks - s0.drawerPicks}, uploads ${s.uploads - s0.uploads}; status ${s.status}`;
       };
-      await check('duck pick: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await check('compressor pick: Hera 6 opens, synced', await openSynced('Hera 6'));
       try {
         await drop();
         const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, false, true), NAME);
-        await check('duck pick: a preset of Hera 6 without DUCK (its Drive only) is one of the editor\'s presets', !!r && r.drawer === 1, JSON.stringify(r));
+        await check('compressor pick: a preset of Hera 6 without the factory Compressor (its Drive only) is one of the editor\'s presets', !!r && r.drawer === 1, JSON.stringify(r));
         if (!r) return;
         const one = await pick(NAME);
         const d1 = await drawer();
-        await check('duck pick: picking it goes as PRESET_LOAD; the drawer holds Drive', one.startsWith('picks 1, uploads 0') && JSON.stringify(d1.fx) === '["Drive"]', `${one}; ${JSON.stringify(d1)}`);
+        await check('compressor pick: picking it goes as PRESET_LOAD; the drawer holds Drive', one.startsWith('picks 1, uploads 0') && JSON.stringify(d1.fx) === '["Drive"]', `${one}; ${JSON.stringify(d1)}`);
         const two = await pick(r.from);
         await sleep(1500);   // (the load's marks on the FX tab: what it shows after them is the cards' names)
         const d2 = await drawer();
-        await check(`duck pick: then ${r.from} goes as PRESET_LOAD; the rebuilt drawer is Drive, Delay, Reverb, Duck (not Compressor)`,
-          two.startsWith('picks 1, uploads 0') && JSON.stringify(d2.fx) === '["Drive","Delay","Reverb","Duck"]' && !d2.tab.some((t) => t.includes('Compressor')), `${two}; ${JSON.stringify(d2)}`);
+        await check(`compressor pick: then ${r.from} goes as PRESET_LOAD; the rebuilt drawer is Drive, Delay, Reverb, Compressor (no Duck)`,
+          two.startsWith('picks 1, uploads 0') && JSON.stringify(d2.fx) === '["Drive","Delay","Reverb","Compressor"]' && !d2.tab.some((t) => t.includes('Duck')), `${two}; ${JSON.stringify(d2)}`);
         const plan = await page.evaluate(async () => {
           const { planSave, saveBase } = await import('/src/patch-save.ts');
           const p = JSON.parse(window.__m1test.patchJson());
           const base = saveBase(p, '', []);
           return base && planSave(p, base.patch);
         });
-        await check('duck pick: Save finds Hera 6 as opened (no new patch, nothing to save over)', !!plan && plan.patch === '' && !plan.devices.length, JSON.stringify(plan));
+        await check('compressor pick: Save finds Hera 6 as opened (no new patch, nothing to save over)', !!plan && plan.patch === '' && !plan.devices.length, JSON.stringify(plan));
       } finally {
         await drop();
         await openSynced('Hera 6');
@@ -5397,7 +5397,7 @@ async function main() {
       const slot = slots.findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
       if (slot < 0 || pos < 0) return skip('open from FM-1: a slot this browser has no copy of opens from the FM-1', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
       // (the factory Hera 6 as the editor encodes it for this FM-1's buffers: 5 assemblies, its card, Drive, Delay, Reverb,
-      // Duck: its FX drawer with DUCK last, D-1244)
+      // Compressor: its FX drawer with the factory Compressor last, D-1244)
       const bin = await page.evaluate(async (alloc) => {
         const { FM1_PRESETS } = await import('/src/presets.ts');
         const { encodePatch } = await import('/src/patchbin.ts');
@@ -5454,7 +5454,7 @@ async function main() {
           const level = top?.pages.find((g) => g.name === 'vca')?.rows.find((r) => r.label === 'level');
           return { top: top?.name ?? null, asm: top?.asm !== undefined, cards: devs.filter((d) => d.asm !== undefined).map((d) => d.name), level: level ? { module: level.module, param: level.param, v: p.modules.find((m) => m.id === level.module)?.params[level.param] } : null };
         });
-        await check('open from FM-1: its top card is the factory assembly Hera 6, then Drive, Delay, Reverb, Duck', card.top === 'Hera 6' && card.asm && JSON.stringify(card.cards) === JSON.stringify(['Hera 6', 'Drive', 'Delay', 'Reverb', 'Duck']), JSON.stringify(card));
+        await check('open from FM-1: its top card is the factory assembly Hera 6, then Drive, Delay, Reverb, Compressor', card.top === 'Hera 6' && card.asm && JSON.stringify(card.cards) === JSON.stringify(['Hera 6', 'Drive', 'Delay', 'Reverb', 'Compressor']), JSON.stringify(card));
         await check('open from FM-1: following sent nothing back (no upload)', !(await sentSince(t0)).some((c) => c === 0x10 || c === 0x11), hex(await sentSince(t0)));
         // a Live edit on the rebuilt card: Hera 6 > vca > level down to 0 reaches the FM-1 as a PARAM, the slot not uploaded
         await emu.elapse(1500);
@@ -5661,11 +5661,11 @@ async function main() {
       }
       await openSynced('Init');
     },
-    // 1.35.1 (D-1238; owner 2026-12-04), 1.35.2: a slot holding Hera 6 with its drawer as 1.32 built it (no DUCK, the Drive
+    // 1.35.1 (D-1238; owner 2026-12-04), 1.35.2: a slot holding Hera 6 with its drawer as 1.32 built it (no factory Compressor, the Drive
     // without its dc row), a preset of that drawer as 1.32 stored it (a v1 record under the 1.32 drawer's hash) and a
     // palette entry playing the slot with it. The FM-1 plays the entry under Live, and the editor follows: the slot's patch,
     // read back, opens as from that slot. The status line offers Update FX drawer; one click gives the drawer today's
-    // factory form (DUCK and the dc row added, off; Live sends it) and writes it into the slot (owner 2026-12-04: on 1.35.1
+    // factory form (the factory Compressor and the dc row added, off; Live sends it) and writes it into the slot (owner 2026-12-04: on 1.35.1
     // it said it worked and the slot kept its old drawer); Undo puts the slot back, a second click writes it again. After a
     // page reload and a new connection the entry opens the slot with today's drawer, no offer; it still plays its preset:
     // the FM-1 loads the 1.32 record onto today's drawer (D-1684), and the footer names it. Slot, preset and entry are put
@@ -5693,7 +5693,7 @@ async function main() {
       }
       const slot = (await page.evaluate(() => window.__m1test.slots())).findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
       if (slot < 0 || pos < 0) return skip('fx drawer update: a 1.32 slot updated, its palette entry still plays its preset', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
-      // (the 1.32 Hera 6: today's factory one without DUCK and its Drive's dc row; its preset: its values, the first card row
+      // (the 1.32 Hera 6: today's factory one without the factory Compressor and its Drive's dc row; its preset: its values, the first card row
       // moved, as 1.32 kept them under its drawer's hash; the entry's device)
       const made = await page.evaluate(async ([slotName, name]) => {
         const { FM1_PRESETS } = await import('/src/presets.ts');
@@ -5720,7 +5720,7 @@ async function main() {
           values: capturePreset(q, qa, name).values, dev: layout(p).devs.findIndex((d) => d.asm === a.id), entry: window.__m1test.entryFor(0, slotName, json),
         };
       }, [SLOT, NAME]);
-      await check('fx drawer update: the 1.32 Hera 6 made (Drive, Delay, Reverb: no Duck)', made.dev >= 0 && made.key !== NOW && made.effects.join() === 'Drive,Delay,Reverb', JSON.stringify({ key: made.key, effects: made.effects, dev: made.dev }));
+      await check('fx drawer update: the 1.32 Hera 6 made (Drive, Delay, Reverb: no Compressor)', made.dev >= 0 && made.key !== NOW && made.effects.join() === 'Drive,Delay,Reverb', JSON.stringify({ key: made.key, effects: made.effects, dev: made.dev }));
       try {
         await page.evaluate(async ([n, nm, b, key, name, values]) => {
           await window.__m1test.storeBin(n, nm, b);
@@ -5749,13 +5749,13 @@ async function main() {
           const a = p?.assemblies?.find((x) => drawerScope(p, x));
           return { bin: b, structure: a ? drawerScope(p, a).structure : null, older: p ? olderFxDrawers(p).length : -1 };
         }, slot);
-        const UPDATED = `Updated the FX drawer of slot ${slot + 1} on the FM-1. Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off; every setting kept`;
+        const UPDATED = `Updated the FX drawer of slot ${slot + 1} on the FM-1. Hera 6's FX drawer 1.32 → today's: Compressor added, off; Drive's dc row added, off; every setting kept`;
         const update = async (what) => {
           const n = (await T()).uploads;
           await keepUndo('Updated the FX drawer');
           await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
           const line = await until(async () => { const l = (await T()).line ?? ''; return l.startsWith('Updated') ? l : null; }, 8000);
-          await check(`fx drawer update: ${what}: one click: Duck and the dc row added, off, every setting kept, written into slot ${slot + 1}`, line === UPDATED, line ?? (await T()).line);
+          await check(`fx drawer update: ${what}: one click: the Compressor and the dc row added, off, every setting kept, written into slot ${slot + 1}`, line === UPDATED, line ?? (await T()).line);
           const now = await page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
           await check(`fx drawer update: ${what}: the editor's drawer is today's Hera 6 drawer (${NOW})`, now?.structure === NOW, JSON.stringify(now));
           const s = await slotNow();
@@ -5827,7 +5827,7 @@ async function main() {
           const p = FM1_PRESETS[kind]();
           p.name = `Old ${k + 1} ${kind}`.slice(0, 20);
           const a = p.assemblies.find((x) => drawerScope(p, x));
-          const d = todayDrawer(p, a), form = olderDrawers(d.base, d.effects).find((f) => f.duck);
+          const d = todayDrawer(p, a), form = olderDrawers(d.base, d.effects).find((f) => f.compressor);
           const s = drawerScope(p, assemblyById(p, a.id));
           const dc = (t) => t.param === 'dc' && p.modules.find((m) => m.id === t.module)?.type === 'shape';
           for (const i of form.dc) for (const card of [s.effects[i], ...descendants(p, s.effects[i])]) card.params = card.params.filter((r) => !dc(r));
@@ -6199,7 +6199,7 @@ async function main() {
       // (the preset the asked name saved, off the FM-1 and out of this browser, for the runs after)
       await page.evaluate(() => window.__m1test.presetOnFm1('Monolith D', 'Monolith D v1.13', 'Monolith D v1.13', true)).catch(() => {});
       await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); for (const p of m.userPresets().filter((x) => x.name === 'Monolith D v1.13')) m.deletePreset(p.structure, p.name); });
-      // a slot from older factory sounds (Hera 6 of set v27, no DUCK, as a 1.33 FM-1 keeps it until the factory update):
+      // a slot from older factory sounds (Hera 6 of set v27, no factory Compressor, as a 1.33 FM-1 keeps it until the factory update):
       // a patch of its own, the line says so, and a toast offers Update. The slot gets its bytes back after
       if (DEVICE) return skip('palette factory preset: a slot from older factory sounds offers the update', 'it rewrites a factory slot: the emulator only');
       const hera = (await slots()).find((s) => s.used && s.name.toUpperCase() === 'HERA 6');

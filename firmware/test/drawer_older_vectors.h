@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* An older drawer preset as today's (D-1684): the editor's translation of each record keyed to an older form of a 1.34
    factory drawer (web/src/older-drawer.ts factoryDrawerUpdate, 1.34.1, which equals 1.34.0's withChainCopies ->
-   withFactoryDuck -> translatePreset), as firmware/test/drawer_older_test.c checks the FM-1 against. Owner (named): his
+   withFactoryDuck, today's withFactoryCompressor -> translatePreset), as firmware/test/drawer_older_test.c checks the FM-1 against. Owner (named): his
    FM-1's real v1 records of 2026-12-03 (1.33.0 and 1.32 era; build/owner-fm1-2026-12-03/manifest.json); synthetic (named
    "from->to"): every factory drawer's older forms with distinct values, its instrument rows a few stand-ins. Q16. */
 #pragma once

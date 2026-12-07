@@ -13,7 +13,7 @@ import type { HostMsg } from './worklet';
 
 const SR = 44118;
 
-/** a steady 0.5 into a Compressor (the factory DUCK's settings) into the Output, an LFO in its side input */
+/** a steady 0.5 into a Compressor (the factory Compressor's settings) into the Output, an LFO in its side input */
 function duck(params: Record<string, number> = {}): Patch {
   const p = newPatch(DEFS);
   const c = addModule(p, DEFS.const, 0, 0), lfo = addModule(p, DEFS.lfo, 0, 0), d = addModule(p, DEFS.dyn, 0, 0);

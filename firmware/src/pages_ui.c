@@ -3489,8 +3489,8 @@ static uint32_t dp_fnv(uint32_t h, uint32_t v, uint32_t bytes)
     return h;
 }
 /* The walker's instrument's FXD1 namespace for its drawer in form `form`: 0 today's; 1 as 1.33 made it, each Drive and
- * Overdrive without its dc row (drawer_older.h); 2 as 1.26.3 .. 1.32 made it, that and without the DUCK a factory drawer
- * has last (D-1241). 0 when it has no drawer (or an effect the patch shows no structure for), or the form is today's or
+ * Overdrive without its dc row (drawer_older.h); 2 as 1.26.3 .. 1.32 made it, that and without the factory Compressor a
+ * factory drawer has last (D-1241). 0 when it has no drawer (or an effect the patch shows no structure for), or the form is today's or
  * does not apply (D-1684, build/design/v1341/translation.md) */
 #include "drawer_older.h"
 static uint32_t ds_fxd_key(dp_at_t *s, uint32_t form)
@@ -3498,8 +3498,8 @@ static uint32_t ds_fxd_key(dp_at_t *s, uint32_t form)
     uint32_t base = ds_structure(s), own = ds_bin(s), first, n, e, h, st = 1, k, older = form != 1u;
     if (!base || !ds_drawer(s, own, &first, &n))
         return 0;
-    if (form == 2u) {                                   /* (DUCK last, on a drawer the factory has presets for) */
-        k = n && ds_point(s, ds_fx_device(s, first + n - 1u)) && ds_structure(s) == DO_DUCK;
+    if (form == 2u) {                                   /* (the factory Compressor last, on a drawer the factory has presets for) */
+        k = n && ds_point(s, ds_fx_device(s, first + n - 1u)) && ds_structure(s) == DO_COMPRESSOR;
         (void)ds_point(s, own);
         if (!k || fc_preset_find(ds_fxd_key(s, 0), 0) < 0)
             return 0;
@@ -3644,7 +3644,7 @@ static int dp_vals_open(int n, uint32_t at, uint32_t k)
     return n + (int)k;
 }
 /* a user record of the walker's instrument's drawer in older form `form` (ds_fxd_key; its n values in pr_vals) as
- * today's, in place (D-1684): form 2, DUCK off at its rows as made before the footer and counted there; each Drive and
+ * today's, in place (D-1684): form 2, the factory Compressor off at its rows as made before the footer and counted there; each Drive and
  * Overdrive its rows mapped onto its form with the dc row, that row 0 (off). The new count, 0 when it does not fit */
 static int ds_older_vals(dp_at_t *s, int n, uint32_t form)
 {
@@ -3653,10 +3653,10 @@ static int ds_older_vals(dp_at_t *s, int n, uint32_t form)
     if (pr_at != pr_vals || n < 4 || !ds_drawer(s, own, &first, &cnt))
         return 0;
     if (form == 2u) {
-        if (!(n = dp_vals_open(n, (uint32_t)n - 4u, 1u + DO_DUCK_N)))
+        if (!(n = dp_vals_open(n, (uint32_t)n - 4u, 1u + DO_COMPRESSOR_N)))
             return 0;
-        for (i = 0; i < DO_DUCK_N; i++)
-            pr_vals[(uint32_t)n - 4u - DO_DUCK_N + i] = DO_DUCK_V[i];
+        for (i = 0; i < DO_COMPRESSOR_N; i++)
+            pr_vals[(uint32_t)n - 4u - DO_COMPRESSOR_N + i] = DO_COMPRESSOR_V[i];
         pr_vals[n - 2] += 65536;
     }
     for (e = first; n && e < first + cnt; e++) {

@@ -12,7 +12,6 @@ import { ADSR_LONG, ANALOG_CURVE, ANALOG_DIP, ANALOG_DIP_S, ANALOG_PWO, ANALOG_S
 import { LPG_ATTACK, LPG_CLIP, LPG_RES_K, RIGHT_IN, RIGHT_OUT, SHAPE_DC_LIM, shapeDcA } from '../src/modules';
 import { catalogEffectDef, dcEffectForms, EFFECT_CATALOG, effectKind, legacyEffectDef } from '../src/fx-drawer';
 import { effectDefinition, EFD1_FLAG_LEGACY, EFD1_FLAG_STEREO_DRY, type EffectDefinition } from '../src/effect-def';
-import { duckDef, DUCK_NAME } from '../src/factory-duck';
 import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, LIMIT_AHEAD, LIMIT_CHUNK, LIMIT_KA, NOTE_OUT_CC_VALUE, NOTE_OUT_VEL, STU_DELAY_MAX } from '../src/modules';
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
 import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
@@ -414,14 +413,14 @@ const binaries = presetNames.map(name => {
 // the built-in factory effects (Q17, #1546, firmware/src/drawer.c, kept in the factory region: factory-region.ts layout 5):
 // every Library effect in its 1.27 form, the legacy Drive and Reverb (the 1.26 drawers' and converted buses' forms; legacy
 // Chorus and Delay are the 1.27 ones), a Drive's and an Overdrive's forms with and without the dc row (#1513, fx-drawer.ts
-// dcEffectForms: the factory drawers' Drives have it, drawers saved before it do not), Duck (the Compressor's structure:
-// one definition serves both), one EFD1 record (src/effect-def.ts) per structure
+// dcEffectForms: the factory drawers' Drives have it, drawers saved before it do not), one EFD1 record (src/effect-def.ts)
+// per structure. The factory Compressor of the melodic drawers (factory-compressor.ts) is the Library Compressor's
+// structure and name, so its record serves both (D-1249)
 const builtinEffects = ((): Uint8Array[] => {
   const forms: (() => EffectDefinition)[] = [
     ...EFFECT_CATALOG.map((e) => () => effectDefinition(catalogEffectDef(e), e.name, e.mode === 'wet' ? EFD1_FLAG_STEREO_DRY : 0)),
     ...(['drive', 'chorus', 'delay', 'reverb'] as const).map((k) => () => effectDefinition(legacyEffectDef(k), k[0].toUpperCase() + k.slice(1), EFD1_FLAG_LEGACY)),
     ...dcEffectForms().flatMap((f) => [f.def, f.before].map((def) => () => effectDefinition(def, f.name, f.legacy ? EFD1_FLAG_LEGACY : 0))),
-    () => effectDefinition(duckDef(), DUCK_NAME),
   ];
   const seen = new Set<string>();
   return forms.map((make) => make()).filter((d) => !seen.has(d.structure) && !!seen.add(d.structure)).map((d) => d.bytes);
@@ -552,7 +551,8 @@ const tierPatches = imagePatches(tierIndexes), regionPatches = imagePatches(regi
 const tier = buildRegion({ kind: KIND_TIER, set: setId, version, released: [], copies: [], patches: tierPatches, presets: [], patterns: [] });
 // the region names at least format 71 (1.30): its device order (the Tidy layout, D-1458) opens the Harmonizer-first
 // patches on their instrument only on firmware 1.30 (pages_ui.c), so 1.26.3..1.29.x keep the frozen v24 df0852 image
-// (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2.
+// (D-1020). Its patches with SC OUT or the factory Compressor are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's
+// v27 b749a2.
 // It ends with today's HELP section (help-section.ts: the controls sheet's and the GUIDE's words, firmware 1.36, D-1466)
 // and the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), both outside the set's fingerprint
 const helpNow = helpText();

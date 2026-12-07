@@ -85,7 +85,8 @@ export interface EffectEntry {
   dc?: true;
 }
 /** what insertEffect takes: a module or an assembly in the patch, a saved assembly (`name`: its card's name, when it is
- *  not the definition's: a drawer rebuild adds DUCK, the Library Compressor's definition, as Duck), or a module type */
+ *  not the definition's: a drawer rebuild adds the factory Compressor as a preset saved before 1.37 names it, Duck,
+ *  D-1239), or a module type */
 export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef; name?: string } | { type: string };
 
 // ---- the effects there are ----

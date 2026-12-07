@@ -1838,7 +1838,7 @@ kit('dyn', (add, wire) => {
   wire(mix, 'out', out, 'l');
 });
 // SIDE = MIDI (D-1273): a steady saw through a Compressor set to MIDI on CC 119, channel 16 (thresh -20 dB, ratio 8, attack
-// 3 ms, release 0.25 s, hold 0.1 s: the factory DUCK), an LFO in its side input that it leaves unread; CC 119 at 127 ducks
+// 3 ms, release 0.25 s, hold 0.1 s: the factory Compressor), an LFO in its side input that it leaves unread; CC 119 at 127 ducks
 // it, at 64 less, again while it holds; a CC 119 on channel 15, a CC 118 and a value 0 do nothing. On the right a second
 // one listens for note C1 on channel 5 with a 0.03 s hold: its Note On ducks it, CC 36 does not. Both env outputs mixed in.
 const SIDE_KEY = (ch: number, msg: number): number => (ch - 1) * 256 + msg;

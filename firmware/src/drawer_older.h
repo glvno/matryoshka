@@ -14,7 +14,7 @@ static const uint32_t DO_DC_WAS[DO_DC_N] = {0xce40b01cu, 0x9b7858acu, 0x96aa6ac1
 #define DO_DC 0xFFu
 static const uint8_t DO_DC_NROWS[DO_DC_N] = {5, 5, 7, 7};
 static const uint8_t DO_DC_OPS[DO_DC_N][DO_DC_ROWS] = {{DO_DC, 0, 1, 2, 3}, {DO_DC, 0, 1, 2, 3}, {2, DO_DC, 3, 4, 5, 0, 1}, {2, DO_DC, 3, 4, 5, 0, 1}};
-/* DUCK (D-1241): its structure and its card rows as made, Q16, canonical order */
-#define DO_DUCK 0x402119aeu
-#define DO_DUCK_N 9u
-static const int32_t DO_DUCK_V[DO_DUCK_N] = {197, 0, 6554, 524288, 16384, 1048576, 7798784, 65536, -1310720};
+/* the factory Compressor (D-1241): its structure and its card rows as made, Q16, canonical order */
+#define DO_COMPRESSOR 0x402119aeu
+#define DO_COMPRESSOR_N 9u
+static const int32_t DO_COMPRESSOR_V[DO_COMPRESSOR_N] = {197, 0, 6554, 524288, 16384, 1048576, 7798784, 65536, -1310720};

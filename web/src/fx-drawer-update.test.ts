@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Update FX drawer (1.35.1, D-1238; owner 2026-12-04): a patch whose instrument is today's but whose FX drawer is that
 // instrument's factory drawer as an older release built it gets today's factory drawer: each Drive and Overdrive gains
-// its dc row (off), the effects the factory added since go in (DUCK, off), and every effect it held keeps its modules, id
+// its dc row (off), the effects the factory added since go in (the factory Compressor, off), and every effect it held keeps its modules, id
 // and every setting (D-1236); nothing else in the patch changes. Presets saved under the older drawer still play: the
 // FM-1 from 1.34.1 loads them onto today's drawer (D-1684), so an older FM-1 is refused.
 // - the owner's FM-1 of 30 Nov (build/owner-fm1-2026-11-30, his read-only backup: 1.32-era slots, his edited HERA 6 and
 //   EXPANDER S with their Output level and Harmonizer), where it is on this machine;
-// - every factory instrument with an older drawer form, made in that form (DUCK out, the dc rows out), each effect on and
+// - every factory instrument with an older drawer form, made in that form (the factory Compressor out, the dc rows out), each effect on and
 //   its settings moved: the update keeps them, and the FM-1 (engine.c as WebAssembly, the binary the editor sends) and the
-//   browser engine play the updated patch sample for sample as the older one (DUCK and the dc rows are off, D-1241).
+//   browser engine play the updated patch sample for sample as the older one (the factory Compressor and the dc rows are off, D-1241).
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,12 +50,12 @@ const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 const text = (x: unknown): string => JSON.stringify(x);
 const isShapeDc = (p: Patch, t: { module: number; param: string }): boolean => t.param === DC_PARAM && p.modules.find((m) => m.id === t.module)?.type === 'shape';
 
-/** factory patch `p`'s instrument `asm` with its drawer as older form `form` held it: DUCK out (1.32), each dc effect's
+/** factory patch `p`'s instrument `asm` with its drawer as older form `form` held it: the factory Compressor out (1.32), each dc effect's
  *  dc rows out, its nested cards' too (1.33) */
 function olderForm(p: Patch, asm: number, form: OlderDrawer): Patch {
   const s = drawerScope(p, assemblyById(p, asm)!)!;
   for (const i of form.dc) for (const card of [s.effects[i], ...descendants(p, s.effects[i])]) card.params = card.params.filter((r) => !isShapeDc(p, r));
-  if (form.duck) removeEffect(p, s.effects[s.effects.length - 1].id);
+  if (form.compressor) removeEffect(p, s.effects[s.effects.length - 1].id);
   return p;
 }
 
@@ -128,7 +128,7 @@ function hera(): { p: Patch; asm: number } {
   const p = FM1_PRESETS['Hera 6']();
   const a = p.assemblies!.find((x) => drawerScope(p, x))!;
   const d = todayDrawer(p, a)!;
-  return { p: olderForm(p, a.id, olderDrawers(d.base, d.effects).find((f) => f.duck)!), asm: a.id };
+  return { p: olderForm(p, a.id, olderDrawers(d.base, d.effects).find((f) => f.compressor)!), asm: a.id };
 }
 
 describe('Update FX drawer: which drawers, the line, the refusal, the Library', () => {
@@ -140,7 +140,7 @@ describe('Update FX drawer: which drawers, the line, the refusal, the Library', 
     const { p, asm } = hera();
     expect(catchUpOffer(p)).toEqual({ text: 'Uses an older FX drawer: Hera 6 (1.32)', label: 'Update FX drawer', kind: 'drawer' });
     const u = updateFxDrawer(p, asm)!;
-    expect(drawerUpdateLine(u)).toBe("Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off; every setting kept");
+    expect(drawerUpdateLine(u)).toBe("Hera 6's FX drawer 1.32 → today's: Compressor added, off; Drive's dc row added, off; every setting kept");
     expect(catchUpOffer(p)?.kind).not.toBe('drawer');
     expect(updateFxDrawer(p, asm)).toBeNull();
   });
@@ -149,20 +149,20 @@ describe('Update FX drawer: which drawers, the line, the refusal, the Library', 
     expect(updateFxDrawersIn(p)?.updated).toHaveLength(1);
     expect(text(p)).toBe(before);
   });
-  it('a drawer that is off stays off; switched on, each effect is as it was and Duck off', () => {
+  it('a drawer that is off stays off; switched on, each effect is as it was and the Compressor off', () => {
     const { p, asm } = hera();
     const a = assemblyById(p, asm)!, s = drawerScope(p, a)!;
     setEffectEnabled(p, s.effects[0], true);   // (the factory has them off: the user switched Drive and Reverb on)
     setEffectEnabled(p, s.effects[2], true);
     bypassAssembly(p, s.drawer, true);
-    expect(updateFxDrawer(p, asm)?.added).toEqual(['Duck']);
+    expect(updateFxDrawer(p, asm)?.added).toEqual(['Compressor']);
     const d = drawerScope(p, a)!, helpers = chainHelpers(p);
     const off = (e: AssemblyInst): boolean[] => deviceModules(p, e).filter((id) => !helpers.has(id)).map((id) => !!p.modules.find((m) => m.id === id)!.bypass);
     expect(d.drawer.bypass).toBe(true);
     expect(d.effects.flatMap(off).every(Boolean)).toBe(true);
     bypassAssembly(p, d.drawer, false);
     expect(d.effects.map((e) => [e.label, !!e.bypass, off(e).every(Boolean), off(e).some(Boolean)])).toEqual([
-      ['Drive', false, false, false], ['Delay', true, true, true], ['Reverb', false, false, false], ['Duck', true, true, true]]);
+      ['Drive', false, false, false], ['Delay', true, true, true], ['Reverb', false, false, false], ['Compressor', true, true, true]]);
   });
   it("refuses for a linked FM-1 older than 1.34.1, which would not play the older drawer's presets on the new one", () => {
     expect(drawerUpdateRefusal({ major: 1, minor: 32, patch: 0 })).toBe('Update the FM-1 first: it runs Matryoshka 1.32.0, and only 1.34.1 or later plays the presets saved with an older FX drawer on the updated one');
@@ -191,7 +191,7 @@ describe.skipIf(!here)("the owner's FM-1 of 30 Nov: its 1.32-era slots updated, 
   // 1.32 form (D-1684): no update. 909 KIT: an instrument this editor does not know as today's; the drum kits but the
   // 808 have no drawer)
   const UPDATED = ['MONOLITH D', 'ORACLE V', 'SILVER BOX', 'HERA 6', 'SALLEN 20', 'EXPANDER S', 'ALGO FOUR', 'CANVAS', 'WANDERER', 'BRIEFCASE 3', 'IO 4', 'VERNON 100', '808 KIT', 'CASSIA 1', 'GROWL'];
-  it('each slot with an older factory drawer gains Duck (off) and the dc rows (off); nothing else changes', async () => {
+  it('each slot with an older factory drawer gains the Compressor (off) and the dc rows (off); nothing else changes', async () => {
     const done: string[] = [], why: string[] = [];
     for (const s of man!.slots.filter((x) => x.used)) {
       const p = await read(s.slot);
@@ -201,7 +201,7 @@ describe.skipIf(!here)("the owner's FM-1 of 30 Nov: its 1.32-era slots updated, 
       for (const u of r.updated) {
         const c = changed(p, r.patch, u);
         if (c) why.push(`${s.name}: ${c}`);
-        expect(u.added).toEqual(u.release === '1.32' ? ['Duck'] : []);
+        expect(u.added).toEqual(u.release === '1.32' ? ['Compressor'] : []);
       }
       expect(olderFxDrawers(r.patch)).toEqual([]);
       expect(() => encodePatch(r.patch)).not.toThrow();
@@ -300,10 +300,10 @@ describe('every factory instrument with an older drawer form: updated, every set
   });
   it('the 16 factory instruments with a drawer have an older form, the melodic ones a 1.32 one', () => {
     expect(new Set(cases.map((c) => c.label)).size).toBe(16);
-    expect(cases.filter((c) => c.form.duck).length).toBeGreaterThanOrEqual(13);
+    expect(cases.filter((c) => c.form.compressor).length).toBeGreaterThanOrEqual(13);
   });
   for (const c of cases) {
-    it(`${c.name}: its ${c.form.duck ? '1.32' : '1.33'} drawer, every effect on, its settings moved`, () => {
+    it(`${c.name}: its ${c.form.compressor ? '1.32' : '1.33'} drawer, every effect on, its settings moved`, () => {
       const before = olderForm(c.make(), c.asm, c.form);
       for (const e of drawerScope(before, assemblyById(before, c.asm)!)!.effects) setEffectEnabled(before, e, true);
       moveSettings(before, c.asm, 0.37);

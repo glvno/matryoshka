@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { assembliesOf } from './assembly';
-import { DUCK_NAME } from './factory-duck';
+import { FACTORY_COMPRESSOR_NAME } from './factory-compressor';
 import { removeEffect } from './fx-drawer';
 import { encodePatch } from './patchbin';
 import { FM1_PRESETS } from './presets';
 import { UploadGate } from './upload-gate';
 
 describe('Live uploads only what changes the FM-1\'s patch', () => {
-  // (a patch with a Harmonizer written below format 68: Cassia 1 without its DUCK and its Drive's dc row, format 66,
+  // (a patch with a Harmonizer written below format 68: Cassia 1 without its factory Compressor and its Drive's dc row, format 66,
   // D-1241, D-1682, #1513)
   const patch = () => {
     const p = FM1_PRESETS['Cassia 1']();
-    removeEffect(p, assembliesOf(p).find((a) => a.label === DUCK_NAME)!.id);
+    removeEffect(p, assembliesOf(p).find((a) => a.label === FACTORY_COMPRESSOR_NAME)!.id);
     for (const a of assembliesOf(p)) a.params = a.params.filter((r) => r.param !== 'dc');
     return p;
   };

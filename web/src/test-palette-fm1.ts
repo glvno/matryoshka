@@ -97,7 +97,7 @@ export class PaletteFm1 {
     const features26 = o.features26 ?? FEATURE26_PALETTE_TEMPO;
     this.v2 = !!(features26 & FEATURE26_PRESET_V2);
     // (it reads patch formats 48 to 73, FX drawers included, and stores FX drawer presets, as firmware 1.33 does: the
-    // factory patches with SC OUT or DUCK are format 73, D-1246)
+    // factory patches with SC OUT or the factory Compressor are format 73, D-1246)
     const [major, minor, patch] = o.firmware ?? [1, 33, 0];
     this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26]);
     this.o.send = (d) => {

@@ -6,11 +6,11 @@
 // the FM-1 does (D-1236): an effect that stays keeps its modules and every setting, one it adds takes its settings, with
 // each effect found by its structure: the preset's own copy (Preset.fx), an effect in the patch, or one from the
 // Library (EFFECT_CATALOG). The old "+ FX" presets of the master FX bus (FXP1) are converted to FXD1 where they are read,
-// and a factory instrument's drawer presets from before DUCK gain it there (withFactoryDuck, D-1241).
+// and a factory instrument's drawer presets from before the factory Compressor gain it there (withFactoryCompressor, D-1241).
 import { bypassAssembly, chainHelpers, deviceModules, insertAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
 import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
-import { duckPresetEffect } from './factory-duck';
+import { factoryCompressorPresetEffect } from './factory-compressor';
 import { FACTORY_FX_MASKS } from './factory-fx-recipes';
 import { defWithoutDcRow } from './fx-dc';
 import { catalogEffectDef, dcEffectForms, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
@@ -166,9 +166,10 @@ export function drawerChange(scope: DrawerScope, effects: readonly KnownEffect[]
 /** Make the drawer's chain the preset's (D-1236, as the FM-1's drawer.c drw_build makes it): each of the preset's effects
  *  keeps the drawer's first effect of its structure not kept yet, whole (its modules, its id, every setting), the drawer's
  *  other effects go, the rest go in from their definitions (their modules after every other module, in chain order),
- *  each named as the preset names it (KnownEffect.name: DUCK goes in as Duck, not as its definition's Compressor), each
- *  taking its block of `settings` (the preset's, one per effect, applySettings), then they are put in the preset's
- *  order. The FM-1's rebuilt patch is the editor's module for module. The effects, in that order. */
+ *  each named as the preset names it (KnownEffect.name: a preset saved before 1.37 names the factory Compressor Duck, and
+ *  it goes in as Duck, D-1239, D-1249), each taking its block of `settings` (the preset's, one per effect,
+ *  applySettings), then they are put in the preset's order. The FM-1's rebuilt patch is the editor's module for module.
+ *  The effects, in that order. */
 export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly KnownEffect[], settings?: readonly (EffectSettings | null)[]): AssemblyInst[] {
   const free = scope.effects.map((e, i) => ({ e, s: scope.effectStructures[i], used: false }));
   const chosen: (AssemblyInst | null)[] = effects.map(want => {
@@ -305,14 +306,15 @@ export function fxp1ToFxd1(preset: Preset): Preset {
 
 let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number>; older: Set<string> } | undefined;
 /** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
- *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last (D-1241; Cassia 1's from 1.34, D-1682), each also with
- *  its Drive as 1.33 and before made it, without the dc row (#1513); each structure from before DUCK to the one with DUCK;
- *  how many effects each of those with DUCK held before it; and the structures of the drawers as an older release built
- *  them (`older`: before DUCK, or with the Drive from before the dc row), whose v1 records today's drawer refuses */
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, the factory Compressor last (D-1241; Cassia 1's from 1.34,
+ *  D-1682), each also with its Drive as 1.33 and before made it, without the dc row (#1513); each structure from before
+ *  the factory Compressor to the one with it; how many effects each of those with it held before it; and the structures
+ *  of the drawers as an older release built them (`older`: before the factory Compressor, or with the Drive from before
+ *  the dc row), whose v1 records today's drawer refuses */
 function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number>; older: Set<string> } {
   if (!factoryDrawers) {
     const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>(), older = new Set<string>();
-    const duck = duckPresetEffect().effect;
+    const comp = factoryCompressorPresetEffect().effect;
     const drive = legacyEffects(['drive'])[0], old = defWithoutDcRow(drive.def)!;
     const oldDrive: PresetEffect = { ...drive, structure: defStructureAndOrder(old).structure, def: old };
     for (const def of FACTORY) {
@@ -324,9 +326,9 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
       for (const was of forms) {
         const then = drawerPresetStructure(base, was.map(f => f.structure));
         chains.set(then, was);
-        const ducked = [...was, duck];
-        const today = drawerPresetStructure(base, ducked.map(f => f.structure));
-        chains.set(today, ducked);
+        const withComp = [...was, comp];
+        const today = drawerPresetStructure(base, withComp.map(f => f.structure));
+        chains.set(today, withComp);
         moves.set(then, today);
         before.set(today, was.length);
         older.add(then);
@@ -340,7 +342,8 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
 
 /** structure `s` is a factory instrument's FX drawer as today's factory builds it, the one its factory FXD1 presets are
  *  keyed to (factory-fx-presets.ts): not one as an older release built it (factoryDrawerChains `older`). Only such a
- *  drawer gained DUCK since (D-1241), so only its older records lack it (older-drawer.ts, the 1.34.1 translation) */
+ *  drawer gained the factory Compressor since (D-1241), so only its older records lack it (older-drawer.ts, the 1.34.1
+ *  translation) */
 export const factoryPresetDrawer = (s: string): boolean => factoryDrawerChains().before.has(s) && !factoryDrawerChains().older.has(s);
 
 /** FX drawer preset `preset` (FXD1) with its effects' copies (Preset.fx) from the factory drawer of its structure when
@@ -352,8 +355,8 @@ export function withChainCopies(preset: Preset): Preset {
 }
 
 /** how many of the effects of an FX drawer of the instrument of structure `owner` (their structures, in order) that
- *  instrument's factory drawer held before DUCK, when they are its factory drawer today: the effects after those, DUCK,
- *  the factory added since (D-1241). Null when they are not */
+ *  instrument's factory drawer held before the factory Compressor, when they are its factory drawer today: the effects
+ *  after those, the factory Compressor, the factory added since (D-1241). Null when they are not */
 export function factoryDrawerBefore(owner: string, effects: string[]): number | null {
   return factoryDrawerChains().before.get(drawerPresetStructure(owner, effects)) ?? null;
 }
@@ -381,17 +384,18 @@ export function knownEffectDef(structure: string, fx?: readonly { structure: str
   return libraryKnown().find(e => e.structure === structure) ?? null;
 }
 
-/** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,
- *  off as made (factory-duck.ts, D-1241), so it lists for the factory patch again and loading it keeps DUCK (presets are
- *  moved as D-865 moves them). Anything else comes back as it is. */
-export function withFactoryDuck(preset: Preset): Preset {
+/** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before the factory Compressor, as one of
+ *  today's: the factory Compressor added last, off as made (factory-compressor.ts, D-1241), so it lists for the factory
+ *  patch again and loading it keeps the factory Compressor (presets are moved as D-865 moves them). Anything else comes
+ *  back as it is. */
+export function withFactoryCompressor(preset: Preset): Preset {
   const to = factoryDrawerChains().moves.get(preset.structure);
   const info = to ? drawerPresetInfo(preset) : null;
   if (!to || !info) return preset;
-  const duck = duckPresetEffect();
+  const comp = factoryCompressorPresetEffect();
   const n = preset.values.length;
-  const values = [...preset.values.slice(0, n - 4), 0, ...duck.values, preset.values[n - 4], preset.values[n - 3], info.count + 1, preset.values[n - 1]];
-  return { ...preset, structure: to, values, ...(preset.fx ? { fx: [...preset.fx, duck.effect] } : {}), ...(preset.settings ? { settings: [...preset.settings, defSettings(duck.effect.def)] } : {}) };
+  const values = [...preset.values.slice(0, n - 4), 0, ...comp.values, preset.values[n - 4], preset.values[n - 3], info.count + 1, preset.values[n - 1]];
+  return { ...preset, structure: to, values, ...(preset.fx ? { fx: [...preset.fx, comp.effect] } : {}), ...(preset.settings ? { settings: [...preset.settings, defSettings(comp.effect.def)] } : {}) };
 }
 
 /** the converted drawer's effects of an old bus with these stages: what factory presets of a converted factory drawer
