@@ -12,11 +12,12 @@
  *   - with the firmware tier alone only the tier's copies count; the region installed later (the editor while the FM-1
  *     runs: factory.c rescans, main.c factory_installed runs it again) brings the region's;
  *   - an update from 1.36.x, whose firmware tier had nine patches (D-185 cut it): with 1.36.x's region (argv[1], v1.36.4's
- *     image) and then today's, and without a region and then today's, main.c factory_sync (bank_upgrade.h, then
- *     bank_new.h's plan) never changes a slot the bank held: today's region places the patches new to it in empty slots,
- *     and a patch that left the tier is never placed twice;
+ *     image, layout 6: this firmware reads layout 7 alone, D-1705, so the firmware tier alone plays until the editor
+ *     installs today's) and then today's, and without a region and then today's, main.c factory_sync (bank_upgrade.h,
+ *     then bank_new.h's plan) never changes a slot the bank held: today's region places the patches new to it in empty
+ *     slots, and a patch that left the tier is never placed twice;
  *   - the same for an update from 1.37.x, whose firmware tier had five patches (D-187: 1.38 keeps the 808 Kit, the 909
- *     Kit and Io 4), with 1.37.x's region (argv[2], v1.37.0's layout 6 image, the one the editor keeps for it);
+ *     Kit and Io 4), with 1.37.x's region (argv[2], v1.37.0's layout 6 image, the one the editor keeps for 1.37);
  *   - a power cut after every byte the run programs, and at every erase: each slot holds the old patch or the new one,
  *     every other slot is intact, and the run from there finishes with the same bank.
  *   tools/bank_upgrade_test.sh */
@@ -114,6 +115,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 #include "../src/bank_upgrade.h"
 #include "../src/bank_new.h"
 #include "released_cases.h"
+#include "../src/lz_unpack.h"                  /* (the released copies are LZ packed) */
 
 static int fails;
 static void check(const char *what, int ok)
@@ -372,12 +374,11 @@ static void update_136(const char *old)
         check("  1.36.x's region image (tools/bank_upgrade_test.sh: v1.36.4's) is there", 0);
         return;
     }
-    check("  with 1.36.x's region: its set, the patches that left the tier not in it (the editor offers today's: the sets differ)",
-          fc_region && fc_set() == SET_136 && factory_index("MONOLITH D") < 0 &&
-          factory_index("808 KIT") >= 0);
+    check("  with 1.36.x's region (layout 6): refused, the firmware tier alone plays (FACTORY SOUNDS MISSING)",
+          fc_state == FC_NEWER && !fc_region && fc_npatches() == ft.npatch && factory_index("808 KIT") >= 0);
     programmed = 0;
-    check("  main.c factory_sync does not run (the bank's set is the region's); were it to (a format change), nothing is written",
-          fc_set() == SET_136 && !sync(SET_136) && !programmed && unchanged());
+    check("  main.c factory_sync writes nothing without a region: every slot keeps its bytes",
+          !sync(SET_136) && !programmed && unchanged());
     host_fr_load();
     fc_scan();
     i = factory_index("MONOLITH D");
@@ -422,11 +423,10 @@ static void update_137(const char *old)
         check("  1.37.x's region image (web/public/firmware/factory/matryoshka-factory-v31-4a1ac0.bin) is there", 0);
         return;
     }
-    check("  with 1.37.x's region: its set, the patches that left the tier not in it (the editor offers today's: the sets differ)",
-          fc_region && fc_set() == SET_137 && factory_index("CANVAS") < 0 && factory_index("VERONA DRUM 1") < 0 &&
-          factory_index("IO 4") >= 0);
+    check("  with 1.37.x's region (layout 6): refused, the firmware tier alone plays (FACTORY SOUNDS MISSING)",
+          fc_state == FC_NEWER && !fc_region && fc_npatches() == ft.npatch && factory_index("IO 4") >= 0);
     programmed = 0;
-    check("  main.c factory_sync does not run (the bank's set is the region's); were it to (a format change), nothing is written",
+    check("  main.c factory_sync writes nothing without a region: every slot keeps its bytes",
           !sync(SET_137) && !programmed && unchanged());
     host_fr_load();
     fc_scan();

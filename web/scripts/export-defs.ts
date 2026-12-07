@@ -372,9 +372,13 @@ w(`#define DEF_COST_BYPASS ${PLAN_COSTS.rig.bypass}u`);
 w('/* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */');
 w(`static const uint16_t DEF_TCOST[N_TYPES] = {${TYPE_ORDER.map((t) => PLAN_COSTS.table.cost(t)).join(', ')}};`);
 w(`#define DEF_TCOST_BYPASS ${PLAN_COSTS.table.bypass}u`);
-w('/* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */');
-for (const [name, ports] of [['IN', 'inputs'], ['OUT', 'outputs']] as const)
-  w(`static const uint32_t PRESET_GATE_${name}[] = {${TYPE_ORDER.map((t) => DEFS[t][ports].reduce((bits, p, i) => bits + (p.kind === 'gate' ? 2 ** i : 0), 0) + 'u').join(',')}};`);
+w('/* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate; each table');
+w('   the narrowest type its largest mask fits) */');
+for (const [name, ports] of [['IN', 'inputs'], ['OUT', 'outputs']] as const) {
+  const masks = TYPE_ORDER.map((t) => DEFS[t][ports].reduce((bits, p, i) => bits + (p.kind === 'gate' ? 2 ** i : 0), 0));
+  const top = Math.max(...masks), type = top < 2 ** 8 ? 'uint8_t' : top < 2 ** 16 ? 'uint16_t' : 'uint32_t';
+  w(`static const ${type} PRESET_GATE_${name}[] = {${masks.map((m) => m + 'u').join(',')}};`);
+}
 w();
 writeFileSync(new URL('../../firmware/src/defs.h', import.meta.url), L.join('\n'));
 {

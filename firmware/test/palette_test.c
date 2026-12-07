@@ -258,8 +258,8 @@ int main(void)
     /* the CRC and the vectors */
     {
         uint32_t c = 0xFFFFu;
-        for (i = 0; i < 9; i++)
-            c = pal_crc_step(c, (uint8_t)"123456789"[i]);
+        for (i = 0; i < 9; i++)                     /* (crc16.h, a byte at a time as PAL_PUT runs it) */
+            c = crc16_from(c, (const uint8_t *)"123456789" + i, 1u);
         CHECK(c == 0x29B1u && m1_crc16((const uint8_t *)"123456789", 9) == 0x29B1u);
         CHECK(m1_crc16(V1, sizeof V1) == 0x9B74u && m1_crc16(V2, sizeof V2) == 0x3659u);
         CHECK(pal_entry_ok(V1, sizeof V1) && pal_entry_ok(V2, sizeof V2));

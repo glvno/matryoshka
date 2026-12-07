@@ -1309,7 +1309,7 @@ static void drw_commit(void)
     m1_drawer_now(pg_dev[d].bin, drw_key, drw_name);
 }
 
-/* a live preset's DRAWER section names this structure (EFFECTS DEL answers S_USED; the store keeps its definition) */
+/* a live preset's DRAWER section names this structure (the store keeps its definition: drw_fx_gc) */
 static int drw_fx_used(uint32_t structure)
 {
     static uint8_t slots[PS_SLOTS] UI_POOL;

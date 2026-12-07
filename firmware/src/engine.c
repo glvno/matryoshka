@@ -842,7 +842,7 @@ static uint32_t thru_reserved;
 static volatile uint16_t thru_kill_at[ENG_MAX_TRACKS];
 /* live recording (#135, #139): the notes being recorded (track, note, the step they landed on, velocity, samples since
  * that step began, negative before it, and their micro timing + 32 when QUANTIZE keeps it, 0 snapped: D-843) and the
- * recorded ones for the main loop (eng_steps_take: module, with that micro code in bits 8..13, and note word) */
+ * recorded ones for the main loop (eng_steps_took: module, with that micro code in bits 8..13, and note word) */
 #define ENG_RIN (key_memory ? 128u : 16u)
 typedef struct { uint8_t trk, note, at, vel; int32_t t : 26; uint32_t mc : 6; } rin_t;
 #define RIN_T_MAX (1 << 24)                      /* (t stops counting there: a note held 6 minutes) */
@@ -2742,8 +2742,8 @@ static void pat_shift(uint32_t t, uint32_t p, uint32_t d)
 
 static int aot_buffer_guard(const uint8_t *p, uint32_t len);
 static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines);   /* aot.c (#808) */
-/* eng_load's phases (#1552), timed on the device: a timestamp at its start and after each phase (modular.c ENG_LMARK,
- * DIAG page 203, tools/m1_link.py loadtime). Compiled out unless ENG_LMARK is defined. */
+/* eng_load's phases (#1552), timed in the firmware: a timestamp at its start and after each phase (modular.c ENG_LMARK,
+ * read by the emulator's m1emu cpu --loadtime). Compiled out unless ENG_LMARK is defined. */
 enum { LM_START, LM_RECORDS, LM_SECTIONS, LM_COPIES, LM_ORDER, LM_SCHED, LM_PLACE, LM_SUMS, LM_LINES, LM_TAIL, LM_AOT, LM_N };
 #ifndef ENG_LMARK
 #define ENG_LMARK(k) ((void)0)
@@ -6516,7 +6516,7 @@ uint32_t eng_keys_rows(uint8_t *map, uint8_t *row)
 }
 
 /* live recording on a track (#135, #139; engine.ts setRec): while it runs, the notes played through it land on the
- * nearest step and last the whole steps they were held (at least one); eng_steps_take hands them out. Off: the notes still
+ * nearest step and last the whole steps they were held (at least one); eng_steps_took hands them out. Off: the notes still
  * held are recorded when let go. */
 void eng_steps_rec(uint32_t module, int on)
 {
@@ -6547,11 +6547,6 @@ int eng_steps_took(uint32_t *module, uint32_t *word, int32_t *micro)
     *word = took_ring[t % ENG_TOOK][1];
     took_tail = (uint16_t)(t + 1u);
     return 1;
-}
-int eng_steps_take(uint32_t *module, uint32_t *word)
-{
-    int32_t micro;
-    return eng_steps_took(module, word, &micro);
 }
 void eng_rec_quantize(uint32_t q) { rec_quant = (uint8_t)(q < ENG_QUANT_N ? q : ENG_QUANT_FULL); }
 uint32_t eng_rec_quantize_get(void) { return rec_quant; }

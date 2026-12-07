@@ -6,8 +6,7 @@
  * name; written last, its magic last of all: the commit) and the data from offset 256.
  * Writing a record (#74) takes a free sector, erases it, programs the data and then the header, checks it, and only then
  * erases the sector of the record it replaces: a cut at any point leaves the old record or the new one (both valid: the
- * higher sequence number wins at the next scan, the other is erased). Records of the 32-slot bank before (magic "M1SL",
- * slot = id) are read as they are.
+ * higher sequence number wins at the next scan, the other is erased).
  * The pattern store (patstore.c, #901, #1202) takes the bank's last sectors, and the bank keeps its first ones: in the
  * layout of 1.26 (SL_L48) 48 slots in sectors 0..49 and the store in the last 13 (53..65, 0xD3000 .. 0xDFFFF), sectors
  * 50..52 (0xD0000 .. 0xD2FFF) the screen font's (#602, #1203: neither the bank's nor the store's; the claim moves the
@@ -29,7 +28,6 @@ typedef struct { uint8_t slots, nsec, pt_nsec; } sl_layout_t;   /* the slots, th
 static const sl_layout_t SL_L48 = { 48u, 50u, 13u };            /* 1.26 (#1202): about 49 KB of patterns */
 static const sl_layout_t SL_L60 = { 60u, 62u, 4u };             /* 1.16 .. 1.25 (#901): 16 KB of patterns */
 #define SL_MAGIC 0x3253314Du            /* "M1S2" */
-#define SL_MAGIC_V1 0x4C53314Du         /* "M1SL": the 32-slot bank (slot n at 0xA0000 + n x 4 KiB) */
 #define SL_MAGIC_SMP 0x4D53314Du        /* "M1SM": one piece of a stored sample (D-1601), ids below M1_SLOTS only */
 #define SL_PAYLOAD 256u
 #define SL_SETTINGS 64u                 /* the record id of the panel settings (main.c); never the slot count */
@@ -41,12 +39,6 @@ typedef struct {
     uint32_t rsv[2];
 } sl_hdr_t;
 _Static_assert(sizeof(sl_hdr_t) == 48u, "slot header");
-
-typedef struct {                         /* the 32-slot bank's header */
-    uint32_t magic, slot, len, crc;
-    char name[M1_NAME];
-    uint32_t rsv[3];
-} sl_hdr_v1_t;
 
 static uint8_t sl_buf[M1_PATCH_MAX] ENG_POOL __attribute__((aligned(4)));   /* (word aligned: pages_ui.c dp_body) */
 static uint8_t sl_sec[SL_SETTINGS + 1];          /* the sector of each record, SL_NONE: none */
@@ -93,24 +85,14 @@ static int sl_font_room(void)
     return 1;
 }
 
-/* the header of sector i as a record of this store (a 32-slot bank record converted), with check != 0 also its data's
- * CRC (the data go to sl_buf); 0 = a valid record */
+/* the header of sector i as a record of this store, with check != 0 also its data's CRC (the data go to sl_buf); 0 = a
+ * valid record */
 static int sl_check(uint32_t i, sl_hdr_t *h, int check)
 {
-    uint32_t a = sl_sector_addr(i), k;
+    uint32_t a = sl_sector_addr(i);
     if (st_read(a, h, sizeof *h))
         return -1;
-    if (h->magic == SL_MAGIC_V1 && i >= 2u && i - 2u < 32u) {
-        sl_hdr_v1_t o;
-        if (st_read(a, &o, sizeof o) || o.slot != i - 2u)
-            return -1;
-        h->id = o.slot;
-        h->seq = 0;
-        h->len = o.len;
-        h->crc = o.crc;
-        for (k = 0; k < M1_NAME; k++)
-            h->name[k] = o.name[k];
-    } else if (h->magic == SL_MAGIC_SMP) {
+    if (h->magic == SL_MAGIC_SMP) {
         if (h->id >= M1_SLOTS)
             return -1;
     } else if (h->magic != SL_MAGIC || h->id > SL_SETTINGS) {

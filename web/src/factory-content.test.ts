@@ -83,6 +83,14 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer(info({ version: 12, set: 0x111111 }), set({ version: 11 }))).toBeNull();
     expect(factoryOffer(info({ state: 0 }), null)).toBeNull();
   });
+  it('offers a 1.38 FM-1 that kept an older layout\'s set (1.37\'s v31, layout 6) today\'s set as an install (D-1705)', () => {
+    const fm1 = info({ state: 2, reads: 7, layout: 6, format: 73, version: 31, set: 0x4a1ac0, plays: 73 });
+    const picked = pickSet(manifest.sets, fm1)!;
+    expect(picked).toMatchObject({ file: 'matryoshka-factory.bin', layout: 7 });
+    expect(factoryOffer(fm1, picked)).toMatchObject({ action: 'Install', text: "This FM-1's factory sounds are for an older firmware: install the set for the firmware it runs." });
+    expect(factoryLine(fm1, picked).text).toBe(`A set for an older firmware on this FM-1; the newest it can play: version ${picked.version}.`);
+    expect(factoryOffer(info({ state: 2, reads: 6, layout: 7 }), set({}))!.text).toContain('for a newer firmware');
+  });
   it('says an update as the banner says it (D-1503): the FM-1\'s version, then the newest it can play', () => {
     expect(factoryOffer(info({ version: 27, set: 0xb749a2 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('Newer factory sounds (27 → 28)');
     expect(factoryOffer(info({ version: 28, set: 0x111111 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('A newer build of the factory sounds (version 28)');

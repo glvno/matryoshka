@@ -7,7 +7,7 @@
  *   - eng_samples_to exact on the internal clock at 20, 120 and 300 bpm: the marked tick falls (eng_tick_fell, and the
  *     clock out's tick) on the predicted sample;
  *   - ARMED -> STOPPED on the bar's tick sample: the 10 ms fade ends there, the rest of the half is zero, the half still
- *     rendered (its tick out), the engine stopped; then the fade-in and IDLE; the DIAG hard cut;
+ *     rendered (its tick out), the engine stopped; then the fade-in and IDLE;
  *   - a cancel before the fade, during it (back up through FADEIN from the gain reached) and once stopped;
  *   - the transport stopping while ARMED, and during the fade: NOW; NOW from a stopped transport; re-arming keeps the
  *     earlier stop; MIDI clock in: the stop within a half of the bar's tick;
@@ -233,27 +233,6 @@ int main(void)
             bad += glog[t - glog0] != 65536;
         snprintf(what, sizeof what, "fade-in: 0 -> 1 over the first half, then IDLE at full gain (%d samples off)", bad);
         check(what, !bad && pal_fade_st == PAL_FADE_IDLE && eng_run_ticks() >= b);
-    }
-
-    /* ---- the DIAG hard cut (pal_fade_off) */
-    {
-        int32_t b, bad = 0;
-        uint64_t stop, t;
-        restart(120, 2);
-        halves(50);
-        log_from_now();
-        pal_fade_off = 1;
-        b = eng_next_bar(LEAD);
-        stop = samples + eng_samples_to(b);
-        pal_fade_arm(b);
-        check("pal_fade_off: stops", until_stopped(2000));
-        for (t = glog0; t < samples; t++)
-            bad += glog[t - glog0] != (t >= stop ? 0 : 65536);
-        check("pal_fade_off: no gain, a hard cut on the bar's sample", !bad && eng_run_ticks() == b);
-        pal_fade_resume();
-        half();
-        check("pal_fade_off: no fade-in", glog[samples - HALF - glog0] == 65536 && pal_fade_st == PAL_FADE_IDLE);
-        pal_fade_off = 0;
     }
 
     /* ---- cancel */

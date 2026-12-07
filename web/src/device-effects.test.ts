@@ -18,7 +18,7 @@ import { deviceSection } from './patchbin';
 import { deviceView } from './poly';
 import { decodePresetV2 } from './preset-v2';
 import {
-  bytesToWords, CMD, EFFECT, EFFECT_CHUNK, EFFECT_FULL, EFFECTS, effectsDelFrame, effectsGetFrame, effectsListFrame, effectsPutFrames, frame, parse,
+  bytesToWords, CMD, EFFECT, EFFECT_CHUNK, EFFECT_FULL, EFFECTS, effectsListFrame, effectsPutFrames, frame, parse,
   parseEffect, parseInfo, PRESET_PUT2,
 } from './protocol';
 import { defStructureAndOrder, drawerPresetStructure } from './structure';
@@ -29,7 +29,7 @@ const name16 = (s: string): number[] => Array.from({ length: 16 }, (_, i) => s.c
 const hex = (s: string): number => parseInt(s, 16) >>> 0;
 
 describe('EFFECTS / EFFECT frames', () => {
-  it('builds LIST, PUT chunks in order, DEL and GET', () => {
+  it('builds LIST and PUT chunks in order', () => {
     expect(parse(effectsListFrame())).toEqual({ cmd: EFFECTS, payload: [0] });
     const bytes = Uint8Array.from({ length: 600 }, (_, i) => i & 0xff);
     const chunks = effectsPutFrames('89abcdef', bytes).map((f) => parse(f)!);
@@ -38,18 +38,14 @@ describe('EFFECTS / EFFECT frames', () => {
     expect(chunks.map((c) => c.payload.length - 9)).toEqual([EFFECT_CHUNK, EFFECT_CHUNK, 88]);
     expect(chunks.flatMap((c) => c.payload.slice(9))).toEqual([...bytes]);
     expect(() => effectsPutFrames('89abcdef', new Uint8Array(0))).toThrow();
-    expect(parse(effectsDelFrame('00000102', true))!.payload).toEqual([2, 2, 1, 0, 0, 1]);
-    expect(parse(effectsDelFrame('00000102', false))!.payload).toEqual([2, 2, 1, 0, 0, 0]);
-    expect(parse(effectsGetFrame('00000102', 512))!.payload).toEqual([3, 2, 1, 0, 0, 0, 2]);
   });
 
-  it('parses LIST entries, GET answers and DRAWER_NOW', () => {
+  it('parses LIST entries and DRAWER_NOW; an op 3 answer (the GET firmware 1.34 to 1.37 had) is none of them', () => {
     expect(parseEffect([0, ...u16(2), ...u16(40), ...u32(0xdeadbeef), ...u16(0), ...u16(900), 1, ...name16('Drive')]))
       .toEqual({ op: 0, k: 2, count: 40, structure: 'deadbeef', id: 0, len: 900, builtIn: true, stored: false, name: 'Drive' });
     expect(parseEffect([0, ...u16(0), ...u16(1), ...u32(0x0000a001), ...u16(77), ...u16(300), 2, ...name16('My Fuzz')]))
       .toMatchObject({ structure: '0000a001', id: 77, builtIn: false, stored: true, name: 'My Fuzz' });
-    expect(parseEffect([3, ...u32(0x0000a001), ...u16(300), ...u16(256), 9, 8, 7])).toEqual({ op: 3, structure: '0000a001', total: 300, offset: 256, bytes: [9, 8, 7] });
-    expect(parseEffect([3, ...u32(0x0000a001), 0xff, 0xff, 0, 0])).toEqual({ op: 3, structure: '0000a001', total: null, offset: 0, bytes: [] });
+    expect(parseEffect([3, ...u32(0x0000a001), ...u16(300), ...u16(256), 9, 8, 7])).toBeNull();
     expect(parseEffect([4, 3, ...u32(0x1234abcd), ...name16('Warm')])).toEqual({ op: 4, device: 3, key: '1234abcd', name: 'Warm' });
     expect(parseEffect([0, 1, 2])).toBeNull();
     expect(parseEffect([9])).toBeNull();

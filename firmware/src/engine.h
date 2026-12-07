@@ -1034,13 +1034,13 @@ void eng_steps_rec(uint32_t module, int on);
  * through the track until let go (vel 0), and a track recording live (eng_steps_rec) records it as a played note */
 void eng_steps_thru(uint32_t module, uint32_t note, uint32_t vel);
 #define ENG_STEPS_THRU 1
-int eng_steps_take(uint32_t *module, uint32_t *word);
 void eng_steps_chord(uint32_t module, uint32_t k, const uint8_t *notes, uint32_t n, uint32_t vel);
 void eng_steps_overdub(uint32_t module, uint32_t word);
 /* QUANTIZE (Dilla mode, D-843): how much a live take's notes and the panel's recorded hits snap to their step.
  * ENG_QUANT_FULL (as made) snaps them; ENG_QUANT_HALF keeps half their distance from the step and ENG_QUANT_OFF all of
- * it, as micro timing (24ths of a step, at most 23 either way; a swung step's delay taken out). eng_steps_took is
- * eng_steps_take with that micro timing (*micro ENG_MICRO_KEEP: snapped, the note keeps the timing it had);
+ * it, as micro timing (24ths of a step, at most 23 either way; a swung step's delay taken out). eng_steps_took hands out
+ * a live take's recorded notes (module, note word) with that micro timing (*micro ENG_MICRO_KEEP: snapped, the note keeps
+ * the timing it had);
  * eng_steps_overdub_at lays such a note over its track (ENG_MICRO_KEEP: as eng_steps_overdub) */
 enum { ENG_QUANT_FULL, ENG_QUANT_HALF, ENG_QUANT_OFF, ENG_QUANT_N };
 #define ENG_MICRO_KEEP 127

@@ -422,30 +422,12 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
     uint32_t i, off = page * 32u, n = sizeof diag_prev > off ? sizeof diag_prev - off : 0u;
-    if (page == 200u || page == 201u) {         /* #1196: the palette switch's fades off (200: the hard cut, for measuring)
-                                                 * or on (201), taken only in the device test mode (audio.c pal_fade.h);
-                                                 * out: the fades off now, the test mode */
-        pal_fade_off = (uint8_t)(page == 200u && test_input_recent());
-        out[0] = pal_fade_off;
-        out[1] = (uint8_t)(test_input_recent() != 0);
-        return 2;
-    }
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
     if (page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST)   /* Bluetooth MIDI (midi_ble.c ble_diag; tools/m1_link.py ble): its
                                                  * state, start / stop, counters (D-1383: a start only once the boot is up and
                                                  * not in safe mode; update mode serves no DIAG) */
         return ble_diag(page, out);
-    if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
-                                                 * each as u16 (tools/m1_link.py loadtime) */
-        for (i = 0; i + 1u < LM_N; i++) {
-            uint32_t us = (ld_t[i + 1u] - ld_t[i]) / FM1_TICKS_PER_US;
-            us = us > 65535u ? 65535u : us;
-            out[2u * i] = (uint8_t)us;
-            out[2u * i + 1u] = (uint8_t)(us >> 8);
-        }
-        return 2u * (LM_N - 1u);
-    }
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
@@ -759,18 +741,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
-#if FELUCCA_UAC_RETURN
-    if (page == 143u) {                       /* USB return: stream flags, positions, losses, fill servo, level (bits 0..7)
-                                               * and the MASTER the last mix applied (bits 8.., Q12, D-930), epoch */
-        uint32_t v[8], key=fm1__lock();
-        v[0]=(uint32_t)ur_alt | (uint32_t)ur_playing<<8;
-        v[1]=ur_w; v[2]=ur_r; v[3]=ur_underruns; v[4]=ur_overruns;
-        v[5]=(uint32_t)ur_fill_q8; v[6]=di_level | ur_master<<8; v[7]=ur_epoch;
-        fm1__unlock(key);
-        for (i=0;i<sizeof v;i++) out[i]=(uint8_t)(v[i/4]>>(8*(i%4)));
-        return sizeof v;
-    }
-#endif
     if (page == 127u) {
         uint32_t v[8];
         v[0] = cpu_pct;
@@ -1206,24 +1176,6 @@ static __attribute__((noinline)) uint32_t m1_fx_put(uint32_t structure, uint32_t
     name[16] = 0;
     rc = pt_fx_put(name, m1_up, total, &id);
     return rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH;
-}
-static uint32_t m1_fx_del(uint32_t structure, uint32_t force)
-{
-    int rc;
-    if (!pt_on)
-        return S_NONE;
-    if (!force && drw_fx_used(structure))
-        return S_USED;
-    rc = pt_fx_del(structure);
-    return rc == 0 ? S_OK : rc == -4 ? S_MISSING : S_FLASH;
-}
-static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)
-{
-    int32_t n = fc_effect(structure, drw_rec, DRW_REC_MAX);
-    if (n < 0 && (n = pt_fx_get(structure, drw_rec, DRW_REC_MAX)) < 0)
-        return 0;
-    *len = (uint32_t)n;
-    return drw_rec;
 }
 
 static void preset_step(int32_t d)                  /* the PRESET knob: the next / previous occupied slot */

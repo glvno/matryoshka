@@ -6340,26 +6340,42 @@ async function main() {
       if (DEVICE) return skip('factory offer: the banner offers the newer set', 'it writes the factory region twice: the emulator only');
       const F = async () => (await T()).factory;
       const done = (re) => until(async () => { const f = await F(); return !f.busy && re.test(f.banner ?? '') ? f : null; }, 120000);
-      // the emulated FM-1 gets 1.32's set (v27, b749a2), as the owner's FM-1 had it when he installed 1.33.0
-      const has = await page.evaluate(() => window.__m1test.installFactoryFile('factory/matryoshka-factory-v27-b749a2.bin'));
-      const old = has && (await done(/installed \(version 27\)/));
-      await check('factory offer: the set v27 installs on the FM-1', !!old, JSON.stringify(await F()));
+      // the emulated FM-1 gets an older set. 1.38 reads layout 7 alone (D-1705), so the scenario's fixture is today's image
+      // with the version before and v31's set written into its header (its CRC fixed), served beside the site's sets
+      const sets = JSON.parse(readFileSync(join(ROOT, 'web/public/firmware/factory-sets.json'), 'utf8'));
+      const today = sets.sets[0];
+      const OLD = today.version - 1, NEW = today.version, FIX = 'factory/fixture-older-set.bin';
+      const img = new Uint8Array(readFileSync(join(ROOT, 'web/public/firmware', today.file)));
+      const h = new DataView(img.buffer, img.byteOffset, img.byteLength);
+      h.setUint16(6, OLD, true);
+      h.setUint32(8, 0x4a1ac0, true);
+      let c = 0xffff;   // (CRC-16/CCITT-FALSE of header bytes 4..61, factory-region.ts readHeader)
+      for (const b of img.subarray(4, 62)) { c ^= b << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; }
+      h.setUint16(62, c, true);
+      await page.route('**/firmware/factory-sets.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...sets, sets: [...sets.sets, { ...today, file: FIX, version: OLD, set: '4a1ac0' }] }) }));
+      await page.route(`**/firmware/${FIX}*`, (r) => r.fulfill({ contentType: 'application/octet-stream', body: Buffer.from(img) }));
+      const has = await page.evaluate((f) => window.__m1test.installFactoryFile(f), FIX);
+      const old = has && (await done(new RegExp(`installed \\(version ${OLD}\\)`)));
+      await page.unroute('**/firmware/factory-sets.json*');
+      await page.unroute(`**/firmware/${FIX}*`);
+      await check(`factory offer: the set v${OLD} installs on the FM-1`, !!old, JSON.stringify(await F()));
       if (!old) return;
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
       await page.evaluate(() => document.getElementById('dev-btn').click());   // (FM-1 & MIDI's Reconnect)
-      const offered = await until(async () => { const f = await F(); return f.banner === 'Newer factory sounds (27 → 28)' ? f : null; }, 8000);
-      await check('factory offer: on connect the banner says "Newer factory sounds (27 → 28)"', !!offered, JSON.stringify(await F()));
+      const banner = `Newer factory sounds (${OLD} → ${NEW})`;
+      const offered = await until(async () => { const f = await F(); return f.banner === banner ? f : null; }, 8000);
+      await check(`factory offer: on connect the banner says "${banner}"`, !!offered, JSON.stringify(await F()));
       // what used to take the toast's place: Connect FM-1's toast of the status line, Sync, following the panel, another toast
       await page.evaluate(async () => (await import('/src/toast.ts')).showAction('3 presets saved here are not on the FM-1', 'Send', () => {}, 20000));
       await page.waitForTimeout(3000);
       const kept = await F();
-      await check('factory offer: no toast or status line replaces the banner', kept.banner === 'Newer factory sounds (27 → 28)'
+      await check('factory offer: no toast or status line replaces the banner', kept.banner === banner
         && (await page.evaluate(() => [...document.querySelectorAll('.pinned-banner button')].filter((b) => !b.hidden).map((b) => b.textContent).join(','))) === 'Update,Not now', JSON.stringify(kept));
-      await check('factory offer: FM-1 & MIDI\'s Factory sounds line says 27 against 28, with Update', kept.line === 'Version 27 on this FM-1; the newest it can play: version 28.' && kept.action === 'Update', JSON.stringify(kept));
+      await check(`factory offer: FM-1 & MIDI's Factory sounds line says ${OLD} against ${NEW}, with Update`, kept.line === `Version ${OLD} on this FM-1; the newest it can play: version ${NEW}.` && kept.action === 'Update', JSON.stringify(kept));
       await shot('factory-offer');
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (Update)
-      const now = await done(/installed \(version 28\)/);
-      await check('factory offer: Update installs v28 and the line says it is the newest', now?.line === 'Version 28 on this FM-1, the newest it can play.' && now.action === 'Install again', JSON.stringify(await F()));
+      const now = await done(new RegExp(`installed \\(version ${NEW}\\)`));
+      await check(`factory offer: Update installs v${NEW} and the line says it is the newest`, now?.line === `Version ${NEW} on this FM-1, the newest it can play.` && now.action === 'Install again', JSON.stringify(await F()));
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
       await check('factory offer: Close takes the banner down', (await F()).banner === null);
     },
