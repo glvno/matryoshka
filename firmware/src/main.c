@@ -455,6 +455,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 #endif
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
+#if !M1_BLE
     if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
                                                  * each as u16 (tools/m1_link.py loadtime) */
         for (i = 0; i + 1u < LM_N; i++) {
@@ -465,6 +466,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         }
         return 2u * (LM_N - 1u);
     }
+#endif
 #if M1_BLE
     if (page >= 210u && page <= 229u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag); its start only once
                                                  * the boot is up and not in safe mode (D-1383; update mode serves no DIAG) */
@@ -734,6 +736,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#if !M1_BLE
     if (page == 177u) {                         /* #803: TIMER5's parts */
         uint32_t v[8];
         fm1_irq_off();
@@ -751,7 +754,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
-#if !M1_BLE
     if (page >= 144u && page <= 176u) {         /* #802: each module's time a half (modular.c mt_sum) */
         uint32_t v[8], k;
         if (page == 144u) {
@@ -775,7 +777,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
-#endif
     if (page >= 132u && page <= 139u) {         /* #802, #803: the block's time (blk_time.h) */
         uint32_t v[8], k;
         const bt_acc_t *w = &bt_last;
@@ -815,6 +816,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#endif
 #if FELUCCA_UAC_RETURN
     if (page == 143u) {                       /* USB return: stream flags, positions, losses, fill servo, level (bits 0..7)
                                                * and the MASTER the last mix applied (bits 8.., Q12, D-930), epoch */
