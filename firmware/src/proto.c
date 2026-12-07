@@ -1921,7 +1921,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         break;
     }
     case C_FACT_INFO: {                                      /* #915: -> FACT_INFO (factory.c m1_fact_info) */
-        uint8_t p[32];                                      /* (factory.c FC_INFO_LEN: 26) */
+        uint8_t p[32];                                      /* (factory.c FC_INFO_LEN: 32) */
         m1_reply(R_FACT_INFO, p, m1_fact_info(p));
         break;
     }

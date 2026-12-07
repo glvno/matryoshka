@@ -7,8 +7,9 @@
 import { crc16, FACT, FACT_HEADER, factBeginFrame, factCommitFrame, factInfoFrame, factSumFrame, factWriteFrame, parse, parseFactoryInfo, STATUS_TEXT, type FactoryInfo, type Parsed } from './protocol';
 
 /** one installable set (factory-sets.json, written by export-defs from each image's header; `help`: the signatures of its
- *  HELP sections, the controls sheet's and the GUIDE's words a firmware from 1.36 reads, D-1466) */
-export interface FactorySet { file: string; version: number; set: string; layout: number; format: number; bytes: number; help?: string[] }
+ *  HELP sections, the controls sheet's and the GUIDE's words a firmware from 1.36 reads, D-1466; `radio`: the format of
+ *  its radio section, the Bluetooth radio's start-up program a firmware from 1.38 reads, D-1374) */
+export interface FactorySet { file: string; version: number; set: string; layout: number; format: number; bytes: number; help?: string[]; radio?: number }
 
 /** a frame sent and the first answer `match` takes, sent again up to `tries` times when none comes within `timeout` ms */
 export type Ask = (frame: Uint8Array, match: (p: Parsed | null) => boolean, timeout: number, tries: number) => Promise<Parsed>;
@@ -40,9 +41,16 @@ export function helpMissing(info: FactoryInfo, set: FactorySet | null): boolean 
   return info.helpSig !== undefined && !info.helpOk && !!set?.help?.includes(info.helpSig.toString(16).padStart(8, '0'));
 }
 
+/** the FM-1 (1.38 on) has no radio section of the format its firmware reads, so its Bluetooth stays off, and `set` has one
+ *  (D-1374) */
+export function radioMissing(info: FactoryInfo, set: FactorySet | null): boolean {
+  return info.radioReads !== undefined && !info.radioOk && set?.radio === info.radioReads;
+}
+
 /** what the editor offers on connect (null: nothing): an install when the FM-1 has no valid factory content (or one
  *  for a newer firmware, or a cut-off install), an update when this site's set is newer or another build of the same, or
- *  when it holds the help text the FM-1's firmware reads and the FM-1's content does not (D-1466) */
+ *  when it holds the help text (D-1466) or the radio program (D-1374) the FM-1's firmware reads and the FM-1's content
+ *  does not */
 export function factoryOffer(info: FactoryInfo, set: FactorySet | null): FactoryOffer | null {
   if (!set) return null;
   const install = (text: string): FactoryOffer => ({ text, action: 'Install', set });
@@ -54,6 +62,8 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
     return { text: set.version > info.version ? `Newer factory sounds (${info.version} → ${set.version})` : `A newer build of the factory sounds (version ${set.version})`, action: 'Update', set };
   if (helpMissing(info, set))
     return { text: "This FM-1's controls sheet and GUIDE need the help text of the factory sounds: install them again.", action: 'Update', set };
+  if (radioMissing(info, set))
+    return { text: "This FM-1's Bluetooth needs the radio program of the factory sounds: install them again.", action: 'Update', set };
   return null;
 }
 
@@ -65,7 +75,12 @@ export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: 
     : info.state === 0 ? 'None on this FM-1' : info.state === 2 ? 'A set for a newer firmware on this FM-1' : 'A damaged set on this FM-1';
   if (!set) return { text: `${held}. This copy of the editor has no factory sounds for its firmware.`, action: null };
   const offer = factoryOffer(info, set);
-  if (offer) return { text: helpMissing(info, set) && parseInt(set.set, 16) === info.set ? `${held}, without the help text its firmware reads.` : `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
+  if (offer) {
+    const same = parseInt(set.set, 16) === info.set;
+    return { text: same && helpMissing(info, set) ? `${held}, without the help text its firmware reads.`
+      : same && radioMissing(info, set) ? `${held}, without the Bluetooth radio program its firmware reads.`
+      : `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
+  }
   if (parseInt(set.set, 16) === info.set) return { text: `${held}, the newest it can play.`, action: 'Install again' };
   return { text: `${held}, newer than this copy of the editor's (version ${set.version}).`, action: null };
 }

@@ -25,7 +25,9 @@
 // they are read only with a region (firmware/src/main.c factory_sync). Layout 7 (1.38, D-1705) is layout 6 whose presets
 // are kept as each family's value tables and choices with their names shared (presetSection) and whose built-in effects
 // are coded with factory-coder.ts instead of LZ; 1.36 and 1.37 read layouts up to 6, refuse a layout 7 region as newer and
-// keep v1.37.0's v31 image.
+// keep v1.37.0's v31 image. A layout 7 image may also carry the radio section (radio-section.ts: the Bluetooth radio's
+// start-up program, 1.38, D-1374), 4-aligned, between those zero bytes and the HELP sections; outside the set's
+// fingerprint, as the HELP sections and the logo are.
 import { sectionCuts } from '../src/bin-parse';
 import { mcCheckInPlace, mcPack } from './factory-coder';
 
@@ -74,6 +76,8 @@ export interface RegionInput {
   logo?: Uint8Array;
   /** HELP sections (help-section.ts helpSection, each with its trailer), before the logo, the newest last */
   help?: Uint8Array[];
+  /** the radio section (radio-section.ts radioSection, with its trailer), 4-aligned before the HELP sections (D-1374) */
+  radio?: Uint8Array;
   /** the built-in factory effects (layout 5, #1546): their EFD1 records (src/effect-def.ts), each packed, in the section
    *  of the migrations before (header bytes 30..31 count them, 52..55 its offset) */
   effects?: Uint8Array[];
@@ -408,6 +412,10 @@ function layout(input: RegionInput, pad: number): Uint8Array {
     w.set16(fx + 12 * i + 10, r.length);
   });
   w.raw(new Array(PNAME).fill(0));          // (so a name read whole, 16 bytes, never runs past the image)
+  if (input.radio) {                        // (4-aligned: the firmware reads its words in place, factory.c fc_radio)
+    w.raw(new Array((4 - (w.at & 3)) & 3).fill(0));
+    w.raw(input.radio);
+  }
   for (const s of input.help ?? []) w.raw(s);
   const logo = input.logo ?? new Uint8Array(0);
   if (logo.length > 0xffff) throw new Error(`the boot logo takes ${logo.length} bytes, its length 16 bits`);

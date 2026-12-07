@@ -367,6 +367,8 @@ def factory_info(link):
         i.update({"plays": p[21], "tier_version": u16(22), "tier_patches": p[24], "merged": p[25]})
     if len(p) >= 31:                    # (1.36, D-1466: the HELP section the firmware reads, and whether the region has it)
         i.update({"help_sig": u32(26), "help_ok": bool(p[30] & 1)})
+    if len(p) >= 32:                    # (1.38, D-1374: the radio section's format the firmware reads, and whether the region has it)
+        i.update({"radio_reads": p[31], "radio_ok": bool(p[30] & 2)})
     return i
 
 
@@ -376,6 +378,8 @@ def factory_info_text(i):
             if "merged" in i else "")
     if "help_sig" in i:
         tier += f"; help text {i['help_sig']:08x}: {'in the region' if i['help_ok'] else 'missing'}"
+    if "radio_reads" in i:
+        tier += f"; Bluetooth radio program (format {i['radio_reads']}): {'in the region' if i['radio_ok'] else 'missing'}"
     if not i["layout"]:
         return f"factory region: {s}{tier}"
     return (f"factory region: {s}; layout {i['layout']} (the firmware reads {i['reads']}), format {i['format']}, "

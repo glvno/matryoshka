@@ -457,11 +457,11 @@ static void help_region_suite(void)
         }
         check("  many strings at once: each as read alone, empty past the last", bad == 0u);
     }
-    check("FACT_INFO bytes 26..30: the HELP section this firmware reads, found", m1_fact_info(info) == 31u
-          && fc_u32(info + 26) == FC_HELP_SIG && info[30] == 1u);
+    check("FACT_INFO bytes 26..30: the HELP section this firmware reads, found", m1_fact_info(info) == 32u
+          && fc_u32(info + 26) == FC_HELP_SIG && (info[30] & 1u));
     host_fr_blank();
     fc_scan();
-    check("no factory region: no help, FACT_INFO says so", !fc_help() && m1_fact_info(info) == 31u && info[30] == 0u);
+    check("no factory region: no help, FACT_INFO says so", !fc_help() && m1_fact_info(info) == 32u && info[30] == 0u);
     help_none("no factory region");
     host_fr_blank();
     v30 = fopen("web/public/firmware/factory/matryoshka-factory-v30-c8ed42.bin", "rb");

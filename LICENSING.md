@@ -32,6 +32,10 @@ Source: <https://github.com/keremimo/melodee> (Kerem Kilic, Ellic Studio, a Felu
 
 - `firmware/src/usb.c`: the playback endpoint setup and receive-buffer release follow `firmware/src/usb_audio.c` at full commit `165d177a425944f3d30b0b669255a6ed0050c3a5`. The feedback endpoint layout follows `usb_audio_desc.h`. Matryoshka keeps its capture endpoint and uses its own smaller playback ring and interrupt hand-off. The copied hardware sequence keeps Kerem Kilic’s notice.
 
+## Bluetooth radio start-up values (Apache-2.0)
+
+`firmware/hal/ble_rf_tables_v15.h` is w0ts/optimist's file of the same name, unchanged, from <https://github.com/w0ts/optimist> at commit `ef0504aa` ([D-1372](docs/ledger/link-and-midi.md#D-1372)). It holds the radio's start-up program, which Optimist's `tools/ble_rf_capture.py` recorded from M-VAVE's stock firmware V15 (below) running in an emulator: the register writes of JieLi's radio start-up, which JieLi publishes under Apache-2.0 in its AC79 SDK. Its header keeps the Apache-2.0 notice, both copyright lines and Optimist's statement of what it changed (Apache-2.0 section 4(b)). The firmware does not compile it: `web/scripts/radio-section.ts` puts its tables into the factory region image as the radio section ([D-1374](docs/ledger/link-and-midi.md#D-1374), [D-1388](docs/ledger/link-and-midi.md#D-1388)). The licence text is `LICENSES/Apache-2.0.txt`.
+
 ## FM-1 Big Screen's screen mirror (MIT)
 
 Source: <https://github.com/pfkellogg/fm1_open/tree/screen-out/screen_mirror> (Patrick F. Kellogg) at commit `ba7f7c5`. MIT (`LICENSES/MIT-screen-mirror.txt`).

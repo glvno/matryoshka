@@ -56,6 +56,8 @@
  *     no firmware reads): the image's last N bytes, after the body's 16 zero bytes (tools/gen_splash.py, splash.c);
  *   the HELP sections (1.36, D-1466: the controls sheet's and the GUIDE's words), between those zero bytes and the logo,
  *     each ending with a trailer: u16 its length, 'H', '1' (fc_help below; web/scripts/help-section.ts);
+ *   the radio section (layout 7, 1.38, D-1374: the Bluetooth radio's start-up program), 4-aligned, before the HELP
+ *     sections, ending with a trailer: u16 its length, 'R', '1' (fc_radio below; web/scripts/radio-section.ts);
  * This firmware reads layouts FC_LAYOUT_MIN..FC_LAYOUT. Layout 4 is for firmware whose kit cards hold their DRUMS track
  * (#1202 K2, D-1062: the kits' presets and preset patterns are made for those cards) and that has no demo sets (#1202
  * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. Layout 5 (1.34, D-1682) is layout 4 whose
@@ -493,6 +495,47 @@ static uint32_t fc_help(void)
     return 0;
 }
 
+/* ---- the radio section (1.38, D-1374; web/scripts/radio-section.ts writes it): the Bluetooth radio's start-up program
+ * (D-1372), which the radio's start reads in place through the flash's read window. 4-aligned, before the HELP sections:
+ * found by walking back from the logo through their trailers to its own (u16 the section's length, 'R', '1'). A section:
+ * 16 bytes (u8 the program's format, u8 version, u16 the program's bytes, u16 addresses, u16 AGC words, u16 trim field
+ * bytes, u16 spare, u32 the CRC-32 of the rest), u32 per address, u32 per AGC word, the trim fields, the program. Its
+ * offset in the region, 0 none (no valid region, none in it, another format, a wrong length or CRC: Bluetooth asks for
+ * the factory content). Each call checks the CRC-32 over the flash (st_read), about 6.7 KB */
+#define FC_RADIO_FORMAT 3u              /* the program's format this firmware's runner reads (hal/fm1_ble_rf.h) */
+#define FC_RADIO_V 1u
+#define FC_RADIO_HEAD 16u
+static uint32_t fc_radio(void)
+{
+    uint8_t b[64];
+    uint32_t end, n, k, at, c = 0xFFFFFFFFu;
+    fc_ready();
+    if (!fc_region)
+        return 0;
+    if (!fc_logo(&end))
+        end = FC_HDR + fr.len;
+    for (k = 0; k < 8u; k++) {
+        if (end < FC_HDR + 4u || fc_rd(1, end - 4u, b, 4u) || (n = fc_u16(b)) > end - 4u - FC_HDR || b[3] != '1')
+            return 0;
+        end -= 4u + n;
+        if (b[2] == 'R')
+            break;
+        if (b[2] != 'H')
+            return 0;
+    }
+    if (k == 8u || (end & 3u) || n < FC_RADIO_HEAD || fc_rd(1, end, b, FC_RADIO_HEAD) || b[0] != FC_RADIO_FORMAT ||
+        b[1] != FC_RADIO_V || FC_RADIO_HEAD + 4u * (fc_u16(b + 4) + fc_u16(b + 6)) + fc_u16(b + 8) + fc_u16(b + 2) != n)
+        return 0;
+    k = fc_u32(b + 12);
+    for (at = FC_RADIO_HEAD; at < n; at += sizeof b) {
+        uint32_t m = n - at < sizeof b ? n - at : sizeof b;
+        if (fc_rd(1, end + at, b, m))
+            return 0;
+        c = fc_crc32(c, b, m);
+    }
+    return ~c == k ? end : 0u;
+}
+
 /* the GUIDE's strings in the section at `at` (fc_help; they follow the sheet's): 0 none */
 static uint32_t fc_help_guide(uint32_t at)
 {
@@ -904,9 +947,10 @@ static int fc_pattern(uint32_t i, fc_pattern_t *p)
  * layout, format, version, set, body length and patches, flags (bit 0 writing, bit 1 the tier alone plays), the region's
  * size, the newest patch format this firmware plays, the tier's version and patches, the merged patches, the signature of
  * the HELP section this firmware reads and whether the region has it (1.36, D-1466: bytes 26..30; an editor before them
- * reads 26). Not inlined: inside proto.c's m1_handle its header copy sat past sp + 2 KB, where fm1-emu decodes no
- * halfword or word load */
-#define FC_INFO_LEN 31u
+ * reads 26); 1.38 (D-1374): byte 30 bit 1 the region holds a valid radio section of the format this firmware reads (byte
+ * 31; a firmware before it sends 31 bytes). Not inlined: inside proto.c's m1_handle its header copy sat past sp + 2 KB,
+ * where fm1-emu decodes no halfword or word load */
+#define FC_INFO_LEN 32u
 static __attribute__((noinline)) uint32_t m1_fact_info(uint8_t *out)
 {
     uint8_t b[FC_HDR];
@@ -939,7 +983,8 @@ static __attribute__((noinline)) uint32_t m1_fact_info(uint8_t *out)
     out[25] = fc_np;
     for (k = 0; k < 4u; k++)
         out[26u + k] = (uint8_t)(FC_HELP_SIG >> (8u * k));
-    out[30] = fc_help() != 0u;
+    out[30] = (uint8_t)((fc_help() != 0u) | (fc_radio() != 0u) << 1);
+    out[31] = FC_RADIO_FORMAT;
     return FC_INFO_LEN;
 }
 

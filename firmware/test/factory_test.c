@@ -78,6 +78,7 @@ static int st_erase_cut(uint32_t off)
 #define KEPT_V31 "web/public/firmware/factory/matryoshka-factory-v31-4a1ac0.bin"
 #define EFFECT_CAP 2048u                /* the buffer fc_effect decodes a built-in effect into (drawer.c DRW_REC_MAX) */
 #include "../src/presets.h"
+#include "../hal/ble_rf_tables_v15.h"   /* the radio section's source (D-1374: export-defs puts it in the region) */
 
 /* the layout 5 image kept for 1.34 and 1.35 (D-1020, D-1703): v1.35.0's, today's factory set packed with LZ */
 #define KEPT_V30 "web/public/firmware/factory/matryoshka-factory-v30-c8ed42.bin"
@@ -463,11 +464,33 @@ int main(void)
     check("  the bytes are the image's", !memcmp(host_fr_flash, img, len));
     check("FACT_COMMIT again without FACT_BEGIN: refused, the content stays", m1_fact_commit(img) == S_RANGE && fc_region);
     check("FACT_INFO: valid, layout 1, the set, the length, the region's patches, not writing, the region's size, the "
-          "format this firmware plays, the tier's version and patches, the patches in all",
-          m1_fact_info(info) == 31u && info[0] == FC_OK && info[1] == FC_LAYOUT && info[2] == FC_LAYOUT &&
+          "format this firmware plays, the tier's version and patches, the patches in all; the help and the radio section "
+          "(byte 30), the radio format this firmware reads (byte 31)",
+          m1_fact_info(info) == 32u && info[0] == FC_OK && info[1] == FC_LAYOUT && info[2] == FC_LAYOUT &&
           fc_u32(info + 6) == FACTORY_SET_ID && fc_u32(info + 10) == len - FC_HDR && fc_u16(info + 14) == fr.npatch &&
           info[16] == 0 && fc_u32(info + 17) == FC_SIZE && info[21] == ENG_PATCH_VERSION && fc_u16(info + 22) == ft.version &&
-          info[24] == ft.npatch && info[25] == N_PRESETS);
+          info[24] == ft.npatch && info[25] == N_PRESETS && info[30] == 3u && info[31] == FC_RADIO_FORMAT);
+    {
+        /* the radio section (D-1374): found 4-aligned, the format the runner reads, the bytes of hal/ble_rf_tables_v15.h
+         * (u32 words little endian); a changed program byte fails its CRC-32, and FACT_INFO says so */
+        uint32_t at = fc_radio(), k;
+        const uint8_t *p = host_fr_flash + at, *w;
+        int same = at && !(at & 3u) && p[0] == BLE_RF_TABLES_FORMAT && fc_u16(p + 2) == sizeof ble_rf_prog &&
+                   fc_u16(p + 4) == sizeof ble_rf_addr / 4u && fc_u16(p + 6) == sizeof ble_rf_agc / 4u &&
+                   fc_u16(p + 8) == sizeof ble_rf_fields;
+        w = p + FC_RADIO_HEAD;
+        for (k = 0; same && k < sizeof ble_rf_addr / 4u; k++, w += 4)
+            same = fc_u32(w) == ble_rf_addr[k];
+        for (k = 0; same && k < sizeof ble_rf_agc / 4u; k++, w += 4)
+            same = fc_u32(w) == ble_rf_agc[k];
+        same = same && !memcmp(w, ble_rf_fields, sizeof ble_rf_fields) &&
+               !memcmp(w + sizeof ble_rf_fields, ble_rf_prog, sizeof ble_rf_prog);
+        check("the radio section: 4-aligned before the HELP sections, the start-up program of hal/ble_rf_tables_v15.h", same);
+        host_fr_flash[at + 1000u] ^= 0x40u;
+        check("  a changed program byte: its CRC-32 fails, no radio section, FACT_INFO byte 30 bit 1 clear, the help stays",
+              !fc_radio() && m1_fact_info(info) == 32u && info[30] == 1u);
+        host_fr_flash[at + 1000u] ^= 0x40u;
+    }
     {
         uint8_t got[128];
         check("FACT_READ: the bytes; nothing past the region", !m1_fact_read(1000, got, 128) && !memcmp(got, img + 1000, 128) &&
