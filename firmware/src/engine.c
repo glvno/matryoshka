@@ -1380,25 +1380,28 @@ static int32_t *par_take(uint32_t n)        /* n zeroed values, 0 if they do not
 }
 
 static const esig_t zero_buf[ENG_BLOCK];
-static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnected output (lane 1's, dummy_out1: #271) */
-#define IS_DUMMY(p) ((p) == dummy_out || (p) == dummy_out1)
-
 
 /* ------------------------------------------------------------------ patch loading */
 
 /* #1552: the patch's cables into each module and out of it, in cable order: those into module m are cab_in[k] for k from
  * cab_in0[m] up to cab_in0[m + 1], those out of it the same in cab_out and cab_out0 (eng_load, once its cables are read).
  * The load's walks over the cables go through these instead of every cable for every module, copy and port (on the FM-1
- * that took most of a load). Only eng_load's walks read them (sched_build and bufs_place included): the index is on its
- * stack beside load_scratch_t, the pool keeping its headroom; cab_ix points at it while a load runs */
+ * that took most of a load). Only eng_load's walks read them (sched_build and bufs_place included) */
 typedef struct {
     uint8_t in[ENG_MAX_CABLES], out[ENG_MAX_CABLES], in0[ENG_MAX_MODULES + 1u], out0[ENG_MAX_MODULES + 1u];
 } cab_ix_t;
-static cab_ix_t *cab_ix ENG_POOL;
-#define cab_in (cab_ix->in)
-#define cab_out (cab_ix->out)
-#define cab_in0 (cab_ix->in0)
-#define cab_out0 (cab_ix->out0)
+/* every unconnected output (lane 1's, dummy_out1: #271), a block's scratch nobody reads past the block it was written in
+ * (osc_pm, fx_lr). A load renders no block (the audio interrupt renders silence: eng_run 0, E.loaded 0), so the cable
+ * index takes their room while it runs, off the main loop's stack (#1745) */
+static union { esig_t out[2][ENG_BLOCK]; cab_ix_t ix; } dummy_room;
+typedef char cab_ix_fits[sizeof(cab_ix_t) <= sizeof dummy_room.out ? 1 : -1];
+#define dummy_out (dummy_room.out[0])
+#define dummy_out1 (dummy_room.out[1])
+#define IS_DUMMY(p) ((p) == dummy_out || (p) == dummy_out1)
+#define cab_in (dummy_room.ix.in)
+#define cab_out (dummy_room.ix.out)
+#define cab_in0 (dummy_room.ix.in0)
+#define cab_out0 (dummy_room.ix.out0)
 typedef char cab_index_fits[ENG_MAX_CABLES <= 255u && ENG_MAX_MODULES + 1u <= 255u ? 1 : -1];   /* (a byte each) */
 static void cab_index(void)
 {
@@ -3203,13 +3206,11 @@ int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
     load_scratch_t s;                            /* (on the main loop's stack: not the RAM region's, which the interrupts need) */
-    cab_ix_t cx;                                 /* the cable index (cab_index), for this load's walks only */
     uint8_t *const member = s.rd.member, *const held = s.rd.held, *const st = s.rd.st;   /* held: the parameters each record
                                                   * holds (member and held until the morph set, st until the order) */
     uint32_t *const line_sz = s.ln.sz, *const line_off = s.ln.off;   /* the lines: their bytes and places (after sched_build) */
     uint8_t *const line_reg = s.ln.reg;
     ENG_LMARK(LM_START);
-    cab_ix = &cx;
     E.loaded = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
