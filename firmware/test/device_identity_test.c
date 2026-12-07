@@ -180,6 +180,15 @@ static void settings_ext_test(void)
         assert(cfg.limiter == 2);
         cfg.quantize = 0;
     }
+    {   /* D-1389: BLUETOOTH, after LIMITER: ON kept across a power cycle; an extension from before it reads OFF */
+        uint8_t old[SET_EXT_LEN];
+        cfg.bluetooth = 1; settings_ext_pack(old);
+        assert(old[7 + MEQ_BYTES + PAD_BYTES] == 1);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.bluetooth = 0; sl_scan(); settings_ext_load();
+        assert(cfg.bluetooth == 1 && cfg.limiter == 2);
+        cfg.bluetooth = 0;
+    }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};
         uint32_t crc;

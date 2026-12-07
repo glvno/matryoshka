@@ -233,6 +233,9 @@ void fm1_timer5_irq(uint32_t *f)                /* f: the saved r0..r3, reti, re
         clk_out_poll(t0);                       /* MIDI clock out: the ticks due now to the USB ring (clock_out.h) */
         usb_poll();                             /* 2 kHz: all USB SIE traffic lives here */
         uart_midi_poll();                       /* the TRS jack's DMA ring (128 bytes = 41 ms) */
+        if (ble_armed)
+            ble_midi_poll();                    /* Bluetooth MIDI in to the ring (midi_ble.c; nothing before it is armed:
+                                                 * D-1383) */
         t5p_un++;
         t5p_usb += fm1_ticks() - t1;
     }
@@ -444,6 +447,10 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
+    if (page >= BLE_DIAG_FIRST && page <= BLE_DIAG_LAST)   /* Bluetooth MIDI (midi_ble.c ble_diag; tools/m1_link.py ble): its
+                                                 * state, start / stop, counters (D-1383: a start only once the boot is up and
+                                                 * not in safe mode; update mode serves no DIAG) */
+        return ble_diag(page, out);
     if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
                                                  * each as u16 (tools/m1_link.py loadtime) */
         for (i = 0; i + 1u < LM_N; i++) {
@@ -2166,6 +2173,7 @@ static void update_only(const char *why)
     booting = 0;
     bootguard.pending = 0;                      /* this boot did not fail: a watchdog reset from here starts normally */
     mir_stop();                                 /* (Big Screen sends nothing here) */
+    ble_halt();                                 /* nothing Bluetooth in update mode (D-1383): off until the next boot */
     midi_in_quiet();                            /* nothing drains MIDI in here: it must not hold the SysEx back (#177) */
 #if FELUCCA_UAC
     usb_uac_switch(0);                          /* MIDI only (from the menu: off the bus, back within a second via usb_retry) */
@@ -2210,6 +2218,7 @@ static void host_poll(void)
         midi_in_quiet();                            /* the session does not drain MIDI in: TRS / USB events must not */
         if (flash_ok) {                             /* fill the ring and hold the SysEx back (usb.c ep1_take, #177) */
             mir_stop();                             /* (Big Screen sends nothing during it; the loop starts it again) */
+            ble_halt();                             /* the session decodes into ota_dec, Bluetooth's link layer (D-1375) */
             ota_session();                          /* returns only if nothing was committed */
         }
         midi_in_resume();
@@ -2296,6 +2305,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
             fm1_input_key_pop();
     }
     booting = 0;
+    ble_allowed = (uint8_t)!boot_safe;                  /* Bluetooth may start from here, never in safe mode (D-1383) */
     lcd_fill(0, 0, 240, 240, C_BG);
     batt_drawn = BATT_NONE;                             /* (the footer's battery too) */
     if (cfg.quick && !boot_safe)                        /* the quick start over the first page (D-247; not in safe mode) */
@@ -2344,6 +2354,8 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         c1_poll();
         host_poll();
         live_poll();                                    /* FM-1 Live (#1716): Big Screen's rows and name out */
+        ble_poll();                                     /* Bluetooth saved ON: the radio's start at the first quiet moment
+                                                         * (D-1386) */
         po_tick(fm1_ms, fm1_in.buttons, fm1_in.notes, octave, (uint32_t)(53 + 12 * octave), (int32_t)(master_pot.held >> 3));
         tempo_poll();
         if (fc_sync_due)                                /* a factory region came in over the link (#915) */
