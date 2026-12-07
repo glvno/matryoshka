@@ -166,7 +166,7 @@ FM1_INLINE uint32_t fm1_ble_rng32(void) { return FM1_RNG_LO ^ (FM1_RNG_HI * 0x9E
 /* ---- radio bring-up (HW §5.1 - §5.4, §16). Unverified on hardware in every step. */
 
 /* HW §2.4: 81 entries x 3 words, one per 1 MHz channel; stock V15's form {i | i << 8, 0, 0} [M:d], meaning [I] */
-static uint32_t fm1_ble_pll_tbl[81 * 3] __attribute__((aligned(4)));
+static uint32_t fm1_ble_pll_tbl[81 * 3] FM1_BLE_PLL_MEM __attribute__((aligned(4)));
 
 #define FM1_BT_AGC_IDX   (*(volatile uint32_t *)0x2FD98u)   /* HW §2.2: the AGC table's write index (0) */
 #define FM1_BT_AGC_DATA  (*(volatile uint32_t *)0x2FD9Cu)   /* HW §2.2: its data port, 128 words */

@@ -24,30 +24,32 @@
 #define BLE_LL_TX_RING 512u
 #define BLE_MIDI_INITIAL_READ 0
 
-/* the stack's and the driver's zeroed state goes to the pool (the RAM region has no room) */
-#pragma clang section bss = ".pool.ble"
+/* RAM (D-1375 in the shipped form): the stack's and the driver's zeroed state in the pool, which this spike build grows
+ * by 4 KB of the main stack (app.ld); the PLL table and the trims in the .lowram the USB setup log gave up (modular.c) */
+#define BLE_MEM ENG_POOL
+#define FM1_BLE_MEM ENG_POOL
+#define FM1_BLE_PLL_MEM ENG_LOWRAM
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
 
-#define BMQ 32u
+#define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
-static uint32_t ble_in_q[BMQ], ble_out_q[BMQ], ble_out_ms[BMQ];
+static uint32_t ble_in_q[BMQ] ENG_POOL, ble_out_q[BMQ] ENG_POOL, ble_out_ms[BMQ] ENG_POOL;
 static volatile uint32_t bmi_w, bmi_r, bmo_w, bmo_r;
 static volatile uint8_t ble_out_on;     /* a central has the MIDI notifications on */
 static volatile uint8_t ble_release;    /* the link is gone or off: end the notes a central left on */
 static uint8_t ble_on, ble_up, ble_was_conn;
-static uint8_t ble_held[16][16];        /* the notes a central has on, a bit per note per channel (TIMER5's) */
-static struct ble_rf_trims ble_trims;
-static struct ble_vm_info ble_vm_seen;
+static uint8_t ble_held[16][16] ENG_POOL;   /* the notes a central has on, a bit per note per channel (TIMER5's) */
+static struct ble_rf_trims ble_trims ENG_LOWRAM;
+static struct ble_vm_info ble_vm_seen ENG_POOL;
 static uint8_t ble_cal;                 /* the VM held all four trim records */
 static uint8_t ble_addr[6];
 static struct {
     uint32_t in_pushed, in_dropped, in_full, drained, drained_on, out_queued, out_full, out_sent, links, start_us, start_rc;
-} ble_ct;
+} ble_ct ENG_POOL;
 #define BLE_CLK_LOG 32u                 /* the TIMER4 time each BLE clock (F8) came in, at the radio and at the drain */
-static uint32_t ble_clk_rx[BLE_CLK_LOG], ble_clk_dr[BLE_CLK_LOG];
+static uint32_t ble_clk_rx[BLE_CLK_LOG] ENG_POOL, ble_clk_dr[BLE_CLK_LOG] ENG_POOL;
 static volatile uint32_t ble_clk_n, ble_clk_dn;
-#pragma clang section bss = ""
 
 BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop with them held */
 {

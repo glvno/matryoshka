@@ -116,7 +116,7 @@ struct ble_bb {
     struct { uint8_t buf[HW_SWHDR + HW_TXBUF]; } tx[2];   /* buf[18..19]: the header ble_ll_hw_tx writes */
 };
 _Static_assert(__builtin_offsetof(struct ble_bb, cb) == 0x40u, "HW §4: link 0's block at +0x40, as stock");
-static struct ble_bb bb __attribute__((aligned(4)));
+static struct ble_bb bb BLE_MEM __attribute__((aligned(4)));
 
 #define BB_OFF(p) ((uint16_t)((uintptr_t)(p) - (uintptr_t)&bb))   /* an engine offset (HW §3: below 65,535) */
 #define CB (&bb.cb)
@@ -150,13 +150,13 @@ static struct {
     uint32_t init_t0;                  /* the engine listening for the target from here (ticks): ble_hw_init_start */
     struct ble_hw_conn ic;             /* our CONNECT_IND's LLData */
 #endif
-} drv;
+} drv BLE_MEM;
 
 /* counters for the console and the emulator test (read-only for the rest of the firmware) */
 struct ble_hw_stats {
     uint32_t events, rx, rx_repeat, rx_error, tx, acked, connects, late_instant, isr_max_ticks;
 };
-static struct ble_hw_stats ble_hw_stat;
+static struct ble_hw_stats ble_hw_stat BLE_MEM;
 
 /* ------------------------------------------------------------------------------- diagnostics (blell) --- */
 
@@ -164,7 +164,7 @@ static struct {
     uint32_t base, us;                  /* TIMER4 ticks already counted, microseconds since the radio first started */
     uint32_t isr_t0, conn_t0;           /* this ISR's entry, state 7 written (ticks) */
     uint8_t first_rx, c3_seen;          /* per connection: first RX IRQ / first zero column 3 recorded */
-} hwd;
+} hwd BLE_MEM;
 
 /* microseconds since the first BLUETOOTH ON (ble_hw_wl82_start), from TIMER4 (24 MHz, wraps in 179 s: called at every
  * BLE interrupt, at least every advertising interval while the radio runs) */

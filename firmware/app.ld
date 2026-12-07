@@ -27,7 +27,7 @@ MEMORY
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
     RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 0x6180
-    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x67080
+    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x68080   /* #594 spike (rig only): + 4 KiB of the main stack, for BLE (D-1375) */
     NOINIT (rwx) : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS
@@ -51,8 +51,8 @@ SECTIONS
      * checks). */
     .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT AT > XIP
     _ft_load = LOADADDR(.fast_text);
-    _c1_ustack = 0x01C75200; _c1_ustack_top = 0x01C76000; _c1_sstack_top = 0x01C76200;
-    _guard0 = 0x01C76200; _ustack_lo = 0x01C76300; _ustack_top = 0x01C7A000;
+    _c1_ustack = 0x01C76200; _c1_ustack_top = 0x01C77000; _c1_sstack_top = 0x01C77200;
+    _guard0 = 0x01C77200; _ustack_lo = 0x01C77300; _ustack_top = 0x01C7A000;
     _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
     /DISCARD/ : { *(.comment) *(.note*) }
 }

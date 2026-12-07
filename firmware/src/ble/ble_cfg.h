@@ -10,6 +10,9 @@
 #ifndef BLE_API
 #define BLE_API                          /* the stack's functions: extern; static in the firmware's unity build */
 #endif
+#ifndef BLE_MEM
+#define BLE_MEM                          /* Matryoshka (#594): where the stack's and the driver's zeroed state lives (its pool) */
+#endif
 
 /* ---- GAP */
 #ifndef BLE_DEVICE_NAME

@@ -151,6 +151,7 @@ static void bt_parts(uint32_t arg)         /* the awake items handed over, per l
 #define USB_LOG_MEM ENG_LOWRAM      /* usb.c: the USB setup log (#535), 1,092 B (#725) */
 #if M1_BLE
 static void ble_midi_out(uint32_t pkt);   /* midi_ble.c: usb.c's midi_out_event sends to BLE too (#594 spike) */
+#define USB_LOG 0                   /* (#594 spike, rig only: the USB setup log's 1,092 B of .lowram and its code go to BLE) */
 #endif
 #include "usb.c"
 #include "midi_uart.c"

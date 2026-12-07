@@ -23,7 +23,7 @@ static struct {
     uint8_t slow;                              /* audio streamed on this link: the fast interval to ask for again after */
     uint8_t asked;                             /* the slower interval asked for, at ask_us (asked again after a while) */
     uint32_t ask_us;
-} bhs;
+} bhs BLE_MEM;
 
 /* the advertised name and the GAP Device Name: BLE_DEVICE_NAME, then " XXXX" = the last four hex digits of the device
  * address (its two least significant octets, as an address is written: "Optimist A1B2" for ..:A1:B2; docs/
@@ -32,7 +32,7 @@ static struct {
 static struct {
     char s[BLE_GAP_NAME_MAX];
     uint8_t n;
-} bgap;
+} bgap BLE_MEM;
 
 static void gap_name(const uint8_t addr[6])
 {
@@ -292,7 +292,7 @@ BLE_API void ble_host_event(void)
 static struct {
     uint8_t valid, rand[8], ltk[16];
     uint16_t ediv;
-} bhs_key;
+} bhs_key BLE_MEM;
 
 BLE_API void ble_host_set_key(const uint8_t rand[8], uint16_t ediv, const uint8_t ltk[16])
 {

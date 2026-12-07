@@ -43,6 +43,12 @@
 #include "fm1_irq.h"
 #include "fm1_time.h"
 #include "ble_rf_tables.h"   /* build/gen: tools/build.py copies firmware/hal/ble_rf_tables_v15.h or a fresh capture there */
+#ifndef FM1_BLE_MEM
+#define FM1_BLE_MEM                       /* Matryoshka (#594): where the start-up's zeroed state lives (the pool) */
+#endif
+#ifndef FM1_BLE_PLL_MEM
+#define FM1_BLE_PLL_MEM                   /* Matryoshka (#594): the PLL channel table the engine reads (any SRAM) */
+#endif
 
 #if !defined(BLE_RF_TABLES_FORMAT) || BLE_RF_TABLES_FORMAT != 3
 #error "build/gen/ble_rf_tables.h is from another tools/ble_rf_capture.py: capture it again or update ble_rf_tables_v15.h"
@@ -126,7 +132,7 @@ static void fm1_dual_snap_ble(fm1_c1_snap_t *s)
 #endif
 #define fm1_ble_crumb fm1_ble_bc.now
 #define fm1_ble_crumb_irqs fm1_ble_bc.irqs
-static uint32_t fm1_ble_step_at[16];         /* TIMER4 / 24000 (ms) when each step was first reached (0: not yet; the
+static uint32_t fm1_ble_step_at[16] FM1_BLE_MEM;   /* TIMER4 / 24000 (ms) when each step was first reached (0: not yet; the
                                               * console's boot: against CPU1's start, 2026-10-15) */
 FM1_INLINE void fm1_ble_step(uint32_t step)
 {
@@ -146,7 +152,7 @@ static void fm1_ble_crumb_boot(void)       /* at boot (main.c): what the last ru
     fm1_ble_bc.op = fm1_ble_bc.gop = fm1_ble_bc.addr = fm1_ble_bc.stop = 0;
 }
 
-static struct fm1_ble_rf_stat fm1_ble_rf_stat;
+static struct fm1_ble_rf_stat fm1_ble_rf_stat FM1_BLE_MEM;
 static void fm1_ble_rf_section(uint32_t g)
 {
     fm1_ble_rf_stat.section = (uint8_t)g;

@@ -437,6 +437,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
     uint32_t i, off = page * 32u, n = sizeof diag_prev > off ? sizeof diag_prev - off : 0u;
+#if !M1_BLE                                     /* (#594 spike, rig only: the pages no BLE session reads give their room) */
     if (page == 200u || page == 201u) {         /* #1196: the palette switch's fades off (200: the hard cut, for measuring)
                                                  * or on (201), taken only in the device test mode (audio.c pal_fade.h);
                                                  * out: the fades off now, the test mode */
@@ -457,20 +458,23 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         }
         return 2u * (LM_N - 1u);
     }
+#endif
 #if M1_BLE
     if (page >= 210u && page <= 228u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
         return ble_diag(page, out);
 #endif
+#if !M1_BLE
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
     if (page >= 145u && page <= 147u)           /* #870: the MIDI clock-in log (clock_in.h, tools/m1_link.py midilog) */
         return cin_log_diag(page, out);
+#endif
 #if M1_BENCH
     if (page >= BENCH_PAGE && page <= BENCH_PAGE + BENCH_K)   /* #950: the CPU benchmark (bench.c bench_diag) */
         return bench_diag(page, out);
 #endif
-#if FELUCCA_UAC
+#if FELUCCA_UAC && !M1_BLE
     if (page == 125u || page == 126u) {
         uint32_t v[8];
         if (page == 125u) {
@@ -557,6 +561,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#if !M1_BLE
     if (page == 117u || page == 118u) {         /* #486: the editor link's counters (usb.c lk), since boot */
         uint32_t v[8];
         if (page == 118u) {                     /* in */
@@ -627,6 +632,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#endif
     if (page == 124u) {                         /* #273: .lowram and the stacks */
         uint32_t v[8];
         v[0] = lowram_state;
@@ -641,6 +647,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#if !M1_BLE
     if (page >= 120u && page <= 123u)                    /* the draw times (ui.c ui_time_diag) */
         return ui_time_diag(page, out);
     if (page == 119u) {                         /* the overload guard's view (audio.c), the run, gap and min since the last read */
@@ -680,6 +687,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#endif
     if (page == 131u) {                         /* #735: the clock and the rails, read only (hal/fm1_clock.h fm1_clock_probe) */
         uint32_t v[8];
         fm1_clock_probe(v);
@@ -728,6 +736,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return sizeof v;
     }
+#if !M1_BLE
     if (page >= 144u && page <= 176u) {         /* #802: each module's time a half (modular.c mt_sum) */
         uint32_t v[8], k;
         if (page == 144u) {
@@ -801,6 +810,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         for (i=0;i<sizeof v;i++) out[i]=(uint8_t)(v[i/4]>>(8*(i%4)));
         return sizeof v;
     }
+#endif
 #endif
     if (page == 127u) {
         uint32_t v[8];

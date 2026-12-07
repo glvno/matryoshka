@@ -75,7 +75,7 @@ static struct {
     struct ble_midi_dec dec;
     uint8_t buf[BLE_ATT_MTU_MAX];        /* responses and notifications */
     uint8_t dyn[2];                      /* a RAM value read out */
-} batt;
+} batt BLE_MEM;
 
 BLE_API void ble_att_reset(void)
 {
