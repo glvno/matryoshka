@@ -1833,6 +1833,9 @@ static void knobs_poll(void)
     if (any)
         m1_slot_back();                         /* (a mode 1 SLOT_GET's borrow ends before a control acts) */
     panel_held = fm1_in.buttons;
+    for (k = 0; k < 7u; k++)                    /* PANEL OUT (fm1live.c): the knobs as they turn, to an app that listens */
+        if (st[k])
+            po_knob(PO_KNOB_ID[k], st[k]);
     panel_encoders(st);
 }
 
@@ -2340,6 +2343,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         c1_poll();
         host_poll();
         live_poll();                                    /* FM-1 Live (#1716): Big Screen's rows and name out */
+        po_tick(fm1_ms, fm1_in.buttons, fm1_in.notes, octave, (uint32_t)(53 + 12 * octave), (int32_t)(master_pot.held >> 3));
         tempo_poll();
         if (fc_sync_due)                                /* a factory region came in over the link (#915) */
             factory_installed();

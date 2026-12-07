@@ -216,9 +216,20 @@ static void rp_frame(const uint8_t *p)      /* 7D 'F' 'S' cmd a b, while an app 
     }
 }
 
-/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's) */
-static int live_frame(const uint8_t *p, uint32_t n)
+/* PANEL OUT (PolarPatch, docs/PANEL_OUT.md, CC0; panel_out.c, MIT, included unchanged; D-1380): an app that sends
+ * F0 7D 50 4F 01 01 F7 every ~2 s hears what the hands do: buttons and keys down, the octave, each knob as it turns, MASTER.
+ * po_frame below, po_knob from main.c knobs_poll, po_tick from the main loop; silent 5 s after the last HELLO */
+#define PO_NAME "MATRYOSHKA " FELUCCA_VERSION
+#include "panel_out.c"
+static int po_wire_send(const uint8_t *p, uint32_t n) { return live_send(p, n) ? -1 : 0; }
+static const uint8_t PO_KNOB_ID[7] = {4, 5, 0, 1, 2, 3, 6};   /* the HAL's encoder -> PANEL OUT's knob id */
+
+/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's). Not inlined:
+ * host_poll is fast text (tools/build.py FAST_TEXT, in NOINIT), which has no room for FM-1 Live's protocols */
+static __attribute__((noinline)) int live_frame(const uint8_t *p, uint32_t n)
 {
+    if (po_frame(p, n, fm1_ms))
+        return 1;
     if (n < 3u || p[0] != 0x7Du || p[1] != 'F')
         return 0;
     if (p[2] == 'S') {                      /* (Big Screen's: a hello is exactly F0 7D 'F' 'S' cmd F7) */

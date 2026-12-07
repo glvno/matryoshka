@@ -41,6 +41,10 @@ Source: <https://github.com/pfkellogg/fm1_open/tree/screen-out/screen_mirror> (P
 
 The message formats are Big Screen's (`BIG_SCREEN.md`, MIT). The FM-1 Big Screen app (pfkellogg/fm1-mirror) is GPL-3.0; none of it is shipped here.
 
+## PANEL OUT (MIT code, CC0 protocol)
+
+Source: <https://github.com/PolarPatch/Arctic-scream-FM-1> (PolarPatch) at commit `570eb73`. `firmware/src/panel_out.c` is MIT on its own (`LICENSES/MIT-panel-out.txt`), unchanged, with its SPDX header; the protocol (`docs/PANEL_OUT.md` there) is CC0. The rest of Arctic Scream is GPL-3.0; none of it is shipped here. `firmware/test/fm1live_test.c` repeats the checks of its `tests/panel_out_test.py` ([D-1380](docs/ledger/link-and-midi.md#D-1380)).
+
 ## Bundled samples (CC0)
 
 `web/public/samples/grand-piano-c4.wav` is made from one note of the Versilian Community Sample Library (VCSL, <https://github.com/sgossner/VCSL>, Versilian Studios LLC), released under CC0 1.0 Universal (public domain). `web/public/samples/trumpet-bb3.wav` is made from one note of VS Chamber Orchestra: Community Edition (VSCO 2 CE, <https://github.com/sgossner/VSCO-2-CE>, Versilian Studios, recorded by Sam Gossner and Simon Dalzell), also CC0 1.0 Universal. `web/public/samples/guitar-c4.wav` is made from one note of FreePats' Spanish classical guitar (<https://github.com/freepats/spanish-classical-guitar>, recorded by roberto@zenvoid.org), also CC0 1.0 Universal. Their source files and processing are listed in `web/public/samples/README.md`.
