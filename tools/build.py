@@ -51,8 +51,9 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                 "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
                 "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_USB_HS", "M1_EMU_MIDI",
-                "ENG_AOT", "ENG_BUF_REUSE", "M1_BENCH")
-SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=0 builds it at -Os
+                "ENG_AOT", "ENG_BUF_REUSE", "M1_BENCH", "M1_BLE")
+SPEED = "0"                         # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=-O2 builds it for speed.
+                                    # #594 spike branch (rig only, never shipped): -Os everywhere by default, for the room
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
 # float result rounded as written (no fused multiply-add)
 FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
