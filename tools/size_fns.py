@@ -63,10 +63,12 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "smp_value", "eq_design",
         "dm_keys", "steps_fire", "steps_feel", "nto_edge", "co_notes", "co_transport", "processor_keys",
         "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put",
-        # os-cpu-138 candidate B: the factory patches' lightest module kernels (least audio time per byte freed) and Math
+        # os-cpu-138 candidate C: every module kernel the factory patches use
         "m_random", "m_esp", "m_ratio", "m_phaser", "m_logic", "m_vowel", "m_dyn", "m_mixer", "m_part", "m_arp", "m_fm1",
         "m_const", "m_pd", "m_drummap", "m_delay", "m_matrix", "m_pan", "m_glide", "m_modal", "m_steps", "m_xfade",
-        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math")
+        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math",
+        "m_osc", "m_osc_ana", "m_scale", "m_adsr", "m_vca", "m_filter", "m_reverb", "m_shape", "m_env8", "m_wavetable",
+        "m_seq", "m_clkdiv", "m_quant", "m_pulse", "m_select", "m_ladder", "m_nout", "m_crush")
 
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
