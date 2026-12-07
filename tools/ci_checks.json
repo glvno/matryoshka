@@ -131,6 +131,7 @@
     "reader": ["sh", "tools/reader_test.sh"],
     "ota": ["tools/ota_test.sh"],
     "guard": ["tools/guard_test.sh"],
+    "bootguard": ["tools/bootguard_test.sh"],
     "power": ["tools/power_test.sh"],
     "cpu1": ["tools/cpu1_test.sh"],
     "input": ["sh", "tools/input_test.sh"],
@@ -172,7 +173,7 @@
     "ear-guard": ["sh", "tools/ear_guard_test.sh"],
     "ble": ["sh", "tools/ble_test.sh"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "cpu1", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "splash", "factory-downgrade", "samplestore", "sample-link", "adpcm", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "fm1-save", "drawer-older", "dx7", "budget", "ear-guard", "ble"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "bootguard", "power", "cpu1", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "splash", "factory-downgrade", "samplestore", "sample-link", "adpcm", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "fm1-save", "drawer-older", "dx7", "budget", "ear-guard", "ble"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
@@ -259,6 +260,7 @@
     {"name": "Host test ota", "paths": ["tools/ota_test.sh", "firmware/test/ota_test.c"], "host": ["ota"], "web": []},
     {"name": "The firmware's one CRC-16 (firmware/src/crc16.h): the link's frames, the factory region's and the palette's records, the pattern store, the update and the identity", "paths": ["firmware/src/crc16.h"], "host": ["factory", "palette", "patstore", "patlink", "ota", "usb_return", "golden"], "web": []},
     {"name": "Host test guard", "paths": ["tools/guard_test.sh", "firmware/test/guard_test.c"], "host": ["guard"], "web": []},
+    {"name": "Host test bootguard: the boot guard's record and which resets count (#1775)", "paths": ["tools/bootguard_test.sh", "firmware/test/bootguard_test.c", "firmware/src/bootguard.h"], "host": ["bootguard"], "web": []},
     {"name": "Host test power", "paths": ["tools/power_test.sh", "firmware/test/power_test.c"], "host": ["power"], "web": []},
     {"name": "Host test input", "paths": ["tools/input_test.sh", "firmware/test/input_test.c"], "host": ["input"], "web": []},
     {"name": "Host test installer", "paths": ["tools/fm1_install_test.py"], "host": ["installer"], "web": []},
