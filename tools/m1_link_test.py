@@ -226,7 +226,7 @@ class DiagPages(unittest.TestCase):
         self.assertEqual({claims[p] for p in range(144, 177)}, {"page >= 144u && page <= 176u"})   # (modtime's pages)
         first = self.define("BLE_PAGE_FIRST", self.read("midi_ble.c"))   # (m1_link.py ble's pages, D-1389)
         self.assertEqual(m1_link.BLE_PAGE, first)
-        self.assertEqual({claims[first + k] for k in range(5)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
+        self.assertEqual({claims[first + k] for k in range(6)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
 
 
 if __name__ == "__main__":

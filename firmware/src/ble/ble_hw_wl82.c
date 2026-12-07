@@ -126,7 +126,7 @@ enum { UPD_CONN = 1, UPD_CHM = 2 };
 
 static struct {
     uint8_t state, gen;                /* gen: moves on every state change (a callback may stop / restart the link) */
-    uint8_t rx_next, rx_sn, rx_seen, rx_any;
+    uint8_t rx_next, rx_sn, rx_seen;
     uint8_t win_wide, upd, sca;
     uint16_t interval, last_evt, wide_from, upd_instant, chm_instant;
     struct ble_hw_conn_upd u;
@@ -536,7 +536,7 @@ BLE_API void ble_hw_conn_start(const struct ble_hw_conn *c)
     drv.gen++;
     drv.rx_next = 0;
     drv.rx_sn = 0;
-    drv.rx_seen = drv.rx_any = 0;
+    drv.rx_seen = 0;
     drv.tx_rec[0] = drv.tx_rec[1] = 0;                     /* no PDU recorded in either buffer (HW §8.2 point 7) */
     drv.tx_md[0] = drv.tx_md[1] = 0;
     drv.upd = 0;
@@ -941,7 +941,9 @@ static void hw_rx_service(void)
         else
             BLE_DG(ble_dg.rxc_tog_at++);
         drv.rx_next ^= 1u;
-        drv.rx_seen = drv.rx_any = 1;
+        if ((st & 0xFu) == 1u)
+            drv.rx_seen = 1;                               /* Matryoshka (#1767): only a packet with a good CRC keeps the
+                                                            * link alive (Vol 6 Part B 4.5.2), its repeats too */
         if (!hwd.first_rx) {                               /* (diagnostics) the first packet of this connection */
             hwd.first_rx = 1;
             BLE_DG(ble_dg.first_rx_us = (fm1_ticks() - hwd.conn_t0) / FM1_TICKS_PER_US);
@@ -1055,8 +1057,9 @@ static void hw_event_service(void)
     ble_hw_stat.events++;
     BLE_DG(ble_dg.conn_events++);
     BLE_DG(ble_dg.last_evt = counter);
-    /* a reception in this event: an RX interrupt, or EVTCOUNT (also moved by a repeat the engine dropped) */
-    rx_ok = (uint8_t)(drv.rx_seen || (drv.rx_any && CB->evtcount == counter));
+    /* a reception in this event: a packet with a good CRC in an RX interrupt. Matryoshka (#1767): not EVTCOUNT, which
+     * the engine moves on with the events after the central has gone, so a dropped link never timed out */
+    rx_ok = drv.rx_seen;
     drv.rx_seen = 0;
     hw_instants(counter);
 #if BLE_CENTRAL

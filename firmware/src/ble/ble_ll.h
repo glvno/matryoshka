@@ -45,6 +45,9 @@ BLE_API int ble_ll_send(uint16_t cid, const uint8_t *p, uint16_t n);
 BLE_API uint32_t ble_ll_tx_room(void);
 /* leave the connection: LL_TERMINATE_IND with reason, then ble_host_disconnected(BLE_ERR_LOCAL_HOST) */
 BLE_API void ble_ll_disconnect(uint8_t reason);
+/* Matryoshka (#1767): the supervision timeout checked from the main loop too (the BLE interrupts held), for a link whose
+ * events stopped coming: closes it and advertises again, as ble_ll_hw_event_end does */
+BLE_API void ble_ll_supervise(void);
 BLE_API uint16_t ble_ll_interval(void);                   /* connInterval in use (x 1.25 ms), 0 when not connected */
 BLE_API uint16_t ble_ll_timeout(void);                    /* the supervision timeout in use (x 10 ms), 0 when not connected */
 BLE_API uint8_t ble_ll_peer_features(void);               /* the central's FeatureSet octet 0 (0 until exchanged) */
