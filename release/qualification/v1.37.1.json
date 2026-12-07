@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "version": "1.37.1",
+  "kind": "web-only release (D-1160), cut from release/1.37.1 off v1.37.0 (D-1757, as D-1754)",
+  "firmware_product": "FM-1_7013700",
+  "source_commit": "ee2bc891d6a060974dc97b89468bfacf06aba602",
+  "source_branch": "release/1.37.1",
+  "source_tree": "6104343da0328495b7fb0108f5a8318f8fed0615",
+  "tag_branch": "release/1.37.1: v1.37.0 + the freeze (PR #1754: PR #1749's not-found page cherry-picked from its head 71be1db38, version, CHANGELOG 1.37.1, D-1757) + PR #1756 (legacy-factory.test skips v1.37.0, release branch only; the frozen commit) + this record and its coverage (D-1757, D-1163)",
+  "status": "automated, reduced: CI + package byte check, no emulator or rig (editor-only: the 404 page)",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\"; the owner asked for the 404 page tonight (2026-12-07) and did not object to an editor-only 1.37.1; the main agent's release order 2026-12-07 (D-1757)",
+    "scope": "Publication of v1.37.1 on ee2bc891 + this record and its coverage, with v1.37.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1757 (freeze PR #1754 = ee2bc891)",
+  "qualification": "reduced (D-144, the owner's standing rulings): CI on release/1.37.1 (the freeze PR's checks and the web release-candidate run on F, which runs the whole vitest, with its coverage record), pipeline_reuse's byte checks (the package rebuilt byte for byte; firmware/ and web/public/firmware/ = v1.37.0's), and not-found.test.ts. No emulator and no rig: the only change is web/public/404.html, which neither tests; nothing on the link, the firmware or the patch format changes.",
+  "contents": [
+    "the site answers an address that is not one of its files with status 404 and the page web/public/404.html (PR #1749, D-1756)",
+    "freeze: version 1.37.1, CHANGELOG 1.37.1, D-1757 (PR #1754), into release/1.37.1; no What's new card (HIGHLIGHTS is keyed by major.minor)",
+    "release/1.37.1 only (PR #1756, never merged to main): web/src/legacy-factory.test.ts skips the tag v1.37.0 this branch is cut from"
+  ],
+  "deviation": "the first web release-candidate run 47769900778 on the freeze commit 4094235f failed: legacy-factory.test.ts ('v1.37.0: expected undefined to be defined'), because presets.h at v1.37.0 cannot list v1.37.0's own factory set (main lists it post-release, PR #1743, a firmware/ change this release does not carry so the package stays v1.37.0's byte for byte), and limiter-parity.test.ts's beforeAll timed out (10 s, under load, as in 1.36.4). Main's ruling 2026-12-07: on release/1.37.1 only, the test skips exactly v1.37.0 (PR #1756); the frozen commit F includes it and the runs above are on F. A limiter-parity hook timeout may be rerun once (harness fault).",
+  "bundled_firmware": {
+    "release": "v1.37.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610603,
+      "sha256": "90821cfee900f4df5d890681506784cd0fe36034aaab4a77e33da1ac43aeff8d"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.37.0 tag's; firmware/ equals v1.37.0's but for the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ unchanged",
+    "rebuild": "D-144: release run 47775653821 (package mode, version 1.37.0) on the probe dd3dcd46 (F with the -DEV default at v1.37.0's) built 90821cfee900f4df5d890681506784cd0fe36034aaab4a77e33da1ac43aeff8d byte for byte; matryoshka-1.37.0-app.bin = 1.37.0's; bridge = 1.37.0's"
+  },
+  "factory_content": "unchanged from v1.37.0: byte-identical",
+  "ci_runs": {
+    "release_probe": 47775653821,
+    "web_rc": 47775659761,
+    "freeze_pr": 1754,
+    "test_skip_pr": 1756,
+    "first_web_rc_failed": 47769900778
+  },
+  "full_web": {
+    "rc_run": 47775659761,
+    "result": "web release-candidate run 47775659761 passed on ee2bc891",
+    "coverage_record": "release/coverage/v1.37.1: current, measured on ee2bc891 (D-147); coverage record: current, measured ee2bc891, fingerprint matches the frozen commit"
+  },
+  "targeted_test": "web/src/not-found.test.ts on F: exit 0: Tests  3 passed (3)",
+  "emulator_scenarios": {
+    "result": "not run (editor-only: the 404 page; nothing the emulator tests changes)"
+  },
+  "rig_scenarios": {
+    "result": "not run (editor-only; nothing on the link or the firmware changes)"
+  },
+  "owner_checks": {
+    "status": "none"
+  }
+}
