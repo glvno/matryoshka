@@ -1,11 +1,13 @@
 //! One emulated FM-1 running our app.bin: fm1-emu's cpu0 + SoC (+ cpu1 once released, until held), the
 //! front panel driven at the current emulated time, the audio and the LCD read back.
-//! The run loop is fm1-live's (`fm1_soc::machine::run_dual` over `run_blocks`), with P33 modelled for cpu0 (p33.rs) and
-//! the timing model (timing.rs) when M1EMU_TIMING names its parameters.
+//! The run loop is fm1-live's (`fm1_soc::machine::run_dual` over `run_blocks`), with P33 modelled for cpu0 (p33.rs), the
+//! chip's protection windows for cpu0 (guard.rs: a write into a locked window halts the run) and the timing model
+//! (timing.rs) when M1EMU_TIMING names its parameters.
 
 use fm1_core::{Bus, Cpu};
 use fm1_soc::{machine, Action, Soc, RAM_BASE, VEC_BASE};
 
+use crate::guard::Guard;
 use crate::p33::{Cpu0Bus, P33};
 use crate::timing::Timing;
 
@@ -72,6 +74,8 @@ pub struct Machine {
     pending_tick: bool,
     /// P33's power and analog registers (p33.rs)
     pub p33: P33,
+    /// cpu0's write and PC limits (guard.rs)
+    pub guard: Guard,
     /// every audio sample so far (interleaved stereo, 16 bit)
     pub audio: Vec<i16>,
     /// the timing model (timing.rs), when M1EMU_TIMING names its parameters
@@ -126,8 +130,8 @@ fn run_dual(
 }
 
 /// fm1-soc's `run_blocks` (cpu0's block loop: interrupts between blocks, the SoC serviced when a tick is due), with
-/// cpu0 on [`Cpu0Bus`]: P33 modelled (p33.rs)
-fn run_blocks(cpu: &mut Cpu, soc: &mut Soc, p33: &mut P33, mut timing: Option<&mut Timing>, n: u32, pending_tick: &mut bool) -> Result<(), String> {
+/// cpu0 on [`Cpu0Bus`]: P33 modelled (p33.rs); a fault of the protection windows (guard.rs) halts it
+fn run_blocks(cpu: &mut Cpu, soc: &mut Soc, p33: &mut P33, guard: &mut Guard, mut timing: Option<&mut Timing>, n: u32, pending_tick: &mut bool) -> Result<(), String> {
     let mut done = 0u32;
     let mut ticked = std::mem::take(pending_tick);
     while done < n {
@@ -144,7 +148,7 @@ fn run_blocks(cpu: &mut Cpu, soc: &mut Soc, p33: &mut P33, mut timing: Option<&m
                 }
             }
         }
-        let mut bus = Cpu0Bus { soc: &mut *soc, p33: &mut *p33, timing: timing.as_deref_mut() };
+        let mut bus = Cpu0Bus { soc: &mut *soc, p33: &mut *p33, guard: &mut *guard, timing: timing.as_deref_mut() };
         match cpu.run_fast(&mut bus, n - done) {
             Ok((0, _)) => {
                 if let Err(e) = cpu.step(&mut bus) {
@@ -157,6 +161,9 @@ fn run_blocks(cpu: &mut Cpu, soc: &mut Soc, p33: &mut P33, mut timing: Option<&m
                 ticked = due;
             }
             Err(e) => return Err(format!("{e:?} at pc {:#010x}", cpu.pc)),
+        }
+        if let Some(f) = guard.take_fault() {
+            return Err(f);
         }
         if soc.cpu1_release {
             break; // core 1 starts now (run_dual)
@@ -371,19 +378,19 @@ impl Machine {
             a += 4;
         }
         cpu.regs[0] = params;
-        Machine { cpu, cpu1: None, soc, pending_tick: false, p33: P33::new(), audio: Vec::new(), timing }
+        Machine { cpu, cpu1: None, soc, pending_tick: false, p33: P33::new(), guard: Guard::new(), audio: Vec::new(), timing }
     }
 
     pub fn ms(&self) -> u64 {
         self.soc.periph.ms()
     }
 
-    /// Run until emulated time `ms`; Err = the CPU halted (bad instruction, wild jump).
+    /// Run until emulated time `ms`; Err = the CPU halted (bad instruction, wild jump, a protection window's fault).
     pub fn run_to(&mut self, ms: u64) -> Result<(), String> {
         while self.ms() < ms {
             let jit = self.cpu.jit_on;
-            let Machine { cpu, cpu1, soc, pending_tick, p33, timing, .. } = self;
-            run_dual(cpu1, soc, timing, 100_000, jit, |soc, t, k| run_blocks(cpu, soc, p33, t, k, pending_tick))?;
+            let Machine { cpu, cpu1, soc, pending_tick, p33, guard, timing, .. } = self;
+            run_dual(cpu1, soc, timing, 100_000, jit, |soc, t, k| run_blocks(cpu, soc, p33, guard, t, k, pending_tick))?;
             // the hold (#271): fm1-emu pauses a core only by the stock firmware's C1_CON bit 2 pulse; our firmware (X0X's
             // and Melodee's hold) sets bit 1 and clears bit 3. Bit 3 clear stops core 1 here; a later start (0x10008 bit
             // 3 again) boots it from its entry word, as the chip does. Checked between stretches of 100,000 instructions.

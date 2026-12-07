@@ -35,6 +35,7 @@
 mod boot;
 mod cpu;
 mod font;
+mod guard;
 #[cfg(test)]
 mod isa_tests;
 mod machine;
