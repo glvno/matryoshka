@@ -36,13 +36,15 @@
  * after a Stop it freezes, so the last loop before a Stop stays when a
  * host goes on sending clock while stopped; a Start or Continue lets it run again. RAM only: it lasts while the FM-1
  * stays on (unplugging USB keeps it). On the device the ring is the update session's staging buffers (modular.c
- * CIN_LOG_RING, ota.c ota_buf: the pool has no room of its own, D-100), so an update empties it. DIAG 145 (the header,
- * and the read starts at the oldest entry), 146 (the next 4 entries), 147 (empty it); tools/m1_link.py midilog. */
+ * CIN_LOG_RING, ota.c ota_buf: the pool has no room of its own, D-100), so an update empties it. DIAG 140 (the header,
+ * and the read starts at the oldest entry), 141 (the next 4 entries), 142 (empty it); tools/m1_link.py midilog. Until
+ * #1722 these were pages 145..147, which shadowed the first 12 modules' times (main.c, #802). */
 #ifndef CIN_LOG_NOW
 #define CIN_LOG_NOW() fm1_ticks()               /* (TIMER4: the log's clock and CLOCK IN DELAY's) */
 #endif
 #define CIN_LOG_N 256u
 #define CIN_LOG_AFTER 64u
+#define CIN_LOG_PAGE 140u                       /* DIAG CIN_LOG_PAGE..+2 (main.c m1_diag) */
 typedef struct {
     uint32_t us;                                /* microseconds (the log's own clock: wraps after 71 minutes) */
     uint16_t v;                                 /* Start / Stop / Continue: the engine's ticks (low 16 bits); Song Position: its
@@ -56,8 +58,8 @@ typedef struct {
 #else
 static cin_ent_t cin_log[CIN_LOG_N];
 #endif
-static uint32_t cin_log_w, cin_log_rd, cin_log_n;   /* entries made, DIAG 146's next entry, messages logged (since boot or
-                                                     * the last DIAG 147) */
+static uint32_t cin_log_w, cin_log_rd, cin_log_n;   /* entries made, DIAG 141's next entry, messages logged (since boot or
+                                                     * the last DIAG 142) */
 static uint32_t cin_log_us, cin_log_tk, cin_log_ms, cin_log_clk, cin_log_gap;   /* the log's clock; the last clock's time,
                                                                                  * and its period before it */
 static uint8_t cin_log_stop;                    /* 0 logging; n: after a Stop, n - 1 more messages, then frozen (1) */
@@ -118,13 +120,13 @@ static void cin_log_add(uint32_t pkt)
     if (st == 0xFCu)
         cin_log_stop = CIN_LOG_AFTER + 1u;
 }
-/* DIAG 145..147 (main.c m1_diag): 145 the header (messages logged, the ring's size, the entries it holds, frozen, the
+/* DIAG 140..142 (main.c m1_diag): 140 the header (messages logged, the ring's size, the entries it holds, frozen, the
  * log's clock now, the engine's ticks now, the transport's state now, entries made) and the read from the oldest entry;
- * 146 the next 4 entries (8 bytes each: us u32, v u16, st, fl; past the newest: zeros); 147 empties the log */
+ * 141 the next 4 entries (8 bytes each: us u32, v u16, st, fl; past the newest: zeros); 142 empties the log */
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out)
 {
     uint32_t i, held = cin_log_w < CIN_LOG_N ? cin_log_w : CIN_LOG_N;
-    if (page == 145u) {
+    if (page == CIN_LOG_PAGE) {
         uint32_t v[8];
         v[0] = cin_log_n;
         v[1] = CIN_LOG_N;
@@ -139,7 +141,7 @@ static uint32_t cin_log_diag(uint32_t page, uint8_t *out)
             out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
         return 32u;
     }
-    if (page == 146u) {
+    if (page == CIN_LOG_PAGE + 1u) {
         for (i = 0; i < 4u; i++, out += 8) {
             uint32_t k;
             if ((int32_t)(cin_log_w - cin_log_rd) <= 0 || cin_log_w - cin_log_rd > held) {
@@ -159,7 +161,7 @@ static uint32_t cin_log_diag(uint32_t page, uint8_t *out)
         }
         return 32u;
     }
-    cin_log_w = cin_log_rd = cin_log_n = cin_log_gap = 0;   /* 147 */
+    cin_log_w = cin_log_rd = cin_log_n = cin_log_gap = 0;   /* 142 */
     cin_log_stop = 0;
     out[0] = 0;
     return 1u;

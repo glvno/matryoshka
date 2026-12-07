@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed (developer tools): `tools/m1_link.py modtime` read the MIDI clock-in log's bytes as the times of a patch's first 12 modules** (issue #1722). Since firmware 1.22 the clock-in log's DIAG pages 145..147 came before the per-module times' pages 144..176, so the times of modules 0..11 were never the modules' own. The log now answers on pages 140..142 (`m1_link.py midilog` follows), and `tools/m1_link_test.py` fails when two DIAG readers claim one page. Per-module CPU times measured with firmware 1.22..1.37 are wrong for those modules and need measuring again on 1.38.
+
 ## 1.37.0 — 2026-12-06
 
 - **Firmware 1.37.0: FM-1 Big Screen and FM-1 Live show and play the FM-1 over USB, a screen reader speaks its screen, the FM-1 says when it drops to one core, and new factory sounds (version 31)** ([D-1755](docs/ledger/releases.md#D-1755)). Install the firmware from the editor's Install firmware panel, then the factory sounds when the editor offers them: until then Monolith D, Silver Box, Expander S and Shush 101 are not counted as factory patches.

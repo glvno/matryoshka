@@ -457,7 +457,8 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
-    if (page >= 145u && page <= 147u)           /* #870: the MIDI clock-in log (clock_in.h, tools/m1_link.py midilog) */
+    if (page >= 140u && page <= 142u)           /* #870: the MIDI clock-in log (clock_in.h CIN_LOG_PAGE, tools/m1_link.py
+                                                 * midilog; #1722: off 145..147, the module times' pages below) */
         return cin_log_diag(page, out);
 #if M1_BENCH
     if (page >= BENCH_PAGE && page <= BENCH_PAGE + BENCH_K)   /* #950: the CPU benchmark (bench.c bench_diag) */
