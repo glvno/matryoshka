@@ -531,8 +531,7 @@ def ram_code_check(rt, c1):
 # emulator's readings stay the evidence (docs/measurements/2026-11-30-stack.md); the gate keeps the main stack
 # STACK_MARGIN times the chain (D-1124).
 STACK_ROOT = "fm1_cstart"
-STACK_MARGIN = 1.3                  # #594 spike branch (rig only): the main stack gave BLE 4 KiB before the chain cut lands
-                                    # (D-1375 needs the chain at 7,680 B or less for 1.5x of 11,520 B; the rig measured <= 6,100 B)
+STACK_MARGIN = 1.5
 FUNC = re.compile(r"^([A-Za-z_][\w$]*):\s*$")       # a function's label; local labels (.GJTI.., fn.X) stay in theirs
 PUSH = re.compile(r"^\[--sp\] = \{?([^}]*)\}?$")
 CALLED = re.compile(r"^(?:call|goto) -?\d+ <([A-Za-z_][\w$]*) :")   # (no +offset: the start of a function)

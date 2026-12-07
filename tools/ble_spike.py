@@ -4,7 +4,8 @@
 
   tools/ble_spike.py --rig state          what the radio, the VM trims and the start-up did (pages 210, 215, 220)
   tools/ble_spike.py --rig trims          the four trim records the VM gave (pages 211..214)
-  tools/ble_spike.py --rig on | off       start the radio (only while nothing sounds) / stop advertising (216 / 217)
+  tools/ble_spike.py --rig on | off       arm (the first on of a boot: VM trims, vectors) and start the radio (only while
+                                          nothing sounds, never in safe mode) / stop advertising (216 / 217)
   tools/ble_spike.py --rig counts         BLE MIDI in and out counters (218)
   tools/ble_spike.py --rig note [N]       N test notes (C4, 100 ms) out through midi_out_event: USB and BLE (219)
   tools/ble_spike.py --rig clocklog       the last 32 BLE clocks' arrival (radio, drain) and their periods (220..228)
@@ -36,7 +37,8 @@ def state(link):
     flags = s[0]
     out = {
         "cal": bool(flags & 1), "up": bool(flags & 2), "on": bool(flags & 4), "connected": bool(flags & 8),
-        "midi_ready": bool(flags & 16), "quiet": bool(flags & 32),
+        "midi_ready": bool(flags & 16), "quiet": bool(flags & 32), "armed": bool(flags & 64),
+        "skip_last_start_failed": bool(flags & 128), "gone_for_update": bool(flags & 256),
         "crumb": f"{s[1]:08X}", "ble_irqs": s[2], "prev_crumb": f"{s[3]:08X}", "rf_ops": s[4],
         "rf_sections": f"{s[5]:08X}", "bbp_timeouts": s[6] & 0xFFFF, "spi_timeouts": s[6] >> 16,
         "addr_bytes_0_1_4_5": f"{s[7]:08X}",
@@ -88,7 +90,9 @@ def main():
         print(json.dumps({"x106": b[0:2].hex(), "x107": b[2:9].hex(), "x108": b[9:29].hex(), "x187": b[29:97].hex()}, indent=1))
     elif cmd in ("on", "off"):
         w = words(page(link, 216 if cmd == "on" else 217))
-        print(json.dumps({"rc": w[0], "rc_is": ["on", "already", "no trims", "not quiet"][w[0]] if w[0] < 4 else "?",
+        rcs = ["on", "already", "no trims", "not quiet", "previous start never finished: off this boot",
+               "not now: booting, safe mode or update mode", "stopped for an update: off until the next boot"]
+        print(json.dumps({"rc": w[0], "rc_is": rcs[w[0]] if w[0] < len(rcs) else "?",
                           "start_us": w[1]}))
     elif cmd == "counts":
         w = words(page(link, 218))

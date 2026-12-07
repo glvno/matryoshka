@@ -9,10 +9,15 @@
  *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT) also waits in ble_out_q while a
  *         central has the MIDI notifications on; the stack packs it into the next connection event with real
  *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and BLE.
- *   start the radio starts only on request (DIAG page 216) and only while nothing sounds (transport stopped, nothing
- *         heard for 2 s, no USB audio stream): its start-up runs with the interrupts held (as Melodee's port), so the
- *         audio, USB and the second core's jobs stop meanwhile. It needs the radio trims stock V15 keeps in its VM
- *         (0xE8000, read only); without them it never starts.
+ *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): the first request after the boot is up
+ *         (DIAG page 216, which reaches the FM-1 over USB, so USB is up) reads the radio trims stock V15 keeps in its VM
+ *         (0xE8000, read only; without them it never starts) and attaches BLE's two interrupt vectors with the
+ *         interrupts off and the locked top of RAM opened around the writes (fm1_guard_unlock_top / _lock_top). Then the
+ *         radio starts only while nothing sounds (transport stopped, nothing heard for 2 s, no USB audio stream): its
+ *         start-up runs with the interrupts held (as Melodee's port), so the audio, USB and the second core's jobs stop
+ *         meanwhile. A start whose interrupts-held part the previous run never finished (the watchdog cut it) leaves the
+ *         radio off for this boot (D-1386; a failed boot in the first 30 s is safe mode, where it is off anyway).
+ *   update an update session takes ota_dec back: Bluetooth stops first and stays off until the next boot (D-1375).
  *   addr  a random static address made from the flash's unique ID: the same every boot, no record.
  * DIAG pages 210..219 (tools/m1_link.py diag N): the spike's state, the VM trims, start / stop, the counters, a test note,
  * the arrival times of BLE clock. */
@@ -21,17 +26,21 @@
 #define BLE_DIAG 0
 #define BLE_CENTRAL 0
 #define BLE_LL_MAX_OCTETS 27u          /* stock's PDU size; data length extension is untested on hardware (Optimist §12) */
-#define BLE_LL_TX_RING 512u
+#define BLE_LL_TX_RING 256u            /* D-1375: the link layer's state fits ota_dec (640 B) with this ring ... */
+#define BLE_ATT_MTU_MAX 122u           /* ... which holds two whole ATT frames (ble_cfg.h); BLE-MIDI's are a few bytes */
 #define BLE_MIDI_INITIAL_READ 0
 
-/* RAM (D-1375 in the shipped form): the stack's and the driver's zeroed state in the pool, which this spike build grows
- * by 4 KB of the main stack (app.ld); the trims in the .lowram the USB setup log gave up (modular.c) */
+/* RAM (D-1375): the stack's and the driver's zeroed state in the pool, which this build grows by 4 KiB of the main stack
+ * (app.ld); the link layer's state (ble_ll_init zeroes it) in the update's ota_dec, which only an update session uses
+ * (ota_service decodes its handshakes on the stack); the trims in the .lowram the USB setup log gave up (modular.c) */
 #define BLE_MEM ENG_POOL
 #define FM1_BLE_MEM ENG_POOL
 #define FM1_BLE_PLL_MEM ENG_POOL
-#define BLE_LL_MEM ENG_NOINIT          /* (ble_ll_init zeroes it before anything reads it; the pool is 356 B short) */
+struct ble_ll_state;
+#define BLE_LL_STATE_AT ((struct ble_ll_state *)(void *)ota_dec)
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
+_Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
 
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
@@ -40,6 +49,9 @@ static volatile uint32_t bmi_w, bmi_r, bmo_w, bmo_r;
 static volatile uint8_t ble_out_on;     /* a central has the MIDI notifications on */
 static volatile uint8_t ble_release;    /* the link is gone or off: end the notes a central left on */
 static uint8_t ble_on, ble_up, ble_was_conn;
+static uint8_t ble_armed;               /* the trims read and the vectors attached (the first request of this boot) */
+static uint8_t ble_skip;                /* the previous run's start never finished: off for this boot (D-1386) */
+static uint8_t ble_gone;                /* stopped for an update session: off until the next boot */
 static uint8_t ble_held[16][16] ENG_POOL;   /* the notes a central has on, a bit per note per channel (TIMER5's) */
 static struct ble_rf_trims ble_trims ENG_LOWRAM;
 static struct ble_vm_info ble_vm_seen ENG_POOL;
@@ -49,7 +61,7 @@ static struct {
     uint32_t in_pushed, in_dropped, in_full, drained, drained_on, out_queued, out_full, out_sent, links, start_us, start_rc;
 } ble_ct ENG_POOL;
 #define BLE_CLK_LOG 32u                 /* the TIMER4 time each BLE clock (F8) came in, at the radio and at the drain */
-static uint32_t ble_clk_rx[BLE_CLK_LOG] ENG_NOINIT, ble_clk_dr[BLE_CLK_LOG] ENG_NOINIT;   /* (read only below the counts) */
+static uint32_t ble_clk_rx[BLE_CLK_LOG] ENG_POOL, ble_clk_dr[BLE_CLK_LOG] ENG_POOL;   /* (read only below the counts) */
 static volatile uint32_t ble_clk_n, ble_clk_dn;
 
 BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop with them held */
@@ -172,9 +184,14 @@ static int ble_vm_rd(void *ctx, uint32_t off, uint8_t *dst, uint32_t n)   /* SPI
     return flash_ok ? st_read(off, dst, n) : -1;
 }
 
-static void ble_boot(void)              /* fm1_main, the interrupts still off: the VM read, the two vectors attached masked */
+/* the first request of this boot (DIAG 216, main loop, after USB and the boot are up; D-1383): what the previous run's
+ * start left, the VM read, the address, the two vectors attached masked */
+static void ble_arm(void)
 {
-    uint32_t i, h = 0x811C9DC5u;
+    uint32_t i, h = 0x811C9DC5u, ie, step;
+    fm1_ble_crumb_boot();               /* (the crumb survives a warm reset: the previous run's last step -> prev) */
+    step = fm1_ble_bc.prev >> 16 & 0xFFu;
+    ble_skip = (uint8_t)(fm1_ble_bc.prev && step >= FM1_BLE_STEP_STACK_INIT && step < FM1_BLE_STEP_STARTED);
     ble_cal = (uint8_t)ble_vm_scan(ble_vm_rd, 0, &ble_vm_seen, &ble_trims, 0, 0);
     for (i = 0; i < 6u; i++) {          /* FNV-1a over the flash's unique ID, then a step per octet */
         uint32_t k;
@@ -183,8 +200,16 @@ static void ble_boot(void)              /* fm1_main, the interrupts still off: t
         ble_addr[i] = (uint8_t)(h >> 24);
     }
     ble_addr[5] |= 0xC0u;               /* random static (Core Vol 6 Part B 1.3.2.1) */
-    ble_hw_wl82_attach();
-    fm1_ble_crumb_boot();
+    ie = fm1_icfg();
+    fm1_irq_off();
+    if (fm1_guard_top_locked()) {       /* the vector table is in the top of RAM fm1_main locked: a write there faults */
+        fm1_guard_unlock_top();
+        ble_hw_wl82_attach();
+        fm1_guard_lock_top();
+    } else
+        ble_hw_wl82_attach();
+    fm1_icfg_set(ie);
+    ble_armed = 1;
 }
 
 static int ble_quiet(void)
@@ -192,8 +217,10 @@ static int ble_quiet(void)
     return !eng_transport_running() && fm1_ms - snd_heard_ms >= 2000u && !(uac.alt && uac.flowing);
 }
 
-/* main loop: 0 on, 1 already on, 2 no trims, 3 not quiet */
-static int ble_set(int on)
+/* main loop: 0 on, 1 already on, 2 no trims, 3 not quiet, 4 the previous start never finished (off for this boot),
+ * 5 not now (the boot not up, safe mode or update mode), 6 stopped for an update (off until the next boot). may: the
+ * boot is up and not in safe mode (main.c m1_diag; update mode never serves DIAG) */
+static int ble_set(int on, int may)
 {
     if (!on) {
         if (!ble_up || !ble_on)
@@ -205,8 +232,16 @@ static int ble_set(int on)
         fm1_ble_irqs_hold(0);
         return 0;
     }
+    if (ble_gone)
+        return 6;
+    if (!may)
+        return 5;
     if (ble_up && ble_on)
         return 1;
+    if (!ble_armed)
+        ble_arm();
+    if (ble_skip)
+        return 4;
     if (!ble_cal)
         return 2;
     if (!ble_up) {
@@ -236,6 +271,20 @@ static int ble_set(int on)
     return 0;
 }
 
+/* main.c host_poll, before an update session: the session decodes into ota_dec, the link layer's state (D-1375). The
+ * link ends, the interrupts stay masked, and Bluetooth stays off until the next boot (a session that commits restarts) */
+static void ble_ota_stop(void)
+{
+    if (!ble_up)
+        return;
+    fm1_ble_irqs_hold(1);
+    ble_enable(0);
+    ble_on = ble_up = 0;
+    ble_out_on = 0;
+    ble_release = 1;                    /* (TIMER5's poll ends the notes a central left on) */
+    ble_gone = 1;
+}
+
 static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
 {
     uint32_t i;
@@ -246,13 +295,14 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
 
 /* DIAG 210 state, 211..214 the VM trims (97 B), 215 the VM scan, 216 start, 217 stop, 218 the counters, 219 a test
  * note on / off (out: USB and BLE as the panel's), 220 the BLE clock log's counts, 221..228 its slots 4 a page (the
- * radio's time, the drain's, TIMER4 ticks) */
-static uint32_t ble_diag(uint32_t page, uint8_t *out)
+ * radio's time, the drain's, TIMER4 ticks). may: ble_set's */
+static uint32_t ble_diag(uint32_t page, uint8_t *out, int may)
 {
     uint32_t v[8], i;
     if (page == 210u) {
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
-               (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5;
+               (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5 | (uint32_t)ble_armed << 6 | (uint32_t)ble_skip << 7 |
+               (uint32_t)ble_gone << 8;
         v[1] = fm1_ble_bc.now;
         v[2] = fm1_ble_bc.irqs;
         v[3] = fm1_ble_bc.prev;
@@ -282,7 +332,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         return ble_put_words(out, v, 8);
     }
     if (page == 216u || page == 217u) {
-        ble_ct.start_rc = (uint32_t)ble_set(page == 216u);
+        ble_ct.start_rc = (uint32_t)ble_set(page == 216u, may);
         v[0] = ble_ct.start_rc;
         v[1] = ble_ct.start_us;
         return ble_put_words(out, v, 2);

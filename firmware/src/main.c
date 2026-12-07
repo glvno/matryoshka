@@ -234,7 +234,9 @@ void fm1_timer5_irq(uint32_t *f)                /* f: the saved r0..r3, reti, re
         usb_poll();                             /* 2 kHz: all USB SIE traffic lives here */
         uart_midi_poll();                       /* the TRS jack's DMA ring (128 bytes = 41 ms) */
 #if M1_BLE
-        ble_midi_poll();                        /* BLE MIDI in to the ring (midi_ble.c, #594 spike) */
+        if (ble_armed)
+            ble_midi_poll();                    /* BLE MIDI in to the ring (midi_ble.c, #594 spike; nothing before the
+                                                 * first DIAG 216: D-1383) */
 #endif
         t5p_un++;
         t5p_usb += fm1_ticks() - t1;
@@ -432,6 +434,9 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 }
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
+#if M1_BLE
+static uint8_t patches_up;                      /* (defined with its comment below: m1_diag's BLE start waits for it) */
+#endif
 typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];   /* (modular.c's marks: one per engine.c LM_*) */
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
@@ -460,8 +465,9 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
 #endif
 #if M1_BLE
-    if (page >= 210u && page <= 229u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
-        return ble_diag(page, out);
+    if (page >= 210u && page <= 229u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag); its start only once
+                                                 * the boot is up and not in safe mode (D-1383; update mode serves no DIAG) */
+        return ble_diag(page, out, patches_up && !booting && !boot_safe);
     if (page == 230u || page == 231u) {         /* #594 spike: CLOCK OUT on (230) / off (231) until the next boot, not saved */
         cfg.clock_out = (uint8_t)(page == 230u);
         out[0] = cfg.clock_out;
@@ -473,10 +479,11 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
-    if (page >= 140u && page <= 142u)           /* #870: the MIDI clock-in log (clock_in.h CIN_LOG_PAGE, tools/m1_link.py
-                                                 * midilog; #1722: off 145..147, the module times' pages below) */
-        return cin_log_diag(page, out);
 #endif
+    if (page >= 140u && page <= 142u)           /* #870: the MIDI clock-in log (clock_in.h CIN_LOG_PAGE, tools/m1_link.py
+                                                 * midilog; #1722: off 145..147, the module times' pages below; the #594
+                                                 * spike keeps it: ota_buf stays the log's, D-1375) */
+        return cin_log_diag(page, out);
 #if M1_BENCH
     if (page >= BENCH_PAGE && page <= BENCH_PAGE + BENCH_K)   /* #950: the CPU benchmark (bench.c bench_diag) */
         return bench_diag(page, out);
@@ -2233,6 +2240,9 @@ static void host_poll(void)
         midi_in_quiet();                            /* the session does not drain MIDI in: TRS / USB events must not */
         if (flash_ok) {                             /* fill the ring and hold the SysEx back (usb.c ep1_take, #177) */
             mir_stop();                             /* (Big Screen sends nothing during it; the loop starts it again) */
+#if M1_BLE
+            ble_ota_stop();                         /* the session decodes into ota_dec, BLE's link layer (D-1375, #594) */
+#endif
             ota_session();                          /* returns only if nothing was committed */
         }
         midi_in_resume();
@@ -2268,9 +2278,6 @@ static void fm1_main(int update)                    /* update: the boot guard sa
     fm1_timer2_init(isr_timer2, 4);                     /* (before TIMER5: the scan's split pulses end in it) */
     fm1_timer5_start(isr_timer5, 4);
     fm1_guard_lock_top();
-#if M1_BLE
-    ble_boot();                                         /* the radio trims read, BLE's vectors attached masked (#594 spike) */
-#endif
     fm1_irq_enable_all();
     st_serve = st_jedec == ST_STEP_JEDEC;               /* store writes run in steps the interrupts get between (#656), on
                                                          * the chip whose suspend is known (#739: others write as before) */

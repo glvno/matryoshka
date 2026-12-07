@@ -27,7 +27,7 @@ enum { P_NONE, P_FEAT, P_LEN, P_TERM, P_UPD, P_PHY, P_ENC, P_VER };
 #define LL_OUR_FEAT ((BLE_LL_ENC ? BLE_FEAT_ENC | BLE_FEAT_PING : 0u) | BLE_FEAT_CONN_PARAM | BLE_FEAT_EXT_REJECT | \
                      BLE_FEAT_PERIPH_FEAT | (BLE_LL_MAX_OCTETS > 27u ? BLE_FEAT_DLE : 0u))
 
-static struct {
+struct ble_ll_state {                              /* (Matryoshka #594: named, so BLE_LL_STATE_AT can place it) */
     uint8_t state, enabled, addr_rand;
     uint8_t scan_want;                             /* BLE_CENTRAL: scan instead of advertising (ble_ll_scan) */
     uint8_t addr[6];
@@ -61,7 +61,12 @@ static struct {
     struct ble_ccm ccm_rx, ccm_tx;
     uint8_t rxbuf[BLE_LL_MAX_OCTETS + 4u];
 #endif
-} bll BLE_LL_MEM;
+};
+#ifdef BLE_LL_STATE_AT
+#define bll (*BLE_LL_STATE_AT)                     /* Matryoshka (#594, D-1375): the state lives in RAM the caller lends */
+#else
+static struct ble_ll_state bll BLE_LL_MEM;
+#endif
 
 /* ------------------------------------------------------------------------------------------ advertising --- */
 

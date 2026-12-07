@@ -279,11 +279,10 @@ class MainStack(unittest.TestCase):
         self.assertEqual(f["fm1_cstart"], (4, ["deep", "other"]))         # (the third condition holds no call)
         self.assertEqual(build.deepest_chain(f), (104, ["fm1_cstart", "deep"]))
 
-    def test_gate_wants_the_margin(self):          # (#594 spike branch: the margin is build.STACK_MARGIN, 1.3 there)
-        need = -(-1296 * int(build.STACK_MARGIN * 10) // 10)
-        self.assertEqual(build.stack_check(STACKS, need)[0], [])
-        errors, _ = build.stack_check(STACKS, need - 1)
-        self.assertIn(f"{build.STACK_MARGIN}x the deepest chain", errors[0])
+    def test_gate_wants_the_margin(self):
+        self.assertEqual(build.stack_check(STACKS, 1944)[0], [])
+        errors, _ = build.stack_check(STACKS, 1943)
+        self.assertIn("1.5x the deepest chain", errors[0])
 
 
 if __name__ == "__main__":
