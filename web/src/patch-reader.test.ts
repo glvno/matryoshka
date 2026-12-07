@@ -14,7 +14,7 @@ import { encodePayload, payloadHash } from './pattern-store';
 import { setKind, setSwitches, toggleTargets } from './buttons';
 import { Engine } from './engine';
 import { assembliesOf } from './assembly';
-import { FACTORY_COMPRESSOR_NAME } from './factory-compressor';
+import { CASSIA_COMPRESSOR_NAME } from './factory-compressor';
 import { removeEffect } from './fx-drawer';
 
 const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => a.length === b.length && Array.prototype.every.call(a, (x: number, i: number) => x === b[i]);
@@ -125,7 +125,7 @@ describe('the FM-1 reader (D-1354)', () => {
     // (no factory patch is format 66 since Cassia 1 got the factory Compressor, D-1682, and its Drive the dc row, #1513: one without them)
     ['66: an FX drawer (the rack section)', () => {
       const p = FM1_PRESETS['Cassia 1']();
-      removeEffect(p, assembliesOf(p).find((a) => a.label === FACTORY_COMPRESSOR_NAME)!.id);
+      removeEffect(p, assembliesOf(p).find((a) => a.label === CASSIA_COMPRESSOR_NAME)!.id);
       for (const a of assembliesOf(p)) a.params = a.params.filter((r) => r.param !== 'dc');
       return p;
     }]);

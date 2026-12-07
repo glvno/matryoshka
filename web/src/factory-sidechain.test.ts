@@ -19,7 +19,7 @@ import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset, fixPreset } from './device-presets';
 import { Engine } from './engine';
 import { buildFactoryBank, buildSelectedFactoryBank, SC_OUT_KITS, selectedFactoryProfile, type FactoryMeasurementOptions } from './factory-bank';
-import { FACTORY_COMPRESSOR_NAME, FACTORY_COMPRESSOR_PARAMS, factoryCompressorPresetEffect } from './factory-compressor';
+import { FACTORY_COMPRESSOR_NAME, FACTORY_COMPRESSOR_PARAMS, factoryCompressorName, factoryCompressorPresetEffect } from './factory-compressor';
 import { factoryRackPresets } from './factory-presets';
 import { Fm1Engine } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
@@ -138,11 +138,11 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
 });
 
 describe('the factory Compressor in the melodic factory instruments\' FX drawers (D-1241, D-1249)', () => {
-  it.each(MELODIC)('%s: the Compressor last in the drawer, named Compressor, off, at SIDE = MIDI on CC 119 channel 16; the instrument keeps its structure', (name) => {
+  it.each(MELODIC)('%s: the Compressor last in the drawer, named Compressor (Cassia 1\'s Comp), off, at SIDE = MIDI on CC 119 channel 16; the instrument keeps its structure', (name) => {
     const p = patchOf(withSc, name), before = patchOf(plain, name);
     const e = compressorOf(p);
-    expect(FACTORY_COMPRESSOR_NAME).toBe('Compressor');
-    expect(e).toMatchObject({ label: FACTORY_COMPRESSOR_NAME, bypass: true, kept: [] });
+    expect(factoryCompressorName(name)).toBe(name === 'Cassia 1' ? 'Comp' : 'Compressor');
+    expect(e).toMatchObject({ label: factoryCompressorName(name), bypass: true, kept: [] });
     const mods = e.modules.map((id) => p.modules.find((m) => m.id === id)!);
     expect(mods.map((m) => [m.type, m.stereo, m.bypass])).toEqual([['dyn', true, true]]);
     expect(mods[0].params).toMatchObject({ ...FACTORY_COMPRESSOR_PARAMS, sidech: 16, sidemsg: 119, hold: 0.1 });
@@ -204,7 +204,7 @@ describe('the factory Compressor in the melodic factory instruments\' FX drawers
         if (c.name === 'Cassia 1') expect(x.values.length, x.name).toBe(187);
         const p = structuredClone(c.patch), inst = assembliesOf(p).find((y) => y.id === a.id)!;
         expect(applyPreset(p, inst, x), `${c.name} ${x.name}`).toBe(true);
-        expect(compressorOf(p)).toMatchObject({ label: FACTORY_COMPRESSOR_NAME, bypass: true });
+        expect(compressorOf(p)).toMatchObject({ label: factoryCompressorName(c.name), bypass: true });
         n++;
       }
     }

@@ -329,13 +329,11 @@ static void drt_preset_load(void)
     uint32_t i;
     const int32_t *sec = 0;
     host_ps_init();
-    /* the chain: another factory patch's drawer (the first one with an effect Cassia 1's lacks and one it has, and no more
-     * effects than Cassia 1's: Cassia 1 with all four of its own and a Chorus is 2 bytes past M1_PATCH_MAX since its last
-     * effect is named Compressor, D-1249, so Monolith D's five would not rebuild) */
+    /* the chain: another factory patch's drawer (the first one with an effect Cassia 1's lacks and one it has) */
     check("drawer preset: Cassia 1 has a drawer", !drt_pick("CASSIA 1", 0, &d, sth, &nh));
     src[0] = 0;
     for (i = 0; i < fc_npatches() && !src[0]; i++)
-        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, 0, &ds, st, &n) && n <= nh) {
+        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, 0, &ds, st, &n)) {
             for (used = 0, e = 0; e < n; e++) {
                 for (j = 0; j < nh && sth[j] != st[e]; j++)
                     ;
