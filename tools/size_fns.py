@@ -94,6 +94,26 @@ def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
     return fns
 
 
+def cold_closure(ir, speed, timing, external):
+    """the audio-path helpers only COLD code calls (directly or through such helpers): built for size too. At -O2 the
+    pipeline simplifies a function (unrolls its loops) before the inliner copies it into its callers, so a COLD caller
+    would otherwise inline the helper's speed build (os-cpu-138: 3.5 KB with the COLD list of #1764). A helper a table
+    names or another interrupt's code calls keeps -O2."""
+    callers = {}
+    for m in IR_BODY.finditer(ir):
+        if m.group(1) in speed or m.group(1) in timing:
+            for g in set(IR_REF.findall(m.group(2))):
+                callers.setdefault(g, set()).add(m.group(1))
+    tabled = {g for m in IR_GLOBAL.finditer(ir) for g in IR_REF.findall(m.group(2))}
+    cold, closure = set(COLD), set()
+    while True:
+        more = {f for f in speed - cold - closure - tabled - external - set(SPEED_ROOTS)
+                if callers.get(f) and callers[f] <= cold | closure}
+        if not more:
+            return closure
+        closure |= more
+
+
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
@@ -104,11 +124,15 @@ def main(src, dst, *keep_out):
     timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not set(KEEP_CALLERS).isdisjoint(IR_REF.findall(m.group(2)))}
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
+    closure = cold_closure(ir, speed, timing, external)
 
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
         if name in speed and not ramcode and name not in COLD:
+            if name in closure:
+                sized.append(name)
+                return m.group(1) + " optsize" + m.group(3)
             return m.group(0)
         if name in COLD:
             sized.append(name)
@@ -131,8 +155,9 @@ def main(src, dst, *keep_out):
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
-    print(f"size_fns: {len(speed) - len(ram) - len(COLD)} functions on the audio path built for speed, {len(sized)} for "
-          f"size ({len(COLD)} of them on the path, out of line: COLD)"
+    print(f"size_fns: {len(speed) - len(ram) - len(COLD) - len(closure)} functions on the audio path built for speed, "
+          f"{len(sized)} for size ({len(COLD)} of them on the path, out of line: COLD; {len(closure)} helpers only they "
+          f"call)"
           + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")
           + f"; {len(small)} of those at -Oz (minsize), {len(local)} made internal")
     return 0
