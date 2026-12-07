@@ -3,6 +3,7 @@
 // CoreBluetooth alone (no pairing UI, no Audio MIDI Setup), so a run needs nobody at the Mac.
 //   swift tools/ble_midi_probe.swift scan [SECONDS]          every advertiser of the BLE-MIDI service (and any "Matryoshka")
 //   swift tools/ble_midi_probe.swift run [SECONDS] [BPM]     connect, subscribe, send notes and clock, log what comes back
+//   swift tools/ble_midi_probe.swift listen [SECONDS]        connect, subscribe, send nothing, log what comes (the FM-1's out)
 // `run` prints one JSON line per event to stdout ("ev": adv / conn / sub / rx / tx / coremidi / done) and a summary; the
 // receive side keeps each BLE-MIDI message with the Mac's arrival time (mach_absolute_time, us) and the packet's 13-bit
 // timestamp, so clock jitter can be measured both ways (the FM-1 logs its arrivals, DIAG 220..228).
@@ -72,7 +73,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             emit(["ev": "adv", "name": name, "id": p.identifier.uuidString, "rssi": rssi.intValue, "midi_service": midi,
                   "connectable": (a[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? false])
         }
-        if mode == "run", target == nil, midi, name.lowercased().contains("matryoshka") {
+        if mode != "scan", target == nil, midi, name.lowercased().contains("matryoshka") {
             target = p
             c.stopScan()
             p.delegate = self
@@ -108,7 +109,10 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor ch: CBCharacteristic, error: Error?) {
         emit(["ev": "sub", "ok": ch.isNotifying, "err": error?.localizedDescription ?? "", "mtu": p.maximumWriteValueLength(for: .withoutResponse),
               "coremidi": coreMidiDevices()])
-        if ch.isNotifying { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.play() } }
+        if ch.isNotifying {
+            if mode == "run" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.play() } }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.finish("listened") } }
+        }
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
         let at = nowUs()

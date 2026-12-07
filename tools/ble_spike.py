@@ -101,6 +101,9 @@ def main():
         print(json.dumps({"links": w[0], "ble_out_waiting": w[1]}))
     elif cmd == "clocklog":
         clocklog(link)
+    elif cmd == "clockout":                     # on | off: CLOCK OUT until the next boot (DIAG 230 / 231), not saved
+        p = page(link, 230 if a[1:2] == ["on"] else 231)
+        print(json.dumps({"clock_out": p[0], "transport_out": p[1]}))
     else:
         sys.exit(__doc__)
 
