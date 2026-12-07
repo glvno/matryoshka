@@ -265,6 +265,7 @@ static void fm1_fault(const fm1_crash_t *c)
         fm1_cpu1_bar(FM1_C1_CRASH);             /* a crash beside the second core: one core until power-off (X0X's, #271) */
     fm1_audio_stop();
     lcd_service = lcd_yield = 0;                  /* a fault screen must not resume input or engine work */
+    mir_on = 0;                                   /* (nor send it to Big Screen: fm1live.c) */
     lcd_wake_now();
     lcd_fill(0, 0, 240, 240, 0xF800u);
     text5x7(8, 8, "CRASH", 3, C_FG, 0xF800u);
@@ -1046,12 +1047,15 @@ static void fallback_boot(void);
 static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
 static void drw_unwait(void);
-/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545), and a
- * rebuilt drawer waiting in it for its switch is dropped, the patch playing on as it was (drw_unwait) */
+static void mir_drop(void);
+/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545), a rebuilt
+ * drawer waiting in it for its switch is dropped, the patch playing on as it was (drw_unwait), and Big Screen's queue
+ * borrowing it goes (fm1live.c mir_drop) */
 static void bank_claim(void)
 {
     eng_preset_snap();
     drw_unwait();
+    mir_drop();
 }
 
 #include "fm1_save.h"                               /* SAVE keeps changed devices as presets (Q13, Q12); a factory slot's presets */
@@ -1380,8 +1384,17 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
 /* pages_ui.c dp_load: bank_buf for a preset load's glides (#1545, engine.c eng_preset_begin) while it keeps nothing (no
- * palette switch or rebuilt FX drawer waits in it, no SLOT_GET borrow); every other use takes it back first (bank_claim) */
-static void *m1_glide_area(void) { return pal_next == PAL_NONE && !drw_len && !slot_bk ? bank_buf : 0; }
+ * palette switch or rebuilt FX drawer waits in it, no SLOT_GET borrow), Big Screen's queue dropped; every other use takes
+ * it back first (bank_claim) */
+static void *m1_glide_area(void)
+{
+    if (pal_next != PAL_NONE || drw_len || slot_bk)
+        return 0;
+    mir_drop();
+    return bank_buf;
+}
+
+#include "fm1live.c"                                /* FM-1 Live over USB (#1716): Big Screen */
 
 /* The loading screen (splash.c): the logo, then what is being loaded and a bar, from the first LCD write until the patches
  * are up */
@@ -2148,6 +2161,7 @@ static void update_only(const char *why)
     eng_run = 0;
     booting = 0;
     bootguard.pending = 0;                      /* this boot did not fail: a watchdog reset from here starts normally */
+    mir_stop();                                 /* (Big Screen sends nothing here) */
     midi_in_quiet();                            /* nothing drains MIDI in here: it must not hold the SysEx back (#177) */
 #if FELUCCA_UAC
     usb_uac_switch(0);                          /* MIDI only (from the menu: off the bus, back within a second via usb_retry) */
@@ -2190,8 +2204,10 @@ static void host_poll(void)
         usb.ota_req = 0;
         eng_run = 0;
         midi_in_quiet();                            /* the session does not drain MIDI in: TRS / USB events must not */
-        if (flash_ok)                               /* fill the ring and hold the SysEx back (usb.c ep1_take, #177) */
+        if (flash_ok) {                             /* fill the ring and hold the SysEx back (usb.c ep1_take, #177) */
+            mir_stop();                             /* (Big Screen sends nothing during it; the loop starts it again) */
             ota_session();                          /* returns only if nothing was committed */
+        }
         midi_in_resume();
         if (patches_up) {                           /* (before patch_boot: it loads them next) */
             if (m1_apply(m1_cur, m1_cur_len) || m1_set_current(m1_cur, m1_cur_len))
@@ -2323,6 +2339,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         cpu_poll();
         c1_poll();
         host_poll();
+        live_poll();                                    /* FM-1 Live (#1716): Big Screen's rows and name out */
         tempo_poll();
         if (fc_sync_due)                                /* a factory region came in over the link (#915) */
             factory_installed();

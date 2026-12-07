@@ -18,6 +18,10 @@ static uint8_t lcd_small[64];
 static uint8_t lcd_busy;           /* a lcd_data DMA may still run; CS is low */
 static void (*lcd_service)(void);  /* non-drawing main-thread work, on every screen */
 static void (*lcd_yield)(void);    /* (must not touch the LCD) */
+/* Big Screen (fm1live.c, #1716): while an app watches, every row painted goes to it as well (lcd_fill_raw, lcd_blit).
+ * mir_rows takes rows from lcd_line, big endian, and leaves them as they were */
+static uint8_t mir_on;
+static void mir_rows(uint16_t *px, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 
 static void lcd_spin(uint32_t n)
 {
@@ -102,6 +106,9 @@ static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_
     k = 240u / w * w;                       /* whole rows per transfer (narrow fills: one DMA) */
     for (i = 0; i < k; i++)
         lcd_line[i] = (uint16_t)sw;
+    if (mir_on)
+        for (i = 0; i < h; i += k / w)
+            mir_rows(lcd_line, x, y + i, w, h - i < k / w ? h - i : k / w);
     lcd_window(x, y, x + w - 1u, y + h - 1u);
     for (n = w * h; n; n -= k) {
         if (k > n)
@@ -111,10 +118,13 @@ static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_
     lcd_line_flip();
 }
 
+/* px: lcd_line, or a part of it (every caller: lcd_line_send, lcd_ovl.h), so Big Screen may swap it in place */
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 {
     if (!w || !h)
         return;
+    if (mir_on)
+        mir_rows((uint16_t *)px, x, y, w, h);
     lcd_window(x, y, x + w - 1u, y + h - 1u);
     lcd_data(px, w * h * 2u);
 }

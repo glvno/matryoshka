@@ -7245,6 +7245,33 @@ int main(void)
     report_suite();
     palette_panel_suite();
     held_load_suite();
+    {   /* Big Screen's whole screen (fm1live.c, #1716): panel_repaint draws every pixel again, as the page already stood,
+         * on the pages (ENV's keeps a band ui_full alone does not draw) and under a card */
+        static uint16_t was[240 * 240];
+        const uint32_t pgs[] = {0, PAGE_MENU, 8, PAGE_ENV, 0, 0};
+        uint32_t k, i, off, worst = 0;
+        for (k = 0; k < 6u; k++) {
+            page_show(pgs[k]);
+            if (k >= 4u)
+                help_open(k == 4u ? HELP_SHEET : HELP_QUICK);
+            loop();
+            loop();
+            memcpy(was, fb, sizeof was);
+            for (i = 0; i < 240u * 240u; i++)
+                fb[i] = 0x1234u;            /* (what an app shows before the whole screen comes) */
+            panel_repaint();
+            loop();
+            for (i = off = 0; i < 240u * 240u; i++)
+                off += fb[i] != was[i];
+            worst = off > worst ? off : worst;
+            if (help_on)
+                help_close();
+        }
+        check("Big Screen's whole screen: every pixel drawn again as it stood, on the device page, MENU, SEQ, ENV and under "
+              "the controls sheet and the quick start", worst == 0u);
+        page_show(0);
+        loop();
+    }
     printf("%s\n", failed ? "panel test FAILED" : "panel test passed");
     return failed != 0;
 }
