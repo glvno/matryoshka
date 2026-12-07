@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An address that does not exist on matryoshka.lol now says so** ([D-1756](docs/ledger/releases.md#D-1756)). Until now the site answered every address with the editor, as if the page were there. Now an address that is not part of the site shows a short "Page not found" page, with links to the editor and the changelog, and answers with the not-found status (404). The editor, its links (`#p=…`, `#s=…`) and the changelog work as before.
 ## 1.37.0 — 2026-12-06
 
 - **Firmware 1.37.0: FM-1 Big Screen and FM-1 Live show and play the FM-1 over USB, a screen reader speaks its screen, the FM-1 says when it drops to one core, and new factory sounds (version 31)** ([D-1755](docs/ledger/releases.md#D-1755)). Install the firmware from the editor's Install firmware panel, then the factory sounds when the editor offers them: until then Monolith D, Silver Box, Expander S and Shush 101 are not counted as factory patches.
