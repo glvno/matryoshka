@@ -1,0 +1,511 @@
+{
+  "schema": 1,
+  "version": "1.37.0",
+  "firmware_product": "FM-1_7013700",
+  "source_commit": "857d40172a774067057517cd23bcdc66ee817dc4",
+  "source_tree": "48565bd3c7a504c88163fc902b6b329b589756c2",
+  "frozen_commit": "857d40172a774067057517cd23bcdc66ee817dc4",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\" (D-1755)",
+    "scope": "Publication of v1.37.0 from the tag on release/1.37.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "contents": [
+    "FM-1 Big Screen and FM-1 Live over USB: the screen mirror with the sound's and the firmware's names (D-1379), Key Lights and the remote panel, never MASTER (D-1382, D-1373), PANEL OUT (D-1380), the screen reader with its words file on matryoshka.lol (D-1381); nothing sent before an app asks",
+    "the 1-core notice: 1 CORE: POWER OFF TO RESET in the bar, why and when kept until power-off, INFO byte 28, the editor's status line (D-1130)",
+    "flash freed: choice labels by code, the tier's released sets and copies in the region (D-1704); the firmware tier of five, Monolith D, Silver Box, Expander S and Shush 101 in the region (D-187)",
+    "factory sounds v31 (layout 6), offered to every FM-1 on 1.37",
+    "DUCK is Compressor in every melodic factory drawer, COMP on Cassia 1 so Cassia 1 + Chorus fits (D-1249)",
+    "every shared link stored, the short #s= link (D-586)",
+    "the editor changes on main since 1.36.4"
+  ],
+  "plan": "D-1755 (freeze PR #1739 = 857d4017)",
+  "patch_format": 75,
+  "factory_content": {
+    "version": 31,
+    "set": "4a1ac0",
+    "layout": 6,
+    "format": 73,
+    "bytes": 73482,
+    "sha256": "564cd7a7eff75a86c39c2e4bb96750b62d99b5cbaebd9ca2ccbc4f9afac44bac",
+    "note": "new set: the firmware tier holds five patches (D-187), the region the four that left it and the tier's names (D-1704), DUCK is Compressor (D-1249); 1.37 offers it over v30 c8ed42 (factory_check137.ts; rig u3, a2, a6)"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.37.0.fwsc",
+      "size": 610603,
+      "sha256": "90821cfee900f4df5d890681506784cd0fe36034aaab4a77e33da1ac43aeff8d"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.37.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.37.0-app.bin",
+      "size": 576968,
+      "sha256": "36776edb2bc09a9b70a824a35d8165cefa1c03d063ff02ebf3d7a6cdc89838c7"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.37.0-app.elf",
+      "size": 666352,
+      "sha256": "06418f3870c1cffc8f126608fef4eb94a53a541951f7765dff0afd97ffa31cd8"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.37.0.json",
+      "size": 431,
+      "sha256": "9c291e8c37fc3adb4082764134dc749d47380c756b6a2cf044c46fa30f789b31"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 574000,
+      "sha256": "fbd2e341ea6440960ee97018939b299a13c3d280f9663b0190ceeded94f5e079"
+    }
+  },
+  "build_manifest_sha256": "d32e1bc5ee6a1dda1429083e279614625ac974589b067e53b76cef52fe5bb35a",
+  "build": "release run 47748286858: image 576968 B; RAM .data+.bss 20692 B of 24960 (4268 B free); pool 413748 B of 422016 (8268 B headroom, the floor 8192); app flash left: 4596 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 47748286858,
+    "web_rc": 47748292606,
+    "freeze_pr": 1739
+  },
+  "coverage": "release/coverage/v1.37.0: coverage record: current, measured 857d4017, fingerprint matches the frozen commit (web RC run 47748292606, D-147)",
+  "web_rc": "web RC run 47748292606 on F 857d4017: ok",
+  "full_scenarios": "1004 of 1004 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 322 checks, 0 failed, 0 level warnings; 589.9 s emulated in 347.7 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel137/bui"
+  ],
+  "one_core_scenario": "9 of 9 checks passed",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.4 s emulated in 70.2 s; snapshots in /Users",
+  "host_tests": [
+    "host pan 0: Pan: 50774016 exact stereo comparisons, unconnected/zero/moving position, blocks 1..128",
+    "host golden 0: ok   shape-dc-quiet: the C engine's last second is silent",
+    "host buffer-budget 0: CPU is an editor estimate only. No emulator, device timing, owner listening, or capacity approval.",
+    "host sched-record 0: all      819 patches planned alike with and without the wait record (692 with a schedule)",
+    "host aot 0: cores 2: aot: every output bit-identical with and without the compiled assemblies",
+    "host usb 0: ok   update mode's descriptors = the pinned MIDI-only bytes",
+    "host usb_return 0: USB poll clock: normal cadence, coalesced IRQs, delayed service, timer wrap and flash requests passed",
+    "host clock 0: all passed",
+    "host clock-in 0: all passed",
+    "host note-out 0: all passed",
+    "host peak 0: ok   the level matches the output's 16-bit words at MASTER's default (within 1)",
+    "host audio 0: audio out test passed",
+    "host frame 0: frame test passed",
+    "host ota 0: ota test passed",
+    "host guard 0: guard_test: ok",
+    "host power 0: power: stock V15 trace, cold/warm starts, every transfer timeout and rail read-back faults passed",
+    "host cpu1 0: cpu1_test: the give-up, the bar and its record (#271, #1702) ok",
+    "host input 0: input_test: all passed",
+    "host installer 0: OK (skipped=7)",
+    "host panel 0: ok    MIDI learn: four controls moved at once glide together, each in a ramp slot of its own (ENG_MAP_RAMPS 4)",
+    "host preset 0: preset store test passed",
+    "host preset-pattern 0: focused preset panel: 2 kits, passed",
+    "host bank 0: bank_new: all passed",
+    "host patstore 0: pattern store test passed",
+    "host ui 0: 5 warnings generated.",
+    "host fx-tail 0: fx_tail_test: ok",
+    "host harness-compile 0: harness-compile: all harnesses compile",
+    "host patlink 0: patlink ok",
+    "host factory 0: factory region: all passed",
+    "host splash 0: ok   no region: MATRYOSHKA",
+    "host factory-downgrade 0: factory region downgrade: all passed",
+    "host samplestore 0: samplestore: 0 of 61 checks failed",
+    "host sample-link 0: sample link: 0 of 69 checks failed",
+    "host adpcm 0: adpcm: 5 signals, 15 marks, 0 failed",
+    "host font-area 0: all font area checks passed",
+    "host floor 0: ok   vowel-long: tail: C -999.0 dBFS, reference -999.0 dBFS: clear",
+    "host palette 0: palette ok: record A/B (seq wrap, cut write, newer version, CRC), v1 read and v2 written, an entry with and without a tempo, a cut at every write step, the 339-byte entry and 2744-byte record clear of",
+    "host pal-fade 0: pal fade test passed",
+    "host pal-preset 0: pal preset test passed",
+    "host preset-over-factory 0: preset over factory test passed",
+    "host fm1-save 0: fm1 save test passed",
+    "host drawer-older 0: drawer older test passed",
+    "host dx7 0: dx7_test: ok",
+    "host budget 0: OK",
+    "host ear-guard 0: ear guard: the cap, the mute and the clamp as made",
+    "host fm1live 0: fm1live test passed",
+    "host reader 0: words: firmware/src/ann_words.h and web/public/words/79f7ea6861.json current with firmware/words.tsv",
+    " Test Files  390 passed (390)",
+    "      Tests  4340 passed | 2 skipped (4342)",
+    "      Tests  1 passed (1)"
+  ],
+  "factory_check": [
+    "ok   the region image: layout 6, format 73, version 31, kind 0 (want 6, 73, 31, region)",
+    "ok   factory-sets.json's first set = the image: {\"file\":\"matryoshka-factory.bin\",\"version\":31,\"set\":\"4a1ac0\",\"layout\":6,\"format\":73,\"bytes\":73482,\"help\":[\"82597a35\"]}; image 73482 of 73728 B, set 4a1ac0",
+    "ok   the set is the one the freeze named: 4a1ac0 (SET=4a1ac0)",
+    "ok   v30 c8ed42 layout 6 is no longer offered (1.37 offers the new set over it, D-187)",
+    "ok   the firmware tier image: 8647 B, kind 1, version 31, set 4a1ac0",
+    "ok   the firmware tier holds the five (D-187): CANVAS, IO 4, 808 KIT, 909 KIT, VERONA DRUM 1",
+    "ok   the tier lists no released copies (D-1704): 0",
+    "ok   the region holds the four that left the tier: MONOLITH D yes, SILVER BOX yes, EXPANDER S yes, SHUSH 101 yes",
+    "ok   the region holds no tier patch (no overrides)",
+    "ok   the region names the tier's patches past its own (D-1704): CANVAS, IO 4, 808 KIT, 909 KIT, VERONA DRUM 1",
+    "ok   released-factory.json: c8ed42 lists v1.36.4 (v1.35.0 v1.35.1 v1.35.2 v1.36.0 v1.36.1 v1.36.2 v1.36.3 v1.36.4)",
+    "ok   the tier + the region = c8ed42's 21 patches, none lost: 16 + 5",
+    "note: factory patches changed since v1.36.4 (an untouched slot gets the new bytes, D-887): MONOLITH D, ORACLE V, SILVER BOX, HERA 6, SALLEN 20, EXPANDER S, ALGO FOUR, CANVAS, WANDERER, BRIEFCASE 3, IO 4, VERNON 100, CASSIA 1, SHUSH 101; added: -",
+    "factory_check137: PASS (v31 4a1ac0, layout 6, 73482 B)"
+  ],
+  "old_format": [
+    "older format ok: 798 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 356 differ, 437 too big to upgrade, 5 already in today's format; 2427 records grown to all their parameters render the same; 792 raised to format 75 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 75 render the same; 0 over a slot skipped",
+    "differences against v1.36.4: DIFFERS sampler-half with a MIDI mapping section after it (v1.36.4); DIFFERS sampler-hold with a MIDI mapping section after it (v1.36.4); DIFFERS sampler-keys with a MIDI mapping section after it (v1.36.4); DIFFERS sampler-mod with a MIDI mapping section after it (v1.36.4); DIFFERS sampler-poly with a MIDI mapping section after it (v1.36.4)"
+  ],
+  "hardware": {
+    "method": "build/release-1.37.0/prep/rig137.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78), from its normal state (1.35.0 + v30 c8ed42 layout 5): 1.36.4 (firmware 0856b4a7) with v30 c8ed42 layout 6 installed first as the starting state, a patch of the owner's own and an edited factory slot stored and LIMITER -12 left; the candidate without factory content (the region kept, 17 factory patches, the v31 offer, every slot's bytes kept, every slot loads, LIMITER carried, the 1-core record read); the candidate with F's factory content (v31 read back byte for byte, 21 factory patches, untouched factory slots given today's patch and the others kept, no further offer, settings carried); load times and slot loads against 1.36.4; FM-1 Live (silent before a hello, the mirror, Key Lights and the remote panel, PANEL OUT, the screen reader); the limiter (a restart keeps LIMITER, the cap, the runaway mute); the owner-palette replica; Hera 6's drawer with the Compressor and Cassia 1 + Chorus rebuilt by PRESET_LOAD (pages, bytes, the effects' names); the settings after it all; restored",
+    "criterion": "set before the run: build/release-1.37.0/README.md, \"Rig check\" (each check's criterion in its row)",
+    "verdict": {
+      "all_pass": true,
+      "missing": [],
+      "checks": [
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "1.36.4 (0856b4a7) installed over 1.35.0 with v1.36.4's factory content: INFO reads 1.36.3"
+        },
+        {
+          "id": "s2",
+          "ok": true,
+          "what": "the starting region: v30 c8ed42 layout 6: factory region: valid; layout 6 (the firmware reads 6), format 73, version 30, set c8ed42, 67371 of 73728 bytes, 12 patches; the firmware tier: version 30, 9 patches; 21 factory patches in all; help t"
+        },
+        {
+          "id": "k0",
+          "ok": true,
+          "what": "RIG KEEP (a patch of the owner's own) and an edited SALLEN 20 stored on 1.36.4, read back byte for byte"
+        },
+        {
+          "id": "r1k",
+          "ok": true,
+          "what": "LIMITER -12 DB set on 1.36.4 and left (kept 6 s later)"
+        },
+        {
+          "id": "u1",
+          "ok": true,
+          "what": "the package installed over 1.36.4 (no factory content): INFO reads 1.37.0"
+        },
+        {
+          "id": "u2",
+          "ok": true,
+          "what": "factory-info on 1.37.0 over the 1.36 region: v30 c8ed42 layout 6 valid; the tier v31 of 5; 17 factory patches (the four moved ones missing until v31, D-187): factory region: valid; layout 6 (the firmware reads 6), format 73, version 30, set c8ed42, 67371 of 73728 bytes, 12 patches; the firmware tier: version 31, 5 patches; 17 factory patches in all; help text 82597a35: in the region"
+        },
+        {
+          "id": "u3",
+          "ok": true,
+          "what": "the candidate editor offers the v31 factory sounds (4a1ac0, layout 6) over v30: {\"set\":\"4a1ac0/L6\",\"offer\":{\"action\":\"Update\",\"text\":\"Newer factory sounds (30 → 31)\",\"set\":\"4a1ac0/L6\"},\"line\":{\"text\":\"Version 30 on this FM-1; the newest it can play: version 31.\",\"action\":\"Update\"}}"
+        },
+        {
+          "id": "u4",
+          "ok": true,
+          "what": "every slot's bytes, the presets and the palette kept by the firmware update (no factory sync over the same set): identical "
+        },
+        {
+          "id": "u5",
+          "ok": true,
+          "what": "every slot loads on 1.37.0 over the 1.36 region (SLOT_NOW), the four moved patches' slots as the owner's own: 22 slots"
+        },
+        {
+          "id": "r1c",
+          "ok": true,
+          "what": "LIMITER -12 DB set on 1.36.4 read back on 1.37.0 (the settings record carried)"
+        },
+        {
+          "id": "c0",
+          "ok": true,
+          "what": "the 1-core record reads none (INFO byte 28 = 0, DIAG 114 not barred, PROCESSOR 2 CORES, no 1 CORE in the bar): read only, nothing armed"
+        },
+        {
+          "id": "a1",
+          "ok": true,
+          "what": "the package installed with F's factory content: INFO reads 1.37.0"
+        },
+        {
+          "id": "a2",
+          "ok": true,
+          "what": "factory-info: v31 4a1ac0 layout 6 valid, the tier 5, 21 factory patches (the four moved ones back), help 82597a35 in the region: factory region: valid; layout 6 (the firmware reads 6), format 73, version 31, set 4a1ac0, 73482 of 73728 bytes, 16 patches; the firmware tier: version 31, 5 patches; 21 factory patches in all; help text 82597a35: in the region"
+        },
+        {
+          "id": "a3",
+          "ok": true,
+          "what": "the region read back = F's v31 image byte for byte (73482 B, the four moved patches among its own): "
+        },
+        {
+          "id": "a4",
+          "ok": true,
+          "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "a5",
+          "ok": true,
+          "what": "the candidate editor offers nothing more: {\"set\":\"4a1ac0/L6\",\"offer\":null,\"line\":{\"text\":\"Version 31 on this FM-1, the newest it can play.\",\"action\":\"Install again\"}}"
+        },
+        {
+          "id": "a6",
+          "ok": true,
+          "what": "the v31 sync: every slot as expected (untouched factory slots today's patch, RIG KEEP and the edited SALLEN 20 kept); presets and palette = 1.36.4's: "
+        },
+        {
+          "id": "a7",
+          "ok": true,
+          "what": "state on 1.37.0 (v31): 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+        },
+        {
+          "id": "g1",
+          "ok": true,
+          "what": "patch load times no slower than 1.36.4 by more than 10 % or 1 ms: ok Hera 6 1.36.4 11.17 ms, 1.37.0 10.74 ms; 909 Kit 1.36.4 8.71 ms, 1.37.0 8.85 ms; Cassia 1 1.36.4 13.2 ms, 1.37.0 13.2 ms; Oracle V 1.36.4 12.33 ms, 1.37.0 12.62 ms"
+        },
+        {
+          "id": "g2",
+          "ok": true,
+          "what": "every bank slot loads (SLOT_NOW) no slower than on 1.36.4 by more than 10 % or 3 ms: 1 fail [re-judged: re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the ]",
+          "note": "re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the v30 bank with the v31 bank (slotcmp-original)"
+        },
+        {
+          "id": "L0",
+          "ok": true,
+          "what": "silent before a hello: no Big Screen, PANEL OUT or reader message from keys, knobs or a menu; no remote panel; the firmware's name answered: 4 pass, 0 fail"
+        },
+        {
+          "id": "L1",
+          "ok": true,
+          "what": "the mirror: 240 rows, the sound's name, MATRYOSHKA v1.37.0; rows stop 3 s after the last hello: 5 pass, 0 fail"
+        },
+        {
+          "id": "L2",
+          "ok": true,
+          "what": "Key Lights at least once a second and following ARP; the remote panel turns K1 and opens GLO; MASTER (06) ignored: 5 pass, 0 fail"
+        },
+        {
+          "id": "L3",
+          "ok": true,
+          "what": "PANEL OUT: the answer, STATE, MASTER once, keys, octave, K1 knobs, BYE and the 5 s silence: 9 pass, 0 fail"
+        },
+        {
+          "id": "L4",
+          "ok": true,
+          "what": "the screen reader: the answer with the words link, the whole screen said, a knob's value said, a menu said, WHERE, BYE and the 5 s silence: 8 pass, 0 fail"
+        },
+        {
+          "id": "a0",
+          "ok": true,
+          "what": "the capture works (Hera 6 chord above -60 dBFS on the rig's USB audio)"
+        },
+        {
+          "id": "r1",
+          "ok": true,
+          "what": "LIMITER -9 DB set on the panel, kept across a restart (the package again: from flash), -6 DB set back: set 0, restart 0, read 0, -6 0"
+        },
+        {
+          "id": "r4",
+          "ok": true,
+          "what": "LIMITER -6 / -12 bring LIM TONE down to the cap as engine.ts does (1.0 dB), OFF takes nothing off, a quiet sound untouched: 0 fail"
+        },
+        {
+          "id": "r3",
+          "ok": true,
+          "what": "a patch pinned at full scale: silent within 0.30 s with TOO LOUD: CHANGE PATCH; the sound back on the next patch load: 0 fail"
+        },
+        {
+          "id": "e1",
+          "ok": true,
+          "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.37.0: footer + values read back + relative audio, every entry [re-judged: run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS]",
+          "note": "run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS"
+        },
+        {
+          "id": "k1",
+          "ok": true,
+          "what": "PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor rebuilt with the rest) and Cassia 1 + Chorus (fits with the short label: NOT rebuilt), no refusal, every device page = the expected patch's; l-miss: 2 pass, 3 fail [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+          "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor) and Cassia 1 + Chorus, no refusal, every device page = the expected patch's; l-miss: 5 pass, 0 fail"
+        },
+        {
+          "id": "k3",
+          "ok": true,
+          "what": "the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 1 of 4 stored patches equal the expected ones [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+          "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 4 of 4 stored patches equal the expected ones"
+        },
+        {
+          "id": "k4",
+          "ok": true,
+          "what": "the effects' names on the FM-1's pages: Hera 6's COMPRESSOR, Cassia 1's short label: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF']  [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+          "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the effects' names on the FM-1's pages: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF'] "
+        },
+        {
+          "id": "r6",
+          "ok": true,
+          "what": "after every check: LIMITER -6, name, USB return, VEL TO LEVEL, MASTER, tempo, master EQ, palette, cores as at step 4: ok {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': None}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 185 -> {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level':; reads diff 1 [re-judged: the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slo]",
+          "note": "the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slot write by design (Main 2026-12-06): reads diff 0"
+        },
+        {
+          "id": "m1",
+          "ok": true,
+          "what": "1.36.4 on the v31 region: INFO 1.36.3, the region valid, 21 factory patches (no name twice: its tier of nine and the region's four moved ones), every bank slot loads: factory region: valid; layout 6 (the firmware reads 6), format 73, version 31, set 4a1ac0, 73482 of 73728 bytes, 16 patches; the firmware tier: version 30, 9 patches; 21 factory patches in all; help text 82597a35: in the region"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored: 1.35.0 + v30 c8ed42 layout 5, rigsnap = snap-normal135 (identical), link reads = before, state 7/7 [re-judged: run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)]",
+          "note": "run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)"
+        }
+      ]
+    },
+    "checks": {
+      "keep": [
+        "pass k0 RIG KEEP (keep-user: fm1 morph 0 -> 0.3699951171875) written into slot 48 and read back byte for byte",
+        "pass k0 SALLEN 20 (keep-edited: fm1 morph 0 -> 0.3699951171875) written into slot 5 and read back byte for byte"
+      ],
+      "lim-1364": [
+        "pass r1-keep LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB"
+      ],
+      "slots-l6v30": [
+        "pass gt every slot's load answered by its SLOT_NOW"
+      ],
+      "lim-carry": [
+        "pass r1c LIMITER reads -12 DB: DEVICE_SETTINGS read 2 = 4, the GLO > SYSTEM 2/2 row shows -12 DB"
+      ],
+      "onecore": [
+        "pass c0 INFO is 29 bytes and byte 28 (why the second core was given up) reads 0",
+        "pass c0 DIAG 114: core 1 on, never given up, not barred",
+        "pass c0 the bar never said 1 CORE: POWER OFF TO RESET (6 s read)",
+        "pass c0 GLO > INFO's PROCESSOR row reads 2 CORES"
+      ],
+      "bankcmp": [
+        "pass a6 every slot as expected after the v31 sync: the untouched factory slots today's patch, the others their bytes"
+      ],
+      "slotcmp": [
+        "FAIL g2 each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms"
+      ],
+      "slotcmp-samebank": [
+        "pass g2 each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms"
+      ],
+      "live-silent": [
+        "pass L0a no hello: keys, buttons, knobs and a menu send no Big Screen, PANEL OUT or reader message (the editor link answers)",
+        "pass L0b no hello: a remote-panel K1 turn (04) does nothing",
+        "pass L0c the firmware-name question (46 4C) is answered without a hello: MATRYOSHKA v1.37.0",
+        "pass L0d and still no Big Screen, PANEL OUT or reader message after it"
+      ],
+      "live-screen": [
+        "pass L1a the app asked (01): every row of the screen arrived",
+        "pass L1b the sound's name sent",
+        "pass L1c the firmware's name answered: MATRYOSHKA v1.37.0",
+        "pass L1d 1 s after the last hello a redraw still sends rows",
+        "pass L1e from 3.2 s after the last hello (a redraw at 4.5 s) no row and no name"
+      ],
+      "live-lights": [
+        "pass L2a Key Lights while the app watches: at least once a second",
+        "pass L2b ARP tapped: the lights sent change",
+        "pass L2c remote panel 04: K1 +1 changes the screen and -1 puts it back",
+        "pass L2d remote panel 07: GLO from the app opens its page",
+        "pass L2e 06 (MASTER) ignored (D-1373)"
+      ],
+      "live-panelout": [
+        "pass L3a the HELLO answer: version 1, key 0, octave, 27 keys, 14 buttons, MATRYOSHKA v1.37.0",
+        "pass L3b the first STATE: 13 bytes, nothing down, the answer's octave",
+        "pass L3c MASTER reported once, absolute (id 7, 0..127)",
+        "pass L3d C4 down then up: STATE key 7, then no key",
+        "pass L3e OCT+ down (button 1) and the octave up one, OCT- back",
+        "pass L3f K1 +3 then -3: relative KNOB id 0 summing to +3 and -3",
+        "pass L3g one answer for every HELLO",
+        "pass L3h BYE: a key after it sends nothing",
+        "pass L3i the HELLOs stop: a key at 4 s still reported, none from 5.5 s"
+      ],
+      "live-reader": [
+        "pass L4a the HELLO answer: MATRYOSHKA v1.37.0 and the words link https://matryoshka.lol/words/79f7ea6861.json",
+        "pass L4b the whole screen said at once: first SAY flags 1, each <= 120 chars, the screen's words in it",
+        "pass L4c a repeat HELLO from the same reader says nothing new",
+        "pass L4d K1 +1: one SAY \"<label> <value>\" with flags 1, the value on the screen; K1 -1: another",
+        "pass L4e GLO: the menu said whole once it settles (GUIDE in it)",
+        "pass L4f WHERE: the whole screen again at once, first SAY flags 1",
+        "pass L4g BYE: a knob after it says nothing",
+        "pass L4h the HELLOs stop: nothing said from 5.5 s"
+      ],
+      "audio0": [
+        "pass a0 the capture works: Hera 6, a chord held, the take above silence (> -60 dBFS)"
+      ],
+      "lim-set3": [
+        "pass r1-3 LIMITER set to -9 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 3, row -9 DB"
+      ],
+      "lim-read3": [
+        "pass r1-3 LIMITER reads -9 DB: DEVICE_SETTINGS read 2 = 3, the GLO > SYSTEM 2/2 row shows -9 DB"
+      ],
+      "lim-set2": [
+        "pass r1-2 LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB"
+      ],
+      "cap": [
+        "pass r4-set2 LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r4-set4 LIMITER set to -12 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 4, row -12 DB",
+        "pass r4-set0 LIMITER set to OFF on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 0, row OFF",
+        "pass r4-set2-end LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r4 every take uploaded (ACK 0) and none clipped in the capture (peak < 0.999)",
+        "pass r4 LIMITER -6 DB: LIM TONE -5.06 dB from OFF (engine.ts: -6.02 vs -0.96 dBFS) within 1.0 dB",
+        "pass r4 LIMITER -12 DB: LIM TONE -11.06 dB from OFF (engine.ts: -12.02 vs -0.96 dBFS) within 1.0 dB",
+        "pass r4 LIMITER OFF takes nothing off: LIM TONE - LIM BACK = 9.55 dB (engine.ts) within 1.0 dB",
+        "pass r4 the -6 dB cap leaves a quiet sound alone: LIM BACK at -6 = at OFF within 0.5 dB",
+        "pass r4 MASTER untouched (the pot: +-3 q12)"
+      ],
+      "mute": [
+        "pass r3-set LIMITER set to -6 DB on the panel (K4 on GLO > SYSTEM 2/2): read 2 = 2, row -6 DB",
+        "pass r3 round 1: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TO",
+        "pass r3 the next patch load (LIM BACK) plays again: level = before the mute within 1.0 dB, the bar note gone",
+        "pass r3 round 2: LIM LOUD at LIMITER -6: sound (frames over -80 dBFS, the fade included) for <= 0.30 s, then every 10 ms frame <= -80 dBFS for >= 1.5 s; the bar says TO",
+        "pass r3 the next patch load (Hera 6 by program change) plays again: chord = before within 2.0 dB, the bar note gone"
+      ],
+      "drawer-original": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "FAIL live-c1-fewer Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+        "FAIL live-c1-reorder Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+        "FAIL live-c2-chorus Live pick (PRESET_LOAD) Cassia 1: ZZ C2 CHORUSFULL",
+        "pass live-l-miss PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)"
+      ],
+      "compare-original": [],
+      "follow-up drawer": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass live-c1-fewer Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+        "pass live-c1-reorder Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+        "pass live-c2-chorus Live pick (PRESET_LOAD) Cassia 1: ZZ C2 CHORUSFULL",
+        "pass live-l-miss PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)"
+      ],
+      "follow-up compare": [],
+      "follow-up labels": [
+        "pass k4 Hera 6 (c1-reorder): every effect's name shows on its pages: COMPRESSOR, REVERB, DELAY, DRIVE",
+        "pass k4 Cassia 1 (c2-chorus): every effect's name shows on its pages: DRIVE, DELAY, REVERB, COMP, CHORUS"
+      ],
+      "follow-up rigcheck-B": []
+    },
+    "load_times_vs_1.36.4": "ok Hera 6 1.36.4 11.17 ms, 1.37.0 10.74 ms; 909 Kit 1.36.4 8.71 ms, 1.37.0 8.85 ms; Cassia 1 1.36.4 13.2 ms, 1.37.0 13.2 ms; Oracle V 1.36.4 12.33 ms, 1.37.0 12.62 ms",
+    "settings": {
+      "after_checks": "ok {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': None}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 185 -> {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': None}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 2 187 (LIMITER -6 at the end; MASTER: the pot, +-3 q12)"
+    },
+    "one_core": "the 1-core notice (D-1130) is not armed on the rig: once the FM-1 gives up its second core only a power-off brings it back (the record sits in .noinit and survives a restart or an install), and the rig's power cannot be switched by a script. It is qualified by the emulator scenario oneCore run alone on the candidate's bytes (DIAG 113 arms one wrong check word: the bar says 1 CORE: POWER OFF TO RESET, DIAG 114/115 keep why and when, PROCESSOR reads 1 CORE) and the host test cpu1; on the rig c0 reads the record while it is empty (INFO byte 28 = 0, DIAG 114 not barred, PROCESSOR 2 CORES, no notice in the bar)",
+    "apps": "FM-1 Big Screen for Mac finds no FM-1 named Matryoshka TEST RIG, so the rig checks send the apps' messages from Python byte for byte (BIG_SCREEN hello 46 53, the firmware-name question 46 4C, PANEL OUT 50 4F, the reader 53 52), as wt/fmlive/build/fl137/bs.py did for #1716",
+    "cassia_chorus": "Cassia 1 + Chorus (k1, k3): with Cassia 1's short Compressor card (Comp, #1734) and its row names without the space (#1737), the FM-1 rebuilds it with a full 16-character preset name kept in the patch's 12 (3,822 of 3,840 bytes); the expectation is the candidate editor's rebuild, which the candidate firmware's own UI (fm1-ui.wasm) matched byte for byte",
+    "rejudged": [
+      "g2: re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the v30 bank with the v31 bank (slotcmp-original)",
+      "e1: run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS",
+      "k1: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor) and Cassia 1 + Chorus, no refusal, every device page = the expected patch's; l-miss: 5 pass, 0 fail",
+      "k3: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 4 of 4 stored patches equal the expected ones",
+      "k4: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the effects' names on the FM-1's pages: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF'] ",
+      "r6: the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slot write by design (Main 2026-12-06): reads diff 0",
+      "z1: run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)"
+    ],
+    "restore": {
+      "method": "v1.35.0's package 6fc3017b reinstalled with wt/rel135's tools (factory v30 c8ed42 layout 5), rigsnap.py restore to the snapshot taken first, compared with build/post135/q/snap-normal135, link reads, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "the 1-core notice (D-1130) is not armed on the rig: once the FM-1 gives up its second core only a power-off brings it back (the record sits in .noinit and survives a restart or an install), and the rig's power cannot be switched by a script. It is qualified by the emulator scenario oneCore run alone on the candidate's bytes (DIAG 113 arms one wrong check word: the bar says 1 CORE: POWER OFF TO RESET, DIAG 114/115 keep why and when, PROCESSOR reads 1 CORE) and the host test cpu1; on the rig c0 reads the record while it is empty (INFO byte 28 = 0, DIAG 114 not barred, PROCESSOR 2 CORES, no notice in the bar)",
+    "FM-1 Big Screen for Mac finds no FM-1 named Matryoshka TEST RIG, so the rig checks send the apps' messages from Python byte for byte (BIG_SCREEN hello 46 53, the firmware-name question 46 4C, PANEL OUT 50 4F, the reader 53 52), as wt/fmlive/build/fl137/bs.py did for #1716",
+    "Cassia 1 + Chorus (k1, k3): with Cassia 1's short Compressor card (Comp, #1734) and its row names without the space (#1737), the FM-1 rebuilds it with a full 16-character preset name kept in the patch's 12 (3,822 of 3,840 bytes); the expectation is the candidate editor's rebuild, which the candidate firmware's own UI (fm1-ui.wasm) matched byte for byte",
+    "the restart in r1 is the package installed again (the FM-1 restarts and reads its settings from flash, as after power-off); the rig's power is not switchable",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): g2: re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the v30 bank with the v31 bank (slotcmp-original)",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): e1: run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): k1: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor) and Cassia 1 + Chorus, no refusal, every device page = the expected patch's; l-miss: 5 pass, 0 fail",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): k3: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 4 of 4 stored patches equal the expected ones",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): k4: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the effects' names on the FM-1's pages: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF'] ",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): r6: the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slot write by design (Main 2026-12-06): reads diff 0",
+    "rig run re-judged (originals kept in docs/measurements/rigcheck-*-original.json): z1: run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)",
+    "the rig checks ran in two sessions on 2026-12-06/07: rig137.sh (run 1, 36 checks) and a follow-up (prep/e1b.sh) for two harness faults Main approved re-running: the drawer cases from a store holding only MATRYOSHKA RIG and the owner replica's pass B entry 8",
+    "the web RC run's test job was rerun once (Main 2026-12-06): attempt 1 failed only on limiter-parity.test.ts's 10 s beforeAll timeout under load; attempt 2 green, the coverage record from it"
+  ],
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}

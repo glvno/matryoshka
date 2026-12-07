@@ -1,0 +1,40 @@
+{
+ "time": "Sun Dec  6 23:05:14 2026",
+ "phase": "screen",
+ "version": "1.37.0",
+ "checks": [
+  {
+   "id": "L1a",
+   "name": "the app asked (01): every row of the screen arrived",
+   "ok": true,
+   "detail": "240 of 240, 1103 messages"
+  },
+  {
+   "id": "L1b",
+   "name": "the sound's name sent",
+   "ok": true,
+   "detail": "['MONOLITH D'] (TEST_SCREEN: MONOLITH D | CONTROLLERS | 0.00 | TUNE | 40.0 | GLIDE)"
+  },
+  {
+   "id": "L1c",
+   "name": "the firmware's name answered: MATRYOSHKA v1.37.0",
+   "ok": true,
+   "detail": [
+    "MATRYOSHKA v1.37.0"
+   ]
+  },
+  {
+   "id": "L1d",
+   "name": "1 s after the last hello a redraw still sends rows",
+   "ok": true,
+   "detail": "210 rows"
+  },
+  {
+   "id": "L1e",
+   "name": "from 3.2 s after the last hello (a redraw at 4.5 s) no row and no name",
+   "ok": true,
+   "detail": "0 messages"
+  }
+ ],
+ "all_pass": true
+}

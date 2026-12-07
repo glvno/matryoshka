@@ -1,0 +1,59 @@
+{
+ "time": "Sun Dec  6 23:06:23 2026",
+ "phase": "reader",
+ "version": "1.37.0",
+ "checks": [
+  {
+   "id": "L4a",
+   "name": "the HELLO answer: MATRYOSHKA v1.37.0 and the words link https://matryoshka.lol/words/79f7ea6861.json",
+   "ok": true,
+   "detail": [
+    "MATRYOSHKA v1.37.0",
+    "https://matryoshka.lol/words/79f7ea6861.json"
+   ]
+  },
+  {
+   "id": "L4b",
+   "name": "the whole screen said at once: first SAY flags 1, each <= 120 chars, the screen's words in it",
+   "ok": true,
+   "detail": "1 SAYs: 'MONOLITH D CONTROLLERS, 0.00 TUNE, 40.0 GLIDE ms, ON GLIDE ON, 0.00 MOD MIX, MONOLITH D edited KEYS WIRED 137 OCT'; screen words not said: []"
+  },
+  {
+   "id": "L4c",
+   "name": "a repeat HELLO from the same reader says nothing new",
+   "ok": true,
+   "detail": "0 SAYs after 2 HELLOs"
+  },
+  {
+   "id": "L4d",
+   "name": "K1 +1: one SAY \"<label> <value>\" with flags 1, the value on the screen; K1 -1: another",
+   "ok": true,
+   "detail": "[(1, '0.08 TUNE')] / [(1, '0.00 TUNE')]"
+  },
+  {
+   "id": "L4e",
+   "name": "GLO: the menu said whole once it settles (GUIDE in it)",
+   "ok": true,
+   "detail": "'MENU MIDI 1/4, OMNI MIDI CHANNEL, ON CLOCK IN, ON MIDI OUT, ON CLOCK OUT, MIDI PANEL SYSTEM EQ INFO GUIDE ALGO tab K1-K4 set GLO/HOME b, MONOLITH D edited KEYS WIRED 137 OCT'"
+  },
+  {
+   "id": "L4f",
+   "name": "WHERE: the whole screen again at once, first SAY flags 1",
+   "ok": true,
+   "detail": "MONOLITH D CONTROLLERS, 0.00 TUNE, 40.0 GLIDE ms, ON GLIDE ON, 0.00 MOD MIX, MONOLITH D edited KEYS WIRED 137 OCT"
+  },
+  {
+   "id": "L4g",
+   "name": "BYE: a knob after it says nothing",
+   "ok": true,
+   "detail": "0 messages"
+  },
+  {
+   "id": "L4h",
+   "name": "the HELLOs stop: nothing said from 5.5 s",
+   "ok": true,
+   "detail": "at 5.6 s 0 messages"
+  }
+ ],
+ "all_pass": true
+}

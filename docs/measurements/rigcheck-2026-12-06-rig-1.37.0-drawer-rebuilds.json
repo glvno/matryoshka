@@ -1,0 +1,117 @@
+{
+ "time": "Sun Dec  6 23:55:52 2026",
+ "phase": "live",
+ "checks": [
+  {
+   "id": "S0",
+   "name": "a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+   "ok": true,
+   "detail": "slot 48"
+  },
+  {
+   "id": "live-c1-fewer",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 22 pages, 204 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2006 B, landed)"
+  },
+  {
+   "id": "live-c1-reorder",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 29 pages, 274 texts, 0 differ, unsettled [], uploads 0/0, put [0], store 0 (2500 B, landed)"
+  },
+  {
+   "id": "live-c2-chorus",
+   "name": "Live pick (PRESET_LOAD) Cassia 1: ZZ C2 CHORUSFULL",
+   "ok": true,
+   "detail": "ACK 0, bar [], messages [], 50 pages, 518 texts, 0 differ, unsettled [], uploads 0/0, put [0, 0], store 0 (3826 B, landed)"
+  },
+  {
+   "id": "live-l-miss",
+   "name": "PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)",
+   "ok": true,
+   "detail": "ACK 8, store 0"
+  }
+ ],
+ "cases": [
+  {
+   "id": "live-c1-fewer",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1F",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/bins/live-c1-fewer-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 204,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c1-reorder",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1R",
+   "upload_base": 0,
+   "put": [
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/bins/live-c1-reorder-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 274,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-c2-chorus",
+   "group": "c",
+   "label": "Cassia 1",
+   "name": "ZZ C2 CHORUSFULL",
+   "upload_base": 0,
+   "put": [
+    0,
+    0
+   ],
+   "load": 0,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/bins/live-c2-chorus-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c2-chorus-want.bin",
+   "upload_want": 0,
+   "diffs": {},
+   "unsettled": [],
+   "texts_compared": 518,
+   "ok": true,
+   "deleted": 0
+  },
+  {
+   "id": "live-l-miss",
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/bins/live-l-miss-fm1.bin",
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-fewer-base.bin",
+   "load": 8
+  }
+ ],
+ "firmware": "1.37.0",
+ "scratch": 48,
+ "all_pass": true
+}

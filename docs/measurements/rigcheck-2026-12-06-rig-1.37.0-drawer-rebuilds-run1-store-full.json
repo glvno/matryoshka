@@ -1,0 +1,1314 @@
+{
+ "time": "Sun Dec  6 23:41:30 2026",
+ "phase": "live",
+ "checks": [
+  {
+   "id": "S0",
+   "name": "a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+   "ok": true,
+   "detail": "slot 47"
+  },
+  {
+   "id": "live-c1-fewer",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1F",
+   "ok": false,
+   "detail": "ACK 8, bar [], messages [], 22 pages, 208 texts, 5 differ, unsettled [], uploads 0/0, put [7], store 0 (2490 B, NOT in the scratch slot)"
+  },
+  {
+   "id": "live-c1-reorder",
+   "name": "Live pick (PRESET_LOAD) Hera 6: ZZ C1R",
+   "ok": false,
+   "detail": "ACK 8, bar [], messages [], 29 pages, 273 texts, 13 differ, unsettled [], uploads 0/0, put [7], store 0 (2490 B, NOT in the scratch slot)"
+  },
+  {
+   "id": "live-c2-chorus",
+   "name": "Live pick (PRESET_LOAD) Cassia 1: ZZ C2 CHORUSFULL",
+   "ok": false,
+   "detail": "ACK 8, bar [], messages [], 50 pages, 515 texts, 1 differ, unsettled [], uploads 0/0, put [0, 7], store 0 (3698 B, landed)"
+  },
+  {
+   "id": "live-l-miss",
+   "name": "PRESET_LOAD of a preset the FM-1 does not hold: S_MISSING (8), the running patch unchanged (bytes: compare135.sh against the base)",
+   "ok": true,
+   "detail": "ACK 8, store 0"
+  }
+ ],
+ "cases": [
+  {
+   "id": "live-c1-fewer",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1F",
+   "upload_base": 0,
+   "put": [
+    7
+   ],
+   "load": 8,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/bins/live-c1-fewer-fm1.bin",
+   "store_landed": false,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-fewer-want.bin",
+   "upload_want": 0,
+   "diffs": {
+    "4.1": {
+     "fm1_only": [
+      [
+       143,
+       188,
+       "0.30"
+      ]
+     ],
+     "expected_only": [
+      [
+       143,
+       187,
+       "0.00"
+      ]
+     ]
+    },
+    "4.4": {
+     "fm1_only": [
+      [
+       50,
+       171,
+       "1.40"
+      ],
+      [
+       57,
+       210,
+       "kHz"
+      ],
+      [
+       96,
+       193,
+       "0.15"
+      ],
+      [
+       189,
+       189,
+       "2.20"
+      ]
+     ],
+     "expected_only": [
+      [
+       50,
+       178,
+       "900"
+      ],
+      [
+       57,
+       216,
+       "Hz"
+      ],
+      [
+       96,
+       192,
+       "0.10"
+      ],
+      [
+       189,
+       189,
+       "2.80"
+      ]
+     ]
+    },
+    "4.6": {
+     "fm1_only": [
+      [
+       96,
+       192,
+       "1.00"
+      ]
+     ],
+     "expected_only": [
+      [
+       96,
+       198,
+       "1.13"
+      ]
+     ]
+    },
+    "4.7": {
+     "fm1_only": [
+      [
+       50,
+       174,
+       "10.0"
+      ],
+      [
+       96,
+       175,
+       "800"
+      ],
+      [
+       143,
+       188,
+       "0.60"
+      ],
+      [
+       189,
+       175,
+       "500"
+      ]
+     ],
+     "expected_only": [
+      [
+       50,
+       170,
+       "60.0"
+      ],
+      [
+       96,
+       176,
+       "499"
+      ],
+      [
+       143,
+       189,
+       "0.55"
+      ],
+      [
+       189,
+       176,
+       "250"
+      ]
+     ]
+    },
+    "6.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DELAY OFF"
+      ],
+      [
+       50,
+       176,
+       "250"
+      ],
+      [
+       53,
+       18,
+       "TIME"
+      ],
+      [
+       57,
+       213,
+       "ms"
+      ],
+      [
+       96,
+       187,
+       "0.40"
+      ],
+      [
+       99,
+       18,
+       "FB"
+      ],
+      [
+       143,
+       188,
+       "0.30"
+      ],
+      [
+       146,
+       18,
+       "MIX"
+      ],
+      [
+       189,
+       183,
+       "FREE"
+      ],
+      [
+       192,
+       18,
+       "SYNC"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "OUTPUT"
+      ],
+      [
+       50,
+       189,
+       "0.39"
+      ],
+      [
+       53,
+       18,
+       "LEVEL"
+      ],
+      [
+       99,
+       18,
+       "-"
+      ],
+      [
+       146,
+       18,
+       "-"
+      ],
+      [
+       192,
+       18,
+       "-"
+      ]
+     ]
+    }
+   },
+   "unsettled": [],
+   "texts_compared": 208,
+   "ok": false,
+   "deleted": 8
+  },
+  {
+   "id": "live-c1-reorder",
+   "group": "c",
+   "label": "Hera 6",
+   "name": "ZZ C1R",
+   "upload_base": 0,
+   "put": [
+    7
+   ],
+   "load": 8,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/bins/live-c1-reorder-fm1.bin",
+   "store_landed": false,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-reorder-want.bin",
+   "upload_want": 0,
+   "diffs": {
+    "4.1": {
+     "fm1_only": [
+      [
+       143,
+       188,
+       "0.30"
+      ]
+     ],
+     "expected_only": [
+      [
+       143,
+       187,
+       "0.00"
+      ]
+     ]
+    },
+    "4.4": {
+     "fm1_only": [
+      [
+       50,
+       171,
+       "1.40"
+      ],
+      [
+       57,
+       210,
+       "kHz"
+      ],
+      [
+       96,
+       193,
+       "0.15"
+      ],
+      [
+       189,
+       189,
+       "2.20"
+      ]
+     ],
+     "expected_only": [
+      [
+       50,
+       178,
+       "900"
+      ],
+      [
+       57,
+       216,
+       "Hz"
+      ],
+      [
+       96,
+       192,
+       "0.10"
+      ],
+      [
+       189,
+       189,
+       "2.80"
+      ]
+     ]
+    },
+    "4.6": {
+     "fm1_only": [
+      [
+       96,
+       192,
+       "1.00"
+      ]
+     ],
+     "expected_only": [
+      [
+       96,
+       198,
+       "1.13"
+      ]
+     ]
+    },
+    "4.7": {
+     "fm1_only": [
+      [
+       50,
+       174,
+       "10.0"
+      ],
+      [
+       96,
+       175,
+       "800"
+      ],
+      [
+       143,
+       188,
+       "0.60"
+      ],
+      [
+       189,
+       175,
+       "500"
+      ]
+     ],
+     "expected_only": [
+      [
+       50,
+       170,
+       "60.0"
+      ],
+      [
+       96,
+       176,
+       "499"
+      ],
+      [
+       143,
+       189,
+       "0.55"
+      ],
+      [
+       189,
+       176,
+       "250"
+      ]
+     ]
+    },
+    "5.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DRIVE OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       192,
+       "1.00"
+      ],
+      [
+       53,
+       18,
+       "DRIVE"
+      ],
+      [
+       96,
+       182,
+       "SOFT"
+      ],
+      [
+       99,
+       18,
+       "MODE"
+      ],
+      [
+       143,
+       192,
+       "1.00"
+      ],
+      [
+       146,
+       18,
+       "LEVEL"
+      ],
+      [
+       189,
+       187,
+       "0.00"
+      ],
+      [
+       192,
+       18,
+       "SYM"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "COMPRESSOR OFF"
+      ],
+      [
+       6,
+       134,
+       "PAGE"
+      ],
+      [
+       50,
+       165,
+       "-20.0"
+      ],
+      [
+       53,
+       18,
+       "THRESH"
+      ],
+      [
+       57,
+       216,
+       "dB"
+      ],
+      [
+       96,
+       188,
+       "8.00"
+      ],
+      [
+       99,
+       18,
+       "RATIO"
+      ],
+      [
+       143,
+       182,
+       "3.0"
+      ],
+      [
+       146,
+       18,
+       "ATTACK"
+      ],
+      [
+       150,
+       213,
+       "ms"
+      ],
+      [
+       189,
+       176,
+       "250"
+      ],
+      [
+       192,
+       18,
+       "RELEASE"
+      ],
+      [
+       196,
+       213,
+       "ms"
+      ]
+     ]
+    },
+    "5.1": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DRIVE OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       194,
+       "OFF"
+      ],
+      [
+       53,
+       18,
+       "DC"
+      ],
+      [
+       99,
+       18,
+       "-"
+      ],
+      [
+       146,
+       18,
+       "-"
+      ],
+      [
+       192,
+       18,
+       "-"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "COMPRESSOR OFF"
+      ],
+      [
+       6,
+       134,
+       "PAGE"
+      ],
+      [
+       50,
+       172,
+       "0.00"
+      ],
+      [
+       53,
+       18,
+       "GAIN"
+      ],
+      [
+       57,
+       216,
+       "dB"
+      ],
+      [
+       96,
+       190,
+       "MIDI"
+      ],
+      [
+       99,
+       18,
+       "SIDESRC"
+      ],
+      [
+       143,
+       210,
+       "16"
+      ],
+      [
+       146,
+       18,
+       "SIDECH"
+      ],
+      [
+       189,
+       174,
+       "CC 119"
+      ],
+      [
+       192,
+       18,
+       "SIDEMSG"
+      ]
+     ]
+    },
+    "5.2": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DRIVE OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       194,
+       "OFF"
+      ],
+      [
+       53,
+       18,
+       "DC"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "COMPRESSOR OFF"
+      ],
+      [
+       6,
+       134,
+       "PAGE"
+      ],
+      [
+       50,
+       179,
+       "100"
+      ],
+      [
+       53,
+       18,
+       "HOLD"
+      ],
+      [
+       57,
+       213,
+       "ms"
+      ]
+     ]
+    },
+    "6.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DELAY OFF"
+      ],
+      [
+       50,
+       176,
+       "250"
+      ],
+      [
+       53,
+       18,
+       "TIME"
+      ],
+      [
+       57,
+       213,
+       "ms"
+      ],
+      [
+       96,
+       187,
+       "0.40"
+      ],
+      [
+       99,
+       18,
+       "FB"
+      ],
+      [
+       143,
+       188,
+       "0.30"
+      ],
+      [
+       189,
+       183,
+       "FREE"
+      ],
+      [
+       192,
+       18,
+       "SYNC"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "REVERB"
+      ],
+      [
+       50,
+       188,
+       "0.30"
+      ],
+      [
+       53,
+       18,
+       "SIZE"
+      ],
+      [
+       96,
+       189,
+       "0.70"
+      ],
+      [
+       99,
+       18,
+       "DAMP"
+      ],
+      [
+       143,
+       193,
+       "0.12"
+      ],
+      [
+       189,
+       175,
+       "12.0"
+      ],
+      [
+       192,
+       18,
+       "PRE"
+      ],
+      [
+       196,
+       213,
+       "ms"
+      ]
+     ]
+    },
+    "6.1": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "DELAY OFF"
+      ],
+      [
+       50,
+       194,
+       "OFF"
+      ],
+      [
+       53,
+       18,
+       "PINGPONG"
+      ],
+      [
+       96,
+       185,
+       "TIME"
+      ],
+      [
+       99,
+       18,
+       "NOTE"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "REVERB"
+      ],
+      [
+       50,
+       187,
+       "0.00"
+      ],
+      [
+       53,
+       18,
+       "MOD"
+      ],
+      [
+       96,
+       194,
+       "OFF"
+      ],
+      [
+       99,
+       18,
+       "FREEZE"
+      ]
+     ]
+    },
+    "7.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "REVERB OFF"
+      ],
+      [
+       6,
+       105,
+       "PAGE"
+      ],
+      [
+       50,
+       188,
+       "0.50"
+      ],
+      [
+       53,
+       18,
+       "SIZE"
+      ],
+      [
+       99,
+       18,
+       "DAMP"
+      ],
+      [
+       189,
+       169,
+       "0.00"
+      ],
+      [
+       192,
+       18,
+       "PRE"
+      ],
+      [
+       196,
+       213,
+       "ms"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "DELAY OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       176,
+       "250"
+      ],
+      [
+       53,
+       18,
+       "TIME"
+      ],
+      [
+       57,
+       213,
+       "ms"
+      ],
+      [
+       99,
+       18,
+       "FB"
+      ],
+      [
+       189,
+       183,
+       "FREE"
+      ],
+      [
+       192,
+       18,
+       "SYNC"
+      ]
+     ]
+    },
+    "7.1": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "REVERB OFF"
+      ],
+      [
+       6,
+       105,
+       "PAGE"
+      ],
+      [
+       50,
+       188,
+       "0.30"
+      ],
+      [
+       53,
+       18,
+       "MOD"
+      ],
+      [
+       96,
+       194,
+       "OFF"
+      ],
+      [
+       99,
+       18,
+       "FREEZE"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "DELAY OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       194,
+       "OFF"
+      ],
+      [
+       53,
+       18,
+       "PINGPONG"
+      ],
+      [
+       96,
+       185,
+       "TIME"
+      ],
+      [
+       99,
+       18,
+       "NOTE"
+      ]
+     ]
+    },
+    "8.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "COMPRESSOR OFF"
+      ],
+      [
+       6,
+       134,
+       "PAGE"
+      ],
+      [
+       50,
+       165,
+       "-20.0"
+      ],
+      [
+       53,
+       18,
+       "THRESH"
+      ],
+      [
+       57,
+       216,
+       "dB"
+      ],
+      [
+       96,
+       188,
+       "8.00"
+      ],
+      [
+       99,
+       18,
+       "RATIO"
+      ],
+      [
+       143,
+       182,
+       "3.0"
+      ],
+      [
+       146,
+       18,
+       "ATTACK"
+      ],
+      [
+       150,
+       213,
+       "ms"
+      ],
+      [
+       189,
+       176,
+       "250"
+      ],
+      [
+       192,
+       18,
+       "RELEASE"
+      ],
+      [
+       196,
+       213,
+       "ms"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "DRIVE OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       192,
+       "1.00"
+      ],
+      [
+       53,
+       18,
+       "DRIVE"
+      ],
+      [
+       96,
+       182,
+       "SOFT"
+      ],
+      [
+       99,
+       18,
+       "MODE"
+      ],
+      [
+       143,
+       192,
+       "1.00"
+      ],
+      [
+       146,
+       18,
+       "LEVEL"
+      ],
+      [
+       189,
+       187,
+       "0.00"
+      ],
+      [
+       192,
+       18,
+       "SYM"
+      ]
+     ]
+    },
+    "8.1": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "COMPRESSOR OFF"
+      ],
+      [
+       6,
+       134,
+       "PAGE"
+      ],
+      [
+       50,
+       172,
+       "0.00"
+      ],
+      [
+       53,
+       18,
+       "GAIN"
+      ],
+      [
+       57,
+       216,
+       "dB"
+      ],
+      [
+       96,
+       190,
+       "MIDI"
+      ],
+      [
+       99,
+       18,
+       "SIDESRC"
+      ],
+      [
+       143,
+       210,
+       "16"
+      ],
+      [
+       146,
+       18,
+       "SIDECH"
+      ],
+      [
+       189,
+       174,
+       "CC 119"
+      ],
+      [
+       192,
+       18,
+       "SIDEMSG"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "DRIVE OFF"
+      ],
+      [
+       6,
+       104,
+       "PAGE"
+      ],
+      [
+       50,
+       194,
+       "OFF"
+      ],
+      [
+       53,
+       18,
+       "DC"
+      ],
+      [
+       99,
+       18,
+       "-"
+      ],
+      [
+       146,
+       18,
+       "-"
+      ],
+      [
+       192,
+       18,
+       "-"
+      ]
+     ]
+    }
+   },
+   "unsettled": [],
+   "texts_compared": 273,
+   "ok": false,
+   "deleted": 8
+  },
+  {
+   "id": "live-c2-chorus",
+   "group": "c",
+   "label": "Cassia 1",
+   "name": "ZZ C2 CHORUSFULL",
+   "upload_base": 0,
+   "put": [
+    0,
+    7
+   ],
+   "load": 8,
+   "bar": [],
+   "messages": [],
+   "store": 0,
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/bins/live-c2-chorus-fm1.bin",
+   "store_landed": true,
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c2-chorus-want.bin",
+   "upload_want": 0,
+   "diffs": {
+    "9.0": {
+     "fm1_only": [
+      [
+       6,
+       6,
+       "OUTPUT"
+      ],
+      [
+       50,
+       189,
+       "0.66"
+      ],
+      [
+       53,
+       18,
+       "LEVEL"
+      ],
+      [
+       99,
+       18,
+       "-"
+      ],
+      [
+       146,
+       18,
+       "-"
+      ]
+     ],
+     "expected_only": [
+      [
+       6,
+       6,
+       "CHORUS"
+      ],
+      [
+       50,
+       173,
+       "0.60"
+      ],
+      [
+       53,
+       18,
+       "RATE"
+      ],
+      [
+       57,
+       216,
+       "Hz"
+      ],
+      [
+       96,
+       188,
+       "0.50"
+      ],
+      [
+       99,
+       18,
+       "DEPTH"
+      ],
+      [
+       143,
+       188,
+       "0.50"
+      ],
+      [
+       146,
+       18,
+       "MIX"
+      ]
+     ]
+    }
+   },
+   "unsettled": [],
+   "texts_compared": 515,
+   "ok": false,
+   "deleted": 8
+  },
+  {
+   "id": "live-l-miss",
+   "fm1_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/bins/live-l-miss-fm1.bin",
+   "want_bin": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137/c1-fewer-base.bin",
+   "load": 8
+  }
+ ],
+ "firmware": "1.37.0",
+ "scratch": 47,
+ "all_pass": false
+}

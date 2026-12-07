@@ -1,0 +1,14 @@
+{
+ "time": "Sun Dec  6 23:04:56 2026",
+ "phase": "slotcmp",
+ "checks": [
+  {
+   "id": "g2",
+   "name": "each bank slot's load (program change to SLOT_NOW, median of 3) on 1.36 no slower than on 1.35.0 by more than 10 % or 3 ms",
+   "ok": false,
+   "detail": "slower: ['11', '14']; 1: 17.5 -> 17.0 ms, 2: 35.0 -> 31.7 ms, 3: 11.2 -> 11.8 ms, 4: 26.3 -> 25.6 ms, 5: 20.6 -> 20.1 ms, 6: 28.4 -> 26.1 ms, 7: 30.9 -> 30.5 ms, 8: 30.4 -> 28.9 ms, 9: 26.0 -> 26.0 ms, 10: 34.9 -> 34.3 ms, 11: 22.9 -> 26.9 ms, 12: 23.9 -> 22.9 ms, 13: 38.9 -> 38.2 ms, 14: 42.5 -> 49.6 ms, 15: 56.0 -> 54.7 ms, 16: 48.2 -> 48.7 ms, 17: 56.8 -> 57.4 ms, 18: 62.6 -> 60.7 ms, 19: 36.7 -> 36.5 ms, 20: 43.1 -> 39.4 ms, 21: 17.1 -> 19.0 ms, 48: 26.0 -> 25.6 ms"
+  }
+ ],
+ "cases": [],
+ "all_pass": false
+}

@@ -1,0 +1,22 @@
+{
+ "time": "Mon Dec  7 00:01:59 2026",
+ "phase": "labels",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/expect137"
+ ],
+ "checks": [
+  {
+   "id": "k4",
+   "name": "Hera 6 (c1-reorder): every effect's name shows on its pages: COMPRESSOR, REVERB, DELAY, DRIVE",
+   "ok": true,
+   "detail": "upload 0, 29 pages, not shown: none; the compressor's: ['COMPRESSOR OFF']"
+  },
+  {
+   "id": "k4",
+   "name": "Cassia 1 (c2-chorus): every effect's name shows on its pages: DRIVE, DELAY, REVERB, COMP, CHORUS",
+   "ok": true,
+   "detail": "upload 0, 50 pages, not shown: none; the compressor's: ['COMP OFF']"
+  }
+ ],
+ "all_pass": true
+}

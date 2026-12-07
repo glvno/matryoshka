@@ -1,0 +1,138 @@
+{
+ "snap": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/snap-1364",
+ "tree": "/Users/mg/projects/music/fm1/wt/rel137",
+ "slots": {
+  "1": {
+   "name": "MONOLITH D",
+   "was": "9a23428ea01bb5e3ccb1e4b0f62fa479bc3281adcf3b5216ed0fc5f1ef21fb9d",
+   "sha256": "5c09966df27be36d244782c32a583140c4d9b2919d06beea779719a459bb7df0",
+   "why": "a released copy: today's patch"
+  },
+  "2": {
+   "name": "ORACLE V",
+   "was": "be46142f6dedcc75c058f9dafbfc0aa759b6b39469e8966de92ce97c6d899331",
+   "sha256": "6d30bc9b43c31eb754ab49382d9f7f93aa1b8100484a7ce1161ea0de7093cd42",
+   "why": "a released copy: today's patch"
+  },
+  "3": {
+   "name": "SILVER BOX",
+   "was": "4d2c1d449fb738f36fc3dd3f9d21f1e33d28c1adff0ce4c35a53beb5b9d07044",
+   "sha256": "19c4d0f3ae9e6d4897b7364df75ef3e1e5b778cbd7af0577263b872399ff8512",
+   "why": "a released copy: today's patch"
+  },
+  "4": {
+   "name": "HERA 6",
+   "was": "15b89e4fa487bef59b54178775dcc8907feccfa004c9fc446d0b77f0a5dfa581",
+   "sha256": "16b0ce994b07500acaa5ce055510ae307d019bf425c97fcb1a62dc0e6f9467b2",
+   "why": "a released copy: today's patch"
+  },
+  "5": {
+   "name": "SALLEN 20",
+   "was": "4f892491953a0972f81ef09d1add6495eb96a94ef723aae917910a10bce4e421",
+   "sha256": "4f892491953a0972f81ef09d1add6495eb96a94ef723aae917910a10bce4e421",
+   "why": "not a released copy (an edit saved): kept"
+  },
+  "6": {
+   "name": "EXPANDER S",
+   "was": "ecc487444d6f70e0913feb81a6b50c1e2e96feeba36964a3b42a6a49fd941b46",
+   "sha256": "13991abb9b9f2d77ca6645bbbc8463b0365cef0c354aa8d9c662f92875ee7f46",
+   "why": "a released copy: today's patch"
+  },
+  "7": {
+   "name": "ALGO FOUR",
+   "was": "c6e73dfc15d83efa78dfe5b3c05a8c103f7fd805d8607ce3395045e16a719322",
+   "sha256": "9a6f6732aee4f6ba1c82ff5694038ef74c21adca6d408be47139ba6137fe88dd",
+   "why": "a released copy: today's patch"
+  },
+  "8": {
+   "name": "CANVAS",
+   "was": "7d695ffd1b3aee8e99c1b36b3307e1cd68b809ef183f6421d06580fb04a2f605",
+   "sha256": "64880ed9293ba4f7befa2ae7d0ba2d873d8e62b549de348675731a4de5fabcb6",
+   "why": "a released copy: today's patch"
+  },
+  "9": {
+   "name": "WANDERER",
+   "was": "938a0c844b779b952c74165051d9f7c687cc3b9ec5586b67a7d0720041bea941",
+   "sha256": "931368e0eda298941a167dde0c4f59ca926b42fbbb7102473cc885e592915a26",
+   "why": "a released copy: today's patch"
+  },
+  "10": {
+   "name": "BRIEFCASE 3",
+   "was": "f88e35ca4293466f41b634299162e53c11f412ee9a7540eb3b46d1b740b0b3a7",
+   "sha256": "5a97992839d7318696b81a31870c212abbc61ef798fd7789f1fad739a62725d1",
+   "why": "a released copy: today's patch"
+  },
+  "11": {
+   "name": "IO 4",
+   "was": "eead0dd11d2797cc2e87000303b39ea6d86e53d75c9afc102d880d4f40df5b97",
+   "sha256": "6be4516464308de8fa9cd7c10ec9e3f9a63d67a52b2ce09940fbedb69e7f3035",
+   "why": "a released copy: today's patch"
+  },
+  "12": {
+   "name": "VERNON 100",
+   "was": "a502d57938bb39b59a966f878d7db338ff534d9532741f7e70b21638fb354c79",
+   "sha256": "a0e32f61ca4d40c0eed38b6235f3db6729ef6bdb1b1b2e0bc238920dc26c7177",
+   "why": "a released copy: today's patch"
+  },
+  "13": {
+   "name": "8 LIRE",
+   "was": "e78e745b9567fa202ea45b0b91d7f50087f6cc2104f29bd30edac1cd4f444acb",
+   "sha256": "e78e745b9567fa202ea45b0b91d7f50087f6cc2104f29bd30edac1cd4f444acb",
+   "why": "a released copy, today's the same bytes"
+  },
+  "14": {
+   "name": "ELVIRA 2",
+   "was": "729f98848341f47d8e675502d27383457b927753b7794d654a976235b92cb5bd",
+   "sha256": "729f98848341f47d8e675502d27383457b927753b7794d654a976235b92cb5bd",
+   "why": "a released copy, today's the same bytes"
+  },
+  "15": {
+   "name": "SCROUNGE",
+   "was": "d53a6fa09607e36a775ec19250e2136325bb60f23d7ea24910190d6b92fa3700",
+   "sha256": "d53a6fa09607e36a775ec19250e2136325bb60f23d7ea24910190d6b92fa3700",
+   "why": "a released copy, today's the same bytes"
+  },
+  "16": {
+   "name": "MERIDIAN 8",
+   "was": "916d5aed4f7a8a8fd6f34c5aee3e707a63931dc5b5e18f0f017b9ec11267ee0b",
+   "sha256": "916d5aed4f7a8a8fd6f34c5aee3e707a63931dc5b5e18f0f017b9ec11267ee0b",
+   "why": "a released copy, today's the same bytes"
+  },
+  "17": {
+   "name": "808 KIT",
+   "was": "7aa5b2f56863338ca6d192ebf67a6dfddac5e9c15839f380f3c48bdc7d7f5f90",
+   "sha256": "7aa5b2f56863338ca6d192ebf67a6dfddac5e9c15839f380f3c48bdc7d7f5f90",
+   "why": "a released copy, today's the same bytes"
+  },
+  "18": {
+   "name": "909 KIT",
+   "was": "53e12f6b655f4f7c2ce492da8194f060faebf1631f3fda72db003147285c2016",
+   "sha256": "53e12f6b655f4f7c2ce492da8194f060faebf1631f3fda72db003147285c2016",
+   "why": "a released copy, today's the same bytes"
+  },
+  "19": {
+   "name": "CASSIA 1",
+   "was": "b95996158211bb16ec73c13e57e2c2d5c2a91040cea526d545984b8009482b90",
+   "sha256": "2f8e59206818d5936d698cb92ec92fab344d1c20a59318d28513cf7a7ff35e67",
+   "why": "a released copy: today's patch"
+  },
+  "20": {
+   "name": "VERONA DRUM 1",
+   "was": "1ca134b3a212eafc409b3e6791e4cacadc948410a02880fb547a7ab0dca3fb7a",
+   "sha256": "1ca134b3a212eafc409b3e6791e4cacadc948410a02880fb547a7ab0dca3fb7a",
+   "why": "a released copy, today's the same bytes"
+  },
+  "21": {
+   "name": "SHUSH 101",
+   "was": "80926d7c2803cd7fad728c5e168855c1670f73ba53f1ba3c19555ffa540db082",
+   "sha256": "cb9b86789de8eb49d7993efd035971a46fdd800a554de48bedf95d193e8ffd62",
+   "why": "a released copy: today's patch"
+  },
+  "48": {
+   "name": "RIG KEEP",
+   "was": "92dc6ab05d475225e377797eae489c93dd86c1d4cdb19de666daeba95be30bcc",
+   "sha256": "92dc6ab05d475225e377797eae489c93dd86c1d4cdb19de666daeba95be30bcc",
+   "why": "not a factory name: kept"
+  }
+ }
+}
