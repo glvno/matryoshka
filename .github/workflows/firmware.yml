@@ -195,20 +195,20 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends llvm
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
-          # Each experiment uses the same size-optimized baseline. The normal build above uses -O2 on the audio path.
-          for variant in size aot ram aot-ram; do
-            aot=0; ram=0
-            case "$variant" in aot) aot=1;; ram) ram=1;; aot-ram) aot=1; ram=1;; esac
+          # cpu-survey-138 (branch survey/cpu138 only): the normal -O2 build with each line of tools/cold_variants.txt
+          # ("NAME fn,fn,...") built for size out of line (tools/size_fns.py SIZE_COLD)
+          while read -r variant list <&3; do
+            [ -n "$variant" ] || continue
             mkdir -p "build/variants/$variant"
-            ENG_AOT=$aot ENG_RAMCODE=$ram FELUCCA_SPEED=0 python3 tools/build.py 2>&1 | tee "build/variants/$variant/build.log"
+            SIZE_COLD=$list python3 tools/build.py 2>&1 | tee "build/variants/$variant/build.log"
             test "${PIPESTATUS[0]}" -eq 0
             if grep -E "warning:" "build/variants/$variant/build.log" | grep -v "SDK .* differs"; then exit 1; fi
             cp build/matryoshka.bin build/matryoshka.fwsc build/matryoshka.json build/matryoshka.elf "build/variants/$variant/"
-            M1_EMU_MIDI=1 ENG_AOT=$aot ENG_RAMCODE=$ram FELUCCA_SPEED=0 python3 tools/build.py 2>&1 | tee "build/variants/$variant/bridge.log"
+            M1_EMU_MIDI=1 SIZE_COLD=$list python3 tools/build.py 2>&1 | tee "build/variants/$variant/bridge.log"
             test "${PIPESTATUS[0]}" -eq 0
             if grep -E "warning:" "build/variants/$variant/bridge.log" | grep -v "SDK .* differs"; then exit 1; fi
             cp build/matryoshka.bin "build/variants/$variant/matryoshka-emu.bin"
-          done
+          done 3< tools/cold_variants.txt
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.experiments
         with:

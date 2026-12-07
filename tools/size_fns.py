@@ -14,6 +14,7 @@ RAM code (.ram_text: the flash driver, run with the flash off; .c1_text: the sec
 'optsize' even when the interrupt reaches it: build.py checks it calls nothing and reads no flash address, and inlining
 at -O2 could break that.
   size_fns.py IN.ll OUT.ll"""
+import os
 import re
 import sys
 from pathlib import Path
@@ -52,6 +53,10 @@ def inline_calls(body):
         at = i
     return "".join(out) + body[at:]
 
+
+# cpu-survey-138 (experiment, branch survey/cpu138 only): functions on the audio path built for size anyway, out of line
+# ('noinline', or the -O2 caller would inline them and compile them for speed). SIZE_COLD (comma list) overrides.
+COLD = tuple(filter(None, os.environ.get("SIZE_COLD", "").split(",")))
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
@@ -93,8 +98,11 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
-        if name in speed and not ramcode:
+        if name in speed and not ramcode and name not in COLD:
             return m.group(0)
+        if name in speed and name in COLD:
+            sized.append(name)
+            return m.group(1) + " optsize noinline" + m.group(3)
         (ram if name in speed else sized).append(name)
         if name in timing or ramcode:
             return m.group(1) + " optsize" + m.group(3)
