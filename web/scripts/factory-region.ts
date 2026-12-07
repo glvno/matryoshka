@@ -18,19 +18,22 @@
 // D-1703) is layout 5 whose patches are coded with factory-coder.ts (firmware/src/mc_unpack.h) instead of LZ and whose
 // patch records grow to 40 bytes: bytes 36..39 hold the CRC-32 of what a factory slot keeps of the patch (restCrc), which
 // a load compares instead of decoding (firmware/src/fm1_save.h fs_factory); 1.34 and 1.35 read layout 5 alone, refuse a
-// layout 6 region as newer and keep v1.35.0's v30 image. The built-in effects stay LZ.
+// layout 6 region as newer and keep v1.35.0's v30 image.
 // From 1.36 the HELP sections (help-section.ts: the controls sheet's and the GUIDE's words, D-1466) come between those
 // zero bytes and the logo; firmware before 1.36 never reads them. From 1.37 (flash plan C) the region also lists the
 // released sets and copies of the firmware tier's patches, named after its copies (`others`), and the tier lists none:
-// they are read only with a region (firmware/src/main.c factory_sync).
+// they are read only with a region (firmware/src/main.c factory_sync). Layout 7 (1.38, D-1705) is layout 6 whose presets
+// are kept as each family's value tables and choices with their names shared (presetSection) and whose built-in effects
+// are coded with factory-coder.ts instead of LZ; 1.36 and 1.37 read layouts up to 6, refuse a layout 7 region as newer and
+// keep v1.37.0's v31 image.
 import { sectionCuts } from '../src/bin-parse';
-import { lzPack, lzUnpack } from './factory-lz';
 import { mcCheckInPlace, mcPack } from './factory-coder';
 
 export const REGION_SIZE = 18 * 0x1000;
 export const HEADER = 64;
 export const MAGIC = 0x3143464d;            // "MFC1"
-export const LAYOUT = 6;
+export const LAYOUT = 7;
+export const EFFECT_CAP = 2048;             // the buffer the FM-1 decodes a built-in effect into in place (drawer.c DRW_REC_MAX)
 export const PRESET_VALUES = 351;           // a factory preset's values at most (factory.c FC_VALUES, presetstore.c PS_MAXV)
 export const TIER_SET = 0xffffff;           // the factory set of a bank written from the firmware tier alone (factory.c FC_TIER_SET)
 export const UNPACK_CAP = 3840;             // the buffer the FM-1 unpacks a patch into in place (proto.c M1_PATCH_MAX)
@@ -174,59 +177,141 @@ class Writer {
 
 const ascii = (s: string, n: number): string => s.toUpperCase().replace(/[^ -~]/g, '').replace(/"/g, '').slice(0, n);
 
-/** the presets section: the structures' column, the entries, the values (dictionary indexes, `bits` each), changed rows and
- *  names; a preset whose values differ from the first of its structure and length in few rows keeps only those rows */
+/** bits written low first, from each byte's bit 0 (factory.c fc_bits reads them) */
+class BitWriter {
+  bytes: number[] = [];
+  private n = 0;
+  put(v: number, k: number): void {
+    for (let i = 0; i < k; i++, this.n++) {
+      if (!(this.n & 7)) this.bytes.push(0);
+      if (v >>> i & 1) this.bytes[this.n >> 3] |= 1 << (this.n & 7);
+    }
+  }
+  /** m >= 1 as factory.c fc_gamma reads it: z zero bits, a one, then m's low z bits (z = floor(log2 m)) */
+  gamma(m: number): void {
+    const z = 31 - Math.clz32(m);
+    this.put(0, z);
+    this.put(1, 1);
+    this.put(m - (1 << z), z);
+  }
+}
+
+/** the bits that pick one of m values (factory.c fc_width) */
+export const choiceWidth = (m: number): number => m <= 1 ? 0 : 32 - Math.clz32(m - 1);
+
+/** the names' bytes: each name once, NUL ended, a name that ends another one pointing into it; and each name's offset in
+ *  them */
+function namePool(names: string[]): { bytes: number[]; at: Map<string, number> } {
+  let pool = '';
+  const at = new Map<string, number>();
+  for (const s of [...new Set(names)].sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0))) {
+    const i = pool.indexOf(`${s}\0`);
+    if (i >= 0) at.set(s, i);
+    else { at.set(s, pool.length); pool += `${s}\0`; }
+  }
+  return { bytes: [...pool].map((c) => c.charCodeAt(0)), at };
+}
+
+/** the presets section (layout 7, D-1705; firmware/src/factory.c fc_preset_*): the presets in runs of one structure and one
+ *  count of values, its family; per family the values each row takes (its table: dictionary indexes, `bits` each) and per
+ *  preset which of them each row holds (its choices); the names, each kept once. Offsets from the section's start:
+ *    u16 families, u16 spare (0);
+ *    16 bytes a family, in the presets' order: u32 structure, u8 presets, u8 spare, u16 values per preset, u16 offset of
+ *      its table, u16 offset of its choices, u16 a preset's choice bits, u16 CRC-16 of its table and choices;
+ *    u16 a preset: the offset of its name (NUL ended);
+ *    per family its table, then its choices; then the names.
+ *  A table is bits, low first: per row, how many values it takes (m, 1..32, fc_gamma's code), then those m dictionary
+ *  indexes. A preset's choices are the family's choice bits from its index in the family times their count: per row of
+ *  more than one value, in row order, the value's place in the row's list (choiceWidth(m) bits). */
 function presetSection(presets: RegionPreset[]): { bytes: number[]; dict: number[]; bits: number } {
   const dict = [...new Set(presets.flatMap((p) => p.values))];
   const index = new Map(dict.map((v, i) => [v, i]));
   const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, dict.length))));
   if (bits > 16) throw new Error('the factory preset values outgrow a 16-bit dictionary index');
-  const pack = (v: number[]): number[] => {
-    const out = new Uint8Array(Math.ceil(v.length * bits / 8) + 2);
-    v.forEach((value, i) => {
-      const at = i * bits, enc = index.get(value)! << (at & 7);
-      for (let b = 0; b < Math.ceil((bits + (at & 7)) / 8); b++) out[(at >> 3) + b] |= enc >>> (8 * b) & 255;
-    });
-    return [...out];
-  };
   const perStructure = new Map<string, number>();
   for (const p of presets) perStructure.set(p.structure, (perStructure.get(p.structure) ?? 0) + 1);
   for (const [s, n] of perStructure) if (n > STRUCT_PRESETS) throw new Error(`structure ${s} has ${n} factory presets, over ${STRUCT_PRESETS}`);
-  const bases = new Map<string, number>();
-  const recs = presets.map((p, i) => {
+  const fams: { structure: number; n: number; first: number; count: number }[] = [];
+  presets.forEach((p, i) => {
     if (p.values.length > PRESET_VALUES) throw new Error(`${p.name}: ${p.values.length} values, a factory preset holds ${PRESET_VALUES}`);
-    const key = `${p.structure}/${p.values.length}`;
-    const base = bases.get(key);
-    if (base === undefined || p.name.toUpperCase() === 'INIT') bases.set(key, i);
-    const rows = base === undefined ? [] : p.values.flatMap((v, r) => v === presets[base].values[r] ? [] : [r]);
-    // (changed rows are one byte each, so a preset of more than 256 values is kept complete)
-    const sparse = base !== undefined && p.name.toUpperCase() !== 'INIT' && p.values.length <= 256 && rows.length * (bits + 8) + 64 < p.values.length * bits;
-    const v = pack(sparse ? rows.map((r) => p.values[r]) : p.values);
-    return { base: sparse ? base : 0xffff, rows: sparse ? rows : [], v };
+    const structure = parseInt(p.structure, 16) >>> 0, f = fams[fams.length - 1];
+    if (f && f.structure === structure && f.n === p.values.length) f.count++;
+    else fams.push({ structure, n: p.values.length, first: i, count: 1 });
   });
+  if (!presets.length) return { bytes: [], dict, bits };   // (the firmware tier's: never read, fc_npresets)
+  const names = presets.map((p) => ascii(p.name, PNAME));
+  const pool = namePool(names);
   const w = new Writer();
-  for (const p of presets) w.u32(parseInt(p.structure, 16));
-  const entries = w.at;
-  w.raw(new Array(16 * presets.length).fill(0));
-  recs.forEach((r, i) => {
-    const e = entries + 16 * i, v = w.at;
-    w.raw(r.v);
-    const rows = r.rows.length ? w.at : 0;
-    w.raw(r.rows);
-    const name = w.at;
-    w.text(ascii(presets[i].name, PNAME), ascii(presets[i].name, PNAME).length + 1);
+  w.u16(fams.length);
+  w.u16(0);
+  const famAt = w.at;
+  w.raw(new Array(16 * fams.length).fill(0));
+  const nameAt = w.at;
+  w.raw(new Array(2 * presets.length).fill(0));
+  fams.forEach((f, j) => {
+    const idx = presets.slice(f.first, f.first + f.count).map((p) => p.values.map((v) => index.get(v)!));
+    const t = new BitWriter(), c = new BitWriter();
+    const lists = Array.from({ length: f.n }, (_, r) => [...new Set(idx.map((x) => x[r]))]);
+    for (const list of lists) {
+      t.gamma(list.length);
+      for (const v of list) t.put(v, bits);
+    }
+    const width = lists.reduce((a, list) => a + choiceWidth(list.length), 0);
+    for (const x of idx) lists.forEach((list, r) => c.put(list.indexOf(x[r]), choiceWidth(list.length)));
+    const table = w.at;
+    w.raw(t.bytes);
+    const choices = w.at;
+    w.raw(c.bytes);
     if (w.at > 0xffff) throw new Error('the factory presets outgrow their 16-bit offsets');
-    w.set16(e, v);
-    w.set16(e + 2, r.v.length);
-    w.set16(e + 4, r.base);
-    w.set16(e + 6, rows);
-    w.set16(e + 8, name);
-    w.bytes[e + 10] = presets[i].values.length & 0xff;
-    w.bytes[e + 14] = presets[i].values.length >> 8;   // (layout 5)
-    w.bytes[e + 11] = r.rows.length;
-    w.set16(e + 12, crc16(r.rows, crc16(r.v)));
+    const e = famAt + 16 * j;
+    w.set32(e, f.structure);
+    w.bytes[e + 4] = f.count;
+    w.set16(e + 6, f.n);
+    w.set16(e + 8, table);
+    w.set16(e + 10, choices);
+    w.set16(e + 12, width);
+    w.set16(e + 14, crc16(w.bytes.slice(table)));
   });
+  const base = w.at;
+  w.raw(pool.bytes);
+  if (w.at > 0xffff) throw new Error('the factory presets outgrow their 16-bit offsets');
+  names.forEach((s, i) => w.set16(nameAt + 2 * i, base + pool.at.get(s)!));
   return { bytes: w.bytes, dict, bits };
+}
+
+/** the presets of an image of layout 7 (presetSection), for the tools and tests: each one's structure (8 hex digits), name
+ *  and values (Q16, from the dictionary) */
+export function readPresets(img: Uint8Array): RegionPreset[] {
+  const h = new DataView(img.buffer, img.byteOffset, img.length);
+  const at = h.getUint32(36, true), dict = h.getUint32(40, true), bits = img[56], count = h.getUint16(22, true);
+  const out: RegionPreset[] = [];
+  if (!count) return out;
+  const reader = (off: number): { get(k: number): number; gamma(): number } => {
+    let n = off * 8;
+    const get = (k: number): number => {
+      let v = 0;
+      for (let i = 0; i < k; i++, n++) v |= (img[n >> 3] >> (n & 7) & 1) << i;
+      return v >>> 0;
+    };
+    return { get, gamma: () => { let z = 0; while (!get(1)) z++; return (1 << z) + get(z); } };
+  };
+  for (let j = 0, k = 0; j < h.getUint16(at, true); j++) {
+    const e = at + 4 + 16 * j, f = img[e + 4], n = h.getUint16(e + 6, true), width = h.getUint16(e + 12, true);
+    const t = reader(at + h.getUint16(e + 8, true));
+    const lists = Array.from({ length: n }, () => Array.from({ length: t.gamma() }, () => t.get(bits)));
+    for (let p = 0; p < f; p++, k++) {
+      const c = reader(at + h.getUint16(e + 10, true));
+      c.get(p * width);
+      const name = at + h.getUint16(at + 4 + 16 * h.getUint16(at, true) + 2 * k, true);
+      out.push({
+        structure: h.getUint32(e, true).toString(16).padStart(8, '0'),
+        name: String.fromCharCode(...img.subarray(name, img.indexOf(0, name))),
+        values: lists.map((list) => h.getInt32(dict + 4 * list[c.get(choiceWidth(list.length))], true)),
+      });
+    }
+  }
+  if (out.length !== count) throw new Error(`readPresets: ${out.length} presets, the header says ${count}`);
+  return out;
 }
 
 function patternSection(patterns: RegionPattern[]): number[] {
@@ -307,14 +392,15 @@ function layout(input: RegionInput, pad: number): Uint8Array {
     for (const p of others) w.text(ascii(p.name, NAME), NAME);
   }
   // the built-in effects (layout 5, #1546; firmware/src/factory.c fc_effect), where layouts 1..4 kept the (empty)
-  // migrations: 12 bytes each, u32 structure (the record's bytes 4..7), u32 offset of its packed bytes (from the image's
-  // start), u16 packed length, u16 length; then the packed bytes
+  // migrations: 12 bytes each, u32 structure (the record's bytes 4..7), u32 offset of its coded bytes (from the image's
+  // start), u16 coded length, u16 length; then the coded bytes (layout 7: factory-coder.ts, decoded in place in the
+  // drawer's record buffer, EFFECT_CAP; LZ before)
   const fx = w.at;
   const effects = input.effects ?? [];
   w.raw(new Array(12 * effects.length).fill(0));
   effects.forEach((r, i) => {
-    const z = lzPack(r), at = w.at;
-    if (lzUnpack(z, r.length).length !== r.length) throw new Error(`effect ${i}: packing does not round-trip`);
+    const z = mcPack(r), at = w.at;
+    mcCheckInPlace(z, r, EFFECT_CAP);
     w.raw(z);
     w.set32(fx + 12 * i, new DataView(r.buffer, r.byteOffset, r.length).getUint32(4, true));
     w.set32(fx + 12 * i + 4, at);

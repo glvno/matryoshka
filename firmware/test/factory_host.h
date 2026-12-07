@@ -35,7 +35,7 @@ static uint8_t *host_fr(uint32_t off, uint32_t n)
         return 0;
     if (!host_fr_ready)
         host_fr_load();
-    return host_fr_flash + off - HOST_FR_BASE;
+    return host_fr_flash + (off - HOST_FR_BASE);
 }
 
 #ifdef HOST_FR_STANDALONE
