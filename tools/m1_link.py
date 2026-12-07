@@ -69,8 +69,6 @@
   tools/m1_link.py loadtime [N] --patch NAME   (#1073, DIAG page 132: the patch loaded N times (default 20) in one
                                            block-time window; the halves the engine stayed stopped, each load's mean in
                                            ms: how long a load keeps the sound off, to a fraction of a half over N loads)
-  tools/m1_link.py t5 [SECONDS]           (#803, DIAG page 177: TIMER5's time over SECONDS (default 3): the LED and key
-                                           scan a tick, the USB / MIDI polls, the dim pulses. Reads only)
   tools/m1_link.py fpubench [--json FILE] (#950, DIAG pages 178..: on a build with the CPU benchmark (tools/build.py
                                            M1_BENCH=1, the CI job fpu-measure): each kernel runs 8 times, a block each with
                                            the interrupts off (about a second in all; the sound stops meanwhile and the
@@ -982,8 +980,6 @@ def main():
         modtime(link, a[1:])
     elif a[0] == "loadtime":
         loadtime(link, a[1:])
-    elif a[0] == "t5":
-        t5parts(link, a[1:])
     elif a[0] == "fpubench":
         fpubench(link, a[1:])
     elif a[0] == "diag":
@@ -1104,32 +1100,6 @@ def blocktime(link, a):
                        "spans_ns": {BT_SPANS[i][0]: {"mean": m, "max": x} for i, (m, x) in enumerate(spans[:len(BT_SPANS)])}},
                       f, indent=1)
         print(f"raw values: {out}")
-
-
-def t5parts(link, a):
-    """DIAG page 177 (main.c fm1_timer5_irq, fm1_timer2_irq): TIMER5's parts over one window of SECONDS"""
-    secs = float(a[0]) if a else 3.0
-    first = diag_words(link, 177)
-    if len(first) < 8:
-        sys.exit("no TIMER5 page (a firmware from before #803's split)")
-    t = time.monotonic()
-    time.sleep(secs)
-    w = diag_words(link, 177)
-    span = (time.monotonic() - t) * 24e6                # TIMER4 ticks (24 MHz), from the host's clock
-    ns = lambda ticks: ticks * 125 / 3
-    n, scan, un, usb, b, bn = w[0], w[1], w[2], w[3], w[4], w[7]
-    dn, dsum = (w[5] - first[5]) & 0xFFFFFFFF, (w[6] - first[6]) & 0xFFFFFFFF
-    if not n:
-        sys.exit("no TIMER5 interrupts in the window")
-    print(f"window {secs:.1f} s: {n} TIMER5 interrupts ({n / secs:.0f} a second)")
-    print(f"  the LED and key scan in TIMER5: mean {ns(scan) / n / 1000:.2f} us a tick; {100 * scan / span:.2f} % of core 0")
-    if bn:
-        print(f"  the split pulses' ends (TIMER2): {bn}, mean {ns(b) / bn / 1000:.2f} us each; {100 * b / span:.2f} % of core 0")
-    print(f"  the scan in all: {100 * (scan + b) / span:.2f} % of core 0, {ns(scan + b) / n / 1000:.2f} us a tick")
-    if un:
-        print(f"  the USB / MIDI polls: {un}, mean {ns(usb) / un / 1000:.2f} us each; {100 * usb / span:.2f} % of core 0")
-    if dn:
-        print(f"  dim pulses: {dn} ({dn / n:.2f} a tick), mean {ns(dsum) / dn / 1000:.2f} us")
 
 
 CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)

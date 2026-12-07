@@ -25,8 +25,10 @@ LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "m
 # the two other interrupts (the USB poll and panel scan, the second core's handshake) and the hot main-loop code build.py
 # moves to RAM (FAST_TEXT, passed on the command line), with all they reach, stay at -Os: no -Oz (minsize), linkage kept
 TIMING_ROOTS = ("fm1_timer5_irq", "fm1_timer2_irq")
-# named by the assembly (crt0.S, hal/*.S): external, or the compiler would drop them
-ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main")
+# named by the assembly (crt0.S, hal/*.S; the Bluetooth interrupts' stubs in hal/fm1_ble.h): external, or the compiler
+# would drop them
+ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main",
+               "ble_wl82_event_irq", "ble_wl82_rx_irq")
 # static functions on the audio path or in FAST_TEXT's reach that the main loop calls too and that -Os inlined into every
 # caller: -Oz callers would keep an out-of-line copy, and the audio path's or FAST_TEXT's callers, losing the inliner's
 # last-call bonus, would call it. Found by comparing every function reachable from the three interrupts and from
