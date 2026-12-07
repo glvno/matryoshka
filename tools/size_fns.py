@@ -53,6 +53,18 @@ def inline_calls(body):
     return "".join(out) + body[at:]
 
 
+# on the audio path but built for size anyway, and out of line ('noinline', or their -O2 callers would inline them and
+# compile them for speed): code no factory patch's audio time can feel (D-1131, cpu-survey-138). The 15 module kernels
+# no factory patch uses, with the helpers only they call, and eq_design (the EQ's coefficients, on a change only); then
+# the code run per event, not per sample (key, step, transport and note events). Every per-sample kernel a factory patch
+# uses stays at -O2. A name the audio path no longer reaches fails the build.
+COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m_range", "m_rateenv", "m_sampler",
+        "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
+        "smp_value", "eq_design",
+        "dm_keys", "steps_fire", "steps_feel", "nto_edge", "co_notes", "co_transport", "processor_keys",
+        "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put")
+
+
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
@@ -85,6 +97,9 @@ def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
+    lost = [f for f in COLD if f not in speed]
+    if lost:
+        raise SystemExit(f"size_fns: COLD names {', '.join(lost)}, which the audio path does not reach")
     timing = speed_set(ir, TIMING_ROOTS + tuple(keep_out))
     timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not set(KEEP_CALLERS).isdisjoint(IR_REF.findall(m.group(2)))}
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
@@ -93,8 +108,11 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
-        if name in speed and not ramcode:
+        if name in speed and not ramcode and name not in COLD:
             return m.group(0)
+        if name in COLD:
+            sized.append(name)
+            return m.group(1) + " optsize noinline" + m.group(3)
         (ram if name in speed else sized).append(name)
         if name in timing or ramcode:
             return m.group(1) + " optsize" + m.group(3)
@@ -113,7 +131,8 @@ def main(src, dst, *keep_out):
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
-    print(f"size_fns: {len(speed) - len(ram)} functions on the audio path built for speed, {len(sized)} for size"
+    print(f"size_fns: {len(speed) - len(ram) - len(COLD)} functions on the audio path built for speed, {len(sized)} for "
+          f"size ({len(COLD)} of them on the path, out of line: COLD)"
           + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")
           + f"; {len(small)} of those at -Oz (minsize), {len(local)} made internal")
     return 0
