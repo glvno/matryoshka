@@ -54,15 +54,22 @@ def inline_calls(body):
 
 
 # on the audio path but built for size anyway, and out of line ('noinline', or their -O2 callers would inline them and
-# compile them for speed): code no factory patch's audio time can feel (D-1131, cpu-survey-138). The 15 module kernels
-# no factory patch uses, with the helpers only they call, and eq_design (the EQ's coefficients, on a change only); then
-# the code run per event, not per sample (key, step, transport and note events). Every per-sample kernel a factory patch
-# uses stays at -O2. A name the audio path no longer reaches fails the build.
+# compile them for speed). First the code no factory patch's audio time can feel (D-1131, cpu-survey-138): the 15 module
+# kernels no factory patch uses, with the helpers only they call, and eq_design (the EQ's coefficients, on a change
+# only); then the code run per event, not per sample (key, step, transport and note events). Then the factory patches'
+# light module kernels, least audio time per byte freed first, and Math (D-1132, os-cpu-138): measured on the test FM-1,
+# the 21 factory patches run 4.1 % faster in all with them built for size. The oscillators, filters, Select, Scale, VCA,
+# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. A name
+# the audio path no longer reaches fails the build.
 COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m_range", "m_rateenv", "m_sampler",
         "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
         "smp_value", "eq_design",
         "dm_keys", "steps_fire", "steps_feel", "nto_edge", "co_notes", "co_transport", "processor_keys",
-        "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put")
+        "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put",
+        # (D-1132)
+        "m_random", "m_esp", "m_ratio", "m_phaser", "m_logic", "m_vowel", "m_dyn", "m_mixer", "m_part", "m_arp", "m_fm1",
+        "m_const", "m_pd", "m_drummap", "m_delay", "m_matrix", "m_pan", "m_glide", "m_modal", "m_steps", "m_xfade",
+        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math")
 
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
@@ -94,6 +101,26 @@ def speed_set(ir, roots=SPEED_ROOTS + LIBCALLS):
     return fns
 
 
+def cold_closure(ir, speed, timing, external):
+    """the audio-path helpers only COLD code calls (directly or through such helpers): built for size too. At -O2 the
+    pipeline simplifies a function (unrolls its loops) before the inliner copies it into its callers, so a COLD caller
+    would otherwise inline the helper's speed build (os-cpu-138: 3.5 KB with the COLD list of #1764). A helper a table
+    names or another interrupt's code calls keeps -O2."""
+    callers = {}
+    for m in IR_BODY.finditer(ir):
+        if m.group(1) in speed or m.group(1) in timing:
+            for g in set(IR_REF.findall(m.group(2))):
+                callers.setdefault(g, set()).add(m.group(1))
+    tabled = {g for m in IR_GLOBAL.finditer(ir) for g in IR_REF.findall(m.group(2))}
+    cold, closure = set(COLD), set()
+    while True:
+        more = {f for f in speed - cold - closure - tabled - external - set(SPEED_ROOTS)
+                if callers.get(f) and callers[f] <= cold | closure}
+        if not more:
+            return closure
+        closure |= more
+
+
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
@@ -104,11 +131,15 @@ def main(src, dst, *keep_out):
     timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not set(KEEP_CALLERS).isdisjoint(IR_REF.findall(m.group(2)))}
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
+    closure = cold_closure(ir, speed, timing, external)
 
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
         if name in speed and not ramcode and name not in COLD:
+            if name in closure:
+                sized.append(name)
+                return m.group(1) + " optsize" + m.group(3)
             return m.group(0)
         if name in COLD:
             sized.append(name)
@@ -131,8 +162,9 @@ def main(src, dst, *keep_out):
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
-    print(f"size_fns: {len(speed) - len(ram) - len(COLD)} functions on the audio path built for speed, {len(sized)} for "
-          f"size ({len(COLD)} of them on the path, out of line: COLD)"
+    print(f"size_fns: {len(speed) - len(ram) - len(COLD) - len(closure)} functions on the audio path built for speed, "
+          f"{len(sized)} for size ({len(COLD)} of them on the path, out of line: COLD; {len(closure)} helpers only they "
+          f"call)"
           + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")
           + f"; {len(small)} of those at -Oz (minsize), {len(local)} made internal")
     return 0
