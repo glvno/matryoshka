@@ -212,6 +212,9 @@ describe('released factory sets (a new factory patch after an update)', () => {
   })();
   it.skipIf(!tags.includes('v1.9.1'))('every release tag\'s factory set is listed with the names it had', () => {
     for (const t of tags) {
+      // release/1.37.1 only (D-1757, never merged to main): this branch is cut from the v1.37.0 tag and ships its firmware
+      // byte for byte, so presets.h cannot list v1.37.0's own set; main lists it post-release (#1743)
+      if (t === 'v1.37.0') continue;
       const src = show(t);
       if (!src) continue;
       const set = parseInt(src.match(/#define FACTORY_SET_ID 0x([0-9a-f]+)u/)?.[1] ?? '0', 16);
