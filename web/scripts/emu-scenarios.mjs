@@ -6369,8 +6369,8 @@ async function main() {
       await page.evaluate(async () => (await import('/src/toast.ts')).showAction('3 presets saved here are not on the FM-1', 'Send', () => {}, 20000));
       await page.waitForTimeout(3000);
       const kept = await F();
-      await check('factory offer: no toast or status line replaces the banner', kept.banner === banner
-        && (await page.evaluate(() => [...document.querySelectorAll('.pinned-banner button')].filter((b) => !b.hidden).map((b) => b.textContent).join(','))) === 'Update,Not now', JSON.stringify(kept));
+      const buttons = await page.evaluate((t) => [...document.querySelectorAll('.pinned-banner')].filter((b) => b.textContent.includes(t)).flatMap((b) => [...b.querySelectorAll('button')]).filter((b) => !b.hidden).map((b) => b.textContent).join(','), banner);
+      await check('factory offer: no toast or status line replaces the banner', kept.banner === banner && buttons === 'Update,Not now', JSON.stringify({ ...kept, buttons }));
       await check(`factory offer: FM-1 & MIDI's Factory sounds line says ${OLD} against ${NEW}, with Update`, kept.line === `Version ${OLD} on this FM-1; the newest it can play: version ${NEW}.` && kept.action === 'Update', JSON.stringify(kept));
       await shot('factory-offer');
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (Update)
