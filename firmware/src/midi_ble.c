@@ -11,8 +11,9 @@
  *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and BLE.
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): the first request after the boot is up
  *         (DIAG page 216, which reaches the FM-1 over USB, so USB is up) reads the radio trims stock V15 keeps in its VM
- *         (0xE8000, read only; without them it never starts) and attaches BLE's two interrupt vectors with the
- *         interrupts off and the locked top of RAM opened around the writes (fm1_guard_unlock_top / _lock_top). Then the
+ *         (0xE8000, read only; without them the start measures the radio's own calibration, D-1387) and attaches BLE's
+ *         two interrupt vectors with the interrupts off and the locked top of RAM opened around the writes
+ *         (fm1_guard_unlock_top / _lock_top). Then the
  *         radio starts only while nothing sounds (transport stopped, nothing heard for 2 s, no USB audio stream): its
  *         start-up runs with the interrupts held (as Melodee's port), so the audio, USB and the second core's jobs stop
  *         meanwhile. A start whose interrupts-held part the previous run never finished (the watchdog cut it) leaves the
@@ -193,6 +194,13 @@ static void ble_arm(void)
     step = fm1_ble_bc.prev >> 16 & 0xFFu;
     ble_skip = (uint8_t)(fm1_ble_bc.prev && step >= FM1_BLE_STEP_STACK_INIT && step < FM1_BLE_STEP_STARTED);
     ble_cal = (uint8_t)ble_vm_scan(ble_vm_rd, 0, &ble_vm_seen, &ble_trims, 0, 0);
+    if (!ble_cal) {                     /* no stock trims (D-1387): the start measures record 187 (hal/fm1_rf_cal.h, about
+                                         * 160 ms inside the interrupts-held start), RAM only; 106 / 107 / 108 are the SDK
+                                         * board's constants, as Melodee at 165d177 (firmware/src/midi_ble.c) */
+        static const struct ble_rf_trims sdk = {{0x0B, 0x0B}, {1, 7, 4, 7, 11, 1, 7}, {0}, {0}};
+        ble_trims = sdk;
+        fm1_rf_cal_on = 1;
+    }
     for (i = 0; i < 6u; i++) {          /* FNV-1a over the flash's unique ID, then a step per octet */
         uint32_t k;
         for (k = 0; k < 16u; k++)
@@ -217,7 +225,8 @@ static int ble_quiet(void)
     return !eng_transport_running() && fm1_ms - snd_heard_ms >= 2000u && !(uac.alt && uac.flowing);
 }
 
-/* main loop: 0 on, 1 already on, 2 no trims, 3 not quiet, 4 the previous start never finished (off for this boot),
+/* main loop: 0 on, 1 already on, (2 unused: no trims now measures them, D-1387), 3 not quiet, 4 the previous start
+ * never finished (off for this boot),
  * 5 not now (the boot not up, safe mode or update mode), 6 stopped for an update (off until the next boot). may: the
  * boot is up and not in safe mode (main.c m1_diag; update mode never serves DIAG) */
 static int ble_set(int on, int may)
@@ -242,8 +251,6 @@ static int ble_set(int on, int may)
         ble_arm();
     if (ble_skip)
         return 4;
-    if (!ble_cal)
-        return 2;
     if (!ble_up) {
         uint32_t ie, t;
         if (!ble_quiet())
@@ -293,8 +300,9 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
     return 4u * n;
 }
 
-/* DIAG 210 state, 211..214 the VM trims (97 B), 215 the VM scan, 216 start, 217 stop, 218 the counters, 219 a test
- * note on / off (out: USB and BLE as the panel's), 220 the BLE clock log's counts, 221..228 its slots 4 a page (the
+/* DIAG 210 state, 211..214 the trims used (97 B: the VM's, or with the measured calibration the SDK's 106..108 and a
+ * zero 187), 215 the VM scan, 216 start, 217 stop (both also report the measured calibration), 218 the counters, 219 a
+ * test note on / off (out: USB and BLE as the panel's), 220 the BLE clock log's counts, 221..228 its slots 4 a page (the
  * radio's time, the drain's, TIMER4 ticks). may: ble_set's */
 static uint32_t ble_diag(uint32_t page, uint8_t *out, int may)
 {
@@ -302,7 +310,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out, int may)
     if (page == 210u) {
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
                (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5 | (uint32_t)ble_armed << 6 | (uint32_t)ble_skip << 7 |
-               (uint32_t)ble_gone << 8;
+               (uint32_t)ble_gone << 8 | (uint32_t)fm1_rf_cal_on << 9;
         v[1] = fm1_ble_bc.now;
         v[2] = fm1_ble_bc.irqs;
         v[3] = fm1_ble_bc.prev;
@@ -335,7 +343,15 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out, int may)
         ble_ct.start_rc = (uint32_t)ble_set(page == 216u, may);
         v[0] = ble_ct.start_rc;
         v[1] = ble_ct.start_us;
-        return ble_put_words(out, v, 2);
+        v[2] = (uint32_t)fm1_rf_cal_on | (uint32_t)fm1_rfc_scanned << 1 | (uint32_t)fm1_rfc_trimmed << 2 |
+               (uint32_t)fm1_rfc.mid_found << 8 | (uint32_t)fm1_rfc.mid << 16 | (uint32_t)fm1_rfc.bank121 << 24;
+        v[3] = (uint32_t)(fm1_rfc_scan_rc & 0xFF) | (uint32_t)(fm1_rfc_trim_rc & 0xFF) << 8 |
+               (uint32_t)fm1_rfc.txlo_i << 16 | (uint32_t)fm1_rfc.txlo_q << 24;
+        v[4] = fm1_rfc.us_scan;
+        v[5] = fm1_rfc.us_total;
+        v[6] = fm1_rfc.to_filter | fm1_rfc.to_dem << 16;
+        v[7] = fm1_rfc.dem_reads | fm1_rfc.bbp_timeouts << 16;
+        return ble_put_words(out, v, 8);
     }
     if (page == 218u) {
         v[0] = ble_ct.in_pushed;

@@ -31,6 +31,11 @@ Source: <https://github.com/keremimo/melodee> (Kerem Kilic, Ellic Studio, a Felu
 - `firmware/src/midi_uart.c`: the TRS jack's ring is read by content, not by the DMA's count, as Melodee's `firmware/src/midi_uart.c` reads it (a slot not yet read holds 0xFD). The file keeps Felucca's parser and Leo Kuroshita's notice, and adds Kerem Kilic's.
 
 - `firmware/src/usb.c`: the playback endpoint setup and receive-buffer release follow `firmware/src/usb_audio.c` at full commit `165d177a425944f3d30b0b669255a6ed0050c3a5`. The feedback endpoint layout follows `usb_audio_desc.h`. Matryoshka keeps its capture endpoint and uses its own smaller playback ring and interrupt hand-off. The copied hardware sequence keeps Kerem Kilic’s notice.
+- `firmware/hal/fm1_ble_rf.h`, `firmware/hal/fm1_ble.h` (Bluetooth spike, #594): the hooks through which the radio start-up runs the measured calibration below when stock's VM holds no radio trims follow Melodee's files of the same names ([D-1387](docs/ledger/link-and-midi.md#D-1387)). Matryoshka puts their state in the pool. Each file keeps Kerem Kilic's notice for them.
+
+## Radio calibration (Apache-2.0)
+
+`firmware/hal/fm1_rf_cal.h` is the JieLi AC79 SDK's radio calibration (`wl_rf_common.a`, Copyright (c) 2024-2026 Zhuhai Jieli Technology Co., Ltd.), rewritten in C by Charles Vestal for felucca-bsp. It is taken unchanged from Melodee (above) at commit `165d177`, Apache-2.0. Its header keeps both copyright lines and states the changes from JieLi's code (Apache-2.0 section 4(b)); Matryoshka adds only one paragraph naming where it came from ([D-1387](docs/ledger/link-and-midi.md#D-1387)). The SDK has no NOTICE file, so nothing more is owed. The licence text is `LICENSES/Apache-2.0.txt`, which every package already ships.
 
 ## FM-1 Big Screen's screen mirror (MIT)
 
