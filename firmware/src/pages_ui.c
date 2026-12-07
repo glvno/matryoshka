@@ -4060,7 +4060,7 @@ static int dp_pattern_for(uint32_t d, const char *name, int *mod, int *pattern, 
     *old_count = before.n;
     return 1;
 }
-static void dp_pattern(uint32_t d, const char *name)
+static __attribute__((noinline)) void dp_pattern(uint32_t d, const char *name)   /* (not inlined: off dp_load's frame, #1745) */
 {
     int mod, pattern;
     uint32_t old_count;
@@ -4747,7 +4747,7 @@ static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm
  * device: left as buf has it; a value that would not fit in cap: left out. *len follows. buf's own bytes describe it
  * (pg_dev describes the running patch); nothing but buf changes (m1_cur, m1_edited, the engine, pg_dev, the editor), and
  * no buffer but dp_entry's (pr_vals, ps_vbuf). The devices written */
-static __attribute__((unused)) uint32_t pal_presets_into(uint8_t *buf, uint32_t *len, uint32_t cap, const uint8_t *devs, uint32_t n)
+static __attribute__((unused, noinline)) uint32_t pal_presets_into(uint8_t *buf, uint32_t *len, uint32_t cap, const uint8_t *devs, uint32_t n)   /* (not inlined: its dp_at_t off pal_prepare's, #1745) */
 {
     dp_at_t s;
     char want[PAL_PNAME + 1u], nm[17];

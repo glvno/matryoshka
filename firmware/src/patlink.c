@@ -1524,7 +1524,7 @@ static uint32_t pl_preset_uses(uint32_t id)
     return c[1];
 }
 
-static uint32_t m1_pat_del(uint32_t id, uint32_t force, uint32_t *count)
+static __attribute__((noinline)) uint32_t m1_pat_del(uint32_t id, uint32_t force, uint32_t *count)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     pt_info_t in;
     uint32_t n, k, live = 0;

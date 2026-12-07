@@ -1233,7 +1233,7 @@ static void drw_settings(dp_at_t *s, const int32_t *w, uint32_t nw, uint32_t fre
  * adds take the preset's SETTINGS (drw_settings), the preset's values go into it (the row walker, as the palette's next
  * sound takes them), and drw_switch makes it the running patch on the bar with the palette's fades (Q1b). A drawer that
  * cannot be rebuilt: drw_partial, the bar says why. 0; -1 a malformed section */
-static int drw_preset(uint32_t d, const char *nm, int n)
+static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int n)   /* (not inlined: its dp_at_t off dp_load's frame, #1745) */
 {
     uint32_t *st = drw_st;                              /* (sl_buf's: the DRAWER section out of ps_vbuf before the build) */
     const int32_t *sec;
