@@ -173,7 +173,8 @@ command; deployment neither downloads arbitrary reports nor reruns tests.
   its four parts side by side).
   On FIRMWARE, the bytes that get installed: the loading screen draws, the quick start and then the home page (factory
   patch 0) come up, silence without keys and sound from a panel key, no register fm1-emu does not model besides P33,
-  and OCT- + OCT+ held at power-on enters update mode with the flash chip known. On EMU_BIN, the same commit's
+  and OCT- + OCT+ held at power-on enters update mode with the flash chip known. A write into a locked protection
+  window or code run outside the program-counter windows halts the part, as below. On EMU_BIN, the same commit's
   `M1_EMU_MIDI=1` build (the plain build has no link the emulator can reach): HELLO is answered with INFO from the
   loading screen and on the home page, and the update protocol's handshake (`ota.c`) is answered with a Matryoshka
   identity (`FM-1_7..`) after boot and in update mode. That handshake is how the Install panel and `fm1_install.py`
@@ -665,6 +666,16 @@ is off by default, and no gate uses it.
   registers of the supply setup at boot (`tools/emu/src/p33.rs`, #735): they start at the boot loader's levels, and the
   second core starts only when the setup reads them back right. The boot-loop guard and MENU > UPDATE MODE cannot be
   checked. fm1-live (`npm run emu`'s window) has no such model, so it shows 1 CORE.
+- **Protection windows** (`firmware/hal/fm1_guard.h`): `m1emu` models them for the first core
+  (`tools/emu/src/guard.rs`, issue #1755, [D-1758](ledger/releases.md#D-1758)). These are the write limits the firmware
+  arms: the two stack guard bands, and the top of RAM from 0x01C7FD50 (boot info, mailbox, vector table), which
+  `fm1_guard_lock_top` locks. The two program-counter windows are modelled too. Where the chip raises its CPU exception,
+  the emulator stops the run and names the address, the window and the program counter. A smoke or boot part then fails
+  "the firmware keeps running". It does not run the firmware's crash report. The #594 Bluetooth spike attached two
+  interrupt handlers after the lock and passed `emu:boot` before this model; on the test rig every boot faulted before
+  USB came up. Not modelled: the stack-pointer limit (a stack that grows into a guard band still faults on its write
+  there), the bus checks, the debug unit's write enable, the second core, and the program-counter windows under
+  `M1EMU_JIT`. fm1-live (`npm run emu`'s window) has no such model.
 - **Timing**: without the timing model (above), one instruction per cycle at 240 MHz, no cache or flash wait states.
   The CPU figure in the top bar (303 Acid 11-12 %, the device measured 12 % at M1-0.2) is then a rough guide only; the
   window at 120 MHz shows twice it. The test rig runs the same patches about twice as long as the plain emulator, and a

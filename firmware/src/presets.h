@@ -9,7 +9,7 @@
    JSON, the overrides when it has any, then the built-in effects' EFD1 records), 24 bits of FNV-1a, never 0: kept in the
    settings record. A change adds the factory names new to the bank (main.c bank_add) and gives an untouched released copy
    today's patch (bank_upgrade.h). */
-#define FACTORY_SET_ID 0x4a1ac0u
+#define FACTORY_SET_ID 0xb126c6u
 
 #define N_PRESETS 21
 /* the factory patches, packed (lz_unpack.h, web/scripts/factory-lz.ts) */
@@ -72,7 +72,7 @@ static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SET
     {0x21729eu, 0x1fffffull},   /* v1.33.0 .. v1.33.1 */
     {0x39ee30u, 0x1fffffull},   /* v1.20.0 */
     {0x3af59eu, 0x1fffffull},   /* v1.26.3 .. v1.26.7 */
-    {0x4a1ac0u, 0x1fffffull},   /* v1.37.0 */
+    {0x4a1ac0u, 0x1fffffull},   /* v1.37.0 .. v1.37.1 */
     {0x55ce34u, 0x1fffffull},   /* v1.20.1 */
     {0x5a8dc0u, 0xfffffull},   /* v1.11.0 */
     {0x5a93c5u, 0xfffffull},   /* v1.12.0 .. v1.13.0 */

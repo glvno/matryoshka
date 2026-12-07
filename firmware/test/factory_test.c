@@ -6,6 +6,9 @@
  *     every released set are presets.h's;
  *   - layout 6's coder (mc_unpack.h, D-1703): both images coded with it, a cut patch refused; the kept layout 5 image of
  *     the same set (v1.35.0's, LZ) read as before, the same content;
+ *   - layout 7 (D-1705): the presets in families (every one as presets.h has it, a changed table byte refused), the
+ *     built-in effects decoded in place; the kept layout 6 image (v1.37.0's) read as before: its patches, presets and
+ *     patterns presets.h's while the set is the same (its released sets lack only 1.37.0's own), its effects today's;
  *   - a blank region: the firmware tier alone (its patches in their own slots, no presets, no patterns);
  *   - a region record named as a firmware-tier patch replaces it when its revision is higher, else the built-in one plays;
  *   - the link's install (FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_COMMIT) and its refusals;
@@ -70,6 +73,10 @@ static int st_erase_cut(uint32_t off)
 #include "../src/factory.c"
 #undef st_prog
 #undef st_erase
+/* the layout 6 image kept for 1.36 and 1.37 (D-1705): v1.37.0's, today's factory set with its presets and effects coded as
+ * before */
+#define KEPT_V31 "web/public/firmware/factory/matryoshka-factory-v31-4a1ac0.bin"
+#define EFFECT_CAP 2048u                /* the buffer fc_effect decodes a built-in effect into (drawer.c DRW_REC_MAX) */
 #include "../src/presets.h"
 
 /* the layout 5 image kept for 1.34 and 1.35 (D-1020, D-1703): v1.35.0's, today's factory set packed with LZ */
@@ -135,7 +142,9 @@ static int bank_index(const char *name)
 /* the merged patches (scanned) are factory patches: each once, in its own slot, its bytes presets.h's; the released sets
  * are presets.h's over those the region knows (its own patches, and from 1.37 its others: the tier's by name). The tier
  * lists none (flash plan C): without a region no set is known, as main.c factory_sync never asks then; a region from
- * before 1.37 knows its own patches alone. How many, -1 when one is not */
+ * before 1.37 knows its own patches alone. A release's own image (skip_own: v1.37.0's) lists every released set but its
+ * own. How many, -1 when one is not */
+static int skip_own;
 static int merged_ok(void)
 {
     static uint8_t buf[M1_PATCH_MAX], ref[M1_PATCH_MAX];
@@ -160,7 +169,10 @@ static int merged_ok(void)
                 known |= (uint64_t)1 << fc_ridx[r];
         for (k = 0; k < N_RELEASED_SETS; k++) {
             uint64_t has = 0, any, want = 0;
-            int found = fc_released(RELEASED_SETS[k].set, &has, &any);
+            int found;
+            if (skip_own && fc_region && RELEASED_SETS[k].set == fr.set)
+                continue;
+            found = fc_released(RELEASED_SETS[k].set, &has, &any);
             for (i = 0; i < fc_npatches(); i++)
                 want |= (uint64_t)(RELEASED_SETS[k].has >> b[i] & 1u) << i;
             if (!fc_region ? found || has || any                          /* (a region before 1.37: a set newer than it, has = any) */
@@ -269,13 +281,29 @@ int main(void)
         check("  no sector of it looks like an update record", clear);
     }
     {
-        /* layout 6 (D-1703): both images' patches coded with mc_unpack.h; one cut short is refused */
-        static uint8_t buf[M1_PATCH_MAX];
+        /* layouts 6 and 7 (D-1703, D-1705): both images' patches coded with mc_unpack.h; one cut short is refused */
+        static uint8_t buf[M1_PATCH_MAX], fx[64][EFFECT_CAP];
+        static uint32_t fxs[64];
         uint8_t e[FC_REC];
-        uint32_t z, n;
+        uint32_t z, n, nfx = 0;
         FILE *f;
-        check("  layout 6: the tier's and the region's patches are coded with mc_unpack.h's coder",
-              ft.layout == FC_LAYOUT_MC && fr.layout == FC_LAYOUT_MC && FC_LAYOUT == FC_LAYOUT_MC);
+        check("  layout 7: the tier's and the region's patches are coded with mc_unpack.h's coder (layout 6 on)",
+              ft.layout == FC_LAYOUT && fr.layout == FC_LAYOUT && FC_LAYOUT == FC_LAYOUT_TAB && FC_LAYOUT_TAB > FC_LAYOUT_MC);
+        {
+            /* layout 7 (D-1705): the presets in families (same_as_presets_h read them all), the built-in effects coded with
+             * mc_unpack.h, each decoded in place in the drawer's record buffer */
+            static int32_t v[FC_VALUES];
+            uint8_t *t = host_fr_flash + fr.preset + fc_u16(host_fr_flash + fr.preset + 12u);   /* (family 0's table) */
+            uint32_t k, l;
+            int ok = (nfx = fc_neffects()) > 0 && nfx <= 64u, got = fc_preset_values(0, v, FC_VALUES) != 0;
+            for (k = 0; ok && k < nfx; k++)
+                ok = !fc_effect_at(k, &fxs[k], &l) && fc_effect(fxs[k], fx[k], EFFECT_CAP) == (int32_t)l && l >= 30u;
+            check("  every built-in effect decodes in place in the drawer's 2,048-byte record buffer", ok);
+            *t ^= 0x10u;
+            check("  a changed byte of a family's table fails its CRC-16: its preset unreadable", got && !fc_preset_values(0, v, FC_VALUES));
+            *t ^= 0x10u;
+            check("  no preset of structure 0 (\"none\") is found", fc_preset_find(0, 0) < 0 && fc_preset_find(FPRESET_LIST[0].structure, 0) == 0);
+        }
         (void)fc_rd(0, ft.patch, e, FC_REC);
         z = fc_u16(e + 24);
         n = fc_u16(e + 26);
@@ -314,6 +342,31 @@ int main(void)
                   (fr.set != FACTORY_SET_ID || same_as_presets_h()));
             check("  its records (36 bytes) carry no CRC: a load decodes its patches (LZ, as before 1.36); the tier's carry one",
                   crcs);
+        }
+
+        /* the layout 6 image kept for 1.36 and 1.37 (v1.37.0's v31, LZ effects, presets with a structures' column): this
+         * firmware reads it as before. While today's set is still v1.37.0's, its content is presets.h's and its effects
+         * are today's byte for byte; after a factory change each patch still decodes whole */
+        host_fr_blank();
+        n = (f = fopen(KEPT_V31, "rb")) != 0 ? (uint32_t)fread(host_fr_flash, 1, HOST_FR_SIZE, f) : 0u;
+        if (f)
+            fclose(f);
+        fc_scan();
+        {
+            uint32_t i, l, c, k, s;
+            int whole = fc_npatches() > ft.npatch, crcs = 1, same = fc_neffects() == nfx;
+            for (i = 0; i < fc_npatches(); i++) {
+                whole &= !fc_patch_info(i, (char *)e, &l, 0) && fc_patch(i, buf, sizeof buf) == (int32_t)l;
+                crcs &= !fc_patch_crc(i, &c);
+            }
+            for (k = 0; same && k < nfx; k++)
+                same = !fc_effect_at(k, &s, &l) && s == fxs[k] && fc_effect(s, buf, sizeof buf) == (int32_t)l && !memcmp(buf, fx[k], l);
+            skip_own = 1;
+            check("the kept layout 6 image (" KEPT_V31 "): valid, its patches decoded, the content presets.h has while the set "
+                  "is the same", n > FC_HDR && fr.layout == FC_LAYOUT_MC && fc_state == FC_OK && whole && crcs &&
+                  (fr.set != FACTORY_SET_ID || same_as_presets_h()));
+            skip_own = 0;
+            check("  its built-in effects (LZ) are today's, byte for byte", same);
         }
     }
 

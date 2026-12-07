@@ -19,6 +19,7 @@
  * only its band is drawn again. A newer click stops a draw, so turning fast redraws only what is needed. */
 
 #include "controls.h"                              /* the controls table (web/src/controls.ts, #553): the menu's hint */
+#include "dev_text.h"                              /* a preset's name as the extras keep it (the editor's deviceText, #1740) */
 
 /* ---- colours (RGB565): web/src/style.css's dark theme */
 #define P_NIGHT 0x10E4u
@@ -3308,15 +3309,18 @@ static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
     return eng_rec_ok(s->pb, *s->len, at) ? at : 0;
 }
 /* a value into pb (proto.c m1_patch_param's): a counted record that leaves the parameter out grows to hold it, a B side
- * keeps its value (D-1005); one that would not fit in the room is left out. pb_put: any parameter (a drawer preset's
- * SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one set when the patch loads */
+ * keeps its value (D-1005); one that would not fit in the room is left out. A value at its default that the record leaves
+ * out is there already: the record stays as it is, as the editor writes it (patchbin.ts storedParams, #1738). pb_put: any
+ * parameter (a drawer preset's SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one
+ * set when the patch loads */
 static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t *p = s->pb;
-    uint32_t at = pb_record(s, mod);
+    uint32_t at = pb_record(s, mod), t;
     if (!at)
         return;
-    if (par >= eng_rec_npar(p, at) && (p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
+    if (par >= eng_rec_npar(p, at) && (((t = p[at] & 0x7Fu) < N_TYPES && par < DEFS[t].npar && v == DEFS[t].pdef[par])
+                                       || p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))
         return;
@@ -3350,34 +3354,35 @@ static void pb_more(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         pb_param(s, m, p, clampi(v, DEFS[s->type[m]].pmin[p], DEF_TOP(&DEFS[s->type[m]], p)));
     }
 }
-/* pb's device's preset name is name, in any case, over the first 12 characters (the binary keeps 12) */
+/* pb's device's preset name is name as the extras keep it (dev_text.h), in any case */
 static int pb_named(const dp_at_t *s, const char *name)
 {
     const uint8_t *p = s->pb;
+    char t[DEV_TEXT_MAX];
     uint32_t at = pb_extra(s, s->bin), nl = p[at + 5u], i;
-    for (i = 0; i < 12u; i++) {
-        uint32_t a = i < nl ? p[at + 6u + i] : 0u, b = (uint8_t)name[i];
+    if (dev_text(name, t) != nl)
+        return 0;
+    for (i = 0; i < nl; i++) {
+        uint32_t a = p[at + 6u + i], b = (uint8_t)t[i];
         if (a >= 'a' && a <= 'z')
             a -= 32u;
         if (b >= 'a' && b <= 'z')
             b -= 32u;
         if (a != b)
             return 0;
-        if (!a)
-            break;
     }
     return 1;
 }
-/* the preset's name into pb's device extras (proto.c m1_preset_name's: 12 characters, the editor's NAME_MAX); what follows
- * moves; a name that would not fit is left out */
+/* the preset's name into pb's device extras as proto.c m1_preset_name writes it (dev_text.h); what follows moves; a name
+ * that would not fit is left out */
 static void pb_name(dp_at_t *s, const char *name)
 {
     uint8_t *p = s->pb;
-    uint32_t at = pb_extra(s, s->bin), len = *s->len, n = 0, old, j;
+    char t[DEV_TEXT_MAX];
+    uint32_t at = pb_extra(s, s->bin), len = *s->len, n, old, j;
     if (!at)
         return;
-    while (name[n] && n < 12u)
-        n++;
+    n = dev_text(name, t);
     old = p[at + 5u];
     if (len + n > s->cap + old)
         return;
@@ -3391,7 +3396,7 @@ static void pb_name(dp_at_t *s, const char *name)
             p[j - (old - n)] = p[j];
     *s->len = len + n - old;
     for (j = 0; j < n; j++)
-        p[at + j] = (uint8_t)name[j];
+        p[at + j] = (uint8_t)t[j];
 }
 /* s: binary buf (*len bytes, room for cap) and its device of this structure: the one at index dev in its device lists
  * when it has that structure, else the first that has. 0; -1 malformed, or no such device */
@@ -4060,7 +4065,7 @@ static int dp_pattern_for(uint32_t d, const char *name, int *mod, int *pattern, 
     *old_count = before.n;
     return 1;
 }
-static void dp_pattern(uint32_t d, const char *name)
+static __attribute__((noinline)) void dp_pattern(uint32_t d, const char *name)   /* (not inlined: off dp_load's frame, #1745) */
 {
     int mod, pattern;
     uint32_t old_count;
@@ -4747,7 +4752,7 @@ static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm
  * device: left as buf has it; a value that would not fit in cap: left out. *len follows. buf's own bytes describe it
  * (pg_dev describes the running patch); nothing but buf changes (m1_cur, m1_edited, the engine, pg_dev, the editor), and
  * no buffer but dp_entry's (pr_vals, ps_vbuf). The devices written */
-static __attribute__((unused)) uint32_t pal_presets_into(uint8_t *buf, uint32_t *len, uint32_t cap, const uint8_t *devs, uint32_t n)
+static __attribute__((unused, noinline)) uint32_t pal_presets_into(uint8_t *buf, uint32_t *len, uint32_t cap, const uint8_t *devs, uint32_t n)   /* (not inlined: its dp_at_t off pal_prepare's, #1745) */
 {
     dp_at_t s;
     char want[PAL_PNAME + 1u], nm[17];

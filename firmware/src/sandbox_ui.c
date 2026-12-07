@@ -74,7 +74,7 @@ static int sb_same(const char *a, const char *b)
 }
 
 /* the editor's page (proto.c SANDBOX): only what changed is drawn again (the footer: foot_draw compares) */
-static void m1_sandbox(const sb_page_t *s)
+static __attribute__((noinline)) void m1_sandbox(const sb_page_t *s)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t k;
     uint16_t tempo = sb_fresh(sb_tempo_turned) ? sb.tempo : s->tempo;   /* (the tempo turned here wins for a moment) */

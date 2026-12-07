@@ -17,6 +17,7 @@
 use fm1_core::{Bus, JitMem};
 use fm1_soc::Soc;
 
+use crate::guard::Guard;
 use crate::timing::Timing;
 
 pub const CON: u32 = 0x13e08;
@@ -87,11 +88,12 @@ impl P33 {
     }
 }
 
-/// cpu0's bus: the SoC, with P33's two registers taken here ([`P33`]), and the timing model when there is one
-/// (timing.rs: its cycles go into the SoC's time)
+/// cpu0's bus: the SoC, with P33's two registers taken here ([`P33`]), the protection windows ([`Guard`], guard.rs) and
+/// the timing model when there is one (timing.rs: its cycles go into the SoC's time)
 pub struct Cpu0Bus<'a> {
     pub soc: &'a mut Soc,
     pub p33: &'a mut P33,
+    pub guard: &'a mut Guard,
     pub timing: Option<&'a mut Timing>,
 }
 
@@ -115,6 +117,9 @@ impl Bus for Cpu0Bus<'_> {
         if let Some(t) = self.timing.as_deref_mut() {
             t.data(0, a);
         }
+        if let Some(v) = self.guard.read32(a) {
+            return v;
+        }
         let v = <Soc as Bus>::read32(self.soc, a); // (P33's too: fm1-soc logs it, as before)
         match a {
             CON => self.p33.con,
@@ -124,14 +129,21 @@ impl Bus for Cpu0Bus<'_> {
     }
     #[inline(always)]
     fn write8(&mut self, a: u32, v: u8) {
-        <Soc as Bus>::write8(self.soc, a, v)
+        if self.guard.write_ok(a, 1) {
+            <Soc as Bus>::write8(self.soc, a, v)
+        }
     }
     #[inline(always)]
     fn write16(&mut self, a: u32, v: u16) {
-        <Soc as Bus>::write16(self.soc, a, v)
+        if self.guard.write_ok(a, 2) {
+            <Soc as Bus>::write16(self.soc, a, v)
+        }
     }
     #[inline(always)]
     fn write32(&mut self, a: u32, v: u32) {
+        if !self.guard.write_ok(a, 4) || self.guard.write_reg(a, v) {
+            return;
+        }
         <Soc as Bus>::write32(self.soc, a, v); // (P33's too: fm1-soc logs it and keeps nothing, as before)
         match a {
             CON => self.p33.write_con(v),
@@ -147,6 +159,7 @@ impl Bus for Cpu0Bus<'_> {
     }
     #[inline(always)]
     fn retire(&mut self, pc: u32, len: u8, cls: u8, rw: u32) {
+        self.guard.fetch(pc);
         if let Some(t) = self.timing.as_deref_mut() {
             t.retire(0, pc, len, cls, rw);
         }

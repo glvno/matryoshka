@@ -473,7 +473,8 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
-    if (page >= 145u && page <= 147u)           /* #870: the MIDI clock-in log (clock_in.h, tools/m1_link.py midilog) */
+    if (page >= 140u && page <= 142u)           /* #870: the MIDI clock-in log (clock_in.h CIN_LOG_PAGE, tools/m1_link.py
+                                                 * midilog; #1722: off 145..147, the module times' pages below) */
         return cin_log_diag(page, out);
 #endif
 #if M1_BENCH
@@ -984,7 +985,7 @@ static uint8_t patches_up;                      /* patch_boot has run (host_poll
 
 /* Read only the settings header before USB attaches. No bank migration,
  * writes or erases here; update mode skips this path altogether. */
-static void device_identity_boot(void)
+static __attribute__((noinline)) void device_identity_boot(void)   /* (not inlined: off fm1_main's frame, #1745) */
 {
     sl_hdr_t h; uint32_t seq=0;
     uint8_t data[16];
@@ -1193,7 +1194,7 @@ static void drw_poll(void)
 /* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
  * store's (patstore.c EFX1) */
 static uint32_t fx_put_got ENG_POOL;                /* EFFECTS PUT: the bytes gathered in m1_up so far */
-static uint32_t m1_fx_count(void)
+static __attribute__((noinline)) uint32_t m1_fx_count(void)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t nb = fc_neffects(), n = nb, s;
     pt_hdr_t h;
@@ -1201,7 +1202,7 @@ static uint32_t m1_fx_count(void)
         n++;
     return n;
 }
-static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
+static __attribute__((noinline)) uint32_t m1_fx_entry(uint32_t k, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t s, i, id = 0, len, end = 0, nb = fc_neffects();
     const char *name;
@@ -1225,7 +1226,7 @@ static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
     }
     return 25u;
 }
-static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)
+static __attribute__((noinline)) uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)   /* (#1745) */
 {
     drw_def_t f;
     char name[17];
@@ -2006,7 +2007,7 @@ static void leds_octave(void)
  * The running patch of a slot keeps its changed devices as presets first (fm1_save.h fs_save, Q13 / Q12, D-1692): on a
  * factory slot that is all, unless something no preset holds changed; the slot is written then, and always on the user's
  * own. A patch from the editor (in no slot yet) goes into its slot as before */
-static void save_state(void)
+static __attribute__((noinline)) void save_state(void)   /* (not inlined: off panel_edges' frame, #1745) */
 {
     static const char *const SAVED[] = { "SAVED", "SAVED: PATTERN STORE FULL", "SAVED: PATCH FULL" };
     char msg[40], name[M1_NAME + 1];

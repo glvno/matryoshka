@@ -6,11 +6,12 @@
 // this list alone (web/scripts/export-defs.ts builds both images from it).
 
 /** the factory patches compiled into the firmware, by bank name. Algo Four and Cassia 1 left it in 1.29; Monolith D,
- *  Silver Box, Expander S and Shush 101 in 1.37, to free app flash (D-185, D-187): every factory region image since then
- *  carries them, so the firmware frees their bytes (D-1020). The list is in the factory set's fingerprint (export-defs),
- *  so a change to it makes the editor offer the region again */
+ *  Silver Box, Expander S and Shush 101 in 1.37; Verona Drum 1 and Canvas in 1.38, once the factory region's layout 7 made
+ *  room for them (D-185, D-187, D-1705): every factory region image since then carries them, so the firmware frees their
+ *  bytes (D-1020). The list is in the factory set's fingerprint (export-defs), so a change to it makes the editor offer the
+ *  region again */
 export const FIRMWARE_TIER: readonly string[] = [
-  'Io 4', 'Canvas', '808 Kit', '909 Kit', 'Verona Drum 1',
+  'Io 4', '808 Kit', '909 Kit',
 ];
 
 /** firmware-tier patches fixed since a released firmware shipped: the region carries a copy with a newer revision, which
