@@ -21,7 +21,7 @@ import LINEAGE from './preset-lineage.json';
 import { migrateValues, PRESET_MIGRATIONS } from './preset-migrate';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
-import { DUCK_NAME } from './factory-duck';
+import { FACTORY_COMPRESSOR_NAME } from './factory-compressor';
 import { structureOf } from './structure';
 
 const ENGINES = (LINEAGE as unknown as { engines: Record<string, { structure: string; since?: string; rows: [string, string, number][] }[]> }).engines;
@@ -139,18 +139,18 @@ describe('the archived Community originals (D-1655, D-1247)', () => {
   });
 });
 
-describe('Hera 6 with and without Duck (D-1244)', () => {
+describe('Hera 6 with and without the factory Compressor (D-1244)', () => {
   it('is one instrument version either way, and its FX drawer presets list on both', () => {
-    const duck = factory('Hera 6', 'Hera 4');
+    const comp = factory('Hera 6', 'Hera 4');
     const without = factory('Hera 6', 'Hera 4');
-    const d = drawerScope(without.p, without.a)!.effects.find((e) => e.label === DUCK_NAME || e.name === DUCK_NAME)!;
+    const d = drawerScope(without.p, without.a)!.effects.find((e) => e.label === FACTORY_COMPRESSOR_NAME || e.name === FACTORY_COMPRESSOR_NAME)!;
     removeEffect(without.p, d.id);
-    expect(structureOf(without.p, without.a)).toBe(structureOf(duck.p, duck.a));
+    expect(structureOf(without.p, without.a)).toBe(structureOf(comp.p, comp.a));
     expect(instrumentOf(without.p, without.a)).toBe('f:Hera 4');
-    storePresetOf(without.p, without.a, 'No Duck');
-    const listed = presetsOf(duck.p, duck.a).find((x) => x.name === 'No Duck')!;
+    storePresetOf(without.p, without.a, 'No Compressor');
+    const listed = presetsOf(comp.p, comp.a).find((x) => x.name === 'No Compressor')!;
     expect(listed.older).toBeUndefined();
-    expect(drawerPresetInfo(listed)?.baseStructure).toBe(structureOf(duck.p, duck.a));
+    expect(drawerPresetInfo(listed)?.baseStructure).toBe(structureOf(comp.p, comp.a));
   });
 
   it('an FX drawer preset of an earlier Hera version translates its instrument rows, keeps its effects and loads', () => {

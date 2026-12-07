@@ -3960,7 +3960,7 @@ function libraryDeviceChanged(): void {
 /** an Update of the FM-1's older presets is writing (the banner then stays up for its result) */
 let olderBusy = false;
 /** an FM-1 connected holding user presets made on older versions of their instruments (owner 2026-12-02, Q16), or made
- *  on an older factory FX drawer (1.34.1: before the dc row or DUCK, which the FM-1 refuses on today's drawer): the
+ *  on an older factory FX drawer (1.34.1: before the dc row or the factory Compressor, which the FM-1 refuses on today's drawer): the
  *  pinned banner (D-1503) says "N presets on your FM-1 were made on older versions · Update"; Update writes each back
  *  translated for today's version, the originals onto the Replaced history (an older drawer's stays), points the palette
  *  entries that named an older drawer's at its translation, its result in the banner, with one Undo. A drawer preset

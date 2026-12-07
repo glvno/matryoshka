@@ -644,7 +644,7 @@ export class Palette {
    * line says so in `note`). Nothing is written. `extra`: a saved sound's own presets (presetFit); `from`: the binary the
    * sound was read back from (Consolidate), whose engines' structures count. Why none does names the slot of the sound's
    * patch's name when there is one: `older` (that slot) when it holds that patch from older factory sounds (binLineage the
-   * other way round: what the factory added since, DUCK or a revised engine, is in the sound, and no preset takes it out),
+   * other way round: what the factory added since, the factory Compressor or a revised engine, is in the sound, and no preset takes it out),
    * else that it holds another patch of that name (Community's preserved former factory instruments have the factory
    * names; one opened by its Community title, "Monolith D v1.13", goes by the factory name it was, #1532)
    */
@@ -1424,7 +1424,7 @@ export class Palette {
     if (!same) return { why: 'its binary does not come back as stored, so its stored patterns could be lost' };
     const into = addsToDrawer(held.patch, w.patch);
     if (into) return { why: `${into}'s FX drawer holds effects already, and its presets with them would no longer fit` };
-    // (every effect it adds: one the factory added since the slot's patch too, DUCK, as the slot never had it)
+    // (every effect it adds: one the factory added since the slot's patch too, the factory Compressor, as the slot never had it)
     const adds = [...w.off, ...w.asMade];
     const budget = deviceBudget(w.patch);
     if (!budget.fits) return { why: `with ${effectsSaid(adds)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };

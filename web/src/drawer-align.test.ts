@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The owner's report (2026-12-05): on Hera 6, picking a drawer preset without DUCK and then one with it (Init) named the
-// rebuilt DUCK "Compressor" (its definition's name, D-1239), and Save then made a new patch, the rebuilt drawer's new
-// ids reading as a structure change (D-1699). Both steps as the editor makes them, on the editor's factory Hera 6 and on
-// Hera 6 as read back from the FM-1's slot; the renumbering keeps every reference (a MIDI mapping on a drawer effect)
-// and leaves what really differs (a mapping on another row) different.
+// The owner's report (2026-12-05): on Hera 6, picking a drawer preset without the factory Compressor (then named Duck)
+// and then one with it (Init) named the rebuilt one "Compressor" (its definition's name, D-1239), and Save then made a
+// new patch, the rebuilt drawer's new ids reading as a structure change (D-1699). Both steps as the editor makes them,
+// on the editor's factory Hera 6 and on Hera 6 as read back from the FM-1's slot; the renumbering keeps every reference
+// (a MIDI mapping on a drawer effect) and leaves what really differs (a mapping on another row) different. Since 1.37
+// the factory names it Compressor (D-1249); a preset saved before then still names it Duck, and keeps that name.
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type AssemblyInst } from './assembly';
@@ -35,17 +36,18 @@ const hera = (p: Patch): AssemblyInst => p.assemblies!.find((a) => a.label === '
 const effects = (p: Patch): AssemblyInst[] => drawerScope(p, hera(p))!.effects;
 const labels = (p: Patch): string[] => effects(p).map((e) => e.label);
 
-/** a user preset of Hera 6 with its drawer holding only its first effect, Drive (no DUCK) */
-function noDuck(from: Patch): Preset {
+/** a user preset of Hera 6 with its drawer holding only its first effect, Drive (no factory Compressor) */
+function driveOnly(from: Patch): Preset {
   const p = structuredClone(from);
   for (const e of effects(p).slice(1)) removeEffect(p, e.id);
-  return capturePreset(p, hera(p), 'No Duck');
+  return capturePreset(p, hera(p), 'Drive Only');
 }
 
-/** the owner's steps on `opened`: the preset without DUCK picked, then factory Init (DUCK last, off) */
+/** the owner's steps on `opened`: the preset without the factory Compressor picked, then factory Init (the factory
+ *  Compressor last, off) */
 function ownerSteps(opened: Patch): Patch {
   const p = structuredClone(opened), a = hera(p);
-  expect(applyPreset(p, a, noDuck(opened), true)).toBe(true);
+  expect(applyPreset(p, a, driveOnly(opened), true)).toBe(true);
   expect(labels(p)).toEqual(['Drive']);
   const init = presetsOf(p, a).find((x) => x.factory && x.name === 'Init' && drawerPresetInfo(x));
   expect(init).toBeDefined();
@@ -59,15 +61,26 @@ const fromFm1 = (): Patch => {
   return readFromFm1(slot.bytes, { name: 'HERA 6', library: browserLibrary() })!.patch;
 };
 
-describe('DUCK picked back after a preset without it (owner 2026-12-05)', () => {
+describe('the factory Compressor picked back after a preset without it (owner 2026-12-05)', () => {
   for (const [what, open] of [['the editor\'s factory Hera 6', opened], ['Hera 6 read back from the FM-1\'s slot', fromFm1]] as const) {
-    it(`${what}: the rebuilt DUCK is named Duck, as the preset names it (D-1239)`, () => {
+    it(`${what}: the rebuilt factory Compressor is named Compressor, as the preset names it and the FM-1 does (D-1239, D-1249)`, () => {
       const base = open();
-      expect(labels(base)).toEqual(['Drive', 'Delay', 'Reverb', 'Duck']);
+      expect(labels(base)).toEqual(['Drive', 'Delay', 'Reverb', 'Compressor']);
       const p = ownerSteps(base);
-      expect(labels(p)).toEqual(['Drive', 'Delay', 'Reverb', 'Duck']);
-      // (new effects: the rebuild added Delay, Reverb and DUCK from their definitions)
+      expect(labels(p)).toEqual(['Drive', 'Delay', 'Reverb', 'Compressor']);
+      // (new effects: the rebuild added Delay, Reverb and the Compressor from their definitions)
       expect(effects(p).slice(1).map((e) => e.id)).not.toEqual(effects(base).slice(1).map((e) => e.id));
+    });
+
+    it(`${what}: a preset saved before 1.37, naming it Duck, puts it back as Duck: the saved name is the user's (D-1239, D-1249)`, () => {
+      const base = open(), old = structuredClone(base);
+      effects(old)[3].label = 'Duck';
+      const saved = capturePreset(old, hera(old), 'Saved In 1.36');
+      expect(saved.fx?.at(-1)?.name).toBe('Duck');
+      const p = structuredClone(base), a = hera(p);
+      expect(applyPreset(p, a, driveOnly(base), true)).toBe(true);
+      expect(applyPreset(p, a, saved, true)).toBe(true);
+      expect(labels(p)).toEqual(['Drive', 'Delay', 'Reverb', 'Duck']);
     });
 
     it(`${what}: Save finds nothing to save, and a candidate's Save… nothing either (D-1699)`, () => {

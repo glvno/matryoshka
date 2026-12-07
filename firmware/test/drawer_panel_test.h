@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* 1.34 the FX drawer rebuild on the FM-1 (drawer.c, #1544 Q1/Q1b, D-1685, D-1686) and the built-in effects it takes (the
  * factory region's layout 5, #1546 Q17, D-1687):
- *   - every factory instrument's drawer is rebuilt to hold every other factory drawer's chain (Duck on Cassia 1 among
+ *   - every factory instrument's drawer is rebuilt to hold every other factory drawer's chain (the factory Compressor on Cassia 1 among
  *     them): the copy loads, its drawer names that chain, and rebuilding it back gives the factory wiring again (every
  *     module of the same type at its place, the same cables with the same sides), the factory's own made by the editor's
  *     applyChain; 1.35 (D-1236): each effect that stays keeps its modules byte for byte (every parameter, its bypass),
@@ -173,7 +173,7 @@ static void drt_splice_all(void)
     static uint16_t tya[512], tyb[512];
     static uint8_t big[2u * M1_PATCH_MAX];
     uint32_t t, c, la, lb, miss, fr, fb, st[ENG_FX_EFFECTS], d0, ok = 0, tried = 0, shown = 0, bad_build = 0, bad_load = 0,
-             bad_chain = 0, bad_back = 0, bad_wire = 0, bad_kept = 0, cassia = 0, duck = 0, maxlen = 0, big_n = 0, kept = 0;
+             bad_chain = 0, bad_back = 0, bad_wire = 0, bad_kept = 0, cassia = 0, comp = 0, maxlen = 0, big_n = 0, kept = 0;
     int32_t ls;
     int rc, na, nb;
     char nm[M1_NAME + 1u];
@@ -198,7 +198,7 @@ static void drt_splice_all(void)
             if (c == drt_tgt_chain[t])
                 continue;
             tried++;
-            for (la = 0; la < drt_chain_n[c]; la++) duck |= drt_chain[c][la] == 0x402119aeu;
+            for (la = 0; la < drt_chain_n[c]; la++) comp |= drt_chain[c][la] == 0x402119aeu;
             rc = drw_build(drt_src, (uint32_t)ls, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss, &fr);
             if (rc == DRW_ROOM && (drw_cbn() >= ENG_MAX_CABLES
                                    || (drw_build(drt_src, (uint32_t)ls, big, &lb, sizeof big, drt_tgt_own[t], drt_chain[c],
@@ -232,7 +232,7 @@ static void drt_splice_all(void)
     }
     printf("      (drawer rebuild: %u splices (%u keep effects), %u ok, %u past the FM-1's %u bytes or %u cables (refused); build %u, load %u, chain %u, back %u, wiring %u, kept %u; %u chains, %u instruments; the longest copy %u bytes)\n",
            tried, kept, ok, big_n, M1_PATCH_MAX, ENG_MAX_CABLES, bad_build, bad_load, bad_chain, bad_back, bad_wire, bad_kept, drt_nchains, drt_ntgt, maxlen);
-    check("drawer rebuild: Cassia 1 and Duck among them", cassia && duck);
+    check("drawer rebuild: Cassia 1 and the factory Compressor among them", cassia && comp);
     check("drawer rebuild: every factory drawer splices into every other factory instrument, loads, and splices back to the factory wiring (or is refused only past M1_PATCH_MAX)",
           tried && ok + big_n == tried);
     check("drawer rebuild (D-1236): each effect that stays keeps its modules, every parameter and bypass; the new ones' modules come last, in chain order",
@@ -329,11 +329,13 @@ static void drt_preset_load(void)
     uint32_t i;
     const int32_t *sec = 0;
     host_ps_init();
-    /* the chain: another factory patch's drawer (the first one with an effect Cassia 1's lacks and one it has) */
+    /* the chain: another factory patch's drawer (the first one with an effect Cassia 1's lacks and one it has, and no more
+     * effects than Cassia 1's: Cassia 1 with all four of its own and a Chorus is 2 bytes past M1_PATCH_MAX since its last
+     * effect is named Compressor, D-1249, so Monolith D's five would not rebuild) */
     check("drawer preset: Cassia 1 has a drawer", !drt_pick("CASSIA 1", 0, &d, sth, &nh));
     src[0] = 0;
     for (i = 0; i < fc_npatches() && !src[0]; i++)
-        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, 0, &ds, st, &n)) {
+        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, 0, &ds, st, &n) && n <= nh) {
             for (used = 0, e = 0; e < n; e++) {
                 for (j = 0; j < nh && sth[j] != st[e]; j++)
                     ;

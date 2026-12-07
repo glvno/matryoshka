@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The sidechain across FM-1s in the factory patches (D-1241): SC OUT on the 808 Kit, the 909 Kit, Verona Drum 1 and Scrounge (a Note Out
-// sending CC 119 on channel 16 from the kick row, off, its ARP button a Toggle of it) and DUCK last in every melodic
-// instrument's FX drawer (the Compressor at SIDE = MIDI, off). Off, each patch plays sample for sample as without them, in
-// the browser engine and the FM-1 engine (engine.c as wasm); the factory drawer presets hold DUCK, a user's drawer preset
-// from before it gains it (fx-preset.ts withFactoryDuck); each patch fits the FM-1. The FM-1's side: the emulator
+// sending CC 119 on channel 16 from the kick row, off, its ARP button a Toggle of it) and the factory Compressor last in
+// every melodic instrument's FX drawer (the Library's Compressor at SIDE = MIDI, off; named Duck until 1.37, D-1249). Off,
+// each patch plays sample for sample as without them, in the browser engine and the FM-1 engine (engine.c as wasm); the
+// factory drawer presets hold the factory Compressor, a user's drawer preset from before it gains it (fx-preset.ts
+// withFactoryCompressor); each patch fits the FM-1. The FM-1's side: the emulator
 // scenario factorySidechain, tools/engine_exact.sh's factory patches.
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,7 @@ import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset, fixPreset } from './device-presets';
 import { Engine } from './engine';
 import { buildFactoryBank, buildSelectedFactoryBank, SC_OUT_KITS, selectedFactoryProfile, type FactoryMeasurementOptions } from './factory-bank';
-import { DUCK_NAME, DUCK_PARAMS, duckPresetEffect } from './factory-duck';
+import { FACTORY_COMPRESSOR_NAME, FACTORY_COMPRESSOR_PARAMS, factoryCompressorPresetEffect } from './factory-compressor';
 import { factoryRackPresets } from './factory-presets';
 import { Fm1Engine } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
@@ -39,7 +40,7 @@ beforeAll(() => {
   wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `factory-sidechain-${process.pid}.wasm`))));
 }, 120_000);
 
-/** the selected bank in full (with the kits' patterns), and the same bank built without SC OUT and DUCK */
+/** the selected bank in full (with the kits' patterns), and the same bank built without SC OUT and the factory Compressor */
 const withSc = buildSelectedFactoryBank({ full: true });
 const plain = ((): { name: string; patch: Patch }[] => {
   const options: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...o }]) => [name, o]));
@@ -88,7 +89,7 @@ const peakOf = (x: Float32Array): number => x.reduce((m, v) => Math.max(m, Math.
 const same = (a: Float32Array, b: Float32Array): boolean => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 const scOut = (p: Patch) => p.modules.find((m) => m.type === 'nout')!;
 const instrument = (p: Patch): AssemblyInst => assembliesOf(p).find((a) => !parentOf(p, a.id) && !!drawerOf(p, a.id))!;
-const duckOf = (p: Patch): AssemblyInst => effectsOf(p, drawerOf(p, instrument(p).id)!).at(-1)!;
+const compressorOf = (p: Patch): AssemblyInst => effectsOf(p, drawerOf(p, instrument(p).id)!).at(-1)!;
 /** the white keys from F3: every drum machine's rows */
 const DRUM_KEYS = [53, 55, 57, 59, 60, 62, 64, 65];
 
@@ -136,28 +137,29 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
   });
 });
 
-describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => {
-  it.each(MELODIC)('%s: the Compressor "Duck" last in the drawer, off, at SIDE = MIDI on CC 119 channel 16; the instrument keeps its structure', (name) => {
+describe('the factory Compressor in the melodic factory instruments\' FX drawers (D-1241, D-1249)', () => {
+  it.each(MELODIC)('%s: the Compressor last in the drawer, named Compressor, off, at SIDE = MIDI on CC 119 channel 16; the instrument keeps its structure', (name) => {
     const p = patchOf(withSc, name), before = patchOf(plain, name);
-    const e = duckOf(p);
-    expect(e).toMatchObject({ label: DUCK_NAME, bypass: true, kept: [] });
+    const e = compressorOf(p);
+    expect(FACTORY_COMPRESSOR_NAME).toBe('Compressor');
+    expect(e).toMatchObject({ label: FACTORY_COMPRESSOR_NAME, bypass: true, kept: [] });
     const mods = e.modules.map((id) => p.modules.find((m) => m.id === id)!);
     expect(mods.map((m) => [m.type, m.stereo, m.bypass])).toEqual([['dyn', true, true]]);
-    expect(mods[0].params).toMatchObject({ ...DUCK_PARAMS, sidech: 16, sidemsg: 119, hold: 0.1 });
+    expect(mods[0].params).toMatchObject({ ...FACTORY_COMPRESSOR_PARAMS, sidech: 16, sidemsg: 119, hold: 0.1 });
     expect(effectsOf(p, drawerOf(p, instrument(p).id)!).slice(0, -1).map((x) => x.label)).toEqual(effectsOf(before, drawerOf(before, instrument(before).id)!).map((x) => x.label));
     expect(drawerScope(p, instrument(p))!.base).toBe(drawerScope(before, instrument(before))!.base);
     expect(encodePatch(p, true)[1]).toBe(FORMAT_1_33);
   });
 
-  it.each(MELODIC.flatMap((name) => [false, true].map((fm1) => [name, fm1] as const)))('%s off plays sample for sample as without DUCK (FM-1 engine: %s)', (name, fm1) => {
+  it.each(MELODIC.flatMap((name) => [false, true].map((fm1) => [name, fm1] as const)))('%s off plays sample for sample as without the factory Compressor (FM-1 engine: %s)', (name, fm1) => {
     const a = render(patchOf(withSc, name), fm1, [48, 60, 64, 67], 2, 1), b = render(patchOf(plain, name), fm1, [48, 60, 64, 67], 2, 1);
     expect(peakOf(a)).toBeGreaterThan(0.01);
     expect(same(a, b)).toBe(true);
   }, SLOW_MS);
 
-  it.each(MELODIC)('%s with DUCK on ducks to CC 119 on channel 16', (name) => {
+  it.each(MELODIC)('%s with the factory Compressor on ducks to CC 119 on channel 16', (name) => {
     const p = patchOf(withSc, name);
-    bypassAssembly(p, duckOf(p), false);
+    bypassAssembly(p, compressorOf(p), false);
     const e = new Engine(SR);
     e.load(p);
     for (const n of [48, 60, 64, 67]) e.noteOn(n, 100 / 127);
@@ -178,9 +180,9 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
     expect(10 * Math.log10(ducked / open)).toBeLessThan(-6);
   });
 
-  it.each(MELODIC)('%s fits the FM-1, DUCK off and on', (name) => {
+  it.each(MELODIC)('%s fits the FM-1, the factory Compressor off and on', (name) => {
     const off = patchOf(withSc, name), on = patchOf(withSc, name);
-    bypassAssembly(on, duckOf(on), false);
+    bypassAssembly(on, compressorOf(on), false);
     for (const p of [off, on]) {
       expect(deviceBudget(p).over).toEqual([]);
       expect(encodePatch(p, true).length).toBeLessThanOrEqual(DEVICE.bytes);
@@ -188,7 +190,7 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
     }
   });
 
-  it('every factory drawer preset holds DUCK off as made (Cassia 1\'s too, 187 values with its Drive\'s dc row: a factory preset holds up to 351, D-1682, #1513) and matches its factory patch\'s drawer, so it lists and loads there', () => {
+  it('every factory drawer preset holds the factory Compressor off as made (Cassia 1\'s too, 187 values with its Drive\'s dc row: a factory preset holds up to 351, D-1682, #1513) and matches its factory patch\'s drawer, so it lists and loads there', () => {
     const shipped = buildSelectedFactoryBank();
     let n = 0;
     for (const c of shipped) {
@@ -197,19 +199,19 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
       if (!a || !scope) continue;
       for (const x of factoryRackPresets().filter((y) => drawerPresetInfo(y)?.baseStructure === scope.base)) {
         expect(x.structure, `${c.name} ${x.name}`).toBe(scope.structure);
-        expect(x.fx?.at(-1)?.name, `${c.name} ${x.name}`).toBe(DUCK_NAME);
+        expect(x.fx?.at(-1)?.name, `${c.name} ${x.name}`).toBe(FACTORY_COMPRESSOR_NAME);
         expect(x.values.length).toBeLessThanOrEqual(PRESET_VALUES);
         if (c.name === 'Cassia 1') expect(x.values.length, x.name).toBe(187);
         const p = structuredClone(c.patch), inst = assembliesOf(p).find((y) => y.id === a.id)!;
         expect(applyPreset(p, inst, x), `${c.name} ${x.name}`).toBe(true);
-        expect(duckOf(p)).toMatchObject({ label: DUCK_NAME, bypass: true });
+        expect(compressorOf(p)).toMatchObject({ label: FACTORY_COMPRESSOR_NAME, bypass: true });
         n++;
       }
     }
     expect(n).toBeGreaterThan(100);
   });
 
-  it('a drawer preset saved before DUCK (its stages only) gains DUCK, off as made; its own values stay', () => {
+  it('a drawer preset saved before the factory Compressor (its stages only) gains it, off as made; its own values stay', () => {
     const shipped = buildSelectedFactoryBank();
     const c = shipped.find((x) => x.name === 'Hera 6')!;
     const scope = drawerScope(c.patch, instrument(c.patch))!;
@@ -221,8 +223,8 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
     const values = drawerPresetValues(scope.base, rows.slice(0, 0), fx);
     const before = { structure: drawerPresetStructure(scope.base, stages.map((s) => s.structure)), name: 'Mine', values };
     const moved = fixPreset(before)!;
-    expect(moved.structure).toBe(drawerPresetStructure(scope.base, [...stages.map((s) => s.structure), duckPresetEffect().effect.structure]));
-    expect(moved.values).toEqual(drawerPresetValues(scope.base, [], [...fx, { on: false, values: duckPresetEffect().values }]));
+    expect(moved.structure).toBe(drawerPresetStructure(scope.base, [...stages.map((s) => s.structure), factoryCompressorPresetEffect().effect.structure]));
+    expect(moved.values).toEqual(drawerPresetValues(scope.base, [], [...fx, { on: false, values: factoryCompressorPresetEffect().values }]));
     expect(fixPreset(moved)).toEqual(moved);
   });
 });

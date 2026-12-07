@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // FX drawer presets keyed to a drawer as an older release built it (1.34.1, build/design/v1341/translation.md; the cause:
 // build/drawerloss/report.md). A v1 FXD1 record is keyed by its drawer's hash, so a change to an effect's structure
-// orphans it: 1.34.0 gave every drawer Drive and Overdrive the dc row (#1513, D-1127), and 1.33.0 appended DUCK to every
-// factory drawer (D-1241). The FM-1 found such a record and refused it (pages_ui.c ds_check), and the palette entry played
-// the bare patch. Firmware 1.34.1 accepts the older keys and translates on load; the editor finds those records on
-// connect and in Update palette and writes each translated as a current record, the palette entries pointed at it.
+// orphans it: 1.34.0 gave every drawer Drive and Overdrive the dc row (#1513, D-1127), and 1.33.0 appended the factory
+// Compressor (named Duck until 1.37) to every factory drawer (D-1241). The FM-1 found such a record and refused it
+// (pages_ui.c ds_check), and the palette entry played the bare patch. Firmware 1.34.1 accepts the older keys and
+// translates on load; the editor finds those records on connect and in Update palette and writes each translated as a
+// current record, the palette entries pointed at it.
 // Both follow the one contract, and this file is the editor's side of it (its vectors: older-drawer.test.ts):
 //  - dc rule, any drawer: each effect of today's drawer whose structure is a dc form (fx-drawer.ts dcEffectForms) was
 //    keyed in its form from before the row; its values map along the effect's lineage (instrument.ts translate) and the
 //    dc row takes 0 (a record from the FM-1 has no copies; every factory drawer Drive has it off, D-1127);
-//  - DUCK rule: only when today's drawer is a factory drawer with factory drawer presets (fx-preset.ts
-//    factoryPresetDrawer) ending in DUCK: the older key also lacks that last effect; its on/off 0 and DUCK's values as
-//    made go in before the footer, the count one more.
+//  - Compressor rule: only when today's drawer is a factory drawer with factory drawer presets (fx-preset.ts
+//    factoryPresetDrawer) ending in the factory Compressor: the older key also lacks that last effect; its on/off 0 and
+//    the factory Compressor's values as made go in before the footer, the count one more.
 import { toDef, type AssemblyInst } from './assembly';
 import type { Preset, PresetEffect } from './device-presets';
 import { DC_PARAM } from './fx-dc';
 import { dcEffectForms } from './fx-drawer';
 import { drawerScope, factoryPresetDrawer, resolveEffects } from './fx-preset';
 import { drawerFooter, drawerPresetInfo } from './fx-preset-format';
-import { duckPresetEffect } from './factory-duck';
+import { factoryCompressorPresetEffect } from './factory-compressor';
 import { identityOf, translate } from './instrument';
 import type { Patch } from './patch';
 import { defStructure, defStructureAndOrder, drawerPresetStructure } from './structure';
@@ -27,8 +28,8 @@ import { defStructure, defStructureAndOrder, drawerPresetStructure } from './str
 export interface DrawerEffect { structure: string; rows: number }
 
 /** one older form of a drawer: its key, its effects then, the indices of today's effects keyed in their form from before
- *  the dc row, and whether it lacked today's last effect, DUCK */
-export interface OlderDrawer { key: string; effects: DrawerEffect[]; dc: number[]; duck: boolean }
+ *  the dc row, and whether it lacked today's last effect, the factory Compressor */
+export interface OlderDrawer { key: string; effects: DrawerEffect[]; dc: number[]; compressor: boolean }
 
 let dcPairs: Map<string, { before: string; rows: number; dcRow: number }> | undefined;
 /** each dc form's structure today → its structure before the row, its row count then, and the dc row's index today */
@@ -44,18 +45,18 @@ function dcForms(): Map<string, { before: string; rows: number; dcRow: number }>
 }
 
 /** the older forms of the drawer of instrument `base` holding `effects` today (in chain order), newest first: with each dc
- *  form from before the row (1.33), and for a factory drawer ending in DUCK also without it (1.32 and before); none when
- *  the drawer has no such form */
+ *  form from before the row (1.33), and for a factory drawer ending in the factory Compressor also without it (1.32 and
+ *  before); none when the drawer has no such form */
 export function olderDrawers(base: string, effects: readonly DrawerEffect[]): OlderDrawer[] {
-  const forms = dcForms(), duck = duckPresetEffect().effect.structure;
+  const forms = dcForms(), comp = factoryCompressorPresetEffect().effect.structure;
   const dc = effects.flatMap((e, i) => (forms.has(e.structure) ? [i] : []));
   const was = effects.map((e) => { const f = forms.get(e.structure); return f ? { structure: f.before, rows: f.rows } : e; });
   const out: OlderDrawer[] = [];
-  if (dc.length) out.push({ key: drawerPresetStructure(base, was.map((e) => e.structure)), effects: was, dc, duck: false });
+  if (dc.length) out.push({ key: drawerPresetStructure(base, was.map((e) => e.structure)), effects: was, dc, compressor: false });
   const today = drawerPresetStructure(base, effects.map((e) => e.structure));
-  if (effects.length && effects[effects.length - 1].structure === duck && factoryPresetDrawer(today)) {
+  if (effects.length && effects[effects.length - 1].structure === comp && factoryPresetDrawer(today)) {
     const less = was.slice(0, -1);
-    out.push({ key: drawerPresetStructure(base, less.map((e) => e.structure)), effects: less, dc, duck: true });
+    out.push({ key: drawerPresetStructure(base, less.map((e) => e.structure)), effects: less, dc, compressor: true });
   }
   return out;
 }
@@ -92,7 +93,7 @@ function formUpdate(form: OlderDrawer, values: readonly number[], base: string, 
     t.values[dcRow] = 0;
     out.push(...t.values);
   }
-  if (form.duck) out.push(0, ...duckPresetEffect().values);
+  if (form.compressor) out.push(0, ...factoryCompressorPresetEffect().values);
   out.push(...drawerFooter(base, effects.length));
   return out;
 }
@@ -119,8 +120,9 @@ export function drawerRecordFor(r: Pick<Preset, 'structure' | 'name' | 'values'>
   return values && { structure: d.key, name: r.name, values, fx: d.fx };
 }
 
-/** the release whose drawer `key` is, for its row: "1.32" (before DUCK) or "1.33" (a Drive before the dc row) */
-export const olderDrawerRelease = (key: string, d: TodayDrawer): string => (olderDrawers(d.base, d.effects).find((f) => f.key === key)?.duck ? '1.32' : '1.33');
+/** the release whose drawer `key` is, for its row: "1.32" (before the factory Compressor) or "1.33" (a Drive before the
+ *  dc row) */
+export const olderDrawerRelease = (key: string, d: TodayDrawer): string => (olderDrawers(d.base, d.effects).find((f) => f.key === key)?.compressor ? '1.32' : '1.33');
 
 /**
  * Record `r` of top-level assembly `a` that the FM-1 loaded rebuilding the drawer (DRAWER_NOW, D-1690) as the FM-1 1.35
@@ -138,6 +140,6 @@ export function rebuiltRecord(p: Patch, a: AssemblyInst, r: Preset): Preset {
   });
   const dc = today.flatMap((e, i) => (e.structure !== effects[i].structure ? [i] : []));
   if (!dc.length) return r;
-  const values = formUpdate({ key: r.structure, effects, dc, duck: false }, r.values, scope.base, today);
+  const values = formUpdate({ key: r.structure, effects, dc, compressor: false }, r.values, scope.base, today);
   return values ? { structure: drawerPresetStructure(scope.base, today.map((e) => e.structure)), name: r.name, values, fx: today.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) } : r;
 }

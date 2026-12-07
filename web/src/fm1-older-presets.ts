@@ -7,7 +7,7 @@
 // original leaves the FM-1 and goes onto the Replaced history (D-1230), from where Library › Presets restores it. A
 // translated preset whose name the current version has already: the same values merge into it; other values keep both,
 // the translated one named with the version it was made on ("Velour Bass (v1.13)", Q20; never "2"). One Undo.
-// A factory FX drawer preset made before 1.34 (the dc row) or 1.33 (DUCK) counts too (1.34.1, older-drawer.ts): its
+// A factory FX drawer preset made before 1.34 (the dc row) or 1.33 (the factory Compressor) counts too (1.34.1, older-drawer.ts): its
 // translation is written beside it under its own name, never numbered or tagged; the original stays (a slot that still
 // holds the older drawer, an edited one, plays it); a current one of that name with the same values needs nothing, one
 // with other values is replaced only when the user says so (`replace`). The palette entries are pointed at it after
@@ -22,7 +22,7 @@ import { devicePresetName, PRESET_NAME_BYTES } from './protocol';
 
 let factoryOlder: Map<string, TodayDrawer> | undefined;
 /** each older form's key of every factory patch's FX drawers (older-drawer.ts olderDrawers) → that drawer as the factory
- *  patch holds it today: where a v1 record made on a factory slot before 1.34 (the dc row) or 1.33 (DUCK) belongs now */
+ *  patch holds it today: where a v1 record made on a factory slot before 1.34 (the dc row) or 1.33 (the factory Compressor) belongs now */
 export function factoryOlderDrawers(): Map<string, TodayDrawer> {
   if (!factoryOlder) {
     factoryOlder = new Map();

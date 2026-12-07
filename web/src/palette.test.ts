@@ -997,7 +997,7 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     }
     throw new Error(`no ${name} in factory set v27`);
   }
-  it('a sound of today\'s Hera 6 whose slot holds it from older factory sounds (v27: no DUCK) is stored as a patch, and the line says so and offers the factory update', async () => {
+  it('a sound of today\'s Hera 6 whose slot holds it from older factory sounds (v27: no factory Compressor) is stored as a patch, and the line says so and offers the factory update', async () => {
     const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
     const bin = v27Patch('Hera 6');
     r.fm1.slots[3] = { slot: 3, used: true, length: bin.length, name: 'HERA 6' };

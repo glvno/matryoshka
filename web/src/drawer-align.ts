@@ -4,7 +4,7 @@
 // same. Save (patch-save.ts planSave), a candidate's Save… (candidate-save.ts) and Add to palette (palette.ts) compare
 // patches by their ids (preset-fit.ts patchStructure), so they first take the sound with each drawer's effects renumbered
 // to the patch they compare it with, effect for effect in chain order where the structures agree (alignDrawers), every
-// reference to those modules and assemblies with them: the owner's DUCK, picked back after a preset without it, had Save
+// reference to those modules and assemblies with them: the owner's factory Compressor (then named Duck), picked back after a preset without it, had Save
 // make a new patch (D-1699).
 import { assemblyById, descendants, effectsOf, type AssemblyInst, type PortRef } from './assembly';
 import type { Endpoint, Patch } from './patch';

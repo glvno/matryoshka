@@ -265,7 +265,8 @@ function deviceStructures(p: Patch, devs: Device[], bin?: ArrayLike<number>, lis
  *  it was read back from one: deviceStructures), or an owner's earlier structure in the factory lineage (laterInLineage:
  *  Algo Four's velocity row), so bringToSlot can bring such a sound up after. `off` lists those effects (their ids in
  *  `slot`, their names); `asMade`: one the factory added to the slot's drawer after the sound's (factoryDrawerBefore:
- *  DUCK, D-1241) and the slot holds switched off, as made. `asMade` true: only those go, the rest of the slot stays. Null
+ *  the factory Compressor, D-1241) and the slot holds switched off, as made. `asMade` true: only those go, the rest of
+ *  the slot stays. Null
  *  otherwise, or when the sound lacks none */
 export function narrowTo(sound: Patch, slot: Patch, asMade = false, soundBin?: ArrayLike<number>): { patch: Patch; off: { id: number; name: string; asMade: boolean }[] } | null {
   const narrowed = structuredClone(slot), off: { id: number; name: string; asMade: boolean }[] = [], gone: number[] = [];
@@ -312,7 +313,7 @@ function cablesInOrder(p: Patch): Patch {
  * `sound` as a patch of `slot`'s structure when the slot's FX drawers hold every effect the sound's do, in the same order,
  * and more (owner 2026-11-28: GAUZE, a Hera 6 whose Drive was taken out): the slot with the sound's values, each effect
  * the sound lacks switched off, and `off` naming those, but `asMade` those the factory added to the slot's drawer after
- * the sound's (DUCK, D-1241) and the slot holds switched off as made: a sound saved before them never had them, and
+ * the sound's (the factory Compressor, D-1241) and the slot holds switched off as made: a sound saved before them never had them, and
  * switching them off changes nothing the slot plays. A switched-off effect passes its input through sample for sample
  * in both engines (engine.c m_bypass; renders of Verona Drum 1 and Hera 6 with and without switched-off effects agree bit
  * for bit), so it plays as the sound does, and a preset (FXD1) holds those switches. Proven, not assumed: the slot with
@@ -427,7 +428,7 @@ function keyChain(p: Patch): string[] | null {
  * the sound takes ("Algo Four's new velocity row"). A factory revision of the keys path (KEY_ORDER_REVISIONS) is a step
  * too: the sound's keys run as the factory's did, the slot's as they do now, every other cable the same; the sound takes
  * the slot's ("Wanderer's new key order: Harmonizer before Steps"). The effects the factory added to a drawer after the
- * sound's (DUCK, D-1241) that the slot holds switched off, as made, stay as the slot holds them, unnamed (narrowTo
+ * sound's (the factory Compressor, D-1241) that the slot holds switched off, as made, stay as the slot holds them, unnamed (narrowTo
  * `asMade`): a sound saved before them never had them; on their own they are no step (withSlotEffects takes that sound).
  * A drawer Drive or Overdrive from before the dc row takes it first, every switch as it was, when the slot's have it
  * (withDcRows, #1513); on its own it is no step either.
@@ -634,10 +635,10 @@ const scOutDevices = (b: BinPatch): { device: number; targets: number[] }[] =>
   b.devices.flatMap((d, i) => (d.kind !== 1 && d.name === 'SC OUT' && b.modules[d.module]?.type === 'nout' ? [{ device: i, targets: [d.module] }] : []));
 
 /** binary patch `b` without what the factory added after `a` (D-1241): the effects it added to an FX drawer
- *  (factoryDrawerBefore: DUCK) — a drawer of `b` that is its instrument's factory drawer today, `a`'s drawer of that
+ *  (factoryDrawerBefore: the factory Compressor) — a drawer of `b` that is its instrument's factory drawer today, `a`'s drawer of that
  *  instrument (or of an earlier factory revision of it, laterInLineage) holding the effects it held before — and a kit's
  *  SC OUT `a` has none of. Its modules, devices and cables, the cables' module indices as without them, and each source
- *  cabled into such a module cabled on to where its output went, one side to its side (DUCK is one Compressor, so `a`
+ *  cabled into such a module cabled on to where its output went, one side to its side (the factory Compressor is one Compressor, so `a`
  *  cables those sources there) */
 function withoutFactoryAdded(a: BinPatch, b: BinPatch): Pick<BinPatch, 'modules' | 'extras' | 'cables'> {
   const hex = (s: number): string => (s >>> 0).toString(16).padStart(8, '0');
@@ -761,7 +762,7 @@ function buttonDoes(p: Patch, b: string): string | null {
   return JSON.stringify(canonical([kind, !!panel?.toggle?.includes(b), !!panel?.on?.includes(b), panel?.targets?.[b] ?? null, panel?.pages?.[b] ?? [], to]));
 }
 
-/** what aroundEngines gives: `slot`'s patch as the sound, the effects it switches off that the sound lacks (DUCK as made
+/** what aroundEngines gives: `slot`'s patch as the sound, the effects it switches off that the sound lacks (the factory Compressor as made
  *  aside), the devices the slot adds around its engine as the sound plays them ("Harmonizer off", "track PATTERN empty"),
  *  and what the slot plays otherwise than the sound outside every card ("Canvas › Env L/R curve 0.00 → 1.00", a button
  *  the slot has elsewhere: "SWITCH on EDIT (was FX)") */
@@ -876,7 +877,7 @@ export interface Brought { patch: Patch; off?: string[]; takes?: string[]; aroun
  *  (withSlotEffects), or brought up to a later factory revision (upgradeToSlot), or both: brought up to the slot narrowed
  *  to its effects (narrowTo), then taken with the others off; or the slot holding its instruments with devices the
  *  factory added around them (aroundEngines, #1563). A kit from before its SC OUT takes the slot's first, off as made and
- *  unnamed, as DUCK (withSlotScOut, D-1241); a sound whose drawer Drives or Overdrives are from before the dc row takes
+ *  unnamed, as the factory Compressor (withSlotScOut, D-1241); a sound whose drawer Drives or Overdrives are from before the dc row takes
  *  it first, every switch as it was, when the slot's have it (fx-drawer.ts withDcRows, #1513). Null when none fits */
 export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): Brought | null {
   const sc = withSlotScOut(sound, slot);

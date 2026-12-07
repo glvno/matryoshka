@@ -136,7 +136,7 @@ describe('Hera 6: a CC mapped to the drawer Reverb, a Drive-only preset, then In
 
   it('the mapping goes with the Reverb and does not come back on the rebuilt Delay', () => {
     const p = validatePatch(FM1_PRESETS['Hera 6'](), DEFS), a = hera(p);
-    expect(effects(p).map((e) => e.label)).toEqual(['Drive', 'Delay', 'Reverb', 'Duck']);
+    expect(effects(p).map((e) => e.label)).toEqual(['Drive', 'Delay', 'Reverb', 'Compressor']);
     const row = effects(p)[2].params[0];
     expect(bindRow(p, { src: 21, module: row.module, param: row.param })).toBe(true);
     // (a preset of Hera 6 whose drawer holds only its Drive)
@@ -150,7 +150,7 @@ describe('Hera 6: a CC mapped to the drawer Reverb, a Drive-only preset, then In
     expect(p.midiLearn).toBeUndefined();
     const init = presetsOf(p, a).find((x) => x.factory && x.name === 'Init' && drawerPresetInfo(x))!;
     expect(applyPreset(p, a, init, true)).toBe(true);
-    expect(effects(p).map((e) => e.label)).toEqual(['Drive', 'Delay', 'Reverb', 'Duck']);
+    expect(effects(p).map((e) => e.label)).toEqual(['Drive', 'Delay', 'Reverb', 'Compressor']);
     // (the rebuilt Delay took the Reverb's old module ids)
     expect(effects(p)[1].modules).toContain(row.module);
     expect(p.midiLearn).toBeUndefined();

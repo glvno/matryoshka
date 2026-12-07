@@ -31,13 +31,13 @@ beforeEach(() => {
   setFactoryPresets([]);
 });
 
-/** factory instrument patch `factory` as 1.32 built its drawer (no DUCK, the Drive without its dc row), named `name` */
+/** factory instrument patch `factory` as 1.32 built its drawer (no factory Compressor, the Drive without its dc row), named `name` */
 function older(factory: string, name: string): Patch {
   const p = FM1_PRESETS[factory]();
   p.name = name;
   const a = p.assemblies!.find((x) => drawerScope(p, x))!;
   const d = todayDrawer(p, a)!;
-  const form = olderDrawers(d.base, d.effects).find((f) => f.duck)!;
+  const form = olderDrawers(d.base, d.effects).find((f) => f.compressor)!;
   const s = drawerScope(p, assemblyById(p, a.id)!)!;
   const dc = (t: { module: number; param: string }): boolean => t.param === DC_PARAM && p.modules.find((m) => m.id === t.module)?.type === 'shape';
   for (const i of form.dc) for (const card of [s.effects[i], ...descendants(p, s.effects[i])]) card.params = card.params.filter((r) => !dc(r));

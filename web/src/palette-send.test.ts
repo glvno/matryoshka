@@ -468,7 +468,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       + '"Hera 6 DL" is palette 1: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
       + '"Oracle V CO" is palette 2: slot 2 · ORACLE V, uses preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
       + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3, uses preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
-      + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Duck: a preset cannot add or move an effect) · '
+      + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Compressor: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
       // (Gauze plays Hera 6 DL's values: its Delay on, the Drive it lacks off)
       + '"Gauze" is palette 6: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; Drive switched off, not in this sound) · '
@@ -502,7 +502,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       [8, 'ALGO FOUR', ['STUB'], ['Harmonizer on → off'], undefined, undefined],
     ]);
     expect(plan.skipped).toEqual([
-      '4 · MONOLITH D MV (its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Duck: a preset cannot add or move an effect)',
+      '4 · MONOLITH D MV (its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Compressor: a preset cannot add or move an effect)',
     ]);
     // (as the confirmation leaves them: the Fold anyway and Widen rows unticked)
     const r = await palette.consolidate(plan.items.filter((i) => !i.step.adopts && !i.step.widen));
@@ -637,7 +637,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       const plan = await palette.planConsolidate();
       if (typeof plan === 'string') throw new Error(plan);
       expect(plan.items).toEqual([]);
-      expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb, Duck and slot 4 · HERA 6\'s holds Drive, Delay, Reverb, Duck: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
+      expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb, Compressor and slot 4 · HERA 6\'s holds Drive, Delay, Reverb, Compressor: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
     });
   });
 });
@@ -756,7 +756,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
     const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
     for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
-      // (a 1.34 FM-1: Cassia 1's preset, with its Duck since D-1682 and its Drive's dc row, holds 187 values, a v2 record)
+      // (a 1.34 FM-1: Cassia 1's preset, with its factory Compressor since D-1682 and its Drive's dc row, holds 187 values, a v2 record)
       const { fm1, palette, said } = await reset(FEATURE26_PRESET_V2 | FEATURE26_PALETTE_TEMPO);
       expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
       await fm1.quiet();

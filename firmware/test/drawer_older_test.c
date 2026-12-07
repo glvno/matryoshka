@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* An FX drawer preset keyed to an older form of its drawer loads as today's (D-1684, 1.34.1; pages_ui.c ds_fxd_key,
  * ds_older_vals, ds_check, dp_list, dp_preset_of, dp_save): a 1.33 record (the drawer's Drive without its dc row) and a
- * ≤1.32 one (also without DUCK) on the 1.34 factory drawers. Against the editor's translation of each
+ * ≤1.32 one (also without the factory Compressor) on the 1.34 factory drawers. Against the editor's translation of each
  * (drawer_older_vectors.h: the owner's real records and every factory drawer's older forms): the FM-1 makes the same older
  * key and the same values; each owner record is listed, PRESET loads exactly those values, a palette entry naming it
  * plays them (not the bare patch), with or without its namespace, and a factory slot naming it plays it; a v2 record of
@@ -175,7 +175,7 @@ int main(void)
         }
     }
     check("every older form of every 1.34 factory drawer: the FM-1 makes the editor's older key", keys);
-    check("  and translates its records to the editor's values exactly (dc row off, DUCK off as made)", trans);
+    check("  and translates its records to the editor's values exactly (dc row off, the factory Compressor off as made)", trans);
 
     /* the owner's records, each alone on the FM-1 (v1, under its older key) */
     for (i = 0; i < DOV_N; i++) {

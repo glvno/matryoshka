@@ -12,7 +12,7 @@ import { sharedAlgoContours } from './factory-algo-sharing';
 import { sharedArticulationFactory } from './factory-shared-articulation';
 import { fitCanvasFactory } from './factory-canvas-fit';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
-import { duckDef, DUCK_NAME } from './factory-duck';
+import { factoryCompressorDef, FACTORY_COMPRESSOR_NAME } from './factory-compressor';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
@@ -43,9 +43,9 @@ export interface FactoryMeasurementOptions {
    * sending CC 119 on channel 16 from its kick row (the row's gate and velocity, exposed on the kit's card under this
    * label), and its ARP button a Toggle of it. Taken with any other option of a protected patch. */
   scOut?: string;
-  /** A melodic instrument's FX drawer gains DUCK, last and off (owner 2026-11-30, D-1241): the Compressor at SIDE = MIDI,
-   * ducking to CC 119 on channel 16 once switched on. */
-  duck?: true;
+  /** A melodic instrument's FX drawer gains the factory Compressor, last and off (owner 2026-11-30, D-1241; named Duck
+   * until 1.37, D-1249): the Library's Compressor at SIDE = MIDI, ducking to CC 119 on channel 16 once switched on. */
+  compressor?: true;
 }
 export type FactoryMeasurementProfile = Readonly<Record<string, FactoryMeasurementOptions>>;
 
@@ -99,8 +99,9 @@ export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProf
  *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too */
 export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): FactoryCandidate[] {
   const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...options }]) => [name, options]));
-  // every melodic instrument's drawer gains DUCK (D-1241; Cassia 1's too since 1.34, D-1682), every kit of SC_OUT_KITS its SC OUT
-  for (const { name } of AUDIT) measurements[name] = { ...measurements[name], duck: true };
+  // every melodic instrument's drawer gains the factory Compressor (D-1241; Cassia 1's too since 1.34, D-1682), every kit
+  // of SC_OUT_KITS its SC OUT
+  for (const { name } of AUDIT) measurements[name] = { ...measurements[name], compressor: true };
   for (const [name, label] of Object.entries(SC_OUT_KITS)) measurements[name] = { ...measurements[name], scOut: label };
   const bank = buildFactoryBank(measurements);
   for (const [sourceName, options] of Object.entries(selectedFactoryProfile)) {
@@ -214,7 +215,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
     }
     if ((options?.drumRack || options?.drawer) && !FACTORY_KITS.some(kit => kit.patch === name)) throw new Error(`${name}: a drum rack needs a factory drum kit`);
     if (options?.scOut && audit) throw new Error(`${name}: SC OUT is for a factory drum machine`);
-    if (options?.duck && !audit) throw new Error(`${name}: DUCK is for a melodic instrument's FX drawer`);
+    if (options?.compressor && !audit) throw new Error(`${name}: the factory Compressor is for a melodic instrument's FX drawer`);
     if (options?.harmonizer && (!audit || audit.voices.length !== 1 || audit.voices[0].voices !== 1)) {
       throw new Error(`${name}: Harmony removal is limited to originally monophonic instruments`);
     }
@@ -280,7 +281,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
       for (const cable of fxCables) cable.from.port = 'edit';
     }
     p = withFxDrawer(p, [...new Set([...(audit.omit as FxStageKind[]), ...(options?.omit ?? [])])]);
-    if (options?.duck) withDuck(p);
+    if (options?.compressor) withCompressor(p);
     if (options?.harmonizer === 'removed') removeHarmony(p);
     if (options?.canvasCaptions) p = fitCanvasFactory(p, options.canvasCaptions);
     if (options?.bankName) {
@@ -302,14 +303,14 @@ function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
   return p;
 }
 
-/** DUCK (D-1241, factory-duck.ts): a melodic instrument's FX drawer gains the Library's Compressor, last, at SIDE = MIDI
- *  and off (its switch's own form, as withKitDrawer). Off, the instrument plays sample for sample as without it
- *  (factory-sidechain.test.ts). */
-function withDuck(p: Patch): void {
+/** The factory Compressor (D-1241, D-1249, factory-compressor.ts): a melodic instrument's FX drawer gains the Library's
+ *  Compressor, last, at SIDE = MIDI and off (its switch's own form, as withKitDrawer). Off, the instrument plays sample
+ *  for sample as without it (factory-sidechain.test.ts). */
+function withCompressor(p: Patch): void {
   const drawers = assembliesOf(p).filter((a) => a.drawer);
-  if (drawers.length !== 1) throw new Error(`${p.name}: DUCK needs the instrument's one FX drawer`);
-  const e = insertEffect(p, drawers[0], { def: duckDef() });
-  e.label = DUCK_NAME;
+  if (drawers.length !== 1) throw new Error(`${p.name}: the factory Compressor needs the instrument's one FX drawer`);
+  const e = insertEffect(p, drawers[0], { def: factoryCompressorDef() });
+  e.label = FACTORY_COMPRESSOR_NAME;
   bypassAssembly(p, e, true);
   // (`kept` after `bypass`, as the editor's card check writes them: the factory patch is what the editor opens, #465)
   const kept = e.kept!;

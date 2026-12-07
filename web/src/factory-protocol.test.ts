@@ -77,12 +77,12 @@ describe('the factory region image and the firmware tier', () => {
     const v30 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v30-c8ed42.bin', import.meta.url));
     expect(createHash('sha256').update(v30).digest('hex')).toBe('3132193f255c925995ebb25644eb2d398ff7011a27b151993b0c4791814291aa');
     expect(readHeader(image)!.format).toBe(73);
-    // today's Cassia 1 presets hold DUCK, 187 values (D-1682; the Drive's dc row, #1513): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
+    // today's Cassia 1 presets hold the factory Compressor, 187 values (D-1682; the Drive's dc row, #1513): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
     // image byte for byte (D-1020)
     expect(offered(4)?.file).toBe('factory/matryoshka-factory-v28-21729e.bin');
     const v28 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v28-21729e.bin', import.meta.url));
     expect(createHash('sha256').update(v28).digest('hex')).toBe('c31151b2ed30aad96a1bed8c146ed310a9d53f37e8e3118d6aafc12b02abe61d');
-    // today's patches with SC OUT or DUCK are format 73 (1.33, D-1246): 1.30.0 .. 1.32.x (plays 71, 72) keep v27 b749a2,
+    // today's patches with SC OUT or the factory Compressor are format 73 (1.33, D-1246): 1.30.0 .. 1.32.x (plays 71, 72) keep v27 b749a2,
     // v1.32.0's image byte for byte (D-1020, amended 2026-11-20: the last factory content that firmware can play)
     for (const plays of [71, 72]) expect(offered(4, plays)?.file).toBe('factory/matryoshka-factory-v27-b749a2.bin');
     const v27 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v27-b749a2.bin', import.meta.url));

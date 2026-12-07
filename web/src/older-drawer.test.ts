@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The 1.34.1 translation of FX drawer records keyed to an older drawer (older-drawer.ts; build/design/v1341/translation.md):
 // every factory drawer's older forms, checked against the editor's own browser path (fx-preset.ts withChainCopies,
-// withFactoryDuck, instrument.ts translatePreset) where that path knows the drawer, and the owner's real records
+// withFactoryCompressor, instrument.ts translatePreset) where that path knows the drawer, and the owner's real records
 // (build/owner-fm1-2026-12-03, read-only): "HERA 6 2" translated equals its v2 twin the 1.34.0 editor wrote. With
 // V1341_VECTORS=<path> it writes the vectors the firmware's host test checks ([{from, to, name, values_in, values_out}],
 // keys as 8 hex digits, values in Q16 as the FM-1 stores them).
@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import './factory-presets';
 import { factoryOlderDrawers } from './fm1-older-presets';
-import { withChainCopies, withFactoryDuck } from './fx-preset';
+import { withChainCopies, withFactoryCompressor } from './fx-preset';
 import { drawerPresetValues } from './fx-preset-format';
 import { identityOf, translatePreset } from './instrument';
 import { drawerRecordFor, drawerRecordUpdate, olderDrawers } from './older-drawer';
@@ -30,16 +30,16 @@ describe('older-drawer: the 1.34.1 translation', () => {
   const index = factoryOlderDrawers();
   const vectors: { from: string; to: string; name: string; values_in: number[]; values_out: number[] }[] = [];
 
-  it('knows the older forms of every factory drawer with a Drive or DUCK, and none of a drawer without', () => {
+  it('knows the older forms of every factory drawer with a Drive or the factory Compressor, and none of a drawer without', () => {
     expect(index.size).toBeGreaterThan(20);
     // (Hera 6: 1.33's 5966904f → today's a83a1500, the report's key)
     expect(index.get('5966904f')?.key).toBe('a83a1500');
     for (const k of ['4634bc18', '0779aaf4', '3c714c64', '8f10a701']) expect(index.has(k), k).toBe(true);
-    // (Canvas, no Drive: only its drawer from before DUCK is older, so its 1.33 records still fit)
+    // (Canvas, no Drive: only its drawer from before the factory Compressor is older, so its 1.33 records still fit)
     expect([...index.values()].filter((d) => d.key === 'ad46b35b').length).toBe(1);
   });
 
-  it('translates each older form as the editor does in the browser, the dc row 0 and DUCK appended off', () => {
+  it('translates each older form as the editor does in the browser, the dc row 0 and the factory Compressor appended off', () => {
     for (const [from, d] of index) {
       const form = olderDrawers(d.base, d.effects).find((f) => f.key === from)!;
       const own = 7;
@@ -51,7 +51,7 @@ describe('older-drawer: the 1.34.1 translation', () => {
       // (the browser's path, where its factory chains know the drawer: the same values)
       const chained = withChainCopies({ structure: from, name: 'x', values });
       if (!chained.fx) continue;
-      const t = translatePreset(withFactoryDuck(chained), d.base, identityOf(d.base));
+      const t = translatePreset(withFactoryCompressor(chained), d.base, identityOf(d.base));
       if (t?.preset.structure !== d.key) continue;
       expect(toQ16(out!), from).toEqual(toQ16(t.preset.values));
     }

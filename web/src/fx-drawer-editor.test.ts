@@ -250,7 +250,7 @@ const outline = (el: HTMLElement): string => el.querySelector('.fx-shape .edge')
 
 describe('the open drawer’s height', () => {
   it('Monolith D: as tall as its tallest effect card and padding, its bottom edge beside the card', () => {
-    // (DUCK last, the tallest, 307 px in Chromium: the Compressor's nine rows and its MIDI badge, D-1241)
+    // (the factory Compressor last, the tallest, 307 px in Chromium: its nine rows and its MIDI badge, D-1241)
     const el = openLaidOut(factory('00-monolith-d.json'), 617, [146, 112, 199, 189, 307]);
     expect(padTop + 307 + padBottom).toBe(361);
     expect(el.offsetHeight).toBe(361);

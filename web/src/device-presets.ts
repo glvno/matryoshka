@@ -14,7 +14,7 @@ import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
 import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, olderEffects, olderEffectsTag, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
-import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, effectSettings, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
+import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, effectSettings, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryCompressor, type DrawerScope } from './fx-preset';
 import type { EffectSettings } from './preset-v2';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
 import { rebuiltRecord } from './older-drawer';
@@ -135,7 +135,8 @@ const isSettings = (x: unknown): x is EffectSettings | null => x === null || (Ar
 }));
 
 /** a preset from anything, or null; an old "+ FX" one (FXP1) comes back as an FX drawer preset (fx-preset.ts fxp1ToFxd1),
- *  and one of a factory instrument's drawer from before DUCK with DUCK (fx-preset.ts withFactoryDuck) */
+ *  and one of a factory instrument's drawer from before the factory Compressor with it (fx-preset.ts
+ *  withFactoryCompressor) */
 export function fixPreset(raw: unknown): Preset | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
@@ -145,7 +146,7 @@ export function fixPreset(raw: unknown): Preset | null {
   if (values.some((v) => !Number.isFinite(v))) return null;
   const fx = Array.isArray(o.fx) && o.fx.every(isEffect) ? (o.fx as PresetEffect[]) : undefined;
   const settings = Array.isArray(o.settings) && o.settings.every(isSettings) ? (o.settings as (EffectSettings | null)[]) : undefined;
-  const read: Preset = withFactoryDuck(fxp1ToFxd1({ structure: o.structure, name, values, ...(fx ? { fx } : {}), ...(settings ? { settings } : {}) }));
+  const read: Preset = withFactoryCompressor(fxp1ToFxd1({ structure: o.structure, name, values, ...(fx ? { fx } : {}), ...(settings ? { settings } : {}) }));
   return { ...read, ...(o.unsent === true ? { unsent: true as const } : {}), ...(o.forkCopy === true ? { forkCopy: true as const } : {}), ...(validInstrumentId(o.instrument) ? { instrument: o.instrument } : {}) };
 }
 
@@ -157,9 +158,10 @@ export const PRESETS_BEFORE_IDENTITIES = 'matryoshka.presets.before-identities';
 
 /** Existing content gets instrument identities from known history (D-1655), once as the app starts: the stored presets
  *  are kept as they are (copied to PRESETS_BEFORE_IDENTITIES first) and each is given its version's identity; old "+ FX"
- *  presets (FXP1) and factory drawer presets from before DUCK are stored as userPresets reads them, and an entry it cannot
- *  read stays as it was stored. The instruments of `patches` (the saved ones, the open one) that are not factory versions
- *  have their rows recorded, so their presets translate when they change. Nothing moves to another structure (D-1654).
+ *  presets (FXP1) and factory drawer presets from before the factory Compressor are stored as userPresets reads them,
+ *  and an entry it cannot read stays as it was stored. The instruments of `patches` (the saved ones, the open one) that
+ *  are not factory versions have their rows recorded, so their presets translate when they change. Nothing moves to
+ *  another structure (D-1654).
  *  It never loses data: when the copy cannot be written (storage full or blocked) nothing is rewritten and it runs again
  *  at the next start (identities are inferred as presets are read meanwhile). How many presets were given an identity;
  *  null when it could not run (the editor says so, MIGRATION_FAILED_TEXT) */
@@ -811,7 +813,7 @@ export function restoreFactory(u: Preset): Preset | null {
  * a factory preset's name takes its place (D-1229). False for an empty name. Returns the name it is stored under */
 export function addUserPreset(structure: string, name: string, values: number[], settings?: (EffectSettings | null)[]): string | false {
   let n = fixName(name);
-  const read = withFactoryDuck(fxp1ToFxd1({ structure, name: n, values, ...(settings ? { settings } : {}) }));
+  const read = withFactoryCompressor(fxp1ToFxd1({ structure, name: n, values, ...(settings ? { settings } : {}) }));
   if (!n) return false;
   const users = userPresets();
   const had = users.find((x) => isPreset(x, { structure: read.structure, name: n }))

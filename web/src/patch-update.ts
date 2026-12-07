@@ -7,7 +7,7 @@
 //   rows today's version lacks are dropped, new ones take their default). What could not be carried is listed.
 // - Update FX drawer (1.35.1, D-1238): a patch whose instrument is today's but whose FX drawer is that instrument's
 //   factory drawer as an older release built it (older-drawer.ts olderDrawers, the form firmware 1.34.1 translates
-//   presets of: 1.32, before DUCK; 1.33, a Drive or Overdrive before its dc row) gets today's factory drawer: each such
+//   presets of: 1.32, before the factory Compressor; 1.33, a Drive or Overdrive before its dc row) gets today's factory drawer: each such
 //   Drive and Overdrive gains its dc row in place (fx-dc.ts addDcRow, the switch as it was: off), the effects the
 //   factory added since go in (fx-preset.ts rebuildDrawer, D-1236: every effect that stays keeps its modules, id and
 //   every setting), off as the factory has them. Nothing else in the patch changes.
@@ -221,7 +221,8 @@ export function updateLine(u: InstrumentUpdate): string {
 }
 
 /** an instrument of `p` (a top-level card, today's version) whose FX drawer is its factory drawer as an older release built
- *  it (D-1238): its card and label, the release ("1.32": before DUCK; "1.33": a Drive or Overdrive before its dc row),
+ *  it (D-1238): its card and label, the release ("1.32": before the factory Compressor; "1.33": a Drive or Overdrive
+ *  before its dc row),
  *  today's factory drawer and the older form it is (older-drawer.ts) */
 export interface OlderFxDrawer { asm: number; label: string; release: string; today: TodayDrawer; form: OlderDrawer }
 
@@ -232,7 +233,7 @@ export function olderFxDrawers(p: Patch): OlderFxDrawer[] {
     const scope = drawerScope(p, a);
     const today = scope && factoryOlderDrawers().get(scope.structure);
     const form = today && olderDrawers(today.base, today.effects).find((f) => f.key === scope.structure);
-    return form ? [{ asm: a.id, label: a.label || a.name, release: form.duck ? '1.32' : '1.33', today, form }] : [];
+    return form ? [{ asm: a.id, label: a.label || a.name, release: form.compressor ? '1.32' : '1.33', today, form }] : [];
   });
 }
 
@@ -286,7 +287,7 @@ export function updateFxDrawersIn(p: Patch): { patch: Patch; updated: DrawerUpda
   return updated.length ? { patch: out, updated } : null;
 }
 
-/** what a drawer update did, in a sentence: "Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off;
+/** what a drawer update did, in a sentence: "Hera 6's FX drawer 1.32 → today's: Compressor added, off; Drive's dc row added, off;
  *  every setting kept" */
 export function drawerUpdateLine(u: DrawerUpdate): string {
   const notes = [

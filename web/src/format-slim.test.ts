@@ -7,7 +7,7 @@ import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
 import { cablesGrouped, COUNTED, DEVICE, drumNamed, encodePatch, FLAG_CABLES3, FLAG_NAMES, FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, GROUP_REC, layout, panelBytes, PANEL_BYTES, SLIM } from './patchbin';
 import { assemblyById, rackOf } from './assembly';
-import { DUCK_NAME } from './factory-duck';
+import { FACTORY_COMPRESSOR_NAME } from './factory-compressor';
 import { deviceView } from './poly';
 import { FM1_PRESETS } from './presets';
 
@@ -74,9 +74,9 @@ describe("format 64's shorter layout (D-1025)", () => {
       // a patch with an FX rack (its converted FX drawers, #1214) is written at format 66, which has the shorter layout too:
       // no older form holds the rack (FX drawer contracts §4: "a patch is written at 66 only when it has a rack")
       const rack = rackOf(p);
-      // (a kit's SC OUT, a Note Out, and an instrument's DUCK, a Compressor at SIDE = MIDI, are format 73, D-1246, which has
+      // (a kit's SC OUT, a Note Out, and an instrument's factory Compressor, at SIDE = MIDI, are format 73, D-1246, which has
       // the shorter layout too)
-      if (p.modules.some((m) => m.type === 'nout') || rack.effects.some((e) => assemblyById(p, e.asm)?.label === DUCK_NAME)) {
+      if (p.modules.some((m) => m.type === 'nout') || rack.effects.some((e) => assemblyById(p, e.asm)?.label === FACTORY_COMPRESSOR_NAME)) {
         expect(l.v, name).toBe(FORMAT_1_33);
         expect(l.need, name).toBe(l.base.bytes);
         continue;
