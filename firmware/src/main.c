@@ -462,6 +462,12 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 #if M1_BLE
     if (page >= 210u && page <= 229u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
         return ble_diag(page, out);
+    if (page == 230u || page == 231u) {         /* #594 spike: CLOCK OUT on (230) / off (231) until the next boot, not saved */
+        cfg.clock_out = (uint8_t)(page == 230u);
+        out[0] = cfg.clock_out;
+        out[1] = cfg.transport_out;
+        return 2;
+    }
 #endif
 #if !M1_BLE
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
