@@ -50,6 +50,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var rxClockTs: [Int] = []           // its BLE-MIDI timestamp, ms (13 bits)
     var rxNotes: [String] = []
     var txClock = 0, txNotes = 0
+    var txClockAt: [Double] = []        // when each F8 was stamped and sent, us
     var seen: [UUID: String] = [:]
     var anySeen = Set<UUID>()           // every advertiser heard (proves the Bluetooth permission)
     init(mode: String, seconds: Double, bpm: Double) {
@@ -175,6 +176,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             for k in 0..<total {
                 let due = base + Double(k) * period * 1e6
                 while nowUs() < due { usleep(200) }
+                self.txClockAt.append(nowUs())  // (its stamp's time: a gap well under the period = the sender stalled)
                 self.send([0xF8]); self.txClock += 1
             }
             self.send([0xFC]); emit(["ev": "tx", "msg": "FC", "clocks": self.txClock])
@@ -193,7 +195,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         var acc = 0, last = -1
         for t in rxClockTs { if last >= 0 { acc += (t - last + 8192) % 8192 }; last = t; tsUs.append(Double(acc) * 1000) }
         emit(["ev": "done", "why": why, "advertisers": anySeen.count, "tx_notes": txNotes, "tx_clock": txClock, "rx_notes": rxNotes, "rx_clock": rxClock.count,
-              "rx_clock_arrival": stats(rxClock), "rx_clock_timestamp": stats(tsUs), "coremidi": coreMidiDevices()])
+              "tx_clock_sent": stats(txClockAt), "rx_clock_arrival": stats(rxClock), "rx_clock_timestamp": stats(tsUs), "coremidi": coreMidiDevices()])
         if let p = target { cm.cancelPeripheralConnection(p) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exit(0) }
     }
