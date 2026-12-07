@@ -10,10 +10,8 @@
 //   its settings moved: the update keeps them, and the FM-1 (engine.c as WebAssembly, the binary the editor sends) and the
 //   browser engine play the updated patch sample for sample as the older one (the factory Compressor and the dc rows are off, D-1241).
 import { existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { assemblyById, bypassAssembly, chainHelpers, descendants, deviceModules, tiedTo, type AssemblyInst } from './assembly';
 import { readFm1Bin } from './bank';
 import { catchUpOffer } from './catch-up';
@@ -289,8 +287,8 @@ function render(wasm: WebAssembly.Module, p: Patch, fm1: boolean, notes: number[
 
 describe('every factory instrument with an older drawer form: updated, every setting kept, it plays sample for sample as before (the FM-1 engine as WebAssembly, the browser engine)', () => {
   let wasm: WebAssembly.Module;
-  beforeAll(() => {
-    wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `fx-drawer-update-${process.pid}.wasm`))));
+  beforeAll(async () => {
+    wasm = new WebAssembly.Module(await fm1EngineWasm());
   }, 120_000);
   const cases = Object.entries(FM1_PRESETS).flatMap(([name, make]) => {
     const p = make();

@@ -748,14 +748,22 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
   const factoryOf = (s: PaletteSound): string => s.name.replace(/ T$/, '');
   const KEYS = 'new key order: Harmonizer before Steps';
 
-  it('Send: each sound saved by 1.30.1 goes in as a preset on its factory slot; the 11 take the new key order, and the line says so', async () => {
-    const all = rekeyed();
-    expect(all.map(factoryOf)).toEqual(['Monolith D', 'Oracle V', 'Silver Box', 'Hera 6', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101']);
-    // (Algo Four's engine gained its velocity row in 1.31, and Silver Box's accent threshold moved, a setting no card row
-    // holds (#1397): each sound takes that too, the line says so)
-    const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
-    const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
-    for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
+  // (the three sends, each its own test: as one test they took 11-13 s on a fast machine and timed out at 30 s three
+  // times on CI runners under load, #1714)
+  const PARTS: [string, (all: PaletteSound[]) => PaletteSound[]][] = [
+    ['the first 8 of the 11', (all) => all.slice(0, 8)],
+    ['the other 3 of the 11', (all) => all.slice(8)],
+    ['the six whose keys stay', () => reordered()],
+  ];
+  for (const [which, partOf] of PARTS) {
+    it(`Send: each sound saved by 1.30.1 goes in as a preset on its factory slot; the 11 take the new key order, and the line says so (${which})`, async () => {
+      const all = rekeyed();
+      expect(all.map(factoryOf)).toEqual(['Monolith D', 'Oracle V', 'Silver Box', 'Hera 6', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101']);
+      // (Algo Four's engine gained its velocity row in 1.31, and Silver Box's accent threshold moved, a setting no card row
+      // holds (#1397): each sound takes that too, the line says so)
+      const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
+      const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
+      const part = partOf(all);
       // (a 1.34 FM-1: Cassia 1's preset, with its factory Compressor since D-1682 and its Drive's dc row, holds 187 values, a v2 record)
       const { fm1, palette, said } = await reset(FEATURE26_PRESET_V2 | FEATURE26_PALETTE_TEMPO);
       expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
@@ -773,8 +781,8 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
         expect(said.at(-1)).toContain(`${meridian.name} (takes Meridian 8's new cv mute rows; `);
         expect(said.at(-1)!.split('takes')).toHaveLength(2);
       }
-    }
-  });
+    });
+  }
 
   it('Consolidate: each stored whole as 1.30.0 sent it folds onto its factory slot, its row saying it takes the new key order', async () => {
     const part = rekeyed().slice(0, 8);

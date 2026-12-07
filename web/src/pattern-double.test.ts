@@ -3,11 +3,8 @@
 // half, so it plays the same twice; all or nothing. The FM-1's side is firmware/test/patlink_test.c (the same patches
 // doubled byte for byte, scripts/pattern-vectors.ts) and panel_test.c (SEQ held + OCT+). Both engines play a doubled
 // pattern sample for sample as the pattern played twice.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { Engine } from './engine';
 import { Fm1Engine } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
@@ -100,8 +97,8 @@ describe('the double (D-838)', () => {
 
 describe('a doubled pattern plays the pattern twice, sample for sample (D-838)', () => {
   let wasm: WebAssembly.Module;
-  beforeAll(() => {
-    wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `pattern-double-${process.pid}.wasm`))));
+  beforeAll(async () => {
+    wasm = new WebAssembly.Module(await fm1EngineWasm());
   }, 120_000);
   const SR = 48000;
   /** Meridian 8 with ties, a cut note, a note tied across the loop point, a ratchet and micro timing either way */

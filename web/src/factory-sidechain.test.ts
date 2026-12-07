@@ -6,11 +6,8 @@
 // factory drawer presets hold the factory Compressor, a user's drawer preset from before it gains it (fx-preset.ts
 // withFactoryCompressor); each patch fits the FM-1. The FM-1's side: the emulator
 // scenario factorySidechain, tools/engine_exact.sh's factory patches.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { PRESET_VALUES } from '../scripts/factory-region';
 import FX_AUDIT from '../factory/fx-audit.json';
 import { assembliesOf, bypassAssembly, drawerOf, effectsOf, parentOf, type AssemblyInst } from './assembly';
@@ -36,8 +33,8 @@ const MELODIC = FX_AUDIT.map((e) => e.name);
 const KITS = Object.keys(SC_OUT_KITS);
 
 let wasm: WebAssembly.Module;
-beforeAll(() => {
-  wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `factory-sidechain-${process.pid}.wasm`))));
+beforeAll(async () => {
+  wasm = new WebAssembly.Module(await fm1EngineWasm());
 }, 120_000);
 
 /** the selected bank in full (with the kits' patterns), and the same bank built without SC OUT and the factory Compressor */

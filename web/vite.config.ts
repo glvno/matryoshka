@@ -58,5 +58,6 @@ export default defineConfig(({ command }) => ({
   // dev/demo is its own project (the Remotion demo video, its own node_modules)
   // testTimeout: a few tests take 3-6 s alone (the XLs, the flasher's real waits, the demo); 30 s keeps them passing
   // when golden / emulator runs share the machine (the 5 s default timed them out under load)
-  test: { environment: 'node', exclude: ['**/node_modules/**', 'dev/demo/**'], testTimeout: 30000 },
+  // globalSetup: the FM-1 engine's wasm, built at most once a run for the tests that run it (src/test-engine-wasm.ts, #1714)
+  test: { environment: 'node', exclude: ['**/node_modules/**', 'dev/demo/**'], testTimeout: 30000, globalSetup: ['src/test-engine-wasm.ts'] },
 }) as never);
