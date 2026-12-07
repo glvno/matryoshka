@@ -3308,15 +3308,18 @@ static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
     return eng_rec_ok(s->pb, *s->len, at) ? at : 0;
 }
 /* a value into pb (proto.c m1_patch_param's): a counted record that leaves the parameter out grows to hold it, a B side
- * keeps its value (D-1005); one that would not fit in the room is left out. pb_put: any parameter (a drawer preset's
- * SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one set when the patch loads */
+ * keeps its value (D-1005); one that would not fit in the room is left out. A value at its default that the record leaves
+ * out is there already: the record stays as it is, as the editor writes it (patchbin.ts storedParams, #1738). pb_put: any
+ * parameter (a drawer preset's SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one
+ * set when the patch loads */
 static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t *p = s->pb;
-    uint32_t at = pb_record(s, mod);
+    uint32_t at = pb_record(s, mod), t;
     if (!at)
         return;
-    if (par >= eng_rec_npar(p, at) && (p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
+    if (par >= eng_rec_npar(p, at) && (((t = p[at] & 0x7Fu) < N_TYPES && par < DEFS[t].npar && v == DEFS[t].pdef[par])
+                                       || p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))
         return;
