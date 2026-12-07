@@ -25,10 +25,10 @@
 #define BLE_MIDI_INITIAL_READ 0
 
 /* RAM (D-1375 in the shipped form): the stack's and the driver's zeroed state in the pool, which this spike build grows
- * by 4 KB of the main stack (app.ld); the PLL table and the trims in the .lowram the USB setup log gave up (modular.c) */
+ * by 4 KB of the main stack (app.ld); the trims in the .lowram the USB setup log gave up (modular.c) */
 #define BLE_MEM ENG_POOL
 #define FM1_BLE_MEM ENG_POOL
-#define FM1_BLE_PLL_MEM ENG_LOWRAM
+#define FM1_BLE_PLL_MEM ENG_POOL
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
 
