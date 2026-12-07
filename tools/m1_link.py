@@ -36,7 +36,7 @@
                                            the mean period, the deviation of each period and of each tick from a straight
                                            grid, and the link's refused sends over that time, DIAG page 117; BPM: at that
                                            global tempo (TEMPO, set back after); run: with the transport running)
-  tools/m1_link.py midilog [clear]        (#870: the MIDI clock-in log, DIAG pages 145..147: the realtime and Song Position
+  tools/m1_link.py midilog [clear]        (#870: the MIDI clock-in log, DIAG pages 140..142: the realtime and Song Position
                                            messages the FM-1 took (USB and TRS), oldest first, in 256 entries (steady clocks
                                            folded into one): each with its time, the gap before it, the clocks since the last
                                            Start / Continue, the engine's ticks and the transport's state; `clear` empties it)
@@ -60,7 +60,8 @@
   tools/m1_link.py modtime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
                                           (#802, DIAG pages 144..176: each module's time a half buffer on the FM-1 over
                                            SECONDS (default 3), on core 0's lane and on core 1's; --patch, --notes and
-                                           --run as blocktime; --json: the raw values. Reads only)
+                                           --run as blocktime; --json: the raw values. Reads only. On firmware 1.22..1.37
+                                           the first 12 modules read the MIDI clock-in log's bytes instead, #1722)
   tools/m1_link.py loadtime [N] --patch NAME   (#1073, DIAG page 132: the patch loaded N times (default 20) in one
                                            block-time window; the halves the engine stayed stopped, each load's mean in
                                            ms: how long a load keeps the sound off, to a fraction of a half over N loads)
@@ -796,11 +797,11 @@ def main():
             if len(p) < 33:
                 sys.exit(f"no DIAG page {n}: firmware from before the MIDI log (#870)")
             return bytes(p[1:33])
-        h = [int.from_bytes(b, "little") for b in (lambda x: [x[4 * i:4 * i + 4] for i in range(8)])(page(145))]
+        h = [int.from_bytes(b, "little") for b in (lambda x: [x[4 * i:4 * i + 4] for i in range(8)])(page(CIN_PAGE))]
         logged, size, held, frozen, now_us, eng_now, st_now, made = h
         ents = []
         for _ in range((held + 3) // 4):            # (4 entries a page, oldest first; zeros past the newest)
-            d = page(146)
+            d = page(CIN_PAGE + 1)
             for i in range(4):
                 e = d[8 * i:8 * i + 8]
                 if e[6] and len(ents) < held:
@@ -830,7 +831,7 @@ def main():
             print(f"  {(us - t0) / 1e6:9.4f} s  +{gap:8.2f} ms  {what:<16} after clock #{clocks}   "
                   + (f"{fl(f & 7)}" if st == 0xF2 else f"engine ticks {v}, {fl(f & 7)}"))
         if "clear" in a:
-            link.ask(frame(0x2B, [147]), (0x4B, 147))
+            link.ask(frame(0x2B, [CIN_PAGE + 2]), (0x4B, CIN_PAGE + 2))
             print("(the log emptied)")
     elif a[0] == "clock":
         def page(n):
@@ -1094,6 +1095,9 @@ def t5parts(link, a):
         print(f"  the USB / MIDI polls: {un}, mean {ns(usb) / un / 1000:.2f} us each; {100 * usb / span:.2f} % of core 0")
     if dn:
         print(f"  dim pulses: {dn} ({dn / n:.2f} a tick), mean {ns(dsum) / dn / 1000:.2f} us")
+
+
+CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)
 
 
 FPU_PAGE = 178        # firmware/src/bench.c BENCH_PAGE

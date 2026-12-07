@@ -175,5 +175,54 @@ class Palette(unittest.TestCase):
         self.assertEqual(rows[1][0], 0)
 
 
+class DiagPages(unittest.TestCase):
+    """#1722: each DIAG page has one reader in main.c m1_diag. Its top-level `if (page ...)` branches are tried in order,
+    so a branch that claims a later one's page shadows it (the clock-in log on 145..147 hid modtime's first 12 modules)."""
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src")
+
+    def read(self, name):
+        with open(os.path.join(self.SRC, name)) as f:
+            return f.read()
+
+    def define(self, name, src):
+        return int(re.search(rf"#define {name} (\d+)u", src).group(1))
+
+    def branches(self):
+        main = self.read("main.c")
+        body = main[main.index("m1_diag(uint32_t page, uint8_t *out)"):]
+        body = body[:body.index("\n}\n")]
+        bench = self.define("BENCH_PAGE", self.read("bench.c"))
+        names = {"USB_LOG_N": self.define("USB_LOG_N", self.read("usb.c")),
+                 "BENCH_PAGE": bench, "BENCH_K": 199 - bench}   # (the benchmark's kernels: up to page 199)
+        out = []
+        for m in re.finditer(r"\n    if \(", body):
+            i, depth = m.end(), 1
+            while depth:
+                depth += {"(": 1, ")": -1}.get(body[i], 0)
+                i += 1
+            cond = body[m.end():i - 1]
+            if not re.match(r"\s*page\b", cond):
+                continue
+            expr = re.sub(r"\b(\d+)u\b", r"\1", cond).replace("&&", " and ").replace("||", " or ")
+            expr = re.sub(r"\b[A-Z_][A-Z0-9_]*\b", lambda w: str(names[w.group(0)]), expr)
+            out.append((cond.strip(), {p for p in range(256) if eval(expr, {}, {"page": p})}))
+        return out
+
+    def test_no_page_has_two_readers(self):
+        seen = {}
+        for cond, pages in self.branches():
+            self.assertTrue(pages, cond)
+            for p in sorted(pages):
+                self.assertNotIn(p, seen, f"DIAG page {p}: `{cond}` and the earlier `{seen.get(p)}`")
+                seen[p] = cond
+
+    def test_readers_reach_their_pages(self):
+        claims = {p: c for c, ps in self.branches() for p in ps}
+        cin = self.define("CIN_LOG_PAGE", self.read("clock_in.h"))
+        self.assertEqual(m1_link.CIN_PAGE, cin)
+        self.assertEqual({claims[cin + k] for k in range(3)}, {f"page >= {cin}u && page <= {cin + 2}u"})
+        self.assertEqual({claims[p] for p in range(144, 177)}, {"page >= 144u && page <= 176u"})   # (modtime's pages)
+
+
 if __name__ == "__main__":
     unittest.main()

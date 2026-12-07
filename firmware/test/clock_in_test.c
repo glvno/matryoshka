@@ -717,7 +717,7 @@ int main(void)
     }
 
     {   /* Reel's loop point (#870, the owner's 1.21.0 check: the FM-1 a sixteenth ahead of Reel after each loop, whatever the
-         * tempo or the loop's length). The sequences that give the FM-1 a sixteenth ahead, until a capture (DIAG 145..147,
+         * tempo or the loop's length). The sequences that give the FM-1 a sixteenth ahead, until a capture (DIAG 140..142,
          * tools/m1_link.py midilog) says which one Reel sends: (a) the relocation one sixteenth (6 clocks) before the loop
          * point, the playhead going on to the loop's end; (b) 6 clocks at the loop point that do not move the playhead. And
          * one that is fixed: (c) a clock in the same block just before a Start is the old run's, not the new one's tick 0 */
@@ -937,14 +937,14 @@ int main(void)
     cfg.clock_in = 1;
     cfg.transport_in = 1;
 
-    {   /* the log (DIAG 145..147, tools/m1_link.py midilog): what came in, in order, with its time and the engine's state;
+    {   /* the log (DIAG 140..142, tools/m1_link.py midilog): what came in, in order, with its time and the engine's state;
          * steady clocks folded into one entry, an irregular one its own; frozen CIN_LOG_AFTER messages after a Stop,
          * running again with a Start; the newest CIN_LOG_N entries kept */
         uint8_t o[32];
         uint32_t h[8], n, i, k2, ok, clocks, stall_seen = 0;
         cin_ent_t got[CIN_LOG_N];
         reset();
-        cin_log_diag(147u, o);
+        cin_log_diag(CIN_LOG_PAGE + 2u, o);
         host_send(0xF2u, 3, 0);
         host_send(0xFAu, 0, 0);
         host_ticks(20);
@@ -955,11 +955,11 @@ int main(void)
         sim_host();
 #define READ_LOG()                                                                                                     \
         do {                                                                                                           \
-            cin_log_diag(145u, o);                                                                                     \
+            cin_log_diag(CIN_LOG_PAGE, o);                                                                             \
             for (i = 0; i < 8u; i++)                                                                                   \
                 h[i] = (uint32_t)o[4 * i] | (uint32_t)o[4 * i + 1] << 8 | (uint32_t)o[4 * i + 2] << 16 | (uint32_t)o[4 * i + 3] << 24; \
             for (n = 0; n < h[2]; n += 4u) {                                                                           \
-                cin_log_diag(146u, o);                                                                                 \
+                cin_log_diag(CIN_LOG_PAGE + 1u, o);                                                                    \
                 for (i = 0; i < 4u && n + i < CIN_LOG_N; i++) {                                                        \
                     const uint8_t *p = o + 8u * i;                                                                     \
                     got[n + i].us = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; \
@@ -1001,9 +1001,9 @@ int main(void)
             ok &= got[i].us > got[i - 1u].us;
         snprintf(what, sizeof what, "  300 irregular clocks: the newest %u entries kept, oldest to newest (%u messages)", h[2], h[0]);
         check(what, h[0] == 403u && h[2] == CIN_LOG_N && ok && got[CIN_LOG_N - 1].st == 0xF8u);
-        cin_log_diag(147u, o);
+        cin_log_diag(CIN_LOG_PAGE + 2u, o);
         READ_LOG();
-        check("  DIAG 147 empties it", h[0] == 0u && h[2] == 0u);
+        check("  DIAG 142 empties it", h[0] == 0u && h[2] == 0u);
     }
 
 
