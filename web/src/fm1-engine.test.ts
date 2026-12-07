@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { insertArpeggiator } from './arp-button';
 import { Engine } from './engine';
 import { Fm1Engine } from './fm1-engine';
@@ -17,8 +14,8 @@ import type { HostMsg } from './worklet';
 const SR = 48000;
 let bytes: Uint8Array<ArrayBuffer>;
 let module: WebAssembly.Module;
-beforeAll(() => {
-  bytes = new Uint8Array(readFileSync(buildFm1EngineWasm(join(tmpdir(), `fm1-engine-${process.pid}.wasm`))));
+beforeAll(async () => {
+  bytes = await fm1EngineWasm();
   module = new WebAssembly.Module(bytes);
 }, 120_000);
 

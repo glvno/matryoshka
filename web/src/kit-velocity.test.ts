@@ -3,11 +3,8 @@
 // (MIDI notes, the FM-1's keys and Steps' per-step velocity all arrive there). A voice plays at 1 - VELOCITY + VELOCITY x
 // velocity / 127 of a hit at 127; an AC accent still adds its own level on top. At 0, as shipped, the kit plays sample for
 // sample as without the row, in the browser engine and the FM-1 engine.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { assembliesOf, parentOf } from './assembly';
 import { Engine } from './engine';
 import { FACTORY_KITS } from './factory-kit-patterns';
@@ -28,8 +25,8 @@ const KITS = [
 /** a whole song in both engines takes over 120 s under the release candidate's coverage run (web.yml mode rc) */
 const SONG_MS = 600_000;
 let wasm: WebAssembly.Module;
-beforeAll(() => {
-  wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `kit-velocity-${process.pid}.wasm`))));
+beforeAll(async () => {
+  wasm = new WebAssembly.Module(await fm1EngineWasm());
 }, 120_000);
 
 let kitName = '808 Kit', cardName = '808 kit';

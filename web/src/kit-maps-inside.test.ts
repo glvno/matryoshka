@@ -4,11 +4,8 @@
 // pages and no RATE or SWING row anywhere, and the kits play exactly as with the track, or the track and the maps, outside,
 // in both engines. The card's PRE-SCALE (808), SHUFFLE and SCALE (909) drive the track through every position, each timed
 // as its name says.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { allModules, assembliesOf, assemblyOf, outsideCables, parentOf, removeMember } from './assembly';
 import { Engine } from './engine';
 import { instIsEngine } from './engines';
@@ -29,8 +26,8 @@ const BLOCK = 128;
 /** a whole song in both engines takes over 120 s under the release candidate's coverage run (web.yml mode rc) */
 const SONG_MS = 600_000;
 let wasm: WebAssembly.Module;
-beforeAll(() => {
-  wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `kit-maps-${process.pid}.wasm`))));
+beforeAll(async () => {
+  wasm = new WebAssembly.Module(await fm1EngineWasm());
 }, 120_000);
 
 const cardOf = (p: Patch) => assembliesOf(p).find((a) => !parentOf(p, a.id) && a.modules.some((id) => p.modules.find((m) => m.id === id)?.type === 'drummap'))!;

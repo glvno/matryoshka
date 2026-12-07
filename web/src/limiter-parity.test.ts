@@ -2,11 +2,8 @@
 // The ear guard (D-1128) in both engines on the same blocks: engine.c's ear_guard (through the FM-1 engine's wasm,
 // fm1e_guard) and engine.ts's, at every LIMITER value, on a full-scale square, a loud chord, a slow swell and a float
 // state turned NaN. Each block's samples agree within a few Q16 steps, and both mute on the same block.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { Engine } from './engine';
 import { factoryPresets } from './factory-presets';
 import { CHORD, renderPlay } from './headroom';
@@ -17,9 +14,11 @@ interface GuardX { memory: WebAssembly.Memory; fm1e_l(): number; fm1e_r(): numbe
 interface GuardTs { earGuard(l: Float32Array, r: Float32Array, off: number, n: number): void; eg: { nonfinite: boolean }; limiterMuted: boolean; setLimiter(v: number): void }
 
 let wasm: WebAssembly.Module;
-beforeAll(() => {
-  wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `limiter-parity-${process.pid}.wasm`))));
-});
+// (the run's one build of the engine, or the wait for it, test-engine-wasm.ts: 120 s as the other files that run it give,
+// for a CI runner under coverage; the 10 s default timed out on release candidate 1.37.0, #1714)
+beforeAll(async () => {
+  wasm = new WebAssembly.Module(await fm1EngineWasm());
+}, 120_000);
 
 /** a signal: its blocks as Q16 integers (what the FM-1 engine's clamp hands the guard), and the block a float state turns NaN */
 interface Signal { name: string; l: Int32Array; r: Int32Array; nanAt?: number }

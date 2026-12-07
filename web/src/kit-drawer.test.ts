@@ -3,11 +3,8 @@
 // (fx-drawer.ts insertEffect), both off. Off, the kit plays sample for sample as without the drawer, its song and every
 // factory preset of its card, in the browser engine and the FM-1 engine (engine.c as wasm); its presets keep matching its
 // card (the drawer is outside the structure); it fits the FM-1.
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { fm1EngineWasm } from './test-engine-wasm';
 import { assembliesOf, bypassAssembly, drawerOf, effectsOf, parentOf } from './assembly';
 import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset } from './device-presets';
@@ -33,8 +30,8 @@ const KIT = FACTORY_KITS.find((k) => k.patch === NAME)!;
 const KEYS = Object.values(KIT.keys);
 
 let wasm: WebAssembly.Module;
-beforeAll(() => {
-  wasm = new WebAssembly.Module(readFileSync(buildFm1EngineWasm(join(tmpdir(), `kit-drawer-${process.pid}.wasm`))));
+beforeAll(async () => {
+  wasm = new WebAssembly.Module(await fm1EngineWasm());
 }, 120_000);
 
 /** the 909 Kit without its drawer (the protected kit as bank.json has it, with its 1.24.1 patterns): full, or as it ships */
