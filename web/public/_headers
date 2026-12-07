@@ -1,0 +1,6 @@
+# Cloudflare Pages response headers.
+# The screen reader's words files (#1716, D-1381): fm1-reader's page (on github.io) fetches the one the FM-1's HELLO
+# answer links to. Each file is never changed once published (its name is its content's fingerprint).
+/words/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable

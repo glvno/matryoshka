@@ -224,11 +224,118 @@ static void rp_frame(const uint8_t *p)      /* 7D 'F' 'S' cmd a b, while an app 
 static int po_wire_send(const uint8_t *p, uint32_t n) { return live_send(p, n) ? -1 : 0; }
 static const uint8_t PO_KNOB_ID[7] = {4, 5, 0, 1, 2, 3, 6};   /* the HAL's encoder -> PANEL OUT's knob id */
 
+/* The screen reader (charlesvestal/fm1-reader, PROTOCOL.md; announce.c from fm1-base 12f0a0d, MPL-2.0, included unchanged;
+ * D-1381): a page that sends F0 7D 53 52 01 01 F7 every ~2 s is sent what the screen says, as the screen says it, and
+ * speaks it with the words file whose link the HELLO answer gives (firmware/words.tsv, tools/gen_words.py: ann_words.h,
+ * web/public/words/). rdr_poll reads screen_text.h's table (#291), with no marks of its own: a hash of its texts and one
+ * of their rows. The whole screen (a new reader, WHERE, or new rows or most texts new: another page, card or menu) is said
+ * at once when asked, else once it has stood RDR_SETTLE_MS, in reading order, in as many SAYs as it takes (each at most
+ * ANN_MAX, one a pass, each only when the SysEx ring has room for it whole); a readout changed in place (a knob) is said as
+ * its row's label and the new text once it has stood RDR_KNOB_MS (ann_later). The texts placed since the screen was last
+ * said (scr_band) are what changed. Silent with no reader. */
+#define ANN_NAME "MATRYOSHKA " FELUCCA_VERSION
+#define ANN_MAX 120u
+#include "ann_words.h"
+#include "announce.c"
+#include "reader_text.h"
+static int ann_wire_send(const uint8_t *p, uint32_t n) { return live_send(p, n) ? -1 : 0; }
+
+#define RDR_MS 20u                          /* the table looked at this often */
+#define RDR_SETTLE_MS 200u                  /* a new screen is said once it has stood this long */
+#define RDR_KNOB_MS 120u                    /* a readout, likewise */
+#define RDR_DONE 0xFFu
+#define RDR_FULL 0xFFFFFFFFu                /* rdr_add: the text does not fit */
+static uint32_t rdr_sum, rdr_rows, rdr_t, rdr_due;   /* the table's hash and its rows' when last looked at */
+static uint16_t rdr_band;                   /* scr_band when the screen was last said: texts of later bands are new */
+static uint8_t rdr_at = RDR_DONE, rdr_now;  /* the next text of the whole screen to say (reading order); its SAY cuts off */
+
+static int rdr_new(const scr_text_t *t) { return (int16_t)(t->band - rdr_band) > 0; }
+static int rdr_row(const scr_text_t *a, const scr_text_t *b) { return a->y < b->y + b->h && b->y < a->y + a->h; }
+/* text b after o[0..k) (a: the text before it, set when k): a space on the same row, else ", ". Returns the new length:
+ * k when b says nothing, RDR_FULL (o as it was) when it does not fit whole after something */
+static uint32_t rdr_add(char *o, uint32_t k, const scr_text_t *a, const scr_text_t *b)
+{
+    uint32_t j = k, e;
+    if (k) {
+        if (!rdr_row(a, b))
+            o[j++] = ',';
+        o[j++] = ' ';
+    }
+    e = rdr_text(o, j, ANN_MAX, b->s);
+    if (e == j || (e == ANN_MAX && k)) {
+        o[k] = 0;
+        return e == j ? k : RDR_FULL;
+    }
+    return e;
+}
+static void rdr_poll(void)
+{
+    uint8_t idx[SCR_N];
+    char o[ANN_MAX + 1u];
+    uint32_t n, i, k = 0, e, sum = 2166136261u, rows = 2166136261u, fresh = 0, w;
+    const scr_text_t *p = 0;
+    const char *s;
+    if (!ann_on()) {
+        rdr_at = RDR_DONE;
+        return;
+    }
+    if (fm1_ms - rdr_t < RDR_MS)
+        return;
+    rdr_t = fm1_ms;
+    w = (uint32_t)ann_where();
+    n = scr_list(idx);
+    for (i = 0; i < n; i++) {
+        const scr_text_t *t = &scr_text[idx[i]];
+        rows = (rows ^ t->y) * 16777619u;
+        sum = (sum ^ ((uint32_t)t->x << 8 | t->y)) * 16777619u;
+        for (s = t->s; *s; s++)
+            sum = (sum ^ (uint8_t)*s) * 16777619u;
+        fresh += (uint32_t)rdr_new(t);
+    }
+    if (w || (sum != rdr_sum && (rows != rdr_rows || 2u * fresh > n))) {
+        rdr_at = 0;                         /* the whole screen: at once when asked, else once it stands */
+        rdr_now = 1;
+        rdr_due = fm1_ms + (w ? 0u : RDR_SETTLE_MS);
+    } else if (sum != rdr_sum && rdr_at == RDR_DONE) {
+        for (i = 0; i < n; i++) {           /* a readout: what is new, after its row's label */
+            const scr_text_t *t = &scr_text[idx[i]], *a = i ? &scr_text[idx[i - 1u]] : 0;
+            if (!rdr_new(t))
+                continue;
+            if (a && a != p && !rdr_new(a) && rdr_row(a, t) && (e = rdr_add(o, k, p, a)) != RDR_FULL)
+                k = e, p = a;
+            if ((e = rdr_add(o, k, p, t)) == RDR_FULL)
+                break;
+            k = e, p = t;
+        }
+        if (k)
+            ann_later(o, ANN_NOW, RDR_KNOB_MS, fm1_ms);
+        rdr_band = scr_band;
+    }
+    rdr_sum = sum;
+    rdr_rows = rows;
+    if (rdr_at == RDR_DONE || (int32_t)(fm1_ms - rdr_due) < 0)
+        return;
+    for (i = rdr_at; i < n && (e = rdr_add(o, k, p, &scr_text[idx[i]])) != RDR_FULL; i++)
+        if (e != k)                         /* (as many texts as one SAY holds) */
+            k = e, p = &scr_text[idx[i]];
+    if (k && !live_room(k + 9u))
+        return;                             /* (no room for it whole: the next pass) */
+    ann.later_set = 0;                      /* (a readout still waiting is part of the screen being said) */
+    if (k)
+        ann_say(o, 0, rdr_now ? ANN_NOW : 0u);
+    rdr_now = 0;
+    rdr_at = (uint8_t)i;
+    if (i >= n) {
+        rdr_at = RDR_DONE;
+        rdr_band = scr_band;
+    }
+}
+
 /* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's). Not inlined:
  * host_poll is fast text (tools/build.py FAST_TEXT, in NOINIT), which has no room for FM-1 Live's protocols */
 static __attribute__((noinline)) int live_frame(const uint8_t *p, uint32_t n)
 {
-    if (po_frame(p, n, fm1_ms))
+    if (po_frame(p, n, fm1_ms) || ann_frame(p, n, fm1_ms))
         return 1;
     if (n < 3u || p[0] != 0x7Du || p[1] != 'F')
         return 0;
@@ -277,4 +384,6 @@ static void live_poll(void)
             s[0] = 0;
         sm_name(s[0] ? s : m1_patch_name(), fm1_ms, live_send);
     }
+    ann_tick(fm1_ms);
+    rdr_poll();
 }

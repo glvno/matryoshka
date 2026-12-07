@@ -296,6 +296,39 @@ static void drain(void)                 /* until the queue has gone (the host re
     while ((sm_length || so_r != so_w) && guard++ < 100000u)
         pump(1);
 }
+/* the screen reader: the SAYs (F0 7D 53 52 10 flags text F7) sent since `from`, their texts and flags; returns how many */
+static uint32_t sr_said(uint32_t from, char (*t)[ANN_MAX + 1u], uint8_t *fl, uint32_t max)
+{
+    uint32_t i, n = 0, k;
+    for (i = from; i + 6u <= wire_n; i++)
+        if (wire[i] == 0xF0 && wire[i + 1] == 0x7D && wire[i + 2] == 0x53 && wire[i + 3] == 0x52 && wire[i + 4] == 16u) {
+            for (k = 0; i + 6u + k < wire_n && wire[i + 6u + k] != 0xF7 && k < ANN_MAX; k++)
+                if (n < max)
+                    t[n][k] = (char)wire[i + 6u + k];
+            if (n < max) {
+                t[n][k] = 0;
+                fl[n] = wire[i + 5];
+            }
+            n++;
+        }
+    return n;
+}
+static uint32_t sr_bytes(uint32_t from)         /* screen reader messages since `from` */
+{
+    uint32_t i, n = 0;
+    for (i = from; i + 4u <= wire_n; i++)
+        n += wire[i] == 0xF0 && wire[i + 1] == 0x7D && wire[i + 2] == 0x53 && wire[i + 3] == 0x52;
+    return n;
+}
+static void sr_page(void)                       /* a device page: a label and its readout on a row, two rows below */
+{
+    lcd_fill(0, 0, 240, 240, 0);
+    text5x7(10, 10, "VOL", 1, 0xFFFFu, 0);
+    text5x7(80, 10, "0.66", 1, 0xFFFFu, 0);
+    text5x7(10, 30, "LFO 1 > CUTO", 1, 0xFFFFu, 0);
+    text5x7(10, 50, "INIT *", 1, 0xFFFFu, 0);
+    text5x7(10, 70, ">", 1, 0xFFFFu, 0);
+}
 
 int main(void)
 {
@@ -583,6 +616,86 @@ int main(void)
         CHECK(wire_n - sent == sizeof info && !memcmp(wire + sent, info, sizeof info), "answered with the firmware's name");
     }
     printf("%s  the sound's name (02) and the firmware's name (F0 7D 'F' 'L' 01 F7)\n", fails ? "FAIL" : "ok  ");
+
+    /* the screen reader (announce.c, speak): silent with no reader; a HELLO is answered and the whole screen said; a
+     * readout changed in place is said with its row's label once it stands; another page is said whole once it stands,
+     * in SAYs of at most ANN_MAX; a reader not heard for 5 s: silent */
+    {
+        static const uint8_t sr_hello[5] = {0x7D, 0x53, 0x52, 1, 1}, sr_where[4] = {0x7D, 0x53, 0x52, 3};
+        static char said[16][ANN_MAX + 1u];
+        uint8_t fl[16];
+        uint32_t n, i, len;
+        char all[400];
+        sent = wire_n;
+        sr_page();
+        pump(500);
+        CHECK(sr_bytes(sent) == 0u, "reader: nothing sent with no reader");
+        sent = wire_n;
+        CHECK(live_frame(sr_hello, 5), "reader: a HELLO is taken");
+        len = 6u + sizeof ANN_NAME + sizeof ANN_WORDS_URL;
+        CHECK(wire_n - sent == len && wire[sent + 4] == 1u && wire[sent + 5] == 1u &&
+                  !memcmp(wire + sent + 6, "MATRYOSHKA v1.37.0", sizeof "MATRYOSHKA v1.37.0") &&
+                  !memcmp(wire + sent + 6 + sizeof ANN_NAME, ANN_WORDS_URL, sizeof ANN_WORDS_URL - 1u) &&
+                  !strncmp(ANN_WORDS_URL, "https://matryoshka.lol/words/", 29),
+              "reader: the HELLO answer: version 1, the firmware's name, 0, the words file's link (%s)", ANN_WORDS_URL);
+        sent = wire_n;
+        pump(RDR_MS + 1u);
+        n = sr_said(sent, said, fl, 16);
+        CHECK(n == 1u && fl[0] == ANN_NOW && !strcmp(said[0], "VOL 0.66, LFO 1 to CUTO, INIT edited"),
+              "reader: a new reader hears the whole screen at once, in reading order, its marks put plainly (%u: '%s')",
+              (unsigned)n, n ? said[0] : "");
+        sent = wire_n;
+        pump(300);
+        CHECK(sr_bytes(sent) == 0u, "reader: an unchanged screen is not said again");
+
+        lcd_fill(80, 10, 30, 7, 0);                                       /* K1 turned: the readout drawn again */
+        text5x7(80, 10, "0.70", 1, 0xFFFFu, 0);
+        sent = wire_n;
+        pump(RDR_KNOB_MS / 2u);                                           /* (turned again before it stood) */
+        CHECK(sr_bytes(sent) == 0u, "reader: a readout waits until it stands");
+        lcd_fill(80, 10, 30, 7, 0);
+        text5x7(80, 10, "0.71", 1, 0xFFFFu, 0);
+        pump(RDR_KNOB_MS + RDR_MS + 2u);
+        n = sr_said(sent, said, fl, 16);
+        CHECK(n == 1u && fl[0] == ANN_NOW && !strcmp(said[0], "VOL 0.71"),
+              "reader: a readout changed in place: its row's label and the newest value, once (%u: '%s')", (unsigned)n,
+              n ? said[0] : "");
+
+        sent = wire_n;                                                    /* another page: many rows */
+        lcd_fill(0, 0, 240, 240, 0);
+        for (i = 0; i < 12u; i++) {
+            char s[24];
+            snprintf(s, sizeof s, "ROW %u PARAMETER", (unsigned)i + 1u);
+            text5x7(10, 10 + 18 * i, s, 1, 0xFFFFu, 0);
+        }
+        pump(RDR_SETTLE_MS - 10u);
+        CHECK(sr_bytes(sent) == 0u, "reader: another page waits until it stands");
+        pump(200);
+        n = sr_said(sent, said, fl, 16);
+        all[0] = 0;
+        for (i = 0; i < n && i < 16u; i++) {
+            CHECK(strlen(said[i]) <= ANN_MAX && fl[i] == (i ? 0u : ANN_NOW), "reader: SAY %u: %u characters, flags %u",
+                  (unsigned)i, (unsigned)strlen(said[i]), fl[i]);
+            strcat(all, i ? ", " : "");
+            strcat(all, said[i]);
+        }
+        CHECK(n >= 2u && !strncmp(all, "ROW 1 PARAMETER, ROW 2 PARAMETER", 32) && strstr(all, "ROW 11 PARAMETER, ROW 12 PARAMETER"),
+              "reader: another page is said whole once it stands, in SAYs of at most %u (%u: '%s')", ANN_MAX, (unsigned)n, all);
+
+        sent = wire_n;
+        CHECK(live_frame(sr_where, 4), "reader: WHERE is taken");
+        pump(300);
+        n = sr_said(sent, said, fl, 16);
+        CHECK(n >= 2u && fl[0] == ANN_NOW && !strncmp(said[0], "ROW 1 PARAMETER", 15), "reader: WHERE: the whole screen again");
+
+        pump(ANN_GONE_MS);
+        sent = wire_n;
+        sr_page();
+        pump(500);
+        CHECK(!ann_on() && sr_bytes(sent) == 0u, "reader: silent 5 s after the last HELLO");
+    }
+    printf("%s  the screen reader (HELLO answer, the whole screen, a readout, another page in SAYs of %u, WHERE, 5 s)\n",
+           fails ? "FAIL" : "ok  ", ANN_MAX);
 
     if (fails) {
         printf("fm1live test FAILED (%d)\n", fails);
