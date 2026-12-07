@@ -1507,10 +1507,10 @@ const HERA_VOICES = 4;
 // setting): 1 off, 2 ring (times line 1), 3 noise (times the noise); it picks a VCA's cv, 1 or the modulator. The DCO
 // envelope moves both lines' pitch by `depth` octaves; vibrato's wave (the CZ's saw down is a negative vibrato `depth`), rate,
 // depth in semitones (the LFO plays at 1/12: a step of the row is a cent, a click on the FM-1 8 cents) and delay; key
-// follow lowers the DCW and DCA levels from C4; velocity opens the DCA and both lines' DCW (`vel dcw`, `vel dcw 2`: CASSIA_VEL_DCW at Init); aftertouch reaches
+// follow lowers the DCW and DCA levels from C4; velocity opens the DCA and both lines' DCW (`vel dcw`, `vel dcw2`: CASSIA_VEL_DCW at Init); aftertouch reaches
 // DCW, DCA and vibrato depth (the `at` input).
 // Left out: the CZ has a DCO envelope per line (one here moves both); the CZ-1's velocity curves; its cartridge, tone
-// mix / split and multi-timbral MIDI modes (hardware and memory); reso 3 as a second waveform (wave 2's eight positions
+// mix / split and multi-timbral MIDI modes (hardware and memory); reso 3 as a second waveform (wave2's eight positions
 // are off and saw .. reso 2). The rows are short (r1, l1 ..) and the switches are Selectors and Crossfaders, not Macros,
 // to stay inside the FM-1's patch bytes (3,840: Cassia 1's factory patch takes 3,805) and 32 pages per device.
 const CZ_STEPS = (s: [number, number][], sus: number, end: number): Record<string, number> => {
@@ -1524,7 +1524,7 @@ const CZ_STEPS = (s: [number, number][], sus: number, end: number): Record<strin
 };
 /** Cassia 1's chorus at Init (#658, the owner's feature parity by default: the CZ-1's chorus on) */
 const CASSIA_CHORUS = 0.5;
-/** Cassia 1's `vel dcw` and `vel dcw 2` at Init (#1397, the owner's "some velocity on brightness"): velocity 127 opens each
+/** Cassia 1's `vel dcw` and `vel dcw2` at Init (#1397, the owner's "some velocity on brightness"): velocity 127 opens each
  *  line's DCW by 0.3 more than velocity 0 does */
 const CASSIA_VEL_DCW = 0.3;
 asm('Cassia 1', 'Voices', (b) => {
@@ -1723,38 +1723,40 @@ asm('Cassia 1', 'Voices', (b) => {
   };
   envRows(dco, 'dco env', false);
   b.param('depth', pdepth, 'gain');
-  envRows(dco2, 'dco env 2', false);
-  b.param('depth 2', pdepth2, 'gain');
+  // (row names with a number end in it without a space: owner 2026-12-06, "agreed, level1", so Cassia 1 with a Chorus in
+  // its drawer fits the FM-1's bytes with a preset name, D-1249)
+  envRows(dco2, 'dco env2', false);
+  b.param('depth2', pdepth2, 'gain');
   b.param('dcw kf', kfw, 'gain', { head: 'touch' });
   b.param('dca kf', kfa, 'gain');
   b.param('vel dcw', velW, 'gain');
   b.param('vel dca', velA1, 'gain');
   b.param('vel dco', velP1, 'gain');
-  b.param('dcw kf 2', kfw2, 'gain');
-  b.param('dca kf 2', kfa2, 'gain');
-  b.param('vel dcw 2', velW2, 'gain');
-  b.param('vel dca 2', velA2, 'gain');
-  b.param('vel dco 2', velP2, 'gain');
-  b.param('level 1', lvl1, 'gain');
-  b.param('level 2', lvl2, 'gain');
+  b.param('dcw kf2', kfw2, 'gain');
+  b.param('dca kf2', kfa2, 'gain');
+  b.param('vel dcw2', velW2, 'gain');
+  b.param('vel dca2', velA2, 'gain');
+  b.param('vel dco2', velP2, 'gain');
+  b.param('level1', lvl1, 'gain');
+  b.param('level2', lvl2, 'gain');
   b.param('at dcw', atW, 'gain');
   b.param('at dca', atA, 'gain');
   b.param('at vib', atVib, 'gain');
   for (const [n, k, dcw, dca] of [[1, k1, dcw1, dca1], [2, k2, dcw2, dca2]] as const) {
     b.param('wave', k.wave, 'pos', { head: `line ${n}`, col: true });
-    b.param('wave 2', k.wave2, 'pos');
+    b.param('wave2', k.wave2, 'pos');
     b.param('res', k.range, 'value'); // (the CZ's resonance range, short: room for the volume row, #448)
     if (n === 2) {
       b.param('mod', mod, 'pos');
       b.param('coarse', pd2, 'coarse');
       b.param('fine', pd2, 'fine');
     }
-    envRows(dcw, `dcw ${n}`, true);
-    envRows(dca, `dca ${n}`, true);
+    envRows(dcw, `dcw${n}`, true);
+    envRows(dca, `dca${n}`, true);
   }
   b.param('out', scope, 'view', { col: true });
 });
-namePositions('Cassia 1', { wave: PD_WAVES, 'wave 2': ['off', ...PD_WAVES.slice(0, SELECT_N - 1)], octave: ['-1', '0', '+1'] });
+namePositions('Cassia 1', { wave: PD_WAVES, wave2: ['off', ...PD_WAVES.slice(0, SELECT_N - 1)], octave: ['-1', '0', '+1'] });
 
 // Sallen 20, after the Korg MS-20 (its owner's manual, 1978; the MS-20 mini's, which reproduces its circuit, for the key
 // priority): the instrument as it plays with nothing patched, its panel's controls named as the original names them. One
