@@ -115,7 +115,8 @@ static uint32_t ota_unpack7(const uint8_t *in, uint32_t n, uint8_t *out, uint32_
 }
 
 static uint8_t ota_msg[8 + 66], ota_wire[2 + 84];   /* Matryoshka (#264): 66-byte bodies (was 32) */
-static uint8_t ota_dec[OTA_FRAME_MAX] __attribute__((section(".pool")));   /* decoded host message */
+static uint8_t ota_dec[OTA_FRAME_MAX] __attribute__((section(".pool"), aligned(4)));   /* decoded host message (a session's;
+                                                 * the #594 spike lends it to Bluetooth's link layer outside one, D-1375) */
 
 static int ota_send_msg(uint32_t cmd, const uint8_t *body, uint32_t n)   /* n <= 66 */
 {
@@ -148,43 +149,45 @@ static void ota_reply_identity(void)
     ota_send_msg(0x11, id, sizeof id);
 }
 
-/* decode the pending frame; returns its decoded length (0 = not ours) */
-static uint32_t ota_take(void)
+/* decode the pending frame into dec (max bytes); returns its decoded length (0 = not ours) */
+static uint32_t ota_take(uint8_t *dec, uint32_t max)
 {
     const uint8_t *p;
     uint32_t n, d, s = 0, i;
     if (!ota_frame_get(&p, &n))
         return 0;
-    d = ota_unpack7(p, n, ota_dec, sizeof ota_dec);
+    d = ota_unpack7(p, n, dec, max);
     ota_frame_done();
-    if (d < 7u || d > sizeof ota_dec || ota_dec[0] != 0 || ota_dec[1] != 0x59 || ota_rd24(ota_dec + 3) + 7u != d)
+    if (d < 7u || d > max || dec[0] != 0 || dec[1] != 0x59 || ota_rd24(dec + 3) + 7u != d)
         return 0;
     for (i = 6; i + 1u < d; i++)
-        s += ota_dec[i];
-    if ((uint8_t)~s != ota_dec[d - 1u])
+        s += dec[i];
+    if ((uint8_t)~s != dec[d - 1u])
         return 0;
     return d;
 }
 
 /* Matryoshka change (#264): 64 bytes of the head (flash 0x0000-0x3FFF) for a host; nothing else is readable */
-static void ota_reply_head(void)
+static void ota_reply_head(const uint8_t *dec)
 {
     uint8_t r[66];
-    uint32_t off = ota_rd16(ota_dec + 6);
+    uint32_t off = ota_rd16(dec + 6);
     if ((off & 63u) || off >= 0x4000u || ota_fread(off, r + 2, 64))
         return;
     ota_wr16(r, off);
     ota_send_msg(0x12, r, sizeof r);
 }
 
-/* main loop, outside a session: answer handshakes (and head reads) */
+/* main loop, outside a session: answer handshakes (and head reads). They decode into the stack, not ota_dec, which
+ * Bluetooth holds outside a session (#594 spike, D-1375); anything longer than a head read is not one of them. */
 static void ota_service(void)
 {
-    uint32_t d = ota_take();
-    if (d == 7u && ota_dec[2] == 0x11)
+    uint8_t dec[16];
+    uint32_t d = ota_take(dec, sizeof dec);
+    if (d == 7u && dec[2] == 0x11)
         ota_reply_identity();
-    if (d == 9u && ota_dec[2] == 0x12)
-        ota_reply_head();
+    if (d == 9u && dec[2] == 0x12)
+        ota_reply_head(dec);
 }
 
 /* one read request (3 tries x 5 s); data -> dst */
@@ -206,7 +209,7 @@ static int ota_read(uint32_t addr, uint8_t *dst, uint32_t len)
             return -1;
         for (t = ota_now_ms(); ota_now_ms() - t < 5000u;) {
             ota_idle();
-            d = ota_take();
+            d = ota_take(ota_dec, sizeof ota_dec);
             if (!d)
                 continue;
             if (d == 7u && ota_dec[2] == 0x11) {

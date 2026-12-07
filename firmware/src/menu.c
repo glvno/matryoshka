@@ -147,6 +147,7 @@ static void menu_value(uint32_t row, char *out)
         p = put(p + str_len(p), " DB");
         break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
+    case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
     case MR_OUT35: p = put(p, ONOFF[!out_off]); break;
@@ -419,6 +420,15 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         }
         break;
     }
+    case MR_BLUETOOTH:                                  /* BLUETOOTH (D-1389): ON starts the radio at the first quiet moment
+                                                         * (midi_ble.c ble_poll), OFF stops it; kept 5 s later without SAVE, as
+                                                         * LIMITER, so a saved ON starts it at the next boot (D-1386) */
+        if ((uint32_t)up != cfg.bluetooth) {
+            cfg.bluetooth = (uint8_t)up;
+            ble_forced = 0;
+            gt_changed(fm1_ms);
+        }
+        break;
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_OUTPUT: {                                   /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
         int32_t v = (int32_t)out_mono + d;

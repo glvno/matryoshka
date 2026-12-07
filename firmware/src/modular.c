@@ -146,6 +146,8 @@ static void bt_parts(uint32_t arg)         /* the awake items handed over, per l
 #define UR_DMA_MEM ENG_POOL
 #define USB_LOG_STATE_MEM ENG_POOL
 #define USB_LOG_MEM ENG_LOWRAM      /* usb.c: the USB setup log (#535), 1,092 B (#725) */
+static void ble_midi_out(uint32_t pkt);   /* midi_ble.c: what usb.c's midi_out_event sends goes to a Bluetooth central too */
+#define MIDI_OUT_TAP ble_midi_out
 #include "usb.c"
 #include "midi_uart.c"
 #include "storage_hw.c"
@@ -242,6 +244,7 @@ static const uint8_t *pages_src(uint32_t *len) { *len = m1_cur_len; return m1_cu
 static uint32_t pages_capacity(void) { return sizeof m1_cur; }
 static uint32_t pages_gen(void) { return m1_gen; }
 #include "midi_learn.c"      /* MIDI learn (#1067): the learned controls move their rows; GLO > MIDI 3/4, the pad map 4/4 */
+#include "midi_ble.c"        /* Bluetooth MIDI, peripheral only (#594, D-1372): GLO > SYSTEM 3/3 BLUETOOTH */
 #include "menu.c"
 #include "clock_out.h"       /* MIDI clock out (#473): the audio ISR times the ticks, the 2 kHz timer sends them */
 #include "seq_ui.c"

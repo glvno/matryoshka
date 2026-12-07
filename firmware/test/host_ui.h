@@ -371,6 +371,9 @@ static int m1_patch_map(uint32_t src, uint32_t mod, uint32_t par, uint32_t lo, u
     return eng_map_edit(pv_bin, &pv_len, 3840u, src, mod, par, lo, hi, on);
 }
 #include "../src/midi_learn.c"
+/* midi_ble.c's, for the menu's BLUETOOTH row (D-1389): no radio on a host, so ON waits */
+static uint8_t ble_forced;
+static const char *ble_row_text(void) { return cfg.bluetooth ? "WAITING" : "OFF"; }
 #include "../src/menu.c"
 /* what seq_ui.c reaches in proto.c and the HAL, for the preview */
 static struct { uint32_t buttons; } fm1_in;

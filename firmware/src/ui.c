@@ -37,15 +37,16 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
 static uint8_t menu_tab;
 static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
                                                  * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
-                                                 * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843; SYSTEM 1/2, 2/2: EDITOR, #702, 3.5MM OUT, #631) */
-static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t <= MT_SYSTEM ? 2u : 1u; }   /* a tab's pages */
+                                                 * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843; SYSTEM 1/3, 2/3: EDITOR, #702, 3.5MM OUT, #631,
+                                                 * 3/3: BLUETOOTH, D-1389) */
+static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t == MT_SYSTEM ? 3u : t == MT_PANEL ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
 static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */
 /* MPE (#1404, experimental): cfg.mpe in the MPE row's order, OFF / AUTO / ON (midi_input.h; settings_ext.h keeps its own
@@ -78,7 +79,9 @@ static struct {
                                          * (50 %) or _OFF (engine.h eng_rec_quantize); kept in the settings extension */
     uint8_t limiter;                    /* LIMITER (D-1128): 0 OFF, k = 1..4 the ear guard's cap at -3k dB (engine.h eng_limiter),
                                          * as made 2 (-6 dB); kept in the settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2};
+    uint8_t bluetooth;                  /* BLUETOOTH (D-1386, D-1389): the radio starts at the first quiet moment after the boot
+                                         * (midi_ble.c ble_poll); OFF as made; kept in the settings extension */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0};
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
@@ -107,6 +110,7 @@ static void cfg_defaults(void)
     meq_defaults();                     /* (and the master EQ flat, #1107) */
     pad_defaults();                     /* (and the pad map empty, #1067) */
     cfg.mpe = MPE_AUTO;                 /* (and MPE at AUTO, #1404) */
+    cfg.bluetooth = 0;                  /* (and BLUETOOTH OFF, D-1389: the radio stops at the main loop's next pass) */
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

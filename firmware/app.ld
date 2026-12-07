@@ -18,7 +18,8 @@
  *        under the main stack, 4 KiB for the second core (#271, hal/fm1_cpu1.h): its user stack (3,584 B; it guards its
  *        own lowest 256 B) and its supervisor stack (512 B, exceptions only). The main stack gave them up (D-379), 4 KiB
  *        more to the pool after the stack diet (D-373: it held at most 6,100 B on the test FM-1; tools/build.py keeps it
- *        1.5x the deepest call chain, D-1124), and 512 B to RAM in 1.37 (D-373's amendment).
+ *        1.5x the deepest call chain, D-1124), 512 B to RAM in 1.37 (D-373's amendment), and 4 KiB more to the pool in
+ *        1.38 for Bluetooth's state (D-1375): 11,520 B.
  * .c1_text, right after .ram_text: the second core's waiting loop (hal/fm1_cpu1.h fm1_c1_main), in RAM so that an idle
  *        core 1 never fetches from the flash; the PC limit for RAM code covers both (_rt_start.._c1_end, fm1_guard.h).
  * 0x01C7FD50.. is reserved: boot_info, boot-state mailbox, vector table. */
@@ -27,7 +28,7 @@ MEMORY
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
     RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 0x6180
-    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x67080
+    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x68080
     NOINIT (rwx) : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS
@@ -51,8 +52,8 @@ SECTIONS
      * checks). */
     .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT AT > XIP
     _ft_load = LOADADDR(.fast_text);
-    _c1_ustack = 0x01C75200; _c1_ustack_top = 0x01C76000; _c1_sstack_top = 0x01C76200;
-    _guard0 = 0x01C76200; _ustack_lo = 0x01C76300; _ustack_top = 0x01C7A000;
+    _c1_ustack = 0x01C76200; _c1_ustack_top = 0x01C77000; _c1_sstack_top = 0x01C77200;
+    _guard0 = 0x01C77200; _ustack_lo = 0x01C77300; _ustack_top = 0x01C7A000;
     _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
     /DISCARD/ : { *(.comment) *(.note*) }
 }

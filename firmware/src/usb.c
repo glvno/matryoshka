@@ -373,6 +373,10 @@ static volatile uint32_t mo_w, mo_r;
 
 static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 {
+#ifdef MIDI_OUT_TAP
+    MIDI_OUT_TAP(pkt);                              /* (modular.c: midi_ble.c's ble_midi_out, the same stream to a Bluetooth
+                                                     * central, D-1372) */
+#endif
     if (usb.config && mo_w - mo_r < MQ) {
         midi_out_q[mo_w % MQ] = pkt;
         RING_PUBLISH();
