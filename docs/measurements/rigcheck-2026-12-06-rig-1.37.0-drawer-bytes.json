@@ -1,0 +1,29 @@
+{
+ "all_pass": true,
+ "cases": [
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/drawer.json",
+   "id": "live-c1-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/drawer.json",
+   "id": "live-c1-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/drawer.json",
+   "id": "live-c2-chorus",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig-e1b/drawer.json",
+   "id": "live-l-miss",
+   "ok": true,
+   "why": null
+  }
+ ]
+}

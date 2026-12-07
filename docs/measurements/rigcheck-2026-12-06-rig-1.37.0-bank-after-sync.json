@@ -1,0 +1,17 @@
+{
+ "time": "Sun Dec  6 23:02:27 2026",
+ "phase": "bankcmp",
+ "args": [
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/slots-expect.json",
+  "/Users/mg/projects/music/fm1/modular-1/build/release-1.37.0/qual/rig/snap-v31"
+ ],
+ "checks": [
+  {
+   "id": "a6",
+   "name": "every slot as expected after the v31 sync: the untouched factory slots today's patch, the others their bytes",
+   "ok": true,
+   "detail": "22 slots; today's patch: MONOLITH D, ORACLE V, SILVER BOX, HERA 6, EXPANDER S, ALGO FOUR, CANVAS, WANDERER, BRIEFCASE 3, IO 4, VERNON 100, CASSIA 1, SHUSH 101; kept: SALLEN 20, RIG KEEP; differ: none; slots more: none"
+  }
+ ],
+ "all_pass": true
+}

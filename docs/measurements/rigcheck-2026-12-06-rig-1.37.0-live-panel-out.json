@@ -1,0 +1,67 @@
+{
+ "time": "Sun Dec  6 23:05:59 2026",
+ "phase": "panelout",
+ "version": "1.37.0",
+ "checks": [
+  {
+   "id": "L3a",
+   "name": "the HELLO answer: version 1, key 0, octave, 27 keys, 14 buttons, MATRYOSHKA v1.37.0",
+   "ok": true,
+   "detail": "f07d504f010135401b0e4d415452594f53484b412076312e33372e30f7"
+  },
+  {
+   "id": "L3b",
+   "name": "the first STATE: 13 bytes, nothing down, the answer's octave",
+   "ok": true,
+   "detail": "f07d504f1000000000000040f7"
+  },
+  {
+   "id": "L3c",
+   "name": "MASTER reported once, absolute (id 7, 0..127)",
+   "ok": true,
+   "detail": [
+    "f07d504f1107011bf7"
+   ]
+  },
+  {
+   "id": "L3d",
+   "name": "C4 down then up: STATE key 7, then no key",
+   "ok": true,
+   "detail": [
+    128,
+    0
+   ]
+  },
+  {
+   "id": "L3e",
+   "name": "OCT+ down (button 1) and the octave up one, OCT- back",
+   "ok": true,
+   "detail": "up [(2, 64), (0, 64), (0, 65), (0, 65)], down [(1, 65), (0, 65), (0, 64)]"
+  },
+  {
+   "id": "L3f",
+   "name": "K1 +3 then -3: relative KNOB id 0 summing to +3 and -3",
+   "ok": true,
+   "detail": "[3] / [-3]"
+  },
+  {
+   "id": "L3g",
+   "name": "one answer for every HELLO",
+   "ok": true,
+   "detail": "4 answers, 4 HELLOs"
+  },
+  {
+   "id": "L3h",
+   "name": "BYE: a key after it sends nothing",
+   "ok": true,
+   "detail": "0 messages"
+  },
+  {
+   "id": "L3i",
+   "name": "the HELLOs stop: a key at 4 s still reported, none from 5.5 s",
+   "ok": true,
+   "detail": "at 4.0 s 2 STATEs, at 5.6 s 0 messages"
+  }
+ ],
+ "all_pass": true
+}

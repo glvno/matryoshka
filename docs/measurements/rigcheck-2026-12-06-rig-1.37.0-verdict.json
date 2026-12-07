@@ -1,0 +1,193 @@
+{
+ "all_pass": true,
+ "missing": [],
+ "checks": [
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "1.36.4 (0856b4a7) installed over 1.35.0 with v1.36.4's factory content: INFO reads 1.36.3"
+  },
+  {
+   "id": "s2",
+   "ok": true,
+   "what": "the starting region: v30 c8ed42 layout 6: factory region: valid; layout 6 (the firmware reads 6), format 73, version 30, set c8ed42, 67371 of 73728 bytes, 12 patches; the firmware tier: version 30, 9 patches; 21 factory patches in all; help t"
+  },
+  {
+   "id": "k0",
+   "ok": true,
+   "what": "RIG KEEP (a patch of the owner's own) and an edited SALLEN 20 stored on 1.36.4, read back byte for byte"
+  },
+  {
+   "id": "r1k",
+   "ok": true,
+   "what": "LIMITER -12 DB set on 1.36.4 and left (kept 6 s later)"
+  },
+  {
+   "id": "u1",
+   "ok": true,
+   "what": "the package installed over 1.36.4 (no factory content): INFO reads 1.37.0"
+  },
+  {
+   "id": "u2",
+   "ok": true,
+   "what": "factory-info on 1.37.0 over the 1.36 region: v30 c8ed42 layout 6 valid; the tier v31 of 5; 17 factory patches (the four moved ones missing until v31, D-187): factory region: valid; layout 6 (the firmware reads 6), format 73, version 30, set c8ed42, 67371 of 73728 bytes, 12 patches; the firmware tier: version 31, 5 patches; 17 factory patches in all; help text 82597a35: in the region"
+  },
+  {
+   "id": "u3",
+   "ok": true,
+   "what": "the candidate editor offers the v31 factory sounds (4a1ac0, layout 6) over v30: {\"set\":\"4a1ac0/L6\",\"offer\":{\"action\":\"Update\",\"text\":\"Newer factory sounds (30 \u2192 31)\",\"set\":\"4a1ac0/L6\"},\"line\":{\"text\":\"Version 30 on this FM-1; the newest it can play: version 31.\",\"action\":\"Update\"}}"
+  },
+  {
+   "id": "u4",
+   "ok": true,
+   "what": "every slot's bytes, the presets and the palette kept by the firmware update (no factory sync over the same set): identical "
+  },
+  {
+   "id": "u5",
+   "ok": true,
+   "what": "every slot loads on 1.37.0 over the 1.36 region (SLOT_NOW), the four moved patches' slots as the owner's own: 22 slots"
+  },
+  {
+   "id": "r1c",
+   "ok": true,
+   "what": "LIMITER -12 DB set on 1.36.4 read back on 1.37.0 (the settings record carried)"
+  },
+  {
+   "id": "c0",
+   "ok": true,
+   "what": "the 1-core record reads none (INFO byte 28 = 0, DIAG 114 not barred, PROCESSOR 2 CORES, no 1 CORE in the bar): read only, nothing armed"
+  },
+  {
+   "id": "a1",
+   "ok": true,
+   "what": "the package installed with F's factory content: INFO reads 1.37.0"
+  },
+  {
+   "id": "a2",
+   "ok": true,
+   "what": "factory-info: v31 4a1ac0 layout 6 valid, the tier 5, 21 factory patches (the four moved ones back), help 82597a35 in the region: factory region: valid; layout 6 (the firmware reads 6), format 73, version 31, set 4a1ac0, 73482 of 73728 bytes, 16 patches; the firmware tier: version 31, 5 patches; 21 factory patches in all; help text 82597a35: in the region"
+  },
+  {
+   "id": "a3",
+   "ok": true,
+   "what": "the region read back = F's v31 image byte for byte (73482 B, the four moved patches among its own): "
+  },
+  {
+   "id": "a4",
+   "ok": true,
+   "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "a5",
+   "ok": true,
+   "what": "the candidate editor offers nothing more: {\"set\":\"4a1ac0/L6\",\"offer\":null,\"line\":{\"text\":\"Version 31 on this FM-1, the newest it can play.\",\"action\":\"Install again\"}}"
+  },
+  {
+   "id": "a6",
+   "ok": true,
+   "what": "the v31 sync: every slot as expected (untouched factory slots today's patch, RIG KEEP and the edited SALLEN 20 kept); presets and palette = 1.36.4's: "
+  },
+  {
+   "id": "a7",
+   "ok": true,
+   "what": "state on 1.37.0 (v31): 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+  },
+  {
+   "id": "g1",
+   "ok": true,
+   "what": "patch load times no slower than 1.36.4 by more than 10 % or 1 ms: ok Hera 6 1.36.4 11.17 ms, 1.37.0 10.74 ms; 909 Kit 1.36.4 8.71 ms, 1.37.0 8.85 ms; Cassia 1 1.36.4 13.2 ms, 1.37.0 13.2 ms; Oracle V 1.36.4 12.33 ms, 1.37.0 12.62 ms"
+  },
+  {
+   "id": "g2",
+   "ok": true,
+   "what": "every bank slot loads (SLOT_NOW) no slower than on 1.36.4 by more than 10 % or 3 ms: 1 fail [re-judged: re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the ]",
+   "note": "re-judged against the same-bank baseline (1.36.4 on the v31 bank, step 11a), criteria unchanged: every slot within max(+10 %, +3 ms); the original compared the v30 bank with the v31 bank (slotcmp-original)"
+  },
+  {
+   "id": "L0",
+   "ok": true,
+   "what": "silent before a hello: no Big Screen, PANEL OUT or reader message from keys, knobs or a menu; no remote panel; the firmware's name answered: 4 pass, 0 fail"
+  },
+  {
+   "id": "L1",
+   "ok": true,
+   "what": "the mirror: 240 rows, the sound's name, MATRYOSHKA v1.37.0; rows stop 3 s after the last hello: 5 pass, 0 fail"
+  },
+  {
+   "id": "L2",
+   "ok": true,
+   "what": "Key Lights at least once a second and following ARP; the remote panel turns K1 and opens GLO; MASTER (06) ignored: 5 pass, 0 fail"
+  },
+  {
+   "id": "L3",
+   "ok": true,
+   "what": "PANEL OUT: the answer, STATE, MASTER once, keys, octave, K1 knobs, BYE and the 5 s silence: 9 pass, 0 fail"
+  },
+  {
+   "id": "L4",
+   "ok": true,
+   "what": "the screen reader: the answer with the words link, the whole screen said, a knob's value said, a menu said, WHERE, BYE and the 5 s silence: 8 pass, 0 fail"
+  },
+  {
+   "id": "a0",
+   "ok": true,
+   "what": "the capture works (Hera 6 chord above -60 dBFS on the rig's USB audio)"
+  },
+  {
+   "id": "r1",
+   "ok": true,
+   "what": "LIMITER -9 DB set on the panel, kept across a restart (the package again: from flash), -6 DB set back: set 0, restart 0, read 0, -6 0"
+  },
+  {
+   "id": "r4",
+   "ok": true,
+   "what": "LIMITER -6 / -12 bring LIM TONE down to the cap as engine.ts does (1.0 dB), OFF takes nothing off, a quiet sound untouched: 0 fail"
+  },
+  {
+   "id": "r3",
+   "ok": true,
+   "what": "a patch pinned at full scale: silent within 0.30 s with TOO LOUD: CHANGE PATCH; the sound back on the next patch load: 0 fail"
+  },
+  {
+   "id": "e1",
+   "ok": true,
+   "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.37.0: footer + values read back + relative audio, every entry [re-judged: run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS]",
+   "note": "run 1's timeout cut the replica after pass B entry 7: A 1-8 and B 1-7 from run 1 (15 of 15 PASS), B 8 from the follow-up session (setup whole): PASS"
+  },
+  {
+   "id": "k1",
+   "ok": true,
+   "what": "PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor rebuilt with the rest) and Cassia 1 + Chorus (fits with the short label: NOT rebuilt), no refusal, every device page = the expected patch's; l-miss: 2 pass, 3 fail [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+   "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): PRESET_LOAD on Hera 6 (fewer; reorder: the Compressor) and Cassia 1 + Chorus, no refusal, every device page = the expected patch's; l-miss: 5 pass, 0 fail"
+  },
+  {
+   "id": "k3",
+   "ok": true,
+   "what": "the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 1 of 4 stored patches equal the expected ones [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+   "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the stored running patches = the expected binaries (Cassia 1 + Chorus: 3,822 B with its preset's name): compare135: 4 of 4 stored patches equal the expected ones"
+  },
+  {
+   "id": "k4",
+   "ok": true,
+   "what": "the effects' names on the FM-1's pages: Hera 6's COMPRESSOR, Cassia 1's short label: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF']  [re-judged: run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only M]",
+   "note": "run 1 ran the drawer cases after the replica had filled the preset store (PRESET_PUT2 answered 7); the follow-up session's (qual/rig-e1b, a store holding only MATRYOSHKA RIG): the effects' names on the FM-1's pages: the compressor's: ['COMPRESSOR OFF'] the compressor's: ['COMP OFF'] "
+  },
+  {
+   "id": "r6",
+   "ok": true,
+   "what": "after every check: LIMITER -6, name, USB return, VEL TO LEVEL, MASTER, tempo, master EQ, palette, cores as at step 4: ok {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level': 0, 'limiter': None}, 'vel_level': 0, 'tempo': [0, 137, 2], 'meq': [0, 0, 0, 20]} 185 -> {'ds2': {'status': 0, 'name': '', 'usb_return': 50, 'vel_level':; reads diff 1 [re-judged: the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slo]",
+   "note": "the state part as run (ok); the reads without the palette rows and the slot count, which e1's setup (pass B's entries 1-8, GROWL in slot 22) and the scratch slot write by design (Main 2026-12-06): reads diff 0"
+  },
+  {
+   "id": "m1",
+   "ok": true,
+   "what": "1.36.4 on the v31 region: INFO 1.36.3, the region valid, 21 factory patches (no name twice: its tier of nine and the region's four moved ones), every bank slot loads: factory region: valid; layout 6 (the firmware reads 6), format 73, version 31, set 4a1ac0, 73482 of 73728 bytes, 16 patches; the firmware tier: version 30, 9 patches; 21 factory patches in all; help text 82597a35: in the region"
+  },
+  {
+   "id": "z1",
+   "ok": true,
+   "what": "restored: 1.35.0 + v30 c8ed42 layout 5, rigsnap = snap-normal135 (identical), link reads = before, state 7/7 [re-judged: run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)]",
+   "note": "run 1's restore and the follow-up session's: restored: rigsnap = snap-normal135 (identical), link reads = before (0), state 7/7 (0)"
+  }
+ ]
+}

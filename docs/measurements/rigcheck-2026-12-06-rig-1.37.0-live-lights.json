@@ -1,0 +1,38 @@
+{
+ "time": "Sun Dec  6 23:05:37 2026",
+ "phase": "lights",
+ "version": "1.37.0",
+ "checks": [
+  {
+   "id": "L2a",
+   "name": "Key Lights while the app watches: at least once a second",
+   "ok": true,
+   "detail": "10 messages in 10 s"
+  },
+  {
+   "id": "L2b",
+   "name": "ARP tapped: the lights sent change",
+   "ok": true,
+   "detail": "000000000020000000003c0b -> 000000000028000000003c03"
+  },
+  {
+   "id": "L2c",
+   "name": "remote panel 04: K1 +1 changes the screen and -1 puts it back",
+   "ok": true,
+   "detail": "MONOLITH D | CONTROLLERS | 0.00 | TUNE / MONOLITH D | CONTROLLERS | 0.08 | TUNE / MONOLITH D | CONTROLLERS | 0.00 | TUNE"
+  },
+  {
+   "id": "L2d",
+   "name": "remote panel 07: GLO from the app opens its page",
+   "ok": true,
+   "detail": "MENU | MIDI 1/4 | OMNI | MIDI CHANNEL"
+  },
+  {
+   "id": "L2e",
+   "name": "06 (MASTER) ignored (D-1373)",
+   "ok": true,
+   "detail": "q12 185 -> 185"
+  }
+ ],
+ "all_pass": true
+}

@@ -1,0 +1,34 @@
+{
+ "time": "Sun Dec  6 23:04:57 2026",
+ "phase": "silent",
+ "version": "1.37.0",
+ "checks": [
+  {
+   "id": "L0a",
+   "name": "no hello: keys, buttons, knobs and a menu send no Big Screen, PANEL OUT or reader message (the editor link answers)",
+   "ok": true,
+   "detail": "Big Screen 0, PANEL OUT 0, reader 0; INFO firmware 1.37.0"
+  },
+  {
+   "id": "L0b",
+   "name": "no hello: a remote-panel K1 turn (04) does nothing",
+   "ok": true,
+   "detail": "MONOLITH D | CONTROLLERS | 0.00 | TUNE -> MONOLITH D | CONTROLLERS | 0.00 | TUNE"
+  },
+  {
+   "id": "L0c",
+   "name": "the firmware-name question (46 4C) is answered without a hello: MATRYOSHKA v1.37.0",
+   "ok": true,
+   "detail": [
+    "MATRYOSHKA v1.37.0"
+   ]
+  },
+  {
+   "id": "L0d",
+   "name": "and still no Big Screen, PANEL OUT or reader message after it",
+   "ok": true,
+   "detail": "0 messages"
+  }
+ ],
+ "all_pass": true
+}
