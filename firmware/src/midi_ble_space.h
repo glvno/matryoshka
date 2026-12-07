@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* Bluetooth MIDI in, spaced by its BLE-MIDI timestamps (#1767, D-1391). A central sends what it played since the last
- * connection event in one packet, so the messages arrive bunched (the #594 spike: clock 17 ms standard deviation at
- * 120 BPM). Each message carries the central's time in 13 bits of milliseconds. Its arrival time less that stamp, modulo
- * 8192, is the two clocks' difference plus the message's own latency; the largest seen lately (the base) is the most
- * any message waited. Every message is held until it has waited that long, so all keep the central's spacing, in their
- * order, at one latency (at most BSP_MAX_MS more than without it). The base drops a millisecond each BSP_DECAY_MS (the
- * clocks drift, and a late packet's extra wait passes); a message stamped more than BSP_MAX_MS after the base (the
- * central's clock jumped, or its first message after a quiet spell) starts the base again.
- * midi_ble.c: the BLE interrupts call bsp_delay as each message arrives; tools/ble_test.sh tests it on the host. */
+/* Bluetooth MIDI clock in, spaced by its BLE-MIDI timestamps (#1767, D-1391). A central sends what it played since the
+ * last connection event in one packet, so clock arrives bunched (the #594 spike: 17 ms standard deviation at 120 BPM).
+ * Each message carries the central's time in 13 bits of milliseconds. Its arrival time less that stamp, modulo 8192, is
+ * the two clocks' difference plus the message's own latency; the largest seen lately (the base) is the most any clock
+ * waited. Each clock (and Start / Continue / Stop, in order with it) is held until it has waited that long, so the
+ * clock keeps the central's spacing at one latency (at most BSP_MAX_MS more than without it). Notes and every other
+ * message pass at once. The base drops a millisecond each BSP_DECAY_MS (the clocks drift, and a late packet's extra wait
+ * passes); a message stamped more than BSP_MAX_MS after the base (the central's clock jumped, or its first message after
+ * a quiet spell) starts the base again.
+ * midi_ble.c: the BLE interrupts call bsp_delay as each clock or transport message arrives; tools/ble_test.sh tests it
+ * on the host. */
 #ifndef MIDI_BLE_SPACE_H
 #define MIDI_BLE_SPACE_H
 #include <stdint.h>
@@ -24,6 +26,13 @@ struct bsp {
 };
 
 static void bsp_reset(struct bsp *s) { s->on = 0; }   /* a new connection: a new central's clock */
+
+/* a USB-MIDI event packet the spacing holds: clock, Start, Continue, Stop (the real-time messages midi_ble.c takes) */
+static int bsp_held(uint32_t pkt)
+{
+    uint32_t st = (pkt >> 8) & 0xFFu;
+    return (pkt & 15u) == 0xFu && (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu));
+}
 
 /* how long (ms, 0..BSP_MAX_MS) to hold a message stamped ts (13 bits) arriving at now (ms) */
 static uint32_t bsp_delay(struct bsp *s, uint16_t ts, uint32_t now)

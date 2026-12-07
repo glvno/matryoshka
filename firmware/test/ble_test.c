@@ -4,8 +4,8 @@
  * firmware builds it, over a stand-in radio driver) drops a link whose central went quiet and advertises again, from
  * the events' path and from the main loop's check when the events stopped, and counts the central's control messages
  * with their instants (DIAG 215); BLE-MIDI timestamps out of the encoder decode to the times they were queued at, across
- * the high part's step inside a packet; incoming messages held by their timestamps keep the central's spacing
- * (firmware/src/midi_ble_space.h, D-1391).
+ * the high part's step inside a packet; incoming clock and Start / Continue / Stop held by their timestamps keep the
+ * central's spacing, everything else passes at once (firmware/src/midi_ble_space.h, D-1391).
  *   tools/ble_test.sh */
 #include <stdio.h>
 #include <stdlib.h>
@@ -263,6 +263,21 @@ static void test_spacing(void)
     double period = 60000.0 / 120.0 / 24.0;   /* 120 BPM: 20.83 ms */
     uint32_t off = 5000u;                     /* the central's clock = ours + 5000 ms */
     memset(&s, 0, sizeof s);
+    /* only clock and transport are held (D-1391): a packet of notes, a controller, Song Position and clock, decoded */
+    {
+        static const uint8_t p[] = {0x80, 0x81, 0x90, 60, 100, 0x82, 0xF8, 0x83, 0xB0, 7, 99, 0x84, 0xF2, 0, 1,
+                                    0x85, 0xFA, 0x86, 0xFB, 0x87, 0xFC, 0x88, 0x80, 60, 0};
+        struct ble_midi_dec d;
+        int held = 0, passed = 0, i;
+        ble_midi_dec_reset(&d);
+        rx_n = 0;
+        ble_midi_dec(&d, p, sizeof p, sink, 0);
+        for (i = 0; i < rx_n; i++)
+            bsp_held(rx_pkt[i]) ? held++ : passed++;
+        check("held: clock, Start, Continue, Stop; at once: notes, controllers, Song Position",
+              rx_n == 8 && held == 4 && passed == 4 && bsp_held(0xF80Fu) && !bsp_held(0x643C9009u) &&
+                  !bsp_held(0x000100F2u | 3u) && !bsp_held(0xFE0Fu));
+    }
     /* the central stamps each clock when it plays it; the packet goes at the next connection event (every 30 ms),
      * arriving 1 ms later */
     for (k = 0; k < 2000u; k++) {
