@@ -47,16 +47,20 @@ export function radioMissing(info: FactoryInfo, set: FactorySet | null): boolean
   return info.radioReads !== undefined && !info.radioOk && set?.radio === info.radioReads;
 }
 
+/** the FM-1 refuses its region's layout (FACT_INFO state 2) because the layout is older than the one its firmware reads:
+ *  firmware 1.38 reads layout 7 alone (D-1705), so an FM-1 updated from 1.37 or older keeps its old set until this one */
+const olderSet = (info: FactoryInfo): boolean => info.state === 2 && info.layout < info.reads;
+
 /** what the editor offers on connect (null: nothing): an install when the FM-1 has no valid factory content (or one
- *  for a newer firmware, or a cut-off install), an update when this site's set is newer or another build of the same, or
- *  when it holds the help text (D-1466) or the radio program (D-1374) the FM-1's firmware reads and the FM-1's content
- *  does not */
+ *  for a newer or an older firmware, or a cut-off install), an update when this site's set is newer or another build of
+ *  the same, or when it holds the help text (D-1466) or the radio program (D-1374) the FM-1's firmware reads and the
+ *  FM-1's content does not */
 export function factoryOffer(info: FactoryInfo, set: FactorySet | null): FactoryOffer | null {
   if (!set) return null;
   const install = (text: string): FactoryOffer => ({ text, action: 'Install', set });
   if (info.writing) return install('An install of the factory sounds on this FM-1 was cut off: install them again.');
   if (info.state === 0) return install('This FM-1 has no factory sounds yet: only its built-in patches play. Install the factory instruments and presets.');
-  if (info.state === 2) return install("This FM-1's factory sounds are for a newer firmware: install the set for the firmware it runs.");
+  if (info.state === 2) return install(`This FM-1's factory sounds are for ${olderSet(info) ? 'an older' : 'a newer'} firmware: install the set for the firmware it runs.`);
   if (info.state === 3) return install("This FM-1's factory sounds are damaged: install them again.");
   if (parseInt(set.set, 16) !== info.set && set.version >= info.version)
     return { text: set.version > info.version ? `Newer factory sounds (${info.version} → ${set.version})` : `A newer build of the factory sounds (version ${set.version})`, action: 'Update', set };
@@ -72,7 +76,7 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
  *  (Install or Update) when there is one, else Install again, which writes the same set over the FM-1's */
 export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: string; action: string | null } {
   const held = info.writing ? 'A cut-off install on this FM-1' : info.state === 1 ? `Version ${info.version} on this FM-1`
-    : info.state === 0 ? 'None on this FM-1' : info.state === 2 ? 'A set for a newer firmware on this FM-1' : 'A damaged set on this FM-1';
+    : info.state === 0 ? 'None on this FM-1' : info.state === 2 ? `A set for ${olderSet(info) ? 'an older' : 'a newer'} firmware on this FM-1` : 'A damaged set on this FM-1';
   if (!set) return { text: `${held}. This copy of the editor has no factory sounds for its firmware.`, action: null };
   const offer = factoryOffer(info, set);
   if (offer) {

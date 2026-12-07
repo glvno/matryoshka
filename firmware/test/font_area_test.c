@@ -129,7 +129,7 @@ static uint32_t sector_sum(uint32_t s)
     memset(b, 0xFF, sizeof b);
     for (k = 0; k < 0x1000u && s * 0x1000u + k < img_len; k++)
         b[k] = (s || k >= FA_HDR) ? img[s * 0x1000u + k] : 0xFFu;
-    return fc_crc16(0xFFFFu, b, sizeof b);
+    return crc16_from(0xFFFFu, b, sizeof b);
 }
 /* the editor's install (web/src/font-content.ts, tools/m1_link.py font_install): BEGIN, each sector whose SUM differs
  * written in pages, then COMMIT. The status of the first step that failed, else S_OK */

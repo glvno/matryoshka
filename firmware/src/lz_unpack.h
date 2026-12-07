@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The LZ packing (web/scripts/factory-lz.ts packs): the factory patches in presets.h (the host tests' tables), the factory
- * region's built-in effects, and the patches of a factory region of layout 5 or older (factory.c fc_patch; from layout 6
- * they are coded with mc_unpack.h, D-1703). The format follows LZ4's block format: a run of sequences, each
+/* The LZ packing (web/scripts/factory-lz.ts packs): the factory patches in presets.h and the released copies the host
+ * tests unpack. The firmware does not compile it: the factory region's patches and built-in effects are coded with
+ * mc_unpack.h (D-1703, D-1705). The format follows LZ4's block format: a run of sequences, each
  *   a token byte: the high 4 bits count the literals, the low 4 bits are the match's length less 4; 15 in either means
  *     more bytes follow (after the token for the literals, after the distance for the match), each added, until one
  *     below 255;

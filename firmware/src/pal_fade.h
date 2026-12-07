@@ -29,8 +29,6 @@
 enum { PAL_FADE_IDLE, PAL_FADE_ARMED, PAL_FADE_NOW, PAL_FADE_STOPPED, PAL_FADE_IN };
 
 static volatile uint8_t pal_fade_st;             /* the state (IDLE 0) */
-static volatile uint8_t pal_fade_off;            /* DIAG (the device test mode only): 1 = no gain, a hard cut on the bar
-                                                  * line's sample (as before the palette, but at the tick), to measure */
 static volatile uint8_t pal_fade_rq;             /* 1: a cancel asked for, the interrupt takes it on its next half */
 static volatile uint16_t pal_fade_len;           /* ARMED / NOW: the fade-out's samples */
 static volatile uint16_t pal_fade_k = PAL_FADEIN_N;   /* the fade-in's sample (PAL_FADEIN_N: done) */
@@ -44,7 +42,7 @@ static volatile uint32_t pal_fade_g = PAL_ONE;   /* the gain at the last sample 
  * interrupt runs from RAM, build.py FAST_TEXT), called only on the few halves of a switch */
 static __attribute__((noinline)) void pal_fade_half(int32_t *l, int32_t *r, uint32_t n)
 {
-    uint32_t st = pal_fade_st, k = pal_fade_k, dn = pal_fade_dn, g = pal_fade_g, len = pal_fade_len, off = pal_fade_off, i, z = n;
+    uint32_t st = pal_fade_st, k = pal_fade_k, dn = pal_fade_dn, g = pal_fade_g, len = pal_fade_len, i, z = n;
     int32_t s = pal_fade_s, b = pal_fade_bar, stop = 0;
     if (st == PAL_FADE_STOPPED) {                /* (the engine was run again meanwhile: silent until the load) */
         for (i = 0; i < n; i++)
@@ -67,8 +65,6 @@ static __attribute__((noinline)) void pal_fade_half(int32_t *l, int32_t *r, uint
         len = PAL_FADE_NOW_N;
         s = s >= 0 && s < t ? s : t;
     }
-    if (off)
-        k = PAL_FADEIN_N;
     if (st == PAL_FADE_IDLE) {
         pal_fade_k = PAL_FADEIN_N;
         pal_fade_g = PAL_ONE;
@@ -83,7 +79,7 @@ static __attribute__((noinline)) void pal_fade_half(int32_t *l, int32_t *r, uint
             if (st != PAL_FADE_IN && s >= 0) {
                 if ((int32_t)i >= s)
                     d = 0;
-                else if (!off && (uint32_t)s - i < len && ((uint32_t)s - i) * PAL_ONE / len < d)
+                else if ((uint32_t)s - i < len && ((uint32_t)s - i) * PAL_ONE / len < d)
                     d = ((uint32_t)s - i) * PAL_ONE / len;
             }
             if (st != PAL_FADE_IN)

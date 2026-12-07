@@ -74,7 +74,9 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 #define BT_POOL ENG_POOL
 #include "blk_time.h"              /* the block's time, measured (#802, #803: DIAG pages 132..139) */
 #define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (void)mt_blocks++ : (void)0)
-static uint32_t ld_t[11] BT_POOL;          /* the last patch load's phase marks (#1552: engine.c LM_*, DIAG page 203), ticks */
+static volatile uint32_t ld_t[11] BT_POOL __attribute__((used));   /* the last patch load's phase marks (#1552: engine.c
+                                                                     * LM_*), ticks: read only by the emulator, by symbol
+                                                                     * (m1emu cpu --loadtime), so never optimized out */
 #define ENG_LMARK(k) (ld_t[k] = fm1_ticks())
 #define ENG_LANE_PUT(p, x) fm1_cpu1_put((p), (x))                 /* a lane's progress, across the cores (#802) */
 #define ENG_LANE_GET(p) fm1_cpu1_get(p)
@@ -212,8 +214,6 @@ static void m1_font_changed(void);                            /* main.c: the fon
 static uint32_t m1_fx_count(void);                            /* main.c: EFFECTS, the effect definitions (#1546, drawer.c) */
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
 static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
-static uint32_t m1_fx_del(uint32_t structure, uint32_t force);
-static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
 #define M1_SAMPLES 1           /* the stored samples' link commands (smp_link.c, D-1614) */

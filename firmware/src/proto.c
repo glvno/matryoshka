@@ -108,13 +108,12 @@
  *                                                               0 none
  *   static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);   EFFECTS
  *                                                               PUT's chunk gathered, the last one stored: a status
- *   static uint32_t m1_fx_del(uint32_t structure, uint32_t force);   EFFECTS DEL: a status
- *   static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);   a definition's EFD1 record, 0 none
  * and calls m1_handle() with every received frame (the bytes between F0 and F7). */
 #include "engine.h"
 #include "defs.h"
 #include "sandbox_msg.h"
 #include "dev_text.h"
+#include "crc16.h"
 
 #define M1_PATCH_MAX 3840u                                   /* a bank slot is one 4 KB sector: 256 B of header, the patch */
 #define M1_VERSION 1
@@ -168,12 +167,10 @@ enum { C_EFFECTS = 0x06, R_EFFECT = 0x6C };               /* the effect definiti
                                                              * name[16]); 1 PUT structure u32, total u16, offset u16, up to 256
                                                              * bytes -> ACK(EFFECTS, 1, S_OK a chunk taken or stored / S_FULL /
                                                              * S_RANGE not an EFD1 record of that structure, a chunk out of
-                                                             * order / S_NONE no store / S_FLASH); 2 DEL structure u32, force u8
-                                                             * -> ACK(EFFECTS, 2, S_OK / S_USED a preset names it / S_MISSING);
-                                                             * 3 GET structure u32, offset u16 -> EFFECT op 3, structure, total
-                                                             * u16 (0xFFFF none), offset, up to 256 bytes. Unasked EFFECT op 4
-                                                             * DRAWER_NOW: device u8, preset key u32, name[16]: the FM-1
-                                                             * rebuilt that device's drawer loading that preset (drawer.c) */
+                                                             * order / S_NONE no store / S_FLASH); other ops answer nothing.
+                                                             * Unasked EFFECT op 4 DRAWER_NOW: device u8, preset key u32,
+                                                             * name[16]: the FM-1 rebuilt that device's drawer loading that
+                                                             * preset (drawer.c) */
 enum { C_SLOT_GET = 0x02, R_SLOT_DATA = 0x69 };            /* #1202 P2: slot u8, offset u16 LE, mode u8 (absent: 0) -> SLOT_DATA
                                                              * slot u8, total u16 LE, offset u16 LE, up to 256 bytes from there.
                                                              * Mode 0: the slot's patch binary as stored (SLOT_INFO's length:
@@ -230,16 +227,7 @@ static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_l
 static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL, m1_cur[M1_PATCH_MAX] ENG_POOL;     /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
 
-static uint16_t m1_crc16(const uint8_t *d, uint32_t n)       /* CRC-16/CCITT-FALSE */
-{
-    uint32_t c = 0xFFFFu, i, k;
-    for (i = 0; i < n; i++) {
-        c ^= (uint32_t)d[i] << 8;
-        for (k = 0; k < 8; k++)
-            c = c & 0x8000u ? ((c << 1) ^ 0x1021u) & 0xFFFFu : (c << 1) & 0xFFFFu;
-    }
-    return (uint16_t)c;
-}
+static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
 
 static uint32_t m1_unpack7(const uint8_t *in, uint32_t n, uint8_t *out, uint32_t max)
 {
@@ -1788,23 +1776,6 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         } else if (d[0] == 1u)                               /* PUT structure, total u16, offset u16, bytes */
             m1_ack(C_EFFECTS, 1, len < 9u ? S_RANGE : m1_fx_put(st, (uint32_t)d[5] | (uint32_t)d[6] << 8,
                                                              (uint32_t)d[7] | (uint32_t)d[8] << 8, d + 9, len - 9u), 0);
-        else if (d[0] == 2u)                                 /* DEL structure, force */
-            m1_ack(C_EFFECTS, 2, len < 5u ? S_RANGE : m1_fx_del(st, len > 5u ? d[5] : 0u), 0);
-        else if (d[0] == 3u && len >= 7u) {                  /* GET structure, offset -> EFFECT op 3 */
-            const uint8_t *r;
-            uint32_t total = 0, off = (uint32_t)d[5] | (uint32_t)d[6] << 8, n;
-            r = m1_fx_get(st, &total);
-            n = r && off < total ? (total - off > 256u ? 256u : total - off) : 0u;
-            if (!r)
-                total = 0xFFFFu;
-            d[5] = (uint8_t)total;
-            d[6] = (uint8_t)(total >> 8);
-            d[7] = (uint8_t)off;
-            d[8] = (uint8_t)(off >> 8);
-            for (k = 0; k < n; k++)
-                d[9u + k] = r[off + k];
-            m1_reply_long(R_EFFECT, d, 9u + n);
-        }
         break;
     }
     case C_PRESET_GET2: {                                    /* feature bit 40: structure, name, k -> PRESET_DATA2 */

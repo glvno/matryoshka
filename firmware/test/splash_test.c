@@ -106,7 +106,7 @@ int main(void)
     check(!fc_logo(&off) && text_only(0), "a region without the section (bytes 60..61 zero): MATRYOSHKA");
     host_fr_load();
     region_edit(layout4, 0);
-    check(fc_region && !fc_logo(&off) && text_only(0), "a layout 4 region (1.30 .. 1.33's): MATRYOSHKA");
+    check(!fc_region && !fc_logo(&off) && text_only(0), "a layout 4 region (1.30 .. 1.33's), refused on 1.38 (D-1705): MATRYOSHKA");
     host_fr_load();
     region_edit(version2, 1);
     check(fc_region && fc_logo(&off) && text_only(0), "a section version this firmware does not draw: MATRYOSHKA");

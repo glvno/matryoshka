@@ -332,8 +332,6 @@ static uint32_t m1_font_commit(const uint8_t *h);
 static uint32_t m1_fx_count(void);
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
 static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
-static uint32_t m1_fx_del(uint32_t structure, uint32_t force);
-static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;
@@ -367,8 +365,8 @@ static uint32_t m1_font_write(uint32_t s, uint32_t off, const uint8_t *p, uint32
 static int m1_font_sum(uint32_t s, uint32_t *crc) { *crc = 0xCAFEu ^ s; return s < 10u ? 0 : -1; }
 static uint32_t m1_font_commit(const uint8_t *h) { font_commits++; memcpy(font_hdr, h, 64); return h[0] == 'M' ? S_OK : S_CRC; }
 static uint32_t fx_count = 3u, fx_gone = 0xFFFFu;             /* (fx_gone: the entry that vanished under the list) */
-static uint32_t fx_puts, fx_put_st, fx_put_total, fx_put_off, fx_put_n, fx_put_rc = S_OK, fx_dels, fx_del_st, fx_del_force;
-static uint8_t fx_put_data[256], fx_rec[600];
+static uint32_t fx_puts, fx_put_st, fx_put_total, fx_put_off, fx_put_n, fx_put_rc = S_OK;
+static uint8_t fx_put_data[256];
 static uint32_t m1_fx_count(void) { return fx_count; }
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)       /* (entry 0 built in, the rest stored) */
 {
@@ -391,17 +389,6 @@ static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, cons
     fx_put_n = n;
     memcpy(fx_put_data, p, n > 256u ? 256u : n);
     return n > 256u ? S_RANGE : fx_put_rc;
-}
-static uint32_t m1_fx_del(uint32_t structure, uint32_t force) { fx_dels++; fx_del_st = structure; fx_del_force = force; return force ? S_OK : S_USED; }
-static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)   /* (one definition of 600 bytes, structure 0x55AA1234) */
-{
-    uint32_t i;
-    if (structure != 0x55AA1234u)
-        return 0;
-    for (i = 0; i < sizeof fx_rec; i++)
-        fx_rec[i] = (uint8_t)(i * 7u + 3u);
-    *len = sizeof fx_rec;
-    return fx_rec;
 }
 
 /* the offset of the device pages section (its count byte) in the current patch, 0 if the patch has none */
@@ -1716,8 +1703,8 @@ int main(int argc, char **argv)
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 4u && p[1] == 9u && p[2] == S_RANGE);
     }
-    /* EFFECTS (#1546, feature bit 43): LIST answers one EFFECT per definition; PUT, DEL and GET reach their hooks with their
-     * fields; DRAWER_NOW's layout */
+    /* EFFECTS (#1546, feature bit 43; D-1687): LIST answers one EFFECT per definition; PUT reaches its hook with its fields;
+     * ops 2 and 3 (the DEL and GET of 1.34 to 1.37) answer nothing; DRAWER_NOW's layout */
     {
         uint8_t pl[9u + 256u], p[300];
         uint32_t n, k, i;
@@ -1763,41 +1750,12 @@ int main(int argc, char **argv)
         CHECK(send_frame(C_EFFECTS, pl, 8u) == 1 && fx_puts == 2u);   /* (short: refused before the hook) */
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(nreplies == 1 && n == 4u && p[0] == C_EFFECTS && p[1] == 1u && p[2] == S_RANGE);
-        pl[0] = 2;                                              /* DEL 0x0BADCAFE, force 1 */
-        pl[5] = 1;
-        nreplies = 0;
-        CHECK(send_frame(C_EFFECTS, pl, 6) == 1 && fx_dels == 1u && fx_del_st == 0x0BADCAFEu && fx_del_force == 1u);
-        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(nreplies == 1 && n == 4u && p[0] == C_EFFECTS && p[1] == 2u && p[2] == S_OK);
-        nreplies = 0;                                           /* (no force byte: force 0) */
-        CHECK(send_frame(C_EFFECTS, pl, 5) == 1 && fx_dels == 2u && fx_del_force == 0u);
-        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 4u && p[1] == 2u && p[2] == S_USED);
-        nreplies = 0;
-        CHECK(send_frame(C_EFFECTS, pl, 4) == 1 && fx_dels == 2u);   /* (short: refused before the hook) */
-        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(nreplies == 1 && n == 4u && p[1] == 2u && p[2] == S_RANGE);
-        pl[0] = 3;                                              /* GET 0x55AA1234 at 0, 256 and 512 (600 bytes) */
-        pl[1] = 0x34, pl[2] = 0x12, pl[3] = 0xAA, pl[4] = 0x55;
-        for (k = 0; k < 3u; k++) {
-            uint32_t off = 256u * k, want = k < 2u ? 256u : 88u;
-            pl[5] = (uint8_t)off, pl[6] = (uint8_t)(off >> 8);
+        for (k = 2; k <= 3u; k++) {                             /* (DEL and GET's frames: no answer) */
+            pl[0] = (uint8_t)k;
+            pl[5] = pl[6] = 0;
             nreplies = 0;
-            CHECK(send_frame(C_EFFECTS, pl, 7) == 1 && nreplies == 1 && replies[0][4] == R_EFFECT);
-            n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-            CHECK(n == 9u + want && p[0] == 3u && p[1] == 0x34 && p[2] == 0x12 && p[3] == 0xAA && p[4] == 0x55
-                  && (p[5] | p[6] << 8) == 600 && (uint32_t)(p[7] | p[8] << 8) == off);
-            for (i = 0; i < want; i++)
-                CHECK(p[9u + i] == (uint8_t)((off + i) * 7u + 3u));
+            CHECK(send_frame(C_EFFECTS, pl, 7) == 1 && nreplies == 0);
         }
-        pl[1] = 0x35;                                           /* (none: total 0xFFFF, no bytes) */
-        pl[5] = pl[6] = 0;
-        nreplies = 0;
-        CHECK(send_frame(C_EFFECTS, pl, 7) == 1 && nreplies == 1 && replies[0][4] == R_EFFECT);
-        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 9u && p[0] == 3u && p[1] == 0x35 && (p[5] | p[6] << 8) == 0xFFFFu && (p[7] | p[8] << 8) == 0u);
-        nreplies = 0;
-        CHECK(send_frame(C_EFFECTS, pl, 6) == 1 && nreplies == 0);   /* (short: no answer) */
         nreplies = 0;
         m1_drawer_now(5, 0xA1B2C3D4u, "DRAWER PRESET 16");     /* DRAWER_NOW: op 4, device, key, name (16, no terminator) */
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);

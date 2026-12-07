@@ -1246,7 +1246,7 @@ def loadtime(link, a):
         print(f"eng_load {sum(mean) / 1000:.2f} ms a load (mean of {len(full)}): "
               + ", ".join(f"{p} {v:.0f}" for p, v in zip(LOAD_PHASES, mean)) + " us")
     else:
-        print("no load phases (page 203: a firmware from before #1552)")
+        print("no load phases (DIAG page 203: firmware 1.38 has no such page, and one before #1552 had none either)")
     if out:
         import json
         with open(out, "w") as f:

@@ -2,7 +2,8 @@
 #pragma once
 /* Settings-header extension, leaving the legacy 16-byte payload unchanged.
  * Bytes 0..15 name (printable ASCII, zero padded), 16 return percent,
- * 17 version marker, 18..19 CRC16. The physical flash UID is read-only. */
+ * 17 version marker, 18..19 CRC-16 (crc16.h). The physical flash UID is read-only. */
+#include "crc16.h"
 #define DI_NAME_MAX 16u
 static char di_name[DI_NAME_MAX + 1];
 static uint8_t di_serial[16];
@@ -16,15 +17,7 @@ static int di_valid_name(const uint8_t *p)
     }
     return 1;
 }
-static uint16_t di_crc(const uint8_t *p)
-{
-    uint16_t crc=0xffff;
-    for (uint32_t i=0;i<18;i++) {
-        crc ^= (uint16_t)p[i]<<8;
-        for (uint32_t k=0;k<8;k++) crc = (uint16_t)((crc<<1) ^ ((crc&0x8000) ? 0x1021 : 0));
-    }
-    return crc;
-}
+static uint16_t di_crc(const uint8_t *p) { return (uint16_t)crc16_from(0xFFFFu, p, 18u); }
 static void di_pack(uint8_t *p)
 {
     for (uint32_t i=0;i<16;i++) p[i]=(uint8_t)di_name[i];

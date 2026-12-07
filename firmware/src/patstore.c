@@ -28,8 +28,9 @@
  *
  * The scan keeps its table in slotstore.c's sl_buf (the ids) and proto.c's m1_up (where each is): it runs at boot,
  * before either holds anything. pt_put and pt_read work in sl_buf (pt_put's payload and pt_read's dst must be other
- * buffers). Needs st_read / st_erase / st_prog (storage_hw.c), m1_crc16 and m1_up (proto.c), fm1_wdt_feed. Host tests:
- * tools/patstore_test.sh. */
+ * buffers). Needs st_read / st_erase / st_prog (storage_hw.c), m1_crc16 and m1_up (proto.c), crc16.h, fm1_wdt_feed. Host
+ * tests: tools/patstore_test.sh. */
+#include "crc16.h"
 #define PT_NSEC_MAX 16u                 /* the store's sectors at most (slotstore.c SL_L48) */
 #define PT_NSEC pt_nsec                 /* its sectors now (slotstore.c pt_claim) */
 #define PT_BASE (0xE0000u - PT_NSEC * PT_SEC)
@@ -191,20 +192,16 @@ static int pt_load(uint32_t loc, const pt_hdr_t *h, uint8_t *buf)
 }
 
 /* the record at loc checked against its CRC from the flash, without a buffer (the scan: sl_buf and m1_up hold its table);
- * 0 = ok. m1_crc16's CRC-16/CCITT-FALSE, a piece at a time */
+ * 0 = ok. m1_crc16's CRC (crc16.h), a piece at a time */
 static int pt_crc_ok(uint32_t loc, const pt_hdr_t *h)
 {
     uint8_t b[64];
-    uint32_t a = PT_BASE + loc + PT_HDR - PT_NAME, n = PT_NAME + h->len, c = 0xFFFFu, i, k, j;
+    uint32_t a = PT_BASE + loc + PT_HDR - PT_NAME, n = PT_NAME + h->len, c = 0xFFFFu, k;
     for (; n; n -= k, a += k) {
         k = n < sizeof b ? n : (uint32_t)sizeof b;
         if (st_read(a, b, k))
             return -1;
-        for (i = 0; i < k; i++) {
-            c ^= (uint32_t)b[i] << 8;
-            for (j = 0; j < 8u; j++)
-                c = c & 0x8000u ? ((c << 1) ^ 0x1021u) & 0xFFFFu : (c << 1) & 0xFFFFu;
-        }
+        c = crc16_from(c, b, k);
     }
     return c == h->crc ? 0 : -1;
 }

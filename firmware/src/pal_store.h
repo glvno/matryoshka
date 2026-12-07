@@ -14,10 +14,11 @@
  *
  * The record ends before 0xF00: the update loader erases a sector there whose 80 bytes at 0xF00 look like an update
  * record (loader/ldr_record.h), so those bytes stay erased.
- * Needs palette.h, st_read / st_erase / st_prog, m1_crc16 and the hook pal_slot_name (the slot's patch name and length
+ * Needs palette.h, st_read / st_erase / st_prog, crc16.h and the hook pal_slot_name (the slot's patch name and length
  * now, -1 when the slot is empty). Host test: firmware/test/palette_test.c (tools/palette_test.sh). */
 #ifndef PAL_STORE_H
 #define PAL_STORE_H
+#include "crc16.h"
 
 #define PAL_SEC_A 0xE5000u
 #define PAL_SEC_B 0xE6000u
@@ -34,14 +35,6 @@ static uint8_t pal_side = PAL_NONE;              /* the valid sector: 0 A, 1 B, 
 static uint16_t pal_seq;                         /* its seq */
 
 static uint32_t pal_sec(uint32_t side) { return side ? PAL_SEC_B : PAL_SEC_A; }
-static uint32_t pal_crc_step(uint32_t c, uint32_t b)   /* CRC-16/CCITT-FALSE, a byte at a time (as m1_crc16) */
-{
-    uint32_t k;
-    c ^= b << 8;
-    for (k = 0; k < 8u; k++)
-        c = c & 0x8000u ? ((c << 1) ^ 0x1021u) & 0xFFFFu : (c << 1) & 0xFFFFu;
-    return c;
-}
 static uint32_t pal_rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t pal_rd32(const uint8_t *p) { return pal_rd16(p) | pal_rd16(p + 2) << 16; }
 
@@ -57,12 +50,10 @@ static int pal_head(uint32_t side, uint32_t *seq, uint32_t *blen)
     if (n > PAL_END - PAL_HDR)
         return -1;
     for (i = 0; i < n; i += k) {
-        uint32_t j;
         k = n - i < sizeof b ? n - i : sizeof b;
         if (st_read(a + PAL_HDR + i, b, k))
             return -1;
-        for (j = 0; j < k; j++)
-            c = pal_crc_step(c, b[j]);
+        c = crc16_from(c, b, k);
     }
     if (c != pal_rd16(h + 10))
         return -1;
@@ -165,8 +156,7 @@ static uint32_t pal_check(void)
             x.pattern = e[1];
             for (i = 0; i < PAL_NAME; i++)
                 x.name[i] = (char)e[2u + i];
-            for (i = 0, x.hash = 0xFFFFu; i < n; i++)
-                x.hash = (uint16_t)pal_crc_step(x.hash, e[i]);
+            x.hash = (uint16_t)crc16_from(0xFFFFu, e, n);
             x.state = PAL_MISSING;
             if (!pal_slot_name(x.slot, name, &len) && pal_name_eq(name, x.name)) {
                 x.state = PAL_OK;
@@ -196,7 +186,7 @@ static int pal_write(const uint8_t *from, uint32_t put, const uint8_t *e, uint32
         return -1;
     for (i = 0; i < 256u; i++)
         pg[i] = 0xFFu;
-#define PAL_PUT(x) do { pg[w & 255u] = (uint8_t)(x); c = pal_crc_step(c, pg[w & 255u]); if ((++w & 255u) == 0u) { \
+#define PAL_PUT(x) do { pg[w & 255u] = (uint8_t)(x); c = crc16_from(c, &pg[w & 255u], 1u); if ((++w & 255u) == 0u) { \
         if (st_prog(a + w - 256u, pg, 256u)) return -1; for (k = 0; k < 256u; k++) pg[k] = 0xFFu; } } while (0)
     for (i = 0; i < PAL_N; i++) {
         if (i == put) {
