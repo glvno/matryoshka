@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fixed (developer tools): `tools/m1_link.py modtime` read the MIDI clock-in log's bytes as the times of a patch's first 12 modules** (issue #1722). Since firmware 1.22 the clock-in log's DIAG pages 145..147 came before the per-module times' pages 144..176, so the times of modules 0..11 were never the modules' own. The log now answers on pages 140..142 (`m1_link.py midilog` follows), and `tools/m1_link_test.py` fails when two DIAG readers claim one page. Per-module CPU times measured with firmware 1.22..1.37 are wrong for those modules and need measuring again on 1.38.
+- **Fixed: a drawer the FM-1 rebuilt for an FX drawer preset could be a few bytes larger than the editor's copy of the same patch** (issue #1738, [D-1236](docs/ledger/patches-and-presets.md#D-1236)). When the FM-1 added an effect to an FX drawer, it wrote every one of the effect's settings into the patch, also those left at their defaults, where the editor leaves trailing default settings out. Cassia 1 with a Chorus added (Drive, Chorus, Delay, Reverb, Comp) came out 4 B larger on the FM-1. The FM-1 now leaves them out as the editor does, so both count the same size; a test loads every factory drawer preset and every factory chain on every factory instrument both ways and compares the results record for record.
 
 ## 1.37.0 — 2026-12-06
 
