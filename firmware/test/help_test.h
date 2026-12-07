@@ -470,7 +470,7 @@ static void help_region_suite(void)
         fclose(v30);
     }
     fc_scan();
-    check("v1.35's region (v30, layout 5): read, but it has no help", v30 && fc_region && !fc_help());
+    check("v1.35's region (v30, layout 5): refused, this firmware reads layout 7 alone (D-1705), so no help", v30 && !fc_region && !fc_help());
     help_none("v1.35's region");
     host_fr_load();
     fc_scan();
