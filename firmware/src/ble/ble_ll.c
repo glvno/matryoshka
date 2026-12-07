@@ -61,7 +61,7 @@ static struct {
     struct ble_ccm ccm_rx, ccm_tx;
     uint8_t rxbuf[BLE_LL_MAX_OCTETS + 4u];
 #endif
-} bll BLE_MEM;
+} bll BLE_LL_MEM;
 
 /* ------------------------------------------------------------------------------------------ advertising --- */
 

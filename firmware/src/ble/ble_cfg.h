@@ -13,6 +13,9 @@
 #ifndef BLE_MEM
 #define BLE_MEM                          /* Matryoshka (#594): where the stack's and the driver's zeroed state lives (its pool) */
 #endif
+#ifndef BLE_LL_MEM
+#define BLE_LL_MEM BLE_MEM               /* Matryoshka (#594): the link layer's state (ble_ll_init zeroes it, so any RAM) */
+#endif
 
 /* ---- GAP */
 #ifndef BLE_DEVICE_NAME

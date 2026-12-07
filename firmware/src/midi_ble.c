@@ -29,6 +29,7 @@
 #define BLE_MEM ENG_POOL
 #define FM1_BLE_MEM ENG_POOL
 #define FM1_BLE_PLL_MEM ENG_POOL
+#define BLE_LL_MEM ENG_NOINIT          /* (ble_ll_init zeroes it before anything reads it; the pool is 356 B short) */
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
 
@@ -48,7 +49,7 @@ static struct {
     uint32_t in_pushed, in_dropped, in_full, drained, drained_on, out_queued, out_full, out_sent, links, start_us, start_rc;
 } ble_ct ENG_POOL;
 #define BLE_CLK_LOG 32u                 /* the TIMER4 time each BLE clock (F8) came in, at the radio and at the drain */
-static uint32_t ble_clk_rx[BLE_CLK_LOG] ENG_POOL, ble_clk_dr[BLE_CLK_LOG] ENG_POOL;
+static uint32_t ble_clk_rx[BLE_CLK_LOG] ENG_NOINIT, ble_clk_dr[BLE_CLK_LOG] ENG_NOINIT;   /* (read only below the counts) */
 static volatile uint32_t ble_clk_n, ble_clk_dn;
 
 BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop with them held */
