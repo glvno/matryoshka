@@ -2062,7 +2062,7 @@ static void chip_boot(void)
     fm1_delay_ms(20);
     usb_detach();
     fm1_delay_ms(30);
-    bootguard.pending = 0;
+    bg_restart(&bootguard);
     fm1_enter_uboot();
 }
 
@@ -2091,7 +2091,7 @@ static void update_only(const char *why)
     cores_up = 1;
     eng_run = 0;
     booting = 0;
-    bootguard.pending = 0;                      /* this boot did not fail: a watchdog reset from here starts normally */
+    bg_restart(&bootguard);                     /* this boot did not fail: a watchdog reset from here starts normally */
     mir_stop();                                 /* (Big Screen sends nothing here) */
     ble_halt();                                 /* nothing Bluetooth in update mode (D-1383): off until the next boot */
     midi_in_quiet();                            /* nothing drains MIDI in here: it must not hold the SysEx back (#177) */
@@ -2249,10 +2249,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         fm1_wdt_feed();
         diag_alive = fm1_ms;
         usb_retry(fm1_ms);
-        if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
-            bootguard.pending = 0;
-            bootguard.failed = 0;
-        }
+        bg_alive(&bootguard, fm1_ms);                   /* a crash or hang in the first 30 s counts (bootguard.h) */
         panel_status();
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
@@ -2295,19 +2292,9 @@ void fm1_cstart(void)
     src = fm1_boot.rst_src;
     wdt = fm1_boot.wdt_con;
     fm1_wdt_arm(0x0D);
-    if (bootguard.magic != BOOTGUARD_MAGIC) {
-        bootguard.magic = BOOTGUARD_MAGIC;
-        bootguard.failed = 0;
-        bootguard.pending = 0;
-    }
-    if (bootguard.pending)
-        bootguard.failed++;
-    bootguard.pending = 1;
-    if (bootguard.failed >= 2u) {                /* two in a row: update mode (USB + OTA only), not the chip's boot ROM */
-        bootguard.failed = 0;
-        bootguard.pending = 0;
+    if (bg_boot(&bootguard) == BG_UPDATE)       /* two failed boots in a row: update mode (USB + OTA only), not the chip's
+                                                 * boot ROM; one: safe mode (bootguard.failed, fm1_main) */
         update = 1;
-    }
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++)
         *d = 0;

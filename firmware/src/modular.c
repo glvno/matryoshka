@@ -56,8 +56,8 @@ static volatile uint32_t eng_halves;               /* the audio halves rendered 
 #include "fm1_lcd_hw.h"
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 
-struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
-#define BOOTGUARD_MAGIC 0x42475244u
+#include "bootguard.h"
+bootguard_t bootguard __attribute__((section(".noinit")));   /* (sealed against another firmware's .noinit, #1775) */
 
 #include "libc.c"
 #include "div64.c"           /* 64-bit division in 32-bit steps, ahead of libcompiler-rt.a in the link */
