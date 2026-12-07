@@ -46,8 +46,11 @@ def state(link):
         "vco_steps": (v[5] >> 16) & 0xFF, "burst_writes": v[5] >> 24, "lut_words": v[6] & 0xFFFF, "trims": v[6] >> 16,
         "skipped": v[7] & 0xFFFF, "bad_op": (v[7] >> 16) & 0xFF, "last_section": v[7] >> 24,
         "clk_rx": c[0], "clk_drained": c[1], "links": c[4], "start_us": c[5], "rf_ran": c[6] & 0xFF,
-        "start_rc": c[6] >> 8, "rf_delay_us": c[7],
+        "start_rc": c[6] >> 8, "conn_interval_1250us": c[7] & 0xFFFF, "att_mtu": c[7] >> 16,
     }
+    h = words(page(link, 229))
+    out.update(zip(("hw_events", "hw_rx", "hw_rx_repeat", "hw_rx_error", "hw_tx", "hw_acked"), h[:6]))
+    out.update(hw_connects=h[6] & 0xFFFF, hw_late_instant=h[6] >> 16, isr_max_us=h[7] / (c[3] or 24))
     print(json.dumps(out, indent=1))
 
 

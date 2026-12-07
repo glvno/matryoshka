@@ -460,7 +460,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
 #endif
 #if M1_BLE
-    if (page >= 210u && page <= 228u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
+    if (page >= 210u && page <= 229u)           /* #594 spike: Bluetooth MIDI (midi_ble.c ble_diag) */
         return ble_diag(page, out);
 #endif
 #if !M1_BLE

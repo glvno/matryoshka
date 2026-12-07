@@ -315,7 +315,19 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[4] = ble_ct.links;
         v[5] = ble_ct.start_us;
         v[6] = (uint32_t)fm1_ble_rf_stat.ran | (uint32_t)ble_ct.start_rc << 8;
-        v[7] = fm1_ble_rf_stat.delay_us;
+        v[7] = (uint32_t)(ble_up ? ble_ll_interval() : 0u) | (uint32_t)(ble_up ? ble_att_mtu() : 0u) << 16;
+        return ble_put_words(out, v, 8);
+    }
+    if (page == 229u) {                 /* the driver's counters; its longest handler (audio nested in it included), ticks */
+        v[0] = ble_hw_stat.events;
+        v[1] = ble_hw_stat.rx;
+        v[2] = ble_hw_stat.rx_repeat;
+        v[3] = ble_hw_stat.rx_error;
+        v[4] = ble_hw_stat.tx;
+        v[5] = ble_hw_stat.acked;
+        v[6] = ble_hw_stat.connects | ble_hw_stat.late_instant << 16;
+        v[7] = ble_hw_stat.isr_max_ticks;
+        ble_hw_stat.isr_max_ticks = 0;
         return ble_put_words(out, v, 8);
     }
     if (page >= 221u && page <= 228u) {
