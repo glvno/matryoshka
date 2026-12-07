@@ -27,6 +27,7 @@ import { DC_PARAM } from './fx-dc';
 import { removeEffect } from './fx-drawer';
 import { defSettings, drawerScope, effectSettings, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
+import { factoryCompressorName } from './factory-compressor';
 import { drawerRecordFor, olderDrawers, todayDrawer, type OlderDrawer } from './older-drawer';
 import { topOf, type Patch } from './patch';
 import { DEVICE, encodePatch } from './patchbin';
@@ -201,7 +202,7 @@ describe.skipIf(!here)("the owner's FM-1 of 30 Nov: its 1.32-era slots updated, 
       for (const u of r.updated) {
         const c = changed(p, r.patch, u);
         if (c) why.push(`${s.name}: ${c}`);
-        expect(u.added).toEqual(u.release === '1.32' ? ['Compressor'] : []);
+        expect(u.added).toEqual(u.release === '1.32' ? [factoryCompressorName(u.label)] : []);
       }
       expect(olderFxDrawers(r.patch)).toEqual([]);
       expect(() => encodePatch(r.patch)).not.toThrow();

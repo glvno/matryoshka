@@ -12,6 +12,13 @@ import { defStructureAndOrder } from './structure';
 /** its card's name in the drawer: the Library's, as the FM-1 names it from its built-in record (D-1249) */
 export const FACTORY_COMPRESSOR_NAME = 'Compressor';
 
+/** Cassia 1's card name for it: Cassia 1 is the largest factory patch with a drawer, and with "Compressor" a Chorus added
+ *  to its drawer took it past an FM-1 slot (owner 2026-12-06, D-1249) */
+export const CASSIA_COMPRESSOR_NAME = 'Comp';
+
+/** its card's name in factory instrument `name`'s drawer */
+export const factoryCompressorName = (name: string): string => (name === 'Cassia 1' ? CASSIA_COMPRESSOR_NAME : FACTORY_COMPRESSOR_NAME);
+
 /** its settings as made: the depth the crate's sidechain patch measured (−17.5 dB on a held pad). Channel 16, CC 119 and a
  *  0.1 s hold are the Compressor's own defaults for those rows (D-1273) */
 export const FACTORY_COMPRESSOR_PARAMS: Readonly<Record<string, number>> = { thresh: -20, ratio: 8, attack: 0.003, release: 0.25, sidesrc: 1 };

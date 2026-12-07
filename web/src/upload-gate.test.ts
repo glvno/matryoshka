@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assembliesOf } from './assembly';
-import { FACTORY_COMPRESSOR_NAME } from './factory-compressor';
+import { CASSIA_COMPRESSOR_NAME } from './factory-compressor';
 import { removeEffect } from './fx-drawer';
 import { encodePatch } from './patchbin';
 import { FM1_PRESETS } from './presets';
@@ -11,7 +11,7 @@ describe('Live uploads only what changes the FM-1\'s patch', () => {
   // D-1241, D-1682, #1513)
   const patch = () => {
     const p = FM1_PRESETS['Cassia 1']();
-    removeEffect(p, assembliesOf(p).find((a) => a.label === FACTORY_COMPRESSOR_NAME)!.id);
+    removeEffect(p, assembliesOf(p).find((a) => a.label === CASSIA_COMPRESSOR_NAME)!.id);
     for (const a of assembliesOf(p)) a.params = a.params.filter((r) => r.param !== 'dc');
     return p;
   };

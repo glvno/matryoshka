@@ -12,7 +12,7 @@ import { sharedAlgoContours } from './factory-algo-sharing';
 import { sharedArticulationFactory } from './factory-shared-articulation';
 import { fitCanvasFactory } from './factory-canvas-fit';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
-import { factoryCompressorDef, FACTORY_COMPRESSOR_NAME } from './factory-compressor';
+import { factoryCompressorDef, factoryCompressorName } from './factory-compressor';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
@@ -281,7 +281,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
       for (const cable of fxCables) cable.from.port = 'edit';
     }
     p = withFxDrawer(p, [...new Set([...(audit.omit as FxStageKind[]), ...(options?.omit ?? [])])]);
-    if (options?.compressor) withCompressor(p);
+    if (options?.compressor) withCompressor(p, factoryCompressorName(name));
     if (options?.harmonizer === 'removed') removeHarmony(p);
     if (options?.canvasCaptions) p = fitCanvasFactory(p, options.canvasCaptions);
     if (options?.bankName) {
@@ -304,13 +304,13 @@ function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
 }
 
 /** The factory Compressor (D-1241, D-1249, factory-compressor.ts): a melodic instrument's FX drawer gains the Library's
- *  Compressor, last, at SIDE = MIDI and off (its switch's own form, as withKitDrawer). Off, the instrument plays sample
- *  for sample as without it (factory-sidechain.test.ts). */
-function withCompressor(p: Patch): void {
+ *  Compressor, last, at SIDE = MIDI and off (its switch's own form, as withKitDrawer), its card named `label`. Off, the
+ *  instrument plays sample for sample as without it (factory-sidechain.test.ts). */
+function withCompressor(p: Patch, label: string): void {
   const drawers = assembliesOf(p).filter((a) => a.drawer);
   if (drawers.length !== 1) throw new Error(`${p.name}: the factory Compressor needs the instrument's one FX drawer`);
   const e = insertEffect(p, drawers[0], { def: factoryCompressorDef() });
-  e.label = FACTORY_COMPRESSOR_NAME;
+  e.label = label;
   bypassAssembly(p, e, true);
   // (`kept` after `bypass`, as the editor's card check writes them: the factory patch is what the editor opens, #465)
   const kept = e.kept!;
