@@ -32,11 +32,12 @@
  *     mc_unpack.h's coder; before: lz_unpack.h), u16 packed length, u16 length, u16 CRC-16 of the packed bytes, u16 the
  *     slot FACTORY RESET puts it in, u16 revision, u16 spare; layout 6 on: u32 the CRC-32 of what a factory slot keeps of
  *     the patch (fm1_save.h fs_rest_crc, factory-region.ts restCrc), which a load compares instead of decoding (D-1703);
- *   presets: u32 structure each (one column, for the scans), then 16 bytes each: u16 offset of its values (dictionary
- *     indexes, low bits first, 2 spare bytes after), u16 their bytes, u16 the preset whose values it changes (0xFFFF
- *     none: complete), u16 offset of its changed rows (one byte each), u16 offset of its name (NUL ended), u8 values (the
- *     count's low bits), u8 changed rows, u16 CRC-16 of the values' and rows' bytes, u8 the values' count's high bits
- *     (layout 5; spare, 0, before), u8 spare; offsets from the presets' start;
+ *   presets (layouts 1..6): u32 structure each (one column, for the scans), then 16 bytes each: u16 offset of its values
+ *     (dictionary indexes, low bits first, 2 spare bytes after), u16 their bytes, u16 the preset whose values it changes
+ *     (0xFFFF none: complete), u16 offset of its changed rows (one byte each), u16 offset of its name (NUL ended), u8
+ *     values (the count's low bits), u8 changed rows, u16 CRC-16 of the values' and rows' bytes, u8 the values' count's
+ *     high bits (layout 5; spare, 0, before), u8 spare; offsets from the presets' start; layout 7: the presets in
+ *     families, each family's value tables and each preset's choices in them (see fc_fam below);
  *   dictionary: i32 each;
  *   patterns: 24 bytes each: u32 identity, u32 structure, u16 offset of its note words (u32 each), u8 notes, u8 len,
  *     u8 rate, u8 swing, u8 dir, u8 spare, i32 gate, u16 offset of its name, u16 CRC-16 of the note words; offsets from
@@ -62,9 +63,11 @@
  * (1.36, D-1703) is layout 5 whose patches are coded with mc_unpack.h's coder (about a quarter smaller than LZ) and
  * whose patch records carry the CRC-32 a load compares a factory slot by (fc_patch_crc): decoding a patch takes
  * milliseconds. 1.34 and 1.35 read layout 5 alone and refuse a layout 6 region as newer (the tier alone plays, never a
- * patch unpacked wrong), and the editor keeps v1.35.0's v30 image for them. The firmware tier is an image of the same
- * layout. 1.25 reads layouts 1 and 2 and 1.24.x layout 1 alone; the editor keeps an image of each for them
- * (web/public/firmware/factory/, D-1020).
+ * patch unpacked wrong), and the editor keeps v1.35.0's v30 image for them. Layout 7 (1.38, D-1705) is layout 6 whose
+ * presets are kept as families (fc_preset_tab: about 40 % smaller, read without decoding) and whose built-in effects are
+ * coded with mc_unpack.h's coder (fc_effect); 1.36 and 1.37 read up to layout 6 and refuse a layout 7 region as newer, and
+ * the editor keeps v1.37.0's v31 image for them. The firmware tier is an image of the same layout. 1.25 reads layouts 1
+ * and 2 and 1.24.x layout 1 alone; the editor keeps an image of each for them (web/public/firmware/factory/, D-1020).
  * The update loader erases a sector of this region whose last 256 bytes look like an update record
  * (firmware/loader/ldr_record.h); the image's writer keeps every sector clear of that, and FACT_WRITE refuses such a page.
  *
@@ -84,9 +87,11 @@
 #define FC_SECTORS 18u
 #define FC_SIZE (FC_SECTORS * 0x1000u)
 #define FC_MAGIC 0x3143464Du            /* "MFC1" */
-#define FC_LAYOUT 6u
+#define FC_LAYOUT 7u
 #define FC_LAYOUT_MIN 1u                /* the oldest layout this firmware reads */
 #define FC_LAYOUT_MC 6u                 /* the first whose patches are coded with mc_unpack.h's coder (LZ before) */
+#define FC_LAYOUT_TAB 7u                /* the first whose presets are families' value tables and whose built-in effects are
+                                         * coded with mc_unpack.h's coder (fc_preset_tab, fc_effect; D-1705) */
 #define FC_HDR 64u
 #define FC_REC 40u                      /* a patch record, layout 6 on (fc_recsz; 36 before) */
 #define FC_KIND_REGION 0u               /* header byte 57: an image for the region */
@@ -575,8 +580,9 @@ static int fc_effect_at(uint32_t k, uint32_t *structure, uint32_t *len)
     *len = fc_u16(e + 10);
     return 0;
 }
-/* the definition of `structure` into dst (cap bytes; its packed bytes are read into dst's end first): its length, -1 none
- * (or one that does not fit, does not unpack) */
+/* the definition of `structure` into dst (cap bytes; its coded bytes are read into dst's end first and decoded in place,
+ * layout 7: mc_unpack.h, the image's writer checks that for cap DRW_REC_MAX; before: LZ, beside them): its length, -1 none
+ * (or one that does not fit, does not decode) */
 static int32_t fc_effect(uint32_t structure, uint8_t *dst, uint32_t cap)
 {
     uint8_t e[12];
@@ -588,23 +594,106 @@ static int32_t fc_effect(uint32_t structure, uint8_t *dst, uint32_t cap)
             continue;
         z = fc_u16(e + 8);
         n = fc_u16(e + 10);
-        if (z + n > cap || fc_rd(1, fc_u32(e + 4), dst + cap - z, z))
+        if (z > cap || n > cap || fc_rd(1, fc_u32(e + 4), dst + cap - z, z))
             return -1;
-        return lz_unpack(dst + cap - z, z, dst, n) == (int32_t)n ? (int32_t)n : -1;
+        if (fr.layout >= FC_LAYOUT_TAB)
+            return fc_mc(dst + cap - z, z, dst, n) ? -1 : (int32_t)n;
+        return z + n <= cap && lz_unpack(dst + cap - z, z, dst, n) == (int32_t)n ? (int32_t)n : -1;
     }
     return -1;
 }
 
-/* ---- the factory engines' presets (the region's alone) */
+/* ---- the factory engines' presets (the region's alone). Layouts 1..6: a structures' column, then 16 bytes a preset (see
+ * the top). Layout 7 (D-1705, factory-region.ts presetSection): the presets in families, runs of one structure and one
+ * count of values; offsets from the section's start: u16 families, u16 spare; 16 bytes a family (u32 structure, u8
+ * presets, u8 spare, u16 values, u16 offset of its table, u16 offset of its choices, u16 a preset's choice bits, u16
+ * CRC-16 of its table and choices); u16 a preset: its name's offset (presets share a name's bytes); the tables and the
+ * choices; the names. A table gives, row by row, how many values the family's presets give that row (m, fc_gamma) and
+ * those m dictionary indexes (fr.bits each). A preset's choices start at its place in the family times the choice bits:
+ * per row of more than one value, in row order, the value's place in the row's list (the bits m needs). Bits low first */
 
 static uint32_t fc_npresets(void) { fc_ready(); return fc_region ? fr.npreset : 0u; }
 
-/* the first preset from `from` on of the structure, -1 none (the structures are read 64 at a time) */
-static int fc_preset_find(uint32_t structure, uint32_t from)
+typedef struct {                        /* the region's bits, low first, read 32 bytes at a time */
+    uint8_t b[32];
+    uint32_t at, i, acc, have, err;     /* the offset of the next 32 bytes; b's next byte; acc's bits; a read failed */
+} fc_bits_t;
+
+static uint32_t fc_bits(fc_bits_t *r, uint32_t n)  /* the next n bits (n <= 16) */
+{
+    uint32_t v;
+    while (r->have < n) {
+        if (r->i == sizeof r->b) {
+            r->err |= r->at >= FC_SIZE || fc_rd(1, r->at, r->b, FC_SIZE - r->at < sizeof r->b ? FC_SIZE - r->at : sizeof r->b);
+            r->at += sizeof r->b;
+            r->i = 0;
+        }
+        r->acc |= (uint32_t)r->b[r->i++] << r->have;
+        r->have += 8u;
+    }
+    v = r->acc & ((1u << n) - 1u);
+    r->acc >>= n;
+    r->have -= n;
+    return v;
+}
+
+static void fc_bits_from(fc_bits_t *r, uint32_t off, uint32_t skip)   /* from bit `skip` of the region's byte off */
+{
+    r->at = off + (skip >> 3);
+    r->i = sizeof r->b;
+    r->acc = r->have = r->err = 0;
+    (void)fc_bits(r, skip & 7u);
+}
+
+/* a count m >= 1 (factory-region.ts BitWriter.gamma): z zero bits, a one, then m's low z bits; 0 a code past 63 */
+static uint32_t fc_gamma(fc_bits_t *r)
+{
+    uint32_t z = 0;
+    while (!fc_bits(r, 1u))
+        if (++z > 5u)
+            return 0;
+    return 1u << z | fc_bits(r, z);
+}
+
+/* layout 7: the family of preset `from`, or given a structure the first family of it that holds a preset from `from` on:
+ * its 16 bytes into e, its first preset into *first; the preset (from, or the structure's first after it), -1 none. The
+ * families are read 16 at a time */
+static int fc_fam(uint32_t structure, uint32_t from, uint8_t *e, uint32_t *first)
 {
     uint8_t b[256];
+    uint32_t j, i, k, m, nf, at = 0;
+    if (from >= fc_npresets() || fc_rd(1, fr.preset, b, 2u))
+        return -1;
+    for (nf = fc_u16(b), j = 0; j < nf; j += m) {
+        m = nf - j < 16u ? nf - j : 16u;
+        if (fc_rd(1, fr.preset + 4u + 16u * j, b, 16u * m))
+            return -1;
+        for (i = 0; i < m; i++) {
+            const uint8_t *f = b + 16u * i;
+            if (at + f[4] > from && (!structure || fc_u32(f) == structure)) {
+                for (k = 0; k < 16u; k++)
+                    e[k] = f[k];
+                *first = at;
+                return (int)(from > at ? from : at);
+            }
+            at += f[4];
+        }
+    }
+    return -1;
+}
+
+/* the first preset from `from` on of the structure, -1 none (layouts 1..6: the structures are read 64 at a time) */
+static int fc_preset_find(uint32_t structure, uint32_t from)
+{
     uint32_t k, i, n;
+    if (from >= fc_npresets())
+        return -1;
+    if (fr.layout >= FC_LAYOUT_TAB) {
+        uint8_t e[16];
+        return structure ? fc_fam(structure, from, e, &k) : -1;
+    }
     for (k = from; k < fc_npresets(); k += n) {
+        uint8_t b[256];
         n = fr.npreset - k < 64u ? fr.npreset - k : 64u;
         if (fc_rd(1, fr.preset + 4u * k, b, 4u * n))
             return -1;
@@ -615,7 +704,7 @@ static int fc_preset_find(uint32_t structure, uint32_t from)
     return -1;
 }
 
-static int fc_preset_entry(uint32_t k, uint8_t *e)
+static int fc_preset_entry(uint32_t k, uint8_t *e)     /* (layouts 1..6) */
 {
     return k < fc_npresets() ? fc_rd(1, fr.preset + 4u * fr.npreset + 16u * k, e, 16u) : -1;
 }
@@ -623,8 +712,13 @@ static int fc_preset_entry(uint32_t k, uint8_t *e)
 /* preset k's structure (0 none) */
 static uint32_t fc_preset_structure(uint32_t k)
 {
-    uint8_t b[4];
-    return k < fc_npresets() && !fc_rd(1, fr.preset + 4u * k, b, 4u) ? fc_u32(b) : 0u;
+    uint8_t b[16];
+    uint32_t first;
+    if (k >= fc_npresets())
+        return 0;
+    if (fr.layout >= FC_LAYOUT_TAB)
+        return fc_fam(0, k, b, &first) < 0 ? 0u : fc_u32(b);
+    return !fc_rd(1, fr.preset + 4u * k, b, 4u) ? fc_u32(b) : 0u;
 }
 
 /* the values' count of the preset entry e (layout 5: its high bits in byte 14) */
@@ -633,19 +727,69 @@ static uint32_t fc_preset_n(const uint8_t *e) { return e[10] | (fr.layout >= 5u 
 /* preset k's name (FC_PNAME + 1 bytes, NUL ended) and its values' count: the count, -1 none */
 static int fc_preset_name(uint32_t k, char *name)
 {
-    uint8_t e[16];
-    uint32_t i;
-    if (fc_preset_entry(k, e) || fc_rd(1, fr.preset + fc_u16(e + 8), name, FC_PNAME))
+    uint8_t e[16], b[2];
+    uint32_t i, n, off;
+    if (k >= fc_npresets())
+        return -1;
+    if (fr.layout >= FC_LAYOUT_TAB) {                   /* (its family's count; its name's offset after the families) */
+        if (fc_fam(0, k, e, &i) < 0 || fc_rd(1, fr.preset, b, 2u) || fc_rd(1, fr.preset + 4u + 16u * fc_u16(b) + 2u * k, b, 2u))
+            return -1;
+        n = fc_u16(e + 6);
+        off = fc_u16(b);
+    } else {
+        if (fc_preset_entry(k, e))
+            return -1;
+        n = fc_preset_n(e);
+        off = fc_u16(e + 8);
+    }
+    if (fc_rd(1, fr.preset + off, name, FC_PNAME))
         return -1;
     for (i = 0; i < FC_PNAME && name[i]; i++)
         ;
     for (; i <= FC_PNAME; i++)
         name[i] = 0;
-    return (int)fc_preset_n(e);
+    return (int)n;
+}
+
+/* layout 7: preset k's dictionary indexes into out (cap values): their count, -1 unreadable (its family's CRC-16, a count
+ * or a choice out of range). Its family's table is read row by row with the preset's choices beside it */
+static int32_t fc_preset_tab(uint32_t k, int32_t *out, uint32_t cap)
+{
+    uint8_t e[16], b[64];
+    fc_bits_t t, c;
+    uint32_t first, n, r, m, x, i, v, w, at, end, crc = 0xFFFFu;
+    if (fc_fam(0, k, e, &first) < 0 || (n = fc_u16(e + 6)) > cap || n > FC_VALUES)
+        return -1;
+    w = fc_u16(e + 12);
+    at = fr.preset + fc_u16(e + 8);                     /* the table and the choices: their CRC-16 */
+    end = fr.preset + fc_u16(e + 10) + (e[4] * w + 7u) / 8u;
+    for (; at < end; at += m) {
+        m = end - at < sizeof b ? end - at : sizeof b;
+        if (fc_rd(1, at, b, m))
+            return -1;
+        crc = fc_crc16(crc, b, m);
+    }
+    if (crc != fc_u16(e + 14))
+        return -1;
+    fc_bits_from(&t, fr.preset + fc_u16(e + 8), 0);
+    fc_bits_from(&c, fr.preset + fc_u16(e + 10), (k - first) * w);
+    for (r = 0; r < n; r++) {
+        if (!(m = fc_gamma(&t)))
+            return -1;
+        for (x = 0; 1u << x < m; x++)                   /* (the bits its choice takes) */
+            ;
+        if ((x = fc_bits(&c, x)) >= m)
+            return -1;
+        for (i = 0; i < m; i++)
+            if (v = fc_bits(&t, fr.bits), i == x)
+                out[r] = (int32_t)v;
+    }
+    return t.err || c.err ? -1 : (int32_t)n;
 }
 
 /* the n dictionary indexes packed at off of the presets (len bytes; fr.bits each, low bits first) into out: out[i], or
- * out[rows[i]] given rows; and the CRC-16 of the len bytes from *crc given crc: 0 ok. Read 64 bytes at a time */
+ * out[rows[i]] given rows; and the CRC-16 of the len bytes from *crc given crc: 0 ok. Read 64 bytes at a time (layouts
+ * 1..6) */
 static int fc_unpack(uint32_t off, uint32_t len, uint32_t n, const uint8_t *rows, int32_t *out, uint32_t *crc)
 {
     uint8_t b[64];
@@ -665,27 +809,37 @@ static int fc_unpack(uint32_t off, uint32_t len, uint32_t n, const uint8_t *rows
     return i < n ? -1 : 0;
 }
 
-/* preset k's Q16 values into scratch (cap values): scratch, 0 unreadable. A preset that changes another's values reads
- * that one first, then its changed rows; the dictionary is read 64 values at a time */
+/* preset k's Q16 values into scratch (cap values): scratch, 0 unreadable. Its dictionary indexes first (layout 7: from
+ * its family, fc_preset_tab; before: a preset that changes another's values reads that one first, then its changed
+ * rows), then the dictionary, 64 values at a time */
 static const int32_t *fc_preset_values(uint32_t k, int32_t *scratch, uint32_t cap)
 {
     uint8_t e[16], r[256];
     uint32_t n, c, i, w, crc = 0xFFFFu, done[(FC_VALUES + 31u) / 32u];
-    if (fc_preset_entry(k, e) || (n = fc_preset_n(e)) > cap || n > FC_VALUES || (c = e[11]) > n ||
-        (c && fc_rd(1, fr.preset + fc_u16(e + 6), r, c)))
+    int32_t t;
+    if (k >= fc_npresets())
         return 0;
-    for (i = 0; i < c; i++)
-        if (r[i] >= n)
+    if (fr.layout >= FC_LAYOUT_TAB) {
+        if ((t = fc_preset_tab(k, scratch, cap)) < 0)
             return 0;
-    if (fc_u16(e + 4) != 0xFFFFu) {                     /* the base's values, then the changed rows */
-        uint8_t be[16];
-        if (fc_preset_entry(fc_u16(e + 4), be) || fc_preset_n(be) != n ||
-            fc_unpack(fc_u16(be), fc_u16(be + 2), n, 0, scratch, 0) || fc_unpack(fc_u16(e), fc_u16(e + 2), c, r, scratch, &crc))
+        n = (uint32_t)t;
+    } else {
+        if (fc_preset_entry(k, e) || (n = fc_preset_n(e)) > cap || n > FC_VALUES || (c = e[11]) > n ||
+            (c && fc_rd(1, fr.preset + fc_u16(e + 6), r, c)))
             return 0;
-    } else if (fc_unpack(fc_u16(e), fc_u16(e + 2), n, 0, scratch, &crc))
-        return 0;
-    if (fc_crc16(crc, r, c) != fc_u16(e + 12))         /* (over the values, then the rows) */
-        return 0;
+        for (i = 0; i < c; i++)
+            if (r[i] >= n)
+                return 0;
+        if (fc_u16(e + 4) != 0xFFFFu) {                 /* the base's values, then the changed rows */
+            uint8_t be[16];
+            if (fc_preset_entry(fc_u16(e + 4), be) || fc_preset_n(be) != n ||
+                fc_unpack(fc_u16(be), fc_u16(be + 2), n, 0, scratch, 0) || fc_unpack(fc_u16(e), fc_u16(e + 2), c, r, scratch, &crc))
+                return 0;
+        } else if (fc_unpack(fc_u16(e), fc_u16(e + 2), n, 0, scratch, &crc))
+            return 0;
+        if (fc_crc16(crc, r, c) != fc_u16(e + 12))     /* (over the values, then the rows) */
+            return 0;
+    }
     for (i = 0; i < n; i++)
         if ((uint32_t)scratch[i] >= fr.ndict)
             return 0;

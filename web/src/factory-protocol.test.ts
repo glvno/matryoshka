@@ -2,13 +2,18 @@
 // The factory region's link frames (#915, D-490), the shipped region image (web/public/firmware/matryoshka-factory.bin) and
 // the firmware tier (firmware/src/factory_tier.h FC_TIER): together every factory patch once, the tier exactly
 // web/src/factory-tiers.ts FIRMWARE_TIER, every factory preset and drum pattern in the region.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FACT, FACT_SIZE, factCommitFrame, factReadFrame, factWriteFrame, parse, parseFactoryInfo, frame } from './protocol';
 import { pickSet, type FactorySet } from './factory-content';
-import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readOthers, readPatches, REGION_SIZE, restCrc, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
-import { lzUnpack, presetsHPatches } from '../scripts/factory-lz';
+import { buildRegion, contentVersion, copyFingerprint, crc32, EFFECT_CAP, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readOthers, readPatches, readPresets, REGION_SIZE, restCrc, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
+import { presetsHPatches } from '../scripts/factory-lz';
+import { mcCheckInPlace, mcUnpack } from '../scripts/factory-coder';
+import { toQ16 } from './patchbin';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
 import { factoryPresets, factoryRackPresets } from './factory-presets';
@@ -19,6 +24,7 @@ const tierH = readFileSync(new URL('../../firmware/src/factory_tier.h', import.m
 const tierBody = tierH.slice(tierH.indexOf('FC_TIER['));
 const tier = Uint8Array.from(tierBody.slice(tierBody.indexOf('{') + 1, tierBody.indexOf('}')).split(',').map(Number));
 const up = (s: string): string => s.toUpperCase();
+const V31_SHA256 = '564cd7a7eff75a86c39c2e4bb96750b62d99b5cbaebd9ca2ccbc4f9afac44bac';   // (v1.37.0's matryoshka-factory.bin)
 
 describe('factory region link frames (#915)', () => {
   it('FACT_WRITE carries the sector, the offset and the page', () => {
@@ -53,7 +59,7 @@ describe('the factory region image and the firmware tier', () => {
   it('the region image fits the region, its header and CRC-32 check, no sector looks like an update record', () => {
     const h = readHeader(image)!;
     expect(h.layout).toBe(LAYOUT);
-    expect(LAYOUT).toBe(6);   // (layout 5 whose patches are coded with factory-coder.ts, D-1703; 5: presets keep their count's high bits in entry byte 14, up to 351 values, D-1682; 4: no demo sets, #1202 G8; 3: kit cards that hold DRUMS, #1202 K2)
+    expect(LAYOUT).toBe(7);   // (layout 6 whose presets are families' value tables and whose built-in effects are coded with factory-coder.ts, D-1705; 6: patches coded with factory-coder.ts, D-1703; 5: presets keep their count's high bits in entry byte 14, up to 351 values, D-1682; 4: no demo sets, #1202 G8; 3: kit cards that hold DRUMS, #1202 K2)
     expect(h.kind).toBe(KIND_REGION);
     expect(image.length).toBeLessThanOrEqual(REGION_SIZE);
     expect(h.len + 64).toBe(image.length);
@@ -66,11 +72,16 @@ describe('the factory region image and the firmware tier', () => {
     expect(crc32(tier.subarray(64))).toBe(t.crc);
     expect([t.layout, t.set, t.version]).toEqual([r.layout, r.set, r.version]);
   });
-  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, 1.33 (layout 4, format 73) the frozen v28 image, 1.34–1.35 (layout 5) the frozen v30 image, today\'s firmware (layout 6) today\'s (D-1020, D-1246, D-1682, D-1703, #1202 K2, G8)', () => {
+  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, 1.33 (layout 4, format 73) the frozen v28 image, 1.34–1.35 (layout 5) the frozen v30 image, 1.36–1.37 (layout 6) the frozen v31 image, today\'s firmware (layout 7) today\'s (D-1020, D-1246, D-1682, D-1703, D-1705, #1202 K2, G8)', () => {
     const sets = (JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] }).sets;
     const offered = (reads: number, plays = 73): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
-    expect(offered(6)?.file).toBe('matryoshka-factory.bin');
+    expect(offered(7)?.file).toBe('matryoshka-factory.bin');
+    // today's presets and built-in effects are coded for layout 7 (D-1705): 1.36.x and 1.37.x (layout 6) keep v31 4a1ac0,
+    // v1.37.0's image byte for byte (D-1020)
+    expect(offered(6)?.file).toBe('factory/matryoshka-factory-v31-4a1ac0.bin');
+    const v31 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v31-4a1ac0.bin', import.meta.url));
+    expect(createHash('sha256').update(v31).digest('hex')).toBe(V31_SHA256);
     // today's patches are coded for layout 6 (D-1703): 1.34.x and 1.35.0 (layout 5) keep v30 c8ed42, v1.35.0's image byte
     // for byte (D-1020)
     expect(offered(5)?.file).toBe('factory/matryoshka-factory-v30-c8ed42.bin');
@@ -143,15 +154,16 @@ describe('the factory region image and the firmware tier', () => {
       expect(copies.filter((c) => names[c.patch] === name).length, name).toBe(want.size);
     }
   });
-  it('every kept image for older firmware has its effects (migrations) section right after its copies, so a gap there is only ever the others (factory.c fc_others)', () => {
+  it('every kept image for older firmware has its effects (migrations) section right after its copies, or from 1.37 (v31) right after its others, so a gap there is only ever the others (factory.c fc_others)', () => {
     const kept = new URL('../public/firmware/factory/', import.meta.url);
     for (const f of readdirSync(kept).filter((x) => x.endsWith('.bin'))) {
-      const img = new Uint8Array(readFileSync(new URL(f, kept))), h = new DataView(img.buffer, img.byteOffset);
-      expect(h.getUint32(52, true), f).toBe(h.getUint32(48, true) + 12 * (h.getUint16(26, true) + h.getUint16(58, true)));
-      expect(readOthers(img), f).toEqual([]);
+      const img = new Uint8Array(readFileSync(new URL(f, kept))), h = new DataView(img.buffer, img.byteOffset), others = readOthers(img);
+      const copiesEnd = h.getUint32(48, true) + 12 * (h.getUint16(26, true) + h.getUint16(58, true));
+      expect(h.getUint32(52, true), f).toBe(others.length ? copiesEnd + 2 + 20 * others.length : copiesEnd);
+      expect(others.length > 0, f).toBe(f.startsWith('matryoshka-factory-v31-'));
     }
   });
-  it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29); the region\'s bytes 30..31 count its built-in effects (layout 5, D-1687)', () => {
+  it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29); the region\'s bytes 30..31 count its built-in effects (layout 5, D-1687), each coded with factory-coder.ts and decoded in place in the drawer\'s record buffer (layout 7, D-1705)', () => {
     const t = readHeader(tier)!, r = readHeader(image)!;
     expect(r.presets).toBe(factoryPresets().length + factoryRackPresets().length);
     expect(r.patterns).toBe(patterns.length);
@@ -159,11 +171,84 @@ describe('the factory region image and the firmware tier', () => {
     expect(new DataView(tier.buffer).getUint16(30, true)).toBe(0);
     const h = new DataView(image.buffer, image.byteOffset), n = h.getUint16(30, true), at = h.getUint32(52, true);
     expect(n).toBeGreaterThan(0);
-    for (let k = 0; k < n; k++) {   // (12 bytes each: structure, offset, packed length, length; an EFD1 record of it)
-      const e = at + 12 * k, off = h.getUint32(e + 4, true), rec = lzUnpack(image.subarray(off, off + h.getUint16(e + 8, true)), h.getUint16(e + 10, true));
+    for (let k = 0; k < n; k++) {   // (12 bytes each: structure, offset, coded length, length; an EFD1 record of it)
+      const e = at + 12 * k, off = h.getUint32(e + 4, true), z = image.subarray(off, off + h.getUint16(e + 8, true)), rec = mcUnpack(z, h.getUint16(e + 10, true));
       const rv = new DataView(rec.buffer, rec.byteOffset);
       expect([rec.length, rv.getUint32(0, true), rv.getUint32(4, true)]).toEqual([h.getUint16(e + 10, true), 0x31444645, h.getUint32(e, true)]);
+      mcCheckInPlace(z, rec, EFFECT_CAP);
     }
+    const c = readFileSync(new URL('../../firmware/src/drawer.c', import.meta.url), 'utf8') + readFileSync(new URL('../../firmware/src/patstore.c', import.meta.url), 'utf8');
+    expect(/#define DRW_REC_MAX PT_MAX\b/.test(c) ? Number(/#define PT_MAX (\d+)u/.exec(c)?.[1]) : 0).toBe(EFFECT_CAP);
+  });
+  it('the region\'s presets (layout 7, D-1705: families\' value tables, names kept once) read back as the factory presets, each one\'s structure, name and values', () => {
+    const want = [...factoryPresets(), ...factoryRackPresets()].map((p) => ({ structure: p.structure, name: up(p.name).replace(/[^ -~]/g, '').replace(/"/g, '').slice(0, 16), values: p.values.map(toQ16) }));
+    expect(readPresets(image)).toEqual(want);
+  });
+  it('a family\'s row takes up to 32 values, a structure may have families of two lengths, a name may end another: written and read back', () => {
+    const presets = [
+      ...Array.from({ length: STRUCT_PRESETS }, (_, i) => ({ structure: '0000abcd', name: i % 2 ? `SUB BASS ${i}` : `BASS ${i + 1}`, values: [i, 7, i % 3, (-i * 65536) | 0, 0x7fffffff] })),
+      { structure: '0000abce', name: 'LONGER', values: [1, 2] }, { structure: '0000abce', name: 'ER', values: [1, 2, 3] },
+      { structure: '12345678', name: 'X', values: Array.from({ length: 351 }, (_, i) => i * 1000 - 5000) }];
+    const img = buildRegion({ kind: KIND_REGION, set: 1, version: 1, patches: [], presets, patterns: [], released: [], copies: [] });
+    expect(readPresets(img)).toEqual(presets);
+    // the firmware's reader (factory.c fc_preset_*, layout 7) on the same image, under the address and undefined-behaviour
+    // sanitizers: each preset's structure, name and values, and fc_preset_find's walk of each structure
+    const source = `
+#include <stdio.h>
+#include <string.h>
+#include "../src/engine.h"
+#define LDR_REC_LO 0x93000u
+#define LDR_REC_HI 0xFC000u
+#define LDR_DATA_LO 0x97000u
+#define LDR_DATA_HI 0xE0000u
+static uint8_t whole[0x1000];
+static int ldr_fread(uint32_t off, void *p, uint32_t n) { memcpy(p, whole + (off & 0xFFFu), n); return 0; }
+static int ldr_erase(uint32_t off) { memset(whole + (off & 0xFFFu), 0xFF, 0x1000u); return 0; }
+#define HOST_FR_STANDALONE
+#include "factory_host.h"
+#include "../src/factory.c"
+static const uint8_t IMG[${img.length}] = {${Array.from(img).join(',')}};
+int main(void)
+{
+    static int32_t v[FC_VALUES];
+    static const uint32_t S[] = {0x0000abcdu, 0x0000abceu, 0x12345678u, 0x00000000u, 0x0badf00du};
+    char name[FC_PNAME + 1u];
+    uint32_t k, i;
+    int n, f;
+    host_fr_blank();
+    memcpy(host_fr_flash, IMG, sizeof IMG);
+    fc_scan();
+    if (fc_state != FC_OK) { printf("state %d\\n", fc_state); return 1; }
+    for (k = 0; k < fc_npresets(); k++) {
+        if ((n = fc_preset_name(k, name)) < 0 || !fc_preset_values(k, v, FC_VALUES)) { printf("unreadable %u\\n", (unsigned)k); return 1; }
+        printf("%08x|%s|", (unsigned)fc_preset_structure(k), name);
+        for (i = 0; i < (uint32_t)n; i++) printf("%s%d", i ? "," : "", (int)v[i]);
+        printf("\\n");
+    }
+    for (k = 0; k < sizeof S / sizeof *S; k++) {
+        printf("find %08x:", (unsigned)S[k]);
+        for (f = fc_preset_find(S[k], 0); f >= 0; f = fc_preset_find(S[k], (uint32_t)f + 1u)) printf(" %d", f);
+        printf("\\n");
+    }
+    printf("short %d\\n", fc_preset_values(${presets.length - 1}, v, 350u) == 0);
+    return 0;
+}
+`;
+    const dir = mkdtempSync(join(tmpdir(), 'fm1-fc7-'));
+    let lines: string[];
+    try {
+      const binary = join(dir, 'fc7-test');
+      execFileSync(process.env.CC ?? 'cc', ['-std=c99', '-Wall', '-Wextra', '-Wno-unused-function', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+        '-I', new URL('../../firmware/test', import.meta.url).pathname, '-x', 'c', '-', '-o', binary], { input: source, stdio: ['pipe', 'pipe', 'pipe'] });
+      lines = execFileSync(binary, { encoding: 'utf8', maxBuffer: 16 << 20 }).trim().split('\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const at = (s: string): number[] => presets.flatMap((p, i) => (p.structure === s ? [i] : []));
+    expect(lines).toEqual([
+      ...presets.map((p) => `${p.structure}|${p.name}|${p.values.join(',')}`),
+      ...['0000abcd', '0000abce', '12345678', '00000000', '0badf00d'].map((s) => `find ${s}:${at(s).map((i) => ` ${i}`).join('')}`),
+      'short 1']);
   });
   it('refuses content over the region, and a patch the FM-1 could not decode in place', () => {
     let x = 0x2545f491;

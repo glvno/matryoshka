@@ -1,14 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* Mixed versions: an FM-1 still on a released firmware (1.34.x, 1.35.0) with today's factory region. Today's region is
- * layout 6 (D-1703: its patches coded with mc_unpack.h's coder), which those firmwares do not read: the released reader
- * must refuse it as newer and play its own firmware tier alone, never unpack a patch wrong. The editor offers that
- * firmware the layout 5 image it keeps for it (v1.35.0's v30, D-1020): the released reader takes it, its set, patches,
- * presets, patterns and released sets as v1.35.0's presets.h has them.
+/* Mixed versions: an FM-1 still on a released firmware (1.34.x to 1.37.x) with today's factory region. Today's region is
+ * layout 7 (D-1705: its presets as families' value tables, its built-in effects coded with mc_unpack.h's coder), which
+ * those firmwares do not read: the released reader must refuse it as newer and play its own firmware tier alone, never
+ * read a patch or a preset wrong. The editor offers that firmware the image it keeps for it (D-1020: v1.35.0's layout 5
+ * v30 for 1.34 and 1.35, v1.37.0's layout 6 v31 for 1.36 and 1.37): the released reader takes it, its set, patches,
+ * presets, patterns and released sets as that release's presets.h has them.
  *
  * tools/factory_downgrade_test.sh builds this inside a copy of the release's firmware/ tree (build/fw-old) with today's
- * factory_region.h and v1.35.0's presets.h (as src/presets_kept.h) put in, so every include below is the release's; it
- * runs from the repository's root, where the kept image is read. */
+ * factory_region.h and the kept image's release's presets.h (KEPT_FROM, as src/presets_kept.h) put in, so every include
+ * below is the release's; it runs from the repository's root, where the kept image (KEPT) is read. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,13 @@ static int ldr_erase(uint32_t off) { memset(whole + (off & 0xFFFu), 0xFF, 0x1000
 #include "../src/factory.c"
 #include "../src/presets_kept.h"
 
-#define KEPT_V30 "web/public/firmware/factory/matryoshka-factory-v30-c8ed42.bin"
+#ifndef KEPT                                     /* (the script names the image kept for this firmware and its release) */
+#define KEPT "web/public/firmware/factory/matryoshka-factory-v30-c8ed42.bin"
+#define KEPT_FROM "v1.35.0"
+#endif
+#ifndef OLDER_TIER                               /* 1: the release's tier is older than the kept image's release's (1.36's) */
+#define OLDER_TIER 0
+#endif
 
 static int fails;
 static void check(const char *what, int ok)
@@ -78,42 +85,49 @@ int main(void)
           m1_fact_commit(FACTORY_REGION_IMG) == S_LOAD);
     fc_writing = 0;
 
-    /* the layout 5 image kept for it */
+    /* the image kept for it */
     host_fr_blank();
-    n = (f = fopen(KEPT_V30, "rb")) != 0 ? (uint32_t)fread(host_fr_flash, 1, HOST_FR_SIZE, f) : 0u;
+    n = (f = fopen(KEPT, "rb")) != 0 ? (uint32_t)fread(host_fr_flash, 1, HOST_FR_SIZE, f) : 0u;
     if (f)
         fclose(f);
     fc_scan();
-    check("the kept layout 5 image (" KEPT_V30 "): valid, its layout and format read", n > FC_HDR && fc_state == FC_OK && fc_region);
-    check("  its set is v1.35.0's", fc_set() == FACTORY_SET_ID);
+    check("the kept image (" KEPT "): valid, its layout and format read", n > FC_HDR && fc_state == FC_OK && fc_region);
+    check("  its set is " KEPT_FROM "'s", fc_set() == FACTORY_SET_ID);
     for (bad = 0, i = 0; i < fc_npatches(); i++) {
+        uint32_t len;
         name[M1_NAME] = 0;
-        if (fc_patch_info(i, name, 0, &slot) || (b[i] = bank_index(name)) < 0 || slot != (uint32_t)b[i] || (seen >> b[i] & 1u)
-            || fc_patch(i, buf, sizeof buf) != PRESET_LIST[b[i]].len
+        if (fc_patch_info(i, name, &len, &slot) || (b[i] = bank_index(name)) < 0 || slot != (uint32_t)b[i] || (seen >> b[i] & 1u)
+            || fc_patch(i, buf, sizeof buf) != (int32_t)len)
+            bad++;
+        else if (OLDER_TIER && !fc_patch_region(i))     /* (the release's own tier patch: its own bytes, decoded whole) */
+            seen |= (uint64_t)1 << b[i];
+        else if (len != PRESET_LIST[b[i]].len
             || lz_unpack(PRESET_LIST[b[i]].lz, PRESET_LIST[b[i]].lz_len, ref, sizeof ref) != PRESET_LIST[b[i]].len
             || memcmp(buf, ref, PRESET_LIST[b[i]].len))
             bad++;
         else
             seen |= (uint64_t)1 << b[i];
     }
-    check("  every factory patch once, in its own slot, unpacked to v1.35.0's bytes", !bad && fc_npatches() == N_PRESETS);
+    check(OLDER_TIER ? "  every factory patch once, in its own slot, decoded whole; the kept image's to " KEPT_FROM "'s bytes, the "
+                       "release's own tier as it has it"
+                     : "  every factory patch once, in its own slot, unpacked to " KEPT_FROM "'s bytes", !bad && fc_npatches() == N_PRESETS);
     for (bad = 0, k = 0; k < N_RELEASED_SETS; k++) {
         uint64_t has = 0, any, wanted = 0;
         for (i = 0; i < fc_npatches(); i++)
             wanted |= (uint64_t)(RELEASED_SETS[k].has >> b[i] & 1u) << i;
         bad += !fc_released(RELEASED_SETS[k].set, &has, &any) || has != wanted;
     }
-    check("  the released sets v1.35.0's", !bad);
+    check("  the released sets " KEPT_FROM "'s", !bad);
     for (bad = 0, k = 0; k < N_FPRESETS && k < fc_npresets(); k++)
         bad += fc_preset_structure(k) != FPRESET_LIST[k].structure || fc_preset_name(k, pn) != FPRESET_LIST[k].n
             || strncmp(pn, FPRESET_LIST[k].name, FC_PNAME) || !fc_preset_values(k, v, FC_VALUES)
             || !fp_values(k, want, FP_MAX_VALUES) || memcmp(v, want, 4u * FPRESET_LIST[k].n);
-    check("  every factory preset: its structure, name and values v1.35.0's", !bad && fc_npresets() == N_FPRESETS);
+    check("  every factory preset: its structure, name and values " KEPT_FROM "'s", !bad && fc_npresets() == N_FPRESETS);
     for (bad = 0, i = 0; i < N_PRESET_PATTERNS && i < fc_npatterns(); i++)
         bad += fc_pattern(i, &p) || p.identity != PRESET_PATTERNS[i].identity || p.structure != PRESET_PATTERNS[i].structure
             || strcmp(p.name, PRESET_PATTERNS[i].name) || p.n != PRESET_PATTERNS[i].n || p.len != PRESET_PATTERNS[i].len
             || memcmp(p.notes, PRESET_PATTERNS[i].notes, 4u * p.n);
-    check("  every factory pattern v1.35.0's", !bad && fc_npatterns() == N_PRESET_PATTERNS);
+    check("  every factory pattern " KEPT_FROM "'s", !bad && fc_npatterns() == N_PRESET_PATTERNS);
     printf(fails ? "factory region downgrade: %d FAILED\n" : "factory region downgrade: all passed\n", fails);
     return fails ? 1 : 0;
 }
