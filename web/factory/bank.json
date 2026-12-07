@@ -75159,7 +75159,7 @@
       {
        "module": 40,
        "param": "view",
-       "label": "dco env 2"
+       "label": "dco env2"
       },
       {
        "module": 40,
@@ -75254,7 +75254,7 @@
       {
        "module": 41,
        "param": "gain",
-       "label": "depth 2"
+       "label": "depth2"
       },
       {
        "module": 24,
@@ -75284,42 +75284,42 @@
       {
        "module": 45,
        "param": "gain",
-       "label": "dcw kf 2"
+       "label": "dcw kf2"
       },
       {
        "module": 46,
        "param": "gain",
-       "label": "dca kf 2"
+       "label": "dca kf2"
       },
       {
        "module": 47,
        "param": "gain",
-       "label": "vel dcw 2"
+       "label": "vel dcw2"
       },
       {
        "module": 49,
        "param": "gain",
-       "label": "vel dca 2"
+       "label": "vel dca2"
       },
       {
        "module": 44,
        "param": "gain",
-       "label": "vel dco 2"
+       "label": "vel dco2"
       },
       {
        "module": 51,
        "param": "gain",
-       "label": "level 1"
+       "label": "level1"
       },
       {
        "module": 52,
        "param": "gain",
-       "label": "level 2"
+       "label": "level2"
       },
       {
        "module": 27,
        "param": "view",
-       "label": "dcw 1"
+       "label": "dcw1"
       },
       {
        "module": 27,
@@ -75414,7 +75414,7 @@
       {
        "module": 28,
        "param": "view",
-       "label": "dca 1"
+       "label": "dca1"
       },
       {
        "module": 28,
@@ -75524,7 +75524,7 @@
       {
        "module": 29,
        "param": "view",
-       "label": "dcw 2"
+       "label": "dcw2"
       },
       {
        "module": 29,
@@ -75619,7 +75619,7 @@
       {
        "module": 30,
        "param": "view",
-       "label": "dca 2"
+       "label": "dca2"
       },
       {
        "module": 30,
@@ -75989,8 +75989,8 @@
       {
        "module": 40,
        "param": "view",
-       "label": "dco env 2",
-       "head": "dco env 2"
+       "label": "dco env2",
+       "head": "dco env2"
       },
       {
        "module": 40,
@@ -76085,7 +76085,7 @@
       {
        "module": 41,
        "param": "gain",
-       "label": "depth 2"
+       "label": "depth2"
       },
       {
        "module": 24,
@@ -76116,37 +76116,37 @@
       {
        "module": 45,
        "param": "gain",
-       "label": "dcw kf 2"
+       "label": "dcw kf2"
       },
       {
        "module": 46,
        "param": "gain",
-       "label": "dca kf 2"
+       "label": "dca kf2"
       },
       {
        "module": 47,
        "param": "gain",
-       "label": "vel dcw 2"
+       "label": "vel dcw2"
       },
       {
        "module": 49,
        "param": "gain",
-       "label": "vel dca 2"
+       "label": "vel dca2"
       },
       {
        "module": 44,
        "param": "gain",
-       "label": "vel dco 2"
+       "label": "vel dco2"
       },
       {
        "module": 51,
        "param": "gain",
-       "label": "level 1"
+       "label": "level1"
       },
       {
        "module": 52,
        "param": "gain",
-       "label": "level 2"
+       "label": "level2"
       },
       {
        "module": 8,
@@ -76183,7 +76183,7 @@
       {
        "module": 12,
        "param": "pos",
-       "label": "wave 2",
+       "label": "wave2",
        "names": [
         "off",
         "saw",
@@ -76203,9 +76203,9 @@
       {
        "module": 27,
        "param": "view",
-       "label": "dcw 1",
+       "label": "dcw1",
        "col": true,
-       "head": "dcw 1"
+       "head": "dcw1"
       },
       {
        "module": 27,
@@ -76300,9 +76300,9 @@
       {
        "module": 28,
        "param": "view",
-       "label": "dca 1",
+       "label": "dca1",
        "col": true,
-       "head": "dca 1"
+       "head": "dca1"
       },
       {
        "module": 28,
@@ -76414,7 +76414,7 @@
       {
        "module": 15,
        "param": "pos",
-       "label": "wave 2",
+       "label": "wave2",
        "names": [
         "off",
         "saw",
@@ -76449,9 +76449,9 @@
       {
        "module": 29,
        "param": "view",
-       "label": "dcw 2",
+       "label": "dcw2",
        "col": true,
-       "head": "dcw 2"
+       "head": "dcw2"
       },
       {
        "module": 29,
@@ -76546,9 +76546,9 @@
       {
        "module": 30,
        "param": "view",
-       "label": "dca 2",
+       "label": "dca2",
        "col": true,
-       "head": "dca 2"
+       "head": "dca2"
       },
       {
        "module": 30,
