@@ -111,6 +111,19 @@ describe('the factory set offered (#915)', () => {
     expect(manifest.sets[0].help).toEqual([readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8').match(/FC_HELP_SIG 0x([0-9a-f]{8})u/)![1]]);
     expect(manifest.sets.filter((s) => s.layout < 6).every((s) => s.help === undefined)).toBe(true);
   });
+  it('offers the factory sounds again when a 1.38 FM-1 lacks the radio section its firmware reads and the set has it (D-1374)', () => {
+    const today = set({ version: 32, set: 'b126c6', layout: 7, help: ['12345678'], radio: 3 });
+    const held = info({ version: 32, set: 0xb126c6, helpSig: 0x12345678, helpOk: true, radioReads: 3, radioOk: false });
+    expect(factoryOffer(held, today)).toEqual({ text: "This FM-1's Bluetooth needs the radio program of the factory sounds: install them again.", action: 'Update', set: today });
+    expect(factoryLine(held, today)).toEqual({ text: 'Version 32 on this FM-1, without the Bluetooth radio program its firmware reads.', action: 'Update' });
+    expect(factoryOffer({ ...held, radioOk: true }, today)).toBeNull();
+    expect(factoryOffer({ ...held, radioReads: 4 }, today)).toBeNull();                              // (not the format it reads)
+    expect(factoryOffer({ ...held, radioReads: undefined, radioOk: undefined }, today)).toBeNull();  // (a firmware before 1.38)
+  });
+  it('names the radio section\'s format in the manifest for today\'s image only (layout 7)', () => {
+    expect(manifest.sets[0].radio).toBe(3);
+    expect(manifest.sets.slice(1).every((s) => s.radio === undefined)).toBe(true);
+  });
 });
 
 describe('the install over the link (#915)', () => {

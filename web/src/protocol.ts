@@ -765,11 +765,12 @@ export const FACT_HEADER = 64;
  *  damaged), the layout the firmware reads, the region header's layout, format, content version, factory set, body length
  *  and patches, flags (writing; the tier alone plays), the region's size, the newest patch format the firmware plays, the
  *  firmware tier's content version and patches, the factory patches in all (the tier and the region merged); from 1.36
- *  (bytes 26..30, D-1466) the signature of the HELP section the firmware reads and whether the FM-1's content has it */
+ *  (bytes 26..30, D-1466) the signature of the HELP section the firmware reads and whether the FM-1's content has it; from
+ *  1.38 (byte 31, byte 30 bit 1, D-1374) the format of the radio section the firmware reads and whether the content has it */
 export interface FactoryInfo {
   state: number; reads: number; layout: number; format: number; version: number; set: number; len: number; patches: number;
   writing: boolean; tierOnly: boolean; size: number; plays: number; tierVersion: number; tierPatches: number; merged: number;
-  helpSig?: number; helpOk?: boolean;
+  helpSig?: number; helpOk?: boolean; radioReads?: number; radioOk?: boolean;
 }
 export function parseFactoryInfo(p: Parsed): FactoryInfo | null {
   const b = p.payload;
@@ -779,6 +780,7 @@ export function parseFactoryInfo(p: Parsed): FactoryInfo | null {
     state: b[0], reads: b[1], layout: b[2], format: b[3], version: u16(4), set: u32(6), len: u32(10), patches: u16(14),
     writing: !!(b[16] & 1), tierOnly: !!(b[16] & 2), size: u32(17), plays: b[21], tierVersion: u16(22), tierPatches: b[24], merged: b[25],
     ...(b.length >= 31 ? { helpSig: u32(26), helpOk: !!(b[30] & 1) } : {}),
+    ...(b.length >= 32 ? { radioReads: b[31], radioOk: !!(b[30] & 2) } : {}),
   };
 }
 export const factBeginFrame = (): Uint8Array => frame(FACT.begin);

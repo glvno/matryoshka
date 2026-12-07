@@ -49,6 +49,13 @@ describe('factory region link frames (#915)', () => {
     const b = [1, 6, 6, 74, 30, 0, 0x42, 0xed, 0xc8, 0, 0x10, 0x27, 0, 0, 12, 0, 0, 0, 0x20, 1, 0, 74, 30, 0, 9, 21, 0x78, 0x56, 0x34, 0x12, 1];
     expect(parseFactoryInfo(parse(frame(FACT.infoReply, b))!)).toMatchObject({ version: 30, set: 0xc8ed42, merged: 21, helpSig: 0x12345678, helpOk: true });
     expect(parseFactoryInfo(parse(frame(FACT.infoReply, b.slice(0, 26)))!)!.helpSig).toBeUndefined();
+    expect(parseFactoryInfo(parse(frame(FACT.infoReply, b))!)!.radioReads).toBeUndefined();
+  });
+  it('FACT_INFO from 1.38 on: the radio section\'s format the firmware reads and whether the region has it (D-1374)', () => {
+    const b = [1, 7, 7, 74, 32, 0, 0xc6, 0x26, 0xb1, 0, 0x10, 0x27, 0, 0, 12, 0, 0, 0, 0x20, 1, 0, 74, 32, 0, 3, 21, 0x78, 0x56, 0x34, 0x12, 3, 3];
+    expect(parseFactoryInfo(parse(frame(FACT.infoReply, b))!)).toMatchObject({ helpOk: true, radioReads: 3, radioOk: true });
+    b[30] = 1;
+    expect(parseFactoryInfo(parse(frame(FACT.infoReply, b))!)).toMatchObject({ helpOk: true, radioReads: 3, radioOk: false });
   });
   it('FACT_INFO from a firmware without the tier fields is not read', () => {
     expect(parseFactoryInfo(parse(frame(FACT.infoReply, new Array(21).fill(0)))!)).toBeNull();
