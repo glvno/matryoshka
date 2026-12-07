@@ -10,15 +10,31 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static uint32_t noinit[128];                    /* what a warm reset keeps */
+static uint32_t noinit[256];                    /* what a warm reset keeps: word k at 0x01C7C000 + 4 k */
 #define AT(w) ((bootguard_t *)&noinit[w])
+#define WNEW 75u                                /* this build's record: 0x01C7C12C (build/matryoshka.elf) */
 
-/* 1.35.0's .noinit (its app.elf): diag at word 26 (0x068) with rets[22..23] at words 75..76, t5p_un at word 77 (0x134),
- * its record at words 81..83 (0x144). This build's: the record at words 75..77 (0x12C), over 1.35.0's rets[22], rets[23]
- * and t5p_un */
-#define W135 81u
-#define WNEW 75u
-#define T5P_UN 77u
+/* Every firmware release's .noinit (its app.elf, llvm-nm): where its own record is, and what it writes, while it runs,
+ * over the three words of this build's record (0x12C magic, 0x130 failed, 0x134 pending). KEEP: never written there */
+#define KEEP 0xFFFFFFFFu
+static const struct {
+    const char *name;
+    uint32_t own;                               /* the word of its own record (magic, failed, pending) */
+    uint32_t and0;                              /* the magic word ANDed with this (a byte it clears) */
+    uint32_t w[3];                              /* what it leaves in the three words, or KEEP */
+    int collides;                               /* the unsealed guard read it as a failed boot */
+} OLDER[] = {
+    /* 1.13.0, 1.14.0: their record at 0x10C; nothing of theirs at 0x12C..0x137 */
+    {"1.13.0..1.14.0", 67u, ~0u, {KEEP, KEEP, KEEP}, 0},
+    /* 1.15.0..1.19.0: their record at 0x124, its pending (0 once committed) on this magic; fm1_c1_bar's magic and barred */
+    {"1.15.0..1.19.0", 73u, ~0u, {0u, 0x43314252u, 0u}, 0},
+    /* 1.20.0..1.32.0: their record at 0x244; steps_hits[14..15] here. eng_load zeroes every slot's `hits` byte, the low
+     * byte of this magic, at each patch load; a playing Steps ratchet writes slot 15's cnt and every */
+    {"1.20.0..1.32.0", 145u, ~0xFFu, {KEEP, 3u, 6000u}, 0},
+    /* 1.33.0..1.37.0 (1.34.1, 1.36.3 too): their record at 0x144; diag.rets[22], rets[23] (written only by a stall of
+     * 23 samples or more) and t5p_un, TIMER5's profile counter, counting all the time: the test rig's safe mode */
+    {"1.33.0..1.37.0", 81u, ~0u, {KEEP, KEEP, 192585u}, 1},
+};
 
 static const char *const NAME[] = {"normal", "safe mode", "update mode"};
 
@@ -94,20 +110,28 @@ int main(void)
     r = bg_boot(&g);
     CHECK(r == BG_SAFE, "reset from update mode within 30 s of a safe boot: %s (the count stays)", NAME[r]);
 
-    /* #1775, as on the test rig: a build of this layout ran and left its record (not pending); 1.35.0 was installed over it
-     * and ran (its TIMER5 profile counter t5p_un counting on this layout's `pending`), then this build was installed again
-     * from 1.35.0 (1.35.0's commit clears its own record, not this one) */
-    memset(noinit, 0, sizeof noinit);
-    (void)bg_boot(AT(WNEW));
-    bg_alive(AT(WNEW), BOOTGUARD_MS + 1u);
-    bg_restart(AT(WNEW));                       /* the install of 1.35.0 */
-    noinit[W135] = BOOTGUARD_MAGIC;             /* 1.35.0's own record (magic, failed, pending), cleared by its commit */
-    noinit[T5P_UN] = 192585u;                   /* t5p_un++ in 1.35.0's TIMER5 */
-    CHECK(old_boot(noinit[WNEW], noinit[WNEW + 1u], noinit[WNEW + 2u]) == BG_SAFE,
-          "the unsealed guard (main.c before #1775) takes this for a failed boot: the rig's safe mode");
-    r = bg_boot(AT(WNEW));
-    CHECK(r == BG_NORMAL, "installed over 1.35.0 after an earlier run of this layout: %s", NAME[r]);
-    CHECK(AT(WNEW)->failed == 0u, "no failed boot counted");
+    /* #1775, as on the test rig: a build of this layout ran and left its record (not pending), an older release was
+     * installed over it and ran, then this build was installed again from it (the older one's commit clears only its own
+     * record). With 1.33.0..1.37.0 the unsealed guard took that boot for a failed one */
+    for (i = 0; i < sizeof OLDER / sizeof OLDER[0]; i++) {
+        uint32_t k;
+        memset(noinit, 0, sizeof noinit);
+        (void)bg_boot(AT(WNEW));
+        bg_alive(AT(WNEW), BOOTGUARD_MS + 1u);
+        bg_restart(AT(WNEW));                   /* the install of the older release */
+        noinit[OLDER[i].own] = BOOTGUARD_MAGIC; /* its own record, run past 30 s, committed */
+        noinit[OLDER[i].own + 1u] = 0u;
+        noinit[OLDER[i].own + 2u] = 0u;
+        noinit[WNEW] &= OLDER[i].and0;
+        for (k = 0; k < 3u; k++)
+            if (OLDER[i].w[k] != KEEP)
+                noinit[WNEW + k] = OLDER[i].w[k];
+        r = old_boot(noinit[WNEW], noinit[WNEW + 1u], noinit[WNEW + 2u]);
+        CHECK((r == BG_SAFE) == OLDER[i].collides, "over %s the unsealed guard: %s", OLDER[i].name, NAME[r]);
+        r = bg_boot(AT(WNEW));
+        CHECK(r == BG_NORMAL && AT(WNEW)->failed == 0u, "installed over %s after an earlier run of this layout: %s",
+              OLDER[i].name, NAME[r]);
+    }
     /* an older build's idle record of this layout (the old magic word is the seal of 0 failed, not pending) is read */
     memset(noinit, 0, sizeof noinit);
     noinit[WNEW] = BOOTGUARD_MAGIC;
