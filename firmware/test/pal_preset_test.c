@@ -163,6 +163,23 @@ static int turned(const char *path, uint32_t structure, uint32_t ns, const char 
     return 0;
 }
 static int same_as_turned(uint32_t len) { return len == want_len && !memcmp(buf, want, len); }
+/* device d's preset name in the running binary's extras (proto.c m1_preset_name wrote it) into out */
+static void ext_name(uint32_t d, char *out)
+{
+    uint32_t at = eng_section_at(pv_bin, pv_len, ENG_SEC_EXTRAS), i, cnt;
+    out[0] = 0;
+    if (!at || !(pv_bin[7] & ENG_FLAG_EXTRAS))
+        return;
+    for (cnt = pv_bin[at++], i = 0; i < cnt && i < pg_dev[d].bin; i++) {
+        at += 6u + pv_bin[at + 5u];
+        at += 1u + 2u * pv_bin[at];
+        at += eng_members_size(pv_bin, at);
+    }
+    if (i < cnt) {
+        memcpy(out, pv_bin + at + 6u, pv_bin[at + 5u]);
+        out[pv_bin[at + 5u]] = 0;
+    }
+}
 
 /* plain rows: a factory preset of an engine with no rack; poly rows: a user preset of the capped Expander S */
 static void plain_and_poly(void)
@@ -293,6 +310,20 @@ static void scoped(void)
     fix_len = want_len;
     check("long name: the first 12 characters name it, nothing written",
           into(PLAIN, e, entry_of(e, 0, structure, scope, "Longer Name 16ch"), &len, M1_PATCH_MAX) == 0u && len == fix_len && !memcmp(buf, fix, len));
+    {   /* #1740: the name goes into the extras as the editor's deviceText writes it (patchbin.test.ts pins the same two) */
+        static const char *const nm[][2] = {{"ZZ C2CHORUS FULL", "ZZ C2CHORUS"}, {"ZZ LONG PAD 12", "ZZ LONG PAD1"}, {"LONGER NAME 16CH", "LONGER NAME"}};
+        char got[16];
+        uint32_t k;
+        for (k = 0; k < sizeof nm / sizeof nm[0]; k++) {
+            if (k < 2u)
+                (void)ps_put(scope, nm[k][0], vals, rows + 27u);
+            if (turned(FX_PRESET, structure, scope, nm[k][0]))
+                got[0] = 0;
+            else
+                ext_name(dev_of(structure), got);
+            check("long name: the extras hold deviceText's name (trimmed; past 12 the space before a number goes)", !strcmp(got, nm[k][1]));
+        }
+    }
 
     /* pal_capture after the PRESET turn: the named devices, each {dev, structure, pstructure, nl, name} */
     check("capture: PRESET turn to RACK", !turned(FX_PRESET, structure, scope, "RACK"));

@@ -447,6 +447,11 @@ describe('a name on the FM-1\'s screen (deviceText)', () => {
     expect(deviceText('Cassia 1')).toBe('Cassia 1');
     expect(deviceText('supersaw stack')).toBe('supersaw sta');
   });
+  it('trims a space the cut at 12 leaves, as the FM-1 writes it (#1740, firmware/src/dev_text.h; pal_preset_test.c checks the same names)', () => {
+    expect(deviceText('ZZ C2CHORUS FULL')).toBe('ZZ C2CHORUS');
+    expect(deviceText('ZZ LONG PAD 12')).toBe('ZZ LONG PAD1');
+    expect(deviceText('LONGER NAME 16CH')).toBe('LONGER NAME');
+  });
 });
 
 describe('a MIDI mapping\'s source byte (#1067, format 65)', () => {
