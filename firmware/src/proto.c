@@ -114,6 +114,7 @@
 #include "engine.h"
 #include "defs.h"
 #include "sandbox_msg.h"
+#include "dev_text.h"
 
 #define M1_PATCH_MAX 3840u                                   /* a bank slot is one 4 KB sector: 256 B of header, the patch */
 #define M1_VERSION 1
@@ -814,10 +815,12 @@ static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name)
 }
 
 /* the name of the preset device `dev` (the device pages section's index) was set to, into its device extras (format 34,
- * #194: SAVE keeps it); what follows moves. 0 = done, -1 the patch has no extras or would outgrow M1_PATCH_MAX */
+ * #194: SAVE keeps it) as the editor writes it (dev_text.h, #1740); what follows moves. 0 = done, -1 the patch has no
+ * extras or would outgrow M1_PATCH_MAX */
 static int m1_preset_name(uint32_t dev, const char *name)
 {
-    uint32_t at = (m1_cur[6] & 32u) && (m1_cur[7] & ENG_FLAG_EXTRAS) ? m1_sec_at(ENG_SEC_EXTRAS) : 0u, k, cnt, n = 0, old;
+    uint32_t at = (m1_cur[6] & 32u) && (m1_cur[7] & ENG_FLAG_EXTRAS) ? m1_sec_at(ENG_SEC_EXTRAS) : 0u, k, cnt, n, old;
+    char b[DEV_TEXT_MAX];
     if (!at || !m1_sec_at(ENG_SEC_BUTTONS))
         return -1;
     cnt = m1_cur[at++];
@@ -828,15 +831,14 @@ static int m1_preset_name(uint32_t dev, const char *name)
         at += 1u + 2u * m1_cur[at];
         at += eng_members_size(m1_cur, at);
     }
-    while (name[n] && n < 12u)                      /* (the editor's NAME_MAX) */
-        n++;
+    n = dev_text(name, b);
     old = m1_cur[at + 5u];
     if (m1_cur_len + n > M1_PATCH_MAX + old)
         return -1;
     m1_splice(at + 6u, old, n);
     m1_cur[at + 5u] = (uint8_t)n;
     for (k = 0; k < n; k++)
-        m1_cur[at + 6u + k] = (uint8_t)name[k];
+        m1_cur[at + 6u + k] = (uint8_t)b[k];
     m1_edited = 1;
     return 0;
 }

@@ -19,6 +19,7 @@
  * only its band is drawn again. A newer click stops a draw, so turning fast redraws only what is needed. */
 
 #include "controls.h"                              /* the controls table (web/src/controls.ts, #553): the menu's hint */
+#include "dev_text.h"                              /* a preset's name as the extras keep it (the editor's deviceText, #1740) */
 
 /* ---- colours (RGB565): web/src/style.css's dark theme */
 #define P_NIGHT 0x10E4u
@@ -3353,34 +3354,35 @@ static void pb_more(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         pb_param(s, m, p, clampi(v, DEFS[s->type[m]].pmin[p], DEF_TOP(&DEFS[s->type[m]], p)));
     }
 }
-/* pb's device's preset name is name, in any case, over the first 12 characters (the binary keeps 12) */
+/* pb's device's preset name is name as the extras keep it (dev_text.h), in any case */
 static int pb_named(const dp_at_t *s, const char *name)
 {
     const uint8_t *p = s->pb;
+    char t[DEV_TEXT_MAX];
     uint32_t at = pb_extra(s, s->bin), nl = p[at + 5u], i;
-    for (i = 0; i < 12u; i++) {
-        uint32_t a = i < nl ? p[at + 6u + i] : 0u, b = (uint8_t)name[i];
+    if (dev_text(name, t) != nl)
+        return 0;
+    for (i = 0; i < nl; i++) {
+        uint32_t a = p[at + 6u + i], b = (uint8_t)t[i];
         if (a >= 'a' && a <= 'z')
             a -= 32u;
         if (b >= 'a' && b <= 'z')
             b -= 32u;
         if (a != b)
             return 0;
-        if (!a)
-            break;
     }
     return 1;
 }
-/* the preset's name into pb's device extras (proto.c m1_preset_name's: 12 characters, the editor's NAME_MAX); what follows
- * moves; a name that would not fit is left out */
+/* the preset's name into pb's device extras as proto.c m1_preset_name writes it (dev_text.h); what follows moves; a name
+ * that would not fit is left out */
 static void pb_name(dp_at_t *s, const char *name)
 {
     uint8_t *p = s->pb;
-    uint32_t at = pb_extra(s, s->bin), len = *s->len, n = 0, old, j;
+    char t[DEV_TEXT_MAX];
+    uint32_t at = pb_extra(s, s->bin), len = *s->len, n, old, j;
     if (!at)
         return;
-    while (name[n] && n < 12u)
-        n++;
+    n = dev_text(name, t);
     old = p[at + 5u];
     if (len + n > s->cap + old)
         return;
@@ -3394,7 +3396,7 @@ static void pb_name(dp_at_t *s, const char *name)
             p[j - (old - n)] = p[j];
     *s->len = len + n - old;
     for (j = 0; j < n; j++)
-        p[at + j] = (uint8_t)name[j];
+        p[at + j] = (uint8_t)t[j];
 }
 /* s: binary buf (*len bytes, room for cap) and its device of this structure: the one at index dev in its device lists
  * when it has that structure, else the first that has. 0; -1 malformed, or no such device */
