@@ -217,7 +217,7 @@ static uint32_t pal_request(uint32_t pos, uint32_t *aux)
 /* the main loop, right after panel_status: the engine stopped at the bar (or at once): the prepared patch loads. The
  * audio has stopped; the load is the gap. Nothing is drawn here, and the main loop drains MIDI next, before its
  * redraw (notes sent at the switch sound at once) */
-static void pal_switch_poll(void)
+static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: off fm1_main's frame, #1745) */
 {
     uint32_t pos = pal_next, len = pal_buf_len, i;
     char name[PAL_NAME + 1];

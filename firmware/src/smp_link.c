@@ -93,7 +93,7 @@ static uint32_t smp_cmd_put(const uint8_t *d, uint32_t len)
     return i;
 }
 
-static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len)
+static __attribute__((noinline)) void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     switch (cmd) {
     case C_SMP_PUT:

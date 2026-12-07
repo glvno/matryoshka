@@ -962,7 +962,7 @@ static uint8_t patches_up;                      /* patch_boot has run (host_poll
 
 /* Read only the settings header before USB attaches. No bank migration,
  * writes or erases here; update mode skips this path altogether. */
-static void device_identity_boot(void)
+static __attribute__((noinline)) void device_identity_boot(void)   /* (not inlined: off fm1_main's frame, #1745) */
 {
     sl_hdr_t h; uint32_t seq=0;
     uint8_t data[16];
@@ -1171,7 +1171,7 @@ static void drw_poll(void)
 /* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
  * store's (patstore.c EFX1) */
 static uint32_t fx_put_got ENG_POOL;                /* EFFECTS PUT: the bytes gathered in m1_up so far */
-static uint32_t m1_fx_count(void)
+static __attribute__((noinline)) uint32_t m1_fx_count(void)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t nb = fc_neffects(), n = nb, s;
     pt_hdr_t h;
@@ -1179,7 +1179,7 @@ static uint32_t m1_fx_count(void)
         n++;
     return n;
 }
-static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
+static __attribute__((noinline)) uint32_t m1_fx_entry(uint32_t k, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t s, i, id = 0, len, end = 0, nb = fc_neffects();
     const char *name;
@@ -1203,7 +1203,7 @@ static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
     }
     return 25u;
 }
-static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)
+static __attribute__((noinline)) uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)   /* (#1745) */
 {
     drw_def_t f;
     char name[17];
@@ -1984,7 +1984,7 @@ static void leds_octave(void)
  * The running patch of a slot keeps its changed devices as presets first (fm1_save.h fs_save, Q13 / Q12, D-1692): on a
  * factory slot that is all, unless something no preset holds changed; the slot is written then, and always on the user's
  * own. A patch from the editor (in no slot yet) goes into its slot as before */
-static void save_state(void)
+static __attribute__((noinline)) void save_state(void)   /* (not inlined: off panel_edges' frame, #1745) */
 {
     static const char *const SAVED[] = { "SAVED", "SAVED: PATTERN STORE FULL", "SAVED: PATCH FULL" };
     char msg[40], name[M1_NAME + 1];

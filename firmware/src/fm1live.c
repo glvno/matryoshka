@@ -355,7 +355,7 @@ static __attribute__((noinline)) int live_frame(const uint8_t *p, uint32_t n)
 }
 
 /* the main loop's turn: what is queued goes out, a new viewer or dropped rows ask for the whole screen, the sound's name */
-static void live_poll(void)
+static __attribute__((noinline)) void live_poll(void)   /* (not inlined: off fm1_main's frame, #1745) */
 {
     mir_up = 1;
     sm_poll(fm1_ms, mir_send);
