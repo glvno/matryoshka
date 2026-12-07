@@ -255,6 +255,62 @@ static void test_timestamps(void)
     printf("     (%u packets, %u crossing a high step)\n", packets, crossed);
 }
 
+/* clock at 120 BPM out of 15 ms connection events (#1767's rig session). From 13 s on, either the radio delivers
+ * nothing for `gap` ms and then everything at once, or the central's sender stalls for `stall` ms and stamps the clocks
+ * it owed together. Each clock's due time (arrival plus hold; midi_ble.c plays them in order, so one due before the
+ * clock ahead of it plays with it) against the one before: `off` how many clocks after the burst's first are more than
+ * 2 ms off their stamps' spacing, `same` how many play in the millisecond of the one before (or earlier), `hold` the
+ * most. */
+struct burst { uint32_t off, same, hold; };
+static struct burst burst_run(uint32_t gap, uint32_t stall)
+{
+    struct bsp s;
+    struct burst r = {0, 0, 0};
+    uint32_t k, prev_due = 0, prev_t = 0, first = 1;
+    memset(&s, 0, sizeof s);
+    for (k = 0; k < 400u; k++) {
+        uint32_t tc = (uint32_t)(10000.0 + k * (60000.0 / 120.0 / 24.0)), t = tc, at, h, due;
+        if (stall && tc >= 13000u && tc < 13000u + stall)
+            t = 13000u + stall;
+        at = (t / 15u + 1u) * 15u + 1u;
+        if (gap && tc >= 13000u && tc < 13000u + gap)
+            at = 13000u + gap + 1u;
+        h = bsp_delay(&s, (uint16_t)((t + 5000u) & 0x1FFFu), at);
+        due = at + h;
+        r.hold = h > r.hold ? h : r.hold;
+        if (k > 50u) {
+            int32_t e = (int32_t)(due - prev_due) - (int32_t)(t - prev_t);
+            r.same += (int32_t)(due - prev_due) <= 0;
+            r.off += tc >= 13000u && !first && (e > 2 || e < -2);   /* (the burst's first: as soon as it came) */
+            if (tc >= 13000u)
+                first = 0;
+        }
+        if ((int32_t)(due - prev_due) < 0)
+            due = prev_due;
+        prev_due = due;
+        prev_t = t;
+    }
+    return r;
+}
+
+static void test_bursts(void)
+{
+    /* the rig's (#1767): a 116.6 ms gap then three clocks at once, a 43 ms gap then two. Within the window a late burst
+     * keeps its stamps' spacing. A 117 ms gap needs up to 116 ms of hold at 120 BPM: the clock past the window restarts
+     * the base, and it and the clocks that come while the burst still plays go 1 ms apart behind it (5 here, and the one
+     * after them a few ms short), never together; D-1391 keeps the window at 100 ms */
+    struct burst a = burst_run(117u, 0), b = burst_run(43u, 0), c = burst_run(0, 117u), d = burst_run(0, 43u),
+                 e = burst_run(250u, 0);
+    check("a late burst after a 117 ms radio gap: none together, at most 6 clocks off their stamps' spacing",
+          a.off <= 6u && !a.same && a.hold <= BSP_MAX_MS);
+    check("... after a 43 ms gap: all at their stamps' spacing (2 ms), none together", !b.off && !b.same);
+    check("clocks stamped together (the sender stalled 117 ms, 43 ms) never share a millisecond", !c.same && !d.same);
+    check("a gap longer than the window (250 ms): none together, held at most BSP_MAX_MS",
+          !e.same && e.hold <= BSP_MAX_MS);
+    printf("     (off their spacing, held: 117 ms gap %u, %u ms; 43 ms %u, %u; 250 ms %u, %u)\n", a.off, a.hold, b.off,
+           b.hold, e.off, e.hold);
+}
+
 /* ---- the spacing (midi_ble_space.h) */
 static void test_spacing(void)
 {
@@ -299,6 +355,12 @@ static void test_spacing(void)
     check("spacing: clock out of 30 ms connection events keeps its stamps' spacing (2 ms at most)", ok && n > 1000u);
     check("... held at most one interval", maxd <= 31u);
     printf("     (%u gaps, worst %u ms off, longest hold %u ms)\n", n, worst, maxd);
+    {
+        uint32_t i, sum = 0, below = 0;
+        for (i = 0; i < 16u; i++)
+            sum += s.hist[i], below += i * 8u <= maxd ? s.hist[i] : 0u;
+        check("DIAG 216 counts every hold in its 8 ms bucket", sum == 2000u && below == sum);
+    }
 
     /* a late packet (missed events: 60 ms more) raises the base; the decay brings it back within a minute */
     {
@@ -324,6 +386,7 @@ static void test_spacing(void)
         check("after 700 s of quiet: held 0, the base new", dl == 0 && s.on);
     }
     check("never held more than BSP_MAX_MS", s.max_delay <= BSP_MAX_MS);
+    test_bursts();
 }
 
 int main(void)

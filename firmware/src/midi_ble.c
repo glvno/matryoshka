@@ -48,7 +48,7 @@ struct ble_ll_state;
 _Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
 #include "midi_ble_space.h"
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
-#define BLE_PAGE_LAST 215u
+#define BLE_PAGE_LAST 216u
 #define BMQ 16u
 #define BMC 16u                         /* clock held: up to BSP_MAX_MS of it at 300 BPM (24 a quarter: 12) */
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
@@ -397,7 +397,7 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
  * BLUETOOTH row, not saved (both: the answer, the start's us and the measured calibration's results), 213 the MIDI
  * counters, 214 the radio driver's counters and its longest handler (audio nested in it included, ticks; read clears),
  * 215 the central's link-control messages and how links ended (ble_ll.c ble_ll_ctl), the link's interval and
- * supervision timeout, and the incoming spacing (D-1391) */
+ * supervision timeout, and the incoming spacing (D-1391), 216 the holds the spacing gave, by 8 ms (read clears) */
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
@@ -450,6 +450,11 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[6] = ble_up ? (uint32_t)ble_ll_interval() | (uint32_t)ble_ll_timeout() << 16 : 0u;
         v[7] = ble_sp.max_delay | (uint32_t)ble_sp.resyncs << 16;
         return ble_put_words(out, v, 8);
+    }
+    if (page == 216u) {                 /* (the holds' histogram, 16 counts of 16 bits; read clears) */
+        memcpy(out, ble_sp.hist, sizeof ble_sp.hist);
+        memset(ble_sp.hist, 0, sizeof ble_sp.hist);
+        return sizeof ble_sp.hist;
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;

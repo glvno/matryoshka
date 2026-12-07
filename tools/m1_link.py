@@ -48,10 +48,11 @@
   tools/m1_link.py cpuclock               (#735, DIAG page 131: the CPU clock from the PLL's multiplier, the rails' levels and
                                            dependent adds a microsecond timed on the 24 MHz timer; reads only, writes nothing;
                                            then the stock supply setup at boot: its result, and the rails before it)
-  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..215: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
+  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..216: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
                                            connected, the last start's answer, the address), the MIDI counters each way,
                                            the baseband driver's, the central's link-control messages with their instants'
-                                           leads, how the last link ended, and the incoming spacing (#1767, D-1391); `on` /
+                                           leads, how the last link ended, the incoming spacing and the holds it gave since
+                                           the last read (#1767, D-1391); `on` /
                                            `off` start or stop the radio as the menu row does (page 211 / 212, not saved)
                                            and print the start's time and the calibration)
   tools/m1_link.py blocktime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
@@ -784,6 +785,14 @@ def main():
         print(f"links closed: {c[3] >> 24} (wraps at 256); the last by {ends[by] if by < len(ends) else by}, reason "
               f"{c[4] & 0xFF:#04x}, at event {c[4] >> 16}, {c[5] / 1000:.1f} ms after the last good packet")
         print(f"MIDI in spacing (D-1391): longest hold {c[7] & 0xFFFF} ms, {c[7] >> 16} restarts of the base")
+        hist = [x >> s & 0xFFFF for x in words(BLE_PAGE + 6) for s in (0, 16)]   # (read clears)
+        n = sum(hist)
+        if n:
+            med = next(i for i in range(16) if sum(hist[:i + 1]) * 2 >= n)
+            print(f"holds since the last read: {n}, median {med * 8}..{med * 8 + 7} ms, by 8 ms: "
+                  + " ".join(f"{i * 8}:{v}" for i, v in enumerate(hist) if v))
+        else:
+            print("holds since the last read: none")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:
@@ -1119,7 +1128,7 @@ def blocktime(link, a):
 
 
 CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)
-BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..215, m1_link.py ble)
+BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..216, m1_link.py ble)
 
 
 FPU_PAGE = 178        # firmware/src/bench.c BENCH_PAGE
