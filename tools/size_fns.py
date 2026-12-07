@@ -62,7 +62,11 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
         "smp_value", "eq_design",
         "dm_keys", "steps_fire", "steps_feel", "nto_edge", "co_notes", "co_transport", "processor_keys",
-        "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put")
+        "harm_chord_snapshot", "steps_thru_off", "steps_rec_at", "thru_put",
+        # os-cpu-138 candidate A: the factory patches' lightest module kernels (least audio time per byte freed)
+        "m_random", "m_esp", "m_ratio", "m_phaser", "m_logic", "m_vowel", "m_dyn", "m_mixer", "m_part", "m_arp", "m_fm1",
+        "m_const", "m_pd", "m_drummap", "m_delay", "m_matrix", "m_pan", "m_glide", "m_modal", "m_steps", "m_xfade",
+        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo")
 
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
