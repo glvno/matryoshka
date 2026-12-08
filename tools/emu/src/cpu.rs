@@ -5,10 +5,11 @@
 //!   (TRS MIDI program change), the notes held for `--hold` ms, and every 500 ms the longest audio interrupt since the
 //!   last sample (DIAG page 127: `diag_us_peak` / `eng_us_max`) and the mean of `eng_us_last` over those 500 ms;
 //! - with `--modtime`, each module's time a half buffer (`m1_link.py modtime`, DIAG pages 144..176: `mt_on`, `mt_sum`,
-//!   `mt_blocks`): eight notes held for 1 s, then a window of `--window` ms.
+//!   `mt_blocks`): eight notes held for 1 s, then a window of `--window` ms;
+//! - with `--onset`, the blocks right after a chord one by one (#1773): each one's audio interrupt and module times.
 //!
-//! The output is JSON: `{"timing": PARAMS or null, "survey": [...], "modtime": {"patches": {NAME: {...}}}}`, the survey
-//! rows in rig_cpu_survey.py's shape and the module rows in docs/measurements/modtime-*.json's.
+//! The output is JSON: `{"timing": PARAMS or null, "survey": [...], "modtime": {"patches": {NAME: {...}}}, "onset":
+//! {NAME: [BLOCK, ..]}}`, the survey rows in rig_cpu_survey.py's shape and the module rows in docs/measurements/modtime-*.json's.
 
 use fm1_core::Bus;
 use std::process::ExitCode;
@@ -303,6 +304,95 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
     Ok((blocks, rows, isr as f64 / window.max(1) as f64))
 }
 
+/// `--onset`: what the audio blocks right after a chord cost (#1773). The slot loaded, `--settle` ms with no key held,
+/// then the module-time counters on, and `--keys` (eight notes unless given) pressed at once. Each block from 2 before
+/// the keys (`ms` negative) to `--window` ms (30) after them: the audio interrupt (eng_us_last) and each module's time in
+/// that block alone, from the counters' change across it (1 ms steps; `blocks` > 1 when a step saw two blocks end: their
+/// sum). With M1EMU_PROF the profile of the 2 blocks before the keys (SLOT-before.tsv, a half) and of each ms after them
+/// (SLOT-msN.tsv), so that a block's work can be read from the ms it spans.
+struct Blocks {
+    b: u32,
+    sums: Vec<u32>,
+    rows: Vec<String>,
+}
+
+impl Blocks {
+    fn sums(m: &mut Machine, s: &Syms) -> Vec<u32> {
+        (0..2 * MT_MODULES).map(|k| m.soc.read32(s.mt_sum + 4 * k)).collect()
+    }
+
+    /// one ms on; a block row when a block ended in it
+    fn step(&mut self, m: &mut Machine, s: &Syms, at: i64) -> Result<(), String> {
+        m.run_for(1)?;
+        let b = m.soc.read32(s.mt_blocks);
+        if b == self.b {
+            return Ok(());
+        }
+        let now = Self::sums(m, s);
+        let ns = |k: usize| now[k].wrapping_sub(self.sums[k]) as u64 * 125 / 3; // 24 MHz ticks
+        let mut mods: Vec<String> = (0..MT_MODULES as usize).map(|q| format!("[{},{}]", ns(q), ns(MT_MODULES as usize + q))).collect();
+        while mods.last().is_some_and(|c| c == "[0,0]") {
+            mods.pop();
+        }
+        self.rows.push(format!("{{\"ms\":{at},\"blocks\":{},\"isr_us\":{},\"modules_ns\":[{}]}}", b - self.b, m.soc.read32(s.eng_us_last), mods.join(",")));
+        self.b = b;
+        self.sums = now;
+        Ok(())
+    }
+
+    /// on until `n` more blocks have ended; returns the ms taken
+    fn blocks(&mut self, m: &mut Machine, s: &Syms, n: u32, at0: i64) -> Result<i64, String> {
+        let (end, mut at) = (self.b + n, at0);
+        while self.b < end {
+            at += 1;
+            self.step(m, s, at)?;
+        }
+        Ok(at - at0)
+    }
+}
+
+fn prof_set(m: &mut Machine, on: bool) {
+    if let Some(t) = m.timing.as_mut() {
+        if on {
+            if let Some(p) = t.prof.as_mut() {
+                p.at.clear();
+            }
+        }
+        t.prof_on = on;
+    }
+}
+
+fn onset(m: &mut Machine, s: &Syms, funcs: &[(u32, u32, String)], slot: u32, name: &str, play: &Play) -> Result<String, String> {
+    load(m, slot)?;
+    m.run_for(play.settle)?;
+    m.soc.write8(s.mt_on, 1);
+    m.run_for(5)?; // (as modtime: clear once every span in progress has ended)
+    for k in 0..2 * MT_MODULES {
+        m.soc.write32(s.mt_sum + 4 * k, 0);
+    }
+    m.soc.write32(s.mt_blocks, 0);
+    let mut bl = Blocks { b: 0, sums: Blocks::sums(m, s), rows: Vec::new() };
+    bl.blocks(m, s, 2, -100)?;
+    bl.rows.clear();
+    prof_set(m, true);
+    bl.blocks(m, s, 2, -10)?;
+    prof_set(m, false);
+    prof_dump(m, funcs, &format!("{slot}-before"), name, 2, "half");
+    keys(m, &play.keys, true)?;
+    // each ms from the keys on: its own profile (SLOT-msN.tsv), so a block's work can be read from the ms it spans
+    for ms in 1..=play.window as i64 {
+        prof_set(m, true);
+        bl.step(m, s, ms)?;
+        prof_set(m, false);
+        prof_dump(m, funcs, &format!("{slot}-ms{ms}"), name, 1, "ms");
+    }
+    m.soc.write8(s.mt_on, 0);
+    keys(m, &play.keys, false)?;
+    m.run_for(100)?;
+    eprintln!("{slot:2} {name:20} onset: {} blocks", bl.rows.len());
+    Ok(format!("{}:[\n{}\n]", json_str(name), bl.rows.join(",\n")))
+}
+
 /// eng_load's phases (engine.c LM_*, #1552): the spans between its marks, in order
 const LOAD_PHASES: [&str; 10] = ["records", "sections", "copies", "order", "sched", "place", "sums", "lines", "tail", "aot"];
 
@@ -353,10 +443,11 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let with_onset = a.iter().any(|x| x == "--onset");
     let with_modtime = a.iter().any(|x| x == "--modtime");
     let sym = |n: &str| syms.get(n).copied().ok_or_else(|| format!("{elf_path}: no symbol {n}"));
     // (the module-time counters came with #802: older builds have only the survey's)
-    let mt = |n: &str| if with_modtime { sym(n) } else { Ok(syms.get(n).copied().unwrap_or(0)) };
+    let mt = |n: &str| if with_modtime || with_onset { sym(n) } else { Ok(syms.get(n).copied().unwrap_or(0)) };
     // --loadtime N: each slot loaded N times, eng_load's phases from its marks (#1552: builds before it have no ld_t)
     let load_n: Option<u32> = opt("--loadtime").and_then(|v| v.parse().ok()).filter(|&n| n > 0);
     let ld_t = match load_n.map(|_| sym("ld_t")).transpose() {
@@ -388,7 +479,7 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
     let play = Play {
         keys: opt("--keys").map_or(NOTES.to_vec(), |v| v.split(',').filter_map(|t| t.trim().parse().ok()).filter(|&k: &u8| k < 128).collect()),
         settle: opt("--settle").and_then(|v| v.parse().ok()).unwrap_or(1000),
-        window: opt("--window").and_then(|v| v.parse().ok()).unwrap_or(3000),
+        window: opt("--window").and_then(|v| v.parse().ok()).unwrap_or(if with_onset && !with_modtime { 30 } else { 3000 }),
         run: a.iter().any(|x| x == "--mt-run"),
     };
     let flash = match opt("--bank").map(bank_flash).transpose() {
@@ -455,6 +546,7 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
         let mut rows = Vec::new();
         let mut mods = Vec::new();
         let mut loads = Vec::new();
+        let mut onsets = Vec::new();
         for (slot, name) in slots {
             if survey {
                 let mut f = vec![
@@ -481,6 +573,9 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
                 eprintln!("{slot:2} {name:20} modtime: {} modules, {halves} halves, interrupt {isr:.1} us", r.len());
                 mods.push(format!("{}:{{\"halves\":{halves},\"isr_us\":{isr:.2},\"modules_ns\":[{}]}}", json_str(name), cells.join(",")));
             }
+            if with_onset {
+                onsets.push(onset(&mut m, &s, &funcs, *slot, name, &play)?);
+            }
             if let Some(n) = load_n {
                 let r = loadtime(&mut m, ld_t, *slot, n)?;
                 prof_dump(&mut m, &funcs, &format!("load-{slot}"), name, n, "load");
@@ -504,14 +599,15 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
         });
         let bank: Vec<String> = names.iter().map(|(i, n)| format!("[{i},{}]", json_str(n))).collect();
         Ok(format!(
-            "{{\"firmware\":{},\"slots\":[{}],\"timing\":{timing},\"counts\":{counts_json},\"survey\":[\n{}\n],\"modtime\":{{\"what\":{},\"patches\":{{\n{}\n}}}},\"loadtime\":{{\"phases\":{},\"patches\":{{\n{}\n}}}}}}\n",
+            "{{\"firmware\":{},\"slots\":[{}],\"timing\":{timing},\"counts\":{counts_json},\"survey\":[\n{}\n],\"modtime\":{{\"what\":{},\"patches\":{{\n{}\n}}}},\"loadtime\":{{\"phases\":{},\"patches\":{{\n{}\n}}}},\"onset\":{{\n{}\n}}}}\n",
             json_str(a.get(1).map_or("", |s| s.as_str())),
             bank.join(","),
             rows.join(",\n"),
             json_str(&format!("m1emu cpu --modtime: notes {:?} held {} ms{}, then a window of {} ms; per module index of the device patch: mean ns a half on core 0 lane, core 1 lane; isr_us: the mean audio interrupt (eng_us_last) over the window", play.keys, play.settle, if play.run { ", transport running" } else { "" }, play.window)),
             mods.join(",\n"),
             list(&LOAD_PHASES.iter().map(|p| json_str(p)).collect::<Vec<_>>()),
-            loads.join(",\n")
+            loads.join(",\n"),
+            onsets.join(",\n")
         ))
     })();
     match result {
