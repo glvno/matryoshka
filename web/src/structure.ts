@@ -76,8 +76,9 @@ function rowOrderFrom(def: AssemblyDef, lab: Map<number, string>): number[] {
   });
 }
 
-/** a definition without its FX drawers and all they hold (fx-drawer.ts): an instrument's structure is its own part's, so
- *  an instrument keeps its structure (and its presets keep loading) whatever its drawer holds */
+/** a definition without its FX drawers and all they hold (fx-drawer.ts), and without a send-mode drawer's send bus
+ *  (fx-sends.ts: its Mixer 4s, their cables and rows): an instrument's structure is its own part's, so an instrument keeps
+ *  its structure (and its presets keep loading, never setting a send) whatever its drawer holds and whichever mode it is in */
 export function withoutDrawers(def: AssemblyDef): AssemblyDef {
   const nested = def.assemblies ?? [];
   if (!nested.some((n) => n.drawer)) return def;
@@ -89,15 +90,22 @@ export function withoutDrawers(def: AssemblyDef): AssemblyDef {
     for (const c of byId.get(id)?.children ?? []) walk(c);
   };
   for (const n of nested) if (n.drawer) walk(n.id);
-  const goneMods = new Set(nested.filter((n) => gone.has(n.id)).flatMap((n) => n.modules));
+  const goneMods = new Set([...nested.filter((n) => gone.has(n.id)).flatMap((n) => n.modules), ...nested.flatMap((n) => n.drawer?.send ?? [])]);
   return {
     ...def,
     modules: def.modules.filter((m) => !goneMods.has(m.id)),
     cables: def.cables.filter((c) => !goneMods.has(c.from.module) && !goneMods.has(c.to.module)),
+    params: def.params.filter((r) => !goneMods.has(r.module)),
     children: def.children?.filter((id) => !gone.has(id)),
     assemblies: nested.filter((n) => !gone.has(n.id)).map((n) => (n.children ? { ...n, children: n.children.filter((id) => !gone.has(id)) } : n)),
   };
 }
+
+/** the indices into def.params of the rows withoutDrawers keeps (all but a send bus's) */
+const keptRows = (def: AssemblyDef): number[] => {
+  const bus = new Set((def.assemblies ?? []).flatMap((n) => n.drawer?.send ?? []));
+  return def.params.flatMap((r, i) => (bus.has(r.module) ? [] : [i]));
+};
 
 /** a definition's structure fingerprint (FX drawers left out) */
 export function defStructure(def: AssemblyDef): string {
@@ -108,17 +116,18 @@ export function defStructure(def: AssemblyDef): string {
 /** an assembly's structure fingerprint, in a patch (its FX drawer left out) */
 export const structureOf = (p: Patch, a: AssemblyInst): string => defStructure(toDef(p, a, true));
 
-/** a definition's card rows in their canonical order (the order a preset keeps its values in), as indices into def.params */
+/** a definition's card rows in their canonical order (the order a preset keeps its values in), as indices into def.params;
+ *  a send bus's rows are none of them */
 export function defRowOrder(def: AssemblyDef): number[] {
-  const base = withoutDrawers(def);
-  return rowOrderFrom(base, labels(base));
+  return defStructureAndOrder(def).order;
 }
 
 /** defStructure and defRowOrder together, the labels worked out once */
 export function defStructureAndOrder(def: AssemblyDef): { structure: string; order: number[] } {
   const base = withoutDrawers(def);
   const lab = labels(base);
-  return { structure: structureFrom(base, lab), order: rowOrderFrom(base, lab) };
+  const kept = keptRows(def);
+  return { structure: structureFrom(base, lab), order: rowOrderFrom(base, lab).map((i) => kept[i]) };
 }
 
 /** an assembly's card rows in canonical order: (module id in the patch, parameter) */

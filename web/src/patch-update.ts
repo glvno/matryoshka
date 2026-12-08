@@ -24,6 +24,8 @@ import { factoryOlderDrawers } from './fm1-older-presets';
 import { runsBefore, versionText, type FirmwareVersion, type Running } from './fm1-version';
 import { addDcRow } from './fx-dc';
 import { drawerScope, rebuildDrawer, setEffectEnabled } from './fx-preset';
+import { sendMode, setSendMode } from './fx-drawer';
+import { sendLevels, sendSources, setSendLevels } from './fx-sends';
 import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf, type InstrumentId, type RowNote, type VersionId } from './instrument';
 import { DEFS } from './modules';
 import { removeModule, type Patch } from './patch';
@@ -103,6 +105,9 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   const t = translate(currentValues(p, a), older.from, older.to, older.instrument);
   if (!t) return null;
   const drawer = drawerOf(p, a.id);
+  // (a drawer in send mode leaves it for the update and comes back to it after, each send at its level by its voice's name)
+  const sends = drawer && sendMode(drawer) ? sendLevels(p, a, drawer.drawer!.send!) : null;
+  if (drawer && sends) setSendMode(p, drawer, false);
   const kept = new Set(drawer ? allModules(p, drawer) : []);
   const mine = new Set(allModules(p, a).filter((m) => !kept.has(m)));
   const typeOf = (id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
@@ -193,6 +198,10 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
       if (l) pat.locks = l;
       else delete pat.locks;
     });
+  }
+  if (drawer && sends && sendSources(p, n).length) {
+    setSendMode(p, drawer, true);
+    setSendLevels(p, n, drawer.drawer!.send!, sends);
   }
   if (was.bypass) bypassAssembly(p, n, true);
   return {

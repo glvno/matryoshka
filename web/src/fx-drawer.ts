@@ -46,6 +46,7 @@ import {
   uniqueLabel,
 } from './assembly';
 import { addDcRow, defWithDcRow, defWithoutDcRow } from './fx-dc';
+import { addSendBus, busEnds, removeSendBus, sendSources } from './fx-sends';
 import { convertLegacyBus as convertBus, fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
 import { DEFS, RIGHT_IN } from './modules';
 import { addModule, connect, disconnect, sameEnd, SIDE_KEYS, thruInput, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
@@ -247,6 +248,12 @@ function tapEnds(p: Patch, d: AssemblyInst, ch: Channel): Target[] {
   return ref ? targetsOf(ref) : [{ module: t.module, port: t.port }];
 }
 
+/** whether an instrument's drawer is in send mode (setSendMode): it takes the instrument's send bus, not its sound */
+export const sendMode = (d: AssemblyInst): boolean => !!d.drawer?.send?.length;
+
+/** what feeds an instrument drawer's chain on a channel: the send bus in send mode (mono: both channels), else the taps */
+const feedEnds = (p: Patch, d: AssemblyInst, ch: Channel): Target[] => (sendMode(d) ? busEnds(d.drawer!.send!) : tapEnds(p, d, ch));
+
 const outputModule = (p: Patch): ModuleInst | undefined => {
   const outs = p.modules.filter((m) => m.type === 'output');
   return outs.length === 1 ? outs[0] : undefined;
@@ -254,13 +261,15 @@ const outputModule = (p: Patch): ModuleInst | undefined => {
 
 /**
  * Where an instrument's sound after its FX comes out on a channel: the last effect's chain output, or the tap while the
- * drawer is empty. Cables "from the instrument's out L / R" are made from these. None: the instrument has no drawer.
+ * drawer is empty; in send mode the tap and the last effect's output (the dry sound and the return). Cables "from the
+ * instrument's out L / R" are made from these. None: the instrument has no drawer.
  */
 export function drawerOutput(p: Patch, instrumentId: number, ch: Channel): Endpoint[] {
   const d = drawerOf(p, instrumentId);
   if (!d?.drawer?.taps) return [];
   const fx = effectsOf(p, d);
-  return fx.length ? chainOuts(fx[fx.length - 1], ch) : tapEnds(p, d, ch);
+  const last = fx.length ? chainOuts(fx[fx.length - 1], ch) : [];
+  return sendMode(d) ? [...tapEnds(p, d, ch), ...last] : fx.length ? last : tapEnds(p, d, ch);
 }
 
 const has = (list: readonly Endpoint[], e: Endpoint): boolean => list.some((x) => sameEnd(x, e));
@@ -268,9 +277,9 @@ const has = (list: readonly Endpoint[], e: Endpoint): boolean => list.some((x) =
 /**
  * Why a new cable may not use this jack (`dir`: whether the endpoint is an input or an output), or null. The chain's
  * jacks belong to the editor: an effect's chain input while it is in a drawer, an effect's chain output except the last
- * one of an instrument's drawer (that is the drawer's output), and an instrument's tapped outputs while its drawer holds
- * effects. Modulation inputs of effects in a drawer stay ordinary; so do the Output's inputs (rewire takes a new source
- * there into the Output drawer).
+ * one of an instrument's drawer (that is the drawer's output), and what feeds an instrument's drawer while it holds
+ * effects (its tapped outputs, or in send mode its send bus). Modulation inputs of effects in a drawer stay ordinary; so
+ * do the Output's inputs (rewire takes a new source there into the Output drawer).
  */
 export function chainJackProblem(p: Patch, end: Endpoint, dir: 'in' | 'out'): string | null {
   for (const d of drawers(p)) {
@@ -284,7 +293,7 @@ export function chainJackProblem(p: Patch, end: Endpoint, dir: 'in' | 'out'): st
         return owner === 'output' ? `This jack is part of the Output FX chain: drag the effect out of the drawer to cable it.` : why;
       }
     }
-    if (dir === 'out' && owner !== 'output' && fx.length && (has(tapEnds(p, d, 0), end) || has(tapEnds(p, d, 1), end)))
+    if (dir === 'out' && owner !== 'output' && fx.length && (has(feedEnds(p, d, 0), end) || has(feedEnds(p, d, 1), end)))
       return `This jack feeds ${owner.label}'s FX drawer: cable the drawer's output instead.`;
   }
   return null;
@@ -312,9 +321,10 @@ interface Ends { sources: Endpoint[][]; dests: Endpoint[][] }
 const key = (e: Endpoint): string => `${e.module}:${e.port}`;
 const addOnce = (list: Endpoint[], e: Endpoint): void => { if (!has(list, e)) list.push({ module: e.module, port: e.port }); };
 
-/** the cables of a drawer's chain (the editor's): into an effect's chain input from outside that effect; from a tap or an
- *  effect's chain output to outside the instrument (an instrument drawer); into the Output's l / r, and from an effect's
- *  chain output to outside that effect (the Output drawer) */
+/** the cables of a drawer's chain (the editor's): into an effect's chain input from outside that effect; from what feeds
+ *  it (a tap, in send mode the send bus) or an effect's chain output to outside the instrument (an instrument drawer); into
+ *  the Output's l / r, and from an effect's chain output to outside that effect (the Output drawer). A send-mode drawer's
+ *  taps are the instrument's dry sound: their cables are ordinary ones */
 function chainCables(p: Patch, d: AssemblyInst): Cable[] {
   const fx = effectsOf(p, d);
   const members = new Map(fx.map((e) => [e, new Set(allModules(p, e))]));
@@ -328,7 +338,7 @@ function chainCables(p: Patch, d: AssemblyInst): Cable[] {
       outs.some(({ e, x }) => sameEnd(x, c.from) && !members.get(e)!.has(c.to.module)));
   }
   const region = new Set(allModules(p, owner));
-  const from = [...tapEnds(p, d, 0), ...tapEnds(p, d, 1), ...outs.map(({ x }) => x)];
+  const from = [...feedEnds(p, d, 0), ...feedEnds(p, d, 1), ...outs.map(({ x }) => x)];
   return p.cables.filter((c) => intoChain(c) || (has(from, c.from) && !region.has(c.to.module)));
 }
 
@@ -350,22 +360,35 @@ function endsOf(p: Patch, d: AssemblyInst): Ends {
     if (!sources[1].length) sources[1] = [...sources[0]];
     return { sources, dests: [[{ module: out.id, port: 'l' }], [{ module: out.id, port: 'r' }]] };
   }
+  // (in send mode the return goes where the dry sound goes: the taps' own cables say where)
+  const send = sendMode(d);
   const region = new Set(allModules(p, owner));
-  const fromCh: Endpoint[][] = [0, 1].map((ch) => [...tapEnds(p, d, ch as Channel), ...fx.flatMap((e) => chainOuts(e, ch as Channel))]);
+  const fromCh: Endpoint[][] = [0, 1].map((ch) => send ? tapEnds(p, d, ch as Channel) : [...tapEnds(p, d, ch as Channel), ...fx.flatMap((e) => chainOuts(e, ch as Channel))]);
   const dests: Endpoint[][] = [[], []];
-  for (const c of cables) {
+  for (const c of send ? p.cables : cables) {
     if (region.has(c.to.module)) continue;
     const l = has(fromCh[0], c.from), r = has(fromCh[1], c.from);
     if (!l && !r) continue;
     addOnce(dests[l && r ? sideOf(c) ?? (c.to.port === 'r' ? 1 : 0) : l ? 0 : 1], c.to);
   }
-  // a mono instrument cabled only into the Output's l: its R side is the Output's r (applyChain leaves it free: r plays l)
+  monoRight(p, d, dests, send);
+  return { sources: [feedEnds(p, d, 0), feedEnds(p, d, 1)], dests };
+}
+
+/**
+ * Where a mono instrument's right side goes when nothing says. In insert mode, cabled only into the Output's l (its r
+ * free: the Output plays l on both sides), the Output's r (applyChain leaves it free for a mono chain's end: r plays l).
+ * In send mode the dry sound's own destinations: the return is mono beside the dry sound, so it never takes the dry sound
+ * off the right, and a drum kit's voices are not cabled twice (past 15 cables into one module the binary loses its
+ * grouped cables, D-1025).
+ */
+function monoRight(p: Patch, d: AssemblyInst, dests: Endpoint[][], send: boolean): void {
   const out = outputModule(p);
   const taps = d.drawer!.taps!;
-  if (out && !dests[1].length && sameEnd(taps[0], taps[1]) && has(dests[0], { module: out.id, port: 'l' }) &&
-      !p.cables.some((c) => c.to.module === out.id && c.to.port === 'r'))
+  if (dests[1].length || !sameEnd(taps[0], taps[1])) return;
+  if (send) dests[1].push(...dests[0]);
+  else if (out && has(dests[0], { module: out.id, port: 'l' }) && !p.cables.some((c) => c.to.module === out.id && c.to.port === 'r'))
     dests[1].push({ module: out.id, port: 'r' });
-  return { sources: [tapEnds(p, d, 0), tapEnds(p, d, 1)], dests };
 }
 
 /** the channel a side cable carries (Cable.side), undefined for a whole one */
@@ -413,7 +436,8 @@ function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
     step(prev, [chainIns(e, 0), chainIns(e, 1)]);
     prev = [chainOuts(e, 0), chainOuts(e, 1)];
   }
-  step(prev, ends.dests);
+  // (an empty drawer passes its feed straight through, except in send mode: an empty return adds nothing)
+  if (!(sendMode(d) && prev === ends.sources)) step(prev, ends.dests);
   const id = (c: Cable): string => `${key(c.from)}>${key(c.to)}${c.side ?? ''}`;
   const wanted = new Set(want.map(id));
   for (const c of chainCables(p, d)) if (!wanted.has(id(c))) disconnect(p, c);
@@ -477,12 +501,13 @@ export function addDrawer(p: Patch, owner: number | 'output'): AssemblyInst {
  * Take an empty drawer away (D-1348): the patch is again the same instrument (or Output) with no drawer. The chain's
  * cables already run tap → destinations; the Output's `r` that the drawer freed for a mono sound (applyChain: the jack
  * pair plays `l` on both sides) gets its cable back beside the `l` one, as a sound into the Output is cabled without a
- * drawer. Throws for a drawer that holds effects.
+ * drawer. A drawer in send mode leaves it first, so the send bus goes too. Throws for a drawer that holds effects.
  */
 export function removeDrawer(p: Patch, drawerId: number): void {
   const d = assemblyById(p, drawerId);
   if (!d?.drawer) throw new Error('That is not an FX drawer.');
   if (effectsOf(p, d).length) throw new Error('Take the effects out of the drawer first.');
+  if (sendMode(d)) setSendMode(p, d, false);
   const owner = ownerOf(p, d);
   const out = outputModule(p);
   const taps = d.drawer.taps;
@@ -499,6 +524,53 @@ export function removeDrawer(p: Patch, drawerId: number): void {
     else delete owner.children;
   }
   p.assemblies = assembliesOf(p).filter((a) => a !== d);
+}
+
+/**
+ * Switch an instrument's drawer between insert mode (the instrument's whole sound goes through the chain) and send mode
+ * (#1788): the chain takes the instrument's send bus (fx-sends.ts, made here with every send at 0, so nothing sounds
+ * different until a send row goes up) and its output joins the dry sound wherever that goes, as an aux return. The dry
+ * sound gets its own cables back (the taps to the chain's destinations). A mono instrument's return is mono too, beside
+ * its dry sound on the left destination (monoRight). Each effect starts fully wet (wetten), as on a desk's return. Back
+ * in insert mode the bus and its rows go and the chain takes the taps again. Throws for the Output drawer and for an
+ * instrument without at least two voices (sendSources).
+ */
+export function setSendMode(p: Patch, d: AssemblyInst, on: boolean): void {
+  const owner = ownerOf(p, d);
+  if (owner === 'output' || !d.drawer?.taps) throw new Error('Only an instrument\'s FX drawer has a send mode.');
+  if (on === sendMode(d)) return;
+  const { dests } = endsOf(p, d);
+  const out = outputModule(p);
+  const mono = sameEnd(d.drawer.taps[0], d.drawer.taps[1]);
+  const rFree = !!out && mono && !p.cables.some((c) => c.to.module === out.id && c.to.port === 'r');
+  if (on) {
+    const sources = sendSources(p, owner);
+    if (!sources.length) throw new Error(`${owner.label} has no voices to send from.`);
+    if (mono) dests[1] = [...dests[0]];
+    d.drawer.send = addSendBus(p, owner, sources);
+    for (const ch of [0, 1] as const) for (const f of tapEnds(p, d, ch)) for (const t of dests[ch]) {
+      if (!p.cables.some((c) => sameEnd(c.from, f) && sameEnd(c.to, t))) connect(p, DEFS, f, t);
+    }
+    for (const e of effectsOf(p, d)) wetten(p, e);
+  } else {
+    if (rFree && sameEnds(dests[0], dests[1])) dests[1] = [{ module: out!.id, port: 'r' }];
+    const bus = d.drawer.send!;
+    delete d.drawer.send;
+    removeSendBus(p, owner, bus);
+  }
+  applyChain(p, d, { sources: [feedEnds(p, d, 0), feedEnds(p, d, 1)], dests });
+}
+
+/** an effect's `mix` rows at their wettest (a send-mode drawer's effects return only their effect, no dry sound) */
+function wetten(p: Patch, e: AssemblyInst): void {
+  for (const r of e.params) {
+    if (r.label !== 'mix') continue;
+    for (const t of rowTargets(r)) {
+      const m = moduleById(p, t.module);
+      const pd = m && DEFS[m.type].params.find((q) => q.name === t.param);
+      if (m && pd) m.params[t.param] = pd.max;
+    }
+  }
 }
 
 /** take every cable off an effect's chain jacks that runs to or from outside it (its modulation cables stay) */
@@ -570,6 +642,7 @@ export function insertEffect(p: Patch, drawer: AssemblyInst, effect: EffectSourc
   e.label = uniqueLabel(effectsOf(p, drawer).filter((x) => x.id !== e.id).map((x) => x.label), ownName(e, 'def' in effect ? effect.name : undefined));
   addChild(p, drawer, e.id);
   place(drawer, e.id, at);
+  if (sendMode(drawer)) wetten(p, e);
   applyChain(p, drawer, ends);
   return e;
 }

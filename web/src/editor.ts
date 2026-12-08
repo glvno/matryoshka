@@ -27,7 +27,7 @@ import { devicesOf, findRow, fixFocus, groupStarts, isVoiceRow, moduleRows, NAME
 import { cableRole } from './cable-role';
 import { addBreak, fm1Name, layoutOf, moveRows, moveSection, pagesOf, removeBreak, removeHeading, removeRows, renameHeading, rowKey, setLayout, type KnobOf, type Layout, type RowSpot, type Sec } from './arrange';
 import type { ParameterValues } from './engine';
-import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES, lineBudget, linesAdvice, mapRecord, mapSource, MAX_PAGES, pagesLeftOut } from './patchbin';
+import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES, lineBudget, linesAdvice, mapRecord, mapSource, MAX_PAGES, overText, pagesLeftOut } from './patchbin';
 import { PATTERN_OP, type MapEntry } from './protocol';
 import { cardCostText, cardCostTitle, type CardCost, type CardCosts } from './cpu';
 import { choiceName, formatValue, longName, moduleName, moduleTag, moduleTitle, paramHint } from './labels';
@@ -103,7 +103,8 @@ import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
 import { effectAmount, planTab, TAB_FOOT, TAB_HEAD, TAB_W } from './fx-tab';
 import type { FxMeterSpec } from './fx-meter';
-import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, fixPassThrough, insertEffect, moveEffect, outputDrawer, ownerOf, passThroughAction, passThroughProblem, passThroughText, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
+import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, fixPassThrough, insertEffect, moveEffect, outputDrawer, ownerOf, passThroughAction, passThroughProblem, passThroughText, removeDrawer, removeEffect, rewire, sendMode, setSendMode, takeOut, type ChainMode } from './fx-drawer';
+import { sendSources } from './fx-sends';
 import { PRESET_VALUES_MAX } from './protocol';
 import { armable, armDrawing, armedWith, deviceOfModule, keepArmed, keysTargets, noKeysReach, type DeviceKey } from './arm';
 import { PianoRoll } from './roll';
@@ -7024,7 +7025,9 @@ export class Editor {
     const own = ownerOf(this.patch, d);
     const output = this.patch.modules.find((m) => m.type === 'output');
     const owner = own === 'output' ? null : own;
-    const ends: Endpoint[] = owner ? [...(d.drawer?.taps ?? [])] : output ? [{ module: output.id, port: 'l' }, { module: output.id, port: 'r' }] : [];
+    // (in send mode the plug sits on the send jack: the dry outputs stay free, ordinary jacks)
+    const fed: Endpoint[] = sendMode(d) ? [{ module: d.drawer!.send![0], port: 'out' }] : [...(d.drawer?.taps ?? [])];
+    const ends: Endpoint[] = owner ? fed : output ? [{ module: output.id, port: 'l' }, { module: output.id, port: 'r' }] : [];
     const taps = [...new Set(ends.map((t) => this.jackAt(t, owner ? 'out' : 'in')).filter((j): j is HTMLElement => !!j))];
     const host = taps[0]?.closest<HTMLElement>('.module');
     if (!host || host.parentElement !== this.modulesEl) return;   // (its card is not on the canvas: inside a collapsed assembly)
@@ -7086,12 +7089,14 @@ export class Editor {
     };
     if (owner) {
       const seen = new Set<string>();
+      const send = sendMode(v.d), last = effects[effects.length - 1];
       for (const ch of [0, 1] as const) {
-        const list = ([] as Endpoint[]).concat(drawerOutput(this.patch, owner.id, ch) ?? []);
+        const list = send ? (last?.chain ? targetsOf(last.outputs[last.chain.outs[ch]]) : []) : drawerOutput(this.patch, owner.id, ch);
         const sig = JSON.stringify(list);
         if (!list.length || seen.has(sig)) continue;
         seen.add(sig);
-        make(list[0], list.slice(1), 'out', `${v.label} ${ch ? 'out R' : 'out L'}, after its effects: cable it as the instrument's own output`);
+        make(list[0], list.slice(1), 'out', send ? `${v.label} return ${ch ? 'R' : 'L'}: its effects' output, added to its dry sound`
+          : `${v.label} ${ch ? 'out R' : 'out L'}, after its effects: cable it as the instrument's own output`);
       }
       return;
     }
@@ -7123,7 +7128,7 @@ export class Editor {
     const tab = !this.fxNarrow;
     const p = document.createElement('div');
     p.className = `fx-plug side-${v.side}` + (tab ? ' fx-tab' : '') + (n ? '' : ' empty') + (this.asmOffShown(v.d) ? ' off' : '');
-    const what = n ? `${n} effect${n === 1 ? '' : 's'}` : 'no effects yet';
+    const what = (n ? `${n} effect${n === 1 ? '' : 's'}` : 'no effects yet') + (sendMode(v.d) ? ', in send mode (it takes the send rows\' sum)' : '');
     const open = (): void => {
       this.setDrawerOpen(v.d.id, true);
       this.ev.onLayout(this.patch);
@@ -7200,7 +7205,7 @@ export class Editor {
     if (v.lip) {
       const row = v.lip.querySelector<HTMLElement>(':scope > .fx-lrow')!;
       const head = document.createElement('b');
-      head.textContent = `FX ${count || '+'}`;
+      head.textContent = `${sendMode(v.d) ? 'Send' : 'FX'} ${count || '+'}`;
       row.replaceChildren(head);
       if (!items.length) row.append(Object.assign(document.createElement('span'), { className: 'none', textContent: 'no effects' }));
       items.forEach((it, i) => {
@@ -7216,7 +7221,7 @@ export class Editor {
     head.className = 'fx-th';
     const title = document.createElement('span');
     title.className = 'grow';
-    title.textContent = `FX ${count || '+'}`;
+    title.textContent = `${sendMode(v.d) ? 'Send' : 'FX'} ${count || '+'}`;
     const off = this.asmOffShown(v.d);
     const pw = this.button('⏻', 'The whole drawer on / off (each effect keeps its own switch)', () => this.switchAssembly(v.d), 'pw');
     pw.classList.toggle('on', !off);
@@ -7331,7 +7336,7 @@ export class Editor {
     }, 'sm fx-close');
     const name = document.createElement('span');
     name.className = 'grow';
-    name.textContent = `FX · ${v.label}`;
+    name.textContent = `${sendMode(v.d) ? 'Send FX' : 'FX'} · ${v.label}`;
     const off = this.asmOffShown(v.d);
     const pw = this.button('⏻', 'The whole drawer on / off (each effect keeps its own switch)', () => this.switchAssembly(v.d), 'pw');
     pw.classList.toggle('on', !off);
@@ -7562,7 +7567,7 @@ export class Editor {
       if (!es.length) continue;
       if (output) {
         for (const m of this.patch.modules) if (m.type === 'output') into.add(m.id);
-      } else for (const t of d.drawer?.taps ?? []) outs.add(k(t));
+      } else for (const t of sendMode(d) ? d.drawer!.send!.map((module) => ({ module, port: 'out' })) : d.drawer?.taps ?? []) outs.add(k(t));
       es.forEach((e, i) => {
         if (!e.chain) return;
         for (const ix of e.chain.ins) if (e.inputs[ix]) for (const t of targetsOf(e.inputs[ix])) ins.add(k(t));
@@ -7866,14 +7871,36 @@ export class Editor {
     });
   }
 
-  /** a drawer's menu: an empty drawer can go, leaving the patch as without it (one undo step, D-1348); one with effects
-   *  says to take them out first */
+  /** a drawer's menu: an instrument's drawer switches between insert and send mode (#1788) when the instrument has voices
+   *  to send from; an empty drawer can go, leaving the patch as without it (one undo step, D-1348); one with effects says
+   *  to take them out first */
   private drawerMenu(d: AssemblyInst, at: MenuAt): void {
     const empty = !effectsOf(this.patch, d).length;
+    const owner = ownerOf(this.patch, d);
+    const mode: MenuItem[] = owner === 'output' || !sendSources(this.patch, owner).length ? []
+      : sendMode(d) ? [{ text: 'Insert mode (the whole sound through the drawer; the send rows go)', run: () => this.change(() => setSendMode(this.patch, d, false)) }]
+      : [this.sendModeItem(d)];
     this.popMenu([
-      { text: empty ? 'Remove FX drawer' : 'Remove FX drawer (take the effects out first)', danger: empty,
+      ...mode,
+      { text: empty ? 'Remove FX drawer' : 'Remove FX drawer (take the effects out first)', danger: empty, rule: mode.length > 0,
         run: () => this.change(() => removeDrawer(this.patch, d.id)) },
     ], at);
+  }
+
+  /**
+   * Send mode for a drawer, offered where it fits the FM-1 (#1788): worked out on a copy with every send up, so the send
+   * bus counts as it will once used; where it does not fit, the item says why and changes nothing.
+   */
+  private sendModeItem(d: AssemblyInst): MenuItem {
+    const copy = structuredClone(this.patch);
+    const twin = assemblyById(copy, d.id)!;
+    setSendMode(copy, twin, true);
+    for (const id of twin.drawer!.send!) for (const k of ['l1', 'l2', 'l3', 'l4']) copy.modules.find((m) => m.id === id)!.params[k] = 0.5;
+    const over = deviceBudget(copy).over;
+    const text = 'Send mode (a send row per voice; the drawer adds its effects to the dry sound)';
+    if (!over.length) return { text, run: () => this.change(() => setSendMode(this.patch, d, true)) };
+    const why = over.map(overText).join(', ');
+    return { text: `${text}: does not fit the FM-1 (${why})`, run: () => this.ev.onError(`Send mode does not fit the FM-1 here: ${why}.`) };
   }
 
   /** an effect card's ⋯ in a drawer */

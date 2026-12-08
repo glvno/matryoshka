@@ -612,6 +612,10 @@ The rows under one card heading; it holds one or more groups.
 
 The control for a choice parameter: a notched groove with the jack on the live choice.
 
+### Send mode
+
+A way an instrument's [FX drawer](#fx-drawer) can work. Each voice of the instrument gets a send row, how much of it goes to the drawer. The drawer plays the sum of the sends, and its sound is added to the instrument's dry sound, as an aux send and return on a mixing desk. In insert mode, the other way, the instrument's whole sound goes through the drawer.
+
 ### SEQ page
 
 The FM-1 screen, opened by SEQ, showing a track on an 8 × 16 grid. A drum track shows its Drum map rows: black keys pick rows and white keys enter steps. A melodic track shows a piano roll of 8 pitches: its keys play notes, or enter notes in step record.
