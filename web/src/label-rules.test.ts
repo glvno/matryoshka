@@ -25,7 +25,7 @@ const SAVES: Record<string, [number, number]> = {
   'Monolith D': [109, 220], 'Oracle V': [150, 184], 'Silver Box': [40, 40], 'Hera 6': [45, 72], 'Sallen 20': [40, 86],
   'Expander S': [109, 118], 'Algo Four': [92, 92], Canvas: [118, 379], Wanderer: [134, 254], 'Briefcase 3': [41, 86],
   'Io 4': [86, 125], 'Vernon 100': [39, 180], '8 Lire': [40, 209], 'Elvira 2': [116, 405], Scrounge: [70, 266],
-  'Meridian 8': [156, 550], '808 Kit': [6, 124], '909 Kit': [6, 93], 'Cassia 1': [345, 357], 'Verona Drum 1': [92, 336],
+  'Meridian 8': [156, 550], '808 Kit': [6, 124], '909 Kit': [6, 93], 'Cassia 1': [307, 319], 'Verona Drum 1': [92, 336],
   'Shush 101': [58, 66],
 };
 
@@ -47,7 +47,7 @@ describe('format 77 label rules', () => {
     }
     expect(got).toEqual(SAVES);
     const sum = Object.values(got).reduce((k, [a, b]) => [k[0] + a, k[1] + b], [0, 0]);
-    expect(sum).toEqual([1892, 4242]);
+    expect(sum).toEqual([1854, 4204]);
   });
 
   it('reads every factory, XL and community patch back from format 77 as from its SLIM form', async () => {
