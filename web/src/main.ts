@@ -8,7 +8,7 @@ import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
-import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, userPresets, type Preset } from './device-presets';
+import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, sameName, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import { chipStar, soundLabel } from './sound-names';
 import { factoryRestored, fm1Takes, presetsSaved as syncSaved, sendToFm1, updateOlder, type PresetChange } from './preset-sync';
@@ -49,11 +49,13 @@ import { askUpdatePalette } from './update-palette-view';
 import { updateNote } from './palette-update';
 import { idbPlans, memoryPlans, PalettePlans, workerRunner } from './palette-plans';
 import { drawerClash, olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
-import { Palette, type Chip as PaletteChip, type SlotOrigin } from './palette';
+import { Palette, SCENES_NEED, type Chip as PaletteChip, type SlotOrigin } from './palette';
+import { nextSceneName, sceneRows, sceneSound } from './palette-scene';
+import { askScene } from './palette-scene-view';
 import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { saveBase, saveOpenPatch } from './patch-save';
-import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
+import { chipLabel, ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { idbBackend as paletteBackend, isPaletteFile, memoryBackend as paletteMemory, paletteFile, paletteFileName, readPaletteFile, SavedPaletteStore, soundChip, soundOf, type PaletteSound, type SavedPalette } from './saved-palettes';
 import { buildPalettesSection, SAVED_UPDATE_TITLE, type PalettesSection } from './library-palettes';
@@ -1780,6 +1782,7 @@ const patchMenu = (): MenuItem[] => {
     { text: 'Store to an FM-1 slot\u2026', run: toastResult(() => storeToSlot()) },
     { text: 'Add to palette', run: () => addCurrentToPalette($('patch-menu-btn')) },
     { text: 'Add to palette ▸', run: () => popMenu(paletteChoiceItems($('patch-menu-btn')), $('patch-menu-btn')) },
+    { text: 'Save scene…', run: () => void saveScene($('patch-menu-btn')), disabled: sceneHint() },
     { text: 'FM-1 & MIDI settings\u2026', run: () => $<HTMLDialogElement>('device-bar').showModal(), rule: true },
   ];
   if (capabilityExperiment) items.push({ text: 'Inspect assembly capabilities…', run: () => void openCapabilityInspector(), rule: true });
@@ -2150,6 +2153,11 @@ const paletteActs: PaletteActions = {
   drop: (pos, item) => void dropOnFm1(pos, item),
   save: () => void saveFm1Palette(),
   update: (anchor) => void updateFm1Palette(anchor),
+  // a scene chip's ⋯ and right-click (#1481): Edit scene… opens the dialog filled in; × empties it as any chip
+  sceneMenu: (pos, anchor, at) => popMenu([
+    { text: 'Edit scene…', run: () => void saveScene(anchor, pos) },
+    { text: 'Remove from the palette', danger: true, rule: true, run: () => void palette?.remove(pos) },
+  ], anchor, at),
 };
 /** the Library's dock: the FM-1's palette, or the saved palette open in Library › Palettes */
 const dockActs: PaletteActions = {
@@ -2159,6 +2167,7 @@ const dockActs: PaletteActions = {
   drop: (pos, item) => { const p = dockState()?.saved; if (p) void dropOnSaved(p.id, pos, item, chipAt(pos)); else paletteActs.drop(pos, item); },
   save: paletteActs.save,
   update: (anchor) => { const p = dockState()?.saved; if (p) void updateSavedPalette(p); else paletteActs.update?.(anchor); },
+  sceneMenu: (pos, anchor, at) => { const p = dockState()?.saved; if (p) savedSceneMenu(p.id, pos, anchor, at); else paletteActs.sceneMenu?.(pos, anchor, at); },
 };
 const paletteSide = new PaletteView(paletteActs);
 snapColumn.querySelector('.snap-foot')!.after(paletteSide.el);
@@ -2213,8 +2222,11 @@ function renderPalette(): void {
   }
   renderPaletteRail(paletteRail, chips, mode, paletteActs.click);
   // (the FM-1 tab's HOME-held overview shows the same palette, as the FM-1 has it or as last read, each entry by its first
-  // preset's name and its patch's, D-942)
-  emu.ui?.palette((palette.now?.positions ?? []).map((p, i) => ({ ...p, preset: chips[i]?.presets[0] ?? '' })), palette.now?.cur ?? null, palette.now?.next ?? null);
+  // preset's name and its patch's, D-942; a scene by its name, boxed, its patch's name left out when the page plays it)
+  emu.ui?.palette((palette.now?.positions ?? []).map((p, i) => {
+    const s = chips[i]?.scene;
+    return { ...p, preset: s ? s.name : chips[i]?.presets[0] ?? '', ...(s ? { scene: { atOnce: s.atOnce, here: !!s.here } } : {}) };
+  }), palette.now?.cur ?? null, palette.now?.next ?? null);
 }
 palette = new Palette({
   device,
@@ -2238,6 +2250,13 @@ palette = new Palette({
     onEditorPatch = true;
     indicesHeld = true;
     installedLayout = deviceLayoutKey(editor.patch);
+  },
+  // a scene (#1481) loaded into the candidate heard: from the FM-1 under Live it is the FM-1's change (nothing goes back,
+  // and it sent no PARAM_NOW for it), from a chip click without Live an edit of the editor's own
+  loadScene(entry, fm1) {
+    const was = fromDevice;
+    fromDevice = fm1;
+    try { return editor.sceneLoad(entry); } finally { fromDevice = was; }
   },
   kept(slot) {
     // the FM-1 saved the patch it plays from the editor into the palette (HOME + a black key held, #1244): nothing loads
@@ -2319,6 +2338,66 @@ const addCurrentToPalette = (anchor?: HTMLElement | null): void => {
   if (palette?.linked) return void addHeardToFm1(anchor);
   popMenu(paletteChoiceItems(anchor), anchor?.isConnected ? anchor : status);
 };
+/** why Save scene… is greyed now (an FM-1 linked whose firmware has no scenes, #1481), or undefined */
+const sceneHint = (): string | undefined => (device.connected && device.info && !device.scenes ? SCENES_NEED : undefined);
+/**
+ * Save scene… (#1481, the patch ⋯ menu, a candidate's menu, Commands) and Edit scene… (`edit`: a scene chip's position):
+ * the dialog (palette-scene-view.ts), its rows the devices of the patch heard with presets (palette-scene.ts sceneRows;
+ * editing: of the scene's patch as a switch opens it, Palette.sceneBase, its own presets picked), the FM-1's presets among
+ * them. Save puts the patch with the presets picked into the palette as that scene (Palette.add with `scene`): the presets
+ * the FM-1 lacks first, the slot when the FM-1 has none of the patch (D-1240), then the entry, with Undo as any add.
+ */
+async function saveScene(anchor?: HTMLElement | null, edit?: number): Promise<void> {
+  if (!palette) return;
+  const hint = sceneHint();
+  if (hint) return void (status.textContent = hint);
+  if (!palette.linked) return void (status.textContent = device.connected ? 'The palette needs FM-1 firmware 1.26: update the FM-1' : 'Connect the FM-1 to save a scene into its palette');
+  const entry = edit === undefined ? undefined : palette.entries[edit] ?? undefined;
+  const base = edit === undefined ? structuredClone(editor.patch) : await palette.sceneBase(edit);
+  if (!base) return void (status.textContent = `Palette ${edit! + 1}: no copy of the scene's patch in this browser or on the FM-1`);
+  const onFm1 = device.hasPresets ? await fm1Presets(base, device).catch(() => []) : [];
+  const rows = sceneRows(base, onFm1, entry);
+  if (!rows.length) return void (status.textContent = 'No device of this patch has a preset: a scene sets one at least');
+  const chips = palette.chips();
+  const ans = await askScene({
+    title: edit === undefined ? 'Save scene' : 'Edit scene',
+    name: entry?.scene?.name ?? nextSceneName(palette.entries.flatMap((e) => (e?.scene ? [e.scene.name] : []))),
+    atOnce: entry?.scene?.atOnce ?? false,
+    pos: edit ?? palette.firstEmpty() ?? 0,
+    own: edit,
+    positions: chips.map((c) => ({ text: `${c.pos + 1} · ${c.state === 'empty' ? 'EMPTY' : chipLabel(c)}`, full: c.state !== 'empty' })),
+    rows,
+    anchor: anchor?.isConnected ? anchor : null,
+  });
+  if (!ans) return;
+  // (a preset only the FM-1 has goes along as the sound's own, so its device keeps its true name, D-1226)
+  const presets = ans.picks.map((x) => x.preset).filter((p) => onFm1.some((f) => f.structure === p.structure && sameName(f.name, p.name)));
+  const name = edit === undefined ? editor.patch.name.trim() || 'Untitled' : palette.now?.positions[edit]?.name || base.name;
+  await palette.add(name, sceneSound(base, ans.picks), { pos: ans.pos, presets, scene: { name: ans.name, atOnce: ans.atOnce, devices: ans.picks.map((x) => x.asm) } });
+}
+/** a scene chip's menu in saved palette `id` (#1481): Edit scene… and Remove */
+function savedSceneMenu(id: string, pos: number, anchor: HTMLElement, at?: { x: number; y: number }): void {
+  popMenu([
+    { text: 'Edit scene…', run: () => void editSavedScene(id, pos, anchor) },
+    { text: 'Remove', danger: true, rule: true, run: () => void paletteStore.setSound(id, pos, null) },
+  ], anchor, at);
+}
+/** Edit scene… on a saved palette's scene (#1481): the same dialog, from the sound's patch, its devices on the scene's
+ *  presets; Save keeps the sound with the presets picked loaded as that scene, at the position chosen (what that held is
+ *  replaced, with Undo, as a drop does) */
+async function editSavedScene(id: string, pos: number, anchor?: HTMLElement | null): Promise<void> {
+  const p = paletteStore.get(id), s = p?.sounds[pos];
+  if (!p || !s?.scene) return;
+  const rows = sceneRows(s.patch, s.presets, s.scene);
+  const ans = await askScene({
+    title: 'Edit scene', name: s.scene.name, atOnce: s.scene.atOnce, pos, own: pos,
+    positions: p.sounds.map((x, i) => { const c = soundChip(x, i); return { text: `${i + 1} · ${x ? chipLabel(c) : 'EMPTY'}`, full: !!x }; }),
+    rows, anchor: anchor?.isConnected ? anchor : null,
+  });
+  if (!ans) return;
+  const sound = soundOf(s.name, sceneSound(s.patch, ans.picks), [...s.presets, ...ans.picks.map((x) => x.preset).filter((q) => !q.factory)]);
+  setSavedSound(id, ans.pos, { ...sound, scene: { name: ans.name, atOnce: ans.atOnce, devices: ans.picks.map((x) => x.asm) } });
+}
 /** Library › Palettes with saved palette `id` open */
 function openSavedPalette(id: string): void {
   setLibrarySection('palettes');
@@ -2630,6 +2709,7 @@ const snapshotMenu = (s: Snapshot, anchor: HTMLElement): MenuItem[] => {
     // palette, a saved palette or a new one. Both ask for the name
     { text: heard ? 'Add to palette' : 'Hear it, then Add to palette', run: onHeard(() => addCurrentToPalette(anchor)) },
     { text: heard ? 'Add to palette ▸' : 'Hear it, then Add to palette ▸', run: onHeard(() => popMenu(paletteChoiceItems(anchor), anchor.isConnected ? anchor : document.querySelector<HTMLElement>('#snapshot-strip .snap.shown .snap-more') ?? status)) },
+    { text: heard ? 'Save scene…' : 'Hear it, then Save scene…', run: onHeard(() => void saveScene(anchor.isConnected ? anchor : document.querySelector<HTMLElement>('#snapshot-strip .snap.shown .snap-more'))), disabled: sceneHint() },
     ...(presetEngines(editor.patch).length ? [{ text: heard ? 'Save preset as…' : 'Hear it, then Save preset as…', run: onHeard(() => savePresetAs(anchor)) }] : []),
     { text: 'Save…', run: () => void saveSnapshot(s) },
     { text: 'Delete', key: heard ? 'Alt+X' : undefined, danger: true, run: () => removeCandidate(s.letter) },
@@ -3072,6 +3152,7 @@ const commands = (): Command[] => {
     ...WHEEL_SETTINGS.filter((m) => m !== editor.wheelMode).map((m) => ({ kind: 'command' as const, label: `Scroll wheel: ${m}`, keywords: 'mouse trackpad wheel zoom pan scroll setting', run: () => setWheelMode(m) })),
     { kind: 'command', label: 'Store to an FM-1 slot\u2026', keywords: 'bank flash save device', run: () => void storeToSlot() },
     { kind: 'command', label: 'Add to palette', detail: 'the FM-1’s palette: the first empty position', keywords: 'palette collect project black key home switch fm-1 chip', run: () => addCurrentToPalette() },
+    { kind: 'command', label: 'Save scene to palette…', detail: sceneHint() ?? 'the FM-1’s palette: presets that load into the patch while it plays', keywords: 'palette scene preset devices bar line fm-1 chip snapshot', run: () => void saveScene() },
     ...paletteStore.all().map((p) => ({ kind: 'command' as const, label: `Add to palette: ${p.name}`, detail: 'a saved palette: the first empty position', keywords: 'palette collect saved library', run: () => void addHeardToSaved(p.id) })),
     { kind: 'command', label: 'Add to palette: new palette', detail: 'a new saved palette in Library › Palettes', keywords: 'palette collect saved library create', run: () => void addHeardToSaved(null) },
     ...paletteStore.all().map((p) => ({ kind: 'command' as const, label: `Send ${p.name} to the FM-1`, detail: 'replaces the FM-1’s whole palette', keywords: 'palette saved upload device', run: () => void sendSavedPalette(p) })),
@@ -5067,6 +5148,7 @@ palettesPane = libraryPanes.palettes = buildPalettesSection($('lib-palettes'), {
     }),
   }),
   dropSound: (id, pos, item, anchor) => void dropOnSaved(id, pos, item, anchor),
+  sceneMenu: (p, pos, anchor, at) => savedSceneMenu(p.id, pos, anchor, at),
   renamed(p, was, replaced) {
     status.textContent = `${p.name} replaced the palette of that name`;
     showUndo(status.textContent, () => {

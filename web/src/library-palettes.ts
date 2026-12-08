@@ -27,6 +27,9 @@ export interface PalettesEvents {
   /** a patch dropped on chip `pos` of palette `id` (main names it as Add to palette does and replaces what is there, with
    *  Undo, D-1233); `anchor` the chip */
   dropSound(id: string, pos: number, item: PatchDragItem, anchor: HTMLElement): void;
+  /** a scene chip's ⋯ or right-click (#1481) on position `pos` of palette `p`: its menu (Edit scene…) under `anchor`, or
+   *  at the right-click's point `at` */
+  sceneMenu?(p: SavedPalette, pos: number, anchor: HTMLElement, at?: { x: number; y: number }): void;
   /** palette `p` was renamed from `was` over `replaced`, a palette of that name (D-1234): main offers Undo */
   renamed(p: SavedPalette, was: string, replaced: SavedPalette): void;
   /** the open patch's candidates, as drag sources */
@@ -125,6 +128,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     move(from, to) { if (openId) store.move(openId, from, to); },
     drop(pos, item) { dropOn(pos, item); },
     update() { const p = current(); if (p) ev.update(p); },
+    sceneMenu(pos, anchor, at) { const p = current(); if (p) ev.sceneMenu?.(p, pos, anchor, at); },
   }, 'lpal-chips');
   const candHead = el('h3', { class: 'lpal-sub' });
   const candRows = el('div', { class: 'lpal-cand-list' });

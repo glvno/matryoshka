@@ -9,7 +9,9 @@
 // is headed ON THE FM-1 (after Send to FM-1: "· from Palette 3") with Update palette… and Save as a palette; a saved
 // palette (#1236, library-palettes.ts) uses the same square in mode `saved`: a click hears the sound, drops, moves and ×
 // change the saved palette. Under the head, when entries use older versions: "3 entries use older versions · Update
-// palette" (owner 2026-12-02, Q15).
+// palette" (owner 2026-12-02, Q15). A scene's chip (#1481) reads SCENE and its name, its patch's name, and how many
+// devices it changes and when it lands ("3 devices · bar", "2 of 3 fit" with the open patch its own), its number boxed
+// as the FM-1 draws it; its ⋯ and right-click open its menu (Edit scene…).
 import type { Chip } from './palette';
 import { patchDropTarget, DRAG_START_PX, type PatchDragItem } from './patch-drag';
 import { chipName } from './sound-names';
@@ -28,6 +30,8 @@ export interface PaletteActions {
   /** Update palette (owner 2026-12-02, Q15): entries onto today's versions, stored patches folded into presets where
    *  they now fit; `anchor` the button pressed */
   update?(anchor: HTMLElement): void;
+  /** a scene chip's ⋯ menu or right-click (#1481): Edit scene… and the rest; `at` the right-click's point */
+  sceneMenu?(pos: number, anchor: HTMLElement, at?: { x: number; y: number }): void;
 }
 
 /** the head of the FM-1's square */
@@ -42,13 +46,22 @@ export const PALETTE_NOTE: Record<PaletteMode, string> = {
 };
 
 /** a chip's name (owner 2026-12-02, N1, N7): its presets' names joined with " + ", else its own; the playing chip's live
- *  asterisk while the sound the editor plays differs from those presets */
-export const chipLabel = (c: Chip): string => `${chipName(c.name, c.presets)}${c.star ? '*' : ''}`;
+ *  asterisk while the sound the editor plays differs from those presets. A scene's (#1481): SCENE and its name */
+export const chipLabel = (c: Chip): string => `${c.scene ? `SCENE ${c.scene.name}` : chipName(c.name, c.presets)}${c.star ? '*' : ''}`;
 
-/** a chip's second line: its own name when the chip is named after its presets, and the pattern (P01 …) */
+/** a chip's second line: its own name when the chip is named after its presets, and the pattern (P01 …); a scene's: its
+ *  patch's name */
 export function chipMeta(c: Chip): string {
+  if (c.scene) return c.name;
   const own = c.presets.length && chipName(c.name, c.presets) !== c.name ? c.name : '';
   return [own, `P${String(c.pattern + 1).padStart(2, '0')}`].filter(Boolean).join(' · ');
+}
+
+/** a scene chip's third line: how many devices it changes ("2 of 3 fit" when the open patch is its and can load fewer)
+ *  and when it lands: "3 devices · bar", "1 device · at once" */
+export function sceneLine(s: NonNullable<Chip['scene']>): string {
+  const n = s.fit === undefined ? `${s.devices} device${s.devices === 1 ? '' : 's'}` : `${s.fit} of ${s.devices} fit`;
+  return `${n} · ${s.atOnce ? 'at once' : 'bar'}`;
 }
 
 /** a chip's hover text */
@@ -57,17 +70,19 @@ function chipTitle(c: Chip, mode: PaletteMode): string {
   if (mode === 'old') return `Palette ${n}: ${PALETTE_NOTE.old}`;
   if (mode === 'saved') {
     if (c.state === 'empty') return `${n}: empty. Drag a patch or a candidate here`;
+    if (c.scene) return `${n}: ${chipLabel(c)} (${c.name}, ${sceneLine(c.scene)}). Click to hear it in the editor; Send to FM-1 puts it there as a scene; drag onto another chip to move it`;
     const own = c.presets.length && chipName(c.name, c.presets) !== c.name ? ` (${c.name})` : '';
     return `${n}: ${chipLabel(c)}${own}, pattern ${c.pattern + 1}. Click to hear it in the editor; drag onto another chip to move it`;
   }
   if (c.state === 'empty') return mode === 'live' ? `Palette ${n}: empty. Drag a patch here, or hold HOME and black key ${n} for 1 s on the FM-1 to save the sound there` : `Palette ${n}: empty`;
-  const own = c.presets.length && chipName(c.name, c.presets) !== c.name ? `, patch ${c.name}` : '';
-  const what = `Palette ${n}: ${chipLabel(c)}${c.star ? ' (the sound you hear differs from its presets)' : ''}${own}, pattern ${c.pattern + 1}`;
+  const own = c.scene ? `, patch ${c.name}, ${sceneLine(c.scene)}` : c.presets.length && chipName(c.name, c.presets) !== c.name ? `, patch ${c.name}` : '';
+  const what = `Palette ${n}: ${chipLabel(c)}${c.star ? ' (the sound you hear differs from its presets)' : ''}${own}${c.scene ? '' : `, pattern ${c.pattern + 1}`}`;
   if (c.state === 'missing') return `${what}. MISSING: its slot no longer holds this patch, so the FM-1 skips it`;
   const here = c.copy ? '' : c.fromFm1 ? ' (no copy of it in this browser: it opens from the FM-1, its assemblies rebuilt from the ones this browser knows)' : ' (no copy of it in this browser)';
+  const click = c.scene ? 'Click to recall the scene: its presets load into its patch (on the FM-1 playing: at the next bar line, or at once as the scene says)' : 'Click to switch the FM-1 to it (playing: at the next bar line)';
   return mode === 'live'
-    ? `${what}${here}. Click to switch the FM-1 to it (playing: at the next bar line); drag onto another chip to move it`
-    : `${what}${here}. Click to open it`;
+    ? `${what}${here}. ${click}; drag onto another chip to move it${c.scene ? '; right-click or ⋯ to edit it' : ''}`
+    : `${what}${here}. Click to ${c.scene ? 'recall' : 'open'} it`;
 }
 
 /** the saved palettes' check in progress (D-1514): a thin bar and "checking 3 of 20" (`set`: palette `n` of `of`; null
@@ -206,7 +221,7 @@ export class PaletteView {
 
   private chip(c: Chip, mode: PaletteMode): HTMLElement {
     const r = document.createElement('div');
-    r.className = `pal-chip ${c.state}`;
+    r.className = `pal-chip ${c.state}${c.scene ? ' scene' : ''}`;
     r.dataset.pos = String(c.pos);
     r.classList.toggle('cur', c.cur);
     r.classList.toggle('next', c.next);
@@ -222,6 +237,12 @@ export class PaletteView {
     meta.className = 'pal-meta';
     meta.textContent = c.state === 'missing' ? 'MISSING' : c.state === 'ok' ? chipMeta(c) : '';
     r.append(num, name, meta);
+    if (c.scene && c.state === 'ok') {
+      const line = document.createElement('span');
+      line.className = 'pal-scene';
+      line.textContent = sceneLine(c.scene);
+      r.append(line);
+    }
     if (c.next) {
       const tag = document.createElement('span');
       tag.className = 'pal-tag';
@@ -250,6 +271,19 @@ export class PaletteView {
     x.onclick = (e) => { e.stopPropagation(); this.act.remove(c.pos); };
     x.onpointerdown = (e) => e.stopPropagation();
     r.append(x);
+    const menu = this.act.sceneMenu;
+    if (c.scene && menu) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'pal-more';
+      more.textContent = '⋯';
+      more.title = `Scene ${c.scene.name}: Edit scene…`;
+      more.setAttribute('aria-label', more.title);
+      more.onclick = (e) => { e.stopPropagation(); menu(c.pos, more); };
+      more.onpointerdown = (e) => e.stopPropagation();
+      r.append(more);
+      r.oncontextmenu = (e) => { e.preventDefault(); menu(c.pos, r, { x: e.clientX, y: e.clientY }); };
+    }
     r.onpointerdown = (e) => this.drag(e, r, c.pos);
     return r;
   }

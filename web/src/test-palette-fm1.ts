@@ -6,7 +6,9 @@
 // (PRESETS, PRESET_GET, PRESET_PUT, PRESET_PUT2, PRESET_GET2, PRESET_DEL; a room of `presetRoom` presets, then the store
 // is full), and PALETTE's six
 // ops with their ACKs, PALETTE_NOW (unasked only after a GET) and PALETTE_ENTRY; and the panel's switch (`tap`) and
-// hold-save (`holdSave`). It answers on a fake Web MIDI input, a millisecond later.
+// hold-save (`holdSave`). With `features27` (INFO byte 27) it says it recalls scenes (#1481): a scene of the slot it
+// plays loads in place (PALETTE_NOW with no SLOT_NOW), or answers S_LOAD with `nothingFits`. It answers on a fake Web
+// MIDI input, a millisecond later.
 import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
 import { FORMAT_1_33 } from './patchbin';
 import { decodePresetV2 } from './preset-v2';
@@ -61,6 +63,10 @@ export class PaletteFm1 {
   cur: number | null = null;
   next: number | null = null;
   seq = 0;
+  /** the slot it plays (a switch's), null not known: a scene of it loads in place (#1481: PALETTE_NOW, no SLOT_NOW) */
+  playingSlot: number | null = null;
+  /** none of a scene's presets loads in place: GO answers status 3 (S_LOAD) and nothing changes */
+  nothingFits = false;
   /** the transport runs: GO waits for the bar line (next), until `bar()` */
   running = false;
   /** the editor sent GET since HELLO: PALETTE_NOW goes out unasked */
@@ -83,7 +89,7 @@ export class PaletteFm1 {
   private put2Bytes: number[] = [];
 
   /** `firmware`: the Matryoshka version its INFO reports (bytes 9..11), 1.33.0 when not given */
-  constructor(o: { features?: number; features25?: number; features26?: number; slots?: SlotInfo[]; presetRoom?: number; firmware?: readonly [number, number, number] } = {}) {
+  constructor(o: { features?: number; features25?: number; features26?: number; features27?: number; slots?: SlotInfo[]; presetRoom?: number; firmware?: readonly [number, number, number] } = {}) {
     const port = (id: string): PalettePort => {
       const p: PalettePort = { id, name: 'Matryoshka', manufacturer: '', state: 'connected', onmidimessage: null, sent: [], send: (d) => void p.sent.push(Uint8Array.from(d)) };
       return p;
@@ -99,7 +105,7 @@ export class PaletteFm1 {
     // (it reads patch formats 48 to 73, FX drawers included, and stores FX drawer presets, as firmware 1.33 does: the
     // factory patches with SC OUT or the factory Compressor are format 73, D-1246)
     const [major, minor, patch] = o.firmware ?? [1, 33, 0];
-    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26]);
+    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26, o.features27 ?? 0]);
     this.o.send = (d) => {
       const bytes = Uint8Array.from(d);
       this.o.sent.push(bytes);
@@ -277,7 +283,9 @@ export class PaletteFm1 {
     const e = this.entries[pos]!;
     this.cur = pos;
     this.next = null;
-    this.reply(frame(CMD.slotNow, [e.slot, ...name20(e.name)]));
+    // (a scene of the slot playing loads in place: no SLOT_NOW, its presets loaded without PARAM_NOW)
+    if (!(e.scene && this.playingSlot === e.slot)) this.reply(frame(CMD.slotNow, [e.slot, ...name20(e.name)]));
+    this.playingSlot = e.slot;
     this.report();
   }
 
@@ -317,6 +325,7 @@ export class PaletteFm1 {
       const st = this.state(pos);
       if (!st) return this.ack(PALETTE.cmd, pos, 6);
       if (st === 2) return this.ack(PALETTE.cmd, pos, 8);
+      if (this.nothingFits && this.entries[pos]?.scene && this.playingSlot === this.entries[pos]!.slot) return this.ack(PALETTE.cmd, pos, 3);
       if (this.running) {
         this.next = pos;
         this.ack(PALETTE.cmd, pos, 0, 1);

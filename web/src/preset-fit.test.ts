@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // A sound of today's factory engines taken as its factory patch when that patch added devices around the engines since
 // (#1563, D-1248, preset-fit.ts aroundEngines through bringToSlot): Community's archived originals of today's engines
-// against today's factory patches.
+// against today's factory patches. And a palette scene loaded in place (#1481, applyScene, sceneFits).
 import { beforeEach, describe, expect, it } from 'vitest';
-import { drawers, effectsOf } from './assembly';
+import { FACTORY } from './assemblies';
+import { drawers, effectsOf, insertAssembly, type AssemblyInst } from './assembly';
 import { archivedOriginals } from './community-factory';
-import { setFactoryPresets } from './device-presets';
-import { addModule, type Patch } from './patch';
+import { addUserPreset, applyPreset, currentValues, presetsOf, setFactoryPresets } from './device-presets';
+import { setRows } from './fx-preset';
+import { addModule, connect, newPatch, type Patch } from './patch';
 import { DEFS } from './modules';
-import { encodePatch } from './patchbin';
-import { bringToSlot, patchStructure, presetFit } from './preset-fit';
+import { encodePatch, layout } from './patchbin';
+import { applyEntry, applyScene, bringToSlot, paletteDevices, patchStructure, presetFit, sceneFits } from './preset-fit';
 import { FM1_PRESETS } from './presets';
-import { PRESET_VALUES_V2_MAX } from './protocol';
+import { PRESET_VALUES_V2_MAX, type PaletteEntry } from './protocol';
+import { rowOrder, structureOf } from './structure';
 
 const mem = new Map<string, string>();
 beforeEach(() => {
@@ -71,5 +74,54 @@ describe('a sound of today\'s engines on its factory patch with devices added ar
     const { sound, slot } = pair('Monolith D v1.13');
     addModule(slot, DEFS.lfo, 0, 0);
     expect(bringToSlot(sound, slot, encode)).toBeNull();
+  });
+});
+
+describe('a palette scene loaded in place (#1481)', () => {
+  /** two Oracle V (heard on the output's l and r), both on user preset Warm1, Bright beside it; pattern 3 selected */
+  function pair2(): { p: Patch; a: AssemblyInst; b: AssemblyInst } {
+    const p = newPatch(DEFS);
+    const out = p.modules.find((m) => m.type === 'output')!;
+    const [a, b] = [0, 1].map((i) => {
+      const x = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Oracle V')!, i * 400, 0);
+      connect(p, DEFS, x.outputs[0], { module: out.id, port: DEFS.output.inputs[i].name });
+      return x;
+    });
+    const s = structureOf(p, a), values = currentValues(p, a);
+    addUserPreset(s, 'Warm1', values);
+    addUserPreset(s, 'Bright', values.map((v, i) => (i === 0 ? v + 0.25 : v)));
+    for (const x of [a, b]) applyPreset(p, x, presetsOf(p, x).find((q) => q.name === 'Warm1')!);
+    p.modules.find((m) => m.type === 'fm1')!.seq = { pattern: 3 };
+    return { p, a, b };
+  }
+  /** a scene naming assembly `asm` of `p` on preset `name` */
+  const sceneOf = (p: Patch, asm: number, name: string): PaletteEntry => {
+    const dev = layout(p).devs.findIndex((d) => d.asm === asm);
+    return { slot: 0, pattern: 0, name: 'INIT', devices: [{ ...paletteDevices(p).find((d) => d.dev === dev)!, name }], scene: { name: 'DROP', atOnce: false } };
+  };
+
+  it('loads the device it names, values only; the device it does not name, the pattern and the song stay', () => {
+    const { p, a, b } = pair2();
+    const before = currentValues(p, a);
+    const e = sceneOf(p, b.id, 'Bright');
+    expect(applyScene(p, e)).toEqual([]);
+    expect(b.preset).toBe('Bright');
+    expect(a.preset).toBe('Warm1');
+    expect(currentValues(p, a)).toEqual(before);
+    expect(p.modules.find((m) => m.type === 'fm1')!.seq).toEqual({ pattern: 3 });
+    // (applyEntry, a switch's, selects the entry's pattern instead)
+    applyEntry(p, e);
+    expect(p.modules.find((m) => m.type === 'fm1')!.seq?.pattern ?? 0).toBe(0);
+  });
+  it('loads a device on that preset\'s name again (its knob edits go); names what it cannot load; sceneFits counts the rest', () => {
+    const { p, b } = pair2();
+    const e = sceneOf(p, b.id, 'Warm1');
+    const was = currentValues(p, b)[0];
+    setRows(p, rowOrder(p, b).slice(0, 1), [was + 0.1]);
+    expect(applyScene(p, e)).toEqual([]);
+    expect(currentValues(p, b)[0]).toBeCloseTo(was);
+    const lost: PaletteEntry = { ...e, devices: [...e.devices, { dev: 9, structure: 0x1234, pstructure: 0, name: 'ELSEWHERE' }, { ...e.devices[0], name: 'NO SUCH' }] };
+    expect(sceneFits(p, lost)).toBe(1);
+    expect(applyScene(p, lost)).toEqual(['ELSEWHERE', 'NO SUCH']);
   });
 });

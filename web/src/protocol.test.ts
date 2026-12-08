@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
-import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE_PALETTE, hasPaletteFeature, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry } from './protocol';
+import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
 /** sandbox_msg.h's SB_* sizes, its #define expressions evaluated in order */
 const SB: Record<string, number> = {};
@@ -362,6 +362,40 @@ describe('the palette on the wire (#1196)', () => {
     const e = decodePaletteEntry(encodePaletteEntry(many))!;
     expect(e.devices).toHaveLength(PALETTE_DEVS);
     expect(e.devices[0].name).toBe('A VERY LONG PRES');
+  });
+  // the scene vector (#1481): firmware/test/palette_test.c and tools/m1_link_test.py assert the same bytes and hash
+  const DROP: PaletteEntry = { ...MONOLITH, scene: { name: 'DROP', atOnce: false } };
+  const DROP_BYTES = hex('00 02 4D 4F 4E 4F 4C 49 54 48 20 44 00 00 00 00 00 00 00 00 00 00 02 00 78 56 34 12 78 56 34 12 05 57 41 52 4D 31 FF 53 43 4E 31 00 00 00 00 04 44 52 4F 50');
+  it('a scene (#1481): the shared entry, its marker last (dev 0xFF, "SCN1", the flags, the name), 52 bytes, hash 0xE0F8', () => {
+    expect([SCENE_DEV, SCENE_STRUCTURE, SCENE_DEVS, FEATURE27_SCENES, FEATURE27_PRESET_LOAD]).toEqual([0xff, 0x314e4353, 11, 2, 1]);
+    expect(encodePaletteEntry(DROP)).toEqual(DROP_BYTES);
+    expect(DROP_BYTES).toHaveLength(52);
+    expect(paletteHash(DROP)).toBe(0xe0f8);
+    expect(decodePaletteEntry(DROP_BYTES)).toEqual(DROP);
+    expect(parsePaletteEntry([5, ...DROP_BYTES])).toEqual({ pos: 5, entry: DROP });
+    expect(PAL_LOAD).toBe(3);
+    expect(PAL_STATUS[PAL_LOAD]).toMatch(/scene/);
+  });
+  it('a scene\'s flags: bit 0 lands at once; bits it does not know are ignored reading; the tempo still follows the devices', () => {
+    const once = encodePaletteEntry({ ...DROP, scene: { name: 'DROP', atOnce: true } });
+    expect(once.slice(43, 47)).toEqual([1, 0, 0, 0]);
+    expect(decodePaletteEntry(once)!.scene).toEqual({ name: 'DROP', atOnce: true });
+    const later = [...DROP_BYTES];
+    later[43] = 0x02;   // (a flag of a later firmware)
+    expect(decodePaletteEntry(later)!.scene).toEqual({ name: 'DROP', atOnce: false });
+    const T = [0x00, 0x00, 0x78, 0x00];
+    expect(encodePaletteEntry({ ...DROP, tempo: 120 })).toEqual([...DROP_BYTES, ...T]);
+    expect(decodePaletteEntry([...DROP_BYTES, ...T])).toEqual({ ...DROP, tempo: 120 });
+  });
+  it('a marker anywhere but last makes the entry malformed; a scene keeps 11 devices at most, its name cut to 16', () => {
+    const first = hex('00 02 4D 4F 4E 4F 4C 49 54 48 20 44 00 00 00 00 00 00 00 00 00 00 02 FF 53 43 4E 31 00 00 00 00 04 44 52 4F 50 00 78 56 34 12 78 56 34 12 05 57 41 52 4D 31');
+    expect(decodePaletteEntry(first)).toBeNull();
+    const many: PaletteEntry = { ...KIT, devices: Array.from({ length: 14 }, (_, dev) => ({ dev, structure: 1, pstructure: 0, name: 'P' })), scene: { name: 'A VERY LONG SCENE NAME', atOnce: false } };
+    const bytes = encodePaletteEntry(many);
+    expect(bytes[22]).toBe(PALETTE_DEVS);
+    const e = decodePaletteEntry(bytes)!;
+    expect(e.devices).toHaveLength(SCENE_DEVS);
+    expect(e.scene).toEqual({ name: 'A VERY LONG SCEN', atOnce: false });
   });
   it('v2 (1.34, Q11a): an entry may end with the patch tempo, i32 LE Q16; sent only when the FM-1 keeps it', () => {
     const T = [0x00, 0x00, 0x78, 0x00];   // (120 BPM)

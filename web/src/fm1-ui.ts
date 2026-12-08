@@ -97,10 +97,12 @@ interface Exports {
   fm1w_focus_dev(): number; fm1w_focus_page(): number; fm1w_octave(): number;
   /** (absent from a wasm built before #549) */
   fm1w_held?(): number; fm1w_guide?(): number; fm1w_align_buf?(): number; fm1w_align?(): void;
-  /** (absent from a wasm built before #1196) the palette the copy shows: 8 x 24 bytes {state, slot, pattern, pad,
-   * name[20]} at fm1w_palette_buf, taken with the position playing and the one waiting (0xFF none) */
+  /** (absent from a wasm built before #1196) the palette the copy shows: 8 x 24 bytes {state, slot, pattern, flags,
+   * name[20]} at fm1w_palette_buf (flags, #1481: bit 0 a scene, bit 1 it lands at once, bit 2 it is of the patch the page
+   * plays), taken with the position playing and the one waiting (0xFF none) */
   fm1w_palette_buf?(): number; fm1w_palette?(cur: number, next: number): void;
-  /** (absent from a wasm built before D-942's preset names) each position's first preset name: 8 x 16 bytes */
+  /** (absent from a wasm built before D-942's preset names) each position's first preset name, a scene's name: 8 x 16
+   *  bytes */
   fm1w_palette_presets?(): number;
   /** (absent from a wasm built before D-1236) the running patch's length; a v2 preset payload stored (PRESET_PUT2's store)
    *  and loaded into a device as PRESET_LOAD (D-1698) and the FM-1's PRESET turn load it */
@@ -229,9 +231,10 @@ export class Fm1Ui {
     this.x.fm1w_align();
   }
   /** the palette the copy's HOME-held overview shows (#1196): 8 positions {state 0 empty / 1 ok / 2 missing, slot,
-   *  pattern, name, preset: the entry's first device preset's name, '' none (D-942)}, the one playing and the one waiting
-   *  (null none); a wasm built before it ignores it */
-  palette(positions: readonly { state: number; slot: number; pattern: number; name: string; preset?: string }[], cur: number | null, next: number | null): void {
+   *  pattern, name, preset: the entry's first device preset's name, '' none (D-942); a scene (#1481): its name there,
+   *  when it lands and whether it is of the patch the page plays}, the one playing and the one waiting (null none); a
+   *  wasm built before it ignores it */
+  palette(positions: readonly { state: number; slot: number; pattern: number; name: string; preset?: string; scene?: { atOnce: boolean; here: boolean } }[], cur: number | null, next: number | null): void {
     const at = this.x.fm1w_palette_buf?.();
     if (at === undefined || !this.x.fm1w_palette) return;
     const buf = new Uint8Array(this.x.memory.buffer, at, 8 * 24);
@@ -240,7 +243,8 @@ export class Fm1Ui {
     buf.fill(0);
     pbuf?.fill(0);
     positions.slice(0, 8).forEach((p, i) => {
-      buf.set([p.state, p.slot, p.pattern, 0], i * 24);
+      const flags = p.scene ? 1 | (p.scene.atOnce ? 2 : 0) | (p.scene.here ? 4 : 0) : 0;
+      buf.set([p.state, p.slot, p.pattern, flags], i * 24);
       for (let k = 0; k < 20 && k < p.name.length; k++) buf[i * 24 + 4 + k] = p.name.charCodeAt(k) & 0x7f;
       const pre = p.preset ?? '';
       for (let k = 0; pbuf && k < 16 && k < pre.length; k++) pbuf[i * 16 + k] = pre.charCodeAt(k) & 0x7f;

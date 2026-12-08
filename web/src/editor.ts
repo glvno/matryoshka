@@ -28,7 +28,8 @@ import { cableRole } from './cable-role';
 import { addBreak, fm1Name, layoutOf, moveRows, moveSection, pagesOf, removeBreak, removeHeading, removeRows, renameHeading, rowKey, setLayout, type KnobOf, type Layout, type RowSpot, type Sec } from './arrange';
 import type { ParameterValues } from './engine';
 import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES, lineBudget, linesAdvice, mapRecord, mapSource, MAX_PAGES, overText, pagesLeftOut } from './patchbin';
-import { PATTERN_OP, type MapEntry } from './protocol';
+import { PATTERN_OP, type MapEntry, type PaletteEntry } from './protocol';
+import { applyScene } from './preset-fit';
 import { cardCostText, cardCostTitle, type CardCost, type CardCosts } from './cpu';
 import { choiceName, formatValue, longName, moduleName, moduleTag, moduleTitle, paramHint } from './labels';
 import { midiLink } from './midi-badge';
@@ -9526,6 +9527,14 @@ export class Editor {
     const done = { a: null as AssemblyInst | null };
     this.change(() => (done.a = applyDrawerNow(this.patch, device, key, name, record)));
     return done.a !== null;
+  }
+
+  /** palette scene `entry` loaded into the candidate heard (#1481, preset-fit.ts applyScene): its presets, values only,
+   *  every other device as it is; one undo step, a preset change (presetChange). The preset names it could not load */
+  sceneLoad(entry: PaletteEntry): string[] {
+    const done = { gone: [] as string[] };
+    this.presetChange(() => (done.gone = applyScene(this.patch, entry)));
+    return done.gone;
   }
 
   /** the FM-1's mappings after a learn or a clear there (MAP_NOW, device-form indices; protocol.ts parseMapNow): the rows

@@ -27,7 +27,7 @@ import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
 import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
-import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
+import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
@@ -1318,6 +1318,12 @@ export class DeviceLink {
    *  does, rebuilding the drawer (1.35.0 rebuilds drawers, INFO byte 26 bit 1, without it) */
   get presetLoad(): boolean {
     return this.connected && !!((this.info?.features27 ?? 0) & FEATURE27_PRESET_LOAD);
+  }
+
+  /** the FM-1 recalls palette scenes and takes a PUT of one (INFO byte 27 bit 1, 1.40, #1481): the editor writes no scene
+   *  to one without it */
+  get scenes(): boolean {
+    return this.connected && !!((this.info?.features27 ?? 0) & FEATURE27_SCENES);
   }
 
   /** an FX drawer preset of another chain loaded under Live by the FM-1 itself (D-1698): its record written there first

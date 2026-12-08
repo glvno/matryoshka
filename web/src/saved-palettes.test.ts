@@ -92,6 +92,13 @@ describe('a sound and its chip', () => {
     expect(soundChip(null, 0)).toMatchObject({ pos: 0, state: 'empty', presets: [], cur: false, next: false, copy: true });
   });
 
+  it('soundChip of a scene (#1481): its devices\' preset names alone, its name, when it lands, how many devices', () => {
+    const { p, a } = padPatch();
+    const s: PaletteSound = { ...soundOf('MY PAD', p), scene: { name: 'DROP', atOnce: true, devices: [a.id] } };
+    expect(soundChip(s, 1)).toMatchObject({ name: 'MY PAD', presets: ['Warm1'], scene: { name: 'DROP', atOnce: true, devices: 1 } });
+    expect(soundChip({ ...s, scene: { name: 'NONE', atOnce: false, devices: [9999] } }, 1)).toMatchObject({ presets: [], scene: { devices: 0 } });
+  });
+
   it('soundOf drops a card\'s preset name that knob edits made stale, and its preset (D-1226)', () => {
     const { p, a } = padPatch();
     p.modules.find((m) => m.id === rowOrder(p, a)[0].module)!.params[rowOrder(p, a)[0].param] += 0.01;
@@ -331,7 +338,7 @@ describe('the palette file', () => {
     const text = paletteFile(p);
     expect(text).toContain('\n  "format": "matryoshka-palette"');
     const raw = JSON.parse(text);
-    expect(raw).toMatchObject({ format: 'matryoshka-palette', version: PALETTE_FILE_VERSION, name: 'Palette 3' });
+    expect(raw).toMatchObject({ format: 'matryoshka-palette', version: 1, name: 'Palette 3' });
     expect(isPaletteFile(raw)).toBe(true);
     expect(readPaletteFile(raw, validate)).toEqual({ name: 'Palette 3', sounds: checked(p.sounds), dropped: 0 });
   });
@@ -342,7 +349,29 @@ describe('the palette file', () => {
     expect(() => readPaletteFile({ version: 2, modules: [], cables: [] }, validate)).toThrow('not a palette file');
     expect(() => readPaletteFile('junk', validate)).toThrow('not a palette file');
     expect(() => readPaletteFile({ format: 'matryoshka-palette', version: 1 }, validate)).toThrow('not a palette file');
-    expect(() => readPaletteFile({ format: 'matryoshka-palette', version: 2, name: 'X', sounds: [] }, validate)).toThrow('made by a newer editor: update this page');
+    expect(() => readPaletteFile({ format: 'matryoshka-palette', version: PALETTE_FILE_VERSION + 1, name: 'X', sounds: [] }, validate)).toThrow('made by a newer editor: update this page');
+  });
+
+  it('a palette holding a scene (#1481) is written as version 2 and read back with it; the store keeps it through a reload', async () => {
+    const { p, a } = padPatch();
+    const scene = { name: 'DROP', atOnce: false, devices: [a.id] };
+    const backend = memoryBackend();
+    const store = new SavedPaletteStore(backend, validate);
+    await store.ready;
+    const pal = store.create('Scenes', [{ ...soundOf('MY PAD', p), scene }, sound('Two')]);
+    const raw = JSON.parse(paletteFile(pal));
+    expect(PALETTE_FILE_VERSION).toBe(2);
+    expect(raw.version).toBe(2);
+    expect(readPaletteFile(raw, validate).sounds[0]?.scene).toEqual(scene);
+    expect(readPaletteFile(raw, validate).sounds[1]?.scene).toBeUndefined();
+    await settle();
+    const again = new SavedPaletteStore(backend, validate);
+    await again.ready;
+    expect(again.get(pal.id)!.sounds[0]?.scene).toEqual(scene);
+    // (a malformed scene is no scene: the sound stays)
+    const bad = readPaletteFile({ ...raw, sounds: [{ ...raw.sounds[0], scene: { name: 'X', devices: [] } }] }, validate);
+    expect(bad.sounds[0]).toMatchObject({ name: 'MY PAD' });
+    expect(bad.sounds[0]?.scene).toBeUndefined();
   });
 
   it('a sound whose patch fails is empty and counted; sounds padded or cut to 8', () => {
