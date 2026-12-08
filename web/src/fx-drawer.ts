@@ -413,22 +413,24 @@ function pairRight(p: Patch, t: Endpoint, left: readonly Endpoint[]): boolean {
  * to mono: into its jack (both channels one jack) two different sides join (L 'l', R 'r'); out of it into two jacks it
  * splits (L 'l', R 'r'). A source on both sides (a stereo pair's correction, a wet return), or one source for both (mono
  * into both copies, stereo into stereo), is a whole cable, as is a jack that takes both sides. One source set for both
- * sides into a jack pair (an effect's `in` / `r`, the Output's `l` / `r`) feeds the left jack only while nothing outside
- * the chain feeds the right one: with `r` free the effect plays its mono path and its `r` out is its `out`, the Output
- * plays `l` on both sides (the jack-pair rule), with half the cables (a 909's eleven voices would otherwise go in twice).
- * A right jack the instrument's dry sound already feeds (a send drawer's one-jack return beside a stereo sound) gets the
- * source too, so the return plays on both sides. Saved cables stay until an edit rewires the drawer. A stereo effect
- * whose ST was switched off hears both sides summed, as any jack fed twice.
+ * sides into a jack pair (an effect's `in` / `r`, the Output's `l` / `r`) feeds the left jack only: with `r` free the
+ * effect plays its mono path and its `r` out is its `out`, the Output plays `l` on both sides (the jack-pair rule), with
+ * half the cables (a 909's eleven voices would otherwise go in twice). The chain's end, when it is an effect's one jack
+ * (a send form, toSendForm), feeds both jacks: a stereo instrument's dry sound already feeds a send drawer's right one,
+ * and an insert drawer's cables keep saying where the right side goes (drawer.c reads them back). Saved cables stay
+ * until an edit rewires the drawer. A stereo effect whose ST was switched off hears both sides summed, as any jack fed
+ * twice.
  */
 function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
+  // (a send form never comes first after two sides: the FM-1 could not tell them apart again, drawer.c DRW_SIDES)
+  const first = effectsOf(p, d)[0];
+  if (first && d.drawer?.taps && sidesOnOneJack(p, ends.sources, first)) toWetForm(p, first);
   const want: Cable[] = [];
-  const chain = chainCables(p, d);
-  const free = (t: Endpoint): boolean => !p.cables.some((c) => sameEnd(c.to, t) && !chain.includes(c));
   const link = (from: Endpoint[], to: Endpoint[], side?: Cable['side']): void => {
     for (const f of from) for (const t of to) if (!want.some((c) => sameEnd(c.from, f) && sameEnd(c.to, t))) want.push({ from: { ...f }, to: { ...t }, ...(side ? { side } : {}) });
   };
   const stereo = (list: Endpoint[]): boolean => list.length > 0 && list.every((e) => stereoModule(p, e.module));
-  const step = (from: Endpoint[][], to: Endpoint[][]): void => {
+  const step = (from: Endpoint[][], to: Endpoint[][], end = false): void => {
     if (sameEnds(to[0], to[1]) && stereo(to[0]) && !sameEnds(from[0], from[1])) {
       for (const f of from[0]) link([f], to[0], has(from[1], f) ? undefined : 'l');
       link(from[1].filter((f) => !has(from[0], f)), to[0], 'r');
@@ -437,7 +439,7 @@ function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
       link(from[1], to[1].filter((t) => !has(to[0], t)), 'r');
     } else {
       link(from[0], to[0]);
-      link(from[1], sameEnds(from[0], from[1]) ? to[1].filter((t) => !pairRight(p, t, to[0]) || !free(t)) : to[1]);
+      link(from[1], sameEnds(from[0], from[1]) && !end ? to[1].filter((t) => !pairRight(p, t, to[0])) : to[1]);
     }
   };
   let prev = ends.sources;
@@ -446,11 +448,24 @@ function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
     prev = [chainOuts(e, 0), chainOuts(e, 1)];
   }
   // (an empty drawer passes its feed straight through, except in send mode: an empty return adds nothing)
-  if (!(sendMode(d) && prev === ends.sources)) step(prev, ends.dests);
+  if (!(sendMode(d) && prev === ends.sources)) step(prev, ends.dests, prev !== ends.sources);
   const id = (c: Cable): string => `${key(c.from)}>${key(c.to)}${c.side ?? ''}`;
   const wanted = new Set(want.map(id));
-  for (const c of chain) if (!wanted.has(id(c))) disconnect(p, c);
+  for (const c of chainCables(p, d)) if (!wanted.has(id(c))) disconnect(p, c);
   for (const c of want) connect(p, DEFS, c.from, c.to, c.side);
+}
+
+/** an effect fed `sources` (per channel) would take two different sides on one jack that is no stereo one: after that
+ *  no rebuild could tell the sides apart (drawer.c DRW_SIDES) */
+const sidesOnOneJack = (p: Patch, sources: Endpoint[][], e: AssemblyInst): boolean =>
+  !sameEnds(sources[0], sources[1]) && sameEnds(chainIns(e, 0), chainIns(e, 1)) && !chainIns(e, 0).every((t) => stereoModule(p, t.module));
+
+/** an instrument drawer whose first effect takes the instrument's two sides on one jack that is no stereo one (a send form
+ *  in a stereo instrument's insert drawer, a stereo effect with its ST off): the FM-1 refuses to rebuild such a drawer
+ *  (drawer.c DRW_SIDES), so the editor sends the patch whole (preset-live.ts drawerPickPlan) */
+export function sidesOnFirstJack(p: Patch, d: AssemblyInst): boolean {
+  const first = effectsOf(p, d)[0];
+  return !!first && !!d.drawer?.taps && sidesOnOneJack(p, [feedEnds(p, d, 0), feedEnds(p, d, 1)], first);
 }
 
 /**

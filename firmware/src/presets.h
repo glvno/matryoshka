@@ -9,7 +9,7 @@
    JSON, the overrides when it has any, then the built-in effects' EFD1 records), 24 bits of FNV-1a, never 0: kept in the
    settings record. A change adds the factory names new to the bank (main.c bank_add) and gives an untouched released copy
    today's patch (bank_upgrade.h). */
-#define FACTORY_SET_ID 0xc0e8a9u
+#define FACTORY_SET_ID 0x3e5df7u
 
 #define N_PRESETS 21
 /* the factory patches, packed (lz_unpack.h, web/scripts/factory-lz.ts) */

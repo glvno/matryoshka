@@ -5,6 +5,7 @@
 // main.ts presetLive and drawerPick send them.
 import { allModules, chainHelpers, drawerOf, effectsOf } from './assembly';
 import { applyPreset, type Preset } from './device-presets';
+import { sidesOnFirstJack } from './fx-drawer';
 import { drawerPresetInfo } from './fx-preset-format';
 import { drawerScope } from './fx-preset';
 import { DEFS } from './modules';
@@ -60,7 +61,9 @@ export interface DrawerPickPlan { preset: Preset; key: string; name: string }
  * when the preset holds another chain than the instrument's drawer had (the same chain: presetLivePlan) and loading the
  * preset as a stored one (no factory pattern, the drawer rebuilt as the FM-1 rebuilds it) into `before` gives `p` (`encode`,
  * the binary the FM-1 holds, decides; it throwing: null): the load changed nothing but the drawer's chain, the rows and
- * the preset's name. An empty drawer is no chain the FM-1 can rebuild from (D-1686): null.
+ * the preset's name. An empty drawer is no chain the FM-1 can rebuild from (D-1686): null. Nor is a load that leaves the
+ * first effect taking a stereo instrument's two sides on one jack that is no stereo one, nor one whose send form the
+ * editor gave its wet wrap for that (fx-drawer.ts sidesOnFirstJack, D-1523): the FM-1 refuses those (drawer.c DRW_SIDES).
  */
 export function drawerPickPlan(before: Patch, p: Patch, asm: number, preset: Preset, encode: (p: Patch) => Uint8Array): DrawerPickPlan | null {
   const info = drawerPresetInfo(preset);
@@ -72,6 +75,8 @@ export function drawerPickPlan(before: Patch, p: Patch, asm: number, preset: Pre
   delete stored.factory;
   delete stored.community;
   if (!applyPreset(test, a, stored, true)) return null;
+  const after = drawerScope(test, a);
+  if (!after || after.structure !== preset.structure || sidesOnFirstJack(test, after.drawer)) return null;
   let want: Uint8Array, now: Uint8Array;
   try { want = encode(test); now = encode(p); } catch { return null; }
   if (want.length !== now.length || want.some((b, i) => b !== now[i])) return null;
