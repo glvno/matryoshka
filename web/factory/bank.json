@@ -75905,8 +75905,8 @@
        "module": 11,
        "param": "pos",
        "label": "wave",
-       "head": "line 1",
        "col": true,
+       "head": "line 1",
        "names": [
         "saw",
         "square",
@@ -76033,8 +76033,8 @@
        "module": 27,
        "param": "view",
        "label": "dcw1",
-       "head": "dcw1",
-       "col": true
+       "col": true,
+       "head": "dcw1"
       },
       {
        "module": 27,
@@ -76140,8 +76140,8 @@
        "module": 28,
        "param": "view",
        "label": "dca1",
-       "head": "dca1",
-       "col": true
+       "col": true,
+       "head": "dca1"
       },
       {
        "module": 28,
@@ -76247,8 +76247,8 @@
        "module": 14,
        "param": "pos",
        "label": "wave",
-       "head": "line 2",
        "col": true,
+       "head": "line 2",
        "names": [
         "saw",
         "square",
@@ -76370,8 +76370,8 @@
        "module": 29,
        "param": "view",
        "label": "dcw2",
-       "head": "dcw2",
-       "col": true
+       "col": true,
+       "head": "dcw2"
       },
       {
        "module": 29,
@@ -76457,8 +76457,8 @@
        "module": 30,
        "param": "view",
        "label": "dca2",
-       "head": "dca2",
-       "col": true
+       "col": true,
+       "head": "dca2"
       },
       {
        "module": 30,
