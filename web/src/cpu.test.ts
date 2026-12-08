@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost, SAMPLER_HALF_ROW } from './cpu';
+import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost, SAMPLER_HALF_ROW, type CpuTable } from './cpu';
 import { packSample, setStoredSample } from './adpcm';
 import { allModules, assembliesOf, assemblyById, bypassAssembly, deviceModules, drawers, ownerOf, rackOf, type AssemblyInst } from './assembly';
 import { cpuChecks, looseModel } from './cpu-checks';
@@ -153,10 +153,21 @@ describe('CPU estimate', () => {
 // each patch's worst case, every voice playing; the rig's figure is its steady peak (the median of a phase's samples after the first, the most
 // over the phases). A patch whose overload guard dropped parts counts at the voices it kept; one the guard muted is left
 // out. The estimate never reads under the rig (D-365). A new survey after large engine or firmware changes replaces the
-// files and the fit.
+// files and the fit; until then the estimate is of the firmware the rig ran (SURVEYED).
 type Reading = { name: string } & Record<string, number[] | number>;
 const readSurvey = (f: string) => JSON.parse(readFileSync(new URL(`../../docs/measurements/${f}`, import.meta.url), 'utf8')) as Reading[];
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
+/** the table as the surveys' firmware (1.32.0) ran, for each change since that moves a surveyed patch: no ear guard
+ * (1.36.3, D-1128, CpuTable.earGuard), and the Quantizer's kernel before #1792 (its row counted on 1.38.0: every sample
+ * searched the scale; Hera 6's quantizers) */
+const SURVEYED: CpuTable = {
+  ...CPU,
+  earGuard: 0,
+  types: {
+    ...CPU.types,
+    quant: { run: 2076, cv: 86, dims: [{ param: 'scale', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, { input: 'in' }], grid: [2171, 35783, 2076, 23623, 2076, 23623, 2038, 18759, 2038, 18759, 2076, 23623, 2076, 23623, 2057, 21191, 2057, 21191, 1981, 11463, 1961, 9030] },
+  },
+};
 /** the rig's steady peak (us) of each record name over both files, the phases it played without shedding */
 function steadyPeaks(files: Reading[][]): Map<string, number> {
   const rig = new Map<string, number>();
@@ -176,7 +187,7 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
   for (const name of Object.keys(measuredPatches))
     it.skipIf(!rig.has(name))(`reads the rig plus the margin to 6 points over that: ${name}`, () => {
       const device = (100 * rig.get(name)!) / CPU.blockUs;
-      const est = 100 * cpuEstimate(measuredPatches[name]()).use;
+      const est = 100 * cpuEstimate(measuredPatches[name](), SURVEYED).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
       expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 6);
     });
@@ -199,7 +210,7 @@ describe('CPU estimate of the poly factory patches by voices (docs/measurements/
       // (the patch as the rig played it: the factory Compressor, D-1241, joined the drawers after the survey)
       for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === factoryCompressorName(base)) removeEffect(p, e.asm);
       if (fx) for (const e of rackOf(p).effects) bypassAssembly(p, assemblyById(p, e.asm)!, false);
-      const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p).use;
+      const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p, SURVEYED).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
       expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 4);
     });
@@ -217,7 +228,7 @@ describe('CPU estimate with two cores (docs/measurements/cpu-survey-2026-11-14-r
     const s = two.get(name), o = one.get(name);
     if (!s || !o || o.n8_shed) continue;
     it(`never promises more than the second core saved on the rig: ${name}`, () => {
-      const e = cpuEstimate(measuredPatches[name]());
+      const e = cpuEstimate(measuredPatches[name](), SURVEYED);
       expect(e.oneCoreUs - e.us).toBeLessThanOrEqual(steady(o) - steady(s) + 60);   // (60 us: the second core's idle cost and its noise)
     });
   }

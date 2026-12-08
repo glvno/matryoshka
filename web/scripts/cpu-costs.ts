@@ -4,7 +4,8 @@
 //   - every module type alone, every setting changed one at a time (alone and with every input patched), to find what changes
 //     its cost (dims); the settings that do are measured in all combinations (grid), numbers at the points where their cost
 //     bends (the editor interpolates);
-//   - the shared costs: summing inputs, parameter inputs, morph, bypass, the render loop per module and per block;
+//   - the shared costs: summing inputs, parameter inputs, morph, bypass, the render loop per module and per block, the ear
+//     guard (earGuard: every other count is taken with GLO › SYSTEM › LIMITER OFF);
 //   - the scale: frozen constants fitted to a survey of the factory patches on the FM-1 (SURVEY, below); the M1-0.2 engine's
 //     303 Acid and the kernels of firmware/src/bench.c, both measured there earlier, are counted again as cross-checks;
 //   - whole factory patches, as checks of the model (cpu.test.ts).
@@ -83,7 +84,9 @@ const VEL_LEVEL = {
  * (Expander S at seven voices with every stage on read 91.3 % against the rig's 81.6 %). `fx`: the master FX bus's own
  * factor, least squares of the rig's rise from each poly factory patch as shipped to every stage on (21 pairs) on the
  * estimate's rise. The patches outside the factory bank (basic poly, drift poly, mono lead, supersaw stack) keep the
- * factors of the 2026-11-09 survey. */
+ * factors of the 2026-11-09 survey. Algo Four's blockUs is 176, not the fit's 179: the least that still reads at least the
+ * rig at every count (Algo Four v8 fx the closest) on the engine counted since, whose loop takes a few cycles more a module
+ * (it read Algo Four v6 4.05 points over the rig and the margin, past cpu.test.ts's 4). */
 const RIG = {
   engines: {
     '8 Lire': 0.57, '808 kit': 0.87, '909 kit': 0.69, 'Algo Four': 0.5, 'Briefcase 3': 0.66,
@@ -95,7 +98,7 @@ const RIG = {
     'supersaw stack': 0.88,
   } as Record<string, number>,
   voices: { 'Algo Four': 0.5, 'Cassia 1': 0.53, 'Expander S': 0.56, 'Hera 4': 0.51, 'Io 4': 0.39, 'Oracle V': 0.57 } as Record<string, number>,
-  blockUs: { 'Algo Four': 179, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
+  blockUs: { 'Algo Four': 176, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
   fx: 0.54,
   survey: 'docs/measurements/cpu-survey-2026-11-30-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -spot132.json and their -run.json (1.32.0\'s release firmware, main at 99253c9b, release run 46340749105: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the release qualification\'s 6-patch spot check)',
 };
@@ -104,6 +107,8 @@ const SKIP = 3; // blocks before the maximum is taken for a module kit (the firs
 
 const ON = (n: number): number => (1 << 16) | n;
 const RENDER = 3 << 16;
+/** GLO › SYSTEM › LIMITER (tools/cpu/prof.c: 0 OFF, 2 as made): the counts are taken with it OFF but for earGuard's */
+const LIMITER = (k: number): number => (5 << 16) | k;
 const events = (notes: number[]): number[] => [...notes.map(ON), ...Array(BLOCKS).fill(RENDER)];
 
 type Stage = { sum: number; cv: number; run: number };
@@ -111,8 +116,8 @@ type Run = { totals: number[]; nodes: Map<string, Stage>[] };
 
 type Blocks = { blocks: { total: number; nodes: Map<string, Stage> }[]; exit: number };
 const emulate = (elf: string, patch: Uint8Array, ev: number[]): Promise<Blocks> => POOL.run(elf, patch, ev);
-const run = async (elf: string, p: Patch, notes = [NOTE]): Promise<Run> => {
-  const r = await emulate(elf, encodePatch(p, true), [...startEvents(p), ...events(notes)]);
+const run = async (elf: string, p: Patch, notes = [NOTE], limiter = 0): Promise<Run> => {
+  const r = await emulate(elf, encodePatch(p, true), [LIMITER(limiter), ...startEvents(p), ...events(notes)]);
   if (r.exit) throw new Error(`${p.name}: the engine refused the patch (${r.exit})`);
   return { totals: r.blocks.map((b) => b.total), nodes: r.blocks.map((b) => b.nodes) };
 };
@@ -540,6 +545,19 @@ async function loopCosts(types: Record<string, TypeCost>): Promise<{ block: numb
   return { block: Math.round(block), node: Math.round(node), output: Math.round(output) };
 }
 
+/** the ear guard (D-1128, engine.c ear_guard; GLO › SYSTEM › LIMITER, on as made, since 1.36.3): what it adds to a block
+ * louder than its cap (its loudness measure, every block, and its gain), LIMITER as made against OFF. Every other count
+ * here is taken with it OFF: the module costs, the loop and the checks are the engine's alone, and the rig's surveys
+ * (SURVEY, RIG) predate it; cpuEstimate adds it to every patch (whether a patch is that loud depends on how it is played) */
+async function earGuard(): Promise<number> {
+  const p = newPatch(DEFS, 'cpu ear guard');
+  const out = p.modules.find((m) => m.type === 'output')!;
+  out.params.level = 1;   // (an Oscillator's sine at 0.8 through it: -5 dB RMS, over the cap's -6 dB)
+  connect(p, DEFS, { module: addModule(p, DEFS.osc, 0, 100).id, port: 'out' }, { module: out.id, port: 'l' });
+  const [on, off] = await Promise.all([2, 0].map(async (k) => peak((await run(ELF.plain, p, [NOTE], k)).totals)));
+  return on - off;
+}
+
 // ------------------------------------------------------------------ the scale
 
 async function calibration(): Promise<CpuTable['calibration']> {
@@ -585,9 +603,9 @@ for (const type of names) {
   const show = (d: CostDim): string => ('values' in d ? `${d.param}[${d.values.length}]` : 'above' in d ? `${d.param}>${d.above}` : 'points' in d ? `${d.param}~${d.points.length}` : 'exact' in d ? `${d.param}=${d.exact.join('/')}/other` : 'input' in d ? `in:${d.input}` : `out:${d.output}`);
   console.log(`${type.padEnd(10)} run ${String(t.run).padStart(7)}  cv ${String(t.cv).padStart(5)}${t.dims ? `  ${t.dims.map(show).join(' ')} (${t.grid!.length})` : ''}${t.extra ? `  + ${t.extra.map((e) => show(e.dim)).join(' ')}` : ''}${t.matrix ? `  an output +${t.matrix.out}, pins in use +${t.matrix.pins.join(' / ')}` : ''}`);
 }
-const [cal, loop, sum, cv, bypass, thru] = await Promise.all([calibration(), loopCosts(types), sumCost(), cvCost(), bypassCost(), thruCost()]);
+const [cal, loop, guard, sum, cv, bypass, thru] = await Promise.all([calibration(), loopCosts(types), earGuard(), sumCost(), cvCost(), bypassCost(), thruCost()]);
 types.steps.thru = thru;
-console.log(`steps thru ${thru} per key`);
+console.log(`steps thru ${thru} per key; the ear guard ${guard} a block`);
 const { cyclesPerUs, fixedUs } = SURVEY;
 const table: CpuTable = {
   source: 'estimate: the FM-1 engine counted on an rv32imf model (tools/cpu), calibrated on the factory patches measured on the test rig (2026-11-09)',
@@ -600,6 +618,7 @@ const table: CpuTable = {
   blockUs: BLOCK_US,
   note: NOTE,
   ...loop,
+  earGuard: guard,
   sum,
   cv,
   bypass,
@@ -613,9 +632,10 @@ const checks = cpuChecks(NOTE).map(({ name, patch, notes }): [string, Patch, num
 // a check's peak includes the note-on block: envelopes and glides moving there are what the FM-1 must keep up with. The
 // patch loads one silent block before the notes, as on the FM-1 (a patch is loaded before it is played): the load block
 // works out what the engine then keeps until a setting changes (#289), which is no part of playing. A patch with a Steps
-// track counts with its transport running (startEvents)
+// track counts with its transport running (startEvents). LIMITER OFF, as every count but earGuard's: the model's
+// `cycles` leave the ear guard out
 const checkRun = async (p: Patch, notes: number[]): Promise<number> => {
-  const r = await emulate(ELF.plain, encodePatch(p, true), [RENDER, ...startEvents(p), ...notes.map(ON), ...Array(BLOCKS).fill(RENDER)]);
+  const r = await emulate(ELF.plain, encodePatch(p, true), [LIMITER(0), RENDER, ...startEvents(p), ...notes.map(ON), ...Array(BLOCKS).fill(RENDER)]);
   if (r.exit) throw new Error(`${p.name}: the engine refused the patch (${r.exit})`);
   return Math.max(...r.blocks.slice(1).map((b) => b.total));
 };

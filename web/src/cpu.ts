@@ -113,6 +113,11 @@ export interface CpuTable {
   block: number;
   output: number;
   node: number;
+  /** the ear guard (D-1128, engine.c ear_guard: GLO › SYSTEM › LIMITER, on as made, since 1.36.3), cycles a block louder
+   * than its cap: its loudness measure and its gain (scripts/cpu-costs.ts earGuard). `block`, the types and `checks` are
+   * counted with LIMITER OFF; cpuEstimate adds it to every patch's time (whether a patch is that loud depends on how it is
+   * played), not to `cycles`. The rig's surveys of SURVEY and RIG predate it (cpu.test.ts SURVEYED leaves it out there) */
+  earGuard?: number;
   /** summing several cables into one input: per summed input, per source; `scaled`: the same for an input a scaled cable
    *  feeds (#1475, D-1047), a sum even of one source with a multiply per source and sample */
   sum: { port: number; source: number; scaled: { port: number; source: number } };
@@ -212,8 +217,8 @@ export interface CpuModule {
 export interface CpuEstimate {
   /** the estimate with one core (core 1 held: update mode, or given up by its fallback) */
   oneCoreUs: number;
-  /** every module's cycles, as one core renders them, as counted (without the rig's factors: the emulator's count,
-   * cpu.test.ts) */
+  /** every module's cycles, as one core renders them, as counted (without the rig's factors and the ear guard, CpuTable
+   * earGuard: the emulator's count with LIMITER OFF, cpu.test.ts) */
   cycles: number;
   /** the cycles the second core takes off core 0: with a two-core schedule (#802, engine.c sched_build) every item's
    * cycles less the scheduled block's (schedule.ts scheduleTime), else in a poly group of 2 or more parts the odd parts of
@@ -397,7 +402,7 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     const a = source.assemblies?.find((x) => x.id === id);
     if (a) for (const m of allModules(source, a)) factor.set(m, kfx);
   }
-  let total = table.block, split = 0, counted = table.block;
+  let total = table.block + (table.earGuard ?? 0), split = 0, counted = table.block;
   const splitGroups = new Set<number>();
   const modules: CpuModule[] = [];
   const work = new Map<number, number>();   // a copy's cycles by module id, with the rig's factor (the schedule's items)
