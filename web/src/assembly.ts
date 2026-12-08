@@ -404,8 +404,25 @@ export interface AssemblyInst extends AssemblyLayout {
 /** an FX drawer (fx-drawer.ts, docs/ledger/vocabulary.md "FX drawer") */
 export interface DrawerInfo {
   /** an instrument's drawer: the instrument's exposed output endpoints the chain takes, [L, R] (R = L for a mono
-   *  instrument). Absent: the Output drawer, anchored at the patch's single Output module's l / r inputs */
+   *  instrument); in send mode its dry sound. Absent: the Output drawer, anchored at the patch's single Output module's
+   *  l / r inputs */
   taps?: [Target, Target];
+  /** send mode (fx-drawer.ts setSendMode, #1788): the instrument's send bus, its Mixer 4 modules in voice order
+   *  (fx-sends.ts); the chain takes their outputs instead of the taps. Absent: insert mode */
+  send?: number[];
+}
+
+/** a drawer's info with its module ids mapped (an id `map` does not know: the drawer loses its taps, or its send) */
+function mapDrawer(info: DrawerInfo, map: (id: number) => number | undefined): DrawerInfo {
+  const taps = info.taps?.map((t) => ({ module: map(t.module), port: t.port }));
+  if (!taps || taps.some((t) => t.module === undefined)) return {};
+  const send = info.send?.map(map);
+  return { taps: taps as [Target, Target], ...(send?.length && send.every((id) => id !== undefined) ? { send: send as number[] } : {}) };
+}
+
+/** a drawer's send bus from a file: module ids; undefined when malformed or absent */
+function fixSend(raw: unknown): number[] | undefined {
+  return Array.isArray(raw) && raw.length && raw.every((id) => Number.isInteger(id)) ? [...new Set(raw as number[])] : undefined;
 }
 
 /** how an effect sits in a drawer's stereo chain: true stereo, an L/R pair of a mono effect, or a mono effect's wet added
@@ -860,6 +877,10 @@ export function reconcile(p: Patch, a: AssemblyInst, defs?: Record<string, Modul
     if (a.kept) {
       a.kept = a.kept.filter((id) => all.has(id));
       if (!a.bypass) delete a.kept;
+    }
+    if (a.drawer.send) {
+      a.drawer.send = a.drawer.send.filter((id) => ids.has(id));
+      if (!a.drawer.send.length) delete a.drawer.send;
     }
     a.modules = [];
     a.inputs = [];
@@ -1587,11 +1608,19 @@ export function toDef(p: Patch, a: AssemblyInst, base = false): AssemblyDef {
         if (d.kept?.length) n.kept = d.kept.map((id) => local.get(id)!).filter((id) => id !== undefined);
       }
       if (d.poly) n.poly = { ...d.poly };
-      if (d.drawer) n.drawer = d.drawer.taps && d.drawer.taps.every((t) => local.has(t.module)) ? { taps: [remap(d.drawer.taps[0]), remap(d.drawer.taps[1])] } : {};
+      if (d.drawer) n.drawer = mapDrawer(d.drawer, (id) => local.get(id));
       if (d.chain) n.chain = mapChain(d.chain, local);
       if (d.cards && cards(d.cards).length) n.cards = cards(d.cards);
       return n;
     });
+  }
+  // (the instrument's own part leaves its drawer out, but names its send bus, so structure.ts withoutDrawers leaves that out
+  // too: an empty stand-in for the drawer, holding only the send)
+  const sends = base ? childrenOf(p, a).find((c) => c.drawer?.send?.length)?.drawer?.send : undefined;
+  if (sends?.every((id) => local.has(id))) {
+    const id = (def.assemblies ?? []).reduce((m, n) => Math.max(m, n.id), 0) + 1;
+    def.assemblies = [...(def.assemblies ?? []), { id, name: 'FX', label: 'FX', x: 0, y: 0, open: false, modules: [], inputs: [], outputs: [], params: [], drawer: { send: sends.map((m) => local.get(m)!) } }];
+    def.children = [...(def.children ?? []), id];
   }
   return def;
 }
@@ -1668,7 +1697,7 @@ export function insertAssembly(p: Patch, defs: Record<string, ModuleDef>, def: A
       if (d.kept?.length) n.kept = d.kept.map((id) => fresh.get(id)!).filter((id) => id !== undefined);
     }
     if (d.poly) n.poly = fixCards(d.poly);
-    if (d.drawer) n.drawer = d.drawer.taps ? { taps: [remap(d.drawer.taps[0]), remap(d.drawer.taps[1])] } : {};
+    if (d.drawer) n.drawer = mapDrawer(d.drawer, (id) => fresh.get(id));
     if (d.chain) n.chain = mapChain(d.chain, fresh);
     if (d.cards?.length) n.cards = d.cards.map((id) => freshAsm.get(id)!);
     return n;
@@ -1884,9 +1913,9 @@ export function validateAssemblyDef(raw: unknown, defs: Record<string, ModuleDef
       const chain = fixChain(e.chain, n.inputs.length, n.outputs.length, (id) => seen.has(id));
       if (chain) n.chain = chain;
       if (isRec(e.drawer) && !mods.length) {
-        const taps = fixTaps(e.drawer.taps);
+        const taps = fixTaps(e.drawer.taps), send = fixSend(e.drawer.send);
         const isOut = (t: Target): boolean => { const ty = typeOf(t.module); return !!ty && defs[ty].outputs.some((q) => q.name === t.port); };
-        n.drawer = taps && taps.every(isOut) ? { taps } : {};
+        n.drawer = taps && taps.every(isOut) ? { taps, ...(send?.every((id) => typeOf(id) === 'mixer') ? { send } : {}) } : {};
       }
       if (Array.isArray(e.cards)) {
         const cards = e.cards.filter((id): id is number => n.children?.includes(id as number) ?? false);
@@ -1990,8 +2019,9 @@ export function fixAssemblies(p: Patch, defs: Record<string, ModuleDef>): string
     if (ah) a.heads = ah;
     if (e.poly) a.poly = fixCards(e.poly);
     if (drawer) {
-      const taps = fixTaps((e.drawer as Record<string, unknown>).taps);
-      a.drawer = taps ? { taps } : {};
+      const raw = e.drawer as Record<string, unknown>;
+      const taps = fixTaps(raw.taps), send = fixSend(raw.send);
+      a.drawer = taps ? { taps, ...(send ? { send } : {}) } : {};
     }
     const chain = fixChain(e.chain, a.inputs.length, a.outputs.length, (m) => Number.isInteger(m));
     if (chain) a.chain = chain;
@@ -2066,7 +2096,8 @@ export function fixAssemblies(p: Patch, defs: Record<string, ModuleDef>): string
  * The FX drawers that fit the patch (fixAssemblies, before reconciling): an instrument's drawer is a child of a top-level
  * assembly that is no drawer, one per instrument, holds no modules of its own, and taps two outputs of that instrument's
  * own modules; the Output drawer is top level, one per patch, and needs the patch's single Output. One that does not
- * fit is an ordinary assembly again (dropped when it holds nothing).
+ * fit is an ordinary assembly again (dropped when it holds nothing). A send bus whose modules are not Mixer 4s of the
+ * instrument is dropped: the drawer is in insert mode, the Mixer 4s stay as ordinary modules.
  */
 function fixDrawers(p: Patch, defs: Record<string, ModuleDef>, msgs: string[]): void {
   const outputs = p.modules.filter((m) => m.type === 'output').length;
@@ -2089,8 +2120,15 @@ function fixDrawers(p: Patch, defs: Record<string, ModuleDef>, msgs: string[]): 
       delete a.drawer;
       continue;
     }
-    if (taps) owners.add(parent!.id);
-    else output = true;
+    if (!taps) {
+      output = true;
+      continue;
+    }
+    owners.add(parent!.id);
+    if (a.drawer.send && !a.drawer.send.every((id) => p.modules.find((m) => m.id === id)?.type === 'mixer' && deviceModules(p, parent!).includes(id))) {
+      msgs.push(`assembly "${a.label}": its send bus is not the instrument's: back in insert mode`);
+      delete a.drawer.send;
+    }
   }
 }
 

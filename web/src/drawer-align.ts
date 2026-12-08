@@ -25,7 +25,7 @@ function permutation(pairs: Map<number, number>, ids: readonly number[], top: nu
 
 /** `p` (a copy, changed in place) with module ids through `mods` and assembly ids through `asms`: the modules and
  *  assemblies themselves and everything that refers to them (cables, the assemblies' members, children, ports, rows,
- *  headings, kept switches, chain helpers and drawer taps, MIDI learn, P-locks, the panel's Toggle targets and Page lists,
+ *  headings, kept switches, chain helpers, drawer taps and send buses, MIDI learn, P-locks, the panel's Toggle targets and Page lists,
  *  the canvas's cable anchors) */
 function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
   const m = (id: number): number => mods.get(id) ?? id, a = (id: number): number => asms.get(id) ?? id;
@@ -60,6 +60,7 @@ function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
     if (s.kept) s.kept = s.kept.map(m);
     if (s.chain?.helpers) s.chain.helpers = s.chain.helpers.map(m);
     s.drawer?.taps?.forEach(end);
+    if (s.drawer?.send) s.drawer.send = s.drawer.send.map(m);
   }
   p.midiLearn?.forEach(row);
   if (p.slackFrom) end(p.slackFrom);

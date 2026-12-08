@@ -4400,6 +4400,53 @@ async function main() {
       await emu.elapse(1600);
       await check('sel fx: #1323: the Reverb\'s header: REVERB, no OFF', await header('REVERB', true));
     },
+    // #1788: per-voice FX sends. The 808 Kit's FX drawer in send mode holding the Gated reverb, only the snare sent: the
+    // patch fits and syncs, the kit's device pages end on its SENDS page, the snare rings into the reverb while the kick
+    // stays as dry as with every send at 0 (the FM-1 plays the send bus with the modules it already has)
+    async sendGated808() {
+      const make = (snare) => page.evaluate(async (level) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { assembliesOf, parentOf, drawerOf, effectsOf } = await import('/src/assembly.ts');
+        const fx = await import('/src/fx-drawer.ts');
+        const p = FM1_PRESETS['808 Kit']();
+        const inst = assembliesOf(p).find((a) => !parentOf(p, a.id) && !a.drawer && !a.chain);
+        const d = drawerOf(p, inst.id);
+        for (const e of effectsOf(p, d)) fx.removeEffect(p, e.id);
+        fx.setSendMode(p, d, true);
+        fx.insertEffect(p, d, { def: fx.catalogEffectDef(fx.EFFECT_CATALOG.find((e) => e.name === 'Gated reverb')) });
+        const row = inst.params.find((r) => d.drawer.send.includes(r.module) && r.label === 'snare drum');
+        p.modules.find((m) => m.id === row.module).params[row.param] = level;
+        p.name = `T1788 SEND ${level ? 'SD' : 'OFF'}`;
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      }, snare);
+      /** the peak from 60 ms to 250 ms after row `k`'s key (the black keys from F#3 are the rows) */
+      const ring = async (k) => {
+        await emu.key(BLACK[k], true);
+        await emu.elapse(60);
+        const m = await emu.mark();
+        await emu.elapse(190);
+        const p = await emu.peak(m);
+        await emu.key(BLACK[k], false);
+        await emu.elapse(1200);
+        return p;
+      };
+      await check('sends: the 808 Kit in send mode, sends at 0, opens synced', await openSynced(await make(0)));
+      await emu.elapse(300);
+      const dry = { kick: await ring(0), snare: await ring(1) };
+      await check('sends: the snare sent into the Gated reverb, opens synced', await openSynced(await make(1)));
+      await emu.elapse(300);
+      let sends = await emu.text('SENDS');
+      for (let i = 0; i < 20 && !sends; i++) {
+        await emu.turn(ENC.algo, 1);
+        sends = await emu.waitText('SENDS', 600);
+      }
+      await check('sends: ALGO reaches the kit\'s SENDS page', sends);
+      await emu.snap('sends-page');
+      const wet = { kick: await ring(0), snare: await ring(1) };
+      await loudCheck('sends: the snare rings into its gated reverb', wet.snare, wet.snare > dry.snare * 1.1 && wet.snare > QUIET, `snare ${dry.snare} -> ${wet.snare}`);
+      await check('sends: the kick, not sent, stays as dry', Math.abs(wet.kick - dry.kick) <= Math.max(dry.kick / 20, QUIET), `kick ${dry.kick} -> ${wet.kick}`);
+    },
     // #1312 (the owner, 2026-11-25: "S2: SEL switches canvas effects"), D-947 amended: Monolith D through effects on the
     // canvas, as the panel fixture fx-canvas (web/scripts/panel-fixtures.ts). SEL on a Delay module's page switches it (the
     // bar DELAY OFF / ON, the editor's card follows), on a Reverb card dragged out of a drawer switches it as a drawer

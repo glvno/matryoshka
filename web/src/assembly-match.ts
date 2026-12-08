@@ -10,12 +10,13 @@
 // encodes to what the plain read gives (patch-reader.ts keeps): it never changes what the FM-1 plays.
 import { FACTORY, loadLibrary } from './assemblies';
 import {
-  assembliesOf, assemblyById, chainHelpers, descendants, deviceModules, insertAssembly, reconcile, rowTargets, toDef, type AssemblyDef, type AssemblyInst,
-  type NestedDef, type ParamRef, type PortRef,
+  assembliesOf, assemblyById, chainHelpers, descendants, deviceModules, exposePort, findRef, insertAssembly, reconcile, rowTargets, toDef, type AssemblyDef, type AssemblyInst,
+  type NestedDef, type ParamRef, type PortRef, type Target,
 } from './assembly';
 import { savedPatches } from './saved';
 import { EXAMPLE_PRESETS, FM1_PRESETS } from './presets';
 import { catalogEffectDef, EFFECT_CATALOG } from './fx-drawer';
+import { SEND_MIXER_INPUTS, SEND_OUTPUT, SENDS_HEAD, sendSources } from './fx-sends';
 import { DEFS } from './modules';
 import { addModule, cableOwn, emptyPatch, rowDef, type Cable, type ModuleInst, type Patch } from './patch';
 import { defStructure, withoutDrawers } from './structure';
@@ -259,9 +260,15 @@ export function matchAssemblies(plain: Patch, keys: string[], b: BinPatch, libra
         const param = m.type === 'alloc' ? (r.par & POLY_ROW ? POLY_ROW_PARAMS[r.par & 0x3f] : undefined) : DEFS[m.type].params[r.par]?.name;
         return param ? [{ module: m.id, param }] : [];
       });
-      const fit = fitDefinition(p, members, rows, def);
+      // (a card in send mode: its send bus is no part of its structure, fx-sends.ts; it is matched without it, then joins)
+      let fit = fitDefinition(p, members, rows, def), bus: number[] = [];
+      if (!fit) {
+        bus = busCandidates(p, members);
+        fit = bus.length ? fitDefinition(p, members.filter((id) => !bus.includes(id)), rows.filter((r) => !bus.includes(r.module)), def) : null;
+      }
       if (!fit) continue;
       const top = replaceCard(p, card, def, fit, d, b, k);
+      if (bus.length) busBack(p, top, bus, d, b, card);
       retarget(p, card.id, top.id);
       if (!keeps(p)) continue;
       cur = p;
@@ -275,6 +282,35 @@ export function matchAssemblies(plain: Patch, keys: string[], b: BinPatch, libra
 
 /** a flat card's modules, its nested poly assembly's too */
 const deviceMembers = (p: Patch, a: AssemblyInst): number[] => [...a.modules, ...descendants(p, a).flatMap((x) => x.modules)];
+
+/** the Mixer 4s of a flat card that could be its send bus (fx-sends.ts): every cable into them from the card, every cable
+ *  out of them to outside it (the drawer's first effect), in module order */
+function busCandidates(p: Patch, members: number[]): number[] {
+  const mine = new Set(members);
+  return members.filter((id) => p.modules.find((m) => m.id === id)?.type === 'mixer'
+    && p.cables.some((c) => c.from.module === id)
+    && p.cables.every((c) => (c.to.module !== id || mine.has(c.from.module)) && (c.from.module !== id || !mine.has(c.to.module))));
+}
+
+/** a send bus back on its rebuilt card: its Mixer 4s members again, their rows (the binary's, named after the voices where
+ *  the binary's names are theirs) after the card's own under the sends heading, and the card's send output */
+function busBack(p: Patch, top: AssemblyInst, bus: number[], d: BinPatch['devices'][number], b: BinPatch, card: AssemblyInst): void {
+  top.modules.push(...bus);
+  const voices = sendSources(p, top);
+  let first = true;
+  for (const pg of d.pages) for (const r of pg.rows) {
+    const id = rowModule(p, card, r.module, b);
+    if (!bus.includes(id)) continue;
+    const param = DEFS.mixer.params[r.par]?.name;
+    if (!param) continue;
+    const voice = voices[bus.indexOf(id) * SEND_MIXER_INPUTS + Number(param.slice(1)) - 1]?.label;
+    const label = voice && deviceText(voice) === r.label ? voice : r.label || param;
+    top.params.push({ module: id, param, label, ...(first ? { head: deviceText(SENDS_HEAD) === pg.name ? SENDS_HEAD : pg.name, col: true as const } : {}) });
+    first = false;
+  }
+  exposePort(top, 'out', bus[0], 'out', bus.slice(1).map((module) => ({ module, port: 'out' })), p);
+  findRef(top, 'out', bus[0], 'out')!.label = SEND_OUTPUT;
+}
 /** the patch id of the module a page row of the binary names (module index i is id i + 1, or the Voicing it was merged into) */
 const rowModule = (p: Patch, _card: AssemblyInst, i: number, b: BinPatch): number => {
   const id = i + 1;
@@ -369,8 +405,12 @@ export function rebuildRack(p: Patch, keys: string[], b: BinPatch): void {
         return c && owner.outputs.find((r) => targetsOfRef(r).some((t) => t.module === c.from.module && t.port === c.from.port));
       };
       const audio = audioRefs(p, owner.outputs, 'out').map((i) => owner.outputs[i]);
-      const l = feed(0) ?? audio[0], r = feed(1) ?? (feed(0) ? l : audio[1] ?? audio[0]);
-      if (l && r) d.drawer = { taps: [{ module: l.module, port: l.port }, { module: r.module, port: r.port }] };
+      const bus = first && sendBusOf(p, owner, members, first, list[list.length - 1]);
+      if (bus) d.drawer = { taps: bus.taps, send: bus.send };
+      else {
+        const l = feed(0) ?? audio[0], r = feed(1) ?? (feed(0) ? l : audio[1] ?? audio[0]);
+        if (l && r) d.drawer = { taps: [{ module: l.module, port: l.port }, { module: r.module, port: r.port }] };
+      }
       owner.children = [...(owner.children ?? []), d.id];
     }
     p.assemblies = [...assembliesOf(p), d];
@@ -385,4 +425,32 @@ export function rebuildRack(p: Patch, keys: string[], b: BinPatch): void {
   }
 }
 const targetsOfRef = (r: PortRef | undefined): { module: number; port: string }[] => (r ? [{ module: r.module, port: r.port }, ...(r.also ?? [])] : []);
+
+/**
+ * A send-mode drawer read back (fx-drawer.ts setSendMode): its first effect is fed only by Mixer 4s of the instrument that
+ * take only the instrument's own signals (the send bus, fx-sends.ts), and the instrument's own outputs also go straight
+ * to where the last effect's output goes (the dry sound beside the return). The bus (in module order) and the taps (the
+ * instrument's outputs into the left and the right destination), or null for an insert-mode drawer.
+ */
+function sendBusOf(p: Patch, owner: AssemblyInst, members: Set<number>, first: AssemblyInst, last: AssemblyInst): { send: number[]; taps: [Target, Target] } | null {
+  const into = [0, 1].flatMap((ch) => targetsOfRef(first.inputs[first.chain!.ins[ch]]));
+  const feeds = p.cables.filter((c) => into.some((t) => t.module === c.to.module && t.port === c.to.port) && members.has(c.from.module));
+  const send = [...new Set(feeds.map((c) => c.from.module))];
+  const type = (id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
+  if (!send.length || send.some((id) => type(id) !== 'mixer') || feeds.some((c) => c.from.port !== 'out')) return null;
+  if (p.cables.some((c) => send.includes(c.to.module) && !members.has(c.from.module))) return null;
+  const dests = [0, 1].map((ch) => {
+    const outs = targetsOfRef(last.outputs[last.chain!.outs[ch]]);
+    return p.cables.filter((c) => outs.some((t) => t.module === c.from.module && t.port === c.from.port) && !members.has(c.to.module)).map((c) => c.to);
+  });
+  const dry = (ch: number): Target | undefined => {
+    const c = p.cables.find((x) => members.has(x.from.module) && !send.includes(x.from.module) && dests[ch].some((t) => t.module === x.to.module && t.port === x.to.port));
+    const ref = c && owner.outputs.find((r) => targetsOfRef(r).some((t) => t.module === c.from.module && t.port === c.from.port));
+    return ref && { module: ref.module, port: ref.port };
+  };
+  const l = dry(0), r = dry(1) ?? l;
+  if (!l || !r) return null;
+  const order = new Map(p.modules.map((m, i) => [m.id, i]));
+  return { send: send.sort((a, b) => order.get(a)! - order.get(b)!), taps: [l, r] };
+}
 
