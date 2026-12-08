@@ -228,7 +228,12 @@ command; deployment neither downloads arbitrary reports nor reruns tests.
   `tools/rig_cpu_survey.py` and `tools/m1_link.py modtime`. Run it under the timing model (below) to compare with the
   rig; `tools/emu/timing_fit.py measure` runs it over the whole bank, several emulators at once. `--modtime` holds
   `--keys` (eight notes unless given; an empty list holds none) for `--settle` ms (1000) before its `--window`, with the
-  transport running under `--mt-run`, and adds the interrupt's mean over the window (`isr_us`). `--bank FILE` seeds the
+  transport running under `--mt-run`, and adds the interrupt's mean over the window (`isr_us`). `--onset` (#1773) holds
+  no key for `--settle` ms, then presses `--keys` at once over TRS MIDI and logs each audio block from just before them
+  to `--window` ms (30) after: its interrupt time and each module's time in that block alone. The main loop takes the
+  notes over its next few passes, so a chord reaches the engine over two or three blocks. With `M1EMU_PROF=DIR` each ms
+  after the keys gets its own profile (`DIR/SLOT-msN.tsv`), so a block's work can be read by function. `--bank FILE`
+  seeds the
   bank with the patches FILE lists (`NAME<TAB>PATCH.m1p`, slot 0 first, at most 48) instead of the factory bank:
   `npm run cpu-costs-emu` makes a CPU cost table this way (`web/scripts/cpu-costs-emu.ts` through `cpu-emu.ts`,
   [D-1107](ledger/engine.md#D-1107), [D-981](ledger/editor.md#D-981)). The editor's estimate does not use that table yet.

@@ -5703,12 +5703,52 @@ static void harm_key(harm_t *h, uint32_t note, int32_t vel, int down)
         harm_root_on(h, note, vel);
 }
 
+/* the modules that can hear notes from another module (key_sets): the Drum maps and the Steps modules a module feeds;
+ * with tnode, each track's Steps module too (0xFF none). steps_keys scans once a block for all its notes, so that a chord
+ * into eight tracks (64 notes) is no longer 64 scans of the patch (#1773) */
+static void key_cands(eng_mset_t *of, uint8_t *tnode)
+{
+    uint32_t i;
+    *of = mset_none();
+    if (tnode)
+        for (i = 0; i < ENG_MAX_TRACKS; i++)
+            tnode[i] = 0xFFu;
+    for (i = E.nmod; i-- > 0u;) {
+        const node_t *nd = &E.node[i];
+        if (tnode && nd->type == T_STEPS && nd->trk < ENG_MAX_TRACKS)
+            tnode[nd->trk] = (uint8_t)i;     /* (the first such module: the scan runs down) */
+        if (nd->type == T_DRUMMAP || (nd->type == T_STEPS && nd->ksrc >= 2u))
+            of->w[i >> 5] |= 1u << (i & 31u);
+    }
+}
+
+/* who of `of` (key_cands) hears the notes from src (as dm_src counts: 1 the keys, 2 + a module's index; engine.ts
+ * mapKeys): the Drum maps (with modules armed, #191, of those on the keys only the armed ones) and, with fed, the Steps
+ * modules that module feeds (processor_keys) */
+static void key_sets(uint32_t src, eng_mset_t *maps, eng_mset_t *fed, const eng_mset_t *of)
+{
+    uint32_t w, bits, i;
+    *maps = mset_none();
+    if (fed)
+        *fed = mset_none();
+    for (w = 0; w < ENG_MSET_WORDS; w++)
+        for (bits = of->w[w]; bits; bits &= bits - 1u) {
+            const node_t *nd;
+            i = 32u * w + 31u - (uint32_t)__builtin_clz(bits & -bits);
+            nd = &E.node[i];
+            if (nd->type == T_DRUMMAP && dm_src(nd) == src && !(src == 1u && nd->ksrc == 1u && E.armany && !mset_has(E.armm, i)))
+                maps->w[w] |= 1u << (i & 31u);
+            else if (fed && nd->type == T_STEPS && key_src(nd->ksrc - 1u) == src - 1u)
+                fed->w[w] |= 1u << (i & 31u);
+        }
+}
+
 /* The editor permits one of each processor in an acyclic path. Output pitches never become chord controls. vel: with the
  * key's channel (VEL_CH), which the processors' notes keep. proc_drop: a note off leaves an Arpeggiator's keys even when
- * latched (a Harmonizer's RETRIG, harm_retrig; engine.ts processorKeys) */
-static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot)
+ * latched (a Harmonizer's RETRIG, harm_retrig; engine.ts processorKeys). fed: the Steps modules src feeds (key_sets) */
+static void processor_keys_in(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot, const eng_mset_t *fed)
 {
-    uint32_t i, m, feed;
+    uint32_t i, m, feed, bits;
     for (i = 0; i < E.narp; i++) {
         m = E.arp[i].node;
         feed = E.node[m].ksrc;
@@ -5726,9 +5766,18 @@ static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t sn
             else harm_root_off(&E.harm[i], note);
         }
     }
-    for (m = 0; m < E.nmod; m++)
-        if (E.node[m].type == T_STEPS && E.node[m].ksrc >= 2u && key_src(E.node[m].ksrc - 1u) == src + 1u)
+    for (i = 0; i < ENG_MSET_WORDS; i++)
+        for (bits = fed->w[i]; bits; bits &= bits - 1u) {
+            m = 32u * i + 31u - (uint32_t)__builtin_clz(bits & -bits);
             thru_put(m, note | (vel ? 0x80u : 0u), vel ? (uint32_t)clampi((int32_t)(((int64_t)VEL_Q(vel) * 127 + 32768) >> 16), 1, 127) | VEL_CH(vel) << 8 : 0u);
+        }
+}
+static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot)
+{
+    eng_mset_t of, maps, fed;
+    key_cands(&of, 0);
+    key_sets(src + 2u, &maps, &fed, &of);
+    processor_keys_in(src, note, vel, snapshot, &fed);
 }
 
 /* its groups let go of every note, its roots too (the buttons and the latch stay; engine.ts harmDrop) */
@@ -5919,20 +5968,21 @@ static uint32_t dm_rows(const int32_t *at, int32_t lo, int32_t period, uint32_t 
     return rows;
 }
 
-/* a note on (key | 0x80, velocity 1..127) or off (key, 0) into the Drum maps whose keys come from `src` (1 the keys, 2 + a
- * Steps module's index; engine.ts mapKeys): a row on that note raises its gate (restarting it if it is up or fell since
- * the last block) and takes the velocity, or lets it fall. With repeat on (#184) the rows' keys repeat over the keybed
- * (dm_rows), and a row another key still holds up is left as it is */
-static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel)
+/* a note on (key | 0x80, velocity 1..127) or off (key, 0) into the Drum maps `maps` (key_sets), in module order: a row on
+ * that note raises its gate (restarting it if it is up or fell since the last block) and takes the velocity, or lets it
+ * fall. With repeat on (#184) the rows' keys repeat over the keybed (dm_rows), and a row another key still holds up is
+ * left as it is */
+static void dm_keys_in(const eng_mset_t *maps, uint32_t kv, uint32_t vel)
 {
-    uint32_t i, r, key = kv & 0x7Fu;
-    for (i = 0; i < E.nmod; i++) {
-        const node_t *nd = &E.node[i];
+    uint32_t mw, bits, i, r, key = kv & 0x7Fu;
+    for (mw = 0; mw < ENG_MSET_WORDS; mw++)
+    for (bits = maps->w[mw]; bits; bits &= bits - 1u) {
+        const node_t *nd;
         inst_t *it;
         uint32_t rows = 0, other = 0;
         int rep;
-        if (nd->type != T_DRUMMAP || dm_src(nd) != src || (src == 1u && nd->ksrc == 1u && E.armany && !mset_has(E.armm, i)))   /* (#191: armed ones only) */
-            continue;
+        i = 32u * mw + 31u - (uint32_t)__builtin_clz(bits & -bits);
+        nd = &E.node[i];
         it = &inst_pool[nd->inst0];
         rep = round_q16(nd->par[DRUMMAP_P_REPEAT]) >= 1;
         if (rep) {
@@ -5972,6 +6022,13 @@ static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel)
         }
     }
 }
+static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel)
+{
+    eng_mset_t of, maps;
+    key_cands(&of, 0);
+    key_sets(src, &maps, 0, &of);
+    dm_keys_in(&maps, kv, vel);
+}
 
 /* the notes the Steps tracks started and ended in the last block, into the groups they play, in order (engine.ts
  * trackKeys); a group's key range judges them, and a group on a channel of its own a played key's channel (steps_key). A
@@ -5980,18 +6037,21 @@ static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel)
 static void steps_keys(void)
 {
     uint16_t freed[1 + ENG_MAX_GROUPS];
+    uint8_t tnode[ENG_MAX_TRACKS];
     uint32_t e, g, v, node = 0;
+    eng_mset_t of, maps, fed;                    /* (maps, fed: set on the first note, e == 0) */
+    key_cands(&of, tnode);
     for (e = 0; e < E.nkev; e++) {
         uint32_t t = E.kev[e][0] & 15u, key = E.kev[e][1] & 0x7Fu, vel = E.kev[e][2] & 0x7Fu;
         uint32_t ch = E.kev[e][2] & 0x80u ? ((uint32_t)E.kev[e][0] >> 4) + 1u : 0u;
-        if (!e || t != (E.kev[e - 1u][0] & 15u)) {
-            for (node = 0; node < E.nmod && (E.node[node].type != T_STEPS || E.node[node].trk != t); node++)
-                ;
+        if (!e || t != (E.kev[e - 1u][0] & 15u)) {  /* (a track's listeners once for all its notes) */
+            node = tnode[t] != 0xFFu ? tnode[t] : E.nmod;
             for (g = 0; g <= E.ngrp; g++)
                 freed[g] = 0;
+            key_sets(2u + node, &maps, &fed, &of);
         }
-        dm_keys(2u + node, E.kev[e][1], vel);
-        processor_keys(node, key, E.kev[e][1] & 0x80u ? VEL_WITH((vel << 16) / 127u, ch) : 0, (key_memory ? key_memory->event_snapshot[e] : 0u));
+        dm_keys_in(&maps, E.kev[e][1], vel);
+        processor_keys_in(node, key, E.kev[e][1] & 0x80u ? VEL_WITH((vel << 16) / 127u, ch) : 0, (key_memory ? key_memory->event_snapshot[e] : 0u), &fed);
         for (g = 1; g <= E.ngrp; g++) {
             grp_t *gr = &E.grp[g];
             if (grp_src(g) != node + 1u)
