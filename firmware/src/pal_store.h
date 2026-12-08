@@ -10,7 +10,8 @@
  *
  * Version 2 (1.34, Q11a): an ENTRY may end with i32 LE tempo, the patch's own (Main's TEMPO row, Q16; 0: none). Version 1
  * records (no tempo) are still read; every write is version 2 (a v1 entry copied as it is). 1.33 reads a v2 record as
- * empty, and nothing is erased.
+ * empty, and nothing is erased. A scene (#1481, 1.40) is an ENTRY whose last device is a marker (palette.h PAL_SCN), so
+ * the record stays version 2 and older firmware reads a scene as an entry of those presets.
  *
  * The record ends before 0xF00: the update loader erases a sector there whose 80 bytes at 0xF00 look like an update
  * record (loader/ldr_record.h), so those bytes stay erased.
@@ -106,29 +107,37 @@ static uint32_t pal_entry(uint32_t pos, uint8_t *e)
 }
 
 /* an ENTRY's devices are well formed: the fixed part, ndev <= PAL_DEVS, each device's structure not 0 and its name 1..16
- * characters: where the last device ends; 0 malformed */
-static uint32_t pal_devs_end(const uint8_t *e, uint32_t n)
+ * characters, a scene's marker (#1481) only last and after 1..11 devices: where the last device ends, and in *mk where
+ * the marker starts (0 no scene); 0 malformed */
+static uint32_t pal_devs_end(const uint8_t *e, uint32_t n, uint32_t *mk)
 {
     uint32_t at = PAL_FIXED, d;
+    *mk = 0;
     if (n < PAL_FIXED || n > PAL_ENTRY_MAX || e[PAL_FIXED - 1u] > PAL_DEVS)
         return 0;
     for (d = 0; d < e[PAL_FIXED - 1u]; d++) {
         if (at + 10u > n || !pal_rd32(e + at + 1u) || e[at + 9u] < 1u || e[at + 9u] > PAL_PNAME)
             return 0;
+        if (e[at] == PAL_SCN_DEV && pal_rd32(e + at + 1u) == PAL_SCN) {
+            if (!d || d + 1u != e[PAL_FIXED - 1u])
+                return 0;
+            *mk = at;
+        }
         at += 10u + e[at + 9u];
     }
     return at;
 }
-/* an ENTRY is well formed: its devices, then nothing or the tempo (4 bytes) */
+/* an ENTRY is well formed: its devices, then nothing or the tempo (4 bytes); a scene's flags only those this firmware
+ * knows (a PUT of others is refused, so a later editor learns that it lacks them) */
 static int pal_entry_ok(const uint8_t *e, uint32_t n)
 {
-    uint32_t at = pal_devs_end(e, n);
-    return at && (at == n || at + PAL_TEMPO == n);
+    uint32_t mk, at = pal_devs_end(e, n, &mk);
+    return at && (at == n || at + PAL_TEMPO == n) && !(mk && (pal_rd32(e + mk + 5u) & ~PAL_SCN_NOW));
 }
 /* a well-formed ENTRY's tempo (Q16), 0 when it keeps none */
 static int32_t pal_entry_tempo(const uint8_t *e, uint32_t n)
 {
-    uint32_t at = pal_devs_end(e, n);
+    uint32_t mk, at = pal_devs_end(e, n, &mk);
     return at && at + PAL_TEMPO == n ? (int32_t)pal_rd32(e + at) : 0;
 }
 
@@ -142,11 +151,11 @@ static int pal_name_eq(const char *a, const char *b)
 }
 
 /* the RAM index again from the record and the bank: each entry's state (OK while its slot holds its name now, else
- * MISSING), hash and the slot's length. Returns a bit per position whose state, hash or length changed */
+ * MISSING), scene bits, hash and the slot's length. Returns a bit per position whose state, hash or length changed */
 static uint32_t pal_check(void)
 {
     uint8_t e[PAL_ENTRY_MAX];
-    uint32_t pos, i, n, len, changed = 0;
+    uint32_t pos, i, n, len, mk, changed = 0;
     char name[PAL_NAME + 1];
     for (pos = 0; pos < PAL_N; pos++) {
         pal_ix_t x = { 0 }, *o = &pal_ix[pos];
@@ -154,6 +163,8 @@ static uint32_t pal_check(void)
         if (n >= PAL_FIXED) {
             x.slot = e[0];
             x.pattern = e[1];
+            if (pal_devs_end(e, n, &mk) && mk)
+                x.rsv = (uint8_t)(PAL_IX_SCENE | (e[mk + 5u] & PAL_SCN_NOW ? PAL_IX_NOW : 0u));
             for (i = 0; i < PAL_NAME; i++)
                 x.name[i] = (char)e[2u + i];
             x.hash = (uint16_t)crc16_from(0xFFFFu, e, n);

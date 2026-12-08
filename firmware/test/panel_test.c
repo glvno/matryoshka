@@ -126,6 +126,8 @@ static uint32_t pal_preset(uint32_t pos, char *out)
     out[n] = 0;
     return n;
 }
+/* a scene of the patch playing (#1481): as the FM-1 tab says it, PAL_IX_HERE (pal_panel_test.h) */
+static int pal_here(uint32_t pos) { return pos < PAL_N && (pal_ix[pos].rsv & PAL_IX_HERE); }
 #include "../src/poly_edit.h"
 /* a set of modules as one number, its first 64, and back (#721: most patches here have fewer; the ones past 63: mset_*) */
 static uint64_t m64(eng_mset_t s) { return (uint64_t)s.w[1] << 32 | s.w[0]; }

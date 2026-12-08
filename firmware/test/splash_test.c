@@ -11,6 +11,7 @@
 static void m1_param_now(uint32_t mod, uint32_t par, int32_t v) { (void)mod; (void)par; (void)v; }
 static void screen_back(void) {}
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }
+static int pal_here(uint32_t pos) { (void)pos; return 0; }
 
 static int fails;
 static void check(int ok, const char *what)

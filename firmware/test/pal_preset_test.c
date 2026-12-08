@@ -427,12 +427,81 @@ static void tempo(void)
     check("tempo: no Main, nothing read", pal_tempo_of(buf, 4) == 0);
 }
 
+/* palette scenes (#1481, D-1802; palette.c pal_scene_request / pal_scene_poll / pal_scene_save): a scene's devices resolved
+ * against the running patch (a device of no such structure and a preset of no such name left out, nothing changed), then
+ * loaded in place: the running binary is the PRESET turn's, with no PARAM_NOW and the patch edited; the update takes each
+ * named device's preset now, the marker and the rest kept */
+static void scenes(void)
+{
+    uint8_t e[96], devs[96], bin[PAL_DEVS], up[PAL_ENTRY_MAX];
+    uint16_t ent[PAL_DEVS];
+    char nm[17];
+    uint32_t d, structure, n, k, w, len, now0;
+    int c = -1;
+    host_ps_init();
+    check("scene: fixture loads", !fixture(PLAIN) && !run(PLAIN));
+    d = dev_pick(0);
+    check("scene: an engine with presets", d < pg_ndev);
+    if (d >= pg_ndev)
+        return;
+    structure = pg_dev[d].structure;
+    for (k = 0, n = dp_list(d); k < n; k++)
+        if (!(pr_list[k] & PR_USER) && (c = dp_entry(pr_list[k], nm)) > 0 && pr_structure == structure && !dp_same(d, c))
+            break;
+    check("scene: a factory preset that changes the sound", k < n);
+    if (k >= n)
+        return;
+    n = entry_of(e, pg_dev[d].bin, structure, 0, nm) - 1u;        /* (the records alone, without ndev) */
+    memcpy(devs, e + 1, n);
+    w = entry_of(e, 0, 0x12345678u, 0, nm) - 1u;                   /* (a device of no such structure) */
+    memcpy(devs + n, e + 1, w);
+    n += w;
+    w = entry_of(e, pg_dev[d].bin, structure, 0, "NO SUCH SOUND") - 1u;
+    memcpy(devs + n, e + 1, w);
+    n += w;
+    keep();
+    w = pal_scene_resolve(devs, n, bin, ent);
+    check("scene: the device found, the other two left out", w == 1u && bin[0] == pg_dev[d].bin && !(ent[0] & PR_USER));
+    check("scene: resolving changes nothing", kept());
+    now0 = (uint32_t)param_now;
+    check("scene: loaded in place", pal_scene_load(bin, ent, w) == 1u);
+    check("scene: no PARAM_NOW (the editor loads the scene itself)", (uint32_t)param_now == now0);
+    check("scene: the device named by its preset", !ps_name_cmp(pg_pname[d], nm));
+    memcpy(buf, pv_bin, pv_len);
+    len = pv_len;
+    check("scene: PRESET turn on the same patch", !turned(PLAIN, structure, structure, nm));
+    check("scene: the running binary is the PRESET turn's", same_as_turned(len));
+
+    /* the update, while the PRESET turn's patch runs: a device of no such structure (kept as it was), this device recorded
+     * under NO SUCH SOUND (now its preset: its name and namespace), then the marker and a tempo (kept) */
+    {
+        static const uint8_t mk[17] = { 0xFF, 0x53, 0x43, 0x4E, 0x31, 1, 0, 0, 0, 3, 'D', 'U', 'O', 0x00, 0x00, 0x61, 0x00 };
+        uint32_t nl = (uint32_t)strlen(pg_pname[d]), at;
+        memset(e, 0, PAL_FIXED);
+        memcpy(e + 2, "PLAIN", 5);
+        e[PAL_FIXED - 1u] = 3;
+        w = PAL_FIXED + entry_of(devs, 0, 0x12345678u, 0, "GONE") - 1u;
+        memcpy(e + PAL_FIXED, devs + 1, w - PAL_FIXED);
+        at = w;
+        w += entry_of(devs, pg_dev[d].bin, structure, 0, "NO SUCH SOUND") - 1u;
+        memcpy(e + at, devs + 1, w - at);
+        memcpy(e + w, mk, 17);
+        len = pal_scene_names(e, w + 17u, w, up);
+        check("scene update: the device's record takes its preset now; the other record, the marker, the tempo kept",
+              len == PAL_FIXED + 14u + 10u + nl + 17u && !memcmp(up, e, PAL_FIXED + 14u) && !memcmp(up + at, e + at, 5u)
+              && (uint32_t)rd32(up + at + 5u) == pg_pstructure[d] && up[at + 9u] == nl && !memcmp(up + at + 10u, pg_pname[d], nl)
+              && !memcmp(up + at + 10u + nl, mk, 17));
+    }
+    host_ps_init();
+}
+
 int main(void)
 {
     plain_and_poly();
     scoped();
     drawer();
     tempo();
+    scenes();
     if (failed) {
         printf("%d FAILED\n", failed);
         return 1;

@@ -485,9 +485,10 @@ WASM_EXPORT("fm1w_align") void fm1w_align(void)
 }
 
 /* the palette the page shows (#1196): 8 positions of 24 bytes at fm1w_palette_buf, {u8 state (PAL_EMPTY, PAL_OK,
- * PAL_MISSING), u8 slot, u8 pattern, u8 pad, char name[20] (zero padded)}, and each position's first preset name (D-942,
- * palette.h pal_preset: 8 x 16 bytes, zero padded) at fm1w_palette_presets, taken with the position playing and the one
- * waiting (PAL_NONE none) by fm1w_palette: the overview and the bar's NEXT: follow */
+ * PAL_MISSING), u8 slot, u8 pattern, u8 flags (palette.h PAL_IX_SCENE, PAL_IX_NOW, PAL_IX_HERE: a scene, #1481), char
+ * name[20] (zero padded)}, and each position's first preset name (D-942; a scene's name, palette.h pal_preset: 8 x 16
+ * bytes, zero padded) at fm1w_palette_presets, taken with the position playing and the one waiting (PAL_NONE none) by
+ * fm1w_palette: the overview and the bar's NEXT: follow */
 #define PAL_BUF_ROW 24u
 static uint8_t pal_buf[PAL_N * PAL_BUF_ROW];
 static uint8_t pal_pbuf[PAL_N * PAL_PNAME];
@@ -504,6 +505,7 @@ static uint32_t pal_preset(uint32_t pos, char *out)
     out[n] = 0;
     return n;
 }
+static int pal_here(uint32_t pos) { return pos < PAL_N && (pal_ix[pos].rsv & PAL_IX_HERE); }
 WASM_EXPORT("fm1w_palette") void fm1w_palette(uint32_t cur, uint32_t next)
 {
     uint32_t i, k;
@@ -512,6 +514,7 @@ WASM_EXPORT("fm1w_palette") void fm1w_palette(uint32_t cur, uint32_t next)
         pal_ix[i].state = b[0] <= PAL_MISSING ? b[0] : PAL_EMPTY;
         pal_ix[i].slot = b[1];
         pal_ix[i].pattern = b[2];
+        pal_ix[i].rsv = b[3];
         for (k = 0; k < PAL_NAME; k++)
             pal_ix[i].name[k] = (char)b[4u + k];
     }

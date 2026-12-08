@@ -1055,7 +1055,24 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     is under 60 ms away (`pal_draw_held`), and the loop drains MIDI before its next redraw. Any other patch change
     (`m1_apply`, `preset_load`) cancels a waiting switch and clears `pal_cur`. DIAG pages 200 / 201 turn the fades off /
     on in the device test mode (for measuring); page 202 reads the last switch's run tick, the bar's ticks and the
-    switches since power-on.
+    switches since power-on, then the scenes loaded in place since power-on, the last one's bar line (its run tick, -1 at
+    once), the samples from the next audio half to it when its pass began, the pass's microseconds, and the halves
+    rendered during the pass | devices loaded << 8 | left out << 16 (eight u32; `tools/m1_link.py palette timing`).
+  - **Scenes** (#1481, [D-1800](ledger/patches-and-presets.md#D-1800)..[D-1802](ledger/patches-and-presets.md#D-1802),
+    [D-1470](ledger/device-ui.md#D-1470), [D-1471](ledger/device-ui.md#D-1471), [D-1393](ledger/link-and-midi.md#D-1393)): an
+    ENTRY whose last device is the marker `{dev 0xFF, structure 'SCN1' 0x314E4353, pstructure = flags (bit 0 at once
+    while playing; a PUT with other bits is S_RANGE), the scene's name}` (`pal_devs_end` finds it; a marker anywhere else,
+    or with no device before it, is malformed; `pal_check` sets `pal_ix.rsv` bit 0 scene, bit 1 at once). A scene of the
+    patch playing (`pal_here`: the slot playing holds its patch, or the editor's patch came under its name) is resolved at
+    the request (`pages_ui.c` `pal_scene_resolve`: each device by index and structure, else the first of that structure,
+    its preset by `dp_preset_of`, checked by `dp_take`; a drawer rebuild is left out) into `pal_sc_bin` / `pal_sc_ent`;
+    no fade is armed. The main loop (`pal_switch_poll` → `pal_scene_poll`) loads them in one pass once the bar line is
+    within the next half (`eng_samples_to` ≤ 128; stopped, or at once: the next pass): `pal_scene_load` runs `dp_load_e`
+    with `DP_SCENE` for each (the glide, the name; no factory pattern, no pattern or song pointers, no PARAM_NOW:
+    `dp_quiet`), then PALETTE_NOW alone. A preset stored or deleted meanwhile (`ps_seq`, `dn_epoch`) or any patch change
+    calls it off. A scene of another patch is a switch whose devices stop at the marker. The hold over a scene of the
+    patch playing rewrites its devices' preset names (`pal_scene_names`) and writes no slot. The overview boxes a
+    scene's number; `pal_label` leaves the patch's name out when `pal_here`.
   - **Save** (`pal_save`, HOME + black key held 1 s): the slot first when edited (`m1_store`), or, for a patch in no slot
     (`cur_from_editor`, set by `m1_apply`), the first empty slot named by PALETTE NAME (else `PATCH nn`); then the entry
     (`pal_capture`: the devices with a preset name; `pal_tempo_of`: the running patch's own tempo, Main's TEMPO row in
@@ -1070,7 +1087,8 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     ENTRY, nothing for an empty position); 2 PUT pos + ENTRY (none: empty it) → ACK (seq pos), PALETTE_NOW; 3 ORDER
     from[8] (new position i takes old from[i], 0xFF empty) → ACK (seq 0), PALETTE_NOW; 4 GO pos (0xFF cancels) → ACK
     (seq pos, aux 0 at once, 1 waiting, 2 cancelled), PALETTE_NOW; 5 NAME name[20], no answer. ACK statuses: S_OK,
-    S_RANGE (bad pos, op or entry), S_FLASH, S_CMD (aux 1: sandbox mode), S_NONE (GO to an empty position), S_MISSING
+    S_RANGE (bad pos, op or entry), S_FLASH, S_CMD (aux 1: sandbox mode), S_NONE (GO to an empty position), S_LOAD (GO to
+    a scene of which nothing fits), S_MISSING
     (GO to a missing entry; PUT whose slot does not hold its name). PALETTE_NOW (0x66, 222 B): `u8 version 1, u8 cur,
     u8 next (0xFF none), u8 flags (bit 0 edited), u16 seq`, then 8 × `{u8 state (0 empty, 1 ok, 2 missing), u8 slot, u8
     pattern, u16 hash (CRC-16 of the entry), u16 len (the slot's length now), u8 name[20]}`; unasked after every change,
@@ -1078,7 +1096,9 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     `firmware/test/palette_test.c`, `tools/m1_link_test.py` and the editor's `protocol.test.ts`): slot 0, pattern 2,
     "MONOLITH D", one device (dev 0, structure and pstructure 0x12345678, "WARM1"), 38 B, hash 0x9B74:
     `00 02 4D 4F 4E 4F 4C 49 54 48 20 44 00×10 01 00 78 56 34 12 78 56 34 12 05 57 41 52 4D 31`; slot 16, pattern 0,
-    "808 KIT", no devices, 23 B, hash 0x3659: `10 00 38 30 38 20 4B 49 54 00×14`; `crc16("123456789") = 0x29B1`.
+    "808 KIT", no devices, 23 B, hash 0x3659: `10 00 38 30 38 20 4B 49 54 00×14`; the first made the scene "DROP" (ndev
+    2, then `FF 53 43 4E 31 00 00 00 00 04 44 52 4F 50`), 52 B, hash 0xE0F8; `crc16("123456789") = 0x29B1`. Feature
+    bit 49 (INFO byte 27 bit 1): the FM-1 recalls scenes in place.
     `tools/m1_link.py palette` drives it from a terminal.
 - **Main dock: button block (#113, design board D):** the knob column is K1..K4 with their captions, then the DEVICE / PAGE
   pickers under them; each dial's binding wire starts at a fixed `.knob-jack` on the dock's top edge (ring + core in the

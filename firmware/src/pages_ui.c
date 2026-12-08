@@ -4369,6 +4369,15 @@ static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int f
     return total <= pages_capacity();
 }
 
+/* PARAM_NOW for a row a preset load set (the editor follows), but none while a palette scene loads (#1481, dp_quiet:
+ * the editor loads the scene itself on PALETTE_NOW, so the bar line never waits on a full USB queue) */
+static uint8_t dp_quiet;
+static void dp_now(uint32_t mod, uint32_t par, int32_t v)
+{
+    if (!dp_quiet)
+        m1_param_now(mod, par, v);
+}
+
 /* Counted records and sparse morph-B values can grow on an edit; refresh page pointers only
  * when the binary moved, before reading another canonical row or its additional bindings. */
 static int dp_param_set(uint32_t mod, uint32_t par, int32_t value)
@@ -4377,7 +4386,7 @@ static int dp_param_set(uint32_t mod, uint32_t par, int32_t value)
     (void)pages_src(&before);
     eng_preset_param(mod, par, value);                 /* (a preset load's: its glide or dip, #1545) */
     m1_patch_param(mod, par, value);
-    m1_param_now(mod, par, value);
+    dp_now(mod, par, value);
     (void)pages_src(&after);
     if (before != after) pages_ensure();
     return before != after;
@@ -4454,7 +4463,7 @@ static void ds_fx_switch(dp_at_t *s, uint32_t e, int on)
             continue;
         }
         m1_patch_bypass(targets[t], !on);
-        m1_param_now(targets[t], 0xFFu, on ? 0 : 65536);
+        dp_now(targets[t], 0xFFu, on ? 0 : 65536);
     }
 }
 
@@ -4530,7 +4539,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
             }
             if (!scoped && poly_row_set(mod, par & 0x7Fu, v))
                 return -1;
-            m1_param_now(mod, par, v << 16);
+            dp_now(mod, par, v << 16);
             continue;
         }
         t = ds_type(s, mod);
@@ -4546,7 +4555,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
         } else {
             eng_preset_param(mod, par, v);             /* (its glide or dip: dp_load, #1545) */
             m1_patch_param(mod, par, v);
-            m1_param_now(mod, par, v);
+            dp_now(mod, par, v);
             more_set(dev_row_more(s->d, mod, par), v); /* legacy row propagation */
         }
     }
@@ -4601,35 +4610,55 @@ static uint32_t dp_dc_swap(uint32_t *st, uint32_t n, const uint32_t *from, const
  * has, in order, and the rest keep their values (dp_short says so). The engine hides the seam (#1545, Q7: eng_preset_*):
  * the continuous rows glide there, a stepped one switches under a dip of the device's sound before its FX drawer (in
  * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once). A v2 drawer
- * preset whose drawer is not the device's rebuilds the drawer instead (drawer.c drw_preset: the palette's fades, no glide) */
-static int dp_load(uint32_t d, uint32_t k)
+ * preset whose drawer is not the device's rebuilds the drawer instead (drawer.c drw_preset: the palette's fades, no glide).
+ * dp_load_e takes the list entry itself (pr_list's form) and how: DP_SCENE a palette scene's load (#1481: no pattern or
+ * song of the preset, no drawer rebuild: such a preset does not load). dp_take reads entry e and checks it for device d
+ * (its name into nm, 17 bytes): how many values load, -1 none, DP_REBUILD the drawer rebuilds instead (*raw values) */
+#define DP_SCENE 1u
+#define DP_REBUILD (-2)
+static __attribute__((noinline)) int dp_take(uint32_t d, uint32_t e, uint32_t how, char *nm, int *raw)   /* (its checks
+                                                         * off the frames of drw_preset's callers: pal_scene_resolve) */
 {
-    char nm[17];
-    int n, rc;
-    uint32_t scoped, structure, key, i, w, old[2];
-    dp_at_t s;
-    dp_kept = 0;
-    if (d >= pg_ndev || k >= dp_list(d) || (n = dp_entry(pr_list[k], nm)) < 0)
+    uint32_t w, old[2];
+    int n;
+    if ((n = dp_entry((uint16_t)e, nm)) < 0)
         return -1;
-    if (pr_list[k] & PR_USER)
+    if ((e & PR_USER) && !how)
         dp_ptrs_read(&dp_ptr_new);                       /* (its pattern and song pointers, before anything reads again) */
-    if ((pr_list[k] & PR_USER) && ps_section(PS_SEC_DRAWER, &w) && pr_structure != dp_structure(d)) {
+    if ((e & PR_USER) && ps_section(PS_SEC_DRAWER, &w) && pr_structure != dp_structure(d)) {
         dp_older(d, old);                               /* (an older form of the device's drawer loads as today's, D-1684:
                                                          * ds_check translates it, no rebuild; any other drawer rebuilds) */
         if (pr_structure != old[0] && pr_structure != old[1]) {
-            dp_short = 0;
-            return drw_preset(d, nm, n);
+            *raw = n;
+            return DP_REBUILD;
         }
     }
-    if ((n = dp_validate(d, n)) <= 0) return -1;
-    structure = pr_structure;
+    if ((n = dp_validate(d, n)) <= 0)
+        return -1;
+    return pr_structure != pg_dev[d].structure && !dp_room(d, nm, !(e & PR_USER)) ? -1 : n;
+}
+static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
+{
+    char nm[17];
+    int n, rc, raw = 0;
+    uint32_t scoped, key, i;
+    dp_at_t s;
+    dp_kept = 0;
+    if ((n = dp_take(d, e, how, nm, &raw)) == DP_REBUILD) {
+        if (how)
+            return -1;
+        dp_short = 0;
+        return drw_preset(d, nm, raw);
+    }
+    if (n <= 0)
+        return -1;
     key = pr_key;
-    scoped = structure != pg_dev[d].structure;
-    if (scoped && (!dp_room(d, nm, !(pr_list[k] & PR_USER)) || !dp_prepare_scoped(d))) return -1;
-    if (!(pr_list[k] & PR_USER)) {
+    scoped = pr_structure != pg_dev[d].structure;
+    if (scoped && !dp_prepare_scoped(d)) return -1;
+    if (!how && !(e & PR_USER)) {                       /* (a scene keeps the pattern playing, D-1800) */
         dp_pattern(d, nm);
         pages_ensure(); /* Notes precede page metadata; growth or shrink can move every row pointer. */
-    } else {
+    } else if (!how) {
         dp_ptrs_apply(d, &dp_ptr_new);                   /* (judged against the preset the device is set to: still the old,
                                                           * Q11c / Q11d; its own pages_ensure) */
         dp_clear_origin(d);
@@ -4645,6 +4674,10 @@ static int dp_load(uint32_t d, uint32_t k)
     dp_name_set(d, nm);
     pg_pstructure[d] = key;
     return 0;
+}
+static int dp_load(uint32_t d, uint32_t k)
+{
+    return d >= pg_ndev || k >= dp_list(d) ? -1 : dp_load_e(d, pr_list[k], 0);
 }
 
 /* PRESET_LOAD (proto.c, feature bit 48, D-1698): the editor's Live pick of the stored preset (key, name) for device dev (its
@@ -4777,6 +4810,100 @@ static __attribute__((unused, noinline)) uint32_t pal_presets_into(uint8_t *buf,
         written++;
     }
     return written;
+}
+
+/* palette scenes (#1481, palette.c, D-1802): the running patch's device for an entry's device record (index bin with
+ * that structure, else the first with it), pg_ndev none */
+static uint32_t pal_dev_find(uint32_t bin, uint32_t structure)
+{
+    uint32_t d = pages_dev_of(bin);
+    if (d < pg_ndev && pg_dev[d].structure == structure)
+        return d;
+    for (d = 0; d < pg_ndev && pg_dev[d].structure != structure; d++)
+        ;
+    return d;
+}
+/* a scene's device records (devs: n bytes, its first record to its marker) against the running patch: each device found
+ * (pal_dev_find), its preset found as the palette finds one (dp_preset_of: the user store's under the record's namespace,
+ * else the device's own, else the factory's) and checked as its load checks it (dp_take: the values, the FX drawer chain,
+ * the binary's room; a drawer rebuild does not load in place). Each that passes into bin[] (its index in the binary's
+ * device list) and ent[] (its list entry), PAL_DEVS each: how many; the others are left out */
+static __attribute__((unused, noinline)) uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent)
+{
+    char want[PAL_PNAME + 1u];
+    uint32_t at = 0, j, nl, d, w = 0, structure, old[2];
+    int32_t e;
+    int raw;
+    pages_ensure();
+    for (; at + 10u <= n && w < PAL_DEVS; at += 10u + nl) {
+        structure = (uint32_t)rd32(devs + at + 1u);
+        nl = devs[at + 9u];
+        if (!nl || nl > PAL_PNAME || at + 10u + nl > n)
+            break;
+        for (j = 0; j < nl; j++)
+            want[j] = (char)devs[at + 10u + j];
+        want[nl] = 0;
+        if ((d = pal_dev_find(devs[at], structure)) >= pg_ndev)
+            continue;
+        dp_older(d, old);
+        e = dp_preset_of(structure, dp_structure(d), old, (uint32_t)rd32(devs + at + 5u), want);
+        if (e >= 0 && dp_take(d, (uint32_t)e, DP_SCENE, want, &raw) > 0) {   /* (want: its stored name now) */
+            bin[w] = pg_dev[d].bin;
+            ent[w++] = (uint16_t)e;
+        }
+    }
+    return w;
+}
+/* the resolved scene into the running patch, each device as a PRESET turn loads it (dp_load_e DP_SCENE: the glide, its
+ * name, the patch edited), without the preset's pattern and without PARAM_NOW (dp_quiet): how many loaded */
+static __attribute__((unused, noinline)) uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n)
+{
+    uint32_t k, d, w = 0;
+    dp_quiet = 1;
+    for (k = 0; k < n; k++) {
+        pages_ensure();                                 /* (a load before it may have moved the binary) */
+        d = pages_dev_of(bin[k]);
+        w += d < pg_ndev && !dp_load_e(d, ent[k], DP_SCENE);
+    }
+    dp_quiet = 0;
+    return w;
+}
+/* a scene updated (palette.c pal_save): entry e (n bytes, its marker at mk) into out (PAL_ENTRY_MAX bytes), each device
+ * record before the marker taking the preset its device has now (its name and namespace, dp_remember_names) when it has
+ * one; the rest, the marker and the tempo as they were. The new length, 0 when it would not fit */
+static __attribute__((unused, noinline)) uint32_t pal_scene_names(const uint8_t *e, uint32_t n, uint32_t mk, uint8_t *out)
+{
+    uint32_t at = PAL_FIXED, w = PAL_FIXED, k, nl, d, ps;
+    const char *nm;
+    pages_ensure();
+    dp_remember_names();
+    for (k = 0; k < PAL_FIXED; k++)
+        out[k] = e[k];
+    for (; at < mk; at += 10u + e[at + 9u]) {
+        d = pal_dev_find(e[at], (uint32_t)rd32(e + at + 1u));
+        nm = (const char *)e + at + 10u;
+        nl = e[at + 9u];
+        ps = (uint32_t)rd32(e + at + 5u);
+        if (d < pg_ndev && pg_pname[d][0]) {
+            nm = pg_pname[d];
+            nl = str_len(nm);
+            ps = pg_pstructure[d];
+        }
+        if (w + 10u + nl > PAL_ENTRY_MAX)
+            return 0;
+        for (k = 0; k < 5u; k++)
+            out[w++] = e[at + k];
+        for (k = 0; k < 4u; k++)
+            out[w++] = (uint8_t)(ps >> (8u * k));
+        out[w++] = (uint8_t)nl;
+        for (k = 0; k < nl; k++)
+            out[w++] = (uint8_t)nm[k];
+    }
+    if (w + (n - mk) > PAL_ENTRY_MAX)
+        return 0;
+    for (k = mk; k < n; k++)
+        out[w++] = e[k];
+    return w;
 }
 
 /* the palette's tempo (v2, Q11a, palette.c): the patch binary p's Main (its first T_FM1 module): where its record starts

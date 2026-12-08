@@ -166,6 +166,18 @@ class Palette(unittest.TestCase):
         self.assertEqual(m1_link.palette_entry(list(self.V1)), (0, 2, "MONOLITH D", [(0, 0x12345678, 0x12345678, "WARM1")]))
         self.assertEqual(m1_link.palette_entry(list(self.V2)), (16, 0, "808 KIT", []))
 
+    def test_scene(self):
+        """#1481: V1 made the scene DROP is the shared scene vector (52 bytes, 0xE0F8); DIAG 202's words as text"""
+        s = bytes(m1_link.palette_scene(list(self.V1), "drop"))
+        self.assertEqual((len(s), m1_link.crc16(s)), (52, 0xE0F8))
+        self.assertEqual(m1_link.palette_entry(list(s))[3][1], (0xFF, 0x314E4353, 0, "DROP"))
+        self.assertEqual(m1_link.palette_scene(list(self.V1) + [0, 0, 0x61, 0], "x", True)[38:], [0xFF, 0x53, 0x43, 0x4E, 0x31, 1, 0, 0, 0, 1, 0x58, 0, 0, 0x61, 0])
+        with self.assertRaises(ValueError):
+            m1_link.palette_scene(list(self.V2), "none")
+        t = m1_link.palette_timing([0xFFFFFFFF, 96, 2, 1, 384, 100, 850, 1 | 6 << 8 | 1 << 16])
+        self.assertIn("run tick -1", t[0])
+        self.assertIn("bar line 384, 100 samples ahead of it at the pass, the pass 850 us over 1 audio halves, 6 devices loaded, 1 left out; 1 scenes", t[1])
+
     def test_now(self):
         p = [1, 0, 0xFF, 1, 7, 0] + [0] * 27 * 8
         p[6:6 + 27] = [1, 16, 0, 0x59, 0x36, 0x4B, 0x0E, *b"808 KIT", *[0] * 13]

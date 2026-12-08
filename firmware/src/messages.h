@@ -96,6 +96,10 @@
 #define MSG_PAL_ROW_NEXT " NEXT"
 #define MSG_PAL_TITLE "PALETTE"                         /* the overview's title */
 #define MSG_PAL_UNNAMED "PATCH "                        /* a patch from the editor stored with no name sent: PATCH 31 */
+#define MSG_SCENE "SCENE "                              /* a scene loaded in place (#1481): SCENE 3: DROP */
+#define MSG_SCENE_LEFT " LEFT OUT"                      /* SCENE 3: 2 LEFT OUT (devices whose preset did not load) */
+#define MSG_SCENE_NONE "NOTHING FITS"                   /* SCENE 3: NOTHING FITS (nothing changed) */
+#define MSG_SCENE_UPDATED " UPDATED"                    /* SCENE 3 UPDATED (the hold over a scene of the patch playing) */
 
 /* the menu (menu.c) */
 #define MSG_TEST_REFUSED "TEST INPUT: REFUSED"

@@ -150,12 +150,13 @@ static void put_slot(uint32_t s, const char *name, uint32_t len)
 }
 
 /* the presets (pages_ui.c) */
-static uint32_t presets_into_calls, capture_n = 1;
+static uint32_t presets_into_calls, presets_into_n, capture_n = 1;
 static uint8_t capture_bytes[64] = { 0 };
 static uint32_t pal_presets_into(uint8_t *buf, uint32_t *len, uint32_t cap, const uint8_t *devs, uint32_t n)
 {
-    (void)buf; (void)len; (void)cap; (void)devs; (void)n;
+    (void)buf; (void)len; (void)cap; (void)devs;
     presets_into_calls++;
+    presets_into_n = n;                            /* (a scene's: its devices without the marker) */
     return 0;
 }
 static uint32_t pal_capture(uint8_t *out, uint32_t cap)
@@ -228,6 +229,47 @@ static char *put(char *d, const char *s) { while (*s) *d++ = *s++; return d; }
 static void fmt_int(char *b, int32_t v) { sprintf(b, "%d", (int)v); }
 
 #include "../src/palette.h"
+
+/* palette scenes (#1481): pages_ui.c's resolve, load and update (tools/pal_preset_test.sh tests those), the preset
+ * store's counts, the timer and the audio halves, the engine's samples to a run tick */
+#define ENG_POOL
+static uint32_t ps_seq = 1, dn_epoch, eng_halves, ticks_now, samples_to;
+#define FM1_TICKS_PER_US 24u
+static uint32_t fm1_ticks(void) { return ticks_now += 240u; }   /* (10 us a read) */
+uint32_t eng_samples_to(int32_t rt) { (void)rt; return samples_to; }
+static uint32_t scene_fits = 99, scene_resolves, scene_loads, scene_loaded_n;
+static uint8_t scene_bin[PAL_DEVS];
+static const char *scene_rename;                  /* pal_scene_names: the first device's preset now, 0 none */
+static uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent)
+{
+    uint32_t k = 0, at = 0;
+    scene_resolves++;
+    for (; at + 10u <= n && k < scene_fits; at += 10u + devs[at + 9u], k++) {
+        bin[k] = devs[at];
+        ent[k] = (uint16_t)(0x100u + k);
+    }
+    return k;
+}
+static uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n)
+{
+    (void)ent;
+    scene_loads++;
+    scene_loaded_n = n;
+    memcpy(scene_bin, bin, n);
+    eng_halves++;                                  /* (as if the pass took a half) */
+    return n;
+}
+static uint32_t pal_scene_names(const uint8_t *e, uint32_t n, uint32_t mk, uint8_t *out)
+{
+    uint32_t w = PAL_FIXED + 10u, nl = (uint32_t)strlen(scene_rename);
+    memcpy(out, e, PAL_FIXED + 9u);                /* (the first device's name replaced, the rest copied) */
+    out[PAL_FIXED + 9u] = (uint8_t)nl;
+    memcpy(out + w, scene_rename, nl);
+    w += nl;
+    memcpy(out + w, e + PAL_FIXED + 10u + e[PAL_FIXED + 9u], n - (PAL_FIXED + 10u + e[PAL_FIXED + 9u]));
+    (void)mk;
+    return w + n - (PAL_FIXED + 10u + e[PAL_FIXED + 9u]);
+}
 #include "../src/palette.c"
 
 /* the shared vectors */
@@ -467,8 +509,8 @@ int main(void)
         pal_switch_poll();
         CHECK(loads == 1 && loaded_slot == 16u && fade_resumes == 1 && cur_preset == 16u && pal_cur == 0u && pal_next == PAL_NONE);
         {
-            uint8_t dg[12];
-            CHECK(pal_diag(dg) == 12u && dg[0] == 0xFFu && dg[4] == 96u && dg[8] == 1u);   /* (stopped: -1) */
+            uint8_t dg[32];
+            CHECK(pal_diag(dg) == 32u && dg[0] == 0xFFu && dg[4] == 96u && dg[8] == 1u && dg[12] == 0u);   /* (stopped: -1) */
         }
         CHECK(!strcmp(label_buf, "808 KIT") && patch_label == label_buf && cur_pattern_sel == 0u && cur_song == 0u);
         CHECK(ntx == 2u && tx_cmd[0] == R_SLOT_NOW && tx[0][0] == 16u && tx_cmd[1] == R_PALETTE_NOW && tx[1][1] == 0u);
@@ -560,6 +602,191 @@ int main(void)
         CHECK(strlen(MSG_PAL "8" MSG_PAL_EMPTY) <= 26u && strlen(MSG_PAL_SAVED_SLOT "60" MSG_PAL_SAVED_AND "8") <= 26u);
     }
 
+    /* scenes (#1481, D-1801): the marker last, after 1..11 devices; PUT refuses a marker elsewhere and flags this firmware
+     * does not know; the shared vector (docs/ARCHITECTURE.md "The palette", web/src/protocol.test.ts) */
+    {
+        static const uint8_t S[52] = { 0x00, 0x02, 0x4D, 0x4F, 0x4E, 0x4F, 0x4C, 0x49, 0x54, 0x48, 0x20, 0x44, 0, 0, 0, 0, 0, 0, 0,
+                                       0, 0, 0, 0x02, 0x00, 0x78, 0x56, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x05, 0x57, 0x41, 0x52,
+                                       0x4D, 0x31, 0xFF, 0x53, 0x43, 0x4E, 0x31, 0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x52, 0x4F, 0x50 };
+        uint8_t s2[80], g[2] = { 4, 3 }, dg[32];
+        uint32_t mk, k, w;
+        int32_t t97 = 97 << 16;
+        CHECK(m1_crc16(S, sizeof S) == 0xE0F8u && pal_entry_ok(S, sizeof S) && pal_devs_end(S, sizeof S, &mk) == sizeof S && mk == 38u);
+        memcpy(e, S, sizeof S);
+        e[43] = 2;                                  /* (flags bit 1: not known here) */
+        CHECK(!pal_entry_ok(e, sizeof S));
+        e[43] = PAL_SCN_NOW;
+        CHECK(pal_entry_ok(e, sizeof S));
+        memcpy(e, S, 23);                           /* (the marker alone: no device before it) */
+        e[22] = 1;
+        memcpy(e + 23, S + 38, 14);
+        CHECK(!pal_entry_ok(e, 37));
+        e[22] = 2;                                  /* (the marker before a device) */
+        memcpy(e + 37, S + 23, 15);
+        CHECK(!pal_entry_ok(e, 52));
+        memcpy(e, S, sizeof S);                     /* (a tempo after the marker) */
+        memcpy(e + sizeof S, &t97, 4);
+        CHECK(pal_entry_ok(e, sizeof S + 4u) && pal_entry_tempo(e, sizeof S + 4u) == t97);
+        /* S2: two devices (WARM1, then dev 1 of structure 0x22222222 PAD), the marker DUO */
+        w = 38;
+        memcpy(s2, S, w);
+        s2[22] = 3;
+        memcpy(s2 + w, (const uint8_t[]){ 1, 0x22, 0x22, 0x22, 0x22, 0, 0, 0, 0, 3, 'P', 'A', 'D' }, 13);
+        w += 13;
+        memcpy(s2 + w, (const uint8_t[]){ 0xFF, 0x53, 0x43, 0x4E, 0x31, 0, 0, 0, 0, 3, 'D', 'U', 'O' }, 13);
+        w += 13;
+        CHECK(pal_entry_ok(s2, w));
+
+        put_entry(3, S, sizeof S);
+        CHECK(acked(0, 3, S_OK, 0) && pal_ix[3].rsv == PAL_IX_SCENE && pal_ix[3].slot == 0u && pal_ix[3].state == PAL_OK);
+        memcpy(e, S, sizeof S);
+        e[43] = PAL_SCN_NOW;
+        put_entry(4, e, sizeof S);
+        CHECK(acked(0, 4, S_OK, 0) && pal_ix[4].rsv == (PAL_IX_SCENE | PAL_IX_NOW));
+        put_entry(5, s2, w);
+        CHECK(acked(0, 5, S_OK, 0) && pal_ix[5].rsv == PAL_IX_SCENE);
+        e[43] = 4;
+        put_entry(6, e, sizeof S);
+        CHECK(acked(0, 6, S_RANGE, 0));
+        put_entry(6, V1, sizeof V1);
+        CHECK(acked(0, 6, S_OK, 0) && pal_ix[6].rsv == 0u);
+        {
+            char pn[PAL_PJOIN + 1];
+            CHECK(pal_preset(3, pn) == 4u && !strcmp(pn, "DROP") && pal_preset(5, pn) == 3u && !strcmp(pn, "DUO"));
+            CHECK(pal_preset(6, pn) == 5u && !strcmp(pn, "WARM1"));
+        }
+        /* of the patch playing: the slot playing holds its patch, or the editor's patch came under its name */
+        cur_from_editor = 0;
+        cur_preset = 0;
+        CHECK(pal_here(3) && pal_here(5) && !pal_here(6) && !pal_here(9));
+        cur_preset = 16;
+        CHECK(!pal_here(3));
+        cur_from_editor = 1;
+        put(pal_live_name, "MONOLITH D")[0] = 0;
+        CHECK(pal_here(3));
+        pal_live_name[0] = 0;
+        CHECK(!pal_here(3));
+        cur_from_editor = 0;
+        cur_preset = 0;
+
+        /* playing: resolved at the tap, no fade and no patch read; it loads in one pass once the bar line is within the next
+         * half; PALETTE_NOW alone (no SLOT_NOW); DIAG 202 words 3..7 */
+        eng_run = 1;
+        pal_fade_st = 0;
+        fade_stopped = 0;
+        fade_due = -1;
+        next_bar = 384;
+        samples_to = 5000;
+        armed_at = -99;
+        n = (uint32_t)sl_reads;
+        k = (uint32_t)loads;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 1) && pal_next == 3u && pal_sc && armed_at == -99 && (uint32_t)sl_reads == n && scene_resolves == 1u);
+        CHECK(tx_cmd[1] == R_PALETTE_NOW && tx[1][2] == 3u);
+        ntx = 0;
+        pal_switch_poll();
+        CHECK(scene_loads == 0u && pal_next == 3u && ntx == 0u && !pal_draw_held());
+        samples_to = 2000;
+        CHECK(pal_draw_held());
+        samples_to = 100;
+        pal_cur = PAL_NONE;
+        pal_switch_poll();
+        CHECK(scene_loads == 1u && scene_loaded_n == 1u && scene_bin[0] == 0u && pal_cur == 3u && pal_next == PAL_NONE && !pal_sc &&
+              (uint32_t)loads == k && nudged(MSG_SCENE "4: DROP"));
+        CHECK(ntx == 1u && tx_cmd[0] == R_PALETTE_NOW && tx[0][1] == 3u && tx[0][2] == PAL_NONE);
+        CHECK(pal_diag(dg) == 32u && dg[0] == 0xFFu && dg[12] == 1u && dg[16] == 0x80u && dg[17] == 1u && dg[20] == 100u &&
+              dg[24] == 10u && dg[28] == 1u && dg[29] == 1u && dg[30] == 0u);
+        /* stopped: the next pass, at once */
+        next_bar = -1;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 0) && pal_next == 3u && pal_draw_held());
+        pal_switch_poll();
+        CHECK(scene_loads == 2u && pal_next == PAL_NONE && (pal_diag(dg), dg[16] == 0xFFu && dg[12] == 2u));
+        /* the scene's at-once flag, playing */
+        next_bar = 384;
+        samples_to = 5000;
+        g[1] = 4;
+        link(g, 2);
+        CHECK(acked(0, 4, S_OK, 0));
+        pal_switch_poll();
+        CHECK(scene_loads == 3u && pal_cur == 4u);
+        /* the same key again cancels (no fade to call off); a re-target keeps the bar line */
+        g[1] = 3;
+        link(g, 2);
+        k = (uint32_t)fade_cancels;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 2) && pal_next == PAL_NONE && !pal_sc && (uint32_t)fade_cancels == k);
+        link(g, 2);
+        next_bar = 768;
+        g[1] = 5;
+        link(g, 2);
+        CHECK(acked(0, 5, S_OK, 1) && pal_next == 5u && scene_resolves == 6u);
+        samples_to = 0;
+        pal_switch_poll();
+        CHECK(scene_loads == 4u && scene_loaded_n == 2u && scene_bin[1] == 1u && (pal_diag(dg), dg[16] == 0x80u && dg[17] == 1u));
+        CHECK(nudged(MSG_SCENE "6: DUO"));
+        /* some left out; nothing fits: S_LOAD, nothing changes, a scene waiting stays */
+        scene_fits = 1;
+        next_bar = -1;
+        link(g, 2);
+        pal_switch_poll();
+        CHECK(nudged(MSG_SCENE "6: 1" MSG_SCENE_LEFT) && (pal_diag(dg), dg[29] == 1u && dg[30] == 1u));
+        scene_fits = 99;
+        next_bar = 384;
+        samples_to = 5000;
+        link(g, 2);
+        scene_fits = 0;
+        g[1] = 3;
+        link(g, 2);
+        CHECK(acked(0, 3, S_LOAD, 0) && nudged(MSG_SCENE "4: " MSG_SCENE_NONE) && pal_next == 5u && pal_sc);
+        CHECK(strlen(MSG_SCENE "8: " MSG_SCENE_NONE) <= 26u && strlen(MSG_SCENE "8: 11" MSG_SCENE_LEFT) <= 26u);
+        scene_fits = 99;
+        /* a preset stored or deleted meanwhile calls it off */
+        ps_seq++;
+        samples_to = 0;
+        k = scene_loads;
+        pal_switch_poll();
+        CHECK(scene_loads == k && pal_next == PAL_NONE && !pal_sc);
+        /* another patch change calls a waiting scene off */
+        samples_to = 5000;
+        link(g, 2);
+        pal_cancel();
+        CHECK(pal_next == PAL_NONE && !pal_sc && pal_cur == PAL_NONE);
+        /* a switch replaces a waiting scene and arms its own fade */
+        link(g, 2);
+        g[1] = 6;
+        armed_at = -99;
+        link(g, 2);
+        CHECK(acked(0, 6, S_OK, 1) && pal_next == 6u && !pal_sc && armed_at == 384);
+        link(g, 2);
+        /* a scene of another patch: a switch, its devices without the marker */
+        cur_preset = 16;
+        g[1] = 3;
+        armed_at = -99;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 1) && !pal_sc && armed_at == 384 && presets_into_n == 38u - 22u);
+        link(g, 2);
+        CHECK(pal_next == PAL_NONE);
+
+        /* HOME + its key held 1 s over a scene of the patch playing: its presets updated, the slot not written; over a scene
+         * of another patch: the sound saved over it */
+        cur_preset = 0;
+        scene_rename = "ICE";
+        k = (uint32_t)stores;
+        m1_edited = 1;
+        pal_save(3);
+        CHECK(nudged(MSG_SCENE "4" MSG_SCENE_UPDATED) && (uint32_t)stores == k && pal_cur == 3u && pal_ix[3].rsv == PAL_IX_SCENE);
+        n = pal_entry(3, e);
+        CHECK(n == sizeof S - 2u && pal_entry_ok(e, n) && e[32] == 3u && !memcmp(e + 33, "ICE", 3) && e[36] == PAL_SCN_DEV);
+        CHECK(strlen(MSG_SCENE "8" MSG_SCENE_UPDATED) <= 26u);
+        cur_preset = 16;
+        put(label_buf, "808 KIT")[0] = 0;
+        m1_edited = 0;
+        capture_n = 1;
+        pal_save(3);
+        CHECK(nudged(MSG_PAL_SAVED "4") && pal_ix[3].rsv == 0u && pal_ix[3].slot == 16u);
+    }
+
     /* the largest record ends before 0xF00, whose 80 bytes stay erased: never an update record */
     {
         uint8_t big[PAL_ENTRY_MAX], r[LDR_REC_LEN];
@@ -604,6 +831,8 @@ int main(void)
     printf("palette ok: record A/B (seq wrap, cut write, newer version, CRC), v1 read and v2 written, an entry with and "
            "without a tempo, a cut at every write step, the 339-byte entry and 2744-byte record clear of the loader's "
            "0xF00, the link vectors (0x9B74, 0x3659, 0x29B1), PUT/ENTRY_GET/ORDER/GO/NAME, MISSING, the switch's load "
-           "and tempo, save (C3, a free slot, BANK FULL, the patch's tempo), FACTORY RESET\n");
+           "and tempo, save (C3, a free slot, BANK FULL, the patch's tempo), scenes (the marker and its vector 0xE0F8, "
+           "in place at the bar line / at once / stopped, cancel, re-target, left out, nothing fits, called off, a switch "
+           "instead, the hold's update, DIAG 202), FACTORY RESET\n");
     return 0;
 }

@@ -259,6 +259,33 @@ static void palette_panel_suite(void)
     pt_palette();
     loop();
 
+    /* scenes (#1481, D-1470): named by the scene's name, the patch's only when the recall would load it; NEXT: the same */
+    pal_ix[5].state = pal_ix[6].state = PAL_OK;
+    pal_ix[5].rsv = PAL_IX_SCENE | PAL_IX_HERE;
+    pal_ix[6].rsv = PAL_IX_SCENE;
+    pt_name(5, "MONOLITH D");
+    pt_name(6, "808 KIT");
+    pt_pname(5, "Drop");
+    pt_pname(6, "Fill");
+    pt_home(1);
+    later(400);
+    check("overview: a scene's number boxed, then its name: DROP for one of the patch playing, FILL | 808 KIT for another's",
+          pal_view && on_screen_whole("6") && on_screen_whole("DROP") && on_screen_whole("7") && on_screen_whole("FILL | 808 KIT")
+          && on_screen("5 " MSG_PAL_ROW_EMPTY) && on_screen("8 " MSG_PAL_ROW_EMPTY));
+    snap_to(getenv("PAL_SCENE_SNAP"));
+    pt_home(0);
+    pal_next = 5;
+    pal_ui_changed();
+    loop();
+    check("  NEXT: 6 DROP while it waits", on_screen("NEXT: 6 DROP"));
+    pal_next = 6;
+    pal_ui_changed();
+    loop();
+    check("  NEXT: 7 FILL | 808 KIT for one of another patch", on_screen("NEXT: 7 FILL | 808 KIT"));
+    pal_next = PAL_NONE;
+    pt_palette();
+    loop();
+
     /* HOME's other combos close it, then do their own job; it opens again only on a new HOME press */
     pt_home(1);
     later(400);

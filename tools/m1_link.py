@@ -17,11 +17,13 @@
                                            (half-dB steps, +-12) and MID FREQ's index (0..38: 100 Hz x 2^(i/6), 20 = 1 kHz))
   tools/m1_link.py settings               (DEVICE_SETTINGS' longer read: the name, USB return level and serial, and VEL
                                            TO LEVEL, GLO > PANEL 2/2, D-1460; reads only)
-  tools/m1_link.py palette [get | entry N | go N|cancel | put N SLOT NAME [PATTERN] | clear N | order F1..F8]
+  tools/m1_link.py palette [get | entry N | go N|cancel | put N SLOT NAME [PATTERN] | clear N | order F1..F8 |
+                            scene N NAME [now] | timing]
                                           (#1196: the palette: its 8 positions (1..8), one entry's bytes and presets, switch
                                            to N (stopped: at once; playing: at the next bar line), store slot SLOT (1..60)
                                            named NAME with no presets at N, empty N, or reorder (new position i takes old
-                                           Fi, 0 = empty))
+                                           Fi, 0 = empty); #1481: entry N made a scene named NAME of its presets (now: it
+                                           lands at once while playing), and DIAG 202's last switch and last scene)
   tools/m1_link.py uac [SECONDS]          (the USB audio stream: state, glitch counters, rate adjustments, the ring's fill
                                            range; SECONDS: read again after that long and print the changes per second)
   tools/m1_link.py mem                    (#273: the boot's proof of .lowram and how deep each stack has gone since boot)
@@ -582,7 +584,7 @@ def bank_command(link, a, ask=input, out=print):
 
 
 PAL_STATE = ("empty", "ok", "MISSING")
-PAL_STATUS = {0: "ok", 1: "out of range", 4: "flash error", 5: "refused (sandbox mode)", 6: "empty position",
+PAL_STATUS = {0: "ok", 1: "out of range", 3: "nothing of the scene fits", 4: "flash error", 5: "refused (sandbox mode)", 6: "empty position",
               8: "MISSING: the slot does not hold that name"}
 
 
@@ -606,6 +608,30 @@ def palette_entry(e):
     return e[0], e[1], bytes(x for x in e[2:22] if x).decode(), devs
 
 
+PAL_SCN = 0x314E4353                                  # a scene's marker: the last device, dev 0xFF, structure 'SCN1' (#1481)
+
+
+def palette_scene(e, name, now=False):
+    """an ENTRY made a scene (#1481, D-1801): its devices (1..11), then the marker named `name` (flags bit 0: at once
+    while playing), then its tempo if it keeps one"""
+    at = 23
+    for _ in range(e[22]):
+        at += 10 + e[at + 9]
+    if not 1 <= e[22] <= 11:
+        raise ValueError("a scene names 1 to 11 devices")
+    nm = [ord(c) for c in name.upper()[:16]]
+    return [*e[:22], e[22] + 1, *e[23:at], 0xFF, *PAL_SCN.to_bytes(4, "little"), *(1 if now else 0).to_bytes(4, "little"),
+            len(nm), *nm, *e[at:]]
+
+
+def palette_timing(w):
+    """DIAG 202's eight words (palette.c pal_diag): the last switch and the last scene loaded in place, as text"""
+    sw = f"last switch at run tick {w[0] if w[0] < 1 << 31 else -1} (bar {w[1]} ticks), {w[2]} switches"
+    bar = w[4] if w[4] < 1 << 31 else -1
+    return [sw, f"last scene: bar line {bar}, {w[5]} samples ahead of it at the pass, the pass {w[6]} us over "
+            f"{w[7] & 255} audio halves, {w[7] >> 8 & 255} devices loaded, {w[7] >> 16 & 255} left out; {w[3]} scenes"]
+
+
 def palette_command(link, a, out=print):
     """palette get / entry N / go N|cancel / put N SLOT NAME [PATTERN] / clear N / order F1..F8 (#1196)"""
     op = a[1] if len(a) > 1 else "get"
@@ -624,7 +650,22 @@ def palette_command(link, a, out=print):
         slot, pattern, name, devs = palette_entry(p[1:])
         out(f"palette {pos + 1}: slot {slot + 1:02d} {name}, pattern P{pattern + 1:02d}, hash {crc16(bytes(p[1:])):#06x}")
         for d, st, pst, pn in devs:
-            out(f"  device {d}: preset {pn} (structure {st:#010x}, namespace {pst:#010x})")
+            if d == 0xFF and st == PAL_SCN:
+                out(f"  scene {pn}, " + ("at once" if pst & 1 else "at the next bar line"))
+            else:
+                out(f"  device {d}: preset {pn} (structure {st:#010x}, namespace {pst:#010x})")
+        return
+    if op == "scene":
+        pos = int(a[2]) - 1
+        p = link.ask(frame(0x1E, [1, pos]), (0x67, pos))
+        if len(p) <= 1:
+            sys.exit(f"palette {pos + 1}: empty")
+        acked([2, pos, *palette_scene(p[1:], a[3], len(a) > 4 and a[4] == "now")], pos)
+        out(f"palette {pos + 1}: scene {a[3].upper()[:16]}")
+        return
+    if op == "timing":
+        for line in palette_timing(diag_words(link, 202)):
+            out(line)
         return
     if op == "go":
         pos = 0xFF if a[2] == "cancel" else int(a[2]) - 1
