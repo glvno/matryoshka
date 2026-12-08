@@ -12,7 +12,8 @@ import {
   PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
 } from './patchbin';
 import { COUNT_ESC } from './track';
-import { readWavetables, type WaveTable } from './wt-custom';
+import { type WaveTable } from './wt-custom';
+import { readTables, type Scale } from './scales';
 
 /** a poly group's record (patchbin.ts GROUP_REC) */
 export interface BinGroup {
@@ -87,6 +88,8 @@ export interface BinPatch {
   maps: { src: number; module: number; par: number; lo: number; hi: number }[];
   /** format 73's wavetables section (#1473, wt-custom.ts): the patch's own tables; undefined: none */
   wavetables?: WaveTable[];
+  /** format 76's custom scales after them (#1710, scales.ts); undefined: none */
+  scales?: Scale[];
 }
 
 class Reader {
@@ -216,11 +219,12 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       });
     }
   }
-  let wavetables: WaveTable[] | undefined;
-  if (flags & FLAG_WAVETABLES && v >= FORMAT_1_33) {   // (format 73: the patch's wavetables, where the disabled-input masks were)
-    const w = readWavetables(bin, r.at);
+  let wavetables: WaveTable[] | undefined, scales: Scale[] | undefined;
+  if (flags & FLAG_WAVETABLES && v >= FORMAT_1_33) {   // (format 73: the patch's wavetables, where the disabled-input masks were; format 76: its custom scales after them)
+    const w = readTables(bin, r.at, v);
     if (!w) return null;
-    wavetables = w.tables;
+    if (w.tables.length) wavetables = w.tables;
+    if (w.scales.length) scales = w.scales;
     r.at = w.end;
   } else if (flags & FLAG_INPUTS) r.at += nmod;
   const routes: BinPatch['routes'] = [];
@@ -368,7 +372,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const maps: BinPatch['maps'] = [];
   if (v >= FORMAT_1_23 && r.left > 0) for (let k = r.u8(); k > 0; k--) maps.push({ src: r.u8(), module: r.u8(), par: r.u8(), lo: r.u8(), hi: r.u8() });
   if (r.left !== 0) return null;
-  return { version: v, flags, groups, modules, panel, cables, cableForm, routes, notes, patterns, locks, links, devices, extras, buttons, drumNames, origins, rack, bus, ranges, maps, ...(wavetables ? { wavetables } : {}) };
+  return { version: v, flags, groups, modules, panel, cables, cableForm, routes, notes, patterns, locks, links, devices, extras, buttons, drumNames, origins, rack, bus, ranges, maps, ...(wavetables ? { wavetables } : {}), ...(scales ? { scales } : {}) };
 }
 
 /** the stored pattern ids a binary links (its links section), [] none or not a binary this editor reads */

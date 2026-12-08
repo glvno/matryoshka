@@ -9,7 +9,7 @@ import { DEFS } from './modules';
 import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
 import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { COUNT_ESC } from './track';
-import { readWavetables } from './wt-custom';
+import { readTables } from './scales';
 
 const REC_COUNT = 0x3f, PRES_ALL = 15;
 /** header byte 6's bits and byte 7's (engine.h): morph B set, fixed links (format 73: the patch's wavetables, #1473), routes,
@@ -198,8 +198,8 @@ export function linksAt(p: Uint8Array): number {
   if (at && p[6] & F6_MORPH) at = bsetEnd(p, recs.at, at);
   else if (at && p[7] & F7_MORPH_MODULES) at += (p[2] + 7) >> 3;
   if (!at || at > p.length) return 0;
-  if (p[6] & F6_FIXED && p[1] >= FORMAT_1_33) {   // (format 73: the patch's wavetables there instead, #1473)
-    const w = readWavetables(p, at);
+  if (p[6] & F6_FIXED && p[1] >= FORMAT_1_33) {   // (format 73: the patch's wavetables there instead, #1473; format 76: its custom scales after them, #1710)
+    const w = readTables(p, at, p[1]);
     if (!w) return 0;
     at = w.end;
   } else if (p[6] & F6_FIXED) at += p[2];

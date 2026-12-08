@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A card with more pages than the FM-1 keeps now says so on its title: `FM-1: 32 OF 41 PAGES`** (issue #1762, [D-1469](docs/ledger/device-ui.md#D-1469)). The FM-1 keeps the first 32 pages of each card, and the rest were left out without a word. Cassia 1 is the only factory card with more: on the FM-1 its line 2 DCW envelope stops after its first page, and its line 2 DCA envelope has no pages. Those pages are still on the editor's card. Taking rows off a card of your own brings every page to the FM-1.
+- **New: custom scales and the rest of the common scales on the Quantizer, with Scala .scl import** (issue #1710, [D-1277](docs/ledger/modules.md#D-1277), [D-1517](docs/ledger/editor.md#D-1517)). The Quantizer adds phrygian, lydian, locrian, harmonic minor, melodic minor and just intonation major. A patch can hold four scales of its own, each up to 32 notes in cents that repeat at any period: an octave, a tritave or any ratio. Build one on the Quantizer card, or import a Scala `.scl` file there (or drop it onto the card). Put the Quantizer between a Voicing's pitch and the oscillators inside a poly assembly and every held note is quantized on its own. Needs firmware 1.39 ([D-1706](docs/ledger/patch-format.md#D-1706)).
 
 ## 1.38.0 — 2026-12-07
 

@@ -18,7 +18,7 @@ import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepNote } from
 import { lockPlan, lockValue } from './locks';
 import { arpBlock, arpClear, arpInit, arpKeyDrop, arpKeyOff, arpKeyOn, type ArpParams, type ArpState, PPQN } from './arpeggiator';
 import { harmButton, harmButtonOf, harmChord, harmSnapshot, harmClear, harmInit, harmKey, harmRetrig, type HarmParams, type HarmState } from './harmonizer';
-import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, DYN_SIDE, dx7Done, dx7Voice, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
+import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, DYN_SIDE, dx7Done, dx7Voice, quantScales, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
 import { voiceBytes } from './dx7-voice';
 import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
@@ -519,6 +519,7 @@ export class Engine {
       if (m.type === 'dx7') for (const inst of node.inst) dx7Voice(inst.state, voiceBytes(m.voice));
       if (m.type === 'speak') for (const inst of node.inst) (inst.state as SpeakState).data = speakBytes(m.phrase).bytes;
       if (m.type === 'wavetable') for (const inst of node.inst) wtTables(inst.state, source.wavetables);   // (the patch's own tables, #1473)
+      if (m.type === 'quant') for (const inst of node.inst) quantScales(inst.state, source.scales);   // (the patch's custom scales, #1710)
       if (m.type === 'stutil') for (const inst of node.inst) stutilSize(inst.state, node.params, this.sampleRate);
       if (m.type === 'steps')
         for (const inst of node.inst) {

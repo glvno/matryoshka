@@ -9,6 +9,7 @@ import { fixLocks, fixNotes, fixPatterns, fixSeq, migrateSteps, type Pattern, ty
 import { fixMidiLearn, type MidiBinding } from './midi-learn';
 import { convertLegacyBus } from './fx-legacy';
 import { fixWavetables, type WaveTable } from './wt-custom';
+import { fixScales, type Scale } from './scales';
 // Patch data model, shared by the editor, the WebAudio engine and (later) the firmware encoder.
 
 /** keys: the held keys from Main to a Voice allocator (only into a keys input) */
@@ -534,6 +535,10 @@ export interface Patch {
    * wavetables[0..3], each a list of the built-in frames with a pitch shift each; absent while none is set. The binary
    * carries them (patchbin.ts wavetableRecord, format 73) */
   wavetables?: WaveTable[];
+  /** the patch's custom scales (#1710, scales.ts): the Quantizer's scale choices custom 1 .. custom 4 play scales[0..3],
+   * each up to 32 notes in cents and the period they repeat at; absent while none is set. The binary carries them
+   * (patchbin.ts tablesRecord, format 76) */
+  scales?: Scale[];
 }
 
 /** a comment box on the canvas (Patch.comments): its id (its own series, not a module id), top left and size in layout
@@ -1156,6 +1161,9 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   const tables = fixWavetables(p.wavetables);
   if (tables) p.wavetables = tables;
   else delete p.wavetables;
+  const scales = fixScales(p.scales);
+  if (scales) p.scales = scales;
+  else delete p.scales;
   for (const a of p.assemblies ?? []) {
     if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
     if (a && !validInstrumentId(a.instrument)) delete a.instrument;

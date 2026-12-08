@@ -124,8 +124,9 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { WT_BUILTIN } from './wt-custom';
+import { SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
 import { drawerPickPlan, presetLivePlan } from './preset-live';
 import { ALLOC, deviceView } from './poly';
@@ -1297,9 +1298,10 @@ const editor = new Editor($('canvas'), firstPatch, {
     // of the FM-1's copy: when the patch now encodes in another format, or the copy's format is not known (no upload since
     // the FM-1 was connected or switched patch), the FM-1 takes the whole patch again, as it cannot raise every older copy
     // itself (D-1041). The FM-1's own edits keep the format known (UploadGate.changedThere, raised). A Wavetable's custom
-    // bank needs format 73 the same way (#1473, patchbin.ts usesWavetables)
+    // bank needs format 73 the same way (#1473, patchbin.ts usesWavetables), a Quantizer's scale past format 75's format 76
+    // (#1710, usesScales)
     const held = uploadGate.format;
-    const since = pd?.since ?? (mod?.type === 'wavetable' && name === 'bank' && Math.round(value) >= WT_BUILTIN ? FORMAT_1_33 : undefined);
+    const since = pd?.since ?? (mod?.type === 'wavetable' && name === 'bank' && Math.round(value) >= WT_BUILTIN ? FORMAT_1_33 : mod?.type === 'quant' && name === 'scale' && Math.round(value) >= SCALES_1_36 ? FORMAT_1_39 : undefined);
     if (since !== undefined && since >= SLIM && (held === undefined || since > held) && live() && !fromDevice) {
       let v: number | undefined;
       try { v = device.encodeFor(editor.patch)[1]; } catch { /* over the budget: sendPatch says so */ }

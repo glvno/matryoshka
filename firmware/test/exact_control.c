@@ -11,6 +11,9 @@ static void emit(const void *p, size_t n)
     if (fwrite(p, 1, n, stdout) != n) exit(2);
 }
 
+/* the scales every engine since format 31 has (scales.ts SCALES_1_36): a newer engine's added ones have no old output */
+#define SHARED_SCALES 11u
+
 static void quantizer(void)
 {
     static const uint32_t lengths[] = {0, 1, 7, 65, 127, 128};
@@ -22,10 +25,10 @@ static void quantizer(void)
     int32_t params[QUANT_NPAR] = {0};
     uint32_t b, i, seed = 0x81274315u;
     it.in[QUANT_I_IN] = input; it.out[0] = output; it.eff = params;
-    for (b = 0; b < N_SCALES * 12u * 64u; b++) {
+    for (b = 0; b < SHARED_SCALES * 12u * 64u; b++) {
         uint32_t n = lengths[b % 6u];
-        params[QUANT_P_SCALE] = (int32_t)(b % N_SCALES) << 16;
-        params[QUANT_P_ROOT] = (int32_t)((b / N_SCALES) % 12u) << 16;
+        params[QUANT_P_SCALE] = (int32_t)(b % SHARED_SCALES) << 16;
+        params[QUANT_P_ROOT] = (int32_t)((b / SHARED_SCALES) % 12u) << 16;
         for (i = 0; i < ENG_BLOCK; i++) {
             seed = lcg(seed);
             input[i] = b % 3u == 0 ? edges[(b / 3u) % 15u] : b % 3u == 1 && i % 7u ? input[i - 1u]

@@ -3,7 +3,7 @@
 // five banks of eight frames, frame f = bank × 8 + its place), each frame with its own pitch shift in semitones. The
 // Wavetable's bank choices after the built-in banks ("custom 1" .. "custom 4") read Patch.wavetables[0..3]; the engines
 // read the frames they point at, so a table that lists one bank's eight frames in order plays exactly as that bank.
-// Format 73 carries them (patchbin.ts wavetableRecord: flag bit 2, the retired disabled-input masks' place).
+// Format 73 carries them (patchbin.ts tablesRecord: flag bit 2, the retired disabled-input masks' place).
 import WT from './wavetables.json';
 
 /** a custom table: `frames` the built-in frames it plays, in order (0 .. WT_FRAMES - 1; empty: the table is not set), `pitch`
@@ -24,7 +24,7 @@ export const WT_TABLE_MAX = 16;
 export const WT_SHIFT_MAX = 48;
 /** the custom choices of the bank row */
 export const WT_CUSTOM_NAMES = Array.from({ length: WT_CUSTOM_MAX }, (_, i) => `custom ${i + 1}`);
-/** the section's head byte of a table (patchbin.ts wavetableRecord): its frame count, and this bit when shifts follow */
+/** the section's head byte of a table (patchbin.ts tablesRecord): its frame count, and this bit when shifts follow */
 export const WT_SHIFTED = 0x80;
 
 /** frame f's name: its bank and place ("formant 3") */
@@ -60,7 +60,7 @@ export function fixWavetables(raw: unknown): WaveTable[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** the wavetables section's bytes (patchbin.ts wavetableRecord): u8 T, per table u8 head (its frame count n, WT_SHIFTED
+/** the wavetables section's bytes (patchbin.ts tablesRecord): u8 T, per table u8 head (its frame count n, WT_SHIFTED
  *  when shifts follow), n u8 frames, then with WT_SHIFTED n i8 shifts */
 export function wavetableBytes(tables: readonly WaveTable[]): number[] {
   const out = [tables.length];
@@ -72,11 +72,12 @@ export function wavetableBytes(tables: readonly WaveTable[]): number[] {
   return out;
 }
 
-/** the section read back (bin-parse.ts): the tables, null when malformed */
-export function readWavetables(b: ArrayLike<number>, at: number): { tables: WaveTable[]; end: number } | null {
+/** the wavetables read back (bin-parse.ts, scales.ts readTables): the tables, null when malformed; `none` a count of 0 is
+ *  allowed (format 76, where custom scales may come without wavetables) */
+export function readWavetables(b: ArrayLike<number>, at: number, none = false): { tables: WaveTable[]; end: number } | null {
   if (at >= b.length) return null;
   const n = b[at++];
-  if (n < 1 || n > WT_CUSTOM_MAX) return null;
+  if (n < (none ? 0 : 1) || n > WT_CUSTOM_MAX) return null;
   const tables: WaveTable[] = [];
   for (let k = 0; k < n; k++) {
     if (at >= b.length) return null;
