@@ -554,8 +554,9 @@ export class Editor {
   private future: UndoStep[] = [];
   /** the other candidates' undo steps, by letter (this session, the open patch's candidates only) */
   private stacks = new Map<string, { history: UndoStep[]; future: UndoStep[] }>();
-  /** the rows' live displays; `update` says whether the row's `jack` (the thumb, selector or switch cables end on) moved */
-  private parameterDisplays: { id: number; update: (values: Record<string, number> | null) => boolean; jack?: HTMLElement; el?: HTMLElement }[] = [];
+  /** the rows' live displays; `update` says whether the row's `jack` (the thumb, selector or switch cables end on) moved.
+   *  A card's views (`view`: a Wavetable's frames, a Quantizer's scale) also follow every edit of its rows (showViews) */
+  private parameterDisplays: { id: number; update: (values: Record<string, number> | null) => boolean; jack?: HTMLElement; el?: HTMLElement; view?: boolean }[] = [];
   /** the patch's devices (pages.ts) and the page Main's knobs K1..K4 edit: the dock's DEVICE / PAGE pickers or a click on a
    * row choose it, the FM-1 too with Live on */
   devices: Device[] = [];
@@ -584,6 +585,12 @@ export class Editor {
     const moved = new Set<HTMLElement>();
     for (const d of this.parameterDisplays) if ((id === undefined || d.id === id) && d.update(values.get(d.id) ?? null) && d.jack) moved.add(d.jack);
     if (moved.size) this.jacksMoved(moved);
+  }
+
+  /** module `id`'s card views (a Wavetable's bank, a Quantizer's scale) follow a row just edited: the engine's reports
+   *  move them only while it runs */
+  private showViews(id: number): void {
+    for (const d of this.parameterDisplays) if (d.view && d.id === id) d.update(null);
   }
 
   /**
@@ -1663,7 +1670,7 @@ export class Editor {
     // the Output card: its loudness readout under the level (#940); a Limiter's: its gain reduction (#1019); a DX7's voice (#1338);
     // a Wavetable's frames, and the custom table it plays (#1473); a Quantizer's scale, and the custom scale it plays (#1710)
     const wt = def.type === 'wavetable' ? this.wt.element(m) : def.type === 'quant' ? this.scaleCard.element(m) : null;
-    if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
+    if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update, view: true });
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     if (def.type === 'quant') this.scaleCard.dropOnto(el, m);   // (a .scl dropped onto the card imports it)
@@ -1706,10 +1713,11 @@ export class Editor {
     });
   }
 
-  /** the Quantizer cards' scale views (scale-view.ts): an edit is one undoable change of the patch's custom scales */
+  /** the Quantizer cards' scales (scale-view.ts): an edit is one undoable change of the patch's custom scales */
   private scaleCard = new ScaleCard({
     scales: () => this.patch.scales,
     setScales: (s, pick) => this.setScales(s, pick),
+    module: (id) => this.patch.modules.find((x) => x.id === id),
     say: (msg) => showToast(msg, 5000),
     redraw: () => this.rebuild(),
   });
@@ -3169,6 +3177,7 @@ export class Editor {
       showMade();
       if (def.params.some((q) => q.altText?.when === pd.name)) for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // (the LFO's range: how its rate shows)
       this.ev.onParam(m.id, pd.name, v);
+      this.showViews(m.id);
       this.mirror(m.id, pd.name, v);
       this.chipsSoon();
       this.syncDials();
@@ -3190,6 +3199,7 @@ export class Editor {
         show(v);
         for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // a toggle can change how its siblings show (altText)
         this.ev.onParam(m.id, pd.name, v);
+        this.showViews(m.id);
         this.mirror(m.id, pd.name, v);
         this.chipsSoon();
         this.syncDials();

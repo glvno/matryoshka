@@ -1865,6 +1865,8 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .param.bar.sel { display: flex; align-items: flex-start; gap: 8px; height: 34px; background: transparent; }
 /* the name lines up with the groove (the slider), not with the names under it */
 .param.bar.sel > span:first-child { flex: none; max-width: 40%; padding: 2px 0 0 6px; line-height: 12px; }
+/* a row Main's knobs turn: its name clears the knob's numbered badge, as on a slider's bar */
+.param.bar.sel.bound > span:first-child { padding-left: 11px; }
 /* pick mode: the name makes room for the check box, as on a slider's bar, and takes more of the row: the selector does
    not move there, the name is what is being picked (#342) */
 .picking .param.bar.sel > span:first-child { max-width: 60%; padding-left: 21px; }
@@ -2107,21 +2109,70 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .wt-row { display: grid; grid-template-columns: 52px repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
 .wt-bank { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; letter-spacing: .03em; font-size: 9px; }
 .wt-row .wt-cell { height: 18px; }
-/* the Quantizer card's scale view (#1710, scale-view.ts): the notes on one period, a chip per note, the picked one lit */
-.qs-line { display: block; width: 100%; height: 18px; }
-.qs-line .qs-axis { stroke: var(--line); stroke-width: 1; }
-.qs-line .qs-end { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
-.qs-line .qs-note { stroke: var(--ink); stroke-width: 1.5; }
-.qs-line .qs-note.root { stroke: var(--secondary); stroke-width: 2; }
-.qs-line .qs-note.sel { stroke: var(--accent); stroke-width: 2.5; }
-.qs-line .qs-hit { fill: transparent; cursor: pointer; }
-.qs-notes { display: flex; flex-wrap: wrap; gap: 2px; }
-.wt .qs-chip { min-width: 0; padding: 0 4px; font-variant-numeric: tabular-nums; background: var(--panel); }
-.wt .qs-chip.sel { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); border-color: var(--accent); }
-.wt .qs-add { color: var(--muted); }
-.qs input[type=text] { width: 5em; padding: 1px 3px; font: 600 11px/1.2 'Barlow', system-ui, sans-serif; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums;
-  border: 1px solid var(--line); border-radius: 3px; }
-.qs input.qs-name { flex: 1 1 auto; width: auto; min-width: 0; text-align: left; font-weight: 500; }
+/* the Quantizer card's scale (#1710, scale-view.ts): under the rows, the scale's name and notes per period, then
+   "Edit scale…"; nothing cut short at the card's width (a long name wraps) */
+.qs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 8px 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.qs-sum { margin: 0; font: 500 12px/1.3 'Barlow', system-ui, sans-serif; color: var(--muted); overflow-wrap: anywhere; }
+.qs-sum strong { font-weight: 600; color: var(--ink); }
+.qs-sum span { white-space: nowrap; }
+.module .mbody button.qs-edit { min-height: 24px; padding: 0 10px; font: 600 12px/1 'Barlow', system-ui, sans-serif; white-space: nowrap; border-radius: 5px; }
+.module .mbody button.qs-edit[aria-expanded=true] { border-color: var(--secondary); box-shadow: inset 0 0 0 1px var(--secondary); }
+/* its panel, beside the card (a popover, in the parameter menus' frame): the scale on a circle and the note list side by
+   side, the period, name and tools under them */
+.routing-controls.qs-panel { width: 584px; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; font: 500 12px/1.35 'Barlow', system-ui, sans-serif; }
+.qs-head { display: flex; align-items: baseline; gap: 8px; }
+.qs-head strong { font: 600 15px/1.1 'Barlow Condensed', 'Barlow Semi Condensed', system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; }
+.qs-head span { margin-left: auto; font-size: 11px; color: var(--muted); }
+.qs-head .float-close { align-self: center; margin: -4px -6px -4px 0; }
+.qs-body { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 18px; align-items: start; }
+.qs-wheel { display: block; width: 100%; height: auto; max-height: 300px; overflow: visible; }
+.qs-wheel .qs-ring { fill: var(--surface-tint); stroke: var(--line); stroke-width: 1.5; }
+.qs-wheel .qs-grid { stroke: color-mix(in srgb, var(--muted) 45%, var(--line)); stroke-width: 1; }
+.qs-wheel .qs-seam { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.qs-wheel .qs-lead { stroke: var(--line); stroke-width: 1; }
+.qs-wheel .qs-dot { fill: var(--ink); stroke: var(--panel); stroke-width: 1.5; }
+.qs-wheel .root .qs-dot { fill: var(--secondary); }
+.qs-wheel .on .qs-dot { fill: var(--accent); r: 5.5px; }
+.qs-wheel .qs-hit { fill: transparent; cursor: pointer; }
+.qs-wheel .qs-lab-c { fill: var(--ink); font: 600 10px/1 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.qs-wheel .qs-lab-r { fill: var(--muted); font: 500 9px/1 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.qs-wheel .on .qs-lab-c { fill: var(--accent); }
+.qs-wheel .qs-mid-k { fill: var(--muted); font: 500 9.5px/1 'Barlow', system-ui, sans-serif; }
+.qs-wheel .qs-mid-v { fill: var(--ink); font: 600 17px/1 'Barlow Condensed', 'Barlow Semi Condensed', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.qs-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qs-label { font: var(--cap); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.qs-label span { margin-left: 6px; font: 500 11px/1 'Barlow', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+/* eight rows show (28 px each, 2 px apart); a longer list scrolls inside a frame, stopping on whole rows */
+.qs-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 238px; overflow-y: auto; scroll-snap-type: y proximity; }
+.qs-notes.long { max-height: 244px; padding: 2px 0; border-block: 1px solid var(--line); }
+.qs-notes > li { scroll-snap-align: start; scroll-margin-top: 2px; }
+.qs-notes li { display: grid; grid-template-columns: 20px 104px minmax(0, 1fr) 24px; align-items: center; gap: 8px; min-height: 28px; padding: 0 2px 0 4px; border-radius: 5px; }
+.qs-notes li.on { background: var(--surface-tint); box-shadow: inset 2px 0 0 var(--accent); }
+.qs-i { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.qs-c { padding-right: 7px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.qs-r { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.routing-controls .qs-pool { margin: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qs-pool strong { font-weight: 600; color: var(--ink); }
+.qs-pool.full strong { color: var(--danger); }
+.qs-panel input[type=text] { width: 100%; min-height: 26px; padding: 2px 6px; border-radius: 4px; font: 600 12px/1.2 'Barlow', system-ui, sans-serif; text-align: right; font-variant-numeric: tabular-nums; }
+.qs-panel input[data-f=name] { text-align: left; font-weight: 500; }
+.qs-panel button:not(.float-close), .qs-panel select { min-height: 28px; padding: 0 10px; border-radius: 5px; font: 600 12px/1 'Barlow', system-ui, sans-serif; white-space: nowrap; }
+.qs-panel button.qs-del { min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 15px; }
+.qs-panel button.qs-del:hover:not(:disabled) { color: var(--danger); }
+.qs-panel button.qs-add { align-self: stretch; border-style: dashed; color: var(--muted); }
+.qs-panel button.qs-add:hover:not(:disabled) { color: var(--ink); }
+.qs-panel button.qs-primary { background: var(--secondary); border-color: var(--secondary); color: var(--panel); }
+.qs-foot { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.qs-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
+.routing-controls .qs-field { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px; margin: 0; }
+.qs-unit { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.qs-unit input[type=text] { width: 7em; }
+.qs-per { margin-left: 4px; color: var(--ink); white-space: nowrap; }
+.qs-actions { display: flex; align-items: center; gap: 6px; }
+.qs-panel .qs-actions .qs-clear { margin-left: auto; }
+.routing-controls .qs-note, .routing-controls .qs-empty p { margin: 0; color: var(--muted); line-height: 1.4; }
+.qs-empty { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) { .qs-body { grid-template-columns: minmax(0, 1fr); } .qs-wheel { max-height: 240px; } }
 /* listening to one signal (#939): the chip under the view switch, the jack and cable listened to ringed in the accent */
 .listen-chip { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 8px;
   max-width: calc(100% - 32px); padding: 4px 4px 4px 10px; border: 1.5px solid var(--accent); border-radius: 8px; background: var(--panel); color: var(--ink);

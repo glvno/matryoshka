@@ -50,10 +50,12 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
 #define ENG_WT_SHIFTED 0x80u
 #define ENG_SCALES 76                 /* the first format whose flag bit 2 section may have T = 0 and has the Quantizer's custom
                                        * scales after the wavetables (#1710, patchbin.ts tablesRecord, eng_wtab_end): u8 S
-                                       * (0..ENG_SC_MAX), per scale u8 n (0 a scale not set, 1..ENG_SC_LEN), then with n a u24
-                                       * LE period and n u24 LE notes (ascending, each under the period), hundredths of a cent */
+                                       * (0..ENG_SC_MAX), per scale u8 n (0 a scale not set, 1..ENG_SC_POOL; the n of all the
+                                       * scales together at most ENG_SC_POOL), then with n a u24 LE period and n u24 LE notes
+                                       * (ascending, each under the period), hundredths of a cent */
 #define ENG_SC_MAX 4u                 /* the custom scales: the Quantizer's scales after the built-in ones (scales.ts) */
-#define ENG_SC_LEN 32u                /* the notes a custom scale holds in one period */
+#define ENG_SC_POOL 128u              /* the notes the custom scales hold together, one period each; one scale may hold them all
+                                       * (scales.ts SCALE_POOL) */
 #define ENG_SC_PERIOD 960000u         /* the longest period, hundredths of a cent (eight octaves, scales.ts SCALE_PERIOD_MAX) */
 #define ENG_SCALED 73                 /* the first format whose side section lists the scaled cables too (#1475, patchbin.ts
                                        * sideRecord): an entry's side byte holds the side in bits 0..1 (0: none), and with

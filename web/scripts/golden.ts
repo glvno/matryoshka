@@ -36,7 +36,7 @@ import { packedListC } from './factory-lz';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
-import { builtinScale, SCALE_BUILTIN, SCALES_1_36 } from '../src/scales';
+import { builtinScale, parseScala, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
 import { packSample, setStoredSample, type SampleSpec } from '../src/adpcm';
 
 const SR = DEVICE_SR;
@@ -3349,6 +3349,16 @@ kit('quant-poly', (add, wire) => {
   wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
 }, 4);
 tests['quant-poly'].scales = [{ period: 1200, notes: SEVEN_TET }];
+
+// the custom scales' shared pool (#1710): Partch's 43-tone scale (the preview's file) and an 85-step equal scale, 128
+// notes together, each played on two roots; the C engine finds the note by halves, the editor's one by one
+const partch = parseScala(readFileSync(new URL('../src/test-fixtures/scales/partch-43.scl', import.meta.url), 'utf8'));
+if (!partch.ok) throw new Error(partch.error);
+kit('quant-pool', quantSweep([SCALE_BUILTIN, SCALE_BUILTIN + 1, SCALE_BUILTIN, SCALE_BUILTIN + 1], [0, 0, 7, 3]));
+tests['quant-pool'].scales = [
+  partch.scale,
+  { period: 1200, notes: Array.from({ length: SCALE_POOL - partch.scale.notes.length }, (_, i) => Math.round((i * 120000) / 85) / 100) },
+];
 
 // pan by the panel's spread (three voices) and a crossfade of two oscillators swept by an LFO
 kit(

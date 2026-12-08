@@ -536,8 +536,8 @@ export interface Patch {
    * carries them (patchbin.ts wavetableRecord, format 73) */
   wavetables?: WaveTable[];
   /** the patch's custom scales (#1710, scales.ts): the Quantizer's scale choices custom 1 .. custom 4 play scales[0..3],
-   * each up to 32 notes in cents and the period they repeat at; absent while none is set. The binary carries them
-   * (patchbin.ts tablesRecord, format 76) */
+   * notes in cents and the period they repeat at, SCALE_POOL notes across the four; absent while none is set. The
+   * binary carries them (patchbin.ts tablesRecord, format 76) */
   scales?: Scale[];
 }
 

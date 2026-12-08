@@ -67,8 +67,8 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 //                frames it plays in order, bank x 8 + place), then with bit 7 n i8 pitch shifts (semitones, -48..48)
 //   with flag bit 2 from format 76 (#1710, written when the patch has its own wavetables or custom scales: tablesRecord):
 //                the wavetables as in format 73 but T may be 0, then the custom scales (scales.ts scaleBytes): u8 S
-//                (0..SCALE_CUSTOM_MAX), per scale u8 n (0: the scale is not set, 1..SCALE_NOTES_MAX), then with n a u24 LE
-//                period and n u24 LE notes (ascending, under the period), in hundredths of a cent
+//                (0..SCALE_CUSTOM_MAX), per scale u8 n (0: the scale is not set; the n together at most SCALE_POOL), then
+//                with n a u24 LE period and n u24 LE notes (ascending, under the period), in hundredths of a cent
 //   with flag bit 3: u8 count, then u8 module index, u8 input index, the parameter mask per routed input (u16 LE, or u32 LE
 //                when the module's type has more than 16 parameters: maskBytes)
 //   with flag bit 4: the tracks' notes (#133): u8 count, then per Steps module with notes, in module order: u8 module index,

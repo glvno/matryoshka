@@ -2809,19 +2809,20 @@ ENG_RARE uint32_t wt_tables_end(const uint8_t *p, uint32_t len, uint32_t at)
     return at;
 }
 /* the end of format 73's tables section from `at`: the wavetables (wt_tables_end), and from ENG_SCALES the Quantizer's
- * custom scales after them (#1710, scales.ts scaleBytes), 0 if malformed: a scale count of 0..ENG_SC_MAX, note counts of
- * 0..ENG_SC_LEN, a period of 1..ENG_SC_PERIOD, the notes rising and under it. Out of line: inlined, it grew
- * eng_section_at (FAST_TEXT) past NOINIT */
+ * custom scales after them (#1710, scales.ts scaleBytes), 0 if malformed: a scale count of 0..ENG_SC_MAX, note counts
+ * that sum to at most ENG_SC_POOL, a period of 1..ENG_SC_PERIOD, the notes rising and under it. Out of line: inlined,
+ * it grew eng_section_at (FAST_TEXT) past NOINIT */
 ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
-    uint32_t s, n, k, per, v, last = 0;
+    uint32_t s, n, k, per, v, last = 0, left = ENG_SC_POOL;
     if (!(at = wt_tables_end(p, len, at)) || p[1] < ENG_SCALES)
         return at;
     if (at >= len || p[at] > ENG_SC_MAX)
         return 0;
     for (s = p[at++]; s; s--) {
-        if (at >= len || (n = p[at++]) > ENG_SC_LEN || (n && at + 3u * (n + 1u) > len))
+        if (at >= len || (n = p[at++]) > left || (n && at + 3u * (n + 1u) > len))
             return 0;
+        left -= n;
         if (!n)
             continue;
         per = rd24(p + at);
@@ -13753,7 +13754,7 @@ static inline int32_t sc_deg(const int32_t *d, int32_t n, int32_t per, int32_t j
  * window (lo, hi] of s that keeps it: halfway to the degrees either side (rounded down, so a tie goes down) */
 ENG_RARE void quant_find(inst_t *it, int32_t s)
 {
-    int32_t buf[12], k = it->s.qn.si, n, per, oct, w, j, base, c;
+    int32_t buf[12], k = it->s.qn.si, n, per, oct, w, j, top, mid, base, c;
     const int32_t *d = buf, *t = it->s.qn.tab;
     if (k >= N_SCALES && t && t[k - N_SCALES]) {
         t += t[k - N_SCALES];
@@ -13769,8 +13770,14 @@ ENG_RARE void quant_find(inst_t *it, int32_t s)
     }
     oct = s >= 0 ? s / per : -((-s + per - 1) / per);     /* floor */
     w = s - oct * per;
-    for (j = -1; j + 1 < n && d[j + 1] <= w; j++)
-        ;
+    /* j: the last degree at or under w (d[j] <= w < d[top]), by halves, as a custom scale may hold ENG_SC_POOL notes */
+    for (j = -1, top = n; top - j > 1;) {
+        mid = (j + top) >> 1;
+        if (d[mid] <= w)
+            j = mid;
+        else
+            top = mid;
+    }
     if (w - sc_deg(d, n, per, j) > sc_deg(d, n, per, j + 1) - w)
         j++;
     base = oct * per;
