@@ -31,7 +31,7 @@
 //!     1, open) is still down cuts the open hat
 //! 13. hardware the emulator does not model: any register besides P33 fails the test (P33's supply registers are
 //!     modelled, p33.rs: the menu's 2 CORES needs the supply setup's check to pass, and a check reads the rails after it)
-//! 14. LIMITER (D-1468): GLO > SYSTEM 2/2 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
+//! 14. LIMITER (D-1468): GLO > SYSTEM 2/3 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
 //!
 //! Snapshots of every step go to OUT (PNG); a WAV of the first run too. Steps 1..7 and 13 share one machine; the K1..K4
 //! knobs and steps 8..12 boot their own, so they run as parts side by side, a thread each (`run_parts`), each part's
@@ -532,33 +532,6 @@ fn settles(m: &mut Machine, max: u64) -> Result<bool, String> {
     Ok(false)
 }
 
-/// A preset-bank slot (firmware/src/slotstore.c): header at the sector start, the patch at +256.
-pub(crate) fn slot_sector(slot: u32, name: &str, patch: &[u8], bad_crc: bool) -> Vec<u8> {
-    let mut crc = 0xffffu32;
-    for &b in patch {
-        crc ^= (b as u32) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { ((crc << 1) ^ 0x1021) & 0xffff } else { (crc << 1) & 0xffff };
-        }
-    }
-    if bad_crc {
-        crc ^= 1;
-    }
-    let mut s = vec![0xffu8; 0x1000];
-    let mut h = Vec::new();
-    h.extend_from_slice(&0x4C53_314Du32.to_le_bytes()); // "M1SL"
-    h.extend_from_slice(&slot.to_le_bytes());
-    h.extend_from_slice(&(patch.len() as u32).to_le_bytes());
-    h.extend_from_slice(&crc.to_le_bytes());
-    let mut n = [0u8; 20];
-    n[..name.len()].copy_from_slice(name.as_bytes());
-    h.extend_from_slice(&n);
-    h.extend_from_slice(&[0u8; 12]);
-    s[..48].copy_from_slice(&h);
-    s[256..256 + patch.len()].copy_from_slice(patch);
-    s
-}
-
 /// `levels`: build/emu/levels.txt from web/scripts/emu-levels.ts (the reference engine's peak per factory patch);
 /// `strict`: level differences fail the test too.
 pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool) -> ExitCode {
@@ -655,7 +628,7 @@ fn heavy_bank(presets: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
     let mut flash = crate::machine::installed_flash();
     for (slot, name, patch) in [(0u32, "EMU HEAVY POLY", read("heavy-poly.m1p")?), (1, "EMU HEAVY MONO", read("heavy-mono.m1p")?), (2, "EMU LIGHT", presets[1].1.clone())] {
         let at = 0xA0000 + slot as usize * 0x1000;
-        flash[at..at + 0x1000].copy_from_slice(&slot_sector(slot, name, &patch, false));
+        flash[at..at + 0x1000].copy_from_slice(&record(slot, 1 + slot, name, &patch, false));
     }
     Ok(flash)
 }
@@ -1057,7 +1030,7 @@ fn new_patch(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Ve
 fn panel(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let patch = std::fs::read("build/emu/panel.m1p").map_err(|e| format!("build/emu/panel.m1p: {e} (run web/scripts/emu-patches.ts)"))?;
     let mut flash = crate::machine::installed_flash();
-    flash[0xA0000..0xA1000].copy_from_slice(&slot_sector(0, "EMU PANEL", &patch, false));
+    flash[0xA0000..0xA1000].copy_from_slice(&record(0, 1, "EMU PANEL", &patch, false));
     let mut m = Machine::boot(app, Some(&flash));
     quick_start(&mut m, 9000)?;
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
@@ -1105,7 +1078,7 @@ fn long_delay(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String>
     ] {
         let patch = std::fs::read(format!("build/emu/{file}")).map_err(|e| format!("build/emu/{file}: {e} (run web/scripts/emu-patches.ts)"))?;
         let mut flash = crate::machine::installed_flash();
-        flash[0xA0000..0xA1000].copy_from_slice(&slot_sector(0, name, &patch, false));
+        flash[0xA0000..0xA1000].copy_from_slice(&record(0, 1, name, &patch, false));
         let mut m = Machine::boot(app, Some(&flash));
         quick_start(&mut m, 9000)?;
         wait_text(&mut m, DEVICE_PAGE, 9000)?;
@@ -1283,7 +1256,7 @@ fn bank_with_7ph(app: &[u8], presets: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, 
     Ok((f, slot as u8))
 }
 
-/// GLO > SYSTEM 2/2 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
+/// GLO > SYSTEM 2/3 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
 /// SAVE (the settings extension, written 5 s after the change)
 fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let open = |flash: Option<&[u8]>| -> Result<(Machine, bool), String> {
@@ -1296,7 +1269,7 @@ fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
         Ok((m, on))
     };
     let (mut m, on) = open(None)?;
-    t.check("limiter: GLO > SYSTEM 2/2: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
+    t.check("limiter: GLO > SYSTEM 2/3: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
     m.turn(K4, -1, 400)?;
     m.turn(K4, -1, 400)?;
     t.screen(&m, "  K4 left twice: OFF", "OFF");
@@ -1711,12 +1684,15 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     t.check("quick start: off stays off at the next power-on (the settings record)", up && !font::on_screen(m.lcd(), "QUICK START"), String::new());
     m.tap(GLO, 120, 400)?;
     t.check("GLO the moment the first page appears (#248): the menu", up && font::on_screen(m.lcd(), "MENU"), format!("header at {} ms", m.ms() - 520));
-    turn_until(&mut m, ALGO, 1, "SYSTEM 1/2", 6)?;
+    turn_until(&mut m, ALGO, 1, "SYSTEM 1/3", 6)?;
     t.screen(&m, "menu: SYSTEM > QUICK START, off (D-240)", "QUICK START");
-    t.screen(&m, "  its header: SYSTEM 1/2 (#702)", "SYSTEM 1/2");
-    turn_until(&mut m, ALGO, 1, "SYSTEM 2/2", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's second page (#702)", "SYSTEM 2/2");
+    t.screen(&m, "  its header: SYSTEM 1/3 (#702, D-1389)", "SYSTEM 1/3");
+    turn_until(&mut m, ALGO, 1, "SYSTEM 2/3", 3)?;
+    t.screen(&m, "menu: ALGO again, SYSTEM's second page (#702)", "SYSTEM 2/3");
     t.screen(&m, "  its EDITOR row, ALLOW as made", "ALLOW");
+    turn_until(&mut m, ALGO, 1, "SYSTEM 3/3", 3)?;
+    t.screen(&m, "menu: ALGO again, SYSTEM's third page (D-1389)", "SYSTEM 3/3");
+    t.check("  its BLUETOOTH row, OFF as made", font::on_screen(m.lcd(), "BLUETOOTH") && font::on_screen(m.lcd(), "OFF"), String::new());
     turn_until(&mut m, ALGO, 1, "VERSION", 3)?;
     t.screen(&m, "menu: the INFO tab", "VERSION");
     t.screen(&m, "menu: the bank's slots", &format!("{} OF 64", presets.len()));
@@ -1734,13 +1710,13 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     t.screen(&m, "menu: ENV opens the environment (D-249)", "ENVIRONMENT");
     m.tap(HOME, 120, 600)?;
     t.screen(&m, "  HOME: back to the menu's GUIDE tab", "Guide");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 2/2", 3)?;
-    t.screen(&m, "menu: back from GUIDE: INFO, EQ, then SYSTEM's second page", "SYSTEM 2/2");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 1/2", 3)?;
-    t.screen(&m, "menu: the SYSTEM tab's first page", "SYSTEM 1/2");
+    turn_until(&mut m, ALGO, -1, "SYSTEM 2/3", 4)?;
+    t.screen(&m, "menu: back from GUIDE: INFO, EQ, SYSTEM's third page, then its second", "SYSTEM 2/3");
+    turn_until(&mut m, ALGO, -1, "SYSTEM 1/3", 3)?;
+    t.screen(&m, "menu: the SYSTEM tab's first page", "SYSTEM 1/3");
     m.turn(K1, 1, 400)?;
     m.tap(GLO, 2200, 800)?;
-    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "SYSTEM 1/2");
+    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "SYSTEM 1/3");
     t.snap(&m, "update-mode-from-menu");
     t.check("menu: K1 arms UPDATE MODE, GLO held 2 s enters update mode (the menu gone)", entered, String::new());
     *emulated += m.ms();
@@ -1823,7 +1799,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
     };
     let to_eq = |m: &mut Machine| -> Result<bool, String> {
         m.tap(GLO, 120, 400)?;
-        turn_until(m, ALGO, 1, "MID FREQ", 8)
+        turn_until(m, ALGO, 1, "MID FREQ", 9)
     };
     let onset = |m: &Machine, from: usize| from + m.audio[from..].iter().position(|s| *s != 0).unwrap_or(m.audio.len() - from);
     let (mut flat, mut same, mut detail) = (0, false, String::new());
@@ -1954,7 +1930,7 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
 fn knobs(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let patch = std::fs::read("build/emu/knobs.m1p").map_err(|e| format!("build/emu/knobs.m1p: {e} (run web/scripts/emu-patches.ts)"))?;
     let mut flash = crate::machine::installed_flash();
-    flash[0xA0000..0xA1000].copy_from_slice(&slot_sector(0, "EMU KNOBS", &patch, false));
+    flash[0xA0000..0xA1000].copy_from_slice(&record(0, 1, "EMU KNOBS", &patch, false));
     let mut m = Machine::boot(app, Some(&flash));
     quick_start(&mut m, 9000)?;
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
@@ -2097,9 +2073,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
     patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
-    let info = turn_until(&mut m, ALGO, 1, "VERSION", 9)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/2, EQ, INFO
+    let info = turn_until(&mut m, ALGO, 1, "VERSION", 10)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/3, 3/3, EQ, INFO
     t.snap(&m, "menu-info");
-    t.check("ALGO until the INFO tab (at most 8 clicks)", info, String::new());
+    t.check("ALGO until the INFO tab (at most 10 clicks)", info, String::new());
     m.tap(HOME, 120, 400)?;
     t.screen(&m, "HOME tapped: back out of the menu", DEVICE_PAGE);
     m.tap(HOME, 1000, 400)?;
@@ -2198,9 +2174,13 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     // ---- 7. the preset bank in flash
     let mut flash = crate::machine::installed_flash();
     let bank = [("EMU BANK A", 9usize, false), ("EMU BANK B", 4, false), ("EMU BANK C", 0, false), ("EMU BANK D", 1, true)];
-    for (slot, (name, preset, bad)) in [0u32, 2, 5, 6].iter().zip(bank) {
+    for (k, (slot, (name, preset, bad))) in [0u32, 2, 5, 6].iter().zip(bank).enumerate() {
         let at = 0xA0000 + *slot as usize * 0x1000;
-        flash[at..at + 0x1000].copy_from_slice(&slot_sector(*slot, name, &presets[preset].1, bad));
+        let mut r = record(*slot, 1 + k as u32, name, &presets[preset].1, false);
+        if bad {
+            r[16] ^= 1;                              // (the header's CRC a bit off)
+        }
+        flash[at..at + 0x1000].copy_from_slice(&r);
     }
     let mut m = Machine::boot(app, Some(&flash));
     quick_start(&mut m, 9000)?;

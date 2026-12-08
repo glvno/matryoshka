@@ -356,8 +356,11 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   records the same take. QUANTIZE goes back to 100 % at the end, so later scenarios record snapped.
 - **A drum row's feel offset (`rowOffset`, [D-844](ledger/steps.md#D-844)):** on 8 Lire's cleared grid (its track plays
   the Drum map through its bypassed Arpeggiator), a hit on row 1 at step 5 and one on row 2 at step 13. Row 2's black key
-  held + OCT+ 23 times must say `OFFSET +23/24` and give the editor's Drum map `off2` 23. Over a pass (the peak in 25 ms
-  windows) the gap between the two onsets must then grow by 23/24 of a step, an eighth of the gap less 1/24, within 40 ms.
+  held + OCT+ 23 times must say `OFFSET +23/24` and give the editor's Drum map `off2` 23. Over a pass, recorded (the peak
+  in 5 ms windows of the audio's own samples; an onset is a window above 1000 and at least twice the one 25 ms before),
+  the gap between the two onsets must then grow by 23/24 of a step, an eighth of the gap less 1/24, within 40 ms. The
+  emulator's peak windows (`emu.windows`) would not do: the emulator runs on while each window's commands come and go, and
+  in 25 ms windows an onset counted in its own window or the next, by how much of the attack that window held.
 - **Play once (`playOnce`, issue #632, [D-820](ledger/steps.md#D-820)):** on the 808 Kit, SEQ held + PLAY must count in
   with a click on each beat (the peak in 25 ms windows over the first 1.2 s: one onset a beat, a beat apart, the beat
   read from the first two; on the rig the click check is skipped, below), the bar must say `COUNT-IN`, and the transport must stay stopped meanwhile (no Start reaches
