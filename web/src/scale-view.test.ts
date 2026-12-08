@@ -108,6 +108,11 @@ describe('Scala files from the preview', () => {
     expect(h.said).toEqual([`Custom 1: ${toast}`]);
   });
 
+  it('the preview\'s 12-tone just intonation reads back as its ratios', () => {
+    const ji = parseScala(scl('ji_12.scl'));
+    expect(ji.ok && ji.scale.notes.map(ratioText)).toEqual(['1/1', '16/15', '9/8', '6/5', '5/4', '4/3', '45/32', '3/2', '8/5', '5/3', '9/5', '15/8']);
+  });
+
   it('maqam rast keeps its quarter tones; bohlen-pierce its tritave steps', () => {
     const rast = parseScala(scl('maqam-rast.scl'));
     const bp = parseScala(scl('bohlen-pierce.scl'));
