@@ -211,6 +211,62 @@ Assemblies are an editor-only overlay: the patch stays a flat list of modules an
 - **Quantizer**: snaps a pitch to the nearest note of a scale on a root (chromatic, major, minor, pentatonics, dorian, mixolydian, blues, whole tone, fifths, octaves). Put it after a Sequencer, an S&H, a Slew limiter or an LFO into `pitch`.
 - **Pulse**: a trigger in, a gate of `time` out; a new trigger restarts it. It turns a short clock tick into a gate long enough for an envelope's attack, or a long gate into a short one.
 - **Euclid** plays a Euclidean rhythm: `hits` spread as evenly as they go over `steps` (3 over 8 is the tresillo), turned by `rotate`, with `accent` of the hits accented. Each step raises `trig` on a hit, `off` on a rest and also `accent` on an accented hit. It steps on rising edges at `clock`, or with nothing there on the FM-1's tempo or MIDI clock while PLAY runs, one step each `rate`; `reset` starts the pattern again. Ported from KITTEN RACK's Euclid.
+
+## Just intonation on several FM-1s in one key
+
+Several FM-1s can play in just intonation in the same key, and one MIDI control changes the key on all of them at once. Each patch holds a Quantizer with a 12-note just scale, and its `root` row is learned to one CC. Every FM-1 needs firmware 1.39, which has the Quantizer's custom scales.
+
+1. **Save the scale.** Save this text as a file named `ji-12.scl`. It is 5-limit just intonation: every key keeps its own note, at most 18 cents from equal temperament.
+
+   ```
+   ! ji-12.scl
+   5-limit just intonation, 12 notes
+    12
+    16/15
+    9/8
+    6/5
+    5/4
+    4/3
+    45/32
+    3/2
+    8/5
+    5/3
+    9/5
+    15/8
+    2/1
+   ```
+
+2. **Build the patch once in the editor.**
+   - Open the instrument's card. Put a Quantizer between the Voicing's `pitch` output and every input that cable fed (the oscillators' pitch inputs). In a poly instrument each held note is then quantized on its own.
+   - On the Quantizer card, set `scale` to `custom 1`, then click **Import .scl…** and choose `ji-12.scl`.
+   - Cmd-click (Ctrl-click on Windows) the Quantizer's `root` row to show it on the instrument's card. A MIDI control can only move a row that is on the card, because the card's rows are the FM-1's pages.
+   - Open the `root` row's ⋮ menu, choose **MIDI learn…**, then turn a knob or move a fader on your controller. It has to send three different values before it is learned. Do the same for `scale` with another control if you also want to switch scales.
+   - Put the patch on every FM-1: in **FM-1 & MIDI**, use **Choose FM-1…** to pick each one in turn, then **Store to an FM-1 slot…** (Commands).
+
+   You can also learn on the FM-1 itself: hold HOME and press SEL, turn the knob of the `ROOT` row, then move the control.
+
+3. **Let one controller reach every FM-1.** Set every FM-1's GLO > MIDI > MIDI CHANNEL to the channel your controller sends on, or to OMNI. A learned control only listens on that channel. Then route the controller to all of them:
+   - through a computer: a DAW or a MIDI routing app sends the control to each FM-1's USB MIDI port;
+   - through a MIDI splitter or thru box into each FM-1's TRS MIDI input (the FM-1 has no TRS MIDI output, so FM-1s cannot be chained);
+   - over Bluetooth MIDI from a Mac or an iPad.
+
+4. **Change the key** by sending the learned CC. These values set each key, on the FM-1 and in the editor:
+
+   | Key | C | C# | D | D# | E | F | F# | G | G# | A | A# | B |
+   |---|---|---|---|---|---|---|---|---|---|---|---|---|
+   | CC value | 0 | 12 | 23 | 35 | 46 | 58 | 69 | 81 | 92 | 104 | 115 | 127 |
+
+   Each key also takes the values around it: C is 0–5, C# 6–17, D 18–28, D# 29–40, E 41–51, F 52–63, F# 64–75, G 76–86, G# 87–98, A 99–109, A# 110–121, B 122–127. A controller button set to send one fixed value works once the CC is learned. On `scale`, the 21 choices sit every 6.35 values (0, 6, 13, 19, 25, …, 127).
+
+What this does not do:
+
+- Only patches built this way follow the key. The factory patches have no Quantizer, and another patch loads without one.
+- Pitch bend, glide and a part's detune and drift reach the Quantizer before it snaps, so they move in scale steps. Add vibrato after the Quantizer.
+- A held note jumps to its new pitch when the key changes.
+- Other synths in your setup do not follow; they need their own tuning.
+- Program change cannot do it: on the FM-1 it loads the bank slot of that number.
+- The editor's own `root` row reaches only the one FM-1 it is linked to. To reach several from a computer, send the CC from a DAW or a MIDI app.
+
 ## Pan, crossfade, vowel, phaser, digitizer, noise colour
 
 - **Pan** places a signal with an equal-power law; its `pos` input adds to the `pan` knob, so Main `spread` into it spreads the voices across the stereo field and an LFO autopans.
