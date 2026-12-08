@@ -1,0 +1,146 @@
+[
+ {
+  "slot": 0,
+  "name": "QUANT POLY",
+  "transport": false,
+  "hold_seconds": 2.0,
+  "patterned": false,
+  "n0_us": 583,
+  "n0_samples": [
+   583,
+   363,
+   397,
+   397
+  ],
+  "n0_mean_us": [
+   216,
+   222,
+   215,
+   219
+  ],
+  "n0_late": 0,
+  "n0_ovl": 0,
+  "n0_shed": 0,
+  "n1_us": 604,
+  "n1_samples": [
+   604,
+   412,
+   450,
+   450
+  ],
+  "n1_mean_us": [
+   324,
+   335,
+   318,
+   327
+  ],
+  "n1_late": 0,
+  "n1_ovl": 0,
+  "n1_shed": 0,
+  "n4_us": 623,
+  "n4_samples": [
+   623,
+   430,
+   426,
+   438
+  ],
+  "n4_mean_us": [
+   386,
+   383,
+   383,
+   382
+  ],
+  "n4_late": 0,
+  "n4_ovl": 0,
+  "n4_shed": 0,
+  "n8_us": 584,
+  "n8_samples": [
+   584,
+   439,
+   433,
+   422
+  ],
+  "n8_mean_us": [
+   388,
+   383,
+   384,
+   384
+  ],
+  "n8_late": 0,
+  "n8_ovl": 0,
+  "n8_shed": 0,
+  "budget_us": 2902
+ },
+ {
+  "slot": 1,
+  "name": "QUANT POOL",
+  "transport": false,
+  "hold_seconds": 2.0,
+  "patterned": false,
+  "n0_us": 373,
+  "n0_samples": [
+   373,
+   333,
+   333,
+   330
+  ],
+  "n0_mean_us": [
+   270,
+   276,
+   280,
+   276
+  ],
+  "n0_late": 0,
+  "n0_ovl": 0,
+  "n0_shed": 0,
+  "n1_us": 416,
+  "n1_samples": [
+   416,
+   321,
+   329,
+   331
+  ],
+  "n1_mean_us": [
+   269,
+   270,
+   278,
+   275
+  ],
+  "n1_late": 0,
+  "n1_ovl": 0,
+  "n1_shed": 0,
+  "n4_us": 387,
+  "n4_samples": [
+   387,
+   321,
+   323,
+   323
+  ],
+  "n4_mean_us": [
+   271,
+   266,
+   278,
+   276
+  ],
+  "n4_late": 0,
+  "n4_ovl": 0,
+  "n4_shed": 0,
+  "n8_us": 377,
+  "n8_samples": [
+   377,
+   326,
+   326,
+   326
+  ],
+  "n8_mean_us": [
+   275,
+   271,
+   281,
+   274
+  ],
+  "n8_late": 0,
+  "n8_ovl": 0,
+  "n8_shed": 0,
+  "budget_us": 2902
+ }
+]
