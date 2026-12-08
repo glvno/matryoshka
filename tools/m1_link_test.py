@@ -175,6 +175,66 @@ class Palette(unittest.TestCase):
         self.assertEqual(rows[1][0], 0)
 
 
+class BusyAfterCommit(unittest.TestCase):
+    """#1780: after a FACT_COMMIT that brings new content the FM-1's main loop brings the bank to it (main.c
+    factory_installed) before it reads the link again; on the rig's full bank that outlasted Link.ask's three asks, and
+    factory_install's caller exited 1 with the content installed. factory_install itself now reads FACT_INFO, asking
+    for about 10 s. Here the FM-1 answers FACT_INFO from the fifth ask on, over Link.ask itself"""
+
+    class Ports:
+        def __init__(self, img, busy_asks):
+            self.img, self.busy, self.pending, self.asks = img, busy_asks, [], 0
+
+        def reply(self, cmd, payload):
+            self.pending.append(types.SimpleNamespace(type="sysex", data=m1_link.PREFIX + [cmd] + m1_link.pack7(payload)))
+
+        def send(self, msg):                    # (the output)
+            cmd, d = msg.data[3], m1_link.unpack7(list(msg.data[4:]))
+            if cmd in (m1_link.C_FACT_BEGIN, m1_link.C_FACT_COMMIT):
+                self.reply(0x40, [cmd, 0, 0, 0])
+            elif cmd == m1_link.C_FACT_SUM:     # (every sector already there)
+                s = m1_link.sector_sum(self.img, d[0])
+                self.reply(m1_link.R_FACT_SUM, [d[0], 1, s & 0xFF, s >> 8])
+            elif cmd == m1_link.C_FACT_INFO:
+                self.asks += 1
+                if self.asks > self.busy:
+                    self.reply(m1_link.R_FACT_INFO, [1, 7, 7, 73] + [0] * 28)
+            else:
+                raise AssertionError(f"unexpected command {cmd:#04x}")
+
+        def iter_pending(self):                 # (the input)
+            while self.pending:
+                yield self.pending.pop(0)
+
+    def test_the_last_fact_info_waits_for_a_busy_fm1(self):
+        img = b"MFC1" + bytes(m1_link.FACTORY_HDR - 4) + bytes(range(200))
+        ports = self.Ports(img, busy_asks=4)
+        link = m1_link.Link.__new__(m1_link.Link)
+        link.inp = link.out = ports
+        info = m1_link.factory_install(link, img)
+        self.assertEqual((info["state"], info["layout"], ports.asks), (1, 7, 5))
+
+
+class ByPort(unittest.TestCase):
+    """Link(port=NAME) (fm1_install.py --port, the emulator's `m1emu serve --name`): the one USB input and output whose
+    names hold NAME, never a Bluetooth port of the same name (D-1379)"""
+
+    def test_the_usb_port_not_its_bluetooth_twin(self):
+        names = ["FM-1 (emu)", "Matryoshka 9F3F Bluetooth", "Matryoshka"]
+        opened = []
+        saved = {k: getattr(m1_link.mido, k, None) for k in ("get_input_names", "get_output_names", "open_input", "open_output")}
+        m1_link.mido.get_input_names = m1_link.mido.get_output_names = lambda: names
+        m1_link.mido.open_input = m1_link.mido.open_output = lambda n: opened.append(n) or types.SimpleNamespace(close=lambda: None)
+        try:
+            m1_link.Link(port="matryoshka")
+            self.assertEqual(opened, ["Matryoshka", "Matryoshka"])
+            with self.assertRaises(SystemExit):
+                m1_link.Link(port="emu Fix143")
+        finally:
+            for k, v in saved.items():
+                setattr(m1_link.mido, k, v)
+
+
 class DiagPages(unittest.TestCase):
     """#1722: each DIAG page has one reader in main.c m1_diag. Its top-level `if (page ...)` branches are tried in order,
     so a branch that claims a later one's page shadows it (the clock-in log on 145..147 hid modtime's first 12 modules)."""

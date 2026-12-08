@@ -162,6 +162,9 @@ class _RtOut:
     def send(self, msg):
         self.port.send_message(msg.bytes())
 
+    def close(self):
+        self.port.close_port()
+
 
 class _RtIn:
     """a python-rtmidi input port with mido's iter_pending(): every message, SysEx included (clock and active sensing
@@ -194,13 +197,19 @@ def fm1s_connected():
         return 0
 
 
+# never a Bluetooth port ("Matryoshka 9F3F Bluetooth", 1.38): it carries no SysEx (D-1379); fm1_install.py BLUETOOTH_RE
+BLUETOOTH_RE = re.compile(r"(^|[\s_()-])(bluetooth|ble)($|[\s_()-])", re.I)
+
+
 class Link:
     """the editor protocol over one FM-1's MIDI ports. `location` (a USB location, tools/fm1_usb.py list): the ports of the
-    device in that USB socket only, opened by index, so another FM-1 of the same name is never reached (#771). Without it,
-    the first port named like an FM-1, and only while one FM-1 is connected: two carry the same port name, so the name
-    alone could pick either. `backend`: a stand-in fm1_usb.LocatedBackend (the tests)"""
+    device in that USB socket only, opened by index, so another FM-1 of the same name is never reached (#771). `port`: the
+    one input and the one output whose names hold it (fm1_install.py --port, as its update steps match; the emulator's
+    `m1emu serve --name`). Without either, the first port named like an FM-1, and only while one FM-1 is connected: two
+    carry the same port name, so the name alone could pick either. `backend`: a stand-in fm1_usb.LocatedBackend (the
+    tests)"""
 
-    def __init__(self, location=None, backend=None):
+    def __init__(self, location=None, backend=None, port=None):
         if location is not None:
             import fm1_usb
             be = backend or fm1_usb.LocatedBackend(location)
@@ -213,14 +222,20 @@ class Link:
             self.inp, self.out = _RtIn(midi_in), _RtOut(midi_out)
             atexit.register(self.inp.close)
             return
+        if port is not None:                    # (never a Bluetooth port: as fm1_install.py Updater.candidates)
+            mine = lambda names: [n for n in names if port.lower() in n.lower() and not BLUETOOTH_RE.search(n)]
+            i, o = mine(mido.get_input_names()), mine(mido.get_output_names())
+            if len(i) != 1 or len(o) != 1:
+                sys.exit(f"port {port!r}: {len(i)} inputs and {len(o)} outputs have that in their name, not one of each")
+            self.out, self.inp = mido.open_output(o[0]), mido.open_input(i[0])
+            atexit.register(self.inp.close)
+            return
         n = fm1s_connected()
         if n > 1:
             sys.exit(f"{n} FM-1s are connected and their ports share one name: pass --location HEX (tools/fm1_usb.py list) "
                      "or --rig, or unplug the others")
-        # never a Bluetooth port ("Matryoshka 9F3F Bluetooth", 1.38): it carries no SysEx (D-1379); fm1_install.py BLUETOOTH_RE
-        ble = re.compile(r"(^|[\s_()-])(bluetooth|ble)($|[\s_()-])", re.I)
         fm1 = lambda n: "Felucca" in n or "Matryoshka" in n or "Modular" in n or "FM-1" in n
-        pick = lambda names: next((n for n in names if fm1(n) and not ble.search(n)), None)
+        pick = lambda names: next((n for n in names if fm1(n) and not BLUETOOTH_RE.search(n)), None)
         o, i = pick(mido.get_output_names()), pick(mido.get_input_names())
         if not o or not i:
             if any(fm1(n) for n in mido.get_input_names()):
@@ -228,6 +243,15 @@ class Link:
             sys.exit("FM-1 not found")
         self.out, self.inp = mido.open_output(o), mido.open_input(i)
         atexit.register(self.inp.close)
+
+    def close(self):
+        """the ports closed, the input first (its packets stop: fm1_usb.close_input). Close a link before opening another
+        in the same process: python-rtmidi makes a new port's CoreMIDI client holding Python's lock while CoreMIDI's
+        delivery to the open input waits for that lock, and the two wait for each other for ever (the 1.38 rig install
+        hung so between its font and its factory steps; on the emulator, new ports opened beside an input left open while
+        the FM-1 answers hang the same way)"""
+        self.inp.close()
+        self.out.close()
 
     def ask(self, msg, want, tries=3, wait=0.8):
         for _ in range(tries):
@@ -366,9 +390,9 @@ def has_factory(link):
     return len(p) > 14 and bool(p[14] & 4)
 
 
-def factory_info(link):
-    """FACT_INFO as a dict"""
-    p = link.ask(frame(C_FACT_INFO), (R_FACT_INFO,))
+def factory_info(link, tries=3):
+    """FACT_INFO as a dict (`tries` asks 0.8 s apart)"""
+    p = link.ask(frame(C_FACT_INFO), (R_FACT_INFO,), tries)
     u16 = lambda i: p[i] | p[i + 1] << 8
     u32 = lambda i: u16(i) | u16(i + 2) << 16
     i = {"state": p[0], "reads": p[1], "layout": p[2], "format": p[3], "version": u16(4), "set": u32(6),
@@ -413,11 +437,16 @@ def factory_sum(link, s):
     return p[2] | p[3] << 8 if p[1] else None
 
 
+COMMIT_INFO_TRIES = 12   # (FACT_INFO after a commit: 12 asks 0.8 s apart, about 10 s)
+
+
 def factory_install(link, img, log=lambda s: None):
     """the image into the factory region: FACT_BEGIN (the header goes), each sector whose FACT_SUM differs written a page
     at a time (offset 0 erases it; the page an update record would be in is written whole), then FACT_COMMIT (the firmware
     checks the body's CRC-32 and programs the header, its magic last). Run again after a cut: the matching sectors are
-    skipped"""
+    skipped. -> FACT_INFO once the FM-1 answers again: a commit that brings new content has its main loop bring the bank
+    to it first (main.c factory_installed: the slots holding released copies rewritten, the new patches placed), which
+    on a full bank outlasts the usual three asks (#1780)"""
     if len(img) < FACTORY_HDR or len(img) > FACTORY_SIZE or img[:4] != b"MFC1":
         sys.exit("not a factory region image (web/public/firmware/matryoshka-factory.bin)")
     link.ack(frame(C_FACT_BEGIN), C_FACT_BEGIN, wait=3.0)
@@ -438,6 +467,7 @@ def factory_install(link, img, log=lambda s: None):
         log(f"sector {s + 1:2d} of {sectors}: written")
     link.ack(frame(C_FACT_COMMIT, list(img[:FACTORY_HDR])), C_FACT_COMMIT, wait=5.0)
     log("factory content committed")
+    return factory_info(link, COMMIT_INFO_TRIES)
 
 
 def factory_read(link, off, n):
@@ -658,8 +688,7 @@ def main():
         print(factory_info_text(factory_info(link)))
     elif a[0] == "factory-install":
         img = open(a[1] if len(a) > 1 else FACTORY_BIN, "rb").read()
-        factory_install(link, img, log=print)
-        print(factory_info_text(factory_info(link)))
+        print(factory_info_text(factory_install(link, img, log=print)))
     elif a[0] == "factory-read":
         off = int(a[1], 0) if len(a) > 1 else 0
         n = int(a[2], 0) if len(a) > 2 else FACTORY_SIZE - off

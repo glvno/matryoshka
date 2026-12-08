@@ -749,6 +749,70 @@ class RigPin(RigFakes, unittest.TestCase):
         self.assertEqual(fm1_usb.location_text(RIG), "0x01130000")
 
 
+class EditorSteps(RigFakes, unittest.TestCase):
+    """the font and the factory steps after the write share one editor link, closed at the end, also when a step stops
+    the run: the 1.38 rig install hung for good opening the factory step's link while the font step's still took packets
+    (m1_link.py Link.close). tools/m1_link.py stood in for, so no mido is needed"""
+
+    def setUp(self):
+        super().setUp()
+        import types
+        fi.DELAY.update(settle=0.01)
+        self.links = []
+        test = self
+
+        class Link:
+            def __init__(self, location=None, backend=None, port=None):
+                self.location, self.port, self.closed = location, port, False
+                test.links.append(self)
+
+            def close(self):
+                self.closed = True
+
+        def live(link):
+            self.assertFalse(link.closed)
+            return link
+
+        fake = types.ModuleType("m1_link")
+        fake.Link, fake.FACTORY_BIN = Link, fi.FONT_BIN
+        fake.font_info = lambda link: live(link) and {"valid": True, "writing": False, "id": 1}
+        fake.font_info_text = fake.factory_info_text = lambda i: "ok"
+        fake.has_factory = lambda link: bool(live(link))
+        fake.factory_install = lambda link, img, log: live(link) and self.factory(link)
+        self.factory = lambda link: {}
+        self.old_mod = sys.modules.get("m1_link")
+        sys.modules["m1_link"] = fake
+
+    def tearDown(self):
+        if self.old_mod is None:
+            sys.modules.pop("m1_link", None)
+        else:
+            sys.modules["m1_link"] = self.old_mod
+        super().tearDown()
+
+    def install(self):
+        import io
+        usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
+        buf = io.StringIO()
+        code = fi.main([OURS, "--rig", "--yes"], backend=self.backend(usb), out=buf,
+                       font_step=fi.install_font, factory=fi.install_factory)
+        return code, buf.getvalue()
+
+    def test_one_link_for_both_steps_closed_at_the_end(self):
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        self.assertIn("factory content: installing", out)
+        self.assertEqual([(k.location, k.closed) for k in self.links], [(RIG, True)])
+
+    def test_closed_when_a_step_stops_the_run(self):
+        def stop(link):
+            sys.exit("no answer from the FM-1 to command 0x3f")
+        self.factory = stop
+        with self.assertRaises(SystemExit):
+            self.install()
+        self.assertEqual([(k.location, k.closed) for k in self.links], [(RIG, True)])
+
+
 try:
     import mido  # noqa: F401  (tools/m1_link.py needs it; build/venv has it, CI's Python may not)
     import m1_link
