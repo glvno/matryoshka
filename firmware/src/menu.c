@@ -152,7 +152,7 @@ static void menu_value(uint32_t row, char *out)
     case MR_TUNING:                              /* (#1795) EQUAL, JI C .. JI B, MTS (a tuning received) */
         if (cfg.tun_key && cfg.tun_key < TUN_MTS) {
             p = put(p, "JI ");
-            p = put(p, QUANT_CH1[cfg.tun_key - 1u]);
+            p = put(p, def_nth(def_choices(QUANT_CH[1]), cfg.tun_key - 1u));   /* (the Quantizer's keys, C .. B) */
         } else
             p = put(p, cfg.tun_key ? "MTS" : "EQUAL");
         break;
