@@ -841,6 +841,19 @@ static void drw_end_add(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
     j->m[ch][j->n[ch]] = (uint8_t)m;
     j->q[ch][j->n[ch]++] = (uint8_t)q;
 }
+/* take endpoint (m, q) off channel ch, the rest in order; its index, DRW_ENDS when it was not there */
+static uint32_t drw_end_del(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
+{
+    uint32_t k, i;
+    for (k = 0; k < j->n[ch]; k++)
+        if (j->m[ch][k] == m && j->q[ch][k] == q) {
+            for (i = k + 1u; i < j->n[ch]; i++)
+                j->m[ch][i - 1u] = j->m[ch][i], j->q[ch][i - 1u] = j->q[ch][i];
+            j->n[ch]--;
+            return k;
+        }
+    return DRW_ENDS;
+}
 static int drw_same(const drw_jack_t *j)                 /* both channels the same endpoints (fx-drawer.ts sameEnds) */
 {
     uint32_t k;
@@ -879,10 +892,20 @@ static uint32_t drw_rin(const uint8_t *p, uint32_t len, uint32_t m, uint32_t q)
     int ty = eng_type_at(p, len, m), r = ty >= 0 && ty != T_STUTIL ? DEF_RIN((uint32_t)ty) : -1;
     return r >= 0 && q == 0u ? (uint32_t)r : q;
 }
+/* a cable of the copy goes into module m's input q */
+static int drw_fed(uint32_t m, uint32_t q)
+{
+    uint32_t k;
+    for (k = 0; k < drw_cbn(); k++)
+        if (drw_cab(k)[2] == m && drw_cab(k)[3] == q)
+            return 1;
+    return 0;
+}
 /* fx-drawer.ts applyChain's step: from's jacks into to's, channel by channel. Where one side is a stereo jack and the
  * other is not (mode 1: to, mode 2: from), the other side's endpoint on one channel only takes a side cable (L / R) and
  * one on both a whole one; else L into L, R into R, but not a mono source's R into the right jack of a pair whose left
- * jack it feeds (fx-drawer.ts pairRight). A cable the copy has already is not doubled */
+ * jack it feeds while nothing else feeds that right jack (fx-drawer.ts pairRight, free: a send drawer's one-jack return
+ * beside a stereo dry sound goes into both). A cable the copy has already is not doubled */
 static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *from, const drw_jack_t *to)
 {
     uint32_t ch, i, j, k, n, sb, mode = drw_stereo_jack(p, *len, to) && !drw_same(from) ? 1u
@@ -902,7 +925,7 @@ static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *f
                             continue;
                     } else
                         sb = ch + 1u;
-                } else if (ch && fs && c[3] != 0u && drw_rin(p, *len, c[2], 0u) == c[3] && drw_has_end(to, 0, c[2], 0u))
+                } else if (ch && fs && c[3] != 0u && drw_rin(p, *len, c[2], 0u) == c[3] && drw_has_end(to, 0, c[2], 0u) && !drw_fed(c[2], c[3]))
                     continue;
                 for (k = 0, n = drw_cbn(); k < n && memcmp(drw_cab(k), c, 4u); k++)
                     ;
@@ -976,6 +999,16 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
             for (ch = 0; ch < 2u; ch++)
                 if (drw_has_end(j, ch, c[mine], c[mine + 1u]) && (!st || !side || side == ch + 1u))
                     drw_end_add(edge ? &drw_to : &drw_from, ch, c[other], c[other + 1u]);
+        }
+    }
+    for (k = 0; k < drw_to.n[0]; k++) {                         /* (one end into both jacks of a pair, a send drawer's
+                                                                 * one-jack return: the left one on L, the right on R,
+                                                                 * as fx-drawer.ts endsOf reads them) */
+        uint32_t m = drw_to.m[0][k], l = drw_to.q[0][k], r = drw_rin(p, len, m, l);
+        if (r != l && drw_has_end(&drw_to, 0, m, r)) {
+            if (drw_end_del(&drw_to, 0, m, r) < k)
+                k--;
+            drw_end_del(&drw_to, 1, m, l);
         }
     }
     if (!drw_from.n[0] || !drw_to.n[0])

@@ -20,7 +20,7 @@ import { readFromFm1 } from './patch-reader';
 import { parseBinary } from './bin-parse';
 import { cablesGrouped, deviceBudget, encodePatch, layout } from './patchbin';
 import { FM1_PRESETS } from './presets';
-import { rowOrder, structureOf } from './structure';
+import { defStructure, rowOrder, structureOf } from './structure';
 import { fm1EngineWasm } from './test-engine-wasm';
 
 const SR = 48000;
@@ -214,6 +214,40 @@ describe('send mode (setSendMode)', () => {
     const sound = (b: Uint8Array) => { const x = parseBinary(b)!; return JSON.stringify([x.modules, x.cables]); };
     expect(sound(encodePatch(r.patch, true))).toBe(sound(bin));
   });
+
+  it('holds a wet Library effect as its kernel alone (no wet-wrap helpers, one jack in and out); back in insert mode it has its wet wrap again', () => {
+    const { p, inst } = factory('Verona Drum 1');
+    const d = sending(p, inst, ['Gated reverb', 'Echo']);
+    const entry = (name: string) => EFFECT_CATALOG.find((e) => e.name === name)!;
+    for (const [k, e] of effectsOf(p, d).entries()) {
+      const name = k ? 'Echo' : 'Gated reverb';
+      expect(e.modules, name).toEqual([]);
+      expect(e.chain, name).toEqual({ ins: [0, 0], outs: [0, 0] });
+      expect(structureOf(p, e), name).toBe(defStructure(catalogEffectDef(entry(name), { send: true })));
+    }
+    const echoMix = effectsOf(p, d)[1].params.find((r) => r.label === 'echo mix')!;
+    expect(p.modules.find((m) => m.id === echoMix.module)!.params[echoMix.param]).toBe(1);
+    setSendMode(p, d, false);
+    for (const [k, e] of effectsOf(p, d).entries()) {
+      const name = k ? 'Echo' : 'Gated reverb';
+      expect(e.chain!.helpers!.map((id) => typeOf(p, id)), name).toEqual(['scale', 'scale', 'math', 'math']);
+      expect(structureOf(p, e), name).toBe(defStructure(catalogEffectDef(entry(name))));
+    }
+  });
+
+  it('saves the wet wrap\'s bytes and cables: the 909 Kit with an Echo send fits the FM-1 (the 1.39 form passed its 255 cables)', () => {
+    const { p, inst } = factory('909 Kit');
+    const d = sending(p, inst, ['Echo']);
+    for (const id of d.drawer!.send!) for (const k of ['l1', 'l2', 'l3', 'l4']) p.modules.find((m) => m.id === id)!.params[k] = 0.5;
+    const old = structuredClone(p), od = drawerOf(old, inst.id)!;
+    removeEffect(old, effectsOf(old, od)[0].id);
+    insertEffect(old, od, { def: catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === 'Echo')!), asIs: true });
+    const used = (q: Patch, key: string) => deviceBudget(q).items.find((i) => i.key === key)!.used;
+    expect(deviceBudget(p).fits).toBe(true);
+    expect(deviceBudget(old).over.map((o) => o.key)).toEqual(['cables']);
+    expect(used(p, 'cables')).toBeLessThan(used(old, 'cables'));
+    expect(used(p, 'bytes')).toBeLessThan(used(old, 'bytes'));
+  });
 });
 
 describe('what send mode plays, in both engines', () => {
@@ -231,5 +265,20 @@ describe('what send mode plays, in both engines', () => {
     expect(same(render(on, fm1, kick, 0.5), render(off, fm1, kick, 0.5))).toBe(true);
     const wet = render(on, fm1, snare, 0.6), plain = render(off, fm1, snare, 0.6);
     expect(energy(wet, 0.05, 0.25)).toBeGreaterThan(energy(plain, 0.05, 0.25) * 1.2);
+  }, 120_000);
+
+  it.each([false, true])('Verona Drum 1 (FM-1 engine: %s): the Gated reverb\'s kernel alone returns what its 1.39 wet wrap returned beside a stereo sound', (fm1) => {
+    const { p, inst } = factory('Verona Drum 1');
+    const d = sending(p, inst, ['Gated reverb']);
+    setSend(p, inst, 'snare', 1);
+    const old = structuredClone(p), od = drawerOf(old, inst.id)!;
+    removeEffect(old, effectsOf(old, od)[0].id);
+    insertEffect(old, od, { def: catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === 'Gated reverb')!), asIs: true });
+    expect(effectsOf(old, od)[0].chain!.helpers).toHaveLength(4);
+    expect(effectsOf(p, d)[0].chain!.helpers).toBeUndefined();
+    const snare = rowNote(p, 'snare');
+    const a = render(p, fm1, snare, 0.6), b = render(old, fm1, snare, 0.6);
+    expect(energy(a, 0.05, 0.25)).toBeGreaterThan(0);
+    expect(a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0)).toBeLessThan(1e-3);
   }, 120_000);
 });

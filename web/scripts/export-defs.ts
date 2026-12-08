@@ -465,14 +465,16 @@ const binaries = presetNames.map(name => {
 // the built-in factory effects (Q17, #1546, firmware/src/drawer.c, kept in the factory region: factory-region.ts layout 5):
 // every Library effect in its 1.27 form, the legacy Drive and Reverb (the 1.26 drawers' and converted buses' forms; legacy
 // Chorus and Delay are the 1.27 ones), a Drive's and an Overdrive's forms with and without the dc row (#1513, fx-drawer.ts
-// dcEffectForms: the factory drawers' Drives have it, drawers saved before it do not), one EFD1 record (src/effect-def.ts)
-// per structure. The factory Compressor of the melodic drawers (factory-compressor.ts) is the Library Compressor's
-// structure and name, so its record serves both (D-1249)
+// dcEffectForms: the factory drawers' Drives have it, drawers saved before it do not), a wet effect's send form (its
+// kernel alone, a send-mode drawer's, #1788), one EFD1 record (src/effect-def.ts) per structure. The factory Compressor of
+// the melodic drawers (factory-compressor.ts) is the Library Compressor's structure and name, so its record serves both
+// (D-1249)
 const builtinEffects = ((): Uint8Array[] => {
   const forms: (() => EffectDefinition)[] = [
     ...EFFECT_CATALOG.map((e) => () => effectDefinition(catalogEffectDef(e), e.name, e.mode === 'wet' ? EFD1_FLAG_STEREO_DRY : 0)),
     ...(['drive', 'chorus', 'delay', 'reverb'] as const).map((k) => () => effectDefinition(legacyEffectDef(k), k[0].toUpperCase() + k.slice(1), EFD1_FLAG_LEGACY)),
     ...dcEffectForms().flatMap((f) => [f.def, f.before].map((def) => () => effectDefinition(def, f.name, f.legacy ? EFD1_FLAG_LEGACY : 0))),
+    ...EFFECT_CATALOG.filter((e) => e.wetRow).map((e) => () => effectDefinition(catalogEffectDef(e, { send: true }), e.name)),
   ];
   const seen = new Set<string>();
   return forms.map((make) => make()).filter((d) => !seen.has(d.structure) && !!seen.add(d.structure)).map((d) => d.bytes);
