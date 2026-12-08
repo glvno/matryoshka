@@ -1,0 +1,71 @@
+{
+ "all_pass": true,
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot PASS (qual/boot.log) on the package 039ccee2d5a331a5109461ee59a81642621b36288ec4d65ecffcd3e982203bdb named in qual/pipeline.log"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install (font and factory steps in one run): INFO reads firmware 1.39.1 (firmware 1.39.1)"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region v32 b126c6 layout 7 valid, help 1b785175 and radio in the region: factory region: valid; layout 7 (the firmware reads 7), format 73, version 32, set b126c6, 70754 of 73728 bytes, 18 patches; the firmware tier: version 32, 3 patches; 21 factory patches in all; help text 1b785175: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926 installed: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "first boot normal, not safe mode: 2 CORES; barred no"
+  },
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "state 10 ok, 0 FAIL (state.log)"
+  },
+  {
+   "id": "w1",
+   "ok": true,
+   "what": "awake parts per job: core 0 87.00, core 1 82.00 ;awake parts per job: core 0 87.00, core 1 82.00 ;"
+  },
+  {
+   "id": "b1",
+   "ok": true,
+   "what": "USB answers 5/5 after BLUETOOTH ON; state: saved ON, radio up, armed, measured calibration; last start: ok; address ; advertises \"name\":\"Matryoshka 9F3F\""
+  },
+  {
+   "id": "b2",
+   "ok": true,
+   "what": "probe connected True; sent 3 notes, 816 clocks; FM-1 took 824, dropped 0, queue full 0; connections 0 -> 1"
+  },
+  {
+   "id": "b3",
+   "ok": true,
+   "what": "USB still answers after the Bluetooth link; links closed: 1 (wraps at 256); the last by the central, reason 0x13, at event 718, 0.0 ms after the last good packet"
+  },
+  {
+   "id": "d1",
+   "ok": true,
+   "what": "ELVIRA 2: late 0, peak 2581 us, 8-note mean 2185 us, shed 0; EXPANDER S: late 0, peak 2693 us, 8-note mean 2226 us, shed 0; SCROUNGE: late 0, peak 2501 us, 8-note mean 2179 us, shed 0; HERA 6: late 0, peak 2461 us, 8-note mean 2089 us, shed 0"
+  },
+  {
+   "id": "c1",
+   "ok": true,
+   "what": "2 CORES; barred no; split on; self-test passed 1933, failed 0; refused jobs 0; jobs done 73248"
+  },
+  {
+   "id": "z1",
+   "ok": true,
+   "what": "restored: rigsnap identical vs snap-normal135, reads diff 0, state 9/9, 2 CORES; barred no"
+  }
+ ],
+ "missing": []
+}
