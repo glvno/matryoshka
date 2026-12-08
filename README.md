@@ -130,6 +130,20 @@ The FM-1's controls, by where it is (the same table makes the FM-1's controls sh
 * **SAVE held at power-on** boots in safe mode: it plays the fallback patch compiled into the firmware and reads nothing from flash (`SAFE MODE: RESTART TO EXIT`); the stored state stays in flash for the next normal boot, MENU > SYSTEM > FACTORY RESET erases it. A boot that did not get through makes the next one safe by itself; two failed boots in a row go to update mode. See [D-154](docs/ledger/firmware-install.md#D-154) and [D-155](docs/ledger/firmware-install.md#D-155).
 * **Bluetooth MIDI** (GLO > SYSTEM 3/3 > BLUETOOTH, 1.38) carries notes, controls and clock only; the editor, updates and FM-1 Live need the FM-1 on USB. Notes and controls from the FM-1 go out over Bluetooth only with GLO > MIDI > MIDI OUT ON, the same setting as USB.
 
+### Sync to Ableton Live over Bluetooth (Mac)
+
+Live can clock the FM-1 over Bluetooth MIDI today:
+
+1. On the FM-1, turn on GLO > SYSTEM 3/3 > BLUETOOTH.
+2. On the Mac, open Audio MIDI Setup, choose Window > Show MIDI Studio and click **Bluetooth**. Click **Connect** next to `Matryoshka` and its four letters and digits.
+3. In Live, open Settings > Link, Tempo & MIDI. On the FM-1's Bluetooth output port turn on **Sync**, and **Track** or **Remote** too if you want to send it notes or map its controls.
+4. On the FM-1, set GLO > MIDI 1/4 > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > MIDI 2/4 > TRANSPORT IN).
+5. Set that output port's **MIDI Clock Sync Delay** in Live to about 35 to 50 ms, so the FM-1 lands on Live's beat. Bluetooth delivers clock unevenly, so the FM-1 holds each tick to even it out (a measured median hold of 32 to 39 ms) and the radio adds its own delay ([D-1391](docs/ledger/link-and-midi.md#D-1391)). Fine-tune it by ear against a click.
+
+On an iPad, connect the FM-1 in AUM (or any app that turns Ableton Link into MIDI clock) and send its clock to the FM-1.
+
+Ableton Link itself is not supported yet ([#1803](https://github.com/glvno/matryoshka/issues/1803)).
+
 ## Install on the FM-1
 
 Two ways, the same update protocol (Felucca's, over USB MIDI):
