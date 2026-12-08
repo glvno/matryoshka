@@ -27,7 +27,7 @@ import { devicesOf, findRow, fixFocus, groupStarts, isVoiceRow, moduleRows, NAME
 import { cableRole } from './cable-role';
 import { addBreak, fm1Name, layoutOf, moveRows, moveSection, pagesOf, removeBreak, removeHeading, removeRows, renameHeading, rowKey, setLayout, type KnobOf, type Layout, type RowSpot, type Sec } from './arrange';
 import type { ParameterValues } from './engine';
-import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES, lineBudget, linesAdvice, mapRecord, mapSource } from './patchbin';
+import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES, lineBudget, linesAdvice, mapRecord, mapSource, MAX_PAGES, pagesLeftOut } from './patchbin';
 import { PATTERN_OP, type MapEntry } from './protocol';
 import { cardCostText, cardCostTitle, type CardCost, type CardCosts } from './cpu';
 import { choiceName, formatValue, longName, moduleName, moduleTag, moduleTitle, paramHint } from './labels';
@@ -556,6 +556,8 @@ export class Editor {
   /** the patch's devices (pages.ts) and the page Main's knobs K1..K4 edit: the dock's DEVICE / PAGE pickers or a click on a
    * row choose it, the FM-1 too with Live on */
   devices: Device[] = [];
+  /** the cards with more pages than the FM-1 keeps, by device key: how many pages they have (patchbin.ts pagesLeftOut) */
+  private pagesOver = new Map<string, number>();
   focus: { device: string; page: number } | null = null;
   /** the dock's knob column (re-filled when the focus moves) and its dials, K1..K4 */
   private focusCol: HTMLElement | null = null;
@@ -1245,11 +1247,12 @@ export class Editor {
     };
     for (const id of this.selected) if (!this.patch.modules.some((m) => m.id === id) || hidden.has(id)) this.selected.delete(id);
     for (const id of this.selectedAsm) if (!assembliesOf(this.patch).some((a) => a.id === id) || hiddenAsm.has(id)) this.selectedAsm.delete(id);
+    this.devices = devicesOf(this.patch, DEFS);
+    this.focus = fixFocus(this.devices, this.focus);
+    this.pagesOver = new Map(pagesLeftOut(this.patch, this.devices).map((x) => [x.key, x.pages]));
     // frames of the outer assemblies first: a nested frame is drawn on top of its parent's
     const visible = assembliesOf(this.patch).filter((a) => !hiddenAsm.has(a.id));
     for (const a of [...visible].sort((u, v) => depthOf(this.patch, u) - depthOf(this.patch, v))) if (a.open) this.modulesEl.append(this.frame(a, perVoice(a)));
-    this.devices = devicesOf(this.patch, DEFS);
-    this.focus = fixFocus(this.devices, this.focus);
     const docked = this.docked();
     this.wheelHost?.replaceChildren();
     this.dock?.replaceChildren(...(docked ? [this.dockPanel(docked)] : []));
@@ -6778,6 +6781,15 @@ export class Editor {
     };
     if (perVoice) title.append(this.badge(perVoice));
     if (a.poly) title.append(this.voiceControlButton(a));
+    // a card with more pages than the FM-1 keeps (#1762): said on its card, the rest of its pages are here only
+    const pages = this.pagesOver.get(`a${a.id}`);
+    if (pages) {
+      const tag = document.createElement('span');
+      tag.className = 'fx-classic fx-pages';
+      tag.textContent = `FM-1: ${MAX_PAGES} of ${pages} pages`;
+      tag.title = `The FM-1 keeps the first ${MAX_PAGES} pages of a card. This card has ${pages}, so its last ${pages - MAX_PAGES} are here in the editor only. Take rows off the card (Arrange) to bring every page to the FM-1.`;
+      title.append(tag);
+    }
     return title;
   }
 

@@ -1325,6 +1325,8 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
    row in a closed drawer's tab is warm too */
 .mhead button.fx-nothru { height: auto; background: transparent; border-color: var(--warning); color: var(--warning); cursor: pointer; }
 .fx-tr.nothru .n { color: var(--warning); }
+/* a card with more pages than the FM-1 keeps (#1762): the same small capitals, warm */
+:is(.mhead, .fhead) .fx-classic.fx-pages { border-color: var(--warning); color: var(--warning); }
 /* voice control: the cards' flaws as a drop-down, in the same small capitals; warm when any card has flaws, red without an allocator */
 :is(.mhead, .fhead) button.vc-btn { height: 16px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--muted);
   font: 600 9px/1 'Barlow Condensed', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; flex: none; }

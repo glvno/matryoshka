@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A card with more pages than the FM-1 keeps now says so on its title: `FM-1: 32 OF 41 PAGES`** (issue #1762, [D-1469](docs/ledger/device-ui.md#D-1469)). The FM-1 keeps the first 32 pages of each card, and the rest were left out without a word. Cassia 1 is the only factory card with more: on the FM-1 its line 2 DCW envelope stops after its first page, and its line 2 DCA envelope has no pages. Those pages are still on the editor's card. Taking rows off a card of your own brings every page to the FM-1.
+
 ## 1.38.0 — 2026-12-07
 
 - **Firmware 1.38.0: Bluetooth MIDI from a Mac or an iPad, more room for the firmware, and new factory sounds (version 32)** ([D-1759](docs/ledger/releases.md#D-1759)). Install the firmware from the editor's Install firmware panel, then the factory sounds when the editor offers them: until then the FM-1 plays its three built-in patches alone and says FACTORY SOUNDS MISSING. Bluetooth is off as made: turn it on at GLO > SYSTEM 3/3 > BLUETOOTH.
