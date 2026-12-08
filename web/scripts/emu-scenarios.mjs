@@ -459,7 +459,7 @@ const FILTER_MIDI = (only) => {
           (window.__noteAt = window.__noteAt ?? []).push(e.timeStamp || performance.now());
         }
         else if (e.data[0] === 0xf8) (window.__clockLog = window.__clockLog ?? []).push(e.timeStamp || performance.now());   // #473: the FM-1's clock
-        else if (e.data[0] === 0xf0 && e.data[1] === 0x7f && e.data[3] === 8) (window.__mtsLog = window.__mtsLog ?? []).push(Array.from(e.data));   // #1795: its TUNING OUT
+        // (the FM-1's SysEx: the tuning scenario's own access; this one's may be input.ts's, asked without sysex, which sees none)
       });
     }
     // what the editor sends: the protocol's command bytes (F0 7D 4D 31 CMD ..), for the reports
@@ -1712,6 +1712,16 @@ async function main() {
       }, root);
       const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
       await check('tuning: Init opens, synced', await openSynced('Init'));
+      await page.evaluate(async () => {   // the FM-1's tuning messages, from an access asked with sysex (FILTER_MIDI's listener has none)
+        const a = window.__mtsAccess ??= await navigator.requestMIDIAccess({ sysex: true });
+        for (const p of a.inputs.values()) {
+          if (p.__mts) continue;
+          p.__mts = true;
+          p.addEventListener('midimessage', (e) => {
+            if (e.data[0] === 0xf0 && e.data[1] === 0x7f && e.data[3] === 8) (window.__mtsLog = window.__mtsLog ?? []).push(Array.from(e.data));
+          });
+        }
+      });
       const tab = await menuTo('TUNING OUT');
       await check('tuning: GLO > SYSTEM 3/3 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
         && (await rowValue('TUNING OUT')) !== 'ON');
