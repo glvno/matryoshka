@@ -17,6 +17,8 @@
  * board's package) is refused in step 1, before anything is erased.
  * (Matryoshka change, #183: except a shorter one with M-VAVE's loader whose head equals ours: Official Open's.)
  * (Matryoshka change, #264: "equals" lets the chip key's block differ when both decode to the same key.)
+ * (Matryoshka change, D-189: and except a longer one, whole sectors up to the bank at 0x97000, with a Felucca-family
+ * loader: a later release's larger app area, which that package's own loader writes.)
  *
  * Portable core: the firmware (felucca.c) and the Mac test (ota_test.c)
  * supply these hooks:
@@ -36,6 +38,11 @@
 /* Matryoshka change (#183): M-VAVE Official Open's flash.bin is shorter (0x6F000 in V12, 0x73000 in V14); a shorter one
  * is whole 4 KiB sectors past the 16 KiB head */
 #define OTA_FL_SHORT_OK(n) ((n) < OTA_FL_LEN && (n) > 0x4000u && !((n) & 0xFFFu))
+/* Matryoshka change (D-189): a later release's flash.bin may be longer, whole 4 KiB sectors up to the bank (0x97000,
+ * slotstore.c), its app area grown over the font area's first run; only with a Felucca-family loader (the package's
+ * own, which writes the app area alone and checks the size itself), never M-VAVE's, which writes the whole flash.bin */
+#define OTA_FL_MAX 0x97000u
+#define OTA_FL_LONG_OK(n) ((n) > OTA_FL_LEN && (n) <= OTA_FL_MAX && !((n) & 0xFFFu))
 #define OTA_LDR_HCRC 0xEBAAu                     /* official update loader (usb_hid_ota.bin) */
 #define OTA_LDR_DCRC 0x5881u
 #define OTA_LDR_LEN 0x4DE1u
@@ -346,8 +353,9 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
     if (!fl_off || !ota_off)
         return -3;
     /* Matryoshka change (#183): a shorter flash.bin (M-VAVE Official Open's) is let through to step 2, which takes
-     * it only with the official loader and only when the whole head equals ours; any other size: as Felucca */
-    if (fl_len != OTA_FL_LEN && !OTA_FL_SHORT_OK(fl_len))
+     * it only with the official loader and only when the whole head equals ours; (D-189) a longer one only with a
+     * Felucca-family loader; any other size: as Felucca */
+    if (fl_len != OTA_FL_LEN && !OTA_FL_SHORT_OK(fl_len) && !OTA_FL_LONG_OK(fl_len))
         return -15;                                         /* another board's package: nothing staged, nothing erased */
     /* 2. which loader: the official one (known CRCs; it rewrites the whole flash.bin
      *    including the head) or Felucca's own (app area only, checks the chip key) */
@@ -363,8 +371,10 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
         own = ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16) && ota_rd32(b + 0x20 + 4) <= 0x14000u;
     if (!official && !own)
         return -7;
-    if (fl_len != OTA_FL_LEN && !official)
+    if (OTA_FL_SHORT_OK(fl_len) && !official)
         return -15;                                         /* Matryoshka (#183): a shorter one only with M-VAVE's loader */
+    if (OTA_FL_LONG_OK(fl_len) && !own)
+        return -15;                                         /* Matryoshka (D-189): a longer one only with our loader */
     if (official) {                    /* the official loader writes the head: it must equal ours */
         /* Matryoshka change (#264): apart from the chip key's block and its entry's CRCs, when both blocks hold the
          * same key: the head the loader writes then starts this chip the same way */
