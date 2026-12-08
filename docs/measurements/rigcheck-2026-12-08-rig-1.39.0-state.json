@@ -1,0 +1,68 @@
+{
+ "mode": "state",
+ "info": "protocol 1, max modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.39.0",
+ "factory": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 32, set b126c6, 70754 of 73728 bytes, 18 patches; the firmware tier: version 32, 3 patches; 21 factory patches in all; help text 1b785175: in the region; Bluetooth radio program (format 3): in the region",
+ "cores": "2 CORES; barred no; trace 0xc1000002; split on\nself-test passed 181, failed 0; refused jobs 0; jobs done 8385; core 1 stack 1736 B used; longest wait 15 us since the last read",
+ "master_q12": 4088,
+ "master_db": 6.54,
+ "noise_dbfs": -120.0,
+ "menu_mpe": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "menu_transport": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "menu_tempo": "MENU | PANEL 1/2 | DIM HIGH | LEDS | ON | KNOB ACCEL | OFF | COUNT-IN | GLOBAL 137 | TEMPO | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "menu_midi1": "MENU | MIDI 1/4 | 1 | MIDI CHANNEL | ON | CLOCK IN | OFF | MIDI OUT | OFF | CLOCK OUT | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "menu_system2": "MENU | SYSTEM 2/3 | IGNORE | EDITOR | ON | 3.5MM OUT | 50% | USB RETURN | -6 DB | LIMITER | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "menu_system3": "MENU | SYSTEM 3/3 | OFF | BLUETOOTH | - | - | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT =",
+ "checks": [
+  {
+   "name": "firmware 1.39.0",
+   "ok": true,
+   "info": "les 255, flash ok, patch loaded, delays 255, firmware 1.39.0"
+  },
+  {
+   "name": "factory region set b126c6",
+   "ok": true,
+   "info": " set b126c6, 70754 of 73728 bytes, 18 patches; the firmware tier: version 32, 3 patches; 21 factory patches in all; help text 1b785175: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "name": "2 cores, none barred",
+   "ok": true,
+   "info": "t passed 181, failed 0; refused jobs 0; jobs done 8385; core 1 stack 1736 B used; longest wait 15 us since the last read"
+  },
+  {
+   "name": "MASTER above the measurement floor (master_q12 4088: +6.54 dB against the reference 1925; the quietest check -53.5 dBFS at least 20 dB over the capture floor -120.0 dBFS / quantization -101.1)",
+   "ok": true,
+   "info": 4088
+  },
+  {
+   "name": "MENU > MIDI 2/4: MPE EXP OFF",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED"
+  },
+  {
+   "name": "MENU > MIDI: TRANSPORT OUT ON",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED"
+  },
+  {
+   "name": "TEMPO GLOBAL 137",
+   "ok": true,
+   "info": "MENU | PANEL 1/2 | DIM HIGH | LEDS | ON | KNOB ACCEL | OFF | COUNT-IN | GLOBAL 137 | TEMPO | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137"
+  },
+  {
+   "name": "MENU > MIDI 1/4: MIDI CHANNEL 1, MIDI OUT OFF, CLOCK OUT OFF",
+   "ok": true,
+   "info": "MENU | MIDI 1/4 | 1 | MIDI CHANNEL | ON | CLOCK IN | OFF | MIDI OUT | OFF | CLOCK OUT | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = "
+  },
+  {
+   "name": "MENU > SYSTEM 2/2 (2/3): EDITOR IGNORE",
+   "ok": true,
+   "info": "MENU | SYSTEM 2/3 | IGNORE | EDITOR | ON | 3.5MM OUT | 50% | USB RETURN | -6 DB | LIMITER | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 "
+  },
+  {
+   "name": "MENU > SYSTEM 3/3: BLUETOOTH OFF",
+   "ok": true,
+   "info": "MENU | SYSTEM 3/3 | OFF | BLUETOOTH | - | - | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLITH D | KEYS WIRED | 137 | = OCT ="
+  }
+ ],
+ "all_ok": true
+}
