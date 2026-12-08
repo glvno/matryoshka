@@ -94,7 +94,7 @@ for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`P
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar; oneCore:
  *  DIAG 113..115 and the INFO tab's PROCESSOR row) */
-const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save', 'oneCore'];
+const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'fm1Save', 'oneCore'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
  *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
@@ -5190,6 +5190,85 @@ async function main() {
       await check(`palette names: NEXT: 2 ${preset} | SILVER BOX while it waits`, next, (await emu.texts()).join(' | '));
       await check('palette names: then palette 2 plays', (await emu.waitFor(async () => !(await emu.text('NEXT:')), 4000)) && (await emu.text('SILVER BOX')));
       await emu.tap(B.play);
+    },
+    // #1481 (D-1800..D-1802, D-1470): a scene: Silver Box held into palette 2 with its engine on a factory preset, the entry
+    // made a scene (DROP, at the bar line), the engine turned on to the next preset. Stopped, palette 2 tapped loads the
+    // scene's preset in place at once; playing, it waits for the bar line and loads it in one pass (DIAG 202 words 3..7:
+    // the scenes counted, its bar line, the samples ahead, the pass time, the halves and the devices), no switch counted
+    // and the slot kept. HOME + black key 2 held 1 s over the scene writes the preset playing into it, no slot written.
+    // Palette 2 is put back after
+    async paletteScene() {
+      const pos = 1, NAME = 'DROP';
+      const homeKey = async (k, ms) => {
+        await emu.key(B.home, true);
+        await emu.elapse(100);
+        await emu.key(BLACK[k], true);
+        await emu.elapse(ms);
+        await emu.key(BLACK[k], false);
+        await emu.elapse(60);
+        await emu.key(B.home, false);
+        await emu.elapse(200);
+      };
+      const entry = () => page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+      await check('palette scene: Silver Box opens, synced', await openSynced('Silver Box'));
+      const factory = await factoryPresets('Silver Box'), at = factory.findIndex((x) => x.name === 'Init');
+      const A = factory[at + 1]?.name.toUpperCase(), Bn = factory[at + 2]?.name.toUpperCase();
+      if (!A || !Bn) return skip('palette scene: a scene recalled in place', 'Silver Box has fewer than two factory presets after Init');
+      const was = await entry();
+      try {
+        await emu.turn(ENC.preset, 1);
+        await check(`palette scene: PRESET turned: its engine plays ${A}`, await emu.waitText(`PRESET ${A}`, 2000));
+        await emu.elapse(1600);
+        await homeKey(pos, 1300);
+        await check('palette scene: HOME + black key 2 held 1 s: saved to palette 2', await emu.waitText('PALETTE 2', 2000), (await emu.texts()).join(' | '));
+        await emu.elapse(1600);
+        const e0 = await entry();
+        await check(`palette scene: palette 2 names ${A}`, !!e0 && e0.devices.some((d) => d.name.toUpperCase() === A), JSON.stringify(e0));
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, { ...e0, scene: { name: NAME, atOnce: false } }]);
+        const e1 = await entry();
+        await check(`palette scene: palette 2 reads back as scene ${NAME}, at the bar line`, e1?.scene?.name === NAME && e1.scene.atOnce === false && e1.slot === e0.slot, JSON.stringify(e1));
+        const slot = (await T()).slot;
+        const turnOn = async (what) => {
+          await emu.turn(ENC.preset, 1);
+          await check(`palette scene: ${what}: PRESET turned on: ${Bn}`, await emu.waitText(`PRESET ${Bn}`, 2000));
+          await emu.elapse(1600);
+        };
+        await turnOn('stopped');
+        const d0 = await emu.diagWords(202);
+        await homeKey(pos, 150);
+        const shown0 = await emu.waitText(`SCENE 2: ${NAME}`, 1500);
+        await emu.snap('palette-scene');
+        await check(`palette scene: stopped, palette 2 tapped: SCENE 2: ${NAME} at once`, shown0, (await emu.texts()).join(' | '));
+        const d1 = await emu.diagWords(202);
+        await check('palette scene: stopped: one scene counted, no bar line, no switch (DIAG 202)', d1[3] === d0[3] + 1 && d1[4] === 0xFFFFFFFF && d1[2] === d0[2] && (d1[7] >> 8 & 255) >= 1 && (d1[7] >> 16 & 255) === 0, d1.join(' '));
+        await emu.elapse(1600);
+        await check(`palette scene: the engine plays ${A} again, the same slot`, (await emu.text(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
+        await turnOn('playing');
+        await emu.tap(B.play);
+        await emu.elapse(700);
+        await homeKey(pos, 150);
+        const shown1 = await emu.waitFor(async () => emu.text(`SCENE 2: ${NAME}`), 4000);
+        await check(`palette scene: playing, palette 2 tapped: SCENE 2: ${NAME} at the bar line`, shown1, (await emu.texts()).join(' | '));
+        const d2 = await emu.diagWords(202);
+        const timing = `bar line ${d2[4] | 0}, ${d2[5]} samples ahead, pass ${d2[6]} us over ${d2[7] & 255} halves, ${d2[7] >> 8 & 255} devices loaded, ${d2[7] >> 16 & 255} left out`;
+        console.log(`  palette scene: DIAG 202: ${timing}`);
+        await check('palette scene: playing: loaded on a bar line in one pass, no switch counted (DIAG 202)',
+          d2[3] === d1[3] + 1 && (d2[4] | 0) > 0 && d2[2] === d1[2] && d2[6] > 0 && (d2[7] >> 8 & 255) >= 1 && (d2[7] >> 16 & 255) === 0, timing);
+        await emu.elapse(1600);
+        await check(`palette scene: playing: the engine plays ${A}, the same slot, still running`, (await emu.text(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
+        // (the hold over the scene: the preset playing written into it, its name, when and slot kept)
+        await emu.turn(ENC.preset, 1);
+        await emu.waitText(`PRESET ${Bn}`, 2000);
+        await emu.elapse(1600);
+        await homeKey(pos, 1300);
+        await emu.elapse(1600);
+        const e2 = await entry();
+        await check(`palette scene: HOME + black key 2 held 1 s: scene ${NAME} now names ${Bn}, its slot and bar line kept`,
+          e2?.scene?.name === NAME && e2.scene.atOnce === false && e2.slot === e0.slot && e2.devices.some((d) => d.name.toUpperCase() === Bn), JSON.stringify(e2));
+        await emu.tap(B.play);
+      } finally {
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
+      }
     },
     async paletteEditor() {   // #1196: the editor's palette chips against the FM-1: collect, reorder, a click that switches at the bar line, Live follow
       const pal = async () => (await T()).palette;
