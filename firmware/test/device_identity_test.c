@@ -35,7 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth; } cfg = {0, 0, 0, 0, 2, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet; } cfg = {0, 0, 0, 0, 2, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
@@ -59,7 +59,7 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; cfg.mpe = MPE_OFF; settings_ext_pack(ext);   /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 6u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
     assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
@@ -200,6 +200,28 @@ static void settings_ext_test(void)
         assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
         cfg.bluetooth = 1; sl_scan(); settings_ext_load();
         assert(!cfg.bluetooth);
+    }
+    {   /* #1636: ROW PREVIEW, after BLUETOOTH: OFF kept across a power cycle; an extension from before it (BLUETOOTH's, 35
+         * bytes), or a value past OFF, reads ON */
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc;
+        cfg.bluetooth = 1; cfg.row_quiet = 1; settings_ext_pack(old);
+        assert(old[8 + MEQ_BYTES + PAD_BYTES] == 1);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.row_quiet = 0; cfg.bluetooth = 0; sl_scan(); settings_ext_load();
+        assert(cfg.row_quiet == 1 && cfg.bluetooth == 1);
+        old[1] = MEQ_BYTES + PAD_BYTES + 6u;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN - 1u) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.row_quiet && cfg.bluetooth == 1);
+        cfg.row_quiet = 2; settings_ext_pack(old);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.row_quiet = 1; sl_scan(); settings_ext_load();
+        assert(!cfg.row_quiet);
+        cfg.bluetooth = 0;
     }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};

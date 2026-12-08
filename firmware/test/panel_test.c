@@ -2066,8 +2066,9 @@ int main(void)
         {                                                   /* PANEL's second page: TIME SIG (#1011) */
             uint32_t told = host_tempo_told;
             enc(1, 1);
-            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843)", menu_tab == MT_PANEL
-                  && menu_page2 && menu_page() && pages_now()->nrows == 3u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
+            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843), ROW PREVIEW on K4 (#1636)", menu_tab == MT_PANEL
+                  && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
+                  && pages_now()->par[3] == MR_ROW_PREVIEW
                   && on_screen("PANEL 2/2") && on_screen("TIME SIG") && on_screen("4/4") && on_screen("VEL TO LEVEL") && on_screen("OFF")
                   && !cfg.vel_level && !eng_vel_level_get()
                   && gt_meter == METER_DEFAULT && setting_bar(MR_METER, 70u) == METER_DEFAULT * 70u / (METER_N - 1u));
@@ -2109,6 +2110,18 @@ int main(void)
             check("  then OFF, and stays", cfg.quantize == ENG_QUANT_OFF && eng_rec_quantize_get() == ENG_QUANT_OFF && setting_bar(MR_QUANT, 70u) == 70u);
             cfg_defaults();
             check("  FACTORY RESET's defaults: QUANTIZE 100%", cfg.quantize == ENG_QUANT_FULL && eng_rec_quantize_get() == ENG_QUANT_FULL);
+            check("ROW PREVIEW reads ON as made (#1636)", !cfg.row_quiet && on_screen("ROW PREVIEW") && setting_bar(MR_ROW_PREVIEW, 70u) == 70u);
+            gt_due = 0;
+            enc(5, -1);
+            check("K4 left: ROW PREVIEW OFF, kept 5 s later without SAVE", cfg.row_quiet == 1u && setting_bar(MR_ROW_PREVIEW, 70u) == 0u && gt_due);
+            gt_due = 0;
+            enc(5, -1);
+            check("  stays OFF, nothing more to keep", cfg.row_quiet == 1u && !gt_due);
+            enc(5, 1);
+            check("K4 right: ON again", !cfg.row_quiet && gt_due);
+            enc(5, -1);
+            cfg_defaults();
+            check("  FACTORY RESET's defaults: ROW PREVIEW ON", !cfg.row_quiet);
             enc(1, -1);
             check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[3] == MR_TEMPO && on_screen("PANEL 1/2"));
             enc(1, 1);
@@ -4076,8 +4089,11 @@ int main(void)
         r0 = seq_row;
         fb_watch_reset();
         lcd_px = lcd_xfers = 0;
+        th = thru_head;
+        cfg.row_quiet = 1;                                  /* (#1636: ROW PREVIEW OFF leaves a recorded hit as it was) */
         panel_keys(1u << n);
         panel_keys(0);
+        cfg.row_quiet = 0;
         blocks(2);                                          /* (#368: the engine records it when let go) */
         loop();
         steps = 0;
@@ -4089,9 +4105,9 @@ int main(void)
         all = fb_changed_in(0, 0, 240, 240);
         part = fb_changed_in(x, y, x + GRID_CW, y + GRID_CH);
         printf("      (a hit while recording: %u LCD transfers, %u pixels)\n", (unsigned)lcd_xfers, (unsigned)lcd_px);
-        check("REC on, running: a hit lands on its row's nearest step; that cell alone redrawn, the bar stays",
+        check("REC on, running: a hit lands on its row's nearest step; that cell alone redrawn, the bar stays; heard with ROW PREVIEW OFF too",
               row < ENG_DRUM_ROWS && seq_rec && steps == 1 && seq_row == r0 && all > 0u && all == part && lcd_px <= GRID_CW * GRID_CH
-              && fb_changed_in(0, 0, 240, BAR_H) == 0u);
+              && fb_changed_in(0, 0, 240, BAR_H) == 0u && thru_heard(th, (uint32_t)drums, seq_row_note(map, row)));
         {                                               /* #368 (the owner, 2026-10-28): a black key held over steps while REC
                                                          * records: one note on its row lasting the whole steps held; its Drum map
                                                          * row stays up while held */
@@ -4235,6 +4251,20 @@ int main(void)
             check("a black key held there, stopped: its Drum map row up while held, down when let go, nothing recorded",
                   (up >> 1 & 1u) && !(inst_pool[E.node[map].inst0].s.dm.gate >> 1 & 1u) && eng_steps_notes((uint32_t)drums, &w) == n0);
         }
+        th = thru_head;                                     /* #1636: ROW PREVIEW OFF, REC off: the pick alone, silent */
+        cfg.row_quiet = 1;
+        panel_keys(1u << BLACK_N[2]);
+        blocks(2);
+        check("ROW PREVIEW OFF, REC off: a black key picks its row and sounds nothing (#1636)", seq_row == 2u && thru_head == th
+              && !seq_thru_note[BLACK_N[2]] && seq_row_key == (int8_t)BLACK_N[2]);
+        panel_keys(0);
+        blocks(2);
+        check("  let go: nothing to end, the row stays picked", seq_row == 2u && thru_head == th && seq_row_key < 0);
+        cfg.row_quiet = 0;
+        panel_keys(1u << 3);                                /* (ON again: black key 2 heard, its row picked for what follows) */
+        panel_keys(0);
+        blocks(2);
+        check("  ROW PREVIEW ON again: heard", seq_row == 1u && thru_heard(th, (uint32_t)drums, seq_row_note(map, 1)));
         enc(0, 1);                                          /* SELECT: the next row, silently */
         th = thru_head;
         blocks(2);
