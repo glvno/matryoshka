@@ -45,7 +45,7 @@
 #define DRW_CB_MAX 1536u                    /* the cable table's bytes (drw_cb) */
 #define DRW_ENDS 16u                        /* endpoints one channel of a chain jack holds at most (a drum kit's voices) */
 #define DRW_DEVS 32u                        /* the devices a binary lists (patchbin.ts MAX_DEVICES) */
-enum { DRW_OK = 0, DRW_MISSING = -1, DRW_ROOM = -2, DRW_SHAPE = -3 };
+enum { DRW_OK = 0, DRW_MISSING = -1, DRW_ROOM = -2, DRW_SHAPE = -3, DRW_SIDES = -4 };
 enum { DRW_IN_L, DRW_IN_R, DRW_OUT_L, DRW_OUT_R };
 #define EFD1_MAGIC 0x31444645u
 
@@ -882,7 +882,8 @@ static uint32_t drw_rin(const uint8_t *p, uint32_t len, uint32_t m, uint32_t q)
 /* fx-drawer.ts applyChain's step: from's jacks into to's, channel by channel. Where one side is a stereo jack and the
  * other is not (mode 1: to, mode 2: from), the other side's endpoint on one channel only takes a side cable (L / R) and
  * one on both a whole one; else L into L, R into R, but not a mono source's R into the right jack of a pair whose left
- * jack it feeds (fx-drawer.ts pairRight). A cable the copy has already is not doubled */
+ * jack it feeds (fx-drawer.ts pairRight), except at the chain's end (drw_to: an effect's one jack, a send form, feeds
+ * both). A cable the copy has already is not doubled */
 static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *from, const drw_jack_t *to)
 {
     uint32_t ch, i, j, k, n, sb, mode = drw_stereo_jack(p, *len, to) && !drw_same(from) ? 1u
@@ -902,7 +903,7 @@ static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *f
                             continue;
                     } else
                         sb = ch + 1u;
-                } else if (ch && fs && c[3] != 0u && drw_rin(p, *len, c[2], 0u) == c[3] && drw_has_end(to, 0, c[2], 0u))
+                } else if (ch && fs && to != &drw_to && c[3] != 0u && drw_rin(p, *len, c[2], 0u) == c[3] && drw_has_end(to, 0, c[2], 0u))
                     continue;
                 for (k = 0, n = drw_cbn(); k < n && memcmp(drw_cab(k), c, 4u); k++)
                     ;
@@ -954,8 +955,8 @@ static int drw_unplug(const uint8_t *p, uint32_t len, uint32_t dev)
 static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
 {
     drw_def_t f;
-    drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo;
-    uint32_t k, q, side, ch, edge;
+    drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo, t;
+    uint32_t k, q, r, side, ch, edge;
     const uint8_t *c;
     memset(&drw_from, 0, sizeof drw_from);
     memset(&drw_to, 0, sizeof drw_to);
@@ -978,6 +979,16 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
                     drw_end_add(edge ? &drw_to : &drw_from, ch, c[other], c[other + 1u]);
         }
     }
+    t = drw_to;                                                 /* (one end into both jacks of a pair, a send drawer's
+                                                                 * one-jack return: the left one on L only, the right on R
+                                                                 * only, as fx-drawer.ts endsOf reads them) */
+    memset(&drw_to, 0, sizeof drw_to);
+    for (ch = 0; ch < 2u; ch++)
+        for (k = 0; k < t.n[ch]; k++) {
+            r = drw_rin(p, len, t.m[ch][k], 0u);
+            if (!r || t.q[ch][k] != (ch ? 0u : r) || !drw_has_end(&t, ch, t.m[ch][k], ch ? r : 0u))
+                drw_end_add(&drw_to, ch, t.m[ch][k], t.q[ch][k]);
+        }
     if (!drw_from.n[0] || !drw_to.n[0])
         return -1;
     if (!drw_from.n[1])                                          /* (the source copied to an R that had none) */
@@ -1014,7 +1025,8 @@ static void drw_place(uint8_t *p, uint32_t len, uint32_t d, uint32_t e, uint32_t
  * only its chain cables go; the drawer's other effects go; the rest come from their definitions, their modules after
  * every other module of the patch, in chain order (bit k of *fresh: effect k came so). DRW_OK; DRW_MISSING: no definition
  * of st[*miss]; DRW_ROOM: past the patch's room or the binary's limits; DRW_SHAPE: a patch this does not take apart (the
- * file's header) */
+ * file's header); DRW_SIDES: the first effect would take a stereo instrument's two sides on one jack that is no stereo
+ * one (a send form, D-1523), after which no rebuild could tell them apart again (fx-drawer.ts applyChain keeps it so) */
 static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *len, uint32_t cap, uint32_t own,
                      const uint32_t *st, uint32_t n, uint32_t *miss, uint32_t *fresh)
 {
@@ -1150,6 +1162,8 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
             return DRW_ROOM;
         drw_jacks(&f, ji, jo);
     chain:
+        if (!k && !drw_same(prev) && drw_same(ji) && !drw_stereo_jack(p, *len, ji))
+            return DRW_SIDES;
         if (drw_step(p, len, cap, prev, ji))
             return DRW_ROOM;
         *prev = *jo;

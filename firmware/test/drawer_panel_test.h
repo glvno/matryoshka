@@ -173,7 +173,7 @@ static void drt_splice_all(void)
     static uint16_t tya[512], tyb[512];
     static uint8_t big[2u * M1_PATCH_MAX];
     uint32_t t, c, la, lb, miss, fr, fb, st[ENG_FX_EFFECTS], d0, ok = 0, tried = 0, shown = 0, bad_build = 0, bad_load = 0,
-             bad_chain = 0, bad_back = 0, bad_wire = 0, bad_kept = 0, cassia = 0, comp = 0, maxlen = 0, big_n = 0, kept = 0;
+             bad_chain = 0, bad_back = 0, bad_wire = 0, bad_kept = 0, cassia = 0, comp = 0, maxlen = 0, big_n = 0, kept = 0, sides = 0;
     int32_t ls;
     int rc, na, nb;
     char nm[M1_NAME + 1u];
@@ -206,6 +206,10 @@ static void drt_splice_all(void)
                 big_n++;                                /* (past ENG_MAX_CABLES or M1_PATCH_MAX: refused as it should be) */
                 continue;
             }
+            if (rc == DRW_SIDES) {
+                sides++;                                /* (a send form first after a stereo instrument's two sides, D-1523) */
+                continue;
+            }
             if (rc != DRW_OK)
                 why = "build", bad_build++;
             else if (eng_load(drt_a, la))
@@ -230,11 +234,12 @@ static void drt_splice_all(void)
                 printf("      (%s, device %u, chain %u of %u effects: %s, rc %d)\n", nm, drt_tgt_own[t], c, drt_chain_n[c], why, rc);
         }
     }
-    printf("      (drawer rebuild: %u splices (%u keep effects), %u ok, %u past the FM-1's %u bytes or %u cables (refused); build %u, load %u, chain %u, back %u, wiring %u, kept %u; %u chains, %u instruments; the longest copy %u bytes)\n",
-           tried, kept, ok, big_n, M1_PATCH_MAX, ENG_MAX_CABLES, bad_build, bad_load, bad_chain, bad_back, bad_wire, bad_kept, drt_nchains, drt_ntgt, maxlen);
+    printf("      (drawer rebuild: %u splices (%u keep effects), %u ok, %u past the FM-1's %u bytes or %u cables (refused), %u a send form first after two sides (refused); build %u, load %u, chain %u, back %u, wiring %u, kept %u; %u chains, %u instruments; the longest copy %u bytes)\n",
+           tried, kept, ok, big_n, M1_PATCH_MAX, ENG_MAX_CABLES, sides, bad_build, bad_load, bad_chain, bad_back, bad_wire, bad_kept, drt_nchains, drt_ntgt, maxlen);
     check("drawer rebuild: Cassia 1 and the factory Compressor among them", cassia && comp);
-    check("drawer rebuild: every factory drawer splices into every other factory instrument, loads, and splices back to the factory wiring (or is refused only past M1_PATCH_MAX)",
-          tried && ok + big_n == tried);
+    check("drawer rebuild: every factory drawer splices into every other factory instrument, loads, and splices back to the factory wiring (or is refused only past M1_PATCH_MAX, or for a send form first in a stereo instrument's insert drawer)",
+          tried && ok + big_n + sides == tried);
+    check("drawer rebuild (D-1523): a send form first in a stereo instrument's insert drawer is refused", sides > 0);
     check("drawer rebuild (D-1236): each effect that stays keeps its modules, every parameter and bypass; the new ones' modules come last, in chain order",
           kept && !bad_kept);
 }

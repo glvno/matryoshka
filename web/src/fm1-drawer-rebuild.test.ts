@@ -11,12 +11,12 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { deviceModules, tiedTo, type AssemblyInst } from './assembly';
+import { assembliesOf, deviceModules, parentOf, tiedTo, type AssemblyInst } from './assembly';
 import { parseBinary, type BinPatch } from './bin-parse';
 import { applyPreset, capturePreset, presetsOf, type Preset } from './device-presets';
 import './factory-presets';
 import { Fm1Ui } from './fm1-ui';
-import { removeEffect } from './fx-drawer';
+import { addDrawer, catalogEffectDef, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, removeEffect, setSendMode } from './fx-drawer';
 import { drawerScope, effectSettings, rebuildDrawer, resolveEffects, type KnownEffect } from './fx-preset';
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
 import { DEFS } from './modules';
@@ -25,7 +25,7 @@ import { binaryPage, encodePatch, toQ16 } from './patchbin';
 import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
-import { drawerPresetStructure, rowOrder } from './structure';
+import { defStructure, drawerPresetStructure, rowOrder } from './structure';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -225,5 +225,46 @@ describe('#1738: a user drawer preset of another factory instrument\'s chain, it
         if (patchName === 'Cassia 1') expect(chorus).toBe(true);   // (#1735's case was compared)
       }, 240_000);
     }
+  }
+});
+
+describe('#1788: a send-mode drawer (a wet effect as its kernel alone, its one-jack return beside the dry sound) rebuilt by the FM-1 and by the editor: the same bytes', () => {
+  const known = (name: string, send: boolean): KnownEffect => {
+    const def = catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === name)!, { send });
+    return { structure: defStructure(def), rows: def.params.length, name, def };
+  };
+  /** factory patch `make` with its instrument's drawer emptied, in send mode, holding `effects` (Library names) */
+  const sending = (make: () => Patch, effects: string[]): { p: Patch; a: AssemblyInst } => {
+    const p = make(), a = assembliesOf(p).find((x) => !parentOf(p, x.id) && !x.drawer && !x.chain)!;
+    const d = drawerOf(p, a.id) ?? addDrawer(p, a.id);
+    for (const e of effectsOf(p, d)) removeEffect(p, e.id);
+    setSendMode(p, d, true);
+    for (const name of effects) insertEffect(p, d, { def: catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === name)!) });
+    return { p, a };
+  };
+  // (from a one-jack return to a stereo Reverb: drawer.c drw_ends puts the return's l and r on their own sides; from a
+  // stereo end to a one-jack return: drw_step feeds the Output's r too, as the dry sound feeds it)
+  const cases: [string[], [string, boolean][]][] = [
+    [['Gated reverb'], [['Reverb', false]]],
+    [['Reverb'], [['Gated reverb', true]]],
+    [['Gated reverb'], [['Delay', false], ['Echo', true]]],
+    [['Echo', 'Gated reverb'], [['Gated reverb', true]]],
+  ];
+  // (Scrounge is stereo, the 808 Kit mono; Verona Drum 1 with a send effect does not fit the FM-1, so no pick goes to it)
+  for (const patchName of ['Scrounge', '808 Kit']) {
+    it(`${patchName} (${patchName === '808 Kit' ? 'mono' : 'stereo'})`, async () => {
+      const make = PRESETS[patchName];
+      const diffs: string[] = [];
+      for (const [from, to] of cases) {
+        const fx = to.map(([name, send]) => known(name, send));
+        const made = sending(make, from);
+        rebuildDrawer(made.p, drawerScope(made.p, made.a)!, fx);
+        const preset = capturePreset(made.p, made.a, 'ZZ SEND');
+        const before = sending(make, from);
+        const { why } = await pick(patchName, before.p, before.a.id, preset, fx.map((e) => e.structure));
+        if (why) diffs.push(`${from.join(', ')} -> ${to.map(([n]) => n).join(', ')}: ${why}`);
+      }
+      expect(diffs).toEqual([]);
+    }, 240_000);
   }
 });

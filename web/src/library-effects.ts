@@ -59,14 +59,15 @@ export const renamedModuleEffects = (catalog: readonly EffectEntry[] = effectCat
 interface Forms { drawer: string; legacy: string; before: { structure: string; legacy: boolean }[]; all: string[] }
 const structures = new WeakMap<EffectEntry, Forms>();
 /** the structures an entry's presets belong to: its drawer form's (the wrapper), its 1.26 drawer form's (an L/R pair, a
- *  Reverb with helpers: fx-drawer.ts WrapForm), each also as 1.33 made it when it has gained the dc row since (`before`,
- *  #1513), and its canvas card's when that is an assembly of its own */
+ *  Reverb with helpers: fx-drawer.ts WrapForm), a wet one's send form (its kernel alone), each also as 1.33 made it when
+ *  it has gained the dc row since (`before`, #1513), and its canvas card's when that is an assembly of its own */
 function formsOf(entry: EffectEntry): Forms {
   let s = structures.get(entry);
   if (!s) {
     const drawer = defStructure(catalogEffectDef(entry)), legacy = defStructure(catalogEffectDef(entry, { legacy: true }));
     const before = dcEffectForms().filter((f) => f.name === entry.name).map((f) => ({ structure: defStructure(f.before), legacy: f.legacy }));
-    const all = [drawer, legacy, ...before.map((b) => b.structure), ...('def' in entry.source ? [defStructure(entry.source.def)] : [])];
+    const send = entry.wetRow ? [defStructure(catalogEffectDef(entry, { send: true }))] : [];
+    const all = [drawer, legacy, ...send, ...before.map((b) => b.structure), ...('def' in entry.source ? [defStructure(entry.source.def)] : [])];
     structures.set(entry, (s = { drawer, legacy, before, all: [...new Set(all)] }));
   }
   return s;

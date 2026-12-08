@@ -4400,9 +4400,9 @@ async function main() {
       await emu.elapse(1600);
       await check('sel fx: #1323: the Reverb\'s header: REVERB, no OFF', await header('REVERB', true));
     },
-    // #1788: per-voice FX sends. The 808 Kit's FX drawer in send mode holding the Gated reverb, only the snare sent: the
-    // patch fits and syncs, the kit's device pages end on its SENDS page, the snare rings into the reverb while the kick
-    // stays as dry as with every send at 0 (the FM-1 plays the send bus with the modules it already has)
+    // #1788: per-voice FX sends. The 808 Kit's FX drawer in send mode holding the Gated reverb (as its kernel alone, D-1523),
+    // only the snare sent: the patch fits and syncs, the kit's device pages end on its SENDS page, the snare rings into the
+    // reverb while the kick stays as dry as with every send at 0 (the FM-1 plays the send bus with the modules it already has)
     async sendGated808() {
       const make = (snare) => page.evaluate(async (level) => {
         const { FM1_PRESETS } = await import('/src/presets.ts');
@@ -4446,6 +4446,50 @@ async function main() {
       const wet = { kick: await ring(0), snare: await ring(1) };
       await loudCheck('sends: the snare rings into its gated reverb', wet.snare, wet.snare > dry.snare * 1.1 && wet.snare > QUIET, `snare ${dry.snare} -> ${wet.snare}`);
       await check('sends: the kick, not sent, stays as dry', Math.abs(wet.kick - dry.kick) <= Math.max(dry.kick / 20, QUIET), `kick ${dry.kick} -> ${wet.kick}`);
+    },
+    // #1788 option b (D-1523): a stereo instrument's send drawer. Scrounge (stereo: its dry sound feeds the Output's l and r)
+    // with the Gated reverb in send mode, its kernel alone with one return jack cabled into both of the Output's jacks
+    // beside the dry sound: every voice sent, the patch fits and syncs, and a held key rings louder than with every send at 0.
+    // (Verona Drum 1, the stereo drum machine, does not fit the FM-1 with any send effect: 3,953 of 3,840 bytes)
+    async sendGatedStereo() {
+      const make = (level) => page.evaluate(async (v) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { assembliesOf, parentOf, drawerOf, effectsOf } = await import('/src/assembly.ts');
+        const fx = await import('/src/fx-drawer.ts');
+        const p = FM1_PRESETS['Scrounge']();
+        const inst = assembliesOf(p).find((a) => !parentOf(p, a.id) && !a.drawer && !a.chain);
+        const d = drawerOf(p, inst.id) ?? fx.addDrawer(p, inst.id);
+        for (const e of effectsOf(p, d)) fx.removeEffect(p, e.id);
+        fx.setSendMode(p, d, true);
+        const gr = fx.insertEffect(p, d, { def: fx.catalogEffectDef(fx.EFFECT_CATALOG.find((e) => e.name === 'Gated reverb')) });
+        for (const id of d.drawer.send) for (const k of ['l1', 'l2', 'l3', 'l4']) p.modules.find((m) => m.id === id).params[k] = v;
+        const out = p.modules.find((m) => m.type === 'output');
+        const ret = gr.outputs[gr.chain.outs[0]];
+        const into = new Set(p.cables.filter((c) => c.from.module === ret.module && c.from.port === ret.port && c.to.module === out.id).map((c) => c.to.port));
+        p.name = `T1788 ST ${v ? 'ON' : 'OFF'}`;
+        window.__m1test.save(JSON.stringify(p));
+        return { name: p.name, kernel: !gr.chain.helpers && gr.chain.outs[0] === gr.chain.outs[1], both: into.has('l') && into.has('r') };
+      }, level);
+      /** the peak from 60 ms to 250 ms after black key 2, Scrounge's row 2 (its white keys are steps and sound nothing) */
+      const ring = async () => {
+        await emu.key(BLACK[1], true);
+        await emu.elapse(60);
+        const m = await emu.mark();
+        await emu.elapse(190);
+        const p = await emu.peak(m);
+        await emu.key(BLACK[1], false);
+        await emu.elapse(1500);
+        return p;
+      };
+      const off = await make(0);
+      await check('sends stereo: the Gated reverb in the send drawer is its kernel alone, its return into the Output\'s l and r', off.kernel && off.both, JSON.stringify(off));
+      await check('sends stereo: Scrounge in send mode, sends at 0, opens synced', await openSynced(off.name));
+      await emu.elapse(300);
+      const dry = await ring();
+      await check('sends stereo: every voice sent, opens synced', await openSynced((await make(1)).name));
+      await emu.elapse(300);
+      const wet = await ring();
+      await loudCheck('sends stereo: the sent voices ring into the gated reverb', wet, wet > dry * 1.3 && wet > QUIET, `row 2 ${dry} -> ${wet}`);
     },
     // #1312 (the owner, 2026-11-25: "S2: SEL switches canvas effects"), D-947 amended: Monolith D through effects on the
     // canvas, as the panel fixture fx-canvas (web/scripts/panel-fixtures.ts). SEL on a Delay module's page switches it (the

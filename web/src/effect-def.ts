@@ -37,13 +37,13 @@ export interface EffectDefinition {
   bytes: Uint8Array;
 }
 
-/** the effect `def` alone in a patch of only an Output (no Main: the body keeps no panel), in its Output drawer, as the
- *  body is made from */
+/** the effect `def` alone in a patch of only an Output (no Main: the body keeps no panel), in its Output drawer, in its
+ *  own form (a send form stays one), as the body is made from */
 function bodyPatch(def: AssemblyDef): { p: Patch; e: AssemblyInst } {
   const p = emptyPatch('effect');
   addModule(p, DEFS.output, 0, 0);
   const d = addDrawer(p, 'output');
-  const e = insertEffect(p, d, { def: structuredClone(def) });
+  const e = insertEffect(p, d, { def: structuredClone(def), asIs: true });
   return { p, e };
 }
 

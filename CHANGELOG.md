@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Send mode takes less room on the FM-1: a wet effect in a send drawer is the effect alone** (issue #1788, [D-1523](docs/ledger/editor.md#D-1523)). In a send-mode FX drawer the Gated reverb, Echo, Ducking delay, Shimmer, Cloud, Time smear and Granular no longer carry the modules that mix the dry sound back in, since a send returns only the effect. That saves 30 to 48 bytes and 6 to 10 cables per instrument, so the 909 Kit now takes every one of them as a send effect except the Gated reverb, and 8 Lire takes the Ducking delay. Verona Drum 1 still has no room for a send effect. On a stereo instrument the return plays on both sides, as before. On a mono one (the 808 Kit, the 909 Kit) a sent voice no longer also comes back dry a second time, so it is no louder than its send level makes it. Back in insert mode the effect is as the Library makes it. Needs firmware 1.40 and its factory sounds for a drawer preset of such a drawer to load on the FM-1.
+
 ## 1.39.1 — 2026-12-08
 
 - **Firmware 1.39.1: the two cores share a patch's work by the corrected costs below** ([D-1761](docs/ledger/releases.md#D-1761)). Install it from the editor's Install firmware panel. The factory sounds do not change: an FM-1 with 1.39.0's keeps them.

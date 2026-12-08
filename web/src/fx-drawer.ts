@@ -49,7 +49,7 @@ import { addDcRow, defWithDcRow, defWithoutDcRow } from './fx-dc';
 import { addSendBus, busEnds, removeSendBus, sendSources } from './fx-sends';
 import { convertLegacyBus as convertBus, fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
 import { DEFS, RIGHT_IN } from './modules';
-import { addModule, connect, disconnect, sameEnd, SIDE_KEYS, thruInput, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
+import { addModule, connect, disconnect, removeModule, sameEnd, SIDE_KEYS, thruInput, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
 import { PAIR_LEFT, stereoModule } from './stereo';
 import { defStructure, structureOf } from './structure';
 
@@ -73,28 +73,32 @@ export const WET_DRAWER_FORM: WetForm = 'stereo-dry';
 /** how wrapEffect makes an effect: `legacy`: the 1.26 forms (an in-line effect as an L/R pair, a Reverb with the helpers:
  *  what convertLegacyBus made, so presets of converted patches key on it); else the 1.27 ones, a Reverb's by `wet`
  *  (default WET_DRAWER_FORM), a Drive's and an Overdrive's Waveshaper with its DC filter on (`dc`, #1469) and their card
- *  with the dc row (fx-dc.ts, #1513) */
-export interface WrapForm { legacy?: boolean; wet?: WetForm }
+ *  with the dc row (fx-dc.ts, #1513); `send`: a wet Library effect in its send form (toSendForm: its kernel alone, the
+ *  form a send-mode drawer holds) */
+export interface WrapForm { legacy?: boolean; wet?: WetForm; send?: boolean }
 
 /** an effect the Library offers: a module type or a factory assembly (the plain card the canvas gets); `dc`: its 1.27
- *  drawer form turns its Waveshapers' DC filter on (#1469) and has the dc row (fx-dc.ts, #1513) */
+ *  drawer form turns its Waveshapers' DC filter on (#1469) and has the dc row (fx-dc.ts, #1513); `wetRow`: a wet effect's
+ *  row that at its top leaves only the effect, no dry sound (what lets a send-mode drawer hold its kernel alone) */
 export interface EffectEntry {
   name: string;
   mode: ChainMode;
   blurb: string;
   source: { type: string } | { def: AssemblyDef };
   dc?: true;
+  wetRow?: string;
 }
 /** what insertEffect takes: a module or an assembly in the patch, a saved assembly (`name`: its card's name, when it is
  *  not the definition's: a drawer rebuild adds the factory Compressor as a preset saved before 1.37 names it, Duck,
- *  D-1239), or a module type */
-export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef; name?: string } | { type: string };
+ *  D-1239; `asIs`: in the definition's form whatever the drawer's mode, as a drawer rebuild adds it, D-1236, because the
+ *  FM-1's rebuild makes it as its definition says), or a module type */
+export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef; name?: string; asIs?: boolean } | { type: string };
 
 // ---- the effects there are ----
 
-/** module types that are audio effects: their mode, the Library name when it is not the type's label, a blurb, and `dc`
- *  when the 1.27 drawer form turns the Waveshaper's DC filter on and has the dc row */
-const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: string; dc?: true }> = {
+/** module types that are audio effects: their mode, the Library name when it is not the type's label, a blurb, `dc`
+ *  when the 1.27 drawer form turns the Waveshaper's DC filter on and has the dc row, and a wet one's `wetRow` (EffectEntry) */
+const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: string; dc?: true; wetRow?: string }> = {
   shape: { mode: 'pair', name: 'Drive', blurb: 'Pushes the sound into distortion, from warm to harsh.', dc: true },
   filter: { mode: 'pair', blurb: 'Cuts lows or highs; sweep it for movement.' },
   ladder: { mode: 'pair', blurb: 'A warm low-pass filter with a singing peak.' },
@@ -111,10 +115,10 @@ const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: st
   delay: { mode: 'stereo', blurb: 'Repeats the sound as echoes.' },
   pan: { mode: 'stereo', blurb: 'Places the sound between left and right.' },
   reverb: { mode: 'wet', blurb: 'Adds the sound of a room or a hall.' },
-  grain: { mode: 'wet', blurb: 'Breaks the sound into tiny grains and scatters them.' },
+  grain: { mode: 'wet', blurb: 'Breaks the sound into tiny grains and scatters them.', wetRow: 'mix' },
 };
 /** factory assemblies (src/assemblies/<file>.json, Effects and Textures shelves) that are audio effects */
-const ASSEMBLY_EFFECTS: Record<string, { mode: ChainMode; name: string; blurb: string; dc?: true }> = {
+const ASSEMBLY_EFFECTS: Record<string, { mode: ChainMode; name: string; blurb: string; dc?: true; wetRow?: string }> = {
   'auto-pan': { mode: 'stereo', name: 'Auto pan', blurb: 'Moves the sound from side to side.' },
   'overdrive': { mode: 'pair', name: 'Overdrive', blurb: 'Smooth drive with a tone filter.', dc: true },
   'octave-fuzz': { mode: 'pair', name: 'Octave fuzz', blurb: 'Fuzz with an octave above.' },
@@ -126,12 +130,12 @@ const ASSEMBLY_EFFECTS: Record<string, { mode: ChainMode; name: string; blurb: s
   'sidechain-pump': { mode: 'pair', name: 'Sidechain pump', blurb: 'Ducks the sound in time, for a pumping feel.' },
   'slicer': { mode: 'pair', name: 'Slicer', blurb: 'Chops the sound into rhythmic slices.' },
   'stutter': { mode: 'pair', name: 'Stutter', blurb: 'Repeats short bits of the sound in time.' },
-  'echo': { mode: 'wet', name: 'Echo', blurb: 'Echoes that fade into a soft room.' },
-  'ducking-delay': { mode: 'wet', name: 'Ducking delay', blurb: 'Echoes that stay quiet while you play and swell in the gaps.' },
-  'shimmer': { mode: 'wet', name: 'Shimmer', blurb: 'A reverb that rises an octave as it fades.' },
-  'gated-reverb': { mode: 'wet', name: 'Gated reverb', blurb: 'A big reverb cut off short.' },
-  'cloud': { mode: 'wet', name: 'Cloud', blurb: 'Turns the sound into a cloud of grains.' },
-  'time-smear': { mode: 'wet', name: 'Time smear', blurb: 'Blurs the sound in time.' },
+  'echo': { mode: 'wet', name: 'Echo', blurb: 'Echoes that fade into a soft room.', wetRow: 'echo mix' },
+  'ducking-delay': { mode: 'wet', name: 'Ducking delay', blurb: 'Echoes that stay quiet while you play and swell in the gaps.', wetRow: 'mix' },
+  'shimmer': { mode: 'wet', name: 'Shimmer', blurb: 'A reverb that rises an octave as it fades.', wetRow: 'mix' },
+  'gated-reverb': { mode: 'wet', name: 'Gated reverb', blurb: 'A big reverb cut off short.', wetRow: 'mix' },
+  'cloud': { mode: 'wet', name: 'Cloud', blurb: 'Turns the sound into a cloud of grains.', wetRow: 'mix' },
+  'time-smear': { mode: 'wet', name: 'Time smear', blurb: 'Blurs the sound in time.', wetRow: 'smear' },
 };
 /** the D-1010 stage each legacy-form module type makes (its rows, its starting values) */
 const LEGACY_KIND: Record<string, FxStageKind> = { shape: 'drive', chorus: 'chorus', delay: 'delay', reverb: 'reverb' };
@@ -141,12 +145,12 @@ const FACTORY_FILES = import.meta.glob('./assemblies/*.json', { eager: true, imp
 /** every audio effect the Library offers, module types first (each mode's entries in this order) */
 export const EFFECT_CATALOG: EffectEntry[] = [
   ...Object.entries(MODULE_EFFECTS).filter(([type]) => DEFS[type]).map(([type, e]): EffectEntry =>
-    ({ name: e.name ?? DEFS[type].label, mode: e.mode, blurb: e.blurb, source: { type }, ...(e.dc ? { dc: e.dc } : {}) })),
+    ({ name: e.name ?? DEFS[type].label, mode: e.mode, blurb: e.blurb, source: { type }, ...(e.dc ? { dc: e.dc } : {}), ...(e.wetRow ? { wetRow: e.wetRow } : {}) })),
   ...Object.entries(ASSEMBLY_EFFECTS).flatMap(([file, e]): EffectEntry[] => {
     const raw = FACTORY_FILES[`./assemblies/${file}.json`];
     if (!raw) return [];
     const def = validateAssemblyDef(structuredClone(raw), DEFS);
-    return [{ name: e.name, mode: e.mode, blurb: def.blurb ?? e.blurb, source: { def }, ...(e.dc ? { dc: e.dc } : {}) }];
+    return [{ name: e.name, mode: e.mode, blurb: def.blurb ?? e.blurb, source: { def }, ...(e.dc ? { dc: e.dc } : {}), ...(e.wetRow ? { wetRow: e.wetRow } : {}) }];
   }),
 ];
 
@@ -160,11 +164,12 @@ export function effectKind(typeOrDefName: string): ChainMode | null {
 
 const catalogDefs = new WeakMap<EffectEntry, AssemblyDef>();
 const legacyDefs = new WeakMap<EffectEntry, AssemblyDef>();
+const sendDefs = new WeakMap<EffectEntry, AssemblyDef>();
 /** a catalog entry as the effect a drawer holds (its stereo wrapper), as a saved assembly, in `form` (wrapEffect); in the
  *  legacy form Drive, Chorus, Delay and Reverb are exactly the stages of the D-1010 bus, so presets of converted patches
- *  load onto one */
+ *  load onto one; in the send form a wet entry with a `wetRow` is its kernel alone (toSendForm), any other as in a drawer */
 export function catalogEffectDef(entry: EffectEntry, form: WrapForm = {}): AssemblyDef {
-  const cache = form.legacy ? legacyDefs : (form.wet ?? WET_DRAWER_FORM) === WET_DRAWER_FORM ? catalogDefs : null;
+  const cache = form.legacy ? legacyDefs : (form.wet ?? WET_DRAWER_FORM) !== WET_DRAWER_FORM ? null : form.send ? sendDefs : catalogDefs;
   let def = cache?.get(entry);
   if (!def) {
     const p: Patch = { version: 2, name: 'scratch', modules: [], cables: [] };
@@ -410,16 +415,22 @@ function pairRight(p: Patch, t: Endpoint, left: readonly Endpoint[]): boolean {
  * into both copies, stereo into stereo), is a whole cable, as is a jack that takes both sides. One source set for both
  * sides into a jack pair (an effect's `in` / `r`, the Output's `l` / `r`) feeds the left jack only: with `r` free the
  * effect plays its mono path and its `r` out is its `out`, the Output plays `l` on both sides (the jack-pair rule), with
- * half the cables (a 909's eleven voices would otherwise go in twice). Saved cables stay until an edit rewires the drawer.
- * A stereo effect whose ST was switched off hears both sides summed, as any jack fed twice.
+ * half the cables (a 909's eleven voices would otherwise go in twice). The chain's end, when it is an effect's one jack
+ * (a send form, toSendForm), feeds both jacks: a stereo instrument's dry sound already feeds a send drawer's right one,
+ * and an insert drawer's cables keep saying where the right side goes (drawer.c reads them back). Saved cables stay
+ * until an edit rewires the drawer. A stereo effect whose ST was switched off hears both sides summed, as any jack fed
+ * twice.
  */
 function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
+  // (a send form never comes first after two sides: the FM-1 could not tell them apart again, drawer.c DRW_SIDES)
+  const first = effectsOf(p, d)[0];
+  if (first && d.drawer?.taps && sidesOnOneJack(p, ends.sources, first)) toWetForm(p, first);
   const want: Cable[] = [];
   const link = (from: Endpoint[], to: Endpoint[], side?: Cable['side']): void => {
     for (const f of from) for (const t of to) if (!want.some((c) => sameEnd(c.from, f) && sameEnd(c.to, t))) want.push({ from: { ...f }, to: { ...t }, ...(side ? { side } : {}) });
   };
   const stereo = (list: Endpoint[]): boolean => list.length > 0 && list.every((e) => stereoModule(p, e.module));
-  const step = (from: Endpoint[][], to: Endpoint[][]): void => {
+  const step = (from: Endpoint[][], to: Endpoint[][], end = false): void => {
     if (sameEnds(to[0], to[1]) && stereo(to[0]) && !sameEnds(from[0], from[1])) {
       for (const f of from[0]) link([f], to[0], has(from[1], f) ? undefined : 'l');
       link(from[1].filter((f) => !has(from[0], f)), to[0], 'r');
@@ -428,7 +439,7 @@ function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
       link(from[1], to[1].filter((t) => !has(to[0], t)), 'r');
     } else {
       link(from[0], to[0]);
-      link(from[1], sameEnds(from[0], from[1]) ? to[1].filter((t) => !pairRight(p, t, to[0])) : to[1]);
+      link(from[1], sameEnds(from[0], from[1]) && !end ? to[1].filter((t) => !pairRight(p, t, to[0])) : to[1]);
     }
   };
   let prev = ends.sources;
@@ -437,11 +448,24 @@ function applyChain(p: Patch, d: AssemblyInst, ends: Ends): void {
     prev = [chainOuts(e, 0), chainOuts(e, 1)];
   }
   // (an empty drawer passes its feed straight through, except in send mode: an empty return adds nothing)
-  if (!(sendMode(d) && prev === ends.sources)) step(prev, ends.dests);
+  if (!(sendMode(d) && prev === ends.sources)) step(prev, ends.dests, prev !== ends.sources);
   const id = (c: Cable): string => `${key(c.from)}>${key(c.to)}${c.side ?? ''}`;
   const wanted = new Set(want.map(id));
   for (const c of chainCables(p, d)) if (!wanted.has(id(c))) disconnect(p, c);
   for (const c of want) connect(p, DEFS, c.from, c.to, c.side);
+}
+
+/** an effect fed `sources` (per channel) would take two different sides on one jack that is no stereo one: after that
+ *  no rebuild could tell the sides apart (drawer.c DRW_SIDES) */
+const sidesOnOneJack = (p: Patch, sources: Endpoint[][], e: AssemblyInst): boolean =>
+  !sameEnds(sources[0], sources[1]) && sameEnds(chainIns(e, 0), chainIns(e, 1)) && !chainIns(e, 0).every((t) => stereoModule(p, t.module));
+
+/** an instrument drawer whose first effect takes the instrument's two sides on one jack that is no stereo one (a send form
+ *  in a stereo instrument's insert drawer, a stereo effect with its ST off): the FM-1 refuses to rebuild such a drawer
+ *  (drawer.c DRW_SIDES), so the editor sends the patch whole (preset-live.ts drawerPickPlan) */
+export function sidesOnFirstJack(p: Patch, d: AssemblyInst): boolean {
+  const first = effectsOf(p, d)[0];
+  return !!first && !!d.drawer?.taps && sidesOnOneJack(p, [feedEnds(p, d, 0), feedEnds(p, d, 1)], first);
 }
 
 /**
@@ -531,8 +555,9 @@ export function removeDrawer(p: Patch, drawerId: number): void {
  * (#1788): the chain takes the instrument's send bus (fx-sends.ts, made here with every send at 0, so nothing sounds
  * different until a send row goes up) and its output joins the dry sound wherever that goes, as an aux return. The dry
  * sound gets its own cables back (the taps to the chain's destinations). A mono instrument's return is mono too, beside
- * its dry sound on the left destination (monoRight). Each effect starts fully wet (wetten), as on a desk's return. Back
- * in insert mode the bus and its rows go and the chain takes the taps again. Throws for the Output drawer and for an
+ * its dry sound on the left destination (monoRight). Each effect starts fully wet (wetten), as on a desk's return, and a
+ * wet Library effect becomes its kernel alone (toSendForm). Back in insert mode the bus and its rows go, such an effect
+ * gets its wet wrap back (toWetForm) and the chain takes the taps again. Throws for the Output drawer and for an
  * instrument without at least two voices (sendSources).
  */
 export function setSendMode(p: Patch, d: AssemblyInst, on: boolean): void {
@@ -551,9 +576,13 @@ export function setSendMode(p: Patch, d: AssemblyInst, on: boolean): void {
     for (const ch of [0, 1] as const) for (const f of tapEnds(p, d, ch)) for (const t of dests[ch]) {
       if (!p.cables.some((c) => sameEnd(c.from, f) && sameEnd(c.to, t))) connect(p, DEFS, f, t);
     }
-    for (const e of effectsOf(p, d)) wetten(p, e);
+    for (const e of effectsOf(p, d)) {
+      toSendForm(p, e);
+      wetten(p, e);
+    }
   } else {
     if (rFree && sameEnds(dests[0], dests[1])) dests[1] = [{ module: out!.id, port: 'r' }];
+    for (const e of effectsOf(p, d)) toWetForm(p, e);
     const bus = d.drawer.send!;
     delete d.drawer.send;
     removeSendBus(p, owner, bus);
@@ -561,16 +590,106 @@ export function setSendMode(p: Patch, d: AssemblyInst, on: boolean): void {
   applyChain(p, d, { sources: [feedEnds(p, d, 0), feedEnds(p, d, 1)], dests });
 }
 
-/** an effect's `mix` rows at their wettest (a send-mode drawer's effects return only their effect, no dry sound) */
+/** an effect's `mix` rows and a Library effect's wet row (EffectEntry.wetRow) at their wettest (a send-mode drawer's
+ *  effects return only their effect, no dry sound) */
 function wetten(p: Patch, e: AssemblyInst): void {
+  const row = wetKernel(p, e)?.row;
   for (const r of e.params) {
-    if (r.label !== 'mix') continue;
+    if (r.label !== 'mix' && r.label !== row) continue;
     for (const t of rowTargets(r)) {
       const m = moduleById(p, t.module);
       const pd = m && DEFS[m.type].params.find((q) => q.name === t.param);
       if (m && pd) m.params[t.param] = pd.max;
     }
   }
+}
+
+/** a wet Library effect's kernel, in either of its drawer forms: `row` its wet row (EffectEntry.wetRow); `module` the one
+ *  module of a module effect (Grain) or `child` the factory assembly unchanged (its structure the Library's); `ports` its
+ *  audio input and outputs; `send` whether the effect is its kernel alone (toSendForm), else the wet wrap (wetMix's
+ *  helpers around it). Null for every other effect: one in another mode, the user's own, a Library one whose card was
+ *  changed, a 1.26 form */
+interface WetKernel { row: string; module?: ModuleInst; child?: AssemblyInst; ports: { input: Endpoint[]; outputs: Endpoint[][] }; send: boolean }
+const HELPERS_OF_ASSEMBLY = 'scale,scale,math,math';
+const HELPERS_OF_MODULE = 'scale,scale,math,macro,math';
+function wetKernel(p: Patch, e: AssemblyInst): WetKernel | null {
+  if (!e.chain) return null;
+  const helpers = e.chain.helpers ?? [];
+  const kinds = helpers.map((id) => moduleById(p, id)?.type).join(',');
+  const own = e.modules.filter((id) => !helpers.includes(id));
+  const send = !helpers.length && e.chain.ins[0] === e.chain.ins[1] && e.chain.outs[0] === e.chain.outs[1];
+  let k: Omit<WetKernel, 'send'> | null = null;
+  if (own.length === 1 && !e.children?.length) {
+    const m = moduleById(p, own[0]);
+    const row = m && !m.stereo ? MODULE_EFFECTS[m.type]?.wetRow : undefined;
+    const ports = m && audioPorts(p, { module: m });
+    if (row && ports && (send || kinds === HELPERS_OF_MODULE)) k = { row, module: m, ports };
+  } else if (!own.length && e.children?.length === 1) {
+    const child = assemblyById(p, e.children[0]);
+    const entry = child && EFFECT_CATALOG.find((x) => 'def' in x.source && x.source.def.name === child.name);
+    const ports = child && audioPorts(p, { assembly: child });
+    if (entry?.wetRow && ports && 'def' in entry.source && (send || kinds === HELPERS_OF_ASSEMBLY) && structureOf(p, child!) === defStructure(entry.source.def))
+      k = { row: entry.wetRow, child, ports };
+  }
+  if (!k) return null;
+  const ends = (list: Endpoint[]): string => list.map(key).sort().join(' ');
+  if (send && (ends(chainIns(e, 0)) !== ends(k.ports.input) || ends(chainOuts(e, 0)) !== ends(k.ports.outputs[0]))) return null;
+  return { ...k, send };
+}
+
+/** set an effect's chain jacks (finish's: one jack for both channels where they are the same), its other jacks kept */
+function setChain(p: Patch, e: AssemblyInst, ins: Endpoint[][], outs: Endpoint[][], helpers: number[]): void {
+  const chain = e.chain!;
+  const restIn = e.inputs.filter((_, i) => !chain.ins.includes(i)), restOut = e.outputs.filter((_, i) => !chain.outs.includes(i));
+  const oneIn = sameEnds(ins[0], ins[1]), oneOut = sameEnds(outs[0], outs[1]);
+  e.inputs = [...(oneIn ? [ref(ins[0], 'in')] : [ref(ins[0], 'in L'), ref(ins[1], 'in R')]), ...restIn];
+  e.outputs = [...(oneOut ? [ref(outs[0], 'out')] : [ref(outs[0], 'out L'), ref(outs[1], 'out R')]), ...restOut];
+  e.chain = { ins: oneIn ? [0, 0] : [0, 1], outs: oneOut ? [0, 0] : [0, 1], ...(helpers.length ? { helpers } : {}) };
+  reconcile(p, e, DEFS);
+}
+
+/**
+ * A wet Library effect in a send-mode drawer (#1788 option b): its kernel alone, one jack in and one out, without the wet
+ * wrap's helpers (two Scales, the send Math, the return Math, a module's Mix macro). A send drawer's effect returns only
+ * its effect (wetten), so the dry path the helpers add and take away again is nothing: the kernel's own output is the
+ * return. A module effect's mix row goes back onto the module. The cables on its chain jacks go with the helpers; the
+ * caller rewires. Whether it changed anything (the effect is no wet Library effect in its wet wrap: nothing).
+ */
+export function toSendForm(p: Patch, e: AssemblyInst): boolean {
+  const k = wetKernel(p, e);
+  if (!k || k.send) return false;
+  const helpers = new Set(e.chain!.helpers);
+  if (k.module) {
+    for (const r of e.params) {
+      if (!helpers.has(r.module)) continue;
+      k.module.params.mix = moduleById(p, r.module)!.params[r.param];
+      Object.assign(r, { module: k.module.id, param: 'mix' });
+    }
+  }
+  unplug(p, e);
+  for (const id of helpers) removeModule(p, id);
+  e.modules = e.modules.filter((id) => !helpers.has(id));
+  setChain(p, e, [k.ports.input, k.ports.input], [k.ports.outputs[0], k.ports.outputs[0]], []);
+  return true;
+}
+
+/** a wet Library effect in its send form (toSendForm) back in its wet wrap, as wrapEffect makes it, for an insert-mode
+ *  drawer; the cables on its chain jacks go, the caller rewires. Whether it changed anything */
+export function toWetForm(p: Patch, e: AssemblyInst): boolean {
+  const k = wetKernel(p, e);
+  if (!k?.send) return false;
+  unplug(p, e);
+  if (k.module) {
+    const w = moduleWet(p, k.module, k.ports);
+    for (const r of e.params) if (r.module === k.module.id && r.param === 'mix' && w.mixMod) Object.assign(r, { module: w.mixMod.id, param: 'value' });
+    e.modules = [...e.modules, ...w.helpers];
+    setChain(p, e, w.ins, w.outs, w.helpers);
+  } else {
+    const w = assemblyWet(p, k.ports, k.child!.x, k.child!.y);
+    e.modules = [...e.modules, ...w.helpers];
+    setChain(p, e, w.ins, w.outs, w.helpers);
+  }
+  return true;
 }
 
 /** take every cable off an effect's chain jacks that runs to or from outside it (its modulation cables stay) */
@@ -642,7 +761,12 @@ export function insertEffect(p: Patch, drawer: AssemblyInst, effect: EffectSourc
   e.label = uniqueLabel(effectsOf(p, drawer).filter((x) => x.id !== e.id).map((x) => x.label), ownName(e, 'def' in effect ? effect.name : undefined));
   addChild(p, drawer, e.id);
   place(drawer, e.id, at);
-  if (sendMode(drawer)) wetten(p, e);
+  // (a send drawer holds a wet Library effect as its kernel alone, fully wet; an insert drawer holds it in its wet wrap)
+  const asIs = 'def' in effect && !!effect.asIs;
+  if (sendMode(drawer)) {
+    if (!asIs) toSendForm(p, e);
+    wetten(p, e);
+  } else if (!asIs) toWetForm(p, e);
   applyChain(p, drawer, ends);
   return e;
 }
@@ -889,8 +1013,8 @@ export function effectModes(p: Patch, a: AssemblyInst): ChainMode[] | string {
  * assembly with a member that has none, a copy beside it (an assembly's copy made with toDef / insertAssembly), every row
  * of the card tied to the copy's, modulation cables into the original copied onto the copy; stereo with one input: a pair
  * with the correction Math; wet: the mix around it (a module's own mix moves to a Mix row), or for a Reverb in the
- * stereo-dry form the Reverb alone, the right side into its `r`. Its former audio cables go. Returns the effect (a wrapper
- * named `name`, else the catalog name).
+ * stereo-dry form the Reverb alone, the right side into its `r`; in the send form a wet Library effect is its kernel alone
+ * (toSendForm). Its former audio cables go. Returns the effect (a wrapper named `name`, else the catalog name).
  */
 export function wrapEffect(p: Patch, target: { module: number } | { assembly: number }, mode?: ChainMode, name?: string, form: WrapForm = {}): AssemblyInst {
   if ('module' in target) {
@@ -901,6 +1025,7 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
     if (!info || !ports) throw new Error(`A ${DEFS[m.type]?.label ?? m.type} is no audio effect: it cannot go in an FX drawer.`);
     const e = wrapModule(p, m, mode ?? info.mode, name ?? info.name ?? DEFS[m.type].label, ports, form, !!info.dc);
     if (info.dc && !form.legacy) addDcRow(p, e);
+    if (form.send && !form.legacy) toSendForm(p, e);
     return e;
   }
   const a = assemblyById(p, target.assembly);
@@ -918,6 +1043,7 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
   if (!ports) throw new Error(`"${a.label}" has no audio input and output: it cannot go in an FX drawer.`);
   const e = wrapAssembly(p, a, chosen, name ?? known?.name ?? ownName(a), ports, form, !!known?.dc);
   if (known?.dc && !form.legacy) addDcRow(p, e);
+  if (form.send && !form.legacy) toSendForm(p, e);
   return e;
 }
 
@@ -952,21 +1078,10 @@ function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, port
     return alone([ports.input, ports.input], [ports.outputs[0], ports.outputs[0]]);
   }
   if (mode === 'wet') {
-    const oldMix = m.params.mix;
-    if (oldMix !== undefined) m.params.mix = 1;
-    let mixMod: ModuleInst | undefined;
-    const w = wetMix(p, ports.input, m.x, m.y, () => {
-      mixMod = addModule(p, DEFS.macro, m.x, m.y + 1120);
-      mixMod.params.value = oldMix ?? 1;
-      const ret = math(p, m.x, m.y + 1400, 1, 1);
-      for (const e of ports.outputs[0]) wire(p, e, { module: ret.id, port: 'a' });
-      wire(p, { module: mixMod.id, port: 'out' }, { module: ret.id, port: 'b' });
-      return { ret: [mixMod, ret], out: { module: ret.id, port: 'mul' } };
-    });
-    const helpers = [...w.dry, w.send, ...w.ret].map((x) => x.id);
-    const a = makeAssembly(p, [m.id, ...helpers], name);
-    a.params = rows.map((param) => (param === 'mix' && oldMix !== undefined ? { module: mixMod!.id, param: 'value', label: 'mix' } : { module: m.id, param, label: param }));
-    return finish(p, a, w.dry.map((d) => [{ module: d.id, port: 'in' }]), w.outs, helpers, !!m.bypass, new Map());
+    const w = moduleWet(p, m, ports);
+    const a = makeAssembly(p, [m.id, ...w.helpers], name);
+    a.params = rows.map((param) => (param === 'mix' && w.mixMod ? { module: w.mixMod.id, param: 'value', label: 'mix' } : { module: m.id, param, label: param }));
+    return finish(p, a, w.ins, w.outs, w.helpers, !!m.bypass, new Map());
   }
   const b = twinModule(p, m);
   for (const c of p.cables.filter((c) => c.to.module === m.id && !has(ports.input, c.to))) wire(p, c.from, { module: b.id, port: c.to.port });
@@ -981,6 +1096,35 @@ function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, port
   const a = makeAssembly(p, [m.id, b.id, ...helpers], name);
   a.params = rows.map((param) => ({ module: m.id, param, label: param, also: [{ module: b.id, param }] }));
   return finish(p, a, [ports.input, bEnds(ports.input)], outs, helpers, !!m.bypass, new Map([[m.id, b.id]]));
+}
+
+/** a wet module's wrap (wetMix): its own mix (when it has one) moves to a Mix macro (`mixMod`), the return its output ×
+ *  Mix; the helpers' ids, the chain's inputs and outputs [L, R] */
+function moduleWet(p: Patch, m: ModuleInst, ports: { input: Endpoint[]; outputs: Endpoint[][] }) {
+  const oldMix = m.params.mix;
+  if (oldMix !== undefined) m.params.mix = 1;
+  let made: ModuleInst | undefined;
+  const w = wetMix(p, ports.input, m.x, m.y, () => {
+    made = addModule(p, DEFS.macro, m.x, m.y + 1120);
+    made.params.value = oldMix ?? 1;
+    const ret = math(p, m.x, m.y + 1400, 1, 1);
+    for (const e of ports.outputs[0]) wire(p, e, { module: ret.id, port: 'a' });
+    wire(p, { module: made.id, port: 'out' }, { module: ret.id, port: 'b' });
+    return { ret: [made, ret], out: { module: ret.id, port: 'mul' } };
+  });
+  return { helpers: [...w.dry, w.send, ...w.ret].map((x) => x.id), mixMod: oldMix !== undefined ? made : undefined, ins: w.dry.map((d) => [{ module: d.id, port: 'in' }]), outs: w.outs };
+}
+
+/** a wet assembly's wrap (wetMix) placed by its card at (x, y): the return its output less the send (its own mix crossfades
+ *  the dry sound in); the helpers' ids, the chain's inputs and outputs [L, R] */
+function assemblyWet(p: Patch, ports: { input: Endpoint[]; outputs: Endpoint[][] }, x: number, y: number) {
+  const w = wetMix(p, ports.input, x, y + 300, (send) => {
+    const ret = math(p, x, y + 1400, 1, 1);
+    for (const e of ports.outputs[0]) wire(p, e, { module: ret.id, port: 'a' });
+    wire(p, { module: send.id, port: 'add' }, { module: ret.id, port: 'b' });
+    return { ret: [ret], out: { module: ret.id, port: 'sub' } };
+  });
+  return { helpers: [...w.dry, w.send, ...w.ret].map((m) => m.id), ins: w.dry.map((d) => [{ module: d.id, port: 'in' }]), outs: w.outs };
 }
 
 /** `dc`: a stereo form turns its Waveshapers' DC filter on (#1469) */
@@ -1004,16 +1148,10 @@ function wrapAssembly(p: Patch, src: AssemblyInst, mode: ChainMode, name: string
     return finish(p, a, [ports.input, ports.input], [ports.outputs[0], ports.outputs[0]], [], false, new Map());
   }
   if (mode === 'wet') {
-    const w = wetMix(p, ports.input, x, y + 300, (send) => {
-      const ret = math(p, x, y + 1400, 1, 1);
-      for (const e of ports.outputs[0]) wire(p, e, { module: ret.id, port: 'a' });
-      wire(p, { module: send.id, port: 'add' }, { module: ret.id, port: 'b' });
-      return { ret: [ret], out: { module: ret.id, port: 'sub' } };
-    });
-    const helpers = [...w.dry, w.send, ...w.ret].map((m) => m.id);
-    const a = makeAssembly(p, helpers, name, [src.id]);
+    const w = assemblyWet(p, ports, x, y);
+    const a = makeAssembly(p, w.helpers, name, [src.id]);
     a.params = shown();
-    return finish(p, a, w.dry.map((d) => [{ module: d.id, port: 'in' }]), w.outs, helpers, false, new Map());
+    return finish(p, a, w.ins, w.outs, w.helpers, false, new Map());
   }
   const order = [...src.modules, ...descendants(p, src).flatMap((d) => d.modules)];
   const before = p.modules.length;

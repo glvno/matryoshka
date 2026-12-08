@@ -24,10 +24,11 @@ import { POLY_ROW, POLY_ROW_PARAMS, deviceText } from './patchbin';
 import type { BinPatch } from './bin-parse';
 
 /** the editor's own definitions: the factory assemblies and the Library's effects as a drawer holds them, in each form a
- *  drawer has made them (the 1.27 one, the 1.26 Reverb with helpers, the legacy master bus conversion's) (built once) */
+ *  drawer has made them (the 1.27 one, the 1.26 Reverb with helpers, the legacy master bus conversion's, a send drawer's
+ *  kernel alone) (built once) */
 let catalog: AssemblyDef[] | null = null;
 export function shippedLibrary(): AssemblyDef[] {
-  catalog ??= [...FACTORY, ...EFFECT_CATALOG.flatMap((e) => [{}, { legacy: true }, { wet: 'helpers' as const }].map((form) => catalogEffectDef(e, form)))];
+  catalog ??= [...FACTORY, ...EFFECT_CATALOG.flatMap((e) => [{}, { legacy: true }, { wet: 'helpers' as const }, ...(e.wetRow ? [{ send: true }] : [])].map((form) => catalogEffectDef(e, form)))];
   return catalog;
 }
 /** the assemblies of the factory and example patches (built once) */

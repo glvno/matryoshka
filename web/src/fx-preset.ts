@@ -49,11 +49,12 @@ const known = (name: string, def: AssemblyDef): KnownEffect => ({ structure: def
 
 let libraryEffects: KnownEffect[] | undefined;
 /** every effect the Library can add, in its 1.27 form and its legacy one (Drive, Chorus, Delay and Reverb there are the old
- *  bus stages exactly, catalogEffectDef), and a Drive's and an Overdrive's as 1.33 made them, without the dc row (#1513),
- *  so a preset of an older drawer still finds its effect */
+ *  bus stages exactly, catalogEffectDef), a wet one's send form (its kernel alone, fx-drawer.ts toSendForm), and a Drive's
+ *  and an Overdrive's as 1.33 made them, without the dc row (#1513), so a preset of an older drawer still finds its effect */
 function libraryKnown(): KnownEffect[] {
   libraryEffects ??= [
     ...EFFECT_CATALOG.flatMap(entry => [known(entry.name, catalogEffectDef(entry)), known(entry.name, catalogEffectDef(entry, { legacy: true }))]),
+    ...EFFECT_CATALOG.filter(entry => entry.wetRow).map(entry => known(entry.name, catalogEffectDef(entry, { send: true }))),
     ...dcEffectForms().flatMap(f => [known(f.name, f.def), known(f.name, f.before)]),
   ];
   return libraryEffects;
@@ -182,7 +183,7 @@ export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly Kn
   const blocks = settings?.length === effects.length ? settings : undefined;
   const out = effects.map((want, k) => {
     if (chosen[k]) return chosen[k];
-    const e = insertEffect(p, scope.drawer, { def: want.def, name: want.name });
+    const e = insertEffect(p, scope.drawer, { def: want.def, name: want.name, asIs: true });
     const block = blocks?.[k];
     if (block) applySettings(p, e, block);
     return e;
