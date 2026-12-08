@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { pack7 } from './flasher/fm1ota.js';
+import { isBluetoothPort, pack7 } from './flasher/fm1ota.js';
 import { identifyFm1, installOffer } from './mirror';
 
 /** a fake MIDI access with one in/out pair named `name`; `identity`: what it answers M-VAVE's handshake, or silence */
@@ -31,6 +31,18 @@ describe('Connect FM-1 when Matryoshka does not answer', () => {
     const id = await identifyFm1(fakeAccess('USB Composite Device', null));
     expect(id).toEqual({ text: null, loader: false, port: 'USB Composite Device' });
     expect(installOffer(id)).toMatch(/^An FM-1 is on USB MIDI \(USB Composite Device\) but does not answer as Matryoshka/);
+  });
+
+  it('says the FM-1 needs USB when its only port is Bluetooth, never "on USB MIDI" (1.38)', async () => {
+    const id = await identifyFm1(fakeAccess('Matryoshka 9F3F Bluetooth', null));
+    expect(id).toEqual({ text: null, loader: false, port: 'Matryoshka 9F3F Bluetooth', bluetooth: true });
+    expect(installOffer(id)).toMatch(/only over Bluetooth.*need it on USB.*notes and clock only/);
+    expect(installOffer(id)).not.toMatch(/on USB MIDI/);
+  });
+
+  it('tells Bluetooth MIDI port names (macOS: "<name> Bluetooth") from USB ones', () => {
+    for (const n of ['Matryoshka 9F3F Bluetooth', 'Matryoshka 9F3F BLE', 'Matryoshka (Bluetooth)', 'BLE-MIDI Matryoshka']) expect(isBluetoothPort(n), n).toBe(true);
+    for (const n of ['Matryoshka', 'Matryoshka Studio', 'Matryoshka Bleep', 'USB Composite Device', 'FM-1', '']) expect(isBluetoothPort(n), n).toBe(false);
   });
 
   it('says nothing more without an FM-1 port, or for Matryoshka itself', async () => {

@@ -257,6 +257,12 @@ describe('linkCandidates', () => {
   it('pairs an FM-1-named input and output whose names differ (as Windows may name them)', () => {
     expect(pairNames(linkCandidates(asIn([port('a', 'FM-1')]), asOut([port('A', 'MIDIOUT2 (FM-1)')])))).toEqual([['FM-1', true]]);
   });
+  it('never takes the FM-1\'s Bluetooth port, the USB one wins (1.38, D-1379: no SysEx over Bluetooth)', () => {
+    const ins = [port('a', 'Matryoshka 9F3F Bluetooth'), port('b', 'Matryoshka')];
+    const outs = [port('A', 'Matryoshka 9F3F Bluetooth'), port('B', 'Matryoshka')];
+    expect(pairNames(linkCandidates(asIn(ins), asOut(outs)))).toEqual([['Matryoshka', true]]);
+    expect(linkCandidates(asIn(ins.slice(0, 1)), asOut(outs.slice(0, 1)))).toEqual([]);
+  });
   it('gives nothing without ports', () => {
     expect(linkCandidates([], [])).toEqual([]);
   });
@@ -564,6 +570,11 @@ describe('DeviceLink.connect', () => {
 describe('notFound / sysexRefused', () => {
   it('names the connected ports', () => {
     expect(notFound(asIn([port('a', 'X', { state: 'disconnected' }), port('b', 'Y')]), asOut([port('B', 'Y')]), false)).toMatch(/\(MIDI ports: Y\)/);
+  });
+  it('says the FM-1 needs USB when its only port is Bluetooth', () => {
+    const ble = [port('a', 'Matryoshka 9F3F Bluetooth')];
+    expect(notFound(asIn(ble), asOut(ble), false)).toMatch(/^The FM-1 is connected only over Bluetooth \(Matryoshka 9F3F Bluetooth\).*need it on USB.*notes and clock only/);
+    expect(notFound(asIn([...ble, port('b', 'Matryoshka')]), asOut(ble), true)).toMatch(/^No FM-1 answered/);
   });
   it('passes on another error', () => {
     expect(sysexRefused(new Error('boom'))).toContain('boom');

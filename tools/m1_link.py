@@ -217,9 +217,14 @@ class Link:
         if n > 1:
             sys.exit(f"{n} FM-1s are connected and their ports share one name: pass --location HEX (tools/fm1_usb.py list) "
                      "or --rig, or unplug the others")
-        pick = lambda names: next((n for n in names if "Felucca" in n or "Matryoshka" in n or "Modular" in n or "FM-1" in n), None)
+        # never a Bluetooth port ("Matryoshka 9F3F Bluetooth", 1.38): it carries no SysEx (D-1379); fm1_install.py BLUETOOTH_RE
+        ble = re.compile(r"(^|[\s_()-])(bluetooth|ble)($|[\s_()-])", re.I)
+        fm1 = lambda n: "Felucca" in n or "Matryoshka" in n or "Modular" in n or "FM-1" in n
+        pick = lambda names: next((n for n in names if fm1(n) and not ble.search(n)), None)
         o, i = pick(mido.get_output_names()), pick(mido.get_input_names())
         if not o or not i:
+            if any(fm1(n) for n in mido.get_input_names()):
+                sys.exit("FM-1 not found on USB: it is connected only over Bluetooth, which carries notes and clock only")
             sys.exit("FM-1 not found")
         self.out, self.inp = mido.open_output(o), mido.open_input(i)
         atexit.register(self.inp.close)

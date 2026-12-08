@@ -278,6 +278,30 @@ class BootCode(unittest.TestCase):
         self.assertEqual(open(out, "rb").read(), head)
 
 
+class BluetoothPorts(unittest.TestCase):
+    """1.38: the FM-1's Bluetooth MIDI port carries no SysEx (D-1379), so it is never a candidate; USB comes first"""
+
+    def updater(self, names, port=None):
+        class Backend:
+            def input_names(self):
+                return names
+        return fi.Updater(Backend(), port)
+
+    def test_the_bluetooth_port_is_skipped(self):
+        self.assertEqual(self.updater(["Matryoshka 9F3F Bluetooth", "Matryoshka"]).candidates(True), ["Matryoshka"])
+        self.assertEqual(self.updater(["Matryoshka 9F3F Bluetooth"], "matryoshka").candidates(False), [])
+
+    def test_names(self):
+        for n in ["Matryoshka 9F3F Bluetooth", "Matryoshka 9F3F BLE", "Matryoshka (Bluetooth)", "BLE-MIDI Matryoshka"]:
+            self.assertTrue(fi.BLUETOOTH_RE.search(n), n)
+        for n in ["Matryoshka", "Matryoshka Studio", "Matryoshka Bleep", "USB Composite Device", "FM-1"]:
+            self.assertFalse(fi.BLUETOOTH_RE.search(n), n)
+
+    def test_only_bluetooth_says_so(self):
+        self.assertIn("only over Bluetooth", str(fi.not_found(self.updater(["Matryoshka 9F3F Bluetooth"]))))
+        self.assertNotIn("only over Bluetooth", str(fi.not_found(self.updater(["Matryoshka", "Matryoshka 9F3F Bluetooth"]))))
+
+
 class Identities(unittest.TestCase):
     """#216: Matryoshka's identity has seven digits from 1.8 (FM-1_7MMmmpp), three before (FM-1_7XY); both are read"""
     def test_both_forms(self):
