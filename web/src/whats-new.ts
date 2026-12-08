@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.39': [
+    'The Quantizer has the rest of the common scales and four scales of your own per patch, in cents at any period: open Edit scale… on its card, or import a Scala .scl file.',
+    'Send mode for an instrument\'s FX drawer: right-click the drawer\'s tab and give each voice its own send, such as a snare alone into the Gated reverb.',
+    'GLO > PANEL 2/2 > ROW PREVIEW: turn it OFF to pick drum rows on the SEQ page without hearing them. The master EQ and the other settings now carry across firmware updates.',
+    'Install the factory sounds again when the editor offers them: they carry the GUIDE\'s words for ROW PREVIEW.',
+  ],
   '1.38': [
     'Bluetooth MIDI: turn on GLO > SYSTEM 3/3 > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
     'New factory sounds, version 32: install them when the editor offers. Until then the FM-1 plays its three built-in patches alone and says FACTORY SOUNDS MISSING.',
