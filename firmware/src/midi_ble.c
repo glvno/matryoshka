@@ -11,7 +11,9 @@
  *         they play as USB's (one producer, one consumer each).
  *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT, TRANSPORT OUT) also waits in
  *         ble_out_q while a central has the MIDI notifications on; the stack packs it into the next connection event with
- *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and Bluetooth, and no SysEx goes over it (D-1379).
+ *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and Bluetooth. Of SysEx only an incoming MIDI Tuning
+ *         Standard scale/octave tuning is taken (tuning.h tun_ble_in, then ble_poll hands it to mts_frame, #1795); none goes
+ *         out (D-1379).
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
  *         up (USB started) and not in safe mode. GLO > SYSTEM 3/3 BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
@@ -113,6 +115,10 @@ BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
 {
     uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu, now = fm1_ms;
     (void)last_ts;
+    if (ble_on && cin >= 4u && cin <= 7u) {     /* SysEx: only a scale/octave tuning is taken (tuning.h, #1795) */
+        tun_ble_in(pkt);
+        return;
+    }
     if (!ble_on || !((cin >= 8u && cin <= 0xEu) || (cin == 0xFu && (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu))) ||
                      (cin == 3u && st == 0xF2u))) {
         ble_ct.in_dropped++;
@@ -333,6 +339,10 @@ static void ble_poll(void)
 {
     static const char *shown;
     const char *t = ble_row_text();
+    if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795) */
+        (void)mts_frame(ble_sx, ble_sx_n);
+        ble_sx_n = 0;
+    }
     if (t != shown) {                   /* (GLO > SYSTEM 3/3 on screen: its row shows the new state) */
         shown = t;
         if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 == 2u)

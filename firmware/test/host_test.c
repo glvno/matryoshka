@@ -186,6 +186,11 @@ int main(int argc, char **argv)
                 fscanf(ev, "%u", &note);
             else if (!strcmp(kind, "pmem"))
                 fscanf(ev, "%u", &note);
+            else if (!strcmp(kind, "tune")) {
+                int k, q;
+                for (k = 0; k < 13; k++)
+                    fscanf(ev, "%d", &q);
+            }
             else if (!strcmp(kind, "ppar")) {
                 int v;
                 fscanf(ev, "%u %u %d", &note, &vel, &v);
@@ -261,6 +266,19 @@ int main(int argc, char **argv)
             fscanf(ev, "%u", &note);
 #ifdef ENG_VEL_LEVEL
             eng_vel_level((int32_t)(note * 65536u / 100u));
+#endif
+        } else if (!strcmp(kind, "tune")) {      /* (#1795) the global tuning: now, then 12 offsets (octaves Q16, C..B) */
+            int now, k, q;
+            int16_t t[12];
+            fscanf(ev, "%d", &now);
+            for (k = 0; k < 12; k++) {
+                fscanf(ev, "%d", &q);
+                t[k] = (int16_t)q;
+            }
+#ifdef ENG_TUNING /* engine_exact.sh also builds this harness with older engine headers */
+            eng_tuning(t, now);
+#else
+            (void)t, (void)now;
 #endif
         } else if (!strcmp(kind, "ext") || !strcmp(kind, "int")) {
             eng_clock_external(!strcmp(kind, "ext"));

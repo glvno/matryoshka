@@ -43,10 +43,11 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet; } cfg;   /* (ui.c's) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg;   /* (ui.c's) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
+#include "tuning_stubs.h"
 #include "../src/settings_ext.h"
 
 /* an older release's settings: the record's length, the extension bytes it writes and reads (0: none), whether the
@@ -66,9 +67,10 @@ static const older_t OLDER[] = {
     {"1.33.0 .. 1.36.2", 16u, X(4), 1, 50u, 1},
     {"1.36.3 .. 1.37.1", 16u, X(5), 1, 50u, 1},
     {"1.38.0", 16u, X(6), 1, 50u, 1},
+    {"1.39.0", 16u, X(7), 1, 50u, 1},
 };
 #define N_OLDER (sizeof OLDER / sizeof OLDER[0])
-_Static_assert(SET_EXT_N == X(7), "this firmware appends ROW PREVIEW (#1636) to 1.38's extension");
+_Static_assert(SET_EXT_N == X(7) + TUN_BYTES, "this firmware appends TUNING (#1795) to 1.39's extension");
 
 /* ---- settings values: the extension's bytes past its two-byte head (SET_EXT_N), and the record's bytes */
 static uint8_t DEF[SET_EXT_N];           /* as made */
@@ -88,6 +90,9 @@ static void values(int v)                /* v 0: as made; 1..3: every setting of
     cfg.limiter = v == 0 ? 2u : v == 1 ? 3u : v == 2 ? 0u : 4u;
     cfg.bluetooth = v != 0;
     cfg.row_quiet = v != 0;
+    cfg.tun_key = v ? TUN_MTS : 0u;      /* (#1795: a received tuning, its table's every packed byte off 0) */
+    cfg.tun_out = v != 0;
+    for (uint32_t k = 0; k < 12u; k++) eng_tun[k] = (int16_t)(v ? 4 * (0x111 * v + (int)k) : 0);
 }
 static void raw_now(uint8_t *raw)        /* this firmware's settings as the extension's bytes */
 {

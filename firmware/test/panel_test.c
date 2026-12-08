@@ -2220,8 +2220,47 @@ int main(void)
         check("ALGO back: SYSTEM 1/3", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/3"));
         enc(1, 1);
         enc(1, 1);
-        check("ALGO twice: SYSTEM 3/3, BLUETOOTH alone on it, OFF as made (D-1389)", menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 1u
-              && pages_now()->par[0] == MR_BLUETOOTH && !cfg.bluetooth && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF"));
+        check("ALGO twice: SYSTEM 3/3: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made",
+              menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 3u && pages_now()->par[0] == MR_BLUETOOTH
+              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
+              && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL"));
+        {
+            int16_t q[12];
+            uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
+            uint32_t k;
+            gt_due = 0;
+            host_wire_sends = 0;
+            for (k = 0; k < 3u; k++)                        /* (a turn is one step of a choice, however many clicks) */
+                enc(3, 1);
+            eng_tuning_get(q);
+            check("  K2 three clicks right: JI D, just intonation on D (F# a 5/4 above it), kept without SAVE; TUNING OUT OFF: nothing sent",
+                  cfg.tun_key == 3u && on_screen("JI D") && !q[2] && q[6] == JI_Q16[4] && q[9] == JI_Q16[7] && gt_due && !host_wire_sends);
+            enc(4, 1);
+            loop();
+            check("  K3 right: TUNING OUT ON sends it at once over USB (33 bytes, the 2-byte real-time form)", cfg.tun_out == 1u && on_screen("ON")
+                  && host_wire_sends == 1u && host_wire_n == 33u && host_wire[0] == 0xF0 && host_wire[4] == 0x09);
+            for (k = 0; k < 12u; k++)
+                enc(3, 1);
+            check("  K2 on to the right: stops at JI B, sent each step", cfg.tun_key == 12u && on_screen("JI B") && host_wire_sends == 10u);
+            for (k = 0; k < 12u; k++) {
+                f[7u + 2u * k] = 0x40;
+                f[8u + 2u * k] = (uint8_t)(k * 9u);
+            }
+            host_wire_sends = 0;
+            check("  a tuning received over MIDI (MTS scale/octave, 2-byte): TUNING MTS, not sent on", mts_frame(f, sizeof f) == 1 && (loop(), 1)
+                  && cfg.tun_key == TUN_MTS && on_screen("MTS") && !host_wire_sends);
+            enc(3, 1);
+            loop();
+            check("  K2 right: MTS stays", cfg.tun_key == TUN_MTS);
+            enc(3, -1);
+            loop();
+            check("  K2 left: JI B", cfg.tun_key == 12u && on_screen("JI B"));
+            for (k = 0; k < 12u; k++)
+                enc(3, -1);
+            enc(4, -1);
+            eng_tuning_get(q);
+            check("  back to EQUAL, TUNING OUT OFF", !cfg.tun_key && !cfg.tun_out && !q[6] && on_screen("EQUAL"));
+        }
         enc(1, 1);
         check("ALGO again: EQ, the master EQ (#1107): LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", menu_tab == MT_EQ && menu_page()
               && pages_now()->nrows == 4u && pages_now()->par[0] == MR_EQ_LOW && pages_now()->par[1] == MR_EQ_MID && pages_now()->par[2] == MR_EQ_HIGH

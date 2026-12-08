@@ -137,6 +137,8 @@ import { whatsNew } from './whats-new';
 import { demoPatch } from './demo';
 import { renamedKey } from './storage-key';
 import { ClockOut, isFm1Out, portLabels } from './clock-out';
+import { EQUAL, TUNING_KEYS, jiTable } from './tuning';
+import { TuningOut } from './tuning-out';
 import { currentTheme, onThemeChange, setTheme, themeChoice, toggleTheme } from './theme';
 import { INSTALL_VERSION, installLabel } from './version';
 import { runningVersion, updateOffer } from './fm1-version';
@@ -4959,13 +4961,12 @@ quantSel.onchange = () => {
   host.recQuantize(v);
 };
 
-// MIDI clock out: on, the ticked MIDI outputs get clock at Main's tempo and Start / Stop with Play, so several FM-1s play in
-// time with this page and each other. An output nobody ticked or unticked is ticked when it looks like an FM-1. The switch
-// and the ticks are remembered by this browser; switched on, the clock starts again with the page.
+// MIDI clock out: on, the outputs ticked for clock get clock at Main's tempo and Start / Stop with Play, so several FM-1s
+// play in time with this page and each other. An output nobody ticked or unticked is ticked when it looks like an FM-1. The
+// switch and the ticks are remembered by this browser; switched on, the clock starts again with the page.
 const CLOCK_OUT = 'matryoshka.clock-out';
 const clockBtn = $('clock-out-btn');
 const clockList = $('clock-out-ports');
-let clockAccess: MIDIAccess | null = null;
 let clockTimer: Worker | number | null = null;
 const clockPrefs = ((): { on: boolean; picks: Record<string, boolean> } => {
   try {
@@ -4984,32 +4985,138 @@ const saveClockPrefs = (): void => {
   }
 };
 const clockPicked = (p: MIDIOutput): boolean => clockPrefs.picks[p.id] ?? isFm1Out(p.name);
-function showClockPorts(): void {
-  const outs = clockAccess ? [...clockAccess.outputs.values()].filter((p) => p.state !== 'disconnected') : [];
+
+// The global tuning (#1795): FM-1 & MIDI > Tuning, Equal or 5-limit just intonation in a key. A click retunes this
+// browser's engines and sends the tuning to every output ticked for tuning (tuning-out.ts); an output that appears later
+// gets it once. This browser remembers the choice (-1 Equal, 0..11 the key; absent: Equal, never chosen, so nothing is sent
+// to a late joiner) and its own tuning ticks beside the clock's (an output nobody ticked: an FM-1 is ticked). It never
+// moves a Quantizer's root.
+const TUNING = 'matryoshka.tuning';
+const TUNING_OUT = 'matryoshka.tuning-out';
+const tuningRow = $('tuning-keys');
+const tuningOut = new TuningOut();
+let tuningKey = ((): number | null => {
+  try {
+    const v = localStorage.getItem(TUNING);
+    const k = v === null ? NaN : Number(v);
+    return Number.isInteger(k) && k >= -1 && k <= 11 ? k : null;
+  } catch {
+    return null;   // (storage blocked: Equal)
+  }
+})();
+const tuningTable = (): readonly number[] => (tuningKey === null || tuningKey < 0 ? EQUAL : jiTable(tuningKey));
+const tuningPicks = ((): Record<string, boolean> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(TUNING_OUT) ?? 'null');
+    if (v && typeof v === 'object') return v;
+  } catch {
+    /* storage blocked or unreadable: the FM-1s */
+  }
+  return {};
+})();
+const tuningPicked = (p: MIDIOutput): boolean => tuningPicks[p.id] ?? isFm1Out(p.name);
+const tuningBtns = ['Equal', ...TUNING_KEYS].map((name, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = name;
+  b.title = i ? `Just intonation in ${name}` : 'Equal temperament';
+  b.onclick = () => void chooseTuning(i - 1);
+  return b;
+});
+tuningRow.append(...tuningBtns);
+const showTuning = (): void => tuningBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i - 1 === (tuningKey ?? -1))));
+showTuning();
+host.tuning(tuningTable());   // (the remembered one plays at once; the outputs get it below once MIDI access is given)
+if (tuningKey !== null) tuningOut.set(tuningTable());
+async function chooseTuning(key: number): Promise<void> {
+  tuningKey = key;
+  try {
+    localStorage.setItem(TUNING, String(key));
+  } catch {
+    /* storage blocked: the choice lasts until the page is reloaded */
+  }
+  showTuning();
+  host.tuning(tuningTable());
+  tuningOut.set(tuningTable());   // (a port that turns up while access is asked for gets it as a late joiner)
+  if (await midiOut()) tuningOut.send(tuningTable());
+}
+
+// One MIDI access for the outputs list, with SysEx (the tuning is SysEx; Chrome and Edge give it on https or localhost),
+// asked for when the clock goes on or a tuning is chosen. Each output has a clock and a tuning tick.
+let outAccess: MIDIAccess | null = null;
+let outAsking: Promise<MIDIAccess | null> | null = null;
+function midiOut(): Promise<MIDIAccess | null> {
+  if (outAccess) return Promise.resolve(outAccess);
+  if (!navigator.requestMIDIAccess) {
+    devStatus('Web MIDI is not available in this browser (use Chrome or Edge)');
+    return Promise.resolve(null);
+  }
+  return (outAsking ??= navigator.requestMIDIAccess({ sysex: true }).then(
+    (a) => {
+      outAccess = a;
+      a.addEventListener('statechange', () => showOutPorts(true));
+      showOutPorts();
+      return a;
+    },
+    (e) => {
+      outAsking = null;
+      devStatus(`MIDI access denied: ${e}`);
+      return null;
+    },
+  ));
+}
+/** the list and the ports each sender uses; `changed` (an output plugged in or out, a box ticked): an output newly ticked
+ *  for tuning gets the current tuning (without it, the first list after access: those outputs were there already) */
+function showOutPorts(changed = false): void {
+  const outs = outAccess ? [...outAccess.outputs.values()].filter((p) => p.state !== 'disconnected') : [];
   const picked = outs.filter(clockPicked);
   const labels = portLabels(outs);
   clockOut.setPorts(picked);
+  if (changed) tuningOut.portsChanged(outs.filter(tuningPicked));
+  else tuningOut.setPorts(outs.filter(tuningPicked));
   clockBtn.setAttribute('aria-pressed', String(clockOut.running));
   clockBtn.textContent = clockOut.running ? `Send MIDI clock: on, to ${picked.length} output${picked.length === 1 ? '' : 's'}` : 'Send MIDI clock: off';
   clockList.replaceChildren();
-  if (clockAccess && !outs.length) {
+  if (outAccess && !outs.length) {
     const none = document.createElement('span');
     none.className = 'muted';
     none.textContent = 'No MIDI outputs: plug in an FM-1.';
     clockList.append(none);
   }
-  for (const p of outs) {
+  const tick = (p: MIDIOutput, what: string, on: boolean, set: (on: boolean) => void): HTMLLabelElement => {
     const label = document.createElement('label');
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.checked = clockPicked(p);
+    box.checked = on;
+    box.setAttribute('aria-label', `${labels.get(p.id) ?? ''}: ${what}`);
     box.onchange = () => {
-      clockPrefs.picks[p.id] = box.checked;
-      saveClockPrefs();
-      showClockPorts();
+      set(box.checked);
+      showOutPorts(true);
     };
-    label.append(box, labels.get(p.id) ?? '');
-    clockList.append(label);
+    label.append(box, what);
+    return label;
+  };
+  for (const p of outs) {
+    const row = document.createElement('div');
+    row.className = 'clock-port';
+    const name = document.createElement('span');
+    name.textContent = labels.get(p.id) ?? '';
+    row.append(
+      name,
+      tick(p, 'clock', clockPicked(p), (on) => {
+        clockPrefs.picks[p.id] = on;
+        saveClockPrefs();
+      }),
+      tick(p, 'tuning', tuningPicked(p), (on) => {
+        tuningPicks[p.id] = on;
+        try {
+          localStorage.setItem(TUNING_OUT, JSON.stringify(tuningPicks));
+        } catch {
+          /* storage blocked: the choice lasts until the page is reloaded */
+        }
+      }),
+    );
+    clockList.append(row);
   }
 }
 /** the clock's timer: a worker's (it keeps its pace in a background tab), else the page's */
@@ -5029,29 +5136,19 @@ function clockTimerOn(on: boolean): void {
   }
 }
 async function setClockOut(on: boolean): Promise<void> {
-  if (on && !clockAccess) {
-    if (!navigator.requestMIDIAccess) {
-      devStatus('Web MIDI is not available in this browser (use Chrome or Edge)');
-      return;
-    }
-    try {
-      clockAccess = await navigator.requestMIDIAccess();
-      clockAccess.addEventListener('statechange', showClockPorts);
-    } catch (e) {
-      devStatus(`MIDI access denied: ${e}`);
-      return;
-    }
-  }
+  if (on && !(await midiOut())) return;
   clockPrefs.on = on;
   saveClockPrefs();
-  showClockPorts(); // (the ports first: switched on, the first clocks go out at once)
+  showOutPorts(); // (the ports first: switched on, the first clocks go out at once)
   clockOut.enable(on);
   clockTimerOn(on);
-  showClockPorts();
+  showOutPorts();
 }
 clockBtn.onclick = () => void setClockOut(!clockOut.running);
-showClockPorts();
+showOutPorts();
 if (clockPrefs.on && 'requestMIDIAccess' in navigator) void setClockOut(true);
+// a key remembered from an earlier visit goes to the outputs again (Equal only to late joiners: FM-1s start in their own)
+if (tuningKey !== null && tuningKey >= 0 && 'requestMIDIAccess' in navigator) void midiOut().then((a) => a && tuningOut.send(tuningTable()));
 
 // The compact workspace drawer leaves the whole patch usable on small screens.
 const sidebar = $('workspace-sidebar');

@@ -157,6 +157,7 @@ static int m1_test_turn(uint32_t enc, int32_t clicks)
     turned[enc] += clicks;
     return 0;
 }
+static int mts_frame(const uint8_t *p, uint32_t n) { (void)p, (void)n; return 0; }   /* (tuning.h: no tuning frames here) */
 #include "../src/fm1live.c"
 
 /* ---- time: lcd.c's lcd_service runs during every transfer, and fm1live.c's wait calls it: a millisecond each ---- */

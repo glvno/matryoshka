@@ -331,11 +331,12 @@ static void rdr_poll(void)
     }
 }
 
-/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's (host_frame.h, before the editor's). Not inlined:
+/* a received frame (the bytes between F0 and F7): 1 if it was FM-1 Live's or a MIDI Tuning Standard scale/octave tuning
+ * (tuning.h mts_frame, #1795) (host_frame.h, before the editor's). Not inlined:
  * host_poll is fast text (tools/build.py FAST_TEXT, in NOINIT), which has no room for FM-1 Live's protocols */
 static __attribute__((noinline)) int live_frame(const uint8_t *p, uint32_t n)
 {
-    if (po_frame(p, n, fm1_ms) || ann_frame(p, n, fm1_ms))
+    if (po_frame(p, n, fm1_ms) || ann_frame(p, n, fm1_ms) || mts_frame(p, n))
         return 1;
     if (n < 3u || p[0] != 0x7Du || p[1] != 'F')
         return 0;

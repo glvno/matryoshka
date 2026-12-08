@@ -24,6 +24,7 @@ import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
+import { tuneQ16 } from './tuning';
 
 export const BLOCK = 128;
 /** the side messages one render takes (engine.c SIDE_EV): more before a render are dropped */
@@ -299,6 +300,29 @@ export class Engine {
   }
   private egReset(): void {
     this.eg = { env: 0, g: 1, pin: 0, muted: false, nonfinite: false };
+  }
+  /** the global tuning (#1795, tuning.ts; engine.c eng_tuning / tun_take, the same rule): a new table waits for the next
+   *  render's start (tunDue 1: notes that start from then on; 2: the sounding parts too, each moved by its pitch class's
+   *  change) */
+  private tunNew: number[] | null = null;
+  private tunDue = 0;
+  setTuning(q16: readonly number[], now: boolean): void {
+    this.tunNew = Array.from({ length: 12 }, (_, pc) => Math.max(-32768, Math.min(32767, Math.round(q16[pc] ?? 0))));
+    this.tunDue = now ? 2 : 1;
+  }
+  /** the table set last (taken or still waiting), octaves Q16 per pitch class */
+  get tuning(): number[] {
+    return this.tunNew ? [...this.tunNew] : [...tuneQ16];
+  }
+  private tunTake(): void {
+    const t = this.tunNew;
+    if (!t) return;
+    if (this.tunDue === 2)
+      for (const g of [this.kb, ...this.groups])
+        for (const x of g.parts) if (x.note >= 0) x.pitch += (t[x.note % 12] - tuneQ16[x.note % 12]) / 65536;
+    tuneQ16.set(t);
+    this.tunNew = null;
+    this.tunDue = 0;
   }
   /** one block of the clamped output, n <= 128 frames from `off` (r may be l: mono) */
   private earGuard(l: Float32Array, r: Float32Array, off: number, n: number): void {
@@ -1726,9 +1750,10 @@ export class Engine {
     // a taken-over part restarts its envelopes unless legato is on
     if (x.on && g.cfg.legato !== 2) x.retrig = true;
     x.legato = over ? 1 : 0;
-    x.jump = (note - 60) / 12 - x.pitch;
+    const p = (note - 60) / 12 + tuneQ16[note % 12] / 65536; // (the global tuning's offset for its pitch class, #1795)
+    x.jump = p - x.pitch;
     x.note = note;
-    x.pitch = (note - 60) / 12;
+    x.pitch = p;
     x.velocity = velocity;
     x.ch = ch;
     x.gate = 1;
@@ -2007,7 +2032,7 @@ export class Engine {
 
   private monoPart(x: VoiceState, top: { note: number; vel: number; ch: number } | undefined, legato: number): void {
     if (top) {
-      const p = (top.note - 60) / 12;
+      const p = (top.note - 60) / 12 + tuneQ16[top.note % 12] / 65536;
       if (!x.on || top.note !== x.note) {
         x.jump = p - x.pitch;
         x.legato = x.on ? 1 : 0;
@@ -2271,6 +2296,7 @@ export class Engine {
 
   render(left: Float32Array, right: Float32Array): void {
     const total = left.length;
+    this.tunTake();
     left.fill(0);
     right.fill(0);
     if (this.clickBuf.length < total) this.clickBuf = new Float32Array(total);

@@ -459,6 +459,7 @@ const FILTER_MIDI = (only) => {
           (window.__noteAt = window.__noteAt ?? []).push(e.timeStamp || performance.now());
         }
         else if (e.data[0] === 0xf8) (window.__clockLog = window.__clockLog ?? []).push(e.timeStamp || performance.now());   // #473: the FM-1's clock
+        else if (e.data[0] === 0xf0 && e.data[1] === 0x7f && e.data[3] === 8) (window.__mtsLog = window.__mtsLog ?? []).push(Array.from(e.data));   // #1795: its TUNING OUT
       });
     }
     // what the editor sends: the protocol's command bytes (F0 7D 4D 31 CMD ..), for the reports
@@ -1699,6 +1700,47 @@ async function main() {
       await check('mpe: K4 right: AUTO again, no zone', await emu.waitText('AUTO', 3000) && !(await emu.text('2-')));
       await emu.tap(B.glo);
       await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
+    },
+    async tuning() {   // #1795: GLO > SYSTEM 3/3 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
+                       // the MIDI Tuning Standard's 2-byte real-time scale/octave message once TUNING OUT is on; the editor's
+                       // FM-1 & MIDI > Tuning sends JI E to the ticked outputs (the emulator's port): the FM-1 shows MTS and
+                       // sends nothing on; Equal: EQUAL again
+      const mts = () => page.evaluate(() => (window.__mtsLog ?? []).splice(0));
+      const want = (root) => page.evaluate(async (r) => {
+        const { jiTable, mtsMessage } = await import('/src/tuning.ts');
+        return mtsMessage(jiTable(r));
+      }, root);
+      const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+      await check('tuning: Init opens, synced', await openSynced('Init'));
+      const tab = await menuTo('TUNING OUT');
+      await check('tuning: GLO > SYSTEM 3/3 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
+        && (await rowValue('TUNING OUT')) !== 'ON');
+      await mts();
+      for (let i = 0; i < 3; i++) {
+        await emu.turn(ENC.k2, 1);
+        await emu.elapse(150);
+      }
+      const ji = await emu.waitText('JI D', 3000);
+      await emu.elapse(400);
+      const quiet = await mts();
+      await check('tuning: K2 three clicks right: JI D; TUNING OUT OFF: nothing sent', ji && !quiet.length, `${quiet.length} tuning messages`);
+      await emu.turn(ENC.k3, 1);
+      await emu.elapse(600);
+      const sent = await mts(), d = await want(2);
+      await check('tuning: K3 right, TUNING OUT ON: JI D goes out at once, F0 7F 7F 08 09 .. as the editor builds it', sent.length === 1 && same(sent[0], d),
+        sent.map((m) => m.map((b) => b.toString(16)).join(' ')).join(', ') || 'nothing');
+      await page.evaluate(() => document.querySelectorAll('#tuning-keys button')[5].click());   // (Equal, C, C#, D, D#, E)
+      const got = await emu.waitText('MTS', 5000);
+      await emu.elapse(600);
+      const on = await mts();
+      await check('tuning: the editor\'s Tuning E reaches the FM-1 (TUNING MTS), and a received tuning is not sent on', got && !on.length,
+        `${got ? 'MTS shown' : 'no MTS'}; ${on.length} sent on`);
+      await page.evaluate(() => document.querySelectorAll('#tuning-keys button')[0].click());
+      await check('tuning: the editor\'s Equal: TUNING EQUAL', await emu.waitText('EQUAL', 5000));
+      await emu.turn(ENC.k3, -1);
+      await emu.elapse(300);
+      await page.evaluate(() => localStorage.removeItem('matryoshka.tuning'));
+      await check('tuning: GLO again: the device page', await menuClose());
     },
     async patterns() {   // #375: a pattern or song chosen on the FM-1 reaches the editor, the editor's reaches the FM-1;
                          // Silver Box ships without them: the editor opens it with the patterns it shipped with up to 1.24.1

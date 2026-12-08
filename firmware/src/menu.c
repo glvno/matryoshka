@@ -149,6 +149,14 @@ static void menu_value(uint32_t row, char *out)
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
     case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
+    case MR_TUNING:                              /* (#1795) EQUAL, JI C .. JI B, MTS (a tuning received) */
+        if (cfg.tun_key && cfg.tun_key < TUN_MTS) {
+            p = put(p, "JI ");
+            p = put(p, QUANT_CH1[cfg.tun_key - 1u]);
+        } else
+            p = put(p, cfg.tun_key ? "MTS" : "EQUAL");
+        break;
+    case MR_TUN_OUT: p = put(p, ONOFF[cfg.tun_out]); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
     case MR_OUT35: p = put(p, ONOFF[!out_off]); break;
@@ -434,6 +442,26 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
                                                          * page silently (seq_ui.c seq_key); kept 5 s later without SAVE */
         if ((uint32_t)!up != cfg.row_quiet) {
             cfg.row_quiet = (uint8_t)!up;
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_TUNING:                                     /* TUNING (#1795, tuning.h): EQUAL, JI C .. JI B; MTS (a tuning received)
+                                                         * sits past JI B, so a turn left leaves it; the sounding notes move, and
+                                                         * TUNING OUT sends it; kept 5 s later without SAVE */
+        if (cfg.tun_key != TUN_MTS || d < 0) {
+            int32_t v = (int32_t)cfg.tun_key + d;
+            v = v < 0 ? 0 : v > (int32_t)TUN_MTS - 1 ? (int32_t)TUN_MTS - 1 : v;
+            if ((uint32_t)v != cfg.tun_key) {
+                tun_key((uint32_t)v);
+                gt_changed(fm1_ms);
+            }
+        }
+        break;
+    case MR_TUN_OUT:                                    /* TUNING OUT (#1795): ON sends TUNING at once (not a tuning received) */
+        if ((uint32_t)up != cfg.tun_out) {
+            cfg.tun_out = (uint8_t)up;
+            if (up && cfg.tun_key != TUN_MTS)
+                tun_key(cfg.tun_key);
             gt_changed(fm1_ms);
         }
         break;
