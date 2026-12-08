@@ -2111,7 +2111,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .wt-row .wt-cell { height: 18px; }
 /* the Quantizer card's scale (#1710, scale-view.ts): under the rows, the scale's name and notes per period, then
    "Edit scale…"; nothing cut short at the card's width (a long name wraps) */
-.qs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 8px 2px; padding-top: 7px; border-top: 1px solid var(--line); }
+.qs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 8px 8px; padding-top: 7px; border-top: 1px solid var(--line); }
 .qs-sum { margin: 0; font: 500 12px/1.3 'Barlow', system-ui, sans-serif; color: var(--muted); overflow-wrap: anywhere; }
 .qs-sum strong { font-weight: 600; color: var(--ink); }
 .qs-sum span { white-space: nowrap; }
@@ -2151,6 +2151,9 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .qs-i { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .qs-c { padding-right: 7px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .qs-r { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.routing-controls .qs-pool { margin: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qs-pool strong { font-weight: 600; color: var(--ink); }
+.qs-pool.full strong { color: var(--danger); }
 .qs-panel input[type=text] { width: 100%; min-height: 26px; padding: 2px 6px; border-radius: 4px; font: 600 12px/1.2 'Barlow', system-ui, sans-serif; text-align: right; font-variant-numeric: tabular-nums; }
 .qs-panel input[data-f=name] { text-align: left; font-weight: 500; }
 .qs-panel button:not(.float-close), .qs-panel select { min-height: 28px; padding: 0 10px; border-radius: 5px; font: 600 12px/1 'Barlow', system-ui, sans-serif; white-space: nowrap; }

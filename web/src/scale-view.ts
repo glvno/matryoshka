@@ -13,7 +13,8 @@ import { choiceName, paramHint } from './labels';
 import type { ModuleInst } from './patch';
 import { closeButton, closeFloat, floatOpen, openFloat } from './popover';
 import {
-  BUILTIN_SCALES, builtinScale, fixScales, parsePitch, parseScala, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_NOTES_MAX, SCALE_PERIOD_MAX, type Scale,
+  BUILTIN_SCALES, builtinScale, fixScales, parsePitch, parseScala, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_PERIOD_MAX, SCALE_POOL, type Scale,
+  scaleNotesUsed, scaleRoom,
 } from './scales';
 
 export interface ScaleHost {
@@ -60,16 +61,16 @@ const limit13 = (n: number): boolean => {
 };
 
 /** the just ratio p/q a pitch in cents is at or near (both of at most 13-limit): one it is at (to the 0.01 cent the
- *  patch keeps: within 0.02 cent, p × q at most 3000, so 45/32 and 64/45 are found), else a simple one (p × q at most
- *  100: 3/2, 5/4, 7/4, 9/8 …) within `tol` cents; the one with the smallest q, with how many cents the pitch is above
- *  it. null when there is none */
+ *  patch keeps: within 0.02 cent, p × q at most 13000, so 45/32 and Partch's 81/80 and 160/81 are found), else a simple
+ *  one (p × q at most 100: 3/2, 5/4, 7/4, 9/8 …) within `tol` cents; the one with the smallest q, with how many cents
+ *  the pitch is above it. null when there is none */
 export function nearRatio(c: number, tol = 2): { p: number; q: number; off: number } | null {
   if (!Number.isFinite(c) || c < 0) return null;
   const r = 2 ** (c / 1200);
   let near: { p: number; q: number; off: number } | null = null;
-  for (let q = 1; q * q * r <= 3000; q++) {
+  for (let q = 1; q * q * r <= 13000; q++) {
     const p = Math.round(r * q);
-    if (p < 1 || p * q > 3000 || gcd(p, q) !== 1 || !limit13(p) || !limit13(q)) continue;
+    if (p < 1 || p * q > 13000 || gcd(p, q) !== 1 || !limit13(p) || !limit13(q)) continue;
     const off = c - 1200 * Math.log2(p / q);
     if (Math.abs(off) < 0.02) return { p, q, off };
     if (!near && Math.abs(off) <= tol && p * q <= 100) near = { p, q, off };
@@ -100,6 +101,9 @@ export function shortName(name: string): string {
 }
 
 const notesText = (n: number): string => `${n} note${n === 1 ? '' : 's'}`;
+/** why an edit is refused that needs `want` notes of a custom scale for which the pool has `room` free (scaleRoom) */
+export const poolFull = (want: number, room: number): string =>
+  `There is no room for ${want === 1 ? 'another note' : `${want} notes`}: the patch's custom scales share ${SCALE_POOL} notes, ${room ? `and only ${room} are free for this one` : 'and they are all used'}. Remove notes or clear a custom scale first.`;
 /** a built-in scale's name, as its choice reads in the scale row ("harmonic minor"), in sentence case */
 const builtinName = (k: number): string => {
   const n = choiceName('quant', 'scale', BUILTIN_SCALES[k].name);
@@ -158,8 +162,11 @@ export function scaleWheel(s: Scale, on: number, pick: ((i: number) => void) | n
     const ts = el('tspan', { x: 0, dy, class: cls }, mid);
     ts.textContent = text;
   }
-  // the labels: outside the ring, in the first lane round it where they clear the ones placed already
-  const many = s.notes.length > 12;
+  // the labels: outside the ring, in the first lane round it where they clear the ones placed already (only the ring's
+  // own lane when the scale has more than 48 notes); a label that clears none is left out, its note still a dot with its
+  // hover text and a row of the list. The dots shrink to the room between notes
+  const many = s.notes.length > 12, lanes = s.notes.length > 48 ? 0 : 4;
+  const dotR = Math.min(4.5, Math.max(1.5, ((Math.PI * R) / s.notes.length) * 0.75));
   const boxes: { x: number; y: number; w: number; h: number }[] = [];
   const hits = (b: { x: number; y: number; w: number; h: number }): boolean =>
     boxes.some((o) => b.x < o.x + o.w + 2 && o.x < b.x + b.w + 2 && b.y < o.y + o.h + 1 && o.y < b.y + b.h + 1);
@@ -173,25 +180,34 @@ export function scaleWheel(s: Scale, on: number, pick: ((i: number) => void) | n
       const px = r * cos, py = r * sin;
       return { x: cos > 0.3 ? px : cos < -0.3 ? px - w : px - w / 2, y: sin > 0.3 ? py : sin < -0.3 ? py - h : py - h / 2, w, h };
     };
-    let lane = 0, b = box(R + 11);
-    while (lane < 4 && hits(b)) b = box(R + 11 + ++lane * 20);
-    boxes.push(b);
-    minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x + b.w); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y + b.h);
+    // a label in lane L hangs on a leader line from the ring: neither may cross a label or a leader placed already
+    const lead = (l: number): { x: number; y: number; w: number; h: number }[] =>
+      Array.from({ length: l * 5 }, (_, k) => ({ x: (R + 8 + k * 4) * cos - 0.5, y: (R + 8 + k * 4) * sin - 0.5, w: 1, h: 1 }));
+    const clear = (l: number): boolean => !hits(box(R + 11 + l * 20)) && !lead(l).some(hits);
+    let lane = 0;
+    while (lane < lanes && !clear(lane)) lane++;
+    const labelled = clear(lane), b = box(R + 11 + lane * 20);
+    if (labelled) {
+      boxes.push(b, ...lead(lane));
+      minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x + b.w); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y + b.h);
+    }
     const g = el('g', { class: `qs-n${c === 0 ? ' root' : ''}${i === on ? ' on' : ''}`, 'data-i': i });
-    if (lane) {
+    if (labelled && lane) {
       const [x1, y1] = at(c, R + 6), [x2, y2] = at(c, R + 8 + lane * 20);
       el('line', { x1, y1, x2, y2, class: 'qs-lead' }, g);
     }
     const [dx, dy] = at(c, R);
-    el('circle', { cx: dx, cy: dy, r: 4.5, class: 'qs-dot' }, g);
-    const t = el('text', { class: 'qs-lab' }, g);
-    const tx = b.x + (cos > 0.3 ? 0 : cos < -0.3 ? b.w : b.w / 2);
-    t.setAttribute('text-anchor', cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle');
-    const c1 = el('tspan', { x: tx, y: b.y + 9, class: 'qs-lab-c' }, t);
-    c1.textContent = cents;
-    if (rt) {
-      const c2 = el('tspan', { x: tx, y: b.y + 19.5, class: 'qs-lab-r' }, t);
-      c2.textContent = rt;
+    el('circle', { cx: dx, cy: dy, r: dotR, class: 'qs-dot', ...(dotR < 3 ? { style: 'stroke-width: .5px' } : {}) }, g);
+    if (labelled) {
+      const t = el('text', { class: 'qs-lab' }, g);
+      const tx = b.x + (cos > 0.3 ? 0 : cos < -0.3 ? b.w : b.w / 2);
+      t.setAttribute('text-anchor', cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle');
+      const c1 = el('tspan', { x: tx, y: b.y + 9, class: 'qs-lab-c' }, t);
+      c1.textContent = cents;
+      if (rt) {
+        const c2 = el('tspan', { x: tx, y: b.y + 19.5, class: 'qs-lab-r' }, t);
+        c2.textContent = rt;
+      }
     }
     const title = el('title', {}, g);
     title.textContent = `Note ${i + 1}: ${centsText(c)} cents${ratioText(c) ? ` (${ratioText(c)})` : ''}`;
@@ -241,13 +257,14 @@ export class ScaleCard {
 
   constructor(private host: ScaleHost) {}
 
-  /** a Scala file read into module m's custom scale (or the patch's first free one, picked), or why it cannot be */
+  /** a Scala file read into module m's custom scale (or the patch's first free one, picked), or why it cannot be: all
+   *  four set, or more notes than the pool has free for it */
   importScala(m: ModuleInst, text: string, file: string): void {
-    const r = parseScala(text, file);
-    if (!r.ok) return this.host.say(`${file}: ${r.error}`);
     const shown = choiceOf(m.params.scale);
     const t = shown >= SCALE_BUILTIN ? shown - SCALE_BUILTIN : freeScale(this.host.scales());
     if (t < 0) return this.host.say('All four custom scales are set: pick one in the scale row, or clear one first');
+    const r = parseScala(text, file, scaleRoom(this.host.scales(), t));
+    if (!r.ok) return this.host.say(`${file}: ${r.error}`);
     this.host.setScales(withScale(this.host.scales(), t, r.scale), { id: m.id, scale: SCALE_BUILTIN + t });
     const folded = r.folded ? `; ${r.folded} pitch${r.folded > 1 ? 'es' : ''} outside the period moved into it or merged` : '';
     this.host.say(`Custom ${t + 1}: ${r.scale.name ?? file}, ${notesText(r.scale.notes.length)} per ${periodLabel(r.scale.period)}${folded}`);
@@ -420,18 +437,21 @@ export class ScaleCard {
     if (k < SCALE_BUILTIN) {
       const s = builtinScale(k);
       const t = freeScale(this.host.scales());
-      const copy = button(t < 0 ? 'Edit as custom' : `Edit as custom ${t + 1}`, t < 0 ? 'All four custom scales are set: clear one first' : hint('custom'), () => {
+      const fits = t >= 0 && s.notes.length <= scaleRoom(this.host.scales(), t);
+      const copy = button(t < 0 ? 'Edit as custom' : `Edit as custom ${t + 1}`, t < 0 ? 'All four custom scales are set: clear one first' : fits ? hint('custom') : poolFull(s.notes.length, scaleRoom(this.host.scales(), t)), () => {
         const free = freeScale(this.host.scales());
         if (free < 0) return this.host.say('All four custom scales are set: pick one in the scale row, or clear one first');
+        const room = scaleRoom(this.host.scales(), free);
+        if (s.notes.length > room) return this.host.say(poolFull(s.notes.length, room));
         this.host.setScales(withScale(this.host.scales(), free, s), { id: m.id, scale: SCALE_BUILTIN + free });
         this.host.say(`Custom ${free + 1}: ${builtinName(k)}'s notes, to edit`);
       }, 'qs-primary');
-      copy.disabled = t < 0;
+      copy.disabled = !fits;
       const rows = s.notes.map((c, i) => this.noteRow(i, tag('span', 'qs-c', centsText(c)), null, ratioText(c)));
       return [
         head(builtinName(k), 'built-in scale'),
         tag('div', 'qs-body', scaleWheel(s, pop.on, (i) => this.light(i)),
-          tag('div', 'qs-side', label('Notes', 'cents above the root'), tag('ol', rows.length > 8 ? 'qs-notes long' : 'qs-notes', ...rows))),
+          tag('div', 'qs-side', label('Notes', 'cents above the root'), tag('ol', rows.length > 8 ? 'qs-notes long' : 'qs-notes', ...rows), this.pool(-1))),
         tag('div', 'qs-foot',
           tag('p', 'qs-note', 'A built-in scale stays as it is. To change it, edit a copy: it becomes one of the patch\'s four custom scales.'),
           tag('div', 'qs-actions', copy, importButton, file)),
@@ -449,6 +469,11 @@ export class ScaleCard {
     fill.addEventListener('change', () => {
       if (fill.value === '') return;
       const from = builtinScale(Number(fill.value));
+      const room = scaleRoom(this.host.scales(), t);
+      if (from.notes.length > room) {
+        fill.value = '';
+        return this.host.say(poolFull(from.notes.length, room));
+      }
       const name = cur()?.name;
       pop.on = -1;
       put(name ? { ...from, name } : from);
@@ -460,9 +485,11 @@ export class ScaleCard {
         head(title, scope),
         tag('div', 'qs-empty',
           tag('p', '', `${title} has no notes yet, so a Quantizer set to it plays every semitone.`),
-          tag('p', '', 'Fill it from a built-in scale, import a Scala file, or start from the root and add notes.')),
+          tag('p', '', 'Fill it from a built-in scale, import a Scala file, or start from the root and add notes.'),
+          this.pool(t)),
         tag('div', 'qs-foot', tag('div', 'qs-actions', fill, importButton,
           button('Start from the root', 'One note, the root, repeating every octave: add notes from there', () => {
+            if (scaleRoom(this.host.scales(), t) < 1) return this.host.say(poolFull(1, 0));
             pop.focus = 'n0';
             put({ period: 1200, notes: [0] });
           }), file)),
@@ -519,9 +546,11 @@ export class ScaleCard {
       del.disabled = scale.notes.length < 2;
       return this.noteRow(i, field, del, ratioText(c));
     });
-    const add = button('+ Add note', hint('add'), () => {
+    const full = scaleNotesUsed(this.host.scales()) >= SCALE_POOL;
+    const add = button('+ Add note', full ? poolFull(1, 0) : hint('add'), () => {
       const s = cur();
-      if (!s || s.notes.length >= SCALE_NOTES_MAX) return;
+      if (!s) return;
+      if (scaleNotesUsed(this.host.scales()) >= SCALE_POOL) return this.host.say(poolFull(1, 0));
       const after = pop.on >= 0 && pop.on < s.notes.length ? pop.on : s.notes.length - 1;
       const c = noteAfter(s, after);
       if (s.notes.includes(c)) return this.host.say('There is no room for a note there: retune one first');
@@ -530,8 +559,7 @@ export class ScaleCard {
       pop.on = at;
       put({ ...s, notes: [...s.notes, c] });
     }, 'qs-add');
-    add.disabled = scale.notes.length >= SCALE_NOTES_MAX;
-    if (add.disabled) add.title = `A custom scale holds at most ${SCALE_NOTES_MAX} notes`;
+    add.disabled = full;
     const period = pitchField(scale.period, 'period', 'Period, cents or a ratio', hint('period'), (v, f) => {
       const s = cur();
       if (!s) return;
@@ -572,13 +600,23 @@ export class ScaleCard {
         pop.el.querySelector<HTMLInputElement>(`[data-f="n${i}"]`)?.focus();
         this.light(i);
       }),
-      tag('div', 'qs-side', label('Notes', 'cents, or a ratio such as 5/4'), tag('ol', rows.length > 8 ? 'qs-notes long' : 'qs-notes', ...rows), add)),
+      tag('div', 'qs-side', label('Notes', 'cents, or a ratio such as 5/4'), tag('ol', rows.length > 8 ? 'qs-notes long' : 'qs-notes', ...rows), add, this.pool(t))),
       tag('div', 'qs-foot',
         tag('div', 'qs-fields',
           field('Period', tag('span', 'qs-unit', period, 'ct', ...(periodLabel(scale.period).endsWith(' ct') ? [] : [tag('span', 'qs-per', periodLabel(scale.period))]))),
           field('Name', name)),
         tag('div', 'qs-actions', fill, importButton, clear, file)),
     ];
+  }
+
+  /** the pool line: how many of the SCALE_POOL notes the patch's custom scales use, and how many of them the scales
+   *  other than custom scale t use (-1: a built-in scale is shown) */
+  private pool(t: number): HTMLElement {
+    const scales = this.host.scales(), used = scaleNotesUsed(scales), others = scaleNotesUsed(scales, t);
+    const rest = t < 0 ? (used ? ' by the custom scales' : '') : others && others !== used ? `, ${others} by the other custom scales` : '';
+    const p = tag('p', used >= SCALE_POOL ? 'qs-pool full' : 'qs-pool', tag('strong', '', String(used)), ` of ${SCALE_POOL} notes used${rest}`);
+    p.title = `The patch's four custom scales share ${SCALE_POOL} notes. One scale may use all of them.`;
+    return p;
   }
 
   /** a row of the note list: its number, its pitch (a field, or the cents of a built-in scale), its ratio, × */

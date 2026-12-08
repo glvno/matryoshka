@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The Quantizer's scales (#1710). The built-in ones (BUILTIN_SCALES) and a patch's own, its custom scales (Patch.scales):
-// up to four, each up to 32 notes in cents above the root and a period, the interval they repeat at (1200 cents an octave,
-// 1901.96 a tritave, any ratio). The Quantizer's scale choices after the built-in ones ("custom 1" .. "custom 4") read
-// Patch.scales[0..3]. Format 76 carries them after the custom wavetables (patchbin.ts tablesRecord, flag bit 2). Scala
-// .scl files are read here (parseScala): the editor imports them, the FM-1 never sees a file.
+// up to four, each its notes in cents above the root and a period, the interval they repeat at (1200 cents an octave,
+// 1901.96 a tritave, any ratio). Together they hold at most SCALE_POOL notes, shared: one scale may hold all of them.
+// The Quantizer's scale choices after the built-in ones ("custom 1" .. "custom 4") read Patch.scales[0..3]. Format 76
+// carries them after the custom wavetables (patchbin.ts tablesRecord, flag bit 2). Scala .scl files are read here
+// (parseScala): the editor imports them, the FM-1 never sees a file.
 import { readWavetables, type WaveTable } from './wt-custom';
 
 /** a custom scale: `notes` in cents above the root, ascending, each 0 <= note < period (empty: the scale is not set),
@@ -49,14 +50,19 @@ export const SCALES_1_36 = 11;
 export const SCALE_BUILTIN = BUILTIN_SCALES.length;
 /** the custom scales a patch can have: the scale choices custom 1 .. custom 4 */
 export const SCALE_CUSTOM_MAX = 4;
-/** the notes a custom scale holds in one period */
-export const SCALE_NOTES_MAX = 32;
+/** the notes the patch's custom scales hold together, one period each (engine.h ENG_SC_POOL): one scale may hold them all */
+export const SCALE_POOL = 128;
 /** a custom scale's period, cents: above 0, at most eight octaves */
 export const SCALE_PERIOD_MAX = 9600;
 /** cents are kept to this many steps per cent (the binary's unit: u24 hundredths) */
 const CENT_STEPS = 100;
 /** the custom choices of the scale row */
 export const SCALE_CUSTOM_NAMES = Array.from({ length: SCALE_CUSTOM_MAX }, (_, i) => `custom ${i + 1}`);
+/** the notes the patch's custom scales use: all of them, or all but scale `except` (0-based) */
+export const scaleNotesUsed = (scales: readonly Scale[] | undefined, except = -1): number =>
+  (scales ?? []).reduce((n, t, k) => n + (k === except ? 0 : t.notes.length), 0);
+/** the most notes custom scale t (0-based) can hold with the others kept: the pool less the notes they use */
+export const scaleRoom = (scales: readonly Scale[] | undefined, t: number): number => SCALE_POOL - scaleNotesUsed(scales, t);
 
 const cents = (c: number): number => Math.round(c * CENT_STEPS) / CENT_STEPS;
 /** a built-in scale as cents (its degrees, its octave) */
@@ -85,17 +91,19 @@ export function quantizeSemis(s: number, deg: readonly number[], period: number)
 
 /**
  * A patch's custom scales as stored (validatePatch): at most SCALE_CUSTOM_MAX; each period in (0, SCALE_PERIOD_MAX] cents
- * (1200 when missing), its notes rounded to 0.01 cent, inside the period, sorted, each once, at most SCALE_NOTES_MAX (the
- * lowest); trailing unset scales dropped; undefined when none is set
+ * (1200 when missing), its notes rounded to 0.01 cent, inside the period, sorted, each once; SCALE_POOL notes across
+ * them (a scale past the pool keeps its lowest notes that fit); trailing unset scales dropped; undefined when none is set
  */
 export function fixScales(raw: unknown): Scale[] | undefined {
   if (!Array.isArray(raw)) return undefined;
+  let left = SCALE_POOL;
   const out: Scale[] = raw.slice(0, SCALE_CUSTOM_MAX).map((t) => {
     const x = (t ?? {}) as Partial<Scale>;
     const pr = cents(Number(x.period));
     const period = Number.isFinite(pr) && pr > 0 ? Math.min(SCALE_PERIOD_MAX, pr) : 1200;
     const ns = (Array.isArray(x.notes) ? x.notes : []).map((c) => cents(Number(c))).filter((c) => Number.isFinite(c) && c >= 0 && c < period);
-    const notes = [...new Set(ns)].sort((a, b) => a - b).slice(0, SCALE_NOTES_MAX);
+    const notes = [...new Set(ns)].sort((a, b) => a - b).slice(0, left);
+    left -= notes.length;
     const name = typeof x.name === 'string' ? x.name.trim().slice(0, 64) : '';
     return name && notes.length ? { name, period, notes } : { period, notes };
   });
@@ -105,7 +113,8 @@ export function fixScales(raw: unknown): Scale[] | undefined {
 
 const u24 = (v: number): number[] => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff];
 /** the scales part of format 76's tables section (patchbin.ts tablesRecord): u8 S (0..SCALE_CUSTOM_MAX), per scale u8 n
- *  (0 a scale not set, 1..SCALE_NOTES_MAX), then with n a u24 LE period and n u24 LE notes, in hundredths of a cent */
+ *  (0 a scale not set; the n together at most SCALE_POOL), then with n a u24 LE period and n u24 LE notes, in hundredths
+ *  of a cent */
 export function scaleBytes(scales: readonly Scale[]): number[] {
   const out = [scales.length];
   for (const t of scales) {
@@ -115,17 +124,19 @@ export function scaleBytes(scales: readonly Scale[]): number[] {
   return out;
 }
 
-/** the scales part read back (bin-parse.ts): the scales, null when malformed (engine.c sc_end refuses the same) */
+/** the scales part read back (bin-parse.ts): the scales, null when malformed (engine.c eng_wtab_end refuses the same) */
 export function readScales(b: ArrayLike<number>, at: number): { scales: Scale[]; end: number } | null {
   if (at >= b.length) return null;
   const s = b[at++];
   if (s > SCALE_CUSTOM_MAX) return null;
   const rd = (i: number): number => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
   const scales: Scale[] = [];
+  let left = SCALE_POOL;
   for (let k = 0; k < s; k++) {
     if (at >= b.length) return null;
     const n = b[at++];
-    if (n > SCALE_NOTES_MAX || at + (n ? 3 * (n + 1) : 0) > b.length) return null;
+    if (n > left || at + (n ? 3 * (n + 1) : 0) > b.length) return null;
+    left -= n;
     if (!n) {
       scales.push({ period: 1200, notes: [] });
       continue;
@@ -186,10 +197,11 @@ export type ScalaResult = { ok: true; scale: Scale; folded: number } | { ok: fal
  * comments; the first other line is the description (the scale's name; `fallback`, the file's name, when empty), the
  * next the number of pitches, then one pitch per line (cents with a point, or a ratio; anything after the first word is
  * ignored). The root, 1/1, is not listed: it is note 0. The last pitch is the period. So a file of N pitches is a scale
- * of N notes per period, at most SCALE_NOTES_MAX. A pitch outside the period is moved into it by whole periods, and one
- * that lands on another note is dropped (`folded` counts both).
+ * of N notes per period. A pitch outside the period is moved into it by whole periods, and one that lands on another
+ * note is dropped (`folded` counts both). `room`: the notes the scale may have, the pool's free room for it (scaleRoom);
+ * a scale of more is refused, saying how many fit.
  */
-export function parseScala(text: string, fallback = ''): ScalaResult {
+export function parseScala(text: string, fallback = '', room = SCALE_POOL): ScalaResult {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).map((l, i) => ({ l, i: i + 1 })).filter((x) => !x.l.startsWith('!'));
   while (lines.length && !lines[lines.length - 1].l.trim()) lines.pop();
   if (!lines.length) return { ok: false, error: 'This file has no description line: it is not a Scala .scl file.' };
@@ -200,7 +212,6 @@ export function parseScala(text: string, fallback = ''): ScalaResult {
   if (!/^\d+$/.test(countWord)) return { ok: false, error: `Line ${countLine.i} should be the number of notes, but it says “${countLine.l.trim()}”.` };
   const n = Number(countWord);
   if (n === 0) return { ok: false, error: 'This scale lists no notes, so there is nothing to quantize to.' };
-  if (n > SCALE_NOTES_MAX) return { ok: false, error: `This scale has ${n} notes per period. A custom scale holds at most ${SCALE_NOTES_MAX}, so it cannot be imported.` };
   const rows = lines.slice(2).filter((x) => x.l.trim() !== '');
   if (rows.length < n) return { ok: false, error: `The file says it has ${n} notes but lists ${rows.length}.` };
   const pitches: number[] = [];
@@ -219,6 +230,15 @@ export function parseScala(text: string, fallback = ''): ScalaResult {
     return f >= period ? 0 : f;
   });
   const notes = [...new Set(inside)].sort((a, b) => a - b);
+  if (notes.length > room) {
+    const has = `This scale has ${notes.length} notes per period.`;
+    return {
+      ok: false,
+      error: room >= SCALE_POOL
+        ? `${has} A patch's custom scales hold ${SCALE_POOL} notes together, so it cannot be imported.`
+        : `${has} The patch's custom scales hold ${SCALE_POOL} notes together, and the others use ${SCALE_POOL - room}, so ${room ? `this one has room for ${room}` : 'none are left'}. Clear or shorten another custom scale first.`,
+    };
+  }
   const folded = raw.filter((c, i) => cents(c) !== inside[i]).length + (inside.length - notes.length);
   const scale: Scale = name ? { name: name.slice(0, 64), period, notes } : { period, notes };
   return { ok: true, scale, folded };

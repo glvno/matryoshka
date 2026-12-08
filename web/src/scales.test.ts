@@ -12,7 +12,7 @@ import { readFromFm1 } from './patch-reader';
 import { linksAt } from './bin-links';
 import {
   BUILTIN_SCALES, builtinScale, fixScales, parsePitch, parseScala, quantizeSemis, readScales, readTables, SCALE_BUILTIN, SCALE_CUSTOM_MAX,
-  SCALE_NOTES_MAX, SCALE_UNIT, scaleArenaBytes, scaleBytes, SCALES_1_36, scaleSemis,
+  SCALE_POOL, SCALE_UNIT, scaleArenaBytes, scaleBytes, scaleNotesUsed, scaleRoom, SCALES_1_36, scaleSemis,
 } from './scales';
 import { WT_BUILTIN } from './wt-custom';
 
@@ -75,13 +75,18 @@ describe('the Quantizer\'s scales (#1710)', () => {
     expect(play(unset.p, unset.c, 4.4)).toBe(4);
   });
 
-  it('validatePatch keeps four scales of 32 notes inside their period, rounded to 0.01 cent, sorted, no empty tail', () => {
+  it('validatePatch keeps four scales sharing 128 notes inside their period, rounded to 0.01 cent, sorted, no empty tail', () => {
     expect(fixScales(undefined)).toBeUndefined();
     expect(fixScales([{ period: 1200, notes: [] }])).toBeUndefined();
     expect(fixScales([{ period: 1200, notes: [700.004, 0, 0, 1200, -5, 'x', 386.3137] }])).toEqual([{ period: 1200, notes: [0, 386.31, 700] }]);
     expect(fixScales([{ period: 0, notes: [0] }, { period: 99999, notes: [0] }])).toEqual([{ period: 1200, notes: [0] }, { period: 9600, notes: [0] }]);
     expect(fixScales([{ period: 1200, notes: [] }, { name: ' BP ', period: 1901.955, notes: [0] }, { period: 1200, notes: [] }])).toEqual([{ period: 1200, notes: [] }, { name: 'BP', period: 1901.96, notes: [0] }]);
-    expect(fixScales(Array.from({ length: 6 }, () => ({ period: 1200, notes: Array.from({ length: 40 }, (_, i) => i * 30) })))!.map((s) => s.notes.length)).toEqual([32, 32, 32, 32]);
+    expect(fixScales(Array.from({ length: 6 }, () => ({ period: 1200, notes: Array.from({ length: 40 }, (_, i) => i * 30) })))!.map((s) => s.notes.length)).toEqual([40, 40, 40, 8]);
+    const one = fixScales([{ period: 1200, notes: Array.from({ length: 200 }, (_, i) => i * 6) }])!;
+    expect(one[0].notes).toHaveLength(SCALE_POOL);
+    expect(one[0].notes.at(-1)).toBe(127 * 6);
+    const four = fixScales([{ period: 1200, notes: [0, 100] }, { period: 1200, notes: [] }, { period: 1200, notes: [0, 1, 2] }])!;
+    expect([scaleNotesUsed(four), scaleNotesUsed(four, 2), scaleRoom(four, 2), scaleRoom(four, 1), scaleRoom(undefined, 0)]).toEqual([5, 2, 126, 123, 128]);
     const { p } = rig(0);
     p.scales = [{ period: 1200, notes: [0, 100] }];
     expect(validatePatch(JSON.parse(JSON.stringify(p)), DEFS).scales).toEqual([{ period: 1200, notes: [0, 100] }]);
@@ -94,7 +99,11 @@ describe('the Quantizer\'s scales (#1710)', () => {
     expect(readScales(b, 0)).toEqual({ scales, end: b.length });
     expect(readScales([1, 2, 0xb0, 0x04, 0, 5, 0, 0, 4, 0, 0], 0)).toBeNull();   // (notes not rising)
     expect(readScales([1, 1, 0xb0, 0x04, 0, 0xb0, 0x04, 0], 0)).toBeNull();      // (a note on the period)
-    expect(readScales([1, SCALE_NOTES_MAX + 1], 0)).toBeNull();
+    expect(readScales([1, SCALE_POOL + 1], 0)).toBeNull();
+    const big = scaleBytes([{ period: 1200, notes: Array.from({ length: SCALE_POOL }, (_, i) => i * 9) }]);
+    expect(readScales(big, 0)!.scales[0].notes).toHaveLength(SCALE_POOL);
+    const over = scaleBytes([{ period: 1200, notes: Array.from({ length: 100 }, (_, i) => i * 9) }, { period: 1200, notes: Array.from({ length: 29 }, (_, i) => i * 9) }]);
+    expect(readScales(over, 0)).toBeNull();   // (129 notes across two scales: past the pool)
     expect(scaleArenaBytes(scales)).toBe(4 * (4 + 4 + 3));
     expect(scaleArenaBytes(undefined)).toBe(0);
   });
@@ -157,12 +166,14 @@ describe('Scala .scl import (#1710)', () => {
     expect(r).toEqual({ ok: true, folded: 3, scale: { name: 'odd', period: 1200, notes: [0, 200, 1100] } });
   });
 
-  it('refuses a scale of more than 32 notes per period, saying so', () => {
-    const lines = Array.from({ length: 43 }, (_, i) => (((i + 1) * 1200) / 43).toFixed(3));
-    const r = parseScala(['Partch 43', '43', ...lines].join('\n'));
-    expect(r).toEqual({ ok: false, error: 'This scale has 43 notes per period. A custom scale holds at most 32, so it cannot be imported.' });
-    const ok = parseScala(['32-TET', '32', ...Array.from({ length: 32 }, (_, i) => (((i + 1) * 1200) / 32).toFixed(3))].join('\n'));
-    expect(ok.ok && ok.scale.notes.length).toBe(32);
+  it('refuses a scale with more notes than the pool has free for it, saying how many fit', () => {
+    const etFile = (n: number): string => [`${n}-TET`, String(n), ...Array.from({ length: n }, (_, i) => (((i + 1) * 1200) / n).toFixed(3))].join('\n');
+    const all = parseScala(etFile(SCALE_POOL));
+    expect(all.ok && all.scale.notes.length).toBe(SCALE_POOL);
+    expect(parseScala(etFile(SCALE_POOL + 1))).toEqual({ ok: false, error: 'This scale has 129 notes per period. A patch\'s custom scales hold 128 notes together, so it cannot be imported.' });
+    expect(parseScala(etFile(43), '', 28)).toEqual({ ok: false, error: 'This scale has 43 notes per period. The patch\'s custom scales hold 128 notes together, and the others use 100, so this one has room for 28. Clear or shorten another custom scale first.' });
+    expect(parseScala(etFile(43), '', 0)).toMatchObject({ ok: false, error: expect.stringContaining('and the others use 128, so none are left.') });
+    expect(parseScala(etFile(43), '', 43).ok).toBe(true);
   });
 
   it('says what is wrong with a broken file', () => {
