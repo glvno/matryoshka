@@ -40,6 +40,9 @@ ln -s "$PWD/web/node_modules" "$T/base/web/node_modules"
 gcc -O1 -w -o "$T/base_test" "$T/base/firmware/test/host_test.c" -lm
 gcc -O1 -w -o "$T/new_test" firmware/test/host_test.c -lm -lpthread
 gcc -O1 -w -o "$T/proto_test" firmware/test/proto_test.c -lm
+# (#1667) host_test reads the stored samples from samples.smp beside the patch: the copies with a MIDI mapping section in
+# $T/out need BASE's beside them too, or the Sampler kits play silent there
+[ ! -f "$T/base/build/golden/samples.smp" ] || cp "$T/base/build/golden/samples.smp" "$T/out/"
 KNOWN=tools/old_format_known.txt
 known() { grep -v '^#' "$KNOWN" | grep -qx "$BASE $1"; }
 fail=0 n=0 nk=0 nm=0 pairs=""
