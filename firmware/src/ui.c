@@ -244,12 +244,12 @@ static char *put_value(char *d, const def_t *def, uint32_t j, int32_t q16)
 
 static char *seq_note_name(char *p, uint32_t n);        /* (seq_ui.c: C4 is note 60) */
 
-/* name i of a choice list: stored, or written by code (defs.h CHOICE_CODED: a note name, CC n or NOTE and a note name, a
- * ratio in hundredths) */
-static char *choice_put(char *d, const char *const *names, uint32_t i)
+/* name i of choice list k (defs.h def_t pchoice): stored, or written by code (CH_NOTE .. CH_RATIO: a note name, CC n or
+ * NOTE and a note name, a ratio in hundredths) */
+static char *choice_put(char *d, uint32_t k, uint32_t i)
 {
     char num[8];
-    if (names == CHOICE_CODED[CH_RATIO]) {
+    if (k == CH_RATIO) {
         fmt_int(num, RATIO_X100[i] / 100u);
         d = put(d, num);
         *d++ = '.';
@@ -257,16 +257,16 @@ static char *choice_put(char *d, const char *const *names, uint32_t i)
         *d++ = (char)('0' + RATIO_X100[i] % 10u);
         return d;
     }
-    if (names == CHOICE_CODED[CH_SIDE]) {
+    if (k == CH_SIDE) {
         if (i < 128u) {
             fmt_int(num, (int32_t)i);
             return put(put(d, "CC "), num);
         }
         return seq_note_name(put(d, "NOTE "), i - 128u);
     }
-    if (names == CHOICE_CODED[CH_NOTE])
+    if (k == CH_NOTE)
         return seq_note_name(d, i);
-    return put(d, names[i]);
+    return put(d, def_nth(def_choices(k), i));
 }
 
 /* parameter j of a module type as the LCD shows it: a choice by name (SAW), else the number and its unit (1200 HZ) */
@@ -280,9 +280,9 @@ static char *put_param(char *d, const def_t *def, uint32_t j, int32_t q16)
         return d;
     }
     d = put_value(d, def, j, q16);
-    if (def->punit && def->punit[j][0]) {
+    if (def->punit && def->punit[j]) {
         *d++ = ' ';
-        d = put(d, def->punit[j]);
+        d = put(d, def_punit(def, j));
     }
     *d = 0;
     return d;

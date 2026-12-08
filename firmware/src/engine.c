@@ -1927,7 +1927,7 @@ static void gl_reset(void)
 /* parameter j of def d switches under the dip (a choice, or whole steps with no unit; modules.ts presetStepped) */
 static int gl_stepped(const def_t *d, uint32_t j)
 {
-    return (d->pchoice && d->pchoice[j]) || (d->pstep && d->pstep[j] >= ENG_ONE && !(d->pstep[j] & 0xFFFF) && d->punit && !d->punit[j][0]);
+    return (d->pchoice && d->pchoice[j]) || (d->pstep && d->pstep[j] >= ENG_ONE && !(d->pstep[j] & 0xFFFF) && !(d->punit && d->punit[j]));
 }
 /* the dip's outputs: the instrument's audio outputs a module outside it reads (with a pair's right output read through the
  * cable), or with no module named those an Output module reads; added to the ones a dip under way scales (merge) */
