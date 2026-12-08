@@ -133,11 +133,10 @@ fn slot_names(flash: &[u8]) -> Vec<(u32, String)> {
         if a + 64 > flash.len() {
             break;
         }
-        let (id, seq, name_at) = match word(a) {
-            0x3253_314D => (word(a + 4), word(a + 8), a + 20),  // "M1S2": magic, id, seq, len, crc, name
-            0x4C53_314D => (word(a + 4), 0, a + 16),            // "M1SL": magic, slot, len, crc, name
-            _ => continue,
-        };
+        if word(a) != 0x3253_314D {
+            continue; // not a record ("M1S2": magic, id, seq, len, crc, name)
+        }
+        let (id, seq, name_at) = (word(a + 4), word(a + 8), a + 20);
         if id >= 64 {
             continue; // the settings record
         }
@@ -213,7 +212,7 @@ fn bank_flash(path: &str) -> Result<Vec<u8>, String> {
         }
         let patch = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
         let at = 0xA0000 + slot * 0x1000;
-        flash[at..at + 0x1000].copy_from_slice(&smoke::slot_sector(slot as u32, name, &patch, false));
+        flash[at..at + 0x1000].copy_from_slice(&smoke::record(slot as u32, 1 + slot as u32, name, &patch, false));
     }
     Ok(flash)
 }
