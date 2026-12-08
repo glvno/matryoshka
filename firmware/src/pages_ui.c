@@ -286,21 +286,32 @@ static void pages_also(uint32_t k, int32_t v)
 /* the name row k gives position v (a Selector's, Q16 1..; #358) into out in capitals, 0 when it names none */
 static int row_name(const ppage_t *pg, uint32_t k, int32_t v, char *out)
 {
-    const uint8_t *x = row_more(pg, k), *t;
-    uint32_t n, i, want;
+    const uint8_t *x = row_more(pg, k), *t, *p;
+    const char *s;
+    uint32_t n, i, want, len;
     if (!x)
         return 0;
     t = x + 1u + 2u * x[0];
     n = *t++;
     want = (uint32_t)(((v + 32768) >> 16) - 1);
+    if (n & ENG_NAMES_BUILT) {                          /* (format 77, rule C: a parameter's first choices, defs.h) */
+        const def_t *d = t[0] < N_TYPES && t[1] < DEFS[t[0]].npar ? &DEFS[t[0]] : 0;
+        uint32_t c = d && d->pchoice ? d->pchoice[t[1]] : CH_NONE;
+        if (c < CH_STORED || want >= (n & 0x7Fu) || want >= def_nchoice(d, t[1]))   /* (a list written by code holds no names) */
+            return 0;
+        s = def_nth(def_choices(c), want);
+        caps(out, s, str_len(s), 12u);
+        return 1;
+    }
+    p = pages_src(&len);
     for (i = 0; i < n; i++) {
         if (i == want) {
-            if (!t[0])
+            if (!(len = eng_text(p ? eng_text_table(p, pg_built_at) : 0, t, -1, &s)))
                 return 0;
-            caps(out, (const char *)t + 1, t[0], 12u);
+            caps(out, s, len, 12u);
             return 1;
         }
-        t += 1u + t[0];
+        t += eng_text_size(t, 0);
     }
     return 0;
 }
@@ -638,8 +649,8 @@ static __attribute__((noinline)) void pages_dx7_cards(void)
 /* read the device pages of the running patch again (another patch, or its binary moved: a step value added) */
 static void pages_build(void)
 {
-    uint32_t len, at, n, d;
-    const uint8_t *p = pages_src(&len);
+    uint32_t len, at, n, d, g;
+    const uint8_t *p = pages_src(&len), *tab;
     pg_ndev = pg_npage = 0;
     pg_built_gen = pages_gen();
     pg_built_at = at = p ? pages_at(p, len) : 0;
@@ -647,39 +658,49 @@ static void pages_build(void)
     lag_clear();
     if (!at || !eng_devices_end(p, len, at))
         return;
-    n = p[at++];
+    tab = eng_text_table(p, at);                        /* (format 77's text table, rule D: eng_text) */
+    at = eng_devs_first(p, at, &n);
     for (d = 0; d < n && pg_ndev < PG_DEVS; d++) {
-        uint32_t np, g;
+        uint32_t np, nl = 0;
+        const char *s = 0, *prev = 0;
         if (p[at] == 0u || p[at] == ENG_DEV_NAMED) {
             uint32_t was = pg_ndev, named = p[at] == ENG_DEV_NAMED;
-            pages_plain(p[at + 1u], named ? (const char *)p + at + 3u : 0, named ? p[at + 2u] : 0u);
+            if (named)
+                nl = eng_text(tab, p + at + 2u, eng_type(p[at + 1u]), &s);
+            pages_plain(p[at + 1u], s, nl);
             if (pg_ndev > was)
                 pg_dev[was].bin = (uint8_t)d;
-            at += named ? 3u + p[at + 2u] : 2u;
+            at += named ? 2u + eng_text_size(p, at + 2u) : 2u;
             continue;
         }
         at++;
-        pg_dev[pg_ndev].name = (const char *)p + at + 1u;
-        pg_dev[pg_ndev].nlen = p[at];
-        at += 1u + p[at];
+        /* (rule T on an assembly's name: its first member's type, which the extras give: 0 until they are read, below) */
+        pg_dev[pg_ndev].name = 0;
+        pg_dev[pg_ndev].nlen = 0;
+        if ((p[at] & (ENG_TEXT_TYPE | ENG_TEXT_REF)) != ENG_TEXT_TYPE)
+            pg_dev[pg_ndev].nlen = (uint8_t)eng_text(tab, p + at, -1, &pg_dev[pg_ndev].name);
+        at += eng_text_size(p, at);
         np = p[at++];
-        /* (format 51, D-1003: an empty page name is the device's, an empty row label its parameter's name) */
+        /* (format 51, D-1003: an empty page name is the device's, an empty row label its parameter's name; format 77, rule
+         * P: an empty name on a later page of a group is the page before's) */
         pg_dev[pg_ndev].pg0 = (uint8_t)pg_npage;
         pg_dev[pg_ndev].module = -1;
         for (g = 0; g < np; g++) {
             ppage_t *pg = pg_npage < PG_PAGES ? &pg_page[pg_npage] : 0;
-            uint32_t r, nr;
-            if (pg) {
-                pg->name = (const char *)p + at + 1u;
-                pg->nlen = p[at];
-                if (!pg->nlen && p[1] >= ENG_COUNTED) {
-                    pg->name = pg_dev[pg_ndev].name;
-                    pg->nlen = pg_dev[pg_ndev].nlen;
-                }
+            uint32_t r, nr, w = eng_text_size(p, at), plen = nl;
+            nr = p[at + w + 3u];
+            nl = eng_text(tab, p + at, nr ? eng_type(p[at + w + 4u]) : -1, &s);
+            if (!nl && p[1] >= ENG_COUNTED) {
+                if (p[1] >= ENG_LABELS && g && p[at + w])
+                    s = prev, nl = plen;
+                else
+                    s = pg_dev[pg_ndev].name, nl = pg_dev[pg_ndev].nlen;
             }
-            at += 1u + p[at];
-            nr = p[at + 3u];
+            prev = s;
+            at += w;
             if (pg) {
+                pg->name = s;
+                pg->nlen = (uint8_t)nl;
                 pg->part = p[at];
                 pg->parts = p[at + 1u];
                 pg->display = p[at + 2u];
@@ -693,19 +714,18 @@ static void pages_build(void)
                 if (pg && pg->nrows < PG_ROWS && p[at] < (uint32_t)eng_nmodules() && eng_type(p[at]) >= 0 && row_ok(p[at], par)) {
                     pg->mod[pg->nrows] = p[at];
                     pg->par[pg->nrows] = (uint8_t)par;
-                    pg->lab[pg->nrows] = (const char *)p + at + 3u;
-                    pg->llen[pg->nrows] = p[at + 2u];
-                    if (!p[at + 2u] && p[1] >= ENG_COUNTED && !(par & POLY_ROW)) {
+                    pg->llen[pg->nrows] = (uint8_t)eng_text(tab, p + at + 2u, -1, &pg->lab[pg->nrows]);
+                    if (!pg->llen[pg->nrows] && p[1] >= ENG_COUNTED && !(par & POLY_ROW)) {
                         pg->lab[pg->nrows] = def_pname(&DEFS[eng_type(p[at])], par);
                         pg->llen[pg->nrows] = (uint8_t)str_len(pg->lab[pg->nrows]);
                     }
-                    pg->xo[pg->nrows] = (uint16_t)(more ? at + 3u + p[at + 2u] : 0u);
+                    pg->xo[pg->nrows] = (uint16_t)(more ? at + 2u + eng_text_size(p, at + 2u) : 0u);
                     pg->nrows++;
                 }
                 at += 2u;
-                at += 1u + p[at];
+                at += eng_text_size(p, at);
                 if (more)
-                    at = par & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at);   /* (eng_devices_end checked it) */
+                    at = par & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at, 0x80u);   /* (eng_devices_end checked it) */
             }
             if (pg && pg->nrows)
                 pg_npage++;
@@ -716,6 +736,15 @@ static void pages_build(void)
             pg_ndev++;
     }
     pages_extras(p, len);
+    for (d = 0; d < pg_ndev; d++)                       /* (rule T on an assembly's name: its first member's type) */
+        if (!pg_dev[d].name) {
+            int t = pg_dev[d].nmem ? eng_type(pg_mem(d, 0)) : -1;
+            pg_dev[d].name = t >= 0 ? DEFS[t].name : "";
+            pg_dev[d].nlen = (uint8_t)str_len(pg_dev[d].name);
+            for (g = pg_dev[d].pg0; g < pg_dev[d].pg0 + pg_dev[d].npg; g++)
+                if (!pg_page[g].name)                   /* (its pages named after it) */
+                    pg_page[g].name = pg_dev[d].name, pg_page[g].nlen = pg_dev[d].nlen;
+        }
     pages_dx7_cards();
     if (pg_cur_dev >= pg_ndev)
         pg_cur_dev = 0;
@@ -3244,22 +3273,22 @@ static uint32_t pb_page_row(const dp_at_t *s, uint32_t mod, uint32_t par, int *f
     const uint8_t *p = s->pb;
     uint32_t len = *s->len, at = ds_at(s, s->pages), n, d, g, r, np, nr;
     *found = 0;
-    n = p[at++];
+    at = eng_devs_first(p, at, &n);
     for (d = 0; d < n && d <= s->bin; d++) {
         if (p[at] == 0u || p[at] == ENG_DEV_NAMED) {   /* (a plain module: no extras on its rows) */
-            at += p[at] == ENG_DEV_NAMED ? 3u + p[at + 2u] : 2u;
+            at += p[at] == ENG_DEV_NAMED ? 2u + eng_text_size(p, at + 2u) : 2u;
             continue;
         }
         at++;
-        at += 1u + p[at];
+        at += eng_text_size(p, at);
         np = p[at++];
         for (g = 0; g < np; g++) {
             uint32_t taken = 0;
-            at += 1u + p[at];
+            at += eng_text_size(p, at);
             nr = p[at + 3u];
             at += 4u;
             for (r = 0; r < nr; r++) {
-                uint32_t m = p[at], q = p[at + 1u] & ~ENG_ROW_MORE, xo = (p[at + 1u] & ENG_ROW_MORE) ? at + 3u + p[at + 2u] : 0u;
+                uint32_t m = p[at], q = p[at + 1u] & ~ENG_ROW_MORE, xo = (p[at + 1u] & ENG_ROW_MORE) ? at + 2u + eng_text_size(p, at + 2u) : 0u;
                 if (taken < PG_ROWS && ds_row_ok(s, m, q)) {
                     taken++;
                     if (d == s->bin && m == mod && q == par) {
@@ -3268,9 +3297,9 @@ static uint32_t pb_page_row(const dp_at_t *s, uint32_t mod, uint32_t par, int *f
                     }
                 }
                 at += 2u;
-                at += 1u + p[at];
+                at += eng_text_size(p, at);
                 if (xo)
-                    at = q & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at);   /* (eng_devices_end checked it) */
+                    at = q & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at, 0x80u);   /* (eng_devices_end checked it) */
             }
         }
     }

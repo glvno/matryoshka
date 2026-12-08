@@ -4965,6 +4965,13 @@ export const RATIOS = [
   15.70, 16.96, 17.27, 17.30, 18.37, 18.84, 19.03, 19.78,
   20.41, 20.76, 21.20, 21.98, 22.49, 23.55, 24.22, 25.95,
 ];
+/** the long choice lists whose names the firmware writes by code (ui.c choice_put) instead of storing them: defs.h
+ *  CH_NOTE .. CH_RATIO (scripts/export-defs.ts), in its order. A parameter whose choices are one of them has no names in flash */
+export const CODED_CHOICES: { name: string; list: string[] }[] = [
+  { name: 'CH_NOTE', list: NOTE_NAMES },                      // C-1 .. G9 (seq_ui.c seq_note_name)
+  { name: 'CH_SIDE', list: SIDE_MSGS },                       // CC 0 .. CC 127, then NOTE C-1 .. NOTE G9
+  { name: 'CH_RATIO', list: RATIOS.map((r) => r.toFixed(2)) }, // 0.50 .. 25.95 (RATIO_X100)
+];
 /** Quantized octave offsets shared by both engines. */
 export const RATIO_OCT = RATIOS.map(r => Math.round(Math.log2(r) * 65536) / 65536);
 export const ratioIndex = (value = 4): number => Math.max(0, Math.min(RATIOS.length - 1, Math.round(value)));

@@ -96,13 +96,15 @@ static uint32_t drw_row_next(const uint8_t *p, uint32_t at)
 {
     uint32_t more = p[at + 1u] & ENG_ROW_MORE ? (p[at + 1u] & 0x80u ? 1u : 2u) : 0u, k;
     at += 2u;
-    at += 1u + p[at];
+    at += eng_text_size(p, at);
     if (more == 1u)
         return at + 1u;
     if (more == 2u) {
         at += 1u + 2u * p[at];
+        if (p[at] & ENG_NAMES_BUILT)                     /* (format 77, rule C: u8 type, u8 parameter) */
+            return at + 3u;
         for (k = p[at++]; k; k--)
-            at += 1u + p[at];
+            at += eng_text_size(p, at);
     }
     return at;
 }
@@ -113,11 +115,11 @@ static uint32_t drw_page_next(const uint8_t *p, uint32_t at)
     if (p[at] == 0u)
         return at + 2u;
     if (p[at] == ENG_DEV_NAMED)
-        return at + 3u + p[at + 2u];
+        return at + 2u + eng_text_size(p, at + 2u);
     at++;
-    at += 1u + p[at];
+    at += eng_text_size(p, at);
     for (np = p[at++], g = 0; g < np; g++) {
-        at += 1u + p[at];
+        at += eng_text_size(p, at);
         nr = p[at + 3u];
         at += 4u;
         for (r = 0; r < nr; r++)
@@ -135,10 +137,13 @@ static uint32_t drw_extra_next(const uint8_t *p, uint32_t at)
 /* device k's pages entry (*end past it), 0 none */
 static uint32_t drw_page_at(const uint8_t *p, uint32_t len, uint32_t k, uint32_t *end)
 {
-    uint32_t at = eng_section_at(p, len, ENG_SEC_DEVICES), i;
-    if (!at || at >= len || k >= p[at])
+    uint32_t at = eng_section_at(p, len, ENG_SEC_DEVICES), i, n;
+    if (!at || at >= len)
         return 0;
-    for (at++, i = 0; i < k; i++)
+    at = eng_devs_first(p, at, &n);                     /* (past format 77's text table) */
+    if (k >= n)
+        return 0;
+    for (i = 0; i < k; i++)
         at = drw_page_next(p, at);
     *end = drw_page_next(p, at);
     return at;
@@ -244,7 +249,8 @@ static int drw_parse(const uint8_t *r, uint32_t n, uint32_t structure, drw_def_t
     if (d->blen < 8u || b[0] != 0xA1u || b[1] != r[8] || b[1] < 66u || b[1] > ENG_PATCH_VERSION || !eng_flags_ok(b)
         || !(b[6] & 32u) || !(b[7] & ENG_FLAG_EXTRAS) || !eng_records_end(b, d->blen, 0)
         || !eng_cables_to(b, d->blen, eng_records_end(b, d->blen, 0)) || !(at = eng_section_at(b, d->blen, ENG_SEC_DEVICES))
-        || !eng_devices_end(b, d->blen, at) || !(at = eng_section_at(b, d->blen, ENG_SEC_EXTRAS)) || !eng_extras_end(b, d->blen, at))
+        || !eng_devices_end(b, d->blen, at) || (b[at] & ENG_DEV_TABLE)   /* (a body's texts are its own: no text table) */
+        || !(at = eng_section_at(b, d->blen, ENG_SEC_EXTRAS)) || !eng_extras_end(b, d->blen, at))
         return -1;
     for (cnt = b[at], k = 0; k < cnt; k++)
         if (drw_extra_at(b, d->blen, k, &end) && (uint32_t)rd32(b + drw_extra_at(b, d->blen, k, &end) + 1u) == structure)
@@ -439,10 +445,10 @@ static int drw_page_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, c
         return drw_mv(&p[at + 1u], mm);
     }
     at++;
-    at += 1u + p[at];
+    at += eng_text_size(p, at);
     for (np = p[at++], g = 0; g < np; g++) {
         uint32_t pg;
-        at += 1u + p[at];
+        at += eng_text_size(p, at);
         pg = at;                                        /* (part, parts, display, rows) */
         if (p[at + 2u])
             p[at + 2u] = (uint8_t)(mm[p[at + 2u] - 1u] + 1u);   /* (0xFF + 1: none) */
@@ -456,7 +462,7 @@ static int drw_page_fix(uint8_t *p, uint32_t *len, uint32_t at, uint32_t *end, c
                 continue;
             }
             if (more) {
-                x = at + 2u + 1u + p[at + 2u];             /* (the further parameters: u8 n, n x (module, parameter)) */
+                x = at + 2u + eng_text_size(p, at + 2u);   /* (the further parameters: u8 n, n x (module, parameter)) */
                 for (cnt = p[x], k = 0; k < cnt;)
                     if (drw_mv(&p[x + 1u + 2u * k], mm)) {
                         eng_cut(p, len, x + 1u + 2u * k, 2u);
@@ -615,7 +621,7 @@ static int drw_remap(uint8_t *p, uint32_t *len, const uint8_t *mm, const uint8_t
                 return -1;
         }
     if ((p[6] & 32u) && (at = eng_section_at(p, *len, ENG_SEC_DEVICES)))
-        for (n = p[at], e = at + 1u, k = 0; k < n; k++) {
+        for (e = eng_devs_first(p, at, &n), k = 0; k < n; k++) {   /* (the count keeps ENG_DEV_TABLE; the table stays) */
             if (dm[k] == 0xFFu) {
                 eng_cut(p, len, e, drw_page_next(p, e) - e);
                 p[at]--;
@@ -784,7 +790,7 @@ static int drw_dev_add(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t d, cons
     (void)drw_extra_fix(p, len, at, &k, drw_map);
     p[sec]++;
     sec = eng_section_at(p, *len, ENG_SEC_DEVICES);
-    for (at = sec + 1u, k = 0; k < d; k++)
+    for (at = eng_devs_first(p, sec, &k), k = 0; k < d; k++)
         at = drw_page_next(p, at);
     eng_gap(p, len, at, f->page_end - f->page);
     memcpy(p + at, f->b + f->page, f->page_end - f->page);
@@ -1062,7 +1068,7 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         else if (k > first && p[e] != d0 + k - first)
             return DRW_SHAPE;
     nmod = p[2];
-    ndev = p[eng_section_at(p, *len, ENG_SEC_DEVICES)];
+    ndev = p[eng_section_at(p, *len, ENG_SEC_DEVICES)] & ~ENG_DEV_TABLE & 0xFFu;
     if (ndev > DRW_DEVS || ndev - cnt + n > DRW_DEVS || d0 + cnt > ndev)
         return DRW_ROOM;
     memset(drw_mm, 0, sizeof drw_mm);                           /* the maps: 1 the instrument's modules, 0xFF the drawer's */

@@ -30,7 +30,13 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
 
 #define ENG_BLOCK 128u
 #define ENG_ONE 65536
-#define ENG_PATCH_VERSION 76   /* 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
+#define ENG_PATCH_VERSION 77   /* 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
+#define ENG_LABELS 77                 /* the first format with the label rules in the device pages section (patchbin.ts
+                                       * LABEL_RULES, D-1707): an empty page name on a later page of its device's group (part
+                                       * > 0) is the page before's (rule P); a text may be ENG_TEXT_TYPE (rule T) or a reference
+                                       * into the text table (rule D, ENG_TEXT_REF, ENG_DEV_TABLE); a row's names may be a
+                                       * parameter's choices (rule C, ENG_NAMES_BUILT). Only rule P needs the format: the others'
+                                       * bytes never occur before it */
 #define ENG_COUNTED 51                /* the first format whose module records carry their parameter count (patchbin.ts COUNTED, #667) */
 #define ENG_SLIM 64                   /* the first format with the panel labels by their length (eng_panel_bytes), the cables
                                        * grouped by the module they go into (eng_cables_grouped) and only the Drum map row
@@ -377,11 +383,56 @@ static inline uint32_t eng_steps_end(const uint8_t *p, uint32_t len, uint32_t at
     return at;
 }
 /* bit 6 of a page row's parameter byte (format 35, #357 / #358): the row's extras follow its label: u8 n, n (u8 module,
- * u8 parameter): the further parameters it sets to its value; u8 k, k texts: its positions' names. On a poly row (bit 7;
- * format 51, only the voices row) the extras are u8 top: the most voices its VOICES row offers (patchbin.ts polyTop) */
+ * u8 parameter): the further parameters it sets to its value; u8 k, k texts: its positions' names (format 77: with
+ * ENG_NAMES_BUILT in k, u8 type and u8 parameter instead of the texts). On a poly row (bit 7; format 51, only the voices
+ * row) the extras are u8 top: the most voices its VOICES row offers (patchbin.ts polyTop) */
 #define ENG_ROW_MORE 0x40u
-/* the end of a page row's extras that start at `at`, 0 when they are cut short */
-static inline uint32_t eng_row_more_end(const uint8_t *p, uint32_t len, uint32_t at)
+/* a text of the device pages section (patchbin.ts deviceRecord) is u8 length (0..12) and that many characters; from
+ * format 77 (D-1707) it may be one byte instead: ENG_TEXT_TYPE | form, a module type's name (rule T: a named module's own
+ * type, an assembly's first member's, a page's first row's module's; form keeps the editor's case, patchbin.ts
+ * TYPE_FORMS, and the FM-1 draws names in capitals), or ENG_TEXT_REF | i, entry i of the section's text table (rule D) */
+#define ENG_TEXT_TYPE 0x40u
+#define ENG_TEXT_REF 0x80u
+/* bit 7 of the device pages section's device count (format 77, patchbin.ts DEV_TABLE): the text table follows the count,
+ * u8 n, n texts of their length and characters */
+#define ENG_DEV_TABLE 0x80u
+/* bit 7 of a row's position names count (format 77, patchbin.ts NAMES_BUILT, rule C): u8 type, u8 parameter follow: the
+ * names are the first count & 0x7F choices of that parameter (defs.h pchoice) */
+#define ENG_NAMES_BUILT 0x80u
+/* the bytes of the text at p[at] */
+static inline uint32_t eng_text_size(const uint8_t *p, uint32_t at)
+{
+    return p[at] & (ENG_TEXT_TYPE | ENG_TEXT_REF) ? 1u : 1u + p[at];
+}
+/* the end of the text at p[at], 0 when it is cut short or refers past a table of tn texts */
+static inline uint32_t eng_text_end(const uint8_t *p, uint32_t len, uint32_t at, uint32_t tn)
+{
+    if (at >= len || ((p[at] & ENG_TEXT_REF) && (p[at] & 0x7Fu) >= tn))
+        return 0;
+    at += eng_text_size(p, at);
+    return at <= len ? at : 0;
+}
+/* the device pages section that starts at p[at] (a checked one: eng_devices_end): its device count into *n, and where its
+ * first device starts, past the text table */
+static inline uint32_t eng_devs_first(const uint8_t *p, uint32_t at, uint32_t *n)
+{
+    uint32_t k;
+    *n = p[at] & ~ENG_DEV_TABLE & 0xFFu;
+    if (p[at++] & ENG_DEV_TABLE)
+        for (k = p[at++]; k; k--)
+            at += 1u + p[at];
+    return at;
+}
+/* the text table of the device pages section that starts at p[at], 0 none: u8 n, n texts */
+static inline const uint8_t *eng_text_table(const uint8_t *p, uint32_t at)
+{
+    return p[at] & ENG_DEV_TABLE ? p + at + 1u : 0;
+}
+/* text t of a device pages section whose text table is tab (eng_text_table): its characters into *s, its length (0 for
+ * one that is not there); ENG_TEXT_TYPE's are module type `type`'s name (defs.h; -1: empty) */
+uint32_t eng_text(const uint8_t *tab, const uint8_t *t, int type, const char **s);
+/* the end of a page row's extras that start at `at`, 0 when they are cut short or refer past a text table of tn texts */
+static inline uint32_t eng_row_more_end(const uint8_t *p, uint32_t len, uint32_t at, uint32_t tn)
 {
     uint32_t k;
     if (at >= len)
@@ -390,26 +441,33 @@ static inline uint32_t eng_row_more_end(const uint8_t *p, uint32_t len, uint32_t
     if (at >= len)
         return 0;
     k = p[at++];
-    while (k--) {
-        if (at >= len)
+    if (k & ENG_NAMES_BUILT)
+        return at + 2u <= len ? at + 2u : 0;
+    while (k--)
+        if (!(at = eng_text_end(p, len, at, tn)))
             return 0;
-        at += 1u + p[at];
-    }
-    return at <= len ? at : 0;
+    return at;
 }
 /* a device of the device pages section's kind 2 (format 49, #518; patchbin.ts NAMED_MODULE): a plain module with its own
  * name, u8 its index and a text: its name */
 #define ENG_DEV_NAMED 2u
 /* the end of the device pages section (patchbin.ts, header flag bit 5) that starts at `at`, 0 when it is cut short:
- * u8 devices; per device u8 kind (0: u8 a plain module's index; 2, ENG_DEV_NAMED: u8 a plain module's index, a text name; 1: a text name, u8 pages, per page a text name, u8 part,
- * u8 parts, u8 display, u8 rows, per row u8 module, u8 parameter, a text label, with ENG_ROW_MORE in the parameter its
- * extras); a text is u8 length + that many bytes */
+ * u8 devices (format 77: with ENG_DEV_TABLE, the text table follows); per device u8 kind (0: u8 a plain module's index; 2,
+ * ENG_DEV_NAMED: u8 a plain module's index, a text name; 1: a text name, u8 pages, per page a text name, u8 part, u8 parts,
+ * u8 display, u8 rows, per row u8 module, u8 parameter, a text label, with ENG_ROW_MORE in the parameter its extras) */
 static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
-    uint32_t n, d, g, r, np, nr;
+    uint32_t n, d, g, r, np, nr, tn = 0, k;
     if (at >= len)
         return 0;
-    n = p[at++];
+    n = p[at] & ~ENG_DEV_TABLE & 0xFFu;
+    if (p[at++] & ENG_DEV_TABLE) {               /* (the text table: texts of their length and characters) */
+        if (at >= len)
+            return 0;
+        for (tn = p[at++], k = 0; k < tn; k++)
+            if (at >= len || (p[at] & (ENG_TEXT_TYPE | ENG_TEXT_REF)) || !(at = eng_text_end(p, len, at, 0)))
+                return 0;
+    }
     for (d = 0; d < n; d++) {
         if (at >= len)
             return 0;
@@ -418,22 +476,15 @@ static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t 
             continue;
         }
         if (p[at] == ENG_DEV_NAMED) {
-            if (at + 2u >= len)
+            if (!(at = eng_text_end(p, len, at + 2u, tn)))
                 return 0;
-            at += 3u + p[at + 2u];
             continue;
         }
-        if (p[at++] != 1u || at >= len)
-            return 0;
-        at += 1u + p[at];
-        if (at >= len)
+        if (p[at++] != 1u || !(at = eng_text_end(p, len, at, tn)) || at >= len)
             return 0;
         np = p[at++];
         for (g = 0; g < np; g++) {
-            if (at >= len)
-                return 0;
-            at += 1u + p[at];
-            if (at + 4u > len)
+            if (!(at = eng_text_end(p, len, at, tn)) || at + 4u > len)
                 return 0;
             nr = p[at + 3u];
             at += 4u;
@@ -442,13 +493,11 @@ static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t 
                 if (at + 2u > len)
                     return 0;
                 more = p[at + 1u] & ENG_ROW_MORE ? (p[at + 1u] & 0x80u ? 1u : 2u) : 0u;   /* (1: a poly row's top) */
-                at += 2u;
-                if (at >= len)
+                if (!(at = eng_text_end(p, len, at + 2u, tn)))
                     return 0;
-                at += 1u + p[at];
                 if (more == 1u && ++at > len)
                     return 0;
-                if (more == 2u && !(at = eng_row_more_end(p, len, at)))
+                if (more == 2u && !(at = eng_row_more_end(p, len, at, tn)))
                     return 0;
             }
         }
