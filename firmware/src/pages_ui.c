@@ -369,7 +369,7 @@ static __attribute__((noinline)) void dx7_page(ppage_t *pg, uint32_t m, uint32_t
         uint32_t x = DX7_ROW[j][r], v = x >= 0x40u;
         pg->mod[r] = (uint8_t)(v ? VOICE_ROW : m);
         pg->par[r] = (uint8_t)(v ? x - 0x40u : x);
-        pg->lab[r] = v ? DX7_FNAME[x - 0x40u] : DEFS[T_DX7].pname[x];
+        pg->lab[r] = v ? DX7_FNAME[x - 0x40u] : def_pname(&DEFS[T_DX7], x);
         pg->llen[r] = (uint8_t)str_len(pg->lab[r]);
         pg->xo[r] = (uint16_t)(v ? m : 0u);
         pg->nrows++;
@@ -517,7 +517,7 @@ static void pages_plain(uint32_t m, const char *name, uint32_t nlen)
         for (r = 0; r < PG_ROWS && j * PG_ROWS + r < d->npar; r++) {
             pg->mod[r] = (uint8_t)m;
             pg->par[r] = (uint8_t)(j * PG_ROWS + r);
-            pg->lab[r] = d->pname[j * PG_ROWS + r];
+            pg->lab[r] = def_pname(d, j * PG_ROWS + r);
             pg->llen[r] = (uint8_t)str_len(pg->lab[r]);
             pg->xo[r] = 0;
             pg->nrows++;
@@ -696,7 +696,7 @@ static void pages_build(void)
                     pg->lab[pg->nrows] = (const char *)p + at + 3u;
                     pg->llen[pg->nrows] = p[at + 2u];
                     if (!p[at + 2u] && p[1] >= ENG_COUNTED && !(par & POLY_ROW)) {
-                        pg->lab[pg->nrows] = DEFS[eng_type(p[at])].pname[par];
+                        pg->lab[pg->nrows] = def_pname(&DEFS[eng_type(p[at])], par);
                         pg->llen[pg->nrows] = (uint8_t)str_len(pg->lab[pg->nrows]);
                     }
                     pg->xo[pg->nrows] = (uint16_t)(more ? at + 3u + p[at + 2u] : 0u);
@@ -1185,7 +1185,7 @@ static void caps(char *out, const char *s, uint32_t n, uint32_t max)
 /* a parameter's value and its unit apart: "2.40" "kHz", "420" "ms", a choice by name */
 static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char *unit)
 {
-    const char *u = d->punit ? d->punit[j] : "";
+    const char *u = def_punit(d, j);
     unit[0] = 0;
     if (d->pchoice && d->pchoice[j]) {
         put_param(num, d, j, q16);
@@ -2199,7 +2199,7 @@ static void pages_row(const ppage_t *pg, uint32_t k, bar_t *b)
         for (c = 0; c < MATRIX_NOUT; c++)
             b->amt[c] = eng_get_param(pg->mod[k], c * MATRIX_NOUT + k);
         b->live = b->base;
-        caps(b->name, DEFS[T_MATRIX].inname[MATRIX_I_IN1 + k], 3, 16);
+        caps(b->name, def_inname(&DEFS[T_MATRIX], MATRIX_I_IN1 + k), 3, 16);
     }
     if (b->base > BAR_W)
         b->base = BAR_W;

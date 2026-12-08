@@ -1504,7 +1504,7 @@ int main(void)
         check("a row of fractional steps keeps its decimals (1.00)", !strcmp(num, "1.00"));
     }
     {                                                       /* every choice name the LCD writes, stored or written by code (defs.h
-                                                             * CHOICE_CODED), is the editor's (test/choice_names.h), byte for byte */
+                                                             * CH_NOTE .. CH_RATIO), is the editor's (test/choice_names.h), byte for byte */
         uint32_t r, t, j, n = 0, rows = 0, bad = 0;
         char out[40];
         for (r = 0; r < CHOICE_REF_N; r++) {
@@ -1517,7 +1517,7 @@ int main(void)
             for (i = 0; i < k; i++, n++) {
                 put_param(out, d, CHOICE_REF[r].par, (int32_t)(i << 16));
                 if (strcmp(out, ref[i]) && bad++ < 8)
-                    printf("      %s %s %u: \"%s\", not \"%s\"\n", d->name, d->pname[CHOICE_REF[r].par], (unsigned)i, out, ref[i]);
+                    printf("      %s %s %u: \"%s\", not \"%s\"\n", d->name, def_pname(d, CHOICE_REF[r].par), (unsigned)i, out, ref[i]);
             }
             put_param(out, d, CHOICE_REF[r].par, -65536);   /* (past either end: the end's name) */
             bad += strcmp(out, ref[0]) != 0;
@@ -5705,7 +5705,7 @@ int main(void)
                     for (k = 0; k < pg_page[g].nrows && !found; k++)
                         found = pg_page[g].mod[k] == hn && pg_page[g].par[k] == HARM_P_RETRIG;
             check("RETRIG: the Harmonizer's page has the row, OFF ALL DIFF; Monolith D (format 53) can take it", ok && found
-                  && was == 53u && !row_old(hn, HARM_P_RETRIG, 0) && !strcmp(HARM_CH[HARM_P_RETRIG][2], "DIFF"));
+                  && was == 53u && !row_old(hn, HARM_P_RETRIG, 0) && !strcmp(def_nth(def_choices(HARM_CH[HARM_P_RETRIG]), 2), "DIFF"));
             m1_patch_param(hn, HARM_P_RETRIG, 2 * ENG_ONE);
             for (i = 0; i < pv_len; i++) copy[i] = pv_bin[i];
             check("RETRIG: the FM-1's edit raises its copy from format 53 to 69 and is kept", pv_bin[1] == 69u
@@ -5734,7 +5734,7 @@ int main(void)
                         found = pg_page[g].mod[k] == sn && pg_page[g].par[k] == SHIFT_P_PM && k > 0
                                 && pg_page[g].par[k - 1u] == SHIFT_P_MIX;
             check("PM: the Freq shifter's page has the row after MIX; its counted copy (format 51) can take it", ok && found
-                  && was == 51u && !row_old(sn, SHIFT_P_PM, 0) && !strcmp(SHIFT_UNIT[SHIFT_P_PM], "RAD"));
+                  && was == 51u && !row_old(sn, SHIFT_P_PM, 0) && !strcmp(def_punit(&DEFS[T_SHIFT], SHIFT_P_PM), "RAD"));
             m1_patch_param(sn, SHIFT_P_PM, 3 * ENG_ONE / 2);
             for (i = 0; i < pv_len; i++) copy[i] = pv_bin[i];
             check("PM: the FM-1's edit raises its copy from format 51 to 70 and is kept", pv_bin[1] == 70u
@@ -7090,7 +7090,7 @@ int main(void)
                 panel_edges(0, 1u << BTN_HOME);
                 loop();
                 dfine = eng_get_param(m, j) - v0;
-                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, dn->pname[j], (int)dc, (int)dfine, (int)dn->pstep[j]);
+                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, def_pname(dn, j), (int)dc, (int)dfine, (int)dn->pstep[j]);
                 check("a log row, HOME held: under a click, not under the editor's step", dfine > 0 && dfine <= dc && dfine >= dn->pstep[j]);
             } else {
                 printf("      (no log row on Elvira 2's pages)\n");

@@ -243,12 +243,12 @@ w('    uint8_t ndata;          /* bytes the record carries after the parameters 
 w('    uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group\'s mix weighs (engine.c para_w) */');
 w('    const int32_t *pmin, *pmax, *pdef, *pinc;   /* Q16.16; pinc: what one knob click adds */');
 w('    const char *name;       /* upper case, for the LCD */');
-w('    const char *const *pname;');
-w('    const char *const *inname;              /* input names, upper case */');
+w('    const char *pname;      /* the parameters\' names, upper case, packed: one after another, each NUL-ended (def_pname) */');
+w('    const uint8_t *inname;  /* per input its name\'s place in DEF_INNAMES (def_inname), or 0: no inputs */');
 w('    const uint8_t *plog;                    /* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff) */');
-w('    const char *const *punit;               /* "HZ", "ST", ... or "" */');
-w('    const char *const *const *pchoice;      /* per parameter: the names of a choice parameter (0-terminated, or a CHOICE_CODED');
-w('                                             * marker: def_nchoice counts them, ui.c choice_put writes one), or 0 */');
+w('    const uint8_t *punit;   /* per parameter its unit\'s place in DEF_UNITS (0: none; def_punit), or 0: none has one */');
+w('    const uint8_t *pchoice; /* per parameter its choice list (0: not a choice; CH_NOTE .. CH_RATIO: one ui.c choice_put');
+w('                             * writes by code; else stored, def_choices; def_nchoice counts them), or 0: no choices */');
 w('    const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */');
 w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an');
 w('                             * older format holds fewer (engine.c eng_npar) */');
@@ -279,40 +279,48 @@ w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
 }
 w();
 // the long choice lists whose names follow a rule: the firmware writes them by code (ui.c choice_put) instead of storing
-// 4.5 KB of strings and pointers. A parameter's list points at its marker, CHOICE_CODED[k]; firmware/test/choice_names.h
-// holds every list as text, and panel_test.c checks the LCD writes each name the same
+// 4.5 KB of strings. A parameter's list is its number, CH_NOTE .. CH_RATIO; firmware/test/choice_names.h holds every list
+// as text, and panel_test.c checks the LCD writes each name the same
 const CODED: { name: string; list: string[] }[] = [
   { name: 'CH_NOTE', list: NOTE_NAMES },                      // C-1 .. G9 (seq_ui.c seq_note_name)
   { name: 'CH_SIDE', list: SIDE_MSGS },                       // CC 0 .. CC 127, then NOTE C-1 .. NOTE G9
   { name: 'CH_RATIO', list: RATIOS.map((r) => r.toFixed(2)) }, // 0.50 .. 25.95 (RATIO_X100)
 ];
 const quoted = (list: string[]): string => list.map((c) => `"${c.toUpperCase()}"`).join(', ');
+// names packed into one C string, each NUL-ended (its own literal, so a name after \0 never reads as an octal escape)
+const packed = (list: string[]): string => list.map((c, i) => `"${c.toUpperCase()}${i < list.length - 1 ? '\\0' : ''}"`).join(' ');
 if (SIDE_MSGS.length !== 256 || SIDE_MSGS.some((s, i) => s !== (i < 128 ? `CC ${i}` : `note ${NOTE_NAMES[i - 128]}`))) throw new Error('SIDE_MSGS: ui.c choice_put writes CC n, then NOTE and a note name');
 if (RATIOS.some((r) => Math.round(r * 100) / 100 !== r)) throw new Error('RATIOS: ui.c choice_put writes two decimals');
-w('/* choice lists whose names the firmware writes by code (ui.c choice_put), not stored: a parameter\'s pchoice points at');
-w(' * its marker CHOICE_CODED[k] */');
-w(`enum { ${CODED.map((c) => c.name).join(', ')}, CH_CODED };`);
-w(`static const char *const CHOICE_CODED[CH_CODED][1] = {${CODED.map(() => '{0}').join(', ')}};`);
-w(`static const uint16_t CHOICE_CODED_N[CH_CODED] = {${CODED.map((c) => c.list.length).join(', ')}};`);
+w('/* a packed list (def_t pname; DEF_INNAMES, DEF_UNITS, CHOICE_NAMES): names one after another, each NUL-ended; its name j */');
+w('static inline const char *def_nth(const char *s, uint32_t j)');
+w('{');
+w('    while (j--)');
+w('        while (*s++)');
+w('            ;');
+w('    return s;');
+w('}');
+w('#define def_pname(d, j) def_nth((d)->pname, j)');
+w('#define def_inname(d, j) def_nth(DEF_INNAMES, (d)->inname[j])');
+w('/* a choice parameter\'s list (def_t pchoice): 0 none, then the lists whose names the firmware writes by code (ui.c');
+w(' * choice_put), then from CH_STORED the stored ones (def_choices) */');
+w(`enum { CH_NONE, ${CODED.map((c) => c.name).join(', ')}, CH_STORED };`);
+w(`static const uint16_t CHOICE_CODED_N[CH_STORED - 1] = {${CODED.map((c) => c.list.length).join(', ')}};`);
 w('/* the ratios\' names in hundredths (modules.ts RATIOS) */');
 w(`static const uint16_t RATIO_X100[${RATIOS.length}] = {${RATIOS.map((r) => Math.round(r * 100)).join(', ')}};`);
-w('/* the number of names of choice parameter j of def d, 0: not a choice */');
-w('static inline uint32_t def_nchoice(const def_t *d, uint32_t j)');
-w('{');
-w('    const char *const *c = d->pchoice ? d->pchoice[j] : 0;');
-w('    uint32_t n = 0, k = (uint32_t)(((uintptr_t)c - (uintptr_t)CHOICE_CODED[0]) / sizeof CHOICE_CODED[0]);');
-w('    if (c && k < CH_CODED && c == CHOICE_CODED[k])');
-w('        return CHOICE_CODED_N[k];');
-w('    while (c && c[n])');
-w('        n++;');
-w('    return n;');
-w('}');
 w();
-const choiceLists = new Map<string, string>(CODED.map((c) => [quoted(c.list), `CHOICE_CODED[${c.name}]`]));
+// a list of choices written once and shared (the Drum map's eight note rows, the allocator's key range: NOTE_NAMES)
+const choiceLists = new Map<string, number>(CODED.map((c, k) => [quoted(c.list), k + 1]));
+const stored: string[][] = [];                                     // the stored lists, from CH_STORED
 const choiceRef: { t: string; i: number; text: string }[] = [];   // every choice parameter, for firmware/test/choice_names.h
+const units = new Map<string, number>([['', 0]]);                  // DEF_UNITS: 0 is none
+const innames = new Map<string, number>();                         // DEF_INNAMES
 for (const t of TYPE_ORDER) {
   const ps = DEFS[t].params;
-  w(`static const char *const ${up(t)}_INNAMES[] = {${DEFS[t].inputs.map((p) => `"${p.name.toUpperCase()}"`).join(', ') || '0'}};`);
+  if (DEFS[t].inputs.length) w(`static const uint8_t ${up(t)}_INNAMES[] = {${DEFS[t].inputs.map((p) => {
+    const s = p.name.toUpperCase();
+    if (!innames.has(s)) innames.set(s, innames.size);
+    return innames.get(s)!;
+  }).join(', ')}};`);
   if (!ps.length) continue;
   const row = (f: (p: (typeof ps)[number]) => number): string => ps.map((p) => toQ16(f(p))).join(', ');
   w(`static const int32_t ${up(t)}_MIN[] = {${row((p) => p.min)}};`);
@@ -335,30 +343,69 @@ for (const t of TYPE_ORDER) {
     if ((p.since ?? 0) > VERSION) throw new Error(`${t}.${p.name}: since ${p.since} is past the format ${VERSION}`);
   });
   if (ps.some((p) => p.since !== undefined)) w(`static const uint8_t ${up(t)}_SINCE[] = {${ps.map((p) => p.since ?? 0).join(', ')}};`);
-  w(`static const char *const ${up(t)}_PN[] = {${ps.map((p) => `"${p.name.toUpperCase()}"`).join(', ')}};`);
+  w(`static const char ${up(t)}_PN[] = ${packed(ps.map((p) => p.name))};`);
   w(`static const uint8_t ${up(t)}_LOG[] = {${ps.map((p) => (p.log ? (p.bend ? 2 : 1) : 0)).join(', ')}};`);
-  w(`static const char *const ${up(t)}_UNIT[] = {${ps.map((p) => `"${(p.unit ?? '').toUpperCase()}"`).join(', ')}};`);
-  // a list of choices written once and shared (the Drum map's eight note rows, the allocator's key range: NOTE_NAMES)
-  const chName = ps.map((p, i) => {
-    if (!p.choices) return '0';
+  const unit = ps.map((p) => {
+    const u = (p.unit ?? '').toUpperCase();
+    if (!units.has(u)) units.set(u, units.size);
+    return units.get(u)!;
+  });
+  if (unit.some((u) => u)) w(`static const uint8_t ${up(t)}_UNIT[] = {${unit.join(', ')}};`);
+  const ch = ps.map((p, i) => {
+    if (!p.choices) return 0;
+    if (p.choices.some((c) => !c)) throw new Error(`${t}.${p.name}: an empty choice name would end its packed list`);
     const text = quoted(p.choices);
     choiceRef.push({ t, i, text });
-    const have = choiceLists.get(text);
-    if (have) return have;
-    const name = `${up(t)}_CH${i}`;
-    choiceLists.set(text, name);
-    w(`static const char *const ${name}[] = {${text}, 0};`);
-    return name;
+    if (!choiceLists.has(text)) {
+      choiceLists.set(text, CODED.length + 1 + stored.length);
+      stored.push(p.choices);
+    }
+    return choiceLists.get(text)!;
   });
-  w(`static const char *const *const ${up(t)}_CH[] = {${chName.join(', ')}};`);
+  if (ch.some((c) => c)) w(`static const uint8_t ${up(t)}_CH[] = {${ch.join(', ')}};`);
 }
+if (CODED.length + 1 + stored.length > 256) throw new Error('def_t pchoice numbers the choice lists in 8 bits');
+if (units.size > 256 || innames.size > 256) throw new Error('def_t punit and inname number the units and the input names in 8 bits');
+w('/* the input names, upper case, packed (def_t inname) */');
+w(`static const char DEF_INNAMES[] = ${packed([...innames.keys()])};`);
+w('/* the units, packed (def_t punit: 0 is none) */');
+w(`static const char DEF_UNITS[] = ${packed([...units.keys()])};`);
+w('#define def_punit(d, j) ((d)->punit ? def_nth(DEF_UNITS, (d)->punit[j]) : "")');
+w('/* the stored choice lists, packed, each ended by an empty name; list k from CH_STORED at CHOICE_AT[k - CH_STORED] */');
+{
+  // (each name its own literal with its NUL; a list's empty name its own "\0", the last one the array's NUL)
+  const offsets: number[] = [];
+  let at = 0;
+  const text = stored.map((l, k) => {
+    offsets.push(at);
+    at += l.reduce((n, c) => n + Buffer.byteLength(c.toUpperCase()) + 1, 1);
+    return l.map((c) => `"${c.toUpperCase()}\\0"`).join(' ') + (k < stored.length - 1 ? ' "\\0"' : '');
+  });
+  w(`static const char CHOICE_NAMES[] = ${text.join('\n    ')};`);
+  w(`static const uint16_t CHOICE_AT[${stored.length}] = {${offsets.join(', ')}};`);
+}
+w('/* the names of stored choice list k (def_t pchoice >= CH_STORED) */');
+w('#define def_choices(k) (CHOICE_NAMES + CHOICE_AT[(k) - CH_STORED])');
+w('/* the number of names of choice parameter j of def d, 0: not a choice */');
+w('static inline uint32_t def_nchoice(const def_t *d, uint32_t j)');
+w('{');
+w('    uint32_t k = d->pchoice ? d->pchoice[j] : CH_NONE, n = 0;');
+w('    const char *s;');
+w('    if (k < CH_STORED)');
+w('        return k ? CHOICE_CODED_N[k - 1u] : 0u;');
+w('    for (s = def_choices(k); *s; n++)');
+w('        while (*s++)');
+w('            ;');
+w('    return n;');
+w('}');
 w();
 w('static const def_t DEFS[N_TYPES] = {');
 for (const t of TYPE_ORDER) {
   const d = DEFS[t];
   const has = d.params.length > 0;
   const n = up(t);
-  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${has ? `${n}_MIN, ${n}_MAX, ${n}_DEF, ${n}_INC` : '0, 0, 0, 0'}, "${d.label.toUpperCase()}", ${has ? `${n}_PN` : '0'}, ${n}_INNAMES, ${has ? `${n}_LOG, ${n}_UNIT, ${n}_CH` : '0, 0, 0'}, ${d.params.some((p) => p.top !== undefined) ? `${n}_TOP` : '0'}, ${d.params.some((p) => p.since !== undefined) ? `${n}_SINCE` : '0'}, ${has ? `${n}_STEP` : '0'}},   /* ${t} */`);
+  const hasUnit = d.params.some((p) => p.unit), hasChoice = d.params.some((p) => p.choices);
+  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${has ? `${n}_MIN, ${n}_MAX, ${n}_DEF, ${n}_INC` : '0, 0, 0, 0'}, "${d.label.toUpperCase()}", ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? `${n}_INNAMES` : '0'}, ${has ? `${n}_LOG` : '0'}, ${hasUnit ? `${n}_UNIT` : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.top !== undefined) ? `${n}_TOP` : '0'}, ${d.params.some((p) => p.since !== undefined) ? `${n}_SINCE` : '0'}, ${has ? `${n}_STEP` : '0'}},   /* ${t} */`);
 }
 w('};');
 // what one copy of each type costs a block, in 64 cycles: what the two-core plan balances (engine.c sched_build, #802; cpu.ts
