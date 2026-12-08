@@ -841,19 +841,6 @@ static void drw_end_add(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
     j->m[ch][j->n[ch]] = (uint8_t)m;
     j->q[ch][j->n[ch]++] = (uint8_t)q;
 }
-/* take endpoint (m, q) off channel ch, the rest in order; its index, DRW_ENDS when it was not there */
-static uint32_t drw_end_del(drw_jack_t *j, uint32_t ch, uint32_t m, uint32_t q)
-{
-    uint32_t k, i;
-    for (k = 0; k < j->n[ch]; k++)
-        if (j->m[ch][k] == m && j->q[ch][k] == q) {
-            for (i = k + 1u; i < j->n[ch]; i++)
-                j->m[ch][i - 1u] = j->m[ch][i], j->q[ch][i - 1u] = j->q[ch][i];
-            j->n[ch]--;
-            return k;
-        }
-    return DRW_ENDS;
-}
 static int drw_same(const drw_jack_t *j)                 /* both channels the same endpoints (fx-drawer.ts sameEnds) */
 {
     uint32_t k;
@@ -977,8 +964,8 @@ static int drw_unplug(const uint8_t *p, uint32_t len, uint32_t dev)
 static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
 {
     drw_def_t f;
-    drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo;
-    uint32_t k, q, side, ch, edge;
+    drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo, t;
+    uint32_t k, q, r, side, ch, edge;
     const uint8_t *c;
     memset(&drw_from, 0, sizeof drw_from);
     memset(&drw_to, 0, sizeof drw_to);
@@ -1001,16 +988,16 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
                     drw_end_add(edge ? &drw_to : &drw_from, ch, c[other], c[other + 1u]);
         }
     }
-    for (k = 0; k < drw_to.n[0]; k++) {                         /* (one end into both jacks of a pair, a send drawer's
-                                                                 * one-jack return: the left one on L, the right on R,
-                                                                 * as fx-drawer.ts endsOf reads them) */
-        uint32_t m = drw_to.m[0][k], l = drw_to.q[0][k], r = drw_rin(p, len, m, l);
-        if (r != l && drw_has_end(&drw_to, 0, m, r)) {
-            if (drw_end_del(&drw_to, 0, m, r) < k)
-                k--;
-            drw_end_del(&drw_to, 1, m, l);
+    t = drw_to;                                                 /* (one end into both jacks of a pair, a send drawer's
+                                                                 * one-jack return: the left one on L only, the right on R
+                                                                 * only, as fx-drawer.ts endsOf reads them) */
+    memset(&drw_to, 0, sizeof drw_to);
+    for (ch = 0; ch < 2u; ch++)
+        for (k = 0; k < t.n[ch]; k++) {
+            r = drw_rin(p, len, t.m[ch][k], 0u);
+            if (!r || t.q[ch][k] != (ch ? 0u : r) || !drw_has_end(&t, ch, t.m[ch][k], ch ? r : 0u))
+                drw_end_add(&drw_to, ch, t.m[ch][k], t.q[ch][k]);
         }
-    }
     if (!drw_from.n[0] || !drw_to.n[0])
         return -1;
     if (!drw_from.n[1])                                          /* (the source copied to an R that had none) */
