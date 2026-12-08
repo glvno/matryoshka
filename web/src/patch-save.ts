@@ -151,8 +151,8 @@ export function planSave(heard: Patch, base: Patch): SavePlan {
     for (const k of Object.keys(rec)) if (Array.isArray(rec[k]) && !(rec[k] as unknown[]).length) delete rec[k];
   }
   if (unheldChanges(norm, was).length) why.push(`it changes ${unheldSettings(norm, was)}`);
-  const extras = (p: Patch): string => JSON.stringify([p.notes ?? '', p.comments ?? [], p.wavetables ?? [], p.morphName ?? '']);
-  if (extras(sound) !== extras(base)) why.push('its notes, comments or wavetables changed');
+  const extras = (p: Patch): string => JSON.stringify([p.notes ?? '', p.comments ?? [], p.wavetables ?? [], p.scales ?? [], p.morphName ?? '']);
+  if (extras(sound) !== extras(base)) why.push('its notes, comments, wavetables or scales changed');
   return { devices, playing, patch: why.join('; '), tempo };
 }
 

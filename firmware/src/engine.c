@@ -666,6 +666,7 @@ typedef struct {
                                                     * again when the step changes or its rate moves */
         struct { int16_t *buf; uint32_t w, seed; int32_t lp, s1, err, burst, blen, cnt; uint16_t peak, ppeak, zc; uint8_t ex, mode; int8_t zk; } str;   /* the String's and the Comb's line with its exponent and loop state (str_run) */
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
+        struct { const int32_t *tab; int32_t lo, hi, q; int8_t si, root; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (q, the output) holds while 12 x in - root stays in (lo, hi]; si, root: the scale and root that window is for */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
         struct { int16_t *buf; uint32_t w, phase; } ch;
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
@@ -2544,11 +2545,12 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
  * #1311): one before ENG_SLIM takes its layout first (eng_slim), then it is made ENG_WIDE (eng_widen); the formats after
  * ENG_WIDE only append parameters, so the format byte is then all that changes (no type's parameter masks change width
  * from ENG_COUNTED on: eng_mask_bytes). One with disabled-input masks (flag bit 2) is not raised to ENG_WTABS or later,
- * where that bit marks the patch's wavetables (#1473). 0 done, -1 not counted, an FX bus, masks across ENG_WTABS,
- * malformed or too big for cap (left as it was) */
+ * where that bit marks the patch's wavetables (#1473), and one with wavetables is not raised across ENG_SCALES, where the
+ * section ends with the custom scales' count (#1710). 0 done, -1 not counted, an FX bus, flag bit 2 across ENG_WTABS or
+ * ENG_SCALES, malformed or too big for cap (left as it was) */
 static int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
 {
-    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < ENG_WTABS && v >= ENG_WTABS)
+    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < (v >= ENG_SCALES ? ENG_SCALES : ENG_WTABS) && v >= ENG_WTABS)
         || (p[1] < ENG_WIDE && *len + 1u > cap)
         || (p[1] < ENG_SLIM && eng_slim(p, len, cap - 1u)) || eng_widen(p, len, cap))
         return -1;
@@ -2780,13 +2782,17 @@ uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
     }
     return at;
 }
-/* the end of format 73's wavetables section from `at` (ENG_WTABS, #1473: the patch's own tables, patchbin.ts
- * wavetableRecord), 0 if malformed: a table count of 1..ENG_WT_TABLES, frame counts of 0..ENG_WT_LEN, frames under
- * WT_FRAMES, shifts within +-48 semitones. Out of line: inlined, it grew eng_section_at (FAST_TEXT) past NOINIT */
-ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
+static inline uint32_t rd24(const uint8_t *q)
+{
+    return (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16;
+}
+/* the end of the wavetables in format 73's tables section from `at` (ENG_WTABS, #1473: the patch's own tables, patchbin.ts
+ * tablesRecord), 0 if malformed: a table count of 1..ENG_WT_TABLES (from ENG_SCALES 0..), frame counts of 0..ENG_WT_LEN,
+ * frames under WT_FRAMES, shifts within +-48 semitones */
+ENG_RARE uint32_t wt_tables_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
     uint32_t t, n, k, h;
-    if (at >= len || p[at] < 1u || p[at] > ENG_WT_TABLES)
+    if (at >= len || p[at] < (p[1] >= ENG_SCALES ? 0u : 1u) || p[at] > ENG_WT_TABLES)
         return 0;
     for (t = p[at++]; t; t--) {
         if (at >= len)
@@ -2799,6 +2805,35 @@ ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
             if (p[at + k] >= WT_FRAMES || ((h & ENG_WT_SHIFTED) && ((int8_t)p[at + n + k] < -48 || (int8_t)p[at + n + k] > 48)))
                 return 0;
         at += ((h & ENG_WT_SHIFTED) ? 2u : 1u) * n;
+    }
+    return at;
+}
+/* the end of format 73's tables section from `at`: the wavetables (wt_tables_end), and from ENG_SCALES the Quantizer's
+ * custom scales after them (#1710, scales.ts scaleBytes), 0 if malformed: a scale count of 0..ENG_SC_MAX, note counts of
+ * 0..ENG_SC_LEN, a period of 1..ENG_SC_PERIOD, the notes rising and under it. Out of line: inlined, it grew
+ * eng_section_at (FAST_TEXT) past NOINIT */
+ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    uint32_t s, n, k, per, v, last = 0;
+    if (!(at = wt_tables_end(p, len, at)) || p[1] < ENG_SCALES)
+        return at;
+    if (at >= len || p[at] > ENG_SC_MAX)
+        return 0;
+    for (s = p[at++]; s; s--) {
+        if (at >= len || (n = p[at++]) > ENG_SC_LEN || (n && at + 3u * (n + 1u) > len))
+            return 0;
+        if (!n)
+            continue;
+        per = rd24(p + at);
+        if (!per || per > ENG_SC_PERIOD)
+            return 0;
+        for (k = 0; k < n; k++) {
+            v = rd24(p + at + 3u + 3u * k);
+            if (v >= per || (k && v <= last))
+                return 0;
+            last = v;
+        }
+        at += 3u * (n + 1u);
     }
     return at;
 }
@@ -3157,24 +3192,64 @@ ENG_RARE const uint8_t *rec_data(const uint8_t *p, uint32_t len, uint32_t i, uin
         at += eng_rec_size(p, at);
     return p + at + eng_rec_size(p, at) - ndata;
 }
-/* format 73's wavetables section at *at (#1473, eng_wtab_end): copied to the arena's top (patchbin.ts linesOf counts its
- * bytes, wavesBytes), where every copy of every Wavetable reads it (it->s.wt.tab; the copies are taken with the records,
- * and init_state leaves the pointer); *at past it. 0, -3 malformed, -8 the arena is full */
+/* format 76's custom scales at `at` (#1710, ENG_SCALES; checked by eng_wtab_end) into the arena's top as words (patchbin.ts
+ * linesOf counts them, scalesBytes): ENG_SC_MAX offsets from the start (0 a scale not set), then per set scale its note
+ * count, its period and its notes in Q16 semitones (m_quant's unit), where every copy of every Quantizer reads them
+ * (it->s.qn.tab, as the wavetables are read). 0, -8 the arena is full */
+ENG_RARE int sc_load(const uint8_t *p, uint32_t at)
+{
+    uint32_t s = p[at++], k, i, j = ENG_SC_MAX, n;
+    const uint8_t *q = p + at;
+    int32_t *w;
+    for (k = 0; k < s; k++, q += n ? 3u * (n + 1u) : 0u)
+        if ((n = *q++))
+            j += 2u + n;
+    if (j == ENG_SC_MAX)
+        return 0;
+    if (4u * j > arena_free())
+        return -8;
+    ar_hi += 4u * j;
+    w = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+    for (k = 0; k < ENG_SC_MAX; k++)
+        w[k] = 0;
+    for (q = p + at, j = ENG_SC_MAX, k = 0; k < s; k++) {
+        if (!(n = *q++))
+            continue;
+        w[k] = (int32_t)j;
+        w[j++] = (int32_t)n;
+        for (i = 0; i <= n; i++, q += 3)          /* (the period, then the notes: hundredths of a cent x 65536 / 10000) */
+            w[j++] = (int32_t)((rd24(q) * 4096u + 312u) / 625u);
+    }
+    for (i = 0; i < E.nmod; i++)
+        for (k = 0; E.node[i].type == T_QUANT && k < E.node[i].ninst; k++)
+            inst_pool[E.node[i].inst0 + k].s.qn.tab = w;
+    return 0;
+}
+/* format 73's tables section at *at (#1473, eng_wtab_end): its wavetables copied to the arena's top (patchbin.ts linesOf
+ * counts their bytes, wavesBytes), where every copy of every Wavetable reads them (it->s.wt.tab; the copies are taken with
+ * the records, and init_state leaves the pointer); from ENG_SCALES the custom scales after them (sc_load); *at past the
+ * section. 0, -3 malformed, -8 the arena is full */
 ENG_RARE int wt_load(const uint8_t *p, uint32_t len, uint32_t *at)
 {
-    uint32_t end = eng_wtab_end(p, len, *at), bytes = (end - *at + 3u) & ~3u, i, k;
+    uint32_t end = eng_wtab_end(p, len, *at), tabs, bytes, i, k;
     uint8_t *w;
     if (!end)
         return -3;
-    if (bytes > arena_free())
-        return -8;
-    ar_hi += bytes;
-    w = (uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi;
-    for (i = 0; i < end - *at; i++)
-        w[i] = p[*at + i];
-    for (i = 0; i < E.nmod; i++)
-        for (k = 0; E.node[i].type == T_WAVETABLE && k < E.node[i].ninst; k++)
-            inst_pool[E.node[i].inst0 + k].s.wt.tab = w;
+    tabs = wt_tables_end(p, len, *at);
+    bytes = (tabs - *at + 3u) & ~3u;
+    if (p[*at]) {                                 /* (from ENG_SCALES a section may hold scales only) */
+        if (bytes > arena_free())
+            return -8;
+        ar_hi += bytes;
+        w = (uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi;
+        for (i = 0; i < tabs - *at; i++)
+            w[i] = p[*at + i];
+        for (i = 0; i < E.nmod; i++)
+            for (k = 0; E.node[i].type == T_WAVETABLE && k < E.node[i].ninst; k++)
+                inst_pool[E.node[i].inst0 + k].s.wt.tab = w;
+    }
+    if (p[1] >= ENG_SCALES && (i = (uint32_t)sc_load(p, tabs)))
+        return (int)i;
     *at = end;
     return 0;
 }
@@ -13577,46 +13652,102 @@ static void m_matrix(const node_t *nd, inst_t *it, uint32_t n)
     }
 }
 
-/* the quantizer's scales (modules.ts SCALES), semitones above the root */
-static const uint8_t SC_CHROM[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, SC_MAJ[] = {0, 2, 4, 5, 7, 9, 11}, SC_MIN[] = {0, 2, 3, 5, 7, 8, 10};
-static const uint8_t SC_PMAJ[] = {0, 2, 4, 7, 9}, SC_PMIN[] = {0, 3, 5, 7, 10}, SC_DOR[] = {0, 2, 3, 5, 7, 9, 10}, SC_MIX[] = {0, 2, 4, 5, 7, 9, 10};
-static const uint8_t SC_BLUES[] = {0, 3, 5, 6, 7, 10}, SC_WHOLE[] = {0, 2, 4, 6, 8, 10}, SC_FIFTH[] = {0, 7}, SC_OCT[] = {0};
-static const struct { const uint8_t *st; uint8_t n; } SCALES[] = {
-    {SC_CHROM, 12}, {SC_MAJ, 7}, {SC_MIN, 7}, {SC_PMAJ, 5}, {SC_PMIN, 5}, {SC_DOR, 7}, {SC_MIX, 7}, {SC_BLUES, 6}, {SC_WHOLE, 6}, {SC_FIFTH, 2}, {SC_OCT, 1},
+/* the Quantizer's built-in scales (scales.ts BUILTIN_SCALES, the same order): degrees above the root in 1/4096 semitone (a
+ * just ratio rounded to it); scale k is SC_DEG[SC_AT[k] .. SC_AT[k + 1]), its period an octave */
+static const uint16_t SC_DEG[] = {
+    0, 4096, 8192, 12288, 16384, 20480, 24576, 28672, 32768, 36864, 40960, 45056,   /* chromatic */
+    0, 8192, 16384, 20480, 28672, 36864, 45056,    /* major */
+    0, 8192, 12288, 20480, 28672, 32768, 40960,    /* minor */
+    0, 8192, 16384, 28672, 36864,                  /* pent maj */
+    0, 12288, 20480, 28672, 40960,                 /* pent min */
+    0, 8192, 12288, 20480, 28672, 36864, 40960,    /* dorian */
+    0, 8192, 16384, 20480, 28672, 36864, 40960,    /* mixolydian */
+    0, 12288, 20480, 24576, 28672, 40960,          /* blues */
+    0, 8192, 16384, 24576, 32768, 40960,           /* whole */
+    0, 28672,                                      /* fifths */
+    0,                                             /* octaves */
+    0, 4096, 12288, 20480, 28672, 32768, 40960,    /* phrygian (format 76, #1710) */
+    0, 8192, 16384, 24576, 28672, 36864, 45056,    /* lydian */
+    0, 4096, 12288, 20480, 24576, 32768, 40960,    /* locrian */
+    0, 8192, 12288, 20480, 28672, 32768, 45056,    /* harm minor */
+    0, 8192, 12288, 20480, 28672, 36864, 45056,    /* mel minor */
+    0, 8352, 15823, 20400, 28752, 36223, 44575,    /* just major: 1, 9/8, 5/4, 4/3, 3/2, 5/3, 15/8 */
 };
-#define N_SCALES ((int32_t)(sizeof SCALES / sizeof SCALES[0]))
+static const uint8_t SC_AT[] = {0, 12, 19, 26, 31, 36, 43, 50, 56, 62, 64, 65, 72, 79, 86, 93, 100, 107};
+#define N_SCALES ((int32_t)sizeof SC_AT - 1)
 #define OCT_Q16 (12 * ENG_ONE)
 
+/* degree j of a scale of n degrees d (ascending in [0, per)) on the lattice it repeats as: below 0 and from n on, a period
+ * down or up per n */
+static inline int32_t sc_deg(const int32_t *d, int32_t n, int32_t per, int32_t j)
+{
+    int32_t off = 0;
+    for (; j < 0; j += n)
+        off -= per;
+    for (; j >= n; j -= n)
+        off += per;
+    return d[j] + off;
+}
+/* The Quantizer's note for s = 12 x in - root (Q16 semitones; scales.ts quantizeSemis): the nearest degree of its scale
+ * (si: a built-in one, or a custom one of the patch, sc_load; one not set plays chromatic), ties down. The output, and the
+ * window (lo, hi] of s that keeps it: halfway to the degrees either side (rounded down, so a tie goes down) */
+ENG_RARE void quant_find(inst_t *it, int32_t s)
+{
+    int32_t buf[12], k = it->s.qn.si, n, per, oct, w, j, base, c;
+    const int32_t *d = buf, *t = it->s.qn.tab;
+    if (k >= N_SCALES && t && t[k - N_SCALES]) {
+        t += t[k - N_SCALES];
+        n = t[0];
+        per = t[1];
+        d = t + 2;
+    } else {
+        k = k < N_SCALES ? k : 0;
+        n = SC_AT[k + 1] - SC_AT[k];
+        per = OCT_Q16;
+        for (j = 0; j < n; j++)
+            buf[j] = (int32_t)SC_DEG[SC_AT[k] + j] << 4;
+    }
+    oct = s >= 0 ? s / per : -((-s + per - 1) / per);     /* floor */
+    w = s - oct * per;
+    for (j = -1; j + 1 < n && d[j + 1] <= w; j++)
+        ;
+    if (w - sc_deg(d, n, per, j) > sc_deg(d, n, per, j + 1) - w)
+        j++;
+    base = oct * per;
+    c = sc_deg(d, n, per, j);
+    it->s.qn.lo = base + ((sc_deg(d, n, per, j - 1) + c) >> 1);
+    it->s.qn.hi = base + ((c + sc_deg(d, n, per, j + 1)) >> 1);
+    it->s.qn.q = (base + c + it->s.qn.root * ENG_ONE) / 12;
+}
+/* The Quantizer (modules.ts quant): the input snapped to the nearest note of the scale on the root. A note holds while the
+ * input stays inside its window, so a held or slowly moving pitch costs a compare a sample; quant_find runs only when the
+ * input leaves it, or the scale or root changed */
 static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[QUANT_I_IN];
     esig_t *out = it->out[0];
-    int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES - 1), root = round_q16(EF(it, QUANT_P_ROOT));
-    const uint8_t *sc = SCALES[si].st;
-    uint32_t ns = SCALES[si].n, i, k;
-    int32_t previous = 0, quantized = 0;
-    for (i = 0; i < n; i++) {
-        int32_t sample = in[i], semis, oct, w, best, bd;
-        if (i && sample == previous) {
-            out[i] = quantized;
-            continue;
-        }
-        previous = sample;
-        semis = clampi(sample, -(1 << 27), 1 << 27) * 12 - root * ENG_ONE;
-        oct = semis >= 0 ? semis / OCT_Q16 : -((-semis + OCT_Q16 - 1) / OCT_Q16);     /* floor */
-        w = semis - oct * OCT_Q16;
-        best = sc[0] * ENG_ONE;
-        bd = w - best < 0 ? best - w : w - best;
-        for (k = 1; k <= ns; k++) {
-            int32_t d = (k < ns ? sc[k] : sc[0] + 12) * ENG_ONE, dd = w - d < 0 ? d - w : w - d;
-            if (dd < bd) {
-                bd = dd;
-                best = d;
-            }
-        }
-        quantized = (oct * OCT_Q16 + best + root * ENG_ONE) / 12;
-        out[i] = quantized;
+    int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES + (int32_t)ENG_SC_MAX - 1), root = round_q16(EF(it, QUANT_P_ROOT));
+    int32_t lo, hi, q;
+    uint32_t i;
+    if (si != it->s.qn.si || root != it->s.qn.root) {
+        it->s.qn.si = (int8_t)si;
+        it->s.qn.root = (int8_t)root;
+        it->s.qn.lo = it->s.qn.hi = 0;           /* (an empty window: the next sample looks again) */
     }
+    lo = it->s.qn.lo;
+    hi = it->s.qn.hi;
+    q = it->s.qn.q;
+    for (i = 0; i < n; i++) {
+        int32_t s = clampi(in[i], -(1 << 27), 1 << 27) * 12 - root * ENG_ONE;
+        if (ENG_RARELY(s <= lo || s > hi)) {
+            quant_find(it, s);
+            lo = it->s.qn.lo;
+            hi = it->s.qn.hi;
+            q = it->s.qn.q;
+        }
+        out[i] = q;
+    }
+    (void)nd;
 }
 
 static void m_pulse(const node_t *nd, inst_t *it, uint32_t n)

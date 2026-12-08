@@ -126,6 +126,8 @@ import { cableSides, runsStereo, setStereo, stereoJack, stereoModule, stereoProb
 import type { Card } from './quick-patch';
 import { Dx7Card } from './dx7-view';
 import { WtCard } from './wt-view';
+import { ScaleCard } from './scale-view';
+import type { Scale } from './scales';
 import { speakBox } from './speak-view';
 import { SPEAK_DEFAULT } from './speak';
 import type { WaveTable } from './wt-custom';
@@ -1658,11 +1660,12 @@ export class Editor {
     });
     // a second Main card (from an old patch) keeps its B side under the rows
     // the Output card: its loudness readout under the level (#940); a Limiter's: its gain reduction (#1019); a DX7's voice (#1338);
-    // a Wavetable's frames, and the custom table it plays (#1473)
-    const wt = def.type === 'wavetable' ? this.wt.element(m) : null;
+    // a Wavetable's frames, and the custom table it plays (#1473); a Quantizer's scale, and the custom scale it plays (#1710)
+    const wt = def.type === 'wavetable' ? this.wt.element(m) : def.type === 'quant' ? this.scaleCard.element(m) : null;
     if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
+    if (def.type === 'quant') this.scaleCard.dropOnto(el, m);   // (a .scl dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps || def.type === 'speak' ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
     const badge = this.midiBadge(m, ins);
     if (badge) extra.push(badge);
@@ -1699,6 +1702,25 @@ export class Editor {
       else delete this.patch.wavetables;
       const m = bank && this.patch.modules.find((x) => x.id === bank.id && x.type === 'wavetable');
       if (m) m.params.bank = bank.bank;
+    });
+  }
+
+  /** the Quantizer cards' scale views (scale-view.ts): an edit is one undoable change of the patch's custom scales */
+  private scaleCard = new ScaleCard({
+    scales: () => this.patch.scales,
+    setScales: (s, pick) => this.setScales(s, pick),
+    say: (msg) => showToast(msg, 5000),
+    redraw: () => this.rebuild(),
+  });
+
+  /** the patch's custom scales become `s` (#1710), and module `pick.id`'s scale row `pick.scale` with them: one undo step,
+   *  out as a structural change (the engines and a Live FM-1 take the whole patch) */
+  setScales(s: Scale[] | undefined, pick?: { id: number; scale: number }): void {
+    this.change(() => {
+      if (s?.length) this.patch.scales = s;
+      else delete this.patch.scales;
+      const m = pick && this.patch.modules.find((x) => x.id === pick.id && x.type === 'quant');
+      if (m) m.params.scale = pick.scale;
     });
   }
 

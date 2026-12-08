@@ -36,6 +36,7 @@ import { packedListC } from './factory-lz';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
+import { builtinScale, SCALE_BUILTIN, SCALES_1_36 } from '../src/scales';
 import { packSample, setStoredSample, type SampleSpec } from '../src/adpcm';
 
 const SR = DEVICE_SR;
@@ -3307,6 +3308,47 @@ kit(
   },
   2,
 );
+
+// the Quantizer's scales (#1710): a triangle LFO over two octaves into Quantizers, each on its own scale and root, summed
+// to two sides. quant-scales: the six scales format 76 added; quant-custom: the patch's custom scales (a tritave, 7-TET,
+// one without the root note, and custom 4 not set, which plays chromatic). The edge decisions line up sample for sample
+const quantSweep = (scales: number[], roots: number[]): Build => (add, wire) => {
+  add('fm1', 0, 0);
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 });
+  const ml = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 }), mr = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 });
+  const out = add('output', 0, 0, { level: 1 });
+  scales.forEach((scale, i) => {
+    const q = add('quant', 0, 0, { scale, root: roots[i] });
+    wire(lfo, 'out', q, 'in');
+    wire(q, 'out', i % 2 ? mr : ml, `in${(i >> 1) + 1}`);
+  });
+  wire(ml, 'out', out, 'l');
+  wire(mr, 'out', out, 'r');
+};
+kit('quant-scales', quantSweep([0, 1, 2, 3, 4, 5].map((k) => SCALES_1_36 + k), [0, 2, 4, 7, 9, 11]));
+kit('quant-custom', quantSweep([0, 0, 1, 2, 2, 3].map((k) => SCALE_BUILTIN + k), [0, 7, 3, 0, 9, 2]));
+const SEVEN_TET = [0, 171.43, 342.86, 514.29, 685.71, 857.14, 1028.57];
+tests['quant-custom'].scales = [
+  { name: 'Bohlen-Pierce', period: 1901.96, notes: [0, 133.24, 301.85, 435.08, 582.51, 736.93, 884.36, 1017.6, 1165.02, 1319.44, 1466.87, 1600.11, 1768.72] },
+  { period: 1200, notes: SEVEN_TET },
+  { period: 1200, notes: [150, 700] },
+];
+// (#1710) custom scales that list four built-in scales' notes play exactly as those scales (tools/golden.sh compares them)
+const SAME_SCALES = [1, 4, 7, 14];
+kit('quant-same-builtin', quantSweep(SAME_SCALES, [0, 5, 2, 9]));
+kit('quant-same-custom', quantSweep(SAME_SCALES.map((_, k) => SCALE_BUILTIN + k), [0, 5, 2, 9]));
+tests['quant-same-custom'].scales = SAME_SCALES.map((k) => ({ period: 1200, notes: builtinScale(k).notes }));
+// a Quantizer inside a four-voice poly assembly runs once per voice: every held note of the keys snaps to 7-TET on its own
+kit('quant-poly', (add, wire) => {
+  const part = add('fm1', 0, 0);
+  const q = add('quant', 0, 0, { scale: SCALE_BUILTIN, root: 0 });
+  const o = add('osc', 0, 0, { wave: 2, level: 0.5 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const out = add('output', 0, 0);
+  wire(part, 'pitch', q, 'in'); wire(q, 'out', o, 'pitch'); wire(part, 'gate', env, 'gate');
+  wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+}, 4);
+tests['quant-poly'].scales = [{ period: 1200, notes: SEVEN_TET }];
 
 // pan by the panel's spread (three voices) and a crossfade of two oscillators swept by an LFO
 kit(

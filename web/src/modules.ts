@@ -8,6 +8,7 @@ import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, 
 import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM_MS, flamSamples, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
+import { BUILTIN_SCALES, quantizeSemis, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_CUSTOM_NAMES, SCALES_1_36, scaleSemis, type Scale } from './scales';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
@@ -3370,52 +3371,47 @@ const sh: ModuleImpl<{ v: number; c1: number }> = {
   },
 };
 
-/** the scales of the quantizer as semitones above the root */
-const SCALES: { name: string; st: number[] }[] = [
-  { name: 'chromatic', st: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
-  { name: 'major', st: [0, 2, 4, 5, 7, 9, 11] },
-  { name: 'minor', st: [0, 2, 3, 5, 7, 8, 10] },
-  { name: 'pent maj', st: [0, 2, 4, 7, 9] },
-  { name: 'pent min', st: [0, 3, 5, 7, 10] },
-  { name: 'dorian', st: [0, 2, 3, 5, 7, 9, 10] },
-  { name: 'mixolydian', st: [0, 2, 4, 5, 7, 9, 10] },
-  { name: 'blues', st: [0, 3, 5, 6, 7, 10] },
-  { name: 'whole', st: [0, 2, 4, 6, 8, 10] },
-  { name: 'fifths', st: [0, 7] },
-  { name: 'octaves', st: [0] },
-];
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-export const SCALE_TABLE = SCALES;
 
-/** a pitch quantizer: the nearest note of `scale` on `root` (pitch in octaves, C4 = 0; ties go down) */
-const quant: ModuleImpl<null> = {
+/** tabs: the patch's custom scales (Patch.scales, engine.ts load); k, deg, period: the scale choice it plays and that
+ *  scale in semitones (scales.ts scaleSemis), kept while the choice stays */
+export interface QuantState {
+  tabs: readonly Scale[] | undefined;
+  k: number;
+  deg: number[];
+  period: number;
+}
+/** the patch's custom scales reach a Quantizer's state (engine.ts load) */
+export function quantScales(s: unknown, tabs: readonly Scale[] | undefined): void {
+  const q = s as QuantState;
+  q.tabs = tabs;
+  q.k = -1;
+}
+
+/**
+ * A pitch quantizer (#1710 for the custom scales): the nearest note of `scale` on `root` (pitch in octaves, C4 = 0; ties
+ * go down; scales.ts quantizeSemis, engine.c m_quant). A scale repeats at its period: an octave for the built-in ones, any
+ * interval for the patch's custom scales (custom 1 .. custom 4, a stretch past the built-in ones of format 75, as the
+ * Wavetable's custom banks are: p1 and p2 move the scale over those eleven). A custom scale the patch has not set plays
+ * chromatic. Inside a poly assembly it runs once per voice, so every held note is quantized on its own.
+ */
+const quant: ModuleImpl<QuantState> = {
   def: {
     type: 'quant',
     label: 'Quantizer',
     inputs: [control('in')],
     outputs: [control('out')],
-    params: [param('scale', 0, SCALES.length - 1, 1, { step: 1, choices: SCALES.map((x) => x.name) }), param('root', 0, 11, 0, { step: 1, choices: NOTES })],
+    params: [
+      param('scale', 0, SCALES_1_36 - 1, 1, { step: 1, choices: [...BUILTIN_SCALES.map((x) => x.name), ...SCALE_CUSTOM_NAMES], top: SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1 }),
+      param('root', 0, 11, 0, { step: 1, choices: NOTES }),
+    ],
   },
-  init: () => null,
-  process(c) {
-    const sc = SCALES[Math.min(SCALES.length - 1, Math.max(0, Math.round(c.p.scale ?? 0)))].st;
+  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12 }),
+  process(c, s) {
+    const k = Math.min(SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1, Math.max(0, Math.round(c.p.scale ?? 0)));
+    if (k !== s.k) Object.assign(s, { k }, scaleSemis(k, s.tabs));
     const root = Math.round(c.p.root ?? 0);
-    for (let i = 0; i < c.n; i++) {
-      const semis = c.inp.in[i] * 12 - root;
-      const oct = Math.floor(semis / 12);
-      const w = semis - 12 * oct;
-      let best = sc[0];
-      let bd = Math.abs(w - best);
-      for (let k = 1; k <= sc.length; k++) {
-        const d = k < sc.length ? sc[k] : sc[0] + 12;
-        const dd = Math.abs(w - d);
-        if (dd < bd) {
-          bd = dd;
-          best = d;
-        }
-      }
-      c.out.out[i] = (12 * oct + best + root) / 12;
-    }
+    for (let i = 0; i < c.n; i++) c.out.out[i] = (quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root) / 12;
   },
 };
 

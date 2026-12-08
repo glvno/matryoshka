@@ -156,7 +156,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
     byId.set(sink.id, sink);
     add({ from: { module: m.id, port: 'gate' }, to: { module: sink.id, port: 'cv' } });
   }
-  const p: Patch = { version: 2, name, modules, cables, assemblies: [], ...(b.wavetables ? { wavetables: b.wavetables.map((t) => ({ ...t })) } : {}) };
+  const p: Patch = { version: 2, name, modules, cables, assemblies: [], ...(b.wavetables ? { wavetables: b.wavetables.map((t) => ({ ...t })) } : {}), ...(b.scales ? { scales: b.scales.map((t) => ({ ...t, notes: [...t.notes] })) } : {}) };
   const asms: AssemblyInst[] = p.assemblies!;
   let nextAsm = 1;
   const newAsm = (label: string, members: number[], params: ParamRef[] = []): AssemblyInst => {
