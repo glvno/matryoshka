@@ -11,6 +11,11 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.38': [
+    'Bluetooth MIDI: turn on GLO > SYSTEM 3/3 > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
+    'New factory sounds, version 32: install them when the editor offers. Until then the FM-1 plays its three built-in patches alone and says FACTORY SOUNDS MISSING.',
+    'Verona Drum 1 and Canvas now come with the factory sounds, which makes room in the firmware for Bluetooth MIDI.',
+  ],
   '1.37': [
     'FM-1 Big Screen and FM-1 Live show the FM-1\'s screen and lights on your computer over USB, and their on-screen panel can play it.',
     'A screen reader can speak the FM-1\'s screen: open fm1-reader\'s page with the FM-1 plugged in over USB.',
