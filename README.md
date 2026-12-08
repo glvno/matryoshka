@@ -137,7 +137,7 @@ Live can clock the FM-1 over Bluetooth MIDI today:
 1. On the FM-1, turn on GLO > SYSTEM 3/3 > BLUETOOTH.
 2. On the Mac, open Audio MIDI Setup, choose Window > Show MIDI Studio and click **Bluetooth**. Click **Connect** next to `Matryoshka` and its four letters and digits.
 3. In Live, open Settings > Link, Tempo & MIDI. On the FM-1's Bluetooth output port turn on **Sync**, and **Track** or **Remote** too if you want to send it notes or map its controls.
-4. On the FM-1, set GLO > MIDI > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > MIDI > TRANSPORT IN).
+4. On the FM-1, set GLO > MIDI 1/4 > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > MIDI 2/4 > TRANSPORT IN).
 5. Set that output port's **MIDI Clock Sync Delay** in Live to about 35 to 50 ms, so the FM-1 lands on Live's beat. Bluetooth delivers clock unevenly, so the FM-1 holds each tick to even it out (a measured median hold of 32 to 39 ms) and the radio adds its own delay ([D-1391](docs/ledger/link-and-midi.md#D-1391)). Fine-tune it by ear against a click.
 
 On an iPad, connect the FM-1 in AUM (or any app that turns Ableton Link into MIDI clock) and send its clock to the FM-1.
