@@ -21,11 +21,17 @@
 #define PAL_PJOIN 40u                            /* an entry's preset names joined with " + " at most (N1, pal_preset) */
 #define PAL_LABEL (PAL_PJOIN + 1u + 3u + PAL_NAME + 2u)   /* an entry's name as shown: PRESETS* | PATCH*, its zero */
 #define PAL_SHOW_INIT 1u                         /* 0: an entry whose preset is Init is named by its patch alone (D-1457) */
+#define PAL_SCN_DEV 0xFFu                        /* a scene's marker (#1481, D-1801): the last device record, dev 0xFF, */
+#define PAL_SCN 0x314E4353u                      /* structure 'SCN1', the flags as its namespace, the scene's name as its name */
+#define PAL_SCN_NOW 1u                           /* the marker's flags: bit 0 at once while playing (0: the next bar line) */
+#define PAL_IX_SCENE 1u                          /* pal_ix_t.rsv: the entry is a scene */
+#define PAL_IX_NOW 2u                            /* ... that lands at once while playing */
+#define PAL_IX_HERE 4u                           /* (the FM-1 tab: the scene is of the patch the page plays, pal_here) */
 enum { PAL_EMPTY, PAL_OK, PAL_MISSING };         /* a position's state (PALETTE_NOW's too) */
 
 /* the index in RAM, made from the record at boot and after every change to the bank or the palette (palette.c
- * pal_check): the slot, the pattern, the state, the entry's hash (CRC-16 of its bytes), the slot's binary length now
- * (0 when empty or missing) and the patch's name */
+ * pal_check): the slot, the pattern, the state, the scene bits (rsv: PAL_IX_SCENE, PAL_IX_NOW), the entry's hash (CRC-16
+ * of its bytes), the slot's binary length now (0 when empty or missing) and the patch's name */
 typedef struct {
     uint8_t slot, pattern, state, rsv;
     uint16_t hash, len;
@@ -37,18 +43,22 @@ static uint8_t pal_next = PAL_NONE;              /* the position waiting for the
 
 /* palette.c on the device (the editor's FM-1 tab: imports; panel_test: stand-ins).
  * pal_request: switch to pos (0..7): now when stopped, else at the next bar line; pos == pal_next cancels; PAL_NONE
- * cancels. Returns proto.c's status (S_OK, S_NONE empty, S_MISSING, S_CMD sandbox mode), aux (may be 0): 0 switched at
- * once, 1 waiting, 2 cancelled. Draws nothing (the caller says what it refused).
+ * cancels. A scene of the patch playing (#1481) loads its presets in place instead, at the bar line or at once. Returns
+ * proto.c's status (S_OK, S_NONE empty, S_MISSING, S_CMD sandbox mode, S_LOAD a scene of which nothing fits), aux (may
+ * be 0): 0 switched at once, 1 waiting, 2 cancelled. Draws nothing (the caller says what it refused) but a scene's
+ * NOTHING FITS.
  * pal_save: the running sound to pos (HOME + a black key held 1 s): the slot first when edited or in no slot, then the
- * entry; says what it did on the bar */
+ * entry; over a scene of the patch playing, the scene's presets updated instead; says what it did on the bar */
 static uint32_t pal_request(uint32_t pos, uint32_t *aux);
 static void pal_save(uint32_t pos);
 /* pal_preset: the names of position pos's device presets (in page order: the instrument first, D-942) joined with " + "
- * (N1, D-1694), as many whole names as fit in PAL_PJOIN characters, into out (PAL_PJOIN + 1 bytes), its length; 0 and ""
- * when it keeps none or pos is empty (the device: the record, palette.c; the FM-1 tab: the page's, fm1_ui.c; panel_test,
- * ui_preview: stand-ins). pal_label (ui.c): position pos's name as the FM-1 shows it, fitted into px pixels of FONT_S,
- * the playing one with the live asterisk (N7) */
+ * (N1, D-1694), as many whole names as fit in PAL_PJOIN characters, into out (PAL_PJOIN + 1 bytes), its length; a scene's
+ * name for a scene; 0 and "" when it keeps none or pos is empty (the device: the record, palette.c; the FM-1 tab: the
+ * page's, fm1_ui.c; panel_test, ui_preview: stand-ins). pal_here: position pos is a scene of the patch playing, whose
+ * recall loads no patch (the FM-1 tab: PAL_IX_HERE). pal_label (ui.c): position pos's name as the FM-1 shows it, fitted
+ * into px pixels of FONT_S, the playing one with the live asterisk (N7) */
 static uint32_t pal_preset(uint32_t pos, char *out);
+static int pal_here(uint32_t pos);
 static char *pal_label(char *out, uint32_t pos, uint32_t px);
 
 #endif

@@ -2,7 +2,8 @@
 // The palettes saved in this browser (#1236): each a name and 8 positions, each empty or a sound kept whole (the patch as
 // heard, the user presets its devices name, the name it shows), never a reference to a Library patch. Every palette in
 // memory, loaded once from IndexedDB (database matryoshka-palettes) and written through to it; Recently deleted for the
-// session; the chips a saved palette shows; the palette file (export / import).
+// session; the chips a saved palette shows; the palette file (export / import). A sound may be a palette scene (#1481,
+// `scene`): IndexedDB records simply carry the field, and a file holding one is version 2.
 
 import { assemblyById } from './assembly';
 import { fixPreset, sameName, type Preset } from './device-presets';
@@ -20,6 +21,10 @@ export const PALETTE_SLOTS = PALETTE_SIZE;
 /** the most palettes Recently deleted keeps (the oldest goes) */
 export const DELETED_LIMIT = 32;
 
+/** a saved sound that is a palette scene (#1481): its name, when it lands, and the devices it names, as the ids of its
+ *  patch's assemblies (their presets are the ones the patch is on) */
+export interface SoundScene { name: string; atOnce: boolean; devices: number[] }
+
 /** a sound in a saved palette, kept whole */
 export interface PaletteSound {
   /** the chip's name: the name it was added under */
@@ -28,6 +33,8 @@ export interface PaletteSound {
   patch: Patch;
   /** the user presets its devices name, with values (a factory one is named only) */
   presets: Preset[];
+  /** a scene: Send to FM-1 puts it there as one (absent: a sound entry) */
+  scene?: SoundScene;
 }
 
 export interface SavedPalette {
@@ -74,16 +81,20 @@ export function soundOf(name: string, patch: Patch, extra: readonly Preset[] = [
  *  Nothing else changes (owner 2026-11-27: "what's going to happen to the palettes i have saved?") */
 export function truthful(s: PaletteSound): PaletteSound {
   const patch = truePresetNames(s.patch, s.presets);
-  return { name: s.name, patch, presets: s.presets.filter((p) => namedBy(patch, p)) };
+  return { name: s.name, patch, presets: s.presets.filter((p) => namedBy(patch, p)), ...(s.scene ? { scene: s.scene } : {}) };
 }
 
-/** a saved palette's chip at `pos` (palette-view.ts): the sound's name as given, its devices' preset names, its pattern */
+/** a saved palette's chip at `pos` (palette-view.ts): the sound's name as given, its devices' preset names, its pattern; a
+ *  scene's: its devices' preset names alone, its name, when it lands and how many devices it names */
 export function soundChip(s: PaletteSound | null, pos: number): Chip {
+  const devs = s ? layout(s.patch).devs : [];
+  const named = s ? paletteDevices(s.patch).filter((d) => !s.scene || s.scene.devices.includes(devs[d.dev]?.asm ?? -1)) : [];
   return {
     pos, state: s ? 'ok' : 'empty', name: s?.name ?? '',
-    presets: s ? paletteDevices(s.patch).map((d) => d.name) : [],
+    presets: named.map((d) => d.name),
     pattern: s ? patchPattern(s.patch) : 0,
     cur: false, next: false, copy: true,
+    ...(s?.scene ? { scene: { name: s.scene.name, atOnce: s.scene.atOnce, devices: named.length } } : {}),
   };
 }
 
@@ -111,7 +122,10 @@ function readSound(raw: unknown, validate: (p: unknown) => Patch): PaletteSound 
     return null;
   }
   const presets = Array.isArray(r.presets) ? r.presets.map(fixPreset).filter((p): p is Preset => !!p) : [];
-  return { name: typeof r.name === 'string' ? r.name : patch.name, patch, presets };
+  const sc = r.scene as Partial<SoundScene> | undefined;
+  const scene = sc && typeof sc.name === 'string' && sc.name.trim() && Array.isArray(sc.devices) && sc.devices.length && sc.devices.every((d) => Number.isInteger(d))
+    ? { name: sc.name, atOnce: !!sc.atOnce, devices: sc.devices } : null;
+  return { name: typeof r.name === 'string' ? r.name : patch.name, patch, presets, ...(scene ? { scene } : {}) };
 }
 
 /** a palette as read from the backend: each sound checked (a failing one is empty); null when it is no palette */
@@ -357,17 +371,18 @@ export class SavedPaletteStore {
   }
 }
 
-/** the palette file's format mark and version */
+/** the palette file's format mark, and the newest version this editor reads: version 2 is a file holding a scene (#1481),
+ *  which older editors refuse; one without stays version 1 */
 export const PALETTE_FORMAT = 'matryoshka-palette';
-export const PALETTE_FILE_VERSION = 1;
+export const PALETTE_FILE_VERSION = 2;
 
 /** a palette file (its format mark: any version) */
 export const isPaletteFile = (raw: unknown): boolean =>
   !!raw && typeof raw === 'object' && 'format' in raw && raw.format === PALETTE_FORMAT;
 
-/** the palette as a file (2-space JSON): its name and sounds */
+/** the palette as a file (2-space JSON): its name and sounds; version 2 when a sound is a scene, else 1 */
 export const paletteFile = (p: SavedPalette): string =>
-  JSON.stringify({ format: PALETTE_FORMAT, version: PALETTE_FILE_VERSION, name: p.name, sounds: p.sounds }, null, 2);
+  JSON.stringify({ format: PALETTE_FORMAT, version: p.sounds.some((s) => s?.scene) ? 2 : 1, name: p.name, sounds: p.sounds }, null, 2);
 
 /** the palette file's name: the palette's name with letters, digits, spaces, - and _ only, spaces as - */
 export function paletteFileName(name: string): string {

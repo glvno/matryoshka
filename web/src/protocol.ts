@@ -37,7 +37,9 @@
 //               02 PUT, pos u8, ENTRY (none: empty)  ACK (seq = pos; 8 = the slot does not hold that name), then PALETTE_NOW
 //               03 ORDER, from[8]                    new position i takes old position from[i] (0xFF empty); ACK, PALETTE_NOW
 //               04 GO, pos u8 (0xFF cancel)          switch (stopped: at once, playing: at the bar line); ACK (seq = pos;
-//                                                    6 empty, 8 MISSING, 5 sandbox; aux 0 now, 1 waiting, 2 cancelled)
+//                                                    6 empty, 8 MISSING, 5 sandbox, 3 a scene none of whose presets
+//                                                    loads in place; aux 0 now, 1 waiting, 2 cancelled); a scene of the
+//                                                    patch playing loads in place: PALETTE_NOW with no SLOT_NOW before it
 //               05 NAME, name[20]                    the name of the patch uploaded under Live, for a hold-save; no reply
 //   1F FONT     op u8, then                          the font area (#602, INFO byte 20 bit 0; firmware/src/font_area.c):
 //               1                                    BEGIN: its header erased (the FM-1 draws the small type until COMMIT)
@@ -267,7 +269,7 @@
 //               [byte26 features from 1.34 on (Info.features26): bit0 PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2 and the
 //               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
 //               bit5 SAVE on the FM-1 keeps presets, bit6 screen names], [byte27 features from 1.36 on (Info.features27):
-//               bit0 PRESET_LOAD]. Also unasked
+//               bit0 PRESET_LOAD, bit1 palette scenes]. Also unasked
 //               after a LIVE when MIDI OUT changed since the editor last heard (feature bit 8), and when EDITOR changed after
 //               a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
@@ -615,6 +617,9 @@ export const FEATURE26_SCREEN_NAMES = 64;
 /** INFO byte 27 bit 0 (feature bit 48, 1.36): PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads
  *  itself, rebuilding the drawer (D-1698; 1.35.0 rebuilds drawers, feature bit 41, without it) */
 export const FEATURE27_PRESET_LOAD = 1;
+/** INFO byte 27 bit 1 (feature bit 49, 1.40): palette scenes (#1481): the FM-1 recalls an entry whose last device is the
+ *  scene marker (SCENE_DEV) in place, and takes a PUT of one; the editor writes no scene to an FM-1 without it */
+export const FEATURE27_SCENES = 2;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
@@ -1243,20 +1248,32 @@ export const PALETTE_SIZE = 8;
 /** the devices with a preset one entry keeps at most (the FM-1's PAL_DEVS) */
 export const PALETTE_DEVS = 12;
 /** ACK statuses for PALETTE (proto.c S_*) and what they mean there */
-export const PAL_OK = 0, PAL_RANGE = 1, PAL_FLASH = 4, PAL_REFUSED = 5, PAL_EMPTY = 6, PAL_MISSING = 8;
+export const PAL_OK = 0, PAL_RANGE = 1, PAL_LOAD = 3, PAL_FLASH = 4, PAL_REFUSED = 5, PAL_EMPTY = 6, PAL_MISSING = 8;
 export const PAL_STATUS: Record<number, string> = {
-  [PAL_OK]: 'ok', [PAL_RANGE]: 'refused (a bad position or entry)', [PAL_FLASH]: 'flash error', [PAL_REFUSED]: 'refused in sandbox mode',
-  [PAL_EMPTY]: 'that position is empty', [PAL_MISSING]: 'that slot no longer holds the patch',
+  [PAL_OK]: 'ok', [PAL_RANGE]: 'refused (a bad position or entry)', [PAL_LOAD]: 'none of the scene\'s presets can load into the patch playing',
+  [PAL_FLASH]: 'flash error', [PAL_REFUSED]: 'refused in sandbox mode', [PAL_EMPTY]: 'that position is empty', [PAL_MISSING]: 'that slot no longer holds the patch',
 };
 /** GO's ACK aux: switched at once (stopped), waiting for the bar line, the waiting switch cancelled */
 export const PAL_GO_NOW = 0, PAL_GO_WAITING = 1, PAL_GO_CANCELLED = 2;
 /** one device's preset in an entry: the device's index in the patch's device extras, its structure and the preset's
  *  namespace (0: not known, the FM-1 looks it up by name), and the preset's name (1..16 characters) */
 export interface PaletteDevice { dev: number; structure: number; pstructure: number; name: string }
-/** an entry: the slot (0..63), the pattern (0-based), the slot's patch name when saved, the devices' presets, and the
- *  patch's own tempo (Main's TEMPO row in BPM, Q11a; absent: the entry keeps none; only an FM-1 with
- *  FEATURE26_PALETTE_TEMPO keeps it) */
-export interface PaletteEntry { slot: number; pattern: number; name: string; devices: PaletteDevice[]; tempo?: number }
+/** a scene (#1481, FEATURE27_SCENES): an entry whose last device record is a marker, device SCENE_DEV with structure
+ *  SCENE_STRUCTURE ("SCN1"), its flags in place of the namespace (SCENE_AT_ONCE; no other bit may be set) and the scene's
+ *  name (1..16 printable characters) in place of a preset name. The marker counts in ndev, so a scene names 1..SCENE_DEVS
+ *  devices. Recalled while its patch plays, the FM-1 loads its presets in place (no patch load) at the next bar line, or
+ *  at once when stopped or `atOnce`; the devices it does not name keep what they play */
+export const SCENE_DEV = 0xff;
+export const SCENE_STRUCTURE = 0x314e4353;
+/** a scene's flag: it lands at once while playing (0: at the next bar line) */
+export const SCENE_AT_ONCE = 1;
+/** the devices a scene names at most: the marker takes one of PALETTE_DEVS */
+export const SCENE_DEVS = PALETTE_DEVS - 1;
+export interface PaletteScene { name: string; atOnce: boolean }
+/** an entry: the slot (0..63), the pattern (0-based), the slot's patch name when saved, the devices' presets (a scene's
+ *  marker not among them), the patch's own tempo (Main's TEMPO row in BPM, Q11a; absent: the entry keeps none; only an
+ *  FM-1 with FEATURE26_PALETTE_TEMPO keeps it), and, for a scene, its name and when it lands */
+export interface PaletteEntry { slot: number; pattern: number; name: string; devices: PaletteDevice[]; tempo?: number; scene?: PaletteScene }
 /** a position as PALETTE_NOW lists it: 0 empty, 1 ok, 2 missing; hash: CRC-16 of the entry's bytes; len: the slot's
  *  binary length now (0 when missing or empty), for D-605 matching */
 export interface PalettePos { state: 0 | 1 | 2; slot: number; pattern: number; hash: number; len: number; name: string }
@@ -1274,18 +1291,22 @@ const readName = (p: ArrayLike<number>, at: number, n: number): string => {
 const u32le = (v: number): number[] => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
 
 /** an entry's bytes, the same in the FM-1's flash and on the link: slot, pattern, name[20], ndev, then per device dev u8,
- *  structure u32, pstructure u32, nl u8, name[nl]; then, with a tempo (and `tempo` not false: an FM-1 without
- *  FEATURE26_PALETTE_TEMPO), i32 LE tempo in Q16 BPM. The name is written as given (callers pass deviceName); a preset name
- *  is cut to 16 printable characters, and devices past PALETTE_DEVS or without a name are left out */
+ *  structure u32, pstructure u32, nl u8, name[nl]; a scene's marker last among them; then, with a tempo (and `tempo` not
+ *  false: an FM-1 without FEATURE26_PALETTE_TEMPO), i32 LE tempo in Q16 BPM. The name is written as given (callers pass
+ *  deviceName); a preset name and a scene's name are cut to 16 printable characters, and devices past PALETTE_DEVS
+ *  (a scene: SCENE_DEVS) or without a name are left out */
 export function encodePaletteEntry(e: PaletteEntry, tempo = true): number[] {
-  const devs = e.devices.map((d) => ({ ...d, name: devicePresetName(d.name) })).filter((d) => d.name).slice(0, PALETTE_DEVS);
+  const sceneName = e.scene ? devicePresetName(e.scene.name) : '';
+  const devs = e.devices.map((d) => ({ ...d, name: devicePresetName(d.name) })).filter((d) => d.name).slice(0, sceneName ? SCENE_DEVS : PALETTE_DEVS);
+  if (sceneName) devs.push({ dev: SCENE_DEV, structure: SCENE_STRUCTURE, pstructure: e.scene!.atOnce ? SCENE_AT_ONCE : 0, name: sceneName });
   const out = [e.slot & 0xff, e.pattern & 0xff, ...nameBytes(e.name, NAME_BYTES), devs.length];
   for (const d of devs) out.push(d.dev & 0xff, ...u32le(d.structure), ...u32le(d.pstructure), d.name.length, ...nameBytes(d.name, d.name.length));
   const q = tempo && e.tempo ? Math.round(e.tempo * 65536) | 0 : 0;
   if (q) out.push(...u32le(q));
   return out;
 }
-/** the entry from its bytes, null when malformed (short, too many devices, a name length out of 1..16) */
+/** the entry from its bytes, null when malformed (short, too many devices, a name length out of 1..16, a scene's marker
+ *  anywhere but last). A scene's flag bits this editor does not know are ignored, as the FM-1 ignores them reading */
 export function decodePaletteEntry(bytes: ArrayLike<number>): PaletteEntry | null {
   const b = Array.from(bytes);
   if (b.length < 23) return null;
@@ -1301,8 +1322,11 @@ export function decodePaletteEntry(bytes: ArrayLike<number>): PaletteEntry | nul
     at += 10 + nl;
   }
   if (at !== b.length && at + 4 !== b.length) return null;
+  const marker = devices.findIndex((d) => d.dev === SCENE_DEV && d.structure === SCENE_STRUCTURE);
+  if (marker >= 0 && marker !== devices.length - 1) return null;
+  const m = marker >= 0 ? devices.pop()! : null;
   const q = at + 4 === b.length ? u32at(b, at) | 0 : 0;
-  return { slot: b[0], pattern: b[1], name: readName(b, 2, NAME_BYTES), devices, ...(q ? { tempo: q / 65536 } : {}) };
+  return { slot: b[0], pattern: b[1], name: readName(b, 2, NAME_BYTES), devices, ...(q ? { tempo: q / 65536 } : {}), ...(m ? { scene: { name: m.name, atOnce: !!(m.pstructure & SCENE_AT_ONCE) } } : {}) };
 }
 /** PALETTE_NOW's hash of an entry: CRC-16/CCITT-FALSE of its bytes */
 export const paletteHash = (e: PaletteEntry): number => crc16(encodePaletteEntry(e));

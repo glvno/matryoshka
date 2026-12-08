@@ -8,8 +8,9 @@ import { closeFloat, floatOpen, openFloat } from './popover';
 /** `hover`: called with true while the item is pointed at or (after the first move) has the focus, false when that ends
  *  or the menu closes: a preview of what it does (an instrument's preset, D-1403). `badge`: a second button at the end of
  *  the item's row, with its own action (an older-version preset's "older version · Update", D-1658); when it returns
- *  items, they take the row's place and the menu stays open (a choice the action needs first) */
-export type MenuItem = { text: string; run: () => void; key?: string; danger?: boolean; rule?: boolean; hover?: (on: boolean) => void; badge?: MenuBadge };
+ *  items, they take the row's place and the menu stays open (a choice the action needs first). `disabled`: the item is
+ *  greyed with this hint as its hover text, and does nothing (Save scene… on firmware without scenes, #1481) */
+export type MenuItem = { text: string; run: () => void; key?: string; danger?: boolean; rule?: boolean; hover?: (on: boolean) => void; badge?: MenuBadge; disabled?: string };
 export type MenuBadge = { text: string; tag?: string; title: string; run: () => MenuItem[] | void };
 
 /** open `items` under `anchor` (above it when there is no room below), or at a point of the window (`at`: a right-click's;
@@ -47,10 +48,15 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
     return b;
   };
   const make = (it: MenuItem): HTMLElement => {
-    const b = button((it.danger ? 'danger' : '') + (it.rule && !it.badge ? ' rule' : ''), it, () => {
+    const b = button((it.danger ? 'danger' : '') + (it.rule && !it.badge ? ' rule' : '') + (it.disabled ? ' disabled' : ''), it, () => {
+      if (it.disabled) return;
       closeFloat();
       it.run();
     });
+    if (it.disabled) {
+      b.title = it.disabled;
+      b.setAttribute('aria-disabled', 'true');
+    }
     const text = document.createElement('span');
     text.textContent = it.text;
     b.append(text);

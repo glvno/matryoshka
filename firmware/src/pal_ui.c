@@ -200,7 +200,14 @@ static void pal_draw(void)
             lcd_fill(HC_IX, y, HC_IW, HC_ROW - 2u, bg);
             text_bc(&FONT_S, HC_IX + 2u, y + 2u, ">", ink, bg, HC_X0 - HC_IX - 2u, TA_LEFT);
         }
-        text_bc(&FONT_S, HC_X0, y + 2u, r, ink, bg, PAL_ROW_W, TA_LEFT);
+        if (pal_ix[i].rsv & PAL_IX_SCENE) {         /* a scene: its number in a filled box, then its name (#1481, D-1470) */
+            char d[2] = { r[0], 0 };
+            uint32_t dw = text_w(&FONT_S, d, -1), x = HC_X0 + text_w(&FONT_S, r, 2);
+            lcd_fill(HC_X0 - 1u, y + 1u, dw + 2u, HC_ROW - 4u, ink);
+            text_bc(&FONT_S, HC_X0, y + 2u, d, bg, ink, dw, TA_LEFT);
+            text_bc(&FONT_S, x, y + 2u, r + 2, ink, bg, PAL_ROW_W - (x - HC_X0), TA_LEFT);
+        } else
+            text_bc(&FONT_S, HC_X0, y + 2u, r, ink, bg, PAL_ROW_W, TA_LEFT);
     }
     pal_msg_shown = msg_until;
     if (msg_until && fm1_ms < msg_until)            /* (the bar's message, under the card's edge: here) */

@@ -9,11 +9,16 @@
  * written into its bytes, its tempo (v2) into Main's TEMPO row and its pattern selected (the song off). The audio
  * interrupt fades the old sound out so that it ends on the bar's sample and stops the engine there; pal_switch_poll then
  * loads the prepared patch (the gap is eng_load's time) and the new sound fades in over one half. Stopped, it switches
- * at once after a 5 ms fade. */
+ * at once after a 5 ms fade.
+ *
+ * A scene (#1481, D-1800) of the patch playing loads no patch: its devices' presets are resolved when it is asked for
+ * (pages_ui.c pal_scene_resolve), and on the bar line (or at once) the main loop loads them into the running patch in one
+ * pass (pal_scene_load: no fade, no gap, the pattern and the song go on). A scene of another patch is a switch. */
 #include "pal_store.h"
 
 #define PAL_LEAD_SAMPLES (20u * ENG_SR / 1000u)  /* a bar line at least this far ahead (the fade plus margin) */
 #define PAL_DRAW_HOLD 2646u                      /* the redraw waits while the stop is due within 60 ms */
+#define PAL_SC_HALF 128u                         /* a scene loads once its bar line is within the next audio half */
 
 static uint32_t pal_buf_len;                     /* the prepared patch in bank_buf: its length, slot and name */
 static uint8_t pal_buf_slot;
@@ -24,14 +29,28 @@ static uint8_t pal_defer, pal_now_due;           /* a link command answers first
 static int32_t pal_last_rt = -1;                 /* the last switch: the run tick at its load (-1: stopped), the bar's */
 static uint32_t pal_last_bar, pal_switches;      /* ticks then, switches since power-on (DIAG page 202) */
 
+/* a scene waiting to load in place (#1481): pal_next is it while pal_sc is 1; its bar line's run tick (-1 at once), its
+ * resolved devices (their binary index and list entry, pages_ui.c pal_scene_resolve), how many it names, and the preset
+ * store's counts when it was resolved (a preset stored or deleted meanwhile calls it off) */
+static uint8_t pal_sc ENG_POOL, pal_sc_n ENG_POOL, pal_sc_all ENG_POOL;
+static int32_t pal_sc_bar ENG_POOL;
+static uint32_t pal_sc_sig ENG_POOL;
+static uint8_t pal_sc_bin[PAL_DEVS] ENG_POOL;
+static uint16_t pal_sc_ent[PAL_DEVS] ENG_POOL;
+static uint32_t pal_sc_dg[5] ENG_POOL;           /* the last scene's DIAG 202 words 3..7 (pal_diag) */
+
 /* DIAG page 202 (main.c m1_diag): the last switch's run tick at the load (a bar line's when it waited for one), the bar's
- * ticks then, the switches since power-on: three u32 LE (tools/m1_link.py, the scenarios check a switch lands on a bar) */
+ * ticks then, the switches since power-on; then the scenes loaded in place since power-on, the last one's bar line (its
+ * run tick, -1 at once), the samples from the next audio half's start to it when its pass began, the pass's time in
+ * microseconds, and the audio halves rendered during the pass | its devices loaded << 8 | left out << 16: eight u32 LE
+ * (tools/m1_link.py, the scenarios check a switch lands on a bar and a scene within a half of it) */
 static uint32_t pal_diag(uint8_t *out)
 {
-    uint32_t w[3] = { (uint32_t)pal_last_rt, pal_last_bar, pal_switches }, i;
-    for (i = 0; i < 12u; i++)
+    uint32_t w[8] = { (uint32_t)pal_last_rt, pal_last_bar, pal_switches, pal_sc_dg[0], pal_sc_dg[1], pal_sc_dg[2], pal_sc_dg[3],
+                      pal_sc_dg[4] }, i;
+    for (i = 0; i < 32u; i++)
         out[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
-    return 12;
+    return 32;
 }
 static int pal_slot_name(uint32_t slot, char *name, uint32_t *len)
 {
@@ -46,15 +65,17 @@ static int pal_slot_name(uint32_t slot, char *name, uint32_t *len)
     return 0;
 }
 /* palette.h: the entry's device presets' names joined with " + " (N1), read from the record (pal_capture writes them in
- * page order); a name that would pass PAL_PJOIN characters is left out with those after it */
+ * page order); a name that would pass PAL_PJOIN characters is left out with those after it. A scene: its name */
 static uint32_t pal_preset(uint32_t pos, char *out)
 {
     uint8_t e[PAL_ENTRY_MAX];
-    uint32_t at, n = 0, w = 0, i, k, nl, ndev = 0;
+    uint32_t at, n = 0, w = 0, i, k, nl, ndev = 0, mk = 0;
     if (pos < PAL_N && pal_ix[pos].state != PAL_EMPTY && !pal_at(pos, &at, &n) && n >= PAL_FIXED + 11u && n <= PAL_ENTRY_MAX
         && !st_read(at + 2u, e, n))
         ndev = e[PAL_FIXED - 1u];
-    for (at = PAL_FIXED, k = 0; k < ndev && at + 10u <= n; k++, at += 10u + nl) {
+    if (ndev && (pal_ix[pos].rsv & PAL_IX_SCENE) && pal_devs_end(e, n, &mk) && mk)
+        ndev = 1;                                /* (the marker's name alone) */
+    for (at = mk ? mk : PAL_FIXED, k = 0; k < ndev && at + 10u <= n; k++, at += 10u + nl) {
         nl = e[at + 9u];
         if (!nl || nl > PAL_PNAME || at + 10u + nl > n || w + (w ? 3u : 0u) + nl > PAL_PJOIN)
             break;
@@ -68,6 +89,14 @@ static uint32_t pal_preset(uint32_t pos, char *out)
     }
     out[w] = 0;
     return w;
+}
+/* palette.h: position pos is a scene of the patch playing: the slot playing holds its patch, or the editor's patch under
+ * Live came under its name (PALETTE NAME); an edited patch counts */
+static int pal_here(uint32_t pos)
+{
+    const pal_ix_t *x = &pal_ix[pos < PAL_N ? pos : 0u];
+    return pos < PAL_N && (x->rsv & PAL_IX_SCENE) && x->state == PAL_OK
+        && (cur_from_editor ? pal_name_eq(pal_live_name, x->name) : cur_preset == x->slot);
 }
 
 /* PALETTE_NOW's payload (6 + 8 x 27 bytes) */
@@ -119,12 +148,14 @@ static void pal_bank_changed(void)
         pal_changed();
 }
 
-/* a waiting switch dropped: the old sound comes back up (it was never unloaded) */
+/* a waiting switch dropped: the old sound comes back up (it was never unloaded); a waiting scene armed no fade */
 static int pal_unwait(void)
 {
     if (pal_next == PAL_NONE)
         return 0;
-    pal_fade_cancel();
+    if (!pal_sc)
+        pal_fade_cancel();
+    pal_sc = 0;
     pal_next = PAL_NONE;
     return 1;
 }
@@ -154,19 +185,19 @@ static void pal_pattern_into(uint8_t *p, uint32_t len, uint32_t pattern)
 }
 
 /* position pos into bank_buf, ready to load: its presets, its pattern and its tempo (v2, Q11a: Main's TEMPO row, the
- * patch's own; under TEMPO GLOBAL the global one still plays, D-907). 0, else -1 (empty, or the slot no longer holds the
- * entry's name) */
-static int pal_prepare(uint32_t pos)
+ * patch's own; under TEMPO GLOBAL the global one still plays, D-907). A scene's devices up to its marker. 0, else -1
+ * (empty, or the slot no longer holds the entry's name) */
+static __attribute__((noinline)) int pal_prepare(uint32_t pos)   /* (not inlined: its entry off pal_scene_request's chain) */
 {
     uint8_t e[PAL_ENTRY_MAX];
-    uint32_t n = pal_entry(pos, e), len = 0, end = pal_devs_end(e, n);
+    uint32_t n = pal_entry(pos, e), len = 0, mk, end = pal_devs_end(e, n, &mk);
     int32_t tempo = pal_entry_tempo(e, n);
     char name[M1_NAME + 1];
     bank_claim();                                /* (a preset load's glides in it end first: main.c, #1545) */
     if (!end || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
         return -1;
     (void)fs_slot_presets(bank_buf, &len, name, sl_buf);   /* (a factory slot: the user presets SAVE kept there, D-1693) */
-    (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, end - (PAL_FIXED - 1u));
+    (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, (mk ? mk : end) - (PAL_FIXED - 1u));
     pal_pattern_into(bank_buf, len, e[1]);
     if (tempo)
         pal_tempo_into(bank_buf, &len, M1_PATCH_MAX, tempo);
@@ -174,6 +205,95 @@ static int pal_prepare(uint32_t pos)
     pal_buf_slot = e[0];
     put(pal_buf_name, name)[0] = 0;
     return 0;
+}
+
+/* the bar after a scene (#1481, D-1470): SCENE 3: DROP; SCENE 3: 2 LEFT OUT (devices whose preset did not load, left as
+ * they were); SCENE 3: NOTHING FITS (nothing changed) */
+static void pal_scene_msg(uint32_t pos, uint32_t got, uint32_t left)
+{
+    char m[9u + PAL_PJOIN + 1u], num[4], *p;
+    uint32_t n, i;
+    fmt_int(num, (int32_t)pos + 1);
+    p = put(put(put(m, MSG_SCENE), num), ": ");
+    if (!got)
+        p = put(p, MSG_SCENE_NONE);
+    else if (left) {
+        fmt_int(num, (int32_t)left);
+        p = put(put(p, num), MSG_SCENE_LEFT);
+    } else
+        for (n = pal_preset(pos, p), i = 0; i < n; i++, p++)
+            if (*p >= 'a' && *p <= 'z')
+                *p = (char)(*p - 32);
+    *p = 0;
+    ui_msg(m, NUDGE_MS);
+}
+
+/* a scene of the patch playing asked for (pal_request): its devices resolved now (pages_ui.c pal_scene_resolve), then it
+ * waits for its bar line (a waiting scene's, else the first at least PAL_LEAD_SAMPLES away), or for the main loop's next
+ * pass when the transport is stopped or the scene lands at once (pal_switch_poll: never loaded from inside a link
+ * command or a key's frame). A switch waiting is called off. S_OK; S_LOAD when nothing of it fits (the bar says so,
+ * nothing changes, a switch or scene waiting stays) */
+static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32_t *aux)
+{
+    uint8_t e[PAL_ENTRY_MAX], bin[PAL_DEVS];
+    uint16_t ent[PAL_DEVS];
+    uint32_t n = pal_entry(pos, e), mk, got, i;
+    int32_t bar;
+    if (!pal_devs_end(e, n, &mk) || !mk)
+        return S_MISSING;
+    got = pal_scene_resolve(e + PAL_FIXED, mk - PAL_FIXED, bin, ent);
+    if (!got) {
+        pal_scene_msg(pos, 0, 0);
+        return S_LOAD;
+    }
+    bar = pal_sc ? pal_sc_bar : eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
+    (void)pal_unwait();
+    if (pal_ix[pos].rsv & PAL_IX_NOW)
+        bar = -1;
+    for (i = 0; i < got; i++) {
+        pal_sc_bin[i] = bin[i];
+        pal_sc_ent[i] = ent[i];
+    }
+    pal_sc_n = (uint8_t)got;
+    pal_sc_all = (uint8_t)(e[PAL_FIXED - 1u] - 1u);
+    pal_sc_bar = bar;
+    pal_sc_sig = ps_seq + dn_epoch;
+    pal_sc = 1;
+    pal_next = (uint8_t)pos;
+    if (aux)
+        *aux = bar >= 0;
+    pal_changed();
+    return S_OK;
+}
+
+/* the main loop (pal_switch_poll): a waiting scene loads once its bar line falls in the next audio half (on MIDI clock
+ * also once the bar's tick has come; stopped or at once: now), in one pass: the values take effect from that half's first
+ * sample. The editor hears PALETTE_NOW alone (no PARAM_NOW: it loads the scene itself). A preset stored or deleted since
+ * the request calls it off */
+static __attribute__((noinline)) void pal_scene_poll(void)
+{
+    uint32_t pos = pal_next, due = pal_sc_bar < 0 ? 0u : eng_samples_to(pal_sc_bar), t0, h0, got;
+    if (due > PAL_SC_HALF)
+        return;
+    pal_sc = 0;
+    pal_next = PAL_NONE;
+    if (pal_sc_sig != ps_seq + dn_epoch) {
+        pal_changed();
+        return;
+    }
+    t0 = fm1_ticks();
+    h0 = eng_halves;
+    bank_claim();                                /* (bank_buf for the loads' glides: a waiting drawer rebuild is dropped) */
+    got = pal_scene_load(pal_sc_bin, pal_sc_ent, pal_sc_n);
+    pal_sc_dg[0]++;
+    pal_sc_dg[1] = (uint32_t)pal_sc_bar;
+    pal_sc_dg[2] = due;
+    pal_sc_dg[3] = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    pal_sc_dg[4] = ((eng_halves - h0) & 0xFFu) | got << 8 | (uint32_t)(pal_sc_all - got) << 16;
+    pal_scene_msg(pos, got, pal_sc_all - got);
+    if (got)
+        pal_cur = (uint8_t)pos;
+    pal_changed();
 }
 
 static uint32_t pal_request(uint32_t pos, uint32_t *aux)
@@ -200,10 +320,13 @@ static uint32_t pal_request(uint32_t pos, uint32_t *aux)
     }
     if (pal_ix[pos].state == PAL_EMPTY)
         return S_NONE;
+    if (pal_here(pos))                           /* a scene of the patch playing: in place (#1481) */
+        return pal_scene_request(pos, aux);
     if (pal_ix[pos].state != PAL_OK || pal_prepare((uint32_t)pos)) {
         pal_bank_changed();
         return S_MISSING;
     }
+    pal_sc = 0;                                  /* (a scene waiting is replaced: the switch arms its own fade) */
     pal_next = (uint8_t)pos;
     bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
     if (eng_run || pal_fade_st)
@@ -222,6 +345,10 @@ static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: o
     uint32_t pos = pal_next, len = pal_buf_len, i;
     char name[PAL_NAME + 1];
     int rc;
+    if (pal_sc) {
+        pal_scene_poll();
+        return;
+    }
     if (pos == PAL_NONE || (!pal_fade_stopped() && (eng_run || pal_fade_st)))
         return;
     if (pal_slot_name(pal_buf_slot, name, &i) || !pal_name_eq(name, pal_buf_name)) {   /* gone meanwhile */
@@ -265,11 +392,39 @@ static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: o
     pal_changed();
 }
 
-/* the redraw waits while the stop is near: the main loop must come round at once when the engine stops */
+/* the redraw waits while the stop is near, or a scene's bar line (its load at once: the next pass): the main loop must
+ * come round at once */
 static int pal_draw_held(void)
 {
     int32_t d = pal_fade_due();
-    return d >= 0 && d < (int32_t)PAL_DRAW_HOLD;
+    return (d >= 0 && d < (int32_t)PAL_DRAW_HOLD) || (pal_sc && (pal_sc_bar < 0 || eng_samples_to(pal_sc_bar) < PAL_DRAW_HOLD));
+}
+
+/* HOME + a black key held 1 s over a scene of the patch playing (pal_save): the scene updated, each device it names taking
+ * the preset that device has now (pages_ui.c pal_scene_names); its name, its devices, when it lands and the slot stay
+ * (D-1471) */
+static __attribute__((noinline)) void pal_scene_save(uint32_t pos)
+{
+    uint8_t e[PAL_ENTRY_MAX], o[PAL_ENTRY_MAX], from[PAL_N];
+    uint32_t n = pal_entry(pos, e), mk, i;
+    char m[27], num[4];
+    (void)pal_unwait();
+    if (!pal_devs_end(e, n, &mk) || !mk || !(n = pal_scene_names(e, n, mk, o))) {
+        ui_msg("ERROR", NUDGE_MS);
+        return;
+    }
+    for (i = 0; i < PAL_N; i++)
+        from[i] = (uint8_t)i;
+    if (pal_write(from, pos, o, n)) {
+        ui_msg("ERROR", NUDGE_MS);
+        return;
+    }
+    (void)pal_check();
+    pal_cur = (uint8_t)pos;
+    fmt_int(num, (int32_t)pos + 1);
+    put(put(put(m, MSG_SCENE), num), MSG_SCENE_UPDATED)[0] = 0;
+    ui_msg(m, NUDGE_MS);
+    pal_changed();
 }
 
 /* "PATCH 31": the name of an editor's patch stored with no name sent */
@@ -283,14 +438,12 @@ static void pal_unnamed(char *name, uint32_t slot)
     put(p, num)[0] = 0;
 }
 
-static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: off panel_status's frame, #1452) */
+static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inlined: off panel_status's frame, #1452) */
 {
     uint8_t e[PAL_ENTRY_MAX], from[PAL_N];
     uint32_t i, slot = PAL_NONE, n;
     int32_t t;
     char m[27], num[4], *p;
-    if (pos >= PAL_N)
-        return;
     if (sb_on) {
         ui_msg(MSG_SANDBOX_PATCH_STAYS, NUDGE_MS);
         return;
@@ -353,6 +506,16 @@ static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: 
     }
     ui_msg(m, NUDGE_MS);
     pal_changed();
+}
+/* palette.h: a scene of the patch playing is updated, any other position takes the sound playing */
+static void pal_save(uint32_t pos)
+{
+    if (pos >= PAL_N)
+        return;
+    if (!sb_on && flash_ok && pal_here(pos))
+        pal_scene_save(pos);
+    else
+        pal_save_sound(pos);
 }
 
 /* boot, after patch_boot: the record and the index */

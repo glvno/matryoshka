@@ -14,7 +14,10 @@
 // carry their own presets, sent by their names; `from` says which one the FM-1's palette still is), and the FM-1's palette
 // is captured as sounds (capture: each position's copy with its entry applied, the presets only the FM-1 has read back).
 // The link: protocol.ts PALETTE / PALETTE_NOW / PALETTE_ENTRY (feature bit 31). With no FM-1 the chips show the last
-// palette read, read-only (kept in this browser).
+// palette read, read-only (kept in this browser). A scene (#1481, palette-scene.ts) is an entry that names presets for
+// some devices of its patch and loads them in place: saved as add saves a sound (its devices' presets alone), recalled
+// into the patch heard when that is its patch (by structure, D-1227), else opened as any entry; under Live the editor
+// loads it when the FM-1 says it landed in place (PALETTE_NOW with no SLOT_NOW before it).
 import { assemblyById } from './assembly';
 import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candidate, type KnownCopy } from './bank';
 import { readLabel } from './patch-reader';
@@ -26,14 +29,14 @@ import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
-import { devicePresetName, holdsPatch, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_FLAG_V2, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
-import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
+import { devicePresetName, holdsPatch, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_LOAD, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_FLAG_V2, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, SCENE_DEVS, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteDevice, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
+import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryAssembly, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, sceneFits, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { alignDrawers } from './drawer-align';
 import { withDcRows } from './fx-drawer';
 import { withSlotScOut } from './factory-bank';
 import { archivedBase, relocatedPatches } from './community-factory';
-import { soundOf, type PaletteSound } from './saved-palettes';
+import { soundOf, type PaletteSound, type SoundScene } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
 import { structureAndRows, structureOf } from './structure';
 import { drawerRecordFor, olderDrawerRelease, olderDrawers, todayDrawer } from './older-drawer';
@@ -57,10 +60,11 @@ export const PALETTE_WIDENED = 'matryoshka.palette-widened';
  *  ones the FM-1 needs to be sent (a factory preset is on it already; a name this browser has no preset of has nothing
  *  to send, and the device plays the slot's own values on the FM-1). One made on another version of the device's
  *  instrument is the card's listed one (its original goes, translated, sendPresets). `extra`: a saved sound's own
- *  presets, looked up after this browser's (a sound from another browser sends its presets by their names) */
-export function entryPresets(patch: Patch, extra: readonly Preset[] = []): { name: string; preset: Preset }[] {
+ *  presets, looked up after this browser's (a sound from another browser sends its presets by their names); `only`: the
+ *  entry's devices to take (a scene's) */
+export function entryPresets(patch: Patch, extra: readonly Preset[] = [], only: (d: PaletteDevice) => boolean = () => true): { name: string; preset: Preset }[] {
   const devs = layout(patch).devs;
-  return paletteDevices(patch).flatMap((d) => {
+  return paletteDevices(patch).filter(only).flatMap((d) => {
     const asm = devs[d.dev].asm, a = asm === undefined ? undefined : assemblyById(patch, asm);
     if (!a) return [];
     const known = rememberedPreset(patch, a);
@@ -73,6 +77,27 @@ export function entryPresets(patch: Patch, extra: readonly Preset[] = []): { nam
     return theirs ? [{ name: d.name, preset: theirs }] : [];
   });
 }
+
+/** an entry device of `patch` (the patch its device indices count in) is one of `scene`'s devices (assembly ids) */
+const inScene = (patch: Patch, scene: SoundScene): ((d: PaletteDevice) => boolean) => {
+  const devs = layout(patch).devs;
+  return (d) => scene.devices.includes(devs[d.dev]?.asm ?? -1);
+};
+
+/** entry `e` of `patch` as scene `scene`: only the devices of its assemblies (SCENE_DEVS at most), its name and when it
+ *  lands */
+const asScene = (e: PaletteEntry, patch: Patch, scene: SoundScene): PaletteEntry =>
+  ({ ...e, devices: e.devices.filter(inScene(patch, scene)).slice(0, SCENE_DEVS), scene: { name: scene.name, atOnce: scene.atOnce } });
+
+/** scene entry `e` as a saved sound keeps it (saved-palettes.ts SoundScene): its devices as the assemblies of `patch` they
+ *  name (entryAssembly); undefined for an entry that is no scene, or none of whose devices `patch` has */
+export function sceneIn(e: PaletteEntry, patch: Patch): SoundScene | undefined {
+  const devices = e.scene ? e.devices.flatMap((x) => entryAssembly(patch, x)?.id ?? []) : [];
+  return e.scene && devices.length ? { name: e.scene.name, atOnce: e.scene.atOnce, devices } : undefined;
+}
+
+/** what Save scene… says without the feature bit (FEATURE27_SCENES) */
+export const SCENES_NEED = 'Scenes need FM-1 firmware 1.40 or later';
 
 /** this browser's copy of a sound it put into the palette: the patch FM-1 slot `slot` holds under its name `name`, as
  *  Add to palette stored it there (or found it there byte for byte), or as a hold-save on the FM-1 stored the patch the
@@ -189,7 +214,7 @@ export interface Chip {
   pos: number;
   state: 'empty' | 'ok' | 'missing';
   name: string;
-  /** its devices' preset names */
+  /** its devices' preset names (a scene's: the devices it names) */
   presets: string[];
   pattern: number;
   /** playing on the FM-1 / waiting for the bar line there */
@@ -202,6 +227,9 @@ export interface Chip {
   /** the playing chip while the sound the editor plays is its sound with an engine's values changed (the live asterisk,
    *  owner 2026-12-02, N7) */
   star?: boolean;
+  /** a scene (#1481): its name, when it lands, how many devices it names; with the open patch the scene's (`here`), how
+   *  many of them that patch can still load (`fit`, said only when fewer) */
+  scene?: { name: string; atOnce: boolean; devices: number; here?: boolean; fit?: number };
 }
 
 /** what the palette needs from the editor */
@@ -214,6 +242,8 @@ export interface PalettePorts {
     putPaletteEntry(pos: number, e: PaletteEntry | null): Promise<void>;
     /** the FM-1 keeps an entry's tempo (FEATURE26_PALETTE_TEMPO, Q11a); absent: it does not */
     readonly paletteTempo?: boolean;
+    /** the FM-1 recalls scenes and takes a PUT of one (FEATURE27_SCENES, #1481); absent: it does not */
+    readonly scenes?: boolean;
     orderPalette(from: readonly (number | null)[]): Promise<void>;
     goPalette(pos: number | null): Promise<Ack>;
     readBank(): Promise<SlotInfo[]>;
@@ -253,6 +283,10 @@ export interface PalettePorts {
    *  `adopt`: the FM-1 plays it already (a switch under Live): no upload; `slot`: the FM-1 slot it came from, as it held
    *  it (none when the firmware cannot send a slot back or its read failed) */
   open(patch: Patch, o: { adopt: boolean; from: string; slot?: SlotOrigin }): void;
+  /** load scene `entry`'s presets into the candidate heard, values only (preset-fit applyScene), one undo step; `fm1`: the
+   *  FM-1 loaded it in place under Live, so nothing goes back. The preset names it could not load (those devices keep
+   *  what they have). Absent: a scene opens as any entry */
+  loadScene?(entry: PaletteEntry, fm1: boolean): string[];
   /** under Live the FM-1 plays a palette position that holds the editor's patch as it is (it saved it there: HOME + a
    *  black key held): the editor keeps its patch, and Live edits go on to the FM-1's; `slot`: that position's slot, which
    *  holds it byte for byte */
@@ -339,6 +373,13 @@ export class Palette {
   private unfollowed: number | null = null;
   /** each position's copy in this browser (worked out when the palette changes: a binary length costs an encode) */
   private hasCopy: boolean[] = [];
+  /** each position's copy's patch, null without one, and the structures (patchStructure) of those a scene chip asked
+   *  for: the chip knows the open patch is the scene's */
+  private copyPatches: (Patch | null)[] = [];
+  private copyShapes = new Map<number, string>();
+  /** a scene the editor asked a linked FM-1 to recall under Live (GO answered): the PALETTE_NOW that says it landed loads
+   *  it, even when it was the position playing already; null none */
+  private awaited: number | null = null;
   /** the copies this browser kept of the sounds it put into the palette, one per slot */
   private copies: PaletteCopy[];
   /** an FM-1 linked that keeps a palette: the chips are live (otherwise read-only, the last read) */
@@ -433,7 +474,20 @@ export class Palette {
     const was = this.taken, at = this.atSlot;
     this.taken = now;
     this.atSlot = null;   // (one read after the SLOT_NOW: an FM-1 SAVE outside the palette leaves none behind)
-    if (follow && was && now.cur !== null && (now.cur !== was.cur || now.cur === this.unfollowed) && this.ports.live()) await this.follow(now, now.cur, at ?? this.ports.current());
+    if (!follow || !was || now.cur === null || !this.ports.live()) return;
+    // (a scene the FM-1 loaded in place: no SLOT_NOW came before; one waiting for the bar line has not landed yet)
+    const e = this.entries[now.cur];
+    if (e?.scene && !at && now.next !== now.cur && (now.cur !== was.cur || this.awaited === now.cur)) return this.sceneHeard(now.cur, e);
+    if (now.cur !== was.cur || now.cur === this.unfollowed) await this.follow(now, now.cur, at ?? this.ports.current());
+  }
+
+  /** under Live the FM-1 loaded scene `e` (position `pos`) in place into the patch it plays (D-1321 for scenes, #1481):
+   *  the editor loads its presets into the candidate heard, sending nothing back (the FM-1 sends no PARAM_NOW for them) */
+  private sceneHeard(pos: number, e: PaletteEntry): void {
+    this.awaited = null;
+    if (!this.ports.loadScene) return;
+    const gone = this.ports.loadScene(e, true);
+    this.ports.say(`FM-1 loaded scene ${e.scene!.name} (palette ${pos + 1})${gone.length ? `; this browser has not got the ${presetWord(gone)}, so ${gone.length > 1 ? 'those devices keep what they have' : 'that device keeps what it has'} here` : ''}`);
   }
 
   private keep(): void {
@@ -466,15 +520,30 @@ export class Palette {
    *  changed): the editor's own versions count, and the copies it kept */
   findCopies(): void {
     const known = [...this.ports.versions().map((v) => ({ name: v.name, patch: () => v })), ...this.ports.candidates()];
-    this.hasCopy = (this.now?.positions ?? []).map((p) => !!positionCopy(p, known, undefined, this.copies));
+    const copies = (this.now?.positions ?? []).map((p) => positionCopy(p, known, undefined, this.copies));
+    this.hasCopy = copies.map((c) => !!c);
+    this.copyPatches = copies.map((c) => c?.patch ?? null);
+    this.copyShapes.clear();
+  }
+
+  /** the structure of position `pos`'s copy, null without one */
+  private copyShape(pos: number): string | null {
+    const c = this.copyPatches[pos];
+    if (!c) return null;
+    const s = this.copyShapes.get(pos) ?? patchStructure(c);
+    this.copyShapes.set(pos, s);
+    return s;
   }
 
   /** the chips to draw */
   chips(): Chip[] {
+    const cur = this.entries.some((e) => e?.scene) ? this.ports.current() : null;
+    const named = cur && deviceName(cur.name.trim() || 'PATCH');
+    let shape: string | undefined;
     return Array.from({ length: PALETTE_SIZE }, (_, pos) => {
       const p = this.now?.positions[pos];
       const e = this.entries[pos];
-      return {
+      const chip: Chip = {
         pos,
         state: !p || !p.state ? 'empty' : p.state === 2 ? 'missing' : 'ok',
         name: p?.state ? p.name : '',
@@ -485,6 +554,12 @@ export class Palette {
         copy: !!this.hasCopy[pos],
         fromFm1: this.linked && this.ports.device.readsSlots,
       };
+      if (!e?.scene || !p?.state || !cur || !named) return chip;
+      // (a scene's patch is the open one by its slot's name, that name numbered, or the structure of the position's copy)
+      const own = this.copyShape(pos);
+      const here = named === p.name || isNumbered(p.name, named) || (!!own && (shape ??= patchStructure(cur)) === own);
+      const fit = here ? sceneFits(cur, e) : e.devices.length;
+      return { ...chip, scene: { name: e.scene.name, atOnce: e.scene.atOnce, devices: e.devices.length, here, ...(fit < e.devices.length ? { fit } : {}) } };
     });
   }
 
@@ -518,10 +593,11 @@ export class Palette {
    * pattern 1). A failure takes back what was stored for it and says so. False when nothing was added. `presets`: a
    * saved sound's own presets, looked up after this browser's; one the entry uses joins this browser's presets. What it
    * replaced (the sound at `pos`, a preset of the browser's or the FM-1's of a name it gives, D-1229) comes back with the
-   * Undo it offers (ports.undoable).
+   * Undo it offers (ports.undoable). `scene` (#1481, Save scene…): the entry is that scene, naming only its devices'
+   * presets (only those are sent), on the slot found or stored as for any sound; refused without FEATURE27_SCENES.
    */
-  async add(name: string, patch: Patch | null, o: { pos?: number; slot?: { slot: number; name: string }; presets?: Preset[] } = {}): Promise<boolean> {
-    const why = this.blocked();
+  async add(name: string, patch: Patch | null, o: { pos?: number; slot?: { slot: number; name: string }; presets?: Preset[]; scene?: SoundScene } = {}): Promise<boolean> {
+    const why = this.blocked() ?? (o.scene && !this.ports.device.scenes ? SCENES_NEED : null);
     if (why) return this.ports.say(why), false;
     const pos = o.pos ?? this.firstEmpty();
     if (pos === null) return this.ports.full(PALETTE_FULL, (at) => void this.add(name, patch, { ...o, pos: at })), false;
@@ -546,9 +622,13 @@ export class Palette {
   }
 
   /** add's work at position `pos` (not blocked, a patch or a slot given): the line it says, whether it was added, whether
-   *  it stored a patch, and how many presets it sent or updated on the FM-1. Progress goes to ports.say */
-  private async place(name: string, patch: Patch | null, o: { pos: number; slot?: { slot: number; name: string }; presets?: Preset[]; back?: (() => Promise<unknown>)[] }): Promise<{ ok: boolean; line: string; stored: boolean; sent: number; older?: string }> {
+   *  it stored a patch, and how many presets it sent or updated on the FM-1. Progress goes to ports.say. A scene to an
+   *  FM-1 without FEATURE27_SCENES goes as its sound, and the line says so */
+  private async place(name: string, patch: Patch | null, o: { pos: number; slot?: { slot: number; name: string }; presets?: Preset[]; scene?: SoundScene; back?: (() => Promise<unknown>)[] }): Promise<{ ok: boolean; line: string; stored: boolean; sent: number; older?: string }> {
     const pos = o.pos, d = this.ports.device, back = o.back ?? [];
+    const scene = o.scene && d.scenes ? o.scene : undefined;
+    const said = scene ? `Scene ${scene.name}` : `"${name}"`;
+    const asSound = o.scene && !scene ? `. ${SCENES_NEED}: scene ${o.scene.name} went in as its sound` : '';
     /** what was written to the FM-1 for this sound (and to this browser's presets), to take back on a failure */
     const undo: (() => Promise<unknown>)[] = [];
     let erased = false;
@@ -558,17 +638,17 @@ export class Palette {
       const bank = o.slot ? null : await d.readBank();
       if (patch && bank) {
         const fit = await this.presetPlace(patch, name, bank, o.presets);
-        const done = 'why' in fit ? fit.why : await this.addOnSlot(pos, name, fit, undo, back);
-        if (typeof done !== 'string') return { ok: true, stored: false, ...done };
+        const done = 'why' in fit ? fit.why : await this.addOnSlot(pos, name, fit, undo, back, scene);
+        if (typeof done !== 'string') return { ok: true, stored: false, ...done, line: `${done.line}${asSound}` };
         patchWhy = done;
         older = 'why' in fit ? fit.older ?? '' : '';
       }
       const where = o.slot ? { slot: o.slot.slot, label: o.slot.name, store: false } : this.placeFor(deviceName(name.trim() || 'PATCH'), bank!);
-      if (!where) return { ok: false, line: `The FM-1's bank is full: "${name}" was not added to the palette`, stored: false, sent: 0 };
+      if (!where) return { ok: false, line: `The FM-1's bank is full: ${said} was not added to the palette`, stored: false, sent: 0 };
       // (the entry names a device's preset only while the device plays it, D-1226: a stale "Init" after knob edits is
       // left out, and so is its preset)
       const told = patch && truePresetNames(patch, o.presets);
-      const want = told ? entryPresets(told, o.presets) : [];
+      const want = told ? entryPresets(told, o.presets, scene && inScene(told, scene)) : [];
       const presets = await this.sendPresets(want, undo, back);
       const lost = new Set(presets.lost.map((x) => x.name));
       // (a saved sound's own preset the entry names joins this browser's presets, as a made one does)
@@ -585,8 +665,10 @@ export class Palette {
         undo.push(() => d.eraseSlot(where.slot).then(() => { erased = true; }));
         this.ports.banked?.();
       }
-      const entry: PaletteEntry = told ? this.held(entryOf(told, where.slot, where.label)) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
+      const made: PaletteEntry = told ? this.held(entryOf(told, where.slot, where.label)) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
+      const entry = told && scene ? asScene(made, told, scene) : made;
       entry.devices = entry.devices.filter((x) => !lost.has(x.name));
+      if (scene && !entry.devices.length) throw new Error('none of its presets could go to the FM-1');
       const uses = entry.devices.map((x) => x.name);
       this.byHash.set(paletteHash(entry), entry);
       await d.putPaletteEntry(pos, entry);
@@ -601,15 +683,15 @@ export class Palette {
         ...(where.store && where.clash !== undefined ? [`slot ${where.clash + 1} holds another "${deviceName(name.trim() || 'PATCH')}", so it is stored as "${where.label}"`] : []),
       ];
       const fallback = presets.lost.length
-        ? `. The FM-1 could not take ${presets.lost.map((x) => `preset ${x.name} (${x.why})`).join(', ')}: palette ${pos + 1} plays the values stored with the patch in slot ${where.slot + 1}`
+        ? `. The FM-1 could not take ${presets.lost.map((x) => `preset ${x.name} (${x.why})`).join(', ')}: ${scene ? `the scene leaves ${presets.lost.length > 1 ? 'those devices' : 'that device'} out` : `palette ${pos + 1} plays the values stored with the patch in slot ${where.slot + 1}`}`
         : '';
       // (the slot holds the patch from older factory sounds: after the update it holds the sound's patch, and Consolidate
       // folds the stored copy into a preset on it)
       const update = older && where.store ? '. Update the FM-1\'s factory sounds, then Update palette makes it a preset on that slot' : '';
-      const line = `"${name}" is palette ${pos + 1}${notes.length ? ` (${notes.join('; ')})` : ''}${fallback}${update}`;
+      const line = `${said} is palette ${pos + 1}${notes.length ? ` (${notes.join('; ')})` : ''}${fallback}${update}${asSound}`;
       return { ok: true, line, stored: where.store, sent: presets.sent.length + presets.updated.length, ...(update ? { older } : {}) };
     } catch (e) {
-      const failed = `Adding "${name}" to the palette failed: ${(e as Error).message}`;
+      const failed = `Adding ${said} to the palette failed: ${(e as Error).message}`;
       let line = failed;
       if (undo.length) {
         try {
@@ -920,9 +1002,11 @@ export class Palette {
    *  new one, one only the saved sound brought and one only the FM-1 had join this browser's presets (Library > Presets,
    *  Mine: the entry opens here as the FM-1 plays it). Its line and how many presets it sent or updated when added; a
    *  preset the FM-1 cannot take makes it take back what it sent and return why the sound needs a patch; any other
-   *  failure throws (each write's undo is on `undo`) */
-  private async addOnSlot(pos: number, name: string, fit: Placed, undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = []): Promise<{ line: string; sent: number } | string> {
-    const send = fit.picks.filter((p) => p.from === 'browser' || p.from === 'sound' || p.from === 'new').map((p) => ({ name: p.preset.name, preset: p.preset }));
+   *  failure throws (each write's undo is on `undo`). `scene`: the entry is that scene, its devices' presets alone sent,
+   *  kept and named */
+  private async addOnSlot(pos: number, name: string, fit: Placed, undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = [], scene?: SoundScene): Promise<{ line: string; sent: number } | string> {
+    const picks = scene ? fit.picks.filter((p) => scene.devices.includes(p.asm)) : fit.picks;
+    const send = picks.filter((p) => p.from === 'browser' || p.from === 'sound' || p.from === 'new').map((p) => ({ name: p.preset.name, preset: p.preset }));
     const mark = undo.length, markBack = back.length;
     const presets = await this.sendPresets(send, undo, back);
     if (presets.lost.length) {
@@ -930,18 +1014,19 @@ export class Palette {
       for (const b of undo.splice(mark).reverse()) await b();
       return `the FM-1 could not take ${presets.lost.map((x) => `preset ${x.name} (${x.why})`).join(', ')}`;
     }
-    const keep = fit.picks.filter((p) => p.from === 'new' || p.from === 'sound' || p.from === 'fm1').map((p) => p.preset);
+    const keep = picks.filter((p) => p.from === 'new' || p.from === 'sound' || p.from === 'fm1').map((p) => p.preset);
     if (keep.length) {
       const since = Date.now(), was = keepUserPresets(keep);
       const restore = async (): Promise<void> => { replaceUserPresets(keep, was); forgetReplaced(keep, since); };
       undo.push(restore);
       if (was.length) back.push(restore);
     }
-    const entry = this.fitEntry(fit);
+    const entry = scene ? asScene(this.fitEntry(fit), fit.named, scene) : this.fitEntry(fit);
+    if (scene && !entry.devices.length) throw new Error('none of its devices is on a preset it can name');
     this.byHash.set(paletteHash(entry), entry);
     await this.ports.device.putPaletteEntry(pos, entry);
     this.keepCopy(fit.slot, fit.label, fit.held);
-    const names = fit.picks.map((p) => p.preset.name);
+    const names = scene ? entry.devices.map((x) => x.name) : picks.map((p) => p.preset.name);
     const notes = [
       ...(fit.note ? [fit.note] : []),
       ...(fit.takes?.length ? [`takes ${fit.takes.join(', ')}`] : []),
@@ -953,7 +1038,7 @@ export class Palette {
     ];
     // (a sound on a slot that adds devices around its engine names the slot even with no preset of its own)
     const at = names.length || fit.around ? `: slot ${fit.slot + 1} · ${fit.label}${names.length ? `, uses ${presetWord(names)}` : ''}` : '';
-    const line = `"${name}" is palette ${pos + 1}${at}${notes.length ? ` (${notes.join('; ')})` : ''}${fit.plays ? `. It plays the ${fit.plays} of slot ${fit.slot + 1}` : ''}`;
+    const line = `${scene ? `Scene ${scene.name}` : `"${name}"`} is palette ${pos + 1}${at}${notes.length ? ` (${notes.join('; ')})` : ''}${fit.plays ? `. It plays the ${fit.plays} of slot ${fit.slot + 1}` : ''}`;
     return { line, sent: presets.sent.length + presets.updated.length };
   }
 
@@ -1086,11 +1171,14 @@ export class Palette {
   /**
    * A click on a chip: a linked FM-1 switches to it (stopped at once, playing at the bar line). Under Live the editor
    * follows when the FM-1 says it switched (received); otherwise the editor opens the entry now, from this browser's
-   * copy, or read from the FM-1 without one. With no FM-1 it opens the entry only.
+   * copy, or read from the FM-1 without one. With no FM-1 it opens the entry only. A scene (#1481) the FM-1 recalls in
+   * place or as a switch; under Live the editor loads it when the FM-1 says it landed (take), else at once (open)
    */
   async click(pos: number): Promise<void> {
     const p = this.now?.positions[pos];
     if (!p?.state) return this.ports.say(`Palette ${pos + 1} is empty: drag a patch onto it, or use Add to palette`);
+    const scene = this.entries[pos]?.scene;
+    const what = scene ? `scene ${scene.name} (palette ${pos + 1})` : `palette ${pos + 1} · ${p.name}`;
     if (this.linked) {
       let ack: Ack;
       try {
@@ -1101,10 +1189,14 @@ export class Palette {
       if (ack.status === PAL_EMPTY) return this.ports.say(`Palette ${pos + 1} is empty on the FM-1`);
       if (ack.status === PAL_MISSING) return this.ports.say(`Palette ${pos + 1} is MISSING: slot ${p.slot + 1} no longer holds "${p.name}"`);
       if (ack.status === PAL_REFUSED) return this.ports.say('The FM-1 is in sandbox mode: it keeps the patch');
+      if (ack.status === PAL_LOAD) return this.ports.say(`None of the presets of ${what} can load into the patch the FM-1 plays: nothing changed`);
       if (ack.status) return this.ports.say(`The FM-1 refused palette ${pos + 1} (error ${ack.status})`);
       if (ack.aux === PAL_GO_CANCELLED) return this.ports.say(`Switch to palette ${pos + 1} cancelled`);
-      if (ack.aux === PAL_GO_WAITING) this.ports.say(`The FM-1 switches to palette ${pos + 1} · ${p.name} at the next bar line`);
-      if (this.ports.live()) return;   // (it follows the switch when the FM-1 reports it)
+      if (ack.aux === PAL_GO_WAITING) this.ports.say(scene ? `The FM-1 recalls ${what} at the next bar line` : `The FM-1 switches to ${what} at the next bar line`);
+      if (this.ports.live()) {   // (it follows the switch, or loads the scene, when the FM-1 reports it)
+        if (scene) this.awaited = pos;
+        return;
+      }
     } else if (p.state === 2) return this.ports.say(`Palette ${pos + 1} was MISSING when last read: slot ${p.slot + 1} no longer held "${p.name}"`);
     if (!(await this.open(pos, false))) this.ports.say(`Palette ${pos + 1} · ${p.name}: no copy of this patch in this browser`);
   }
@@ -1114,7 +1206,8 @@ export class Palette {
    *  holds byte for byte comes first (exactCopy), kept for the switches after (keepCopy); then a saved patch of the slot's
    *  name and length, or with firmware that cannot send a slot back, first the copy this browser kept of the sound it put
    *  there; with none, the slot read from the FM-1 (as readFm1Slot), said with `lead` before the position's name. The
-   *  editor is told the slot and the bytes it held (SlotOrigin) whenever they were read */
+   *  editor is told the slot and the bytes it held (SlotOrigin) whenever they were read. A scene whose patch is the one
+   *  heard (by structure, D-1227) is not opened: its presets load into the candidate heard (ports.loadScene) */
   private async open(pos: number, adopt: boolean, stale = (): boolean => false, lead = `Palette ${pos + 1}`): Promise<boolean> {
     const p = this.now?.positions[pos];
     if (!p) return false;
@@ -1127,8 +1220,13 @@ export class Palette {
     if (stale()) return true;
     const from = copy?.patch ?? read?.patch;
     if (!from) return false;
-    const patch = structuredClone(from);
     const e = this.entries[pos];
+    if (e?.scene && !adopt && this.ports.loadScene && patchStructure(from) === patchStructure(this.ports.current())) {
+      const gone = this.ports.loadScene(e, false);
+      this.ports.say(`Scene ${e.scene.name} (palette ${pos + 1}) loaded into the patch you hear${gone.length ? `; this browser has not got the ${presetWord(gone)}, so ${gone.length > 1 ? 'those devices keep what they have' : 'that device keeps what it has'}` : ''}`);
+      return true;
+    }
+    const patch = structuredClone(from);
     const gone = e ? applyEntry(patch, e) : [];
     const own = this.ownVersion(patch);
     const slot = held ? { slot: p.slot, name: p.name, bin: held, patch: copy?.exact ? structuredClone(copy.patch) : read?.patch ?? null } : undefined;
@@ -1140,6 +1238,18 @@ export class Palette {
     else if (lacks) this.ports.say(`Palette ${pos + 1} · ${p.name}: ${lacks}`);
     else if (plays) this.ports.say(`Palette ${pos + 1} · ${p.name} plays the ${plays} of slot ${p.slot + 1}`);
     return true;
+  }
+
+  /** the patch scene position `pos` is of, as a switch opens it (this browser's copy, else the slot read from a linked
+   *  FM-1) with its entry applied: what Edit scene… starts from (#1481); null for no scene or without either */
+  async sceneBase(pos: number): Promise<Patch | null> {
+    const p = this.now?.positions[pos], e = this.entries[pos];
+    if (p?.state !== 1 || !e?.scene) return null;
+    const copy = (await this.copyAt(p)) ?? (this.linked ? await readFm1Slot(this.ports.device, p.slot, p.name) : null);
+    if (!copy) return null;
+    const patch = structuredClone(copy.patch);
+    applyEntry(patch, e);
+    return patch;
   }
 
   /** this browser's copy of position `p`'s patch, as a switch opens it: one its slot holds byte for byte first
@@ -1168,7 +1278,7 @@ export class Palette {
     for (let pos = 0; pos < PALETTE_SIZE; pos++) {
       const s = sounds[pos] ?? null;
       if (s) {
-        const r = await this.place(s.name, s.patch, { pos, presets: s.presets });
+        const r = await this.place(s.name, s.patch, { pos, presets: s.presets, scene: s.scene });
         if (r.ok) {
           wrote = true;
           added++;
@@ -1227,7 +1337,8 @@ export class Palette {
         continue;
       }
       const { patch, extra } = await this.played(copy.patch, e, linked && d.hasPresets ? list : null);
-      sounds.push(soundOf(p.name, patch, extra));
+      const scene = e && sceneIn(e, patch);
+      sounds.push({ ...soundOf(p.name, patch, extra), ...(scene ? { scene } : {}) });
     }
     return { sounds, missed };
   }
@@ -1533,7 +1644,7 @@ export class Palette {
           } else if (!now || !sameBytes(now, widen.bin)) fit = { why: `slot ${base.slot + 1} · ${base.name} changed since it was read` };
         }
         if (!fit) fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra, item.bin) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
-        const r = 'why' in fit ? fit.why : await this.addOnSlot(step.pos, step.from.name, fit, undo);
+        const r = 'why' in fit ? fit.why : await this.addOnSlot(step.pos, step.from.name, fit, undo, [], sceneIn(item.was, item.sound));
         if (typeof r === 'string') {
           for (const back of undo.reverse()) await back().catch(() => undefined);
           stop = `${at} was left as it is: ${r}`;
@@ -1670,7 +1781,8 @@ export class Palette {
           const factory = presetsOf(sound, a).some((f) => f.factory && f.structure === fresh.structure && sameName(f.name, name) && f.values.length === fresh.values.length && f.values.every((v, i) => q16(v) === q16(fresh.values[i])));
           return factory ? [] : [fresh];
         });
-        const entry = this.held(entryOf(truePresetNames(sound, presets), x.slot, x.name));
+        const made = this.held(entryOf(truePresetNames(sound, presets), x.slot, x.name)), scene = sceneIn(e, played.patch);
+        const entry = scene ? asScene(made, sound, scene) : made;
         const says = `updated ${lines.join('; ')}; slot ${x.slot + 1} rewritten with today's version${lines.length > 1 ? 's' : ''}${presets.length ? `; ${presetWord(presets.map((q) => q.name))} sent for ${lines.length > 1 ? 'them' : 'it'}` : ''}`;
         const notes = [...lines.map((l) => `updated ${l}`), `slot ${x.slot + 1} · ${x.name} rewritten with today's version${lines.length > 1 ? 's' : ''}`, ...(presets.length ? [`${presetWord(presets.map((q) => q.name))} sent to the FM-1`] : []), ...(why ? [`not folded: ${why}`] : [])];
         updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes }, says, rewrite: { slot: x.slot, label: x.name, patch: slotUp.patch, was: bin }, presets, entry });

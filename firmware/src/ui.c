@@ -414,11 +414,12 @@ static uint8_t ui_header_due;                   /* a header_draw asked for meanw
 static void header_draw_now(void);
 static int snd_star(void);                      /* pages_ui.c: some engine plays other values than its preset (N7) */
 /* position pos's name as the FM-1 shows it (D-942, the owner 2026-11-27): its presets' names in capitals (N1: joined with
- * " + "), then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. The entry playing
- * gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its preset holds, after
- * the patch's name while an entry of no preset has edits not saved. Wider than px pixels of FONT_S, the patch's name
- * shortens first, then the presets', each down to PAL_FIT_MIN characters (a space left at the cut goes too); out:
- * PAL_LABEL bytes, zero ended. Returns its end */
+ * " + "), then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. A scene (#1481,
+ * D-1470): its name (pal_preset), then the patch's only when its recall would load that patch (DROP, DROP | MONOLITH D).
+ * The entry playing gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its
+ * preset holds, after the patch's name while an entry of no preset has edits not saved. Wider than px pixels of FONT_S,
+ * the patch's name shortens first, then the presets', each down to PAL_FIT_MIN characters (a space left at the cut goes
+ * too); out: PAL_LABEL bytes, zero ended. Returns its end */
 static char *pal_label(char *out, uint32_t pos, uint32_t px)
 {
     char pn[PAL_PJOIN + 1u], *q;
@@ -429,13 +430,15 @@ static char *pal_label(char *out, uint32_t pos, uint32_t px)
         np = 0;                                 /* (Init: no name of its own, D-1457) */
     while (nn < PAL_NAME && nm[nn])
         nn++;
+    if (pal_here(pos))                          /* (a scene of the patch playing: its name alone) */
+        nn = 0;
     for (;;) {
         q = out;
         for (k = 0; k < np; k++)
             *q++ = pn[k] >= 'a' && pn[k] <= 'z' ? (char)(pn[k] - 32) : pn[k];
         if (np && star)
             *q++ = '*';
-        if (np)
+        if (np && nn)
             q = put(q, MSG_PAL_SEP);
         for (k = 0; k < nn; k++)
             *q++ = nm[k];

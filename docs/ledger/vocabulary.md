@@ -600,6 +600,10 @@ A patch over the FM-1 budget: too big for the FM-1, or using a browser-only abil
 
 A palette the browser keeps, with a name ("Palette 1") and 8 positions, each empty or holding a whole sound: the patch as heard, the user presets it names and the name its chip shows. It never points at a Library patch or an FM-1 slot. It is edited in Library › Palettes, sent to the FM-1 in place of the FM-1's palette, and exported as a file.
 
+### Scene
+
+A [palette](#palette) entry that loads presets into some devices of the patch playing, without loading the patch again: the pattern and the song play on. It has a name and lands at the next bar line or at once. Scenes are made in the editor. Avoid: snapshot, preset bank.
+
 ### Second core
 
 The FM-1 chip's other processor core (core 1). The firmware runs on core 0; the second core takes the jobs core 0 hands it, one at a time.

@@ -14,15 +14,16 @@ import { drawerScope, setRows } from './fx-preset';
 import { drawerPresetInfo } from './fx-preset-format';
 import { DEFS } from './modules';
 import { connect, newPatch, type Patch } from './patch';
-import { moveOrder, Palette, PALETTE_FULL, PALETTE_STORE, repointed, type PalettePorts } from './palette';
+import { moveOrder, Palette, PALETTE_FULL, PALETTE_STORE, repointed, SCENES_NEED, type PalettePorts } from './palette';
+import { nextSceneName, sceneRows, sceneSound } from './palette-scene';
 import { applyEntry, asSlot, entryOf, NO_SAME_STRUCTURE, paletteDevices, sameBytes } from './preset-fit';
-import { encodePatch } from './patchbin';
+import { encodePatch, layout } from './patchbin';
 import { readFromFm1 } from './patch-reader';
 import { browserLibrary } from './assembly-match';
-import { chipMeta } from './palette-view';
+import { chipLabel, chipMeta, sceneLine } from './palette-view';
 import { FM1_PRESETS } from './presets';
 import { invalidatePresetPatterns } from './preset-patterns';
-import { CMD, FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
+import { CMD, FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, FEATURE27_SCENES, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
 import { rowOrder, structureOf } from './structure';
 import { PaletteFm1 } from './test-palette-fm1';
 
@@ -97,15 +98,15 @@ describe('re-pointing after Send bank (#1196)', () => {
 });
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports */
-async function linked(o: { features?: number; features25?: number; features26?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
-  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, features26: o.features26, presetRoom: o.presetRoom });
+async function linked(o: { features?: number; features25?: number; features26?: number; features27?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
+  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, features26: o.features26, features27: o.features27, presetRoom: o.presetRoom });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
   const link = new DeviceLink();
   await link.connect();
   const said: string[] = [], opened: { patch: Patch; adopt: boolean; from: string }[] = [], off: string[] = [], full: { text: string; replace: (pos: number) => void }[] = [];
-  const undos: (() => Promise<string>)[] = [], older: string[] = [];
+  const undos: (() => Promise<string>)[] = [], older: string[] = [], scenes: { entry: PaletteEntry; fm1: boolean }[] = [];
   let live = o.live ?? false, kept = 0;
   const ports: PalettePorts = {
     device: link,
@@ -114,6 +115,7 @@ async function linked(o: { features?: number; features25?: number; features26?: 
     current: o.current ?? (() => newPatch(DEFS)),
     versions: () => [],
     open: (patch, x) => void opened.push({ patch, ...x }),
+    loadScene: (entry, fm1) => (scenes.push({ entry, fm1 }), []),
     kept: () => void kept++,
     liveOff: (why) => { live = false; off.push(why); },
     say: (t) => void said.push(t),
@@ -130,7 +132,7 @@ async function linked(o: { features?: number; features25?: number; features26?: 
     if (e.kind === 'slot') { palette.slotNow(); o.onSlot?.(); }   // (as main.ts: then the editor drops its pattern origins)
   };
   await palette.connected();
-  return { fm1, link, palette, said, opened, off, full, undos, older, kept: () => kept, live: () => live };
+  return { fm1, link, palette, said, opened, off, full, undos, older, scenes, kept: () => kept, live: () => live };
 }
 
 describe('the palette over the link (#1196)', () => {
@@ -1187,5 +1189,162 @@ describe('Consolidate the FM-1\'s palette (owner 2026-11-27: "agree with everyth
     expect(await r.undo!()).toBe('Consolidate undone: each entry is back on its own slot');
     await fm1.quiet();
     expect([fm1.slots[23], fm1.bins[23], fm1.entries[0], fm1.presets]).toEqual([{ slot: 23, used: true, length: bin.length, name: 'HERA 6 PLUCKPAD' }, bin, was, []]);
+  });
+});
+
+/** padPatch's Oracle V and a mono lead (heard on the output's r), each on its user preset Warm1 with a Bright beside it,
+ *  and the second's assembly */
+function twoPatch(): { p: Patch; a: AssemblyInst; b: AssemblyInst; structure: number } {
+  const { p, a, structure } = padPatch();
+  const b = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'mono lead')!, 400, 0);
+  const out = p.modules.find((m) => m.type === 'output')!;
+  connect(p, DEFS, b.outputs[0], { module: out.id, port: DEFS.output.inputs[1].name });
+  const s = structureOf(p, b), values = currentValues(p, b);
+  addUserPreset(s, 'Warm1', values);
+  addUserPreset(s, 'Bright', values.map((v, i) => (i === 0 ? v * 0.5 + 0.1 : v)));
+  applyPreset(p, b, presetsOf(p, b).find((x) => x.name === 'Warm1')!);
+  return { p, a, b, structure };
+}
+/** `p`'s Bright preset of assembly `a` */
+const bright = (p: Patch, a: AssemblyInst) => presetsOf(p, a).find((x) => x.name === 'Bright')!;
+
+describe('palette scenes (#1481)', () => {
+  it('Save scene… rows: each device with presets in page order, its presets, starting on its true preset, else Unchanged; editing starts on the scene\'s', () => {
+    const { p, a, b } = twoPatch();
+    const rows = sceneRows(p);
+    expect(rows.map((r) => r.asm)).toEqual(layout(p).devs.flatMap((d) => (d.asm === a.id || d.asm === b.id ? [d.asm] : [])));
+    const r = rows.find((x) => x.asm === a.id)!;
+    expect(r.options.map((x) => x.name)).toEqual(expect.arrayContaining(['Warm1', 'Bright']));
+    expect(r.options[r.pick!].name).toBe('Warm1');
+    // (knob edits: its card still says Warm1, but its values are no preset's, D-1226)
+    setRows(p, rowOrder(p, b).slice(0, 1), [currentValues(p, b)[0] + 0.1]);
+    expect(sceneRows(p).find((x) => x.asm === b.id)!.pick).toBeNull();
+    // (the FM-1's own presets of the device's structure join the list)
+    const s = structureOf(p, a);
+    const withFm1 = sceneRows(p, [{ structure: s, name: 'FM1 ONLY', values: currentValues(p, a) }, { structure: 'deadbeef', name: 'OTHER', values: [] }]);
+    expect(withFm1.find((x) => x.asm === a.id)!.options.map((x) => x.name)).toContain('FM1 ONLY');
+    expect(withFm1.flatMap((x) => x.options.map((o) => o.name))).not.toContain('OTHER');
+    const dev = paletteDevices(p).find((d) => layout(p).devs[d.dev].asm === b.id)!;
+    const edit = sceneRows(p, [], { slot: 0, pattern: 0, name: 'MY PAD', devices: [{ ...dev, name: 'Bright' }], scene: { name: 'DROP', atOnce: false } });
+    expect(edit.find((x) => x.asm === a.id)!.pick).toBeNull();
+    const eb = edit.find((x) => x.asm === b.id)!;
+    expect(eb.options[eb.pick!].name).toBe('Bright');
+    expect(nextSceneName(['SCENE 1', ' scene 3 ', 'DROP'])).toBe('SCENE 2');
+  });
+  it('saves a scene naming only its devices: the preset the FM-1 lacks sent, the patch stored when the FM-1 has no slot of it, the entry PUT with its marker', async () => {
+    const { p, b } = twoPatch();
+    const { fm1, palette, said } = await linked({ features27: FEATURE27_SCENES });
+    const sound = sceneSound(p, [{ asm: b.id, preset: bright(p, b) }]);
+    expect(await palette.add('My Pad', sound, { pos: 2, scene: { name: 'DROP', atOnce: true, devices: [b.id] } })).toBe(true);
+    await fm1.quiet();
+    const dev = layout(sound).devs.findIndex((d) => d.asm === b.id);
+    expect(fm1.entries[2]).toMatchObject({ slot: 0, name: 'MY PAD', devices: [{ dev, name: 'Bright' }], scene: { name: 'DROP', atOnce: true } });
+    expect(fm1.entries[2]!.devices).toHaveLength(1);
+    expect(fm1.presets.map((x) => x.name)).toEqual(['Bright']);
+    expect(said.at(-1)).toMatch(/^Scene DROP is palette 3 \(uses preset Bright; stored as a new patch in slot 1/);
+    expect(palette.chips()[2]).toMatchObject({ state: 'ok', name: 'MY PAD', presets: ['Bright'], scene: { name: 'DROP', atOnce: true, devices: 1 } });
+  });
+  it('a scene of a patch the FM-1 has goes on its slot as presets: no slot written', async () => {
+    const { p, b } = twoPatch();
+    const { fm1, palette, link } = await linked({ features27: FEATURE27_SCENES, candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
+    fm1.slots[5] = { slot: 5, used: true, length: binLength(p), name: 'MY PAD' };
+    fm1.bins[5] = link.encodeFor(p);
+    expect(await palette.add('My Pad', sceneSound(p, [{ asm: b.id, preset: bright(p, b) }]), { pos: 0, scene: { name: 'DROP', atOnce: false, devices: [b.id] } })).toBe(true);
+    await fm1.quiet();
+    expect(fm1.entries[0]).toMatchObject({ slot: 5, devices: [{ name: 'Bright' }], scene: { name: 'DROP', atOnce: false } });
+    expect(fm1.slots.filter((s) => s.used)).toHaveLength(1);
+  });
+  it('an FM-1 without the scenes bit: Save scene puts nothing; Send to FM-1 sends a saved scene as its sound and says why', async () => {
+    const { p, b } = twoPatch();
+    const { fm1, palette, said } = await linked();
+    const sound = sceneSound(p, [{ asm: b.id, preset: bright(p, b) }]);
+    expect(await palette.add('My Pad', sound, { pos: 0, scene: { name: 'DROP', atOnce: false, devices: [b.id] } })).toBe(false);
+    expect(said.at(-1)).toBe(SCENES_NEED);
+    expect(fm1.ops.filter((op) => op === PALETTE.put)).toEqual([]);
+    await palette.send([{ name: 'My Pad', patch: sound, presets: [], scene: { name: 'DROP', atOnce: false, devices: [b.id] } }], { id: 'x', name: 'Live set' });
+    await fm1.quiet();
+    expect(fm1.entries[0]?.scene).toBeUndefined();
+    expect(said.at(-1)).toContain(`${SCENES_NEED}: scene DROP went in as its sound`);
+  });
+  it('Send to FM-1 puts a saved scene there as a scene; Save from FM-1 keeps it as one', async () => {
+    const { p, b } = twoPatch();
+    const { fm1, palette } = await linked({ features27: FEATURE27_SCENES, candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
+    const sound = sceneSound(p, [{ asm: b.id, preset: bright(p, b) }]);
+    await palette.send([{ name: 'My Pad', patch: sound, presets: [], scene: { name: 'DROP', atOnce: false, devices: [b.id] } }], { id: 'x', name: 'Live set' });
+    await fm1.quiet();
+    expect(fm1.entries[0]).toMatchObject({ devices: [{ name: 'Bright' }], scene: { name: 'DROP', atOnce: false } });
+    const got = await palette.capture();
+    expect(got!.sounds[0]?.scene).toEqual({ name: 'DROP', atOnce: false, devices: [b.id] });
+  });
+  it('a click without Live: the scene\'s patch heard takes its presets in place (loadScene); another patch heard opens the scene\'s patch with them', async () => {
+    const { p, structure } = padPatch();
+    let heard = structuredClone(p);
+    const { fm1, palette, opened, scenes, said } = await linked({ features27: FEATURE27_SCENES, current: () => heard, candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
+    fm1.slots[3] = { slot: 3, used: true, length: binLength(p), name: 'MY PAD' };
+    const dev = paletteDevices(p)[0].dev;
+    fm1.entries[1] = { slot: 3, pattern: 0, name: 'MY PAD', devices: [{ dev, structure, pstructure: 0, name: 'Bright' }], scene: { name: 'DROP', atOnce: false } };
+    fm1.report();
+    await fm1.quiet();
+    await palette.click(1);
+    await fm1.quiet();
+    expect(opened).toEqual([]);
+    expect(scenes).toEqual([{ entry: expect.objectContaining({ scene: { name: 'DROP', atOnce: false } }), fm1: false }]);
+    expect(said.at(-1)).toBe('Scene DROP (palette 2) loaded into the patch you hear');
+    heard = newPatch(DEFS);
+    await palette.click(1);
+    await fm1.quiet();
+    expect(scenes).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].patch.assemblies!.find((x) => x.preset)!.preset).toBe('Bright');
+  });
+  it('under Live: a scene the FM-1 loads in place (PALETTE_NOW, no SLOT_NOW) loads into the copy heard once, again when a GO of the scene playing lands, not while it waits; S_LOAD changes nothing', async () => {
+    const { p, structure } = padPatch();
+    const { fm1, palette, opened, scenes, said } = await linked({ live: true, features27: FEATURE27_SCENES, current: () => structuredClone(p), candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
+    fm1.slots[3] = { slot: 3, used: true, length: binLength(p), name: 'MY PAD' };
+    fm1.entries[0] = entryOf(p, 3);
+    const dev = paletteDevices(p)[0].dev;
+    fm1.entries[1] = { slot: 3, pattern: 0, name: 'MY PAD', devices: [{ dev, structure, pstructure: 0, name: 'Bright' }], scene: { name: 'DROP', atOnce: false } };
+    fm1.report();
+    await fm1.quiet();
+    await palette.click(0);   // (a switch: SLOT_NOW, then PALETTE_NOW; the copy adopted)
+    await fm1.quiet();
+    expect(opened).toHaveLength(1);
+    fm1.tap(1);   // (HOME + key 2 on the FM-1: the scene of the slot playing, in place)
+    await fm1.quiet();
+    expect(opened).toHaveLength(1);
+    expect(scenes).toEqual([{ entry: expect.objectContaining({ scene: { name: 'DROP', atOnce: false } }), fm1: true }]);
+    expect(said.at(-1)).toBe('FM-1 loaded scene DROP (palette 2)');
+    await palette.click(1);   // (the scene playing again: GO, and the editor loads it when the FM-1 says it landed)
+    await fm1.quiet();
+    expect(scenes).toHaveLength(2);
+    fm1.running = true;
+    await palette.click(1);
+    await fm1.quiet();
+    expect(scenes).toHaveLength(2);   // (waiting for the bar line: not yet)
+    fm1.bar();
+    await fm1.quiet();
+    expect(scenes).toHaveLength(3);
+    fm1.running = false;
+    fm1.nothingFits = true;
+    await palette.click(1);
+    await fm1.quiet();
+    expect(scenes).toHaveLength(3);
+    expect(said.at(-1)).toBe('None of the presets of scene DROP (palette 2) can load into the patch the FM-1 plays: nothing changed');
+  });
+  it('a scene chip with the open patch its own says how many of its devices it can still load', async () => {
+    const { p, structure } = padPatch();
+    const { fm1, palette } = await linked({ features27: FEATURE27_SCENES, current: () => p });
+    fm1.slots[3] = { slot: 3, used: true, length: binLength(p), name: 'MY PAD' };
+    const dev = paletteDevices(p)[0].dev;
+    fm1.entries[0] = { slot: 3, pattern: 0, name: 'MY PAD', devices: [{ dev, structure, pstructure: 0, name: 'Bright' }, { dev: 7, structure: 0x1234, pstructure: 0, name: 'GONE' }], scene: { name: 'DROP', atOnce: false } };
+    fm1.entries[1] = { slot: 3, pattern: 0, name: 'MY PAD', devices: [{ dev, structure, pstructure: 0, name: 'Bright' }], scene: { name: 'UP', atOnce: true } };
+    fm1.report();
+    await fm1.quiet();
+    expect(palette.chips()[0].scene).toEqual({ name: 'DROP', atOnce: false, devices: 2, here: true, fit: 1 });
+    expect(palette.chips()[1].scene).toEqual({ name: 'UP', atOnce: true, devices: 1, here: true });
+    expect(sceneLine(palette.chips()[0].scene!)).toBe('1 of 2 fit · bar');
+    expect(sceneLine(palette.chips()[1].scene!)).toBe('1 device · at once');
+    expect(chipLabel(palette.chips()[1])).toBe('SCENE UP');
+    expect(chipMeta(palette.chips()[1])).toBe('MY PAD');
   });
 });

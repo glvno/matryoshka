@@ -83,6 +83,42 @@ export function truePresetNames(patch: Patch, extra: readonly Preset[] = []): Pa
   return out;
 }
 
+/** the assembly of `patch` that an entry's device `e` names: the device at its index when it has its structure, else the
+ *  first device of that structure (as the FM-1 finds it); undefined when none has it */
+export function entryAssembly(patch: Patch, e: PaletteDevice): AssemblyInst | undefined {
+  const devs = layout(patch).devs;
+  const structureOf = (asm: number | undefined): number => {
+    const a = asm === undefined ? undefined : assemblyById(patch, asm);
+    return a ? parseInt(structureAndRows(patch, a).structure, 16) >>> 0 : 0;
+  };
+  const d = structureOf(devs[e.dev]?.asm) === e.structure ? devs[e.dev] : devs.find((x) => structureOf(x.asm) === e.structure);
+  return d?.asm === undefined ? undefined : assemblyById(patch, d.asm);
+}
+
+/** the preset entry device `e` names for assembly `a` of `patch`: of `extra` first, then this browser's (factory and the
+ *  user's), by name, in the entry's namespace when it says one */
+function entryPreset(patch: Patch, a: AssemblyInst, e: PaletteDevice, extra: readonly Preset[]): Preset | undefined {
+  const mine = [structureAndRows(patch, a).structure, drawerScope(patch, a)?.structure];
+  const list = [...extra.filter((p) => mine.includes(p.structure)), ...presetsOf(patch, a)];
+  return list.find((p) => samePreset(p.name, e.name) && (!e.pstructure || parseInt(p.structure, 16) >>> 0 === e.pstructure)) ?? list.find((p) => samePreset(p.name, e.name));
+}
+
+/** each of an entry's devices loaded into `patch` (entryAssembly, entryPreset), values only. A device whose preset name
+ *  is the entry's already is left as it is, unless `reload` (a scene, as the FM-1 loads it in place: its knob edits go).
+ *  The preset names it could not load (no such device, no such preset here) */
+function applyDevices(patch: Patch, devices: readonly PaletteDevice[], extra: readonly Preset[], reload: boolean): string[] {
+  const gone: string[] = [];
+  for (const e of devices) {
+    const a = entryAssembly(patch, e);
+    if (!a) { gone.push(e.name); continue; }
+    const same = samePreset(a.preset, e.name);
+    if (same && !reload) continue;
+    const preset = entryPreset(patch, a, e, extra);
+    if (!(preset && applyPreset(patch, a, { ...preset, factory: undefined })) && !same) gone.push(e.name);
+  }
+  return gone;
+}
+
 /**
  * The entry applied to `patch` (a copy of its slot's patch) as the FM-1 applies it before its load: each device whose
  * preset name differs from the entry's takes the entry's preset (factory first, then the user's, by name), values only,
@@ -92,22 +128,7 @@ export function truePresetNames(patch: Patch, extra: readonly Preset[] = []): Pa
  * first, not stored yet (Add to palette trying the presets it would make, presetFit)
  */
 export function applyEntry(patch: Patch, entry: PaletteEntry, extra: readonly Preset[] = []): string[] {
-  const gone: string[] = [];
-  const devs = layout(patch).devs;
-  const structureOf = (asm: number | undefined): number => {
-    const a = asm === undefined ? undefined : assemblyById(patch, asm);
-    return a ? parseInt(structureAndRows(patch, a).structure, 16) >>> 0 : 0;
-  };
-  for (const e of entry.devices) {
-    const d = structureOf(devs[e.dev]?.asm) === e.structure ? devs[e.dev] : devs.find((x) => structureOf(x.asm) === e.structure);
-    const a = d?.asm === undefined ? undefined : assemblyById(patch, d.asm);
-    if (!a) { gone.push(e.name); continue; }
-    if (samePreset(a.preset, e.name)) continue;
-    const mine = [structureAndRows(patch, a).structure, drawerScope(patch, a)?.structure];
-    const list = [...extra.filter((p) => mine.includes(p.structure)), ...presetsOf(patch, a)];
-    const preset = list.find((p) => samePreset(p.name, e.name) && (!e.pstructure || parseInt(p.structure, 16) >>> 0 === e.pstructure)) ?? list.find((p) => samePreset(p.name, e.name));
-    if (!preset || !applyPreset(patch, a, { ...preset, factory: undefined })) gone.push(e.name);
-  }
+  const gone = applyDevices(patch, entry.devices, extra, false);
   const main = patch.modules.find((m) => m.type === 'fm1');
   if (main) {
     const seq = fixSeq({ ...main.seq, pattern: entry.pattern, song: 0 });
@@ -116,6 +137,16 @@ export function applyEntry(patch: Patch, entry: PaletteEntry, extra: readonly Pr
   }
   return gone;
 }
+
+/** a palette scene (#1481) loaded in place into `patch`, the patch it is of playing, as the FM-1 loads it there: each
+ *  device it names takes its preset (applyEntry's rules, one already on that preset's name loaded again), values only;
+ *  every other device keeps what it has, and the pattern, the song and the tempo stay. Returns the preset names it could
+ *  not load (those devices keep theirs) */
+export const applyScene = (patch: Patch, entry: PaletteEntry, extra: readonly Preset[] = []): string[] => applyDevices(patch, entry.devices, extra, true);
+
+/** how many of a scene's devices `patch` can load (its device by structure, its preset in this browser or `extra`) */
+export const sceneFits = (patch: Patch, entry: PaletteEntry, extra: readonly Preset[] = []): number =>
+  entry.devices.filter((e) => { const a = entryAssembly(patch, e); return !!a && (samePreset(a.preset, e.name) || !!entryPreset(patch, a, e, extra)); }).length;
 
 /** a patch's structure as device presets see it (the identity Add to palette needs to reach a sound with presets alone,
  *  owner 2026-11-24): its modules (id and type), its cables, and each assembly's structure, its FX drawers' chains
