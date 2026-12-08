@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "version": "1.38.0",
+  "firmware_product": "FM-1_7013800",
+  "source_commit": "c6266de0039e9021bfe9bf082e283ad87c8b3736",
+  "source_tree": "75faa4b79e61000aa560c2e13839d09df162b802",
+  "frozen_commit": "c6266de0039e9021bfe9bf082e283ad87c8b3736",
+  "status": "automated, reduced: CI, full emulator suites once on the RC, reduced rig set; reused results cited",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\"; owner rulings 2026-12-07 (reuse green checks, reduced rig set) (D-1759)",
+    "scope": "Publication of v1.38.0 from the tag on release/1.38.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1759 (freeze PR #1784 = c6266de0)",
+  "patch_format": 75,
+  "factory_content": {
+    "version": 32,
+    "set": "b126c6",
+    "layout": 7,
+    "format": 73,
+    "bytes": 70646,
+    "sha256": "2ee9b55aa2770ae1ad7b3858401ce70f68df1f999964fdbe00bd5f4890c4e635"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.38.0.fwsc",
+      "size": 610612,
+      "sha256": "d482917eed409a2e8d9cdbe9be6d5d1004e7983578366d5439cbbf53bd38f47b"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.38.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.38.0-app.bin",
+      "size": 575056,
+      "sha256": "6f932c62de724bf7e807d9b60e4ba3faaaf54feed64ee6bf024afd371741a4f1"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.38.0.json",
+      "size": 431,
+      "sha256": "7c1c80f9f93b9f6e05de935360dac495d531763c3391af94a6d09f38866d4699"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 572164,
+      "sha256": "48c12b28ef178a135ab0f7d633ad412822fbfca65bf65101e28ad93b30444f0f"
+    }
+  },
+  "build_manifest_sha256": "b2da3ab3e9baf57846785253c225a902e2cc26060608042e1a9dfb826c76271a",
+  "build": "release run 47966702198: image 575056 B; RAM .data+.bss 20756 B of 24960; pool 417744 B of 426112; app flash left: 6508 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 47966702198,
+    "web_rc": 47966706338,
+    "freeze_pr": 1784
+  },
+  "coverage": "release/coverage/v1.38.0: coverage record: current, measured c6266de0, fingerprint matches the frozen commit (web RC run 47966706338, D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.2 s emulated in 80.2 s; snapshots in /Users/mg/projects/music/fm1/wt/rel138/build/emu/boot)",
+  "full_scenarios": "1002 of 1003 checks passed; failed: [4] row offset: row 2 plays 23/24 of a step later: the gap between the onsets grows by that, within 40 ms; rowOffset re-judged: 9 of 9 checks passed; 9 of 9 checks passed; 9 of 9 checks passed",
+  "smoke": [
+    "324 checks, 0 failed, 0 level warnings; 592.8 s emulated in 309.4 s; snapshots in build/emu/smoke",
+    "original: emu:smoke: FAILED (exit 1); 322 checks, 48 failed, 0 level warnings; 599.3 s emulated in 447.0 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel138/build/emu/smoke.log)"
+  ],
+  "emulator_rejudged": [
+    "test-harness faults only, fixed in #1785 (cb22045cd, no firmware or tools/build change, so no new freeze); re-judged on the SAME RC bytes (package d482917e, app.bin 6f932c62, emu-midi 48c12b28); originals kept: qual/scenarios-original.log, qual/smoke-original.log",
+    "emu:smoke, original: 322 checks, 48 failed. Causes by group: (1) every case that loads a smoke test bank (bank, knobs, overload, panel, long delay, master EQ) wrote its banks in the M1SL format, whose reader 1.38 removed (#1771): the harness now writes them as M1S2; (2) the menu cases counted 2 SYSTEM pages, 1.38 has 3 (BLUETOOTH on SYSTEM 3/3, #1769): the harness now expects 3 pages and adds 2 checks for SYSTEM 3/3",
+    "emu:smoke, re-judge (wt/smoke138/build/s138/smoke.log, copied to qual/rejudge-emu/): 324 checks, 0 failed, 0 level warnings; 592.8 s emulated in 309.4 s; snapshots in build/emu/smoke",
+    "emu:scenarios, original: 1002 of 1003; the one failure, rowOffset \"row 2 plays 23/24 of a step later\", was the check's window timing: it now reads the recorded audio (#1785)",
+    "rowOffset alone, re-judge, 3 runs with the fixed check: 9 of 9 checks passed; 9 of 9 checks passed; 9 of 9 checks passed; with the old check: 9 of 9 checks passed; 9 of 9 checks passed; 9 of 9 checks passed"
+  ],
+  "one_core_scenario": "9 of 9 checks passed",
+  "old_format": [
+    "older format ok: 798 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 356 differ, 437 too big to upgrade, 5 already in today's format; 2427 records grown to all their parameters render the same; 792 raised to format 75 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 75 render the same; 0 over a slot skipped"
+  ],
+  "hardware": {
+    "method": "build/release-1.38.0/prep/rig138.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78, V15 boot code), from 1.35.0 at snap-normal135; criteria in build/release-1.38.0/README.md \"Rig check\"",
+    "verdict": {
+      "all_pass": true,
+      "checks": [
+        {
+          "id": "g0",
+          "ok": true,
+          "what": "emu:boot PASS (qual/boot.log) on the package d482917eed409a2e8d9cdbe9be6d5d1004e7983578366d5439cbbf53bd38f47b named in qual/pipeline.log"
+        },
+        {
+          "id": "i1",
+          "ok": true,
+          "what": "fm1_install (font and factory steps in one run, #1780): INFO reads firmware 1.38.0 (firmware 1.38.0)"
+        },
+        {
+          "id": "i2",
+          "ok": true,
+          "what": "factory region v32 b126c6 layout 7 valid: factory region: valid; layout 7 (the firmware reads 7), format 73, version 32, set b126c6, 70646 of 73728 bytes, 18 patches; the firmware tier: version 32, 3 pa"
+        },
+        {
+          "id": "i3",
+          "ok": true,
+          "what": "screen font 528f1926 installed: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "i4",
+          "ok": true,
+          "what": "first boot normal, not safe mode (#1775): 2 CORES; barred no"
+        },
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "state 10 ok, 0 FAIL (after fixmenus.py, #1765) (state2.log)"
+        },
+        {
+          "id": "w1",
+          "ok": true,
+          "what": "awake parts per job: core 0 87.00, core 1 82.00 ;awake parts per job: core 0 87.00, core 1 82.00 ;"
+        },
+        {
+          "id": "b1",
+          "ok": true,
+          "what": "USB answers 5/5 after BLUETOOTH ON; state: saved ON, radio up, armed, measured calibration; last start: ok; address ; advertises \"name\":\"Matryoshka 9F3F\""
+        },
+        {
+          "id": "b2",
+          "ok": true,
+          "what": "probe connected True; sent 3 notes, 816 clocks; FM-1 took 824, dropped 0, queue full 0; connections 0 -> 3"
+        },
+        {
+          "id": "b3",
+          "ok": true,
+          "what": "USB still answers after the Bluetooth link; links closed: 3 (wraps at 256); the last by the central, reason 0x13, at event 714, 0.0 ms after the last good packet"
+        },
+        {
+          "id": "d1",
+          "ok": true,
+          "what": "ELVIRA 2: late 0, peak 2401 us, 8-note mean 2109 us, shed 0; EXPANDER S: late 0, peak 2556 us, 8-note mean 2134 us, shed 0; SCROUNGE: late 0, peak 2812 us, 8-note mean 2053 us, shed 0"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored: rigsnap identical vs snap-normal135, reads diff 0, state 9/9 (re-judged), 2 CORES; barred no",
+          "note": "the restore's state check rerun after the owner turned MASTER back up (the USB cable had turned it to 39 when the rig was lifted; a rig-environment fault, approved by Main); master_q12 1595: -1.63 dB is the recorded value from here on; originals: verdict-original.json, state-after*-original.*"
+        }
+      ],
+      "missing": []
+    }
+  },
+  "reused": [
+    "per-PR CI and targeted emulator runs (green at merge): #1747 (#1738), #1748 (#1740), #1744 (#1722), #1746 (#1745), #1751 (D-1705 layout 7), #1753 (D-187 tier of three), #1759 (#1755 protection windows), #1764 (D-1131), #1768, #1769, #1770, #1771 (Bluetooth 1-3, vestigial code), #1774 (clock spacing), #1777, #1778, #1779 (#1775), #1781 (DIAG 143), #1782 (editor Bluetooth-only), #1783 (#1780 installer)",
+    "host tests: the full host list built and run by release rc run 47966702198; vitest and coverage: web rc run 47966706338; both on F",
+    "Bluetooth end to end on the rig, #1769 + #1770 CI package: build/ble138d/ (notes + clock Mac -> FM-1, 824 taken 0 dropped; FM-1 -> Mac clock and notes; drop and reconnect; DIAG 215; DIAG 119 on Hera 6 and Scrounge with the link, late 0), restored 15:51",
+    "clock spacing and the abrupt supervision-timeout test, #1774: build/ble1767/ (bluetoothd killed: link closed by supervision timeout, reason 0x08, 1,018.3 ms after the last good packet; advertising and reconnect after), restored 17:09",
+    "the owner's Mac and iPad check on main #1779 (CI 47946551214): connect via Audio MIDI Setup and an iPad app, notes reach both, MIDI OUT governs Bluetooth notes: build/blehand/, passed 19:51",
+    "install over 1.35.0 with factory content, first boot 2 CORES (#1775): wt/fix1775/build/fix1775/, restored 17:39",
+    "CPU comparison for list B (D-1132): build/os138/compare.md, build/design/next-focus/os-cpu-138.md",
+    "main stack peak: build/design/next-focus/cpu-survey-138.md (5,960 B measured after the worst-case load, 6,196 B static, of 11,520 B)"
+  ],
+  "owner_checks": {
+    "status": "none on the RC: every rig check automated; the owner's Mac and iPad Bluetooth check on main #1779 reused (build/blehand/)"
+  }
+}
