@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the editor's CPU estimate now counts the limiter, and the Quantizer at its 1.39 cost.** The limiter that 1.36.3 put after every patch (GLO › SYSTEM › LIMITER, [D-1128](docs/ledger/engine.md#D-1128)) costs the FM-1 about 1 % of its time when a patch is loud enough for it to act, and the estimate left it out: every patch now reads about 1 point higher. Firmware 1.39's Quantizer finds its note about 2.5 times faster with an input patched, and the estimate still charged its old cost, up to 6 % of the FM-1's time for one Quantizer on the chromatic scale, where it is now 2.5 %: Hera 6 now reads 0.8 points lower. The firmware's two-core plan takes the same costs. (For developers: `npm run cpu-costs` counts with the limiter off and adds it as its own term, `earGuard`; `tools/cpu/prof.c` takes the LIMITER setting as event 5.)
+
 ## 1.39.0 — 2026-12-08
 
 - **Firmware 1.39.0: custom scales and Scala import on the Quantizer, per-voice FX sends, ROW PREVIEW, and settings that carry across firmware updates** ([D-1760](docs/ledger/releases.md#D-1760)). Install the firmware from the editor's Install firmware panel, then install the factory sounds again when the editor offers them: they stay version 32, with the GUIDE's new words for ROW PREVIEW. Until then the FM-1's controls sheet and GUIDE ask for the factory content.
