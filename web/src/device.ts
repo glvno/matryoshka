@@ -10,6 +10,7 @@ import { FNV0, fnv, PAYLOAD_MAX, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
+import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
  * the Scope are not there, so the editor's order is not the device's); -1 when the device does not have it */
@@ -178,14 +179,16 @@ export interface LinkCandidate { inp: MIDIInput; out: MIDIOutput; named: boolean
  * pair follows, because macOS keeps the name it first saw for a USB id at a USB socket: an FM-1 that ran Felucca, or
  * another device with the same test id 1209:0001, shows under that old name, and so does a device renamed in Audio MIDI
  * Setup. HELLO is a SysEx frame under the non-commercial id 7D, which other gear ignores. Left out: disconnected ports,
- * an update loader, and Apple's own ports (the IAC bus, network sessions: a DAW could record what goes there). With no
+ * an update loader, a Bluetooth MIDI port (fm1ota.js isBluetoothPort: no SysEx goes over it, D-1379, so the FM-1's
+ * Bluetooth port beside its USB one is never taken for it), and Apple's own ports (the IAC bus, network sessions: a DAW
+ * could record what goes there). With no
  * same-named pair, an FM-1-named input and output pair as before. An emulator's port (`m1emu serve`, input.ts
  * isEmulatorPort) is a pair only with `emulators`: the published editor links to one only when the user asks to choose
  * (Choose FM-1…), never on its own, so an editor tab open beside the emulator checks never takes their emulated FM-1 for
  * its own and follows a patch it never sent (D-1370, the incident of 2026-12-05).
  */
 export function linkCandidates(inputs: Iterable<MIDIInput>, outputs: Iterable<MIDIOutput>, emulators = false): LinkCandidate[] {
-  const live = <T extends MIDIPort>(ps: Iterable<T>): T[] => [...ps].filter((p) => p.state !== 'disconnected' && !LOADER.test(p.name ?? '') && (emulators || !isEmulatorPort(p)));
+  const live = <T extends MIDIPort>(ps: Iterable<T>): T[] => [...ps].filter((p) => p.state !== 'disconnected' && !LOADER.test(p.name ?? '') && !isBluetoothPort(p.name) && (emulators || !isEmulatorPort(p)));
   const ins = live(inputs), outs = live(outputs);
   const pairs: LinkCandidate[] = [];
   for (const inp of ins) {
@@ -209,6 +212,8 @@ export const emulatorsLinkable = (ask: boolean): boolean => ask || import.meta.e
 export function notFound(inputs: Iterable<MIDIPort>, outputs: Iterable<MIDIPort>, tried: boolean, emulators = true): string {
   const ports = [...inputs, ...outputs].filter((p) => p.state !== 'disconnected');
   const names = [...new Set(ports.map((p) => p.name || '(no name)'))];
+  const ble = names.find((n) => NAME.test(n) && isBluetoothPort(n));
+  if (ble && !names.some((n) => NAME.test(n) && !isBluetoothPort(n))) return bluetoothOnly(ble);
   const seen = names.length ? `MIDI ports: ${names.join(', ')}` : 'the browser sees no MIDI ports';
   const emu = !emulators && ports.some((p) => isEmulatorPort(p)) ? '. An emulator links only from Choose FM-1…' : '';
   return (tried

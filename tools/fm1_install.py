@@ -97,6 +97,9 @@ FL_LEN = 0x93000
 OPEN_RELEASES = "https://github.com/m-vave/fm1_open/releases"
 TARGET_FILE = os.path.join(os.path.expanduser("~"), ".config", "matryoshka", "fm1-mvave-target")
 PORT_RE = re.compile(r"fm-1|felucca|matryoshka|modular|ota|composite|sinco|usb-midi", re.I)   # never probe other gear
+# a Bluetooth MIDI port (1.38, D-1377): notes and clock only, no SysEx (D-1379), so never an update's port. macOS names it
+# "<advertised name> Bluetooth" ("Matryoshka 9F3F Bluetooth"); as web/src/flasher/fm1ota.js isBluetoothPort
+BLUETOOTH_RE = re.compile(r"(^|[\s_()-])(bluetooth|ble)($|[\s_()-])", re.I)
 
 # seconds; the tests shorten them
 DELAY = {"open": 0.3, "start": 2.0, "reply": 0.01, "loader": 3.0, "reboot": 3.0, "retry": 1.0,
@@ -650,7 +653,7 @@ class Updater:
         self.port = port
 
     def candidates(self, only_port):
-        names = self.backend.input_names()
+        names = [n for n in self.backend.input_names() if not BLUETOOTH_RE.search(n)]   # (no SysEx over Bluetooth)
         if self.port:
             mine = [n for n in names if self.port.lower() in n.lower()]
             if only_port:
@@ -916,6 +919,9 @@ def load_package(path, force):
 def not_found(up):
     names = up.backend.input_names()
     where = f"no MIDI port matching {up.port!r} answered" if up.port else "FM-1 not found"
+    if any(BLUETOOTH_RE.search(n) and PORT_RE.search(n) for n in names) and not up.candidates(False):
+        where += ("; the FM-1 is connected only over Bluetooth, which carries notes and clock only: updates need it on "
+                  "USB")
     return InstallError("notfound", f"{where} (USB data cable? another app using it?)"
                         f"\n  MIDI inputs: {', '.join(names) if names else '(none)'}")
 

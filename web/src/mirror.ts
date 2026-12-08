@@ -4,7 +4,7 @@
 // inputs for the page (main.ts runs them through the firmware UI's copy and the editor). A listener of its own on the
 // port: the editor's Live link (device.ts) and a MIDI keyboard may use the same one.
 
-import { Updater } from './flasher/fm1ota.js';
+import { Updater, bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 import { firmwareKind } from './felucca-store';
 import { PROFILES, firmwareOf, type Firmware, type PanelInput, type Profile } from './fm1-profiles';
 
@@ -15,9 +15,10 @@ const ANY_FM1 = /fm-?1|felucca|matryoshka|modular|ota|composite|sinco|usb-midi/i
 
 /** who the FM-1 on USB MIDI is, by M-VAVE's identity handshake (as the Install panel asks): its identity, whether that is
  *  an update loader, and its port. `text` is null when a port that looks like an FM-1 is there but nothing answers the
- *  handshake (still starting, or a firmware that does not answer it); null when there is no such port. `avoid`: ports not
- *  to ask (the other FM-1s while the editor is linked to one of several, D-965) */
-export async function identifyFm1(access?: MIDIAccess, avoid?: (port: MIDIPort) => boolean): Promise<{ text: string | null; loader: boolean; port: string } | null> {
+ *  handshake (still starting, or a firmware that does not answer it); null when there is no such port. `bluetooth`: the
+ *  only such port is a Bluetooth one (1.38), which never carries the handshake (D-1379). `avoid`: ports not to ask (the
+ *  other FM-1s while the editor is linked to one of several, D-965) */
+export async function identifyFm1(access?: MIDIAccess, avoid?: (port: MIDIPort) => boolean): Promise<{ text: string | null; loader: boolean; port: string; bluetooth?: boolean } | null> {
   try {
     const midi = access ?? await navigator.requestMIDIAccess({ sysex: true });
     const dev = await new Updater(midi, undefined, { avoid }).find();
@@ -25,8 +26,9 @@ export async function identifyFm1(access?: MIDIAccess, avoid?: (port: MIDIPort) 
       dev.link.close();
       return { text: dev.id.text, loader: /^ota-/i.test(dev.id.model), port: dev.name };
     }
-    const port = [...midi.inputs.values()].find((p) => p.state !== 'disconnected' && ANY_FM1.test(p.name ?? ''));
-    return port ? { text: null, loader: false, port: port.name ?? '' } : null;
+    const ports = [...midi.inputs.values()].filter((p) => p.state !== 'disconnected' && ANY_FM1.test(p.name ?? ''));
+    const port = ports.find((p) => !isBluetoothPort(p.name)) ?? ports[0];
+    return port ? { text: null, loader: false, port: port.name ?? '', ...(isBluetoothPort(port.name) && { bluetooth: true }) } : null;
   } catch {
     return null;
   }
@@ -37,6 +39,7 @@ export async function identifyFm1(access?: MIDIAccess, avoid?: (port: MIDIPort) 
 export function installOffer(id: Awaited<ReturnType<typeof identifyFm1>>): string | null {
   if (!id) return null;
   if (id.loader) return `The FM-1 waits in its update loader (${id.text}): an install was not finished`;
+  if (id.bluetooth) return bluetoothOnly(id.port);
   if (id.text === null) return `An FM-1 is on USB MIDI (${id.port}) but does not answer as Matryoshka: it runs other firmware, or is still starting`;
   const kind = firmwareKind(id.text);
   if (kind === 'matryoshka') return null;
@@ -72,7 +75,7 @@ export class Fm1Mirror {
     const id = found?.text ?? null;
     const name = found?.text ? found.port : null;
     const input = port && port.state !== 'disconnected' ? port
-      : [...access.inputs.values()].find((p) => (name ? p.name === name : PORT.test(p.name ?? '')) && !/ota-/i.test(p.name ?? '') && p.state !== 'disconnected');
+      : [...access.inputs.values()].find((p) => (name ? p.name === name : PORT.test(p.name ?? '') && !isBluetoothPort(p.name)) && !/ota-/i.test(p.name ?? '') && p.state !== 'disconnected');
     if (!input) throw new Error('no FM-1 found among the MIDI inputs');
     const fw = firmware ?? firmwareOf(id);
     if (!fw) throw new Error(`${input.name}${id ? ` (${id})` : ''}: which firmware does it run? Pick it in the list`);

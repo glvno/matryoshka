@@ -22,6 +22,16 @@ const IS_OTA = (id) => /^ota-/i.test(id.model);
 // mismatch (detail: the identity the device reports), badreq, phase, bootcode (bootMismatch: the FM-1 refused an
 // M-VAVE package, its boot code unknown here), bootcode-is-v15 / bootcode-is-open / bootcode-is-other (read before
 // sending, #264: the FM-1's boot code is V15's / Official Open's / another, detail: its SHA-256)
+// A Bluetooth MIDI port (1.38, D-1377): it carries notes and clock only, never the SysEx of the editor link, updates or
+// FM-1 Live (D-1379), so it is never taken for the FM-1's link. macOS and iPadOS (CoreMIDI, so Chrome's Web MIDI too) name
+// a BLE-MIDI device "<advertised name> Bluetooth" ("Matryoshka 9F3F Bluetooth"); other hosts that tag it say Bluetooth or
+// BLE as a word. An FM-1 on USB is "Matryoshka" or "Matryoshka <its name>", so a USB FM-1 the user named "BLE" would
+// be left out too: the word alone, never inside another word.
+export const isBluetoothPort = (name) => /(^|[\s_()-])(bluetooth|ble)($|[\s_()-])/i.test(name || "");
+/** what the editor says when the only FM-1 port is a Bluetooth one */
+export const bluetoothOnly = (port) =>
+  `The FM-1 is connected only over Bluetooth (${port}): the editor, updates and FM-1 Live need it on USB, because Bluetooth carries notes and clock only. Connect it with a USB cable`;
+
 // Which loader may finish an interrupted write of which package. M-VAVE's loader (ota-FM-1_015)
 // writes the flash head (boot code) from the package, so it only ever gets M-VAVE's own packages: the official V15 or
 // Official Open (FM-1_8xxxxxx, the user's file, #183), the one that was being installed (the page remembers it).
@@ -211,6 +221,7 @@ export class Updater {
     for (const input of this.access.inputs.values()) {
       if (input.state === "disconnected" || this.avoid(input)) continue;
       if (!/fm-1|felucca|matryoshka|modular|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
+      if (isBluetoothPort(input.name)) continue;   // (no SysEx over Bluetooth, D-1379)
       const output = outs.find((o) => o.name === input.name && !used.has(o));
       if (!output) continue;
       used.add(output);

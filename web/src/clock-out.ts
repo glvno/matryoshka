@@ -5,6 +5,7 @@
 // to come round every few tens of milliseconds; a worker's timer (clock-tick.ts) keeps it coming while the tab is in the
 // background, where the page's own timers slow to once a second.
 import { TEMPO_MAX, TEMPO_MIN } from './modules';
+import { isBluetoothPort } from './flasher/fm1ota.js';
 
 const TEMPO_DEFAULT = 120; // (engine.ts: Main's tempo when a patch has none)
 
@@ -22,8 +23,9 @@ export const LOOKAHEAD = 300;
 /** a timer later than this (a laptop waking, a frozen tab) restarts the clock from now instead of sending the missed ones */
 const LATE = 1000;
 
-/** the outputs ticked when the user chose nothing for them: an FM-1 (not its update loader) */
-export const isFm1Out = (name: string | null | undefined): boolean => /fm-?1|matryoshka/i.test(name ?? '') && !/ota-/i.test(name ?? '');
+/** the outputs ticked when the user chose nothing for them: an FM-1 (not its update loader, nor its Bluetooth port, which
+ *  beside its USB port would give it every clock twice) */
+export const isFm1Out = (name: string | null | undefined): boolean => /fm-?1|matryoshka/i.test(name ?? '') && !/ota-/i.test(name ?? '') && !isBluetoothPort(name);
 
 /** milliseconds between two clocks at `bpm` (whole bpm, clamped as the engines clamp Main's tempo) */
 export const clockPeriod = (bpm: number): number => {
