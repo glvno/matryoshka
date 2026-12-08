@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The factory patches' coder from the factory region's layout 6 on (factory.c fc_patch; web/scripts/factory-coder.ts codes
  * them, export-defs writes the firmware tier and the region with it). A patch is coded on its own, every model starting
- * fresh, with the boot logo's binary range decoder (LZMA's: 12-bit probabilities, each kept << 4 with its shift, which
- * rises 1 -> 4; splash.c splash_bit). Each byte, in order:
+ * fresh, with the boot logo's binary range decoder (rc_bit.h: LZMA's, 12-bit probabilities, each kept << 4 with its shift,
+ * which rises 1 -> 4). Each byte, in order:
  *   while a match holds (mp: a position in the bytes already out), one bit, probability min(its length so far, 7), says
  *     0: the byte is the one at mp (mp and the length step on), 1: it is not (the match ends);
  *   otherwise the byte's 8 bits, high first, down a 255-node tree (probability MC_FLAGS - 1 + node);
@@ -14,6 +14,7 @@
  * caller's (factory.c: on the stack while one patch decodes), about 1.5 KB. */
 #pragma once
 #include <stdint.h>
+#include "rc_bit.h"
 
 #define MC_FLAGS 8u                             /* the match flag's probabilities */
 #define MC_NP (MC_FLAGS + 255u)                 /* ... and the byte tree's */
@@ -24,24 +25,16 @@ typedef struct {
     uint16_t p[MC_NP];                          /* each probability << 4 | its shift */
     uint16_t at[MC_HASH];                       /* the last two bytes' hash: the position after them, 0 none */
     const uint8_t *src;
-    uint32_t n, i, range, code;                 /* the coded bytes: n, i read so far (past n: read as 0) */
+    uint32_t n, i;                              /* the coded bytes: n, i read so far (past n: read as 0) */
+    rc_t rc;
 } mc_scratch_t;
 
 static uint32_t mc_bit(mc_scratch_t *s, uint32_t k)   /* a bit with probability k */
 {
-    uint32_t v = s->p[k], p = v >> 4, sh = v & 15u, bound = (s->range >> 12) * p, b = s->code >= bound;
-    if (b) {
-        s->code -= bound;
-        s->range -= bound;
-        p -= p >> sh;
-    } else {
-        s->range = bound;
-        p += (4096u - p) >> sh;
-    }
-    s->p[k] = (uint16_t)(p << 4 | (sh < 4u ? sh + 1u : 4u));
-    while (s->range < 1u << 24) {
-        s->range <<= 8;
-        s->code = s->code << 8 | (s->i < s->n ? s->src[s->i] : 0u);
+    uint32_t b = rc_bit(&s->rc, &s->p[k]);
+    while (s->rc.range < 1u << 24) {
+        s->rc.range <<= 8;
+        s->rc.code = s->rc.code << 8 | (s->i < s->n ? s->src[s->i] : 0u);
         s->i++;
     }
     return b;
@@ -58,9 +51,9 @@ static int mc_unpack(const uint8_t *src, uint32_t n, uint8_t *dst, uint32_t len,
         s->at[k] = 0;
     s->src = src;
     s->n = n;
-    s->range = 0xFFFFFFFFu;
-    for (s->i = 0, s->code = 0; s->i < 4u; s->i++)
-        s->code = s->code << 8 | (s->i < n ? src[s->i] : 0u);
+    s->rc.range = 0xFFFFFFFFu;
+    for (s->i = 0, s->rc.code = 0; s->i < 4u; s->i++)
+        s->rc.code = s->rc.code << 8 | (s->i < n ? src[s->i] : 0u);
     for (o = 0; o < len; o++) {
         if (mp && !mc_bit(s, ml < MC_FLAGS - 1u ? ml : MC_FLAGS - 1u)) {
             b = dst[mp++];

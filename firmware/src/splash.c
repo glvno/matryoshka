@@ -19,9 +19,11 @@
 #define SPLASH_LOGO_V 1u                        /* the LOGO section's version this firmware draws */
 #define SPLASH_NP (64u + 64u + 256u)            /* the coder's probabilities */
 #define SPLASH_HEAD 38u                         /* an image's head: y, w, h, spare, u16 length, 16 colours */
+#include "rc_bit.h"
 
 typedef struct {                                /* the decoder: on the boot's stack (about 1.3 KB), before anything else runs */
-    uint32_t off, end, range, code;             /* the coded bytes left: region offsets off .. end */
+    uint32_t off, end;                          /* the coded bytes left: region offsets off .. end */
+    rc_t rc;
     uint16_t p[SPLASH_NP];                      /* each probability << 4 | its shift */
     uint8_t row[2][240u + 3u];                  /* the last two rows' colour indexes, pixel x at x + 2 (zeros around) */
 } splash_dec_t;
@@ -35,21 +37,12 @@ static uint32_t splash_byte(splash_dec_t *d)   /* the next coded byte (0 past th
     return b;
 }
 
-static uint32_t splash_bit(splash_dec_t *d, uint32_t i)   /* a bit with probability i (LZMA's range decoder) */
+static uint32_t splash_bit(splash_dec_t *d, uint32_t i)   /* a bit with probability i (rc_bit.h) */
 {
-    uint32_t v = d->p[i], p = v >> 4, n = v & 15u, bound = (d->range >> 12) * p, b = d->code >= bound;
-    if (b) {
-        d->code -= bound;
-        d->range -= bound;
-        p -= p >> n;
-    } else {
-        d->range = bound;
-        p += (4096u - p) >> n;
-    }
-    d->p[i] = (uint16_t)(p << 4 | (n < 4u ? n + 1u : 4u));
-    while (d->range < 1u << 24) {
-        d->range <<= 8;
-        d->code = d->code << 8 | splash_byte(d);
+    uint32_t b = rc_bit(&d->rc, &d->p[i]);
+    while (d->rc.range < 1u << 24) {
+        d->rc.range <<= 8;
+        d->rc.code = d->rc.code << 8 | splash_byte(d);
     }
     return b;
 }
@@ -60,9 +53,9 @@ static void splash_image(splash_dec_t *d, const uint8_t *h)
 {
     uint32_t w = h[1] <= 240u ? h[1] : 0u, rows = h[0] + h[2] <= 240u ? h[2] : 0u, x, y, i, c, l, a, v;
     d->end = d->off + fc_u16(h + 4);
-    d->range = 0xFFFFFFFFu;
+    d->rc.range = 0xFFFFFFFFu;
     for (i = 0; i < 4u; i++)
-        d->code = d->code << 8 | splash_byte(d);
+        d->rc.code = d->rc.code << 8 | splash_byte(d);
     for (i = 0; i < SPLASH_NP; i++)
         d->p[i] = 0x8001u;                      /* probability 1/2, shift 1 */
     for (i = 0; i < sizeof d->row; i++)
