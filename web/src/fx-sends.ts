@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Per-voice FX sends (#1788, docs/ledger/vocabulary.md "Send"): an instrument made of several voice cards (a drum
+// Per-voice FX sends (#1788, docs/ledger/vocabulary.md "Send mode", D-1518): an instrument made of several voice cards (a drum
 // machine's channels, a drone machine's voices) gets one send row per voice. Each voice's signal also goes, at its send
 // level, into a send bus: Mixer 4 modules inside the instrument, four voices each, their outputs summed on the
 // instrument's `send` output. An FX drawer in send mode (fx-drawer.ts setSendMode) takes the bus as its input and adds
