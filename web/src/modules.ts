@@ -15,6 +15,7 @@ import { formatValue } from './labels';
 import { DSP_TABLES, DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
 import { adpcmCode, adpcmNext, ENG_SR as SAMPLE_ENG_SR, pieceFirst, pieceOf, SAMPLE_MAX, STORED_SAMPLES, type AdpcmState, type StoredSample } from './adpcm';
 import { DX7_INIT_VOICE } from './dx7-voice';
+import { tuneQ16 } from './tuning';
 import { SPEAK_BYTES, SPEAK_PHRASES, SPEAK_TRACKS, speakBlock, speakInit, type SpeakState } from './speak';
 
 export interface Voice {
@@ -3373,13 +3374,14 @@ const sh: ModuleImpl<{ v: number; c1: number }> = {
 
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
-/** tabs: the patch's custom scales (Patch.scales, engine.ts load); k, deg, period: the scale choice it plays and that
+/** tabs: the patch's custom scales (Patch.scales, engine.ts load); k, deg, period, et: the scale choice it plays and that
  *  scale in semitones (scales.ts scaleSemis), kept while the choice stays */
 export interface QuantState {
   tabs: readonly Scale[] | undefined;
   k: number;
   deg: number[];
   period: number;
+  et: boolean;
 }
 /** the patch's custom scales reach a Quantizer's state (engine.ts load) */
 export function quantScales(s: unknown, tabs: readonly Scale[] | undefined): void {
@@ -3406,12 +3408,17 @@ const quant: ModuleImpl<QuantState> = {
       param('root', 0, 11, 0, { step: 1, choices: NOTES }),
     ],
   },
-  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12 }),
+  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12, et: true }),
   process(c, s) {
     const k = Math.min(SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1, Math.max(0, Math.round(c.p.scale ?? 0)));
     if (k !== s.k) Object.assign(s, { k }, scaleSemis(k, s.tabs));
     const root = Math.round(c.p.root ?? 0);
-    for (let i = 0; i < c.n; i++) c.out.out[i] = (quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root) / 12;
+    // an equal-tempered built-in scale follows the global tuning (#1795, tuning.ts): the note it lands on gets its pitch
+    // class's offset; just major and the custom scales keep their own (engine.c quant_find)
+    for (let i = 0; i < c.n; i++) {
+      const q = quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root;
+      c.out.out[i] = q / 12 + (s.et ? tuneQ16[((Math.round(q) % 12) + 12) % 12] / 65536 : 0);
+    }
   },
 };
 
@@ -4096,8 +4103,9 @@ export function stepsFf(s: StepsState, p: Readonly<Record<string, number>>, tick
   return 0;
 }
 
-/** a MIDI note as the pitch output gives it: octaves from C4, Q16 rounded half away from zero (as engine.c) */
-const stepPitch = (note: number): number => (Math.sign(note - STEP_NOTE) * Math.round((Math.abs(note - STEP_NOTE) * 65536) / 12)) / 65536;
+/** a MIDI note as the pitch output gives it: octaves from C4, Q16 rounded half away from zero (as engine.c), plus the
+ *  global tuning's offset for its pitch class (#1795, tuning.ts) */
+const stepPitch = (note: number): number => (Math.sign(note - STEP_NOTE) * Math.round((Math.abs(note - STEP_NOTE) * 65536) / 12) + tuneQ16[note % 12]) / 65536;
 
 /**
  * Steps: a track of notes (#83, #133). Each note (ModuleInst.notes, track.ts) starts on a step, lasts a number of steps

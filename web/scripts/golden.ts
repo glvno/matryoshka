@@ -33,6 +33,7 @@ import PANEL_BANK from '../factory/bank.json';
 import PANEL_EXAMPLES from '../factory/examples.json';
 import { validatePatch, withinRange } from '../src/patch';
 import { packedListC } from './factory-lz';
+import { EQUAL, jiTable, tuneQ16 } from '../src/tuning';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
@@ -57,8 +58,11 @@ mkdirSync(OUT, { recursive: true });
  * (channel - 1) x 256 + message (CC n, or 128 + a note's Note On), `ch` its value (engine.ts sideMidi, engine.c
  * eng_side_midi, D-1273); a preset load (#1545, engine.ts presetBegin .. presetEnd, engine.c eng_preset_*): pbeg, pmem
  * (a module of its instrument, `note` its index), ppar (`note` module index x 256 + parameter index, `ch` the Q16 value),
- * pend */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend', number, number?];
+ * pend; tune: the global tuning (#1795, engine.ts setTuning, engine.c eng_tuning), just intonation on root `note` (0..11,
+ * 12 equal temperament), `ch` 0 new notes only, else the sounding ones too */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend' | 'tune', number, number?];
+/** the table a tune event sets */
+const tuneTable = (root: number): number[] => (root < 12 ? jiTable(root) : [...EQUAL]);
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -3360,6 +3364,25 @@ tests['quant-pool'].scales = [
   { period: 1200, notes: Array.from({ length: SCALE_POOL - partch.scale.notes.length }, (_, i) => Math.round((i * 120000) / 85) / 100) },
 ];
 
+// the global tuning (#1795): just intonation on D from the start, then on G while the chord sounds (the sounding parts move),
+// on E for new notes only, then equal temperament again; a poly patch on POLY_EVENTS
+kit('tuning-poly', (add, wire) => {
+  const part = add('fm1', 0, 0);
+  const o = add('osc', 0, 0, { wave: 2, level: 0.5 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const out = add('output', 0, 0);
+  wire(part, 'pitch', o, 'pitch'); wire(part, 'gate', env, 'gate');
+  wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+}, 4);
+events['tuning-poly'] = [[0, 'tune', 2, 1], ...POLY_EVENTS.slice(0, 7), [128 * 75, 'tune', 7, 1], ...POLY_EVENTS.slice(7, 10),
+  [128 * 105, 'tune', 4, 0], ...POLY_EVENTS.slice(10), [128 * 150, 'tune', 12, 1]];
+// Quantizers under just intonation on E, then on A: chromatic and major (equal tempered: they follow it), just major and a
+// custom 7-TET scale (their own tuning: they do not)
+kit('tuning-quant', quantSweep([0, 1, SCALE_BUILTIN - 1, SCALE_BUILTIN], [0, 2, 0, 0]));
+tests['tuning-quant'].scales = [{ period: 1200, notes: SEVEN_TET }];
+events['tuning-quant'] = [[0, 'tune', 4, 1], [128 * 200, 'tune', 9, 1]];
+ends['tuning-quant'] = 128 * 400;
+
 // pan by the panel's spread (three voices) and a crossfade of two oscillators swept by an LFO
 kit(
   'pan-xfade',
@@ -3916,6 +3939,11 @@ tests['steps-notes'] = make('steps-notes', (add, wire) => {
 }
 events['steps-notes'] = [[128 * 5, 'run', 0]];
 ends['steps-notes'] = 128 * 400;
+// (#1795) the steps-notes tracks under just intonation on G, then on D# from the middle (the next notes take it)
+tests['tuning-steps'] = structuredClone(tests['steps-notes']);
+tests['tuning-steps'].name = 'tuning-steps';
+events['tuning-steps'] = [[0, 'tune', 7, 0], [128 * 5, 'run', 0], [128 * 200, 'tune', 3, 1]];
+ends['tuning-steps'] = 128 * 400;
 
 // ties (#128), now longer notes (#133): the steps-notes voices with notes held through tied steps (migrated: a held note
 // through two ties, a tie after an off step plays nothing, a tie on the first step is dropped), swing on; the second
@@ -5893,6 +5921,7 @@ if (process.env.GOLDEN_PATCHES) {
 for (const [name, patch] of Object.entries(tests)) {
   if (process.env.GOLDEN_ONLY && name !== process.env.GOLDEN_ONLY) continue;
   const e = new Engine(SR);
+  tuneQ16.fill(0);   // (the global tuning is the module's, tuning.ts: a kit before may have left one; the C engine starts each kit equal)
   e.load(withinRange(patch, DEFS));   // (as the FM-1 gets it: encodePatch puts a kit's value past its range back in it)
   const END = ends[name] ?? END_DEFAULT;
   const l = new Float32Array(END);
@@ -5947,6 +5976,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'cin') e.countIn(note);
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
+    else if (kind === 'tune') e.setTuning(tuneTable(note), !!ch);   // (#1795: the global tuning)
     else if (kind === 'side') e.sideMidi((note >> 8) + 1, note & 255, ch ?? 0);   // (D-1273)
     else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
@@ -5974,7 +6004,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

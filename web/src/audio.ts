@@ -9,6 +9,7 @@ import type { PatternView } from './engine';
 import type { Fm1Op } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
 import { METER_DEFAULT } from './modules';
+import { EQUAL } from './tuning';
 
 /** the engine heard (#941): the browser's (engine.ts) or the FM-1's (engine.c as WebAssembly, fm1-engine.ts) */
 export type EngineKind = 'browser' | 'fm1';
@@ -217,6 +218,7 @@ export class AudioHost {
       if (this.mpeMode !== 'off') this.send({ t: 'mpe', mode: this.mpeMode });   // (the worklet starts with it off)
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
       if (this.limiterOn !== 2) this.send({ t: 'limiter', v: this.limiterOn });   // (2, -6 dB, is what it starts with)
+      if (this.tuneOn.some((q) => q)) this.send({ t: 'tune', q16: this.tuneOn });   // (equal temperament is what it starts with)
       if (this.quantOn) this.send({ t: 'quant', q: this.quantOn });   // (100 %, REC_QUANT_FULL, is what it starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
@@ -329,6 +331,13 @@ export class AudioHost {
   limiter(v: number): void {
     this.limiterOn = v;
     this.send({ t: 'limiter', v });
+  }
+  /** the global tuning (#1795, main.ts's Tuning row, tuning.ts): 12 offsets, octaves Q16 per pitch class C..B, to the browser
+   *  engine and the FM-1 engine; kept for when the worklet starts */
+  private tuneOn: readonly number[] = EQUAL;
+  tuning(q16: readonly number[]): void {
+    this.tuneOn = [...q16];
+    this.send({ t: 'tune', q16: this.tuneOn });
   }
 
   /** the editor's QUANTIZE for a live take (D-843, main.ts): REC_QUANT_*; kept for when the worklet starts */

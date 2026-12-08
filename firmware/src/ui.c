@@ -37,7 +37,7 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
@@ -84,7 +84,10 @@ static struct {
     uint8_t row_quiet;                  /* ROW PREVIEW at OFF (#1636): a black key that picks a drum row on the SEQ page, REC not
                                          * recording it, sounds nothing (seq_ui.c seq_key); 0 (ON) as made; kept in the settings
                                          * extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0};
+    uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received;
+                                         * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+#define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
@@ -92,6 +95,7 @@ static void vel_level_apply(void) { eng_vel_level((int32_t)(cfg.vel_level * 6553
 static void quantize_apply(void) { eng_rec_quantize(cfg.quantize); }   /* (to the engine, now) */
 static void limiter_apply(void) { eng_limiter(cfg.limiter); }   /* (to the engine, now) */
 static uint8_t editor_info_due;         /* EDITOR changed (menu.c): INFO goes to an editor that said HELLO (main.c editor_poll, #702) */
+static void tun_key(uint32_t k);        /* tuning.h: TUNING set, to the engine (and out with TUNING OUT) */
 static void cfg_defaults(void)
 {
     cfg.cpu_bar = cfg.accel = cfg.clock_in = cfg.prog_chg = cfg.midi_out = cfg.clock_out = 1;
@@ -115,6 +119,8 @@ static void cfg_defaults(void)
     cfg.mpe = MPE_AUTO;                 /* (and MPE at AUTO, #1404) */
     cfg.bluetooth = 0;                  /* (and BLUETOOTH OFF, D-1389: the radio stops at the main loop's next pass) */
     cfg.row_quiet = 0;                  /* (and ROW PREVIEW ON, #1636) */
+    cfg.tun_out = 0;                    /* (and TUNING OUT OFF, TUNING EQUAL: the sounding notes too, #1795) */
+    tun_key(0);
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

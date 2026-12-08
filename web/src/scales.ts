@@ -69,12 +69,13 @@ const cents = (c: number): number => Math.round(c * CENT_STEPS) / CENT_STEPS;
 export const builtinScale = (k: number): Scale => ({ name: BUILTIN_SCALES[k].name, period: 1200, notes: BUILTIN_SCALES[k].deg.map((d) => cents((d * 100) / SCALE_UNIT)) });
 
 /** what scale choice `k` plays, in semitones: its degrees ascending in [0, period) and its period; a custom scale the patch
- *  has not set plays chromatic (both engines) */
-export function scaleSemis(k: number, tabs: readonly Scale[] | undefined): { deg: number[]; period: number } {
+ *  has not set plays chromatic (both engines). `et`: it is one of the equal-tempered built-in ones (or that chromatic
+ *  stand-in), which follow the global tuning (#1795); just major (the last built-in) and a custom scale keep their own */
+export function scaleSemis(k: number, tabs: readonly Scale[] | undefined): { deg: number[]; period: number; et: boolean } {
   const t = k >= SCALE_BUILTIN ? tabs?.[k - SCALE_BUILTIN] : undefined;
-  if (t?.notes.length) return { deg: t.notes.map((c) => c / 100), period: t.period / 100 };
-  const b = BUILTIN_SCALES[k < SCALE_BUILTIN ? k : 0];
-  return { deg: b.deg.map((d) => d / SCALE_UNIT), period: 12 };
+  if (t?.notes.length) return { deg: t.notes.map((c) => c / 100), period: t.period / 100, et: false };
+  const i = k < SCALE_BUILTIN ? k : 0;
+  return { deg: BUILTIN_SCALES[i].deg.map((d) => d / SCALE_UNIT), period: 12, et: i !== SCALE_BUILTIN - 1 };
 }
 
 /**

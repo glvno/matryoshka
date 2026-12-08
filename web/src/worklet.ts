@@ -42,6 +42,8 @@ export type HostMsg =
   | { t: 'vlev'; pct: number }
   /** the ear guard (GLO › SYSTEM › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
   | { t: 'limiter'; v: number }
+  /** the global tuning (#1795, Engine.setTuning): 12 offsets, octaves Q16 per pitch class C..B; sounding notes follow */
+  | { t: 'tune'; q16: readonly number[] }
   | { t: 'button'; i: number; on: boolean }
   /** a Steps module's notes edited (#133), a Steps module muted */
   | { t: 'track'; id: number; notes: StepNote[] | undefined; pat?: number }
@@ -176,6 +178,7 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
     this.fm1.hear({ t: 'vlev', pct: Math.round(this.engine.velLevel * 100) });
     this.fm1.hear({ t: 'limiter', v: this.engine.limiter });
+    if (this.engine.tuning.some((q) => q)) this.fm1.hear({ t: 'tune', q16: this.engine.tuning });
     if (this.sinceClock <= CLOCK_GONE) this.fm1.clockExternal(true);
     for (const o of waiting) this.applyFm1(o);
     this.mpeIn.replay(this.fm1);
@@ -266,6 +269,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'meter') this.engine.meter = meterOf(m.meter);
         else if (m.t === 'vlev') this.engine.velLevel = Math.max(0, Math.min(100, m.pct)) / 100;
         else if (m.t === 'limiter') this.engine.setLimiter(m.v);
+        else if (m.t === 'tune') this.engine.setTuning(m.q16, true);
         else if (m.t === 'button') this.engine.setButton(m.i, m.on);
         else if (m.t === 'track') this.engine.setTrack(m.id, m.notes, m.pat);
         else if (m.t === 'voice') this.engine.setVoice(m.id, m.voice);

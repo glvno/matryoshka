@@ -374,6 +374,17 @@ static int m1_patch_map(uint32_t src, uint32_t mod, uint32_t par, uint32_t lo, u
 /* midi_ble.c's, for the menu's BLUETOOTH row (D-1389): no radio on a host, so ON waits */
 static uint8_t ble_forced;
 static const char *ble_row_text(void) { return cfg.bluetooth ? "WAITING" : "OFF"; }
+/* usb.c's send, for TUNING OUT (tuning.h, #1795): what went out last and how often */
+static uint8_t host_wire[64];
+static uint32_t host_wire_n, host_wire_sends;
+static int ota_wire_send(const uint8_t *p, uint32_t n)
+{
+    memcpy(host_wire, p, n < sizeof host_wire ? n : sizeof host_wire);
+    host_wire_n = n;
+    host_wire_sends++;
+    return 0;
+}
+#include "../src/tuning.h"
 #include "../src/menu.c"
 /* what seq_ui.c reaches in proto.c and the HAL, for the preview */
 static struct { uint32_t buttons; } fm1_in;

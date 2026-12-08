@@ -35,10 +35,12 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet; } cfg = {0, 0, 0, 0, 2, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
+#define TUNING_STUBS_HAVE_UI_DIRTY                             /* (its own, above) */
+#include "tuning_stubs.h"
 #include "../src/settings_ext.h"
 /* #1107: the settings extension lives beside the settings record, written with it; older firmware sees only the record */
 static void settings_ext_test(void)
@@ -59,7 +61,7 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; cfg.mpe = MPE_OFF; settings_ext_pack(ext);   /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
     assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
@@ -222,6 +224,33 @@ static void settings_ext_test(void)
         cfg.row_quiet = 1; sl_scan(); settings_ext_load();
         assert(!cfg.row_quiet);
         cfg.bluetooth = 0;
+    }
+    {   /* #1795: TUNING with TUNING OUT, after ROW PREVIEW: JI D with TUNING OUT ON kept across a power cycle and handed to
+         * the engine; a tuning received (MTS) keeps its table to within half of 4 octave Q16 steps; an extension from before
+         * it (ROW PREVIEW's, 36 bytes) reads EQUAL with TUNING OUT OFF */
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc, k;
+        int16_t ji[12], mts[12];
+        tun_ji(3, ji);
+        cfg.tun_out = 1; tun_key(3); settings_ext_pack(old);
+        assert(old[9 + MEQ_BYTES + PAD_BYTES] == (3 | 128) && sent_n == 33u);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.tun_key = 0; cfg.tun_out = 0; memset(eng_tun, 0, sizeof eng_tun); sl_scan(); settings_ext_load();
+        assert(cfg.tun_key == 3 && cfg.tun_out == 1 && !memcmp(eng_tun, ji, sizeof ji) && eng_tun_now == 0);
+        for (k = 0; k < 12; k++) mts[k] = (int16_t)((int32_t)k * 911 - 5400);
+        eng_tuning(mts, 1); cfg.tun_key = TUN_MTS; settings_ext_pack(old);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.tun_key = 0; memset(eng_tun, 0, sizeof eng_tun); sl_scan(); settings_ext_load();
+        assert(cfg.tun_key == TUN_MTS && cfg.tun_out == 1);
+        for (k = 0; k < 12; k++) assert(eng_tun[k] - mts[k] <= 2 && mts[k] - eng_tun[k] <= 2);
+        old[1] = MEQ_BYTES + PAD_BYTES + 7u;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, 4u + old[1]) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.tun_key && !cfg.tun_out);
+        for (k = 0; k < 12; k++) assert(!eng_tun[k]);
     }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};

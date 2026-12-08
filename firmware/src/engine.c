@@ -4863,10 +4863,45 @@ int eng_find(uint32_t type)
 
 /* ------------------------------------------------------------------ voices (engine.ts noteOn / noteOff) */
 
+/* The global tuning (#1795; engine.ts setTuning / tunTake, tuning.ts): an offset per pitch class, octaves Q16, added where
+ * a note becomes pitch (note_pitch, steps_pitch, and the Quantizer's equal-tempered built-in scales, quant_find). The main
+ * loop hands a table over (eng_tuning); the render takes it at its start (tun_take): new notes play it, and with now the
+ * sounding parts move by their pitch class's change. A device setting, never a patch's (firmware/src/tuning.h) */
+static int16_t tun_q[12];                         /* the table played */
+static volatile int16_t tun_new[12];              /* the table handed over, until the render takes it */
+static volatile uint8_t tun_due;                  /* 1: a table waits for new notes, 2: for the sounding parts too */
+static uint8_t tun_blk;                           /* the table moved in this render: the Quantizers look again */
+void eng_tuning(const int16_t *q16, int now)
+{
+    uint32_t i;
+    for (i = 0; i < 12u; i++)
+        tun_new[i] = q16[i];
+    tun_due = now ? 2u : 1u;
+}
+void eng_tuning_get(int16_t *q16)
+{
+    uint32_t i;
+    for (i = 0; i < 12u; i++)
+        q16[i] = tun_due ? tun_new[i] : tun_q[i];
+}
+ENG_RARE void tun_take(void)
+{
+    uint32_t i, due = tun_due, moved = 0;
+    tun_due = 0;                                  /* (first: a table handed over meanwhile waits for the next render) */
+    if (due == 2u)
+        for (i = 0; i < ENG_NPV; i++)
+            if (E.pv[i].note < 128u)
+                E.pv[i].pitch += tun_new[E.pv[i].note % 12u] - tun_q[E.pv[i].note % 12u];
+    for (i = 0; i < 12u; i++) {
+        moved |= (uint32_t)(tun_new[i] ^ tun_q[i]);
+        tun_q[i] = tun_new[i];
+    }
+    tun_blk = moved != 0;
+}
 static int32_t note_pitch(uint32_t note)
 {
     int32_t v = ((int32_t)note - 60) * 32768;      /* (note - 60) / 12 octaves = k * 65536 / 12 */
-    return (v >= 0 ? v + 3 : v - 3) / 6;
+    return (v >= 0 ? v + 3 : v - 3) / 6 + tun_q[note % 12u];
 }
 
 /* MPE (#1404, engine.ts mpeBend / mpeLatch): a part's bend, pressure and timbre are its member channel's while its key is
@@ -12284,7 +12319,7 @@ static int steps_countdown(uint32_t t)
 static int32_t steps_pitch(uint32_t note)
 {
     int32_t n = (int32_t)note - STEP_NOTE;
-    return n * 5461 + (n >= 0 ? 4 * n + 6 : 4 * n - 6) / 12;
+    return n * 5461 + (n >= 0 ? 4 * n + 6 : 4 * n - 6) / 12 + tun_q[note % 12u];   /* (and the global tuning, #1795) */
 }
 
 /* a key played into track t let go (engine.ts / modules.ts steps, keys in): the note it sounds ends; recording, the note
@@ -13785,6 +13820,11 @@ ENG_RARE void quant_find(inst_t *it, int32_t s)
     it->s.qn.lo = base + ((sc_deg(d, n, per, j - 1) + c) >> 1);
     it->s.qn.hi = base + ((c + sc_deg(d, n, per, j + 1)) >> 1);
     it->s.qn.q = (base + c + it->s.qn.root * ENG_ONE) / 12;
+    if (d == buf && k != N_SCALES - 1) {          /* an equal-tempered built-in scale (not just major, the last) follows the
+                                                   * global tuning: the note's pitch class's offset (modules.ts quant) */
+        int32_t pc = ((base + c) / ENG_ONE + it->s.qn.root) % 12;
+        it->s.qn.q += tun_q[pc < 0 ? pc + 12 : pc];
+    }
 }
 /* The Quantizer (modules.ts quant): the input snapped to the nearest note of the scale on the root. A note holds while the
  * input stays inside its window, so a held or slowly moving pitch costs a compare a sample; quant_find runs only when the
@@ -13796,7 +13836,7 @@ static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
     int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES + (int32_t)ENG_SC_MAX - 1), root = round_q16(EF(it, QUANT_P_ROOT));
     int32_t lo, hi, q;
     uint32_t i;
-    if (si != it->s.qn.si || root != it->s.qn.root) {
+    if (si != it->s.qn.si || root != it->s.qn.root || tun_blk) {   /* (or the tuning moved, #1795) */
         it->s.qn.si = (int8_t)si;
         it->s.qn.root = (int8_t)root;
         it->s.qn.lo = it->s.qn.hi = 0;           /* (an empty window: the next sample looks again) */
@@ -16411,6 +16451,9 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
 
 void eng_render(int32_t *left, int32_t *right, uint32_t total)
 {
+    tun_blk = 0;
+    if (ENG_RARELY(tun_due))
+        tun_take();
     render_voice(left, right, total);
 }
 
