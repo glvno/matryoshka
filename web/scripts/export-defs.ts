@@ -16,7 +16,7 @@ import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, 
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
 import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
 import { ACCENT_VEL, FLAM_CODE, FLAM_MS, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
-import { DRUM_MAP_DEFAULT, DRUM_ROWS, RATIOS, SIDE_MSGS, STEPS_HITS } from '../src/modules';
+import { CODED_CHOICES, DRUM_MAP_DEFAULT, DRUM_ROWS, RATIOS, SIDE_MSGS, STEPS_HITS } from '../src/modules';
 import { MAX_POLY } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
 import { FALLBACK_NAME, fallbackPatch } from '../src/fallback';
@@ -279,13 +279,9 @@ w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
 }
 w();
 // the long choice lists whose names follow a rule: the firmware writes them by code (ui.c choice_put) instead of storing
-// 4.5 KB of strings. A parameter's list is its number, CH_NOTE .. CH_RATIO; firmware/test/choice_names.h holds every list
-// as text, and panel_test.c checks the LCD writes each name the same
-const CODED: { name: string; list: string[] }[] = [
-  { name: 'CH_NOTE', list: NOTE_NAMES },                      // C-1 .. G9 (seq_ui.c seq_note_name)
-  { name: 'CH_SIDE', list: SIDE_MSGS },                       // CC 0 .. CC 127, then NOTE C-1 .. NOTE G9
-  { name: 'CH_RATIO', list: RATIOS.map((r) => r.toFixed(2)) }, // 0.50 .. 25.95 (RATIO_X100)
-];
+// 4.5 KB of strings (modules.ts CODED_CHOICES). A parameter's list is its number, CH_NOTE .. CH_RATIO;
+// firmware/test/choice_names.h holds every list as text, and panel_test.c checks the LCD writes each name the same
+const CODED = CODED_CHOICES;
 const quoted = (list: string[]): string => list.map((c) => `"${c.toUpperCase()}"`).join(', ');
 // names packed into one C string, each NUL-ended (its own literal, so a name after \0 never reads as an octal escape)
 const packed = (list: string[]): string => list.map((c, i) => `"${c.toUpperCase()}${i < list.length - 1 ? '\\0' : ''}"`).join(' ');

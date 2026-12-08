@@ -12,7 +12,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assembliesOf, deviceModules, parentOf, tiedTo, type AssemblyInst } from './assembly';
-import { parseBinary, type BinPatch } from './bin-parse';
+import { parseBinary, sectionCuts, type BinPatch } from './bin-parse';
 import { applyPreset, capturePreset, presetsOf, type Preset } from './device-presets';
 import './factory-presets';
 import { Fm1Ui } from './fm1-ui';
@@ -21,7 +21,7 @@ import { drawerScope, effectSettings, rebuildDrawer, resolveEffects, type KnownE
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, type Patch } from './patch';
-import { binaryPage, encodePatch, toQ16 } from './patchbin';
+import { binaryPage, DEV_TABLE, encodePatch, LABEL_RULES, toQ16 } from './patchbin';
 import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
@@ -130,8 +130,9 @@ function differs(a: BinPatch, b: BinPatch, alen: number, blen: number, raised: b
 
 /** user preset `preset` (its DRAWER section's structures `drawer`) picked under Live on instrument `asm` of `before`, by
  *  the editor (applyPreset) and by the FM-1 (PRESET_LOAD, the UI in WebAssembly): where the FM-1's patch is not the
- *  editor's (null: nowhere), and the editor's patch */
-async function pick(patchName: string, before: Patch, asm: number, preset: Preset, drawer: string[]): Promise<{ why: string | null; ed: Patch }> {
+ *  editor's (null: nowhere), the editor's patch and the FM-1's binary. `force`: the FM-1 holds `before` in that layout
+ *  (encodePatch's; LABEL_RULES: format 77's label rules and text table, compared by the texts they stand for: labelled) */
+async function pick(patchName: string, before: Patch, asm: number, preset: Preset, drawer: string[], force = 0): Promise<{ why: string | null; ed: Patch; bin?: Uint8Array }> {
   const ed = structuredClone(before);
   const a = ed.assemblies!.find((x) => x.id === asm)!;
   if (!applyPreset(ed, a, preset, true)) return { why: 'the editor did not load it', ed };
@@ -139,13 +140,26 @@ async function pick(patchName: string, before: Patch, asm: number, preset: Prese
   if (!plan) return { why: 'not planned as a drawer pick', ed };
   if (plan.key !== drawerPresetInfo(preset)!.baseStructure || plan.name !== preset.name) return { why: `picked as ${plan.key} "${plan.name}"`, ed };
   const ui = await Fm1Ui.create(bytes);
-  expect(ui.load(encodePatch(before), patchName.toUpperCase())).toBe(0);
+  const held = encodePatch(before, false, force);
+  expect(ui.load(held, patchName.toUpperCase())).toBe(0);
   const r = ui.presetLoad(binaryPage(before, `a${asm}`, 0)![0], plan.key, plan.name, encodePresetV2({ values: preset.values, drawer, settings: preset.settings }))!;
   // (the FM-1 names an effect it adds by its built-in record, one per structure: the factory Compressor's is the
   // Library Compressor's, and both are named Compressor, D-1249, so the editor's names are the FM-1's)
-  const eb = encodePatch(ed), want = parseBinary(eb)!, got = parseBinary(r.bin), raised = !!got && got.version > encodePatch(before)[1];
+  const eb = encodePatch(ed), read = parseBinary(r.bin), raised = !!read && read.version > held[1];
+  const want = force ? labelled(parseBinary(eb)!) : parseBinary(eb)!, got = read && force ? labelled(read) : read;
   const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want, r.bin.length, eb.length, raised) ?? lost(before, ed, asm, preset.settings!) : 'the FM-1\'s binary does not read';
-  return { why, ed };
+  return { why, ed, bin: r.bin };
+}
+
+/** a binary's device pages as the FM-1 shows them: an empty page name its device's, an empty row label its parameter's
+ *  name (D-1003; format 77's rules resolved by bin-parse), in capitals, so binaries of different layouts compare by what
+ *  they show */
+function labelled(b: BinPatch): BinPatch {
+  const param = (m: number, par: number): string => (par & 0x80 ? '' : DEFS[b.modules[m]?.type ?? '']?.params[par]?.name ?? '');
+  return {
+    ...b, devices: b.devices.map((d) => ({ ...d, name: d.name.toUpperCase(), pages: d.pages.map((pg) => ({ ...pg, name: (pg.name || d.name).toUpperCase(),
+      rows: pg.rows.map((r) => ({ ...r, label: (r.label || param(r.module, r.par)).toUpperCase() })) })) })),
+  };
 }
 
 describe('a drawer preset of another chain loaded by the FM-1 (PRESET, PRESET_LOAD) and by the editor, every setting kept (D-1236, D-1237, D-1698)', () => {
@@ -265,6 +279,28 @@ describe('#1788: a send-mode drawer (a wet effect as its kernel alone, its one-j
         if (why) diffs.push(`${from.join(', ')} -> ${to.map(([n]) => n).join(', ')}: ${why}`);
       }
       expect(diffs).toEqual([]);
+    }, 240_000);
+  }
+});
+
+describe('in format 77: the FM-1 rebuilds a drawer of a patch it holds with the label rules and keeps its text table (D-1707)', () => {
+  for (const [patchName, make] of Object.entries(PRESETS)) {
+    const probe = make();
+    const inst = (probe.assemblies ?? []).find((a) => drawerScope(probe, a)?.effects.length);
+    const pr = inst && presetsOf(probe, inst).find((x) => x.factory && (drawerPresetInfo(x)?.count ?? 0) >= 2);
+    if (!inst || !pr) continue;
+    it(`${patchName}: every effect of its drawer's first factory preset in reverse, onto the format 77 binary`, async () => {
+      const from = make();
+      moveSettings(from, inst.id, 0.61);
+      const before = make(), all = [...Array(drawerPresetInfo(pr)!.count).keys()];
+      moveSettings(before, inst.id, 0.37);
+      const v = variant(before, inst.id, pr, [...all].reverse(), 'ZZ REV', from)!;
+      const held = encodePatch(before, false, LABEL_RULES), tabled = held[sectionCuts(held)![1]] & DEV_TABLE;
+      const { why, bin } = await pick(patchName, before, inst.id, v.preset, v.drawer, LABEL_RULES);
+      expect(why).toBeNull();
+      expect(bin![1]).toBe(LABEL_RULES);
+      expect(bin![sectionCuts(bin!)![1]] & DEV_TABLE).toBe(tabled);   // (a text table kept; Silver Box and Algo Four have none)
+      if (['Cassia 1', 'Meridian 8', 'Verona Drum 1'].includes(patchName)) expect(tabled).toBe(DEV_TABLE);
     }, 240_000);
   }
 });

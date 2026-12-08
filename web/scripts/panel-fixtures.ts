@@ -3,8 +3,8 @@
 // format-66 patches with FX drawers for firmware/test/panel_test.c (fx_suite, controls_test.h, fx_preset_panel_test.h
 // fxd_preset_suite) and firmware/test/pal_preset_test.c. The format-55..65 master FX bus patches the FM-1 still reads are
 // frozen in firmware/test/legacy_fx_fixtures.h (no encoder writes them any more).
-import { writeFileSync } from 'node:fs';
-import { encodePatch } from '../src/patchbin';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { encodePatch, LABEL_RULES, SLIM } from '../src/patchbin';
 import { DEFS } from '../src/modules';
 import { addModule, connect, newPatch, type Endpoint, type Patch } from '../src/patch';
 import { insertAssembly, type AssemblyInst } from '../src/assembly';
@@ -13,6 +13,8 @@ import { wireEngine } from '../src/engines';
 import { setKind, setSwitches, setTarget } from '../src/buttons';
 import { addDrawer, EFFECT_CATALOG, insertEffect, takeOut } from '../src/fx-drawer';
 import { FM1_PRESETS } from '../src/presets';
+import { decodeShare } from '../src/share';
+import COMMUNITY from '../src/community.json';
 
 /** a factory instrument, its keys from Main (its audio into the Output when nothing feeds it yet) */
 function instrument(p: Patch, name: string, x: number): AssemblyInst {
@@ -93,4 +95,27 @@ export function writeFxPanelFixtures(out: URL): void {
   }
   // sc-out-kit: the shipped 808 Kit, its SC OUT a Note Out that ARP toggles (D-1241, D-1243; #1511's SIDECHAIN OUT ON / OFF)
   write('sc-out-kit', FM1_PRESETS['808 Kit']());
+}
+
+/** format 77's label rules (D-1707): every factory and community patch twice, in build/panel-fixtures/labels/: N.own.m1p in
+ *  its SLIM form (the cables in format 77's order) and N.l77.m1p with every label rule and the text table; names.txt lists
+ *  them, one per line, line N for pair N. panel_test.c label_rules_suite loads each pair and wants the same pages, names,
+ *  labels and position names, and the same sound */
+export async function writeLabelFixtures(out: URL): Promise<void> {
+  const dir = new URL('labels/', out);
+  mkdirSync(dir, { recursive: true });
+  const cases: [string, Patch][] = Object.keys(FM1_PRESETS).map((n) => [n, FM1_PRESETS[n]()]);
+  for (const e of COMMUNITY as { title: string; code: string }[]) cases.push([e.title, await decodeShare(e.code, DEFS)]);
+  const names: string[] = [];
+  for (const [name, p] of cases) {
+    let own: Uint8Array, l77: Uint8Array;
+    try {
+      own = encodePatch(p, true, SLIM);
+      l77 = encodePatch(p, true, LABEL_RULES);
+    } catch { continue; }   // (no binary in any format: the device form cannot hold it)
+    writeFileSync(new URL(`${names.length}.own.m1p`, dir), own);
+    writeFileSync(new URL(`${names.length}.l77.m1p`, dir), l77);
+    names.push(name);
+  }
+  writeFileSync(new URL('names.txt', dir), names.join('\n') + '\n');
 }

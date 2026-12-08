@@ -1484,6 +1484,76 @@ static void drum_bank_suite(void)
     page_show(0);
 }
 
+/* format 77's label rules (D-1707): the running patch's pages as the FM-1 draws their texts (in capitals: the device and
+ * page names, each row's module, parameter and label, its position names) into out, and the samples of LR_BLOCKS blocks
+ * after a note into snd (both sides of each block) */
+#define LR_BLOCKS 32u
+static void lr_shot(char *out, uint32_t cap, int32_t *snd)
+{
+    uint32_t d, g, k, v, n = 0;
+    char t[32];
+#define LR_PUT(s) do { size_t l_ = strlen(s); if (n + l_ + 2u < cap) { memcpy(out + n, s, l_); n += (uint32_t)l_; out[n++] = '|'; } } while (0)
+    pv_gen++;
+    pages_ensure();
+    for (d = 0; d < pg_ndev; d++) {
+        caps(t, pg_dev[d].name, pg_dev[d].nlen, 16u);
+        LR_PUT(t);
+        for (g = pg_dev[d].pg0; g < pg_dev[d].pg0 + pg_dev[d].npg; g++) {
+            const ppage_t *pg = &pg_page[g];
+            caps(t, pg->name, pg->nlen, 16u);
+            LR_PUT(t);
+            snprintf(t, sizeof t, "%u/%u", pg->part, pg->parts);
+            LR_PUT(t);
+            for (k = 0; k < pg->nrows; k++) {
+                snprintf(t, sizeof t, "%u.%u", pg->mod[k], pg->par[k]);
+                LR_PUT(t);
+                caps(t, pg->lab[k], pg->llen[k], 16u);
+                LR_PUT(t);
+                for (v = 1; v <= 8u; v++)
+                    if (row_name(pg, k, (int32_t)(v << 16), t))
+                        LR_PUT(t);
+            }
+        }
+    }
+#undef LR_PUT
+    out[n] = 0;
+    eng_note_on(60, ENG_ONE, 1);
+    for (k = 0; k < LR_BLOCKS; k++)
+        eng_render(snd + 2u * ENG_BLOCK * k, snd + 2u * ENG_BLOCK * k + ENG_BLOCK, ENG_BLOCK);
+}
+static void label_rules_suite(void)
+{
+    static char a[65536], b[65536];
+    static int32_t sa[2u * ENG_BLOCK * LR_BLOCKS], sb[2u * ENG_BLOCK * LR_BLOCKS];
+    char line[128], path[96];
+    uint32_t i, pairs = 0, same = 0, sound = 0, tabled = 0;
+    FILE *f = fopen("build/panel-fixtures/labels/names.txt", "r");
+    check("label rules: the fixtures are there (golden.ts --panel-fixtures)", f != 0);
+    for (i = 0; f && fgets(line, sizeof line, f); i++) {
+        int l77;
+        snprintf(path, sizeof path, "build/panel-fixtures/labels/%u.own.m1p", i);
+        if (load_fixture(path) != 0)
+            continue;                                   /* (past the FM-1's bytes in its SLIM form: never sent so) */
+        lr_shot(a, sizeof a, sa);
+        snprintf(path, sizeof path, "build/panel-fixtures/labels/%u.l77.m1p", i);
+        l77 = load_fixture(path);
+        if (l77 == 0) {
+            tabled += (pv_bin[eng_section_at(pv_bin, pv_len, ENG_SEC_DEVICES)] & ENG_DEV_TABLE) != 0u;
+            lr_shot(b, sizeof b, sb);
+        }
+        pairs++;
+        same += l77 == 0 && !strcmp(a, b);
+        sound += l77 == 0 && !memcmp(sa, sb, sizeof sa);
+        if (l77 != 0 || strcmp(a, b))
+            printf("  label rules: %s differs (load %d)\n", strtok(line, "\n"), l77);
+    }
+    if (f)
+        fclose(f);
+    printf("  label rules: %u pairs, %u with a text table\n", pairs, tabled);
+    check("label rules: every factory and community patch in format 77 shows the same pages, names, labels and position names", pairs > 40u && same == pairs);
+    check("label rules: and plays the same samples", sound == pairs);
+}
+
 int main(void)
 {
     static uint16_t before[240 * 240];
@@ -7310,6 +7380,7 @@ int main(void)
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     pt_on = 0;
     fx_suite();
+    label_rules_suite();                                /* (format 77's label rules, D-1707) */
     fx_sel_suite();
     fx_canvas_suite();
     fx_preset_suite();

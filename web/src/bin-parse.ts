@@ -6,10 +6,11 @@
 import { DEFS, DRUM_ROWS, PANEL_BUTTONS } from './modules';
 import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX } from './patch';
 import {
-  BYPASS_BIT, COUNTED, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
+  BYPASS_BIT, COUNTED, DEV_TABLE, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
-  FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, OLD_MASKS, POLY_ROW, PRES_ATT1, PRES_ATT2,
-  PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
+  FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
+  PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
+  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
 } from './patchbin';
 import { COUNT_ESC } from './track';
 import { type WaveTable } from './wt-custom';
@@ -280,29 +281,59 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   if (flags & FLAG_LINKS) for (let k = r.u8(); k > 0; k--) links.push([r.u8(), r.u16()]);
   if (cuts) cuts[1] = r.at;
   const devices: BinDevice[] = [];
-  if (flags & FLAG_DEVICES) for (let k = r.u8(); k > 0; k--) {
-    const kind = r.u8();
-    if (kind === 0) { devices.push({ kind: 0, module: r.u8(), name: '', pages: [] }); continue; }
-    if (kind === NAMED_MODULE) { const module = r.u8(); devices.push({ kind: 2, module, name: r.text(), pages: [] }); continue; }
-    if (kind !== 1) return null;
-    const d: BinDevice = { kind: 1, module: -1, name: r.text(), pages: [] };
-    for (let np = r.u8(); np > 0; np--) {
-      const pg: BinPage = { name: r.text(), part: r.u8(), parts: r.u8(), display: r.u8() - 1, rows: [] };
-      for (let nr = r.u8(); nr > 0; nr--) {
-        const module = r.u8(), pb = r.u8();
-        const row: BinRow = { module, par: pb & ~ROW_MORE, label: r.text(), also: [], names: [], top: 0 };
-        if (pb & ROW_MORE) {
-          if (pb & POLY_ROW) row.top = r.u8();
-          else {
-            for (let q = r.u8(); q > 0; q--) row.also.push([r.u8(), r.u8()]);
-            for (let q = r.u8(); q > 0; q--) row.names.push(r.text());
-          }
-        }
-        pg.rows.push(row);
-      }
-      d.pages.push(pg);
+  // format 77 (D-1707): the text table (rule D), type names (rule T: an assembly's resolved once the extras give its first
+  // member), the built-in position names (rule C), a later page's empty name (rule P)
+  const table: string[] = [];
+  const typeNamed: [BinDevice, number][] = [];
+  const text = (type?: number): string => {
+    const b = r.u8();
+    if (b & TEXT_REF) {
+      if ((b & 0x7f) >= table.length) throw new RangeError('a text past the table');
+      return table[b & 0x7f];
     }
-    devices.push(d);
+    if (b & TEXT_TYPE) return modules[type ?? -1] ? typeText(modules[type!].type, b & 0x3f) : '';
+    r.at--;
+    return r.text();
+  };
+  if (flags & FLAG_DEVICES) {
+    const count = r.u8();
+    if (count & DEV_TABLE) for (let n = r.u8(); n > 0; n--) table.push(r.text());
+    for (let k = count & ~DEV_TABLE; k > 0; k--) {
+      const kind = r.u8();
+      if (kind === 0) { devices.push({ kind: 0, module: r.u8(), name: '', pages: [] }); continue; }
+      if (kind === NAMED_MODULE) { const module = r.u8(); devices.push({ kind: 2, module, name: text(module), pages: [] }); continue; }
+      if (kind !== 1) return null;
+      const d: BinDevice = { kind: 1, module: -1, name: '', pages: [] };
+      if (r.b[r.at] & TEXT_TYPE && !(r.b[r.at] & TEXT_REF)) typeNamed.push([d, r.u8() & 0x3f]);
+      else d.name = text();
+      for (let np = r.u8(); np > 0; np--) {
+        const at = r.at, b = r.u8();
+        r.at += (b & 0xc0 ? 0 : b) + 3;   // (past the name, part, parts and display: the row count)
+        const first = r.u8() ? r.b[r.at] : undefined;   // (its first row's module: a type name's)
+        r.at = at;
+        const pg: BinPage = { name: text(first), part: r.u8(), parts: r.u8(), display: r.u8() - 1, rows: [] };
+        if (v >= LABEL_RULES && !pg.name && pg.part > 0 && d.pages.length) pg.name = d.pages[d.pages.length - 1].name || d.name;
+        for (let nr = r.u8(); nr > 0; nr--) {
+          const module = r.u8(), pb = r.u8();
+          const row: BinRow = { module, par: pb & ~ROW_MORE, label: text(), also: [], names: [], top: 0 };
+          if (pb & ROW_MORE) {
+            if (pb & POLY_ROW) row.top = r.u8();
+            else {
+              for (let q = r.u8(); q > 0; q--) row.also.push([r.u8(), r.u8()]);
+              const n = r.u8();
+              if (n & NAMES_BUILT) {
+                const t = TYPE_ORDER[r.u8()], j = r.u8(), choices = DEFS[t]?.params[j]?.choices;
+                if (!choices || choices.length < (n & 0x7f)) return null;
+                row.names = choices.slice(0, n & 0x7f).map((c) => String(c).toUpperCase());
+              } else for (let q = n; q > 0; q--) row.names.push(text());
+            }
+          }
+          pg.rows.push(row);
+        }
+        d.pages.push(pg);
+      }
+      devices.push(d);
+    }
   }
   const extras: BinExtra[] = [];
   if (flags & FLAG_EXTRAS) for (let k = r.u8(); k > 0; k--) {
@@ -318,6 +349,10 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       e.members = Array.from({ length: c & 0x7f }, (_, i) => first + i);
     } else e.members = Array.from({ length: c }, () => r.u8());
     extras.push(e);
+  }
+  for (const [d, form] of typeNamed) {   // (rule T on an assembly's name: its first member's type)
+    const m = modules[extras[devices.indexOf(d)]?.members[0] ?? -1];
+    d.name = m ? typeText(m.type, form) : '';
   }
   let buttons: BinPatch['buttons'];
   if (flags & FLAG_BUTTONS) {

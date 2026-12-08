@@ -34,7 +34,7 @@ import PANEL_EXAMPLES from '../factory/examples.json';
 import { validatePatch, withinRange } from '../src/patch';
 import { packedListC } from './factory-lz';
 import { EQUAL, jiTable, tuneQ16 } from '../src/tuning';
-import { writeFxPanelFixtures } from './panel-fixtures';
+import { writeFxPanelFixtures, writeLabelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
 import { builtinScale, parseScala, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
@@ -5296,6 +5296,7 @@ if (process.argv.includes('--panel-fixtures')) {
   }
   // The FX drawer's fixtures (format 66; the master FX bus ones are frozen in firmware/test/legacy_fx_fixtures.h)
   writeFxPanelFixtures(out);
+  await writeLabelFixtures(out);   // (format 77's label rules: each patch in its SLIM form and with every rule, D-1707)
   {
     // more than 64 modules (#721): arm-many with the Drum map moved last (index 69, a device past 63) and its chain of
     // mixers as one assembly

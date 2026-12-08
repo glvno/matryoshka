@@ -270,21 +270,22 @@ static const uint8_t *pl_row_more(uint32_t m, uint32_t j)
     uint32_t len = m1_cur_len, at = (b[6] & 32u) ? eng_section_at(b, len, ENG_SEC_DEVICES) : 0u, n, d, g, np, r, nr;
     if (!at || !eng_devices_end(b, len, at))
         return 0;
-    n = b[at++];
+    at = eng_devs_first(b, at, &n);
     for (d = 0; d < n; d++) {
         if (b[at] != 1u) {                            /* (a plain module, named or not) */
-            at += b[at] == ENG_DEV_NAMED ? 3u + b[at + 2u] : 2u;
+            at += b[at] == ENG_DEV_NAMED ? 2u + eng_text_size(b, at + 2u) : 2u;
             continue;
         }
-        at += 2u + b[at + 1u];
+        at++;
+        at += eng_text_size(b, at);
         np = b[at++];
         for (g = 0; g < np; g++) {
-            at += 1u + b[at];
+            at += eng_text_size(b, at);
             nr = b[at + 3u];
             at += 4u;
             for (r = 0; r < nr; r++) {
                 uint32_t mod = b[at], par = b[at + 1u];
-                at += 3u + b[at + 2u];                /* (the label) */
+                at += 2u + eng_text_size(b, at + 2u);   /* (the label) */
                 if (!(par & ENG_ROW_MORE))
                     continue;
                 if (par & 0x80u) {                    /* (a poly row's top) */
@@ -293,7 +294,7 @@ static const uint8_t *pl_row_more(uint32_t m, uint32_t j)
                 }
                 if (mod == m && (par & ~ENG_ROW_MORE) == j)
                     return b + at;
-                at = eng_row_more_end(b, len, at);
+                at = eng_row_more_end(b, len, at, 0x80u);
             }
         }
     }

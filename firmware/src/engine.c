@@ -3013,22 +3013,24 @@ int eng_map_edit(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t src, uint32_t
 static int fx_page_valid(const uint8_t *p, uint32_t len, uint32_t at, const uint8_t *rec)
 {
     uint32_t d, g, r, ndev, first = 256u, found = 0, np = 0, pages = 0;
-    if (!at || at >= len || rec[1] >= 32u || rec[2] >= 32u || rec[1] >= (ndev = p[at++])) return 0;
+    if (!at || at >= len || rec[1] >= 32u || rec[2] >= 32u) return 0;
+    at = eng_devs_first(p, at, &ndev);
+    if (rec[1] >= ndev) return 0;
     for (d = 0; d < ndev; d++) {
         uint32_t kind = p[at++];
         if (kind == 0u || kind == ENG_DEV_NAMED) {
             uint32_t m = p[at++];
             if (m >= E.nmod) return 0;
             pages += (DEFS[E.node[m].type].npar + 3u) / 4u;
-            if (kind == ENG_DEV_NAMED) at += 1u + p[at];
+            if (kind == ENG_DEV_NAMED) at += eng_text_size(p, at);
             continue;
         }
-        at += 1u + p[at];
+        at += eng_text_size(p, at);
         np = p[at++];
         if (d == rec[1] && (kind != 1u || rec[2] >= np || pages + rec[2] >= 160u)) return 0;
         for (g = 0; g < np; g++) {
             uint32_t nr;
-            at += 1u + p[at];
+            at += eng_text_size(p, at);
             nr = p[at + 3u];
             if (d == rec[1] && !nr) return 0;
             if (nr) pages++;
@@ -3043,7 +3045,7 @@ static int fx_page_valid(const uint8_t *p, uint32_t len, uint32_t at, const uint
                         found |= 1u << k;
                     }
                 at += 2u;
-                at += 1u + p[at];
+                at += eng_text_size(p, at);
                 if (!(par & ENG_ROW_MORE)) continue;
                 if (par & 0x80u) { at++; continue; }
                 more = p[at++];
@@ -3058,7 +3060,8 @@ static int fx_page_valid(const uint8_t *p, uint32_t len, uint32_t at, const uint
                     }
                 at += 2u * more;
                 more = p[at++];
-                while (more--) at += 1u + p[at];
+                if (more & ENG_NAMES_BUILT) at += 2u;
+                else while (more--) at += eng_text_size(p, at);
             }
         }
     }
@@ -7795,6 +7798,25 @@ uint32_t eng_panel_label(const uint8_t *p, uint32_t len, uint32_t i, char *out)
     return n;
 }
 
+uint32_t eng_text(const uint8_t *tab, const uint8_t *t, int type, const char **s)
+{
+    uint32_t i;
+    *s = (const char *)t + 1;
+    if (*t & ENG_TEXT_REF) {                     /* (rule D: entry i of the text table) */
+        if (!tab || (i = *t & 0x7Fu) >= tab[0])
+            return 0;
+        for (t = tab + 1; i; i--)
+            t += 1u + *t;
+        *s = (const char *)t + 1;
+    } else if (*t & ENG_TEXT_TYPE) {             /* (rule T: the type's name) */
+        if (type < 0 || type >= N_TYPES)
+            return 0;
+        for (*s = DEFS[type].name, i = 0; (*s)[i]; i++)
+            ;
+        return i;
+    }
+    return *t;
+}
 /* bytes of one Drum map's entry in the row names section, from its module index at p[at] (engine.h eng_names_end), 0 if
  * it runs past len or is malformed */
 static uint32_t names_entry(const uint8_t *p, uint32_t len, uint32_t at)

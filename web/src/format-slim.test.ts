@@ -78,28 +78,28 @@ describe("format 64's shorter layout (D-1025)", () => {
       // the shorter layout too)
       if (p.modules.some((m) => m.type === 'nout') || rack.effects.some((e) => assemblyById(p, e.asm)?.label === factoryCompressorName(name))) {
         expect(l.v, name).toBe(FORMAT_1_33);
-        expect(l.need, name).toBe(l.base.bytes);
+        expect(l.need, name).toBe(Math.min(l.base.bytes, l.labels, l.tabled));   // (format 77's forms count too, D-1707)
         continue;
       }
       if (rack.effects.length || rack.drawers.length) {
         // (73 for the 909 Kit only: its DRUMS card's FLAM row turns the Steps `flam`, appended in format 73, D-1550; its
         // drawer's stereo Drive and the Reverb's r alone would need 67, D-1055)
         expect(l.v, name).toBe(name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK);
-        expect(l.need, name).toBe(l.base.bytes);
+        expect(l.need, name).toBe(Math.min(l.base.bytes, l.labels, l.tabled));
         continue;
       }
       // (more than 128 modules: format 67, which has the shorter layout too. Meridian 8 only, with the NOON's patch points,
       // D-1054; no other factory patch uses a 1.27 thing)
       if (deviceView(p, true).patch.modules.length > 128) {
         expect([name, l.v]).toEqual(['Meridian 8', FORMAT_1_27]);
-        expect(l.need, name).toBe(l.base.bytes);
+        expect(l.need, name).toBe(Math.min(l.base.bytes, l.labels, l.tabled));
         continue;
       }
       if (l.base.bytes > DEVICE.bytes && l.counted > DEVICE.bytes) {
         expect(l.v, name).toBe(SLIM);
         slim.push(name);
       } else expect(l.v, name).toBeLessThan(SLIM);
-      expect(l.need, name).toBe(Math.min(l.base.bytes, l.counted, l.slim));
+      expect(l.need, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled));   // (format 77's forms too, D-1707)
       expect(l.slim, name).toBeLessThan(l.base.bytes);
     }
     // (the 909 Kit, the one patch that needed it for its VELOCITY row, D-1055, has its FX drawer and its FLAM row, so
