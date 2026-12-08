@@ -4470,14 +4470,14 @@ async function main() {
         window.__m1test.save(JSON.stringify(p));
         return { name: p.name, kernel: !gr.chain.helpers && gr.chain.outs[0] === gr.chain.outs[1], both: into.has('l') && into.has('r') };
       }, level);
-      /** the peak from 60 ms to 250 ms after F3 */
+      /** the peak from 60 ms to 250 ms after black key 2, Scrounge's row 2 (its white keys are steps and sound nothing) */
       const ring = async () => {
-        await emu.key(WHITE[0], true);
+        await emu.key(BLACK[1], true);
         await emu.elapse(60);
         const m = await emu.mark();
         await emu.elapse(190);
         const p = await emu.peak(m);
-        await emu.key(WHITE[0], false);
+        await emu.key(BLACK[1], false);
         await emu.elapse(1500);
         return p;
       };
@@ -4489,7 +4489,7 @@ async function main() {
       await check('sends stereo: every voice sent, opens synced', await openSynced((await make(1)).name));
       await emu.elapse(300);
       const wet = await ring();
-      await loudCheck('sends stereo: the sent voices ring into the gated reverb', wet, wet > dry * 1.3 && wet > QUIET, `F3 ${dry} -> ${wet}`);
+      await loudCheck('sends stereo: the sent voices ring into the gated reverb', wet, wet > dry * 1.3 && wet > QUIET, `row 2 ${dry} -> ${wet}`);
     },
     // #1312 (the owner, 2026-11-25: "S2: SEL switches canvas effects"), D-947 amended: Monolith D through effects on the
     // canvas, as the panel fixture fx-canvas (web/scripts/panel-fixtures.ts). SEL on a Delay module's page switches it (the
