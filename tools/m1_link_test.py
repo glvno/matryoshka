@@ -227,6 +227,7 @@ class DiagPages(unittest.TestCase):
         first = self.define("BLE_PAGE_FIRST", self.read("midi_ble.c"))   # (m1_link.py ble's pages, D-1389)
         self.assertEqual(m1_link.BLE_PAGE, first)
         self.assertEqual({claims[first + k] for k in range(6)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
+        self.assertEqual(claims.get(143), "page == 143u")   # (the rig's state check reads MASTER there, rig133.py, D-1390)
 
 
 if __name__ == "__main__":
