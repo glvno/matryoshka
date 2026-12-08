@@ -4080,6 +4080,11 @@
      "label": "vol"
     },
     {
+     "module": 58,
+     "param": "mix",
+     "label": "chorus"
+    },
+    {
      "module": 3,
      "param": "wave",
      "label": "wave",
@@ -4099,11 +4104,6 @@
      "module": 22,
      "param": "a",
      "label": "delay"
-    },
-    {
-     "module": 57,
-     "param": "gain",
-     "label": "mod vib"
     },
     {
      "module": 42,
@@ -4127,277 +4127,15 @@
      ]
     },
     {
-     "module": 58,
-     "param": "mix",
-     "label": "chorus"
-    },
-    {
-     "module": 20,
-     "param": "view",
-     "label": "dco env",
-     "head": "dco env"
-    },
-    {
-     "module": 20,
-     "param": "r1",
-     "label": "r1"
-    },
-    {
-     "module": 20,
-     "param": "l1",
-     "label": "l1"
-    },
-    {
-     "module": 20,
-     "param": "r2",
-     "label": "r2"
-    },
-    {
-     "module": 20,
-     "param": "l2",
-     "label": "l2"
-    },
-    {
-     "module": 20,
-     "param": "r3",
-     "label": "r3"
-    },
-    {
-     "module": 20,
-     "param": "l3",
-     "label": "l3"
-    },
-    {
-     "module": 20,
-     "param": "r4",
-     "label": "r4"
-    },
-    {
-     "module": 20,
-     "param": "l4",
-     "label": "l4"
-    },
-    {
-     "module": 20,
-     "param": "r5",
-     "label": "r5"
-    },
-    {
-     "module": 20,
-     "param": "l5",
-     "label": "l5"
-    },
-    {
-     "module": 20,
-     "param": "r6",
-     "label": "r6"
-    },
-    {
-     "module": 20,
-     "param": "l6",
-     "label": "l6"
-    },
-    {
-     "module": 20,
-     "param": "r7",
-     "label": "r7"
-    },
-    {
-     "module": 20,
-     "param": "l7",
-     "label": "l7"
-    },
-    {
-     "module": 20,
-     "param": "r8",
-     "label": "r8"
-    },
-    {
-     "module": 20,
-     "param": "l8",
-     "label": "l8"
-    },
-    {
-     "module": 20,
-     "param": "sus",
-     "label": "sus"
-    },
-    {
-     "module": 20,
-     "param": "end",
-     "label": "end"
-    },
-    {
-     "module": 21,
+     "module": 57,
      "param": "gain",
-     "label": "depth"
-    },
-    {
-     "module": 40,
-     "param": "view",
-     "label": "dco env2",
-     "head": "dco env2"
-    },
-    {
-     "module": 40,
-     "param": "r1",
-     "label": "r1"
-    },
-    {
-     "module": 40,
-     "param": "l1",
-     "label": "l1"
-    },
-    {
-     "module": 40,
-     "param": "r2",
-     "label": "r2"
-    },
-    {
-     "module": 40,
-     "param": "l2",
-     "label": "l2"
-    },
-    {
-     "module": 40,
-     "param": "r3",
-     "label": "r3"
-    },
-    {
-     "module": 40,
-     "param": "l3",
-     "label": "l3"
-    },
-    {
-     "module": 40,
-     "param": "r4",
-     "label": "r4"
-    },
-    {
-     "module": 40,
-     "param": "l4",
-     "label": "l4"
-    },
-    {
-     "module": 40,
-     "param": "r5",
-     "label": "r5"
-    },
-    {
-     "module": 40,
-     "param": "l5",
-     "label": "l5"
-    },
-    {
-     "module": 40,
-     "param": "r6",
-     "label": "r6"
-    },
-    {
-     "module": 40,
-     "param": "l6",
-     "label": "l6"
-    },
-    {
-     "module": 40,
-     "param": "r7",
-     "label": "r7"
-    },
-    {
-     "module": 40,
-     "param": "l7",
-     "label": "l7"
-    },
-    {
-     "module": 40,
-     "param": "r8",
-     "label": "r8"
-    },
-    {
-     "module": 40,
-     "param": "l8",
-     "label": "l8"
-    },
-    {
-     "module": 40,
-     "param": "sus",
-     "label": "sus"
-    },
-    {
-     "module": 40,
-     "param": "end",
-     "label": "end"
-    },
-    {
-     "module": 41,
-     "param": "gain",
-     "label": "depth2"
-    },
-    {
-     "module": 24,
-     "param": "gain",
-     "label": "dcw kf",
-     "head": "touch"
-    },
-    {
-     "module": 25,
-     "param": "gain",
-     "label": "dca kf"
-    },
-    {
-     "module": 26,
-     "param": "gain",
-     "label": "vel dcw"
-    },
-    {
-     "module": 48,
-     "param": "gain",
-     "label": "vel dca"
-    },
-    {
-     "module": 43,
-     "param": "gain",
-     "label": "vel dco"
-    },
-    {
-     "module": 45,
-     "param": "gain",
-     "label": "dcw kf2"
-    },
-    {
-     "module": 46,
-     "param": "gain",
-     "label": "dca kf2"
-    },
-    {
-     "module": 47,
-     "param": "gain",
-     "label": "vel dcw2"
-    },
-    {
-     "module": 49,
-     "param": "gain",
-     "label": "vel dca2"
-    },
-    {
-     "module": 44,
-     "param": "gain",
-     "label": "vel dco2"
-    },
-    {
-     "module": 51,
-     "param": "gain",
-     "label": "level1"
-    },
-    {
-     "module": 52,
-     "param": "gain",
-     "label": "level2"
+     "label": "mod vib"
     },
     {
      "module": 8,
      "param": "gain",
-     "label": "at dcw"
+     "label": "at dcw",
+     "head": "touch"
     },
     {
      "module": 9,
@@ -4445,6 +4183,97 @@
      "module": 13,
      "param": "value",
      "label": "res"
+    },
+    {
+     "module": 51,
+     "param": "gain",
+     "label": "level1"
+    },
+    {
+     "module": 20,
+     "param": "view",
+     "label": "dco1",
+     "head": "dco1"
+    },
+    {
+     "module": 20,
+     "param": "r1",
+     "label": "r1"
+    },
+    {
+     "module": 20,
+     "param": "l1",
+     "label": "l1"
+    },
+    {
+     "module": 20,
+     "param": "r2",
+     "label": "r2"
+    },
+    {
+     "module": 20,
+     "param": "l2",
+     "label": "l2"
+    },
+    {
+     "module": 20,
+     "param": "r3",
+     "label": "r3"
+    },
+    {
+     "module": 20,
+     "param": "l3",
+     "label": "l3"
+    },
+    {
+     "module": 20,
+     "param": "r4",
+     "label": "r4"
+    },
+    {
+     "module": 20,
+     "param": "l4",
+     "label": "l4"
+    },
+    {
+     "module": 20,
+     "param": "r5",
+     "label": "r5"
+    },
+    {
+     "module": 20,
+     "param": "l5",
+     "label": "l5"
+    },
+    {
+     "module": 20,
+     "param": "r6",
+     "label": "r6"
+    },
+    {
+     "module": 20,
+     "param": "l6",
+     "label": "l6"
+    },
+    {
+     "module": 20,
+     "param": "sus",
+     "label": "sus"
+    },
+    {
+     "module": 20,
+     "param": "end",
+     "label": "end"
+    },
+    {
+     "module": 21,
+     "param": "gain",
+     "label": "depth"
+    },
+    {
+     "module": 43,
+     "param": "gain",
+     "label": "vel dco"
     },
     {
      "module": 27,
@@ -4544,6 +4373,16 @@
      "label": "end"
     },
     {
+     "module": 24,
+     "param": "gain",
+     "label": "dcw kf"
+    },
+    {
+     "module": 26,
+     "param": "gain",
+     "label": "vel dcw"
+    },
+    {
      "module": 28,
      "param": "view",
      "label": "dca1",
@@ -4641,6 +4480,16 @@
      "label": "end"
     },
     {
+     "module": 25,
+     "param": "gain",
+     "label": "dca kf"
+    },
+    {
+     "module": 48,
+     "param": "gain",
+     "label": "vel dca"
+    },
+    {
      "module": 14,
      "param": "pos",
      "label": "wave",
@@ -4691,6 +4540,77 @@
      "module": 34,
      "param": "fine",
      "label": "fine"
+    },
+    {
+     "module": 52,
+     "param": "gain",
+     "label": "level2"
+    },
+    {
+     "module": 40,
+     "param": "view",
+     "label": "dco2",
+     "head": "dco2"
+    },
+    {
+     "module": 40,
+     "param": "r1",
+     "label": "r1"
+    },
+    {
+     "module": 40,
+     "param": "l1",
+     "label": "l1"
+    },
+    {
+     "module": 40,
+     "param": "r2",
+     "label": "r2"
+    },
+    {
+     "module": 40,
+     "param": "l2",
+     "label": "l2"
+    },
+    {
+     "module": 40,
+     "param": "r3",
+     "label": "r3"
+    },
+    {
+     "module": 40,
+     "param": "l3",
+     "label": "l3"
+    },
+    {
+     "module": 40,
+     "param": "r4",
+     "label": "r4"
+    },
+    {
+     "module": 40,
+     "param": "l4",
+     "label": "l4"
+    },
+    {
+     "module": 40,
+     "param": "sus",
+     "label": "sus"
+    },
+    {
+     "module": 40,
+     "param": "end",
+     "label": "end"
+    },
+    {
+     "module": 41,
+     "param": "gain",
+     "label": "depth2"
+    },
+    {
+     "module": 44,
+     "param": "gain",
+     "label": "vel dco2"
     },
     {
      "module": 29,
@@ -4761,26 +4681,6 @@
     },
     {
      "module": 29,
-     "param": "r7",
-     "label": "r7"
-    },
-    {
-     "module": 29,
-     "param": "l7",
-     "label": "l7"
-    },
-    {
-     "module": 29,
-     "param": "r8",
-     "label": "r8"
-    },
-    {
-     "module": 29,
-     "param": "l8",
-     "label": "l8"
-    },
-    {
-     "module": 29,
      "param": "sus",
      "label": "sus"
     },
@@ -4788,6 +4688,16 @@
      "module": 29,
      "param": "end",
      "label": "end"
+    },
+    {
+     "module": 45,
+     "param": "gain",
+     "label": "dcw kf2"
+    },
+    {
+     "module": 47,
+     "param": "gain",
+     "label": "vel dcw2"
     },
     {
      "module": 30,
@@ -4858,8 +4768,118 @@
     },
     {
      "module": 30,
+     "param": "sus",
+     "label": "sus"
+    },
+    {
+     "module": 30,
+     "param": "end",
+     "label": "end"
+    },
+    {
+     "module": 46,
+     "param": "gain",
+     "label": "dca kf2"
+    },
+    {
+     "module": 49,
+     "param": "gain",
+     "label": "vel dca2"
+    },
+    {
+     "module": 6,
+     "param": "view",
+     "label": "out",
+     "col": true
+    },
+    {
+     "module": 20,
+     "param": "r7",
+     "label": "r7",
+     "head": "dco1 7-8"
+    },
+    {
+     "module": 20,
+     "param": "l7",
+     "label": "l7"
+    },
+    {
+     "module": 20,
+     "param": "r8",
+     "label": "r8"
+    },
+    {
+     "module": 20,
+     "param": "l8",
+     "label": "l8"
+    },
+    {
+     "module": 40,
+     "param": "r5",
+     "label": "r5",
+     "head": "dco2 5-8"
+    },
+    {
+     "module": 40,
+     "param": "l5",
+     "label": "l5"
+    },
+    {
+     "module": 40,
+     "param": "r6",
+     "label": "r6"
+    },
+    {
+     "module": 40,
+     "param": "l6",
+     "label": "l6"
+    },
+    {
+     "module": 40,
      "param": "r7",
      "label": "r7"
+    },
+    {
+     "module": 40,
+     "param": "l7",
+     "label": "l7"
+    },
+    {
+     "module": 40,
+     "param": "r8",
+     "label": "r8"
+    },
+    {
+     "module": 40,
+     "param": "l8",
+     "label": "l8"
+    },
+    {
+     "module": 29,
+     "param": "r7",
+     "label": "r7",
+     "head": "dcw2 7-8"
+    },
+    {
+     "module": 29,
+     "param": "l7",
+     "label": "l7"
+    },
+    {
+     "module": 29,
+     "param": "r8",
+     "label": "r8"
+    },
+    {
+     "module": 29,
+     "param": "l8",
+     "label": "l8"
+    },
+    {
+     "module": 30,
+     "param": "r7",
+     "label": "r7",
+     "head": "dca2 7-8"
     },
     {
      "module": 30,
@@ -4875,22 +4895,6 @@
      "module": 30,
      "param": "l8",
      "label": "l8"
-    },
-    {
-     "module": 30,
-     "param": "sus",
-     "label": "sus"
-    },
-    {
-     "module": 30,
-     "param": "end",
-     "label": "end"
-    },
-    {
-     "module": 6,
-     "param": "view",
-     "label": "out",
-     "col": true
     }
    ],
    "children": [

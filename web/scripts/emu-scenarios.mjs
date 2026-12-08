@@ -3864,6 +3864,25 @@ async function main() {
           `${await where()}${s.ok ? '' : `, not settled off ${from}`}`);
       }
     },
+    // #1762 (D-1472, D-1469): Cassia 1's card has 37 pages and the FM-1 gets the first 32. From the card's first page (VOICE)
+    // ALGO -1 wraps to the last page the FM-1 holds: page 32, line 2's DCA envelope's last page (DCA2: sus, end, dca kf2,
+    // vel dca2), and the editor follows to it. ALGO +1 from there wraps back to VOICE, so the device has exactly 32 pages
+    async cassiaPages() {
+      await check('cassia pages: Cassia 1 opens, synced', await openSynced('Cassia 1'));
+      const where = async () => JSON.stringify({ editor: (await T()).focus, mirror: await page.evaluate(() => window.__m1test.emu()) });
+      const on = (n) => until(async () => { const x = await T(); return x.focusName === 'Cassia 1' && x.focus?.page === n ? x : null; }, 3000);
+      const first = (await page.evaluate(() => window.__m1test.focus('Cassia 1'))) && (await emu.waitText('VOICE', 3000));
+      await check('cassia pages: the editor\'s focus on Cassia 1: the FM-1 shows its first page, VOICE', first, first ? '' : await where());
+      await emu.elapse(600);
+      await emu.turn(ENC.algo, -1);
+      const last = (await emu.waitText('DCA2', 3000)) && !!(await on(31));
+      await emu.snap('cassia-last-page');
+      await check('cassia pages: ALGO -1 from VOICE: the last page is page 32, DCA2, and the editor follows to it', last, last ? '' : await where());
+      await emu.elapse(600);
+      await emu.turn(ENC.algo, 1);
+      const back = (await emu.waitText('VOICE', 3000)) && !!(await on(0));
+      await check('cassia pages: ALGO +1 from page 32 wraps back to VOICE: the FM-1 holds 32 pages of Cassia 1', back, back ? '' : await where());
+    },
     // #1124 (D-635, D-1055): the 909 Kit's hihat LEVEL also sets the open hat's level VCA, which sits in the sibling open
     // hat card. A K knob turn on the FM-1 moves both in the editor, and a card preset from the FM-1 sets both again
     async hats909() {
