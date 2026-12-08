@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 morgulbrut */
 /* The SEQ page shows the track's drum grid or piano roll. Drum grids use black keys for rows and white keys for
- * steps, with FX accents, LFO ties and held-step knob edits. Piano-roll keys play their own pitches outside step
+ * steps, with FX accents, LFO ties and held-step knob edits; a black key sounds the row it picks unless GLO > PANEL 2/2 >
+ * ROW PREVIEW is OFF and REC does not record the track (#1636). Piano-roll keys play their own pitches outside step
  * record (seq_play_keys); REC plus a running transport records a live take (seq_kbd). OCT changes the keys' octave.
  * SELECT moves the roll's pitch view by eight pitches; SEL + SELECT by one. SEL + a key moves the view to its pitch.
  *
@@ -1242,11 +1243,14 @@ static void seq_key(uint32_t n, int down)
         /* the row's note sounds through the track while the key is held (#368, the owner 2026-10-28: running or stopped)
          * and the row is picked, REC on or off (#395), the grid showing its bank (D-521); while REC records the track (it
          * is armed: seq_rec_sync) the note is recorded as a live take records it (the nearest step, the whole steps held,
-         * at least one: eng_steps_rec, laid over the track by seq_take) */
+         * at least one: eng_steps_rec, laid over the track by seq_take). ROW PREVIEW OFF (#1636): a pick REC does not
+         * record sounds nothing */
         seq_row_show((uint32_t)k);
         seq_thru_up(n);
         seq_row_key = (int8_t)n;                 /* (OCT meanwhile: the row's offset, D-844) */
         seq_row_list = (uint8_t)k;
+        if (cfg.row_quiet && !(seq_rec && seq_mod_armed(mod)))
+            return;
         seq_thru_mod[n] = (uint8_t)mod;
         seq_thru_note[n] = (uint8_t)(seq_list_note((uint32_t)k) + 1u);
         eng_steps_thru((uint32_t)mod, seq_thru_note[n] - 1u, fx ? ACCENT_VEL : STEP_VEL);

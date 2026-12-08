@@ -189,9 +189,11 @@ static int sl_put(uint32_t id, uint32_t magic, const char *name, const uint8_t *
         return -1;
     if (magic == SL_MAGIC_SMP ? id >= M1_SLOTS || extn : magic != SL_MAGIC)
         return -1;
-    for (i = 0; i < n && s == SL_NONE; i++) {               /* a sector without a live record */
+    for (i = 0; i < 2u * n && s == SL_NONE; i++) {          /* a sector without a live record; the settings record's in
+                                                             * the 48-slot layout's sectors while one is free (#1765): the
+                                                             * claim of 1.26 .. 1.38 moves it without its extension */
         uint32_t k = (sl_next + i) % n;
-        if (!sl_live[k])
+        if (!sl_live[k] && (i >= n || id != SL_SETTINGS || k < SL_L48.nsec))
             s = k;
     }
     if (s == SL_NONE)
@@ -304,14 +306,20 @@ static void sl_clear_all(void)
 }
 
 /* record `from` written again as id `to` (into a free sector of the bank's), then the old one erased; a sample piece
- * stays a piece (to below M1_SLOTS: the claim moves pieces only between slots) */
+ * stays a piece (to below M1_SLOTS: the claim moves pieces only between slots). The settings record takes its extension
+ * along (#1765), read past the record into sl_buf's last SL_EXT_MAX bytes as the flash holds it (0xFF unwritten, which
+ * programs nothing) */
+_Static_assert(SL_EXT_AT + SL_EXT_MAX <= M1_PATCH_MAX, "the extension fits sl_buf past the record");
 static int sl_move(uint32_t from, uint32_t to)
 {
     sl_hdr_t h;
-    uint32_t len;
+    uint32_t len, extn = 0;
     char name[M1_NAME + 1];
-    if (sl_head(from, &h, 0) || sl_read(from, sl_buf, &len, name)
-        || sl_put(to, h.magic == SL_MAGIC_SMP ? SL_MAGIC_SMP : SL_MAGIC, name, sl_buf, len, 0, 0u))
+    if (sl_head(from, &h, 0) || sl_read(from, sl_buf, &len, name))
+        return -1;
+    if (from == SL_SETTINGS && !sl_ext(from, sl_buf + SL_EXT_AT, SL_EXT_MAX))
+        extn = SL_EXT_MAX;
+    if (sl_put(to, h.magic == SL_MAGIC_SMP ? SL_MAGIC_SMP : SL_MAGIC, name, sl_buf, len, sl_buf + SL_EXT_AT, extn))
         return -1;
     return from == to ? 0 : sl_erase(from);
 }

@@ -148,6 +148,7 @@ static void menu_value(uint32_t row, char *out)
         break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
+    case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
     case MR_OUT35: p = put(p, ONOFF[!out_off]); break;
@@ -426,6 +427,13 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         if ((uint32_t)up != cfg.bluetooth) {
             cfg.bluetooth = (uint8_t)up;
             ble_forced = 0;
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_ROW_PREVIEW:                                /* ROW PREVIEW (#1636): OFF, a black key picks a drum row on the SEQ
+                                                         * page silently (seq_ui.c seq_key); kept 5 s later without SAVE */
+        if ((uint32_t)!up != cfg.row_quiet) {
+            cfg.row_quiet = (uint8_t)!up;
             gt_changed(fm1_ms);
         }
         break;

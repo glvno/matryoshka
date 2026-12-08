@@ -988,7 +988,15 @@ static void bank_125(void)
     bank_write(50);
     bank_write(51);
     sl_next = 50;
-    bank_write(SL_SETTINGS);
+    bank_write(SL_SETTINGS);                            /* (1.25 wrote it in sector 50; this firmware keeps it below 50
+                                                         * while it can, #1765: moved there by hand) */
+    {
+        uint32_t a = sl_sector_addr(sl_sec[SL_SETTINGS]), b = sl_sector_addr(50u);
+        memcpy(flash + b, flash + a, 0x1000u);
+        memset(flash + a, 0xFF, 0x1000u);
+        sl_scan();
+        sl_next = 51;
+    }
     for (id = 52; id < 58u; id++)
         bank_write(id);
     pt_on = 1;                                          /* (1.25's claim got through) */
