@@ -989,13 +989,24 @@ def check_rig(dev, rig, read_mark, loc_text):
 
 
 def editor_link(a):
-    """the editor protocol to the FM-1 just installed (tools/m1_link.py), at the same USB location"""
-    import m1_link
-    loc = None
-    if a.location:
-        import fm1_usb
-        loc = fm1_usb.parse_location(a.location)
-    return m1_link.Link(loc)
+    """the editor protocol to the FM-1 just installed (tools/m1_link.py), at the same USB location, or on the same port
+    with --port. One link for the font and the factory steps, kept in `a` and closed by run() (close_editor): a second
+    link opened while the first one's input still took packets hung the 1.38 rig install for good between the two steps
+    (m1_link.py Link.close)"""
+    if getattr(a, "editor", None) is None:
+        import m1_link
+        loc = None
+        if a.location:
+            import fm1_usb
+            loc = fm1_usb.parse_location(a.location)
+        a.editor = m1_link.Link(loc, port=None if loc is not None else a.port)
+    return a.editor
+
+
+def close_editor(a):
+    if getattr(a, "editor", None) is not None:
+        a.editor.close()
+        a.editor = None
 
 
 def install_factory(a, out):
@@ -1007,8 +1018,8 @@ def install_factory(a, out):
         print("factory content: not needed (this firmware carries its factory sounds itself: 1.17 and older)", file=out)
         return
     print("factory content: installing (FACTORY SOUNDS MISSING on the FM-1 until it is done)", file=out)
-    m1_link.factory_install(link, open(m1_link.FACTORY_BIN, "rb").read(), log=lambda s: print(f"  {s}", file=out))
-    print(m1_link.factory_info_text(m1_link.factory_info(link)), file=out)
+    info = m1_link.factory_install(link, open(m1_link.FACTORY_BIN, "rb").read(), log=lambda s: print(f"  {s}", file=out))
+    print(m1_link.factory_info_text(info), file=out)
 
 
 FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "firmware",
@@ -1160,17 +1171,20 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         up.install(dev, image, product, prog, target=target, sure=a.sure)
     finally:
         prog.end()
-    if product.startswith("FM-1_7") and (font_step or real):   # (Matryoshka: its screen font, always, #602)
-        time.sleep(DELAY["settle"] * 3)
-        (font_step or install_font)(a, out, font)
-    if product.startswith("FM-1_7") and not a.no_factory:   # (Matryoshka only: its factory content, #915)
-        if factory or real:
-            if not (font_step or real):
-                time.sleep(DELAY["settle"] * 3)
-            (factory or install_factory)(a, out)
-    elif product.startswith("FM-1_7"):
-        print("factory content: not installed (--no-factory): the FM-1 plays its firmware tier until the editor or "
-              "tools/m1_link.py factory-install installs it", file=out)
+    try:
+        if product.startswith("FM-1_7") and (font_step or real):   # (Matryoshka: its screen font, always, #602)
+            time.sleep(DELAY["settle"] * 3)
+            (font_step or install_font)(a, out, font)
+        if product.startswith("FM-1_7") and not a.no_factory:   # (Matryoshka only: its factory content, #915)
+            if factory or real:
+                if not (font_step or real):
+                    time.sleep(DELAY["settle"] * 3)
+                (factory or install_factory)(a, out)
+        elif product.startswith("FM-1_7"):
+            print("factory content: not installed (--no-factory): the FM-1 plays its firmware tier until the editor or "
+                  "tools/m1_link.py factory-install installs it", file=out)
+    finally:
+        close_editor(a)
     return 0
 
 
