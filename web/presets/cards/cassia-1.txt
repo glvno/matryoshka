@@ -8,167 +8,171 @@
 #   voices = 5                         1..16
 #   line = 4                           1..4
 #   vol = 0.5                          0..1
+#   chorus = 0.5                       0..1
 # vibrato
 #   vibrato / wave = triangle          sine, triangle, saw, square, S&H, random
 #   rate = 5.5 Hz                      0.02..40 Hz
 #   vibrato / depth = 0                -4..4
 #   delay = 0.6 s                      0.001..5 s
-#   mod vib = 0                        -4..4
 # keys
 #   glide = 0.001 s                    0.001..5 s
 #   bend = 0.1667                      -4..4
 #   octave = 0                         -1, 0, +1
-#   chorus = 0.5                       0..1
-# dco env
-#   dco env: a screen, not a value
-#   dco env / r1 = 0.05 s              0.001..10 s
-#   dco env / l1 = 0                   0..1
-#   dco env / r2 = 0.3 s               0.001..10 s
-#   dco env / l2 = 0                   0..1
-#   dco env / r3 = 0.5 s               0.001..10 s
-#   dco env / l3 = 0                   0..1
-#   dco env / r4 = 0.2 s               0.001..10 s
-#   dco env / l4 = 0                   0..1
-#   dco env / r5 = 0.2 s               0.001..10 s
-#   dco env / l5 = 0                   0..1
-#   dco env / r6 = 0.2 s               0.001..10 s
-#   dco env / l6 = 0                   0..1
-#   dco env / r7 = 0.2 s               0.001..10 s
-#   dco env / l7 = 0                   0..1
-#   dco env / r8 = 0.2 s               0.001..10 s
-#   dco env / l8 = 0                   0..1
-#   dco env / sus = 2                  off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dco env / end = 3                  1..8
-#   dco env / depth = 1                -4..4
-# dco env2
-#   dco env2: a screen, not a value
-#   dco env2 / r1 = 0.05 s            0.001..10 s
-#   dco env2 / l1 = 0                 0..1
-#   dco env2 / r2 = 0.3 s             0.001..10 s
-#   dco env2 / l2 = 0                 0..1
-#   dco env2 / r3 = 0.5 s             0.001..10 s
-#   dco env2 / l3 = 0                 0..1
-#   dco env2 / r4 = 0.2 s             0.001..10 s
-#   dco env2 / l4 = 0                 0..1
-#   dco env2 / r5 = 0.2 s             0.001..10 s
-#   dco env2 / l5 = 0                 0..1
-#   dco env2 / r6 = 0.2 s             0.001..10 s
-#   dco env2 / l6 = 0                 0..1
-#   dco env2 / r7 = 0.2 s             0.001..10 s
-#   dco env2 / l7 = 0                 0..1
-#   dco env2 / r8 = 0.2 s             0.001..10 s
-#   dco env2 / l8 = 0                 0..1
-#   dco env2 / sus = 2                off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dco env2 / end = 3                1..8
-#   depth2 = 1                        -4..4
+#   mod vib = 0                        -4..4
 # touch
-#   dcw kf = -0.15                     -4..4
-#   dca kf = -0.1                      -4..4
-#   vel dcw = 0.3                      -4..4
-#   vel dca = 1                        -4..4
-#   vel dco = 0                        -4..4
-#   dcw kf2 = -0.15                   -4..4
-#   dca kf2 = -0.1                    -4..4
-#   vel dcw2 = 0.3                    -4..4
-#   vel dca2 = 1                      -4..4
-#   vel dco2 = 0                      -4..4
-#   level1 = 1                        -4..4
-#   level2 = 1                        -4..4
 #   at dcw = 0                         -4..4
 #   at dca = 0                         -4..4
 #   at vib = 0                         -4..4
 # line 1
 #   line 1 / wave = saw                saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2, reso 3
-#   line 1 / wave2 = off              off, saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2
+#   line 1 / wave2 = off               off, saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2
 #   line 1 / res = 3                   -4..4
+#   level1 = 1                         -4..4
+# dco1
+#   dco1: a screen, not a value
+#   dco1 / r1 = 0.05 s                 0.001..10 s
+#   dco1 / l1 = 0                      0..1
+#   dco1 / r2 = 0.3 s                  0.001..10 s
+#   dco1 / l2 = 0                      0..1
+#   dco1 / r3 = 0.5 s                  0.001..10 s
+#   dco1 / l3 = 0                      0..1
+#   dco1 / r4 = 0.2 s                  0.001..10 s
+#   dco1 / l4 = 0                      0..1
+#   dco1 / r5 = 0.2 s                  0.001..10 s
+#   dco1 / l5 = 0                      0..1
+#   dco1 / r6 = 0.2 s                  0.001..10 s
+#   dco1 / l6 = 0                      0..1
+#   dco1 / sus = 2                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dco1 / end = 3                     1..8
+#   dco1 / depth = 1                   -4..4
+#   vel dco = 0                        -4..4
 # dcw1
 #   dcw1: a screen, not a value
-#   dcw1 / r1 = 0.05 s                0.001..10 s
-#   dcw1 / l1 = 0.9                   0..1
-#   dcw1 / r2 = 0.6 s                 0.001..10 s
-#   dcw1 / l2 = 0.6                   0..1
-#   dcw1 / r3 = 1.5 s                 0.001..10 s
-#   dcw1 / l3 = 0.4                   0..1
-#   dcw1 / r4 = 0.15 s                0.001..10 s
-#   dcw1 / l4 = 0.2                   0..1
-#   dcw1 / r5 = 0.3 s                 0.001..10 s
-#   dcw1 / l5 = 0.06                  0..1
-#   dcw1 / r6 = 0.4 s                 0.001..10 s
-#   dcw1 / l6 = 0                     0..1
-#   dcw1 / r7 = 0.2 s                 0.001..10 s
-#   dcw1 / l7 = 0                     0..1
-#   dcw1 / r8 = 0.2 s                 0.001..10 s
-#   dcw1 / l8 = 0                     0..1
-#   dcw1 / sus = 3                    off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dcw1 / end = 6                    1..8
+#   dcw1 / r1 = 0.05 s                 0.001..10 s
+#   dcw1 / l1 = 0.9                    0..1
+#   dcw1 / r2 = 0.6 s                  0.001..10 s
+#   dcw1 / l2 = 0.6                    0..1
+#   dcw1 / r3 = 1.5 s                  0.001..10 s
+#   dcw1 / l3 = 0.4                    0..1
+#   dcw1 / r4 = 0.15 s                 0.001..10 s
+#   dcw1 / l4 = 0.2                    0..1
+#   dcw1 / r5 = 0.3 s                  0.001..10 s
+#   dcw1 / l5 = 0.06                   0..1
+#   dcw1 / r6 = 0.4 s                  0.001..10 s
+#   dcw1 / l6 = 0                      0..1
+#   dcw1 / r7 = 0.2 s                  0.001..10 s
+#   dcw1 / l7 = 0                      0..1
+#   dcw1 / r8 = 0.2 s                  0.001..10 s
+#   dcw1 / l8 = 0                      0..1
+#   dcw1 / sus = 3                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dcw1 / end = 6                     1..8
+#   dcw kf = -0.15                     -4..4
+#   vel dcw = 0.3                      -4..4
 # dca1
 #   dca1: a screen, not a value
-#   dca1 / r1 = 0.01 s                0.001..10 s
-#   dca1 / l1 = 1                     0..1
-#   dca1 / r2 = 0.4 s                 0.001..10 s
-#   dca1 / l2 = 0.8                   0..1
-#   dca1 / r3 = 2 s                   0.001..10 s
-#   dca1 / l3 = 0.6                   0..1
-#   dca1 / r4 = 0.15 s                0.001..10 s
-#   dca1 / l4 = 0.3                   0..1
-#   dca1 / r5 = 0.3 s                 0.001..10 s
-#   dca1 / l5 = 0.09                  0..1
-#   dca1 / r6 = 0.4 s                 0.001..10 s
-#   dca1 / l6 = 0                     0..1
-#   dca1 / r7 = 0.2 s                 0.001..10 s
-#   dca1 / l7 = 0                     0..1
-#   dca1 / r8 = 0.2 s                 0.001..10 s
-#   dca1 / l8 = 0                     0..1
-#   dca1 / sus = 3                    off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dca1 / end = 6                    1..8
+#   dca1 / r1 = 0.01 s                 0.001..10 s
+#   dca1 / l1 = 1                      0..1
+#   dca1 / r2 = 0.4 s                  0.001..10 s
+#   dca1 / l2 = 0.8                    0..1
+#   dca1 / r3 = 2 s                    0.001..10 s
+#   dca1 / l3 = 0.6                    0..1
+#   dca1 / r4 = 0.15 s                 0.001..10 s
+#   dca1 / l4 = 0.3                    0..1
+#   dca1 / r5 = 0.3 s                  0.001..10 s
+#   dca1 / l5 = 0.09                   0..1
+#   dca1 / r6 = 0.4 s                  0.001..10 s
+#   dca1 / l6 = 0                      0..1
+#   dca1 / r7 = 0.2 s                  0.001..10 s
+#   dca1 / l7 = 0                      0..1
+#   dca1 / r8 = 0.2 s                  0.001..10 s
+#   dca1 / l8 = 0                      0..1
+#   dca1 / sus = 3                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dca1 / end = 6                     1..8
+#   dca kf = -0.1                      -4..4
+#   vel dca = 1                        -4..4
 # line 2
 #   line 2 / wave = reso 1             saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2, reso 3
-#   line 2 / wave2 = off              off, saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2
+#   line 2 / wave2 = off               off, saw, square, pulse, dbl sine, saw-pulse, reso 1, reso 2
 #   line 2 / res = 3                   -4..4
 #   mod = 1                            1..3
 #   coarse = 0 st                      -48..48 st
 #   fine = 0 ct                        -100..100 ct
+#   level2 = 1                         -4..4
+# dco2
+#   dco2: a screen, not a value
+#   dco2 / r1 = 0.05 s                 0.001..10 s
+#   dco2 / l1 = 0                      0..1
+#   dco2 / r2 = 0.3 s                  0.001..10 s
+#   dco2 / l2 = 0                      0..1
+#   dco2 / r3 = 0.5 s                  0.001..10 s
+#   dco2 / l3 = 0                      0..1
+#   dco2 / r4 = 0.2 s                  0.001..10 s
+#   dco2 / l4 = 0                      0..1
+#   dco2 / sus = 2                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dco2 / end = 3                     1..8
+#   depth2 = 1                         -4..4
+#   vel dco2 = 0                       -4..4
 # dcw2
 #   dcw2: a screen, not a value
-#   dcw2 / r1 = 0.1 s                 0.001..10 s
-#   dcw2 / l1 = 0.7                   0..1
-#   dcw2 / r2 = 0.8 s                 0.001..10 s
-#   dcw2 / l2 = 0.4                   0..1
-#   dcw2 / r3 = 2 s                   0.001..10 s
-#   dcw2 / l3 = 0.25                  0..1
-#   dcw2 / r4 = 0.15 s                0.001..10 s
-#   dcw2 / l4 = 0.125                 0..1
-#   dcw2 / r5 = 0.3 s                 0.001..10 s
-#   dcw2 / l5 = 0.04                  0..1
-#   dcw2 / r6 = 0.4 s                 0.001..10 s
-#   dcw2 / l6 = 0                     0..1
-#   dcw2 / r7 = 0.2 s                 0.001..10 s
-#   dcw2 / l7 = 0                     0..1
-#   dcw2 / r8 = 0.2 s                 0.001..10 s
-#   dcw2 / l8 = 0                     0..1
-#   dcw2 / sus = 3                    off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dcw2 / end = 6                    1..8
+#   dcw2 / r1 = 0.1 s                  0.001..10 s
+#   dcw2 / l1 = 0.7                    0..1
+#   dcw2 / r2 = 0.8 s                  0.001..10 s
+#   dcw2 / l2 = 0.4                    0..1
+#   dcw2 / r3 = 2 s                    0.001..10 s
+#   dcw2 / l3 = 0.25                   0..1
+#   dcw2 / r4 = 0.15 s                 0.001..10 s
+#   dcw2 / l4 = 0.125                  0..1
+#   dcw2 / r5 = 0.3 s                  0.001..10 s
+#   dcw2 / l5 = 0.04                   0..1
+#   dcw2 / r6 = 0.4 s                  0.001..10 s
+#   dcw2 / l6 = 0                      0..1
+#   dcw2 / sus = 3                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dcw2 / end = 6                     1..8
+#   dcw kf2 = -0.15                    -4..4
+#   vel dcw2 = 0.3                     -4..4
 # dca2
 #   dca2: a screen, not a value
-#   dca2 / r1 = 0.01 s                0.001..10 s
-#   dca2 / l1 = 1                     0..1
-#   dca2 / r2 = 0.4 s                 0.001..10 s
-#   dca2 / l2 = 0.8                   0..1
-#   dca2 / r3 = 2 s                   0.001..10 s
-#   dca2 / l3 = 0.6                   0..1
-#   dca2 / r4 = 0.15 s                0.001..10 s
-#   dca2 / l4 = 0.3                   0..1
-#   dca2 / r5 = 0.3 s                 0.001..10 s
-#   dca2 / l5 = 0.09                  0..1
-#   dca2 / r6 = 0.4 s                 0.001..10 s
-#   dca2 / l6 = 0                     0..1
-#   dca2 / r7 = 0.2 s                 0.001..10 s
-#   dca2 / l7 = 0                     0..1
-#   dca2 / r8 = 0.2 s                 0.001..10 s
-#   dca2 / l8 = 0                     0..1
-#   dca2 / sus = 3                    off, 1, 2, 3, 4, 5, 6, 7, 8
-#   dca2 / end = 6                    1..8
+#   dca2 / r1 = 0.01 s                 0.001..10 s
+#   dca2 / l1 = 1                      0..1
+#   dca2 / r2 = 0.4 s                  0.001..10 s
+#   dca2 / l2 = 0.8                    0..1
+#   dca2 / r3 = 2 s                    0.001..10 s
+#   dca2 / l3 = 0.6                    0..1
+#   dca2 / r4 = 0.15 s                 0.001..10 s
+#   dca2 / l4 = 0.3                    0..1
+#   dca2 / r5 = 0.3 s                  0.001..10 s
+#   dca2 / l5 = 0.09                   0..1
+#   dca2 / r6 = 0.4 s                  0.001..10 s
+#   dca2 / l6 = 0                      0..1
+#   dca2 / sus = 3                     off, 1, 2, 3, 4, 5, 6, 7, 8
+#   dca2 / end = 6                     1..8
+#   dca kf2 = -0.1                     -4..4
+#   vel dca2 = 1                       -4..4
 #   out: a screen, not a value
+# dco1 7-8
+#   dco1 7-8 / r7 = 0.2 s              0.001..10 s
+#   dco1 7-8 / l7 = 0                  0..1
+#   dco1 7-8 / r8 = 0.2 s              0.001..10 s
+#   dco1 7-8 / l8 = 0                  0..1
+# dco2 5-8
+#   dco2 5-8 / r5 = 0.2 s              0.001..10 s
+#   dco2 5-8 / l5 = 0                  0..1
+#   dco2 5-8 / r6 = 0.2 s              0.001..10 s
+#   dco2 5-8 / l6 = 0                  0..1
+#   dco2 5-8 / r7 = 0.2 s              0.001..10 s
+#   dco2 5-8 / l7 = 0                  0..1
+#   dco2 5-8 / r8 = 0.2 s              0.001..10 s
+#   dco2 5-8 / l8 = 0                  0..1
+# dcw2 7-8
+#   dcw2 7-8 / r7 = 0.2 s              0.001..10 s
+#   dcw2 7-8 / l7 = 0                  0..1
+#   dcw2 7-8 / r8 = 0.2 s              0.001..10 s
+#   dcw2 7-8 / l8 = 0                  0..1
+# dca2 7-8
+#   dca2 7-8 / r7 = 0.2 s              0.001..10 s
+#   dca2 7-8 / l7 = 0                  0..1
+#   dca2 7-8 / r8 = 0.2 s              0.001..10 s
+#   dca2 7-8 / l8 = 0                  0..1
 
 # Drafts of 2026-10-29 after the Casio CZ-1 (#413), listened to by the owner on 2026-10-29. Reso Pad moved onto a
 # resonance wave on 2026-10-30 (#430), not yet listened to. wave2 off: no second waveform.
@@ -211,10 +215,10 @@ preset: PD Brass
   vel dcw = 0.3
   at dcw = 0.5
   at vib = 0.03
-  dco env / r1 = 0.001 s
-  dco env / l1 = 0.04
-  dco env / r2 = 0.09 s
-  dco env / end = 2
+  dco1 / r1 = 0.001 s
+  dco1 / l1 = 0.04
+  dco1 / r2 = 0.09 s
+  dco1 / end = 2
   dcw1 / r1 = 0.09 s
   dcw1 / l1 = 0.8
   dcw1 / r2 = 0.4 s

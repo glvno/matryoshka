@@ -1512,7 +1512,7 @@ const HERA_VOICES = 4;
 // Left out: the CZ has a DCO envelope per line (one here moves both); the CZ-1's velocity curves; its cartridge, tone
 // mix / split and multi-timbral MIDI modes (hardware and memory); reso 3 as a second waveform (wave2's eight positions
 // are off and saw .. reso 2). The rows are short (r1, l1 ..) and the switches are Selectors and Crossfaders, not Macros,
-// to stay inside the FM-1's patch bytes (3,840: Cassia 1's factory patch takes 3,805) and 32 pages per device.
+// to stay inside the FM-1's patch bytes (3,840) and the 32 pages per device it gets (the card's order, below).
 const CZ_STEPS = (s: [number, number][], sus: number, end: number): Record<string, number> => {
   const p: Record<string, number> = { sus, end };
   for (let k = 0; k < 8; k++) {
@@ -1700,61 +1700,69 @@ asm('Cassia 1', 'Voices', (b) => {
   b.output('l', chorus, 'l');
   b.output('r', chorus, 'r');
 
+  // The card's order (#1762, owner 2026-12-08, D-1472): the FM-1 gets a device's first 32 pages (D-1469), and 146 rows need
+  // at least 37. So the rows are packed four to a page, and the 5 pages that go last, on the editor's card only, hold
+  // envelope steps no factory preset uses: steps 7-8 of line 1's DCO envelope and of line 2's three, and steps 5-6 of line
+  // 2's DCO envelope. Order, labels and headings are not part of the structure (structure.ts), so presets stay as they are.
+  // First what both lines share, then line 1 (its oscillator, DCO, DCW and DCA envelopes), then line 2; an envelope's
+  // last page has its sus and end steps and the key follow and velocity into it.
   b.param('voices', part, 'voices', { head: 'voice' });
   b.param('line', sel, 'pos');
   b.param('vol', volume, 'l1'); // (the CZ-1's VOLUME, short: the patch has no bytes to spare)
+  b.param('chorus', chorus, 'mix');
   b.param('wave', lfo, 'wave', { head: 'vibrato' }); // (the vibrato rows' short names, as the CZ-1's VIBRATO WAVE / RATE / DEPTH / DELAY: room for the volume row, #448)
   b.param('rate', lfo, 'rate');
   b.param('depth', vibS, 'gain');
   b.param('delay', vdel, 'a');
-  b.param('mod vib', modVib, 'gain');
   b.param('glide', glide, 'time', { head: 'keys' });
   b.param('bend', bendIn, 'gain');
   b.param('octave', octave, 'pos');
-  b.param('chorus', chorus, 'mix');
-  const envRows = (e: number, head: string, col: boolean): void => {
+  b.param('mod vib', modVib, 'gain');
+  b.param('at dcw', atW, 'gain', { head: 'touch' });
+  b.param('at dca', atA, 'gain');
+  b.param('at vib', atVib, 'gain');
+  /** an envelope's rows: its picture, steps 1 to `steps` (r1, l1 ..), sus, end, then `more` */
+  const envRows = (e: number, head: string, steps: number, more: [string, number, string][], col = true): void => {
     b.param(head, e, 'view', { head, ...(col ? { col: true } : {}) });
-    for (let k = 1; k <= 8; k++) {
+    for (let k = 1; k <= steps; k++) {
       b.param(`r${k}`, e, `r${k}`);
       b.param(`l${k}`, e, `l${k}`);
     }
     b.param('sus', e, 'sus');
     b.param('end', e, 'end');
+    for (const [label, m, param] of more) b.param(label, m, param);
   };
-  envRows(dco, 'dco env', false);
-  b.param('depth', pdepth, 'gain');
+  /** an envelope's steps `from`..8 under a heading of their own (the card's last pages) */
+  const lateSteps = (e: number, head: string, from: number): void => {
+    for (let k = from; k <= 8; k++) {
+      b.param(`r${k}`, e, `r${k}`, k === from ? { head: `${head} ${from}-8` } : {});
+      b.param(`l${k}`, e, `l${k}`);
+    }
+  };
   // (row names with a number end in it without a space: owner 2026-12-06, "agreed, level1", so Cassia 1 with a Chorus in
   // its drawer fits the FM-1's bytes with a preset name, D-1249)
-  envRows(dco2, 'dco env2', false);
-  b.param('depth2', pdepth2, 'gain');
-  b.param('dcw kf', kfw, 'gain', { head: 'touch' });
-  b.param('dca kf', kfa, 'gain');
-  b.param('vel dcw', velW, 'gain');
-  b.param('vel dca', velA1, 'gain');
-  b.param('vel dco', velP1, 'gain');
-  b.param('dcw kf2', kfw2, 'gain');
-  b.param('dca kf2', kfa2, 'gain');
-  b.param('vel dcw2', velW2, 'gain');
-  b.param('vel dca2', velA2, 'gain');
-  b.param('vel dco2', velP2, 'gain');
+  b.param('wave', k1.wave, 'pos', { head: 'line 1', col: true });
+  b.param('wave2', k1.wave2, 'pos');
+  b.param('res', k1.range, 'value'); // (the CZ's resonance range, short: room for the volume row, #448)
   b.param('level1', lvl1, 'gain');
+  envRows(dco, 'dco1', 6, [['depth', pdepth, 'gain'], ['vel dco', velP1, 'gain']], false);
+  envRows(dcw1, 'dcw1', 8, [['dcw kf', kfw, 'gain'], ['vel dcw', velW, 'gain']]);
+  envRows(dca1, 'dca1', 8, [['dca kf', kfa, 'gain'], ['vel dca', velA1, 'gain']]);
+  b.param('wave', k2.wave, 'pos', { head: 'line 2', col: true });
+  b.param('wave2', k2.wave2, 'pos');
+  b.param('res', k2.range, 'value');
+  b.param('mod', mod, 'pos');
+  b.param('coarse', pd2, 'coarse');
+  b.param('fine', pd2, 'fine');
   b.param('level2', lvl2, 'gain');
-  b.param('at dcw', atW, 'gain');
-  b.param('at dca', atA, 'gain');
-  b.param('at vib', atVib, 'gain');
-  for (const [n, k, dcw, dca] of [[1, k1, dcw1, dca1], [2, k2, dcw2, dca2]] as const) {
-    b.param('wave', k.wave, 'pos', { head: `line ${n}`, col: true });
-    b.param('wave2', k.wave2, 'pos');
-    b.param('res', k.range, 'value'); // (the CZ's resonance range, short: room for the volume row, #448)
-    if (n === 2) {
-      b.param('mod', mod, 'pos');
-      b.param('coarse', pd2, 'coarse');
-      b.param('fine', pd2, 'fine');
-    }
-    envRows(dcw, `dcw${n}`, true);
-    envRows(dca, `dca${n}`, true);
-  }
+  envRows(dco2, 'dco2', 4, [['depth2', pdepth2, 'gain'], ['vel dco2', velP2, 'gain']], false);
+  envRows(dcw2, 'dcw2', 6, [['dcw kf2', kfw2, 'gain'], ['vel dcw2', velW2, 'gain']]);
+  envRows(dca2, 'dca2', 6, [['dca kf2', kfa2, 'gain'], ['vel dca2', velA2, 'gain']]);
   b.param('out', scope, 'view', { col: true });
+  lateSteps(dco, 'dco1', 7);
+  lateSteps(dco2, 'dco2', 5);
+  lateSteps(dcw2, 'dcw2', 7);
+  lateSteps(dca2, 'dca2', 7);
 });
 namePositions('Cassia 1', { wave: PD_WAVES, wave2: ['off', ...PD_WAVES.slice(0, SELECT_N - 1)], octave: ['-1', '0', '+1'] });
 
