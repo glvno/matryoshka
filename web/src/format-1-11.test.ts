@@ -123,7 +123,7 @@ describe('counted records (#667, format 51)', () => {
       // in its old format when that holds it; counted (Wanderer and Vernon 100, with their PATTERN track) when not; format
       // 64's shorter layout when neither does (the 909 Kit with its VELOCITY row, D-1055, D-1026)
       expect(formatOf(p), name).toBe(l.base.bytes <= DEVICE.bytes ? l.base.v : l.counted <= DEVICE.bytes ? COUNTED : SLIM);
-      expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used, name).toBe(Math.min(l.base.bytes, l.counted, l.slim));   // (and format 64's, D-1026)
+      expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled));   // (and format 64's, D-1026; format 77's, D-1707)
     }
   });
 

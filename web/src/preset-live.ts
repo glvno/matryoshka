@@ -12,6 +12,7 @@ import { DEFS } from './modules';
 import type { Patch } from './patch';
 import { ALLOC } from './poly';
 import { devicePresetName } from './protocol';
+import { LABEL_RULES } from './patchbin';
 
 /** what a PRESET_LIVE carries: the rows ([module id, parameter, value]) and the effect switches ([module id, bypassed]),
  *  as the ⏻ switch sends them */
@@ -77,8 +78,11 @@ export function drawerPickPlan(before: Patch, p: Patch, asm: number, preset: Pre
   if (!applyPreset(test, a, stored, true)) return null;
   const after = drawerScope(test, a);
   if (!after || after.structure !== preset.structure || sidesOnFirstJack(test, after.drawer)) return null;
-  let want: Uint8Array, now: Uint8Array;
-  try { want = encode(test); now = encode(p); } catch { return null; }
+  let want: Uint8Array, now: Uint8Array, held: Uint8Array;
+  try { want = encode(test); now = encode(p); held = encode(before); } catch { return null; }
   if (want.length !== now.length || want.some((b, i) => b !== now[i])) return null;
+  // (the FM-1's rebuild keeps the format of the patch it holds and writes no label rules, D-1707: a chain that fits only
+  // with them goes as a whole patch)
+  if (now[1] >= LABEL_RULES && held[1] < LABEL_RULES) return null;
   return { preset, key: info.baseStructure, name: devicePresetName(preset.name) };
 }
