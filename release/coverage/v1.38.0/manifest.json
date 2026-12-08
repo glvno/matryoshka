@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "reportSha256": "2e72295ac7e659735f7eb9408103f5abdfaa3869fcc7f9a9768671bad1f5d995",
+  "measuredAt": "2026-12-08",
+  "measuredCommit": "c6266de0039e9021bfe9bf082e283ad87c8b3736",
+  "sourceFingerprint": "224230042080b4cdf3fa91ab8e8fa9048672b8468f6182de9416317b81eec6b1",
+  "sourceUrl": "https://github.com/glvno/matryoshka/actions/runs/47966706338",
+  "measurementLabel": "v1.38.0",
+  "targetRelease": "v1.38.0",
+  "display": "current",
+  "qualification": "display-only",
+  "instrumentation": "All web tests except the slow renders (levels-*, headroom-*, kit909, audition-render); those pass separately without coverage."
+}
