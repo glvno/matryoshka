@@ -153,7 +153,7 @@ import { countBytes, hasTiming, noteWords, patternWords, TRACK_NOTES_1_26, wordC
 import { payloadHash } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
 import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
-import { devicesOf, isVoiceRow, NAME_MAX, type Device, type PageRow } from './pages';
+import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
 import { assemblyById, chainHelpers, deviceModules, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
 import { CPU, cpuEstimate, planCosts, type CpuEstimate } from './cpu';
@@ -1004,9 +1004,9 @@ export const deviceText = (s: string): string => {
   return (t.length > NAME_MAX ? t.replace(/ +(\d+)$/, '$1') : t).slice(0, NAME_MAX).trim();
 };
 
-/** the device pages as the binary lists them: rows on modules the device form dropped are left out, and so are pages
- * and devices left empty */
-export function deviceSection(source: Patch, dev: Patch): Device[] {
+/** each device's pages as the binary would list them without MAX_PAGES: rows on modules the device form dropped are left
+ * out, and so are pages left empty; `own` its own pages, `voice` the DX7 voice pages after them */
+function sectionPages(source: Patch, dev: Patch): { d: Device; own: Page[]; voice: Page[] }[] {
   const byId = new Map(dev.modules.map((m) => [m.id, m]));
   // (a DX7's voice rows too: the FM-1 makes a DX7's pages itself, pages.ts DX7_SECTIONS, so its page indices count them;
   // the voice pages after an assembly device's (Page.voice) only when the binary lists a page of its own, as
@@ -1014,9 +1014,26 @@ export function deviceSection(source: Patch, dev: Patch): Device[] {
   const kept = (r: { module: number; param: string }): boolean => { const m = byId.get(r.module); return !!m && (rowParam(m.type, r.param) >= 0 || (m.type === 'dx7' && isVoiceRow(r.param))); };
   return devicesOf(source, DEFS).slice(0, MAX_DEVICES).map((d) => {
     const pages = d.pages.map((pg) => ({ ...pg, rows: pg.rows.filter(kept) })).filter((pg) => pg.rows.length);
-    const own = pages.filter((pg) => !pg.voice).slice(0, MAX_PAGES);
-    return { ...d, pages: own.length ? [...own, ...pages.filter((pg) => pg.voice)] : [] };
+    return { d, own: pages.filter((pg) => !pg.voice), voice: pages.filter((pg) => pg.voice) };
+  });
+}
+
+/** the device pages as the binary lists them: sectionPages, a device's first MAX_PAGES pages of its own, and devices left
+ * empty left out */
+export function deviceSection(source: Patch, dev: Patch): Device[] {
+  return sectionPages(source, dev).map(({ d, own, voice }) => {
+    const first = own.slice(0, MAX_PAGES);
+    return { ...d, pages: first.length ? [...first, ...voice] : [] };
   }).filter((d) => d.pages.length);
+}
+
+/** the cards with more pages than the FM-1 keeps (#1762): the binary lists a device's first MAX_PAGES pages of its own, so
+ * the rest are on the editor's card only. `pages`: how many the binary would list without the limit. `devices`: the
+ * editor's devices (pages.ts devicesOf), never fewer pages than the binary's, so the device form is made only when one
+ * of them passes the limit */
+export function pagesLeftOut(source: Patch, devices: Device[] = devicesOf(source, DEFS)): { key: string; name: string; pages: number }[] {
+  if (!devices.slice(0, MAX_DEVICES).some((d) => d.pages.filter((pg) => !pg.voice).length > MAX_PAGES)) return [];
+  return sectionPages(source, deviceView(source, true).patch).filter((x) => x.own.length > MAX_PAGES).map(({ d, own }) => ({ key: d.key, name: d.name, pages: own.length }));
 }
 
 /** a device page of the editor (pages.ts devicesOf) as the binary lists it, [device, page]; null when the binary has
