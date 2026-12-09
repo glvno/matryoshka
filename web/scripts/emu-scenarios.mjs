@@ -1411,6 +1411,47 @@ async function main() {
         Math.abs(pair / same - 0.284) < 0.04, `peak ${same} -> ${pair} (${(pair / same).toFixed(3)})`);
       await openSynced('Init');   // (its drone takes no keys: the next scenario on this shard gets a playable patch)
     },
+    async quantRoot() {   // #1830 (D-1280, D-1281, format 78): the Quantizer's ROOT input moves its key. An Offset at 0.45 (5.4
+                          // semitones) into a Quantizer on major, root C, fifths order; another Offset into ROOT. Two
+                          // Comparators read its output against 0.43 and 0.47 and gate Note Outs (notes 50 and 52, channel 5):
+                          // STEP, ROOT 0: F (0.417), neither; ROOT 1/12: G major's F# (0.5), both; ROOT 0.4/12 rounds to C: F,
+                          // neither; GLIDE, ROOT 0.4/12: 0.4 of the way from F to F# (0.45), only the first
+      const fixture = (name, root, move) => page.evaluate(async ([nm, r, mv]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        const inp = addModule(p, DEFS.const, 0, 0), rt = addModule(p, DEFS.const, 0, 150), q = addModule(p, DEFS.quant, 200, 0);
+        Object.assign(inp.params, { value: 0.45 });
+        Object.assign(rt.params, { value: r });
+        Object.assign(q.params, { scale: 1, root: 0, move: mv, order: 1 });
+        connect(p, DEFS, { module: inp.id, port: 'out' }, { module: q.id, port: 'in' });
+        connect(p, DEFS, { module: rt.id, port: 'out' }, { module: q.id, port: 'root' });
+        [[0.43, 50], [0.47, 52]].forEach(([t, note], i) => {
+          const c = addModule(p, DEFS.comp, 400, i * 150), n = addModule(p, DEFS.nout, 600, i * 150);
+          Object.assign(c.params, { thresh: t });
+          Object.assign(n.params, { send: 0, channel: 5, note });
+          connect(p, DEFS, { module: q.id, port: 'out' }, { module: c.id, port: 'a' });
+          connect(p, DEFS, { module: c.id, port: 'gt' }, { module: n.id, port: 'gate' });
+        });
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      }, [name, root, move]);
+      /** the Note Ons on channel 5 the FM-1 sends while a patch opens and 1.5 s after */
+      const notes = async (name, root, move) => {
+        await page.evaluate(() => { window.__noteLog = []; });
+        const ok = await openSynced(await fixture(name, root, move));
+        await emu.elapse(1500);
+        const log = await page.evaluate(() => window.__noteLog.splice(0));
+        return { ok, on: [50, 52].filter((k) => log.some((d) => d[0] === 0x94 && d[1] === k && d[2] > 0)) };
+      };
+      for (const [name, root, move, want] of [['T1830 STEP 0', 0, 0, []], ['T1830 STEP 1', 1 / 12, 0, [50, 52]],
+        ['T1830 STEP 0.4', 0.4 / 12, 0, []], ['T1830 GLIDE 0.4', 0.4 / 12, 1, [50]]]) {
+        const r = await notes(name, root, move);
+        await check(`quant root: ${name} opens, synced`, r.ok);
+        await check(`quant root: ${name}: notes ${want.join(', ') || 'none'}`, r.on.join() === want.join(), `notes ${r.on.join(', ') || 'none'}`);
+      }
+      await openSynced('Init');
+    },
     async paletteWavetable() {   // D-190: a palette switch at the bar line to a patch with a Wavetable builds its tables in
                                  // the load, the gap between the old sound's fade-out and the new one's fade-in: the switch
                                  // still loads on the bar line, no audio half is late (DIAG 119), and the gap stays short.

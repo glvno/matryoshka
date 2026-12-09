@@ -90,6 +90,50 @@ export function quantizeSemis(s: number, deg: readonly number[], period: number)
   return oct * period + (w - lo <= hi - w ? lo : hi);
 }
 
+// ------------------------------------------------------------------ the root's move (format 78)
+
+/** the orders the Quantizer's ROOT input moves the root along (its `order` row): chromatic C C# D .. B, fifths C G D A E
+ *  B F# C# G# D# A# F; both come back round to C */
+export const ROOT_ORDERS = ['chromatic', 'fifths'];
+/** the root at place i (0..11) of an order, and the place of root i (7 is its own inverse modulo 12) */
+export const orderRoot = (i: number, fifths: boolean): number => (fifths ? (i * 7) % 12 : i);
+
+const Q16 = 65536;
+/** what scale choice `k` plays as the FM-1 holds it (engine.c quant_scale): its degrees in Q16 semitones ascending in
+ *  [0, per) and its period, a built-in scale's SCALE_UNIT steps times 16, a custom scale's hundredths of a cent as sc_load
+ *  rounds them; `et` as scaleSemis */
+export function scaleQ16(k: number, tabs: readonly Scale[] | undefined): { deg: number[]; per: number; et: boolean } {
+  const t = k >= SCALE_BUILTIN ? tabs?.[k - SCALE_BUILTIN] : undefined;
+  const q = (c: number): number => Math.floor((Math.round(c * CENT_STEPS) * 4096 + 312) / 625);
+  if (t?.notes.length) return { deg: t.notes.map(q), per: q(t.period), et: false };
+  const i = k < SCALE_BUILTIN ? k : 0;
+  return { deg: BUILTIN_SCALES[i].deg.map((d) => d * 16), per: 12 * Q16, et: i !== SCALE_BUILTIN - 1 };
+}
+/** degree j of a scale on the lattice it repeats as: below 0 and from its count on, a period down or up per count */
+export const degAt = (deg: readonly number[], per: number, j: number): number => {
+  const o = Math.floor(j / deg.length);
+  return deg[j - o * deg.length] + o * per;
+};
+/**
+ * GLIDE's pairing (format 78, engine.c quant_pair): the shift sh that pairs degree j of one root's grid with degree j + sh
+ * of another's, `delta` (Q16 semitones) higher, for the least total move over a period. It starts from the nearest guess,
+ * -delta x count / per rounded, and takes single steps while one makes the total smaller, down first. So a shared note
+ * pairs with itself, and only the notes the two scales do not share move (a fifth apart, the one that changes: F to F#).
+ */
+export function glideShift(deg: readonly number[], per: number, delta: number): number {
+  const n = deg.length;
+  const cost = (sh: number): number => {
+    let c = 0;
+    for (let j = 0; j < n; j++) c += Math.abs(delta + degAt(deg, per, j + sh) - deg[j]);
+    return c;
+  };
+  const s0 = Math.floor((per - 2 * delta * n) / (2 * per));
+  let sh = s0, best = cost(sh), c: number;
+  while ((c = cost(sh - 1)) < best) { sh--; best = c; }
+  if (sh === s0) while ((c = cost(sh + 1)) < best) { sh++; best = c; }
+  return sh;
+}
+
 /**
  * A patch's custom scales as stored (validatePatch): at most SCALE_CUSTOM_MAX; each period in (0, SCALE_PERIOD_MAX] cents
  * (1200 when missing), its notes rounded to 0.01 cent, inside the period, sorted, each once; SCALE_POOL notes across

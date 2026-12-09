@@ -222,7 +222,7 @@ Assemblies are an editor-only overlay: the patch stays a flat list of modules an
 - **Sequencer**: eight steps (`s1`..`s8`, −1..1), `len` and `dir` (forward, backward, pendulum, random). A rising edge on `clock` moves on, `reset` goes back to step 1. `out` is the current step all the time, `gate` follows the clock while the step is not a rest; a step turned fully down is a rest. A square LFO is a clock; Main `gate` into `reset` restarts the pattern on every key. `glide` slews `out` from step to step (the time is that fraction of the clock period, so it follows the tempo; 0 = steps), `gate` sets the gate length as a fraction of the period (0 = the clock's own width, 1 = legato: the steps tie and an ADSR does not retrigger). Both measure the period from the last two clock edges.
 - **Clock divider**: `out` passes every `div`-th clock pulse, `d2` `d4` `d8` every 2nd, 4th and 8th; `reset` makes the next pulse a downbeat.
 - **S&H**: `out` takes `in` on a clock edge (`hold`) or follows it while the clock is up (`track`). Noise into a clocked S&H into a Quantizer is a random melody.
-- **Quantizer**: snaps a pitch to the nearest note of a scale on a root (chromatic, major, minor, pentatonics, dorian, mixolydian, blues, whole tone, fifths, octaves). Put it after a Sequencer, an S&H, a Slew limiter or an LFO into `pitch`.
+- **Quantizer**: snaps a pitch to the nearest note of a scale on a root (chromatic, major, minor, pentatonics, dorian, mixolydian, blues, whole tone, fifths, octaves). Put it after a Sequencer, an S&H, a Slew limiter or an LFO into `pitch`. Its `root` input (patch format 78) moves the key along `order`, the circle of fifths or the chromatic scale, 1/12 a place; with `move` on `glide` the notes slide from key to key instead of jumping.
 - **Pulse**: a trigger in, a gate of `time` out; a new trigger restarts it. It turns a short clock tick into a gate long enough for an envelope's attack, or a long gate into a short one.
 - **Euclid** plays a Euclidean rhythm: `hits` spread as evenly as they go over `steps` (3 over 8 is the tresillo), turned by `rotate`, with `accent` of the hits accented. Each step raises `trig` on a hit, `off` on a rest and also `accent` on an accented hit. It steps on rising edges at `clock`, or with nothing there on the FM-1's tempo or MIDI clock while PLAY runs, one step each `rate`; `reset` starts the pattern again. Ported from KITTEN RACK's Euclid.
 
@@ -280,6 +280,23 @@ What this does not do:
 - Other synths in your setup do not follow; they need their own tuning.
 - Program change cannot do it: on the FM-1 it loads the bank slot of that number.
 - The editor's own `root` row reaches only the one FM-1 it is linked to. To reach several from a computer, send the CC from a DAW or a MIDI app.
+
+## Keys in just intonation: a Quantizer after the Voicing
+
+Any poly instrument can play its keys in just intonation, and its key can drift while it plays.
+
+1. Open the instrument's card and put a Quantizer between the Voicing's `pitch` output and every input that cable fed (the oscillators' `pitch`). Inside a poly assembly the Quantizer runs once per voice, so each held note is tuned on its own.
+2. Set its `scale` to `just major`, or set it to `custom 1` and import `ji-12.scl` (above) so that every key keeps its own note.
+3. To move the key, cable an LFO into the Quantizer's `root` input (firmware 1.41, patch format 78). 1/12 moves the key one place along `order`: a fifth in `fifths` order (C, G, D, A and on round), a semitone in `chromatic` order. A whole turn, 1, comes back to the key the `root` row sets.
+4. Set `move` to `glide` to let the notes slide between keys. A note both keys share then drifts by the few cents their tunings differ: at most 21.5 cents (a syntonic comma) between neighbours in fifths order. The one note that changes slides to its neighbour. On `step` the notes jump when the key changes.
+
+The editor's example **JI Fifths Drift** is built this way, with a slow saw LFO on `root`.
+
+What to watch for:
+
+- The Quantizer tunes only what comes before it. The Voicing's `pitch` already carries pitch bend, so a bend would move in scale steps. Take the bend out before the Quantizer and add it back after: a Math module's `sub` output (`a` the Voicing's `pitch`, `b` its `bend`, `kb` at 1/6) into the Quantizer, and a second Math's `add` output after it. Put glide (a Slew limiter) and vibrato after the Quantizer too. JI Fifths Drift is wired this way.
+- A seven-note scale such as `just major` pulls the other five keys to its nearest notes, so two keys can play the same note. A 12-note just scale keeps every key.
+- Keep GLO > SYSTEM 3/3 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
 
 ## Pan, crossfade, vowel, phaser, digitizer, noise colour
 

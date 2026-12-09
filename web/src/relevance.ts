@@ -59,6 +59,7 @@ export const RULES: Rule[] = [
   ...SEQ_STEPS.map((k): Rule => ({ type: 'env8', params: [`l${k}`, `r${k}`], reads: ['end'], live: (c) => c.p('end') >= k, why: `After the end step: raise end to ${k} or more.` })),
   { type: 'seq', params: ['dir'], reads: ['len'], live: (c) => c.p('len') >= 2, why: 'A one-step sequence has no direction.' },
   { type: 'quant', params: ['root'], reads: ['scale'], live: (c) => c.p('scale') !== 0, why: 'The chromatic scale has every note: a root changes nothing.' },
+  { type: 'quant', params: ['move', 'order'], reads: [], live: (c) => c.cabled('root'), why: 'Patch the root input: move and order say how it moves the root.' },
   ...['filter', 'ladder', 'shift'].map((type): Rule => ({ type, params: ['cvamt'], reads: [], live: (c) => c.cabled('cv'), why: 'Patch the cv input to use its amount.' })),
   { type: 'filter', params: ['drive'], reads: ['res'], live: (c) => c.p('res') > 0, why: 'The drive clips the resonance: without resonance it has nothing to clip.' },
   { type: 'ladder', params: ['stsat'], reads: ['diode'], live: (c) => c.p('diode') < 0.5, why: 'Stage saturation is for the Moog ladder: the diode mode has none.' },

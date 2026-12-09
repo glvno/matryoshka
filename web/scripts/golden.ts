@@ -3383,6 +3383,43 @@ tests['tuning-quant'].scales = [{ period: 1200, notes: SEVEN_TET }];
 events['tuning-quant'] = [[0, 'tune', 4, 1], [128 * 200, 'tune', 9, 1]];
 ends['tuning-quant'] = 128 * 400;
 
+// the Quantizer's ROOT input (format 78, #1830): a saw LFO moves the root (two turns of the order per cycle) of Quantizers
+// on a triangle sweep over two octaves: GLIDE in fifths order on just major, on a 12-note just scale (custom 1) and on major
+// (equal tempered: under just intonation on E from the middle, so its moving notes take the tuning's offsets), GLIDE in
+// chromatic order on minor, STEP in fifths and chromatic order on major and pentatonic minor
+const JI_12 = [0, 111.73, 203.91, 315.64, 386.31, 498.04, 590.22, 701.96, 813.69, 884.36, 1017.6, 1088.27];
+kit('quant-root', (add, wire) => {
+  add('fm1', 0, 0);
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 }), sweep = add('lfo', 0, 0, { wave: 2, rate: 0.9, depth: 1 });
+  const ml = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 }), mr = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 });
+  const out = add('output', 0, 0, { level: 1 });
+  const qs = [[SCALE_BUILTIN - 1, 0, 1, 1], [SCALE_BUILTIN, 2, 1, 1], [1, 0, 1, 1], [2, 9, 1, 0], [1, 5, 0, 1], [4, 0, 0, 0]];
+  qs.forEach(([scale, root, move, order], i) => {
+    const q = add('quant', 0, 0, { scale, root, move, order });
+    wire(lfo, 'out', q, 'in');
+    wire(sweep, 'out', q, 'root');
+    wire(q, 'out', i % 2 ? mr : ml, `in${(i >> 1) + 1}`);
+  });
+  wire(ml, 'out', out, 'l');
+  wire(mr, 'out', out, 'r');
+});
+tests['quant-root'].scales = [{ period: 1200, notes: JI_12 }];
+events['quant-root'] = [[128 * 200, 'tune', 4, 1]];
+ends['quant-root'] = 128 * 400;
+// a four-voice poly Quantizer on the 12-note just scale after the Voicing, its root gliding round the fifths from one slow
+// LFO outside the assembly: every held note keeps its key and drifts by its key's comma offsets (the editor's example)
+kit('quant-root-poly', (add, wire) => {
+  const part = add('fm1', 0, 0);
+  const q = add('quant', 0, 0, { scale: SCALE_BUILTIN, root: 0, move: 1, order: 1 });
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 2, depth: 0.5 });
+  const o = add('osc', 0, 0, { wave: 2, level: 0.5 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const out = add('output', 0, 0);
+  wire(part, 'pitch', q, 'in'); wire(lfo, 'out', q, 'root'); wire(q, 'out', o, 'pitch'); wire(part, 'gate', env, 'gate');
+  wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+}, 4);
+tests['quant-root-poly'].scales = [{ period: 1200, notes: JI_12 }];
+
 // pan by the panel's spread (three voices) and a crossfade of two oscillators swept by an LFO
 kit(
   'pan-xfade',

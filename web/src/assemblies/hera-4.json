@@ -485,7 +485,9 @@
       "y": 1120,
       "params": {
         "scale": 0,
-        "root": 0
+        "root": 0,
+        "move": 0,
+        "order": 1
       },
       "att": [
         1,

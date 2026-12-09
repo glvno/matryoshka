@@ -8,7 +8,7 @@ import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, 
 import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM_MS, flamSamples, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
-import { BUILTIN_SCALES, quantizeSemis, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_CUSTOM_NAMES, SCALES_1_36, scaleSemis, type Scale } from './scales';
+import { BUILTIN_SCALES, degAt, glideShift, orderRoot, quantizeSemis, ROOT_ORDERS, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_CUSTOM_NAMES, SCALES_1_36, scaleQ16, scaleSemis, type Scale } from './scales';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
@@ -3376,13 +3376,24 @@ const sh: ModuleImpl<{ v: number; c1: number }> = {
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 /** tabs: the patch's custom scales (Patch.scales, engine.ts load); k, deg, period, et: the scale choice it plays and that
- *  scale in semitones (scales.ts scaleSemis), kept while the choice stays */
+ *  scale in semitones (scales.ts scaleSemis), kept while the choice stays; dq, per: the same in Q16 semitones (scaleQ16),
+ *  for GLIDE. GLIDE (format 78): gl while it holds a grid between roots ga and gb, sh their pairing (glideShift), j the
+ *  note it holds (null: none yet); q the output last written (octaves), ok once a block has run */
 export interface QuantState {
   tabs: readonly Scale[] | undefined;
   k: number;
   deg: number[];
   period: number;
   et: boolean;
+  dq: number[];
+  per: number;
+  gl: boolean;
+  ga: number;
+  gb: number;
+  sh: number;
+  j: number | null;
+  q: number;
+  ok: boolean;
 }
 /** the patch's custom scales reach a Quantizer's state (engine.ts load) */
 export function quantScales(s: unknown, tabs: readonly Scale[] | undefined): void {
@@ -3391,12 +3402,61 @@ export function quantScales(s: unknown, tabs: readonly Scale[] | undefined): voi
   q.k = -1;
 }
 
+/** GLIDE (format 78) for one block: the grid f (0..1) of the way from root ga's to root gb's, each degree of ga's moving in
+ *  a line to the degree of gb's it pairs with (scales.ts glideShift). The note held follows the grid, its output ramped
+ *  across the block from the last output (when that is under an octave away); a note the input moves to starts at once.
+ *  engine.c quant_root the same in fixed point */
+function quantGlide(c: Ctx, s: QuantState, ra: number, rb: number, f: number): void {
+  const Q = 65536, { dq, per, et } = s, n = c.n, inp = c.inp.in, out = c.out.out;
+  const fresh = !s.gl || s.ga !== ra || s.gb !== rb;
+  if (fresh) Object.assign(s, { gl: true, ga: ra, gb: rb, sh: glideShift(dq, per, (rb - ra) * Q), j: null });
+  const pitch = (a: number): number => a / (12 * Q) + (et ? tuneQ16[((Math.round(a / Q) % 12) + 12) % 12] / Q : 0);
+  const grid = (j: number): number => {
+    const a = ra * Q + degAt(dq, per, j);
+    return a + (rb * Q + degAt(dq, per, j + s.sh) - a) * f;
+  };
+  let lo = 0, hi = 0, q = 0;
+  // the nearest note of the grid to x, ties down: its window (halfway to the notes either side) and its output
+  const find = (x: number): void => {
+    const w = x - ra * Q, o = Math.floor(w / per), r = w - o * per;
+    let j = -1;
+    while (j + 1 < dq.length && dq[j + 1] <= r) j++;
+    j += o * dq.length;
+    while (grid(j + 1) <= x) j++;
+    while (grid(j) > x) j--;
+    if (x - grid(j) > grid(j + 1) - x) j++;
+    const a = ra * Q + degAt(dq, per, j), b = rb * Q + degAt(dq, per, j + s.sh);
+    s.j = j;
+    lo = (grid(j - 1) + grid(j)) / 2;
+    hi = (grid(j) + grid(j + 1)) / 2;
+    q = pitch(a) + (pitch(b) - pitch(a)) * f;
+  };
+  // the input in Q16 semitones, kept within 64 octaves (engine.c: so the note index stays in 32 bits)
+  const semis = (v: number): number => Math.min(64, Math.max(-64, v)) * 12 * Q;
+  const held = s.j;
+  let prev = s.q;
+  find(semis(inp[0]));
+  if (!(s.ok && (fresh || s.j === held) && Math.abs(q - prev) < 1)) prev = q;
+  for (let i = 0; i < n; i++) {
+    const x = semis(inp[i]);
+    if (x <= lo || x > hi) {
+      find(x);
+      prev = q;
+    }
+    out[i] = prev + ((q - prev) * (i + 1)) / n;
+  }
+}
+
 /**
  * A pitch quantizer (#1710 for the custom scales): the nearest note of `scale` on `root` (pitch in octaves, C4 = 0; ties
  * go down; scales.ts quantizeSemis, engine.c m_quant). A scale repeats at its period: an octave for the built-in ones, any
  * interval for the patch's custom scales (custom 1 .. custom 4, a stretch past the built-in ones of format 75, as the
  * Wavetable's custom banks are: p1 and p2 move the scale over those eleven). A custom scale the patch has not set plays
  * chromatic. Inside a poly assembly it runs once per voice, so every held note is quantized on its own.
+ *
+ * The ROOT input (format 78) moves the root along `order` from the knob's root, 1/12 a place (a full turn per 1), read at
+ * each block's last sample. `move` STEP: the nearest root. GLIDE: between two roots the grid is the line between theirs
+ * (quantGlide); at a whole place it is that root's, as STEP. Past the order's last root it goes on to the first.
  */
 const quant: ModuleImpl<QuantState> = {
   def: {
@@ -3407,19 +3467,43 @@ const quant: ModuleImpl<QuantState> = {
     params: [
       param('scale', 0, SCALES_1_36 - 1, 1, { step: 1, choices: [...BUILTIN_SCALES.map((x) => x.name), ...SCALE_CUSTOM_NAMES], top: SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1 }),
       param('root', 0, 11, 0, { step: 1, choices: NOTES }),
+      param('move', 0, 1, 0, { step: 1, choices: ['step', 'glide'], since: 78 }),
+      param('order', 0, 1, 1, { step: 1, choices: ROOT_ORDERS, since: 78 }),
     ],
   },
-  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12, et: true }),
+  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12, et: true, dq: [], per: 12 * 65536, gl: false, ga: 0, gb: 0, sh: 0, j: null, q: 0, ok: false }),
   process(c, s) {
     const k = Math.min(SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1, Math.max(0, Math.round(c.p.scale ?? 0)));
-    if (k !== s.k) Object.assign(s, { k }, scaleSemis(k, s.tabs));
-    const root = Math.round(c.p.root ?? 0);
-    // an equal-tempered built-in scale follows the global tuning (#1795, tuning.ts): the note it lands on gets its pitch
-    // class's offset; just major and the custom scales keep their own (engine.c quant_find)
-    for (let i = 0; i < c.n; i++) {
-      const q = quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root;
-      c.out.out[i] = q / 12 + (s.et ? tuneQ16[((Math.round(q) % 12) + 12) % 12] / 65536 : 0);
+    if (k !== s.k) {
+      const g = scaleQ16(k, s.tabs);
+      Object.assign(s, { k, dq: g.deg, per: g.per, gl: false }, scaleSemis(k, s.tabs));
     }
+    let root = Math.round(c.p.root ?? 0), rb = 0, f = 0;
+    if (c.connected.root) {
+      const fifths = Math.round(c.p.order ?? 1) !== 0;
+      let x = orderRoot(((root % 12) + 12) % 12, fifths) + 12 * Math.min(2048, Math.max(-2048, c.inp.root[c.n - 1]));
+      x -= 12 * Math.floor(x / 12);
+      let p: number;
+      if (Math.round(c.p.move ?? 0)) {
+        p = Math.floor(x);
+        f = x - p;
+      } else p = Math.floor(x + 0.5);
+      p %= 12;
+      root = orderRoot(p, fifths);
+      rb = orderRoot((p + 1) % 12, fifths);
+    }
+    if (f > 0) quantGlide(c, s, root, rb, f);
+    else {
+      s.gl = false;
+      // an equal-tempered built-in scale follows the global tuning (#1795, tuning.ts): the note it lands on gets its pitch
+      // class's offset; just major and the custom scales keep their own (engine.c quant_find)
+      for (let i = 0; i < c.n; i++) {
+        const q = quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root;
+        c.out.out[i] = q / 12 + (s.et ? tuneQ16[((Math.round(q) % 12) + 12) % 12] / 65536 : 0);
+      }
+    }
+    s.q = c.out.out[c.n - 1];
+    s.ok = true;
   },
 };
 
@@ -5792,6 +5876,8 @@ delay.def.inputs.push(audio('r'));
 chorus.def.inputs.push(audio('r'));
 // the Freq shifter's phase modulation input (#1337, format 70): any signal as a phase modulation carrier
 shift.def.inputs.push({ ...audio('pm'), since: 70 });
+// the Quantizer's root input (format 78): moves the root along its order, 1/12 a place
+quant.def.inputs.push({ ...control('root'), since: 78 });
 
 /**
  * Jack pairs (#1141): per type, the right jack of the pair whose left jack is the type's first input (RIGHT_IN) or first
