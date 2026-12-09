@@ -131,8 +131,9 @@ static void midi_drain_mode(int quick)
         if (st == 0xB0u || st == 0x90u)         /* every CC and Note On, every channel, USB or TRS, MPE or not: also to the
                                                  * Compressors set to SIDE = MIDI (D-1273), which never take it from its job */
             eng_side_midi(chn, st == 0xB0u ? n : 128u + n, v);
-        if (st == 0xF0u) {                      /* realtime and Song Position (MENU > CLOCK IN, CLOCK IN DELAY): clock_in.h */
-            clk_in_take(pkt, (uint16_t)at);
+        if (st == 0xF0u) {                      /* realtime and Song Position (MENU > CLOCK IN, CLOCK IN DELAY): clock_in.h,
+                                                 * with its source (a Bluetooth clock runs further ahead) */
+            clk_in_take(pkt | (uint32_t)midi_in_source[(mi_r - 1u) % MQ] << 4, (uint16_t)at);
         } else if ((st == 0x90u || st == 0x80u) && midi_main_ch(chn) &&
                    (pad_learn(n, st == 0x90u ? v : 0u, chn) || map_midi(ENG_MAP_NOTE + n, st == 0x90u ? v : 0u) ||
                     pad_midi(n, st == 0x90u ? v : 0u, chn))) {

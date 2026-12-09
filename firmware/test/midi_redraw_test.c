@@ -17,6 +17,7 @@ static int preset_load(uint32_t n)
     preset_note_during = E.grp[0].nheld;
     return rc;
 }
+#define CIN_ATOMIC(...) __VA_ARGS__                  /* (no interrupts here: clock_in.h) */
 #include "../src/midi_input.h"
 
 static uint32_t transfer, source, played, released, inside_xfers;

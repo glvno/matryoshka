@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # Bluetooth MIDI on the host (#1767, firmware/test/ble_test.c): the link layer's supervision timeout and advertising
-# again, its control-message counters (DIAG 215), BLE-MIDI timestamps both ways, and the incoming spacing (D-1391).
+# again, its control-message counters (DIAG 215), BLE-MIDI timestamps both ways, and the incoming send times (D-1397).
 #   tools/ble_test.sh
 set -e
 cd "$(dirname "$0")/.."

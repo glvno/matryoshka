@@ -849,8 +849,17 @@ void eng_all_notes_off(void);
  * eng_transport_at (Song Position + Continue, #596): the same start, `ticks` clock ticks into the song: every Steps track
  * clocked by the transport takes its steps up to there without a sound, and the step on that tick (if one falls there)
  * is the start's; `wait`: up to 150 ms for a first MIDI tick when no MIDI clock drives yet (eng_transport_top waits) */
-void eng_clock_tick(void);
+uint32_t eng_clock_tick(void);           /* (returns the ticks counted so far) */
 void eng_clock_external(int on);
+/* MIDI clock's follower (#1776, clock_in.h): once it knows the period, the clock does not take each tick as it comes but
+ * runs on its own between them. eng_clock_follow (the main loop, after each tick it counted): tick n (eng_clock_tick's
+ * count) falls at t on a 24 MHz count, the next ones `per` apart (0: no period yet: each tick is taken on the first sample
+ * of the block after it came); while the transport runs (or waits to start), the clock may take up to `ahead` ticks past
+ * n before the next one comes (stopped: none). eng_clock_heard (the audio interrupt, before each render): the 24 MHz count
+ * when the render's first sample is heard. Each tick then falls on the sample heard at its time; a tick whose time went
+ * by is taken on the block's first sample, and the clock never goes back */
+void eng_clock_follow(uint32_t n, uint32_t t, uint32_t per, uint32_t ahead);
+void eng_clock_heard(uint32_t t);
 void eng_transport(int on);
 void eng_transport_top(void);
 void eng_transport_at(uint32_t ticks, int wait);

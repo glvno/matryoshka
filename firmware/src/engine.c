@@ -1175,6 +1175,15 @@ static void toggles_sync(void);
 static volatile uint32_t clk_ticks;   /* MIDI clock ticks (eng_clock_tick, the main loop) */
 static volatile uint8_t clk_ext;      /* MIDI clock drives the clock */
 static volatile uint8_t transport_on; /* the transport (eng_transport) */
+/* MIDI clock's follower (#1776, eng_clock_follow; its caller keeps the audio interrupt out while it writes): rate, ticks
+ * a 24 MHz count, Q48; len, samples a tick (0: no period). fol_heard: eng_clock_heard. top_late: the ticks the follower
+ * took past a start's request before the start (a Start while running: the block it stops in) */
+typedef struct { uint32_t n, t, per, rate, len, ahead; } fol_t;
+static fol_t fol ENG_POOL;
+static volatile uint32_t fol_heard ENG_POOL;
+static uint8_t top_late;
+#define FOL_TPS8 ((uint32_t)((24000000ull << 8) / ENG_SR))              /* 24 MHz counts a sample, Q8 */
+#define FOL_SPT32 ((uint32_t)(((uint64_t)ENG_SR << 32) / 24000000u))    /* samples a 24 MHz count, Q32 */
 /* MIDI Start (eng_transport_top, #870) and Continue after a Song Position (eng_transport_at, #596): the main loop notes the
  * MIDI ticks so far (top_clk) and counts top_gen up, the next block takes it (top_seen). The ticks that came before the
  * request are the old run's; the transport then starts on the next MIDI tick after it, waiting for one up to top_wait
@@ -6837,12 +6846,49 @@ int eng_steps_took(uint32_t *module, uint32_t *word, int32_t *micro)
 void eng_rec_quantize(uint32_t q) { rec_quant = (uint8_t)(q < ENG_QUANT_N ? q : ENG_QUANT_FULL); }
 uint32_t eng_rec_quantize_get(void) { return rec_quant; }
 
-void eng_clock_tick(void)
-{
-    clk_ticks++;
-}
+uint32_t eng_clock_tick(void) { return ++clk_ticks; }
 
 void eng_clock_external(int on) { clk_ext = (uint8_t)(on != 0); }
+void eng_clock_follow(uint32_t n, uint32_t t, uint32_t per, uint32_t ahead)
+{
+    fol_t *f = &fol;
+    f->n = n;
+    f->t = t;
+    f->per = per;
+    f->rate = per ? (uint32_t)((1ull << 48) / per) : 0u;
+    f->len = (uint32_t)(((uint64_t)per * FOL_SPT32) >> 32);
+    f->ahead = ahead;
+}
+void eng_clock_heard(uint32_t t) { fol_heard = t; }
+/* the follower's ticks for the block at `off` of n samples (render_voice): the count of ticks to reach by its end, from
+ * E.clk_seen on (got: the ticks counted, as without a period; stopped, no more than those), and in *at the sample of
+ * the first one past E.clk_seen (0: its time went by) */
+ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int32_t *at)
+{
+    const fol_t *f = &fol;
+    uint32_t t0, tgt, cap;
+    int32_t d, k;
+    if (!f->per)
+        return got;
+    t0 = fol_heard + ((off * FOL_TPS8) >> 8);
+    d = clampi((int32_t)(t0 + ((n * FOL_TPS8) >> 8) - f->t), -(1 << 25), 1 << 25);   /* (the block's end) */
+    tgt = f->n + (uint32_t)(int32_t)(((int64_t)d * (int32_t)f->rate) >> 48);
+    cap = run ? f->n + f->ahead : got;
+    if ((int32_t)(tgt - cap) > 0)
+        tgt = cap;
+    else if ((int32_t)(got - 1u - tgt) > 0)
+        tgt = got - 1u;                          /* (never more than a tick behind the ticks that came: a tempo the
+                                                  * filter has not caught up with yet) */
+    if ((int32_t)(tgt - E.clk_seen) <= 0)
+        return E.clk_seen;
+    k = (int32_t)(E.clk_seen + 1u - f->n);       /* (the first new tick, from tick n) */
+    if (k > 0 && (d = (int32_t)(f->t + (uint32_t)k * f->per - t0)) > 0) {
+        *at = (int32_t)(((uint64_t)(uint32_t)d * FOL_SPT32) >> 32);
+        if (*at >= (int32_t)n)
+            *at = (int32_t)n - 1;
+    }
+    return tgt;
+}
 /* the buttons held / switched on: a Toggle whose state changes bypasses its modules (or brings them back) */
 void eng_buttons(uint32_t mask)
 {
@@ -16373,28 +16419,39 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         E.morph = ENG_RARELY(E.has_b) ? morph_position(n) : 0;
         {   /* the clock: MIDI ticks while external, else the global tempo (D-907) or the Main module's (whole bpm x 24 ticks a
              * minute) */
-            uint32_t bpm = clock_bpm(), seen = 0, t;
-            uint8_t run = transport_on | once_run;
+            uint32_t bpm = clock_bpm(), seen = 0, t, late = 0;
+            int32_t at = 0;
+            uint8_t run = transport_on | once_run, hold = 0;
             uint32_t was = E.ticks;              /* (the ticks before this block's: REC's count-in) */
             int start;
             t = clk_ticks;
             tick_skip = 0;
             ff_ticks = 0;
             if (!run)
-                top_wait = top_ff = 0;
+                top_wait = top_ff = top_late = 0;
             if (ENG_RARELY(top_gen != top_seen)) {   /* MIDI Start (eng_transport_top) or Continue after a Song */
                 top_seen = top_gen;                  /* Position (eng_transport_at): on the next MIDI tick after it. */
                 top_wait = top_ask_wait ? TOP_WAIT : 0u;   /* The ticks before it are the old run's, counted now; */
                 top_ff = top_ask_at;                 /* running, a block stopped first, and the ticks after the */
-                E.ticks += top_clk - E.clk_seen;     /* request wait for the start */
-                E.clk_seen = top_clk;
+                if ((int32_t)(top_clk - E.clk_seen) >= 0) {   /* request wait for the start. The follower may have */
+                    E.ticks += top_clk - E.clk_seen;          /* taken the start's tick already (top_late) */
+                    E.clk_seen = top_clk;
+                } else {
+                    top_late = (uint8_t)(E.clk_seen - top_clk);
+                }
                 if (E.running) {
                     run = 0;
-                    t = E.clk_seen;
+                    hold = 1;
                 }
             }
+            if (ENG_RARELY(clk_ext))
+                t = hold ? E.clk_seen : fol_take(off, n, t, run, &at);
             if (ENG_RARELY(run && !E.running && (clk_ext || top_wait))) {   /* the transport starts on a MIDI tick: tick 0 */
-                if (clk_ext && t != E.clk_seen) {
+                if (clk_ext && top_late) {       /* (its tick went by: the start on this block's first sample, from */
+                    late = top_late - 1u;        /* there as many ticks on as went by since) */
+                    top_late = 0;
+                    top_wait = 0;
+                } else if (clk_ext && t != E.clk_seen) {
                     tick0 = 1;
                     top_wait = 0;
                 } else {                             /* none yet: on MIDI clock wait for it; after a MIDI Start with no */
@@ -16406,7 +16463,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             start = run && !E.running;
             if (ENG_RARELY(start)) {
                 E.tick_acc = 0;                  /* the transport starts: the tempo's ticks from here, and its run */
-                E.run_ticks = E.ticks - top_ff;  /* ticks from the song's top (a Song Position: steps_ff) */
+                E.run_ticks = E.ticks - top_ff - late;   /* ticks from the song's top (a Song Position: steps_ff) */
                 ff_ticks = top_ff;
                 top_ff = 0;
             }
@@ -16421,18 +16478,19 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             E.running = run;
             once_edge = 0;
             /* where this block's ticks fall (Steps modules start their steps there, engine.ts render): MIDI clock ticks on the
-             * first sample, the tempo's on the sample that completes the tick; samples per tick (measured from MIDI clock) */
+             * first sample (with the follower, on the sample heard at each one's time: fol_take), the tempo's on the sample
+             * that completes the tick; samples per tick (measured from MIDI clock, or the follower's period) */
             E.tick_off = -1;
             E.tick_n = 0;
             E.tick_len = (int32_t)(60u * ENG_SR / (bpm * 24u));
             if (ENG_RARELY(clk_ext)) {
-                seen = t != E.clk_seen;
+                seen = t != E.clk_seen || late;
                 if (seen) {
-                    E.tick_off = 0;
-                    E.tick_n = (int32_t)(t - E.clk_seen);
+                    E.tick_off = late ? 0 : at;
+                    E.tick_n = (int32_t)(t - E.clk_seen + late);
                     if (E.ext_since > 0u)
                         E.ext_len = E.ext_since / (uint32_t)E.tick_n;
-                    E.ext_since = 0;
+                    E.ext_since = 0u - (uint32_t)E.tick_off;   /* (+ n below: the samples after it) */
                     if (tick0 && run) {          /* the first tick since a start is tick 0, the host's first after its
                                                   * Start: the steps start there, it steps nothing on (tick_skip) */
                         tick0 = 0;
@@ -16440,6 +16498,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                         E.run_ticks++;
                     }
                 }
+                if (fol.len)
+                    E.ext_len = fol.len;
                 if (E.ext_len > 0u)
                     E.tick_len = (int32_t)E.ext_len;
                 E.ext_since = E.ext_since + n < (1u << 23) ? E.ext_since + n : 1u << 23;

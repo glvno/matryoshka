@@ -53,8 +53,9 @@
   tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..216: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
                                            connected, the last start's answer, the address), the MIDI counters each way,
                                            the baseband driver's, the central's link-control messages with their instants'
-                                           leads, how the last link ended, the incoming spacing and the holds it gave since
-                                           the last read (#1767, D-1391); `on` /
+                                           leads, how the last link ended, the incoming send times (the latest message
+                                           after its send time, the offset's restarts) and the MIDI clock follower's state
+                                           (#1776, D-1397); `on` /
                                            `off` start or stop the radio as the menu row does (page 211 / 212, not saved)
                                            and print the start's time and the calibration)
   tools/m1_link.py blocktime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
@@ -860,15 +861,14 @@ def main():
         by = c[4] >> 8 & 0xFF
         print(f"links closed: {c[3] >> 24} (wraps at 256); the last by {ends[by] if by < len(ends) else by}, reason "
               f"{c[4] & 0xFF:#04x}, at event {c[4] >> 16}, {c[5] / 1000:.1f} ms after the last good packet")
-        print(f"MIDI in spacing (D-1391): longest hold {c[7] & 0xFFFF} ms, {c[7] >> 16} restarts of the base")
-        hist = [x >> s & 0xFFFF for x in words(BLE_PAGE + 6) for s in (0, 16)]   # (read clears)
-        n = sum(hist)
-        if n:
-            med = next(i for i in range(16) if sum(hist[:i + 1]) * 2 >= n)
-            print(f"holds since the last read: {n}, median {med * 8}..{med * 8 + 7} ms, by 8 ms: "
-                  + " ".join(f"{i * 8}:{v}" for i, v in enumerate(hist) if v))
-        else:
-            print("holds since the last read: none")
+        print(f"MIDI in send times (D-1397): the latest message {c[7] & 0xFFFF} ms after its send time since the radio "
+              f"started, {c[7] >> 16} restarts of the offset")
+        f = words(BLE_PAGE + 6)
+        sg = lambda x: x - (1 << 32) if x >> 31 else x
+        print(f"MIDI clock follower (D-1397, any source): {'locked' if f[5] >> 8 & 0xFF == 2 else 'no period yet'}, "
+              f"period {f[0] / 24000:.3f} ms, memory {f[5] & 0xFF} ticks{', a ramp' if f[5] >> 16 & 0xFF else ''}"
+              f"{', a suspect held' if f[5] >> 24 else ''}; noise {f[2] / 24:.0f} us, residual mean {sg(f[3]) / 24:.0f} us, "
+              f"the last tick filtered {sg(f[1]) / 24:+.0f} us from its own time")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:

@@ -4,8 +4,8 @@
  * firmware builds it, over a stand-in radio driver) drops a link whose central went quiet and advertises again, from
  * the events' path and from the main loop's check when the events stopped, and counts the central's control messages
  * with their instants (DIAG 215); BLE-MIDI timestamps out of the encoder decode to the times they were queued at, across
- * the high part's step inside a packet; incoming clock and Start / Continue / Stop held by their timestamps keep the
- * central's spacing, everything else passes at once (firmware/src/midi_ble_space.h, D-1391).
+ * the high part's step inside a packet; each incoming message's send time on our clock takes the connection events'
+ * bunching out (firmware/src/midi_ble_time.h, D-1397).
  *   tools/ble_test.sh */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +21,8 @@
 #define FELUCCA_BLE_HW 1                /* the radio driver: the stand-in below */
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #include "../src/ble/ble_stack.c"
-#include "../src/midi_ble_space.h"
+#define FM1_TICKS_PER_US 24u
+#include "../src/midi_ble_time.h"
 #define ble_ll_close_by_is(b) (ble_ll_ctl.close_by == (b))
 
 static int fails;
@@ -255,145 +256,98 @@ static void test_timestamps(void)
     printf("     (%u packets, %u crossing a high step)\n", packets, crossed);
 }
 
-/* clock at 120 BPM out of 15 ms connection events (#1767's rig session). From 13 s on, either the radio delivers
- * nothing for `gap` ms and then everything at once, or the central's sender stalls for `stall` ms and stamps the clocks
- * it owed together. Each clock's due time (arrival plus hold; midi_ble.c plays them in order, so one due before the
- * clock ahead of it plays with it) against the one before: `off` how many clocks after the burst's first are more than
- * 2 ms off their stamps' spacing, `same` how many play in the millisecond of the one before (or earlier), `hold` the
- * most. */
-struct burst { uint32_t off, same, hold; };
-static struct burst burst_run(uint32_t gap, uint32_t stall)
+/* ---- the send times (midi_ble_time.h, D-1397). The central stamps each clock when it plays it (its clock = ours + 5 s,
+ * running `ppm` fast); a packet goes at the next connection event (every `ci` ms), 1 in 8 an event later, plus `extra`
+ * ms of the central's own bunching (0 .. extra, in order). Each message's time against when it was played: `spread` the most
+ * any one is off the others (the bunching taken out: a millisecond's grain and the drift's rise left), `ahead` how many
+ * came out after their own arrival */
+struct sent { uint32_t spread, ahead, n; };
+static uint64_t srnd = 0x9E3779B97F4A7C15ull;
+static uint32_t sr(uint32_t m)
 {
-    struct bsp s;
-    struct burst r = {0, 0, 0};
-    uint32_t k, prev_due = 0, prev_t = 0, first = 1;
-    memset(&s, 0, sizeof s);
-    for (k = 0; k < 400u; k++) {
-        uint32_t tc = (uint32_t)(10000.0 + k * (60000.0 / 120.0 / 24.0)), t = tc, at, h, due;
-        if (stall && tc >= 13000u && tc < 13000u + stall)
-            t = 13000u + stall;
-        at = (t / 15u + 1u) * 15u + 1u;
-        if (gap && tc >= 13000u && tc < 13000u + gap)
-            at = 13000u + gap + 1u;
-        h = bsp_delay(&s, (uint16_t)((t + 5000u) & 0x1FFFu), at);
-        due = at + h;
-        r.hold = h > r.hold ? h : r.hold;
-        if (k > 50u) {
-            int32_t e = (int32_t)(due - prev_due) - (int32_t)(t - prev_t);
-            r.same += (int32_t)(due - prev_due) <= 0;
-            r.off += tc >= 13000u && !first && (e > 2 || e < -2);   /* (the burst's first: as soon as it came) */
-            if (tc >= 13000u)
-                first = 0;
+    srnd ^= srnd << 13;
+    srnd ^= srnd >> 7;
+    srnd ^= srnd << 17;
+    return (uint32_t)(srnd % m);
+}
+static struct sent send_run(struct bin *b, uint32_t ci, uint32_t extra, int32_t ppm, uint32_t n0, uint32_t n)
+{
+    struct sent r = {0, 0, 0};
+    uint32_t k, last_at = 0;
+    int32_t lo = 0x7FFFFFFF, hi = -0x7FFFFFFF;
+    for (k = n0; k < n0 + n; k++) {
+        uint32_t tc = (uint32_t)(10000.0 + k * (60000.0 / 120.0 / 24.0));   /* ms on our clock */
+        uint32_t tcen = tc + 5000u + (uint32_t)((int64_t)tc * ppm / 1000000);
+        uint32_t at = tc + (extra ? sr(extra) : 0u), t;
+        uint16_t ts = (uint16_t)(tcen & 0x1FFFu);
+        at = (at / ci + 1u) * ci + (sr(8) ? 0u : ci);
+        if (at < last_at)
+            at = last_at;
+        last_at = at;
+        t = ble_in_time(b, ts, ts, at * BIN_MS);
+        r.ahead += (int32_t)(t - at * BIN_MS) > 0;
+        if (k >= n0 + 48u) {                    /* (the offset settled: a beat of the least delayed) */
+            int32_t d = (int32_t)(t - tc * BIN_MS);
+            lo = d < lo ? d : lo;
+            hi = d > hi ? d : hi;
+            r.n++;
         }
-        if ((int32_t)(due - prev_due) < 0)
-            due = prev_due;
-        prev_due = due;
-        prev_t = t;
     }
+    r.spread = (uint32_t)(hi - lo) / BIN_MS;
     return r;
 }
 
-static void test_bursts(void)
+static void test_send_times(void)
 {
-    /* the rig's (#1767): a 116.6 ms gap then three clocks at once, a 43 ms gap then two. Within the window a late burst
-     * keeps its stamps' spacing. A 117 ms gap needs up to 116 ms of hold at 120 BPM: the clock past the window restarts
-     * the base, and it and the clocks that come while the burst still plays go 1 ms apart behind it (5 here, and the one
-     * after them a few ms short), never together; D-1391 keeps the window at 100 ms */
-    struct burst a = burst_run(117u, 0), b = burst_run(43u, 0), c = burst_run(0, 117u), d = burst_run(0, 43u),
-                 e = burst_run(250u, 0);
-    check("a late burst after a 117 ms radio gap: none together, at most 6 clocks off their stamps' spacing",
-          a.off <= 6u && !a.same && a.hold <= BSP_MAX_MS);
-    check("... after a 43 ms gap: all at their stamps' spacing (2 ms), none together", !b.off && !b.same);
-    check("clocks stamped together (the sender stalled 117 ms, 43 ms) never share a millisecond", !c.same && !d.same);
-    check("a gap longer than the window (250 ms): none together, held at most BSP_MAX_MS",
-          !e.same && e.hold <= BSP_MAX_MS);
-    printf("     (off their spacing, held: 117 ms gap %u, %u ms; 43 ms %u, %u; 250 ms %u, %u)\n", a.off, a.hold, b.off,
-           b.hold, e.off, e.hold);
-}
-
-/* ---- the spacing (midi_ble_space.h) */
-static void test_spacing(void)
-{
-    struct bsp s;
-    uint32_t k, n = 0, ok = 1, worst = 0, maxd = 0, prev_out = 0, prev_ts = 0;
-    double period = 60000.0 / 120.0 / 24.0;   /* 120 BPM: 20.83 ms */
-    uint32_t off = 5000u;                     /* the central's clock = ours + 5000 ms */
-    memset(&s, 0, sizeof s);
-    /* only clock and transport are held (D-1391): a packet of notes, a controller, Song Position and clock, decoded */
-    {
-        static const uint8_t p[] = {0x80, 0x81, 0x90, 60, 100, 0x82, 0xF8, 0x83, 0xB0, 7, 99, 0x84, 0xF2, 0, 1,
-                                    0x85, 0xFA, 0x86, 0xFB, 0x87, 0xFC, 0x88, 0x80, 60, 0};
-        struct ble_midi_dec d;
-        int held = 0, passed = 0, i;
-        ble_midi_dec_reset(&d);
-        rx_n = 0;
-        ble_midi_dec(&d, p, sizeof p, sink, 0);
-        for (i = 0; i < rx_n; i++)
-            bsp_held(rx_pkt[i]) ? held++ : passed++;
-        check("held: clock, Start, Continue, Stop; at once: notes, controllers, Song Position",
-              rx_n == 8 && held == 4 && passed == 4 && bsp_held(0xF80Fu) && !bsp_held(0x643C9009u) &&
-                  !bsp_held(0x000100F2u | 3u) && !bsp_held(0xFE0Fu));
+    struct bin b;
+    struct sent a, c, d;
+    uint32_t i, t0, t1, r0;
+    memset(&b, 0, sizeof b);
+    a = send_run(&b, 30u, 0, 0, 0, 2000u);
+    check("clock out of 30 ms connection events: its times keep the stamps' spacing (within 2 ms), none after its arrival",
+          a.spread <= 2u && !a.ahead && a.n > 1900u);
+    check("DIAG 215: the latest within an interval and a resend, the offset taken once", b.late_max <= 61u && b.restarts == 1u);
+    memset(&b, 0, sizeof b);
+    c = send_run(&b, 11u, 40u, 0, 0, 2000u);
+    check("... out of 11 ms events bunched 0..40 ms by the central (the #594 spike): within 2 ms", c.spread <= 2u && !c.ahead);
+    memset(&b, 0, sizeof b);
+    d = send_run(&b, 8u, 40u, -200, 0, 4000u);
+    check("... the central's clock 200 ppm slow: the offset follows its drift (within 4 ms)", d.spread <= 4u && !d.ahead);
+    printf("     (spread %u, %u, %u ms; the latest %u ms)\n", a.spread, c.spread, d.spread, b.late_max);
+    /* a late packet keeps the offset: its time stays where its stamp puts it */
+    memset(&b, 0, sizeof b);
+    send_run(&b, 8u, 0, 0, 0, 200u);
+    t0 = ble_in_time(&b, (uint16_t)((14200u + 5000u) & 0x1FFFu), (uint16_t)((14200u + 5000u) & 0x1FFFu), 14260u * BIN_MS);
+    t1 = ble_in_time(&b, (uint16_t)((14210u + 5000u) & 0x1FFFu), (uint16_t)((14210u + 5000u) & 0x1FFFu), 14261u * BIN_MS);
+    check("a packet 60 ms late keeps the offset: its time 50 ms and more before its arrival, the next's 10 ms after it",
+          (int32_t)(14260u * BIN_MS - t0) >= (int32_t)(50u * BIN_MS) && t1 - t0 >= 10u * BIN_MS && t1 - t0 < 10u * BIN_MS + BIN_MS / 10u);
+    /* BIN_LATE_N in a row more than BIN_LATE_MS late (the radio held them all 150 ms): the offset from the last one */
+    r0 = b.restarts;
+    for (i = 0; i < BIN_LATE_N; i++) {
+        uint16_t ts = (uint16_t)((14220u + 5000u + 21u * i) & 0x1FFFu);
+        t0 = ble_in_time(&b, ts, ts, (14370u + 21u * i) * BIN_MS);
     }
-    /* the central stamps each clock when it plays it; the packet goes at the next connection event (every 30 ms),
-     * arriving 1 ms later */
-    for (k = 0; k < 2000u; k++) {
-        uint32_t tc = (uint32_t)(10000.0 + k * period), arrive = (tc / 30u + 1u) * 30u + 1u, delay, out;
-        uint16_t ts = (uint16_t)((tc + off) & 0x1FFFu);
-        delay = bsp_delay(&s, ts, arrive);
-        out = arrive + delay;
-        maxd = delay > maxd ? delay : maxd;
-        if (k > 50u) {                        /* (the base settled) */
-            int32_t gap = (int32_t)(out - prev_out) - (int32_t)((ts - prev_ts) & 0x1FFFu);
-            uint32_t g = (uint32_t)(gap < 0 ? -gap : gap);
-            worst = g > worst ? g : worst;
-            ok &= g <= 2u;
-            n++;
-        }
-        prev_out = out;
-        prev_ts = ts;
-    }
-    check("spacing: clock out of 30 ms connection events keeps its stamps' spacing (2 ms at most)", ok && n > 1000u);
-    check("... held at most one interval", maxd <= 31u);
-    printf("     (%u gaps, worst %u ms off, longest hold %u ms)\n", n, worst, maxd);
-    {
-        uint32_t i, sum = 0, below = 0;
-        for (i = 0; i < 16u; i++)
-            sum += s.hist[i], below += i * 8u <= maxd ? s.hist[i] : 0u;
-        check("DIAG 216 counts every hold in its 8 ms bucket", sum == 2000u && below == sum);
-    }
-
-    /* a late packet (missed events: 60 ms more) raises the base; the decay brings it back within a minute */
-    {
-        uint32_t base0 = s.base, t = 60000u, held_after;
-        uint16_t ts = (uint16_t)((t - 1u + off) & 0x1FFFu);
-        bsp_delay(&s, ts, t + 60u);
-        check("a late packet raises the base by its lateness", ((s.base - base0) & 0x1FFFu) >= 25u && s.resyncs == 0);
-        for (k = 0; k < 60u; k++)
-            bsp_delay(&s, (uint16_t)((t + 1000u * k + off) & 0x1FFFu), t + 1000u * k + 1u);
-        held_after = bsp_delay(&s, (uint16_t)((t + 60001u + off) & 0x1FFFu), t + 60002u);
-        check("... and it decays (a millisecond a second)", held_after <= 1u);
-    }
-    /* the central's clock jumps ahead: the base starts again, nothing is held long */
-    {
-        uint32_t r0 = s.resyncs, dl = bsp_delay(&s, (uint16_t)((200000u + off + 2000u) & 0x1FFFu), 200000u);
-        check("the central's clock jumps: restarted, held 0", dl == 0 && s.resyncs == r0 + 1u);
-        dl = bsp_delay(&s, (uint16_t)((200000u + off + 2000u + 10u) & 0x1FFFu), 200000u);
-        check("... the next message 10 ms later held 10 ms", dl == 10u);
-    }
-    /* after a long quiet, the first message starts the base again */
-    {
-        uint32_t dl = bsp_delay(&s, (uint16_t)((900000u + off + 50u) & 0x1FFFu), 900000u);
-        check("after 700 s of quiet: held 0, the base new", dl == 0 && s.on);
-    }
-    check("never held more than BSP_MAX_MS", s.max_delay <= BSP_MAX_MS);
-    test_bursts();
+    check("a beat of messages more than 100 ms late: the offset taken from the last (its time its arrival)",
+          b.restarts == r0 + 1u && t0 == (14370u + 21u * (BIN_LATE_N - 1u)) * BIN_MS);
+    /* the central's clock jumps ahead: a time after now is taken from the arrival */
+    r0 = b.restarts;
+    t0 = ble_in_time(&b, (uint16_t)((30000u + 5000u + 2000u) & 0x1FFFu), (uint16_t)((30000u + 5000u + 2000u) & 0x1FFFu),
+                     30000u * BIN_MS);
+    check("the central's clock jumps ahead: its arrival, the offset afresh", t0 == 30000u * BIN_MS && b.restarts == r0 + 1u);
+    /* after 4 s of quiet, the first message starts again; a new link too */
+    r0 = b.restarts;
+    t0 = ble_in_time(&b, 77u, 77u, 40000u * BIN_MS);
+    check("after 4 s of quiet: from this message", t0 == 40000u * BIN_MS && b.restarts == r0 + 1u);
+    bin_reset(&b);
+    t0 = ble_in_time(&b, 78u, 79u, 40001u * BIN_MS);
+    check("a new link: from its first message (less how much older than the packet's newest)", t0 == 40000u * BIN_MS);
 }
 
 int main(void)
 {
     test_link();
     test_timestamps();
-    test_spacing();
+    test_send_times();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

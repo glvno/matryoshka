@@ -5,8 +5,9 @@
 #define MQ 64u
 static uint32_t midi_in_q[MQ];
 static uint16_t midi_in_at[MQ];                       /* when it came: TIMER4 / 1024 (42.7 us, wraps every 2.8 s), CLOCK IN
-                                                       * DELAY's start (clock_in.h CIN_T) */
-static uint8_t midi_in_source[MQ];                    /* 1 USB, 2 TRS */
+                                                       * DELAY's start and the clock follower's time (clock_in.h CIN_T); a
+                                                       * Bluetooth message's send time (midi_ble.c ble_in_time) */
+static uint8_t midi_in_source[MQ];                    /* 1 USB, 2 TRS, 3 Bluetooth */
 static volatile uint32_t mi_w, mi_r;
 static volatile uint8_t midi_in_overflow;               /* audio ISR discards a broken stream and releases notes */
 /* An update session or update mode (main.c, midi_in_quiet): nobody drains the ring there, so USB and TRS MIDI events
@@ -68,7 +69,7 @@ static int pat_coalesce(uint32_t pkt)
 }
 #endif
 
-static int midi_enqueue(uint32_t pkt, uint32_t source)
+static __attribute__((noinline)) int midi_enqueue_at(uint32_t pkt, uint32_t source, uint32_t t)   /* (t: its time, TIMER4) */
 {
     uint32_t at = mi_w % MQ;
     if (midi_in_mute)
@@ -86,12 +87,14 @@ static int midi_enqueue(uint32_t pkt, uint32_t source)
         return 0;
     }
     midi_in_q[at] = pkt;
-    midi_in_at[at] = (uint16_t)(fm1_ticks() >> 10);
+    midi_in_at[at] = (uint16_t)(t >> 10);
     midi_in_source[at] = (uint8_t)source;
     RING_PUBLISH();
     mi_w++;
     return 1;
 }
+
+static __attribute__((noinline)) int midi_enqueue(uint32_t pkt, uint32_t source) { return midi_enqueue_at(pkt, source, fm1_ticks()); }
 
 /* main loop (the ring's consumer): drop MIDI in from now on, and what is queued; midi_in_resume() takes it again */
 static __attribute__((unused)) void midi_in_quiet(void)
