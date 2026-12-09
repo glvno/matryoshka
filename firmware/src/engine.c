@@ -14147,16 +14147,18 @@ ENG_RARE ENG_SMALL int32_t quant_move(inst_t *it, int32_t s, int32_t f, int32_t 
 /* The Quantizer (modules.ts quant): the input snapped to the nearest note of the scale on the root. A note holds while the
  * input stays inside its window, so a held or slowly moving pitch costs a compare a sample; quant_find runs only when the
  * input leaves it, or the scale or root changed. The ROOT input (format 78) moves the root (quant_root); GLIDE moves the
- * grid between two roots (quant_move). The input is kept within 64 octaves, so the note index stays in 32 bits */
+ * grid between two roots (quant_move). GLIDE keeps the input within 64 octaves, so the note index stays in 32 bits; STEP
+ * within 2048, as before format 78 */
 static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[QUANT_I_IN];
     esig_t *out = it->out[0];
     int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES + (int32_t)ENG_SC_MAX - 1), root = round_q16(EF(it, QUANT_P_ROOT));
-    int32_t rb = root, f = 0, fresh = 0, prev = it->s.qn.q, m = 0, lo, hi, q;
+    int32_t rb = root, f = 0, fresh = 0, prev = it->s.qn.q, m = 0, lim, lo, hi, q;
     uint32_t i;
     if (ENG_RARELY(nd->conn & (1u << QUANT_I_ROOT)))
         root = quant_root(it, n, root, &rb, &f);
+    lim = f ? 1 << 22 : 1 << 27;
     if (si != it->s.qn.si || root != it->s.qn.root || rb != it->s.qn.rb || tun_blk) {   /* (or the tuning moved, #1795) */
         it->s.qn.si = (int8_t)si;
         it->s.qn.root = (int8_t)root;
@@ -14165,13 +14167,13 @@ static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
         it->s.qn.lo = it->s.qn.hi = 0;           /* (an empty window: the next sample looks again) */
         fresh = 1;
     }
-    if (ENG_RARELY(f != it->s.qn.f || (fresh && f)) && quant_move(it, clampi(in[0], -(1 << 22), 1 << 22) * 12, f, fresh))
+    if (ENG_RARELY(f != it->s.qn.f || (fresh && f)) && quant_move(it, clampi(in[0], -lim, lim) * 12, f, fresh))
         m = (int32_t)n;
     lo = it->s.qn.lo;
     hi = it->s.qn.hi;
     q = it->s.qn.q;
     for (i = 0; i < n; i++) {
-        int32_t s = clampi(in[i], -(1 << 22), 1 << 22) * 12;
+        int32_t s = clampi(in[i], -lim, lim) * 12;
         if (ENG_RARELY(s <= lo || s > hi)) {
             if (m > (int32_t)i)
                 m = (int32_t)i;                   /* (the ramp stops at a note the input moves to) */
