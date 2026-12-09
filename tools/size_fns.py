@@ -73,7 +73,9 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "m_random", "m_esp", "m_ratio", "m_phaser", "m_logic", "m_vowel", "m_dyn", "m_mixer", "m_part", "m_arp", "m_fm1",
         "m_const", "m_pd", "m_drummap", "m_delay", "m_matrix", "m_pan", "m_glide", "m_modal", "m_steps", "m_xfade",
         "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math")
-
+# main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
+# (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
+LOAD_SPEED = ("wt_build",)
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
@@ -139,6 +141,8 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
+        if name in LOAD_SPEED:
+            return m.group(1) + " noinline" + m.group(3)
         if name in speed and not ramcode and name not in COLD:
             if name in closure:
                 sized.append(name)

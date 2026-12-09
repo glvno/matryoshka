@@ -6002,8 +6002,8 @@ for (const [name, patch] of Object.entries(tests)) {
   writeFileSync(new URL(`${f}.m1p`, OUT), bins[name] ?? encodePatch(patch, true, counted.has(name) ? COUNTED : slim.has(name) ? SLIM : 0));
   // the parameter values, signal buffers, module copies, modules and the order and Output tables' bytes the editor's budget
   // counts (patchbin.ts poolUse, linesOf), which eng_load must take exactly (host_test checks): the FM-1's memory is
-  // counted from them (#649)
-  if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
+  // counted from them (#649); and whether the FM-1 builds the Wavetable's tables or plays the sine (D-190, D-1475)
+  if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes} ${b.lines.wtTablesBytes ? 1 : 0} ${b.lines.wtSine ? 1 : 0}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
   writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }

@@ -73,6 +73,8 @@ const report = fixtures.map(([name, p], i) => {
   const { patch, groups } = deviceView(p, true);
   const count = signalBuffers(patch, groups), separate = signalBuffers(patch, groups, true);
   const pool = poolUse(patch, groups), memory = lineBudget(p), budget = deviceBudget(p), shared = deviceBudget(p, 1);
+  /** the arena a budget's patch takes before its lines (the Wavetable's tables, D-190, go after them) */
+  const beforeLines = (lb: typeof memory): number => lb.used - lb.lines - lb.wtTablesBytes;
   if (count.values !== pool.buffers || separate.physical !== pool.buffers) throw new Error(`${name}: logical count differs`);
   if (shared.lines.pool.physicalBuffers !== count.physical || shared.lines.used !== memory.used - (count.values - count.physical) * BUF_BYTES || shared.cpu.use !== budget.cpu.use)
     throw new Error(`${name}: runtime editor budget differs from allocation proof`);
@@ -83,13 +85,13 @@ const report = fixtures.map(([name, p], i) => {
     recoverableBytes: (count.values - count.physical) * BUF_BYTES,
     lineArenaBytes: (() => {
       const sizes = memory.modules.flatMap((m) => Array(m.copies).fill(m.bytes / m.copies));
-      const placement = linePlace(sizes, ARENA - (memory.used - memory.lines));
+      const placement = linePlace(sizes, ARENA - beforeLines(memory));
       return placement ? sizes.reduce((n, bytes, i) => n + (placement[i] ? bytes : 0), 0) : null;
     })(),
-    arenaBeforeLines: ARENA - (memory.used - memory.lines),
-    sharedArenaBeforeLines: ARENA - (shared.lines.used - shared.lines.lines),
+    arenaBeforeLines: ARENA - beforeLines(memory),
+    sharedArenaBeforeLines: ARENA - beforeLines(shared.lines),
     sharedLinesFit: linePlace(memory.modules.flatMap((m) => Array(m.copies).fill(m.bytes / m.copies)),
-      ARENA - (memory.used - memory.lines) + (count.values - count.physical) * BUF_BYTES) !== null,
+      ARENA - beforeLines(memory) + (count.values - count.physical) * BUF_BYTES) !== null,
     memoryBytes: memory.used, cpuEstimate: budget.cpu.use, over: budget.over.map((x) => x.key) };
 });
 writeFileSync(new URL('expected.json', out), JSON.stringify(report, null, 2) + '\n');

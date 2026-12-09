@@ -32,11 +32,12 @@ int main(int argc, char **argv)
     }
     if (line_place(sizes, count, regions, offsets)) return 3;
     for (uint32_t i = 0; i < count; i++) if (regions[i]) lines += sizes[i];
+    uint32_t tables = eng_wt ? WT_BYTES : 0u;   /* (the Wavetable's tables after the lines, D-190; the compiled state after them) */
     uint32_t scratch = aot_m ? (uint32_t)sizeof(aot_mem_t) : 0;
     uint32_t offset = aot_m ? (uint32_t)((uint8_t *)aot_m - ((uint8_t *)eng_arena + ar_lo)) : 0;
-    uint32_t alignment = (8u - ((ar_lo + lines) & 7u)) & 7u;
-    printf(",\"compiledInstances\":%u,\"lineArenaBytes\":%u,\"compiledScratchBytes\":%u,\"compiledScratchOffset\":%u,\"compiledAlignmentBytes\":%u",
-           aot_nx, lines, scratch, offset, alignment);
+    uint32_t alignment = (8u - ((ar_lo + lines + tables) & 7u)) & 7u;
+    printf(",\"compiledInstances\":%u,\"lineArenaBytes\":%u,\"wtTablesBytes\":%u,\"compiledScratchBytes\":%u,\"compiledScratchOffset\":%u,\"compiledAlignmentBytes\":%u",
+           aot_nx, lines, tables, scratch, offset, alignment);
 #endif
     /* Chord, stealing, release, idle/wake, partial blocks, and another chord. */
     for (uint32_t b = 0; b < 400; b++) {

@@ -3053,7 +3053,8 @@ const string: ModuleImpl<StringState> = {
 /**
  * The wavetables (tools/gen_wavetables.py): banks of eight frames, each frame its first 32 harmonics, at three mip
  * levels (32, 16, 8 harmonics, one cycle in 256, 128, 64 samples) so the high notes do not alias. Built once from the
- * levels and coefficients in wavetables.json; the firmware has the same tables as int16 in wt_tables.h.
+ * levels and coefficients in wavetables.json; the firmware builds the same int16 tables when a patch with a Wavetable
+ * loads (engine.c wt_build, from firmware/src/wt_recipe.h).
  */
 const WT_MIPS = WT.mips as [number, number][];
 const WT_BANKS: string[] = WT.banks;

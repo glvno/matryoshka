@@ -50,7 +50,7 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
                                        * the patch's own wavetables follow the morph B set (#1473, patchbin.ts tablesRecord,
                                        * eng_wtab_end): u8 T (1..ENG_WT_TABLES), per table u8 head (bits 0..4 its frame count
                                        * n, 0..ENG_WT_LEN, 0 a table not set; bit 7 ENG_WT_SHIFTED: shifts follow), n u8 frames
-                                       * (< WT_FRAMES, wt_tables.h), with bit 7 n i8 pitch shifts (semitones, -48..48) */
+                                       * (< WT_FRAMES, wt_recipe.h), with bit 7 n i8 pitch shifts (semitones, -48..48) */
 #define ENG_WT_TABLES 4u              /* the custom tables: the Wavetable's banks after the built-in ones (wt-custom.ts) */
 #define ENG_WT_LEN 16u                /* the frames a custom table lists */
 #define ENG_WT_SHIFTED 0x80u
@@ -910,6 +910,9 @@ uint32_t eng_note_out(uint32_t *off, uint32_t *pkt, uint32_t max);
 /* stored sample num (1..8) for the Sampler (D-1612): its pieces' record data and lengths, in index order (samplestore.c
  * D-1609; on the FM-1 read in place through the flash's read window); count 0 clears it. 0 = set, -1 = no whole sample */
 int eng_sample_set(uint32_t num, const uint8_t *const *pieces, const uint32_t *lens, uint32_t count);
+/* the patch loaded has a Wavetable and left too little of the arena for its tables (D-190): every frame plays the sine
+ * (D-1475) */
+int eng_wt_short(void);
 /* the messages the last eng_render made for eng_note_out, 0 in almost every render: the audio ISR reads it, so it calls
  * eng_note_out only when there is something to send */
 extern uint8_t eng_nout_ev;

@@ -549,6 +549,8 @@ static void header_draw_now(void)
 static char msg_text[40];                       /* the message on show (panel_draw puts it back after a full redraw) */
 static const char *msg_then;                    /* a message that follows the one on show when it ends (main.c's boot: #915) */
 static uint32_t msg_then_ms;
+static uint8_t msg_wt_sine;                     /* the patch just loaded plays the sine for its Wavetable's frames (D-1475):
+                                                 * main.c m1_engine_load sets it, panel_draw_now says so once the screen is drawn */
 static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar instead of the name */
 {
     uint32_t i;

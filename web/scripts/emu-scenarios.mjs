@@ -92,9 +92,9 @@ for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw ne
 const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette', 'olderDrawer', 'oneCore'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
- *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar; oneCore:
- *  DIAG 113..115 and the INFO tab's PROCESSOR row) */
-const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'fm1Save', 'oneCore'];
+ *  check's do (their own reason: the palette's switch tick, DIAG 202, and paletteWavetable's late halves, DIAG 119; fm1Save:
+ *  the footer's names and SAVE's bar; oneCore: DIAG 113..115 and the INFO tab's PROCESSOR row) */
+const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'paletteWavetable', 'fm1Save', 'oneCore'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
  *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
@@ -978,7 +978,17 @@ async function main() {
       for (let i = Math.max(1, at(a)); i < at(b); i++) j = Math.max(j, Math.abs(l[i] - l[i - 1]), Math.abs(r[i] - r[i - 1]));
       return Math.round(j * 32768);
     };
-    return { peak, low: (a, b) => lowest(a, b).v, lowAt: (a, b) => lowest(a, b).ms, jump };
+    // silence(a, b): the longest run of silent samples from a to b ms, both sides under 2 of 32768, in ms: a switch's
+    // gap between the old sound's fade-out and the new one's fade-in
+    const silence = (a, b) => {
+      let run = 0, most = 0;
+      for (let i = at(a); i < at(b); i++) {
+        run = Math.abs(l[i]) * 32768 < 2 && Math.abs(r[i]) * 32768 < 2 ? run + 1 : 0;
+        most = Math.max(most, run);
+      }
+      return (most * 1000) / rate;
+    };
+    return { peak, low: (a, b) => lowest(a, b).v, lowAt: (a, b) => lowest(a, b).ms, jump, silence };
   }
   /** a patch opened in the editor and on the FM-1 (synced), the FM-1 on its device page */
   async function openSynced(name, opener = open) {
@@ -1400,6 +1410,76 @@ async function main() {
       await check('custom wavetable: the two frames it points at, mixed half and half, peak at 0.284 of one',
         Math.abs(pair / same - 0.284) < 0.04, `peak ${same} -> ${pair} (${(pair / same).toFixed(3)})`);
       await openSynced('Init');   // (its drone takes no keys: the next scenario on this shard gets a playable patch)
+    },
+    async paletteWavetable() {   // D-190: a palette switch at the bar line to a patch with a Wavetable builds its tables in
+                                 // the load, the gap between the old sound's fade-out and the new one's fade-in: the switch
+                                 // still loads on the bar line, no audio half is late (DIAG 119), and the gap stays short.
+                                 // Two drones in palettes 6 and 7, a saw and a Wavetable on custom 1 = [analog 4, organ 7];
+                                 // the transport runs; saw -> Wavetable -> saw -> Wavetable, each gap logged
+      const homeKey = async (k, ms) => {
+        await emu.key(B.home, true);
+        await emu.elapse(100);
+        await emu.key(BLACK[k], true);
+        await emu.elapse(ms);
+        await emu.key(BLACK[k], false);
+        await emu.elapse(60);
+        await emu.key(B.home, false);
+        await emu.elapse(200);
+      };
+      const made = await page.evaluate(async () => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const drone = (name, wavetable) => {
+          const p = newPatch(DEFS, name), out = p.modules.find((m) => m.type === 'output');
+          const m = addModule(p, wavetable ? DEFS.wavetable : DEFS.osc, 300, 0);
+          if (wavetable) {
+            Object.assign(m.params, { bank: 5, pos: 0.5 });
+            p.wavetables = [{ frames: [3, 14] }];
+          } else Object.assign(m.params, { wave: 2, level: 0.5 });
+          connect(p, DEFS, { module: m.id, port: 'out' }, { module: out.id, port: 'l' });
+          connect(p, DEFS, { module: m.id, port: 'out' }, { module: out.id, port: 'r' });
+          const json = JSON.stringify(p);
+          return { json, bytes: window.__m1test.binFor(json) };
+        };
+        return { saw: drone('T PAL SAW', false), wt: drone('T PAL WT', true) };
+      });
+      const free = (await page.evaluate(() => window.__m1test.slots())).filter((s) => !s.used).map((s) => s.slot).slice(-2);
+      await check('palette wavetable: the FM-1 has two free slots', free.length === 2);
+      if (free.length < 2) return;
+      const P = [5, 6], kept = await page.evaluate((ps) => Promise.all(ps.map((k) => window.__m1test.paletteEntry(k))), P);
+      const late = async () => (await emu.diagWords(119))[2];
+      try {
+        await page.evaluate(async ([slots, m, ps]) => {
+          await window.__m1test.storeBin(slots[0], 'T PAL SAW', m.saw.bytes);
+          await window.__m1test.storeBin(slots[1], 'T PAL WT', m.wt.bytes);
+          await window.__m1test.putPaletteEntry(ps[0], window.__m1test.entryFor(slots[0], 'T PAL SAW', m.saw.json));
+          await window.__m1test.putPaletteEntry(ps[1], window.__m1test.entryFor(slots[1], 'T PAL WT', m.wt.json));
+        }, [free, made, P]);
+        await homeKey(P[0], 150);
+        await check('palette wavetable: palette 6 plays the saw', await emu.waitFor(async () => (await T()).slot === free[0], 6000), JSON.stringify(await T()));
+        await emu.elapse(1000);
+        await emu.tap(B.play);
+        await emu.elapse(700);
+        let n = 0;
+        for (const [k, to] of [[P[1], 'the Wavetable'], [P[0], 'the saw'], [P[1], 'the Wavetable']]) {
+          const l0 = await late(), d0 = await emu.diagWords(202);
+          const h = await heardAround(`palette-wavetable-${++n}`, 100, 3000, () => homeKey(k, 150));
+          const d = await emu.diagWords(202), l1 = await late();
+          const gap = h.silence(-100, 3000), loud = h.peak(2500, 3000);
+          const how = `run tick ${d[0] | 0}, bar ${d[1]} ticks, gap ${gap.toFixed(1)} ms, ${l1 - l0} late halves, peak after ${loud}`;
+          console.log(`  palette wavetable: to ${to}: ${how}`);
+          // (the Wavetable's pair peaks at 0.284 of a frame, about 430 here; the saw about 940)
+          await check(`palette wavetable: to ${to}: loaded on a bar line, no late half, a gap under 30 ms, then it plays (DIAG 202, 119)`,
+            d[2] === d0[2] + 1 && (d[0] | 0) > 0 && d[0] % d[1] === 0 && l1 === l0 && gap > 0 && gap < 30 && loud > 300, how);
+        }
+      } finally {
+        await emu.tap(B.play).catch(() => {});
+        await page.evaluate(async ([ps, es, slots]) => {
+          for (let i = 0; i < ps.length; i++) await window.__m1test.putPaletteEntry(ps[i], es[i]);
+          for (const s of slots) await window.__m1test.eraseSlot(s);
+        }, [P, kept, free]).catch(() => {});
+      }
+      await openSynced('Init');
     },
     async bigScreen() {   // #1716 (D-1379): FM-1 Big Screen's hello (F0 7D 'F' 'S' 00/01 F7, about once a second) asks for
                           // the screen: nothing before it, the whole screen after 01, rows as the screen changes while it

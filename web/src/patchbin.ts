@@ -169,7 +169,7 @@ import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { noteSource, sourceNote, type LearnSource } from './midi-learn';
 import { voiceBytes } from './dx7-voice';
 import { SPEAK_LINE, speakBytes } from './speak';
-import { WT_BUILTIN, wavetableBytes } from './wt-custom';
+import { WT_BUILTIN, WT_TABLE_BYTES, wavetableBytes } from './wt-custom';
 import { scaleArenaBytes, scaleBytes, SCALES_1_36 } from './scales';
 
 export const TYPE_ORDER: string[] = Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t));
@@ -1717,7 +1717,15 @@ export interface LineBudget { modules: LineUse[]; pool: PoolUse; used: number; m
   /** the patch's custom scales (#1710, engine.c sc_load): a word per offset, count, period and note; 0 without */
   scalesBytes: number;
   /** the scaled cables' tables (PoolUse.scaled) */
-  scaledBytes: number }
+  scaledBytes: number;
+  /** the built-in wavetables the FM-1 builds after the lines when the patch has a Wavetable (engine.c wt_build, D-190):
+   *  WT_TABLE_BYTES when they fit what the lines leave of the arena, else 0 */
+  wtTablesBytes: number;
+  /** the patch has a Wavetable and leaves too little of the arena for its tables: the FM-1 plays the sine for every
+   *  frame (D-1475) */
+  wtSine: boolean;
+  /** what the arena leaves after everything else and the lines, bytes (0 when the lines do not fit) */
+  arenaLeft: number }
 /** the copies of each module of a device form: the parts of its poly group, two in stereo mode (#1141), else one */
 function copiesOf(p: Patch, groups: DeviceGroup[]): (id: number) => number {
   const copies = new Map<number, number>();
@@ -1785,8 +1793,13 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
   const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + wavesBytes + scalesBytes + scaledBytes;
-  const fits = taken <= ARENA && sizes.length <= MAX_LINES && linePlace(sizes, ARENA - taken) !== null;
-  return { modules, pool, used: taken + lines, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes };
+  const placed = taken <= ARENA && sizes.length <= MAX_LINES ? linePlace(sizes, ARENA - taken) : null;
+  const fits = placed !== null;
+  const arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : 0;
+  const wavetable = fits && p.modules.some((m) => m.type === 'wavetable');
+  const wtTablesBytes = wavetable && arenaLeft >= WT_TABLE_BYTES ? WT_TABLE_BYTES : 0;
+  return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
+    wtTablesBytes, wtSine: wavetable && !wtTablesBytes, arenaLeft };
 }
 /** the most lines a patch can have (engine.c ENG_MAX_LINES) */
 export const MAX_LINES = 128;

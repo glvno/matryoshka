@@ -74,7 +74,7 @@ def main():
                     assert result['lineArenaBytes'] == fixture['lineArenaBytes'], (fixture['name'], name, 'lines')
                     assert result['compiledScratchOffset'] + result['compiledScratchBytes'] <= free, (fixture['name'], name, 'compiled scratch')
                     if result['compiledScratchBytes']:
-                        assert result['compiledScratchOffset'] == result['lineArenaBytes'] + result['compiledAlignmentBytes'], (fixture['name'], name, 'compiled placement')
+                        assert result['compiledScratchOffset'] == result['lineArenaBytes'] + result['wtTablesBytes'] + result['compiledAlignmentBytes'], (fixture['name'], name, 'compiled placement')
                 assert result['allocationRule'] == (1 if variant.startswith('recovered') else 0), (fixture['name'], name, 'rule')
                 runs[name] = result
         if fixture['name'] == 'compiled-fallback':

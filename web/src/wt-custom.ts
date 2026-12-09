@@ -16,6 +16,9 @@ export interface WaveTable {
 /** the built-in banks (wavetables.json) and their frames */
 export const WT_BUILTIN: number = WT.banks.length;
 export const WT_FRAMES = WT_BUILTIN * 8;
+/** the bytes of the built-in banks' tables at their three levels (a cycle and a guard sample each, int16): what the FM-1
+ *  builds in a patch's memory when a patch with a Wavetable loads (engine.c wt_build, D-190; patchbin.ts linesOf) */
+export const WT_TABLE_BYTES: number = WT_FRAMES * WT.mips.reduce((n, [, samples]) => n + samples + 1, 0) * 2;
 /** the custom tables a patch can have: the bank choices custom 1 .. custom 4 */
 export const WT_CUSTOM_MAX = 4;
 /** the frames a custom table can list */

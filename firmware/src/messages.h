@@ -30,6 +30,7 @@
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
 #define MSG_DRAWER_KEPT "FX DRAWER NOT REBUILT"         /* a drawer preset whose drawer the patch cannot take (drawer.c) */
+#define MSG_WT_SINE "WAVETABLE PLAYS SINE: MEMORY FULL"   /* a patch whose Wavetable has no room for its tables (D-1475) */
 
 /* the panel (panel.c) */
 #define MSG_BANK_EMPTY "BANK EMPTY"
