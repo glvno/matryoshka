@@ -581,6 +581,9 @@ async function calibration(): Promise<CpuTable['calibration']> {
 // ------------------------------------------------------------------ the table
 
 HOOK = await hookCost();
+/** the table as JSON, one space per level, with each list of numbers on one line (a grid can hold thousands) */
+const tableJson = (t: unknown) =>
+  JSON.stringify(t, null, 1).replace(/\[\n\s*(-?[\d.e+]+(?:,\n\s*-?[\d.e+]+)*)\n\s*\]/g, (_, nums: string) => `[${nums.replace(/,\n\s*/g, ',')}]`) + '\n';
 // CPU_ONLY=type[,type]: measure only these types and put their rows into the committed table, everything else as it is
 // (a new module type between full runs; the full run with the pinned clang, tools/cpu/clang-version, replaces them)
 if (process.env.CPU_ONLY) {
@@ -591,7 +594,7 @@ if (process.env.CPU_ONLY) {
     old.types[t] = await typeCost(t);
     console.log(`${t}: run ${old.types[t].run}  cv ${old.types[t].cv}${old.types[t].dims ? `  dims ${JSON.stringify(old.types[t].dims)}` : ''}`);
   }
-  writeFileSync(file, JSON.stringify(old, null, 1) + '\n');
+  writeFileSync(file, tableJson(old));
   await POOL.close();
   process.exit(0);
 }
@@ -650,5 +653,5 @@ checks.forEach(([name, p], i) => {
   console.log(`${name.padEnd(28)} ${String(cycles).padStart(8)}  model ${String(Math.round(est)).padStart(8)}  ${(100 * err).toFixed(1).padStart(6)} %  load ${((100 * (cycles / cyclesPerUs + fixedUs)) / BLOCK_US).toFixed(0)} %`);
 });
 console.log(`scale ${cyclesPerUs} cycles/us + ${fixedUs} us (303 Acid ${cal.acidM102CyclesPerUs}, bench ${cal.benchMac4CyclesPerUs}, ${cal.benchSvfCyclesPerUs}); worst model error ${(100 * worst).toFixed(1)} %`);
-writeFileSync(new URL('../src/cpu-costs.json', import.meta.url), JSON.stringify(table, null, 1) + '\n');
+writeFileSync(new URL('../src/cpu-costs.json', import.meta.url), tableJson(table));
 await POOL.close();
