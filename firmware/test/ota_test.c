@@ -260,6 +260,12 @@ int main(int argc, char **argv)
     run("M-VAVE loader, flash.bin no longer than the head", with_flash_len(v15, vn, 0x4000u), vn, v15_head, -15);
     run("Matryoshka's own package", mat, mn, other_head, 0);
     run("Matryoshka's loader, a shorter flash.bin", with_flash_len(mat, mn, 0x73000u), mn, mat_head, -15);
+    /* D-189: a later release's larger app area, up to the bank at 0x97000, only with a Felucca-family loader */
+    run("Matryoshka's loader, flash.bin one sector longer (a later release's app area)", with_flash_len(mat, mn, 0x94000u),
+        mn, mat_head, 0);
+    run("Matryoshka's loader, flash.bin up to the bank (0x97000)", with_flash_len(mat, mn, 0x97000u), mn, mat_head, 0);
+    run("Matryoshka's loader, flash.bin into the bank (0x98000)", with_flash_len(mat, mn, 0x98000u), mn, mat_head, -15);
+    run("Matryoshka's loader, a longer flash.bin not whole sectors", with_flash_len(mat, mn, 0x93800u), mn, mat_head, -15);
     /* the head check: package x device head; the head is only ever rewritten with the same bytes */
     run("V15 over V15's head", v15, vn, v15_head, 0);
     run("V15 over Open's head", v15, vn, open_head, -5);
