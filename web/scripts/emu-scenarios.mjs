@@ -5176,17 +5176,18 @@ async function main() {
       const name1 = '8 LIRE';
       await check('palette: palette 1 saved the same way, another slot', !!s1 && slot1 > 0 && slot1 !== slot3, s1 ?? '');
       // HOME held alone: the sidebar of the 8 positions, each black key named by its preset or scene, else by its patch (8
-      // Lire on its Init preset: its patch's name), cut at its end to the key (D-942); an empty key has no name
+      // Lire and the 808 Kit on their Init presets: their patches' names), cut at its end to the key (D-942); an empty key
+      // has no name
       await emu.key(B.home, true);
       await emu.elapse(600);
       const view = await emu.texts();
       await emu.snap('palette-overview');
       await emu.key(B.home, false);
       await emu.elapse(400);
-      const key3 = (t) => t.length >= 3 && [name3, sound3, sound3.split(' + ')[0]].some((n) => n.startsWith(t));
       await check('palette: HOME held: the sidebar names palette 1 and 3 on their keys, no title, no EMPTY', view.includes(name1) &&
-        view.some(key3) && !view.includes('PALETTE') && !view.some((t) => t.includes('EMPTY')), view.join(' | '));
-      await check('palette: HOME let go: the sidebar closes, the device page is back', (await emu.waitOwnPage(2000)) && !(await emu.texts()).some(key3));
+        view.includes(name3) && !view.includes('PALETTE') && !view.some((t) => t.includes('EMPTY')), view.join(' | '));
+      await check('palette: HOME let go: the sidebar closes, the device page is back', (await emu.waitOwnPage(2000)) && !(await emu.texts()).includes(name3),
+        (await emu.texts()).join(' | '));
       // a tap, stopped: at once
       await homeKey(2, 150);
       await check('palette: HOME + black key 3 tapped, stopped: palette 3 plays at once', (await emu.waitText(name3, 1500)) && !(await emu.text('NEXT:')));
