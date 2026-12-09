@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "version": "1.40.0",
+  "firmware_product": "FM-1_7014000",
+  "source_commit": "1d09057cff643d7360af0cef1d05d6577f9c9acb",
+  "source_tree": "7aeb316974858f7665e9d10721b8cb03f828ec75",
+  "frozen_commit": "1d09057cff643d7360af0cef1d05d6577f9c9acb",
+  "status": "automated: CI, old formats on F, full emulator suites once on the RC, the 1.40 rig set on the RC; reused results cited",
+  "release_approval": {
+    "status": "the main agent 2026-12-09, for the owner: 1.40.0 from main with everything merged for 1.40; all automated checks pass: the main agent ships (D-1763)",
+    "scope": "Publication of v1.40.0 from the tag on release/1.40.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1763 (freeze PR #1825 = 1d09057c)",
+  "patch_format": 77,
+  "factory_content": {
+    "version": 33,
+    "set": "b5d20b",
+    "layout": 7,
+    "format": 73,
+    "help": [
+      "b7e6e3e9"
+    ],
+    "bytes": 71905,
+    "sha256": "db0eb67be25e5d9555b2546f1b80a2eab9c8109fe75aff18682e6cbd1c5891a5"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.40.0.fwsc",
+      "size": 610612,
+      "sha256": "1ccc16beab00232eae7320b07b4478df908d8f484bb0c7be0d9694d2fb076172"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.40.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.40.0-app.bin",
+      "size": 580528,
+      "sha256": "ace50f4e2c2c6c6f8fb98ae0783cdcf07a137120d71ca1444ebe469c67168c2c"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.40.0.json",
+      "size": 431,
+      "sha256": "0064de94361107f14dac437425f848e3fb0a69096469e9eb29d2811e18ce26e9"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 577076,
+      "sha256": "c30ceca032b3de15d3f40c8896d86c6738c3d059dcde0ba07311ec419bded0de"
+    }
+  },
+  "build_manifest_sha256": "9b8c198dc0812ad92b1f3810e02bf63e63e99f7dfacc517a98b91a7dda04267a",
+  "build": "release run 48288274826: image 580528 B; RAM .data+.bss 20820 B of 24960; pool 417852 B of 426112; app flash left: 1036 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 48288274826,
+    "web_rc": 48288316141,
+    "freeze_pr": 1825
+  },
+  "coverage": "release/coverage/v1.40.0: coverage record: current, measured 1d09057c, fingerprint matches the frozen commit (web RC run 48288316141, D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.3 s emulated in 79.7 s; snapshots in /Users/mg/projects/music/fm1/wt/rel140/build/emu/boot)",
+  "full_scenarios": "1043 of 1043 checks passed",
+  "smoke": "emu:smoke: passed; 324 checks, 0 failed, 0 level warnings; 593.3 s emulated in 391.8 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel140/build/emu/smoke.log)",
+  "one_core_scenario": "9 of 9 checks passed",
+  "old_format": [
+    "tools/old_format.sh v1.39.1 on F (the patch format went to 77): older format ok: 804 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 356 differ, 448 too big to upgrade, 0 already in today's format; 2427 records grown to all their parameters render the same; ",
+    "tools/old_format.sh v1.4.1 on F (the patch format went to 77): older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 10"
+  ],
+  "hardware": {
+    "method": "build/release-1.40.0/prep/rig140.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78, V15 boot code), from 1.35.0 at snap-normal135; criteria in build/release-1.40.0/README.md \"Rig check\"",
+    "verdict": {
+      "all_pass": true,
+      "checks": [
+        {
+          "id": "g0",
+          "ok": true,
+          "what": "emu:boot PASS (qual/boot.log) on the package 1ccc16beab00232eae7320b07b4478df908d8f484bb0c7be0d9694d2fb076172 named in qual/pipeline.log"
+        },
+        {
+          "id": "i1",
+          "ok": true,
+          "what": "fm1_install (font and factory steps in one run): INFO reads firmware 1.40.0 (firmware 1.40.0)"
+        },
+        {
+          "id": "i2",
+          "ok": true,
+          "what": "factory region v33 b5d20b layout 7 valid, help b7e6e3e9 and radio in the region: factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 71905 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text b7e6e3e9: in the region; Bluetooth radio program (format 3): in the region"
+        },
+        {
+          "id": "i3",
+          "ok": true,
+          "what": "screen font 528f1926 installed: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "i4",
+          "ok": true,
+          "what": "first boot normal, not safe mode: 2 CORES; barred no"
+        },
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "state 10 ok, 0 FAIL (state.log)"
+        },
+        {
+          "id": "r4",
+          "ok": true,
+          "what": "HOME held: BASIC POLY | PAGE | 2 | VOICES | SAW | WAVE | 400 | CUTOFF | Hz | SCENE SIX | 0.30 | SIX | RES | BACK | FAT  + GLID +  | KEYS WIRED | 137 | = OCT =; NEXT: NEXT: 6 SCENE SIX | 2 | VOICES | SAW | WAVE | 400 | CUTOFF | Hz | SCENE SIX | 0.30 | SIX | RES | BACK | FAT  + GLID +  |"
+        },
+        {
+          "id": "r5",
+          "ok": true,
+          "what": "SCENE SIX: 6 devices in the patch, scene of 6, slot 48, estimate 2023 us; 6 recalls at the bar line playing: heard 676, 668, 664, 637, 664, 645 us (max 676 of 2,900), halves until heard 0, 0, 0, 0, 0, 0, whole pass 1, 1, 1, 2, 1, 2 halves, loaded 6,6,6,6,6,6, left out 0, late 0"
+        },
+        {
+          "id": "r6",
+          "ok": true,
+          "what": "{\"out_off\": \"OFF\", \"ji_c\": \"JI C\", \"out_on\": \"ON\", \"sent\": [127, 127, 8, 9, 3, 127, 127, 64, 0, 71, 66, 66, 65, 74, 1, 55, 31, 62, 95, 57, 95, 65, 33, 72, 97, 53, 127, 75, 34, 56, 62], \"sent_ok\": true, \"after_mac\": \"MENU | SYSTEM 3/3 | OFF | BLUETOOTH | MTS | TUNING | ON | TUNING OUT | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | FAT  + FAT  + F | KEYS WIRED | "
+        },
+        {
+          "id": "r7",
+          "ok": true,
+          "what": "SENDS page True; dry {'kick': 1754, 'snare': 365}, sent {'kick': 1772, 'snare': 2189}"
+        },
+        {
+          "id": "r8",
+          "ok": true,
+          "what": "32 screens; DCO2 True, DCW2 True, DCA2 True"
+        },
+        {
+          "id": "d1",
+          "ok": true,
+          "what": "ELVIRA 2: late 0, peak 2512 us; EXPANDER S: late 0, peak 2736 us; SCROUNGE: late 0, peak 2515 us; HERA 6: late 0, peak 2459 us"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored (re-judged: the first z1 read failed only MASTER's measurement floor, capture floor -32.6 dBFS, because the r5b test patch BASIC POLY was still the running patch in RAM after the 1.35.0 reinstall; all notes off + program 1 (MONOLITH D, the rig's normal patch), then): rigsnap identical vs snap-normal135, reads diff 0, state 9/9 (state-after3.log), 2 CORES; barred no"
+        }
+      ],
+      "missing": [],
+      "record_r5b": "RECORD r5b: SCENE ELEVEN, 11 devices in the patch, scene of 11, slot 47, estimate 2077 us; 6 recalls at the bar line playing: heard 463, 470, 473, 465, 462, 472 us (max 473 of 2,900), halves until heard 0, 0, 0, 0, 0, 0, whole pass 3, 3, 3, 3, 3, 3 halves, loaded 11,11,11,11,11,11, left out 0, late 0 (within the r5 criteria)"
+    }
+  },
+  "reused": [
+    "per-PR CI (green at merge): #1804, #1805, #1807, #1808, #1809, #1810, #1815, #1816, #1817, #1821, #1823; docs #1818, #1819, #1820, #1824; #1825 (tools/emu/Cargo.lock restored)",
+    "main's CI on F (firmware, web, ledger-check, deploy): qual/main-ci-F lines in qual/pipeline.log",
+    "host tests: the full host list built and run by release rc run 48288274826; vitest and coverage: web rc run 48288316141; both on F",
+    "candidate 1 (frozen 9c93588f, package 4d067a2c…) failed the rig's r5 (52–55 ms, late halves) and is not shipped: build/release-1.40.0/cand1-9c93588f/; #1823 fixed it; every check here was run again on candidate 2"
+  ],
+  "owner_checks": {
+    "status": "none on the RC: every rig check automated (the palette sidebar read from the FM-1's screen texts)"
+  }
+}

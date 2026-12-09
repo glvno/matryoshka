@@ -1,0 +1,72 @@
+{
+ "all_pass": true,
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot PASS (qual/boot.log) on the package 1ccc16beab00232eae7320b07b4478df908d8f484bb0c7be0d9694d2fb076172 named in qual/pipeline.log"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install (font and factory steps in one run): INFO reads firmware 1.40.0 (firmware 1.40.0)"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region v33 b5d20b layout 7 valid, help b7e6e3e9 and radio in the region: factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 71905 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text b7e6e3e9: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926 installed: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "first boot normal, not safe mode: 2 CORES; barred no"
+  },
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "state 10 ok, 0 FAIL (state.log)"
+  },
+  {
+   "id": "r4",
+   "ok": true,
+   "what": "HOME held: BASIC POLY | PAGE | 2 | VOICES | SAW | WAVE | 400 | CUTOFF | Hz | SCENE SIX | 0.30 | SIX | RES | BACK | FAT  + GLID +  | KEYS WIRED | 137 | = OCT =; NEXT: NEXT: 6 SCENE SIX | 2 | VOICES | SAW | WAVE | 400 | CUTOFF | Hz | SCENE SIX | 0.30 | SIX | RES | BACK | FAT  + GLID +  |"
+  },
+  {
+   "id": "r5",
+   "ok": true,
+   "what": "SCENE SIX: 6 devices in the patch, scene of 6, slot 48, estimate 2023 us; 6 recalls at the bar line playing: heard 676, 668, 664, 637, 664, 645 us (max 676 of 2,900), halves until heard 0, 0, 0, 0, 0, 0, whole pass 1, 1, 1, 2, 1, 2 halves, loaded 6,6,6,6,6,6, left out 0, late 0"
+  },
+  {
+   "id": "r6",
+   "ok": true,
+   "what": "{\"out_off\": \"OFF\", \"ji_c\": \"JI C\", \"out_on\": \"ON\", \"sent\": [127, 127, 8, 9, 3, 127, 127, 64, 0, 71, 66, 66, 65, 74, 1, 55, 31, 62, 95, 57, 95, 65, 33, 72, 97, 53, 127, 75, 34, 56, 62], \"sent_ok\": true, \"after_mac\": \"MENU | SYSTEM 3/3 | OFF | BLUETOOTH | MTS | TUNING | ON | TUNING OUT | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | FAT  + FAT  + F | KEYS WIRED | "
+  },
+  {
+   "id": "r7",
+   "ok": true,
+   "what": "SENDS page True; dry {'kick': 1754, 'snare': 365}, sent {'kick': 1772, 'snare': 2189}"
+  },
+  {
+   "id": "r8",
+   "ok": true,
+   "what": "32 screens; DCO2 True, DCW2 True, DCA2 True"
+  },
+  {
+   "id": "d1",
+   "ok": true,
+   "what": "ELVIRA 2: late 0, peak 2512 us; EXPANDER S: late 0, peak 2736 us; SCROUNGE: late 0, peak 2515 us; HERA 6: late 0, peak 2459 us"
+  },
+  {
+   "id": "z1",
+   "ok": true,
+   "what": "restored (re-judged: the first z1 read failed only MASTER's measurement floor, capture floor -32.6 dBFS, because the r5b test patch BASIC POLY was still the running patch in RAM after the 1.35.0 reinstall; all notes off + program 1 (MONOLITH D, the rig's normal patch), then): rigsnap identical vs snap-normal135, reads diff 0, state 9/9 (state-after3.log), 2 CORES; barred no"
+  }
+ ],
+ "missing": [],
+ "record_r5b": "RECORD r5b: SCENE ELEVEN, 11 devices in the patch, scene of 11, slot 47, estimate 2077 us; 6 recalls at the bar line playing: heard 463, 470, 473, 465, 462, 472 us (max 473 of 2,900), halves until heard 0, 0, 0, 0, 0, 0, whole pass 3, 3, 3, 3, 3, 3 halves, loaded 11,11,11,11,11,11, left out 0, late 0 (within the r5 criteria)"
+}
