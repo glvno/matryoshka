@@ -2294,23 +2294,23 @@ int main(void)
         check("ALGO twice: SYSTEM 3/3: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, CLICK at COUNT-IN as made",
               menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH
               && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_CLICK && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
-              && cfg.click == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
+              && eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
               && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
               && on_screen("CLICK") && on_screen("COUNT-IN"));
         gt_due = 0;
         enc(5, 1);
         loop();
-        check("  K4 right: CLICK ALWAYS, to the engine at once, kept 5 s later without SAVE", cfg.click == ENG_CLICK_ALWAYS
+        check("  K4 right: CLICK ALWAYS, to the engine at once, kept 5 s later without SAVE", eng_click_get() == ENG_CLICK_ALWAYS
               && click_mode == ENG_CLICK_ALWAYS && on_screen("ALWAYS") && gt_due && setting_bar(MR_CLICK, 70u) == 70u);
         enc(5, 1);
-        check("  K4 right again: stays at ALWAYS", cfg.click == ENG_CLICK_ALWAYS);
+        check("  K4 right again: stays at ALWAYS", eng_click_get() == ENG_CLICK_ALWAYS);
         enc(5, -1);
         enc(5, -1);
         loop();
-        check("  K4 left twice: OFF", cfg.click == ENG_CLICK_OFF && click_mode == ENG_CLICK_OFF && setting_bar(MR_CLICK, 70u) == 0u);
+        check("  K4 left twice: OFF", eng_click_get() == ENG_CLICK_OFF && click_mode == ENG_CLICK_OFF && setting_bar(MR_CLICK, 70u) == 0u);
         enc(5, 1);
         loop();
-        check("  K4 right: back at COUNT-IN", cfg.click == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
+        check("  K4 right: back at COUNT-IN", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
         {
             int16_t q[12];
             uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
@@ -4545,19 +4545,18 @@ int main(void)
                 mod = (int)E.order[k];
         (void)seq_grid_groups(mod, 0);
         check("SEQ grid in 4/4 at 1/16: a beat each 4 columns, the bar on the first, a gap before each beat",
-              seq_gbeat == 0x1111u && seq_gbar == 0x0001u && seq_gx[4] == 46u && seq_gx[15] == 171u);
+              seq_gk(0) == 2u && seq_gk(4) == 1u && seq_gk(1) == 0u && seq_gk(12) == 1u && seq_grid_x(4) == GRID_X + 46u && seq_grid_x(15) == GRID_X + 171u);
         eng_meter(1u);                                      /* (3/4) */
         (void)seq_grid_groups(mod, 0);
-        check("  in 3/4: beats each 4, bars each 12 (columns 1 and 13)", seq_gbeat == 0x1111u && seq_gbar == 0x1001u && seq_gx[4] == 46u);
+        check("  in 3/4: beats each 4, bars each 12 (columns 1 and 13)", seq_gk(0) == 2u && seq_gk(4) == 1u && seq_gk(12) == 2u && seq_grid_x(4) == GRID_X + 46u);
         (void)seq_grid_groups(mod, 16);
-        check("  in 3/4, steps 17-32: bar 3 starts on step 25 (column 9)", seq_gbar == 0x0100u && seq_gbeat == 0x1111u);
+        check("  in 3/4, steps 17-32: bar 3 starts on step 25 (column 9)", seq_gk(8) == 2u && seq_gk(0) == 1u && seq_gk(4) == 1u && seq_gk(2) == 0u);
         eng_meter(4u);                                      /* (6/8: dotted quarters) */
         (void)seq_grid_groups(mod, 0);
-        check("  in 6/8: beats each 6, the gaps before columns 7 and 13", seq_gbeat == 0x1041u && seq_gbar == 0x1001u && seq_gx[5] == 55u
-              && seq_gx[6] == 68u && seq_gx[12] == 136u);
+        check("  in 6/8: beats each 6, the gaps before columns 7 and 13", seq_gk(6) == 1u && seq_gk(12) == 2u && seq_gk(4) == 0u && seq_grid_x(5) == GRID_X + 55u
+              && seq_grid_x(6) == GRID_X + 68u && seq_grid_x(12) == GRID_X + 136u);
         eng_meter(1u);
-        cfg.click = ENG_CLICK_ALWAYS;
-        click_apply();
+        eng_click_mode(ENG_CLICK_ALWAYS);
         eng_transport(1);
         for (guard = 0; (!eng_transport_running() || eng_run_ticks() < 132) && guard < 100000u; guard++) {   /* (beats 0 .. 120) */
             int32_t c[128], d[128];
@@ -4575,8 +4574,7 @@ int main(void)
         printf("      (CLICK ALWAYS: %u clicks, %u accents)\n", (unsigned)onsets, (unsigned)accents);
         eng_transport(0);
         blocks(2);
-        cfg.click = ENG_CLICK_COUNT_IN;
-        click_apply();
+        eng_click_mode(ENG_CLICK_COUNT_IN);
         eng_transport(1);
         for (guard = 0, onsets = 0; (!eng_transport_running() || eng_run_ticks() < 132) && guard < 100000u; guard++) {
             eng_render(l, r, 128);
@@ -4585,8 +4583,7 @@ int main(void)
         check("  CLICK COUNT-IN: no click while it plays", onsets == 0u);
         eng_transport(0);
         blocks(2);
-        cfg.click = ENG_CLICK_OFF;
-        click_apply();
+        eng_click_mode(ENG_CLICK_OFF);
         eng_play_once();
         for (guard = 0, heard = 0; eng_once_state() != 2 && guard < 4000u; guard++) {
             eng_render(l, r, 128);
@@ -4595,8 +4592,7 @@ int main(void)
         check("  CLICK OFF: play once counts in silently, then plays", eng_once_state() == 2 && !heard);
         eng_transport(0);
         blocks(2);
-        cfg.click = ENG_CLICK_COUNT_IN;
-        click_apply();
+        eng_click_mode(ENG_CLICK_COUNT_IN);
         eng_meter(METER_DEFAULT);
     }
     {                                                       /* play once (#632): SEQ held + PLAY counts in a bar with a click,

@@ -157,7 +157,7 @@ static void menu_value(uint32_t row, char *out)
             p = put(p, cfg.tun_key ? "MTS" : "EQUAL");
         break;
     case MR_TUN_OUT: p = put(p, ONOFF[cfg.tun_out]); break;
-    case MR_CLICK: p = put(p, cfg.click == ENG_CLICK_OFF ? "OFF" : cfg.click == ENG_CLICK_ALWAYS ? "ALWAYS" : "COUNT-IN"); break;
+    case MR_CLICK: p = put(p, eng_click_get() == ENG_CLICK_OFF ? "OFF" : eng_click_get() == ENG_CLICK_ALWAYS ? "ALWAYS" : "COUNT-IN"); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
     case MR_OUT35: p = put(p, ONOFF[!out_off]); break;
@@ -468,11 +468,10 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     case MR_CLICK: {                                    /* CLICK: OFF, COUNT-IN, ALWAYS (engine.h eng_click_mode), to the engine
                                                          * now; kept 5 s later without SAVE, as LIMITER */
-        int32_t v = (int32_t)cfg.click + d;
+        int32_t v = (int32_t)eng_click_get() + d;
         v = v < (int32_t)ENG_CLICK_OFF ? (int32_t)ENG_CLICK_OFF : v > (int32_t)ENG_CLICK_ALWAYS ? (int32_t)ENG_CLICK_ALWAYS : v;
-        if ((uint32_t)v != cfg.click) {
-            cfg.click = (uint8_t)v;
-            click_apply();
+        if ((uint32_t)v != eng_click_get()) {
+            eng_click_mode((uint32_t)v);
             gt_changed(fm1_ms);
         }
         break;

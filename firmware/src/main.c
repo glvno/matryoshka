@@ -827,7 +827,7 @@ static void settings_pack(uint8_t *d)
     d[2] = (uint8_t)(octave + 8);
     d[3] = cfg.leds;
     d[4] = (uint8_t)(cfg.accel | (cfg.quick ? 0u : 2u) | (uint8_t)(out_mono << 2) | (cfg.editor_ignore ? 16u : 0u)   /* (bits 2..3: OUTPUT, #612; bit 4: EDITOR, #702) */
-                     | (cfg.click == ENG_CLICK_ALWAYS ? 32u : cfg.click == ENG_CLICK_OFF ? 64u : 0u));   /* (bits 5..6: CLICK) */
+                     | (eng_click_get() == ENG_CLICK_ALWAYS ? 32u : eng_click_get() == ENG_CLICK_OFF ? 64u : 0u));   /* (bits 5..6: CLICK) */
     d[6] = (uint8_t)(co_set_byte(cfg.clock_in, cfg.clock_out, cfg.transport_in, cfg.transport_out) | (out_off ? 4u : 0u));
                                                 /* (bits 1, 3, 4: CLOCK OUT, TRANSPORT OUT, TRANSPORT IN off, #473, #596:
                                                  * clock_out.h; bit 2: 3.5MM OUT off, #631) */
@@ -854,7 +854,7 @@ static int settings_unpack(const uint8_t *d, uint32_t len, uint32_t *slot, uint3
     if (out_mono > 2u)
         out_mono = 0;
     cfg.editor_ignore = (uint8_t)(d[4] >> 4 & 1u);  /* (a record from before reads as ALLOW) */
-    cfg.click = (d[4] >> 5 & 3u) == 1u ? ENG_CLICK_ALWAYS : (d[4] >> 5 & 3u) == 2u ? ENG_CLICK_OFF : ENG_CLICK_COUNT_IN;
+    eng_click_mode((d[4] >> 5 & 3u) == 1u ? ENG_CLICK_ALWAYS : (d[4] >> 5 & 3u) == 2u ? ENG_CLICK_OFF : ENG_CLICK_COUNT_IN);   /* (CLICK, to the engine) */
     cfg.clock_in = d[6] & 1u;
     cfg.clock_out = co_set_clock_out(d[6]);     /* (a record from before reads as ON) */
     cfg.transport_out = co_set_transport_out(d[6]);   /* (#596: a record from before reads as ON) */
@@ -1594,7 +1594,6 @@ static void patch_boot(void)                    /* the slot the settings record 
         vel_level_apply();                       /* (VEL TO LEVEL to the engine, D-1460) */
         quantize_apply();                        /* (QUANTIZE to the engine, D-843) */
         limiter_apply();                         /* (LIMITER to the engine, D-1128) */
-        click_apply();                           /* (CLICK to the engine) */
         if ((msg = factory_sync(&boot_msg_then, &up)) != 0) {   /* (the slots it rewrote load from the bank next) */
             boot_msg = msg;
             boot_msg_ms = 4000;

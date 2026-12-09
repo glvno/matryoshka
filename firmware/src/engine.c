@@ -1223,8 +1223,8 @@ static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > SYSTEM > CLI
  * and the clicks the render started (click_ev: the sample, the half period) */
 #define CLICK_EV 4u
 static int32_t click_k = -1, click_half = 1, click_k0 = -1, click_h0 = 1;
-static uint32_t click_nev;
-static struct { uint32_t at; int32_t half; } click_ev[CLICK_EV];
+static uint8_t click_nev;
+static struct { uint16_t at; int16_t half; } click_ev[CLICK_EV];   /* (a render is far under 65536 samples, a half period 12 or 24) */
 /* MIDI clock out (#473, eng_clock_out): the last eng_render's tempo ticks, their samples in it, the transport's edge in it */
 #define CKO_MAX 4u
 static struct { uint8_t n, run; int8_t edge; uint16_t off[CKO_MAX]; } cko;
@@ -7020,6 +7020,7 @@ void eng_count_in(uint32_t at, uint32_t bars)
     cin_gen++;
 }
 void eng_click_mode(uint32_t m) { click_mode = (uint8_t)(m <= ENG_CLICK_ALWAYS ? m : ENG_CLICK_COUNT_IN); }
+uint32_t eng_click_get(void) { return click_mode; }
 int eng_transport_running(void) { return transport_on || (once_run && once_gen == once_seen); }
 void eng_play_once(void)
 {
@@ -16362,8 +16363,8 @@ ENG_RARE void click_block(int32_t click_at, int32_t accent, uint32_t n, uint32_t
         click_half = click_half > 0 ? click_half : 1;
         click_k = (int32_t)n - click_at;
         if (click_nev < CLICK_EV) {
-            click_ev[click_nev].at = off + (uint32_t)click_at;
-            click_ev[click_nev++].half = click_half;
+            click_ev[click_nev].at = (uint16_t)(off + (uint32_t)click_at);
+            click_ev[click_nev++].half = (int16_t)click_half;
         }
     } else
         click_k += (int32_t)n;

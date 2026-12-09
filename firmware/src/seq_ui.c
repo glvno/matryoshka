@@ -2563,41 +2563,41 @@ static uint32_t seq_grid_mark;          /* the roll's markers as drawn: bit c a 
                                          * one below */
 static char seq_grid_text[3][48] UI_POOL;   /* the info, track and hint lines as drawn (pages_ui.c UI_POOL) */
 
-/* The time signature's groups on the page shown (seq_grid_groups; modules.ts meterSteps, the same rule): bit i, column i
- * starts a beat / a bar, counted from the pattern's first step at the track's rate (none where a step does not divide the
- * beat or the bar). The columns are 11 px apart, with up to 2 px more before each beat (each bar when a beat is one step;
- * 1 px when more than 5 such columns, none past 8, so the page stays 240 px wide): column i's x past GRID_X. Made each
- * draw; a change redraws the grid whole. As made, 4/4 at 1/16: a gap each 4 */
-static uint16_t seq_gbeat = 0x1111u, seq_gbar = 0x0001u;
-static uint8_t seq_gx[16] = {0, 11, 22, 33, 46, 57, 68, 79, 92, 103, 114, 125, 138, 149, 160, 171};
-static uint32_t seq_grid_x(uint32_t i) { return GRID_X + seq_gx[i]; }
-/* the groups for track `mod` from step k0; nonzero when they changed */
+/* The time signature's groups on the page shown (seq_grid_groups; modules.ts meterSteps, the same rule): a beat and a bar
+ * in steps at the track's rate (0: a step does not divide it), and the page's first step's place in its bar, counted from
+ * the pattern's first step. The columns are 11 px apart, with up to 2 px more before each beat (each bar when a beat is
+ * one step; 1 px when more than 5 such columns, none past 8, so the page stays 240 px wide). A change redraws the grid
+ * whole. Three bytes, the rest worked out when drawn (RAM headroom) */
+static uint8_t seq_gq[3];
+static uint32_t seq_gk(uint32_t i)               /* column i: 2 starts a bar, 1 a beat, 0 neither */
+{
+    uint32_t k = seq_gq[2] + i;
+    return seq_gq[1] && k % seq_gq[1] == 0u ? 2u : seq_gq[0] && k % seq_gq[0] == 0u ? 1u : 0u;
+}
+static uint32_t seq_grid_x(uint32_t i)
+{
+    uint32_t c, n = 0, at = 0, kind = seq_gq[0] >= 2u ? 1u : 2u;   /* (the gaps before the beats, else the bars) */
+    for (c = 1; c < 16u; c++)
+        if (seq_gk(c) >= kind) {
+            n++;
+            at += c <= i;
+        }
+    return GRID_X + 11u * i + at * (n <= 5u ? 2u : n <= 8u ? 1u : 0u);
+}
+/* the groups for track `mod` from step k0; nonzero when they changed (a bar is a whole number of beats, so the page's
+ * place in its bar fixes both) */
 static int seq_grid_groups(int mod, int32_t k0)
 {
     int32_t ht = eng_steps_ht((uint32_t)mod);
-    uint32_t bt = 2u * eng_beat_ticks(), br = 2u * eng_bar_ticks(), beat, bar, i, k, gaps, n = 0, x = 0, px;
-    uint16_t gb = 0, gr = 0;
+    uint32_t bt = 2u * eng_beat_ticks(), br = 2u * eng_bar_ticks(), beat, bar, ph;
     beat = ht > 0 && bt % (uint32_t)ht == 0u ? bt / (uint32_t)ht : 0u;
     bar = ht > 0 && br % (uint32_t)ht == 0u ? br / (uint32_t)ht : 0u;
-    for (i = 0; i < 16u; i++) {
-        k = (uint32_t)k0 + i;
-        if (beat && k % beat == 0u)
-            gb |= (uint16_t)(1u << i);
-        if (bar && k % bar == 0u)
-            gr |= (uint16_t)(1u << i);
-    }
-    if (gb == seq_gbeat && gr == seq_gbar)
+    ph = bar ? (uint32_t)k0 % bar : 0u;
+    if (beat == seq_gq[0] && bar == seq_gq[1] && ph == seq_gq[2])
         return 0;
-    seq_gbeat = gb;
-    seq_gbar = gr;
-    gaps = (beat >= 2u ? gb : gr) & 0xFFFEu;     /* (none before the first column) */
-    for (i = 0; i < 16u; i++)
-        n += gaps >> i & 1u;
-    px = n <= 5u ? 2u : n <= 8u ? 1u : 0u;
-    for (i = 0; i < 16u; i++) {
-        x += (gaps >> i & 1u) * px;
-        seq_gx[i] = (uint8_t)(11u * i + x);
-    }
+    seq_gq[0] = (uint8_t)beat;
+    seq_gq[1] = (uint8_t)bar;
+    seq_gq[2] = (uint8_t)ph;
     return 1;
 }
 
@@ -2626,8 +2626,8 @@ static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
 {
     uint32_t x = seq_grid_x(i), y = GRID_Y + GRID_RH * r, fill;
     uint16_t empty = (s & GRID_CUR) ? C_CUR : (s & 0x80u) ? C_HINT : (s & 0x7Fu) == GRID_TINT
-                     ? ((seq_gbar >> i & 1u) ? C_CBAR : (seq_gbeat >> i & 1u) ? C_CBEAT : C_CROW)
-                     : (seq_gbar >> i & 1u) ? C_BAR : (seq_gbeat >> i & 1u) ? C_BEAT : C_TRACK;
+                     ? (seq_gk(i) == 2u ? C_CBAR : seq_gk(i) ? C_CBEAT : C_CROW)
+                     : seq_gk(i) == 2u ? C_BAR : seq_gk(i) ? C_BEAT : C_TRACK;
     if (i && (s == GRID_TIE || was == GRID_TIE)) {
         uint32_t gx = seq_grid_x(i - 1u) + GRID_CW;
         lcd_fill(gx, y, x - gx, GRID_CH, s == GRID_TIE ? C_DIM : C_BG);

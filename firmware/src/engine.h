@@ -888,6 +888,7 @@ int eng_click_mix(int32_t *left, int32_t *right, uint32_t total);
 #define ENG_CLICK_COUNT_IN 1u
 #define ENG_CLICK_ALWAYS 2u
 void eng_click_mode(uint32_t m);
+uint32_t eng_click_get(void);             /* (the setting itself lives here: menu.c, main.c settings_pack) */
 /* the patch buttons (bit i = button i of ENG_PANEL_BUTTONS): held or switched on; the Main module's button outputs */
 void eng_buttons(uint32_t mask);
 /* what button b does (ENG_BTN_*), and a Toggle's modules (their count; *list points at their indices) */

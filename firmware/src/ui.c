@@ -86,9 +86,7 @@ static struct {
                                          * extension */
     uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received;
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
-    uint8_t click;                      /* CLICK: ENG_CLICK_OFF, _COUNT_IN (as made) or _ALWAYS (engine.h eng_click_mode); kept
-                                         * in the settings record's byte 4 (main.c) */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, ENG_CLICK_COUNT_IN};
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
 #define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
@@ -96,7 +94,6 @@ static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone
 static void vel_level_apply(void) { eng_vel_level((int32_t)(cfg.vel_level * 65536u / 100u)); }   /* (to the engine, now) */
 static void quantize_apply(void) { eng_rec_quantize(cfg.quantize); }   /* (to the engine, now) */
 static void limiter_apply(void) { eng_limiter(cfg.limiter); }   /* (to the engine, now) */
-static void click_apply(void) { eng_click_mode(cfg.click); }   /* (to the engine, now) */
 static uint8_t editor_info_due;         /* EDITOR changed (menu.c): INFO goes to an editor that said HELLO (main.c editor_poll, #702) */
 static void tun_key(uint32_t k);        /* tuning.h: TUNING set, to the engine (and out with TUNING OUT) */
 static void cfg_defaults(void)
@@ -110,8 +107,7 @@ static void cfg_defaults(void)
     quantize_apply();
     cfg.limiter = 2;                    /* (and LIMITER at -6 dB, D-1128) */
     limiter_apply();
-    cfg.click = ENG_CLICK_COUNT_IN;     /* (and CLICK at COUNT-IN) */
-    click_apply();
+    eng_click_mode(ENG_CLICK_COUNT_IN);   /* (and CLICK at COUNT-IN: the engine holds it, engine.h eng_click_get) */
     cfg.leds = 2;
     cfg.ch = 0;
     cfg.count_in = 0;
