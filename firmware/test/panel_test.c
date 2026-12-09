@@ -482,7 +482,7 @@ static int roll_shows(int mod)
             else if ((int)k == pos)
                 want = C_HINT;
             else
-                want = p % 12u ? ((st & 3u) ? C_TRACK : C_BEAT) : ((st & 3u) ? C_CROW : C_CBEAT);
+                want = p % 12u ? ((st & 3u) ? C_TRACK : st ? C_BEAT : C_BAR) : ((st & 3u) ? C_CROW : st ? C_CBEAT : C_CBAR);   /* (4/4: column 0 a bar's first) */
             if (px(seq_grid_x(st) + 5u, GRID_Y + GRID_RH * row + GRID_CH - 1u) != want) {
                 printf("      (roll: row %u (%u) step %u: %#06x, not %#06x)\n", (unsigned)row, (unsigned)p, (unsigned)k,
                        px(seq_grid_x(st) + 5u, GRID_Y + GRID_RH * row + GRID_CH - 1u), want);
@@ -2291,10 +2291,26 @@ int main(void)
         check("ALGO back: SYSTEM 1/3", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/3"));
         enc(1, 1);
         enc(1, 1);
-        check("ALGO twice: SYSTEM 3/3: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made",
-              menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 3u && pages_now()->par[0] == MR_BLUETOOTH
-              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
-              && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL"));
+        check("ALGO twice: SYSTEM 3/3: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, CLICK at COUNT-IN as made",
+              menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH
+              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_CLICK && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
+              && eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
+              && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
+              && on_screen("CLICK") && on_screen("COUNT-IN"));
+        gt_due = 0;
+        enc(5, 1);
+        loop();
+        check("  K4 right: CLICK ALWAYS, to the engine at once, kept 5 s later without SAVE", eng_click_get() == ENG_CLICK_ALWAYS
+              && click_mode == ENG_CLICK_ALWAYS && on_screen("ALWAYS") && gt_due && setting_bar(MR_CLICK, 70u) == 70u);
+        enc(5, 1);
+        check("  K4 right again: stays at ALWAYS", eng_click_get() == ENG_CLICK_ALWAYS);
+        enc(5, -1);
+        enc(5, -1);
+        loop();
+        check("  K4 left twice: OFF", eng_click_get() == ENG_CLICK_OFF && click_mode == ENG_CLICK_OFF && setting_bar(MR_CLICK, 70u) == 0u);
+        enc(5, 1);
+        loop();
+        check("  K4 right: back at COUNT-IN", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
         {
             int16_t q[12];
             uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
@@ -4092,7 +4108,7 @@ int main(void)
         for (row = 0; row < ENG_DRUM_ROWS; row++)
             for (st = 0; st < 16u; st++) {
                 uint32_t hw = eng_steps_note((uint32_t)drums, st, seq_row_note(map, row));
-                uint16_t want = !hw ? ((int)st == pos ? C_HINT : (st & 3u) ? C_TRACK : C_BEAT) : ((hw >> 19) & 127u) == ACCENT_VEL ? C_ACC : C_FG;
+                uint16_t want = !hw ? ((int)st == pos ? C_HINT : (st & 3u) ? C_TRACK : st ? C_BEAT : C_BAR) : ((hw >> 19) & 127u) == ACCENT_VEL ? C_ACC : C_FG;
                 ok &= px(seq_grid_x(st) + 5u, GRID_Y + GRID_RH * row + GRID_CH - 1u) == want;
             }
         check("the grid: each row's hits on the 16 steps (ivory, accents coral), the rest the panel colour", ok);
@@ -4301,7 +4317,7 @@ int main(void)
         for (row = 0; row < ENG_DRUM_ROWS; row++)
             for (st = 0; st < 16u; st++)
                 ok &= px(seq_grid_x(st) + 5u, GRID_Y + GRID_RH * row + GRID_CH - 1u)
-                      == (eng_steps_note((uint32_t)drums, 16u + st, seq_row_note(map, row)) ? C_FG : (st & 3u) ? C_TRACK : C_BEAT);
+                      == (eng_steps_note((uint32_t)drums, 16u + st, seq_row_note(map, row)) ? C_FG : (st & 3u) ? C_TRACK : st ? C_BEAT : C_BAR);
         check("a track of 32: OCT+ shows steps 17-32 (the octave stays)", ok);
         tap(BTN_OCT_DOWN);
         check("OCT-: steps 1-16 again", seq_pg == 0u);
@@ -4513,6 +4529,71 @@ int main(void)
         check("(disarmed, stopped)", eng_armed() < 0 && !eng_transport_running() && seq_rec == 0u);
         while (page != 0u && trail_n)
             tap(BTN_HOME);
+    }
+    {                                                       /* CLICK (GLO > SYSTEM 3/3): ALWAYS clicks each beat of the time
+                                                             * signature while the transport runs, beat 1 higher; OFF keeps the
+                                                             * count-ins silent. And the SEQ grid's bar and beat groups */
+        static int32_t l[128], r[128];
+        const int32_t accent_half = (int32_t)(ENG_SR / (2u * CLICK_ACCENT_HZ));
+        uint32_t guard, e, k, onsets = 0, accents = 0, heard = 0;
+        int mod = -1;
+        (void)load("808 KIT");
+        page_show(0);
+        loop();
+        for (k = 0; k < E.norder && mod < 0; k++)
+            if (E.node[E.order[k]].type == T_STEPS)
+                mod = (int)E.order[k];
+        (void)seq_grid_groups(mod, 0);
+        check("SEQ grid in 4/4 at 1/16: a beat each 4 columns, the bar on the first, a gap before each beat",
+              seq_gk(0) == 2u && seq_gk(4) == 1u && seq_gk(1) == 0u && seq_gk(12) == 1u && seq_grid_x(4) == GRID_X + 46u && seq_grid_x(15) == GRID_X + 171u);
+        eng_meter(1u);                                      /* (3/4) */
+        (void)seq_grid_groups(mod, 0);
+        check("  in 3/4: beats each 4, bars each 12 (columns 1 and 13)", seq_gk(0) == 2u && seq_gk(4) == 1u && seq_gk(12) == 2u && seq_grid_x(4) == GRID_X + 46u);
+        (void)seq_grid_groups(mod, 16);
+        check("  in 3/4, steps 17-32: bar 3 starts on step 25 (column 9)", seq_gk(8) == 2u && seq_gk(0) == 1u && seq_gk(4) == 1u && seq_gk(2) == 0u);
+        eng_meter(4u);                                      /* (6/8: dotted quarters) */
+        (void)seq_grid_groups(mod, 0);
+        check("  in 6/8: beats each 6, the gaps before columns 7 and 13", seq_gk(6) == 1u && seq_gk(12) == 2u && seq_gk(4) == 0u && seq_grid_x(5) == GRID_X + 55u
+              && seq_grid_x(6) == GRID_X + 68u && seq_grid_x(12) == GRID_X + 136u);
+        eng_meter(1u);
+        eng_click_mode(ENG_CLICK_ALWAYS);
+        eng_transport(1);
+        for (guard = 0; (!eng_transport_running() || eng_run_ticks() < 132) && guard < 100000u; guard++) {   /* (beats 0 .. 120) */
+            int32_t c[128], d[128];
+            eng_render(l, r, 128);
+            for (e = 0; e < click_nev; e++) {
+                onsets++;
+                accents += click_ev[e].half == accent_half;
+            }
+            for (k = 0; k < 128u; k++)
+                c[k] = l[k], d[k] = r[k];
+            heard += eng_click_mix(c, d, 128) && memcmp(c, l, sizeof c);
+        }
+        check("CLICK ALWAYS in 3/4: 6 clicks in 2 bars, beat 1 of each higher, added on the analog output only (eng_click_mix)",
+              onsets == 6u && accents == 2u && heard > 0u);
+        printf("      (CLICK ALWAYS: %u clicks, %u accents)\n", (unsigned)onsets, (unsigned)accents);
+        eng_transport(0);
+        blocks(2);
+        eng_click_mode(ENG_CLICK_COUNT_IN);
+        eng_transport(1);
+        for (guard = 0, onsets = 0; (!eng_transport_running() || eng_run_ticks() < 132) && guard < 100000u; guard++) {
+            eng_render(l, r, 128);
+            onsets += click_nev;
+        }
+        check("  CLICK COUNT-IN: no click while it plays", onsets == 0u);
+        eng_transport(0);
+        blocks(2);
+        eng_click_mode(ENG_CLICK_OFF);
+        eng_play_once();
+        for (guard = 0, heard = 0; eng_once_state() != 2 && guard < 4000u; guard++) {
+            eng_render(l, r, 128);
+            heard += eng_click_mix(l, r, 128);
+        }
+        check("  CLICK OFF: play once counts in silently, then plays", eng_once_state() == 2 && !heard);
+        eng_transport(0);
+        blocks(2);
+        eng_click_mode(ENG_CLICK_COUNT_IN);
+        eng_meter(METER_DEFAULT);
     }
     {                                                       /* play once (#632): SEQ held + PLAY counts in a bar with a click,
                                                              * plays the pattern once and stops by itself */

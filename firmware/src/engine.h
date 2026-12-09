@@ -880,6 +880,15 @@ void eng_count_in(uint32_t at, uint32_t bars);
 /* the count-in's click (both count-ins) of the last eng_render, added to (left, right) of its length, each side held to
  * full scale; nonzero when any sounded. It keeps four clicks a render (a render of a block or a few, as the FM-1's). The analog output only: audio.c adds it after USB audio took the half (D-820) */
 int eng_click_mix(int32_t *left, int32_t *right, uint32_t total);
+/* GLO > SYSTEM > CLICK (engine.ts clickMode): ENG_CLICK_COUNT_IN, as made, clicks only the count-ins above; ENG_CLICK_OFF
+ * keeps them silent (they still count); ENG_CLICK_ALWAYS also clicks each beat of the meter (eng_meter) while the transport
+ * runs, on the clock it follows (MIDI clock in too), beat 1 of each bar higher, the bars counted from the transport's
+ * start. The same click, the analog output only (eng_click_mix, D-820). From the next block */
+#define ENG_CLICK_OFF 0u
+#define ENG_CLICK_COUNT_IN 1u
+#define ENG_CLICK_ALWAYS 2u
+void eng_click_mode(uint32_t m);
+uint32_t eng_click_get(void);             /* (the setting itself lives here: menu.c, main.c settings_pack) */
 /* the patch buttons (bit i = button i of ENG_PANEL_BUTTONS): held or switched on; the Main module's button outputs */
 void eng_buttons(uint32_t mask);
 /* what button b does (ENG_BTN_*), and a Toggle's modules (their count; *list points at their indices) */
@@ -1010,6 +1019,7 @@ int eng_pattern_has(uint32_t module, uint32_t p);    /* the track has pattern p 
 int eng_pattern_rate(uint32_t module, uint32_t p);   /* its own length / rate, 0 / -1 the track's */
 int eng_pattern_len(uint32_t module, uint32_t p);
 int eng_steps_len(uint32_t module);                  /* the length of the pattern a track plays, -1 */
+int eng_steps_ht(uint32_t module);                   /* the half clock ticks a step of the pattern a track plays, -1 */
 int eng_pattern_notes(uint32_t module, uint32_t p, const uint32_t **w);   /* pattern p's notes as eng_steps_notes, -1 */
 int eng_pattern_set_notes(uint32_t module, uint32_t p, const uint32_t *notes, uint32_t n);   /* as eng_steps_set_notes */
 int eng_pattern_put_notes(uint32_t module, uint32_t p, uint32_t *w, uint32_t n);   /* as eng_steps_put_notes */

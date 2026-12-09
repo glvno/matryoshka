@@ -152,6 +152,7 @@ WASM_EXPORT("fm1e_once") void fm1e_once(void) { eng_play_once(); }
 WASM_EXPORT("fm1e_count_in") void fm1e_count_in(uint32_t bars) { eng_count_in(eng_ticks(), bars); }
 WASM_EXPORT("fm1e_tempo") void fm1e_tempo(uint32_t bpm) { eng_tempo_global(bpm); }   /* 0: each patch its own */
 WASM_EXPORT("fm1e_meter") void fm1e_meter(uint32_t m) { eng_meter(m); }   /* the global time signature (#1011) */
+WASM_EXPORT("fm1e_click") void fm1e_click(uint32_t m) { eng_click_mode(m); }   /* CLICK: 0 OFF, 1 COUNT-IN, 2 ALWAYS */
 WASM_EXPORT("fm1e_vel_level") void fm1e_vel_level(uint32_t pct)   /* the editor's velocity to level, 0..100 % (D-1460) */
 {
     eng_vel_level((int32_t)((pct > 100u ? 100u : pct) * 65536u / 100u));

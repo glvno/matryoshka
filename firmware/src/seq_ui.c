@@ -2540,6 +2540,8 @@ static void seq_lrec_poll(void)
 #define C_BEAT 0x31C8u                  /* a beat's first empty cell */
 #define C_CROW 0x2987u                  /* the roll's C rows: an empty cell, its name's ground */
 #define C_CBEAT 0x3A49u                 /* ... a beat's first */
+#define C_BAR 0x4A8Au                   /* a bar's first empty cell (the time signature's, seq_grid_groups) */
+#define C_CBAR 0x52CBu                  /* ... in a C row of the roll */
 #define C_CUR 0x3AEFu                   /* step record's cursor (#532): its column's empty cells (a dark sky) */
 #define GRID_CUR 0x100u                 /* a cell's code: in step record's cursor column */
 #define GRID_CUR_Y (GRID_TICK_Y + 3u)   /* the cursor's tick: 2 px under the playhead's */
@@ -2561,7 +2563,43 @@ static uint32_t seq_grid_mark;          /* the roll's markers as drawn: bit c a 
                                          * one below */
 static char seq_grid_text[3][48] UI_POOL;   /* the info, track and hint lines as drawn (pages_ui.c UI_POOL) */
 
-static uint32_t seq_grid_x(uint32_t i) { return GRID_X + 11u * i + 2u * (i / 4u); }
+/* The time signature's groups on the page shown (seq_grid_groups; modules.ts meterSteps, the same rule): a beat and a bar
+ * in steps at the track's rate (0: a step does not divide it), and the page's first step's place in its bar, counted from
+ * the pattern's first step. The columns are 11 px apart, with up to 2 px more before each beat (each bar when a beat is
+ * one step; 1 px when more than 5 such columns, none past 8, so the page stays 240 px wide). A change redraws the grid
+ * whole. Three bytes, the rest worked out when drawn (RAM headroom) */
+static uint8_t seq_gq[3];
+static uint32_t seq_gk(uint32_t i)               /* column i: 2 starts a bar, 1 a beat, 0 neither */
+{
+    uint32_t k = seq_gq[2] + i;
+    return seq_gq[1] && k % seq_gq[1] == 0u ? 2u : seq_gq[0] && k % seq_gq[0] == 0u ? 1u : 0u;
+}
+static uint32_t seq_grid_x(uint32_t i)
+{
+    uint32_t c, n = 0, at = 0, kind = seq_gq[0] >= 2u ? 1u : 2u;   /* (the gaps before the beats, else the bars) */
+    for (c = 1; c < 16u; c++)
+        if (seq_gk(c) >= kind) {
+            n++;
+            at += c <= i;
+        }
+    return GRID_X + 11u * i + at * (n <= 5u ? 2u : n <= 8u ? 1u : 0u);
+}
+/* the groups for track `mod` from step k0; nonzero when they changed (a bar is a whole number of beats, so the page's
+ * place in its bar fixes both) */
+static int seq_grid_groups(int mod, int32_t k0)
+{
+    int32_t ht = eng_steps_ht((uint32_t)mod);
+    uint32_t bt = 2u * eng_beat_ticks(), br = 2u * eng_bar_ticks(), beat, bar, ph;
+    beat = ht > 0 && bt % (uint32_t)ht == 0u ? bt / (uint32_t)ht : 0u;
+    bar = ht > 0 && br % (uint32_t)ht == 0u ? br / (uint32_t)ht : 0u;
+    ph = bar ? (uint32_t)k0 % bar : 0u;
+    if (beat == seq_gq[0] && bar == seq_gq[1] && ph == seq_gq[2])
+        return 0;
+    seq_gq[0] = (uint8_t)beat;
+    seq_gq[1] = (uint8_t)bar;
+    seq_gq[2] = (uint8_t)ph;
+    return 1;
+}
 
 /* a cell's code: GRID_PAST, GRID_TIE, else bit 0 a hit, bit 1 its accent, bits 2..6 its chance code (an empty cell:
  * GRID_TINT in a C row), bit 7 the step playing; GRID_CUR in step record's cursor column. w: the note word starting
@@ -2587,8 +2625,9 @@ static uint32_t seq_grid_state(uint32_t w, int k, int32_t len, int pos, int tint
 static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
 {
     uint32_t x = seq_grid_x(i), y = GRID_Y + GRID_RH * r, fill;
-    uint16_t empty = (s & GRID_CUR) ? C_CUR : (s & 0x80u) ? C_HINT : (s & 0x7Fu) == GRID_TINT ? ((i & 3u) ? C_CROW : C_CBEAT)
-                     : (i & 3u) ? C_TRACK : C_BEAT;
+    uint16_t empty = (s & GRID_CUR) ? C_CUR : (s & 0x80u) ? C_HINT : (s & 0x7Fu) == GRID_TINT
+                     ? (seq_gk(i) == 2u ? C_CBAR : seq_gk(i) ? C_CBEAT : C_CROW)
+                     : seq_gk(i) == 2u ? C_BAR : seq_gk(i) ? C_BEAT : C_TRACK;
     if (i && (s == GRID_TIE || was == GRID_TIE)) {
         uint32_t gx = seq_grid_x(i - 1u) + GRID_CW;
         lcd_fill(gx, y, x - gx, GRID_CH, s == GRID_TIE ? C_DIM : C_BG);
@@ -2703,7 +2742,10 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     int32_t len = seq_len(mod), k0 = seq_pg * 16;
     char line[64], num[8], *p;
     const char *hint;
-    int remark = !full && !seq_grid_ok;          /* the markers' columns unknown: each drawn or cleared */
+    int remark;
+    if (seq_grid_groups(mod, k0))                /* (the time signature's groups moved: the columns too, a whole redraw) */
+        full = 1;
+    remark = !full && !seq_grid_ok;              /* the markers' columns unknown: each drawn or cleared */
     if (full || !seq_grid_ok) {
         if (full)
             seq_grid_ground();

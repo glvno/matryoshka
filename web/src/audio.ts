@@ -8,7 +8,7 @@ import type { StepNote } from './track';
 import type { PatternView } from './engine';
 import type { Fm1Op } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
-import { METER_DEFAULT } from './modules';
+import { CLICK_COUNT_IN, METER_DEFAULT } from './modules';
 import { EQUAL } from './tuning';
 
 /** the engine heard (#941): the browser's (engine.ts) or the FM-1's (engine.c as WebAssembly, fm1-engine.ts) */
@@ -215,6 +215,7 @@ export class AudioHost {
       this.send({ t: 'transport', on: this.transportOn });
       this.send({ t: 'tempo', bpm: this.tempoOn });
       this.send({ t: 'meter', meter: this.meterOn });
+      if (this.clickOn !== CLICK_COUNT_IN) this.send({ t: 'click', mode: this.clickOn });   // (COUNT-IN is what it starts with)
       if (this.mpeMode !== 'off') this.send({ t: 'mpe', mode: this.mpeMode });   // (the worklet starts with it off)
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
       if (this.limiterOn !== 2) this.send({ t: 'limiter', v: this.limiterOn });   // (2, -6 dB, is what it starts with)
@@ -310,6 +311,13 @@ export class AudioHost {
   timeSignature(m: number): void {
     this.meterOn = m;
     this.send({ t: 'meter', meter: m });
+  }
+
+  /** the editor's click (main.ts, GLO › SYSTEM › CLICK's values): CLICK_*; kept for when the worklet starts */
+  private clickOn = CLICK_COUNT_IN;
+  click(mode: number): void {
+    this.clickOn = mode;
+    this.send({ t: 'click', mode });
   }
 
   /** MPE (#1404, experimental, mpe-input.ts): off, auto (the zone from the controller's RPN 6) or on (the whole lower

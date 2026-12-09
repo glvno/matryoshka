@@ -2301,6 +2301,8 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .step { position: relative; height: 18px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 16%, var(--bar)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 30%, var(--bar));
   cursor: pointer; overflow: hidden; touch-action: none; }
 .step.beat { background: color-mix(in srgb, var(--ink) 26%, var(--bar)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 45%, var(--bar)); }
+/* a bar's first step (the time signature, modules.ts meterSteps): a beat's, with a stronger left edge */
+.step.bar { background: color-mix(in srgb, var(--ink) 26%, var(--bar)); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ink) 70%, var(--bar)), inset 0 0 0 1px color-mix(in srgb, var(--ink) 45%, var(--bar)); }
 /* the fill sits 2 px inside the cell, so an on step keeps its edge and neighbouring on steps stay apart (#91) */
 .step > i { position: absolute; left: 2px; right: 2px; bottom: 2px; height: calc(var(--chance, 0) * (100% - 4px)); border-radius: 1px; background: var(--ink); pointer-events: none; }
 .step.acc > i { background: var(--accent); }

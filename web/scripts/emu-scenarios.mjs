@@ -2664,6 +2664,35 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
+    async clickAlways() {   // D-1478: GLO > SYSTEM 3/3 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
+      await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
+      const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);
+      const tab = await menuTo('CLICK');
+      await check('click always: GLO > SYSTEM 3/3 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
+      if (!tab) return;
+      await emu.turn(ENC.k4, 1);
+      await check('click always: K4 right: ALWAYS', await emu.waitText('ALWAYS', 2000));
+      await menuClose();
+      await emu.tap(B.play);
+      const win = await emu.windows(60, 25);       // (1.5 s: three beats at 120 bpm)
+      await emu.tap(B.play);
+      const on = onsetsOf(win), beat = on.length >= 2 ? (on[on.length - 1] - on[0]) / (on.length - 1) : 0;   // (as play once: the beat heard)
+      console.log(`  click always: peaks per 25 ms: ${prof(win)}`);
+      if (CLICK_UNHEARD) await skip('click always: a click on each beat while the transport runs', CLICK_UNHEARD);
+      else await loudCheck('click always: a click on each beat while the transport runs', Math.max(...win.map((w) => w[1])),
+        on.length >= 3 && beat >= 200 && on.slice(1).every((t, i) => Math.abs(t - on[i] - beat) <= 40), `click onsets at ${on.join(' ')} ms (a beat ${beat} ms)`);
+      await emu.elapse(500);
+      if (await menuTo('CLICK')) {
+        await emu.turn(ENC.k4, -1);
+        await check('click always: K4 left: COUNT-IN again', await emu.waitText('COUNT-IN', 2000));
+        await menuClose();
+      }
+      await emu.tap(B.play);
+      const quiet = await emu.windows(40, 25);
+      await emu.tap(B.play);
+      if (!CLICK_UNHEARD) await check('click always: at COUNT-IN the running transport makes no click', !onsetsOf(quiet).length, `peaks ${prof(quiet)}`);
+      await emu.snap('click-always');
+    },
     async tieRoll() {   // piano-roll ties are entered through step record
       await check('tie roll: Silver Box opens, synced', await openSynced('Silver Box'));
       await check('tie roll: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));

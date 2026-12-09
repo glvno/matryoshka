@@ -39,6 +39,8 @@ interface Exports {
   /** (absent from a wasm built before 1.36.3) the ear guard: 0 OFF, k = 1..4 caps at -3k dB RMS; whether it muted */
   fm1e_limiter?(v: number): void;
   fm1e_limiter_muted?(): number;
+  /** (absent from a wasm built before CLICK) the click: 0 OFF, 1 COUNT-IN, 2 ALWAYS (engine.h eng_click_mode) */
+  fm1e_click?(mode: number): void;
   /** (absent from a wasm built before 1.40) the global tuning: pc 0..11 stages an offset (octaves Q16), pc 12 takes the
    *  table (now 1: sounding notes too) */
   fm1e_tuning?(pc: number, q: number): void;
@@ -184,6 +186,7 @@ export class Fm1Engine {
       case 'meter': x.fm1e_meter(m.meter); break;
       case 'vlev': x.fm1e_vel_level(Math.max(0, Math.min(100, Math.round(m.pct)))); break;
       case 'limiter': x.fm1e_limiter?.(Math.max(0, Math.min(4, Math.round(m.v)))); break;
+      case 'click': x.fm1e_click?.(Math.max(0, Math.min(2, Math.round(m.mode)))); break;
       case 'tune':   // (12 offsets staged, then taken at the next block, sounding notes too: engine.h eng_tuning)
         if (x.fm1e_tuning) {
           for (let pc = 0; pc < 12; pc++) x.fm1e_tuning(pc, Math.max(-32768, Math.min(32767, Math.round(m.q16[pc] ?? 0))));

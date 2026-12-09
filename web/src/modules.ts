@@ -3894,6 +3894,19 @@ export const METERS: readonly { name: string; bar: number; beat: number }[] = [
 export const METER_DEFAULT = 2;
 /** a meter index as both engines take it: 0..METERS.length - 1, anything else 4/4 */
 export const meterOf = (m: number | null | undefined): number => (typeof m === 'number' && Number.isInteger(m) && m >= 0 && m < METERS.length ? m : METER_DEFAULT);
+/**
+ * A beat and a bar of the meter in steps of Steps rate `rate` (a STEPS_RATES index), 0 where a step does not divide them
+ * (a triplet rate in 4/4's beat). The Steps grids group their steps by them, from each pattern's first step (step-grid.ts,
+ * roll.ts; seq_ui.c seq_grid_groups, the same rule); patterns keep their own lengths whatever the meter.
+ */
+export function meterSteps(meter: number, rate: number): { beat: number; bar: number } {
+  const m = METERS[meterOf(meter)], ht = STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, Math.round(rate)))];
+  const of = (ticks: number): number => ((2 * ticks) % ht ? 0 : (2 * ticks) / ht);
+  return { beat: of(m.beat), bar: of(m.bar) };
+}
+/** a new Steps track's length: one bar of the meter at rate `rate` (the 16 steps of 4/4 at 1/16), at most STEPS_MAX; 16
+ *  where a step does not divide the bar */
+export const barLength = (meter: number, rate: number): number => Math.min(STEPS_MAX, meterSteps(meter, rate).bar || 16);
 /** play once (#632, Engine.playOnce; engine.c eng_play_once): one bar of the meter is counted in, with a click on each of
  * its beats: a square wave that falls to nothing in CLICK_MS, at CLICK_LEVEL (Q16 of full scale), CLICK_HZ on the other
  * beats and CLICK_ACCENT_HZ on beat 1 */
@@ -3901,6 +3914,11 @@ export const CLICK_MS = 25;
 export const CLICK_LEVEL_Q16 = 16384;
 export const CLICK_HZ = 1000;
 export const CLICK_ACCENT_HZ = 2000;
+/** the click (GLO › SYSTEM › CLICK; engine.h ENG_CLICK_*): OFF keeps the count-ins silent, COUNT-IN (as made) clicks them,
+ *  ALWAYS also clicks each beat while the transport runs */
+export const CLICK_OFF = 0;
+export const CLICK_COUNT_IN = 1;
+export const CLICK_ALWAYS = 2;
 /** the click's sample k of len (half: samples a half period), as engine.c click_sample: exact in both engines */
 export function clickSample(k: number, len: number, half: number): number {
   const a = Math.trunc((CLICK_LEVEL_Q16 * (len - k)) / len);

@@ -16,10 +16,12 @@
 //   copy / cut / paste (at the insert marker), Cmd-D the selection again after itself, B draw mode, Esc deselect /
 //   close. Every gesture is one undo step. While the focus is in the roll it keeps these keys (none reaches the canvas).
 // The editor owns the patch: the roll reads the track through `ops.track()` and writes through `ops.notes`.
+import { meterSteps } from './modules';
 import { NOTE_NAMES, type ModuleInst } from './patch';
 import { renamedKey } from './storage-key';
 import { COND_ORDER, condName, droneRow, fixNotes, HITS_FLAM, hitsOf, hitsTiming, isDrone, lengthen, MICRO_MAX, MICRO_STEPS, microName, rotateNotes, setTiming, spanOf, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
 import { rowMuted, rowSoloed } from './row-mutes';
+import { tempo } from './tempo';
 
 export interface RollOps {
   /** the track as it is now (null: it is gone) and its label */
@@ -457,21 +459,28 @@ export class PianoRoll {
       strips.push(s);
     }
     this.grid.prepend(...strips);
+    const { beat, bar } = this.groups;
     this.grid.style.backgroundImage = [
-      `repeating-linear-gradient(90deg, var(--roll-bar) 0 1px, transparent 1px ${16 * this.sw}px)`,
-      `repeating-linear-gradient(90deg, var(--roll-beat) 0 1px, transparent 1px ${4 * this.sw}px)`,
+      ...(bar ? [`repeating-linear-gradient(90deg, var(--roll-bar) 0 1px, transparent 1px ${bar * this.sw}px)`] : []),
+      ...(beat ? [`repeating-linear-gradient(90deg, var(--roll-beat) 0 1px, transparent 1px ${beat * this.sw}px)`] : []),
       `repeating-linear-gradient(90deg, var(--roll-step) 0 1px, transparent 1px ${this.sw}px)`,
     ].join(', ');
   }
 
-  /** the ruler: bar numbers (16 steps a bar) and beats, the length marker */
+  /** the time signature's beat and bar in steps at the track's rate (modules.ts meterSteps; 0: a step does not divide it),
+   *  counted from step 1 */
+  private get groups(): { beat: number; bar: number } {
+    return meterSteps(tempo.meter, this.ops.track()?.params.rate ?? 4);
+  }
+
+  /** the ruler: bar numbers and beats (bar.beat; none for a beat of one step) of the time signature, the length marker */
   private paintRuler(): void {
-    const sw = this.sw, out: HTMLElement[] = [];
-    for (let k = 0; k < STEPS_MAX; k += 4) {
+    const sw = this.sw, out: HTMLElement[] = [], { beat, bar } = this.groups, every = beat >= 2 ? beat : bar;
+    for (let k = 0; every && k < STEPS_MAX; k += every) {
       const t = document.createElement('span');
-      t.className = k % 16 === 0 ? 'roll-bar-no' : 'roll-beat-no';
+      t.className = k % bar === 0 ? 'roll-bar-no' : 'roll-beat-no';
       t.style.left = `${k * sw}px`;
-      t.textContent = k % 16 === 0 ? String(k / 16 + 1) : `${Math.floor(k / 16) + 1}.${(k % 16) / 4 + 1}`;
+      t.textContent = k % bar === 0 ? String(k / bar + 1) : `${Math.floor(k / bar) + 1}.${(k % bar) / beat + 1}`;
       out.push(t);
     }
     const lenMark = document.createElement('span');

@@ -96,7 +96,7 @@ import type { Firmware, PanelInput } from './fm1-profiles';
 import { longName, moduleKeywords, moduleName } from './labels';
 import { DeckControls } from './deck';
 import { releaseFocusAfterPointer } from './focus';
-import { DEFS, METERS } from './modules';
+import { CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_OFF, DEFS, METERS } from './modules';
 import { voiceBytes, voiceHex } from './dx7-voice';
 import { addModule, clampLine, clampPatch, loadClamps, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
 import { diffCount, diffLines, diffPatches } from './diff';
@@ -4907,7 +4907,7 @@ tempo.listen((s, from, was) => {
       if (main) device.param(editor.patch, main.id, 'tempo', s.bpm);
     }
   }
-  editor.tempoChanged(s.mode !== was.mode);
+  editor.tempoChanged(s.mode !== was.mode || s.meter !== was.meter);   // (a meter: the step grids' bars and beats, rebuilt)
   showTempo();
 });
 host.tempo(tempo.global ? tempo.bpm : null);
@@ -4973,6 +4973,32 @@ quantSel.onchange = () => {
     /* storage blocked: the setting lasts until the page is reloaded */
   }
   host.recQuantize(v);
+};
+
+// The editor's click: FM-1 & MIDI > Click, Off, Count-in (as made: the count-ins click, as before) or Always (every beat while
+// the transport runs, beat 1 higher), in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
+// own (GLO > SYSTEM 3/3 > CLICK) and no message sets one from the other.
+const CLICK = 'matryoshka.click';
+const clickSel = $<HTMLSelectElement>('click-sel');
+const clickMode = ((): number => {
+  try {
+    const v = Number(localStorage.getItem(CLICK) ?? CLICK_COUNT_IN);
+    return v === CLICK_OFF || v === CLICK_ALWAYS ? v : CLICK_COUNT_IN;
+  } catch {
+    return CLICK_COUNT_IN;   // (storage blocked: as made)
+  }
+})();
+clickSel.value = String(clickMode);
+host.click(clickMode);
+clickSel.onchange = () => {
+  const v = Number(clickSel.value);
+  try {
+    if (v !== CLICK_COUNT_IN) localStorage.setItem(CLICK, String(v));
+    else localStorage.removeItem(CLICK);
+  } catch {
+    /* storage blocked: the setting lasts until the page is reloaded */
+  }
+  host.click(v);
 };
 
 // MIDI clock out: on, the outputs ticked for clock get clock at Main's tempo and Start / Stop with Play, so several FM-1s
