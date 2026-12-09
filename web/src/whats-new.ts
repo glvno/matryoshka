@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.40': [
+    'Palette scenes: Save scene… in the patch\'s ⋯ menu changes the presets of some devices at the next bar line while the pattern plays on. On the FM-1, HOME and the scene\'s black key recall it.',
+    'Hold HOME and the palette shows as a keyboard along the right edge of the FM-1\'s screen, each key named by its preset or scene.',
+    'GLO > SYSTEM 3/3 > TUNING plays every patch in just intonation on any key. In the editor, FM-1 & MIDI > Tuning sends it to every FM-1 at once.',
+    'Install the factory sounds again when the editor offers them: version 33 brings Cassia 1\'s line 2 envelopes back to the FM-1.',
+  ],
   '1.39': [
     'The Quantizer has the rest of the common scales and four scales of your own per patch, in cents at any period: open Edit scale… on its card, or import a Scala .scl file.',
     'Send mode for an instrument\'s FX drawer: right-click the drawer\'s tab and give each voice its own send, such as a snare alone into the Gated reverb.',
