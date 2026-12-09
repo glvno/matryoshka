@@ -15,6 +15,7 @@
 #include "../src/midi_uart.c"
 static int slot_used(uint32_t s) { return s < 64u && (bank_mask >> s & 1u); }
 static int preset_load(uint32_t n) { return load_at(n); }
+#define CIN_ATOMIC(...) __VA_ARGS__                  /* (no interrupts here: clock_in.h) */
 #include "../src/midi_input.h"
 
 static void usb(uint32_t st, uint32_t d1, uint32_t d2) { midi_enqueue((st >> 4) | st << 8 | d1 << 16 | d2 << 24, 1); }

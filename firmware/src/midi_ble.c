@@ -5,10 +5,10 @@
  * its own calibration (hal/fm1_rf_cal.h, Melodee's, Apache-2.0, D-1387). This file is ours, after Optimist's
  * io/midi/midi_ble.c:
  *   in    the stack decodes a central's BLE-MIDI writes in the BLE interrupts (priority 2, under the audio's 3 and
- *         TIMER5's 4) into USB-MIDI event packets; channel messages and Song Position wait in ble_in_q, clock and
- *         Start / Continue / Stop in ble_clk_st until their BLE-MIDI timestamps say they are due (midi_ble_space.h: the
- *         central's spacing at one latency, D-1391); TIMER5's 2 kHz poll moves them into midi_in_q as source 3, where
- *         they play as USB's (one producer, one consumer each).
+ *         TIMER5's 4) into USB-MIDI event packets, each with its time on our clock from its BLE-MIDI timestamp
+ *         (midi_ble_time.h ble_in_time: the central's send time at the least delay lately, D-1397); they wait in
+ *         ble_in_q until TIMER5's 2 kHz poll moves them into midi_in_q as source 3 with that time, where they play as
+ *         USB's and the clock follower takes a clock at its time (clock_in.h; one producer, one consumer each).
  *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT, TRANSPORT OUT) also waits in
  *         ble_out_q while a central has the MIDI notifications on; the stack packs it into the next connection event with
  *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and Bluetooth. Of SysEx only an incoming MIDI Tuning
@@ -48,19 +48,17 @@ struct ble_ll_state;
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
 _Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
-#include "midi_ble_space.h"
+#include "midi_ble_time.h"
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
 #define BLE_PAGE_LAST 216u
 #define BMQ 16u
-#define BMC 16u                         /* clock held: up to BSP_MAX_MS of it at 300 BPM (24 a quarter: 12) */
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */
 enum { BLE_OK, BLE_ALREADY, BLE_NO_RADIO, BLE_NOT_QUIET, BLE_SKIPPED, BLE_NOT_NOW, BLE_HALTED };
 static uint32_t ble_in_q[BMQ] ENG_POOL, ble_out_q[BMQ] ENG_POOL, ble_out_ms[BMQ] ENG_POOL;
-static uint8_t ble_clk_st[BMC] ENG_POOL;    /* F8, FA, FB or FC */
-static uint16_t ble_clk_due[BMC] ENG_POOL;  /* fm1_ms's low 16 bits when each is due */
-static struct bsp ble_sp ENG_POOL;
-static volatile uint32_t bmi_w, bmi_r, bmo_w, bmo_r, bmc_w, bmc_r;
+static uint32_t ble_in_t[BMQ] ENG_POOL;     /* each one's time (TIMER4, ble_in_time) */
+static struct bin ble_bin ENG_POOL;
+static volatile uint32_t bmi_w, bmi_r, bmo_w, bmo_r;
 static volatile uint8_t ble_out_on;     /* a central has the MIDI notifications on */
 static volatile uint8_t ble_release;    /* the link is gone or off: end the notes a central left on */
 static uint8_t ble_on, ble_up, ble_was_conn;
@@ -87,7 +85,7 @@ BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop 
         bmo_r = bmo_w;                  /* nothing waits for a central that does not listen */
     if (c && !ble_was_conn) {
         ble_ct.links++;
-        bsp_reset(&ble_sp);             /* (a new central's clock) */
+        bin_reset(&ble_bin);            /* (a new central's clock) */
     }
     if (ble_was_conn && !c)
         ble_release = 1;
@@ -113,8 +111,7 @@ BLE_API void ble_app_midi_pop(void)
 
 BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
 {
-    uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu, now = fm1_ms;
-    (void)last_ts;
+    uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu;
     if (ble_on && cin >= 4u && cin <= 7u) {     /* SysEx: only a scale/octave tuning is taken (tuning.h, #1795) */
         tun_ble_in(pkt);
         return;
@@ -124,24 +121,14 @@ BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
         ble_ct.in_dropped++;
         return;
     }
-    if (bsp_held(pkt)) {                /* clock and transport: spaced by their timestamps, in their order (D-1391) */
-        if (bmc_w - bmc_r >= BMC) {
-            ble_ct.in_full++;
-            return;
-        }
-        ble_clk_st[bmc_w % BMC] = (uint8_t)st;
-        ble_clk_due[bmc_w % BMC] = (uint16_t)(now + bsp_delay(&ble_sp, ts, now));
-        RING_PUBLISH();
-        bmc_w++;
-    } else {                            /* the rest at once */
-        if (bmi_w - bmi_r >= BMQ) {
-            ble_ct.in_full++;
-            return;
-        }
-        ble_in_q[bmi_w % BMQ] = pkt;
-        RING_PUBLISH();
-        bmi_w++;
+    if (bmi_w - bmi_r >= BMQ) {
+        ble_ct.in_full++;
+        return;
     }
+    ble_in_q[bmi_w % BMQ] = pkt;
+    ble_in_t[bmi_w % BMQ] = ble_in_time(&ble_bin, ts, last_ts, fm1_ticks());
+    RING_PUBLISH();
+    bmi_w++;
     ble_ct.in_pushed++;
 }
 
@@ -187,29 +174,18 @@ static void ble_notes_end(void)         /* a note-off for each note a central le
         ble_release = 0;
 }
 
-static void ble_midi_poll(void)         /* TIMER5, 2 kHz, beside usb_poll: Bluetooth in -> midi_in_q (clock when due) */
+static void ble_midi_poll(void)         /* TIMER5, 2 kHz, beside usb_poll: Bluetooth in -> midi_in_q, with its times */
 {
-    uint8_t flush = ble_release;        /* (the link is gone: the clock held plays now) */
     while (bmi_r != bmi_w) {
         uint32_t pkt;
         RING_PUBLISH();
         pkt = ble_in_q[bmi_r % BMQ];
-        if (!midi_enqueue(pkt, BLE_SRC))
+        if (!midi_enqueue_at(pkt, BLE_SRC, ble_in_t[bmi_r % BMQ]))
             return;                     /* the ring is full: the next poll */
         ble_ct.drained++;
         ble_note_seen(pkt);
         RING_PUBLISH();
         bmi_r++;
-    }
-    while (bmc_r != bmc_w) {
-        RING_PUBLISH();
-        if (!flush && (int16_t)(uint16_t)(fm1_ms - ble_clk_due[bmc_r % BMC]) < 0)
-            break;                      /* not due yet: it and the clock after it */
-        if (!midi_enqueue(0xFu | (uint32_t)ble_clk_st[bmc_r % BMC] << 8, BLE_SRC))
-            return;
-        ble_ct.drained++;
-        RING_PUBLISH();
-        bmc_r++;
     }
     if (ble_release)
         ble_notes_end();
@@ -407,7 +383,10 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
  * BLUETOOTH row, not saved (both: the answer, the start's us and the measured calibration's results), 213 the MIDI
  * counters, 214 the radio driver's counters and its longest handler (audio nested in it included, ticks; read clears),
  * 215 the central's link-control messages and how links ended (ble_ll.c ble_ll_ctl), the link's interval and
- * supervision timeout, and the incoming spacing (D-1391), 216 the holds the spacing gave, by 8 ms (read clears) */
+ * supervision timeout, and the incoming send times (D-1397: the latest arrival after its time, ms, and the offset's
+ * restarts), 216 the MIDI clock follower's state (clock_in.h cin_follow_state: any source's clock, here for the rig's
+ * Bluetooth sessions) */
+static void cin_follow_state(uint32_t *v);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
@@ -458,13 +437,12 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[4] = ble_ll_ctl.close_reason | (uint32_t)ble_ll_ctl.close_by << 8 | (uint32_t)ble_ll_ctl.close_evt << 16;
         v[5] = ble_ll_ctl.close_since_rx_us;
         v[6] = ble_up ? (uint32_t)ble_ll_interval() | (uint32_t)ble_ll_timeout() << 16 : 0u;
-        v[7] = ble_sp.max_delay | (uint32_t)ble_sp.resyncs << 16;
+        v[7] = ble_bin.late_max | (uint32_t)ble_bin.restarts << 16;
         return ble_put_words(out, v, 8);
     }
-    if (page == 216u) {                 /* (the holds' histogram, 16 counts of 16 bits; read clears) */
-        memcpy(out, ble_sp.hist, sizeof ble_sp.hist);
-        memset(ble_sp.hist, 0, sizeof ble_sp.hist);
-        return sizeof ble_sp.hist;
+    if (page == 216u) {
+        cin_follow_state(v);
+        return ble_put_words(out, v, 8);
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;

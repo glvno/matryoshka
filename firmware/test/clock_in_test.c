@@ -6,13 +6,16 @@
  * + Continue). The messages reach clock_in.h at the half buffer they arrive in, the engine renders half buffers as the
  * audio ISR does, and the test checks that the 808 Kit's first Steps track (with the patterns 1.25 gave it) steps on the host's
  * tick 6k after its Start, tick 0 being the first clock after it (the FM-1's own clock out counts the same,
- * clock_out.h), and after a Song Position n step n on the first clock after its Continue. A Song Position + Continue
+ * clock_out.h), and after a Song Position n step n on the first clock after its Continue. Each step is judged where it
+ * is heard: the clock follower (#1776) plays a tick when its clock is due, before it comes. A Song Position + Continue
  * must land every Steps track (its step, its song entry, its passes) where playing from the top puts it, in a pattern,
- * in songs, in every direction and at every rate. CLOCK IN and TRANSPORT IN work alone and together.
- *   tools/clock_in_test.sh */
+ * in songs, in every direction and at every rate. CLOCK IN and TRANSPORT IN work alone and together. Last, the steps'
+ * timing from jittered, bunched (Bluetooth), ramping and jumping clock (jitter_suite).
+ *   tools/clock_in_test.sh [--jitter | --before BASE] */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "../src/engine.c"
 #include "pattern_cases.h"
 
@@ -27,6 +30,7 @@ static void leds_play(void) {}
 #define FM1_TICKS_PER_US 24u
 static uint32_t test_ticks(void);                   /* (TIMER4 from the samples rendered, below) */
 #define CIN_LOG_NOW() test_ticks()
+#define CIN_ATOMIC(...) __VA_ARGS__                  /* (no interrupts here) */
 #include "../src/clock_in.h"
 
 static int fails;
@@ -38,10 +42,11 @@ static void check(const char *what, int ok)
 }
 
 /* the host's messages, each at its sample; pos: where the host's playhead is once it is delivered (-9: as the messages say,
- * for a host whose playhead does not follow its own messages: a looper's relocation sent early, clocks that do not move it) */
-#define EVN 100000
+ * for a host whose playhead does not follow its own messages: a looper's relocation sent early, clocks that do not move it);
+ * stamp: the time the FM-1 gives it (its arrival; a Bluetooth message's send time: jitter_suite) */
+#define EVN 400000
 static struct {
-    double at;
+    double at, stamp;
     uint32_t pkt;
     int pos;
 } ev[EVN];
@@ -52,7 +57,7 @@ static uint32_t host_clocks;                        /* clocks sent */
 static void host_send_pos(uint32_t b, uint32_t d1, uint32_t d2, int pos)
 {
     if (ev_w < EVN) {
-        ev[ev_w].at = host_t;
+        ev[ev_w].at = ev[ev_w].stamp = host_t;
         ev[ev_w].pkt = (b == 0xF2u ? 3u : 0xFu) | b << 8 | d1 << 16 | d2 << 24;
         ev[ev_w].pos = pos;
         ev_w++;
@@ -80,7 +85,16 @@ static int host_m = -1, host_run;
 static int trk_mod, trk_len = 16;
 static int last_pos = -1;
 #define LOGN 16384
-static int log_m[LOGN], log_pos[LOGN], log_n;       /* each step the track took, and the host's tick then */
+static int log_pos[LOGN], log_n;                    /* each step the track took, and when it is heard (samples) */
+static double log_h[LOGN];
+/* a half buffer rendered as the audio interrupt renders it: heard a half buffer after now (audio.c eng_clock_heard) */
+#define HALF_T ((uint32_t)(HALF * 24000000ull / ENG_SR))
+#ifdef BEFORE                                       /* (the firmware before #1776: no follower) */
+#define RENDER(l, r) eng_render(l, r, HALF)
+#define clk_in_rt(pkt, at) clk_in_rt(pkt)
+#else
+#define RENDER(l, r) (eng_clock_heard(test_ticks() + HALF_T), eng_render(l, r, HALF))
+#endif
 /* CLOCK IN DELAY's runs (tr_on): each step the track took, and each change of MIDI clock driving or the transport
  * running, with its sample from the run's start (tr_t0); kind 0 a step (v its position), 1 MIDI clock drives (v 0/1), 2
  * the transport runs (v 0/1) */
@@ -97,6 +111,22 @@ static void tr_add(int kind, int v)
         tr[tr_n].v = v;
         tr_n++;
     }
+}
+/* the host's playhead as its messages set it, each change at its message's time (samples): where each step heard is
+ * judged (host_m_at) */
+static double tl_at[EVN];
+static int tl_m[EVN], tl_n;
+static int host_m_at(double t)
+{
+    int lo = 0, hi = tl_n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (tl_at[mid] <= t)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo ? tl_m[lo - 1] : -1;
 }
 /* a message reaches the FM-1 at its own time `at` (samples, the USB poll's stamp: midi_queue.h midi_in_at), taken by the
  * drain at the half buffer it arrives in */
@@ -117,6 +147,10 @@ static void deliver(uint32_t pkt, int pos, double at)
     }
     if (pos != -9)
         host_m = pos;
+    if (tl_n < EVN) {
+        tl_at[tl_n] = at;
+        tl_m[tl_n++] = host_m;
+    }
     clk_in_take(pkt, CIN_T((uint32_t)(uint64_t)(at * 24000000.0 / ENG_SR)));
 }
 static void sim_to(double t)
@@ -125,14 +159,14 @@ static void sim_to(double t)
     while ((double)samples < t) {
         fm1_ms = (uint32_t)(samples * 1000u / ENG_SR);
         while (ev_r < ev_w && ev[ev_r].at <= (double)samples)
-            deliver(ev[ev_r].pkt, ev[ev_r].pos, ev[ev_r].at), ev_r++;
+            deliver(ev[ev_r].pkt, ev[ev_r].pos, ev[ev_r].stamp), ev_r++;
         clk_in_idle();
-        eng_render(l, r, HALF);
+        RENDER(l, r);
         samples += HALF;
         {
             int p = eng_steps_pos((uint32_t)trk_mod);
-            if (p != last_pos && p >= 0 && log_n < LOGN) {
-                log_m[log_n] = host_m;
+            if (p != last_pos && p >= 0 && log_n < LOGN) {   /* (heard a half buffer after its block, at its tick) */
+                log_h[log_n] = (double)samples + (E.tick_at > 0 ? E.tick_at : 0);
                 log_pos[log_n] = p;
                 log_n++;
             }
@@ -148,15 +182,25 @@ static void sim_to(double t)
 }
 static void sim_host(void) { sim_to(host_t); }
 
-/* the steps taken since log entry `from`: how many were off the host's ticks, and the first one's error in ticks */
+/* the steps taken since log entry `from`: how many were off the host's ticks, and the first one's error in ticks. A step
+ * is judged against the host's tick nearest the time it is heard (the follower plays a tick before its clock comes). A
+ * step up to two ticks past the host's last clock when the host sent nothing near its time (it stalled or went away) is
+ * the follower running on before it knew (clock_in.h CIN_AHEAD): counted in ran_ahead, not off */
+static int ran_ahead;
 static int off_steps(int from, int *err)
 {
     int i, bad = 0, span = 6 * trk_len;
     *err = 0;
+    ran_ahead = 0;
     for (i = from; i < log_n; i++) {
-        int e = ((log_m[i] - 6 * log_pos[i]) % span + span) % span;
+        double h = log_h[i];
+        int e = ((host_m_at(h + host_per / 2) - 6 * log_pos[i]) % span + span) % span;
         if (e >= span / 2)
             e -= span;
+        if (e < 0 && e >= -2 && host_m_at(h + host_per * 1.5) == host_m_at(h - host_per / 2)) {
+            ran_ahead++;
+            continue;
+        }
         if (e && !bad++)
             *err = e;
     }
@@ -166,8 +210,9 @@ static char what[200];
 static void expect_in_step(const char *name, int from, int min_steps)
 {
     int err, bad = off_steps(from, &err);
-    snprintf(what, sizeof what, "%s: %d steps, %d off the host's ticks (the first by %d ticks)", name, log_n - from, bad, err);
-    check(what, bad == 0 && log_n - from >= min_steps);
+    snprintf(what, sizeof what, "%s: %d steps, %d off the host's ticks (the first by %d ticks)%s", name, log_n - from, bad, err,
+             ran_ahead ? ", one past its last clock" : "");
+    check(what, bad == 0 && ran_ahead <= 1 && log_n - from >= min_steps);
 }
 /* a case known to fail (Reel's loop point, #870: which sequence Reel sends is not known yet): "xfail" while it fails with
  * the error given, which does not count; "XPASS" when it passes, which does count, so the case is moved to expect_in_step */
@@ -249,14 +294,14 @@ static void ff_loops0(void)
     for (k = 0; k < eng_steps_count(); k++)
         inst_pool[E.node[eng_steps_module((uint32_t)k)].inst0].s.stp.loop = 0;
 }
-static void ff_send(uint32_t b, uint32_t d1, uint32_t d2) { clk_in_rt((b == 0xF2u ? 3u : 0xFu) | b << 8 | d1 << 16 | d2 << 24); }
+static void ff_send(uint32_t b, uint32_t d1, uint32_t d2) { clk_in_rt((b == 0xF2u ? 3u : 0xFu) | b << 8 | d1 << 16 | d2 << 24, CIN_T(test_ticks())); }
 static void ff_clock(void)
 {
     static int32_t l[HALF], r[HALF];
     ff_send(0xF8u, 0, 0);
     fm1_ms = (uint32_t)(samples * 1000u / ENG_SR);
     clk_in_idle();
-    eng_render(l, r, HALF);
+    RENDER(l, r);
     samples += HALF;
 }
 static void ff_landing(int i)                       /* Stop, then Song Position FF_AT[i] + Continue and its clock */
@@ -618,6 +663,190 @@ static void delay_suite(void)
     }
 }
 
+/* ---- jittered and bunched clock (#1776): the steps' timing against the host's, after the scenarios of Optimist's
+ * tests/clock_sync_test.c (w0ts/optimist, GPL-3.0-only, at commit 1ef9080). The host plays a two-beat preroll, Start
+ * just before its downbeat clock, then `beats` beats; its tempo b0 changes to b1 from beat `at` over `ramp` beats (0: a
+ * jump). Its clocks reach the FM-1 as a source carries them:
+ *   USB  the host's own jitter (0 .. jit ms late), its 1 ms frames, the FM-1's 0.5 ms poll (the stamp: the poll)
+ *   TRS  0.32 ms a byte, the 0.5 ms poll
+ *   BLE  each clock stamped with the central's millisecond (its offset to ours arbitrary), held 0 .. `extra` ms by the
+ *        central (its own bunching: the #594 spike measured 17 ms standard deviation), then sent at the next connection
+ *        event (every `jit` ms), 1 in `resend` of them an event later (a packet the FM-1 did not acknowledge); in order.
+ *        The FM-1 gives each its send time (midi_ble_time.h ble_in_time; before #1776: D-1391's hold, midi_ble_space.h)
+ * Each step heard (a half buffer after its block, at its tick's sample) against its host clock's time: as the host meant
+ * it (ideal) and as it came (arrival). Built with -DBEFORE against the firmware before #1776, the same cases print the
+ * old timing (tools/clock_in_test.sh --before BASE). */
+#ifdef BEFORE
+#include "../src/midi_ble_space.h"
+#else
+#include "../src/midi_ble_time.h"
+#endif
+static uint64_t jrnd = 88172645463325252ull;
+static double jr(void)                              /* uniform 0 .. 1 */
+{
+    jrnd ^= jrnd << 13;
+    jrnd ^= jrnd >> 7;
+    jrnd ^= jrnd << 17;
+    return (double)(jrnd % 1000000u) / 1000000.0;
+}
+typedef struct {
+    const char *name;
+    int src;                                        /* 1 USB, 2 TRS, 3 BLE */
+    double b0, b1, at, ramp, jit, extra;
+    int resend, beats;
+    double lim_mean, lim_sd, lim_max;               /* (vs ideal, ms, from the second beat on) */
+    int drop;                                       /* the host's clock `drop` after its Start never comes (a TRS byte lost) */
+    double spike;                                   /* .. or comes this many ms late (a late USB frame) */
+} jcase;
+#define JT 6000
+static double jt_id[JT], jt_ar[JT];                 /* each host clock's ideal time, arrival (samples) */
+static void jitter_case(const jcase *c)
+{
+    const double ms = ENG_SR / 1000.0;
+    int nt = 48 + c->beats * 24, down = 48, k, from, n = 0, first = 1;
+    double t, sum = 0, sum2 = 0, mn = 1e9, mx = -1e9, ar_sum = 0, e_first = 0, isd = 0, last = 0, imean = 0;
+    uint32_t off = 3000u;                           /* (the central's clock: ours + 3 s) */
+#ifdef BEFORE
+    struct bsp sp;
+    memset(&sp, 0, sizeof sp);
+#else
+    struct bin b;
+    memset(&b, 0, sizeof b);
+#endif
+    reset();
+    t = (double)samples + 1000.0;
+    (void)last;
+    for (k = 0; k < nt && k < JT; k++) {            /* the host's clocks: ideal, then as they come */
+        double beat = (k - down) / 24.0, f = beat < c->at ? 0 : c->ramp <= 0 ? 1 : (beat - c->at) / c->ramp;
+        double bpm = c->b0 + (c->b1 - c->b0) * (f > 1 ? 1 : f), a;
+        jt_id[k] = t;
+        if (c->src == 1)
+            a = ceil((t + jr() * c->jit * ms) / ms) * ms;
+        else if (c->src == 2)
+            a = t + 0.32 * ms;
+        else {
+            a = t + jr() * c->extra * ms;
+            a = ceil(a / (c->jit * ms)) * (c->jit * ms) + (c->resend && jr() * c->resend < 1.0 ? c->jit * ms : 0);
+        }
+        if (c->src != 3)
+            a = ceil(a / (0.5 * ms)) * (0.5 * ms);  /* (the poll) */
+        jt_ar[k] = (k && a < jt_ar[k - 1] ? jt_ar[k - 1] : a) + (c->spike && k == down + 200 ? c->spike * ms : 0);
+        t += 60.0 * ENG_SR / (bpm * 24.0);
+    }
+    for (k = 1; k < nt; k++) {                      /* (the arrivals' spacing: their standard deviation) */
+        double d = (jt_ar[k] - jt_ar[k - 1]) / ms;
+        imean += d;
+        isd += d * d;
+    }
+    imean /= nt - 1;
+    isd = sqrt(isd / (nt - 1) - imean * imean);
+    for (k = 0; k < nt && ev_w + 2 < EVN; k++) {
+        double st = jt_ar[k];
+        int j;
+        if (c->src == 3) {                          /* (Bluetooth: one packet a connection event, its newest stamp) */
+            uint16_t ts = (uint16_t)(((uint32_t)floor(jt_id[k] / ms) + off) & 0x1FFFu), lt = ts;
+            (void)lt;
+            for (j = k + 1; j < nt && jt_ar[j] == jt_ar[k]; j++)
+                lt = (uint16_t)(((uint32_t)floor(jt_id[j] / ms) + off) & 0x1FFFu);
+#ifdef BEFORE
+            st = (double)((uint32_t)floor(jt_ar[k] / ms) + bsp_delay(&sp, ts, (uint32_t)floor(jt_ar[k] / ms))) * ms;
+            if (st < last)
+                st = last;
+            last = st;
+#else
+            {
+                uint32_t now = (uint32_t)(uint64_t)(jt_ar[k] * 24000000.0 / ENG_SR);
+                st = jt_ar[k] - (double)(now - ble_in_time(&b, ts, lt, now)) * ENG_SR / 24000000.0;
+            }
+#endif
+        }
+        for (j = k == down ? 0 : 1; j < 2 - (c->drop && k == down + c->drop); j++) {   /* (Start just before the
+                                                                                     * downbeat clock) */
+            ev[ev_w].at = jt_ar[k];
+            ev[ev_w].stamp = st;
+            ev[ev_w].pkt = 0xFu | (j ? 0xF8u : 0xFAu) << 8 | (uint32_t)c->src << 4;
+            ev[ev_w].pos = -9;
+#ifdef BEFORE
+            if (c->src == 3)
+                ev[ev_w].at = st;
+#endif
+            ev_w++;
+        }
+    }
+    host_per = 60.0 * ENG_SR / (c->b1 * 24.0);
+    sim_to((double)samples + 1.0);
+    from = log_n;
+    sim_to(jt_id[nt - 1] - 1000.0);
+    for (k = from; k < log_n; k++) {                /* each step against its clock: the nearest with its position */
+        double h = log_h[k], e;
+        int lo = 0, hi = nt - 1, j;
+        while (lo + 1 < hi) {
+            int m = (lo + hi) / 2;
+            if (jt_id[m] <= h)
+                lo = m;
+            else
+                hi = m;
+        }
+        j = h - jt_id[lo] < jt_id[hi] - h ? lo : hi;
+        {
+            int d = (((j - down) - 6 * log_pos[k]) % 96 + 96) % 96;
+            j -= d >= 48 ? d - 96 : d;
+        }
+        if (j < down || j >= nt)
+            continue;
+        e = (h - jt_id[j]) / ms;
+        if (first) {
+            e_first = e;
+            first = 0;
+        }
+        if (j < down + 24)                          /* (the first beat: the lock) */
+            continue;
+        sum += e;
+        sum2 += e * e;
+        mn = e < mn ? e : mn;
+        mx = e > mx ? e : mx;
+        ar_sum += (jt_ar[j] - jt_id[j]) / ms;
+        n++;
+    }
+    {
+        double mean = n ? sum / n : 0, sd = n ? sqrt(sum2 / n - mean * mean) : 0, am = n ? ar_sum / n : 0;
+        double worst = mx > -mn ? mx : -mn;
+        (void)worst;
+        printf("%s: %d steps (arrivals spaced %.1f ms sd %.1f)\n      vs ideal: mean %+.2f sd %.2f min %+.2f max %+.2f ms; the clocks "
+               "came %+.2f ms late on average: vs arrival %+.2f ms; the first step %+.2f ms\n", c->name, n, imean, isd, mean, sd,
+               mn, mx, am, mean - am, e_first);
+#ifndef BEFORE
+        snprintf(what, sizeof what, "  %s: |mean| <= %.1f, sd <= %.1f, worst <= %.1f ms", c->name, c->lim_mean, c->lim_sd, c->lim_max);
+        check(what, n >= c->beats * 4 - 8 && (mean < 0 ? -mean : mean) <= c->lim_mean && sd <= c->lim_sd && worst <= c->lim_max);
+#endif
+    }
+    host_t = (double)samples;
+}
+static void jitter_suite(void)
+{
+    static const jcase C[] = {
+        {"USB 120 bpm, 1 ms frames", 1, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0},
+        {"USB 120 bpm, 0..2 ms jitter", 1, 120, 120, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0},
+        {"USB 174 bpm, 0..2 ms jitter", 1, 174, 174, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0},
+        {"TRS 120 bpm", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0},
+        {"USB 100 -> 140 bpm ramp over 16 beats", 1, 100, 140, 4, 16, 1, 0, 0, 40, 2, 2, 8, 0, 0},
+        {"USB 140 -> 90 bpm ramp over 8 beats", 1, 140, 90, 4, 8, 1, 0, 0, 40, 2, 2.5, 10, 0, 0},
+        {"USB 120 -> 150 bpm jump at beat 8", 1, 120, 150, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0},
+        {"USB 140 -> 100 bpm jump at beat 8", 1, 140, 100, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0},
+        {"TRS 120 bpm, one clock lost", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 200, 0},
+        {"USB 120 bpm, one clock 3 ms late", 1, 120, 120, 0, 0, 1, 0, 0, 32, 2, 1.0, 4, 0, 3},
+        {"BLE 120 bpm, 7.5 ms events", 3, 120, 120, 0, 0, 7.5, 0, 0, 32, 3, 1.5, 6, 0, 0},
+        {"BLE 120 bpm, 11.25 ms events, resends", 3, 120, 120, 0, 0, 11.25, 0, 10, 32, 3, 1.5, 6, 0, 0},
+        {"BLE 120 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 120, 120, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0},
+        {"BLE 120 bpm, 7.5 ms events, bunched 0..50 ms, resends", 3, 120, 120, 0, 0, 7.5, 50, 10, 32, 5, 2, 10, 0, 0},
+        {"BLE 90 -> 130 bpm ramp over 16 beats, bunched 0..40 ms", 3, 90, 130, 4, 16, 11.25, 40, 10, 40, 5, 3, 12, 0, 0},
+        {"BLE 174 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 174, 174, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0},
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof C / sizeof C[0]; i++)
+        jitter_case(&C[i]);
+}
+
 int main(void)
 {
     int from, mid, k;
@@ -626,6 +855,11 @@ int main(void)
     trk_mod = eng_steps_module(0);
     check("  it has a Steps track", trk_mod >= 0);
     host_tempo(90);
+    if (getenv("JITTER_ONLY")) {                    /* (tools/clock_in_test.sh --jitter: the timing alone) */
+        jitter_suite();
+        printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+        return fails != 0;
+    }
 
     reset();
     from = host_start(24, 96 * 4);
@@ -778,7 +1012,8 @@ int main(void)
                     host_send(0xFBu, 0, 0);
                     sim_to(host_t + 1);
                     host_ticks(1);
-                    sim_host();
+                    sim_to(host_t - host_per + 3 * HALF);   /* (just after it: the follower takes the next tick before
+                                                             * its clock comes) */
                     snprintf(what, sizeof what, "%s%s, Song Position %d, Continue: step %d on the first clock", stall ? "a 700 ms stall, " : "",
                              run ? "running" : "Stop", spp[k], spp[k] % trk_len);
                     check(what, eng_steps_pos((uint32_t)trk_mod) == spp[k] % trk_len && eng_run_ticks() == 6 * spp[k]);
@@ -897,7 +1132,7 @@ int main(void)
     sim_host();
     mid = log_n;
     host_ticks(96);
-    sim_host();
+    sim_to(host_t - host_per + 3 * HALF);
     check("  PLAY starts it on the host's next clock, and it runs on the host's tempo", eng_transport_running() && eng_clock_is_external()
           && eng_run_ticks() == 96 && log_n - mid >= 15);
     host_send(0xFCu, 0, 0);
@@ -1008,6 +1243,7 @@ int main(void)
 
 
     delay_suite();
+    jitter_suite();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

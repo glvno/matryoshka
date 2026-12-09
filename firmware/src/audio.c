@@ -165,6 +165,8 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                                                      * render, and the half still goes out whole, its clock ticks too) */
         if (run) {
             uint32_t loud = 0;
+            eng_clock_heard(t0 + (uint32_t)((uint64_t)HALF_FRAMES * 24000000u / FS));   /* (the half is heard after the one
+                                                                                         * playing: MIDI clock's follower) */
             eng_render(eng_l, eng_r, HALF_FRAMES);
             bt_m[BT_M_REND1] = fm1_ticks();
             if (pal_fade_st)                            /* (a switch's few halves: pal_fade.h, in the flash) */
