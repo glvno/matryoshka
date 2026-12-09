@@ -9,7 +9,7 @@ import { isTextEntry } from './input';
 import { lockOf } from './relevance';
 import { clearAround, isPile, pushAside, tidy, tidyAssembly, type CardKey, type TidySizes } from './tidy';
 import { breedPatch, cardScope, ENVELOPES, isLocked, MUTATE_DEFAULT, MUTATE_SKIP, mutatePatch, setParamLock, type Category, type MutateMode, type MutateOptions, type MutateScope } from './mutate';
-import { buttonLabel, DEFS, drumRowName, FIXED_DOES, PANEL_BUTTONS, rowRange } from './modules';
+import { barLength, buttonLabel, DEFS, drumRowName, FIXED_DOES, PANEL_BUTTONS, rowRange } from './modules';
 import { FIXED_BUTTONS, safeValue, setBy, type Range } from './patch';
 import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-buttons';
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
@@ -843,11 +843,18 @@ export class Editor {
     let id = -1;
     let note = '';
     if (this.change(() => {
-      const m = addModule(this.patch, DEFS[type], at.x, at.y);
+      const m = this.newModule(type, at.x, at.y);
       id = m.id;
       note = this.lineNote(m);
     })) this.scrollToCard(this.cards.get(id), { ...at, w: CARD_W, h: CARD_H });
     if (note) showToast(note, 6000);
+  }
+
+  /** a module the user adds: a new Steps track is one bar of the time signature long at its rate (16 steps in 4/4) */
+  private newModule(type: string, x: number, y: number): ModuleInst {
+    const m = addModule(this.patch, DEFS[type], x, y);
+    if (type === 'steps') m.params.len = barLength(tempo.meter, m.params.rate);
+    return m;
   }
 
   /** a new line-type module (patchbin.ts LINE_TYPES) and the FM-1's memory: a Delay takes the length that is left
@@ -4181,7 +4188,7 @@ export class Editor {
     let note = '';
     const done = this.change(() => {
       if ('type' in what) {
-        const m = addModule(this.patch, DEFS[what.type], Math.round(at.x), Math.round(at.y));
+        const m = this.newModule(what.type, Math.round(at.x), Math.round(at.y));
         card = { kind: 'module', id: m.id };
         note = this.lineNote(m);
       } else card = { kind: 'assembly', id: insertAssembly(this.patch, DEFS, what.def, Math.round(at.x), Math.round(at.y)).id };
@@ -10285,9 +10292,10 @@ export class Editor {
   }
 
   /** the global tempo moved (its row elsewhere, the FM-1, the knobs): Main's tempo row and the knobs follow; the setting
-   *  itself switched: the rows are made again (Main's tempo row says what it is) */
-  tempoChanged(modeChanged: boolean): void {
-    if (modeChanged) return this.rebuild();
+   *  itself switched, or the time signature changed (the step grids' and the roll's bars and beats): the rows are made
+   *  again (Main's tempo row says what it is) */
+  tempoChanged(remake: boolean): void {
+    if (remake) return this.rebuild();
     const main = this.patch.modules.find((x) => x.type === 'fm1');
     if (main) this.showDisplays(new Map(), main.id);
     this.syncDials();

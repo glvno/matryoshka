@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
-import { DEFS, DRUM_MAP_DEFAULT, drumRowsOf, notePlays, type StepsState } from './modules';
+import { barLength, DEFS, DRUM_MAP_DEFAULT, drumRowsOf, meterSteps, METERS, notePlays, type StepsState } from './modules';
 import { addModule, connect, emptyPatch, modulate, morphValue, stepByte, topOf, validatePatch, type ModuleInst, type Patch } from './patch';
 import { deviceBudget, encodePatch, FLAG_NOTES, recordSize } from './patchbin';
 import { deviceView } from './poly';
@@ -685,5 +685,25 @@ describe('Song Position (#596; firmware/test/clock_in_test.c the same)', () => {
     e.render(l, r);
     expect(e.transportRunning).toBe(true);
     expect(tracks()[0].pos).toBe(37 % 16); // (16 steps at 1/16)
+  });
+});
+
+describe('Steps and the time signature (1.41)', () => {
+  const meter = (name: string): number => METERS.findIndex((m) => m.name === name);
+  const rate = (name: string): number => STEPS_RATES.indexOf(name);
+
+  it('a new track is one bar long at its rate: 16 steps in 4/4, 12 in 3/4 and 6/8, 14 in 7/8, 24 in 12/8', () => {
+    expect(['2/4', '3/4', '4/4', '5/4', '6/8', '7/8', '9/8', '12/8'].map((m) => barLength(meter(m), rate('1/16')))).toEqual([8, 12, 16, 20, 12, 14, 18, 24]);
+    expect(barLength(meter('3/4'), rate('1/8'))).toBe(6);
+    expect(barLength(meter('4/4'), rate('1/8T'))).toBe(12);
+    expect(barLength(meter('12/8'), rate('1/64'))).toBe(64); // (96 steps: held to the longest pattern)
+  });
+
+  it('groups the grid by beats and bars only where a step divides them', () => {
+    expect(meterSteps(meter('6/8'), rate('1/16'))).toEqual({ beat: 6, bar: 12 });
+    expect(meterSteps(meter('7/8'), rate('1/16'))).toEqual({ beat: 2, bar: 14 });
+    expect(meterSteps(meter('4/4'), rate('1/8T'))).toEqual({ beat: 3, bar: 12 });
+    expect(meterSteps(meter('6/8'), rate('1/4'))).toEqual({ beat: 0, bar: 3 }); // (a dotted quarter is not a whole quarter)
+    expect(meterSteps(meter('7/8'), rate('1/4'))).toEqual({ beat: 0, bar: 0 });
   });
 });

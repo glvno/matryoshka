@@ -9,7 +9,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // held). A module reading another group's per-part output gets the sum over those parts; a per-part module reading a
 // shared output gets that one buffer.
 
-import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
+import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
 import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
@@ -270,6 +270,9 @@ export class Engine {
   /** the global time signature (#1011, tempo.ts; engine.c meter): an index into METERS, whose bar play once and REC count
    * in and the Arpeggiator's bar rates fill (4/4 until set) */
   meter = METER_DEFAULT;
+  /** the click (engine.c eng_click_mode, the same): CLICK_COUNT_IN, as made, clicks the count-ins only; CLICK_OFF keeps them
+   *  silent; CLICK_ALWAYS also clicks each beat of the meter while the transport runs, beat 1 of each bar higher */
+  clickMode = CLICK_COUNT_IN;
   /** the global velocity to level (D-1460; engine.c vl_*, the same rule): the amount, 0..1 (0 off, as made). A part's gain
    * is 1 - amount (1 - velocity). A patch with a poly group (one with a module besides its Part) scales each part where it
    * leaves the group: every audio output of a module of the group that a module outside it reads (velOuts; more than
@@ -2404,6 +2407,15 @@ export class Engine {
           if (r1 >= this.cinEnd) this.cinOn = false;
         }
       }
+      // CLICK ALWAYS (engine.c the same): a click on each beat of the meter while the transport runs, bars from its start
+      if (this.clickMode === CLICK_ALWAYS && run && this.once !== 1) {
+        const r0 = (was - this.runTicks) >>> 0, d1 = (this.ticks - was) >>> 0;
+        if (start && ff % beat === 0) (clickAt = 0), (accent = ff % bar === 0); // (the start's tick on its first sample)
+        for (let d = 1; d <= d1; d++) {   // (each tick of this block, the run's only)
+          const r = (r0 + d) >>> 0;
+          if ((r | 0) >= 0 && r % beat === 0) (clickAt = Math.max(0, tick)), (accent = r % bar === 0);
+        }
+      }
       this.trackKeys();
       if (this.harms.length) this.harmRetrigs();
       if (this.arps.length) {
@@ -2540,6 +2552,7 @@ export class Engine {
         this.onceEnd(); // (every track played its passes: the transport stops, from the next block)
         this.running = false;
       }
+      if (this.clickMode === CLICK_OFF) clickAt = -1; // (CLICK OFF: the count-ins count without a sound)
       if (clickAt >= 0 || this.clickK >= 0) { // the count-in's click, on both sides (engine.c eng_click_mix the same)
         const len = Math.floor((this.sampleRate * CLICK_MS) / 1000);
         clicked = true;

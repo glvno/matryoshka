@@ -2,7 +2,7 @@
 // Play once (#632): a bar counted in with a click, the pattern or the song once, then the transport stops by itself.
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
-import { DEFS } from './modules';
+import { CLICK_ALWAYS, CLICK_OFF, DEFS } from './modules';
 import { addModule, connect, emptyPatch, type ModuleInst, type Patch } from './patch';
 import type { StepNote } from './track';
 
@@ -200,5 +200,33 @@ describe("REC's count-in click (D-803)", () => {
     e.transport(false);
     e.transport(true);
     expect(clicks(run(e, 96000).l, 96000)).toEqual([]);
+  });
+});
+
+describe('CLICK (GLO › SYSTEM › CLICK)', () => {
+  const flips = (l: Float32Array, from: number): number => [...l.subarray(from, from + 200).keys()].filter((i) => i > 0 && Math.sign(l[from + i]) !== Math.sign(l[from + i - 1])).length;
+
+  it('ALWAYS clicks each beat of the time signature while the transport runs, beat 1 of each bar higher (3/4: three bars begun)', () => {
+    const { p } = rig([{ len: 16, at: [] }]);
+    const e = new Engine(SR);
+    e.load(p);
+    e.meter = 1; // 3/4
+    e.clickMode = CLICK_ALWAYS;
+    e.transport(true);
+    const { l } = run(e, 144000);
+    const at = clicks(l, 144000);
+    expect(at).toEqual([0, 23999, 47999, 71999, 95999, 119999, 143999]);
+    expect(at.slice(0, 6).map((i) => flips(l, i) > 1.8 * flips(l, 23999))).toEqual([true, false, false, true, false, false]);
+  });
+
+  it('OFF keeps the count-in silent: play once still counts its bar, then plays', () => {
+    const { p } = rig([{ len: 16, at: [0] }]);
+    const e = new Engine(SR);
+    e.load(p);
+    e.clickMode = CLICK_OFF;
+    e.playOnce();
+    const { l, running } = run(e, 96000 + 2000);
+    expect(clicks(l, 96000)).toEqual([]);
+    expect(running.at(-1)).toBe(true);
   });
 });

@@ -38,6 +38,8 @@ export type HostMsg =
   | { t: 'tempo'; bpm: number | null }
   /** the global time signature (#1011): an index into METERS (modules.ts) */
   | { t: 'meter'; meter: number }
+  /** the click (Engine.clickMode, GLO › SYSTEM › CLICK): CLICK_OFF, CLICK_COUNT_IN or CLICK_ALWAYS; the browser's own setting */
+  | { t: 'click'; mode: number }
   /** the editor's velocity to level (D-1460, Engine.velLevel): 0..100 %, 0 off; the browser's own setting, not the FM-1's */
   | { t: 'vlev'; pct: number }
   /** the ear guard (GLO › SYSTEM › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
@@ -176,6 +178,7 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.fm1.hear({ t: 'transport', on: this.engine.transportRunning });
     this.fm1.hear({ t: 'tempo', bpm: this.engine.tempoGlobal });
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
+    this.fm1.hear({ t: 'click', mode: this.engine.clickMode });
     this.fm1.hear({ t: 'vlev', pct: Math.round(this.engine.velLevel * 100) });
     this.fm1.hear({ t: 'limiter', v: this.engine.limiter });
     if (this.engine.tuning.some((q) => q)) this.fm1.hear({ t: 'tune', q16: this.engine.tuning });
@@ -267,6 +270,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'cin') this.engine.countIn(m.bars);
         else if (m.t === 'tempo') this.engine.tempoGlobal = m.bpm;
         else if (m.t === 'meter') this.engine.meter = meterOf(m.meter);
+        else if (m.t === 'click') this.engine.clickMode = m.mode;
         else if (m.t === 'vlev') this.engine.velLevel = Math.max(0, Math.min(100, m.pct)) / 100;
         else if (m.t === 'limiter') this.engine.setLimiter(m.v);
         else if (m.t === 'tune') this.engine.setTuning(m.q16, true);

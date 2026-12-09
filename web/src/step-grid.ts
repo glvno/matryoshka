@@ -22,7 +22,9 @@
 // step's locks: each locked row with its value to edit or delete, and a row of the track's device to lock (at its normal
 // value, to edit from there).
 import { NOTE_NAMES, STEPS_MAX, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef } from './patch';
+import { meterSteps } from './modules';
 import { closeButton, closeFloat, openFloat } from './popover';
+import { tempo } from './tempo';
 import { chordFits, COND_ORDER, condName, HITS_FLAM, hitsOf, hitsTiming, isDrone, locksAt, MICRO_MAX, MICRO_STEPS, microName, setChord, setCond, setLock, setStep, setStepValue, setTiming, STEP_NOTE, STEP_VEL, stepView, TRACK_NOTES_MAX, type StepLock, type StepNote, type StepView } from './track';
 
 /** a row of the track's device a step can lock (#524): its module's parameter, its label ("filter cutoff"), its definition
@@ -229,6 +231,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   const len = (): number => Math.min(STEPS_MAX, Math.max(1, Math.round(m.params.len ?? 16)));
   let cells: HTMLElement[] = [];
   let builtLen = 0; // the length the cells were built for: their past marks and click handlers follow it
+  let builtRate: number | undefined; // ... and the rate: their bar and beat marks follow it (the meter's: a change rebuilds the card)
   let shownPos = -1;
   /** the notes the note lane spans (at least an octave, around the notes the track uses) */
   const span = (): [number, number] => {
@@ -307,6 +310,8 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   const build = (): void => {
     const n = len();
     builtLen = n;
+    builtRate = m.params.rate;
+    const { beat, bar } = meterSteps(tempo.meter, m.params.rate ?? 4);   // (the time signature's groups, from step 1)
     const shown = Math.ceil(n / ROW) * ROW;
     rows.replaceChildren();
     cells = [];
@@ -316,7 +321,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
       for (let i = 0; i < ROW; i++) {
         const k = r * ROW + i;
         const c = document.createElement('div');
-        c.className = 'step' + (i % 4 === 0 ? ' beat' : '') + (k >= n ? ' past' : '');
+        c.className = 'step' + (bar && k % bar === 0 ? ' bar' : beat && k % beat === 0 ? ' beat' : '') + (k >= n ? ' past' : '');
         c.dataset.k = String(k);
         const label = document.createElement('b');
         const fill = document.createElement('i');
@@ -649,7 +654,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
       }
     },
     refresh() {
-      if (builtLen !== len()) build(); // not only a new row: 16 -> 13 greys 14..16, 13 -> 16 makes them clickable
+      if (builtLen !== len() || builtRate !== m.params.rate) build(); // not only a new row: 16 -> 13 greys 14..16, 13 -> 16 makes them clickable
       else paintAll();
       if (pop && popK >= 0) openLocks(popK);
       if (document.activeElement !== name) name.value = m.name ?? '';

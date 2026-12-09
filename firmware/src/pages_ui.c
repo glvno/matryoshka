@@ -898,14 +898,14 @@ static const ppage_t *menu_tab_page(void)
     static const char *const LAB[10][PG_ROWS] = {{"MIDI CHANNEL", "CLOCK IN", "MIDI OUT", "CLOCK OUT"}, {"LEDS", "KNOB ACCEL", "COUNT-IN", "TEMPO"}, {"UPDATE MODE", "FACTORY RESET", "QUICK START", "OUTPUT"},
                                                 {"LOW", "MID", "HIGH", "MID FREQ"}, {"TIME SIG", "VEL TO LEVEL", "QUANTIZE", "ROW PREVIEW"}, {"EDITOR", "3.5MM OUT", "USB RETURN", "LIMITER"},
                                                 {"TRANSPORT IN", "TRANSPORT OUT", "CLOCK IN DELAY", "MPE EXP"}, {"", "CLEAR", "LEARN", ""}, {"PAD MAP", "", "CLEAR", "CLEAR ALL"},
-                                                {"BLUETOOTH", "TUNING", "TUNING OUT", ""}};
+                                                {"BLUETOOTH", "TUNING", "TUNING OUT", "CLICK"}};
     static const uint8_t ROW[10][PG_ROWS] = {{MR_CH, MR_CLOCK, MR_MOUT, MR_CLKOUT}, {MR_LEDS, MR_ACCEL, MR_CIN, MR_TEMPO}, {MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_OUTPUT},
                                             {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_METER, MR_VEL_LEVEL, MR_QUANT, MR_ROW_PREVIEW}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_LIMITER},
                                             {MR_TIN, MR_TOUT, MR_CLK_DELAY, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_LEARN},
-                                            {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}, {MR_BLUETOOTH, MR_TUNING, MR_TUN_OUT, MR_BLUETOOTH}};
-    static const uint8_t N[10] = {4, 4, 4, 4, 4, 4, 4, 3, 4, 3};   /* (the tabs, then the later pages: PANEL's, #1011, D-1460, D-843, #1636, SYSTEM's,
+                                            {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}, {MR_BLUETOOTH, MR_TUNING, MR_TUN_OUT, MR_CLICK}};
+    static const uint8_t N[10] = {4, 4, 4, 4, 4, 4, 4, 3, 4, 4};   /* (the tabs, then the later pages: PANEL's, #1011, D-1460, D-843, #1636, SYSTEM's,
                                                          * #702, D-1128, MIDI's 2/4, #596, #870, MPE #1404, 3/4, MIDI learn, and 4/4, the pad map, #1067,
-                                                         * SYSTEM's 3/3, D-1389, TUNING and TUNING OUT, #1795) */
+                                                         * SYSTEM's 3/3, D-1389, TUNING and TUNING OUT, #1795, CLICK) */
     uint32_t tab = menu_tab > MT_EQ ? MT_MIDI : menu_tab, t = tab, k;
     if (menu_page2 && menu_two(tab))
         t = tab == MT_PANEL ? 4u : tab == MT_SYSTEM ? (menu_page2 == 1u ? 5u : 9u) : 5u + menu_page2;
@@ -942,6 +942,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_PADS_ON ? pad_on * width
          : row == MR_MPE ? cfg.mpe * width / 2u        /* (OFF, AUTO, ON) */
          : row == MR_TUNING ? cfg.tun_key * width / TUN_MTS   /* (EQUAL, JI C .. JI B, MTS) */
+         : row == MR_CLICK ? cfg.click * width / 2u     /* (OFF, COUNT-IN, ALWAYS) */
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out : cfg.accel) ? width : 0u;
 }
 

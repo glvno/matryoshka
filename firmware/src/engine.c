@@ -1217,6 +1217,7 @@ static volatile uint8_t cin_gen, cin_req_bars;
 static volatile uint32_t cin_req_at;
 static uint8_t cin_seen, cin_on;
 static uint32_t cin_from, cin_end;
+static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > SYSTEM > CLICK (eng_click_mode) */
 /* the click (both count-ins): its sample (-1 none) and half period as the block goes. It is not in eng_render's output:
  * eng_click_mix adds it to the analog output only (D-820), from where it stood as the render began (click_k0, click_h0)
  * and the clicks the render started (click_ev: the sample, the half period) */
@@ -7018,6 +7019,7 @@ void eng_count_in(uint32_t at, uint32_t bars)
     cin_req_bars = (uint8_t)bars;
     cin_gen++;
 }
+void eng_click_mode(uint32_t m) { click_mode = (uint8_t)(m <= ENG_CLICK_ALWAYS ? m : ENG_CLICK_COUNT_IN); }
 int eng_transport_running(void) { return transport_on || (once_run && once_gen == once_seen); }
 void eng_play_once(void)
 {
@@ -12946,6 +12948,15 @@ static int32_t steps_ht(const inst_t *it, uint32_t t)
 {
     return RATE_HT[TRK_P(t) && E.pat_rate[t][TRK_P(t)] != 0xFFu ? E.pat_rate[t][TRK_P(t)] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8)];
 }
+int eng_steps_ht(uint32_t module)   /* (the SEQ page's: the rate as set, not as modulated this block) */
+{
+    uint32_t t, p;
+    if (!steps_inst(module))
+        return -1;
+    t = E.node[module].trk;
+    p = TRK_P(t);
+    return RATE_HT[p && E.pat_rate[t][p] != 0xFFu ? E.pat_rate[t][p] : clampi(round_q16(eng_get_param(module, STEPS_P_RATE)), 0, 8)];
+}
 /* Song Position (#596; modules.ts stepsFf, the same): this block's start lands ff_ticks clock ticks into the song. Track t
  * takes every step before that tick without a sound, as m_steps takes them from the top: the start's first step, each
  * pass's end with a song's next entry or a queued pattern, its times round the pattern and its passes. The steps within a
@@ -16713,6 +16724,18 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                         cin_on = 0;
                 }
             }
+            if (ENG_RARELY(click_mode == ENG_CLICK_ALWAYS && run && once_st != 1u)) {   /* CLICK ALWAYS: each beat */
+                uint32_t r0 = was - E.run_ticks, r1 = E.ticks - E.run_ticks, r;      /* (bars from the run's start) */
+                if (start && (ff_ticks + late) % beat == 0u) {   /* (the start's tick on its first sample) */
+                    click_at = 0;
+                    accent = (ff_ticks + late) % bar == 0u;
+                }
+                for (r = r0 + 1u; r - r0 <= r1 - r0; r++)   /* each tick of this block (the run's ticks only) */
+                    if ((int32_t)r >= 0 && r % beat == 0u) {
+                        click_at = E.tick_off > 0 ? E.tick_off : 0;
+                        accent = r % bar == 0u;
+                    }
+            }
             E.tick_at = E.tick_off;      /* (a TEMPO LFO's clock, #956: m_lfo) */
             if (!run)
                 E.tick_off = -1;
@@ -16794,6 +16817,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         ear_guard(left + off, right + off, n);   /* (D-1128: the loudness cap and the mute, on the clamped block) */
         if (once_st == 2u)
             once_check();
+        if (ENG_RARELY(click_mode == ENG_CLICK_OFF))   /* (CLICK OFF: the count-ins count without a sound) */
+            click_at = -1;
         if (click_at >= 0 || click_k >= 0)
             click_block(click_at, accent, n, off);
         ENG_PROF(5, 0, 0);

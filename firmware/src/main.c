@@ -801,7 +801,8 @@ static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_m
 /* the settings record: version, slot, octave + 8, LED mode, knob accel (bit 0; bit 1: the quick start off, D-247: a record
  * from before reads as on, and an older firmware reads the accel as before; bits 2..3: OUTPUT, #612: 0 STEREO, 1 MONO, 2
  * MONO L, a record from before reads as STEREO; bit 4: EDITOR, #702: 0 ALLOW, 1 IGNORE, a record from before reads as
- * ALLOW; bits 5..7 unused: a development build wrote USB LEVEL there, #600, never released, and they are not read), the
+ * ALLOW; bits 5..6: CLICK, 0 COUNT-IN, 1 ALWAYS, 2 OFF, so a record from before reads as COUNT-IN and a firmware before
+ * CLICK ignores them, as it ignored bits 5..7, where a development build wrote USB LEVEL, #600, never released; bit 7 unused), the
  * global tempo's low byte (byte 5,
  * D-907; was CPU in the bar), clock in (bit 0; bit 1: CLOCK OUT off, #473, read alike; bit 2: 3.5MM OUT off, #631, a
  * record from before reads as ON; bit 3: TRANSPORT OUT off, bit 4: TRANSPORT IN off, #596, read alike), TEMPO, the time
@@ -825,7 +826,8 @@ static void settings_pack(uint8_t *d)
     d[1] = (uint8_t)cur_preset;
     d[2] = (uint8_t)(octave + 8);
     d[3] = cfg.leds;
-    d[4] = (uint8_t)(cfg.accel | (cfg.quick ? 0u : 2u) | (uint8_t)(out_mono << 2) | (cfg.editor_ignore ? 16u : 0u));   /* (bits 2..3: OUTPUT, #612; bit 4: EDITOR, #702) */
+    d[4] = (uint8_t)(cfg.accel | (cfg.quick ? 0u : 2u) | (uint8_t)(out_mono << 2) | (cfg.editor_ignore ? 16u : 0u)   /* (bits 2..3: OUTPUT, #612; bit 4: EDITOR, #702) */
+                     | (cfg.click == ENG_CLICK_ALWAYS ? 32u : cfg.click == ENG_CLICK_OFF ? 64u : 0u));   /* (bits 5..6: CLICK) */
     d[6] = (uint8_t)(co_set_byte(cfg.clock_in, cfg.clock_out, cfg.transport_in, cfg.transport_out) | (out_off ? 4u : 0u));
                                                 /* (bits 1, 3, 4: CLOCK OUT, TRANSPORT OUT, TRANSPORT IN off, #473, #596:
                                                  * clock_out.h; bit 2: 3.5MM OUT off, #631) */
@@ -852,6 +854,7 @@ static int settings_unpack(const uint8_t *d, uint32_t len, uint32_t *slot, uint3
     if (out_mono > 2u)
         out_mono = 0;
     cfg.editor_ignore = (uint8_t)(d[4] >> 4 & 1u);  /* (a record from before reads as ALLOW) */
+    cfg.click = (d[4] >> 5 & 3u) == 1u ? ENG_CLICK_ALWAYS : (d[4] >> 5 & 3u) == 2u ? ENG_CLICK_OFF : ENG_CLICK_COUNT_IN;
     cfg.clock_in = d[6] & 1u;
     cfg.clock_out = co_set_clock_out(d[6]);     /* (a record from before reads as ON) */
     cfg.transport_out = co_set_transport_out(d[6]);   /* (#596: a record from before reads as ON) */
@@ -1591,6 +1594,7 @@ static void patch_boot(void)                    /* the slot the settings record 
         vel_level_apply();                       /* (VEL TO LEVEL to the engine, D-1460) */
         quantize_apply();                        /* (QUANTIZE to the engine, D-843) */
         limiter_apply();                         /* (LIMITER to the engine, D-1128) */
+        click_apply();                           /* (CLICK to the engine) */
         if ((msg = factory_sync(&boot_msg_then, &up)) != 0) {   /* (the slots it rewrote load from the bank next) */
             boot_msg = msg;
             boot_msg_ms = 4000;
