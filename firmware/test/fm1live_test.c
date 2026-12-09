@@ -109,10 +109,9 @@ static void eng_preset_snap(void)
 }
 static uint8_t ui_full;
 static void panel_repaint(void) { ui_full = 1; }   /* (panel.c's: the whole screen at the next draw; panel_test checks it) */
-static char *pal_label(char *out, uint32_t pos, uint32_t px)
+static char *pal_label(char *out, uint32_t pos)
 {
     (void)pos;
-    (void)px;
     strcpy(out, "BRIGHT PAD | HERA 6");
     return out + strlen(out);
 }

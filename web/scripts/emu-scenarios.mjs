@@ -5175,16 +5175,19 @@ async function main() {
       const slot1 = Number(s1?.match(/SLOT (\d+)/)?.[1] ?? 0);
       const name1 = '8 LIRE';
       await check('palette: palette 1 saved the same way, another slot', !!s1 && slot1 > 0 && slot1 !== slot3, s1 ?? '');
-      // HOME held alone: the overview of the 8 positions
+      // HOME held alone: the sidebar of the 8 positions, each black key named by its preset or scene, else by its patch (8
+      // Lire and the 808 Kit on their Init presets: their patches' names), cut at its end to the key (D-942); an empty key
+      // has no name
       await emu.key(B.home, true);
       await emu.elapse(600);
       const view = await emu.texts();
       await emu.snap('palette-overview');
       await emu.key(B.home, false);
       await emu.elapse(400);
-      await check('palette: HOME held: the overview names palette 1 and 3, the empty ones EMPTY', view.includes('PALETTE') &&
-        view.some((t) => t.includes(name1)) && view.some((t) => t.includes(name3)) && view.some((t) => t.includes('EMPTY')), view.join(' | '));
-      await check('palette: HOME let go: the overview closes, the device page is back', (await emu.waitOwnPage(2000)) && !(await emu.text('EMPTY')));
+      await check('palette: HOME held: the sidebar names palette 1 and 3 on their keys, no title, no EMPTY', view.includes(name1) &&
+        view.includes(name3) && !view.includes('PALETTE') && !view.some((t) => t.includes('EMPTY')), view.join(' | '));
+      await check('palette: HOME let go: the sidebar closes, the device page is back', (await emu.waitOwnPage(2000)) && !(await emu.texts()).includes(name3),
+        (await emu.texts()).join(' | '));
       // a tap, stopped: at once
       await homeKey(2, 150);
       await check('palette: HOME + black key 3 tapped, stopped: palette 3 plays at once', (await emu.waitText(name3, 1500)) && !(await emu.text('NEXT:')));
@@ -5199,9 +5202,9 @@ async function main() {
       await emu.tap(B.play);
       await emu.elapse(700);
       await homeKey(0, 150);
-      // (the entry's first preset, then its patch: NEXT: 1 INIT | 8 LIRE, D-942)
-      const waiting = await emu.waitFor(async () => (await emu.texts()).some((t) => t.startsWith('NEXT: 1 ') && t.endsWith(name1)), 1500);
-      await check('palette: playing, palette 1 tapped: NEXT: 1 … 8 LIRE while it waits', waiting, (await emu.texts()).join(' | '));
+      // (an entry on its Init preset is named by its patch alone: NEXT: 1 8 LIRE, D-942)
+      const waiting = await emu.waitFor(async () => (await emu.texts()).includes(`NEXT: 1 ${name1}`), 1500);
+      await check('palette: playing, palette 1 tapped: NEXT: 1 8 LIRE while it waits', waiting, (await emu.texts()).join(' | '));
       await check('palette: then palette 1 plays (at the bar line)', (await emu.waitFor(async () => !(await emu.text('NEXT:')), 4000)) && (await emu.text(name1)));
       const d1 = await emu.diagWords(202);
       await check('palette: the switch loaded on a bar line (DIAG 202: the run tick a whole number of bars)',
@@ -5218,7 +5221,7 @@ async function main() {
       await emu.tap(B.play);
       await emu.snap('palette');
     },
-    async paletteNames() {   // D-942 (owner 2026-11-27): the FM-1 names an entry that keeps a preset by the preset, then the patch
+    async paletteNames() {   // D-942 (amended 2026-12-09): the FM-1 names an entry by its preset alone, no patch name
       /** HOME held, black key k (0..7: palette 1..8) held `ms`, both let go */
       const homeKey = async (k, ms) => {
         await emu.key(B.home, true);
@@ -5243,22 +5246,23 @@ async function main() {
       await homeKey(0, 1300);
       await check('palette names: saved to palette 1', await emu.waitText('PALETTE 1', 2000));
       await emu.elapse(1600);
-      // HOME held alone: the overview names palette 2 by its preset, then its patch (the screen's texts keep 31 characters)
+      // HOME held alone: the sidebar names palette 2 by its preset alone, cut at its end to the key (D-942)
       await emu.key(B.home, true);
       await emu.elapse(600);
       const view = await emu.texts();
       await emu.snap('palette-names-overview');
       await emu.key(B.home, false);
       await emu.elapse(400);
-      await check(`palette names: the overview's row 2 reads 2 ${preset} | SILVER BOX`, view.some((t) => t === `2 ${preset} | SILVER BOX`.slice(0, 31)), view.join(' | '));
-      await check('palette names: row 1 names 8 Lire, the empty ones EMPTY', view.some((t) => t.startsWith('1 ') && t.endsWith('8 LIRE')) && view.some((t) => / EMPTY$/.test(t)), view.join(' | '));
+      await check(`palette names: key 2 reads ${preset} (or its start), no SILVER BOX`, view.some((t) => t.length >= 3 && preset.startsWith(t))
+        && !view.some((t) => t.includes('SILVER BOX')), view.join(' | '));
+      await check('palette names: key 1 names 8 Lire, no EMPTY', view.includes('8 LIRE') && !view.some((t) => t.includes('EMPTY')), view.join(' | '));
       // playing, palette 2 tapped: the bar's NEXT: names it the same way while it waits
       await emu.tap(B.play);
       await emu.elapse(700);
       await homeKey(1, 150);
-      const next = await emu.waitText(`NEXT: 2 ${preset} | SILVER`, 1500);
+      const next = await emu.waitFor(async () => (await emu.texts()).includes(`NEXT: 2 ${preset}`), 1500);
       await emu.snap('palette-names-next');
-      await check(`palette names: NEXT: 2 ${preset} | SILVER BOX while it waits`, next, (await emu.texts()).join(' | '));
+      await check(`palette names: NEXT: 2 ${preset} while it waits`, next, (await emu.texts()).join(' | '));
       await check('palette names: then palette 2 plays', (await emu.waitFor(async () => !(await emu.text('NEXT:')), 4000)) && (await emu.text('SILVER BOX')));
       await emu.tap(B.play);
     },

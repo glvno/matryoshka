@@ -139,18 +139,18 @@ int main(void)
     want[str_len(want) - 1u] = 0;
     check("  turned back: it goes (N3)", !foot_has("*") && dn_label(d, lab) && !strcmp(lab, want));
     turn(d, 7);
-    {                                                   /* the palette list: the entry playing gets the asterisk */
+    {                                                   /* the screen mirror's name: the entry playing gets the asterisk */
         char out[PAL_LABEL];
         pal_ix[0].state = PAL_OK;
         memset(pal_ix[0].name, 0, PAL_NAME);
         memcpy(pal_ix[0].name, "8 LIRE", 6);
         strcpy(pal_pnames[0], pg_pname[d]);
         pal_cur = 0;
-        (void)pal_label(out, 0, 236u);
-        printf("      (the palette row: \"%s\")\n", out);
-        check("  the palette list: the playing entry's presets with the asterisk, then the patch", strstr(out, "*" MSG_PAL_SEP "8 LIRE") != 0);
+        (void)pal_label(out, 0);
+        printf("      (the mirror's name: \"%s\")\n", out);
+        check("  the mirror's name: the playing entry's presets with the asterisk, then the patch", strstr(out, "*" MSG_PAL_SEP "8 LIRE") != 0);
         pal_cur = PAL_NONE;
-        (void)pal_label(out, 0, 236u);
+        (void)pal_label(out, 0);
         check("  another entry: no asterisk", !strchr(out, '*'));
         pal_ix[0].state = PAL_EMPTY;
     }

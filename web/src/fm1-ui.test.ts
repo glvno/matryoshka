@@ -384,26 +384,32 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(saves).toBe(1);
   }, 30_000);
 
-  it('D-942: the copy\'s palette overview names an entry by its first preset, then its patch; with none the patch alone', async () => {
+  it('D-942: the copy\'s palette sidebar names an entry by its preset alone; with none its patch', async () => {
     const ui = await Fm1Ui.create(bytes);
     const kit = Object.keys(FM1_PRESETS).find((n) => /808/.test(n))!;
     expect(ui.load(encodePatch(FM1_PRESETS[kit]()), '808 KIT')).toBe(0);
     let t = 10_000;
-    // the overview's rows of positions 1 and 2 (pal_ui.c: from y 42, 19 px each)
-    const overview = (preset: string): string[] => {
-      ui.palette([{ state: 1, slot: 0, pattern: 0, name: 'MONOLITH D' }, { state: 1, slot: 1, pattern: 0, name: '808 KIT', preset }], 0, null);
+    // the sidebar's black keys 1 and 2 (pal_ui.c: x 164 to the edge, from y 39 and 58, 14 px each)
+    const sidebar = (name: string, preset: string): string[] => {
+      ui.palette([{ state: 1, slot: 0, pattern: 0, name: 'MONOLITH D' }, { state: 1, slot: 1, pattern: 0, name, preset }], 0, null);
       ui.button(BUTTONS.home, true);
       ui.tick((t += 400));
       const fb = ui.rgba();
-      const r = [42, 61].map((y) => Array.from(fb.subarray(y * 240 * 4, (y + 19) * 240 * 4)).join());
+      const key = (y0: number): string => {
+        const px: number[] = [];
+        for (let y = y0; y < y0 + 14; y++) px.push(...fb.subarray((y * 240 + 164) * 4, (y * 240 + 240) * 4));
+        return px.join();
+      };
+      const r = [key(39), key(58)];
       ui.button(BUTTONS.home, false);
       ui.tick((t += 100));
       return r;
     };
-    const plain = overview('');
-    const named = overview('BRIGHT PAD');
-    expect(named[0]).toBe(plain[0]);       // (no preset: the patch's name alone, as before)
-    expect(named[1]).not.toBe(plain[1]);   // BRIGHT PAD | 808 KIT
-    expect(overview('')[1]).toBe(plain[1]);
+    const plain = sidebar('808 KIT', '');
+    const named = sidebar('808 KIT', 'BRIGHT PAD');
+    expect(named[0]).toBe(plain[0]);       // (no preset: the patch's name)
+    expect(named[1]).not.toBe(plain[1]);   // BRIGHT PAD
+    expect(sidebar('SILVER BOX', 'BRIGHT PAD')[1]).toBe(named[1]);   // (the preset alone: no patch name)
+    expect(sidebar('808 KIT', '')[1]).toBe(plain[1]);
   }, 30_000);
 });

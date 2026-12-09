@@ -1072,18 +1072,27 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     with `DP_SCENE` for each (the glide, the name; no factory pattern, no pattern or song pointers, no PARAM_NOW:
     `dp_quiet`), then PALETTE_NOW alone. A preset stored or deleted meanwhile (`ps_seq`, `dn_epoch`) or any patch change
     calls it off. A scene of another patch is a switch whose devices stop at the marker. The hold over a scene of the
-    patch playing rewrites its devices' preset names (`pal_scene_names`) and writes no slot. The overview boxes a
-    scene's number; `pal_label` leaves the patch's name out when `pal_here`.
+    patch playing rewrites its devices' preset names (`pal_scene_names`) and writes no slot. The sidebar marks a
+    scene's key with a lilac square; `pal_label` leaves the patch's name out when `pal_here`.
   - **Save** (`pal_save`, HOME + black key held 1 s): the slot first when edited (`m1_store`), or, for a patch in no slot
     (`cur_from_editor`, set by `m1_apply`), the first empty slot named by PALETTE NAME (else `PATCH nn`); then the entry
     (`pal_capture`: the devices with a preset name; `pal_tempo_of`: the running patch's own tempo, Main's TEMPO row in
     `m1_cur`, never the global tempo) into its position.
-  - **Names** ([D-942](ledger/device-ui.md#D-942), [D-1457](ledger/device-ui.md#D-1457)): the overview (`pal_ui.c` `pal_draw`) and the bar's
-    `NEXT:` (`ui.c` `header_draw_now`) name an entry by `pal_label` (`ui.c`): its first device preset's name, ` | `, the
-    patch's name, fitted into the pixels given (the patch's name shortens first, then the preset's, neither below
-    `PAL_FIT_MIN`). The preset's name is read on demand through `pal_preset` (palette.h), not kept in `pal_ix`: the
-    device reads the entry's first device from the record (`palette.c`), the FM-1 tab takes it from the page
-    (`fm1w_palette_presets`, `fm1-ui.ts` `palette`), the host tests stand in.
+  - **Sidebar** ([D-942](ledger/device-ui.md#D-942)): HOME held alone 300 ms (`pal_ui.c` `pal_poll`) shows the keyboard
+    on its side along the right edge, x 144 to 239 and y 36 to 224, between the header and the footer: 20 px of white
+    key ends, then the eight black keys (76 × 14 px, 3-2-3, F#3 at the top) to the edge (`pal_draw`). The page goes on
+    beside it, plain: `lcd_ovl` `OVL_SIDE` (`lcd_ovl.h`) cuts every page draw at x 144 in those rows, and the bars'
+    width `bar_w` (`pages_ui.c`) drops from 228 to 132 px, so `bar_layout` keeps each value whole and shortens the name
+    first. The key held with HOME is framed, and a red bar along its foot grows over the 1 s hold that saves
+    (`pal_hold`).
+  - **Names** ([D-942](ledger/device-ui.md#D-942), [D-1457](ledger/device-ui.md#D-1457)): the sidebar's keys and the bar's
+    `NEXT:` (`ui.c` `header_draw_now`) name an entry by `pal_name` (`ui.c`): its device presets' names joined with
+    ` + `, or its scene's name, with no patch name; the patch's name only when the entry keeps no preset or its preset is
+    Init. A key cuts the name at its end to 60 px (`fit`), keeping the playing entry's live asterisk; the bar cuts it to
+    236 px. The screen mirror's name (`fm1live.c`) is `pal_label`: the presets, ` | `, the patch's name. The preset's
+    name is read on demand through `pal_preset` (palette.h), not kept in `pal_ix`: the device reads the entry's devices
+    from the record (`palette.c`), the FM-1 tab takes its first preset from the page (`fm1w_palette_presets`,
+    `fm1-ui.ts` `palette`), the host tests stand in.
   - **Link**: PALETTE (0x1E), op byte first: 0 GET → PALETTE_NOW; 1 ENTRY_GET pos → PALETTE_ENTRY (0x67: pos, then the
     ENTRY, nothing for an empty position); 2 PUT pos + ENTRY (none: empty it) → ACK (seq pos), PALETTE_NOW; 3 ORDER
     from[8] (new position i takes old from[i], 0xFF empty) → ACK (seq 0), PALETTE_NOW; 4 GO pos (0xFF cancels) → ACK
