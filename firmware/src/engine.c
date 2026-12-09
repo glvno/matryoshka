@@ -4994,7 +4994,8 @@ int eng_find(uint32_t type)
  * sounding parts move by their pitch class's change. A device setting, never a patch's (firmware/src/tuning.h) */
 static int16_t tun_q[12];                         /* the table played */
 static volatile int16_t tun_new[12];              /* the table handed over, until the render takes it */
-static volatile uint8_t tun_due;                  /* 1: a table waits for new notes, 2: for the sounding parts too */
+static volatile uint8_t tun_due;                  /* 1: a table waits for new notes, 2: for the sounding parts too, 3: the
+                                                   * table glides to it (ad_block; it stays 3 once there) */
 static uint8_t tun_blk;                           /* the table moved in this render: the Quantizers look again */
 /* adaptive just intonation (#1834, below), one object in .lowram on the device (zeroed at boot; the RAM region has no
  * room). mode (eng_tuning_adapt): 0 off, 1 zero-sum, 2 + k anchored on key k; cur: the chord taken + 1 (root x 8 + shape;
@@ -5006,7 +5007,7 @@ void eng_tuning(const int16_t *q16, int now)
     uint32_t i;
     for (i = 0; i < 12u; i++)
         tun_new[i] = q16[i];
-    tun_due = now ? 2u : 1u;
+    tun_due = now == 2 ? 3u : now ? 2u : 1u;
     ad.mode = 0;
 }
 void eng_tuning_get(int16_t *q16)
@@ -5018,6 +5019,8 @@ void eng_tuning_get(int16_t *q16)
 ENG_RARE void tun_take(void)
 {
     uint32_t i, due = tun_due, moved = 0;
+    if (due == 3u)                                /* (a glide: ad_block moves the table a step a block) */
+        return;
     tun_due = 0;                                  /* (first: a table handed over meanwhile waits for the next render) */
     if (due == 2u)
         for (i = 0; i < ENG_NPV; i++)
@@ -5031,7 +5034,8 @@ ENG_RARE void tun_take(void)
 }
 
 /* Adaptive just intonation (#1834; tuning.ts adFind / adaptTable / adSlew, engine.ts adBlock: the same rule, in the same
- * integers). At each block's start the pitch classes every held part and every Steps track without a Drum map sound make
+ * integers). At each block's start the pitch classes every held part (not the shared keyboard's when Main's keys play a
+ * Drum map) and every Steps track without a Drum map sound make
  * a mask; the best chord shape in it (AD_SHAPES on any root) is taken once it has led AD_HOLD blocks with the mask
  * unchanged, and the chord taken scores a bonus while it sounds whole, so a passing note does not move it. No match keeps
  * the last chord. TUNING ADAPT (ad.mode 1: zero-sum) and ADAPT C .. B (2 + k: anchored on key k) glide tun_q to the chord's
@@ -5129,9 +5133,22 @@ static void ad_block(void)
 {
     uint32_t m = 0, i, j, cnt = ad.mask >> 12 & 7u;
     int32_t c;
+    if (ENG_RARELY(tun_due == 3u)) {             /* a table received gliding (eng_tuning now 2): a step a block, the */
+        int16_t t[12], d[12];                    /* sounding parts with it */
+        for (i = 0; i < 12u; i++)
+            t[i] = tun_new[i];
+        if (ad_slew(tun_q, t, d)) {
+            for (i = 0; i < ENG_NPV; i++)
+                if (E.pv[i].note < 128u)
+                    E.pv[i].pitch += d[E.pv[i].note % 12u];
+            tun_blk = 1;
+        }
+    }
     if (!ad.mode && !(ad.mask & AD_WANT))         /* (nothing adapts: no analysis, no cost) */
         return;
-    for (i = 0; i < ENG_NPV; i++)
+    for (i = 0, j = 0; i < E.nmod && !j; i++)     /* (Main's keys into a Drum map play drums: the shared keyboard's */
+        j = E.node[i].type == T_DRUMMAP && E.node[i].ksrc == 1u;   /* part does not count) */
+    for (i = j; i < ENG_NPV; i++)
         if (E.pv[i].on && E.pv[i].note < 128u)
             m |= 1u << (E.pv[i].note % 12u);
     for (i = 0; i < E.ntrk; i++)

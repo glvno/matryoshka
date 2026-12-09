@@ -208,6 +208,52 @@ int main(void)
     blocks(settle);
     check("  off the Drum map: G major", ad.cur == CH(7, 0));
 
+    /* drums: with a Drum map on Main's keys, the shared keyboard's part (a kit played from the keys) does not count */
+    reset(1);
+    hold(I, 3);
+    blocks(settle);
+    {
+        static node_t one[1];
+        E.node = one;
+    }
+    E.nmod = 1;
+    E.node[0].type = T_DRUMMAP;
+    E.node[0].ksrc = 1;
+    E.pv[0].on = 1;
+    E.pv[0].note = 57;                           /* (A: with C E G it would make A minor seventh) */
+    blocks(settle);
+    check("a kit on Main's keys plays A over C E G: still C major", ad.cur == CH(0, 0));
+    E.node[0].ksrc = 0;                          /* (the same Drum map fed by nothing: the keyboard's part is a note) */
+    blocks(settle);
+    check("  no Drum map on the keys: the A counts (A minor seventh)", ad.cur == CH(9, 3));
+    E.nmod = 0;
+    E.pv[0].on = 0;
+
+    /* a real-time tuning received under a semitone away glides (eng_tuning now 2): a step a block, the parts with it */
+    reset(0);
+    hold(I, 3);
+    {
+        int16_t to[12], worst = 0;
+        int32_t before, b;
+        memset(to, 0, sizeof to);
+        to[4] = -747;                            /* (E a 5/4 over C) */
+        before = E.pv[2].pitch;
+        eng_tuning(to, 2);
+        tun_take();                              /* (eng_render's: a glide waits for ad_block) */
+        check("received, gliding: nothing moves at the render's start", tun_q[4] == 0 && tun_due == 3u);
+        for (b = 0; b < (int32_t)settle; b++) {
+            int16_t was = tun_q[4];
+            blocks(1);
+            worst = (int16_t)(was - tun_q[4] > worst ? was - tun_q[4] : worst);
+        }
+        snprintf(what, sizeof what, "  E glides to -747 in steps of at most %d, its part with it", (int)AD_STEP);
+        check(what, tun_q[4] == -747 && worst <= AD_STEP && worst > 0 && parts_follow() && E.pv[2].pitch != before);
+        to[4] = 0;
+        eng_tuning(to, 1);
+        tun_take();
+        check("  a table now (a semitone or more away, or the panel): at once", tun_q[4] == 0 && tun_due == 0 && parts_follow());
+    }
+
     /* adapt off: nothing in the table moves, whatever plays */
     reset(0);
     hold(II, 3);

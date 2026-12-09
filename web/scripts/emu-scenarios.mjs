@@ -1873,6 +1873,62 @@ async function main() {
       await page.evaluate(() => localStorage.removeItem('matryoshka.tuning'));
       await check('tuning: GLO again: the device page', await menuClose());
     },
+    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/3 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
+                            // (poly): C E G then A C E over USB MIDI; TUNING OUT sends each chord's table as real-time MTS,
+                            // the same bytes the editor's tuning.ts builds for C major, then A minor (pure over the root,
+                            // averaging to equal temperament)
+      const mts = () => page.evaluate(() => (window.__mtsLog ?? []).splice(0));
+      const want = (chord) => page.evaluate(async (c) => {
+        const { adaptTable, mtsMessage } = await import('/src/tuning.ts');
+        return mtsMessage(adaptTable(c, -1));
+      }, chord);
+      const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+      const hex = (ms) => ms.map((m) => m.map((b) => b.toString(16)).join(' ')).join(', ') || 'nothing';
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      await check('adaptTuning: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await page.evaluate(async () => {   // the FM-1's tuning messages (as the tuning scenario listens)
+        const a = window.__mtsAccess ??= await navigator.requestMIDIAccess({ sysex: true });
+        for (const p of a.inputs.values()) {
+          if (p.__mts) continue;
+          p.__mts = true;
+          p.addEventListener('midimessage', (e) => {
+            if (e.data[0] === 0xf0 && e.data[1] === 0x7f && e.data[3] === 8) (window.__mtsLog = window.__mtsLog ?? []).push(Array.from(e.data));
+          });
+        }
+      });
+      await check('adaptTuning: GLO > SYSTEM 3/3', await menuTo('TUNING OUT'));
+      for (let i = 0; i < 13; i++) {   // (EQUAL, JI C .. JI B, then ADAPT)
+        await emu.turn(ENC.k2, 1);
+        await emu.elapse(150);
+      }
+      await check('adaptTuning: K2 thirteen clicks right: TUNING ADAPT', (await rowValue('TUNING')) === 'ADAPT', await rowValue('TUNING'));
+      await emu.turn(ENC.k3, 1);
+      await emu.elapse(600);
+      const first = await mts(), eq = await want(-1);
+      await check('adaptTuning: TUNING OUT ON sends the table at once (no chord yet: equal temperament)', first.length === 1 && same(first[0], eq), hex(first));
+      await midi([[0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]);
+      await emu.elapse(600);
+      const cmaj = await mts(), c = await want(0 * 8 + 0);
+      await check('adaptTuning: C E G: one message, C major tuned pure and zero-sum', cmaj.length === 1 && same(cmaj[0], c), hex(cmaj));
+      await midi([[0x80, 67, 0], [0x90, 57, 100]]);
+      await emu.elapse(600);
+      const amin = await mts(), am = await want(9 * 8 + 1);
+      await check('adaptTuning: A C E (C and E held): one message, A minor', amin.length === 1 && same(amin[0], am), hex(amin));
+      await midi([[0x80, 57, 0], [0x80, 60, 0], [0x80, 64, 0]]);
+      await emu.elapse(400);
+      await check('adaptTuning: every note let go: the chord stays, nothing sent', !(await mts()).length);
+      await emu.turn(ENC.k3, -1);
+      await emu.elapse(150);
+      for (let i = 0; i < 13; i++) {
+        await emu.turn(ENC.k2, -1);
+        await emu.elapse(150);
+      }
+      await check('adaptTuning: back to TUNING EQUAL, TUNING OUT OFF', (await rowValue('TUNING')) === 'EQUAL', await rowValue('TUNING'));
+      await check('adaptTuning: GLO again: the device page', await menuClose());
+    },
     async patterns() {   // #375: a pattern or song chosen on the FM-1 reaches the editor, the editor's reaches the FM-1;
                          // Silver Box ships without them: the editor opens it with the patterns it shipped with up to 1.24.1
       const patterned = (name) => page.evaluate(async (n) => {

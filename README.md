@@ -315,8 +315,8 @@ To adapt only one part of a patch, set a Quantizer's `scale` to `adapt` (centred
 What to watch for:
 
 - A Steps track whose `pitch` output is cabled straight to an oscillator keeps the tuning its note started with until its next note; notes played through a Voicing glide.
-- Every note that sounds counts, a drum instrument's notes too (except a Drum map track's). Set TUNING back to EQUAL for a drum patch played over chords if its drums sound slightly retuned.
-- A receiving FM-1 jumps to each tuning it is sent instead of gliding.
+- Drums do not count: a Steps track that plays a Drum map, and the keys when they play a Drum map, are left out. A drum sound played as an ordinary instrument (through a Voicing) does count.
+- An FM-1 that receives the tuning glides to each chord at the same rate when the change is under a semitone; a larger change lands at once.
 
 ## Pan, crossfade, vowel, phaser, digitizer, noise colour
 

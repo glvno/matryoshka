@@ -341,7 +341,8 @@ export class Engine {
   }
   private adT = new Int16Array(12);
   private adD = new Array<number>(12).fill(0);
-  /** a block's start: the pitch classes every held part and every Steps track without a Drum map sound, the chord in them
+  /** a block's start: the pitch classes every held part (not the shared keyboard's when Main's keys play a Drum map) and
+   *  every Steps track without a Drum map sound, the chord in them
    *  (taken once it has led AD_HOLD blocks), and with adapt on, the table's glide toward its target, the sounding parts
    *  moving with it */
   private adBlock(): void {
@@ -352,8 +353,9 @@ export class Engine {
       for (const x of this.kb.parts) f(x);
       for (const g of this.groups) for (const x of g.parts) f(x);
     };
+    const kbDrums = this.maps.some((x) => x.src === -1);   // (Main's keys into a Drum map play drums: the shared keyboard's part does not count)
     parts((x) => {
-      if (x.on && x.note >= 0) m |= 1 << x.note % 12;
+      if (x.on && x.note >= 0 && !(kbDrums && x === this.kb.parts[0])) m |= 1 << x.note % 12;
     });
     for (const t of this.tracks) {
       const s = t.inst[0].state as StepsState;

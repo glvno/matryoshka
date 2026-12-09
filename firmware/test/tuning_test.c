@@ -61,7 +61,7 @@ int main(void)
         want[i] = (int16_t)((2 * d + (d < 0 ? -1 : 1)) / 3);
     }
     n = frame(f, 0x7F, 0x7F, 1, 3, 0x7F, 0x7F, v);
-    check("2-byte real time: a scale/octave frame, taken", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 1);
+    check("2-byte real time: a scale/octave frame, taken; every class under a semitone from the table now: it glides (#1834)", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 2);
     check("  TUNING shows MTS, kept 5 s later (the save's timer), not sent on", cfg.tun_key == TUN_MTS && gt_due && !sent_count);
     /* non-real time: new notes only */
     n = frame(f, 0x7E, 0x05, 1, 3, 0x7F, 0x7F, v);
@@ -73,9 +73,16 @@ int main(void)
         want[i] = (int16_t)((8192 * d + (d < 0 ? -75 : 75)) / 150);
     }
     n = frame(f, 0x7F, 0x10, 0, 3, 0x7F, 0x7F, v);
-    check("1-byte real time: a cent a step (65536 / 1200)", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 1 && want[0] == -1638);
+    check("1-byte real time: a cent a step (65536 / 1200), gliding", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 2 && want[0] == -1638);
     n = frame(f, 0x7E, 0x10, 0, 3, 0x7F, 0x7F, v);
     check("1-byte non-real time", mts_frame(f, n) == 1 && eng_tun_now == 0);
+    for (i = 0; i < 12u; i++)                   /* C from -30 cents to +99: a semitone or more lands at once */
+        v[i] = 8192 + (i ? 0 : 8110);
+    n = frame(f, 0x7F, 0x7F, 1, 3, 0x7F, 0x7F, v);
+    check("2-byte real time moving one class by a semitone or more: at once, not gliding", mts_frame(f, n) == 1 && eng_tun_now == 1);
+    for (i = 0; i < 12u; i++)                   /* (the 1-byte non-real-time frame again, for the channel checks) */
+        v[i] = 64 + (int32_t)i * 5 - 30;
+    n = frame(f, 0x7E, 0x10, 0, 3, 0x7F, 0x7F, v);
     /* channels: MIDI CHANNEL 9 (gg bit 1), 16 (ff bit 1), 1 (hh bit 0); OMNI takes any bit, none takes nothing */
     memset(eng_tun, 0, sizeof eng_tun);
     eng_tun_calls = 0;
