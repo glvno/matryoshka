@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
 /* The global tuning (#1795): an offset per pitch class that every patch plays in (engine.h eng_tuning), never a patch's.
- * GLO > SYSTEM 3/3 TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key), ADAPT and ADAPT C .. ADAPT B
+ * GLO > SYSTEM 3/4 TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key), ADAPT and ADAPT C .. ADAPT B
  * (adaptive just intonation, #1834: each chord tuned pure as it sounds, zero-sum or anchored on the key; engine.h
  * eng_tuning_adapt) or MTS (a tuning received); TUNING OUT: the panel's TUNING goes out over USB, under ADAPT each chord
  * the engine takes (tun_poll, at most one message per TUN_GAP_MS). Kept without SAVE in the settings extension
@@ -107,7 +107,7 @@ static int mts_frame(const uint8_t *p, uint32_t n)
     cfg.tun_key = any ? (uint8_t)TUN_MTS : 0u;
     gt_changed(fm1_ms);                         /* (kept 5 s later, as LIMITER) */
     if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 == 2u)
-        ui_dirty = 1;                           /* (GLO > SYSTEM 3/3 on screen: TUNING shows it) */
+        ui_dirty = 1;                           /* (GLO > SYSTEM 3/4 on screen: TUNING shows it) */
     return 1;
 }
 

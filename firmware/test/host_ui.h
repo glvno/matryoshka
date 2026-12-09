@@ -371,7 +371,7 @@ static int m1_patch_map(uint32_t src, uint32_t mod, uint32_t par, uint32_t lo, u
     return eng_map_edit(pv_bin, &pv_len, 3840u, src, mod, par, lo, hi, on);
 }
 #include "../src/midi_learn.c"
-/* midi_ble.c's, for the menu's BLUETOOTH row (D-1389): no radio on a host, so ON waits */
+/* midi_ble.c's, for the menu's BLUETOOTH, FM-1 LINK and FORGET rows (D-1389, #595): no radio on a host, so ON waits */
 static uint8_t ble_forced;
 static const char *ble_row_text(void) { return cfg.bluetooth ? "WAITING" : "OFF"; }
 /* usb.c's send, for TUNING OUT (tuning.h, #1795): what went out last and how often */
@@ -385,6 +385,9 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
     return 0;
 }
 #include "../src/tuning.h"
+static const char *blk_row_text(void) { return !cfg.link ? "OFF" : cfg.bluetooth ? "WAITING" : "BT OFF"; }
+static uint32_t host_forgets;
+static void blk_forget(void) { host_forgets++; }
 #include "../src/menu.c"
 /* what seq_ui.c reaches in proto.c and the HAL, for the preview */
 static struct { uint32_t buttons; } fm1_in;

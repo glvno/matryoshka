@@ -250,6 +250,10 @@ Per-part offsets of a poly assembly (detune, drift, brightness, envelope times, 
 
 The status-line indicator that shows the editor's link to the FM-1 (not connected, synced, not synced, patch too big to sync) and opens FM-1 & MIDI.
 
+### FM-1 LINK
+
+Two FM-1s playing together over Bluetooth, with no cable and no computer. One FM-1, the leader, has GLO > SYSTEM 4/4 > FM-1 LINK ON: it finds the other FM-1, connects to it and remembers it for the next power-on. Notes, controls and clock then go both ways ([D-1396](link-and-midi.md#D-1396)). Avoid: Ableton Link, which is a different thing (a tempo shared over a network).
+
 ### Font area
 
 The 10 flash sectors outside the firmware that hold the screen type's larger sizes, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).

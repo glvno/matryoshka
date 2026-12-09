@@ -142,6 +142,10 @@ static struct {
     uint8_t bo_count, bo_sent, bo_succ, bo_fail;   /* the active-scan backoff (Core Vol 6 Part B 4.4.3.2) */
     uint16_t bo_upper;
     uint32_t scan_evts;
+    uint32_t sc_req, sc_rsp, sc_rsp_req, sc_bad, sc_bad_rsp;   /* (Matryoshka #595, DIAG 219: SCAN_REQs sent, SCAN_RSPs, those
+                                                                * after our SCAN_REQ, reports with a bad status, of them headed
+                                                                * SCAN_RSP) */
+    uint16_t bo_max;                   /* (the backoff's largest upperLimit since the scan started) */
     /* initiating (state 3) and the master (state 6, HW §21.3 / §21.4) */
     uint8_t master;                    /* the connection is ours (state 6) */
     uint8_t init_hit, init_own_rand, init_peer_rand;   /* the target's ADV_IND seen: switch at the next event IRQ */

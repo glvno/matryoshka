@@ -244,8 +244,8 @@ static const uint8_t *pages_src(uint32_t *len) { *len = m1_cur_len; return m1_cu
 static uint32_t pages_capacity(void) { return sizeof m1_cur; }
 static uint32_t pages_gen(void) { return m1_gen; }
 #include "midi_learn.c"      /* MIDI learn (#1067): the learned controls move their rows; GLO > MIDI 3/4, the pad map 4/4 */
-#include "tuning.h"          /* the global tuning (#1795): GLO > SYSTEM 3/3 TUNING, MIDI Tuning Standard in and out */
-#include "midi_ble.c"        /* Bluetooth MIDI, peripheral only (#594, D-1372): GLO > SYSTEM 3/3 BLUETOOTH */
+#include "tuning.h"          /* the global tuning (#1795): GLO > SYSTEM 3/4 TUNING, MIDI Tuning Standard in and out */
+#include "midi_ble.c"        /* Bluetooth MIDI (#594, D-1372): GLO > SYSTEM 3/4 BLUETOOTH; FM-1 LINK (#595): SYSTEM 4/4 */
 #include "menu.c"
 #include "clock_out.h"       /* MIDI clock out (#473): the audio ISR times the ticks, the 2 kHz timer sends them */
 #include "seq_ui.c"

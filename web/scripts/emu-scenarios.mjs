@@ -1822,7 +1822,7 @@ async function main() {
       await emu.tap(B.glo);
       await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
     },
-    async tuning() {   // #1795: GLO > SYSTEM 3/3 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
+    async tuning() {   // #1795: GLO > SYSTEM 3/4 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
                        // the MIDI Tuning Standard's 2-byte real-time scale/octave message once TUNING OUT is on; the editor's
                        // FM-1 & MIDI > Tuning sends JI E to the ticked outputs (the emulator's port): the FM-1 shows MTS and
                        // sends nothing on; Equal: EQUAL again
@@ -1844,7 +1844,7 @@ async function main() {
         }
       });
       const tab = await menuTo('TUNING OUT');
-      await check('tuning: GLO > SYSTEM 3/3 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
+      await check('tuning: GLO > SYSTEM 3/4 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
         && (await rowValue('TUNING OUT')) !== 'ON');
       await mts();
       for (let i = 0; i < 3; i++) {
@@ -7034,14 +7034,14 @@ async function main() {
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
       if (DEVICE) return skip('editor ignore: the editor leaves an FM-1 at IGNORE alone', 'the test tools\' page connects to it by design (#702)');
-      /** GLO > SYSTEM's second page (ALGO steps MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/2, SYSTEM 2/2) */
+      /** GLO > SYSTEM's second page (ALGO steps MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/4, SYSTEM 2/4; 2/2 before 1.38, 2/3 before 1.41) */
       const editorRow = async () => {
         await emu.tap(B.glo);
-        for (let i = 0; i < 8 && !(await emu.text('SYSTEM 2/2')); i++) {   // (not 'EDITOR': the footer may say FROM EDITOR)
+        for (let i = 0; i < 8 && !(await emu.text('SYSTEM 2/')); i++) {   // (not 'EDITOR': the footer may say FROM EDITOR)
           await emu.turn(ENC.algo, 1);
           await emu.elapse(300);
         }
-        return emu.text('SYSTEM 2/2');
+        return emu.text('SYSTEM 2/');
       };
       const row = await editorRow();
       const was = (await emu.text('IGNORE')) ? 'IGNORE' : 'ALLOW';   // (left as found at the end; nothing here SAVEs it)
@@ -7051,7 +7051,7 @@ async function main() {
       }
       await emu.turn(ENC.k1, 1);
       await emu.elapse(400);
-      await check('editor ignore: GLO > SYSTEM 2/2, K1 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('SYSTEM 2/2')));
+      await check('editor ignore: GLO > SYSTEM 2/4, K1 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('SYSTEM 2/')));
       await emu.snap('editor-ignore');
       const gone = await until(async () => { const x = await T(); return !x.connected ? x : null; }, 4000);
       await check('editor ignore: set while linked, the editor lets go of the FM-1', !!gone, (await T()).status ?? '');

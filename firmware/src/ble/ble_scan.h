@@ -22,6 +22,7 @@
 #define BLE_SCAN_AGE_UNCONF_MS 3000u     /* an unconfirmed one (no BLE-MIDI UUID seen yet) */
 #endif
 #define BLE_NAME_MAX 16u                 /* a name kept (the store's too), cut longer ones */
+#define BLE_SCAN_REQ_MARK 0x10u          /* (Matryoshka #595) header bit 4 of a report the engine answered with our SCAN_REQ */
 
 /* what one report's AD structures say */
 struct ble_ad {
@@ -42,6 +43,7 @@ struct ble_found {
     char name[BLE_NAME_MAX + 1u];        /* Latin-1, terminated */
     uint16_t rssi;                       /* the engine's last RSSI word (HW §3 RSSI2), 0: none */
     uint8_t hits;                        /* reports heard lately (halved every age pass): the signal without RSSI */
+    uint8_t req, rsp;                    /* (Matryoshka #595) our SCAN_REQs to it, its SCAN_RSPs (since listed; at most 255) */
     uint32_t seen_ms, order;             /* last heard; when first listed (the list's order) */
 };
 
@@ -50,6 +52,9 @@ struct ble_scan_tab {
     uint32_t next_order;
     uint32_t gen;                        /* moves whenever what the list shows changes (the menu redraws) */
     uint32_t reports, kept, dropped_full, ignored_type, bad_ad;   /* counters (blell) */
+    uint16_t rsp_found, rsp_unknown;     /* (Matryoshka #595) SCAN_RSPs from a device in the table, from none */
+    uint8_t rsp_raw[12];                 /* (Matryoshka #595) the last SCAN_RSP of a BLE-MIDI device: its length, its first
+                                          * eleven octets of AdvData */
 };
 
 BLE_API void ble_ad_parse(const uint8_t *ad, uint32_t n, struct ble_ad *out);

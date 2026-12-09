@@ -960,7 +960,7 @@ uint32_t eng_beat_ticks(void);            /* a count-in click's ticks (METER_BEA
 #define ENG_VEL_LEVEL
 void eng_vel_level(int32_t q16);
 int32_t eng_vel_level_get(void);
-/* The global tuning (#1795, GLO > SYSTEM 3/3 TUNING; engine.ts setTuning): q16[pc] is pitch class pc's offset (C..B) in
+/* The global tuning (#1795, GLO > SYSTEM 3/4 TUNING; engine.ts setTuning): q16[pc] is pitch class pc's offset (C..B) in
  * octaves Q16, added where a note becomes pitch (a part's note, a Steps note, an equal-tempered built-in Quantizer scale).
  * Taken at the next render: new notes play it, and with now the sounding parts move too; now 2: they glide to it, a
  * syntonic comma per 100 ms (#1834: a real-time MTS tuning received). eng_tuning_get: the table set last */

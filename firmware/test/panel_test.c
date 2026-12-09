@@ -2212,10 +2212,10 @@ int main(void)
         check("  back to MONO", out_mono == 1u && !on_screen("MONO L"));
         enc(5, -1);
         check("  and back to STEREO", !out_mono && on_screen("STEREO"));
-        check("  the header says SYSTEM 1/3 (#702, D-1389)", on_screen("SYSTEM 1/3"));
+        check("  the header says SYSTEM 1/4 (#702, D-1389)", on_screen("SYSTEM 1/4"));
         enc(1, 1);
         check("ALGO again: SYSTEM's second page, EDITOR on K1 (#702)", menu_tab == MT_SYSTEM && menu_page2 && menu_page() && pages_now()->nrows == 4u
-              && pages_now()->par[0] == MR_EDITOR && on_screen("SYSTEM 2/3") && on_screen("EDITOR") && on_screen("ALLOW"));
+              && pages_now()->par[0] == MR_EDITOR && on_screen("SYSTEM 2/4") && on_screen("EDITOR") && on_screen("ALLOW"));
         check("  no armed-row line in the controls sheet's conditions there", !hc_menu_system());
         enc(2, 1);
         check("K1 right: EDITOR IGNORE", cfg.editor_ignore == 1u && on_screen("IGNORE"));
@@ -2232,7 +2232,7 @@ int main(void)
         enc(2, 4);
         enc(2, -1);
         check("  any turn steps once: ALLOW again", cfg.editor_ignore == 0u);
-        check("K2 on SYSTEM 2/3: 3.5MM OUT, ON as made, no mark in the footer (#631, #600 gone)", pages_now()->par[1] == MR_OUT35 && !on_screen("USB LEVEL") && !out_off
+        check("K2 on SYSTEM 2/4: 3.5MM OUT, ON as made, no mark in the footer (#631, #600 gone)", pages_now()->par[1] == MR_OUT35 && !on_screen("USB LEVEL") && !out_off
               && on_screen("3.5MM OUT") && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN);
         enc(3, -1);
         check("  K2 left: OFF, the red mark left of the battery (SCREEN: 3.5MM OFF)", out_off == 1u
@@ -2251,7 +2251,7 @@ int main(void)
         ui_full = 1;
         loop();
         check("  K2 right: ON again, the mark gone", out_off == 0u && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN && !on_screen(MSG_FOOT_OUT35_OFF));
-        check("K4 on SYSTEM 2/3: LIMITER, -6 DB as made (D-1468)", pages_now()->par[3] == MR_LIMITER && cfg.limiter == 2u && eg_cap == 2u
+        check("K4 on SYSTEM 2/4: LIMITER, -6 DB as made (D-1468)", pages_now()->par[3] == MR_LIMITER && cfg.limiter == 2u && eg_cap == 2u
               && on_screen("LIMITER") && on_screen("-6 DB"));
         enc(5, 1);
         enc(5, 1);
@@ -2288,14 +2288,14 @@ int main(void)
         enc(5, 1);
         check("  back at -6 DB", cfg.limiter == 2u && eg_cap == 2u);
         enc(1, -1);
-        check("ALGO back: SYSTEM 1/3", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/3"));
+        check("ALGO back: SYSTEM 1/4", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/4"));
         enc(1, 1);
         enc(1, 1);
-        check("ALGO twice: SYSTEM 3/3: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, CLICK at COUNT-IN as made",
+        check("ALGO twice: SYSTEM 3/4: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, CLICK at COUNT-IN as made",
               menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH
               && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_CLICK && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
               && eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
-              && on_screen("SYSTEM 3/3") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
+              && on_screen("SYSTEM 3/4") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
               && on_screen("CLICK") && on_screen("COUNT-IN"));
         gt_due = 0;
         enc(5, 1);
@@ -2356,6 +2356,46 @@ int main(void)
             enc(4, -1);
             eng_tuning_get(q);
             check("  back to EQUAL, TUNING OUT OFF", !cfg.tun_key && !cfg.tun_out && !q[6] && on_screen("EQUAL"));
+        }
+        enc(1, 1);
+        check("ALGO again: SYSTEM 4/4: FM-1 LINK and FORGET (#595), OFF and NONE as made", menu_tab == MT_SYSTEM && menu_page() && menu_page2 == 3u
+              && pages_now()->nrows == 2u && pages_now()->par[0] == MR_LINK && pages_now()->par[1] == MR_FORGET && !cfg.link && !cfg.peer[0]
+              && on_screen("SYSTEM 4/4") && on_screen("FM-1 LINK") && on_screen("FORGET") && on_screen("OFF") && on_screen("NONE"));
+        {
+            static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
+            uint32_t f = host_forgets;
+            gt_due = 0;
+            enc(2, 1);
+            loop();
+            check("  K1 right: FM-1 LINK ON, BT OFF while BLUETOOTH is OFF; kept 5 s later without SAVE", cfg.link == 1u && on_screen("BT OFF")
+                  && setting_bar(MR_LINK, 70u) == 70u && gt_due != 0u);
+            enc(1, -1);
+            enc(2, 1);
+            enc(1, 1);
+            loop();
+            check("  BLUETOOTH ON on SYSTEM 3/4: FM-1 LINK on 4/4 waits for the radio", cfg.bluetooth == 1u && menu_page2 == 3u && !on_screen("BT OFF")
+                  && on_screen("WAITING"));
+            memcpy(cfg.peer, peer, sizeof peer);
+            ui_full = 1;
+            loop();
+            check("  an FM-1 remembered: FORGET shows how its name ends (Matryoshka A1B2)", on_screen("A1B2") && setting_bar(MR_FORGET, 70u) == 70u);
+            enc(3, -1);
+            loop();
+            check("  K2 left: nothing forgotten", cfg.peer[0] == peer[0] && host_forgets == f);
+            gt_due = 0;
+            enc(3, 1);
+            loop();
+            check("  K2 right: forgotten, NONE, the link told; kept 5 s later without SAVE", !cfg.peer[0] && !cfg.peer[1] && !cfg.peer[3]
+                  && host_forgets == f + 1u && on_screen("NONE") && setting_bar(MR_FORGET, 70u) == 0u && gt_due != 0u);
+            enc(3, 1);
+            loop();
+            check("  K2 right again: nothing to forget", host_forgets == f + 1u);
+            enc(2, -1);
+            enc(1, -1);
+            enc(2, -1);
+            enc(1, 1);
+            loop();
+            check("  K1 left, and BLUETOOTH OFF on 3/4: FM-1 LINK and BLUETOOTH OFF again", !cfg.link && !cfg.bluetooth && menu_page2 == 3u);
         }
         enc(1, 1);
         check("ALGO again: EQ, the master EQ (#1107): LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", menu_tab == MT_EQ && menu_page()

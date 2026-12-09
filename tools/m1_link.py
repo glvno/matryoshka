@@ -50,8 +50,9 @@
   tools/m1_link.py cpuclock               (#735, DIAG page 131: the CPU clock from the PLL's multiplier, the rails' levels and
                                            dependent adds a microsecond timed on the 24 MHz timer; reads only, writes nothing;
                                            then the stock supply setup at boot: its result, and the rails before it)
-  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..216: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
-                                           connected, the last start's answer, the address), the MIDI counters each way,
+  tools/m1_link.py ble [on|off]           (#594, D-1389, DIAG pages 210..218: Bluetooth MIDI's state (BLUETOOTH saved, radio up,
+                                           connected, the last start's answer, the address, FM-1 LINK's state, #595),
+                                           the MIDI counters each way,
                                            the baseband driver's, the central's link-control messages with their instants'
                                            leads, how the last link ended, the incoming send times (the latest message
                                            after its send time, the offset's restarts) and the MIDI clock follower's state
@@ -842,6 +843,12 @@ def main():
               f"{s[7] >> 24:02X}:{s[7] >> 16 & 0xFF:02X}:..:{s[7] >> 8 & 0xFF:02X}:{s[7] & 0xFF:02X}"
               f" (name Matryoshka {s[7] >> 8 & 0xFF:02X}{s[7] & 0xFF:02X})")
         print(f"radio: {s[4]} ops, {s[5]} sections, {s[6] & 0xFFFF} baseband / {s[6] >> 16} SPI timeouts; {s[2]} interrupts")
+        if f >> 12 & 1:                                 # #595: FM-1 LINK (firmware/src/ble_link.h BLK_*, ble.h BLE_CF_*)
+            st = ["off", "searching", "connecting", "linked", "resting"][f >> 13 & 7] if (f >> 13 & 7) < 5 else f >> 13 & 7
+            fail = f >> 24
+            ended = {0: "-", 1: "lost", 2: "no BLE-MIDI service", 5: "GATT error", 8: "it asked for pairing",
+                     0xFF: "not reached in 10 s"}.get(fail, fail)
+            print(f"FM-1 LINK: {st}; last attempt or link ended: {ended}")
         m = words(BLE_PAGE + 3)
         print(f"MIDI in: {m[0]} taken, {m[1]} dropped, {m[2]} queue full, {m[3]} drained; out: {m[4]} queued, "
               f"{m[5]} queue full, {m[6]} sent; {m[7]} connections since boot")
@@ -869,6 +876,32 @@ def main():
               f"period {f[0] / 24000:.3f} ms, memory {f[5] & 0xFF} ticks{', a ramp' if f[5] >> 16 & 0xFF else ''}"
               f"{', a suspect held' if f[5] >> 24 else ''}; noise {f[2] / 24:.0f} us, residual mean {sg(f[3]) / 24:.0f} us, "
               f"the last tick filtered {sg(f[1]) / 24:+.0f} us from its own time")
+        if s[0] >> 12 & 1:                              # #595: FM-1 LINK's scan (DIAG 217) and its table (218)
+            p = link.ask(frame(0x2B, [BLE_PAGE + 7]), (0x4B, BLE_PAGE + 7))
+            if len(p) >= 33:
+                k = [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
+                print(f"FM-1 LINK scan: {k[0]} scan events, {k[1]} reports from the radio ({k[2]} lost, ring full); the table "
+                      f"since its last clearing: {k[3]} reports, {k[4]} kept, {k[5]} dropped (table full), {k[6] & 0xFFFF} "
+                      f"other types, {k[6] >> 16} bad; driver state {k[7] & 0xFF}, scanning {k[7] >> 8 & 0xFF}")
+                t = words(BLE_PAGE + 8)
+                q = link.ask(frame(0x2B, [BLE_PAGE + 9]), (0x4B, BLE_PAGE + 9))   # (219, 220: since #595's scan fix)
+                c = [int.from_bytes(bytes(q[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)] if len(q) >= 33 else None
+                for i in range(4):
+                    e, nm = t[2 * i], bytes(t[2 * i + 1].to_bytes(4, "little")).split(b"\0")[0].decode("latin-1")
+                    if e & 1:
+                        sr = f"; {c[6] >> 8 * i & 0xFF} SCAN_REQs to it, {c[7] >> 8 * i & 0xFF} SCAN_RSPs" if c else ""
+                        print(f"  entry {i}: ..:{e >> 16 & 0xFF:02X}:{e >> 8 & 0xFF:02X}{' random' if e & 4 else ''}"
+                              f"{', BLE-MIDI' if e & 2 else ''}{f', name ..{nm}' if e & 8 else ', no name'}; {e >> 24} hits{sr}")
+                if c:
+                    print(f"active scan: {c[0]} SCAN_REQs sent, {c[1]} SCAN_RSPs after one ({c[2]} in all); {c[3] & 0xFFFF} "
+                          f"reports with a bad status ({c[3] >> 16} headed SCAN_RSP); backoff upperLimit {c[4] & 0xFFFF} "
+                          f"(largest {c[4] >> 16}); the table: {c[5] & 0xFFFF} SCAN_RSPs from a device in it, {c[5] >> 16} "
+                          f"from none")
+                    r = link.ask(frame(0x2B, [BLE_PAGE + 10]), (0x4B, BLE_PAGE + 10))
+                    if len(r) >= 13:
+                        raw = bytes(r[1:13])
+                        print(f"  the last SCAN_RSP of a BLE-MIDI device: {raw[0]} octets of AdvData, "
+                              f"{raw[1:1 + min(raw[0], 11)].hex(' ') or '(none yet)'}")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:
