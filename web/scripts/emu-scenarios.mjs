@@ -5269,9 +5269,12 @@ async function main() {
     // #1481 (D-1800..D-1802, D-1470): a scene: Silver Box held into palette 2 with its engine on a factory preset, the entry
     // made a scene (DROP, at the bar line), the engine turned on to the next preset. Stopped, palette 2 tapped loads the
     // scene's preset in place at once; playing, it waits for the bar line and loads it in one pass (DIAG 202 words 3..7:
-    // the scenes counted, its bar line, the samples ahead, the pass time, the halves and the devices), no switch counted
-    // and the slot kept. HOME + black key 2 held 1 s over the scene writes the preset playing into it, no slot written.
-    // Palette 2 is put back after
+    // the scenes counted, its bar line, the samples ahead, the time until heard, the halves and the devices), no switch
+    // counted and the slot kept. HOME + black key 2 held 1 s over the scene writes the preset playing into it, no slot
+    // written. Then six engines (the 1.40.0 rig check's patch, stored in a free slot, palette 6) and two scenes of all six
+    // (palette 7 SIX, palette 8 BACK), recalled with four keys held while playing: every device loads, and the sound has
+    // them all within one audio half of the pass's start (the voices and unison kept: no patch reload, D-1800). The
+    // palette and the slot are put back after
     async paletteScene() {
       const pos = 1, NAME = 'DROP';
       const homeKey = async (k, ms) => {
@@ -5285,6 +5288,79 @@ async function main() {
         await emu.elapse(200);
       };
       const entry = () => page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+      /** six engines in a free slot and two scenes of all six (the 1.40.0 rig check's, build/release-1.40.0 r5): SIX puts
+       *  each on its second factory preset after Init, BACK on its first, as the patch was stored. Palette 6 plays the
+       *  slot, then SIX and BACK are recalled at the bar line with four keys held */
+      const sixScenes = async () => {
+        const made = await page.evaluate(async () => {
+          const { newPatch, connect } = await import('/src/patch.ts');
+          const { DEFS } = await import('/src/modules.ts');
+          const { insertAssembly } = await import('/src/assembly.ts');
+          const { FACTORY } = await import('/src/assemblies.ts');
+          const { wireEngine } = await import('/src/engines.ts');
+          const { applyPreset, presetsOf } = await import('/src/device-presets.ts');
+          const { entryOf } = await import('/src/preset-fit.ts');
+          const p = newPatch(DEFS);
+          p.name = 'SCENE SIX';
+          const out = p.modules.find((m) => m.type === 'output');
+          const used = ['basic poly', 'mono lead', 'Silver Box', 'supersaw stack', 'drift poly', 'Briefcase 3'].map((name, i) => {
+            const a = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === name), 300, 900 * i);
+            wireEngine(p, a);
+            if (i) connect(p, DEFS, a.outputs[0], { module: out.id, port: i & 1 ? 'r' : 'l' });
+            return a;
+          });
+          const put = (k) => used.every((a) => {
+            const x = presetsOf(p, a).filter((q) => q.factory && q.name !== 'Init')[k];
+            return !!x && applyPreset(p, a, x);
+          });
+          if (!put(0)) return null;
+          const json = JSON.stringify(p), bytes = window.__m1test.binFor(json);
+          const scene = (k, name) => (put(k), { ...entryOf(p, 0, 'SCENE SIX'), scene: { name, atOnce: false } });
+          return { json, bytes, six: scene(1, 'SIX'), back: scene(0, 'BACK') };
+        });
+        await check('palette scene: six engines: the patch and both scenes made (each engine has two factory presets)', !!made);
+        if (!made) return;
+        const free = (await page.evaluate(() => window.__m1test.slots())).find((s) => !s.used)?.slot;
+        await check('palette scene: six engines: the FM-1 has a free slot', free !== undefined);
+        if (free === undefined) return;
+        const P = [5, 6, 7], kept = await page.evaluate((ps) => Promise.all(ps.map((k) => window.__m1test.paletteEntry(k))), P);
+        const late = async () => (await emu.diagWords(119))[2];
+        const KEYS = [WHITE[0], WHITE[4], WHITE[7], WHITE[9]];
+        try {
+          await page.evaluate(async ([slot, m, ps]) => {
+            await window.__m1test.storeBin(slot, 'SCENE SIX', m.bytes);
+            const plain = window.__m1test.entryFor(slot, 'SCENE SIX', m.json);
+            await window.__m1test.putPaletteEntry(ps[0], { ...plain, devices: [] });
+            await window.__m1test.putPaletteEntry(ps[1], { ...m.six, slot });
+            await window.__m1test.putPaletteEntry(ps[2], { ...m.back, slot });
+          }, [free, made, P]);
+          await homeKey(P[0], 150);
+          await check('palette scene: six engines: palette 6 plays the stored patch', await emu.waitFor(async () => (await T()).slot === free, 6000), JSON.stringify(await T()));
+          await emu.elapse(1600);
+          await emu.tap(B.play);
+          await emu.elapse(700);
+          for (const k of KEYS) await emu.key(k, true);
+          await emu.elapse(1000);
+          for (const [k, name] of [[P[1], 'SIX'], [P[2], 'BACK']]) {
+            const l0 = await late(), d0 = await emu.diagWords(202);
+            await homeKey(k, 150);
+            const shown = await emu.waitFor(async () => emu.text(`SCENE ${k + 1}: ${name}`), 6000);
+            await emu.elapse(1500);
+            const d = await emu.diagWords(202), l1 = await late();
+            const timing = `bar line ${d[4] | 0}, heard ${d[6]} us into the pass over ${d[7] & 255} halves, the whole pass ${d[7] >>> 24} halves, ${d[7] >> 8 & 255} devices loaded, ${d[7] >> 16 & 255} left out, ${l1 - l0} late halves`;
+            console.log(`  palette scene: six engines, ${name}: DIAG 202: ${timing}`);
+            await check(`palette scene: six engines: ${name} at the bar line, all 6 loaded, heard within one audio half (DIAG 202)`,
+              shown && d[3] === d0[3] + 1 && (d[4] | 0) > 0 && d[2] === d0[2] && (d[7] >> 8 & 255) === 6 && (d[7] >> 16 & 255) === 0 && (d[7] & 255) <= 1, timing);
+          }
+        } finally {
+          for (const k of KEYS) await emu.key(k, false).catch(() => {});
+          await emu.tap(B.play).catch(() => {});
+          await page.evaluate(async ([ps, es, slot]) => {
+            for (let i = 0; i < ps.length; i++) await window.__m1test.putPaletteEntry(ps[i], es[i]);
+            await window.__m1test.eraseSlot(slot);
+          }, [P, kept, free]).catch(() => {});
+        }
+      };
       await check('palette scene: Silver Box opens, synced', await openSynced('Silver Box'));
       const factory = await factoryPresets('Silver Box'), at = factory.findIndex((x) => x.name === 'Init');
       const A = factory[at + 1]?.name.toUpperCase(), Bn = factory[at + 2]?.name.toUpperCase();
@@ -5341,6 +5417,7 @@ async function main() {
         await check(`palette scene: HOME + black key 2 held 1 s: scene ${NAME} now names ${Bn}, its slot and bar line kept`,
           e2?.scene?.name === NAME && e2.scene.atOnce === false && e2.slot === e0.slot && e2.devices.some((d) => d.name.toUpperCase() === Bn), JSON.stringify(e2));
         await emu.tap(B.play);
+        await sixScenes();
       } finally {
         await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
       }

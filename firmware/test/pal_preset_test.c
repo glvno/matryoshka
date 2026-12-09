@@ -428,15 +428,37 @@ static void tempo(void)
 }
 
 /* palette scenes (#1481, D-1802; palette.c pal_scene_request / pal_scene_poll / pal_scene_save): a scene's devices resolved
- * against the running patch (a device of no such structure and a preset of no such name left out, nothing changed), then
- * loaded in place: the running binary is the PRESET turn's, with no PARAM_NOW and the patch edited; the update takes each
- * named device's preset now, the marker and the rest kept */
+ * against the running patch (a device of no such structure and a preset of no such name left out, nothing changed) and
+ * staged (#1816: their presets decoded before the bar line), then loaded in place: the engine first, every staged
+ * device's values in it before the running binary changes (heard), no patch load; then the running binary is the PRESET
+ * turn's, with no PARAM_NOW and the patch edited; the update takes each named device's preset now, the marker and the rest
+ * kept. A scene not staged (no area: bank_buf held) loads the same */
+static uint32_t stage[(M1_PATCH_MAX - ENG_GLIDE_BYTES) / 4u];
+static int heard_bin_kept;
+static uint32_t heard_hash;
+static void scene_heard(void)
+{
+    heard_bin_kept = pv_len == was.len && !memcmp(was.bin, pv_bin, pv_len);
+    heard_hash = params_hash();
+}
+/* the scene devs (n bytes) resolved and loaded on the running patch, staged unless `bare`: the devices loaded, *w resolved,
+ * *ns staged */
+static uint32_t scene_load(const uint8_t *devs, uint32_t n, int bare, uint32_t *w, uint32_t *ns)
+{
+    uint8_t bin[PAL_DEVS];
+    uint16_t ent[PAL_DEVS];
+    keep();
+    *w = pal_scene_resolve(devs, n, bin, ent, bare ? 0 : (uint8_t *)stage, sizeof stage, ns);
+    heard_bin_kept = 0;
+    heard_hash = 0;
+    return pal_scene_load(bin, ent, *w, (const uint8_t *)stage, *ns, scene_heard);
+}
 static void scenes(void)
 {
-    uint8_t e[96], devs[96], bin[PAL_DEVS], up[PAL_ENTRY_MAX];
+    uint8_t e[96], devs[96], again[96], bin[PAL_DEVS], up[PAL_ENTRY_MAX];
     uint16_t ent[PAL_DEVS];
     char nm[17];
-    uint32_t d, structure, n, k, w, len, now0;
+    uint32_t d, structure, n, k, w, len, now0, gen, ns, hash, all;
     int c = -1;
     host_ps_init();
     check("scene: fixture loads", !fixture(PLAIN) && !run(PLAIN));
@@ -459,18 +481,26 @@ static void scenes(void)
     w = entry_of(e, pg_dev[d].bin, structure, 0, "NO SUCH SOUND") - 1u;
     memcpy(devs + n, e + 1, w);
     n += w;
+    memcpy(again, devs, all = n);                                  /* (devs is the update's below) */
     keep();
-    w = pal_scene_resolve(devs, n, bin, ent);
-    check("scene: the device found, the other two left out", w == 1u && bin[0] == pg_dev[d].bin && !(ent[0] & PR_USER));
+    w = pal_scene_resolve(devs, n, bin, ent, (uint8_t *)stage, sizeof stage, &ns);
+    check("scene: the device found and staged, the other two left out", w == 1u && ns == 1u && bin[0] == pg_dev[d].bin && !(ent[0] & PR_USER));
     check("scene: resolving changes nothing", kept());
     now0 = (uint32_t)param_now;
-    check("scene: loaded in place", pal_scene_load(bin, ent, w) == 1u);
+    gen = eng_generation();
+    heard_bin_kept = 0;
+    check("scene: loaded in place", pal_scene_load(bin, ent, w, (const uint8_t *)stage, ns, scene_heard) == 1u);
+    hash = params_hash();
+    check("scene: no patch load", eng_generation() == gen);
+    check("scene: heard with its values all in the engine, the running binary not yet changed",
+          heard_bin_kept && heard_hash == hash && hash != was.params);
     check("scene: no PARAM_NOW (the editor loads the scene itself)", (uint32_t)param_now == now0);
     check("scene: the device named by its preset", !ps_name_cmp(pg_pname[d], nm));
     memcpy(buf, pv_bin, pv_len);
     len = pv_len;
     check("scene: PRESET turn on the same patch", !turned(PLAIN, structure, structure, nm));
     check("scene: the running binary is the PRESET turn's", same_as_turned(len));
+    check("scene: the engine's values are the PRESET turn's", params_hash() == hash);
 
     /* the update, while the PRESET turn's patch runs: a device of no such structure (kept as it was), this device recorded
      * under NO SUCH SOUND (now its preset: its name and namespace), then the marker and a tempo (kept) */
@@ -492,6 +522,56 @@ static void scenes(void)
               && (uint32_t)rd32(up + at + 5u) == pg_pstructure[d] && up[at + 9u] == nl && !memcmp(up + at + 10u, pg_pname[d], nl)
               && !memcmp(up + at + 10u + nl, mk, 17));
     }
+    /* not staged (bank_buf held when it was asked for): each device loads whole, to the same binary */
+    check("scene bare: fixture runs", !run(PLAIN));
+    check("scene bare: resolved, nothing staged, loaded", scene_load(again, all, 1, &w, &ns) == 1u && w == 1u && ns == 0u);
+    memcpy(buf, pv_bin, pv_len);
+    check("scene bare: the running binary is the PRESET turn's", same_as_turned(pv_len));
+    host_ps_init();
+}
+
+/* a scene loads no patch, so it keeps a device's voices (#1816, D-1800): the capped Expander S on a user preset of two
+ * voices and another value; that value is heard and kept, the voices and the binary's group record stay */
+static void scene_poly(void)
+{
+    static int32_t vals[PS_MAXV];
+    uint8_t e[64];
+    uint32_t d, structure, voice, k, mod = 0, par = 0, w, ns, gen, parts, at, n;
+    uint8_t grp[ENG_GROUP_REC];
+    host_ps_init();
+    check("scene poly: fixture loads", !fixture(FX_POLY) && !run(FX_POLY));
+    d = dev_pick(1);
+    if (d >= pg_ndev)
+        return;
+    structure = pg_dev[d].structure;
+    for (voice = 0; voice < pg_dev[d].nrows && pg_dev[d].rows[2u * voice + 1u] != (POLY_ROW | ENG_POLY_PARTS); voice++)
+        ;
+    check("scene poly: a VOICES row", voice < pg_dev[d].nrows && dp_values(d) >= pg_dev[d].nrows);
+    if (voice >= pg_dev[d].nrows)
+        return;
+    memcpy(vals, pr_vals, pg_dev[d].nrows * sizeof *vals);
+    parts = (uint32_t)poly_value(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS);
+    vals[voice] = (parts == 2u ? 3 : 2) * 65536;
+    for (k = 0; k < pg_dev[d].nrows; k++) {
+        mod = pg_dev[d].rows[2u * k];
+        par = pg_dev[d].rows[2u * k + 1u];
+        if (mod != 0xFFu && !(par & POLY_ROW) && row_ok(mod, par) && !DEF_FIXED((uint32_t)eng_type(mod), par)
+            && DEFS[eng_type(mod)].pmin[par] < DEF_TOP(&DEFS[eng_type(mod)], par)) {
+            vals[k] = vals[k] == DEFS[eng_type(mod)].pmin[par] ? DEF_TOP(&DEFS[eng_type(mod)], par) : DEFS[eng_type(mod)].pmin[par];
+            break;
+        }
+    }
+    check("scene poly: user preset stores", k < pg_dev[d].nrows && !ps_put(structure, "OTHER VOICES", vals, pg_dev[d].nrows));
+    n = entry_of(e, pg_dev[d].bin, structure, structure, "other voices") - 1u;
+    at = 8u + ENG_GROUP_REC * (uint32_t)(eng_module_group(pg_dev[d].rows[2u * voice]) - 1);
+    memcpy(grp, pv_bin + at, sizeof grp);
+    gen = eng_generation();
+    check("scene poly: resolved, staged, loaded", scene_load(e + 1, n, 0, &w, &ns) == 1u && w == 1u && ns == 1u);
+    check("scene poly: no patch load", eng_generation() == gen);
+    check("scene poly: its voices kept, in the engine and the binary",
+          (uint32_t)poly_value(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS) == parts && !memcmp(pv_bin + at, grp, sizeof grp));
+    check("scene poly: its other value heard and kept", heard_bin_kept && eng_get_param(mod, par) == vals[k] && heard_hash == params_hash());
+    check("scene poly: the device named by its preset", !ps_name_cmp(pg_pname[d], "OTHER VOICES"));
     host_ps_init();
 }
 
@@ -502,6 +582,7 @@ int main(void)
     drawer();
     tempo();
     scenes();
+    scene_poly();
     if (failed) {
         printf("%d FAILED\n", failed);
         return 1;

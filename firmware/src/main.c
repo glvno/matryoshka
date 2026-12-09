@@ -1333,6 +1333,17 @@ static void *m1_glide_area(void)
     mir_drop();
     return bank_buf;
 }
+/* palette.c (#1816): bank_buf past the glide area for a scene's presets, staged while it waits for its bar line (a waiting
+ * scene keeps every other user out: m1_glide_area, SAVE, SLOT_GET and Big Screen wait while pal_next is set; a rebuilt
+ * drawer and any patch change call it off); 0 while a palette switch, a rebuilt FX drawer or a SLOT_GET borrow holds
+ * bank_buf. Big Screen's queue dropped */
+static uint8_t *pal_stage_area(void)
+{
+    if ((pal_next != PAL_NONE && !pal_sc) || drw_len || slot_bk)
+        return 0;
+    mir_drop();
+    return bank_buf + ENG_GLIDE_BYTES;
+}
 
 #include "fm1live.c"                                /* FM-1 Live over USB (#1716): Big Screen */
 
@@ -1685,7 +1696,8 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
 {
     uint64_t priv = pl_priv;
     int rc = poly_patch_set(m1_cur, m1_cur_len, mod, field, v, poly_reload);
-    m1_pat_load();                               /* (the engine loaded the binary again: its linked patterns from the
+    if (field == ENG_POLY_PARTS || field == ENG_POLY_UNISON)   /* (only these load the binary again, poly_patch_set) */
+        m1_pat_load();                           /* (the engine loaded the binary again: its linked patterns from the
                                                   * store again, #1202; the entries only it links stay its own) */
     pl_priv = priv;
     if (rc) {

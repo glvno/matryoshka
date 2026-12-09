@@ -124,4 +124,23 @@ describe('a palette scene loaded in place (#1481)', () => {
     expect(sceneFits(p, lost)).toBe(1);
     expect(applyScene(p, lost)).toEqual(['ELSEWHERE', 'NO SUCH']);
   });
+  it('keeps each Voicing\'s voices and unison, as the FM-1 does (it loads no patch for a scene, D-1800); its other rows load', () => {
+    const { p, b } = pair2();
+    const rows = rowOrder(p, b), values = currentValues(p, b);
+    const at = (param: string) => rows.findIndex((r) => r.param === param && p.modules.find((m) => m.id === r.module)!.type === 'alloc');
+    const [voices, unison, legato] = [at('voices'), at('unison'), at('legato')];
+    const alloc = p.modules.find((m) => m.id === rows[voices].module)!;
+    const was = { voices: values[voices], unison: values[unison], legato: values[legato] };
+    expect(was.voices).toBeGreaterThan(1);
+    addUserPreset(structureOf(p, b), 'Thin', values.map((v, i) => (i === voices ? Math.max(1, v - 1) : i === unison || i === legato ? 1 - Math.min(v, 1) : v)));
+    expect(applyScene(p, sceneOf(p, b.id, 'Thin'))).toEqual([]);
+    expect(b.preset).toBe('Thin');
+    expect(alloc.params.voices).toBe(was.voices);
+    expect(alloc.params.unison).toBe(was.unison);
+    expect(alloc.params.legato).toBe(1 - Math.min(was.legato, 1));
+    // (a PRESET turn, or a switch's patch load, sets them)
+    applyPreset(p, b, presetsOf(p, b).find((q) => q.name === 'Thin')!);
+    expect(alloc.params.voices).toBe(Math.max(1, was.voices - 1));
+    expect(alloc.params.unison).toBe(1 - Math.min(was.unison, 1));
+  });
 });

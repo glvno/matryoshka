@@ -30,20 +30,25 @@ static int32_t pal_last_rt = -1;                 /* the last switch: the run tic
 static uint32_t pal_last_bar, pal_switches;      /* ticks then, switches since power-on (DIAG page 202) */
 
 /* a scene waiting to load in place (#1481): pal_next is it while pal_sc is 1; its bar line's run tick (-1 at once), its
- * resolved devices (their binary index and list entry, pages_ui.c pal_scene_resolve), how many it names, and the preset
- * store's counts when it was resolved (a preset stored or deleted meanwhile calls it off) */
-static uint8_t pal_sc ENG_POOL, pal_sc_n ENG_POOL, pal_sc_all ENG_POOL;
+ * resolved devices (their binary index and list entry, pages_ui.c pal_scene_resolve), how many it names, how many of
+ * them wait staged in bank_buf (pal_stage_area, #1816), and the preset store's counts when it was resolved (a preset
+ * stored or deleted meanwhile calls it off) */
+static uint8_t pal_sc ENG_POOL, pal_sc_n ENG_POOL, pal_sc_all ENG_POOL, pal_sc_ns ENG_POOL;
 static int32_t pal_sc_bar ENG_POOL;
 static uint32_t pal_sc_sig ENG_POOL;
 static uint8_t pal_sc_bin[PAL_DEVS] ENG_POOL;
 static uint16_t pal_sc_ent[PAL_DEVS] ENG_POOL;
 static uint32_t pal_sc_dg[5] ENG_POOL;           /* the last scene's DIAG 202 words 3..7 (pal_diag) */
+static uint8_t *pal_stage_area(void);            /* main.c: bank_buf for a waiting scene's staged presets, 0 while held */
+#define PAL_STAGE_CAP (M1_PATCH_MAX - ENG_GLIDE_BYTES)   /* (past the glide area the scene's own load glides in) */
 
 /* DIAG page 202 (main.c m1_diag): the last switch's run tick at the load (a bar line's when it waited for one), the bar's
  * ticks then, the switches since power-on; then the scenes loaded in place since power-on, the last one's bar line (its
- * run tick, -1 at once), the samples from the next audio half's start to it when its pass began, the pass's time in
- * microseconds, and the audio halves rendered during the pass | its devices loaded << 8 | left out << 16: eight u32 LE
- * (tools/m1_link.py, the scenarios check a switch lands on a bar and a scene within a half of it) */
+ * run tick, -1 at once), the samples from the next audio half's start to it when its pass began, the microseconds from
+ * the pass's start until every device's values were in the engine (the scene heard), and the audio halves rendered in
+ * that time | its devices loaded << 8 | left out << 16 | the audio halves rendered during the whole pass (the running
+ * binary and the names after the engine) << 24: eight u32 LE (tools/m1_link.py, the scenarios check a switch lands on a
+ * bar and a scene within a half of it) */
 static uint32_t pal_diag(uint8_t *out)
 {
     uint32_t w[8] = { (uint32_t)pal_last_rt, pal_last_bar, pal_switches, pal_sc_dg[0], pal_sc_dg[1], pal_sc_dg[2], pal_sc_dg[3],
@@ -228,26 +233,32 @@ static void pal_scene_msg(uint32_t pos, uint32_t got, uint32_t left)
     ui_msg(m, NUDGE_MS);
 }
 
-/* a scene of the patch playing asked for (pal_request): its devices resolved now (pages_ui.c pal_scene_resolve), then it
- * waits for its bar line (a waiting scene's, else the first at least PAL_LEAD_SAMPLES away), or for the main loop's next
- * pass when the transport is stopped or the scene lands at once (pal_switch_poll: never loaded from inside a link
- * command or a key's frame). A switch waiting is called off. S_OK; S_LOAD when nothing of it fits (the bar says so,
- * nothing changes, a switch or scene waiting stays) */
+/* a scene of the patch playing asked for (pal_request): its devices resolved now (pages_ui.c pal_scene_resolve) and
+ * staged in bank_buf (pal_stage_area: their presets decoded, so the bar line decodes nothing, #1816), then it waits for
+ * its bar line (a waiting scene's, else the first at least PAL_LEAD_SAMPLES away), or for the main loop's next pass when
+ * the transport is stopped or the scene lands at once (pal_switch_poll: never loaded from inside a link command or a
+ * key's frame). A switch waiting is called off. S_OK; S_LOAD when nothing of it fits (the bar says so, nothing changes, a
+ * switch or scene waiting stays) */
 static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32_t *aux)
 {
-    uint8_t e[PAL_ENTRY_MAX], bin[PAL_DEVS];
+    uint8_t e[PAL_ENTRY_MAX], bin[PAL_DEVS], *area = pal_stage_area();
     uint16_t ent[PAL_DEVS];
-    uint32_t n = pal_entry(pos, e), mk, got, i;
+    uint32_t n = pal_entry(pos, e), mk, got, i, ns;
     int32_t bar;
     if (!pal_devs_end(e, n, &mk) || !mk)
         return S_MISSING;
-    got = pal_scene_resolve(e + PAL_FIXED, mk - PAL_FIXED, bin, ent);
+    got = pal_scene_resolve(e + PAL_FIXED, mk - PAL_FIXED, bin, ent, area, PAL_STAGE_CAP, &ns);
     if (!got) {
         pal_scene_msg(pos, 0, 0);
         return S_LOAD;
     }
     bar = pal_sc ? pal_sc_bar : eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
     (void)pal_unwait();
+    if (!area) {                                 /* (a switch or a rebuilt drawer waited in bank_buf: it is the scene's now) */
+        bank_claim();
+        if ((area = pal_stage_area()))
+            got = pal_scene_resolve(e + PAL_FIXED, mk - PAL_FIXED, bin, ent, area, PAL_STAGE_CAP, &ns);
+    }
     if (pal_ix[pos].rsv & PAL_IX_NOW)
         bar = -1;
     for (i = 0; i < got; i++) {
@@ -255,6 +266,7 @@ static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32
         pal_sc_ent[i] = ent[i];
     }
     pal_sc_n = (uint8_t)got;
+    pal_sc_ns = (uint8_t)ns;
     pal_sc_all = (uint8_t)(e[PAL_FIXED - 1u] - 1u);
     pal_sc_bar = bar;
     pal_sc_sig = ps_seq + dn_epoch;
@@ -266,10 +278,18 @@ static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32
     return S_OK;
 }
 
+/* the time and the audio halves when a scene's values were all in the engine (pages_ui.c pal_scene_load's heard) */
+static uint32_t pal_sc_heard[2];
+static void pal_scene_heard(void)
+{
+    pal_sc_heard[0] = fm1_ticks();
+    pal_sc_heard[1] = eng_halves;
+}
 /* the main loop (pal_switch_poll): a waiting scene loads once its bar line falls in the next audio half (on MIDI clock
- * also once the bar's tick has come; stopped or at once: now), in one pass: the values take effect from that half's first
- * sample. The editor hears PALETTE_NOW alone (no PARAM_NOW: it loads the scene itself). A preset stored or deleted since
- * the request calls it off */
+ * also once the bar's tick has come; stopped or at once: now), in one pass: its staged devices' values reach the engine
+ * first, all of them, and take effect from that half's first sample; the running binary and the names follow
+ * (pal_scene_load). The editor hears PALETTE_NOW alone (no PARAM_NOW: it loads the scene itself). A preset stored or
+ * deleted since the request calls it off */
 static __attribute__((noinline)) void pal_scene_poll(void)
 {
     uint32_t pos = pal_next, due = pal_sc_bar < 0 ? 0u : eng_samples_to(pal_sc_bar), t0, h0, got;
@@ -283,13 +303,15 @@ static __attribute__((noinline)) void pal_scene_poll(void)
     }
     t0 = fm1_ticks();
     h0 = eng_halves;
-    bank_claim();                                /* (bank_buf for the loads' glides: a waiting drawer rebuild is dropped) */
-    got = pal_scene_load(pal_sc_bin, pal_sc_ent, pal_sc_n);
+    bank_claim();                                /* (bank_buf's glide area for the loads: a waiting drawer rebuild is
+                                                  * dropped; the staged presets past it stay) */
+    got = pal_scene_load(pal_sc_bin, pal_sc_ent, pal_sc_n, bank_buf + ENG_GLIDE_BYTES, pal_sc_ns, pal_scene_heard);
     pal_sc_dg[0]++;
     pal_sc_dg[1] = (uint32_t)pal_sc_bar;
     pal_sc_dg[2] = due;
-    pal_sc_dg[3] = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-    pal_sc_dg[4] = ((eng_halves - h0) & 0xFFu) | got << 8 | (uint32_t)(pal_sc_all - got) << 16;
+    pal_sc_dg[3] = (pal_sc_heard[0] - t0) / FM1_TICKS_PER_US;
+    pal_sc_dg[4] = ((pal_sc_heard[1] - h0) & 0xFFu) | got << 8 | (uint32_t)(pal_sc_all - got) << 16
+                   | ((eng_halves - h0) & 0xFFu) << 24;
     pal_scene_msg(pos, got, pal_sc_all - got);
     if (got)
         pal_cur = (uint8_t)pos;

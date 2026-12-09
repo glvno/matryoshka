@@ -628,8 +628,9 @@ def palette_timing(w):
     """DIAG 202's eight words (palette.c pal_diag): the last switch and the last scene loaded in place, as text"""
     sw = f"last switch at run tick {w[0] if w[0] < 1 << 31 else -1} (bar {w[1]} ticks), {w[2]} switches"
     bar = w[4] if w[4] < 1 << 31 else -1
-    return [sw, f"last scene: bar line {bar}, {w[5]} samples ahead of it at the pass, the pass {w[6]} us over "
-            f"{w[7] & 255} audio halves, {w[7] >> 8 & 255} devices loaded, {w[7] >> 16 & 255} left out; {w[3]} scenes"]
+    return [sw, f"last scene: bar line {bar}, {w[5]} samples ahead of it at the pass, heard {w[6]} us into it over "
+            f"{w[7] & 255} audio halves, the whole pass {w[7] >> 24} halves, {w[7] >> 8 & 255} devices loaded, "
+            f"{w[7] >> 16 & 255} left out; {w[3]} scenes"]
 
 
 def palette_command(link, a, out=print):

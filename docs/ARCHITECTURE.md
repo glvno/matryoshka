@@ -1066,11 +1066,16 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     or with no device before it, is malformed; `pal_check` sets `pal_ix.rsv` bit 0 scene, bit 1 at once). A scene of the
     patch playing (`pal_here`: the slot playing holds its patch, or the editor's patch came under its name) is resolved at
     the request (`pages_ui.c` `pal_scene_resolve`: each device by index and structure, else the first of that structure,
-    its preset by `dp_preset_of`, checked by `dp_take`; a drawer rebuild is left out) into `pal_sc_bin` / `pal_sc_ent`;
-    no fade is armed. The main loop (`pal_switch_poll` → `pal_scene_poll`) loads them in one pass once the bar line is
-    within the next half (`eng_samples_to` ≤ 128; stopped, or at once: the next pass): `pal_scene_load` runs `dp_load_e`
-    with `DP_SCENE` for each (the glide, the name; no factory pattern, no pattern or song pointers, no PARAM_NOW:
-    `dp_quiet`), then PALETTE_NOW alone. A preset stored or deleted meanwhile (`ps_seq`, `dn_epoch`) or any patch change
+    its preset by `dp_preset_of`, checked by `dp_take`; a drawer rebuild is left out) into `pal_sc_bin` / `pal_sc_ent`,
+    and each device's decoded values, namespaces and name staged in `bank_buf` past the glide area (`pal_stage_area`:
+    `pal_st_t` records, `pal_sc_ns` of them; a waiting switch or drawer rebuild there is called off first, and with no
+    room left the rest load unstaged); no fade is armed. The main loop (`pal_switch_poll` → `pal_scene_poll`) loads them
+    in one pass once the bar line is within the next half (`eng_samples_to` ≤ 128; stopped, or at once: the next pass):
+    `pal_scene_load` gives the engine every staged device's values first (`pal_scene_pass` with `dp_ph` `DP_PH_ENG`: the
+    glide), loads any unstaged device whole (`dp_load_e` with `DP_SCENE`), marks the scene heard (DIAG 202 word 6), then
+    writes the running binary (`DP_PH_BIN`) and the names. No factory pattern, no pattern or song pointers, no PARAM_NOW
+    (`dp_quiet`), and no VOICES or UNISON row (`dp_poly_set`: only a patch load sets them, and `poly_row_set` would
+    reload the patch); then PALETTE_NOW alone. A preset stored or deleted meanwhile (`ps_seq`, `dn_epoch`) or any patch change
     calls it off. A scene of another patch is a switch whose devices stop at the marker. The hold over a scene of the
     patch playing rewrites its devices' preset names (`pal_scene_names`) and writes no slot. The sidebar marks a
     scene's key with a lilac square; `pal_label` leaves the patch's name out when `pal_here`.
