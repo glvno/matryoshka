@@ -1181,7 +1181,7 @@ static volatile uint8_t transport_on; /* the transport (eng_transport) */
 typedef struct { uint32_t n, t, per, rate, len, ahead; } fol_t;
 static fol_t fol ENG_POOL;
 static volatile uint32_t fol_heard ENG_POOL;
-static uint8_t top_late ENG_POOL;
+static uint8_t top_late;
 #define FOL_TPS8 ((uint32_t)((24000000ull << 8) / ENG_SR))              /* 24 MHz counts a sample, Q8 */
 #define FOL_SPT32 ((uint32_t)(((uint64_t)ENG_SR << 32) / 24000000u))    /* samples a 24 MHz count, Q32 */
 /* MIDI Start (eng_transport_top, #870) and Continue after a Song Position (eng_transport_at, #596): the main loop notes the
