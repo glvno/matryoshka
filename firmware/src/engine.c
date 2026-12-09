@@ -765,7 +765,7 @@ typedef struct {
                                                     * again when the step changes or its rate moves */
         struct { int16_t *buf; uint32_t w, seed; int32_t lp, s1, err, burst, blen, cnt; uint16_t peak, ppeak, zc; uint8_t ex, mode; int8_t zk; } str;   /* the String's and the Comb's line with its exponent and loop state (str_run) */
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
-        struct { const int32_t *tab; int32_t lo, hi, q; int8_t si, root; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (q, the output) holds while 12 x in - root stays in (lo, hi]; si, root: the scale and root that window is for */
+        struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
         struct { int16_t *buf; uint32_t w, phase; } ch;
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
@@ -13954,8 +13954,104 @@ static const uint8_t SC_AT[] = {0, 12, 19, 26, 31, 36, 43, 50, 56, 62, 64, 65, 7
 #define N_SCALES ((int32_t)sizeof SC_AT - 1)
 #define OCT_Q16 (12 * ENG_ONE)
 
+/* a / b rounded down (b > 0) */
+static inline int32_t fdiv(int32_t a, int32_t b)
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+/* the scale the Quantizer plays (qn.si: a built-in one, or a custom one of the patch, sc_load; one not set plays
+ * chromatic): its *n degrees in Q16 semitones, ascending in [0, *per), a built-in one's copied into buf; *et: an
+ * equal-tempered built-in one (not just major, the last), which follows the global tuning (scales.ts scaleQ16) */
+static __attribute__((noinline)) const int32_t *quant_scale(const inst_t *it, int32_t *buf, int32_t *n, int32_t *per, int32_t *et)
+{
+    int32_t k = it->s.qn.si, j;
+    const int32_t *t = it->s.qn.tab;
+    if (k >= N_SCALES && t && t[k - N_SCALES]) {
+        t += t[k - N_SCALES];
+        *n = t[0];
+        *per = t[1];
+        *et = 0;
+        return t + 2;
+    }
+    k = k < N_SCALES ? k : 0;
+    *n = SC_AT[k + 1] - SC_AT[k];
+    *per = OCT_Q16;
+    *et = k != N_SCALES - 1;
+    for (j = 0; j < *n; j++)
+        buf[j] = (int32_t)SC_DEG[SC_AT[k] + j] << 4;
+    return buf;
+}
+/* the scale (quant_scale) and f (Q16, 0..1), how far the grid has moved from root qn.root's to root qn.rb's (GLIDE,
+ * format 78; 0 for STEP) */
+typedef struct { const int32_t *d; int32_t n, per, et, f, buf[12]; } qg_t;
+/* degree j of the scale on the lattice it repeats as: below 0 and from n on, a period down or up per n */
+static int32_t qg_deg(const qg_t *g, int32_t j)
+{
+    int32_t o = fdiv(j, g->n);
+    return g->d[j - o * g->n] + o * g->per;
+}
+/* the output of the note a (Q16 semitones above C4): octaves Q16, with its pitch class's offset of the global tuning on an
+ * equal-tempered built-in scale (et; a is then whole semitones) */
+static int32_t quant_out(int32_t a, int32_t et)
+{
+    int32_t q = a / 12, pc = a / ENG_ONE % 12;
+    return et ? q + tun_q[pc < 0 ? pc + 12 : pc] : q;
+}
+/* note j of the grid (Q16 semitones above C4): degree j on root qn.root, moved f of the way to degree j + qn.sh on root
+ * qn.rb (quant_pair); its output in *qo (octaves Q16, the same line between the two notes' outputs) */
+ENG_SMALL static int32_t qg_note(const inst_t *it, const qg_t *g, int32_t j, int32_t *qo)
+{
+    int32_t a = it->s.qn.root * ENG_ONE + qg_deg(g, j), b = it->s.qn.rb * ENG_ONE + qg_deg(g, j + it->s.qn.sh), qa;
+    if (qo) {
+        qa = quant_out(a, g->et);
+        *qo = qa + mul16(quant_out(b, g->et) - qa, g->f);
+    }
+    return a + mul16(b - a, g->f);
+}
+/* the last degree j of d (n of them) at or under w (d[j] <= w < d[j + 1]; -1 below the first), by halves, as a custom
+ * scale may hold ENG_SC_POOL notes */
+static int32_t sc_below(const int32_t *d, int32_t n, int32_t w)
+{
+    int32_t j = -1, top = n, mid;
+    while (top - j > 1) {
+        mid = (j + top) >> 1;
+        if (d[mid] <= w)
+            j = mid;
+        else
+            top = mid;
+    }
+    return j;
+}
+/* GLIDE: the nearest note of the grid to s = 12 x in (Q16 semitones; modules.ts quantGlide), ties down; its index k, its
+ * output and the window (lo, hi] of s that keeps it, halfway to the notes either side. It starts from the degree on root
+ * qn.root under s and steps (the grid rises with j and lies between the two roots' grids) */
+ENG_RARE ENG_SMALL void qg_find(inst_t *it, int32_t s)
+{
+    qg_t g;
+    int32_t w = s - it->s.qn.root * ENG_ONE, j, g0, g1, g2;
+    g.d = quant_scale(it, g.buf, &g.n, &g.per, &g.et);
+    g.f = it->s.qn.f;
+    g0 = fdiv(w, g.per);
+    j = sc_below(g.d, g.n, w - g0 * g.per) + g0 * g.n;
+    while (qg_note(it, &g, j + 1, 0) <= s)
+        j++;
+    while ((g1 = qg_note(it, &g, j, 0)) > s)
+        j--;
+    g2 = qg_note(it, &g, j + 1, 0);
+    if (s - g1 > g2 - s) {
+        j++;
+        g0 = g1;
+        g1 = g2;
+        g2 = qg_note(it, &g, j + 1, 0);
+    } else
+        g0 = qg_note(it, &g, j - 1, 0);
+    qg_note(it, &g, j, &it->s.qn.q);
+    it->s.qn.k = j;
+    it->s.qn.lo = g0 + ((g1 - g0) >> 1);
+    it->s.qn.hi = g1 + ((g2 - g1) >> 1);
+}
 /* degree j of a scale of n degrees d (ascending in [0, per)) on the lattice it repeats as: below 0 and from n on, a period
- * down or up per n */
+ * down or up per n (j stays within a period or two of the scale here, so the loops are short) */
 static inline int32_t sc_deg(const int32_t *d, int32_t n, int32_t per, int32_t j)
 {
     int32_t off = 0;
@@ -13965,69 +14061,120 @@ static inline int32_t sc_deg(const int32_t *d, int32_t n, int32_t per, int32_t j
         off += per;
     return d[j] + off;
 }
-/* The Quantizer's note for s = 12 x in - root (Q16 semitones; scales.ts quantizeSemis): the nearest degree of its scale
- * (si: a built-in one, or a custom one of the patch, sc_load; one not set plays chromatic), ties down. The output, and the
- * window (lo, hi] of s that keeps it: halfway to the degrees either side (rounded down, so a tie goes down) */
+/* The Quantizer's note for s = 12 x in (Q16 semitones; scales.ts quantizeSemis): the nearest degree of its scale on the
+ * root, ties down. The output, and the window (lo, hi] of s that keeps it: halfway to the degrees either side (rounded
+ * down, so a tie goes down). GLIDE's grid between two roots: qg_find */
 ENG_RARE void quant_find(inst_t *it, int32_t s)
 {
-    int32_t buf[12], k = it->s.qn.si, n, per, oct, w, j, top, mid, base, c;
-    const int32_t *d = buf, *t = it->s.qn.tab;
-    if (k >= N_SCALES && t && t[k - N_SCALES]) {
-        t += t[k - N_SCALES];
-        n = t[0];
-        per = t[1];
-        d = t + 2;
-    } else {
-        k = k < N_SCALES ? k : 0;
-        n = SC_AT[k + 1] - SC_AT[k];
-        per = OCT_Q16;
-        for (j = 0; j < n; j++)
-            buf[j] = (int32_t)SC_DEG[SC_AT[k] + j] << 4;
+    int32_t buf[12], n, per, et, oct, w, j, base, c, r = it->s.qn.root * ENG_ONE;
+    const int32_t *d;
+    if (it->s.qn.f) {
+        qg_find(it, s);
+        return;
     }
-    oct = s >= 0 ? s / per : -((-s + per - 1) / per);     /* floor */
+    d = quant_scale(it, buf, &n, &per, &et);
+    s -= r;
+    oct = fdiv(s, per);
     w = s - oct * per;
-    /* j: the last degree at or under w (d[j] <= w < d[top]), by halves, as a custom scale may hold ENG_SC_POOL notes */
-    for (j = -1, top = n; top - j > 1;) {
-        mid = (j + top) >> 1;
-        if (d[mid] <= w)
-            j = mid;
-        else
-            top = mid;
-    }
+    j = sc_below(d, n, w);
     if (w - sc_deg(d, n, per, j) > sc_deg(d, n, per, j + 1) - w)
         j++;
-    base = oct * per;
+    base = oct * per + r;
     c = sc_deg(d, n, per, j);
     it->s.qn.lo = base + ((sc_deg(d, n, per, j - 1) + c) >> 1);
     it->s.qn.hi = base + ((c + sc_deg(d, n, per, j + 1)) >> 1);
-    it->s.qn.q = (base + c + it->s.qn.root * ENG_ONE) / 12;
-    if (d == buf && k != N_SCALES - 1) {          /* an equal-tempered built-in scale (not just major, the last) follows the
-                                                   * global tuning: the note's pitch class's offset (modules.ts quant) */
-        int32_t pc = ((base + c) / ENG_ONE + it->s.qn.root) % 12;
-        it->s.qn.q += tun_q[pc < 0 ? pc + 12 : pc];
+    it->s.qn.q = quant_out(base + c, et);
+}
+/* GLIDE's pairing (scales.ts glideShift): the shift sh that pairs degree j on one root with degree j + sh on another,
+ * delta (Q16 semitones) higher, for the least total move over a period: from the nearest guess, -delta n / per rounded,
+ * by single steps while one makes the total smaller, down first */
+ENG_RARE ENG_SMALL int32_t quant_pair(const inst_t *it, int32_t delta)
+{
+    qg_t g;
+    int32_t s0, sh, dir = 0, j, x;
+    int64_t best = 0, c;
+    g.d = quant_scale(it, g.buf, &g.n, &g.per, &g.et);
+    s0 = sh = fdiv(g.per - 2 * delta * g.n, 2 * g.per);
+    for (;;) {
+        for (c = 0, j = 0; j < g.n; j++) {
+            x = delta + qg_deg(&g, j + sh + dir) - g.d[j];
+            c += x < 0 ? -x : x;
+        }
+        if (!dir || c < best) {
+            best = c;
+            sh += dir;
+            dir = dir ? dir : -1;
+        } else if (dir < 0 && sh == s0)
+            dir = 1;
+        else
+            return sh;
     }
+}
+/* the roots of the fifths order, place by place (C G D A E B F# C# G# D# A# F); also the place of each root, as 7 is its
+ * own inverse modulo 12 */
+static const uint8_t QG_FIFTHS[12] = {0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5};
+/* The ROOT input (format 78): the root's place along the order, from the knob's root, 1/12 a place, read at the block's
+ * last sample; past the last root it comes round to the first. Returns the root: STEP the nearest, GLIDE the one before
+ * the place, with *rb the one after and *f how far between (0 at a whole place) */
+ENG_RARE ENG_SMALL int32_t quant_root(const inst_t *it, uint32_t n, int32_t root, int32_t *rb, int32_t *f)
+{
+    const uint8_t *ord = round_q16(EF(it, QUANT_P_ORDER)) ? QG_FIFTHS : 0;
+    uint32_t p = (uint32_t)root % 12u, x;
+    x = ((ord ? ord[p] : p) * (uint32_t)ENG_ONE + (uint32_t)(clampi(it->in[QUANT_I_ROOT][n - 1], -(1 << 27), 1 << 27) * 12) +
+         2048u * OCT_Q16) % OCT_Q16;              /* (2048 turns: the clamped input's least, so the sum is not below 0) */
+    if (round_q16(EF(it, QUANT_P_MOVE)) && (x & 0xffffu)) {
+        *f = (int32_t)(x & 0xffffu);
+        p = (x >> 16) + 1;
+        *rb = ord ? ord[p % 12u] : (int32_t)(p % 12u);
+        p--;
+    } else
+        p = ((x + ENG_ONE / 2) >> 16) % 12u;
+    root = ord ? ord[p] : (int32_t)p;
+    if (!*f)
+        *rb = root;
+    return root;
+}
+/* GLIDE: the grid moved to f (or onto a new pair of roots, fresh): the note for s, the block's first input, on it. Its
+ * output ramps from the last one across the block when the note is the one held (or the roots changed) and it is under an
+ * octave away: returns 1 then */
+ENG_RARE ENG_SMALL int32_t quant_move(inst_t *it, int32_t s, int32_t f, int32_t fresh)
+{
+    int32_t k = it->s.qn.k, prev = it->s.qn.q;
+    it->s.qn.f = (uint16_t)f;
+    quant_find(it, s);
+    return f && it->s.qn.ok && (fresh || it->s.qn.k == k) && it->s.qn.q - prev < ENG_ONE && prev - it->s.qn.q < ENG_ONE;
 }
 /* The Quantizer (modules.ts quant): the input snapped to the nearest note of the scale on the root. A note holds while the
  * input stays inside its window, so a held or slowly moving pitch costs a compare a sample; quant_find runs only when the
- * input leaves it, or the scale or root changed */
+ * input leaves it, or the scale or root changed. The ROOT input (format 78) moves the root (quant_root); GLIDE moves the
+ * grid between two roots (quant_move). The input is kept within 64 octaves, so the note index stays in 32 bits */
 static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[QUANT_I_IN];
     esig_t *out = it->out[0];
     int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES + (int32_t)ENG_SC_MAX - 1), root = round_q16(EF(it, QUANT_P_ROOT));
-    int32_t lo, hi, q;
+    int32_t rb = root, f = 0, fresh = 0, prev = it->s.qn.q, m = 0, lo, hi, q;
     uint32_t i;
-    if (si != it->s.qn.si || root != it->s.qn.root || tun_blk) {   /* (or the tuning moved, #1795) */
+    if (ENG_RARELY(nd->conn & (1u << QUANT_I_ROOT)))
+        root = quant_root(it, n, root, &rb, &f);
+    if (si != it->s.qn.si || root != it->s.qn.root || rb != it->s.qn.rb || tun_blk) {   /* (or the tuning moved, #1795) */
         it->s.qn.si = (int8_t)si;
         it->s.qn.root = (int8_t)root;
+        it->s.qn.rb = (int8_t)rb;
+        it->s.qn.sh = (int16_t)(rb != root ? quant_pair(it, (rb - root) * ENG_ONE) : 0);
         it->s.qn.lo = it->s.qn.hi = 0;           /* (an empty window: the next sample looks again) */
+        fresh = 1;
     }
+    if (ENG_RARELY(f != it->s.qn.f || (fresh && f)) && quant_move(it, clampi(in[0], -(1 << 22), 1 << 22) * 12, f, fresh))
+        m = (int32_t)n;
     lo = it->s.qn.lo;
     hi = it->s.qn.hi;
     q = it->s.qn.q;
     for (i = 0; i < n; i++) {
-        int32_t s = clampi(in[i], -(1 << 27), 1 << 27) * 12 - root * ENG_ONE;
+        int32_t s = clampi(in[i], -(1 << 22), 1 << 22) * 12;
         if (ENG_RARELY(s <= lo || s > hi)) {
+            if (m > (int32_t)i)
+                m = (int32_t)i;                   /* (the ramp stops at a note the input moves to) */
             quant_find(it, s);
             lo = it->s.qn.lo;
             hi = it->s.qn.hi;
@@ -14035,7 +14182,14 @@ static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
         }
         out[i] = q;
     }
-    (void)nd;
+    if (ENG_RARELY(m)) {                          /* (GLIDE: out[0 .. m - 1] hold the note the grid moved; ramp them) */
+        int32_t step = (out[0] - prev) * 256 / (int32_t)n, acc = 0;
+        for (i = 0; i < (uint32_t)m && i + 1 < n; i++) {
+            acc += step;
+            out[i] = prev + (acc >> 8);
+        }
+    }
+    it->s.qn.ok = 1;
 }
 
 static void m_pulse(const node_t *nd, inst_t *it, uint32_t n)

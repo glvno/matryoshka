@@ -15,7 +15,7 @@ import { subtractiveSaw, wobble } from './test-patches';
 import { structureOf } from './structure';
 import { DX7_INIT_VOICE, voiceHex } from './dx7-voice';
 import { readFromFm1 } from './patch-reader';
-import { FORMAT_1_30, FORMAT_1_31, LABEL_RULES } from './patchbin';
+import { FORMAT_1_30, FORMAT_1_31, FORMAT_1_41, LABEL_RULES } from './patchbin';
 
 describe('binary patch format', () => {
   it('marks exactly the modules with a morph B side, including modules after the first mask byte', () => {
@@ -95,7 +95,7 @@ describe('binary patch format', () => {
 
   it('marks the parameters appended since format 34 (`since`), which the FM-1 reads an older binary without', () => {
     // format 34's types and their parameter counts where they grew (firmware/src/defs.h at v1.4.1)
-    const v34: Record<string, number> = { osc: 11, lfo: 6, adsr: 4, delay: 5, reverb: 5, pulse: 1, drummap: 8, alloc: 8, steps: 4, filter: 5, ladder: 5, glide: 2, env: 9, arp: 5, shift: 3, shape: 6, dyn: 5 };
+    const v34: Record<string, number> = { osc: 11, lfo: 6, adsr: 4, delay: 5, reverb: 5, pulse: 1, drummap: 8, alloc: 8, steps: 4, filter: 5, ladder: 5, glide: 2, env: 9, arp: 5, shift: 3, shape: 6, dyn: 5, quant: 2 };
     const nTypes34 = TYPE_ORDER.indexOf('pd'); // pd, env8, select came with format 35
     for (const t of TYPE_ORDER.slice(0, nTypes34)) {
       const ps = DEFS[t].params;
@@ -133,6 +133,30 @@ describe('binary patch format', () => {
     expect(lower).toBeLessThan(FORMAT_1_29);
     expect(formatOf(p)).toBe(FORMAT_1_29);
     expect(encodePatch(p)[1]).toBe(FORMAT_1_29);
+  });
+
+  it("writes format 78 for a Quantizer only when its root input is cabled or its move or order is turned (#1830)", () => {
+    const p = emptyPatch();
+    addModule(p, DEFS.fm1, 0, 0);
+    const lfo = addModule(p, DEFS.lfo, 0, 0);
+    const q = addModule(p, DEFS.quant, 0, 0);
+    const out = addModule(p, DEFS.output, 0, 0);
+    connect(p, DEFS, { module: lfo.id, port: 'out' }, { module: q.id, port: 'in' });
+    connect(p, DEFS, { module: q.id, port: 'out' }, { module: out.id, port: 'l' });
+    // the input comes after the parameter inputs: a cable into p1 or p2 keeps its index (port indices are append-only)
+    expect(DEFS.quant.inputs.map((x) => x.name)).toEqual(['in', 'p1', 'p2', 'root']);
+    const before = encodePatch(p);
+    expect(before[1]).toBeLessThan(FORMAT_1_41);
+    Object.assign(q.params, { move: 0, order: 1 }); // (at their defaults: nothing changes)
+    expect(encodePatch(p)).toEqual(before);
+    for (const [name, v] of [['move', 1], ['order', 0]] as const) {
+      Object.assign(q.params, { move: 0, order: 1, [name]: v });
+      expect(formatOf(p), name).toBe(FORMAT_1_41);
+    }
+    Object.assign(q.params, { move: 0, order: 1 });
+    connect(p, DEFS, { module: lfo.id, port: 'out' }, { module: q.id, port: 'root' });
+    expect(formatOf(p)).toBe(FORMAT_1_41);
+    expect(encodePatch(p)[1]).toBe(FORMAT_1_41);
   });
 
   it("writes format 72 only for a patch that cables a Voicing's bend, pressure or timbre (#1404)", () => {

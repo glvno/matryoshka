@@ -13,7 +13,6 @@ import { emptyPatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import {
   builtinNames, COUNTED, DEV_TABLE, encodePatch, FLAG_DEVICES, LABEL_RULES, layout, NAMES_BUILT, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
-  VERSION,
 } from './patchbin';
 import { FM1_PRESETS } from './presets';
 import { decodeShare } from './share';
@@ -95,7 +94,7 @@ describe('format 77 label rules', () => {
       expect(encodePatch(p, true)[1], name).toBe(l.v);
       expect(devicesOf(encodePatch(p, true, COUNTED))[0] & DEV_TABLE, name).toBe(0);
     }
-    expect(encodePatch(emptyPatch('x'), true, LABEL_RULES)[1]).toBe(VERSION);
+    expect(encodePatch(emptyPatch('x'), true, LABEL_RULES)[1]).toBe(LABEL_RULES);
   });
 
   it('writes every effect definition literal: no text table for the FM-1 to splice', () => {
