@@ -210,6 +210,10 @@ The factory content installed into the FM-1's flash outside the firmware: the fa
 
 `FALLBACK_PATCH`, one small patch compiled into the firmware (saw into VCA with an ADSR), played when a slot does not load and in safe mode.
 
+### Fifths order
+
+The Quantizer's default order of roots for its `root` input: C G D A E B F# C# G# D# A# F, then C again. Each step is a fifth up, so two neighbouring keys share all but one note of a major scale ([D-1280](modules.md#D-1280)).
+
 ### Fill
 
 A performance control for **trig conditions**: while it is held, notes with the FILL condition play and notes with NOT FILL rest. On the FM-1 it is SEQ held, then FX held; in the editor, a **Steps track** card's fill button ([D-830](steps.md#D-830)).
