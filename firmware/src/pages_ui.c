@@ -259,6 +259,12 @@ static int32_t poly_top(const ppage_t *pg, uint32_t k)
     return poly_max(f);
 }
 
+/* a palette scene's two passes over its devices (#1816, pal_scene_load): DP_PH_ENG the engine alone (the sound, on the bar
+ * line), then DP_PH_BIN the running binary alone (m1_cur, what the editor and SAVE read); 0 both at once, as a PRESET turn */
+#define DP_PH_ENG 1u
+#define DP_PH_BIN 2u
+static uint8_t dp_ph;
+
 /* a row's further parameters take its value (#357): the engine and the running binary; the editor follows the first and
  * sets the others itself */
 static void more_set(const uint8_t *x, int32_t v)
@@ -270,8 +276,10 @@ static void more_set(const uint8_t *x, int32_t v)
         if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar)
             continue;
         d = &DEFS[eng_type(m)];
-        eng_preset_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
-        m1_patch_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));
+        if (dp_ph != DP_PH_BIN)
+            eng_preset_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
+        if (dp_ph != DP_PH_ENG)
+            m1_patch_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));
     }
 }
 
@@ -4410,14 +4418,25 @@ static void dp_now(uint32_t mod, uint32_t par, int32_t v)
     if (!dp_quiet)
         m1_param_now(mod, par, v);
 }
+/* a poly row a preset sets: poly_row_set. A palette scene (dp_quiet, #1816) loads no patch, so it keeps the voices and the
+ * unison, which only a load sets (D-1800); it sets the others in its engine pass, the group's bytes with them */
+static int dp_poly_set(uint32_t mod, uint32_t field, int32_t v)
+{
+    if (dp_quiet && (field == ENG_POLY_PARTS || field == ENG_POLY_UNISON || dp_ph == DP_PH_BIN))
+        return 0;
+    return poly_row_set(mod, field, v);
+}
 
 /* Counted records and sparse morph-B values can grow on an edit; refresh page pointers only
  * when the binary moved, before reading another canonical row or its additional bindings. */
 static int dp_param_set(uint32_t mod, uint32_t par, int32_t value)
 {
     uint32_t before, after;
+    if (dp_ph != DP_PH_BIN)
+        eng_preset_param(mod, par, value);             /* (a preset load's: its glide or dip, #1545) */
+    if (dp_ph == DP_PH_ENG)
+        return 0;
     (void)pages_src(&before);
-    eng_preset_param(mod, par, value);                 /* (a preset load's: its glide or dip, #1545) */
     m1_patch_param(mod, par, value);
     dp_now(mod, par, value);
     (void)pages_src(&after);
@@ -4451,12 +4470,12 @@ static int dp_prepare_poly(uint32_t d, uint32_t at)
         if (m == 0xFFu || !(p & POLY_ROW)) continue;
         v = clampi(pr_at[at + i] / 65536, 0, dev_poly_top(d, m, p));
         if (v == poly_value(m, p & 0x7Fu)) continue;
-        if (poly_row_set(m, p & 0x7Fu, v)) {
+        if (dp_poly_set(m, p & 0x7Fu, v)) {
             while (i) {
                 i--;
                 m = pg_dev[d].rows[2u * i]; p = pg_dev[d].rows[2u * i + 1u];
                 if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i])
-                    (void)poly_row_set(m, p & 0x7Fu, before[i]);
+                    (void)dp_poly_set(m, p & 0x7Fu, before[i]);
             }
             return 0;
         }
@@ -4488,9 +4507,9 @@ static void ds_fx_switch(dp_at_t *s, uint32_t e, int on)
 {
     const uint8_t *targets;
     uint32_t t, count = ds_fx_targets(s, e, &targets);
-    if (!s->pb && count)
+    if (!s->pb && count && dp_ph != DP_PH_BIN)
         eng_fx_set(e, on);
-    for (t = 0; t < count; t++) {
+    for (t = 0; t < count && dp_ph != DP_PH_ENG; t++) {
         if (s->pb) {
             pb_bypass(s, targets[t], !on);
             continue;
@@ -4570,7 +4589,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
                 (void)poly_bytes_set(s->pb, *s->len, s->grp[mod], par & 0x7Fu, v);
                 continue;
             }
-            if (!scoped && poly_row_set(mod, par & 0x7Fu, v))
+            if (!scoped && dp_poly_set(mod, par & 0x7Fu, v))
                 return -1;
             dp_now(mod, par, v << 16);
             continue;
@@ -4586,9 +4605,12 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
             (void)dp_param_set(mod, par, v);
             dp_more_set(s->d, mod, par, v);
         } else {
-            eng_preset_param(mod, par, v);             /* (its glide or dip: dp_load, #1545) */
-            m1_patch_param(mod, par, v);
-            dp_now(mod, par, v);
+            if (dp_ph != DP_PH_BIN)
+                eng_preset_param(mod, par, v);         /* (its glide or dip: dp_load, #1545) */
+            if (dp_ph != DP_PH_ENG) {
+                m1_patch_param(mod, par, v);
+                dp_now(mod, par, v);
+            }
             more_set(dev_row_more(s->d, mod, par), v); /* legacy row propagation */
         }
     }
@@ -4856,18 +4878,25 @@ static uint32_t pal_dev_find(uint32_t bin, uint32_t structure)
         ;
     return d;
 }
+/* a scene's device staged when it is asked for (#1816): the namespaces and stored name dp_take left, then its n values as
+ * the load takes them (decoded, checked, translated); the bar line decodes nothing */
+typedef struct { uint32_t key, structure; uint16_t n; char nm[17]; uint8_t pad; } pal_st_t;
 /* a scene's device records (devs: n bytes, its first record to its marker) against the running patch: each device found
  * (pal_dev_find), its preset found as the palette finds one (dp_preset_of: the user store's under the record's namespace,
  * else the device's own, else the factory's) and checked as its load checks it (dp_take: the values, the FX drawer chain,
  * the binary's room; a drawer rebuild does not load in place). Each that passes into bin[] (its index in the binary's
- * device list) and ent[] (its list entry), PAL_DEVS each: how many; the others are left out */
-static __attribute__((unused, noinline)) uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent)
+ * device list) and ent[] (its list entry), PAL_DEVS each: how many; the others are left out. With an area (cap bytes,
+ * 4-aligned: palette.c pal_stage_area) each one's pal_st_t goes there too, in order, while they fit: *staged says how
+ * many did (the rest load as a PRESET turn loads them, pal_scene_load) */
+static __attribute__((unused, noinline)) uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent,
+                                                                    uint8_t *area, uint32_t cap, uint32_t *staged)
 {
     char want[PAL_PNAME + 1u];
-    uint32_t at = 0, j, nl, d, w = 0, structure, old[2];
+    uint32_t at = 0, j, nl, d, w = 0, structure, old[2], put = 0;
     int32_t e;
-    int raw;
+    int raw, c;
     pages_ensure();
+    *staged = 0;
     for (; at + 10u <= n && w < PAL_DEVS; at += 10u + nl) {
         structure = (uint32_t)rd32(devs + at + 1u);
         nl = devs[at + 9u];
@@ -4880,24 +4909,93 @@ static __attribute__((unused, noinline)) uint32_t pal_scene_resolve(const uint8_
             continue;
         dp_older(d, old);
         e = dp_preset_of(structure, dp_structure(d), old, (uint32_t)rd32(devs + at + 5u), want);
-        if (e >= 0 && dp_take(d, (uint32_t)e, DP_SCENE, want, &raw) > 0) {   /* (want: its stored name now) */
-            bin[w] = pg_dev[d].bin;
-            ent[w++] = (uint16_t)e;
+        if (e < 0 || (c = dp_take(d, (uint32_t)e, DP_SCENE, want, &raw)) <= 0)   /* (want: its stored name now) */
+            continue;
+        if (area && *staged == w && put + sizeof(pal_st_t) + 4u * (uint32_t)c <= cap) {
+            pal_st_t *h = (pal_st_t *)(area + put);
+            int32_t *v = (int32_t *)(h + 1);
+            h->key = pr_key;
+            h->structure = pr_structure;
+            h->n = (uint16_t)c;
+            for (j = 0; j < sizeof h->nm; j++)
+                h->nm[j] = want[j];
+            for (j = 0; j < (uint32_t)c; j++)
+                v[j] = pr_at[j];
+            put += sizeof(pal_st_t) + 4u * (uint32_t)c;
+            ++*staged;
         }
+        bin[w] = pg_dev[d].bin;
+        ent[w++] = (uint16_t)e;
     }
     return w;
 }
-/* the resolved scene into the running patch, each device as a PRESET turn loads it (dp_load_e DP_SCENE: the glide, its
- * name, the patch edited), without the preset's pattern and without PARAM_NOW (dp_quiet): how many loaded */
-static __attribute__((unused, noinline)) uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n)
+/* one pass (dp_ph) over a scene's staged devices (pal_scene_resolve's area, the first `staged`) whose bit is set in `mask`,
+ * each as a PRESET turn loads it: the bits of those whose rows all took */
+static uint32_t pal_scene_pass(const uint8_t *bin, const uint8_t *area, uint32_t staged, uint32_t mask)
 {
-    uint32_t k, d, w = 0;
+    uint32_t k, d, i, at, ok = 0, scoped;
+    const pal_st_t *h = 0;
+    dp_at_t s;
+    for (k = at = 0; k < staged; k++, at += sizeof(pal_st_t) + 4u * h->n) {
+        h = (const pal_st_t *)(area + at);
+        if (!(mask >> k & 1u))
+            continue;
+        if (dp_ph == DP_PH_BIN)
+            pages_ensure();                             /* (a row of the device before may have grown the binary; the
+                                                         * engine pass moves nothing in it: a poly row's bytes in place) */
+        if ((d = pages_dev_of(bin[k])) >= pg_ndev)
+            continue;
+        pr_at = (const int32_t *)(h + 1);
+        pr_structure = h->structure;
+        scoped = pr_structure != pg_dev[d].structure;
+        if (scoped && !dp_prepare_scoped(d))
+            continue;
+        if (dp_ph == DP_PH_ENG) {
+            eng_preset_begin(m1_glide_area());
+            for (i = 0; i < pg_dev[d].nmem; i++)
+                eng_preset_member(pg_mem(d, i));
+        }
+        if (!dp_rows(dp_eng(&s, d), h->n, (int)scoped))
+            ok |= 1u << k;
+        if (dp_ph == DP_PH_ENG)
+            eng_preset_end();
+    }
+    return ok;
+}
+/* the resolved scene into the running patch, each device as a PRESET turn loads it (the glide, its name, the patch
+ * edited), without the preset's pattern, without PARAM_NOW (dp_quiet) and keeping its voices and unison (dp_poly_set:
+ * only a load sets them, and a scene loads none). First the engine, all the staged devices at once (pal_scene_pass), then
+ * each device not staged, whole (dp_load_e); heard() then (0 none): the scene sounds. Then the staged devices' running
+ * binary, their names last. How many loaded */
+static __attribute__((unused, noinline)) uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n,
+                                                                 const uint8_t *area, uint32_t staged, void (*heard)(void))
+{
+    uint32_t k, d, at, w = 0, ok;
+    const pal_st_t *h = 0;
     dp_quiet = 1;
-    for (k = 0; k < n; k++) {
+    pages_ensure();
+    dp_ph = DP_PH_ENG;
+    ok = pal_scene_pass(bin, area, staged, ~0u);
+    dp_ph = 0;
+    for (k = staged; k < n; k++) {
         pages_ensure();                                 /* (a load before it may have moved the binary) */
         d = pages_dev_of(bin[k]);
         w += d < pg_ndev && !dp_load_e(d, ent[k], DP_SCENE);
     }
+    if (heard)
+        heard();
+    dp_ph = DP_PH_BIN;
+    (void)pal_scene_pass(bin, area, staged, ok);
+    dp_ph = 0;
+    for (k = at = 0; k < staged; k++, at += sizeof(pal_st_t) + 4u * h->n) {   /* (the names: each may move the binary) */
+        h = (const pal_st_t *)(area + at);
+        if (ok >> k & 1u && (d = pages_dev_of(bin[k])) < pg_ndev) {
+            dp_name_set(d, h->nm);
+            pg_pstructure[d] = h->key;
+            w++;
+        }
+    }
+    pr_at = pr_vals;
     dp_quiet = 0;
     return w;
 }

@@ -231,16 +231,19 @@ static void fmt_int(char *b, int32_t v) { sprintf(b, "%d", (int)v); }
 #include "../src/palette.h"
 
 /* palette scenes (#1481): pages_ui.c's resolve, load and update (tools/pal_preset_test.sh tests those), the preset
- * store's counts, the timer and the audio halves, the engine's samples to a run tick */
+ * store's counts, the timer and the audio halves, the engine's samples to a run tick; main.c's staging area (#1816) */
 #define ENG_POOL
+#define ENG_GLIDE_BYTES 928u
 static uint32_t ps_seq = 1, dn_epoch, eng_halves, ticks_now, samples_to;
 #define FM1_TICKS_PER_US 24u
 static uint32_t fm1_ticks(void) { return ticks_now += 240u; }   /* (10 us a read) */
 uint32_t eng_samples_to(int32_t rt) { (void)rt; return samples_to; }
-static uint32_t scene_fits = 99, scene_resolves, scene_loads, scene_loaded_n;
+static uint32_t scene_fits = 99, scene_resolves, scene_loads, scene_loaded_n, scene_staged, scene_cap;
+static const uint8_t *scene_area;                 /* the area the last resolve staged in (0 none), the load's */
 static uint8_t scene_bin[PAL_DEVS];
 static const char *scene_rename;                  /* pal_scene_names: the first device's preset now, 0 none */
-static uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent)
+static uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin, uint16_t *ent, uint8_t *area, uint32_t cap,
+                                  uint32_t *staged)
 {
     uint32_t k = 0, at = 0;
     scene_resolves++;
@@ -248,15 +251,22 @@ static uint32_t pal_scene_resolve(const uint8_t *devs, uint32_t n, uint8_t *bin,
         bin[k] = devs[at];
         ent[k] = (uint16_t)(0x100u + k);
     }
+    scene_area = area;
+    scene_cap = cap;
+    *staged = area ? k : 0u;
     return k;
 }
-static uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n)
+static uint32_t pal_scene_load(const uint8_t *bin, const uint16_t *ent, uint32_t n, const uint8_t *area, uint32_t staged,
+                               void (*heard)(void))
 {
     (void)ent;
     scene_loads++;
     scene_loaded_n = n;
+    scene_staged = area == scene_area ? staged : 0xFFu;
     memcpy(scene_bin, bin, n);
-    eng_halves++;                                  /* (as if the pass took a half) */
+    eng_halves++;                                  /* (as if the engine's pass took a half, and the binary's another) */
+    heard();
+    eng_halves++;
     return n;
 }
 static uint32_t pal_scene_names(const uint8_t *e, uint32_t n, uint32_t mk, uint8_t *out)
@@ -271,6 +281,9 @@ static uint32_t pal_scene_names(const uint8_t *e, uint32_t n, uint32_t mk, uint8
     return w + n - (PAL_FIXED + 10u + e[PAL_FIXED + 9u]);
 }
 #include "../src/palette.c"
+/* main.c's: bank_buf past the glide area, 0 while a palette switch holds it (or a test says it is held) */
+static uint8_t stage_held;
+static uint8_t *pal_stage_area(void) { return stage_held || (pal_next != PAL_NONE && !pal_sc) ? 0 : bank_buf + ENG_GLIDE_BYTES; }
 
 /* the shared vectors */
 static const uint8_t V1[38] = { 0x00, 0x02, 0x4D, 0x4F, 0x4E, 0x4F, 0x4C, 0x49, 0x54, 0x48, 0x20, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -681,7 +694,8 @@ int main(void)
         n = (uint32_t)sl_reads;
         k = (uint32_t)loads;
         link(g, 2);
-        CHECK(acked(0, 3, S_OK, 1) && pal_next == 3u && pal_sc && armed_at == -99 && (uint32_t)sl_reads == n && scene_resolves == 1u);
+        CHECK(acked(0, 3, S_OK, 1) && pal_next == 3u && pal_sc && armed_at == -99 && (uint32_t)sl_reads == n && scene_resolves == 1u
+              && scene_area == bank_buf + ENG_GLIDE_BYTES && scene_cap == M1_PATCH_MAX - ENG_GLIDE_BYTES);   /* (staged, #1816) */
         CHECK(tx_cmd[1] == R_PALETTE_NOW && tx[1][2] == 3u);
         ntx = 0;
         pal_switch_poll();
@@ -691,11 +705,12 @@ int main(void)
         samples_to = 100;
         pal_cur = PAL_NONE;
         pal_switch_poll();
-        CHECK(scene_loads == 1u && scene_loaded_n == 1u && scene_bin[0] == 0u && pal_cur == 3u && pal_next == PAL_NONE && !pal_sc &&
-              (uint32_t)loads == k && nudged(MSG_SCENE "4: DROP"));
+        CHECK(scene_loads == 1u && scene_loaded_n == 1u && scene_staged == 1u && scene_bin[0] == 0u && pal_cur == 3u &&
+              pal_next == PAL_NONE && !pal_sc && (uint32_t)loads == k && nudged(MSG_SCENE "4: DROP"));
         CHECK(ntx == 1u && tx_cmd[0] == R_PALETTE_NOW && tx[0][1] == 3u && tx[0][2] == PAL_NONE);
+        /* (heard after the engine's pass: its time and halves; the whole pass's halves in the last byte) */
         CHECK(pal_diag(dg) == 32u && dg[0] == 0xFFu && dg[12] == 1u && dg[16] == 0x80u && dg[17] == 1u && dg[20] == 100u &&
-              dg[24] == 10u && dg[28] == 1u && dg[29] == 1u && dg[30] == 0u);
+              dg[24] == 10u && dg[28] == 1u && dg[29] == 1u && dg[30] == 0u && dg[31] == 2u);
         /* stopped: the next pass, at once */
         next_bar = -1;
         link(g, 2);
@@ -759,6 +774,24 @@ int main(void)
         link(g, 2);
         CHECK(acked(0, 6, S_OK, 1) && pal_next == 6u && !pal_sc && armed_at == 384);
         link(g, 2);
+        /* a scene asked for while a switch waits in bank_buf: resolved, then staged there once the switch is called off; with
+         * bank_buf held (a SLOT_GET borrow) nothing is staged and the scene still waits (#1816) */
+        link(g, 2);
+        k = scene_resolves;
+        n = bank_claims;
+        g[1] = 3;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 1) && pal_sc && pal_next == 3u && scene_resolves == k + 2u && bank_claims == n + 1u
+              && scene_area == bank_buf + ENG_GLIDE_BYTES);
+        link(g, 2);
+        CHECK(pal_next == PAL_NONE && !pal_sc);
+        stage_held = 1;
+        link(g, 2);
+        CHECK(acked(0, 3, S_OK, 1) && pal_sc && pal_next == 3u && !scene_area && scene_resolves == k + 3u);   /* (tried once) */
+        link(g, 2);
+        stage_held = 0;
+        CHECK(pal_next == PAL_NONE && !pal_sc);
+        g[1] = 6;
         /* a scene of another patch: a switch, its devices without the marker */
         cur_preset = 16;
         g[1] = 3;

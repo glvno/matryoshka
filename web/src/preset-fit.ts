@@ -104,10 +104,12 @@ function entryPreset(patch: Patch, a: AssemblyInst, e: PaletteDevice, extra: rea
 }
 
 /** each of an entry's devices loaded into `patch` (entryAssembly, entryPreset), values only. A device whose preset name
- *  is the entry's already is left as it is, unless `reload` (a scene, as the FM-1 loads it in place: its knob edits go).
+ *  is the entry's already is left as it is, unless `reload` (a scene, as the FM-1 loads it in place: its knob edits go,
+ *  and every Voicing keeps its voices and unison, which only a patch load sets, D-1800).
  *  The preset names it could not load (no such device, no such preset here) */
 function applyDevices(patch: Patch, devices: readonly PaletteDevice[], extra: readonly Preset[], reload: boolean): string[] {
   const gone: string[] = [];
+  const kept = reload ? patch.modules.filter((m) => m.type === 'alloc').map((m) => ({ m, voices: m.params.voices, unison: m.params.unison })) : [];
   for (const e of devices) {
     const a = entryAssembly(patch, e);
     if (!a) { gone.push(e.name); continue; }
@@ -115,6 +117,10 @@ function applyDevices(patch: Patch, devices: readonly PaletteDevice[], extra: re
     if (same && !reload) continue;
     const preset = entryPreset(patch, a, e, extra);
     if (!(preset && applyPreset(patch, a, { ...preset, factory: undefined })) && !same) gone.push(e.name);
+  }
+  for (const { m, voices, unison } of kept) {
+    if (voices !== undefined) m.params.voices = voices;
+    if (unison !== undefined) m.params.unison = unison;
   }
   return gone;
 }
@@ -139,9 +145,9 @@ export function applyEntry(patch: Patch, entry: PaletteEntry, extra: readonly Pr
 }
 
 /** a palette scene (#1481) loaded in place into `patch`, the patch it is of playing, as the FM-1 loads it there: each
- *  device it names takes its preset (applyEntry's rules, one already on that preset's name loaded again), values only;
- *  every other device keeps what it has, and the pattern, the song and the tempo stay. Returns the preset names it could
- *  not load (those devices keep theirs) */
+ *  device it names takes its preset (applyEntry's rules, one already on that preset's name loaded again), values only,
+ *  but its voices and unison stay (the FM-1 loads no patch for a scene, D-1800); every other device keeps what it has,
+ *  and the pattern, the song and the tempo stay. Returns the preset names it could not load (those devices keep theirs) */
 export const applyScene = (patch: Patch, entry: PaletteEntry, extra: readonly Preset[] = []): string[] => applyDevices(patch, entry.devices, extra, true);
 
 /** how many of a scene's devices `patch` can load (its device by structure, its preset in this browser or `extra`) */
