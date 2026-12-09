@@ -42,7 +42,7 @@ interface Exports {
   /** (absent from a wasm built before CLICK) the click: 0 OFF, 1 COUNT-IN, 2 ALWAYS (engine.h eng_click_mode) */
   fm1e_click?(mode: number): void;
   /** (absent from a wasm built before 1.40) the global tuning: pc 0..11 stages an offset (octaves Q16), pc 12 takes the
-   *  table (now 1: sounding notes too) */
+   *  table (now 1: sounding notes too), pc 13 sets the adapt mode (#1834: 1 zero-sum, 2 + k anchored on key k) */
   fm1e_tuning?(pc: number, q: number): void;
   fm1e_clock_tick(): void;
   fm1e_clock_external(on: number): void;
@@ -188,7 +188,8 @@ export class Fm1Engine {
       case 'limiter': x.fm1e_limiter?.(Math.max(0, Math.min(4, Math.round(m.v)))); break;
       case 'click': x.fm1e_click?.(Math.max(0, Math.min(2, Math.round(m.mode)))); break;
       case 'tune':   // (12 offsets staged, then taken at the next block, sounding notes too: engine.h eng_tuning)
-        if (x.fm1e_tuning) {
+        if (x.fm1e_tuning && m.adapt) x.fm1e_tuning(13, m.adapt);   // (#1834: eng_tuning_adapt)
+        else if (x.fm1e_tuning) {
           for (let pc = 0; pc < 12; pc++) x.fm1e_tuning(pc, Math.max(-32768, Math.min(32767, Math.round(m.q16[pc] ?? 0))));
           x.fm1e_tuning(12, 1);
         }

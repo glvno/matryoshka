@@ -8,14 +8,14 @@ import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, 
 import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM_MS, flamSamples, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
-import { BUILTIN_SCALES, degAt, glideShift, orderRoot, quantizeSemis, ROOT_ORDERS, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_CUSTOM_NAMES, SCALES_1_36, scaleQ16, scaleSemis, type Scale } from './scales';
+import { BUILTIN_SCALES, degAt, glideShift, orderRoot, quantizeSemis, ROOT_ORDERS, SCALE_ADAPT, SCALE_ADAPT_NAMES, SCALE_BUILTIN, SCALE_CUSTOM_NAMES, SCALE_TOP, SCALES_1_36, scaleQ16, scaleSemis, type Scale } from './scales';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
 import { DSP_TABLES, DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
 import { adpcmCode, adpcmNext, ENG_SR as SAMPLE_ENG_SR, pieceFirst, pieceOf, SAMPLE_MAX, STORED_SAMPLES, type AdpcmState, type StoredSample } from './adpcm';
 import { DX7_INIT_VOICE } from './dx7-voice';
-import { tuneQ16 } from './tuning';
+import { adapt, adaptTable, adSlew, tuneQ16 } from './tuning';
 import { SPEAK_BYTES, SPEAK_PHRASES, SPEAK_TRACKS, speakBlock, speakInit, type SpeakState } from './speak';
 
 export interface Voice {
@@ -3378,7 +3378,8 @@ const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 /** tabs: the patch's custom scales (Patch.scales, engine.ts load); k, deg, period, et: the scale choice it plays and that
  *  scale in semitones (scales.ts scaleSemis), kept while the choice stays; dq, per: the same in Q16 semitones (scaleQ16),
  *  for GLIDE. GLIDE (format 78): gl while it holds a grid between roots ga and gb, sh their pairing (glideShift), j the
- *  note it holds (null: none yet); q the output last written (octaves), ok once a block has run */
+ *  note it holds (null: none yet); q the output last written (octaves), ok once a block has run. adq: an adapt scale's
+ *  table (#1834, octaves Q16 per pitch class), gliding to the chord's (engine.c qn.adq) */
 export interface QuantState {
   tabs: readonly Scale[] | undefined;
   k: number;
@@ -3394,6 +3395,7 @@ export interface QuantState {
   j: number | null;
   q: number;
   ok: boolean;
+  adq: Int16Array;
 }
 /** the patch's custom scales reach a Quantizer's state (engine.ts load) */
 export function quantScales(s: unknown, tabs: readonly Scale[] | undefined): void {
@@ -3410,7 +3412,8 @@ function quantGlide(c: Ctx, s: QuantState, ra: number, rb: number, f: number): v
   const Q = 65536, { dq, per, et } = s, n = c.n, inp = c.inp.in, out = c.out.out;
   const fresh = !s.gl || s.ga !== ra || s.gb !== rb;
   if (fresh) Object.assign(s, { gl: true, ga: ra, gb: rb, sh: glideShift(dq, per, (rb - ra) * Q), j: null });
-  const pitch = (a: number): number => a / (12 * Q) + (et ? tuneQ16[((Math.round(a / Q) % 12) + 12) % 12] / Q : 0);
+  const tab = et ? tuneQ16 : s.k >= SCALE_ADAPT ? s.adq : null;
+  const pitch = (a: number): number => a / (12 * Q) + (tab ? tab[((Math.round(a / Q) % 12) + 12) % 12] / Q : 0);
   const grid = (j: number): number => {
     const a = ra * Q + degAt(dq, per, j);
     return a + (rb * Q + degAt(dq, per, j + s.sh) - a) * f;
@@ -3454,6 +3457,10 @@ function quantGlide(c: Ctx, s: QuantState, ra: number, rb: number, f: number): v
  * Wavetable's custom banks are: p1 and p2 move the scale over those eleven). A custom scale the patch has not set plays
  * chromatic. Inside a poly assembly it runs once per voice, so every held note is quantized on its own.
  *
+ * The adapt scales (#1834, format 78, past custom 4) are chromatic, each note tuned by the engine-wide chord analysis
+ * (tuning.ts adaptTable): `adapt` zero-sum, `adapt root` anchored on the root. Their table glides to each chord's, and
+ * overrides the global tuning for what passes through this Quantizer only.
+ *
  * The ROOT input (format 78) moves the root along `order` from the knob's root, 1/12 a place (a full turn per 1), read at
  * each block's last sample. `move` STEP: the nearest root. GLIDE: between two roots the grid is the line between theirs
  * (quantGlide); at a whole place it is that root's, as STEP. Past the order's last root it goes on to the first.
@@ -3465,15 +3472,15 @@ const quant: ModuleImpl<QuantState> = {
     inputs: [control('in')],
     outputs: [control('out')],
     params: [
-      param('scale', 0, SCALES_1_36 - 1, 1, { step: 1, choices: [...BUILTIN_SCALES.map((x) => x.name), ...SCALE_CUSTOM_NAMES], top: SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1 }),
+      param('scale', 0, SCALES_1_36 - 1, 1, { step: 1, choices: [...BUILTIN_SCALES.map((x) => x.name), ...SCALE_CUSTOM_NAMES, ...SCALE_ADAPT_NAMES], top: SCALE_TOP, grew: { since: 78, from: SCALE_ADAPT - 1 } }),
       param('root', 0, 11, 0, { step: 1, choices: NOTES }),
       param('move', 0, 1, 0, { step: 1, choices: ['step', 'glide'], since: 78 }),
       param('order', 0, 1, 1, { step: 1, choices: ROOT_ORDERS, since: 78 }),
     ],
   },
-  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12, et: true, dq: [], per: 12 * 65536, gl: false, ga: 0, gb: 0, sh: 0, j: null, q: 0, ok: false }),
+  init: () => ({ tabs: undefined, k: -1, deg: [], period: 12, et: true, dq: [], per: 12 * 65536, gl: false, ga: 0, gb: 0, sh: 0, j: null, q: 0, ok: false, adq: new Int16Array(12) }),
   process(c, s) {
-    const k = Math.min(SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1, Math.max(0, Math.round(c.p.scale ?? 0)));
+    const k = Math.min(SCALE_TOP, Math.max(0, Math.round(c.p.scale ?? 0))), was = s.k;
     if (k !== s.k) {
       const g = scaleQ16(k, s.tabs);
       Object.assign(s, { k, dq: g.deg, per: g.per, gl: false }, scaleSemis(k, s.tabs));
@@ -3492,14 +3499,21 @@ const quant: ModuleImpl<QuantState> = {
       root = orderRoot(p, fifths);
       rb = orderRoot((p + 1) % 12, fifths);
     }
+    if (k >= SCALE_ADAPT) {   // (an adapt scale: its table glides to the chord's; a new choice takes it at once)
+      adapt.want = true;   // (the analysis runs from the next block)
+      const t = adaptTable(adapt.chord, k === SCALE_ADAPT ? -1 : root);
+      if (k !== was || !s.ok) s.adq.set(t);
+      else adSlew(s.adq, t, adapt.step);
+    }
     if (f > 0) quantGlide(c, s, root, rb, f);
     else {
       s.gl = false;
       // an equal-tempered built-in scale follows the global tuning (#1795, tuning.ts): the note it lands on gets its pitch
-      // class's offset; just major and the custom scales keep their own (engine.c quant_find)
+      // class's offset; just major and the custom scales keep their own (engine.c quant_find); an adapt scale its table
+      const tab = s.et ? tuneQ16 : k >= SCALE_ADAPT ? s.adq : null;
       for (let i = 0; i < c.n; i++) {
         const q = quantizeSemis(c.inp.in[i] * 12 - root, s.deg, s.period) + root;
-        c.out.out[i] = q / 12 + (s.et ? tuneQ16[((Math.round(q) % 12) + 12) % 12] / 65536 : 0);
+        c.out.out[i] = q / 12 + (tab ? tab[((Math.round(q) % 12) + 12) % 12] / 65536 : 0);
       }
     }
     s.q = c.out.out[c.n - 1];

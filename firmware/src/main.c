@@ -2301,6 +2301,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         live_poll();                                    /* FM-1 Live (#1716): Big Screen's rows and name out */
         ble_poll();                                     /* Bluetooth saved ON: the radio's start at the first quiet moment
                                                          * (D-1386) */
+        tun_poll();                                     /* TUNING OUT under ADAPT: each chord's tuning (#1834) */
         po_tick(fm1_ms, fm1_in.buttons, fm1_in.notes, octave, (uint32_t)(53 + 12 * octave), (int32_t)(master_pot.held >> 3));
         tempo_poll();
         if (fc_sync_due)                                /* a factory region came in over the link (#915) */

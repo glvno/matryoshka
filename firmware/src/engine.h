@@ -966,6 +966,15 @@ int32_t eng_vel_level_get(void);
 #define ENG_TUNING
 void eng_tuning(const int16_t *q16, int now);
 void eng_tuning_get(int16_t *q16);
+/* Adaptive just intonation (#1834, TUNING ADAPT / ADAPT C .. B; engine.ts setAdapt): mode 0 off (the table set last
+ * plays), 1 zero-sum, 2 + k anchored on key k (0 C .. 11 B). The table glides to the chord that sounds; eng_tuning turns
+ * it off. eng_adapt_table: the table the mode wants for the chord now;
+ * eng_adapt_out (TUNING OUT, the main loop only): 1 when a chord was taken since the last 1 and that was at least gap_ms
+ * before ms; gap_ms 0 counts the chord now as sent */
+#define ENG_TUNING_ADAPT
+void eng_tuning_adapt(uint32_t mode);
+uint32_t eng_adapt_out(uint32_t ms, uint32_t gap_ms);
+void eng_adapt_table(int16_t *q16);
 /* The ear guard (D-1128, GLO > SYSTEM > LIMITER; engine.ts limiter): v 0 OFF, 1..4 a loudness cap at -3 v dB RMS of the
  * output's full scale (+-1.0); as made 2 (-6 dB). On, it also mutes the output when it stays pinned at the clamp or a
  * float kernel's state turns non-finite (engine.c ear_guard). OFF lifts a mute. Applied from the next block */

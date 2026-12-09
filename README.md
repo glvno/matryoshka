@@ -222,7 +222,7 @@ Assemblies are an editor-only overlay: the patch stays a flat list of modules an
 - **Sequencer**: eight steps (`s1`..`s8`, −1..1), `len` and `dir` (forward, backward, pendulum, random). A rising edge on `clock` moves on, `reset` goes back to step 1. `out` is the current step all the time, `gate` follows the clock while the step is not a rest; a step turned fully down is a rest. A square LFO is a clock; Main `gate` into `reset` restarts the pattern on every key. `glide` slews `out` from step to step (the time is that fraction of the clock period, so it follows the tempo; 0 = steps), `gate` sets the gate length as a fraction of the period (0 = the clock's own width, 1 = legato: the steps tie and an ADSR does not retrigger). Both measure the period from the last two clock edges.
 - **Clock divider**: `out` passes every `div`-th clock pulse, `d2` `d4` `d8` every 2nd, 4th and 8th; `reset` makes the next pulse a downbeat.
 - **S&H**: `out` takes `in` on a clock edge (`hold`) or follows it while the clock is up (`track`). Noise into a clocked S&H into a Quantizer is a random melody.
-- **Quantizer**: snaps a pitch to the nearest note of a scale on a root (chromatic, major, minor, pentatonics, dorian, mixolydian, blues, whole tone, fifths, octaves). Put it after a Sequencer, an S&H, a Slew limiter or an LFO into `pitch`. Its `root` input (patch format 78) moves the key along `order`, the circle of fifths or the chromatic scale, 1/12 a place; with `move` on `glide` the notes slide from key to key instead of jumping.
+- **Quantizer**: snaps a pitch to the nearest note of a scale on a root (chromatic, major, minor, pentatonics, dorian, mixolydian, blues, whole tone, fifths, octaves). Put it after a Sequencer, an S&H, a Slew limiter or an LFO into `pitch`. Its `root` input (patch format 78) moves the key along `order`, the circle of fifths or the chromatic scale, 1/12 a place; with `move` on `glide` the notes slide from key to key instead of jumping. Its `adapt` and `adapt root` scales (patch format 78) tune every semitone to the chord that sounds (see Every chord pure, below).
 - **Pulse**: a trigger in, a gate of `time` out; a new trigger restarts it. It turns a short clock tick into a gate long enough for an envelope's attack, or a long gate into a short one.
 - **Euclid** plays a Euclidean rhythm: `hits` spread as evenly as they go over `steps` (3 over 8 is the tresillo), turned by `rotate`, with `accent` of the hits accented. Each step raises `trig` on a hit, `off` on a rest and also `accent` on an accented hit. It steps on rising edges at `clock`, or with nothing there on the FM-1's tempo or MIDI clock while PLAY runs, one step each `rate`; `reset` starts the pattern again. Ported from KITTEN RACK's Euclid.
 
@@ -297,6 +297,26 @@ What to watch for:
 - The Quantizer tunes only what comes before it. The Voicing's `pitch` already carries pitch bend, so a bend would move in scale steps. Take the bend out before the Quantizer and add it back after: a Math module's `sub` output (`a` the Voicing's `pitch`, `b` its `bend`, `kb` at 1/6) into the Quantizer, and a second Math's `add` output after it. Put glide (a Slew limiter) and vibrato after the Quantizer too. JI Fifths Drift is wired this way.
 - A seven-note scale such as `just major` pulls the other five keys to its nearest notes, so two keys can play the same note. A 12-note just scale keeps every key.
 - Keep GLO > SYSTEM 3/3 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
+
+## Every chord pure: adaptive just intonation
+
+A fixed just tuning makes the chords of its own key ring pure, but not the others: in C, D minor sounds rough. Adaptive tuning fixes that. The FM-1 listens to the chord you play and tunes its notes to pure ratios over the chord's root; when the chord changes, the notes you hold glide to the new tuning. It needs firmware 1.41.
+
+1. On the FM-1, open GLO, press SYSTEM, and turn ALGO to the third page. Turn TUNING past JI B.
+2. Choose how the tuning is held in place:
+   - **ADAPT** keeps every chord centred on equal temperament: the chord's notes are moved together until, on average, they sit where equal temperament puts them. Nothing drifts, so it plays well beside other instruments.
+   - **ADAPT C** to **ADAPT B** keeps one key's note still. The other notes take whichever just place each chord needs: in C, D sits at 9/8 under G major and a little lower, 10/9, under D minor. A note two chords share glides between those places, about a fifth of a semitone.
+3. Play chords. The FM-1 recognises major, minor, sevenths (dominant, minor, major), diminished, sus2 and sus4 chords on any root, from every note that sounds: the keys you hold and the chords a Steps track plays (not a Drum map track). A melody note over a chord does not change the chord; a chord has to sound for about 23 ms before the tuning moves to it. Notes that make no chord leave the tuning where it is.
+
+To play other FM-1s or synths in the same tuning, switch TUNING OUT on: the FM-1 sends each chord's tuning over USB as the MIDI Tuning Standard, at most ten times a second. In the editor, **FM-1 & MIDI > Tuning** has the same choices in its Adapt row: the editor's own sound adapts, and it sends each chord it hears to the outputs ticked for tuning.
+
+To adapt only one part of a patch, set a Quantizer's `scale` to `adapt` (centred on equal temperament) or `adapt root` (anchored on the Quantizer's `root`). It plays every semitone, tuned to the chord the FM-1 hears, and overrides TUNING for whatever passes through it; the rest of the patch keeps TUNING. The Quantizer's card in the editor says so.
+
+What to watch for:
+
+- A Steps track whose `pitch` output is cabled straight to an oscillator keeps the tuning its note started with until its next note; notes played through a Voicing glide.
+- Every note that sounds counts, a drum instrument's notes too (except a Drum map track's). Set TUNING back to EQUAL for a drum patch played over chords if its drums sound slightly retuned.
+- A receiving FM-1 jumps to each tuning it is sent instead of gliding.
 
 ## Pan, crossfade, vowel, phaser, digitizer, noise colour
 

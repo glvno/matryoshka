@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { make } from './presets';
-import { SCALE_BUILTIN } from './scales';
-import { EQUAL, JI_Q16, jiTable, mtsMessage, tuneQ16 } from './tuning';
+import { SCALE_ADAPT, SCALE_BUILTIN } from './scales';
+import { AD_COMMA, AD_PURE, AD_SHAPES, adaptTable, adFind, adSlew, adStep, EQUAL, JI_Q16, jiTable, mtsMessage, tuneQ16 } from './tuning';
 
 const ROOT = new URL('../../', import.meta.url);
 
@@ -102,5 +102,64 @@ describe('the global tuning (#1795)', () => {
     const custom = quantOut(SCALE_BUILTIN, [{ period: 1200, notes: [0, 400, 700] }]);
     expect(custom[1]).toBeCloseTo(custom[0], 4);
     expect(custom[0]).toBeCloseTo(400, 1);
+  });
+});
+
+describe('adaptive just intonation (#1834)', () => {
+  const c = (q: number): number => (q * 1200) / 65536;
+  const chord = (root: number, shape: number): number => root * 8 + shape;
+  it('the chord shapes and pure intervals are engine.c\'s, each interval its 5-limit ratio', () => {
+    const src = readFileSync(new URL('firmware/src/engine.c', ROOT), 'utf8');
+    expect(/AD_PURE\[12\] = \{([^}]*)\}/.exec(src)?.[1].split(',').map(Number)).toEqual([...AD_PURE]);
+    expect(/AD_SHAPES\[8\] = \{([^}]*)\}/.exec(src)?.[1].split(',').map(Number)).toEqual([...AD_SHAPES]);
+    [1, 16 / 15, 9 / 8, 6 / 5, 5 / 4, 4 / 3, 64 / 45, 3 / 2, 8 / 5, 5 / 3, 9 / 5, 15 / 8].forEach((r, k) => expect(AD_PURE[k]).toBe(Math.round(65536 * (Math.log2(r) - k / 12))));
+    expect(AD_COMMA).toBe(Math.round(65536 * Math.log2(81 / 80)));
+    expect(adStep(44118)).toBe(34);   // (a comma in about 100 ms on the FM-1)
+  });
+
+  it('finds the chord: a seventh over its triad, A C E G as A minor seventh, a passing note leaves the chord taken', () => {
+    const mask = (...pcs: number[]): number => pcs.reduce((m, p) => m | (1 << p), 0);
+    expect(adFind(mask(0, 4, 7), -1)).toBe(chord(0, 0));
+    expect(adFind(mask(7, 11, 2, 5), -1)).toBe(chord(7, 2));
+    expect(adFind(mask(9, 0, 4, 7), -1)).toBe(chord(9, 3));
+    expect(adFind(mask(0, 4, 7, 2), chord(0, 0))).toBe(chord(0, 0));
+    expect(adFind(mask(0, 4), -1)).toBe(-1);
+  });
+
+  it('zero-sum: the chord pure over its root, its offsets averaging to equal temperament', () => {
+    const t = adaptTable(chord(0, 0), -1);
+    expect(c(t[4] - t[0])).toBeCloseTo(386.31 - 400, 1);
+    expect(c(t[7] - t[0])).toBeCloseTo(701.96 - 700, 1);
+    expect(Math.abs(t[0] + t[4] + t[7])).toBeLessThanOrEqual(1);
+    expect([...adaptTable(-1, -1)]).toEqual([...EQUAL]);
+  });
+
+  it('anchored on C: C never moves, ii takes D a comma low, V takes it back, notes outside the chord keep their just places', () => {
+    const ii = adaptTable(chord(2, 1), 0), v = adaptTable(chord(7, 0), 0), vi = adaptTable(chord(9, 1), 0);
+    for (const t of [ii, v, vi, adaptTable(chord(0, 0), 0), adaptTable(chord(5, 0), 0)]) expect(t[0]).toBe(0);
+    expect(v[2] - ii[2]).toBe(AD_COMMA);
+    expect([ii[5], ii[9]]).toEqual([JI_Q16[5], JI_Q16[9]]);
+    expect(vi[9]).toBe(JI_Q16[9]);   // (A at 5/3: C is in A minor, so it stays)
+    expect(ii[11]).toBe(JI_Q16[11]);   // (B, outside D minor)
+    expect([...adaptTable(-1, 4)]).toEqual(jiTable(4));
+  });
+
+  it('glides at most a step a block', () => {
+    const q = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], d: number[] = [];
+    expect(adSlew(q, adaptTable(chord(2, 1), 0), 34, d)).toBe(true);
+    expect(Math.max(...d.map(Math.abs))).toBe(34);
+  });
+
+  it('a Quantizer on an adapt scale overrides the global tuning on its own path', () => {
+    const p = make('quant adapt', (add, wire) => {
+      add('fm1', 0, 0);
+      const k = add('const', 0, 0, { value: 4 / 12 }), q = add('quant', 0, 0, { scale: SCALE_ADAPT, root: 0 }), out = add('output', 0, 0, { level: 1 });
+      wire(k, 'out', q, 'in');
+      wire(q, 'out', out, 'l');
+    });
+    const e = new Engine(48000);
+    e.load(p);
+    e.setTuning(jiTable(0), true);
+    expect(cents(pitchAfter(e, () => {}, 3))).toBeCloseTo(400, 3);   // (no chord yet: zero-sum is equal temperament, not E's -13.7)
   });
 });

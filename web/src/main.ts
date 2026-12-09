@@ -126,9 +126,9 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
-import { SCALES_1_36 } from './scales';
+import { SCALE_ADAPT, SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
 import { drawerPickPlan, presetLivePlan } from './preset-live';
 import { ALLOC, deviceView } from './poly';
@@ -1304,9 +1304,9 @@ const editor = new Editor($('canvas'), firstPatch, {
     // the FM-1 was connected or switched patch), the FM-1 takes the whole patch again, as it cannot raise every older copy
     // itself (D-1041). The FM-1's own edits keep the format known (UploadGate.changedThere, raised). A Wavetable's custom
     // bank needs format 73 the same way (#1473, patchbin.ts usesWavetables), a Quantizer's scale past format 75's format 76
-    // (#1710, usesScales)
+    // (#1710, usesScales), an adapt scale format 78 (#1834, ParamDef.grew)
     const held = uploadGate.format;
-    const since = pd?.since ?? (mod?.type === 'wavetable' && name === 'bank' && Math.round(value) >= WT_BUILTIN ? FORMAT_1_33 : mod?.type === 'quant' && name === 'scale' && Math.round(value) >= SCALES_1_36 ? FORMAT_1_39 : undefined);
+    const since = pd?.since ?? (mod?.type === 'wavetable' && name === 'bank' && Math.round(value) >= WT_BUILTIN ? FORMAT_1_33 : mod?.type === 'quant' && name === 'scale' && Math.round(value) >= SCALES_1_36 ? (Math.round(value) >= SCALE_ADAPT ? FORMAT_1_41 : FORMAT_1_39) : undefined);
     if (since !== undefined && since >= SLIM && (held === undefined || since > held) && live() && !fromDevice) {
       let v: number | undefined;
       try { v = device.encodeFor(editor.patch)[1]; } catch { /* over the budget: sendPatch says so */ }
@@ -5026,25 +5026,33 @@ const saveClockPrefs = (): void => {
 };
 const clockPicked = (p: MIDIOutput): boolean => clockPrefs.picks[p.id] ?? isFm1Out(p.name);
 
-// The global tuning (#1795): FM-1 & MIDI > Tuning, Equal or 5-limit just intonation in a key. A click retunes this
-// browser's engines and sends the tuning to every output ticked for tuning (tuning-out.ts); an output that appears later
-// gets it once. This browser remembers the choice (-1 Equal, 0..11 the key; absent: Equal, never chosen, so nothing is sent
-// to a late joiner) and its own tuning ticks beside the clock's (an output nobody ticked: an FM-1 is ticked). It never
-// moves a Quantizer's root.
+// The global tuning (#1795): FM-1 & MIDI > Tuning, Equal or 5-limit just intonation in a key, or adaptive just intonation
+// (#1834: Adapt, zero-sum, or Adapt in a key, anchored on it). A click retunes this browser's engines and sends the tuning
+// to every output ticked for tuning (tuning-out.ts); an output that appears later gets it once. Under adaptive, the browser
+// engine's chords go out as it takes them (audio.ts onAdapt, at most every 100 ms). This browser remembers the choice (-1
+// Equal, 0..11 the key, 12 Adapt, 13..24 Adapt in key 0..11; absent: Equal, never chosen, so nothing is sent to a late
+// joiner) and its own tuning ticks beside the clock's (an output nobody ticked: an FM-1 is ticked). It never moves a
+// Quantizer's root.
 const TUNING = 'matryoshka.tuning';
 const TUNING_OUT = 'matryoshka.tuning-out';
+const TUNING_ADAPT = 12;
 const tuningRow = $('tuning-keys');
+const tuningAdaptRow = $('tuning-adapt');
 const tuningOut = new TuningOut();
 let tuningKey = ((): number | null => {
   try {
     const v = localStorage.getItem(TUNING);
     const k = v === null ? NaN : Number(v);
-    return Number.isInteger(k) && k >= -1 && k <= 11 ? k : null;
+    return Number.isInteger(k) && k >= -1 && k <= TUNING_ADAPT + 12 ? k : null;
   } catch {
     return null;   // (storage blocked: Equal)
   }
 })();
-const tuningTable = (): readonly number[] => (tuningKey === null || tuningKey < 0 ? EQUAL : jiTable(tuningKey));
+/** the adapt mode of the choice (engine.ts setAdapt: 1 zero-sum, 2 + k anchored on key k), 0 not adaptive */
+const tuningAdapt = (): number => (tuningKey !== null && tuningKey >= TUNING_ADAPT ? tuningKey - TUNING_ADAPT + 1 : 0);
+/** the table the choice plays (under adaptive: the one before any chord, equal temperament or just intonation on the key) */
+const tuningTable = (): readonly number[] =>
+  tuningKey === null || tuningKey < 0 || tuningKey === TUNING_ADAPT ? EQUAL : jiTable(tuningKey > TUNING_ADAPT ? tuningKey - TUNING_ADAPT - 1 : tuningKey);
 const tuningPicks = ((): Record<string, boolean> => {
   try {
     const v = JSON.parse(localStorage.getItem(TUNING_OUT) ?? 'null');
@@ -5055,19 +5063,29 @@ const tuningPicks = ((): Record<string, boolean> => {
   return {};
 })();
 const tuningPicked = (p: MIDIOutput): boolean => tuningPicks[p.id] ?? isFm1Out(p.name);
-const tuningBtns = ['Equal', ...TUNING_KEYS].map((name, i) => {
+const tuningButton = (name: string, title: string, key: number): HTMLButtonElement => {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = name;
-  b.title = i ? `Just intonation in ${name}` : 'Equal temperament';
-  b.onclick = () => void chooseTuning(i - 1);
+  b.title = title;
+  b.dataset.key = String(key);
+  b.onclick = () => void chooseTuning(key);
   return b;
-});
+};
+const tuningBtns = ['Equal', ...TUNING_KEYS].map((name, i) => tuningButton(name, i ? `Just intonation in ${name}` : 'Equal temperament', i - 1));
+const tuningAdaptBtns = ['Adapt', ...TUNING_KEYS].map((name, i) =>
+  tuningButton(name, i ? `Adaptive just intonation anchored on ${name}: ${name} never moves, each chord tuned pure` : 'Adaptive just intonation: each chord tuned pure, centred on equal temperament', TUNING_ADAPT + i));
 tuningRow.append(...tuningBtns);
-const showTuning = (): void => tuningBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i - 1 === (tuningKey ?? -1))));
+tuningAdaptRow.append(...tuningAdaptBtns);
+const showTuning = (): void => [...tuningBtns, ...tuningAdaptBtns].forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.key) === (tuningKey ?? -1))));
 showTuning();
-host.tuning(tuningTable());   // (the remembered one plays at once; the outputs get it below once MIDI access is given)
+/** the choice to this browser's engines: its table, or under adaptive the mode (they glide from the table they play) */
+const playTuning = (): void => (tuningAdapt() ? host.adapt(tuningAdapt()) : host.tuning(tuningTable()));
+playTuning();   // (the remembered one plays at once; the outputs get it below once MIDI access is given)
 if (tuningKey !== null) tuningOut.set(tuningTable());
+host.onAdapt = (q16) => {   // (#1834: each chord the browser engine takes, to the outputs ticked for tuning)
+  if (tuningAdapt() && outAccess) tuningOut.send(q16);
+};
 async function chooseTuning(key: number): Promise<void> {
   tuningKey = key;
   try {
@@ -5076,7 +5094,7 @@ async function chooseTuning(key: number): Promise<void> {
     /* storage blocked: the choice lasts until the page is reloaded */
   }
   showTuning();
-  host.tuning(tuningTable());
+  playTuning();
   tuningOut.set(tuningTable());   // (a port that turns up while access is asked for gets it as a late joiner)
   if (await midiOut()) tuningOut.send(tuningTable());
 }

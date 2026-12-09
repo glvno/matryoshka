@@ -3,7 +3,7 @@
  * tuning in all four forms (1-byte and 2-byte, real time and not), any device ID, the channel bits against MIDI CHANNEL
  * (OMNI: any), wrong lengths and other messages; TUNING on the panel sent with TUNING OUT on, the 2-byte real-time form,
  * which reads back as the same table; a received tuning never sent on; Bluetooth's SysEx packets collected into a frame;
- * the settings extension's TUNING bytes.
+ * the settings extension's TUNING bytes; ADAPT (#1834): its settings values, and TUNING OUT's rate-limited chords.
  *   tools/tuning_test.sh */
 #include <stdint.h>
 #include <stdio.h>
@@ -202,11 +202,58 @@ int main(void)
         tun_unpack(d, 1u);
         tun_ji(7, ji);
         check("settings: JI F# needs only its byte (TUNING OUT off)", cfg.tun_key == 7 && !cfg.tun_out && table_is(ji));
-        d[0] = 14;
+        d[0] = 27;
         tun_unpack(d, TUN_BYTES);
-        check("settings: a value past MTS reads EQUAL", cfg.tun_key == 0 && table_is(want));
+        check("settings: a value past ADAPT B reads EQUAL", cfg.tun_key == 0 && table_is(want) && !eng_tun_adapt);
+        d[0] = TUN_ADAPT | 128u;
+        tun_unpack(d, 1u);
+        check("settings: ADAPT (#1834) needs only its byte: zero-sum adapt on, from equal temperament", cfg.tun_key == TUN_ADAPT && cfg.tun_out
+              && eng_tun_adapt == 1u && table_is(want));
+        d[0] = TUN_ADAPT + 10u;
+        tun_unpack(d, 1u);
+        check("settings: ADAPT A: adapt anchored on A (mode 2 + 9)", cfg.tun_key == TUN_ADAPT + 10u && eng_tun_adapt == 11u);
         tun_unpack(d, 0);
-        check("settings: none (from before #1795): EQUAL, TUNING OUT off", cfg.tun_key == 0 && !cfg.tun_out && table_is(want));
+        check("settings: none (from before #1795): EQUAL, TUNING OUT off", cfg.tun_key == 0 && !cfg.tun_out && table_is(want) && !eng_tun_adapt);
+    }
+
+    /* ADAPT on the panel (#1834): the engine's adapt mode; TUNING OUT sends the chord's table at once, then each chord the
+     * engine takes, the latest at most every TUN_GAP_MS */
+    {
+        uint32_t k, n0;
+        for (k = 0; k < 12u; k++)
+            eng_ad_table[k] = (int16_t)(k * 50);
+        cfg.tun_out = 1;
+        fm1_ms = 1000;
+        n0 = sent_count;
+        tun_key(TUN_ADAPT + 1u);
+        check("ADAPT C: adapt anchored on C, its table sent at once, no table handed over", eng_tun_adapt == 2u && sent_count == n0 + 1u
+              && sent[0] == 0xF0 && sent[4] == 9);
+        tun_poll();
+        check("  no chord taken since: nothing more", sent_count == n0 + 1u);
+        eng_ad_seq++;
+        fm1_ms += 40;
+        tun_poll();
+        check("  a chord 40 ms later waits", sent_count == n0 + 1u);
+        eng_ad_seq++;
+        eng_ad_table[0] = -400;
+        fm1_ms += 60;
+        tun_poll();
+        check("  100 ms after the last: the latest chord's table, once", sent_count == n0 + 2u && sent[8] == (8192 - 600) >> 7 && sent[9] == ((8192 - 600) & 127));
+        tun_poll();
+        check("  then nothing until the next chord", sent_count == n0 + 2u);
+        eng_ad_seq++;
+        fm1_ms += 100;
+        cfg.tun_out = 0;
+        tun_poll();
+        check("  TUNING OUT off: nothing", sent_count == n0 + 2u);
+        cfg.tun_out = 1;
+        tun_key(3);
+        check("JI D after ADAPT: a table handed over turns adapt off", !eng_tun_adapt && cfg.tun_key == 3);
+        eng_ad_seq++;
+        fm1_ms += 200;
+        n0 = sent_count;
+        tun_poll();
+        check("  and TUNING OUT sends no chords", sent_count == n0);
     }
     printf(fails ? "tuning: %d FAILED\n" : "tuning: all ok\n", fails);
     return fails != 0;

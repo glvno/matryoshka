@@ -765,7 +765,7 @@ typedef struct {
                                                     * again when the step changes or its rate moves */
         struct { int16_t *buf; uint32_t w, seed; int32_t lp, s1, err, burst, blen, cnt; uint16_t peak, ppeak, zc; uint8_t ex, mode; int8_t zk; } str;   /* the String's and the Comb's line with its exponent and loop state (str_run) */
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
-        struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output */
+        struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
         struct { int16_t *buf; uint32_t w, phase; } ch;
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
@@ -4996,12 +4996,18 @@ static int16_t tun_q[12];                         /* the table played */
 static volatile int16_t tun_new[12];              /* the table handed over, until the render takes it */
 static volatile uint8_t tun_due;                  /* 1: a table waits for new notes, 2: for the sounding parts too */
 static uint8_t tun_blk;                           /* the table moved in this render: the Quantizers look again */
+/* adaptive just intonation (#1834, below), one object in .lowram on the device (zeroed at boot; the RAM region has no
+ * room). mode (eng_tuning_adapt): 0 off, 1 zero-sum, 2 + k anchored on key k; cur: the chord taken + 1 (root x 8 + shape;
+ * 0 none yet); cand: the one leading + 1; mask: the last block's pitch classes (bits 0..11), the blocks the chord
+ * leading has led (bits 12..14) and AD_WANT (an adapt scale ran in the last block: the analysis runs); out, out_ms: the chord TUNING OUT sent last and when (eng_adapt_out, the main loop's) */
+static struct { uint16_t mask, out_ms; uint8_t cur, cand, out; volatile uint8_t mode; } ad ENG_LOWRAM;
 void eng_tuning(const int16_t *q16, int now)
 {
     uint32_t i;
     for (i = 0; i < 12u; i++)
         tun_new[i] = q16[i];
     tun_due = now ? 2u : 1u;
+    ad.mode = 0;
 }
 void eng_tuning_get(int16_t *q16)
 {
@@ -5023,6 +5029,157 @@ ENG_RARE void tun_take(void)
     }
     tun_blk = moved != 0;
 }
+
+/* Adaptive just intonation (#1834; tuning.ts adFind / adaptTable / adSlew, engine.ts adBlock: the same rule, in the same
+ * integers). At each block's start the pitch classes every held part and every Steps track without a Drum map sound make
+ * a mask; the best chord shape in it (AD_SHAPES on any root) is taken once it has led AD_HOLD blocks with the mask
+ * unchanged, and the chord taken scores a bonus while it sounds whole, so a passing note does not move it. No match keeps
+ * the last chord. TUNING ADAPT (ad.mode 1: zero-sum) and ADAPT C .. B (2 + k: anchored on key k) glide tun_q to the chord's
+ * table, a comma in 100 ms (AD_STEP), the sounding parts moving with it: held notes glide, new notes start where the table
+ * is, bend and MPE stay on top. The Quantizer's adapt scales read the same chord (m_quant) */
+#define AD_COMMA 1175                             /* the syntonic comma 81/80, octaves Q16 */
+#define AD_HOLD 8u
+#define AD_BONUS 3
+#define AD_WANT 0x8000u                         /* ad.mask: an adapt scale ran in the last block (m_quant) */
+#define AD_STEP ((AD_COMMA * 1280 + (int32_t)ENG_SR / 2) / (int32_t)ENG_SR)   /* per block of 128 frames */
+static const uint16_t AD_SHAPES[8] = {0x091, 0x089, 0x491, 0x489, 0x891, 0x049, 0x0A1, 0x085};   /* maj min 7 m7 maj7 dim sus4 sus2 */
+static const int16_t AD_PURE[12] = {0, 641, 214, 854, -747, -107, 534, 107, 747, -854, 961, -641};   /* (tuning.ts) */
+static uint32_t ad_rot(uint32_t m, uint32_t r) { return ((m << r) | (m >> (12u - r))) & 0xFFFu; }
+static int32_t ad_pop(uint32_t m)
+{
+    int32_t n = 0;
+    for (; m; m &= m - 1u)
+        n++;
+    return n;
+}
+/* 5-limit just intonation's degree d (mod 12): AD_PURE but the tritone 45/32 (tuning.ts JI_Q16) */
+static int32_t ad_ji(int32_t d)
+{
+    d = (d + 24) % 12;
+    return d == 6 ? -534 : AD_PURE[d];
+}
+ENG_RARE int32_t ad_find(uint32_t m)
+{
+    int32_t best = -1, bs = -100, s;
+    uint32_t c, t;
+    for (c = 0; c < 96u; c++) {
+        t = ad_rot(AD_SHAPES[c & 7u], c >> 3);
+        if ((m & t) != t)
+            continue;
+        s = 3 * ad_pop(t) - 2 * ad_pop(m & ~t) + (c + 1u == ad.cur ? AD_BONUS : 0);
+        if (s > bs) {
+            bs = s;
+            best = (int32_t)c;
+        }
+    }
+    return best;
+}
+/* chord's table (tuning.ts adaptTable): key -1 zero-sum, 0..11 anchored on that key */
+ENG_RARE void ad_table(int32_t chord, int32_t key, int16_t *q)
+{
+    int32_t r = chord >> 3, s = 0, sum = 0, n = 0, m, c, cost, best = -1, pc;
+    uint32_t t;
+    if (chord < 0) {
+        for (pc = 0; pc < 12; pc++)
+            q[pc] = (int16_t)(key < 0 ? 0 : ad_ji(pc - key));
+        return;
+    }
+    t = ad_rot(AD_SHAPES[chord & 7], (uint32_t)r);
+    if (key < 0) {
+        for (pc = 0; pc < 12; pc++)
+            if (t >> pc & 1u) {
+                sum += AD_PURE[(pc + 12 - r) % 12];
+                n++;
+            }
+        sum = 2 * sum + n;                        /* (the mean rounded half up: floor((2 sum + n) / 2n)) */
+        s = -(sum >= 0 ? sum / (2 * n) : -((-sum + 2 * n - 1) / (2 * n)));
+    } else if (t >> key & 1u)
+        s = -AD_PURE[(key + 12 - r) % 12];
+    else
+        for (m = 0; m < 3; m++) {                 /* (the just place, a comma below, a comma above) */
+            c = ad_ji(r - key) + (m == 1 ? -AD_COMMA : m == 2 ? AD_COMMA : 0);
+            for (cost = 0, pc = 0; pc < 12; pc++)
+                if (t >> pc & 1u) {
+                    int32_t x = AD_PURE[(pc + 12 - r) % 12] + c - ad_ji(pc - key);
+                    cost += x < 0 ? -x : x;
+                }
+            if (best < 0 || cost < best) {
+                best = cost;
+                s = c;
+            }
+        }
+    for (pc = 0; pc < 12; pc++)
+        q[pc] = (int16_t)(key >= 0 && !(t >> pc & 1u) ? ad_ji(pc - key) : AD_PURE[(pc + 12 - r) % 12] + s);
+}
+/* q toward t by AD_STEP at most per pitch class, each move into d (when given); nonzero when any moved */
+static uint32_t ad_slew(int16_t *q, const int16_t *t, int16_t *d)
+{
+    uint32_t pc, any = 0;
+    for (pc = 0; pc < 12u; pc++) {
+        int32_t x = t[pc] - q[pc];
+        x = x > AD_STEP ? AD_STEP : x < -AD_STEP ? -AD_STEP : x;
+        q[pc] = (int16_t)(q[pc] + x);
+        if (d)
+            d[pc] = (int16_t)x;
+        any |= (uint32_t)x;
+    }
+    return any;
+}
+static void ad_block(void)
+{
+    uint32_t m = 0, i, j, cnt = ad.mask >> 12 & 7u;
+    int32_t c;
+    if (!ad.mode && !(ad.mask & AD_WANT))         /* (nothing adapts: no analysis, no cost) */
+        return;
+    for (i = 0; i < ENG_NPV; i++)
+        if (E.pv[i].on && E.pv[i].note < 128u)
+            m |= 1u << (E.pv[i].note % 12u);
+    for (i = 0; i < E.ntrk; i++)
+        if (!E.trk_drum[i])
+            for (j = 0; j < E.trk_nsnd[i]; j++)
+                if (E.trk_snd[i][j].cnt > 0)
+                    m |= 1u << (E.trk_snd[i][j].key % 12u);
+    if (ENG_RARELY(m != (ad.mask & 0xFFFu))) {
+        c = m ? ad_find(m) + 1 : 0;
+        if (c == ad.cur)
+            c = 0;
+        if (c != ad.cand) {
+            ad.cand = (uint8_t)c;
+            cnt = 0;
+        }
+    }
+    if (ENG_RARELY(ad.cand) && ++cnt >= AD_HOLD) {
+        ad.cur = ad.cand;
+        ad.cand = 0;
+        cnt = 0;
+    }
+    ad.mask = (uint16_t)(m | cnt << 12);
+    if (ENG_RARELY(ad.mode)) {
+        int16_t t[12], d[12];
+        ad_table((int32_t)ad.cur - 1, (int32_t)ad.mode - 2, t);
+        if (ad_slew(tun_q, t, d)) {
+            for (i = 0; i < ENG_NPV; i++)
+                if (E.pv[i].note < 128u)
+                    E.pv[i].pitch += d[E.pv[i].note % 12u];
+            tun_blk = 1;
+        }
+    }
+}
+void eng_tuning_adapt(uint32_t mode) { ad.mode = (uint8_t)(mode <= 13u ? mode : 0u); }
+/* TUNING OUT (tuning.h): 1 when the chord taken is not the one sent last and the last went out at least gap_ms before ms
+ * (16 bits of it: a send held for a whole wrap waits at most gap_ms more); it then counts as sent at ms. gap_ms 0: the
+ * table goes out now whatever it is (TUNING set on the panel) */
+uint32_t eng_adapt_out(uint32_t ms, uint32_t gap_ms)
+{
+    uint8_t c = ad.cur;
+    if (gap_ms && (c == ad.out || (uint16_t)(ms - ad.out_ms) < gap_ms))
+        return 0;
+    ad.out = c;
+    ad.out_ms = (uint16_t)ms;
+    return 1;
+}
+void eng_adapt_table(int16_t *q16) { ad_table((int32_t)ad.cur - 1, (int32_t)ad.mode - 2, q16); }
+
 static int32_t note_pitch(uint32_t note)
 {
     int32_t v = ((int32_t)note - 60) * 32768;      /* (note - 60) / 12 octaves = k * 65536 / 12 */
@@ -13971,14 +14128,18 @@ static inline int32_t div_floor(int32_t a, int32_t b)
 {
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
+/* the adapt scales (#1834, format 78; scales.ts SCALE_ADAPT): the scale row's last two choices, after the custom ones.
+ * Chromatic, each note tuned by the chord analysis (ad_table): AD_SI zero-sum, AD_SI + 1 anchored on the root */
+#define AD_SI (N_SCALES + (int32_t)ENG_SC_MAX)
 /* the scale the Quantizer plays (qn.si: a built-in one, or a custom one of the patch, sc_load; one not set plays
- * chromatic): its *n degrees in Q16 semitones, ascending in [0, *per), a built-in one's copied into buf; *et: an
- * equal-tempered built-in one (not just major, the last), which follows the global tuning (scales.ts scaleQ16) */
+ * chromatic, as an adapt scale does): its *n degrees in Q16 semitones, ascending in [0, *per), a built-in one's copied
+ * into buf; *et: 1 an equal-tempered built-in one (not just major, the last), which follows the global tuning (scales.ts
+ * scaleQ16), 2 an adapt scale, which plays its own table (qn.adq) */
 static __attribute__((noinline)) const int32_t *quant_scale(const inst_t *it, int32_t *buf, int32_t *n, int32_t *per, int32_t *et)
 {
     int32_t k = it->s.qn.si, j;
     const int32_t *t = it->s.qn.tab;
-    if (k >= N_SCALES && t && t[k - N_SCALES]) {
+    if (k >= N_SCALES && k < AD_SI && t && t[k - N_SCALES]) {
         t += t[k - N_SCALES];
         *n = t[0];
         *per = t[1];
@@ -13988,7 +14149,7 @@ static __attribute__((noinline)) const int32_t *quant_scale(const inst_t *it, in
     k = k < N_SCALES ? k : 0;
     *n = SC_AT[k + 1] - SC_AT[k];
     *per = OCT_Q16;
-    *et = k != N_SCALES - 1;
+    *et = it->s.qn.si >= AD_SI ? 2 : k != N_SCALES - 1;
     for (j = 0; j < *n; j++)
         buf[j] = (int32_t)SC_DEG[SC_AT[k] + j] << 4;
     return buf;
@@ -14003,11 +14164,11 @@ static int32_t qg_deg(const qg_t *g, int32_t j)
     return g->d[j - o * g->n] + o * g->per;
 }
 /* the output of the note a (Q16 semitones above C4): octaves Q16, with its pitch class's offset of the global tuning on an
- * equal-tempered built-in scale (et; a is then whole semitones) */
-static int32_t quant_out(int32_t a, int32_t et)
+ * equal-tempered built-in scale (et 1), of the Quantizer's own table on an adapt scale (et 2; a is then whole semitones) */
+static int32_t quant_out(const inst_t *it, int32_t a, int32_t et)
 {
     int32_t q = a / 12, pc = a / ENG_ONE % 12;
-    return et ? q + tun_q[pc < 0 ? pc + 12 : pc] : q;
+    return et ? q + (et > 1 ? it->s.qn.adq : tun_q)[pc < 0 ? pc + 12 : pc] : q;
 }
 /* note j of the grid (Q16 semitones above C4): degree j on root qn.root, moved f of the way to degree j + qn.sh on root
  * qn.rb (quant_pair); its output in *qo (octaves Q16, the same line between the two notes' outputs) */
@@ -14015,8 +14176,8 @@ ENG_SMALL static int32_t qg_note(const inst_t *it, const qg_t *g, int32_t j, int
 {
     int32_t a = it->s.qn.root * ENG_ONE + qg_deg(g, j), b = it->s.qn.rb * ENG_ONE + qg_deg(g, j + it->s.qn.sh), qa;
     if (qo) {
-        qa = quant_out(a, g->et);
-        *qo = qa + mul16(quant_out(b, g->et) - qa, g->f);
+        qa = quant_out(it, a, g->et);
+        *qo = qa + mul16(quant_out(it, b, g->et) - qa, g->f);
     }
     return a + mul16(b - a, g->f);
 }
@@ -14095,7 +14256,7 @@ ENG_RARE void quant_find(inst_t *it, int32_t s)
     c = sc_deg(d, n, per, j);
     it->s.qn.lo = base + ((sc_deg(d, n, per, j - 1) + c) >> 1);
     it->s.qn.hi = base + ((c + sc_deg(d, n, per, j + 1)) >> 1);
-    it->s.qn.q = quant_out(base + c, et);
+    it->s.qn.q = quant_out(it, base + c, et);
 }
 /* GLIDE's pairing (scales.ts glideShift): the shift sh that pairs degree j on one root with degree j + sh on another,
  * delta (Q16 semitones) higher, for the least total move over a period: from the nearest guess, -delta n / per rounded,
@@ -14165,13 +14326,23 @@ static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[QUANT_I_IN];
     esig_t *out = it->out[0];
-    int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, N_SCALES + (int32_t)ENG_SC_MAX - 1), root = round_q16(EF(it, QUANT_P_ROOT));
+    int32_t si = clampi(round_q16(EF(it, QUANT_P_SCALE)), 0, AD_SI + 1), root = round_q16(EF(it, QUANT_P_ROOT));
     int32_t rb = root, f = 0, fresh = 0, prev = it->s.qn.q, m = 0, lim, lo, hi, q;
-    uint32_t i;
+    uint32_t i, adm = 0;
     if (ENG_RARELY(nd->conn & (1u << QUANT_I_ROOT)))
         root = quant_root(it, n, root, &rb, &f);
     lim = f ? 1 << 22 : 1 << 27;
-    if (si != it->s.qn.si || root != it->s.qn.root || rb != it->s.qn.rb || tun_blk) {   /* (or the tuning moved, #1795) */
+    if (ENG_RARELY(si >= AD_SI)) {               /* an adapt scale (#1834): its table glides to the chord's; a new choice */
+        int16_t t[12];                           /* takes it at once */
+        ad.mask |= AD_WANT;                      /* (the analysis runs from the next block) */
+        ad_table((int32_t)ad.cur - 1, si == AD_SI ? -1 : root, t);
+        if (si != it->s.qn.si || !it->s.qn.ok)
+            for (adm = 1, i = 0; i < 12u; i++)
+                it->s.qn.adq[i] = t[i];
+        else
+            adm = ad_slew(it->s.qn.adq, t, 0);
+    }
+    if (si != it->s.qn.si || root != it->s.qn.root || rb != it->s.qn.rb || tun_blk || adm) {   /* (or the tuning moved, #1795) */
         it->s.qn.si = (int8_t)si;
         it->s.qn.root = (int8_t)root;
         it->s.qn.rb = (int8_t)rb;
@@ -16584,6 +16755,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         }
         if (ENG_RARELY(ramp_any))
             ramp_tick();
+        ad_block();                                     /* (the chord, and adapt's glide, #1834) */
         E.morph = ENG_RARELY(E.has_b) ? morph_position(n) : 0;
         {   /* the clock: MIDI ticks while external, else the global tempo (D-907) or the Main module's (whole bpm x 24 ticks a
              * minute) */

@@ -202,6 +202,8 @@ export class AudioHost {
           this.onFm1(`the FM-1 engine stopped: ${ev.data.fm1error}`);
         } else if (typeof ev.data?.mpeZone === 'number') {
           this.onMpeZone(ev.data.mpeZone);
+        } else if (Array.isArray(ev.data?.adapt)) {
+          this.onAdapt(ev.data.adapt);
         }
       };
       this.gain = ctx.createGain();
@@ -220,6 +222,7 @@ export class AudioHost {
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
       if (this.limiterOn !== 2) this.send({ t: 'limiter', v: this.limiterOn });   // (2, -6 dB, is what it starts with)
       if (this.tuneOn.some((q) => q)) this.send({ t: 'tune', q16: this.tuneOn });   // (equal temperament is what it starts with)
+      if (this.adaptOn) this.send({ t: 'tune', q16: [], adapt: this.adaptOn });   // (#1834; off is what it starts with)
       if (this.quantOn) this.send({ t: 'quant', q: this.quantOn });   // (100 %, REC_QUANT_FULL, is what it starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
@@ -343,10 +346,20 @@ export class AudioHost {
   /** the global tuning (#1795, main.ts's Tuning row, tuning.ts): 12 offsets, octaves Q16 per pitch class C..B, to the browser
    *  engine and the FM-1 engine; kept for when the worklet starts */
   private tuneOn: readonly number[] = EQUAL;
+  private adaptOn = 0;
   tuning(q16: readonly number[]): void {
     this.tuneOn = [...q16];
+    this.adaptOn = 0;
     this.send({ t: 'tune', q16: this.tuneOn });
   }
+  /** adaptive just intonation (#1834, Engine.setAdapt): mode 1 zero-sum, 2 + k anchored on key k; both engines glide from
+   *  the table they play to each chord's. Each chord the browser engine takes comes back through onAdapt */
+  adapt(mode: number): void {
+    this.adaptOn = mode;
+    this.send({ t: 'tune', q16: [], adapt: mode });
+  }
+  /** a chord's adaptive table (octaves Q16 per pitch class), at most every 100 ms (worklet.ts ADAPT_GAP) */
+  onAdapt: (q16: number[]) => void = () => {};
 
   /** the editor's QUANTIZE for a live take (D-843, main.ts): REC_QUANT_*; kept for when the worklet starts */
   private quantOn = 0;

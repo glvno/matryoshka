@@ -16,6 +16,7 @@ import { meterOf } from './modules';
 import { MpeInput, type MpeMode, type MpeSink } from './mpe-input';
 
 declare const sampleRate: number;
+declare const currentTime: number;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
@@ -44,8 +45,9 @@ export type HostMsg =
   | { t: 'vlev'; pct: number }
   /** the ear guard (GLO › SYSTEM › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
   | { t: 'limiter'; v: number }
-  /** the global tuning (#1795, Engine.setTuning): 12 offsets, octaves Q16 per pitch class C..B; sounding notes follow */
-  | { t: 'tune'; q16: readonly number[] }
+  /** the global tuning (#1795, Engine.setTuning): 12 offsets, octaves Q16 per pitch class C..B; sounding notes follow.
+   *  adapt (#1834, Engine.setAdapt): 1 zero-sum, 2 + k anchored on key k, in place of the table */
+  | { t: 'tune'; q16: readonly number[]; adapt?: number }
   | { t: 'button'; i: number; on: boolean }
   /** a Steps module's notes edited (#133), a Steps module muted */
   | { t: 'track'; id: number; notes: StepNote[] | undefined; pat?: number }
@@ -118,6 +120,8 @@ const CLOCK_GONE = Math.round((0.5 * sampleRate) / 128);
 const REC_CHUNK = 16384;
 /** the crossfade between the engines' outputs when the page switches, in seconds */
 const SWITCH_FADE = 0.02;
+/** the least time between two adaptive tunings sent to the page (#1834; firmware/src/tuning.h TUN_GAP_MS) */
+const ADAPT_GAP = 0.1;
 
 class ModularProcessor extends AudioWorkletProcessor {
   private engine = Object.assign(new Engine(sampleRate), { limiter: 2 });   // (the FM-1's default LIMITER, -6 dB RMS: audio.ts limiter)
@@ -182,6 +186,7 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.fm1.hear({ t: 'vlev', pct: Math.round(this.engine.velLevel * 100) });
     this.fm1.hear({ t: 'limiter', v: this.engine.limiter });
     if (this.engine.tuning.some((q) => q)) this.fm1.hear({ t: 'tune', q16: this.engine.tuning });
+    if (this.engine.adaptMode) this.fm1.hear({ t: 'tune', q16: [], adapt: this.engine.adaptMode });
     if (this.sinceClock <= CLOCK_GONE) this.fm1.clockExternal(true);
     for (const o of waiting) this.applyFm1(o);
     this.mpeIn.replay(this.fm1);
@@ -273,6 +278,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'click') this.engine.clickMode = m.mode;
         else if (m.t === 'vlev') this.engine.velLevel = Math.max(0, Math.min(100, m.pct)) / 100;
         else if (m.t === 'limiter') this.engine.setLimiter(m.v);
+        else if (m.t === 'tune' && m.adapt) this.engine.setAdapt(m.adapt);
         else if (m.t === 'tune') this.engine.setTuning(m.q16, true);
         else if (m.t === 'button') this.engine.setButton(m.i, m.on);
         else if (m.t === 'track') this.engine.setTrack(m.id, m.notes, m.pat);
@@ -422,6 +428,8 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.mix = m;
   }
 
+  private adSent = 0;
+  private adAt = -1;
   process(_in: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0];
     try {
@@ -452,6 +460,13 @@ class ModularProcessor extends AudioWorkletProcessor {
       if (this.engine.transportRunning !== this.runSent) {
         this.runSent = this.engine.transportRunning;
         this.port.postMessage({ run: this.runSent });   // (the page follows play once's start and stop, #632)
+      }
+      // adaptive tuning (#1834): each chord the browser engine takes, its table, for the page to send to the outputs ticked for
+      // tuning, the latest at most every ADAPT_GAP seconds (as the FM-1's TUNING OUT)
+      if (this.engine.adaptMode && this.engine.adSeq !== this.adSent && currentTime - this.adAt >= ADAPT_GAP) {
+        this.adSent = this.engine.adSeq;
+        this.adAt = currentTime;
+        this.port.postMessage({ adapt: this.engine.adaptTarget() });
       }
       const took = this.engine.takeRecorded();
       if (took.length) this.port.postMessage({ recorded: took });   // live recording on a Steps track (#135)
