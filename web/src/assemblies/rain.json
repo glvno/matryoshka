@@ -83,7 +83,9 @@
       "y": 0,
       "params": {
         "scale": 3,
-        "root": 0
+        "root": 0,
+        "move": 0,
+        "order": 1
       },
       "att": [
         1,
