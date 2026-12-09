@@ -88,13 +88,9 @@
 #define MSG_PAL_SAVED_SLOT "SAVED: SLOT "              /* SAVED: SLOT 31, PALETTE 3 (a patch in no slot stored first) */
 #define MSG_PAL_SAVED_AND ", PALETTE "
 #define MSG_PAL_BANK_FULL "BANK FULL: NOT SAVED"
-#define MSG_PAL_NEXT "NEXT: "                           /* the bar while a switch waits: NEXT: 3 BRIGHT PAD | MONOLITH D */
-#define MSG_PAL_SEP " | "                               /* an entry's preset name, then its patch name (ui.c pal_label, D-942) */
-#define MSG_PAL_HOLD_TO_SAVE "HOLD A BLACK KEY TO SAVE"  /* the overview of an empty palette */
-#define MSG_PAL_ROW_EMPTY "EMPTY"                       /* the overview's rows */
-#define MSG_PAL_ROW_MISSING " MISSING"                  /* after the name */
-#define MSG_PAL_ROW_NEXT " NEXT"
-#define MSG_PAL_TITLE "PALETTE"                         /* the overview's title */
+#define MSG_PAL_NEXT "NEXT: "                           /* the bar while a switch waits: NEXT: 3 BRIGHT PAD (D-942) */
+#define MSG_PAL_SEP " | "                               /* the mirror's name: presets, then the patch (ui.c pal_label) */
+#define MSG_PAL_HOLD_TO_SAVE "HOLD A BLACK KEY TO SAVE"  /* the sidebar of an empty palette, over the first three keys */
 #define MSG_PAL_UNNAMED "PATCH "                        /* a patch from the editor stored with no name sent: PATCH 31 */
 #define MSG_SCENE "SCENE "                              /* a scene loaded in place (#1481): SCENE 3: DROP */
 #define MSG_SCENE_LEFT " LEFT OUT"                      /* SCENE 3: 2 LEFT OUT (devices whose preset did not load) */

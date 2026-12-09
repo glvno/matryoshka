@@ -118,7 +118,7 @@ static void pal_save(uint32_t pos)
     pal_saves++;
     pal_save_pos = pos;
 }
-static char pal_pnames[PAL_N][PAL_PNAME + 1];       /* each position's first preset name (pal_panel_test.h pt_pname) */
+static char pal_pnames[PAL_N][PAL_PJOIN + 1];       /* each position's preset names, joined (pal_panel_test.h pt_pname) */
 static uint32_t pal_preset(uint32_t pos, char *out)
 {
     uint32_t n = pos < PAL_N && pal_ix[pos].state != PAL_EMPTY ? (uint32_t)strlen(pal_pnames[pos]) : 0u;
@@ -1997,15 +1997,16 @@ int main(void)
     enc(1, 1);
 
     panel_held |= 1u << BTN_HOME;                           /* HOME held: no menu (#395: GLO is the menu); the palette's
-                                                             * overview (#1196) */
+                                                             * sidebar (#1196) */
     panel_edges(1u << BTN_HOME, 0);
     later(1200);
-    check("HOME held 1.2 s: no menu, the palette's overview shows", page == 0 && pal_view && on_screen(MSG_PAL_TITLE));
+    check("HOME held 1.2 s: no menu, the palette's sidebar shows (an empty palette: HOLD A BLACK KEY TO SAVE)", page == 0
+          && pal_view && lcd_ovl == OVL_SIDE && on_screen_whole("HOLD A"));
     panel_held &= ~(1u << BTN_HOME);
     panel_edges(0, 1u << BTN_HOME);
     loop();
-    check("  its release: the overview closes, nothing else (the device's second page stays)", !pal_view && !lcd_ovl
-          && page == 0 && trail_n == 0 && pg_cur_dev == 1 && pg_cur_page == 1 && !on_screen(MSG_PAL_TITLE));
+    check("  its release: the sidebar closes, nothing else (the device's second page stays)", !pal_view && !lcd_ovl
+          && page == 0 && trail_n == 0 && pg_cur_dev == 1 && pg_cur_page == 1 && !on_screen("HOLD A"));
     mlen = 0;                                               /* (the MIDI log holds 256 messages; the menu's steps below would fill it) */
     tap(BTN_GLO);
     check("GLO: the menu on its MIDI tab, a step on the trail", page == PAGE_MENU && menu_tab == MT_MIDI && trail_n == 1 && menu_page());

@@ -1,18 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* The palette on the panel (#1196, palette.h): HOME + a black key 1..8 tapped switches to that position, held 1 s saves
- * the running sound there; HOME held alone shows the overview of the eight positions. panel.c takes the keys while HOME
+ * the running sound there; HOME held alone shows the sidebar of the eight positions. panel.c takes the keys while HOME
  * is held (panel_key: state only, a key edge never draws, D-228) and acts on them from the loop (panel_status: pal_poll);
  * the switch and the save are palette.c's (pal_request, pal_save; the FM-1 tab's copy: its imports, fm1_ui.c). The
- * overview is a card over the dimmed page as the controls sheet is (help_ui.c: its geometry, lcd_ovl.h); its last line
- * shows the bar's message meanwhile, which the card covers. Needs ui.c and help_ui.c before it, panel.c after it. */
+ * sidebar (D-942) is the FM-1's keyboard on its side along the right edge, between the header and the footer: a band of
+ * white key ends, then the eight black keys to the edge in their 3-2-3 groups, F#3 at the top, each holding its entry's
+ * name (ui.c pal_name). The page goes on beside it, plain, its bars narrowed (pages_ui.c bar_w) and kept off the sidebar
+ * (lcd_ovl.h OVL_SIDE). Needs ui.c, pages_ui.c and help_ui.c before it, panel.c after it. */
 
 #define PAL_KEY_NONE 0xFFu
 #define PAL_NUDGE_MS 1500u                          /* (panel.c NUDGE_MS: a nudge's time, D-249) */
-#define PAL_ROW_W (HC_IW - (HC_X0 - HC_IX) - 2u)   /* an overview row's text: 196 px */
-static uint8_t pal_view;                            /* the overview shows */
-static uint8_t pal_due;                             /* the overview to draw: 1 its rows and last line, 2 all of it */
-static uint8_t pal_shut;                            /* no overview until HOME's next press (another combo used this hold) */
+#define PK_KX (OVL_SX + 20u)                        /* the black keys from here to the edge (the white ends: OVL_SX on) */
+#define PK_KW (240u - PK_KX)                        /* a black key's length: 76 px */
+#define PK_PITCH 19u                                /* a white key, top to bottom: ten in the band OVL_SY0..OVL_SY1 */
+#define PK_BLACK 14u                                /* a black key's thickness: FONT_S's line */
+#define PK_TX (PK_KX + 5u)                          /* a name's x .. */
+#define PK_ROOM (240u - PK_TX - 11u)                /* .. its room, 60 px, cut at the end to it; a scene's square after it */
+static const uint8_t PK_AT[PAL_N] = {1, 2, 3, 5, 6, 8, 9, 10};   /* each black key's place: the white keys' edge it sits on */
+static uint8_t pal_view;                            /* the sidebar shows */
+static uint8_t pal_due;                             /* the sidebar to draw */
+static uint8_t pal_shut;                            /* no sidebar until HOME's next press (another combo used this hold) */
 static uint32_t pal_home_ms;                        /* fm1_ms of HOME's press */
 static uint8_t pal_key = PAL_KEY_NONE;              /* the palette key held (its key number), whose release taps */
 static uint32_t pal_key_t0;                         /* fm1_ms of its press */
@@ -22,7 +30,8 @@ static uint32_t pal_taken;                          /* bit n: key n went down wh
 static uint8_t pal_tap_due;                         /* a tap for the loop: the position + 1, 0 none */
 static uint8_t pal_sb_due;                          /* sandbox mode: HOME + a black key, the refusal for the loop */
 static uint8_t pal_bar_due;                         /* the bar again (NEXT: came, went or changed) */
-static uint32_t pal_msg_shown;                      /* the message (msg_until) the overview's last line shows */
+static uint8_t pal_framed = PAL_KEY_NONE;           /* the position whose key the sidebar shows held (framed) */
+static uint8_t pal_hold_px;                         /* the red bar along its foot so far (the 1 s hold that saves), px */
 
 /* position pos tapped (HOME + its black key let go within 1 s): an empty or MISSING position says so in the bar and a
  * switch already waiting stays; else palette.c switches (now, or at the next bar line; the waiting position again
@@ -43,20 +52,21 @@ static void pal_tap(uint32_t pos)
 }
 
 /* the palette's state changed (palette.c after a switch, a cancel, a save, a check of the bank; fm1_ui.c from the
- * editor): the overview's rows and the bar's NEXT: again, by the loop's drawing (nothing drawn here) */
+ * editor): the sidebar's keys and the bar's NEXT: again, by the loop's drawing (nothing drawn here) */
 static void pal_ui_changed(void)
 {
     if (pal_view)
-        pal_due = pal_due ? pal_due : 1u;
+        pal_due = 1;
     pal_bar_due = 1;
 }
 
-/* the overview opens over the page (the page is drawn again as the dim frame around it) / closes (the page whole) */
+/* the sidebar opens beside the page (the page is drawn again whole, its bars narrowed) / closes (the page whole) */
 static void pal_open(void)
 {
     pal_view = 1;
-    pal_due = 2;
-    lcd_ovl = 1;
+    pal_due = 1;
+    lcd_ovl = OVL_SIDE;
+    bar_w = BAR_W_SIDE;
     ovl_changed();
 }
 static void pal_close(void)
@@ -65,12 +75,13 @@ static void pal_close(void)
         return;
     pal_view = 0;
     pal_due = 0;
+    bar_w = BAR_W_FULL;
     if (!help_on)
-        lcd_ovl = 0;
+        lcd_ovl = OVL_NONE;
     ovl_changed();
 }
 
-/* the first edge of another combo while HOME is held (a button, a knob): the overview closes, and stays shut until
+/* the first edge of another combo while HOME is held (a button, a knob): the sidebar closes, and stays shut until
  * HOME's next press; the combo then does its own job */
 static void pal_combo(void)
 {
@@ -78,14 +89,14 @@ static void pal_combo(void)
     pal_close();
 }
 
-/* HOME pressed: the overview may show again after PAL_VIEW_MS */
+/* HOME pressed: the sidebar may show again after PAL_VIEW_MS */
 static void pal_home_down(void)
 {
     pal_home_ms = fm1_ms;
     pal_shut = 0;
 }
 
-/* HOME let go (panel_edges; panel_align: the FM-1 the copy follows let it go): the overview closes, a palette key's hold
+/* HOME let go (panel_edges; panel_align: the FM-1 the copy follows let it go): the sidebar closes, a palette key's hold
  * is no longer timed (its release is a tap) */
 static void pal_home_up(void)
 {
@@ -131,8 +142,8 @@ static int pal_key_up(uint32_t n)
 }
 
 /* from panel_status, every pass: a tap or a refusal the keys asked for, the palette key's hold (PAL_HOLD_MS: save, once),
- * HOME held alone (home_alone: no other button) PAL_VIEW_MS: the overview (not in sandbox mode, not under a card).
- * Returns 1 as the overview opens (HOME's release then only closes it) */
+ * HOME held alone (home_alone: no other button) PAL_VIEW_MS: the sidebar (not in sandbox mode, not under a card).
+ * Returns 1 as the sidebar opens (HOME's release then only closes it) */
 static int pal_poll(int home_alone)
 {
     if (pal_sb_due) {
@@ -157,72 +168,88 @@ static int pal_poll(int home_alone)
     return 1;
 }
 
-/* the overview: the title, the eight positions (1 BRIGHT PAD | MONOLITH D, pal_label: the row's whole width for the
- * names, D-942; the one playing inverse and marked >, the waiting one NEXT, an empty one EMPTY, a missing one its name and
- * MISSING), or one line for an empty palette; the last line the bar's message while one shows */
+/* black key i's top: in the band OVL_SY0..OVL_SY1, astride the white keys' edge PK_AT[i] */
+static uint32_t pk_y(uint32_t i) { return OVL_SY0 + PK_AT[i] * PK_PITCH - PK_PITCH / 2u - PK_BLACK / 2u; }
+
+static void pal_draw(void);
+/* the held key's red bar along its foot, PK_KW px over the 1 s hold that saves (none once it saved or is no longer timed):
+ * the part grown since it was drawn; the sidebar again when it went back */
+static void pal_hold(void)
+{
+    uint32_t px = 0, t = fm1_ms - pal_key_t0;
+    if (!pal_view || pal_framed >= PAL_N)
+        return;
+    if (pal_timing && !pal_fired)
+        px = t >= PAL_HOLD_MS ? PK_KW : t * PK_KW / PAL_HOLD_MS;
+    if (px < pal_hold_px) {
+        pal_draw();
+        return;
+    }
+    if (px == pal_hold_px)
+        return;
+    lcd_ovl_self = 1;
+    lcd_fill(PK_KX + pal_hold_px, pk_y(pal_framed) + PK_BLACK - 2u, px - pal_hold_px, 2u, P_REDC);
+    lcd_ovl_self = 0;
+    pal_hold_px = (uint8_t)px;
+}
+
+/* the sidebar (D-942): the white key ends and their edges, then each black key named (ui.c pal_name, cut at its end to
+ * PK_ROOM): sky the one playing, coral the one waiting for the bar line, grey with no name an empty one, a missing one's
+ * name red, a scene's key a lilac square at its end (#1481, D-1470); the key held with HOME framed, with its hold's bar.
+ * An empty palette: HOLD A BLACK KEY TO SAVE over the first group */
 static void pal_draw(void)
 {
-    uint32_t full = pal_due > 1u, i, y, any = 0;
+    static const uint8_t AT[4] = {0, 7, 17, 24};   /* HOLD A | BLACK KEY | TO SAVE */
+    uint32_t i, any = 0, held = pal_key != PAL_KEY_NONE ? (uint32_t)seq_black(pal_key) : PAL_KEY_NONE;
+    _Static_assert(sizeof MSG_PAL_HOLD_TO_SAVE == 25u, "AT splits MSG_PAL_HOLD_TO_SAVE at its spaces");
     pal_due = 0;
     if (!pal_view)
         return;
     lcd_ovl_self = 1;
-    if (full) {
-        help_ground();
-        lcd_fill(HC_IX, HC_M + 2u, HC_IW, 20, P_SKY);
-        text_bc(&FONT_M, HC_IX, HC_M + 3u, MSG_PAL_TITLE, P_NIGHT, P_SKY, HC_IW, TA_CENTER);
-    }
+    lcd_fill(OVL_SX, OVL_SY0, 240u - OVL_SX, OVL_SY1 - OVL_SY0, P_SAND);
+    for (i = 1; i <= 10u; i++)                      /* the white keys' edges, F3 .. B4 */
+        lcd_fill(OVL_SX, OVL_SY0 + i * PK_PITCH - PK_PITCH / 2u, 240u - OVL_SX, 1, P_DIM);
     for (i = 0; i < PAL_N; i++)
         any |= pal_ix[i].state != PAL_EMPTY;
-    lcd_fill(HC_IX, HC_TOP, HC_IW, HC_M + HC_W - 2u - HC_TOP, P_PANEL);
-    if (!any)
-        text_bc(&FONT_S, HC_IX, HC_TOP + 3u * HC_ROW, MSG_PAL_HOLD_TO_SAVE, P_DIM, P_PANEL, HC_IW, TA_CENTER);
-    for (i = 0, y = HC_TOP; any && i < PAL_N; i++, y += HC_ROW) {
-        char r[2u + PAL_LABEL + sizeof MSG_PAL_ROW_MISSING + sizeof MSG_PAL_ROW_NEXT], s[sizeof MSG_PAL_ROW_MISSING + sizeof MSG_PAL_ROW_NEXT];
-        char *q = r, *t = s;
-        int cur = i == pal_cur;
-        uint16_t bg = cur ? help_pct(P_SKY, 75u) : P_PANEL;
-        uint16_t ink = cur ? P_NIGHT : pal_ix[i].state == PAL_EMPTY ? P_FAINT : pal_ix[i].state == PAL_MISSING ? P_DIM : P_INK;
-        if (pal_ix[i].state == PAL_MISSING)
-            t = put(t, MSG_PAL_ROW_MISSING);
-        if (i == pal_next)
-            t = put(t, MSG_PAL_ROW_NEXT);
-        *t = 0;
-        *q++ = (char)('1' + i);
-        *q++ = ' ';
-        *q = 0;
-        if (pal_ix[i].state == PAL_EMPTY)
-            q = put(q, MSG_PAL_ROW_EMPTY);
-        else
-            q = pal_label(q, i, PAL_ROW_W - text_w(&FONT_S, r, -1) - text_w(&FONT_S, s, -1));
-        put(q, s)[0] = 0;
-        if (cur) {
-            lcd_fill(HC_IX, y, HC_IW, HC_ROW - 2u, bg);
-            text_bc(&FONT_S, HC_IX + 2u, y + 2u, ">", ink, bg, HC_X0 - HC_IX - 2u, TA_LEFT);
+    for (i = 0; i < PAL_N; i++) {
+        char s[PAL_PJOIN + 2u];
+        uint32_t y = pk_y(i), st = pal_ix[i].state;
+        uint16_t bg = i == pal_next ? P_CORAL : i == pal_cur ? help_pct(P_SKY, 75u) : st == PAL_EMPTY ? P_DIM : P_NIGHT;
+        uint16_t ink = bg != P_NIGHT ? P_NIGHT : st == PAL_MISSING ? P_REDC : P_INK;
+        lcd_fill(PK_KX, y, PK_KW, PK_BLACK, bg);
+        if (st != PAL_EMPTY) {
+            int star = pal_name(s, i);              /* (the live asterisk kept past the cut, N7) */
+            fit(s, &FONT_S, PK_ROOM - (star ? text_w(&FONT_S, "*", -1) : 0u));
+            if (star)
+                put(s + str_len(s), "*")[0] = 0;
+            text_bc(&FONT_S, PK_TX, y, s, ink, bg, PK_ROOM, TA_LEFT);
+            if (pal_ix[i].rsv & PAL_IX_SCENE)
+                lcd_fill(240u - 9u, y + PK_BLACK / 2u - 2u, 5u, 5u, bg == P_NIGHT ? P_LILAC : P_NIGHT);
+        } else if (!any && i < 3u)
+            text_bcn(&FONT_S, PK_TX, y, &MSG_PAL_HOLD_TO_SAVE[AT[i]], (int32_t)(AT[i + 1u] - AT[i] - (i < 2u)), ink, bg, PK_ROOM,
+                     TA_LEFT);
+        if (i == held) {
+            lcd_fill(PK_KX, y, PK_KW, 1, P_INK);
+            lcd_fill(PK_KX, y + PK_BLACK - 1u, PK_KW, 1, P_INK);
+            lcd_fill(PK_KX, y, 1, PK_BLACK, P_INK);
         }
-        if (pal_ix[i].rsv & PAL_IX_SCENE) {         /* a scene: its number in a filled box, then its name (#1481, D-1470) */
-            char d[2] = { r[0], 0 };
-            uint32_t dw = text_w(&FONT_S, d, -1), x = HC_X0 + text_w(&FONT_S, r, 2);
-            lcd_fill(HC_X0 - 1u, y + 1u, dw + 2u, HC_ROW - 4u, ink);
-            text_bc(&FONT_S, HC_X0, y + 2u, d, bg, ink, dw, TA_LEFT);
-            text_bc(&FONT_S, x, y + 2u, r + 2, ink, bg, PAL_ROW_W - (x - HC_X0), TA_LEFT);
-        } else
-            text_bc(&FONT_S, HC_X0, y + 2u, r, ink, bg, PAL_ROW_W, TA_LEFT);
     }
-    pal_msg_shown = msg_until;
-    if (msg_until && fm1_ms < msg_until)            /* (the bar's message, under the card's edge: here) */
-        text_bc(&FONT_S, HC_IX, HC_M + HC_W - 20u, msg_text, P_INK, P_PANEL, HC_IW, TA_CENTER);
     lcd_ovl_self = 0;
+    pal_framed = (uint8_t)held;
+    pal_hold_px = 0;
+    pal_hold();
 }
 
-/* from panel_draw_now, first: the overview as pal_due asks, its last line again when the bar's message changed; the bar
- * again when NEXT: came or went */
+/* from panel_draw_now, first: the sidebar as pal_due asks or when another key is held, the held key's bar as it grows;
+ * the bar again when NEXT: came or went */
 static void pal_follow(void)
 {
-    if (pal_view && msg_until != pal_msg_shown)
-        pal_due = pal_due ? pal_due : 1u;
+    if (pal_view && pal_framed != (pal_key != PAL_KEY_NONE ? (uint32_t)seq_black(pal_key) : PAL_KEY_NONE))
+        pal_due = 1;
     if (pal_due)
         pal_draw();
+    else
+        pal_hold();
     if (pal_bar_due && !booting) {                  /* (the loading screen: the first redraw draws the bar) */
         pal_bar_due = 0;
         if (!msg_until || fm1_ms >= msg_until)      /* (a message on show keeps the bar: its end draws it) */

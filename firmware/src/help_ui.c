@@ -428,10 +428,10 @@ static void help_draw(void)
 
 /* ---- opening, closing, following */
 
-/* a card or the palette's overview (pal_ui.c) opened or went: the whole screen at the next panel_draw, the footer's
- * battery too. Until then the bars on screen are not the page as it draws them (dimmed, or under the card), so nothing
- * draws in place over them: PRESET's next patch (screen_patch) keeps the whole redraw rather than staging its page over
- * the old one (#1222: the overview left between the next patch's bars) */
+/* a card or the palette's sidebar (pal_ui.c) opened or went: the whole screen at the next panel_draw, the footer's
+ * battery too. Until then the bars on screen are not the page as it draws them (dimmed, under the card, or narrowed),
+ * so nothing draws in place over them: PRESET's next patch (screen_patch) keeps the whole redraw rather than staging
+ * its page over the old one (#1222: the overview left between the next patch's bars) */
 static void ovl_changed(void)
 {
     ui_full = 1;
@@ -449,7 +449,7 @@ static void help_open(uint32_t which)
     help_top = 0;
     help_sig = help_state_sig();
     help_due = 2;
-    lcd_ovl = 1;
+    lcd_ovl = OVL_CARD;
     ovl_changed();
 }
 

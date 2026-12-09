@@ -43,10 +43,51 @@ static void pt_name(uint32_t pos, const char *s)
     memset(pal_ix[pos].name, 0, sizeof pal_ix[pos].name);
     memcpy(pal_ix[pos].name, s, strlen(s) < PAL_NAME ? strlen(s) : PAL_NAME);
 }
-/* position pos's first preset name (panel_test.c pal_preset's stand-in; "" none) */
+/* position pos's preset names, joined (panel_test.c pal_preset's stand-in; "" none) */
 static void pt_pname(uint32_t pos, const char *s)
 {
     snprintf(pal_pnames[pos], sizeof pal_pnames[pos], "%s", s);
+}
+/* the sidebar's key i: its colour (at its end, past the name), whether its name has a pixel in ink c, whether it is
+ * framed (held) */
+static uint16_t pt_key_bg(uint32_t i) { return px(238u, pk_y(i) + 1u); }
+static int pt_key_ink(uint32_t i, uint16_t c)
+{
+    uint32_t x, y;
+    for (y = pk_y(i); y < pk_y(i) + PK_BLACK; y++)
+        for (x = PK_TX; x < PK_TX + PK_ROOM; x++)
+            if (px(x, y) == c)
+                return 1;
+    return 0;
+}
+static int pt_framed(uint32_t i) { return px(PK_KX, pk_y(i) + 5u) == P_INK && px(200u, pk_y(i)) == P_INK; }
+/* the name key i shows (the screen's text at its place), 0 none */
+static const char *pt_key_text(uint32_t i)
+{
+    uint32_t k;
+    for (k = 0; k < SCR_N; k++)
+        if (scr_text[k].w && scr_text[k].x == PK_TX && scr_text[k].y == pk_y(i))
+            return scr_text[k].s;
+    return 0;
+}
+/* PAL_SNAP_DIR=dir: the LCD into dir/pal-<name>.ppm (tools/ui_preview.sh converts PPM to PNG) */
+static void pt_snap(const char *name)
+{
+    char p[512];
+    if (!getenv("PAL_SNAP_DIR"))
+        return;
+    snprintf(p, sizeof p, "%s/pal-%s.ppm", getenv("PAL_SNAP_DIR"), name);
+    snap_to(p);
+}
+/* the page's texts beside the sidebar: none reaches into the 6 px before it */
+static int pt_page_left(void)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && scr_text[i].y >= OVL_SY0 && scr_text[i].y < OVL_SY1 && scr_text[i].x < OVL_SX
+            && scr_text[i].x + scr_text[i].w > OVL_SX - BAR_X)
+            return 0;
+    return 1;
 }
 /* the palette: 1 MONOLITH D, 2 808 KIT, 3 SILVER BOX, 4 CANVAS missing, the rest empty; 1 playing */
 static void pt_palette(void)
@@ -221,31 +262,62 @@ static void palette_panel_suite(void)
     check("a HOME tap alone: back to the device's first page, no overview on the way (D-243)", !n && !pal_view
           && page == 0u && pg_cur_page == 0u);
 
-    /* the overview: after 300 ms, not before */
+    /* the sidebar (D-942): after 300 ms, not before; the page beside it plain, the header and the footer whole, the bars
+     * narrowed with every value whole */
     pal_next = PAL_NONE;
-    pt_home(1);
-    later(PAL_VIEW_MS - 50u);
-    check("HOME held 250 ms: no overview yet", !pal_view && !on_screen("1 MONOLITH D"));
-    later(60);
-    check("HOME held 310 ms: the overview: its title, the rows (1 MONOLITH D, 4 CANVAS MISSING, 5 EMPTY), the current one marked",
-          pal_view && lcd_ovl && on_screen(MSG_PAL_TITLE) && on_screen("1 MONOLITH D") && on_screen("2 808 KIT")
-          && on_screen("3 SILVER BOX") && on_screen("4 CANVAS" MSG_PAL_ROW_MISSING) && on_screen(">")
-          && on_screen("5 " MSG_PAL_ROW_EMPTY) && on_screen("8 " MSG_PAL_ROW_EMPTY));
-    snap_to(getenv("PAL_SNAP"));
+    {
+        static uint16_t head[240u * LK_HH], foot[240u * LK_FH];
+        char vals[8][SCR_CH + 1u];
+        uint32_t nv = 0, whole = 1;
+        ui_full = 1;
+        loop();
+        for (i = 0; i < SCR_N && nv < 8u; i++)          /* (the values and units: at the full bars' right) */
+            if (scr_text[i].w && scr_text[i].y >= OVL_SY0 && scr_text[i].y < OVL_SY1 && scr_text[i].x >= 120u)
+                strcpy(vals[nv++], scr_text[i].s);
+        memcpy(head, fb, sizeof head);
+        memcpy(foot, fb + 240u * FOOT_Y, sizeof foot);
+        pt_home(1);
+        later(PAL_VIEW_MS - 50u);
+        check("HOME held 250 ms: no sidebar yet", !pal_view && !on_screen("MONOLITH D"));
+        later(60);
+        check("HOME held 310 ms: the sidebar, each key its entry's name alone (MONOLITH D, 808 KIT, SILVER BOX, CANVAS)",
+              pal_view && lcd_ovl == OVL_SIDE && on_screen("MONOLITH D") && on_screen_whole("808 KIT")
+              && on_screen_whole("SILVER BOX") && on_screen_whole("CANVAS") && !on_screen("EMPTY") && !on_screen("MISSING"));
+        check("  key 1 sky (playing), 2 and 3 black, 4 black with its name red (missing), 5..8 grey (empty)",
+              pt_key_bg(0) == help_pct(P_SKY, 75u) && pt_key_bg(1) == P_NIGHT && pt_key_bg(2) == P_NIGHT
+              && pt_key_bg(3) == P_NIGHT && pt_key_ink(3, P_REDC) && !pt_key_ink(1, P_REDC) && pt_key_bg(4) == P_DIM
+              && pt_key_bg(7) == P_DIM);
+        check("  the header and the footer whole, nothing dimmed", !memcmp(head, fb, sizeof head)
+              && !memcmp(foot, fb + 240u * FOOT_Y, sizeof foot));
+        for (i = 0; i < nv; i++)
+            whole &= on_screen_whole(vals[i]);
+        check("  the bars narrowed beside it, every value and unit whole, no page text reaching it", bar_w == BAR_W_SIDE
+              && nv >= 2u && whole && pt_page_left());
+    }
     pal_next = 2;
     pal_ui_changed();
     loop();
-    check("  a switch waiting (palette.c pal_ui_changed): its row says NEXT", on_screen("3 SILVER BOX" MSG_PAL_ROW_NEXT));
+    check("  a switch waiting (palette.c pal_ui_changed): its key coral, the bar NEXT: 3 SILVER BOX", pt_key_bg(2) == P_CORAL
+          && on_screen(MSG_PAL_NEXT "3 SILVER BOX"));
     pal_requests = 0;
     pt_key(pt_black(4), 1);
     pt_key(pt_black(4), 0);
-    check("  a palette key meanwhile: the overview stays (choosing), the empty position's text on its last line",
+    check("  a palette key meanwhile: the sidebar stays (choosing), the empty position's text in the bar",
           pal_view && !pal_requests && nudged(MSG_PAL "5" MSG_PAL_EMPTY) && pal_next == 2u);
     pt_key(pt_black(1), 1);
+    later(400);
+    check("  black key 2 held 0.4 s: its key framed, the hold's red bar along its foot about 0.4 of it",
+          pt_framed(1) && !pt_framed(0) && px(PK_KX + 20u, pk_y(1) + PK_BLACK - 2u) == P_REDC
+          && px(PK_KX + 40u, pk_y(1) + PK_BLACK - 2u) != P_REDC);
+    later(300);
+    check("  0.7 s: the bar grown", px(PK_KX + 50u, pk_y(1) + PK_BLACK - 2u) == P_REDC
+          && px(PK_KX + 60u, pk_y(1) + PK_BLACK - 2u) != P_REDC);
     pt_key(pt_black(1), 0);
-    check("  black key 2: pal_request(1), the overview stays", pal_view && pal_requests == 1 && pal_req_pos == 1u);
+    check("  its release: pal_request(1), the frame and the bar gone, the sidebar stays", pal_view && pal_requests == 1
+          && pal_req_pos == 1u && !pt_framed(1) && px(PK_KX + 20u, pk_y(1) + PK_BLACK - 2u) != P_REDC);
     pt_home(0);
-    check("  HOME let go: the overview closes, the page whole again", !pal_view && !lcd_ovl && !on_screen("1 MONOLITH D"));
+    check("  HOME let go: the sidebar closes, the page whole again, its bars full width", !pal_view && !lcd_ovl
+          && bar_w == BAR_W_FULL && !on_screen("MONOLITH D") && fb_stale() == 0u);
     pal_next = PAL_NONE;
     pal_ui_changed();
     later(NUDGE_MS + 100u);
@@ -253,13 +325,14 @@ static void palette_panel_suite(void)
     pal_cur = PAL_NONE;
     pt_home(1);
     later(400);
-    check("an empty palette's overview: one line, HOLD A BLACK KEY TO SAVE", pal_view && on_screen(MSG_PAL_HOLD_TO_SAVE)
-          && !on_screen("1 " MSG_PAL_ROW_EMPTY));
+    check("an empty palette's sidebar: grey keys, HOLD A | BLACK KEY | TO SAVE over the first three", pal_view
+          && on_screen_whole("HOLD A") && on_screen_whole("BLACK KEY") && on_screen_whole("TO SAVE") && pt_key_bg(0) == P_DIM
+          && pt_key_bg(3) == P_DIM && pt_key_bg(7) == P_DIM);
     pt_home(0);
     pt_palette();
     loop();
 
-    /* scenes (#1481, D-1470): named by the scene's name, the patch's only when the recall would load it; NEXT: the same */
+    /* scenes (#1481, D-1470): the key names the scene alone, with a lilac square at its end; NEXT: the same */
     pal_ix[5].state = pal_ix[6].state = PAL_OK;
     pal_ix[5].rsv = PAL_IX_SCENE | PAL_IX_HERE;
     pal_ix[6].rsv = PAL_IX_SCENE;
@@ -269,19 +342,18 @@ static void palette_panel_suite(void)
     pt_pname(6, "Fill");
     pt_home(1);
     later(400);
-    check("overview: a scene's number boxed, then its name: DROP for one of the patch playing, FILL | 808 KIT for another's",
-          pal_view && on_screen_whole("6") && on_screen_whole("DROP") && on_screen_whole("7") && on_screen_whole("FILL | 808 KIT")
-          && on_screen("5 " MSG_PAL_ROW_EMPTY) && on_screen("8 " MSG_PAL_ROW_EMPTY));
-    snap_to(getenv("PAL_SCENE_SNAP"));
+    check("sidebar: a scene's key its name alone and a lilac square: DROP, FILL (no patch name)", pal_view
+          && on_screen_whole("DROP") && on_screen_whole("FILL") && !on_screen("FILL |") && px(233u, pk_y(5) + 7u) == P_LILAC
+          && px(233u, pk_y(6) + 7u) == P_LILAC && px(233u, pk_y(1) + 7u) != P_LILAC);
     pt_home(0);
     pal_next = 5;
     pal_ui_changed();
     loop();
-    check("  NEXT: 6 DROP while it waits", on_screen("NEXT: 6 DROP"));
+    check("  NEXT: 6 DROP while it waits", on_screen_whole("NEXT: 6 DROP"));
     pal_next = 6;
     pal_ui_changed();
     loop();
-    check("  NEXT: 7 FILL | 808 KIT for one of another patch", on_screen("NEXT: 7 FILL | 808 KIT"));
+    check("  NEXT: 7 FILL for one of another patch, no patch name", on_screen_whole("NEXT: 7 FILL"));
     pal_next = PAL_NONE;
     pt_palette();
     loop();
@@ -443,58 +515,149 @@ static void palette_panel_suite(void)
     loop();
     check("the switch done: the bar's NEXT: gone, the page's header back", page == 0u && !on_screen(MSG_PAL_NEXT));
 
-    /* D-942 (the owner 2026-11-27): an entry with a preset is named by its first device preset, then its patch, in the
-     * overview (the row's whole width) and in the bar's NEXT: (fitted to the bar); the patch's name shortens first */
+    /* D-942 (amended 2026-12-09): the sidebar and the bar's NEXT: name an entry by its presets (or its scene) alone, in
+     * capitals; by its patch only with no preset or on Init (D-1457); a name too long for its key cut at its end */
     later(NUDGE_MS + 100u);
     pt_palette();
+    pt_pname(0, "Init");
     pt_pname(1, "BRIGHT PAD");
     pt_pname(2, "SHIMMERING GLASS");
     pt_pname(3, "Warm");                            /* (as the editor names a preset: in capitals on the FM-1) */
-    pt_name(2, "ABCDEFGHIJKLMNOPQRST");
     pal_ui_changed();
     loop();
     pt_home(1);
     later(400);
-    check("the overview: 2 BRIGHT PAD | 808 KIT, 4 WARM | CANVAS MISSING (in capitals); with no preset the patch alone, EMPTY as before",
-          pal_view && on_screen("2 BRIGHT PAD" MSG_PAL_SEP "808 KIT") && on_screen("4 WARM" MSG_PAL_SEP "CANVAS" MSG_PAL_ROW_MISSING)
-          && on_screen("1 MONOLITH D") && !on_screen("1 MONOLITH D" MSG_PAL_SEP) && on_screen("5 " MSG_PAL_ROW_EMPTY));
-    snap_to(getenv("PAL_SNAP_PRESET"));
+    check("the sidebar: BRIGHT PAD, WARM (in capitals), no patch names; on Init the patch's name, MONOLITH D", pal_view
+          && on_screen_whole("BRIGHT PAD") && on_screen_whole("WARM") && on_screen_whole("MONOLITH D") && !on_screen("808 KIT")
+          && !on_screen("CANVAS") && !on_screen("INIT") && !on_screen(MSG_PAL_SEP));
     {
-        char lb[PAL_LABEL], *e;
-        uint32_t pn;
-        e = pal_label(lb, 2, PAL_ROW_W - text_w(&FONT_S, "3 ", -1));
-        pn = (uint32_t)(e - lb) - (uint32_t)strlen("SHIMMERING GLASS" MSG_PAL_SEP);
-        check("  a 16-character preset and a 20-character patch: the preset whole, the patch shortened, filling the row",
-              !strncmp(lb, "SHIMMERING GLASS" MSG_PAL_SEP, strlen("SHIMMERING GLASS" MSG_PAL_SEP)) && pn >= PAL_FIT_MIN
-              && pn < PAL_NAME && !strncmp(lb + (e - lb) - pn, "ABCDEFGHIJKLMNOPQRST", pn)
-              && text_w(&FONT_S, lb, -1) <= PAL_ROW_W - text_w(&FONT_S, "3 ", -1)
-              && on_screen("3 SHIMMERING GLASS" MSG_PAL_SEP "ABCDEFGH"));
-        pt_name(2, "SILVER BOX");
-        e = pal_label(lb, 2, PAL_ROW_W - text_w(&FONT_S, "3 " MSG_PAL_ROW_NEXT, -1));
-        check("  with a 10-character patch both whole, NEXT too", !strcmp(lb, "SHIMMERING GLASS" MSG_PAL_SEP "SILVER BOX"));
-        e = pal_label(lb, 2, 1);
-        check("  never below 8 characters of each", !strcmp(lb, "SHIMMERI" MSG_PAL_SEP "SILVER B") && *e == 0);
+        const char *t = pt_key_text(2);
+        check("  SHIMMERING GLASS cut at its end to the key's 60 px, whole characters, no ellipsis", t && strlen(t) >= 5u
+              && strlen(t) < 16u && !strncmp(t, "SHIMMERING GLASS", strlen(t)) && text_w(&FONT_S, t, -1) <= PK_ROOM
+              && text_w(&FONT_S, "SHIMMERING GLASS", (int32_t)strlen(t) + 1) > PK_ROOM);
+    }
+    {
+        uint8_t ed = m1_edited;
+        pt_pname(0, "");
+        m1_edited = 1;
+        pal_ui_changed();
+        loop();
+        check("  the entry playing, of no preset, with edits not saved: the live asterisk after its name (N7, D-1694)",
+              on_screen_whole("MONOLITH D*"));
+        m1_edited = ed;
+        pt_pname(0, "Init");
+        pal_ui_changed();
+        loop();
     }
     pt_home(0);
     pal_next = 1;
     pal_ui_changed();
     loop();
-    check("a switch waiting: the bar says NEXT: 2 BRIGHT PAD | 808 KIT", bar_shows(MSG_PAL_NEXT "2 BRIGHT PAD" MSG_PAL_SEP "808 KIT", C_ACC));
-    pt_pname(1, "SHIMMERING GLASS");
-    pt_name(1, "ABCDEFGHIJKLMNOPQRST");
+    check("a switch waiting: the bar says NEXT: 2 BRIGHT PAD alone", bar_shows(MSG_PAL_NEXT "2 BRIGHT PAD", C_ACC));
+    pal_next = 0;
     pal_ui_changed();
     loop();
-    {
-        char lb[PAL_LABEL];
-        (void)pal_label(lb, 1, 236u - text_w(&FONT_S, MSG_PAL_NEXT "2 ", -1));
-        snprintf(want, sizeof want, "%s2 %s", MSG_PAL_NEXT, lb);
-        check("  the longest names: the preset whole, the patch shortened to the bar", bar_shows(want, C_ACC)
-              && !strncmp(lb, "SHIMMERING GLASS" MSG_PAL_SEP "ABCDEFGH", strlen("SHIMMERING GLASS" MSG_PAL_SEP "ABCDEFGH"))
-              && strlen(lb) < strlen("SHIMMERING GLASS" MSG_PAL_SEP "ABCDEFGHIJKLMNOPQRST"));
-    }
+    check("  an entry on Init: NEXT: 1 MONOLITH D", bar_shows(MSG_PAL_NEXT "1 MONOLITH D", C_ACC));
+    pt_pname(1, "PERCUSSIVE KEYS + SPRING VERB + WIDE PAD");
+    pal_next = 1;
+    pal_ui_changed();
+    loop();
+    snprintf(want, sizeof want, "%s", MSG_PAL_NEXT "2 PERCUSSIVE KEYS + SPRING VERB + WIDE PAD");
+    fit(want, &FONT_S, 236u);
+    check("  joined presets too long for the bar: cut at the end to it", strlen(want) < strlen(MSG_PAL_NEXT "2 PERCUSSIVE KEYS + SPRING VERB + WIDE PAD")
+          && bar_shows(want, C_ACC));
     pal_next = PAL_NONE;
     pal_ui_changed();
     loop();
+
+    /* the six states of the owner's mockups (2026-12-08, round 3), each also into PAL_SNAP_DIR: the palette BRIGHT PAD,
+     * ACID LINE, the scene DROP, ORACLE V (no preset), empty, the scene BREAK, SALLEN 20 missing, empty; then a palette of
+     * long names (joined presets, two scenes, Init, a missing entry), each key's name its whole name or the longest start
+     * of it that fits */
+    {
+        static const char *const NM[PAL_N] = {"ORACLE V", "MONOLITH D", "HERA 6", "ORACLE V", "", "HERA 6", "SALLEN 20", ""};
+        static const char *const PN[PAL_N] = {"Bright Pad", "Acid Line", "Drop", "", "", "Break", "", ""};
+        static const char *const LN[PAL_N] = {"EXPANDER S", "MONOLITH D", "HERA 6", "BRIEFCASE 3", "VERNON 100", "FEEDBACK HOWL",
+                                              "MERIDIAN 8", "PAIR FM BELLS"};
+        static const char *const LP[PAL_N] = {"Shimmering Glass", "Acid Line + Dub Echo", "Breakdown Drop", "Init", "Deep Sub Bass",
+                                              "Outro Fade", "Wide Chorus Pad", "Percussive Keys + Spring Verb"};
+        uint32_t fits = 1;
+        memset(pal_ix, 0, sizeof pal_ix);
+        memset(pal_pnames, 0, sizeof pal_pnames);
+        for (i = 0; i < PAL_N; i++) {
+            pal_ix[i].state = NM[i][0] ? (i == 6u ? PAL_MISSING : PAL_OK) : PAL_EMPTY;
+            pal_ix[i].rsv = i == 2u || i == 5u ? PAL_IX_SCENE : 0u;
+            pt_name(i, NM[i]);
+            pt_pname(i, PN[i]);
+        }
+        pal_cur = 0;
+        pal_next = PAL_NONE;
+        pal_ui_changed();
+        later(NUDGE_MS + 100u);
+        pt_home(1);
+        later(400);
+        check("six states, 1: HOME held: BRIGHT PAD sky, DROP and BREAK with their squares, SALLEN 20 red, 5 and 8 grey",
+              pal_view && on_screen_whole("BRIGHT PAD") && on_screen_whole("ACID LINE") && on_screen_whole("DROP")
+              && on_screen_whole("ORACLE V") && on_screen_whole("BREAK") && on_screen_whole("SALLEN 20")
+              && pt_key_bg(0) == help_pct(P_SKY, 75u) && pt_key_ink(6, P_REDC) && pt_key_bg(4) == P_DIM && pt_key_bg(7) == P_DIM);
+        pt_snap("1home");
+        pal_next = 1;
+        pal_ui_changed();
+        loop();
+        check("  2: HOME + key 2, waiting: ACID LINE coral, NEXT: 2 ACID LINE", pt_key_bg(1) == P_CORAL
+              && bar_shows(MSG_PAL_NEXT "2 ACID LINE", C_ACC));
+        pt_snap("2next");
+        pal_cur = 1;
+        pal_next = PAL_NONE;
+        pal_ui_changed();
+        loop();
+        check("  3: switched: ACID LINE sky, BRIGHT PAD black", pt_key_bg(1) == help_pct(P_SKY, 75u) && pt_key_bg(0) == P_NIGHT);
+        pt_snap("3switched");
+        pal_cur = 0;
+        pal_ui_changed();
+        pt_key(pt_black(2), 1);
+        later(400);
+        check("  4: key 3 (the scene DROP) held 0.4 s: framed, its hold's bar", pt_framed(2)
+              && px(PK_KX + 20u, pk_y(2) + PK_BLACK - 2u) == P_REDC);
+        pt_snap("4held");
+        pt_key(pt_black(2), 0);
+        loop();
+        pt_home(0);
+        memset(pal_ix, 0, sizeof pal_ix);
+        pal_cur = PAL_NONE;
+        pal_ui_changed();
+        later(NUDGE_MS + 100u);
+        pt_home(1);
+        later(400);
+        check("  5: all empty: grey keys, the hint", pt_key_bg(0) == P_DIM && on_screen_whole("BLACK KEY"));
+        pt_snap("5empty");
+        for (i = 0; i < PAL_N; i++) {
+            pal_ix[i].state = i == 6u ? PAL_MISSING : PAL_OK;
+            pal_ix[i].rsv = i == 2u || i == 5u ? PAL_IX_SCENE : 0u;
+            pt_name(i, LN[i]);
+            pt_pname(i, LP[i]);
+        }
+        pal_cur = 2;
+        pal_next = 4;
+        pal_ui_changed();
+        loop();
+        for (i = 0; i < PAL_N; i++) {
+            char full[PAL_PJOIN + 1u];
+            const char *t = pt_key_text(i);
+            uint32_t n = t ? (uint32_t)strlen(t) : 0u;
+            pal_name(full, i);
+            fits &= t && !strncmp(full, t, n) && text_w(&FONT_S, t, -1) <= PK_ROOM
+                    && (n == strlen(full) || text_w(&FONT_S, full, (int32_t)n + 1) > PK_ROOM);
+        }
+        check("  6: long names: each key its name whole or cut at its end to 60 px; on Init BRIEFCASE 3; NEXT: 5 DEEP SUB BASS",
+              fits && on_screen_whole("BRIEFCASE 3") && on_screen_whole("OUTRO FADE") && !on_screen_whole("SHIMMERING GLASS")
+              && pt_key_bg(2) == help_pct(P_SKY, 75u) && pt_key_bg(4) == P_CORAL && bar_shows(MSG_PAL_NEXT "5 DEEP SUB BASS", C_ACC));
+        pt_snap("6long");
+        pt_home(0);
+        pal_next = PAL_NONE;
+        pt_palette();
+        loop();
+    }
 
     /* the editor's copy put in line (panel_align): HOME held there, then let go there */
     {

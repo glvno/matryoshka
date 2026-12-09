@@ -404,7 +404,7 @@ static void bar_text(const char *s, uint16_t bg)
     uint32_t n = str_len(s), i;
     n = n > 47u ? 47u : n;                      /* (a nudge has at most 26, D-249; QUICK START OFF: GLO>SYSTEM 27, D-247; the
                                                  * SEQ bar of a roll in step record about 36, D-809; the palette's NEXT:
-                                                 * with a preset up to 47, fitted to the bar's pixels, D-942) */
+                                                 * up to 47, fitted to the bar's pixels, D-942) */
     for (i = 0; i < n; i++)
         b[i] = s[i];
     b[n] = 0;
@@ -419,16 +419,16 @@ static uint8_t ui_yielding;                     /* panel.c: keys are taken from 
 static uint8_t ui_header_due;                   /* a header_draw asked for meanwhile: panel_draw does it at the end */
 static void header_draw_now(void);
 static int snd_star(void);                      /* pages_ui.c: some engine plays other values than its preset (N7) */
-/* position pos's name as the FM-1 shows it (D-942, the owner 2026-11-27): its presets' names in capitals (N1: joined with
- * " + "), then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. A scene (#1481,
- * D-1470): its name (pal_preset), then the patch's only when its recall would load that patch (DROP, DROP | MONOLITH D).
- * The entry playing gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its
- * preset holds, after the patch's name while an entry of no preset has edits not saved. Wider than px pixels of FONT_S,
- * the patch's name shortens first, then the presets', each down to PAL_FIT_MIN characters (a space left at the cut goes
- * too); out: PAL_LABEL bytes, zero ended. Returns its end */
-static char *pal_label(char *out, uint32_t pos, uint32_t px)
+static void fit(char *s, const font_t *f, uint32_t max);   /* pages_ui.c: s cut at its end to max px */
+/* position pos's name for the screen mirror (fm1live.c, D-942): its presets' names in capitals (N1: joined with " + "),
+ * then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. A scene (#1481, D-1470):
+ * its name (pal_preset), then the patch's only when its recall would load that patch (DROP, DROP | MONOLITH D). The entry
+ * playing gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its preset
+ * holds, after the patch's name while an entry of no preset has edits not saved. out: PAL_LABEL bytes, zero ended.
+ * Returns its end */
+static char *pal_label(char *out, uint32_t pos)
 {
-    char pn[PAL_PJOIN + 1u], *q;
+    char pn[PAL_PJOIN + 1u], *q = out;
     const char *nm = pal_ix[pos].name;
     uint32_t np = pal_preset(pos, pn), nn = 0, k;
     int star = pos == pal_cur && (np ? snd_star() : m1_edited != 0);
@@ -438,28 +438,39 @@ static char *pal_label(char *out, uint32_t pos, uint32_t px)
         nn++;
     if (pal_here(pos))                          /* (a scene of the patch playing: its name alone) */
         nn = 0;
-    for (;;) {
-        q = out;
-        for (k = 0; k < np; k++)
-            *q++ = pn[k] >= 'a' && pn[k] <= 'z' ? (char)(pn[k] - 32) : pn[k];
-        if (np && star)
-            *q++ = '*';
-        if (np && nn)
-            q = put(q, MSG_PAL_SEP);
-        for (k = 0; k < nn; k++)
-            *q++ = nm[k];
-        if (!np && star)
-            *q++ = '*';
-        *q = 0;
-        if (text_w(&FONT_S, out, -1) <= px)
-            return q;
-        if (nn > PAL_FIT_MIN)
-            do nn--; while (nn > PAL_FIT_MIN && nm[nn - 1u] == ' ');
-        else if (np > PAL_FIT_MIN)
-            do np--; while (np > PAL_FIT_MIN && pn[np - 1u] == ' ');
-        else
-            return q;
-    }
+    for (k = 0; k < np; k++)
+        *q++ = pn[k] >= 'a' && pn[k] <= 'z' ? (char)(pn[k] - 32) : pn[k];
+    if (np && star)
+        *q++ = '*';
+    if (np && nn)
+        q = put(q, MSG_PAL_SEP);
+    for (k = 0; k < nn; k++)
+        *q++ = nm[k];
+    if (!np && star)
+        *q++ = '*';
+    *q = 0;
+    return q;
+}
+/* position pos's name on the palette's sidebar (pal_ui.c) and in the bar's NEXT: (D-942): its presets' names (N1: joined
+ * with " + ") or its scene's, in capitals, no patch name; the patch's name alone when it keeps no preset or its preset
+ * is Init (D-1457). out: PAL_PJOIN + 1 bytes, zero ended. Returns 1 when it is the entry playing and gets the live
+ * asterisk (N7, D-1694: as pal_label) */
+static int pal_name(char *out, uint32_t pos)
+{
+    uint32_t n = pal_preset(pos, out), k;
+    int star = pos == pal_cur && (n ? snd_star() : m1_edited != 0);
+    if (n == 4u && (out[0] | 32) == 'i' && (out[1] | 32) == 'n' && (out[2] | 32) == 'i' && (out[3] | 32) == 't')
+        n = 0;
+    if (!n)
+        while (n < PAL_NAME && pal_ix[pos].name[n]) {
+            out[n] = pal_ix[pos].name[n];
+            n++;
+        }
+    out[n] = 0;
+    for (k = 0; k < n; k++)
+        if (out[k] >= 'a' && out[k] <= 'z')
+            out[k] = (char)(out[k] - 32);
+    return star;
 }
 static void header_draw(void)
 {
@@ -479,14 +490,14 @@ static void header_draw_now(void)
         return;
     }
     if (pal_next < PAL_N && !eng_overload && !load_err) {   /* a palette switch waits for the bar line (#1196): NEXT: 3 BRIGHT PAD
-                                                 * | MONOLITH D, fitted to the bar (pal_label), on every page but sandbox
-                                                 * mode's, as the SEQ bar's P03>P04 (the device page leaves its header
-                                                 * band to it: pages_ui.c head_free) */
-        char b[8 + PAL_LABEL], *p = put(b, MSG_PAL_NEXT);
+                                                 * (pal_name), cut to the bar, on every page but sandbox mode's, as the SEQ
+                                                 * bar's P03>P04 (the device page leaves its header band to it: pages_ui.c
+                                                 * head_free) */
+        char b[8 + PAL_PJOIN + 1u], *p = put(b, MSG_PAL_NEXT);
         *p++ = (char)('1' + pal_next);
         *p++ = ' ';
-        *p = 0;
-        (void)pal_label(p, pal_next, 236u - text_w(&FONT_S, b, -1));
+        (void)pal_name(p, pal_next);
+        fit(b, &FONT_S, 236u);
         bar_text(b, C_ACC);
         msg_until = 0;
         return;

@@ -17,7 +17,6 @@
 #define PAL_ENTRY_MAX (PAL_FIXED + PAL_DEVS * PAL_DEV_MAX + PAL_TEMPO)   /* 339 */
 #define PAL_HOLD_MS 1000u                        /* HOME + a black key held this long: save to that position */
 #define PAL_VIEW_MS 300u                         /* HOME held alone this long: the overview shows */
-#define PAL_FIT_MIN 8u                           /* a name shortened to fit keeps at least this many characters */
 #define PAL_PJOIN 40u                            /* an entry's preset names joined with " + " at most (N1, pal_preset) */
 #define PAL_LABEL (PAL_PJOIN + 1u + 3u + PAL_NAME + 2u)   /* an entry's name as shown: PRESETS* | PATCH*, its zero */
 #define PAL_SHOW_INIT 1u                         /* 0: an entry whose preset is Init is named by its patch alone (D-1457) */
@@ -55,10 +54,10 @@ static void pal_save(uint32_t pos);
  * (N1, D-1694), as many whole names as fit in PAL_PJOIN characters, into out (PAL_PJOIN + 1 bytes), its length; a scene's
  * name for a scene; 0 and "" when it keeps none or pos is empty (the device: the record, palette.c; the FM-1 tab: the
  * page's, fm1_ui.c; panel_test, ui_preview: stand-ins). pal_here: position pos is a scene of the patch playing, whose
- * recall loads no patch (the FM-1 tab: PAL_IX_HERE). pal_label (ui.c): position pos's name as the FM-1 shows it, fitted
- * into px pixels of FONT_S, the playing one with the live asterisk (N7) */
+ * recall loads no patch (the FM-1 tab: PAL_IX_HERE). pal_label (ui.c): position pos's name for the screen mirror, its
+ * presets then its patch, the playing one with the live asterisk (N7) */
 static uint32_t pal_preset(uint32_t pos, char *out);
 static int pal_here(uint32_t pos);
-static char *pal_label(char *out, uint32_t pos, uint32_t px);
+static char *pal_label(char *out, uint32_t pos);
 
 #endif

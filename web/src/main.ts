@@ -2223,8 +2223,8 @@ function renderPalette(): void {
     paletteLib.render(chips, mode);
   }
   renderPaletteRail(paletteRail, chips, mode, paletteActs.click);
-  // (the FM-1 tab's HOME-held overview shows the same palette, as the FM-1 has it or as last read, each entry by its first
-  // preset's name and its patch's, D-942; a scene by its name, boxed, its patch's name left out when the page plays it)
+  // (the FM-1 tab's HOME-held sidebar shows the same palette, as the FM-1 has it or as last read, each key by its entry's
+  // first preset's name, or its patch's with none, D-942; a scene by its name, with a lilac square)
   emu.ui?.palette((palette.now?.positions ?? []).map((p, i) => {
     const s = chips[i]?.scene;
     return { ...p, preset: s ? s.name : chips[i]?.presets[0] ?? '', ...(s ? { scene: { atOnce: s.atOnce, here: !!s.here } } : {}) };

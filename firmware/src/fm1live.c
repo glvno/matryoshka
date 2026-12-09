@@ -380,7 +380,7 @@ static __attribute__((noinline)) void live_poll(void)   /* (not inlined: off fm1
         char s[PAL_LABEL];
         mir_name_t = fm1_ms;
         if (pal_cur != PAL_NONE)
-            (void)pal_label(s, pal_cur, 0xFFFFu);
+            (void)pal_label(s, pal_cur);
         else
             s[0] = 0;
         sm_name(s[0] ? s : m1_patch_name(), fm1_ms, live_send);
