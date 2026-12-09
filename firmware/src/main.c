@@ -290,6 +290,7 @@ static int m1_engine_load(const uint8_t *patch, uint32_t len)
     __asm__ volatile("" ::: "memory");          /* (volatile alone does not keep the engine's writes after it: #78) */
     rc = eng_load(patch, len);
     load_err = -rc;
+    msg_wt_sine = (uint8_t)(!rc && eng_wt_short());   /* (a Wavetable without room for its tables: the bar says so, D-1475) */
     eng_us_max = 0;
     eng_overload_clear();                       /* a new patch: an overload is forgotten */
     __asm__ volatile("" ::: "memory");

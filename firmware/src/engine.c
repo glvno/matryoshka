@@ -15,7 +15,7 @@
 #include "dx7.h"
 #include "adpcm.h"                        /* the stored samples' decoder (the Sampler, D-1611) */
 _Static_assert(sizeof(dx7_t) == 1328, "patchbin.ts LINES.dx7");
-#include "wt_tables.h"
+#include "wt_recipe.h"                    /* the Wavetable's tables: their layout and recipe (wt_build, D-190) */
 #include "rate_envelope.h"
 
 /* a Sampler's place in its stored sample (m_sampler, modules.ts SamplerState): frame f and frac (Q16) past it, frames
@@ -47,6 +47,105 @@ _Static_assert(sizeof(smp_voice_t) <= 136u, "the Sampler's state fits inst_t's u
 #ifndef ENG_NOINIT                      /* (modular.c: the RAM NOINIT region, not cleared at boot: what is there is set before use) */
 #define ENG_NOINIT
 #endif
+
+/* ------------------------------------------------------------------ the Wavetable's tables (D-190, D-1475) */
+
+/* The app keeps no Wavetable tables: a patch with a Wavetable builds them from their recipe (wt_recipe.h) into what its
+ * load leaves of the arena, WT_BYTES, one copy every Wavetable of the patch reads. A patch that leaves less plays WT_SINE
+ * (frame 0, the sine, at mip 0) for every frame, and eng_wt_short says so (D-1475). web/src/patchbin.ts linesOf counts the
+ * same bytes in the same place (wt-custom.ts WT_TABLE_BYTES; host_test checks they agree on every golden kit). */
+#define WT_BYTES (WT_TOTAL * 2u)
+static const int16_t *eng_wt ENG_POOL;           /* the tables this patch's load built, 0: none (the sine) */
+static uint8_t eng_wt_miss ENG_POOL;             /* the patch has a Wavetable and left no room for them */
+int eng_wt_short(void) { return eng_wt_miss; }
+
+/* a sample from its sum (WT_CSHIFT fraction bits): rounded, clamped */
+static inline __attribute__((always_inline)) int16_t wt_round(int64_t acc)
+{
+    int32_t v = (int32_t)((acc + ((int64_t)1 << (WT_CSHIFT - 1u))) >> WT_CSHIFT);
+    return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+/* sample k of a level of n samples from its sum, and in a frame of sines only (sym 1: odd) or cosines only (sym 2:
+ * even) its mirror n - k too */
+static inline __attribute__((always_inline)) void wt_put(int16_t *y, uint32_t n, uint32_t k, int64_t acc, uint32_t sym)
+{
+    y[k] = wt_round(acc);
+    if (sym && k)
+        y[n - k] = wt_round(sym == 1u ? -acc : acc);
+}
+/* terms *j .. lim - 1 (coefficient c, SIN_T index a x i + o at top-level sample i) added to the sums of samples i .. i + 3 */
+static inline __attribute__((always_inline)) void wt_terms(int64_t *s, const int32_t *c, const uint16_t *a,
+                                                            const uint16_t *o, uint32_t i, uint32_t *j, uint32_t lim)
+{
+    int64_t s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
+    uint32_t k;
+    for (k = *j; k < lim; k++) {
+        int32_t ck = c[k];
+        uint32_t ak = a[k], x = ak * i + o[k];
+        s0 += (int64_t)ck * SIN_T[x & 1023u];
+        s1 += (int64_t)ck * SIN_T[(x + ak) & 1023u];
+        s2 += (int64_t)ck * SIN_T[(x + 2u * ak) & 1023u];
+        s3 += (int64_t)ck * SIN_T[(x + 3u * ak) & 1023u];
+    }
+    *j = k;
+    s[0] = s0;
+    s[1] = s1;
+    s[2] = s2;
+    s[3] = s3;
+}
+/* every frame's three levels from the recipe into t (WT_TOTAL samples, laid out as wt_recipe.h says): the tables
+ * tools/gen_wavetables.py writes, sample for sample (firmware/test/wt_build_test.c). One pass over the top level's 256
+ * samples, its terms in harmonic order: the sum after harmonic 8 at every fourth sample is the 8-harmonic level's sample,
+ * after harmonic 16 at every second the 16-harmonic level's (the same SIN_T entries). A frame of sines only is odd, one of
+ * cosines only even (SIN_T is exactly so): the second half of each of its levels mirrors the first. Four samples a pass
+ * share each term's loads. The sums are exact integers, so neither the order of the terms nor a mirror changes one; WT_FIX
+ * puts right the samples the rounding misses by one */
+static void wt_build(int16_t *t)
+{
+    const uint8_t *cv = WT_CVAL;
+    int32_t c[64];
+    uint16_t a[64], o[64];
+    uint32_t f, i, j;
+    _Static_assert(WT_MIPS == 3u && WT_TOTAL == WT_FRAMES * (257u + 129u + 65u), "wt_build: levels of 256, 128 and 64 samples");
+    for (f = 0; f < WT_FRAMES; f++) {
+        uint32_t nc = 0, n8 = 0, n16 = 0, ns = 0, sym, last;
+        int16_t *y0 = t + WT_OFF[0] + f * 257u, *y1 = t + WT_OFF[1] + f * 129u, *y2 = t + WT_OFF[2] + f * 65u;
+        for (j = 0; j < 64u; j++)                /* (j = 2 (k - 1), + 1 for the sine: harmonic order) */
+            if (WT_CMASK[f][j >> 3] >> (j & 7u) & 1u) {
+                c[nc] = (int32_t)((uint32_t)cv[0] << 8 | (uint32_t)cv[1] << 16 | (uint32_t)cv[2] << 24) >> 8;
+                a[nc] = (uint16_t)(4u * ((j >> 1) + 1u));
+                o[nc] = (uint16_t)((j & 1u) ? 0u : 256u);
+                ns += j & 1u;
+                cv += 3;
+                nc++;
+                if (j < 16u)
+                    n8 = nc;
+                if (j < 32u)
+                    n16 = nc;
+            }
+        sym = ns == nc ? 1u : !ns ? 2u : 0u;
+        last = sym ? 128u : 255u;
+        for (i = 0; i <= last; i += 4u) {
+            int64_t s[4] = {0, 0, 0, 0};
+            j = 0;
+            wt_terms(s, c, a, o, i, &j, n8);
+            wt_put(y2, 64u, i >> 2, s[0], sym);
+            wt_terms(s, c, a, o, i, &j, n16);
+            wt_put(y1, 128u, i >> 1, s[0], sym);
+            wt_put(y1, 128u, (i >> 1) + 1u, s[2], sym);
+            wt_terms(s, c, a, o, i, &j, nc);
+            wt_put(y0, 256u, i, s[0], sym);
+            wt_put(y0, 256u, i + 1u, s[1], sym);
+            wt_put(y0, 256u, i + 2u, s[2], sym);
+            wt_put(y0, 256u, i + 3u, s[3], sym);
+        }
+        y0[256] = y0[0];                         /* (the guard samples) */
+        y1[128] = y1[0];
+        y2[64] = y2[0];
+    }
+    for (j = 0; j < WT_NFIX; j++)
+        t[WT_FIX[j] & 0x7FFFu] = (int16_t)(t[WT_FIX[j] & 0x7FFFu] + ((WT_FIX[j] & 0x8000u) ? 1 : -1));
+}
 
 /* The patch: modules, cables, summed inputs; below them the memory: one arena a load divides as the patch needs it
  * (#649, eng_arena: the module copies, the parameter values, the signal buffers and the lines). A patch that does not
@@ -3291,6 +3390,8 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint8_t *const line_reg = s.ln.reg;
     ENG_LMARK(LM_START);
     E.loaded = 0;
+    eng_wt = 0;                                  /* (the arena is the new patch's from here) */
+    eng_wt_miss = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
     fx.on = 0;
@@ -4180,6 +4281,20 @@ int eng_load(const uint8_t *p, uint32_t len)
         if (E.node[E.order[i]].type == T_OUTPUT)
             E.outputs[E.nout++] = E.order[i];
     vl_build();                                  /* (the velocity to level's outputs, D-1460) */
+    for (k = 0, c = 0; k < nl; k++)              /* (the bytes the lines take of what the arena has left, from ar_lo) */
+        if (line_reg[k])
+            c += line_sz[k];
+    for (i = 0; i < E.nmod && E.node[i].type != T_WAVETABLE; i++)
+        ;
+    if (i < E.nmod) {                            /* a Wavetable: the tables after the lines (D-190), else the sine (D-1475) */
+        if (arena_free() >= c + WT_BYTES) {
+            int16_t *t = (int16_t *)(void *)((uint8_t *)eng_arena + ar_lo + c);
+            wt_build(t);
+            eng_wt = t;
+            c += WT_BYTES;
+        } else
+            eng_wt_miss = 1;
+    }
     E.loaded = 1;
     E.format = p[1];
     for (i = 0; i < E.nmod; i++)                 /* a track that plays a Drum map is never shifted by a song (engine.ts) */
@@ -4189,10 +4304,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     if (tempo_glo)                               /* the global tempo (D-907): the patch plays at it, its own value kept */
         tempo_apply();
     ENG_LMARK(LM_TAIL);
-    for (k = 0, c = 0; k < nl; k++)              /* (#808: the compiled assemblies' state goes after the lines) */
-        if (line_reg[k])
-            c += line_sz[k];
-    aot_bind(p, len, c);
+    aot_bind(p, len, c);                         /* (#808: the compiled assemblies' state goes after the lines and tables) */
     ENG_LMARK(LM_AOT);
     return 0;
 }
@@ -11981,10 +12093,11 @@ static void m_wavetable(const node_t *nd, inst_t *it, uint32_t n)
     based = (crs + ob * ENG_ONE) / 12 + fine;
     int32_t idx = nd->conn & (1u << WAVETABLE_I_PM) ? EF(it, WAVETABLE_P_PM) : 0, s1 = it->s.wt.s1;
     uint32_t dt0 = exp2_scale(INC_C4, pitch[0] + (ob > oa ? based : base));
-    uint32_t mip = dt0 < 67108864u ? 0u : dt0 < 134217728u ? 1u : 2u, lg = WT_LOG2N[mip], sh = 16u - lg;
+    const int16_t *const wt = eng_wt;            /* (the tables, 0: none, the sine for every frame, D-1475) */
+    uint32_t mip = !wt || dt0 < 67108864u ? 0u : dt0 < 134217728u ? 1u : 2u, lg = WT_LOG2N[mip], sh = 16u - lg;
     const uint32_t len = (1u << lg) + 1u;                                       /* (a cycle and its guard sample) */
-    const int16_t *ta = WT_T + WT_OFF[mip] + (tf ? tf[f0] : (uint32_t)(bank * 8 + f0)) * len;
-    const int16_t *tb = WT_T + WT_OFF[mip] + (tf ? tf[f1] : (uint32_t)(bank * 8 + f1)) * len;
+    const int16_t *ta = wt ? wt + WT_OFF[mip] + (tf ? tf[f0] : (uint32_t)(bank * 8 + f0)) * len : WT_SINE;
+    const int16_t *tb = wt ? wt + WT_OFF[mip] + (tf ? tf[f1] : (uint32_t)(bank * 8 + f1)) * len : WT_SINE;
     if (oa == ob) {
         uint32_t phase = it->s.wt.ph[f0 & 1];
         inc_ramp_t rp;

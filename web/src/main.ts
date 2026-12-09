@@ -127,7 +127,7 @@ import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
 import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
-import { WT_BUILTIN } from './wt-custom';
+import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
 import { drawerPickPlan, presetLivePlan } from './preset-live';
@@ -217,6 +217,7 @@ device.choose = (found, first) => chooseFm1($<HTMLDialogElement>('fm1-pick'), fo
 const fm1Name = (): string => (device.connected && device.identity ? fm1Label(device.identity) : 'FM-1');
 /** the patch fits the FM-1 (deviceBudget); one that does not plays only in the browser and is never sent */
 let fitsDevice = true;
+let wtSineWas = false;   // (the last budget's: the patch plays a sine for its Wavetable on the FM-1, D-1475)
 /** the pattern store the budget last counted with (patchbin.ts BudgetStore: `every` while an FM-1 that stores every pattern
  *  is connected, #1202) */
 let budgetStore: BudgetStore = 'assume';
@@ -1838,6 +1839,10 @@ function velLevelLines(us: number): HTMLElement[] {
   const why = !device.connected ? 'FM-1 not connected' : fm1Vel === 'old' ? 'its firmware cannot report it' : 'the FM-1 has not reported it';
   return [budgetLine(`VEL TO LEVEL reserved: ${why}`, us / CPU.blockUs, pct, `The estimate counts the FM-1’s ${knob} as on (about ${pct} for this patch) until a connected FM-1 reports it off. ${mine}`, false)];
 }
+/** what the editor says when the patch leaves too little of the FM-1's memory for the Wavetable's tables (D-1475) */
+function wtSineText(left: number): string {
+  return `WAVETABLE PLAYS SINE: the FM-1 builds the Wavetable's tables (${kb(WT_TABLE_BYTES)} KB) in what the patch leaves of its memory, and this patch leaves ${kb(left)} KB, so every Wavetable plays a sine there. Free ${kb(WT_TABLE_BYTES - left)} KB more: a shorter Delay, fewer voices or one line-type module less.`;
+}
 function showBudget(): void {
   const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore;
   editor.bufferAllocation = device.bufferAllocation;
@@ -1912,8 +1917,11 @@ function showBudget(): void {
         const mod = editor.patch.modules.find((x) => x.id === u.id);
         return { name: moduleName(u.type, DEFS[u.type].label) + (mod?.name ? ` ${mod.name}` : '') + (u.copies > 1 ? ` ×${u.copies}` : ''), bytes: u.bytes, hint: 'Select it', id: mod?.id };
       }),
+      { name: 'Wavetable tables', bytes: lb.wtTablesBytes, hint: 'Built when the patch loads, after everything else: every Wavetable of the patch reads them' },
     ];
-    return [top, ...parts.filter((x) => x.bytes > 0).sort((x, y) => y.bytes - x.bytes).map((u) => {
+    // (D-1475: the FM-1 builds the Wavetable's tables in what the patch leaves; without room every frame plays a sine)
+    const sine = lb.wtSine ? [budgetLine('Wavetable: a sine on the FM-1', 1.01, `${kb(lb.arenaLeft)} of ${kb(WT_TABLE_BYTES)} KB`, wtSineText(lb.arenaLeft), false)] : [];
+    return [top, ...sine, ...parts.filter((x) => x.bytes > 0).sort((x, y) => y.bytes - x.bytes).map((u) => {
       const line = budgetLine(`\u2003${u.name}`, u.bytes / lb.max, `${kb(u.bytes)} KB`, u.hint, false);
       if (u.id !== undefined) {
         line.classList.add('pick');
@@ -1940,6 +1948,12 @@ function showBudget(): void {
     : 'A sandbox patch: it plays here in the browser with no FM-1 limits. It goes to the FM-1 once it fits under the bars; Library > Patches marks it SANDBOX.';
   list.append(note);
   showSandbox(b);
+  const sine = b.fits && b.lines.wtSine;
+  if (sine && !wtSineWas && device.connected) {
+    devStatus(wtSineText(b.lines.arenaLeft));
+    showToast(wtSineText(b.lines.arenaLeft), 8000);
+  }
+  wtSineWas = sine;
   if (was && !b.fits && device.connected) {
     // (#1199: an edit that fills the patch is never lost without a word: it plays here, and the FM-1 does not get it)
     const bytes = b.over.find((i) => i.key === 'bytes');

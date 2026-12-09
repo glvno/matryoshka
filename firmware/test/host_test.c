@@ -107,8 +107,8 @@ int main(int argc, char **argv)
 #if defined(ENG_PAR_WORDS) || defined(ENG_ARENA)   /* (tools/engine_exact.sh builds this file against an older engine too) */
     if (argc > 4) {
         FILE *pf = fopen(argv[4], "r");
-        unsigned want = 0, bufs = 0, insts = 0, nodes = 0, tables = 0, scaled = 0;
-        int n = pf ? fscanf(pf, "%u %u %u %u %u %u", &want, &bufs, &insts, &nodes, &tables, &scaled) : 0;
+        unsigned want = 0, bufs = 0, insts = 0, nodes = 0, tables = 0, scaled = 0, wt = 0, wt_sine = 0;
+        int n = pf ? fscanf(pf, "%u %u %u %u %u %u %u %u", &want, &bufs, &insts, &nodes, &tables, &scaled, &wt, &wt_sine) : 0;
         if (n >= 1 && want != par_used) {
             printf("parameter values: eng_load took %u, the editor's budget counts %u\n", (unsigned)par_used, want);
             return 1;
@@ -147,6 +147,16 @@ int main(int argc, char **argv)
         }
 #else
         (void)scaled;
+#endif
+#ifdef WT_BYTES
+        if (n >= 8 && (wt != (eng_wt != 0) || wt_sine != (unsigned)eng_wt_short())) {   /* (D-190, D-1475: the Wavetable's tables) */
+            printf("wavetable tables: eng_load %s, the editor's budget says %s\n", eng_wt ? "built them" : eng_wt_short() ? "had no room (the sine)" : "has no Wavetable",
+                   wt ? "built" : wt_sine ? "no room (the sine)" : "no Wavetable");
+            return 1;
+        }
+#else
+        (void)wt;
+        (void)wt_sine;
 #endif
         if (pf)
             fclose(pf);

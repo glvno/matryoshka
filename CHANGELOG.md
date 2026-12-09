@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **More room in the FM-1's firmware: it builds the Wavetable's tables when a patch needs them, instead of carrying them** ([D-190](docs/ledger/firmware-install.md#D-190), [D-1475](docs/ledger/device-ui.md#D-1475)). The 40 Wavetable frames now come from a short recipe when a patch with a Wavetable loads, sample for sample as before, so the firmware is about 30 KB smaller and later features fit. They take 35 KB of the patch's memory, which the editor's memory figure now counts. Loading such a patch takes about 10 ms longer, so a palette switch to it starts that much later after the bar line. A patch that leaves too little memory still plays, with a sine for every Wavetable frame: the FM-1's bar says `WAVETABLE PLAYS SINE: MEMORY FULL`, and the editor's budget card says so before you send it.
+
 ## 1.40.0 — 2026-12-09
 
 - **Firmware 1.40.0: palette scenes, the palette along the right edge of the screen, just intonation on every FM-1 at once, a lighter send mode, more room in a patch and Cassia 1's line 2 envelopes** ([D-1763](docs/ledger/releases.md#D-1763)). Install the firmware from the editor's Install firmware panel, then install the factory sounds again when the editor offers them: they are now version 33, with Cassia 1's new pages and the send forms of the FX drawers.

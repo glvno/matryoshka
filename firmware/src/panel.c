@@ -1793,6 +1793,10 @@ static void panel_draw_now(void)
         ui_dirty = 0;
         view_draw(full);
     }
+    if (msg_wt_sine) {                              /* (after the load's redraw, so the bar keeps it: D-1475) */
+        msg_wt_sine = 0;
+        ui_msg(MSG_WT_SINE, 3000);
+    }
 }
 
 /* The FM-1 tab's copy of the panel logic put back in line with the FM-1 it follows (#549): g is the FM-1's GUIDE_NOW
