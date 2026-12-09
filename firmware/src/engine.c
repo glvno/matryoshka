@@ -13955,7 +13955,7 @@ static const uint8_t SC_AT[] = {0, 12, 19, 26, 31, 36, 43, 50, 56, 62, 64, 65, 7
 #define OCT_Q16 (12 * ENG_ONE)
 
 /* a / b rounded down (b > 0) */
-static inline int32_t fdiv(int32_t a, int32_t b)
+static inline int32_t div_floor(int32_t a, int32_t b)
 {
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
@@ -13987,7 +13987,7 @@ typedef struct { const int32_t *d; int32_t n, per, et, f, buf[12]; } qg_t;
 /* degree j of the scale on the lattice it repeats as: below 0 and from n on, a period down or up per n */
 static int32_t qg_deg(const qg_t *g, int32_t j)
 {
-    int32_t o = fdiv(j, g->n);
+    int32_t o = div_floor(j, g->n);
     return g->d[j - o * g->n] + o * g->per;
 }
 /* the output of the note a (Q16 semitones above C4): octaves Q16, with its pitch class's offset of the global tuning on an
@@ -14031,7 +14031,7 @@ ENG_RARE ENG_SMALL void qg_find(inst_t *it, int32_t s)
     int32_t w = s - it->s.qn.root * ENG_ONE, j, g0, g1, g2;
     g.d = quant_scale(it, g.buf, &g.n, &g.per, &g.et);
     g.f = it->s.qn.f;
-    g0 = fdiv(w, g.per);
+    g0 = div_floor(w, g.per);
     j = sc_below(g.d, g.n, w - g0 * g.per) + g0 * g.n;
     while (qg_note(it, &g, j + 1, 0) <= s)
         j++;
@@ -14074,7 +14074,7 @@ ENG_RARE void quant_find(inst_t *it, int32_t s)
     }
     d = quant_scale(it, buf, &n, &per, &et);
     s -= r;
-    oct = fdiv(s, per);
+    oct = div_floor(s, per);
     w = s - oct * per;
     j = sc_below(d, n, w);
     if (w - sc_deg(d, n, per, j) > sc_deg(d, n, per, j + 1) - w)
@@ -14094,7 +14094,7 @@ ENG_RARE ENG_SMALL int32_t quant_pair(const inst_t *it, int32_t delta)
     int32_t s0, sh, dir = 0, j, x;
     int64_t best = 0, c;
     g.d = quant_scale(it, g.buf, &g.n, &g.per, &g.et);
-    s0 = sh = fdiv(g.per - 2 * delta * g.n, 2 * g.per);
+    s0 = sh = div_floor(g.per - 2 * delta * g.n, 2 * g.per);
     for (;;) {
         for (c = 0, j = 0; j < g.n; j++) {
             x = delta + qg_deg(&g, j + sh + dir) - g.d[j];
