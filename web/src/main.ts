@@ -5687,6 +5687,18 @@ if (import.meta.env.DEV) {
     // entry pointing at a slot with a patch's devices and presets
     presets: (): Promise<DevicePresetEntry[]> => device.listPresets(),
     putPreset: (structure: string, name: string, values: number[]): Promise<void> => device.putPreset(structure, name, values),
+    // the scenario presetChunks (#1846): LIVE every `ms` (0 stops it), as the editor sends it outside its serial queue, so
+    // one lands in the gap between a PRESET_PUT2's chunks unless the link holds it; how many went since the last start
+    linkNoise: (() => {
+      let timer = 0, count = 0;
+      return (ms: number): number => {
+        clearInterval(timer);
+        timer = ms ? window.setInterval(() => { device.live(); count++; }, ms) : 0;
+        const was = count;
+        if (ms) count = 0;
+        return was;
+      };
+    })(),
     entryFor: (slot: number, name: string, json: string): PaletteEntry => paletteEntryOf(validatePatch(JSON.parse(json), DEFS), slot, name),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an

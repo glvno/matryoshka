@@ -63,11 +63,13 @@ export function parseSmpData(payload: number[]): { num: number; index: number; o
   return { num: payload[0], index: payload[1], offset: payload[2] | (payload[3] << 8), total: payload[4] | (payload[5] << 8), bytes: payload.slice(6) };
 }
 
-/** what the link offers these operations: a request answered by a matching frame, and a frame answered by an ACK of
- *  `cmd` (`seq`), which throws on a status other than ok (device.ts DeviceLink) */
+/** what the link offers these operations: a request answered by a matching frame, a frame answered by an ACK of `cmd`
+ *  (`seq`), which throws on a status other than ok, and a multi-chunk transfer, between whose chunks the link sends
+ *  nothing else (device.ts DeviceLink, #1846) */
 export interface SampleTransport {
   request(frame: Uint8Array, match: (p: Parsed | null) => boolean, timeout?: number, most?: number): Promise<Parsed>;
   ack(frame: Uint8Array, cmd: number, seq: number | undefined, timeout?: number, most?: number): Promise<void>;
+  transfer<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** the CHUNK command's number (protocol.ts CMD.chunk) */
@@ -94,9 +96,11 @@ export async function sendSample(t: SampleTransport, num: number, name: string, 
   if (new Set(slots).size !== slots.length) throw new RangeError('each piece needs a slot of its own');
   for (let k = 0; k < pieces.length; k++) {
     const frames = chunkFrames(pieces[k]);
-    for (let i = 0; i < frames.length; i++) await t.ack(frames[i], CHUNK, i & 0x7f);
-    // (never sent twice: a repeated first piece would begin the write again)
-    await t.ack(smpPutFrame(num, k, pieces.length, slots[k], name), SMP.put, k, FLASH_TIMEOUT * (k === pieces.length - 1 ? 1 + pieces.length : 1), 1);
+    await t.transfer(async () => {
+      for (let i = 0; i < frames.length; i++) await t.ack(frames[i], CHUNK, i & 0x7f);
+      // (never sent twice: a repeated first piece would begin the write again)
+      await t.ack(smpPutFrame(num, k, pieces.length, slots[k], name), SMP.put, k, FLASH_TIMEOUT * (k === pieces.length - 1 ? 1 + pieces.length : 1), 1);
+    });
   }
 }
 
@@ -106,16 +110,18 @@ export async function sendSample(t: SampleTransport, num: number, name: string, 
 export async function readSamplePieces(t: SampleTransport, num: number, count: number): Promise<Uint8Array[]> {
   const pieces: Uint8Array[] = [];
   for (let k = 0; k < count; k++) {
-    let bytes: number[] = [], total = 1;
-    while (bytes.length < total) {
-      const off = bytes.length;
-      const p = await t.request(smpGetFrame(num, k, off), (x) => x?.cmd === SMP.data && x.payload[0] === num && x.payload[1] === k && (x.payload[2] | (x.payload[3] << 8)) === off);
-      const d = parseSmpData(p.payload);
-      if (!d || !d.total || !d.bytes.length) throw new Error(`the FM-1 has no piece ${k} of sample ${num}`);
-      total = d.total;
-      bytes = bytes.concat(d.bytes);
-    }
-    pieces.push(Uint8Array.from(bytes));
+    pieces.push(await t.transfer(async () => {
+      let bytes: number[] = [], total = 1;
+      while (bytes.length < total) {
+        const off = bytes.length;
+        const p = await t.request(smpGetFrame(num, k, off), (x) => x?.cmd === SMP.data && x.payload[0] === num && x.payload[1] === k && (x.payload[2] | (x.payload[3] << 8)) === off);
+        const d = parseSmpData(p.payload);
+        if (!d || !d.total || !d.bytes.length) throw new Error(`the FM-1 has no piece ${k} of sample ${num}`);
+        total = d.total;
+        bytes = bytes.concat(d.bytes);
+      }
+      return Uint8Array.from(bytes);
+    }));
   }
   return pieces;
 }

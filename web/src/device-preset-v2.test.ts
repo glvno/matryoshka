@@ -2,9 +2,11 @@
 // DeviceLink's preset sends and reads against a stand-in FM-1 (D-1683): a 1.34 FM-1 (INFO byte 26 bit 0) gets a v2 record
 // (PRESET_PUT2) for an FX drawer preset (keyed by the instrument's base structure, its DRAWER section naming the effects;
 // the v1 FXD1 twin deleted), more than 176 values or pointers, and v1 PRESET_PUT for the rest; older firmware v1 only.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DeviceLink } from './device';
 import { drawerFooter } from './fx-preset-format';
+import { DEFS } from './modules';
+import { newPatch } from './patch';
 import { decodePresetV2 } from './preset-v2';
 import { bytesToWords, CMD, frame, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_PUT2, presetQ16 } from './protocol';
 import { drawerPresetStructure } from './structure';
@@ -18,25 +20,29 @@ const keyBytes = (key: string): number[] => {
   return [...u32(parseInt(s, 16) >>> 0), ...Array.from({ length: 16 }, (_, i) => n.charCodeAt(i) || 0)];
 };
 
-/** an FM-1 with a preset store: `v134` 1.34 (INFO byte 26 bit 0: PRESET_PUT2 / GET2, PRESET's extra bytes), else 1.33.
- *  `lose`: the answers to drop (by command), once each */
-function standIn(v134: boolean) {
+/** an FM-1 with a preset store: `v134` 1.34 (INFO byte 26 bit 0: PRESET_PUT2 / GET2, PRESET's extra bytes), else 1.33;
+ *  `features` INFO byte 5 (feature bits 0..7). `lose`: the answers to drop (by command), once each. As firmware up to 1.41
+ *  does, any other command drops the PRESET_PUT2 chunks gathered so far, and a later chunk with none gathered answers
+ *  status 1 (#1846). `gap.ms` delays each chunk's ACK but the last's, and `gap.between` runs as such a chunk is taken */
+function standIn(v134: boolean, features = 128) {
   const store = new Map<string, { v2: boolean; words: number[] }>();   // (v1: the values' Q16 words; v2: the payload)
   const sent: { cmd: number; payload: number[] }[] = [];
   const lose: number[] = [];
+  const gap: { ms: number; between: () => void } = { ms: 0, between: () => {} };
   let put: number[] = [];
   const inp: Port = { id: 'i', name: 'FM-1', manufacturer: '', state: 'connected', onmidimessage: null, send: () => {} };
-  const reply = (cmd: number, payload: number[]): void => {
+  const reply = (cmd: number, payload: number[], ms = 0): void => {
     const i = lose.indexOf(cmd);
     if (i >= 0) return void lose.splice(i, 1);
-    setTimeout(() => inp.onmidimessage?.({ data: frame(cmd, payload) }), 0);
+    setTimeout(() => inp.onmidimessage?.({ data: frame(cmd, payload) }), ms);
   };
-  const ack = (cmd: number, seq: number, status = 0): void => reply(CMD.ack, [cmd, seq, status, 0]);
-  const info = [1, 128, 255, 3, 1, 128, 0, 31, 74, 1, 34, 0, 2, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8];
+  const ack = (cmd: number, seq: number, status = 0, ms = 0): void => reply(CMD.ack, [cmd, seq, status, 0], ms);
+  const info = [1, 128, 255, 3, 1, features, 0, 31, 74, 1, 34, 0, 2, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8];
   const out: Port = { id: 'o', name: 'FM-1', manufacturer: '', state: 'connected', onmidimessage: null, send: (d) => {
     const p = parse(d)!;
     sent.push(p);
     const x = p.payload, key = keyOf(x);
+    if (p.cmd !== PRESET_PUT2) put = [];   // (proto.c up to 1.41: another command drops the chunks gathered)
     if (p.cmd === CMD.hello) reply(CMD.info, v134 ? [...info, 1] : info);
     else if (p.cmd === CMD.presetPut) {
       store.set(key, { v2: false, words: bytesToWords(x.slice(21)) });
@@ -44,9 +50,12 @@ function standIn(v134: boolean) {
     } else if (p.cmd === PRESET_PUT2) {
       const k = x[20], count = x[21], total = x[22] | x[23] << 8;
       if (!k) put = [];
+      else if (!put.length) return ack(p.cmd, k, 1);   // (a chunk out of order: bad offset or size)
       put.push(...x.slice(24));
       if (k === count - 1 && put.length === total) store.set(key, { v2: true, words: bytesToWords(put) });
-      ack(p.cmd, k);
+      if (k === count - 1) return ack(p.cmd, k);
+      gap.between();
+      ack(p.cmd, k, 0, gap.ms);
     } else if (p.cmd === CMD.presetDel) {
       ack(p.cmd, 0, store.delete(key) ? 0 : 8);
     } else if (p.cmd === CMD.presets) {
@@ -68,7 +77,7 @@ function standIn(v134: boolean) {
       reply(PRESET_DATA2, [...x.slice(0, 20), k, Math.ceil(bytes.length / PRESET2_CHUNK), ...u16(bytes.length), ...bytes.slice(k * PRESET2_CHUNK, (k + 1) * PRESET2_CHUNK)]);
     }
   } };
-  return { inp, out, store, sent, lose };
+  return { inp, out, store, sent, lose, gap };
 }
 
 async function linked(fm1: ReturnType<typeof standIn>): Promise<DeviceLink> {
@@ -213,4 +222,44 @@ describe('listPresets when a frame is lost', () => {
     fm1.sent.length = 0;
     await expect(link.listPresets()).rejects.toThrow('no answer from the FM-1');
   }, 20_000);
+});
+
+// #1846: a preset of more than 176 values goes as PRESET_PUT2 in 2 chunks, 17 to 19 ms apart on the emulator. Firmware up
+// to 1.41 drops the chunks it gathered on any other command, so a LIVE, FOCUS or PARAM the editor sent outside its serial
+// queue in that gap made the next chunk fail (FM-1: bad offset or size). The link holds them until the record is stored
+describe('nothing between the chunks of a PRESET_PUT2 (#1846)', () => {
+  const long = Array.from({ length: 186 }, (_, i) => i / 8);
+
+  it('sends LIVE and FOCUS posted between the chunks after the last one, in order', async () => {
+    const fm1 = standIn(true, 128 | 64 | 16);   // (presets, LIVE, FOCUS)
+    const link = await linked(fm1);
+    fm1.gap.between = () => {
+      link.live();
+      link.focus(0, 1);
+    };
+    await link.putPreset('00c0ffee', 'Long', long);
+    expect(cmds(fm1)).toEqual([PRESET_PUT2, PRESET_PUT2, CMD.live, CMD.focus]);
+    expect(decodePresetV2(fm1.store.get('00c0ffee/Long')!.words)).toEqual({ values: long });
+  });
+
+  it("holds PARAM's 25 ms send while the record goes, then sends its latest value", async () => {
+    const fm1 = standIn(true, 128 | 64 | 16);
+    const link = await linked(fm1);
+    const patch = newPatch(DEFS), out = patch.modules.find((m) => m.type === 'output')!, row = DEFS.output.params[0];
+    vi.useFakeTimers();
+    try {
+      fm1.gap.ms = 40;   // (longer than PARAM's 25 ms)
+      fm1.gap.between = () => {
+        link.param(patch, out.id, row.name, row.min);
+        link.param(patch, out.id, row.name, row.max);
+      };
+      const done = link.putPreset('00c0ffee', 'Long', long);
+      await vi.advanceTimersByTimeAsync(200);
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(cmds(fm1)).toEqual([PRESET_PUT2, PRESET_PUT2, CMD.param]);
+    expect(fm1.store.has('00c0ffee/Long')).toBe(true);
+  });
 });

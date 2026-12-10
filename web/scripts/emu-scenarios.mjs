@@ -4920,6 +4920,42 @@ async function main() {
         await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
       }
     },
+    // #1846, D-1855: a preset record v2 of 186 values goes as PRESET_PUT2 in 2 chunks while the editor sends LIVE every 5 ms
+    // (outside its serial queue, as it sends PARAM, FOCUS, TEMPO and the Live name; convertSlot's upload raced one under a
+    // full run's load). Firmware up to 1.41 drops the chunks gathered on any other command, so a LIVE in the gap failed the
+    // record with 'bad offset or size'. The editor holds such frames while a multi-chunk transfer runs: every record is
+    // stored and reads back the same, and nothing went between two chunks of one
+    async presetChunks() {
+      const N = 12, KEY = '00c0ffee', NAME = 'ZZ CHUNKS';
+      await check('preset chunks: Init opens, synced', await openSynced('Init'));
+      const failed = [], between = [], misread = [];
+      let noise = 0;
+      try {
+        for (let i = 0; i < N; i++) {
+          const values = Array.from({ length: 186 }, (_, k) => ((k + i) % 32) / 8);
+          await page.evaluate(() => window.__sent.splice(0));
+          await page.evaluate(() => window.__m1test.linkNoise(5));
+          const err = await page.evaluate(([k, n, v]) => window.__m1test.putPreset(k, n, v).then(() => null, (e) => e.message), [KEY, NAME, values]);
+          noise += await page.evaluate(() => window.__m1test.linkNoise(0));
+          const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+          const first = sent.indexOf(0x04), last = sent.lastIndexOf(0x04);
+          const other = first < 0 ? [] : sent.slice(first, last + 1).filter((c) => c !== 0x04);
+          if (err) failed.push(`${i}: ${err}`);
+          if (other.length) between.push(`${i}: ${other.map((c) => c.toString(16)).join(' ')}`);
+          if (!err) {
+            const there = await page.evaluate(([k, n]) => window.__m1test.fm1Preset(k, n), [KEY, NAME]);
+            if (!there || there.length !== values.length || there.some((v, k) => Math.abs(v - values[k]) > 1e-4)) misread.push(i);
+          }
+        }
+      } finally {
+        await page.evaluate(() => window.__m1test.linkNoise(0)).catch(() => {});
+        await page.evaluate(([k, n]) => window.__m1test.dropFm1Preset(k, n), [KEY, NAME]).catch(() => {});
+        await emu.elapse(5200);   // (the FM-1's Live hold lapses 5 s after the last LIVE)
+      }
+      await check(`preset chunks: ${N} two-chunk records stored with LIVE every 5 ms (${noise} sent)`, !failed.length && noise > N, failed.join('; '));
+      await check('preset chunks: no frame between two PRESET_PUT2 chunks', !between.length, between.join('; '));
+      await check('preset chunks: each record reads back the same', !misread.length && !failed.length, misread.join(' '));
+    },
     // 1.34.1 (D-1684): a drawer preset of the 1.33 Hera 6 drawer (its Drive without the dc row), the owner's HERA 6 2 as
     // his FM-1 holds it (a v1 FXD1 record under 5966904f, 65 values), stored by a raw PRESET_PUT; a palette entry naming it
     // (that namespace) on the factory HERA 6 slot. The switch plays it: the footer names HERA 6 2, which only a preset the

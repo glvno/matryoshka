@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: storing a long preset on the FM-1 no longer fails now and then with "bad offset or size"** (issue #1846, [D-1855](docs/ledger/link-and-midi.md#D-1855)). A preset of more than 176 values goes to the FM-1 in two parts. When the editor's Live signal, a knob change or a page change reached the FM-1 between them, the FM-1 dropped the first part and refused the preset. The editor now holds such messages until the preset, or any other transfer in parts, has arrived, and then sends them.
+
 ## 1.41.0 — 2026-12-09
 
 - **Firmware 1.41.0: FM-1 LINK, a MIDI clock follower, adaptive just intonation, a metronome, Steps following the time signature, the Quantizer's moving key and a smaller firmware** ([D-1764](docs/ledger/releases.md#D-1764)). Install the firmware from the editor's Install firmware panel, then install the factory sounds again when the editor offers them: they stay version 33, with the GUIDE's new words for FM-1 LINK. FM-1 LINK needs firmware 1.41 on both FM-1s.
