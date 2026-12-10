@@ -484,8 +484,8 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
  * SCAN_REQs, the SCAN_RSPs after them and in all, reports with a bad status and of them headed SCAN_RSP, the backoff's
  * upperLimit now and its largest; the table's SCAN_RSPs from a device in it and from none; each entry's SCAN_REQs and
  * SCAN_RSPs), 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets) and 221 FM-1 LINK's last
- * attempt (#1814: the failure's code, the LL reason, ATT error or SMP reason; then where the ATT client is or stopped,
- * ble_gattc_diag) */
+ * attempt (#1814: the failure's code, the LL reason, ATT error or SMP reason; then where the ATT client is and where its
+ * last attempt ended, ble_gattc_diag) */
 static void cin_follow_state(uint32_t *v);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {

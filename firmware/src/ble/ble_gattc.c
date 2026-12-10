@@ -15,7 +15,8 @@
  *      decoder), MIDI out goes as Write Without Response (ble_att.c att_midi_out).
  * One request outstanding, the 30 s transaction timeout. An Error Response asking for security (Insufficient
  * Authentication 0x05, Insufficient Encryption 0x0F, Insufficient Encryption Key Size 0x0C) hands over to the host
- * (ble_central.c: encrypt with the bond, else pair) and the same request is sent again once the link is encrypted. */
+ * (ble_central.c: encrypt with the bond, else pair) and the same request is sent again once the link is encrypted.
+ * With no pairing (BLE_CENTRAL 3) a BLE-MIDI service that asks for security is passed over for the next one (#1814). */
 #include "ble.h"
 #include "ble_host.h"
 #include "ble_ll.h"
@@ -40,7 +41,25 @@ static struct {
     uint32_t t_req;                            /* when it went (the 30 s timeout) */
     uint16_t svc_s, svc_e, val, end, cccd, next;   /* the service, the value, the characteristic's end, its CCCD, the
                                                 * next handle to look from */
+    uint8_t sec_code;                          /* (Matryoshka #1814) a BLE-MIDI service passed over: it asked for security */
 } bgc BLE_MEM;                                 /* (Matryoshka #595: BLE_MEM, the pool, D-1375) */
+
+/* Matryoshka (#1814): the last attempt's end, kept across ble_gattc_reset for DIAG 221: the state and request it
+ * stopped at (opcode, handle), the service's range, the CCCD, and how many BLE-MIDI services it passed over */
+static struct {
+    uint8_t st, op, passed;
+    uint16_t h, svc_s, svc_e, cccd;
+} bgc_end BLE_MEM;
+
+static void gc_note_end(void)
+{
+    bgc_end.st = bgc.st;
+    bgc_end.op = bgc.req[0];
+    bgc_end.h = ble_rd16(bgc.req + 1);
+    bgc_end.svc_s = bgc.svc_s;
+    bgc_end.svc_e = bgc.svc_e;
+    bgc_end.cccd = bgc.cccd;
+}
 
 static void gc_send(void)
 {
@@ -67,6 +86,7 @@ static void gc_req_range(uint8_t op, uint16_t s, uint16_t e, uint16_t type)
 
 static void gc_fail(uint8_t why, uint8_t code)
 {
+    gc_note_end();
     bgc.st = G_FAIL;
     BLE_DG(ble_dgc.gc_state = G_FAIL);
     ble_central_gattc_fail(why, code);
@@ -78,11 +98,11 @@ static void gc_step(uint8_t st)
     BLE_DG(ble_dgc.gc_state = st);
 }
 
-static void gc_find_service(void)              /* Find By Type Value: primary service = the BLE-MIDI UUID */
+static void gc_find_service(uint16_t from)    /* Find By Type Value: primary service = the BLE-MIDI UUID */
 {
     gc_step(G_SVC);
     bgc.req[0] = 0x06;
-    ble_wr16(bgc.req + 1, 1);
+    ble_wr16(bgc.req + 1, from);
     ble_wr16(bgc.req + 3, 0xFFFF);
     ble_wr16(bgc.req + 5, 0x2800);
     ble_cpy(bgc.req + 7, BLE_UUID_MIDI_SVC, 16);
@@ -210,6 +230,18 @@ static void gc_error(const uint8_t *p)
     BLE_DG(ble_dgc.gc_last_err = code);
     if (code == GE_AUTHEN || code == GE_ENC || code == GE_KEY_SIZE) {
         BLE_DG(ble_dgc.gc_auth_errs++);
+#if !BLE_CEN_PAIR
+        /* Matryoshka (#1814): with no pairing, a BLE-MIDI service that asks for security is passed over for the next
+         * one: a Mac's server can hold its own, encrypted, before the one an app (the probe) added */
+        if (bgc.st >= G_CHR && bgc.st <= G_CCCD && bgc.svc_e != 0xFFFFu) {
+            gc_note_end();
+            bgc.sec_code = code;
+            if (bgc_end.passed < 255u)
+                bgc_end.passed++;
+            gc_find_service((uint16_t)(bgc.svc_e + 1u));
+            return;
+        }
+#endif
         if (ble_central_gattc_auth(code))
             bgc.wait_sec = 1;                  /* sent again once encrypted (ble_gattc_retry) */
         else if (bgc.st == G_READ) gc_subscribe();
@@ -222,7 +254,11 @@ static void gc_error(const uint8_t *p)
         else gc_fail(BLE_CF_GATT, code);
         return;
     case G_SVC:
-        if (code == GE_NOT_SUPP) {             /* no Find By Type Value: walk the primary services */
+        if (code == GE_NOT_FOUND && bgc.sec_code) {
+            gc_note_end();                     /* (no more: the last one passed over asked for security) */
+            bgc.st = G_FAIL;
+            ble_central_gattc_auth(bgc.sec_code);
+        } else if (code == GE_NOT_SUPP) {      /* no Find By Type Value: walk the primary services */
             gc_step(G_SVC_GRP);
             gc_req_range(0x10, 1, 0xFFFF, 0x2800);
         } else
@@ -276,15 +312,15 @@ BLE_API void ble_gattc_retry(void)
 
 BLE_API uint16_t ble_gattc_midi(void) { return bgc.st == G_READY ? bgc.val : 0u; }
 
-/* Matryoshka (#1814): DIAG 221, where the client is or stopped: its state, the request outstanding (opcode, length, its
- * first four parameter octets: the handle or range), the service's range, the value, the characteristic's end, the CCCD */
+/* Matryoshka (#1814): DIAG 221: the client's state now and its service's start; the last attempt's end (bgc_end: its
+ * state, request opcode, BLE-MIDI services passed over; the request's handle, the CCCD; the service's range) */
 BLE_API void ble_gattc_diag(uint32_t v[5])
 {
-    v[0] = (uint32_t)bgc.st | (uint32_t)bgc.req[0] << 8 | (uint32_t)bgc.req_n << 16 | (uint32_t)bgc.wait_sec << 24;
-    v[1] = (uint32_t)bgc.req[1] | (uint32_t)bgc.req[2] << 8 | (uint32_t)bgc.req[3] << 16 | (uint32_t)bgc.req[4] << 24;
-    v[2] = (uint32_t)bgc.svc_s | (uint32_t)bgc.svc_e << 16;
-    v[3] = (uint32_t)bgc.val | (uint32_t)bgc.end << 16;
-    v[4] = (uint32_t)bgc.cccd | (uint32_t)bgc.next << 16;
+    v[0] = (uint32_t)bgc.st | (uint32_t)bgc.svc_s << 16;
+    v[1] = (uint32_t)bgc_end.st | (uint32_t)bgc_end.op << 8 | (uint32_t)bgc_end.passed << 16;
+    v[2] = (uint32_t)bgc_end.h | (uint32_t)bgc_end.cccd << 16;
+    v[3] = (uint32_t)bgc_end.svc_s | (uint32_t)bgc_end.svc_e << 16;
+    v[4] = bgc.sec_code;
 }
 
 /* an ATT PDU from the peripheral's server: 1 taken (a response to us, a notification or an indication), 0 not ours
@@ -322,7 +358,8 @@ BLE_API int ble_gattc_rx(const uint8_t *p, uint16_t n)
             ble_att_set_mtu(m < 23u ? 23u : m);
             BLE_DG(ble_dgc.gc_mtu = ble_att_mtu());
         }
-        gc_find_service();
+        bgc_end.passed = 0;
+        gc_find_service(1);
         return 1;
     case G_SVC:
         if (n >= 5u)
