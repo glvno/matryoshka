@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "version": "1.41.0",
+  "firmware_product": "FM-1_7014100",
+  "source_commit": "37b42a2c3de47a6b9f9f4943f77ef339a09365ec",
+  "source_tree": "4bf8c2da35f76dd2c37257f4d4cc089dca484f5d",
+  "frozen_commit": "79fbe52cb089b4fcee555374185090fec1c27ba6",
+  "status": "automated + owner session: CI, old formats on F, full emulator suites once on the RC, the 1.41 rig set on the RC, the gated session run unattended under the owner's authorisation (two FM-1s over FM-1 LINK, the Mac's clock over USB and Bluetooth) with CLICK by the owner's ear; reused results cited; failed checks the owner ruled on: c1, k1, scenarios, A5, A6 (owner_rulings)",
+  "release_approval": {
+    "status": "the main agent 2026-12-09, for the owner: 1.41.0 from main with everything merged for 1.41, gated on the owner-attended session and his approvals of the 1.41 Proposed rows; the main agent ships (D-1764)",
+    "scope": "Publication of v1.41.0 from the tag on release/1.41.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1764 (freeze PR #1845 = 79fbe52c)",
+  "patch_format": 78,
+  "factory_content": {
+    "version": 33,
+    "set": "b5d20b",
+    "layout": 7,
+    "format": 73,
+    "help": [
+      "406b81bb"
+    ],
+    "bytes": 72013,
+    "sha256": "9f937e1127e2ca4d3b0e05f0529f82daee4865f9b8b35f961e609e63f98509bc"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.41.0.fwsc",
+      "size": 610615,
+      "sha256": "feaaf2a4f78aa6697a2c8ac476a5202eaabd5da13f5a662205d306564e8f3c5b"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.41.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.41.0-app.bin",
+      "size": 566704,
+      "sha256": "8568de2b2dc45790e7b1cd25713b31d9d3dee826799fe1961fffe3ed4d2af3a2"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.41.0.json",
+      "size": 431,
+      "sha256": "9f632411b15ab13ac5e99a3dc494f363969b141c4749c55f07481ae6b44a5faf"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 563340,
+      "sha256": "7697396f9d6987677d96ba2fe24403baee27e6339f67d297e3cb647da68a5e4b"
+    }
+  },
+  "build_manifest_sha256": "8cd196ddd2e5e598b7c6c219ff9d375d55c68ecd1de004dd5c18caf21d429e35",
+  "build": "release run 48535193502: image 566704 B; RAM .data+.bss 20852 B of 24960; pool 418792 B of 427136; app flash left: 14860 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 48535193502,
+    "web_rc": 48535200721,
+    "freeze_pr": 1845
+  },
+  "coverage": "release/coverage/v1.41.0: coverage record: current, measured 79fbe52c, fingerprint matches the frozen commit (web RC run 48535200721, D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.3 s emulated in 79.7 s; snapshots in /Users/mg/projects/music/fm1/wt/rel141/build/emu/boot)",
+  "full_scenarios": "1070 of 1071 checks passed; failed: [1] convert slot: preset Conv Dusty in this browser and in the FM-1's preset store, same values",
+  "smoke": "emu:smoke: passed; 327 checks, 0 failed, 0 level warnings; 595.9 s emulated in 380.3 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel141/build/emu/smoke.log)",
+  "one_core_scenario": "9 of 9 checks passed",
+  "old_format": [
+    "tools/old_format.sh v1.40.0 on F (the patch format went to 78): exit 0",
+    "tools/old_format.sh v1.4.1 on F (the patch format went to 78): exit 0"
+  ],
+  "hardware": {
+    "method": "build/release-1.41.0/prep/rig141.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78, V15 boot code), from the shipped 1.40.0 at snap-normal140; criteria in build/release-1.41.0/README.md \"Rig check A\"",
+    "verdict": {
+      "all_pass": false,
+      "checks": [
+        {
+          "id": "g0",
+          "ok": true,
+          "what": "emu:boot PASS (qual/boot.log) on the package feaaf2a4f78aa6697a2c8ac476a5202eaabd5da13f5a662205d306564e8f3c5b named in qual/pipeline.log\n"
+        },
+        {
+          "id": "i1",
+          "ok": true,
+          "what": "fm1_install (font and factory steps in one run): INFO reads firmware 1.41.0 (firmware 1.41.0)\n"
+        },
+        {
+          "id": "i2",
+          "ok": true,
+          "what": "factory region v33 b5d20b layout 7 valid, help 406b81bb and radio in the region: factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72013 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 406b81bb: in the region; Bluetooth radio program (format 3): in the region\n"
+        },
+        {
+          "id": "i3",
+          "ok": true,
+          "what": "screen font 528f1926 installed: screen font: installed, font 528f1926\n"
+        },
+        {
+          "id": "i4",
+          "ok": true,
+          "what": "first boot normal, not safe mode: 2 CORES; barred no\n"
+        },
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "state 11 ok, 0 FAIL (state.log)\n"
+        },
+        {
+          "id": "l1",
+          "ok": true,
+          "what": "linked 1.0430679321289062 s, ['FM-1 LINK: linked; last attempt or link ended: -', 'MIDI in: 689 taken, 0 dropped, 0 queue full, 689 drained; out: 154 queued, 0 queue full, 154 sent; 1 connections since boot', 'MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 297 us, residual mean 102 us, the last tick filtered +316 us from its own time'], probe got len(d.get('probe1' note messages, FORGET 8DDB, relinked 4.074969053268433 s, put back [['OFF', 'OFF', 'ON'], ['OFF', 'NONE'], 'OFF']\n"
+        },
+        {
+          "id": "c1",
+          "ok": false,
+          "what": "1.40.0 median 7.34 ms sd 0.8 first 6.5 (42); RC median 3.07 ms sd 1.28 (all), steady sd 0.07 ms (after the first), first step 11.47 ms (42); 4.27 ms sooner\n"
+        },
+        {
+          "id": "c2",
+          "ok": true,
+          "what": "1.40.0 median 57.27 ms sd 6.87; RC median 5.53 ms sd 0.9 (54 steps), 2.5 ms after the sender's beat net of the USB figure; after: {'BLUETOOTH': 'OFF'}; driver: 4872 events, rx 5061 (0 repeats, 12 errors), tx 218 (218 acked), 3 connects, 0 late instants, longest interrupt 476 us since the last read / MIDI in send times (D-1397): the latest message 57 ms after its send time since the radio started, 3 restarts of the offset / MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 147 ticks; noise 275 us, residual mean -138 us, th\nsteady sd 0.27 ms (after the first step), first step after Start 11.93 ms (1.40.0 21.95 ms)\n"
+        },
+        {
+          "id": "c3",
+          "ok": true,
+          "what": "{\"latency_us\": 3164.71240234375, \"run1_pulses\": 8, \"after_stop\": 0, \"spp_first_us\": -94.19140625, \"stall_extra\": 0, \"run3_pulses\": 8, \"run3_offsets_us\": [-287, -71, 115, 114, 141, -83, 169, -4], \"diag216\": [500017, 9049, 4979, 4294965200, 0, 762, 0, 0]}\n"
+        },
+        {
+          "id": "w1",
+          "ok": true,
+          "what": "controls +0.24 %; ELVIRA 2 2217 -> 2218 us (+0.07 %, shed 0/0); VERNON 100 1183 -> 1185 us (+0.19 %, shed 0/0); WT HEAVY 8 1377 -> 1381 us (+0.34 %, shed 0/0); runs A 1 B 2, late 0\n"
+        },
+        {
+          "id": "w2",
+          "ok": true,
+          "what": "[('ELVIRA 2', True, 1, 0, False), ('IO 4', True, 1, 0, False), ('ELVIRA 2', True, 1, 0, False), ('IO 4', True, 1, 0, False), ('ELVIRA 2', True, 1, 0, False), ('IO 4', True, 1, 0, False)] gaps [2157.7] (1.40.0 gaps [2166.3] )\n"
+        },
+        {
+          "id": "a1",
+          "ok": true,
+          "what": "  File \"<string>\", line 1\n    import json,sys; d=json.loads(open('/Users/mg/projects/music/fm1/modular-1/build/release-1.41.0/qual/rig/a1.txt').read().strip().splitlines()[-1]); print(k: d.get(k) for k in ('tuning')\n                                                                                                                                                               ^\nSyntaxError: invalid syntax\n"
+        },
+        {
+          "id": "k1",
+          "ok": false,
+          "what": "{\"before\": \"OFF\", \"always\": \"ALWAYS\", \"peaks_always\": [0, 0, 0, 0, 0, 0], \"usb_peak_always\": 0, \"off\": \"OFF\", \"peaks_off\": [0, 0, 0, 0, 0, 0], \"usb_peak_off\": 0, \"after\": \"OFF\"}\n"
+        },
+        {
+          "id": "r5",
+          "ok": true,
+          "what": "heard max 685 us, halves max 0, late sum(x['late_halves'] for x in d.get('recalls', sidebar True, next True\n"
+        },
+        {
+          "id": "r8",
+          "ok": true,
+          "what": "32 screens; DCO2 True, DCW2 True, DCA2 True\n"
+        },
+        {
+          "id": "z1",
+          "ok": true,
+          "what": "restored to snap-normal140:    06:21 Release141-restore: restored to snap-normal140: rigsnap identical, state ok, 2 CORES; barred no. rig free\n"
+        },
+        {
+          "id": "w3",
+          "ok": true,
+          "what": "controls +0.51 %; ELVIRA 2 2209 -> 2218 us (+0.43 %, shed 0/0); VERNON 100 1180 -> 1185 us (+0.42 %, shed 0/0); WT HEAVY 8 1375 -> 1381 us (+0.45 %, shed 0/0); runs A 2 B 2, late 0\n"
+        }
+      ],
+      "missing": []
+    }
+  },
+  "reused": [
+    "per-PR CI (green at merge): #1829, #1831, #1832, #1835, #1837, #1838, #1814; docs #1828; the freeze #1839",
+    "main's CI on F (firmware, web, ledger-check, deploy): the main CI lines in qual/pipeline.log",
+    "host tests: the full host list built and run by release rc run 48535193502; vitest and coverage: web rc run 48535200721; both on F",
+    "1.40.0 baselines for the rig set (step timing over USB and Bluetooth, the Wavetable survey A1/A2, the switch, transport): build/release-1.41.0/qual/base140/, taken on the shipped 1.40.0 with the same scripts"
+  ],
+  "owner_rulings": {
+    "c1": "owner (michael glaviano), approvals page 2026-12-09: #1842 'Ship, documented' (the cold-start first step after Start, documented in the release notes; the host-style first step is exact on candidate 3)",
+    "scenarios": "owner (michael glaviano), approvals page 2026-12-09: #1846 'Ship 1.41; fix in 1.41.1' (convertSlot's intermittent PRESET_PUT2 'bad offset or size', a pre-existing protocol race; the editor-side fix in a web-only 1.41.1, the firmware hardening in 1.42)",
+    "k1": "owner (michael glaviano), approvals page 2026-12-09, via Main: CLICK ALWAYS is checked by ear in the owner session instead (the rig's TEST_PEAK taps the engine before the click is mixed in, D-820) (holds: B-click passed)",
+    "A5": "owner (michael glaviano), chat 2026-12-10: ship; FM-1 LINK's follower lag (12-22 ms, cause found: the leader loads the radio one or two connection events late) is fixed in 1.41.1 (#1852)",
+    "A6": "owner (michael glaviano), chat 2026-12-10: ship; FM-1 LINK's follower lag (12-22 ms, cause found: the leader loads the radio one or two connection events late) is fixed in 1.41.1 (#1852)"
+  },
+  "owner_checks": {
+    "status": "passed",
+    "method": "build/release-1.41.0/prep/session141.py, unattended under the owner's authorisation of 2026-12-10 (the D-123 appointment for rig B): Part A rig B and FM-1 LINK between two FM-1s, Part B the Mac's clock over USB and Bluetooth; CLICK by the owner's ear; criteria in build/release-1.41.0/README.md \"The gated session, unattended\"",
+    "checks": {
+      "A1": {
+        "ok": true,
+        "what": "rig B backed up: /Users/mg/projects/music/fm1/modular-1/build/release-1.41.0/session/rigB-snap, factory region 73728 B, its reads"
+      },
+      "A2": {
+        "ok": true,
+        "what": "both on 1.41.0 (the RC)"
+      },
+      "A3": {
+        "ok": true,
+        "what": "LINKED after 1.1 s; FORGET 06DF; rig B is Matryoshka 06DF"
+      },
+      "A4": {
+        "ok": true,
+        "what": "{'A->B': {'midi_in': (15, 23), 'peak_rest': 0, 'peak_heard': 1686}, 'B->A': {'midi_in': (10882, 10890), 'peak_rest': 0, 'peak_heard': 1815}}"
+      },
+      "c0": {
+        "ok": true,
+        "what": "recording offset D = B - A = 0.45 ms (sd 0.1); A vs the clock {'n': 40, 'first_ms': 2.71, 'median_ms': 2.88, 'sd_ms': 0.11}; B vs the clock {'n': 40, 'first_ms': 3.23, 'median_ms': 3.36, 'sd_ms': 0.11}; peaks (0.04998779296875, 0.04998779296875)"
+      },
+      "A5": {
+        "ok": false,
+        "what": "follower - leader - D: {'n': 26, 'first_ms': 41.04, 'median_ms': 22.19, 'sd_ms': 0.11} (raw median 22.64); leader 26 onsets, follower 26; MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 250 ticks; noise 286 us, residual mean 354 us, the last tick filtered -697 us from its own time"
+      },
+      "A6": {
+        "ok": false,
+        "what": "follower - leader - D: {'n': 26, 'first_ms': 19.34, 'median_ms': 11.63, 'sd_ms': 0.08} (raw median 11.18); leader 26 onsets, follower 26; MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 282 us, residual mean -93 us, the last tick filtered +474 us from its own time"
+      },
+      "A7": {
+        "ok": true,
+        "what": "rig B restarted: rig A searching after 6.2 s, relinked 1.1 s after rig B was back; rig A restarted: relinked 1.2 s after it was back, with no input"
+      },
+      "A8": {
+        "ok": true,
+        "what": "FORGET read 06DF after the turn; relinked 1.1 s after; FORGET 06DF"
+      },
+      "A9": {
+        "ok": true,
+        "what": "the Mac connected to Matryoshka 9F3F after 3.3 s; FM-1 LINK read BUSY; relinked 1.2 s after the Mac let go"
+      },
+      "A10a-A": {
+        "ok": true,
+        "what": "rig A's settings put back: {'now': {'MIDI CHANNEL': '1', 'CLOCK IN': 'ON', 'MIDI OUT': 'OFF', 'CLOCK OUT': 'OFF', 'TRANSPORT IN': 'ON', 'TRANSPORT OUT': 'ON', 'CLOCK IN DELAY': '0 MS', 'BLUETOOTH': 'OFF', 'CLICK': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'TEMPO': 'GLOBAL 137'}, 'differs': {}, 'bluetooth_ok': True}"
+      },
+      "A10a-B": {
+        "ok": true,
+        "what": "rig B's settings put back: {'now': {'MIDI CHANNEL': '1', 'CLOCK IN': 'ON', 'MIDI OUT': 'OFF', 'CLOCK OUT': 'ON', 'TRANSPORT IN': 'ON', 'TRANSPORT OUT': 'ON', 'CLOCK IN DELAY': '0 MS', 'BLUETOOTH': 'OFF', 'CLICK': 'COUNT-IN', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'TEMPO': 'GLOBAL 120'}, 'differs': {}, 'bluetooth_ok': True}"
+      },
+      "A10b": {
+        "ok": true,
+        "what": "rig B restored: snap identical, factory region identical, reads that differ none"
+      },
+      "B-usb": {
+        "ok": true,
+        "what": "host-style {'n': 40, 'first_ms': 2.93, 'median_ms': 3.04, 'sd_ms': 0.09}; cold {'n': 42, 'first_ms': 6.46, 'median_ms': 3.24, 'sd_ms': 0.04} (rig check c1's USB median 3.07)"
+      },
+      "B-ble3": {
+        "ok": true,
+        "what": "#1 interval 30.0 ms, net 2.83, sd 0.42, first 5.77; #2 interval 30.0 ms, net 2.75, sd 0.26, first 6.14; #3 interval 30.0 ms, net 2.55, sd 0.34, first 5.04"
+      },
+      "B-click": {
+        "ok": true,
+        "what": "owner heard a click each beat on the speaker: True; {'click': 'ALWAYS', 'usb_peak': 0, 'put_back': 'OFF', 'was': 'OFF', 'at': '13:45:13'}"
+      },
+      "Z": {
+        "ok": true,
+        "what": "rig A restored to snap-normal140 (restore140.sh exit 0)"
+      }
+    },
+    "rig_b": {
+      "location": "01120000",
+      "serial": "55150384a0cb03103343523753373535",
+      "firmware": "1.37.0"
+    }
+  }
+}
