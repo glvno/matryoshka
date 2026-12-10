@@ -5,7 +5,9 @@
  * the events' path and from the main loop's check when the events stopped, and counts the central's control messages
  * with their instants (DIAG 215); BLE-MIDI timestamps out of the encoder decode to the times they were queued at, across
  * the high part's step inside a packet; each incoming message's send time on our clock takes the connection events'
- * bunching out (firmware/src/midi_ble_time.h, D-1397).
+ * bunching out (firmware/src/midi_ble_time.h, D-1397); and FM-1 LINK's clock (#595): one FM-1's CLOCK OUT through this
+ * stack's MIDI out to another FM-1's clock follower lands within 2 ms of the leader with the main loop's flush
+ * (ble_midi_flush), where the events alone left it one connection interval late, two when the leader is the central.
  *   tools/ble_test.sh */
 #include <stdio.h>
 #include <math.h>
@@ -45,6 +47,8 @@ static void ble_hw_conn_update(const struct ble_hw_conn_upd *u) { (void)u; }
 static void ble_hw_chmap_update(const uint8_t chm[5], uint16_t instant) { (void)chm, (void)instant; }
 static void ble_hw_set_lengths(uint8_t max_tx, uint8_t max_rx) { (void)max_tx, (void)max_rx; }
 static void ble_hw_tx_kick(void) {}
+static void hw_load(void);
+static void ble_hw_tx_load(void) { hw_load(); }
 static uint8_t ble_hw_addr(uint8_t addr[6]) { (void)addr; return 1; }
 static uint32_t ble_hw_time_us(void) { return now_us; }
 static void ble_hw_rand(uint8_t *out, uint8_t n) { memset(out, 0x5A, n); }
@@ -52,8 +56,18 @@ static void ble_hw_rand(uint8_t *out, uint8_t n) { memset(out, 0x5A, n); }
 /* ---- the app's side (midi_ble.c's callbacks) */
 static int state_calls;
 static void ble_app_state(void) { state_calls++; }
-static int ble_app_midi_peek(uint32_t *pkt, uint32_t *t_ms) { (void)pkt, (void)t_ms; return 0; }
-static void ble_app_midi_pop(void) {}
+/* MIDI out (midi_ble.c's ble_out_q): each message with the millisecond it was queued at */
+#define OQN 64u
+static uint32_t oq_pkt[OQN], oq_ms[OQN], oq_w, oq_r;
+static int ble_app_midi_peek(uint32_t *pkt, uint32_t *t_ms)
+{
+    if (oq_r == oq_w)
+        return 0;
+    *pkt = oq_pkt[oq_r % OQN];
+    *t_ms = oq_ms[oq_r % OQN];
+    return 1;
+}
+static void ble_app_midi_pop(void) { oq_r++; }
 #define RXN 256
 static uint32_t rx_pkt[RXN];
 static uint16_t rx_ts[RXN];
@@ -430,6 +444,149 @@ static void test_advert(void)
           bll.sr[1] == 6u + 2u + 15u && bll.sr[8] == 16u && bll.sr[9] == 0x09u && !memcmp(bll.sr + 10, "Matryoshka ", 11));
 }
 
+/* ---- FM-1 LINK's clock (#595): one FM-1's CLOCK OUT to another over the link, through this stack's MIDI out (att_midi_out,
+ * the link layer's ring) and the receiver's send times and clock follower (midi_ble_time.h, clock_follow.h). The radio
+ * as the WL82 driver serves it (ble_hw_wl82.c): a PDU goes into a TX buffer at a connection RX interrupt (after the
+ * central's packet for a peripheral, after the peripheral's answer for a central) or in the main loop (ble_hw_tx_load,
+ * through ble_midi_flush), and on air at the sender's next turn: a central's at the event's anchor, a peripheral's
+ * 0.3 ms after it; the event's end (0.6 ms) runs the host's event (att_midi_out). The leader's ticks are due when they
+ * are heard (clock_out.h); TIMER5's 2 kHz poll queues each with its millisecond (midi_ble.c ble_midi_out, fm1_ms); the
+ * leader's clock runs 40 ppm fast on the follower's. The follower takes each clock at ble_in_time's time when its RX
+ * interrupt (0.2 ms after the packet) decodes it, and plays it at the follower's filtered time: its lag behind the
+ * leader's sound is that time less the tick's heard time. */
+#include "../src/clock_follow.h"
+#define HWQ 2u                                  /* the driver's two TX buffers */
+static uint8_t hw_q[HWQ][2u + 40u];
+static uint32_t hw_n, hw_loads;
+static int hw_on;
+static void hw_load(void)
+{
+    while (hw_on && hw_n < HWQ && ble_ll_hw_tx(hw_q[hw_n]))
+        hw_n++, hw_loads++;
+}
+static int hw_send(uint8_t *out)               /* the next PDU on air, acknowledged at once (one a turn) */
+{
+    if (!hw_n)
+        return 0;
+    memcpy(out, hw_q[0], sizeof hw_q[0]);
+    memmove(hw_q[0], hw_q[1], sizeof hw_q[0] * (HWQ - 1u));
+    hw_n--;
+    ble_ll_hw_tx_acked();
+    return 1;
+}
+
+static struct bin lk_bin;
+static struct ble_midi_dec lk_dec;
+static double lk_heard0, lk_lag[4000];
+static uint32_t lk_got, lk_at;
+static void lk_sink(void *ctx, uint32_t pkt, uint16_t ts)
+{
+    uint32_t t;
+    if (pkt != 0xF80Fu)
+        return;
+    t = ble_in_time(&lk_bin, ts, *(const uint16_t *)ctx, lk_at);
+    cf_tick(t);
+    if (lk_got < 4000u)                         /* (the filtered time less the tick's heard time, both TIMER4) */
+        lk_lag[lk_got] = (double)(int32_t)((uint32_t)(cf.tq >> 8) - (uint32_t)llround((lk_heard0 + lk_got * 62500.0 / 3.0) * 24.0)) / 24000.0;
+    lk_got++;
+}
+static int cmp_d(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
+
+/* the follower's lag behind the leader (ms, the median from 8 s on; *sd its spread), the leader the link's central or its
+ * peripheral, the main loop's flush on (a pass every 0.2 .. `ml` ms) or off (the events alone) */
+static double link_clock(int central, double ml, double *sd)
+{
+    const double I = 11250.0, PH = 3170.0, P = 62500.0 / 3.0, END = 30e6;
+    double t, next_poll = 0, next_ml = 0, next_ev = PH, rx_at = -1, s = 0, s2 = 0, med, tk = 1e6;
+    uint8_t pdu[2u + 40u], air[2u + 40u];
+    uint32_t k, n = 0, first;
+    fresh();
+    batt.ccc_midi = 1;                          /* (the follower listens: notifications, or our writes as central) */
+    memset(&cf, 0, sizeof cf);
+    memset(&lk_bin, 0, sizeof lk_bin);
+    ble_midi_dec_reset(&lk_dec);
+    oq_w = oq_r = hw_n = hw_loads = lk_got = 0;
+    hw_on = 1;
+    lk_heard0 = tk;
+    for (t = 0; t < END; t += 5.0) {
+        if (t >= next_poll) {                   /* TIMER5: the ticks due now, stamped with the leader's millisecond */
+            next_poll += 500.0;
+            while (tk <= t) {
+                oq_pkt[oq_w % OQN] = 0xF80Fu;
+                oq_ms[oq_w % OQN] = (uint32_t)((t * 1.00004 + 7.3e6) / 1000.0);
+                oq_w++;
+                tk += P;
+            }
+        }
+        if (ml > 0 && t >= next_ml) {           /* the main loop: ble_poll's flush */
+            next_ml = t + 200.0 + sr((uint32_t)((ml - 0.2) * 1000.0) + 1u);
+            if (oq_r != oq_w)
+                ble_midi_flush();
+        }
+        if (t >= next_ev) {                     /* a connection event from its anchor */
+            double a = next_ev;
+            next_ev += I;
+            now_us = (uint32_t)a;
+            if (central) {                      /* we send first, the RX interrupt after the answer, then the end */
+                if (hw_send(air))
+                    memcpy(pdu, air, sizeof pdu), rx_at = a + 200.0;
+                hw_load();
+            } else {                            /* the RX interrupt for the central's packet, then our answer */
+                hw_load();
+                if (hw_send(air))
+                    memcpy(pdu, air, sizeof pdu), rx_at = a + 300.0 + 200.0;
+            }
+            now_us = (uint32_t)(a + 600.0);
+            ble_ll_hw_event_end(evt++, 1);
+        }
+        if (rx_at >= 0 && t >= rx_at) {         /* the follower's RX interrupt: a notification / write of BLE-MIDI */
+            uint16_t len = pdu[1], last;
+            const uint8_t *m = pdu + 2 + 4 + 3;
+            rx_at = -1;
+            if ((pdu[0] & 3u) == 2u && len > 7u && (pdu[6] == 0x1Bu || pdu[6] == 0x52u)) {
+                last = ble_midi_last_ts(m, (uint16_t)(len - 7u));
+                lk_at = (uint32_t)llround(t * 24.0 + 5e6);
+                ble_midi_dec(&lk_dec, m, (uint16_t)(len - 7u), lk_sink, &last);
+            }
+        }
+    }
+    hw_on = 0;
+    first = (uint32_t)(8e6 / P);
+    for (k = first; k < lk_got && k < 4000u; k++, n++) {
+        lk_lag[k] -= 5e6 / 24000.0;             /* (the follower's TIMER4 started 5e6 ticks on) */
+        s += lk_lag[k];
+        s2 += lk_lag[k] * lk_lag[k];
+    }
+    *sd = n > 1u ? sqrt((s2 - s * s / n) / (n - 1u)) : 0;
+    qsort(lk_lag + first, n, sizeof lk_lag[0], cmp_d);
+    med = n ? lk_lag[first + n / 2u] : 1e9;
+    return med;
+}
+
+static void test_link_clock(void)
+{
+    double sd, c0, p0, c, p, worst = 0, sdw = 0;
+    static const double ML[] = {0.5, 2.0, 5.0};
+    uint32_t i;
+    c0 = link_clock(1, 0, &sd);
+    p0 = link_clock(0, 0, &sd);
+    check("FM-1 LINK, MIDI out at the events alone (1.41.0): the follower 2 intervals behind a central leader, 1 behind a "
+          "peripheral one (the rig: +22.2, +11.6 ms)", fabs(c0 - 22.2) < 1.5 && fabs(p0 - 11.6) < 1.5);
+    printf("     (central leader %+.2f ms, peripheral leader %+.2f ms)\n", c0, p0);
+    for (i = 0; i < 3u; i++) {
+        c = link_clock(1, ML[i], &sd);
+        sdw = sd > sdw ? sd : sdw;
+        p = link_clock(0, ML[i], &sd);
+        sdw = sd > sdw ? sd : sdw;
+        worst = fabs(c) > worst ? fabs(c) : worst;
+        worst = fabs(p) > worst ? fabs(p) : worst;
+        printf("     (main loop up to %.1f ms: central leader %+.2f ms, peripheral leader %+.2f ms)\n", ML[i], c, p);
+    }
+    check("... flushed from the main loop (a pass up to 5 ms apart): within 2 ms of the leader both ways, steady (sd under "
+          "0.5 ms)", worst <= 2.0 && sdw < 0.5);
+    printf("     (the largest sd %.2f ms)\n", sdw);
+}
+
 int main(void)
 {
     test_advert();
@@ -437,6 +594,7 @@ int main(void)
     test_timestamps();
     test_send_times();
     test_links();
+    test_link_clock();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

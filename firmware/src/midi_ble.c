@@ -11,8 +11,10 @@
  *         ble_in_q until TIMER5's 2 kHz poll moves them into midi_in_q as source 3 with that time, where they play as
  *         USB's and the clock follower takes a clock at its time (clock_in.h; one producer, one consumer each).
  *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT, TRANSPORT OUT) also waits in
- *         ble_out_q while a central has the MIDI notifications on; the stack packs it into the next connection event with
- *         BLE-MIDI timestamps. Nothing is bridged between USB / TRS and Bluetooth. Of SysEx only an incoming MIDI Tuning
+ *         ble_out_q while a central has the MIDI notifications on (or, as FM-1 LINK's central, the other FM-1 does), each
+ *         with its millisecond; the main loop (ble_poll: ble_midi_flush) and each connection event's end pack it with
+ *         BLE-MIDI timestamps, and it goes at the next connection event (#595). Nothing is bridged between USB / TRS and
+ *         Bluetooth. Of SysEx only an incoming MIDI Tuning
  *         Standard scale/octave tuning is taken (tuning.h tun_ble_in, then ble_poll hands it to mts_frame, #1795); none goes
  *         out (D-1379).
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
@@ -404,6 +406,9 @@ static void ble_poll(void)
     if (ble_up && ble_on) {             /* #1767: a link whose events stopped still times out, and advertising resumes */
         fm1_ble_irqs_hold(1);
         ble_ll_supervise();
+        if (bmo_r != bmo_w)             /* MIDI out waits: on air at the next connection event (#595: else it waited for
+                                         * an event's end, so FM-1 LINK's clock came one or two intervals late) */
+            ble_midi_flush();
         fm1_ble_irqs_hold(0);
         blk_poll();
     }

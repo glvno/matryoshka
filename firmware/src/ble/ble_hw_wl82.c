@@ -589,8 +589,8 @@ BLE_API void ble_hw_set_lengths(uint8_t max_tx, uint8_t max_rx)
     (void)max_rx;
 }
 
-/* from the link layer, always inside one of our interrupts: the next connection RX interrupt loads it (HW §8.2: the
- * service never runs from the event interrupt, and the RX interrupt's ends with it) */
+/* from the link layer, inside one of our interrupts or with them held: the next connection RX interrupt loads it, or
+ * ble_hw_tx_load (HW §8.2: the service never runs from the event interrupt, and the RX interrupt's ends with it) */
 BLE_API void ble_hw_tx_kick(void) {}
 
 /* ------------------------------------------------------------------------------------ event servicing --- */
@@ -710,6 +710,13 @@ static void hw_tx_service(void)
             hw_tx_held(b);
     }
 }
+
+/* the main loop, both BLE interrupts held (midi_ble.c ble_poll, after ble_midi_flush): the vendor's task-context pass
+ * (HW §8.2 point 3), so MIDI queued between events goes at the next one. Without it MIDI went into the link layer's ring
+ * only at an event's end, into a buffer only at the next event's RX interrupt, and on air an event later as central (the
+ * central sends first), in that event as peripheral: at least two intervals or one after it was played (#595, FM-1
+ * LINK's clock 22 and 11 ms late) */
+BLE_API void ble_hw_tx_load(void) { hw_tx_service(); }
 
 /* ---- RX while advertising. On the FM-1 (510e616, 2026-10-08) every RX IRQ while a Mac scanned and connected found
  * RXBUFnCNTL bit0 = 0 on rx_next and on the other buffer (rx_irqs 14, rx_nothing 14): the engine's RX semantics are
