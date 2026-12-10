@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.41.1 — 2026-12-10
 
+- **Firmware 1.41.1: FM-1 LINK's follower plays with its leader, and long presets store every time** ([D-1765](docs/ledger/releases.md#D-1765)). Install it from the editor's Install firmware panel, on both FM-1s if you use FM-1 LINK. The factory sounds do not change: an FM-1 with 1.41.0's keeps them. Known issue: over FM-1 LINK, the first step after PLAY still lands about 11 to 18 ms late (it was 19 to 41 ms in 1.41.0); every step after it is on time, and a fix is planned for 1.42.
 - **Fixed: storing a long preset on the FM-1 no longer fails now and then with "bad offset or size"** (issue #1846, [D-1855](docs/ledger/link-and-midi.md#D-1855)). A preset of more than 176 values goes to the FM-1 in two parts. When the editor's Live signal, a knob change or a page change reached the FM-1 between them, the FM-1 dropped the first part and refused the preset. The editor now holds such messages until the preset, or any other transfer in parts, has arrived, and then sends them.
 - **Fixed: an FM-1 following another over FM-1 LINK now plays in time with the leader, not 11 to 22 ms behind it** (issue #595, [D-1396](docs/ledger/link-and-midi.md#D-1396), [D-1397](docs/ledger/link-and-midi.md#D-1397)). In 1.41.0 the follower stayed steady but late: 22 ms when the FM-1 with FM-1 LINK ON led, 11 ms when the other one did. An FM-1 held each Bluetooth MIDI message until the end of the next connection event and only then gave it to the radio, so a message went one connection interval (11.25 ms) after it was played, or two when the FM-1 sending it was the one that connected. Now the FM-1 gives it to the radio as soon as it is played, so it goes at the next connection event. Notes and clock an FM-1 sends to a Mac over Bluetooth go out sooner too.
 
