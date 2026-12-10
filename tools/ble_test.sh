@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p build
-${CC:-cc} -O1 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -o build/ble_test firmware/test/ble_test.c
+${CC:-cc} -O1 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -o build/ble_test firmware/test/ble_test.c -lm
 build/ble_test
 ${CC:-cc} -O1 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -o build/ble_link_test firmware/test/ble_link_test.c
 build/ble_link_test

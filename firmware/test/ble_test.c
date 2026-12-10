@@ -8,6 +8,7 @@
  * bunching out (firmware/src/midi_ble_time.h, D-1397).
  *   tools/ble_test.sh */
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -343,6 +344,79 @@ static void test_send_times(void)
     check("a new link: from its first message (less how much older than the packet's newest)", t0 == 40000u * BIN_MS);
 }
 
+/* ---- one link after another (#1842): does every connection settle on the same least delay? The central (the rig's probe,
+ * tools/ble_midi_probe.swift) plays 3 notes 0.4 s apart, then Start and clock at 120 bpm from 1.5 s, each message in its own
+ * packet stamped with its millisecond when played. Each connection has its own clock offset and drift (+-150 ppm) and its
+ * own phase of the connection events (ci ms apart) against the clock; the central needs a message 0.6 ms before an event
+ * to send it in that event. The first 300 ms of the connection come in one burst at its end (the central's queue while
+ * the link set up); after that 1 in 8 goes an event later (a resend) and 1 in 64 two events later; packets in one event
+ * come 0.4 ms apart. Each message's time from ble_in_time, against when it was played: from 2 s on, within 2.5 ms of the
+ * least delay of the messages around it (the 2.5: the stamps' millisecond, and the offset's rise of 1/4096 between the
+ * messages that bring it down again), whatever the connection's start did; and that least delay the same on every link
+ * (within 1.5 ms: the clock's period sweeps the events' phase in steps of under a millisecond), so the steps land alike
+ * on every connection */
+static int32_t link_run(struct bin *b, double ci, double lead, double ph, int32_t ppm, uint32_t coff, double *floor_ms)
+{
+    enum { NM = 3 + 1400 };
+    static double play[NM], arr[NM];
+    static uint32_t stamp[NM];
+    double ev_last = -1, worst = 0, lo = 1e9;
+    int k, j, in_ev = 0;
+    for (k = 0; k < NM; k++) {
+        double p = 100000.0 + (k < 3 ? k * 400.0 : 1500.0 + (k - 3) * (60000.0 / 120.0 / 24.0)), e;   /* ms, our clock */
+        play[k] = p;
+        stamp[k] = (uint32_t)floor(p + p * ppm / 1e6) + coff;
+        e = p < 100300.0 ? 100300.0 + lead : p + lead;                    /* (the connection's first 300 ms: one burst) */
+        e = ph + ceil((e - ph) / ci) * ci;
+        if (p >= 100300.0)
+            e += sr(8) ? (sr(64) ? 0 : 2 * ci) : ci;
+        if (e < ev_last)
+            e = ev_last;
+        in_ev = e == ev_last ? in_ev + 1 : 0;
+        ev_last = e;
+        arr[k] = e + 0.4 * in_ev;
+    }
+    bin_reset(b);
+    for (k = 0; k < NM; k++) {
+        uint16_t ts = (uint16_t)(stamp[k] & 0x1FFFu);
+        uint32_t t = ble_in_time(b, ts, ts, (uint32_t)(int64_t)llround(arr[k] * BIN_MS));
+        double d = (double)(int32_t)(t - (uint32_t)(int64_t)llround(play[k] * BIN_MS)) / BIN_MS, least = 1e9;
+        if (play[k] < 102000.0)
+            continue;
+        for (j = k - 48 > 0 ? k - 48 : 0; j < NM && j <= k + 48; j++)    /* (the least delay within a second either side,
+                                                                             * less the stamp's millisecond grain) */
+            if (arr[j] - play[j] < least)
+                least = arr[j] - play[j];
+        lo = least < lo ? least : lo;
+        if (fabs(d - least) > worst)
+            worst = fabs(d - least);
+    }
+    *floor_ms = lo;
+    return (int32_t)(worst * 1000.0);
+}
+
+static void test_links(void)
+{
+    static const double CI[] = {30.0, 7.5, 11.25};
+    struct bin b;
+    double fl, lo = 1e9, hi = -1e9;
+    int32_t worst = 0, w;
+    uint32_t i, r0;
+    memset(&b, 0, sizeof b);
+    r0 = b.restarts;
+    for (i = 0; i < 12u; i++) {
+        double ci = CI[i % 3u];
+        w = link_run(&b, ci, 0.6, sr(1000) * ci / 1000.0, (int32_t)sr(301) - 150, sr(8000), &fl);
+        worst = w > worst ? w : worst;
+        lo = fl < lo ? fl : lo;
+        hi = fl > hi ? fl : hi;
+    }
+    check("12 links (30, 7.5, 11.25 ms events), each starting with a burst: from 2 s on every time within 2.5 ms of its link's "
+          "least delay, the same on every link (within 1.5 ms), the offset taken once a link",
+          worst <= 2500 && hi - lo <= 1.5 && b.restarts == r0 + 12u);
+    printf("     (worst %.2f ms off its least delay; the links' least delays %.2f .. %.2f ms)\n", worst / 1000.0, lo, hi);
+}
+
 /* the advertising (#1814, D-1384): flags, the BLE-MIDI service and the shortened name "Matryosh" fill the advert's 31
  * octets, since a Mac answers scan requests with empty scan responses; the scan response keeps the whole name */
 static void test_advert(void)
@@ -362,6 +436,7 @@ int main(void)
     test_link();
     test_timestamps();
     test_send_times();
+    test_links();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
