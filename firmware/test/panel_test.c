@@ -2326,9 +2326,18 @@ int main(void)
             loop();
             check("  K3 right: TUNING OUT ON sends it at once over USB (33 bytes, the 2-byte real-time form)", cfg.tun_out == 1u && on_screen("ON")
                   && host_wire_sends == 1u && host_wire_n == 33u && host_wire[0] == 0xF0 && host_wire[4] == 0x09);
-            for (k = 0; k < 12u; k++)
+            for (k = 0; k < 9u; k++)
                 enc(3, 1);
-            check("  K2 on to the right: stops at JI B, sent each step", cfg.tun_key == 12u && on_screen("JI B") && host_wire_sends == 10u);
+            check("  K2 on to the right: JI B, sent each step", cfg.tun_key == 12u && on_screen("JI B") && host_wire_sends == 10u);
+            enc(3, 1);
+            loop();
+            check("  K2 right: ADAPT (#1834) after JI B, its table sent, the engine adapting", cfg.tun_key == TUN_ADAPT && on_screen("ADAPT")
+                  && host_wire_sends == 11u && ad.mode == 1u);
+            for (k = 0; k < 14u; k++)
+                enc(3, 1);
+            loop();
+            check("  K2 on to the right: stops at ADAPT B (anchored on B), sent each step", cfg.tun_key == TUN_LAST && on_screen("ADAPT B")
+                  && host_wire_sends == 23u && ad.mode == 13u && setting_bar(MR_TUNING, 70u) < 70u);
             for (k = 0; k < 12u; k++) {
                 f[7u + 2u * k] = 0x40;
                 f[8u + 2u * k] = (uint8_t)(k * 9u);
@@ -2341,8 +2350,8 @@ int main(void)
             check("  K2 right: MTS stays", cfg.tun_key == TUN_MTS);
             enc(3, -1);
             loop();
-            check("  K2 left: JI B", cfg.tun_key == 12u && on_screen("JI B"));
-            for (k = 0; k < 12u; k++)
+            check("  K2 left: ADAPT B", cfg.tun_key == TUN_LAST && on_screen("ADAPT B"));
+            for (k = 0; k < 26u; k++)
                 enc(3, -1);
             enc(4, -1);
             eng_tuning_get(q);

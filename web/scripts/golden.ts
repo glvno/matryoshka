@@ -37,7 +37,7 @@ import { EQUAL, jiTable, tuneQ16 } from '../src/tuning';
 import { writeFxPanelFixtures, writeLabelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
-import { builtinScale, parseScala, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
+import { builtinScale, parseScala, SCALE_ADAPT, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
 import { packSample, setStoredSample, type SampleSpec } from '../src/adpcm';
 
 const SR = DEVICE_SR;
@@ -60,7 +60,7 @@ mkdirSync(OUT, { recursive: true });
  * (a module of its instrument, `note` its index), ppar (`note` module index x 256 + parameter index, `ch` the Q16 value),
  * pend; tune: the global tuning (#1795, engine.ts setTuning, engine.c eng_tuning), just intonation on root `note` (0..11,
  * 12 equal temperament), `ch` 0 new notes only, else the sounding ones too */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend' | 'tune', number, number?];
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend' | 'tune' | 'adapt', number, number?];
 /** the table a tune event sets */
 const tuneTable = (root: number): number[] => (root < 12 ? jiTable(root) : [...EQUAL]);
 const EVENTS: Ev[] = [
@@ -3383,6 +3383,62 @@ tests['tuning-quant'].scales = [{ period: 1200, notes: SEVEN_TET }];
 events['tuning-quant'] = [[0, 'tune', 4, 1], [128 * 200, 'tune', 9, 1]];
 ends['tuning-quant'] = 128 * 400;
 
+// adaptive just intonation (#1834): I - vi - ii - V - I in C, each chord 60 blocks, the notes two chords share held (they
+// glide to the new chord's tuning); from block t0
+const adaptProg = (t0: number): Ev[] => {
+  const chords = [[60, 64, 67], [57, 60, 64], [57, 62, 65], [55, 59, 62], [55, 60, 64]];
+  const ev: Ev[] = [];
+  let held: number[] = [];
+  chords.forEach((c, i) => {
+    const at = t0 + 128 * 60 * i;
+    for (const n of held) if (!c.includes(n)) ev.push([at, 'off', n]);
+    for (const n of c) if (!held.includes(n)) ev.push([at, 'on', n]);
+    held = c;
+  });
+  for (const n of held) ev.push([t0 + 128 * 300, 'off', n]);
+  return ev;
+};
+const byFrame = (ev: Ev[]): Ev[] => ev.map((e, i) => [e, i] as const).sort((a, b) => a[0][0] - b[0][0] || a[1] - b[1]).map(([e]) => e);
+// TUNING ADAPT (zero-sum) over the progression, a passing D over vi, then ADAPT C (anchored on C) over it again; a poly
+// patch of four parts
+kit('adapt-poly', (add, wire) => {
+  const part = add('fm1', 0, 0);
+  const o = add('osc', 0, 0, { wave: 2, level: 0.5 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const out = add('output', 0, 0);
+  wire(part, 'pitch', o, 'pitch'); wire(part, 'gate', env, 'gate');
+  wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+}, 4);
+events['adapt-poly'] = byFrame([[0, 'adapt', 1], ...adaptProg(0), [128 * 75, 'on', 62], [128 * 95, 'off', 62], [128 * 310, 'adapt', 2], ...adaptProg(128 * 320)]);
+ends['adapt-poly'] = 128 * 660;
+// the Quantizer's adapt scales (#1834) on an LFO sweep while a poly voice plays the progression: adapt (zero-sum), adapt
+// root on C and on A, adapt root on C gliding round the fifths from a slow LFO, and chromatic (equal tempered); under
+// just intonation on E from the middle, which only the chromatic one follows
+const adaptQuant: number[][] = [];
+kit('adapt-quant', (add, wire) => {
+  const kb = add('fm1', 0, 0);
+  const part = add('part', 0, 0), o = add('osc', 0, 0, { wave: 2, level: 0.3 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 }), slow = add('lfo', 0, 0, { wave: 1, rate: 0.3, depth: 0.2 });
+  const ml = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 }), mr = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 });
+  const out = add('output', 0, 0, { level: 1 });
+  void kb;
+  wire(part, 'pitch', o, 'pitch'); wire(part, 'gate', env, 'gate'); wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
+  wire(vca, 'out', ml, 'in4');
+  [[SCALE_ADAPT, 0, 0], [SCALE_ADAPT + 1, 0, 0], [SCALE_ADAPT + 1, 9, 0], [SCALE_ADAPT + 1, 0, 1], [0, 0, 0]].forEach(([scale, root, move], i) => {
+    const q = add('quant', 0, 0, { scale, root, move, order: 1 });
+    wire(lfo, 'out', q, 'in');
+    if (move) wire(slow, 'out', q, 'root');
+    wire(q, 'out', i < 3 ? ml : mr, `in${i < 3 ? i + 1 : i - 2}`);
+  });
+  wire(ml, 'out', out, 'l');
+  wire(mr, 'out', out, 'r');
+  adaptQuant.push([part, o, env, vca]);
+});
+polyAsm(tests['adapt-quant'], adaptQuant[0], { parts: 4 });
+events['adapt-quant'] = byFrame([...adaptProg(0), [128 * 150, 'tune', 4, 1], ...adaptProg(128 * 320)]);
+ends['adapt-quant'] = 128 * 660;
+
 // the Quantizer's ROOT input (format 78, #1830): a saw LFO moves the root (two turns of the order per cycle) of Quantizers
 // on a triangle sweep over two octaves: GLIDE in fifths order on just major, on a 12-note just scale (custom 1) and on major
 // (equal tempered: under just intonation on E from the middle, so its moving notes take the tuning's offsets), GLIDE in
@@ -6015,6 +6071,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
     else if (kind === 'tune') e.setTuning(tuneTable(note), !!ch);   // (#1795: the global tuning)
+    else if (kind === 'adapt') e.setAdapt(note);   // (#1834: adaptive just intonation, 1 zero-sum, 2 + k anchored on k)
     else if (kind === 'side') e.sideMidi((note >> 8) + 1, note & 255, ch ?? 0);   // (D-1273)
     else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
@@ -6042,7 +6099,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649); and whether the FM-1 builds the Wavetable's tables or plays the sine (D-190, D-1475)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes} ${b.lines.wtTablesBytes ? 1 : 0} ${b.lines.wtSine ? 1 : 0}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' || k === 'adapt' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

@@ -941,7 +941,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_LEARN || row == MR_MAPS || row == MR_MAP_CLEAR || row == MR_PAD_ROW || row == MR_PAD_CLEAR ? map_bar(row, width)
          : row == MR_PADS_ON ? pad_on * width
          : row == MR_MPE ? cfg.mpe * width / 2u        /* (OFF, AUTO, ON) */
-         : row == MR_TUNING ? cfg.tun_key * width / TUN_MTS   /* (EQUAL, JI C .. JI B, MTS) */
+         : row == MR_TUNING ? TUN_PLACE((uint32_t)cfg.tun_key) * width / TUN_LAST   /* (EQUAL, JI C .. B, ADAPT, ADAPT C .. B, MTS) */
          : row == MR_CLICK ? eng_click_get() * width / 2u     /* (OFF, COUNT-IN, ALWAYS) */
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out : cfg.accel) ? width : 0u;
 }

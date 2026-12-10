@@ -149,13 +149,19 @@ static void menu_value(uint32_t row, char *out)
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
     case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
-    case MR_TUNING:                              /* (#1795) EQUAL, JI C .. JI B, MTS (a tuning received) */
-        if (cfg.tun_key && cfg.tun_key < TUN_MTS) {
-            p = put(p, "JI ");
-            p = put(p, def_nth(def_choices(QUANT_CH[1]), cfg.tun_key - 1u));   /* (the Quantizer's keys, C .. B) */
-        } else
-            p = put(p, cfg.tun_key ? "MTS" : "EQUAL");
+    case MR_TUNING: {                            /* (#1795, #1834) EQUAL, JI C .. JI B, ADAPT, ADAPT C .. ADAPT B, MTS */
+        uint32_t k = cfg.tun_key, key = k < TUN_MTS ? k : k - TUN_ADAPT;   /* (the key + 1; 0 none) */
+        if (!k || k == TUN_MTS) {
+            p = put(p, k ? "MTS" : "EQUAL");
+            break;
+        }
+        p = put(p, k < TUN_MTS ? "JI" : "ADAPT");
+        if (key) {
+            *p++ = ' ';
+            p = put(p, def_nth(def_choices(QUANT_CH[1]), key - 1u));   /* (the Quantizer's keys, C .. B) */
+        }
         break;
+    }
     case MR_TUN_OUT: p = put(p, ONOFF[cfg.tun_out]); break;
     case MR_CLICK: p = put(p, eng_click_get() == ENG_CLICK_OFF ? "OFF" : eng_click_get() == ENG_CLICK_ALWAYS ? "ALWAYS" : "COUNT-IN"); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
@@ -446,12 +452,14 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
             gt_changed(fm1_ms);
         }
         break;
-    case MR_TUNING:                                     /* TUNING (#1795, tuning.h): EQUAL, JI C .. JI B; MTS (a tuning received)
-                                                         * sits past JI B, so a turn left leaves it; the sounding notes move, and
-                                                         * TUNING OUT sends it; kept 5 s later without SAVE */
+    case MR_TUNING:                                     /* TUNING (#1795, tuning.h): EQUAL, JI C .. JI B, ADAPT, ADAPT C .. ADAPT B
+                                                         * (#1834); MTS (a tuning received) sits past ADAPT B, so a turn left
+                                                         * leaves it; the sounding notes move, and TUNING OUT sends it; kept 5 s
+                                                         * later without SAVE */
         if (cfg.tun_key != TUN_MTS || d < 0) {
-            int32_t v = (int32_t)cfg.tun_key + d;
-            v = v < 0 ? 0 : v > (int32_t)TUN_MTS - 1 ? (int32_t)TUN_MTS - 1 : v;
+            int32_t v = (int32_t)TUN_PLACE((uint32_t)cfg.tun_key) + d;
+            v = v < 0 ? 0 : v > (int32_t)TUN_LAST - 1 ? (int32_t)TUN_LAST - 1 : v;
+            v = v < (int32_t)TUN_MTS ? v : v + 1;           /* (the place back to its value) */
             if ((uint32_t)v != cfg.tun_key) {
                 tun_key((uint32_t)v);
                 gt_changed(fm1_ms);

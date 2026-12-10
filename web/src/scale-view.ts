@@ -13,7 +13,7 @@ import { choiceName, paramHint } from './labels';
 import type { ModuleInst } from './patch';
 import { closeButton, closeFloat, floatOpen, openFloat } from './popover';
 import {
-  BUILTIN_SCALES, builtinScale, fixScales, parsePitch, parseScala, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_PERIOD_MAX, SCALE_POOL, type Scale,
+  BUILTIN_SCALES, builtinScale, fixScales, parsePitch, parseScala, SCALE_ADAPT, SCALE_ADAPT_NAMES, SCALE_BUILTIN, SCALE_CUSTOM_MAX, SCALE_PERIOD_MAX, SCALE_POOL, SCALE_TOP, type Scale,
   scaleNotesUsed, scaleRoom,
 } from './scales';
 
@@ -110,9 +110,21 @@ const builtinName = (k: number): string => {
   return n.charAt(0).toUpperCase() + n.slice(1);
 };
 
+/** an adapt scale's name, as its choice reads in the scale row ("adaptive just (zero-sum)"), in sentence case (#1834) */
+const adaptName = (k: number): string => {
+  const n = choiceName('quant', 'scale', SCALE_ADAPT_NAMES[k - SCALE_ADAPT]);
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
+/** the note under an adapt scale's line: it overrides the global tuning on this Quantizer's path (#1834, D-1394) */
+export const ADAPT_OVERRIDE = 'Overrides the global tuning for what passes through here';
+
 /** the card's line for scale choice k: the scale's name and its notes per period ("Maqam Rast", "7 notes per octave");
- *  `full` the whole name, for the hover */
-export function scaleSummary(k: number, scales: readonly Scale[] | undefined): { name: string; count: string; full: string } {
+ *  `full` the whole name, for the hover; `over` a note that the scale overrides the global tuning (an adapt scale) */
+export function scaleSummary(k: number, scales: readonly Scale[] | undefined): { name: string; count: string; full: string; over?: string } {
+  if (k >= SCALE_ADAPT) {
+    const name = adaptName(k);
+    return { name, count: 'every semitone, tuned to each chord', full: `${name}: every semitone, tuned pure to the chord that sounds. ${ADAPT_OVERRIDE}.`, over: ADAPT_OVERRIDE };
+  }
   if (k < SCALE_BUILTIN) {
     const name = builtinName(k);
     return { name, count: `${notesText(BUILTIN_SCALES[k].deg.length)} per octave`, full: name };
@@ -124,7 +136,7 @@ export function scaleSummary(k: number, scales: readonly Scale[] | undefined): {
 }
 
 /** the scale choice a scale row value means (rounded, inside the choices) */
-const choiceOf = (v: number | undefined): number => Math.max(0, Math.min(SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1, Math.round(v ?? 0)));
+const choiceOf = (v: number | undefined): number => Math.max(0, Math.min(SCALE_TOP, Math.round(v ?? 0)));
 
 // ------------------------------------------------------------------ the picture
 
@@ -261,7 +273,7 @@ export class ScaleCard {
    *  four set, or more notes than the pool has free for it */
   importScala(m: ModuleInst, text: string, file: string): void {
     const shown = choiceOf(m.params.scale);
-    const t = shown >= SCALE_BUILTIN ? shown - SCALE_BUILTIN : freeScale(this.host.scales());
+    const t = shown >= SCALE_BUILTIN && shown < SCALE_ADAPT ? shown - SCALE_BUILTIN : freeScale(this.host.scales());
     if (t < 0) return this.host.say('All four custom scales are set: pick one in the scale row, or clear one first');
     const r = parseScala(text, file, scaleRoom(this.host.scales(), t));
     if (!r.ok) return this.host.say(`${file}: ${r.error}`);
@@ -306,7 +318,7 @@ export class ScaleCard {
     const draw = (k: number): void => {
       drawn = k;
       const s = scaleSummary(k, this.host.scales());
-      sum.replaceChildren(tag('strong', '', s.name), ', ', tag('span', '', s.count));
+      sum.replaceChildren(tag('strong', '', s.name), ', ', tag('span', '', s.count), ...(s.over ? [tag('small', 'qs-over', s.over)] : []));
       sum.title = s.full;
     };
     draw(choiceOf(m.params.scale));
@@ -434,6 +446,16 @@ export class ScaleCard {
       tag('div', 'qs-head', tag('strong', '', title), tag('span', '', scope), closeButton('the scale'));
     const label = (text: string, sub = ''): HTMLElement => tag('div', 'qs-label', text, ...(sub ? [tag('span', '', sub)] : []));
 
+    if (k >= SCALE_ADAPT) {   // (#1834: nothing to edit; what it does, and that it overrides the global tuning)
+      const anchored = k > SCALE_ADAPT;
+      return [
+        head(adaptName(k), 'adaptive scale'),
+        tag('div', 'qs-foot',
+          tag('p', 'qs-note', `Every semitone, each tuned pure to the chord that sounds on the FM-1 or in this browser (major, minor, sevenths, diminished, suspended). ${anchored ? 'Anchored on the root: the root never moves, and the other notes take the just place the chord needs.' : 'Zero-sum: the chord\'s notes average to equal temperament, so nothing drifts.'} When the chord changes, held notes glide to it.`),
+          tag('p', 'qs-note', `${ADAPT_OVERRIDE}: the FM-1's TUNING and a tuning it receives apply everywhere else.`),
+          tag('div', 'qs-actions', importButton, file)),
+      ];
+    }
     if (k < SCALE_BUILTIN) {
       const s = builtinScale(k);
       const t = freeScale(this.host.scales());

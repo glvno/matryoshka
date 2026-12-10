@@ -1,15 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
 /* The global tuning (#1795): an offset per pitch class that every patch plays in (engine.h eng_tuning), never a patch's.
- * GLO > SYSTEM 3/3 TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key) or MTS (a tuning received); TUNING
- * OUT: the panel's TUNING goes out over USB. Kept without SAVE in the settings extension (settings_ext.h).
+ * GLO > SYSTEM 3/3 TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key), ADAPT and ADAPT C .. ADAPT B
+ * (adaptive just intonation, #1834: each chord tuned pure as it sounds, zero-sum or anchored on the key; engine.h
+ * eng_tuning_adapt) or MTS (a tuning received); TUNING OUT: the panel's TUNING goes out over USB, under ADAPT each chord
+ * the engine takes (tun_poll, at most one message per TUN_GAP_MS). Kept without SAVE in the settings extension
+ * (settings_ext.h).
  *   in   the MIDI Tuning Standard's scale/octave tuning, F0 7E|7F <any device> 08 08|09 <channels> <12 offsets> F7, from
  *        USB (host_frame.h, through fm1live.c live_frame) and Bluetooth (midi_ble.c: tun_ble_in collects it in the BLE
  *        interrupt, ble_poll hands it here), when its channel bits include MIDI CHANNEL (OMNI: any). Real time (7F) moves
- *        the sounding notes too, non-real time only the notes after it. It shows as MTS (all offsets 0: EQUAL) and is
+ *        the sounding notes too (gliding when no pitch class moves a semitone or more, #1834), non-real time only the
+ *        notes after it. It shows as MTS (all offsets 0: EQUAL) and is
  *        never sent on, so a chain of FM-1s never loops.
  *   out  TUNING turned on the panel (or TUNING OUT switched on) sends its table over USB as the 2-byte real-time form, to
  *        every device (7F) and all 16 channels, while TUNING OUT is on (OFF as made). A tuning received is not sent.
+ *        Under ADAPT the table sent is the chord's, as the engine glides to it.
  * Needs cfg, TUN_MTS, page, menu_tab, menu_page2, ui_dirty (ui.c), gt_changed (tempo_glo.h), ota_wire_send (usb.c),
  * fm1_ms, ENG_POOL. Included by modular.c before midi_ble.c; firmware/test/tuning_test.c checks it. web/src/tuning.ts is
  * the editor's side (the same table and message). */
@@ -43,22 +48,44 @@ static void tun_send(const int16_t *q)
     (void)ota_wire_send(m, sizeof m);
 }
 
-/* TUNING set on the panel to k (0 EQUAL, 1..12 JI C .. B): the sounding notes move, and it goes out with TUNING OUT on */
+/* TUNING OUT under ADAPT (#1834): at most one chord every TUN_GAP_MS (the engine keeps what went out: eng_adapt_out) */
+#define TUN_GAP_MS 100u
+/* TUNING set on the panel to k (0 EQUAL, 1..12 JI C .. B, TUN_ADAPT ADAPT, then ADAPT C .. B): the sounding notes move
+ * (under ADAPT they glide to the chord's table), and it goes out with TUNING OUT on */
 static void tun_key(uint32_t k)
 {
     int16_t q[12];
-    tun_ji(k, q);
     cfg.tun_key = (uint8_t)k;
-    eng_tuning(q, 1);
+    if (k >= TUN_ADAPT) {
+        eng_tuning_adapt(k - TUN_MTS);
+        eng_adapt_table(q);
+        (void)eng_adapt_out(fm1_ms, 0);             /* (this chord's table counts as sent) */
+    } else {
+        tun_ji(k, q);
+        eng_tuning(q, 1);
+    }
+    tun_send(q);
+}
+/* the main loop: under ADAPT with TUNING OUT on, the table of each chord the engine takes, the latest one at most once
+ * every TUN_GAP_MS (a fast passage does not flood USB) */
+static void tun_poll(void)
+{
+    int16_t q[12];
+    if (cfg.tun_key < TUN_ADAPT || !cfg.tun_out || !eng_adapt_out(fm1_ms, TUN_GAP_MS))
+        return;
+    eng_adapt_table(q);
     tun_send(q);
 }
 
+/* a real-time tuning received that moves no pitch class by a semitone or more (octaves Q16) glides, a syntonic comma per
+ * 100 ms (engine.h eng_tuning now 2): FM-1s following a leader's ADAPT glide with it; a larger change lands at once */
+#define TUN_GLIDE_MAX 5461
 /* a received frame (the bytes between F0 and F7): 1 if it is a scale/octave tuning (taken when its channel bits name MIDI
  * CHANNEL, any when that is OMNI; a wrong length or another channel is dropped), 0 if it is something else */
 static int mts_frame(const uint8_t *p, uint32_t n)
 {
-    int16_t q[12];
-    uint32_t i, two, ch, any = 0;
+    int16_t q[12], cur[12];
+    uint32_t i, two, ch, any = 0, far = 0;
     if (n < 4u || (p[0] | 1u) != 0x7Fu || p[2] != 8u || (p[3] != 8u && p[3] != 9u))
         return 0;
     two = p[3] == 9u;
@@ -73,7 +100,10 @@ static int mts_frame(const uint8_t *p, uint32_t n)
         q[i] = (int16_t)(two ? (2 * d + (d < 0 ? -1 : 1)) / 3 : (8192 * d + (d < 0 ? -75 : 75)) / 150);
         any |= (uint32_t)q[i];
     }
-    eng_tuning(q, p[0] == 0x7Fu);
+    eng_tuning_get(cur);                        /* (real time and under a semitone from the table now: it glides, #1834) */
+    for (i = 0; i < 12u; i++)
+        far |= q[i] - cur[i] >= TUN_GLIDE_MAX || cur[i] - q[i] >= TUN_GLIDE_MAX;
+    eng_tuning(q, p[0] != 0x7Fu ? 0 : far ? 1 : 2);
     cfg.tun_key = any ? (uint8_t)TUN_MTS : 0u;
     gt_changed(fm1_ms);                         /* (kept 5 s later, as LIMITER) */
     if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 == 2u)
@@ -122,13 +152,14 @@ static void tun_pack(uint8_t *d)
         d[3u + 3u * i / 2u] = (uint8_t)(b >> 4);
     }
 }
-/* n: how many of the TUNING bytes the record holds (0: none, from before #1795: EQUAL, TUNING OUT off) */
+/* n: how many of the TUNING bytes the record holds (0: none, from before #1795: EQUAL, TUNING OUT off). Firmware before
+ * #1834 reads ADAPT and ADAPT C .. B (above TUN_MTS) as EQUAL */
 static void tun_unpack(const uint8_t *d, uint32_t n)
 {
     int16_t q[12];
     uint32_t i, k = n ? d[0] & 127u : 0u;
     cfg.tun_out = n && d[0] >> 7;
-    cfg.tun_key = (uint8_t)(k > TUN_MTS || (k == TUN_MTS && n < TUN_BYTES) ? 0u : k);   /* (anything else: EQUAL) */
+    cfg.tun_key = (uint8_t)(k > TUN_LAST || (k == TUN_MTS && n < TUN_BYTES) ? 0u : k);   /* (anything else: EQUAL) */
     tun_ji(cfg.tun_key, q);
     if (cfg.tun_key == TUN_MTS)
         for (i = 0; i < 12u; i += 2u) {
@@ -137,4 +168,6 @@ static void tun_unpack(const uint8_t *d, uint32_t n)
             q[i + 1u] = (int16_t)(((int32_t)((b1 >> 4 | b2 << 4) << 20) >> 20) * 4);
         }
     eng_tuning(q, 0);
+    if (cfg.tun_key >= TUN_ADAPT)
+        eng_tuning_adapt(cfg.tun_key - TUN_MTS);
 }

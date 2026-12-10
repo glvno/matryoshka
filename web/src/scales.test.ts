@@ -40,11 +40,12 @@ function play(p: Patch, c: number, semis: number): number {
 }
 
 describe('the Quantizer\'s scales (#1710)', () => {
-  it('lists the eleven scales of format 75 first, then the rest of the common set, then custom 1..4; p1 / p2 move it over the first eleven', () => {
+  it('lists the eleven scales of format 75 first, then the rest of the common set, then custom 1..4, then the adapt scales (format 78); p1 / p2 move it over the first eleven', () => {
     const scale = DEFS.quant.params.find((q) => q.name === 'scale')!;
     expect(scale.choices).toEqual(['chromatic', 'major', 'minor', 'pent maj', 'pent min', 'dorian', 'mixolydian', 'blues', 'whole', 'fifths', 'octaves',
-      'phrygian', 'lydian', 'locrian', 'harm minor', 'mel minor', 'just major', 'custom 1', 'custom 2', 'custom 3', 'custom 4']);
-    expect([scale.min, scale.max, scale.top]).toEqual([0, SCALES_1_36 - 1, SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1]);
+      'phrygian', 'lydian', 'locrian', 'harm minor', 'mel minor', 'just major', 'custom 1', 'custom 2', 'custom 3', 'custom 4', 'adapt', 'adapt root']);
+    expect([scale.min, scale.max, scale.top]).toEqual([0, SCALES_1_36 - 1, SCALE_BUILTIN + SCALE_CUSTOM_MAX + 1]);
+    expect(scale.grew).toEqual({ since: 78, from: SCALE_BUILTIN + SCALE_CUSTOM_MAX - 1 });
   });
 
   it('the built-in scales: whole semitones of the modes and minors, just intonation major from its ratios', () => {

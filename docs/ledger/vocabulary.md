@@ -2,9 +2,17 @@
 
 Terms Matryoshka uses in a specific sense. One `### Term` heading each, in alphabetical order, defined in one or two sentences of plain words. A row that uses a term in bold links here. This file is written last: its terms come from the rows.
 
+### Adaptive tuning
+
+A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/3 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
+
 ### Amendment
 
 An in-place change to a row whose ruling still stands but whose facts moved. Written into the Decision cell as `**Amended <date> (<who>):**`.
+
+### Anchored
+
+An [adaptive tuning](#adaptive-tuning) held to one key: that key's note never moves, and each other note takes whichever just place the chord needs on that key (D, in C, at 9/8 under G major and 10/9 under D minor). TUNING ADAPT C .. ADAPT B, and the Quantizer's `adapt root` scale, anchored on its root.
 
 ### Arm
 
@@ -803,3 +811,7 @@ An archived full browser version of an instrument, named after it with "XL" ("Al
 ### Your patches
 
 The user's own patches kept in browser storage (`matryoshka.patches`), listed in the Open picker and the Library.
+
+### Zero-sum
+
+An [adaptive tuning](#adaptive-tuning) that keeps each chord centred on equal temperament: the chord's notes are tuned pure to each other, then all moved together so that their offsets from equal temperament add up to zero. The music never drifts away from equal temperament. TUNING ADAPT, and the Quantizer's `adapt` scale.

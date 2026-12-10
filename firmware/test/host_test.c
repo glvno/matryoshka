@@ -192,7 +192,7 @@ int main(int argc, char **argv)
                 int b;
                 fscanf(ev, "%u %d", &note, &b);
             }
-            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant"))
+            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant") || !strcmp(kind, "adapt"))
                 fscanf(ev, "%u", &note);
             else if (!strcmp(kind, "pmem"))
                 fscanf(ev, "%u", &note);
@@ -289,6 +289,11 @@ int main(int argc, char **argv)
             eng_tuning(t, now);
 #else
             (void)t, (void)now;
+#endif
+        } else if (!strcmp(kind, "adapt")) {     /* (#1834) adaptive just intonation: 1 zero-sum, 2 + k anchored on key k */
+            fscanf(ev, "%u", &note);
+#ifdef ENG_TUNING_ADAPT /* engine_exact.sh also builds this harness with older engine headers */
+            eng_tuning_adapt(note);
 #endif
         } else if (!strcmp(kind, "ext") || !strcmp(kind, "int")) {
             eng_clock_external(!strcmp(kind, "ext"));

@@ -24,7 +24,7 @@ import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
-import { tuneQ16 } from './tuning';
+import { adapt, adaptTable, adFind, adSlew, adStep, AD_HOLD, tuneQ16 } from './tuning';
 
 export const BLOCK = 128;
 /** the side messages one render takes (engine.c SIDE_EV): more before a render are dropped */
@@ -312,10 +312,74 @@ export class Engine {
   setTuning(q16: readonly number[], now: boolean): void {
     this.tunNew = Array.from({ length: 12 }, (_, pc) => Math.max(-32768, Math.min(32767, Math.round(q16[pc] ?? 0))));
     this.tunDue = now ? 2 : 1;
+    this.tunAd = 0;
   }
   /** the table set last (taken or still waiting), octaves Q16 per pitch class */
   get tuning(): number[] {
     return this.tunNew ? [...this.tunNew] : [...tuneQ16];
+  }
+  /** adaptive just intonation (#1834, tuning.ts; engine.c eng_tuning_adapt): 0 off (the table set last plays), 1 zero-sum,
+   *  2 + k anchored on key k. The table glides from where it is to each chord's (adBlock); setTuning turns it off */
+  private tunAd = 0;
+  setAdapt(mode: number): void {
+    this.tunAd = mode >= 1 && mode <= 13 ? Math.floor(mode) : 0;
+  }
+  get adaptMode(): number {
+    return this.tunAd;
+  }
+  // the chord analysis (tuning.ts adFind; engine.c ad_block, the same rule): the chord taken (-1 none yet), the one leading
+  // (-1 none) and the blocks it has led, the pitch-class mask of the last block
+  private adCur = -1;
+  private adCand = -1;
+  private adCnt = 0;
+  private adMask = 0;
+  /** a count of the chords taken (TUNING OUT sends each: worklet.ts) */
+  adSeq = 0;
+  /** the global adapt mode's target for the chord now (what TUNING OUT sends) */
+  adaptTarget(): number[] {
+    return [...adaptTable(this.adCur, this.tunAd - 2)];
+  }
+  private adT = new Int16Array(12);
+  private adD = new Array<number>(12).fill(0);
+  /** a block's start: the pitch classes every held part (not the shared keyboard's when Main's keys play a Drum map) and
+   *  every Steps track without a Drum map sound, the chord in them
+   *  (taken once it has led AD_HOLD blocks), and with adapt on, the table's glide toward its target, the sounding parts
+   *  moving with it */
+  private adBlock(): void {
+    if (!this.tunAd && !adapt.want) return;   // (nothing adapts: no analysis; engine.c AD_WANT)
+    adapt.want = false;
+    let m = 0;
+    const parts = (f: (x: VoiceState) => void): void => {
+      for (const x of this.kb.parts) f(x);
+      for (const g of this.groups) for (const x of g.parts) f(x);
+    };
+    const kbDrums = this.maps.some((x) => x.src === -1);   // (Main's keys into a Drum map play drums: the shared keyboard's part does not count)
+    parts((x) => {
+      if (x.on && x.note >= 0 && !(kbDrums && x === this.kb.parts[0])) m |= 1 << x.note % 12;
+    });
+    for (const t of this.tracks) {
+      const s = t.inst[0].state as StepsState;
+      if (!s.drum) for (const x of s.snd) if (x.cnt > 0) m |= 1 << (((x.key % 12) + 12) % 12);
+    }
+    if (m !== this.adMask) {
+      this.adMask = m;
+      let c = m ? adFind(m, this.adCur) : -1;
+      if (c === this.adCur) c = -1;
+      if (c !== this.adCand) (this.adCand = c), (this.adCnt = 0);
+    }
+    if (this.adCand >= 0 && ++this.adCnt >= AD_HOLD) {
+      this.adCur = this.adCand;
+      this.adCand = -1;
+      this.adCnt = 0;
+      this.adSeq++;
+    }
+    adapt.chord = this.adCur;
+    adapt.step = adStep(this.sampleRate);
+    const d = this.adD;
+    if (this.tunAd && adSlew(tuneQ16, adaptTable(this.adCur, this.tunAd - 2, this.adT), adapt.step, d))
+      parts((x) => {
+        if (x.note >= 0) x.pitch += d[x.note % 12] / 65536;
+      });
   }
   private tunTake(): void {
     const t = this.tunNew;
@@ -2311,6 +2375,7 @@ export class Engine {
       const n = Math.min(BLOCK, total - off);
       DYN_SIDE.ev = off ? NO_SIDE : this.sideEv;
       if (this.gl.r.length || this.gl.h.length || this.gl.dir) this.glTick();   // (a preset load's glides and dip, #1545)
+      this.adBlock();   // (the chord, and adapt's glide, #1834)
       const { bar, beat } = METERS[meterOf(this.meter)]; // (the global time signature's, #1011)
       if (this.once === 1 && this.cin >= bar) this.onceStart();
       // the transport this block (engine.c the same, #870): MIDI Start (transportTop) running stops it for a block, its MIDI

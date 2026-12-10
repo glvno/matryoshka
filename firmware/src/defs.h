@@ -1758,7 +1758,7 @@ static const int32_t QUANT_MAX[] = {655360, 720896, 65536, 65536};
 static const int32_t QUANT_DEF[] = {65536, 0, 0, 65536};
 static const int32_t QUANT_INC[] = {65536, 65536, 65536, 65536};
 static const int32_t QUANT_STEP[] = {65536, 65536, 65536, 65536};
-static const int32_t QUANT_TOP[] = {1310720, 720896, 65536, 65536};
+static const int32_t QUANT_TOP[] = {1441792, 720896, 65536, 65536};
 static const uint8_t QUANT_SINCE[] = {0, 0, 78, 78};
 static const char QUANT_PN[] = "SCALE\0" "ROOT\0" "MOVE\0" "ORDER";
 static const uint8_t QUANT_LOG[] = {0, 0, 0, 0};
@@ -2169,7 +2169,7 @@ static const char CHOICE_NAMES[] = "SINE\0" "TRIANGLE\0" "SAW\0" "SQUARE\0" "SHA
     "ANALOG\0" "ORGAN\0" "FORMANT\0" "DIGITAL\0" "EML COLOR\0" "CUSTOM 1\0" "CUSTOM 2\0" "CUSTOM 3\0" "CUSTOM 4\0" "\0"
     "FWD\0" "BACK\0" "PENDULUM\0" "RANDOM\0" "\0"
     "HOLD\0" "TRACK\0" "\0"
-    "CHROMATIC\0" "MAJOR\0" "MINOR\0" "PENT MAJ\0" "PENT MIN\0" "DORIAN\0" "MIXOLYDIAN\0" "BLUES\0" "WHOLE\0" "FIFTHS\0" "OCTAVES\0" "PHRYGIAN\0" "LYDIAN\0" "LOCRIAN\0" "HARM MINOR\0" "MEL MINOR\0" "JUST MAJOR\0" "CUSTOM 1\0" "CUSTOM 2\0" "CUSTOM 3\0" "CUSTOM 4\0" "\0"
+    "CHROMATIC\0" "MAJOR\0" "MINOR\0" "PENT MAJ\0" "PENT MIN\0" "DORIAN\0" "MIXOLYDIAN\0" "BLUES\0" "WHOLE\0" "FIFTHS\0" "OCTAVES\0" "PHRYGIAN\0" "LYDIAN\0" "LOCRIAN\0" "HARM MINOR\0" "MEL MINOR\0" "JUST MAJOR\0" "CUSTOM 1\0" "CUSTOM 2\0" "CUSTOM 3\0" "CUSTOM 4\0" "ADAPT\0" "ADAPT ROOT\0" "\0"
     "C\0" "C#\0" "D\0" "D#\0" "E\0" "F\0" "F#\0" "G\0" "G#\0" "A\0" "A#\0" "B\0" "\0"
     "STEP\0" "GLIDE\0" "\0"
     "CHROMATIC\0" "FIFTHS\0" "\0"
@@ -2203,7 +2203,7 @@ static const char CHOICE_NAMES[] = "SINE\0" "TRIANGLE\0" "SAW\0" "SQUARE\0" "SHA
     "NOTE\0" "CC\0" "\0"
     "PHRASE\0" "WORD\0" "\0"
     "NONE\0" "1\0" "2\0" "3\0" "4\0" "5\0" "6\0" "7\0" "8\0";
-static const uint16_t CHOICE_AT[53] = {0, 49, 78, 115, 127, 179, 200, 210, 232, 240, 251, 282, 295, 320, 329, 345, 358, 434, 460, 472, 650, 680, 692, 710, 722, 734, 761, 774, 789, 803, 847, 881, 944, 988, 1015, 1064, 1122, 1184, 1205, 1226, 1244, 1267, 1281, 1295, 1309, 1344, 1396, 1445, 1464, 1477, 1485, 1494, 1507};
+static const uint16_t CHOICE_AT[53] = {0, 49, 78, 115, 127, 179, 200, 210, 232, 240, 251, 282, 295, 320, 329, 345, 358, 434, 460, 472, 667, 697, 709, 727, 739, 751, 778, 791, 806, 820, 864, 898, 961, 1005, 1032, 1081, 1139, 1201, 1222, 1243, 1261, 1284, 1298, 1312, 1326, 1361, 1413, 1462, 1481, 1494, 1502, 1511, 1524};
 /* the names of stored choice list k (def_t pchoice >= CH_STORED) */
 #define def_choices(k) (CHOICE_NAMES + CHOICE_AT[(k) - CH_STORED])
 /* the number of names of choice parameter j of def d, 0: not a choice */
@@ -2291,7 +2291,7 @@ static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 76, 33, 51, 7, 8, 31, 7, 321, 8, 109, 1217, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 46, 39, 47, 59, 274, 219, 52, 162, 103, 44, 27, 465, 275, 450, 682, 10, 13, 1, 24, 53, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 178, 176, 28, 135, 114, 116, 25, 57, 62};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 76, 33, 51, 7, 8, 31, 7, 321, 8, 109, 1217, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 46, 39, 47, 59, 274, 219, 52, 162, 103, 44, 27, 465, 275, 450, 682, 10, 13, 1, 23, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 178, 176, 28, 135, 114, 116, 25, 57, 62};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate; each table
    the narrowest type its largest mask fits) */

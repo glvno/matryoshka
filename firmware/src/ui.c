@@ -84,10 +84,15 @@ static struct {
     uint8_t row_quiet;                  /* ROW PREVIEW at OFF (#1636): a black key that picks a drum row on the SEQ page, REC not
                                          * recording it, sounds nothing (seq_ui.c seq_key); 0 (ON) as made; kept in the settings
                                          * extension */
-    uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received;
+    uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received,
+                                         * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
 #define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
+#define TUN_ADAPT 14u                   /* cfg.tun_key: ADAPT (#1834, zero-sum), then 15 .. 26 ADAPT C .. B (anchored) */
+#define TUN_LAST 26u
+/* TUNING's place in the menu's order: EQUAL, JI C .. B, ADAPT, ADAPT C .. B, then MTS (a tuning received) last */
+#define TUN_PLACE(k) ((k) < TUN_MTS ? (k) : (k) == TUN_MTS ? TUN_LAST : (k) - 1u)
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */

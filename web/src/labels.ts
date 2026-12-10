@@ -75,7 +75,7 @@ const CHOICES: Record<string, Record<string, string>> = {
   'delay.note': { time: 'time knob', '1/2T': '1/2 triplet', '1/2.': '1/2 dotted', '1/1T': '1/1 triplet', '1/1.': '1/1 dotted' },
   'glide.curve': { exp: 'exponential', lin: 'linear' },
   'seq.dir': { fwd: 'forward', back: 'backward' },
-  'quant.scale': { 'pent maj': 'pentatonic major', 'pent min': 'pentatonic minor', whole: 'whole tone', minor: 'natural minor', 'harm minor': 'harmonic minor', 'mel minor': 'melodic minor', 'just major': 'just intonation major' },
+  'quant.scale': { 'pent maj': 'pentatonic major', 'pent min': 'pentatonic minor', whole: 'whole tone', minor: 'natural minor', 'harm minor': 'harmonic minor', 'mel minor': 'melodic minor', 'just major': 'just intonation major', adapt: 'adaptive just (zero-sum)', 'adapt root': 'adaptive just (anchored on the root)' },
   'pd.wave': PD_CHOICES,
   'pd.wave2': PD_CHOICES,
   'stutil.mode': { encode: 'M/S encode', decode: 'M/S decode' },

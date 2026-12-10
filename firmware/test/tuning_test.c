@@ -3,7 +3,7 @@
  * tuning in all four forms (1-byte and 2-byte, real time and not), any device ID, the channel bits against MIDI CHANNEL
  * (OMNI: any), wrong lengths and other messages; TUNING on the panel sent with TUNING OUT on, the 2-byte real-time form,
  * which reads back as the same table; a received tuning never sent on; Bluetooth's SysEx packets collected into a frame;
- * the settings extension's TUNING bytes.
+ * the settings extension's TUNING bytes; ADAPT (#1834): its settings values, and TUNING OUT's rate-limited chords.
  *   tools/tuning_test.sh */
 #include <stdint.h>
 #include <stdio.h>
@@ -61,7 +61,7 @@ int main(void)
         want[i] = (int16_t)((2 * d + (d < 0 ? -1 : 1)) / 3);
     }
     n = frame(f, 0x7F, 0x7F, 1, 3, 0x7F, 0x7F, v);
-    check("2-byte real time: a scale/octave frame, taken", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 1);
+    check("2-byte real time: a scale/octave frame, taken; every class under a semitone from the table now: it glides (#1834)", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 2);
     check("  TUNING shows MTS, kept 5 s later (the save's timer), not sent on", cfg.tun_key == TUN_MTS && gt_due && !sent_count);
     /* non-real time: new notes only */
     n = frame(f, 0x7E, 0x05, 1, 3, 0x7F, 0x7F, v);
@@ -73,9 +73,16 @@ int main(void)
         want[i] = (int16_t)((8192 * d + (d < 0 ? -75 : 75)) / 150);
     }
     n = frame(f, 0x7F, 0x10, 0, 3, 0x7F, 0x7F, v);
-    check("1-byte real time: a cent a step (65536 / 1200)", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 1 && want[0] == -1638);
+    check("1-byte real time: a cent a step (65536 / 1200), gliding", mts_frame(f, n) == 1 && table_is(want) && eng_tun_now == 2 && want[0] == -1638);
     n = frame(f, 0x7E, 0x10, 0, 3, 0x7F, 0x7F, v);
     check("1-byte non-real time", mts_frame(f, n) == 1 && eng_tun_now == 0);
+    for (i = 0; i < 12u; i++)                   /* C from -30 cents to +99: a semitone or more lands at once */
+        v[i] = 8192 + (i ? 0 : 8110);
+    n = frame(f, 0x7F, 0x7F, 1, 3, 0x7F, 0x7F, v);
+    check("2-byte real time moving one class by a semitone or more: at once, not gliding", mts_frame(f, n) == 1 && eng_tun_now == 1);
+    for (i = 0; i < 12u; i++)                   /* (the 1-byte non-real-time frame again, for the channel checks) */
+        v[i] = 64 + (int32_t)i * 5 - 30;
+    n = frame(f, 0x7E, 0x10, 0, 3, 0x7F, 0x7F, v);
     /* channels: MIDI CHANNEL 9 (gg bit 1), 16 (ff bit 1), 1 (hh bit 0); OMNI takes any bit, none takes nothing */
     memset(eng_tun, 0, sizeof eng_tun);
     eng_tun_calls = 0;
@@ -202,11 +209,58 @@ int main(void)
         tun_unpack(d, 1u);
         tun_ji(7, ji);
         check("settings: JI F# needs only its byte (TUNING OUT off)", cfg.tun_key == 7 && !cfg.tun_out && table_is(ji));
-        d[0] = 14;
+        d[0] = 27;
         tun_unpack(d, TUN_BYTES);
-        check("settings: a value past MTS reads EQUAL", cfg.tun_key == 0 && table_is(want));
+        check("settings: a value past ADAPT B reads EQUAL", cfg.tun_key == 0 && table_is(want) && !eng_tun_adapt);
+        d[0] = TUN_ADAPT | 128u;
+        tun_unpack(d, 1u);
+        check("settings: ADAPT (#1834) needs only its byte: zero-sum adapt on, from equal temperament", cfg.tun_key == TUN_ADAPT && cfg.tun_out
+              && eng_tun_adapt == 1u && table_is(want));
+        d[0] = TUN_ADAPT + 10u;
+        tun_unpack(d, 1u);
+        check("settings: ADAPT A: adapt anchored on A (mode 2 + 9)", cfg.tun_key == TUN_ADAPT + 10u && eng_tun_adapt == 11u);
         tun_unpack(d, 0);
-        check("settings: none (from before #1795): EQUAL, TUNING OUT off", cfg.tun_key == 0 && !cfg.tun_out && table_is(want));
+        check("settings: none (from before #1795): EQUAL, TUNING OUT off", cfg.tun_key == 0 && !cfg.tun_out && table_is(want) && !eng_tun_adapt);
+    }
+
+    /* ADAPT on the panel (#1834): the engine's adapt mode; TUNING OUT sends the chord's table at once, then each chord the
+     * engine takes, the latest at most every TUN_GAP_MS */
+    {
+        uint32_t k, n0;
+        for (k = 0; k < 12u; k++)
+            eng_ad_table[k] = (int16_t)(k * 50);
+        cfg.tun_out = 1;
+        fm1_ms = 1000;
+        n0 = sent_count;
+        tun_key(TUN_ADAPT + 1u);
+        check("ADAPT C: adapt anchored on C, its table sent at once, no table handed over", eng_tun_adapt == 2u && sent_count == n0 + 1u
+              && sent[0] == 0xF0 && sent[4] == 9);
+        tun_poll();
+        check("  no chord taken since: nothing more", sent_count == n0 + 1u);
+        eng_ad_seq++;
+        fm1_ms += 40;
+        tun_poll();
+        check("  a chord 40 ms later waits", sent_count == n0 + 1u);
+        eng_ad_seq++;
+        eng_ad_table[0] = -400;
+        fm1_ms += 60;
+        tun_poll();
+        check("  100 ms after the last: the latest chord's table, once", sent_count == n0 + 2u && sent[8] == (8192 - 600) >> 7 && sent[9] == ((8192 - 600) & 127));
+        tun_poll();
+        check("  then nothing until the next chord", sent_count == n0 + 2u);
+        eng_ad_seq++;
+        fm1_ms += 100;
+        cfg.tun_out = 0;
+        tun_poll();
+        check("  TUNING OUT off: nothing", sent_count == n0 + 2u);
+        cfg.tun_out = 1;
+        tun_key(3);
+        check("JI D after ADAPT: a table handed over turns adapt off", !eng_tun_adapt && cfg.tun_key == 3);
+        eng_ad_seq++;
+        fm1_ms += 200;
+        n0 = sent_count;
+        tun_poll();
+        check("  and TUNING OUT sends no chords", sent_count == n0);
     }
     printf(fails ? "tuning: %d FAILED\n" : "tuning: all ok\n", fails);
     return fails != 0;

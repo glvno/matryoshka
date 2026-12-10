@@ -58,6 +58,13 @@ export const SCALE_PERIOD_MAX = 9600;
 const CENT_STEPS = 100;
 /** the custom choices of the scale row */
 export const SCALE_CUSTOM_NAMES = Array.from({ length: SCALE_CUSTOM_MAX }, (_, i) => `custom ${i + 1}`);
+/** the adapt scales (#1834, format 78), the scale row's last two choices, after custom 4 (a patch stores the index, so they
+ *  are appended there): chromatic, each note tuned by the engine-wide chord analysis (tuning.ts adaptTable), `adapt`
+ *  zero-sum, `adapt root` anchored on the Quantizer's root. They override the global tuning for what passes through */
+export const SCALE_ADAPT = SCALE_BUILTIN + SCALE_CUSTOM_MAX;
+export const SCALE_ADAPT_NAMES = ['adapt', 'adapt root'];
+/** the scale row's last choice */
+export const SCALE_TOP = SCALE_ADAPT + SCALE_ADAPT_NAMES.length - 1;
 /** the notes the patch's custom scales use: all of them, or all but scale `except` (0-based) */
 export const scaleNotesUsed = (scales: readonly Scale[] | undefined, except = -1): number =>
   (scales ?? []).reduce((n, t, k) => n + (k === except ? 0 : t.notes.length), 0);
@@ -69,13 +76,14 @@ const cents = (c: number): number => Math.round(c * CENT_STEPS) / CENT_STEPS;
 export const builtinScale = (k: number): Scale => ({ name: BUILTIN_SCALES[k].name, period: 1200, notes: BUILTIN_SCALES[k].deg.map((d) => cents((d * 100) / SCALE_UNIT)) });
 
 /** what scale choice `k` plays, in semitones: its degrees ascending in [0, period) and its period; a custom scale the patch
- *  has not set plays chromatic (both engines). `et`: it is one of the equal-tempered built-in ones (or that chromatic
- *  stand-in), which follow the global tuning (#1795); just major (the last built-in) and a custom scale keep their own */
+ *  has not set plays chromatic (both engines), as an adapt scale does. `et`: it is one of the equal-tempered built-in ones
+ *  (or that chromatic stand-in), which follow the global tuning (#1795); just major (the last built-in), a custom scale and
+ *  an adapt scale keep their own */
 export function scaleSemis(k: number, tabs: readonly Scale[] | undefined): { deg: number[]; period: number; et: boolean } {
-  const t = k >= SCALE_BUILTIN ? tabs?.[k - SCALE_BUILTIN] : undefined;
+  const t = k >= SCALE_BUILTIN && k < SCALE_ADAPT ? tabs?.[k - SCALE_BUILTIN] : undefined;
   if (t?.notes.length) return { deg: t.notes.map((c) => c / 100), period: t.period / 100, et: false };
   const i = k < SCALE_BUILTIN ? k : 0;
-  return { deg: BUILTIN_SCALES[i].deg.map((d) => d / SCALE_UNIT), period: 12, et: i !== SCALE_BUILTIN - 1 };
+  return { deg: BUILTIN_SCALES[i].deg.map((d) => d / SCALE_UNIT), period: 12, et: i !== SCALE_BUILTIN - 1 && k < SCALE_ADAPT };
 }
 
 /**
@@ -103,11 +111,11 @@ const Q16 = 65536;
  *  [0, per) and its period, a built-in scale's SCALE_UNIT steps times 16, a custom scale's hundredths of a cent as sc_load
  *  rounds them; `et` as scaleSemis */
 export function scaleQ16(k: number, tabs: readonly Scale[] | undefined): { deg: number[]; per: number; et: boolean } {
-  const t = k >= SCALE_BUILTIN ? tabs?.[k - SCALE_BUILTIN] : undefined;
+  const t = k >= SCALE_BUILTIN && k < SCALE_ADAPT ? tabs?.[k - SCALE_BUILTIN] : undefined;
   const q = (c: number): number => Math.floor((Math.round(c * CENT_STEPS) * 4096 + 312) / 625);
   if (t?.notes.length) return { deg: t.notes.map(q), per: q(t.period), et: false };
   const i = k < SCALE_BUILTIN ? k : 0;
-  return { deg: BUILTIN_SCALES[i].deg.map((d) => d * 16), per: 12 * Q16, et: i !== SCALE_BUILTIN - 1 };
+  return { deg: BUILTIN_SCALES[i].deg.map((d) => d * 16), per: 12 * Q16, et: i !== SCALE_BUILTIN - 1 && k < SCALE_ADAPT };
 }
 /** degree j of a scale on the lattice it repeats as: below 0 and from its count on, a period down or up per count */
 export const degAt = (deg: readonly number[], per: number, j: number): number => {

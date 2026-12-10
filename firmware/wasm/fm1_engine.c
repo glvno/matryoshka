@@ -160,12 +160,14 @@ WASM_EXPORT("fm1e_vel_level") void fm1e_vel_level(uint32_t pct)   /* the editor'
 WASM_EXPORT("fm1e_limiter") void fm1e_limiter(uint32_t v) { eng_limiter(v); }   /* the ear guard: 0 OFF, k = 1..4 -3k dB (D-1128) */
 WASM_EXPORT("fm1e_limiter_muted") uint32_t fm1e_limiter_muted(void) { return (uint32_t)eng_limiter_muted(); }   /* the ear guard muted the patch: until the next load or OFF */
 /* the global tuning (#1795): pc 0..11 stages pitch class pc's offset (octaves Q16), pc 12 hands the table over (q: 1 sounding
- * notes too, engine.h eng_tuning) */
+ * notes too, engine.h eng_tuning), pc 13 sets the adapt mode (#1834, engine.h eng_tuning_adapt) */
 WASM_EXPORT("fm1e_tuning") void fm1e_tuning(uint32_t pc, int32_t q)
 {
     static int16_t t[12];
     if (pc < 12u)
         t[pc] = (int16_t)q;
+    else if (pc == 13u)
+        eng_tuning_adapt((uint32_t)q);
     else
         eng_tuning(t, (int)q);
 }
