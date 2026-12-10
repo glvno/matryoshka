@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.41': [
+    'FM-1 LINK: two FM-1s on 1.41 play together over Bluetooth, notes and clock both ways. Turn on BLUETOOTH on both, then GLO > SYSTEM 4/4 > FM-1 LINK on one.',
+    'MIDI clock in now drives the FM-1\'s own clock, so steps stay even and on time over USB, Bluetooth and the TRS jack.',
+    'GLO > SYSTEM 3/4 > TUNING has ADAPT: every chord tuned pure as you play it. CLICK beside it is a metronome on every beat.',
+    'A new Steps track is one bar of the time signature long, and the Quantizer\'s key can move through its new root input.',
+  ],
   '1.40': [
     'Palette scenes: Save scene… in the patch\'s ⋯ menu changes the presets of some devices at the next bar line while the pattern plays on. On the FM-1, HOME and the scene\'s black key recall it.',
     'Hold HOME and the palette shows as a keyboard along the right edge of the FM-1\'s screen, each key named by its preset or scene.',
