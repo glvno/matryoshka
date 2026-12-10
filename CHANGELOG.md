@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fixed: at the end of play once, a synth or FM-1 following the FM-1's MIDI clock no longer plays one more step** (issue #632). Play once's clock ran one tick past the pass before its Stop, so a device on that clock, over USB, the TRS jack or FM-1 LINK, started the next pass's first step. The clock now stops with the pass's last tick.
+- **Fixed: the FM-1 no longer refuses a long preset when another message reaches it between the preset's two parts** (issue #1846, [D-1856](docs/ledger/link-and-midi.md#D-1856)). A preset of more than 176 values goes to the FM-1 in two parts. The FM-1 used to drop the first part when any other message came in between, such as the editor's Live signal or a knob change, and then refuse the preset with "bad offset or size". It now keeps the first part until the second arrives. It still starts again on a new preset, and drops the part after 2 s without the next one.
 
 ## 1.41.2 — 2026-12-10
 

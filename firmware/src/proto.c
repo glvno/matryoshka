@@ -156,9 +156,14 @@ enum { C_PRESET_PUT2 = 0x04, C_PRESET_GET2 = 0x05, R_PRESET_DATA2 = 0x6B };   /*
                                                              * bytes from 700 k of the v2 payload (presetstore.c: descriptor,
                                                              * values, sections) -> ACK k (every chunk; the last stores it: S_OK,
                                                              * S_FULL, S_RANGE a malformed payload or a chunk out of order,
-                                                             * S_FLASH). PRESET_GET2 structure u32, name[16], k u8 -> PRESET_DATA2
-                                                             * structure, name, k, K, total u16, the chunk's bytes (a v1 record
-                                                             * as a v2 payload without sections; none: K 0, total 0xFFFF) */
+                                                             * S_FLASH). The chunks gathered stay across other commands (#1846,
+                                                             * D-1856): a chunk 0 starts again, and a chunk out of order,
+                                                             * PRESET_GET, PRESET_PUT (they fill the same buffer) or M1_P2_MS
+                                                             * since the last chunk drop them. PRESET_GET2 structure u32,
+                                                             * name[16], k u8 -> PRESET_DATA2 structure, name, k, K, total u16,
+                                                             * the chunk's bytes (a v1 record as a v2 payload without sections;
+                                                             * none: K 0, total 0xFFFF) */
+#define M1_P2_MS 2000u                                       /* a PRESET_PUT2's next chunk within this (ms), or the gathered go */
 #define M1_P2_CHUNK 700u                                     /* a PRESET_PUT2 / PRESET_DATA2 chunk's bytes at most (M1_RX_B's room) */
 enum { C_EFFECTS = 0x06, R_EFFECT = 0x6C };               /* the effect definitions (1.34, feature bit 43, D-1687,
                                                              * fw-contract.md (d)): EFFECTS u8 op, then 0 LIST -> one EFFECT
@@ -1379,7 +1384,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     static uint8_t d[M1_RX_MAX] ENG_POOL;              /* (the largest frame: TRACK or PRESET_PUT; static, in the pool) */
     static int32_t vals[M1_P2_WORDS] ENG_POOL;         /* a preset's values: PRESET_GET's and PRESET_PUT's; PRESET_PUT2's
                                                          * chunks gather here */
-    static uint32_t p2_got;                             /* PRESET_PUT2: the bytes gathered (another command drops them) */
+    static uint32_t p2_got;                             /* PRESET_PUT2: the bytes gathered (PRESET_GET and PRESET_PUT drop
+                                                         * them, as they fill vals; other commands leave them, #1846) */
     uint32_t len;
     if (n < 4u || f[0] != 0x7D || f[1] != 0x4D || f[2] != 0x31)
         return 0;
@@ -1388,7 +1394,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         return 1;                                            /* more than any of our frames carries */
     if (f[3] != C_SLOT_GET)
         m1_slot_back();                                      /* (a mode 1 SLOT_GET cut off: the running patch back first) */
-    if (f[3] != C_PRESET_PUT2)
+    if (f[3] == C_PRESET_GET || f[3] == C_PRESET_PUT)
         p2_got = 0;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
@@ -1716,7 +1722,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     }
     case C_PRESET_PUT2: {                                    /* feature bit 40: one chunk of a v2 payload -> ACK k */
         int32_t *body = vals;
-        static uint32_t want_st, next;                      /* the preset the chunks so far are of, the next k */
+        static uint32_t want_st, next, last_ms;             /* the preset the chunks so far are of, the next k, fm1_ms then */
         static char want_name[M1_PNAME + 1u] ENG_POOL;
         char name[M1_PNAME + 1u];
         uint32_t st, k, kk, total, n, i, same = 1;
@@ -1735,7 +1741,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             want_st = st;
             for (i = 0; i <= M1_PNAME; i++)
                 want_name[i] = name[i];
-        }
+        } else if (p2_got && fm1_ms - last_ms >= M1_P2_MS)
+            p2_got = 0;                                      /* (the chunks before came too long ago: they go) */
         for (i = 0; i < M1_PNAME; i++)
             same &= name[i] == want_name[i];
         if (k != (p2_got ? next : 0u) || st != want_st || !same || !kk || k >= kk || total % 4u || total > 4u * M1_P2_WORDS
@@ -1748,6 +1755,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             ((uint8_t *)body)[p2_got + i] = d[24u + i];       /* (little-endian words, as the target is) */
         p2_got += n;
         next = k + 1u;
+        last_ms = fm1_ms;
         if (k + 1u < kk) {
             m1_ack(C_PRESET_PUT2, k, S_OK, 0);
             break;
