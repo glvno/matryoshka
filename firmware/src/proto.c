@@ -1722,7 +1722,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     }
     case C_PRESET_PUT2: {                                    /* feature bit 40: one chunk of a v2 payload -> ACK k */
         int32_t *body = vals;
-        static uint32_t want_st, next, last_ms;             /* the preset the chunks so far are of, the next k, fm1_ms then */
+        static uint32_t want_st, next;                      /* the preset the chunks so far are of, the next k */
+        static uint32_t last_ms ENG_POOL;                   /* fm1_ms at the last chunk taken (read only while p2_got) */
         static char want_name[M1_PNAME + 1u] ENG_POOL;
         char name[M1_PNAME + 1u];
         uint32_t st, k, kk, total, n, i, same = 1;
