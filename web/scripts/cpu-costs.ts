@@ -84,9 +84,13 @@ const VEL_LEVEL = {
  * (Expander S at seven voices with every stage on read 91.3 % against the rig's 81.6 %). `fx`: the master FX bus's own
  * factor, least squares of the rig's rise from each poly factory patch as shipped to every stage on (21 pairs) on the
  * estimate's rise. The patches outside the factory bank (basic poly, drift poly, mono lead, supersaw stack) keep the
- * factors of the 2026-11-09 survey. Algo Four's blockUs is 176, not the fit's 179: the least that still reads at least the
- * rig at every count (Algo Four v8 fx the closest) on the engine counted since, whose loop takes a few cycles more a module
- * (it read Algo Four v6 4.05 points over the rig and the margin, past cpu.test.ts's 4). */
+ * factors of the 2026-11-09 survey. Algo Four's blockUs is not the fit's 179 but the fit's own rule applied to the engine
+ * as counted today: the least that still reads at least the rig at every count. Algo Four has the least room of any
+ * engine: Algo Four v8 fx must read at least the rig and Algo Four v6 at most 4 points over it (cpu.test.ts), and the two
+ * leave about 0.06 points (2 us) between them. A recount that moves Algo Four by that much needs this number worked out
+ * again (npx vitest run src/cpu.test.ts names the check that fails). 176 after #1798 (each module's loop a few cycles dearer:
+ * Algo Four v6 read 4.05 points over); 177 after #1810 (+6 cycles a block) and #1831 (+7 a block, 5 fewer a module):
+ * Algo Four v8 fx read 0.01 points under the rig at 176. */
 const RIG = {
   engines: {
     '8 Lire': 0.57, '808 kit': 0.87, '909 kit': 0.69, 'Algo Four': 0.5, 'Briefcase 3': 0.66,
@@ -98,7 +102,7 @@ const RIG = {
     'supersaw stack': 0.88,
   } as Record<string, number>,
   voices: { 'Algo Four': 0.5, 'Cassia 1': 0.53, 'Expander S': 0.56, 'Hera 4': 0.51, 'Io 4': 0.39, 'Oracle V': 0.57 } as Record<string, number>,
-  blockUs: { 'Algo Four': 176, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
+  blockUs: { 'Algo Four': 177, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
   fx: 0.54,
   survey: 'docs/measurements/cpu-survey-2026-11-30-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -spot132.json and their -run.json (1.32.0\'s release firmware, main at 99253c9b, release run 46340749105: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the release qualification\'s 6-patch spot check)',
 };
