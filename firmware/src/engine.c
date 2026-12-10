@@ -8264,21 +8264,25 @@ uint32_t eng_steps_note(uint32_t module, uint32_t k, uint32_t note)
     }
     return 0;
 }
-void eng_steps_toggle(uint32_t module, uint32_t k, uint32_t note, uint32_t vel)
+/* step k's note `note` taken off module's track (eng_steps_toggle). Not inlined: its copy of the track off the frame of
+ * eng_steps_toggle, whose other way lays a note over the track with a copy of its own (eng_steps_overdub_at; #1814, D-373) */
+static __attribute__((noinline)) void steps_note_off(uint32_t module, uint32_t k, uint32_t note)
 {
-    uint32_t w[TRACK_NOTES_MAX + 1u], n, i, m, t;
-    if (!steps_inst(module) || k >= TRACK_STEPS || note > 127u)
-        return;
-    if (!eng_steps_note(module, k, note)) {
-        eng_steps_overdub(module, NW(k, 1u, note, vel < 1u ? 1u : vel > 127u ? 127u : vel, 0u));
-        return;
-    }
-    t = E.node[module].trk;
+    uint32_t w[TRACK_NOTES_MAX + 1u], n, i, m, t = E.node[module].trk;
     n = trk_copy(t, w);
     for (i = m = 0; i < n; i++)
         if (NW_AT(w[i]) != k || NW_NOTE(w[i]) != note)
             w[m++] = w[i];
     (void)trk_put(t, w, m);
+}
+void eng_steps_toggle(uint32_t module, uint32_t k, uint32_t note, uint32_t vel)
+{
+    if (!steps_inst(module) || k >= TRACK_STEPS || note > 127u)
+        return;
+    if (!eng_steps_note(module, k, note))
+        eng_steps_overdub(module, NW(k, 1u, note, vel < 1u ? 1u : vel > 127u ? 127u : vel, 0u));
+    else
+        steps_note_off(module, k, note);
 }
 int eng_steps_hit_note(uint32_t module, uint32_t note, int accent, int record)
 {

@@ -1184,8 +1184,9 @@ static uint32_t drw_dev UI_POOL, drw_key UI_POOL;   /* (drw_dev: the device + 1,
 
 /* the preset (values pr_at, n; its drawer st, ns effects) where the drawer cannot be rebuilt (fw-contract.md (b)): the
  * instrument's rows, then the effects the drawer holds that match the preset's in order (each one's rows and on/off), up
- * to the first whose rows the FM-1 cannot count (no definition and not in the drawer) */
-static void drw_partial(uint32_t d, const uint32_t *st, uint32_t ns, int n)
+ * to the first whose rows the FM-1 cannot count (no definition and not in the drawer). Not inlined: its dp_at_t and
+ * definition off drw_preset's frame, which drw_build and the factory decoder (factory.c fc_mc) run under (#1814, D-373) */
+static __attribute__((noinline)) void drw_partial(uint32_t d, const uint32_t *st, uint32_t ns, int n)
 {
     dp_at_t s;
     drw_def_t f;
@@ -1248,18 +1249,43 @@ static void drw_settings(dp_at_t *s, const int32_t *w, uint32_t nw, uint32_t fre
     }
 }
 
+/* drw_preset's rebuilt drawer (buf: len of cap bytes; fresh: the effects drw_build added) takes the preset's SETTINGS (sw
+ * words at pr_vals' end) and its n values, and becomes the running patch, named nm under key: 0; -1 the row walker does
+ * not take it (the caller loads the preset as the drawer lets it). Not inlined: its dp_at_t off drw_preset's frame, which
+ * drw_build and the factory decoder (factory.c fc_mc) run under (#1814, D-373) */
+static __attribute__((noinline)) int drw_take(uint32_t d, const char *nm, int n, uint8_t *buf, uint32_t len, uint32_t cap,
+                                              uint32_t sw, uint32_t fresh, uint32_t key)
+{
+    dp_at_t s;
+    uint32_t k;
+    if (dp_pb_open(&s, buf, &len, cap, pg_dev[d].bin, pg_dev[d].structure) || !(k = (uint32_t)ds_check(&s, n)))
+        return -1;
+    n = (int)k;                                         /* (ds_check's count: a 1.33 record's with its dc rows) */
+    drw_settings(&s, pr_vals + PS_MAXV - sw, sw, fresh);
+    (void)dp_rows(&s, n, 1);
+    pb_name(&s, nm);
+    for (k = 0; k < PS_NAME && nm[k]; k++)
+        drw_name[k] = nm[k];
+    drw_name[k] = 0;
+    drw_dev = d + 1u;
+    drw_key = key;
+    dp_name_set(d, nm);                                 /* (named now: the next PRESET turn steps on from it) */
+    pg_pstructure[d] = key;
+    drw_switch(len);
+    return 0;
+}
+
 /* list entry k of device d is a v2 drawer preset (dp_entry read it: values pr_at, n; its DRAWER section) whose drawer is
  * not the device's: the drawer is rebuilt in drw_buf's buffer (the effects that stay keep theirs, D-1236), the effects it
  * adds take the preset's SETTINGS (drw_settings), the preset's values go into it (the row walker, as the palette's next
- * sound takes them), and drw_switch makes it the running patch on the bar with the palette's fades (Q1b). A drawer that
- * cannot be rebuilt: drw_partial, the bar says why. 0; -1 a malformed section */
-static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int n)   /* (not inlined: its dp_at_t off dp_load's frame, #1745) */
+ * sound takes them), and drw_switch makes it the running patch on the bar with the palette's fades (Q1b; drw_take). A
+ * drawer that cannot be rebuilt: drw_partial, the bar says why. 0; -1 a malformed section */
+static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int n)   /* (not inlined: off dp_load's frame, #1745) */
 {
     uint32_t *st = drw_st;                              /* (sl_buf's: the DRAWER section out of ps_vbuf before the build) */
     const int32_t *sec;
     const uint8_t *src;
     uint32_t w, k, ns, cap = 0, len = 0, miss = 0, slen, key = pr_key, older, sw = 0, fresh = 0;
-    dp_at_t s;
     uint8_t *buf;
     int rc;
     char m[32];
@@ -1279,23 +1305,8 @@ static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int 
     src = pages_src(&slen);
     buf = src ? drw_buf(&cap) : 0;
     rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss, &fresh) : DRW_SHAPE;
-    if (rc == DRW_OK && (dp_pb_open(&s, buf, &len, cap, pg_dev[d].bin, pg_dev[d].structure) || !(k = (uint32_t)ds_check(&s, n))))
-        rc = DRW_SHAPE;
-    if (rc == DRW_OK) {
-        n = (int)k;                                     /* (ds_check's count: a 1.33 record's with its dc rows) */
-        drw_settings(&s, pr_vals + PS_MAXV - sw, sw, fresh);
-        (void)dp_rows(&s, n, 1);
-        pb_name(&s, nm);
-        for (k = 0; k < PS_NAME && nm[k]; k++)
-            drw_name[k] = nm[k];
-        drw_name[k] = 0;
-        drw_dev = d + 1u;
-        drw_key = key;
-        dp_name_set(d, nm);                             /* (named now: the next PRESET turn steps on from it) */
-        pg_pstructure[d] = key;
-        drw_switch(len);
+    if (rc == DRW_OK && !drw_take(d, nm, n, buf, len, cap, sw, fresh, key))
         return 0;
-    }
     if (older)
         (void)dp_dc_swap(st, ns, DO_DC_NOW, DO_DC_WAS);
     drw_partial(d, st, ns, n);
