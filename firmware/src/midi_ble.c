@@ -92,7 +92,7 @@ static struct {
     uint32_t aged;                      /* fm1_ms of the table's last age pass */
 } blk ENG_POOL;
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
-#define BLE_PAGE_LAST 220u
+#define BLE_PAGE_LAST 221u
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */
@@ -483,7 +483,9 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
  * the address's two lowest octets, its hits; then the name's last four characters), 219 the active scan (the driver's
  * SCAN_REQs, the SCAN_RSPs after them and in all, reports with a bad status and of them headed SCAN_RSP, the backoff's
  * upperLimit now and its largest; the table's SCAN_RSPs from a device in it and from none; each entry's SCAN_REQs and
- * SCAN_RSPs) and 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets) */
+ * SCAN_RSPs), 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets) and 221 FM-1 LINK's last
+ * attempt (#1814: the failure's code, the LL reason, ATT error or SMP reason; then where the ATT client is or stopped,
+ * ble_gattc_diag) */
 static void cin_follow_state(uint32_t *v);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
@@ -588,6 +590,11 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
     if (page == 220u) {
         memcpy(v, blk.found.rsp_raw, sizeof blk.found.rsp_raw);
         return ble_put_words(out, v, 3);
+    }
+    if (page == 221u) {
+        v[0] = ble_central_code();
+        ble_gattc_diag(v + 1);
+        return ble_put_words(out, v, 6);
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;

@@ -276,6 +276,17 @@ BLE_API void ble_gattc_retry(void)
 
 BLE_API uint16_t ble_gattc_midi(void) { return bgc.st == G_READY ? bgc.val : 0u; }
 
+/* Matryoshka (#1814): DIAG 221, where the client is or stopped: its state, the request outstanding (opcode, length, its
+ * first four parameter octets: the handle or range), the service's range, the value, the characteristic's end, the CCCD */
+BLE_API void ble_gattc_diag(uint32_t v[5])
+{
+    v[0] = (uint32_t)bgc.st | (uint32_t)bgc.req[0] << 8 | (uint32_t)bgc.req_n << 16 | (uint32_t)bgc.wait_sec << 24;
+    v[1] = (uint32_t)bgc.req[1] | (uint32_t)bgc.req[2] << 8 | (uint32_t)bgc.req[3] << 16 | (uint32_t)bgc.req[4] << 24;
+    v[2] = (uint32_t)bgc.svc_s | (uint32_t)bgc.svc_e << 16;
+    v[3] = (uint32_t)bgc.val | (uint32_t)bgc.end << 16;
+    v[4] = (uint32_t)bgc.cccd | (uint32_t)bgc.next << 16;
+}
+
 /* an ATT PDU from the peripheral's server: 1 taken (a response to us, a notification or an indication), 0 not ours
  * (a request from its client to our server: ble_att.c) */
 BLE_API int ble_gattc_rx(const uint8_t *p, uint16_t n)

@@ -902,6 +902,13 @@ def main():
                         raw = bytes(r[1:13])
                         print(f"  the last SCAN_RSP of a BLE-MIDI device: {raw[0]} octets of AdvData, "
                               f"{raw[1:1 + min(raw[0], 11)].hex(' ') or '(none yet)'}")
+                    g = link.ask(frame(0x2B, [BLE_PAGE + 11]), (0x4B, BLE_PAGE + 11))   # (221: #1814)
+                    if len(g) >= 25:
+                        w = [int.from_bytes(bytes(g[1 + 4 * i:5 + 4 * i]), "little") for i in range(6)]
+                        print(f"FM-1 LINK's last attempt: code 0x{w[0] & 0xFF:02X}; ATT client state {w[1] & 0xFF}, waiting "
+                              f"for security {w[1] >> 24}, its request opcode 0x{w[1] >> 8 & 0xFF:02X} ({w[1] >> 16 & 0xFF} "
+                              f"octets: {bytes(w[2].to_bytes(4, 'little')).hex(' ')}); service 0x{w[3] & 0xFFFF:04X}.."
+                              f"0x{w[3] >> 16:04X}, value 0x{w[4] & 0xFFFF:04X}, end 0x{w[4] >> 16:04X}, CCCD 0x{w[5] & 0xFFFF:04X}")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:
