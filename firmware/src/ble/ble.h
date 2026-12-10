@@ -4,9 +4,11 @@
  *   ble_init(addr, random)     once at start, before the driver's interrupts are on
  *   ble_enable(on)             advertise as BLE_DEVICE_NAME with the BLE-MIDI service / stop and disconnect
  *   ble_midi_ready()           a central is connected and has turned the MIDI notifications on
+ *   ble_midi_flush()           the main loop, both BLE interrupts held: the queued MIDI out at the next connection event
  *
  * The firmware gives the stack its MIDI through four functions (io/midi/midi_ble.c, or a test's fakes). All
- * are called from the BLE interrupts' context (ble_hw.h); they must only touch single-producer rings. */
+ * are called from the BLE interrupts' context (ble_hw.h), or with them held (ble_midi_flush); they must only touch
+ * single-producer rings. */
 #ifndef BLE_H
 #define BLE_H
 #include <stdint.h>
@@ -16,6 +18,7 @@ BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random);
 BLE_API void ble_enable(int on);
 BLE_API int ble_midi_ready(void);
 BLE_API int ble_connected(void);
+BLE_API void ble_midi_flush(void);
 
 /* ---- the firmware implements these ---- */
 /* the oldest MIDI event waiting to go out (a USB-MIDI event packet and the millisecond it happened): 1, or 0

@@ -15,6 +15,7 @@
 #include "ble.h"
 #include "ble_host.h"
 #include "ble_ll.h"
+#include "ble_hw.h"
 #include "ble_midi.h"
 #include "ble_util.h"
 #include "ble_diag.h"
@@ -477,4 +478,12 @@ BLE_API void ble_att_event(void)
         batt.ind_wait = 1;
     }
     att_midi_out();
+}
+
+/* the main loop, both BLE interrupts held (midi_ble.c ble_poll): the queued MIDI events into the link layer's ring and a
+ * free TX buffer now, so they go at the next connection event, not only after the next event's end (#595) */
+BLE_API void ble_midi_flush(void)
+{
+    att_midi_out();
+    ble_hw_tx_load();
 }

@@ -92,6 +92,9 @@ BLE_API void ble_hw_chmap_update(const uint8_t chm[5], uint16_t instant);
 BLE_API void ble_hw_set_lengths(uint8_t max_tx, uint8_t max_rx);
 /* new data queued: a free TX buffer can be filled now (ble_ll_hw_tx), or at the next event */
 BLE_API void ble_hw_tx_kick(void);
+/* task context with both BLE interrupts held (the firmware's main loop): fill the free TX buffers now, so what was queued
+ * goes at the next connection event (HW §8.2 point 3: the service also runs after a PDU is queued, in task context) */
+BLE_API void ble_hw_tx_load(void);
 
 #if BLE_CENTRAL
 /* scanning (HW §21.2): the same link in state 1, on 37 -> 38 -> 39 (software moves the channel in each event
