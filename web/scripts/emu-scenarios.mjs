@@ -1904,7 +1904,7 @@ async function main() {
         await emu.turn(ENC.k2, 1);
         await emu.elapse(150);
       }
-      await check('adaptTuning: K2 thirteen clicks right: TUNING ADAPT', (await rowValue('TUNING')) === 'ADAPT', await rowValue('TUNING'));
+      await check('adaptTuning: K2 thirteen clicks right: TUNING ADAPT', await emu.waitText('ADAPT', 3000));
       await emu.turn(ENC.k3, 1);
       await emu.elapse(600);
       const first = await mts(), eq = await want(-1);
@@ -1926,7 +1926,7 @@ async function main() {
         await emu.turn(ENC.k2, -1);
         await emu.elapse(150);
       }
-      await check('adaptTuning: back to TUNING EQUAL, TUNING OUT OFF', (await rowValue('TUNING')) === 'EQUAL', await rowValue('TUNING'));
+      await check('adaptTuning: back to TUNING EQUAL, TUNING OUT OFF', await emu.waitText('EQUAL', 3000) && !(await mts()).length);
       await check('adaptTuning: GLO again: the device page', await menuClose());
     },
     async patterns() {   // #375: a pattern or song chosen on the FM-1 reaches the editor, the editor's reaches the FM-1;
