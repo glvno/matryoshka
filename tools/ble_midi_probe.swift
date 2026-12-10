@@ -3,12 +3,16 @@
 // service and talk BLE-MIDI to it from the Mac with CoreBluetooth alone (no pairing UI, no Audio MIDI Setup), so a run
 // needs nobody at the Mac; or be the BLE-MIDI peripheral an FM-1 with FM-1 LINK ON connects to (#595: the test rig as
 // the central, with no second FM-1).
-//   swift tools/ble_midi_probe.swift scan [SECONDS]          every advertiser of the BLE-MIDI service (and any "Matryoshka")
+//   swift tools/ble_midi_probe.swift scan [SECONDS]          every advertiser of the BLE-MIDI service (and any "Matryosh..."),
+//                                                            under the name the Mac lists it by
 //   swift tools/ble_midi_probe.swift run [SECONDS] [BPM]     connect, subscribe, send notes and clock, log what comes back
 //   swift tools/ble_midi_probe.swift listen [SECONDS]        connect, subscribe, send nothing, log what comes (the FM-1's out)
 //   swift tools/ble_midi_probe.swift peripheral [SECONDS] [BPM] [NAME]
-//                                                            advertise the BLE-MIDI service as NAME (default "Matryoshka
-//                                                            MAC0", which FM-1 LINK takes for an FM-1), wait for a central
+//                                                            advertise the BLE-MIDI service as NAME (default "Matryosh",
+//                                                            an FM-1's advert name, which FM-1 LINK takes for an FM-1: the
+//                                                            Mac puts a name of 8 characters in its advert beside the
+//                                                            service, and answers scan requests with empty scan responses,
+//                                                            so a longer name never reaches an FM-1, #1814), wait for a central
 //                                                            to subscribe, then send notes and clock as `run` does, as
 //                                                            notifications, and log what it writes (the FM-1's MIDI out);
 //                                                            SECONDS of play after the subscription (it waits up to 120 s)
@@ -17,8 +21,8 @@
 // packet's 13-bit timestamp, so clock jitter can be measured both ways (the FM-1 logs its clock arrivals: `m1_link.py
 // midilog`; its link, spacing and FM-1 LINK's state: `m1_link.py ble`, DIAG 210, 215). A low timestamp part smaller than
 // the one before it in the same packet means the high part went up one (BLE-MIDI 1.0); before #1767 this tool missed that
-// and read such messages 128 ms early. macOS advertises from a resolvable private address it changes about every 15
-// minutes, so an FM-1 that remembered the Mac (FM-1 LINK's memory) finds it again only within that time.
+// and read such messages 128 ms early. As a peripheral the Mac advertises from its public address (bluetoothd's log,
+// #1814), which does not change, so an FM-1 that remembered the Mac (FM-1 LINK's memory) finds it again at any time.
 import CoreBluetooth
 import CoreMIDI
 import Foundation
@@ -172,13 +176,14 @@ final class Probe: MidiLog, CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = (a[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
         let uuids = (a[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         let midi = uuids.contains(midiService)
-        guard midi || name.lowercased().contains("matryoshka") else { return }
-        if seen[p.identifier] == nil || seen[p.identifier] != name {
-            seen[p.identifier] = name
-            emit(["ev": "adv", "name": name, "id": p.identifier.uuidString, "rssi": rssi.intValue, "midi_service": midi,
+        guard midi || name.lowercased().hasPrefix("matryosh") else { return }
+        let listed = p.name ?? ""                       // (the name macOS lists the device by)
+        if seen[p.identifier] == nil || seen[p.identifier] != name + "\u{0}" + listed {
+            seen[p.identifier] = name + "\u{0}" + listed
+            emit(["ev": "adv", "name": name, "listed": listed, "id": p.identifier.uuidString, "rssi": rssi.intValue, "midi_service": midi,
                   "connectable": (a[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? false])
         }
-        if mode != "scan", target == nil, midi, name.lowercased().contains("matryoshka") {
+        if mode != "scan", target == nil, midi, name.lowercased().hasPrefix("matryosh") {
             target = p
             c.stopScan()
             p.delegate = self
@@ -302,7 +307,7 @@ let args = CommandLine.arguments
 let mode = args.count > 1 ? args[1] : "scan"
 let secs = args.count > 2 ? Double(args[2]) ?? 10 : 10
 let bpm = args.count > 3 ? Double(args[3]) ?? 120 : 120
-let log: MidiLog = mode == "peripheral" ? Host(seconds: secs, bpm: bpm, name: args.count > 4 ? args[4] : "Matryoshka MAC0")
+let log: MidiLog = mode == "peripheral" ? Host(seconds: secs, bpm: bpm, name: args.count > 4 ? args[4] : "Matryosh")
                                         : Probe(mode: mode, seconds: secs, bpm: bpm)
 DispatchQueue.main.asyncAfter(deadline: .now() + secs + (mode == "peripheral" ? 160 : 40)) { log.finish("timeout") }
 RunLoop.main.run()

@@ -53,11 +53,12 @@ static struct blk_run run;
 static uint8_t peer[LINK_PEER_BYTES];
 static uint32_t now;
 
-/* an advertiser's ADV_IND (flags, the BLE-MIDI service when midi) and SCAN_RSP (its name), heard now */
-static void heard(const uint8_t a[6], int midi, const char *name)
+/* an advertiser's ADV_IND (flags, the BLE-MIDI service when midi, a shortened name when adname) and, when rspname, its
+ * SCAN_RSP (that complete name; "" an empty response, as a Mac sends), heard now */
+static void adv(const uint8_t a[6], int midi, const char *adname, const char *rspname)
 {
     uint8_t p[2 + 37];
-    uint32_t n = 0, k = strlen(name);
+    uint32_t n = 0, k;
     p[0] = 0x00u | 0x40u;               /* ADV_IND, TxAdd random */
     memcpy(p + 2, a, 6);
     p[8 + n++] = 2, p[8 + n++] = 0x01, p[8 + n++] = 0x06;
@@ -66,13 +67,47 @@ static void heard(const uint8_t a[6], int midi, const char *name)
         memcpy(p + 8 + n, BLE_UUID_MIDI_SVC, 16);
         n += 16;
     }
+    if (adname) {
+        k = strlen(adname);
+        p[8 + n++] = (uint8_t)(k + 1u), p[8 + n++] = 0x08;
+        memcpy(p + 8 + n, adname, k);
+        n += k;
+    }
     p[1] = (uint8_t)(6u + n);
     ble_scan_add(&tab, p, 2u + p[1], 0, now);
+    if (!rspname)
+        return;
+    k = strlen(rspname);
     p[0] = 0x04u | 0x40u;               /* SCAN_RSP */
-    p[8] = (uint8_t)(k + 1u), p[9] = 0x09;
-    memcpy(p + 10, name, k);
-    p[1] = (uint8_t)(6u + 2u + k);
+    p[1] = 6u;
+    if (k) {
+        p[8] = (uint8_t)(k + 1u), p[9] = 0x09;
+        memcpy(p + 10, rspname, k);
+        p[1] = (uint8_t)(6u + 2u + k);
+    }
     ble_scan_add(&tab, p, 2u + p[1], 0, now);
+}
+
+static void heard(const uint8_t a[6], int midi, const char *name) { adv(a, midi, 0, name); }
+
+/* a crowded room (#1814): 300 nameless advertisers, each at its own random address, a few that look like an FM-1 but are
+ * not, and the FM-1 at fm every tenth report, told by fm_ad / fm_rsp */
+static void crowd(const uint8_t fm[6], const char *fm_ad, const char *fm_rsp)
+{
+    static const uint8_t ODD1[6] = {1, 2, 3, 4, 5, 0xD1}, ODD2[6] = {1, 2, 3, 4, 6, 0xD2}, ODD3[6] = {1, 2, 3, 4, 7, 0xD3};
+    uint32_t i;
+    for (i = 0; i < 300u; i++) {
+        uint8_t a[6] = {(uint8_t)i, (uint8_t)(i >> 8), 0x5A, 0x5A, 0x5A, 0x40};
+        now += 3u;
+        adv(a, 0, 0, i & 1u ? "" : 0);
+        if (i % 10u == 0u)
+            adv(fm, 1, fm_ad, fm_rsp);
+        if (i % 10u == 5u) {
+            adv(ODD1, 1, "Matryos", "");     /* the service, a name one short */
+            adv(ODD2, 1, 0, "Matryosh2");    /* the service, a name one long */
+            adv(ODD3, 0, "Matryosh", "");    /* the name, no service */
+        }
+    }
 }
 
 static int step(int want) { return blk_step(&run, &tab, peer, want, now); }
@@ -194,6 +229,38 @@ int main(void)
     check("ON again: searching for the remembered FM-1", run.st == BLK_SEARCH && scan_on && peer[0]);
     step(0);
     check("OFF while searching: the scan off, no link to leave", run.st == BLK_OFF && !scan_on && cancels == 3);
+
+    /* a crowded room (#1814): the FM-1's name only in its advert ("Matryosh"), its scan response empty */
+    memset(peer, 0, sizeof peer);
+    step(1);
+    step(1);
+    r = connects;
+    crowd(FM_A, "Matryosh", "");
+    step(1);
+    check("a crowded room, the FM-1's name only in its advert: picked", run.st == BLK_CONNECT && connects == r + 1
+          && !memcmp(conn_addr, FM_A, 6));
+    blk_forgot(&run, &tab, now);
+    step(1);
+    crowd(FM_B, 0, "Matryoshka C3D4");
+    step(1);
+    check("  ... only in its scan response: picked", run.st == BLK_CONNECT && connects == r + 2 && !memcmp(conn_addr, FM_B, 6));
+    blk_forgot(&run, &tab, now);
+    step(1);
+    crowd(FM_A, 0, "");
+    step(1);
+    check("  ... no name heard at all (the service alone): not picked", run.st == BLK_SEARCH && connects == r + 2);
+    peer[0] = LINK_PEER_ON | LINK_PEER_RANDOM;
+    memcpy(peer + 1, FM_A, 3);
+    blk_forgot(&run, &tab, now);
+    step(1);
+    crowd(FM_B, "Matryosh", "");
+    step(1);
+    check("  the remembered FM-1 by its address: another FM-1 named in its advert not picked", run.st == BLK_SEARCH
+          && connects == r + 2);
+    crowd(FM_A, "Matryosh", "");
+    step(1);
+    check("  ... the remembered one named in its advert: picked", run.st == BLK_CONNECT && connects == r + 3
+          && !memcmp(conn_addr, FM_A, 6));
 
     printf("%s\n", fails ? "FM-1 LINK: FAILED" : "FM-1 LINK: all passed");
     return fails != 0;

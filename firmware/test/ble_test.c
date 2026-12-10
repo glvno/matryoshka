@@ -343,8 +343,22 @@ static void test_send_times(void)
     check("a new link: from its first message (less how much older than the packet's newest)", t0 == 40000u * BIN_MS);
 }
 
+/* the advertising (#1814, D-1384): flags, the BLE-MIDI service and the shortened name "Matryosh" fill the advert's 31
+ * octets, since a Mac answers scan requests with empty scan responses; the scan response keeps the whole name */
+static void test_advert(void)
+{
+    static const uint8_t tail[] = {9, 0x08, 'M', 'a', 't', 'r', 'y', 'o', 's', 'h'};
+    ble_init(ADDR, 1);
+    check("the advert: 31 octets, ending in the shortened name \"Matryosh\"",
+          bll.adv_len == 8u + 31u && bll.adv[1] == 6u + 31u && bll.adv[8 + 3] == 17u && bll.adv[8 + 4] == 0x07u
+              && !memcmp(bll.adv + 8 + 21, tail, sizeof tail));
+    check("the scan response: the complete name \"Matryoshka XXXX\"",
+          bll.sr[1] == 6u + 2u + 15u && bll.sr[8] == 16u && bll.sr[9] == 0x09u && !memcmp(bll.sr + 10, "Matryoshka ", 11));
+}
+
 int main(void)
 {
+    test_advert();
     test_link();
     test_timestamps();
     test_send_times();

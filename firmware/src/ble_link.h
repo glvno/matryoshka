@@ -8,7 +8,7 @@
  *   OFF       FM-1 LINK off (or Bluetooth off): nothing; going there stops the scan and leaves our link.
  *   SEARCH    scan (our advertising stops meanwhile: an FM-1 that searches is not VISIBLE) for the remembered FM-1,
  *             else for the first FM-1 heard: its advertising carries the BLE-MIDI service and a name "Matryoshka XXXX"
- *             (D-1384). A link a Mac made to this FM-1 holds the scan off until it ends.
+ *             (the scan response) or "Matryosh" (the advert, D-1384). A link a Mac made to this FM-1 holds the scan off until it ends.
  *   CONNECT   initiating, then the BLE-MIDI characteristic found and subscribed (ble_central.c); BLK_TRY_MS without
  *             getting there, or a failure, rests.
  *   LINKED    MIDI both ways (BLE_CS_READY): the FM-1 heard is remembered (4 bytes in the settings extension); its end
@@ -60,12 +60,13 @@ static void blk_to(struct blk_run *k, struct ble_scan_tab *tab, uint8_t st, uint
     k->t = now;
 }
 
-/* a listed advertiser to connect to: an FM-1, and when one is remembered, that one by its address's type and three lowest
- * octets */
+/* a listed advertiser to connect to: an FM-1 (the BLE-MIDI service and a name "Matryoshka ..." from the scan response, or
+ * exactly "Matryosh", the advert's shortened name, D-1396), and when one is remembered, that one by its address's type
+ * and three lowest octets */
 static int blk_pick(const struct ble_found *e, const uint8_t *peer)
 {
     static const char name[] = BLE_DEVICE_NAME " ";
-    if (!e->midi || memcmp(e->name, name, sizeof name - 1u))
+    if (!e->midi || (memcmp(e->name, name, sizeof name - 1u) && (memcmp(e->name, name, 8) || e->name[8])))
         return 0;
     return !(peer[0] & LINK_PEER_ON)
            || (e->addr_rand == !!(peer[0] & LINK_PEER_RANDOM) && !memcmp(e->addr, peer + 1, LINK_PEER_BYTES - 1u));
