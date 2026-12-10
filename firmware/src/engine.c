@@ -1196,6 +1196,10 @@ static uint8_t top_late;
 static volatile uint8_t top_gen, top_ask_wait;
 static volatile uint32_t top_clk, top_ask_at;
 static uint8_t top_seen, tick0, tick_skip;
+/* the sample of this block a start falls on (#1842): a MIDI Start's tick 0 where the follower puts it (tick_skip), else
+ * the block's first. The Steps and Euclid tracks start there and the click's first beat sounds there, so the downbeat after
+ * a Start that came a tick early lands on its clock, not up to a block before it */
+#define START_AT (tick_skip ? E.tick_off : 0)
 static uint16_t top_wait;
 static uint32_t top_ff, ff_ticks;
 static volatile uint8_t fill_on;      /* FILL held (#674, eng_fill): notes with a FILL condition play */
@@ -13224,13 +13228,13 @@ int eng_song_ticks(uint32_t module, uint32_t s, uint32_t k)
     return (int32_t)(h / 2u);
 }
 /* An internally clocked track with no reset cable, from sample i of an n-sample block: the first sample m_steps's loop must
- * take one at a time, n if none. Those are a gap or a hit to show, the transport's start (sample 0), the block's tick, a
+ * take one at a time, n if none. Those are a gap or a hit to show, the transport's start (START_AT), the block's tick, a
  * half step's or a swung step's countdown reaching 0, and a timed note's end. Every sample before it only counts down and
  * writes the same outputs (steps_skip). */
 static uint32_t steps_quiet(const inst_t *it, uint32_t t, uint32_t i, uint32_t n, int timed)
 {
     uint32_t e = n, j;
-    if (it->s.stp.gap || (i == 0 && (it->s.stp.hit || (E.running && !it->s.stp.run))))
+    if (it->s.stp.gap || (i == 0 && it->s.stp.hit) || ((int32_t)i == START_AT && E.running && !it->s.stp.run))
         return i;
     if (E.tick_off >= (int32_t)i && (uint32_t)E.tick_off < e)
         e = (uint32_t)E.tick_off;
@@ -13292,6 +13296,8 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     if (E.nthru || E.thru_kill)
         steps_thru(nd, it, len, ext, tr[0]);
     timed = steps_countdown(t);
+    if (n && !ext && E.running && !it->s.stp.run)   /* the start (START_AT): a half step left from the last run never steps */
+        it->s.stp.half = 0;
     if (!ext && !E.running && it->s.stp.run) {   /* stopped: the hits to come go (#675, #677) */
         for (i = 0; steps_nhits[t] && i < STEPS_HITS; i++)
             if (steps_hits[i].hits && steps_hits[i].trk == t) {
@@ -13343,7 +13349,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
             }
             it->s.stp.c1 = clk[i];
         } else {
-            if (i == 0 && E.running && !it->s.stp.run) {
+            if ((int32_t)i == START_AT && E.running && !it->s.stp.run) {
                 it->s.stp.count = 0;
                 it->s.stp.half = 0;
                 it->s.stp.pos = -1;
@@ -13470,8 +13476,8 @@ static int32_t steps_turn_at(const node_t *nd, uint32_t n)
     int32_t count = it->s.stp.count, half = it->s.stp.half;
     if (!E.running)
         return -1;
-    if (!it->s.stp.run)                          /* (the start: its first step, a pass's start, on sample 0) */
-        return 0;
+    if (!it->s.stp.run)                          /* (the start: its first step, a pass's start, on START_AT) */
+        return START_AT;
     need = it->s.stp.pos < 0 ? 1 : steps_cycle(len, dir) - it->s.stp.visit;   /* steps to the pass's end */
     if (half > 0 && half - 1 < (int32_t)n && (E.tick_off < 0 || half - 1 <= E.tick_off)) {
         if (--need == 0)
@@ -13660,7 +13666,7 @@ static void m_euclid(const node_t *nd, inst_t *it, uint32_t n)
         if (ext)
             adv = hi && c1 < 32768;
         else {
-            if (i == 0 && start) {       /* (PLAY: the first step now) */
+            if ((int32_t)i == START_AT && start) {   /* (PLAY: the first step now; a MIDI Start's on its tick) */
                 count = 0;
                 pos = -1;
                 adv = 1;
@@ -16905,8 +16911,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                     cin_end = cin_from + cin_req_bars * bar;
                 }
                 if (cin_on) {
-                    if (start && cin_from == 0u) {   /* beat 1 on the start's first sample */
-                        click_at = 0;
+                    if (start && cin_from == 0u) {   /* beat 1 on the start's sample */
+                        click_at = START_AT;
                         accent = 1;
                     }
                     for (r = r0 + 1u; r - r0 <= r1 - r0; r++)   /* each tick of this block */
@@ -16920,8 +16926,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             }
             if (ENG_RARELY(click_mode == ENG_CLICK_ALWAYS && run && once_st != 1u)) {   /* CLICK ALWAYS: each beat */
                 uint32_t r0 = was - E.run_ticks, r1 = E.ticks - E.run_ticks, r;      /* (bars from the run's start) */
-                if (start && (ff_ticks + late) % beat == 0u) {   /* (the start's tick on its first sample) */
-                    click_at = 0;
+                if (start && (ff_ticks + late) % beat == 0u) {   /* (the start's tick on its sample) */
+                    click_at = START_AT;
                     accent = (ff_ticks + late) % bar == 0u;
                 }
                 for (r = r0 + 1u; r - r0 <= r1 - r0; r++)   /* each tick of this block (the run's ticks only) */

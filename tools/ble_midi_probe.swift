@@ -115,13 +115,16 @@ class MidiLog: NSObject {
         }
         let start = DispatchTime.now() + 1.5, period = 60.0 / bpm / 24.0
         let total = max(1, Int((seconds - 3.0) / period))
-        DispatchQueue.main.asyncAfter(deadline: start) { self.send([0xFA]); emit(["ev": "tx", "msg": "FA"]) }
+        // Start from the clock's own queue, right before the first clock (#1842: sent from the main queue at the same
+        // deadline it raced the first clock, and when the clock went first the FM-1 rightly took the next one as the
+        // downbeat: every step a tick late against this grid)
         let q = DispatchQueue(label: "clock", qos: .userInteractive)
         q.asyncAfter(deadline: start) {
             let base = nowUs()
             for k in 0..<total {
                 let due = base + Double(k) * period * 1e6
                 while nowUs() < due { usleep(200) }
+                if k == 0 { self.send([0xFA]); DispatchQueue.main.async { emit(["ev": "tx", "msg": "FA"]) } }
                 self.txClockAt.append(nowUs())  // (its stamp's time: a gap well under the period = the sender stalled)
                 self.send([0xF8]); self.txClock += 1
             }

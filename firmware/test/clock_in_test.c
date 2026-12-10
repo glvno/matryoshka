@@ -689,6 +689,10 @@ static double jr(void)                              /* uniform 0 .. 1 */
     jrnd ^= jrnd << 17;
     return (double)(jrnd % 1000000u) / 1000000.0;
 }
+/* how the host starts: JS_DOWN Start just before its downbeat clock, after a two-beat preroll of clock (the default);
+ * JS_COLD the same with no clock before it (the rig's senders, build/release-1.41.0/prep: Start and the first clock at
+ * once); JS_EARLY Start a tick before the downbeat clock, after the preroll (as hosts send it, Optimist's clock_sync.c) */
+enum { JS_DOWN, JS_COLD, JS_EARLY };
 typedef struct {
     const char *name;
     int src;                                        /* 1 USB, 2 TRS, 3 BLE */
@@ -697,6 +701,8 @@ typedef struct {
     double lim_mean, lim_sd, lim_max;               /* (vs ideal, ms, from the second beat on) */
     int drop;                                       /* the host's clock `drop` after its Start never comes (a TRS byte lost) */
     double spike;                                   /* .. or comes this many ms late (a late USB frame) */
+    int start;                                      /* JS_DOWN, JS_COLD, JS_EARLY (below) */
+    double lim_first;                               /* the first step after Start: within this of ideal, ms (0: not judged) */
 } jcase;
 #define JT 6000
 static double jt_id[JT], jt_ar[JT];                 /* each host clock's ideal time, arrival (samples) */
@@ -740,9 +746,11 @@ static void jitter_case(const jcase *c)
     }
     imean /= nt - 1;
     isd = sqrt(isd / (nt - 1) - imean * imean);
-    for (k = 0; k < nt && ev_w + 2 < EVN; k++) {
+    for (k = 0; k < nt && ev_w + 3 < EVN; k++) {
         double st = jt_ar[k];
         int j;
+        if (c->start == JS_COLD && k < down)
+            continue;                               /* (no clock before the Start) */
         if (c->src == 3) {                          /* (Bluetooth: one packet a connection event, its newest stamp) */
             uint16_t ts = (uint16_t)(((uint32_t)floor(jt_id[k] / ms) + off) & 0x1FFFu), lt = ts;
             (void)lt;
@@ -760,11 +768,13 @@ static void jitter_case(const jcase *c)
             }
 #endif
         }
-        for (j = k == down ? 0 : 1; j < 2 - (c->drop && k == down + c->drop); j++) {   /* (Start just before the
-                                                                                     * downbeat clock) */
+        for (j = 0; j < 3; j++) {                   /* Start before the clock (j 0) or after it (j 2), the clock (j 1) */
+            if (j == 0 ? !(k == down && c->start != JS_EARLY) : j == 2 ? !(k == down - 1 && c->start == JS_EARLY)
+                       : c->drop && k == down + c->drop)
+                continue;
             ev[ev_w].at = jt_ar[k];
             ev[ev_w].stamp = st;
-            ev[ev_w].pkt = 0xFu | (j ? 0xF8u : 0xFAu) << 8 | (uint32_t)c->src << 4;
+            ev[ev_w].pkt = 0xFu | (j == 1 ? 0xF8u : 0xFAu) << 8 | (uint32_t)c->src << 4;
             ev[ev_w].pos = -9;
 #ifdef BEFORE
             if (c->src == 3)
@@ -818,6 +828,10 @@ static void jitter_case(const jcase *c)
 #ifndef BEFORE
         snprintf(what, sizeof what, "  %s: |mean| <= %.1f, sd <= %.1f, worst <= %.1f ms", c->name, c->lim_mean, c->lim_sd, c->lim_max);
         check(what, n >= c->beats * 4 - 8 && (mean < 0 ? -mean : mean) <= c->lim_mean && sd <= c->lim_sd && worst <= c->lim_max);
+        if (c->lim_first > 0) {
+            snprintf(what, sizeof what, "  %s: the first step after Start within %.1f ms of its clock", c->name, c->lim_first);
+            check(what, (e_first < 0 ? -e_first : e_first) <= c->lim_first);
+        }
 #endif
     }
     host_t = (double)samples;
@@ -825,26 +839,125 @@ static void jitter_case(const jcase *c)
 static void jitter_suite(void)
 {
     static const jcase C[] = {
-        {"USB 120 bpm, 1 ms frames", 1, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0},
-        {"USB 120 bpm, 0..2 ms jitter", 1, 120, 120, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0},
-        {"USB 174 bpm, 0..2 ms jitter", 1, 174, 174, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0},
-        {"TRS 120 bpm", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0},
-        {"USB 100 -> 140 bpm ramp over 16 beats", 1, 100, 140, 4, 16, 1, 0, 0, 40, 2, 2, 8, 0, 0},
-        {"USB 140 -> 90 bpm ramp over 8 beats", 1, 140, 90, 4, 8, 1, 0, 0, 40, 2, 2.5, 10, 0, 0},
-        {"USB 120 -> 150 bpm jump at beat 8", 1, 120, 150, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0},
-        {"USB 140 -> 100 bpm jump at beat 8", 1, 140, 100, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0},
-        {"TRS 120 bpm, one clock lost", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 200, 0},
-        {"USB 120 bpm, one clock 3 ms late", 1, 120, 120, 0, 0, 1, 0, 0, 32, 2, 1.0, 4, 0, 3},
-        {"BLE 120 bpm, 7.5 ms events", 3, 120, 120, 0, 0, 7.5, 0, 0, 32, 3, 1.5, 6, 0, 0},
-        {"BLE 120 bpm, 11.25 ms events, resends", 3, 120, 120, 0, 0, 11.25, 0, 10, 32, 3, 1.5, 6, 0, 0},
-        {"BLE 120 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 120, 120, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0},
-        {"BLE 120 bpm, 7.5 ms events, bunched 0..50 ms, resends", 3, 120, 120, 0, 0, 7.5, 50, 10, 32, 5, 2, 10, 0, 0},
-        {"BLE 90 -> 130 bpm ramp over 16 beats, bunched 0..40 ms", 3, 90, 130, 4, 16, 11.25, 40, 10, 40, 5, 3, 12, 0, 0},
-        {"BLE 174 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 174, 174, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0},
+        {"USB 120 bpm, 1 ms frames", 1, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0, JS_DOWN, 0},
+        {"USB 120 bpm, 0..2 ms jitter", 1, 120, 120, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0, JS_DOWN, 0},
+        {"USB 174 bpm, 0..2 ms jitter", 1, 174, 174, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0, JS_DOWN, 0},
+        {"TRS 120 bpm", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0, JS_DOWN, 0},
+        {"USB 100 -> 140 bpm ramp over 16 beats", 1, 100, 140, 4, 16, 1, 0, 0, 40, 2, 2, 8, 0, 0, JS_DOWN, 0},
+        {"USB 140 -> 90 bpm ramp over 8 beats", 1, 140, 90, 4, 8, 1, 0, 0, 40, 2, 2.5, 10, 0, 0, JS_DOWN, 0},
+        {"USB 120 -> 150 bpm jump at beat 8", 1, 120, 150, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0, JS_DOWN, 0},
+        {"USB 140 -> 100 bpm jump at beat 8", 1, 140, 100, 8, 0, 1, 0, 0, 32, 2, 3, 25, 0, 0, JS_DOWN, 0},
+        {"TRS 120 bpm, one clock lost", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 200, 0, JS_DOWN, 0},
+        {"USB 120 bpm, one clock 3 ms late", 1, 120, 120, 0, 0, 1, 0, 0, 32, 2, 1.0, 4, 0, 3, JS_DOWN, 0},
+        {"BLE 120 bpm, 7.5 ms events", 3, 120, 120, 0, 0, 7.5, 0, 0, 32, 3, 1.5, 6, 0, 0, JS_DOWN, 0},
+        {"BLE 120 bpm, 11.25 ms events, resends", 3, 120, 120, 0, 0, 11.25, 0, 10, 32, 3, 1.5, 6, 0, 0, JS_DOWN, 0},
+        {"BLE 120 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 120, 120, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0, JS_DOWN, 0},
+        {"BLE 120 bpm, 7.5 ms events, bunched 0..50 ms, resends", 3, 120, 120, 0, 0, 7.5, 50, 10, 32, 5, 2, 10, 0, 0, JS_DOWN, 0},
+        {"BLE 90 -> 130 bpm ramp over 16 beats, bunched 0..40 ms", 3, 90, 130, 4, 16, 11.25, 40, 10, 40, 5, 3, 12, 0, 0, JS_DOWN, 0},
+        {"BLE 174 bpm, 11.25 ms events, bunched 0..40 ms, resends", 3, 174, 174, 0, 0, 11.25, 40, 10, 32, 5, 2, 10, 0, 0, JS_DOWN, 0},
+        /* the first step after Start (#1842): a host that sends Start a tick before its downbeat clock (Optimist's
+         * clock_sync.c: as hosts send it) gets it on time, since the follower knows that clock's time a tick ahead; Start
+         * and the first clock at once with no clock before (the rig's senders) can only play the downbeat once it came:
+         * one to two half buffers after it (2.9 .. 5.8 ms), and 1.40.0 was the same. Over Bluetooth a Start that comes
+         * after its downbeat's time (it waited for a connection event, or a resend) starts at once, late by that */
+        {"USB 120 bpm, no clock before Start", 1, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0, JS_COLD, 7.0},
+        {"USB 120 bpm, 0..2 ms jitter, Start a tick early", 1, 120, 120, 0, 0, 2, 0, 0, 32, 2, 1.0, 4, 0, 0, JS_EARLY, 2.0},
+        {"TRS 120 bpm, Start a tick early", 2, 120, 120, 0, 0, 0, 0, 0, 32, 1.5, 1.0, 4, 0, 0, JS_EARLY, 1.5},
+        {"BLE 120 bpm, 7.5 ms events, Start a tick early", 3, 120, 120, 0, 0, 7.5, 0, 0, 32, 3, 1.5, 6, 0, 0, JS_EARLY, 3.0},
+        {"BLE 120 bpm, 30 ms events, resends, no clock before Start", 3, 120, 120, 0, 0, 30, 0, 10, 32, 5, 2, 10, 0, 0, JS_COLD, 0},
+        {"BLE 120 bpm, 30 ms events, resends, Start a tick early", 3, 120, 120, 0, 0, 30, 0, 10, 32, 5, 2, 10, 0, 0, JS_EARLY, 0},
     };
     uint32_t i;
     for (i = 0; i < sizeof C / sizeof C[0]; i++)
         jitter_case(&C[i]);
+}
+
+/* STEP CLICK (made by the editor's code, format 161): Main at 120 bpm, one Steps track (steps 1, 5, 9 and 13 of 16 on, gate
+ * 10 %) whose trig goes straight to the Output, so its trig output is a real buffer (the 808 Kit's tracks play through
+ * their sounds and leave it unconnected) */
+static const uint8_t STEP_CLICK[] = {
+    161, 46, 3, 0, 2, 0, 48, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 120, 0, 41, 0, 0, 16, 0, 0, 0, 4, 0, 0, 0, 50, 0, 154, 25, 0, 0,
+    0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 128, 0,
+    0, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 4, 0, 192, 35, 3, 4, 192, 35, 3, 8, 192, 35, 3, 12, 192, 35, 3, 3, 0, 0, 0, 1,
+    0, 2, 3, 255, 0, 0, 0, 0, 0, 0, 1, 0, 255, 0, 0, 0, 0, 0, 0, 1, 1, 255, 0, 0, 0, 0, 0, 0, 1, 2
+};
+/* the downbeat's step itself (#1842): where STEP CLICK's trig output rises, heard a half buffer after its
+ * block, against the host's beats from its downbeat clock. The host sends two beats of clock and Start a tick early
+ * (the follower knows the downbeat's time; it falls inside a block, START_AT), or Start and the first clock at once with
+ * none before; at several phases of the clock against the blocks. Returns the first step's error and the worst of the
+ * others' (ms) */
+static void downbeat_case(int early, double phase, double *first, double *rest)
+{
+    static int32_t l[HALF], r[HALF];
+    const esig_t *trig;
+    double down, ms = ENG_SR / 1000.0, beat;
+    int32_t prev = 0;
+    int k, n = 0;
+    reset();
+    host_tempo(120);
+    beat = 24.0 * host_per;
+    host_t = (double)samples + 1000.0 + phase;
+    if (early) {
+        host_ticks(47);
+        host_send(0xF8u, 0, 0);
+        host_send(0xFAu, 0, 0);
+        host_t += host_per;
+    } else {
+        host_send(0xFAu, 0, 0);
+    }
+    down = host_t;
+    host_ticks(24 * 4);
+    *first = *rest = 0;
+    while ((double)samples < host_t) {
+        fm1_ms = (uint32_t)(samples * 1000u / ENG_SR);
+        while (ev_r < ev_w && ev[ev_r].at <= (double)samples)
+            deliver(ev[ev_r].pkt, ev[ev_r].pos, ev[ev_r].stamp), ev_r++;
+        clk_in_idle();
+        RENDER(l, r);
+        trig = inst_pool[E.node[trk_mod].inst0].out[STEPS_O_TRIG];
+        for (k = 0; k < (int)HALF; k++) {
+            if (trig[k] >= 32768 && prev < 32768) {
+                double h = (double)(samples + HALF) + k, e = (h - down - floor((h - down) / beat + 0.5) * beat) / ms;
+                if (!n++)
+                    *first = e;
+                else if (fabs(e) > fabs(*rest))
+                    *rest = e;
+            }
+            prev = trig[k];
+        }
+        samples += HALF;
+    }
+}
+static void downbeat_suite(void)
+{
+    static uint8_t bin[sizeof STEP_CLICK];
+    double f, o, worst_e = 0, worst_c = 0, late_c = 1e9, rest = 0;
+    int i;
+    memcpy(bin, STEP_CLICK, sizeof bin);
+    check("STEP CLICK loads", eng_load(bin, sizeof bin) == 0);
+    trk_mod = eng_steps_module(0);
+    for (i = 0; i < 6; i++) {
+        downbeat_case(1, i * 21.3, &f, &o);
+        worst_e = fabs(f) > fabs(worst_e) ? f : worst_e;
+        rest = fabs(o) > fabs(rest) ? o : rest;
+        downbeat_case(0, i * 21.3, &f, &o);
+        worst_c = f > worst_c ? f : worst_c;
+        late_c = f < late_c ? f : late_c;
+        rest = fabs(o) > fabs(rest) ? o : rest;
+    }
+    printf("the downbeat's step: Start a tick early %+.2f ms at worst; Start with the first clock %+.2f .. %+.2f ms; the "
+           "steps after it %+.2f ms at worst\n", worst_e, late_c, worst_c, rest);
+#ifndef BEFORE
+    check("  Start a tick early: the downbeat's step on its clock (within 0.1 ms, as every step after it), at any phase of "
+          "the blocks", fabs(worst_e) <= 0.1 && fabs(rest) <= 0.1);
+    check("  Start with the first clock and none before: the downbeat's step one to two half buffers after it came",
+          late_c >= 0 && worst_c <= 2.0 * HALF * 1000.0 / ENG_SR + 0.1);
+#endif
+    check("the 808 Kit loads again", factory_load("808 Kit") == 0);
+    trk_mod = eng_steps_module(0);
+    host_tempo(90);
 }
 
 int main(void)
@@ -857,6 +970,7 @@ int main(void)
     host_tempo(90);
     if (getenv("JITTER_ONLY")) {                    /* (tools/clock_in_test.sh --jitter: the timing alone) */
         jitter_suite();
+        downbeat_suite();
         printf(fails ? "%d FAILED\n" : "all passed\n", fails);
         return fails != 0;
     }
@@ -1244,6 +1358,7 @@ int main(void)
 
     delay_suite();
     jitter_suite();
+    downbeat_suite();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
