@@ -1873,7 +1873,7 @@ async function main() {
       await page.evaluate(() => localStorage.removeItem('matryoshka.tuning'));
       await check('tuning: GLO again: the device page', await menuClose());
     },
-    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/3 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
+    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/4 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
                             // (poly): C E G then A C E over USB MIDI; TUNING OUT sends each chord's table as real-time MTS,
                             // the same bytes the editor's tuning.ts builds for C major, then A minor (pure over the root,
                             // averaging to equal temperament)
@@ -1899,7 +1899,7 @@ async function main() {
           });
         }
       });
-      await check('adaptTuning: GLO > SYSTEM 3/3', await menuTo('TUNING OUT'));
+      await check('adaptTuning: GLO > SYSTEM 3/4', await menuTo('TUNING OUT'));
       for (let i = 0; i < 13; i++) {   // (EQUAL, JI C .. JI B, then ADAPT)
         await emu.turn(ENC.k2, 1);
         await emu.elapse(150);

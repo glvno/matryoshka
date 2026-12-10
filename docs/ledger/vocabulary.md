@@ -4,7 +4,7 @@ Terms Matryoshka uses in a specific sense. One `### Term` heading each, in alpha
 
 ### Adaptive tuning
 
-A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/3 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
+A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/4 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
 
 ### Amendment
 
