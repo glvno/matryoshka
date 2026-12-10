@@ -341,6 +341,23 @@ fn turn_until(m: &mut Machine, enc: u8, dir: i32, s: &str, max: u32) -> Result<b
     Ok(font::on_screen(m.lcd(), s))
 }
 
+/// The settings menu's page that shows `s`, found by turning ALGO forward a click at a time, however many pages come
+/// before it: the tabs wrap (menu.c), so the search ends when the screen is the one it started on again (the page is
+/// not in the menu), or after 64 clicks; whether it showed
+fn menu_page(m: &mut Machine, s: &str) -> Result<bool, String> {
+    let start = m.lcd().to_vec();
+    for _ in 0..64 {
+        if font::on_screen(m.lcd(), s) {
+            return Ok(true);
+        }
+        m.turn(ALGO, 1, 400)?;
+        if m.lcd() == &start[..] {
+            break;
+        }
+    }
+    Ok(font::on_screen(m.lcd(), s))
+}
+
 pub(crate) struct Run {
     pub(crate) out: String,
     pub(crate) fails: Vec<String>,
@@ -1807,7 +1824,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
     };
     let to_eq = |m: &mut Machine| -> Result<bool, String> {
         m.tap(GLO, 120, 400)?;
-        turn_until(m, ALGO, 1, "MID FREQ", 9)
+        menu_page(m, "MID FREQ")
     };
     let onset = |m: &Machine, from: usize| from + m.audio[from..].iter().position(|s| *s != 0).unwrap_or(m.audio.len() - from);
     let (mut flat, mut same, mut detail) = (0, false, String::new());
@@ -2081,9 +2098,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
     patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
-    let info = turn_until(&mut m, ALGO, 1, "VERSION", 11)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/4, 3/4, 4/4, EQ, INFO
+    let info = menu_page(&mut m, "VERSION")?;   // (past MIDI's, PANEL's and SYSTEM's pages and EQ, however many)
     t.snap(&m, "menu-info");
-    t.check("ALGO until the INFO tab (at most 11 clicks)", info, String::new());
+    t.check("ALGO until the INFO tab", info, String::new());
     m.tap(HOME, 120, 400)?;
     t.screen(&m, "HOME tapped: back out of the menu", DEVICE_PAGE);
     m.tap(HOME, 1000, 400)?;

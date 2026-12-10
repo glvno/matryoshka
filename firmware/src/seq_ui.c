@@ -765,21 +765,27 @@ static int seq_through(const uint32_t *ws, int nn, uint32_t k, uint32_t note, ui
     return -1;
 }
 
-/* the roll's white key (#241): the selected pitch's note on step k on / off; a press on a step its note runs through cuts
- * that note before it and starts one there */
-static void seq_roll_toggle(int mod, uint32_t k, uint32_t note, uint32_t vel)
+/* note t of the track's nn notes ws cut before step k (on a pattern of len steps). Not inlined: its copy of the notes off
+ * seq_roll_toggle's frame, under which the switch's own copies of the track run (eng_steps_toggle; #1814, D-373) */
+static __attribute__((noinline)) void seq_roll_cut(int mod, const uint32_t *ws, int nn, int t, uint32_t k, uint32_t len)
 {
-    uint32_t w[TRACK_NOTES_MAX], len = (uint32_t)seq_len(mod);
-    const uint32_t *ws;
-    int i, nn = eng_steps_notes((uint32_t)mod, &ws), t = seq_through(ws, nn, k, note, len);
-    if (t < 0) {
-        eng_steps_toggle((uint32_t)mod, k, note, vel);
-        return;
-    }
+    uint32_t w[TRACK_NOTES_MAX];
+    int i;
     for (i = 0; i < nn; i++)
         w[i] = ws[i];
     w[t] = eng_note_cut_before(w[t], k, len);
     (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
+}
+
+/* the roll's white key (#241): the selected pitch's note on step k on / off; a press on a step its note runs through cuts
+ * that note before it and starts one there */
+static void seq_roll_toggle(int mod, uint32_t k, uint32_t note, uint32_t vel)
+{
+    uint32_t len = (uint32_t)seq_len(mod);
+    const uint32_t *ws;
+    int nn = eng_steps_notes((uint32_t)mod, &ws), t = seq_through(ws, nn, k, note, len);
+    if (t >= 0)
+        seq_roll_cut(mod, ws, nn, t, k, len);
     eng_steps_toggle((uint32_t)mod, k, note, vel);
 }
 
