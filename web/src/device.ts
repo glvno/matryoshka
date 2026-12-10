@@ -503,7 +503,7 @@ export class DeviceLink {
       throw new Error(ignoredFound(1));
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
-    if (this.hasPads) this.out!.send(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
+    if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
   }
 
@@ -742,9 +742,11 @@ export class DeviceLink {
       if (!sent && !holdsFactoryLinks(submitted, store)) throw new Error(UPDATE_TO_SYNC);
       const checked = sent?.bin ?? encodePatch(submitted, false, 0, this.bufferAllocation, store);
       if (bytes && !sameBinary(bytes, checked)) throw new Error('Patch changed before upload: send it again');
-      await this.sendChunks(checked);
-      this.ownCommit = performance.now();
-      await this.ackFor(commitFrame(checked), CMD.commit);
+      await this.transfer(async () => {
+        await this.sendChunks(checked);
+        this.ownCommit = performance.now();
+        await this.ackFor(commitFrame(checked), CMD.commit);
+      });
       return { bin: checked, inline: sent?.inline ?? [] };
     };
     return this.serial(run);
@@ -816,19 +818,19 @@ export class DeviceLink {
   arms(words: readonly number[]): void {
     if (!this.connected || !this.takesArms) return;
     const n = (this.info!.features25 ?? 0) & FEATURE5_FORMAT_67 ? words.length : this.info!.features & FEATURE_WIDE_ARMS ? 4 : 2;
-    this.out!.send(armsFrame(words.slice(0, n)));
+    this.post(armsFrame(words.slice(0, n)));
   }
 
   /** GLO > PANEL > TEMPO, the global tempo (bpm 0: leave it) and the time signature (#1011; older firmware ignores it), to
    *  firmware that shares them */
   tempo(global: boolean, bpm: number, meter: number): void {
-    if (this.connected && this.hasTempo) this.out!.send(tempoFrame(global, bpm, meter));
+    if (this.connected && this.hasTempo) this.post(tempoFrame(global, bpm, meter));
   }
 
   /** the transport (PLAY) */
   transport(run: boolean): void {
     if (!this.connected || !this.hasTransport) return;
-    this.out!.send(transportFrame(run));
+    this.post(transportFrame(run));
     this.running = run;
   }
 
@@ -856,8 +858,10 @@ export class DeviceLink {
       const sent = this.patternsStored ? await this.storeFirst(submitted, name) : null;
       if (!sent && !holdsFactoryLinks(submitted, this.linkStore)) throw new Error(UPDATE_TO_SYNC);
       const bin = sent?.bin ?? encodePatch(submitted, false, 0, this.bufferAllocation, this.linkStore);
-      await this.sendChunks(bin);
-      await this.ackFor(slotFrame(slot, name, bin), CMD.slot, slot, FLASH_TIMEOUT);
+      await this.transfer(async () => {
+        await this.sendChunks(bin);
+        await this.ackFor(slotFrame(slot, name, bin), CMD.slot, slot, FLASH_TIMEOUT);
+      });
       return { bin, inline: sent?.inline ?? [] };
     });
   }
@@ -865,10 +869,10 @@ export class DeviceLink {
   /** a patch binary as it is into slot 0..63 (`uploadSlot`'s second half; the scenarios store a binary of an older format
    *  with it, as a bank written by an earlier firmware holds) */
   uploadSlotBin(slot: number, name: string, bin: Uint8Array): Promise<void> {
-    return this.serial(async () => {
+    return this.serial(() => this.transfer(async () => {
       await this.sendChunks(bin);
       await this.ackFor(slotFrame(slot, name, bin), CMD.slot, slot, FLASH_TIMEOUT);
-    });
+    }));
   }
 
   eraseSlot(slot: number): Promise<void> {
@@ -894,7 +898,7 @@ export class DeviceLink {
   /** slot `slot`'s binary as stored (SLOT_GET, firmware that readsSlots), or null when it is empty */
   readSlotBin(slot: number): Promise<Uint8Array | null> {
     return this.serial(async () => {
-      const bin = await readSlotBinary((f, m) => this.request(f, m), slot, SLOT_STORED);
+      const bin = await this.transfer(() => readSlotBinary((f, m) => this.request(f, m), slot, SLOT_STORED));
       return typeof bin === 'string' ? null : bin;
     });
   }
@@ -922,6 +926,7 @@ export class DeviceLink {
     return {
       request: (f, match, timeout, most) => this.request(f, match, timeout, most),
       ack: async (f, cmd, seq, timeout, most) => void (await this.ackFor(f, cmd, seq, timeout, STATUS_TEXT, most)),
+      transfer: (fn) => this.transfer(fn),
     };
   }
 
@@ -1015,7 +1020,7 @@ export class DeviceLink {
 
   /** a stored pattern's payload (PAT_GET, in pieces); null: the FM-1 has no such id */
   getPattern(id: number): Promise<Uint8Array | null> {
-    return this.serial(() => readStoredPattern((f, m) => this.request(f, m), id));
+    return this.serial(() => this.transfer(() => readStoredPattern((f, m) => this.request(f, m), id)));
   }
 
   /** a payload into the FM-1's pattern store under `name`: a new entry (`id` 0) or over entry `id` (a rename: the same
@@ -1033,18 +1038,20 @@ export class DeviceLink {
   }
 
   /** putPattern inside the serial queue: the PAT_STORED of its last chunk (or of the first one refused) */
-  private async putEntry(id: number, name: string, payload: Uint8Array, kept = false): Promise<{ id: number; status: number }> {
+  private putEntry(id: number, name: string, payload: Uint8Array, kept = false): Promise<{ id: number; status: number }> {
     const frames = patPutFrames(id, name, payload, kept);
-    for (let i = 0; ; i++) {
-      const last = i === frames.length - 1;
-      // (never sent twice: a chunk again would start the put again or land after it was stored)
-      const r = parsePatStored(await this.request(frames[i], (x) => x?.cmd === CMD.patStored, last ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, 1))!;
-      if (r.status !== PAT_OK) return r;
-      if (!last) continue;
-      this.stored?.set(r.id, fnv(FNV0, payload));
-      this.storedLen.set(r.id, payload.length);
-      return r;
-    }
+    return this.transfer(async () => {
+      for (let i = 0; ; i++) {
+        const last = i === frames.length - 1;
+        // (never sent twice: a chunk again would start the put again or land after it was stored)
+        const r = parsePatStored(await this.request(frames[i], (x) => x?.cmd === CMD.patStored, last ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, 1))!;
+        if (r.status !== PAT_OK) return r;
+        if (!last) continue;
+        this.stored?.set(r.id, fnv(FNV0, payload));
+        this.storedLen.set(r.id, payload.length);
+        return r;
+      }
+    });
   }
 
   /** delete a stored pattern; without `force` one the bank's patches link is kept and `used` says how many slots link it */
@@ -1117,7 +1124,45 @@ export class DeviceLink {
     return next;
   }
 
-  /** A live parameter change; the latest value per parameter is sent every 25 ms. */
+  /** the multi-chunk transfers under way (transfer) and the frames sent outside the serial queue meanwhile (post) */
+  private holds = 0;
+  private held: Uint8Array[] = [];
+
+  /** a frame sent outside the serial queue (LIVE, PARAM, FOCUS, TEMPO, the Live name, ...): while a multi-chunk transfer
+   *  runs it waits, and goes when the transfer ends (#1846) */
+  private post(frame: Uint8Array): void {
+    if (this.holds) this.held.push(frame);
+    else this.out?.send(frame);
+  }
+
+  /** `fn`, inside the serial queue, as one multi-chunk transfer: an upload's CHUNKs and its COMMIT or SLOT, a sample
+   *  piece's CHUNKs and its SMP_PUT, PRESET_PUT2, EFFECTS PUT, PAT_PUT, and the reads SLOT_GET, PRESET_GET2, PAT_GET and
+   *  SMP_GET. Nothing else goes to the FM-1 between its chunks (#1846, D-1855): what `post` gets meanwhile waits and goes
+   *  when it ends, in order, then PARAM's latest values. Firmware up to 1.41 drops a PRESET_PUT2 gathered so far on any
+   *  other command (its next chunk answers status 1, bad offset or size), and gives a mode 1 SLOT_GET's borrowed patch back */
+  private async transfer<T>(fn: () => Promise<T>): Promise<T> {
+    this.holds++;
+    try {
+      return await fn();
+    } finally {
+      if (!--this.holds) {
+        const held = this.held;
+        this.held = [];
+        for (const f of held) this.out?.send(f);
+        this.sendParams();
+      }
+    }
+  }
+
+  /** PARAM's latest value per parameter, sent (the 25 ms timer's; held while a transfer runs) */
+  private sendParams(): void {
+    if (this.holds) return;
+    const q = [...this.paramQueue.values()];
+    this.paramQueue.clear();
+    for (const [m, p, v] of q) this.out?.send(paramFrame(m, p, v));
+  }
+
+  /** A live parameter change; the latest value per parameter is sent every 25 ms (after a multi-chunk transfer, at its end). */
   param(patch: Patch, moduleId: number, name: string, value: number): void {
     if (!this.connected) return;
     const mi = deviceIndex(patch, moduleId);
@@ -1128,9 +1173,7 @@ export class DeviceLink {
     if (!this.paramTimer)
       this.paramTimer = window.setTimeout(() => {
         this.paramTimer = 0;
-        const q = [...this.paramQueue.values()];
-        this.paramQueue.clear();
-        for (const [m, p, v] of q) this.out?.send(paramFrame(m, p, v));
+        this.sendParams();
       }, 25);
   }
 
@@ -1138,7 +1181,7 @@ export class DeviceLink {
   att(patch: Patch, moduleId: number, index: number, value: number): void {
     if (!this.connected) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.out!.send(attFrame(mi, index, toQ16(value)));
+    if (mi >= 0) this.post(attFrame(mi, index, toQ16(value)));
   }
 
   /** a macro range of p1 / p2 (index 0 / 1) on a parameter, or its removal */
@@ -1147,7 +1190,7 @@ export class DeviceLink {
     const mi = deviceIndex(patch, moduleId);
     if (mi < 0) return;
     const pi = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params.findIndex((q) => q.name === name);
-    if (pi >= 0) this.out!.send(rangeFrame(mi, index, pi, range));
+    if (pi >= 0) this.post(rangeFrame(mi, index, pi, range));
   }
 
   /** the firmware has MIDI learn (#1067, INFO feature bit 27: MAP, MAP_NOW) */
@@ -1159,7 +1202,7 @@ export class DeviceLink {
   maps(patch: Patch): void {
     if (!this.connected || !this.hasMaps) return;
     const dev = deviceView(patch, true).patch;
-    this.out!.send(mapFrame(mapRecord(patch, dev, deviceSection(patch, dev))));
+    this.post(mapFrame(mapRecord(patch, dev, deviceSection(patch, dev))));
   }
 
   /** the firmware keeps the global pad map (INFO feature bit 29: PADS, PADS_NOW) */
@@ -1169,17 +1212,17 @@ export class DeviceLink {
 
   /** drum row `row` (0..23) played by the pad sending MIDI note `note`, null none (PADS; the FM-1 answers PADS_NOW) */
   setPad(row: number, note: number | null): void {
-    if (this.connected && this.hasPads) this.out!.send(padsSetFrame(row, note));
+    if (this.connected && this.hasPads) this.post(padsSetFrame(row, note));
   }
 
   /** every row's pad cleared (PADS; the FM-1 answers PADS_NOW) */
   clearPads(): void {
-    if (this.connected && this.hasPads) this.out!.send(padsClearAllFrame());
+    if (this.connected && this.hasPads) this.post(padsClearAllFrame());
   }
 
   /** PAD MAP off or on (PADS; the FM-1 answers PADS_NOW) */
   padsOn(on: boolean): void {
-    if (this.connected && this.hasPads) this.out!.send(padsOnFrame(on));
+    if (this.connected && this.hasPads) this.post(padsOnFrame(on));
   }
 
   /** the firmware keeps presets (#195, INFO feature bit 7) */
@@ -1268,21 +1311,24 @@ export class DeviceLink {
   }
 
   /** a v2 record read with PRESET_GET2, chunk after chunk (inside the serial queue); null: none of that name */
-  private async readPresetV2(key: string, name: string): Promise<PresetV2 | null> {
-    const want = devicePresetName(name), bytes: number[] = [];
-    let total = 0;
-    for (let k = 0, count = 1; k < count; k++) {
-      const d = parsePresetData2(await this.request(presetGet2Frame(key, name, k), (x) => {
-        const r = x && parsePresetData2(x);
-        return !!r && r.name === want && (r.total === null || r.k === k);
-      }))!;
-      if (d.total === null) return null;
-      ({ count, total } = d);
-      bytes.push(...d.bytes);
-    }
-    const r = bytes.length === total ? decodePresetV2(bytesToWords(bytes)) : null;
-    if (!r) throw new Error(`the FM-1 sent preset "${want}" in a form this editor cannot read`);
-    return r;
+  private readPresetV2(key: string, name: string): Promise<PresetV2 | null> {
+    const want = devicePresetName(name);
+    return this.transfer(async () => {
+      const bytes: number[] = [];
+      let total = 0;
+      for (let k = 0, count = 1; k < count; k++) {
+        const d = parsePresetData2(await this.request(presetGet2Frame(key, name, k), (x) => {
+          const r = x && parsePresetData2(x);
+          return !!r && r.name === want && (r.total === null || r.k === k);
+        }))!;
+        if (d.total === null) return null;
+        ({ count, total } = d);
+        bytes.push(...d.bytes);
+      }
+      const r = bytes.length === total ? decodePresetV2(bytesToWords(bytes)) : null;
+      if (!r) throw new Error(`the FM-1 sent preset "${want}" in a form this editor cannot read`);
+      return r;
+    });
   }
 
   /** store a preset on the FM-1; one older firmware cannot hold whole is refused before anything is sent (D-476). To a
@@ -1415,32 +1461,36 @@ export class DeviceLink {
 
   /** one definition's EFFECTS PUT chunks, each one's ACK awaited (inside the serial queue): the last ACK's status, or the
    *  first refusal's; without an answer the whole definition again */
-  private async putEffect(structure: string, bytes: Uint8Array): Promise<number> {
+  private putEffect(structure: string, bytes: Uint8Array): Promise<number> {
     const frames = effectsPutFrames(structure, bytes);
-    for (let tries = 1; ; tries++) {
-      try {
-        for (let k = 0; k < frames.length; k++)
-          await this.ackFor(frames[k], EFFECTS, EFFECTS_PUT, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, EFFECT_STATUS, 1);
-        return EFFECT_OK;
-      } catch (e) {
-        if (e instanceof Error && 'status' in e && typeof e.status === 'number') return e.status;   // (refused: never again)
-        if (tries >= TRIES) throw e;   // (no answer: again)
+    return this.transfer(async () => {
+      for (let tries = 1; ; tries++) {
+        try {
+          for (let k = 0; k < frames.length; k++)
+            await this.ackFor(frames[k], EFFECTS, EFFECTS_PUT, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, EFFECT_STATUS, 1);
+          return EFFECT_OK;
+        } catch (e) {
+          if (e instanceof Error && 'status' in e && typeof e.status === 'number') return e.status;   // (refused: never again)
+          if (tries >= TRIES) throw e;   // (no answer: again)
+        }
       }
-    }
+    });
   }
 
   /** PRESET_PUT2's chunks, each one's ACK awaited (inside the serial queue); without an answer the whole record again */
-  private async putPresetV2(key: string, name: string, words: number[]): Promise<void> {
+  private putPresetV2(key: string, name: string, words: number[]): Promise<void> {
     const frames = presetPut2Frames(key, name, words);
-    for (let tries = 1; ; tries++) {
-      try {
-        for (let k = 0; k < frames.length; k++)
-          await this.ackFor(frames[k], PRESET_PUT2, k, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, STATUS_TEXT, 1);
-        return;
-      } catch (e) {
-        if ((e instanceof Error && 'status' in e) || tries >= TRIES) throw e;   // (refused: never again; no answer: again)
+    return this.transfer(async () => {
+      for (let tries = 1; ; tries++) {
+        try {
+          for (let k = 0; k < frames.length; k++)
+            await this.ackFor(frames[k], PRESET_PUT2, k, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, STATUS_TEXT, 1);
+          return;
+        } catch (e) {
+          if ((e instanceof Error && 'status' in e) || tries >= TRIES) throw e;   // (refused: never again; no answer: again)
+        }
       }
-    }
+    });
   }
 
   /** PRESET_DEL of a preset that may not be there (inside the serial queue) */
@@ -1481,18 +1531,18 @@ export class DeviceLink {
   track(patch: Patch, moduleId: number, notes: readonly StepNote[] | undefined, pat = 0): void {
     if (!this.connected || !this.hasTracks) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0 && this.hasPatterns) for (const f of trackFrames(mi, notes, pat)) this.out!.send(f);
-    else if (mi >= 0 && !pat) this.out!.send(trackFrames(mi, notes)[0]);
+    if (mi >= 0 && this.hasPatterns) for (const f of trackFrames(mi, notes, pat)) this.post(f);
+    else if (mi >= 0 && !pat) this.post(trackFrames(mi, notes)[0]);
   }
 
   /** the patch's pattern and the song playing (format 48) */
   pattern(pattern: number, song: number): void {
-    if (this.connected && this.hasPatterns) this.out!.send(patternFrame(pattern, song));
+    if (this.connected && this.hasPatterns) this.post(patternFrame(pattern, song));
   }
 
   /** a song's entries (format 48) */
   song(s: number, entries: readonly SongEntry[]): void {
-    if (this.connected && this.hasPatterns) this.out!.send(songFrame(s, entries));
+    if (this.connected && this.hasPatterns) this.post(songFrame(s, entries));
   }
 
   /** the firmware takes VOICE and sends VOICE_NOW (INFO byte 25 bit 5, #1338) */
@@ -1504,14 +1554,14 @@ export class DeviceLink {
   voice(patch: Patch, moduleId: number, voice: Uint8Array): void {
     if (!this.connected || !this.hasVoice) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.out!.send(voiceFrame(mi, voice));
+    if (mi >= 0) this.post(voiceFrame(mi, voice));
   }
 
   /** a Steps module muted / unmuted (not part of the patch) */
   mute(patch: Patch, moduleId: number, on: boolean): void {
     if (!this.connected || !this.hasSteps) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.out!.send(muteFrame(mi, on));
+    if (mi >= 0) this.post(muteFrame(mi, on));
   }
 
   /** the firmware takes a track's row mutes in MUTE (INFO byte 25 bit 7, #1510) */
@@ -1524,7 +1574,7 @@ export class DeviceLink {
   rowMutes(patch: Patch, moduleId: number, muted: boolean, rows: readonly number[]): void {
     if (!this.connected || !this.hasSteps || !this.hasRowMute) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.out!.send(muteFrame(mi, muted, rows));
+    if (mi >= 0) this.post(muteFrame(mi, muted, rows));
   }
 
   /** the firmware takes FOCUS and reports its knobs and pages (INFO feature bit 4) */
@@ -1540,7 +1590,7 @@ export class DeviceLink {
   /** the editor's Live is on (sent every LIVE_MS); paused: its patch is over the FM-1's budget, not sent (#200) */
   live(paused = false): void {
     if (!this.connected || !this.hasLive) return;
-    this.out!.send(liveFrame(paused));
+    this.post(liveFrame(paused));
   }
 
   /** the FM-1 keeps a palette entry's tempo (1.34, Q11a, INFO byte 26 bit 2, feature bit 42) */
@@ -1591,7 +1641,7 @@ export class DeviceLink {
   /** the name of the patch the editor runs under Live (NAME, after each Live upload; `name` as deviceName gives it): a
    *  hold-save of it on the FM-1 names the slot it stores it into */
   sendLiveName(name: string): void {
-    if (this.connected && this.hasPalette) this.out!.send(paletteNameFrame(name));
+    if (this.connected && this.hasPalette) this.post(paletteNameFrame(name));
   }
 
   /** the firmware has sandbox mode (INFO feature bit 8): LIVE paused mutes it, and it draws SANDBOX pages */
@@ -1602,13 +1652,13 @@ export class DeviceLink {
   /** the editor's page in sandbox mode (the caller sends it when it changed) */
   sandboxPage(pg: SandboxPage): void {
     if (!this.connected || !this.hasSandbox) return;
-    this.out!.send(sandboxFrame(pg));
+    this.post(sandboxFrame(pg));
   }
 
   /** show a device page on the FM-1 (indices into the binary's device pages section) */
   focus(device: number, page: number): void {
     if (!this.connected || !this.hasPages || device < 0) return;
-    this.out!.send(focusFrame(device, page));
+    this.post(focusFrame(device, page));
   }
 
   /** the FM-1 glides a preset's rows and dips a stepped one (feature bit 44, #1545) */
@@ -1634,9 +1684,9 @@ export class DeviceLink {
       if (mi < 0) return false;
       frames.push(bypassFrame(mi, on));
     }
-    this.out!.send(presetLiveFrame(true, dev));
-    for (const f of frames) this.out!.send(f);
-    this.out!.send(presetLiveFrame(false, dev, name));
+    this.post(presetLiveFrame(true, dev));
+    for (const f of frames) this.post(f);
+    this.post(presetLiveFrame(false, dev, name));
     return true;
   }
 
@@ -1644,7 +1694,7 @@ export class DeviceLink {
   bypass(patch: Patch, moduleId: number, on: boolean): void {
     if (!this.connected) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.out!.send(bypassFrame(mi, on));
+    if (mi >= 0) this.post(bypassFrame(mi, on));
   }
 
   /** a played message sent on to the FM-1 under Live (main.ts sink.play), on the MIDI channel it came on (#1155: a Voice

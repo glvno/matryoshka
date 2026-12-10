@@ -68,6 +68,7 @@ function fake() {
       if (r.cmd !== CMD.ack || r.payload[0] !== cmd || (seq !== undefined && r.payload[1] !== seq)) throw new Error('no answer from the FM-1');
       if (r.payload[2]) throw new Error(`FM-1: status ${r.payload[2]}`);
     },
+    transfer: (fn) => fn(),
   };
   return { t, slots, sent };
 }
