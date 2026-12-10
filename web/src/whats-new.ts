@@ -14,7 +14,7 @@ export const HIGHLIGHTS: Record<string, string[]> = {
   '1.40': [
     'Palette scenes: Save scene… in the patch\'s ⋯ menu changes the presets of some devices at the next bar line while the pattern plays on. On the FM-1, HOME and the scene\'s black key recall it.',
     'Hold HOME and the palette shows as a keyboard along the right edge of the FM-1\'s screen, each key named by its preset or scene.',
-    'GLO > SYSTEM 3/3 > TUNING plays every patch in just intonation on any key. In the editor, FM-1 & MIDI > Tuning sends it to every FM-1 at once.',
+    'GLO > SYSTEM 3/4 > TUNING plays every patch in just intonation on any key. In the editor, FM-1 & MIDI > Tuning sends it to every FM-1 at once.',
     'Install the factory sounds again when the editor offers them: version 33 brings Cassia 1\'s line 2 envelopes back to the FM-1.',
   ],
   '1.39': [
@@ -24,7 +24,7 @@ export const HIGHLIGHTS: Record<string, string[]> = {
     'Install the factory sounds again when the editor offers them: they carry the GUIDE\'s words for ROW PREVIEW.',
   ],
   '1.38': [
-    'Bluetooth MIDI: turn on GLO > SYSTEM 3/3 > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
+    'Bluetooth MIDI: turn on GLO > SYSTEM 3/4 > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
     'New factory sounds, version 32: install them when the editor offers. Until then the FM-1 plays its three built-in patches alone and says FACTORY SOUNDS MISSING.',
     'Verona Drum 1 and Canvas now come with the factory sounds, which makes room in the firmware for Bluetooth MIDI.',
   ],

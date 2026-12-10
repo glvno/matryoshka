@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Bluetooth MIDI, the FM-1 as a peripheral only (#594, D-1372, D-1377). The stack in ble/ and the radio driver in
+/* Bluetooth MIDI: the FM-1 as a peripheral (#594, D-1372, D-1377), and FM-1 LINK, the central role towards another FM-1
+ * (#595, ble_link.h: no pairing). The stack in ble/ and the radio driver in
  * hal/fm1_ble.h, fm1_ble_rf.h are w0ts/optimist's (GPL-3.0-only OR MPL-2.0, taken as GPL-3.0-only); the radio's
  * start-up program is the factory region's radio section (D-1374, D-1388); without stock's radio trims the start measures
  * its own calibration (hal/fm1_rf_cal.h, Melodee's, Apache-2.0, D-1387). This file is ours, after Optimist's
@@ -15,7 +16,7 @@
  *         Standard scale/octave tuning is taken (tuning.h tun_ble_in, then ble_poll hands it to mts_frame, #1795); none goes
  *         out (D-1379).
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
- *         up (USB started) and not in safe mode. GLO > SYSTEM 3/3 BLUETOOTH ON (cfg.bluetooth, kept in the settings
+ *         up (USB started) and not in safe mode. GLO > SYSTEM 3/4 BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
  *         without them the start measures them, D-1387), the address from the flash's unique ID (the name Matryoshka
  *         XXXX, D-1384), BLE's two interrupt vectors attached with the interrupts off and the locked top of RAM opened
@@ -27,11 +28,18 @@
  *   halt  an update session takes ota_dec back and update mode runs nothing Bluetooth: ble_halt stops the radio and it
  *         stays off until the next boot (D-1375, D-1383).
  * DIAG pages BLE_PAGE_FIRST..BLE_PAGE_LAST (tools/m1_link.py ble): ble_diag below. The link layer drops a link whose
- * central stopped answering itself (#1767): the events' path, and ble_poll's check for events that stopped. */
+ * central stopped answering itself (#1767): the events' path, and ble_poll's check for events that stopped.
+ *   link  FM-1 LINK ON (GLO > SYSTEM 4/4, link_on) makes this FM-1 the leader: with the radio on, blk_poll scans for
+ *         the remembered FM-1 (link_peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
+ *         it as central and remembers it; MIDI then runs both ways through the rings above (ble_att.c writes to its
+ *         MIDI characteristic, its notifications come in as a central's writes do), so CLOCK OUT and TRANSPORT OUT
+ *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383). */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
-#define BLE_CENTRAL 0
+#define BLE_CENTRAL 3                  /* FM-1 LINK (#595): connecting out, minimal (no pairing, no encryption as central) */
+#define BLE_SCAN_N 4u                  /* (the scan table: FM-1 LINK needs one FM-1, not a list) */
+#define BLE_SCAN_RING 8u
 #define BLE_LL_MAX_OCTETS 27u          /* stock's PDU size; data length extension is untested on hardware (Optimist §12) */
 #define BLE_LL_TX_RING 256u            /* D-1375: the link layer's state fits ota_dec (640 B) with this ring ... */
 #define BLE_ATT_MTU_MAX 122u           /* ... which holds two whole ATT frames (ble_cfg.h); BLE-MIDI's are a few bytes */
@@ -49,8 +57,42 @@ struct ble_ll_state;
 #include "ble/ble_vm.c"
 _Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
 #include "midi_ble_time.h"
+/* FM-1 LINK's bindings to the stack (ble_link.h), each stack call with the BLE interrupts held, as ble_enable */
+static void blk_hw_scan(int on)
+{
+    fm1_ble_irqs_hold(1);
+    ble_ll_scan(on);
+    fm1_ble_irqs_hold(0);
+}
+static int blk_hw_connect(const uint8_t addr[6], uint8_t addr_rand)
+{
+    struct ble_peer p;
+    int r;
+    memset(&p, 0, sizeof p);
+    memcpy(p.addr, addr, 6);
+    p.addr_rand = addr_rand;
+    fm1_ble_irqs_hold(1);
+    r = ble_central_connect(&p);
+    fm1_ble_irqs_hold(0);
+    return r;
+}
+static void blk_hw_cancel(void)
+{
+    fm1_ble_irqs_hold(1);
+    ble_central_cancel();
+    fm1_ble_irqs_hold(0);
+}
+#define blk_hw_state() ble_central_state()
+#define blk_hw_fail() ble_central_fail()
+#define blk_hw_other() ble_connected()
+#include "ble_link.h"
+static struct {
+    struct ble_scan_tab found;
+    struct blk_run run;
+    uint32_t aged;                      /* fm1_ms of the table's last age pass */
+} blk ENG_POOL;
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
-#define BLE_PAGE_LAST 216u
+#define BLE_PAGE_LAST 221u
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */
@@ -264,6 +306,9 @@ static int ble_set(int on)
             return BLE_ALREADY;
         fm1_ble_irqs_hold(1);
         ble_on = 0;
+        ble_ll_scan(0);                 /* (FM-1 LINK's scan wish too: ON again advertises first) */
+        blk.run.st = BLK_OFF;
+        blk.run.scanning = 0;
         ble_enable(0);
         ble_release = 1;
         fm1_ble_irqs_hold(0);
@@ -308,20 +353,47 @@ static int ble_set(int on)
     return BLE_OK;
 }
 
+/* main loop, the radio on: FM-1 LINK (ble_link.h). The scan's reports into the table, aged every second, then a step;
+ * a newly remembered FM-1 is kept 5 s later without SAVE, as BLUETOOTH */
+static void blk_poll(void)
+{
+    uint8_t pdu[2u + 37u];
+    uint16_t rssi;
+    uint32_t i, n;
+    for (i = 0; i < BLE_SCAN_RING && (n = ble_ll_scan_take(pdu, &rssi)); i++)
+        ble_scan_add(&blk.found, pdu, n, rssi, fm1_ms);
+    if (fm1_ms - blk.aged >= 1000u) {
+        blk.aged = fm1_ms;
+        ble_scan_age(&blk.found, fm1_ms);
+    }
+    if (blk_step(&blk.run, &blk.found, link_peer, link_on, fm1_ms))
+        gt_changed(fm1_ms);
+}
+
+/* menu.c, FORGET turned right (link_peer already cleared): with the radio on, a link or an attempt ends and the search
+ * starts afresh */
+static void blk_forget(void)
+{
+    if (ble_up && ble_on)
+        blk_forgot(&blk.run, &blk.found, fm1_ms);
+}
+
 /* main loop, every pass: BLUETOOTH ON saved or chosen starts the radio at the first quiet moment (D-1386; tried every
  * 500 ms, the radio section's check every 5 s while it is missing), OFF stops it */
 static const char *ble_row_text(void);
+static const char *blk_row_text(void);
 static void ble_poll(void)
 {
-    static const char *shown;
-    const char *t = ble_row_text();
+    static const char *shown, *shown_link ENG_POOL;   /* (FM-1 LINK's in the pool: RAM has no room) */
+    const char *t = ble_row_text(), *l = blk_row_text();
     if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795) */
         (void)mts_frame(ble_sx, ble_sx_n);
         ble_sx_n = 0;
     }
-    if (t != shown) {                   /* (GLO > SYSTEM 3/3 on screen: its row shows the new state) */
+    if (t != shown || l != shown_link) {   /* (GLO > SYSTEM 3/4 or 4/4 on screen: its rows show the new state) */
         shown = t;
-        if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 == 2u)
+        shown_link = l;
+        if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 >= 2u)
             ui_dirty = 1;
     }
     if (!cfg.bluetooth && !ble_forced) {
@@ -333,6 +405,7 @@ static void ble_poll(void)
         fm1_ble_irqs_hold(1);
         ble_ll_supervise();
         fm1_ble_irqs_hold(0);
+        blk_poll();
     }
     if (ble_on || !ble_allowed || ble_gone || ble_skip ||
         fm1_ms - ble_try_ms < (ble_last == BLE_NO_RADIO ? 5000u : 500u))
@@ -350,9 +423,26 @@ static const char *ble_row_text(void)
         return "OFF NOW";
     if (ble_skip)
         return "SKIPPED";
-    if (ble_on)
-        return ble_up && ble_connected() ? "CONNECTED" : "VISIBLE";
+    if (ble_on)                         /* (LEADING: FM-1 LINK searches or connects, so this FM-1 is not visible) */
+        return ble_up && ble_connected() ? "CONNECTED" : blk.run.scanning || blk.run.st == BLK_CONNECT ? "LEADING" : "VISIBLE";
     return ble_last == BLE_NO_RADIO ? "NO CONTENT" : "WAITING";
+}
+
+/* the FM-1 LINK row's value (menu.c), at most 10 characters: OFF; BT OFF (BLUETOOTH is OFF); WAITING (the radio is not
+ * on: the BLUETOOTH row says why); SEARCHING; BUSY (a Mac's link to this FM-1 holds the search); CONNECTING; LINKED */
+static const char *blk_row_text(void)
+{
+    if (!link_on)
+        return "OFF";
+    if (!cfg.bluetooth)
+        return "BT OFF";
+    if (!ble_up || !ble_on)
+        return "WAITING";
+    if (blk.run.st == BLK_CONNECT)
+        return "CONNECTING";
+    if (blk.run.st == BLK_LINKED)
+        return "LINKED";
+    return blk.run.st == BLK_SEARCH && !blk.run.scanning && ble_connected() ? "BUSY" : "SEARCHING";
 }
 
 /* main.c, before an update session and in update mode: the session decodes into ota_dec, the link layer's state
@@ -366,6 +456,8 @@ static void ble_halt(void)
     fm1_ble_irqs_hold(1);
     ble_enable(0);
     ble_on = ble_up = 0;
+    blk.run.st = BLK_OFF;               /* (FM-1 LINK with it: ota_dec, the link layer's state, is the session's now) */
+    blk.run.scanning = 0;
     ble_out_on = 0;
     ble_release = 1;                    /* (TIMER5's poll ends the notes a central left on) */
 }
@@ -378,14 +470,22 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
     return 4u * n;
 }
 
-/* DIAG (tools/m1_link.py ble): 210 the state (flags; the start-up's breadcrumb now, its interrupts, the previous run's;
+/* DIAG (tools/m1_link.py ble): 210 the state (flags, FM-1 LINK's state and why its last attempt or link ended; the
+ * start-up's breadcrumb now, its interrupts, the previous run's;
  * the radio program's ops and groups; its timeouts; the address), 211 start / 212 stop until the next change of the
  * BLUETOOTH row, not saved (both: the answer, the start's us and the measured calibration's results), 213 the MIDI
  * counters, 214 the radio driver's counters and its longest handler (audio nested in it included, ticks; read clears),
  * 215 the central's link-control messages and how links ended (ble_ll.c ble_ll_ctl), the link's interval and
  * supervision timeout, and the incoming send times (D-1397: the latest arrival after its time, ms, and the offset's
  * restarts), 216 the MIDI clock follower's state (clock_in.h cin_follow_state: any source's clock, here for the rig's
- * Bluetooth sessions) */
+ * Bluetooth sessions), 217 FM-1 LINK's scan (#595: the scan's events and reports, the ring's losses, the table's
+ * counters since its last clearing), 218 the table's four entries (each: in use, BLE-MIDI, random address, a name,
+ * the address's two lowest octets, its hits; then the name's last four characters), 219 the active scan (the driver's
+ * SCAN_REQs, the SCAN_RSPs after them and in all, reports with a bad status and of them headed SCAN_RSP, the backoff's
+ * upperLimit now and its largest; the table's SCAN_RSPs from a device in it and from none; each entry's SCAN_REQs and
+ * SCAN_RSPs), 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets) and 221 FM-1 LINK's last
+ * attempt (#1814: the failure's code, the LL reason, ATT error or SMP reason; then where the ATT client is and where its
+ * last attempt ended, ble_gattc_diag) */
 static void cin_follow_state(uint32_t *v);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
@@ -394,7 +494,8 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
                (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5 | (uint32_t)ble_armed << 6 | (uint32_t)ble_skip << 7 |
                (uint32_t)ble_gone << 8 | (uint32_t)fm1_rf_cal_on << 9 | (uint32_t)ble_allowed << 10 |
-               (uint32_t)cfg.bluetooth << 11 | (uint32_t)ble_last << 16;
+               (uint32_t)cfg.bluetooth << 11 | (uint32_t)link_on << 12 | (uint32_t)blk.run.st << 13 |
+               (uint32_t)ble_last << 16 | (uint32_t)blk.run.fail << 24;
         v[1] = fm1_ble_bc.now;
         v[2] = fm1_ble_bc.irqs;
         v[3] = fm1_ble_bc.prev;
@@ -443,6 +544,57 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
     if (page == 216u) {
         cin_follow_state(v);
         return ble_put_words(out, v, 8);
+    }
+    if (page == 217u) {
+        v[0] = drv.scan_evts;
+        v[1] = bscan.w;
+        v[2] = bscan.lost;
+        v[3] = blk.found.reports;
+        v[4] = blk.found.kept;
+        v[5] = blk.found.dropped_full;
+        v[6] = blk.found.ignored_type | blk.found.bad_ad << 16;
+        v[7] = (uint32_t)drv.state | (uint32_t)blk.run.scanning << 8 | (uint32_t)blk.run.st << 16;
+        return ble_put_words(out, v, 8);
+    }
+    if (page == 218u) {
+        uint32_t i;
+        for (i = 0; i < 4u; i++) {
+            const struct ble_found *e = &blk.found.e[i];
+            const char *nm = e->name;
+            uint32_t k = 0;
+            while (k < BLE_NAME_MAX && nm[k])
+                k++;
+            nm += k > 4u ? k - 4u : 0u;         /* (the name's last four characters: an FM-1's four hex digits) */
+            v[2u * i] = (uint32_t)e->used | (uint32_t)e->midi << 1 | (uint32_t)e->addr_rand << 2 | (uint32_t)(e->name_type != 0) << 3 |
+                        (uint32_t)e->addr[0] << 8 | (uint32_t)e->addr[1] << 16 | (uint32_t)e->hits << 24;
+            v[2u * i + 1u] = (uint32_t)(uint8_t)nm[0] | (uint32_t)(uint8_t)nm[1] << 8 | (uint32_t)(uint8_t)nm[2] << 16 |
+                             (uint32_t)(uint8_t)nm[3] << 24;
+        }
+        return ble_put_words(out, v, 8);
+    }
+    if (page == 219u) {
+        uint32_t i;
+        v[0] = drv.sc_req;
+        v[1] = drv.sc_rsp_req;
+        v[2] = drv.sc_rsp;
+        v[3] = (drv.sc_bad & 0xFFFFu) | drv.sc_bad_rsp << 16;
+        v[4] = (uint32_t)drv.bo_upper | (uint32_t)drv.bo_max << 16;
+        v[5] = (uint32_t)blk.found.rsp_found | (uint32_t)blk.found.rsp_unknown << 16;
+        v[6] = v[7] = 0;
+        for (i = 0; i < 4u; i++) {
+            v[6] |= (uint32_t)blk.found.e[i].req << 8u * i;
+            v[7] |= (uint32_t)blk.found.e[i].rsp << 8u * i;
+        }
+        return ble_put_words(out, v, 8);
+    }
+    if (page == 220u) {
+        memcpy(v, blk.found.rsp_raw, sizeof blk.found.rsp_raw);
+        return ble_put_words(out, v, 3);
+    }
+    if (page == 221u) {
+        v[0] = ble_central_code();
+        ble_gattc_diag(v + 1);
+        return ble_put_words(out, v, 6);
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;

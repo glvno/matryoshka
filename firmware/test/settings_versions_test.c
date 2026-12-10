@@ -44,6 +44,9 @@ static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
 static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg;   /* (ui.c's) */
+static uint8_t link_on, link_peer[4];   /* (ui.c's) */
+#define LINK_PEER_ON 1u                                       /* (ui.c's) */
+#define LINK_PEER_RANDOM 2u
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
@@ -67,10 +70,11 @@ static const older_t OLDER[] = {
     {"1.33.0 .. 1.36.2", 16u, X(4), 1, 50u, 1},
     {"1.36.3 .. 1.37.1", 16u, X(5), 1, 50u, 1},
     {"1.38.0", 16u, X(6), 1, 50u, 1},
-    {"1.39.0", 16u, X(7), 1, 50u, 1},
+    {"1.39.0, 1.39.1", 16u, X(7), 1, 50u, 1},
+    {"1.40.0", 16u, X(7) + TUN_BYTES, 1, 50u, 1},
 };
 #define N_OLDER (sizeof OLDER / sizeof OLDER[0])
-_Static_assert(SET_EXT_N == X(7) + TUN_BYTES, "this firmware appends TUNING (#1795) to 1.39's extension");
+_Static_assert(SET_EXT_N == X(7) + TUN_BYTES + LINK_BYTES, "this firmware appends FM-1 LINK and the FM-1 remembered (#595) to 1.40's extension");
 
 /* ---- settings values: the extension's bytes past its two-byte head (SET_EXT_N), and the record's bytes */
 static uint8_t DEF[SET_EXT_N];           /* as made */
@@ -93,6 +97,9 @@ static void values(int v)                /* v 0: as made; 1..3: every setting of
     cfg.tun_key = v ? TUN_MTS : 0u;      /* (#1795: a received tuning, its table's every packed byte off 0) */
     cfg.tun_out = v != 0;
     for (uint32_t k = 0; k < 12u; k++) eng_tun[k] = (int16_t)(v ? 4 * (0x111 * v + (int)k) : 0);
+    link_on = v != 0;
+    for (uint32_t i = 0; i < 4u; i++)                         /* (every byte off as made: a remembered FM-1, random or not) */
+        link_peer[i] = v ? (uint8_t)(i ? 40u * (uint32_t)v + i : v == 2 ? LINK_PEER_ON : LINK_PEER_ON | LINK_PEER_RANDOM) : 0u;
 }
 static void raw_now(uint8_t *raw)        /* this firmware's settings as the extension's bytes */
 {
@@ -313,7 +320,7 @@ int main(void)
     }
 
     {   /* more than 48 patches (the 60-slot layout): the settings record goes below sector 50 while one is free there, so a
-         * release from 1.26 to 1.38 that claims the 48-slot layout (a patch deleted since) keeps its extension */
+         * release from 1.26 to 1.39 that claims the 48-slot layout (a patch deleted since) keeps its extension */
         const older_t *o = &OLDER[N_OLDER - 1u];
         uint8_t patch[16] = {7}, base[16], raw[SET_EXT_N], lv;
         char nm[17];
@@ -335,7 +342,7 @@ int main(void)
         values(2);
         cur_write(b2);
         assert(sl_sec[SL_SETTINGS] < SL_L48.nsec);
-        old_boot(o);                                  /* (1.38's claim: 48 patches, the 48-slot layout) */
+        old_boot(o);                                  /* (1.39's claim: 48 patches, the 48-slot layout) */
         assert(old_read(o, base, raw, nm, &lv) && !memcmp(base, b2, 16));
         for (uint32_t k = 0; k < SET_EXT_N; k++) assert(raw[k] == (k < o->ext ? v2[k] : DEF[k]));
         puts("60-slot layout: the settings record stays below sector 50 while there is room");

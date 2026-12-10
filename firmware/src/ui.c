@@ -37,16 +37,16 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
 static uint8_t menu_tab;
 static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
-                                                 * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
-                                                 * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843, ROW PREVIEW, #1636; SYSTEM 1/3, 2/3: EDITOR, #702, 3.5MM OUT, #631,
-                                                 * 3/3: BLUETOOTH, D-1389) */
-static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t == MT_SYSTEM ? 3u : t == MT_PANEL ? 2u : 1u; }   /* a tab's pages */
+                                                * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
+                                                * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843, ROW PREVIEW, #1636; SYSTEM 1/4, 2/4: EDITOR, #702, 3.5MM OUT, #631,
+                                                * 3/4: BLUETOOTH, D-1389, TUNING and TUNING OUT, #1795, 4/4: FM-1 LINK and FORGET, #595) */
+static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI || t == MT_SYSTEM ? 4u : t == MT_PANEL ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
 static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */
 /* MPE (#1404, experimental): cfg.mpe in the MPE row's order, OFF / AUTO / ON (midi_input.h; settings_ext.h keeps its own
@@ -88,11 +88,18 @@ static struct {
                                          * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+/* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
+ * made; link_peer, the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its address's three
+ * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
+ * spare, and an array in cfg, its address taken, would keep cfg from being split into bytes (64 B more) */
+static uint8_t link_on ENG_POOL, link_peer[4] ENG_POOL;
 #define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
 #define TUN_ADAPT 14u                   /* cfg.tun_key: ADAPT (#1834, zero-sum), then 15 .. 26 ADAPT C .. B (anchored) */
 #define TUN_LAST 26u
 /* TUNING's place in the menu's order: EQUAL, JI C .. B, ADAPT, ADAPT C .. B, then MTS (a tuning received) last */
 #define TUN_PLACE(k) ((k) < TUN_MTS ? (k) : (k) == TUN_MTS ? TUN_LAST : (k) - 1u)
+#define LINK_PEER_ON 1u                 /* link_peer[0]: an FM-1 is remembered */
+#define LINK_PEER_RANDOM 2u             /* ... at a random (static) address */
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
@@ -127,6 +134,8 @@ static void cfg_defaults(void)
     cfg.row_quiet = 0;                  /* (and ROW PREVIEW ON, #1636) */
     cfg.tun_out = 0;                    /* (and TUNING OUT OFF, TUNING EQUAL: the sounding notes too, #1795) */
     tun_key(0);
+    link_on = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */
+    memset(link_peer, 0, sizeof link_peer);
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

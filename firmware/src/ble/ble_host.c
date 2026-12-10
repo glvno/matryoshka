@@ -61,7 +61,7 @@ BLE_API uint8_t ble_gap_name(const uint8_t **p)
 
 BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random)
 {
-    uint8_t ad[3 + 18], sr[31], n;
+    uint8_t ad[31], sr[31], n, k;
     ad[0] = 2;                                 /* flags: LE General Discoverable, BR/EDR not supported */
     ad[1] = 0x01;
     ad[2] = 0x06;
@@ -70,11 +70,18 @@ BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random)
     ble_cpy(ad + 5, BLE_UUID_MIDI_SVC, 16);
     gap_name(addr);
     n = bgap.n;
+    /* Matryoshka (#1814, D-1384): the name's first 8 characters in the advert too ("Matryosh", shortened: AD 0x08; the
+     * 31 octets are full), since some scanners (a Mac's advertising) answer a scan request with an empty response, and a
+     * scanner that only reads adverts still finds an FM-1. The scan response keeps the whole name. */
+    k = n > 8u ? 8u : n;
+    ad[21] = (uint8_t)(k + 1u);
+    ad[22] = n > k ? 0x08 : 0x09;
+    ble_cpy(ad + 23, (const uint8_t *)bgap.s, k);
     sr[0] = (uint8_t)(n + 1u);
     sr[1] = 0x09;                              /* complete local name */
     ble_cpy(sr + 2, (const uint8_t *)bgap.s, n);
     ble_ll_init(addr, addr_random);
-    ble_ll_set_adv_data(ad, sizeof ad, sr, (uint8_t)(n + 2u));
+    ble_ll_set_adv_data(ad, (uint8_t)(23u + k), sr, (uint8_t)(n + 2u));
     ble_att_reset();
 }
 

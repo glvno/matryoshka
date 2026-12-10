@@ -35,7 +35,10 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; FM-1 LINK and the FM-1 remembered, #595) */
+static uint8_t link_on, link_peer[4];                         /* (ui.c's: FM-1 LINK and the FM-1 it remembers, #595) */
+#define LINK_PEER_ON 1u                                       /* (ui.c's) */
+#define LINK_PEER_RANDOM 2u
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define CIN_DELAY_MAX 200u
 #define VEL_LEVEL_STEP 5u
@@ -61,7 +64,7 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; cfg.mpe = MPE_OFF; settings_ext_pack(ext);   /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
     assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
@@ -251,6 +254,39 @@ static void settings_ext_test(void)
         sl_scan(); settings_ext_load();
         assert(!cfg.tun_key && !cfg.tun_out);
         for (k = 0; k < 12; k++) assert(!eng_tun[k]);
+    }
+    {   /* #595: FM-1 LINK and the FM-1 remembered, after TUNING, one byte of flags and the address's three lowest octets:
+         * kept across a power cycle; an extension from before them (TUNING's, 55 bytes) reads OFF and none; a memory without
+         * its remembered bit reads none, and flag bits it does not know go */
+        static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc;
+        assert(SET_EXT_LEN == 63u);                             /* (D-1396: one byte of the 64 every release reads is left) */
+        cfg.row_quiet = 1; link_on = 1; memcpy(link_peer, peer, 4); settings_ext_pack(old);
+        assert(old[LINK_AT] == (1 | (LINK_PEER_ON | LINK_PEER_RANDOM) << 1) && !memcmp(old + LINK_AT + 1, peer + 1, 3));
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        link_on = 0; memset(link_peer, 0, 4); cfg.row_quiet = 0; sl_scan(); settings_ext_load();
+        assert(link_on == 1 && !memcmp(link_peer, peer, 4) && cfg.row_quiet == 1);
+        old[1] = MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, 4u + old[1]) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!link_on && !link_peer[0] && !link_peer[1] && cfg.row_quiet == 1);
+        link_on = 1; memcpy(link_peer, peer, 4); settings_ext_pack(old);
+        old[LINK_AT] |= 0xF0u;                                  /* (bits a later firmware might set) */
+        crc = m1_crc16(old, 2u + SET_EXT_N);
+        old[2u + SET_EXT_N] = (uint8_t)crc;
+        old[3u + SET_EXT_N] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        link_on = 0; memset(link_peer, 0, 4); sl_scan(); settings_ext_load();
+        assert(link_on == 1 && !memcmp(link_peer, peer, 4));
+        link_peer[0] = LINK_PEER_RANDOM; settings_ext_pack(old);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!link_peer[0] && !link_peer[1] && !link_peer[3]);
+        cfg.row_quiet = 0; link_on = 0;
     }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};

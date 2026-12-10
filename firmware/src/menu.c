@@ -148,6 +148,18 @@ static void menu_value(uint32_t row, char *out)
         break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
+    case MR_LINK: p = put(p, blk_row_text()); break;    /* (#595: OFF, or ON's state: SEARCHING, CONNECTING, LINKED ...) */
+    case MR_FORGET:                              /* (#595) the FM-1 remembered, as its name ends (Matryoshka A1B2: its
+                                                  * address's two lowest octets, D-1384), or NONE */
+        if (link_peer[0] & LINK_PEER_ON) {
+            static const char HEX[] = "0123456789ABCDEF";
+            *p++ = HEX[link_peer[2] >> 4];
+            *p++ = HEX[link_peer[2] & 15u];
+            *p++ = HEX[link_peer[1] >> 4];
+            *p++ = HEX[link_peer[1] & 15u];
+        } else
+            p = put(p, "NONE");
+        break;
     case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
     case MR_TUNING: {                            /* (#1795, #1834) EQUAL, JI C .. JI B, ADAPT, ADAPT C .. ADAPT B, MTS */
         uint32_t k = cfg.tun_key, key = k < TUN_MTS ? k : k - TUN_ADAPT;   /* (the key + 1; 0 none) */
@@ -442,6 +454,23 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         if ((uint32_t)up != cfg.bluetooth) {
             cfg.bluetooth = (uint8_t)up;
             ble_forced = 0;
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_LINK:                                       /* FM-1 LINK (#595): ON, this FM-1 leads: with the radio on it searches
+                                                         * for the remembered FM-1, else the first heard, and connects to it
+                                                         * (midi_ble.c blk_poll); kept 5 s later without SAVE, as BLUETOOTH, so
+                                                         * it reconnects after the next boot's radio start */
+        if ((uint32_t)up != link_on) {
+            link_on = (uint8_t)up;
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_FORGET:                                     /* FORGET (#595): a turn right forgets the FM-1 remembered; a link
+                                                         * to it ends, and FM-1 LINK searches for any FM-1 again */
+        if (up && (link_peer[0] & LINK_PEER_ON)) {
+            memset(link_peer, 0, sizeof link_peer);
+            blk_forget();
             gt_changed(fm1_ms);
         }
         break;

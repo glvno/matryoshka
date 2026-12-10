@@ -4,7 +4,7 @@ Terms Matryoshka uses in a specific sense. One `### Term` heading each, in alpha
 
 ### Adaptive tuning
 
-A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/3 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
+A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/4 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
 
 ### Amendment
 
@@ -249,6 +249,10 @@ Per-part offsets of a poly assembly (detune, drift, brightness, envelope times, 
 ### FM-1 chip
 
 The status-line indicator that shows the editor's link to the FM-1 (not connected, synced, not synced, patch too big to sync) and opens FM-1 & MIDI.
+
+### FM-1 LINK
+
+Two FM-1s playing together over Bluetooth, with no cable and no computer. One FM-1, the leader, has GLO > SYSTEM 4/4 > FM-1 LINK ON: it finds the other FM-1, connects to it and remembers it for the next power-on. Notes, controls and clock then go both ways ([D-1396](link-and-midi.md#D-1396)). Avoid: Ableton Link, which is a different thing (a tempo shared over a network).
 
 ### Font area
 

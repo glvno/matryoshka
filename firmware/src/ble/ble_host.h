@@ -34,6 +34,7 @@ BLE_API void ble_gattc_start(void);
 BLE_API void ble_gattc_retry(void);                     /* the link is encrypted: the request that asked again */
 BLE_API int ble_gattc_rx(const uint8_t *p, uint16_t n); /* 1: a PDU for the client (responses, notifications) */
 BLE_API uint16_t ble_gattc_midi(void);                  /* the MIDI I/O value handle once subscribed, else 0 */
+BLE_API void ble_gattc_diag(uint32_t v[5]);             /* (Matryoshka #1814) DIAG 221: where it is and where it ended */
 BLE_API void ble_gattc_event(uint32_t now);
 /* ble_central.c: the host's side of the central role */
 BLE_API void ble_central_connected(void);

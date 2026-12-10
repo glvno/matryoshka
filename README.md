@@ -128,13 +128,13 @@ The FM-1's controls, by where it is (the same table makes the FM-1's controls sh
 
 * **FX, LFO, EDIT, ARP** are patch buttons: the patch decides what each does (a gate, a Toggle that bypasses a module or assembly, or a list of device pages). In a patch with FX drawers or effects, FX opens the effects instead of its own mapping; without them it does what the patch maps it to, and set to Nothing it says `NO FX IN THE RACK`.
 * **SAVE held at power-on** boots in safe mode: it plays the fallback patch compiled into the firmware and reads nothing from flash (`SAFE MODE: RESTART TO EXIT`); the stored state stays in flash for the next normal boot, MENU > SYSTEM > FACTORY RESET erases it. A boot that did not get through makes the next one safe by itself; two failed boots in a row go to update mode. See [D-154](docs/ledger/firmware-install.md#D-154) and [D-155](docs/ledger/firmware-install.md#D-155).
-* **Bluetooth MIDI** (GLO > SYSTEM 3/3 > BLUETOOTH, 1.38) carries notes, controls and clock only; the editor, updates and FM-1 Live need the FM-1 on USB. Notes and controls from the FM-1 go out over Bluetooth only with GLO > MIDI > MIDI OUT ON, the same setting as USB.
+* **Bluetooth MIDI** (GLO > SYSTEM 3/4 > BLUETOOTH, 1.38) carries notes, controls and clock only; the editor, updates and FM-1 Live need the FM-1 on USB. Notes and controls from the FM-1 go out over Bluetooth only with GLO > MIDI > MIDI OUT ON, the same setting as USB. **FM-1 LINK** (GLO > SYSTEM 4/4, the page after BLUETOOTH's) on one FM-1 makes it connect to another FM-1 that has BLUETOOTH ON, with no pairing, and reconnect to it after each power-on; FORGET lets it find another ([D-1396](docs/ledger/link-and-midi.md#D-1396)).
 
 ### Sync to Ableton Live over Bluetooth (Mac)
 
 Live can clock the FM-1 over Bluetooth MIDI today:
 
-1. On the FM-1, turn on GLO > SYSTEM 3/3 > BLUETOOTH.
+1. On the FM-1, turn on GLO > SYSTEM 3/4 > BLUETOOTH.
 2. On the Mac, open Audio MIDI Setup, choose Window > Show MIDI Studio and click **Bluetooth**. Click **Connect** next to `Matryoshka` and its four letters and digits.
 3. In Live, open Settings > Link, Tempo & MIDI. On the FM-1's Bluetooth output port turn on **Sync**, and **Track** or **Remote** too if you want to send it notes or map its controls.
 4. On the FM-1, set GLO > MIDI 1/4 > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > MIDI 2/4 > TRANSPORT IN).
@@ -296,7 +296,7 @@ What to watch for:
 
 - The Quantizer tunes only what comes before it. The Voicing's `pitch` already carries pitch bend, so a bend would move in scale steps. Take the bend out before the Quantizer and add it back after: a Math module's `sub` output (`a` the Voicing's `pitch`, `b` its `bend`, `kb` at 1/6) into the Quantizer, and a second Math's `add` output after it. Put glide (a Slew limiter) and vibrato after the Quantizer too. JI Fifths Drift is wired this way.
 - A seven-note scale such as `just major` pulls the other five keys to its nearest notes, so two keys can play the same note. A 12-note just scale keeps every key.
-- Keep GLO > SYSTEM 3/3 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
+- Keep GLO > SYSTEM 3/4 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
 
 ## Every chord pure: adaptive just intonation
 

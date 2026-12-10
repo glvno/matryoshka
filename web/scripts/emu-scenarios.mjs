@@ -1822,7 +1822,7 @@ async function main() {
       await emu.tap(B.glo);
       await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
     },
-    async tuning() {   // #1795: GLO > SYSTEM 3/3 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
+    async tuning() {   // #1795: GLO > SYSTEM 3/4 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
                        // the MIDI Tuning Standard's 2-byte real-time scale/octave message once TUNING OUT is on; the editor's
                        // FM-1 & MIDI > Tuning sends JI E to the ticked outputs (the emulator's port): the FM-1 shows MTS and
                        // sends nothing on; Equal: EQUAL again
@@ -1844,7 +1844,7 @@ async function main() {
         }
       });
       const tab = await menuTo('TUNING OUT');
-      await check('tuning: GLO > SYSTEM 3/3 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
+      await check('tuning: GLO > SYSTEM 3/4 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
         && (await rowValue('TUNING OUT')) !== 'ON');
       await mts();
       for (let i = 0; i < 3; i++) {
@@ -1873,7 +1873,7 @@ async function main() {
       await page.evaluate(() => localStorage.removeItem('matryoshka.tuning'));
       await check('tuning: GLO again: the device page', await menuClose());
     },
-    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/3 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
+    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/4 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
                             // (poly): C E G then A C E over USB MIDI; TUNING OUT sends each chord's table as real-time MTS,
                             // the same bytes the editor's tuning.ts builds for C major, then A minor (pure over the root,
                             // averaging to equal temperament)
@@ -1899,7 +1899,7 @@ async function main() {
           });
         }
       });
-      await check('adaptTuning: GLO > SYSTEM 3/3', await menuTo('TUNING OUT'));
+      await check('adaptTuning: GLO > SYSTEM 3/4', await menuTo('TUNING OUT'));
       for (let i = 0; i < 13; i++) {   // (EQUAL, JI C .. JI B, then ADAPT)
         await emu.turn(ENC.k2, 1);
         await emu.elapse(150);
@@ -2720,11 +2720,11 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
-    async clickAlways() {   // D-1478: GLO > SYSTEM 3/3 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
+    async clickAlways() {   // D-1478: GLO > SYSTEM 3/4 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
       await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
       const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);
       const tab = await menuTo('CLICK');
-      await check('click always: GLO > SYSTEM 3/3 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
+      await check('click always: GLO > SYSTEM 3/4 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
       if (!tab) return;
       await emu.turn(ENC.k4, 1);
       await check('click always: K4 right: ALWAYS', await emu.waitText('ALWAYS', 2000));
@@ -7034,14 +7034,14 @@ async function main() {
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
       if (DEVICE) return skip('editor ignore: the editor leaves an FM-1 at IGNORE alone', 'the test tools\' page connects to it by design (#702)');
-      /** GLO > SYSTEM's second page (ALGO steps MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/2, SYSTEM 2/2) */
+      /** GLO > SYSTEM's second page (ALGO steps MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/4, SYSTEM 2/4; 2/2 before 1.38, 2/3 before 1.41) */
       const editorRow = async () => {
         await emu.tap(B.glo);
-        for (let i = 0; i < 8 && !(await emu.text('SYSTEM 2/2')); i++) {   // (not 'EDITOR': the footer may say FROM EDITOR)
+        for (let i = 0; i < 8 && !(await emu.text('SYSTEM 2/')); i++) {   // (not 'EDITOR': the footer may say FROM EDITOR)
           await emu.turn(ENC.algo, 1);
           await emu.elapse(300);
         }
-        return emu.text('SYSTEM 2/2');
+        return emu.text('SYSTEM 2/');
       };
       const row = await editorRow();
       const was = (await emu.text('IGNORE')) ? 'IGNORE' : 'ALLOW';   // (left as found at the end; nothing here SAVEs it)
@@ -7051,7 +7051,7 @@ async function main() {
       }
       await emu.turn(ENC.k1, 1);
       await emu.elapse(400);
-      await check('editor ignore: GLO > SYSTEM 2/2, K1 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('SYSTEM 2/2')));
+      await check('editor ignore: GLO > SYSTEM 2/4, K1 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('SYSTEM 2/')));
       await emu.snap('editor-ignore');
       const gone = await until(async () => { const x = await T(); return !x.connected ? x : null; }, 4000);
       await check('editor ignore: set while linked, the editor lets go of the FM-1', !!gone, (await T()).status ?? '');

@@ -31,7 +31,7 @@
 //!     1, open) is still down cuts the open hat
 //! 13. hardware the emulator does not model: any register besides P33 fails the test (P33's supply registers are
 //!     modelled, p33.rs: the menu's 2 CORES needs the supply setup's check to pass, and a check reads the rails after it)
-//! 14. LIMITER (D-1468): GLO > SYSTEM 2/3 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
+//! 14. LIMITER (D-1468): GLO > SYSTEM 2/4 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
 //!
 //! Snapshots of every step go to OUT (PNG); a WAV of the first run too. Steps 1..7 and 13 share one machine; the K1..K4
 //! knobs and steps 8..12 boot their own, so they run as parts side by side, a thread each (`run_parts`), each part's
@@ -1256,7 +1256,7 @@ fn bank_with_7ph(app: &[u8], presets: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, 
     Ok((f, slot as u8))
 }
 
-/// GLO > SYSTEM 2/3 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
+/// GLO > SYSTEM 2/4 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
 /// SAVE (the settings extension, written 5 s after the change)
 fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let open = |flash: Option<&[u8]>| -> Result<(Machine, bool), String> {
@@ -1269,7 +1269,7 @@ fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
         Ok((m, on))
     };
     let (mut m, on) = open(None)?;
-    t.check("limiter: GLO > SYSTEM 2/3: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
+    t.check("limiter: GLO > SYSTEM 2/4: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
     m.turn(K4, -1, 400)?;
     m.turn(K4, -1, 400)?;
     t.screen(&m, "  K4 left twice: OFF", "OFF");
@@ -1684,15 +1684,23 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     t.check("quick start: off stays off at the next power-on (the settings record)", up && !font::on_screen(m.lcd(), "QUICK START"), String::new());
     m.tap(GLO, 120, 400)?;
     t.check("GLO the moment the first page appears (#248): the menu", up && font::on_screen(m.lcd(), "MENU"), format!("header at {} ms", m.ms() - 520));
-    turn_until(&mut m, ALGO, 1, "SYSTEM 1/3", 6)?;
+    turn_until(&mut m, ALGO, 1, "SYSTEM 1/4", 6)?;
     t.screen(&m, "menu: SYSTEM > QUICK START, off (D-240)", "QUICK START");
-    t.screen(&m, "  its header: SYSTEM 1/3 (#702, D-1389)", "SYSTEM 1/3");
-    turn_until(&mut m, ALGO, 1, "SYSTEM 2/3", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's second page (#702)", "SYSTEM 2/3");
+    t.screen(&m, "  its header: SYSTEM 1/4 (#702, D-1389, D-1396)", "SYSTEM 1/4");
+    turn_until(&mut m, ALGO, 1, "SYSTEM 2/4", 3)?;
+    t.screen(&m, "menu: ALGO again, SYSTEM's second page (#702)", "SYSTEM 2/4");
     t.screen(&m, "  its EDITOR row, ALLOW as made", "ALLOW");
-    turn_until(&mut m, ALGO, 1, "SYSTEM 3/3", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's third page (D-1389)", "SYSTEM 3/3");
+    turn_until(&mut m, ALGO, 1, "SYSTEM 3/4", 3)?;
+    t.screen(&m, "menu: ALGO again, SYSTEM's third page (D-1389, D-1394)", "SYSTEM 3/4");
     t.check("  its BLUETOOTH row, OFF as made", font::on_screen(m.lcd(), "BLUETOOTH") && font::on_screen(m.lcd(), "OFF"), String::new());
+    t.check("  its TUNING row, EQUAL as made, and TUNING OUT", font::on_screen(m.lcd(), "EQUAL") && font::on_screen(m.lcd(), "TUNING OUT"), String::new());
+    turn_until(&mut m, ALGO, 1, "SYSTEM 4/4", 3)?;
+    t.screen(&m, "menu: ALGO again, SYSTEM's fourth page (D-1396)", "SYSTEM 4/4");
+    t.check(
+        "  its FM-1 LINK row, OFF as made, and FORGET, NONE as made",
+        font::on_screen(m.lcd(), "FM-1 LINK") && font::on_screen(m.lcd(), "OFF") && font::on_screen(m.lcd(), "FORGET") && font::on_screen(m.lcd(), "NONE"),
+        String::new(),
+    );
     turn_until(&mut m, ALGO, 1, "VERSION", 3)?;
     t.screen(&m, "menu: the INFO tab", "VERSION");
     t.screen(&m, "menu: the bank's slots", &format!("{} OF 64", presets.len()));
@@ -1710,13 +1718,13 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     t.screen(&m, "menu: ENV opens the environment (D-249)", "ENVIRONMENT");
     m.tap(HOME, 120, 600)?;
     t.screen(&m, "  HOME: back to the menu's GUIDE tab", "Guide");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 2/3", 4)?;
-    t.screen(&m, "menu: back from GUIDE: INFO, EQ, SYSTEM's third page, then its second", "SYSTEM 2/3");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 1/3", 3)?;
-    t.screen(&m, "menu: the SYSTEM tab's first page", "SYSTEM 1/3");
+    turn_until(&mut m, ALGO, -1, "SYSTEM 2/4", 5)?;
+    t.screen(&m, "menu: back from GUIDE: INFO, EQ, SYSTEM's fourth and third pages, then its second", "SYSTEM 2/4");
+    turn_until(&mut m, ALGO, -1, "SYSTEM 1/4", 3)?;
+    t.screen(&m, "menu: the SYSTEM tab's first page", "SYSTEM 1/4");
     m.turn(K1, 1, 400)?;
     m.tap(GLO, 2200, 800)?;
-    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "SYSTEM 1/3");
+    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "SYSTEM 1/4");
     t.snap(&m, "update-mode-from-menu");
     t.check("menu: K1 arms UPDATE MODE, GLO held 2 s enters update mode (the menu gone)", entered, String::new());
     *emulated += m.ms();
@@ -2073,9 +2081,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
     patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
-    let info = turn_until(&mut m, ALGO, 1, "VERSION", 10)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/3, 3/3, EQ, INFO
+    let info = turn_until(&mut m, ALGO, 1, "VERSION", 11)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/4, 3/4, 4/4, EQ, INFO
     t.snap(&m, "menu-info");
-    t.check("ALGO until the INFO tab (at most 10 clicks)", info, String::new());
+    t.check("ALGO until the INFO tab (at most 11 clicks)", info, String::new());
     m.tap(HOME, 120, 400)?;
     t.screen(&m, "HOME tapped: back out of the menu", DEVICE_PAGE);
     m.tap(HOME, 1000, 400)?;
