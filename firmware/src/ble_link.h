@@ -15,7 +15,7 @@
  *             rests, then searches again.
  *   REST      BLK_REST_MS with the scan off (advertising again), then SEARCH with an empty table.
  *
- * The memory (cfg.peer, settings_ext.h): byte 0 LINK_PEER_ON (an FM-1 is remembered) and LINK_PEER_RANDOM (its address
+ * The memory (link_peer, settings_ext.h): byte 0 LINK_PEER_ON (an FM-1 is remembered) and LINK_PEER_RANDOM (its address
  * is a random one), bytes 1..3 its address's three lowest octets, least significant first (the settings extension has
  * room for no more, D-1396). An FM-1 heard matches when its address type and those 24 bits agree and it advertises as an
  * FM-1 (the BLE-MIDI service, the name); the connection takes the whole address from its advertising. FORGET clears it.

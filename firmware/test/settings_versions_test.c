@@ -43,7 +43,8 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, link, peer[4]; } cfg;   /* (ui.c's) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg;   /* (ui.c's) */
+static uint8_t link_on, link_peer[4];   /* (ui.c's) */
 #define LINK_PEER_ON 1u                                       /* (ui.c's) */
 #define LINK_PEER_RANDOM 2u
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
@@ -96,9 +97,9 @@ static void values(int v)                /* v 0: as made; 1..3: every setting of
     cfg.tun_key = v ? TUN_MTS : 0u;      /* (#1795: a received tuning, its table's every packed byte off 0) */
     cfg.tun_out = v != 0;
     for (uint32_t k = 0; k < 12u; k++) eng_tun[k] = (int16_t)(v ? 4 * (0x111 * v + (int)k) : 0);
-    cfg.link = v != 0;
+    link_on = v != 0;
     for (uint32_t i = 0; i < 4u; i++)                         /* (every byte off as made: a remembered FM-1, random or not) */
-        cfg.peer[i] = v ? (uint8_t)(i ? 40u * (uint32_t)v + i : v == 2 ? LINK_PEER_ON : LINK_PEER_ON | LINK_PEER_RANDOM) : 0u;
+        link_peer[i] = v ? (uint8_t)(i ? 40u * (uint32_t)v + i : v == 2 ? LINK_PEER_ON : LINK_PEER_ON | LINK_PEER_RANDOM) : 0u;
 }
 static void raw_now(uint8_t *raw)        /* this firmware's settings as the extension's bytes */
 {

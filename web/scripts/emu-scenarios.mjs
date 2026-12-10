@@ -2720,11 +2720,11 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
-    async clickAlways() {   // D-1478: GLO > SYSTEM 3/3 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
+    async clickAlways() {   // D-1478: GLO > SYSTEM 3/4 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
       await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
       const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);
       const tab = await menuTo('CLICK');
-      await check('click always: GLO > SYSTEM 3/3 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
+      await check('click always: GLO > SYSTEM 3/4 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
       if (!tab) return;
       await emu.turn(ENC.k4, 1);
       await check('click always: K4 right: ALWAYS', await emu.waitText('ALWAYS', 2000));

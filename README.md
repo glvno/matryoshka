@@ -296,7 +296,7 @@ What to watch for:
 
 - The Quantizer tunes only what comes before it. The Voicing's `pitch` already carries pitch bend, so a bend would move in scale steps. Take the bend out before the Quantizer and add it back after: a Math module's `sub` output (`a` the Voicing's `pitch`, `b` its `bend`, `kb` at 1/6) into the Quantizer, and a second Math's `add` output after it. Put glide (a Slew limiter) and vibrato after the Quantizer too. JI Fifths Drift is wired this way.
 - A seven-note scale such as `just major` pulls the other five keys to its nearest notes, so two keys can play the same note. A 12-note just scale keeps every key.
-- Keep GLO > SYSTEM 3/3 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
+- Keep GLO > SYSTEM 3/4 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
 
 ## Every chord pure: adaptive just intonation
 

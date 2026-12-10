@@ -151,12 +151,12 @@ static void menu_value(uint32_t row, char *out)
     case MR_LINK: p = put(p, blk_row_text()); break;    /* (#595: OFF, or ON's state: SEARCHING, CONNECTING, LINKED ...) */
     case MR_FORGET:                              /* (#595) the FM-1 remembered, as its name ends (Matryoshka A1B2: its
                                                   * address's two lowest octets, D-1384), or NONE */
-        if (cfg.peer[0] & LINK_PEER_ON) {
+        if (link_peer[0] & LINK_PEER_ON) {
             static const char HEX[] = "0123456789ABCDEF";
-            *p++ = HEX[cfg.peer[2] >> 4];
-            *p++ = HEX[cfg.peer[2] & 15u];
-            *p++ = HEX[cfg.peer[1] >> 4];
-            *p++ = HEX[cfg.peer[1] & 15u];
+            *p++ = HEX[link_peer[2] >> 4];
+            *p++ = HEX[link_peer[2] & 15u];
+            *p++ = HEX[link_peer[1] >> 4];
+            *p++ = HEX[link_peer[1] & 15u];
         } else
             p = put(p, "NONE");
         break;
@@ -461,15 +461,15 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
                                                          * for the remembered FM-1, else the first heard, and connects to it
                                                          * (midi_ble.c blk_poll); kept 5 s later without SAVE, as BLUETOOTH, so
                                                          * it reconnects after the next boot's radio start */
-        if ((uint32_t)up != cfg.link) {
-            cfg.link = (uint8_t)up;
+        if ((uint32_t)up != link_on) {
+            link_on = (uint8_t)up;
             gt_changed(fm1_ms);
         }
         break;
     case MR_FORGET:                                     /* FORGET (#595): a turn right forgets the FM-1 remembered; a link
                                                          * to it ends, and FM-1 LINK searches for any FM-1 again */
-        if (up && (cfg.peer[0] & LINK_PEER_ON)) {
-            memset(cfg.peer, 0, sizeof cfg.peer);
+        if (up && (link_peer[0] & LINK_PEER_ON)) {
+            memset(link_peer, 0, sizeof link_peer);
             blk_forget();
             gt_changed(fm1_ms);
         }

@@ -2359,7 +2359,7 @@ int main(void)
         }
         enc(1, 1);
         check("ALGO again: SYSTEM 4/4: FM-1 LINK and FORGET (#595), OFF and NONE as made", menu_tab == MT_SYSTEM && menu_page() && menu_page2 == 3u
-              && pages_now()->nrows == 2u && pages_now()->par[0] == MR_LINK && pages_now()->par[1] == MR_FORGET && !cfg.link && !cfg.peer[0]
+              && pages_now()->nrows == 2u && pages_now()->par[0] == MR_LINK && pages_now()->par[1] == MR_FORGET && !link_on && !link_peer[0]
               && on_screen("SYSTEM 4/4") && on_screen("FM-1 LINK") && on_screen("FORGET") && on_screen("OFF") && on_screen("NONE"));
         {
             static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
@@ -2367,7 +2367,7 @@ int main(void)
             gt_due = 0;
             enc(2, 1);
             loop();
-            check("  K1 right: FM-1 LINK ON, BT OFF while BLUETOOTH is OFF; kept 5 s later without SAVE", cfg.link == 1u && on_screen("BT OFF")
+            check("  K1 right: FM-1 LINK ON, BT OFF while BLUETOOTH is OFF; kept 5 s later without SAVE", link_on == 1u && on_screen("BT OFF")
                   && setting_bar(MR_LINK, 70u) == 70u && gt_due != 0u);
             enc(1, -1);
             enc(2, 1);
@@ -2375,17 +2375,17 @@ int main(void)
             loop();
             check("  BLUETOOTH ON on SYSTEM 3/4: FM-1 LINK on 4/4 waits for the radio", cfg.bluetooth == 1u && menu_page2 == 3u && !on_screen("BT OFF")
                   && on_screen("WAITING"));
-            memcpy(cfg.peer, peer, sizeof peer);
+            memcpy(link_peer, peer, sizeof peer);
             ui_full = 1;
             loop();
             check("  an FM-1 remembered: FORGET shows how its name ends (Matryoshka A1B2)", on_screen("A1B2") && setting_bar(MR_FORGET, 70u) == 70u);
             enc(3, -1);
             loop();
-            check("  K2 left: nothing forgotten", cfg.peer[0] == peer[0] && host_forgets == f);
+            check("  K2 left: nothing forgotten", link_peer[0] == peer[0] && host_forgets == f);
             gt_due = 0;
             enc(3, 1);
             loop();
-            check("  K2 right: forgotten, NONE, the link told; kept 5 s later without SAVE", !cfg.peer[0] && !cfg.peer[1] && !cfg.peer[3]
+            check("  K2 right: forgotten, NONE, the link told; kept 5 s later without SAVE", !link_peer[0] && !link_peer[1] && !link_peer[3]
                   && host_forgets == f + 1u && on_screen("NONE") && setting_bar(MR_FORGET, 70u) == 0u && gt_due != 0u);
             enc(3, 1);
             loop();
@@ -2395,7 +2395,7 @@ int main(void)
             enc(2, -1);
             enc(1, 1);
             loop();
-            check("  K1 left, and BLUETOOTH OFF on 3/4: FM-1 LINK and BLUETOOTH OFF again", !cfg.link && !cfg.bluetooth && menu_page2 == 3u);
+            check("  K1 left, and BLUETOOTH OFF on 3/4: FM-1 LINK and BLUETOOTH OFF again", !link_on && !cfg.bluetooth && menu_page2 == 3u);
         }
         enc(1, 1);
         check("ALGO again: EQ, the master EQ (#1107): LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", menu_tab == MT_EQ && menu_page()
@@ -4579,7 +4579,7 @@ int main(void)
         while (page != 0u && trail_n)
             tap(BTN_HOME);
     }
-    {                                                       /* CLICK (GLO > SYSTEM 3/3): ALWAYS clicks each beat of the time
+    {                                                       /* CLICK (GLO > SYSTEM 3/4): ALWAYS clicks each beat of the time
                                                              * signature while the transport runs, beat 1 higher; OFF keeps the
                                                              * count-ins silent. And the SEQ grid's bar and beat groups */
         static int32_t l[128], r[128];

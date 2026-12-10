@@ -87,17 +87,18 @@ static struct {
     uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received,
                                          * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
-    uint8_t link;                       /* FM-1 LINK (#595): this FM-1 leads, connecting out to another over Bluetooth
-                                         * (midi_ble.c, ble_link.h); OFF as made; kept in the settings extension */
-    uint8_t peer[4];                    /* the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its
-                                         * address's three lowest octets; all 0: none (FORGET); kept in the settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0, {0}};
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+/* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
+ * made; link_peer, the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its address's three
+ * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
+ * spare, and an array in cfg, its address taken, would keep cfg from being split into bytes (64 B more) */
+static uint8_t link_on ENG_POOL, link_peer[4] ENG_POOL;
 #define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
 #define TUN_ADAPT 14u                   /* cfg.tun_key: ADAPT (#1834, zero-sum), then 15 .. 26 ADAPT C .. B (anchored) */
 #define TUN_LAST 26u
 /* TUNING's place in the menu's order: EQUAL, JI C .. B, ADAPT, ADAPT C .. B, then MTS (a tuning received) last */
 #define TUN_PLACE(k) ((k) < TUN_MTS ? (k) : (k) == TUN_MTS ? TUN_LAST : (k) - 1u)
-#define LINK_PEER_ON 1u                 /* cfg.peer[0]: an FM-1 is remembered */
+#define LINK_PEER_ON 1u                 /* link_peer[0]: an FM-1 is remembered */
 #define LINK_PEER_RANDOM 2u             /* ... at a random (static) address */
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
@@ -133,8 +134,8 @@ static void cfg_defaults(void)
     cfg.row_quiet = 0;                  /* (and ROW PREVIEW ON, #1636) */
     cfg.tun_out = 0;                    /* (and TUNING OUT OFF, TUNING EQUAL: the sounding notes too, #1795) */
     tun_key(0);
-    cfg.link = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */
-    memset(cfg.peer, 0, sizeof cfg.peer);
+    link_on = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */
+    memset(link_peer, 0, sizeof link_peer);
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

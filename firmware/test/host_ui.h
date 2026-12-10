@@ -385,7 +385,7 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
     return 0;
 }
 #include "../src/tuning.h"
-static const char *blk_row_text(void) { return !cfg.link ? "OFF" : cfg.bluetooth ? "WAITING" : "BT OFF"; }
+static const char *blk_row_text(void) { return !link_on ? "OFF" : cfg.bluetooth ? "WAITING" : "BT OFF"; }
 static uint32_t host_forgets;
 static void blk_forget(void) { host_forgets++; }
 #include "../src/menu.c"

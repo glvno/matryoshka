@@ -29,8 +29,8 @@
  *         stays off until the next boot (D-1375, D-1383).
  * DIAG pages BLE_PAGE_FIRST..BLE_PAGE_LAST (tools/m1_link.py ble): ble_diag below. The link layer drops a link whose
  * central stopped answering itself (#1767): the events' path, and ble_poll's check for events that stopped.
- *   link  FM-1 LINK ON (GLO > SYSTEM 4/4, cfg.link) makes this FM-1 the leader: with the radio on, blk_poll scans for
- *         the remembered FM-1 (cfg.peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
+ *   link  FM-1 LINK ON (GLO > SYSTEM 4/4, link_on) makes this FM-1 the leader: with the radio on, blk_poll scans for
+ *         the remembered FM-1 (link_peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
  *         it as central and remembers it; MIDI then runs both ways through the rings above (ble_att.c writes to its
  *         MIDI characteristic, its notifications come in as a central's writes do), so CLOCK OUT and TRANSPORT OUT
  *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383). */
@@ -366,11 +366,11 @@ static void blk_poll(void)
         blk.aged = fm1_ms;
         ble_scan_age(&blk.found, fm1_ms);
     }
-    if (blk_step(&blk.run, &blk.found, cfg.peer, cfg.link, fm1_ms))
+    if (blk_step(&blk.run, &blk.found, link_peer, link_on, fm1_ms))
         gt_changed(fm1_ms);
 }
 
-/* menu.c, FORGET turned right (cfg.peer already cleared): with the radio on, a link or an attempt ends and the search
+/* menu.c, FORGET turned right (link_peer already cleared): with the radio on, a link or an attempt ends and the search
  * starts afresh */
 static void blk_forget(void)
 {
@@ -384,7 +384,7 @@ static const char *ble_row_text(void);
 static const char *blk_row_text(void);
 static void ble_poll(void)
 {
-    static const char *shown, *shown_link;
+    static const char *shown, *shown_link ENG_POOL;   /* (FM-1 LINK's in the pool: RAM has no room) */
     const char *t = ble_row_text(), *l = blk_row_text();
     if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795) */
         (void)mts_frame(ble_sx, ble_sx_n);
@@ -432,7 +432,7 @@ static const char *ble_row_text(void)
  * on: the BLUETOOTH row says why); SEARCHING; BUSY (a Mac's link to this FM-1 holds the search); CONNECTING; LINKED */
 static const char *blk_row_text(void)
 {
-    if (!cfg.link)
+    if (!link_on)
         return "OFF";
     if (!cfg.bluetooth)
         return "BT OFF";
@@ -492,7 +492,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
                (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5 | (uint32_t)ble_armed << 6 | (uint32_t)ble_skip << 7 |
                (uint32_t)ble_gone << 8 | (uint32_t)fm1_rf_cal_on << 9 | (uint32_t)ble_allowed << 10 |
-               (uint32_t)cfg.bluetooth << 11 | (uint32_t)cfg.link << 12 | (uint32_t)blk.run.st << 13 |
+               (uint32_t)cfg.bluetooth << 11 | (uint32_t)link_on << 12 | (uint32_t)blk.run.st << 13 |
                (uint32_t)ble_last << 16 | (uint32_t)blk.run.fail << 24;
         v[1] = fm1_ble_bc.now;
         v[2] = fm1_ble_bc.irqs;

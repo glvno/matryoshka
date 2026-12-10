@@ -3,7 +3,7 @@
 /* Needs slotstore.c (sl_ext, SL_EXT_MAX), m1_crc16 (proto.c), the master EQ's meq_pack, meq_unpack, meq_defaults and
  * MEQ_BYTES (master_eq.h), the pad map's pad_pack, pad_unpack, pad_defaults and PAD_BYTES (pad_map.h), cfg.clock_delay
  * with CIN_DELAY_MAX, cfg.mpe, cfg.vel_level with VEL_LEVEL_STEP, cfg.quantize, cfg.limiter, cfg.bluetooth,
- * cfg.row_quiet, cfg.link and cfg.peer with LINK_PEER_ON and LINK_PEER_RANDOM (ui.c), tun_pack, tun_unpack and TUN_BYTES
+ * cfg.row_quiet, link_on and link_peer with LINK_PEER_ON and LINK_PEER_RANDOM (ui.c), tun_pack, tun_unpack and TUN_BYTES
  * (tuning.h). Included by main.c;
  * firmware/test/device_identity_test.c checks it on the flash, and firmware/test/settings_versions_test.c checks it
  * against every older release's reader and writer (#1765). */
@@ -56,8 +56,8 @@ static void settings_ext_pack(uint8_t *d)
     d[7u + MEQ_BYTES + PAD_BYTES] = cfg.bluetooth;
     d[8u + MEQ_BYTES + PAD_BYTES] = cfg.row_quiet;
     tun_pack(d + 9u + MEQ_BYTES + PAD_BYTES);
-    d[LINK_AT] = (uint8_t)((cfg.link ? 1u : 0u) | (cfg.peer[0] & (LINK_PEER_ON | LINK_PEER_RANDOM)) << 1);
-    memcpy(d + LINK_AT + 1u, cfg.peer + 1, LINK_BYTES - 1u);
+    d[LINK_AT] = (uint8_t)((link_on ? 1u : 0u) | (link_peer[0] & (LINK_PEER_ON | LINK_PEER_RANDOM)) << 1);
+    memcpy(d + LINK_AT + 1u, link_peer + 1, LINK_BYTES - 1u);
     crc = m1_crc16(d, 2u + SET_EXT_N);
     d[2u + SET_EXT_N] = (uint8_t)crc;
     d[3u + SET_EXT_N] = (uint8_t)(crc >> 8);
@@ -77,8 +77,8 @@ static void settings_ext_load(void)
     cfg.bluetooth = 0;
     cfg.row_quiet = 0;
     tun_unpack(d, 0);                           /* (TUNING EQUAL, TUNING OUT OFF) */
-    cfg.link = 0;
-    memset(cfg.peer, 0, sizeof cfg.peer);
+    link_on = 0;
+    memset(link_peer, 0, sizeof link_peer);
     if (sl_ext(SL_SETTINGS, d, SL_EXT_MAX) || d[0] != SET_EXT_VERSION || d[1] < MEQ_BYTES || (n = 2u + d[1]) + 2u > SL_EXT_MAX
         || m1_crc16(d, n) != (uint32_t)(d[n] | d[n + 1u] << 8))
         return;
@@ -104,10 +104,10 @@ static void settings_ext_load(void)
     if (d[1] >= MEQ_BYTES + PAD_BYTES + 8u)
         tun_unpack(d + 9u + MEQ_BYTES + PAD_BYTES, d[1] - (MEQ_BYTES + PAD_BYTES + 7u) < TUN_BYTES ? d[1] - (MEQ_BYTES + PAD_BYTES + 7u) : TUN_BYTES);
     if (d[1] >= MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES) {   /* (the bits it does not know: ignored) */
-        cfg.link = d[LINK_AT] & 1u;
+        link_on = d[LINK_AT] & 1u;
         if (d[LINK_AT] >> 1 & LINK_PEER_ON) {
-            cfg.peer[0] = (uint8_t)(d[LINK_AT] >> 1 & (LINK_PEER_ON | LINK_PEER_RANDOM));
-            memcpy(cfg.peer + 1, d + LINK_AT + 1u, LINK_BYTES - 1u);
+            link_peer[0] = (uint8_t)(d[LINK_AT] >> 1 & (LINK_PEER_ON | LINK_PEER_RANDOM));
+            memcpy(link_peer + 1, d + LINK_AT + 1u, LINK_BYTES - 1u);
         }
     }
 }
