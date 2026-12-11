@@ -1512,6 +1512,8 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.check("rec: PLAY in step record starts the transport (the track sounds)", p > LOUD, format!("peak {p}"));
     m.tap(PLAY, 120, 1300)?;
     t.screen(&m, "rec: PLAY stops the transport and the recording", "DRUMS ARM");
+    t.screen(&m, "rec: the stop turns the take back into step record on the page's first step (D-801)", "STEP 1/16  DRUMS ARM");
+    m.tap(SEQ, 120, 400)?;                   // SEQ ends step record (D-808); the page stays
     m.tap(SEQ, 120, 400)?;
     t.screen(&m, "seq: SEQ again closes the page", DRUM_DEVICE_PAGE);
     t.screen(&m, "arm: the device page names the armed track", "ARM DRUMS");

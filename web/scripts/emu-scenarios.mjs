@@ -2477,7 +2477,9 @@ async function main() {
         const desc = `${ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none'} (${step.toFixed(1)} ms a step)`;
         await check('quant: QUANTIZE OFF: each of the four hits records on its row, on a step of its own, at least one with micro timing, none past 23/24',
           ns.length === 4 && new Set(ns.map((n) => n.at)).size === 4 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
-        await emu.tap(B.play);                          // PLAY stops the transport and the recording
+        await emu.tap(B.play);                          // PLAY stops the transport and the recording: back to step record (D-801)
+        await emu.elapse(300);
+        await emu.tap(B.rec);                           // (REC ends that step record, D-808; then SEQ closes the page)
         await emu.elapse(300);
         await emu.tap(B.seq, 120);
         await emu.waitOwnPage(3000);
@@ -2942,6 +2944,9 @@ async function main() {
       await check('rec step: a key played in the live take is recorded', ns.length === 2 && ns.some((n) => n.note === ns[0].note + 4 || n.note === ns[0].note - 4), fmt(ns));
       await emu.tap(B.play);
       await check('rec step: PLAY stops the transport and the take (PATTERN ARM)', await emu.waitText('PATTERN ARM', 3000));
+      await check('rec step: the stop turns the take back into step record on the page\'s first step (D-801)', await emu.waitText('STEP 1/', 2000));
+      await emu.tap(B.rec);                         // (REC ends that step record, D-808)
+      await emu.elapse(300);
       await emu.key(B.rec, true);
       await emu.elapse(150);
       await emu.tap(14 + 1);                        // REC held + black key 1: PATTERN (the page armed it) disarmed
