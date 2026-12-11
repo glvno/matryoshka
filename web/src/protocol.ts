@@ -1170,12 +1170,13 @@ const GUIDE_BYTES_OLD = 14;
 /** an FM-1 before the menu's areas (#1861) says its menu's place in GUIDE_NOW byte 6 as a tab (MIDI 0, PANEL 1, SYSTEM 2,
  *  EQ 3, INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth): the menu page
  *  (firmware/src/ui.c MP_*) holding that page's first row. A newer FM-1 still sends the tab there for an older editor
- *  (help_ui.c MENU_TAB_OLD) and its page in byte 15 */
+ *  (help_ui.c MENU_TAB_OLD) and its page in byte 15, numbered append-only on the wire (help_ui.c MENU_PG_WIRE, D-481):
+ *  0 TIME › TEMPO .. 14 SYSTEM › GUIDE as 1.42 numbered them, 15 LINK › BT SYNC from 1.43 */
 const MENU_PAGE_OF_TAB: Readonly<Record<number, number>> = {
   0x00: 4, 0x80: 2, 0xc0: 5, 0xe0: 6,   // MIDI 1/4 NOTES, 2/4 SYNC IN, 3/4 LEARN, 4/4 PADS
-  0x01: 0, 0x81: 12,                    // PANEL 1/2 TEMPO, 2/2 PANEL
-  0x02: 13, 0x82: 10, 0xc2: 10, 0xe2: 10,   // SYSTEM 1/4 UPDATE, 2/4 (EDITOR), 3/4 (BLUETOOTH), 4/4 (FM-1 LINK) CONNECTIONS
-  0x03: 8, 0x04: 14, 0x05: 15,          // EQ, INFO, GUIDE (1.43: LINK > BT SYNC is page 11, #1836)
+  0x01: 0, 0x81: 11,                    // PANEL 1/2 TEMPO, 2/2 PANEL
+  0x02: 12, 0x82: 10, 0xc2: 10, 0xe2: 10,   // SYSTEM 1/4 UPDATE, 2/4 (EDITOR), 3/4 (BLUETOOTH), 4/4 (FM-1 LINK) CONNECTIONS
+  0x03: 8, 0x04: 13, 0x05: 14,          // EQ, INFO, GUIDE
 };
 export const menuPageOfTab = (tab: number): number => MENU_PAGE_OF_TAB[tab] ?? 0;
 /** the FM-1's panel state (GUIDE_NOW), or the FM-1 tab's copy's (fm1-ui.ts Fm1Ui.guide): the same bytes. `state` indexes

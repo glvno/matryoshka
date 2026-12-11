@@ -844,7 +844,7 @@ the sender's note too. A note on a channel inside an MPE zone also plays the zon
   `keys_now` and `panel_held`, `keys_report` sends it in the loop; only with GLO > MIDI > NOTES > MIDI OUT on) and GUIDE_NOW 0x58 with
   `guide_state` (help_ui.c, 16 bytes: the sheet's state, page, flags, focus, track, the menu's tab as an editor before
   the areas reads it (`MENU_TAB_OLD`), buttons held, the rows' conditions, sheet row, octave, step record's cursor, the
-  conditions past 15, the menu's page) after HELLO and whenever it changes (`guide_poll`: the conditions are asked only
+  conditions past 15, the menu's page, numbered append-only on the wire by `MENU_PG_WIRE`: 15 is LINK › BT SYNC, after 1.42's 0..14) after HELLO and whenever it changes (`guide_poll`: the conditions are asked only
   when the rest or `help_state_sig` changed; `parseGuideNow` reads an older FM-1's tab as the page holding its first row,
   `menuPageOfTab`). The editor (`panelReported`: the followed
   FM-1 is the link's, with the bit) puts KEYS_NOW through the copy (`Fm1View.keysNow`: the reported held buttons first,

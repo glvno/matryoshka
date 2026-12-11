@@ -280,7 +280,7 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     const old = (tab: number): number[] => [9, 5, 0, 0, 0, 0, tab, 0, 0, 0, 0, 0, 0, 0, 0];
     const page = (raw: number[]): number => parseGuideNow(parse(frame(CMD.guideNow, raw))!.payload)!.menuPage;
     expect([0x00, 0x80, 0xc0, 0xe0, 0x01, 0x81, 0x02, 0x82, 0xc2, 0xe2, 0x03, 0x04, 0x05].map((t) => page(old(t))))
-      .toEqual([4, 2, 5, 6, 0, 12, 13, 10, 10, 10, 8, 14, 15]);   // MIDI 1/4..4/4, PANEL 1/2, 2/2, SYSTEM 1/4..4/4, EQ, INFO, GUIDE
+      .toEqual([4, 2, 5, 6, 0, 11, 12, 10, 10, 10, 8, 13, 14]);   // MIDI 1/4..4/4, PANEL 1/2, 2/2, SYSTEM 1/4..4/4, EQ, INFO, GUIDE
     const learnOld = parseGuideNow(old(0xc0))!;
     expect(learnOld.raw).toHaveLength(GUIDE_BYTES);
     expect(learnOld.raw[15]).toBe(5);              // (what the copy's panel_align reads)
@@ -292,6 +292,12 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     expect(panelOffBy(copy(5)!, learnOld)).toEqual([]);
     expect(panelOffBy(copy(4)!, learnOld)).toEqual(['menu page']);
     expect(panelOffBy(copy(3)!, syncOut)).toEqual([]);
+    // the pages' numbers are append-only (D-481): a 1.43 editor's copy on SYSTEM › PANEL (11) and a 1.42 FM-1 there (11)
+    // agree, and LINK › BT SYNC, which 1.42 lacks, is 15, never a number a 1.42 page has
+    const g42 = (pg: number): PanelState => parseGuideNow([9, 5, 0, 0, 0, 0, 0x81, 0, 0, 0, 0, 0, 0, 0, 0, pg])!;
+    expect(panelOffBy(g42(11), g42(11))).toEqual([]);
+    expect(g42(15).menuPage).toBe(15);
+    expect(panelOffBy(g42(15), g42(11))).toEqual(['menu page']);
     expect(panelOffBy(parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7])!, parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3])!)).toEqual([]);
   });
   it('PATTERN, SONG and their unasked replies', async () => {
