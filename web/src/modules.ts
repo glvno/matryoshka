@@ -3928,7 +3928,7 @@ export const CLICK_MS = 25;
 export const CLICK_LEVEL_Q16 = 16384;
 export const CLICK_HZ = 1000;
 export const CLICK_ACCENT_HZ = 2000;
-/** the click (GLO › SYSTEM › CLICK; engine.h ENG_CLICK_*): OFF keeps the count-ins silent, COUNT-IN (as made) clicks them,
+/** the click (GLO › PANEL › CLICK; engine.h ENG_CLICK_*): OFF keeps the count-ins silent, COUNT-IN (as made) clicks them,
  *  ALWAYS also clicks each beat while the transport runs */
 export const CLICK_OFF = 0;
 export const CLICK_COUNT_IN = 1;

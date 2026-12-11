@@ -1927,8 +1927,8 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     m.turn(ALGO, 1, 400)?;
     m.turn(ALGO, 1, 400)?;
     m.turn(ALGO, 1, 400)?;
-    m.turn(K4, 1, 400)?;
-    t.screen(&m, "tempo: K4 turns it to PATCH", "PATCH");
+    m.turn(K1, 1, 400)?;
+    t.screen(&m, "tempo: K1 turns it to PATCH (PANEL 1/2, D-936)", "PATCH");
     m.tap(HOME, 120, 6000)?;                 // (out of the menu with HOME: no SAVE)
     let flash = m.flash();
     *emulated += m.ms();
@@ -1942,8 +1942,8 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     m.turn(ALGO, 1, 400)?;
     m.turn(ALGO, 1, 400)?;
     t.screen(&m, "tempo: PATCH survives a boot without SAVE", "PATCH");
-    m.turn(K4, -1, 400)?;
-    t.screen(&m, "tempo: K4 back: GLOBAL", "GLOBAL");
+    m.turn(K1, -1, 400)?;
+    t.screen(&m, "tempo: K1 back: GLOBAL", "GLOBAL");
     *emulated += m.ms();
     Ok(())
 }

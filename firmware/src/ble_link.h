@@ -38,8 +38,11 @@ struct blk_run {
     uint8_t scanning;                           /* blk_hw_scan(1) is in force */
     uint8_t fail;                               /* why the last attempt or link ended (BLE_CF_*, BLK_TIMEOUT) */
     uint8_t addr_rand, addr[6];                 /* the FM-1 picked */
+    uint8_t peer_fm1;                           /* the other side: a leader's link hello came (link_panel.h), until our
+                                                 * link ends (in the padding before t: the pool does not grow) */
     uint32_t t;                                 /* fm1_ms when the state began */
 };
+_Static_assert(sizeof(struct blk_run) == 16u, "blk_run: peer_fm1 sits in the padding (the pool does not grow)");
 
 static void blk_scan_set(struct blk_run *k, int on)
 {

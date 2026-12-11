@@ -587,6 +587,55 @@ static void test_link_clock(void)
     printf("     (the largest sd %.2f ms)\n", sdw);
 }
 
+/* FM-1 LINK and the panel (link_panel.h, D-1396): usb.c's two ways out, with midi_ble.c's tap as one ring each */
+static uint32_t lp_usb[16], lp_ble[16], lp_nu, lp_nb;
+static void midi_out_usb(uint32_t pkt) { lp_usb[lp_nu++ & 15u] = pkt; }
+static void midi_out_event(uint32_t pkt) { lp_ble[lp_nb++ & 15u] = pkt; midi_out_usb(pkt); }
+#include "../src/link_panel.h"
+static int lp_sent(const uint32_t *q, uint32_t n, uint32_t pkt)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        if (q[i] == pkt)
+            return 1;
+    return 0;
+}
+static void test_link_panel(void)
+{
+    const uint32_t arp = 0xBu | 0xB0u << 8 | 86u << 16 | 127u << 24, k1 = 0xBu | 0xB0u << 8 | 16u << 16 | 64u << 24,
+                   note = 0x9u | 0x90u << 8 | 60u << 16 | 100u << 24, side = 0xBu | 0xBFu << 8 | 119u << 16 | 127u << 24,
+                   clock = 0xFu | 0xF8u << 8, start = 0xFu | 0xFAu << 8;
+    uint8_t sx[8];
+    uint32_t i, n = 0;
+    lp_nu = lp_nb = 0;
+    link_panel_out(arp, 1);                     /* main.c midi_send, linked: the panel's ARP, K1, a key */
+    link_panel_out(k1, 1);
+    link_panel_out(note, 1);
+    midi_out_event(side);                       /* clock_out.h: Note Out's sidechain CC 119 on channel 16, clock, Start */
+    midi_out_event(clock);
+    midi_out_event(start);
+    check("FM-1 LINK: the panel's ARP (CC 86) and K1 (CC 16) go out over USB, not to the other FM-1",
+          lp_sent(lp_usb, lp_nu, arp) && lp_sent(lp_usb, lp_nu, k1) && !lp_sent(lp_ble, lp_nb, arp) &&
+              !lp_sent(lp_ble, lp_nb, k1));
+    check("... a key's note, the sidechain's CC 119 on channel 16, the clock and Start cross, and go over USB too",
+          lp_sent(lp_ble, lp_nb, note) && lp_sent(lp_ble, lp_nb, side) && lp_sent(lp_ble, lp_nb, clock) &&
+              lp_sent(lp_ble, lp_nb, start) && lp_sent(lp_usb, lp_nu, note) && lp_sent(lp_usb, lp_nu, side) &&
+              lp_sent(lp_usb, lp_nu, clock));
+    lp_nu = lp_nb = 0;
+    link_panel_out(arp, 0);
+    check("... without FM-1 LINK the panel's ARP goes over Bluetooth too (a Mac or an iPad)",
+          lp_sent(lp_ble, lp_nb, arp) && lp_sent(lp_usb, lp_nu, arp));
+    for (i = 0; i < 2u; i++) {                  /* the hello's packets, as tuning.h tun_ble_in keeps a frame */
+        uint32_t p = i ? LINK_HELLO_P2 : LINK_HELLO_P1, k, b;
+        for (k = 0; k < 3u; k++)
+            if ((b = (p >> (8u + 8u * k)) & 0xFFu) != 0xF0u && b != 0xF7u)
+                sx[n++] = (uint8_t)b;
+    }
+    check("the link hello: F0 7D 4D 31 0D F7 in two SysEx packets, recognised, and not a tuning",
+          link_hello_is(sx, n) && (LINK_HELLO_P1 >> 8 & 0xFFu) == 0xF0u && (LINK_HELLO_P2 >> 24) == 0xF7u &&
+              !(sx[3] = 0x0Eu, link_hello_is(sx, n)));
+}
+
 int main(void)
 {
     test_advert();
@@ -595,6 +644,7 @@ int main(void)
     test_send_times();
     test_links();
     test_link_clock();
+    test_link_panel();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

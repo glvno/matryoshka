@@ -1221,7 +1221,7 @@ static volatile uint8_t cin_gen, cin_req_bars;
 static volatile uint32_t cin_req_at;
 static uint8_t cin_seen, cin_on;
 static uint32_t cin_from, cin_end;
-static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > SYSTEM > CLICK (eng_click_mode) */
+static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > PANEL > CLICK (eng_click_mode) */
 /* the click (both count-ins): its sample (-1 none) and half period as the block goes. It is not in eng_render's output:
  * eng_click_mix adds it to the analog output only (D-820), from where it stood as the render began (click_k0, click_h0)
  * and the clicks the render started (click_ev: the sample, the half period) */

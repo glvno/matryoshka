@@ -39,7 +39,7 @@ export type HostMsg =
   | { t: 'tempo'; bpm: number | null }
   /** the global time signature (#1011): an index into METERS (modules.ts) */
   | { t: 'meter'; meter: number }
-  /** the click (Engine.clickMode, GLO › SYSTEM › CLICK): CLICK_OFF, CLICK_COUNT_IN or CLICK_ALWAYS; the browser's own setting */
+  /** the click (Engine.clickMode, GLO › PANEL › CLICK): CLICK_OFF, CLICK_COUNT_IN or CLICK_ALWAYS; the browser's own setting */
   | { t: 'click'; mode: number }
   /** the editor's velocity to level (D-1460, Engine.velLevel): 0..100 %, 0 off; the browser's own setting, not the FM-1's */
   | { t: 'vlev'; pct: number }

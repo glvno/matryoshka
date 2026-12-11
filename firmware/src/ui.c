@@ -43,9 +43,9 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
 static uint8_t menu_tab;
 static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
-                                                * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
-                                                * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843, ROW PREVIEW, #1636; SYSTEM 1/4, 2/4: EDITOR, #702, 3.5MM OUT, #631,
-                                                * 3/4: BLUETOOTH, D-1389, TUNING and TUNING OUT, #1795, 4/4: FM-1 LINK and FORGET, #595) */
+                                                * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2: TEMPO, TIME
+                                                * SIG, COUNT-IN, CLICK, D-936, 2/2: LEDS, VEL TO LEVEL, D-1460, QUANTIZE, D-843, ROW PREVIEW, #1636; SYSTEM 1/4, 2/4: EDITOR,
+                                                * #702, 3.5MM OUT, #631, 3/4: BLUETOOTH, D-1389, TUNING and TUNING OUT, #1795, KNOB ACCEL, 4/4: FM-1 LINK and FORGET, #595) */
 static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI || t == MT_SYSTEM ? 4u : t == MT_PANEL ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
 static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */

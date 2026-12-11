@@ -1879,13 +1879,14 @@ static void buttons_poll(void)
 }
 
 /* USB MIDI out (MENU > MIDI OUT): every panel control (panel.c BTN_CC / ENC_CC, docs/ARCHITECTURE.md "MIDI out map"), on the MIDI
- * channel (omni: channel 1). Only what the panel does goes out, never what came in. */
+ * channel (omni: channel 1). Only what the panel does goes out, never what came in. Over Bluetooth too, but while FM-1 LINK
+ * runs its control changes stay on USB (link_panel.h, D-1396) */
 static void midi_send(uint32_t status, uint32_t d1, uint32_t d2)
 {
     uint32_t st = status | (cfg.ch ? cfg.ch - 1u : 0u);
     if (!cfg.midi_out)
         return;
-    midi_out_event((st >> 4) | st << 8 | (d1 & 127u) << 16 | (d2 & 127u) << 24);
+    link_panel_out((st >> 4) | st << 8 | (d1 & 127u) << 16 | (d2 & 127u) << 24, ble_link_fm1());
 }
 /* PLAY's Start (0xFA), Continue (0xFB, after Song Position `spp`) or Stop (0xFC): with the engine's edge, ahead of its tick 0
  * (clock_out.h; MIDI 2/3 > TRANSPORT OUT is read as it goes out, #596) */

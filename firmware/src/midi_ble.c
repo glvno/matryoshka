@@ -14,9 +14,9 @@
  *         ble_out_q while a central has the MIDI notifications on (or, as FM-1 LINK's central, the other FM-1 does), each
  *         with its millisecond; the main loop (ble_poll: ble_midi_flush) and each connection event's end pack it with
  *         BLE-MIDI timestamps, and it goes at the next connection event (#595). Nothing is bridged between USB / TRS and
- *         Bluetooth. Of SysEx only an incoming MIDI Tuning
- *         Standard scale/octave tuning is taken (tuning.h tun_ble_in, then ble_poll hands it to mts_frame, #1795); none goes
- *         out (D-1379).
+ *         Bluetooth. While FM-1 LINK runs, the panel's own control changes stay on USB (link_panel.h, D-1396). Of SysEx
+ *         only an incoming MIDI Tuning Standard scale/octave tuning (tuning.h tun_ble_in, then ble_poll hands it to
+ *         mts_frame, #1795) and FM-1 LINK's hello are taken; only the hello goes out.
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
  *         up (USB started) and not in safe mode. GLO > SYSTEM 3/4 BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
@@ -93,6 +93,9 @@ static struct {
     struct blk_run run;
     uint32_t aged;                      /* fm1_ms of the table's last age pass */
 } blk ENG_POOL;
+#include "link_panel.h"
+/* main.c midi_send: FM-1 LINK runs (this FM-1 leads it, or the leader said hello) */
+static int ble_link_fm1(void) { return blk.run.st == BLK_LINKED || blk.run.peer_fm1; }
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
 #define BLE_PAGE_LAST 221u
 #define BMQ 16u
@@ -131,8 +134,10 @@ BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop 
         ble_ct.links++;
         bin_reset(&ble_bin);            /* (a new central's clock) */
     }
-    if (ble_was_conn && !c)
+    if (ble_was_conn && !c) {
         ble_release = 1;
+        blk.run.peer_fm1 = 0;           /* (the leader's link, if it was one, is gone) */
+    }
     ble_was_conn = c;
 }
 
@@ -362,6 +367,7 @@ static void blk_poll(void)
     uint8_t pdu[2u + 37u];
     uint16_t rssi;
     uint32_t i, n;
+    uint8_t was = blk.run.st;
     for (i = 0; i < BLE_SCAN_RING && (n = ble_ll_scan_take(pdu, &rssi)); i++)
         ble_scan_add(&blk.found, pdu, n, rssi, fm1_ms);
     if (fm1_ms - blk.aged >= 1000u) {
@@ -370,6 +376,10 @@ static void blk_poll(void)
     }
     if (blk_step(&blk.run, &blk.found, link_peer, link_on, fm1_ms))
         gt_changed(fm1_ms);
+    if (blk.run.st == BLK_LINKED && was != BLK_LINKED) {   /* linked: the hello tells the other FM-1 (link_panel.h) */
+        ble_midi_out(LINK_HELLO_P1);
+        ble_midi_out(LINK_HELLO_P2);
+    }
 }
 
 /* menu.c, FORGET turned right (link_peer already cleared): with the radio on, a link or an attempt ends and the search
@@ -388,8 +398,11 @@ static void ble_poll(void)
 {
     static const char *shown, *shown_link ENG_POOL;   /* (FM-1 LINK's in the pool: RAM has no room) */
     const char *t = ble_row_text(), *l = blk_row_text();
-    if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795) */
-        (void)mts_frame(ble_sx, ble_sx_n);
+    if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795), or FM-1 LINK's hello */
+        if (link_hello_is(ble_sx, ble_sx_n))
+            blk.run.peer_fm1 = 1;
+        else
+            (void)mts_frame(ble_sx, ble_sx_n);
         ble_sx_n = 0;
     }
     if (t != shown || l != shown_link) {   /* (GLO > SYSTEM 3/4 or 4/4 on screen: its rows show the new state) */
@@ -463,6 +476,7 @@ static void ble_halt(void)
     ble_on = ble_up = 0;
     blk.run.st = BLK_OFF;               /* (FM-1 LINK with it: ota_dec, the link layer's state, is the session's now) */
     blk.run.scanning = 0;
+    blk.run.peer_fm1 = 0;
     ble_out_on = 0;
     ble_release = 1;                    /* (TIMER5's poll ends the notes a central left on) */
 }

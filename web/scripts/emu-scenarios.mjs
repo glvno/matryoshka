@@ -866,7 +866,7 @@ async function main() {
     return x.loads > n && x.uploadedLoad === x.loads && !x.sandbox && x.live && x.chip === 'synced' && x.status === 'patch on the FM-1' ? x : null;
   }, 10000);
   /** GLO's settings menu (D-240), opened from a device page and stepped with ALGO to the tab that has the row `row` (MIDI:
-   *  CLOCK OUT, PANEL: COUNT-IN, SYSTEM 1/2: QUICK START, SYSTEM 2/2: 3.5MM OUT); whether it got there. A caller turns a
+   *  CLOCK OUT, PANEL 1/2: TEMPO, TIME SIG, COUNT-IN, CLICK, SYSTEM 1/2: QUICK START, SYSTEM 2/2: 3.5MM OUT); whether it got there. A caller turns a
    *  knob only after this said yes (#779: K3 turned on the wrong tab switched MIDI OUT off on the rig) */
   async function menuTo(row) {
     await emu.tap(B.glo);
@@ -897,7 +897,7 @@ async function main() {
    *  back to the device page; and what the row read (the emulator's pixels: only whether `s` showed) */
   async function tempoShows({ mode, bpm }) {
     const want = `${mode === 'global' ? 'GLOBAL' : 'PATCH'} ${bpm}`;
-    const tab = await menuTo('COUNT-IN');           // (PANEL 1/2: TEMPO on K4)
+    const tab = await menuTo('COUNT-IN');           // (PANEL 1/2, the tempo's page: TEMPO on K1, D-936)
     const v = tab ? await rowValue('TEMPO') : null;
     const ok = tab && (v === undefined ? await emu.waitText(want, 2000) : v === want);
     await menuClose();
@@ -2720,11 +2720,11 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
-    async clickAlways() {   // D-1478: GLO > SYSTEM 3/4 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
+    async clickAlways() {   // D-1478: GLO > PANEL 1/2 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
       await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
       const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);
       const tab = await menuTo('CLICK');
-      await check('click always: GLO > SYSTEM 3/4 shows CLICK at COUNT-IN as made', tab && (await emu.text('COUNT-IN')));
+      await check('click always: GLO > PANEL 1/2 shows CLICK at COUNT-IN as made (D-1479)', tab && (await emu.text('COUNT-IN')));
       if (!tab) return;
       await emu.turn(ENC.k4, 1);
       await check('click always: K4 right: ALWAYS', await emu.waitText('ALWAYS', 2000));

@@ -2125,7 +2125,8 @@ int main(void)
             msg_until = fm1_ms;                             /* (the bar's message gone: the header again) */
         }
         enc(1, 1);
-        check("ALGO: the PANEL tab (LEDs, knob accel, count-in, tempo)", menu_tab == MT_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS && pages_now()->par[2] == MR_CIN && pages_now()->par[3] == MR_TEMPO);
+        check("ALGO: the PANEL tab, the tempo's page (TEMPO, TIME SIG, COUNT-IN, CLICK; D-936, D-1479)", menu_tab == MT_PANEL && pages_now()->nrows == 4u
+              && pages_now()->par[0] == MR_TEMPO && pages_now()->par[1] == MR_METER && pages_now()->par[2] == MR_CIN && pages_now()->par[3] == MR_CLICK);
         enc(4, 1);                                          /* K3: COUNT-IN (#414), OFF > 1 BAR > 2 BARS */
         check("K3 on PANEL: COUNT-IN OFF > 1 BAR (#414)", cfg.count_in == 1u && on_screen("1 BAR"));
         enc(4, 2);                                          /* (a setting steps once per turn, whatever the clicks) */
@@ -2136,29 +2137,55 @@ int main(void)
         enc(4, -1);
         check("  and back to OFF", cfg.count_in == 0u && on_screen("OFF"));
         check("  the header says PANEL 1/2 (#1011)", on_screen("PANEL 1/2"));
-        {                                                   /* PANEL's second page: TIME SIG (#1011) */
+        {                                                   /* K2: TIME SIG (#1011) */
             uint32_t told = host_tempo_told;
-            enc(1, 1);
-            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843), ROW PREVIEW on K4 (#1636)", menu_tab == MT_PANEL
-                  && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
-                  && pages_now()->par[3] == MR_ROW_PREVIEW
-                  && on_screen("PANEL 2/2") && on_screen("TIME SIG") && on_screen("4/4") && on_screen("VEL TO LEVEL") && on_screen("OFF")
-                  && !cfg.vel_level && !eng_vel_level_get()
+            check("K2 on PANEL 1/2: TIME SIG, 4/4 as made (#1011)", on_screen("TIME SIG") && on_screen("4/4")
                   && gt_meter == METER_DEFAULT && setting_bar(MR_METER, 70u) == METER_DEFAULT * 70u / (METER_N - 1u));
-            enc(2, 1);
-            check("K1 right: 5/4, the editor told, kept 5 s later (#1011)", gt_meter == 3u && on_screen("5/4") && eng_meter_get() == 3u
+            enc(3, 1);
+            check("K2 right: 5/4, the editor told, kept 5 s later (#1011)", gt_meter == 3u && on_screen("5/4") && eng_meter_get() == 3u
                   && host_tempo_told == told + 1u && gt_due);
-            enc(2, -1);
-            enc(2, -1);
-            enc(2, -1);
-            check("  K1 left: one meter a click, down to 2/4", gt_meter == 0u && on_screen("2/4") && setting_bar(MR_METER, 70u) == 0u);
+            enc(3, -1);
+            enc(3, -1);
+            enc(3, -1);
+            check("  K2 left: one meter a click, down to 2/4", gt_meter == 0u && on_screen("2/4") && setting_bar(MR_METER, 70u) == 0u);
             told = host_tempo_told;
-            enc(2, -1);
+            enc(3, -1);
             check("  stays at 2/4 (no wrap), the editor not told again", gt_meter == 0u && host_tempo_told == told);
             for (uint32_t k = 0; k < METER_N; k++)
-                enc(2, 1);
+                enc(3, 1);
             check("  up to 12/8 and stays (no wrap)", gt_meter == METER_N - 1u && on_screen("12/8") && setting_bar(MR_METER, 70u) == 70u);
             gt_set_meter(METER_DEFAULT, fm1_ms);
+            check("K4 on PANEL 1/2: CLICK at COUNT-IN as made (D-1479)", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
+                  && on_screen("CLICK"));
+            gt_due = 0;
+            enc(5, 1);
+            loop();
+            check("  K4 right: CLICK ALWAYS, to the engine at once, kept 5 s later without SAVE", eng_click_get() == ENG_CLICK_ALWAYS
+                  && click_mode == ENG_CLICK_ALWAYS && on_screen("ALWAYS") && gt_due && setting_bar(MR_CLICK, 70u) == 70u);
+            enc(5, 1);
+            check("  K4 right again: stays at ALWAYS", eng_click_get() == ENG_CLICK_ALWAYS);
+            enc(5, -1);
+            enc(5, -1);
+            loop();
+            check("  K4 left twice: OFF", eng_click_get() == ENG_CLICK_OFF && click_mode == ENG_CLICK_OFF && setting_bar(MR_CLICK, 70u) == 0u);
+            enc(5, 1);
+            loop();
+            check("  K4 right: back at COUNT-IN", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
+        }
+        {                                                   /* PANEL's second page: LEDS, VEL TO LEVEL, QUANTIZE, ROW PREVIEW */
+            enc(1, 1);
+            check("ALGO again: PANEL's second page, LEDS on K1, VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843), ROW PREVIEW on K4 (#1636)", menu_tab == MT_PANEL
+                  && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
+                  && pages_now()->par[3] == MR_ROW_PREVIEW
+                  && on_screen("PANEL 2/2") && on_screen("LEDS") && on_screen("VEL TO LEVEL") && on_screen("OFF")
+                  && !cfg.vel_level && !eng_vel_level_get());
+            {
+                uint8_t leds = cfg.leds;
+                enc(2, leds < 2u ? 1 : -1);
+                check("K1: LEDS steps", cfg.leds != leds);
+                enc(2, leds < 2u ? -1 : 1);
+                check("  and back", cfg.leds == leds);
+            }
             enc(3, 1);
             check("K2 right: VEL TO LEVEL 5%, the engine at once (D-1460)", cfg.vel_level == 5u && on_screen("5%")
                   && eng_vel_level_get() == 5 * 65536 / 100 && setting_bar(MR_VEL_LEVEL, 100u) == 5u);
@@ -2196,7 +2223,7 @@ int main(void)
             cfg_defaults();
             check("  FACTORY RESET's defaults: ROW PREVIEW ON", !cfg.row_quiet);
             enc(1, -1);
-            check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[3] == MR_TEMPO && on_screen("PANEL 1/2"));
+            check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[0] == MR_TEMPO && on_screen("PANEL 1/2"));
             enc(1, 1);
         }
         enc(1, 1);
@@ -2291,26 +2318,12 @@ int main(void)
         check("ALGO back: SYSTEM 1/4", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/4"));
         enc(1, 1);
         enc(1, 1);
-        check("ALGO twice: SYSTEM 3/4: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, CLICK at COUNT-IN as made",
+        check("ALGO twice: SYSTEM 3/4: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, KNOB ACCEL ON",
               menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH
-              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_CLICK && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
-              && eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
-              && on_screen("SYSTEM 3/4") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
-              && on_screen("CLICK") && on_screen("COUNT-IN"));
-        gt_due = 0;
-        enc(5, 1);
-        loop();
-        check("  K4 right: CLICK ALWAYS, to the engine at once, kept 5 s later without SAVE", eng_click_get() == ENG_CLICK_ALWAYS
-              && click_mode == ENG_CLICK_ALWAYS && on_screen("ALWAYS") && gt_due && setting_bar(MR_CLICK, 70u) == 70u);
-        enc(5, 1);
-        check("  K4 right again: stays at ALWAYS", eng_click_get() == ENG_CLICK_ALWAYS);
-        enc(5, -1);
-        enc(5, -1);
-        loop();
-        check("  K4 left twice: OFF", eng_click_get() == ENG_CLICK_OFF && click_mode == ENG_CLICK_OFF && setting_bar(MR_CLICK, 70u) == 0u);
-        enc(5, 1);
-        loop();
-        check("  K4 right: back at COUNT-IN", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
+              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_ACCEL && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
+              && cfg.accel == 1u && on_screen("SYSTEM 3/4") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
+              && on_screen("KNOB ACCEL"));
+        check("  K4 right: KNOB ACCEL OFF, left: ON again", (enc(5, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(5, 1), cfg.accel == 1u));
         {
             int16_t q[12];
             uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
@@ -7436,10 +7449,10 @@ int main(void)
         menu_tab = MT_PANEL;
         ui_dirty = 2;
         loop();
-        check("the menu's PANEL tab: TEMPO on K4, GLOBAL and the tempo (#582)", pages_now()->nrows == 4u && pages_now()->par[3] == MR_TEMPO && on_screen("TEMPO") && on_screen("GLOBAL 126"));
+        check("the menu's PANEL tab: TEMPO on K1, GLOBAL and the tempo (#582, D-936)", pages_now()->nrows == 4u && pages_now()->par[0] == MR_TEMPO && on_screen("TEMPO") && on_screen("GLOBAL 126"));
         told = host_tempo_told;
-        enc(5, 1);                                          /* K4: PATCH */
-        check("K4: PATCH and the patch's own tempo, the editor told", gt_patch == 1u && on_screen("PATCH 124") && host_tempo_told == told + 1u && gt_due);
+        enc(2, 1);                                          /* K1: PATCH */
+        check("K1: PATCH and the patch's own tempo, the editor told", gt_patch == 1u && on_screen("PATCH 124") && host_tempo_told == told + 1u && gt_due);
         main_m = eng_find(T_FM1);
         check("PATCH: the running patch plays its own tempo again (124)", ((eng_get_param((uint32_t)main_m, FM1_P_TEMPO) + 32768) >> 16) == 124 && !eng_tempo_row((uint32_t)main_m, FM1_P_TEMPO));
         (void)load_at(other);
@@ -7452,8 +7465,8 @@ int main(void)
         gt_bpm = 0;
         gt_unpack(rec, 16);
         check("  a tempo past 255 round trips (byte 7 bit 0)", gt_patch == 1u && gt_bpm == 300u);
-        enc(5, -1);                                         /* K4: GLOBAL again */
-        check("K4 back: GLOBAL at 300", gt_patch == 0u && eng_tempo_global_get() == 300u
+        enc(2, -1);                                         /* K1: GLOBAL again */
+        check("K1 back: GLOBAL at 300", gt_patch == 0u && eng_tempo_global_get() == 300u
               && ((eng_get_param((uint32_t)main_m, FM1_P_TEMPO) + 32768) >> 16) == 300 && on_screen("GLOBAL 300"));
         eng_clock_external(1);
         ui_dirty = 2;
