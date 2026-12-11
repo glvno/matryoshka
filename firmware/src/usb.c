@@ -118,38 +118,36 @@ static struct {
 #endif
 
 #if FELUCCA_UAC
-/* USB audio input. The I2S clock is not locked to USB (about 44,117.6 Hz against the host's 44,100):
- * the endpoint is asynchronous, so each 1 ms packet carries what the ring holds, 44 or 45 frames
- * (the 44.1 pattern) and one more or one fewer while the ring's fill drifts out of its band.
- * The render writes HALF_FRAMES (128) frames every 2.9 ms; the fill measured when a render starts is
- * the low point of that saw tooth, and is kept in UA_LO..UA_HI. A frame waits in the ring for that fill
- * plus its place in the render: 80..256 frames, ~3.8 ms on average (256-frame halves and a 96..160
- * band: ~5.8 ms). Measured under load (65 % CPU): a 64..112 band started renders at
- * 48..119 with no glitch; one render was once seen 29 frames under the floor: a packet (46) must
- * still be in hand then. */
+/* USB audio input. The I2S clock is not locked to USB (about 44,117.6 Hz against the host's 44,100): the endpoint is
+ * asynchronous, so the frames in each 1 ms packet tell the host the FM-1's rate. Each packet is 44 or 45 frames
+ * (#1702, D-1865: the nominal 44.1 rounded down or up, what a host expects of an asynchronous source), from a Q16
+ * packet clock: 44.1 frames a ms plus a servo on the ring's fill, UA_GAIN per frame off UA_PRIME, clamped to +-UA_CMAX
+ * (+-0.1 frame a ms), so a packet never holds 43 or 46. The render writes HALF_FRAMES (128) frames every 2.9 ms; the
+ * fill measured when a render starts is the low point of that saw tooth, held near UA_PRIME (9 frames over it at +400
+ * ppm, 31 at 1,360). A frame waits in the ring for that fill plus its place in the render, ~6 ms on average. A host
+ * that pauses (the fill up by 44 a ms) or a lost render (down by 128) puts the servo at its clamp, and the fill comes
+ * back at 0.1 frame a ms: 128 frames in 1.3 s. Matryoshka: eng_render makes the whole half before uac_tap sees any of
+ * it, and a heavy patch takes up to the 85 % of the half the overload guard allows (2.5 ms): the low point must cover
+ * three packets (135 frames), 1,360 ppm off included. firmware/test/usb_test.c drives this with renders tapped up to
+ * 2.9 ms late, and an iOS-like host (stream_host). */
 #define UA_N 512u                /* ring, frames (16-bit L | R << 16); a power of two */
-/* Matryoshka: eng_render makes the whole half (128 frames) before uac_tap sees any of it, and a heavy patch takes up to
- * the 85 % of the half the overload guard allows (2.5 ms, 108 frames drained meanwhile; 100 %: 128 + 3 adjustments,
- * in packets of up to 46). So the fill at a render's start must cover a whole half and a packet, not Felucca's
- * 80..128 (its taps came block by block during the render): 160..208, ~5.7 ms of latency on average.
- * firmware/test/usb_test.c drives this with renders tapped up to 2.9 ms late. */
-#define UA_PRIME 184u            /* silence ahead of the first rendered frame */
-#define UA_LO 160u               /* a render may take the whole half: keep a half and a packet in hand */
-#define UA_HI 208u
+#define UA_PRIME 200u            /* silence ahead of the first rendered frame; the fill the servo holds */
+#define UA_RATE_Q16 2890138u     /* 44.1 frames a ms, Q16 */
+#define UA_GAIN 128              /* Q16 frames a ms per frame of fill off UA_PRIME: settles in about 0.5 s */
+#define UA_CMAX 6553             /* at most +-0.1 frame a ms (+-2,270 ppm): 44.0 .. 44.2, every packet 44 or 45 frames */
+#define UA_SPAN (UA_CMAX / UA_GAIN)   /* frames off UA_PRIME where the servo reaches its clamp */
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
 /* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 113u
-#define UA_LO48 87u
-#define UA_HI48 139u
+#define UA_PRIME48 218u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
-_Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
+_Static_assert(UA_PRIME48 + UA_SPAN + UA_REND48 + UA_MAXF < UA_N, "the ring holds the fill, a render and a packet (48 kHz)");
 #else
-#define UA_MAXF 46u              /* frames in the largest packet */
+#define UA_MAXF 46u              /* frames in the largest packet (the endpoint's size since 1.0; 45 are sent) */
 #endif
 #define UAC_MAXP (UA_MAXF * 4u)
-_Static_assert(UA_HI + HALF_FRAMES + UA_MAXF < UA_N, "the ring holds the band, a render and a packet");
+_Static_assert(UA_PRIME + UA_SPAN + HALF_FRAMES + UA_MAXF < UA_N, "the ring holds the fill, a render and a packet");
 static uint32_t ua_ring[UA_N];
 static volatile uint32_t ua_w, ua_r;
 static uint32_t ep4tx[UA_MAXF] __attribute__((aligned(4)));
@@ -164,12 +162,13 @@ static struct {
     uint8_t wait;                /* polls the queued packet has waited */
     uint8_t e0_rx;               /* SET_CUR sampling frequency: data stage pending */
     volatile uint32_t fill_min;  /* ring fill when the last render started */
-    uint32_t acc;                /* 44.1 frames per ms: 0.1 frame steps */
+    uint32_t acc;                /* the packet clock: frames a ms, Q16 fraction */
     uint32_t last;               /* the last frame sent, repeated on an underrun */
     uint32_t starts, pkts, frames;               /* frames in packets sent from the ring */
     uint32_t underruns, overruns, missed;        /* glitches: ring empty (repeat), ring full (drop), no packet ready */
     uint32_t stalls;                             /* the host stopped reading for > 20 ms (alt still 1) */
-    uint32_t adj_up, adj_down;                   /* packets one frame longer / shorter than the pattern */
+    uint32_t clamp_up, clamp_down;               /* packets with the servo at its clamp: the fill over / under UA_PRIME
+                                                  * by UA_SPAN or more (a host that paused, a lost render) */
     uint32_t fill_lo, fill_hi;                   /* range of fill_min since the stream started */
     uint32_t rate_sets;                          /* SET_CUR sampling frequency requests */
 } uac;
@@ -464,7 +463,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #endif
 /* bDelay of each AS general descriptor (UAC1 4.5.2, in frames = ms): the measured typical delay, rounded to
  * the nearest whole frame (D-1351; issue #870, measured on the test rig): recording (engine -> EP4 IN) about
- * 5.7 ms, the ring at 160..208 frames when a block starts and a 128-frame block tapped at once; playback
+ * 6.2 ms, the ring near 200 frames when a block starts (D-1865) and a 128-frame block tapped at once; playback
  * (EP2 OUT -> mix) about 5.4-5.8 ms, the 512-frame queue filled 3.9-7.8 ms. Both round to 6. */
 #define UAC_DELAY_IN 6
 #define UAC_DELAY_OUT 6
@@ -1741,36 +1740,35 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
     ua_w = w + n;
 }
 
-/* the next packet into d: 44 / 45 frames (+-1 to hold the ring's fill), from the ring or, until it is
+/* the next packet into d: 44 or 45 frames by the packet clock (the top of this file), from the ring or, until it is
  * primed, silence. An empty ring repeats the last frame. Returns the frame count. */
 static uint32_t uac_packet(uint32_t *d)
 {
-    uint32_t n = 44u, r, fill, k, i, lo = UA_LO, hi = UA_HI;
+    uint32_t n, r, fill, k, i, base = UA_RATE_Q16, tgt = UA_PRIME;
+    int32_t c = 0;
 #if FELUCCA_UAC_48K
-    if (uac.r48) {                                      /* 48 frames a ms, no pattern */
-        n = 48u;
-        lo = UA_LO48;
-        hi = UA_HI48;
-    } else
+    if (uac.r48) {                                      /* 48 frames a ms */
+        base = 48u << 16;
+        tgt = UA_PRIME48;
+    }
 #endif
-    {
-        uac.acc += UAC_RATE % 1000u;
-        if (uac.acc >= 1000u) {
-            uac.acc -= 1000u;
-            n++;
+    if (uac.go && uac.ring48 == uac.r48) {
+        c = ((int32_t)uac.fill_min - (int32_t)tgt) * UA_GAIN;
+        if (c >= UA_CMAX) {
+            c = UA_CMAX;
+            uac.clamp_up++;
+        } else if (c <= -UA_CMAX) {
+            c = -UA_CMAX;
+            uac.clamp_down++;
         }
     }
+    uac.acc += base + (uint32_t)c;
+    n = uac.acc >> 16;
+    uac.acc &= 0xFFFFu;
     if (!uac.go || uac.ring48 != uac.r48) {             /* not primed (at this rate) yet */
         for (i = 0; i < n; i++)
             d[i] = 0;
         return n;
-    }
-    if (uac.fill_min > hi) {
-        n++;
-        uac.adj_up++;
-    } else if (uac.fill_min < lo) {
-        n--;
-        uac.adj_down++;
     }
     r = ua_r;
     fill = ua_w - r;
