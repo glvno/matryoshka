@@ -1,0 +1,51 @@
+{
+ "all_pass": true,
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log) on the package 9d01d66412a8fa32fb0bdf08eafd1a4f88886d283984c6e1da474ef2e86eb91d named in qual/pipeline.log"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install: INFO reads firmware 1.41.1 (firmware 1.41.1)"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region v33 b5d20b layout 7 valid, help 406b81bb (unchanged since 1.41.0): factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72013 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 406b81bb: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926 installed: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "first boot normal, not safe mode: 2 CORES; barred no"
+  },
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "state 11 ok, 0 FAIL (state.log)"
+  },
+  {
+   "id": "l1",
+   "ok": true,
+   "what": "linked 1.2729949951171875 s, ['FM-1 LINK: linked; last attempt or link ended: -', 'MIDI in: 708 taken, 0 dropped, 0 queue full, 708 drained; out: 154 queued, 0 queue full, 154 sent; 1 connections since boot', 'MIDI clock follower (D-1397, any source): locked, period 20.822 ms, memory 105 ticks, a ramp; noise 300 us, residual mean -126 us, the last tick filtered -89 us from its own time'], probe got 6 note messages, FORGET 8DDB, relinked 4.2538628578186035 s, put back [['OFF', 'OFF', 'ON'], ['OFF', 'NONE'], 'OFF']"
+  },
+  {
+   "id": "B-ble3",
+   "ok": true,
+   "what": "#1 interval 30.0 ms, net 3.38, sd 0.15, first -15.35, 52 steps, put back True; #2 interval 30.0 ms, net 2.39, sd 0.13, first 4.69, 52 steps, put back True; #3 interval 30.0 ms, net 2.62, sd 0.19, first 5.75, 52 steps, put back True (USB median 3.07 ms, 1.41.0 c1)"
+  },
+  {
+   "id": "z1",
+   "ok": true,
+   "what": "restored to snap-normal141:    18:34 Release1411-restore: restored to snap-normal141: rigsnap identical, state ok, 2 CORES; barred no. rig free"
+  }
+ ],
+ "missing": []
+}
