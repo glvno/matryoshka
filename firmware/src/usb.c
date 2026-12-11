@@ -49,7 +49,6 @@
 #include "usb_return.h"
 static uint8_t ur_rx[180 + 4] UR_DMA_MEM __attribute__((aligned(4)));
 static uint8_t ur_fb[4] UR_DMA_MEM __attribute__((aligned(4)));
-static uint16_t ur_frame;
 static uint8_t ur_paused;
 #endif
 #ifndef FELUCCA_UAC_48K
@@ -847,7 +846,7 @@ static void ur_config(void)
     sie_wr(S_TXCSR2, 0x40);
     sie_wr(S_INTRRX1E, 0x06);
     fm1_usb_ep_enable((1u<<2) | (1u<<3));
-    ur_frame = 0xffff;
+    ur_sof_restart();
 }
 static void ur_service(void)
 {
@@ -856,7 +855,7 @@ static void ur_service(void)
         return;
     }
     if (usb.suspended) {
-        if (!ur_paused) { ur_start(ur_alt); ur_paused=1; }
+        if (!ur_paused) { ur_start(ur_alt); ur_sof_restart(); ur_paused=1; }
         return;
     }
     ur_paused=0;
@@ -868,22 +867,23 @@ static void ur_service(void)
         again = sie_rd(S_FRAME2) & 7u;
     } while (hi != again && usb.up);
     uint16_t frame = (uint16_t)(lo | again<<8);
-    if (frame != ur_frame) {
-        ur_frame = frame;
+    if (ur_sof(frame, fm1_ms)) {
         uint32_t feedback = ur_feedback();
         sie_wr(S_INDEX, 3);
         if (!(sie_rd(S_TXCSR1) & 1u)) {
             ur_fb[0] = (uint8_t)feedback; ur_fb[1] = (uint8_t)(feedback>>8); ur_fb[2] = (uint8_t)(feedback>>16);
             fm1_usb_ep_send(3, ur_fb, 3);
             sie_wr(S_TXCSR1, 1);
-        }
+            urd.fb_taken++;
+        } else
+            urd.fb_skipped++;
     }
     sie_wr(S_INDEX, 2);
     uint32_t csr = sie_rd(S_RXCSR1);
     if (csr & 1u) {
         uint32_t n = sie_rd(S_RXCOUNT1) | sie_rd(S_RXCOUNT2)<<8;
         fm1_usb_rx_sync();
-        if (!(csr & 0x0cu) && n <= 180u) ur_receive(ur_rx, n);
+        ur_packet(ur_rx, csr, n);
         sie_wr(S_RXCSR1, 0x10);
     }
 }

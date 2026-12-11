@@ -11,6 +11,61 @@ static void packet(unsigned n, unsigned start)
     for (unsigned i = 0; i < n; i++) p[i] = (uint16_t)(start+i) | ((uint32_t)(uint16_t)-(int)(start+i) << 16);
     ur_receive((const uint8_t *)p, n*4);
 }
+/* #1702: what the host sent, counted (DIAG pages 102, 103): one SOF, then the packet the controller holds, as ur_service */
+static void frame_with(unsigned frame, unsigned ms, uint32_t csr, uint32_t bytes)
+{
+    static uint8_t p[184];
+    ur_sof(frame, ms);
+    if (bytes != ~0u) ur_packet(p, csr, bytes);
+}
+static uint32_t gaps(void)
+{
+    return urd.frames - urd.n_lt44 - urd.n_44 - urd.n_45 - urd.err - urd.big - urd.odd;
+}
+static void counters(void)
+{
+    int32_t o[256];
+    memset(&urd, 0, sizeof urd); memset(o, 0, sizeof o);
+    ur_start(1); ur_sof_restart(); ur_mix(o, 128);
+    assert(ur_sof(1000, 5) == 1 && ur_sof(1000, 5) == 0);              /* the stream's first frame: one, whatever its number */
+    assert(urd.frames == 1 && urd.run == 1 && urd.run_max == 0);
+    ur_packet((const uint8_t *)o, 1, 176);
+    assert(urd.n_44 == 1 && urd.run == 0 && ur_w - ur_r == 44);
+    frame_with(1001, 6, 1, 180);                                       /* sizes: 45, under 44, 0 */
+    frame_with(1002, 7, 1, 160);
+    frame_with(1003, 8, 1, 0);
+    assert(urd.n_45 == 1 && urd.n_lt44 == 2 && ur_w - ur_r == 44 + 45 + 40);
+    uint32_t w = ur_w;                                                 /* dropped, the ring untouched: */
+    frame_with(1004, 9, 1, 177);                                       /* not whole frames */
+    frame_with(1005, 10, 1, 184);                                      /* over 180 B */
+    frame_with(1006, 11, 0x0d, 176);                                   /* the controller's DataError + OverRun */
+    frame_with(1007, 12, 0x05, 176);                                   /* OverRun alone */
+    assert(ur_w == w && urd.odd == 1 && urd.big == 1 && urd.err == 2 && urd.n_44 == 1);
+    assert(urd.frames == 8 && gaps() == 0 && urd.run_max == 0);
+    frame_with(1008, 13, 0, ~0u);                                      /* two frames with none, then one */
+    frame_with(1009, 14, 0, ~0u);
+    assert(urd.run == 2 && urd.run_max == 1 && urd.run_ms == 14);
+    frame_with(1010, 15, 1, 176);
+    assert(gaps() == 2 && urd.run == 0 && urd.run_max == 2 && urd.run_ms == 15);
+    frame_with(1013, 16, 1, 176);                                      /* a poll 3 frames late: the two before it had none */
+    assert(urd.frames == 14 && gaps() == 4 && urd.run_max == 2);
+    frame_with(2047, 17, 1, 176);                                      /* 1034 frames with none ... */
+    assert(urd.run_max == 1033 && urd.run_ms == 17);
+    frame_with(1, 18, 1, 176);                                         /* ... and across the 11-bit wrap, 2 frames: one with none */
+    assert(urd.frames == 14 + 1034 + 2 && gaps() == 4 + 1033 + 1 && urd.run_max == 1033 && urd.run_ms == 17);
+    ur_sof_restart();                                                  /* the bus slept / the stream reopened: */
+    frame_with(900, 19, 1, 176);                                       /* its first frame is one, no run */
+    assert(urd.frames == 1051 && gaps() == 1038 && urd.run == 0);
+    ur_start(0); w = urd.n_44;                                         /* stream closed: nothing counted */
+    packet(44, 1);
+    assert(urd.n_44 == w && urd.odd == 1);
+    ur_start(1);
+    urd.odd = 0xfffe;                                                  /* the drop counts and the run stop at 65,535 */
+    frame_with(905, 20, 1, 3); frame_with(906, 21, 1, 7);
+    assert(urd.odd == 0xffff);
+    urd.run = 0xfffe; ur_sof(910, 22);
+    assert(urd.run == 0xffff && urd.run_max == 0xfffe && urd.run_ms == 22);
+}
 int main(void)
 {
     int32_t o[256];
@@ -83,5 +138,7 @@ int main(void)
         }
         assert(active && ur_underruns==under && ur_overruns==over);
     }
-    puts("USB return: stereo order, saturation, stop, underrun, malformed packets and clock drift passed");
+    counters();
+    puts("USB return: stereo order, saturation, stop, underrun, malformed packets, clock drift and the host's packets counted "
+         "(#1702) passed");
 }
