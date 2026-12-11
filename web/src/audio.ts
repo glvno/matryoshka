@@ -316,7 +316,7 @@ export class AudioHost {
     this.send({ t: 'meter', meter: m });
   }
 
-  /** the editor's click (main.ts, GLO › SYSTEM › CLICK's values): CLICK_*; kept for when the worklet starts */
+  /** the editor's click (main.ts, GLO › PANEL › CLICK's values): CLICK_*; kept for when the worklet starts */
   private clickOn = CLICK_COUNT_IN;
   click(mode: number): void {
     this.clickOn = mode;

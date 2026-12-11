@@ -5,7 +5,7 @@
  * (eng_tempo_global); here are the setting, its place in the settings record and the write that keeps it without SAVE.
  * Main's tempo row, PLAY held + PRESET and the editor's PARAM move it through eng_set_param; SAVE keeps the patch's own.
  * The editor shares it (proto.c TEMPO / TEMPO_NOW, feature bit 16).
- * The time signature (#1011) sits beside it: GLO > PANEL 2/2 > TIME SIG, one of METER_NAME (4/4 as made), the bar of
+ * The time signature (#1011) sits beside it: GLO > PANEL 1/2 > TIME SIG, one of METER_NAME (4/4 as made), the bar of
  * play once, REC's count-in and the arpeggiator's bar rates (eng_meter); the editor shares it as TEMPO's 4th byte.
  *
  * The settings record (main.c): byte 5 the tempo's low 8 bits, byte 7 bit 7 set (the mark: an older record has 0 or 1

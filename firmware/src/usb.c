@@ -371,17 +371,22 @@ static void ul_ev(uint32_t kind, uint32_t a, uint32_t s0, uint32_t s1, uint32_t 
 static uint32_t midi_out_q[MQ];
 static volatile uint32_t mo_w, mo_r;
 
+static void midi_out_usb(uint32_t pkt)              /* USB alone (link_panel.h: a panel CC while FM-1 LINK runs) */
+{
+    if (usb.config && mo_w - mo_r < MQ) {
+        midi_out_q[mo_w % MQ] = pkt;
+        RING_PUBLISH();
+        mo_w++;
+    }
+}
+
 static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 {
 #ifdef MIDI_OUT_TAP
     MIDI_OUT_TAP(pkt);                              /* (modular.c: midi_ble.c's ble_midi_out, the same stream to a Bluetooth
                                                      * central, D-1372) */
 #endif
-    if (usb.config && mo_w - mo_r < MQ) {
-        midi_out_q[mo_w % MQ] = pkt;
-        RING_PUBLISH();
-        mo_w++;
-    }
+    midi_out_usb(pkt);
 }
 
 /* ------------------------------------------------------- descriptors --- */

@@ -4977,7 +4977,7 @@ quantSel.onchange = () => {
 
 // The editor's click: FM-1 & MIDI > Click, Off, Count-in (as made: the count-ins click, as before) or Always (every beat while
 // the transport runs, beat 1 higher), in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
-// own (GLO > SYSTEM 3/4 > CLICK) and no message sets one from the other.
+// own (GLO > PANEL 1/2 > CLICK) and no message sets one from the other.
 const CLICK = 'matryoshka.click';
 const clickSel = $<HTMLSelectElement>('click-sel');
 const clickMode = ((): number => {

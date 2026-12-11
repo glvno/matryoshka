@@ -880,7 +880,7 @@ void eng_count_in(uint32_t at, uint32_t bars);
 /* the count-in's click (both count-ins) of the last eng_render, added to (left, right) of its length, each side held to
  * full scale; nonzero when any sounded. It keeps four clicks a render (a render of a block or a few, as the FM-1's). The analog output only: audio.c adds it after USB audio took the half (D-820) */
 int eng_click_mix(int32_t *left, int32_t *right, uint32_t total);
-/* GLO > SYSTEM > CLICK (engine.ts clickMode): ENG_CLICK_COUNT_IN, as made, clicks only the count-ins above; ENG_CLICK_OFF
+/* GLO > PANEL > CLICK (engine.ts clickMode): ENG_CLICK_COUNT_IN, as made, clicks only the count-ins above; ENG_CLICK_OFF
  * keeps them silent (they still count); ENG_CLICK_ALWAYS also clicks each beat of the meter (eng_meter) while the transport
  * runs, on the clock it follows (MIDI clock in too), beat 1 of each bar higher, the bars counted from the transport's
  * start. The same click, the analog output only (eng_click_mix, D-820). From the next block */

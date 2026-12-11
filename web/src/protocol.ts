@@ -125,6 +125,9 @@
 //                                                    turn does; ACK (0 its drawer rebuild waits for the switch, DRAWER_NOW
 //                                                    follows; 8 not in the device's list; 3 loaded without a rebuild or
 //                                                    not at all; 1 short)
+//   0D LINK_HELLO  (none)                            not from the editor: an FM-1 that leads FM-1 LINK sends it to the
+//                                                    other FM-1 over Bluetooth at link-up (firmware/src/link_panel.h,
+//                                                    D-1396); no answer
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test

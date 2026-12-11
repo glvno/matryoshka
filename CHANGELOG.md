@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: over FM-1 LINK, pressing ARP, GLO or a knob on one FM-1 no longer presses it on the other** ([D-1396](docs/ledger/link-and-midi.md#D-1396), [D-1857](docs/ledger/link-and-midi.md#D-1857)). Each FM-1 keeps its own panel's buttons, knobs and encoders off the link. The keys, Note Out (such as a kit's sidechain), the clock and Start / Stop still reach the other FM-1, and the panel still goes out over USB as before. Update both FM-1s.
+- **GLO > PANEL 1/2 is now the tempo's page: TEMPO, TIME SIG, COUNT-IN and CLICK, in that order** ([D-936](docs/ledger/device-ui.md#D-936), [D-1479](docs/ledger/device-ui.md#D-1479), [D-1480](docs/ledger/device-ui.md#D-1480)). LEDS moves to PANEL 2/2, where TIME SIG was, and KNOB ACCEL to SYSTEM 3/4, where CLICK was. Every setting keeps its value.
+
 ## 1.41.1 — 2026-12-10
 
 - **Firmware 1.41.1: FM-1 LINK's follower plays with its leader, and long presets store every time** ([D-1765](docs/ledger/releases.md#D-1765)). Install it from the editor's Install firmware panel, on both FM-1s if you use FM-1 LINK. The factory sounds do not change: an FM-1 with 1.41.0's keeps them. Known issue: over FM-1 LINK, the first step after PLAY still lands about 11 to 18 ms late (it was 19 to 41 ms in 1.41.0); every step after it is on time, and a fix is planned for 1.42.

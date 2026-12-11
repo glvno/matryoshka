@@ -895,18 +895,19 @@ static const char *const MENU_TAB_NAME[MT_COUNT] = {"MIDI", "PANEL", "SYSTEM", "
 static ppage_t pg_menu;
 static const ppage_t *menu_tab_page(void)
 {
-    static const char *const LAB[11][PG_ROWS] = {{"MIDI CHANNEL", "CLOCK IN", "MIDI OUT", "CLOCK OUT"}, {"LEDS", "KNOB ACCEL", "COUNT-IN", "TEMPO"}, {"UPDATE MODE", "FACTORY RESET", "QUICK START", "OUTPUT"},
-                                                {"LOW", "MID", "HIGH", "MID FREQ"}, {"TIME SIG", "VEL TO LEVEL", "QUANTIZE", "ROW PREVIEW"}, {"EDITOR", "3.5MM OUT", "USB RETURN", "LIMITER"},
+    static const char *const LAB[11][PG_ROWS] = {{"MIDI CHANNEL", "CLOCK IN", "MIDI OUT", "CLOCK OUT"}, {"TEMPO", "TIME SIG", "COUNT-IN", "CLICK"}, {"UPDATE MODE", "FACTORY RESET", "QUICK START", "OUTPUT"},
+                                                {"LOW", "MID", "HIGH", "MID FREQ"}, {"LEDS", "VEL TO LEVEL", "QUANTIZE", "ROW PREVIEW"}, {"EDITOR", "3.5MM OUT", "USB RETURN", "LIMITER"},
                                                 {"TRANSPORT IN", "TRANSPORT OUT", "CLOCK IN DELAY", "MPE EXP"}, {"", "CLEAR", "LEARN", ""}, {"PAD MAP", "", "CLEAR", "CLEAR ALL"},
-                                                {"BLUETOOTH", "TUNING", "TUNING OUT", "CLICK"}, {"FM-1 LINK", "FORGET", "", ""}};
-    static const uint8_t ROW[11][PG_ROWS] = {{MR_CH, MR_CLOCK, MR_MOUT, MR_CLKOUT}, {MR_LEDS, MR_ACCEL, MR_CIN, MR_TEMPO}, {MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_OUTPUT},
-                                            {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_METER, MR_VEL_LEVEL, MR_QUANT, MR_ROW_PREVIEW}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_LIMITER},
+                                                {"BLUETOOTH", "TUNING", "TUNING OUT", "KNOB ACCEL"}, {"FM-1 LINK", "FORGET", "", ""}};
+    static const uint8_t ROW[11][PG_ROWS] = {{MR_CH, MR_CLOCK, MR_MOUT, MR_CLKOUT}, {MR_TEMPO, MR_METER, MR_CIN, MR_CLICK}, {MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_OUTPUT},
+                                            {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_LEDS, MR_VEL_LEVEL, MR_QUANT, MR_ROW_PREVIEW}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_LIMITER},
                                             {MR_TIN, MR_TOUT, MR_CLK_DELAY, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_LEARN},
-                                            {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}, {MR_BLUETOOTH, MR_TUNING, MR_TUN_OUT, MR_CLICK},
+                                            {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}, {MR_BLUETOOTH, MR_TUNING, MR_TUN_OUT, MR_ACCEL},
                                             {MR_LINK, MR_FORGET, MR_FORGET, MR_FORGET}};
-    static const uint8_t N[11] = {4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 2};   /* (the tabs, then the later pages: PANEL's, #1011, D-1460, D-843, #1636, SYSTEM's,
+    static const uint8_t N[11] = {4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 2};   /* (the tabs, PANEL 1/2 the tempo's page: TEMPO, TIME SIG, COUNT-IN,
+                                                         * CLICK, D-936, D-1479; then the later pages: PANEL's, LEDS, D-1460, D-843, #1636, SYSTEM's,
                                                          * #702, D-1128, MIDI's 2/4, #596, #870, MPE #1404, 3/4, MIDI learn, and 4/4, the pad map, #1067,
-                                                         * SYSTEM's 3/4, D-1389, TUNING and TUNING OUT, #1795, CLICK, and 4/4, FM-1 LINK and FORGET, #595) */
+                                                         * SYSTEM's 3/4, D-1389, TUNING and TUNING OUT, #1795, KNOB ACCEL, and 4/4, FM-1 LINK and FORGET, #595) */
     uint32_t tab = menu_tab > MT_EQ ? MT_MIDI : menu_tab, t = tab, k;
     if (menu_page2 && menu_two(tab))
         t = tab == MT_PANEL ? 4u : tab == MT_SYSTEM ? (menu_page2 == 1u ? 5u : 7u + menu_page2) : 5u + menu_page2;

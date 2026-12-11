@@ -202,10 +202,10 @@
         <span class="menu-heading">Tempo</span>
         <button id="tempo-btn" type="button" aria-pressed="true">Tempo: global</button>
         <p class="muted">Global: every patch plays at one tempo, and opening another patch keeps it. Main’s tempo row sets it. Patch: each patch plays its own tempo. Either way each patch keeps its own. A connected FM-1 shares this setting (GLO, PANEL, K4). MIDI clock in overrides both.</p>
-        <!-- the time signature (main.ts, tempo.ts, #1011): global like the tempo, shared with a connected FM-1 (GLO > PANEL 2/2 > TIME SIG) -->
+        <!-- the time signature (main.ts, tempo.ts, #1011): global like the tempo, shared with a connected FM-1 (GLO > PANEL 1/2 > TIME SIG) -->
         <div class="row"><label for="meter-sel">Time signature</label><select id="meter-sel" aria-describedby="meter-note"></select></div>
         <p id="meter-note" class="muted">The bar for play once, REC’s count-in, the click and the arpeggiator’s bar rates; the tempo counts quarter notes in every one. A new Steps track is one bar long, and the step grids and the piano roll mark its bars and beats; a pattern keeps its length when the time signature changes. It belongs to this browser and the FM-1, not to a patch. A connected FM-1 shares it (GLO, PANEL, then ALGO to its second page). Older FM-1 firmware plays 4/4.</p>
-        <!-- the editor's click (main.ts): this browser's own; the FM-1 keeps its own (GLO > SYSTEM 3/4 > CLICK) -->
+        <!-- the editor's click (main.ts): this browser's own; the FM-1 keeps its own (GLO > PANEL 1/2 > CLICK) -->
         <div class="row"><label for="click-sel">Click</label><select id="click-sel" aria-describedby="click-note"><option value="0">Off</option><option value="1">Count-in</option><option value="2">Always</option></select></div>
         <p id="click-note" class="muted">Count-in as made: a click on each beat while play once, or REC on the FM-1 tab, counts in. Always also clicks every beat while the transport runs, beat 1 of each bar higher, as a metronome. Off keeps the count-in silent. It belongs to this browser and plays in both engines here. The FM-1 has its own (GLO, SYSTEM, then ALGO to its third page, K4), heard on its speaker and jacks, never over USB audio: neither changes the other.</p>
         <!-- the editor's velocity to level (main.ts, D-1460): this browser's own; the FM-1 keeps its own (GLO > PANEL 2/2 > VEL TO LEVEL) -->
