@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: at the end of play once, a synth or FM-1 following the FM-1's MIDI clock no longer plays one more step** (issue #632). Play once's clock ran one tick past the pass before its Stop, so a device on that clock, over USB, the TRS jack or FM-1 LINK, started the next pass's first step. The clock now stops with the pass's last tick.
+
 ## 1.41.2 — 2026-12-10
 
 - **Firmware 1.41.2: two FM-1s on FM-1 LINK play together like synced gear** ([D-1766](docs/ledger/releases.md#D-1766)). Knobs and buttons stay on their own FM-1; the time signature, the count-in, the tuning, palette and scene switches and a late join follow the FM-1 whose clock runs; the first step after PLAY is on time. Step record turns into a live take when the transport starts, and K4 ties a held note step by step. GLO > PANEL 1/2 is now the tempo's page. Install it on both FM-1s from the editor's Install firmware panel. The factory sounds do not change.
