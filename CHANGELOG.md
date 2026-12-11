@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The FM-1's USB recording stream sends 44 or 45 frames in every 1 ms packet** (issue #1702, [D-1865](docs/ledger/link-and-midi.md#D-1865)). The number of frames is how a computer or phone learns the FM-1's sample rate. Until now a packet could hold 43 or 46 frames for a while, after the host paused or a block of audio was late. Now the count follows the FM-1's rate alone, which is what a host expects of this kind of stream.
 - **Diagnostics for USB audio from a host** (issue #1702). The FM-1 now counts, from power-on, what a computer, phone or tablet sends it as USB audio: the packets by size, the ones it had to drop, the USB frames that brought none, and whether the host reads the FM-1's rate feedback. Reading the counts does not reset them, so after a session with one host you can read them from another: `tools/m1_link.py ureturn`. The sound is unchanged.
 
 ## 1.42.1 — 2026-12-11
