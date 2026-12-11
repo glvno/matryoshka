@@ -2,6 +2,7 @@
 // The tutorial runtime: a draggable step panel, the chapter menu, progress in localStorage, the checks polled against
 // the editor and highlighted targets. The course is data (course.json, compiled by ./chapters.ts), the model in
 // ./model.ts, the design in docs/TUTORIAL.md.
+import { layers } from '../escape';
 import { Audition } from './audition';
 import { lessonChallenge, lessonProse, tickRequirements } from './markdown';
 import { keepVariation, variations } from './variations';
@@ -91,6 +92,7 @@ export class Tutorial {
     this.panel.setAttribute('role', 'region');
     this.panel.setAttribute('aria-label', 'Tutorial');
     document.body.append(this.panel, this.menu);
+    layers.add({ el: this.panel, isOpen: () => !this.panel.hidden, close: () => this.close() });   // (Escape closes it as its ×: escape.ts)
     this.menu.addEventListener('close', () => this.render(true));
     window.addEventListener('blur', () => this.stop());
     this.audition = new Audition((on, note, vel) => this.host.note(on, note, vel), async () => { await this.host.startAudio(); if (!this.host.audioOn()) throw new Error('Audio could not start'); });
@@ -170,8 +172,7 @@ export class Tutorial {
     const card = el('section', { class: 'tutorial-offer spanel' });
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-labelledby', 'tutorial-offer-title');
-    const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') close(); };
-    const close = (): void => { card.remove(); this.clearFocus(); document.removeEventListener('keydown', onKey); this.closeWelcome = null; };
+    const close = (): void => { card.remove(); this.clearFocus(); this.closeWelcome = null; };
     this.closeWelcome = close;
     const go = (): void => {
       close();
@@ -204,7 +205,7 @@ export class Tutorial {
       where),
     );
     document.body.append(card);
-    document.addEventListener('keydown', onKey);
+    layers.raise({ isOpen: () => card.isConnected, close, once: true });   // (Escape closes it: escape.ts)
   }
 
   /** the chapter menu */

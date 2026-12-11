@@ -83,6 +83,7 @@ import { QuickPatch } from './quick-patch-view';
 import { CATEGORIES, MUTATE_AMOUNTS, PROFILES, type Category } from './mutate';
 import { filterRound, OVERSAMPLE, PASS, probePhrase, PROBE_HOLD, PROBE_RENDER } from './mutate-render';
 import { buildFlashTab } from './flasher';
+import { freeEscape, layers } from './escape';
 import { attachKeyboard, attachMidi, editorCc, followOctave, isFm1In, isOpenSelect, isTextEntry } from './input';
 import { bindingOfRow, learnFirst, sourceName } from './midi-learn';
 import { playsNothing, watchIgnoredFm1s, type IgnoredFm1s } from './ignored-fm1s';
@@ -3373,6 +3374,14 @@ $('tour-btn').onclick = () => { toPatch(); tutorial.open(); };
 // Get started > Install names the firmware it installs: "Install v1.2" (version.ts installLabel)
 $('install-btn').textContent = installLabel();
 $('install-btn').onclick = () => openInstall();
+// the Changelog opens over the editor (changelog-dialog.ts, loaded then); a Ctrl/Cmd-, Shift- or middle-click keeps the
+// link's own new tab or window
+$<HTMLAnchorElement>('changelog-link').onclick = (e) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  closeSidebar();
+  void import('./changelog-dialog').then((m) => m.openChangelog($<HTMLDialogElement>('changelog')));
+};
 /** the demo patch, with the audio and the transport started (the click is the gesture the browser wants; its drums
  * and the drone's pump are Steps tracks, which play while the transport runs) */
 const openDemo = (): void => { loadNamed(demoPatch()); closeSidebar(); void startAudio().then(() => setPlaying(true)); };
@@ -3386,10 +3395,21 @@ $('help-btn').onclick = () => help.showModal();
 
 // A pointer interaction gives focus back to the page, so Space / arrows / Delete reach the shortcuts below, not the control.
 releaseFocusAfterPointer();
-// ---- keyboard shortcuts (off while typing in a field; the note keyboard in input.ts gets what is left)
+// ---- Escape (#1872, D-1525): what is over the canvas is a layer (escape.ts); one press closes the top one, the one
+// opened last, until only the canvas is left. Menus, popovers, dialogs and text fields keep their own Escape
+const say = (why: string): void => void (status.textContent = why);
+/** the canvas has the keys: the Patch view, with nothing over it */
+const canvasInFront = (): boolean => currentView === 'patch' && !installOpen() && !sidebar.classList.contains('open');
+/** the canvas's own Escape: a cable in hand or MIDI learn, then in pick / arrange mode the rows selected, a second
+ *  press the mode (#186), then a signal listened to on its own (#939); false when it had none of them */
+const canvasEscape = (): boolean => editor.cancelArm() || editor.learn.cancel() || editor.clearRows() || editor.endPick() || editor.stopListening();
+layers.add({ el: diffPanel, isOpen: () => !diffPanel.hidden, close: () => void (diffPanel.hidden = true) });
+// keyboard shortcuts (off while typing in a field; the note keyboard in input.ts gets what is left)
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && sidebar.classList.contains('open') && !document.querySelector('dialog[open]')) {
-    closeSidebar(); e.preventDefault(); e.stopImmediatePropagation(); return;
+  // Escape's one rule (escape.ts, D-1525): over a view, the Install panel or the drawer it closes the top layer at once;
+  // with the canvas in front its own Escape goes first (below)
+  if (freeEscape(e) && !canvasInFront() && layers.escape(say)) {
+    e.preventDefault(); e.stopImmediatePropagation(); return;
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
     e.preventDefault(); e.stopImmediatePropagation(); openCommands(); return;
@@ -3450,9 +3470,8 @@ window.addEventListener('keydown', (e) => {
     if (!editor.toggleRec()) status.textContent = 'Shift+R records on the armed track: ARM a Steps track first';
     done = true;
   }
-  // in pick / arrange mode Esc clears the row selection first, a second Esc ends the mode (#186)
-  // (then it stops listening to a signal on its own, #939)
-  else if (k === 'Escape') (editor.cancelArm(), editor.learn.cancel() || editor.clearRows() || editor.endPick() || editor.stopListening(), (diffPanel.hidden = true), (done = true));
+  // the canvas's own Escape, then the top layer over it (escape.ts, D-1525)
+  else if (k === 'Escape') (canvasEscape() || layers.escape(say), (done = true));
   else if (k === 'Delete' || k === 'Backspace') done = editor.deleteRows() || editor.removeSelected();
   else if (mod && k.toLowerCase() === 'a') (editor.selectAllRows() || editor.selectAll(), (done = true));
   else if ((k === ' ' || k === 'Enter') && !mod && !e.altKey && editor.applyRows()) done = true; // pick mode: show / hide the selected rows
@@ -4015,6 +4034,9 @@ for (const b of viewBtns) {
     next.focus();
   };
 }
+// Emu and Library are layers over the canvas: Escape goes back to Patch (escape.ts, D-1525)
+layers.add({ el: $('tab-library'), isOpen: () => currentView === 'library', close: () => setView('patch') });
+layers.add({ el: $('fm1-view'), isOpen: () => currentView === 'emu', close: () => setView('patch') });
 /** back to the patch from LIBRARY (an open, an insert, a canvas command); PATCH and EMU stay as they are */
 function toPatch(): void {
   closeSidebar();
@@ -4158,9 +4180,8 @@ function closeInstall(): void {
   if (location.hash === '#flash') history.replaceState(history.state, '', location.pathname + location.search);
 }
 $('install-close').onclick = closeInstall;
-installPanel.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.stopPropagation(); closeInstall(); }
-});
+// Escape closes it too, but not while an install runs (D-1525): Close still does, and the install goes on
+layers.add({ el: installPanel, isOpen: installOpen, close: closeInstall, held: () => flash.escapeHeld() });
 
 // the keyboard folds away, leaving the deck's buttons; remembered per browser
 const KEYS_HIDDEN = 'matryoshka.keys-hidden';
@@ -5222,6 +5243,7 @@ const setSidebarOpen = (open: boolean): void => {
   workspaceMain.inert = open && compactWorkspace.matches;
 };
 const closeSidebar = (): void => setSidebarOpen(false);
+layers.add({ el: sidebar, isOpen: () => sidebar.classList.contains('open'), close: closeSidebar });   // (the drawer: Escape closes it, escape.ts)
 sidebarToggle.onclick = () => setSidebarOpen(!sidebar.classList.contains('open'));
 sidebarDismiss.onclick = closeSidebar;
 compactWorkspace.addEventListener('change', closeSidebar);
@@ -5374,7 +5396,7 @@ refreshAssemblies = buildAssembliesSection($('lib-assemblies'), {
     tutorial.refresh();
   },
 });
-buildFlashTab($('flash-body'), () => device.choice);   // (the Install panel installs on the FM-1 chosen here, D-965)
+const flash = buildFlashTab($('flash-body'), () => device.choice);   // (the Install panel installs on the FM-1 chosen here, D-965)
 const about = new AboutCard($<HTMLDialogElement>('about'));
 $('about-btn').onclick = (e) => {
   e.stopPropagation();   // under the logo, which expands the collapsed sidebar

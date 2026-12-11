@@ -54,7 +54,9 @@ export default defineConfig(({ command }) => ({
   // the share sheet falls back to the plain `#p=` link, saying so)
   // the test scripts' dev servers (scripts/rig-link.mjs DEV_ENV) watch no files: a commit or a regenerated file in the
   // checkout mid-run would reload the editor's page and drop its link to the FM-1 (#754)
-  server: { proxy: { '/api': 'http://localhost:8788' }, ...(process.env.MATRYOSHKA_NO_WATCH ? { watch: null } : {}) },
+  // fs.allow: the repository's root too, for CHANGELOG.md (the changelog page, the editor's Changelog: a ?raw import
+  // outside the web folder is refused otherwise, in the dev server and in vitest)
+  server: { proxy: { '/api': 'http://localhost:8788' }, fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] }, ...(process.env.MATRYOSHKA_NO_WATCH ? { watch: null } : {}) },
   // dev/demo is its own project (the Remotion demo video, its own node_modules)
   // testTimeout: a few tests take 3-6 s alone (the XLs, the flasher's real waits, the demo); 30 s keeps them passing
   // when golden / emulator runs share the machine (the 5 s default timed them out under load)

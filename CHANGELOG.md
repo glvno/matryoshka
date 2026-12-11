@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Escape takes the editor back to the patch canvas, one thing per press** (issue #1872, [D-1525](docs/ledger/editor.md#D-1525)). It closes what was opened last over the canvas: a dialog or menu, a card such as What's new, the tutorial, the changes panel, the Install panel, then Emu or Library, back to Patch. On the canvas it still cancels a cable being connected, a MIDI learn or pick mode first, and a text field keeps its own Escape. While an install runs, Escape leaves the Install panel open and says why; Close still hides it.
+- **The Install panel shows the progress bar and the log above its buttons** ([D-598](docs/ledger/editor.md#D-598)), so an install's progress is in view as soon as you press Install Matryoshka or Return to official V15.
+- **The Changelog opens over the editor** ([D-632](docs/ledger/editor.md#D-632)), not in a new tab: Escape or × closes it, and Full page ↗ opens the changelog page.
+
 ## 1.42.0 — 2026-12-11
 
 - **Firmware 1.42.0: the settings menu (GLO) in five areas, moved through like the device pages** ([D-1767](docs/ledger/releases.md#D-1767)). GLO opens on TIME › TEMPO. SELECT steps the areas TIME, MIDI, SOUND, LINK and SYSTEM, ALGO steps an area's pages, and HOME goes to the area's first page and then closes the menu. Every setting keeps its value, but most have moved: TEMPO, TIME SIG, COUNT-IN and CLICK are on TIME › TEMPO; QUANTIZE and ROW PREVIEW on TIME › RECORD; CLOCK IN, TRANSPORT IN and CLOCK IN DELAY on TIME › SYNC IN; CLOCK OUT and TRANSPORT OUT on TIME › SYNC OUT; MIDI CHANNEL, MIDI OUT, VEL TO LEVEL and MPE EXP on MIDI › NOTES; OUTPUT, 3.5MM OUT, USB RETURN and LIMITER on SOUND › OUTPUT; the master EQ on SOUND › EQ; TUNING and TUNING OUT on SOUND › TUNING; BLUETOOTH, FM-1 LINK, FORGET and EDITOR on LINK › CONNECTIONS; LEDS, KNOB ACCEL and QUICK START on SYSTEM › PANEL; UPDATE MODE and FACTORY RESET on SYSTEM › UPDATE. Install the firmware from the editor's Install firmware panel, then install the factory sounds again when the editor offers them: the sounds are the same, and the controls sheet and GUIDE describe the new menu. Known issue: when the FM-1 follows a computer's MIDI clock over Bluetooth, the first step after Start on the first connection since power-on can land up to about 9 ms off; the steps after it, and later connections, are on time (issue #1855).
