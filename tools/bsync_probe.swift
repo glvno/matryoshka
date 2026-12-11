@@ -29,7 +29,7 @@ func hostSec(_ t: MIDITimeStamp) -> Double {
 
 struct Advert { let t: Double; let seq: Int; let group: Int; let run: Bool; let clean: Bool; let pos: Double; let rssi: Int }
 var adverts: [Advert] = []
-var clocks: [Double] = []
+var clocks: [(Int, Double)] = []     // (each USB MIDI source's index: several FM-1s share a name) 
 var nameFilter: String? = nil
 let lock = NSLock()
 
@@ -58,12 +58,13 @@ final class Scanner: NSObject, CBCentralManagerDelegate {
 func midiStart() {
     var client = MIDIClientRef(), port = MIDIPortRef()
     MIDIClientCreateWithBlock("bsync_probe" as CFString, &client) { _ in }
-    MIDIInputPortCreateWithProtocol(client, "in" as CFString, ._1_0, &port) { list, _ in
+    MIDIInputPortCreateWithProtocol(client, "in" as CFString, ._1_0, &port) { list, ref in
+        let src = Int(bitPattern: ref)
         var p = list.pointee.packet
         for _ in 0..<list.pointee.numPackets {
             let w = p.words.0
             if (w >> 28) == 0x1 && (w >> 16) & 0xFF == 0xF8 {   // a system realtime clock (UMP type 1)
-                lock.lock(); clocks.append(hostSec(p.timeStamp)); lock.unlock()
+                lock.lock(); clocks.append((src, hostSec(p.timeStamp))); lock.unlock()
             }
             p = MIDIEventPacketNext(&p).pointee
         }
@@ -74,8 +75,8 @@ func midiStart() {
         MIDIObjectGetStringProperty(s, kMIDIPropertyDisplayName, &name)
         let n = name?.takeRetainedValue() as String? ?? ""
         if n.contains("Matryoshka") || n.contains("FM-1") || n.contains("Felucca") {
-            MIDIPortConnectSource(port, s, nil)
-            print("USB MIDI in: \(n)")
+            MIDIPortConnectSource(port, s, UnsafeMutableRawPointer(bitPattern: Int(i) + 1))
+            print("USB MIDI in \(Int(i) + 1): \(n)")
         }
     }
 }
@@ -107,10 +108,12 @@ func report() {
     let sd = (res.map { $0 * $0 }.reduce(0, +) / n).squareRoot()
     print(String(format: "pairs %d; the line: %.3f bpm, residuals sd %.2f ms (min %.2f, max %.2f)", pts.count, 60.0 / (per * 24.0), sd,
                  res.min()!, res.max()!))
-    guard c.count > 48 else { print("USB clocks: \(c.count) (connect the FM-1 by USB with CLOCK OUT on)"); return }
-    // each USB clock against the nearest whole tick of the line
+    // each USB source's clocks against the nearest whole tick of the line (the leader's is the one with the least spread)
+    for src in Set(c.map { $0.0 }).sorted() {
+    let cs = c.filter { $0.0 == src }.map { $0.1 }
+    guard cs.count > 48 else { print("USB \(src): clocks \(cs.count) (connect the FM-1 by USB with CLOCK OUT on)"); continue }
     var off: [Double] = []
-    for t in c where t > unwrapped.first!.0 && t < unwrapped.last!.0 {
+    for t in cs where t > unwrapped.first!.0 && t < unwrapped.last!.0 {
         let p = (t - t0) / per
         off.append((t - (t0 + per * p.rounded())) * 1000)
     }
@@ -118,8 +121,9 @@ func report() {
     let so = (off.map { ($0 - mo) * ($0 - mo) }.reduce(0, +) / Double(off.count)).squareRoot()
     let q = off.count / 4
     let first = off.prefix(q).reduce(0, +) / Double(max(q, 1)), lastq = off.suffix(q).reduce(0, +) / Double(max(q, 1))
-    print(String(format: "USB clocks %d against the line: offset mean %+.2f ms, sd %.2f ms; first quarter %+.2f, last quarter %+.2f ms",
-                 off.count, mo, so, first, lastq))
+    print(String(format: "USB %d: clocks %d against the line: offset mean %+.2f ms, sd %.2f ms; first quarter %+.2f, last quarter %+.2f ms",
+                 src, off.count, mo, so, first, lastq))
+    }
 }
 
 var secs = 60.0
