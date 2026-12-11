@@ -11,6 +11,11 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.42': [
+    'The FM-1\'s settings menu (GLO) is five areas of pages: TIME, MIDI, SOUND, LINK and SYSTEM. GLO opens on TIME > TEMPO; SELECT steps the areas and ALGO an area\'s pages, as on the device pages.',
+    'Every setting keeps its value but most have moved: CLOCK IN is on TIME > SYNC IN, MIDI CHANNEL on MIDI > NOTES, TUNING on SOUND > TUNING, BLUETOOTH and FM-1 LINK on LINK > CONNECTIONS.',
+    'Install the factory sounds again when the editor offers them: the controls sheet and the GUIDE describe the new menu.',
+  ],
   '1.41': [
     'FM-1 LINK: two FM-1s on 1.41 play together over Bluetooth, notes and clock both ways. Turn on BLUETOOTH on both, then GLO > LINK > CONNECTIONS > FM-1 LINK on one.',
     'MIDI clock in now drives the FM-1\'s own clock, so steps stay even and on time over USB, Bluetooth and the TRS jack.',
