@@ -39,6 +39,17 @@ static void midi_out_event(uint32_t pkt)
         log_n++;
     }
 }
+/* FM-1 LINK's words (midi_ble.c lk_token): logged with their kind (engine.h ENG_TOK_*: 0x10, 0x20, 0x30) as the byte */
+static void link_word(uint32_t p)
+{
+    if (log_n < LOGN) {
+        log_b[log_n] = (uint8_t)(p & 0xF0u);
+        log_t[log_n] = now_t;
+        log_p[log_n] = p;
+        log_n++;
+    }
+}
+#define CO_LINK_TOKEN(p) link_word(p)
 #include "../src/clock_out.h"
 
 static int fails;
@@ -319,6 +330,142 @@ int main(void)
         play_ms(3000);
         check("play once ended in the count-in: no Start, and no Stop but the one PLAY asked for", count(at, 0xFAu) == 0 && count(at, 0xFCu) == 1);
         check("a factory patch with Main loads again", load_factory() >= 0);
+    }
+
+    {   /* FM-1 LINK's lead (D-1859, #1855): PLAY starts on a tick of the clock that goes on, at least the lead after it, and
+         * the word goes out first with the ticks to it; the Start right before that tick, as before */
+        const uint32_t lead = 1026u;                /* (23.25 ms: an 11.25 ms interval and 12 ms) */
+        double lead_us = lead * 1e6 / ENG_SR;
+        int ph, ok_k = 1, ok_lead = 1, ok_grid = 1, ok_run = 1, worst_lat = 0;
+        set_tempo(120);
+        eng_start_lead(lead);
+        for (ph = 0; ph < 8; ph++) {
+            int w, fa, t0, i, n = 0;
+            play_ms(503u + 3u * (uint32_t)ph);
+            at = log_n;
+            play(1);
+            {
+                uint32_t press = now_t;
+                play_ms(1000);
+                w = first(at, 0x20u);
+                fa = first(at, 0xFAu);
+                t0 = fa >= 0 ? first(fa, 0xF8u) : -1;
+                if (w < 0 || fa < 0 || t0 < 0) {
+                    ok_k = 0;
+                    continue;
+                }
+                for (i = w; i <= t0; i++)
+                    n += log_b[i] == 0xF8u;
+                ok_k &= n == (int)((log_p[w] >> 8) & 0x3Fu) && t0 == fa + 1 && log_t[fa] == log_t[t0];
+                ok_lead &= (double)(int32_t)(log_t[t0] - log_t[w]) / FM1_TICKS_PER_US >= lead_us - 30.0;
+                if ((int32_t)(log_t[t0] - press) / (int32_t)FM1_TICKS_PER_US > worst_lat)
+                    worst_lat = (int32_t)(log_t[t0] - press) / (int32_t)FM1_TICKS_PER_US;
+                periods(at, &mean, &dev);
+                ok_grid &= dev <= 520.0 && mean > 20833.3 - 30 && mean < 20833.3 + 30;
+                ok_run &= count(t0, 0xF8u) == eng_run_ticks() + 1 || count(t0, 0xF8u) == eng_run_ticks();
+            }
+            play(0);
+            play_ms(100);
+        }
+        check("lead: PLAY's word, then Start and tick 0 together on the k-th tick after it, at any phase", ok_k);
+        check("  the word at least the lead before tick 0", ok_lead);
+        snprintf(what, sizeof what, "  the clock unbroken across the start (no tick moved), the run ticks counted from tick 0; "
+                 "tick 0 at most %d us after PLAY (the lead and a tick: %.0f)", worst_lat, lead_us + 20833.3 + 3000.0);
+        check(what, ok_grid && ok_run && worst_lat <= (int)(lead_us + 20833.3 + 3000.0));
+
+        at = log_n;                                 /* REC from a stop: the word carries its count-in, and the Bar Marker */
+        play(1);                                    /* goes between the Start and tick 0 */
+        eng_count_in(eng_ticks(), 1u);
+        play_ms(1000);
+        {
+            int w = first(at, 0x20u), fa = first(at, 0xFAu), mk = first(at, 0x10u);
+            check("lead: REC from a stop: the word says one bar of count-in; Start, Bar Marker (bar 0), tick 0",
+                  w >= 0 && ((log_p[w] >> 14) & 3u) == 1u && !((log_p[w] >> 16) & 1u) && fa >= 0 && mk == fa + 1
+                  && log_b[mk + 1] == 0xF8u && ((log_p[mk] >> 8) & 0x7Fu) == 1u);
+        }
+        at = log_n;                                 /* REC while running: the Bar Marker after the tick before the bar line */
+        eng_count_in(eng_ticks(), 2u);
+        play_ms(3000);
+        {
+            int mk = first(at, 0x10u), i, n = 0, start = -1;
+            for (i = log_n - 1; i >= 0 && start < 0; i--)
+                if (log_b[i] == 0xFAu)
+                    start = i + 1;
+            for (i = start; i >= 0 && i < mk; i++)
+                n += log_b[i] == 0xF8u;
+            snprintf(what, sizeof what, "lead: REC while running: a Bar Marker of two bars right before a bar line's tick (run tick %d)", n);
+            check(what, mk >= 0 && ((log_p[mk] >> 8) & 0x7Fu) == 2u && log_b[mk + 1] == 0xF8u && n > 0 && n % 96 == 0
+                  && count(at, 0x10u) == 1);
+        }
+        at = log_n;                                 /* the catch-up: Song Position and Continue before a sixteenth's tick */
+        eng_link_catch();
+        play_ms(300);
+        {
+            int c = first(at, 0x30u), i, n = 0, start = -1;
+            for (i = at - 1; i >= 0 && start < 0; i--)
+                if (log_b[i] == 0xFAu)
+                    start = i + 1;
+            for (i = start; i >= 0 && i < c; i++)
+                n += log_b[i] == 0xF8u;
+            snprintf(what, sizeof what, "the catch-up while running: Song Position %u, then the tick it names (run tick %d)",
+                     c >= 0 ? (log_p[c] >> 8) & 0x3FFFu : 0u, n);
+            check(what, c >= 0 && count(at, 0x30u) == 1 && log_b[c + 1] == 0xF8u && (int)((log_p[c] >> 8) & 0x3FFFu) * 6 == n);
+        }
+        play(0);
+        play_ms(200);
+        at = log_n;
+        eng_link_catch();
+        play_ms(300);
+        check("  stopped: no catch-up", count(at, 0x30u) == 0);
+
+        for (k = 0; k < N_PRESETS && strcmp(PRESET_LIST[k].name, "808 KIT"); k++)
+            ;
+        check("the 808 Kit loads (play once, lead)", k < N_PRESETS && factory_load(k) == 0);
+        set_tempo(120);
+        play_ms(311);
+        at = log_n;                                 /* play once: beat 1 on the k-th tick after the word, the Bar Marker */
+        eng_play_once();                            /* after the tick before it, the Start a bar of ticks on */
+        play_ms(2600);
+        {
+            int w = first(at, 0x20u), mk = first(at, 0x10u), fa = first(at, 0xFAu), i, n = 0, b1 = -1;
+            for (i = w; w >= 0 && i < log_n && b1 < 0; i++)
+                if (log_b[i] == 0xF8u && ++n == (int)((log_p[w] >> 8) & 0x3Fu))
+                    b1 = i;
+            n = 0;
+            for (i = b1; b1 >= 0 && fa >= 0 && i < fa; i++)
+                n += log_b[i] == 0xF8u;
+            periods(at, &mean, &dev);
+            snprintf(what, sizeof what, "lead: play once: the word (one bar, play once), the Bar Marker right before beat 1, the "
+                     "Start a bar (%d ticks) on; the clock unbroken (%.0f us at worst)", n, dev);
+            check(what, w >= 0 && ((log_p[w] >> 14) & 3u) == 1u && ((log_p[w] >> 16) & 1u) && b1 >= 0
+                  && (mk == b1 - 1 || (int)((log_p[w] >> 8) & 0x3Fu) == 1) && fa > b1 && log_b[fa + 1] == 0xF8u && n == 96
+                  && dev <= 520.0);
+        }
+        play_ms(2200);
+        check("a factory patch with Main loads again (lead)", load_factory() >= 0);
+        set_tempo(120);
+        eng_start_lead(0);
+        at = log_n;
+        play(1);
+        play_ms(500);
+        play(0);
+        play_ms(100);
+        check("no lead: no word, the Start at once as before", count(at, 0x20u) == 0 && count(at, 0xFAu) == 1);
+        eng_start_lead(lead);
+        at = log_n;                                 /* following MIDI clock: no words of its own (nothing sent on) */
+        eng_clock_external(1);
+        eng_link_catch();
+        clk_out_play(0xFAu, 0u);
+        eng_transport_at(0u, 1);
+        for (k = 0; k < 48u; k++) {
+            eng_clock_tick();
+            play_ms(21);
+        }
+        eng_transport(0);
+        eng_clock_external(0);
+        eng_start_lead(0);
+        play_ms(600);
+        check("following MIDI clock: no lead, Bar Marker or catch-up goes out", count(at, 0x10u) + count(at, 0x20u) + count(at, 0x30u) == 0);
     }
 
     at = log_n;                                     /* MIDI clock in drives the clock: nothing passed on, no own clock */

@@ -23,8 +23,8 @@
  * The time base is TIMER4's 24 MHz count (fm1_ticks), which wraps every 179 s: times are compared as differences. */
 
 /* the due ring: two renders deep (a message waits at most a half buffer plus its sample, under two renders), each render
- * a Song Position and a Start / Continue / Stop, CKO_MAX ticks and ENG_NOUT_EV notes: 2 x (2 + 4 + 8) = 28, rounded up
- * to a power of two. A Note On (or a Note Out's CC above 0, D-1368) takes a place only while CO_OFF_ROOM stay free, so a
+ * a Song Position and a Start / Continue / Stop, CKO_MAX ticks, ENG_NOUT_EV notes and a word for FM-1 LINK: 2 x (2 + 4 + 8 + 1)
+ * = 30, rounded up to a power of two. A Note On (or a Note Out's CC above 0, D-1368) takes a place only while CO_OFF_ROOM stay free, so a
  * Note Off (or the CC at 0) always finds one */
 #define CO_N 32u
 #define CO_OFF_ROOM ENG_NOUT_EV
@@ -66,6 +66,11 @@ static void clk_out_play(uint32_t b, uint32_t spp)
     co_play = (uint8_t)b;
 }
 
+/* FM-1 LINK's words (engine.h ENG_TOK_*: code index 0, never a USB MIDI packet) wait in the ring as messages do and
+ * go to the link alone (midi_ble.c lk_token); without the link (the host tests) they are dropped */
+#ifndef CO_LINK_TOKEN
+#define CO_LINK_TOKEN(p) ((void)(p))
+#endif
 static void co_push(uint32_t due, uint32_t pkt)
 {
     if (co_w - co_r >= CO_N)
@@ -85,7 +90,7 @@ static __attribute__((noinline)) void co_transport(uint32_t t0, uint32_t first, 
     int transport = cfg.transport_out != 0;
     if (co_play) {
         uint32_t b = co_play;
-        if ((edge > 0 && b != 0xFCu) || (edge < 0 && b == 0xFCu) || ++co_play_age > CO_PLAY_WAIT) {
+        if ((edge > 0 && b != 0xFCu) || (edge < 0 && b == 0xFCu) || (++co_play_age > CO_PLAY_WAIT && !eng_start_waits())) {
             uint32_t due = t0 + (CO_LAT_SAMPLES + first) * 1000000u / ENG_SR * FM1_TICKS_PER_US;
             co_play = 0;
             if (transport && b == 0xFBu)    /* (Song Position: code index 3, three bytes) */
@@ -98,16 +103,21 @@ static __attribute__((noinline)) void co_transport(uint32_t t0, uint32_t first, 
         co_push(t0 + (CO_LAT_SAMPLES + (edge > 0 ? first : 0u)) * 1000000u / ENG_SR * FM1_TICKS_PER_US, co_rt(edge > 0 ? 0xFAu : 0xFCu));
 }
 
-/* clk_out_block's notes (D-1366), when the render made some (eng_nout_ev): its ticks (when CLOCK OUT is on) and its Note
- * Out messages in the order of their samples (a tick first on the same sample). Out of line, in the flash: a render with
- * a note is rare, and the audio ISR's code in SRAM has no room for it */
-static __attribute__((noinline)) void co_notes(uint32_t t0, const uint32_t *off, uint32_t n)
+/* clk_out_block's notes (D-1366), when the render made some (eng_nout_ev), and FM-1 LINK's word (tok, before tick tok_at:
+ * eng_link_token): its ticks (when CLOCK OUT is on) and its Note Out messages in the order of their samples (a tick first
+ * on the same sample). Out of line, in the flash: a render with a note is rare, and the audio ISR's code in SRAM has no
+ * room for it */
+static __attribute__((noinline)) void co_notes(uint32_t t0, const uint32_t *off, uint32_t n, uint32_t tok, uint32_t tok_at)
 {
     uint32_t noff[ENG_NOUT_EV], pkt[ENG_NOUT_EV], nn = eng_note_out(noff, pkt, ENG_NOUT_EV), k = 0, j = 0;
     if (!cfg.clock_out)
         n = 0;
     while (k < n || j < nn) {
         if (k < n && (j >= nn || off[k] <= noff[j])) {
+            if (tok && k == tok_at) {
+                co_push(t0 + (CO_LAT_SAMPLES + off[k]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, tok);
+                tok = 0;
+            }
             co_push(t0 + (CO_LAT_SAMPLES + off[k]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, CO_TICK);
             k++;
         } else {
@@ -116,20 +126,24 @@ static __attribute__((noinline)) void co_notes(uint32_t t0, const uint32_t *off,
             j++;
         }
     }
+    if (tok)                                    /* (after the render's ticks) */
+        co_push(t0 + (CO_LAT_SAMPLES + (n ? off[n - 1u] : 0u)) * 1000000u / ENG_SR * FM1_TICKS_PER_US, tok);
 }
 
 /* the audio ISR, after eng_render (`rendered`: the engine ran this half; t0: fm1_ticks at the ISR's start). CLOCK OUT and
  * TRANSPORT OUT are read here, as the messages are made. */
 static void clk_out_block(uint32_t t0, int rendered)
 {
-    uint32_t off[CKO_MAX], n = 0, k;
+    uint32_t off[CKO_MAX], n = 0, k, tok = 0, tok_at = 0;
     int32_t edge = 0;
-    if (rendered)
+    if (rendered) {
         n = eng_clock_out(off, CKO_MAX, &edge);
+        tok = eng_link_token(&tok_at);
+    }
     if (co_play || edge == 2 || edge == -2)
         co_transport(t0, n ? off[0] : 0u, edge);
-    if (rendered && eng_nout_ev)                 /* (a Note Out sent something: the ticks go with its notes) */
-        co_notes(t0, off, n);
+    if (rendered && (eng_nout_ev || tok))        /* (a Note Out sent something, or a word for FM-1 LINK: in order) */
+        co_notes(t0, off, n, tok, tok_at);
     else if (cfg.clock_out)
         for (k = 0; k < n; k++)
             co_push(t0 + (CO_LAT_SAMPLES + off[k]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, CO_TICK);
@@ -146,7 +160,9 @@ static void clk_out_poll(uint32_t now)
         if ((int32_t)(now - co_q.due[at]) < 0)
             break;
         p = co_q.pkt[at];
-        if (p != CO_TICK) {
+        if (!(p & 15u)) {
+            CO_LINK_TOKEN(p);
+        } else if (p != CO_TICK) {
             midi_out_event(p);
         } else if ((int32_t)(co_mark[co_k % CO_KEEP] - mo_r) > 0) {
             co_dropped++;

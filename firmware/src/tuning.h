@@ -31,13 +31,12 @@ static void tun_ji(uint32_t k, int16_t *q)
         q[pc] = k && k < TUN_MTS ? JI_Q16[(pc + 13u - k) % 12u] : 0;
 }
 
-/* the table out over USB (TUNING OUT): the 2-byte form's 14-bit values, 8192 + offset x 3 / 2 rounded half away from 0 */
-static void tun_send(const int16_t *q)
+/* the table as the 2-byte real-time form, to every device (7F) and all 16 channels: 8192 + offset x 3 / 2 rounded half
+ * away from 0 (TUNING OUT over USB; FM-1 LINK's leader, link_sync.h) */
+static void tun_frame(const int16_t *q, uint8_t *m)
 {
-    uint8_t m[33] = {0xF0, 0x7F, 0x7F, 0x08, 0x09, 0x03, 0x7F, 0x7F};
     uint32_t i;
-    if (!cfg.tun_out)
-        return;
+    m[0] = 0xF0u, m[1] = m[2] = 0x7Fu, m[3] = 0x08u, m[4] = 0x09u, m[5] = 0x03u, m[6] = m[7] = 0x7Fu;
     for (i = 0; i < 12u; i++) {
         int32_t v = 8192 + (3 * q[i] + (q[i] < 0 ? -1 : 1)) / 2;
         v = v < 0 ? 0 : v > 16383 ? 16383 : v;
@@ -45,6 +44,18 @@ static void tun_send(const int16_t *q)
         m[9u + 2u * i] = (uint8_t)(v & 127);
     }
     m[32] = 0xF7;
+}
+/* FM-1 LINK (link_sync.h): its leader sends the tuning when tun_link_due (a new one), and leads it now while tun_link_on.
+ * A received tuning (MTS) is never sent on */
+static uint8_t tun_link_due ENG_POOL, tun_link_on ENG_POOL;
+/* the table out over USB (TUNING OUT); FM-1 LINK told */
+static void tun_send(const int16_t *q)
+{
+    uint8_t m[33];
+    tun_link_due = 1;
+    if (!cfg.tun_out)
+        return;
+    tun_frame(q, m);
     (void)ota_wire_send(m, sizeof m);
 }
 
@@ -66,15 +77,26 @@ static void tun_key(uint32_t k)
     }
     tun_send(q);
 }
-/* the main loop: under ADAPT with TUNING OUT on, the table of each chord the engine takes, the latest one at most once
- * every TUN_GAP_MS (a fast passage does not flood USB) */
+/* the main loop: under ADAPT the table of each chord the engine takes, the latest one at most once every TUN_GAP_MS (a
+ * fast passage does not flood USB or the link), with TUNING OUT on or while FM-1 LINK's leader */
 static void tun_poll(void)
 {
     int16_t q[12];
-    if (cfg.tun_key < TUN_ADAPT || !cfg.tun_out || !eng_adapt_out(fm1_ms, TUN_GAP_MS))
+    if (cfg.tun_key < TUN_ADAPT || !(cfg.tun_out || tun_link_on) || !eng_adapt_out(fm1_ms, TUN_GAP_MS))
         return;
     eng_adapt_table(q);
     tun_send(q);
+}
+/* FM-1 LINK's leader: the tuning as it plays now, the chord's under ADAPT (0: a received one, which is not sent on) */
+static int tun_link_table(int16_t *q)
+{
+    if (cfg.tun_key == TUN_MTS)
+        return 0;
+    if (cfg.tun_key >= TUN_ADAPT)
+        eng_adapt_table(q);
+    else
+        tun_ji(cfg.tun_key, q);
+    return 1;
 }
 
 /* a real-time tuning received that moves no pitch class by a semitone or more (octaves Q16) glides, a syntonic comma per

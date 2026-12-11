@@ -960,6 +960,228 @@ static void downbeat_suite(void)
     host_tempo(90);
 }
 
+/* ---- FM-1 LINK (link_sync.h; D-1858 .. D-1860, #1855): the leader's messages as midi_ble.c hands them to this file, over
+ * a link modelled as ble_test.c's link_clock measures it. The leader's clock at 120 bpm, each message stamped with its
+ * millisecond when it is sent (clock_out.h: when it sounds); on air at the first connection event at least `fl` ms after
+ * (the main loop's flush), all of one event in one packet, the follower's RX 0.2 ms after the event and its poll 0.5
+ * ms; the follower gives each its send time (midi_ble_time.h). STEP CLICK's trig against the leader's beats */
+#define LM 2000
+static struct { double send; uint32_t pkt; } lm[LM];
+static int lm_n;
+static double lk_on[64], lk_click[64];             /* the follower's onsets: its trig's, its click's (samples, heard) */
+static int lk_on_n, lk_click_n;
+static void lm_add(double send, uint32_t pkt)
+{
+    if (lm_n < LM) {
+        lm[lm_n].send = send;
+        lm[lm_n++].pkt = pkt;
+    }
+}
+/* the messages into ev[] as they come: each on air at the first event at least the main loop's flush after it is sent
+ * (0.2 .. fl ms, never before an earlier one) */
+static void link_deliver(double iv, double ph, double fl)
+{
+    const double ms = ENG_SR / 1000.0;
+    static double evt[LM];
+    struct bin b;
+    int i, j, k;
+    memset(&b, 0, sizeof b);
+    for (k = 0; k < lm_n; k++) {
+        evt[k] = ph + ceil((lm[k].send + (0.2 + jr() * (fl - 0.2)) * ms - ph) / (iv * ms)) * iv * ms;
+        if (k && evt[k] < evt[k - 1])
+            evt[k] = evt[k - 1];
+    }
+    for (i = 0; i < lm_n; i = j) {
+        double rx = evt[i] + 0.2 * ms;
+        uint16_t lt;
+        for (j = i; j < lm_n && evt[j] == evt[i]; j++)
+            ;
+        lt = (uint16_t)(((uint32_t)floor(lm[j - 1].send / ms) + 3000u) & 0x1FFFu);
+        for (k = i; k < j && ev_w < EVN; k++) {
+            uint16_t ts = (uint16_t)(((uint32_t)floor(lm[k].send / ms) + 3000u) & 0x1FFFu);
+            uint32_t now = (uint32_t)(uint64_t)(rx * 24000000.0 / ENG_SR);
+            ev[ev_w].at = ceil(rx / (0.5 * ms)) * (0.5 * ms);
+            ev[ev_w].stamp = rx - (double)(now - ble_in_time(&b, ts, lt, now)) * ENG_SR / 24000000.0;
+            ev[ev_w].pkt = lm[k].pkt | 3u << 4;
+            ev[ev_w].pos = -9;
+            ev_w++;
+        }
+    }
+    lm_n = 0;
+}
+/* render to `until`, keeping the trig's and the click's onsets */
+static void lk_run(double until)
+{
+    static int32_t l[HALF], r[HALF], cl[HALF], cr[HALF];
+    const esig_t *trig;
+    static int32_t prev;
+    static int click_was;
+    int k;
+    while ((double)samples < until) {
+        fm1_ms = (uint32_t)(samples * 1000u / ENG_SR);
+        while (ev_r < ev_w && ev[ev_r].at <= (double)samples)
+            deliver(ev[ev_r].pkt, ev[ev_r].pos, ev[ev_r].stamp), ev_r++;
+        clk_in_idle();
+        RENDER(l, r);
+        trig = inst_pool[E.node[trk_mod].inst0].out[STEPS_O_TRIG];
+        memset(cl, 0, sizeof cl);
+        memset(cr, 0, sizeof cr);
+        (void)eng_click_mix(cl, cr, HALF);
+        for (k = 0; k < (int)HALF; k++) {
+            if (trig[k] >= 32768 && prev < 32768 && lk_on_n < 64)
+                lk_on[lk_on_n++] = (double)(samples + HALF) + k;
+            prev = trig[k];
+            if (cl[k] && !click_was && lk_click_n < 64)
+                lk_click[lk_click_n++] = (double)(samples + HALF) + k;
+            click_was = cl[k] != 0;
+        }
+        samples += HALF;
+    }
+}
+enum { LK_PLAY, LK_PLAY_OLD, LK_HOST, LK_ONCE, LK_REC_RUN, LK_CATCH };
+/* one run: two beats of the leader's clock (from a cold link: LK_HOST), then its start of kind `how`; the follower's
+ * first step and the worst of the next three beats against the leader's beats (ms); its clicks begun, its first click's
+ * error and the worst of the rest (ms; LK_ONCE, LK_REC_RUN) */
+typedef struct {
+    double first, rest, early;                      /* (early: the earliest onset before the downbeat, ms; 0 none) */
+    int clicks, steps;
+    double click_first, click_rest;
+} lk_res;
+static lk_res link_case(int how, double iv, double ph, double fl)
+{
+    const double ms = ENG_SR / 1000.0, P = 60.0 * ENG_SR / (120 * 24.0), L = (iv + 12.0) * ms;
+    double t0, tp, down, end;
+    int k, k0 = how == LK_HOST ? -48 : -96, nk, i, b;
+    lk_res res = {0, 0, 0, 0, 0, 0, 0};
+    reset();
+    t0 = (double)samples + 3000.0 + ph - k0 * P;    /* (the leader's tick 0 of the clock before: its first in 3000 samples) */
+    tp = t0 + (k0 + 60) * P + fmod(ph * 7.31, P);   /* (PLAY: somewhere after a second of clock) */
+    nk = 1;
+    if (how == LK_PLAY || how == LK_ONCE) {         /* the first tick at least the lead after PLAY */
+        while (t0 + (k0 + 60 + nk) * P < tp + L)
+            nk++;
+    } else if (how == LK_HOST) {
+        nk = 1;
+        tp = t0 + (k0 + 47) * P;
+    }
+    down = t0 + (double)(how == LK_HOST ? k0 + 48 : k0 + 60 + nk) * P;   /* the start's tick (play once: beat 1's) */
+    if (how == LK_ONCE)
+        down += 96 * P;                             /* (the transport on the bar after beat 1) */
+    if (how == LK_REC_RUN)
+        down = t0 + (k0 + 48) * P;                  /* (the Start; its count-in from run tick 96) */
+    if (how == LK_CATCH)
+        down = t0 + (k0 + 60) * P;                  /* (the leader's tick 0: the follower joins at its run tick 48) */
+    end = (how == LK_REC_RUN ? down + 2 * 96 * P : how == LK_CATCH ? down + 48 * P : down) + 4 * 24 * P;
+    for (k = k0; t0 + k * P < end; k++) {
+        double tk = t0 + k * P;
+        int sk = k == k0 + 60 + nk;                 /* (the start's tick, or play once's beat 1) */
+        if ((how == LK_PLAY || how == LK_ONCE) && tk > tp && t0 + (k - 1) * P <= tp)
+            lm_add(tp, 0x0Fu | 0xFDu << 8 | (uint32_t)nk << 16 | (how == LK_ONCE ? 5u : 0u) << 24);   /* (the word) */
+        if (((how == LK_PLAY || how == LK_PLAY_OLD) && sk) || (how == LK_ONCE && tk == down) || (how == LK_REC_RUN && k == k0 + 48))
+            lm_add(tk, 0x0Fu | 0xFAu << 8);         /* (Start, right before its tick 0) */
+        lm_add(tk, 0x0Fu | 0xF8u << 8);
+        if ((how == LK_ONCE && k == k0 + 60 + nk - 1) || (how == LK_REC_RUN && k == k0 + 48 + 96 - 1))
+            lm_add(tk, 0x0Fu | 0xF9u << 8 | 1u << 16);   /* (a Bar Marker after the tick before the count-in's first) */
+        if (how == LK_CATCH && k == k0 + 60 + 6 * 8 - 1) {
+            lm_add(tk, 0x03u | 0xF2u << 8 | 8u << 16);   /* (Song Position 8: the next tick is run tick 48) */
+            lm_add(tk, 0x0Fu | 0xFBu << 8);
+        }
+        if (how == LK_HOST && k == k0 + 47)
+            lm_add(tk, 0x0Fu | 0xFAu << 8);         /* (a host's Start, a tick before its downbeat) */
+    }
+    link_deliver(iv, ph, fl);
+    lk_on_n = lk_click_n = 0;
+    lk_run(end + 2000.0);
+    for (i = 0, b = 0; i < lk_on_n; i++) {
+        double e = (lk_on[i] - down) / ms, beat = 24 * P / ms, n = floor(e / beat + 0.5);
+        if (lk_on[i] < down - 2 * ms) {
+            if (res.early == 0 || e < res.early)
+                res.early = e;
+            continue;
+        }
+        if (how == LK_CATCH && lk_on[i] < t0 + (k0 + 60 + 48) * P - ms)
+            continue;                               /* (before the follower joined) */
+        e -= n * beat;
+        if (!b++)
+            res.first = e;
+        else if (b <= 4 && fabs(e) > fabs(res.rest))
+            res.rest = e;
+    }
+    res.steps = b;
+    for (i = 0; i < lk_click_n; i++) {
+        double cin = how == LK_ONCE ? down - 96 * P : t0 + (k0 + 48 + 96) * P, e = (lk_click[i] - cin) / ms;
+        double beat = 24 * P / ms, n = floor(e / beat + 0.5);
+        e -= n * beat;
+        if (!res.clicks++)
+            res.click_first = e + n * beat;
+        else if (fabs(e) > fabs(res.click_rest))
+            res.click_rest = e;
+    }
+    host_t = (double)samples;
+    return res;
+}
+static void link_suite(void)
+{
+    static uint8_t bin[sizeof STEP_CLICK];
+    static const double FL[] = {0.2, 2.0, 5.0};
+    lk_res r;
+    double worst = 0, worst_old = 0, rest = 0, host_early = 0, host_late = 0, cw = 0, cr = 0;
+    int i, j, steps_ok = 1, clicks_ok = 1;
+    memcpy(bin, STEP_CLICK, sizeof bin);
+    check("STEP CLICK loads (FM-1 LINK)", eng_load(bin, sizeof bin) == 0);
+    trk_mod = eng_steps_module(0);
+    for (i = 0; i < 10; i++)
+        for (j = 0; j < 3; j++) {
+            r = link_case(LK_PLAY, 11.25, i * 1.13 * ENG_SR / 1000.0, FL[j]);
+            worst = fabs(r.first - r.rest) > fabs(worst) ? r.first - r.rest : worst;
+            rest = fabs(r.rest) > fabs(rest) ? r.rest : rest;
+            steps_ok &= r.steps >= 4 && r.early == 0;
+            r = link_case(LK_PLAY_OLD, 11.25, i * 1.13 * ENG_SR / 1000.0, FL[j]);
+            worst_old = r.first - r.rest > worst_old ? r.first - r.rest : worst_old;
+            r = link_case(LK_HOST, 30.0, i * 3.01 * ENG_SR / 1000.0, FL[j]);
+            host_early = r.early < host_early ? r.early : host_early;
+            host_late = r.first - r.rest > host_late ? r.first - r.rest : host_late;
+        }
+    printf("FM-1 LINK's start (#1855): the follower's first step %+.2f ms from its next steps at worst with the lead "
+           "(steps within %.2f ms of the leader's), %+.2f ms without it (1.41.1); a host's Start over a 30 ms link: %+.2f ms "
+           "late at worst, %.2f ms early\n", worst, rest, worst_old, host_late, host_early);
+    check("  the lead: the follower's first step after PLAY within 1.5 ms of its next steps, at every phase of an 11.25 ms "
+          "link and with the main loop's flush up to 0.2 .. 5 ms; the steps within 3 ms of the leader's; none before",
+          fabs(worst) <= 1.5 && fabs(rest) <= 3.0 && steps_ok);
+    check("  without it (the Start alone, as 1.41.1 sent it) the first step comes late (the test sees #1855)", worst_old > 4.0);
+    check("  a host's Start a tick before its downbeat over a 30 ms link, the clock from a cold link (B-ble3): no step "
+          "before the downbeat (the 1.41.1 rig's -15 ms)", host_early == 0);
+    for (i = 0; i < 6; i++) {
+        r = link_case(LK_ONCE, 11.25, i * 1.87 * ENG_SR / 1000.0, FL[i % 3]);
+        steps_ok &= r.steps >= 4 && r.early == 0 && fabs(r.first - r.rest) <= 1.5;
+        clicks_ok &= r.clicks == 4;
+        cw = fabs(r.click_first - r.rest) > fabs(cw) ? r.click_first - r.rest : cw;
+        cr = fabs(r.click_rest - r.rest) > fabs(cr) ? r.click_rest - r.rest : cr;
+    }
+    snprintf(what, sizeof what, "play once on the leader: the follower counts the bar in, four clicks (against its steps: beat 1 "
+             "%+.2f ms, the rest within %.2f ms), and starts on the downbeat with the leader", cw, cr);
+    check(what, steps_ok && clicks_ok && fabs(cw) <= 1.5 && fabs(cr) <= 1.0);
+    check("  the Start that follows the word is not taken twice", cin_lk.twice > 0);
+    clicks_ok = 1, cw = cr = 0;
+    for (i = 0; i < 6; i++) {
+        r = link_case(LK_REC_RUN, 11.25, i * 1.87 * ENG_SR / 1000.0, FL[i % 3]);
+        clicks_ok &= r.clicks == 4;
+        cw = fabs(r.click_first - r.rest) > fabs(cw) ? r.click_first - r.rest : cw;
+        cr = fabs(r.click_rest - r.rest) > fabs(cr) ? r.click_rest - r.rest : cr;
+    }
+    snprintf(what, sizeof what, "REC on the leader while running: the follower clicks the bar of count-in from the same bar line "
+             "(against its steps: beat 1 %+.2f ms, the rest within %.2f ms)", cw, cr);
+    check(what, clicks_ok && fabs(cw) <= 1.5 && fabs(cr) <= 1.0);
+    r = link_case(LK_CATCH, 11.25, 0.0, 2.0);
+    snprintf(what, sizeof what, "the catch-up (Song Position and Continue) while stopped: the follower joins on the leader's beats "
+             "(%d steps, %+.2f / %+.2f ms)", r.steps, r.first, r.rest);
+    check(what, r.steps >= 4 && fabs(r.first) <= 3.0 && fabs(r.rest) <= 3.0);
+    reset();
+    check("the 808 Kit loads again (FM-1 LINK)", factory_load("808 Kit") == 0);
+    trk_mod = eng_steps_module(0);
+    host_tempo(90);
+}
+
 int main(void)
 {
     int from, mid, k;
@@ -971,6 +1193,7 @@ int main(void)
     if (getenv("JITTER_ONLY")) {                    /* (tools/clock_in_test.sh --jitter: the timing alone) */
         jitter_suite();
         downbeat_suite();
+        link_suite();
         printf(fails ? "%d FAILED\n" : "all passed\n", fails);
         return fails != 0;
     }
@@ -1359,6 +1582,7 @@ int main(void)
     delay_suite();
     jitter_suite();
     downbeat_suite();
+    link_suite();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

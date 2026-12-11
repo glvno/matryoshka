@@ -4585,6 +4585,48 @@ int main(void)
             cfg.count_in = 0;
             tap(BTN_REC);
             check("COUNT-IN OFF: REC records at once", seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u) && !strcmp(msg_text, MSG_REC "DRUMS"));
+            tap(BTN_REC);                                   /* (REC off) */
+            tap(BTN_PLAY);                                  /* (stopped) */
+            blocks(1);
+            {   /* FM-1 LINK (D-1860): the leader counts in (clock_in.h, an adopted count-in); this FM-1 follows its clock and
+                 * records nothing, unless REC comes during the count-in: then its armed track records from the leader's
+                 * downbeat, with no count-in of its own */
+                uint32_t bars, k2;
+                int32_t left, end_rt;
+                eng_clock_external(1);
+                eng_transport_clk(0u, eng_clock_count() + 1u);
+                for (k2 = 0; k2 < 24u; k2++) {
+                    eng_clock_tick();
+                    blocks(1);
+                    loop();
+                }
+                eng_count_in_clk(eng_clock_count() + 1u, 1u);
+                for (k2 = 0; k2 < 30u; k2++) {
+                    eng_clock_tick();
+                    blocks(1);
+                    loop();
+                }
+                left = eng_count_in_left(&bars);
+                check("FM-1 LINK: the leader's count-in counts here, the bar says COUNT-IN 2 on its beat 2, nothing records",
+                      left > 0 && bars == 1u && !seq_rec && !E.trk_rec && !strcmp(msg_text, MSG_COUNT_IN " 2"));
+                end_rt = eng_run_ticks() + left;
+                tap(BTN_REC);
+                check("  REC during it: REC on, joining it to its end (no count-in of its own)", seq_rec && seq_cin == 2u
+                      && seq_cin_end == (uint32_t)end_rt && eng_count_in_left(&bars) == left && !E.trk_rec);
+                for (k2 = 0; seq_cin && k2 < 200u; k2++) {
+                    eng_clock_tick();
+                    blocks(1);
+                    loop();
+                }
+                check("  on the leader's downbeat the armed track records", !seq_cin && seq_rec
+                      && (E.trk_rec >> E.node[drums].trk & 1u) && eng_run_ticks() >= end_rt && eng_run_ticks() <= end_rt + 1);
+                tap(BTN_REC);
+                eng_transport(0);
+                eng_clock_external(0);
+                blocks(2);
+                loop();
+                tap(BTN_PLAY);                              /* (running again, as before) */
+            }
         }
         tap(BTN_PLAY);
         held_key(BTN_REC, 1);
