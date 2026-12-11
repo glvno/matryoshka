@@ -1,0 +1,77 @@
+{
+ "all_pass": false,
+ "failed": [
+  "n4"
+ ],
+ "missing": [],
+ "required": [
+  "g0",
+  "S0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "S2",
+  "A3",
+  "c0",
+  "mB",
+  "n4"
+ ],
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package f0fab36eaf6f0c75 named in qual/pipeline.log (D-123, D-153)"
+  },
+  {
+   "id": "S0",
+   "ok": true,
+   "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.1 s: modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.42.0"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72018 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 10216278: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "S2",
+   "ok": true,
+   "what": "both on the RC 1.42.0 (f0fab36eaf6f0c75)"
+  },
+  {
+   "id": "mB",
+   "ok": true,
+   "what": "11 of 11 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 104', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'COUNT-IN'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'ON', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'ON', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'AUTO'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '100%', 'LIMITER': 'OFF'}; SOUND > EQ: {'LOW': '0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'ALLOW'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'ON'}; SYSTEM > UPDATE: {'UPDATE MODE': 'TURN >', 'FACTORY RESET': 'TURN >'}"
+  },
+  {
+   "id": "A3",
+   "ok": true,
+   "what": "LINKED after 1.2 s; FORGET 06DF; rig B is Matryoshka 06DF"
+  },
+  {
+   "id": "c0",
+   "ok": true,
+   "what": "recording offset D = B - A = 0.19 ms (sd 0.08); 1.41.1 LinkLag 0.4..0.5"
+  },
+  {
+   "id": "n4",
+   "ok": false,
+   "what": "play once on rig A: COUNT-IN on rig B True, rig B count-ins taken 1, clicks 4 (want 4); 4 steps paired, first 1.54 ms, offsets [1.54, 1.26, 1.27, 1.14]; leader 4 steps, follower 5 (both stop by themselves; #1868: equal)"
+  }
+ ]
+}

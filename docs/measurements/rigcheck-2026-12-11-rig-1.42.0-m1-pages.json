@@ -1,0 +1,135 @@
+{
+ "TIME > TEMPO": {
+  "ok": true,
+  "header": [
+   "TIME",
+   "TEMPO"
+  ],
+  "values": {
+   "TEMPO": "GLOBAL 137",
+   "TIME SIG": "4/4",
+   "COUNT-IN": "OFF",
+   "CLICK": "OFF"
+  }
+ },
+ "TIME > RECORD": {
+  "ok": true,
+  "header": [
+   "TIME",
+   "RECORD"
+  ],
+  "values": {
+   "QUANTIZE": "100%",
+   "ROW PREVIEW": "ON"
+  }
+ },
+ "TIME > SYNC IN": {
+  "ok": true,
+  "header": [
+   "TIME",
+   "SYNC IN"
+  ],
+  "values": {
+   "CLOCK IN": "ON",
+   "TRANSPORT IN": "ON",
+   "CLOCK IN DELAY": "0 MS"
+  }
+ },
+ "TIME > SYNC OUT": {
+  "ok": true,
+  "header": [
+   "TIME",
+   "SYNC OUT"
+  ],
+  "values": {
+   "CLOCK OUT": "OFF",
+   "TRANSPORT OUT": "ON"
+  }
+ },
+ "MIDI > NOTES": {
+  "ok": true,
+  "header": [
+   "MIDI",
+   "NOTES"
+  ],
+  "values": {
+   "MIDI CHANNEL": "1",
+   "MIDI OUT": "OFF",
+   "VEL TO LEVEL": "OFF",
+   "MPE EXP": "OFF"
+  }
+ },
+ "SOUND > OUTPUT": {
+  "ok": true,
+  "header": [
+   "SOUND",
+   "OUTPUT"
+  ],
+  "values": {
+   "OUTPUT": "STEREO",
+   "3.5MM OUT": "ON",
+   "USB RETURN": "50%",
+   "LIMITER": "-6 DB"
+  }
+ },
+ "SOUND > EQ": {
+  "ok": true,
+  "header": [
+   "SOUND",
+   "EQ"
+  ],
+  "values": {
+   "LOW": "+8.0 DB",
+   "MID": "0 DB",
+   "HIGH": "0 DB",
+   "MID FREQ": "1.0 KHZ"
+  }
+ },
+ "SOUND > TUNING": {
+  "ok": true,
+  "header": [
+   "SOUND",
+   "TUNING"
+  ],
+  "values": {
+   "TUNING": "EQUAL",
+   "TUNING OUT": "OFF"
+  }
+ },
+ "LINK > CONNECTIONS": {
+  "ok": true,
+  "header": [
+   "LINK",
+   "CONNECTIONS"
+  ],
+  "values": {
+   "BLUETOOTH": "OFF",
+   "FM-1 LINK": "OFF",
+   "FORGET": "NONE",
+   "EDITOR": "IGNORE"
+  }
+ },
+ "SYSTEM > PANEL": {
+  "ok": true,
+  "header": [
+   "SYSTEM",
+   "PANEL"
+  ],
+  "values": {
+   "LEDS": "DIM HIGH",
+   "KNOB ACCEL": "ON",
+   "QUICK START": "OFF"
+  }
+ },
+ "SYSTEM > UPDATE": {
+  "ok": true,
+  "header": [
+   "SYSTEM",
+   "UPDATE"
+  ],
+  "values": {
+   "UPDATE MODE": "TURN >",
+   "FACTORY RESET": "TURN >"
+  }
+ }
+}
