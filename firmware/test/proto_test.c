@@ -2176,25 +2176,45 @@ int main(int argc, char **argv)
             w = 4 + m1_pack7(c2, 21, f2 + 4);
             n0 = nreplies;
             CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, g2, sizeof g2) == 24u && g2[21] == 0 && g2[22] == 0xFF && g2[23] == 0xFF);
-            f2[3] = C_PRESET_PUT2;                               /* chunk 1 first: refused; then chunk 0, another command, chunk 1: refused */
-            p2s.used = 0;
-            c2[20] = 1;
-            memcpy(c2 + 24, whole + 700, 700);
-            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
-            n0 = nreplies;
-            CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 && got[2] == S_RANGE);
-            c2[20] = 0;
-            memcpy(c2 + 24, whole, 700);
-            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
-            CHECK(m1_handle(f2, w) == 1);
+#define P2_SEND(K) (f2[3] = C_PRESET_PUT2, c2[20] = (uint8_t)(K), memcpy(c2 + 24, whole + 700u * (K), (K) < 2u ? 700u : 8u), \
+                    w = 4 + m1_pack7(c2, 24 + ((K) < 2u ? 700u : 8u), f2 + 4), n0 = nreplies, \
+                    m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 \
+                    && got[0] == C_PRESET_PUT2 && got[1] == (K) ? got[2] : 0xFFu)   /* chunk K of BIG's 3: its ACK's status */
+            p2s.used = 0;                                        /* chunk 1 first: refused */
+            CHECK(P2_SEND(1u) == S_RANGE);
+            /* #1846, D-1856: chunk 0, then the editor's frames from outside its serial queue and a bank sweep (LIVE,
+             * PRESETS, SLOT_INFO), then chunks 1 and 2: stored whole (firmware up to 1.41 refused chunk 1) */
+            CHECK(P2_SEND(0u) == S_OK);
+            fr[3] = C_LIVE;
+            CHECK(m1_handle(fr, 4) == 1);
             fr[3] = C_PRESETS;
             n0 = nreplies;
             CHECK(m1_handle(fr, 4) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) == 25u);
-            c2[20] = 1;
-            memcpy(c2 + 24, whole + 700, 700);
-            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
-            n0 = nreplies;
-            CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 && got[2] == S_RANGE && !p2s.used);
+            {
+                uint8_t slot0 = 0;
+                fr[3] = C_SLOT_INFO;
+                w = 4 + m1_pack7(&slot0, 1, fr + 4);
+                CHECK(m1_handle(fr, w) == 1);
+            }
+            CHECK(P2_SEND(1u) == S_OK && P2_SEND(2u) == S_OK && p2s.used && p2s.nw == 352u && !memcmp(p2s.b, whole, total));
+            /* PRESET_GET between (it fills the buffer the chunks gather in): chunk 1 refused, nothing stored */
+            p2s.used = 0;
+            CHECK(P2_SEND(0u) == S_OK);
+            fr[3] = C_PRESET_GET;
+            w = 4 + m1_pack7(c2, 20, fr + 4);
+            CHECK(m1_handle(fr, w) == 1);
+            CHECK(P2_SEND(1u) == S_RANGE && !p2s.used);
+            /* 2 s since the last chunk: chunk 1 refused; a chunk 0 starts again, and 1.999 s is in time */
+            CHECK(P2_SEND(0u) == S_OK);
+            fm1_ms += M1_P2_MS;
+            CHECK(P2_SEND(1u) == S_RANGE && !p2s.used);
+            CHECK(P2_SEND(0u) == S_OK);
+            fm1_ms += M1_P2_MS - 1u;
+            CHECK(P2_SEND(1u) == S_OK && P2_SEND(2u) == S_OK && p2s.used && !memcmp(p2s.b, whole, total));
+            /* out of order: chunk 0, then 2: refused and the gathered dropped, so chunk 1 is refused too */
+            p2s.used = 0;
+            CHECK(P2_SEND(0u) == S_OK && P2_SEND(2u) == S_RANGE && P2_SEND(1u) == S_RANGE && !p2s.used);
+#undef P2_SEND
             {
                 uint8_t h[4] = {0x7D, 0x4D, 0x31, C_HELLO}, inf[40];
                 n0 = nreplies;

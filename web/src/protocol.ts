@@ -111,8 +111,11 @@
 //                                                    INFO byte 26 bit 0). Each chunk but the last answers ACK (seq k); the
 //                                                    last stores it and answers ACK (seq k: 0 ok, 1 refused, 4 flash, 7
 //                                                    full), no PRESET_STORED; a chunk out of order answers status 1 and
-//                                                    drops the gathered ones. A drawer instrument's record is keyed by its
-//                                                    base structure, its DRAWER section names the effects
+//                                                    drops the gathered ones, as do PRESET_GET, PRESET_PUT and 2 s
+//                                                    without a chunk; other commands leave them (1.42, #1846; firmware
+//                                                    up to 1.41 drops them on any other command). A drawer instrument's
+//                                                    record is keyed by its base structure, its DRAWER section names the
+//                                                    effects
 //   05 PRESET_GET2  structure u32, name 16 bytes, k u8   device answers PRESET_DATA2 (6B) with chunk k
 //   06 EFFECTS  op u8, ...                           the effect definitions (INFO byte 26 bit 3; fw-contract.md (d)): 0 LIST
 //                                                    (one EFFECT op 0 per definition; none when there are none); 1 PUT
