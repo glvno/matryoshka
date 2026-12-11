@@ -202,9 +202,11 @@ static void cin_follow_state(uint32_t *v)
 /* FM-1 LINK's leader (link_sync.h; midi_ble.c turns its messages into these, in order with its clock): 0xF9 a Bar
  * Marker's count-in of d1 bars from the next clock; 0xFD its lead: on the d1-th clock from here the transport starts
  * (from the Song Position before it when d2 bit 3), or (d2 bit 2: play once) a count-in of d2 & 3 bars begins there and
- * the transport after it; d2 & 3 with bit 2 clear: a count-in from the start. Taken while MIDI clock drives this FM-1
- * (it follows), the start with TRANSPORT IN on and the follower's period known; each once: the Start or Continue and
- * the Bar Marker that come for the same clock after the lead are not taken again (cin_lk). Counters for DIAG 222 */
+ * the transport after it; d2 & 3 with bit 2 clear: a count-in from the start; d2 bit 4, the stop word: play once's
+ * passes end on the d1-th clock from here, so the clock follower takes no tick from that one on before it comes (the
+ * Stop follows). Taken while MIDI clock drives this FM-1 (it follows), the start and the stop with TRANSPORT IN on and
+ * the start with the follower's period known; each once: the Start or Continue and the Bar Marker that come for the
+ * same clock after the lead are not taken again (cin_lk). Counters for DIAG 222 */
 static struct {
     uint32_t start, cin;                        /* the clocks (eng_clock_count's) of the start and count-in the lead gave */
     uint8_t has;                                /* bit 0 start, bit 1 count-in */
@@ -221,6 +223,11 @@ static void clk_in_link(uint32_t rt, uint32_t d1, uint32_t d2)
     uint32_t at = eng_clock_count() + 1u, bars = rt == 0xF9u ? d1 : d2 & 3u, s;
     if (!midi_clk_seen || !cfg.clock_in)
         return;
+    if (rt == 0xFDu && (d2 & 16u)) {
+        if (cfg.transport_in)
+            CIN_ATOMIC(eng_stop_clk(at + d1 - 1u));
+        return;
+    }
     if (rt == 0xFDu)
         at += d1 - 1u;
     if (bars && !((cin_lk.has & 2u) && cin_lk.cin == at)) {

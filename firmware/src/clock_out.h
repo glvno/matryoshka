@@ -14,7 +14,10 @@
  * (clk_out_poll, before usb_poll) hands each message to the USB ring when its time comes, so a tick leaves within half a
  * millisecond of its sample sounding, whatever the render's length. Start (PLAY) goes out in the render where the
  * engine starts the transport, just before that render's tick 0; Stop in the render where it stops. Play once (#632)
- * starts and stops the transport itself: its Start and Stop go out the same way, unasked.
+ * starts and stops the transport itself: its Start goes out the same way, unasked, and its Stop right after the pass's
+ * last tick when the engine foresees it (edge -3, engine.c steps_once_ticks), a tick before the transport stops: an
+ * FM-1 that follows runs its clock a little past the last clock it got, and would play the next pass's first step
+ * before a later Stop came (the 1.42.0 release candidate's rig check n4); else in the render where it stops.
  *
  * The Note Out modules' notes (D-1366, eng_note_out) go the same way: each is due when its sample sounds, merged with the
  * render's ticks in the order of their samples. They go out whatever MIDI OUT, CLOCK OUT and TRANSPORT OUT say: the
@@ -152,6 +155,8 @@ static void clk_out_block(uint32_t t0, int rendered)
     else if (cfg.clock_out)
         for (k = 0; k < n; k++)
             co_push(t0 + (CO_LAT_SAMPLES + off[k]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, CO_TICK);
+    if (edge == -3 && cfg.transport_out)        /* (play once's Stop, after the pass's last tick) */
+        co_push(t0 + (CO_LAT_SAMPLES + (n ? off[n - 1u] : 0u)) * 1000000u / ENG_SR * FM1_TICKS_PER_US, co_rt(0xFCu));
 }
 
 /* the 2 kHz timer, before usb_poll: the messages whose time has come go to the USB ring (midi_out_event). A tick is

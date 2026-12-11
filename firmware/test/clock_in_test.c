@@ -1038,10 +1038,14 @@ static void lk_run(double until)
         samples += HALF;
     }
 }
-enum { LK_PLAY, LK_PLAY_OLD, LK_HOST, LK_ONCE, LK_REC_RUN, LK_CATCH };
+enum { LK_PLAY, LK_PLAY_OLD, LK_HOST, LK_ONCE, LK_REC_RUN, LK_CATCH, LK_ONCE_END };
 /* one run: two beats of the leader's clock (from a cold link: LK_HOST), then its start of kind `how`; the follower's
  * first step and the worst of the next three beats against the leader's beats (ms); its clicks begun, its first click's
- * error and the worst of the rest (ms; LK_ONCE, LK_REC_RUN) */
+ * error and the worst of the rest (ms; LK_ONCE, LK_REC_RUN). LK_ONCE_END: play once to its end, as the leader sends it
+ * (clock_out.h, engine.c once_check): a bar's pass of ticks 0 .. 95, no tick 96 (the next pass's tick 0, #1868), the
+ * Stop up to a block after where tick 96 would be, and the clock going on; with the stop word when lk_stop_k > 0 (the
+ * transport stops on the lk_stop_k-th clock after it: tick 96), sent before the tick that many ticks before it */
+static int lk_stop_k;
 typedef struct {
     double first, rest, early;                      /* (early: the earliest onset before the downbeat, ms; 0 none) */
     int clicks, steps;
@@ -1050,14 +1054,14 @@ typedef struct {
 static lk_res link_case(int how, double iv, double ph, double fl)
 {
     const double ms = ENG_SR / 1000.0, P = 60.0 * ENG_SR / (120 * 24.0), L = (iv + 12.0) * ms;
-    double t0, tp, down, end;
-    int k, k0 = how == LK_HOST ? -48 : -96, nk, i, b;
+    double t0, tp, down, end, stop = 0;
+    int k, k0 = how == LK_HOST ? -48 : -96, nk, i, b, once = how == LK_ONCE || how == LK_ONCE_END;
     lk_res res = {0, 0, 0, 0, 0, 0, 0};
     reset();
     t0 = (double)samples + 3000.0 + ph - k0 * P;    /* (the leader's tick 0 of the clock before: its first in 3000 samples) */
     tp = t0 + (k0 + 60) * P + fmod(ph * 7.31, P);   /* (PLAY: somewhere after a second of clock) */
     nk = 1;
-    if (how == LK_PLAY || how == LK_ONCE) {         /* the first tick at least the lead after PLAY */
+    if (how == LK_PLAY || once) {                   /* the first tick at least the lead after PLAY */
         while (t0 + (k0 + 60 + nk) * P < tp + L)
             nk++;
     } else if (how == LK_HOST) {
@@ -1065,22 +1069,33 @@ static lk_res link_case(int how, double iv, double ph, double fl)
         tp = t0 + (k0 + 47) * P;
     }
     down = t0 + (double)(how == LK_HOST ? k0 + 48 : k0 + 60 + nk) * P;   /* the start's tick (play once: beat 1's) */
-    if (how == LK_ONCE)
+    if (once)
         down += 96 * P;                             /* (the transport on the bar after beat 1) */
     if (how == LK_REC_RUN)
         down = t0 + (k0 + 48) * P;                  /* (the Start; its count-in from run tick 96) */
     if (how == LK_CATCH)
         down = t0 + (k0 + 60) * P;                  /* (the leader's tick 0: the follower joins at its run tick 48) */
     end = (how == LK_REC_RUN ? down + 2 * 96 * P : how == LK_CATCH ? down + 48 * P : down) + 4 * 24 * P;
+    if (how == LK_ONCE_END) {                       /* (the pass's end: no tick 96, the Stop up to a block on, the clock */
+        stop = end + 128.0 - fmod(ph * 3.7, 128.0); /* going on for half a bar) */
+        end += 48 * P;
+    }
     for (k = k0; t0 + k * P < end; k++) {
         double tk = t0 + k * P;
-        int sk = k == k0 + 60 + nk;                 /* (the start's tick, or play once's beat 1) */
-        if ((how == LK_PLAY || how == LK_ONCE) && tk > tp && t0 + (k - 1) * P <= tp)
-            lm_add(tp, 0x0Fu | 0xFDu << 8 | (uint32_t)nk << 16 | (how == LK_ONCE ? 5u : 0u) << 24);   /* (the word) */
-        if (((how == LK_PLAY || how == LK_PLAY_OLD) && sk) || (how == LK_ONCE && tk == down) || (how == LK_REC_RUN && k == k0 + 48))
+        int sk = k == k0 + 60 + nk, kd = k - (k0 + 60 + nk + 96);   /* (the start's tick, or play once's beat 1; play once's
+                                                                     * run tick) */
+        if ((how == LK_PLAY || once) && tk > tp && t0 + (k - 1) * P <= tp)
+            lm_add(tp, 0x0Fu | 0xFDu << 8 | (uint32_t)nk << 16 | (once ? 5u : 0u) << 24);   /* (the word) */
+        if (how == LK_ONCE_END && lk_stop_k > 0 && kd == 96 - lk_stop_k + 1)
+            lm_add(tk, 0x0Fu | 0xFDu << 8 | (uint32_t)lk_stop_k << 16 | 16u << 24);   /* (the stop word, before its tick) */
+        if (how == LK_ONCE_END && kd == 96) {
+            lm_add(stop, 0x0Fu | 0xFCu << 8);       /* (no tick 96: the Stop) */
+            continue;
+        }
+        if (((how == LK_PLAY || how == LK_PLAY_OLD) && sk) || (once && kd == 0) || (how == LK_REC_RUN && k == k0 + 48))
             lm_add(tk, 0x0Fu | 0xFAu << 8);         /* (Start, right before its tick 0) */
         lm_add(tk, 0x0Fu | 0xF8u << 8);
-        if ((how == LK_ONCE && k == k0 + 60 + nk - 1) || (how == LK_REC_RUN && k == k0 + 48 + 96 - 1))
+        if ((once && k == k0 + 60 + nk - 1) || (how == LK_REC_RUN && k == k0 + 48 + 96 - 1))
             lm_add(tk, 0x0Fu | 0xF9u << 8 | 1u << 16);   /* (a Bar Marker after the tick before the count-in's first) */
         if (how == LK_CATCH && k == k0 + 60 + 6 * 8 - 1) {
             lm_add(tk, 0x03u | 0xF2u << 8 | 8u << 16);   /* (Song Position 8: the next tick is run tick 48) */
@@ -1109,7 +1124,7 @@ static lk_res link_case(int how, double iv, double ph, double fl)
     }
     res.steps = b;
     for (i = 0; i < lk_click_n; i++) {
-        double cin = how == LK_ONCE ? down - 96 * P : t0 + (k0 + 48 + 96) * P, e = (lk_click[i] - cin) / ms;
+        double cin = once ? down - 96 * P : t0 + (k0 + 48 + 96) * P, e = (lk_click[i] - cin) / ms;
         double beat = 24 * P / ms, n = floor(e / beat + 0.5);
         e -= n * beat;
         if (!res.clicks++)
@@ -1162,6 +1177,29 @@ static void link_suite(void)
              "%+.2f ms, the rest within %.2f ms), and starts on the downbeat with the leader", cw, cr);
     check(what, steps_ok && clicks_ok && fabs(cw) <= 1.5 && fabs(cr) <= 1.0);
     check("  the Start that follows the word is not taken twice", cin_lk.twice > 0);
+    {   /* play once's end (the 1.42.0 RC's n4: rig B played 5 steps to rig A's 4). The follower runs its clock on up to
+         * CIN_AHEAD_BLE past the last clock, so without the stop word it plays tick 96, the next pass's downbeat, before
+         * the Stop comes; with it, it takes no tick from the one named on. The word 63 ticks ahead (as the leader sends it
+         * for a pass of a bar) and 2 (the least that is more than the lead) */
+        static const int KS[3] = {0, 63, 2};
+        int lo[3], hi[3];
+        for (j = 0; j < 3; j++) {
+            lk_stop_k = KS[j];
+            lo[j] = 99, hi[j] = 0;
+            for (i = 0; i < 6; i++) {
+                r = link_case(LK_ONCE_END, 11.25, i * 1.87 * ENG_SR / 1000.0, FL[i % 3]);
+                lo[j] = r.steps < lo[j] ? r.steps : lo[j];
+                hi[j] = r.steps > hi[j] ? r.steps : hi[j];
+            }
+        }
+        lk_stop_k = 0;
+        snprintf(what, sizeof what, "play once's end with the stop word (63 and 2 ticks ahead): the follower plays the pass's "
+                 "4 steps, as the leader, at every phase (%d .. %d, %d .. %d)", lo[1], hi[1], lo[2], hi[2]);
+        check(what, lo[1] == 4 && hi[1] == 4 && lo[2] == 4 && hi[2] == 4);
+        snprintf(what, sizeof what, "  without it (the Stop alone, as 1.42.0 sends it) the follower plays the next pass's "
+                 "downbeat too (the test sees the n4 rig check: %d .. %d steps)", lo[0], hi[0]);
+        check(what, lo[0] == 5);
+    }
     clicks_ok = 1, cw = cr = 0;
     for (i = 0; i < 6; i++) {
         r = link_case(LK_REC_RUN, 11.25, i * 1.87 * ENG_SR / 1000.0, FL[i % 3]);
@@ -1182,6 +1220,59 @@ static void link_suite(void)
     host_tempo(90);
 }
 
+/* play once's end over a cable (USB, TRS; the 1.42.0 RC's n4 over FM-1 LINK): the leader's clock and transport as it sends
+ * them at 120 bpm: Start, ticks 0 .. 95 (STEP CLICK's pass: 16 steps), no tick 96 (#1868), the clock going on; the Stop
+ * right after tick 95 (early: as the leader sends it now, engine.c steps_once_ticks), or `late` samples after tick 96's
+ * time (1.42.0: in the render where its transport stops). The steps the follower takes from the Start */
+static int once_end_case(int early, double late)
+{
+    int from;
+    double t96;
+    reset();
+    host_tempo(120);
+    host_ticks(48);                                 /* (the clock before: the follower locked) */
+    sim_host();
+    from = log_n;
+    host_send(0xFAu, 0, 0);
+    host_ticks(96);                                 /* ticks 0 .. 95 */
+    t96 = host_t;
+    if (early) {
+        host_t -= host_per;                         /* (with tick 95) */
+        host_send(0xFCu, 0, 0);
+    } else {
+        host_t += late;
+        host_send(0xFCu, 0, 0);
+    }
+    host_t = t96 + host_per;                        /* (no tick 96) */
+    host_ticks(48);
+    sim_host();
+    sim_to(host_t + 4000.0);
+    return log_n - from;
+}
+static void once_end_suite(void)
+{
+    static uint8_t bin[sizeof STEP_CLICK];
+    int i, lo = 99, hi = 0, old_lo = 99;
+    memcpy(bin, STEP_CLICK, sizeof bin);
+    check("STEP CLICK loads (play once's end)", eng_load(bin, sizeof bin) == 0);
+    trk_mod = eng_steps_module(0);
+    for (i = 0; i < 8; i++) {
+        int n = once_end_case(1, 0), old = once_end_case(0, 16.0 * i + 1.0);
+        lo = n < lo ? n : lo;
+        hi = n > hi ? n : hi;
+        old_lo = old < old_lo ? old : old_lo;
+    }
+    snprintf(what, sizeof what, "play once's end over a cable: with the Stop right after the pass's last tick the follower plays the "
+             "pass's 16 steps and no more (%d .. %d)", lo, hi);
+    check(what, lo == 16 && hi == 16);
+    snprintf(what, sizeof what, "  with the Stop up to a block after where tick 96 would be (1.42.0) it plays the next pass's first "
+             "step too (the test sees n4: %d steps at least)", old_lo);
+    check(what, old_lo == 17);
+    check("the 808 Kit loads again (play once's end)", factory_load("808 Kit") == 0);
+    trk_mod = eng_steps_module(0);
+    host_tempo(90);
+}
+
 int main(void)
 {
     int from, mid, k;
@@ -1194,6 +1285,7 @@ int main(void)
         jitter_suite();
         downbeat_suite();
         link_suite();
+        once_end_suite();
         printf(fails ? "%d FAILED\n" : "all passed\n", fails);
         return fails != 0;
     }
@@ -1583,6 +1675,7 @@ int main(void)
     jitter_suite();
     downbeat_suite();
     link_suite();
+    once_end_suite();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

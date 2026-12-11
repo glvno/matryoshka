@@ -324,13 +324,18 @@ int main(void)
         check("play once: after the pattern's pass a Stop, unasked, and the transport stopped", count(at, 0xFCu) == 1
               && first(at, 0xFCu) > fa && !eng_transport_running());
         {                                           /* (the ticks from tick 0 to the Stop: the pass's, whole bars, and not the
-                                                     * next pass's tick 0, which a follower on this clock would play) */
-            int st = first(at, 0xFCu), i, n = 0;
+                                                     * next pass's tick 0, which a follower on this clock would play; the
+                                                     * Stop with the pass's last tick, a tick before the transport stops, so an
+                                                     * FM-1 that follows has it before it would play that tick 0: n4) */
+            int st = first(at, 0xFCu), i, n = 0, nx;
             for (i = fa; st >= 0 && i < st; i++)
                 n += log_b[i] == 0xF8u;
+            nx = st >= 0 ? first(st, 0xF8u) : -1;
             snprintf(what, sizeof what, "  the Stop right after the pass's last tick: %d ticks from tick 0 (whole bars; a follower plays "
-                     "no step of a next pass)", n);
-            check(what, n > 0 && n % 96 == 0);
+                     "no step of a next pass), due with it, the next tick %.1f ms on (tick 96 not sent)", n,
+                     nx >= 0 ? (double)(int32_t)(log_t[nx] - log_t[st]) / FM1_TICKS_PER_US / 1000.0 : 0.0);
+            check(what, n > 0 && n % 96 == 0 && log_b[st - 1] == 0xF8u && log_t[st] == log_t[st - 1] && nx >= 0
+                  && abs((int32_t)(log_t[nx] - log_t[st]) / (int32_t)FM1_TICKS_PER_US - 41667) < 600);
         }
         at = log_n;
         eng_play_once();
@@ -451,6 +456,19 @@ int main(void)
                   && dev <= 520.0);
         }
         play_ms(2200);
+        {                                           /* play once's end ahead (the 1.42.0 RC's n4): the stop word, then the
+                                                     * pass's ticks up to the one it names, which is not sent: the Stop */
+            int w = first(at, 0x40u), fa = first(at, 0xFAu), st = first(at, 0xFCu), i, n = 0, k1 = -1;
+            if (w >= 0)
+                k1 = (int)((log_p[w] >> 8) & 0x3Fu);
+            for (i = w; w >= 0 && st >= 0 && i < st; i++)
+                n += log_b[i] == 0xF8u;
+            snprintf(what, sizeof what, "lead: play once's end: the stop word (k %d) after the Start, then %d ticks and the Stop in "
+                     "place of the k-th; %.1f ms ahead of it (the lead %.1f)", k1, n,
+                     w >= 0 && st >= 0 ? (double)(int32_t)(log_t[st] - log_t[w]) / FM1_TICKS_PER_US / 1000.0 : 0.0, lead_us / 1000.0);
+            check(what, w >= 0 && count(at, 0x40u) == 1 && fa >= 0 && w > fa && st > w && n == k1 - 1
+                  && (double)(int32_t)(log_t[st] - log_t[w]) / FM1_TICKS_PER_US >= lead_us);
+        }
         check("a factory patch with Main loads again (lead)", load_factory() >= 0);
         set_tempo(120);
         eng_start_lead(0);

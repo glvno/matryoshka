@@ -326,6 +326,9 @@ static void test_link_sync(void)
     ok = lk_round(m, lk_tok_frame(ENG_TOK_LEAD | 3u << 8 | 1u << 14 | 1u << 16 | 300u << 17, m), &g, f, &fn, &cb);
     check("the lead (F0 7D 4D 31 0E 00): k 3, one bar, play once, Song Position 300 come back", ok && g.kind == LK_LEAD
           && g.a == 3u && g.b == 5u && g.v == 300u && m[4] == LK_CMD && m[5] == 0u);
+    ok = lk_round(m, lk_tok_frame(ENG_TOK_STOP | 63u << 8, m), &g, f, &fn, &cb);
+    check("the stop word (F0 7D 4D 31 0E 02): k 63 comes back", ok && g.kind == LK_STOP && g.a == 63u && m[5] == 2u
+          && m[7] == 0xF7u);
     for (i = 0, ok = 1; i < METER_N; i++)
         ok &= lk_round(m, lk_ts_frame(i, m), &g, f, &fn, &cb) && g.kind == LK_TS && g.a == i;
     check("the Time Signature (F0 7F 7F 03 02 04): all eight meters come back", ok);

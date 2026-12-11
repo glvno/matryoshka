@@ -867,7 +867,7 @@ int eng_transport_running(void);
 /* Play once (#632; engine.ts playOnce): the transport stops, one bar of the meter (eng_meter) is counted in on the clock with a click
  * on each beat (not in eng_render's output: eng_click_mix adds it, D-820), then the transport starts and each Steps track
  * the clock steps plays its pattern once, or the song's entries once each; a shorter track loops on until the longest
- * ends; then the transport stops by itself (its edges then come out of eng_clock_out as 2 / -2). eng_transport ends it where it is. eng_once_state: 0 not, 1 counting in,
+ * ends; then the transport stops by itself (its edges then come out of eng_clock_out as 2 / -2, or -3 a tick before the stop and -1 at it). eng_transport ends it where it is. eng_once_state: 0 not, 1 counting in,
  * 2 playing */
 #define ENG_PLAY_ONCE
 void eng_play_once(void);
@@ -913,29 +913,36 @@ void eng_tick_mark(int32_t run_tick);
 int32_t eng_tick_fell(int32_t run_tick);
 /* MIDI clock out (#473, main.c clock_out.h): the ticks of the tempo the last eng_render made (none while MIDI clock
  * drives the clock), up to `max` of their samples in it in *off, and the transport's edge in it in *edge (1 started,
- * -1 stopped, 0 none). A render that starts the transport has a tick on the start's sample: tick 0, where the tracks'
- * first steps sound, so a device that follows counts its steps from the same tick */
+ * -1 stopped, 0 none; play once's: 2 / -2, or -3 when its Stop goes right after this render's last tick, the pass's
+ * last, and -1 at the stop that follows). A render that starts the transport has a tick on the start's sample: tick 0,
+ * where the tracks' first steps sound, so a device that follows counts its steps from the same tick */
 uint32_t eng_clock_out(uint32_t *off, uint32_t max, int32_t *edge);
 /* FM-1 LINK's sync (link_sync.h, D-1858). The leader's side: eng_start_lead (the main loop, while FM-1 LINK runs and this
  * FM-1's own clock leads): `samples` > 0 and the transport starts (PLAY, play once's count-in) on the first tick of the
  * running clock at least that far ahead, the clock going on unbroken, so the other FM-1 hears of it in time; 0: at once,
- * as before. eng_link_token: the last eng_render's word for the link (0 none: ENG_TOK_*), going out in order with the
- * clock, before the render's tick *at (its index among eng_clock_out's; = their count: after them). eng_link_catch: the
- * next render whose tick ends a sixteenth gives the catch-up (Song Position and Continue) of a running transport.
+ * as before; then play once's end goes out ahead too (ENG_TOK_STOP). eng_link_token: the last eng_render's word for the
+ * link (0 none: ENG_TOK_*), going out in order with the clock, before the render's tick *at (its index among
+ * eng_clock_out's; = their count: after them). eng_link_catch: the next render whose tick ends a sixteenth gives the
+ * catch-up (Song Position and Continue) of a running transport.
  * The follower's side: eng_transport_clk, a MIDI start (eng_transport_at's) on the clock counted `clk` (eng_clock_tick's
  * count) even when it has not come yet: the clock follower plays it at its time; eng_count_in_clk, `bars` bars of
  * count-in from the clock counted `clk`, clicked by CLICK as REC's, the transport running or not; eng_count_in_left:
- * the ticks until such a count-in ends (-1 none), and its bars in *bars */
+ * the ticks until such a count-in ends (-1 none), and its bars in *bars; eng_stop_clk, the leader's transport stops on
+ * the clock counted `clk`: while the transport runs, the clock follower takes no tick from that one on before it comes
+ * (the Stop that follows stops the transport) */
 #define ENG_TOK_MARK 0x10u                /* | bars << 8: a count-in of `bars` begins on the next tick (the Bar Marker) */
 #define ENG_TOK_LEAD 0x20u                /* | k << 8 | bars << 14 | once << 16 | spp << 17: on the k-th tick after it (1..63)
                                            * the transport starts from Song Position spp (sixteenths, 0 the top), or a
                                            * count-in of `bars` begins there (once: play once, the transport after it) */
 #define ENG_TOK_CATCH 0x30u               /* | spp << 8: Song Position spp and Continue (the next tick is that position) */
+#define ENG_TOK_STOP 0x40u                /* | k << 8: play once's passes end on the k-th tick after it (1..63), which the
+                                           * clock does not send: the transport stops there */
 void eng_start_lead(uint32_t samples);
 uint32_t eng_link_token(uint32_t *at);
 void eng_link_catch(void);
 void eng_transport_clk(uint32_t ticks, uint32_t clk);
 void eng_count_in_clk(uint32_t clk, uint32_t bars);
+void eng_stop_clk(uint32_t clk);
 int32_t eng_count_in_left(uint32_t *bars);
 uint32_t eng_clock_count(void);           /* eng_clock_tick's count, unchanged */
 uint32_t eng_link_counts(uint32_t *cins); /* (DIAG) clicks begun; *cins: REC's count-ins begun | adopted ones << 8 */

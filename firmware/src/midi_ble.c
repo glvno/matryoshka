@@ -38,10 +38,11 @@
  *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383).
  *   sync  FM-1 LINK also carries the leader's state (D-1858..D-1861, link_sync.h the bytes): the leader (its own clock
  *         runs) sends the Time Signature, the tuning (tuning.h tun_frame) and a palette switch as whole frames from the
- *         main loop (lk_idle), the Bar Marker and PLAY's lead (eng_start_lead) as clock_out.h tokens in order with the
- *         ticks (lk_token), and at link-up a catch-up. The follower (MIDI clock drives it) parses them in the BLE
- *         interrupt (lk_sx_in): the timed ones become 0xF9 / 0xFD events in ble_in_q, so clock_in.h clk_in_link takes
- *         them in order with the clock; lk_poll adopts the meter and the palette entry. Nothing adopted is sent on.
+ *         main loop (lk_idle), the Bar Marker, PLAY's lead (eng_start_lead) and play once's stop word as clock_out.h
+ *         tokens in order with the ticks (lk_token), and at link-up a catch-up. The follower (MIDI clock drives it)
+ *         parses them in the BLE interrupt (lk_sx_in): the timed ones become 0xF9 / 0xFD events in ble_in_q, so
+ *         clock_in.h clk_in_link takes them in order with the clock; lk_poll adopts the meter and the palette entry.
+ *         Nothing adopted is sent on.
  *         DIAG 222 counts both sides. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
@@ -202,9 +203,10 @@ static void ble_in_push(uint32_t pkt, uint16_t ts, uint16_t last_ts)
 }
 
 /* the BLE interrupt: a SysEx packet. A short frame of link_sync.h is read here, beside tuning.h's own collecting (so a
- * tuning that waits for the main loop never drops it): the Bar Marker and the lead go into ble_in_q as clock_in.h's
- * 0xF9 / 0xFD (the lead's Song Position as an 0xF2 before it), in order with the clock and at their time; the Time
- * Signature and the palette switch wait for the main loop (lk_poll). A tuning and the link hello: tuning.h ble_sx */
+ * tuning that waits for the main loop never drops it): the Bar Marker, the lead and the stop word go into ble_in_q as
+ * clock_in.h's 0xF9 / 0xFD (the lead's Song Position as an 0xF2 before it), in order with the clock and at their time;
+ * the Time Signature and the palette switch wait for the main loop (lk_poll). A tuning and the link hello: tuning.h
+ * ble_sx */
 static void lk_sx_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
 {
     uint32_t cin = pkt & 15u, k, b, was = ble_sx_n, took = 0;
@@ -222,6 +224,8 @@ static void lk_sx_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
                     if (g.v)
                         ble_in_push(0x03u | 0xF2u << 8 | (g.v & 0x7Fu) << 16 | (uint32_t)(g.v >> 7) << 24, ts, last_ts);
                     ble_in_push(0x0Fu | 0xFDu << 8 | (uint32_t)g.a << 16 | (uint32_t)(g.b | (g.v ? 8u : 0u)) << 24, ts, last_ts);
+                } else if (g.kind == LK_STOP) {     /* (the stop word: clock_in.h's 0xFD with d2 bit 4) */
+                    ble_in_push(0x0Fu | 0xFDu << 8 | (uint32_t)g.a << 16 | 16u << 24, ts, last_ts);
                 } else if (g.kind == LK_TS) {
                     lks.in_meter = (uint8_t)(g.a + 1u);
                 } else {
@@ -284,7 +288,7 @@ static int lk_frame_out(const uint8_t *m, uint32_t n)
     return (int)ok;
 }
 /* clock_out.h clk_out_poll (TIMER5): the engine's word (engine.h ENG_TOK_*) at its time, in order with the clock, to the
- * link alone: the Bar Marker, the lead, the catch-up's Song Position and Continue */
+ * link alone: the Bar Marker, the lead, the stop word, the catch-up's Song Position and Continue */
 static void lk_token(uint32_t tok)
 {
     uint8_t m[11];
