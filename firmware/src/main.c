@@ -318,8 +318,8 @@ static uint32_t batt_us;                        /* the last battery read's time,
  * pages 125, 126 the USB audio stream (usb.c uac, FELUCCA_UAC; m1_link.py uac), 8 words each:
  *   125: flags (bit 0 presented, 1 alt 1 set by the host, 2 the host reads, 3 primed, 4 configured), streams started,
  *        packets, frames in them, SET_CUR requests, bus resets, last fill_min, USB frame number
- *   126: underruns, overruns, missed IN tokens, stalls, adj_up, adj_down, fill_lo (min of fill_min since the stream
- *        started, 0xFFFFFFFF: none yet), fill_hi
+ *   126: underruns, overruns, missed IN tokens, stalls, packets with the fill servo at its clamp up and down, fill_lo
+ *        (min of fill_min since the stream started, 0xFFFFFFFF: none yet), fill_hi
  * pages 40..103 the USB setup log's ring (usb.c ul_ring, #535; m1_link.py usblog), two 16-byte entries a page, entry k
  * in slot k % USB_LOG_N; page 104 its state (entries added, the one-shot capture's first entry, the mode | USB_LOG_N << 8 |
  * the entry size << 24, fm1_ms now, bus resets, suspends, SETUPs, configured | suspended << 1 | up << 2 | the address
@@ -457,8 +457,8 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[1] = uac.overruns;
             v[2] = uac.missed;
             v[3] = uac.stalls;
-            v[4] = uac.adj_up;
-            v[5] = uac.adj_down;
+            v[4] = uac.clamp_up;
+            v[5] = uac.clamp_down;
             v[6] = uac.fill_lo;
             v[7] = uac.fill_hi;
         }

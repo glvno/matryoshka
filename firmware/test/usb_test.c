@@ -7,7 +7,9 @@
  *     the audio interface stall, as on a MIDI-only device);
  *   - the ring and packet logic over 60 s of drift both ways: renders of 128 frames at the I2S rate (44118 Hz and
  *     others), each tapped up to 2.6 ms after it started, one packet per 1 ms USB frame at 44100: every frame arrives
- *     exactly once, in order, no underrun / overrun, the fill stays in its band;
+ *     exactly once, in order, in packets of 44 or 45 frames, no underrun / overrun, three packets in hand at a render;
+ *   - an iOS-like host (#1702, stream_host): packets of 44 or 45 frames only and the FM-1's clock in every 100 of them,
+ *     with a steady host, one that pauses 5..30 ms, and renders lost;
  *   - SysEx in on EP1 while the MIDI ring is full of TRS clock (#177): refused (NAK) while the ring holds back, taken
  *     once midi_in_quiet (an update session, update mode) drops MIDI in;
  *   - SysEx out to a host that stops reading (#375): ota_wire_send waits at most 50 ms once, then gives up at once until
@@ -1291,15 +1293,15 @@ static void stream(double fs, double secs, uint32_t tap_max_us)
             break;
         if (!settled && t >= t_settle) {
             settled = 1;
-            adj0_up = uac.adj_up;
-            adj0_down = uac.adj_down;
+            adj0_up = uac.clamp_up;
+            adj0_down = uac.clamp_down;
         }
         if (t == next_pkt) {                                    /* the host took the last packet: the next is queued */
             uint32_t i, n, primed = uac.go;                     /* (not primed: a silence packet, not from the ring) */
             ep4_sent_n = 0;
             uac_service();
             n = ep4_sent_n / 4u;
-            CHECK(n >= 43u && n <= 46u, "packet of %u frames", n);
+            CHECK(n == 44u || n == 45u, "packet of %u frames", n);
             for (i = 0; i < n; i++) {
                 uint32_t v = ep4_sent[i], l = v & 0xFFFFu, r = v >> 16, f = l | r << 15;
                 if (!v && !primed)
@@ -1341,13 +1343,12 @@ static void stream(double fs, double secs, uint32_t tap_max_us)
         }
     }
     {
-        int32_t net = (int32_t)(uac.adj_up - adj0_up) - (int32_t)(uac.adj_down - adj0_down);
-        double want = (fs - 44100.0) * (secs - t_settle);
+        uint32_t clamped = uac.clamp_up - adj0_up + uac.clamp_down - adj0_down;
+        double sent = (double)uac.frames / uac.pkts * 1000.0;
         uint32_t left = ua_w - ua_r;
-        printf("  fs %.0f, tap <= %u us: %u frames, %u packets, adj +%u -%u (net %d, drift %.0f), fill %u..%u after 1 s, "
-               "underruns %u overruns %u\n",
-               fs, tap_max_us, got, uac.pkts, uac.adj_up, uac.adj_down, net, want, settle_lo, settle_hi,
-               uac.underruns, uac.overruns);
+        printf("  fs %.0f, tap <= %u us: %u frames, %u packets (%.1f frames a s), servo at its clamp %u after 1 s, "
+               "fill %u..%u after 1 s, underruns %u overruns %u\n",
+               fs, tap_max_us, got, uac.pkts, sent, clamped, settle_lo, settle_hi, uac.underruns, uac.overruns);
         CHECK(bad == 0u, "fs %.0f: %u frames out of order / lost / repeated", fs, bad);
         CHECK(uac.underruns == 0u && uac.overruns == 0u, "fs %.0f: underruns %u overruns %u", fs, uac.underruns,
               uac.overruns);
@@ -1356,11 +1357,105 @@ static void stream(double fs, double secs, uint32_t tap_max_us)
         CHECK(zeros == UA_PRIME, "fs %.0f: %u silent frames from the ring ahead of the music (prime %u)", fs, zeros,
               UA_PRIME);
         CHECK(settle_lo >= 46u, "fs %.0f: the fill fell to %u (a packet must stay in hand)", fs, settle_lo);
-        CHECK(settle_lo + 8u >= UA_LO && settle_hi <= UA_HI + 8u, "fs %.0f: fill %u..%u outside %u..%u", fs, settle_lo,
-              settle_hi, UA_LO, UA_HI);
-        CHECK(net > want - 60.0 && net < want + 60.0, "fs %.0f: net adjustments %d, drift %.0f frames", fs, net, want);
+        CHECK(settle_lo >= 3u * 45u && settle_hi + HALF_FRAMES + UA_MAXF < UA_N, "fs %.0f: fill %u..%u outside %u..%u "
+              "(three packets in hand for a render that takes the whole half; room for a render and a packet)", fs,
+              settle_lo, settle_hi, 3u * 45u, UA_N - HALF_FRAMES - UA_MAXF);
+        CHECK(sent > fs - 2.0 && sent < fs + 2.0, "fs %.0f: the packets carried %.1f frames a s", fs, sent);
     }
     uac_stream(0);
+}
+
+/* #1702: an iOS host, on its own 1 ms frame clock (host_ppm against the FM-1's crystal). It reads one IN packet per frame,
+ * its token 300 +- 100 us into the frame (TIMER5 always has the next packet queued by then: no missed token, as the
+ * device counted under an iPhone); every pause_ms (+-50 %) it stops reading for pmin..pmax ms. TIMER5 polls every 0.5 ms
+ * (uac_service); a render takes 0.3..2.5 ms, one in 50 the whole half; one half in late_every never reaches the ring (a
+ * late audio interrupt: the engine renders on, the ring is a half short). Checks: every packet 44 or 45 frames, and the
+ * packets keep the FM-1's clock, any 100 of them within UA_RATE_TOL frames of 100 x the FM-1's frames a host ms (the
+ * servo's clamp allows 10, the 44 / 45 pattern and the saw tooth 3 more); a host that never pauses: no underrun, no
+ * overrun, the servo never at its clamp, the fill within UA_SPAN of UA_PRIME. Felucca's band failed all three: 43- and 46-frame packets, up to 98
+ * frames off in 100 packets after a pause, the fill up to 449. */
+#define UA_RATE_TOL (100.0 * UA_CMAX / 65536.0 + 3.0)
+static void stream_host(const char *what, double fs, double host_ppm, double secs, double pause_ms, double pmin, double pmax,
+                        uint32_t late_every)
+{
+    double t_half = HALF_FRAMES / fs, t_frame = 0.001 * (1.0 + host_ppm * 1e-6);
+    double next_half = 0.0137, next_tap = 1e9, next_poll = 0.0002, sof = 0.001, next_tok = 0.0013, pause_at, pause_end = -1.0;
+    uint32_t halves = 0, pkts = 0, odd = 0, win_n = 0, win_f = 0, pauses = 0, fill_lo = 0xFFFFFFFFu, fill_hi = 0, i;
+    int32_t out[2u * HALF_FRAMES];
+    double win_dev = 0.0, settle = 1.0, want = fs / 1000.0 * (1.0 + host_ppm * 1e-6);
+    memset(&uac, 0, sizeof uac);
+    memset(out, 0, sizeof out);
+    ua_w = ua_r = 0;
+    usb.up = usb.config = 1;
+    usb_uac_on = 1;
+    sim_ep4_tokens = 1;
+    uac_ep4_reset();
+    uac_stream(1);
+    rng = 4242u;
+    pause_at = pause_ms > 0.0 ? 1.0 + pause_ms * (0.5 + rnd(1000) / 1000.0) * 1e-3 : 1e9;
+    for (;;) {
+        double t = next_half;
+        if (next_tap < t) t = next_tap;
+        if (next_poll < t) t = next_poll;
+        if (next_tok < t) t = next_tok;
+        if (t > secs)
+            break;
+        if (t == next_poll) {                                   /* TIMER5: queue the next packet once the last has gone */
+            uac_service();
+            next_poll += 0.0005;
+        } else if (t == next_tok) {                             /* the host's IN token in this frame */
+            if (t >= pause_at) {                                /* a pause: no token from now to its end */
+                pause_end = t + (pmin + rnd((uint32_t)(pmax - pmin) + 1u)) * 1e-3;
+                pause_at = t + pause_ms * (0.5 + rnd(1000) / 1000.0) * 1e-3;
+                pauses++;
+            }
+            if (t >= pause_end && (txcsr1_ep4 & 1u)) {
+                uint32_t n = ep4_sent_n / 4u;
+                txcsr1_ep4 = 0;
+                pkts++;
+                if (n != 44u && n != 45u && odd++ < 4u)
+                    printf("  %s: a packet of %u frames at %.3f s\n", what, n, t);
+                if (t >= settle) {                              /* the frames in each 100 packets: the FM-1's clock */
+                    win_f += n;
+                    if (++win_n == 100u) {
+                        double dev = win_f - 100.0 * want;
+                        dev = dev < 0 ? -dev : dev;
+                        if (dev > win_dev)
+                            win_dev = dev;
+                        win_n = win_f = 0;
+                    }
+                }
+            }
+            sof += t_frame;
+            next_tok = sof + (200 + rnd(200)) * 1e-6;
+        } else if (t == next_half) {                            /* a half starts: the fill is sampled */
+            if (!late_every || ++halves % late_every) {
+                uac_render_start();
+                next_tap = t + (rnd(50) ? 300 + rnd(2200) : 2900) * 1e-6;
+                if (t >= settle && uac.go) {
+                    if (uac.fill_min < fill_lo) fill_lo = uac.fill_min;
+                    if (uac.fill_min > fill_hi) fill_hi = uac.fill_min;
+                }
+            }
+            next_half += t_half;
+        } else {                                                /* the render ends: the half into the ring */
+            uac_tap(out, HALF_FRAMES);
+            next_tap = 1e9;
+        }
+    }
+    printf("  %s: %u packets, %u not 44 or 45 frames, %u pauses; any 100 packets 100 x %.3f frames +-%.1f; fill at a render "
+           "%u..%u; underruns %u overruns %u stalls %u; servo at its clamp up %u down %u\n", what, pkts, odd, pauses, want,
+           win_dev, fill_lo, fill_hi, uac.underruns, uac.overruns, uac.stalls, uac.clamp_up, uac.clamp_down);
+    CHECK(odd == 0u, "%s: %u packets not 44 or 45 frames", what, odd);
+    CHECK(win_dev <= UA_RATE_TOL, "%s: 100 packets carried %.1f frames off the FM-1's clock (at most %.1f)", what, win_dev,
+          UA_RATE_TOL);
+    if (!pause_ms && !late_every)
+        CHECK(!uac.underruns && !uac.overruns && !uac.clamp_up && !uac.clamp_down && fill_lo + UA_SPAN >= UA_PRIME &&
+              fill_hi <= UA_PRIME + UA_SPAN, "%s: underruns %u overruns %u, servo at its clamp %u, fill %u..%u (%u +- %u)",
+              what, uac.underruns, uac.overruns, uac.clamp_up + uac.clamp_down, fill_lo, fill_hi, UA_PRIME, UA_SPAN);
+    uac_stream(0);
+    sim_ep4_tokens = txcsr1_ep4 = ep4_sent_n = 0;
+    usb.up = usb.config = 0;
 }
 #endif
 
@@ -1419,6 +1514,10 @@ int main(int argc, char **argv)
     stream(44118.0, 60.0, 300u);                                /* light renders: the tap right after the start */
     stream(44118.0, 60.0, 2900u);                               /* a render that takes the whole half */
     stream(44082.0, 60.0, 2900u);
+    stream_host("steady iOS host", 44117.647, 30.0, 30.0, 0.0, 0.0, 0.0, 0u);
+    stream_host("iOS host pausing 5..19 ms", 44117.647, 30.0, 30.0, 2000.0, 5.0, 19.0, 0u);
+    stream_host("iOS host pausing 20..30 ms", 44117.647, -80.0, 30.0, 3000.0, 20.0, 30.0, 0u);
+    stream_host("late halves", 44117.647, 30.0, 30.0, 0.0, 0.0, 0.0, 1500u);
     if (fails) {
         printf("usb_test: %d failures\n", fails);
         return 1;

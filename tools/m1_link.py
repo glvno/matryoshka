@@ -1037,8 +1037,7 @@ def main():
             pk, fr = d[2], d[3]
             print(f"over {dt:.1f} s: {pk / dt:.1f} packets/s, {fr / dt:.1f} frames/s"
                   f"{f' ({fr / pk * 1000:.1f} Hz per packet ms)' if pk else ''}; underruns +{d[8]}, overruns +{d[9]}, "
-                  f"missed +{d[10]}, stalls +{d[11]}, adj_up {d[12] / dt:.2f}/s, adj_down {d[13] / dt:.2f}/s "
-                  f"(net {(d[12] - d[13]) / dt:+.2f} frames/s: the I2S clock against the host's)")
+                  f"missed +{d[10]}, stalls +{d[11]}, packets at the servo's clamp up +{d[12]}, down +{d[13]}")
     elif a[0] == "ureturn":
         def read():
             w = []
@@ -1542,8 +1541,9 @@ def print_uac(w):
     band = "none yet" if lo == 0xFFFFFFFF else f"{lo}..{hi}"
     print(f"usb audio: {', '.join(flags) or 'off'}; streams {w[1]}, packets {w[2]}, frames {w[3]}, SET_CUR {w[4]}, "
           f"bus resets {w[5]}, USB frame {w[7]}")
-    print(f"  underruns {w[8]}, overruns {w[9]}, missed {w[10]}, stalls {w[11]}, adj_up {w[12]}, adj_down {w[13]}, "
-          f"fill now {w[6]}, fill min..max {band} (band 160..208)")
+    print(f"  underruns {w[8]}, overruns {w[9]}, missed {w[10]}, stalls {w[11]}, packets at the servo's clamp up {w[12]} "
+          f"down {w[13]}, fill now {w[6]}, fill min..max {band} (held near 200; firmware before 1.43: adj_up / adj_down, "
+          f"band 160..208)")
 
 
 def ureturn_lines(w):
