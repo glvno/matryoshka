@@ -11,7 +11,7 @@
 //   - each USB clock against that line: its offset (the USB path's delay less the radio's, a constant) and the offset's
 //     spread and drift. The spread is the figure the rig session wants: how well the adverts alone place the leader's ticks.
 // The Mac's reception time is coarse (CoreBluetooth gives no radio timestamp), so the line is fitted over all pairs.
-//   swiftc -O -o build/bsync_probe tools/bsync_probe.swift && build/bsync_probe [SECONDS] [--name "Matryoshka XXXX"]
+//   swiftc -O -o build/bsync_probe tools/bsync_probe.swift && build/bsync_probe [SECONDS] [--name "Matryoshka XXXX"] [--usb "Matryoshka TEST RIG"]
 import CoreBluetooth
 import CoreMIDI
 import Foundation
@@ -31,6 +31,7 @@ struct Advert { let t: Double; let seq: Int; let group: Int; let run: Bool; let 
 var adverts: [Advert] = []
 var clocks: [(Int, Double)] = []     // (each USB MIDI source's index: several FM-1s share a name) 
 var nameFilter: String? = nil
+var usbFilter: String? = nil              // (--usb NAME: only that USB MIDI source, e.g. "Matryoshka TEST RIG")
 let lock = NSLock()
 
 final class Scanner: NSObject, CBCentralManagerDelegate {
@@ -74,7 +75,8 @@ func midiStart() {
         var name: Unmanaged<CFString>?
         MIDIObjectGetStringProperty(s, kMIDIPropertyDisplayName, &name)
         let n = name?.takeRetainedValue() as String? ?? ""
-        if n.contains("Matryoshka") || n.contains("FM-1") || n.contains("Felucca") {
+        if let u = usbFilter { if n != u { continue } } else if !(n.contains("Matryoshka") || n.contains("FM-1") || n.contains("Felucca")) { continue }
+        do {
             MIDIPortConnectSource(port, s, UnsafeMutableRawPointer(bitPattern: Int(i) + 1))
             print("USB MIDI in \(Int(i) + 1): \(n)")
         }
@@ -130,7 +132,7 @@ var secs = 60.0
 var args = CommandLine.arguments.dropFirst()
 while let x = args.first {
     args = args.dropFirst()
-    if x == "--name", let n = args.first { nameFilter = n; args = args.dropFirst() } else if let v = Double(x) { secs = v }
+    if x == "--name", let n = args.first { nameFilter = n; args = args.dropFirst() } else if x == "--usb", let n = args.first { usbFilter = n; args = args.dropFirst() } else if let v = Double(x) { secs = v }
 }
 let scanner = Scanner()
 midiStart()
