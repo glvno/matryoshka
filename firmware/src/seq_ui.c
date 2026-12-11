@@ -90,7 +90,8 @@ static uint8_t seq_shown_lo = 0xFEu;    /* ... and the roll's pitches (its lowes
  * the chord over the track's notes as they were when its first key went down (seq_held_notes: no step is held meanwhile) */
 #define SR_BACK 22u                     /* black key 10 (D#5): back one step, that step cleared */
 #define SR_NOTES (eng_steps_entry_memory() ? 128u : 27u)
-static uint8_t sr_on;                   /* step record runs */
+static uint8_t sr_on;                   /* step record runs: 2 started with the transport stopped (it follows the transport:
+                                         * a start makes it a live take, D-801), 1 started while it ran */
 static uint8_t sr_k;                    /* the cursor: a step of the pattern */
 static uint8_t sr_from;                 /* the step the chord's first note started on */
 static uint8_t sr_wrap;                 /* the chord's tie has crossed the loop point (its steps run from sr_from round) */
@@ -1039,7 +1040,7 @@ static void sr_start(int k, int key)
     int mod = seq_module();
     if (mod < 0 || k < 0 || k >= seq_len(mod))
         return;
-    sr_on = 1;
+    sr_on = eng_transport_running() ? 1u : 2u;
     sr_k = (uint8_t)k;
     sr_keys = 0;
     sr_n = 0;
@@ -1099,13 +1100,34 @@ static void sr_lfo(void)
     sr_move(mod, 0);                             /* (the view follows the cursor) */
 }
 
-/* K4 in step record: the cursor, nothing written (not while a chord is held: its notes started where it was) */
+/* K4 in step record. No key held: the cursor, nothing written. Keys held (D-807, the owner 2026-12-10): each click right
+ * ties the held notes onto the next step, as LFO does, so a long note is drawn by turning; each click left takes back
+ * the last tie, never past the step the chord started on, and only while every note of it is still held (a note let go
+ * keeps its length) */
 static void sr_knob(int32_t clicks)
 {
     if (!sr_guard()) return;
     int mod = seq_module();
-    if (mod >= 0 && !sr_keys && clicks)
+    uint32_t i, all = 1;
+    if (mod < 0 || !clicks)
+        return;
+    if (!sr_keys) {
         sr_move(mod, clicks);
+        return;
+    }
+    for (; clicks > 0 && sr_keys; clicks--)
+        sr_lfo();
+    for (i = 0; i < sr_n; i++)
+        all &= sr_hold[i] != 0;
+    for (; clicks < 0 && sr_keys && all && (sr_k != sr_from || sr_wrap); clicks++) {
+        if (!sr_k) {
+            sr_k = (uint8_t)(seq_len(mod) - 1);
+            sr_wrap = 0;
+        } else
+            sr_k--;
+        sr_put(mod, sr_from, sr_k, 1);
+        sr_move(mod, 0);                         /* (the view follows the cursor) */
+    }
 }
 
 /* a key in step record (seq_key). A press sounds its note through the track and joins the chord on the cursor's step;
@@ -1579,10 +1601,12 @@ static void seq_rec_sync(void)
 }
 
 /* recording ends (REC again, PLAY, any stop of the transport): the notes still held are recorded when let go; a
- * count-in still running is dropped, nothing recorded */
+ * count-in still running is dropped, nothing recorded. REC follows the transport (the owner 2026-12-10, D-801): a stop
+ * on the SEQ page turns the live take back into step record, its cursor on the first step of the page shown */
 static void seq_rec_off(void)
 {
     uint32_t bars;
+    int back = seq_rec && !eng_transport_running() && page == PAGE_SEQ && !sr_on;
     seq_rec = 0;
     if (seq_cin && eng_count_in_left(&bars) < 0)   /* (REC off in its count-in: its click ends too; a leader's goes on) */
         seq_cin_engine(0u);
@@ -1590,6 +1614,8 @@ static void seq_rec_off(void)
     seq_rec_sync();
     ent_keys = 0;
     ui_dirty = 2;
+    if (back)
+        sr_start(seq_pg * 16, -1);
 }
 
 /* the armed set becomes `mask` (#395: SEL on a device page or an environment row, the SEQ page's track), the editor's FM-1
@@ -1655,6 +1681,7 @@ static void seq_rec_msg(void)
  * track), on any page (#395): recording off, or on for the armed Steps tracks, after the count-in when the setting is on
  * (#414: the bar says COUNT-IN until its first beat). The page stays */
 static int seq_rec_join(void);
+static void seq_rec_go(uint32_t bars);
 static void seq_rec_press(void)
 {
     sr_stop();                                   /* (REC ends step record, then acts: D-808) */
@@ -1663,12 +1690,19 @@ static void seq_rec_press(void)
         ui_msg(MSG_REC_OFF, 1000);
         return;
     }
+    seq_rec_go(cfg.count_in);
+}
+/* the live take begins: REC's own press, PLAY in step record, or any start of the transport in step record (seq_take);
+ * bars of count-in first (0 none) */
+static void seq_rec_go(uint32_t bars)
+{
+    sr_stop();
     seq_rec = 1;
     if (seq_rec_join())                          /* (FM-1 LINK's leader counts in: its downbeat) */
         return;
-    if (cfg.count_in) {
+    if (bars) {
         seq_cin = 1;
-        seq_cin_bars = cfg.count_in;
+        seq_cin_bars = (uint8_t)bars;
         seq_cin_at = eng_ticks();
         seq_cin_shown = 0xFF;
         seq_cin_lit = 1;
@@ -2169,6 +2203,11 @@ static void seq_take(void)
         seq_sync(last);
     if (done && page == PAGE_SEQ)
         ui_dirty = ui_dirty ? ui_dirty : 1;
+    if (sr_on == 2u && eng_transport_running())  /* REC follows the transport (D-801): a start by any means (MIDI Start or
+                                                  * Continue from USB, TRS or Bluetooth, FM-1 LINK, play once's downbeat)
+                                                  * makes step record a live take, with the count-in rules (play once has
+                                                  * counted its own) */
+        seq_rec_go(eng_once_state() == 2 ? 0u : cfg.count_in);
     if (seq_rec && !eng_transport_running())
         seq_rec_off();
     if (seq_cin)

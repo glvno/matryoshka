@@ -282,6 +282,24 @@ static void steprec_suite(void)
     snap_to(getenv("PANEL_SNAP_STEPREC"));
     tap(BTN_PLAY);
     check("  PLAY then stops the transport, step record goes on", sr_on && !eng_transport_running() && !seq_rec);
+    {   /* K4 with keys held ties them (the owner 2026-12-10, D-807): a long note drawn by turning; back takes ties back */
+        uint32_t k0 = sr_k;
+        sr_down(K_D4);
+        enc(5, 3);
+        check("K4 3 clicks right with D4 held: the cursor 3 steps on, D4 tied across 4 steps", sr_k == k0 + 3u
+              && sr_len_at(pat, k0, 62) == 4u);
+        enc(5, -1);
+        check("  K4 1 click back, still held: the last tie taken back, D4 across 3 steps", sr_k == k0 + 2u
+              && sr_len_at(pat, k0, 62) == 3u);
+        enc(5, -5);
+        check("  K4 further back: never before the step it started on", sr_k == k0 && sr_len_at(pat, k0, 62) == 1u);
+        enc(5, 3);
+        sr_up(K_D4);
+        check("  D4 let go: one note across 4 steps, the cursor on after it", sr_len_at(pat, k0, 62) == 4u && sr_k == k0 + 4u);
+        enc(5, 2);
+        check("  K4 with no key held: the cursor 2 steps on, nothing tied", sr_k == k0 + 6u && sr_len_at(pat, k0, 62) == 4u
+              && sr_len_at(pat, k0 + 4u, 62) == 0u);
+    }
 
     /* the controls sheet follows */
     oct_pair();
@@ -455,6 +473,68 @@ static void steprec_suite(void)
     tap(BTN_PLAY);
     check("  PLAY: a live take of the drum track", !sr_on && seq_rec && eng_transport_running() && (E.trk_rec >> E.node[drums].trk & 1u));
     tap(BTN_PLAY);
+    check("  PLAY again: the transport stops, REC goes back to step record on the page's first step (D-801)", sr_on == 2u
+          && sr_k == 0u && !seq_rec && !eng_transport_running());
+    {   /* REC follows the transport (the owner 2026-12-10, D-801): any start makes step record a live take, any stop
+         * makes it step record again */
+        uint32_t k2;
+        eng_transport(1);                               /* (a MIDI Start from USB, TRS or Bluetooth: clock_in.h starts so) */
+        blocks(1);
+        loop();
+        check("a MIDI Start in step record: a live take of the drum track at once", !sr_on && seq_rec && !seq_cin
+              && (E.trk_rec >> E.node[drums].trk & 1u));
+        eng_transport(0);                               /* (a MIDI Stop) */
+        blocks(1);
+        loop();
+        check("  a MIDI Stop: step record again", sr_on == 2u && !seq_rec);
+        eng_transport_at(24u, 0);                       /* (Song Position + Continue) */
+        blocks(1);
+        loop();
+        check("Song Position + Continue in step record: a live take", !sr_on && seq_rec && eng_transport_running());
+        eng_transport(0);
+        blocks(1);
+        loop();
+        eng_clock_external(1);                          /* (FM-1 LINK: the leader's led start, D-1859) */
+        eng_transport_clk(0u, eng_clock_count() + 1u);
+        for (k2 = 0; k2 < 4u; k2++) {
+            eng_clock_tick();
+            blocks(1);
+            loop();
+        }
+        check("FM-1 LINK's start in step record: a live take", !sr_on && seq_rec && eng_transport_running());
+        eng_transport(0);
+        eng_clock_external(0);
+        blocks(2);
+        loop();
+        check("  its stop: step record again", sr_on == 2u && !seq_rec);
+        cfg.count_in = 1;
+        eng_transport(1);
+        blocks(1);
+        loop();
+        check("COUNT-IN 1 BAR: a MIDI Start in step record counts in first, nothing records yet", !sr_on && seq_rec && seq_cin
+              && !E.trk_rec);
+        eng_transport(0);
+        blocks(1);
+        loop();
+        panel_held |= 1u << BTN_SEQ;                    /* (play once: SEQ held + PLAY) */
+        panel_edges(1u << BTN_SEQ, 0);
+        panel_held |= 1u << BTN_PLAY;
+        panel_edges(1u << BTN_PLAY, 0);
+        panel_held &= ~(1u << BTN_PLAY | 1u << BTN_SEQ);
+        panel_edges(0, 1u << BTN_PLAY | 1u << BTN_SEQ);
+        loop();
+        check("play once in step record: step record goes on through its count-in", sr_on == 2u && eng_once_state() == 1);
+        for (k2 = 0; eng_once_state() == 1 && k2 < 4000u; k2++) {
+            blocks(1);
+            loop();
+        }
+        check("  on its downbeat: a live take, no second count-in", !sr_on && seq_rec && !seq_cin && eng_transport_running()
+              && (E.trk_rec >> E.node[drums].trk & 1u));
+        cfg.count_in = 0;
+        tap(BTN_PLAY);
+        check("  PLAY stops it: step record again", sr_on == 2u && !seq_rec && !eng_transport_running());
+        tap(BTN_HOME);
+    }
     {                                                   /* REC held + a black key on the SEQ page: arms as ever, no step record */
         uint64_t was = m64(eng_arm_mask_get());
         panel_held |= 1u << BTN_REC;
