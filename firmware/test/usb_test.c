@@ -358,6 +358,7 @@ static void test_return_driver(void)
     uint32_t before=ur_w;
     rxcsr2=5; rxcount2=180; ur_service();
     CHECK(ur_w==before && !rxcsr2, "USB receive error discarded and released");
+    CHECK(urd.n_45==8 && urd.err==1 && urd.frames==1 && urd.fb_taken==1, "the return's packets counted (#1702): %u of 45 frames, %u errors, %u frames, %u feedback", urd.n_45, urd.err, urd.frames, urd.fb_taken);
     usb.suspended=1; ur_service();
     memset(out,0,sizeof out); uac_play_mix(out,128,4096);
     CHECK(out[0]==0 && ur_alt==1, "suspend silences playback while retaining alternate setting");

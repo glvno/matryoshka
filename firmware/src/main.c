@@ -753,6 +753,24 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         for (i=0;i<sizeof v;i++) out[i]=(uint8_t)(v[i/4]>>(8*(i%4)));
         return sizeof v;
     }
+    if (page == 102u || page == 103u) {       /* #1702: what the host sent on the USB return since boot (usb_return.h urd,
+                                               * never reset): 102 the frames and the packets by size and drop, 103 the
+                                               * frames with none, the longest run of them, the feedback taken and skipped */
+        uint32_t v[8], key = fm1__lock(), pk = urd.n_lt44 + urd.n_44 + urd.n_45, bad = urd.big + urd.odd;
+        if (page == 102u) {
+            v[0] = urd.frames; v[1] = urd.n_lt44; v[2] = urd.n_44; v[3] = urd.n_45;
+            v[4] = bad; v[5] = urd.err; v[6] = urd.big; v[7] = urd.odd;
+        } else {
+            pk = urd.frames - pk - bad - urd.err;     /* (modulo 2^32; the current frame's packet may be still to come) */
+            v[0] = (int32_t)pk > 0 ? pk : 0u; v[1] = urd.run_max; v[2] = urd.run_ms;
+            v[3] = urd.fb_taken; v[4] = urd.fb_skipped; v[5] = urd.run; v[6] = fm1_ms;
+            v[7] = (uint32_t)ur_alt | (uint32_t)ur_frame << 16;
+        }
+        fm1__unlock(key);
+        for (i = 0; i < sizeof v; i++)
+            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
+        return sizeof v;
+    }
 #endif
     if (page == 127u) {
         uint32_t v[8];
@@ -2213,6 +2231,9 @@ static void fm1_main(int update)                    /* update: the boot guard sa
 #endif
     if (UAC_ON) device_identity_boot();
     boot_step("USB");
+#if FELUCCA_UAC_RETURN
+    memset(&urd, 0, sizeof urd);                        /* (NOINIT: what the host sends is counted from this boot, #1702) */
+#endif
     usb_start();                                        /* (usb_poll in TIMER5 waits for usb.up, as with usb_retry) */
     if (update)
         update_only("TWO BOOTS IN A ROW FAILED");

@@ -26,6 +26,10 @@
                                            lands at once while playing), and DIAG 202's last switch and last scene)
   tools/m1_link.py uac [SECONDS]          (the USB audio stream: state, glitch counters, rate adjustments, the ring's fill
                                            range; SECONDS: read again after that long and print the changes per second)
+  tools/m1_link.py ureturn [SECONDS]      (#1702: what a host sent on the USB return since boot, DIAG pages 102, 103 and 143:
+                                           frames with the stream open, packets by size, dropped packets, frames with no
+                                           packet and the longest run of them, feedback taken / skipped, ring underruns;
+                                           SECONDS: read again after that long and print the changes)
   tools/m1_link.py mem                    (#273: the boot's proof of .lowram and how deep each stack has gone since boot)
   tools/m1_link.py cores [inject | split on|off | stress on|off]   (#271: the second core: 2 CORES / 1 CORE, its self-tests; inject: one
                                            wrong job, which must fall back to one core until power-off; split off: core 0
@@ -1035,6 +1039,26 @@ def main():
                   f"{f' ({fr / pk * 1000:.1f} Hz per packet ms)' if pk else ''}; underruns +{d[8]}, overruns +{d[9]}, "
                   f"missed +{d[10]}, stalls +{d[11]}, adj_up {d[12] / dt:.2f}/s, adj_down {d[13] / dt:.2f}/s "
                   f"(net {(d[12] - d[13]) / dt:+.2f} frames/s: the I2S clock against the host's)")
+    elif a[0] == "ureturn":
+        def read():
+            w = []
+            for page in (102, 103, 143):
+                p = link.ask(frame(0x2B, [page]), (0x4B, page))
+                if len(p) < 33:
+                    sys.exit(f"no DIAG page {page}: a firmware from before #1702's counters (1.43), or built without "
+                             "the USB return")
+                w += [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
+            return w
+        w0 = read()
+        print("\n".join(ureturn_lines(w0)))
+        if len(a) > 1:
+            dt = float(a[1])
+            t0 = time.time()
+            time.sleep(dt)
+            w1 = read()
+            dt = time.time() - t0
+            print("\n".join(ureturn_lines(w1)))
+            print(ureturn_change(w0, w1, dt))
     elif a[0] == "midilog":
         def page(n):
             p = link.ask(frame(0x2B, [n]), (0x4B, n))
@@ -1520,6 +1544,30 @@ def print_uac(w):
           f"bus resets {w[5]}, USB frame {w[7]}")
     print(f"  underruns {w[8]}, overruns {w[9]}, missed {w[10]}, stalls {w[11]}, adj_up {w[12]}, adj_down {w[13]}, "
           f"fill now {w[6]}, fill min..max {band} (band 160..208)")
+
+
+def ureturn_lines(w):
+    """main.c m1_diag pages 102, 103 and 143 (usb_return.h urd, #1702): what a host sent on the USB return since boot"""
+    fr, lt, n44, n45, other, err, big, odd = w[0:8]
+    gap, run_max, run_ms, taken, skipped, run, now, flags = w[8:16]
+    fb = taken + skipped
+    return [f"USB return since boot: stream {'open' if flags & 0xFF else 'closed'}, USB frames from each stream's first "
+            f"packet to its last {fr}; packets "
+            f"under 44 frames {lt}, 44 {n44}, 45 {n45}, other sizes {other} (over 180 B or not whole frames)",
+            f"  dropped: controller errors {err}, over 180 B {big}, not whole frames {odd} (each stops at 65,535)",
+            f"  frames with no packet {gap}; the longest run {run_max} frames"
+            + (f", at fm1_ms {run_ms} ({((now - run_ms) & 0xFFFFFFFF) / 1000:.0f} s ago)" if run_max else "")
+            + f"; {run} frames since the last packet (a run of 1 can be a packet read one poll late)",
+            f"  feedback: taken {taken}, host had not read it {skipped}"
+            + (f" (one read in {fb / taken:.1f} frames; the endpoint asks for one in 16)" if taken else ""),
+            f"  ring (page 143): underruns {w[19]}, overruns {w[20]}, stream starts {w[23]}"]
+
+
+def ureturn_change(w0, w1, dt):
+    d = [(y - x) & 0xFFFFFFFF for x, y in zip(w0, w1)]
+    return (f"over {dt:.1f} s: frames +{d[0]}, packets under 44 +{d[1]}, 44 +{d[2]}, 45 +{d[3]}, other +{d[4]}; errors "
+            f"+{d[5]}; frames with no packet +{d[8]}; feedback taken +{d[11]}, skipped +{d[12]}; underruns +{d[19]}, "
+            f"overruns +{d[20]}, stream starts +{d[23]}")
 
 
 STD_REQ = {0: "GET_STATUS", 1: "CLEAR_FEATURE", 3: "SET_FEATURE", 5: "SET_ADDRESS", 6: "GET_DESCRIPTOR",

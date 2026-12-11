@@ -42,6 +42,17 @@ From the Felucca and FM-1 reverse-engineering projects: a JieLi AC791N SoC (pi32
 
 The name and return level occupy the settings header’s unused name field, with their own checksum. The payload stays at 16 bytes ([D-932](ledger/device-ui.md#D-932), Decided). Boot reads the name before attaching USB. Saving a name changes its stored value and INFO; a new USB connection applies it to USB. The serial comes from the flash chip’s read-only unique ID ([D-931](ledger/device-ui.md#D-931), Proposed). The read command is `4B`, four dummy bytes, then 16 ID bytes: [Puya P25Q80H, section 10.41](https://www.puyasemi.com/download_path/%E6%95%B0%E6%8D%AE%E6%89%8B%E5%86%8C/Flash%20%E8%8A%AF%E7%89%87/P25Q80H_Datasheet_V1.7.pdf) and [UCUN UC25HQ80, section 9.38](https://www.ucuntech.com/uploads/20220324/d8602ea203b2303c2162d067ce715c4c.pdf). An all-zero or all-ones read is not advertised as a serial. A named FM-1's USB serial string adds `-` and 8 hexadecimal digits of the name's 32-bit FNV-1a hash to the 32 digits of that ID (`di_usb_string` in `usb.c`). CoreMIDI keeps one device record per USB serial and keeps that record's names when the device comes back, so a renamed FM-1 needs a new serial to show its new name (seen on the test rig, 2026-11-21). INFO and DEVICE_SETTINGS still report the bare chip ID.
 
+**What a host sends on the USB return (#1702).** The FM-1 counts the return's packets from boot, in `usb_return.h` (`urd`, in NOINIT, zeroed at boot). Reading the counts never resets them, so they can be read on another host after a session, without a power cycle. `tools/m1_link.py ureturn [SECONDS]` reads and prints them, with page 143's ring underruns.
+- DIAG page 102, eight 32-bit words:
+  - the USB frames from each stream's first packet to its last (counted from the frame number of each start-of-frame packet, so a late poll loses none). The frames before a stream's first packet and after its last are left out: a host takes a while to start sending and to close the stream;
+  - packets under 44 frames, of 44, of 45, and of other sizes (over 180 bytes or not whole frames);
+  - the packets dropped: with the controller's error bits (`RXCSR1 & 0x0c`), over 180 bytes, not whole frames. These three stop at 65,535.
+- DIAG page 103, eight 32-bit words:
+  - the frames with no packet (the frames less every packet);
+  - the longest run of them between two packets, and the `fm1_ms` when it ended. A packet read one poll late, in the next frame, shows as a run of 1;
+  - the feedback values loaded (the last one taken) and the frames where the host had not yet read the last one. The feedback endpoint asks for one read in 16 frames;
+  - the frames since the last packet, `fm1_ms` now, and the stream's alternate setting (bits 0..7) with the last frame number (bits 16..).
+
 
 ## Firmware
 
