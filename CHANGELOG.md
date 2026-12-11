@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.42.1 — 2026-12-11
+
+- **Editor 1.42.1: Escape takes you back to the patch canvas, the Install panel shows its progress first, and the changelog opens over the editor** ([D-1768](docs/ledger/releases.md#D-1768)). This is an editor update only: the FM-1 stays on firmware 1.42.0, and the firmware the editor offers is still 1.42.0's.
 - **Escape takes the editor back to the patch canvas, one thing per press** (issue #1872, [D-1525](docs/ledger/editor.md#D-1525)). It closes what was opened last over the canvas: a dialog or menu, a card such as What's new, the tutorial, the changes panel, the Install panel, then Emu or Library, back to Patch. On the canvas it still cancels a cable being connected, a MIDI learn or pick mode first, and a text field keeps its own Escape. While an install runs, Escape leaves the Install panel open and says why; Close still hides it.
 - **The Install panel shows the progress bar and the log above its buttons** ([D-598](docs/ledger/editor.md#D-598)), so an install's progress is in view as soon as you press Install Matryoshka or Return to official V15.
 - **The Changelog opens over the editor** ([D-632](docs/ledger/editor.md#D-632)), not in a new tab: Escape or × closes it, and Full page ↗ opens the changelog page.
