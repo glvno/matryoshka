@@ -1,0 +1,521 @@
+{
+  "schema": 1,
+  "version": "1.41.2",
+  "firmware_product": "FM-1_7014102",
+  "source_commit": "9ccec3105a0139511b5a7ac6928f198d6b22d3c0",
+  "source_tree": "381a94fe6cd225d12c2b67b875ece0343c58e898",
+  "frozen_commit": "9ccec3105a0139511b5a7ac6928f198d6b22d3c0",
+  "status": "automated, with owner rulings (the owner, chat 2026-12-10: per-PR checks lean, every emulator suite and every rig check once on the RC, D-144): CI on F; emu:boot --link, emu:smoke, the one full emu:scenarios and oneCore on the RC; old formats, engine_exact and golden on F; one unattended run of both rigs on the RC (rig A's own checks and the two-FM-1 checks over FM-1 LINK), restored; harness faults re-judged on the same package with the originals kept (rejudge, hardware.rejudge); reused results cited; checks the owner ruled on: cpu1, B-ble3, n4 (owner_rulings)",
+  "release_approval": {
+    "status": "owner (michael glaviano) chat 2026-12-10, via the main agent: 1.41.2 from main with #1860, #1862; \"put together a release candidate, then run the checks\"; the main agent ships (D-1766)",
+    "scope": "Publication of v1.41.2 from the tag on release/1.41.2: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1766 (freeze PR #1864 = 9ccec310)",
+  "patch_format": 78,
+  "factory_content": {
+    "version": 33,
+    "set": "b5d20b",
+    "layout": 7,
+    "format": 73,
+    "help": [
+      "7982de01"
+    ],
+    "bytes": 72013,
+    "sha256": "9528b4b108f5467b01245329d12108703daab1d68b98afd0f2e88fc57f925854",
+    "vs_base": "v1.41.1's set b5d20b with a new HELP section (#1862's controls sheet, D-1466): the patches and presets unchanged; an FM-1 updated from v1.41.1 is offered the factory content again for its help text"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.41.2.fwsc",
+      "size": 610615,
+      "sha256": "80d014f40fb0e4c159e91106caf2d4fe4caf76abceabd0d502d54e536860d158"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.41.2-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.41.2-app.bin",
+      "size": 572016,
+      "sha256": "da0627ba717b9748ad6a4424bbe4520d361a9eed8c76aed28a09cba5541b9d70"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.41.2.json",
+      "size": 431,
+      "sha256": "999e0d0ae5bfb66d48f232b350b9f0b6fa75072fd3e3a45b5bf5c75d5572c086"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 568516,
+      "sha256": "8da04f097639396ed81cfe986d6a866e784043a52505080385dafe07126d6925"
+    }
+  },
+  "build_manifest_sha256": "90ef838e0feb57130f3990b7d40677210aad2ce58792fcbbf43f9876b9ee6eb4",
+  "build": "release run 48717952975: image 572016 B; RAM .data+.bss 20852 B of 24960; pool 418896 B of 427136; app flash left: 9548 B of the 581,564 B slot (1.41.1: 566,752 B, 14,812 B left)",
+  "ci_runs": {
+    "release": 48717952975,
+    "web_rc": 48717958774,
+    "freeze_pr": 1864
+  },
+  "coverage": "release/coverage/v1.41.2: coverage record: current, measured 9ccec310, fingerprint matches the frozen commit (web RC run 48717958774, D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.3 s emulated in 79.7 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1412/build/emu/boot)",
+  "full_scenarios": "1072 of 1074 checks passed; failed: [3] quant: QUANTIZE back to 100%, as it was (later scenarios count on it, #779); [2] rec step: REC's release after it starts no step record",
+  "smoke": "emu:smoke: FAILED (exit 1); 327 checks, 22 failed, 0 level warnings; 603.6 s emulated in 385.2 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1412/build/emu/smoke.log)",
+  "one_core_scenario": "9 of 9 checks passed",
+  "rejudge": {
+    "ok": true,
+    "reason": "harness fault: smoke.rs and emu-scenarios.mjs pinned the behaviour #1862 changed by the owner's ruling (chat 2026-12-10, D-801: a stop returns a take on the SEQ page to step record). After 'PLAY stops the recording' the next SEQ ended that step record instead of closing the page, and the following checks cascaded (smoke: 22 of 327; scenarios: quantizeOff's restore and recStepRecord's 'no step record' check, 2 of 1074)",
+    "originals": {
+      "scenarios": "qual/scenarios.log: 1072 of 1074, smoke 327 checks 22 failed"
+    },
+    "rejudge": {
+      "tests": "branch test-rec-follows-1412 (wt/rejudge1412) = F + smoke.rs and emu-scenarios.mjs updated for D-801 (a check that the stop returns to step record on STEP 1/, then REC or SEQ ends it)",
+      "binaries": "the same RC app.bin and emu bridge (dl/)",
+      "smoke": "qual/rejudge-smoke.log: 328 checks, 0 failed",
+      "recStepRecord": "qual/rejudge-recStepRecord.log: 16 of 16",
+      "quantizeOff": "qual/rejudge-quantizeOff.log: 11 of 11"
+    }
+  },
+  "old_format": [
+    "tools/old_format.sh v1.41.1 on F: exit 0 (engine files changed: firmware/src/engine.c, firmware/src/engine.h, web/src/modules.ts)",
+    "tools/engine_exact.sh v1.41.1 on F: exit 0",
+    "tools/golden.sh on F: exit 0"
+  ],
+  "hardware": {
+    "method": "build/release-1.41.2/prep/rig1412.py all: one unattended run on rig A (the test rig: USB 0x01140000, serial 415035443333360f105d4c5c0720da78, from the shipped 1.41.1 at snap-normal1411) and rig B (serial 55150384a0cb03103343523753373535, backed up first and restored), the two over FM-1 LINK; criteria in build/release-1.41.2/README.md \"The rig run\", written before it",
+    "verdict": {
+      "all_pass": false,
+      "failed": [
+        "k1",
+        "s2",
+        "w3",
+        "r8",
+        "cpu1",
+        "B-ble3",
+        "p1",
+        "n4",
+        "u2",
+        "j1",
+        "w1",
+        "w2",
+        "Z-B",
+        "Z-A"
+      ],
+      "missing": [],
+      "required": [
+        "g0",
+        "S0",
+        "i1",
+        "i2",
+        "i3",
+        "i4",
+        "s1",
+        "m1",
+        "k1",
+        "n1",
+        "s2",
+        "s3",
+        "c1",
+        "c3",
+        "a1",
+        "w3",
+        "r5",
+        "r8",
+        "cpu1",
+        "B-ble3",
+        "S2",
+        "A3",
+        "p1",
+        "p2",
+        "p3",
+        "c0",
+        "A5",
+        "A6",
+        "t1",
+        "n2",
+        "n3",
+        "n4",
+        "r1",
+        "r2",
+        "u1",
+        "u2",
+        "j1",
+        "w1",
+        "w2",
+        "Z-set-A",
+        "Z-set-B",
+        "Z-B",
+        "Z-A"
+      ],
+      "checks": [
+        {
+          "id": "g0",
+          "ok": true,
+          "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package 80d014f40fb0e4c1 named in qual/pipeline.log (D-123, D-153)"
+        },
+        {
+          "id": "S0",
+          "ok": true,
+          "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical"
+        },
+        {
+          "id": "i1",
+          "ok": true,
+          "what": "fm1_install exit 0, up after 3.1 s: modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.41.2"
+        },
+        {
+          "id": "i2",
+          "ok": true,
+          "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72013 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 7982de01: in the region; Bluetooth radio program (format 3): in the region"
+        },
+        {
+          "id": "i3",
+          "ok": true,
+          "what": "screen font 528f1926: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "i4",
+          "ok": true,
+          "what": "2 CORES; barred no"
+        },
+        {
+          "id": "s1",
+          "ok": true,
+          "what": "state 12 ok, 0 FAIL (state.json); PANEL 1/2 order check ok"
+        },
+        {
+          "id": "m1",
+          "ok": true,
+          "what": "PANEL 1/2: MENU | PANEL 1/2 | GLOBAL 137 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | OFF | CLICK | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOM || PANEL 2/2: MENU | PANEL 2/2 | DIM HIGH | LEDS | OFF | VEL TO LEVEL | 100% | QUANTIZE | ON | ROW PREVIEW | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set   || SYSTEM 3/4: MENU | SYSTEM 3/4 | OFF | BLUETOOTH | EQUAL | TUNING | OFF | TUNING OUT | ON | KNOB ACCEL | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO"
+        },
+        {
+          "id": "k1",
+          "ok": false,
+          "what": "K4 read ['OFF', 'COUNT-IN', 'ALWAYS']; clicks started in 4 s running: ALWAYS 10, OFF 0; put back OFF (was OFF)"
+        },
+        {
+          "id": "n1",
+          "ok": true,
+          "what": "COUNT-IN shown True (COUNT-IN 2 | 0.00 | MORPH | 137 | TEMPO | bpm | - | - | FROM EDITOR | KEYS WIRED | 137 | = OCT =); count-ins 1, clicks 4; REC on the screen after it False"
+        },
+        {
+          "id": "s2",
+          "ok": false,
+          "what": "step record 'STEP 1/16  STEPS 1 ARM G#3-D#4  | 1-16 OF 16  RATE 1/16 | D#'; after the Mac's Start 'REC STEPS 1 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | '; TRACK_NOW frames 4; after its Stop 'STEP 1/16  STEPS 1 ARM G#3-D#4  | 1-16 OF 16  RATE 1/16 | D#'"
+        },
+        {
+          "id": "s3",
+          "ok": true,
+          "what": "K4 x3 with a key held: screen 'STEP 4/16  STEPS 1 ARM C3-G3 P0 | 1-16 OF 16  RATE 1/16 | G3'; TRACK_NOW notes (start, length, pitch) [(0, 4, 53), (4, 2, 55), (4, 1, 60), (8, 1, 60), (9, 1, 57), (12, 1, 60), (14, 1, 59)]; four-step note at step 1: [(0, 4, 53)]"
+        },
+        {
+          "id": "c1",
+          "ok": true,
+          "what": "RC {'n': 42, 'median_ms': 3.12, 'mean_ms': 3.26, 'sd_ms': 0.83, 'p05_ms': 2.92, 'p95_ms': 3.42, 'first_ms': 8.5, 'steady_median_ms': 3.11, 'steady_sd_ms': 0.15} (1.41.0's c1: steady median 3.07 sd 0.07, first 11.47)"
+        },
+        {
+          "id": "c3",
+          "ok": true,
+          "what": "{\"latency_us\": 2921.63720703125, \"run1_pulses\": 8, \"after_stop\": 0, \"spp_first_us\": 286.0263671875, \"stall_extra\": 0, \"run3_pulses\": 8, \"run3_offsets_us\": [-38, 136, 99, 216, -105, -314, 313, 85], \"diag216\": [500045, 1011, 3821, 4294965866, 0, 762, 0, 0]}"
+        },
+        {
+          "id": "a1",
+          "ok": true,
+          "what": "{'tuning': 'ADAPT', 'out_on': 'ON', 'E_minus_C': -13.68, 'G_minus_C': 1.95, 'back': 'EQUAL', 'out_back': 'OFF'}"
+        },
+        {
+          "id": "w3",
+          "ok": false,
+          "what": "{'gaps_ms': [2155.1]}"
+        },
+        {
+          "id": "r5",
+          "ok": true,
+          "what": "{'heard_us_max': 1524, 'heard_halves_max': 1, 'sidebar_ok': True, 'next_ok': True}"
+        },
+        {
+          "id": "r8",
+          "ok": false,
+          "what": "{'pages_seen': 1, 'dco2': False, 'dcw2': False, 'dca2': False}"
+        },
+        {
+          "id": "cpu1",
+          "ok": false,
+          "what": "controls +2.92 %; ELVIRA 2 2218 -> 2215 us (-0.15 %, shed 0/0); VERNON 100 1185 -> 1236 us (+4.26 %, shed 0/0) OVER; WT HEAVY 8 1381 -> 1364 us (-1.28 %, shed 0/0); runs A 2 B 1, late 0 (A = 1.41.0's candidate 3, B = the RC)"
+        },
+        {
+          "id": "B-ble3",
+          "ok": false,
+          "what": "#1 interval None ms, net None, sd None, first None (median None), put back True; #2 interval None ms, net None, sd None, first None (median None), put back True; #3 interval None ms, net None, sd None, first None (median None), put back True (USB median 3.07 ms; 1.41.1: net 3.38 / 2.39 / 2.62, sd <= 0.19, first -15.35 / +4.69 / +5.75)"
+        },
+        {
+          "id": "S2",
+          "ok": true,
+          "what": "both on the RC 1.41.2 (80d014f40fb0e4c1)"
+        },
+        {
+          "id": "A3",
+          "ok": true,
+          "what": "LINKED after 1.1 s; FORGET 06DF; rig B is Matryoshka 06DF"
+        },
+        {
+          "id": "p1",
+          "ok": false,
+          "what": "{'A->B': {'arp_taken': 0, 'keys_taken': 8}, 'B->A': {'arp_taken': 0, 'keys_taken': 0}}; rig B's peer flag (the leader's hello) 1"
+        },
+        {
+          "id": "p2",
+          "ok": true,
+          "what": "808 KIT on rig A with SC OUT on: rig B took 32 MIDI messages during 16 kicks (CC 119 = velocity then 0 each: 32)"
+        },
+        {
+          "id": "c0",
+          "ok": true,
+          "what": "recording offset D = B - A = 0.21 ms (sd 0.06); 1.41.1 LinkLag 0.4..0.5"
+        },
+        {
+          "id": "A5",
+          "ok": true,
+          "what": "follower - leader - D: {'n': 27, 'first_ms': 0.81, 'median_ms': 1.18, 'sd_ms': 0.13} (1.41.1: +0.47 sd 0.12, first +17.91; #1855: first within 2 ms); leader 27 onsets, follower 27; MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 250 ticks; noise 323 us, residual mean -329 us, the last tick filtered +518 us from its own time"
+        },
+        {
+          "id": "p3",
+          "ok": true,
+          "what": "the clock crossed: rig B locked and played 27 steps with rig A's 27"
+        },
+        {
+          "id": "A6",
+          "ok": true,
+          "what": "follower - leader - D: {'n': 27, 'first_ms': 0.74, 'median_ms': 0.81, 'sd_ms': 0.06} (1.41.1: +1.18 sd 0.22, first +10.68; #1855: first within 2 ms); leader 27 onsets, follower 27; MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 264 us, residual mean -132 us, the last tick filtered -7 us from its own time"
+        },
+        {
+          "id": "t1",
+          "ok": true,
+          "what": "{'A->B': {'set': '3/4', 'follower_now': '3/4', 'follower_after_start': '3/4', 'ts_taken': 1}, 'B->A': {'set': '7/8', 'follower_now': '7/8', 'follower_after_start': '7/8', 'ts_taken': 7}}; rig B after rig A went back to 4/4: 4/4"
+        },
+        {
+          "id": "n2",
+          "ok": true,
+          "what": "rig B CLICK COUNT-IN: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 4 (want 4); rig A clicks 4 (want 4); Bar Markers sent by rig A 1; downbeat and after: {'n': 17, 'first_ms': 1.09, 'median_ms': 1.1, 'sd_ms': 0.34}"
+        },
+        {
+          "id": "n3",
+          "ok": true,
+          "what": "rig B CLICK OFF: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 0 (want 0); rig A clicks 4 (want 4); Bar Markers sent by rig A 1; downbeat and after: {'n': 17, 'first_ms': 0.09, 'median_ms': 0.56, 'sd_ms': 0.17}"
+        },
+        {
+          "id": "n4",
+          "ok": false,
+          "what": "play once on rig A: COUNT-IN on rig B True, rig B count-ins taken 1, clicks 4 (want 4); {'n': 4}; leader 4 steps, follower 5 (both stop by themselves)"
+        },
+        {
+          "id": "r1",
+          "ok": true,
+          "what": "REC on rig B during the count-in: False; rig B count-ins taken 1; rig B's screen after the downbeat 'COUNT-IN 4 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 |'; TRACK_NOW frames from rig B 0, with notes 0"
+        },
+        {
+          "id": "r2",
+          "ok": true,
+          "what": "REC on rig B during the count-in: True; rig B count-ins taken 1; rig B's screen after the downbeat 'REC STEPS 1 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 '; TRACK_NOW frames from rig B 4, with notes 4"
+        },
+        {
+          "id": "u1",
+          "ok": true,
+          "what": "rig A TUNING JI C: rig B TUNING EQUAL -> MTS, tunings taken 1"
+        },
+        {
+          "id": "u2",
+          "ok": false,
+          "what": "rig A ADAPT with chords from the Mac: rig B took 0 tunings, TUNING MTS; the clock meanwhile {'n': 4}"
+        },
+        {
+          "id": "j1",
+          "ok": false,
+          "what": "rig A catch-ups sent 1, rig B Song Position + Continue taken 1; rig B joined with 0 of rig A's 50 steps, its first 16: {'n': 0}; then the palette switch: rig A 'last switch at run tick 96 (bar 96 ticks), 9 switches', rig B 'last switch at run tick -1 (bar 0 ticks), 0 switches'"
+        },
+        {
+          "id": "w1",
+          "ok": false,
+          "what": "entry 2 from rig A: rig A 'last switch at run tick -1 (bar 96 ticks), 10 switches'; rig B 'last switch at run tick -1 (bar 96 ticks), 1 switches'; rig B palette switches taken 1, entry 1, bar 16383 (rig A sent bar 16383)"
+        },
+        {
+          "id": "w2",
+          "ok": false,
+          "what": "entry 3 from rig A: rig A 'last scene: bar line 1248, 0 samples ahead of it at the pass, heard 1524 us into it over 1 audio halves, the whole pass 2 halves, 6 devices loaded, 0 left out; 6 scenes'; rig B 'last scene: bar line 0, 0 samples ahead of it at the pass, heard 0 us into it over 0 audio halves, the whole pass 0 halves, 0 devices loaded, 0 left out; 0 scenes'; rig B palette switches taken 0, entry 1, bar 16383 (rig A sent bar 16383)"
+        },
+        {
+          "id": "Z-set-A",
+          "ok": true,
+          "what": "rig A's settings put back"
+        },
+        {
+          "id": "Z-set-B",
+          "ok": true,
+          "what": "rig B's settings put back"
+        },
+        {
+          "id": "Z-B",
+          "ok": false,
+          "what": "rig B restored: snap palette rows: [[1, 19, 0, 44408, 3651, 'VERONA DRUM 1'], [1, 15, 0, 52966, 3632, 'MERIDIAN 8'], [1, 17, 0, 16361, 3484, '909 KIT'], [1, 21, 0, 31354, 3790, 'VERONA GATED'], [1, 0, 0, 35714, 2903, 'MONOLITH D'], [1, 0, 0, 45066, 2903, 'MONOLITH D'], [1, 0, 0, 362, 2903, 'MONOLITH D'], [1, 0, 0, 28769, 2903, 'MONOLITH D']] -> [[1, 19, 0, 44408, 3651, 'VERONA DRUM 1'], [1, 15, 0, 52966, 3632, 'MERIDIAN 8'], [1, 17, 0, 58429, 3484, '909 KIT'], [1, 21, 0, 31354, 3790, 'VERONA GATED'], [1, 0, 0, 35714, 2903, 'MONOLITH D'], [1, 0, 0, 45066, 2903, 'MONOLITH D'], [1, 0, 0, 362, 2903, 'MONOLITH D'], [1, 0, 0, 28769, 2903, 'MONOLITH D']], factory region identical, reads that differ ['palette']"
+        },
+        {
+          "id": "Z-A",
+          "ok": false,
+          "what": "rig A restored (restore1411.sh exit 1):    01:03 Release1412-rig-restore: NOT restored to snap-normal1411: rigsnap identical, state FAIL, 2 CORES; barred no. rig free"
+        }
+      ]
+    },
+    "originals": "build/release-1.41.2/qual/rig-all (results.json, session.log; untouched), triage in qual/rig-all/triage.md",
+    "rejudge": {
+      "ok": false,
+      "reason": "harness faults in the 1.41.2 rig run 'all' (qual/rig-all/triage.md), re-judged on the frozen RC1 package (FM-1_7014102, sha256 80d014f40fb0e4c1…) with the fixed harness (prep/rig1412.py part 'rerun', each fix marked Triage1412). Every harness-fault check passes on its written criterion except two, which are not harness faults: cpu1 (VERNON 100 over the limit; the limit is the owner's call) and B-ble3 (connection 1's first step after Start, #1855). n4 passes as written; the follower plays one step more than the leader (5 vs 4), a pre-existing play-once clock bug fixed in PR #1868 for 1.42.",
+      "originals": {
+        "run": "qual/rig-all (session.log, results.json, per-check files; untouched), qual/run-all.log",
+        "triage": "qual/rig-all/triage.md",
+        "failed": "k1 s2 w3 r8 cpu1 B-ble3 p1 n4 u2 j1 w1 w2 Z-B Z-A",
+        "hand_fixes_after_it": "rig A settings (qual/rig-all/fixA), rig B settings (qual/rig-all/fixB), rig B palette entry 3 (RigBRestore, qual/rig-all/rigB-fix)"
+      },
+      "rejudge": {
+        "binaries": "the same RC1 package on both rigs (g0, i1-i4, S0, S2 pass in each rerun)",
+        "runs": {
+          "rerun1": "qual/rig-rejudge (log qual/rerun.log): k1 s2 w3 r8 cpu1 B-ble3 p1 n4 u2 j1 w1 w2 Z-set-A Z-set-B Z-A Z-B; stopped at j1 (rig B silent) as asked",
+          "rerun2": "qual/rig-rejudge2 (log qual/rerun2.log): u2 j1 w1 w2 Z-set-A Z-set-B Z-A Z-B, after two more harness faults found in rerun1",
+          "rerun3": "qual/rig-rejudge3 (log qual/rerun3.log): w2 Z-set-A Z-set-B Z-A Z-B (j1 and w1 run again as w2's setup), after w2's scene setup was fixed; all pass"
+        },
+        "checks": {
+          "k1": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "K4 OFF, COUNT-IN, ALWAYS; ALWAYS 9 clicks in 4 s at the patch's 120 BPM, OFF 0",
+            "fault": "rig A's TEMPO GLOBAL 137 made 10 clicks; TEMPO PATCH first"
+          },
+          "s2": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "STEP 1/ -> 'REC STEPS 1' on the Mac's Start, 4 TRACK_NOW frames -> STEP 1/ on its Stop",
+            "fault": "looked for ' REC' with a leading space"
+          },
+          "w3": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "6 switches shown, counted 1 each, late 0, no SINE; the 2.07 s gap is the recording's lead-in before PLAY",
+            "fault": "rig A left on the SEQ page (one HOME only ends step record, D-808)"
+          },
+          "r8": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "32 pages seen, DCO2 DCW2 DCA2",
+            "fault": "same as w3"
+          },
+          "p1": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "ARP 0 both ways, keys 8 both ways, peer 1",
+            "fault": "rig B's own drum patch: white keys silent (D-520); IO 4 on both first"
+          },
+          "n4": {
+            "ok": true,
+            "run": "rerun1",
+            "what": "COUNT-IN on rig B, 1 count-in taken, 4 clicks, first step +0.58 ms, offsets 0.58..0.70 ms; leader 4 steps, follower 5 (within 1, as written)",
+            "fault": "stats() dropped first_ms under 6 offsets",
+            "note": "the 5th step: play once sends the next pass's tick 0 before its Stop (pre-existing, PR #1868 for 1.42)"
+          },
+          "u2": {
+            "ok": true,
+            "run": "rerun2",
+            "what": "rig A sent 6 tunings, rig B took 6 and reads MTS; follower - leader - D median +0.66 ms, sd 0.20 (26 steps)",
+            "fault": "the click patch has no poly voice (no chord to tune); then set() stopped on JI B short of ADAPT; ADAPT CLICK with chords on channel 2, wider search"
+          },
+          "j1": {
+            "ok": true,
+            "run": "rerun2, rerun3",
+            "what": "1 catch-up sent and taken; rig B joined 29 of 38 steps, first +0.83 / +0.70 ms, median +0.91 / +0.66 ms; the palette switch on run tick 960 on both",
+            "fault": "palette setup refused (put needs the slot's own name); FM-1 LINK turned on by set() ran past the recording (rig B linked after it ended)"
+          },
+          "w1": {
+            "ok": true,
+            "run": "rerun2, rerun3",
+            "what": "run tick 192 on both, one switch each, entry 2 taken (wire 1), bar 2 = bar sent",
+            "fault": "entry compared 1..8 with the wire's 0..7; PLAY taps out of phase"
+          },
+          "w2": {
+            "ok": true,
+            "run": "rerun3",
+            "what": "scene on bar line 192 on both, one scene each, 1 device loaded, heard 601 / 648 us into it; entry 3 taken, bar 2 = bar sent",
+            "fault": "the scene entry: `palette scene` refused an entry with no devices (stderr); the editor's own entry (prep/io4scene.ts)"
+          },
+          "Z-set-A": {
+            "ok": true,
+            "run": "rerun1, rerun3",
+            "what": "settings as read before; palette entries 2, 3 raw as before; settings record written",
+            "fault": "rerun2: TUNING ADAPT is out of set()'s 12-click search; fixed by hand (rig-rejudge2/fixtuning) and in put_back"
+          },
+          "Z-set-B": {
+            "ok": true,
+            "run": "rerun1, rerun3",
+            "what": "as Z-set-A; rig B's power-on patch slot 20 back before the record is written",
+            "fault": "as Z-set-A"
+          },
+          "Z-A": {
+            "ok": true,
+            "run": "every rerun",
+            "what": "restore1411.sh: rigsnap identical to snap-normal1411, state ok, 2 CORES"
+          },
+          "Z-B": {
+            "ok": true,
+            "run": "every rerun",
+            "what": "rigbsnap restore exit 0, snap identical, factory region identical, reads equal"
+          },
+          "cpu1": {
+            "ok": false,
+            "run": "rerun1",
+            "what": "VERNON 100 1185 -> 1208 us (+1.88 %) against a limit of +1.38 % (controls +0.38 %); ELVIRA 2 -0.50 %, WT HEAVY 8 +0.12 %; late 0, shed 0",
+            "not_a_harness_fault": "the original run of the same package: VERNON +4.26 % against +3.92 % (controls +2.92 %); over the limit by 0.34 and 0.50 points in two sessions; the limit is the owner's call"
+          },
+          "B-ble3": {
+            "ok": false,
+            "run": "rerun1",
+            "what": "3 connections at 30 ms: net 3.25 / 3.08 / 2.87 ms, sd 0.24 / 0.39 / 0.40; first step minus median: +8.78 (connection 1, the first since boot) / -0.41 / -0.32 ms against 3 ms (#1855)",
+            "fault": "original: the probe's TARGET read 0000 before the radio's first start; fixed (9F3F)",
+            "not_a_harness_fault": "connection 1's first step is late: a firmware finding on the first Bluetooth connection after boot (1.41.1 had -15.35 ms there)"
+          }
+        }
+      }
+    }
+  },
+  "owner_rulings": {
+    "cpu1": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent: \"yes to all\"",
+      "ruling": "accepted for 1.41.2",
+      "finding": "VERNON 100 +1.88 % against a limit of +1.38 % (rerun1), +4.26 % against +3.92 % (the original run); the instruction-cache layout effect (engine.c, #803), no late halves, nothing shed"
+    },
+    "B-ble3": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent: \"yes to all\"",
+      "ruling": "accepted for 1.41.2; stays open in #1855",
+      "finding": "the first Bluetooth connection since boot had its first step +8.8 ms from its median against 3 ms; connections 2 and 3 within 0.4 ms; 1.41.1 was -15.35 ms there"
+    },
+    "n4": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent: \"yes to all\"",
+      "ruling": "accepted for 1.41.2; passes as written",
+      "finding": "the follower plays a 5th step after play once (the leader 4): play once sends the next pass's tick 0 before its Stop, a pre-existing bug fixed by PR #1868 for 1.42; a known issue in the release notes"
+    }
+  },
+  "reused": [
+    "per-PR CI (green at merge): #1860, #1862; the freeze #1864",
+    "main's CI on F (firmware, web, ledger-check, deploy): the main CI lines in qual/pipeline.log (rerun, not reused)",
+    "host tests: the full host list built and run by release rc run 48717952975; vitest and coverage: web rc run 48717958774; both on F",
+    "old formats, engine_exact, golden: run again on F (pipeline.sh), since firmware/src/engine.c, firmware/src/engine.h, web/src/modules.ts changed",
+    "rig check c2 (the Mac's clock over Bluetooth) from 1.41.0's candidate 3: pass; the RC run measures the same path more strictly (B-ble3, A5, A6)",
+    "the owner's B-click by ear (1.41.0 session): CLICK's sound path (audio.c eng_click_mix) unchanged; the RC run counts the clicks started instead (k1, n1, n2, n3, n4)",
+    "1.41.0 session A7, A8, A9 (remembering, FORGET, BUSY with a Mac): FM-1 LINK's search, connect, remember and forget code unchanged by the 1.41.2 PRs"
+  ],
+  "reused_hardware": {
+    "c2": {
+      "id": "c2",
+      "ok": true,
+      "what": "1.40.0 median 57.27 ms sd 6.87; RC median 5.53 ms sd 0.9 (54 steps), 2.5 ms after the sender's beat net of the USB figure; after: {'BLUETOOTH': 'OFF'}; driver: 4872 events, rx 5061 (0 repeats, 12 errors), tx 218 (218 acked), 3 connects, 0 late instants, longest interrupt 476 us since the last read / MIDI in send times (D-1397): the latest message 57 ms after its send time since the radio started, 3 restarts of the offset / MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 147 ticks; noise 275 us, residual mean -138 us, th\nsteady sd 0.27 ms (after the first step), first step after Start 11.93 ms (1.40.0 21.95 ms)\n"
+    }
+  }
+}
