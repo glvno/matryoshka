@@ -1834,8 +1834,9 @@ static void panel_align(const uint8_t *g)
         seq_select(g[5]);
     if (want == 0u && (g[3] != pg_cur_dev || g[4] != pg_cur_page) && pages_focus(g[3], g[4]))
         ui_dirty = 2;
-    if (want == PAGE_MENU && g[6] < MP_COUNT && g[6] != menu_pg) {
-        menu_pg = g[6];                             /* (the menu's page, #1861) */
+    if (want == PAGE_MENU && g[15] < MP_COUNT && g[15] != menu_pg) {
+        menu_pg = g[15];                            /* (the menu's page, #1861: byte 15; the editor fills it from an older
+                                                     * FM-1's byte 6, protocol.ts parseGuideNow) */
         ui_dirty = 2;
     }
     if (want != page) {

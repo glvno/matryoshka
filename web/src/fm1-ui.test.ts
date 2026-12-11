@@ -16,7 +16,7 @@ import { relocatedPatches } from './community-factory';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
-import { panelOffBy } from './protocol';
+import { panelOffBy, parseGuideNow } from './protocol';
 import { copySave } from './mirror';
 
 const ROOT = resolve(__dirname, '../..');
@@ -253,6 +253,44 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(off(keyed)).toEqual([]);
     expect(off(plain)).toEqual([]);
     expect(fm1.guide()!.raw).toEqual(keyed.guide()!.raw);
+  }, 30_000);
+
+  it('#1861: GUIDE_NOW across the menu\'s areas: byte 15 the page, byte 6 the older menu\'s tab for an older editor; a copy follows an older FM-1 by its tab', async () => {
+    const make = async (): Promise<Fm1Ui> => {
+      const u = await Fm1Ui.create(bytes);
+      expect(u.load(encodePatch(FM1_PRESETS['Silver Box']()), 'SILVER BOX')).toBe(0);
+      u.tick(1000);
+      return u;
+    };
+    const fm1 = await make(), copy = await make();
+    let t = 1000;
+    const turn = (enc: number): void => { t += 60; fm1.tick(t); fm1.encoder(enc, 1); };
+    fm1.button(BUTTONS.glo, true);
+    fm1.button(BUTTONS.glo, false);
+    expect(fm1.page).toBe(5);
+    // every page in turn (SELECT the next area's first page, ALGO the area's next page): [byte 15, byte 6]. Byte 6 is
+    // the tab holding the page's first row as an editor before the areas reads it (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
+    // INFO 4, GUIDE 5; bit 7 the second page, bit 6 the third, bit 5 the fourth), so its copy shows the older menu there
+    const seen: number[][] = [];
+    for (const n of [4, 3, 3, 1, 4]) {
+      for (let i = 0; i < n; i++) {
+        const g = fm1.guide()!;
+        seen.push([g.raw[15], g.raw[6]]);
+        if (i < n - 1) turn(ENCODERS.algo);
+      }
+      turn(ENCODERS.select);
+    }
+    expect(seen).toEqual([0x01, 0x81, 0x00, 0x00, 0x00, 0xc0, 0xe0, 0x02, 0x03, 0xc2, 0xc2, 0x81, 0x02, 0x04, 0x05].map((tab, pg) => [pg, tab]));
+    // a newer copy following an older FM-1 on MIDI 3/4 (its 15 bytes, the tab in byte 6): the copy goes to MIDI > LEARN
+    const old = copy.guide()!.raw.slice(0, 15);
+    old[1] = 5;
+    old[6] = 0xc0;
+    const fm1Old = parseGuideNow(old)!;
+    expect(panelOffBy(copy.guide()!, fm1Old)).toContain('page');
+    copy.align(fm1Old);
+    expect(copy.page).toBe(5);
+    expect(copy.guide()!.menuPage).toBe(5);
+    expect(panelOffBy(copy.guide()!, fm1Old)).toEqual([]);
   }, 30_000);
 
   it('P-locks (#524) on drums: a held step + ALGO + K1 locks the device\'s first row on it; the editor gets the locks', async () => {

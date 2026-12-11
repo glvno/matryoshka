@@ -187,9 +187,10 @@
 //                                                    The editor's copy of the panel logic takes the same edge
 //   58 GUIDE_NOW  state u8 (controls.ts HELP_STATES), page u8, flags u8 (bit0 step record, bit1 a live take, bit2 REC
 //               records, bit3 sandbox mode, bit4 the controls sheet shows, bit5 the quick start, bit6 the sheet's
-//               EVERYWHERE tab, bit7 a step held), device u8, device page u8, track u8, menu tab u8, held u16 (buttons),
-//               conditions u16 (bit c: controls.ts CONDITIONS[c - 1] holds), sheet row u8, octave i8, step record's
-//               cursor u8                         unasked (#549, #554, feature bit 18): the panel's state after HELLO and
+//               EVERYWHERE tab, bit7 a step held), device u8, device page u8, track u8, menu tab u8 (the menu before its
+//               areas: menuPageOfTab), held u16 (buttons), conditions u16 (bit c: controls.ts CONDITIONS[c - 1] holds),
+//               sheet row u8, octave i8, step record's cursor u8, [conditions 16..23 u8 (#1067)], [menu page u8 (#1861,
+//               ui.c MP_*)]                       unasked (#549, #554, feature bit 18): the panel's state after HELLO and
 //                                                    whenever it changed (firmware/src/help_ui.c guide_state)
 //   47 PARAM_NOW  module u8, param u8, value i32      unasked: a parameter turned on the FM-1 (K1..K4 on a device page)
 //   48 FOCUS_NOW  device u8, page u8                  unasked: the device page the FM-1 shows now (SELECT / ALGO / HOME)
@@ -1162,25 +1163,42 @@ export const parseKeysNow = (payload: number[]): KeysNow | null =>
     ? { key: payload[0] & 0x1f, down: !!(payload[0] & 0x80), keys: (payload[1] | (payload[2] << 8) | (payload[3] << 16) | (payload[4] << 24)) >>> 0,
         held: payload[5] | (payload[6] << 8) }
     : null;
-/** the bytes of a GUIDE_NOW (firmware/src/help_ui.c GUIDE_BYTES): 15 since MIDI learn's condition (#1067), 14 before */
-export const GUIDE_BYTES = 15;
+/** the bytes of a GUIDE_NOW (firmware/src/help_ui.c GUIDE_BYTES): 16 since the menu's areas (#1861), 15 since MIDI learn's
+ *  condition (#1067), 14 before */
+export const GUIDE_BYTES = 16;
 const GUIDE_BYTES_OLD = 14;
+/** an FM-1 before the menu's areas (#1861) says its menu's place in GUIDE_NOW byte 6 as a tab (MIDI 0, PANEL 1, SYSTEM 2,
+ *  EQ 3, INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth): the menu page
+ *  (firmware/src/ui.c MP_*) holding that page's first row. A newer FM-1 still sends the tab there for an older editor
+ *  (help_ui.c MENU_TAB_OLD) and its page in byte 15 */
+const MENU_PAGE_OF_TAB: Readonly<Record<number, number>> = {
+  0x00: 4, 0x80: 2, 0xc0: 5, 0xe0: 6,   // MIDI 1/4 NOTES, 2/4 SYNC IN, 3/4 LEARN, 4/4 PADS
+  0x01: 0, 0x81: 11,                    // PANEL 1/2 TEMPO, 2/2 PANEL
+  0x02: 12, 0x82: 10, 0xc2: 10, 0xe2: 10,   // SYSTEM 1/4 UPDATE, 2/4 (EDITOR), 3/4 (BLUETOOTH), 4/4 (FM-1 LINK) CONNECTIONS
+  0x03: 8, 0x04: 13, 0x05: 14,          // EQ, INFO, GUIDE
+};
+export const menuPageOfTab = (tab: number): number => MENU_PAGE_OF_TAB[tab] ?? 0;
 /** the FM-1's panel state (GUIDE_NOW), or the FM-1 tab's copy's (fm1-ui.ts Fm1Ui.guide): the same bytes. `state` indexes
- *  controls.ts HELP_STATES; `conditions` bit c is controls.ts CONDITIONS[c - 1]; `raw` the bytes as sent */
+ *  controls.ts HELP_STATES; `conditions` bit c is controls.ts CONDITIONS[c - 1]; `raw` the bytes as sent, an older FM-1's
+ *  filled out to GUIDE_BYTES (byte 14 0, byte 15 its menu tab's page) */
 export interface PanelState {
   state: number; page: number; stepRecord: boolean; liveTake: boolean; recording: boolean; sandbox: boolean;
   sheet: boolean; quickStart: boolean; everywhere: boolean; stepHeld: boolean;
-  device: number; devicePage: number; track: number; menuTab: number; held: number; conditions: number;
+  device: number; devicePage: number; track: number; menuPage: number; held: number; conditions: number;
   sheetRow: number; octave: number; cursor: number; raw: number[];
 }
 export function parseGuideNow(payload: ArrayLike<number>): PanelState | null {
   if (payload.length < GUIDE_BYTES_OLD) return null;
   const p = Array.from(payload).slice(0, GUIDE_BYTES);
+  if (p.length < GUIDE_BYTES) {                 // (an FM-1 before the areas: its menu tab as a page, so the copy's align takes it)
+    while (p.length < GUIDE_BYTES - 1) p.push(0);
+    p.push(menuPageOfTab(p[6]));
+  }
   const f = p[2];
   return {
     state: p[0], page: p[1], stepRecord: !!(f & 1), liveTake: !!(f & 2), recording: !!(f & 4), sandbox: !!(f & 8),
     sheet: !!(f & 16), quickStart: !!(f & 32), everywhere: !!(f & 64), stepHeld: !!(f & 128),
-    device: p[3], devicePage: p[4], track: p[5], menuTab: p[6], held: p[7] | (p[8] << 8), conditions: p[9] | (p[10] << 8) | ((p[14] ?? 0) << 16),
+    device: p[3], devicePage: p[4], track: p[5], menuPage: p[15], held: p[7] | (p[8] << 8), conditions: p[9] | (p[10] << 8) | (p[14] << 16),
     sheetRow: p[11], octave: (p[12] << 24) >> 24, cursor: p[13], raw: p,
   };
 }
@@ -1193,7 +1211,7 @@ export function panelOffBy(copy: PanelState, fm1: PanelState): string[] {
   if (copy.page !== fm1.page) off.push('page');
   if (fm1.page === 0 && (copy.device !== fm1.device || copy.devicePage !== fm1.devicePage)) off.push('focus');
   if (fm1.page === 8 && copy.track !== fm1.track) off.push('track');
-  if (fm1.page === 5 && copy.menuTab !== fm1.menuTab) off.push('menu tab');
+  if (fm1.page === 5 && copy.menuPage !== fm1.menuPage) off.push('menu page');
   if (copy.stepRecord !== fm1.stepRecord || (fm1.stepRecord && copy.cursor !== fm1.cursor)) off.push('step record');
   // Conditions 12/13 report piano-roll note preview; older firmware sends neither.
   const preview = (1 << 12) | (1 << 13);

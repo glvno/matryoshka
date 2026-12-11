@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
+import { GUIDE_BYTES, panelOffBy, parseGuideNow, type PanelState } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
@@ -265,7 +266,7 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     const g = parseGuideNow(parse(frame(CMD.guideNow, raw))!.payload)!;
     expect(g).toMatchObject({ state: 8, page: 8, stepRecord: true, liveTake: false, sheet: true, stepHeld: true, device: 2, devicePage: 1, track: 1,
       held: 0x2008, conditions: 0x400, sheetRow: 3, octave: -1, cursor: 2 });
-    expect(g.raw).toEqual(raw);
+    expect(g.raw).toEqual([...raw, 0, 4]);          // (a 1.22 FM-1's 14 bytes, filled out: byte 15 its MIDI tab's page, NOTES)
     expect(parseGuideNow(raw.slice(0, 13))).toBeNull();
     expect(panelOffBy(g, g)).toEqual([]);
     const copy = parseGuideNow([8, 11, 0, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0xff, 0])!;
@@ -273,6 +274,25 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     // a device page: the focus counts; the track and the cursor do not
     const dev = parseGuideNow([0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])!;
     expect(panelOffBy(parseGuideNow([0, 0, 0, 2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5])!, dev)).toEqual(['focus']);
+  });
+  it('GUIDE_NOW and the menu\'s areas (#1861): an older FM-1\'s menu tab read as the page holding its first row; byte 15 when sent', () => {
+    // an FM-1 before the areas: 15 bytes, the menu (page 5) on a tab in byte 6
+    const old = (tab: number): number[] => [9, 5, 0, 0, 0, 0, tab, 0, 0, 0, 0, 0, 0, 0, 0];
+    const page = (raw: number[]): number => parseGuideNow(parse(frame(CMD.guideNow, raw))!.payload)!.menuPage;
+    expect([0x00, 0x80, 0xc0, 0xe0, 0x01, 0x81, 0x02, 0x82, 0xc2, 0xe2, 0x03, 0x04, 0x05].map((t) => page(old(t))))
+      .toEqual([4, 2, 5, 6, 0, 11, 12, 10, 10, 10, 8, 13, 14]);   // MIDI 1/4..4/4, PANEL 1/2, 2/2, SYSTEM 1/4..4/4, EQ, INFO, GUIDE
+    const learnOld = parseGuideNow(old(0xc0))!;
+    expect(learnOld.raw).toHaveLength(GUIDE_BYTES);
+    expect(learnOld.raw[15]).toBe(5);              // (what the copy's panel_align reads)
+    // a newer FM-1: byte 15 is the page; byte 6 the tab an older editor reads (help_ui.c MENU_TAB_OLD), not read here
+    const syncOut = parseGuideNow([...old(0x00), 3])!;
+    expect(syncOut.menuPage).toBe(3);
+    // the editor's copy (a newer one) against either FM-1: the page counts on the menu only
+    const copy = (pg: number): PanelState | null => parseGuideNow([...old(0xe0), pg]);
+    expect(panelOffBy(copy(5)!, learnOld)).toEqual([]);
+    expect(panelOffBy(copy(4)!, learnOld)).toEqual(['menu page']);
+    expect(panelOffBy(copy(3)!, syncOut)).toEqual([]);
+    expect(panelOffBy(parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7])!, parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3])!)).toEqual([]);
   });
   it('PATTERN, SONG and their unasked replies', async () => {
     const { patternFrame, songFrame, parsePatternNow, parseSongNow } = await import('./protocol');
