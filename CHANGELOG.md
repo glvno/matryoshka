@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Diagnostics for USB audio from a host** (issue #1702). The FM-1 now counts, from power-on, what a computer, phone or tablet sends it as USB audio: the packets by size, the ones it had to drop, the USB frames that brought none, and whether the host reads the FM-1's rate feedback. Reading the counts does not reset them, so after a session with one host you can read them from another: `tools/m1_link.py ureturn`. The sound is unchanged.
+
 ## 1.42.1 — 2026-12-11
 
 - **Editor 1.42.1: Escape takes you back to the patch canvas, the Install panel shows its progress first, and the changelog opens over the editor; an update installs the factory sounds' newer help text** ([D-1768](docs/ledger/releases.md#D-1768)). This is an editor update only: the FM-1 stays on firmware 1.42.0, and the firmware the editor offers is still 1.42.0's.

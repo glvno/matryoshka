@@ -145,6 +145,7 @@ static void bt_parts(uint32_t arg)         /* the awake items handed over, per l
 #include "device_identity.h"
 #include "audio.c"
 #define UR_MEM ENG_LOWRAM
+#define UR_DIAG_MEM ENG_NOINIT      /* usb_return.h: the counters of #1702 (main.c zeroes them at boot) */
 #define UR_DMA_MEM ENG_POOL
 #define USB_LOG_STATE_MEM ENG_POOL
 #define USB_LOG_MEM ENG_LOWRAM      /* usb.c: the USB setup log (#535), 1,092 B (#725) */

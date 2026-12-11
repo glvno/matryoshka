@@ -300,6 +300,7 @@ class DiagPages(unittest.TestCase):
         self.assertEqual(m1_link.BLE_PAGE, first)
         self.assertEqual({claims[first + k] for k in range(6)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
         self.assertEqual(claims.get(143), "page == 143u")   # (the rig's state check reads MASTER there, rig133.py, D-1390)
+        self.assertEqual({claims[102], claims[103]}, {"page == 102u || page == 103u"})   # (m1_link.py ureturn, #1702)
 
 
 if __name__ == "__main__":
