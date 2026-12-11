@@ -894,10 +894,12 @@ async function main() {
   async function rowValue(name) {
     let sc;
     try { sc = await emu.screen(); } catch { return undefined; }
-    const label = sc.texts.find((t) => t.s === name);
-    if (!label) return null;
-    const mid = label.y + label.h / 2;
-    return sc.texts.find((t) => t !== label && t.x > label.x + label.w && t.y <= mid && mid <= t.y + t.h)?.s ?? null;
+    for (const label of sc.texts.filter((t) => t.s === name)) {   // (a row, not the header's page name: TIME > TEMPO)
+      const mid = label.y + label.h / 2;
+      const v = sc.texts.find((t) => t !== label && t.x > label.x + label.w && t.y <= mid && mid <= t.y + t.h)?.s;
+      if (v) return v;
+    }
+    return null;
   }
   /** GLO > TIME > TEMPO > TEMPO on the FM-1's screen reads the tempo setting `s` (tempoSetting's: GLOBAL 120, PATCH 96), then
    *  back to the device page; and what the row read (the emulator's pixels: only whether `s` showed) */
