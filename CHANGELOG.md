@@ -2,14 +2,13 @@
 
 ## Unreleased
 
-- Updating the firmware from the Flash tab now also brings the factory sounds' help text and Bluetooth radio program up to date, so the FM-1 no longer asks for the factory sounds again after an update.
-
 ## 1.42.1 — 2026-12-11
 
-- **Editor 1.42.1: Escape takes you back to the patch canvas, the Install panel shows its progress first, and the changelog opens over the editor** ([D-1768](docs/ledger/releases.md#D-1768)). This is an editor update only: the FM-1 stays on firmware 1.42.0, and the firmware the editor offers is still 1.42.0's.
+- **Editor 1.42.1: Escape takes you back to the patch canvas, the Install panel shows its progress first, and the changelog opens over the editor; an update installs the factory sounds' newer help text** ([D-1768](docs/ledger/releases.md#D-1768)). This is an editor update only: the FM-1 stays on firmware 1.42.0, and the firmware the editor offers is still 1.42.0's.
 - **Escape takes the editor back to the patch canvas, one thing per press** (issue #1872, [D-1525](docs/ledger/editor.md#D-1525)). It closes what was opened last over the canvas: a dialog or menu, a card such as What's new, the tutorial, the changes panel, the Install panel, then Emu or Library, back to Patch. On the canvas it still cancels a cable being connected, a MIDI learn or pick mode first, and a text field keeps its own Escape. While an install runs, Escape leaves the Install panel open and says why; Close still hides it.
 - **The Install panel shows the progress bar and the log above its buttons** ([D-598](docs/ledger/editor.md#D-598)), so an install's progress is in view as soon as you press Install Matryoshka or Return to official V15.
 - **The Changelog opens over the editor** ([D-632](docs/ledger/editor.md#D-632)), not in a new tab: Escape or × closes it, and Full page ↗ opens the changelog page.
+- **Fixed: after a firmware update, the FM-1 no longer asks for the factory sounds again** (pull request #1881). The Install panel skipped the factory sounds when the FM-1 already had their set but older help text or an older Bluetooth radio program, so the FM-1 kept offering them after every update since 1.41.2. It now installs them in that case too.
 
 ## 1.42.0 — 2026-12-11
 
