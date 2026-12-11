@@ -292,6 +292,12 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     expect(panelOffBy(copy(5)!, learnOld)).toEqual([]);
     expect(panelOffBy(copy(4)!, learnOld)).toEqual(['menu page']);
     expect(panelOffBy(copy(3)!, syncOut)).toEqual([]);
+    // the pages' numbers are append-only (D-481): a 1.43 editor's copy on SYSTEM › PANEL (11) and a 1.42 FM-1 there (11)
+    // agree, and LINK › BT SYNC, which 1.42 lacks, is 15, never a number a 1.42 page has
+    const g42 = (pg: number): PanelState => parseGuideNow([9, 5, 0, 0, 0, 0, 0x81, 0, 0, 0, 0, 0, 0, 0, 0, pg])!;
+    expect(panelOffBy(g42(11), g42(11))).toEqual([]);
+    expect(g42(15).menuPage).toBe(15);
+    expect(panelOffBy(g42(15), g42(11))).toEqual(['menu page']);
     expect(panelOffBy(parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7])!, parseGuideNow([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3])!)).toEqual([]);
   });
   it('PATTERN, SONG and their unasked replies', async () => {

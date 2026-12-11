@@ -3,7 +3,7 @@
 /* Needs slotstore.c (sl_ext, SL_EXT_MAX), m1_crc16 (proto.c), the master EQ's meq_pack, meq_unpack, meq_defaults and
  * MEQ_BYTES (master_eq.h), the pad map's pad_pack, pad_unpack, pad_defaults and PAD_BYTES (pad_map.h), cfg.clock_delay
  * with CIN_DELAY_MAX, cfg.mpe, cfg.vel_level with VEL_LEVEL_STEP, cfg.quantize, cfg.limiter, cfg.bluetooth,
- * cfg.row_quiet, link_on and link_peer with LINK_PEER_ON and LINK_PEER_RANDOM (ui.c), tun_pack, tun_unpack and TUN_BYTES
+ * cfg.row_quiet, link_on, link_peer with LINK_PEER_ON and LINK_PEER_RANDOM, and link_sync with LSYNC_* (ui.c), tun_pack, tun_unpack and TUN_BYTES
  * (tuning.h). Included by main.c;
  * firmware/test/device_identity_test.c checks it on the flash, and firmware/test/settings_versions_test.c checks it
  * against every older release's reader and writer (#1765). */
@@ -15,17 +15,20 @@
  * (D-1460), then QUANTIZE (D-843: 0 100 %, 1 50 %, 2 OFF), then LIMITER (D-1128: 0 OFF, k = 1..4 -3k dB), then BLUETOOTH
  * (D-1389: 0 OFF, 1 ON), then ROW PREVIEW (#1636: 0 ON, 1 OFF), then TUNING's 19 bytes (#1795, tuning.h tun_pack: TUNING
  * and TUNING OUT, then the table a received tuning plays), then FM-1 LINK's 4 bytes (#595, LINK_BYTES: bit 0 FM-1 LINK
- * ON, bit 1 an FM-1 remembered, bit 2 its address random; then the remembered FM-1's three lowest address octets, least
- * significant first, ble_link.h), then the CRC-16 of everything before it. A settings
+ * ON, bit 1 an FM-1 remembered, bit 2 its address random, bits 3..4 SYNC and bits 5..7 GROUP (#1836, D-1476: ui.c
+ * link_sync; a release before it ignores those bits and writes them 0, so going back to it leaves SYNC OFF); then the
+ * remembered FM-1's three lowest address octets, least significant first, ble_link.h), then the CRC-16 of everything
+ * before it. A settings
  * record without one (an older firmware's: the erased flash reads 0xFF) or with a bad CRC leaves the master EQ flat, the
  * pad map empty, CLOCK IN DELAY at 0, MPE at AUTO, VEL TO LEVEL off, QUANTIZE at 100 %, LIMITER at -6 dB, BLUETOOTH OFF,
- * ROW PREVIEW ON, TUNING EQUAL, TUNING OUT OFF, FM-1 LINK OFF and no FM-1 remembered; one from before the pad map (4 bytes) keeps its EQ and leaves the rest
+ * ROW PREVIEW ON, TUNING EQUAL, TUNING OUT OFF, FM-1 LINK OFF, no FM-1 remembered, SYNC OFF and GROUP A; one from before the pad map (4 bytes) keeps its EQ and leaves the rest
  * as made, one from before
  * CLOCK IN DELAY (29 bytes) leaves it at 0, one from before MPE (30 bytes) leaves MPE at AUTO, one from before VEL TO
  * LEVEL (31 bytes) leaves it off, one from before QUANTIZE (32 bytes) leaves it at 100 %, one from before LIMITER (33
  * bytes) leaves it at -6 dB, one from before BLUETOOTH (34 bytes) leaves it OFF, one from before ROW PREVIEW (35 bytes)
  * leaves it ON, one from before TUNING (36 bytes) leaves it EQUAL with TUNING OUT OFF, one from before FM-1 LINK (55
- * bytes) leaves it OFF with no FM-1 remembered. An MPE byte written before AUTO
+ * bytes) leaves it OFF with no FM-1 remembered, and SYNC OFF in GROUP A. A record with SYNC on leaves FM-1 LINK OFF
+ * (they exclude each other). An MPE byte written before AUTO
  * existed keeps its choice: 0 stays OFF, 1 stays ON. A firmware before
  * AUTO reads 2 as off. A firmware before the extension never reads there, and a settings record it writes has none. (The
  * caller hands VEL TO LEVEL, QUANTIZE and LIMITER to the engine: main.c vel_level_apply, quantize_apply, limiter_apply;
@@ -56,7 +59,7 @@ static void settings_ext_pack(uint8_t *d)
     d[7u + MEQ_BYTES + PAD_BYTES] = cfg.bluetooth;
     d[8u + MEQ_BYTES + PAD_BYTES] = cfg.row_quiet;
     tun_pack(d + 9u + MEQ_BYTES + PAD_BYTES);
-    d[LINK_AT] = (uint8_t)((link_on ? 1u : 0u) | (link_peer[0] & (LINK_PEER_ON | LINK_PEER_RANDOM)) << 1);
+    d[LINK_AT] = (uint8_t)((link_on ? 1u : 0u) | (link_peer[0] & (LINK_PEER_ON | LINK_PEER_RANDOM)) << 1 | (uint32_t)link_sync << 3);
     memcpy(d + LINK_AT + 1u, link_peer + 1, LINK_BYTES - 1u);
     crc = m1_crc16(d, 2u + SET_EXT_N);
     d[2u + SET_EXT_N] = (uint8_t)crc;
@@ -79,6 +82,7 @@ static void settings_ext_load(void)
     tun_unpack(d, 0);                           /* (TUNING EQUAL, TUNING OUT OFF) */
     link_on = 0;
     memset(link_peer, 0, sizeof link_peer);
+    link_sync = 0;
     if (sl_ext(SL_SETTINGS, d, SL_EXT_MAX) || d[0] != SET_EXT_VERSION || d[1] < MEQ_BYTES || (n = 2u + d[1]) + 2u > SL_EXT_MAX
         || m1_crc16(d, n) != (uint32_t)(d[n] | d[n + 1u] << 8))
         return;
@@ -105,6 +109,9 @@ static void settings_ext_load(void)
         tun_unpack(d + 9u + MEQ_BYTES + PAD_BYTES, d[1] - (MEQ_BYTES + PAD_BYTES + 7u) < TUN_BYTES ? d[1] - (MEQ_BYTES + PAD_BYTES + 7u) : TUN_BYTES);
     if (d[1] >= MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES) {   /* (the bits it does not know: ignored) */
         link_on = d[LINK_AT] & 1u;
+        link_sync = (uint8_t)(d[LINK_AT] >> 3);
+        if (link_sync & 3u)
+            link_on = 0;
         if (d[LINK_AT] >> 1 & LINK_PEER_ON) {
             link_peer[0] = (uint8_t)(d[LINK_AT] >> 1 & (LINK_PEER_ON | LINK_PEER_RANDOM));
             memcpy(link_peer + 1, d + LINK_AT + 1u, LINK_BYTES - 1u);

@@ -31,6 +31,18 @@
 #ifndef BLE_APPEARANCE
 #define BLE_APPEARANCE 0x0000u           /* GAP Appearance: 0 = unknown (no category is claimed) */
 #endif
+/* Bluetooth broadcast sync (Matryoshka #1836, ble_sync_fw.h): the event interrupt after each advertising event (t: its
+ * entry, TIMER4), the RX interrupt's ADV_IND reports while scanning, and a SCAN_REQ answered while advertising call
+ * these; none by default */
+#ifndef BLE_ADV_EVENT_HOOK
+#define BLE_ADV_EVENT_HOOK(t) ((void)0)
+#endif
+#ifndef BLE_SCAN_REPORT_HOOK
+#define BLE_SCAN_REPORT_HOOK(pdu, len, ch) ((void)0)
+#endif
+#ifndef BLE_ADV_REQ_HOOK
+#define BLE_ADV_REQ_HOOK() ((void)0)
+#endif
 #ifndef BLE_ADV_INTERVAL
 #define BLE_ADV_INTERVAL 160u            /* x 0.625 ms = 100 ms (stock: 0xA0) */
 #endif

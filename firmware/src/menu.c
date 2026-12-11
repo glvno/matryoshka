@@ -32,7 +32,8 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "QUICK START", "TEMPO", "CLOCK OUT", "OUTPUT", "PROCESSOR", "EDITOR", "3.5MM OUT", "USB RETURN", "NAME",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
                                               "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
-                                              "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET"};
+                                              "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET",
+                                              "SYNC", "GROUP", "START"};
 #define INFO_N 7u
 static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};   /* SYSTEM > INFO's list, top down */
 #define MENU_ARM_MS 5000u                               /* an armed row waits this long for GLO's hold */
@@ -163,6 +164,9 @@ static void menu_value(uint32_t row, char *out)
         } else
             p = put(p, "NONE");
         break;
+    case MR_SYNC: p = put(p, bsync_row_text()); break;   /* (#1836: OFF, or LEAD's or FOLLOW's state: LEADING, WITH A1B2 ...) */
+    case MR_SYNC_GROUP: *p++ = (char)('A' + (link_sync >> 2 & 7u)); break;   /* (A .. H) */
+    case MR_SYNC_START: p = put(p, !(link_sync & 1u) ? "LEAD ONLY" : (link_sync & 3u) == LSYNC_LEAD_TOGETHER ? "TOGETHER" : "AT ONCE"); break;
     case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
     case MR_TUNING: {                            /* (#1795, #1834) EQUAL, JI C .. JI B, ADAPT, ADAPT C .. ADAPT B, MTS */
         uint32_t k = cfg.tun_key, key = k < TUN_MTS ? k : k - TUN_ADAPT;   /* (the key + 1; 0 none) */
@@ -463,6 +467,37 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
                                                          * it reconnects after the next boot's radio start */
         if ((uint32_t)up != link_on) {
             link_on = (uint8_t)up;
+            if (up)
+                link_sync &= (uint8_t)~3u;              /* (SYNC OFF: one radio, their state shared, #1836) */
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_SYNC: {                                     /* SYNC (#1836, D-1476): OFF, LEAD, FOLLOW, kept 5 s later without SAVE
+                                                         * as FM-1 LINK; LEAD or FOLLOW turns FM-1 LINK OFF (midi_ble.c
+                                                         * bsync_poll takes the radio at its next pass) */
+        uint32_t m = link_sync & 3u, k = m == LSYNC_FOLLOW ? 2u : m ? 1u : 0u, n = (uint32_t)clampi((int32_t)k + d, 0, 2);
+        if (n != k) {
+            m = n == 2u ? LSYNC_FOLLOW : n ? LSYNC_LEAD : LSYNC_OFF;
+            link_sync = (uint8_t)((link_sync & ~3u) | m);
+            if (m)
+                link_on = 0;
+            gt_changed(fm1_ms);
+        }
+        break;
+    }
+    case MR_SYNC_GROUP: {                               /* GROUP (#1836): A .. H, the leader's and its followers' */
+        int32_t g = (int32_t)(link_sync >> 2 & 7u) + d;
+        g = g < 0 ? 0 : g > 7 ? 7 : g;
+        if ((uint32_t)g != (link_sync >> 2 & 7u)) {
+            link_sync = (uint8_t)((link_sync & ~0x1Cu) | (uint32_t)g << 2);
+            gt_changed(fm1_ms);
+        }
+        break;
+    }
+    case MR_SYNC_START:                                 /* START (D-1477): while LEAD, TOGETHER makes PLAY wait 250 ms so every
+                                                         * follower starts on its tick; AT ONCE as made */
+        if ((link_sync & 1u) && (uint32_t)up != ((link_sync & 3u) == LSYNC_LEAD_TOGETHER)) {
+            link_sync = (uint8_t)((link_sync & ~3u) | (up ? LSYNC_LEAD_TOGETHER : LSYNC_LEAD));
             gt_changed(fm1_ms);
         }
         break;

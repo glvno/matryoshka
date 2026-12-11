@@ -2058,10 +2058,13 @@ int main(void)
         check("SELECT from a later page: the next area's first page, SOUND > OUTPUT", menu_pg == MP_OUTPUT);
         snap_menu("sound-output");
         enc(0, 1);
-        check("SELECT: LINK > CONNECTIONS, its only page", menu_pg == MP_CONNECTIONS);
+        check("SELECT: LINK > CONNECTIONS", menu_pg == MP_CONNECTIONS);
         snap_menu("link-connections");
         enc(1, 1);
-        check("  ALGO there: stays", menu_pg == MP_CONNECTIONS);
+        check("  ALGO there: LINK > BT SYNC (#1836)", menu_pg == MP_BSYNC && on_screen_whole("BT SYNC"));
+        snap_menu("link-bt-sync");
+        enc(1, 1);
+        check("  ALGO again: wraps to CONNECTIONS", menu_pg == MP_CONNECTIONS);
         enc(0, 1);
         check("SELECT: SYSTEM > PANEL", menu_pg == MP_PANEL);
         snap_menu("system-panel");
@@ -2421,6 +2424,55 @@ int main(void)
         enc(3, -1);
         eng_tuning_get(q);
         check("  back to EQUAL, TUNING OUT OFF", !cfg.tun_key && !cfg.tun_out && !q[6] && on_screen("EQUAL"));
+    }
+    glo_to(MP_BSYNC);
+    check("LINK > BT SYNC (#1836, D-1476): SYNC OFF, GROUP A, START LEAD ONLY as made",
+          menu_pg == MP_BSYNC && pages_now()->nrows == 3u && pages_now()->par[0] == MR_SYNC && pages_now()->par[1] == MR_SYNC_GROUP
+          && pages_now()->par[2] == MR_SYNC_START && !link_sync && on_screen_whole("LINK") && on_screen_whole("BT SYNC")
+          && on_screen("SYNC") && on_screen("GROUP") && on_screen("START") && on_screen("OFF") && on_screen("LEAD ONLY"));
+    {
+        gt_due = 0;
+        enc(2, 1);
+        loop();
+        check("  K1 right: SYNC LEAD, NEEDS BT while BLUETOOTH is OFF; kept 5 s later without SAVE",
+              (link_sync & 3u) == LSYNC_LEAD && on_screen("NEEDS BT") && setting_bar(MR_SYNC, 70u) == 35u && gt_due != 0u
+              && on_screen("AT ONCE"));
+        enc(4, 1);
+        loop();
+        check("  K3 right: START TOGETHER (D-1477)", (link_sync & 3u) == LSYNC_LEAD_TOGETHER && on_screen("TOGETHER")
+              && setting_bar(MR_SYNC_START, 70u) == 70u && setting_bar(MR_SYNC, 70u) == 35u);
+        enc(3, 1);
+        enc(3, 1);
+        loop();
+        check("  K2 right twice: GROUP C", (link_sync >> 2 & 7u) == 2u && on_screen_whole("C") && (link_sync & 3u) == LSYNC_LEAD_TOGETHER);
+        setting_step(MR_LINK, 1);
+        loop();
+        check("  FM-1 LINK ON turns SYNC OFF, GROUP kept (one radio, their state shared)", link_on == 1u && !(link_sync & 3u)
+              && (link_sync >> 2 & 7u) == 2u && on_screen("LEAD ONLY"));
+        enc(2, 1);
+        loop();
+        check("  K1 right: SYNC LEAD turns FM-1 LINK OFF; START back AT ONCE", !link_on && (link_sync & 3u) == LSYNC_LEAD
+              && on_screen("AT ONCE"));
+        enc(2, 1);
+        enc(4, 1);
+        loop();
+        check("  K1 right: FOLLOW; START is LEAD's only (K3 does nothing)", (link_sync & 3u) == LSYNC_FOLLOW && on_screen("LEAD ONLY")
+              && setting_bar(MR_SYNC, 70u) == 70u);
+        enc(2, 1);
+        check("  K1 right at FOLLOW: stays", (link_sync & 3u) == LSYNC_FOLLOW);
+        cfg.bluetooth = 1;
+        ui_full = 1;
+        loop();
+        check("  BLUETOOTH ON: SYNC waits for the radio", on_screen("WAITING"));
+        cfg.bluetooth = 0;
+        enc(2, -1);
+        enc(2, -1);
+        enc(2, -1);
+        enc(3, -1);
+        enc(3, -1);
+        enc(3, -1);
+        loop();
+        check("  K1 left, K2 left: SYNC OFF, GROUP A again", !link_sync && on_screen("OFF") && on_screen_whole("A"));
     }
     glo_to(MP_CONNECTIONS);
     check("LINK > CONNECTIONS: BLUETOOTH OFF as made (D-1389), FM-1 LINK and FORGET OFF and NONE as made (#595), EDITOR ALLOW (#702)",

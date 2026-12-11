@@ -272,7 +272,7 @@ describe('the FM-1 UI as WebAssembly', () => {
     // the tab holding the page's first row as an editor before the areas reads it (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
     // INFO 4, GUIDE 5; bit 7 the second page, bit 6 the third, bit 5 the fourth), so its copy shows the older menu there
     const seen: number[][] = [];
-    for (const n of [4, 3, 3, 1, 4]) {
+    for (const n of [4, 3, 3, 2, 4]) {
       for (let i = 0; i < n; i++) {
         const g = fm1.guide()!;
         seen.push([g.raw[15], g.raw[6]]);
@@ -280,7 +280,9 @@ describe('the FM-1 UI as WebAssembly', () => {
       }
       turn(ENCODERS.select);
     }
-    expect(seen).toEqual([0x01, 0x81, 0x00, 0x00, 0x00, 0xc0, 0xe0, 0x02, 0x03, 0xc2, 0xc2, 0x81, 0x02, 0x04, 0x05].map((tab, pg) => [pg, tab]));
+    // (byte 15 append-only, D-481: 0..10 as 1.42 numbered them, LINK › BT SYNC 15, then SYSTEM's pages 11..14 as before)
+    const wire = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14];
+    expect(seen).toEqual([0x01, 0x81, 0x00, 0x00, 0x00, 0xc0, 0xe0, 0x02, 0x03, 0xc2, 0xc2, 0x81, 0x81, 0x02, 0x04, 0x05].map((tab, k) => [wire[k], tab]));
     // a newer copy following an older FM-1 on MIDI 3/4 (its 15 bytes, the tab in byte 6): the copy goes to MIDI > LEARN
     const old = copy.guide()!.raw.slice(0, 15);
     old[1] = 5;

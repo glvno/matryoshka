@@ -520,15 +520,19 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
  *   9..10 the rows' conditions that hold (LE; bit c: controls.h HC_FN[c], c = 1.. as controls.ts CONDITIONS from 1)
  *   11 the sheet's first row shown 12 the keys' octave (i8)       13 step record's cursor (a step of the pattern)
  *   14 the conditions' bits 16..23 (#1067: CONDITIONS from 16, `learning`; an editor before it reads the first 14 bytes)
- *   15 the menu's page (ui.c MP_*, #1861; an editor before it reads the first 15 bytes, and takes an older FM-1's byte 6
+ *   15 the menu's page (MENU_PG_WIRE, #1861; an editor before it reads the first 15 bytes, and takes an older FM-1's byte 6
  *   from a GUIDE_NOW without it: protocol.ts parseGuideNow)
  * The conditions are asked only with `conds` (they read the preset store): GUIDE_NOW asks them when anything else changed */
 #define GUIDE_BYTES 16u
 /* byte 6 for an editor before the areas (#1861): the old tab holding the page's first row (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
  * INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth), so its copy of the panel
  * logic shows the older menu's nearest page */
-static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x02,
-                                               0x04, 0x05};
+static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x81,
+                                               0x02, 0x04, 0x05};
+/* byte 15: the menu's page as the wire numbers it (D-481): append-only, as module type indices, so an editor and an FM-1
+ * of different releases agree on every page both know. 0 TIME › TEMPO .. 14 SYSTEM › GUIDE as 1.42 numbered them, then
+ * 15 LINK › BT SYNC (1.43, #1836), whatever ui.c's MP_* order (the menu's own, by area) */
+static const uint8_t MENU_PG_WIRE[MP_COUNT] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14};
 static void guide_state(uint8_t *p, int conds)
 {
     uint32_t c, hc = 0;
@@ -551,7 +555,7 @@ static void guide_state(uint8_t *p, int conds)
     p[12] = (uint8_t)(int8_t)octave;
     p[13] = sr_k;
     p[14] = (uint8_t)(hc >> 16);
-    p[15] = menu_pg;
+    p[15] = MENU_PG_WIRE[menu_pg];
 }
 
 /* does state g, read without its conditions (guide_state's conds 0), differ from `last`, a whole GUIDE_NOW, in anything

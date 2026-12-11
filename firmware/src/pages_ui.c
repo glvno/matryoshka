@@ -891,14 +891,14 @@ static uint32_t map_bar(uint32_t row, uint32_t width);
 static const char *pad_label(void);                     /* midi_learn.c: MIDI > PADS's row label (1 BASS DRUM) */
 static const char *const MENU_AREA_NAME[MA_COUNT] = {"TIME", "MIDI", "SOUND", "LINK", "SYSTEM"};
 static const char *const MENU_PAGE_NAME[MP_COUNT] = {"TEMPO", "RECORD", "SYNC IN", "SYNC OUT", "NOTES", "LEARN", "PADS", "OUTPUT", "EQ",
-                                                     "TUNING", "CONNECTIONS", "PANEL", "UPDATE", "INFO", "GUIDE"};
+                                                     "TUNING", "CONNECTIONS", "BT SYNC", "PANEL", "UPDATE", "INFO", "GUIDE"};
 /* each page's rows, K1 first (MR_COUNT: none) */
 static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_TEMPO, MR_METER, MR_CIN, MR_CLICK}, {MR_QUANT, MR_ROW_PREVIEW, MR_COUNT, MR_COUNT},
     {MR_CLOCK, MR_TIN, MR_CLK_DELAY, MR_COUNT}, {MR_CLKOUT, MR_TOUT, MR_COUNT, MR_COUNT},
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
-    {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR},
+    {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
     {MR_LEDS, MR_ACCEL, MR_QUICK, MR_COUNT}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
 static ppage_t pg_menu;
 static const ppage_t *menu_rows_page(void)
@@ -941,6 +941,9 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_MPE ? cfg.mpe * width / 2u        /* (OFF, AUTO, ON) */
          : row == MR_TUNING ? TUN_PLACE((uint32_t)cfg.tun_key) * width / TUN_LAST   /* (EQUAL, JI C .. B, ADAPT, ADAPT C .. B, MTS) */
          : row == MR_CLICK ? eng_click_get() * width / 2u     /* (OFF, COUNT-IN, ALWAYS) */
+         : row == MR_SYNC ? ((link_sync & 3u) == LSYNC_FOLLOW ? width : (link_sync & 3u) ? width / 2u : 0u)   /* (OFF, LEAD, FOLLOW) */
+         : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
+         : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }

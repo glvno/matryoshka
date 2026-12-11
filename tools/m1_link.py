@@ -59,6 +59,16 @@
                                            (#1776, D-1397); `on` /
                                            `off` start or stop the radio as the menu row does (page 211 / 212, not saved)
                                            and print the start's time and the calibration)
+  tools/m1_link.py bsync [off|lead|follow|group|interval|start] [--json FILE]
+                                          (#1836, DIAG pages 223..230: Bluetooth broadcast sync's state (SYNC, GROUP, START,
+                                           the 50 ms interval, a Mac connected), a leader's counters (adverts stamped, held,
+                                           with a SCAN_REQ, without the engine, the bpm, start announcements) or a
+                                           follower's (adverts heard, points used and weak, unpaired, outliers, restarts,
+                                           tempo changes, another leader's adverts, the period, the line's spread, its
+                                           transport: starts, stops, jumps, the leader, ms since its last advert); off /
+                                           lead / follow / group (the next) / interval (30 <-> 50 ms) / start (AT ONCE <->
+                                           TOGETHER) set it first, not saved (SAVE or a menu change keeps it); --json: the
+                                           words too)
   tools/m1_link.py blocktime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
                                           (#802, #803, DIAG pages 132..139: what an audio block's time is made of, over
                                            SECONDS (default 3): each part of the audio interrupt, the voices, TIMER5's
@@ -709,6 +719,7 @@ def main():
         p = link.ask(frame(0x01), (0x41,))
         print(f"protocol {p[0]}, max modules {p[1]}, max cables {p[2]}, flash {'ok' if p[3] & 1 else 'no'}, "
               f"patch {'loaded' if p[3] & 2 else 'none'}, delays {p[4]}"
+              + (", editor IGNORE" if p[3] & 8 else "")     # (INFO flags bit 3, #702, D-484: GLO > LINK > CONNECTIONS > EDITOR)
               + (f", firmware {p[9]}.{p[10]}.{p[11]}{' (a dev or CI build)' if not any(p[9:12]) else ''}" if len(p) >= 12 else ""))
     elif a[0] == "upload":
         data = open(a[1], "rb").read()
@@ -822,6 +833,48 @@ def main():
                 kind = "the self-test" if x[3] >> 8 & 1 else "a render lane job"
                 print(f"barred until power-off since {reason}: {kind} (function {x[4]:#010x}, argument {x[5]}), "
                       f"{x[6] / 1000:.1f} s after that boot, at audio half {x[7]}")
+    elif a[0] == "bsync":
+        def words(pg):
+            p = link.ask(frame(0x2B, [pg]), (0x4B, pg))
+            if len(p) < 33:
+                sys.exit("no broadcast sync pages: firmware before 1.43")
+            return [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
+        act = {"off": 2, "lead": 3, "follow": 4, "group": 5, "interval": 6, "start": 7}
+        rest = [x for i, x in enumerate(a[1:], 1) if not x.startswith("--") and a[i - 1] != "--json"]
+        if rest:
+            if rest[0] not in act:
+                sys.exit(f"bsync: {rest[0]}? (off, lead, follow, group, interval, start)")
+            words(BSYNC_PAGE + act[rest[0]])
+        s = words(BSYNC_PAGE)
+        f = s[0]
+        mode = ["off", "lead", "follow"]
+        print(f"SYNC set {mode[f >> 4 & 3] if (f >> 4 & 3) < 3 else '?'}, holding the radio: {mode[f & 3] if (f & 3) < 3 else '?'}; "
+              f"GROUP {'ABCDEFGH'[f >> 8 & 7]}; START {'TOGETHER' if f >> 11 & 1 else 'AT ONCE'}")
+        out = {"state": s}
+        if f & 3 == 1:
+            print(f"leader: {'50' if f >> 12 & 1 else '30'} ms{', PAUSED (a Mac is connected)' if f >> 13 & 1 else ''}; "
+                  f"generation {f >> 24 & 15}; adverts stamped {s[1]} (held {s[2]}, with a SCAN_REQ {s[3]}), without the "
+                  f"engine {s[4]}; bpm {s[5]}; start announcements {s[6]}; sequence {s[7]}")
+        elif f & 3 == 2:
+            t = words(BSYNC_PAGE + 1)
+            out["transport"] = t
+            flags = [n for b, n in ((13, "BUSY (a Mac is connected)"), (16, "locked"), (17, "a leader heard"), (18, "LOST"),
+                                    (19, "2 LEADERS"), (20, "the leader runs"), (21, "a start announced"),
+                                    (22, "this FM-1 runs")) if f >> b & 1]
+            per = s[6] / 24.0
+            print(f"follower: {', '.join(flags) or 'listening'}; the leader's generation {f >> 24 & 15}; ring full {f >> 28}")
+            print(f"adverts heard {s[1]}, points used {s[2]} (weak {s[3] & 0xFFFF}), unpaired {s[3] >> 16}, outliers "
+                  f"{s[4] & 0xFFFF}, restarts {s[4] >> 16}, tempo changes {s[5] & 0xFFFF}, another leader's adverts {s[5] >> 16}")
+            if per:
+                print(f"period {per:.1f} us a tick ({60e6 / (per * 24):.2f} bpm); the line's spread {s[7] ** 0.5:.0f} us")
+            ms = "never" if t[6] == 0xFFFFFFFF else f"{t[6]} ms ago"
+            print(f"transport: starts {t[0] & 0xFFFF}, stops {t[0] >> 16}, jumps {t[1] & 0xFFFF}, locks {t[1] >> 16}; "
+                  f"next tick {t[2]}, a start's tick {t[3]} from {t[4]} (shift {t[5]}); the leader "
+                  f"..:{t[7] >> 24 & 0xFF:02X}:{t[7] >> 16 & 0xFF:02X}:{t[7] >> 8 & 0xFF:02X}:{t[7] & 0xFF:02X}, last heard {ms}")
+        if "--json" in a:
+            import json
+            with open(a[a.index("--json") + 1], "w") as fh:
+                json.dump(out, fh)
     elif a[0] == "ble":
         def words(pg):
             p = link.ask(frame(0x2B, [pg]), (0x4B, pg))
@@ -1262,6 +1315,7 @@ def blocktime(link, a):
 
 CIN_PAGE = 140        # firmware/src/clock_in.h CIN_LOG_PAGE (#1722: off 145..147, the module times' pages)
 BLE_PAGE = 210       # firmware/src/midi_ble.c BLE_PAGE_FIRST (#594: 210..216, m1_link.py ble)
+BSYNC_PAGE = 223     # firmware/src/ble_sync_fw.h BSY_PAGE (#1836: 223..230, m1_link.py bsync)
 
 
 FPU_PAGE = 178        # firmware/src/bench.c BENCH_PAGE

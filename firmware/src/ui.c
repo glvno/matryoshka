@@ -37,14 +37,16 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT };
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
- * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595); SYSTEM: PANEL, UPDATE, INFO (a list of
+ * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
+ * PANEL, UPDATE, INFO (a list of
  * readings), GUIDE (a text, D-248). Every page but INFO and GUIDE is a page of settings on K1..K4 */
 enum { MA_TIME, MA_MIDI, MA_SOUND, MA_LINK, MA_SYSTEM, MA_COUNT };
 enum { MP_TEMPO, MP_RECORD, MP_SYNC_IN, MP_SYNC_OUT, MP_NOTES, MP_LEARN, MP_PADS, MP_OUTPUT, MP_EQ, MP_TUNING, MP_CONNECTIONS,
-       MP_PANEL, MP_UPDATE, MP_INFO, MP_GUIDE, MP_COUNT };
+       MP_BSYNC, MP_PANEL, MP_UPDATE, MP_INFO, MP_GUIDE, MP_COUNT };
 static const uint8_t MA_P0[MA_COUNT + 1u] = {MP_TEMPO, MP_NOTES, MP_OUTPUT, MP_CONNECTIONS, MP_PANEL, MP_COUNT};   /* each area's first page */
 static uint8_t menu_pg;                         /* the menu's page on show (MP_*) */
 static uint32_t menu_area(void)                 /* its area */
@@ -99,6 +101,11 @@ static struct {
  * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
  * spare, and an array in cfg, its address taken, would keep cfg from being split into bytes (64 B more) */
 static uint8_t link_on ENG_POOL, link_peer[4] ENG_POOL;
+/* Bluetooth broadcast sync (#1836, D-1476; ble_sync_fw.h): link_sync bits 0..1 SYNC (LSYNC_*: LEAD_TOGETHER is LEAD
+ * with START TOGETHER, D-1477), bits 2..4 GROUP (A..H); OFF and A as made. Kept in FM-1 LINK's settings byte, bits 3..7
+ * (settings_ext.h). SYNC and FM-1 LINK exclude each other: they share the radio and their state (midi_ble.c blk) */
+enum { LSYNC_OFF, LSYNC_LEAD, LSYNC_FOLLOW, LSYNC_LEAD_TOGETHER };
+static uint8_t link_sync ENG_POOL;
 #define TUN_MTS 13u                     /* cfg.tun_key: a tuning received (MTS, tuning.h) */
 #define TUN_ADAPT 14u                   /* cfg.tun_key: ADAPT (#1834, zero-sum), then 15 .. 26 ADAPT C .. B (anchored) */
 #define TUN_LAST 26u
@@ -142,6 +149,7 @@ static void cfg_defaults(void)
     tun_key(0);
     link_on = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */
     memset(link_peer, 0, sizeof link_peer);
+    link_sync = 0;                     /* (and SYNC OFF, GROUP A, #1836) */
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

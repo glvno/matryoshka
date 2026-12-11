@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fixed: at the end of play once, a second FM-1 following the FM-1's clock no longer plays one more step** ([D-1864](docs/ledger/link-and-midi.md#D-1864)). An FM-1 that follows a clock plays each clock a little before it arrives, so the Stop at the end of the pass came after it had already played the next pass's first step. The FM-1 now sends its Stop right after the pass's last clock, and over FM-1 LINK it tells the other FM-1 in advance where play once ends. Install the update on both FM-1s.
+- **Bluetooth broadcast sync: one FM-1 leads, any number follow its beat, with nothing to connect** (issue #1836, [D-1398](docs/ledger/link-and-midi.md#D-1398), [D-1399](docs/ledger/link-and-midi.md#D-1399), [D-1476](docs/ledger/device-ui.md#D-1476), [D-1477](docs/ledger/device-ui.md#D-1477)). With BLUETOOTH ON, set GLO › LINK › BT SYNC › SYNC to LEAD on one FM-1 and FOLLOW on the others: the followers play to the leader's tempo and beat, and start and stop with it. GROUP (A to H) keeps two sets of FM-1s apart. START TOGETHER on the leader makes PLAY wait a quarter second so every FM-1 starts on the same tick. A follower ignores MIDI clock in meanwhile, and with CLOCK OUT on it passes the leader's clock on over USB. A Mac connecting to the leader pauses the sync until it leaves. Broadcast sync and FM-1 LINK take turns: turning one on turns the other off.
 
 ## 1.42.1 — 2026-12-11
 

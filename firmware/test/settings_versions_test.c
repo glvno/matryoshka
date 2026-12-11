@@ -44,7 +44,8 @@ static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
 static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg;   /* (ui.c's) */
-static uint8_t link_on, link_peer[4];   /* (ui.c's) */
+static uint8_t link_on, link_peer[4], link_sync;   /* (ui.c's) */
+enum { LSYNC_OFF, LSYNC_LEAD, LSYNC_FOLLOW, LSYNC_LEAD_TOGETHER };   /* (ui.c's) */
 #define LINK_PEER_ON 1u                                       /* (ui.c's) */
 #define LINK_PEER_RANDOM 2u
 enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
@@ -54,8 +55,9 @@ enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #include "../src/settings_ext.h"
 
 /* an older release's settings: the record's length, the extension bytes it writes and reads (0: none), whether the
- * header holds the device name, and the bank's sectors it writes in (its claim moves a record past them, from 1.16) */
-typedef struct { const char *rel; uint32_t len, ext, ident, nsec, claim; } older_t;
+ * header holds the device name, the bank's sectors it writes in (its claim moves a record past them, from 1.16), and
+ * the bits of FM-1 LINK's byte it knows (0: all it has; 1.41 and 1.42 know bits 0..2, not SYNC and GROUP, #1836) */
+typedef struct { const char *rel; uint32_t len, ext, ident, nsec, claim, lbits; } older_t;
 #define X(k) (MEQ_BYTES + PAD_BYTES + (k))
 static const older_t OLDER[] = {
     {"1.0.0 .. 1.6.0", 12u, 0u, 0, SL_NSEC, 0},
@@ -72,9 +74,19 @@ static const older_t OLDER[] = {
     {"1.38.0", 16u, X(6), 1, 50u, 1},
     {"1.39.0, 1.39.1", 16u, X(7), 1, 50u, 1},
     {"1.40.0", 16u, X(7) + TUN_BYTES, 1, 50u, 1},
+    {"1.41.0 .. 1.42.0", 16u, X(7) + TUN_BYTES + LINK_BYTES, 1, 50u, 1, 7u},
 };
 #define N_OLDER (sizeof OLDER / sizeof OLDER[0])
 _Static_assert(SET_EXT_N == X(7) + TUN_BYTES + LINK_BYTES, "this firmware appends FM-1 LINK and the FM-1 remembered (#595) to 1.40's extension");
+#define LINK_RAW (LINK_AT - 2u)          /* (FM-1 LINK's byte among the extension's bytes past its head) */
+/* the extension's bytes as release o has them: FM-1 LINK's byte without the bits it does not know (its load ignores
+ * them, its pack writes them 0) */
+static void as_older(const older_t *o, const uint8_t *raw, uint8_t *out)
+{
+    memcpy(out, raw, SET_EXT_N);
+    if (o->lbits)
+        out[LINK_RAW] &= (uint8_t)o->lbits;
+}
 
 /* ---- settings values: the extension's bytes past its two-byte head (SET_EXT_N), and the record's bytes */
 static uint8_t DEF[SET_EXT_N];           /* as made */
@@ -98,6 +110,7 @@ static void values(int v)                /* v 0: as made; 1..3: every setting of
     cfg.tun_out = v != 0;
     for (uint32_t k = 0; k < 12u; k++) eng_tun[k] = (int16_t)(v ? 4 * (0x111 * v + (int)k) : 0);
     link_on = v != 0;
+    link_sync = (uint8_t)((uint32_t)v << 2);   /* (#1836: GROUP B .. D, SYNC OFF: FM-1 LINK stays ON beside it) */
     for (uint32_t i = 0; i < 4u; i++)                         /* (every byte off as made: a remembered FM-1, random or not) */
         link_peer[i] = v ? (uint8_t)(i ? 40u * (uint32_t)v + i : v == 2 ? LINK_PEER_ON : LINK_PEER_ON | LINK_PEER_RANDOM) : 0u;
 }
@@ -170,8 +183,10 @@ static void old_put(const older_t *o, uint32_t i, const uint8_t *base, const uin
     if (o->ext) {
         uint8_t ext[SL_EXT_MAX];
         uint32_t crc;
+        uint8_t own[SET_EXT_N];
+        as_older(o, raw, own);
         ext[0] = SET_EXT_VERSION; ext[1] = (uint8_t)o->ext;
-        memcpy(ext + 2, raw, o->ext);
+        memcpy(ext + 2, own, o->ext);
         crc = m1_crc16(ext, 2u + o->ext);
         ext[2u + o->ext] = (uint8_t)crc; ext[3u + o->ext] = (uint8_t)(crc >> 8);
         st_prog(a + SL_PAYLOAD + SL_EXT_AT, ext, o->ext + 4u);
@@ -222,8 +237,10 @@ static int old_read(const older_t *o, uint8_t *base, uint8_t *raw, char *name, u
     if (o->ident && di_unpack((const uint8_t *)h.name)) strcpy(name, di_name), *level = di_level;
     st_read(sl_sector_addr((uint32_t)s) + SL_PAYLOAD + SL_EXT_AT, d, SL_EXT_MAX);
     if (o->ext && d[0] == SET_EXT_VERSION && d[1] >= MEQ_BYTES && (n = 2u + d[1]) + 2u <= SL_EXT_MAX
-        && m1_crc16(d, n) == (uint32_t)(d[n] | d[n + 1u] << 8))
+        && m1_crc16(d, n) == (uint32_t)(d[n] | d[n + 1u] << 8)) {
         memcpy(raw, d + 2, d[1] < o->ext ? d[1] : o->ext);
+        as_older(o, raw, raw);
+    }
     return 1;
 }
 
@@ -270,14 +287,15 @@ int main(void)
     for (uint32_t r = 0; r < N_OLDER; r++) {
         const older_t *o = &OLDER[r];
         const char *named = o->ident ? "OLD STAGE" : "";
-        uint8_t lvl = o->ident ? 33u : 50u;
+        uint8_t lvl = o->ident ? 33u : 50u, o1[SET_EXT_N], o2[SET_EXT_N], o3[SET_EXT_N];
+        as_older(o, v1, o1); as_older(o, v2, o2); as_older(o, v3, o3);
         /* an upgrade: what the older release wrote, at the first and at the last sector it writes in (past this
          * firmware's 50: its claim moves the record, the extension with it), comes back whole; what it never had is as made */
         for (int end = 0; end < 2; end++) {
             wipe();
             old_put(o, end ? o->nsec - 1u : 0u, b1, v1, "OLD STAGE", 33u);
             cur_boot();
-            cur_check(b1, o->len, v1, o->ext, named, lvl);
+            cur_check(b1, o->len, o1, o->ext, named, lvl);
             assert(sl_sec[SL_SETTINGS] < SL_L48.nsec);
         }
         /* a downgrade: the older release reads this firmware's record as far as it understands it (its claim too); then
@@ -292,11 +310,11 @@ int main(void)
             cur_write(b2);
             old_boot(o);
             assert(old_read(o, base, raw, nm, &lv) && !memcmp(base, b2, o->len));
-            for (uint32_t k = 0; k < SET_EXT_N; k++) assert(raw[k] == (k < o->ext ? v2[k] : DEF[k]));
+            for (uint32_t k = 0; k < SET_EXT_N; k++) assert(raw[k] == (k < o->ext ? o2[k] : DEF[k]));
             assert(o->ident ? !strcmp(nm, "NEW STAGE") && lv == 77 : !nm[0] && lv == 50);
             old_put(o, old_free(o, 37u), b3, v3, o->ident ? nm : "", lv);   /* (SAVE there: its record, its name kept) */
             cur_boot();
-            cur_check(b3, o->len, v3, o->ext, o->ident ? "NEW STAGE" : "", o->ident ? 77u : 50u);
+            cur_check(b3, o->len, o3, o->ext, o->ident ? "NEW STAGE" : "", o->ident ? 77u : 50u);
         }
         printf("%-18s upgrade keeps all it had; downgrade reads what it knows; its later changes win\n", o->rel);
     }
@@ -315,7 +333,11 @@ int main(void)
         memcpy(flash + sl_sector_addr(was), keep, sizeof keep);   /* (the cut: this firmware's record still there) */
         assert(settings_records() == 2u);
         cur_boot();
-        cur_check(b3, 16u, v3, o->ext, "", 50u);
+        {
+            uint8_t o3[SET_EXT_N];
+            as_older(o, v3, o3);
+            cur_check(b3, 16u, o3, o->ext, "", 50u);
+        }
         puts("a cut write: the newest record wins, the older copy is erased");
     }
 
@@ -344,8 +366,48 @@ int main(void)
         assert(sl_sec[SL_SETTINGS] < SL_L48.nsec);
         old_boot(o);                                  /* (1.39's claim: 48 patches, the 48-slot layout) */
         assert(old_read(o, base, raw, nm, &lv) && !memcmp(base, b2, 16));
-        for (uint32_t k = 0; k < SET_EXT_N; k++) assert(raw[k] == (k < o->ext ? v2[k] : DEF[k]));
+        {
+            uint8_t o2[SET_EXT_N];
+            as_older(o, v2, o2);
+            for (uint32_t k = 0; k < SET_EXT_N; k++) assert(raw[k] == (k < o->ext ? o2[k] : DEF[k]));
+        }
         puts("60-slot layout: the settings record stays below sector 50 while there is room");
+    }
+    {   /* broadcast sync (#1836, D-1476): SYNC and GROUP in bits 3..7 of FM-1 LINK's byte; every value comes back, SYNC on
+         * leaves FM-1 LINK OFF, and a 1.41 or 1.42 that saves the settings leaves SYNC OFF in GROUP A, FM-1 LINK as it was */
+        const older_t *o = &OLDER[N_OLDER - 1u];
+        uint8_t base[16], raw[SET_EXT_N], lv;
+        char nm[17];
+        for (uint32_t m = 0; m < 4u; m++)
+            for (uint32_t g = 0; g < 8u; g++) {
+                wipe();
+                cur_boot();
+                values(1);
+                link_sync = (uint8_t)(m | g << 2);
+                if (m)
+                    link_on = 0;            /* (menu.c: SYNC on turns FM-1 LINK OFF) */
+                cur_write(b1);
+                values(0);
+                link_on = 1;                /* (anything: the load sets it) */
+                cur_boot();
+                assert(link_sync == (m | g << 2) && link_on == (m == 0u) && !memcmp(link_peer + 1, "\x29\x2A\x2B", 3));
+            }
+        wipe();
+        cur_boot();
+        values(1);
+        link_sync = (uint8_t)(LSYNC_FOLLOW | 5u << 2), link_on = 1;   /* (a record that says both: SYNC wins) */
+        cur_write(b1);
+        cur_boot();
+        assert(link_sync == (LSYNC_FOLLOW | 5u << 2) && !link_on);
+        link_sync = (uint8_t)(LSYNC_LEAD_TOGETHER | 6u << 2);
+        cur_write(b2);
+        old_boot(o);
+        assert(old_read(o, base, raw, nm, &lv) && raw[LINK_RAW] == (link_peer[0] << 1));   /* (1.42: FM-1 LINK OFF, its
+                                                                                       * FM-1 remembered, nothing else) */
+        old_put(o, old_free(o, 37u), b3, raw, nm, lv);   /* (1.42 saves its settings) */
+        cur_boot();
+        assert(link_sync == 0u && !link_on && (link_peer[0] & LINK_PEER_ON));
+        puts("broadcast sync: SYNC and GROUP come back, SYNC on keeps FM-1 LINK OFF, 1.41 / 1.42 leave SYNC OFF");
     }
     puts("Settings across versions (#1765): upgrade, downgrade and back, cut writes, the claim");
     return 0;

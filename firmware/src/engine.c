@@ -7076,7 +7076,7 @@ ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int3
     t0 = fol_heard + ((off * FOL_TPS8) >> 8);
     d = clampi((int32_t)(t0 + ((n * FOL_TPS8) >> 8) - f->t), -(1 << 25), 1 << 25);   /* (the block's end) */
     tgt = f->n + (uint32_t)(int32_t)(((int64_t)d * (int32_t)f->rate) >> 48);
-    cap = run ? f->n + f->ahead : got;
+    cap = run ? f->n + (f->ahead & ~ENG_FOL_RELAY) : got;
     if (ENG_RARELY(fol_stop_on) && run) {       /* (FM-1 LINK's stop word: not the clock the leader stops on, nor after
                                                  * it, before it comes) */
         uint32_t s = (int32_t)(got - (fol_stop - 1u)) > 0 ? got : fol_stop - 1u;
@@ -7310,6 +7310,45 @@ static void once_end(void)
         E.trk_once[t] = 0;
 }
 int eng_start_waits(void) { return lnk.st != 0u; }
+/* Bluetooth broadcast sync's leader (engine.h eng_sync_get; ble_sync_fw.h, D-1398): the clock as the last render left
+ * it, read from the BLE event interrupt. The audio interrupt runs whole between two of its reads, so a render that came
+ * in between shows as a new fol_heard, and the read is taken again. A render is one half (ENG_BLOCK samples, audio.c):
+ * its state is heard at fol_heard plus that */
+int eng_sync_get(eng_sync_t *o)
+{
+    uint32_t k, h;
+    for (k = 0; k < 3u; k++) {
+        h = fol_heard;
+        if (clk_ext && fol.per) {
+            o->base = E.ticks - (E.clk_seen - fol.n);
+            o->t0 = fol.t;
+            o->per = fol.per;
+        } else {
+            uint32_t whole = 60u * ENG_SR, inc = clock_bpm() * 24u;
+            o->per = (uint32_t)(((uint64_t)whole * FOL_TPS8) / ((uint64_t)inc << 8));
+            o->base = E.ticks;
+            o->t0 = h + ((ENG_BLOCK * FOL_TPS8) >> 8) - (uint32_t)(((uint64_t)E.tick_acc * o->per) / whole);
+        }
+        o->run = E.running;
+        o->top = E.run_ticks;
+        o->bpm = clk_ext ? 0u : clock_bpm();
+        o->pend = lnk.st == 1u && !top_ff;
+        o->at = lnk.at;
+        if (h == fol_heard)
+            return 1;
+    }
+    return 0;
+}
+/* Bluetooth broadcast sync's follower (ENG_FOL_RELAY, D-1399): this block's followed ticks into MIDI clock out, each on
+ * its sample (render_voice, a block that saw some) */
+ENG_RARE void fol_relay(uint32_t off, uint32_t n)
+{
+    int32_t k, at;
+    for (k = 0; k < E.tick_n && cko.n < CKO_MAX; k++) {
+        at = E.tick_off + k * E.tick_len;
+        cko.off[cko.n++] = (uint16_t)(off + (uint32_t)(at < (int32_t)n ? at : (int32_t)n - 1));
+    }
+}
 /* DIAG (link_sync.h): the clicks begun since power-on (CLICK OFF: none), REC's count-ins and adopted ones begun */
 uint32_t eng_link_counts(uint32_t *cins)
 {
@@ -17121,6 +17160,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                 if (E.ext_len > 0u)
                     E.tick_len = (int32_t)E.ext_len;
                 E.ext_since = E.ext_since + n < (1u << 23) ? E.ext_since + n : 1u << 23;
+                if (ENG_RARELY(fol.ahead & ENG_FOL_RELAY) && seen)
+                    fol_relay(off, n);           /* (broadcast sync's follower: CLOCK OUT passes the clock on) */
                 E.ticks += t - E.clk_seen;
             } else {
                 uint32_t whole = 60u * ENG_SR, inc = bpm * 24u;

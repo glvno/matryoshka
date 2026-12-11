@@ -34,7 +34,7 @@ static void ll_scan_start(void)
     struct ble_hw_scan s;
     s.interval = BLE_SCAN_INTERVAL;
     s.window = BLE_SCAN_WINDOW;
-    s.active = BLE_SCAN_ACTIVE;
+    s.active = bll.scan_quiet ? 0u : BLE_SCAN_ACTIVE;
     s.own = bll.addr;
     s.own_rand = bll.addr_rand;
     bll.state = LL_SCAN;
@@ -42,14 +42,16 @@ static void ll_scan_start(void)
 }
 
 BLE_API int ble_ll_scanning(void) { return bll.state == LL_SCAN; }
+BLE_API void ble_ll_scan_passive(int on) { bll.scan_quiet = (uint8_t)(on != 0); }
 
 /* RX interrupt: only ADV_IND and SCAN_RSP can make a list entry (ble_scan.c); the rest is dropped here */
 BLE_API void ble_ll_hw_adv_report(const uint8_t *pdu, uint8_t len, uint16_t rssi, uint8_t ch)
 {
     uint32_t i, t = pdu[0] & 0x0Fu;
-    (void)ch;
     if (bll.state != LL_SCAN || len < 8u || len > LL_REP_MAX)
         return;
+    if (t == 0x0u)
+        BLE_SCAN_REPORT_HOOK(pdu, len, ch);        /* (Matryoshka #1836: broadcast sync's follower, an ADV_IND) */
     if (t != 0x0u && t != 0x4u) {
         BLE_DG(ble_dgs.rep_other++);
         return;

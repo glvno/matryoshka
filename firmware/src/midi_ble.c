@@ -43,7 +43,10 @@
  *         parses them in the BLE interrupt (lk_sx_in): the timed ones become 0xF9 / 0xFD events in ble_in_q, so
  *         clock_in.h clk_in_link takes them in order with the clock; lk_poll adopts the meter and the palette entry.
  *         Nothing adopted is sent on.
- *         DIAG 222 counts both sides. */
+ *         DIAG 222 counts both sides.
+ *   bsync Bluetooth broadcast sync (#1836, ble_sync_fw.h; GLO > LINK > BT SYNC): a leader's adverts carry its clock, any
+ *         number of followers listen; it holds the radio and FM-1 LINK's scan table while SYNC is not OFF, so the two
+ *         exclude each other (D-1863). DIAG 223..230. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
@@ -63,6 +66,9 @@
 #define FM1_BLE_PLL_MEM ENG_POOL
 struct ble_ll_state;
 #define BLE_LL_STATE_AT ((struct ble_ll_state *)(void *)ota_dec)
+#define BSYNC_PART 1
+#include "ble_sync_fw.h"                       /* (Bluetooth broadcast sync, #1836: the driver's hooks) */
+#undef BSYNC_PART
 #include "ble/ble_stack.c"
 #include "ble/ble_vm.c"
 _Static_assert(sizeof(struct ble_ll_state) <= sizeof ota_dec, "BLE_LL_TX_RING: the link layer's state fits ota_dec (D-1375)");
@@ -96,8 +102,14 @@ static void blk_hw_cancel(void)
 #define blk_hw_fail() ble_central_fail()
 #define blk_hw_other() ble_connected()
 #include "ble_link.h"
+#define BSYNC_PART 2
+#include "ble_sync_fw.h"                       /* (Bluetooth broadcast sync, #1836: its state's types) */
+#undef BSYNC_PART
 static struct {
-    struct ble_scan_tab found;
+    union {
+        struct ble_scan_tab found;      /* FM-1 LINK's scan table (blk.run.sync 0) */
+        struct bsy sy;                  /* or broadcast sync's state (blk.run.sync its mode: ble_sync_fw.h, D-1863) */
+    };
     struct blk_run run;
     uint32_t aged;                      /* fm1_ms of the table's last age pass */
 } blk ENG_POOL;
@@ -105,7 +117,7 @@ static struct {
 /* main.c midi_send: FM-1 LINK runs (this FM-1 leads it, or the leader said hello) */
 static int ble_link_fm1(void) { return blk.run.st == BLK_LINKED || blk.run.peer_fm1; }
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
-#define BLE_PAGE_LAST 222u
+#define BLE_PAGE_LAST 230u            /* (223..230: broadcast sync, ble_sync_fw.h bsync_diag) */
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */
@@ -131,6 +143,11 @@ static uint8_t ble_addr[6];
 static struct {
     uint32_t in_pushed, in_dropped, in_full, drained, out_queued, out_full, out_sent, links, start_us;
 } ble_ct ENG_POOL;
+#define BSYNC_PART 3
+#include "ble_sync_fw.h"                       /* (Bluetooth broadcast sync, #1836) */
+#undef BSYNC_PART
+#define CIN_BSYNC_OWNS() bsync_owns()   /* (clock_in.h: FOLLOW wins over MIDI clock in) */
+#define CIN_BSYNC_LOCKED() bsync_locked()
 
 #include "link_sync.h"
 /* FM-1 LINK's shared state (link_sync.h, D-1858): while this FM-1 leads (its own clock runs), the state frames waiting to
@@ -374,7 +391,7 @@ static void lk_poll(void)
             pal_link_in(e, lks.bar_in);
         }
     }
-    eng_start_lead(lead && cfg.clock_out && cfg.transport_out ? (iv * 5u / 4u + LK_LEAD_MS) * ENG_SR / 1000u : 0u);
+    eng_start_lead(lead && cfg.clock_out && cfg.transport_out ? (iv * 5u / 4u + LK_LEAD_MS) * ENG_SR / 1000u : bsync_lead());
     tun_link_on = (uint8_t)(lead && lks.up == 2u);
     if (!link) {
         lks.up = lks.led = lks.pend = 0;
@@ -527,6 +544,7 @@ static int ble_set(int on)
             return BLE_ALREADY;
         fm1_ble_irqs_hold(1);
         ble_on = 0;
+        bsy_down(1);                    /* (broadcast sync lets go: SYNC takes the radio again once it is on) */
         ble_ll_scan(0);                 /* (FM-1 LINK's scan wish too: ON again advertises first) */
         blk.run.st = BLK_OFF;
         blk.run.scanning = 0;
@@ -638,7 +656,8 @@ static void ble_poll(void)
                                          * an event's end, so FM-1 LINK's clock came one or two intervals late) */
             ble_midi_flush();
         fm1_ble_irqs_hold(0);
-        blk_poll();
+        if (!bsync_poll())              /* (broadcast sync holds the radio: FM-1 LINK waits, D-1863) */
+            blk_poll();
     }
     if (ble_on || !ble_allowed || ble_gone || ble_skip ||
         fm1_ms - ble_try_ms < (ble_last == BLE_NO_RADIO ? 5000u : 500u))
@@ -657,7 +676,8 @@ static const char *ble_row_text(void)
     if (ble_skip)
         return "SKIPPED";
     if (ble_on)                         /* (LEADING: FM-1 LINK searches or connects, so this FM-1 is not visible) */
-        return ble_up && ble_connected() ? "CONNECTED" : blk.run.scanning || blk.run.st == BLK_CONNECT ? "LEADING" : "VISIBLE";
+        return ble_up && ble_connected() ? "CONNECTED" : blk.run.scanning || blk.run.st == BLK_CONNECT ? "LEADING"
+             : blk.run.sync == BSY_FOLLOW ? "FOLLOWING" : "VISIBLE";   /* (FOLLOWING: broadcast sync listens, #1836) */
     return ble_last == BLE_NO_RADIO ? "NO CONTENT" : "WAITING";
 }
 
@@ -689,6 +709,7 @@ static void ble_halt(void)
     fm1_ble_irqs_hold(1);
     ble_enable(0);
     ble_on = ble_up = 0;
+    bsy_down(0);
     blk.run.st = BLK_OFF;               /* (FM-1 LINK with it: ota_dec, the link layer's state, is the session's now) */
     blk.run.scanning = 0;
     blk.run.peer_fm1 = 0;
@@ -731,6 +752,12 @@ static uint32_t cin_link_diag(void);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
+    if (page >= BSY_PAGE)
+        return bsync_diag(page, out);
+    if (page >= 217u && page <= 220u && blk.run.sync) {   /* (FM-1 LINK's table holds broadcast sync's state now) */
+        memset(v, 0, sizeof v);
+        return ble_put_words(out, v, 8);
+    }
     if (page == 210u) {
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
                (uint32_t)ble_out_on << 4 | (uint32_t)ble_quiet() << 5 | (uint32_t)ble_armed << 6 | (uint32_t)ble_skip << 7 |

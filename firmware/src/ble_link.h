@@ -40,9 +40,11 @@ struct blk_run {
     uint8_t addr_rand, addr[6];                 /* the FM-1 picked */
     uint8_t peer_fm1;                           /* the other side: a leader's link hello came (link_panel.h), until our
                                                  * link ends (in the padding before t: the pool does not grow) */
+    uint8_t sync;                               /* (midi_ble.c) broadcast sync holds the radio and the scan table: its
+                                                 * mode (ble_sync_fw.h BSY_*), 0 FM-1 LINK does (#1836, D-1863) */
     uint32_t t;                                 /* fm1_ms when the state began */
 };
-_Static_assert(sizeof(struct blk_run) == 16u, "blk_run: peer_fm1 sits in the padding (the pool does not grow)");
+_Static_assert(sizeof(struct blk_run) == 16u, "blk_run: peer_fm1 and sync sit in the padding (the pool does not grow)");
 
 static void blk_scan_set(struct blk_run *k, int on)
 {

@@ -59,29 +59,43 @@ BLE_API uint8_t ble_gap_name(const uint8_t **p)
     return bgap.n;
 }
 
-BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random)
+/* the advertising data: the flags, the BLE-MIDI service, then the shortened name, or (Matryoshka #1836, D-1398: while
+ * this FM-1 leads broadcast sync) `extra`, n octets (at most 10: broadcast sync's AD structure, ble_sync.h) in its
+ * place; the scan response: the whole name */
+BLE_API void ble_adv_data(const uint8_t *extra, uint8_t n)
 {
-    uint8_t ad[31], sr[31], n, k;
+    uint8_t ad[31], sr[31], k;
     ad[0] = 2;                                 /* flags: LE General Discoverable, BR/EDR not supported */
     ad[1] = 0x01;
     ad[2] = 0x06;
     ad[3] = 17;                                /* complete list of 128-bit service UUIDs: BLE-MIDI */
     ad[4] = 0x07;
     ble_cpy(ad + 5, BLE_UUID_MIDI_SVC, 16);
-    gap_name(addr);
-    n = bgap.n;
     /* Matryoshka (#1814, D-1384): the name's first 8 characters in the advert too ("Matryosh", shortened: AD 0x08; the
      * 31 octets are full), since some scanners (a Mac's advertising) answer a scan request with an empty response, and a
      * scanner that only reads adverts still finds an FM-1. The scan response keeps the whole name. */
-    k = n > 8u ? 8u : n;
-    ad[21] = (uint8_t)(k + 1u);
-    ad[22] = n > k ? 0x08 : 0x09;
-    ble_cpy(ad + 23, (const uint8_t *)bgap.s, k);
-    sr[0] = (uint8_t)(n + 1u);
+    if (n) {
+        if (n > 10u)
+            n = 10u;
+        ble_cpy(ad + 21, extra, n);
+        k = (uint8_t)(n - 2u);
+    } else {
+        k = bgap.n > 8u ? 8u : bgap.n;
+        ad[21] = (uint8_t)(k + 1u);
+        ad[22] = bgap.n > k ? 0x08 : 0x09;
+        ble_cpy(ad + 23, (const uint8_t *)bgap.s, k);
+    }
+    sr[0] = (uint8_t)(bgap.n + 1u);
     sr[1] = 0x09;                              /* complete local name */
-    ble_cpy(sr + 2, (const uint8_t *)bgap.s, n);
+    ble_cpy(sr + 2, (const uint8_t *)bgap.s, bgap.n);
+    ble_ll_set_adv_data(ad, (uint8_t)(23u + k), sr, (uint8_t)(bgap.n + 2u));
+}
+
+BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random)
+{
+    gap_name(addr);
     ble_ll_init(addr, addr_random);
-    ble_ll_set_adv_data(ad, (uint8_t)(23u + k), sr, (uint8_t)(n + 2u));
+    ble_adv_data(0, 0);
     ble_att_reset();
 }
 
