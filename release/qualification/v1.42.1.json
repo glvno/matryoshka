@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "version": "1.42.1",
+  "kind": "web-only release (D-1160) from main (D-1768)",
+  "firmware_product": "FM-1_7014200",
+  "source_commit": "aa08a43b53ad65028564f178cf9971ea76112812",
+  "source_branch": "main",
+  "source_tree": "68133c79b133d7d520e853f529e8f54eea78301d",
+  "tag_branch": "release/1.42.1: F (main after the freeze PR #1882) + this record and its coverage (D-1768, D-1163)",
+  "status": "automated, web only (D-1160): package byte check, web RC + coverage, the whole emu:scenarios on 1.42.0's bridge, browser check",
+  "release_approval": {
+    "status": "the owner's go on the editor change (D-1160 check 4), asked by the main agent before ship.sh runs",
+    "scope": "Publication of v1.42.1 on aa08a43b + this record and its coverage, with v1.42.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1768 (freeze PR #1879 = 97c0243f, re-freeze PR #1882 = aa08a43b)",
+  "qualification": "D-1160: (1) the bundled package byte check, (2) the web release-candidate run on F with its coverage record, (3) the whole emu:scenarios on v1.42.0's bridge with F's editor, (4) the owner's go after a browser check of the built site. No firmware build, emu:smoke, emu:boot or rig run: the firmware is v1.42.0's, qualified under D-1767 (release/qualification/v1.42.0.json).",
+  "contents": [
+    "Escape closes the top layer over the patch canvas, one per press; the Install panel shows progress and log above its buttons and keeps Escape while an install runs; the changelog opens as a dialog (PR #1874, issue #1872, D-1525)",
+    "post-release 1.42.0 housekeeping: docs (PR #1876), the released factory sets list v1.42.0 (PR #1878, a comment in firmware/src/presets.h; not shipped)",
+    "the Install panel installs the factory sounds when the FM-1 has their set but older help text or an older radio program (PR #1881, owner's request chat 2026-12-11)",
+    "freeze: version 1.42.1, CHANGELOG 1.42.1, D-1768 (PR #1879); re-freeze with #1881 (PR #1882)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.42.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610615,
+      "sha256": "f0fab36eaf6f0c756070974b5b3e35e37e779bcb304064f181814085b1eb55d3"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of F is byte-identical to the v1.42.0 tag's, and its package equals v1.42.0's release run 48821455595 artefact; firmware/ differs from v1.42.0 only by the -DEV version default and presets.h's released-sets comment; tools/ only by ci_checks.json"
+  },
+  "factory_content": "unchanged from v1.42.0: byte-identical",
+  "ci_runs": {
+    "web_rc": 48861949396,
+    "freeze_pr": 1882
+  },
+  "full_web": {
+    "rc_run": 48861949396,
+    "result": "web release-candidate run 48861949396 passed on aa08a43b",
+    "coverage_record": "release/coverage/v1.42.1: current, measured on aa08a43b (D-147); coverage record: current, measured aa08a43b, fingerprint matches the frozen commit"
+  },
+  "emulator_scenarios": {
+    "scope": "the whole emu:scenarios (no --only) on v1.42.0's release bridge with the first freeze 97c0243f's editor (D-1160 check 3); after the re-freeze (#1881: factory-content.ts, flasher.ts) the Install panel scenarios factoryOffer and devicePreset again on F2's editor",
+    "result": "1075 of 1075 checks passed",
+    "reruns_alone": {},
+    "delta_result": "17 of 17 checks passed"
+  },
+  "delta_vitest": "58 passed | 2 skipped (60) (factory-content, flasher, flasher-choice tests on F2)",
+  "first_freeze": "97c0243f01b346007b374277c5db6d71ed47f81e (PR #1879); re-frozen on F2 by PR #1882 to add PR #1881 at the owner's request (chat 2026-12-11, via the main agent)",
+  "browser_check": "build/release-1.42.1/qual/browser.md: Escape on each layer (cards, tutorial, changes panel, Install panel, Library, Emu, menus), Escape held during an install, the Install panel layout, the changelog dialog; all as D-1525 says",
+  "reused_firmware_results": "v1.42.0's record (release/qualification/v1.42.0.json, D-1767): emu:boot, emu:smoke, the full emu:scenarios (1076 of 1076), oneCore, engine checks, old formats and the rig runs, on the same package f0fab36e",
+  "rig_scenarios": {
+    "result": "not run (web only; the firmware is v1.42.0's)"
+  },
+  "owner_checks": {
+    "status": "the owner's go is asked by the main agent before ship.sh"
+  }
+}
