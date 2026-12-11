@@ -493,7 +493,8 @@ static void play_toggle(void)                       /* PLAY: the transport (the 
 /* SEQ held + PLAY (#632, the owner's rulings of 2026-11-04 and 2026-11-07, D-820): play once. Stopped:
  * one bar is counted in with a click on each beat (the engine's, on the analog output only, D-820), then the pattern or the song
  * plays once and the transport stops by itself (eng_play_once); a whole take into a recorder without touching the
- * transport. Running, or counting in: it stops, as PLAY. Step record ends first (as SEQ ends it, D-808) */
+ * transport. Running, or counting in: it stops, as PLAY. Step record started stopped becomes a live take on its
+ * downbeat (seq_ui.c seq_take: REC follows the transport, D-801) */
 static void play_once_press(void)
 {
     if (eng_transport_running() || eng_once_state()) {
@@ -504,7 +505,6 @@ static void play_once_press(void)
         ui_msg(MSG_NO_STEPS, NUDGE_MS);
         return;
     }
-    sr_stop();
     eng_play_once();
     play_once_asked++;
     ui_msg(MSG_COUNT_IN " 1", 4000);                /* (panel_status names each beat) */

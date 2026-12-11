@@ -17,6 +17,7 @@
 #include "pal_store.h"
 
 #define PAL_LEAD_SAMPLES (20u * ENG_SR / 1000u)  /* a bar line at least this far ahead (the fade plus margin) */
+#define PAL_LINK_LEAD_SAMPLES (150u * ENG_SR / 1000u)   /* ... while leading FM-1 LINK: the other FM-1 hears of it in time */
 #define PAL_DRAW_HOLD 2646u                      /* the redraw waits while the stop is due within 60 ms */
 #define PAL_SC_HALF 128u                         /* a scene loads once its bar line is within the next audio half */
 
@@ -41,6 +42,18 @@ static uint16_t pal_sc_ent[PAL_DEVS] ENG_POOL;
 static uint32_t pal_sc_dg[5] ENG_POOL;           /* the last scene's DIAG 202 words 3..7 (pal_diag) */
 static uint8_t *pal_stage_area(void);            /* main.c: bank_buf for a waiting scene's staged presets, 0 while held */
 #define PAL_STAGE_CAP (M1_PATCH_MAX - ENG_GLIDE_BYTES)   /* (past the glide area the scene's own load glides in) */
+/* a switch FM-1 LINK's leader asked for (pal_link_in, D-1861): its bar line's run tick + 1, -1 at once, 0 none */
+static int32_t pal_link_bar ENG_POOL;
+/* the bar line a switch or scene asked for now lands on: the first far enough ahead (further while this FM-1 leads FM-1
+ * LINK), or the leader's when that is later; -1 at once (stopped) */
+static int32_t pal_bar_ahead(void)
+{
+    int32_t b;
+    if (!eng_run || pal_link_bar < 0)
+        return -1;
+    b = eng_next_bar(lk_leads() ? PAL_LINK_LEAD_SAMPLES : PAL_LEAD_SAMPLES);
+    return b >= 0 && pal_link_bar - 1 > b ? pal_link_bar - 1 : b;
+}
 
 /* DIAG page 202 (main.c m1_diag): the last switch's run tick at the load (a bar line's when it waited for one), the bar's
  * ticks then, the switches since power-on; then the scenes loaded in place since power-on, the last one's bar line (its
@@ -252,7 +265,7 @@ static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32
         pal_scene_msg(pos, 0, 0);
         return S_LOAD;
     }
-    bar = pal_sc ? pal_sc_bar : eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
+    bar = pal_sc ? pal_sc_bar : pal_bar_ahead();
     (void)pal_unwait();
     if (!area) {                                 /* (a switch or a rebuilt drawer waited in bank_buf: it is the scene's now) */
         bank_claim();
@@ -275,6 +288,7 @@ static __attribute__((noinline)) uint32_t pal_scene_request(uint32_t pos, uint32
     if (aux)
         *aux = bar >= 0;
     pal_changed();
+    lk_pal_out(pos, bar);                        /* (leading FM-1 LINK: the other FM-1's own entry on the same bar line) */
     return S_OK;
 }
 
@@ -350,13 +364,25 @@ static uint32_t pal_request(uint32_t pos, uint32_t *aux)
     }
     pal_sc = 0;                                  /* (a scene waiting is replaced: the switch arms its own fade) */
     pal_next = (uint8_t)pos;
-    bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
+    bar = pal_bar_ahead();
     if (eng_run || pal_fade_st)
         pal_fade_arm(bar);                       /* (already armed: the earlier bar line stays) */
     if (aux)
         *aux = pal_fade_due() > (int32_t)PAL_FADE_NOW_N ? 1u : 0u;
     pal_changed();
+    lk_pal_out(pos, bar);
     return S_OK;
+}
+/* midi_ble.c lk_poll: FM-1 LINK's leader switched to its entry e on bar line `bar` (bars from the song's top; LK_AT_ONCE
+ * at once), and MIDI clock drives this FM-1: this FM-1's own entry e on that bar line (D-1861), or the next one when it
+ * came too late; an empty entry does nothing. Nothing goes back to the leader (it does not lead) */
+static void pal_link_in(uint32_t e, uint32_t bar)
+{
+    if (e == pal_next)                           /* (waiting already: as asked, not called off) */
+        return;
+    pal_link_bar = bar == LK_AT_ONCE ? -1 : (int32_t)(bar * eng_bar_ticks()) + 1;
+    (void)pal_request(e, 0);
+    pal_link_bar = 0;
 }
 
 /* the main loop, right after panel_status: the engine stopped at the bar (or at once): the prepared patch loads. The

@@ -191,7 +191,8 @@ static volatile uint8_t eng_run = 1, pal_fade_st;
 static int32_t next_bar = -1, armed_at = -99, fade_due = -1;
 static int fade_stopped, fade_cancels, fade_resumes, loads;
 static int32_t pat_now = 3;
-int32_t eng_next_bar(uint32_t lead) { (void)lead; return next_bar; }
+static uint32_t last_lead;
+int32_t eng_next_bar(uint32_t lead) { last_lead = lead; return next_bar; }
 int eng_pattern(void) { return pat_now; }
 static int32_t run_ticks = -1;
 int32_t eng_run_ticks(void) { return run_ticks; }
@@ -228,6 +229,17 @@ static int m1_store(const uint8_t *p, uint32_t n)
 static char *put(char *d, const char *s) { while (*s) *d++ = *s++; return d; }
 static void fmt_int(char *b, int32_t v) { sprintf(b, "%d", (int)v); }
 
+/* midi_ble.c's FM-1 LINK (link_sync.h): this FM-1 leads it (`leading`); the switches it told the other FM-1 */
+#define LK_AT_ONCE 0x3FFFu
+static int leading, lk_n;
+static uint32_t lk_e;
+static int32_t lk_bar = -99;
+static int lk_leads(void) { return leading; }
+static void lk_pal_out(uint32_t e, int32_t bar)
+{
+    if (leading)
+        lk_n++, lk_e = e, lk_bar = bar;
+}
 #include "../src/palette.h"
 
 /* palette scenes (#1481): pages_ui.c's resolve, load and update (tools/pal_preset_test.sh tests those), the preset
@@ -552,6 +564,25 @@ int main(void)
         link(g, 2);
         pal_cancel();
         CHECK(pal_next == PAL_NONE && pal_cur == PAL_NONE);
+        /* FM-1 LINK (D-1861): leading, the bar line at least 150 ms away, told to the other FM-1; following, the leader's
+         * bar line when the first this FM-1 can reach is not later, else that next one */
+        leading = 1;
+        next_bar = 384;
+        g[1] = 0;
+        link(g, 2);
+        CHECK(pal_next == 0u && armed_at == 384 && last_lead == PAL_LINK_LEAD_SAMPLES && lk_n == 1 && lk_e == 0u && lk_bar == 384);
+        pal_cancel();
+        leading = 0;
+        pal_link_in(1, 8);                          /* (bar 8: run tick 768) */
+        CHECK(pal_next == 1u && armed_at == 768 && last_lead == PAL_LEAD_SAMPLES && lk_n == 1);
+        pal_link_in(1, 9);                          /* (the same entry waiting: kept, not called off) */
+        CHECK(pal_next == 1u && armed_at == 768);
+        pal_cancel();
+        pal_link_in(1, 2);                          /* (run tick 192: gone by, the next bar line) */
+        CHECK(pal_next == 1u && armed_at == 384);
+        pal_cancel();
+        pal_link_in(4, 8);                          /* (an empty entry: nothing) */
+        CHECK(pal_next == PAL_NONE);
     }
 
     /* the redraw waits while the stop is near */

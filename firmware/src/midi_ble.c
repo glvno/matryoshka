@@ -16,7 +16,7 @@
  *         BLE-MIDI timestamps, and it goes at the next connection event (#595). Nothing is bridged between USB / TRS and
  *         Bluetooth. While FM-1 LINK runs, the panel's own control changes stay on USB (link_panel.h, D-1396). Of SysEx
  *         only an incoming MIDI Tuning Standard scale/octave tuning (tuning.h tun_ble_in, then ble_poll hands it to
- *         mts_frame, #1795) and FM-1 LINK's hello are taken; only the hello goes out.
+ *         mts_frame, #1795), FM-1 LINK's hello and its shared state (link_sync.h, below) are taken; only those go out.
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
  *         up (USB started) and not in safe mode. GLO > SYSTEM 3/4 BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
@@ -35,7 +35,14 @@
  *         the remembered FM-1 (link_peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
  *         it as central and remembers it; MIDI then runs both ways through the rings above (ble_att.c writes to its
  *         MIDI characteristic, its notifications come in as a central's writes do), so CLOCK OUT and TRANSPORT OUT
- *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383). */
+ *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383).
+ *   sync  FM-1 LINK also carries the leader's state (D-1858..D-1861, link_sync.h the bytes): the leader (its own clock
+ *         runs) sends the Time Signature, the tuning (tuning.h tun_frame) and a palette switch as whole frames from the
+ *         main loop (lk_idle), the Bar Marker and PLAY's lead (eng_start_lead) as clock_out.h tokens in order with the
+ *         ticks (lk_token), and at link-up a catch-up. The follower (MIDI clock drives it) parses them in the BLE
+ *         interrupt (lk_sx_in): the timed ones become 0xF9 / 0xFD events in ble_in_q, so clock_in.h clk_in_link takes
+ *         them in order with the clock; lk_poll adopts the meter and the palette entry. Nothing adopted is sent on.
+ *         DIAG 222 counts both sides. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
@@ -97,7 +104,7 @@ static struct {
 /* main.c midi_send: FM-1 LINK runs (this FM-1 leads it, or the leader said hello) */
 static int ble_link_fm1(void) { return blk.run.st == BLK_LINKED || blk.run.peer_fm1; }
 #define BLE_PAGE_FIRST 210u            /* (not BLE_DIAG_*: ble_diag.h's opcode log owns those names) */
-#define BLE_PAGE_LAST 221u
+#define BLE_PAGE_LAST 222u
 #define BMQ 16u
 enum { BLE_SRC = 3 };                   /* midi_in_source: 1 USB, 2 TRS, 3 BLE */
 /* ble_set's answers (DIAG 211 / 212 report them): */
@@ -124,6 +131,28 @@ static struct {
     uint32_t in_pushed, in_dropped, in_full, drained, out_queued, out_full, out_sent, links, start_us;
 } ble_ct ENG_POOL;
 
+#include "link_sync.h"
+/* FM-1 LINK's shared state (link_sync.h, D-1858): while this FM-1 leads (its own clock runs), the state frames waiting to
+ * go (pend: LK_P_*; lk_idle sends each whole, the interrupts held, so nothing comes between its packets)
+ * and the time signature and the palette switch they carry; the link-up's snapshot (up: 0 down, 1 due at up_ms + 1 s,
+ * 2 sent; led: it led at the last pass). What the BLE interrupt took for the main loop: a Time Signature (in_meter:
+ * its meter + 1) and a palette switch (in_pal: its entry + 1, in_bar its bar line). sx: the short frame it collects
+ * (the tuning's: tuning.h ble_sx). ct: DIAG 222's counters (each wraps at 256) */
+#define LK_LEAD_MS 12u                  /* a start's lead: the link's connection interval and this (engine.h eng_start_lead) */
+enum { LK_P_TS = 1, LK_P_TUNE = 2, LK_P_PAL = 4 };
+enum { LKC_TS, LKC_TS_IN, LKC_METER_IN, LKC_TUNE, LKC_TUNE_IN, LKC_CATCH, LKC_PAL, LKC_PAL_IN, LKC_E_IN, LKC_MARK, LKC_LEAD,
+       LKC_DROP, LKC_N };
+static struct {
+    uint32_t up_ms;
+    uint16_t pal_bar, bar_in;
+    volatile uint16_t in_bar;
+    uint8_t pend, up, led, meter, pal_e, sx_at;
+    volatile uint8_t in_meter, in_pal;
+    uint8_t ct[LKC_N], sx[9];
+} lks ENG_POOL;
+/* FM-1 LINK runs and a peer listens; this FM-1 leads it (no MIDI clock drives it) */
+static int lk_linked(void) { return ble_up && ble_on && ble_out_on && ble_link_fm1(); }
+static int lk_leads(void) { return lk_linked() && !eng_clock_is_external(); }
 BLE_API void ble_app_state(void)        /* the BLE interrupts, or the main loop with them held */
 {
     uint8_t c = (uint8_t)ble_connected();
@@ -158,18 +187,9 @@ BLE_API void ble_app_midi_pop(void)
     ble_ct.out_sent++;
 }
 
-BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
+/* the BLE interrupt: a message into ble_in_q, with its time (TIMER5's poll moves it to the MIDI ring) */
+static void ble_in_push(uint32_t pkt, uint16_t ts, uint16_t last_ts)
 {
-    uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu;
-    if (ble_on && cin >= 4u && cin <= 7u) {     /* SysEx: only a scale/octave tuning is taken (tuning.h, #1795) */
-        tun_ble_in(pkt);
-        return;
-    }
-    if (!ble_on || !((cin >= 8u && cin <= 0xEu) || (cin == 0xFu && (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu))) ||
-                     (cin == 3u && st == 0xF2u))) {
-        ble_ct.in_dropped++;
-        return;
-    }
     if (bmi_w - bmi_r >= BMQ) {
         ble_ct.in_full++;
         return;
@@ -179,6 +199,61 @@ BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
     RING_PUBLISH();
     bmi_w++;
     ble_ct.in_pushed++;
+}
+
+/* the BLE interrupt: a SysEx packet. A short frame of link_sync.h is read here, beside tuning.h's own collecting (so a
+ * tuning that waits for the main loop never drops it): the Bar Marker and the lead go into ble_in_q as clock_in.h's
+ * 0xF9 / 0xFD (the lead's Song Position as an 0xF2 before it), in order with the clock and at their time; the Time
+ * Signature and the palette switch wait for the main loop (lk_poll). A tuning and the link hello: tuning.h ble_sx */
+static void lk_sx_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
+{
+    uint32_t cin = pkt & 15u, k, b, was = ble_sx_n, took = 0;
+    lk_msg g;
+    for (k = 0; k < (cin == 4u ? 3u : cin - 4u); k++) {
+        b = (pkt >> (8u + 8u * k)) & 0xFFu;
+        if (b == 0xF0u) {
+            lks.sx_at = 0;
+        } else if (b == 0xF7u) {
+            if (lks.sx_at <= sizeof lks.sx && lk_parse(lks.sx, lks.sx_at, &g)) {
+                took = 1;
+                if (g.kind == LK_MARK) {
+                    ble_in_push(0x0Fu | 0xF9u << 8 | (uint32_t)g.a << 16, ts, last_ts);
+                } else if (g.kind == LK_LEAD) {
+                    if (g.v)
+                        ble_in_push(0x03u | 0xF2u << 8 | (g.v & 0x7Fu) << 16 | (uint32_t)(g.v >> 7) << 24, ts, last_ts);
+                    ble_in_push(0x0Fu | 0xFDu << 8 | (uint32_t)g.a << 16 | (uint32_t)(g.b | (g.v ? 8u : 0u)) << 24, ts, last_ts);
+                } else if (g.kind == LK_TS) {
+                    lks.in_meter = (uint8_t)(g.a + 1u);
+                } else {
+                    lks.in_bar = g.v;
+                    lks.in_pal = (uint8_t)(g.a + 1u);
+                }
+            }
+            lks.sx_at = 0xFFu;
+        } else if (lks.sx_at < sizeof lks.sx) {
+            lks.sx[lks.sx_at++] = (uint8_t)b;
+        } else {
+            lks.sx_at = 0xFFu;
+        }
+    }
+    tun_ble_in(pkt);
+    if (took && !was)
+        ble_sx_n = 0;                   /* (a frame read here: not one for the main loop) */
+}
+
+BLE_API void ble_app_midi_in(uint32_t pkt, uint16_t ts, uint16_t last_ts)
+{
+    uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu;
+    if (ble_on && cin >= 4u && cin <= 7u) {     /* SysEx: a scale/octave tuning (tuning.h, #1795), FM-1 LINK's (lk_sx_in) */
+        lk_sx_in(pkt, ts, last_ts);
+        return;
+    }
+    if (!ble_on || !((cin >= 8u && cin <= 0xEu) || (cin == 0xFu && (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu))) ||
+                     (cin == 3u && st == 0xF2u))) {
+        ble_ct.in_dropped++;
+        return;
+    }
+    ble_in_push(pkt, ts, last_ts);
 }
 
 static void ble_midi_out(uint32_t pkt)  /* usb.c midi_out_event: the audio ISR, TIMER5 or the main loop */
@@ -196,6 +271,141 @@ static void ble_midi_out(uint32_t pkt)  /* usb.c midi_out_event: the audio ISR, 
     } else
         ble_ct.out_full++;
     irq_restore(f);
+}
+
+/* a frame to the link, whole (the interrupts held while it goes into the ring: nothing comes between its packets): 0 when
+ * the ring has no room for it and two more */
+static int lk_frame_out(const uint8_t *m, uint32_t n)
+{
+    uint32_t pk[11], c = lk_packets(m, n, pk), i, f = irq_save(), ok = BMQ - (bmo_w - bmo_r) >= c + 2u;
+    for (i = 0; ok && i < c; i++)
+        ble_midi_out(pk[i]);
+    irq_restore(f);
+    return (int)ok;
+}
+/* clock_out.h clk_out_poll (TIMER5): the engine's word (engine.h ENG_TOK_*) at its time, in order with the clock, to the
+ * link alone: the Bar Marker, the lead, the catch-up's Song Position and Continue */
+static void lk_token(uint32_t tok)
+{
+    uint8_t m[11];
+    if (!lk_linked())
+        return;
+    if ((tok & 0xF0u) == ENG_TOK_CATCH) {
+        uint32_t spp = (tok >> 8) & 0x3FFFu;
+        if (BMQ - (bmo_w - bmo_r) < 4u) {
+            lks.ct[LKC_DROP]++;
+            return;
+        }
+        ble_midi_out(0x03u | 0xF2u << 8 | (spp & 0x7Fu) << 16 | (spp >> 7) << 24);
+        ble_midi_out(0x0Fu | 0xFBu << 8);
+        lks.ct[LKC_CATCH]++;
+    } else if (lk_frame_out(m, lk_tok_frame(tok, m)))
+        lks.ct[(tok & 0xF0u) == ENG_TOK_MARK ? LKC_MARK : LKC_LEAD]++;
+    else
+        lks.ct[LKC_DROP]++;
+}
+#define CO_LINK_TOKEN(p) lk_token(p)
+/* lk_poll (main loop): one of the leader's state frames that wait, once the ring has room for it */
+static void lk_idle(void)
+{
+    uint8_t m[33];
+    int16_t q[12];
+    uint32_t p = lks.pend;
+    if (p & LK_P_TS) {
+        if (lk_frame_out(m, lk_ts_frame(lks.meter, m)))
+            lks.pend &= (uint8_t)~LK_P_TS;
+    } else if (p & LK_P_PAL) {
+        if (lk_frame_out(m, lk_pal_frame(lks.pal_e, lks.pal_bar, m)))
+            lks.pend &= (uint8_t)~LK_P_PAL;
+    } else if (p & LK_P_TUNE) {
+        if (tun_link_table(q)) {
+            tun_frame(q, m);
+            if (!lk_frame_out(m, sizeof m))
+                return;
+        }
+        lks.pend &= (uint8_t)~LK_P_TUNE;
+    }
+}
+
+/* palette.c, a switch or scene this FM-1 asked for (its panel, the editor) while it leads FM-1 LINK: the other FM-1's own
+ * entry e on the same bar line (bar: a run tick, -1 at once) */
+static void lk_pal_out(uint32_t e, int32_t bar)
+{
+    if (!lk_leads() || lks.up != 2u)
+        return;
+    lks.pal_e = (uint8_t)e;
+    lks.pal_bar = (uint16_t)(bar < 0 ? LK_AT_ONCE : (uint32_t)bar / eng_bar_ticks() & 0x3FFFu);
+    lks.pend |= LK_P_PAL;
+    lks.ct[LKC_PAL]++;
+}
+
+/* main loop, ble_poll: what the leader sent is taken while its clock drives this FM-1 (nothing taken is sent on); the
+ * lead's length for the engine; while this FM-1 leads, the link-up's snapshot (1 s after a peer listens: the catch-up
+ * if the transport runs, the time signature and the tuning, which also go when it begins to lead) and each change */
+static void pal_link_in(uint32_t e, uint32_t bar);
+static void lk_poll(void)
+{
+    int link = lk_linked(), lead = link && !eng_clock_is_external();
+    uint32_t iv = ble_up ? ble_ll_interval() : 0u;
+    if (lks.in_meter) {
+        uint32_t m = lks.in_meter - 1u;
+        lks.in_meter = 0;
+        if (eng_clock_is_external()) {
+            lks.ct[LKC_TS_IN]++;
+            lks.ct[LKC_METER_IN] = (uint8_t)m;
+            if (m != gt_meter) {
+                gt_set_meter(m, fm1_ms);        /* (kept 5 s later, as any TIME SIG) */
+                m1_tempo_now();                 /* (the editor follows, D-990) */
+                ui_dirty = ui_dirty ? ui_dirty : 1;
+            }
+        }
+    }
+    if (lks.in_pal) {
+        uint32_t e = lks.in_pal - 1u;
+        lks.in_pal = 0;
+        if (eng_clock_is_external()) {
+            lks.ct[LKC_PAL_IN]++;
+            lks.ct[LKC_E_IN] = (uint8_t)e;
+            lks.bar_in = lks.in_bar;
+            pal_link_in(e, lks.bar_in);
+        }
+    }
+    eng_start_lead(lead && cfg.clock_out && cfg.transport_out ? (iv * 5u / 4u + LK_LEAD_MS) * ENG_SR / 1000u : 0u);
+    tun_link_on = (uint8_t)(lead && lks.up == 2u);
+    if (!link) {
+        lks.up = lks.led = lks.pend = 0;
+        return;
+    }
+    if (!lks.up) {
+        lks.up = 1;
+        lks.up_ms = fm1_ms;
+    }
+    if (lks.up == 1u) {
+        if (fm1_ms - lks.up_ms < 1000u)
+            return;
+        lks.up = 2;
+        if (lead && eng_transport_running())
+            eng_link_catch();
+    }
+    if (lead && !lks.led) {
+        lks.meter = 0xFFu;
+        tun_link_due = 1;
+    }
+    lks.led = (uint8_t)lead;
+    if (!lead)
+        return;
+    if (gt_meter != lks.meter) {
+        lks.meter = gt_meter;
+        lks.pend |= LK_P_TS;
+        lks.ct[LKC_TS]++;
+    }
+    if (tun_link_due) {
+        tun_link_due = 0;
+        lks.pend |= LK_P_TUNE;
+        lks.ct[LKC_TUNE]++;
+    }
+    if (lks.pend)
+        lk_idle();
 }
 
 static void ble_note_seen(uint32_t pkt)
@@ -401,10 +611,11 @@ static void ble_poll(void)
     if (ble_sx_n) {                     /* a tuning a central sent (tuning.h, #1795), or FM-1 LINK's hello */
         if (link_hello_is(ble_sx, ble_sx_n))
             blk.run.peer_fm1 = 1;
-        else
-            (void)mts_frame(ble_sx, ble_sx_n);
+        else if (mts_frame(ble_sx, ble_sx_n))
+            lks.ct[LKC_TUNE_IN]++;
         ble_sx_n = 0;
     }
+    lk_poll();                          /* (FM-1 LINK's shared state, link_sync.h) */
     if (t != shown || l != shown_link) {   /* (GLO > SYSTEM 3/4 or 4/4 on screen: its rows show the new state) */
         shown = t;
         shown_link = l;
@@ -502,10 +713,17 @@ static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
  * the address's two lowest octets, its hits; then the name's last four characters), 219 the active scan (the driver's
  * SCAN_REQs, the SCAN_RSPs after them and in all, reports with a bad status and of them headed SCAN_RSP, the backoff's
  * upperLimit now and its largest; the table's SCAN_RSPs from a device in it and from none; each entry's SCAN_REQs and
- * SCAN_RSPs), 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets) and 221 FM-1 LINK's last
+ * SCAN_RSPs), 220 the last SCAN_RSP of a BLE-MIDI device (its length, its first eleven octets), 221 FM-1 LINK's last
  * attempt (#1814: the failure's code, the LL reason, ATT error or SMP reason; then where the ATT client is and where its
- * last attempt ended, ble_gattc_diag) */
+ * last attempt ended, ble_gattc_diag) and 222 FM-1 LINK's shared state (link_sync.h, D-1858; counters since power-on,
+ * each byte wrapping at 256): the clicks begun (CLICK OFF: none); REC's count-ins, adopted count-ins, Bar Markers and
+ * leads taken; Time Signatures sent, taken, the last meter taken, flags (bit 0 FM-1 LINK runs, 1 the hello came, 2 this
+ * FM-1 leads, 3 MIDI clock drives it, 4 a start waits for the lead's tick, 5 its starts lead); tunings sent, taken,
+ * catch-ups sent, Song Position and Continue taken over Bluetooth; palette switches sent, taken, the last entry taken,
+ * the last sent; the last bar line taken | the last sent << 16; Bar Markers sent, leads sent, Starts not taken twice,
+ * frames that found no room; an adopted count-in's ticks left (0xFFFF none) | its bars << 16 | the link-up's state << 24 */
 static void cin_follow_state(uint32_t *v);
+static uint32_t cin_link_diag(void);
 static uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
@@ -614,6 +832,22 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[0] = ble_central_code();
         ble_gattc_diag(v + 1);
         return ble_put_words(out, v, 6);
+    }
+    if (page == 222u) {
+        uint32_t cins, bars, in = cin_link_diag();
+        int32_t left = eng_count_in_left(&bars);
+        v[0] = eng_link_counts(&cins);
+        v[1] = (cins & 0xFFFFu) | (in & 0xFFFFu) << 16;
+        v[2] = lks.ct[LKC_TS] | (uint32_t)lks.ct[LKC_TS_IN] << 8 | (uint32_t)lks.ct[LKC_METER_IN] << 16 |
+               ((uint32_t)ble_link_fm1() | (uint32_t)blk.run.peer_fm1 << 1 | (uint32_t)lk_leads() << 2 |
+                (uint32_t)eng_clock_is_external() << 3 | (uint32_t)eng_start_waits() << 4 |
+                (uint32_t)(lk_leads() && cfg.clock_out && cfg.transport_out) << 5) << 24;
+        v[3] = lks.ct[LKC_TUNE] | (uint32_t)lks.ct[LKC_TUNE_IN] << 8 | (uint32_t)lks.ct[LKC_CATCH] << 16 | (in >> 24) << 24;
+        v[4] = lks.ct[LKC_PAL] | (uint32_t)lks.ct[LKC_PAL_IN] << 8 | (uint32_t)lks.ct[LKC_E_IN] << 16 | (uint32_t)lks.pal_e << 24;
+        v[5] = lks.bar_in | (uint32_t)lks.pal_bar << 16;
+        v[6] = lks.ct[LKC_MARK] | (uint32_t)lks.ct[LKC_LEAD] << 8 | ((in >> 16) & 0xFFu) << 16 | (uint32_t)lks.ct[LKC_DROP] << 24;
+        v[7] = (left < 0 ? 0xFFFFu : (uint32_t)left & 0xFFFFu) | (bars & 0xFFu) << 16 | (uint32_t)lks.up << 24;
+        return ble_put_words(out, v, 8);
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;

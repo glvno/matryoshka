@@ -26,6 +26,9 @@
 #include "../src/ble/ble_stack.c"
 #define FM1_TICKS_PER_US 24u
 #include "../src/midi_ble_time.h"
+#include "../src/defs.h"
+#include "../src/engine.h"
+#include "../src/link_sync.h"
 #define ble_ll_close_by_is(b) (ble_ll_ctl.close_by == (b))
 
 static int fails;
@@ -269,6 +272,93 @@ static void test_timestamps(void)
         ok &= (int)k < rx_n && rx_pkt[k] == 0xF80Fu && rx_ts[k] == (t[k] & 0x1FFFu);
     check("encoder: every clock's timestamp decodes to its queue time, high steps inside packets included", ok && crossed > 10u);
     printf("     (%u packets, %u crossing a high step)\n", packets, crossed);
+}
+
+/* ---- FM-1 LINK's shared state (link_sync.h, D-1858 .. D-1861): each message as the leader writes it, through this
+ * stack's BLE-MIDI encoder in packets of 20 bytes with a clock after each of its USB-MIDI packets (real time inside
+ * SysEx, as clock_out.h's ticks come), back through the decoder: the follower's reading gets the same message and every
+ * clock, in order */
+static int lk_round(const uint8_t *m, uint32_t n, lk_msg *g, uint8_t *frame, uint32_t *fn, int *clocks_before)
+{
+    struct ble_midi_enc e;
+    struct ble_midi_dec d;
+    uint8_t buf[20];
+    uint32_t pk[12], c = lk_packets(m, n, pk), i = 0, k, t = 100;
+    int clocks = 0, end_at = -1;
+    ble_midi_enc_reset(&e);
+    ble_midi_dec_reset(&d);
+    rx_n = 0;
+    while (i < 2u * c) {
+        ble_midi_enc_begin(&e, buf, sizeof buf);
+        while (i < 2u * c && ble_midi_enc_add(&e, i & 1u ? 0xF80Fu : pk[i / 2u], t) == 1)
+            i++, t++;
+        ble_midi_dec(&d, buf, ble_midi_enc_len(&e), sink, 0);
+    }
+    *fn = 0;
+    for (k = 0; k < (uint32_t)rx_n; k++) {
+        uint32_t p = rx_pkt[k], cin = p & 15u, j;
+        if (p == 0xF80Fu) {
+            clocks++;
+            continue;
+        }
+        for (j = 0; cin >= 4u && cin <= 7u && j < (cin == 4u ? 3u : cin - 4u); j++) {
+            uint8_t b = (uint8_t)(p >> (8u + 8u * j));
+            if (b == 0xF7u)
+                end_at = clocks;
+            else if (b != 0xF0u && *fn < 40u)
+                frame[(*fn)++] = b;
+        }
+    }
+    *clocks_before = end_at;
+    return clocks == (int)c && lk_parse(frame, *fn, g);
+}
+static void test_link_sync(void)
+{
+    uint8_t m[40], f[40];
+    uint32_t fn, i, ok = 1;
+    int cb;
+    lk_msg g;
+    for (i = 1; i <= 2u; i++)                   /* the Bar Marker: 1 or 2 bars of count-in */
+        ok &= lk_round(m, lk_tok_frame(ENG_TOK_MARK | i << 8, m), &g, f, &fn, &cb) && g.kind == LK_MARK && g.a == i && cb == 2;
+    check("the Bar Marker (F0 7F 7F 03 01): one and two bars of count-in come back, the clocks between its packets too", ok);
+    check("  its bytes: bar 0 for one bar, bar -1 (7F 7F) for two", lk_tok_frame(ENG_TOK_MARK | 1u << 8, m) == 8u && m[5] == 0
+          && m[6] == 0 && lk_tok_frame(ENG_TOK_MARK | 2u << 8, m) == 8u && m[5] == 0x7Fu && m[6] == 0x7Fu && m[3] == 3u && m[4] == 1u);
+    ok = lk_round(m, lk_tok_frame(ENG_TOK_LEAD | 3u << 8 | 1u << 14 | 1u << 16 | 300u << 17, m), &g, f, &fn, &cb);
+    check("the lead (F0 7D 4D 31 0E 00): k 3, one bar, play once, Song Position 300 come back", ok && g.kind == LK_LEAD
+          && g.a == 3u && g.b == 5u && g.v == 300u && m[4] == LK_CMD && m[5] == 0u);
+    for (i = 0, ok = 1; i < METER_N; i++)
+        ok &= lk_round(m, lk_ts_frame(i, m), &g, f, &fn, &cb) && g.kind == LK_TS && g.a == i;
+    check("the Time Signature (F0 7F 7F 03 02 04): all eight meters come back", ok);
+    lk_ts_frame(2, m);
+    check("  4/4 is 04 02 18 08 (the BeatBuddy's bytes), 6/8 06 03 24, 7/8 07 03 0C", m[6] == 4 && m[7] == 2 && m[8] == 24 && m[9] == 8
+          && lk_ts_frame(4, f) && f[6] == 6 && f[7] == 3 && f[8] == 36 && lk_ts_frame(5, f) && f[6] == 7 && f[7] == 3 && f[8] == 12);
+    {
+        static const uint8_t other[] = {0x7F, 0x7F, 0x03, 0x02, 0x04, 0x0B, 0x03, 0x0C, 0x08};   /* 11/8: none of ours */
+        static const uint8_t next[] = {0x7F, 0x7F, 0x03, 0x42, 0x04, 0x03, 0x02, 0x18, 0x08};    /* 3/4 at the next bar */
+        static const uint8_t hello[] = {0x7D, 0x4D, 0x31, 0x0D};
+        check("  a meter the FM-1 lacks is not taken; 42 (at the next bar line) is taken now; the link hello is not one of these",
+              !lk_parse(other, sizeof other, &g) && lk_parse(next, sizeof next, &g) && g.kind == LK_TS && g.a == 1u
+              && !lk_parse(hello, sizeof hello, &g));
+    }
+    ok = lk_round(m, lk_pal_frame(5, 1234, m), &g, f, &fn, &cb) && g.kind == LK_PAL && g.a == 5u && g.v == 1234u;
+    ok &= lk_round(m, lk_pal_frame(0, LK_AT_ONCE, m), &g, f, &fn, &cb) && g.kind == LK_PAL && g.a == 0u && g.v == LK_AT_ONCE;
+    check("the palette switch (F0 7D 4D 31 0E 01): entry 6 on bar 1234, entry 1 at once come back", ok);
+    {
+        static const int16_t q[12] = {0, 641, 214, 854, -747, -107, -534, 107, 747, -854, 961, -641};
+        uint8_t t33[33];
+        uint32_t k;
+        for (k = 0; k < 8u; k++)
+            t33[k] = (uint8_t)(k ? (k == 3u ? 8u : k == 4u ? 9u : k == 5u ? 3u : 0x7Fu) : 0xF0u);
+        for (k = 0; k < 12u; k++) {
+            int32_t v = 8192 + (3 * q[k] + (q[k] < 0 ? -1 : 1)) / 2;
+            t33[8u + 2u * k] = (uint8_t)(v >> 7);
+            t33[9u + 2u * k] = (uint8_t)(v & 127);
+        }
+        t33[32] = 0xF7u;
+        ok = !lk_round(t33, sizeof t33, &g, f, &fn, &cb) && fn == 31u && !memcmp(f, t33 + 1, 31) && cb == 10;
+        check("the tuning (the MIDI Tuning Standard's real-time 2-byte form, 33 bytes): 31 bytes for tuning.h whole, its 11 "
+              "packets' clocks in order; not one of link_sync.h's", ok);
+    }
 }
 
 /* ---- the send times (midi_ble_time.h, D-1397). The central stamps each clock when it plays it (its clock = ours + 5 s,
@@ -641,6 +731,7 @@ int main(void)
     test_advert();
     test_link();
     test_timestamps();
+    test_link_sync();
     test_send_times();
     test_links();
     test_link_clock();

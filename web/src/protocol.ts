@@ -128,6 +128,11 @@
 //   0D LINK_HELLO  (none)                            not from the editor: an FM-1 that leads FM-1 LINK sends it to the
 //                                                    other FM-1 over Bluetooth at link-up (firmware/src/link_panel.h,
 //                                                    D-1396); no answer
+//   0E LINK_SYNC   op u8, ...                        not from the editor: FM-1 LINK's own shared state, leader to follower
+//                                                    over Bluetooth (firmware/src/link_sync.h): op 0 the PLAY lead
+//                                                    k u8 (clocks to go), b u8 (count-in bars | once<<2), Song Position
+//                                                    lo, hi (D-1859); op 1 a palette switch, e u8 (entry 0..7), bar
+//                                                    lo, hi (7F 7F at once) (D-1861); no answer
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test

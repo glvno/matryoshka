@@ -909,6 +909,23 @@ def main():
                               f"service at 0x{w[1] >> 16:04X}; its last end: state {w[2] & 0xFF}, request 0x{w[2] >> 8 & 0xFF:02X} "
                               f"on 0x{w[3] & 0xFFFF:04X}, CCCD 0x{w[3] >> 16:04X}, service 0x{w[4] & 0xFFFF:04X}..0x{w[4] >> 16:04X}; "
                               f"{w[2] >> 16 & 0xFF} BLE-MIDI services passed over (asked for security: 0x{w[5] & 0xFF:02X})")
+        y = link.ask(frame(0x2B, [BLE_PAGE + 12]), (0x4B, BLE_PAGE + 12))   # (222: FM-1 LINK's shared state, D-1858)
+        if len(y) >= 33:
+            v = [int.from_bytes(bytes(y[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
+            b = lambda x, i: x >> 8 * i & 0xFF
+            fl = b(v[2], 3)
+            names = ["linked to an FM-1", "hello heard", "leads", "MIDI clock drives", "a start waits", "lead on"]
+            print(f"FM-1 LINK sync (DIAG 222): flags {', '.join(n for i, n in enumerate(names) if fl >> i & 1) or 'none'}; "
+                  f"link-up state {b(v[7], 3)}")
+            print(f"  sent: {b(v[2], 0)} time signatures, {b(v[3], 0)} tunings, {b(v[3], 2)} catch-ups, "
+                  f"{b(v[6], 0)} Bar Markers, {b(v[6], 1)} leads, {b(v[4], 0)} palette switches (last entry {b(v[4], 3)}, "
+                  f"bar {v[5] >> 16}); {b(v[6], 3)} frames dropped")
+            print(f"  taken: {b(v[2], 1)} time signatures (last meter {b(v[2], 2)}), {b(v[3], 1)} tunings, "
+                  f"{b(v[3], 3)} Song Position + Continue, {b(v[1], 2)} Bar Markers, {b(v[1], 3)} leads, {b(v[4], 1)} "
+                  f"palette switches (last entry {b(v[4], 2)}, bar {v[5] & 0xFFFF}); {b(v[6], 2)} second Starts skipped")
+            ci = v[7] & 0xFFFF
+            print(f"  count-ins: {b(v[1], 0)} of REC's own, {b(v[1], 1)} adopted"
+                  f"{f', one counting: {ci} ticks left of {b(v[7], 2)} bars' if ci != 0xFFFF else ''}; {v[0]} clicks begun")
     elif a[0] == "cpuclock":
         p = link.ask(frame(0x2B, [131]), (0x4B, 131))
         if len(p) < 21:

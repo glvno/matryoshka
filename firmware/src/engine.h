@@ -916,6 +916,30 @@ int32_t eng_tick_fell(int32_t run_tick);
  * -1 stopped, 0 none). A render that starts the transport has a tick on the start's sample: tick 0, where the tracks'
  * first steps sound, so a device that follows counts its steps from the same tick */
 uint32_t eng_clock_out(uint32_t *off, uint32_t max, int32_t *edge);
+/* FM-1 LINK's sync (link_sync.h, D-1858). The leader's side: eng_start_lead (the main loop, while FM-1 LINK runs and this
+ * FM-1's own clock leads): `samples` > 0 and the transport starts (PLAY, play once's count-in) on the first tick of the
+ * running clock at least that far ahead, the clock going on unbroken, so the other FM-1 hears of it in time; 0: at once,
+ * as before. eng_link_token: the last eng_render's word for the link (0 none: ENG_TOK_*), going out in order with the
+ * clock, before the render's tick *at (its index among eng_clock_out's; = their count: after them). eng_link_catch: the
+ * next render whose tick ends a sixteenth gives the catch-up (Song Position and Continue) of a running transport.
+ * The follower's side: eng_transport_clk, a MIDI start (eng_transport_at's) on the clock counted `clk` (eng_clock_tick's
+ * count) even when it has not come yet: the clock follower plays it at its time; eng_count_in_clk, `bars` bars of
+ * count-in from the clock counted `clk`, clicked by CLICK as REC's, the transport running or not; eng_count_in_left:
+ * the ticks until such a count-in ends (-1 none), and its bars in *bars */
+#define ENG_TOK_MARK 0x10u                /* | bars << 8: a count-in of `bars` begins on the next tick (the Bar Marker) */
+#define ENG_TOK_LEAD 0x20u                /* | k << 8 | bars << 14 | once << 16 | spp << 17: on the k-th tick after it (1..63)
+                                           * the transport starts from Song Position spp (sixteenths, 0 the top), or a
+                                           * count-in of `bars` begins there (once: play once, the transport after it) */
+#define ENG_TOK_CATCH 0x30u               /* | spp << 8: Song Position spp and Continue (the next tick is that position) */
+void eng_start_lead(uint32_t samples);
+uint32_t eng_link_token(uint32_t *at);
+void eng_link_catch(void);
+void eng_transport_clk(uint32_t ticks, uint32_t clk);
+void eng_count_in_clk(uint32_t clk, uint32_t bars);
+int32_t eng_count_in_left(uint32_t *bars);
+uint32_t eng_clock_count(void);           /* eng_clock_tick's count, unchanged */
+uint32_t eng_link_counts(uint32_t *cins); /* (DIAG) clicks begun; *cins: REC's count-ins begun | adopted ones << 8 */
+int eng_start_waits(void);                /* a start (or play once's count-in) waits for the lead's tick */
 /* Note Out (D-1366, main.c clock_out.h): the MIDI notes the Note Out modules sent in the last eng_render, up to `max`, in
  * the order of their samples: each one's sample in the render in off[k] and its USB MIDI packet in pkt[k] (code index 9
  * with Note On 0x9n, note, velocity 1..127; code index 8 with Note Off 0x8n, note, 0). A Note Off the render had no room

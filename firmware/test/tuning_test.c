@@ -261,6 +261,33 @@ int main(void)
         n0 = sent_count;
         tun_poll();
         check("  and TUNING OUT sends no chords", sent_count == n0);
+        /* FM-1 LINK's leader (D-1858): TUNING OUT off, each chord still goes to the other FM-1 (tun_link_on), as it plays
+         * now; a received tuning (MTS) never does */
+        cfg.tun_out = 0;
+        tun_key(TUN_ADAPT);
+        tun_link_due = 0;
+        tun_link_on = 1;
+        n0 = sent_count;
+        eng_ad_seq++;
+        eng_ad_table[5] = 123;
+        fm1_ms += 200;
+        tun_poll();
+        {
+            int16_t q[12];
+            check("FM-1 LINK leading, TUNING OUT off: ADAPT's chord due for the link (nothing to USB), its table as it plays",
+                  tun_link_due && sent_count == n0 && tun_link_table(q) && q[5] == 123);
+            tun_link_due = 0;
+            tun_link_on = 0;
+            eng_ad_seq++;
+            fm1_ms += 200;
+            tun_poll();
+            check("  not leading: nothing due", !tun_link_due);
+            tun_key(4);
+            check("  TUNING JI D#: due, its table", tun_link_due && tun_link_table(q) && !memcmp(q, (tun_ji(4, ji), ji), sizeof q));
+            cfg.tun_key = TUN_MTS;
+            check("  a received tuning (MTS): none to send on", !tun_link_table(q));
+            cfg.tun_key = 0;
+        }
     }
     printf(fails ? "tuning: %d FAILED\n" : "tuning: all ok\n", fails);
     return fails != 0;
