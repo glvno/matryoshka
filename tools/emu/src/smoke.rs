@@ -1850,8 +1850,8 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
         }
         a.turn(K4, -1, 300)?;
         b.turn(K1, -1, 300)?;
-        a.tap(HOME, 120, 400)?;
-        b.tap(HOME, 120, 400)?;
+        a.tap(GLO, 120, 400)?;                 // (GLO closes the menu; HOME would go to SOUND's first page, #1861)
+        b.tap(GLO, 120, 400)?;
         let (ma, mb) = (a.mark(), b.mark());
         flat = note_peak(&mut a, C4, 800)?;
         note_peak(&mut b, C4, 800)?;
@@ -1878,7 +1878,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
     b.turn(K1, 30, 300)?;
     b.turn(K3, 30, 300)?;
     t.screen(&b, "  K1 and K3 far right: LOW and HIGH at +12.0 DB", "+12.0 DB");
-    b.tap(HOME, 120, 400)?;
+    b.tap(GLO, 120, 400)?;
     let loud = note_peak(&mut b, C4, 800)?;
     t.check("  LOW and HIGH at +12 dB: the note louder at the output", loud > flat + flat / 4, format!("peak {loud} against {flat} flat"));
     settles(&mut b, 4000)?;
