@@ -41,7 +41,7 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT };
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
- * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1476); SYSTEM:
+ * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
  * PANEL, UPDATE, INFO (a list of
  * readings), GUIDE (a text, D-248). Every page but INFO and GUIDE is a page of settings on K1..K4 */
 enum { MA_TIME, MA_MIDI, MA_SOUND, MA_LINK, MA_SYSTEM, MA_COUNT };

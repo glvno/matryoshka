@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
-/* Bluetooth broadcast sync on the FM-1 (#1836, D-1398, D-1399, D-1476, D-1477; ble_sync.h the logic; docs/ARCHITECTURE.md
- * "Bluetooth broadcast sync"). midi_ble.c includes this three times: part 1 before the stack (the hooks its driver calls),
- * part 2 before FM-1 LINK's state (the types: broadcast sync's state shares FM-1 LINK's scan table, blk), part 3 after it.
+/* Bluetooth broadcast sync on the FM-1 (#1836, D-1398, D-1399, D-1476, D-1477, D-1485, D-1862, D-1863; ble_sync.h the
+ * logic; docs/ARCHITECTURE.md "Bluetooth broadcast sync"). midi_ble.c includes this three times: part 1 before the stack
+ * (the hooks its driver calls), part 2 before FM-1 LINK's state (the types: broadcast sync's state shares FM-1 LINK's
+ * scan table, blk), part 3 after it.
  *   LEAD    the ADV_IND carries ble_sync.h's AD structure in the place of the shortened name, advertised every 30 ms (50
  *           ms by DIAG 229, for the rig); the event interrupt after each advert writes the next one's stamp (the engine's
  *           clock, engine.c eng_sync_get) and marks it not exact when it was held behind the audio interrupt or a SCAN_REQ
@@ -17,7 +18,7 @@
  *           CLOCK OUT passes the leader's clock on (ENG_FOL_RELAY) and TRANSPORT OUT its Start and Stop (owner, #1836).
  *           Without an advert for BS_LOST_MS it plays on at the leader's last tempo and phase (LOST), and takes the
  *           leader back when it returns. Two leaders in its group: it follows the lower address (2 LEADERS).
- * FM-1 LINK and SYNC exclude each other (D-1476): one radio link, and broadcast sync's state lives in FM-1 LINK's scan
+ * FM-1 LINK and SYNC exclude each other (D-1863): one radio link, and broadcast sync's state lives in FM-1 LINK's scan
  * table (blk.sy over blk.found: the pool does not grow). SYNC LEAD or FOLLOW turns FM-1 LINK OFF, FM-1 LINK ON turns SYNC
  * OFF (menu.c). blk.run.sync says which one holds it: 0 FM-1 LINK, else the SYNC mode applied (BSY_LEAD, BSY_FOLLOW).
  * Nothing of it runs before the radio, which starts as ever (D-1383, D-1386: never before USB is up).
@@ -67,7 +68,7 @@ struct bsy {
 #else
 static void leds_play(void);                    /* main.c */
 static void clk_out_play(uint32_t b, uint32_t spp);   /* clock_out.h */
-_Static_assert(sizeof(struct bsy) <= sizeof(struct ble_scan_tab), "broadcast sync's state fits FM-1 LINK's table (D-1476)");
+_Static_assert(sizeof(struct bsy) <= sizeof(struct ble_scan_tab), "broadcast sync's state fits FM-1 LINK's table (D-1863)");
 #define bsy (blk.sy)
 
 /* SYNC as set (BSY_*) */

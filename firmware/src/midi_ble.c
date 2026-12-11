@@ -46,7 +46,7 @@
  *         DIAG 222 counts both sides.
  *   bsync Bluetooth broadcast sync (#1836, ble_sync_fw.h; GLO > LINK > BT SYNC): a leader's adverts carry its clock, any
  *         number of followers listen; it holds the radio and FM-1 LINK's scan table while SYNC is not OFF, so the two
- *         exclude each other (D-1476). DIAG 223..230. */
+ *         exclude each other (D-1863). DIAG 223..230. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
@@ -108,7 +108,7 @@ static void blk_hw_cancel(void)
 static struct {
     union {
         struct ble_scan_tab found;      /* FM-1 LINK's scan table (blk.run.sync 0) */
-        struct bsy sy;                  /* or broadcast sync's state (blk.run.sync its mode: ble_sync_fw.h, D-1476) */
+        struct bsy sy;                  /* or broadcast sync's state (blk.run.sync its mode: ble_sync_fw.h, D-1863) */
     };
     struct blk_run run;
     uint32_t aged;                      /* fm1_ms of the table's last age pass */
@@ -656,7 +656,7 @@ static void ble_poll(void)
                                          * an event's end, so FM-1 LINK's clock came one or two intervals late) */
             ble_midi_flush();
         fm1_ble_irqs_hold(0);
-        if (!bsync_poll())              /* (broadcast sync holds the radio: FM-1 LINK waits, D-1476) */
+        if (!bsync_poll())              /* (broadcast sync holds the radio: FM-1 LINK waits, D-1863) */
             blk_poll();
     }
     if (ble_on || !ble_allowed || ble_gone || ble_skip ||
