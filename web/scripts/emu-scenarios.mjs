@@ -872,7 +872,8 @@ async function main() {
    *  on the rig) */
   async function menuTo(row) {
     await emu.tap(B.glo);
-    if (!(await emu.waitText('TIME SIG', 3000))) return false;   // (the menu opens on TIME > TEMPO)
+    if (!(await emu.waitText('TEMPO', 3000))) return false;   // (the menu opens on TIME > TEMPO; the emulator reads no
+                                                               // label a row's bar crosses, as TIME SIG's 4/4 does)
     for (const pages of [4, 3, 3, 1, 4]) {                       // (TIME, MIDI, SOUND, LINK, SYSTEM: their pages)
       for (let i = 0; i < pages; i++) {
         if (await emu.waitText(row, 600 / SLACK)) return true;  // (a probe: not stretched by SLACK)
@@ -2070,7 +2071,7 @@ async function main() {
         await emu.key(B.play, false);
         held = false;
         await emu.elapse(300);
-        await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('TIME SIG')));
+        await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('COUNT-IN')));
       } finally {
         if (held) {
           await emu.key(B.play, false);

@@ -1712,7 +1712,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     m.tap(GLO, 120, 400)?;
     t.check(
         "GLO the moment the first page appears (#248): the menu, on TIME > TEMPO (#1861)",
-        up && font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), "TIME SIG"),
+        up && font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), "COUNT-IN"),   // (not TIME SIG: its 4/4 bar crosses the label)
         format!("header at {} ms", m.ms() - 520),
     );
     turn_until(&mut m, SELECT, -1, "QUICK START", 2)?;
@@ -2036,7 +2036,7 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
 
     // ---- 3. pages
     for (key, what, text) in [
-        (GLO, "GLO: the menu, on TIME > TEMPO", "TIME SIG"),
+        (GLO, "GLO: the menu, on TIME > TEMPO", "COUNT-IN"),
         (GLO, "GLO again: back to the device page", DEVICE_PAGE),
         (PLAY, "PLAY: the device page stays", DEVICE_PAGE),
         (PLAY, "PLAY again: it stops, the page stays", DEVICE_PAGE),
@@ -2081,9 +2081,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.snap(&m, "tempo-footer");
     t.check(&format!("the release after a tempo turn: the footer's tempo {bpm}"), shown, String::new());
     m.tap(GLO, 120, 400)?;
-    t.screen(&m, "GLO: the menu on TIME > TEMPO", "TIME SIG");
+    t.screen(&m, "GLO: the menu on TIME > TEMPO", "COUNT-IN");
     patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "TIME SIG");
+    t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "COUNT-IN");
     // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first
     // preset's values exactly, so it reads INIT, as the editor names it, sound-names.ts; patch 0's MONOLITH D is gone)
     let next = first_preset(&presets[1].1).unwrap_or_default();
