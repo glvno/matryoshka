@@ -19,6 +19,11 @@
  *                     right before it, as for any device.
  *   palette switch    F0 7D 4D 31 0E 01 e lo hi F7 (op 1): the other FM-1's own palette entry e (0..7) on bar line
  *                     lo | hi << 7 (bars from the song's top), 0x3FFF at once.
+ *   stop              F0 7D 4D 31 0E 02 k F7 (op 2, D-1864): play once's passes end on the k-th clock after it (1..63), the
+ *                     clock the leader does not send; the follower runs its clock no further than the one before it
+ *                     until the Stop comes, so it plays no step of a next pass. Sent with the lead on, in order with
+ *                     the clock, once a play once's end is 63 clocks off or nearer (engine.c steps_once_ticks); an FM-1
+ *                     before it ignores op 2.
  *   catch-up          Song Position and Continue (standard), in order with the clock, before a clock that begins a
  *                     sixteenth: at link-up while the transport runs, so the other FM-1 joins mid-song.
  * Included by midi_ble.c and firmware/test/ble_test.c; needs defs.h's METER_*. */
@@ -27,9 +32,9 @@
 
 #define LK_CMD 0x0Eu
 #define LK_AT_ONCE 0x3FFFu
-enum { LK_NONE, LK_MARK, LK_LEAD, LK_TS, LK_PAL };
+enum { LK_NONE, LK_MARK, LK_LEAD, LK_TS, LK_PAL, LK_STOP };
 /* a message read: MARK a = bars of count-in (0: a bar that is not one); LEAD a = k, b = its b byte, v = Song Position; TS a
- * = the meter (METER_NAME's index); PAL a = the entry, v = the bar line */
+ * = the meter (METER_NAME's index); PAL a = the entry, v = the bar line; STOP a = k */
 typedef struct {
     uint8_t kind, a, b;
     uint16_t v;
@@ -41,7 +46,7 @@ static uint32_t lk_head(uint8_t *m, uint32_t op)
     return 6u;
 }
 
-/* the engine's word (engine.h ENG_TOK_MARK / ENG_TOK_LEAD) as its frame, F0 .. F7; its length (0: not one) */
+/* the engine's word (engine.h ENG_TOK_MARK / ENG_TOK_LEAD / ENG_TOK_STOP) as its frame, F0 .. F7; its length (0: not one) */
 static uint32_t lk_tok_frame(uint32_t tok, uint8_t *m)
 {
     uint32_t v;
@@ -57,6 +62,11 @@ static uint32_t lk_tok_frame(uint32_t tok, uint8_t *m)
         m[6] = (uint8_t)((tok >> 8) & 0x3Fu), m[7] = (uint8_t)((tok >> 14) & 7u), m[8] = (uint8_t)(v & 0x7Fu),
         m[9] = (uint8_t)(v >> 7), m[10] = 0xF7u;
         return 11u;
+    }
+    if ((tok & 0xF0u) == ENG_TOK_STOP) {
+        lk_head(m, 2u);
+        m[6] = (uint8_t)((tok >> 8) & 0x3Fu), m[7] = 0xF7u;
+        return 8u;
     }
     return 0;
 }
@@ -130,6 +140,11 @@ static int lk_parse(const uint8_t *p, uint32_t n, lk_msg *g)
         g->kind = LK_PAL;
         g->a = (uint8_t)(p[5] & 7u), g->v = (uint16_t)(p[6] | (uint32_t)p[7] << 7);
         return 1;
+    }
+    if (p[4] == 2u && n == 6u) {
+        g->kind = LK_STOP;
+        g->a = p[5];
+        return g->a != 0u && g->a < 64u;
     }
     return 0;
 }

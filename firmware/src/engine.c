@@ -1182,6 +1182,11 @@ typedef struct { uint32_t n, t, per, rate, len, ahead; } fol_t;
 static fol_t fol ENG_POOL;
 static volatile uint32_t fol_heard ENG_POOL;
 static uint8_t top_late;
+/* FM-1 LINK's stop word (eng_stop_clk, the leader's play once ending): while the transport runs the follower takes no
+ * tick from the clock counted fol_stop on before it comes (fol_stop_on), so it plays no step of a pass the leader does not
+ * play; the Stop that follows stops it. Off with the transport, and at a start */
+static uint32_t fol_stop ENG_POOL;
+static volatile uint8_t fol_stop_on ENG_POOL;
 #define FOL_TPS8 ((uint32_t)((24000000ull << 8) / ENG_SR))              /* 24 MHz counts a sample, Q8 */
 #define FOL_SPT32 ((uint32_t)(((uint64_t)ENG_SR << 32) / 24000000u))    /* samples a 24 MHz count, Q32 */
 /* MIDI Start (eng_transport_top, #870) and Continue after a Song Position (eng_transport_at, #596): the main loop notes the
@@ -1214,6 +1219,9 @@ static uint32_t once_cin;
 /* play once: the sample of this block where the last Steps track still playing its passes ends them (steps_once_at; -1
  * not in this block). From there no track plays a note more: a shorter track loops until then (D-820) */
 static int32_t once_end_at = -1;
+/* play once: its Stop went out already, right after the pass's last tick (render_voice, clock_out.h edge -3), so the
+ * transport's stop at the pass's end sends none */
+static uint8_t once_early ENG_POOL;    /* (the pool: .bss keeps its 4 KB spare, build.py) */
 /* REC's count-in click (D-803, eng_count_in): the main loop's request (the ticks then, the bars; 0 none) counts cin_gen
  * up and a block while the transport runs takes it (cin_seen); then the bar it starts on and the one it ends on, in
  * ticks from the transport's start (eng_run_ticks), as seq_ui.c seq_cin_poll counts them */
@@ -1225,10 +1233,11 @@ static uint32_t cin_from, cin_end;
  * start waits for tick `at` (E.ticks), 2 play once's count-in waits for tick `at`, 3 play once counts in on the clock that
  * goes on (its transport starts on the tick that ends the bar); fut: a MIDI start for a clock still to come
  * (eng_transport_clk); ext: the count-in counts the followed clock (eng_count_in_clk), stopped too; bars: its bars; catch:
- * eng_link_catch asked; tok, tok_at: the render's word for the link and its place among its ticks */
+ * eng_link_catch asked; tok, tok_at: the render's word for the link and its place among its ticks; stop: play once's end
+ * told the link already (ENG_TOK_STOP) */
 static struct {
     uint32_t lead, at, tok, clicks;
-    uint8_t st, fut, ext, bars, tok_at, cin_own, cin_ext;
+    uint8_t st, fut, ext, bars, tok_at, cin_own, cin_ext, stop;
     volatile uint8_t catch;
 } lnk ENG_POOL;
 static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > TIME > TEMPO > CLICK (eng_click_mode) */
@@ -7049,6 +7058,11 @@ void eng_clock_follow(uint32_t n, uint32_t t, uint32_t per, uint32_t ahead)
     f->ahead = ahead;
 }
 void eng_clock_heard(uint32_t t) { fol_heard = t; }
+void eng_stop_clk(uint32_t clk)
+{
+    fol_stop = clk;
+    fol_stop_on = 1;
+}
 /* the follower's ticks for the block at `off` of n samples (render_voice): the count of ticks to reach by its end, from
  * E.clk_seen on (got: the ticks counted, as without a period; stopped, no more than those), and in *at the sample of
  * the first one past E.clk_seen (0: its time went by) */
@@ -7063,6 +7077,12 @@ ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int3
     d = clampi((int32_t)(t0 + ((n * FOL_TPS8) >> 8) - f->t), -(1 << 25), 1 << 25);   /* (the block's end) */
     tgt = f->n + (uint32_t)(int32_t)(((int64_t)d * (int32_t)f->rate) >> 48);
     cap = run ? f->n + f->ahead : got;
+    if (ENG_RARELY(fol_stop_on) && run) {       /* (FM-1 LINK's stop word: not the clock the leader stops on, nor after
+                                                 * it, before it comes) */
+        uint32_t s = (int32_t)(got - (fol_stop - 1u)) > 0 ? got : fol_stop - 1u;
+        if ((int32_t)(cap - s) > 0)
+            cap = s;
+    }
     if ((int32_t)(tgt - cap) > 0)
         tgt = cap;
     else if ((int32_t)(got - 1u - tgt) > 0)
@@ -13672,6 +13692,35 @@ static int32_t steps_once_at(uint32_t n)
     }
     return end;
 }
+/* play once (D-820), with the FM-1's own clock: the ticks from this block's start to the one on which the last track still
+ * playing its passes ends them (the next pass's tick 0, which clock out does not send: once_check), 1 the block's first;
+ * the steps counted as steps_turn_at counts them, from where each track stands before the block (a step every ht / 2
+ * ticks); 0 when not foreseen within 63 ticks (a track with passes to go, one not started, a step half a tick on: 1/64).
+ * Its uses: the Stop right after the pass's last tick, and FM-1 LINK's stop word (render_voice) */
+ENG_RARE uint32_t steps_once_ticks(void)
+{
+    uint32_t k, end = 0;
+    for (k = 0; k < E.norder; k++) {
+        const node_t *nd = &E.node[E.order[k]];
+        const inst_t *it;
+        int32_t ht, need, q;
+        if (nd->type != T_STEPS || E.trk_once[nd->trk] < 2u)
+            continue;
+        it = &inst_pool[nd->inst0];
+        ht = steps_ht(it, nd->trk);
+        if (E.trk_once[nd->trk] > 2u || !it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1))
+            return 0;
+        need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit;
+        if (need < 1)
+            return 0;
+        q = (ht - it->s.stp.count + 1) / 2;     /* (the next step's tick, then a step every ht / 2) */
+        q = (q < 1 ? 1 : q) + (need - 1) * (ht / 2);
+        if (q > 63)
+            return 0;
+        end = (uint32_t)q > end ? (uint32_t)q : end;
+    }
+    return end;
+}
 
 /* The step sequencer (modules.ts seq): out is the current step all the time, gate follows the clock unless the step is a
  * rest (fully down, -1). A rising clock edge advances (fwd, back, pendulum, random), a rising reset edge goes to step 1. */
@@ -16911,6 +16960,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             lnk.st = 0;
         if (c == 1u && E.loaded) {
             once_st = 1;
+            lnk.stop = once_early = 0;
             once_cin = 0;
             once_first = 1;
             if (lnk.lead && !clk_ext) {          /* (FM-1 LINK's lead: beat 1 on a tick of the clock that goes on) */
@@ -16967,12 +17017,13 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             tick_skip = 0;
             ff_ticks = 0;
             if (!run) {
-                top_wait = top_ff = top_late = lnk.fut = 0;
+                top_wait = top_ff = top_late = lnk.fut = fol_stop_on = 0;
                 if (lnk.st == 1u)
                     lnk.st = 0;
             }
             if (ENG_RARELY(top_gen != top_seen)) {   /* MIDI Start (eng_transport_top) or Continue after a Song */
                 top_seen = top_gen;                  /* Position (eng_transport_at): on the next MIDI tick after it. */
+                fol_stop_on = 0;                     /* (a start: the stop word's run is over) */
                 top_wait = top_ask_wait ? TOP_WAIT : 0u;   /* The ticks before it are the old run's, counted now; */
                 top_ff = top_ask_at;                 /* running, a block stopped first, and the ticks after the */
                 lnk.fut = (int32_t)(top_clk - t) > 0;   /* (FM-1 LINK: a start for a clock still to come, eng_transport_clk) */
@@ -17033,6 +17084,10 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             if (ENG_RARELY(run != cko.run)) {    /* MIDI clock out: the transport's edge, and tick 0 on a start's first sample */
                 cko.run = run;
                 cko.edge = (int8_t)((run ? 1 : -1) * (once_edge ? 2 : 1));
+                if (!run && once_early) {        /* (play once's Stop went already, after the pass's last tick) */
+                    cko.edge = -1;
+                    once_early = 0;
+                }
                 if (run && !clk_ext && !ahead && cko.n < CKO_MAX)
                     cko.off[cko.n++] = (uint16_t)off;
                 if (!run && nto.n)               /* (Note Out: the notes it left on go off with the transport) */
@@ -17157,6 +17212,20 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         }
         once_end_at = ENG_RARELY(once_st == 2u) ? steps_once_at(n) : -1;   /* (play once: where a shorter track's looping
                                                                          * ends, D-820) */
+        if (ENG_RARELY(once_st == 2u) && !clk_ext && E.tick_n > 0 && !once_early) {   /* play once's end ahead (the */
+            uint32_t k1 = steps_once_ticks();   /* 1.42.0 RC's n4): an FM-1 that follows runs its clock up to a tick and
+                                                 * more past the last that came, so a Stop on the pass's end comes after
+                                                 * it played the next pass's first step */
+            if (k1 && lnk.lead && !lnk.stop && !lnk.tok) {   /* (FM-1 LINK: the stop word, as soon as it is foreseen) */
+                lnk.tok = ENG_TOK_STOP | k1 << 8;
+                lnk.tok_at = (uint8_t)n0;
+                lnk.stop = 1;
+            }
+            if (k1 == (uint32_t)E.tick_n + 1u && !cko.edge) {   /* (this block's last tick is the pass's last: the Stop */
+                cko.edge = -3;                                   /* right after it, a tick ahead of the end) */
+                once_early = 1;
+            }
+        }
         for (k = 1; k <= E.ngrp; k++) {                 /* each part: its pitch flaws, detune + drift (engine.ts render), */
             const grp_t *g = &E.grp[k];                 /* every block, so the wander does not depend on the amount; idle */
             for (v = 0; v < g->parts; v++) {            /* parts woken by a note, else run every IDLE_CHECK-th block, each */
