@@ -1,0 +1,142 @@
+{
+ "all_pass": false,
+ "failed": [
+  "s1"
+ ],
+ "missing": [
+  "mB",
+  "A3",
+  "c0",
+  "n4",
+  "Z-set-B"
+ ],
+ "required": [
+  "g0",
+  "S0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "up0",
+  "s1",
+  "m1",
+  "m2",
+  "k1",
+  "n1",
+  "up1",
+  "r8",
+  "c1",
+  "c3",
+  "S2",
+  "mB",
+  "A3",
+  "c0",
+  "n4",
+  "Z-set-A",
+  "Z-set-B",
+  "Z-B",
+  "Z-A"
+ ],
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package f0fab36eaf6f0c75 named in qual/pipeline.log (D-123, D-153)"
+  },
+  {
+   "id": "S0",
+   "ok": true,
+   "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical"
+  },
+  {
+   "id": "up0",
+   "ok": true,
+   "what": "control on 1.41.2: {'bytes': 804, 'chunks': 2, 'acks': [0, 1], 'read_back_same': False, 'deleted': 8, 'ok': False} (want chunk 1 refused with 1, bad offset or size: the bug #1849 fixes; nothing stored)"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.2 s: modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.42.0"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72018 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 10216278: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "s1",
+   "ok": false,
+   "what": "state 8 ok, 0 FAIL (state.json); by area and page: 4 of 4"
+  },
+  {
+   "id": "m1",
+   "ok": true,
+   "what": "11 of 11 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 137', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'OFF'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'OFF', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'OFF', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'OFF'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '50%', 'LIMITER': '-6 DB'}; SOUND > EQ: {'LOW': '+8.0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'IGNORE'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'OFF'}; SYSTEM > UPDATE: {'UPDATE MODE': 'TURN >', 'FACTORY RESET': 'TURN >'}"
+  },
+  {
+   "id": "m2",
+   "ok": true,
+   "what": "GLO: ['TIME', 'TEMPO']; ALGO -1: ['TIME', 'SYNC OUT']; HOME: ['TIME', 'TEMPO']; HOME: ['IO 4', 'VCO']; GLO: ['TIME', 'TEMPO']; SELECT -1: ['SYSTEM', 'PANEL']; SELECT +1: ['TIME', 'TEMPO']; GLO: ['IO 4', 'VCO']"
+  },
+  {
+   "id": "up1",
+   "ok": true,
+   "what": "{'bytes': 804, 'chunks': 2, 'acks': [0, 0], 'read_back_same': True, 'deleted': 0, 'ok': True} (1.42 keeps chunk 0 across LIVE, PRESETS, SLOT_INFO; up0 on 1.41.2 for contrast: control on 1.41.2: {'bytes': 804, 'chunks': 2, 'acks': [0, 1], 'read_back_same': False, 'deleted': 8, 'ok': False} (want)"
+  },
+  {
+   "id": "k1",
+   "ok": true,
+   "what": "K4 read ['OFF', 'COUNT-IN', 'ALWAYS']; clicks started in 4 s running: ALWAYS 9, OFF 0; put back OFF (was OFF)"
+  },
+  {
+   "id": "n1",
+   "ok": true,
+   "what": "COUNT-IN shown True (COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | FROM EDITOR | KEYS WIRED | 120 | = OCT =); count-ins 1, clicks 4; REC on the screen after it False"
+  },
+  {
+   "id": "c1",
+   "ok": true,
+   "what": "RC {'n': 42, 'median_ms': 3.11, 'mean_ms': 3.22, 'sd_ms': 0.63, 'p05_ms': 2.92, 'p95_ms': 3.41, 'first_ms': 7.14, 'steady_median_ms': 3.11, 'steady_sd_ms': 0.15} (1.41.0's c1: steady median 3.07 sd 0.07, first 11.47)"
+  },
+  {
+   "id": "c3",
+   "ok": true,
+   "what": "{\"latency_us\": 3441.97998046875, \"run1_pulses\": 8, \"after_stop\": 0, \"spp_first_us\": -460.7548828125, \"stall_extra\": 0, \"run3_pulses\": 8, \"run3_offsets_us\": [-573, -530, -513, -372, -198, -22, -81, -359], \"diag216\": [500028, 4294965333, 5751, 4294966753, 0, 762, 0, 0]}"
+  },
+  {
+   "id": "r8",
+   "ok": true,
+   "what": "{'pages_seen': 32, 'dco2': True, 'dcw2': True, 'dca2': True}"
+  },
+  {
+   "id": "S2",
+   "ok": true,
+   "what": "both on the RC 1.42.0 (f0fab36eaf6f0c75)"
+  },
+  {
+   "id": "Z-set-A",
+   "ok": true,
+   "what": "rig A's settings put back; palette entries (2, 3) as before"
+  },
+  {
+   "id": "Z-B",
+   "ok": true,
+   "what": "rig B restored: rigbsnap restore exit 0, snap identical, factory region identical, reads that differ none"
+  },
+  {
+   "id": "Z-A",
+   "ok": true,
+   "what": "rig A restored (restore1412.sh exit 0):    11:11 Release142-rig-restore: restored to snap-normal1412: rigsnap identical, state ok, 2 CORES; barred no. rig free"
+  }
+ ]
+}

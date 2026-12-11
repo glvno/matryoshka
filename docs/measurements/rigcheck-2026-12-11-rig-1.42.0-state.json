@@ -1,0 +1,67 @@
+{
+ "mode": "state",
+ "info": "protocol 1, max modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.42.0",
+ "factory": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72018 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 10216278: in the region; Bluetooth radio program (format 3): in the region",
+ "cores": "2 CORES; barred no; trace 0xc1000002; split on\nself-test passed 315, failed 0; refused jobs 0; jobs done 12548; core 1 stack 1768 B used; longest wait 840 us since the last read",
+ "master_q12": 1097,
+ "master_db": -4.88,
+ "noise_dbfs": -120.0,
+ "menu_mpe": "MIDI | NOTES | 1 | MIDI CHANNEL | OFF | MIDI OUT | OFF | VEL TO LEVEL | OFF | MPE EXP | INIT | KEYS WIRED | 137 | = OCT =",
+ "menu_transport": "TIME | SYNC OUT | OFF | CLOCK OUT | ON | TRANSPORT OUT | - | - | INIT | KEYS WIRED | 137 | = OCT =",
+ "menu_tempo": "TIME | TEMPO | GLOBAL 137 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | OFF | CLICK | INIT | KEYS WIRED | 137 | = OCT =",
+ "menu_connections": "LINK | CONNECTIONS | OFF | BLUETOOTH | OFF | FM-1 LINK | NONE | FORGET | IGNORE | EDITOR | INIT | KEYS WIRED | 137 | = OCT =",
+ "checks": [
+  {
+   "name": "firmware 1.42.0",
+   "ok": true,
+   "info": "les 255, flash ok, patch loaded, delays 255, firmware 1.42.0"
+  },
+  {
+   "name": "factory region set b5d20b",
+   "ok": true,
+   "info": " set b5d20b, 72018 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 10216278: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "name": "2 cores, none barred",
+   "ok": true,
+   "info": "passed 315, failed 0; refused jobs 0; jobs done 12548; core 1 stack 1768 B used; longest wait 840 us since the last read"
+  },
+  {
+   "name": "MASTER above the measurement floor (master_q12 1097: -4.88 dB against the reference 1925; the quietest check -64.9 dBFS at least 20 dB over the capture floor -120.0 dBFS / quantization -101.1)",
+   "ok": true,
+   "info": 1097
+  },
+  {
+   "name": "GLO > MIDI > NOTES: MIDI CHANNEL 1, MIDI OUT OFF, MPE EXP OFF",
+   "ok": true,
+   "info": {
+    "MIDI CHANNEL": "1",
+    "MIDI OUT": "OFF",
+    "MPE EXP": "OFF"
+   }
+  },
+  {
+   "name": "GLO > TIME > SYNC OUT: CLOCK OUT OFF, TRANSPORT OUT ON",
+   "ok": true,
+   "info": {
+    "CLOCK OUT": "OFF",
+    "TRANSPORT OUT": "ON"
+   }
+  },
+  {
+   "name": "GLO > TIME > TEMPO: TEMPO GLOBAL 137",
+   "ok": true,
+   "info": "TIME | TEMPO | GLOBAL 137 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | OFF | CLICK | INIT | KEYS WIRED | 137 | = OCT ="
+  },
+  {
+   "name": "GLO > LINK > CONNECTIONS: BLUETOOTH OFF, FM-1 LINK OFF, EDITOR IGNORE",
+   "ok": true,
+   "info": {
+    "BLUETOOTH": "OFF",
+    "FM-1 LINK": "OFF",
+    "EDITOR": "IGNORE"
+   }
+  }
+ ],
+ "all_ok": true
+}
