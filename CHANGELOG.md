@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Fixed: at the end of play once, a second FM-1 following the FM-1's clock no longer plays one more step** ([D-1862](docs/ledger/link-and-midi.md#D-1862)). An FM-1 that follows a clock plays each clock a little before it arrives, so the Stop at the end of the pass came after it had already played the next pass's first step. The FM-1 now sends its Stop right after the pass's last clock, and over FM-1 LINK it tells the other FM-1 in advance where play once ends. Install the update on both FM-1s.
+- **Fixed: at the end of play once, a second FM-1 following the FM-1's clock no longer plays one more step** ([D-1864](docs/ledger/link-and-midi.md#D-1864)). An FM-1 that follows a clock plays each clock a little before it arrives, so the Stop at the end of the pass came after it had already played the next pass's first step. The FM-1 now sends its Stop right after the pass's last clock, and over FM-1 LINK it tells the other FM-1 in advance where play once ends. Install the update on both FM-1s.
 
 ## 1.42.1 — 2026-12-11
 

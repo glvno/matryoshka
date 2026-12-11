@@ -19,7 +19,7 @@
  *                     right before it, as for any device.
  *   palette switch    F0 7D 4D 31 0E 01 e lo hi F7 (op 1): the other FM-1's own palette entry e (0..7) on bar line
  *                     lo | hi << 7 (bars from the song's top), 0x3FFF at once.
- *   stop              F0 7D 4D 31 0E 02 k F7 (op 2, D-1862): play once's passes end on the k-th clock after it (1..63), the
+ *   stop              F0 7D 4D 31 0E 02 k F7 (op 2, D-1864): play once's passes end on the k-th clock after it (1..63), the
  *                     clock the leader does not send; the follower runs its clock no further than the one before it
  *                     until the Stop comes, so it plays no step of a next pass. Sent with the lead on, in order with
  *                     the clock, once a play once's end is 63 clocks off or nearer (engine.c steps_once_ticks); an FM-1
