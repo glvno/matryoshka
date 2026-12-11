@@ -47,6 +47,13 @@ export function radioMissing(info: FactoryInfo, set: FactorySet | null): boolean
   return info.radioReads !== undefined && !info.radioOk && set?.radio === info.radioReads;
 }
 
+/** what an install after a firmware update finds out of date on the FM-1 (null: nothing, so it skips the factory sounds):
+ *  'set' when it holds no valid, finished copy of `set`, else 'help' or 'radio' as factoryOffer would offer them */
+export function staleFactoryPart(info: FactoryInfo, set: FactorySet): 'set' | 'help' | 'radio' | null {
+  if (info.state !== 1 || info.writing || parseInt(set.set, 16) !== info.set) return 'set';
+  return helpMissing(info, set) ? 'help' : radioMissing(info, set) ? 'radio' : null;
+}
+
 /** the FM-1 refuses its region's layout (FACT_INFO state 2) because the layout is older than the one its firmware reads:
  *  firmware 1.38 reads layout 7 alone (D-1705), so an FM-1 updated from 1.37 or older keeps its old set until this one */
 const olderSet = (info: FactoryInfo): boolean => info.state === 2 && info.layout < info.reads;

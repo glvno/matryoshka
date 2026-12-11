@@ -4,7 +4,7 @@
 // FACT_COMMIT).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { factoryLine, factoryOffer, installFactory, pickSet, sectorPages, sectorSum, type Ask, type FactorySet } from './factory-content';
+import { factoryLine, factoryOffer, installFactory, pickSet, sectorPages, staleFactoryPart, sectorSum, type Ask, type FactorySet } from './factory-content';
 import { crc16, FACT, FACT_HEADER, FACT_SIZE, parse, type FactoryInfo, type Parsed } from './protocol';
 import { crc32 } from '../scripts/factory-region';
 
@@ -164,4 +164,13 @@ describe('the install over the link (#915)', () => {
     bad[16] ^= 1;   // (the body's CRC-32 in the header no longer matches)
     await expect(installFactory(fm1.ask, bad)).rejects.toThrow(/FACT_COMMIT/);
   });
+});
+
+describe('staleFactoryPart (the installer after a firmware update)', () => {
+  const s = set({ set: 'c8ed42', help: ['12345678'], radio: 3 });
+  const held = (o: Partial<FactoryInfo>) => info({ version: 11, set: 0xc8ed42, helpSig: 0x12345678, helpOk: true, radioReads: 3, radioOk: true, ...o });
+  it('skips the same set with current help and radio', () => expect(staleFactoryPart(held({}), s)).toBeNull());
+  it('installs the same set when its help text is older', () => expect(staleFactoryPart(held({ helpOk: false }), s)).toBe('help'));
+  it('installs the same set when its radio program is missing', () => expect(staleFactoryPart(held({ radioOk: false }), s)).toBe('radio'));
+  it('installs a newer set', () => expect(staleFactoryPart(held({ set: 0x111111, version: 10 }), s)).toBe('set'));
 });

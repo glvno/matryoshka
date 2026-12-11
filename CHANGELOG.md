@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updating the firmware from the Flash tab now also brings the factory sounds' help text and Bluetooth radio program up to date, so the FM-1 no longer asks for the factory sounds again after an update.
+
 ## 1.42.1 — 2026-12-11
 
 - **Editor 1.42.1: Escape takes you back to the patch canvas, the Install panel shows its progress first, and the changelog opens over the editor** ([D-1768](docs/ledger/releases.md#D-1768)). This is an editor update only: the FM-1 stays on firmware 1.42.0, and the firmware the editor offers is still 1.42.0's.
