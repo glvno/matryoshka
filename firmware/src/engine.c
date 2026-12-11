@@ -1186,7 +1186,7 @@ static uint8_t top_late;
  * tick from the clock counted fol_stop on before it comes (fol_stop_on), so it plays no step of a pass the leader does not
  * play; the Stop that follows stops it. Off with the transport, and at a start */
 static uint32_t fol_stop ENG_POOL;
-static volatile uint8_t fol_stop_on;
+static volatile uint8_t fol_stop_on ENG_POOL;
 #define FOL_TPS8 ((uint32_t)((24000000ull << 8) / ENG_SR))              /* 24 MHz counts a sample, Q8 */
 #define FOL_SPT32 ((uint32_t)(((uint64_t)ENG_SR << 32) / 24000000u))    /* samples a 24 MHz count, Q32 */
 /* MIDI Start (eng_transport_top, #870) and Continue after a Song Position (eng_transport_at, #596): the main loop notes the
@@ -1221,7 +1221,7 @@ static uint32_t once_cin;
 static int32_t once_end_at = -1;
 /* play once: its Stop went out already, right after the pass's last tick (render_voice, clock_out.h edge -3), so the
  * transport's stop at the pass's end sends none */
-static uint8_t once_early;
+static uint8_t once_early ENG_POOL;    /* (the pool: .bss keeps its 4 KB spare, build.py) */
 /* REC's count-in click (D-803, eng_count_in): the main loop's request (the ticks then, the bars; 0 none) counts cin_gen
  * up and a block while the transport runs takes it (cin_seen); then the bar it starts on and the one it ends on, in
  * ticks from the transport's start (eng_run_ticks), as seq_ui.c seq_cin_poll counts them */
