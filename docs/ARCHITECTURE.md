@@ -44,12 +44,12 @@ The name and return level occupy the settings header’s unused name field, with
 
 **What a host sends on the USB return (#1702).** The FM-1 counts the return's packets from boot, in `usb_return.h` (`urd`, in NOINIT, zeroed at boot). Reading the counts never resets them, so they can be read on another host after a session, without a power cycle. `tools/m1_link.py ureturn [SECONDS]` reads and prints them, with page 143's ring underruns.
 - DIAG page 102, eight 32-bit words:
-  - the USB frames while the stream was open (counted from the frame number of each start-of-frame packet, so a late poll loses none);
+  - the USB frames from each stream's first packet to its last (counted from the frame number of each start-of-frame packet, so a late poll loses none). The frames before a stream's first packet and after its last are left out: a host takes a while to start sending and to close the stream;
   - packets under 44 frames, of 44, of 45, and of other sizes (over 180 bytes or not whole frames);
   - the packets dropped: with the controller's error bits (`RXCSR1 & 0x0c`), over 180 bytes, not whole frames. These three stop at 65,535.
 - DIAG page 103, eight 32-bit words:
   - the frames with no packet (the frames less every packet);
-  - the longest run of them and the `fm1_ms` when it ended. A packet read one poll late, in the next frame, shows as a run of 1;
+  - the longest run of them between two packets, and the `fm1_ms` when it ended. A packet read one poll late, in the next frame, shows as a run of 1;
   - the feedback values loaded (the last one taken) and the frames where the host had not yet read the last one. The feedback endpoint asks for one read in 16 frames;
   - the frames since the last packet, `fm1_ms` now, and the stream's alternate setting (bits 0..7) with the last frame number (bits 16..).
 

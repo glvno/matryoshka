@@ -23,18 +23,21 @@ static uint32_t ur_underruns, ur_overruns;
 static uint16_t ur_frame;               /* the SOF frame number last seen (11 bits; 0xffff: none since the stream opened) */
 
 /* #1702: what the host sent while the stream was open, counted since boot and never reset (DIAG pages 102 and 103, main.c
- * m1_diag; tools/m1_link.py ureturn). frames: USB frames (from the SOF frame number, so a late poll loses none); packets
- * by size in frames, and the ones dropped: the controller's error bits, over 180 bytes, not whole frames. frames less all
- * packets is the frames with no packet. run: frames since the last packet; run_max the longest run of frames with none
- * (a packet read one poll late, in the next frame, shows as a run of 1), at fm1_ms run_ms. fb_taken: frames whose
- * feedback was loaded, the last one having been taken (or none waiting); fb_skipped: frames where the host had not read it
- * yet (the feedback endpoint's bRefresh asks for one read in 16). The drop counts stop at 65,535. */
+ * m1_diag; tools/m1_link.py ureturn). frames: USB frames from each stream's first packet to its last (from the SOF frame
+ * number, so a late poll loses none; the frames before a stream's first packet and after its last are not the host's
+ * gaps); packets by size in frames, and the ones dropped: the controller's error bits, over 180 bytes, not whole frames.
+ * frames less all packets is the frames with no packet. run: frames since the last packet; run_max the longest run of
+ * frames with none between two packets (a packet read one poll late, in the next frame, shows as a run of 1), ended at
+ * fm1_ms run_ms. fb_taken: frames whose feedback was loaded, the last one having been taken (or none waiting);
+ * fb_skipped: frames where the host had not read it yet (the feedback endpoint's bRefresh asks for one read in 16). The
+ * drop counts and the run stop at 65,535. */
 #ifndef UR_DIAG_MEM
 #define UR_DIAG_MEM
 #endif
 static struct {
     uint32_t frames, n_lt44, n_44, n_45, fb_taken, fb_skipped, run_ms;
     uint16_t err, big, odd, run, run_max;
+    uint8_t armed;                      /* the stream's first packet came: count its frames */
 } urd UR_DIAG_MEM;   /* (device: NOINIT, zeroed at boot: main.c) */
 #define UR_COUNT16(x) ((x) += (x) != 0xffffu)
 
@@ -61,30 +64,32 @@ static void ur_receive(const uint8_t *p, uint32_t bytes)
     ur_w = w + n;
 }
 /* one OUT packet the controller received, bytes long; csr: its RXCSR1 (0x0c: OverRun or DataError) */
-static void ur_packet(const uint8_t *p, uint32_t csr, uint32_t bytes)
+static void ur_packet(const uint8_t *p, uint32_t csr, uint32_t bytes, uint32_t now_ms)
 {
+    uint32_t run = urd.armed ? urd.run : 1u;    /* the frames since the last packet, this one's included */
+    urd.frames += run;
+    if (run - 1u > urd.run_max && run) { urd.run_max = (uint16_t)(run - 1u); urd.run_ms = now_ms; }
     urd.run = 0;
+    urd.armed = 1;
     if (csr & 0x0cu) UR_COUNT16(urd.err);
     else if (bytes > 180u) UR_COUNT16(urd.big);
     else ur_receive(p, bytes);
 }
 /* every poll while the stream is open, with the SOF frame number: 1 when a new frame began (send the feedback) */
-static int ur_sof(uint32_t frame, uint32_t now_ms)
+static int ur_sof(uint32_t frame)
 {
     if (frame == ur_frame) return 0;
-    uint32_t d = ur_frame > 0x7ffu ? 1u : (frame - ur_frame) & 0x7ffu, run = urd.run + d;
+    uint32_t run = urd.run + (ur_frame > 0x7ffu ? 1u : (frame - ur_frame) & 0x7ffu);
     ur_frame = (uint16_t)frame;
-    urd.frames += d;
-    if (run > 0xffffu) run = 0xffffu;
-    urd.run = (uint16_t)run;
-    if (run - 1u > urd.run_max) { urd.run_max = (uint16_t)(run - 1u); urd.run_ms = now_ms; }
+    urd.run = (uint16_t)(run > 0xffffu ? 0xffffu : run);
     return 1;
 }
-/* the stream (re)opens or the bus sleeps: the frames until its next SOF are none of the stream's */
+/* the stream (re)opens or the bus sleeps: the frames until its next packet are none of the host's gaps */
 static void ur_sof_restart(void)
 {
     ur_frame = 0xffffu;
     urd.run = 0;
+    urd.armed = 0;
 }
 /* UAC1 10.14 frames/ms. One call per USB frame. A slow fill servo adjusts
  * the host's packet sizes to the FM-1 clock; no resampling of audio. */

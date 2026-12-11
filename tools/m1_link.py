@@ -1551,7 +1551,8 @@ def ureturn_lines(w):
     fr, lt, n44, n45, other, err, big, odd = w[0:8]
     gap, run_max, run_ms, taken, skipped, run, now, flags = w[8:16]
     fb = taken + skipped
-    return [f"USB return since boot: stream {'open' if flags & 0xFF else 'closed'}, USB frames while open {fr}; packets "
+    return [f"USB return since boot: stream {'open' if flags & 0xFF else 'closed'}, USB frames from each stream's first "
+            f"packet to its last {fr}; packets "
             f"under 44 frames {lt}, 44 {n44}, 45 {n45}, other sizes {other} (over 180 B or not whole frames)",
             f"  dropped: controller errors {err}, over 180 B {big}, not whole frames {odd} (each stops at 65,535)",
             f"  frames with no packet {gap}; the longest run {run_max} frames"

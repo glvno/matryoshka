@@ -867,7 +867,7 @@ static void ur_service(void)
         again = sie_rd(S_FRAME2) & 7u;
     } while (hi != again && usb.up);
     uint16_t frame = (uint16_t)(lo | again<<8);
-    if (ur_sof(frame, fm1_ms)) {
+    if (ur_sof(frame)) {
         uint32_t feedback = ur_feedback();
         sie_wr(S_INDEX, 3);
         if (!(sie_rd(S_TXCSR1) & 1u)) {
@@ -883,7 +883,7 @@ static void ur_service(void)
     if (csr & 1u) {
         uint32_t n = sie_rd(S_RXCOUNT1) | sie_rd(S_RXCOUNT2)<<8;
         fm1_usb_rx_sync();
-        ur_packet(ur_rx, csr, n);
+        ur_packet(ur_rx, csr, n, fm1_ms);
         sie_wr(S_RXCSR1, 0x10);
     }
 }
