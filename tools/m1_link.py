@@ -13,10 +13,10 @@
   tools/m1_link.py note 60 [seconds]
   tools/m1_link.py program N              (factory patch N, MIDI program change)
   tools/m1_link.py cpu                    (the audio ISR's load: now, and the peak since the last cpu read)
-  tools/m1_link.py meq [LOW MID HIGH [FREQ]]   (#1107, D-938: the master EQ, GLO > EQ: read it, or set the gains in dB
+  tools/m1_link.py meq [LOW MID HIGH [FREQ]]   (#1107, D-938: the master EQ, GLO > SOUND > EQ: read it, or set the gains in dB
                                            (half-dB steps, +-12) and MID FREQ's index (0..38: 100 Hz x 2^(i/6), 20 = 1 kHz))
   tools/m1_link.py settings               (DEVICE_SETTINGS' longer read: the name, USB return level and serial, and VEL
-                                           TO LEVEL, GLO > PANEL 2/2, D-1460; reads only)
+                                           TO LEVEL, GLO > MIDI > NOTES, D-1460; reads only)
   tools/m1_link.py palette [get | entry N | go N|cancel | put N SLOT NAME [PATTERN] | clear N | order F1..F8 |
                             scene N NAME [now] | timing]
                                           (#1196: the palette: its 8 positions (1..8), one entry's bytes and presets, switch

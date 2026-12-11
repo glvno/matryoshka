@@ -21,8 +21,8 @@ static volatile uint8_t eng_run = 1;       /* audio.c: the engine renders */
 static void eng_resume(void) { eng_run = (uint8_t)!eng_overload; }   /* (audio.c's) */
 static int32_t patch_gain;                 /* audio.c: the mixer level */
 static volatile uint8_t snd_muted;         /* audio.c: sandbox mode muted the FM-1 */
-static volatile uint8_t out_mono;          /* audio.c: GLO > SYSTEM > OUTPUT: 0 STEREO, 1 MONO, 2 MONO L (#612) */
-static volatile uint8_t out_off;           /* audio.c: GLO > SYSTEM > 3.5MM OUT: 1 OFF, the speaker and the jack silent (#631) */
+static volatile uint8_t out_mono;          /* audio.c: GLO > SOUND > OUTPUT > OUTPUT: 0 STEREO, 1 MONO, 2 MONO L (#612) */
+static volatile uint8_t out_off;           /* audio.c: GLO > SOUND > OUTPUT > 3.5MM OUT: 1 OFF, the speaker and the jack silent (#631) */
 static uint8_t m1_edited;                  /* proto.c: the running patch was edited */
 #define M1_SLOTS 64u
 static uint32_t bank_slots = 60u;          /* proto.c / slotstore.c: the slots there are (the pattern store on) */
@@ -137,7 +137,7 @@ static void lcd_line_out_raw(uint32_t x, uint32_t y, uint32_t w)   /* lcd.c's */
 #include "../src/lcd_ovl.h"          /* lcd_fill, lcd_line_out: lcd.c's, under a card (help_ui.c) */
 
 #include "../src/engine.c"
-#include "../src/master_eq.h"         /* audio.c's: GLO > EQ's settings (#1107) */
+#include "../src/master_eq.h"         /* audio.c's: GLO > SOUND > EQ's settings (#1107) */
 #include "../src/presets.h"
 #ifdef HOST_PANEL_FIXTURES
 /* Stable graph fixtures for panel regressions; retain the actual ROM preset/pattern tables. */

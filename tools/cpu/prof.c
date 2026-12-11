@@ -158,7 +158,7 @@ int main(void)
 #ifndef OLD_PRESET
         else if (kind == 4)                         /* the transport on (1) / off (0): Steps tracks, P-locks */
             eng_transport((int)note);
-        else if (kind == 5)                         /* GLO > SYSTEM > LIMITER: 0 OFF, k = 1..4 (2 as made, D-1128) */
+        else if (kind == 5)                         /* GLO > SOUND > OUTPUT > LIMITER: 0 OFF, k = 1..4 (2 as made, D-1128) */
             eng_limiter(note);
 #endif
         else {

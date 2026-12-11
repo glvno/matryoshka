@@ -1699,7 +1699,7 @@ export const NOTE_OUT_CC_VALUE = 127;
  * its Note Off. A note already on is turned off first; a patch change, a bypass or the transport stopping turns off what
  * it left on. At CC (as made) it sends control change `cc` instead: the rise its value from vel the same way
  * (nothing in vel: NOTE_OUT_CC_VALUE), the fall value 0, and what turns a note off sends value 0. engine.c m_nout reports
- * each message with its sample (eng_note_out), clock_out.h sends it when that sample sounds; MENU > MIDI OUT does not
+ * each message with its sample (eng_note_out), clock_out.h sends it when that sample sounds; GLO > MIDI > NOTES > MIDI OUT does not
  * apply (that is the panel's controls). It has no outputs. The browser's engines send no MIDI: here it does nothing. It
  * runs once (SHARED_TYPES): a gate from a poly voice reaches it summed.
  */
@@ -3823,7 +3823,7 @@ const random: ModuleImpl<RandomState> = {
 
 export const UNISON_MODES = ['off', 'on'];
 export const UNISON_ASSIGN = [...UNISON_MODES, 'share'];
-/** a Voice allocator's MIDI channel: `all` = the device's channel (MENU > MIDI CHANNEL on the FM-1, every channel in the browser) */
+/** a Voice allocator's MIDI channel: `all` = the device's channel (GLO > MIDI > NOTES > MIDI CHANNEL on the FM-1, every channel in the browser) */
 export const KEY_CHANNELS = ['all', ...Array.from({ length: 16 }, (_, i) => `${i + 1}`)];
 /**
  * Voice allocator: a polysynth's CPU. It takes the keys held on its `keys` input (Main's keys) and hands them to `voices`
@@ -3896,7 +3896,7 @@ export interface StepsSound { key: number; left: number; cnt: number; thru?: num
 export const SND_WRAP = 0x80;
 /** how many notes a Steps track sounds at once (a further note ends the oldest) */
 export const TRACK_POLY = 8;
-/** the global time signature (#1011): its meters, in the order the FM-1's GLO > PANEL > TIME SIG and the editor list them;
+/** the global time signature (#1011): its meters, in the order the FM-1's GLO > TIME > TEMPO > TIME SIG and the editor list them;
  * `bar`: a bar in clock ticks (24 a quarter note: the tempo counts quarter notes in every meter, as MIDI clock does);
  * `beat`: a count-in click's ticks (a quarter in x/4, a dotted quarter in 6/8, 9/8 and 12/8, an eighth in 7/8).
  * METER_DEFAULT (4/4) is what plays when no time signature was set (older settings, older firmware). */
@@ -3928,7 +3928,7 @@ export const CLICK_MS = 25;
 export const CLICK_LEVEL_Q16 = 16384;
 export const CLICK_HZ = 1000;
 export const CLICK_ACCENT_HZ = 2000;
-/** the click (GLO › PANEL › CLICK; engine.h ENG_CLICK_*): OFF keeps the count-ins silent, COUNT-IN (as made) clicks them,
+/** the click (GLO › TIME › TEMPO › CLICK; engine.h ENG_CLICK_*): OFF keeps the count-ins silent, COUNT-IN (as made) clicks them,
  *  ALWAYS also clicks each beat while the transport runs */
 export const CLICK_OFF = 0;
 export const CLICK_COUNT_IN = 1;

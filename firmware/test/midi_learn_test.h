@@ -68,7 +68,7 @@ static void midi_learn_tests(void)
     check("  25 ms later the drain tells it the latest value", param_now == told + 2);
     cfg.ch = 2;
     ml_cc(1, 1, 127);
-    check("  another MIDI channel than MENU > MIDI CHANNEL's: nothing", eng_get_param(m, j) == bottom);
+    check("  another MIDI channel than GLO > MIDI > NOTES > MIDI CHANNEL's: nothing", eng_get_param(m, j) == bottom);
     cfg.ch = 0;
     check("MIDI learn: the row's ends turned round", m1_patch_map(1, m, j, 255, 0, 1));
     ml_cc(1, 1, 0);
@@ -155,7 +155,7 @@ static void midi_learn_tests(void)
         check("  which moves the row", mi_r == mi_w && eng_get_param(m, j) == top && !E.grp[0].nheld);
         cfg.ch = 2;
         ml_note(1, 36, 64);
-        check("  on another MIDI channel than MENU > MIDI CHANNEL's the mapping takes nothing, the row stays", eng_get_param(m, j) == top);
+        check("  on another MIDI channel than GLO > MIDI > NOTES > MIDI CHANNEL's the mapping takes nothing, the row stays", eng_get_param(m, j) == top);
         ml_note(1, 36, 0);
         cfg.ch = 0;
         eng_all_notes_off();

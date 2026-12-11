@@ -280,13 +280,16 @@ static void nudge_suite(void)
     later(NUDGE_MS + 100u);
     bank_mask = bank0;
 
-    enc(1, -1);                                         /* (MIDI back round to GUIDE) */
-    check("(the menu's GUIDE tab)", page == PAGE_MENU && menu_tab == MT_GUIDE);
+    enc(0, -1);                                         /* (TIME back round to SYSTEM, ALGO back round to GUIDE) */
+    enc(1, -1);
+    check("(the menu's SYSTEM > GUIDE)", page == PAGE_MENU && menu_pg == MP_GUIDE);
     nudge_snap("guide-env-before");
     tap(BTN_ENV);                                       /* ENV in the settings menu: the environment (D-249) */
     check("ENV in the settings menu opens the environment", page == PAGE_ENV && trail_n == 2);
     tap(BTN_HOME);
-    check("  HOME: back to the menu, on the tab it was on", page == PAGE_MENU && menu_tab == MT_GUIDE && on_screen("PRESS OCT- + OCT+"));
+    check("  HOME: back to the menu, on the page it was on", page == PAGE_MENU && menu_pg == MP_GUIDE && on_screen("PRESS OCT- + OCT+"));
+    tap(BTN_HOME);
+    check("  HOME: SYSTEM's first page", page == PAGE_MENU && menu_pg == MP_PANEL);
     tap(BTN_HOME);
     check("  HOME: the device page", page == 0u);
 
@@ -497,7 +500,7 @@ static void nudge_suite(void)
     m1_live(1);
     cfg.midi_out = 0;                                   /* MIDI OUT off: nothing reaches the editor */
     tap(BTN_SEQ);
-    check("SEQ in sandbox mode, MIDI OUT off: TURN ON MIDI OUT: GLO, K3", nudged(MSG_MIDI_OUT_OFF));
+    check("SEQ in sandbox mode, MIDI OUT off: TURN ON MIDI OUT: GLO>MIDI", nudged(MSG_MIDI_OUT_OFF));
     nudge_snap("midi-out");
     later(NUDGE_MS + 100u);
     m1_live(1);

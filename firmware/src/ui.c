@@ -17,9 +17,9 @@
 static uint32_t cur_preset, sel;
 static int load_err;
 static const char *patch_label;
-#define PAGE_MENU 5u                            /* GLO: the settings menu (menu.c, #395). Its MIDI, PANEL and SYSTEM tabs are
-                                                 * pages of settings drawn as a device page (pages_ui.c menu_tab_page); INFO
-                                                 * and GUIDE are texts */
+#define PAGE_MENU 5u                            /* GLO: the settings menu (menu.c, #395), in areas of pages (#1861): the pages
+                                                 * of settings are drawn as a device page (pages_ui.c menu_rows_page); INFO
+                                                 * and GUIDE are a list and a text under the area's header */
 #define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw) */
 static uint8_t page;                            /* 0: the device page, 5 the menu (6, GLO's own page, went into it: #395), 8 the SEQ page, 9 the environment,
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
@@ -32,23 +32,29 @@ static uint8_t sb_on;                           /* sandbox mode (sandbox_ui.c): 
 static void sandbox_draw(int full);
 static void sandbox_bar(void);
 
-/* the settings' rows (menu.c; the menu's MIDI, PANEL, SYSTEM and EQ tabs show them as pages: pages_ui.c menu_tab_page) */
+/* the settings' rows (menu.c; the menu's pages show them as device pages: pages_ui.c menu_rows_page) */
 #include "device_identity.h"
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET, MR_COUNT };
-/* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
- * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
-enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
-static uint8_t menu_tab;
-static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
-                                                * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2: TEMPO, TIME
-                                                * SIG, COUNT-IN, CLICK, D-936, 2/2: LEDS, VEL TO LEVEL, D-1460, QUANTIZE, D-843, ROW PREVIEW, #1636; SYSTEM 1/4, 2/4: EDITOR,
-                                                * #702, 3.5MM OUT, #631, 3/4: BLUETOOTH, D-1389, TUNING and TUNING OUT, #1795, KNOB ACCEL, 4/4: FM-1 LINK and FORGET, #595) */
-static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI || t == MT_SYSTEM ? 4u : t == MT_PANEL ? 2u : 1u; }   /* a tab's pages */
-static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
-static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */
+/* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
+ * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
+ * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595); SYSTEM: PANEL, UPDATE, INFO (a list of
+ * readings), GUIDE (a text, D-248). Every page but INFO and GUIDE is a page of settings on K1..K4 */
+enum { MA_TIME, MA_MIDI, MA_SOUND, MA_LINK, MA_SYSTEM, MA_COUNT };
+enum { MP_TEMPO, MP_RECORD, MP_SYNC_IN, MP_SYNC_OUT, MP_NOTES, MP_LEARN, MP_PADS, MP_OUTPUT, MP_EQ, MP_TUNING, MP_CONNECTIONS,
+       MP_PANEL, MP_UPDATE, MP_INFO, MP_GUIDE, MP_COUNT };
+static const uint8_t MA_P0[MA_COUNT + 1u] = {MP_TEMPO, MP_NOTES, MP_OUTPUT, MP_CONNECTIONS, MP_PANEL, MP_COUNT};   /* each area's first page */
+static uint8_t menu_pg;                         /* the menu's page on show (MP_*) */
+static uint32_t menu_area(void)                 /* its area */
+{
+    uint32_t a = 0;
+    while (menu_pg >= MA_P0[a + 1u])
+        a++;
+    return a;
+}
+static int menu_page(void) { return page == PAGE_MENU && menu_pg < MP_INFO; }   /* the menu on a page drawn as a device page */
 /* MPE (#1404, experimental): cfg.mpe in the MPE row's order, OFF / AUTO / ON (midi_input.h; settings_ext.h keeps its own
  * byte values) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };
@@ -64,7 +70,7 @@ static struct {
     uint8_t count_in;                   /* REC waits this many bars before it records (#414): 0 off, 1, 2 */
     uint8_t quick;                      /* the quick start shows after power-on (help_ui.c, D-247) */
     uint8_t clock_out;                  /* MIDI clock goes out (CLOCK OUT, clock_out.h, #473) */
-    uint8_t editor_ignore;              /* GLO > SYSTEM > EDITOR at IGNORE (#702): INFO says so and the editor leaves this FM-1
+    uint8_t editor_ignore;              /* GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702): INFO says so and the editor leaves this FM-1
                                          * alone; the firmware itself refuses nothing (proto.c) */
     uint8_t transport_in;               /* MIDI Start, Continue, Stop and Song Position are followed (TRANSPORT IN, #596) */
     uint8_t transport_out;              /* PLAY's Start, Continue, Stop and Song Position go out (TRANSPORT OUT, #596) */
@@ -395,7 +401,7 @@ static void ui_battery(int32_t sample, int host)
  * step held on a device page, seq_ui.c seq_lock_follow, #1213): a header and a footer of their own (pages_ui.c); the
  * other pages have the 20 px top bar */
 static uint8_t seq_lv;                          /* seq_ui.c: the SEQ page shows a device's real page for its held step's locks */
-static int dev_like(void) { return page == 0u || menu_page() || (page == 8u && seq_lv); }
+static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv); }   /* (the menu: its area's header) */
 static uint32_t page_bar_h(void);               /* pages_ui.c: the header's height (LK_HH) */
 static uint32_t bar_h(void) { return dev_like() ? page_bar_h() : BAR_H; }
 
@@ -413,10 +419,12 @@ static void batt_mark_sync(void)
         foot_batt_sync();
 }
 
+#define MSG_FRAME 3u                            /* a message's frame in the menu (bar_text): px */
 static void bar_text(const char *s, uint16_t bg)
 {
     char b[48];
-    uint32_t n = str_len(s), i;
+    uint32_t n = str_len(s), i, h = bar_h(), x = 0, w = 240;
+    uint16_t fg = bg == C_FG || bg == C_ACC || bg == C_RED ? C_BG : C_FG;
     n = n > 47u ? 47u : n;                      /* (a nudge has at most 26, D-249; QUICK START OFF: GLO>SYSTEM 27, D-247; the
                                                  * SEQ bar of a roll in step record about 36, D-809; the palette's NEXT:
                                                  * up to 47, fitted to the bar's pixels, D-942) */
@@ -424,8 +432,16 @@ static void bar_text(const char *s, uint16_t bg)
         b[i] = s[i];
     b[n] = 0;
     bar_fill(bg);
+    if (bg == C_FG && page == PAGE_MENU) {      /* the menu's header is sand (D-1481): a message there is ivory on night in
+                                                 * an ivory frame, so it stands out from the header it covers */
+        x = MSG_FRAME;
+        w = 240u - 2u * MSG_FRAME;
+        lcd_fill(x, MSG_FRAME, w, h - 2u * MSG_FRAME, C_BG);
+        bg = C_BG;
+        fg = C_FG;
+    }
     if (n)
-        text_bc(&FONT_S, 0, (bar_h() - FONT_S.h) / 2u, b, bg == C_FG || bg == C_ACC || bg == C_RED ? C_BG : C_FG, bg, 240, TA_CENTER);
+        text_bc(&FONT_S, x, (h - FONT_S.h) / 2u, b, fg, bg, w, TA_CENTER);
 }
 
 static void pages_draw(int full);
@@ -550,7 +566,7 @@ static void header_draw_now(void)
         if (m1_edited)
             p = put(p, " *");                   /* edited since it was loaded (SAVE writes it into its slot) */
         *p = 0;
-        b[24] = 0;                              /* (the CPU load is in MENU > INFO) */
+        b[24] = 0;                              /* (the CPU load is in GLO > SYSTEM > INFO) */
         msg_until = 0;
         if (dev_like() || page == PAGE_ENV)
             pages_strip();
@@ -656,10 +672,10 @@ static const char *const PANEL_BTN_NAME[ENG_PANEL_BUTTONS] = {"FX", "SEL", "ENV"
 static uint8_t pg_plain;                        /* pages_ui.c: the device page's bars are on screen as it draws them */
 static void view_draw(int full)                 /* whichever page is showing */
 {
-    if (!dev_like() || sb_on)
+    if (!dev_like() || sb_on || (page == PAGE_MENU && !menu_page()))
         pg_plain = 0;
     if (page == PAGE_MENU && !menu_page())
-        menu_draw(full);                        /* (INFO, MANUAL; a settings tab is drawn as a device page) */
+        menu_draw(full);                        /* (INFO, GUIDE; a page of settings is drawn as a device page) */
     else if (page == 8u && !seq_lv)
         seq_draw(full);                         /* (its lock view: the device page, below) */
     else if (page == 11u)

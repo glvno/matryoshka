@@ -45,8 +45,8 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
 static uint32_t fm1_ms, gt_due;
 static void gt_changed(uint32_t now) { gt_due = now | 1u; }
 enum { PAGE_HOME, PAGE_MENU };
-enum { MT_MIDI, MT_PANEL, MT_SYSTEM };
-static uint8_t page, menu_tab, menu_page2;
+enum { MP_TUNING = 9 };                         /* (ui.c's) */
+static uint8_t page, menu_pg;
 #ifndef TUNING_STUBS_HAVE_UI_DIRTY                /* (a harness with its own ui_dirty defines this) */
 static volatile uint8_t ui_dirty;
 #endif

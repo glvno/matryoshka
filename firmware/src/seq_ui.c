@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 morgulbrut */
 /* The SEQ page shows the track's drum grid or piano roll. Drum grids use black keys for rows and white keys for
- * steps, with FX accents, LFO ties and held-step knob edits; a black key sounds the row it picks unless GLO > PANEL 2/2 >
+ * steps, with FX accents, LFO ties and held-step knob edits; a black key sounds the row it picks unless GLO > TIME > RECORD >
  * ROW PREVIEW is OFF and REC does not record the track (#1636). Piano-roll keys play their own pitches outside step
  * record (seq_play_keys); REC plus a running transport records a live take (seq_kbd). OCT changes the keys' octave.
  * SELECT moves the roll's pitch view by eight pitches; SEL + SELECT by one. SEL + a key moves the view to its pitch.

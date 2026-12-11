@@ -7,8 +7,8 @@
 //! 2. sound: silent without keys, a note on a panel key, silent again after the release
 //! 3. pages: GLO (the menu, again: back), PLAY twice, HOME (on the patch's home page: nothing, the page stays), SELECT /
 //!    ALGO (the header shows where they went, no toast; back again: as it was), ALGO then HOME (the device's first page),
-//!    SELECT then HOME (the patch's home page, #391), GLO (the menu's MIDI tab), ALGO until its INFO tab, HOME (back out of
-//!    it), HOME held (nothing, #395)
+//!    SELECT then HOME (the patch's home page, #391), GLO (the menu, on TIME > TEMPO), SELECT and ALGO until SYSTEM > INFO, GLO (back out
+//!    of it), HOME held (nothing, #395)
 //! 4. PRESET encoder: alone, the focused device's preset (#395); HOME held, forward, forward, back
 //!    then K1..K4 on the test's own patch (knobs): a fast click only after one the same way, HOME held a fine click (#340)
 //! 5. TRS MIDI: program change, a note, then every factory patch in turn (name + sound)
@@ -19,7 +19,7 @@
 //!    next patch plays again; SAVE held at power-on = safe mode (the built-in fallback patch, not the bank, no quick
 //!    start); HOME + SAVE turns the quick start off for good (the next power-on has none); the menu's GUIDE tab (D-248)
 //!    and ENV from it (the environment, HOME back to the tab, D-249); OCT- +
-//!    OCT+ held at power-on and MENU > SYSTEM > UPDATE MODE (K1, then GLO held) = update mode (no engine)
+//!    OCT+ held at power-on and GLO > SYSTEM > UPDATE > UPDATE MODE (K1, then GLO held) = update mode (no engine)
 //!    then the first boot's factory bank (also on a UC25HQ80 flash chip; an unknown chip is
 //!    left alone, #739); an update that changed a factory patch but not
 //!    the format (#441): the untouched slot gets today's patch, an edited one and today's stay, once; a factory patch
@@ -31,7 +31,7 @@
 //!     1, open) is still down cuts the open hat
 //! 13. hardware the emulator does not model: any register besides P33 fails the test (P33's supply registers are
 //!     modelled, p33.rs: the menu's 2 CORES needs the supply setup's check to pass, and a check reads the rails after it)
-//! 14. LIMITER (D-1468): GLO > SYSTEM 2/4 at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
+//! 14. LIMITER (D-1468): GLO > SOUND > OUTPUT at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
 //!
 //! Snapshots of every step go to OUT (PNG); a WAV of the first run too. Steps 1..7 and 13 share one machine; the K1..K4
 //! knobs and steps 8..12 boot their own, so they run as parts side by side, a thread each (`run_parts`), each part's
@@ -341,16 +341,24 @@ fn turn_until(m: &mut Machine, enc: u8, dir: i32, s: &str, max: u32) -> Result<b
     Ok(font::on_screen(m.lcd(), s))
 }
 
-/// The settings menu's page that shows `s`, found by turning ALGO forward a click at a time, however many pages come
-/// before it: the tabs wrap (menu.c), so the search ends when the screen is the one it started on again (the page is
-/// not in the menu), or after 64 clicks; whether it showed
+/// The settings menu's page that shows `s`, found as a person finds it (#1861): every page of an area (ALGO, a click at a
+/// time; it wraps inside the area, menu.c), then the next area (SELECT, on its first page); the search ends when ALGO
+/// brings back the area's first page and SELECT the first area's (the page is not in the menu), or after 8 clicks of
+/// each; whether it showed
 fn menu_page(m: &mut Machine, s: &str) -> Result<bool, String> {
     let start = m.lcd().to_vec();
-    for _ in 0..64 {
-        if font::on_screen(m.lcd(), s) {
-            return Ok(true);
+    for _ in 0..8 {
+        let first = m.lcd().to_vec();
+        for _ in 0..8 {
+            if font::on_screen(m.lcd(), s) {
+                return Ok(true);
+            }
+            m.turn(ALGO, 1, 400)?;
+            if m.lcd() == &first[..] {
+                break;
+            }
         }
-        m.turn(ALGO, 1, 400)?;
+        m.turn(SELECT, 1, 400)?;
         if m.lcd() == &start[..] {
             break;
         }
@@ -1202,7 +1210,7 @@ fn verona_hats(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, 
 
 /// The global pad map (#1067): on the 808 Kit, HOME + SEL starts learn mode, black key 1 picks BD's row, and a pad's
 /// MIDI note 100 (no row of the kit's) becomes its pad and plays BD from then on; learn mode waits for row 2 until a
-/// HOME tap. The pad still plays BD after a boot without SAVE (the settings extension), and GLO > MIDI 4/4 shows it.
+/// HOME tap. The pad still plays BD after a boot without SAVE (the settings extension), and GLO > MIDI > PADS shows it.
 fn pad_map(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)]) -> Result<(), String> {
     let Some(slot) = presets.iter().position(|(n, _)| n.starts_with("808")) else {
         t.check("pad map: the factory 808 Kit is there", false, String::new());
@@ -1249,8 +1257,8 @@ fn pad_map(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<
     t.check("  after a boot without SAVE the pad still plays BD (the settings extension)", kept > 4 * QUIET, format!("peak {kept}"));
     m.run_for(1000)?;
     m.tap(GLO, 120, 400)?;
-    let on = turn_until(&mut m, ALGO, 1, "PAD MAP", 3)?;
-    t.check("  GLO > MIDI 4/4: PAD MAP, row 1 BD with its pad NOTE E7", on && font::on_screen(m.lcd(), "1 BD") && font::on_screen(m.lcd(), "NOTE E7"), String::new());
+    let on = menu_page(&mut m, "PAD MAP")?;
+    t.check("  GLO > MIDI > PADS: PAD MAP, row 1 BD with its pad NOTE E7", on && font::on_screen(m.lcd(), "1 BD") && font::on_screen(m.lcd(), "NOTE E7"), String::new());
     *emulated += m.ms();
     Ok(())
 }
@@ -1273,7 +1281,7 @@ fn bank_with_7ph(app: &[u8], presets: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, 
     Ok((f, slot as u8))
 }
 
-/// GLO > SYSTEM 2/4 > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
+/// GLO > SOUND > OUTPUT > LIMITER (D-1468, D-1128): -6 DB as made on K4; OFF and -12 DB each kept across a power cycle without
 /// SAVE (the settings extension, written 5 s after the change)
 fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let open = |flash: Option<&[u8]>| -> Result<(Machine, bool), String> {
@@ -1282,11 +1290,11 @@ fn limiter(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
         wait_text(&mut m, DEVICE_PAGE, 9000)?;
         m.run_for(2500)?;
         m.tap(GLO, 120, 400)?;
-        let on = turn_until(&mut m, ALGO, 1, "LIMITER", 8)?;
+        let on = menu_page(&mut m, "LIMITER")?;
         Ok((m, on))
     };
     let (mut m, on) = open(None)?;
-    t.check("limiter: GLO > SYSTEM 2/4: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
+    t.check("limiter: GLO > SOUND > OUTPUT: the LIMITER row at -6 DB as made", on && font::on_screen(m.lcd(), "-6 DB"), String::new());
     m.turn(K4, -1, 400)?;
     m.turn(K4, -1, 400)?;
     t.screen(&m, "  K4 left twice: OFF", "OFF");
@@ -1702,26 +1710,29 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     let up = wait_header(&mut m, 9000)?;
     t.check("quick start: off stays off at the next power-on (the settings record)", up && !font::on_screen(m.lcd(), "QUICK START"), String::new());
     m.tap(GLO, 120, 400)?;
-    t.check("GLO the moment the first page appears (#248): the menu", up && font::on_screen(m.lcd(), "MENU"), format!("header at {} ms", m.ms() - 520));
-    turn_until(&mut m, ALGO, 1, "SYSTEM 1/4", 6)?;
-    t.screen(&m, "menu: SYSTEM > QUICK START, off (D-240)", "QUICK START");
-    t.screen(&m, "  its header: SYSTEM 1/4 (#702, D-1389, D-1396)", "SYSTEM 1/4");
-    turn_until(&mut m, ALGO, 1, "SYSTEM 2/4", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's second page (#702)", "SYSTEM 2/4");
+    t.check(
+        "GLO the moment the first page appears (#248): the menu, on TIME > TEMPO (#1861)",
+        up && font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), "COUNT-IN"),   // (not TIME SIG: its 4/4 bar crosses the label)
+        format!("header at {} ms", m.ms() - 520),
+    );
+    turn_until(&mut m, SELECT, -1, "QUICK START", 2)?;
+    t.screen(&m, "menu: SELECT back, SYSTEM > PANEL > QUICK START, off (D-240)", "QUICK START");
+    t.screen(&m, "  its header: SYSTEM | PANEL (#1861)", "PANEL");
+    turn_until(&mut m, SELECT, -1, "CONNECTIONS", 2)?;
+    t.screen(&m, "menu: SELECT back again, LINK > CONNECTIONS (#1861)", "CONNECTIONS");
     t.screen(&m, "  its EDITOR row, ALLOW as made", "ALLOW");
-    turn_until(&mut m, ALGO, 1, "SYSTEM 3/4", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's third page (D-1389, D-1394)", "SYSTEM 3/4");
     t.check("  its BLUETOOTH row, OFF as made", font::on_screen(m.lcd(), "BLUETOOTH") && font::on_screen(m.lcd(), "OFF"), String::new());
-    t.check("  its TUNING row, EQUAL as made, and TUNING OUT", font::on_screen(m.lcd(), "EQUAL") && font::on_screen(m.lcd(), "TUNING OUT"), String::new());
-    turn_until(&mut m, ALGO, 1, "SYSTEM 4/4", 3)?;
-    t.screen(&m, "menu: ALGO again, SYSTEM's fourth page (D-1396)", "SYSTEM 4/4");
     t.check(
         "  its FM-1 LINK row, OFF as made, and FORGET, NONE as made",
-        font::on_screen(m.lcd(), "FM-1 LINK") && font::on_screen(m.lcd(), "OFF") && font::on_screen(m.lcd(), "FORGET") && font::on_screen(m.lcd(), "NONE"),
+        font::on_screen(m.lcd(), "FM-1 LINK") && font::on_screen(m.lcd(), "FORGET") && font::on_screen(m.lcd(), "NONE"),
         String::new(),
     );
+    m.turn(SELECT, -1, 400)?;                // SOUND > OUTPUT; ALGO back wraps to its last page, TUNING
+    turn_until(&mut m, ALGO, -1, "TUNING OUT", 3)?;
+    t.check("menu: SOUND > TUNING: TUNING, EQUAL as made, and TUNING OUT", font::on_screen(m.lcd(), "EQUAL") && font::on_screen(m.lcd(), "TUNING OUT"), String::new());
+    turn_until(&mut m, SELECT, 1, "QUICK START", 3)?;
     turn_until(&mut m, ALGO, 1, "VERSION", 3)?;
-    t.screen(&m, "menu: the INFO tab", "VERSION");
+    t.screen(&m, "menu: SYSTEM > INFO", "VERSION");
     t.screen(&m, "menu: the bank's slots", &format!("{} OF 64", presets.len()));
     t.screen(&m, "menu: the battery's reading (fm1-emu's ch 3: 640, 3 bars)", "640  3/3");
     t.screen(&m, "menu: the second core runs and passes its self-test (#271)", "2 CORES");
@@ -1731,26 +1742,26 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
         r[9] & 15 == 15 && r[6] & 7 == 7 && r[5] & 0x37 == 0x34 && r[0] & 0x0c == 8,
         format!("P33 0: {:#04x}, 5: {:#04x}, 6: {:#04x}, 9: {:#04x}", r[0], r[5], r[6], r[9]),
     );
-    turn_until(&mut m, ALGO, 1, "Guide", 3)?;
-    t.screen(&m, "menu: the GUIDE tab (D-248)", "Guide");
+    turn_until(&mut m, ALGO, 1, "GUIDE", 3)?;
+    t.screen(&m, "menu: SYSTEM > GUIDE (D-248)", "GUIDE");
     m.tap(ENV, 120, 600)?;
     t.screen(&m, "menu: ENV opens the environment (D-249)", "ENVIRONMENT");
     m.tap(HOME, 120, 600)?;
-    t.screen(&m, "  HOME: back to the menu's GUIDE tab", "Guide");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 2/4", 5)?;
-    t.screen(&m, "menu: back from GUIDE: INFO, EQ, SYSTEM's fourth and third pages, then its second", "SYSTEM 2/4");
-    turn_until(&mut m, ALGO, -1, "SYSTEM 1/4", 3)?;
-    t.screen(&m, "menu: the SYSTEM tab's first page", "SYSTEM 1/4");
+    t.screen(&m, "  HOME: back to the menu's GUIDE", "GUIDE");
+    m.tap(HOME, 120, 600)?;
+    t.screen(&m, "menu: HOME on the GUIDE: SYSTEM's first page, PANEL (#1861)", "QUICK START");
+    turn_until(&mut m, ALGO, 1, "FACTORY RESET", 3)?;
+    t.screen(&m, "menu: ALGO, SYSTEM > UPDATE", "UPDATE MODE");
     m.turn(K1, 1, 400)?;
     m.tap(GLO, 2200, 800)?;
-    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "SYSTEM 1/4");
+    let entered = font::on_screen(m.lcd(), "UPDATE MODE") && !font::on_screen(m.lcd(), "FACTORY RESET");
     t.snap(&m, "update-mode-from-menu");
     t.check("menu: K1 arms UPDATE MODE, GLO held 2 s enters update mode (the menu gone)", entered, String::new());
     *emulated += m.ms();
     Ok(())
 }
 
-/// The count-in (#414): MENU > PANEL > COUNT-IN, saved in the settings record (SAVE, then a boot on the same flash);
+/// The count-in (#414): GLO > TIME > TEMPO > COUNT-IN, saved in the settings record (SAVE, then a boot on the same flash);
 /// REC, stopped, then starts the transport, the bar counts the beats of a bar, and REC records from the next bar line
 /// (nothing armed here: it says so); REC again during the count cancels it.
 fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
@@ -1759,11 +1770,7 @@ fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
-    m.turn(ALGO, 1, 400)?;                   // MIDI 2/4 (#596), MIDI 3/4, MIDI 4/4 (#1067), then PANEL
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    t.screen(&m, "count-in: the menu's PANEL tab has COUNT-IN", "COUNT-IN");
+    t.screen(&m, "count-in: the menu opens on TIME > TEMPO, which has COUNT-IN (#1861)", "COUNT-IN");
     t.screen(&m, "count-in: OFF as made", "OFF");
     m.turn(K3, 1, 400)?;
     t.screen(&m, "count-in: K3 turns it to 1 BAR", "1 BAR");
@@ -1776,10 +1783,6 @@ fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
-    m.turn(ALGO, 1, 400)?;                   // MIDI 2/4, MIDI 3/4, MIDI 4/4, then PANEL
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
     t.screen(&m, "count-in: the setting survives a boot (the settings record's byte 12)", "1 BAR");
     m.tap(HOME, 120, 400)?;
     t.screen(&m, "count-in: HOME: the device page", DEVICE_PAGE);
@@ -1807,7 +1810,7 @@ fn tempo_turn(m: &mut Machine, clicks: i32) -> Result<(), String> {
     m.run_for(200)
 }
 
-/// The master EQ (GLO > EQ, #1107, D-938) on the first factory patch. Two twins boot alike and do the same presses: A turns
+/// The master EQ (GLO > SOUND > EQ, #1107, D-938) on the first factory patch. Two twins boot alike and do the same presses: A turns
 /// MID FREQ (no sound of its own while the gains are 0 dB) one click and back, B turns LOW one click and back; their notes
 /// after it are then the same sample for sample (a band back at 0 dB leaves the output as it was). Then B's LOW and HIGH
 /// at +12 dB play the note louder, and the setting survives a boot without SAVE.
@@ -1838,7 +1841,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
         to_eq(&mut a)?;
         let on = to_eq(&mut b)?;
         if k == 0 {
-            t.check("master EQ: GLO, ALGO to the EQ tab: LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", on && font::on_screen(b.lcd(), "0 DB") && font::on_screen(b.lcd(), "1.0 KHZ"), String::new());
+            t.check("master EQ: GLO, SELECT and ALGO to SOUND > EQ: LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", on && font::on_screen(b.lcd(), "0 DB") && font::on_screen(b.lcd(), "1.0 KHZ"), String::new());
         }
         a.turn(K4, 1, 300)?;
         b.turn(K1, 1, 300)?;
@@ -1847,8 +1850,8 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
         }
         a.turn(K4, -1, 300)?;
         b.turn(K1, -1, 300)?;
-        a.tap(HOME, 120, 400)?;
-        b.tap(HOME, 120, 400)?;
+        a.tap(GLO, 120, 400)?;                 // (GLO closes the menu; HOME would go to SOUND's first page, #1861)
+        b.tap(GLO, 120, 400)?;
         let (ma, mb) = (a.mark(), b.mark());
         flat = note_peak(&mut a, C4, 800)?;
         note_peak(&mut b, C4, 800)?;
@@ -1875,7 +1878,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
     b.turn(K1, 30, 300)?;
     b.turn(K3, 30, 300)?;
     t.screen(&b, "  K1 and K3 far right: LOW and HIGH at +12.0 DB", "+12.0 DB");
-    b.tap(HOME, 120, 400)?;
+    b.tap(GLO, 120, 400)?;
     let loud = note_peak(&mut b, C4, 800)?;
     t.check("  LOW and HIGH at +12 dB: the note louder at the output", loud > flat + flat / 4, format!("peak {loud} against {flat} flat"));
     settles(&mut b, 4000)?;
@@ -1889,7 +1892,7 @@ fn master_eq(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> 
     Ok(())
 }
 
-/// The global tempo (D-907): GLO > PANEL > TEMPO, GLOBAL as made. PLAY held + PRESET sets it, the next patch (HOME held +
+/// The global tempo (D-907): GLO > TIME > TEMPO, GLOBAL as made. PLAY held + PRESET sets it, the next patch (HOME held +
 /// PRESET) plays at it, and it is in the settings record about 5 s later without SAVE (a boot on the same flash). PATCH
 /// is kept the same way.
 fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
@@ -1898,11 +1901,7 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
-    m.turn(ALGO, 1, 400)?;                   // MIDI 2/4 (#596), MIDI 3/4, MIDI 4/4 (#1067), then PANEL
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    t.screen(&m, "tempo: the menu's PANEL tab has TEMPO", "TEMPO");
+    t.screen(&m, "tempo: the menu opens on TIME > TEMPO (#1861)", "TEMPO");
     t.screen(&m, "tempo: GLOBAL as made", "GLOBAL");
     m.tap(HOME, 120, 400)?;
     tempo_turn(&mut m, 80)?;                 // (fast turns, x5: to the top, 300)
@@ -1925,12 +1924,8 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     tempo_turn(&mut m, 1)?;
     t.screen(&m, "tempo: the global tempo survives a boot without SAVE (299, and a click)", "TEMPO 300");
     m.tap(GLO, 120, 400)?;
-    m.turn(ALGO, 1, 400)?;                   // MIDI 2/4, MIDI 3/4, MIDI 4/4, then PANEL
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
     m.turn(K1, 1, 400)?;
-    t.screen(&m, "tempo: K1 turns it to PATCH (PANEL 1/2, D-936)", "PATCH");
+    t.screen(&m, "tempo: K1 turns it to PATCH (TIME > TEMPO, D-936)", "PATCH");
     m.tap(HOME, 120, 6000)?;                 // (out of the menu with HOME: no SAVE)
     let flash = m.flash();
     *emulated += m.ms();
@@ -1939,10 +1934,6 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
-    m.turn(ALGO, 1, 400)?;                   // MIDI 2/4, MIDI 3/4, MIDI 4/4, then PANEL
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
-    m.turn(ALGO, 1, 400)?;
     t.screen(&m, "tempo: PATCH survives a boot without SAVE", "PATCH");
     m.turn(K1, -1, 400)?;
     t.screen(&m, "tempo: K1 back: GLOBAL", "GLOBAL");
@@ -2045,7 +2036,7 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
 
     // ---- 3. pages
     for (key, what, text) in [
-        (GLO, "GLO: the menu, on its MIDI tab", "MENU"),
+        (GLO, "GLO: the menu, on TIME > TEMPO", "COUNT-IN"),
         (GLO, "GLO again: back to the device page", DEVICE_PAGE),
         (PLAY, "PLAY: the device page stays", DEVICE_PAGE),
         (PLAY, "PLAY again: it stops, the page stays", DEVICE_PAGE),
@@ -2090,9 +2081,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.snap(&m, "tempo-footer");
     t.check(&format!("the release after a tempo turn: the footer's tempo {bpm}"), shown, String::new());
     m.tap(GLO, 120, 400)?;
-    t.screen(&m, "GLO: the menu on its MIDI tab", "MIDI");
+    t.screen(&m, "GLO: the menu on TIME > TEMPO", "COUNT-IN");
     patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "MIDI");
+    t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "COUNT-IN");
     // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first
     // preset's values exactly, so it reads INIT, as the editor names it, sound-names.ts; patch 0's MONOLITH D is gone)
     let next = first_preset(&presets[1].1).unwrap_or_default();
@@ -2100,11 +2091,11 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
     patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
-    let info = menu_page(&mut m, "VERSION")?;   // (past MIDI's, PANEL's and SYSTEM's pages and EQ, however many)
+    let info = menu_page(&mut m, "VERSION")?;   // (through the areas and their pages, however many)
     t.snap(&m, "menu-info");
-    t.check("ALGO until the INFO tab", info, String::new());
-    m.tap(HOME, 120, 400)?;
-    t.screen(&m, "HOME tapped: back out of the menu", DEVICE_PAGE);
+    t.check("SELECT and ALGO until SYSTEM > INFO", info, String::new());
+    m.tap(GLO, 120, 400)?;
+    t.screen(&m, "GLO tapped: back out of the menu", DEVICE_PAGE);
     m.tap(HOME, 1000, 400)?;
     t.screen(&m, "HOME held: nothing opens (#395)", DEVICE_PAGE);
     go_home(&mut m)?;

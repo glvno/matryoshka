@@ -146,13 +146,13 @@ export const syncUpdateNotice = (info: Info | null): { message: string; label: s
 /** the hover of the chip in sandbox mode */
 export const SANDBOX_HOVER = 'Your patch is a sandbox patch, so the FM-1 plays it as a controller: the browser makes the sound. It syncs normally again once the patch fits.';
 /**
- * The FM-1 chip in sandbox mode: its text and hover. An FM-1 that reports MENU > MIDI OUT off (INFO, feature bit 8) sends
+ * The FM-1 chip in sandbox mode: its text and hover. An FM-1 that reports GLO > MIDI > NOTES > MIDI OUT off (INFO, feature bit 8) sends
  * nothing to follow, so the chip says how to turn it on. Firmware without sandbox mode keeps its own sound and shows
  * EDITOR PATCH TOO BIG; its panel is followed all the same.
  */
 export function sandboxChip(o: { hasSandbox: boolean; midiOut: boolean | null }): { text: string; title: string; midiOff: boolean } {
   if (o.midiOut === false)
-    return { text: 'FM-1 \u00b7 turn on MIDI OUT (GLO, K3) to control the sandbox', midiOff: true,
+    return { text: 'FM-1 \u00b7 turn on MIDI OUT (GLO › MIDI › NOTES) to control the sandbox', midiOff: true,
       title: `${SANDBOX_HOVER} Its MIDI OUT is off, so its keys and knobs reach nothing here: GLO, then K3, turns it on.` };
   return { text: 'FM-1 \u00b7 SANDBOX CONTROLLER', midiOff: false,
     title: o.hasSandbox ? SANDBOX_HOVER : `${SANDBOX_HOVER} Update the FM-1 to 1.3 to mute it and show the page.` };
@@ -221,7 +221,7 @@ export function notFound(inputs: Iterable<MIDIPort>, outputs: Iterable<MIDIPort>
     : `FM-1 not found (${seen}). Is it connected by USB and switched on?`) + emu;
 }
 
-/** Connect FM-1's message when every FM-1 that answered is set to ignore the editor (GLO > SYSTEM > EDITOR at IGNORE,
+/** Connect FM-1's message when every FM-1 that answered is set to ignore the editor (GLO > LINK > CONNECTIONS > EDITOR at IGNORE,
  *  #702): never a silent "no FM-1 found", and how to undo it */
 export function ignoredFound(n: number): string {
   return `${n === 1 ? 'An FM-1 is' : `${n} FM-1s are`} set to ignore the editor, so it leaves ${n === 1 ? 'it' : 'them'} alone: on ${n === 1 ? 'it' : 'one'}, GLO \u203a SYSTEM \u203a EDITOR to ALLOW, then connect again`;
@@ -267,12 +267,12 @@ export type DeviceEvent =
   | { kind: 'focus'; device: number; page: number }
   /** a preset stored on the FM-1 (#195, ENV held + SAVE) */
   | { kind: 'presetStored'; structure: string; name: string }
-  /** an INFO nobody asked for: MENU > MIDI OUT changed under Live (feature bit 8; `info` has it) */
+  /** an INFO nobody asked for: GLO > MIDI > NOTES > MIDI OUT changed under Live (feature bit 8; `info` has it) */
   | { kind: 'info' }
   /** an upload's COMMIT this link did not send was taken (the FM-1 answers every program on its port: a second editor
    *  tab, the emulator checks, a tool sent it a patch), so it plays a patch the editor never sent */
   | { kind: 'committed' }
-  /** GLO > PANEL > TEMPO, the global tempo and TIME SIG as the FM-1 has them (TEMPO_NOW, D-907, #1011): after HELLO, and
+  /** GLO > TIME > TEMPO > TEMPO, the global tempo and TIME SIG as the FM-1 has them (TEMPO_NOW, D-907, #1011): after HELLO, and
    *  when they change there; bpm 0: not known yet; meter (a METERS index) only from firmware that has it */
   | { kind: 'tempo'; global: boolean; bpm: number; meter?: number }
   /** a key edge the FM-1's panel took (KEYS_NOW, #549, feature bit 18) */
@@ -821,7 +821,7 @@ export class DeviceLink {
     this.post(armsFrame(words.slice(0, n)));
   }
 
-  /** GLO > PANEL > TEMPO, the global tempo (bpm 0: leave it) and the time signature (#1011; older firmware ignores it), to
+  /** GLO > TIME > TEMPO > TEMPO, the global tempo (bpm 0: leave it) and the time signature (#1011; older firmware ignores it), to
    *  firmware that shares them */
   tempo(global: boolean, bpm: number, meter: number): void {
     if (this.connected && this.hasTempo) this.post(tempoFrame(global, bpm, meter));
@@ -1075,7 +1075,7 @@ export class DeviceLink {
     });
   }
 
-  /** the FM-1's VEL TO LEVEL in % (GLO › PANEL 2/2, D-1460; 0 off), by DEVICE_SETTINGS' longer read; null: its firmware
+  /** the FM-1's VEL TO LEVEL in % (GLO › MIDI › NOTES, D-1460; 0 off), by DEVICE_SETTINGS' longer read; null: its firmware
    *  cannot report it (no DEVICE_SETTINGS, or from before the longer read) */
   deviceVelLevel(): Promise<number | null> {
     return this.serial(async () => {
@@ -1085,7 +1085,7 @@ export class DeviceLink {
     });
   }
 
-  /** the FM-1's VEL TO LEVEL (as deviceVelLevel) and LIMITER (GLO › SYSTEM, 1.36.3: 0 OFF, k = 1..4 -3k dB RMS) in one
+  /** the FM-1's VEL TO LEVEL (as deviceVelLevel) and LIMITER (GLO › SOUND › OUTPUT, 1.36.3: 0 OFF, k = 1..4 -3k dB RMS) in one
    *  request, DEVICE_SETTINGS' read [2]; a firmware from before it: VEL TO LEVEL by the longer read, LIMITER null */
   deviceVelLimiter(): Promise<{ velLevel: number | null; limiter: number | null }> {
     return this.serial(async () => {
@@ -1097,13 +1097,13 @@ export class DeviceLink {
     });
   }
 
-  /** the FM-1 has the master EQ over the link (GLO › EQ, #1107) */
+  /** the FM-1 has the master EQ over the link (GLO › SOUND › EQ, #1107) */
   get takesMasterEq(): boolean { return !!(this.info && this.info.features & FEATURE_MASTER_EQ); }
 
   /** the FM-1's master EQ: read it, or set it (it plays at once and the FM-1 keeps it, as from its menu) */
   masterEq(eq?: MasterEq): Promise<MasterEq> {
     return this.serial(async () => {
-      if (!this.connected || !this.takesMasterEq) throw new Error('Connect an FM-1 with firmware that has the master EQ (GLO › EQ).');
+      if (!this.connected || !this.takesMasterEq) throw new Error('Connect an FM-1 with firmware that has the master EQ (GLO › SOUND › EQ).');
       return parseMasterEq(await this.request(masterEqFrame(eq), (x) => x?.cmd === MASTER_EQ.reply));
     });
   }

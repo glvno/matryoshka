@@ -8,7 +8,7 @@
 // patches are built in check-fixtures.mjs and kept in the editor's Your patches, as the owner keeps them. What the FM-1
 // plays is read three ways: TEST_PEAK (the loudest sample, before MASTER), the screen's texts (TEST_SCREEN), and a
 // recording (audio-capture.mjs): the emulator's I2S output, or on the rig its USB audio recorded on this Mac. USB audio is
-// taken before GLO > SYSTEM > OUTPUT's mix (firmware/src/audio.c), so OUTPUT's MONO and MONO L are measured on the
+// taken before GLO > SOUND > OUTPUT > OUTPUT's mix (firmware/src/audio.c), so OUTPUT's MONO and MONO L are measured on the
 // emulator only; on the rig those checks are skipped, not failed, and the owner hears them.
 import { correlation, dropouts, hz, onset, peakOf, rmsOf, toneLevel, toneProfile } from './audio-capture.mjs';
 import { FIXTURES, NOTE, oldPatch } from './check-fixtures.mjs';
@@ -115,17 +115,23 @@ export function checkScenarios(h) {
     return check(name, ok, detail);
   }
 
-  /** GLO's menu is up: its tab strip shows (MIDI PANEL SYSTEM EQ INFO GUIDE; the INFO tab has no MENU header) */
-  const inMenu = async () => { const t = await emu.texts(); return t.includes('PANEL') && t.includes('GUIDE'); };
-  /** GLO's menu on the tab whose rows show `row` (ALGO steps the tabs and their pages: MIDI 1/4, MIDI 2/4, MIDI 3/4,
-   * MIDI 4/4, PANEL 1/2, PANEL 2/2, SYSTEM 1/2, SYSTEM 2/2, EQ, INFO, GUIDE; D-923, D-939) */
-  async function menuTab(row) {
+  /** GLO's menu is up: its header names an area and one of its pages (#1861) */
+  const AREAS = ['TIME', 'MIDI', 'SOUND', 'LINK', 'SYSTEM'];
+  const PAGES = ['TEMPO', 'RECORD', 'SYNC IN', 'SYNC OUT', 'NOTES', 'LEARN', 'PADS', 'OUTPUT', 'EQ', 'TUNING', 'CONNECTIONS', 'PANEL', 'UPDATE', 'INFO', 'GUIDE'];
+  const inMenu = async () => { const t = await emu.texts(); return t.some((x) => AREAS.includes(x)) && t.some((x) => PAGES.includes(x)); };
+  /** GLO's menu on the page whose rows show `row`: ALGO through each area's pages, SELECT to the next area (#1861) */
+  async function menuPage(row) {
     if (!(await inMenu())) {
       await emu.tap(B.glo);
       await emu.waitFor(inMenu, 3000);
     }
-    for (let i = 0; i < 10 && !(await emu.text(row)); i++) {
-      await emu.turn(ENC.algo, 1);
+    for (let a = 0; a < AREAS.length && !(await emu.text(row)); a++) {
+      for (let i = 0; i < 4 && !(await emu.text(row)); i++) {
+        await emu.turn(ENC.algo, 1);
+        await emu.elapse(300);
+      }
+      if (await emu.text(row)) break;
+      await emu.turn(ENC.select, 1);
       await emu.elapse(300);
     }
     return emu.text(row);
@@ -136,17 +142,17 @@ export function checkScenarios(h) {
       await emu.waitFor(async () => !(await inMenu()), 3000);
     }
   }
-  /** the OUTPUT row's value on GLO > SYSTEM */
+  /** the OUTPUT row's value on GLO > SOUND > OUTPUT */
   const outputIs = async () => (await emu.texts()).find((t) => ['STEREO', 'MONO', 'MONO L'].includes(t));
-  /** K4 on GLO > SYSTEM (the OUTPUT row) by `clicks`, then the row's value */
+  /** K1 on GLO > SOUND > OUTPUT (the OUTPUT row) by `clicks`, then the row's value */
   async function output(clicks) {
-    await emu.turn(ENC.k4, clicks);
+    await emu.turn(ENC.k1, clicks);
     await emu.elapse(400);
     return outputIs();
   }
   /** OUTPUT back to STEREO and the menu closed, whatever a check left (the setting is not saved: SAVE is never pressed) */
   async function stereoAgain() {
-    if (!(await menuTab('OUTPUT'))) return;
+    if (!(await menuPage('OUTPUT'))) return;
     for (let i = 0; i < 3 && (await outputIs()) !== 'STEREO'; i++) await output(-1);
     await menuClose();
   }
@@ -216,7 +222,7 @@ export function checkScenarios(h) {
 
   return {
     // ---- 1. OUTPUT: STEREO, MONO, MONO L (D-918, D-919), steps 1.1..1.5
-    // ---- 3.5MM OUT (#631, D-925): the speaker and the jack off, USB audio at MASTER's level. By the row (K2 on GLO > SYSTEM 2/2) and by
+    // ---- 3.5MM OUT (#631, D-925): the speaker and the jack off, USB audio at MASTER's level. By the row (K2 on GLO > SOUND > OUTPUT) and by
     // HOME + OCT- + OCT+ held 2 s; the footer's mark (SCREEN reads it as 3.5MM OFF). The emulator's recording is its I2S
     // output (the analog side): OFF must be silent there. The rig's recording is its USB audio: OFF must leave it as it
     // was, and the speaker is the owner's ears. The setting ends as the scenario found it (nothing here SAVEs it)
@@ -251,11 +257,11 @@ export function checkScenarios(h) {
       let was;
       try {
         await check('3.5mm out: T110 MONO L R opens, synced', !!(await fixture(FIXTURES.monoLR)));
-        await check('3.5mm out: GLO > SYSTEM 2/2, its second row 3.5MM OUT reads ON or OFF', !!(await menuTab('3.5MM OUT')) && !!(was = await valueOf()), `${was}`);
+        await check('3.5mm out: GLO > SOUND > OUTPUT, its second row 3.5MM OUT reads ON or OFF', !!(await menuPage('3.5MM OUT')) && !!(was = await valueOf()), `${was}`);
         await check('3.5mm out: K2 right: ON, no mark', (await setTo('ON')) === 'ON' && !(await mark()), `${await valueOf()}`);
         await menuClose();
         const on = await held('on');
-        await menuTab('3.5MM OUT');
+        await menuPage('3.5MM OUT');
         await check('3.5mm out: K2 left: OFF, the footer\'s mark (3.5MM OFF)', (await setTo('OFF')) === 'OFF' && (await mark()), `${await valueOf()}`);
         await menuClose();
         await check('3.5mm out: the mark on the device page too', await mark());
@@ -273,13 +279,13 @@ export function checkScenarios(h) {
         await heard('3.5mm out: ON by the hold: the analog output plays again', back, level(back) > FLOOR, `${db(level(back))} dB`);
         const toastOff = await hold3(async () => (await emu.text('3.5MM OUT OFF')) && (await mark()));
         await check('3.5mm out: held 2 s again: OFF, the top bar says 3.5MM OUT OFF, the mark shows', toastOff);
-        await emu.waitFor(async () => !(await emu.text('3.5MM OUT OFF')), 3000);   // (the message gone: menuTab looks for the row's name)
-        await menuTab('3.5MM OUT');
+        await emu.waitFor(async () => !(await emu.text('3.5MM OUT OFF')), 3000);   // (the message gone: menuPage looks for the row's name)
+        await menuPage('3.5MM OUT');
         await check('3.5mm out: the row reads OFF', (await valueOf()) === 'OFF', `${await valueOf()}`);
         await menuClose();
       } finally {
         const want = was ?? 'ON';
-        if (await menuTab('3.5MM OUT')) await setTo(want);
+        if (await menuPage('3.5MM OUT')) await setTo(want);
         await check(`3.5mm out: as the scenario found it (${want})`, (await valueOf()) === want, `${await valueOf()}`);
         await menuClose();
       }
@@ -287,7 +293,7 @@ export function checkScenarios(h) {
     async checkOutput() {
       try {
         await check('1.1 output: T110 MONO L R opens, synced', !!(await fixture(FIXTURES.monoLR)));
-        await check('1.1 output: GLO > SYSTEM, its fourth row OUTPUT reads STEREO', (await menuTab('OUTPUT')) && (await outputIs()) === 'STEREO', `${await outputIs()}`);
+        await check('1.1 output: GLO > SOUND > OUTPUT, its first row OUTPUT reads STEREO', (await menuPage('OUTPUT')) && (await outputIs()) === 'STEREO', `${await outputIs()}`);
         /** a key held 700 ms: the recording, and the saw's fundamental (C4) and the sine's (C5) on each side */
         const held = async (tag) => {
           const a = await recorded(`output-${tag}`, async () => { await emu.key(C4, true); await emu.elapse(700); await emu.key(C4, false); await emu.elapse(200); });
@@ -301,19 +307,19 @@ export function checkScenarios(h) {
         const st = await held('stereo');
         await heard('1.1 output: STEREO, a key held: the saw on the left, the sine an octave up on the right (both sides sound)', st.a,
           st.l0 > FLOOR && st.r1 > 0.1 * st.l0 && st.r0 < 0.1 * st.l0, say(st));
-        await check('1.2 output: K4 right: MONO', (await output(1)) === 'MONO', `${await outputIs()}`);
+        await check('1.2 output: K1 right: MONO', (await output(1)) === 'MONO', `${await outputIs()}`);
         // (on the rig the MONO and MONO L checks are skipped, D-140: no recording, so no USB audio stream is opened for them)
         const mo = REAL ? null : await held('mono');
         if (REAL) await skip('1.2 output: MONO, both sounds on both sides, each a bit quieter', 'the rig\'s USB audio is taken before OUTPUT\'s mix (audio.c): the emulator\'s I2S proves it, the owner hears it');
         else await heard('1.2 output: MONO, both sounds on both sides, each a bit quieter (the I2S output)', mo.a,
           mo.corr > 0.999 && mo.l0 > 0.3 * st.l0 && mo.l0 < 0.7 * st.l0 && mo.l1 > 0.3 * st.r1 && mo.r0 > 0.3 * st.l0, say(mo));
-        await check('1.3 output: K4 right: MONO L', (await output(1)) === 'MONO L', `${await outputIs()}`);
+        await check('1.3 output: K1 right: MONO L', (await output(1)) === 'MONO L', `${await outputIs()}`);
         const ml = REAL ? null : await held('mono-l');
         if (REAL) await skip('1.3 output: MONO L, both sounds on the left, the right silent', 'the rig\'s USB audio is taken before OUTPUT\'s mix (audio.c): the emulator\'s I2S proves it, the owner hears it');
         else await heard('1.3 output: MONO L, both sounds on the left, the right silent (the I2S output)', ml.a,
           ml.l0 > 0.3 * st.l0 && ml.l1 > 0.3 * st.r1 && ml.rr < 1e-4, `${say(ml)}, right RMS ${db(ml.rr)} dB`);
-        await check('1.3 output: K4 right again: stays MONO L (the end)', (await output(1)) === 'MONO L', `${await outputIs()}`);
-        await check('1.4 output: K4 left twice: STEREO', (await output(-1)) === 'MONO' && (await output(-1)) === 'STEREO', `${await outputIs()}`);
+        await check('1.3 output: K1 right again: stays MONO L (the end)', (await output(1)) === 'MONO L', `${await outputIs()}`);
+        await check('1.4 output: K1 left twice: STEREO', (await output(-1)) === 'MONO' && (await output(-1)) === 'STEREO', `${await outputIs()}`);
         await menuClose();
         // Meridian 8 with the transport running: each side's level in 50 ms windows where it plays
         await check('1.4 output: Meridian 8 opens, synced', await openSynced('Meridian 8'));
@@ -336,7 +342,7 @@ export function checkScenarios(h) {
         const bs = ks.why ? null : balance(ks);
         await heard('1.4 output: STEREO, Meridian 8 sits in both ears (in nine of ten loud 50 ms windows the sides within 3 dB)', ks,
           !!bs && bs.windows >= 10 && bs.even >= 0.9, bs ? `${bs.windows} loud windows, ${Math.round(bs.even * 100)} % within 3 dB, worst ${bs.worst} dB` : '');
-        await check('1.5 output: GLO > SYSTEM, K4 right: MONO', (await menuTab('OUTPUT')) && (await output(1)) === 'MONO', `${await outputIs()}`);
+        await check('1.5 output: GLO > SOUND > OUTPUT, K1 right: MONO', (await menuPage('OUTPUT')) && (await output(1)) === 'MONO', `${await outputIs()}`);
         await menuClose();
         const km = REAL ? null : await kit('mono');
         if (REAL) await skip('1.5 output: MONO, Meridian 8 as loud as in STEREO', 'the rig\'s USB audio is taken before OUTPUT\'s mix (audio.c): the emulator\'s I2S proves it');
@@ -345,7 +351,7 @@ export function checkScenarios(h) {
           await heard('1.5 output: MONO, Meridian 8 as loud as in STEREO (RMS within 1.5 dB; it was 6 dB lower)', km,
             s > 0.005 && Math.abs(20 * Math.log10(m / s)) <= 1.5, `STEREO ${db(s)} dB a side, MONO ${db(m)} dB`);
         }
-        await check('1.5 output: K4 left: STEREO', (await menuTab('OUTPUT')) && (await output(-1)) === 'STEREO', `${await outputIs()}`);
+        await check('1.5 output: K1 left: STEREO', (await menuPage('OUTPUT')) && (await output(-1)) === 'STEREO', `${await outputIs()}`);
       } finally {
         await stereoAgain();
       }
@@ -924,7 +930,7 @@ export function checkScenarios(h) {
       // (Hera 4 is no factory patch since Hera 6: Community's, by its title since #1532, D-1247)
       for (const name of ['Io 4', 'Hera 4 v1.13', 'Cassia 1']) {
         await opens(name, `8.${name === 'Io 4' ? 2 : 4} dual core: ${name} opens, synced`);
-        await menuTab('PROCESSOR');
+        await menuPage('PROCESSOR');
         await emu.diagWords(119);                       // (zeroes the guard's windows)
         const [half0, , late0] = await emu.diagWords(119);
         // the CPU row read with the keys held 2.5 s and no recording (the rig streams USB audio only while one runs, which

@@ -226,7 +226,7 @@ const port = (id: string, name: string, o: { manufacturer?: string; state?: stri
   return p;
 };
 /** an output that answers HELLO on `inp`, as Matryoshka does */
-/** an FM-1 on these ports: INFO to HELLO; `ignore`: GLO > SYSTEM > EDITOR at IGNORE (flags bit 3, feature bit 19, #702) */
+/** an FM-1 on these ports: INFO to HELLO; `ignore`: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (flags bit 3, feature bit 19, #702) */
 const answering = (out: FakePort, inp: FakePort, ignore = false): void => {
   out.send = (d) => {
     out.sent.push(d);

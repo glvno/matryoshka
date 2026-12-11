@@ -4,18 +4,18 @@
  * eng_keys_rows, D-520), the MIDI note of the outside pad that plays that row. One map for every patch, in the settings
  * (settings_ext.h, after the master EQ), not in a patch: it plays whatever Drum map the keys reach, in any kit, and does
  * nothing while they reach none. A patch's learned note wins over it (midi_learn.c map_midi). One pad per row, one row
- * per pad. Learned in learn mode (midi_learn.c pad_pick, pad_learn), shown and cleared on GLO > MIDI 4/4 and over the
+ * per pad. Learned in learn mode (midi_learn.c pad_pick, pad_learn), shown and cleared on GLO > MIDI > PADS and over the
  * link (PADS, PADS_NOW). Included by modular.c ahead of ui.c (FACTORY RESET empties it). */
 
 #define PAD_ROWS 24u
 #define PAD_NONE 0xFFu
 #define PAD_BYTES (1u + PAD_ROWS)                       /* (in the settings extension: PAD MAP on, then the rows' notes) */
-static uint8_t pad_on = 1;                              /* GLO > MIDI 4/4 PAD MAP: 1 on */
+static uint8_t pad_on = 1;                              /* GLO > MIDI > PADS > PAD MAP: 1 on */
 static uint8_t pad_note[PAD_ROWS] = {PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE,
                                      PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE,
                                      PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE, PAD_NONE};
 
-/* every row's pad gone (GLO > MIDI 4/4 CLEAR ALL, PADS 0xFE); PAD MAP stays as it is */
+/* every row's pad gone (GLO > MIDI > PADS > CLEAR ALL, PADS 0xFE); PAD MAP stays as it is */
 static void pad_clear_all(void)
 {
     uint32_t r;

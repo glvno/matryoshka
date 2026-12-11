@@ -12,25 +12,25 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
   '1.41': [
-    'FM-1 LINK: two FM-1s on 1.41 play together over Bluetooth, notes and clock both ways. Turn on BLUETOOTH on both, then GLO > SYSTEM 4/4 > FM-1 LINK on one.',
+    'FM-1 LINK: two FM-1s on 1.41 play together over Bluetooth, notes and clock both ways. Turn on BLUETOOTH on both, then GLO > LINK > CONNECTIONS > FM-1 LINK on one.',
     'MIDI clock in now drives the FM-1\'s own clock, so steps stay even and on time over USB, Bluetooth and the TRS jack.',
-    'GLO > SYSTEM 3/4 > TUNING has ADAPT: every chord tuned pure as you play it. CLICK beside it is a metronome on every beat.',
+    'GLO > SOUND > TUNING > TUNING has ADAPT: every chord tuned pure as you play it. CLICK beside it is a metronome on every beat.',
     'A new Steps track is one bar of the time signature long, and the Quantizer\'s key can move through its new root input.',
   ],
   '1.40': [
     'Palette scenes: Save scene… in the patch\'s ⋯ menu changes the presets of some devices at the next bar line while the pattern plays on. On the FM-1, HOME and the scene\'s black key recall it.',
     'Hold HOME and the palette shows as a keyboard along the right edge of the FM-1\'s screen, each key named by its preset or scene.',
-    'GLO > SYSTEM 3/4 > TUNING plays every patch in just intonation on any key. In the editor, FM-1 & MIDI > Tuning sends it to every FM-1 at once.',
+    'GLO > SOUND > TUNING > TUNING plays every patch in just intonation on any key. In the editor, FM-1 & MIDI > Tuning sends it to every FM-1 at once.',
     'Install the factory sounds again when the editor offers them: version 33 brings Cassia 1\'s line 2 envelopes back to the FM-1.',
   ],
   '1.39': [
     'The Quantizer has the rest of the common scales and four scales of your own per patch, in cents at any period: open Edit scale… on its card, or import a Scala .scl file.',
     'Send mode for an instrument\'s FX drawer: right-click the drawer\'s tab and give each voice its own send, such as a snare alone into the Gated reverb.',
-    'GLO > PANEL 2/2 > ROW PREVIEW: turn it OFF to pick drum rows on the SEQ page without hearing them. The master EQ and the other settings now carry across firmware updates.',
+    'GLO > TIME > RECORD > ROW PREVIEW: turn it OFF to pick drum rows on the SEQ page without hearing them. The master EQ and the other settings now carry across firmware updates.',
     'Install the factory sounds again when the editor offers them: they carry the GUIDE\'s words for ROW PREVIEW.',
   ],
   '1.38': [
-    'Bluetooth MIDI: turn on GLO > SYSTEM 3/4 > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
+    'Bluetooth MIDI: turn on GLO > LINK > CONNECTIONS > BLUETOOTH, then connect a Mac (Audio MIDI Setup) or an iPad app to the FM-1 without a cable. Notes, controls and clock go both ways.',
     'New factory sounds, version 32: install them when the editor offers. Until then the FM-1 plays its three built-in patches alone and says FACTORY SOUNDS MISSING.',
     'Verona Drum 1 and Canvas now come with the factory sounds, which makes room in the firmware for Bluetooth MIDI.',
   ],
@@ -71,7 +71,7 @@ export const HIGHLIGHTS: Record<string, string[]> = {
   '1.32': [
     'Meridian 8 has the Landscape NOON\'s patch points: cable an LFO into odd cv or a Steps track\'s trig into a gate (factory sounds version 27).',
     'Every jack sits on its card\'s edge, however many: inputs on the left, outputs on the right and along the bottom. Zoomed out to the sliders level, cards show only their wired jacks.',
-    'MPE is OFF, AUTO or ON (MENU > MIDI 2/4 on the FM-1): AUTO turns it on when your controller announces MPE. Poly aftertouch now plays each key\'s voice.',
+    'MPE is OFF, AUTO or ON (GLO > MIDI > NOTES > MPE EXP on the FM-1): AUTO turns it on when your controller announces MPE. Poly aftertouch now plays each key\'s voice.',
     'Fixed on the FM-1: the crackle while a Drive\'s SYM is up. MASTER now holds steady at rest and changes smoothly when you turn it.',
     'Cable a Voicing into a plain patch and the editor makes the voices for you, with Undo.',
   ],

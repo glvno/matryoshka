@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // @vitest-environment jsdom
 // #1045: the owner's window played F G H J as the Harmonizer's chord buttons, and he never turned it on: the test rig, an
-// FM-1 he keeps at GLO › SYSTEM › EDITOR IGNORE, pressed LFO (Harmony) over MIDI while scenarios ran on it, and since
+// FM-1 he keeps at GLO › LINK › CONNECTIONS › EDITOR IGNORE, pressed LFO (Harmony) over MIDI while scenarios ran on it, and since
 // #1041 a patch button from any MIDI input presses the editor's. An FM-1 set to IGNORE now plays nothing in the editor;
 // any other FM-1 still plays it as a MIDI controller, and the emulator's port plays nothing unless it is linked.
 import { describe, expect, it, vi } from 'vitest';
@@ -50,7 +50,7 @@ const port = (id: string, name: string): Port => {
   };
   return p;
 };
-/** INFO's payload: Matryoshka with GLO › SYSTEM › EDITOR at IGNORE (flags bit 3, feature bit 19, #702) or at ALLOW */
+/** INFO's payload: Matryoshka with GLO › LINK › CONNECTIONS › EDITOR at IGNORE (flags bit 3, feature bit 19, #702) or at ALLOW */
 const info = (ignore: boolean): number[] => (ignore ? [1, 64, 255, 3 | 8, 1, 0, 1, 48, 48, 0, 0, 0, 8] : [1, 64, 255, 3, 1, 0, 1, 48, 48, 0, 0, 0, 8]);
 /** a MIDI device's input and output of one name; an FM-1 answers HELLO with INFO unless `silent` */
 function device(id: string, name: string, o: { ignore?: boolean; answers?: boolean } = {}): { inp: Port; out: Port } {

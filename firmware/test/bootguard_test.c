@@ -106,7 +106,7 @@ int main(void)
     bg_put(&g, 0, 1);
     r = bg_boot(&g);
     CHECK(r == BG_SAFE, "safe mode: %s", NAME[r]);
-    bg_restart(&g);                             /* update_only (MENU > UPDATE MODE) */
+    bg_restart(&g);                             /* update_only (GLO > SYSTEM > UPDATE > UPDATE MODE) */
     r = bg_boot(&g);
     CHECK(r == BG_SAFE, "reset from update mode within 30 s of a safe boot: %s (the count stays)", NAME[r]);
 

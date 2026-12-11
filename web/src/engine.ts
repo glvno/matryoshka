@@ -279,7 +279,7 @@ export class Engine {
    * VEL_OUTS_MAX: none); a patch whose groups are only their Part scales the Output by the gain of the part started last,
    * ramped across each block from the last block's (velGain); no group: nothing. At 0 none of it runs */
   velLevel = 0;
-  /** the ear guard (GLO › SYSTEM › LIMITER, engine.c ear_guard, the same): 0 OFF, k = 1..4 caps the output's block RMS at
+  /** the ear guard (GLO › SOUND › OUTPUT › LIMITER, engine.c ear_guard, the same): 0 OFF, k = 1..4 caps the output's block RMS at
    *  -3k dB of full scale; the output pinned at the clamp for 250 ms or a non-finite sample mutes it until the next load or
    *  OFF (setLimiter). OFF as made, so the offline renders (headroom, phrase-render) measure the patch itself; the worklet
    *  sets 2, the FM-1's default, or the linked FM-1's */
@@ -1705,7 +1705,7 @@ export class Engine {
   }
 
   /** the device's MIDI channel (1..16, 0 = every channel): the shared keyboard, the Arpeggiators and the allocators
-   * without a channel of their own play its keys (engine.c eng_midi_channel; MENU > MIDI CHANNEL on the FM-1). With MPE,
+   * without a channel of their own play its keys (engine.c eng_midi_channel; GLO > MIDI > NOTES > MIDI CHANNEL on the FM-1). With MPE,
    * the zone's channels instead (#1404) */
   channel = 0;
   private listens = (ch: number): boolean => (this.mpeN ? ch >= 1 && ch <= 1 + this.mpeN : !this.channel || this.channel === ch);

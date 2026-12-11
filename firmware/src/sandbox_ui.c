@@ -2,7 +2,7 @@
  * Copyright (C) 2026 morgulbrut */
 /* Sandbox mode (docs/ARCHITECTURE.md "Sandbox mode"): the editor's patch is over the FM-1's budget, so the browser plays it
  * and the FM-1 is its controller. While the editor's LIVE says paused (live.c) the FM-1's own sound is muted (audio.c
- * snd_muted: its patch runs on, unheard), its controls go out over MIDI as always (MENU > MIDI OUT, panel.c), and the
+ * snd_muted: its patch runs on, unheard), its controls go out over MIDI as always (GLO > MIDI > NOTES > MIDI OUT, panel.c), and the
  * device page shows the editor's page (SANDBOX, proto.c, sandbox_msg.h) as a device page (D-232, D-234):
  *   the header: the editor's device, its page group and the group's pages, with their dashes (pages_ui.c head_row, sb_head)
  *   K1..K4: the page's four rows, as the device page's bars
@@ -209,7 +209,7 @@ static void sandbox_card(void)
 static void sandbox_draw(int full)
 {
     uint32_t k;
-    geo_page(0);
+    geo_page();
     if (full) {
         if (head_free())
             head_draw(1);

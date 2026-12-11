@@ -5,7 +5,7 @@
 //     its cost (dims); the settings that do are measured in all combinations (grid), numbers at the points where their cost
 //     bends (the editor interpolates);
 //   - the shared costs: summing inputs, parameter inputs, morph, bypass, the render loop per module and per block, the ear
-//     guard (earGuard: every other count is taken with GLO › SYSTEM › LIMITER OFF);
+//     guard (earGuard: every other count is taken with GLO › SOUND › OUTPUT › LIMITER OFF);
 //   - the scale: frozen constants fitted to a survey of the factory patches on the FM-1 (SURVEY, below); the M1-0.2 engine's
 //     303 Acid and the kernels of firmware/src/bench.c, both measured there earlier, are counted again as cross-checks;
 //   - whole factory patches, as checks of the model (cpu.test.ts).
@@ -51,7 +51,7 @@ const CORES = {
   splitEff: 0.75,
   survey: 'docs/measurements/cpu-survey-2026-11-14-rig-reverb-split-off.json against -reverb.json (CI run 43615466841); the idle cost: -2026-11-05-rig-release-1.10-head.json against -rig-merged-split.json',
 };
-/** The master EQ (GLO › EQ, #1107, D-938): a setting of the FM-1 that runs after every patch, from the flash, on core 0.
+/** The master EQ (GLO › SOUND › EQ, #1107, D-938): a setting of the FM-1 that runs after every patch, from the flash, on core 0.
  * Measured in the emulator's timing model (`m1emu cpu --modtime`, 8 keys held, every FX stage on) on the 909 Kit, Cassia 1
  * and Expander S at +3 dB a band, against the same build flat: the first band about 105 us a block (the code fetched into
  * the cache every block is most of it), each further band about 39 us. */
@@ -60,7 +60,7 @@ const MASTER_EQ = {
   bandUs: 39,
   survey: 'emulator timing model, CI run 44632186636 (firmware/src/master_eq.h): 909 Kit +108/+147/+188 us, Cassia 1 +110/+149/+188 us, Expander S +102/+140 us for 1/2/3 bands',
 };
-/** The velocity to level (GLO › PANEL 2/2 › VEL TO LEVEL, D-1460): a setting of the FM-1 that scales a poly patch's parts
+/** The velocity to level (GLO › MIDI › NOTES › VEL TO LEVEL, D-1460): a setting of the FM-1 that scales a poly patch's parts
  * where they leave their group (engine.c vl_part, from the flash). Measured on the test rig at 100 % against OFF, the same
  * session, OFF / 100 % / OFF / 100 %, stopped and running (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four at 8
  * voices (4 modules leaving the group: 32 vl_parts a block; since #1427 its velocity VCA is the one: 8) up to +142 us,
@@ -111,7 +111,7 @@ const SKIP = 3; // blocks before the maximum is taken for a module kit (the firs
 
 const ON = (n: number): number => (1 << 16) | n;
 const RENDER = 3 << 16;
-/** GLO › SYSTEM › LIMITER (tools/cpu/prof.c: 0 OFF, 2 as made): the counts are taken with it OFF but for earGuard's */
+/** GLO › SOUND › OUTPUT › LIMITER (tools/cpu/prof.c: 0 OFF, 2 as made): the counts are taken with it OFF but for earGuard's */
 const LIMITER = (k: number): number => (5 << 16) | k;
 const events = (notes: number[]): number[] => [...notes.map(ON), ...Array(BLOCKS).fill(RENDER)];
 
@@ -549,7 +549,7 @@ async function loopCosts(types: Record<string, TypeCost>): Promise<{ block: numb
   return { block: Math.round(block), node: Math.round(node), output: Math.round(output) };
 }
 
-/** the ear guard (D-1128, engine.c ear_guard; GLO › SYSTEM › LIMITER, on as made, since 1.36.3): what it adds to a block
+/** the ear guard (D-1128, engine.c ear_guard; GLO › SOUND › OUTPUT › LIMITER, on as made, since 1.36.3): what it adds to a block
  * louder than its cap (its loudness measure, every block, and its gain), LIMITER as made against OFF. Every other count
  * here is taken with it OFF: the module costs, the loop and the checks are the engine's alone, and the rig's surveys
  * (SURVEY, RIG) predate it; cpuEstimate adds it to every patch (whether a patch is that loud depends on how it is played) */

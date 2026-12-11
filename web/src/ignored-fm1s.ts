@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The FM-1s set to leave the editor alone (GLO › SYSTEM › EDITOR at IGNORE, #702, D-484), linked or not: their MIDI plays
+// The FM-1s set to leave the editor alone (GLO › LINK › CONNECTIONS › EDITOR at IGNORE, #702, D-484), linked or not: their MIDI plays
 // nothing in the editor (#1045), so a test rig or a second FM-1 kept at IGNORE never plays this window's patch nor presses
 // its buttons. Every other FM-1 plays it as any MIDI controller does. Each input and output pair named like an FM-1
 // (device.ts linkCandidates, the pairs Connect FM-1 asks first) is asked HELLO when it appears; its INFO says the setting,

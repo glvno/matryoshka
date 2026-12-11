@@ -154,19 +154,23 @@ export async function ensureRigIgnored(target, buttons, encoders, persist = fals
     if (!(await target.home())) throw new Error('the rig did not return to its device page');
     await target.tap(buttons.glo);
     try {
-      if (!(await target.waitText('ALGO tab', 3000))) throw new Error('the settings menu did not open');
+      const areas = await target.waitText('TIME SIG', 3000);   // (from 1.42 the menu opens on TIME > TEMPO, #1861)
+      if (!areas && !(await target.waitText('ALGO tab', 1000))) throw new Error('the settings menu did not open');
+      // EDITOR is LINK > CONNECTIONS' K4, three SELECT steps on (TIME, MIDI, SOUND, LINK); before 1.42 it is SYSTEM 2/4's
+      // K1, seven ALGO steps on (MIDI 2/4, 3/4, 4/4, PANEL 1/2, 2/2, SYSTEM 1/4, 2/4)
+      const page = areas ? (t) => t.s === 'CONNECTIONS' : (t) => t.s.startsWith('SYSTEM 2/');
       let found = false;
-      for (let i = 0; i < 8; i++) {   // (SYSTEM 2/2 is seven ALGO steps on: MIDI 2/4, 3/4, 4/4, PANEL 1/2, 2/2, SYSTEM 1/2, 2/2)
+      for (let i = 0; i < 8; i++) {
         const { texts } = await target.screen();
-        if (texts.some((t) => t.s === 'SYSTEM 2/2') && texts.some((t) => t.s === 'EDITOR')) {
+        if (texts.some(page) && texts.some((t) => t.s === 'EDITOR')) {
           found = true;
           break;
         }
-        await target.turn(encoders.algo, 1);
+        await target.turn(areas ? encoders.select : encoders.algo, 1);
         await target.elapse(300);
       }
-      if (!found) throw new Error('the EDITOR row on SYSTEM 2/2 did not appear');
-      await target.turn(encoders.k1, 1);
+      if (!found) throw new Error(`the EDITOR row on ${areas ? 'LINK > CONNECTIONS' : 'SYSTEM 2/4'} did not appear`);
+      await target.turn(areas ? encoders.k4 : encoders.k1, 1);
       await target.elapse(300);
       if (!(await target.info())?.editorIgnored) throw new Error('INFO did not confirm EDITOR IGNORE');
       await target.diag(129); // Save only global settings, never the current patch or a slot.

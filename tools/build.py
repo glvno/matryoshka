@@ -733,7 +733,7 @@ def main():
     GEN, LDR = OUT / "gen", OUT / "loader"
     name = "matryoshka.fwsc"
     check_identity(PRODUCT)
-    if a.release:                   # two digits each for major, minor and patch (#216); VERSION: MENU > SYSTEM, the splash
+    if a.release:                   # two digits each for major, minor and patch (#216); VERSION: GLO > SYSTEM > INFO, the splash
         if os.environ.get("M1_BENCH") == "1":
             ap.error("M1_BENCH=1 is a measurement build (#950), never a release")
         PRODUCT, VERSION, FW_VERSION = release_identity(a.release)

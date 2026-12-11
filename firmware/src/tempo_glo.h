@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* The global tempo (D-907): GLO > PANEL > TEMPO is GLOBAL (as made: one tempo every patch plays at; PRESET, program change,
+/* The global tempo (D-907): GLO > TIME > TEMPO > TEMPO is GLOBAL (as made: one tempo every patch plays at; PRESET, program change,
  * the editor's patch and a device preset leave it) or PATCH (each patch plays its own, Main's tempo). The engine plays it
  * (eng_tempo_global); here are the setting, its place in the settings record and the write that keeps it without SAVE.
  * Main's tempo row, PLAY held + PRESET and the editor's PARAM move it through eng_set_param; SAVE keeps the patch's own.
  * The editor shares it (proto.c TEMPO / TEMPO_NOW, feature bit 16).
- * The time signature (#1011) sits beside it: GLO > PANEL 1/2 > TIME SIG, one of METER_NAME (4/4 as made), the bar of
+ * The time signature (#1011) sits beside it: GLO > TIME > TEMPO > TIME SIG, one of METER_NAME (4/4 as made), the bar of
  * play once, REC's count-in and the arpeggiator's bar rates (eng_meter); the editor shares it as TEMPO's 4th byte, and
  * FM-1 LINK's leader shares it with the other FM-1 as a Time Signature message (midi_ble.c, D-1858).
  *

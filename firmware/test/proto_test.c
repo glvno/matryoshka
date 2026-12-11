@@ -222,9 +222,9 @@ static void m1_send(const uint8_t *f, uint32_t n)
     memcpy(replies[nreplies], f, n);
     reply_len[nreplies++] = n;
 }
-static int midi_out_on = 1;                                   /* MENU > MIDI OUT (INFO's flag bit 2) */
+static int midi_out_on = 1;                                   /* GLO > MIDI > NOTES > MIDI OUT (INFO's flag bit 2) */
 static int m1_midi_out(void) { return midi_out_on; }
-static int editor_ignore_on;                                   /* GLO > SYSTEM > EDITOR at IGNORE (INFO's flag bit 3, #702) */
+static int editor_ignore_on;                                   /* GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO's flag bit 3, #702) */
 static int m1_editor_ignore(void) { return editor_ignore_on; }
 static uint32_t one_core_why;                                  /* why the second core is barred (INFO byte 28, #1702), 0 none */
 static uint32_t m1_one_core(void) { return one_core_why; }
@@ -1540,7 +1540,7 @@ int main(int argc, char **argv)
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(nreplies == 1 && n == 4u && p[0] == C_PRESET_LOAD && p[2] == S_RANGE);
     }
-    /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and MENU > MIDI OUT in flag bit 2 */
+    /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and GLO > MIDI > NOTES > MIDI OUT in flag bit 2 */
     {
         uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[32];
         uint32_t n;

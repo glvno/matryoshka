@@ -90,7 +90,7 @@ static void m1_arms_now(eng_mset_t s) { js_arms(s.w[0], s.w[1], s.w[2], s.w[3], 
  * the page runs the same command on its patch, as the device link's PATTERN_OP (op, from, to, hash) */
 WASM_IMPORT("pattern_op") void js_pattern_op(uint32_t op, uint32_t from, uint32_t to, uint32_t hash);
 static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash) { js_pattern_op(op, from, to, hash); }
-/* GLO > PANEL > TEMPO, the global tempo or TIME SIG changed here (the menu, PLAY held + PRESET, Main's tempo row while
+/* GLO > TIME > TEMPO > TEMPO, the global tempo or TIME SIG changed here (the menu, PLAY held + PRESET, Main's tempo row while
  * GLOBAL): the page's setting follows (D-907, #1011; as the device link's TEMPO_NOW). patch: 0 GLOBAL, 1 PATCH; meter
  * the index into METER_NAME */
 WASM_IMPORT("tempo") void js_tempo(uint32_t patch, uint32_t bpm, uint32_t meter);
@@ -189,7 +189,7 @@ static void leds_panel(void)
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
         fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
 }
-/* OCT- / OCT+ breathe while the octave is shifted; HOME and the patch buttons the patch uses glow (MENU > LEDS) */
+/* OCT- / OCT+ breathe while the octave is shifted; HOME and the patch buttons the patch uses glow (GLO > SYSTEM > PANEL > LEDS) */
 static void leds_octave(void)
 {
     host_led_set(fm1_led_breath, BTN_OCT_DOWN, octave < 0);
@@ -348,7 +348,7 @@ WASM_EXPORT("fm1w_tick") void fm1w_tick(uint32_t ms)
     panel_draw();
 }
 
-/* the page's GLO > PANEL > TEMPO (patch: 0 GLOBAL, 1 PATCH), global tempo (bpm 20..300; 0 keeps it) and time signature
+/* the page's GLO > TIME > TEMPO > TEMPO (patch: 0 GLOBAL, 1 PATCH), global tempo (bpm 20..300; 0 keeps it) and time signature
  * (meter: the index into METER_NAME; METER_N or more keeps it): the engine and the menu follow (D-907, #1011) */
 WASM_EXPORT("fm1w_tempo") void fm1w_tempo(uint32_t patch, uint32_t bpm, uint32_t meter)
 {

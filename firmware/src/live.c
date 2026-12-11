@@ -6,7 +6,7 @@
 #define LIVE_HOLD_MS 5000u
 static uint32_t live_until;
 static uint8_t live_seen, live_paused;
-static uint8_t live_mout_told = 0xFFu;                  /* MENU > MIDI OUT as the editor last heard it (INFO), 0xFF not yet */
+static uint8_t live_mout_told = 0xFFu;                  /* GLO > MIDI > NOTES > MIDI OUT as the editor last heard it (INFO), 0xFF not yet */
 /* paused: the editor's patch is a sandbox patch (over the FM-1's budget), so it is not here: sandbox mode (sandbox_ui.c)
  * mutes the FM-1 and shows the editor's page while it lasts. PRESET waits all the same (the editor's Live is on). A MIDI
  * OUT setting changed since the editor last heard it goes out as INFO (the editor says how to turn it on) */

@@ -386,6 +386,27 @@ static void snap_to(const char *path)
     fclose(f);
 }
 static void snap(void) { snap_to(getenv("PANEL_SNAP")); }
+/* PANEL_SNAP_MENU=dir: the menu's screens as dir/NAME.ppm, to look at (#1861) */
+static void snap_menu(const char *name)
+{
+    char path[512];
+    const char *d = getenv("PANEL_SNAP_MENU");
+    if (!d)
+        return;
+    snprintf(path, sizeof path, "%s/%s.ppm", d, name);
+    snap_to(path);
+}
+/* the menu's page p by its own controls (#1861): SELECT to its area, then ALGO to the page */
+static void glo_to(uint32_t p)
+{
+    uint32_t a = 0, n;
+    while (p >= MA_P0[a + 1u])
+        a++;
+    for (n = 0; menu_area() != a && n < MA_COUNT; n++)
+        enc(0, 1);
+    for (n = 0; menu_pg != p && n < MP_COUNT; n++)
+        enc(1, 1);
+}
 
 /* the HAL's key edge queue (fm1_input.h fm1_input_key_peek / pop, #230): edges latched by the scan, in order */
 static uint8_t kq[64];
@@ -2009,126 +2030,56 @@ int main(void)
           && page == 0 && trail_n == 0 && pg_cur_dev == 1 && pg_cur_page == 1 && !on_screen("HOLD A"));
     mlen = 0;                                               /* (the MIDI log holds 256 messages; the menu's steps below would fill it) */
     tap(BTN_GLO);
-    check("GLO: the menu on its MIDI tab, a step on the trail", page == PAGE_MENU && menu_tab == MT_MIDI && trail_n == 1 && menu_page());
-    check("its header: MENU on coral; the rows: MIDI channel, clock in, MIDI out, clock out", px(2, 2) == P_CORAL && pages_now()->nrows == 4u
-          && pages_now()->mod[0] == SETTING_ROW && pages_now()->par[0] == MR_CH && pages_now()->par[2] == MR_MOUT
-          && pages_now()->par[3] == MR_CLKOUT && on_screen("CLOCK OUT"));
-    {
-        uint32_t ch = cfg.ch;
+    check("GLO: the menu on TIME > TEMPO, a step on the trail (#1861)", page == PAGE_MENU && menu_pg == MP_TEMPO && menu_area() == MA_TIME
+          && trail_n == 1 && menu_page());
+    check("its header: TIME | TEMPO in the menu's sand (D-1481); the rows: TEMPO, TIME SIG, COUNT-IN, CLICK (D-936, D-1479)", px(2, 2) == P_SAND
+          && on_screen_whole("TIME") && on_screen_whole("TEMPO") && pages_now()->nrows == 4u && pages_now()->mod[0] == SETTING_ROW
+          && pages_now()->par[0] == MR_TEMPO && pages_now()->par[1] == MR_METER && pages_now()->par[2] == MR_CIN && pages_now()->par[3] == MR_CLICK);
+    snap_menu("time-tempo");
+    {                                                       /* moving around (#1861): as on a device page */
         int stepped = presets_stepped;
-        enc(2, 1);
-        check("K1 on MIDI: the channel one step a click", cfg.ch == (ch < 16u ? ch + 1u : 16u));
-        enc(2, -1);
-        check("  and back", cfg.ch == ch);
-        check("K4 on MIDI: CLOCK OUT, ON as made (#473)", cfg.clock_out == 1u);
-        enc(5, -1);
-        check("  a turn left: OFF", cfg.clock_out == 0u && on_screen("OFF"));
-        enc(5, 1);
-        check("  a turn right: ON again", cfg.clock_out == 1u);
+        enc(1, 1);
+        check("ALGO: TIME's next page, RECORD", menu_pg == MP_RECORD && on_screen_whole("RECORD") && on_screen_whole("TIME"));
+        enc(1, -1);
+        enc(1, -1);
+        check("ALGO back twice: wraps inside TIME to its last page, SYNC OUT", menu_pg == MP_SYNC_OUT && menu_area() == MA_TIME
+              && on_screen_whole("SYNC OUT"));
+        enc(1, 1);
+        check("  and ALGO on wraps to TEMPO", menu_pg == MP_TEMPO);
+        enc(1, 1);
+        tap(BTN_HOME);
+        check("HOME on a later page: the area's first page, the menu stays", page == PAGE_MENU && menu_pg == MP_TEMPO && trail_n == 1);
         enc(0, 1);
-        check("SELECT in the menu: nothing", page == PAGE_MENU && menu_tab == MT_MIDI);
+        check("SELECT: the next area, MIDI, on its first page, NOTES", menu_pg == MP_NOTES && menu_area() == MA_MIDI && on_screen_whole("MIDI")
+              && on_screen_whole("NOTES"));
+        snap_menu("midi-notes");
+        enc(1, 1);
+        enc(0, 1);
+        check("SELECT from a later page: the next area's first page, SOUND > OUTPUT", menu_pg == MP_OUTPUT);
+        snap_menu("sound-output");
+        enc(0, 1);
+        check("SELECT: LINK > CONNECTIONS, its only page", menu_pg == MP_CONNECTIONS);
+        snap_menu("link-connections");
+        enc(1, 1);
+        check("  ALGO there: stays", menu_pg == MP_CONNECTIONS);
+        enc(0, 1);
+        check("SELECT: SYSTEM > PANEL", menu_pg == MP_PANEL);
+        snap_menu("system-panel");
+        enc(0, 1);
+        check("SELECT past SYSTEM: wraps to TIME > TEMPO", menu_pg == MP_TEMPO);
+        enc(0, -1);
+        check("SELECT back: SYSTEM > PANEL", menu_pg == MP_PANEL);
+        enc(0, 1);
         enc(6, 1);
         check("PRESET in the menu: the next patch", presets_stepped == stepped + 1 && page == PAGE_MENU);
         patch_enc(1);
-        check("HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", presets_stepped == stepped + 2 && page == PAGE_MENU);
+        check("HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", presets_stepped == stepped + 2 && page == PAGE_MENU
+              && menu_pg == MP_TEMPO);
         presets_stepped = stepped;
-        check("  the header says MIDI 1/4 (#596, #1067)", on_screen("MIDI 1/4"));
-        enc(1, 1);
-        check("ALGO: MIDI's second page, TRANSPORT IN on K1, TRANSPORT OUT on K2, both ON as made (#596), CLOCK IN DELAY on K3 at 0 MS "
-              "(#870), MPE EXP on K4, AUTO with no zone as made (#1404)", menu_tab == MT_MIDI && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_TIN
-              && pages_now()->par[1] == MR_TOUT && pages_now()->par[2] == MR_CLK_DELAY && pages_now()->par[3] == MR_MPE && on_screen("MIDI 2/4") && on_screen("TRANSPORT IN")
-              && on_screen("TRANSPORT OUT") && on_screen("CLOCK IN DELAY") && on_screen("0 MS") && on_screen_whole("MPE EXP") && cfg.transport_in && cfg.transport_out
-              && cfg.clock_delay == 0u && cfg.mpe == MPE_AUTO && on_screen("AUTO"));
-        enc(2, -1);
-        check("  K1 left: TRANSPORT IN OFF", cfg.transport_in == 0u && on_screen("OFF"));
-        enc(3, -1);
-        check("  K2 left: TRANSPORT OUT OFF", cfg.transport_out == 0u);
-        fm1_ms += 200;
-        enc(4, 1);
-        check("  K3 right: CLOCK IN DELAY 1 MS, a millisecond a click", cfg.clock_delay == 1u && on_screen("1 MS"));
-        fm1_ms += 200;
-        enc(4, -3);
-        check("  K3 left past 0: held at 0 MS", cfg.clock_delay == 0u && on_screen("0 MS"));
-        fm1_ms += 200;
-        enc(4, 70);
-        check("  70 clicks right: 70 MS (Reel's offset, #870)", cfg.clock_delay == 70u && on_screen("70 MS"));
-        enc(4, 2);
-        check("  turned fast (within 80 ms, KNOB ACCEL on): five a click, 80 MS", cfg.clock_delay == 80u && on_screen("80 MS"));
-        cfg.accel = 0;
-        enc(4, 2);
-        check("  KNOB ACCEL off: one a click however fast, 82 MS", cfg.clock_delay == 82u);
-        cfg.accel = 1;
-        fm1_ms += 200;
-        enc(4, 500);
-        check("  far right: held at 200 MS", cfg.clock_delay == CIN_DELAY_MAX && on_screen("200 MS"));
-        fm1_ms += 200;
-        enc(5, 1);
-        check("  K4 right: MPE ON, no zone until the drain takes it (ON NONE), the label whole", cfg.mpe == MPE_ON && on_screen("ON NONE") && on_screen_whole("MPE EXP"));
-        mpe_zone_n = 15;                               /* (midi_input.h mpe_zone: the whole lower zone) */
-        ui_dirty = 1;
-        loop();
-        check("  ON with the lower zone: ON 2-16, the label whole", on_screen("ON 2-16") && on_screen_whole("MPE EXP"));
-        fm1_ms += 200;
-        enc(5, 1);
-        check("  K4 right past ON: held at ON", cfg.mpe == MPE_ON);
-        mpe_zone_n = 4;
-        fm1_ms += 200;
-        enc(5, -1);
-        check("  K4 left: AUTO, the zone RPN 6 made (AUTO 2-5)", cfg.mpe == MPE_AUTO && on_screen("AUTO 2-5"));
-        mpe_zone_n = 15;
-        ui_dirty = 1;
-        loop();
-        check("  AUTO with the whole zone, the widest value (AUTO 2-16): the label whole", on_screen("AUTO 2-16") && on_screen_whole("MPE EXP"));
-        mpe_zone_n = 0;
-        fm1_ms += 200;
-        enc(5, -1);
-        check("  K4 left: OFF, the label whole", cfg.mpe == MPE_OFF && on_screen("OFF") && !on_screen("AUTO") && on_screen_whole("MPE EXP"));
-        fm1_ms += 200;
-        enc(5, -1);
-        check("  K4 left past OFF: held at OFF", cfg.mpe == MPE_OFF);
-        cfg_defaults();
-        check("  FACTORY RESET's defaults: both ON, CLOCK IN DELAY 0 MS, MPE AUTO", cfg.transport_in == 1u && cfg.transport_out == 1u
-              && cfg.clock_delay == 0u && cfg.mpe == MPE_AUTO);
-        enc(1, -1);
-        check("ALGO back: MIDI 1/4", menu_tab == MT_MIDI && !menu_page2 && pages_now()->par[3] == MR_CLKOUT);
-        enc(1, 1);
-        enc(1, 1);
-        check("ALGO twice: MIDI's third page: MAPPINGS (none), CLEAR, and LEARN reading HOME + SEL (#1067, D-939)", menu_tab == MT_MIDI
-              && menu_page2 == 2u && pages_now()->nrows == 3u && pages_now()->par[0] == MR_MAPS && pages_now()->par[1] == MR_MAP_CLEAR
-              && pages_now()->par[2] == MR_LEARN && on_screen("MAPPINGS") && on_screen("NONE") && on_screen("HOME + SEL")
-              && on_screen("MIDI 3/4"));
-        enc(1, 1);
-        check("ALGO: MIDI's fourth page, the pad map: PAD MAP ON, row 1 with no pad, CLEAR, CLEAR ALL (#1067)", menu_tab == MT_MIDI
-              && menu_page2 == 3u && pages_now()->nrows == 4u && pages_now()->par[0] == MR_PADS_ON && pages_now()->par[1] == MR_PAD_ROW
-              && pages_now()->par[2] == MR_PAD_CLEAR && pages_now()->par[3] == MR_PADS_CLEAR && on_screen("MIDI 4/4") && on_screen("PAD MAP")
-              && on_screen("CLEAR ALL") && pad_on && !pad_count());
-        {
-            uint32_t told = host_pads_told;
-            pad_set(0, 36);
-            pad_set(1, 38);
-            ui_dirty = 1;
-            panel_draw();
-            check("  row 1's pad reads NOTE C2", on_screen("NOTE C2"));
-            enc(4, 1);
-            check("  K3 right clears it: NOTE C2 CLEARED, kept without SAVE, the editor told", pad_note[0] == PAD_NONE && pad_note[1] == 38u
-                  && strstr(msg_text, "NOTE C2 CLEARED") && gt_due && host_pads_told == told + 1u);
-            enc(3, 1);
-            check("  K2 right: row 2, its pad NOTE D2", pad_sel == 1u && on_screen("NOTE D2"));
-            enc(2, -1);
-            check("  K1 left: PAD MAP OFF", !pad_on && on_screen("OFF") && host_pads_told == told + 2u);
-            enc(2, 1);
-            check("  K1 right: ON again", pad_on);
-            enc(5, 1);
-            check("  K4 right arms CLEAR ALL for GLO's hold", menu_armed == MR_PADS_CLEAR && strstr(msg_text, "HOLD GLO 2 S: CLEAR PADS"));
-            check("  GLO's hold: every pad gone, PAD MAP stays on", menu_fire() && !pad_count() && pad_on && strstr(msg_text, "PADS CLEARED"));
-            enc(3, -1);
-            msg_until = fm1_ms;                             /* (the bar's message gone: the header again) */
-        }
-        enc(1, 1);
-        check("ALGO: the PANEL tab, the tempo's page (TEMPO, TIME SIG, COUNT-IN, CLICK; D-936, D-1479)", menu_tab == MT_PANEL && pages_now()->nrows == 4u
-              && pages_now()->par[0] == MR_TEMPO && pages_now()->par[1] == MR_METER && pages_now()->par[2] == MR_CIN && pages_now()->par[3] == MR_CLICK);
+    }
+    {
         enc(4, 1);                                          /* K3: COUNT-IN (#414), OFF > 1 BAR > 2 BARS */
-        check("K3 on PANEL: COUNT-IN OFF > 1 BAR (#414)", cfg.count_in == 1u && on_screen("1 BAR"));
+        check("K3 on TIME > TEMPO: COUNT-IN OFF > 1 BAR (#414)", cfg.count_in == 1u && on_screen("1 BAR"));
         enc(4, 2);                                          /* (a setting steps once per turn, whatever the clicks) */
         check("  2 BARS at most", cfg.count_in == 2u && on_screen("2 BARS"));
         enc(4, 1);
@@ -2136,10 +2087,9 @@ int main(void)
         enc(4, -1);
         enc(4, -1);
         check("  and back to OFF", cfg.count_in == 0u && on_screen("OFF"));
-        check("  the header says PANEL 1/2 (#1011)", on_screen("PANEL 1/2"));
         {                                                   /* K2: TIME SIG (#1011) */
             uint32_t told = host_tempo_told;
-            check("K2 on PANEL 1/2: TIME SIG, 4/4 as made (#1011)", on_screen("TIME SIG") && on_screen("4/4")
+            check("K2 on TIME > TEMPO: TIME SIG, 4/4 as made (#1011)", on_screen("TIME SIG") && on_screen("4/4")
                   && gt_meter == METER_DEFAULT && setting_bar(MR_METER, 70u) == METER_DEFAULT * 70u / (METER_N - 1u));
             enc(3, 1);
             check("K2 right: 5/4, the editor told, kept 5 s later (#1011)", gt_meter == 3u && on_screen("5/4") && eng_meter_get() == 3u
@@ -2155,7 +2105,7 @@ int main(void)
                 enc(3, 1);
             check("  up to 12/8 and stays (no wrap)", gt_meter == METER_N - 1u && on_screen("12/8") && setting_bar(MR_METER, 70u) == 70u);
             gt_set_meter(METER_DEFAULT, fm1_ms);
-            check("K4 on PANEL 1/2: CLICK at COUNT-IN as made (D-1479)", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
+            check("K4 on TIME > TEMPO: CLICK at COUNT-IN as made (D-1479)", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN
                   && on_screen("CLICK"));
             gt_due = 0;
             enc(5, 1);
@@ -2172,329 +2122,455 @@ int main(void)
             loop();
             check("  K4 right: back at COUNT-IN", eng_click_get() == ENG_CLICK_COUNT_IN && click_mode == ENG_CLICK_COUNT_IN && on_screen("COUNT-IN"));
         }
-        {                                                   /* PANEL's second page: LEDS, VEL TO LEVEL, QUANTIZE, ROW PREVIEW */
-            enc(1, 1);
-            check("ALGO again: PANEL's second page, LEDS on K1, VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843), ROW PREVIEW on K4 (#1636)", menu_tab == MT_PANEL
-                  && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
-                  && pages_now()->par[3] == MR_ROW_PREVIEW
-                  && on_screen("PANEL 2/2") && on_screen("LEDS") && on_screen("VEL TO LEVEL") && on_screen("OFF")
-                  && !cfg.vel_level && !eng_vel_level_get());
-            {
-                uint8_t leds = cfg.leds;
-                enc(2, leds < 2u ? 1 : -1);
-                check("K1: LEDS steps", cfg.leds != leds);
-                enc(2, leds < 2u ? -1 : 1);
-                check("  and back", cfg.leds == leds);
-            }
-            enc(3, 1);
-            check("K2 right: VEL TO LEVEL 5%, the engine at once (D-1460)", cfg.vel_level == 5u && on_screen("5%")
-                  && eng_vel_level_get() == 5 * 65536 / 100 && setting_bar(MR_VEL_LEVEL, 100u) == 5u);
-            for (uint32_t k = 0; k < 25u; k++)
-                enc(3, 1);
-            check("  a step a click, up to 100% and stays", cfg.vel_level == 100u && on_screen("100%") && eng_vel_level_get() == 65536
-                  && setting_bar(MR_VEL_LEVEL, 70u) == 70u);
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: VEL TO LEVEL OFF, the engine off", !cfg.vel_level && !eng_vel_level_get());
-            for (uint32_t k = 0; k < 25u; k++)
-                enc(3, 1);
-            for (uint32_t k = 0; k < 25u; k++)
-                enc(3, -1);
-            check("  and back to OFF, the engine off", !cfg.vel_level && on_screen("OFF") && !eng_vel_level_get());
-            check("QUANTIZE reads 100% as made, the engine snapping (D-843)", cfg.quantize == ENG_QUANT_FULL && on_screen("QUANTIZE")
-                  && on_screen("100%") && eng_rec_quantize_get() == ENG_QUANT_FULL && setting_bar(MR_QUANT, 70u) == 0u);
-            enc(4, 1);
-            check("K3 right: QUANTIZE 50%, the engine at once", cfg.quantize == ENG_QUANT_HALF && on_screen("50%")
-                  && eng_rec_quantize_get() == ENG_QUANT_HALF && setting_bar(MR_QUANT, 70u) == 35u);
-            enc(4, 1);
-            enc(4, 1);
-            check("  then OFF, and stays", cfg.quantize == ENG_QUANT_OFF && eng_rec_quantize_get() == ENG_QUANT_OFF && setting_bar(MR_QUANT, 70u) == 70u);
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: QUANTIZE 100%", cfg.quantize == ENG_QUANT_FULL && eng_rec_quantize_get() == ENG_QUANT_FULL);
-            check("ROW PREVIEW reads ON as made (#1636)", !cfg.row_quiet && on_screen("ROW PREVIEW") && setting_bar(MR_ROW_PREVIEW, 70u) == 70u);
-            gt_due = 0;
-            enc(5, -1);
-            check("K4 left: ROW PREVIEW OFF, kept 5 s later without SAVE", cfg.row_quiet == 1u && setting_bar(MR_ROW_PREVIEW, 70u) == 0u && gt_due);
-            gt_due = 0;
-            enc(5, -1);
-            check("  stays OFF, nothing more to keep", cfg.row_quiet == 1u && !gt_due);
-            enc(5, 1);
-            check("K4 right: ON again", !cfg.row_quiet && gt_due);
-            enc(5, -1);
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: ROW PREVIEW ON", !cfg.row_quiet);
-            enc(1, -1);
-            check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[0] == MR_TEMPO && on_screen("PANEL 1/2"));
-            enc(1, 1);
-        }
-        enc(1, 1);
-        check("ALGO again: SYSTEM (update mode, factory reset, quick start, output)", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->nrows == 4u && pages_now()->par[1] == MR_DEFAULTS && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_OUTPUT);
-        check("  OUTPUT reads STEREO (#612)", !out_mono && on_screen("STEREO"));
-        enc(5, 1);
-        check("K4 on SYSTEM: OUTPUT STEREO > MONO (#612)", out_mono == 1u && on_screen("MONO") && !on_screen("MONO L"));
-        enc(5, 1);
-        check("  then MONO L", out_mono == 2u && on_screen("MONO L"));
-        enc(5, 1);
-        check("  stays at MONO L", out_mono == 2u);
-        enc(5, -1);
-        check("  back to MONO", out_mono == 1u && !on_screen("MONO L"));
-        enc(5, -1);
-        check("  and back to STEREO", !out_mono && on_screen("STEREO"));
-        check("  the header says SYSTEM 1/4 (#702, D-1389)", on_screen("SYSTEM 1/4"));
-        enc(1, 1);
-        check("ALGO again: SYSTEM's second page, EDITOR on K1 (#702)", menu_tab == MT_SYSTEM && menu_page2 && menu_page() && pages_now()->nrows == 4u
-              && pages_now()->par[0] == MR_EDITOR && on_screen("SYSTEM 2/4") && on_screen("EDITOR") && on_screen("ALLOW"));
-        check("  no armed-row line in the controls sheet's conditions there", !hc_menu_system());
+        glo_to(MP_RECORD);                                  /* TIME > RECORD: QUANTIZE, ROW PREVIEW */
+        check("TIME > RECORD: QUANTIZE on K1 (D-843), ROW PREVIEW on K2 (#1636), two empty bars", menu_pg == MP_RECORD && menu_page()
+              && pages_now()->nrows == 2u && pages_now()->par[0] == MR_QUANT && pages_now()->par[1] == MR_ROW_PREVIEW && on_screen_whole("RECORD"));
+        check("QUANTIZE reads 100% as made, the engine snapping (D-843)", cfg.quantize == ENG_QUANT_FULL && on_screen("QUANTIZE")
+              && on_screen("100%") && eng_rec_quantize_get() == ENG_QUANT_FULL && setting_bar(MR_QUANT, 70u) == 0u);
         enc(2, 1);
-        check("K1 right: EDITOR IGNORE", cfg.editor_ignore == 1u && on_screen("IGNORE"));
-        check("  an INFO is due for the editor (main.c editor_poll)", editor_info_due == 1u);
-        {
-            uint8_t leds = cfg.leds;
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: ALLOW", cfg.editor_ignore == 0u);
-            cfg.editor_ignore = 1;
-            cfg.leds = leds;
-        }
-        enc(2, -1);
-        check("K1 left: EDITOR ALLOW", cfg.editor_ignore == 0u && on_screen("ALLOW"));
-        enc(2, 4);
-        enc(2, -1);
-        check("  any turn steps once: ALLOW again", cfg.editor_ignore == 0u);
-        check("K2 on SYSTEM 2/4: 3.5MM OUT, ON as made, no mark in the footer (#631, #600 gone)", pages_now()->par[1] == MR_OUT35 && !on_screen("USB LEVEL") && !out_off
-              && on_screen("3.5MM OUT") && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN);
-        enc(3, -1);
-        check("  K2 left: OFF, the red mark left of the battery (SCREEN: 3.5MM OFF)", out_off == 1u
-              && on_screen("OFF") && px(OFF_FX + 2u, BATT_FY + 2u) == P_WARN && on_screen(MSG_FOOT_OUT35_OFF) && px(OFF_FX + 3u, BATT_FY + 2u) != P_WARN);
-        enc(3, -1);
-        check("  stays OFF", out_off == 1u);
-        {
-            uint8_t leds = cfg.leds, ign = cfg.editor_ignore;
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: ON", out_off == 0u);
-            cfg.leds = leds;
-            cfg.editor_ignore = ign;
-            out_off = 1;
-        }
-        enc(3, 1);
-        ui_full = 1;
-        loop();
-        check("  K2 right: ON again, the mark gone", out_off == 0u && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN && !on_screen(MSG_FOOT_OUT35_OFF));
-        check("K4 on SYSTEM 2/4: LIMITER, -6 DB as made (D-1468)", pages_now()->par[3] == MR_LIMITER && cfg.limiter == 2u && eg_cap == 2u
-              && on_screen("LIMITER") && on_screen("-6 DB"));
-        enc(5, 1);
-        enc(5, 1);
-        check("  K4 right twice: -12 DB, to the engine", cfg.limiter == 4u && eg_cap == 4u && on_screen("-12 DB"));
-        enc(5, 1);
-        check("  stays at -12 DB", cfg.limiter == 4u);
-        enc(5, -1);
-        enc(5, -1);
-        enc(5, -1);
-        check("  K4 left three times: -3 DB", cfg.limiter == 1u && eg_cap == 1u && on_screen("-3 DB"));
-        enc(5, -1);
-        check("  then OFF, the engine's limiter off", cfg.limiter == 0u && eg_cap == 0u && on_screen("OFF"));
-        {
-            uint8_t leds = cfg.leds, ign = cfg.editor_ignore;
-            cfg_defaults();
-            check("  FACTORY RESET's defaults: -6 DB", cfg.limiter == 2u && eg_cap == 2u);
-            cfg.leds = leds;
-            cfg.editor_ignore = ign;
-        }
-        eg.muted = 1;                                   /* (the ear guard tripped: engine.c ear_guard, D-1128) */
-        ui_full = 1;
-        loop();
-        check("  the ear guard's mute: the engine stopped, TOO LOUD: CHANGE PATCH on the top bar", eng_overload == 2u && !eng_run
-              && on_screen("TOO LOUD: CHANGE PATCH"));
-        enc(5, -1);
-        loop();
-        check("  -3 DB: still muted", cfg.limiter == 1u && eng_limiter_muted() && eng_overload == 2u);
-        enc(5, -1);
-        ui_full = 1;
-        loop();
-        check("  LIMITER OFF lifts it: playing again, the bar back", cfg.limiter == 0u && !eng_limiter_muted() && !eng_overload && eng_run
-              && !on_screen("TOO LOUD"));
-        enc(5, 1);
-        enc(5, 1);
-        check("  back at -6 DB", cfg.limiter == 2u && eg_cap == 2u);
-        enc(1, -1);
-        check("ALGO back: SYSTEM 1/4", menu_tab == MT_SYSTEM && !menu_page2 && pages_now()->par[3] == MR_OUTPUT && on_screen("SYSTEM 1/4"));
-        enc(1, 1);
-        enc(1, 1);
-        check("ALGO twice: SYSTEM 3/4: BLUETOOTH, OFF as made (D-1389), TUNING and TUNING OUT (#1795), EQUAL and OFF as made, KNOB ACCEL ON",
-              menu_tab == MT_SYSTEM && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH
-              && pages_now()->par[1] == MR_TUNING && pages_now()->par[2] == MR_TUN_OUT && pages_now()->par[3] == MR_ACCEL && !cfg.bluetooth && !cfg.tun_key && !cfg.tun_out
-              && cfg.accel == 1u && on_screen("SYSTEM 3/4") && on_screen("BLUETOOTH") && on_screen("OFF") && on_screen("TUNING OUT") && on_screen("EQUAL")
-              && on_screen("KNOB ACCEL"));
-        check("  K4 right: KNOB ACCEL OFF, left: ON again", (enc(5, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(5, 1), cfg.accel == 1u));
-        {
-            int16_t q[12];
-            uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
-            uint32_t k;
-            gt_due = 0;
-            host_wire_sends = 0;
-            for (k = 0; k < 3u; k++)                        /* (a turn is one step of a choice, however many clicks) */
-                enc(3, 1);
-            eng_tuning_get(q);
-            check("  K2 three clicks right: JI D, just intonation on D (F# a 5/4 above it), kept without SAVE; TUNING OUT OFF: nothing sent",
-                  cfg.tun_key == 3u && on_screen("JI D") && !q[2] && q[6] == JI_Q16[4] && q[9] == JI_Q16[7] && gt_due && !host_wire_sends);
-            enc(4, 1);
-            loop();
-            check("  K3 right: TUNING OUT ON sends it at once over USB (33 bytes, the 2-byte real-time form)", cfg.tun_out == 1u && on_screen("ON")
-                  && host_wire_sends == 1u && host_wire_n == 33u && host_wire[0] == 0xF0 && host_wire[4] == 0x09);
-            for (k = 0; k < 9u; k++)
-                enc(3, 1);
-            check("  K2 on to the right: JI B, sent each step", cfg.tun_key == 12u && on_screen("JI B") && host_wire_sends == 10u);
-            enc(3, 1);
-            loop();
-            check("  K2 right: ADAPT (#1834) after JI B, its table sent, the engine adapting", cfg.tun_key == TUN_ADAPT && on_screen("ADAPT")
-                  && host_wire_sends == 11u && ad.mode == 1u);
-            for (k = 0; k < 14u; k++)
-                enc(3, 1);
-            loop();
-            check("  K2 on to the right: stops at ADAPT B (anchored on B), sent each step", cfg.tun_key == TUN_LAST && on_screen("ADAPT B")
-                  && host_wire_sends == 23u && ad.mode == 13u && setting_bar(MR_TUNING, 70u) < 70u);
-            for (k = 0; k < 12u; k++) {
-                f[7u + 2u * k] = 0x40;
-                f[8u + 2u * k] = (uint8_t)(k * 9u);
-            }
-            host_wire_sends = 0;
-            check("  a tuning received over MIDI (MTS scale/octave, 2-byte): TUNING MTS, not sent on", mts_frame(f, sizeof f) == 1 && (loop(), 1)
-                  && cfg.tun_key == TUN_MTS && on_screen("MTS") && !host_wire_sends);
-            enc(3, 1);
-            loop();
-            check("  K2 right: MTS stays", cfg.tun_key == TUN_MTS);
-            enc(3, -1);
-            loop();
-            check("  K2 left: ADAPT B", cfg.tun_key == TUN_LAST && on_screen("ADAPT B"));
-            for (k = 0; k < 26u; k++)
-                enc(3, -1);
-            enc(4, -1);
-            eng_tuning_get(q);
-            check("  back to EQUAL, TUNING OUT OFF", !cfg.tun_key && !cfg.tun_out && !q[6] && on_screen("EQUAL"));
-        }
-        enc(1, 1);
-        check("ALGO again: SYSTEM 4/4: FM-1 LINK and FORGET (#595), OFF and NONE as made", menu_tab == MT_SYSTEM && menu_page() && menu_page2 == 3u
-              && pages_now()->nrows == 2u && pages_now()->par[0] == MR_LINK && pages_now()->par[1] == MR_FORGET && !link_on && !link_peer[0]
-              && on_screen("SYSTEM 4/4") && on_screen("FM-1 LINK") && on_screen("FORGET") && on_screen("OFF") && on_screen("NONE"));
-        {
-            static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
-            uint32_t f = host_forgets;
-            gt_due = 0;
-            enc(2, 1);
-            loop();
-            check("  K1 right: FM-1 LINK ON, BT OFF while BLUETOOTH is OFF; kept 5 s later without SAVE", link_on == 1u && on_screen("BT OFF")
-                  && setting_bar(MR_LINK, 70u) == 70u && gt_due != 0u);
-            enc(1, -1);
-            enc(2, 1);
-            enc(1, 1);
-            loop();
-            check("  BLUETOOTH ON on SYSTEM 3/4: FM-1 LINK on 4/4 waits for the radio", cfg.bluetooth == 1u && menu_page2 == 3u && !on_screen("BT OFF")
-                  && on_screen("WAITING"));
-            memcpy(link_peer, peer, sizeof peer);
-            ui_full = 1;
-            loop();
-            check("  an FM-1 remembered: FORGET shows how its name ends (Matryoshka A1B2)", on_screen("A1B2") && setting_bar(MR_FORGET, 70u) == 70u);
-            enc(3, -1);
-            loop();
-            check("  K2 left: nothing forgotten", link_peer[0] == peer[0] && host_forgets == f);
-            gt_due = 0;
-            enc(3, 1);
-            loop();
-            check("  K2 right: forgotten, NONE, the link told; kept 5 s later without SAVE", !link_peer[0] && !link_peer[1] && !link_peer[3]
-                  && host_forgets == f + 1u && on_screen("NONE") && setting_bar(MR_FORGET, 70u) == 0u && gt_due != 0u);
-            enc(3, 1);
-            loop();
-            check("  K2 right again: nothing to forget", host_forgets == f + 1u);
-            enc(2, -1);
-            enc(1, -1);
-            enc(2, -1);
-            enc(1, 1);
-            loop();
-            check("  K1 left, and BLUETOOTH OFF on 3/4: FM-1 LINK and BLUETOOTH OFF again", !link_on && !cfg.bluetooth && menu_page2 == 3u);
-        }
-        enc(1, 1);
-        check("ALGO again: EQ, the master EQ (#1107): LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", menu_tab == MT_EQ && menu_page()
-              && pages_now()->nrows == 4u && pages_now()->par[0] == MR_EQ_LOW && pages_now()->par[1] == MR_EQ_MID && pages_now()->par[2] == MR_EQ_HIGH
-              && pages_now()->par[3] == MR_EQ_FREQ && on_screen("MID FREQ") && on_screen("0 DB") && on_screen("1.0 KHZ") && on_screen("EQ"));
-        gt_due = 0;
+        check("K1 right: QUANTIZE 50%, the engine at once", cfg.quantize == ENG_QUANT_HALF && on_screen("50%")
+              && eng_rec_quantize_get() == ENG_QUANT_HALF && setting_bar(MR_QUANT, 70u) == 35u);
         enc(2, 1);
-        loop();
-        check("  K1 right: LOW +0.5 DB, the settings record due (kept without SAVE, as TEMPO)", (int8_t)meq_low == 1 && on_screen("+0.5 DB") && gt_due != 0u);
-        enc(2, -3);
-        loop();
-        check("  K1 left: -1.0 DB", (int8_t)meq_low == -2 && on_screen("-1.0 DB"));
-        enc(4, 60);
-        loop();
-        check("  K3 far right: HIGH stops at +12.0 DB", (int8_t)meq_high == MEQ_GAIN_MAX && on_screen("+12.0 DB"));
-        enc(5, -30);
-        loop();
-        check("  K4 far left: MID FREQ stops at 100 HZ", meq_freq == 0u && on_screen("100 HZ"));
-        enc(5, 6);
-        loop();
-        check("  K4 six clicks right: an octave up, 200 HZ", meq_freq == 6u && on_screen("200 HZ"));
-        {
-            uint8_t d[MEQ_BYTES];
-            meq_pack(d);
-            meq_defaults();
-            meq_unpack(d);
-            check("  the settings as bytes and back (main.c's settings extension)", (int8_t)meq_low == -2 && meq_mid == 0u && (int8_t)meq_high == MEQ_GAIN_MAX
-                  && meq_freq == 6u);
-            d[0] = 0x80u;                                   /* (out of range: held) */
-            d[3] = 200u;
-            meq_unpack(d);
-            check("  bytes out of range: the gain held to -12 DB, MID FREQ back at 1 kHz", (int8_t)meq_low == -MEQ_GAIN_MAX && meq_freq == MEQ_FREQ_DEFAULT);
-        }
+        enc(2, 1);
+        check("  then OFF, and stays", cfg.quantize == ENG_QUANT_OFF && eng_rec_quantize_get() == ENG_QUANT_OFF && setting_bar(MR_QUANT, 70u) == 70u);
         cfg_defaults();
-        check("  FACTORY RESET's defaults: flat at 1 kHz", !meq_low && !meq_mid && !meq_high && meq_freq == MEQ_FREQ_DEFAULT);
+        check("  FACTORY RESET's defaults: QUANTIZE 100%", cfg.quantize == ENG_QUANT_FULL && eng_rec_quantize_get() == ENG_QUANT_FULL);
+        check("ROW PREVIEW reads ON as made (#1636)", !cfg.row_quiet && on_screen("ROW PREVIEW") && setting_bar(MR_ROW_PREVIEW, 70u) == 70u);
         gt_due = 0;
-        enc(1, 1);
-        check("ALGO again: INFO, a list, not a page", menu_tab == MT_INFO && !menu_page() && on_screen("BANK SLOTS") && on_screen("VERSION"));
-        check("  its top bar is the plain bar with the patch's name, not the coral header's top", on_screen(patch_label));
-        enc(1, 1);
-        check("ALGO again: GUIDE (D-248), a text, not a page", menu_tab == MT_GUIDE && !menu_page());
-        check("  the tab chip and the title say GUIDE, its first lines point at the controls sheet", on_screen("GUIDE")
-              && on_screen("Guide") && on_screen("PRESS OCT- + OCT+") && on_screen("TO SEE CONTROLS FOR CURRENT"));
-        {                                                   /* the GUIDE's lines (D-200, D-248), as the factory region's HELP
+        enc(3, -1);
+        check("K2 left: ROW PREVIEW OFF, kept 5 s later without SAVE", cfg.row_quiet == 1u && setting_bar(MR_ROW_PREVIEW, 70u) == 0u && gt_due);
+        gt_due = 0;
+        enc(3, -1);
+        check("  stays OFF, nothing more to keep", cfg.row_quiet == 1u && !gt_due);
+        enc(3, 1);
+        check("K2 right: ON again", !cfg.row_quiet && gt_due);
+        enc(3, -1);
+        cfg_defaults();
+        check("  FACTORY RESET's defaults: ROW PREVIEW ON", !cfg.row_quiet);
+        enc(4, 1);
+        check("  K3 and K4 have no row: nothing", cfg.quantize == ENG_QUANT_FULL && !cfg.row_quiet && menu_pg == MP_RECORD);
+    }
+    glo_to(MP_SYNC_IN);
+    check("TIME > SYNC IN: CLOCK IN on K1, TRANSPORT IN on K2, ON as made (#596), CLOCK IN DELAY on K3 at 0 MS (#870)", menu_pg == MP_SYNC_IN
+          && pages_now()->nrows == 3u && pages_now()->par[0] == MR_CLOCK && pages_now()->par[1] == MR_TIN && pages_now()->par[2] == MR_CLK_DELAY
+          && on_screen_whole("SYNC IN") && on_screen("CLOCK IN") && on_screen("TRANSPORT IN") && on_screen("CLOCK IN DELAY") && on_screen("0 MS")
+          && cfg.transport_in && cfg.clock_delay == 0u);
+    enc(3, -1);
+    check("  K2 left: TRANSPORT IN OFF", cfg.transport_in == 0u && on_screen("OFF"));
+    fm1_ms += 200;
+    enc(4, 1);
+    check("  K3 right: CLOCK IN DELAY 1 MS, a millisecond a click", cfg.clock_delay == 1u && on_screen("1 MS"));
+    fm1_ms += 200;
+    enc(4, -3);
+    check("  K3 left past 0: held at 0 MS", cfg.clock_delay == 0u && on_screen("0 MS"));
+    fm1_ms += 200;
+    enc(4, 70);
+    check("  70 clicks right: 70 MS (Reel's offset, #870)", cfg.clock_delay == 70u && on_screen("70 MS"));
+    snap_menu("sync-in-turned");
+    enc(4, 2);
+    check("  turned fast (within 80 ms, KNOB ACCEL on): five a click, 80 MS", cfg.clock_delay == 80u && on_screen("80 MS"));
+    cfg.accel = 0;
+    enc(4, 2);
+    check("  KNOB ACCEL off: one a click however fast, 82 MS", cfg.clock_delay == 82u);
+    cfg.accel = 1;
+    fm1_ms += 200;
+    enc(4, 500);
+    check("  far right: held at 200 MS", cfg.clock_delay == CIN_DELAY_MAX && on_screen("200 MS"));
+    glo_to(MP_SYNC_OUT);
+    check("TIME > SYNC OUT: CLOCK OUT on K1, ON as made (#473), TRANSPORT OUT on K2, ON as made (#596)", menu_pg == MP_SYNC_OUT
+          && pages_now()->nrows == 2u && pages_now()->par[0] == MR_CLKOUT && pages_now()->par[1] == MR_TOUT && cfg.clock_out == 1u && cfg.transport_out == 1u);
+    enc(2, -1);
+    check("  K1 left: CLOCK OUT OFF", cfg.clock_out == 0u && on_screen("OFF"));
+    enc(2, 1);
+    check("  K1 right: ON again", cfg.clock_out == 1u);
+    enc(3, -1);
+    check("  K2 left: TRANSPORT OUT OFF", cfg.transport_out == 0u);
+    cfg_defaults();
+    check("  FACTORY RESET's defaults: TRANSPORT IN and OUT ON, CLOCK IN DELAY 0 MS, MPE AUTO", cfg.transport_in == 1u && cfg.transport_out == 1u
+          && cfg.clock_delay == 0u && cfg.mpe == MPE_AUTO);
+    glo_to(MP_NOTES);
+    check("MIDI > NOTES: MIDI CHANNEL, MIDI OUT, VEL TO LEVEL OFF as made (D-1460), MPE EXP AUTO with no zone as made (#1404)", menu_pg == MP_NOTES
+          && pages_now()->nrows == 4u && pages_now()->par[0] == MR_CH && pages_now()->par[1] == MR_MOUT && pages_now()->par[2] == MR_VEL_LEVEL
+          && pages_now()->par[3] == MR_MPE && on_screen("MIDI CHANNEL") && on_screen("VEL TO LEVEL") && on_screen_whole("MPE EXP")
+          && !cfg.vel_level && !eng_vel_level_get() && cfg.mpe == MPE_AUTO && on_screen("AUTO"));
+    {
+        uint32_t ch = cfg.ch;
+        enc(2, 1);
+        check("K1: the channel one step a click", cfg.ch == (ch < 16u ? ch + 1u : 16u));
+        enc(2, -1);
+        check("  and back", cfg.ch == ch);
+    }
+    enc(4, 1);
+    check("K3 right: VEL TO LEVEL 5%, the engine at once (D-1460)", cfg.vel_level == 5u && on_screen("5%")
+          && eng_vel_level_get() == 5 * 65536 / 100 && setting_bar(MR_VEL_LEVEL, 100u) == 5u);
+    for (uint32_t k = 0; k < 25u; k++)
+        enc(4, 1);
+    check("  a step a click, up to 100% and stays", cfg.vel_level == 100u && on_screen("100%") && eng_vel_level_get() == 65536
+          && setting_bar(MR_VEL_LEVEL, 70u) == 70u);
+    cfg_defaults();
+    check("  FACTORY RESET's defaults: VEL TO LEVEL OFF, the engine off", !cfg.vel_level && !eng_vel_level_get());
+    ui_dirty = 1;
+    loop();
+    fm1_ms += 200;
+    enc(5, 1);
+    check("K4 right: MPE ON, no zone until the drain takes it (ON NONE), the label whole", cfg.mpe == MPE_ON && on_screen("ON NONE") && on_screen_whole("MPE EXP"));
+    mpe_zone_n = 15;                                        /* (midi_input.h mpe_zone: the whole lower zone) */
+    ui_dirty = 1;
+    loop();
+    check("  ON with the lower zone: ON 2-16, the label whole", on_screen("ON 2-16") && on_screen_whole("MPE EXP"));
+    fm1_ms += 200;
+    enc(5, 1);
+    check("  K4 right past ON: held at ON", cfg.mpe == MPE_ON);
+    mpe_zone_n = 4;
+    fm1_ms += 200;
+    enc(5, -1);
+    check("  K4 left: AUTO, the zone RPN 6 made (AUTO 2-5)", cfg.mpe == MPE_AUTO && on_screen("AUTO 2-5"));
+    mpe_zone_n = 15;
+    ui_dirty = 1;
+    loop();
+    check("  AUTO with the whole zone, the widest value (AUTO 2-16): the label whole", on_screen("AUTO 2-16") && on_screen_whole("MPE EXP"));
+    mpe_zone_n = 0;
+    fm1_ms += 200;
+    enc(5, -1);
+    check("  K4 left: OFF, the label whole", cfg.mpe == MPE_OFF && on_screen("OFF") && !on_screen("AUTO") && on_screen_whole("MPE EXP"));
+    fm1_ms += 200;
+    enc(5, -1);
+    check("  K4 left past OFF: held at OFF", cfg.mpe == MPE_OFF);
+    cfg_defaults();
+    glo_to(MP_LEARN);
+    check("MIDI > LEARN: MAPPINGS (none), CLEAR, and LEARN reading HOME + SEL (#1067, D-939)", menu_pg == MP_LEARN
+          && pages_now()->nrows == 3u && pages_now()->par[0] == MR_MAPS && pages_now()->par[1] == MR_MAP_CLEAR
+          && pages_now()->par[2] == MR_LEARN && on_screen("MAPPINGS") && on_screen("NONE") && on_screen("HOME + SEL")
+          && on_screen_whole("LEARN"));
+    glo_to(MP_PADS);
+    check("MIDI > PADS, the pad map: PAD MAP ON, row 1 with no pad, CLEAR, CLEAR ALL (#1067)", menu_pg == MP_PADS
+          && pages_now()->nrows == 4u && pages_now()->par[0] == MR_PADS_ON && pages_now()->par[1] == MR_PAD_ROW
+          && pages_now()->par[2] == MR_PAD_CLEAR && pages_now()->par[3] == MR_PADS_CLEAR && on_screen_whole("PADS") && on_screen("PAD MAP")
+          && on_screen("CLEAR ALL") && pad_on && !pad_count());
+    check("  GLO's hold runs a row here: the controls sheet lists it (CLEAR ALL)", hc_menu_run());
+    {
+        uint32_t told = host_pads_told;
+        pad_set(0, 36);
+        pad_set(1, 38);
+        ui_dirty = 1;
+        panel_draw();
+        check("  row 1's pad reads NOTE C2", on_screen("NOTE C2"));
+        enc(4, 1);
+        check("  K3 right clears it: NOTE C2 CLEARED, kept without SAVE, the editor told", pad_note[0] == PAD_NONE && pad_note[1] == 38u
+              && strstr(msg_text, "NOTE C2 CLEARED") && gt_due && host_pads_told == told + 1u);
+        enc(3, 1);
+        check("  K2 right: row 2, its pad NOTE D2", pad_sel == 1u && on_screen("NOTE D2"));
+        enc(2, -1);
+        check("  K1 left: PAD MAP OFF", !pad_on && on_screen("OFF") && host_pads_told == told + 2u);
+        enc(2, 1);
+        check("  K1 right: ON again", pad_on);
+        enc(5, 1);
+        check("  K4 right arms CLEAR ALL for GLO's hold", menu_armed == MR_PADS_CLEAR && strstr(msg_text, "HOLD GLO 2 S: CLEAR PADS"));
+        check("  GLO's hold: every pad gone, PAD MAP stays on", menu_fire() && !pad_count() && pad_on && strstr(msg_text, "PADS CLEARED"));
+        enc(3, -1);
+        msg_until = fm1_ms;                                 /* (the bar's message gone: the header again) */
+    }
+    glo_to(MP_OUTPUT);
+    check("SOUND > OUTPUT: OUTPUT, 3.5MM OUT, USB RETURN, LIMITER; OUTPUT reads STEREO (#612)", menu_pg == MP_OUTPUT && pages_now()->nrows == 4u
+          && pages_now()->par[0] == MR_OUTPUT && pages_now()->par[1] == MR_OUT35 && pages_now()->par[2] == MR_USB_RETURN && pages_now()->par[3] == MR_LIMITER
+          && !out_mono && on_screen("STEREO") && on_screen_whole("SOUND") && on_screen_whole("OUTPUT"));
+    check("  no armed-row line in the controls sheet's conditions there", !hc_menu_run());
+    enc(2, 1);
+    check("K1: OUTPUT STEREO > MONO (#612)", out_mono == 1u && on_screen("MONO") && !on_screen("MONO L"));
+    enc(2, 1);
+    check("  then MONO L", out_mono == 2u && on_screen("MONO L"));
+    enc(2, 1);
+    check("  stays at MONO L", out_mono == 2u);
+    enc(2, -1);
+    check("  back to MONO", out_mono == 1u && !on_screen("MONO L"));
+    enc(2, -1);
+    check("  and back to STEREO", !out_mono && on_screen("STEREO"));
+    check("K2: 3.5MM OUT, ON as made, no mark in the footer (#631, #600 gone)", !on_screen("USB LEVEL") && !out_off
+          && on_screen("3.5MM OUT") && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN);
+    enc(3, -1);
+    check("  K2 left: OFF, the red mark left of the battery (SCREEN: 3.5MM OFF)", out_off == 1u
+          && on_screen("OFF") && px(OFF_FX + 2u, BATT_FY + 2u) == P_WARN && on_screen(MSG_FOOT_OUT35_OFF) && px(OFF_FX + 3u, BATT_FY + 2u) != P_WARN);
+    enc(3, -1);
+    check("  stays OFF", out_off == 1u);
+    {
+        uint8_t leds = cfg.leds;
+        cfg_defaults();
+        check("  FACTORY RESET's defaults: ON", out_off == 0u);
+        cfg.leds = leds;
+        out_off = 1;
+    }
+    enc(3, 1);
+    ui_full = 1;
+    loop();
+    check("  K2 right: ON again, the mark gone", out_off == 0u && on_screen("ON") && px(OFF_FX + 2u, BATT_FY + 2u) != P_WARN && !on_screen(MSG_FOOT_OUT35_OFF));
+    check("K4: LIMITER, -6 DB as made (D-1468)", cfg.limiter == 2u && eg_cap == 2u && on_screen("LIMITER") && on_screen("-6 DB"));
+    enc(5, 1);
+    enc(5, 1);
+    check("  K4 right twice: -12 DB, to the engine", cfg.limiter == 4u && eg_cap == 4u && on_screen("-12 DB"));
+    enc(5, 1);
+    check("  stays at -12 DB", cfg.limiter == 4u);
+    enc(5, -1);
+    enc(5, -1);
+    enc(5, -1);
+    check("  K4 left three times: -3 DB", cfg.limiter == 1u && eg_cap == 1u && on_screen("-3 DB"));
+    enc(5, -1);
+    check("  then OFF, the engine's limiter off", cfg.limiter == 0u && eg_cap == 0u && on_screen("OFF"));
+    {
+        uint8_t leds = cfg.leds;
+        cfg_defaults();
+        check("  FACTORY RESET's defaults: -6 DB", cfg.limiter == 2u && eg_cap == 2u);
+        cfg.leds = leds;
+    }
+    eg.muted = 1;                                           /* (the ear guard tripped: engine.c ear_guard, D-1128) */
+    ui_full = 1;
+    loop();
+    check("  the ear guard's mute: the engine stopped, TOO LOUD: CHANGE PATCH on the top bar", eng_overload == 2u && !eng_run
+          && on_screen("TOO LOUD: CHANGE PATCH"));
+    enc(5, -1);
+    loop();
+    check("  -3 DB: still muted", cfg.limiter == 1u && eng_limiter_muted() && eng_overload == 2u);
+    enc(5, -1);
+    ui_full = 1;
+    loop();
+    check("  LIMITER OFF lifts it: playing again, the bar back", cfg.limiter == 0u && !eng_limiter_muted() && !eng_overload && eng_run
+          && !on_screen("TOO LOUD"));
+    enc(5, 1);
+    enc(5, 1);
+    check("  back at -6 DB", cfg.limiter == 2u && eg_cap == 2u);
+    glo_to(MP_EQ);
+    check("SOUND > EQ, the master EQ (#1107): LOW, MID, HIGH, MID FREQ, flat at 1 kHz as made", menu_pg == MP_EQ && menu_page()
+          && pages_now()->nrows == 4u && pages_now()->par[0] == MR_EQ_LOW && pages_now()->par[1] == MR_EQ_MID && pages_now()->par[2] == MR_EQ_HIGH
+          && pages_now()->par[3] == MR_EQ_FREQ && on_screen("MID FREQ") && on_screen("0 DB") && on_screen("1.0 KHZ") && on_screen_whole("EQ"));
+    gt_due = 0;
+    enc(2, 1);
+    loop();
+    check("  K1 right: LOW +0.5 DB, the settings record due (kept without SAVE, as TEMPO)", (int8_t)meq_low == 1 && on_screen("+0.5 DB") && gt_due != 0u);
+    enc(2, -3);
+    loop();
+    check("  K1 left: -1.0 DB", (int8_t)meq_low == -2 && on_screen("-1.0 DB"));
+    enc(4, 60);
+    loop();
+    check("  K3 far right: HIGH stops at +12.0 DB", (int8_t)meq_high == MEQ_GAIN_MAX && on_screen("+12.0 DB"));
+    enc(5, -30);
+    loop();
+    check("  K4 far left: MID FREQ stops at 100 HZ", meq_freq == 0u && on_screen("100 HZ"));
+    enc(5, 6);
+    loop();
+    check("  K4 six clicks right: an octave up, 200 HZ", meq_freq == 6u && on_screen("200 HZ"));
+    {
+        uint8_t d[MEQ_BYTES];
+        meq_pack(d);
+        meq_defaults();
+        meq_unpack(d);
+        check("  the settings as bytes and back (main.c's settings extension)", (int8_t)meq_low == -2 && meq_mid == 0u && (int8_t)meq_high == MEQ_GAIN_MAX
+              && meq_freq == 6u);
+        d[0] = 0x80u;                                       /* (out of range: held) */
+        d[3] = 200u;
+        meq_unpack(d);
+        check("  bytes out of range: the gain held to -12 DB, MID FREQ back at 1 kHz", (int8_t)meq_low == -MEQ_GAIN_MAX && meq_freq == MEQ_FREQ_DEFAULT);
+    }
+    cfg_defaults();
+    check("  FACTORY RESET's defaults: flat at 1 kHz", !meq_low && !meq_mid && !meq_high && meq_freq == MEQ_FREQ_DEFAULT);
+    gt_due = 0;
+    glo_to(MP_TUNING);
+    check("SOUND > TUNING: TUNING and TUNING OUT (#1795), EQUAL and OFF as made", menu_pg == MP_TUNING && pages_now()->nrows == 2u
+          && pages_now()->par[0] == MR_TUNING && pages_now()->par[1] == MR_TUN_OUT && !cfg.tun_key && !cfg.tun_out && on_screen("TUNING OUT")
+          && on_screen("EQUAL"));
+    {
+        int16_t q[12];
+        uint8_t f[31] = {0x7F, 0x7F, 8, 9, 3, 0x7F, 0x7F};
+        uint32_t k;
+        gt_due = 0;
+        host_wire_sends = 0;
+        for (k = 0; k < 3u; k++)                            /* (a turn is one step of a choice, however many clicks) */
+            enc(2, 1);
+        eng_tuning_get(q);
+        check("  K1 three clicks right: JI D, just intonation on D (F# a 5/4 above it), kept without SAVE; TUNING OUT OFF: nothing sent",
+              cfg.tun_key == 3u && on_screen("JI D") && !q[2] && q[6] == JI_Q16[4] && q[9] == JI_Q16[7] && gt_due && !host_wire_sends);
+        enc(3, 1);
+        loop();
+        check("  K2 right: TUNING OUT ON sends it at once over USB (33 bytes, the 2-byte real-time form)", cfg.tun_out == 1u && on_screen("ON")
+              && host_wire_sends == 1u && host_wire_n == 33u && host_wire[0] == 0xF0 && host_wire[4] == 0x09);
+        for (k = 0; k < 9u; k++)
+            enc(2, 1);
+        check("  K1 on to the right: JI B, sent each step", cfg.tun_key == 12u && on_screen("JI B") && host_wire_sends == 10u);
+        enc(2, 1);
+        loop();
+        check("  K1 right: ADAPT (#1834) after JI B, its table sent, the engine adapting", cfg.tun_key == TUN_ADAPT && on_screen("ADAPT")
+              && host_wire_sends == 11u && ad.mode == 1u);
+        for (k = 0; k < 14u; k++)
+            enc(2, 1);
+        loop();
+        check("  K1 on to the right: stops at ADAPT B (anchored on B), sent each step", cfg.tun_key == TUN_LAST && on_screen("ADAPT B")
+              && host_wire_sends == 23u && ad.mode == 13u && setting_bar(MR_TUNING, 70u) < 70u);
+        for (k = 0; k < 12u; k++) {
+            f[7u + 2u * k] = 0x40;
+            f[8u + 2u * k] = (uint8_t)(k * 9u);
+        }
+        host_wire_sends = 0;
+        check("  a tuning received over MIDI (MTS scale/octave, 2-byte): TUNING MTS, not sent on", mts_frame(f, sizeof f) == 1 && (loop(), 1)
+              && cfg.tun_key == TUN_MTS && on_screen("MTS") && !host_wire_sends);
+        enc(2, 1);
+        loop();
+        check("  K1 right: MTS stays", cfg.tun_key == TUN_MTS);
+        enc(2, -1);
+        loop();
+        check("  K1 left: ADAPT B", cfg.tun_key == TUN_LAST && on_screen("ADAPT B"));
+        for (k = 0; k < 26u; k++)
+            enc(2, -1);
+        enc(3, -1);
+        eng_tuning_get(q);
+        check("  back to EQUAL, TUNING OUT OFF", !cfg.tun_key && !cfg.tun_out && !q[6] && on_screen("EQUAL"));
+    }
+    glo_to(MP_CONNECTIONS);
+    check("LINK > CONNECTIONS: BLUETOOTH OFF as made (D-1389), FM-1 LINK and FORGET OFF and NONE as made (#595), EDITOR ALLOW (#702)",
+          menu_pg == MP_CONNECTIONS && pages_now()->nrows == 4u && pages_now()->par[0] == MR_BLUETOOTH && pages_now()->par[1] == MR_LINK
+          && pages_now()->par[2] == MR_FORGET && pages_now()->par[3] == MR_EDITOR && !cfg.bluetooth && !link_on && !link_peer[0]
+          && on_screen_whole("LINK") && on_screen_whole("CONNECTIONS") && on_screen("BLUETOOTH") && on_screen("FM-1 LINK") && on_screen("FORGET")
+          && on_screen("NONE") && on_screen("ALLOW"));
+    {
+        static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
+        uint32_t f = host_forgets;
+        gt_due = 0;
+        enc(3, 1);
+        loop();
+        check("  K2 right: FM-1 LINK ON, BT OFF while BLUETOOTH is OFF; kept 5 s later without SAVE", link_on == 1u && on_screen("BT OFF")
+              && setting_bar(MR_LINK, 70u) == 70u && gt_due != 0u);
+        enc(2, 1);
+        loop();
+        check("  K1 right, BLUETOOTH ON: FM-1 LINK waits for the radio", cfg.bluetooth == 1u && menu_pg == MP_CONNECTIONS && !on_screen("BT OFF")
+              && on_screen("WAITING"));
+        memcpy(link_peer, peer, sizeof peer);
+        ui_full = 1;
+        loop();
+        check("  an FM-1 remembered: FORGET shows how its name ends (Matryoshka A1B2)", on_screen("A1B2") && setting_bar(MR_FORGET, 70u) == 70u);
+        enc(4, -1);
+        loop();
+        check("  K3 left: nothing forgotten", link_peer[0] == peer[0] && host_forgets == f);
+        gt_due = 0;
+        enc(4, 1);
+        loop();
+        check("  K3 right: forgotten, NONE, the link told; kept 5 s later without SAVE", !link_peer[0] && !link_peer[1] && !link_peer[3]
+              && host_forgets == f + 1u && on_screen("NONE") && setting_bar(MR_FORGET, 70u) == 0u && gt_due != 0u);
+        enc(4, 1);
+        loop();
+        check("  K3 right again: nothing to forget", host_forgets == f + 1u);
+        enc(3, -1);
+        enc(2, -1);
+        loop();
+        check("  K2 left, K1 left: FM-1 LINK and BLUETOOTH OFF again", !link_on && !cfg.bluetooth && menu_pg == MP_CONNECTIONS);
+    }
+    enc(5, 1);
+    check("K4 right: EDITOR IGNORE", cfg.editor_ignore == 1u && on_screen("IGNORE"));
+    check("  an INFO is due for the editor (main.c editor_poll)", editor_info_due == 1u);
+    {
+        uint8_t leds = cfg.leds;
+        cfg_defaults();
+        check("  FACTORY RESET's defaults: ALLOW", cfg.editor_ignore == 0u);
+        cfg.editor_ignore = 1;
+        cfg.leds = leds;
+    }
+    enc(5, -1);
+    check("K4 left: EDITOR ALLOW", cfg.editor_ignore == 0u && on_screen("ALLOW"));
+    enc(5, 4);
+    enc(5, -1);
+    check("  any turn steps once: ALLOW again", cfg.editor_ignore == 0u);
+    {                                                       /* the value rule (D-200, #1861): a value takes the room a short
+                                                             * name leaves, on device pages too; next to a long name 110 px */
+        bar_t b;
+        memset(&b, 0, sizeof b);
+        b.used = 1;
+        strcpy(b.name, "FM-1 LINK");
+        strcpy(b.num, "CONNECTING");
+        bar_layout(&b);
+        check("a short name and a long value (FM-1 LINK, CONNECTING): both whole", !strcmp(b.num, "CONNECTING") && !strcmp(b.name, "FM-1 LINK")
+              && text_w(&FONT_V, "CONNECTING", -1) > 110u);
+        strcpy(b.name, "RESONANCE OF THE FILTER");
+        strcpy(b.num, "CONNECTING");
+        bar_layout(&b);
+        check("  a long name: the value keeps 110 px, the name is cut", text_w(&FONT_V, b.num, -1) <= 110u && strcmp(b.num, "CONNECTING")
+              && b.vx > b.nx + 6u + text_w(&FONT_N, b.name, -1) - 1u);
+    }
+    glo_to(MP_PANEL);
+    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START", menu_pg == MP_PANEL && pages_now()->nrows == 3u && pages_now()->par[0] == MR_LEDS
+          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && cfg.accel == 1u && on_screen("KNOB ACCEL") && on_screen_whole("PANEL"));
+    {
+        uint8_t leds = cfg.leds;
+        enc(2, leds < 2u ? 1 : -1);
+        check("K1: LEDS steps", cfg.leds != leds);
+        enc(2, leds < 2u ? -1 : 1);
+        check("  and back", cfg.leds == leds);
+    }
+    check("  K2 left: KNOB ACCEL OFF, right: ON again", (enc(3, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(3, 1), cfg.accel == 1u));
+    glo_to(MP_UPDATE);
+    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >", menu_pg == MP_UPDATE && pages_now()->nrows == 2u
+          && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")
+          && on_screen("TURN >") && hc_menu_run());
+    glo_to(MP_INFO);
+    check("SYSTEM > INFO: a list, not a page, under the area's header; the footer", menu_pg == MP_INFO && !menu_page() && on_screen("BANK SLOTS")
+          && on_screen("VERSION") && on_screen_whole("SYSTEM") && on_screen_whole("INFO") && px(2, 2) == P_SAND && px(2, FOOT_Y + 2u) == P_SAND);
+    snap_menu("system-info");
+    {
+        uint32_t cpu = cpu_pct;
+        enc(2, 1);
+        enc(5, -1);
+        check("  K1..K4 there: nothing", menu_pg == MP_INFO && cpu_pct == cpu);
+    }
+    enc(1, 1);
+    check("ALGO: SYSTEM > GUIDE (D-248), a text, not a page", menu_pg == MP_GUIDE && !menu_page() && hc_menu_guide());
+    check("  the header says SYSTEM | GUIDE, its first lines point at the controls sheet", on_screen_whole("GUIDE") && on_screen_whole("SYSTEM")
+          && on_screen("PRESS OCT- + OCT+") && on_screen("TO SEE CONTROLS FOR CURRENT") && px(2, 2) == P_SAND);
+    snap_menu("system-guide");
+    enc(2, 1);
+    check("  K1 right: the text one line down", man_top == 1u);
+    enc(5, 2);
+    check("  K4 right: two more", man_top == 3u);
+    enc(3, -9);
+    check("  K2 far left: back at the top", man_top == 0u);
+    {                                                       /* the GUIDE's lines (D-200, D-248), as the factory region's HELP
                                                              * section has them (D-1466): at most 35 characters after the
                                                              * style marker, capitals, no ';'; it explains ideas, so no
                                                              * line names a control (a whole word) but its first two. PRESET
                                                              * is an idea as well as a knob */
-            static const char *const CTRL[] = {"SELECT", "ALGO", "HOME", "GLO", "SAVE", "PLAY", "REC", "SEL", "ENV", "SEQ",
-                                               "OCT", "K1", "K2", "K3", "K4", "KNOB", "KNOBS", "BUTTON", "BUTTONS", "FX",
-                                               "LFO", "EDIT", "ARP"};
-            static const char *const IDEA[] = {"#PATCH", "#PRESET", "#DEVICE", "#ASSEMBLY", "#MODULE", "#ENGINE", "#PAGE",
-                                               "#TRACK", "#PATTERN", "#P-LOCK", "#SONG", "#ARMING", "#THE ENVIRONMENT", "#SANDBOX MODE", "#LIVE"};
-            uint32_t i, k, bad = 0, ctrl = 0, vocab = 0, n = fc_help_guide(fc_help());
-            check("  the GUIDE's lines come from the factory region's HELP section", n > 2u);
-            for (i = 0; i < n; i++) {
-                char lb[64];
-                const char *l = fc_help_str(fc_help(), CTL_NLINES + i, 1u, lb, sizeof lb) >= 0 ? lb : ";";
-                bad += strlen(l) > MAN_COLS + 1u || strchr(l, ';') != 0 || (l[0] && l[0] != '#' && l[0] != ' ' && l[0] != '~');
-                for (k = 0; l[k]; k++)
-                    bad += l[k] >= 'a' && l[k] <= 'z';
-                for (k = 0; i >= 2u && l[0] != '~' && k < sizeof CTRL / sizeof CTRL[0]; k++) {
-                    const char *w = l;
-                    size_t n = strlen(CTRL[k]);
-                    while ((w = strstr(w, CTRL[k])) != 0) {
-                        int a = w > l && w[-1] >= 'A' && w[-1] <= 'Z', z = w[n] >= 'A' && w[n] <= 'Z';
-                        if (!a && !z)
-                            printf("      (the GUIDE names a control: \"%s\")\n", l), ctrl++;
-                        w += n;
-                    }
+        static const char *const CTRL[] = {"SELECT", "ALGO", "HOME", "GLO", "SAVE", "PLAY", "REC", "SEL", "ENV", "SEQ",
+                                           "OCT", "K1", "K2", "K3", "K4", "KNOB", "KNOBS", "BUTTON", "BUTTONS", "FX",
+                                           "LFO", "EDIT", "ARP"};
+        static const char *const IDEA[] = {"#PATCH", "#PRESET", "#DEVICE", "#ASSEMBLY", "#MODULE", "#ENGINE", "#PAGE",
+                                           "#TRACK", "#PATTERN", "#P-LOCK", "#SONG", "#ARMING", "#THE ENVIRONMENT", "#SANDBOX MODE", "#LIVE"};
+        uint32_t i, k, bad = 0, ctrl = 0, vocab = 0, n = fc_help_guide(fc_help());
+        check("  the GUIDE's lines come from the factory region's HELP section", n > 2u);
+        for (i = 0; i < n; i++) {
+            char lb[64];
+            const char *l = fc_help_str(fc_help(), CTL_NLINES + i, 1u, lb, sizeof lb) >= 0 ? lb : ";";
+            bad += strlen(l) > MAN_COLS + 1u || strchr(l, ';') != 0 || (l[0] && l[0] != '#' && l[0] != ' ' && l[0] != '~');
+            for (k = 0; l[k]; k++)
+                bad += l[k] >= 'a' && l[k] <= 'z';
+            for (k = 0; i >= 2u && l[0] != '~' && k < sizeof CTRL / sizeof CTRL[0]; k++) {
+                const char *w = l;
+                size_t n = strlen(CTRL[k]);
+                while ((w = strstr(w, CTRL[k])) != 0) {
+                    int a = w > l && w[-1] >= 'A' && w[-1] <= 'Z', z = w[n] >= 'A' && w[n] <= 'Z';
+                    if (!a && !z)
+                        printf("      (the GUIDE names a control: \"%s\")\n", l), ctrl++;
+                    w += n;
                 }
-                for (k = 0; k < sizeof IDEA / sizeof IDEA[0]; k++)
-                    vocab += !strcmp(l, IDEA[k]);
             }
-            check("  GUIDE lines: at most 35 characters, capitals, no ';' (D-200)", bad == 0u);
-            check("  GUIDE: after the first two lines, no control named (D-248)", ctrl == 0u);
-            check("  GUIDE: a heading for each of the 14 ideas of D-248, and P-lock (#524)", vocab == 15u);
+            for (k = 0; k < sizeof IDEA / sizeof IDEA[0]; k++)
+                vocab += !strcmp(l, IDEA[k]);
         }
-        enc(1, 1);
-        check("ALGO wraps to MIDI, the coral header back", menu_tab == MT_MIDI && px(2, 2) == P_CORAL);
-        enc(1, -1);
-        check("ALGO back: GUIDE", menu_tab == MT_GUIDE);
+        check("  GUIDE lines: at most 35 characters, capitals, no ';' (D-200)", bad == 0u);
+        check("  GUIDE: after the first two lines, no control named (D-248)", ctrl == 0u);
+        check("  GUIDE: a heading for each of the 14 ideas of D-248, and P-lock (#524)", vocab == 15u);
     }
-    {                                                       /* #146: an idle INFO tab redraws only the CPU values */
+    enc(1, 1);
+    check("ALGO wraps inside SYSTEM to PANEL, a page of bars again", menu_pg == MP_PANEL && menu_page() && px(2, 2) == P_SAND);
+    enc(1, -1);
+    check("ALGO back: GUIDE", menu_pg == MP_GUIDE);
+    tap(BTN_HOME);
+    check("HOME on the GUIDE: SYSTEM's first page", page == PAGE_MENU && menu_pg == MP_PANEL);
+    {                                                       /* #146: an idle INFO page redraws only the CPU values */
         uint32_t i, n = 0, outside = 0, y0 = MENU_Y + info_pos(MR_CPU) * MENU_PITCH, y1 = MENU_Y + info_pos(MR_PEAK) * MENU_PITCH;
-        menu_tab = MT_INFO;
+        menu_pg = MP_INFO;
         ui_dirty = 2;
         loop();
         fb_watch_reset();
@@ -2510,7 +2586,7 @@ int main(void)
         }
         check("INFO idle, the CPU changed: only the CPU and CPU PEAK values redrawn, no blink",
               n > 0u && outside == 0u && fb_blinked() == 0);
-        menu_tab = MT_PANEL;
+        menu_pg = MP_TEMPO;
         ui_dirty = 2;
         loop();
         fb_watch_reset();
@@ -2521,28 +2597,26 @@ int main(void)
         n = 0;
         for (i = 0; i < 240u * 240u; i++)
             n += fb_changes[i] != 0u;
-        check("PANEL idle, the CPU changed: nothing redrawn", n == 0u);
+        check("TIME > TEMPO idle, the CPU changed: nothing redrawn", n == 0u);
     }
-    {                                                       /* SYSTEM (#395): a turn arms a row, GLO held 2 s does it; a nudge or a tap never */
+    {                                                       /* SYSTEM > UPDATE (#395): a turn arms a row, GLO held 2 s does it; a nudge or a tap never */
         int32_t oct = octave;
-        menu_tab = MT_SYSTEM;
+        menu_pg = MP_UPDATE;
         ui_dirty = 2;
         loop();
         tap(BTN_OCT_UP);
         check("OCT+ in the menu: nothing (no octave, nothing armed)", host_updates == 0 && host_defaults == 0 && menu_armed == MR_COUNT && octave == oct);
         enc(3, 1);
-        check("K2 right on SYSTEM: FACTORY RESET armed, not done", menu_armed == MR_DEFAULTS && host_defaults == 0 && on_screen(MSG_HOLD_GLO));
+        check("K2 right on SYSTEM > UPDATE: FACTORY RESET armed, not done", menu_armed == MR_DEFAULTS && host_defaults == 0 && on_screen(MSG_HOLD_GLO));
+        check("  the message over the sand header: ivory on night in an ivory frame (D-1481)", px(1, 1) == C_FG && px(239, LK_HH - 1u) == C_FG
+              && px(MSG_FRAME + 1u, MSG_FRAME + 1u) == C_BG && px(120, MSG_FRAME) != P_SAND && bar_shows(MSG_HOLD_RESET, C_FG));
+        snap_menu("update-armed");
         tap(BTN_GLO);
         check("GLO tapped while armed: back out of the menu, nothing done", page == 0 && host_defaults == 0 && trail_n == 0);
         tap(BTN_GLO);
-        enc(1, 1);
-        enc(1, 1);
-        enc(1, 1);
-        enc(1, 1);
-        enc(1, 1);
-        enc(1, 1);                                          /* (MIDI's four pages, #596, #1067, and PANEL's two, #1011) */
+        glo_to(MP_UPDATE);
         enc(3, 1);
-        check("again: the menu, SYSTEM, FACTORY RESET armed", page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_armed == MR_DEFAULTS);
+        check("again: the menu, SYSTEM > UPDATE, FACTORY RESET armed", page == PAGE_MENU && menu_pg == MP_UPDATE && menu_armed == MR_DEFAULTS);
         later(MENU_ARM_MS + 100u);
         panel_held |= 1u << BTN_GLO;
         panel_edges(1u << BTN_GLO, 0);
@@ -2580,7 +2654,7 @@ int main(void)
         check("  FACTORY RESET: the user's presets gone (ps_clear_all)", ps_list(0, 0, 0) == 0u);
         host_defaults = 0;
         test_input_ms = 0;
-        menu_tab = MT_MIDI;
+        menu_pg = MP_TEMPO;
         ui_dirty = 2;
         loop();
         mlen = 0;
@@ -3181,18 +3255,20 @@ int main(void)
         loop();
     }
 
-    {                                                       /* GLO (#199, #395): the menu, its MIDI tab first */
+    {                                                       /* GLO (#199, #395, #1861): the menu, on TIME > TEMPO */
         int main = eng_find(T_FM1);
         int32_t bpm = eng_get_param((uint32_t)main, FM1_P_TEMPO);
         uint32_t d = pg_cur_dev, g = pg_cur_page, ch = cfg.ch;
         tap(7);
-        check("GLO: the menu on MIDI, a step on the trail, GLO's jack was high while held", page == PAGE_MENU && menu_tab == MT_MIDI && trail_n == 1);
-        check("its bar: MENU on coral", px(2, 2) == P_CORAL);
+        check("GLO: the menu on TIME > TEMPO, a step on the trail, GLO's jack was high while held", page == PAGE_MENU && menu_pg == MP_TEMPO && trail_n == 1);
+        check("its header in the menu's sand", px(2, 2) == P_SAND);
+        enc(0, 1);
         enc(2, 4);
-        check("K1 in the menu: the MIDI channel one step a turn, not the patch's tempo", cfg.ch == (ch < 16u ? ch + 1u : 16u) && eng_get_param((uint32_t)main, FM1_P_TEMPO) == bpm);
+        check("SELECT, then K1 on MIDI > NOTES: the MIDI channel one step a turn, not the patch's tempo", menu_pg == MP_NOTES
+              && cfg.ch == (ch < 16u ? ch + 1u : 16u) && eng_get_param((uint32_t)main, FM1_P_TEMPO) == bpm);
         enc(2, -4);
         later(1500);
-        check("the rows: MIDI channel, clock in, MIDI out, clock out", pages_now()->nrows == 4u && pages_now()->mod[0] == SETTING_ROW && cfg.ch == ch);
+        check("the rows: MIDI channel, MIDI out, VEL TO LEVEL, MPE EXP", pages_now()->nrows == 4u && pages_now()->mod[0] == SETTING_ROW && cfg.ch == ch);
         if (getenv("PANEL_SNAP_GLO")) {
             const char *keep = getenv("PANEL_SNAP");
             setenv("PANEL_SNAP", getenv("PANEL_SNAP_GLO"), 1);
@@ -4484,7 +4560,7 @@ int main(void)
                 got += ((w[i] >> 12) & 127u) == seq_row_note(map, 6);
             check("the live take: black key 7 recorded as row 7's note", seq_black(15) == 6 && got == n1 + 1);
         }
-        {                                                   /* the count-in (#414): MENU > PANEL > COUNT-IN; the bars count
+        {                                                   /* the count-in (#414): GLO > TIME > TEMPO > COUNT-IN; the bars count
                                                              * from the transport's start (eng_run_ticks) */
             int32_t rel;
             uint32_t guard;
@@ -4638,7 +4714,7 @@ int main(void)
         while (page != 0u && trail_n)
             tap(BTN_HOME);
     }
-    {                                                       /* CLICK (GLO > SYSTEM 3/4): ALWAYS clicks each beat of the time
+    {                                                       /* CLICK (GLO > TIME > TEMPO): ALWAYS clicks each beat of the time
                                                              * signature while the transport runs, beat 1 higher; OFF keeps the
                                                              * count-ins silent. And the SEQ grid's bar and beat groups */
         static int32_t l[128], r[128];
@@ -5205,7 +5281,7 @@ int main(void)
         page_set(PAGE_MENU);
         ui_dirty = 2;
         loop();
-        check("the menu's MIDI tab: the battery in its footer too", BPX(2, 2) == P_NIGHT && BPX(5, 2) == P_SAND && px(4, 4) == P_CORAL);
+        check("the menu: the battery in its footer too, the header in the menu's sand", BPX(2, 2) == P_NIGHT && BPX(5, 2) == P_SAND && px(4, 4) == P_SAND);
         page_set(0);
         ui_dirty = 2;
         loop();
@@ -5237,32 +5313,33 @@ int main(void)
         ui_battery(600, 0);
         loop();
         menu_value(MR_BATT, v);
-        check("MENU > INFO > BATTERY: the reading and its bars", !strcmp(v, "600  3/3"));
+        check("GLO > SYSTEM > INFO's BATTERY: the reading and its bars", !strcmp(v, "600  3/3"));
         ui_battery(600, 1);
         menu_value(MR_BATT, v);
         check("... USB on it", !strcmp(v, "600  USB"));
         ui_battery(600, 0);
         {
-            uint8_t tab = menu_tab;
+            uint8_t was = menu_pg;
             uint32_t n = 0, outside = 0, y0 = MENU_Y + info_pos(MR_BATT) * MENU_PITCH;
             page_set(PAGE_MENU);
-            menu_tab = MT_INFO;
+            menu_pg = MP_INFO;
             ui_dirty = 2;
             loop();
-            check("INFO: its five rows fit above the hint", MENU_Y + INFO_N * MENU_PITCH <= 220u);
+            check("INFO: its seven rows fit between the header and the footer", MENU_Y >= LK_HH && MENU_Y + INFO_N * MENU_PITCH <= FOOT_Y);
             fb_watch_reset();
             ui_battery(560, 0);                             /* 600 -> 590: 3 bars to 2, the value changes */
             loop();
             for (i = 0; i < 240u * 240u; i++) {
                 uint32_t x = i % 240u, y = i / 240u;
-                int in = (x >= 150u && x < 228u && y >= y0 + MENU_TXT && y < y0 + MENU_TXT + 18u);
+                int in = (x >= 150u && x < 228u && y >= y0 + MENU_TXT && y < y0 + MENU_TXT + 18u)
+                         || (x >= BATT_FX && x < BATT_FX + 13u && y >= BATT_FY && y < BATT_FY + 6u);
                 n += fb_changes[i] != 0u;
                 outside += fb_changes[i] != 0u && !in;
             }
             menu_value(MR_BATT, v);
-            check("INFO idle, a new reading: only its value redrawn (the menu has no battery), no blink", n > 0u && outside == 0u
+            check("INFO idle, a new reading: only its value and the footer's battery redrawn, no blink", n > 0u && outside == 0u
                   && fb_blinked() == 0 && !strcmp(v, "590  2/3"));
-            menu_tab = tab;
+            menu_pg = was;
             screen_back();
             loop();
         }
@@ -7492,10 +7569,10 @@ int main(void)
         gt_unpack(rec, 16);
         later(1600);
         page = PAGE_MENU;
-        menu_tab = MT_PANEL;
+        menu_pg = MP_TEMPO;
         ui_dirty = 2;
         loop();
-        check("the menu's PANEL tab: TEMPO on K1, GLOBAL and the tempo (#582, D-936)", pages_now()->nrows == 4u && pages_now()->par[0] == MR_TEMPO && on_screen("TEMPO") && on_screen("GLOBAL 126"));
+        check("the menu's TIME > TEMPO: TEMPO on K1, GLOBAL and the tempo (#582, D-936)", pages_now()->nrows == 4u && pages_now()->par[0] == MR_TEMPO && on_screen("TEMPO") && on_screen("GLOBAL 126"));
         told = host_tempo_told;
         enc(2, 1);                                          /* K1: PATCH */
         check("K1: PATCH and the patch's own tempo, the editor told", gt_patch == 1u && on_screen("PATCH 124") && host_tempo_told == told + 1u && gt_due);

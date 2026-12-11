@@ -55,15 +55,14 @@ static uint32_t help_state(void)
     return sb_on ? HS_SANDBOX : HS_DEVICE;
 }
 
-/* what the sheet's rows depend on: the state, the device in focus, a Page button's list, the menu's tab (and its second
- * page: MT_COUNT + 0..2 for MIDI's, PANEL's, SYSTEM's) or else the track, the track's length, the patch */
+/* what the sheet's rows depend on: the state, the device in focus, a Page button's list, the menu's page or else the
+ * track, the track's length, the patch */
 static uint32_t help_state_sig(void)
 {
     int mod = page == PAGE_SEQ ? seq_module() : -1;
     uint32_t s = help_state(), len = mod >= 0 ? (uint32_t)seq_len(mod) > 16u : 0u;
-    uint32_t tab = menu_page2 ? MT_COUNT + menu_tab : menu_tab;
     return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(pg_list_btn >= 0) << 10
-         | (page == PAGE_MENU ? tab : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
+         | (page == PAGE_MENU ? menu_pg : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
          | (uint32_t)(!sr_preview) << 30 | (uint32_t)(eng_keys_harm() >= 0) << 31;
 }
 
@@ -82,9 +81,10 @@ static int hc_roll(void) { return seq_module() >= 0 && seq_map() < 0; }
 static int hc_roll_preview(void) { return hc_roll() && sr_preview; }
 static int hc_roll_silent(void) { return hc_roll() && !sr_preview; }
 static int hc_tracks(void) { return eng_steps_count() > 0; }
-static int hc_menu_guide(void) { return menu_tab == MT_GUIDE; }
+static int hc_menu_guide(void) { return menu_pg == MP_GUIDE; }
 static int hc_menu_page(void) { return menu_page() != 0; }
-static int hc_menu_system(void) { return menu_tab == MT_SYSTEM && !menu_page2; }   /* (its first page: UPDATE MODE, FACTORY RESET) */
+static int hc_menu_run(void) { return menu_pg == MP_UPDATE || menu_pg == MP_PADS; }   /* (the pages with a row GLO's hold runs:
+                                                     * UPDATE MODE, FACTORY RESET; CLEAR ALL) */
 static int hc_harm(void) { return (sr_on ? eng_steps_harm((uint32_t)seq_module()) : eng_keys_harm()) >= 0; }   /* (the keys reach a Harmonizer: its chord buttons, #598) */
 static int hc_harm_inv(void)                       /* (... with its INVKEYS row on: its inversion keys, #1311; panel.c chord_button_of) */
 {
@@ -516,12 +516,19 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
  *   the armed track's keyboard), bit2 REC records, bit3 sandbox mode, bit4 the controls sheet shows, bit5 the quick start
  *   shows, bit6 the sheet's EVERYWHERE tab, bit7 a step's white key held
  *   3 the device in focus          4 its page                     5 the SEQ page's track (among the Steps modules)
- *   6 the menu's tab               7..8 the buttons held (matrix ids, LE)
+ *   6 the menu's place as an editor before the areas reads it (MENU_TAB_OLD)    7..8 the buttons held (matrix ids, LE)
  *   9..10 the rows' conditions that hold (LE; bit c: controls.h HC_FN[c], c = 1.. as controls.ts CONDITIONS from 1)
  *   11 the sheet's first row shown 12 the keys' octave (i8)       13 step record's cursor (a step of the pattern)
  *   14 the conditions' bits 16..23 (#1067: CONDITIONS from 16, `learning`; an editor before it reads the first 14 bytes)
+ *   15 the menu's page (ui.c MP_*, #1861; an editor before it reads the first 15 bytes, and takes an older FM-1's byte 6
+ *   from a GUIDE_NOW without it: protocol.ts parseGuideNow)
  * The conditions are asked only with `conds` (they read the preset store): GUIDE_NOW asks them when anything else changed */
-#define GUIDE_BYTES 15u
+#define GUIDE_BYTES 16u
+/* byte 6 for an editor before the areas (#1861): the old tab holding the page's first row (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
+ * INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth), so its copy of the panel
+ * logic shows the older menu's nearest page */
+static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x02,
+                                               0x04, 0x05};
 static void guide_state(uint8_t *p, int conds)
 {
     uint32_t c, hc = 0;
@@ -535,9 +542,7 @@ static void guide_state(uint8_t *p, int conds)
     p[3] = (uint8_t)pg_cur_dev;
     p[4] = (uint8_t)pg_cur_page;
     p[5] = seq_trk;
-    p[6] = (uint8_t)(menu_tab | (menu_page2 ? 128u : 0u) | (menu_page2 > 1u ? 64u : 0u) | (menu_page2 > 2u ? 32u : 0u));   /* (bit 7:
-                                                     * a later page, SYSTEM's #702, PANEL's #1011, MIDI's #596; bit 6 with it:
-                                                     * the third, MIDI 3/4; bit 5 with both: the fourth, MIDI 4/4, #1067) */
+    p[6] = MENU_TAB_OLD[menu_pg];
     p[7] = (uint8_t)panel_held;
     p[8] = (uint8_t)((panel_held >> 8) & 0x3Fu);
     p[9] = (uint8_t)hc;
@@ -546,6 +551,7 @@ static void guide_state(uint8_t *p, int conds)
     p[12] = (uint8_t)(int8_t)octave;
     p[13] = sr_k;
     p[14] = (uint8_t)(hc >> 16);
+    p[15] = menu_pg;
 }
 
 /* does state g, read without its conditions (guide_state's conds 0), differ from `last`, a whole GUIDE_NOW, in anything

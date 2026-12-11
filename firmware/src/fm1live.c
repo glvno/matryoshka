@@ -124,7 +124,7 @@ static void mir_rows(uint16_t *px, uint32_t x, uint32_t y, uint32_t w, uint32_t 
         mir_lost = 1;
 }
 
-/* fm1-mirror's question: the firmware's name, as MENU > VERSION shows it */
+/* fm1-mirror's question: the firmware's name, as GLO > SYSTEM > INFO > VERSION shows it */
 static void live_info(void)
 {
     static const uint8_t head[] = {0xF0, 0x7D, 'F', 'L', 1};

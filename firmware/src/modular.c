@@ -156,7 +156,7 @@ static void ble_midi_out(uint32_t pkt);   /* midi_ble.c: what usb.c's midi_out_e
 #include "ota.c"
 #include "ota_hw.c"
 static int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out);
-static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out);   /* main.c: GLO > EQ over the link (#1107) */
+static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out);   /* main.c: GLO > SOUND > EQ over the link (#1107) */
 static void m1_palette(const uint8_t *d, uint32_t len);       /* palette.c: the link's PALETTE command (#1196) */
 static int m1_apply(const uint8_t *patch, uint32_t len);       /* main.c: the hooks proto.c needs */
 #define CIN_LOG_RING ((cin_ent_t *)ota_buf.words)   /* clock_in.h: the MIDI clock-in log in ota_stage's 2 KiB (#870) */
@@ -176,8 +176,8 @@ static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name);   
 static void m1_transport(int run);                             /* main.c: the editor's TRANSPORT command (PLAY) */
 static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the editor's FOCUS command (a device page) */
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */
-static int m1_midi_out(void);                                  /* main.c: MENU > MIDI OUT (INFO says it) */
-static int m1_editor_ignore(void);                             /* main.c: GLO > SYSTEM > EDITOR at IGNORE (INFO says it, #702) */
+static int m1_midi_out(void);                                  /* main.c: GLO > MIDI > NOTES > MIDI OUT (INFO says it) */
+static int m1_editor_ignore(void);                             /* main.c: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO says it, #702) */
 static uint32_t m1_one_core(void);                             /* main.c: why the second core is barred (INFO byte 28, #1702) */
 #include "sandbox_msg.h"
 static void m1_sandbox(const sb_page_t *s);                    /* sandbox_ui.c: the editor's page in sandbox mode */
@@ -243,9 +243,9 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 static const uint8_t *pages_src(uint32_t *len) { *len = m1_cur_len; return m1_cur_len ? m1_cur : 0; }
 static uint32_t pages_capacity(void) { return sizeof m1_cur; }
 static uint32_t pages_gen(void) { return m1_gen; }
-#include "midi_learn.c"      /* MIDI learn (#1067): the learned controls move their rows; GLO > MIDI 3/4, the pad map 4/4 */
-#include "tuning.h"          /* the global tuning (#1795): GLO > SYSTEM 3/4 TUNING, MIDI Tuning Standard in and out */
-#include "midi_ble.c"        /* Bluetooth MIDI (#594, D-1372): GLO > SYSTEM 3/4 BLUETOOTH; FM-1 LINK (#595): SYSTEM 4/4 */
+#include "midi_learn.c"      /* MIDI learn (#1067): the learned controls move their rows; GLO > MIDI > LEARN, the pad map on MIDI > PADS */
+#include "tuning.h"          /* the global tuning (#1795): GLO > SOUND > TUNING > TUNING, MIDI Tuning Standard in and out */
+#include "midi_ble.c"        /* Bluetooth MIDI (#594, D-1372) and FM-1 LINK (#595): GLO > LINK > CONNECTIONS */
 #include "menu.c"
 #include "clock_out.h"       /* MIDI clock out (#473): the audio ISR times the ticks, the 2 kHz timer sends them */
 #include "seq_ui.c"

@@ -54,7 +54,7 @@ export const EFFECTS = [
   'write', 'chord', 'rest', 'cursor', 'back_clear', 'live', 'end',
   'take', 'take_accent', 'drone', 'play_notes', 'preview',
   'entry', 'entry_pattern', 'add_entry', 'dup_entry', 'transpose', 'song_play', 'song', 'delete_entry', 'back_steps',
-  'tab', 'scroll', 'set', 'save_close', 'run_row',
+  'menu_area', 'menu_page', 'scroll', 'set', 'save_close', 'run_row',
   'editor', 'analog_out', 'chord_button', 'fx_open',
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
@@ -64,7 +64,7 @@ export const EFFECTS = [
 export type Effect = (typeof EFFECTS)[number];
 
 /** the conditions a row can show under (help_ui.c hc_<name>); '!name': when it is false */
-export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_system', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec'] as const;
+export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_run', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
 export interface ControlRow {
@@ -131,7 +131,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'home', gesture: { do: [B('HOME')] }, does: 'back', everywhere: at(5, but('sandbox')), effect: 'back',
     help: 'back one step, on release: on a device page to its device’s first page, then to the patch’s home page (its first device); out of the SEQ, SONG and environment pages, back where you were. Held alone a moment it shows the palette along the right edge as the keyboard’s eight black keys, each named by its preset or scene, until it is let go, and its release then goes nowhere' },
   { id: 'glo', gesture: { do: [B('GLO')] }, does: 'settings', everywhere: at(50, but('menu')), effect: 'menu',
-    help: 'the settings menu, in tabs: MIDI (MIDI channel, clock in, MIDI out: the panel’s controls, clock out; ALGO again for its second page, TRANSPORT IN: Start, Continue, Stop and Song Position followed, and TRANSPORT OUT: PLAY’s sent, each ON as made, and CLOCK IN DELAY: 0 to 200 ms, 0 as made, the FM-1 follows the clock and transport it receives that much later, for a host whose clock runs ahead of its own audio, such as Reel at about 70 ms), PANEL (TEMPO: GLOBAL or PATCH, with the tempo playing, or EXT while MIDI clock sets it, TIME SIG: 2/4 .. 12/8, 4/4 as made, the bar that play once and REC count in, CLICK counts and the arpeggiator’s bar rates fill, and the bars and beats the SEQ grid marks (patterns keep their lengths), COUNT-IN: OFF as made, 1 BAR or 2 BARS before REC records, and CLICK: COUNT-IN as made, a click on each beat of a count-in, ALWAYS, also one on each beat of the time signature while the transport runs, beat 1 higher, on the clock it follows, or OFF, the count-ins silent; on the speaker and the jacks, never on USB audio; ALGO again for its second page, LEDs, VEL TO LEVEL: OFF as made, or 5 % to 100 %, how far every patch with a Voicing gets quieter the softer you play, on top of what the patch already does with velocity, QUANTIZE: 100 % as made, every note of a live take on its step, 50 %, or OFF, each note on the nearest step keeping how early or late you played it as micro timing, and ROW PREVIEW: ON as made, a black key that picks a drum row on the SEQ page sounds it, or OFF, the pick is silent unless REC records the track; kept without SAVE), SYSTEM (update mode, factory reset, quick start, OUTPUT: STEREO, MONO, the sum of both sides on both, for headphones or a stereo input, or MONO L, the sum on the left only and the right silent, for one mono cable into a recorder; ALGO again for its second page, EDITOR: ALLOW, or IGNORE, so the editor and its Install panel leave this FM-1 alone, and 3.5MM OUT: ON, or OFF, the speaker and the headphone jack silent while USB audio plays on, and USB RETURN: the level of playback from a phone or computer in your headphones against the synth, MASTER turning both, and LIMITER: -6 DB as made, or -3, -9, -12 DB or OFF, the loudest the sound gets, and a patch stuck at full volume goes silent until another loads; SAVE keeps it; ALGO again for its third page, BLUETOOTH: OFF as made, or ON, the FM-1 shows up as Matryoshka and four hex digits in a Mac’s or an iPad’s Bluetooth MIDI list, and notes, controls and clock go both ways as over USB, no pairing; ON reads WAITING, VISIBLE, CONNECTED, LEADING, or NO CONTENT without the factory content; TUNING: EQUAL as made, or JI C to JI B, every patch in just intonation on that key, or MTS for a tuning received over MIDI; TUNING OUT: OFF as made, or ON, the FM-1 sends its TUNING over USB when it changes; knob acceleration; ALGO again for its fourth page, FM-1 LINK: OFF as made, or ON on the one FM-1 that leads, with BLUETOOTH ON on both: it searches for the other FM-1 (the one it remembers, else the first it hears), connects to it and remembers it, again after each power-on, and notes and clock go both ways (the panel’s own controls stay on USB), so its CLOCK OUT drives the other’s CLOCK IN; ON reads SEARCHING, CONNECTING or LINKED, and while it searches no Mac can find it; FORGET: the FM-1 it remembers, by its four hex digits, or NONE; turned right, it forgets it and searches for any FM-1 again; kept without SAVE), EQ (the master EQ on the speaker and the headphone jack, for every patch: LOW, a shelf at 120 Hz, MID, a bell at MID FREQ, and HIGH, a shelf at 8 kHz, each ±12 dB in half decibels, and MID FREQ, 100 Hz to 8 kHz; flat as made, kept without SAVE, USB audio left as it is; a band off 0 dB costs CPU on every patch, about 3.5 % for the first and 1.3 % for each one after it, so the heaviest patches with every effect on may drop a voice with all three bands in use), INFO (version, CPU, bank slots, battery, device name) and GUIDE (the ideas behind the FM-1)' },
+    help: 'the settings menu, in five areas, moved through as devices are: SELECT the area, ALGO its pages, HOME back to the area’s first page; it opens on TIME › TEMPO. TIME: TEMPO (TEMPO: GLOBAL or PATCH, with the tempo playing, or EXT while MIDI clock sets it, TIME SIG: 2/4 .. 12/8, 4/4 as made, the bar that play once and REC count in, CLICK counts and the arpeggiator’s bar rates fill, and the bars and beats the SEQ grid marks (patterns keep their lengths), COUNT-IN: OFF as made, 1 BAR or 2 BARS before REC records, and CLICK: COUNT-IN as made, a click on each beat of a count-in, ALWAYS, also one on each beat of the time signature while the transport runs, beat 1 higher, on the clock it follows, or OFF, the count-ins silent; on the speaker and the jacks, never on USB audio; kept without SAVE), RECORD (QUANTIZE: 100 % as made, every note of a live take on its step, 50 %, or OFF, each note on the nearest step keeping how early or late you played it as micro timing, and ROW PREVIEW: ON as made, a black key that picks a drum row on the SEQ page sounds it, or OFF, the pick is silent unless REC records the track), SYNC IN (CLOCK IN, TRANSPORT IN: Start, Continue, Stop and Song Position followed, ON as made, and CLOCK IN DELAY: 0 to 200 ms, 0 as made, the FM-1 follows the clock and transport it receives that much later, for a host whose clock runs ahead of its own audio, such as Reel at about 70 ms) and SYNC OUT (CLOCK OUT, TRANSPORT OUT: PLAY’s sent, ON as made). MIDI: NOTES (MIDI CHANNEL, MIDI OUT: the panel’s controls, VEL TO LEVEL: OFF as made, or 5 % to 100 %, how far every patch with a Voicing gets quieter the softer you play, on top of what the patch already does with velocity, and MPE EXP), LEARN (the mappings, CLEAR, LEARN) and PADS (the pad map: PAD MAP, the drum row, CLEAR, CLEAR ALL). SOUND: OUTPUT (OUTPUT: STEREO, MONO, the sum of both sides on both, for headphones or a stereo input, or MONO L, the sum on the left only and the right silent, for one mono cable into a recorder, 3.5MM OUT: ON, or OFF, the speaker and the headphone jack silent while USB audio plays on, USB RETURN: the level of playback from a phone or computer in your headphones against the synth, MASTER turning both, and LIMITER: -6 DB as made, or -3, -9, -12 DB or OFF, the loudest the sound gets, and a patch stuck at full volume goes silent until another loads; SAVE keeps it), EQ (the master EQ on the speaker and the headphone jack, for every patch: LOW, a shelf at 120 Hz, MID, a bell at MID FREQ, and HIGH, a shelf at 8 kHz, each ±12 dB in half decibels, and MID FREQ, 100 Hz to 8 kHz; flat as made, kept without SAVE, USB audio left as it is; a band off 0 dB costs CPU on every patch, about 3.5 % for the first and 1.3 % for each one after it, so the heaviest patches with every effect on may drop a voice with all three bands in use) and TUNING (TUNING: EQUAL as made, or JI C to JI B, every patch in just intonation on that key, or MTS for a tuning received over MIDI; TUNING OUT: OFF as made, or ON, the FM-1 sends its TUNING over USB when it changes). LINK: CONNECTIONS (BLUETOOTH: OFF as made, or ON, the FM-1 shows up as Matryoshka and four hex digits in a Mac’s or an iPad’s Bluetooth MIDI list, and notes, controls and clock go both ways as over USB, no pairing; ON reads WAITING, VISIBLE, CONNECTED, LEADING, or NO CONTENT without the factory content; FM-1 LINK: OFF as made, or ON on the one FM-1 that leads, with BLUETOOTH ON on both: it searches for the other FM-1 (the one it remembers, else the first it hears), connects to it and remembers it, again after each power-on, and notes and clock go both ways (the panel’s own controls stay on USB), so its CLOCK OUT drives the other’s CLOCK IN; ON reads SEARCHING, CONNECTING or LINKED, and while it searches no Mac can find it; FORGET: the FM-1 it remembers, by its four hex digits, or NONE; turned right, it forgets it and searches for any FM-1 again; kept without SAVE; and EDITOR: ALLOW, or IGNORE, so the editor and its Install panel leave this FM-1 alone). SYSTEM: PANEL (LEDs, knob acceleration, quick start), UPDATE (update mode, factory reset), INFO (version, CPU, bank slots, battery, processor, device name) and GUIDE (the ideas behind the FM-1)' },
   { id: 'env', gesture: { do: [B('ENV')] }, does: 'environment', everywhere: at(60, but('env', 'sandbox')), effect: 'env',
     help: 'the environment: every device from Main to the Output, each Steps track followed by what it plays (from the menu too)' },
   { id: 'seq', gesture: { do: [B('SEQ')] }, does: 'steps page', everywhere: at(70, but(...SEQ_STATES, 'sandbox')), effect: 'seq',
@@ -165,7 +165,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'fill', gesture: { hold: 'SEQ', do: [B('FX')] }, does: 'fill while FX held', plain: 'FILL while FX is held', when: 'tracks', everywhere: at(137, but('sandbox')), effect: 'fill',
     help: 'FILL (#674): while FX stays down, the notes with a FILL trig condition play and the NOT FILL ones rest; let FX go and the pattern is as before. SEQ may be let go once FX is down; FX is no accent then and does nothing of its own' },
   { id: 'out-35mm', gesture: { do: [B('HOME'), B('OCT-'), B('OCT+')], join: 'together', how: 'hold 2 s' }, does: '3.5mm', plain: '3.5MM OUT on / off', everywhere: at(140, ALL), effect: 'analog_out',
-    help: 'GLO › SYSTEM › 3.5MM OUT on or off. OFF silences the speaker and the headphone jack, so they stay quiet while a computer records the FM-1 over USB audio, which plays on at the volume knob’s level; a red speaker with an X shows left of the battery while it is off. The three held together for 2 s; the screen then says 3.5MM OUT OFF or 3.5MM OUT ON. SAVE keeps it, as the other settings' },
+    help: 'GLO › SOUND › OUTPUT › 3.5MM OUT on or off. OFF silences the speaker and the headphone jack, so they stay quiet while a computer records the FM-1 over USB audio, which plays on at the volume knob’s level; a red speaker with an X shows left of the battery while it is off. The three held together for 2 s; the screen then says 3.5MM OUT OFF or 3.5MM OUT ON. SAVE keeps it, as the other settings' },
 
   // ---- DEVICE: a device page
   { id: 'list-home', gesture: { do: [B('HOME')] }, does: "leave {list}'s pages", when: 'list', sheet: { device: 10 }, effect: 'list_back',
@@ -186,7 +186,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'learn-row', gesture: { do: [K('1234')] }, does: 'pick row to learn', when: 'learning', sheet: { device: 31 }, effect: 'learn_row',
     help: 'MIDI learn mode: the knob’s row waits for a MIDI control and does not move; the first control to send three different values (two for a switch), or the first note played, moves it from then on and does nothing else in this patch. That ends learn mode, as do HOME, another patch or 30 s without a step' },
   { id: 'learn-mode', gesture: { hold: 'HOME', do: [B('SEL')] }, does: 'MIDI learn', when: '!learning', sheet: { device: 45 }, effect: 'learn_mode',
-    help: 'MIDI learn mode, on a device page or the environment: turn the knob of the row to learn, then move a control on a MIDI controller. While the keys reach a drum kit, a black key picks its drum row instead and the next pad hit on the controller plays that row from then on, in every patch (GLO > MIDI 4/4); learn mode then waits for the next row’s pad. Neither HOME’s release nor SEL’s does its own job. GLO > MIDI 3/4 lists and clears the mappings, and its LEARN turned right starts learn mode too' },
+    help: 'MIDI learn mode, on a device page or the environment: turn the knob of the row to learn, then move a control on a MIDI controller. While the keys reach a drum kit, a black key picks its drum row instead and the next pad hit on the controller plays that row from then on, in every patch (GLO > MIDI > PADS); learn mode then waits for the next row’s pad. Neither HOME’s release nor SEL’s does its own job. GLO > MIDI > LEARN lists and clears the mappings, and its LEARN turned right starts learn mode too' },
   { id: 'learn-end', gesture: { do: [B('HOME')] }, does: 'end learn', when: 'learning', sheet: { device: 46 }, effect: 'learn_end',
     help: 'leaves MIDI learn mode (LEARN OFF, or PADS: 3 LEARNED after pads); the page stays. HOME + SEL again does the same' },
   { id: 'fine', gesture: { hold: 'HOME', do: [K('1234')] }, does: 'fine adjust', sheet: { device: 40 }, effect: 'fine',
@@ -225,7 +225,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'step', gesture: { do: [WHITE] }, does: 'toggle rowstep n', plain: 'step on / off', sheet: { drum: 20 }, effect: 'step', hint: 'WHITE step',
     help: 'the selected drum row’s hit on that step' },
   { id: 'row-key', gesture: { do: [BLACK] }, does: 'pick a row', sheet: { drum: 10 }, effect: 'row', hint: 'BLACK row',
-    help: 'black keys 1..11 pick drum rows 1..11 (from the bank’s first) and sound them while held (silently with GLO › PANEL 2/2 › ROW PREVIEW OFF); a row past the 8 shown brings the grid to the 8 that hold it. While REC records, the hit goes into the nearest step and sounds (with GLO › PANEL 2/2 › QUANTIZE below 100 %, keeping how early or late it came)' },
+    help: 'black keys 1..11 pick drum rows 1..11 (from the bank’s first) and sound them while held (silently with GLO › TIME › RECORD › ROW PREVIEW OFF); a row past the 8 shown brings the grid to the 8 that hold it. While REC records, the hit goes into the nearest step and sounds (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late it came)' },
   { id: 'row-select', gesture: { do: [E('SELECT')] }, does: 'pick a row', sheet: { drum: 130 }, listed: false, effect: 'row', hint: 'SELECT row',
     help: 'the row, silently, through every row of the track: past the 8 shown the grid shows the next or previous 8' },
   { id: 'roll-view', gesture: { do: [E('SELECT')] }, does: 'next 8-pitch page', sheet: { roll: 70, live: 30 }, effect: 'roll_view', hint: 'SELECT view',
@@ -320,7 +320,7 @@ export const CONTROLS: ControlRow[] = [
 
   // ---- LIVE TAKE: REC records the armed melodic track while the transport runs, on its SEQ page
   { id: 'take', gesture: { do: [{ key: 'keys' }] }, does: 'record notes', sheet: { live: 10 }, effect: 'take', hint: 'KEYS record',
-    help: 'all 27 keys play the track and record their own pitch into the nearest step (with GLO › PANEL 2/2 › QUANTIZE below 100 %, keeping how early or late each came as micro timing)' },
+    help: 'all 27 keys play the track and record their own pitch into the nearest step (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late each came as micro timing)' },
   { id: 'take-accent', gesture: { do: [B('FX')], how: 'held' }, does: 'accented notes', sheet: { roll: 100, live: 20 }, effect: 'take_accent', hint: 'FX acc' },
 
   // ---- SONG (#375, D-541)
@@ -340,19 +340,22 @@ export const CONTROLS: ControlRow[] = [
     help: 'asked first: REC again within 3 s deletes the entry' },
   { id: 'song-back', gesture: { do: [B('SEL')] }, does: 'back to steps', sheet: { song: 10 }, listed: false, effect: 'back_steps', hint: 'SEL back' },
 
-  // ---- SETTINGS: the menu (GLO)
-  { id: 'menu-tab', gesture: { do: [E('ALGO')] }, does: 'tab', sheet: { menu: 20 }, effect: 'tab', hint: 'ALGO tab' },
-  { id: 'menu-scroll', gesture: { do: [E('SELECT')] }, does: 'scroll', when: 'menu_guide', sheet: { menu: 30 }, effect: 'scroll', hint: 'SELECT scroll',
-    help: 'the GUIDE tab: its text' },
-  { id: 'menu-set', gesture: { do: [K('1234')] }, does: 'set', when: 'menu_page', sheet: { menu: 40 }, effect: 'set', hint: 'K1-K4 set',
-    help: 'MIDI, PANEL, SYSTEM and EQ: the settings, which act at once' },
+  // ---- SETTINGS: the menu (GLO), in areas of pages, moved through as devices are (#1861)
+  { id: 'menu-areas', gesture: { do: [E('SELECT')] }, does: 'areas', sheet: { menu: 15 }, effect: 'menu_area',
+    help: 'the next or previous area (TIME, MIDI, SOUND, LINK, SYSTEM), on its first page' },
+  { id: 'menu-pages', gesture: { do: [E('ALGO')] }, does: 'pages', sheet: { menu: 20 }, effect: 'menu_page',
+    help: 'the area’s next or previous page, wrapping inside the area' },
+  { id: 'menu-scroll', gesture: { do: [K('1234')] }, does: 'scroll', when: 'menu_guide', sheet: { menu: 30 }, effect: 'scroll',
+    help: 'SYSTEM › GUIDE: its text' },
+  { id: 'menu-set', gesture: { do: [K('1234')] }, does: 'set', when: 'menu_page', sheet: { menu: 40 }, effect: 'set',
+    help: 'the settings, which act at once' },
   { id: 'menu-patches', gesture: { do: [E('PRESET')] }, does: 'patches', sheet: { menu: 60 }, effect: 'patch' },
-  { id: 'menu-save', gesture: { do: [B('SAVE')] }, does: 'save, close', sheet: { menu: 10 }, effect: 'save_close', hint: 'SAVE close',
+  { id: 'menu-save', gesture: { do: [B('SAVE')] }, does: 'save, close', sheet: { menu: 10 }, effect: 'save_close',
     help: 'saves (the settings too) and closes the menu' },
-  { id: 'menu-back', gesture: { do: [B('GLO'), B('HOME')] }, does: 'back', sheet: { menu: 70 }, listed: false, effect: 'back', hint: 'GLO/HOME back',
-    help: 'closes the menu, back where you were' },
-  { id: 'menu-run', gesture: { do: [B('GLO')], how: 'hold 2 s' }, does: 'run armed row', when: 'menu_system', sheet: { menu: 50 }, effect: 'run_row',
-    help: 'SYSTEM: UPDATE MODE and FACTORY RESET run only after their knob is turned right (armed for 5 s)' },
+  { id: 'menu-back', gesture: { do: [B('GLO'), B('HOME')] }, does: 'back', sheet: { menu: 70 }, listed: false, effect: 'back',
+    help: 'GLO closes the menu, back where you were; HOME first goes to the area’s first page, as on a device page, and there closes the menu' },
+  { id: 'menu-run', gesture: { do: [B('GLO')], how: 'hold 2 s' }, does: 'run armed row', when: 'menu_run', sheet: { menu: 50 }, effect: 'run_row',
+    help: 'SYSTEM › UPDATE’s UPDATE MODE and FACTORY RESET and MIDI › PADS’s CLEAR ALL run only after their knob is turned right (armed for 5 s)' },
 
   // ---- SANDBOX: the editor's page; its own buttons go to the editor
   { id: 'sb-devices', gesture: { do: [E('SELECT')] }, does: 'devices', sheet: { sandbox: 10 }, effect: 'editor' },
@@ -369,7 +372,7 @@ export const CONTROLS: ControlRow[] = [
 const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, string>>)> = {
   // everywhere
   home: 'go back one step', play: 'start or stop playback', rec: 'record what the keys play into the armed tracks',
-  save: 'save the patch, with its settings', glo: 'open settings: MIDI, panel, system, info, guide',
+  save: 'save the patch, with its settings', glo: 'open settings: time, MIDI, sound, link, system',
   env: 'see every device in the patch, Main to Output', seq: 'open the step sequencer', 'seq-back': 'leave the steps page, back where you were',
   octave: "shift the keys' octave", tempo: 'change the tempo, 1 bpm per click', patch: "step through the bank's patches",
   store: { _: "save this device's values as a preset", env: "save this row's device as a preset" },
@@ -421,8 +424,9 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   'song-sel': 'pick one of 8 songs', 'song-preset': 'change the selected pattern', 'song-delete': 'delete the entry (press REC again to confirm)',
   'song-back': 'back to the steps page',
   // the settings menu
-  'menu-save': 'save settings and close', 'menu-tab': 'next or previous settings tab', 'menu-scroll': 'scroll the GUIDE text',
-  'menu-set': 'change the four settings on this tab', 'menu-run': 'run an update or factory reset that is armed',
+  'menu-save': 'save settings and close', 'menu-areas': 'next or previous settings area', 'menu-pages': "next or previous page of the area",
+  'menu-scroll': 'scroll the GUIDE text',
+  'menu-set': 'change the four settings on this page', 'menu-run': 'run an armed update, factory reset or pad clear',
   'menu-patches': "step through the bank's patches", 'menu-back': 'close the settings, back where you were',
   // sandbox mode
   'sb-devices': "move through the editor's devices", 'sb-pages': "flip through the editor's pages", 'sb-adjust': "turn the editor's values",
@@ -462,10 +466,6 @@ export const HINTS: HintLine[] = [
   // the SONG page's two lines (seq_ui.c song_draw)
   { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-dup'], width: 224 },
   { id: 'song_2', items: ['song-sel', 'song-preset', 'song-delete', 'song-back'], width: 228 },
-  // the menu's line: its settings tabs (pages_ui.c menu_chips), INFO and GUIDE (menu.c menu_draw)
-  { id: 'menu_page', items: ['menu-tab', 'menu-set', 'menu-back'], width: 226 },
-  { id: 'menu_info', items: ['menu-tab', 'menu-back'], width: 226 },
-  { id: 'menu_guide', items: ['menu-scroll', 'menu-tab', 'menu-back'], width: 226 },
 ];
 /** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW> */
 export const HINT_ROWS = ['sr-accent', 'sr-back', 'sr-back-sel', 'track', 'clear'];
@@ -554,8 +554,8 @@ export const HELP_STATE_TITLE: Record<HelpState, string> = {
 /** a condition in words: where the row applies */
 export const CONDITION_TEXT: Record<Condition, string> = {
   list: 'while a Page button’s list shows', dev_presets: 'a device with presets', dev_store: 'an assembly', dev_keys: 'a device that takes keys',
-  long_track: 'a track of more than 16 steps', tracks: 'a patch with Steps tracks', menu_guide: 'the GUIDE tab', menu_page: 'the MIDI, PANEL, SYSTEM and EQ tabs',
-  menu_system: 'the SYSTEM tab', roll: 'a melodic track', harm: 'the keys on a Harmonizer: the seven lowest keys',
+  long_track: 'a track of more than 16 steps', tracks: 'a patch with Steps tracks', menu_guide: 'SYSTEM › GUIDE', menu_page: 'every page but SYSTEM › INFO and GUIDE',
+  menu_run: 'SYSTEM › UPDATE and MIDI › PADS', roll: 'a melodic track', harm: 'the keys on a Harmonizer: the seven lowest keys',
   harm_inv: 'the keys on a Harmonizer with its INVKEYS row on: the three highest keys',
   roll_preview: 'a melodic track with note preview on', roll_silent: 'a melodic track with note preview off',
   fx_rack: 'a patch with an effect or an FX drawer', pattern_store: 'while the pattern store is on',
@@ -597,7 +597,7 @@ export const rowHelp = (r: ControlRow): string => (r.help ?? plainDoes(r)) + whe
 /** what the FM-1 does that is no single control, for the editor's help: the sheet, the quick start, the keys */
 export const FM1_NOTES: { keys: string; text: string }[] = [
   { keys: 'OCT- + OCT+', text: 'the controls sheet: what the controls do where the FM-1 is now (its tab) and everywhere (EVERYWHERE), made from the same table as this list. ALGO switches the tab, SELECT scrolls, HOME closes it; the note keys and PLAY still work, the other controls do nothing meanwhile' },
-  { keys: 'quick start', text: 'the card after power-on: HOME closes it, OCT- + OCT+ opens the controls sheet instead, HOME + SAVE turns it off for good (GLO › SYSTEM › QUICK START or FACTORY RESET turns it on again); any other knob or button closes it and then does its job' },
+  { keys: 'quick start', text: 'the card after power-on: HOME closes it, OCT- + OCT+ opens the controls sheet instead, HOME + SAVE turns it off for good (GLO › SYSTEM › PANEL › QUICK START or FACTORY RESET turns it on again); any other knob or button closes it and then does its job' },
   { keys: 'FX, LFO, EDIT, ARP', text: 'patch buttons: the patch normally decides what each does (a gate, a Toggle that bypasses a module or assembly, or a list of device pages). On a patch with an FX drawer, FX goes to the first effect of the instrument on show (else the armed one’s, else the Output drawer’s); the effects are ordinary device pages, and a Toggle on a drawer turns its effects on and off. The sheet lists the loaded patch’s jobs. On the SEQ and SONG pages FX and LFO keep the jobs below' },
   { keys: 'the keys', text: 'they play what is armed (SEL, REC held + a black key, the SEQ page arms the track it shows); nothing armed, Main’s cables decide (KEYS WIRED, and the environment says WIRED on the devices they reach). While the keys reach a Drum map, black keys 1..11 play its rows on every page; a drum track with more than 11 rows (several Drum maps) plays them 11 at a time from a bank’s first row (rows 1-11, 9-19, 17-24), OCT picking the bank (SEL + OCT on the SEQ page, where the grid shows 8 rows at a time). Loading a patch sets the octave and the bank back' },
   { keys: 'SAVE held at power-on', text: 'safe mode: the fallback patch, nothing read from flash; a restart leaves it (the loading screen says HOLD SAVE: SAFE MODE)' },

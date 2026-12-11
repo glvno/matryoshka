@@ -59,7 +59,7 @@ static const uint8_t PANEL_BTN_ID[ENG_PANEL_BUTTONS] = {2, 3, 4, 5, 6, 7, 10};  
  * sb_mout_due and panel_status shows it */
 #define NUDGE_MS 1500u
 static uint8_t sb_mout_due;
-static void sb_mout_nudge(void) { ui_msg(MSG_MIDI_OUT_OFF, NUDGE_MS); }   /* (25 characters) */
+static void sb_mout_nudge(void) { ui_msg(MSG_MIDI_OUT_OFF, NUDGE_MS); }   /* (26 characters) */
 static void sb_nudge(uint32_t p)                    /* SAVE, REC, SEQ, ENV or SEL pressed in sandbox mode: where that is done */
 {
     if (!cfg.midi_out) {                            /* (nothing reaches the editor without it) */
@@ -86,7 +86,7 @@ static void patch_turn(int32_t d)
     preset_step(d);
 }
 
-/* MIDI out (#115, MENU > MIDI OUT; docs/ARCHITECTURE.md "MIDI out map"): every panel control as it is touched, whatever
+/* MIDI out (#115, GLO > MIDI > NOTES > MIDI OUT; docs/ARCHITECTURE.md "MIDI out map"): every panel control as it is touched, whatever
  * it does here, so a host can mirror or replay the panel. Buttons: CC 127 on the press, 0 on the release (by matrix id
  * below); SELECT / ALGO / PRESET: relative CCs (1..63 up, 127..65 down, two's complement); MASTER: CC 7; PLAY also Start /
  * Stop when it starts / stops the transport; keys as notes; K1..K4 as CC 16..19 (their rows' positions). */
@@ -135,11 +135,11 @@ static void panel_button_set(uint32_t b, int down)
         page_button(b, down);
         return;
     }
-    if (b == BTN_GLO_IDX) {                        /* GLO (#118, #395): the menu on its MIDI tab; in the menu a tap goes back (as HOME)
-                                                     * and a 2 s hold does an armed SYSTEM row (glo_t0, panel_edges). Its jack as a Gate */
+    if (b == BTN_GLO_IDX) {                        /* GLO (#118, #395): the menu on TIME > TEMPO (#1861); in the menu a tap goes back
+                                                     * and a 2 s hold does an armed row (glo_t0, panel_edges). Its jack as a Gate */
         if (down && page != PAGE_MENU) {
-            menu_open();                            /* (on its MIDI tab; HOME back from the environment it opened keeps
-                                                     * the tab it was on, D-249) */
+            menu_open();                            /* (on TIME > TEMPO; HOME back from the environment it opened keeps the
+                                                     * page it was on, D-249) */
             page_set(PAGE_MENU);
         }
         else if (down)
@@ -246,12 +246,14 @@ static void screen_back(void)
 
 /* HOME tapped (#391, #365, D-243). A device page: its device's first page; a device's first page: the patch's home page
  * (pages_home: the first device that is no frame), drawn as SELECT / ALGO draw a page; the home page itself: nothing. A
- * move between device pages is no step on the trail, and landing on the home page clears it. A dive (the menu, SEQ, SONG,
- * the environment), a Page button's list showing on a device page, and sandbox mode (the page is the editor's): one step
- * back along the trail */
+ * move between device pages is no step on the trail, and landing on the home page clears it. The menu: its area's first
+ * page, from there one step back (#1861, menu_home). A dive (the menu, SEQ, SONG, the environment), a Page button's list
+ * showing on a device page, and sandbox mode (the page is the editor's): one step back along the trail */
 static void home_tap(void)
 {
     uint32_t home;
+    if (page == PAGE_MENU && menu_home())
+        return;
     if (page != 0u || sb_on || pg_list_btn >= 0) {
         if (!trail_n && page == 0u && !sb_on) {     /* (the list's step gone off a full trail: HOME still leaves it) */
             pg_list_btn = -1;
@@ -646,9 +648,10 @@ static void panel_encoders(int32_t *st)
     if (page == PAGE_SEQ && seq_held >= 0 && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         seq_held_tap = 0;                           /* any knob turned with a step held: the step used, its release switches
                                                      * nothing (the owner's 1.9.0 device check, 2026-11-03) */
-    if (page == PAGE_MENU) {                        /* the menu (#395): ALGO the tab, SELECT the guide's scroll (menu.c); PRESET
-                                                     * steps the patches, PLAY held + PRESET the tempo as everywhere (below,
-                                                     * #553); a settings tab's K1..K4 go on below, as a device page's */
+    if (page == PAGE_MENU) {                        /* the menu (#395, #1861): SELECT the area, ALGO its page, K1..K4 the
+                                                     * GUIDE's scroll (menu.c); PRESET steps the patches, PLAY held + PRESET
+                                                     * the tempo as everywhere (below, #553); a page of settings' K1..K4 go on
+                                                     * below, as a device page's */
         int tempo = st[6] && (panel_held >> BTN_PLAY & 1u);
         menu_knobs(st);
         if (st[6] && !tempo)
@@ -1195,7 +1198,7 @@ static void help_edges(uint32_t p, uint32_t rel, int pair)
     panel_release_quiet(rel & ~(1u << BTN_HOME));
 }
 
-/* HOME + OCT- + OCT+ held 2 s, on any page (#631, D-925): GLO > SYSTEM > 3.5MM OUT on / off, and a toast says which.
+/* HOME + OCT- + OCT+ held 2 s, on any page (#631, D-925): GLO > SOUND > OUTPUT > 3.5MM OUT on / off, and a toast says which.
  * Three buttons for 2 s, so it is not hit by chance. With HOME down first the OCT pair does not open the controls sheet
  * (panel_edges); with a card open (the pair first) the card closes as it turns over. HOME's release then goes nowhere,
  * and the OCTs' do nothing (oct_used). Returns rel without HOME's release when that is the case */
@@ -1831,11 +1834,10 @@ static void panel_align(const uint8_t *g)
         seq_select(g[5]);
     if (want == 0u && (g[3] != pg_cur_dev || g[4] != pg_cur_page) && pages_focus(g[3], g[4]))
         ui_dirty = 2;
-    if (want == PAGE_MENU) {
-        menu_tab = (uint8_t)(g[6] & 31u);
-        menu_page2 = (uint8_t)(menu_two(menu_tab) ? (g[6] >> 7 & 1u) + (g[6] >> 6 & 1u) + (g[6] >> 5 & 1u) : 0u);   /* (bit 7: a
-                                                     * later page, #702, #1011; bit 6 with it: the third, MIDI 3/4; bit 5 with
-                                                     * both: the fourth, MIDI 4/4, #1067) */
+    if (want == PAGE_MENU && g[15] < MP_COUNT && g[15] != menu_pg) {
+        menu_pg = g[15];                            /* (the menu's page, #1861: byte 15; the editor fills it from an older
+                                                     * FM-1's byte 6, protocol.ts parseGuideNow) */
+        ui_dirty = 2;
     }
     if (want != page) {
         if (want == PAGE_SONG)

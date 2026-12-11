@@ -39,11 +39,11 @@ export type HostMsg =
   | { t: 'tempo'; bpm: number | null }
   /** the global time signature (#1011): an index into METERS (modules.ts) */
   | { t: 'meter'; meter: number }
-  /** the click (Engine.clickMode, GLO › PANEL › CLICK): CLICK_OFF, CLICK_COUNT_IN or CLICK_ALWAYS; the browser's own setting */
+  /** the click (Engine.clickMode, GLO › TIME › TEMPO › CLICK): CLICK_OFF, CLICK_COUNT_IN or CLICK_ALWAYS; the browser's own setting */
   | { t: 'click'; mode: number }
   /** the editor's velocity to level (D-1460, Engine.velLevel): 0..100 %, 0 off; the browser's own setting, not the FM-1's */
   | { t: 'vlev'; pct: number }
-  /** the ear guard (GLO › SYSTEM › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
+  /** the ear guard (GLO › SOUND › OUTPUT › LIMITER, Engine.limiter): 0 OFF, k = 1..4 caps at -3k dB RMS; the linked FM-1's, else 2 */
   | { t: 'limiter'; v: number }
   /** the global tuning (#1795, Engine.setTuning): 12 offsets, octaves Q16 per pitch class C..B; sounding notes follow.
    *  adapt (#1834, Engine.setAdapt): 1 zero-sum, 2 + k anchored on key k, in place of the table */

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The ear guard (GLO › SYSTEM › LIMITER, 1.36.3; engine.c ear_guard): the browser engine's copy, DEVICE_SETTINGS' read [2]
+// The ear guard (GLO › SOUND › OUTPUT › LIMITER, 1.36.3; engine.c ear_guard): the browser engine's copy, DEVICE_SETTINGS' read [2]
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { CMD, deviceSettingsLimiterFrame, frame, parse, parseDeviceSettingsLimiter } from './protocol';

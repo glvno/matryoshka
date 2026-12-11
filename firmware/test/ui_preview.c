@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 morgulbrut */
 /* Renders the device's LCD (firmware/src/ui.c) on the host into a PPM image, to look at the layout without a device.
- *   ui_preview OUT.ppm PRESET_INDEX [SELECTED_MODULE or DEVICE:PAGE [OCTAVE [PAGE [STEP [MENU_TAB [GUIDE_LINE [POLY]]]]]]]
+ *   ui_preview OUT.ppm PRESET_INDEX [SELECTED_MODULE or DEVICE:PAGE [OCTAVE [PAGE [STEP [MENU_PAGE [GUIDE_LINE [POLY]]]]]]]
  * Environment: PATCHTOAST=1 PRESET's toast (the factory bank's slot; BANK=n: a bank of n filled slots instead, the patch
  * in slot SLOT, default the preset index), SANDBOX=1 sandbox mode before the editor's first page (the card), SANDBOX=2
- * with a page of the editor's (MIDIOUT=0: MENU > MIDI OUT off; SAVED=1 no unsaved edits, ARMED=1 a device armed), SANDBOX=3
+ * with a page of the editor's (MIDIOUT=0: GLO > MIDI > NOTES > MIDI OUT off; SAVED=1 no unsaved edits, ARMED=1 a device armed), SANDBOX=3
  * an older editor's page, BATT=0..3 or 4 (USB) the battery's level, HELP=quick the quick
  * start or HELP=sheet the controls sheet over the page (HELP_TAB=1 its EVERYWHERE tab, HELP_TOP=n scrolled n rows); on the SEQ page
  * STEPS_LEN=n the track's length, HELD=k step k held, ARM=1 the track armed (#450); PAGE 11 the SONG page; MSG=text a message in the bar;
@@ -125,26 +125,22 @@ int main(int argc, char **argv)
     if (page == PAGE_SONG)                                  /* the SONG page (#375) */
         song_prep();
     booting = 0;
-    if (argc > 7) {                                         /* page 5: the menu's tab (3 = EQ, 5 = GUIDE) */
+    if (argc > 7) {                                         /* page 5: the menu's page (ui.c MP_*: 0 TIME > TEMPO .. 14 SYSTEM >
+                                                             * GUIDE, #1861). VELLEVEL=% sets VEL TO LEVEL (D-1460), CLKDELAY=ms
+                                                             * CLOCK IN DELAY (#870), MPE=n MPE ON with n member channels, MPEMODE=0/1/2
+                                                             * OFF / AUTO / ON instead (#1404) */
         int t = atoi(argv[7]);
-        menu_tab = (uint8_t)(t < 0 ? 0 : t >= MT_COUNT ? MT_COUNT - 1 : t);
-        if (t >= 12 && t <= 14) {                           /* 12: SYSTEM's second page (#702), 13: PANEL's (#1011; VELLEVEL=% sets
-                                                             * VEL TO LEVEL, D-1460), 14: MIDI's (#596; CLKDELAY=ms sets CLOCK IN
-                                                             * DELAY, #870; MPE=n: MPE ON with n member channels, MPEMODE=0/1/2
-                                                             * OFF / AUTO / ON instead, #1404) */
-            menu_tab = t == 12 ? MT_SYSTEM : t == 13 ? MT_PANEL : MT_MIDI;
-            menu_page2 = 1;
-            if (getenv("CLKDELAY"))
-                cfg.clock_delay = (uint8_t)atoi(getenv("CLKDELAY"));
-            if (getenv("MPE")) {
-                cfg.mpe = MPE_ON;
-                mpe_zone_n = (uint8_t)atoi(getenv("MPE"));
-            }
-            if (getenv("MPEMODE"))
-                cfg.mpe = (uint8_t)atoi(getenv("MPEMODE"));
-            if (getenv("VELLEVEL"))
-                cfg.vel_level = (uint8_t)atoi(getenv("VELLEVEL"));
+        menu_pg = (uint8_t)(t < 0 ? 0 : t >= MP_COUNT ? MP_COUNT - 1 : t);
+        if (getenv("CLKDELAY"))
+            cfg.clock_delay = (uint8_t)atoi(getenv("CLKDELAY"));
+        if (getenv("MPE")) {
+            cfg.mpe = MPE_ON;
+            mpe_zone_n = (uint8_t)atoi(getenv("MPE"));
         }
+        if (getenv("MPEMODE"))
+            cfg.mpe = (uint8_t)atoi(getenv("MPEMODE"));
+        if (getenv("VELLEVEL"))
+            cfg.vel_level = (uint8_t)atoi(getenv("VELLEVEL"));
     }
     if (argc > 8) {                                         /* .. and the first line of the manual */
         int t = atoi(argv[8]), max = (int)man_n() - (int)MAN_VIS;
@@ -155,7 +151,7 @@ int main(int argc, char **argv)
         cfg.midi_out = (uint8_t)atoi(getenv("MIDIOUT"));
     if (getenv("EXTCLK"))                                   /* MIDI clock sets the tempo (the menu's TEMPO row: GLOBAL EXT) */
         eng_clock_external(1);
-    if (getenv("OUT35"))                                    /* OUT35=0: GLO > SYSTEM > 3.5MM OUT OFF, its mark in the footer (#631) */
+    if (getenv("OUT35"))                                    /* OUT35=0: GLO > SOUND > OUTPUT > 3.5MM OUT OFF, its mark in the footer (#631) */
         out_off = (uint8_t)!atoi(getenv("OUT35"));
     if (getenv("SANDBOX")) {                                /* sandbox mode: the card, or (2) a page of the editor's, (3) an
                                                              * older editor's (no device, group or tempo fields) */

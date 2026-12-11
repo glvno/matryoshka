@@ -838,7 +838,7 @@ int eng_poly_set(uint32_t g, uint32_t field, uint32_t v);
  * channel, or the device's without one, and their key range), the shared keyboard and the Arpeggiators (the device's) */
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch);
 void eng_note_off(uint32_t note, uint32_t ch);
-void eng_midi_channel(uint32_t ch);   /* the device's channel, 0 = every channel (MENU > MIDI CHANNEL) */
+void eng_midi_channel(uint32_t ch);   /* the device's channel, 0 = every channel (GLO > MIDI > NOTES > MIDI CHANNEL) */
 void eng_all_notes_off(void);
 /* The clock: 24 ticks per quarter note, from the Main module's tempo, or from MIDI clock while it comes in (eng_clock_external
  * on, then each eng_clock_tick is one). The transport (PLAY, MIDI Start / Stop): the Main module's run output; its clock
@@ -880,7 +880,7 @@ void eng_count_in(uint32_t at, uint32_t bars);
 /* the count-in's click (both count-ins) of the last eng_render, added to (left, right) of its length, each side held to
  * full scale; nonzero when any sounded. It keeps four clicks a render (a render of a block or a few, as the FM-1's). The analog output only: audio.c adds it after USB audio took the half (D-820) */
 int eng_click_mix(int32_t *left, int32_t *right, uint32_t total);
-/* GLO > PANEL > CLICK (engine.ts clickMode): ENG_CLICK_COUNT_IN, as made, clicks only the count-ins above; ENG_CLICK_OFF
+/* GLO > TIME > TEMPO > CLICK (engine.ts clickMode): ENG_CLICK_COUNT_IN, as made, clicks only the count-ins above; ENG_CLICK_OFF
  * keeps them silent (they still count); ENG_CLICK_ALWAYS also clicks each beat of the meter (eng_meter) while the transport
  * runs, on the clock it follows (MIDI clock in too), beat 1 of each bar higher, the bars counted from the transport's
  * start. The same click, the analog output only (eng_click_mix, D-820). From the next block */
@@ -958,7 +958,7 @@ int eng_wt_short(void);
 /* the messages the last eng_render made for eng_note_out, 0 in almost every render: the audio ISR reads it, so it calls
  * eng_note_out only when there is something to send */
 extern uint8_t eng_nout_ev;
-/* The global tempo (GLO > PANEL > TEMPO, D-907; engine.ts tempoGlobal): with one set, every patch plays at it and a load
+/* The global tempo (GLO > TIME > TEMPO > TEMPO, D-907; engine.ts tempoGlobal): with one set, every patch plays at it and a load
  * leaves it (Main's tempo parameter shows it; the patch's own value comes back with eng_tempo_global(0)). Main's tempo
  * set with eng_set_param moves it (a knob, PLAY held + PRESET, the editor's PARAM). MIDI clock overrides it as before.
  * bpm: 0 = each patch its own tempo, ENG_TEMPO_ADOPT = global, starting at the tempo of the patch running (or the next
@@ -969,7 +969,7 @@ uint32_t eng_tempo_global_get(void);      /* the global tempo (bpm), 0 while eac
 int eng_tempo_moved(void);                /* the global tempo moved by eng_set_param or by adopting a patch's since the last call */
 int eng_tempo_row(uint32_t module, uint32_t param);   /* (module, param) is Main's tempo and the tempo is global: the patch's
                                                        * own value stays as it is (proto.c m1_patch_param) */
-/* The global time signature (#1011, GLO > PANEL > TIME SIG; engine.ts meter; defs.h METER_*): meter m (0..METER_N - 1,
+/* The global time signature (#1011, GLO > TIME > TEMPO > TIME SIG; engine.ts meter; defs.h METER_*): meter m (0..METER_N - 1,
  * anything else METER_DEFAULT, 4/4, which plays until one is set). A bar of it is what play once and REC count in, with a
  * click on each of its beats, and what the Arpeggiator's bar rates fill. The tempo counts quarter notes in every meter */
 #define ENG_METER
@@ -977,14 +977,14 @@ void eng_meter(uint32_t m);
 uint32_t eng_meter_get(void);
 uint32_t eng_bar_ticks(void);             /* a bar of the meter in clock ticks (24 a quarter note) */
 uint32_t eng_beat_ticks(void);            /* a count-in click's ticks (METER_BEAT) */
-/* The global velocity to level (D-1460, GLO > PANEL 2/2 > VEL TO LEVEL; engine.ts velLevel): amount q16 (0..ENG_ONE, 0
+/* The global velocity to level (D-1460, GLO > MIDI > NOTES > VEL TO LEVEL; engine.ts velLevel): amount q16 (0..ENG_ONE, 0
  * off, as made). On, a patch with a poly group scales each part's sound where it leaves the group by 1 - amount x
  * (1 - velocity); a patch whose groups are only their Part scales the Output by the velocity of the note started last; a
  * patch with no group plays as it is. At 0 every patch plays exactly as without it. Applied from the next block */
 #define ENG_VEL_LEVEL
 void eng_vel_level(int32_t q16);
 int32_t eng_vel_level_get(void);
-/* The global tuning (#1795, GLO > SYSTEM 3/4 TUNING; engine.ts setTuning): q16[pc] is pitch class pc's offset (C..B) in
+/* The global tuning (#1795, GLO > SOUND > TUNING > TUNING; engine.ts setTuning): q16[pc] is pitch class pc's offset (C..B) in
  * octaves Q16, added where a note becomes pitch (a part's note, a Steps note, an equal-tempered built-in Quantizer scale).
  * Taken at the next render: new notes play it, and with now the sounding parts move too; now 2: they glide to it, a
  * syntonic comma per 100 ms (#1834: a real-time MTS tuning received). eng_tuning_get: the table set last */
@@ -1000,7 +1000,7 @@ void eng_tuning_get(int16_t *q16);
 void eng_tuning_adapt(uint32_t mode);
 uint32_t eng_adapt_out(uint32_t ms, uint32_t gap_ms);
 void eng_adapt_table(int16_t *q16);
-/* The ear guard (D-1128, GLO > SYSTEM > LIMITER; engine.ts limiter): v 0 OFF, 1..4 a loudness cap at -3 v dB RMS of the
+/* The ear guard (D-1128, GLO > SOUND > OUTPUT > LIMITER; engine.ts limiter): v 0 OFF, 1..4 a loudness cap at -3 v dB RMS of the
  * output's full scale (+-1.0); as made 2 (-6 dB). On, it also mutes the output when it stays pinned at the clamp or a
  * float kernel's state turns non-finite (engine.c ear_guard). OFF lifts a mute. Applied from the next block */
 void eng_limiter(uint32_t v);
@@ -1173,7 +1173,7 @@ void eng_steps_overdub_at(uint32_t module, uint32_t word, int32_t micro);
  * output), ENG_CTL_MOD (the mod wheel, 0..1, the mod output), ENG_CTL_AT (channel aftertouch), ENG_CTL_BREATH / SUSTAIN / FOOT (CC 2 / 64 / 65), all 0..1 */
 enum { ENG_CTL_BEND, ENG_CTL_MOD, ENG_CTL_AT, ENG_CTL_BREATH, ENG_CTL_SUSTAIN, ENG_CTL_FOOT, ENG_NCTL };
 void eng_ctl(uint32_t which, int32_t q16);
-/* MPE (MIDI Polyphonic Expression, #1404, experimental: MENU > MIDI 2/4 > MPE, OFF / AUTO / ON; midi_input.h parses it). The
+/* MPE (MIDI Polyphonic Expression, #1404, experimental: GLO > MIDI > NOTES > MPE, OFF / AUTO / ON; midi_input.h parses it). The
  * lower zone: master channel 1, member channels 2 .. 1 + members (1..15); 0 turns it off. A note on a member channel plays
  * on its own part, which follows that channel's bend, pressure (the higher of it and channel aftertouch) and timbre while
  * its key is held and keeps the values its channel had at the release (engine.ts mpe). Main's at stays channel
