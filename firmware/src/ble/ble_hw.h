@@ -54,6 +54,9 @@ struct ble_hw_adv {
  * to ble_ll_hw_connect_ind(); the driver keeps advertising until ble_hw_conn_start() or ble_hw_adv_stop(). */
 BLE_API void ble_hw_adv_start(const struct ble_hw_adv *a);
 BLE_API void ble_hw_adv_stop(void);
+/* (Matryoshka #1836) the ADV_IND's last n octets rewritten for the next advertising event (the event interrupt, while
+ * advertising) */
+BLE_API void ble_hw_adv_tail(const uint8_t *d, uint32_t n);
 
 struct ble_hw_conn {
     uint32_t aa;                 /* access address */

@@ -54,6 +54,10 @@ A factory engine's one-line description in the owner's wording, kept on the asse
 
 `npm run emu:boot`: a firmware build run in the emulator for about 30 seconds. It checks that the build starts, draws its home page, makes sound from a key, enters update mode, answers the editor's HELLO, and answers the update handshake. Far shorter than the full emulator checks, it is enough only for the test rig while the owner iterates ([D-123](releases.md#D-123)).
 
+### Broadcast sync
+
+Several FM-1s playing to one beat over Bluetooth with nothing connected: one [leader](#leader) puts its clock in its Bluetooth adverts, and any number of [followers](#follower) in its [sync group](#sync-group) listen and play to it (GLO › LINK › BT SYNC, [D-1398](link-and-midi.md#D-1398)). Only the beat, the tempo and Start / Stop go across, never notes. Avoid: [FM-1 LINK](#fm-1-link), which connects two FM-1s.
+
 ### Browser-only ability
 
 Something only the browser's engine can do, such as a Delay time past 700 ms on a morph B side. A patch that uses one is over the FM-1 budget, so it is a sandbox patch. `browserOnly` in `web/src/patchbin.ts` lists them.
@@ -258,6 +262,10 @@ The status-line indicator that shows the editor's link to the FM-1 (not connecte
 
 Two FM-1s playing together over Bluetooth, with no cable and no computer. One FM-1, the leader, has GLO > LINK > CONNECTIONS > FM-1 LINK ON: it finds the other FM-1, connects to it and remembers it for the next power-on. Notes, controls and clock then go both ways ([D-1396](link-and-midi.md#D-1396)). Avoid: Ableton Link, which is a different thing (a tempo shared over a network).
 
+### Follower
+
+An FM-1 with GLO › LINK › BT SYNC › SYNC at FOLLOW: it listens to the [leader](#leader) of its [sync group](#sync-group) and plays to that leader's clock ([D-1399](link-and-midi.md#D-1399)).
+
 ### Font area
 
 The 10 flash sectors outside the firmware that hold the screen type's larger sizes, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
@@ -357,6 +365,10 @@ The note-on / note-off input of a Steps track, carrying keys like Main's; Steps 
 ### Keys out
 
 The note-on / note-off output of a Steps track or Main that plays an instrument.
+
+### Leader
+
+The FM-1 whose clock the others play to: in [broadcast sync](#broadcast-sync) the one with SYNC at LEAD, in [FM-1 LINK](#fm-1-link) the one with FM-1 LINK ON.
 
 ### Lesson editor
 
@@ -735,6 +747,10 @@ A 32-bit hash of an assembly's module types, cables, nesting and card-row pairs,
 ### Subject file
 
 One markdown file in `docs/ledger/` covering one subject, with a current-state paragraph, a table, and a Not-yet-settled list.
+
+### Sync group
+
+One of eight letters, A to H (GLO › LINK › BT SYNC › GROUP), shared by a [broadcast sync](#broadcast-sync) [leader](#leader) and its [followers](#follower). A follower hears only leaders in its own group, so two sets of FM-1s can play side by side. Avoid: [group](#group), which is up to four card rows on one page.
 
 ### Task step
 

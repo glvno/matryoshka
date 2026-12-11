@@ -388,6 +388,8 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
 static const char *blk_row_text(void) { return !link_on ? "OFF" : cfg.bluetooth ? "WAITING" : "BT OFF"; }
 static uint32_t host_forgets;
 static void blk_forget(void) { host_forgets++; }
+/* broadcast sync's SYNC row (#1836, midi_ble.c ble_sync_fw.h): no radio on a host, so LEAD and FOLLOW wait */
+static const char *bsync_row_text(void) { return !(link_sync & 3u) ? "OFF" : cfg.bluetooth ? "WAITING" : "NEEDS BT"; }
 #include "../src/menu.c"
 /* what seq_ui.c reaches in proto.c and the HAL, for the preview */
 static struct { uint32_t buttons; } fm1_in;

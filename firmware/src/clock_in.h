@@ -250,11 +250,19 @@ static void clk_in_link(uint32_t rt, uint32_t d1, uint32_t d2)
     leds_play();
 }
 
+/* Bluetooth broadcast sync (#1836, D-1399): while its FOLLOW is on (with BLUETOOTH ON) MIDI clock in and transport in
+ * are ignored, and its follower, once locked, keeps the clock (midi_ble.c ble_sync_fw.h; none in the host tests) */
+#ifndef CIN_BSYNC_OWNS
+#define CIN_BSYNC_OWNS() 0
+#define CIN_BSYNC_LOCKED() 0
+#endif
 /* one realtime or system common packet (USB-MIDI layout: the status in bits 8..15, data above; the MIDI source in bits
  * 4..7, midi_queue.h midi_in_source), when it is due: at `at` (CIN_T, within 1.4 s of now) */
 static void clk_in_rt(uint32_t pkt, uint16_t at)
 {
     uint32_t rt = (pkt >> 8) & 0xFFu;
+    if (CIN_BSYNC_OWNS())                       /* (broadcast sync's FOLLOW wins over MIDI clock and transport in, #1836) */
+        return;
     if (rt == 0xF8u) {
         uint32_t now = CIN_LOG_NOW(), t = (now & ~1023u) - ((uint32_t)(int32_t)(int16_t)(CIN_T(now) - at) << 10), n;
         if (!cfg.clock_in)
@@ -376,8 +384,9 @@ static void clk_in_idle(void)
             cin_dq_out();
         }
     }
-    if (midi_clk_seen && (!cfg.clock_in || (fm1_ms - midi_clk_ms > 500u && eng_run_ticks() < 0))) {
+    if (midi_clk_seen && (!cfg.clock_in || CIN_BSYNC_OWNS() || (fm1_ms - midi_clk_ms > 500u && eng_run_ticks() < 0))) {
         midi_clk_seen = 0;
-        eng_clock_external(0);
+        if (!CIN_BSYNC_LOCKED())                /* (broadcast sync's follower drives it now: midi_ble.c) */
+            eng_clock_external(0);
     }
 }

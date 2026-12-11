@@ -15,6 +15,8 @@
 #include "ble_cfg.h"
 
 BLE_API void ble_init(const uint8_t addr[6], uint8_t addr_random);
+/* (Matryoshka #1836) the advert's last 10 octets: the shortened name (extra 0), or broadcast sync's AD structure */
+BLE_API void ble_adv_data(const uint8_t *extra, uint8_t n);
 BLE_API void ble_enable(int on);
 BLE_API int ble_midi_ready(void);
 BLE_API int ble_connected(void);

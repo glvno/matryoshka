@@ -860,6 +860,15 @@ void eng_clock_external(int on);
  * by is taken on the block's first sample, and the clock never goes back */
 void eng_clock_follow(uint32_t n, uint32_t t, uint32_t per, uint32_t ahead);
 void eng_clock_heard(uint32_t t);
+/* Bluetooth broadcast sync's follower (ble_sync_fw.h, D-1399): `ahead` with ENG_FOL_RELAY also puts each followed tick
+ * into eng_clock_out (CLOCK OUT passes the leader's clock on); MIDI clock in never asks for it (no loops) */
+#define ENG_FOL_RELAY 0x80000000u
+/* Bluetooth broadcast sync's leader (ble_sync_fw.h, D-1398): where the clock stands, read in the BLE event interrupt
+ * between two renders, heard: whole tick `base` (eng_ticks' count) falls at TIMER4 t0, the next ones `per` apart (on MIDI
+ * clock, its follower's line); run: the transport runs, from tick `top` (the song's top: E.run_ticks); bpm the tempo;
+ * pend: PLAY waits for tick `at` under eng_start_lead, from the song's top. 0: a render came in between three times */
+typedef struct { uint32_t base, t0, per, run, top, bpm, pend, at; } eng_sync_t;
+int eng_sync_get(eng_sync_t *out);
 void eng_transport(int on);
 void eng_transport_top(void);
 void eng_transport_at(uint32_t ticks, int wait);

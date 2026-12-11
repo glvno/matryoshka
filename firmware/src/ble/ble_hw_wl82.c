@@ -168,6 +168,8 @@ static struct {
     uint32_t base, us;                  /* TIMER4 ticks already counted, microseconds since the radio first started */
     uint32_t isr_t0, conn_t0;           /* this ISR's entry, state 7 written (ticks) */
     uint8_t first_rx, c3_seen;          /* per connection: first RX IRQ / first zero column 3 recorded */
+    uint8_t rx_from_evt;                /* (Matryoshka #1836) a scan report taken in the event interrupt: isr_t0 is not its
+                                         * time (in the struct's padding: the pool does not grow) */
 } hwd BLE_MEM;
 
 /* microseconds since the first BLUETOOTH ON (ble_hw_wl82_start), from TIMER4 (24 MHz, wraps in 179 s: called at every
@@ -472,6 +474,15 @@ static void hw_adv_program(void)
      * (2026-10-08, prev_stage 9, prev_rst 0x04), where 1cc6e04 without the reads advertised. Op 2 is known from
      * static analysis only (HW §2.1, never traced), so the start path and the interrupts issue no column read that
      * 1cc6e04 did not; `blell regs` reads them on request. */
+}
+
+/* (Matryoshka #1836, broadcast sync's leader) the last n octets of the ADV_IND's data rewritten in TX buffer 0, for the
+ * next advertising event (the event interrupt only, while advertising: the vendor refreshes the data there too, HW §6) */
+BLE_API void ble_hw_adv_tail(const uint8_t *d, uint32_t n)
+{
+    uint32_t len = (uint32_t)drv.adv.adv_len - 2u;
+    if (drv.state == HW_ADV && n <= len - 6u)
+        hw_cpy(bb.tx[0].buf + HW_SWHDR + len - n, d, n);
 }
 
 BLE_API void ble_hw_adv_start(const struct ble_hw_adv *a)
@@ -861,9 +872,10 @@ static void hw_rx_adv(uint32_t b, uint8_t found)
     else if (ok && s != 1u)
         BLE_DG(ble_dg.rx_stat_bad_valid++);
     if (!ok || (s != 0u && s != 1u) || o.type != 0x5u) {
-        if (ok && o.type == 0x3u && (s == 0u || s == 1u))
+        if (ok && o.type == 0x3u && (s == 0u || s == 1u)) {
             BLE_DG(ble_dg.scan_req++);                             /* a stored SCAN_REQ: the engine answered it */
-        else {
+            BLE_ADV_REQ_HOOK();                                    /* (Matryoshka #1836: that event ran longer) */
+        } else {
             BLE_DG(ble_dg.adv_drop++);                             /* not passed on, and advertising not restarted */
             BLE_DG(ble_dg.adv_drop_stat = st);
             BLE_DG(ble_dg.adv_drop_hdr = ah);
@@ -1168,7 +1180,9 @@ void ble_wl82_event_irq(void)           /* IRQ 45, via isr_ble_event */
         if (fm1_ble_rx_pending(HW_LINK)) {                 /* this window's last report first */
             fm1_ble_rx_ack(HW_LINK);
             RING_PUBLISH();
+            hwd.rx_from_evt = 1;
             hw_rx_scan();
+            hwd.rx_from_evt = 0;
         }
         hw_scan_event();
         fm1_ble_event_tail(HW_LINK);
@@ -1195,6 +1209,8 @@ void ble_wl82_event_irq(void)           /* IRQ 45, via isr_ble_event */
     else if (drv.state != HW_OFF && (CB->rxbufcntl[drv.rx_next] & 1u))
         hw_rx_service();
     hw_event_service();
+    if (drv.state == HW_ADV)
+        BLE_ADV_EVENT_HOOK(t0);                            /* (Matryoshka #1836: broadcast sync's leader, the stamp) */
     fm1_ble_event_tail(HW_LINK);
     hw_isr_end(t0);
 }

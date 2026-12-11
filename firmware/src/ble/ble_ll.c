@@ -30,6 +30,8 @@ enum { P_NONE, P_FEAT, P_LEN, P_TERM, P_UPD, P_PHY, P_ENC, P_VER };
 struct ble_ll_state {                              /* (Matryoshka #594: named, so BLE_LL_STATE_AT can place it) */
     uint8_t state, enabled, addr_rand;
     uint8_t scan_want;                             /* BLE_CENTRAL: scan instead of advertising (ble_ll_scan) */
+    uint8_t scan_quiet;                            /* (Matryoshka #1836) scan without SCAN_REQ (ble_ll_scan_passive) */
+    uint16_t adv_iv;                               /* (Matryoshka #1836) the advertising interval, 0: BLE_ADV_INTERVAL */
     uint8_t addr[6];
     uint8_t adv[2 + 37], adv_len, sr[2 + 37], sr_len;
     /* the connection */
@@ -115,7 +117,7 @@ static void ll_adv_start(void)
     a.adv_len = bll.adv_len;
     a.scan_rsp = bll.sr;
     a.scan_rsp_len = bll.sr_len;
-    a.interval = BLE_ADV_INTERVAL;
+    a.interval = bll.adv_iv ? bll.adv_iv : BLE_ADV_INTERVAL;
     a.channels = BLE_ADV_CHANNELS;
     bll.state = LL_ADV;
     ble_hw_adv_start(&a);
@@ -127,6 +129,14 @@ BLE_API void ble_ll_set_adv_data(const uint8_t *ad, uint8_t ad_len, const uint8_
     bll.sr_len = ll_adv_pdu(bll.sr, 0x4u, sr, sr_len);              /* SCAN_RSP */
     if (bll.state == LL_ADV)
         ll_adv_start();
+}
+
+BLE_API void ble_ll_adv_interval(uint16_t iv) { bll.adv_iv = iv; }
+BLE_API void ble_ll_adv_tail(const uint8_t *d, uint8_t n)
+{
+    if (n <= bll.adv_len - 8u)
+        ble_cpy(bll.adv + bll.adv_len - n, d, n);
+    ble_hw_adv_tail(d, n);
 }
 
 BLE_API int ble_ll_connected(void) { return bll.state == LL_CONN; }

@@ -36,6 +36,12 @@ enum {
 BLE_API void ble_ll_init(const uint8_t addr[6], uint8_t addr_random);   /* addr least significant octet first */
 /* the AD structures of the advertisement and of the scan response (each at most 31 octets) */
 BLE_API void ble_ll_set_adv_data(const uint8_t *ad, uint8_t ad_len, const uint8_t *sr, uint8_t sr_len);
+/* (Matryoshka #1836, broadcast sync) the advertising interval from the next start of advertising (x 0.625 ms, 0:
+ * BLE_ADV_INTERVAL); the advert's last n octets for the next event (the event interrupt, kept for a restart too);
+ * scanning without SCAN_REQ */
+BLE_API void ble_ll_adv_interval(uint16_t iv);
+BLE_API void ble_ll_adv_tail(const uint8_t *d, uint8_t n);
+BLE_API void ble_ll_scan_passive(int on);
 /* advertise whenever not connected (1), or stop advertising and leave any connection (0) */
 BLE_API void ble_ll_enable(int on);
 BLE_API int ble_ll_connected(void);
