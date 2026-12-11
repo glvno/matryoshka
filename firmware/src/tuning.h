@@ -14,7 +14,9 @@
  *        never sent on, so a chain of FM-1s never loops.
  *   out  TUNING turned on the panel (or TUNING OUT switched on) sends its table over USB as the 2-byte real-time form, to
  *        every device (7F) and all 16 channels, while TUNING OUT is on (OFF as made). A tuning received is not sent.
- *        Under ADAPT the table sent is the chord's, as the engine glides to it.
+ *        Under ADAPT the table sent is the chord's, as the engine glides to it. The FM-1 that leads FM-1 LINK sends
+ *        the same message to the other FM-1 over Bluetooth whatever TUNING OUT says (tun_link_on, midi_ble.c lk_idle,
+ *        D-1858); a tuning received (MTS) is not sent there either.
  * Needs cfg, TUN_MTS, page, menu_tab, menu_page2, ui_dirty (ui.c), gt_changed (tempo_glo.h), ota_wire_send (usb.c),
  * fm1_ms, ENG_POOL. Included by modular.c before midi_ble.c; firmware/test/tuning_test.c checks it. web/src/tuning.ts is
  * the editor's side (the same table and message). */

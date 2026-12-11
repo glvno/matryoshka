@@ -6,7 +6,8 @@
  * Main's tempo row, PLAY held + PRESET and the editor's PARAM move it through eng_set_param; SAVE keeps the patch's own.
  * The editor shares it (proto.c TEMPO / TEMPO_NOW, feature bit 16).
  * The time signature (#1011) sits beside it: GLO > PANEL 1/2 > TIME SIG, one of METER_NAME (4/4 as made), the bar of
- * play once, REC's count-in and the arpeggiator's bar rates (eng_meter); the editor shares it as TEMPO's 4th byte.
+ * play once, REC's count-in and the arpeggiator's bar rates (eng_meter); the editor shares it as TEMPO's 4th byte, and
+ * FM-1 LINK's leader shares it with the other FM-1 as a Time Signature message (midi_ble.c, D-1858).
  *
  * The settings record (main.c): byte 5 the tempo's low 8 bits, byte 7 bit 7 set (the mark: an older record has 0 or 1
  * there, CPU in the bar and program change, which no firmware reads any more), bits 2..5 the time signature (0 none set:

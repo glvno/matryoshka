@@ -20,6 +20,11 @@
  * render's ticks in the order of their samples. They go out whatever MIDI OUT, CLOCK OUT and TRANSPORT OUT say: the
  * patch asks for them.
  *
+ * FM-1 LINK (D-1858, D-1859): the engine hands one timed link token per render (eng_link_token: a Bar Marker, PLAY's
+ * lead or the catch-up's Song Position + Continue), placed among the ticks by its sample like a note, and
+ * clk_out_poll gives it to CO_LINK_TOKEN (midi_ble.c lk_token) when due, Bluetooth only. While a led start waits for
+ * its clock (eng_start_waits) the PLAY wait does not fire.
+ *
  * The time base is TIMER4's 24 MHz count (fm1_ticks), which wraps every 179 s: times are compared as differences. */
 
 /* the due ring: two renders deep (a message waits at most a half buffer plus its sample, under two renders), each render

@@ -16,7 +16,7 @@
  *         BLE-MIDI timestamps, and it goes at the next connection event (#595). Nothing is bridged between USB / TRS and
  *         Bluetooth. While FM-1 LINK runs, the panel's own control changes stay on USB (link_panel.h, D-1396). Of SysEx
  *         only an incoming MIDI Tuning Standard scale/octave tuning (tuning.h tun_ble_in, then ble_poll hands it to
- *         mts_frame, #1795) and FM-1 LINK's hello are taken; only the hello goes out.
+ *         mts_frame, #1795), FM-1 LINK's hello and its shared state (link_sync.h, below) are taken; only those go out.
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
  *         up (USB started) and not in safe mode. GLO > SYSTEM 3/4 BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
@@ -35,7 +35,14 @@
  *         the remembered FM-1 (link_peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
  *         it as central and remembers it; MIDI then runs both ways through the rings above (ble_att.c writes to its
  *         MIDI characteristic, its notifications come in as a central's writes do), so CLOCK OUT and TRANSPORT OUT
- *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383). */
+ *         reach the other FM-1. It starts only with the radio, so nothing of it runs before USB (D-1383).
+ *   sync  FM-1 LINK also carries the leader's state (D-1858..D-1861, link_sync.h the bytes): the leader (its own clock
+ *         runs) sends the Time Signature, the tuning (tuning.h tun_frame) and a palette switch as whole frames from the
+ *         main loop (lk_idle), the Bar Marker and PLAY's lead (eng_start_lead) as clock_out.h tokens in order with the
+ *         ticks (lk_token), and at link-up a catch-up. The follower (MIDI clock drives it) parses them in the BLE
+ *         interrupt (lk_sx_in): the timed ones become 0xF9 / 0xFD events in ble_in_q, so clock_in.h clk_in_link takes
+ *         them in order with the clock; lk_poll adopts the meter and the palette entry. Nothing adopted is sent on.
+ *         DIAG 222 counts both sides. */
 
 #define BLE_DEVICE_NAME "Matryoshka"   /* (ble_host.c adds " XXXX", the address's last four hex digits: D-1384) */
 #define BLE_DIAG 0
