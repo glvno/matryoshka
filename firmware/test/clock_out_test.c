@@ -323,6 +323,15 @@ int main(void)
         play_ms(2200);
         check("play once: after the pattern's pass a Stop, unasked, and the transport stopped", count(at, 0xFCu) == 1
               && first(at, 0xFCu) > fa && !eng_transport_running());
+        {                                           /* (the ticks from tick 0 to the Stop: the pass's, whole bars, and not the
+                                                     * next pass's tick 0, which a follower on this clock would play) */
+            int st = first(at, 0xFCu), i, n = 0;
+            for (i = fa; st >= 0 && i < st; i++)
+                n += log_b[i] == 0xF8u;
+            snprintf(what, sizeof what, "  the Stop right after the pass's last tick: %d ticks from tick 0 (whole bars; a follower plays "
+                     "no step of a next pass)", n);
+            check(what, n > 0 && n % 96 == 0);
+        }
         at = log_n;
         eng_play_once();
         play_ms(500);

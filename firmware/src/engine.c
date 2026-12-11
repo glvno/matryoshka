@@ -16698,7 +16698,10 @@ static void render_sched(uint32_t n)
  * the voices, the Output modules' sum writes the block and clamps it in one pass (out_block), and the seldom paths are
  * functions of their own (ENG_RARE). The same operations in the same order as before, so the same output
  * (tools/engine_exact.sh). */
-ENG_RARE void once_check(void)                   /* every track played its passes: the transport stops (next block) */
+/* every track played its passes: the transport stops (next block). MIDI clock out ends with the pass's last tick: the
+ * block's ticks from the sample the passes end on (once_end_at: the next pass's tick 0) are not sent, so a follower on
+ * this clock plays no step of a pass the FM-1 itself does not play (off: the block's place in the render) */
+ENG_RARE void once_check(uint32_t off)
 {
     uint32_t k;
     for (k = 0; k < E.ntrk && E.trk_once[k] < 2u; k++)
@@ -16706,6 +16709,8 @@ ENG_RARE void once_check(void)                   /* every track played its passe
     if (k == E.ntrk) {
         once_end();
         once_edge = 1;
+        while (once_end_at >= 0 && cko.n && cko.off[cko.n - 1u] >= off + (uint32_t)once_end_at)
+            cko.n--;
     }
 }
 /* the count-in's click: not in this output, eng_click_mix adds it to the analog one (D-820); here only where it stands */
@@ -17196,7 +17201,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             out_block(left + off, right + off, n);
         ear_guard(left + off, right + off, n);   /* (D-1128: the loudness cap and the mute, on the clamped block) */
         if (once_st == 2u)
-            once_check();
+            once_check(off);
         if (ENG_RARELY(click_mode == ENG_CLICK_OFF))   /* (CLICK OFF: the count-ins count without a sound) */
             click_at = -1;
         if (click_at >= 0 || click_k >= 0)
