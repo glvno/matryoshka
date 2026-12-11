@@ -1231,7 +1231,7 @@ static struct {
     uint8_t st, fut, ext, bars, tok_at, cin_own, cin_ext;
     volatile uint8_t catch;
 } lnk ENG_POOL;
-static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > PANEL > CLICK (eng_click_mode) */
+static volatile uint8_t click_mode = ENG_CLICK_COUNT_IN;   /* GLO > TIME > TEMPO > CLICK (eng_click_mode) */
 /* the click (both count-ins): its sample (-1 none) and half period as the block goes. It is not in eng_render's output:
  * eng_click_mix adds it to the analog output only (D-820), from where it stood as the render began (click_k0, click_h0)
  * and the clicks the render started (click_ev: the sample, the half period) */
@@ -1914,7 +1914,7 @@ static uint16_t para_w(uint32_t m, uint32_t p)
     return (uint16_t)((65536u + f->ninst / 2u) / f->ninst);
 }
 
-/* The global velocity to level (D-1460; GLO > PANEL 2/2 > VEL TO LEVEL; engine.ts velLevel, the same rule): a setting of
+/* The global velocity to level (D-1460; GLO > MIDI > NOTES > VEL TO LEVEL; engine.ts velLevel, the same rule): a setting of
  * the FM-1, never of a patch. Amount a (Q16, 0 off): a part's gain is g = 1 - a (1 - vel), its velocity's (pv_t vel, Q16),
  * on top of whatever the patch does with velocity. Built at load (vl_build):
  *   - a poly patch (a group with a module besides its Part): each part's sound is scaled where it leaves its group, on every
@@ -16810,7 +16810,7 @@ ENG_RARE void out_block_vel(int32_t *left, int32_t *right, uint32_t n)
     vl_g = g1;
 }
 /* The ear guard (D-1128; engine.ts limiter, the same steps): on the clamped block the Output modules wrote, in place, while
- * GLO > SYSTEM > LIMITER is on (eg_cap k = 1..4: a cap at -3k dB RMS of full scale). The cap: the block's mean square over
+ * GLO > SOUND > OUTPUT > LIMITER is on (eg_cap k = 1..4: a cap at -3k dB RMS of full scale). The cap: the block's mean square over
  * both sides, an envelope that takes a louder block at once and falls over 0.5 s (EG_KR), and the gain that brings the
  * envelope down to the cap, worked out on the block it scales (no delay, no lookahead line), glided from the last block's
  * gain up and taken at once down. The mute: half of a block's samples or more at the clamp (+-1.0, either side) for

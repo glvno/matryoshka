@@ -42,7 +42,7 @@ function port(id: string, name: string): FakePort {
  * and `serial` (32 hexadecimal digits) what DEVICE_SETTINGS reads; `velLevel`: its VEL TO LEVEL, what DEVICE_SETTINGS'
  * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `limiter`: its LIMITER, what
  * read [2] adds after VEL TO LEVEL (1.36.3; without it a firmware from before, which refuses it); `rig`: it carries the test
- * rig's mark; `ignore`: GLO > SYSTEM > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
+ * rig's mark; `ignore`: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
  * (`ota-FM-1_700`: an update loader, which answers nothing else).
  */
 export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {

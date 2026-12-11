@@ -44,8 +44,8 @@
  *   static uint32_t m1_preset_flags(void);                      the record m1_presets read last: bit 0 v2, bit 1 DRAWER,
  *                                                               bit 2 PATTERN, bit 3 SONG
  *   static void m1_sandbox(const sb_page_t *s);                 SANDBOX: the editor's page while its patch is a sandbox patch
- *   static int  m1_midi_out(void);                              MENU > MIDI OUT is on (INFO says so, with feature bit 8)
- *   static int  m1_editor_ignore(void);                         GLO > SYSTEM > EDITOR is at IGNORE (INFO says so, with feature
+ *   static int  m1_midi_out(void);                              GLO > MIDI > NOTES > MIDI OUT is on (INFO says so, with feature bit 8)
+ *   static int  m1_editor_ignore(void);                         GLO > LINK > CONNECTIONS > EDITOR is at IGNORE (INFO says so, with feature
  *                                                               bit 19; the firmware refuses nothing, #702)
  *   static uint32_t m1_one_core(void);                          why the FM-1 runs on one core until power-off (INFO byte 28,
  *                                                               #1702: hal/fm1_cpu1.h FM1_C1_*), 0 = not barred
@@ -55,7 +55,7 @@
  *   static uint32_t m1_test_screen(uint32_t k, uint8_t *out);   the screen as text: k 0xFF its head (count, page, flags, Main's
  *                                                               patch buttons u16: their jacks, #368), else
  *                                                               text k (x, y, w, h, n, n characters); the bytes written, 0 = none
- *   static void m1_tempo(uint32_t patch, uint32_t bpm, uint32_t meter);   TEMPO: the editor set GLO > PANEL > TEMPO (0 GLOBAL, 1 PATCH),
+ *   static void m1_tempo(uint32_t patch, uint32_t bpm, uint32_t meter);   TEMPO: the editor set GLO > TIME > TEMPO > TEMPO (0 GLOBAL, 1 PATCH),
  *                                                               the global tempo (D-907, tempo_glo.h gt_set) and, from a 4th byte,
  *                                                               the time signature's index (#1011; METER_N: none sent, it stays)
  *   static void m1_arms(eng_mset_t mask);                       ARMS: the editor's armed set (#191, feature bit 20), a set of
@@ -132,7 +132,7 @@ enum { C_PRESET_LOAD = 0x0C };                              /* 1.36 (feature bit
                                                              * waits for its switch, DRAWER_NOW follows it / S_MISSING not in
                                                              * the device's list / S_LOAD loaded without a rebuild or not at
                                                              * all / S_RANGE short); loaded as a PRESET turn loads it */
-enum { C_MASTER_EQ = 0x1B, R_MASTER_EQ = 0x62 };            /* GLO > EQ, the master EQ (#1107, master_eq.h; main.c m1_master_eq):
+enum { C_MASTER_EQ = 0x1B, R_MASTER_EQ = 0x62 };            /* GLO > SOUND > EQ, the master EQ (#1107, master_eq.h; main.c m1_master_eq):
                                                               * empty reads, LOW, MID, HIGH (half decibels, two's complement)
                                                               * and MID FREQ (an index) set; -> MASTER_EQ status (0 ok, 1 out of
                                                               * range), LOW, MID, HIGH, MID FREQ */
@@ -205,7 +205,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
                                                              * font area's second run, font_area.c) */
 #define M1_FEATURES 246u                                     /* INFO byte 5: bit 1 = the TRANSPORT command, bit 2 = MUTE, bit 4 = FOCUS / PARAM_NOW / FOCUS_NOW, bit 5 = TRACK / TRACK_NOW, bit 6 = LIVE, bit 7 = the presets (#195) (bit 0 ARP, bit 3 STEPVAL and STEP are retired) */
 #define M1_FEATURES2 255u                                     /* INFO byte 6, feature bits 8..15: bit 8 = sandbox mode (LIVE paused mutes the FM-1, SANDBOX, the MIDI OUT flag), bit 9 = the device test mode (TEST_KEY, TEST_TURN, TEST_SCREEN, TEST_PEAK; #291), bit 10 = TEST_PEAK reads before MASTER and flags MASTER down, bit 11 = reads format 35, bit 12 = reads format 36, bit 13 = reads format 37, bit 14 = reads format 38, bit 15 = reads format 39 (legacy editor compatibility; INFO bytes 7..8 report the readable range) */
-#define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > SYSTEM > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
+#define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > LINK > CONNECTIONS > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
 #define M1_FEATURES4 253u                                     /* INFO byte 14, feature bits 24..31: bit 24 = complete FX-scoped preset recall; bit 25 = the pattern store is on (#901: PATS, PAT_GET, PAT_PUT, PAT_DEL, PAT_LINK_NOW, format 59's links; m1_pat_info sets it); bit 26 = the factory region (#915, D-490: FACT_INFO, FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_READ, FACT_COMMIT); bit 27 = MASTER_EQ (#1107); bit 28 = MIDI learn (#1067: MAP, MAP_NOW, the mapping section after the macro ranges); bit 29 = the global pad map (#1067: PADS, PADS_NOW); bit 30 = PATTERN_OP (#1177, #1178: the SEQ page's copy and clear all); bit 31 = the palette (#1196: PALETTE, PALETTE_NOW, PALETTE_ENTRY; the last free bit: later features go in M1_FEATURES5) */
 #define M1_FEATURES5 253u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY); bit 7 (feature bit 39) = MUTE / MUTE_NOW carry a track's drum row mutes (16 bytes, #1510, D-1552; web protocol.ts FEATURE25_ROW_MUTE) */
 #ifdef M1_SAMPLES
@@ -215,8 +215,8 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
 #define M1_FEATURES7 3u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it); bit 49 (1.40) = palette scenes: an entry whose last device is the SCN1 marker loads its presets into the patch playing, with no PARAM_NOW for their rows (palette.c, D-1393; web protocol.ts FEATURE27_SCENES) */
-#define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
-#define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
+#define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
+#define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
 #define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
@@ -299,8 +299,8 @@ static void m1_slot_now(uint32_t slot, const char *name)
 #define M1_FW_PATCH 0
 #endif
 
-/* INFO: the answer to HELLO, and unasked when MENU > MIDI OUT changed under the editor's Live (live.c) or GLO > SYSTEM >
- * EDITOR changed after a HELLO (menu.c, #702). Bytes 9..11 (#216):
+/* INFO: the answer to HELLO, and unasked when GLO > MIDI > NOTES > MIDI OUT changed under the editor's Live (live.c) or GLO > LINK >
+ * CONNECTIONS > EDITOR changed after a HELLO (menu.c, #702). Bytes 9..11 (#216):
  * the firmware's major, minor and patch, as in its identity FM-1_7MMmmpp; older firmware ends at byte 8. Byte 12: feature
  * bits 16..23 (bit 16 TEMPO / TEMPO_NOW, D-907). Byte 13: signal-buffer allocation rule (#824).
  * Byte 14: feature bits 24..31 (bit 24: complete FX-scoped preset recall; bit 25: the pattern store is on, #901; bit 26:
@@ -346,7 +346,7 @@ static void m1_info(void)
 
 /* the editor said HELLO since power-on: the panel's reports (KEYS_NOW, GUIDE_NOW) go out; a GUIDE_NOW is due (after INFO) */
 static uint8_t m1_heard, m1_guide_due;
-/* unasked (#549, feature bit 18): a key edge the panel took, with MENU > MIDI OUT on: key u8 (0 = F3; bit 7 pressed), the
+/* unasked (#549, feature bit 18): a key edge the panel took, with GLO > MIDI > NOTES > MIDI OUT on: key u8 (0 = F3; bit 7 pressed), the
  * keys held after it (u32 LE, bit n key n), the buttons held then (u16 LE, matrix ids). The editor's copy of the panel
  * logic takes the same edge with the same buttons held, as the keys' own MIDI notes cannot tell it */
 static void m1_keys_report(uint32_t key, int down, uint32_t keys, uint32_t held)
@@ -365,7 +365,7 @@ static void m1_keys_report(uint32_t key, int down, uint32_t keys, uint32_t held)
  * changed */
 static void m1_guide_now(const uint8_t *p, uint32_t n) { m1_reply(R_GUIDE_NOW, p, n); }
 
-/* TEMPO_NOW: GLO > PANEL > TEMPO (0 GLOBAL, 1 PATCH), the global tempo (bpm, u16; 0 = not known yet) and the time
+/* TEMPO_NOW: GLO > TIME > TEMPO > TEMPO (0 GLOBAL, 1 PATCH), the global tempo (bpm, u16; 0 = not known yet) and the time
  * signature's index (#1011; firmware before it sends 3 bytes), after INFO and unasked when any changed on the FM-1 (D-907) */
 static void m1_tempo_now(void)
 {

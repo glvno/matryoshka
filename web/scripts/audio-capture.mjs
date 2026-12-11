@@ -4,7 +4,7 @@
 // "Matryoshka", 16 bit 44.1 kHz stereo, picked by the rig's USB location), read back as two channels of floats, and
 // the measures the checks take of it.
 //
-// The two are not the same signal (firmware/src/audio.c): the I2S words get the GLO > SYSTEM > OUTPUT mix (MONO, MONO L),
+// The two are not the same signal (firmware/src/audio.c): the I2S words get the GLO > SOUND > OUTPUT > OUTPUT mix (MONO, MONO L),
 // USB audio takes each half before that mix and stays stereo. So a check of OUTPUT's mix reads the emulator's I2S; the
 // rig's USB audio proves what both sides carry in STEREO, the echoes, the drones and the dropouts.
 import { spawn, spawnSync } from 'node:child_process';

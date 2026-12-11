@@ -128,7 +128,7 @@ export const BOOT_CODE_IS_OTHER =
 /** the Install panel's refusal for an FM-1 set to ignore the editor (#702): nothing is sent, and how to undo it */
 export const IGNORED_INSTALL = 'This FM-1 is set to ignore the editor, so nothing was installed: on it, GLO \u203a SYSTEM \u203a EDITOR to ALLOW, then press the button again.';
 
-/** a running FM-1 the Install panel passes over (#702): Matryoshka that answers HELLO with GLO > SYSTEM > EDITOR at
+/** a running FM-1 the Install panel passes over (#702): Matryoshka that answers HELLO with GLO > LINK > CONNECTIONS > EDITOR at
  *  IGNORE. `link` is fm1ota.js's (send, read); other firmware is never asked, and no answer counts as ALLOW */
 export async function ignoresEditor(link: { send(b: number[] | Uint8Array): boolean; read(ms: number): Promise<number[] | null> }, id: { text: string }): Promise<boolean> {
   if (firmwareKind(id.text) !== 'matryoshka' || !link.send(helloFrame())) return false;
@@ -848,7 +848,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
         el('p', { class: 'muted', textContent: 'With this page and with tools/fm1_install.py (the same update protocol):' }),
         list(
           'installing Matryoshka over the official V15, and over Matryoshka;',
-          'update mode (OCT- + OCT+ at power-on, or MENU > SYSTEM > UPDATE MODE) and an install from there;',
+          'update mode (OCT- + OCT+ at power-on, or GLO > SYSTEM > UPDATE > UPDATE MODE) and an install from there;',
           'returning to the official V15 and back; the official firmware boots, plays and saves;',
           'a write cut off at 30 %: the same install run again finishes it;',
           'safe mode (SAVE held at power-on), the boot guard and FACTORY RESET.',

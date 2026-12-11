@@ -97,7 +97,7 @@ To make any patch follow velocity, cable the Voicing's `vel` output (0 to 1) to 
 - **Level:** put a VCA between the amplifier envelope and the amplifier. Take the envelope's cable off the amplifier's `cv`, then cable the envelope into the new VCA's `in`, `vel` into its `cv`, and its `out` into the amplifier's `cv`.
 - **Brightness:** do the same between the filter envelope and the filter's `cv`, or drag a cable from `vel` onto the filter's `cutoff` thumb and set the depth in its ⋮ menu.
 
-Velocity to level, off as made, makes every patch with a Voicing quieter the softer you play, by an amount (5..100 %), on top of what the patch does with velocity. The editor has it in FM-1 & MIDI › Velocity, the FM-1 in GLO › PANEL 2/2 › VEL TO LEVEL; they are separate settings, and neither is saved in a patch. See [D-1460](docs/ledger/device-ui.md#D-1460).
+Velocity to level, off as made, makes every patch with a Voicing quieter the softer you play, by an amount (5..100 %), on top of what the patch does with velocity. The editor has it in FM-1 & MIDI › Velocity, the FM-1 in GLO › MIDI › NOTES › VEL TO LEVEL; they are separate settings, and neither is saved in a patch. See [D-1460](docs/ledger/device-ui.md#D-1460).
 
 ## FM-1
 
@@ -120,24 +120,24 @@ The FM-1's controls, by where it is (the same table makes the FM-1's controls sh
 * **On the SEQ page of a melodic track (the piano roll):** **REC** toggle step record · **REC held + a white key** step record from that step · **a black key** chord buttons maj, min, dim (the keys on a Harmonizer: the seven lowest keys) · **a white key** chord buttons sus2, sus4, 7, 9 (the keys on a Harmonizer: the seven lowest keys) · **the three highest keys** inversion keys 1st, 2nd, 3rd (the keys on a Harmonizer with its INVKEYS row on: the three highest keys) · **any key** play notes · **SEL tapped** structure song · **FX held + SAVE** keep pattern copy (while the pattern store is on) · **SEL held + PRESET** load stored pattern (while the pattern store is on) · **SEQ held + SAVE** copy pattern · **SEQ held + OCT+** double pattern · **SEQ held + OCT-** halve pattern · **SEQ held + ALGO / SELECT** shift the pattern (ALGO) or the selected row (SELECT) a step · **SELECT** next 8-pitch page · **SEL held + SELECT** the view a pitch up / down · **SEL held + any key** jump to pitch (a melodic track) · **FX held + the keys** accented notes · **K1..K4** the track's LEN, RATE, SWING, GATE · **ALGO** track · **PRESET** pattern · **SEQ held + REC** clear track · **SEQ held + HOME** clear all patterns · **SEQ held + SEL** stored patterns (while the pattern store is on)
 * **In a live take (REC on the SEQ page while running):** **the keys** record notes · **FX held + the keys** accented notes · **SELECT** next 8-pitch page · **ALGO** track · **K1..K4** the track's LEN, RATE, SWING, GATE · **PRESET** pattern
 * **On the SONG page (SEL tapped on the SEQ page):** **SEL** back to steps · **SELECT** pick entry · **K1** entry's pattern · **K1 on END** add entry · **FX held + K1** duplicate entry · **K2** transpose entry · **K4** song on / off · **ALGO** song 1-8 · **PRESET** selected pattern · **SEQ held + REC** delete entry
-* **In the settings menu (GLO):** **SAVE** save, close · **ALGO** tab · **SELECT** scroll (the GUIDE tab) · **K1..K4** set (the MIDI, PANEL, SYSTEM and EQ tabs) · **GLO held 2 s** run armed row (the SYSTEM tab) · **PRESET** patches · **GLO / HOME** back
+* **In the settings menu (GLO):** **SAVE** save, close · **SELECT** areas · **ALGO** pages · **K1..K4** scroll (SYSTEM › GUIDE) · **K1..K4** set (every page but SYSTEM › INFO and GUIDE) · **GLO held 2 s** run armed row (SYSTEM › UPDATE and MIDI › PADS) · **PRESET** patches · **GLO / HOME** back
 * **In sandbox mode (the editor’s patch over budget under Live):** **SELECT** devices · **ALGO** device pages · **K1..K4** adjust values · **SEQ, ENV, REC, SAVE, SEL** go to the editor
 * **In step record (REC on the SEQ page while stopped):** **REC** end step record · **the keys** play, let go: write · **a black key** chord buttons maj, min, dim (the keys on a Harmonizer: the seven lowest keys) · **a white key** chord buttons sus2, sus4, 7, 9 (the keys on a Harmonizer: the seven lowest keys) · **the three highest keys** inversion keys 1st, 2nd, 3rd (the keys on a Harmonizer with its INVKEYS row on: the three highest keys) · **keys together** one chord · **SEL held + FX** preview off (a melodic track with note preview on) · **SEL held + FX** preview on (a melodic track with note preview off) · **LFO** rest, keys held: tie · **FX held + the keys** accent · **K4** cursor, held: tie · **black key 10** back, clear step · **SEL held + black key 10** back, clear step · **SEL held + any key** jump to pitch (a melodic track) · **OCT- / OCT+** octave · **SEL held + OCT- / OCT+** the next or previous 8 drum rows (a drum track of more than 8 rows) · **PLAY** play, record live
 
 <!-- controls: end -->
 
 * **FX, LFO, EDIT, ARP** are patch buttons: the patch decides what each does (a gate, a Toggle that bypasses a module or assembly, or a list of device pages). In a patch with FX drawers or effects, FX opens the effects instead of its own mapping; without them it does what the patch maps it to, and set to Nothing it says `NO FX IN THE RACK`.
-* **SAVE held at power-on** boots in safe mode: it plays the fallback patch compiled into the firmware and reads nothing from flash (`SAFE MODE: RESTART TO EXIT`); the stored state stays in flash for the next normal boot, MENU > SYSTEM > FACTORY RESET erases it. A boot that did not get through makes the next one safe by itself; two failed boots in a row go to update mode. See [D-154](docs/ledger/firmware-install.md#D-154) and [D-155](docs/ledger/firmware-install.md#D-155).
-* **Bluetooth MIDI** (GLO > SYSTEM 3/4 > BLUETOOTH, 1.38) carries notes, controls and clock only; the editor, updates and FM-1 Live need the FM-1 on USB. Notes and controls from the FM-1 go out over Bluetooth only with GLO > MIDI > MIDI OUT ON, the same setting as USB. **FM-1 LINK** (GLO > SYSTEM 4/4, the page after BLUETOOTH's) on one FM-1 makes it connect to another FM-1 that has BLUETOOTH ON, with no pairing, and reconnect to it after each power-on; FORGET lets it find another. Over FM-1 LINK the keys' notes, Note Out (such as a kit's sidechain), the clock and Start / Stop cross, but each FM-1's own panel controls (its buttons, knobs and encoders) stay on USB, so ARP or GLO on one never presses the other's ([D-1396](docs/ledger/link-and-midi.md#D-1396)).
+* **SAVE held at power-on** boots in safe mode: it plays the fallback patch compiled into the firmware and reads nothing from flash (`SAFE MODE: RESTART TO EXIT`); the stored state stays in flash for the next normal boot, GLO > SYSTEM > UPDATE > FACTORY RESET erases it. A boot that did not get through makes the next one safe by itself; two failed boots in a row go to update mode. See [D-154](docs/ledger/firmware-install.md#D-154) and [D-155](docs/ledger/firmware-install.md#D-155).
+* **Bluetooth MIDI** (GLO > LINK > CONNECTIONS > BLUETOOTH, 1.38) carries notes, controls and clock only; the editor, updates and FM-1 Live need the FM-1 on USB. Notes and controls from the FM-1 go out over Bluetooth only with GLO > MIDI > NOTES > MIDI OUT ON, the same setting as USB. **FM-1 LINK** (GLO > LINK > CONNECTIONS, beside BLUETOOTH) on one FM-1 makes it connect to another FM-1 that has BLUETOOTH ON, with no pairing, and reconnect to it after each power-on; FORGET lets it find another. Over FM-1 LINK the keys' notes, Note Out (such as a kit's sidechain), the clock and Start / Stop cross, but each FM-1's own panel controls (its buttons, knobs and encoders) stay on USB, so ARP or GLO on one never presses the other's ([D-1396](docs/ledger/link-and-midi.md#D-1396)).
 
 ### Sync to Ableton Live over Bluetooth (Mac)
 
 Live can clock the FM-1 over Bluetooth MIDI today:
 
-1. On the FM-1, turn on GLO > SYSTEM 3/4 > BLUETOOTH.
+1. On the FM-1, turn on GLO > LINK > CONNECTIONS > BLUETOOTH.
 2. On the Mac, open Audio MIDI Setup, choose Window > Show MIDI Studio and click **Bluetooth**. Click **Connect** next to `Matryoshka` and its four letters and digits.
 3. In Live, open Settings > Link, Tempo & MIDI. On the FM-1's Bluetooth output port turn on **Sync**, and **Track** or **Remote** too if you want to send it notes or map its controls.
-4. On the FM-1, set GLO > MIDI 1/4 > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > MIDI 2/4 > TRANSPORT IN).
+4. On the FM-1, set GLO > TIME > SYNC IN > CLOCK IN to ON so it follows the clock (Start and Stop follow GLO > TIME > SYNC IN > TRANSPORT IN).
 5. Start with that output port's **MIDI Clock Sync Delay** in Live at 0 ms. The FM-1 plays each step at the time Live stamped on its clock, not when the clock arrives, so the radio's uneven delivery does not move the steps ([D-1397](docs/ledger/link-and-midi.md#D-1397)). Fine-tune it by ear against a click.
 
 On an iPad, connect the FM-1 in AUM (or any app that turns Ableton Link into MIDI clock) and send its clock to the FM-1.
@@ -155,7 +155,7 @@ Two ways, the same update protocol (Felucca's, over USB MIDI):
 
 **Return to stock first** if the FM-1 runs anything other than the official V15 or Matryoshka (Felucca, Sloop, M-VAVE Open or another build): Return to official V15, check that it boots, then install Matryoshka (for an FM-1 set up by M-VAVE Official Open, see below). The Install panel says so when it sees such an identity (`fm1_install.py --info` prints it); nothing else is refused, but over Felucca (read the note above first) it installs only after you tick its warning.
 
-**Update mode:** hold OCT- and OCT+ while switching the FM-1 on, or choose MENU > SYSTEM > UPDATE MODE. An install works from there too, and it is the way in when the firmware does not start.
+**Update mode:** hold OCT- and OCT+ while switching the FM-1 on, or choose GLO > SYSTEM > UPDATE > UPDATE MODE. An install works from there too, and it is the way in when the firmware does not start.
 
 **Recovery:** the FM-1 has one firmware slot and no rollback. If an install is cut off, the FM-1 waits in its update loader: run the same install again (Install for Matryoshka; Return to official V15 or Restore Official Open, whichever was cut off) and it finishes the write. The page remembers which of M-VAVE's two packages it was writing and refuses the other one; `fm1_install.py` keeps the same note in `~/.config/matryoshka/fm1-mvave-target`.
 
@@ -170,7 +170,7 @@ The first 16 KB of the FM-1's memory hold a small piece of software that starts 
 **Tested on a real FM-1** (with the Install panel and with `tools/fm1_install.py`):
 
 - installing Matryoshka over the official V15, and over Matryoshka;
-- update mode by OCT- + OCT+ at power-on and by MENU > SYSTEM > UPDATE MODE, and an install from there;
+- update mode by OCT- + OCT+ at power-on and by GLO > SYSTEM > UPDATE > UPDATE MODE, and an install from there;
 - returning to the official V15 from Matryoshka, then installing Matryoshka again; the official firmware boots, plays and saves;
 - a write cut off from the computer (at 30 %): the FM-1 waits in its update loader, and running the install again finishes it;
 - safe mode (SAVE held at power-on) and the boot guard;
@@ -259,7 +259,7 @@ Several FM-1s can play in just intonation in the same key, and one MIDI control 
 
    You can also learn on the FM-1 itself: hold HOME and press SEL, turn the knob of the `ROOT` row, then move the control.
 
-3. **Let one controller reach every FM-1.** Set every FM-1's GLO > MIDI > MIDI CHANNEL to the channel your controller sends on, or to OMNI. A learned control only listens on that channel. Then route the controller to all of them:
+3. **Let one controller reach every FM-1.** Set every FM-1's GLO > MIDI > NOTES > MIDI CHANNEL to the channel your controller sends on, or to OMNI. A learned control only listens on that channel. Then route the controller to all of them:
    - through a computer: a DAW or a MIDI routing app sends the control to each FM-1's USB MIDI port;
    - through a MIDI splitter or thru box into each FM-1's TRS MIDI input (the FM-1 has no TRS MIDI output, so FM-1s cannot be chained);
    - over Bluetooth MIDI from a Mac or an iPad.
@@ -296,7 +296,7 @@ What to watch for:
 
 - The Quantizer tunes only what comes before it. The Voicing's `pitch` already carries pitch bend, so a bend would move in scale steps. Take the bend out before the Quantizer and add it back after: a Math module's `sub` output (`a` the Voicing's `pitch`, `b` its `bend`, `kb` at 1/6) into the Quantizer, and a second Math's `add` output after it. Put glide (a Slew limiter) and vibrato after the Quantizer too. JI Fifths Drift is wired this way.
 - A seven-note scale such as `just major` pulls the other five keys to its nearest notes, so two keys can play the same note. A 12-note just scale keeps every key.
-- Keep GLO > SYSTEM 3/4 > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
+- Keep GLO > SOUND > TUNING > TUNING on EQUAL. The Quantizer's just scales keep their own tuning, while anything without a Quantizer follows TUNING, and the two would not agree.
 
 ## Every chord pure: adaptive just intonation
 
@@ -340,7 +340,7 @@ What to watch for:
 During browser playback, sliders and their readouts follow dedicated CV inputs (including filter cutoff and VCA envelopes), parameter-input modulation, macro ranges and patch morphing, including parameters exposed on assembly cards. A moving value uses the teal accent; hover it to see its saved base value. Dragging or using the keyboard edits that base value, and animation resumes when you release the control. Fast modulation is sampled as often as the display can update. Polyphonic parameters show the newest held note (or its release when no notes are held). These displays follow the browser engine; the FM-1 does not send live parameter telemetry back.
 
 - Pitch bend moves the Main module's `pitch` by ±2 semitones in every patch; the wheel is also a `bend` output (−1..1). The mod wheel (CC 1) is the `mod` output, channel aftertouch the `at` output: patch them into any `p1` / `p2`. Poly aftertouch (each key's own pressure) goes to the `pressure` output of the Voicing's voice playing that key, with channel aftertouch when that is higher; it never moves `at` ([D-453](docs/ledger/link-and-midi.md#D-453), Decided). CC 16..19 turn the rows of the page in focus from a controller.
-- **MPE (experimental).** For an MPE controller. The FM-1's row is MENU > MIDI 2/4 > MPE EXP; the editor's is **MPE (experimental)** in its FM-1 & MIDI menu. Each has three choices:
+- **MPE (experimental).** For an MPE controller. The FM-1's row is GLO > MIDI > NOTES > MPE EXP; the editor's is **MPE (experimental)** in its FM-1 & MIDI menu. Each has three choices:
   - **AUTO** (as made): MPE turns on when the controller announces it with the MPE Configuration Message, and off when the controller ends it. LinnStrument sends that message when its MPE mode is chosen; your controller's manual says whether it does. A keyboard without MPE never sends it, so AUTO changes nothing for it. The row reads AUTO while MPE waits, and AUTO 2-16 (the channels the controller uses) once it is on.
   - **ON**: MPE all the time, for a controller that does not announce it. The row reads ON 2-16.
   - **OFF**: never, and the message is ignored.
@@ -452,7 +452,7 @@ Right-click the empty canvas and choose **Add comment** (or "Add comment" in Com
 
 ## Note Out
 
-- **Note Out** sends MIDI from the FM-1 only: a rising `gate` sends a note on over USB (`channel` 1..16, 5 as made; `note`, C1 as made; velocity `vel` × 127, 100 with nothing in `vel`), a falling one its note off, each at the moment its sample sounds. With `send as` at CC it sends control change `cc` (119 as made) instead: the rise at `vel` × 127 (127 with nothing in `vel`), the fall at 0. Switching `send as` to CC while `channel` is still 5 sets it to 16, the factory sidechain's channel, and switching back sets 5 again; a channel you set stays. It sends whether MENU > MIDI OUT is on or off, and a patch change, a bypass or stopping the transport turns off a note it left on (a CC goes to 0). In the editor it does nothing. A purple badge on its card shows what it sends. Use it for a sidechain across FM-1s: a host forwards it to another FM-1, where a Compressor with `side` at MIDI on the same channel and CC ducks (the factory sidechain: CC 119 on channel 16, which an MPE controller never sends), or a Voicing on that channel plays its note (docs/ARCHITECTURE.md "Sidechain across FM-1s").
+- **Note Out** sends MIDI from the FM-1 only: a rising `gate` sends a note on over USB (`channel` 1..16, 5 as made; `note`, C1 as made; velocity `vel` × 127, 100 with nothing in `vel`), a falling one its note off, each at the moment its sample sounds. With `send as` at CC it sends control change `cc` (119 as made) instead: the rise at `vel` × 127 (127 with nothing in `vel`), the fall at 0. Switching `send as` to CC while `channel` is still 5 sets it to 16, the factory sidechain's channel, and switching back sets 5 again; a channel you set stays. It sends whether GLO > MIDI > NOTES > MIDI OUT is on or off, and a patch change, a bypass or stopping the transport turns off a note it left on (a CC goes to 0). In the editor it does nothing. A purple badge on its card shows what it sends. Use it for a sidechain across FM-1s: a host forwards it to another FM-1, where a Compressor with `side` at MIDI on the same channel and CC ducks (the factory sidechain: CC 119 on channel 16, which an MPE controller never sends), or a Voicing on that channel plays its note (docs/ARCHITECTURE.md "Sidechain across FM-1s").
 
 ## Speak
 

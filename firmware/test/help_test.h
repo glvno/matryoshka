@@ -3,7 +3,7 @@
 /* #450, part of panel_test.c (its helpers): OCT- and OCT+ act on release, both together open the controls sheet
  * (D-245, D-246), the sheet takes ALGO / SELECT / HOME and lets the note keys and PLAY through, follows the state, keeps
  * its partial redraws equal to a whole one and the page around it dimmed; the quick start (D-247): HOME closes it,
- * HOME + SAVE turns it off for good, the OCT pair opens the sheet in its place; MENU > SYSTEM > QUICK START (D-240) */
+ * HOME + SAVE turns it off for good, the OCT pair opens the sheet in its place; GLO > SYSTEM > PANEL > QUICK START (D-240) */
 
 /* OCT- held, then OCT+ pressed, then both let go (a loop after each) */
 static void oct_pair(void)
@@ -351,19 +351,14 @@ static void help_suite(void)
     loop();
     check("  HOME's and SAVE's releases then: nothing", page == 0u && pg_cur_dev == s0 && saved == sv0);
     later(3000);
-    tap(BTN_GLO);                                       /* MENU > SYSTEM > QUICK START (D-240) */
-    enc(1, 1);
-    enc(1, 1);
-    enc(1, 1);
-    enc(1, 1);
-    enc(1, 1);
-    enc(1, 1);                                          /* (MIDI's four pages, #596, #1067, and PANEL's two, #1011) */
-    check("the menu's SYSTEM tab: QUICK START on K3, OFF", menu_tab == MT_SYSTEM && pages_now()->par[2] == MR_QUICK && on_screen("QUICK START")
+    tap(BTN_GLO);                                       /* GLO > SYSTEM > PANEL > QUICK START (D-240, #1861) */
+    enc(0, -1);                                         /* (SELECT back from TIME: SYSTEM, on its first page) */
+    check("the menu's SYSTEM > PANEL: QUICK START on K3, OFF", menu_pg == MP_PANEL && pages_now()->par[2] == MR_QUICK && on_screen("QUICK START")
           && on_screen("OFF"));
     enc(4, 1);
     check("  K3 right: on", cfg.quick == 1u);
     oct_pair();
-    check("  OCT- + OCT+ in the menu: the SETTINGS sheet, K1..K4 and GLO's hold listed on SYSTEM", help_on == HELP_SHEET && on_screen("SETTINGS")
+    check("  OCT- + OCT+ in the menu: the SETTINGS sheet, its rows listed", help_on == HELP_SHEET && on_screen("SETTINGS")
           && help_state() == HS_MENU && help_rows_shown(0));
     tap(BTN_HOME);
     check("  HOME closes the sheet, the menu stays", !help_on && page == PAGE_MENU);
@@ -407,7 +402,6 @@ static void help_resign(uint32_t at, uint32_t sig)
 /* the sheet and the GUIDE without the help text: the note in their place, no rows, the GUIDE does not scroll */
 static void help_none(const char *what)
 {
-    uint32_t k;
     char line[96];
     oct_pair();
     snprintf(line, sizeof line, "%s: the sheet says where to get the help, no rows, its tabs as before", what);
@@ -415,11 +409,12 @@ static void help_none(const char *what)
           && on_screen(HS_NAME[help_state()]) && on_screen("close") && !on_screen("scroll"));
     tap(BTN_HOME);
     tap(BTN_GLO);
-    for (k = 0; k < 16u && menu_tab != MT_GUIDE; k++)
-        enc(1, 1);
-    enc(0, 3);
-    snprintf(line, sizeof line, "  %s: the GUIDE says it too, SELECT does not scroll it", what);
-    check(line, menu_tab == MT_GUIDE && help_note_shown() && man_top == 0u && !on_screen("PRESS OCT- + OCT+"));
+    enc(0, -1);                                         /* (SYSTEM > GUIDE: SELECT back to SYSTEM, ALGO back to its last page) */
+    enc(1, -1);
+    enc(2, 3);
+    snprintf(line, sizeof line, "  %s: the GUIDE says it too, K1..K4 do not scroll it", what);
+    check(line, menu_pg == MP_GUIDE && help_note_shown() && man_top == 0u && !on_screen("PRESS OCT- + OCT+"));
+    tap(BTN_HOME);                                      /* (SYSTEM's first page, then out) */
     tap(BTN_HOME);
 }
 
@@ -488,7 +483,7 @@ static void help_region_suite(void)
     tap(BTN_HOME);
 }
 
-/* HOME + OCT- + OCT+ held 2 s (#631, D-925): GLO > SYSTEM > 3.5MM OUT on / off from any page, never the sheet's pair */
+/* HOME + OCT- + OCT+ held 2 s (#631, D-925): GLO > SOUND > OUTPUT > 3.5MM OUT on / off from any page, never the sheet's pair */
 static void b_down(uint32_t id) { panel_held |= 1u << id; panel_edges(1u << id, 0); loop(); }
 static void b_up(uint32_t id) { panel_held &= ~(1u << id); panel_edges(0, 1u << id); loop(); }
 static void out35_suite(void)

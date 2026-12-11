@@ -18,7 +18,7 @@
  *         only an incoming MIDI Tuning Standard scale/octave tuning (tuning.h tun_ble_in, then ble_poll hands it to
  *         mts_frame, #1795), FM-1 LINK's hello and its shared state (link_sync.h, below) are taken; only those go out.
  *   start nothing Bluetooth runs at boot, in safe mode or in update mode (D-1383): main.c sets ble_allowed once the boot is
- *         up (USB started) and not in safe mode. GLO > SYSTEM 3/4 BLUETOOTH ON (cfg.bluetooth, kept in the settings
+ *         up (USB started) and not in safe mode. GLO > LINK > CONNECTIONS > BLUETOOTH ON (cfg.bluetooth, kept in the settings
  *         extension) or DIAG 211 then arms it: the radio trims stock V15 keeps in its VM (0xE8000, read only, D-1377;
  *         without them the start measures them, D-1387), the address from the flash's unique ID (the name Matryoshka
  *         XXXX, D-1384), BLE's two interrupt vectors attached with the interrupts off and the locked top of RAM opened
@@ -31,7 +31,7 @@
  *         stays off until the next boot (D-1375, D-1383).
  * DIAG pages BLE_PAGE_FIRST..BLE_PAGE_LAST (tools/m1_link.py ble): ble_diag below. The link layer drops a link whose
  * central stopped answering itself (#1767): the events' path, and ble_poll's check for events that stopped.
- *   link  FM-1 LINK ON (GLO > SYSTEM 4/4, link_on) makes this FM-1 the leader: with the radio on, blk_poll scans for
+ *   link  FM-1 LINK ON (GLO > LINK > CONNECTIONS, link_on) makes this FM-1 the leader: with the radio on, blk_poll scans for
  *         the remembered FM-1 (link_peer: 4 bytes, with FM-1 LINK, in the settings extension) or else the first FM-1 heard, connects to
  *         it as central and remembers it; MIDI then runs both ways through the rings above (ble_att.c writes to its
  *         MIDI characteristic, its notifications come in as a central's writes do), so CLOCK OUT and TRANSPORT OUT
@@ -616,10 +616,10 @@ static void ble_poll(void)
         ble_sx_n = 0;
     }
     lk_poll();                          /* (FM-1 LINK's shared state, link_sync.h) */
-    if (t != shown || l != shown_link) {   /* (GLO > SYSTEM 3/4 or 4/4 on screen: its rows show the new state) */
+    if (t != shown || l != shown_link) {   /* (GLO > LINK > CONNECTIONS on screen: its rows show the new state) */
         shown = t;
         shown_link = l;
-        if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 >= 2u)
+        if (page == PAGE_MENU && menu_pg == MP_CONNECTIONS)
             ui_dirty = 1;
     }
     if (!cfg.bluetooth && !ble_forced) {

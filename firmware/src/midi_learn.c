@@ -5,13 +5,13 @@
  * its mappings in its binary (engine.h eng_maps: the source, the row's module and parameter bytes, its low and high end),
  * so the FM-1 plays them without the editor. A learned control does only that: its fixed job (midi_input.h: Main's mod
  * wheel, breath, sustain, foot, K1..K4, morph, pitch bend; a note's sound) waits until its mapping is cleared. CC 80..86
- * (the patch buttons) and 120..127 (the channel mode messages) are never learned. Mappings follow MENU > MIDI CHANNEL.
+ * (the patch buttons) and 120..127 (the channel mode messages) are never learned. Mappings follow GLO > MIDI > NOTES > MIDI CHANNEL.
  *
  * Learning (D-939): HOME held + SEL (panel.c), or MIDI 3/4's LEARN turned right, toggles learn mode on a device page or
  * the environment. The next knob turned picks its row, which does not move (learn_row), and the first control to send
  * three different values (two for a switch row), or the first note played, moves it from then on; that ends learn mode.
  * A HOME tap, HOME + SEL again, another patch, or LEARN_MS without a step ends it too. Controls with a fixed job heard
- * meanwhile (FIXED_CC) are named when the learn ends: they still do their job. GLO > MIDI 3/4 lists the mappings
+ * meanwhile (FIXED_CC) are named when the learn ends: they still do their job. GLO > MIDI > LEARN lists the mappings
  * (MAPPING) and clears the one it shows (CLEAR). A linked editor hears each change (MAP_NOW) and every move (PARAM_NOW, at
  * most every MAP_REPORT_MS for a mapping).
  *
@@ -21,7 +21,7 @@
  * The global pad map (pad_map.h, #1067): in learn mode while Main's keys reach a kit, a drum key picks its row (in the
  * bank the keys are on, D-520) and the next note played becomes that row's pad; learn mode then waits for the next
  * row's pad, until the last row, a HOME tap or HOME + SEL. A pad plays its row, after the patch's own learned notes
- * (pad_midi). GLO > MIDI 4/4 shows it: PAD MAP, a row and its pad, CLEAR, CLEAR ALL. */
+ * (pad_midi). GLO > MIDI > PADS shows it: PAD MAP, a row and its pad, CLEAR, CLEAR ALL. */
 
 #define LEARN_MS 30000u
 #define LEARN_CANDS 2u                                  /* controls a learn tells apart at once (an X-Y pad sends two) */
@@ -43,8 +43,8 @@ static struct {
     uint32_t gen, at;                                   /* the patch it learns for (pages_gen), its last step (fm1_ms) */
     struct { uint8_t src, n; uint16_t v[2]; } c[LEARN_CANDS];   /* the controls heard: their different values so far */
 } ml ENG_LOWRAM;                                        /* (.lowram, zeroed at boot: the RAM region has no room left) */
-static uint8_t map_sel;                                 /* the mapping GLO > MIDI 3/4 shows (MAPPING, CLEAR) */
-static uint8_t pad_sel;                                 /* the pad map's row GLO > MIDI 4/4 shows */
+static uint8_t map_sel;                                 /* the mapping GLO > MIDI > LEARN shows (MAPPING, CLEAR) */
+static uint8_t pad_sel;                                 /* the pad map's row GLO > MIDI > PADS shows */
 static uint8_t pad_sound[PAD_ROWS];                     /* the note a row's pad started, + 1 (0: none): its note-off ends it */
 typedef struct { uint8_t due, mod, par; int32_t v; uint32_t at; } map_rep_t;
 static map_rep_t map_rep[ENG_MAP_RAMPS];               /* the moves told to the editor (PARAM_NOW), per ramp slot */
@@ -457,7 +457,7 @@ static int map_midi(uint32_t src, uint32_t raw)
     return 1;
 }
 
-/* ---- GLO > MIDI 3/4 (menu.c): MAPPING, CLEAR and LEARN (HOME + SEL; turned right it starts learn mode) */
+/* ---- GLO > MIDI > LEARN (menu.c): MAPPING, CLEAR and LEARN (HOME + SEL; turned right it starts learn mode) */
 
 /* MAPPING's label: the mapping shown, "CC 1  1/2" (a note: "NOTE C#-1 1/2"), or MAPPINGS when there are none */
 static const char *map_label(void)
@@ -509,7 +509,7 @@ static void map_value(uint32_t row, char *out)
     *p = 0;
 }
 
-/* the pad map's rows GLO > MIDI 4/4 steps through: as many as the kit the keys reach has (at most PAD_ROWS), all of them
+/* the pad map's rows GLO > MIDI > PADS steps through: as many as the kit the keys reach has (at most PAD_ROWS), all of them
  * while they reach none */
 static uint32_t pad_menu_rows(void)
 {

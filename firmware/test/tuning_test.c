@@ -120,10 +120,10 @@ int main(void)
     n = frame(f, 0x7F, 0x7F, 1, 3, 0x7F, 0x7F, v);
     memset(want, 0, sizeof want);
     check("a received equal temperament shows EQUAL", mts_frame(f, n) == 1 && cfg.tun_key == 0 && table_is(want));
-    /* the menu on SYSTEM 3/4 redraws */
-    page = PAGE_MENU, menu_tab = MT_SYSTEM, menu_page2 = 2, ui_dirty = 0;
+    /* the menu on SOUND > TUNING redraws */
+    page = PAGE_MENU, menu_pg = MP_TUNING, ui_dirty = 0;
     mts_frame(f, n);
-    check("GLO > SYSTEM 3/4 on screen: redrawn", ui_dirty == 1);
+    check("GLO > SOUND > TUNING on screen: redrawn", ui_dirty == 1);
 
     /* TUNING on the panel: JI D; out only with TUNING OUT on, as the 2-byte real-time form to every device and channel */
     cfg.tun_out = 0;

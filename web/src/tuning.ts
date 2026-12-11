@@ -9,7 +9,7 @@
  *  5/3 9/5 15/8 (round(65536 x (log2 ratio - k / 12)); engine.c tuning.h JI_Q16, checked equal by tuning.test.ts) */
 export const JI_Q16: readonly number[] = [0, 641, 214, 854, -747, -107, -534, 107, 747, -854, 961, -641];
 
-/** the note names the Tuning row and GLO > SYSTEM 3/4 TUNING use for the keys */
+/** the note names the Tuning row and GLO > SOUND > TUNING > TUNING use for the keys */
 export const TUNING_KEYS: readonly string[] = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 /** equal temperament: every offset 0 */

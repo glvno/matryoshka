@@ -2,14 +2,16 @@
  * Copyright (C) 2026 morgulbrut */
 /* The settings menu, after ui.c, pages_ui.c and sandbox_ui.c, before main.c:
  *
- * MENU (GLO; GLO again or HOME closes it; #395; its controls: web/src/controls.ts, #553): the FM-1's settings in tabs (MIDI: MIDI CHANNEL, CLOCK IN, MIDI OUT, CLOCK OUT; its second page: TRANSPORT IN, TRANSPORT OUT, #596, CLOCK IN DELAY, #870; its third: MIDI learn's LEARN, MAPPING, CLEAR, midi_learn.c, #1067). ALGO steps the tabs: MIDI, PANEL and SYSTEM
- * are pages of settings on K1..K4 (SYSTEM: UPDATE MODE, FACTORY RESET, QUICK START, OUTPUT; its second page: EDITOR, 3.5MM OUT, USB RETURN), drawn as a device page (pages_ui.c menu_tab_page; the knobs go through panel.c as on
- * a device page); INFO lists readings (drawn here) and GUIDE is a text SELECT scrolls (the ideas, D-248). The values are applied at once
- * and saved with the state (SAVE: main.c save bits; SAVE in the menu closes it). UPDATE MODE and FACTORY RESET (SYSTEM)
+ * MENU (GLO; GLO again closes it; #395; its controls: web/src/controls.ts, #553): the FM-1's settings in five areas of
+ * pages (#1861, D-1481; ui.c MP_*: TIME, MIDI, SOUND, LINK, SYSTEM), moved through as devices are: SELECT the area (on its
+ * first page), ALGO the area's page, wrapping inside it; HOME the area's first page, there it closes the menu. GLO opens
+ * it on TIME > TEMPO. A page of settings is drawn as a device page under the area's header (pages_ui.c menu_rows_page; the
+ * knobs go through panel.c as on a device page); SYSTEM > INFO lists readings and SYSTEM > GUIDE is a text K1..K4 scroll
+ * (the ideas, D-248), both drawn here under the header. The values are applied at once and saved with the state (SAVE:
+ * main.c save bits; SAVE in the menu closes it). UPDATE MODE, FACTORY RESET (SYSTEM > UPDATE) and CLEAR ALL (MIDI > PADS)
  * take a hold: a turn to the right arms the row for MENU_ARM_MS, GLO held 2 s then does it (menu_fire, from panel.c), so
- * a nudge never starts them. SELECT scrolls the GUIDE tab and does nothing on the others; OCT- and OCT+ do nothing in the
- * menu; PRESET steps the patches, PLAY held + PRESET sets the tempo as everywhere (D-914), ENV opens the environment
- * (D-249).
+ * a nudge never starts them. OCT- and OCT+ do nothing in the menu; PRESET steps the patches, PLAY held + PRESET sets the
+ * tempo as everywhere (D-914), ENV opens the environment (D-249).
  *
  * The state is plain bytes the main loop writes. */
 
@@ -29,10 +31,11 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "VERSION", "CPU", "CPU PEAK", "BANK SLOTS", "BATTERY", "UPDATE MODE", "FACTORY RESET",
                                               "QUICK START", "TEMPO", "CLOCK OUT", "OUTPUT", "PROCESSOR", "EDITOR", "3.5MM OUT", "USB RETURN", "NAME",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
-                                              "CLEAR"};
+                                              "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
+                                              "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET"};
 #define INFO_N 7u
-static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};   /* the INFO tab's list, top down */
-#define MENU_ARM_MS 5000u                               /* an armed SYSTEM row waits this long for GLO's hold */
+static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};   /* SYSTEM > INFO's list, top down */
+#define MENU_ARM_MS 5000u                               /* an armed row waits this long for GLO's hold */
 
 static uint32_t cpu_peak;                       /* the highest CPU % since boot */
 static uint32_t diag_us_peak;                   /* the longest audio ISR in us since the DIAG CPU page was last read (main.c m1_diag) */
@@ -243,18 +246,18 @@ static void menu_value(uint32_t row, char *out)
     *p = 0;
 }
 
-#define MENU_Y 68u                                      /* the INFO list: the first row's top, the rows' pitch */
+#define MENU_Y (LK_HH + 21u)                            /* SYSTEM > INFO's list: the first row's top, the rows' pitch */
 #define MENU_PITCH 21u
 #define MENU_ROW_H 20u
 #define MENU_TXT 1u                                     /* a row's text below its top */
 
-/* a reading's value alone, over the old one, on the INFO tab (text_bc paints its field's background with each
+/* a reading's value alone, over the old one, on SYSTEM > INFO (text_bc paints its field's background with each
  * scanline: no blink) */
 static void menu_value_draw(uint32_t row)
 {
     char val[24];
     uint32_t k = info_pos(row), y = MENU_Y + k * MENU_PITCH;
-    if (k >= INFO_N || page != PAGE_MENU || menu_tab != MT_INFO)
+    if (k >= INFO_N || page != PAGE_MENU || menu_pg != MP_INFO)
         return;
     menu_value(row, val);
     text_bc(&FONT_M, row == MR_DEVICE_NAME ? 65 : 150, y + MENU_TXT, val, C_FG, C_BG, row == MR_DEVICE_NAME ? 163 : 78, TA_RIGHT);
@@ -268,15 +271,15 @@ static void menu_row_draw(uint32_t row)         /* an INFO row: the name and its
     menu_value_draw(row);
 }
 
-/* the GUIDE tab (D-248): the GUIDE's lines of the factory region's HELP section (D-1466; factory.c fc_help, its strings
+/* SYSTEM > GUIDE (D-248): the GUIDE's lines of the factory region's HELP section (D-1466; factory.c fc_help, its strings
  * from CTL_NLINES on; web/src/fm1-guide.ts says their rules: at most MAN_COLS characters after a style marker), MAN_VIS
- * from man_top, SELECT scrolls. Without the section the GUIDE is HELP_NONE, which the controls sheet shows too
- * (help_ui.c): its first character is a style marker as well */
+ * from man_top under the area's header, K1..K4 scroll. Without the section the GUIDE is HELP_NONE, which the controls
+ * sheet shows too (help_ui.c): its first character is a style marker as well */
 #define MAN_COLS 35u
 static const char *const HELP_NONE[3] = {"#HELP NEEDS THE FACTORY CONTENT", " INSTALL IT FROM THE EDITOR:", " CONNECT TO MATRYOSHKA.LOL"};
 #define HELP_NONE_N ((uint32_t)(sizeof HELP_NONE / sizeof HELP_NONE[0]))
-#define MAN_Y 70u
-#define MAN_VIS 10u
+#define MAN_Y (LK_HH + 7u)
+#define MAN_VIS 12u
 #define MAN_PITCH 14u
 static uint32_t man_top;
 
@@ -331,42 +334,39 @@ static void manual_scroll(int32_t s)
     }
 }
 
-/* the INFO and GUIDE tabs (view_draw; a settings tab is drawn as a device page, pages_ui.c pages_draw): the tab chips
- * under the top bar, the open one in seafoam, the title, then the list or the text */
+/* SYSTEM > INFO and GUIDE (view_draw; a page of settings is drawn as a device page, pages_ui.c pages_draw): the area's
+ * header (unless a message has it), the list or the text, the footer */
 static void menu_draw(int full)
 {
     static uint8_t shown = 255;
-    uint32_t t, r, y = MENU_Y + INFO_N * MENU_PITCH, x = 6;   /* (y: below the last row) */
-    if (full || shown != menu_tab) {                /* (a new tab: the page is cleared, the hint changes) */
-        lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
-        text_bc(&FONT_S, 8, 222, menu_tab == MT_GUIDE ? HINT_MENU_GUIDE : HINT_MENU_INFO, C_HINT, C_BG, 226, TA_LEFT);   /* (controls.h) */
-        shown = menu_tab;
-    }
-    for (t = 0; t < MT_COUNT; t++) {     /* the tabs: chips, the open one in seafoam (as a device's pages; six fit in 240) */
-        uint32_t w = text_w(&FONT_S, MENU_TAB_NAME[t], -1) + 10u;
-        text_bc(&FONT_S, x, 24, MENU_TAB_NAME[t], t == menu_tab ? C_BG : C_DIM, t == menu_tab ? 0x7E38u : C_TRACK, w, TA_CENTER);
-        x += w + 2u;
-    }
-    text_bc(&FONT_L, 8, 42, menu_tab == MT_GUIDE ? "Guide" : "Info", C_ACC, C_BG, 200, TA_LEFT);
-    if (menu_tab == MT_GUIDE) {
+    uint32_t r;
+    if (full || shown != menu_pg) {                 /* (another page: its ground cleared, the header and footer drawn) */
+        lcd_fill(0, LK_HH, 240, FOOT_Y - LK_HH, C_BG);
+        if (head_free())
+            head_draw(1);
+        else
+            hd_ok = 0;
+        foot_draw(1);
+        shown = menu_pg;
+    } else
+        foot_draw(0);
+    if (menu_pg == MP_GUIDE) {
         manual_draw();
         return;
     }
     for (r = 0; r < INFO_N; r++)
         menu_row_draw(INFO_ROWS[r]);
-    if (y < 218u)
-        lcd_fill(0, y, 240, 218u - y, C_BG);
 }
 
-static void menu_open(void)             /* GLO (panel.c): the menu on MIDI, nothing armed (#395) */
+static void menu_open(void)             /* GLO (panel.c): the menu on TIME > TEMPO, nothing armed (#395, #1861) */
 {
-    menu_tab = MT_MIDI;
-    menu_page2 = 0;
+    menu_pg = MP_TEMPO;
     menu_armed = MR_COUNT;
     update_arm = 0;
 }
 
-/* GLO held 2 s in the menu (panel.c panel_edges): the SYSTEM row a turn armed, while its MENU_ARM_MS last. 1 = taken */
+/* GLO held 2 s in the menu (panel.c panel_edges): the row a turn armed (UPDATE MODE, FACTORY RESET, CLEAR ALL), while its
+ * MENU_ARM_MS last. 1 = taken */
 static int menu_fire(void)
 {
     uint32_t row = menu_armed;
@@ -591,32 +591,38 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
     ui_dirty = 1;
 }
 
-static void menu_tab_go(int32_t s)                      /* ALGO: the next / previous tab, drawn whole (another layout); MIDI
-                                                        * takes three steps, its pages 1/3..3/3 (#596, #1067), PANEL and
-                                                        * SYSTEM two, 1/2 and 2/2 (#702, #1011) */
+/* the menu's page p, drawn whole (another layout), nothing armed */
+static void menu_go(uint32_t p)
 {
-    if (s > 0 ? menu_page2 + 1u < menu_pages(menu_tab) : menu_page2 > 0u) {
-        menu_page2 = (uint8_t)(s > 0 ? menu_page2 + 1u : menu_page2 - 1u);
-    } else {
-        menu_tab = (uint8_t)((menu_tab + (s > 0 ? 1u : MT_COUNT - 1u)) % MT_COUNT);
-        menu_page2 = (uint8_t)(s < 0 ? menu_pages(menu_tab) - 1u : 0u);
-    }
+    menu_pg = (uint8_t)p;
     menu_armed = MR_COUNT;
     update_arm = 0;
     ui_dirty = 2;
-    if (!menu_page())                               /* a text tab after a settings tab: the top bar over the coral header's
-                                                     * rows (a settings tab paints its own header with the page) */
-        header_draw();
 }
 
-/* the encoders while the menu is open (panel.c panel_encoders): ALGO the tab, SELECT scrolls the guide; a settings
- * tab's K1..K4 go on in panel.c as a device page's (pages_turn) */
+/* HOME in the menu (panel.c home_tap, #1861): on a later page of its area, the area's first page (1); on the first, 0 (the
+ * menu closes) */
+static int menu_home(void)
+{
+    uint32_t p0 = MA_P0[menu_area()];
+    if (menu_pg == p0)
+        return 0;
+    menu_go(p0);
+    return 1;
+}
+
+/* the encoders while the menu is open (panel.c panel_encoders), as on a device page: SELECT the next / previous area on
+ * its first page, ALGO the area's next / previous page, both wrapping (#1861); on SYSTEM > GUIDE K1..K4 scroll. A page of
+ * settings' K1..K4 go on in panel.c as a device page's (pages_turn) */
 static void menu_knobs(const int32_t *st)
 {
-    if (st[1])
-        menu_tab_go(st[1]);
-    if (st[0] && menu_tab == MT_GUIDE)
-        manual_scroll(st[0]);
+    uint32_t a = menu_area(), p0 = MA_P0[a], n = MA_P0[a + 1u] - p0;
+    if (st[0])
+        menu_go(MA_P0[(a + (st[0] > 0 ? 1u : MA_COUNT - 1u)) % MA_COUNT]);
+    else if (st[1] && n > 1u)
+        menu_go(p0 + (menu_pg - p0 + (st[1] > 0 ? 1u : n - 1u)) % n);
+    if (menu_pg == MP_GUIDE)
+        manual_scroll(st[2] + st[3] + st[4] + st[5]);
 }
 
 /* the CPU load (INFO's CPU and CPU PEAK rows): the peak ISR time of the last half second, in % of the 128 frame half
@@ -637,7 +643,7 @@ static void cpu_poll(void)
         pct = 999u;
     if (pct > cpu_peak)
         cpu_peak = pct;
-    shown = page == PAGE_MENU && menu_tab == MT_INFO && !ui_dirty;   /* (a pending redraw shows them anyway) */
+    shown = page == PAGE_MENU && menu_pg == MP_INFO && !ui_dirty;   /* (a pending redraw shows them anyway) */
     if (pct != cpu_pct) {
         cpu_pct = pct;
         if (shown)
@@ -648,7 +654,7 @@ static void cpu_poll(void)
 }
 
 /* the battery on screen (ui.c ui_battery set it): by the loop's drawing (panel_draw), never by a key. LOW BATTERY in the
- * bar once, the cell in the top bar when its level changed, MENU > INFO > BATTERY's value when the reading changed */
+ * bar once, the cell in the top bar when its level changed, GLO > SYSTEM > INFO's BATTERY value when the reading changed */
 static void batt_draw(void)
 {
     static int32_t raw_shown = -1;
@@ -663,7 +669,7 @@ static void batt_draw(void)
     if (batt_raw() != raw_shown || batt_shown() != lvl_shown) {
         raw_shown = batt_raw();
         lvl_shown = batt_shown();
-        if (page == PAGE_MENU && menu_tab == MT_INFO && !ui_dirty)   /* (a pending redraw shows it anyway) */
+        if (page == PAGE_MENU && menu_pg == MP_INFO && !ui_dirty)   /* (a pending redraw shows it anyway) */
             menu_value_draw(MR_BATT);
     }
 }

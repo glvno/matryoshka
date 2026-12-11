@@ -95,10 +95,10 @@ export interface CpuTable {
   /** the second core (#271): what an idle one costs core 0 a block (us), and the share of a split poly group's odd parts
    * that comes off core 0 (fitted on the rig: scripts/cpu-costs.ts CORES) */
   cores?: { idleUs: number; splitEff: number; survey: string };
-  /** the master EQ (GLO › EQ, #1107, D-938), a setting of the FM-1, not of a patch: the first band on and each further band,
+  /** the master EQ (GLO › SOUND › EQ, #1107, D-938), a setting of the FM-1, not of a patch: the first band on and each further band,
    * us a block (scripts/cpu-costs.ts MASTER_EQ). A patch's estimate leaves it out (masterEqUse) */
   masterEq?: { firstUs: number; bandUs: number; survey: string };
-  /** the velocity to level (GLO › PANEL 2/2 › VEL TO LEVEL, D-1460), a setting of the FM-1, not of a patch: us a block for a
+  /** the velocity to level (GLO › MIDI › NOTES › VEL TO LEVEL, D-1460), a setting of the FM-1, not of a patch: us a block for a
    * poly patch it scales, and for each scaling of a part's module (engine.c vl_part, its leaving outputs) (scripts/cpu-costs.ts
    * VEL_LEVEL). velLevelUse; cpuEstimate adds it unless the connected FM-1 reports it off (cpuSettings.velLevel) */
   velLevel?: { fixedUs: number; partUs: number; survey: string };
@@ -113,7 +113,7 @@ export interface CpuTable {
   block: number;
   output: number;
   node: number;
-  /** the ear guard (D-1128, engine.c ear_guard: GLO › SYSTEM › LIMITER, on as made, since 1.36.3), cycles a block louder
+  /** the ear guard (D-1128, engine.c ear_guard: GLO › SOUND › OUTPUT › LIMITER, on as made, since 1.36.3), cycles a block louder
    * than its cap: its loudness measure and its gain (scripts/cpu-costs.ts earGuard). `block`, the types and `checks` are
    * counted with LIMITER OFF; cpuEstimate adds it to every patch's time (whether a patch is that loud depends on how it is
    * played), not to `cycles`. The rig's surveys of SURVEY and RIG predate it (cpu.test.ts SURVEYED leaves it out there) */
@@ -161,7 +161,7 @@ export const CPU_VOICE_TOP = 0.9;
  * point, so a model fitted on one build can read under the next; a patch within 2.5 points of the limit reads over. `us`
  * stays the model (what the rig fits compare) */
 export const CPU_MARGIN = 0.025;
-/** what the FM-1's master EQ (GLO › EQ, D-938) adds to every patch's load, a fraction of the block, with `bands` of its
+/** what the FM-1's master EQ (GLO › SOUND › EQ, D-938) adds to every patch's load, a fraction of the block, with `bands` of its
  * three off 0 dB (0: nothing, it does no work). A setting of the FM-1, not of the patch: cpuEstimate leaves it out, and
  * the editor's Master EQ dialog shows it (master-eq.ts) */
 export const masterEqUse = (bands: number, table: CpuTable = CPU): number =>

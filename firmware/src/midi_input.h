@@ -4,7 +4,7 @@
 /* USB and TRS events from midi_queue.h, dispatched on the main thread. */
 #include "clock_in.h"                          /* MIDI clock in: clock, Start / Continue / Stop, Song Position */
 
-/* MPE (#1404, MENU > MIDI 2/4 > MPE EXP: cfg.mpe, OFF / AUTO / ON, AUTO as made). With a zone, the lower one: master
+/* MPE (#1404, GLO > MIDI > NOTES > MPE EXP: cfg.mpe, OFF / AUTO / ON, AUTO as made). With a zone, the lower one: master
  * channel 1 takes the MIDI channel's job (the controls, channel aftertouch on Main's at, MIDI learn, the pad map, poly
  * aftertouch, program change), member channels 2 .. 1 + mpe_members play notes that follow their own channel's bend,
  * pressure and timbre (CC 74: midi_queue.h mpe_coalesce, then mpe_flush). RPN 6 (the MPE Configuration Message) on the
@@ -131,7 +131,7 @@ static void midi_drain_mode(int quick)
         if (st == 0xB0u || st == 0x90u)         /* every CC and Note On, every channel, USB or TRS, MPE or not: also to the
                                                  * Compressors set to SIDE = MIDI (D-1273), which never take it from its job */
             eng_side_midi(chn, st == 0xB0u ? n : 128u + n, v);
-        if (st == 0xF0u) {                      /* realtime and Song Position (MENU > CLOCK IN, CLOCK IN DELAY): clock_in.h,
+        if (st == 0xF0u) {                      /* realtime and Song Position (GLO > TIME > SYNC IN > CLOCK IN, CLOCK IN DELAY): clock_in.h,
                                                  * with its source (a Bluetooth clock runs further ahead) */
             clk_in_take(pkt | (uint32_t)midi_in_source[(mi_r - 1u) % MQ] << 4, (uint16_t)at);
         } else if ((st == 0x90u || st == 0x80u) && midi_main_ch(chn) &&
@@ -149,7 +149,7 @@ static void midi_drain_mode(int quick)
             /* MPE (AUTO or ON): RPN 6 on the master channel set the zone, or RPN 0 on a member channel the member bend range */
         } else if (mpe_members && chn >= 2u && chn <= 1u + mpe_members) {
             /* MPE: a member channel's other messages have no job (its bend, pressure and CC 74: mpe_coalesce) */
-        } else if (midi_main_ch(chn)) {  /* other channel messages on the MIDI channel (MENU > MIDI CHANNEL; 0 = all; MPE: the master) */
+        } else if (midi_main_ch(chn)) {  /* other channel messages on the MIDI channel (GLO > MIDI > NOTES > MIDI CHANNEL; 0 = all; MPE: the master) */
             if ((st == 0xB0u && map_midi(n, v)) || (st == 0xE0u && map_midi(ENG_MAP_BEND, v << 7 | n))) {
                 /* a learned control (#1067, midi_learn.c): it moves its row, or a learn takes it, and does nothing else */
             } else if (st == 0xB0u && n == 123u) {

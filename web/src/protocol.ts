@@ -72,7 +72,7 @@
 //                                                    patch; no reply. Format 48 (INFO's highest readable format)
 //   37 SONG     song u8 (0-based), n u8, n (pattern u8, shift i8)   a song's entries, into the running patch; no reply.
 //                                                    Format 48
-//   38 TEMPO    mode u8 (0 global, 1 patch), bpm u16 (0: the global tempo stays), meter u8   GLO > PANEL > TEMPO, the global
+//   38 TEMPO    mode u8 (0 global, 1 patch), bpm u16 (0: the global tempo stays), meter u8   GLO > TIME > TEMPO > TEMPO, the global
 //                                                    tempo (D-907, tempo.ts) and the time signature (#1011, modules.ts METERS
 //                                                    index); no reply. Feature bit 16. Firmware before #1011 takes the first
 //                                                    3 bytes and ignores the 4th, so the editor always sends it
@@ -161,7 +161,7 @@
 //   42 SLOT    slot u8, used u8 (0/1), length u16, name 20 bytes
 //   43 SLOT_NOW  slot u8, name 20 bytes                unasked: the slot the FM-1 plays now (a patch from its panel, program
 //                                                    change, boot or SAVE). Its knobs and patch buttons arrive as USB MIDI CC
-//                                                    (16..21, 80..86) when MENU > MIDI OUT is on.
+//                                                    (16..21, 80..86) when GLO > MIDI > NOTES > MIDI OUT is on.
 //   44 STEP, 46 STEPVAL: retired with format 31 (#133)
 //   45 MUTE     module u8, on u8, [rows 16 bytes]     unasked: a track muted / unmuted on the FM-1 (SEQ held + a black key),
 //                                                    a drum row muted / soloed (rows as in 27 MUTE: from firmware with
@@ -183,7 +183,7 @@
 //                                                    Firmware before #1011 sends 3 bytes (it plays 4/4)
 //   57 KEYS_NOW  key u8 (0 = F3; bit 7 pressed), keys u32 (held after it, bit n key n), held u16 (the buttons held then,
 //               matrix ids)                       unasked (#549, feature bit 18): every key edge the FM-1's panel takes,
-//                                                    while MENU > MIDI OUT is on and the editor said HELLO since power-on.
+//                                                    while GLO > MIDI > NOTES > MIDI OUT is on and the editor said HELLO since power-on.
 //                                                    The editor's copy of the panel logic takes the same edge
 //   58 GUIDE_NOW  state u8 (controls.ts HELP_STATES), page u8, flags u8 (bit0 step record, bit1 a live take, bit2 REC
 //               records, bit3 sandbox mode, bit4 the controls sheet shows, bit5 the quick start, bit6 the sheet's
@@ -228,7 +228,7 @@
 //                                                    the FM-1 (its SEQ page loaded, saved or saved as new; SAVE wrote it)
 //   63 MAP_NOW  count u8, then the mappings as MAP has them, then optionally src u8, k u8, k CC numbers
 //                                                    unasked: the running patch's MIDI learn mappings after a learn or a
-//                                                    clear on the FM-1 (GLO > MIDI 3/4, HOME + SEL, #1067, feature bit
+//                                                    clear on the FM-1 (GLO > MIDI > LEARN, HOME + SEL, #1067, feature bit
 //                                                    28). The tail follows only a learn during which the same input also
 //                                                    sent fixed-job CCs (16..19, 1, 2, 22, 64, 65): the learned source
 //                                                    byte and those CCs, the "also sent" warning; older firmware sends none
@@ -258,8 +258,8 @@
 //                                                    mode 1 only: 0xFFFE the patch with every pattern inside passes 3,840
 //                                                    bytes, 0xFFFD the running patch has unsaved edits, the editor's Live
 //                                                    holds it or a palette switch waits, 0xFFFC the transport runs
-//   41 INFO     version, max modules, max cables, flags (bit0 flash ok, bit1 patch loaded, bit2 MENU > MIDI OUT on: with
-//               feature bit 8, bit3 GLO > SYSTEM > EDITOR at IGNORE: with feature bit 19, #702), delay lines, [features: bit1 TRANSPORT, bit2 MUTE, bit4 FOCUS / PARAM_NOW / FOCUS_NOW,
+//   41 INFO     version, max modules, max cables, flags (bit0 flash ok, bit1 patch loaded, bit2 GLO > MIDI > NOTES > MIDI OUT on: with
+//               feature bit 8, bit3 GLO > LINK > CONNECTIONS > EDITOR at IGNORE: with feature bit 19, #702), delay lines, [features: bit1 TRANSPORT, bit2 MUTE, bit4 FOCUS / PARAM_NOW / FOCUS_NOW,
 //               bit5 TRACK / TRACK_NOW, bit6 LIVE, bit7 presets], [features 8..15: bit8 sandbox mode, bit9 the device
 //               test mode, bit10 TEST_PEAK reads before MASTER, bits11..15 read patch formats35..39],
 //               [minimum readable patch format, maximum readable patch format], [firmware major, minor, patch:
@@ -529,7 +529,7 @@ export const muteFrame = (module: number, on: boolean, rows?: readonly number[])
   frame(CMD.mute, [module, on ? 1 : 0, ...(rows ? rowBytes(rows) : [])]);
 /** a MUTE / MUTE_NOW payload's drum rows (row-mutes.ts words), undefined when it carries none */
 export const muteRows = (payload: ArrayLike<number>): number[] | undefined => (payload.length >= 18 ? bytesRows(payload, 2) : undefined);
-/** GLO > PANEL > TEMPO (global: true), the global tempo (whole bpm; 0 leaves it) and the time signature (a METERS index,
+/** GLO > TIME > TEMPO > TEMPO (global: true), the global tempo (whole bpm; 0 leaves it) and the time signature (a METERS index,
  *  #1011) */
 export const tempoFrame = (global: boolean, bpm: number, meter: number): Uint8Array => {
   const b = Math.max(0, Math.min(0xffff, Math.round(bpm)));
@@ -574,9 +574,9 @@ export interface Info {
   bufferAllocation?: number;
   /** Inclusive binary patch format range; absent from older firmware, whose feature bits describe compatibility. */
   patchFormats?: { min: number; max: number };
-  /** MENU > MIDI OUT is on (the FM-1's panel reaches the editor); null: the firmware does not say (no feature bit 8) */
+  /** GLO > MIDI > NOTES > MIDI OUT is on (the FM-1's panel reaches the editor); null: the firmware does not say (no feature bit 8) */
   midiOut: boolean | null;
-  /** GLO > SYSTEM > EDITOR is at IGNORE (#702): the editor leaves this FM-1 alone. Firmware without the setting (no feature
+  /** GLO > LINK > CONNECTIONS > EDITOR is at IGNORE (#702): the editor leaves this FM-1 alone. Firmware without the setting (no feature
    *  bit 19) counts as ALLOW */
   editorIgnored?: boolean;
   /** the firmware's version (INFO bytes 9..11, #216; 0.0.0 a dev or CI build); absent from firmware before 1.8, whose
@@ -649,7 +649,7 @@ export const FEATURE_LONG_PRESETS = 1 << 17;
 /** INFO feature bit 18 (#549): the FM-1 reports the key edges its panel takes (KEYS_NOW) and its panel's state (GUIDE_NOW),
  * so the editor's copy of the panel logic stays in step; older firmware sends neither */
 export const FEATURE_PANEL_REPORT = 1 << 18;
-/** INFO feature bit 19 (#702): INFO's flags bit 3 says GLO > SYSTEM > EDITOR (set: IGNORE) */
+/** INFO feature bit 19 (#702): INFO's flags bit 3 says GLO > LINK > CONNECTIONS > EDITOR (set: IGNORE) */
 export const FEATURE_EDITOR_SETTING = 1 << 19;
 /** INFO feature bit 20 (#191): ARMS, the editor's armed set as the FM-1's; older firmware keeps its own */
 export const FEATURE_ARMS = 1 << 20;
@@ -682,7 +682,7 @@ export const FEATURE5_FX_DRAWERS = 8;
 export const FEATURE5_FORMAT_67 = 16;
 /** INFO feature bit 26 (byte 14 bit 2, #915, D-490): the factory region's commands (firmware/src/factory.c) */
 export const FEATURE_FACTORY = 1 << 26;
-/** INFO feature bit 27 (byte 14 bit 3, #1107): MASTER_EQ, the FM-1's master EQ (GLO › EQ) over the link */
+/** INFO feature bit 27 (byte 14 bit 3, #1107): MASTER_EQ, the FM-1's master EQ (GLO › SOUND › EQ) over the link */
 export const FEATURE_MASTER_EQ = 1 << 27;
 /** MASTER_EQ and its answer (firmware/src/proto.c C_MASTER_EQ, main.c m1_master_eq) */
 export const MASTER_EQ = { cmd: 0x1b, reply: 0x62 } as const;
@@ -847,7 +847,7 @@ export function parseInfo(p: Parsed): Info | null {
 /** the test tools drive the editor's own page against the test rig, which is set to IGNORE so the site leaves it alone
  *  (#702): their page (scripts/emu-scenarios.mjs --device) sets this before it loads. Nothing else does */
 export const rigTools = (): boolean => (globalThis as { __m1RigTools?: unknown }).__m1RigTools === true;
-/** an FM-1 the editor and its Install panel skip (#702): it answered HELLO with GLO > SYSTEM > EDITOR at IGNORE, and this
+/** an FM-1 the editor and its Install panel skip (#702): it answered HELLO with GLO > LINK > CONNECTIONS > EDITOR at IGNORE, and this
  *  is not the test tools' page */
 export const editorSkips = (info: Info | null, rig = rigTools()): boolean => !!info?.editorIgnored && !rig;
 export const parseAck = (p: Parsed): Ack | null => (p.cmd === CMD.ack && p.payload.length >= 4 ? { cmd: p.payload[0], seq: p.payload[1], status: p.payload[2], aux: p.payload[3] } : null);
@@ -1235,7 +1235,7 @@ export function parseDeviceSettingsMore(p: Parsed | null): (DeviceSettings & { v
   if (p.payload[34] > 100) throw new Error('The FM-1 sent invalid settings.');
   return { ...parseDeviceSettings({ ...p, payload: p.payload.slice(0, 34) }), velLevel: p.payload[34] };
 }
-/** DEVICE_SETTINGS' read [2] (1.36.3): the longer read's 35 bytes, then LIMITER (GLO › SYSTEM: 0 OFF, k = 1..4 caps the
+/** DEVICE_SETTINGS' read [2] (1.36.3): the longer read's 35 bytes, then LIMITER (GLO › SOUND › OUTPUT: 0 OFF, k = 1..4 caps the
  *  output at -3k dB RMS). A firmware before it answers status 1 with the 34 bytes (parseDeviceSettingsLimiter: null) */
 export const deviceSettingsLimiterFrame = (): Uint8Array => frame(CMD.deviceSettings, [2]);
 /** read [2]'s reply: the settings, VEL TO LEVEL and LIMITER, or null from a firmware that cannot report them */

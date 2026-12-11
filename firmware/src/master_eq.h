@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
-/* The master EQ (GLO > EQ, #1107): a setting of the FM-1, not of a patch. Three bands on what every patch plays, on the
+/* The master EQ (GLO > SOUND > EQ, #1107): a setting of the FM-1, not of a patch. Three bands on what every patch plays, on the
  * analog output only (the speaker and the headphone jack; USB audio takes the half before it, as with the count-in's
  * click, D-820): LOW, a low shelf at MEQ_LOW_HZ; MID, a bell at MID FREQ; HIGH, a high shelf at MEQ_HIGH_HZ. A band at
  * 0 dB does no work, so with all three at 0 dB the output is what it was, bit for bit. Its filters are the EQ module's

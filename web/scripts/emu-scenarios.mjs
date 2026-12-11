@@ -93,7 +93,7 @@ const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202, and paletteWavetable's late halves, DIAG 119; fm1Save:
- *  the footer's names and SAVE's bar; oneCore: DIAG 113..115 and the INFO tab's PROCESSOR row) */
+ *  the footer's names and SAVE's bar; oneCore: DIAG 113..115 and SYSTEM > INFO's PROCESSOR row) */
 const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'paletteWavetable', 'fm1Save', 'oneCore'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
@@ -813,7 +813,7 @@ async function main() {
     const g = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('matryoshka.tempo') ?? 'null'); } catch { return null; } });
     return g?.mode === 'global' ? g.bpm : JSON.parse(await patchJson()).modules.find((m) => m.type === 'fm1')?.params.tempo;
   };
-  /** the FM-1's tempo setting as the editor holds it (TEMPO_NOW, D-907): GLO > PANEL > TEMPO's mode, 'global' or 'patch',
+  /** the FM-1's tempo setting as the editor holds it (TEMPO_NOW, D-907): GLO > TIME > TEMPO > TEMPO's mode, 'global' or 'patch',
    *  and the tempo it plays at (the global one, else Main's) */
   const tempoSetting = () => page.evaluate(async () => {
     const { tempo: t, tempoNow } = await import('/src/tempo.ts');
@@ -865,15 +865,20 @@ async function main() {
     const x = await T();
     return x.loads > n && x.uploadedLoad === x.loads && !x.sandbox && x.live && x.chip === 'synced' && x.status === 'patch on the FM-1' ? x : null;
   }, 10000);
-  /** GLO's settings menu (D-240), opened from a device page and stepped with ALGO to the tab that has the row `row` (MIDI:
-   *  CLOCK OUT, PANEL 1/2: TEMPO, TIME SIG, COUNT-IN, CLICK, SYSTEM 1/2: QUICK START, SYSTEM 2/2: 3.5MM OUT); whether it got there. A caller turns a
-   *  knob only after this said yes (#779: K3 turned on the wrong tab switched MIDI OUT off on the rig) */
+  /** GLO's settings menu (D-240), opened from a device page on TIME > TEMPO and stepped as a person does (#1861): ALGO
+   *  through an area's pages, SELECT to the next area, until the page with the row `row` shows (TIME > TEMPO: TEMPO,
+   *  TIME SIG, COUNT-IN, CLICK; SYNC OUT: CLOCK OUT; MIDI > NOTES: MIDI OUT; SYSTEM > UPDATE: FACTORY RESET); whether it
+   *  got there. A caller turns a knob only after this said yes (#779: K3 turned on the wrong page switched MIDI OUT off
+   *  on the rig) */
   async function menuTo(row) {
     await emu.tap(B.glo);
-    if (!(await emu.waitText('ALGO tab', 3000))) return false;   // (the menu's hint line: the menu is open)
-    for (let i = 0; i < 8; i++) {                               // (MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/2 and 2/2, then EQ)
-      if (await emu.waitText(row, 600 / SLACK)) return true;    // (a probe: not stretched by SLACK)
-      await emu.turn(ENC.algo, 1);
+    if (!(await emu.waitText('TIME SIG', 3000))) return false;   // (the menu opens on TIME > TEMPO)
+    for (const pages of [4, 3, 3, 1, 4]) {                       // (TIME, MIDI, SOUND, LINK, SYSTEM: their pages)
+      for (let i = 0; i < pages; i++) {
+        if (await emu.waitText(row, 600 / SLACK)) return true;  // (a probe: not stretched by SLACK)
+        if (i + 1 < pages) await emu.turn(ENC.algo, 1);
+      }
+      await emu.turn(ENC.select, 1);
     }
     return emu.waitText(row, 1000);
   }
@@ -882,7 +887,7 @@ async function main() {
     await emu.tap(B.glo);
     return emu.waitOwnPage(3000);
   }
-  /** the value beside the settings row `name` on the tab shown: the text right of the name, on its line (TEST_SCREEN's
+  /** the value beside the settings row `name` on the page shown: the text right of the name, on its line (TEST_SCREEN's
    *  boxes); null when there is no such row, undefined when the screen has no boxes (the emulator without a rig page,
    *  whose `text` reads pixels) */
   async function rowValue(name) {
@@ -893,19 +898,19 @@ async function main() {
     const mid = label.y + label.h / 2;
     return sc.texts.find((t) => t !== label && t.x > label.x + label.w && t.y <= mid && mid <= t.y + t.h)?.s ?? null;
   }
-  /** GLO > PANEL > TEMPO on the FM-1's screen reads the tempo setting `s` (tempoSetting's: GLOBAL 120, PATCH 96), then
+  /** GLO > TIME > TEMPO > TEMPO on the FM-1's screen reads the tempo setting `s` (tempoSetting's: GLOBAL 120, PATCH 96), then
    *  back to the device page; and what the row read (the emulator's pixels: only whether `s` showed) */
   async function tempoShows({ mode, bpm }) {
     const want = `${mode === 'global' ? 'GLOBAL' : 'PATCH'} ${bpm}`;
-    const tab = await menuTo('COUNT-IN');           // (PANEL 1/2, the tempo's page: TEMPO on K1, D-936)
+    const tab = await menuTo('COUNT-IN');           // (TIME > TEMPO, the tempo's page: TEMPO on K1, D-936)
     const v = tab ? await rowValue('TEMPO') : null;
     const ok = tab && (v === undefined ? await emu.waitText(want, 2000) : v === want);
     await menuClose();
-    return { ok, want, read: !tab ? 'no PANEL tab' : v === undefined ? (ok ? want : `not ${want}`) : v };
+    return { ok, want, read: !tab ? 'no TEMPO page' : v === undefined ? (ok ? want : `not ${want}`) : v };
   }
-  /** GLO > PANEL > COUNT-IN set to `bars` (0 OFF, 1, 2): K3 two steps left first, which reaches OFF from any value (menu.c
+  /** GLO > TIME > TEMPO > COUNT-IN set to `bars` (0 OFF, 1, 2): K3 two steps left first, which reaches OFF from any value (menu.c
    *  menu_turn clamps it), then `bars` right, then back to the device page. Its value after (OFF, 1 BAR, 2 BARS), or null
-   *  when the PANEL tab never showed (then nothing was turned) */
+   *  when the TEMPO page never showed (then nothing was turned) */
   async function setCountIn(bars) {
     if (!(await menuTo('COUNT-IN'))) {
       await menuClose();
@@ -918,18 +923,20 @@ async function main() {
       await emu.elapse(300);
     }
     const want = ['OFF', '1 BAR', '2 BARS'][bars];
-    const v = (await rowValue('COUNT-IN')) ?? ((await emu.text(want)) ? want : '?');   // (pixels: the value wanted is on the tab)
+    const v = (await rowValue('COUNT-IN')) ?? ((await emu.text(want)) ? want : '?');   // (pixels: the value wanted is on the page)
     await menuClose();
     return v;
   }
   /** the run's known start on a rig (#779): MIDI OUT and CLOCK OUT on, COUNT-IN OFF. A turn right sets an ON / OFF row ON
-   *  whatever it was (menu.c menu_turn), and COUNT-IN goes as setCountIn says; a row is turned only once its tab shows.
+   *  whatever it was (menu.c menu_turn), and COUNT-IN goes as setCountIn says; a row is turned only once its page shows.
    *  What it changed is printed, so a run that inherited a setting says so */
   async function settingsFixture() {
     const changed = [];
-    let ok = await menuTo('CLOCK OUT');
-    if (ok) {
-      for (const [k, name] of [[ENC.k3, 'MIDI OUT'], [ENC.k4, 'CLOCK OUT']]) {
+    let ok = true;
+    for (const [k, name] of [[ENC.k2, 'MIDI OUT'], [ENC.k1, 'CLOCK OUT']]) {   // (MIDI > NOTES K2, TIME > SYNC OUT K1)
+      const shown = await menuTo(name);
+      ok &&= shown;
+      if (shown) {
         const was = await rowValue(name);
         await emu.turn(k, 1);
         await emu.elapse(300);
@@ -937,13 +944,13 @@ async function main() {
         if (was && was !== 'ON') changed.push(`${name} ${was} -> ${now}`);
         ok &&= now === undefined || now === 'ON';
       }
+      await menuClose();
     }
-    await menuClose();
     const cin = await setCountIn(0);
     ok &&= cin === 'OFF';
     if (changed.length) console.log(`  note: a run before left ${changed.join(', ')}: set back`);
-    await check('setup: GLO > MIDI > MIDI OUT and CLOCK OUT on, GLO > PANEL > COUNT-IN OFF (#779)', ok,
-      ok ? '' : `the menu's tabs did not show as expected (COUNT-IN ${cin ?? 'not found'}): bring the FM-1 to its device page and run again`);
+    await check('setup: GLO > MIDI > NOTES > MIDI OUT and CLOCK OUT on, GLO > TIME > TEMPO > COUNT-IN OFF (#779)', ok,
+      ok ? '' : `the menu's pages did not show as expected (COUNT-IN ${cin ?? 'not found'}): bring the FM-1 to its device page and run again`);
   }
   /** the output around `act` (a preset load, #1545), recorded on the emulator: `lead` ms before it, then `ms` ms. peak(a, b):
    *  the loudest sample from a to b ms (0: the emulated time when act had returned; the emulator runs on between commands,
@@ -1290,7 +1297,7 @@ async function main() {
         window.__m1test.mute(track.id, false);
       });
     },
-    async clock() {   // #473: the FM-1 sends MIDI clock all the time, at its tempo; GLO > MIDI > CLOCK OUT (K4) turns it off
+    async clock() {   // #473: the FM-1 sends MIDI clock all the time, at its tempo; GLO > TIME > SYNC OUT > CLOCK OUT (K4) turns it off
       const ticks = async (ms) => {
         await page.evaluate(() => { window.__clockLog = []; });
         await sleep(ms);   // (the wall clock: the browser's timestamps)
@@ -1307,14 +1314,13 @@ async function main() {
       await check('clock: the FM-1 sends MIDI clock while stopped', REAL ? Math.abs(t.length - want) <= want * 0.05 : t.length > 0,
         `${t.length} clocks in ${secs} s at ${bpm} bpm (want ${REAL ? want : 'some'}); ${jitter}`);
       await check('clock: the editor\'s tempo stays its own', Math.round((await tempo()) ?? 120) === bpm);
-      await emu.tap(B.glo);
-      const menu = await emu.waitText('CLOCK OUT', 3000);
-      await emu.turn(ENC.k4, -1);
+      const menu = await menuTo('CLOCK OUT');
+      await emu.turn(ENC.k1, -1);
       await emu.elapse(600);
       const off = await ticks(1500);
-      await check('clock: GLO > MIDI > CLOCK OUT off: no clock', menu && off.length === 0, `${menu ? '' : 'no CLOCK OUT row; '}${off.length} clocks in 1.5 s`);
+      await check('clock: GLO > TIME > SYNC OUT > CLOCK OUT off: no clock', menu && off.length === 0, `${menu ? '' : 'no CLOCK OUT row; '}${off.length} clocks in 1.5 s`);
       await emu.snap('clock-out-off');
-      await emu.turn(ENC.k4, 1);
+      await emu.turn(ENC.k1, 1);
       await emu.elapse(600);
       const on = await ticks(1500);
       await check('clock: CLOCK OUT on again: the clock comes back', on.length > 0, `${on.length} clocks in 1.5 s`);
@@ -1322,7 +1328,7 @@ async function main() {
       await check('clock: GLO again: the device page', await emu.waitOwnPage(3000));
     },
     async noteOut() {   // D-1271, D-1366: a Note Out's gate sends its notes over USB MIDI, at the samples its gate moves, with
-                        // MENU > MIDI OUT on or off; a patch change sends the Note Off of a note it left on
+                        // GLO > MIDI > NOTES > MIDI OUT on or off; a patch change sends the Note Off of a note it left on
       /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out set to
        *  send notes on channel 5 (note 36), with `held` true a Constant at 1 into one on note 50, without `held` no Note Out */
       const fixture = (name, held) => page.evaluate(async ([nm, h]) => {
@@ -1360,15 +1366,15 @@ async function main() {
       const a = await take(3000);
       await check('note out: Note On 0x94 36 100 as the gate rises, Note Off as it falls, in turn', paced(a) && timed(a, 6), `${show(a)}; ${timing(a)}`);
       const menu = await menuTo('MIDI OUT');
-      await emu.turn(ENC.k3, -1);
+      await emu.turn(ENC.k2, -1);
       await emu.elapse(300);
       const was = await rowValue('MIDI OUT');
       await menuClose();
       const b = await take(3000);
-      await check('note out: GLO > MIDI > MIDI OUT off: the notes still go out', menu && (was === undefined || was === 'OFF') && paced(b) && timed(b, 6),
+      await check('note out: GLO > MIDI > NOTES > MIDI OUT off: the notes still go out', menu && (was === undefined || was === 'OFF') && paced(b) && timed(b, 6),
         `${menu ? `MIDI OUT ${was ?? '(not read)'}` : 'no MIDI OUT row'}; ${show(b)}; ${timing(b)}`);
       await menuTo('MIDI OUT');
-      await emu.turn(ENC.k3, 1);
+      await emu.turn(ENC.k2, 1);
       await emu.elapse(300);
       await menuClose();
       const c = await take(1500, async () => openSynced(await fixture('T1242 NOTE HELD', true)));
@@ -1757,7 +1763,7 @@ async function main() {
       await loudCheck('factory sidechain: the held chord plays', rest, rest > LOUD, `peak ${rest}`);
       await check('factory sidechain: CC 119 on channel 16 ducks it (under 0.5 of its peak within the 0.1 s hold)', after < rest * 0.5, `peak ${rest} -> ${after}`);
     },
-    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
+    async mpe() {   // #1404 (D-1358..D-1361): GLO > MIDI > NOTES > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
                     // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO
                     // again. The streams go through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s
@@ -1768,10 +1774,7 @@ async function main() {
       }, msgs);
       const rpn = (ch, lsb, v) => [[0xb0 + ch - 1, 101, 0], [0xb0 + ch - 1, 100, lsb], [0xb0 + ch - 1, 6, v]];
       await check('mpe: Init opens, synced', await openSynced('Init'));
-      await emu.tap(B.glo);
-      await emu.waitText('CLOCK OUT', 3000);
-      await emu.turn(ENC.algo, 1);
-      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXP, AUTO with no zone as made', await emu.waitText('MPE EXP', 3000)
+      await check('mpe: GLO > MIDI > NOTES shows the row MPE EXP, AUTO with no zone as made', await menuTo('MPE EXP')
         && await emu.text('AUTO') && !(await emu.text('2-')));
       await midi(rpn(1, 6, 3));
       await check('mpe: AUTO: RPN 6 on channel 1 makes the zone (AUTO 2-4)', await emu.waitText('AUTO 2-4', 3000));
@@ -1822,7 +1825,7 @@ async function main() {
       await emu.tap(B.glo);
       await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
     },
-    async tuning() {   // #1795: GLO > SYSTEM 3/4 TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
+    async tuning() {   // #1795: GLO > SOUND > TUNING > TUNING (EQUAL as made) and TUNING OUT (OFF as made); JI D on the panel, sent as
                        // the MIDI Tuning Standard's 2-byte real-time scale/octave message once TUNING OUT is on; the editor's
                        // FM-1 & MIDI > Tuning sends JI E to the ticked outputs (the emulator's port): the FM-1 shows MTS and
                        // sends nothing on; Equal: EQUAL again
@@ -1844,21 +1847,21 @@ async function main() {
         }
       });
       const tab = await menuTo('TUNING OUT');
-      await check('tuning: GLO > SYSTEM 3/4 shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
+      await check('tuning: GLO > SOUND > TUNING shows TUNING EQUAL and TUNING OUT OFF as made', tab && await emu.text('EQUAL')
         && (await rowValue('TUNING OUT')) !== 'ON');
       await mts();
       for (let i = 0; i < 3; i++) {
-        await emu.turn(ENC.k2, 1);
+        await emu.turn(ENC.k1, 1);
         await emu.elapse(150);
       }
       const ji = await emu.waitText('JI D', 3000);
       await emu.elapse(400);
       const quiet = await mts();
-      await check('tuning: K2 three clicks right: JI D; TUNING OUT OFF: nothing sent', ji && !quiet.length, `${quiet.length} tuning messages`);
-      await emu.turn(ENC.k3, 1);
+      await check('tuning: K1 three clicks right: JI D; TUNING OUT OFF: nothing sent', ji && !quiet.length, `${quiet.length} tuning messages`);
+      await emu.turn(ENC.k2, 1);
       await emu.elapse(600);
       const sent = await mts(), d = await want(2);
-      await check('tuning: K3 right, TUNING OUT ON: JI D goes out at once, F0 7F 7F 08 09 .. as the editor builds it', sent.length === 1 && same(sent[0], d),
+      await check('tuning: K2 right, TUNING OUT ON: JI D goes out at once, F0 7F 7F 08 09 .. as the editor builds it', sent.length === 1 && same(sent[0], d),
         sent.map((m) => m.map((b) => b.toString(16)).join(' ')).join(', ') || 'nothing');
       await page.evaluate(() => document.querySelectorAll('#tuning-keys button')[5].click());   // (Equal, C, C#, D, D#, E)
       const got = await emu.waitText('MTS', 5000);
@@ -1868,12 +1871,12 @@ async function main() {
         `${got ? 'MTS shown' : 'no MTS'}; ${on.length} sent on`);
       await page.evaluate(() => document.querySelectorAll('#tuning-keys button')[0].click());
       await check('tuning: the editor\'s Equal: TUNING EQUAL', await emu.waitText('EQUAL', 5000));
-      await emu.turn(ENC.k3, -1);
+      await emu.turn(ENC.k2, -1);
       await emu.elapse(300);
       await page.evaluate(() => localStorage.removeItem('matryoshka.tuning'));
       await check('tuning: GLO again: the device page', await menuClose());
     },
-    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SYSTEM 3/4 TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
+    async adaptTuning() {   // #1834 (D-1850, D-1852): GLO > SOUND > TUNING > TUNING ADAPT (zero-sum) with TUNING OUT on, on Hera 6
                             // (poly): C E G then A C E over USB MIDI; TUNING OUT sends each chord's table as real-time MTS,
                             // the same bytes the editor's tuning.ts builds for C major, then A minor (pure over the root,
                             // averaging to equal temperament)
@@ -1899,13 +1902,13 @@ async function main() {
           });
         }
       });
-      await check('adaptTuning: GLO > SYSTEM 3/4', await menuTo('TUNING OUT'));
+      await check('adaptTuning: GLO > SOUND > TUNING', await menuTo('TUNING OUT'));
       for (let i = 0; i < 13; i++) {   // (EQUAL, JI C .. JI B, then ADAPT)
-        await emu.turn(ENC.k2, 1);
+        await emu.turn(ENC.k1, 1);
         await emu.elapse(150);
       }
-      await check('adaptTuning: K2 thirteen clicks right: TUNING ADAPT', await emu.waitText('ADAPT', 3000));
-      await emu.turn(ENC.k3, 1);
+      await check('adaptTuning: K1 thirteen clicks right: TUNING ADAPT', await emu.waitText('ADAPT', 3000));
+      await emu.turn(ENC.k2, 1);
       await emu.elapse(600);
       const first = await mts(), eq = await want(-1);
       await check('adaptTuning: TUNING OUT ON sends the table at once (no chord yet: equal temperament)', first.length === 1 && same(first[0], eq), hex(first));
@@ -1920,10 +1923,10 @@ async function main() {
       await midi([[0x80, 57, 0], [0x80, 60, 0], [0x80, 64, 0]]);
       await emu.elapse(400);
       await check('adaptTuning: every note let go: the chord stays, nothing sent', !(await mts()).length);
-      await emu.turn(ENC.k3, -1);
+      await emu.turn(ENC.k2, -1);
       await emu.elapse(150);
       for (let i = 0; i < 13; i++) {
-        await emu.turn(ENC.k2, -1);
+        await emu.turn(ENC.k1, -1);
         await emu.elapse(150);
       }
       await check('adaptTuning: back to TUNING EQUAL, TUNING OUT OFF', await emu.waitText('EQUAL', 3000) && !(await mts()).length);
@@ -2067,7 +2070,7 @@ async function main() {
         await emu.key(B.play, false);
         held = false;
         await emu.elapse(300);
-        await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('MIDI 1/4')));
+        await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('TIME SIG')));
       } finally {
         if (held) {
           await emu.key(B.play, false);
@@ -2076,7 +2079,7 @@ async function main() {
         const tapped = await tempoSetting();
         await setTempo(was);
         const back = await tempoShows(was);
-        await check(`tapTempo: GLO > PANEL > TEMPO back to ${back.want}, as it was before the taps`, back.ok, `reads ${back.read} (the taps left ${tapped.bpm})`);
+        await check(`tapTempo: GLO > TIME > TEMPO > TEMPO back to ${back.want}, as it was before the taps`, back.ok, `reads ${back.read} (the taps left ${tapped.bpm})`);
       }
     },
     async seqShift() {   // D-848: SEQ held + ALGO shifts the shown track's pattern round its length; the editor shifts its copy
@@ -2399,10 +2402,10 @@ async function main() {
       await emu.tap(B.play);
       await emu.elapse(300);
       await check('hold: PLAY in step record: step record ends (a live take: the note below records)', !(await emu.text('STEP 1')));
-      // (#779: with GLO > PANEL > COUNT-IN on, the take records from a bar later and the held key below records nothing)
+      // (#779: with GLO > TIME > TEMPO > COUNT-IN on, the take records from a bar later and the held key below records nothing)
       const cin = await emu.text('COUNT-IN');
       await check('hold: the live take records at once (no COUNT-IN on the bar)', !cin,
-        cin ? 'the bar shows COUNT-IN: GLO > PANEL > COUNT-IN is not OFF, so the take records from a bar later (a run before left it set?)' : '');
+        cin ? 'the bar shows COUNT-IN: GLO > TIME > TEMPO > COUNT-IN is not OFF, so the take records from a bar later (a run before left it set?)' : '');
       await emu.elapse(400);
       // #557: the FM-1 records the time it saw the key held, in whole steps from the step the note landed on (engine.c
       // steps_thru / steps_thru_off: round((held + o) / step), o the snap to the nearest step, under half a step either
@@ -2436,17 +2439,17 @@ async function main() {
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
     },
-    async quantizeOff() {   // D-843 (Dilla mode): GLO > PANEL 2/2 > QUANTIZE OFF; a live take's hits keep how early or late they came
+    async quantizeOff() {   // D-843 (Dilla mode): GLO > TIME > RECORD > QUANTIZE OFF; a live take's hits keep how early or late they came
       await check('quant: 8 Lire opens (its delay dry), synced', await openSynced('8 Lire', openDry));
       const shown = await menuTo('QUANTIZE');
-      await check('quant: GLO, ALGO to PANEL 2/2: the QUANTIZE row', shown);
+      await check('quant: GLO, ALGO to TIME > RECORD: the QUANTIZE row', shown);
       if (!shown) return;
-      const QUANT = ['100%', '50%', 'OFF'];           // (menu.c MR_QUANT: K3 right steps toward OFF and stops there)
-      /** QUANTIZE to `want`: K3 right twice reaches OFF from any value, then left to `want` (a setting steps once a turn:
+      const QUANT = ['100%', '50%', 'OFF'];           // (menu.c MR_QUANT: K1 right steps toward OFF and stops there)
+      /** QUANTIZE to `want`: K1 right twice reaches OFF from any value, then left to `want` (a setting steps once a turn:
        *  menu.c setting_step) */
       const set = async (want) => {
         for (let i = 0; i < 4 - QUANT.indexOf(want); i++) {
-          await emu.turn(ENC.k3, i < 2 ? 1 : -1);
+          await emu.turn(ENC.k1, i < 2 ? 1 : -1);
           await emu.elapse(250);
         }
         const v = await rowValue('QUANTIZE');
@@ -2455,7 +2458,7 @@ async function main() {
       const read = await rowValue('QUANTIZE');
       const was = QUANT.includes(read) ? read : '100%';   // (put back at the end, whatever failed; the emulator's pixels: as made)
       try {
-        await check('quant: K3 right twice: QUANTIZE OFF', await set('OFF'), `QUANTIZE reads ${await rowValue('QUANTIZE')}`);
+        await check('quant: K1 right twice: QUANTIZE OFF', await set('OFF'), `QUANTIZE reads ${await rowValue('QUANTIZE')}`);
         await check('quant: GLO again: the device page', await menuClose());
         await check('quant: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
         await emu.tap(B.rec);                           // (stopped: step record; PLAY makes it a live take, D-548, D-804)
@@ -2722,11 +2725,11 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
-    async clickAlways() {   // D-1478: GLO > PANEL 1/2 > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
+    async clickAlways() {   // D-1478: GLO > TIME > TEMPO > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
       await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
       const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);
       const tab = await menuTo('CLICK');
-      await check('click always: GLO > PANEL 1/2 shows CLICK at COUNT-IN as made (D-1479)', tab && (await emu.text('COUNT-IN')));
+      await check('click always: GLO > TIME > TEMPO shows CLICK at COUNT-IN as made (D-1479)', tab && (await emu.text('COUNT-IN')));
       if (!tab) return;
       await emu.turn(ENC.k4, 1);
       await check('click always: K4 right: ALWAYS', await emu.waitText('ALWAYS', 2000));
@@ -4372,7 +4375,7 @@ async function main() {
       await emu.elapse(1200);
     },
     // 1.36 (owner 2026-12-04): FACTORY RESET empties the user preset store. A Silver Box preset stored on the FM-1 (it sorts
-    // after the factory ones: PRESET left loads it), then GLO > SYSTEM > FACTORY RESET by its hold: PRESETS lists none, and
+    // after the factory ones: PRESET left loads it), then GLO > SYSTEM > UPDATE > FACTORY RESET by its hold: PRESETS lists none, and
     // PRESET left on Silver Box loads the last factory preset again (the factory region's presets stay)
     async factoryResetPresets() {
       const NAME = 'ZZ RESET';
@@ -4389,15 +4392,15 @@ async function main() {
       await emu.snap('factory-reset-presets-before');
       await check('factory reset presets: before the reset, PRESET left loads it (the last of the list)', userShown, 'factory-reset-presets-before.png');
       await emu.elapse(1200);
-      const tab = await menuTo('QUICK START');
-      await check('factory reset presets: GLO > SYSTEM 1/2', tab);
+      const tab = await menuTo('FACTORY RESET');
+      await check('factory reset presets: GLO > SYSTEM > UPDATE', tab);
       if (!tab) return;
       await emu.turn(ENC.k2, 1);
       await check('factory reset presets: K2 right arms FACTORY RESET (the bar says ERASE ALL)', await emu.waitText('ERASE ALL', 2000));
       await emu.press(B.glo, 2300);                     // (the reset runs at 2 s, the hold still down: WRITING THE FACTORY BANK)
       await emu.elapse(5000);
-      if (await emu.text('ALGO tab')) await menuClose();  // (the reset leaves the menu open; its footer reads = OCT = too)
-      await check('factory reset presets: back on a device page', !(await emu.text('ALGO tab')) && await emu.home(10));
+      if (await emu.text('FACTORY RESET')) await menuClose();  // (the reset leaves the menu open; its footer reads = OCT = too)
+      await check('factory reset presets: back on a device page', !(await emu.text('FACTORY RESET')) && await emu.home(10));
       const after = await until(async () => page.evaluate(() => window.__m1test.presets()).catch(() => null), 5000);
       await check('factory reset presets: PRESETS lists none', !!after && after.length === 0, JSON.stringify(after?.map((p) => p.name)));
       await check('factory reset presets: Silver Box opens again, synced', await openSynced('Silver Box'));
@@ -7072,27 +7075,20 @@ async function main() {
       await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
       await shot('older-drawer-done');
     },
-    async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
+    async editorIgnore() {   // #702: GLO > LINK > CONNECTIONS > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
       if (DEVICE) return skip('editor ignore: the editor leaves an FM-1 at IGNORE alone', 'the test tools\' page connects to it by design (#702)');
-      /** GLO > SYSTEM's second page (ALGO steps MIDI 1/4..4/4, PANEL 1/2 and 2/2, SYSTEM 1/4, SYSTEM 2/4; 2/2 before 1.38, 2/3 before 1.41) */
-      const editorRow = async () => {
-        await emu.tap(B.glo);
-        for (let i = 0; i < 8 && !(await emu.text('SYSTEM 2/')); i++) {   // (not 'EDITOR': the footer may say FROM EDITOR)
-          await emu.turn(ENC.algo, 1);
-          await emu.elapse(300);
-        }
-        return emu.text('SYSTEM 2/');
-      };
+      /** GLO > LINK > CONNECTIONS, EDITOR its K4 (#1861; not 'EDITOR': the footer may say FROM EDITOR) */
+      const editorRow = () => menuTo('CONNECTIONS');
       const row = await editorRow();
       const was = (await emu.text('IGNORE')) ? 'IGNORE' : 'ALLOW';   // (left as found at the end; nothing here SAVEs it)
       if (was === 'IGNORE') {
         await emu.tap(B.glo);
         return skip('editor ignore: the editor leaves an FM-1 at IGNORE alone', 'EDITOR was IGNORE already: left as it was');
       }
-      await emu.turn(ENC.k1, 1);
+      await emu.turn(ENC.k4, 1);
       await emu.elapse(400);
-      await check('editor ignore: GLO > SYSTEM 2/4, K1 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('SYSTEM 2/')));
+      await check('editor ignore: GLO > LINK > CONNECTIONS, K4 right: EDITOR IGNORE', row && (await emu.text('IGNORE')) && (await emu.text('CONNECTIONS')));
       await emu.snap('editor-ignore');
       const gone = await until(async () => { const x = await T(); return !x.connected ? x : null; }, 4000);
       await check('editor ignore: set while linked, the editor lets go of the FM-1', !!gone, (await T()).status ?? '');
@@ -7108,9 +7104,9 @@ async function main() {
       await check('editor ignore: nothing but HELLO went to it', after.length > 0 && after.every((c) => c === 0x01), after.join(' '));
       await shot('editor-ignore');
       await editorRow();
-      await emu.turn(ENC.k1, -1);
+      await emu.turn(ENC.k4, -1);
       await emu.elapse(400);
-      await check('editor ignore: K1 left: EDITOR ALLOW, as it was before the scenario', ((await rowValue('EDITOR')) ?? ((await emu.text('ALLOW')) ? 'ALLOW' : '')) === 'ALLOW' && was === 'ALLOW', `was ${was}`);
+      await check('editor ignore: K4 left: EDITOR ALLOW, as it was before the scenario', ((await rowValue('EDITOR')) ?? ((await emu.text('ALLOW')) ? 'ALLOW' : '')) === 'ALLOW' && was === 'ALLOW', `was ${was}`);
       await emu.tap(B.glo);
       await emu.waitOwnPage(3000);
       await connect();
@@ -7134,13 +7130,9 @@ async function main() {
         `word 0 ${c1.toString(16)}`);
       await check('one core: DIAG 115 keeps why (refused), the job (the self-test\'s) and when (fm1_ms, audio halves)',
         r1.why === 1 && r1.selfTest === 1 && r1.ms > 0 && r1.halves > 0, JSON.stringify(r1));
-      // (the INFO tab comes after EQ, past menuTo's eight turns: ALGO until its VERSION row shows, as emu:smoke does)
-      await emu.tap(B.glo);
-      let tab = await emu.waitText('ALGO tab', 3000);
-      for (let i = 0; tab && i < 12 && !(await emu.waitText('VERSION', 600 / SLACK)); i++) await emu.turn(ENC.algo, 1);
-      tab &&= await emu.waitText('VERSION', 1000);
+      const tab = await menuTo('VERSION');            // (SYSTEM > INFO)
       const v = tab ? await rowValue('PROCESSOR') : null;
-      await check('one core: MENU > INFO > PROCESSOR reads 1 CORE', v === '1 CORE', `${tab ? 'the INFO tab' : 'no INFO tab'}: ${v}`);
+      await check('one core: GLO > SYSTEM > INFO > PROCESSOR reads 1 CORE', v === '1 CORE', `${tab ? 'SYSTEM > INFO' : 'no INFO page'}: ${v}`);
       await menuClose();
     },
   };

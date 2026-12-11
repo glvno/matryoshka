@@ -18,7 +18,7 @@ export interface Fm1Events {
   preset?(d: number): void;
   /** SAVE pressed */
   save?(): void;
-  /** a MIDI message the panel sent (MENU > MIDI OUT) */
+  /** a MIDI message the panel sent (GLO > MIDI > NOTES > MIDI OUT) */
   midi?(status: number, d1: number, d2: number): void;
   /** PLAY started / stopped the transport */
   transport?(run: boolean): void;
@@ -51,7 +51,7 @@ export interface Fm1Events {
   /** a voice row turned on a DX7's pages (#1338, as the device link's VOICE_NOW): the module (its index in the binary) and
    *  its packed voice (DX7_VOICE bytes) */
   voice?(module: number, voice: Uint8Array): void;
-  /** GLO > PANEL > TEMPO, the global tempo or TIME SIG changed on the emulated FM-1 (its menu, PLAY held + PRESET, Main's
+  /** GLO > TIME > TEMPO > TEMPO, the global tempo or TIME SIG changed on the emulated FM-1 (its menu, PLAY held + PRESET, Main's
    * tempo row while global; D-907, #1011): global, the global tempo (0: not known yet) and the time signature (a METERS index) */
   tempo?(global: boolean, bpm: number, meter: number): void;
   /** the palette (#1196): HOME + black key `pos + 1` tapped (switch to palette position pos, 0..7) / held 1 s (save the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The FM-1's master EQ from the editor (#1107): GLO › EQ's LOW, MID, HIGH and MID FREQ over the link (MASTER_EQ). A setting
+// The FM-1's master EQ from the editor (#1107): GLO › SOUND › EQ's LOW, MID, HIGH and MID FREQ over the link (MASTER_EQ). A setting
 // of the FM-1, not of a patch: it shapes the FM-1's speaker and headphone output for every patch, and the browser's own
 // sound is left alone. Read when the dialog opens; each change plays on the FM-1 at once, which keeps it as from its menu.
 import { MASTER_EQ_DB, MASTER_EQ_FREQS, masterEqHz, type MasterEq } from './protocol';

@@ -153,7 +153,7 @@ describe('sandbox mode on the wire', () => {
     expect(extended.firmware).toBeUndefined();   // firmware before 1.8: its identity says major and minor
   });
 
-  it('INFO: GLO > SYSTEM > EDITOR at IGNORE in flag bit 3, only with feature bit 19 (#702)', () => {
+  it('INFO: GLO > LINK > CONNECTIONS > EDITOR at IGNORE in flag bit 3, only with feature bit 19 (#702)', () => {
     const info = (flags: number, f3: number) => parseInfo(parse(frame(CMD.info, [1, 64, 255, flags, 8, 246, 255, 31, 48, 1, 11, 0, f3]))!)!;
     expect(info(1 | 8, 15).editorIgnored).toBe(true);
     expect(info(1, 15).editorIgnored).toBe(false);

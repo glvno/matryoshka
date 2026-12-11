@@ -876,53 +876,49 @@ static void pages_patch_ask(void)
     pg_patch_ask_ms = fm1_ms;
 }
 
-/* The menu's settings tabs (#395; GLO's own page of #199 became them): each a page of up to four of the FM-1's settings
- * on K1..K4, drawn as a device page. MIDI: the MIDI channel, clock in, MIDI out (K3: sandbox mode's hint names it), clock
- * out (#473); its second page (ALGO again, #596): TRANSPORT IN, TRANSPORT OUT, CLOCK IN DELAY (#870, clock_in.h); PANEL:
- * the LEDs, knob acceleration; its second page: TIME SIG (#1011), VEL TO LEVEL (D-1460, engine.h eng_vel_level), QUANTIZE (D-843), ROW PREVIEW (#1636);
- * SYSTEM: update mode, factory reset (a turn arms the row, GLO held 2 s does it: menu.c
- * menu_fire), the quick start after power-on (D-247), OUTPUT (D-919); its second page (ALGO again, #702): EDITOR, 3.5MM OUT (#631), USB RETURN, LIMITER (D-1128); its third: BLUETOOTH (D-1389), FM-1 LINK and FORGET (#595, midi_ble.c); EQ:
- * the master EQ's LOW, MID, HIGH and MID FREQ (master_eq.h, #1107). The settings live in the state (SAVE), never in a patch (menu.c setting_step). A row of them is a setting,
- * not a module's parameter: SETTING_ROW in its module byte. */
+/* The menu's pages of settings (#395, #1861; GLO's own page of #199 became them): each a page of up to four of the
+ * FM-1's settings on K1..K4, drawn as a device page under its area's header (ui.c MP_*: which page holds which row). The
+ * settings live in the state (SAVE), never in a patch (menu.c setting_step). UPDATE MODE, FACTORY RESET and CLEAR ALL
+ * take a hold: a turn arms the row, GLO held 2 s does it (menu.c menu_fire). A row of them is a setting, not a module's
+ * parameter: SETTING_ROW in its module byte. */
 #define SETTING_ROW 0xFFu
 static void setting_step(uint32_t row, int32_t s);      /* menu.c */
 static void menu_value(uint32_t row, char *out);
-static uint8_t menu_armed = MR_COUNT;                   /* menu.c: the SYSTEM row a turn armed for GLO's hold (MR_COUNT: none) */
-static const char *map_label(void);                     /* midi_learn.c: MIDI 3/4's MAPPING row's label */
+static const char *const ROW_NAME[MR_COUNT];            /* menu.c: each row's name */
+static uint8_t menu_armed = MR_COUNT;                   /* menu.c: the row a turn armed for GLO's hold (MR_COUNT: none) */
+static const char *map_label(void);                     /* midi_learn.c: MIDI > LEARN's mapping row's label */
 static uint32_t map_bar(uint32_t row, uint32_t width);
-static const char *pad_label(void);                     /* midi_learn.c: MIDI 4/4's row label (1 BASS DRUM) */
-static const char *const MENU_TAB_NAME[MT_COUNT] = {"MIDI", "PANEL", "SYSTEM", "EQ", "INFO", "GUIDE"};
+static const char *pad_label(void);                     /* midi_learn.c: MIDI > PADS's row label (1 BASS DRUM) */
+static const char *const MENU_AREA_NAME[MA_COUNT] = {"TIME", "MIDI", "SOUND", "LINK", "SYSTEM"};
+static const char *const MENU_PAGE_NAME[MP_COUNT] = {"TEMPO", "RECORD", "SYNC IN", "SYNC OUT", "NOTES", "LEARN", "PADS", "OUTPUT", "EQ",
+                                                     "TUNING", "CONNECTIONS", "PANEL", "UPDATE", "INFO", "GUIDE"};
+/* each page's rows, K1 first (MR_COUNT: none) */
+static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
+    {MR_TEMPO, MR_METER, MR_CIN, MR_CLICK}, {MR_QUANT, MR_ROW_PREVIEW, MR_COUNT, MR_COUNT},
+    {MR_CLOCK, MR_TIN, MR_CLK_DELAY, MR_COUNT}, {MR_CLKOUT, MR_TOUT, MR_COUNT, MR_COUNT},
+    {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
+    {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
+    {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR},
+    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_COUNT}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
 static ppage_t pg_menu;
-static const ppage_t *menu_tab_page(void)
+static const ppage_t *menu_rows_page(void)
 {
-    static const char *const LAB[11][PG_ROWS] = {{"MIDI CHANNEL", "CLOCK IN", "MIDI OUT", "CLOCK OUT"}, {"TEMPO", "TIME SIG", "COUNT-IN", "CLICK"}, {"UPDATE MODE", "FACTORY RESET", "QUICK START", "OUTPUT"},
-                                                {"LOW", "MID", "HIGH", "MID FREQ"}, {"LEDS", "VEL TO LEVEL", "QUANTIZE", "ROW PREVIEW"}, {"EDITOR", "3.5MM OUT", "USB RETURN", "LIMITER"},
-                                                {"TRANSPORT IN", "TRANSPORT OUT", "CLOCK IN DELAY", "MPE EXP"}, {"", "CLEAR", "LEARN", ""}, {"PAD MAP", "", "CLEAR", "CLEAR ALL"},
-                                                {"BLUETOOTH", "TUNING", "TUNING OUT", "KNOB ACCEL"}, {"FM-1 LINK", "FORGET", "", ""}};
-    static const uint8_t ROW[11][PG_ROWS] = {{MR_CH, MR_CLOCK, MR_MOUT, MR_CLKOUT}, {MR_TEMPO, MR_METER, MR_CIN, MR_CLICK}, {MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_OUTPUT},
-                                            {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_LEDS, MR_VEL_LEVEL, MR_QUANT, MR_ROW_PREVIEW}, {MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_LIMITER},
-                                            {MR_TIN, MR_TOUT, MR_CLK_DELAY, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_LEARN},
-                                            {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR}, {MR_BLUETOOTH, MR_TUNING, MR_TUN_OUT, MR_ACCEL},
-                                            {MR_LINK, MR_FORGET, MR_FORGET, MR_FORGET}};
-    static const uint8_t N[11] = {4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 2};   /* (the tabs, PANEL 1/2 the tempo's page: TEMPO, TIME SIG, COUNT-IN,
-                                                         * CLICK, D-936, D-1479; then the later pages: PANEL's, LEDS, D-1460, D-843, #1636, SYSTEM's,
-                                                         * #702, D-1128, MIDI's 2/4, #596, #870, MPE #1404, 3/4, MIDI learn, and 4/4, the pad map, #1067,
-                                                         * SYSTEM's 3/4, D-1389, TUNING and TUNING OUT, #1795, KNOB ACCEL, and 4/4, FM-1 LINK and FORGET, #595) */
-    uint32_t tab = menu_tab > MT_EQ ? MT_MIDI : menu_tab, t = tab, k;
-    if (menu_page2 && menu_two(tab))
-        t = tab == MT_PANEL ? 4u : tab == MT_SYSTEM ? (menu_page2 == 1u ? 5u : 7u + menu_page2) : 5u + menu_page2;
-    pg_menu.name = MENU_TAB_NAME[tab];
+    uint32_t k, r;
+    pg_menu.name = MENU_PAGE_NAME[menu_pg];
     pg_menu.nlen = (uint8_t)str_len(pg_menu.name);
     pg_menu.part = 0;
     pg_menu.parts = 1;
     pg_menu.display = 0;
-    pg_menu.nrows = N[t];
+    pg_menu.nrows = 0;
     for (k = 0; k < PG_ROWS; k++) {
+        r = MENU_ROWS[menu_pg][k];
         pg_menu.mod[k] = SETTING_ROW;
-        pg_menu.par[k] = ROW[t][k];
-        pg_menu.lab[k] = ROW[t][k] == MR_MAPS ? map_label() : ROW[t][k] == MR_PAD_ROW ? pad_label() : LAB[t][k];   /* (the mapping
-                                                         * shown: CC 1  1/2; the pad map's row: 1 BASS DRUM) */
+        pg_menu.par[k] = (uint8_t)r;
+        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ROW_NAME[r];   /* (the
+                                                         * mapping shown: CC 1  1/2; the pad map's row: 1 BASS DRUM) */
         pg_menu.llen[k] = (uint8_t)str_len(pg_menu.lab[k]);
+        if (r != MR_COUNT)
+            pg_menu.nrows = (uint8_t)(k + 1u);
     }
     return &pg_menu;
 }
@@ -953,7 +949,7 @@ static const ppage_t *pages_now(void)
 {
     pages_ensure();
     if (menu_page())
-        return menu_tab_page();
+        return menu_rows_page();
     return pg_ndev ? &pg_page[pg_dev[pg_cur_dev].pg0 + pg_cur_page] : 0;
 }
 
@@ -1485,8 +1481,9 @@ static void dashes_onto(uint16_t *row, int32_t x0, int32_t x1, uint32_t gap, uin
  * point LK_AD deep, the next one notched to match, a 2.5 px band of the strip's colour between; the names in ivory with
  * a dash per device (the current gold) and per page group (the current sky) under them; the third section a stack of
  * bars, one per page of the group (the current mist). Widths 2 : 3 : 1 of the screen; a section whose name needs more
- * grows, the others give the rest up evenly, never below their own need. Other headers on the same band: a Page button's
- * list (seafoam), the menu (coral, #395), no devices. Sandbox mode has the device page's header (sandbox_ui.c sb_head) */
+ * grows, the others give the rest up evenly, never below their own need. The menu's header is the same in its own colours
+ * (sand, #1861). Other headers on the same band: a Page button's list (seafoam), no devices. Sandbox mode has the device
+ * page's header (sandbox_ui.c sb_head) */
 #define HM_DEV 0u
 #define HM_LIST 1u
 #define HM_GLO 2u
@@ -1518,17 +1515,18 @@ static void head_layout(head_t *h)
         head_widths(h);
         return;
     }
-    if (menu_page()) {                                  /* the menu (#395): MENU and its tab, on coral */
+    if (page == PAGE_MENU) {                            /* the menu (#395, #1861): its area | the page, drawn as a device
+                                                         * page's header in the menu's colours (head_row) */
+        uint32_t a = menu_area();
         h->mode = HM_GLO;
-        put(h->a, "MENU")[0] = 0;
-        q = put(h->b, MENU_TAB_NAME[menu_tab]);
-        if (menu_two(menu_tab)) {                       /* (its pages: 1/2, 2/2, #702, #1011; MIDI's 1/3..3/3, #596, #1067) */
-            *q++ = ' ';
-            *q++ = (char)('1' + menu_page2);
-            *q++ = '/';
-            *q++ = (char)('0' + menu_pages(menu_tab));
-        }
-        *q = 0;
+        h->nd = MA_COUNT;
+        h->cd = (uint8_t)a;
+        h->ng = (uint8_t)(MA_P0[a + 1u] - MA_P0[a]);
+        h->cg = (uint8_t)(menu_pg - MA_P0[a]);
+        h->ns = 1;
+        put(h->a, MENU_AREA_NAME[a])[0] = 0;
+        put(h->b, MENU_PAGE_NAME[menu_pg])[0] = 0;
+        head_widths(h);
         return;
     }
     if (!pg_ndev) {
@@ -1649,27 +1647,33 @@ static int32_t head_tri(uint32_t y)
     return (int32_t)(LK_AD * 16u) * ((int32_t)LK_HH - (d < 0 ? -d : d)) / (int32_t)LK_HH;
 }
 
+/* the device page's header colours, then the menu's (Paper, #1861, D-1481: the footer's sand at the top too, night ink, a
+ * rust page dash): the sections and the bands between them, the names' ink, the first section's dashes (current, other),
+ * the second's, the stack's bar */
+#define C24_RUST 0x8E2E22u
+enum { HDC_INK = 5, HDC_D1, HDC_D1_OFF, HDC_D2, HDC_D2_OFF, HDC_STACK, HDC_N };
+static const uint16_t HEAD_C[2][HDC_N] = {
+    {P_SEC1, P_STRIP, P_SEC2, P_STRIP, P_SEC3, P_INK, P_GOLD, P_SEC1_OFF, P_SKY, P_SEC2_OFF, P_MIST},
+    {P_SAND, P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 820u)), P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 660u)), P_NIGHT, P_NIGHT,
+     RGB565(MIX24(C24_SAND, C24_NIGHT, 700u)), RGB565(C24_RUST), RGB565(MIX24(C24_SAND, C24_NIGHT, 600u)), RGB565(MIX24(C24_SAND, C24_NIGHT, 380u))}};
+
 /* the header's scanline y */
 static void head_row(const head_t *h, uint32_t y, uint16_t *row)
 {
     uint32_t x = 0, i;
-    if (h->mode != HM_DEV) {
-        uint16_t bg = h->mode == HM_LIST ? P_SEA : h->mode == HM_GLO ? P_CORAL : P_STRIP;
+    const uint16_t *c = HEAD_C[h->mode == HM_GLO];
+    if (h->mode != HM_DEV && h->mode != HM_GLO) {
+        uint16_t bg = h->mode == HM_LIST ? P_SEA : P_STRIP;
         for (i = 0; i < 240u; i++)
             row[i] = bg;
         if (h->mode == HM_LIST)
             text_at(row, 240, &FONT_H, y, BAND_BASE, h->a, (240u - text_w(&FONT_H, h->a, -1)) / 2u, P_NIGHT);
-        else if (h->mode == HM_NONE)
+        else
             text_at(row, 240, &FONT_H, y, BAND_BASE, h->a, 8u, P_FAINT);
-        else {
-            text_at(row, 240, &FONT_H, y, BAND_BASE, h->a, 8u, P_NIGHT);
-            text_at(row, 240, &FONT_H, y, BAND_BASE, h->b, 232u - text_w(&FONT_H, h->b, -1), P_NIGHT);
-        }
         return;
     }
     {                                                   /* the sections and the bands between them, their edges blended */
         int32_t t = head_tri(y), e[4], hi;
-        static const uint16_t SEC[5] = {P_SEC1, P_STRIP, P_SEC2, P_STRIP, P_SEC3};
         e[0] = h->xd + t;
         e[1] = e[0] + 40;
         e[2] = h->xs + t;
@@ -1677,20 +1681,20 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
         for (i = 0; i < 5u; i++) {
             hi = i < 4u ? e[i] : 240 * 16;
             for (; (int32_t)(x + 1u) * 16 <= hi && x < 240u; x++)
-                row[x] = SEC[i];
+                row[x] = c[i];
             if (i < 4u && x < 240u && (int32_t)x * 16 < hi) {   /* (the pixel the edge crosses: by how much of it) */
-                row[x] = mix565(SEC[i], SEC[i + 1u], (uint32_t)(hi - (int32_t)x * 16));
+                row[x] = mix565(c[i], c[i + 1u], (uint32_t)(hi - (int32_t)x * 16));
                 x++;
             }
         }
     }
     {
         uint32_t px = ((uint32_t)h->xd + (LK_AD + 6u) * 16u + 8u) >> 4;   /* the group's name: the second section + A + 6 */
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off ? P_DIM : P_INK);
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, P_INK);
+        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off ? P_DIM : c[HDC_INK]);
+        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, c[HDC_INK]);
         if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's */
-            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd, h->cd, P_GOLD, P_SEC1_OFF);
-            dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng, h->cg, P_SKY, P_SEC2_OFF);
+            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd, h->cd, c[HDC_D1], c[HDC_D1_OFF]);
+            dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng, h->cg, c[HDC_D2], c[HDC_D2_OFF]);
         }
     }
     if (y >= LK_SI && y < LK_HH - LK_SI) {              /* the stack: a bar per page of the group, the left edge along the notch */
@@ -1701,7 +1705,7 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
             if (y >= y0 && y < (y1 > y0 ? y1 : y0 + 1u)) {
                 l = ((uint32_t)h->xs + (uint32_t)head_tri(y) + (LK_SG + 1u) * 16u + 8u) >> 4;
                 for (x = l; x < 236u; x++)
-                    row[x] = n == 1u || k == h->cs ? P_MIST : P_DARK;
+                    row[x] = n == 1u || k == h->cs ? c[HDC_STACK] : P_DARK;
                 break;
             }
         }
@@ -1800,9 +1804,8 @@ static void geo_set(uint32_t y0, uint32_t y1)
 }
 static uint32_t row_y(uint32_t k) { return (4u * g_y0 + k * (g_y1 - g_y0 + ROW_GAP) + 2u) / 4u; }
 static uint32_t row_h(void) { return (g_y1 - g_y0 - 3u * ROW_GAP + 2u) / 4u; }
-/* the device page's and the menu's areas (the menu keeps its tab chips under the bars) */
-#define GLO_LIST_H 36u
-static void geo_page(int glo) { geo_set(LK_HH + 4u, FOOT_Y - 4u - (glo ? GLO_LIST_H : 0u)); }
+/* the device page's and the menu's area for the bars */
+static void geo_page(void) { geo_set(LK_HH + 4u, FOOT_Y - 4u); }
 
 /* what a bar shows; grid: a Matrix column's row (#525), its four pins `amt` (Q16) and the column the page turns `cur` */
 typedef struct {
@@ -1865,7 +1868,11 @@ static void bar_layout(bar_t *b)
         b->vx = vr - text_w(&FONT_V, b->num, -1);
         return;
     }
-    fit(b->num, &FONT_V, 110u);
+    {                                                   /* the value: up to 110 px, or the room a short name leaves (D-200,
+                                                         * #1861: CONNECTING whole after FM-1 LINK) */
+        uint32_t nw = b->nx + text_w(&FONT_N, b->name, -1) + 6u;
+        fit(b->num, &FONT_V, vr > nw + 110u ? vr - nw : 110u);
+    }
     vw = text_w(&FONT_V, b->num, -1);
     b->vx = vr - vw;
     fit(b->name, &FONT_N, b->vx > b->nx + 6u ? b->vx - b->nx - 6u : 0u);
@@ -2027,7 +2034,7 @@ static void toast_first(void)
  * KEYS WIRED after it while nothing is armed, #395, the name cut first), the tempo and a quarter note ("MIDI" on MIDI
  * clock), the octave as = OCT = / OCT + / -- OCT and the battery, spread from margin to margin. In sandbox mode (D-232)
  * the same on gold, with SANDBOX in place of the name and the editor's tempo (sandbox_ui.c sb_foot). The battery: 0..3
- * bars, a bolt on USB power, red when empty. Left of it while GLO > SYSTEM > 3.5MM OUT is OFF (#631, D-925): a red
+ * bars, a bolt on USB power, red when empty. Left of it while GLO > SOUND > OUTPUT > 3.5MM OUT is OFF (#631, D-925): a red
  * speaker with an X, the speaker and the jack silent */
 static int sb_foot(char *name, char *tempo);            /* sandbox_ui.c */
 typedef struct {
@@ -2399,18 +2406,6 @@ static void screen_patch(void)
     screen_idle();
 }
 
-/* the menu's tabs under its bars (#395): a chip each, the open one in seafoam, and the line that says how to move */
-static void menu_chips(void)
-{
-    uint32_t t, x = BAR_X, y0 = g_y1 + 4u;
-    for (t = 0; t < MT_COUNT; t++) {
-        uint32_t w = text_w(&FONT_S, MENU_TAB_NAME[t], -1) + 10u;
-        text_bc(&FONT_S, x, y0 + 1u, MENU_TAB_NAME[t], t == menu_tab ? P_NIGHT : P_FAINT, t == menu_tab ? P_SEA : P_NIGHT, w, TA_CENTER);
-        x += w + 4u;
-    }
-    text_bc(&FONT_S, BAR_X, y0 + 19u, HINT_MENU_PAGE, P_FAINT, P_NIGHT, 232u - BAR_X, TA_LEFT);   /* (controls.h, as menu.c's) */
-}
-
 /* SELECT or ALGO moved the focus (panel.c): the page it reached, drawn in passes (pages_staged) */
 static void pages_moved(void)
 {
@@ -2449,7 +2444,7 @@ static int pages_stop(void)
 /* the page SELECT, ALGO or PRESET reached, over the page that was there (pg_plain): PRESET's toast first, then the
  * header's sections that changed, the band of each bar that holds its type, then the rest of the bars and the footer;
  * each pixel once, nothing cleared first. A click waiting stops it between bands (pages_stop) */
-static void pages_staged(const ppage_t *pg, int glo)
+static void pages_staged(const ppage_t *pg)
 {
     uint32_t k, v0 = bar_vr0(), v1 = bar_vr1(), r0 = bar_nb() - FONT_N.base;
     if (toast_scr && !toast_wanted())
@@ -2480,8 +2475,7 @@ static void pages_staged(const ppage_t *pg, int glo)
         if (k < 3u && pages_stop())
             return;
     }
-    if (!glo)
-        foot_draw(0);                                   /* (PRESET: another patch's name) */
+    foot_draw(0);                                       /* (PRESET: another patch's name) */
     pg_strip_dirty = 0;
     pg_algo_due = 0;
     pg_row_dirty = 0;
@@ -2495,10 +2489,10 @@ static void pages_draw(int full)
     const ppage_t *pg = pages_now();
     uint32_t k;
     int glo = menu_page();
-    geo_page(glo);
+    geo_page();
     if (!full && pg && pg_algo_due && pg_plain && !glo) {
         ut_begin(UT_PAGE);
-        pages_staged(pg, glo);                          /* SELECT, ALGO or PRESET reached it */
+        pages_staged(pg);                               /* SELECT, ALGO or PRESET reached it */
         ut_end(UT_PAGE);
         return;
     }
@@ -2543,8 +2537,6 @@ static void pages_draw(int full)
         batt_drawn = batt_shown();
     for (k = 0; k < PG_ROWS; k++)
         drawn_note(k, &pg_bar[k]);
-    if (glo)
-        menu_chips();
     pg_plain = 1;
     ut_end(UT_FULL);
 }
@@ -2567,7 +2559,7 @@ static void pages_ticks(void)
     uint32_t k;
     if (!pg || sb_on || pg_algo_due || !pg_plain)
         return;
-    geo_page(menu_page());
+    geo_page();
     for (k = 0; k < PG_ROWS; k++) {
         bar_t b;
         pages_row(pg, k, &b);

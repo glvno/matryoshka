@@ -354,7 +354,7 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   held black key must sound its row while held and record nothing. REC alone (no PLAY) must then start the transport
   and record: black key 2 held about 450 ms must land as one note of 3 to 5 steps on its row, and a white key must then
   place a step on the row that black key picked. PLAY stops the transport and the recording.
-- **A live take without quantizing (`quantizeOff`, [D-843](ledger/steps.md#D-843)):** GLO › PANEL 2/2 › QUANTIZE is
+- **A live take without quantizing (`quantizeOff`, [D-843](ledger/steps.md#D-843)):** GLO › TIME › RECORD › QUANTIZE is
   turned to OFF. On 8 Lire's cleared grid a live take of four black-key hits a little off the grid must record all four
   on the row, each on a step of its own, at least one with micro timing and none past 23/24. The hits are timed in steps
   of the tempo the FM-1 plays, more than a step apart (at 120 BPM 233 to 389 ms), so a rig left at another global tempo
@@ -427,11 +427,11 @@ link as `m1emu serve` drives the emulator:
   install on any FM-1, so they keep `emu:smoke` ([D-171](ledger/firmware-install.md#D-171)). Results and the
   screen as text go to `build/device/scenarios/`. Before the scenarios the runner taps HOME until the screen reports
   the device page (the menu, GLO, SEQ or a preset list left up), and stops with a message if it never does. Then it
-  sets and saves GLO > SYSTEM > EDITOR to IGNORE, checking the setting through a fresh INFO reply.
+  sets and saves GLO > LINK > CONNECTIONS > EDITOR to IGNORE, checking the setting through a fresh INFO reply.
   This also happens before an install and again after the rig restarts. Before and after each scenario, the runner
   checks IGNORE and restores it if needed. Missing firmware support, a missing settings row or an unconfirmed value
   stops the run. It saves only global settings, not the current patch or a bank slot. The other startup settings
-  are GLO > MIDI > MIDI OUT and CLOCK OUT on, and GLO > PANEL > COUNT-IN OFF (issue #779).
+  are GLO > MIDI > NOTES > MIDI OUT and CLOCK OUT on, and GLO > TIME > TEMPO > COUNT-IN OFF (issue #779).
   Each knob is turned only once its row shows. The volume
   never stops a run ([D-125](ledger/releases.md#D-125)): on a rig whose firmware reads its peak after MASTER (no INFO
   feature bit 10), a check that hears nothing is skipped as "MASTER down"; skips are counted apart and are no failure.
@@ -526,8 +526,8 @@ its feel, and every step across a power cycle ([D-139](ledger/releases.md#D-139)
   only 9.2 s of a 30 s capture of the rig and joined the pieces with no gap, while AVAudioEngine kept every sample. On
   the emulator the run opens the rig's page on the emulator's MIDI port
   before the editor's page, for the screen's texts and the DIAG pages.
-- **What the rig's recording cannot show.** The FM-1 takes its USB audio before GLO > SYSTEM > OUTPUT mixes the sides
-  and after MASTER (`firmware/src/audio.c`). GLO > SYSTEM > 3.5MM OUT
+- **What the rig's recording cannot show.** The FM-1 takes its USB audio before GLO > SOUND > OUTPUT > OUTPUT mixes the sides
+  and after MASTER (`firmware/src/audio.c`). GLO > SOUND > OUTPUT > 3.5MM OUT
   silences the analog output only, so the rig's recording must stay as it was when it is OFF. So the MONO and MONO L checks hear the emulator only, and on the rig they
   are skipped.
 - **The rig's knob does not matter (issue #1170).** For each recording the scenarios hold the rig's USB audio at
@@ -672,7 +672,7 @@ is off by default, and no gate uses it.
   the UBOOT SysEx are untested by it. The bank is therefore seeded in the flash image, not uploaded.
 - **P33** (watchdog, reset reason, reboot, UBOOT entry: `firmware/hal/fm1_sys.h`) is not modelled, except the ten
   registers of the supply setup at boot (`tools/emu/src/p33.rs`, #735): they start at the boot loader's levels, and the
-  second core starts only when the setup reads them back right. The boot-loop guard and MENU > UPDATE MODE cannot be
+  second core starts only when the setup reads them back right. The boot-loop guard and GLO > SYSTEM > UPDATE > UPDATE MODE cannot be
   checked. fm1-live (`npm run emu`'s window) has no such model, so it shows 1 CORE.
 - **Protection windows** (`firmware/hal/fm1_guard.h`): `m1emu` models them for the first core
   (`tools/emu/src/guard.rs`, issue #1755, [D-1758](ledger/releases.md#D-1758)). These are the write limits the firmware

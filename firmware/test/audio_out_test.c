@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
 /* Host test of the audio ISR's outputs (firmware/src/audio.c fm1_alnk0_irq): what USB audio takes (uac_tap) and what the
- * analog output (the speaker and the headphone jack, the I2S half) plays, under GLO > SYSTEM's settings:
+ * analog output (the speaker and the headphone jack, the I2S half) plays, under GLO > SOUND > OUTPUT's settings:
  *   - 3.5MM OUT ON (#631, D-925): the analog half bit for bit what it was before the setting (MASTER's level, OUTPUT's
  *     mono fold);
  *   - 3.5MM OUT OFF: the analog half silent, with every MASTER and OUTPUT; USB audio the same words as with ON, at

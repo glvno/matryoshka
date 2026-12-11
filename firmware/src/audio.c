@@ -16,11 +16,11 @@ static volatile uint8_t eng_run;
 static volatile uint32_t master_q12 = 2048;        /* the MASTER pot, 0..4088 (Q12), square law */
 static volatile int32_t patch_gain = 65536;        /* the mixer page's level of the patch, Q16 (0 = muted; menu.c) */
 static volatile uint8_t snd_muted;                 /* sandbox mode (sandbox_ui.c): the browser plays; the FM-1's patch runs on, unheard */
-static volatile uint8_t out_mono;                  /* GLO > SYSTEM > OUTPUT (#612, D-919): 0 STEREO; 1 MONO, (L + R) / 2 on
+static volatile uint8_t out_mono;                  /* GLO > SOUND > OUTPUT > OUTPUT (#612, D-919): 0 STEREO; 1 MONO, (L + R) / 2 on
                                                     * both sides of the analog output; 2 MONO L, the sum on the left side
                                                     * (the tip) and the right silent, so a mono (TS) plug has nothing to
                                                     * short. USB audio stays stereo. Saved with the settings (main.c) */
-static volatile uint8_t out_off;                   /* GLO > SYSTEM > 3.5MM OUT (#631, D-925): 1 OFF, the speaker and the
+static volatile uint8_t out_off;                   /* GLO > SOUND > OUTPUT > 3.5MM OUT (#631, D-925): 1 OFF, the speaker and the
                                                     * headphone jack silent while USB audio plays on at MASTER's level; 0 ON,
                                                     * as before. Saved with the settings (main.c); HOME + OCT- + OCT+ held
                                                     * 2 s turns it over too (panel.c out_combo) */
@@ -75,7 +75,7 @@ static __attribute__((noinline)) uint32_t mix_half(int32_t *o, int32_t m0, int32
     }
     return loud;
 }
-#include "master_eq.h"                             /* GLO > EQ (#1107): on the analog output, after USB audio took the half */
+#include "master_eq.h"                             /* GLO > SOUND > EQ (#1107): on the analog output, after USB audio took the half */
 
 /* the analog half (o, after USB audio took it) again from the equalized engine half, at MASTER's level (m0 to m1, as
  * mix_half); left as it is while every band is at 0 dB, unless USB audio took it at the test mode's fixed level (`fixed`,

@@ -12,7 +12,7 @@
 
 /* what a row's effect is checked on */
 typedef struct {
-    uint32_t page, sr_on, sr_k, preview, run, once, rec, saved, stepped, dev, devpage, menu_tab, man_top, updates, cfg_sum, out_off;
+    uint32_t page, sr_on, sr_k, preview, run, once, rec, saved, stepped, dev, devpage, menu_pg, menu_ar, man_top, updates, cfg_sum, out_off;
     int32_t octave, tempo, list_btn, list_step;
     uint32_t params, mutes, trk, row, roll_lo, seq_pg, pattern, lpg, locks;
     eng_mset_t arms;                                    /* (all 128 modules: a big patch's tracks sit above 31, #721) */
@@ -64,7 +64,8 @@ static void ct_take(ct_snap_t *s)
     s->devpage = pg_cur_page;
     s->list_btn = pg_list_btn;
     s->list_step = pg_list_step;
-    s->menu_tab = menu_tab;
+    s->menu_pg = menu_pg;
+    s->menu_ar = menu_area();
     s->learn = (uint32_t)learn_live();
     s->pal_go = (uint32_t)pal_requests;
     s->pal_save = (uint32_t)pal_saves;
@@ -216,7 +217,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_SONG: return a->song_sel != b->song_sel;
     case CE_DELETE_ENTRY: return a->song_len + 1u == b->song_len;
     case CE_BACK_STEPS: return b->page == PAGE_SONG && a->page == PAGE_SEQ;
-    case CE_TAB: return a->menu_tab != b->menu_tab;
+    case CE_MENU_AREA: return a->menu_ar != b->menu_ar;
+    case CE_MENU_PAGE: return a->menu_pg != b->menu_pg && a->menu_ar == b->menu_ar;
     case CE_SCROLL: return a->man_top != b->man_top;
     case CE_SET: return a->cfg_sum != b->cfg_sum;
     case CE_SAVE_CLOSE: return a->saved != b->saved && a->page != PAGE_MENU;
@@ -318,7 +320,7 @@ static void ct_reset(void)
     trail_n = 0;
     octave = 0;
     drum_bank = 0;
-    menu_tab = 0;
+    menu_pg = 0;
     menu_armed = MR_COUNT;
     man_top = 0;
     mlen = 0;
@@ -644,11 +646,12 @@ static int ct_enter(uint32_t s, uint32_t v)
             return 0;
         ct_focus_assembly();
         tap(BTN_GLO);
-        menu_tab = (uint8_t)(v == 2 ? MT_SYSTEM : v == 4 ? MT_GUIDE : v == 3 ? MT_INFO : v);
+        menu_pg = (uint8_t)(v == 1 ? MP_RECORD : v == 2 ? MP_UPDATE : v == 3 ? MP_INFO : v == 4 ? MP_GUIDE : MP_NOTES);   /* (v 0: MIDI >
+                                                         * NOTES, whose K1..K4 the suites after this leave as they were before) */
         ui_dirty = 2;
         later(300);
         if (v == 2)
-            enc(2, 1);                                  /* (SYSTEM: UPDATE MODE armed for GLO's hold) */
+            enc(2, 1);                                  /* (SYSTEM > UPDATE: UPDATE MODE armed for GLO's hold) */
         return page == PAGE_MENU;
     case HS_SANDBOX:                                    /* (v 1: begun in the menu, a step on the trail: D-243's HOME) */
         if (v > 1 || ct_load("<7PH"))
@@ -914,9 +917,7 @@ static void controls_suite(void)
             }
     }
     printf("      (controls: %u rows in their states, %u gestures driven, %u wrong)\n", (unsigned)rows, (unsigned)runs, (unsigned)bad);
-    /* the hint lines come from the table too: the menu's three (one wording, #553) and the SONG page's */
-    check("the menu's hint line from the table: a settings tab, INFO, GUIDE", ct_enter(HS_MENU, 0) && ct_shows(HINT_MENU_PAGE)
-          && ct_enter(HS_MENU, 3) && ct_shows(HINT_MENU_INFO) && ct_enter(HS_MENU, 4) && ct_shows(HINT_MENU_GUIDE));
+    /* the hint lines come from the table too: the SONG page's */
     {                                                   /* {list}: the Page button whose list shows, as the top bar names it */
         const char *r[HC_ROWS];
         uint32_t n = ct_enter(HS_DEVICE, 1) ? help_rows(0, r) : 0u;

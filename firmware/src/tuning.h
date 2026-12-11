@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
 /* The global tuning (#1795): an offset per pitch class that every patch plays in (engine.h eng_tuning), never a patch's.
- * GLO > SYSTEM 3/4 TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key), ADAPT and ADAPT C .. ADAPT B
+ * GLO > SOUND > TUNING > TUNING: EQUAL, JI C .. JI B (5-limit just intonation on that key), ADAPT and ADAPT C .. ADAPT B
  * (adaptive just intonation, #1834: each chord tuned pure as it sounds, zero-sum or anchored on the key; engine.h
  * eng_tuning_adapt) or MTS (a tuning received); TUNING OUT: the panel's TUNING goes out over USB, under ADAPT each chord
  * the engine takes (tun_poll, at most one message per TUN_GAP_MS). Kept without SAVE in the settings extension
@@ -17,7 +17,7 @@
  *        Under ADAPT the table sent is the chord's, as the engine glides to it. The FM-1 that leads FM-1 LINK sends
  *        the same message to the other FM-1 over Bluetooth whatever TUNING OUT says (tun_link_on, midi_ble.c lk_idle,
  *        D-1858); a tuning received (MTS) is not sent there either.
- * Needs cfg, TUN_MTS, page, menu_tab, menu_page2, ui_dirty (ui.c), gt_changed (tempo_glo.h), ota_wire_send (usb.c),
+ * Needs cfg, TUN_MTS, page, menu_pg, MP_TUNING, ui_dirty (ui.c), gt_changed (tempo_glo.h), ota_wire_send (usb.c),
  * fm1_ms, ENG_POOL. Included by modular.c before midi_ble.c; firmware/test/tuning_test.c checks it. web/src/tuning.ts is
  * the editor's side (the same table and message). */
 
@@ -130,8 +130,8 @@ static int mts_frame(const uint8_t *p, uint32_t n)
     eng_tuning(q, p[0] != 0x7Fu ? 0 : far ? 1 : 2);
     cfg.tun_key = any ? (uint8_t)TUN_MTS : 0u;
     gt_changed(fm1_ms);                         /* (kept 5 s later, as LIMITER) */
-    if (page == PAGE_MENU && menu_tab == MT_SYSTEM && menu_page2 == 2u)
-        ui_dirty = 1;                           /* (GLO > SYSTEM 3/4 on screen: TUNING shows it) */
+    if (page == PAGE_MENU && menu_pg == MP_TUNING)
+        ui_dirty = 1;                           /* (GLO > SOUND > TUNING on screen: TUNING shows it) */
     return 1;
 }
 

@@ -203,7 +203,7 @@ describe("REC's count-in click (D-803)", () => {
   });
 });
 
-describe('CLICK (GLO › PANEL › CLICK)', () => {
+describe('CLICK (GLO › TIME › TEMPO › CLICK)', () => {
   const flips = (l: Float32Array, from: number): number => [...l.subarray(from, from + 200).keys()].filter((i) => i > 0 && Math.sign(l[from + i]) !== Math.sign(l[from + i - 1])).length;
 
   it('ALWAYS clicks each beat of the time signature while the transport runs, beat 1 of each bar higher (3/4: three bars begun)', () => {

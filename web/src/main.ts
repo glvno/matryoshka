@@ -496,14 +496,14 @@ let catchUpTimer = 0;
 let palettesPane: PalettesSection | null = null;
 /** the FM-1's panel state as it last reported it (GUIDE_NOW, #549; the controls strip follows it, #554), null: not reported */
 let fm1Panel: PanelState | null = null;
-/** the connected FM-1's VEL TO LEVEL (GLO › PANEL 2/2, D-1460) as the CPU estimate counts it (D-1461): its % (0 off) as it
+/** the connected FM-1's VEL TO LEVEL (GLO › MIDI › NOTES, D-1460) as the CPU estimate counts it (D-1461): its % (0 off) as it
  *  last reported it, 'old' when its firmware cannot report it, null when no FM-1 is connected or it has not answered. Unless
  *  it is a number, the estimate reserves the cost (cpu.ts cpuSettings). No message says when it changes there: it is read
  *  again on connect, when the FM-1 leaves its menu, when the budget opens and when the editor's own Velocity changes */
 let fm1Vel: number | 'old' | null = null;
 cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
 let fm1VelAsk = 0;
-/** also the FM-1's LIMITER (GLO › SYSTEM, 1.36.3), which the editor's engines follow: the FM-1's when it reports it, else 2
+/** also the FM-1's LIMITER (GLO › SOUND › OUTPUT, 1.36.3), which the editor's engines follow: the FM-1's when it reports it, else 2
  *  (-6 dB RMS); read in the same request */
 function readFm1Vel(): void {
   const ask = ++fm1VelAsk;
@@ -1159,7 +1159,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   mute: (m, on) => fm1Event({ kind: 'mute', module: m, on }, 'emu'),
   rowMutes: (m, on, rows) => fm1Event({ kind: 'mute', module: m, on, rows }, 'emu'),
   patternOp: (op, a, b, hash) => fm1Event({ kind: 'patternOp', op, from: a, to: b, hash }, 'emu'),
-  tempo: (global, bpm, meter) => {           // the FM-1 tab's GLO > PANEL > TEMPO and TIME SIG, PLAY held + PRESET (D-907, #1011)
+  tempo: (global, bpm, meter) => {           // the FM-1 tab's GLO > TIME > TEMPO > TEMPO and TIME SIG, PLAY held + PRESET (D-907, #1011)
     fromEmu = true;
     try { tempo.set({ mode: global ? 'global' : 'patch', ...(bpm ? { bpm } : {}), ...(meter !== undefined ? { meter } : {}) }, 'emu'); } finally { fromEmu = false; }
   },
@@ -1831,7 +1831,7 @@ function budgetLine(name: string, frac: number, figure: string, title = '', warn
 function velLevelLines(us: number): HTMLElement[] {
   const use = velLevelUse(editor.patch);
   if (!use) return [];
-  const knob = 'GLO › PANEL 2/2 › VEL TO LEVEL';
+  const knob = 'GLO › MIDI › NOTES › VEL TO LEVEL';
   const mine = 'The editor’s own FM-1 & MIDI › Velocity plays only here and does not count.';
   if (fm1Vel === 0) return [budgetLine('VEL TO LEVEL off on the FM-1', 0, '0 %', `The FM-1’s ${knob} is off, so the estimate leaves out the ${(100 * use).toFixed(1)} % it would cost this patch. ${mine}`, false)];
   const pct = `+${(100 * us / CPU.blockUs).toFixed(1)} %`;
@@ -4779,7 +4779,7 @@ const showMidi = (): void => {
     : 'Play from a MIDI keyboard (the browser asks for MIDI access)';
 };
 let midiAsking = false;
-/** the FM-1s set to ignore the editor (GLO › SYSTEM › EDITOR at IGNORE, #702), linked or not: their MIDI plays nothing
+/** the FM-1s set to ignore the editor (GLO › LINK › CONNECTIONS › EDITOR at IGNORE, #702), linked or not: their MIDI plays nothing
  *  here (#1045, ignored-fm1s.ts). Watched once MIDI with SysEx is allowed (Connect FM-1 asks for it): at start and after a
  *  connect. The linked FM-1 is asked no HELLO of its own (the link asks it) */
 let ignoring: IgnoredFm1s | null = null;
@@ -4857,7 +4857,7 @@ $('dev-release').onclick = () => {
 
 // MPE (#1404, D-1358, D-1363: experimental; mpe-input.ts): off, auto (as made: the lower zone when the controller sends
 // RPN 6) or on (the whole lower zone) in the browser engines. This browser keeps the choice ('off' / 'auto' / 'on'; '1'
-// from before auto is on); the FM-1's own is MENU > MIDI 2/4 > MPE EXP. The line beside it shows the zone now.
+// from before auto is on); the FM-1's own is GLO > MIDI > NOTES > MPE EXP. The line beside it shows the zone now.
 const MPE_KEY = 'matryoshka.mpe';
 const mpeSel = $<HTMLSelectElement>('mpe-sel');
 const mpeZone = $('mpe-zone');
@@ -4923,7 +4923,7 @@ meterSel.onchange = () => tempo.set({ meter: Number(meterSel.value) });
 
 // The editor's velocity to level (D-1460): FM-1 & MIDI > Velocity, Off (as made) or 5..100 %. Every patch with a Voicing gets
 // quieter the softer it is played, in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
-// own (GLO > PANEL 2/2 > VEL TO LEVEL) and no message sets one from the other. The CPU estimate counts the FM-1's, read from
+// own (GLO > MIDI > NOTES > VEL TO LEVEL) and no message sets one from the other. The CPU estimate counts the FM-1's, read from
 // it (readFm1Vel, D-1461), not this one.
 const VEL_LEVEL = 'matryoshka.vel-level';
 const velSel = $<HTMLSelectElement>('vel-level-sel');
@@ -4951,7 +4951,7 @@ velSel.onchange = () => {
 };
 
 // The editor's QUANTIZE for a live take (D-843): FM-1 & MIDI > Live recording, 100 % (as made), 50 % or Off. This browser
-// keeps it; the FM-1 has its own (GLO > PANEL 2/2 > QUANTIZE) and no message sets one from the other.
+// keeps it; the FM-1 has its own (GLO > TIME > RECORD > QUANTIZE) and no message sets one from the other.
 const QUANTIZE = 'matryoshka.quantize';
 const quantSel = $<HTMLSelectElement>('quantize-sel');
 const quantize = ((): number => {
@@ -4977,7 +4977,7 @@ quantSel.onchange = () => {
 
 // The editor's click: FM-1 & MIDI > Click, Off, Count-in (as made: the count-ins click, as before) or Always (every beat while
 // the transport runs, beat 1 higher), in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
-// own (GLO > PANEL 1/2 > CLICK) and no message sets one from the other.
+// own (GLO > TIME > TEMPO > CLICK) and no message sets one from the other.
 const CLICK = 'matryoshka.click';
 const clickSel = $<HTMLSelectElement>('click-sel');
 const clickMode = ((): number => {

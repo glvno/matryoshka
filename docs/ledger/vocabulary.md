@@ -4,7 +4,7 @@ Terms Matryoshka uses in a specific sense. One `### Term` heading each, in alpha
 
 ### Adaptive tuning
 
-A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SYSTEM 3/4 > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
+A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SOUND > TUNING > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
 
 ### Amendment
 
@@ -13,6 +13,10 @@ An in-place change to a row whose ruling still stands but whose facts moved. Wri
 ### Anchored
 
 An [adaptive tuning](#adaptive-tuning) held to one key: that key's note never moves, and each other note takes whichever just place the chord needs on that key (D, in C, at 9/8 under G major and 10/9 under D minor). TUNING ADAPT C .. ADAPT B, and the Quantizer's `adapt root` scale, anchored on its root.
+
+### Area
+
+One of the five groups of pages in the FM-1's settings menu (GLO): TIME, MIDI, SOUND, LINK and SYSTEM. SELECT steps the areas and ALGO an area's pages, as SELECT steps devices and ALGO a device's pages. A setting's path names its area, page and row: GLO › SOUND › OUTPUT › LIMITER ([D-1481](device-ui.md#D-1481)). Avoid: tab, topic.
 
 ### Arm
 
@@ -252,7 +256,7 @@ The status-line indicator that shows the editor's link to the FM-1 (not connecte
 
 ### FM-1 LINK
 
-Two FM-1s playing together over Bluetooth, with no cable and no computer. One FM-1, the leader, has GLO > SYSTEM 4/4 > FM-1 LINK ON: it finds the other FM-1, connects to it and remembers it for the next power-on. Notes, controls and clock then go both ways ([D-1396](link-and-midi.md#D-1396)). Avoid: Ableton Link, which is a different thing (a tempo shared over a network).
+Two FM-1s playing together over Bluetooth, with no cable and no computer. One FM-1, the leader, has GLO > LINK > CONNECTIONS > FM-1 LINK ON: it finds the other FM-1, connects to it and remembers it for the next power-on. Notes, controls and clock then go both ways ([D-1396](link-and-midi.md#D-1396)). Avoid: Ableton Link, which is a different thing (a tempo shared over a network).
 
 ### Font area
 
@@ -284,7 +288,7 @@ Belonging to the FM-1, not to any patch (the MENU, which GLO opens). Avoid: glob
 
 ### Global tempo
 
-The one tempo every patch plays at while GLO > PANEL > TEMPO is GLOBAL, as made. It belongs to the FM-1 and to the editor, not to a patch: changing the patch leaves it. Each patch still keeps its own tempo, which plays while TEMPO is PATCH. Avoid: the patch's tempo, for this one.
+The one tempo every patch plays at while GLO > TIME > TEMPO > TEMPO is GLOBAL, as made. It belongs to the FM-1 and to the editor, not to a patch: changing the patch leaves it. Each patch still keeps its own tempo, which plays while TEMPO is PATCH. Avoid: the patch's tempo, for this one.
 
 ### Golden kit
 
@@ -300,7 +304,7 @@ The one order of devices shared by editor and firmware: Main; each Steps track w
 
 ### Guide
 
-The GUIDE tab of the FM-1's settings menu: a text that explains Matryoshka's ideas, such as patch, preset and device. It lists no controls; the controls sheet does.
+GLO › SYSTEM › GUIDE, the last page of the FM-1's settings menu: a text that explains Matryoshka's ideas, such as patch, preset and device. It lists no controls; the controls sheet does.
 
 ### Hard fork
 
@@ -392,7 +396,7 @@ The panel under the canvas where the patch's one Main module lives: knobs, devic
 
 ### Master EQ
 
-The FM-1's own three-band equalizer on its speaker and headphone jack: a setting of the FM-1 (GLO › EQ), not part of any patch, so it shapes every patch the same way. It is not a stage of a [master FX bus](#master-fx-bus).
+The FM-1's own three-band equalizer on its speaker and headphone jack: a setting of the FM-1 (GLO › SOUND › EQ), not part of any patch, so it shapes every patch the same way. It is not a stage of a [master FX bus](#master-fx-bus).
 
 ### Master FX bus
 

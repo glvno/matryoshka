@@ -55,15 +55,14 @@ static uint32_t help_state(void)
     return sb_on ? HS_SANDBOX : HS_DEVICE;
 }
 
-/* what the sheet's rows depend on: the state, the device in focus, a Page button's list, the menu's tab (and its second
- * page: MT_COUNT + 0..2 for MIDI's, PANEL's, SYSTEM's) or else the track, the track's length, the patch */
+/* what the sheet's rows depend on: the state, the device in focus, a Page button's list, the menu's page or else the
+ * track, the track's length, the patch */
 static uint32_t help_state_sig(void)
 {
     int mod = page == PAGE_SEQ ? seq_module() : -1;
     uint32_t s = help_state(), len = mod >= 0 ? (uint32_t)seq_len(mod) > 16u : 0u;
-    uint32_t tab = menu_page2 ? MT_COUNT + menu_tab : menu_tab;
     return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(pg_list_btn >= 0) << 10
-         | (page == PAGE_MENU ? tab : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
+         | (page == PAGE_MENU ? menu_pg : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
          | (uint32_t)(!sr_preview) << 30 | (uint32_t)(eng_keys_harm() >= 0) << 31;
 }
 
@@ -82,9 +81,10 @@ static int hc_roll(void) { return seq_module() >= 0 && seq_map() < 0; }
 static int hc_roll_preview(void) { return hc_roll() && sr_preview; }
 static int hc_roll_silent(void) { return hc_roll() && !sr_preview; }
 static int hc_tracks(void) { return eng_steps_count() > 0; }
-static int hc_menu_guide(void) { return menu_tab == MT_GUIDE; }
+static int hc_menu_guide(void) { return menu_pg == MP_GUIDE; }
 static int hc_menu_page(void) { return menu_page() != 0; }
-static int hc_menu_system(void) { return menu_tab == MT_SYSTEM && !menu_page2; }   /* (its first page: UPDATE MODE, FACTORY RESET) */
+static int hc_menu_run(void) { return menu_pg == MP_UPDATE || menu_pg == MP_PADS; }   /* (the pages with a row GLO's hold runs:
+                                                     * UPDATE MODE, FACTORY RESET; CLEAR ALL) */
 static int hc_harm(void) { return (sr_on ? eng_steps_harm((uint32_t)seq_module()) : eng_keys_harm()) >= 0; }   /* (the keys reach a Harmonizer: its chord buttons, #598) */
 static int hc_harm_inv(void)                       /* (... with its INVKEYS row on: its inversion keys, #1311; panel.c chord_button_of) */
 {
@@ -535,9 +535,7 @@ static void guide_state(uint8_t *p, int conds)
     p[3] = (uint8_t)pg_cur_dev;
     p[4] = (uint8_t)pg_cur_page;
     p[5] = seq_trk;
-    p[6] = (uint8_t)(menu_tab | (menu_page2 ? 128u : 0u) | (menu_page2 > 1u ? 64u : 0u) | (menu_page2 > 2u ? 32u : 0u));   /* (bit 7:
-                                                     * a later page, SYSTEM's #702, PANEL's #1011, MIDI's #596; bit 6 with it:
-                                                     * the third, MIDI 3/4; bit 5 with both: the fourth, MIDI 4/4, #1067) */
+    p[6] = menu_pg;                                 /* (the menu's page, ui.c MP_*, #1861) */
     p[7] = (uint8_t)panel_held;
     p[8] = (uint8_t)((panel_held >> 8) & 0x3Fu);
     p[9] = (uint8_t)hc;

@@ -240,7 +240,7 @@ static void write_state(const char *path, int ok_lines, int bad_line)
     pages_ensure();
     fprintf(f, "{\n  \"actions_applied\": %d,\n  \"bad_action_line\": %d,\n  \"patch_slot\": %u,\n  \"patch\": ", ok_lines, bad_line, (unsigned)cur_preset + 1u);
     json_str(f, patch_label);
-    fprintf(f, ",\n  \"page\": %u,\n  \"card\": %u,\n  \"menu_tab\": %u,\n  \"octave\": %d,\n", (unsigned)page, (unsigned)help_on, (unsigned)menu_tab, (int)octave);
+    fprintf(f, ",\n  \"page\": %u,\n  \"card\": %u,\n  \"menu_page\": %u,\n  \"octave\": %d,\n", (unsigned)page, (unsigned)help_on, (unsigned)menu_pg, (int)octave);
     {
         int panel = eng_find(T_FM1);
         fprintf(f, "  \"tempo\": %d,\n", panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : -1);

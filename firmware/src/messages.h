@@ -58,7 +58,7 @@
 #define MSG_QUICK_START_OFF "QUICK START OFF: GLO>SYSTEM"   /* (27 characters, D-247) */
 
 /* sandbox mode and the editor's Live (panel.c, live.c, sandbox_ui.c) */
-#define MSG_MIDI_OUT_OFF "TURN ON MIDI OUT: GLO, K3"
+#define MSG_MIDI_OUT_OFF "TURN ON MIDI OUT: GLO>MIDI"   /* (26 characters: MIDI > NOTES, its first page, K2) */
 #define MSG_SANDBOX_SAVE "SANDBOX: SAVE IN EDITOR"
 #define MSG_SANDBOX_REC "SANDBOX: REC IN EDITOR"
 #define MSG_SANDBOX_SEQ "SANDBOX: SEQ IN EDITOR"

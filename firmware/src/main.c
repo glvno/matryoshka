@@ -4,7 +4,7 @@
 /* Boot and main loop, reduced from Felucca's: WDT, boot-loop guard, fatal vectors, then LCD, input (TIMER5
  * IRQ, 10 kHz), audio (ALNK0 IRQ), USB. Kept so the device can always be re-flashed: the OTA command, answered from a
  * second before any patch loads; the boot-loop guard (one failed boot -> safe mode with the fallback patch, two -> update
- * mode); OCT- + OCT+ held at power-on and MENU > UPDATE MODE -> update mode (USB + OTA only); the audio overload guard
+ * mode); OCT- + OCT+ held at power-on and GLO > SYSTEM > UPDATE > UPDATE MODE -> update mode (USB + OTA only); the audio overload guard
  * (audio.c) keeps the main loop alive. The chip's mask-ROM mode only by its explicit SysEx (chip_boot). */
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
@@ -78,7 +78,7 @@ static uint32_t stack_deepest(char *lo, char *top)     /* the most bytes the sta
  * word) or one not back in 8 ms holds it for good and bars it: one core until power-off (Melodee's fallback, the owner's
  * ruling of 2026-11-04). Update mode and the chip's boot mode hold it first; fm1_reboot and fm1_enter_update hold it too
  * (fm1_sys.h). DIAG page 114 (tools/m1_link.py cores) reports it, page 113 arms one wrong check word (the fallback's
- * test), page 115 reads why and when it was barred (#1702, kept until power-off); MENU > INFO > PROCESSOR says 2 CORES or
+ * test), page 115 reads why and when it was barred (#1702, kept until power-off); GLO > SYSTEM > INFO > PROCESSOR says 2 CORES or
  * 1 CORE (ui.c cores_up), and the bar says 1 CORE: POWER OFF TO RESET once when it is given up (#1702: c1_poll). */
 #define C1_TEST_MS 100u
 static uint32_t c1_test_ms = C1_TEST_MS;        /* DIAG 108 (a stress test, until 109 or a restart): every 1 ms, and the
@@ -168,7 +168,7 @@ static void c1_boot(int update)                 /* fm1_main, before the audio an
                                                          * reset (#1702): c1_poll's first look says so in the bar */
 }
 
-/* the main loop. Once core 1 is given up, MENU > INFO > PROCESSOR says 1 CORE and the bar says so once, with what to do
+/* the main loop. Once core 1 is given up, GLO > SYSTEM > INFO > PROCESSOR says 1 CORE and the bar says so once, with what to do
  * (#1702: cheaper than a mark the bar's every drawer keeps, and seen on any page while playing); a message on show is
  * left to end first */
 static void c1_poll(void)
@@ -273,8 +273,8 @@ static void fm1_fault(const fm1_crash_t *c)
 
 /* proto.c hooks */
 static int m1_flash_ok(void) { return flash_ok; }
-static int m1_editor_ignore(void) { return cfg.editor_ignore; }   /* proto.c INFO: GLO > SYSTEM > EDITOR at IGNORE (#702) */
-static int m1_midi_out(void) { return cfg.midi_out; }   /* proto.c INFO: MENU > MIDI OUT (sandbox mode needs it) */
+static int m1_editor_ignore(void) { return cfg.editor_ignore; }   /* proto.c INFO: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702) */
+static int m1_midi_out(void) { return cfg.midi_out; }   /* proto.c INFO: GLO > MIDI > NOTES > MIDI OUT (sandbox mode needs it) */
 static void m1_send(const uint8_t *f, uint32_t n) { (void)ota_wire_send(f, n); }
 static void pal_cancel(void);                   /* palette.c (#1196): a waiting switch dropped, no entry playing */
 static void pal_bank_changed(void);             /* palette.c: the bank changed, the entries' MISSING states again */
@@ -1633,7 +1633,7 @@ static void patch_boot(void)                    /* the slot the settings record 
     }
 }
 
-/* MENU > FACTORY RESET: the bank erased and the factory patches written again (the firmware tier's and the factory
+/* GLO > SYSTEM > UPDATE > FACTORY RESET: the bank erased and the factory patches written again (the firmware tier's and the factory
  * region's when valid, #915), the settings, mixer and transport as made */
 static void defaults_now(void)
 {
@@ -1816,7 +1816,7 @@ static void keys_yield(void)
 }
 
 /* the panel's reports to the editor (#549, feature bit 18). KEYS_NOW: every key edge panel_key took, with the buttons held
- * then, while MENU > MIDI OUT is on (the panel's own MIDI goes out then; the editor's copy of the panel logic reads
+ * then, while GLO > MIDI > NOTES > MIDI OUT is on (the panel's own MIDI goes out then; the editor's copy of the panel logic reads
  * both). Queued (a key edge from inside a redraw sends nothing there) and sent by the loop, in order; a full queue
  * drops an edge, and the next one's keys held bring the editor's copy back in line */
 #define KQ 16u
@@ -1837,7 +1837,7 @@ static void keys_report(void)
     for (; kq_r != kq_w; kq_r++)
         m1_keys_report(kq_key[kq_r % KQ] & 31u, (kq_key[kq_r % KQ] & 0x80u) != 0, kq_keys[kq_r % KQ], kq_held[kq_r % KQ]);
 }
-/* GLO > SYSTEM > EDITOR changed (#702): an editor that said HELLO hears it in an INFO nobody asked for, and at IGNORE lets go */
+/* GLO > LINK > CONNECTIONS > EDITOR changed (#702): an editor that said HELLO hears it in an INFO nobody asked for, and at IGNORE lets go */
 static void editor_poll(void)
 {
     if (!editor_info_due)
@@ -1878,7 +1878,7 @@ static void buttons_poll(void)
     panel_edges(p, rel);
 }
 
-/* USB MIDI out (MENU > MIDI OUT): every panel control (panel.c BTN_CC / ENC_CC, docs/ARCHITECTURE.md "MIDI out map"), on the MIDI
+/* USB MIDI out (GLO > MIDI > NOTES > MIDI OUT): every panel control (panel.c BTN_CC / ENC_CC, docs/ARCHITECTURE.md "MIDI out map"), on the MIDI
  * channel (omni: channel 1). Only what the panel does goes out, never what came in. Over Bluetooth too, but while FM-1 LINK
  * runs its control changes stay on USB (link_panel.h, D-1396) */
 static void midi_send(uint32_t status, uint32_t d1, uint32_t d2)
@@ -1985,7 +1985,7 @@ static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30
             }
 }
 
-static void leds_avail(void)                        /* HOME and the patch buttons the patch uses glow dimly; MENU > LEDS */
+static void leds_avail(void)                        /* HOME and the patch buttons the patch uses glow dimly; GLO > SYSTEM > PANEL > LEDS */
 {
     int on = cfg.leds != 0;
     uint32_t b, used = panel_used();

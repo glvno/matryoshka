@@ -316,7 +316,7 @@ export class AudioHost {
     this.send({ t: 'meter', meter: m });
   }
 
-  /** the editor's click (main.ts, GLO › PANEL › CLICK's values): CLICK_*; kept for when the worklet starts */
+  /** the editor's click (main.ts, GLO › TIME › TEMPO › CLICK's values): CLICK_*; kept for when the worklet starts */
   private clickOn = CLICK_COUNT_IN;
   click(mode: number): void {
     this.clickOn = mode;
@@ -337,7 +337,7 @@ export class AudioHost {
     this.velOn = pct;
     this.send({ t: 'vlev', pct });
   }
-  /** the ear guard (GLO › SYSTEM › LIMITER, main.ts): the linked FM-1's 0..4, else 2; kept for when the worklet starts */
+  /** the ear guard (GLO › SOUND › OUTPUT › LIMITER, main.ts): the linked FM-1's 0..4, else 2; kept for when the worklet starts */
   private limiterOn = 2;
   limiter(v: number): void {
     this.limiterOn = v;
