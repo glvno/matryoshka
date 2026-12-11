@@ -271,6 +271,14 @@ dialog.help::backdrop { background: var(--backdrop); }
    position: fixed button and popup relative to the card. The script sizes the popup from the button wrapper's offsetTop, so the
    wrapper keeps Ko-fi's bottom position (a tall popup) and is moved up by a transform (offsetTop ignores it); that needs the card's
    height fixed (--about-h). The popup opens below the button. */
+dialog.changelog-dialog { width: 820px; height: min(860px, calc(100dvh - 32px)); }
+dialog.changelog-dialog .shead { gap: 10px; }
+dialog.changelog-dialog .cl-full { margin-left: auto; font: var(--cap); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--secondary); text-decoration: none; }
+dialog.changelog-dialog .cl-full:hover { text-decoration: underline; }
+dialog.changelog-dialog .cl-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 24px; background: var(--bg); font: 14px/1.55 system-ui, sans-serif; }
+dialog.changelog-dialog .cl-intro { margin: 0 0 12px; color: var(--muted); }
+dialog.changelog-dialog .cl-scroll a { color: var(--secondary); text-decoration: none; }
+dialog.changelog-dialog .cl-scroll a:hover { text-decoration: underline; }
 dialog.about { --about-h: min(780px, calc(100dvh - 32px)); width: 680px; height: var(--about-h); transform: translateZ(0); }
 dialog.about[open] .about-body { flex: 1; min-height: 0; }
 .about-body { overflow: auto; padding: 12px 16px 16px; }

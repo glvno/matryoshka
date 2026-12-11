@@ -5,6 +5,7 @@ import type { BufferAllocation } from './signal-buffers';
 // the chip every patch list shows (FM-1 · NN % or SANDBOX, worked out from the patch when shown, never stored), the
 // status line's words for an open sandbox patch, and the "No limits here" card, shown once per browser the first time a
 // patch is a sandbox patch and afterwards from the status line's SANDBOX pill.
+import { layers } from './escape';
 import type { Patch } from './patch';
 import { deviceBudget, type Budget, type BudgetStore } from './patchbin';
 
@@ -131,16 +132,14 @@ export function showSandboxCard(o: { costs: () => void }): void {
   actions.append(ok, costs);
   body.append(lead, list, actions);
   card.append(head, body);
-  const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') close(); };
   const close = (): void => {
     card.remove();
     if (open === card) open = null;
-    document.removeEventListener('keydown', onKey);
   };
   ok.onclick = close;
   costs.onclick = () => { close(); o.costs(); };
   document.body.append(card);
-  document.addEventListener('keydown', onKey);
+  layers.raise({ isOpen: () => card.isConnected, close, once: true });   // (Escape closes it: escape.ts)
   open = card;
   ok.focus();
 }

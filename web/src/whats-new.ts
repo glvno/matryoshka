@@ -3,6 +3,7 @@
 // earlier version sees a card once with the main changes of the new one (a minor or major version: a patch release
 // shows nothing). A first visit shows nothing; the tutorial's welcome is for them.
 import { version } from '../package.json';
+import { layers } from './escape';
 
 const REPO = 'https://github.com/glvno/matryoshka';
 const SEEN = 'matryoshka.seen-version';
@@ -173,11 +174,10 @@ export function whatsNew(): boolean {
   card.innerHTML = `<div class="shead"><span class="mtag mod">NEW</span><span class="stitle" id="whats-new-title">Matryoshka ${minorOf(version)}: what’s new</span></div>
     <div class="tutorial-body"><ul>${items}</ul>
     <div class="tour-actions"><button type="button" class="primary">Got it</button><a class="btn" href="${notesUrl()}" target="_blank" rel="noopener">All changes ↗</a></div></div>`;
-  const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') close(); };
-  const close = (): void => { card.remove(); document.removeEventListener('keydown', onKey); };
+  const close = (): void => card.remove();
   card.querySelector('button')!.onclick = close;
   document.body.append(card);
-  document.addEventListener('keydown', onKey);
+  layers.raise({ isOpen: () => card.isConnected, close, once: true });   // (Escape closes it: escape.ts)
   card.querySelector('button')!.focus();
   return true;
 }

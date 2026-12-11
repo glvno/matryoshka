@@ -287,7 +287,11 @@ export function guardUnload(target: EventTarget): { arm(): void; disarm(): void 
   };
 }
 
-export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null = () => null): void {
+/** why Escape leaves the Install panel open while an install runs (D-1525) */
+export const INSTALL_HOLDS_ESCAPE = 'Installing: Escape keeps this panel open until the install ends. Close hides it, and the install goes on.';
+
+/** the Install panel's page in `root`; `escapeHeld` is why Escape must leave it open now (shown on the page too), or null */
+export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null = () => null): { escapeHeld(): string | null } {
   const logEl = el('pre', { class: 'log', textContent: 'Ready.\n' });
   const bar = el('progress', { max: 100, value: 0 });
   /** the step the bar is at */
@@ -300,12 +304,17 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   let meter = installMeter(show, 1);
   // shown while an install runs: browsers give only a generic text for beforeunload
   const keepOpen = el('p', { class: 'muted', hidden: true, textContent: 'Installing: keep this tab open. If it is closed, open Install firmware again and press the same button to finish.' });
+  // shown when Escape is pressed while an install runs: it closes nothing then (D-1525)
+  const escHeld = el('p', { class: 'muted', hidden: true, textContent: INSTALL_HOLDS_ESCAPE });
+  escHeld.setAttribute('role', 'status');
   const unload = guardUnload(window);
   const log = (s: string): void => {
     logEl.textContent += s + '\n';
     logEl.scrollTop = logEl.scrollHeight;
   };
   let busy = false;
+  /** one of the install runs is going (not Check the connection) */
+  let installing = false;
   let bundle: Bundle | null = null;
 
   const ack = el('input', { type: 'checkbox', id: 'ack' });
@@ -356,6 +365,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     plan = null;
     setButtons();
     if (installs) {
+      installing = true;
       unload.arm();
       keepOpen.hidden = false;
     }
@@ -374,7 +384,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     } finally {
       unload.disarm();
       keepOpen.hidden = true;
-      busy = false;
+      escHeld.hidden = true;
+      busy = installing = false;
       setButtons();
     }
   };
@@ -868,6 +879,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     ),
     foreignNote,
     feluccaNote,
+    // the progress and the log above the buttons, where an install's result is seen without scrolling (#1872)
+    el('div', { class: 'card' }, bar, stage, keepOpen, escHeld, logEl),
     card('Install Matryoshka', bundleInfo, el('label', {}, factoryBox, FACTORY_LABEL), factoryWarn, el('div', { class: 'row' }, installBtn, findBtn), licences),
     card(
       'Return to stock',
@@ -888,7 +901,13 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       el('p', { class: 'muted', textContent: 'A finished .fwsc from tools/build.py (it must carry the update loader).' }),
       el('div', { class: 'row' }, pkgFile, pkgBtn),
     ),
-    el('div', { class: 'card' }, bar, stage, keepOpen, logEl),
   );
   setButtons();
+  return {
+    escapeHeld: () => {
+      if (!installing) return null;
+      escHeld.hidden = false;
+      return INSTALL_HOLDS_ESCAPE;
+    },
+  };
 }

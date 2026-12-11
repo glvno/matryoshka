@@ -5001,13 +5001,16 @@ export class Editor {
   /** the ghost cable from the armed jack to the pointer (stops following when the arm ends) */
   private armGhost: (() => void) | null = null;
 
-  cancelArm(): void {
+  /** drop the armed jack and the cable being drawn: false when there was neither */
+  cancelArm(): boolean {
+    const held = !!this.armed || !!this.drag;
     this.armed?.classList.remove('armed');
     this.armed = null;
     this.armGhost?.();
     this.armGhost = null;
     this.setPatching(false);
     this.drag?.cancel();
+    return held;
   }
 
   // ---- listening to one signal (#939, listen.ts): browser only, nothing goes to the FM-1
@@ -9016,7 +9019,7 @@ export class Editor {
     if (!body && !cardSpace && t.closest('.module, .fhead, .dot, button, input, select, textarea, .ctx, .comment-box')) return;
     e.preventDefault();
     // a click on the empty canvas drops an armed jack's ghost cable
-    if (this.armed) return this.cancelArm();
+    if (this.armed) return void this.cancelArm();
     if (e.pointerType === 'touch') {
       // one finger on the empty canvas pans it (a rubber band needs a mouse or shift); a tap there ends a finger's row
       // selection (#186)

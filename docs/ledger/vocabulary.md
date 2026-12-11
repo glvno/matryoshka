@@ -328,7 +328,7 @@ A part of a poly group that is released, has finished its envelopes and stayed s
 
 ### Install panel
 
-The editor's firmware install page, shown as a panel over the main area and closed with its Close button (`#flash`). It is not a view of the top switch. Also called the Flash view or the Flash tab.
+The editor's firmware install page, shown as a panel over the main area and closed with its Close button or Escape (`#flash`). It is not a view of the top switch. Also called the Flash view or the Flash tab.
 
 ### Instrument identity
 
