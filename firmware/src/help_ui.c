@@ -527,8 +527,8 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
 /* byte 6 for an editor before the areas (#1861): the old tab holding the page's first row (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
  * INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth), so its copy of the panel
  * logic shows the older menu's nearest page */
-static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x02,
-                                               0x04, 0x05};
+static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x81,
+                                               0x02, 0x04, 0x05};
 static void guide_state(uint8_t *p, int conds)
 {
     uint32_t c, hc = 0;

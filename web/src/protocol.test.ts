@@ -280,7 +280,7 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     const old = (tab: number): number[] => [9, 5, 0, 0, 0, 0, tab, 0, 0, 0, 0, 0, 0, 0, 0];
     const page = (raw: number[]): number => parseGuideNow(parse(frame(CMD.guideNow, raw))!.payload)!.menuPage;
     expect([0x00, 0x80, 0xc0, 0xe0, 0x01, 0x81, 0x02, 0x82, 0xc2, 0xe2, 0x03, 0x04, 0x05].map((t) => page(old(t))))
-      .toEqual([4, 2, 5, 6, 0, 11, 12, 10, 10, 10, 8, 13, 14]);   // MIDI 1/4..4/4, PANEL 1/2, 2/2, SYSTEM 1/4..4/4, EQ, INFO, GUIDE
+      .toEqual([4, 2, 5, 6, 0, 12, 13, 10, 10, 10, 8, 14, 15]);   // MIDI 1/4..4/4, PANEL 1/2, 2/2, SYSTEM 1/4..4/4, EQ, INFO, GUIDE
     const learnOld = parseGuideNow(old(0xc0))!;
     expect(learnOld.raw).toHaveLength(GUIDE_BYTES);
     expect(learnOld.raw[15]).toBe(5);              // (what the copy's panel_align reads)

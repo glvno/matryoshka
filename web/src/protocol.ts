@@ -1173,9 +1173,9 @@ const GUIDE_BYTES_OLD = 14;
  *  (help_ui.c MENU_TAB_OLD) and its page in byte 15 */
 const MENU_PAGE_OF_TAB: Readonly<Record<number, number>> = {
   0x00: 4, 0x80: 2, 0xc0: 5, 0xe0: 6,   // MIDI 1/4 NOTES, 2/4 SYNC IN, 3/4 LEARN, 4/4 PADS
-  0x01: 0, 0x81: 11,                    // PANEL 1/2 TEMPO, 2/2 PANEL
-  0x02: 12, 0x82: 10, 0xc2: 10, 0xe2: 10,   // SYSTEM 1/4 UPDATE, 2/4 (EDITOR), 3/4 (BLUETOOTH), 4/4 (FM-1 LINK) CONNECTIONS
-  0x03: 8, 0x04: 13, 0x05: 14,          // EQ, INFO, GUIDE
+  0x01: 0, 0x81: 12,                    // PANEL 1/2 TEMPO, 2/2 PANEL
+  0x02: 13, 0x82: 10, 0xc2: 10, 0xe2: 10,   // SYSTEM 1/4 UPDATE, 2/4 (EDITOR), 3/4 (BLUETOOTH), 4/4 (FM-1 LINK) CONNECTIONS
+  0x03: 8, 0x04: 14, 0x05: 15,          // EQ, INFO, GUIDE (1.43: LINK > BT SYNC is page 11, #1836)
 };
 export const menuPageOfTab = (tab: number): number => MENU_PAGE_OF_TAB[tab] ?? 0;
 /** the FM-1's panel state (GUIDE_NOW), or the FM-1 tab's copy's (fm1-ui.ts Fm1Ui.guide): the same bytes. `state` indexes
