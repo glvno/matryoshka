@@ -2311,7 +2311,9 @@ export class Editor {
    *  7: the Steps module `to`'s length, rate and swing set to the hash's byte 0, byte 1 - 1 and the swing level byte 2 - 1
    *  (0: firmware before 1.43; a level that is the track's swing's nearest leaves it) (a stored pattern loaded into its
    *  pattern 1, #1892, #1898); op 8: pattern `from` of the Steps module `to` takes its own length (byte 0, 0 the track's),
-   *  rate (bits 8..11) and swing level (bits 12..15), 15 each the track's (K1..K3 on the SEQ page, #1898). Any other op
+   *  rate (bits 8..11) and swing level (bits 12..15), 15 each the track's (K1..K3 on the SEQ page, #1898); op 9: the Steps
+   *  module `to` no longer has pattern `from`, so it plays its pattern 1 there (an undo on the FM-1 took back the take that
+   *  made it, #333). Any other op
    *  (3, retired) does nothing */
   patternOpFromDevice(op: number, from: number, to: number, hash = 0): void {
     if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to > 0 && to < PATTERNS_MAX) {
@@ -2336,6 +2338,18 @@ export class Editor {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, len = hash & 0xff, rate = (hash >> 8) & 15, level = (hash >> 12) & 15;
       if (id === undefined || len > STEPS_MAX || (rate !== 15 && rate >= STEPS_RATES.length) || (level !== 15 && level >= SWING_LEVELS.length)) return;
       this.setPatternShape(id, from, { len: len || null, rate: rate === 15 ? null : rate, swing: level === 15 ? null : SWING_LEVELS[level] });
+      this.refreshStrips();
+    } else if (op === PATTERN_OP.drop && from > 0 && from < PATTERNS_MAX) {
+      const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
+      if (!m || !m.patterns?.[from - 1]) return;
+      this.touch();
+      const pats: (Pattern | null)[] = [...m.patterns];
+      pats[from - 1] = null;
+      m.patterns = fixPatterns(pats);
+      if (!m.patterns) delete m.patterns;
+      this.ev.onStructure(this.patch);
+      this.rebuild();
+      this.stepGrids.get(m.id)?.refresh();
       this.refreshStrips();
     }
   }

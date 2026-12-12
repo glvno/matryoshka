@@ -1516,6 +1516,13 @@ static void panel_edges(uint32_t p, uint32_t rel)
         if (menu)                                   /* SAVE in the menu: saved (the settings too), and the menu closes */
             screen_back();
     }
+    if ((p >> BTN_GLO & 1u) && (panel_held >> BTN_SEQ & 1u) && !sb_on && eng_steps_count()) {   /* SEQ held + GLO (#333):
+                                                     * undo / redo on any page; GLO opens nothing, its jack gates nothing,
+                                                     * SEQ's release does nothing */
+        p &= ~(1u << BTN_GLO);
+        seq_held_used = 1;
+        seq_undo_press();
+    }
     if ((p >> BTN_GLO & 1u) && (panel_held >> BTN_PLAY & 1u)) {   /* PLAY held + GLO (D-1463): the tap tempo; GLO opens
                                                      * nothing, its jack gates nothing, PLAY's release neither starts nor stops */
         p &= ~(1u << BTN_GLO);

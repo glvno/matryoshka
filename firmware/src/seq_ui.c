@@ -91,6 +91,9 @@ static uint8_t seq_shown_mark = 0xFFu;  /* ... and its ARM / REC (seq_bar_mark) 
 static uint8_t seq_shown_sr = 0xFFu;    /* ... and its STEP n (step record's cursor + 1, 0 none) */
 static uint8_t seq_shown_lo = 0xFEu;    /* ... and the roll's pitches (its lowest; 0xFF a drum grid) */
 
+static uint8_t seq_undo_take;           /* the undo's change was a live take, and REC ended it (#333): a note whose key is
+                                         * let go after REC, recorded then (seq_take), joins its undo */
+
 /* step record (#532, D-804): its state. The chord's notes come from the keys held together; a note starts on the cursor's
  * step as its key goes down and ends on the cursor's step when let go (a tie moved the cursor meanwhile). Each write lays
  * the chord over the track's notes as they were when its first key went down (seq_held_notes: no step is held meanwhile) */
@@ -1053,6 +1056,7 @@ static void sr_start(int k, int key)
     sr_skip = key >= 0 ? 1u << key : 0u;
     sr_trk = seq_trk;
     sr_gen = eng_generation();
+    eng_undo_begin(0);                           /* (the run is one undo, #333: what it writes, from its first write) */
     seq_held = -1;
     sr_move(mod, 0);                             /* (the view shows the cursor's 16 steps) */
     ui_dirty = ui_dirty ? ui_dirty : 1;
@@ -1065,6 +1069,7 @@ static void sr_stop(void)
     if (!sr_on)
         return;
     sr_on = 0;
+    eng_undo_end();
     sr_skip = 0;
     sr_keys = 0;
     sr_n = 0;
@@ -1614,6 +1619,10 @@ static void seq_rec_off(void)
 {
     uint32_t bars;
     int back = seq_rec && !eng_transport_running() && page == PAGE_SEQ && !sr_on;
+    if (seq_rec) {                               /* (the take's undo closes: a note let go later joins it, seq_take) */
+        eng_undo_end();
+        seq_undo_take = 1;
+    }
     seq_rec = 0;
     if (seq_cin && eng_count_in_left(&bars) < 0) {   /* (REC off in its count-in: its click ends too, and a count-in */
         seq_cin_stop();                              /* from a stop with its transport, whose Start asked for is */
@@ -1726,6 +1735,9 @@ static void seq_rec_go(uint32_t bars)
 {
     sr_stop();
     seq_rec = 1;
+    eng_undo_begin(0);                           /* (the take is one undo, #333: every pattern it changes, from its first
+                                                  * change; the one before stays while it changes nothing) */
+    seq_undo_take = 0;
     if (seq_rec_join())                          /* (FM-1 LINK's leader counts in: its downbeat) */
         return;
     if (bars && eng_once_state() == 1 && !eng_transport_running()) {
@@ -1910,7 +1922,13 @@ static void seq_clear_press(void)
     if (seq_clear_at && seq_clear_trk == seq_trk && seq_clear_gen == pages_gen() && fm1_ms - (seq_clear_at & ~1u) < SEQ_CLEAR_MS) {
         static const uint32_t none[1];
         seq_clear_at = 0;
+        if (!sr_on && !seq_rec) {                /* (the clear is one undo, #333; in a run or a take: part of theirs) */
+            eng_undo_begin(0);
+            seq_undo_take = 0;
+        }
         (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+        if (!sr_on && !seq_rec)
+            eng_undo_end();
         seq_held = -1;
         seq_sync(mod);
         put(put(seq_msg_buf, name), MSG_CLEARED)[0] = 0;
@@ -1936,6 +1954,45 @@ static void seq_clear_cancel(void)
     seq_clear_at = 0;
     seq_msg_due = MSG_NOT_CLEARED;
     seq_msg_ms = 0;
+}
+
+/* SEQ held + GLO (#333, panel.c): one level of undo, and the same again its redo. It takes back the last live take,
+ * step record run or clear (eng_undo_begin): the patterns they changed, notes and P-locks, as they were. A take or a run
+ * still going ends first. The binary and the editor follow, as after any edit there (each pattern one undo step in the
+ * editor; a pattern the take made goes again: PATTERN_OP_DROP). A key handler: state only (D-228) */
+static void seq_undo_press(void)
+{
+    int st, has;
+    uint32_t i, m, p;
+    sr_stop();
+    if (seq_rec)
+        seq_rec_off();
+    seq_undo_take = 0;
+    st = eng_undo_state();
+    seq_msg_ms = 1200;
+    if (st == ENG_UNDO_NONE || st == ENG_UNDO_BIG) {
+        seq_msg_due = st == ENG_UNDO_BIG ? MSG_UNDO_TOO_BIG : MSG_NOTHING_TO_UNDO;
+        return;
+    }
+    if (eng_undo_swap() < 0) {
+        seq_msg_due = MSG_NOTE_MEMORY_FULL;
+        return;
+    }
+    seq_held = -1;
+    if (eng_undo_entry(0, &m, &p) >= 0) {
+        m1_patch_notes(m);                       /* (every track's patterns and notes into the binary) */
+        (void)m1_patch_locks();
+    }
+    for (i = 0; (has = eng_undo_entry(i, &m, &p)) >= 0; i++)
+        if (has) {
+            m1_track_pattern_now(m, p);
+            m1_locks_now(m, p);
+            if (p)                               /* (its own length, rate and swing, as they were too) */
+                m1_pattern_op_now(PATTERN_OP_SHAPE, p, m, (uint32_t)eng_pattern_len(m, p) | (uint32_t)eng_pattern_rt(m, p) << 8);
+        } else
+            m1_pattern_op_now(PATTERN_OP_DROP, p, m, 0);
+    seq_msg_due = st == ENG_UNDO_REDO ? MSG_REDONE : eng_undo_state() == ENG_UNDO_REDO ? MSG_UNDONE : MSG_UNDONE_NO_REDO;
+    ui_dirty = ui_dirty ? ui_dirty : 1;          /* (the cells) */
 }
 
 /* the stored patterns' browser (seq_br_open, below): the cursor's entry (0: closed), the one drawn (0: none), the patch
@@ -2232,15 +2289,22 @@ static void seq_lrec_poll(void);                /* (live P-lock recording, below
  * (seq_rec_sync: another patch, an arm); REC's LED off the page */
 static void seq_take(void)
 {
-    uint32_t m, w, done = 0;
+    uint32_t m, w, done = 0, join = 0;
     int32_t micro;
     int last = -1;
     while (eng_steps_took(&m, &w, &micro)) {     /* (with the micro timing QUANTIZE kept: D-843) */
+        if (!seq_rec && seq_undo_take && !join++)
+            eng_undo_begin(1);                   /* (a key let go after REC: its note joins the take's undo, #333) */
         eng_steps_overdub_at(m, w, micro);
         if ((int)m != last && last >= 0)
             seq_sync(last);
         last = (int)m;
         done = 1;
+    }
+    if (join) {
+        eng_undo_end();
+        if (sr_on)
+            eng_undo_begin(0);                   /* (step record's run, its own undo from its first write) */
     }
     if (last >= 0)
         seq_sync(last);

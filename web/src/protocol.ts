@@ -772,8 +772,9 @@ export const FEATURE_PATTERN_OP = 1 << 30;
  *  P-locks). Op 7 (track, #1892, #1898): the Steps module `to` (device form) takes the length in the hash's low byte, the
  *  rate (a STEPS_RATES index) + 1 in its second byte and the swing level + 1 in its third (0: firmware before 1.43). Op 8
  *  (shape, #1898): pattern `from` of the Steps module `to` has its own length in the low byte (0 the track's), rate in
- *  bits 8..11 and swing level in bits 12..15 (15 each the track's) */
-export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8 } as const;
+ *  bits 8..11 and swing level in bits 12..15 (15 each the track's). Op 9 (drop, #333): the Steps module `to` (device form)
+ *  no longer has pattern `from` (an undo on the FM-1 took back the take that made it) */
+export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8, drop: 9 } as const;
 /** a PATTERN_OP payload, null when short */
 export function parsePatternOp(payload: number[]): { op: number; from: number; to: number; hash: number } | null {
   if (payload.length < 7) return null;

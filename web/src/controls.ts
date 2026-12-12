@@ -59,7 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
-  'tap_tempo', 'shift', 'row_offset', 'repeat',
+  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -166,6 +166,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'FILL (#674): while FX stays down, the notes with a FILL trig condition play and the NOT FILL ones rest; let FX go and the pattern is as before. SEQ may be let go once FX is down; FX is no accent then and does nothing of its own' },
   { id: 'fill-latch', gesture: { hold: 'SEQ', do: [B('FX')], how: 'twice' }, does: 'fill to pass end', plain: 'FILL to the end of the pass', when: 'tracks', everywhere: at(138, but('sandbox')), effect: 'fill_latch',
     help: 'a latched FILL (#1903): FX pressed again within 0.4 s of a held fill’s release, SEQ held. The bar says FILL TO END OF PASS, and each track plays its FILL notes until its pattern next starts again (a pattern change or a song’s next entry ends it there too, and a stop ends it), then plays as before by itself. Holding FX with SEQ again ends it: the fill plays while FX is held, as a held fill' },
+  { id: 'undo', gesture: { hold: 'SEQ', do: [B('GLO')] }, does: 'undo / redo take', plain: 'undo or redo the last take, step record or clear', when: 'tracks', everywhere: at(139, but('sandbox')), effect: 'undo',
+    help: 'one level of undo (#333): takes back the last live take, step record run or track clear, whichever came last: the notes and P-locks of every pattern it changed, as they were (UNDONE: SEQ+GLO REDOES). Again: redoes it (REDONE), and again undoes it. A take or a run still going ends first. Any page. NOTHING TO UNDO when there is none; TOO BIG TO UNDO when the change touched more than the undo keeps (about 240 notes and P-locks). It goes when another patch loads, and when the pattern it would bring back is changed some other way (a step edit, a pattern command, the editor); a pattern switch and SAVE keep it' },
   { id: 'out-35mm', gesture: { do: [B('HOME'), B('OCT-'), B('OCT+')], join: 'together', how: 'hold 2 s' }, does: '3.5mm', plain: '3.5MM OUT on / off', everywhere: at(140, ALL), effect: 'analog_out',
     help: 'GLO › SOUND › OUTPUT › 3.5MM OUT on or off. OFF silences the speaker and the headphone jack, so they stay quiet while a computer records the FM-1 over USB audio, which plays on at the volume knob’s level; a red speaker with an X shows left of the battery while it is off. The three held together for 2 s; the screen then says 3.5MM OUT OFF or 3.5MM OUT ON. SAVE keeps it, as the other settings' },
 
@@ -383,6 +385,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   arm: 'arm or disarm track n for the keys', mute: 'mute or unmute track n', solo: 'play only track n (again: the mutes from before)',
   'play-once': 'count in a bar, play the pattern or song once, stop', fill: 'hold FX with SEQ to play the fill notes',
   'fill-latch': 'press FX twice with SEQ: fill until the pattern starts again',
+  undo: 'take back the last take, step record or clear (again: redo)',
   'tap-tempo': 'tap the tempo: hold PLAY, tap GLO on the beat',
   'out-35mm': 'turn the speaker and headphone jack off or on (USB audio plays on)',
   palette: 'switch to palette entry n (at the next bar while playing)', 'palette-save': 'save the sound to palette position n',

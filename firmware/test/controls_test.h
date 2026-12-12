@@ -259,6 +259,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
                                                         * the first tap says TAP: TAP AGAIN; GLO opened nothing, PLAY did not run) */
     case CE_SHIFT: return a->notes_n == b->notes_n && a->notes_sum != b->notes_sum && a->trk == b->trk && a->row == b->row
                           && a->page == b->page;   /* (D-848: the notes moved, the track and row as they were) */
+    case CE_UNDO: return a->notes_n == b->notes_n && a->notes_sum == b->notes_sum && !strcmp(msg_text, MSG_UNDONE)
+                         && a->page == b->page;   /* (#333: ct_drive's change first, then the gesture took it back) */
     case CE_DRUM_BANK: return a->bank != b->bank && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;
     case CE_ROW_OFFSET: return a->rowoff_sum != b->rowoff_sum && a->notes_sum == b->notes_sum && a->bank == b->bank
                                && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;   /* (OCT's own jobs not done) */
@@ -772,6 +774,11 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
 static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
 {
     ct_held_lpg = seq_lpg;
+    if (r->effect == CE_UNDO && ct_mod >= 0) {          /* (#333: a change to take back, made as a take would) */
+        eng_undo_begin(0);
+        eng_steps_toggle((uint32_t)ct_mod, 5u, 60u, STEP_VEL);
+        eng_undo_end();
+    }
     if (r->first != CH_NONE) {                          /* (ENV then SEL: ENV tapped first, on the page it opens) */
         tap(r->first);
         later(500);

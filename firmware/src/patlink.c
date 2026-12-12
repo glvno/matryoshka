@@ -52,6 +52,7 @@
 #define PATTERN_OP_ROTATE 6u
 #define PATTERN_OP_TRACK 7u
 #define PATTERN_OP_SHAPE 8u
+#define PATTERN_OP_DROP 9u                 /* (#333: an undo took back the take that made the pattern) */
 
 static uint32_t pl_hash[ENG_PATTERNS];     /* each link's payload hash as the store gave it to this patch */
 static uint64_t pl_priv;                   /* bit p: pattern p links an entry m1_pat_spill made since the load or SAVE, which

@@ -565,6 +565,7 @@ static uint32_t panel_buttons_at(void)
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
+#include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
@@ -7830,6 +7831,7 @@ int main(void)
     controls_suite();
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
+    undo_suite();                                       /* (#333: one level of undo) */
     pt_on = 0;
     fx_suite();
     label_rules_suite();                                /* (format 77's label rules, D-1707) */

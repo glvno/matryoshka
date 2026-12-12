@@ -1156,6 +1156,16 @@ static eng_t eng_one ENG_POOL;
  * eng_patterns_omit): the clean linked ones, whose content is the pattern store's (#901). A load clears it. Not in E: the
  * pool has no room */
 static uint64_t pat_omit;
+/* one level of undo (#333, eng_undo_begin): the patterns a live take, a step record run or a clear changed, as they were
+ * before it (entries: undo_capture, below the P-locks), or after an undo as they were before it (the redo). open: 0 no
+ * change open, 1 opened (its first touch throws the undo before away), 2 recording one. In the pool (the 1 KiB #1904 freed,
+ * D-373); a patch load empties it (eng_load) */
+#define UNDO_WORDS 248u
+static struct {
+    uint16_t n;                                  /* the words of w its entries take */
+    uint8_t state, open;                         /* ENG_UNDO_* */
+    uint32_t w[UNDO_WORDS];
+} undo ENG_POOL;
 /* where track t's pattern p slice ends: the next slice's first in pat_layout's order, the pool's end after the last */
 static inline uint32_t pat_end(uint32_t t, uint32_t p)
 {
@@ -3459,6 +3469,9 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_MAX_TRACKS; i++)
         steps_nhits[i] = 0;
     E.nnotes = 0;
+    undo.n = 0;                                  /* (the undo was the last patch's, #333) */
+    undo.state = ENG_UNDO_NONE;
+    undo.open = 0;
     E.pat_sel = E.song = 0;
     for (i = 0; i < ENG_SONGS; i++)
         E.song_n[i] = 0;
@@ -7545,6 +7558,31 @@ static uint32_t trk_copy(uint32_t t, uint32_t *w)
         w[i] = E.trk_note[TRK_FIRST(t) + i];
     return TRK_N(t);
 }
+/* pattern p of track t's slice becomes the n words w as they are (sorted and checked already); the slices after it move.
+ * 0 when the patch's notes would pass ENG_MAX_NOTES (nothing changes) */
+static int pat_put(uint32_t t, uint32_t p, const uint32_t *w, uint32_t n)
+{
+    uint32_t i, old, first;
+    if (p >= ENG_PATTERNS)
+        return 0;
+    old = PAT_N(t, p);
+    first = E.pat_first[t][p];
+    if ((uint32_t)E.nnotes - old + n > ENG_MAX_NOTES)
+        return 0;
+    if (n > old)                                  /* the slices after it move up or down */
+        for (i = E.nnotes; i-- > first + old;)
+            E.trk_note[i + n - old] = E.trk_note[i];
+    else if (n < old)
+        for (i = first + old; i < E.nnotes; i++)
+            E.trk_note[i - (old - n)] = E.trk_note[i];
+    for (i = 0; i < n; i++)
+        E.trk_note[first + i] = w[i];
+    E.nnotes = (uint16_t)(E.nnotes - old + n);
+    E.pat_has[t] |= (uint64_t)1u << p;
+    pat_shift(t, p, n - old);
+    return 1;
+}
+static void undo_touch(uint32_t t, uint32_t p);   /* (the undo, #333: below the P-locks) */
 /* pattern p of track t becomes these notes (the track gets that pattern if it had none); the slices after it move. A
  * condition word (#674) stays only right after its note, and a note keeps its mark (ENG_NOTE_COND) only with one: an edit
  * that takes a note away takes its condition, one that gives a note a chance takes the condition away. A timing word
@@ -7553,7 +7591,8 @@ static uint32_t trk_copy(uint32_t t, uint32_t *w)
 #define NW_MARKED(w) (NW_VEL(w) && NW_CODE(w) == ENG_NOTE_COND)
 static int trk_put_at(uint32_t t, uint32_t p, uint32_t *w, uint32_t n)
 {
-    uint32_t i, j, k, old = PAT_N(t, p), first = E.pat_first[t][p];
+    uint32_t i, j, k;
+    undo_touch(t, p);
     for (i = 1; i < n; i++)                       /* insertion sort by (step, note), its condition word, then its timing word, after it */
         for (j = i; j > 0 && NW_SORT(w[j - 1]) > NW_SORT(w[j]); j--) {
             uint32_t x = w[j];
@@ -7578,20 +7617,7 @@ static int trk_put_at(uint32_t t, uint32_t p, uint32_t *w, uint32_t n)
     if (n < k)                                    /* (no room for all of a note's words: the note goes, as track.ts fixNotes) */
         while (n && !NW_VEL(w[n]))
             n--;
-    if (p >= ENG_PATTERNS || (uint32_t)E.nnotes - old + n > ENG_MAX_NOTES)
-        return 0;
-    if (n > old)                                  /* the slices after it move up or down */
-        for (i = E.nnotes; i-- > first + old;)
-            E.trk_note[i + n - old] = E.trk_note[i];
-    else if (n < old)
-        for (i = first + old; i < E.nnotes; i++)
-            E.trk_note[i - (old - n)] = E.trk_note[i];
-    for (i = 0; i < n; i++)
-        E.trk_note[first + i] = w[i];
-    E.nnotes = (uint16_t)(E.nnotes - old + n);
-    E.pat_has[t] |= (uint64_t)1u << p;
-    pat_shift(t, p, n - old);
-    return 1;
+    return pat_put(t, p, w, n);
 }
 /* the notes of the pattern track t plays (an edit on the SEQ page): a pattern it had not got is made, from its pattern 0
  * (trk_copy read that) */
@@ -8091,8 +8117,10 @@ void eng_locks_clear(uint32_t p)
     if (!E.loaded)
         return;
     for (i = E.nlk; i-- > 0;)
-        if (E.lk[i].pat == p)
+        if (E.lk[i].pat == p) {
+            undo_touch(E.lk[i].trk, p);
             lock_drop(i);
+        }
     for (i = 0; i < E.ntrk; i++)
         E.trk_lkey[i] = -2;
 }
@@ -8102,6 +8130,7 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
     if (!steps_inst(module) || !lock_ok(m, j) || p >= ENG_PATTERNS || k >= TRACK_STEPS)
         return -1;
     t = E.node[module].trk;
+    undo_touch(t, p);
     r = lock_row(t, m, j);
     i = r == ENG_LOCK_TARGETS ? E.nlk : lock_at(t, p, k, r);
     E.trk_lkey[t] = -2;                          /* (applied again after the track's next block) */
@@ -8184,6 +8213,7 @@ void eng_locks_shift(uint32_t module, uint32_t p, uint32_t len, int32_t d)
     if (!steps_inst(module) || !len || len > TRACK_STEPS)
         return;
     t = E.node[module].trk;
+    undo_touch(t, p);
     for (i = 0; i < E.nlk; i++)
         if (E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].at < len)
             E.lk[i].at = (uint8_t)((((int32_t)E.lk[i].at + d) % (int32_t)len + (int32_t)len) % (int32_t)len);
@@ -8284,6 +8314,229 @@ int eng_locks_record(uint8_t *out, uint32_t cap)
     }
 #undef PUT
     return n <= cap || !out ? (int)n : -1;
+}
+
+/* ---- one level of undo (#333; seq_ui.c seq_undo_press): the patterns a live take, a step record run or a clear changed,
+ * kept as they were before it (the struct `undo`, beside E). An entry: h0 = track | pattern << 8 | had << 14 | its own
+ * length << 16 | its rate byte << 24; h1 = words | rows << 9 | locks << 15; the words; each row its locks use (its rank
+ * among the track's rows | pairs << 8 | module << 16 | parameter << 24, then its further pairs, two to a word); each
+ * lock (step | its row's place among the entry's rows << 8, then its value) */
+static uint32_t undo_size(const uint32_t *e)
+{
+    uint32_t at = 2u + (e[1] & 511u), r;
+    for (r = 0; r < (e[1] >> 9 & 63u); r++)
+        at += 1u + (e[at] >> 8 & 255u) / 2u;
+    return at + 2u * (e[1] >> 15 & 127u);
+}
+static int undo_find(uint32_t t, uint32_t p)
+{
+    uint32_t i;
+    for (i = 0; i < undo.n; i += undo_size(&undo.w[i]))
+        if ((undo.w[i] & 0x3FFFu) == (t | p << 8))
+            return 1;
+    return 0;
+}
+static int undo_had(uint32_t t, uint32_t p) { return !p || (E.pat_has[t] >> p & 1u); }
+static uint32_t undo_locks(uint32_t t, uint32_t p)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < E.nlk; i++)
+        n += E.lk[i].trk == t && E.lk[i].pat == p;
+    return n;
+}
+/* track t's pattern p as it is now into d (cap words): the words written, 0 when they do not fit */
+static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
+{
+    uint32_t has = (uint32_t)undo_had(t, p), nw = has ? PAT_N(t, p) : 0u, nl = undo_locks(t, p), nr = 0, need, i, k, r, at;
+    uint8_t rows[ENG_LOCK_TARGETS];
+    for (r = 0; r < E.nlt; r++) {                /* the rows its locks use, in their order */
+        for (i = 0; i < E.nlk && !(E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].row == r); i++)
+            ;
+        if (i < E.nlk)
+            rows[nr++] = (uint8_t)r;
+    }
+    need = 2u + nw + 2u * nl;
+    for (k = 0; k < nr; k++)
+        need += 1u + E.lt[rows[k]].n / 2u;
+    if (need > cap)
+        return 0;
+    d[0] = t | p << 8 | has << 14 | (uint32_t)E.pat_len[t][p] << 16 | (uint32_t)E.pat_rate[t][p] << 24;
+    d[1] = nw | nr << 9 | nl << 15;
+    for (i = 0; i < nw; i++)
+        d[2u + i] = E.trk_note[E.pat_first[t][p] + i];
+    at = 2u + nw;
+    for (k = 0; k < nr; k++) {
+        const lrow_t *x = &E.lt[rows[k]];
+        uint32_t rank = 0;
+        for (r = 0; r < rows[k]; r++)
+            rank += E.lt[r].trk == t;
+        d[at++] = rank | (uint32_t)x->n << 8 | (uint32_t)x->mod[0] << 16 | (uint32_t)x->par[0] << 24;
+        for (r = 1; r < x->n; r += 2u)
+            d[at++] = (x->mod[r] | (uint32_t)x->par[r] << 8) | (r + 1u < x->n ? x->mod[r + 1u] | (uint32_t)x->par[r + 1u] << 8 : 0u) << 16;
+    }
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].trk == t && E.lk[i].pat == p) {
+            for (k = 0; rows[k] != E.lk[i].row; k++)
+                ;
+            d[at++] = E.lk[i].at | k << 8;
+            d[at++] = (uint32_t)E.lk[i].v;
+        }
+    return at;
+}
+/* a change to track t's pattern p is about to be made (trk_put_at, the P-lock edits): kept first while a change is open
+ * (eng_undo_begin; its first throws the undo before away), else the undo goes when it holds that pattern */
+static void undo_touch(uint32_t t, uint32_t p)
+{
+    uint32_t w;
+    if (p >= ENG_PATTERNS || !E.loaded)
+        return;
+    if (undo.open == 1u) {
+        undo.open = 2u;
+        undo.n = 0;
+        undo.state = ENG_UNDO_UNDO;
+    }
+    if (undo.open == 2u) {
+        if (undo.state != ENG_UNDO_UNDO || undo_find(t, p))
+            return;
+        if ((w = undo_capture(&undo.w[undo.n], UNDO_WORDS - undo.n, t, p)))
+            undo.n = (uint16_t)(undo.n + w);
+        else {
+            undo.state = ENG_UNDO_BIG;
+            undo.n = 0;
+        }
+    } else if ((undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && undo_find(t, p))
+        undo.state = ENG_UNDO_NONE;
+}
+/* a row an entry keeps (its word w) back among track t's rows at its rank */
+static void undo_row_put(uint32_t t, const uint32_t *w)
+{
+    uint32_t r, c = 0, pos = E.nlt, n = w[0] >> 8 & 255u, q;
+    lrow_t *x;
+    for (r = 0; r < E.nlt; r++)
+        if (E.lt[r].trk == t) {
+            if (c++ == (w[0] & 255u)) {
+                pos = r;
+                break;
+            }
+            pos = r + 1u;                        /* (fewer rows: after the track's last) */
+        }
+    for (r = E.nlt; r > pos; r--)
+        E.lt[r] = E.lt[r - 1u];
+    E.nlt++;
+    for (r = 0; r < E.nlk; r++)
+        if (E.lk[r].row >= pos)
+            E.lk[r].row++;
+    x = &E.lt[pos];
+    x->trk = (uint8_t)t;
+    x->n = (uint8_t)n;
+    x->on = 0;
+    x->v = 0;
+    x->mod[0] = (uint8_t)(w[0] >> 16);
+    x->par[0] = (uint8_t)(w[0] >> 24);
+    for (q = 1; q < n; q++) {
+        uint32_t h = w[1u + (q - 1u) / 2u] >> ((q - 1u) & 1u ? 16 : 0);
+        x->mod[q] = (uint8_t)h;
+        x->par[q] = (uint8_t)(h >> 8);
+    }
+    for (q = 0; q < n; q++)
+        E.node[x->mod[q]].locked = 1;
+}
+/* the n words of entries s put back: each pattern's notes, own length and rate, whether the track has it, and its locks
+ * with their rows where they were */
+static void undo_restore(const uint32_t *s, uint32_t n)
+{
+    uint32_t e, i, k, at, t, p;
+    for (e = 0; e < n; e += undo_size(&s[e]))   /* their locks now go (a row left with none goes too) */
+        for (t = s[e] & 255u, p = s[e] >> 8 & 63u, i = E.nlk; i-- > 0;)
+            if (E.lk[i].trk == t && E.lk[i].pat == p)
+                lock_drop(i);
+    while (E.nlt < ENG_LOCK_TARGETS) {          /* their rows back, a track's lowest rank first */
+        const uint32_t *best = 0;
+        uint32_t bt = 0;
+        for (e = 0; e < n; e += undo_size(&s[e]))
+            for (t = s[e] & 255u, at = e + 2u + (s[e + 1u] & 511u), k = 0; k < (s[e + 1u] >> 9 & 63u); k++, at += 1u + (s[at] >> 8 & 255u) / 2u)
+                if (lock_row(t, s[at] >> 16 & 255u, s[at] >> 24) == ENG_LOCK_TARGETS
+                    && (!best || t < bt || (t == bt && (s[at] & 255u) < (*best & 255u)))) {
+                    best = &s[at];
+                    bt = t;
+                }
+        if (!best)
+            break;
+        undo_row_put(bt, best);
+    }
+    for (e = 0; e < n; e += undo_size(&s[e])) {
+        uint32_t nw = s[e + 1u] & 511u, nr = s[e + 1u] >> 9 & 63u, nl = s[e + 1u] >> 15 & 127u, rows = e + 2u + nw, j;
+        t = s[e] & 255u;
+        p = s[e] >> 8 & 63u;
+        (void)pat_put(t, p, &s[e + 2u], nw);
+        if (!(s[e] >> 14 & 1u))
+            E.pat_has[t] &= ~((uint64_t)1u << p);
+        E.pat_len[t][p] = (uint8_t)(s[e] >> 16);
+        E.pat_rate[t][p] = (uint8_t)(s[e] >> 24);
+        E.trk_lkey[t] = -2;
+        for (at = rows, k = 0; k < nr; k++)
+            at += 1u + (s[at] >> 8 & 255u) / 2u;
+        for (i = 0; i < nl && E.nlk < ENG_MAX_LOCKS; i++, at += 2u) {
+            uint32_t r = rows;
+            for (j = 0; j < (s[at] >> 8 & 255u); j++)
+                r += 1u + (s[r] >> 8 & 255u) / 2u;
+            if ((r = lock_row(t, s[r] >> 16 & 255u, s[r] >> 24)) == ENG_LOCK_TARGETS)
+                continue;
+            E.lk[E.nlk].trk = (uint8_t)t;
+            E.lk[E.nlk].pat = (uint8_t)p;
+            E.lk[E.nlk].at = (uint8_t)(s[at] & 255u);
+            E.lk[E.nlk].row = (uint8_t)r;
+            E.lk[E.nlk].v = (int32_t)s[at + 1u];
+            E.nlk++;
+        }
+    }
+}
+void eng_undo_begin(int join)
+{
+    undo.open = (uint8_t)(join && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_BIG) ? 2u : 1u);
+}
+void eng_undo_end(void) { undo.open = 0; }
+int eng_undo_state(void) { return E.loaded ? undo.state : ENG_UNDO_NONE; }
+int eng_undo_swap(void)
+{
+    uint32_t e, at = undo.n, w, t, p, notes, locks, ok = 1;
+    if (!E.loaded || undo.open == 2u || (undo.state != ENG_UNDO_UNDO && undo.state != ENG_UNDO_REDO))
+        return 0;
+    notes = E.nnotes;
+    locks = E.nlk;
+    for (e = 0; e < undo.n; e += undo_size(&undo.w[e])) {   /* (what they are now kept after them: the redo) */
+        t = undo.w[e] & 255u;
+        p = undo.w[e] >> 8 & 63u;
+        notes += (undo.w[e + 1u] & 511u) - (undo_had(t, p) ? PAT_N(t, p) : 0u);
+        locks += (undo.w[e + 1u] >> 15 & 127u) - undo_locks(t, p);
+        if (ok && (w = undo_capture(&undo.w[at], UNDO_WORDS - at, t, p)))
+            at += w;
+        else
+            ok = 0;
+    }
+    if (notes > ENG_MAX_NOTES || locks > ENG_MAX_LOCKS)
+        return -1;
+    undo_restore(undo.w, undo.n);
+    if (!ok) {                                   /* (no room for both: no redo; the entries stay for eng_undo_entry) */
+        undo.state = ENG_UNDO_NONE;
+        return 1;
+    }
+    for (e = undo.n; e < at; e++)
+        undo.w[e - undo.n] = undo.w[e];
+    undo.n = (uint16_t)(at - undo.n);
+    undo.state = undo.state == ENG_UNDO_UNDO ? ENG_UNDO_REDO : ENG_UNDO_UNDO;
+    return 1;
+}
+int eng_undo_entry(uint32_t i, uint32_t *module, uint32_t *pat)
+{
+    uint32_t e;
+    for (e = 0; E.loaded && e < undo.n; e += undo_size(&undo.w[e]))
+        if (!i--) {
+            *module = (uint32_t)eng_steps_module(undo.w[e] & 255u);
+            *pat = undo.w[e] >> 8 & 63u;
+            return undo_had(undo.w[e] & 255u, *pat);
+        }
+    return -1;
 }
 
 int eng_steps_pos(uint32_t module)
