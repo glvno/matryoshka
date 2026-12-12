@@ -5,7 +5,8 @@
  * .par: what the editor's budget counts for the patch (patchbin.ts deviceBudget): parameter values, signal buffers, module
  * copies, modules, the order and Output tables' bytes, the scaled cables' bytes (#1475); eng_load must take as many.
  * .ev: lines "frame on NOTE VEL" / "frame off NOTE" (frame a multiple of 128, ascending), last line "end FRAMES"; "frame
- * pat N" / "frame song N" choose the patch's pattern / song (format 48); "frame fill 1|0" holds FILL or lets it go (#674);
+ * pat N" / "frame song N" choose the patch's pattern / song (format 48), "frame cue N" cues song entry N (#1899); "frame
+ * fill 1|0" holds FILL or lets it go (#674);
  * "frame pbeg", "frame pmem M", "frame ppar M P Q16", "frame pend": a preset load (#1545, eng_preset_*).
  * .f32: float32 stereo interleaved reference output. Prints max and rms error (full scale = 1.0).
  * HOST_CORES=1|2 renders the split segments' lane 1 deferred or on a thread (lanes_host.h, #271).
@@ -192,7 +193,7 @@ int main(int argc, char **argv)
                 int b;
                 fscanf(ev, "%u %d", &note, &b);
             }
-            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant") || !strcmp(kind, "adapt"))
+            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cue") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant") || !strcmp(kind, "adapt"))
                 fscanf(ev, "%u", &note);
             else if (!strcmp(kind, "pmem"))
                 fscanf(ev, "%u", &note);
@@ -387,6 +388,11 @@ int main(int argc, char **argv)
                 eng_pattern_set(note);
             else
                 eng_song_set(note);
+#endif
+        } else if (!strcmp(kind, "cue")) {      /* (#1899) the SONG page's cue: entry n next */
+            fscanf(ev, "%u", &note);
+#ifdef ENG_SONG_CUE /* engine_exact.sh also builds this harness with older engine headers */
+            (void)eng_song_cue((int32_t)note);
 #endif
         } else if (!strcmp(kind, "fill")) {     /* (#674) FILL held (1) or let go (0) */
             fscanf(ev, "%u", &note);

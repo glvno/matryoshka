@@ -20,6 +20,7 @@ typedef struct {
     uint32_t notes_sum, acc_n, len_sum, vel_sum, chance_sum, pitch_sum, cond_n, ratchet_sum;
     int32_t micro_sum;
     uint32_t song_sel, song_cur, song_len, song_sum, song, clear_at, del_at, msg_sum;
+    int32_t cue;                                        /* the SONG page's entry cued (#1899), -1 none */
     uint32_t fx_focus;                                  /* the device in focus is an effect in an FX drawer (fx_focus_effect) */
     uint32_t fx_on;                                     /* the effects switched on (eng_fx_on, bit e) */
     uint32_t bank;                                      /* the drum bank (D-520) */
@@ -124,6 +125,7 @@ static void ct_take(ct_snap_t *s)
     for (k = 0; (int)k < eng_song_len(song_sel); k++)
         s->song_sum = ct_fnv(s->song_sum, (uint32_t)eng_song_get(song_sel, k));
     s->song = (uint32_t)eng_song();
+    s->cue = eng_song_cued();
     s->clear_at = seq_clear_at;
     s->del_at = song_del_at;
     s->msg_sum = 0x811c9dc5u;
@@ -215,6 +217,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_ADD_ENTRY: case CE_DUP_ENTRY: return a->song_len == b->song_len + 1u;
     case CE_SONG_PLAY: return a->song != b->song;
     case CE_SONG: return a->song_sel != b->song_sel;
+    case CE_SONG_CUE: return a->cue != b->cue;
     case CE_DELETE_ENTRY: return a->song_len + 1u == b->song_len;
     case CE_BACK_STEPS: return b->page == PAGE_SONG && a->page == PAGE_SEQ;
     case CE_MENU_AREA: return a->menu_ar != b->menu_ar;
@@ -636,16 +639,22 @@ static int ct_enter(uint32_t s, uint32_t v)
         blocks(40);                                     /* (the take under way, as the live take's test above) */
         later(100);
         return seq_kbd();
-    case HS_SONG:
-        if (v > 0 || ct_load("<7PH"))
+    case HS_SONG:                                       /* (v 1: song 1 plays, the transport runs, the cursor on entry 2:
+                                                         * LFO's cue, #1899) */
+        if (v > 1 || ct_load("<7PH"))
             return 0;
         ct_seq(1, 0, 0);
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
         tap(BTN_SEL);
         song_cur = 0;
+        if (v) {
+            eng_song_set(1);
+            tap(BTN_PLAY);
+            song_cur = 1;
+        }
         later(500);
-        return page == PAGE_SONG;
+        return page == PAGE_SONG && (!v || eng_transport_running());
     case HS_MENU:
         if (v > 4 || ct_load("<7PH"))
             return 0;

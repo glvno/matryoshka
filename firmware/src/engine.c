@@ -1243,6 +1243,17 @@ static int32_t once_end_at = -1;
 /* play once: its Stop went out already, right after the pass's last tick (render_voice, clock_out.h edge -3), so the
  * transport's stop at the pass's end sends none */
 static uint8_t once_early ENG_POOL;    /* (the pool: .bss keeps its 4 KB spare, build.py) */
+/* the switch (#1899): a pattern chosen while the transport runs, a song's next entry and an entry the SONG page cued start
+ * on every Steps track the clock steps together, where the longest of them ends its pass (steps_sw_at, before the tracks
+ * run): sw_at, that sample of this block (-1 none), sw_cnt, that track's half ticks counted once it is done (every track
+ * takes them there: steps_turn_at); sw_lead, that track's node (0xFF none); song_rep, the passes its song
+ * entry has left after this one, counted on that track (D-1566); sw_k, the entry cued (-1 none: the next one; the main
+ * loop's, eng_song_cue); sw_ask, a pattern chosen (eng_pattern_set, eng_song_set) that some track still waits for */
+static int16_t sw_at = -1;
+static int8_t sw_cnt;
+static uint8_t sw_lead = 0xFFu, song_rep;
+static volatile int8_t sw_k = -1;
+static volatile uint8_t sw_ask;
 /* REC's count-in click (D-803, eng_count_in): the main loop's request (the ticks then, the bars; 0 none) counts cin_gen
  * up and a block while the transport runs takes it (cin_seen); then the bar it starts on and the one it ends on, in
  * ticks from the transport's start (eng_run_ticks), as seq_ui.c seq_cin_poll counts them */
@@ -3652,6 +3663,8 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.trk_once[nd->trk] = 0;
             E.trk_pre[nd->trk] = 0;
             steps_early[nd->trk] = -1;
+            song_rep = 0;                        /* (#1899: no entry cued, the first entry's passes from its start) */
+            sw_k = -1;
         }
         nd->ksrc = nd->type == T_DRUMMAP ? p[at] : 0u;   /* (checked once every module is read) */
         at += d->ndata;
@@ -7780,8 +7793,9 @@ void eng_pattern_set(uint32_t p)
     if (!E.loaded || p >= ENG_PATTERNS)
         return;
     E.pat_sel = (uint8_t)p;
-    for (t = 0; t < E.ntrk; t++)                  /* (m_steps: at the end of the pass, at once while stopped) */
+    for (t = 0; t < E.ntrk; t++)                  /* (m_steps: at the switch, at once while stopped) */
         E.trk_q[t] = (uint8_t)p;
+    sw_ask = 1;
 }
 int eng_pattern(void) { return E.loaded ? E.pat_sel : -1; }
 int eng_pattern_playing(uint32_t module) { return steps_inst(module) ? E.trk_pat[E.node[module].trk] : -1; }
@@ -7888,11 +7902,24 @@ void eng_song_set(uint32_t n)
     if (!E.loaded || n > ENG_SONGS)
         return;
     E.song = (uint8_t)n;
-    for (t = 0; t < E.ntrk; t++) {                /* from the end of each pass: the first entry, or the patch's pattern */
+    for (t = 0; t < E.ntrk; t++) {                /* from the switch: the first entry, or the patch's pattern (#1899) */
         E.trk_spos[t] = -1;
         E.trk_q[t] = n ? 0xFFu : E.pat_sel;
     }
+    song_rep = 0;
+    sw_k = -1;
+    sw_ask = 1;
 }
+/* the SONG page's cue (#1899): entry k of the song playing plays next, from the switch, its passes left or not (k < 0:
+ * none, the next entry again); 0 done, -1 no song plays, the transport is stopped or no such entry */
+int eng_song_cue(int32_t k)
+{
+    if (!E.loaded || !E.song || !eng_transport_running() || k >= (int32_t)E.song_n[E.song - 1u])
+        return -1;
+    sw_k = (int8_t)(k < 0 ? -1 : k);
+    return 0;
+}
+int eng_song_cued(void) { return sw_k; }
 int eng_song(void) { return E.loaded ? E.song : 0; }
 int eng_song_entry(uint32_t module) { return steps_inst(module) && E.song ? E.trk_spos[E.node[module].trk] : -1; }
 int eng_song_len(uint32_t s) { return E.loaded && s < ENG_SONGS ? E.song_n[s] : 0; }
@@ -13649,27 +13676,41 @@ static void m_drummap(const node_t *nd, inst_t *it, uint32_t n)
     it->s.dm.gap = it->s.dm.fell = 0;
 }
 
-/* track t's song entry has passes left after this one: its repeat count (ENG_SONG_REP, D-1566), counted down in
- * it->s.stp.rep from the entry's start (modules.ts stepsMore, the same) */
-#define STEPS_MORE(it, t) (E.song && E.trk_spos[t] >= 0 && (it)->s.stp.rep)
-/* the end of a pass of track t (modules.ts stepsTurn): in a song, the entry again while it has passes left, then the
- * next entry's pattern and shift (after the last, the first again); else a queued pattern. 1: a song's entry began */
-static int steps_turn(inst_t *it, uint32_t t)
+/* how a pass ends (steps_turn, #1899): TURN_OWN, a pass of a track the clock steps, between switches; TURN_ALL, the
+ * switch, every such track together (sw_at), or the start's first step; TURN_EXT, a pass of a track clocked through its
+ * clk input, which turns at the end of its own passes */
+#define TURN_OWN 0u
+#define TURN_ALL 1u
+#define TURN_EXT 2u
+/* the end of a pass of track t (modules.ts stepsTurn). At the switch, or at the end of a pass of a track clocked through
+ * clk: in a song, the next entry's pattern and shift (after the last, the first again; the entry the SONG page cued, at
+ * the switch), else a queued pattern; a track clocked through clk plays its entry its repeat count of passes first
+ * (it->s.stp.rep, D-1566). Between switches the pattern plays again, and the longest track counts its entry's passes
+ * (song_rep). 1: a song's entry began */
+static int steps_turn(inst_t *it, uint32_t t, uint32_t how)
 {
-    uint32_t s = E.song;
-    if (STEPS_MORE(it, t)) {                     /* (the entry's next pass: #1899 builds on this) */
+    uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song : 0u, k;
+    if (how == TURN_OWN) {
+        if (s && song_rep && sw_lead != 0xFFu && E.node[sw_lead].trk == t)
+            song_rep--;
+        return 0;
+    }
+    if (how == TURN_EXT && s && E.trk_spos[t] >= 0 && it->s.stp.rep) {
         it->s.stp.rep--;
         return 0;
     }
     if (E.trk_once[t] > 1u)                      /* (play once, #632: at 1 its passes are played, it loops on: steps_fire) */
         E.trk_once[t]--;
-    if (s && E.song_n[s - 1u]) {
-        int32_t k = E.trk_spos[t] + 1 >= (int32_t)E.song_n[s - 1u] ? 0 : E.trk_spos[t] + 1;
+    if (s) {
+        k = how == TURN_ALL && sw_k >= 0 && sw_k < (int32_t)E.song_n[s - 1u] ? (uint32_t)sw_k
+            : E.trk_spos[t] + 1 >= (int32_t)E.song_n[s - 1u] ? 0u : (uint32_t)(E.trk_spos[t] + 1);
         E.trk_spos[t] = (int8_t)k;
         E.trk_pat[t] = (uint8_t)ENG_SONG_PAT(E.song_pat[s - 1u][k]);
         E.trk_shift[t] = E.trk_drum[t] ? 0 : E.song_shift[s - 1u][k];
         E.trk_q[t] = 0xFFu;
         it->s.stp.rep = (uint8_t)(ENG_SONG_REP(E.song_pat[s - 1u][k]) - 1u);
+        if (how == TURN_ALL)
+            song_rep = it->s.stp.rep;
         return 1;
     }
     E.trk_shift[t] = 0;
@@ -13693,22 +13734,73 @@ int eng_steps_ht(uint32_t module)   /* (the SEQ page's: the rate as set, not as 
     t = E.node[module].trk;
     return RATE_HT[steps_rate(t, TRK_P(t), eng_get_param(module, STEPS_P_RATE))];
 }
+/* the switch (#1899; modules.ts stepsLead, the same): the longest pass in half ticks (its steps x its rate's half ticks)
+ * among the Steps tracks the clock steps and that play (not bypassed), each playing pattern p (ENG_PATTERNS: the one it
+ * plays; one it has not got: its pattern 1), the first track of the patch among equal ones; *node: that track, *ht: its
+ * half ticks a step, *ask: some such track has a pattern queued. 0: no such track */
+static uint32_t steps_lead(uint32_t p, uint32_t *node, int32_t *ht, uint32_t *ask)
+{
+    uint32_t k, best = 0, bt = 0;
+    for (k = 0; k < E.norder; k++) {
+        const node_t *x = &E.node[E.order[k]];
+        const inst_t *it;
+        uint32_t t, q, d;
+        int32_t h;
+        if (x->type != T_STEPS || x->bypass || ((x->conn >> STEPS_I_CLK) & 1u))
+            continue;
+        it = &inst_pool[x->inst0];
+        t = x->trk;
+        q = p >= ENG_PATTERNS ? TRK_P(t) : (E.pat_has[t] >> p & 1u) ? p : 0u;
+        h = RATE_HT[steps_rate(t, q, EF(it, STEPS_P_RATE))];
+        d = (uint32_t)(steps_cycle(q && E.pat_len[t][q] ? E.pat_len[t][q] : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS),
+                                   clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) * h);
+        *ask |= E.trk_q[t] != 0xFFu;
+        if (d > best || (d == best && t < bt)) {
+            best = d;
+            bt = t;
+            *node = E.order[k];
+            *ht = h;
+        }
+    }
+    return best;
+}
+/* the half ticks entry k of song s lasts from half tick h (#1899): its repeat count of the longest track's passes (*pass),
+ * and half a tick more when those steps of whole ticks start half a tick after a tick (after a step of 1/64), as m_steps
+ * counts them */
+static uint32_t steps_entry_ht(uint32_t s, uint32_t k, uint32_t h, uint32_t *pass)
+{
+    uint32_t e = E.song_pat[s][k], node, ask = 0;
+    int32_t ht = 0;
+    *pass = steps_lead(ENG_SONG_PAT(e), &node, &ht, &ask);
+    return ENG_SONG_REP(e) * *pass + (!(ht & 1) && (h & 1u));
+}
 /* Song Position (#596; modules.ts stepsFf, the same): this block's start lands ff_ticks clock ticks into the song. Track t
  * takes every step before that tick without a sound, as m_steps takes them from the top: the start's first step, each
- * pass's end with a song's next entry or a queued pattern, its times round the pattern and its passes. The steps within a
- * pass go at once; once its passes repeat (in a song: its whole song, from its second time through), as many repeats as
- * fit go at once, so a long position costs no more than a short one. A step comes a step's half ticks after the one
- * before; after a step half a tick on (1/64) a rate of whole ticks waits for the tick after, as m_steps counts. Its half
- * ticks then stand where that tick leaves them. Returns the steps the start takes on its first sample: 1 when a step falls
- * on that tick, else 0. Out of line (ENG_RARE): only a start at a Song Position takes it */
-ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int32_t *ht)
+ * pass's end, in a song each switch to the next entry (#1899: where the longest track's passes of the entry end, the
+ * track's pass cut there), its times round the pattern and its passes. The steps within a pass go at once; once its
+ * passes repeat (in a song: its whole song, from its second time through), as many repeats as fit go at once, so a long
+ * position costs no more than a short one. A step comes a step's half ticks after the one before; after a step half a
+ * tick on (1/64) a rate of whole ticks waits for the tick after, as m_steps counts. Its half ticks then stand where that
+ * tick leaves them, and song_rep says the passes the entry has left. Returns the steps the start takes on its first
+ * sample: 1 when a step falls on that tick, else 0; *cut: that step is a switch. Out of line (ENG_RARE): only a start at
+ * a Song Position takes it */
+ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int32_t *ht, int *cut)
 {
     uint32_t end = 2u * ff_ticks, h = 0, last = 0, seen = 0, a_h = 0, a_loop = 0, a_pass = 0;   /* (in half ticks) */
-    int song = E.song && E.song_n[E.song - 1u], began = 0;
-    while (h < end) {                            /* a step falls on half tick h, before the landing */
-        int32_t r = steps_cycle(*len, dir) - 1 - (int32_t)it->s.stp.visit;
-        if (it->s.stp.pos >= 0 && r > 0) {       /* the steps left before the pass's end */
+    uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song : 0u, nb = s ? 0u : UINT32_MAX, bl = 0, bp = 1, bx = 0;
+    int began = 0;
+    for (;;) {                                   /* a step, or the switch (nb), falls on half tick h, before the landing */
+        int all = h >= nb;
+        int32_t r;
+        if (all)
+            h = nb;                              /* (the switch comes before the track's next step, or with it) */
+        if (h >= end)
+            break;
+        r = steps_cycle(*len, dir) - 1 - (int32_t)it->s.stp.visit;
+        if (!all && it->s.stp.pos >= 0 && r > 0) {   /* the steps left before the pass's end and the switch */
             uint32_t m = (end - h - 1u) / (uint32_t)*ht + 1u;
+            if (nb != UINT32_MAX && (nb - h - 1u) / (uint32_t)*ht + 1u < m)
+                m = (nb - h - 1u) / (uint32_t)*ht + 1u;
             if (m > (uint32_t)r)
                 m = (uint32_t)r;
             it->s.stp.visit = (uint8_t)(it->s.stp.visit + m);
@@ -13717,10 +13809,10 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
             h = last + (uint32_t)*ht;
             continue;
         }
-        {                                        /* the pass's end, or the start's first step (m_steps's step there) */
+        {                                        /* the pass's end, the switch, or the start's first step (m_steps's step there) */
             uint32_t was = E.trk_pat[t];
             uint32_t loop = it->s.stp.loop + 1u;
-            began = steps_turn(it, t);
+            began = steps_turn(it, t, all || it->s.stp.pos < 0 ? TURN_ALL : TURN_OWN);
             it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;
             E.trk_pre[t] &= it->s.stp.pos < 0 ? 2u : 1u;   /* (the start: PRE forgotten; a pass's end: a latched fill ends, #1903) */
             *len = steps_len(it, t);
@@ -13731,7 +13823,12 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
         }
         last = h;
         h += (uint32_t)*ht + (!(*ht & 1) && (last & 1u));
-        if (!song || (began && E.trk_spos[t] == 0)) {   /* a repeat begins (the song's first entry): its second and third beginnings measure it */
+        if (all) {                               /* the next switch: the entry's passes of the longest track */
+            bl = last;
+            bx = steps_entry_ht(s - 1u, (uint32_t)E.trk_spos[t], last, &bp);
+            nb = last + bx;
+        }
+        if (!s || (began && E.trk_spos[t] == 0)) {   /* a repeat begins (the song's first entry): its second and third beginnings measure it */
             if (++seen == 2u) {
                 a_h = last;
                 a_loop = it->s.stp.loop;
@@ -13740,14 +13837,24 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
                 uint32_t per = last - a_h, k = (end - last - 1u) / per;
                 last += k * per;
                 h += k * per;
+                if (s) {
+                    nb += k * per;
+                    bl += k * per;
+                }
                 it->s.stp.loop += k * (it->s.stp.loop - a_loop);
                 it->s.stp.pass += k * (it->s.stp.pass - a_pass);
                 it->s.stp.pos = (int8_t)steps_pos_at(it, *len, dir, it->s.stp.visit, it->s.stp.loop);
             }
         }
     }
+    if (s) {                                     /* the entry's passes left: those of the longest track that end before the
+                                                  * landing go (one ending on it goes as m_steps takes its step there) */
+        uint32_t par = bx % bp, rep = bx / bp, done = end > bl + par ? (end - bl - par - 1u) / bp : 0u;
+        song_rep = (uint8_t)(rep - 1u - (done < rep ? done : rep - 1u));
+    }
     it->s.stp.count = 0;
     it->s.stp.half = 0;
+    *cut = h == end && h == nb;
     if (h == end)
         return 1;
     it->s.stp.count = (int16_t)(end - last);     /* (as the tick before would leave them; a step half a tick on, 1/64) */
@@ -13757,26 +13864,16 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
     }
     return 0;
 }
-/* PLAY from a SONG page entry (#596): the clock ticks from song s's top to the start of its entry k on the Steps track
- * `module`, each entry before it its repeat count of passes of that track from its first step (its pattern's own length
- * and rate, else the track's). A step comes a step's half ticks after the one before; an entry of whole ticks a step that
- * starts half a tick after a tick (after a step of 1/64) takes its second step on a tick, half a tick later (m_steps,
- * steps_ff). The tick holds the entry's first step, or comes half a tick before it */
-int eng_song_ticks(uint32_t module, uint32_t s, uint32_t k)
+/* PLAY from a SONG page entry (#596): the clock ticks from song s's top to the start of its entry k, each entry before
+ * it its repeat count of the longest track's passes (#1899, steps_entry_ht). The tick holds the entry's first step, or
+ * comes half a tick before it */
+int eng_song_ticks(uint32_t s, uint32_t k)
 {
-    const inst_t *it = steps_inst(module);
-    uint32_t t, j, h = 0;
-    int32_t dir;
-    if (!it || s >= ENG_SONGS || k > E.song_n[s])
+    uint32_t j, h = 0, pass;
+    if (!E.loaded || s >= ENG_SONGS || k > E.song_n[s])
         return -1;
-    t = E.node[module].trk;
-    dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3);
-    for (j = 0; j < k; j++) {                    /* (a pattern the track has not got has no length or rate of its own) */
-        uint32_t p = ENG_SONG_PAT(E.song_pat[s][j]);
-        int32_t len = E.pat_len[t][p] ? E.pat_len[t][p] : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS);
-        int32_t ht = RATE_HT[steps_rate(t, p, EF(it, STEPS_P_RATE))];
-        h += ENG_SONG_REP(E.song_pat[s][j]) * (uint32_t)(steps_cycle(len, dir) * ht) + (!(ht & 1) && (h & 1u));   /* (then even) */
-    }
+    for (j = 0; j < k; j++)
+        h += steps_entry_ht(s, j, h, &pass);
     return (int32_t)(h / 2u);
 }
 /* An internally clocked track with no reset cable, from sample i of an n-sample block: the first sample m_steps's loop must
@@ -13790,6 +13887,8 @@ static uint32_t steps_quiet(const inst_t *it, uint32_t t, uint32_t i, uint32_t n
         return i;
     if (E.tick_off >= (int32_t)i && (uint32_t)E.tick_off < e)
         e = (uint32_t)E.tick_off;
+    if (sw_at >= (int32_t)i && (uint32_t)sw_at < e)   /* (the switch, #1899) */
+        e = (uint32_t)sw_at;
     if (it->s.stp.half > 0 && E.running && i + (uint32_t)it->s.stp.half - 1u < e)
         e = i + (uint32_t)it->s.stp.half - 1u;
     if (it->s.stp.pend > 0 && i + (uint32_t)it->s.stp.pend - 1u < e)
@@ -13828,6 +13927,17 @@ static void steps_skip(inst_t *it, uint32_t t, int timed, esig_t *trig, esig_t *
     for (j = 0; j < k; j++)
         pitch[j] = it->s.stp.pitch + tr[j];
 }
+/* track t's hits to come go (#675, #677): at a stop, and where the switch cuts the step they belong to (#1899) */
+static void steps_drop(uint32_t t)
+{
+    uint32_t h;
+    for (h = 0; steps_nhits[t] && h < STEPS_HITS; h++)
+        if (steps_hits[h].hits && steps_hits[h].trk == t) {
+            steps_hits[h].hits = 0;
+            steps_nhits[t]--;
+        }
+    steps_early[t] = -1;
+}
 static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *clk = it->in[STEPS_I_CLK], *reset = it->in[STEPS_I_RESET], *tr = it->in[STEPS_I_TRANSPOSE];
@@ -13837,6 +13947,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     int32_t swing = steps_swing_of(it, nd->trk), gate = EF(it, STEPS_P_GATE);
     int ext = (nd->conn >> STEPS_I_CLK) & 1u;
     int timed;
+    int32_t swi = ext ? -1 : sw_at;              /* (the switch: this track turns with the others, #1899) */
     uint32_t i;
     if (E.trk_q[t] != 0xFFu && !E.running) {     /* stopped: a chosen pattern plays at once */
         E.trk_pat[t] = E.trk_q[t];
@@ -13850,14 +13961,8 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     timed = steps_countdown(t);
     if (n && !ext && E.running && !it->s.stp.run)   /* the start (START_AT): a half step left from the last run never steps */
         it->s.stp.half = 0;
-    if (!ext && !E.running && it->s.stp.run) {   /* stopped: the hits to come go (#675, #677) */
-        for (i = 0; steps_nhits[t] && i < STEPS_HITS; i++)
-            if (steps_hits[i].hits && steps_hits[i].trk == t) {
-                steps_hits[i].hits = 0;
-                steps_nhits[t]--;
-            }
-        steps_early[t] = -1;
-    }
+    if (!ext && !E.running && it->s.stp.run)     /* stopped: the hits to come go (#675, #677) */
+        steps_drop(t);
     /* Stopped, internally clocked, nothing sounding, no hit (nor one to come: a swung step pending at the stop fires and
      * may queue them, as engine.ts plays them), no swung step pending, no reset cable: no sample of the loop
      * below can step, fire or end a note (no tick falls: E.tick_off is -1 while stopped), so it would only count sst, keep
@@ -13880,6 +13985,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         int32_t adv = 0, sl;
+        uint32_t how = ext ? TURN_EXT : TURN_OWN;   /* (a pass's end here: steps_turn) */
         if (!ext && reset == zero_buf) {         /* samples where nothing steps, fires or ends: in one pass (#802) */
             uint32_t e = steps_quiet(it, t, i, n, timed);
             if (e > i) {
@@ -13908,11 +14014,15 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 it->s.stp.pos = -1;
                 E.trk_spos[t] = -1;              /* (a song starts again from its first entry) */
                 if (ENG_RARELY(ff_ticks)) {      /* (a Song Position: the steps up to it without a sound, #596) */
-                    adv += steps_ff(it, t, dir, &len, &ht);
+                    int cut;
+                    adv += steps_ff(it, t, dir, &len, &ht, &cut);
                     step = (ht * E.tick_len) >> 1;
                     swing = steps_swing_of(it, t);
+                    if (cut)                     /* (it lands on a switch: there the pass ends, #1899) */
+                        how = TURN_ALL;
                 } else {
                     adv++;
+                    how = TURN_ALL;              /* (every track's first step: the start is a switch) */
                 }
             }
             if (it->s.stp.half > 0 && E.running && --it->s.stp.half == 0)
@@ -13932,6 +14042,17 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                     it->s.stp.half = E.tick_len >> 1 > 0 ? E.tick_len >> 1 : 1;
                     it->s.stp.count = -1;
                 }
+            }
+            if (ENG_RARELY((int32_t)i == swi)) { /* the switch (#1899): the next pass from its first step now */
+                if (!adv || steps_next(it, len, dir).visit) {   /* (the pass cut: the step it was on, its hits and a
+                                                                 * swung step to come go; the clock counts from here) */
+                    it->s.stp.count = sw_cnt;
+                    it->s.stp.half = 0;
+                    it->s.stp.pend = 0;
+                    steps_drop(t);
+                    adv = 1;
+                }
+                how = TURN_ALL;
             }
         }
         sl = ext && it->s.stp.period > 0 ? it->s.stp.period : ext ? 6 * E.tick_len : step;   /* the gate's step length */
@@ -13955,9 +14076,14 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
         for (; adv > 0; adv--) {
             int32_t sw, d = 0;
             step_visit_t next = steps_next(it, len, dir);
-            if (next.visit == 0) {               /* the end of a pass: a song's next entry, a queued pattern */
+            if (how == TURN_ALL && next.visit) { /* (cut by the switch) */
+                next.visit = 0;
+                next.loop = it->s.stp.loop + 1u;
+            }
+            if (next.visit == 0) {               /* the end of a pass: a song's next entry, a queued pattern (the switch) */
                 uint32_t was = E.trk_pat[t];
-                steps_turn(it, t);
+                steps_turn(it, t, how);
+                how = ext ? TURN_EXT : TURN_OWN;
                 it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;   /* (trig conditions, #674) */
                 E.trk_pre[t] &= it->s.stp.pos < 0 ? 2u : 1u;   /* (the start: PRE forgotten; a pass's end: a latched fill ends, #1903) */
                 len = steps_len(it, t);
@@ -14018,86 +14144,96 @@ stopped:
     it->s.stp.run = E.running;
 }
 
-/* play once (D-820): the sample of this block on which the pass of the Steps track nd ends (steps_turn), -1 none; from
+/* the switch (#1899): the sample of this block on which the pass of the Steps track nd ends (steps_turn), -1 none; from
  * where it stands before the block, its clock's steps counted as m_steps will count them (the start, a step half a tick
- * on, the block's ticks); a reset edge is not foreseen (modules.ts stepsTurnAt, the same) */
-static int32_t steps_turn_at(const node_t *nd, uint32_t n)
+ * on, the block's ticks); a reset edge is not foreseen (modules.ts stepsTurnAt, the same). *cnt: its half ticks counted
+ * once that sample is done (stp.count), which every track takes there, so that they count on together */
+static int32_t steps_turn_at(const node_t *nd, uint32_t n, int32_t *cnt)
 {
     const inst_t *it = &inst_pool[nd->inst0];
     uint32_t t = nd->trk;
     int32_t len = steps_len(it, t), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), need, q;
-    int32_t ht = steps_ht(it, t);
+    int32_t ht = steps_ht(it, t), ticks = 2 * (E.tick_n - tick_skip);
     int32_t count = it->s.stp.count, half = it->s.stp.half;
-    if (!E.running || STEPS_MORE(it, t))         /* (its song entry plays again: no end of its passes, D-1566) */
-        return -1;
-    if (!it->s.stp.run)                          /* (the start: its first step, a pass's start, on START_AT) */
-        return START_AT;
     need = it->s.stp.pos < 0 ? 1 : steps_cycle(len, dir) - it->s.stp.visit;   /* steps to the pass's end */
     if (half > 0 && half - 1 < (int32_t)n && (E.tick_off < 0 || half - 1 <= E.tick_off)) {
-        if (--need == 0)
+        if (--need == 0) {
+            *cnt = count + (half - 1 == E.tick_off ? ticks : 0);
             return half - 1;
+        }
         half = 0;
     }
     if (E.tick_off >= 0) {
-        if (half > 0 && --need == 0)
+        if (half > 0 && --need == 0) {
+            *cnt = count + ticks;
             return E.tick_off;
+        }
         for (q = tick_skip; q < E.tick_n; q++)
             if ((count += 2) >= ht) {
                 count = 0;
-                if (--need == 0)
+                if (--need == 0) {
+                    *cnt = 2 * (E.tick_n - 1 - q);
                     return E.tick_off;
+                }
             }
+        if ((ht & 1) && count + 1 == ht) {       /* (a step half a tick on that this tick sets going, 1/64: m_steps) */
+            int32_t a = E.tick_off + (E.tick_len >> 1 > 0 ? E.tick_len >> 1 : 1);
+            if (a < (int32_t)n && --need == 0) {
+                *cnt = -1;
+                return a;
+            }
+        }
     }
     return -1;
 }
-/* play once (D-820): the sample of this block on which the last track still playing its passes ends them (every such
- * track on its last pass and ending it in this block, the latest of them), -1 none (engine.ts the same) */
-static int32_t steps_once_at(uint32_t n)
+/* the switch (#1899): the sample of this block where every Steps track the clock steps turns together (-1 none), and
+ * sw_lead. That is where the longest of them (steps_lead) ends its pass: with a pattern chosen, in a song once its entry
+ * has played its passes on that track (D-1566) or the SONG page cued an entry, and in play once (D-820); never on the
+ * start's first step, which every track takes as its own (m_steps) */
+ENG_RARE int32_t steps_sw_at(uint32_t n)
 {
-    uint32_t k;
-    int32_t end = -1;
-    if (once_st != 2u)
+    uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u];
+    int32_t ht;
+    sw_lead = steps_lead(ENG_PATTERNS, &node, &ht, &ask) ? (uint8_t)node : 0xFFu;
+    sw_ask = (uint8_t)ask;
+    if (sw_lead == 0xFFu || (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0)
+        || !inst_pool[E.node[node].inst0].s.stp.run)
         return -1;
-    for (k = 0; k < E.norder; k++) {
-        const node_t *nd = &E.node[E.order[k]];
-        int32_t a;
-        if (nd->type != T_STEPS || E.trk_once[nd->trk] < 2u)
-            continue;
-        a = E.trk_once[nd->trk] == 2u ? steps_turn_at(nd, n) : -1;
-        if (a < 0)
-            return -1;
-        end = a > end ? a : end;
+    {
+        int32_t c = 0, a = steps_turn_at(&E.node[node], n, &c);
+        sw_cnt = (int8_t)c;
+        return a;
     }
-    return end;
 }
-/* play once (D-820), with the FM-1's own clock: the ticks from this block's start to the one on which the last track still
- * playing its passes ends them (the next pass's tick 0, which clock out does not send: once_check), 1 the block's first;
- * the steps counted as steps_turn_at counts them, from where each track stands before the block (a step every ht / 2
- * ticks); 0 when not foreseen within 63 ticks (a track with passes to go, one not started, a step half a tick on: 1/64).
- * Its uses: the Stop right after the pass's last tick, and FM-1 LINK's stop word (render_voice) */
+/* play once (D-820): the sample of this block where the switch ends the last pass or song entry (-1 not in this block);
+ * from there no track plays a note more (steps_fire) */
+static int32_t steps_once_at(void)
+{
+    return once_st == 2u && sw_lead != 0xFFu && E.trk_once[E.node[sw_lead].trk] == 2u ? sw_at : -1;
+}
+/* play once (D-820), with the FM-1's own clock: the ticks from this block's start to the one on which the longest track
+ * (sw_lead) ends the last pass (the next pass's tick 0, which clock out does not send: once_check), 1 the block's first;
+ * its steps counted as steps_turn_at counts them, from where it stands before the block (a step every ht / 2 ticks); 0
+ * when not foreseen within 63 ticks (passes to go, not started, a step half a tick on: 1/64). Its uses: the Stop right
+ * after the pass's last tick, and FM-1 LINK's stop word (render_voice) */
 ENG_RARE uint32_t steps_once_ticks(void)
 {
-    uint32_t k, end = 0;
-    for (k = 0; k < E.norder; k++) {
-        const node_t *nd = &E.node[E.order[k]];
-        const inst_t *it;
-        int32_t ht, need, q;
-        if (nd->type != T_STEPS || E.trk_once[nd->trk] < 2u)
-            continue;
-        it = &inst_pool[nd->inst0];
-        ht = steps_ht(it, nd->trk);
-        if (E.trk_once[nd->trk] > 2u || !it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1) || STEPS_MORE(it, nd->trk))
-            return 0;
-        need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit;
-        if (need < 1)
-            return 0;
-        q = (ht - it->s.stp.count + 1) / 2;     /* (the next step's tick, then a step every ht / 2) */
-        q = (q < 1 ? 1 : q) + (need - 1) * (ht / 2);
-        if (q > 63)
-            return 0;
-        end = (uint32_t)q > end ? (uint32_t)q : end;
-    }
-    return end;
+    const node_t *nd;
+    const inst_t *it;
+    int32_t ht, need, q;
+    if (sw_lead == 0xFFu || E.trk_once[E.node[sw_lead].trk] != 2u || (E.song && E.song_n[E.song - 1u] && song_rep && sw_k < 0))
+        return 0;
+    nd = &E.node[sw_lead];
+    it = &inst_pool[nd->inst0];
+    ht = steps_ht(it, nd->trk);
+    if (!it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1))
+        return 0;
+    need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit;
+    if (need < 1)
+        return 0;
+    q = (ht - it->s.stp.count + 1) / 2;         /* (the next step's tick, then a step every ht / 2) */
+    q = (q < 1 ? 1 : q) + (need - 1) * (ht / 2);
+    return q > 63 ? 0u : (uint32_t)q;
 }
 
 /* The step sequencer (modules.ts seq): out is the current step all the time, gate follows the clock unless the step is a
@@ -17608,7 +17744,12 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                         ENG_PROF(3, E.arp[k].node, 0);     /* include note scheduling in this module's CPU cost */
                     }
         }
-        once_end_at = ENG_RARELY(once_st == 2u) ? steps_once_at(n) : -1;   /* (play once: where a shorter track's looping
+        sw_at = -1;                                     /* the switch (#1899): where every track turns together this block */
+        if (ENG_RARELY(E.running && (E.song || sw_ask || once_st == 2u)))
+            sw_at = (int16_t)steps_sw_at(n);
+        else if (ENG_RARELY(!E.running))
+            sw_k = -1;                                  /* (stopped: no entry cued, D-543's start from the first) */
+        once_end_at = ENG_RARELY(once_st == 2u) ? steps_once_at() : -1;   /* (play once: where a shorter track's looping
                                                                          * ends, D-820) */
         if (ENG_RARELY(once_st == 2u) && !clk_ext && E.tick_n > 0 && !once_early) {   /* play once's end ahead (the */
             uint32_t k1 = steps_once_ticks();   /* 1.42.0 RC's n4): an FM-1 that follows runs its clock up to a tick and
@@ -17640,6 +17781,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
         item_post = (uint8_t)(vl_pa || gl.on);      /* (item_after: either scales outputs this block) */
         render_sched(n);
+        if (ENG_RARELY(sw_at >= 0))
+            sw_k = -1;                                  /* (the entry cued has begun) */
         E.frames += n;
         ENG_TMARK(1);
         if (n == ENG_BLOCK)

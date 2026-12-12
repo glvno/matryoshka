@@ -1389,6 +1389,11 @@ static void panel_edges(uint32_t p, uint32_t rel)
     if (page == PAGE_SEQ && seq_map() >= 0 && !sr_on && (((p >> BTN_LFO & 1u) && (panel_held >> BTN_ACC & 1u))
                                        || ((p >> BTN_ACC & 1u) && (panel_held >> BTN_LFO & 1u))))
         seq_row_drone();                            /* LFO + FX, outside step record: the selected row a drone (#384, D-819) */
+    if (page == PAGE_SONG && (p >> BTN_LFO & 1u)) {   /* LFO on the SONG page (#1899): the cursor's entry next; not the
+                                                     * patch's LFO button */
+        p &= ~(1u << BTN_LFO);
+        song_cue_press();
+    }
     if (page == PAGE_SEQ && seq_play_keys()) {            /* the piano keyboard: OCT changes octave; FX and LFO belong to this page */
         p &= ~((1u << BTN_ACC) | (1u << BTN_LFO));
     } else if (page == PAGE_SEQ) {                  /* the SEQ page: OCT- / OCT+ page through a long track (the roll with FX held:

@@ -64,7 +64,7 @@ export function patternStrip(ops: PatternStripOps, opts: { compact?: boolean } =
   label.className = 'pat-name';
   const pick = document.createElement('select');
   pick.className = 'pat-pick';
-  pick.title = 'the patch’s pattern: every track plays its pattern of this number (one it has not got: its first). While playing, each track takes it at the end of its pass';
+  pick.title = 'the patch’s pattern: every track plays its pattern of this number (one it has not got: its first). While playing, every track takes it together when the longest track’s pass ends';
   pick.onchange = () => ops.select(Number(pick.value));
   pick.onkeydown = (e) => e.stopPropagation();
   const lenSel = document.createElement('select');

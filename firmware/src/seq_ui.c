@@ -3142,14 +3142,16 @@ static void seq_draw(int full)
  *                   entry inserted before it
  *   K2              the entry's shift, -12..+12 semitones (a track that plays a Drum map is never shifted)
  *   K3              the entry's repeat count, x1, x2, x4, x8 (D-1566)
- *   K4              right: the song plays (from the end of each track's pass, its first entry), left: the pattern again
+ *   K4              right: the song plays (from the switch, its first entry), left: the pattern again
  *   ALGO            the song, 1..8 (while one plays, that one plays)
+ *   LFO             while the song shown plays: the cursor's entry plays next, from the switch (where the longest
+ *                   track's pass ends, #1899); on the entry cued: the cue goes
  *   SEQ held + REC  deletes the entry, asked first (REC again within 3 s), as the track clear
  *   PRESET          the pattern, as on the SEQ page
  *   SEL / HOME      back to the SEQ page
  * The entry the selected track plays is marked (a coral triangle and number, #582; stopped: none, the bar says SONG n
- * STOPPED); only the rows that changed are redrawn. Edits go into the running patch (SAVE
- * keeps them) and to the editor (SONG_NOW, PATTERN_NOW). */
+ * STOPPED), and the bar names the entry cued (SONG 1 PLAYS, NEXT 05); only the rows that changed are redrawn. Edits go
+ * into the running patch (SAVE keeps them) and to the editor (SONG_NOW, PATTERN_NOW). */
 #define SONG_ROWS 8u
 #define SONG_Y 44u
 #define SONG_RH 19u
@@ -3158,7 +3160,7 @@ static uint8_t song_cur, song_top;      /* the cursor (an entry, or the song's l
 static char song_text[SONG_ROWS + 3u][48] UI_POOL;   /* the rows, the info, the footer and the hint as drawn (a row's first byte: 1 the cursor, 2 not, | 4 the entry playing) */
 static uint8_t song_ok;                 /* the page is on the LCD as song_text says */
 static int16_t song_shown_play = -2;    /* the entry playing as drawn */
-static int8_t song_shown_run = -1;      /* the transport as the bar last said it (SONG n PLAYS / STOPPED) */
+static int16_t song_shown_run = -1;     /* the transport and the entry cued as the bar last said them (song_bar_key) */
                                         /* song_del_at: SEQ held + REC: fm1_ms | 1 of the press that asked, 0 none */
 static uint8_t song_del_k;              /* ... the entry it asked for */
 
@@ -3178,7 +3180,7 @@ static uint32_t song_play_spp(void)
     int mod = seq_module(), t;
     if (page != PAGE_SONG || mod < 0 || eng_song() != song_sel + 1 || !song_cur || song_cur >= song_len())
         return 0;
-    t = eng_song_ticks((uint32_t)mod, song_sel, song_cur);
+    t = eng_song_ticks(song_sel, song_cur);
     return t <= 0 ? 0u : (uint32_t)t / 6u < 16383u ? (uint32_t)t / 6u : 16383u;
 }
 /* the page about to open (panel.c, SEL tapped on the SEQ page): the song playing, else the last one shown */
@@ -3470,18 +3472,43 @@ static void song_del_press(void)
     seq_msg_due = seq_msg_buf;
     seq_msg_ms = SEQ_CLEAR_MS;
 }
+/* LFO on the SONG page (#1899): while the song shown plays, the cursor's entry plays next, on every track together where
+ * the longest track's pass ends (the engine's switch); LFO on the entry cued takes the cue back */
+static void song_cue_press(void)
+{
+    if (eng_song() != song_sel + 1 || !eng_transport_running()) {
+        seq_msg_due = MSG_CUE_IDLE;
+        return;
+    }
+    if (song_cur >= song_len()) {
+        seq_msg_due = "NO ENTRY HERE";
+        return;
+    }
+    if (eng_song_cued() == song_cur) {
+        (void)eng_song_cue(-1);
+        seq_msg_due = MSG_CUE_OFF;
+    } else {
+        (void)eng_song_cue(song_cur);
+        put2(put(seq_msg_buf, MSG_CUE_NEXT), song_cur + 1)[0] = 0;
+        seq_msg_due = seq_msg_buf;
+    }
+}
+/* what the SONG bar says of the transport and the entry cued (song_poll redraws it when that changes) */
+static int16_t song_bar_key(void) { return (int16_t)((eng_transport_running() != 0) | (eng_song_cued() + 1) << 1); }
 static void song_bar(void)
 {
-    char b[32], *p = b;
+    char b[40], *p = b;
     p = put(p, MSG_SONG);
     *p++ = (char)('1' + song_sel);
-    song_shown_run = (int8_t)(eng_transport_running() != 0);
-    p = put(p, eng_song() == song_sel + 1 ? (song_shown_run ? MSG_SONG_RUNS : MSG_SONG_STOPPED) : eng_song() ? " (SONG " : " (PATTERN P");
+    song_shown_run = song_bar_key();
+    p = put(p, eng_song() == song_sel + 1 ? (song_shown_run & 1 ? MSG_SONG_RUNS : MSG_SONG_STOPPED) : eng_song() ? " (SONG " : " (PATTERN P");
     if (eng_song() && eng_song() != song_sel + 1) {
         *p++ = (char)('0' + eng_song());
         p = put(p, " PLAYS)");
     } else if (!eng_song())
         p = put(put2(p, eng_pattern() + 1), ")");
+    else if (eng_song_cued() >= 0)               /* (SONG 1 PLAYS, NEXT 05) */
+        p = put2(put(p, MSG_SONG_NEXT), eng_song_cued() + 1);
     *p = 0;
     bar_text(b, C_ACC);
 }
@@ -3604,9 +3631,10 @@ static void song_poll(void)
         song_del_at = 0;
     if (page == PAGE_SONG && song_playing() != song_shown_play && !ui_dirty)
         ui_dirty = 1;
-    if (page == PAGE_SONG && song_shown_run >= 0 && song_shown_run != (eng_transport_running() != 0)
+    if (page == PAGE_SONG && song_shown_run >= 0 && song_shown_run != song_bar_key()
         && (!msg_until || fm1_ms >= msg_until))
-        header_draw();                           /* (PLAY or stop: SONG n PLAYS / STOPPED, #582; not over a message) */
+        header_draw();                           /* (PLAY or stop: SONG n PLAYS / STOPPED, #582; an entry cued or begun,
+                                                  * #1899; not over a message) */
 }
 
 /* the main loop, every pass: the LEDs, and the cells when the playhead moved */

@@ -186,6 +186,10 @@
 #define MSG_SONG "SONG "                                /* the SONG bar: then the song's number */
 #define MSG_SONG_RUNS " PLAYS"
 #define MSG_SONG_STOPPED " STOPPED"
+#define MSG_SONG_NEXT ", NEXT "                         /* SONG 1 PLAYS, NEXT 05: the entry LFO cued (#1899) */
+#define MSG_CUE_OFF "NEXT: AS THE SONG GOES"            /* LFO on the entry cued: the cue goes */
+#define MSG_CUE_NEXT "NEXT: ENTRY "                     /* NEXT: ENTRY 05, from the end of the longest track's pass */
+#define MSG_CUE_IDLE "PLAY THE SONG FIRST"              /* LFO with this song not playing, or stopped */
 
 /* MIDI learn (midi_learn.c, #1067) */
 #define MSG_LEARN "LEARN "                              /* LEARN name: MOVE A CONTROL */

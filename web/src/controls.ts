@@ -59,12 +59,12 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
-  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo',
+  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
 /** the conditions a row can show under (help_ui.c hc_<name>); '!name': when it is false */
-export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_run', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec'] as const;
+export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_run', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec', 'song_runs'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
 export interface ControlRow {
@@ -244,7 +244,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'track', gesture: { do: [E('ALGO')] }, does: 'track', sheet: { drum: 140, roll: 180, live: 40 }, effect: 'track', hint: 'ALGO track',
     help: 'the track shown, which the page arms' },
   { id: 'pattern', gesture: { do: [E('PRESET')] }, does: 'pattern', sheet: { drum: 60, roll: 190, live: 50 }, effect: 'pattern',
-    help: 'the patch’s pattern, 1..64: running, each track takes it at the end of its pass; stopped, at once. A track without that pattern plays its first' },
+    help: 'the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. A track without that pattern plays its first' },
   { id: 'accent', gesture: { hold: 'FX', do: [WHITE] }, does: 'accent', sheet: { drum: 30 }, effect: 'accent', hint: 'FX acc' },
   { id: 'tie', gesture: { hold: 'LFO', do: [WHITE] }, does: 'tie', sheet: { drum: 100 }, effect: 'tie',
     help: 'the note held on through that step (again: untie). With no note of the row before that step, the tie wraps round the loop: the row’s last note goes on across the loop’s end to it, and on the note’s own step it becomes a drone that never starts again (again: one step)' },
@@ -340,6 +340,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'how many passes the entry plays before the next: ×1, ×2, ×4 or ×8 (the row shows X2..X8)' },
   { id: 'song-play', gesture: { do: [K('4')] }, does: 'song on / off', sheet: { song: 70 }, effect: 'song_play',
     help: 'right: the song plays; left: the pattern again' },
+  { id: 'song-cue', gesture: { do: [B('LFO')] }, does: 'play entry next', when: 'song_runs', sheet: { song: 75 }, effect: 'song_cue',
+    help: 'the cursor’s entry plays next, on every track together where the longest track’s pass ends, whatever passes the entry playing has left (the bar says SONG 1 PLAYS, NEXT 05); LFO on that entry again takes it back. Stopped, PLAY starts from the cursor’s entry' },
   { id: 'song-sel', gesture: { do: [E('ALGO')] }, does: 'song 1-8', sheet: { song: 80 }, effect: 'song', hint: 'ALGO song' },
   { id: 'song-preset', gesture: { do: [E('PRESET')] }, does: 'selected pattern', sheet: { song: 90 }, effect: 'pattern', hint: 'PRESET pat' },
   { id: 'song-delete', gesture: { hold: 'SEQ', do: [B('REC')] }, does: 'delete entry', sheet: { song: 100 }, effect: 'delete_entry', hint: 'SEQ+REC del',
@@ -406,7 +408,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   step: { _: 'turn the selected pitch on or off at that step', drum: 'turn the selected sound on or off at that step' },
   'row-select': 'pick a drum sound, silently', accent: 'accent that step (play it louder)',
   'step-record': 'write notes one step at a time, from the first step shown', 'step-record-there': 'step record starting from that step',
-  pattern: 'change pattern (1..64; running: at the end of the pass)', 'song-page': 'arrange patterns into a song',
+  pattern: 'change pattern (1..64; running: when the longest track’s pass ends)', 'song-page': 'arrange patterns into a song',
   'pattern-new': 'keep a copy of this pattern in the pattern store',
   'pattern-load': 'load stored patterns into this pattern as you turn',
   clear: 'clear the whole track (press REC again to confirm)', 'steps-page': 'show the next or previous 16 steps',
@@ -430,6 +432,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   'song-entry': 'pick a song entry', 'song-pattern': 'set which pattern the entry plays', 'song-add': 'add an entry at the end',
   'song-dup': 'insert a copy of the entry before it', 'song-shift': 'transpose the entry (−12..+12)', 'song-repeat': 'play the entry 1, 2, 4 or 8 times', 'song-play': 'play the song, or loop the pattern',
   'song-sel': 'pick one of 8 songs', 'song-preset': 'change the selected pattern', 'song-delete': 'delete the entry (press REC again to confirm)',
+  'song-cue': 'play this entry next, from the end of the pass',
   'song-back': 'back to the steps page',
   // the settings menu
   'menu-save': 'save settings and close', 'menu-areas': 'next or previous settings area', 'menu-pages': "next or previous page of the area",
@@ -570,7 +573,7 @@ export const CONDITION_TEXT: Record<Condition, string> = {
   fx_rack: 'a patch with an effect or an FX drawer', pattern_store: 'while the pattern store is on',
   oct_banks: 'the keys on a drum track of more than 11 rows', drum_banks: 'a drum track of more than 8 rows',
   learning: 'while MIDI learn mode waits for a knob or a drum key (HOME + SEL)', fx_effect: 'an effect, in an FX drawer or on the canvas',
-  live_rec: 'while REC records and an armed track drives the device',
+  live_rec: 'while REC records and an armed track drives the device', song_runs: 'while the song shown plays',
 };
 
 /** a gesture in words: "HOME held + PRESET", "a held step + K2", "OCT- / OCT+" */

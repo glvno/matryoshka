@@ -635,7 +635,7 @@ describe('Song Position (#596; firmware/test/clock_in_test.c the same)', () => {
         e.clockTick(); // one MIDI clock a block, both runs alike
         e.render(l, r);
       };
-      const state = (): object[] => tracks().map((s) => ({ pos: s.pos, visit: s.visit, count: s.count, half: s.half, songPos: s.songPos, rep: s.rep, pat: s.pat, loop: s.loop, pass: s.pass }));
+      const state = (): object[] => tracks().map((s) => ({ pos: s.pos, visit: s.visit, count: s.count, half: s.half, songPos: s.songPos, rep: s.song.rep, pat: s.pat, loop: s.loop, pass: s.pass }));
       const loops0 = (): void => tracks().forEach((s) => (s.loop = 0)); // (the times round count from the start in both runs)
       e.clockExternal(true);
       for (let k = 0; k < 4; k++) tick();

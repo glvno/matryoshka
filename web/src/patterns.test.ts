@@ -71,15 +71,15 @@ describe('patterns and songs: the model', () => {
     expect(v.modules.find((m) => m.id === out.id)).not.toHaveProperty('seq');
   });
 
-  it('a pattern a track has not got plays its first; a pattern without its own length or rate takes the track\'s', () => {
+  it('a pattern a track has not got plays its first; a pattern without its own length, rate or swing takes the track\'s', () => {
     const { tracks } = rig([6]);
     const t = tracks[0];
     t.notes = [note(0, 1, 60)];
     t.patterns = [null, { notes: [note(1, 1, 61)], len: 3 }, {}];
-    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, own: true });
-    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, own: false });
-    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, own: true });
-    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, own: true });
+    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: true });
+    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: false });
+    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, swing: 50, own: true });
+    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, swing: 50, own: true });
     expect(patternOf(t, 40).own).toBe(false);
   });
 });
@@ -178,7 +178,7 @@ describe('patterns and songs: playing', () => {
     return { e, ...r };
   }
 
-  it('running, a chosen pattern plays on each track from the end of its own pass', () => {
+  it('running, a chosen pattern plays on every track together where the longest track\'s pass ends (#1899)', () => {
     const { e } = two();
     e.transport(true);
     expect(notes(e, 1)).toEqual([60]);
@@ -186,7 +186,7 @@ describe('patterns and songs: playing', () => {
     expect(e.patternView().tracks.map((t) => [t.pat, t.queued])).toEqual([[0, 1], [0, 1]]);
     const x = both(e, 5);
     expect(x.l).toEqual([61, 62, 63, 64, 65]); // A: steps 2..4, then pattern 2
-    expect(x.r).toEqual([53, 54, 56, 57, 58]); // B (3 steps): its pass ends sooner
+    expect(x.r).toEqual([53, 54, 52, 56, 57]); // B (3 steps) loops its pass until A's (4 steps) ends, then both switch
     expect(e.patternView().tracks.map((t) => [t.pat, t.queued])).toEqual([[1, -1], [1, -1]]);
   });
 
