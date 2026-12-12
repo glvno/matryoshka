@@ -201,6 +201,39 @@ describe("REC's count-in click (D-803)", () => {
     e.transport(true);
     expect(clicks(run(e, 96000).l, 96000)).toEqual([]);
   });
+
+  // #1893: from a stop the count-in is time before the pattern, not its first bars
+  it('from a stop (countStart): the transport held through the bars, then it starts at step 1 and runs on', () => {
+    const { p } = rig([{ len: 16, at: [0, 4, 8, 12] }]);
+    const e = new Engine(SR);
+    e.load(p);
+    e.countStart(2);
+    const { l, running } = run(e, 96000 * 4);
+    expect(clicks(l, 96000 * 2)).toEqual([0, 23999, 47999, 71999, 95999, 119999, 143999, 167999]);
+    const flips = (from: number): number => [...l.subarray(from, from + 200).keys()].filter((i) => i > 0 && Math.sign(l[from + i]) !== Math.sign(l[from + i - 1])).length;
+    expect(flips(95999)).toBeGreaterThan(1.8 * flips(119999));   // (bar 2's beat 1 higher)
+    const first = running.indexOf(true);
+    expect(first * 128).toBeGreaterThanOrEqual(192000 - 128);
+    expect(first * 128).toBeLessThan(192000 + 128);
+    const r = rises(l);
+    expect(r[0]).toBeGreaterThanOrEqual(192000);   // step 1's note on the downbeat, none before it
+    expect(r[0]).toBeLessThan(192000 + 256);
+    expect(r.filter((x) => x < 96000 * 4 - 1000)).toHaveLength(8);   // (two whole passes: it runs on)
+    expect(e.transportRunning).toBe(true);
+  });
+
+  it('from a stop: REC off (0 bars) ends it with the transport left stopped', () => {
+    const { p } = rig([{ len: 16, at: [0] }]);
+    const e = new Engine(SR);
+    e.load(p);
+    e.countStart(1);
+    run(e, 30080);
+    e.countIn(0);
+    const { l, running } = run(e, 96000 * 2);
+    expect(clicks(l, l.length)).toEqual([]);
+    expect(running.some((x) => x)).toBe(false);
+    expect(e.onceState).toBe(0);
+  });
 });
 
 describe('CLICK (GLO › TIME › TEMPO › CLICK)', () => {

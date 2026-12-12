@@ -877,11 +877,16 @@ int eng_transport_running(void);
  * on each beat (not in eng_render's output: eng_click_mix adds it, D-820), then the transport starts and each Steps track
  * the clock steps plays its pattern once, or the song's entries once each; a shorter track loops on until the longest
  * ends; then the transport stops by itself (its edges then come out of eng_clock_out as 2 / -2, or -3 a tick before the stop and -1 at it). eng_transport ends it where it is. eng_once_state: 0 not, 1 counting in,
- * 2 playing */
+ * 2 playing. eng_count_start (REC's count-in from a stop, D-803; engine.ts countStart): the same count-in of `bars` bars
+ * (1, 2, beat 1 of each higher), the transport held stopped meanwhile; then it runs on as PLAY's would, from `at` clock
+ * ticks into the song (eng_transport_at's), not told on eng_clock_out's edge (PLAY's Start or Continue, asked for at the
+ * press, waits for it: eng_start_waits) */
 #define ENG_PLAY_ONCE
 void eng_play_once(void);
+#define ENG_COUNT_START
+void eng_count_start(uint32_t bars, uint32_t at);
 int eng_once_state(void);
-uint32_t eng_once_beat(void);          /* the count-in's beat, 0.. its beats a bar less one (0 until it counts) */
+uint32_t eng_once_ticks(void);         /* the count-in's clock ticks so far (0 until it counts) */
 /* REC's count-in click (D-803; engine.ts countIn): a click on each beat of `bars` bars from the transport's start or, running
  * already at `at` (eng_ticks then), from the next bar line, as seq_ui.c counts them; 0 bars: none. A stop ends it */
 #define ENG_COUNT_IN
@@ -955,7 +960,7 @@ void eng_stop_clk(uint32_t clk);
 int32_t eng_count_in_left(uint32_t *bars);
 uint32_t eng_clock_count(void);           /* eng_clock_tick's count, unchanged */
 uint32_t eng_link_counts(uint32_t *cins); /* (DIAG) clicks begun; *cins: REC's count-ins begun | adopted ones << 8 */
-int eng_start_waits(void);                /* a start (or play once's count-in) waits for the lead's tick */
+int eng_start_waits(void);                /* a start (or play once's count-in, or REC's from a stop) waits for its tick */
 /* Note Out (D-1366, main.c clock_out.h): the MIDI notes the Note Out modules sent in the last eng_render, up to `max`, in
  * the order of their samples: each one's sample in the render in off[k] and its USB MIDI packet in pkt[k] (code index 9
  * with Note On 0x9n, note, velocity 1..127; code index 8 with Note Off 0x8n, note, 0). A Note Off the render had no room

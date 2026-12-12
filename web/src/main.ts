@@ -1146,10 +1146,13 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
     host.playOnce();
     if (editor.playing) (editor.playing = false), clockOut.transport(false), syncPlayBtn();
   },
-  // REC's count-in on the emulated FM-1 (D-803): the browser engine clicks on its beats (following a connected FM-1, its own
-  // click plays there)
+  // REC's count-in on the emulated FM-1 (D-803): the browser engine clicks on its beats; from a stop (bars | 0x80, the Song
+  // Position << 8, #1893) it holds the transport through them and starts it on the downbeat (following a connected FM-1,
+  // its own click plays there)
   cin: (bars) => {
-    if (!mirror.following) host.countIn(bars);
+    if (mirror.following) return;
+    if (bars & 0x80) host.countStart(bars & 3, (bars >>> 8) * 6);
+    else host.countIn(bars);
   },
   origin: (m, pat, identity) => fm1Event({ kind: 'origins', update: { kind: 'change', record: { module: m, pattern: pat, identity } } }, 'emu'),
   track: (m, notes, pat) => fm1Event({ kind: 'track', module: m, notes, pat }, 'emu'),

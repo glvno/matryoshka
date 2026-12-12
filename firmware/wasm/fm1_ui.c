@@ -27,7 +27,8 @@ WASM_IMPORT("transport") void js_transport(uint32_t run);
 /* SEQ held + PLAY began play once (#632): the page's engine counts in and plays once itself, with the click (the
  * transport's starts and stops play once makes here are not told: the page's own come from its engine) */
 WASM_IMPORT("once") void js_once(void);
-/* REC's count-in began (bars) or ended early (0) (D-803): the page's engine clicks on its beats, as play once's */
+/* REC's count-in began (bars) or ended early (0) (D-803): the page's engine clicks on its beats, as play once's; from a
+ * stop (#1893): bars | 0x80 | the Song Position the start lands on << 8, the page's transport held through it */
 WASM_IMPORT("cin") void js_cin(uint32_t bars);
 /* the SEQ page edited a track (its notes as they are now: n words at `at` in memory, track.ts noteWord, of the pattern it
  * plays, 0-based), muted a track: module = its index in the binary */
@@ -214,7 +215,7 @@ static void midi_send(uint32_t status, uint32_t d1, uint32_t d2)
 }
 static void midi_send_play(uint32_t b, uint32_t spp)   /* PLAY's Start / Continue after Song Position / Stop (#596) */
 {
-    if (!cfg.transport_out)
+    if (!cfg.transport_out || !b)               /* (0: nothing waits here, it went at once) */
         return;
     if (b == 0xFBu)
         js_midi(0xF2u, spp & 127u, spp >> 7 & 127u);
