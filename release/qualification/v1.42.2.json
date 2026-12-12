@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "version": "1.42.2",
+  "firmware_product": "FM-1_7014202",
+  "source_commit": "8d76c34ffa97f44370cd4f1f41e88f6ef6a312a2",
+  "source_tree": "5db825a544cafa45e15ebba57b163481a8e9dd53",
+  "frozen_commit": "8d76c34ffa97f44370cd4f1f41e88f6ef6a312a2",
+  "status": "automated, lean (the owner, chat 2026-12-11: \"yes, ship it, skip any redundant checks\"; D-144): CI on the branch; the USB and link host tests; engine_exact against v1.42.1; emu:boot --link and emu:smoke on the RC; rig A: install, state check and a duplex USB audio check from a Mac on the RC; reused results cited",
+  "release_approval": {
+    "status": "owner (michael glaviano) chat 2026-12-11, via the main agent: 1.42.2 from release/1.42.2 off v1.42.1 with #1886, #1887 and #1889; \"yes, ship it, skip any redundant checks\"; the main agent ships (D-1769)",
+    "scope": "Publication of v1.42.2 from the tag on release/1.42.2: the frozen commit plus only this record, the qualified package in web/public/firmware/ and the coverage record (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1769 (frozen on release/1.42.2 = 8d76c34f; D-1162: a release branch off v1.42.1, since main holds #1873 and #1875 for 1.43)",
+  "patch_format": 78,
+  "factory_content": {
+    "version": 33,
+    "set": "b5d20b",
+    "layout": 7,
+    "format": 73,
+    "help": [
+      "10216278"
+    ],
+    "bytes": 72018,
+    "sha256": "db0aca235946399e4237022319e622c8d07be1283f76b0c3b867c37c26b2fb31",
+    "vs_base": "byte for byte v1.42.1's region"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.42.2.fwsc",
+      "size": 610615,
+      "sha256": "e0536484beda6d3fd67fb5af254db080525091c1475f2c5727531a021bca5b45"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.42.2-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.42.2-app.bin",
+      "size": 572108,
+      "sha256": "d5c6f9d64b2c7768527816e25531cef0b6aa98a5580792259cf964f4c6905193"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.42.2.json",
+      "size": 431,
+      "sha256": "adee17e0d0cfa1bd8da6d0dcc993f81dbef2f6637b0a8b66e2ed80b82c68f8ea"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 568172,
+      "sha256": "14a2401043111de247f889d12d67dc73a34718fe4a780458184a0e7ed4875f2a"
+    }
+  },
+  "build_manifest_sha256": "eaeb5e6a1af8d0d418843e6b51d4c30600b463016deda5f73a9fe197e3c6f20e",
+  "build": "release run 48911902027: image 572108 B; RAM .data+.bss 20836 B of 24960; pool 418900 B of 427136",
+  "ci_runs": {
+    "release": 48911902027,
+    "web_rc": 48912157103,
+    "firmware_targeted": 48911904610,
+    "web_targeted": 48911908108
+  },
+  "coverage": "release/coverage/v1.42.2: current, measured 8d76c34f (web RC run 48912157103, D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.3 s emulated in 80.1 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1422/build/emu/boot)",
+  "full_scenarios": "not run (owner ruling: the emulator has no USB audio; nothing else changed since v1.42.1)",
+  "smoke": "326 checks, 0 failed, 0 level warnings; 592.3 s emulated in 303.8 s; snapshots in build/emu/smoke",
+  "one_core_scenario": "reused from v1.42.0: 9 of 9 checks passed",
+  "rejudge": null,
+  "host_tests": {
+    "usb_test": "ok   update mode's descriptors = the pinned MIDI-only bytes",
+    "usb_return_test": "Settings across versions (#1765): upgrade, downgrade and back, cut writes, the claim",
+    "m1_link_test": "OK"
+  },
+  "old_format": [
+    "tools/engine_exact.sh v1.42.1 on F: deleted build/exact (KEEP_EXACT=1 keeps it)",
+    "reused from v1.42.0's record (no engine or patch format file changed between v1.42.0 and F): tools/old_format.sh v1.41.2 on F: exit 0 (engine files changed: firmware/src/engine.c, firmware/src/engine.h, web/src/engine.ts, web/src/modules.ts)",
+    "reused from v1.42.0's record (no engine or patch format file changed between v1.42.0 and F): tools/engine_exact.sh v1.41.2 on F: exit 0",
+    "reused from v1.42.0's record (no engine or patch format file changed between v1.42.0 and F): tools/golden.sh on F: exit 0"
+  ],
+  "hardware": {
+    "method": "build/release-1.42.2/prep/rig1422.sh: rig A (serial 415035443333360f105d4c5c0720da78; EDITOR IGNORE; the Chrome check waived by the owner's ruling 2026-12-11): one install of the RC package, the state check (build/release-1.33.0/prep/rig133.py state), a 20 s duplex USB audio check from the Mac with the USB counters (m1_link.py ureturn, uac); criteria in the script's header, written before the run",
+    "install": "protocol 1, max modules 254, max cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.42.2",
+    "state": [
+      "ok   firmware 1.42.2: les 255, flash ok, patch loaded, delays 255, firmware 1.42.2",
+      "ok   factory region set b5d20b:  set b5d20b, 72018 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text 10216278: in the region; Bluetooth radio p",
+      "ok   2 cores, none barred: st passed 72, failed 0; refused jobs 0; jobs done 3731; core 1 stack 1768 B used; longest wait 19 us since the last read",
+      "ok   MASTER above the measurement floor (master_q12 567: -10.62 dB against the reference 1925; the quietest check -70.6 dBFS at least 20 dB over the capture floor -120.0 dBFS / quantization -101.1): 5",
+      "ok   GLO > MIDI > NOTES: MIDI CHANNEL 1, MIDI OUT OFF, MPE EXP OFF: {'MIDI CHANNEL': '1', 'MIDI OUT': 'OFF', 'MPE EXP': 'OFF'}",
+      "ok   GLO > TIME > SYNC OUT: CLOCK OUT OFF, TRANSPORT OUT ON: {'CLOCK OUT': 'OFF', 'TRANSPORT OUT': 'ON'}",
+      "ok   GLO > TIME > TEMPO: TEMPO GLOBAL 137: TIME | TEMPO | GLOBAL 137 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | OFF | CLICK | INIT | KEYS WIRED | 137 | = OCT =",
+      "ok   GLO > LINK > CONNECTIONS: BLUETOOTH OFF, FM-1 LINK OFF, EDITOR IGNORE: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'EDITOR': 'IGNORE'}"
+    ],
+    "duplex": {
+      "other sizes 0": true,
+      "dropped 0": true,
+      "44/45 packets": true,
+      "player in/out jumps, overloads 0": true,
+      "uac overruns, missed, stalls 0": true,
+      "rejudge": "harness fault: the player ended on SIGINT without its \"final\" line; its last line (in_frames 1103360, in_jumps 0, out_jumps 0, overloads 0) judged by the same criteria; original in duplex-verdict-original.json"
+    },
+    "originals": "build/release-1.42.2/qual/rig"
+  },
+  "owner_rulings": {
+    "lean checks": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent",
+      "ruling": "\"yes, ship it, skip any redundant checks\"",
+      "finding": "every 1.42.0 / 1.42.1 result the three changes (usb.c, main.c DIAG pages, modular.c NOINIT counters) cannot reach is reused"
+    },
+    "full emu:scenarios": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent",
+      "ruling": "not run for 1.42.2",
+      "finding": "the emulator does not emulate USB audio, and nothing else changed since v1.42.1; emu:boot --link and emu:smoke ran on the RC"
+    },
+    "Windows": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent",
+      "ruling": "ship on the hosts' declared support for USB Audio Class 2.0, with no Windows test",
+      "finding": "Windows needs Windows 10 version 1703 or later for the FM-1's USB audio and MIDI (CHANGELOG 1.42.2, D-1866)"
+    },
+    "GAUZE": {
+      "by": "owner (michael glaviano), chat 2026-12-11, via the main agent",
+      "ruling": "the owner's FM-1 GAUZE runs the UAC2 spike build (sha256 3acc060f...), installed on his go with emu:smoke waived by him",
+      "finding": "field evidence, not a check of this package"
+    }
+  },
+  "field_evidence": [
+    "the owner's iPhone on the UAC2 spike package (one clock source): clean in every setup tried, 44.1 kHz with the microphone included (issue #1702, chat 2026-12-11)",
+    "the same iPhone on 1.42.0 and on main's package with #1887 alone (UAC1): crackles at 44.1 kHz, buffer 35 (issue #1702); #1887 alone does not fix it",
+    "rig A on #1889's main package (firmware run 48910502162): the install round trip 1.42.0 and back, and the 60 s Mac duplex check (build/usb1702/uac2pr)"
+  ],
+  "reused": [
+    "per-PR CI (green at merge on main): #1886, #1887, #1889",
+    "engine: old formats and golden from v1.42.0's record (no engine, module or patch format file changed); engine_exact re-run on F against v1.42.1: bit-identical",
+    "editor: v1.42.1's editor checks (the editor is v1.42.1's; only the version number changed); the web RC suite re-run on F for the coverage record",
+    "rig link checks and the full emu:scenarios on the bridge: v1.42.0's record (the editor link, proto.c and the sequencer unchanged)",
+    "rig A install round trip (1.42.0 and back) and the 60 s Mac duplex: #1889's main package (firmware run 48910502162, usb.c identical to F's), build/usb1702/uac2pr"
+  ],
+  "reused_hardware": {
+    "v1.42.0": "build/release-1.42.0/prep/rig142.py all: one unattended run on rig A (the test rig: USB 0x01140000, serial 415035443333360f105d4c5c0720da78, from the shipped 1.41.2 at snap-normal1412) and rig B (serial 55150384a0cb03103343523753373535, backed up first and restored), the two over FM-1 LINK; criteria"
+  }
+}
