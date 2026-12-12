@@ -12,7 +12,7 @@
  *        KiB -> 24 / 408 KiB: the four voices' state and buffers live in the pool; 1.27: 128 B more to the pool, which
  *        the effects' module table left .bss for, engine.c node_t fxrun; 1.33: 4 KiB of the main stack, as free pool,
  *        #1450 / #1452, D-373; 1.37: 512 B more of the main stack, to RAM, for FM-1 Live's state, #1716; 1 KiB more of
- *        it for FM-1 LINK's state, #595, D-1375; 1 KiB of the supervisor stack, as free pool, #1904, D-373's proposed
+ *        it for FM-1 LINK's state, #595, D-1375; 1 KiB of the supervisor stack, as free pool, #1904, D-373's
  *        amendment); tools/build.py reads both lengths from here
  * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry. Main stack 10,496 B, supervisor stack 6,912 B
  *        (it held at most 3,244 B on the test FM-1 and in the emulator; 1 KiB to the pool in #1904);
