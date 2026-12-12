@@ -178,7 +178,7 @@ describe('patterns and songs: playing', () => {
     return { e, ...r };
   }
 
-  it('running, a chosen pattern plays on each track from the end of its own pass', () => {
+  it('running, a chosen pattern plays on every track together where the longest track\'s pass ends (#1899)', () => {
     const { e } = two();
     e.transport(true);
     expect(notes(e, 1)).toEqual([60]);
@@ -186,7 +186,7 @@ describe('patterns and songs: playing', () => {
     expect(e.patternView().tracks.map((t) => [t.pat, t.queued])).toEqual([[0, 1], [0, 1]]);
     const x = both(e, 5);
     expect(x.l).toEqual([61, 62, 63, 64, 65]); // A: steps 2..4, then pattern 2
-    expect(x.r).toEqual([53, 54, 56, 57, 58]); // B (3 steps): its pass ends sooner
+    expect(x.r).toEqual([53, 54, 52, 56, 57]); // B (3 steps) loops its pass until A's (4 steps) ends, then both switch
     expect(e.patternView().tracks.map((t) => [t.pat, t.queued])).toEqual([[1, -1], [1, -1]]);
   });
 

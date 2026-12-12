@@ -9,7 +9,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // held). A module reading another group's per-part output gets the sum over those parts; a per-part module reading a
 // shared output gets that one buffer.
 
-import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
+import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsLead, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
 import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
@@ -724,6 +724,7 @@ export class Engine {
     this.harmHears = this.armedKeys.length ? new Set(this.harms.filter((h) => mainKeysTo.has(h.node.id)).map((h) => h.node.id)) : null;
     this.harmById = new Map(this.harms.map((h) => [h.node.id, h]));
     this.tracks = this.order.filter((n) => n.type === 'steps');
+    for (const t of this.tracks) (t.inst[0].state as StepsState).host = t; // (the switch reads every track's: stepsLead)
     for (const t of this.tracks) (t.inst[0].state as StepsState).coalesce = chainedHarmonizer(source);
     for (const id of this.thruHeld.keys()) if (!this.tracks.some(n => n.id === id)) this.thruHeld.delete(id);
     this.lockRuns = new Map(lockPlan(source, patch).map((t) => [
@@ -1099,7 +1100,7 @@ export class Engine {
     s.notes = stepsPattern(s).notes;
   }
   /** the song state the tracks share (Main's `seq`) and the selected pattern */
-  private song: StepsSong = { song: 0, songs: [] };
+  private song: StepsSong = { song: 0, songs: [], at: -1, cnt: 0, lead: -1, rep: 0, cue: -1 };
   private pattern = 0;
   /** what trig conditions read (#674): FILL, and the tracks in module order (a load makes the list again); the hits to come
    * of ratchets and micro timing (#675, #677) */
@@ -1117,8 +1118,8 @@ export class Engine {
   set recQuantize(q: number) {
     this.conds.quant = q === REC_QUANT_HALF || q === REC_QUANT_OFF ? q : REC_QUANT_FULL;
   }
-  /** the patch's pattern (0-based; track.ts SeqState.pattern): each track plays it from the end of its pass, at once while
-   * the transport is stopped (from the next block) */
+  /** the patch's pattern (0-based; track.ts SeqState.pattern): every track the clock steps plays it from the switch (#1899:
+   * together, where the longest track's pass ends), at once while the transport is stopped (from the next block) */
   setPattern(p: number): void {
     this.pattern = Math.min(PATTERNS_MAX - 1, Math.max(0, Math.round(p)));
     for (const node of this.tracks) {
@@ -1130,14 +1131,23 @@ export class Engine {
   setSongs(songs: readonly SongEntry[][]): void {
     this.song.songs = songs.map((x) => x.map((e) => ({ ...e })));
   }
-  /** the song that plays (0: none, the selected pattern; 1..SONGS_MAX): from the end of each track's pass, its first entry */
+  /** the song that plays (0: none, the selected pattern; 1..SONGS_MAX): from the switch, its first entry */
   setSong(n: number): void {
     this.song.song = Math.min(SONGS_MAX, Math.max(0, Math.round(n)));
+    this.song.rep = 0;
+    this.song.cue = -1;
     for (const node of this.tracks) {
       const s = node.inst[0].state as StepsState;
       s.songPos = -1;
       s.queued = this.song.song ? -1 : this.pattern;
     }
+  }
+  /** the FM-1's SONG page cue (#1899; engine.c eng_song_cue): entry k of the song playing next, from the switch (k < 0:
+   * none); false when no song plays or the transport is stopped */
+  cueEntry(k: number): boolean {
+    if (!this.song.song || !this.transportRunning || k >= (this.song.songs[this.song.song - 1]?.length ?? 0)) return false;
+    this.song.cue = k < 0 ? -1 : k;
+    return true;
   }
   /** what the tracks play: the selected pattern, the song (0 none) and per track the pattern playing, the queued one (-1
    * none) and the song entry (-1 none yet) */
@@ -2563,17 +2573,20 @@ export class Engine {
           x.frames = this.frames;
         }
       }
-      // play once (D-820): where the last track still playing its passes ends them in this block (-1 not here); a shorter
-      // track loops on until then (engine.c steps_once_at, the same)
-      let onceAt = -1;
-      if (this.once === 2)
-        for (const node of this.tracks) {
-          const st = node.inst[0].state as StepsState;
-          if (st.once < 2) continue;
-          const a = st.once === 2 ? stepsTurnAt(st, node.inst[0].eff, run, run ? tick : -1, nt, n, tickSkip) : -1;
-          if (a < 0) { onceAt = -1; break; }
-          onceAt = Math.max(onceAt, a);
-        }
+      // the switch (#1899; engine.c steps_sw_at, the same): where every track the clock steps turns together this block, at
+      // the end of the longest one's pass, with a pattern chosen, in a song once its entry's passes are played on that track
+      // or an entry is cued, and in play once
+      const sg = this.song;
+      sg.at = -1;
+      if (run) {
+        const on = sg.song > 0 && !!sg.songs[sg.song - 1]?.length;
+        const { lead, ask } = stepsLead(this.conds.tracks, -1);
+        sg.lead = lead ? lead.trk : -1;
+        if (lead && (on || ask || this.once === 2) && !(on && sg.rep > 0 && sg.cue < 0) && lead.run)
+          sg.at = stepsTurnAt(lead, lead.host!.inst[0].eff, tick, nt, n, tickSkip, tickLen, sg);
+      } else sg.cue = -1; // (stopped: no entry cued, D-543's start from the first)
+      // play once (D-820): where the switch ends the last pass or song entry (-1 not here); a shorter track loops on until then
+      const onceAt = this.once === 2 && sg.lead >= 0 && this.conds.tracks[sg.lead].once === 2 ? sg.at : -1;
       for (const node of this.tracks) (node.inst[0].state as StepsState).onceAt = onceAt;
       // idle parts (partQuiet): woken by a note, else run every IDLE_CHECK-th block, each part in its own (staggered, #434)
       this.groups.forEach((g, gi) =>
@@ -2600,6 +2613,7 @@ export class Engine {
         }
         if (node.type === 'steps') this.locksStep(node);
       }
+      if (sg.at >= 0) sg.cue = -1; // (the entry cued has begun)
       if (n === BLOCK)
         this.groups.forEach((g, gi) =>
           g.parts.forEach((x, v) => {

@@ -1111,6 +1111,7 @@ int eng_song_entry(uint32_t module);                 /* the entry a track plays 
 int eng_song_len(uint32_t s);                        /* song s's entries (0-based s) */
 int eng_song_ticks(uint32_t s, uint32_t k);          /* clock ticks from song s's top to its entry k (#1899: each entry the
                                                       * longest track's passes), -1 none */
+#define ENG_SONG_CUE                                 /* (#1899: eng_song_cue exists; host_test.c's older builds) */
 int eng_song_cue(int32_t k);                         /* the SONG page's cue (#1899): entry k of the song playing next, from
                                                       * the switch (k < 0: none); 0 done, -1 no song plays or stopped */
 int eng_song_cued(void);                             /* the entry cued, -1 none */
