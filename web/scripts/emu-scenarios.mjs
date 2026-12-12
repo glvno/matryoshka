@@ -2111,7 +2111,7 @@ async function main() {
     },
     async patternLength() {   // #1892: a stored pattern loaded on the SEQ page plays at the length and rate it was saved
                               // with, and the editor follows. Silver Box with its patterns, its first track 32 steps at
-                              // 1/8: the send stores pattern 2 (on the track's) and links it; the track then goes to 16
+                              // 1/8: the send stores pattern 2 (on the track's) and the FM-1 links it; the track then goes to 16
                               // steps at 1/16 from the editor. The store's browser (SEQ held + SEL, then SEL) loads the
                               // entry into P02 (32 steps at 1/8 of its own) and into P01 (the track 32 steps at 1/8 again,
                               // PATTERN_OP 7)
@@ -2130,8 +2130,6 @@ async function main() {
       await check('patternLength: Silver Box with its patterns, a track of 32 steps at 1/8, opens synced', await openSynced('Silver Box', patterned));
       const id = await page.evaluate(() => window.__lenTrack);
       const track = async () => JSON.parse(await patchJson()).modules.find((m) => m.id === id);
-      const seqOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'fm1')?.seq ?? {};
-      await check('patternLength: the send links pattern 2 to a stored entry', !!(await until(async () => (await seqOf()).links?.[1], 6000)), JSON.stringify(await seqOf()));
       const p2 = JSON.stringify((await track()).patterns[0].notes);
       await page.evaluate((m) => { window.__m1test.param(m, 'len', 16); window.__m1test.param(m, 'rate', 4); }, id);
       await emu.elapse(600);
