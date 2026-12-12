@@ -2285,9 +2285,31 @@ static int seq_arm_label(char *out, int *rec)
 }
 
 static void seq_lrec_poll(void);                /* (live P-lock recording, below) */
-/* the main loop, every pass (seq_poll): the notes the engine recorded laid over their tracks; the transport stopped (PLAY,
- * the editor, MIDI Stop) ends recording (and a count-in), the count-in goes on, else the armed tracks record
- * (seq_rec_sync: another patch, an arm); REC's LED off the page */
+/* SEQ held + LFO while REC records (#1900, D-1564), every pass: the notes that start on each recording track's step
+ * playing go, with their condition and timing words, so the notes the playhead passes go, notes played meanwhile too; 1
+ * when some went (not inlined: its scratch off the main loop's frame) */
+static __attribute__((noinline)) uint32_t seq_erase_notes(void)
+{
+    const uint32_t *ws;
+    uint32_t w[TRACK_NOTES_MAX], done = 0;
+    int t, n = eng_steps_count(), mod, pos, i, nn, m;
+    for (t = 0; t < n; t++)
+        if (seq_mod_armed(mod = eng_steps_module((uint32_t)t)) && (pos = eng_steps_pos((uint32_t)mod)) >= 0) {
+            nn = eng_steps_notes((uint32_t)mod, &ws);
+            for (i = m = 0; i < nn; i++)
+                if ((int)(ws[i] & 63u) != pos)
+                    w[m++] = ws[i];
+            if (m < nn) {
+                (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)m);
+                seq_sync(mod);
+                done = 1;
+            }
+        }
+    return done;
+}
+/* the main loop, every pass (seq_poll): the notes the engine recorded laid over their tracks, and those erased; the
+ * transport stopped (PLAY, the editor, MIDI Stop) ends recording (and a count-in), the count-in goes on, else the armed
+ * tracks record (seq_rec_sync: another patch, an arm); REC's LED off the page */
 static void seq_take(void)
 {
     uint32_t m, w, done = 0, join = 0;
@@ -2309,22 +2331,10 @@ static void seq_take(void)
     }
     if (last >= 0)
         seq_sync(last);
+    if (seq_erase && seq_rec && !seq_cin)
+        done |= seq_erase_notes();
     if (done && page == PAGE_SEQ)
         ui_dirty = ui_dirty ? ui_dirty : 1;
-    if (seq_erase && seq_rec && !seq_cin) {      /* SEQ held + LFO while REC records (#1900, D-1564): each recording
-                                                  * track's step playing loses its notes, and a note going on through it
-                                                  * ends before it (eng_steps_set off), so the notes the playhead passes
-                                                  * go, notes played meanwhile too */
-        int t, n = eng_steps_count(), mod, pos;
-        for (t = 0; t < n; t++)
-            if (seq_mod_armed(mod = eng_steps_module((uint32_t)t)) && (pos = eng_steps_pos((uint32_t)mod)) >= 0
-                && eng_steps_get((uint32_t)mod, (uint32_t)pos) > 0) {
-                eng_steps_set((uint32_t)mod, (uint32_t)pos, 0u);
-                seq_sync(mod);
-                if (page == PAGE_SEQ)
-                    ui_dirty = ui_dirty ? ui_dirty : 1;
-            }
-    }
     if (sr_on == 2u && eng_transport_running())  /* REC follows the transport (D-801): a start by any means (MIDI Start or
                                                   * Continue from USB, TRS or Bluetooth, FM-1 LINK, play once's downbeat)
                                                   * makes step record a live take at once, with no count-in: the

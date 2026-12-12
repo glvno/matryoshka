@@ -111,7 +111,7 @@ const at = (order: number, states: readonly HelpState[]): Partial<Record<HelpSta
 const but = (...out: HelpState[]): HelpState[] => ALL.filter((s) => !out.includes(s));
 const SEQ_STATES: HelpState[] = ['drum', 'roll', 'live', 'song', 'step'];
 /** SEQ held + LFO while REC records (#1900, D-1564), on a device page and in a live take */
-const ERASE_NOTES_HELP = 'while REC records: SEQ held + LFO erases the notes of every recording track on the step it plays, and on each step the playhead reaches while LFO stays down (the bar says ERASE NOTES). A note going on through such a step ends before it, and notes played meanwhile go too. SEQ may be let go once LFO is down; neither SEQ’s release nor LFO’s does its own job';
+const ERASE_NOTES_HELP = 'while REC records: SEQ held + LFO erases the notes of every recording track that start on the step it plays, and on each step the playhead reaches while LFO stays down (the bar says ERASE NOTES). A longer note from an earlier step keeps its length; notes played meanwhile go too. SEQ may be let go once LFO is down; neither SEQ’s release nor LFO’s does its own job';
 
 const B = (button: Button): Part => ({ button });
 const E = (encoder: Encoder): Part => ({ encoder });
