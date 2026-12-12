@@ -12,13 +12,13 @@ Measures how well the FM-1 teaches itself ([D-134](../../docs/ledger/releases.md
 - `selftest.py`: proves every check without an agent: for each goal, scripted actions that reach it and actions that don't.
 - `judge.md`: the instructions for a judge agent that scores the forecasts.
 - `run.py`: one session from start to summary: the owner agent, then the grader and the judge.
-- `watch.py`: a page that shows a session live, newest action first, and plays what each action sounded like.
+- `watch.py`: a page that shows a session live, newest action first: each screen with the owner's reasoning and thinking before it (from `transcript.jsonl`) and its forecast, and what each action sounded like.
 
 ## Running it
 
 1. `tools/fm1_sim/build.sh` (again after any firmware change), then `tools/fm1_sim/selftest.py`.
 2. `tools/fm1_sim/watch.py` for the live view: http://localhost:8765/. Press **listen live** to hear each action's sound as it arrives (a browser plays sound only after a tap). `?s=NAME` shows an older session.
-3. `tools/fm1_sim/run.py GOAL`, for example `run.py tempo`. It runs Claude Code (`claude -p`) as the owner, on Haiku unless `--model` names another, in an empty folder outside the checkout so the owner never reads the repository's notes. Then it grades the session and runs the judge (`--judge-model`, Sonnet by default; `--no-judge` skips it). Everything lands in `build/fm1_sim/sessions/<time>-<goal>-<model>/`: `goal.txt`, `transcript.jsonl`, `grade.json`, `judge.json` and `summary.json`, which names the models used.
+3. `tools/fm1_sim/run.py GOAL`, for example `run.py tempo`. It runs Claude Code (`claude -p`) as the owner, on Haiku unless `--model` names another, in an empty folder outside the checkout so the owner never reads the repository's notes. Then it grades the session and runs the judge (`--judge-model`, Sonnet by default; `--no-judge` skips it). The owner's thinking is kept as text (the `showThinkingSummaries` setting; without it only a signature is kept). Everything lands in `build/fm1_sim/sessions/<time>-<goal>-<model>/`: `goal.txt`, `transcript.jsonl`, `grade.json`, `judge.json` and `summary.json`, which names the models used.
 
 Run one owner at a time: the viewer shows the newest session.
 

@@ -3,7 +3,7 @@
 """One naive-owner session for a goal (goals.py), start to summary: the owner agent (fm1-naive-owner.md) plays the
 simulated FM-1 through server.py with Claude Code (`claude -p`), then grade.py checks the goal and a judge agent
 (judge.md) scores the forecasts. Everything lands in the session's folder: goal.txt, transcript.jsonl (the owner's
-stream), grade.json, judge.json, judge.txt and summary.json; watch.py shows the session live as it plays.
+stream, its thinking summarized as text), grade.json, judge.json, judge.txt and summary.json; watch.py shows the session live as it plays.
   tools/fm1_sim/run.py GOAL [--model haiku] [--judge-model sonnet] [--no-judge] [--budget USD] [--timeout MIN]
 The owner and the judge run in an empty folder outside the checkout, so neither reads the repository's own notes."""
 import argparse, json, os, re, subprocess, sys, tempfile, time
@@ -14,6 +14,7 @@ SESSIONS = os.path.join(ROOT, "build", "fm1_sim", "sessions")
 sys.path.insert(0, HERE)
 import goals as G  # noqa: E402
 
+THINKING = {"showThinkingSummaries": True}         # the owner's thinking as text in its transcript (else only a signature)
 TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "wait", "listen", "done"]
 
 
@@ -64,6 +65,7 @@ def main():
     print("session:", d, flush=True)
     t0 = time.time()
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
+                             "--settings", json.dumps(THINKING),
                              "--mcp-config", os.path.join(work, "mcp.json"), "--strict-mcp-config",
                              "--allowedTools", ",".join("mcp__fm1__" + t for t in TOOLS), "--max-budget-usd", str(a.budget)],
                             goal["text"], work, os.path.join(d, "transcript.jsonl"), a.timeout * 60)
@@ -82,7 +84,7 @@ def main():
         if os.path.exists(os.path.join(d, "judge.json")):
             judge = json.load(open(os.path.join(d, "judge.json")))
     summary = {"goal": a.goal, "text": goal["text"], "start": goal["start"], "level": goal["level"],
-               "model": model or a.model, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
+               "model": model or a.model, "owner_settings": THINKING, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
                "actions": grade.get("actions"), "said": grade.get("said"), "owner_note": res.get("result"),
                "owner_turns": res.get("num_turns"), "owner_cost_usd": res.get("total_cost_usd"), "owner_minutes": round(owner_s / 60, 1),
                "owner_exit": rc, "judge_cost_usd": jcost,

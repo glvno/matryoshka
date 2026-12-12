@@ -5,7 +5,7 @@ action, the player's prediction and what was heard, newest first, and plays what
 simulator's own render, audio-N.wav: "listen live" plays each one as it arrives). Serves build/fm1_sim/sessions/: the
 newest session, or ?s=NAME for another (the page lists them).
   tools/fm1_sim/watch.py [PORT]   then open http://localhost:PORT/ (default 8765; 127.0.0.1 only)"""
-import http.server, json, os, sys
+import http.server, json, os, sys, urllib.parse
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "build", "fm1_sim", "sessions"))
 os.makedirs(ROOT, exist_ok=True)
@@ -13,6 +13,7 @@ PAGE = b"""<!doctype html><meta charset=utf-8><meta name=viewport content="width
 <title>FM-1 naive owner</title>
 <style>body{font:15px system-ui;margin:12px;background:#111;color:#ddd}img{width:min(480px,92vw);border:1px solid #444}
 .s{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px;border-top:1px solid #333;padding-top:10px}.t{max-width:560px}.t b{color:#fff}
+.why{color:#bbb;font-size:13px;white-space:pre-wrap;border-left:3px solid #555;padding-left:8px;margin:6px 0;max-height:16em;overflow:auto}.why.k{color:#c9b6ff;border-color:#7a5cc9}
 .x{color:#9cf}.h{color:#fc9}.d{color:#8f8;font-size:18px}.g{color:#fff;background:#223;padding:8px;border-radius:6px}
 button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #666;background:#333;color:#fff}button.on{background:#264;border-color:#6c6}
 #bar{position:sticky;top:0;background:#111;padding:6px 0;z-index:2;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -43,12 +44,16 @@ async function tick(){
         const a=Object.assign({},e.args), x=a.expect||''; delete a.expect;
         const div=document.createElement('div'); div.className='s';
         div.innerHTML=`<img src="${S}${e.screen}">`+(e.settled?`<img src="${S}${e.settled}" title="a moment later">`:'')+
-          `<div class=t><b>step ${e.step}: ${e.tool}</b> ${esc(Object.entries(a).map(([k,v])=>k+'='+v).join(' '))}`+
+          `<div class=t><div class=r id="r${e.step}"></div><b>step ${e.step}: ${e.tool}</b> ${esc(Object.entries(a).map(([k,v])=>k+'='+v).join(' '))}`+
           (x?`<p class=x>expects: ${esc(x)}</p>`:'')+(e.heard?`<p class=h>heard: ${esc(e.heard.replace(/\\n/g,' \\u00b7 '))}</p>`:'')+
           (e.audio?`<audio controls preload=none src="${S}${e.audio}"></audio>`:'')+`</div>`;
         L.prepend(div)});
       heardUpTo=lines.length; seen=lines.length; next();
     }
+    const rs=await fetch('reasoning.json?'+(q.get('s')?'s='+encodeURIComponent(q.get('s'))+'&':'')+'t='+Date.now());
+    if(rs.ok){const R=await rs.json();for(const[k,v]of Object.entries(R)){const el=document.getElementById('r'+k);if(!el)continue;
+      const h=(v.thinking?`<div class="why k">thinking: ${esc(v.thinking)}</div>`:'')+(v.text?`<div class=why>${esc(v.text)}</div>`:'');
+      if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}}}
     const g=await fetch(S+'goal.txt?'+Date.now()); if(g.ok) document.getElementById('goal').innerHTML='<p class=g>'+esc(await g.text())+'</p>';
     const d=await fetch(S+'done.json?'+Date.now());
     let h='';
@@ -66,6 +71,62 @@ setInterval(tick,700);tick();
 </script>"""
 
 
+SEEN = {}                                       # a transcript's reading so far: its path -> [offset, tool calls, pending]
+
+
+def reasoning(name):
+    """Each step's reasoning (the text and thinking the owner wrote before its tool call), from the session's
+    transcript.jsonl (run.py's stream), read on from where it was last read; matched to log.jsonl's steps by tool and
+    arguments (a call the server refused has no step: its reasoning goes with the next one)"""
+    d = os.path.join(ROOT, name)
+    path = os.path.join(d, "transcript.jsonl")
+    if not os.path.isfile(path) or not os.path.realpath(path).startswith(os.path.realpath(ROOT) + os.sep):
+        return {}
+    st = SEEN.setdefault(os.path.realpath(path), [0, [], {"text": [], "thinking": []}])
+    with open(path, "rb") as f:
+        f.seek(st[0])
+        for raw in f:
+            if not raw.endswith(b"\n"):
+                break                                   # (a line still being written: read next time)
+            st[0] += len(raw)
+            if b'"type":"assistant"' not in raw:
+                continue
+            try:
+                m = json.loads(raw)
+            except ValueError:
+                continue
+            for c in m.get("message", {}).get("content", []):
+                if c.get("type") in ("text", "thinking") and c.get(c["type"], "").strip():
+                    st[2][c["type"]].append(c[c["type"]].strip())
+                elif c.get("type") == "tool_use":
+                    st[1].append((c.get("name", ""), c.get("input", {}), {k: "\n\n".join(v) for k, v in st[2].items()}))
+                    st[2] = {"text": [], "thinking": []}
+    out, k = {}, 0
+    calls = st[1]
+    try:
+        log = [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))]
+    except (OSError, ValueError):
+        log = []
+    for e in log:
+        if e["tool"] == "start":
+            continue
+        j = k
+        while j < len(calls) and not (calls[j][0] == "mcp__fm1__" + e["tool"] and calls[j][1] == e["args"]):
+            j += 1
+        if j == len(calls):
+            break                                       # (its call not in the transcript yet)
+        r = {"text": [], "thinking": []}
+        for c in calls[k:j + 1]:
+            for t in r:
+                if c[2][t]:
+                    r[t].append(c[2][t])
+        out[e["step"]] = {t: "\n\n".join(v) for t, v in r.items()}
+        k = j + 1
+    if st[2]["text"] or st[2]["thinking"]:
+        out["after"] = {t: "\n\n".join(v) for t, v in st[2].items()}   # (written since the last call: the next step's, or the end)
+    return out
+
+
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=ROOT, **k)
@@ -74,6 +135,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             body = PAGE
+        elif path == "/reasoning.json":             # ?s=NAME (else the newest)
+            q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
+            latest = os.path.join(ROOT, "latest")
+            name = urllib.parse.unquote(q.get("s", "")) or (os.readlink(latest) if os.path.islink(latest) else "")
+            body = json.dumps(reasoning(name) if name else {}).encode()
         elif path == "/sessions.json":            # every session, newest first
             body = json.dumps(sorted((n for n in os.listdir(ROOT) if n != "latest" and os.path.isdir(os.path.join(ROOT, n))), reverse=True)).encode()
         else:
