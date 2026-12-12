@@ -96,9 +96,10 @@ describe('ratchets and micro timing: where the engine plays them', () => {
     expect(rises(rig([note(0, 60, { ratchet: 3 })], 2), 23999)).toEqual([0, 2000, 4000, 11999, 13999, 15999]);
   });
 
-  it('micro timing late plays the note that many 24ths of a step after its step; with a ratchet, every hit', () => {
+  it('micro timing late plays the note that many 24ths of a step after its step; a ratchet\'s hits share what is left of it', () => {
     expect(rises(rig([note(0), note(1, 60, { micro: 6 })], 2), 11999)).toEqual([0, 5999 + 1500]);
-    expect(rises(rig([note(0), note(1, 60, { micro: 6, ratchet: 2 })], 2), 11999)).toEqual([0, 5999 + 1500, 5999 + 4500]);
+    // (#1902: the hits from the note's start to the next step's, 4500 samples, 2250 apart)
+    expect(rises(rig([note(0), note(1, 60, { micro: 6, ratchet: 2 })], 2), 11999)).toEqual([0, 5999 + 1500, 5999 + 3750]);
   });
 
   it('micro timing early plays the note before its step: within the pass, and from the pass before into the next one', () => {
@@ -120,3 +121,45 @@ describe('ratchets and micro timing: where the engine plays them', () => {
     expect(rises(rig([note(0, 60, { len: 64, wrap: true, ratchet: 4, micro: 5 })], 2), 24000)).toEqual([0]);
   });
 });
+
+// #1902 (D-1561, D-1562): fm1.md's harness (H-A) measured the hits keeping a straight step's spacing from the late start: at
+// 75 % step 1's second hit fell on step 2 (2.000), at 80 % after it (2.100), and step 3's last after the next pass's
+// start (4.167, 4.266). Now a step's hits divide the time from its swung start to the next step's.
+describe('ratchets on a swung track (#1902)', () => {
+  const pass2 = (swing: number, notes: StepNote[], len = 4): number[] =>
+    rises(rig(notes, len, { swing }), 6000 * len * 2 + 1).filter((x) => x >= 6000 * len - 1).map((x) => x - (6000 * len - 1));
+  const harness = [note(0), note(1, 60, { ratchet: 2 }), note(2), note(3, 60, { ratchet: 3 })];
+
+  it('a swung step\'s hits fit inside it: at 75 % step 1 x2 at 1.5 and 1.75, step 3 x3 by 3.833', () => {
+    expect(pass2(75, harness)).toEqual([0, 9000, 10500, 12000, 21000, 22000, 23000, 24000]);
+  });
+
+  it('at 80 % too: step 1\'s second hit before step 2, step 3\'s last before the next pass', () => {
+    expect(pass2(80, harness)).toEqual([0, 9600, 10800, 12000, 21600, 22400, 23200, 24000]);
+  });
+
+  it('straight (50 %), nothing moves', () => {
+    expect(pass2(50, harness)).toEqual([0, 6000, 9000, 12000, 18000, 20000, 22000, 24000]);
+  });
+
+  it('a step before a swung one spaces its hits over its longer span (to the swung step\'s start)', () => {
+    expect(pass2(75, [note(0, 60, { ratchet: 2 }), note(1)], 2)).toEqual([0, 4500, 9000, 12000]);
+  });
+
+  it('late micro timing on the last swung step: the hits squeeze into what is left, never past the pass\'s end', () => {
+    // (3.6 + 6/24 of a step: 23100, 2400 - 1500 = 900 samples left to 24000, 180 apart)
+    expect(pass2(80, [note(0), note(3, 60, { ratchet: 5, micro: 6 })])).toEqual([0, 23100, 23280, 23460, 23640, 23820, 24000]);
+  });
+
+  it('early micro timing: the hits from the note\'s early start to the next step\'s', () => {
+    // (step 1 a quarter step early: 4500, 7500 samples to step 2, 3750 apart)
+    expect(pass2(50, [note(0), note(1, 60, { ratchet: 2, micro: -6 })], 2)).toEqual([0, 4500, 8250, 12000]);
+  });
+
+  it('a flam on a swung step whose span is shorter than FLAM: its second hit at the next step\'s start', () => {
+    // (1/32: 3000 samples a step; at 80 % step 1 starts at 4800 and step 2 at 6000, sooner than FLAM's 38 ms, 1824)
+    const r = rises(rig([note(0), note(1, 60, { flam: true })], 4, { swing: 80, rate: 6, flam: 7 }), 24001);
+    expect(r.filter((x) => x >= 11999).map((x) => x - 11999)).toEqual([0, 4800, 6000, 12000]);
+  });
+});
+

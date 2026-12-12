@@ -248,7 +248,7 @@ Integer arithmetic with an implied binary point (Q16.16: 1.0 = 65536); the FM-1 
 
 ### Flam
 
-One note of a **Steps track** played twice: on its time, and again its track's FLAM interval later, from 10 to 38 ms. The second hit comes at most one step after the first ([D-1550](steps.md#D-1550)).
+One note of a **Steps track** played twice: on its time, and again its track's FLAM interval later, from 10 to 38 ms. The second hit comes no later than the next step's start ([D-1550](steps.md#D-1550), [D-1562](steps.md#D-1562)).
 
 ### Flaws
 
@@ -578,7 +578,7 @@ The card the FM-1 shows over its page after it starts. It lists how to move betw
 
 ### Ratchet
 
-How many times one note of a **Steps track** plays inside its step, from 2 to 5, evenly spaced ([D-832](steps.md#D-832)).
+How many times one note of a **Steps track** plays inside its step, from 2 to 5, evenly spaced from the note's start to the next step's start, swung or not ([D-832](steps.md#D-832), [D-1561](steps.md#D-1561)).
 
 ### Rail
 

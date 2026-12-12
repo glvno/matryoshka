@@ -4234,8 +4234,10 @@ const stepPitch = (note: number): number => (Math.sign(note - STEP_NOTE) * Math.
  * after a tick. A rising edge in clk is a step instead. reset: the next step is the first. `swing` (50 % straight, 80 % the
  * most) delays every second step by (swing - 50) / 50 of a step. Rates 1/2 and 1/64 and swing past 75 % are a stretch of
  * the range (ParamDef.top): pins, macro ranges and the morph span what they did before (#351). A note sounds for `gate` of its last step (a longer note holds through the
- * steps before it: two steps at most from the last, so a stopped clock lets it end). A note with a flam (format 73) plays
- * twice, on its time and `flam` (FLAM_MS: 10 to 38 ms, at most a step) later, both at its velocity.
+ * steps before it: two steps at most from the last, so a stopped clock lets it end). A note with a ratchet plays its hits
+ * evenly from its start to the next step's start, swung or not (#1902), never past the pass's end. A note with a flam
+ * (format 73) plays twice, on its time and `flam` (FLAM_MS: 10 to 38 ms, at most up to the next step's start) later,
+ * both at its velocity.
  * keys out: every note on / off, transposed, like Main's keys (the instrument's allocator decides the voices; the engine
  * delivers them at the start of the next block). The mono outputs: trig is up while any note sounds (one low sample when
  * a note starts while one sounds), pitch (octaves from C4, plus transpose) and vel (velocity / 127) hold the last note
@@ -4339,8 +4341,9 @@ const steps: ModuleImpl<StepsState> = {
       const h = pool.indexOf(null);
       if (h >= 0) pool[h] = { trk: s.trk, note: n.note, vel: n.vel, left, hits, every, cnt, wrap: !!n.wrap, flam: !!n.flam, early };
     };
-    // a note's hits and the samples between them (step length sl): a ratchet's (#675) a step's 1 / ratchet apart, a flam's
-    // two the track's FLAM apart (at most a step); a drone plays once
+    // a note's hits and the samples between them (sl: the samples from its first hit to its step's end, span): a ratchet's
+    // (#675) sl / ratchet apart, a flam's two the track's FLAM apart (at most sl: #1902, inside a swung step, never past the
+    // next step's start or the pass's end); a drone plays once
     const flamS = flamSamples(c.p.flam ?? FLAM_DEFAULT, c.sr);
     const hitsOfNote = (n: StepNote, sl: number): { r: number; every: number } => {
       if (isDrone(n)) return { r: 1, every: 0 };
@@ -4377,8 +4380,11 @@ const steps: ModuleImpl<StepsState> = {
       const sw = ext ? s.period : step;
       return visit & 1 && swing > 0 && sw > 0 ? Math.floor((swing * sw) / (50 * 65536)) : 0;
     };
+    // the samples from a visit's swung start to the next visit's (the next pass's first: on the grid): a ratchet's room
+    // (D-1562; engine.c steps_span, the same)
+    const span = (visit: number, sl: number): number => sl - swingOf(visit) + swingOf(visit + 1 >= stepCycle(len, dir) ? 0 : visit + 1);
     const fire = (k: number, i: number): void => {
-      const sl = slNow();
+      const sl = slNow(), room = span(s.visit, sl);
       const semis = semisAt(i);
       const keyOf = (n: StepNote): number => Math.max(0, Math.min(127, Math.max(0, Math.min(127, n.note + s.shift)) + semis));
       // a drone holds while its note is still a drone of the pattern playing, at the key it sounds (#384); else its gate tail
@@ -4416,11 +4422,11 @@ const steps: ModuleImpl<StepsState> = {
           if (drone && s.snd.some((x) => x.dr === (SND_WRAP | (k + 1)) && x.key === key && x.cnt > 0)) continue; // (tied onto itself)
           // a note tied across the loop point counts its length on into the next pass; a drone holds (#384)
           const left = drone ? 1 : n.wrap ? n.len - 1 : Math.min(n.len, Math.max(1, stepCycle(len, dir) - s.visit)) - 1;
-          // a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; a flam's
-          // two its track's FLAM apart, each as long as a note; micro timing (#677) late: all of them later (early:
-          // on the step, unless queued at the step before)
-          const { r, every } = hitsOfNote(n, sl);
+          // a ratchet's hits (#675) evenly from the note's start to the next step's (#1902), each the gate of that long, the
+          // last one its length; a flam's two its track's FLAM apart, each as long as a note; micro timing (#677) late: all
+          // of them later, closer together (early: on the step, unless queued at the step before)
           const off = m > 0 ? Math.trunc((m * sl) / MICRO_STEPS) : 0;
+          const { r, every } = hitsOfNote(n, room - off);
           if (off > 0) {
             queue(n, off, every, r, left, -1);
             continue;
@@ -4437,7 +4443,7 @@ const steps: ModuleImpl<StepsState> = {
       // the pass, or into the next pass when it plays this pattern again (no song, nothing queued, not play once)
       const y = nextStep(s, len, dir);
       if (y.visit === 0 && (s.song.songs[s.song.song - 1]?.length || s.queued >= 0 || s.once)) return;
-      const pass = y.visit === 0 ? s.pass + 1 : s.pass, ahead = sl - swingOf(s.visit) + swingOf(y.visit);
+      const pass = y.visit === 0 ? s.pass + 1 : s.pass;
       let jj = 0;
       for (const n of s.notes) {
         if (n.at !== y.pos) continue;
@@ -4448,8 +4454,9 @@ const steps: ModuleImpl<StepsState> = {
         }
         jj++;
         const left = n.wrap ? n.len - 1 : Math.min(n.len, Math.max(1, stepCycle(len, dir) - y.visit)) - 1;
-        const { r, every } = hitsOfNote(n, sl);
-        queue(n, Math.max(1, ahead + Math.trunc((m * sl) / MICRO_STEPS)), every, r, left > 0 ? left + 1 : 0, y.pos);
+        const c = Math.trunc((m * sl) / MICRO_STEPS); // (its hits from its early start to the step after it)
+        const { r, every } = hitsOfNote(n, span(y.visit, sl) - c);
+        queue(n, Math.max(1, room + c), every, r, left > 0 ? left + 1 : 0, y.pos);
       }
       s.early = y.pos;
     };
