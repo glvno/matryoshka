@@ -8,8 +8,8 @@ Measures how well the FM-1 teaches itself ([D-134](../../docs/ledger/releases.md
 - `server.py`: the FM-1 as tools for the agent: look, press, hold, release, turn, play keys (one or a chord), hold keys, release keys, wait, listen, done. Every action needs a forecast (`expect`). It returns the screen as an image, never as text. It refuses an action the panel doesn't have (a button that isn't there) without acting. It uses only Python's standard library.
 - `fm1-naive-owner.md`: the agent's definition: how a real owner behaves, and its tools (only those of `server.py`). It runs on the newest Haiku.
 - `goals.py`: the goals, each as the owner is told it, and the FM-1 it starts on: power-on, or a prepared FM-1 (a prefix of actions replayed first; the owner sees only the screen it leaves). `goals.py` lists them; `goals.py GOAL` prints one.
-- `grade.py`: checks a goal from the session replayed: the end state and the state file's trace of what happened on the way.
-- `selftest.py`: proves every check without an agent: for each goal, scripted actions that reach it and actions that don't.
+- `grade.py`: checks a goal from the session replayed, by its musical result whatever route the owner took: what plays over the whole loop it built (a pattern, or a song's entries with their repeats, with the notes' trig conditions), and the state file's trace of what happened on the way.
+- `selftest.py`: proves every check without an agent: for each goal, scripted actions that reach it by different routes, and actions that don't.
 - `judge.md`: the instructions for a judge agent that scores the forecasts.
 - `run.py`: one session from start to summary: the owner agent, then the grader and the judge.
 - `watch.py`: a page that shows a session live, newest action first: each screen with the owner's reasoning and thinking before it (from `transcript.jsonl`) and its forecast, and what each action sounded like.

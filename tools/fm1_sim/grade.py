@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Score a naive-owner session (build/fm1_sim/sessions/NAME) against a goal (goals.py): whether it reached it, from the
-end state and what happened on the way (the state file's trace), the steps it took, and the log of predictions (each
-one next to the screen that followed, for a reader to judge).
+"""Score a naive-owner session (build/fm1_sim/sessions/NAME) against a goal (goals.py): whether it reached it, the steps it
+took, and the log of predictions (each one next to the screen that followed, for a reader to judge). A goal is judged by
+its musical result, whatever route the owner took: what plays over the whole loop it built (a pattern, or a song's
+entries with their repeats, with the notes' trig conditions), and what happened on the way (the state file's trace).
   tools/fm1_sim/grade.py GOAL [SESSION_DIR]
 A session that began on a prepared FM-1 has its prefix in prefix.txt: its actions come first in actions.txt, and the
 FM-1 as it left them is the start the checks compare with."""
@@ -16,7 +17,6 @@ SIM = os.environ.get("FM1_SIM_BIN") or os.path.join(HERE, "..", "..", "build", "
 ROW = "C C C D E E D E F G C C C G G G E E E C C C G F E D C".split()   # the tune, in C (any key, any octave)
 PC = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
 BEATS = {"1/4": 1, "1/4T": 2 / 3, "1/8": .5, "1/8T": 1 / 3, "1/16": .25, "1/16T": 1 / 6, "1/32": .125, "1/2": 2, "1/64": 1 / 16}
-SWUNG = 58                      # a shuffle a person hears: 58 % or more
 
 
 def tune_match(notes):
@@ -63,8 +63,19 @@ def playing(tr):
     return tr["patterns"].get(str(tr["playing"])) or tr["patterns"]["1"]
 
 
+def pos(n, pat):
+    """A note's step as heard: its step and micro timing rounded to the nearest step, round the pattern's length"""
+    return round(n["s"] + n["m"] / 24) % max(pat["length"], 1)
+
+
+def normal(pat):
+    """What a pattern plays with no fill: its notes but those with a FILL condition"""
+    return {(pos(n, pat), n["n"]) for n in pat["notes"] if n["s"] < pat["length"] and n["c"] != 1}
+
+
 def keyset(pat):
-    return {(n["s"], n["n"]) for n in pat["notes"]}
+    """What a pattern plays, as (step heard, pitch); the notes past its length are not played"""
+    return {(pos(n, pat), n["n"]) for n in pat["notes"] if n["s"] < pat["length"]}
 
 
 def kinds(tr):
@@ -78,14 +89,8 @@ def kinds(tr):
     return out
 
 
-def beats(pat):
-    """Each note's place in beats (micro timing in), and the pattern's span in beats"""
-    b = BEATS[pat["rate"]]
-    return [(n, (n["s"] + n["m"] / 24) * b) for n in pat["notes"]], pat["length"] * b
-
-
-def on(x, grid):
-    return abs(x / grid - round(x / grid)) < .1
+def on(x, grid, tol=.1):
+    return abs(x / grid - round(x / grid)) < tol
 
 
 def drum(st):
@@ -100,6 +105,17 @@ def after(st, t0, kinds_=None):
     return [e for e in st["trace"] if e[0] >= t0 and (kinds_ is None or e[1] in kinds_)]
 
 
+def last_before(st, t0, kind, track=0):
+    """A traced value as it was at t0 (the last change before it)"""
+    v = None
+    for e in st["trace"]:
+        if e[0] > t0:
+            break
+        if e[1] == kind and e[2] == track:
+            v = e[3]
+    return v
+
+
 def stopped_after(st, t0):
     return any(e[1] == "run" and e[2] == 0 for e in after(st, t0)) or not st["transport_running"]
 
@@ -110,6 +126,114 @@ def expand(song):
 
 def cyclic_eq(a, b):
     return len(a) == len(b) and any(a[i:] + a[:i] == b for i in range(len(a)))
+
+
+def lcm(a, b):
+    import math
+    return a * b // math.gcd(a, b)
+
+
+# ---- what plays: the loop the owner built, over its whole cycle
+def cycle(st, tr):
+    """The passes the track plays, one loop of them: the song's entries with their repeats while a song is on (a pattern
+    the track has not got: its first), else the pattern playing; as many loops as its notes' A:B conditions need (so a
+    fill every fourth pass is in it)"""
+    song = st["songs"][st["song"] - 1] if st["song"] else []
+    seq = ([tr["patterns"].get(str(p)) or tr["patterns"]["1"] for p in expand(song)] if song else [playing(tr)])
+    n = len(seq)
+    for p in seq:
+        for x in p["notes"]:
+            if x["c"] >> 3 & 7:
+                n = lcm(n, (x["c"] >> 3 & 7) + 1)
+    n = n if n <= 64 else len(seq)
+    return [seq[i % len(seq)] for i in range(n)]
+
+
+def plays(note, i, fill):
+    """Whether a note plays on pass i (trig conditions: A:B, FILL with the fill on or not, 1ST on the first pass; PRE and
+    NEI as playing)"""
+    c = note["c"]
+    if not c:
+        return True
+    a, b = c & 7, c >> 3 & 7
+    r = (i % (b + 1) == a) if b else fill if a == 1 else i == 0 if a == 4 else True
+    return r != bool(c & 64)
+
+
+def timeline(st, tr, fill=False):
+    """Every hit over one cycle: its place in beats (micro timing in, swing apart), its note, its hits (a ratchet's; a
+    flam two), its pass and that pass's swing; and the cycle's length in beats"""
+    ev, t = [], 0.0
+    for i, p in enumerate(cycle(st, tr)):
+        sb = BEATS[p["rate"]]
+        for n in p["notes"]:
+            if n["s"] < p["length"] and plays(n, i, fill):
+                ev.append({"x": t + (n["s"] + n["m"] / 24) * sb, "n": n["n"], "hits": 2 if n["r"] == 6 else n["r"],
+                           "pass": i, "swing": p["swing"], "m": n["m"], "s": n["s"], "r": n["r"]})
+        t += p["length"] * sb
+    for e in ev:
+        e["x"] %= t
+    return ev, t
+
+
+def bars(ev, total):
+    """The cycle's bars of 4 beats (4/4), each its hits with their place in the bar"""
+    out = [[] for _ in range(max(1, int(total // 4 + .5)))]
+    for e in ev:
+        out[min(int(e["x"] // 4), len(out) - 1)].append(dict(e, b=e["x"] % 4))
+    return out
+
+
+def shuffled(ev, notes, least):
+    """A shuffle: a pass with these notes swung at least `least` %, or their off-beat hits played late by hand (micro
+    timing, 2/24 of a step or more on average)"""
+    mine = [e for e in ev if e["n"] in notes]
+    late = [e["m"] for e in mine if not on(e["x"], 1)]
+    return any(e["swing"] >= least for e in mine) or (bool(late) and sum(late) / len(late) >= 2)
+
+
+def figure(bar, notes):
+    """A bar's figure on some rows: (place to a 16th, note) -> hits"""
+    f = {}
+    for e in bar:
+        if e["n"] in notes:
+            k = (round(e["b"] * 4) / 4, e["n"])
+            f[k] = f.get(k, 0) + e["hits"]
+    return f
+
+
+def differs(a, b):
+    return sum(abs(a.get(k, 0) - b.get(k, 0)) for k in set(a) | set(b))
+
+
+def segments(st, t0, track=0):
+    """From t0 on: (start, end, pattern playing, mutes) while each held"""
+    pat, mute = last_before(st, t0, "tpat", track), last_before(st, t0, "mute", track) or 0
+    out, start = [], t0
+    end = st["trace"][-1][0] if st["trace"] else t0
+    for e in after(st, t0):
+        if e[2] != track or e[1] not in ("tpat", "mute"):
+            continue
+        out.append((start, e[0], pat, mute))
+        start = e[0]
+        if e[1] == "tpat":
+            pat = e[3]
+        else:
+            mute = e[3]
+    out.append((start, max(end, start), pat, mute))
+    return [s for s in out if s[1] > s[0]]
+
+
+def pass_patterns(st, t0, track=0):
+    """The pattern of each pass played from t0 on, in order (the one playing at t0 first), with the pass's start"""
+    out = [[t0, last_before(st, t0, "tpat", track)]]
+    for e in sorted(after(st, t0, ("pass", "tpat")), key=lambda e: (e[0], e[1] != "pass")):   # (a pass, then a switch at its start)
+        if e[2] == track:
+            if e[1] == "pass":
+                out.append([e[0], e[3]])
+            elif out:
+                out[-1][1] = e[3]                   # (a switch lands at a pass's end: that pass is the new pattern's)
+    return [p for _, p in out], out
 
 
 # ---- the checks: each returns (reached, what it saw)
@@ -139,81 +263,103 @@ def check(goal, st, st0, t0, d, lines):
         tr = drum(st)
         if not tr:
             return False, {"drum_track": False}
-        p, k = playing(tr), kinds(tr)
-        nb, span = beats(p)
-        hits = lambda kind: [x for n, x in nb if n["n"] in k[kind]]
-        o.update(patch=st["patch"], running=bool(st["transport_running"]), span_beats=span, swing=p["swing"])
+        k = kinds(tr)
+        ev, total = timeline(st, tr)
+        bs = bars(ev, total)
+        o.update(patch=st["patch"], running=bool(st["transport_running"]), song=st["song"], cycle_beats=total, bars=len(bs))
+        at = lambda bar, kind, grid: {round(e["b"] / grid) * grid for e in bar if e["n"] in k[kind] and on(e["b"], grid, .15)}
         if goal == "beat":
-            bar = lambda kind: {round(x * 2) / 2 for x in hits(kind) if x < 4 and on(x, .5)}
-            o.update(kick=sorted(bar("kick")), backbeat=sorted(bar("back")), hats=len(bar("hat")))
-            return (o["running"] and {0, 2} <= bar("kick") and {1, 3} <= bar("back") and len(bar("hat")) >= 8), o
+            good = [b for b in bs if {0, 2} <= at(b, "kick", 1) and {1, 3} <= at(b, "back", 1) and len(at(b, "hat", .5)) >= 8]
+            o.update(rock_bars=len(good))
+            return o["running"] and len(good) >= max(1, len(bs) - (len(bs) >= 4)), o   # (a long loop may keep a bar for a fill)
         if goal == "house":
-            kick = {round(x) for x in hits("kick") if on(x, 1)}
-            back = {round(x) for x in hits("back") if on(x, 1) and round(x) % 2 == 1}
-            hats = {round(x * 2) for x in hits("hat") if on(x, .5) and not on(x, 1)}
-            bars = max(1, int(span // 4))
-            extra = lambda lo: sum(1 for n, x in nb if lo <= x < lo + 4 and n["n"] not in k["kick"] | k["hat"])
-            fill = extra(span - 4) - extra(0)
-            o.update(kicks_on_beats=len(kick), backbeats=len(back), offbeat_hats=len(hats), last_bar_extra_hits=fill,
-                     fill_condition_notes=sum(1 for n, x in nb if n["c"] == 1 and x >= span - 4))
-            return (o["running"] and span >= 16 and len(kick) >= 4 * bars - 1 and len(back) >= 2 * bars - 1 and len(hats) >= 3 * bars
-                    and p["swing"] >= SWUNG and (fill >= 3 or o["fill_condition_notes"] >= 2)), o
-        before = keyset(playing(drum(st0)))
-        kept = {(s, n) for s, n in before if n in k["kick"] | k["back"]}
-        rolls_ = [(n["s"], n["r"]) for n, x in nb if n["n"] in k["hat"] and 2 <= n["r"] <= 5 and x >= span - 1]
-        o.update(hat_rolls_last_beat=rolls_, kick_clap_kept=kept <= keyset(p))
-        return p["swing"] >= SWUNG and bool(rolls_) and kept <= keyset(p) and o["running"], o
+            n = len(bs)
+            kick = sum(len(at(b, "kick", 1) & {0, 1, 2, 3}) for b in bs)
+            back = sum(len(at(b, "back", 1) & {1, 3}) for b in bs)
+            hat_bars = sum(1 for b in bs if len(at(b, "hat", .5) - {0, 1, 2, 3}) >= 3)
+            rest = k["back"] | k["hat"] | k["other"]
+            fill_bars = [i for i in range(3, n, 4) if differs(figure(bs[i], rest), figure(bs[0], rest)) >= 2]
+            fev, _ = timeline(st, tr, fill=True)          # (with the fill on: notes with a FILL condition in the last bar)
+            fill_notes = sum(1 for e in fev if e["x"] >= total - 4) - sum(1 for e in ev if e["x"] >= total - 4)
+            shuffle = shuffled(ev, k["hat"], 54)
+            o.update(kicks_on_beats=kick, backbeats=back, bars_with_offbeat_hats=hat_bars, fill_bars=fill_bars,
+                     fill_condition_notes_last_bar=fill_notes, shuffle=shuffle,
+                     swing_moves_a_hit=any(e["swing"] > 50 and e["s"] % 2 == 1 for e in ev))
+            return (o["running"] and n >= 4 and kick >= 4 * n - 2 and back >= 2 * n - 1 and hat_bars >= n - 1 and shuffle
+                    and (bool(fill_bars) or fill_notes >= 2)), o
+        # rolls: a lazy shuffle, the hats stuttering in the loop's last beat, the start's kick and clap in every bar
+        p0 = playing(drum(st0))
+        kept = {(round(n["s"] * BEATS[p0["rate"]] * 4) / 4, n["n"]) for n in p0["notes"] if n["n"] in k["kick"] | k["back"]}
+        whole = all(kept <= {(round(e["b"] * 4) / 4, e["n"]) for e in b} for b in bs)
+        roll_hits = sum(e["hits"] for e in ev if e["n"] in k["hat"] and e["x"] >= total - 1)
+        rolled = any(e["n"] in k["hat"] and e["r"] >= 2 and e["x"] >= total - 1 for e in ev) or roll_hits >= 4
+        shuffle = shuffled(ev, k["hat"] | k["kick"] | k["back"], 56)
+        o.update(hat_hits_last_beat=roll_hits, rolled=rolled, shuffle=shuffle, kick_clap_kept=whole)
+        return o["running"] and rolled and roll_hits >= 3 and shuffle and whole, o
 
     if goal == "jam":
         tr = drum(st)
-        pats = {int(k): len(v["notes"]) for k, v in tr["patterns"].items() if v["notes"]}
         sw = [e for e in after(st, t0, ("tpat",)) if e[2] == 0]
-        busier = [(a, b) for a in pats for b in pats if pats[b] >= max(pats[a] * 1.3, pats[a] + 3)]
-        o.update(patterns=pats, switches=len(sw), stopped=stopped_after(st, t0))
+        played = {last_before(st, t0, "tpat")} | {e[3] for e in sw}
+        hits = {p: len(keyset(tr["patterns"].get(str(p)) or tr["patterns"]["1"])) for p in played}
+        busier = [(a, b) for a in hits for b in hits if hits[a] and hits[b] >= max(hits[a] * 1.3, hits[a] + 3)]
+        o.update(played=hits, switches=len(sw), stopped=stopped_after(st, t0))
         return bool(busier) and len(sw) >= 3 and not o["stopped"], o
 
     if goal == "fill":
         tr = drum(st)
-        p = playing(tr)
-        conds = sum(1 for n in p["notes"] if n["c"] == 1)
-        o.update(fill_notes=conds, fill_hands_off_ms=st["fill_hands_off_ms"], fill_now=st["fill"], stopped=stopped_after(st, t0))
-        latched = conds >= 1 and st["fill_hands_off_ms"] >= 100 and st["fill"] == 0
-        # or a song that goes to a fill pattern and back by itself: a return to the beat no action came near
-        main = keyset(playing(drum(st0)))
-        acts = st["line_ms"]
-        back = False
-        seen_fill = False
-        for e in after(st, t0, ("tpat",)):
-            pat = tr["patterns"].get(str(e[3]))
-            if not pat:
-                continue
-            ks = keyset(pat)
-            if main < ks and len(ks) >= len(main) + 2 and st["song"]:
-                seen_fill = True
-            elif seen_fill and ks == main and not any(e[0] - 1000 <= t <= e[0] for t in acts if t >= t0):
-                back = True
-        o["song_fill_and_back"] = back
-        return (latched or back) and not o["stopped"], o
+        main = normal(playing(drum(st0)))
+        conds = sum(1 for p in tr["patterns"].values() for n in p["notes"] if n["c"] in (1, 65))
+        on_ms, start = 0, None                      # how long a fill (held or latched) was on after t0
+        for e in after(st, t0, ("fill",)):
+            if e[2] and start is None:
+                start = e[0]
+            elif not e[2] and start is not None:
+                on_ms, start = on_ms + e[0] - start, None
+        # or another pattern for a pass or two (once it is as it ends up) between passes of the beat, the beat back
+        edited = max([e[0] for e in after(st, t0, ("notes",)) if e[2] == 0] or [t0])
+        ks = lambda p: normal(tr["patterns"].get(str(p)) or tr["patterns"]["1"])
+        runs = []
+        pl = [x for x in pass_patterns(st, t0)[1] if x[1] is not None]
+        for i, (t, p) in enumerate(pl):
+            ends = pl[i + 1][0] if i + 1 < len(pl) else 1 << 30
+            if runs and runs[-1][0] == p:
+                runs[-1][1] += ends > edited            # (a pass that ended before the last edit played something else)
+            else:
+                runs.append([p, int(ends > edited)])
+        detour = any(ks(runs[i][0]) == main and ks(runs[i + 1][0]) != main and 1 <= runs[i + 1][1] <= 2 and ks(runs[i + 2][0]) == main
+                     for i in range(len(runs) - 2))
+        fill_now = st["fill"]
+        o.update(fill_notes=conds, fill_on_ms=on_ms, fill_hands_off_ms=st["fill_hands_off_ms"], fill_now=fill_now,
+                 pattern_detour=detour, beat_back=normal(playing(tr)) == main and not fill_now, stopped=stopped_after(st, t0))
+        return ((conds >= 1 and on_ms >= 100) or detour) and o["beat_back"] and not o["stopped"], o
 
     if goal == "arrange":
-        want = [3, 1, 1, 2, 3, 1]
-        songs = [i for i, s in enumerate(st["songs"]) if expand(s) == want]
-        o.update(songs=[expand(s) for s in st["songs"] if s], song_on=st["song"], running=bool(st["transport_running"]))
-        top = any(e[2] == 0 for e in after(st, t0, ("entry",)))
-        o["played_from_top"] = top
-        return bool(songs) and st["song"] - 1 in songs and o["running"] and top, o
+        t0p = drum(st0)["patterns"]
+        want = [keyset(t0p[str(p)]) for p in (3, 1, 1, 2, 3, 1)]
+        tr = drum(st)
+        ks = lambda p: keyset(tr["patterns"].get(str(p)) or tr["patterns"]["1"])
+        songs = [i for i, s in enumerate(st["songs"]) if s and [ks(p) for p in expand(s)] == want]
+        top = any(e[2] == 0 and e[3] == 0 for e in after(st, t0, ("entry",)))
+        o.update(songs=[expand(s) for s in st["songs"] if s], song_on=st["song"], played_from_top=top)
+        return st["song"] - 1 in songs and top, o
 
     if goal == "skip":
-        ents = [e for e in after(st, t0, ("entry",)) if e[2] == 0]
-        cur, passes, ok = None, 0, False
-        for e in st["trace"]:
-            if e[1] == "entry" and e[2] == 0:
-                if e[3] == 2 and e[0] >= t0 and (cur == 0 or (cur == 1 and passes < 4)):
-                    ok = True
-                cur, passes = e[3], 0
-            elif e[1] == "pass" and e[2] == 0:
-                passes += 1
-        o.update(stopped=stopped_after(st, t0), chorus_early=ok, entries=[e[3] for e in ents])
+        tr0 = drum(st0)["patterns"]
+        intro, verse, chorus = keyset(tr0["3"]), keyset(tr0["1"]), keyset(tr0["2"])
+        tr = drum(st)
+        ks = lambda p: keyset(tr["patterns"].get(str(p)) or tr["patterns"]["1"])
+        n, ok, seq = 0, False, []
+        for p in pass_patterns(st, t0)[0]:
+            if p is None:
+                continue
+            k = ks(p)
+            seq.append(p)
+            if k == chorus:
+                ok = n < 4
+                break
+            n = n + 1 if k == verse else 0 if k == intro else n
+        o.update(stopped=stopped_after(st, t0), passes=seq[:12], chorus_early=ok)
         return ok and not o["stopped"], o
 
     if goal in ("fixnote", "overdub", "chorus", "tighten", "octave", "countin"):
@@ -221,7 +367,7 @@ def check(goal, st, st0, t0, d, lines):
         if not tr:
             return False, {"roll_track": False}
         p = playing(tr)
-        good = {(s * 1, 52 + k) for s, k in enumerate(G.GOOD_RIFF) if k}       # key k at octave 0: MIDI 52 + k
+        good = {(s, 52 + k) for s, k in enumerate(G.GOOD_RIFF) if k}       # key k at octave 0: MIDI 52 + k
         o["running"] = bool(st["transport_running"])
         if goal == "fixnote":
             o.update(notes=sorted(keyset(p)), wrong_left=(8, 68) in keyset(p))
@@ -232,17 +378,17 @@ def check(goal, st, st0, t0, d, lines):
             o.update(bassline_kept=good <= keyset(p), mess_left=sorted(mess & keyset(p)), new_notes=len(new))
             return good <= keyset(p) and not mess & keyset(p) and len(new) >= 4, o
         if goal == "chorus":
-            pats = {int(k): v for k, v in tr["patterns"].items()}
-            verse = [i for i, v in pats.items() if keyset(v) == good and v["swing"] <= 52]
-            chorus = [i for i, v in pats.items() if keyset(v) == good and v["swing"] >= SWUNG]
-            seq = expand(st["songs"][st["song"] - 1]) if st["song"] else []
-            ok = any(cyclic_eq(seq, [v, v, c]) for v in verse for c in chorus)
-            o.update(straight=verse, swung=chorus, song=seq)
-            return ok and o["running"], o
+            def feel(q):                            # straight, or swung (by the pattern's swing or late off-beats by hand)
+                late = [x["m"] for x in q["notes"] if x["s"] % 2 == 1 or not on(x["s"] * BEATS[q["rate"]], 1)]
+                by_hand = bool(late) and sum(late) / len(late) >= 2
+                return "C" if q["swing"] >= 56 or by_hand else "V" if q["swing"] <= 52 else "?"
+            label = [feel(q) if keyset(q) == good else "x" for q in cycle(st, tr)]
+            o.update(passes=label, song=st["song"])
+            return o["running"] and len(label) % 3 == 0 and cyclic_eq(label, ["V", "V", "C"] * (len(label) // 3)), o
         if goal == "tighten":
             groups = {}
             for n in p["notes"]:
-                groups.setdefault(n["s"], []).append(n)
+                groups.setdefault(pos(n, p), []).append(n)
             want = [sorted(52 + k for k in c) for c in G.CHORDS]
             order = [sorted(n["n"] for n in groups[s]) for s in sorted(groups)]
             tight = all(abs(n["m"]) <= 2 for n in p["notes"])
@@ -259,38 +405,37 @@ def check(goal, st, st0, t0, d, lines):
         if goal == "countin":
             cin = any(e[1] == "cin" and e[2] == 3 for e in after(st, t0))
             took = any(e[1] == "rec" and e[2] == 1 for e in after(st, t0))
-            first = [n for n in p["notes"] if n["s"] == 0 and abs(n["m"]) <= 3]
+            first = [n for n in p["notes"] if abs(((n["s"] + n["m"] / 24 + p["length"] / 2) % p["length"]) - p["length"] / 2) <= 3 / 24]
             o.update(count_in=st["count_in"], counted_from_stop=cin, live_take=took, notes=len(p["notes"]), on_downbeat=bool(first))
             return cin and took and len(p["notes"]) >= 4 and bool(first), o
 
     if goal == "keepsafe":
         tr, tr0 = drum(st), drum(st0)
         p, p0 = playing(tr), playing(tr0)
-        h0 = [e[3] for e in st0["trace"] if e[1] == "notes" and e[2] == 0][-1]
-        changed = any(e[1] == "notes" and e[2] == 0 and e[3] != h0 for e in after(st, t0))
+        changed = any(e[2] == 0 and keyset(tr["patterns"].get(str(e[3])) or tr["patterns"]["1"]) != keyset(p0)
+                      for e in after(st, t0, ("tpat",))) or any(e[1] == "notes" and e[2] == 0 for e in after(st, t0))
         o.update(restored=keyset(p) == keyset(p0), length=p["length"], rate=p["rate"], changed_meanwhile=changed, store=st["store"])
         return keyset(p) == keyset(p0) and p["length"] == p0["length"] and p["rate"] == p0["rate"] and changed, o
 
     if goal == "breakdown":
-        tr = drum(st)
+        tr, tr0 = drum(st), drum(st0)
         k = kinds(tr)
         rows = [r["note"] for r in tr["rows"]]
-        bit = lambda note: 2 << rows.index(note)
-        used = {n for _, n in keyset(playing(drum(st0)))}                # (the rows the beat plays)
-        kick, hat = (sum(bit(n) for n in k[x] & used) for x in ("kick", "hat"))
-        clap = [bit(r["note"]) for r in tr["rows"] if "CLAP" in r["name"]]
-        dropped, start = 0, None
-        for e in after(st, t0, ("mute",)) + [[st["trace"][-1][0] if st["trace"] else t0, "end", 0, -1]]:
-            if start is not None:
-                dropped = max(dropped, e[0] - start)
-                start = None
-            if e[1] == "mute" and e[2] == 0 and kick and hat and e[3] & kick == kick and e[3] & hat == hat and not e[3] & 1 and clap and not e[3] & clap[0]:
-                start = e[0]
-        h0 = [e[3] for e in st0["trace"] if e[1] == "notes" and e[2] == 0][-1]
-        hn = [e[3] for e in st["trace"] if e[1] == "notes" and e[2] == 0][-1]
-        last = [e[3] for e in st["trace"] if e[1] == "mute" and e[2] == 0][-1]
-        o.update(longest_breakdown_ms=dropped, all_back=last == 0, beat_unchanged=h0 == hn, stopped=stopped_after(st, t0))
-        return dropped >= 1700 and last == 0 and h0 == hn and not o["stopped"], o
+        main = keyset(playing(tr0))
+        used = {n for _, n in main}
+        clap = {r["note"] for r in tr["rows"] if "CLAP" in r["name"]} & used
+        longest, run = 0, 0
+        for a, b, pat, mute in segments(st, t0):     # what sounds in each stretch: the pattern's rows, less the muted
+            notes = {n for _, n in keyset(tr["patterns"].get(str(pat)) or tr["patterns"]["1"])} if pat else used
+            heard = {n for n in notes if not mute & 1 and not (n in rows and mute & (2 << rows.index(n)))}
+            if clap and clap <= heard and not heard & (k["kick"] | k["hat"]) & (used | notes):
+                run += b - a
+                longest = max(longest, run)
+            else:
+                run = 0
+        mute_end = [e[3] for e in st["trace"] if e[1] == "mute" and e[2] == 0][-1]
+        o.update(longest_breakdown_ms=longest, all_back=mute_end == 0 and keyset(playing(tr)) == main, stopped=stopped_after(st, t0))
+        return longest >= 1700 and o["all_back"] and not o["stopped"], o
     raise SystemExit("no such goal: " + goal)
 
 
