@@ -1605,7 +1605,7 @@ export class Engine {
           else delete out.notes;
           const pats = st.pats.slice(1).map((x) => (x ? { ...x, notes: x.notes.map((y) => ({ ...y })) } : null));
           while (pats.length && !pats[pats.length - 1]) pats.pop();
-          if (pats.length) out.patterns = pats.map((x) => (x ? { ...(x.notes.length ? { notes: x.notes } : {}), ...(x.len !== undefined ? { len: x.len } : {}), ...(x.rate !== undefined ? { rate: x.rate } : {}), ...(x.locks?.length ? { locks: x.locks } : {}) } : null));
+          if (pats.length) out.patterns = pats.map((x) => (x ? { ...(x.notes.length ? { notes: x.notes } : {}), ...(x.len !== undefined ? { len: x.len } : {}), ...(x.rate !== undefined ? { rate: x.rate } : {}), ...(x.swing !== undefined ? { swing: x.swing } : {}), ...(x.locks?.length ? { locks: x.locks } : {}) } : null));
           else delete out.patterns;
         }
         return out;

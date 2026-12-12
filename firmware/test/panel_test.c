@@ -7380,10 +7380,10 @@ int main(void)
         host_op_told = 0;
         tap(BTN_SEL);
         loop();
-        check("SEL in the browser into P01: the track plays the pattern's 64 steps at rate 2, the editor told (PATTERN_OP 7)",
+        check("SEL in the browser into P01: the track plays the pattern's 64 steps at rate 2, the editor told (PATTERN_OP 7, swing level 0 + 1)",
               !seq_br_at && round_q16(eng_get_param(mod, STEPS_P_LEN)) == 64 && round_q16(eng_get_param(mod, STEPS_P_RATE)) == 2
               && rate != 2 << 16 && host_op_told == 1u && host_op_last[0] == 7u && host_op_last[2] == mod
-              && host_op_last[3] == (64u | 3u << 8));
+              && host_op_last[3] == (64u | 3u << 8 | 1u << 16));
         eng_pattern_set(1);
         eng_set_param(mod, STEPS_P_LEN, 16 << 16);
         eng_set_param(mod, STEPS_P_RATE, rate);

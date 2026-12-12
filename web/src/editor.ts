@@ -90,7 +90,7 @@ import { alsoSentText, bindingOfRow, bindRow, fixMidiLearn, MIDI_LEARN_MAX, Midi
 import { patternStrip, type PatternStrip } from './pattern-strip';
 import { SongView } from './song';
 import type { PatternView } from './engine';
-import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, SONGS_MAX, STEPS_MAX, STEPS_RATES, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
+import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, swingLevel, SWING_LEVELS, SONGS_MAX, STEPS_MAX, STEPS_RATES, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
 import { liveLock, LIVE_LOCK_MS } from './live-locks';
 import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
@@ -1954,7 +1954,7 @@ export class Editor {
         const t = m();
         if (!t) return { own: true };
         const x = p > 0 ? t.patterns?.[p - 1] ?? null : null;
-        return { own: p === 0 || !!x, len: x?.len, rate: x?.rate };
+        return { own: p === 0 || !!x, len: x?.len, rate: x?.rate, swing: x?.swing };
       },
       setShape: (p, shape) => this.setPatternShape(id, p, shape),
       clear: (p) => {
@@ -2227,20 +2227,22 @@ export class Editor {
   songFromDevice(k: number, entries: SongEntry[]): void {
     this.setSong(k, entries);
   }
-  /** a track's pattern p's own length or rate (undefined: the track's); pattern 1 has none of its own: its track's are set */
-  setPatternShape(id: number, p: number, shape: { len?: number | null; rate?: number | null }): void {
+  /** a track's pattern p's own length, rate or swing (% of track.ts SWING_LEVELS; null: the track's); pattern 1 has none
+   *  of its own: its track's are set */
+  setPatternShape(id: number, p: number, shape: { len?: number | null; rate?: number | null; swing?: number | null }): void {
     const m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
     if (!m) return;
     if (p <= 0) {
       if (shape.len) this.setParam(id, 'len', shape.len);
       if (shape.rate !== undefined && shape.rate !== null) this.setParam(id, 'rate', shape.rate);
+      if (shape.swing !== undefined && shape.swing !== null) this.setParam(id, 'swing', shape.swing);
       return;
     }
     this.touch();
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
     while (pats.length < p) pats.push(null);
     const x: Pattern = { ...(pats[p - 1] ?? { ...(m.notes ? { notes: m.notes.map((n) => ({ ...n })) } : {}) }) };
-    for (const k of ['len', 'rate'] as const) {
+    for (const k of ['len', 'rate', 'swing'] as const) {
       const v = shape[k];
       if (v === null) delete x[k];
       else if (v !== undefined) x[k] = v;
@@ -2306,8 +2308,10 @@ export class Editor {
    *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything
    *  cleared; op 4: pattern `from` of every track doubled; op 5: halved; op 6: pattern `from` of the Steps module `to`
    *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set; op
-   *  7: the Steps module `to`'s length and rate set to the hash's byte 0 and byte 1 - 1 (a stored pattern loaded into its
-   *  pattern 1, #1892). Any other op
+   *  7: the Steps module `to`'s length, rate and swing set to the hash's byte 0, byte 1 - 1 and the swing level byte 2 - 1
+   *  (0: firmware before 1.43; a level that is the track's swing's nearest leaves it) (a stored pattern loaded into its
+   *  pattern 1, #1892, #1898); op 8: pattern `from` of the Steps module `to` takes its own length (byte 0, 0 the track's),
+   *  rate (bits 8..11) and swing level (bits 12..15), 15 each the track's (K1..K3 on the SEQ page, #1898). Any other op
    *  (3, retired) does nothing */
   patternOpFromDevice(op: number, from: number, to: number, hash = 0): void {
     if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to > 0 && to < PATTERNS_MAX) {
@@ -2319,13 +2323,19 @@ export class Editor {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, row = (hash >> 8) & 0xff;
       if (id !== undefined) this.rotatePattern(from, id, ((hash & 0xff) << 24) >> 24, row ? row - 1 : undefined);
     } else if (op === PATTERN_OP.track) {
-      const len = hash & 0xff, rate = ((hash >> 8) & 0xff) - 1;
+      const len = hash & 0xff, rate = ((hash >> 8) & 0xff) - 1, level = ((hash >> 16) & 0xff) - 1;
       const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
-      if (!m || len < 1 || len > STEPS_MAX || rate < 0 || rate >= STEPS_RATES.length) return;
+      if (!m || len < 1 || len > STEPS_MAX || rate < 0 || rate >= STEPS_RATES.length || level >= SWING_LEVELS.length) return;
       this.touch();
-      setTrackTiming(m, len, rate);
+      const swing = patternOf(m, 0).swing;
+      setTrackTiming(m, len, rate, level >= 0 && level !== swingLevel(swing) ? SWING_LEVELS[level] : swing);
       this.ev.onStructure(this.patch);
       this.rebuild();
+      this.refreshStrips();
+    } else if (op === PATTERN_OP.shape && from > 0 && from < PATTERNS_MAX) {
+      const id = deviceView(this.patch, true).patch.modules[to]?.id, len = hash & 0xff, rate = (hash >> 8) & 15, level = (hash >> 12) & 15;
+      if (id === undefined || len > STEPS_MAX || (rate !== 15 && rate >= STEPS_RATES.length) || (level !== 15 && level >= SWING_LEVELS.length)) return;
+      this.setPatternShape(id, from, { len: len || null, rate: rate === 15 ? null : rate, swing: level === 15 ? null : SWING_LEVELS[level] });
       this.refreshStrips();
     }
   }

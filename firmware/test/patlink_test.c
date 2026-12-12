@@ -1271,8 +1271,8 @@ static void lengths(void)
     nreplies = 0;
     OK(pl_load_entry(0, p1, got) == 0 && trk_len(m) == 64u && pl_rate(m, 0) == 2u && eng_pattern_len(m, 1) == 16
        && eng_pattern_rate(m, 1) == (int)r0);
-    OK(op_told(PATTERN_OP_TRACK, m, 64u | 3u << 8));
-    OK(trk_len((uint32_t)eng_steps_module(1)) == 16u && !op_told(PATTERN_OP_TRACK, (uint32_t)eng_steps_module(1), 64u | 3u << 8));
+    OK(op_told(PATTERN_OP_TRACK, m, 64u | 3u << 8 | 1u << 16));
+    OK(trk_len((uint32_t)eng_steps_module(1)) == 16u && !op_told(PATTERN_OP_TRACK, (uint32_t)eng_steps_module(1), 64u | 3u << 8 | 1u << 16));
     len = m1_cur_len;
     memcpy(bin, m1_cur, len);
     OK(!load_patch(bin, len) && trk_len(m) == 64u && pl_rate(m, 0) == 2u && eng_pattern_len(m, 1) == 16 && eng_pattern_rate(m, 1) == (int)r0);

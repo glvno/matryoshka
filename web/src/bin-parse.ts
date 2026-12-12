@@ -12,7 +12,7 @@ import {
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
   typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
 } from './patchbin';
-import { COUNT_ESC } from './track';
+import { COUNT_ESC, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
 import { readTables, type Scale } from './scales';
 
@@ -57,8 +57,9 @@ export interface BinExtra { track: number; structure: number; preset: string; ro
 export interface BinPatternSet {
   pattern: number;
   song: number;
+  /** rate: the rate byte as written (track.ts rtByte: the rate and the swing level) */
   tracks: { module: number; patterns: ({ words: number[]; short: boolean; len: number; rate: number } | null)[] }[];
-  songs: { pat: number; shift: number }[][];
+  songs: SongEntry[][];
 }
 export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number }[] }[] }
 export interface BinPatch {
@@ -257,8 +258,11 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       patterns.tracks.push({ module, patterns: list });
     }
     for (let s = r.u8(); s > 0; s--) {
-      const song: { pat: number; shift: number }[] = [];
-      for (let e = r.u8(); e > 0; e--) song.push({ pat: r.u8(), shift: (r.u8() << 24) >> 24 });
+      const song: SongEntry[] = [];
+      for (let e = r.u8(); e > 0; e--) {   // (the pattern byte: bits 6..7 the repeat count, format 79)
+        const b = r.u8();
+        song.push({ pat: b & 63, shift: (r.u8() << 24) >> 24, ...(b >> 6 ? { times: 1 << (b >> 6) } : {}) });
+      }
       patterns.songs.push(song);
     }
   }

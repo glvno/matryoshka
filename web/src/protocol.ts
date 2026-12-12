@@ -171,7 +171,7 @@
 //                                                    (format 48: the one the track plays)
 //   52 PATTERN_NOW  pattern u8, song u8               unasked: the patch's pattern / song as the FM-1 chose them (PRESET on
 //                                                    the SEQ page, the SONG page's K4 / ALGO)
-//   53 SONG_NOW  song u8, n u8, n (pattern u8, shift i8)   unasked: a song's entries after an edit on the SONG page
+//   53 SONG_NOW  song u8, n u8, n (pattern byte u8: bits 6..7 the repeat count, #1898; shift i8)   unasked: a song's entries after an edit on the SONG page
 //   54 ARMS_NOW  ARM_WORDS u32 (4 before INFO byte 25 bit 4, 2 before feature bit 21)   unasked: the armed set after it changed on the FM-1 (#191: SEL,
 //                                                    REC held + a black key, the SEQ page; a slot loaded from the panel sends 0,
 //                                                    wired): a mask over the module indices of the patch the FM-1 plays (arm.ts
@@ -247,9 +247,13 @@
 //                                                    / SELECT, D-848): hash byte 0 the steps as a signed byte, byte 1 the
 //                                                    drum row's note + 1 (0 the whole pattern); op 7 a stored pattern
 //                                                    loaded into pattern 1 (`from` 0) set the Steps module `to`'s (device
-//                                                    form) length (hash byte 0) and rate (byte 1, its STEPS_RATES index + 1),
-//                                                    its other patterns on the track's old length or rate keeping it as
-//                                                    their own (#1892). Op 3 is retired (the
+//                                                    form) length (hash byte 0), rate (byte 1, its STEPS_RATES index + 1)
+//                                                    and swing (byte 2, its swing level + 1: track.ts SWING_LEVELS; 0 from
+//                                                    firmware before 1.43), its other patterns on the track's old ones
+//                                                    keeping them as their own (#1892, #1898); op 8 pattern `from` of the
+//                                                    Steps module `to` has its own length (hash byte 0, 0 the track's), rate
+//                                                    (byte 1 bits 0..3) and swing level (bits 4..7), 15 each the track's
+//                                                    (K1..K3 on the SEQ page, #1898). Op 3 is retired (the
 //                                                    editor ignores it)
 //   66 PALETTE_NOW  version u8 (1), cur u8, next u8 (0xFF none), flags u8 (bit0 edited), seq u16, then 8 × {state u8 (0
 //                                                    empty, 1 ok, 2 missing), slot u8, pattern u8, hash u16 (the entry's
@@ -514,7 +518,7 @@ export function parseLocksNow(payload: number[]): { module: number; pat: number;
 export const patternFrame = (pattern: number, song: number): Uint8Array => frame(CMD.pattern, [pattern & 0xff, song & 0xff]);
 /** song s's entries (0-based s) */
 export const songFrame = (s: number, entries: readonly SongEntry[]): Uint8Array =>
-  frame(CMD.song, [s & 0xff, Math.min(SONG_LEN_MAX, entries.length), ...entries.slice(0, SONG_LEN_MAX).flatMap((e) => [e.pat & 0xff, e.shift & 0xff])]);
+  frame(CMD.song, [s & 0xff, Math.min(SONG_LEN_MAX, entries.length), ...entries.slice(0, SONG_LEN_MAX).flatMap((e) => [(e.pat & 63) | Math.log2(e.times ?? 1) << 6, e.shift & 0xff])]);
 /** a PATTERN_NOW payload */
 export const parsePatternNow = (payload: number[]): { pattern: number; song: number } | null =>
   payload.length >= 2 ? { pattern: Math.min(PATTERNS_MAX - 1, payload[0]), song: Math.min(SONGS_MAX, payload[1]) } : null;
@@ -522,8 +526,9 @@ export const parsePatternNow = (payload: number[]): { pattern: number; song: num
 export function parseSongNow(payload: number[]): { song: number; entries: SongEntry[] } | null {
   if (payload.length < 2 || payload[0] >= SONGS_MAX || payload.length < 2 + 2 * payload[1]) return null;
   const entries = Array.from({ length: Math.min(SONG_LEN_MAX, payload[1]) }, (_, k) => ({
-    pat: Math.min(PATTERNS_MAX - 1, payload[2 + 2 * k]),
+    pat: Math.min(PATTERNS_MAX - 1, payload[2 + 2 * k] & 63),
     shift: Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, (payload[3 + 2 * k] << 24) >> 24)),
+    ...(payload[2 + 2 * k] >> 6 ? { times: 1 << (payload[2 + 2 * k] >> 6) } : {}),
   }));
   return { song: payload[0], entries };
 }
@@ -764,9 +769,11 @@ export function parsePadsNow(payload: number[]): PadMap | null {
 export const FEATURE_PATTERN_OP = 1 << 30;
 /** PATTERN_OP's id and ops. Op 6 (rotate, D-848): `to` the Steps module's index (device form), the hash's low byte the
  *  steps as a signed byte (1 later, 0xFF earlier), its second byte the drum row's note + 1 (0: every note, with the
- *  P-locks). Op 7 (track, #1892): the Steps module `to` (device form) takes the length in the hash's low byte and the
- *  rate (a STEPS_RATES index) + 1 in its second byte */
-export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7 } as const;
+ *  P-locks). Op 7 (track, #1892, #1898): the Steps module `to` (device form) takes the length in the hash's low byte, the
+ *  rate (a STEPS_RATES index) + 1 in its second byte and the swing level + 1 in its third (0: firmware before 1.43). Op 8
+ *  (shape, #1898): pattern `from` of the Steps module `to` has its own length in the low byte (0 the track's), rate in
+ *  bits 8..11 and swing level in bits 12..15 (15 each the track's) */
+export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8 } as const;
 /** a PATTERN_OP payload, null when short */
 export function parsePatternOp(payload: number[]): { op: number; from: number; to: number; hash: number } | null {
   if (payload.length < 7) return null;

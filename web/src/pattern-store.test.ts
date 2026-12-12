@@ -54,7 +54,7 @@ describe('the stored pattern payload', () => {
 
   it('writes a pattern on short words, the tracks after the last that has it left out, with the length and rate it plays (#1892)', () => {
     const { p } = rig();
-    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x90, 4, 0x10, 0x24, 0x02, 0xaa, 0]);   // (16 steps at 1/16, the track's)
+    expect(Array.from(encodePayload(p, 1))).toEqual([3, 0, 0, 0, 0, 1, 2, 0x90, 0x14, 0x10, 0x24, 0x02, 0xaa, 0]);   // (16 steps at 1/16, swing 50 %: the track's)
     expect(Array.from(encodePayload(p, 1, undefined, true))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x80, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
   });
 
@@ -63,14 +63,14 @@ describe('the stored pattern payload', () => {
     b.patterns = [{ notes: [n(1, 1, 60, 90, 50)], len: 12, rate: 5 }];
     p.modules.find((m) => m.type === 'steps')!.patterns = undefined;
     const w = (1 | (0 << 6) | (60 << 12) | (90 << 19) | (10 << 26)) >>> 0;
-    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 2, 0xff, 1, 12, 5, w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, w >>> 24, 0]);
+    expect(Array.from(encodePayload(p, 1))).toEqual([3, 0, 0, 0, 0, 2, 0xff, 1, 12, 0x15, w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, w >>> 24, 0]);
   });
 
   it('writes pattern 1 with the track\'s length and rate, every track having it', () => {
     const { p, b } = rig();
     b.params.len = 12;
     b.params.rate = 2;
-    expect(Array.from(encodePayload(p, 0))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x90, 4, 0x00, 0x24, 0x04, 0x26, 0, 0x8c, 2, 0]);
+    expect(Array.from(encodePayload(p, 0))).toEqual([3, 0, 0, 0, 0, 2, 2, 0x90, 0x14, 0x00, 0x24, 0x04, 0x26, 0, 0x8c, 0x12, 0]);
     expect(Array.from(encodePayload(p, 0, undefined, true))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x80, 0xff, 0x00, 0x24, 0x04, 0x26, 0, 0x80, 0xff, 0]);
   });
 
@@ -114,7 +114,7 @@ describe('the stored pattern payload', () => {
 
   it('refuses what is not a payload', () => {
     expect(() => decodePayload([])).toThrow();
-    expect(() => decodePayload([3, 0, 0, 0, 0, 1, 0xff, 0])).toThrow();
+    expect(() => decodePayload([4, 0, 0, 0, 0, 1, 0xff, 0])).toThrow();
     expect(() => decodePayload([1, 0, 0, 0, 0, 1, 0xff, 0, 9])).toThrow();   // trailing bytes
     expect(() => decodePayload([1, 5, 0, 0, 0, 1, 0xff, 0])).toThrow();      // a layout without locks
   });

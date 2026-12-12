@@ -3,23 +3,25 @@
 // they fit. One stored pattern is one pattern number across a patch's Steps tracks, written as a payload that the firmware
 // (patlink.c) writes byte for byte the same (firmware/test/pattern_cases.h, scripts/pattern-vectors.ts, checks it):
 //
-//   u8  version       PAYLOAD_VERSION; PAYLOAD_WIDE when a track's n passes TRACK_NOTES_1_26 (#1292: firmware before 1.27
-//                     refuses it, which is all it can do with one)
+//   u8  version       PAYLOAD_SWING (3) since 1.43 (#1898: firmware before 1.43 refuses it); before, PAYLOAD_VERSION, or
+//                     PAYLOAD_WIDE when a track's n passes TRACK_NOTES_1_26 (#1292: firmware before 1.27 refuses it)
 //   u32 LE layout     0 when the pattern has no P-locks, else the patch's layout fingerprint (layoutOf)
 //   u8  T             tracks written: 1 + the last track that has this pattern (at least 1)
 //   per track k < T (track k: the k-th Steps module of the binary's module order):
-//       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (version 2:
+//       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (versions 2 and 3:
 //                     0..TRACK_NOTES_MAX, track.ts countBytes)
 //       if n != 0xFF: u8 len (bits 0..6: the pattern's length, 1..64, its own or the track's; 0 only in payloads written
-//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (the
-//                     pattern's STEPS_RATES index, its own or the track's; 0xFF, the track's, only before 1.43), n words: u16 LE short ones when every note is short
+//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (version 3:
+//                     the STEPS_RATES index and swing level the pattern plays, its own or the track's, as track.ts rtByte;
+//                     before, the rate alone, 0xFF the track's), n words: u16 LE short ones when every note is short
 //                     (track.ts isShortNote, shortWord), else u32 LE (noteWords: a note with a trig condition, #674, and
 //                     its condition word), in the order the engine keeps them
 //   u8  L             tracks with locks
 //   per locked track, ascending k: u8 k, u8 c (1..64), c x (u8 step, u8 module index, u8 parameter index, i32 LE value
 //                     Q16.16): the row's own parameter, in engine.c eng_locks_list order
 //
-// Pattern 1 (index 0) has no own length or rate: it is written with the track's, and every track has it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
+// Pattern 1 (index 0) has no own length, rate or swing: it is written with the track's (its swing's nearest level,
+// track.ts swingLevel), and every track has it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
 // drops pattern p from the others; its locks apply only in the layout they were written for.
 import { DEFS } from './modules';
 import type { Patch } from './patch';
@@ -28,12 +30,14 @@ import { lockPlan } from './locks';
 import { setTrackTiming } from './pattern-ops';
 import { patternOneHasContent, patternsWithContent, TYPE_ORDER, toQ16 } from './patchbin';
 import type { StoredPatternEntry } from './protocol';
-import { COUNT_ESC, countBytes, fixLocks, fixNotes, fixPatterns, LINK_ID_MAX, patternOf, patternWords, TRACK_NOTES_1_26, TRACK_NOTES_MAX, withoutLinks, wordShort, wordsNotes, type Pattern, type PatternLink, type StepLock, type StepNote } from './track';
+import { COUNT_ESC, countBytes, fixLocks, fixNotes, fixPatterns, LINK_ID_MAX, patternOf, patternWords, rtByte, rtSwing, swingLevel, SWING_LEVELS, TRACK_NOTES_1_26, TRACK_NOTES_MAX, withoutLinks, wordShort, wordsNotes, type Pattern, type PatternLink, type StepLock, type StepNote } from './track';
 import LEGACY_FACTORY_PATTERNS from './factory-store.json';
 
 export const PAYLOAD_VERSION = 1;
 /** the version of a payload with a track of more than TRACK_NOTES_1_26 words (#1292), written only then */
 export const PAYLOAD_WIDE = 2;
+/** the version of every payload written since 1.43 (#1898): its rate byte holds the swing level too (track.ts rtByte) */
+export const PAYLOAD_SWING = 3;
 /** the most payload bytes a stored pattern takes (patstore.c PT_MAX) */
 export const PAYLOAD_MAX = 2048;
 /** a stored pattern's name: printable ASCII, 16 bytes (patstore.c PT_NAME) */
@@ -57,8 +61,9 @@ export function layoutOf(dev: Patch): number {
 }
 
 /** pattern p (0-based) of a patch as a stored pattern's payload (`dev`: its device form). Each track's entry carries the
- *  length the pattern plays, its own or the track's (#1892). `legacy`: as firmware and editors before 1.43 wrote it, with
- *  len 0 for a pattern on its track's length (pattern 1 always): what payloadIs compares a link or an entry made then to */
+ *  length, rate and swing level the pattern plays, its own or the track's (#1892, #1898). `legacy`: as firmware and
+ *  editors before 1.43 wrote it (version 1 or 2, len 0 for a pattern on its track's length, pattern 1 always, the rate
+ *  alone): what payloadIs compares a link or an entry made then to */
 export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(source, true).patch, legacy = false): Uint8Array {
   const tracks = dev.modules.filter((m) => m.type === 'steps');   // (the payload's tracks, in the binary's order)
   const pattern = (k: number): Pattern | null => (p === 0 ? { notes: tracks[k].notes } : tracks[k].patterns?.[p - 1] ?? null);
@@ -77,7 +82,7 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
   locks.sort((a, b) => a[0] - b[0]);
   const layout = locks.length ? layoutOf(dev) : 0;
   const wide = tracks.some((_, k) => patternWords(pattern(k)?.notes).words.length > TRACK_NOTES_1_26);
-  const out = [wide ? PAYLOAD_WIDE : PAYLOAD_VERSION, layout & 0xff, (layout >>> 8) & 0xff, (layout >>> 16) & 0xff, layout >>> 24, t];
+  const out = [!legacy ? PAYLOAD_SWING : wide ? PAYLOAD_WIDE : PAYLOAD_VERSION, layout & 0xff, (layout >>> 8) & 0xff, (layout >>> 16) & 0xff, layout >>> 24, t];
   for (let k = 0; k < t; k++) {
     const x = k < tracks.length ? pattern(k) : null;
     if (!x) {
@@ -86,7 +91,7 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
     }
     const { short, words } = patternWords(x.notes);
     const plays = patternOf(tracks[k], p);
-    const [len, rate] = legacy ? [p ? x.len ?? 0 : 0, p ? x.rate ?? 0xff : 0xff] : [plays.len, plays.rate];
+    const [len, rate] = legacy ? [p ? x.len ?? 0 : 0, p ? x.rate ?? 0xff : 0xff] : [plays.len, rtByte(plays.rate, swingLevel(plays.swing))];
     out.push(...countBytes(words.length), len | (short ? 0x80 : 0), rate);
     for (const w of words) {
       out.push(w & 0xff, (w >>> 8) & 0xff);
@@ -107,12 +112,12 @@ export function payloadIs(source: Patch, p: number, hash: number, dev: Patch = d
   return payloadHash(source, p, dev) === hash || fnv(FNV0, encodePayload(source, p, dev, true)) === hash;
 }
 
-/** a payload read back: its layout, per track its notes, length (0: the track's, a payload from before 1.43) and rate
- * (0xFF: the track's) or null where the track has no such pattern, and per locked track its locks (device-form module and
- * parameter indices) */
+/** a payload read back: its layout, per track its notes, length (0: the track's, a payload from before 1.43), rate
+ * (0xFF: the track's) and swing level (15: the track's, a payload from before 1.43) or null where the track has no such
+ * pattern, and per locked track its locks (device-form module and parameter indices) */
 export interface Payload {
   layout: number;
-  tracks: ({ notes: StepNote[]; len: number; rate: number } | null)[];
+  tracks: ({ notes: StepNote[]; len: number; rate: number; swing: number } | null)[];
   locks: { track: number; locks: { at: number; module: number; param: number; value: number }[] }[];
 }
 
@@ -124,7 +129,8 @@ export function decodePayload(bytes: ArrayLike<number>): Payload {
   const u16 = (): number => u8() | (u8() << 8);
   const u32 = (): number => (u16() | (u16() << 16)) >>> 0;
   const version = bytes.length <= PAYLOAD_MAX ? u8() : bad();
-  if (version !== PAYLOAD_VERSION && version !== PAYLOAD_WIDE) bad();
+  if (version !== PAYLOAD_VERSION && version !== PAYLOAD_WIDE && version !== PAYLOAD_SWING) bad();
+  const wide = version !== PAYLOAD_VERSION;
   const layout = u32();
   const t = u8();
   if (!t) bad();
@@ -135,11 +141,11 @@ export function decodePayload(bytes: ArrayLike<number>): Payload {
       tracks.push(null);
       continue;
     }
-    if (n === COUNT_ESC && version === PAYLOAD_WIDE) n += u8();
-    if (n > (version === PAYLOAD_WIDE ? TRACK_NOTES_MAX : TRACK_NOTES_1_26)) bad();
+    if (n === COUNT_ESC && wide) n += u8();
+    if (n > (wide ? TRACK_NOTES_MAX : TRACK_NOTES_1_26)) bad();
     const len = u8(), rate = u8(), short = !!(len & 0x80);
     const notes = short ? Array.from({ length: n }, () => wordShort(u16())) : wordsNotes(Array.from({ length: n }, u32));
-    tracks.push({ notes, len: len & 0x7f, rate });
+    tracks.push({ notes, len: len & 0x7f, rate: (rate & 15) === 15 ? 0xff : rate & 15, swing: rtSwing(rate) });
   }
   const locks: Payload['locks'] = [];
   for (let l = u8(); l > 0; l--) {
@@ -190,7 +196,8 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       const target = dev.modules[l.module], pd = target ? DEFS[target.type]?.params[l.param] : undefined;
       return target && pd ? [{ at: l.at, module: target.id, param: pd.name, value: l.value }] : [];
     }) : []);
-    const { len: trackLen, rate: trackRate } = patternOf(m, 0);
+    const { len: trackLen, rate: trackRate, swing: trackSwing } = patternOf(m, 0);
+    const trackLevel = swingLevel(trackSwing), level = x?.swing ?? 15;
     const len = x && load ? loadedLength(x.len, x.notes, trackLen) : x?.len ?? 0;
     const rate = x?.rate ?? 0xff;
     if (p === 0) {
@@ -199,7 +206,8 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       else delete m.notes;
       if (locks && x) m.locks = locks;
       else delete m.locks;
-      if (load && x && ((len && len !== trackLen) || (rate !== 0xff && rate !== trackRate))) setTrackTiming(m, len || trackLen, rate !== 0xff ? rate : trackRate);
+      if (load && x && ((len && len !== trackLen) || (rate !== 0xff && rate !== trackRate) || (level !== 15 && level !== trackLevel)))
+        setTrackTiming(m, len || trackLen, rate !== 0xff ? rate : trackRate, level !== 15 && level !== trackLevel ? SWING_LEVELS[level] : trackSwing);
       return;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -211,6 +219,7 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       if (notes) next.notes = notes;
       if (len && len !== trackLen) next.len = len;
       if (rate !== 0xff && rate !== trackRate) next.rate = rate;
+      if (level !== 15 && level !== trackLevel) next.swing = SWING_LEVELS[level];
       if (locks) next.locks = locks;
     }
     pats[p - 1] = next;

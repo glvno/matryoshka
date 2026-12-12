@@ -1646,13 +1646,14 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ui_changed();
         }
         break;
-    case C_SONG:                                             /* song u8 (0-based), n u8, n (pattern u8, shift i8): its entries */
+    case C_SONG:                                             /* song u8 (0-based), n u8, n (pattern byte u8: ENG_SONG_PAT, the
+                                                              * repeat count in bits 6..7; shift i8): its entries */
         if (len >= 2u && d[0] < ENG_SONGS && d[1] <= ENG_SONG_LEN && len >= 2u + 2u * d[1]) {
             uint32_t k;
             while (eng_song_len(d[0]) > 0)
                 (void)eng_song_delete(d[0], 0);
             for (k = 0; k < d[1]; k++)
-                (void)eng_song_put(d[0], k, d[2u + 2u * k] < ENG_PATTERNS ? d[2u + 2u * k] : 0u, (int8_t)d[3u + 2u * k]);
+                (void)eng_song_put(d[0], k, d[2u + 2u * k], (int8_t)d[3u + 2u * k]);
             m1_patch_patterns();
             m1_ui_changed();
         }

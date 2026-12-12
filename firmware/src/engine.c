@@ -776,7 +776,7 @@ typedef struct {
          * when reached; hit: 1 / 2 (accented) = sound now (eng_steps_hit); pitch / vel: the outputs' held values (Q16, the
          * last note that started); the notes sounding are the track's (E.trk_snd); rmute: the drum rows muted (#1510,
          * D-1551), as their notes (bit n & 31 of rmute[n >> 5]: note n starts nothing; runtime, never saved, as mute) */
-        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, slen, sst, pitch, vel; uint32_t rmute[4]; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass) */
+        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, slen, sst, pitch, vel; uint32_t rmute[4]; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit, rep; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass); rep: the passes its song entry has played (steps_turn) */
         /* Drum map (modules.ts DrumMapState): its rows' velocities (Q16), the rows whose gate is up, the rows that restart
          * this block (a low first sample) */
         struct { int32_t vel[DRUMMAP_NOUT / 2]; uint32_t held[4]; uint8_t gate, gap, fell; } dm;   /* fell: let go since the last
@@ -950,7 +950,7 @@ typedef struct { uint8_t trk, note, at, vel; int32_t t : 26; uint32_t mc : 6; } 
 static uint32_t took_legacy[32][2];
 static volatile uint16_t took_head, took_tail;
 static uint8_t rec_quant;                         /* QUANTIZE (D-843, eng_rec_quantize): ENG_QUANT_* */
-static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32_t *t, int *next);
+static int32_t steps_rec_at(const inst_t *it, uint32_t trk, int32_t len, int32_t *micro, int32_t *t, int *next);
 
 /* Chained routing pays for its own queues and gesture snapshots in the patch arena. Legacy patches retain their
  * fixed buffers and arena allowance. Keep this byte count in patchbin.ts KEY_ROUTING_BYTES. */
@@ -1072,7 +1072,8 @@ typedef struct {
                                       * #1292) */
     uint16_t pat_first[ENG_MAX_TRACKS][ENG_PATTERNS];
     uint8_t pat_len[ENG_MAX_TRACKS][ENG_PATTERNS];    /* its own length, 0 the track's */
-    uint8_t pat_rate[ENG_MAX_TRACKS][ENG_PATTERNS];   /* its own rate, 0xFF the track's */
+    uint8_t pat_rate[ENG_MAX_TRACKS][ENG_PATTERNS];   /* its own swing level << 4 | its own rate, 15 each the track's (the
+                                                       * record's byte: engine.h ENG_RT) */
     uint64_t pat_has[ENG_MAX_TRACKS];    /* bit p: the track has pattern p (bit 0 always); one it has not got plays pattern 0 */
     uint8_t trk_pat[ENG_MAX_TRACKS];     /* the pattern each track plays (TRK_P: the slice), the one it plays from the end */
     uint8_t trk_q[ENG_MAX_TRACKS];       /* of its pass (0xFF none; stopped: from its next block), the song entry it plays */
@@ -3942,7 +3943,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 ln = p[at] & 0x7Fu;
                 rt = p[at + 1u];
                 at += 2u;
-                if (n > most || ln > TRACK_STEPS || (rt != 0xFFu && rt > 8u) || at + (sh ? 2u : 4u) * n > len || E.nnotes + n > ENG_MAX_NOTES) return -3;
+                if (n > most || ln > TRACK_STEPS || ((rt + 1u) & 15u) > 9u || at + (sh ? 2u : 4u) * n > len || E.nnotes + n > ENG_MAX_NOTES) return -3;   /* (rt: ENG_RT) */
                 for (j = 0; j < n; j++) {
                     uint32_t w;
                     if (sh) {
@@ -3961,7 +3962,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 if (!words_ok(&E.trk_note[E.nnotes], n)) return -3;
                 E.pat_first[t][k] = (uint16_t)n;  /* (its count until pat_layout) */
                 E.pat_len[t][k] = (uint8_t)ln;
-                E.pat_rate[t][k] = (uint8_t)rt;
+                E.pat_rate[t][k] = (uint8_t)(ENG_RT_SWING(rt) << 4 | (rt & 15u));
                 E.pat_has[t] |= (uint64_t)1u << k;
                 E.nnotes = (uint16_t)(E.nnotes + n);
             }
@@ -3973,7 +3974,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             if (at >= len || p[at] > ENG_SONG_LEN || at + 1u + 2u * p[at] > len) return -3;
             E.song_n[i] = p[at++];
             for (k = 0; k < E.song_n[i]; k++, at += 2u) {
-                if (p[at] >= ENG_PATTERNS || (int8_t)p[at + 1u] < -ENG_SHIFT_MAX || (int8_t)p[at + 1u] > ENG_SHIFT_MAX) return -3;
+                if ((int8_t)p[at + 1u] < -ENG_SHIFT_MAX || (int8_t)p[at + 1u] > ENG_SHIFT_MAX) return -3;   /* (the pattern byte: ENG_SONG_PAT) */
                 E.song_pat[i][k] = p[at];
                 E.song_shift[i][k] = (int8_t)p[at + 1u];
             }
@@ -7759,9 +7760,33 @@ int eng_pattern_has(uint32_t module, uint32_t p)
     return steps_inst(module) && p < ENG_PATTERNS && (E.pat_has[E.node[module].trk] >> p & 1u);
 }
 int eng_pattern_len(uint32_t module, uint32_t p) { return eng_pattern_has(module, p) ? E.pat_len[E.node[module].trk][p] : 0; }
+int eng_pattern_rt(uint32_t module, uint32_t p) { return eng_pattern_has(module, p) ? E.pat_rate[E.node[module].trk][p] : 0xFF; }
 int eng_pattern_rate(uint32_t module, uint32_t p)
 {
-    return eng_pattern_has(module, p) && E.pat_rate[E.node[module].trk][p] != 0xFFu ? E.pat_rate[E.node[module].trk][p] : -1;
+    uint32_t r = (uint32_t)eng_pattern_rt(module, p) & 15u;
+    return r != 15u ? (int)r : -1;
+}
+const uint8_t eng_swing_ofs[ENG_SWINGS] = { 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 30 };
+uint32_t eng_swing_level(int32_t q16)
+{
+    uint32_t s = 0;
+    while (s + 1u < ENG_SWINGS && 2 * q16 > (int32_t)(100u + eng_swing_ofs[s] + eng_swing_ofs[s + 1u]) << 16)
+        s++;
+    return s;
+}
+/* the rate (a STEPS_RATES index) of pattern p (the slice: TRK_P; pattern 1 has none) of track t: its own,
+ * else the track's (q16) */
+static int32_t steps_rate(uint32_t t, uint32_t p, int32_t q16)
+{
+    uint32_t r = p ? E.pat_rate[t][p] & 15u : 15u;
+    return r != 15u ? (int32_t)r : clampi(round_q16(q16), 0, 8);
+}
+/* the swing of the pattern track t plays, Q16 past 50 %: its own level (ENG_SWING_PCT), else the track's (modules.ts
+ * stepsShape; a pattern the track has not got has neither: its byte is 0xFF) */
+static int32_t steps_swing_of(const inst_t *it, uint32_t t)
+{
+    uint32_t p = TRK_P(t), s = p ? (uint32_t)E.pat_rate[t][p] >> 4 : 15u;
+    return s != 15u ? (int32_t)eng_swing_ofs[s] << 16 : it->eff[STEPS_P_SWING] - 50 * ENG_ONE;
 }
 /* the length of the pattern track t plays: its own, else the track's (modules.ts steps: shape) */
 static int32_t steps_len(const inst_t *it, uint32_t t)
@@ -7803,14 +7828,12 @@ int eng_pattern_put_notes(uint32_t module, uint32_t p, uint32_t *w, uint32_t n)
         return 0;
     return trk_put_at(E.node[module].trk, p, w, n);
 }
-int eng_pattern_shape(uint32_t module, uint32_t p, uint32_t len, uint32_t rate)
+int eng_pattern_shape(uint32_t module, uint32_t p, uint32_t len, uint32_t rt)
 {
-    uint32_t t;
-    if (!p || !eng_pattern_has(module, p) || len > TRACK_STEPS || (rate != 0xFFu && rate > 8u))
+    if (!p || !eng_pattern_has(module, p) || len > TRACK_STEPS || rt > 255u || ((rt + 1u) & 15u) > 9u)   /* (rate: 0..8, 15) */
         return -1;
-    t = E.node[module].trk;
-    E.pat_len[t][p] = (uint8_t)len;
-    E.pat_rate[t][p] = (uint8_t)rate;
+    E.pat_len[E.node[module].trk][p] = (uint8_t)len;
+    E.pat_rate[E.node[module].trk][p] = (uint8_t)rt;
     return 0;
 }
 void eng_pattern_drop(uint32_t module, uint32_t p)
@@ -7845,7 +7868,7 @@ int eng_song_get(uint32_t s, uint32_t k)
 }
 int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift)
 {
-    if (!E.loaded || s >= ENG_SONGS || k > E.song_n[s] || k >= ENG_SONG_LEN || pat >= ENG_PATTERNS)
+    if (!E.loaded || s >= ENG_SONGS || k > E.song_n[s] || k >= ENG_SONG_LEN || pat > 255u)
         return -1;
     E.song_pat[s][k] = (uint8_t)pat;
     E.song_shift[s][k] = (int8_t)clampi(shift, -ENG_SHIFT_MAX, ENG_SHIFT_MAX);
@@ -7924,7 +7947,7 @@ int eng_patterns_record(uint8_t *out, uint32_t cap)
             sh = (uint32_t)pat_short(t, k);
             PUT_COUNT(c);
             PUT(E.pat_len[t][k] | (sh ? 0x80u : 0u));
-            PUT(E.pat_rate[t][k]);
+            PUT(ENG_RT(E.pat_rate[t][k] & 15u, (uint32_t)E.pat_rate[t][k] >> 4));
             for (j = 0; j < c; j++) {
                 uint32_t w = E.trk_note[first + j];
                 if (sh) {
@@ -8315,7 +8338,7 @@ int eng_steps_hit(uint32_t module, int accent, int record)
     if (!record || eng_steps_pos(module) < 0)
         return -1;
     len = steps_len(it, E.node[module].trk);
-    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
+    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, E.node[module].trk, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
     if (next) {
         it->s.stp.skip = (int8_t)k;
         it->s.stp.skipn = 0;                     /* (the whole step) */
@@ -8536,7 +8559,7 @@ int eng_steps_hit_note(uint32_t module, uint32_t note, int accent, int record)
     if (!record || eng_steps_pos(module) < 0)
         return -1;
     len = steps_len(it, E.node[module].trk);
-    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
+    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, E.node[module].trk, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
     if (next) {
         it->s.stp.skip = (int8_t)k;
         it->s.stp.skipn = (uint8_t)(note + 1u);
@@ -12991,7 +13014,7 @@ static void steps_thru(const node_t *nd, inst_t *it, int32_t len, int ext, int32
             continue;
         if (live && E.nrin < ENG_RIN) {
             int nx;
-            int32_t m, at, target = steps_rec_at(it, len, &m, &at, &nx);
+            int32_t m, at, target = steps_rec_at(it, t, len, &m, &at, &nx);
             rin_t *x = &E.rin[E.nrin++];
             x->trk = (uint8_t)t;
             x->note = (uint8_t)note;
@@ -13068,9 +13091,9 @@ static int32_t steps_micro(uint32_t tw) { return tw ? clampi(ENG_TIME_MICRO(tw),
  * made), the step is the one playing, or the next once half of this one has passed. Otherwise it is the one whose swung
  * start is nearer, and the note keeps all (OFF) or half (50 %) of its distance from that start, rounded to 24ths of a
  * step, at most 23 either way */
-static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32_t *t, int *next)
+static int32_t steps_rec_at(const inst_t *it, uint32_t trk, int32_t len, int32_t *micro, int32_t *t, int *next)
 {
-    int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = EF(it, STEPS_P_SWING) - 50 * ENG_ONE, d0, d1;
+    int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = steps_swing_of(it, trk), d0, d1;
     step_visit_t y = steps_next(it, len, clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3));
     int64_t x;
     *micro = ENG_MICRO_KEEP;
@@ -13346,41 +13369,49 @@ static void m_drummap(const node_t *nd, inst_t *it, uint32_t n)
     it->s.dm.gap = it->s.dm.fell = 0;
 }
 
-/* the end of a pass of track t (modules.ts stepsTurn): in a song, the next entry's pattern and shift (after the last, the
- * first again); else a queued pattern */
-static void steps_turn(uint32_t t)
+/* track t's song entry has passes left after this one: its repeat count (ENG_SONG_REP, D-1566), counted down in
+ * it->s.stp.rep from the entry's start (modules.ts stepsMore, the same) */
+#define STEPS_MORE(it, t) (E.song && E.trk_spos[t] >= 0 && (it)->s.stp.rep)
+/* the end of a pass of track t (modules.ts stepsTurn): in a song, the entry again while it has passes left, then the
+ * next entry's pattern and shift (after the last, the first again); else a queued pattern. 1: a song's entry began */
+static int steps_turn(inst_t *it, uint32_t t)
 {
     uint32_t s = E.song;
+    if (STEPS_MORE(it, t)) {                     /* (the entry's next pass: #1899 builds on this) */
+        it->s.stp.rep--;
+        return 0;
+    }
     if (E.trk_once[t] > 1u)                      /* (play once, #632: at 1 its passes are played, it loops on: steps_fire) */
         E.trk_once[t]--;
     if (s && E.song_n[s - 1u]) {
         int32_t k = E.trk_spos[t] + 1 >= (int32_t)E.song_n[s - 1u] ? 0 : E.trk_spos[t] + 1;
         E.trk_spos[t] = (int8_t)k;
-        E.trk_pat[t] = E.song_pat[s - 1u][k];
+        E.trk_pat[t] = (uint8_t)ENG_SONG_PAT(E.song_pat[s - 1u][k]);
         E.trk_shift[t] = E.trk_drum[t] ? 0 : E.song_shift[s - 1u][k];
         E.trk_q[t] = 0xFFu;
-        return;
+        it->s.stp.rep = (uint8_t)(ENG_SONG_REP(E.song_pat[s - 1u][k]) - 1u);
+        return 1;
     }
     E.trk_shift[t] = 0;
     if (E.trk_q[t] != 0xFFu)
         E.trk_pat[t] = E.trk_q[t];
     E.trk_q[t] = 0xFFu;
+    return 0;
 }
 
 static const uint8_t RATE_HT[9] = {48, 32, 24, 16, 12, 8, 6, 96, 3};   /* half ticks a step: track.ts STEPS_RATE_HT */
 /* the half ticks a step of the pattern track t plays: its own rate, else the track's (modules.ts steps: shape) */
 static int32_t steps_ht(const inst_t *it, uint32_t t)
 {
-    return RATE_HT[TRK_P(t) && E.pat_rate[t][TRK_P(t)] != 0xFFu ? E.pat_rate[t][TRK_P(t)] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8)];
+    return RATE_HT[steps_rate(t, TRK_P(t), EF(it, STEPS_P_RATE))];
 }
 int eng_steps_ht(uint32_t module)   /* (the SEQ page's: the rate as set, not as modulated this block) */
 {
-    uint32_t t, p;
+    uint32_t t;
     if (!steps_inst(module))
         return -1;
     t = E.node[module].trk;
-    p = TRK_P(t);
-    return RATE_HT[p && E.pat_rate[t][p] != 0xFFu ? E.pat_rate[t][p] : clampi(round_q16(eng_get_param(module, STEPS_P_RATE)), 0, 8)];
+    return RATE_HT[steps_rate(t, TRK_P(t), eng_get_param(module, STEPS_P_RATE))];
 }
 /* Song Position (#596; modules.ts stepsFf, the same): this block's start lands ff_ticks clock ticks into the song. Track t
  * takes every step before that tick without a sound, as m_steps takes them from the top: the start's first step, each
@@ -13393,7 +13424,7 @@ int eng_steps_ht(uint32_t module)   /* (the SEQ page's: the rate as set, not as 
 ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int32_t *ht)
 {
     uint32_t end = 2u * ff_ticks, h = 0, last = 0, seen = 0, a_h = 0, a_loop = 0, a_pass = 0;   /* (in half ticks) */
-    int song = E.song && E.song_n[E.song - 1u];
+    int song = E.song && E.song_n[E.song - 1u], began = 0;
     while (h < end) {                            /* a step falls on half tick h, before the landing */
         int32_t r = steps_cycle(*len, dir) - 1 - (int32_t)it->s.stp.visit;
         if (it->s.stp.pos >= 0 && r > 0) {       /* the steps left before the pass's end */
@@ -13409,7 +13440,7 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
         {                                        /* the pass's end, or the start's first step (m_steps's step there) */
             uint32_t was = E.trk_pat[t];
             uint32_t loop = it->s.stp.loop + 1u;
-            steps_turn(t);
+            began = steps_turn(it, t);
             it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;
             if (it->s.stp.pos < 0)
                 E.trk_pre[t] = 0;
@@ -13421,7 +13452,7 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
         }
         last = h;
         h += (uint32_t)*ht + (!(*ht & 1) && (last & 1u));
-        if (!song || E.trk_spos[t] == 0) {       /* a repeat begins: its second and third beginnings measure it */
+        if (!song || (began && E.trk_spos[t] == 0)) {   /* a repeat begins (the song's first entry): its second and third beginnings measure it */
             if (++seen == 2u) {
                 a_h = last;
                 a_loop = it->s.stp.loop;
@@ -13448,10 +13479,10 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
     return 0;
 }
 /* PLAY from a SONG page entry (#596): the clock ticks from song s's top to the start of its entry k on the Steps track
- * `module`, each entry before it one pass of that track from its first step (its pattern's own length and rate, else the
- * track's). A step comes a step's half ticks after the one before; an entry of whole ticks a step that starts half a tick
- * after a tick (after a step of 1/64) takes its second step on a tick, half a tick later (m_steps, steps_ff). The tick
- * holds the entry's first step, or comes half a tick before it */
+ * `module`, each entry before it its repeat count of passes of that track from its first step (its pattern's own length
+ * and rate, else the track's). A step comes a step's half ticks after the one before; an entry of whole ticks a step that
+ * starts half a tick after a tick (after a step of 1/64) takes its second step on a tick, half a tick later (m_steps,
+ * steps_ff). The tick holds the entry's first step, or comes half a tick before it */
 int eng_song_ticks(uint32_t module, uint32_t s, uint32_t k)
 {
     const inst_t *it = steps_inst(module);
@@ -13461,11 +13492,11 @@ int eng_song_ticks(uint32_t module, uint32_t s, uint32_t k)
         return -1;
     t = E.node[module].trk;
     dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3);
-    for (j = 0; j < k; j++) {
-        uint32_t p = E.song_pat[s][j], q = (E.pat_has[t] >> p & 1u) ? p : 0u;
-        int32_t len = q && E.pat_len[t][q] ? E.pat_len[t][q] : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS);
-        int32_t rate = q && E.pat_rate[t][q] != 0xFFu ? E.pat_rate[t][q] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8);
-        h += (uint32_t)(steps_cycle(len, dir) * RATE_HT[rate]) + (!(RATE_HT[rate] & 1u) && (h & 1u));
+    for (j = 0; j < k; j++) {                    /* (a pattern the track has not got has no length or rate of its own) */
+        uint32_t p = ENG_SONG_PAT(E.song_pat[s][j]);
+        int32_t len = E.pat_len[t][p] ? E.pat_len[t][p] : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS);
+        int32_t ht = RATE_HT[steps_rate(t, p, EF(it, STEPS_P_RATE))];
+        h += ENG_SONG_REP(E.song_pat[s][j]) * (uint32_t)(steps_cycle(len, dir) * ht) + (!(ht & 1) && (h & 1u));   /* (then even) */
     }
     return (int32_t)(h / 2u);
 }
@@ -13524,7 +13555,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *trig = it->out[STEPS_O_TRIG], *keys = it->out[STEPS_O_KEYS], *pitch = it->out[STEPS_O_PITCH], *vel = it->out[STEPS_O_VEL];
     uint32_t t = nd->trk, node = (uint32_t)(nd - E.node);
     int32_t len, dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), ht, step;
-    int32_t swing = EF(it, STEPS_P_SWING) - 50 * ENG_ONE, gate = EF(it, STEPS_P_GATE);
+    int32_t swing = steps_swing_of(it, nd->trk), gate = EF(it, STEPS_P_GATE);
     int ext = (nd->conn >> STEPS_I_CLK) & 1u;
     int timed;
     uint32_t i;
@@ -13533,7 +13564,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
         E.trk_q[t] = 0xFFu;
     }
     len = steps_len(it, t);                      /* the pattern's own length and rate, else the track's (modules.ts shape) */
-    ht = RATE_HT[TRK_P(t) && E.pat_rate[t][TRK_P(t)] != 0xFFu ? E.pat_rate[t][TRK_P(t)] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8)];
+    ht = steps_ht(it, t);
     step = (ht * E.tick_len) >> 1;               /* a step's samples */
     if (E.nthru || E.thru_kill)
         steps_thru(nd, it, len, ext, tr[0]);
@@ -13600,6 +13631,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 if (ENG_RARELY(ff_ticks)) {      /* (a Song Position: the steps up to it without a sound, #596) */
                     adv += steps_ff(it, t, dir, &len, &ht);
                     step = (ht * E.tick_len) >> 1;
+                    swing = steps_swing_of(it, t);
                 } else {
                     adv++;
                 }
@@ -13646,12 +13678,13 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
             step_visit_t next = steps_next(it, len, dir);
             if (next.visit == 0) {               /* the end of a pass: a song's next entry, a queued pattern */
                 uint32_t was = E.trk_pat[t];
-                steps_turn(t);
+                steps_turn(it, t);
                 it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;   /* (trig conditions, #674) */
                 if (it->s.stp.pos < 0)
                     E.trk_pre[t] = 0;
                 len = steps_len(it, t);
-                ht = RATE_HT[TRK_P(t) && E.pat_rate[t][TRK_P(t)] != 0xFFu ? E.pat_rate[t][TRK_P(t)] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8)];
+                ht = steps_ht(it, t);
+                swing = steps_swing_of(it, t);
                 step = (ht * E.tick_len) >> 1;
                 sl = ext && it->s.stp.period > 0 ? it->s.stp.period : ext ? 6 * E.tick_len : step;
                 next.pos = steps_pos_at(it, len, dir, 0, next.loop);   /* (the next pass from its first step, #1132) */
@@ -13715,9 +13748,9 @@ static int32_t steps_turn_at(const node_t *nd, uint32_t n)
     const inst_t *it = &inst_pool[nd->inst0];
     uint32_t t = nd->trk;
     int32_t len = steps_len(it, t), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), need, q;
-    int32_t ht = RATE_HT[TRK_P(t) && E.pat_rate[t][TRK_P(t)] != 0xFFu ? E.pat_rate[t][TRK_P(t)] : clampi(round_q16(EF(it, STEPS_P_RATE)), 0, 8)];
+    int32_t ht = steps_ht(it, t);
     int32_t count = it->s.stp.count, half = it->s.stp.half;
-    if (!E.running)
+    if (!E.running || STEPS_MORE(it, t))         /* (its song entry plays again: no end of its passes, D-1566) */
         return -1;
     if (!it->s.stp.run)                          /* (the start: its first step, a pass's start, on START_AT) */
         return START_AT;
@@ -13775,7 +13808,7 @@ ENG_RARE uint32_t steps_once_ticks(void)
             continue;
         it = &inst_pool[nd->inst0];
         ht = steps_ht(it, nd->trk);
-        if (E.trk_once[nd->trk] > 2u || !it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1))
+        if (E.trk_once[nd->trk] > 2u || !it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1) || STEPS_MORE(it, nd->trk))
             return 0;
         need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit;
         if (need < 1)
