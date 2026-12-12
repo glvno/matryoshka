@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # Host test of the USB audio function (firmware/src/usb.c, FELUCCA_UAC): descriptors, EP0 requests, the ring and packet
-# logic under clock drift (firmware/test/usb_test.c), in the app's configuration and with the CDC console; and the
+# logic under clock drift (firmware/test/usb_test.c), in the app's configuration (USB Audio Class 2.0, #1702), with the UAC1 descriptors
+# of 1.42 and earlier and with the CDC console; and the
 # MIDI-only presentation (update mode) against a FELUCCA_UAC=0 build's descriptors, byte for byte; the app's build
 # (FELUCCA_OTA=1) also checks that SysEx is not held back by a full MIDI ring in an update session (#177), and that
 # SysEx out never stalls the main loop on a host that stops reading (#375); every build checks that an SIE that stops
@@ -15,6 +16,7 @@ CC="${CC:-cc}"
 W="-O1 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers"
 U="-DFELUCCA_UAC=1 -DFELUCCA_UAC_48K=0 -DUAC_IN_SHIFT=8"
 $CC $W $U -DFELUCCA_CDC=0 -DFELUCCA_OTA=1 -o build/usb_test firmware/test/usb_test.c
+$CC $W $U -DFELUCCA_CDC=0 -DFELUCCA_OTA=1 -DFELUCCA_UAC2=0 -o build/usb_test_uac1 firmware/test/usb_test.c   # (UAC1, 1.0 .. 1.42)
 $CC $W $U -DFELUCCA_CDC=1 -o build/usb_test_cdc firmware/test/usb_test.c
 $CC $W $U -DFELUCCA_CDC=0 -DFELUCCA_OTA=1 -DUSB_LOG=0 -o build/usb_test_nolog firmware/test/usb_test.c
 $CC $W $U -DFELUCCA_CDC=0 -DFELUCCA_OTA=1 -DFELUCCA_USB_HS=1 -o build/usb_test_hs firmware/test/usb_test.c   # (1.0 .. 1.8.3)
@@ -23,6 +25,8 @@ $CC $W $U -DFELUCCA_CDC=0 -DFELUCCA_OTA=1 -DFELUCCA_DEVICE_IDENTITY=1 -o build/u
 fail=0
 build/usb_test_identity || fail=1
 build/usb_test || fail=1
+echo "with the UAC1 descriptors (FELUCCA_UAC2=0, 1.42 and earlier):"
+build/usb_test_uac1 || fail=1
 echo "with the CDC console:"
 build/usb_test_cdc || fail=1
 echo "without the setup log (USB_LOG=0):"

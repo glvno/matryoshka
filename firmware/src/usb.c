@@ -42,6 +42,11 @@
 #ifndef FELUCCA_UAC_RETURN
 #define FELUCCA_UAC_RETURN (FELUCCA_UAC && !FELUCCA_CDC)
 #endif
+/* The audio function as USB Audio Class 2.0 with one clock source (#1702; the descriptors, below). Only with the
+ * return (no console); FELUCCA_UAC2=0 builds the UAC1 descriptors of 1.42 and earlier. */
+#ifndef FELUCCA_UAC2
+#define FELUCCA_UAC2 FELUCCA_UAC_RETURN
+#endif
 #ifndef UR_DMA_MEM
 #define UR_DMA_MEM
 #endif
@@ -461,13 +466,48 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #else
 #define AC_COLL(a) (a) + IF_MIDI, (a) + IF_AS
 #endif
-/* bDelay of each AS general descriptor (UAC1 4.5.2, in frames = ms): the measured typical delay, rounded to
- * the nearest whole frame (D-1351; issue #870, measured on the test rig): recording (engine -> EP4 IN) about
+/* The UAC1 build (FELUCCA_UAC2=0) only. bDelay of each AS general descriptor (UAC1 4.5.2, in frames = ms): the measured typical delay, rounded to
+ * the nearest whole frame (D-1351, superseded by D-1866; issue #870, measured on the test rig): recording (engine -> EP4 IN) about
  * 6.2 ms, the ring near 200 frames when a block starts (D-1865) and a 128-frame block tapped at once; playback
  * (EP2 OUT -> mix) about 5.4-5.8 ms, the 512-frame queue filled 3.9-7.8 ms. Both round to 6. */
 #define UAC_DELAY_IN 6
 #define UAC_DELAY_OUT 6
-#if FELUCCA_UAC_RETURN
+#if FELUCCA_UAC2
+/* USB Audio Class 2.0 at full speed (#1702). One internal fixed clock source (CLK_ID: not synced to SOF, 44,100 Hz
+ * by its read-only frequency control) clocks every terminal, so the host knows recording and playback run from one
+ * clock. Under UAC1 it could not know that: iOS ran the two streams apart and crackled at some buffer sizes (Loopy at
+ * 44.1 kHz, buffer 35, with the microphone), and refused 44.1 kHz with the microphone at all. Both streams stay
+ * asynchronous; EP3 IN keeps the explicit 10.14 feedback for playback (UAC2 at full speed keeps the 10.14 format).
+ * UAC2 has no bDelay: hosts measure or ask for the latency instead. The MIDI streaming interface (MIDI 1.0) stays
+ * the function's last interface, inside the one IAD that UAC2 requires. */
+#if !FELUCCA_UAC_MIDI_LAST || FELUCCA_CDC
+#error "FELUCCA_UAC2 is built with the MIDI streaming interface last and without the console"
+#endif
+#define CLK_ID 9u
+#define L4(x) (x) & 0xFF, ((x) >> 8) & 0xFF, ((x) >> 16) & 0xFF, (x) >> 24
+#define AC2_LEN (8 + 17 + 12 + 17 + 12 + 9)                /* the AC header's wTotalLength, itself included */
+#define D_AC(a)                                                                                      \
+    9, 4, (a), 0, 0, 1, 1, 0x20, 0,                        /* audio control, protocol IP 2.00 */         \
+    9, 0x24, 1, 0x00, 0x02, 0x08, AC2_LEN, 0, 0,           /* AC header 2.00: I/O box */                 \
+    8, 0x24, 0x0A, CLK_ID, 0x01, 0x05, 0, 0,               /* clock: internal fixed; frequency, validity read */ \
+    17, 0x24, 2, 1, 0x03, 0x06, 0, CLK_ID, 2, 3, 0, 0, 0, 0, 0, 0, 0,   /* IT 1: line, L R */           \
+    12, 0x24, 3, 2, 0x01, 0x01, 0, 1, CLK_ID, 0, 0, 0,     /* OT 2: USB streaming, from 1 */            \
+    17, 0x24, 2, 3, 0x01, 0x01, 0, CLK_ID, 2, 3, 0, 0, 0, 0, 0, 0, 0,   /* IT 3: USB streaming, L R */  \
+    12, 0x24, 3, 4, 0x01, 0x03, 0, 3, CLK_ID, 0, 0, 0,     /* OT 4: speaker, from 3 */
+#define D_AS2(s, nep, term)                                                                          \
+    9, 4, (s), 0, 0, 1, 2, 0x20, 0,                        /* audio streaming, alt 0: no bandwidth */    \
+    9, 4, (s), 1, (nep), 1, 2, 0x20, 0,                    /* alt 1: the stream */                      \
+    16, 0x24, 1, (term), 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,   /* AS general: PCM, 2 ch, L R */         \
+    6, 0x24, 2, 1, 2, 16,                                  /* type I: 2-byte slots, 16 bit */
+#define AS2_LEN (9 + 9 + 16 + 6 + 7 + 8)
+#define D_AS(s) D_AS2(s, 1, 2)                                                                       \
+    7, 5, 0x84, 0x05, UAC_MAXP & 0xFF, UAC_MAXP >> 8, 1,   /* EP4 IN isochronous async, 1 ms */         \
+    8, 0x25, 1, 0, 0, 0, 0, 0,
+#define D_RETURN(a) D_AS2((a) + 2, 2, 3)                                                             \
+    7, 5, 0x02, 0x05, 180, 0, 1,                           /* EP2 OUT isochronous async, 1 ms */        \
+    8, 0x25, 1, 0, 0, 0, 0, 0,                                                                       \
+    7, 5, 0x83, 0x11, 3, 0, 1,                             /* EP3 IN feedback, 10.14 */
+#elif FELUCCA_UAC_RETURN
 #define AC_HEAD(a) 11, 0x24, 1, 0, 1, 53, 0, 3, (a)+1, (a)+2, (a)+3,
 #define AC_RETURN 12, 0x24, 2, 3, 1, 1, 0, 2, 3, 0, 0, 0, 9, 0x24, 3, 4, 1, 3, 0, 3, 0,
 #define D_RETURN(a) \
@@ -483,6 +523,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #define AC_RETURN
 #define D_RETURN(a)
 #endif
+#if !FELUCCA_UAC2
 #define D_AC(a)                                                                                      \
     9, 4, (a), 0, 0, 1, 1, 0, 0,                                                                     \
     AC_HEAD(a) AC_RETURN \
@@ -495,6 +536,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     D_FMT                                                  /* type I: 2 ch, 16 bit, the rates */        \
     9, 5, 0x84, 0x05, UAC_MAXP & 0xFF, UAC_MAXP >> 8, 1, 0, 0,   /* EP4 IN isochronous async, 1 ms */   \
     7, 0x25, 1, 0x01, 0, 0, 0,                             /* CS endpoint: sampling frequency control */
+#endif
 #else
 #define D_RETURN(a)
 #define D_AC(a) D_AC_MIDI(a)
@@ -520,7 +562,11 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #define D_AUDIO(a) D_AC(a) D_MIDI((a) + IF_MIDI) D_AS((a) + IF_AS)
 #endif
 #define AUD_NIF (2 + FELUCCA_UAC + FELUCCA_UAC_RETURN)
+#if FELUCCA_UAC2
+#define AUD_LEN (9 + AC2_LEN + AS2_LEN + AS2_LEN + 7 + 74)
+#else
 #define AUD_LEN (92 + (63 + FMT_LEN) * FELUCCA_UAC + 83 * FELUCCA_UAC_RETURN)
+#endif
 #define D_CDC(c)                                                                                     \
     D_IAD((c), 2, 2, 2, 1),                                /* IAD: CDC ACM */                           \
     9, 4, (c), 0, 1, 2, 2, 1, 0,                           /* communication */                          \
@@ -540,12 +586,21 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, 0x09, 0x12, FELUCCA_USB_PID & 0xFF, \
     FELUCCA_USB_PID >> 8, (lo), (hi), 1, 2, 0, 1
 #define D_DEV_BCD(bcdusb, cls, sub, proto, lo) D_DEV_BASE(bcdusb, cls, sub, proto, lo, 3)
-#define D_DEV(bcdusb, cls, sub, proto, cdc) D_DEV_BASE(bcdusb, cls, sub, proto, FELUCCA_UAC_RETURN ? 0 : BCD_LO(cdc), FELUCCA_UAC_RETURN ? 4 : 3)
+/* bcdDevice 4.20 for the UAC2 build, so a host that cached the UAC1 descriptors (4.00) reads them again */
+#define D_DEV(bcdusb, cls, sub, proto, cdc) D_DEV_BASE(bcdusb, cls, sub, proto, FELUCCA_UAC_RETURN ? 0x20 * FELUCCA_UAC2 : BCD_LO(cdc), FELUCCA_UAC_RETURN ? 4 : 3)
 
-/* without the console (FELUCCA_CDC=0, or usb_cdc_on = 0): class 0, no IAD, as a plain USB-MIDI / audio device */
+/* without the console (FELUCCA_CDC=0, or usb_cdc_on = 0): no CDC IAD, as a plain USB-MIDI / audio device. UAC2
+ * needs its function inside an IAD, so it is USB 2.0 with class EF 02 01; it stays full speed, so a host's device
+ * qualifier request stalls (get_desc), as USB 2.0 9.6.2 asks of a full-speed-only device. */
+#if FELUCCA_UAC2
+#define CFG_LEN_PLAIN (9 + 8 + AUD_LEN)
+static const uint8_t DEV_DESC_PLAIN[18] = {D_DEV(0x0200, 0xEF, 0x02, 0x01, 0)};
+static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF), D_IAD(0, AUD_NIF, 1, 0, 0x20), D_AUDIO(0)};
+#else
 #define CFG_LEN_PLAIN (9 + AUD_LEN)
 static const uint8_t DEV_DESC_PLAIN[18] = {D_DEV(0x0110, 0, 0, 0, 0)};
 static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF), D_AUDIO(0)};
+#endif
 typedef char cfg_plain_len_ok[sizeof CFG_DESC_PLAIN == CFG_LEN_PLAIN ? 1 : -1];
 #if FELUCCA_UAC
 /* MIDI only (usb_uac_on = 0, update mode): a FELUCCA_UAC=0 build's plain descriptors, byte for byte */
@@ -1220,6 +1275,34 @@ static void ep0_service(void)
         if (!usb_cdc_on)
             goto stall;
         goto ack;
+#endif
+#if FELUCCA_UAC2
+    /* The clock source's requests (UAC2 5.2.5.1). Its frequency is read-only, but some hosts set it before they
+     * start a stream anyway; a stall there could fail the stream, so SET CUR is taken and 44,100 stays, as under UAC1. */
+    case 0x2101:                                        /* SET CUR, clock source frequency: acknowledged, 44.1 stays */
+        if (!UAC_ON || s[5] != CLK_ID || s[3] != 1u)
+            goto stall;
+        if (wlength) {
+            UL_OUTCOME(UO_OUT);
+            uac.e0_rx = 1;
+            sie_wr(S_INDEX, 0);
+            sie_wr(S_CSR0, 0x40);                       /* the 4 bytes follow */
+            return;
+        }
+        goto ack;
+    case 0xA101:                                        /* GET CUR: frequency (4 bytes), validity (1) */
+    case 0xA102: {                                      /* GET RANGE: frequency, one discrete rate */
+        static const uint8_t F[14] = {1, 0, L4(UAC_RATE), L4(UAC_RATE), 0, 0, 0, 0};
+        if (!UAC_ON || s[5] != CLK_ID || (s[3] != 1u && !(s[3] == 2u && s[1] == 1u)))
+            goto stall;
+        if (s[3] == 2u)
+            e0_send(F, 1, wlength);                     /* valid: 1 */
+        else if (s[1] == 1u)
+            e0_send(F + 2, 4, wlength);
+        else
+            e0_send(F, 14, wlength);
+        return;
+    }
 #endif
 #if FELUCCA_UAC
     case 0x2201:                                        /* SET_CUR, endpoint: sampling frequency */
