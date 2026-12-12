@@ -985,9 +985,13 @@ static uint32_t m1_track_npar(uint32_t mod)
     uint32_t at = m1_record(mod);
     return at ? eng_rec_npar(m1_cur, at) : 0u;
 }
-/* a track's rate as the engine has it into the binary (a stored pattern loaded into its pattern 1, patlink.c
- * pl_load_entry, #1892; the caller made sure the record can grow by it) */
-static void m1_track_rate(uint32_t mod) { m1_patch_param(mod, STEPS_P_RATE, eng_get_param(mod, STEPS_P_RATE)); }
+/* a track's rate and swing as the engine has them into the binary (a stored pattern loaded into its pattern 1, patlink.c
+ * pl_load_entry, #1892, #1898; the caller made sure the record can grow by them) */
+static void m1_track_rate(uint32_t mod)
+{
+    m1_patch_param(mod, STEPS_P_RATE, eng_get_param(mod, STEPS_P_RATE));
+    m1_patch_param(mod, STEPS_P_SWING, eng_get_param(mod, STEPS_P_SWING));
+}
 /* a track's pattern 1 and its length as the engine has them into the binary (a double of pattern 1, D-838), saying
  * whether both went in: 0 when it could not hold them (the caller undoes the engine's change and writes it again, with
  * npar). npar: the parameters the record held before (m1_track_npar), to which a record the double grew goes back, the
@@ -1646,13 +1650,14 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ui_changed();
         }
         break;
-    case C_SONG:                                             /* song u8 (0-based), n u8, n (pattern u8, shift i8): its entries */
+    case C_SONG:                                             /* song u8 (0-based), n u8, n (pattern byte u8: ENG_SONG_PAT, the
+                                                              * repeat count in bits 6..7; shift i8): its entries */
         if (len >= 2u && d[0] < ENG_SONGS && d[1] <= ENG_SONG_LEN && len >= 2u + 2u * d[1]) {
             uint32_t k;
             while (eng_song_len(d[0]) > 0)
                 (void)eng_song_delete(d[0], 0);
             for (k = 0; k < d[1]; k++)
-                (void)eng_song_put(d[0], k, d[2u + 2u * k] < ENG_PATTERNS ? d[2u + 2u * k] : 0u, (int8_t)d[3u + 2u * k]);
+                (void)eng_song_put(d[0], k, d[2u + 2u * k], (int8_t)d[3u + 2u * k]);
             m1_patch_patterns();
             m1_ui_changed();
         }

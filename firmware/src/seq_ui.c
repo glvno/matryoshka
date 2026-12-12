@@ -2057,46 +2057,66 @@ static void seq_shift_turn(int32_t clicks, int row)
     ui_dirty = ui_dirty ? ui_dirty : 1;
 }
 
-/* K1..K4 on the SEQ page with no step held, outside step record (D-1462): the shown track's LEN, RATE, SWING and GATE, the
- * rows of its device page in that order (D-218), as that page turns them; a row a macro range sets (the 909 Kit's SHUFFLE
- * and SCALE, D-1061) turns its source's row instead. The FM-1 never sets a pattern's own length or rate (D-544): K1 and
- * K2 set the track's, and say when the pattern playing keeps its own (LEN 16 (P03 OWN)). The bar names it: SWING 62% */
+/* K1..K4 on the SEQ page with no step held, outside step record (D-1462): LEN, RATE, SWING and GATE, the rows of the shown
+ * track's device page in that order (D-218). K1..K3 set the pattern playing's (#1898): a pattern 2..64 the track has, its
+ * own length (a click a step, fast five), rate (a click a rate) and swing level (a click a level, ENG_RT), the bar adding
+ * whose (LEN 24 (P03 OWN)); pattern 1, or one the track has not got (it plays its pattern 1), the track's row, as that
+ * page turns it, the track's other patterns on the old value keeping it as their own (pl_pin, as a double of pattern 1:
+ * D-838). GATE is the track's. A row a macro range sets (the 909 Kit's SHUFFLE and SCALE, D-1061) turns its source's row
+ * instead. The bar names it: SWING 62% */
 static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
 {
-    static const uint8_t PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE };
+    static const uint8_t PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE }, HI[3] = { TRACK_STEPS, 8, 14 };
     static const char *const NAME[4] = { "LEN", "RATE", "SWING", "GATE" };
     const ppage_t *pg = 0;
     int mod = seq_module(), src, p;
-    uint32_t m, j, r = 0, d, i;
+    uint32_t m, j, r = 0, d, i, own;
+    uint64_t pin = 0;
     int32_t v;
     char msg[40], t[16], num[16], unit[8], *q;
     if (mod < 0 || k > 3u || !clicks)
         return;
     m = (uint32_t)mod;
     j = PAR[k];
+    p = eng_pattern_playing(m);
+    own = k < 3u && p > 0 && eng_pattern_has(m, (uint32_t)p);
     put(t, NAME[k])[0] = 0;
-    if ((src = eng_set_by(m, j)) >= 0) {         /* (a macro range sets it: the first page row of its source) */
-        pages_ensure();
-        for (d = 0; d < pg_npage && !pg; d++)
-            for (i = 0; i < pg_page[d].nrows && !pg; i++)
-                if (pg_page[d].mod[i] == (uint32_t)src && !(pg_page[d].par[i] & POLY_ROW))
-                    pg = &pg_page[d], r = i;
-        if (!pg) {
-            (void)row_set_by(m, j);              /* (SET BY and its name) */
+    if (own) {                                   /* (the pattern's own: the bar says whose) */
+        uint32_t b = (uint32_t)eng_pattern_rt(m, (uint32_t)p);
+        v = clampi((int32_t)(k == 0u ? pl_len(m, (uint32_t)p) : k == 1u ? pl_rate(m, (uint32_t)p) : pl_swing(m, (uint32_t)p))
+                   + (k ? (clicks > 0 ? 1 : -1) : clicks * (fast ? 5 : 1)), k == 0u, HI[k]);
+        (void)eng_pattern_shape(m, (uint32_t)p, k ? (uint32_t)eng_pattern_len(m, (uint32_t)p) : (uint32_t)v,
+                                k == 1u ? (b & 0xF0u) | (uint32_t)v : k == 2u ? (b & 15u) | (uint32_t)v << 4 : b);
+        pin = (uint64_t)1u << p;
+        v = (int32_t)(k == 2u ? ENG_SWING_PCT((uint32_t)v) : (uint32_t)v) << 16;
+    } else {
+        if ((src = eng_set_by(m, j)) >= 0) {     /* (a macro range sets it: the first page row of its source) */
+            pages_ensure();
+            for (d = 0; d < pg_npage && !pg; d++)
+                for (i = 0; i < pg_page[d].nrows && !pg; i++)
+                    if (pg_page[d].mod[i] == (uint32_t)src && !(pg_page[d].par[i] & POLY_ROW))
+                        pg = &pg_page[d], r = i;
+            if (!pg) {
+                (void)row_set_by(m, j);          /* (SET BY and its name) */
+                return;
+            }
+            m = pg->mod[r];
+            j = pg->par[r];
+            caps(t, pg->lab[r], pg->llen[r], 12u);
+        } else
+            pg = row_find(m, j, &r);
+        if (param_turn(k, m, j, clicks, fast, fine, &v) < 0)
             return;
-        }
-        m = pg->mod[r];
-        j = pg->par[r];
-        caps(t, pg->lab[r], pg->llen[r], 12u);
-    } else
-        pg = row_find(m, j, &r);
-    if (param_turn(k, m, j, clicks, fast, fine, &v) < 0)
-        return;
-    eng_knob_param(k, m, j, v);                  /* (over 20 ms, #405) */
-    m1_patch_param(m, j, v);
-    if (pg)
-        more_set(row_more(pg, r), v);            /* (the parameters the row also sets, #357) */
-    m1_param_now(m, j, v);                       /* (the editor follows: Live) */
+        if (k < 3u && m == (uint32_t)mod && v != eng_get_param(m, j))   /* (pattern 1's: the others keep theirs) */
+            pin = pl_pin(m, k ? 0u : pl_len(m, 0), k == 1u ? pl_rate(m, 0) : 15u, k == 2u ? pl_swing(m, 0) : 15u);
+        eng_knob_param(k, m, j, v);              /* (over 20 ms, #405) */
+        m1_patch_param(m, j, v);
+        if (pg)
+            more_set(row_more(pg, r), v);        /* (the parameters the row also sets, #357) */
+        m1_param_now(m, j, v);                   /* (the editor follows: Live) */
+    }
+    if (pin)
+        pl_shapes_now(m, pin);
     if (!pg || !row_name(pg, r, v, num)) {
         value_parts(&DEFS[eng_type(m)], j, v, num, unit);
         if (unit[0] && unit[0] != '%')
@@ -2104,8 +2124,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
         put(num + str_len(num), unit)[0] = 0;
     }
     q = put(put(put(msg, t), " "), num);
-    p = eng_pattern_playing((uint32_t)mod);
-    if (m == (uint32_t)mod && k < 2u && p > 0 && (k ? eng_pattern_rate((uint32_t)mod, (uint32_t)p) >= 0 : eng_pattern_len((uint32_t)mod, (uint32_t)p) > 0))
+    if (own)
         q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
     *q = 0;
     ui_msg(msg, 1000);
@@ -3035,12 +3054,10 @@ static void seq_draw(int full)
     fmt_int(num, len);
     p = put(p, num);
     p = put(p, "  RATE ");
-    {                                            /* (the pattern's own rate, else the track's) */
-        int rt = eng_pattern_rate((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
-        p = put_param(p, &DEFS[T_STEPS], STEPS_P_RATE, rt >= 0 && eng_pattern_has((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? rt << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE));
-    }
-    {
-        int32_t sw = (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16;
+    {                                            /* (the pattern's own rate and swing, else the track's) */
+        uint32_t b = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
+        int32_t sw = b >> 4 != 15u ? (int32_t)ENG_SWING_PCT(b >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16;
+        p = put_param(p, &DEFS[T_STEPS], STEPS_P_RATE, (b & 15u) != 15u ? (int32_t)(b & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE));
         if (sw > 50) {
             p = put(p, "  SW ");
             fmt_int(num, sw);
@@ -3337,12 +3354,13 @@ static void song_knobs(int32_t *st)
                 ui_msg("SONG FULL: 64 ENTRIES", 1000);
         } else {
             e = eng_song_get(song_sel, song_cur);
-            changed = !eng_song_put(song_sel, song_cur, (uint32_t)clampi((e & 0xFF) + st[2], 0, ENG_PATTERNS - 1), (int8_t)(e >> 8));
+            changed = !eng_song_put(song_sel, song_cur, (uint32_t)clampi((e & 63) + st[2], 0, ENG_PATTERNS - 1) | (e & 0xC0), (int8_t)(e >> 8));
         }
     }
-    if (st[3] && song_cur < song_len()) {
+    if ((st[3] || st[4]) && song_cur < song_len()) {   /* K2: the shift; K3: the repeat count (x1, x2, x4, x8: D-1560) */
         e = eng_song_get(song_sel, song_cur);
-        changed |= !eng_song_put(song_sel, song_cur, (uint32_t)(e & 0xFF), clampi((int8_t)(e >> 8) + st[3], -ENG_SHIFT_MAX, ENG_SHIFT_MAX));
+        changed |= !eng_song_put(song_sel, song_cur, (uint32_t)(e & 63) | (uint32_t)clampi(((e >> 6) & 3) + (st[4] > 0) - (st[4] < 0), 0, 3) << 6,
+                                 clampi((int8_t)(e >> 8) + st[3], -ENG_SHIFT_MAX, ENG_SHIFT_MAX));
     }
     if (st[5]) {                                 /* K4: the song plays (right) or the pattern (left) */
         uint32_t want = st[5] > 0 ? song_sel + 1u : 0u;
@@ -3491,12 +3509,16 @@ static void song_draw(int full)
         if (k < n) {                             /* 03  P12  +5 (the entry playing: a triangle before it, song_line) */
             int e = eng_song_get(song_sel, (uint32_t)k), sh = (int8_t)(e >> 8);
             p = put2(p, k + 1);
-            p = put2(put(p, "  P"), (e & 0xFF) + 1);
+            p = put2(put(p, "  P"), (e & 63) + 1);
             p = put(p, "  ");
             if (sh > 0)
                 *p++ = '+';
             fmt_int(num, sh);
             p = put(p, num);
+            if (e & 0xC0) {                      /* (its repeat count: X2, X4, X8) */
+                fmt_int(num, (int32_t)ENG_SONG_REP((uint32_t)e & 0xFFu));
+                p = put(put(p, "  X"), num);
+            }
         } else if (k == n)
             p = put(p, n < (int)ENG_SONG_LEN ? "END   K1: ADD" : "END   FULL");
         *p = 0;

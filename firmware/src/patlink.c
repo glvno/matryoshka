@@ -5,15 +5,18 @@
  *
  * A stored pattern's payload is one pattern number across the patch's Steps tracks (track k = the k-th Steps module in
  * module order), all LE, byte for byte what web/src/pattern-store.ts writes:
- *   u8 version (1; 2 when a track's n passes ENG_NOTES_1_26: firmware before 1.27 refuses it, pl_check), u32 layout (0
+ *   u8 version (1; 2 when a track's n passes ENG_NOTES_1_26: firmware before 1.27 refuses it, pl_check; 3 since 1.43,
+ *   whose rate byte holds the swing too: firmware before 1.43 refuses it), u32 layout (0
  *   without P-locks, else pl_layout), u8 T (1 + the last track that has the pattern, at least 1), per track k < T: n
- *   (0xFF: the track has not got the pattern; else ENG_COUNT_ESC's count, version 2 only past 128), with n != 0xFF u8 len
- *   (bits 0..6: the length the pattern plays, its own or the track's, 1..64; 0 only from firmware before 1.43, which
- *   wrote it for a pattern on its track's length (#1892); bit 7: short words), u8 rate (0xFF the track's, else a
- *   STEPS_RATES index) and n u16 short words (format 48's rule and layout, engine.c eng_notes_short) or u32 note words;
+ *   (0xFF: the track has not got the pattern; else ENG_COUNT_ESC's count, version 2 or 3 only past 128), with n != 0xFF
+ *   u8 len (bits 0..6: the length the pattern plays, its own or the track's, 1..64; 0 only from firmware before 1.43,
+ *   which wrote it for a pattern on its track's length (#1892); bit 7: short words), u8 rate (the rate and swing level
+ *   the pattern plays, its own or the track's, as engine.h ENG_RT; before 1.43 the rate alone, 0xFF the track's) and n
+ *   u16 short words (format 48's rule and layout, engine.c eng_notes_short) or u32 note words;
  *   then u8 L, per locked track (ascending k) u8 k, u8 c (1..64) and c locks of 7 bytes as eng_locks_list writes them.
- * Pattern index 0 (pattern 1) is written with its track's length and rate. Loaded, a length or rate that is the track's
- * is no own one; pattern 1 takes its length and rate only from a load off the store (pl_load_entry).
+ * Pattern index 0 (pattern 1) is written with its track's length, rate and swing (its nearest level). Loaded, a length,
+ * rate or swing level that is the track's is no own one; pattern 1 takes them only from a load off the store
+ * (pl_load_entry).
  *
  * The running patch links pattern indices 1..63 to stored ids in format 59's section after the P-locks, and since format
  * 67 (ENG_WIDE, #1292) pattern index 0 too: m1_cur holds the only copy (pl_link reads it, pl_set_link rewrites it).
@@ -38,13 +41,17 @@
 #define PL_KIT (PT_ID_MAX + 1u)            /* one above the user ids: 0xE000 (the legacy factory patterns' first, up to 1.25) */
 /* the pattern commands of the SEQ page (#1177, #1178, D-838, D-841, D-848), as the editor's: what the device link's
  * PATTERN_OP says ran (op 3 is retired; proto.c m1_pattern_op_now); op 7 a stored pattern loaded into pattern 1 set a
- * track's length and rate (pl_load_shape, #1892) */
+ * track's length, rate and swing (pl_load_shape, #1892, #1898): to the module, hash len | (rate + 1) << 8 | (swing level
+ * + 1) << 16; op 8 pattern `from` of module `to` got its own length, rate and swing (K1..K3 on the SEQ page, or kept as
+ * its own when pattern 1's changed: pl_pin, #1898): hash its own length (0 the track's) | its own rate << 8 | its own
+ * swing level << 12 (15 each: the track's) */
 #define PATTERN_OP_COPY 1u
 #define PATTERN_OP_CLEAR_ALL 2u
 #define PATTERN_OP_DOUBLE 4u
 #define PATTERN_OP_HALVE 5u
 #define PATTERN_OP_ROTATE 6u
 #define PATTERN_OP_TRACK 7u
+#define PATTERN_OP_SHAPE 8u
 
 static uint32_t pl_hash[ENG_PATTERNS];     /* each link's payload hash as the store gave it to this patch */
 static uint64_t pl_priv;                   /* bit p: pattern p links an entry m1_pat_spill made since the load or SAVE, which
@@ -141,26 +148,41 @@ static uint32_t pl_rate(uint32_t m, uint32_t p)
     int r = p ? eng_pattern_rate(m, p) : -1;
     return r >= 0 ? (uint32_t)r : (uint32_t)round_q16(eng_get_param(m, STEPS_P_RATE));   /* (a choice row: 0..8) */
 }
-/* before track m's length or rate changes (a double, halve or load of pattern 1): its patterns 2..64 on the track's length
- * get L as their own (L 0: not), those on the track's rate get R (0xFF: not), so they play as before (D-838, #1892). The
- * patterns that got one (bit q) */
-static uint64_t pl_pin(uint32_t m, uint32_t L, uint32_t R)
+/* the swing level (engine.h ENG_SWINGS) of pattern p on module m's track: its own, else the track's nearest (pattern 1
+ * has none) */
+static uint32_t pl_swing(uint32_t m, uint32_t p)
+{
+    uint32_t s = (uint32_t)eng_pattern_rt(m, p) >> 4;
+    return s != 15u ? s : eng_swing_level(eng_get_param(m, STEPS_P_SWING));
+}
+/* before track m's length, rate or swing changes (a double, halve or load of pattern 1, K1..K3 on the SEQ page): its
+ * patterns 2..64 on the track's length get L as their own (L 0: not), those on the track's rate get R and those on the
+ * track's swing level S (15: not), so they play as before (D-838, #1892, #1898). The patterns that got one (bit q) */
+static uint64_t pl_pin(uint32_t m, uint32_t L, uint32_t R, uint32_t S)
 {
     uint64_t pin = 0;
-    uint32_t q;
-    int l, r;
+    uint32_t q, l, b, c;
     for (q = 1; q < ENG_PATTERNS; q++)
         if (eng_pattern_has(m, q)) {
-            l = eng_pattern_len(m, q);
-            r = eng_pattern_rate(m, q);
-            if (L && !l)
-                l = (int)L;
-            else if (R == 0xFFu || r >= 0)
+            l = (uint32_t)eng_pattern_len(m, q);
+            b = (uint32_t)eng_pattern_rt(m, q);
+            c = ((b & 15u) == 15u ? R : b & 15u) | ((b >> 4) == 15u ? S : b >> 4) << 4;
+            if ((l || !L) && c == b)
                 continue;
-            (void)eng_pattern_shape(m, q, (uint32_t)l, R != 0xFFu && r < 0 ? R : r < 0 ? 0xFFu : (uint32_t)r);
+            (void)eng_pattern_shape(m, q, l ? l : L, c);
             pin |= (uint64_t)1u << q;
         }
     return pin;
+}
+/* patterns (bit q of pin) of module m's track got their own length, rate or swing (K1..K3 on the SEQ page, pl_pin): the
+ * binary and the editor follow (PATTERN_OP_SHAPE) */
+static void pl_shapes_now(uint32_t m, uint64_t pin)
+{
+    uint32_t q;
+    m1_patch_patterns();
+    for (q = 1; q < ENG_PATTERNS; q++)
+        if (pin >> q & 1u)
+            m1_pattern_op_now(PATTERN_OP_SHAPE, q, m, (uint32_t)eng_pattern_len(m, q) | (uint32_t)eng_pattern_rt(m, q) << 8);
 }
 
 /* a track's entry: n (ENG_COUNT_ESC), len (with the short words bit), rate, the words */
@@ -204,8 +226,8 @@ static uint32_t pl_locks_kept(uint32_t m, uint32_t p, uint8_t *lk, uint32_t cap,
 
 /* pattern p of the tracks mods[0 .. nt) (mods 0: the patch's Steps tracks) as a payload, its layout word `layout` when it
  * has locks (pl_encode: pl_layout; a preset's pattern: its instrument's structure), the locks' modules by mem (pl_lock_mod).
- * old: as firmware before 1.43 wrote it (len 0 for a pattern on its track's length, pattern 1 always), what an entry
- * stored then hashes to (#1892) */
+ * old: as firmware before 1.43 wrote it (version 1 or 2, len 0 for a pattern on its track's length, pattern 1 always, the
+ * rate alone), what an entry stored then hashes to (#1892); else version 3, the swing level in the rate byte (#1898) */
 static void pl_encode_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t layout, const uint8_t *mem, uint32_t nm,
                          uint32_t old, pl_out_t *s)
 {
@@ -221,7 +243,7 @@ static void pl_encode_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t 
         }
         L += (mem ? pl_locks_kept(m, p, lk, sizeof lk, mem, nm) : (uint32_t)(eng_locks_list(m, p, 0, 0) > 0)) > 0u;
     }
-    pl_b(s, v);
+    pl_b(s, old ? v : 3u);
     pl_w(s, L ? layout : 0u, 4);
     pl_b(s, T);
     for (t = 0; t < T; t++) {
@@ -233,7 +255,7 @@ static void pl_encode_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t 
         c = (uint32_t)eng_pattern_notes(m, p, &w);
         r = p ? eng_pattern_rate(m, p) : -1;
         pl_words(s, w, c, old ? (p ? (uint32_t)eng_pattern_len(m, p) : 0u) : pl_len(m, p),
-                 old ? (r < 0 ? 0xFFu : (uint32_t)r) : pl_rate(m, p));
+                 old ? (r < 0 ? 0xFFu : (uint32_t)r) : ENG_RT(pl_rate(m, p), pl_swing(m, p)));
     }
     pl_b(s, L);
     for (t = 0; t < nt; t++) {
@@ -278,11 +300,11 @@ static int pl_read(uint32_t id, uint8_t *buf, uint32_t cap, pt_info_t *in)
 }
 
 /* a payload's framing: its tracks' entries and locks in range, its bytes used exactly: 0 ok. Version 1 holds at most
- * ENG_NOTES_1_26 words a track, version 2 (#1292) TRACK_NOTES_MAX, its counts ENG_COUNT_ESC */
+ * ENG_NOTES_1_26 words a track, versions 2 (#1292) and 3 (#1898) TRACK_NOTES_MAX, its counts ENG_COUNT_ESC */
 static int pl_check(const uint8_t *b, uint32_t len)
 {
     uint32_t at = 6, T, k, n, c, last = 0, w;
-    if (len < 7u || (b[0] != 1u && b[0] != 2u) || !(T = b[5]))
+    if (len < 7u || !b[0] || b[0] > 3u || !(T = b[5]))
         return -1;
     for (k = 0; k < T; k++) {
         if (at >= len)
@@ -295,7 +317,7 @@ static int pl_check(const uint8_t *b, uint32_t len)
             return -1;
         n = eng_count_at(b, at, &w);
         at += w;
-        if (n > (b[0] == 2u ? TRACK_NOTES_MAX : ENG_NOTES_1_26) || at + 2u > len || (b[at] & 0x7Fu) > TRACK_STEPS || (b[at + 1u] != 0xFFu && b[at + 1u] > 8u))
+        if (n > (b[0] >= 2u ? TRACK_NOTES_MAX : ENG_NOTES_1_26) || at + 2u > len || (b[at] & 0x7Fu) > TRACK_STEPS || ((b[at + 1u] + 1u) & 15u) > 9u)
             return -1;
         at += 2u + n * ((b[at] & 0x80u) ? 2u : 4u);
     }
@@ -366,7 +388,7 @@ static uint32_t pl_load_len(uint32_t m, uint32_t p, uint32_t len, uint32_t trk)
 }
 
 /* the tracks' entries of a checked payload into pattern p (pl_apply's first half): each track (mods[t], mods 0: the patch's
- * Steps tracks; nt of them) gets its entry's notes (and for p >= 1 its length and rate, no own one where it is the
+ * Steps tracks; nt of them) gets its entry's notes (and for p >= 1 its length, rate and swing, no own one where it is the
  * track's); a track without one no longer has p (pattern 1: no notes). *at: from the first entry to the locks' count;
  * *got: the tracks that had an entry (bit t). shape (a load off the store, pl_load_entry; 0 otherwise): each track's
  * entry's len byte at 2t (0xFF no entry) and rate byte at 2t + 1, for pl_load_shape. 0 done, -2 no room for all the notes */
@@ -408,8 +430,9 @@ static int pl_apply_notes(uint32_t p, const uint8_t *mods, uint32_t nt, const ui
             }
             if (!eng_pattern_put_notes(m, p, w, n))
                 rc = -2;
-            else if (p)
-                (void)eng_pattern_shape(m, p, L == trk ? 0u : L, R == pl_rate(m, 0) ? 0xFFu : R);
+            else if (p)                          /* (a rate or swing level that is the track's: none of its own) */
+                (void)eng_pattern_shape(m, p, L == trk ? 0u : L, ((R & 15u) == pl_rate(m, 0) ? 15u : R & 15u)
+                                        | (ENG_RT_SWING(R) == pl_swing(m, 0) ? 15u : ENG_RT_SWING(R)) << 4);
         }
         *got |= t < 32u ? 1u << t : 0u;
         *at += 2u + n * (sh ? 2u : 4u);
@@ -979,43 +1002,47 @@ static int pl_keep(uint32_t p, char *got)
 }
 
 /* after a load off the store into pattern p (pl_load_entry, #1892): each track with an entry (shape, as pl_apply_notes
- * fills it) plays it at the entry's length (pl_load_len: an entry from before 1.43, the length its notes need) and rate.
- * Pattern p >= 1 takes them as its own where they are not the track's. Pattern 1 makes them the track's, the track's
- * other patterns on the old ones keeping them as their own (pl_pin). The tracks whose length or rate changed (bit t), and
- * bit 16 + t: their rate; bit 31: a track the binary had no room for stays as it was (its record grows by at most its two
- * rows) */
+ * fills it) plays it at the entry's length (pl_load_len: an entry from before 1.43, the length its notes need), rate and
+ * swing level (#1898; an entry from before 1.43: the track's). Pattern p >= 1 takes them as its own where they are not the
+ * track's (pl_apply_notes). Pattern 1 makes them the track's, the track's other patterns on the old ones keeping them as
+ * their own (pl_pin). The tracks whose length, rate or swing changed (bit t); bit 31: a track the binary had no room for
+ * stays as it was (its record grows by at most its three rows) */
 static __attribute__((noinline)) uint32_t pl_load_shape(uint32_t p, const uint8_t *shape)   /* (its frame not pl_apply_notes') */
 {
-    uint32_t nt = (uint32_t)eng_steps_count(), t, m, L, R, nl, nr, set = 0;
+    uint32_t nt = (uint32_t)eng_steps_count(), t, m, L, R, S, nl, nr, ns, set = 0;
     for (t = 0; t < nt; t++) {
         if (shape[2u * t] == 0xFFu)
             continue;
         m = (uint32_t)eng_steps_module(t);
         L = pl_len(m, 0);
         R = pl_rate(m, 0);
+        S = pl_swing(m, 0);
         nl = pl_load_len(m, p, shape[2u * t] & 0x7Fu, L);
-        nr = shape[2u * t + 1u] <= 8u ? shape[2u * t + 1u] : R;
+        nr = (shape[2u * t + 1u] & 15u) <= 8u ? shape[2u * t + 1u] & 15u : R;
+        ns = ENG_RT_SWING(shape[2u * t + 1u]) != 15u ? ENG_RT_SWING(shape[2u * t + 1u]) : S;
         if (p) {
-            (void)eng_pattern_shape(m, p, nl == L ? 0u : nl, nr == R ? 0xFFu : nr);
+            (void)eng_pattern_shape(m, p, nl == L ? 0u : nl, ((uint32_t)eng_pattern_rt(m, p) & 0xF0u) | (nr == R ? 15u : nr));
             continue;
         }
-        if (nl == L && nr == R)
+        if (nl == L && nr == R && ns == S)
             continue;
-        if (m1_cur_len + 8u > M1_PATCH_MAX) {
+        if (m1_cur_len + 12u > M1_PATCH_MAX) {
             set |= 1u << 31;
             continue;
         }
-        (void)pl_pin(m, nl != L ? L : 0u, nr != R ? R : 0xFFu);
+        (void)pl_pin(m, nl != L ? L : 0u, nr != R ? R : 15u, ns != S ? S : 15u);
         eng_set_param(m, STEPS_P_LEN, (int32_t)nl << 16);
         eng_set_param(m, STEPS_P_RATE, (int32_t)nr << 16);
-        set |= (1u << t) | (uint32_t)(nr != R) << (16u + t);
+        if (ns != S)
+            eng_set_param(m, STEPS_P_SWING, (int32_t)ENG_SWING_PCT(ns) << 16);
+        set |= 1u << t;
     }
     return set;
 }
 
 /* stored entry id (a user entry: an id past PT_ID_MAX is never loaded) loaded into pattern p: p >= 1 links
- * it, p 0 is a copy (an older link of p goes). Either plays at the length and rate it was stored with (#1892): p >= 1
- * gets them as its own, p 0 sets the track's (pl_load_shape). got: its name. 0 done, 1 done with the
+ * it, p 0 is a copy (an older link of p goes). Either plays at the length, rate and swing it was stored with (#1892,
+ * #1898): p >= 1 gets them as its own, p 0 sets the track's (pl_load_shape). got: its name. 0 done, 1 done with the
  * locks left out (another layout), -1 none, -2 no room */
 static int pl_load_entry(uint32_t p, uint32_t id, char *got)
 {
@@ -1041,11 +1068,10 @@ static int pl_load_entry(uint32_t p, uint32_t id, char *got)
     for (t = 0; t < 16u; t++)                         /* (pattern 1's tracks that changed: their records, the editor told) */
         if (set >> t & 1u) {
             m = (uint32_t)eng_steps_module(t);
-            if (set >> (16u + t) & 1u)
-                m1_track_rate(m);
+            m1_track_rate(m);
             if (!m1_track_fit(m, -1))
                 rc = -2;
-            m1_pattern_op_now(PATTERN_OP_TRACK, 0, m, pl_len(m, 0) | (pl_rate(m, 0) + 1u) << 8);
+            m1_pattern_op_now(PATTERN_OP_TRACK, 0, m, pl_len(m, 0) | (pl_rate(m, 0) + 1u) << 8 | (pl_swing(m, 0) + 1u) << 16);
         }
     for (t = 0; t < (uint32_t)eng_steps_count(); t++)   /* (the editor follows the tracks that have it) */
         if (eng_pattern_has(m = (uint32_t)eng_steps_module(t), p)) {
@@ -1198,7 +1224,6 @@ static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, 
 {
     uint8_t lk[7u * ENG_PAT_LOCKS];
     uint32_t nt = (uint32_t)eng_steps_count(), at = 6, got, t, m, q, j, c, k, nl, lo, hi;
-    int r;
     (void)pl_apply_notes(p, 0, nt, b, &at, &got, 0);
     nl = b[at++];
     for (t = 0; t < nt; t++) {
@@ -1206,10 +1231,8 @@ static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, 
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
-                if (pin[t] >> q & 1u) {
-                    r = eng_pattern_rate(m, q);
-                    (void)eng_pattern_shape(m, q, 0, r < 0 ? 0xFFu : (uint32_t)r);
-                }
+                if (pin[t] >> q & 1u)
+                    (void)eng_pattern_shape(m, q, 0, (uint32_t)eng_pattern_rt(m, q));
         }
         lo = has[t] ? len[t] : 0u;
         hi = has[t] ? 2u * len[t] : TRACK_STEPS;
@@ -1244,7 +1267,7 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     const uint32_t *src;
     pl_out_t s = { m1_up, sizeof m1_up, 0, PT_FNV0 };
     pl_mark_t mk;
-    int ok = 1, r;
+    int ok = 1;
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
         has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
@@ -1280,7 +1303,6 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
         m = (uint32_t)eng_steps_module(t);
         L = len[t];
         sp = has[t] ? p : 0u;
-        r = has[t] && p ? eng_pattern_rate(m, p) : -1;
         pin[t] = 0;
         was[t] = eng_get_param(m, STEPS_P_LEN);
         rn[t] = (uint8_t)m1_track_npar(m);
@@ -1289,9 +1311,9 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
         n = pl_doubled(src, n, L, w);
         ok &= eng_pattern_put_notes(m, p, w, n) != 0;
         if (p)
-            (void)eng_pattern_shape(m, p, 2u * L, r < 0 ? 0xFFu : (uint32_t)r);
+            (void)eng_pattern_shape(m, p, 2u * L, (uint32_t)eng_pattern_rt(m, p));   /* (its rate and swing kept) */
         else {
-            pin[t] = pl_pin(m, L, 0xFFu);
+            pin[t] = pl_pin(m, L, 15u, 15u);
             eng_set_param(m, STEPS_P_LEN, (int32_t)(2u * L) << 16);
         }
         for (j = 0; j < c; j++) {                /* the locks: those on L..2L-1 go, those on 0..L-1 copied L steps on */
@@ -1337,7 +1359,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     uint32_t nt = (uint32_t)eng_steps_count(), t, m, q, j, n, c, words = 0, locks = (uint32_t)eng_locks_count(), most = 0;
     const uint32_t *src;
     pl_mark_t mk;
-    int ok = 1, r;
+    int ok = 1;
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
         has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
@@ -1364,7 +1386,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         rn[t] = (uint8_t)m1_track_npar(m);
         own[t] = (uint8_t)(p && has[t] ? eng_pattern_len(m, p) : 0);
         if (!p) {
-            pin[t] = pl_pin(m, len[t], 0xFFu);
+            pin[t] = pl_pin(m, len[t], 15u, 15u);
             eng_set_param(m, STEPS_P_LEN, (int32_t)(len[t] / 2u) << 16);
         } else {
             if (!has[t]) {
@@ -1376,8 +1398,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
                 for (j = 0; j < c; j++)
                     ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], 0, (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
             }
-            r = has[t] ? eng_pattern_rate(m, p) : -1;
-            (void)eng_pattern_shape(m, p, len[t] / 2u, r < 0 ? 0xFFu : (uint32_t)r);
+            (void)eng_pattern_shape(m, p, len[t] / 2u, (uint32_t)eng_pattern_rt(m, p));
         }
         most = len[t] / 2u > most ? len[t] / 2u : most;
     }
@@ -1395,13 +1416,10 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
-                if (pin[t] >> q & 1u) {
-                    r = eng_pattern_rate(m, q);
-                    (void)eng_pattern_shape(m, q, 0, r < 0 ? 0xFFu : (uint32_t)r);
-                }
+                if (pin[t] >> q & 1u)
+                    (void)eng_pattern_shape(m, q, 0, (uint32_t)eng_pattern_rt(m, q));
         } else if (has[t]) {
-            r = eng_pattern_rate(m, p);
-            (void)eng_pattern_shape(m, p, own[t], r < 0 ? 0xFFu : (uint32_t)r);
+            (void)eng_pattern_shape(m, p, own[t], (uint32_t)eng_pattern_rt(m, p));
         } else {
             c = (uint32_t)eng_locks_list(m, p, lk, sizeof lk);
             for (j = 0; j < c; j++)

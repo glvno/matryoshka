@@ -1474,8 +1474,8 @@ int main(void)
         eng_pattern_set(0);
         ff_clock();
         check("  (patterns 2..4 made: pattern 2 has 12 steps at 1/64 of its own, pattern 3 5 steps, pattern 4 the rate 1/2)",
-              eng_pattern_has(mod, 1) && eng_pattern_has(mod, 2) && eng_pattern_has(mod, 3) && eng_pattern_shape(mod, 1, 12, 8) == 0
-              && eng_pattern_shape(mod, 2, 5, 0xFFu) == 0 && eng_pattern_shape(mod, 3, 0, 7) == 0);
+              eng_pattern_has(mod, 1) && eng_pattern_has(mod, 2) && eng_pattern_has(mod, 3) && eng_pattern_shape(mod, 1, 12, 0xF8u) == 0
+              && eng_pattern_shape(mod, 2, 5, 0xFFu) == 0 && eng_pattern_shape(mod, 3, 0, 0xF7u) == 0);
         while (eng_song_len(2) > 0)
             (void)eng_song_delete(2, 0);
         for (p = 0; p < sizeof P; p++)
@@ -1499,7 +1499,7 @@ int main(void)
         eng_set_param(mod, STEPS_P_DIR, 0);         /* 1/16: its first step half a tick after a tick, the rest on ticks */
         eng_set_param(mod, STEPS_P_LEN, 16 << 16);
         eng_set_param(mod, STEPS_P_RATE, 4 << 16);
-        check("  (pattern 2 of 5 steps at 1/64; song 3's patterns 1, 2, 3, 3, 1, 4, 3)", eng_pattern_shape(mod, 1, 5, 8) == 0
+        check("  (pattern 2 of 5 steps at 1/64; song 3's patterns 1, 2, 3, 3, 1, 4, 3)", eng_pattern_shape(mod, 1, 5, 0xF8u) == 0
               && eng_song_put(2, 2, 2, -1) == 0 && eng_song_len(2) == sizeof P);
         song_starts("song 3 (1, 2, 3, 3, 1, 4, 3), pattern 2 of 5 steps at 1/64, forward, the track 16 steps at 1/16", 2);
         ff_suite("song 3 (1, 2, 3, 3, 1, 4, 3), pattern 2 of 5 steps at 1/64, forward, the track 16 steps at 1/16", 21);

@@ -59,7 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
-  'tap_tempo', 'shift', 'row_offset',
+  'tap_tempo', 'shift', 'row_offset', 'repeat',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -290,9 +290,9 @@ export const CONTROLS: ControlRow[] = [
   // (the shift, D-848: the editor's ◂ ▸ and the roll's arrows)
   { id: 'shift', gesture: { hold: 'SEQ', do: [E('ALGO'), E('SELECT')] }, does: 'shift', plain: 'shift the pattern (ALGO) or the selected row (SELECT) a step', sheet: { drum: 79.7, roll: 69.7 }, effect: 'shift',
     help: 'ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes' },
-  // (the track's own rows, D-1462: its device page's LEN, RATE, SWING, GATE without leaving the steps)
-  { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the track's LEN, RATE, SWING, GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
-    help: 'with no step held (and not in step record, where K4 is the cursor): K1 the track’s length, K2 its rate, K3 its swing, K4 its gate, as its device page sets them (HOME held: fine); the bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead. The FM-1 never sets a pattern’s own length or rate: a pattern that has its own keeps playing it, and the bar says so (LEN 16 (P03 OWN))' },
+  // (the pattern playing's rows, D-1462: LEN, RATE, SWING (its own on patterns 2..64) and the track's GATE without leaving the steps)
+  { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the pattern's LEN, RATE, SWING and the track's GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
+    help: 'with no step held (and not in step record, where K4 is the cursor): K1 the length, K2 the rate and K3 the swing of the pattern playing, K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
 
   // ---- STEP RECORD (#532, D-804)
   { id: 'sr-keys', gesture: { do: [{ key: 'keys' }] }, does: 'play, let go: write', sheet: { step: 20 }, effect: 'write', hint: 'KEYS note',
@@ -332,6 +332,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'a copy of the entry inserted before it' },
   { id: 'song-shift', gesture: { do: [K('2')] }, does: 'transpose entry', sheet: { song: 60 }, effect: 'transpose', hint: 'K2 shift',
     help: 'the entry’s shift, −12..+12 (never on a drum track)' },
+  { id: 'song-repeat', gesture: { do: [K('3')] }, does: 'repeat entry', sheet: { song: 65 }, effect: 'repeat', hint: 'K3 times',
+    help: 'how many passes the entry plays before the next: ×1, ×2, ×4 or ×8 (the row shows X2..X8)' },
   { id: 'song-play', gesture: { do: [K('4')] }, does: 'song on / off', sheet: { song: 70 }, effect: 'song_play',
     help: 'right: the song plays; left: the pattern again' },
   { id: 'song-sel', gesture: { do: [E('ALGO')] }, does: 'song 1-8', sheet: { song: 80 }, effect: 'song', hint: 'ALGO song' },
@@ -411,7 +413,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   track: 'pick which track to edit (the keys play it)', 'lock-pages': 'pick a device page to lock values on this step',
   'lock-rows': 'lock these values on this step only (P-lock)', 'roll-view': 'show the next or previous 8 pitches',
   'roll-pitch': 'scroll the view one pitch', pen: "jump the view to that key's pitch", 'keys-octave': "move the keys' octave instead of the grid",
-  'track-knobs': "set the track's length, rate, swing and gate", shift: 'shift the pattern (ALGO) or the selected row (SELECT) a step, wrapping',
+  'track-knobs': "set the pattern's length, rate and swing and the track's gate", shift: 'shift the pattern (ALGO) or the selected row (SELECT) a step, wrapping',
   // step record
   'sr-end': 'stop step recording', 'sr-keys': 'play a note; letting go writes it and moves on', 'sr-chord': 'press keys together to write a chord',
   'sr-rest': 'write a rest (with keys held: tie the note on)', 'sr-accent': 'accent the notes you write',
@@ -420,7 +422,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   take: 'play the keys to record notes into the track', 'take-accent': 'record accented notes',
   // the SONG page
   'song-entry': 'pick a song entry', 'song-pattern': 'set which pattern the entry plays', 'song-add': 'add an entry at the end',
-  'song-dup': 'insert a copy of the entry before it', 'song-shift': 'transpose the entry (−12..+12)', 'song-play': 'play the song, or loop the pattern',
+  'song-dup': 'insert a copy of the entry before it', 'song-shift': 'transpose the entry (−12..+12)', 'song-repeat': 'play the entry 1, 2, 4 or 8 times', 'song-play': 'play the song, or loop the pattern',
   'song-sel': 'pick one of 8 songs', 'song-preset': 'change the selected pattern', 'song-delete': 'delete the entry (press REC again to confirm)',
   'song-back': 'back to the steps page',
   // the settings menu
@@ -463,8 +465,8 @@ export const HINTS: HintLine[] = [
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
   { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228 },
   { id: 'no_track', items: ['seq-back'], width: 224 },
-  // the SONG page's two lines (seq_ui.c song_draw)
-  { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-dup'], width: 224 },
+  // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room)
+  { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-repeat'], width: 224 },
   { id: 'song_2', items: ['song-sel', 'song-preset', 'song-delete', 'song-back'], width: 228 },
 ];
 /** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW> */

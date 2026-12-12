@@ -211,7 +211,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_TAKE_ACCENT: return a->acc_n != b->acc_n || sent(b->mlen, 0x90u | cfg.ch, 57u + 12u * octave, ACCENT_VEL);
     case CE_TAKE: return a->notes_sum != b->notes_sum;
     case CE_ENTRY: return a->song_cur != b->song_cur;
-    case CE_ENTRY_PATTERN: case CE_TRANSPOSE: return a->song_len == b->song_len && a->song_sum != b->song_sum;
+    case CE_ENTRY_PATTERN: case CE_TRANSPOSE: case CE_REPEAT: return a->song_len == b->song_len && a->song_sum != b->song_sum;
     case CE_ADD_ENTRY: case CE_DUP_ENTRY: return a->song_len == b->song_len + 1u;
     case CE_SONG_PLAY: return a->song != b->song;
     case CE_SONG: return a->song_sel != b->song_sel;
