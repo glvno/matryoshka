@@ -466,8 +466,8 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #else
 #define AC_COLL(a) (a) + IF_MIDI, (a) + IF_AS
 #endif
-/* bDelay of each AS general descriptor (UAC1 4.5.2, in frames = ms): the measured typical delay, rounded to
- * the nearest whole frame (D-1351; issue #870, measured on the test rig): recording (engine -> EP4 IN) about
+/* The UAC1 build (FELUCCA_UAC2=0) only. bDelay of each AS general descriptor (UAC1 4.5.2, in frames = ms): the measured typical delay, rounded to
+ * the nearest whole frame (D-1351, superseded by D-1866; issue #870, measured on the test rig): recording (engine -> EP4 IN) about
  * 6.2 ms, the ring near 200 frames when a block starts (D-1865) and a 128-frame block tapped at once; playback
  * (EP2 OUT -> mix) about 5.4-5.8 ms, the 512-frame queue filled 3.9-7.8 ms. Both round to 6. */
 #define UAC_DELAY_IN 6
