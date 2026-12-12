@@ -719,7 +719,7 @@ static void link_frames(void)
         uint32_t pid = 0, n, h, n2, h2, len, hs;
         mods[0] = (uint8_t)eng_steps_module(0);
         notes_at(3, 4, 60);
-        n = pl_preset_payload(3, mods, 1, 0x1234ABCDu, 0, 0, pp, sizeof pp, &h);
+        n = pl_preset_payload(3, mods, 1, 0x1234ABCDu, 0, 0, 0, pp, sizeof pp, &h);
         OK(n > 7u && n <= sizeof pp && !pl_check(pp, n) && !pt_put(&pid, "PRESET P", pp, n, 0));
         OK(!pl_entry_stat(pid, &len, &hs) && len == n && hs == h);
         preset_ptr_id = pid;
@@ -731,7 +731,7 @@ static void link_frames(void)
         frame(C_PAT_DEL, b, 3);
         OK(reply(0, R_PAT_STORED, e, sizeof e) == 4u && e[2] == S_USED && e[3] == 1u);
         OK(pl_preset_load(5, pid, mods, 1, 0x1234ABCDu, 0, 0) == 0);
-        n2 = pl_preset_payload(5, mods, 1, 0x1234ABCDu, 0, 0, back, sizeof back, &h2);
+        n2 = pl_preset_payload(5, mods, 1, 0x1234ABCDu, 0, 0, 0, back, sizeof back, &h2);
         OK(n2 == n && !memcmp(back + 6, pp + 6, n - 6u) && pl_link(5) == 0u);   /* (the same notes; no link: the entry stays the preset's) */
         preset_ptr_id = 0;
         pl_gc();
@@ -1207,6 +1207,109 @@ static void pattern1_spill(void)
     printf("patlink: the 909 Kit's pattern 1 (8 notes, 32 locks) doubled into the store, saved, loaded, SLOT_GET, inline again once it fits (#1292)\n");
 }
 
+/* a load off the store plays the pattern at the length and rate it was stored with (#1892): LONG TRACK's pattern 2 (on
+ * its track's 64 steps and rate 2) and pattern 1 stored, and the same as firmware before 1.43 wrote them (len 0, rate
+ * 0xFF), loaded into SHORT WORDS (16 steps, another rate). Pattern 2 gets 64 and rate 2 as its own; pattern 1 makes the
+ * track 64 steps at rate 2, the track's pattern 2 keeping 16 and the old rate as its own, in the binary too, and the
+ * editor hears PATTERN_OP 7. An old entry's length comes from its notes, never shorter than the track's, and its rate is
+ * the track's; a patch's own link of an old entry keeps the track's length */
+static uint32_t trk_len(uint32_t m) { return pl_len(m, 0); }
+static uint32_t put_entry(uint32_t p, uint32_t old, const char *name)
+{
+    pl_out_t s = { pay, sizeof pay, 0, PT_FNV0 };
+    uint32_t id = 0;
+    pl_encode_on(p, 0, (uint32_t)eng_steps_count(), pl_layout(), 0, 0, old, &s);
+    return pt_put(&id, name, pay, s.n, 1) ? 0u : id;
+}
+static int op_told(uint32_t op, uint32_t to, uint32_t hash)
+{
+    uint8_t b[8];
+    uint32_t k;
+    for (k = 0; k < nreplies; k++)
+        if (reply(k, R_PATTERN_OP, b, sizeof b) == 7u && b[0] == op && b[2] == to && pl_rd32(b + 3) == hash)
+            return 1;
+    return 0;
+}
+static int told_any(uint32_t op)
+{
+    uint8_t b[8];
+    uint32_t k;
+    for (k = 0; k < nreplies; k++)
+        if (reply(k, R_PATTERN_OP, b, sizeof b) == 7u && b[0] == op)
+            return 1;
+    return 0;
+}
+static void lengths(void)
+{
+    static uint8_t bin[M1_PATCH_MAX];
+    char got[PT_NAME + 1u];
+    uint32_t lt = case_of("LONG TRACK"), sw = case_of("SHORT WORDS"), p2, p1, o2, o1, s1, m, len, r0;
+    pt_info_t in;
+    OK(lt < N_PATTERN_CASES && sw < N_PATTERN_CASES);
+    OK(!load_patch(PATTERN_CASES[lt].patch, PATTERN_CASES[lt].patch_len));
+    m = (uint32_t)eng_steps_module(0);
+    OK(trk_len(m) == 64u && pl_rate(m, 0) == 2u && eng_pattern_len(m, 1) == 0 && eng_pattern_rate(m, 1) < 0);
+    p2 = put_entry(1, 0, "LONG P2");
+    p1 = put_entry(0, 0, "LONG P1");
+    o2 = put_entry(1, 1, "OLD P2");
+    o1 = put_entry(0, 1, "OLD P1");
+    OK(p2 && p1 && o2 && o1);
+    /* pattern 2: its 64 steps and rate 2 as its own, from the entry; the old one: its length from its notes, the track's rate */
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    m = (uint32_t)eng_steps_module(0);
+    r0 = pl_rate(m, 0);
+    OK(trk_len(m) == 16u && r0 != 2u);
+    OK(pl_load_entry(1, p2, got) == 0 && eng_pattern_len(m, 1) == 64 && eng_pattern_rate(m, 1) == 2 && trk_len(m) == 16u && pl_rate(m, 0) == r0);
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    OK(pl_load_entry(1, o2, got) == 0 && eng_pattern_len(m, 1) == 64 && eng_pattern_rate(m, 1) < 0);   /* (its last note on step 53) */
+    /* a patch's own link to an old entry: the track's length, whatever its notes */
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    OK(!pl_read(o2, m1_up, sizeof m1_up, &in) && pl_apply(1, m1_up, in.len) == 0 && eng_pattern_len(m, 1) == 0);
+    /* pattern 1: the track becomes 64 steps at rate 2, its pattern 2 keeps 16 and the old rate; the binary and the editor follow */
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    OK(eng_pattern_has(m, 1) && eng_pattern_len(m, 1) == 0 && eng_pattern_rate(m, 1) < 0);
+    nreplies = 0;
+    OK(pl_load_entry(0, p1, got) == 0 && trk_len(m) == 64u && pl_rate(m, 0) == 2u && eng_pattern_len(m, 1) == 16
+       && eng_pattern_rate(m, 1) == (int)r0);
+    OK(op_told(PATTERN_OP_TRACK, m, 64u | 3u << 8));
+    OK(trk_len((uint32_t)eng_steps_module(1)) == 16u && !op_told(PATTERN_OP_TRACK, (uint32_t)eng_steps_module(1), 64u | 3u << 8));
+    len = m1_cur_len;
+    memcpy(bin, m1_cur, len);
+    OK(!load_patch(bin, len) && trk_len(m) == 64u && pl_rate(m, 0) == 2u && eng_pattern_len(m, 1) == 16 && eng_pattern_rate(m, 1) == (int)r0);
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    OK(pl_load_entry(0, o1, got) == 0 && trk_len(m) == 64u && pl_rate(m, 0) == r0 && eng_pattern_len(m, 1) == 16
+       && eng_pattern_rate(m, 1) < 0);   /* (its note on step 49; the old entry's rate is the track's) */
+    /* an old entry whose notes all lie inside the track plays on the track's length, never a shorter one */
+    OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+    s1 = put_entry(1, 1, "OLD SHORT");
+    OK(s1 && !load_patch(PATTERN_CASES[lt].patch, PATTERN_CASES[lt].patch_len));
+    nreplies = 0;
+    OK(pl_load_entry(1, s1, got) == 0 && eng_pattern_len(m, 1) == 0 && trk_len(m) == 64u);
+    OK(pl_load_entry(0, p1, got) == 0 && trk_len(m) == 64u && !told_any(PATTERN_OP_TRACK));   /* (as long and fast as the track) */
+    /* across pattern numbers (seq-audit fm1.md): LONG WORDS' P03 (24 steps at rate 5 of its own) into pattern 1 sets the
+     * track's 24 and 5; SHORT WORDS' pattern 1 (its track's 16 at its rate) into P03 gives P03 those as its own */
+    {
+        uint32_t lw = case_of("LONG WORDS"), e3, e1;
+        OK(lw < N_PATTERN_CASES && !load_patch(PATTERN_CASES[lw].patch, PATTERN_CASES[lw].patch_len));
+        OK(eng_pattern_len(m, 2) == 24 && eng_pattern_rate(m, 2) == 5);
+        e3 = put_entry(2, 0, "LW P03");
+        OK(e3 && !load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+        e1 = put_entry(0, 0, "SW P01");
+        OK(e1 && pl_load_entry(0, e3, got) == 0 && trk_len(m) == 24u && pl_rate(m, 0) == 5u);
+        OK(!load_patch(PATTERN_CASES[lt].patch, PATTERN_CASES[lt].patch_len));
+        OK(pl_load_entry(2, e1, got) == 0 && eng_pattern_len(m, 2) == 16 && eng_pattern_rate(m, 2) == (int)r0
+           && trk_len(m) == 64u && pl_rate(m, 0) == 2u);
+        (void)pt_del(e3);
+        (void)pt_del(e1);
+    }
+    (void)pt_del(p2);
+    (void)pt_del(p1);
+    (void)pt_del(o2);
+    (void)pt_del(o1);
+    (void)pt_del(s1);
+    printf("patlink: a stored pattern loads with its length and rate: pattern 2 as its own, pattern 1 the track's, old entries from their notes (#1892)\n");
+}
+
 /* boot's migration (main.c bank_patterns): each slot pl_slot_due names loaded, its patterns stored (pl_commit) and the
  * slot written again when that changed it; then pl_gc. The slots written */
 static uint32_t migrate(void)
@@ -1441,6 +1544,7 @@ int main(void)
     store();
     double_spill();
     pattern1_spill();
+    lengths();
     if (fails) {
         fprintf(stderr, "patlink: %d checks failed\n", fails);
         return 1;

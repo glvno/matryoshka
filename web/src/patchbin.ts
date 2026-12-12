@@ -154,7 +154,7 @@ import { CODED_CHOICES, DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_M
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
 import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
 import { countBytes, hasTiming, noteWords, patternWords, TRACK_NOTES_1_26, wordCount } from './track';
-import { payloadHash } from './pattern-store';
+import { payloadIs } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
 import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
 import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
@@ -259,7 +259,7 @@ export function linkPlan(source: Patch, dev: Patch, store: LinkStore, one = fals
     if (typeof store === 'object' && !store.has(l.id)) continue;
     plan.entries.push([p, l.id]);
     const stored = store === 'assume' ? l.hash : store === 'unknown' ? undefined : store.get(l.id);
-    if (stored === l.hash && payloadHash(source, p, dev) === l.hash) plan.refs.push(p);
+    if (stored === l.hash && payloadIs(source, p, l.hash, dev)) plan.refs.push(p);
   }
   plan.entries.sort((a, b) => a[0] - b[0]);
   return plan;

@@ -16,7 +16,7 @@ import type { DeviceLink } from './device';
 import type { LibrarySection } from './bank';
 import type { Patch } from './patch';
 import { deviceView } from './poly';
-import { applyPayload, autoName, decodePayload, encodePayload, entryName, fnv, FNV0, layoutOf, PATTERN_NAME_BYTES, PAYLOAD_MAX, patternFile, readPatternFile, recordBytes, storedName, type LocksLoaded } from './pattern-store';
+import { applyPayload, autoName, decodePayload, encodePayload, entryName, fnv, FNV0, layoutOf, PATTERN_NAME_BYTES, PAYLOAD_MAX, patternFile, payloadIs, readPatternFile, recordBytes, storedName, type LocksLoaded } from './pattern-store';
 import { restoreKept, savedKept } from './bank-backup';
 import { kb } from './patchbin';
 import type { StoredPatternEntry } from './protocol';
@@ -135,8 +135,8 @@ export function buildPatternsSection(root: HTMLElement, device: DeviceLink, ev: 
     const p = ev.pattern(), payload = await payloadOf(e);
     // (tried on a copy first: the link goes in with the load, one undo step)
     const trial = structuredClone(ev.patch());
-    applyPayload(trial, p, payload);
-    const linked = p > 0 && fnv(FNV0, encodePayload(trial, p)) === e.hash;
+    applyPayload(trial, p, payload, true);
+    const linked = p > 0 && payloadIs(trial, p, e.hash);
     const locks = ev.load(p, payload, linked ? { id: e.id, hash: e.hash } : null);
     status.textContent = `${patternName(p)} is "${e.name}"${linked ? ', linked to it' : p > 0 ? ' (a copy: this patch’s tracks do not hold all of it)' : ''}${locks === 'dropped' ? `; ${LOCKS_LEFT_OUT}` : ''}`;
   });
@@ -174,7 +174,7 @@ export function buildPatternsSection(root: HTMLElement, device: DeviceLink, ev: 
     /** a linked entry as the FM-1 lists it; a link to a legacy factory pattern (an id from READ_ONLY_ID) by what it is */
     const named = (id: number): string => user().find((e) => e.id === id)?.name ?? (id >= READ_ONLY_ID ? `factory pattern ${id}` : `stored pattern ${id}`);
     const entry = link ? user().find((e) => e.id === link.id) : undefined;
-    const edited = !!link && fnv(FNV0, encodePayload(patch, p)) !== link.hash;
+    const edited = !!link && !payloadIs(patch, p, link.hash);
     hereEl.replaceChildren(el('div', { class: 'bank-row' },
       el('span', { class: 'grow', textContent: patternName(p) }),
       el('span', { class: 'muted', textContent: !link ? (p ? 'not linked' : 'pattern 1 is the patch’s own') : `linked to ${entry ? `"${entry.name}"` : named(link.id)}${edited ? (everyStored() ? ' · edited: sending the patch or SAVE on the FM-1 stores it' : link.id >= READ_ONLY_ID ? ' · edited: SAVE on the FM-1 stores it as a new pattern' : ' · edited: SAVE on the FM-1 or Save here writes it there') : ''}${onFm1 && store() && !entry ? ' · not on this FM-1' : ''}` }),
