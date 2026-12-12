@@ -13394,24 +13394,20 @@ static uint32_t steps_ratchet(uint32_t tw) { return tw ? (ENG_TIME_RATCHET(tw) <
 static int32_t steps_micro(uint32_t tw) { return tw ? clampi(ENG_TIME_MICRO(tw), -MICRO_MAX, MICRO_MAX) : 0; }
 /* where a note played now into a running track lands (a live take, the panel's recorded hits: D-507, D-843; modules.ts
  * recAt, the same): the step it goes on (*next: the one after the step playing), *t the samples from that step's start
- * on the grid (negative: before it) and *micro its micro timing, ENG_MICRO_KEEP when QUANTIZE snaps it. Snapped (as
- * made), the step is the one playing, or the next once half of this one has passed. Otherwise it is the one whose swung
- * start is nearer, and the note keeps all (OFF) or half (50 %) of its distance from that start, rounded to 24ths of a
- * step, at most 23 either way */
+ * on the grid (negative: before it) and *micro its micro timing, ENG_MICRO_KEEP when QUANTIZE snaps it (100 %). The
+ * step is the one whose swung start is nearer, at every QUANTIZE (#1901); at 50 % and OFF the note keeps half or all of
+ * its distance from that start, rounded to 24ths of a step, at most 23 either way */
 static int32_t steps_rec_at(const inst_t *it, uint32_t trk, int32_t len, int32_t *micro, int32_t *t, int *next)
 {
     int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = steps_swing_of(it, trk), d0, d1;
     step_visit_t y = steps_next(it, len, clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3));
     int64_t x;
+    d0 = steps_swing(it->s.stp.visit, swing, sl);
+    d1 = steps_swing((uint32_t)y.visit, swing, sl);
+    *next = sl > 0 && (int64_t)ago * 2 >= (int64_t)d0 + sl + d1;
+    *t = *next ? ago - sl : ago;
     *micro = ENG_MICRO_KEEP;
-    if (rec_quant == ENG_QUANT_FULL || sl <= 0) {
-        *next = sl > 0 && ago * 2 >= sl;
-        *t = *next ? ago - sl : ago;
-    } else {
-        d0 = steps_swing(it->s.stp.visit, swing, sl);
-        d1 = steps_swing((uint32_t)y.visit, swing, sl);
-        *next = (int64_t)ago * 2 >= (int64_t)d0 + sl + d1;
-        *t = *next ? ago - sl : ago;
+    if (rec_quant != ENG_QUANT_FULL && sl > 0) {
         x = (int64_t)(*t - (*next ? d1 : d0)) * (rec_quant == ENG_QUANT_HALF ? MICRO_STEPS / 2 : MICRO_STEPS);
         *micro = clampi((int32_t)((x >= 0 ? x + sl / 2 : x - sl / 2) / sl), -MICRO_MAX, MICRO_MAX);
     }

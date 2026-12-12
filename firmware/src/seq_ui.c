@@ -67,6 +67,7 @@ static uint32_t ent_keys;               /* the keys held while they are the arme
 static int8_t seq_held = -1;            /* the step whose white key is held (SELECT / the roll's K3 its chance, K1 / K2 its values), -1 none */
 static uint8_t seq_fill;                /* FX down for FILL (#674, D-830: SEQ held + FX; panel.c): 1 a held fill, 2 the press
                                          * that latched one (#1903); FX's accent is not */
+static uint8_t seq_erase;               /* erasing (#1900, D-1564: SEQ held + LFO while REC records, while LFO is down; panel.c) */
 static uint32_t seq_held_notes[TRACK_NOTES_MAX];   /* the track's notes before the held step's press switched it */
 static uint8_t seq_held_n;
 static uint8_t seq_held_turned;         /* a knob turned while it is held (an FX press's switch is undone once; 1: none to undo) */
@@ -2310,6 +2311,20 @@ static void seq_take(void)
         seq_sync(last);
     if (done && page == PAGE_SEQ)
         ui_dirty = ui_dirty ? ui_dirty : 1;
+    if (seq_erase && seq_rec && !seq_cin) {      /* SEQ held + LFO while REC records (#1900, D-1564): each recording
+                                                  * track's step playing loses its notes, and a note going on through it
+                                                  * ends before it (eng_steps_set off), so the notes the playhead passes
+                                                  * go, notes played meanwhile too */
+        int t, n = eng_steps_count(), mod, pos;
+        for (t = 0; t < n; t++)
+            if (seq_mod_armed(mod = eng_steps_module((uint32_t)t)) && (pos = eng_steps_pos((uint32_t)mod)) >= 0
+                && eng_steps_get((uint32_t)mod, (uint32_t)pos) > 0) {
+                eng_steps_set((uint32_t)mod, (uint32_t)pos, 0u);
+                seq_sync(mod);
+                if (page == PAGE_SEQ)
+                    ui_dirty = ui_dirty ? ui_dirty : 1;
+            }
+    }
     if (sr_on == 2u && eng_transport_running())  /* REC follows the transport (D-801): a start by any means (MIDI Start or
                                                   * Continue from USB, TRS or Bluetooth, FM-1 LINK, play once's downbeat)
                                                   * makes step record a live take at once, with no count-in: the

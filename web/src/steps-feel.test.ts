@@ -124,4 +124,21 @@ describe('QUANTIZE (D-843)', () => {
     expect(overdub([n(1, 60, { ratchet: 3, micro: -4 })], [off], true)).toEqual([{ ...off, ratchet: 3 }]);
     expect(overdub([n(1, 60, { ratchet: 3, micro: -4 })], [n(1)])).toEqual([n(1, 60, { ratchet: 3, micro: -4 })]);
   });
+  it('100 % snaps to the step whose swung start is nearer, as 50 % and OFF do (#1901)', () => {
+    const take = (swing: number): StepNote => {
+      const { p, e } = rig({ len: 8, swing }, []);
+      const id = p.modules.find((m) => m.type === 'steps')!.id;
+      e.setRec(id, true);
+      starts(e, 3456);                   // (0.576 of step 0: past the straight midpoint, before step 1's swung one at 75 %)
+      e.thru(id, 60, 100);
+      starts(e, 1536);
+      e.thru(id, 60, 0);
+      starts(e, 1536);
+      return e.takeRecorded()[0].note;
+    };
+    expect(take(50).at).toBe(1);
+    const at75 = take(75), at80 = take(80);
+    expect([at75.at, at80.at]).toEqual([0, 0]);
+    expect(at75.micro).toBeUndefined();
+  });
 });

@@ -58,7 +58,7 @@ export const EFFECTS = [
   'editor', 'analog_out', 'chord_button', 'fx_open',
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
-  'live_lock', 'live_erase',
+  'live_lock', 'live_erase', 'live_erase_notes',
   'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
@@ -110,6 +110,8 @@ const ALL: readonly HelpState[] = HELP_STATES;
 const at = (order: number, states: readonly HelpState[]): Partial<Record<HelpState, number>> => Object.fromEntries(states.map((s) => [s, order]));
 const but = (...out: HelpState[]): HelpState[] => ALL.filter((s) => !out.includes(s));
 const SEQ_STATES: HelpState[] = ['drum', 'roll', 'live', 'song', 'step'];
+/** SEQ held + LFO while REC records (#1900, D-1564), on a device page and in a live take */
+const ERASE_NOTES_HELP = 'while REC records: SEQ held + LFO erases the notes of every recording track on the step it plays, and on each step the playhead reaches while LFO stays down (the bar says ERASE NOTES). A note going on through such a step ends before it, and notes played meanwhile go too. SEQ may be let go once LFO is down; neither SEQ’s release nor LFO’s does its own job';
 
 const B = (button: Button): Part => ({ button });
 const E = (encoder: Encoder): Part => ({ encoder });
@@ -187,6 +189,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'while REC records and an armed Steps track drives the device on screen: the knob locks its row on the step the track plays (a P-lock), from that step’s lock or the row’s value, and the row’s own value stays. For a quarter of a second after each click every step the playhead reaches gets the same value, so a sweep locks each step it crosses. A step already locked on that row takes the new value; other rows and steps keep theirs. Turned back to the row’s own value, the lock goes. A full pattern (64 locks) or patch (256 locks, 32 rows) says NO ROOM FOR MORE LOCKS and changes nothing' },
   { id: 'rec-erase', gesture: { hold: 'SEQ', do: [K('1234')] }, does: 'REC: erase locks', plain: 'while REC records, erase the row’s locks on the steps it passes', when: 'live_rec', sheet: { device: 33 }, effect: 'live_erase',
     help: 'while REC records: SEQ held + a knob erases its row’s P-locks on the step playing and on each step the playhead reaches for a quarter of a second after each click; SEQ’s release then does not open the SEQ page' },
+  { id: 'rec-erase-notes', gesture: { hold: 'SEQ', do: [B('LFO')] }, does: 'REC: erase notes', plain: 'while REC records, erase the notes the playhead passes while LFO is held', when: 'live_rec', sheet: { device: 34 }, effect: 'live_erase_notes',
+    help: ERASE_NOTES_HELP },
   { id: 'learn-row', gesture: { do: [K('1234')] }, does: 'pick row to learn', when: 'learning', sheet: { device: 31 }, effect: 'learn_row',
     help: 'MIDI learn mode: the knob’s row waits for a MIDI control and does not move; the first control to send three different values (two for a switch), or the first note played, moves it from then on and does nothing else in this patch. That ends learn mode, as do HOME, another patch or 30 s without a step' },
   { id: 'learn-mode', gesture: { hold: 'HOME', do: [B('SEL')] }, does: 'MIDI learn', when: '!learning', sheet: { device: 45 }, effect: 'learn_mode',
@@ -326,6 +330,8 @@ export const CONTROLS: ControlRow[] = [
   { id: 'take', gesture: { do: [{ key: 'keys' }] }, does: 'record notes', sheet: { live: 10 }, effect: 'take', hint: 'KEYS record',
     help: 'all 27 keys play the track and record their own pitch into the nearest step (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late each came as micro timing)' },
   { id: 'take-accent', gesture: { do: [B('FX')], how: 'held' }, does: 'accented notes', sheet: { roll: 100, live: 20 }, effect: 'take_accent', hint: 'FX acc' },
+  { id: 'take-erase', gesture: { hold: 'SEQ', do: [B('LFO')] }, does: 'erase notes', plain: 'erase the notes the playhead passes while LFO is held', sheet: { live: 30 }, effect: 'live_erase_notes',
+    help: ERASE_NOTES_HELP },
 
   // ---- SONG (#375, D-541)
   { id: 'song-entry', gesture: { do: [E('SELECT')] }, does: 'pick entry', sheet: { song: 20 }, effect: 'entry', hint: 'SELECT entry',
@@ -395,6 +401,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   'list-home': "leave {list}'s pages, back where you were", 'list-pages': "flip through {list}'s pages",
   adjust: 'turn the four values on this page', fine: 'turn a value in its smallest steps',
   'rec-lock': 'while recording, lock this value on each step it plays over', 'rec-erase': "while recording, erase this value's locks on the steps it passes",
+  'rec-erase-notes': 'while recording, hold to erase the notes the playhead passes',
   'arm-device': 'play only this device from the keys (again: stop)',
   'arm-several': 'open the environment to arm several devices at once (a layer)', 'device-pages': "flip through this device's pages",
   'device-presets': "load this device's presets as you turn", devices: 'move to the next or previous device in the patch',
@@ -427,7 +434,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   'sr-rest': 'write a rest (with keys held: tie the note on)', 'sr-accent': 'accent the notes you write',
   'sr-cursor': 'move the cursor without writing', 'sr-back': 'go back a step and clear it', 'sr-back-sel': 'go back a step and clear it', 'sr-live': 'start playback and keep recording live',
   // a live take
-  take: 'play the keys to record notes into the track', 'take-accent': 'record accented notes',
+  take: 'play the keys to record notes into the track', 'take-accent': 'record accented notes', 'take-erase': 'erase the notes the playhead passes while LFO is held',
   // the SONG page
   'song-entry': 'pick a song entry', 'song-pattern': 'set which pattern the entry plays', 'song-add': 'add an entry at the end',
   'song-dup': 'insert a copy of the entry before it', 'song-shift': 'transpose the entry (−12..+12)', 'song-repeat': 'play the entry 1, 2, 4 or 8 times', 'song-play': 'play the song, or loop the pattern',

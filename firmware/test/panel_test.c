@@ -6676,6 +6676,32 @@ int main(void)
                     k = eng_steps_hit_note(st, 65u, 0, 1);
                     check("QUANTIZE 100 %: a drum hit snaps, no timing word", k >= 0 && !eng_steps_time(st, (uint32_t)k, 65u));
                 }
+                {                                    /* #1901: QUANTIZE 100 % snaps to the swung grid, as 50 % and OFF do */
+                    static const int32_t SW[3] = { 50, 75, 80 };
+                    const inst_t *it = &inst_pool[E.node[st].inst0];
+                    int32_t len = eng_steps_len(st), mf, mo, t, ago, sl, d, s0, s1, kf, ko;
+                    uint32_t q, b, late = 0;
+                    int ok = 1, nf, no, want;
+                    for (q = 0; q < 3u; q++) {
+                        eng_set_param(st, STEPS_P_SWING, SW[q] << 16);
+                        for (b = 0; b < 200u; b++, eng_render(l, r, 128)) {
+                            ago = it->s.stp.sst;
+                            sl = it->s.stp.slen;
+                            d = (SW[q] - 50) * sl / 50;      /* (a swung step's delay: every second visit) */
+                            s0 = (it->s.stp.visit & 1u) ? d : 0;
+                            s1 = (it->s.stp.visit & 1u) ? 0 : d;
+                            want = ago - s0 >= sl + s1 - ago;   /* (the next step's swung start is as near or nearer) */
+                            eng_rec_quantize(ENG_QUANT_FULL);
+                            kf = steps_rec_at(it, E.node[st].trk, len, &mf, &t, &nf);
+                            eng_rec_quantize(ENG_QUANT_OFF);
+                            ko = steps_rec_at(it, E.node[st].trk, len, &mo, &t, &no);
+                            ok &= nf == want && no == want && kf == ko && mf == ENG_MICRO_KEEP;
+                            late += ago * 2 >= sl && !want;  /* (the straight grid's midpoint passed, the swung one not) */
+                        }
+                    }
+                    eng_rec_quantize(ENG_QUANT_FULL);
+                    check("QUANTIZE 100 %: the step whose swung start is nearer at swing 50, 75 and 80 %, as at OFF (#1901)", ok && late > 0);
+                }
             }
         }
     }

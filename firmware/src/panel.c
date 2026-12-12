@@ -1180,6 +1180,8 @@ static void panel_release_quiet(uint32_t rel)
             eng_fill(0);
         seq_fill = 0;
     }
+    if (rel >> BTN_LFO & 1u)                        /* (the erase let go under a card, #1900) */
+        seq_erase = 0;
 }
 
 /* the buttons while a card shows (help_ui.c; pair: OCT- + OCT+ just went down together). The sheet: HOME closes it. The
@@ -1330,6 +1332,20 @@ static void panel_edges(uint32_t p, uint32_t rel)
             }
             seq_fill = 0;
             rel &= ~(1u << BTN_ACC);
+        }
+    }
+    if ((p >> BTN_LFO & 1u) && (panel_held >> BTN_SEQ & 1u) && seq_rec) {   /* SEQ held + LFO while REC records (#1900,
+                                                     * D-1564): the notes the playhead passes go while LFO is down
+                                                     * (seq_take); neither SEQ's release nor LFO's does its own */
+        seq_held_used = 1;
+        seq_erase = 1;
+        ui_msg("ERASE NOTES", 600);
+    }
+    if (seq_erase) {
+        p &= ~(1u << BTN_LFO);
+        if (rel >> BTN_LFO & 1u) {
+            seq_erase = 0;
+            rel &= ~(1u << BTN_LFO);
         }
     }
     if ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ)))   /* the track's clear asks: another button, or SEQ let go, */

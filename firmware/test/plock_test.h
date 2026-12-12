@@ -283,7 +283,8 @@ static void lrec_suite(void)
     uint16_t l[PG_PAGES];
     uint32_t n, q, d, s, before;
     int32_t normal, v, w, x;
-    int pos, pos2, p;
+    int pos, pos2, p, len;
+    const uint32_t *ws;
     printf("live P-lock recording (#519 Q2)\n");
     lr_pg = 0;
     if (ct_load("808 KIT"))
@@ -370,6 +371,30 @@ static void lrec_suite(void)
     check("SEQ held + K1: the row's lock erased on the step playing and the next one it reached, ERASE ... LOCKS",
           before == 16u && !lr_lock(pos, &x) && !lr_lock(pos2, &x) && (uint32_t)eng_locks_count() == before - 2u && strstr(msg_text, "LOCKS"));
     check("  SEQ's release opened no SEQ page; the normal value as it was", page == 0u && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal);
+
+    len = eng_steps_len((uint32_t)lr_mod);              /* the notes' erase (#1900, D-1564): a note on every step */
+    for (s = 0; s < (uint32_t)len; s++)
+        eng_steps_set((uint32_t)lr_mod, s, 1u);
+    ct_down(BTN_SEQ);
+    ct_down(BTN_LFO);
+    check("SEQ held + LFO while REC records: ERASE NOTES, the step playing empty at once", seq_erase && !strcmp(msg_text, "ERASE NOTES")
+          && eng_steps_get((uint32_t)lr_mod, (uint32_t)eng_steps_pos((uint32_t)lr_mod)) == 0);
+    ct_up(BTN_SEQ);
+    for (s = 0; s < (uint32_t)len + 1u; s++) {
+        (void)lr_next_step(200);
+        loop();
+    }
+    check("  SEQ let go, LFO still down: a pass later every step is empty, the page stays", eng_steps_notes((uint32_t)lr_mod, &ws) == 0
+          && page == 0u && seq_rec);
+    ct_up(BTN_LFO);
+    for (s = 0; s < (uint32_t)len; s++)
+        eng_steps_set((uint32_t)lr_mod, s, 1u);
+    for (s = 0; s < (uint32_t)len + 1u; s++) {
+        (void)lr_next_step(200);
+        loop();
+    }
+    check("  LFO let go: the erase ends, a pass later the notes put since are all there", !seq_erase
+          && eng_steps_notes((uint32_t)lr_mod, &ws) == len);
 
     tap(BTN_REC);
     later(LREC_MS + 10u);
