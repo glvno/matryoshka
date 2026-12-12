@@ -132,11 +132,12 @@ it('Load links a user entry into pattern 2..64 when it comes out as stored, and 
   expect(LOCKS_LEFT_OUT).toMatch(/another patch layout/);
 });
 
-it('Load plays the entry as long as it was saved (#1892): one from a 64-step track keeps its 64 steps, and stays linked', async () => {
+it('Load plays the entry as it was saved (#1892): one from a 64-step track at 1/8 keeps its 64 steps and rate, and stays linked', async () => {
   const { root, pane, store, loads, p } = section(true);
   const other = patch();
   const st = other.modules.find((m) => m.type === 'steps')!;
   st.params.len = 64;
+  st.params.rate = 2;
   st.patterns = [null, { notes: [{ at: 40, len: 2, note: 50, vel: 127 }] }];
   store.set(4, { name: 'LONG', payload: encodePayload(other, 2) });
   pane.enter();
@@ -144,8 +145,8 @@ it('Load plays the entry as long as it was saved (#1892): one from a 64-step tra
   button(rows(root, 1)[0], 'Load').click();
   await flush();
   const track = p.modules.find((m) => m.type === 'steps')!;
-  expect(patternOf(track, 2).len).toBe(64);
-  expect(patternOf(track, 0).len).toBe(16);
+  expect(patternOf(track, 2)).toMatchObject({ len: 64, rate: 2 });
+  expect(patternOf(track, 0)).toMatchObject({ len: 16, rate: 4 });
   expect(loads).toEqual([[2, { id: 4, hash: fnv(FNV0, store.get(4)!.payload) }]]);
 });
 

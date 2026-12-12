@@ -52,9 +52,9 @@ describe('the stored pattern payload', () => {
     expect(fnv(FNV0, [...'foobar'].map((c) => c.charCodeAt(0)))).toBe(0xbf9cf968);
   });
 
-  it('writes a pattern on short words, the tracks after the last that has it left out, with the length it plays (#1892)', () => {
+  it('writes a pattern on short words, the tracks after the last that has it left out, with the length and rate it plays (#1892)', () => {
     const { p } = rig();
-    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x90, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
+    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x90, 4, 0x10, 0x24, 0x02, 0xaa, 0]);   // (16 steps at 1/16, the track's)
     expect(Array.from(encodePayload(p, 1, undefined, true))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x80, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
   });
 
@@ -66,10 +66,12 @@ describe('the stored pattern payload', () => {
     expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 2, 0xff, 1, 12, 5, w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, w >>> 24, 0]);
   });
 
-  it('writes pattern 1 with the track\'s length and no own rate, every track having it', () => {
+  it('writes pattern 1 with the track\'s length and rate, every track having it', () => {
     const { p, b } = rig();
     b.params.len = 12;
-    expect(Array.from(encodePayload(p, 0))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x90, 0xff, 0x00, 0x24, 0x04, 0x26, 0, 0x8c, 0xff, 0]);
+    b.params.rate = 2;
+    expect(Array.from(encodePayload(p, 0))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x90, 4, 0x00, 0x24, 0x04, 0x26, 0, 0x8c, 2, 0]);
+    expect(Array.from(encodePayload(p, 0, undefined, true))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x80, 0xff, 0x00, 0x24, 0x04, 0x26, 0, 0x80, 0xff, 0]);
   });
 
   it('carries P-locks with the layout fingerprint, which is never 0', () => {
@@ -327,35 +329,38 @@ describe('format 59: stored pattern links', () => {
   });
 });
 
-describe('a stored pattern loads with its length (#1892)', () => {
-  /** a track of 64 steps: pattern 1 with a note on step 49, pattern 2 (on the track's length) one on step 53 */
+describe('a stored pattern loads with its length and rate (#1892)', () => {
+  /** a track of 64 steps at 1/8 (rate 2): pattern 1 with a note on step 49, pattern 2 (on the track's length and rate) one
+   *  on step 53 */
   function long(): ReturnType<typeof rig> {
     const r = rig();
     r.a.params.len = 64;
+    r.a.params.rate = 2;
     r.a.notes = [n(0, 1, 36), n(48, 1, 38)];
     r.a.patterns = [{ notes: [n(0, 1, 36), n(52, 2, 40)] }];
     return r;
   }
 
-  it('pattern 2..64 gets the length it was saved with as its own, none when that is the track\'s', () => {
+  it('pattern 2..64 gets the length and rate it was saved with as its own, none where that is the track\'s', () => {
     const into = rig();
     applyPayload(into.p, 1, encodePayload(long().p, 1), true);
-    expect(into.a.patterns![0]!.len).toBe(64);
-    expect(patternOf(into.a, 1).len).toBe(64);
-    expect(into.a.params.len).toBe(16);
+    expect(into.a.patterns![0]).toMatchObject({ len: 64, rate: 2 });
+    expect(patternOf(into.a, 1)).toMatchObject({ len: 64, rate: 2 });
+    expect([into.a.params.len, into.a.params.rate]).toEqual([16, 4]);
     const same = rig();
     applyPayload(same.p, 1, encodePayload(rig().p, 1), true);
-    expect(same.a.patterns![0]!.len).toBeUndefined();   // (16 on a 16-step track: the track's)
+    expect(same.a.patterns![0]!.len).toBeUndefined();   // (16 steps at 1/16 on such a track: the track's)
+    expect(same.a.patterns![0]!.rate).toBeUndefined();
   });
 
-  it('pattern 1 sets the track\'s length; the track\'s other patterns on the track\'s length keep it as their own', () => {
+  it('pattern 1 sets the track\'s length and rate; the track\'s other patterns on the track\'s keep them as their own', () => {
     const into = rig();
     into.b.patterns = [{ notes: [n(1, 1, 50)] }];
     applyPayload(into.p, 0, encodePayload(long().p, 0), true);
-    expect(into.a.params.len).toBe(64);
+    expect([into.a.params.len, into.a.params.rate]).toEqual([64, 2]);
     expect(into.a.notes).toEqual([n(0, 1, 36), n(48, 1, 38)]);
-    expect(into.a.patterns![0]!.len).toBe(16);   // (it played 16 steps, and still does)
-    expect(into.b.params.len).toBe(16);          // (the other track's entry is as long as it is)
+    expect(into.a.patterns![0]).toMatchObject({ len: 16, rate: 4 });   // (it played 16 steps at 1/16, and still does)
+    expect([into.b.params.len, into.b.params.rate]).toEqual([16, 4]);   // (the other track's entry is as it is)
     expect(into.b.patterns![0]!.len).toBeUndefined();
   });
 
@@ -365,9 +370,10 @@ describe('a stored pattern loads with its length (#1892)', () => {
     const two = rig();
     applyPayload(two.p, 1, old(1), true);
     expect(two.a.patterns![0]!.len).toBe(64);   // (a note on step 53: the fourth page of 16)
+    expect(two.a.patterns![0]!.rate).toBeUndefined();   // (no rate written: the track's)
     const one = rig();
     applyPayload(one.p, 0, old(0), true);
-    expect(one.a.params.len).toBe(64);          // (a note on step 49)
+    expect([one.a.params.len, one.a.params.rate]).toEqual([64, 4]);   // (a note on step 49)
     const inside = long();
     applyPayload(inside.p, 1, encodePayload(rig().p, 1, undefined, true), true);
     expect(inside.a.patterns![0]!.len).toBeUndefined();   // (its notes inside steps 1..16: the track's 64)

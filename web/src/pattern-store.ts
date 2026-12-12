@@ -11,22 +11,21 @@
 //       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (version 2:
 //                     0..TRACK_NOTES_MAX, track.ts countBytes)
 //       if n != 0xFF: u8 len (bits 0..6: the pattern's length, 1..64, its own or the track's; 0 only in payloads written
-//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (0xFF the
-//                     track's, else a STEPS_RATES index), n words: u16 LE short ones when every note is short
+//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (the
+//                     pattern's STEPS_RATES index, its own or the track's; 0xFF, the track's, only before 1.43), n words: u16 LE short ones when every note is short
 //                     (track.ts isShortNote, shortWord), else u32 LE (noteWords: a note with a trig condition, #674, and
 //                     its condition word), in the order the engine keeps them
 //   u8  L             tracks with locks
 //   per locked track, ascending k: u8 k, u8 c (1..64), c x (u8 step, u8 module index, u8 parameter index, i32 LE value
 //                     Q16.16): the row's own parameter, in engine.c eng_locks_list order
 //
-// Pattern 1 (index 0) has no own length or rate: it is written with the track's length and rate 0xFF, and every track has
-// it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
+// Pattern 1 (index 0) has no own length or rate: it is written with the track's, and every track has it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
 // drops pattern p from the others; its locks apply only in the layout they were written for.
 import { DEFS } from './modules';
 import type { Patch } from './patch';
 import { deviceView } from './poly';
 import { lockPlan } from './locks';
-import { setTrackLength } from './pattern-ops';
+import { setTrackTiming } from './pattern-ops';
 import { patternOneHasContent, patternsWithContent, TYPE_ORDER, toQ16 } from './patchbin';
 import type { StoredPatternEntry } from './protocol';
 import { COUNT_ESC, countBytes, fixLocks, fixNotes, fixPatterns, LINK_ID_MAX, patternOf, patternWords, TRACK_NOTES_1_26, TRACK_NOTES_MAX, withoutLinks, wordShort, wordsNotes, type Pattern, type PatternLink, type StepLock, type StepNote } from './track';
@@ -86,8 +85,9 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
       continue;
     }
     const { short, words } = patternWords(x.notes);
-    const len = legacy ? (p ? x.len ?? 0 : 0) : patternOf(tracks[k], p).len;
-    out.push(...countBytes(words.length), len | (short ? 0x80 : 0), p ? x.rate ?? 0xff : 0xff);
+    const plays = patternOf(tracks[k], p);
+    const [len, rate] = legacy ? [p ? x.len ?? 0 : 0, p ? x.rate ?? 0xff : 0xff] : [plays.len, plays.rate];
+    out.push(...countBytes(words.length), len | (short ? 0x80 : 0), rate);
     for (const w of words) {
       out.push(w & 0xff, (w >>> 8) & 0xff);
       if (!short) out.push((w >>> 16) & 0xff, w >>> 24);
@@ -190,15 +190,16 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       const target = dev.modules[l.module], pd = target ? DEFS[target.type]?.params[l.param] : undefined;
       return target && pd ? [{ at: l.at, module: target.id, param: pd.name, value: l.value }] : [];
     }) : []);
-    const trackLen = patternOf(m, 0).len;
+    const { len: trackLen, rate: trackRate } = patternOf(m, 0);
     const len = x && load ? loadedLength(x.len, x.notes, trackLen) : x?.len ?? 0;
+    const rate = x?.rate ?? 0xff;
     if (p === 0) {
       const notes = fixNotes(x?.notes);
       if (notes) m.notes = notes;
       else delete m.notes;
       if (locks && x) m.locks = locks;
       else delete m.locks;
-      if (load && len && len !== trackLen) setTrackLength(m, len);
+      if (load && x && ((len && len !== trackLen) || (rate !== 0xff && rate !== trackRate))) setTrackTiming(m, len || trackLen, rate !== 0xff ? rate : trackRate);
       return;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -209,7 +210,7 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       const notes = fixNotes(x.notes);
       if (notes) next.notes = notes;
       if (len && len !== trackLen) next.len = len;
-      if (x.rate !== 0xff) next.rate = x.rate;
+      if (rate !== 0xff && rate !== trackRate) next.rate = rate;
       if (locks) next.locks = locks;
     }
     pats[p - 1] = next;

@@ -147,19 +147,20 @@ it('PATTERN_OP op 3 (retired) changes nothing, says nothing and makes no undo st
   expect(Object.values(PATTERN_OP)).not.toContain(3);
 });
 
-it('PATTERN_OP op 7 (#1892): a stored pattern the FM-1 loaded into pattern 1 sets the track\'s length, its other patterns keep theirs; one undo step', () => {
+it('PATTERN_OP op 7 (#1892): a stored pattern the FM-1 loaded into pattern 1 sets the track\'s length and rate, its other patterns keep theirs; one undo step', () => {
   const { editor } = editorOn(FM1_PRESETS['909 Kit']());
   const dev = deviceView(editor.patch, true).patch, k = dev.modules.findIndex((m) => m.type === 'steps');
   const track = () => editor.patch.modules.find((m) => m.id === dev.modules[k].id)!;
   track().patterns = [{ notes: [{ at: 0, len: 1, note: 36, vel: 100 }] }];
-  const was = patternOf(track(), 0).len;
-  expect(was).not.toBe(64);
-  editor.patternOpFromDevice(PATTERN_OP.length, 0, k, 64);
+  const was = patternOf(track(), 0);
+  const rate = was.rate === 2 ? 3 : 2;
+  expect(was.len).not.toBe(64);
+  editor.patternOpFromDevice(PATTERN_OP.track, 0, k, 64 | ((rate + 1) << 8));
   editor.endGesture();
-  expect(track().params.len).toBe(64);
-  expect(track().patterns![0]!.len).toBe(was);
+  expect([track().params.len, track().params.rate]).toEqual([64, rate]);
+  expect(track().patterns![0]).toMatchObject({ len: was.len, rate: was.rate });
   editor.undo();
-  expect(patternOf(track(), 0).len).toBe(was);
+  expect(patternOf(track(), 0)).toMatchObject({ len: was.len, rate: was.rate });
   expect(track().patterns![0]!.len).toBeUndefined();
-  expect(parsePatternOp([7, 0, k, 64, 0, 0, 0])).toEqual({ op: PATTERN_OP.length, from: 0, to: k, hash: 64 });
+  expect(parsePatternOp([7, 0, k, 64, rate + 1, 0, 0])).toEqual({ op: PATTERN_OP.track, from: 0, to: k, hash: 64 | ((rate + 1) << 8) });
 });

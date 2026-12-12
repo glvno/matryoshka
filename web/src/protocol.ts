@@ -246,9 +246,10 @@
 //                                                    the Steps module `to` shifted a step round its length (SEQ held + ALGO
 //                                                    / SELECT, D-848): hash byte 0 the steps as a signed byte, byte 1 the
 //                                                    drum row's note + 1 (0 the whole pattern); op 7 a stored pattern
-//                                                    loaded into pattern 1 (`from` 0) set the length of the Steps module
-//                                                    `to` (device form) to `hash` steps, its other patterns on the track's
-//                                                    length keeping the old one as their own (#1892). Op 3 is retired (the
+//                                                    loaded into pattern 1 (`from` 0) set the Steps module `to`'s (device
+//                                                    form) length (hash byte 0) and rate (byte 1, its STEPS_RATES index + 1),
+//                                                    its other patterns on the track's old length or rate keeping it as
+//                                                    their own (#1892). Op 3 is retired (the
 //                                                    editor ignores it)
 //   66 PALETTE_NOW  version u8 (1), cur u8, next u8 (0xFF none), flags u8 (bit0 edited), seq u16, then 8 × {state u8 (0
 //                                                    empty, 1 ok, 2 missing), slot u8, pattern u8, hash u16 (the entry's
@@ -763,8 +764,9 @@ export function parsePadsNow(payload: number[]): PadMap | null {
 export const FEATURE_PATTERN_OP = 1 << 30;
 /** PATTERN_OP's id and ops. Op 6 (rotate, D-848): `to` the Steps module's index (device form), the hash's low byte the
  *  steps as a signed byte (1 later, 0xFF earlier), its second byte the drum row's note + 1 (0: every note, with the
- *  P-locks). Op 7 (length, #1892): pattern 1 of the Steps module `to` (device form) takes `hash` steps */
-export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, length: 7 } as const;
+ *  P-locks). Op 7 (track, #1892): the Steps module `to` (device form) takes the length in the hash's low byte and the
+ *  rate (a STEPS_RATES index) + 1 in its second byte */
+export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7 } as const;
 /** a PATTERN_OP payload, null when short */
 export function parsePatternOp(payload: number[]): { op: number; from: number; to: number; hash: number } | null {
   if (payload.length < 7) return null;

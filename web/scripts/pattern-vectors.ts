@@ -128,9 +128,10 @@ export function patternCases(): PatternCase[] {
     w.st[1].notes = many(130, 40);
     out.push({ name: 'WIDE 256', patch: w.p, pattern: 0 });
   }
-  {   // (#1892: a track of 64 steps, its pattern 2 on the track's length: the payload carries the 64)
+  {   // (#1892: a track of 64 steps at 1/8 (rate 2), its pattern 2 on the track's length and rate: the payload carries them)
     const { p, st } = rig('LONG TRACK', 2);
     st[0].params.len = 64;
+    st[0].params.rate = 2;
     st[0].notes = [n(0, 1, 36), n(48, 1, 38)];
     st[0].patterns = [{ notes: [n(0, 1, 36), n(52, 2, 40)] }];
     out.push({ name: 'LONG TRACK', patch: p, pattern: 1 });

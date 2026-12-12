@@ -113,13 +113,17 @@ function trackLocks(m: ModuleInst): number {
   return (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0);
 }
 
-/** pattern 1 of a track made `len` steps long: the track's length, the track's other patterns that took it keeping the
- *  old one as their own, so they do not change (a double or halve of pattern 1, D-838, D-841; a stored pattern loaded into
- *  pattern 1, #1892) */
-export function setTrackLength(m: ModuleInst, len: number): void {
-  const was = patternOf(m, 0).len;
-  for (const x of m.patterns ?? []) if (x && x.len === undefined) x.len = was;
+/** pattern 1 of a track made `len` steps long at rate `rate` (a STEPS_RATES index): the track's length and rate, the
+ *  track's other patterns that took the one that changes keeping the old one as their own, so they do not change (a
+ *  double or halve of pattern 1, D-838, D-841; a stored pattern loaded into pattern 1, #1892) */
+export function setTrackTiming(m: ModuleInst, len: number, rate = patternOf(m, 0).rate): void {
+  const was = patternOf(m, 0);
+  for (const x of m.patterns ?? []) {
+    if (x && len !== was.len && x.len === undefined) x.len = was.len;
+    if (x && rate !== was.rate && x.rate === undefined) x.rate = was.rate;
+  }
   m.params.len = len;
+  if (rate !== was.rate) m.params.rate = rate;
 }
 
 /** the pattern p (0-based) of every Steps track doubled (D-838): twice its length, its steps copied into the new second
@@ -149,7 +153,7 @@ export function doublePattern(patch: Patch, p: number): { len: number } | { refu
       else delete m.notes;
       if (l) m.locks = l;
       else delete m.locks;
-      setTrackLength(m, 2 * len);
+      setTrackTiming(m, 2 * len);
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -181,7 +185,7 @@ export function halvePattern(patch: Patch, p: number): { len: number } | { refus
   for (const { m, len, has } of plan) {
     const half = Math.floor(len / 2);
     if (p === 0) {
-      setTrackLength(m, half);
+      setTrackTiming(m, half);
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
