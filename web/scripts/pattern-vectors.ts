@@ -35,7 +35,7 @@ function rig(name: string, tracks: number): { p: Patch; st: ModuleInst[]; k: Mod
 export interface PatternCase { name: string; patch: Patch; pattern: number }
 
 /** the cases: short words and an absent track, long words with an own length and rate, pattern 1, a first track without
- * the pattern, and P-locks (on pattern 1 and on pattern 2) */
+ * the pattern, P-locks (on pattern 1 and on pattern 2), and a pattern on a track of 64 steps (#1892) */
 export function patternCases(): PatternCase[] {
   const out: PatternCase[] = [];
   {
@@ -127,6 +127,13 @@ export function patternCases(): PatternCase[] {
     w.st[0].notes = many(256, 20);
     w.st[1].notes = many(130, 40);
     out.push({ name: 'WIDE 256', patch: w.p, pattern: 0 });
+  }
+  {   // (#1892: a track of 64 steps, its pattern 2 on the track's length: the payload carries the 64)
+    const { p, st } = rig('LONG TRACK', 2);
+    st[0].params.len = 64;
+    st[0].notes = [n(0, 1, 36), n(48, 1, 38)];
+    st[0].patterns = [{ notes: [n(0, 1, 36), n(52, 2, 40)] }];
+    out.push({ name: 'LONG TRACK', patch: p, pattern: 1 });
   }
   return out;
 }

@@ -2109,6 +2109,55 @@ async function main() {
       await emu.elapse(300);
       await emu.tap(B.seq);
     },
+    async patternLength() {   // #1892: a stored pattern loaded on the SEQ page plays as long as it was saved, and the editor
+                              // follows. Silver Box with its patterns, its first track 32 steps: the send stores pattern 2
+                              // (on the track's 32) and links it; the track then goes to 16 from the editor. The store's
+                              // browser (SEQ held + SEL, then SEL) loads the entry into P02 (32 steps of its own) and into
+                              // P01 (the track 32 steps again, PATTERN_OP 7)
+      const patterned = (name) => page.evaluate(async (n) => {
+        const { factoryWithPatterns } = await import('/src/presets.ts');
+        const p = factoryWithPatterns(n);
+        const t = p.modules.find((m) => m.type === 'steps' && m.patterns?.[0]?.notes?.length);
+        if (!t) return false;
+        t.params.len = 32;
+        delete t.patterns[0].len;
+        window.__lenTrack = t.id;
+        return window.__m1test.openFactory(n, JSON.stringify(p));
+      }, name);
+      await check('patternLength: Silver Box with its patterns, a track of 32 steps, opens synced', await openSynced('Silver Box', patterned));
+      const id = await page.evaluate(() => window.__lenTrack);
+      const track = async () => JSON.parse(await patchJson()).modules.find((m) => m.id === id);
+      const seqOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'fm1')?.seq ?? {};
+      await check('patternLength: the send links pattern 2 to a stored entry', !!(await until(async () => (await seqOf()).links?.[1], 6000)), JSON.stringify(await seqOf()));
+      const p2 = JSON.stringify((await track()).patterns[0].notes);
+      await page.evaluate((m) => window.__m1test.param(m, 'len', 16), id);
+      await emu.elapse(600);
+      await check('patternLength: the track now 16 steps, pattern 2 on its length', (await track()).params.len === 16 && !(await track()).patterns[0].len);
+      const browse = async () => {
+        await emu.key(B.seq, true);
+        await emu.elapse(150);
+        await emu.tap(B.scl);
+        await emu.key(B.seq, false);
+        await emu.elapse(300);
+      };
+      await emu.tap(B.seq);
+      await emu.turn(ENC.preset, 1);
+      await check('patternLength: PRESET: pattern 2', await emu.waitText('P02', 3000));
+      await browse();
+      await check('patternLength: SEQ held + SEL: the browser loads into P02', await emu.waitText('LOAD INTO P02', 3000));
+      await emu.tap(B.scl);
+      await check('patternLength: SEL loads pattern 2\'s entry into P02: the editor\'s pattern 2 plays its 32 steps (its own length)',
+        !!(await until(async () => (await track()).patterns[0].len === 32, 4000)), JSON.stringify({ len: (await track()).params.len, p2: (await track()).patterns[0].len }));
+      await emu.turn(ENC.preset, -1);
+      await check('patternLength: PRESET back: pattern 1', await emu.waitText('P01', 3000));
+      await browse();
+      await check('patternLength: the browser loads into P01, the first entry (pattern 2\'s) under the cursor', await emu.waitText('LOAD INTO P01  1/', 3000));
+      await emu.tap(B.scl);
+      await check('patternLength: SEL loads it into P01: the editor\'s track is 32 steps again (PATTERN_OP 7), pattern 2 keeps its 32',
+        !!(await until(async () => { const t = await track(); return t.params.len === 32 && t.patterns[0].len === 32 && JSON.stringify(t.notes) === p2; }, 4000)),
+        JSON.stringify({ len: (await track()).params.len, p2: (await track()).patterns[0].len }));
+      await emu.tap(B.seq);
+    },
     async sandbox() {
       await page.evaluate(() => window.__sent.splice(0));
       await open('Hera 6 XL');

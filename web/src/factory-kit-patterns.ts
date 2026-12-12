@@ -29,7 +29,7 @@
 // fill or the fill itself peak over the rhythm (D-854).
 import type { Patch } from './patch';
 import { deviceView } from './poly';
-import { encodePayload, fnv, FNV0, legacyFactoryStore } from './pattern-store';
+import { legacyFactoryStore, payloadIs } from './pattern-store';
 import { ACCENT_VEL, COND_FILL, COND_NOT, STEP_VEL, type Pattern, type SongEntry, type StepNote } from './track';
 
 /** the first read-only id of the factory patches' patterns (patlink.c PL_KIT: one above the store's user ids) */
@@ -442,8 +442,8 @@ export function withKitPatterns(p: Patch): Patch {
   const dev = deviceView(p, true).patch;
   const store = legacyFactoryStore();
   const links = Object.fromEntries(kit.patterns.flatMap((_, k) => {
-    const hash = fnv(FNV0, encodePayload(p, k + 1, dev));
-    return store.get(kit.first + k) === hash ? [[k + 1, { id: kit.first + k, hash }]] : [];
+    const hash = store.get(kit.first + k);
+    return hash !== undefined && payloadIs(p, k + 1, hash, dev) ? [[k + 1, { id: kit.first + k, hash }]] : [];
   }));
   main.seq = { ...main.seq, songs, links };
   return p;

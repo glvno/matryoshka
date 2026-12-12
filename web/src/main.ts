@@ -64,7 +64,7 @@ import { buildPresetsSection } from './library-presets';
 import { buildSamplesSection } from './sample-library';
 import { setStoredSample } from './adpcm';
 import { buildPatternsSection } from './pattern-library';
-import { legacyFactoryStore, payloadHash, portablePatch } from './pattern-store';
+import { legacyFactoryStore, payloadHash, payloadIs, portablePatch } from './pattern-store';
 import { restoreBankBackup, savedSlots } from './bank-backup';
 import { PATTERNS_MAX, READ_ONLY_ID, type PatternLink } from './track';
 import { bindPatchPresetTransfer } from './patch-presets';
@@ -661,7 +661,7 @@ device.onEvent = (e) => {
 };
 /** pattern p's link as the FM-1 has it now (PAT_LINK_NOW): followed; a pattern it loaded from its store comes over with it */
 async function linkFromDevice(p: number, link: PatternLink | null): Promise<void> {
-  const payload = link && payloadHash(editor.patch, p) !== link.hash ? await device.getPattern(link.id).catch(() => null) : null;
+  const payload = link && !payloadIs(editor.patch, p, link.hash) ? await device.getPattern(link.id).catch(() => null) : null;
   fromDevice = true;
   try {
     if (payload) editor.loadStoredPattern(p, payload, link);
@@ -674,8 +674,8 @@ async function linkFromDevice(p: number, link: PatternLink | null): Promise<void
 function linksStored(): void {
   const store = device.linkStore;
   for (const [k, l] of Object.entries(editor.links)) {
-    const p = Number(k), hash = payloadHash(editor.patch, p);
-    if (hash !== l.hash && l.id < READ_ONLY_ID && (typeof store !== 'object' || store.has(l.id))) editor.setLink(p, { id: l.id, hash });
+    const p = Number(k);
+    if (!payloadIs(editor.patch, p, l.hash) && l.id < READ_ONLY_ID && (typeof store !== 'object' || store.has(l.id))) editor.setLink(p, { id: l.id, hash: payloadHash(editor.patch, p) });
   }
   if (!device.hasPatternStore) return;
   if (currentView === 'library' && librarySection === 'patterns') patternsPane?.deviceChanged(true);

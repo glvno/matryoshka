@@ -2,7 +2,8 @@
 // @vitest-environment jsdom
 // The pattern commands (#1177, #1178) run on the FM-1's SEQ page (the firmware UI as WebAssembly): the editor runs each on
 // its patch too, as one undo step, and ends where the FM-1 does. The bytes both write are compared in
-// firmware/test/patlink_test.c (scripts/pattern-vectors.ts). PATTERN_OP's retired op 3 does nothing.
+// firmware/test/patlink_test.c (scripts/pattern-vectors.ts). PATTERN_OP's retired op 3 does nothing; op 7 sets a track's
+// length after a stored pattern loaded into its pattern 1 (#1892).
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
@@ -11,6 +12,8 @@ import { BUTTONS, Fm1Ui } from './fm1-ui';
 import { FM1_PRESETS } from './presets';
 import { encodePatch } from './patchbin';
 import { patternsEmpty } from './pattern-ops';
+import { deviceView } from './poly';
+import { patternOf } from './track';
 import { parsePatternOp, PATTERN_OP } from './protocol';
 import type { Patch } from './patch';
 import './factory-presets';
@@ -142,4 +145,21 @@ it('PATTERN_OP op 3 (retired) changes nothing, says nothing and makes no undo st
   expect(said).toEqual(['nothing to undo']);
   expect(parsePatternOp([3, 0, 0, 0, 0, 0, 0])).toEqual({ op: 3, from: 0, to: 0, hash: 0 });
   expect(Object.values(PATTERN_OP)).not.toContain(3);
+});
+
+it('PATTERN_OP op 7 (#1892): a stored pattern the FM-1 loaded into pattern 1 sets the track\'s length, its other patterns keep theirs; one undo step', () => {
+  const { editor } = editorOn(FM1_PRESETS['909 Kit']());
+  const dev = deviceView(editor.patch, true).patch, k = dev.modules.findIndex((m) => m.type === 'steps');
+  const track = () => editor.patch.modules.find((m) => m.id === dev.modules[k].id)!;
+  track().patterns = [{ notes: [{ at: 0, len: 1, note: 36, vel: 100 }] }];
+  const was = patternOf(track(), 0).len;
+  expect(was).not.toBe(64);
+  editor.patternOpFromDevice(PATTERN_OP.length, 0, k, 64);
+  editor.endGesture();
+  expect(track().params.len).toBe(64);
+  expect(track().patterns![0]!.len).toBe(was);
+  editor.undo();
+  expect(patternOf(track(), 0).len).toBe(was);
+  expect(track().patterns![0]!.len).toBeUndefined();
+  expect(parsePatternOp([7, 0, k, 64, 0, 0, 0])).toEqual({ op: PATTERN_OP.length, from: 0, to: k, hash: 64 });
 });

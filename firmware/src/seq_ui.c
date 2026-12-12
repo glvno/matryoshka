@@ -1937,13 +1937,6 @@ static void seq_clear_cancel(void)
     seq_msg_ms = 0;
 }
 
-/* the pattern commands of the SEQ page (#1177, #1178, D-838, D-841, D-848), as the editor's: what the device link's
- * PATTERN_OP says ran (op 3 is retired) */
-#define PATTERN_OP_COPY 1u
-#define PATTERN_OP_CLEAR_ALL 2u
-#define PATTERN_OP_DOUBLE 4u
-#define PATTERN_OP_HALVE 5u
-#define PATTERN_OP_ROTATE 6u
 /* the stored patterns' browser (seq_br_open, below): the cursor's entry (0: closed), the one drawn (0: none), the patch
  * it opened on (pages_gen's low byte) */
 static uint16_t seq_br_at, seq_br_shown;

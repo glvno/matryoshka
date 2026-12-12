@@ -9,7 +9,7 @@ import { buildPatternsSection, LOCKS_LEFT_OUT } from './pattern-library';
 import { applyPayload, encodePayload, entryName, fnv, FNV0 } from './pattern-store';
 import { KEPT_PATTERNS_KEY, keptJson, savedKept } from './bank-backup';
 import type { StoredPatternEntry } from './protocol';
-import type { PatternLink } from './track';
+import { patternOf, type PatternLink } from './track';
 
 function patch(): Patch {
   const p = emptyPatch('Groove');
@@ -56,7 +56,7 @@ function section(connected: boolean, pattern = 2, every = false) {
   const pane = buildPatternsSection(root, fake.dev, {
     patch: () => p,
     pattern: () => pattern,
-    load: (at, payload, link) => { loads.push([at, link]); return applyPayload(p, at, payload); },
+    load: (at, payload, link) => { loads.push([at, link]); return applyPayload(p, at, payload, true); },   // (as Editor.loadStoredPattern)
     link: (at, link) => {
       links.push([at, link]);
       const main = p.modules.find((m) => m.type === 'fm1')!;
@@ -130,6 +130,23 @@ it('Load links a user entry into pattern 2..64 when it comes out as stored, and 
   await flush();
   expect(loads).toEqual([[2, { id: 4, hash: fnv(FNV0, store.get(4)!.payload) }]]);
   expect(LOCKS_LEFT_OUT).toMatch(/another patch layout/);
+});
+
+it('Load plays the entry as long as it was saved (#1892): one from a 64-step track keeps its 64 steps, and stays linked', async () => {
+  const { root, pane, store, loads, p } = section(true);
+  const other = patch();
+  const st = other.modules.find((m) => m.type === 'steps')!;
+  st.params.len = 64;
+  st.patterns = [null, { notes: [{ at: 40, len: 2, note: 50, vel: 127 }] }];
+  store.set(4, { name: 'LONG', payload: encodePayload(other, 2) });
+  pane.enter();
+  await flush();
+  button(rows(root, 1)[0], 'Load').click();
+  await flush();
+  const track = p.modules.find((m) => m.type === 'steps')!;
+  expect(patternOf(track, 2).len).toBe(64);
+  expect(patternOf(track, 0).len).toBe(16);
+  expect(loads).toEqual([[2, { id: 4, hash: fnv(FNV0, store.get(4)!.payload) }]]);
 });
 
 it('Delete asks, and asks again with how many slots use a pattern the bank links', async () => {

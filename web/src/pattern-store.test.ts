@@ -7,11 +7,11 @@ import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type ModuleInst, type Patch } from './patch';
 import { DEVICE, deviceBudget, encodePatch, FLAG_LINKS, FLAG_PATTERNS, FORMAT_1_27, FORMAT_LINKS, layout, linkPlan, linkRecord, lockRecord, patternOneSpills, patternRecord, SECTION_FORMATS, VERSION, type LinkStore } from './patchbin';
 import { buildFactoryBank } from './factory-bank';
-import { applyPayload, autoName, decodePayload, encodePayload, entryName, fnv, FNV0, fromHex, layoutOf, legacyFactoryStore, patternFile, payloadHash, portablePatch, readPatternFile, storedName, storePlan, withLinks } from './pattern-store';
+import { applyPayload, autoName, decodePayload, encodePayload, entryName, fnv, FNV0, fromHex, layoutOf, legacyFactoryStore, loadedLength, patternFile, payloadHash, payloadIs, portablePatch, readPatternFile, storedName, storePlan, withLinks } from './pattern-store';
 import LEGACY_FACTORY_PATTERNS from './factory-store.json';
 import { deviceView } from './poly';
 import { inflate, encodeShare } from './share';
-import { fixSeq, LINK_ID_MAX, READ_ONLY_ID, withoutLinks, type StepNote } from './track';
+import { fixSeq, LINK_ID_MAX, patternOf, READ_ONLY_ID, withoutLinks, type StepNote } from './track';
 import { patternCases, patternCasesHeader } from '../scripts/pattern-vectors';
 
 const n = (at: number, len: number, note: number, vel = 100, chance?: number): StepNote => ({ at, len, note, vel, ...(chance ? { chance } : {}) });
@@ -52,9 +52,10 @@ describe('the stored pattern payload', () => {
     expect(fnv(FNV0, [...'foobar'].map((c) => c.charCodeAt(0)))).toBe(0xbf9cf968);
   });
 
-  it('writes a pattern on short words, the tracks after the last that has it left out', () => {
+  it('writes a pattern on short words, the tracks after the last that has it left out, with the length it plays (#1892)', () => {
     const { p } = rig();
-    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x80, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
+    expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x90, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
+    expect(Array.from(encodePayload(p, 1, undefined, true))).toEqual([1, 0, 0, 0, 0, 1, 2, 0x80, 0xff, 0x10, 0x24, 0x02, 0xaa, 0]);
   });
 
   it('marks a track without the pattern 0xFF and writes long words, an own length and rate', () => {
@@ -65,9 +66,10 @@ describe('the stored pattern payload', () => {
     expect(Array.from(encodePayload(p, 1))).toEqual([1, 0, 0, 0, 0, 2, 0xff, 1, 12, 5, w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, w >>> 24, 0]);
   });
 
-  it('writes pattern 1 with no own length or rate, every track having it', () => {
-    const { p } = rig();
-    expect(Array.from(encodePayload(p, 0))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x80, 0xff, 0x00, 0x24, 0x04, 0x26, 0, 0x80, 0xff, 0]);
+  it('writes pattern 1 with the track\'s length and no own rate, every track having it', () => {
+    const { p, b } = rig();
+    b.params.len = 12;
+    expect(Array.from(encodePayload(p, 0))).toEqual([1, 0, 0, 0, 0, 2, 2, 0x90, 0xff, 0x00, 0x24, 0x04, 0x26, 0, 0x8c, 0xff, 0]);
   });
 
   it('carries P-locks with the layout fingerprint, which is never 0', () => {
@@ -252,7 +254,7 @@ describe('format 59: stored pattern links', () => {
     link(q, 2, kit.id, kit.hash);
     const out = portablePatch(q);
     expect(main(out).seq?.links).toBeUndefined();
-    expect(fnv(FNV0, encodePayload(out, 2))).toBe(kit.hash);
+    expect(fnv(FNV0, encodePayload(out, 2, undefined, true))).toBe(kit.hash);   // (written before 1.43)
     expect(main(q).seq?.links?.[2]).toEqual({ id: kit.id, hash: kit.hash });   // (the editor's own copy keeps it)
     expect(main(JSON.parse(await inflate((await encodeShare(q)).store)) as Patch).seq?.links).toBeUndefined();
   });
@@ -322,5 +324,77 @@ describe('format 59: stored pattern links', () => {
     expect(entryName('909 Kit', 2)).toBe('909 KIT P03');
     expect(entryName('909 Kit', 63)).toBe('909 KIT P64');
     expect(entryName('Twelve chars and more', 9).length).toBeLessThanOrEqual(16);
+  });
+});
+
+describe('a stored pattern loads with its length (#1892)', () => {
+  /** a track of 64 steps: pattern 1 with a note on step 49, pattern 2 (on the track's length) one on step 53 */
+  function long(): ReturnType<typeof rig> {
+    const r = rig();
+    r.a.params.len = 64;
+    r.a.notes = [n(0, 1, 36), n(48, 1, 38)];
+    r.a.patterns = [{ notes: [n(0, 1, 36), n(52, 2, 40)] }];
+    return r;
+  }
+
+  it('pattern 2..64 gets the length it was saved with as its own, none when that is the track\'s', () => {
+    const into = rig();
+    applyPayload(into.p, 1, encodePayload(long().p, 1), true);
+    expect(into.a.patterns![0]!.len).toBe(64);
+    expect(patternOf(into.a, 1).len).toBe(64);
+    expect(into.a.params.len).toBe(16);
+    const same = rig();
+    applyPayload(same.p, 1, encodePayload(rig().p, 1), true);
+    expect(same.a.patterns![0]!.len).toBeUndefined();   // (16 on a 16-step track: the track's)
+  });
+
+  it('pattern 1 sets the track\'s length; the track\'s other patterns on the track\'s length keep it as their own', () => {
+    const into = rig();
+    into.b.patterns = [{ notes: [n(1, 1, 50)] }];
+    applyPayload(into.p, 0, encodePayload(long().p, 0), true);
+    expect(into.a.params.len).toBe(64);
+    expect(into.a.notes).toEqual([n(0, 1, 36), n(48, 1, 38)]);
+    expect(into.a.patterns![0]!.len).toBe(16);   // (it played 16 steps, and still does)
+    expect(into.b.params.len).toBe(16);          // (the other track's entry is as long as it is)
+    expect(into.b.patterns![0]!.len).toBeUndefined();
+  });
+
+  it('a payload written before 1.43 (len 0) takes its length from its last page with notes, never shorter than the track', () => {
+    const old = (k: number): Uint8Array => encodePayload(long().p, k, undefined, true);
+    expect(decodePayload(old(1)).tracks[0]!.len).toBe(0);
+    const two = rig();
+    applyPayload(two.p, 1, old(1), true);
+    expect(two.a.patterns![0]!.len).toBe(64);   // (a note on step 53: the fourth page of 16)
+    const one = rig();
+    applyPayload(one.p, 0, old(0), true);
+    expect(one.a.params.len).toBe(64);          // (a note on step 49)
+    const inside = long();
+    applyPayload(inside.p, 1, encodePayload(rig().p, 1, undefined, true), true);
+    expect(inside.a.patterns![0]!.len).toBeUndefined();   // (its notes inside steps 1..16: the track's 64)
+    expect([loadedLength(0, [n(20, 1, 40)], 16), loadedLength(0, [n(15, 1, 40)], 16), loadedLength(0, [], 12), loadedLength(24, [n(40, 1, 40)], 16)]).toEqual([32, 16, 12, 24]);
+  });
+
+  it('a patch\'s own links keep their length as before: len 0 is the track\'s, pattern 1 keeps the track\'s', () => {
+    const two = rig();
+    applyPayload(two.p, 1, encodePayload(long().p, 1, undefined, true));
+    expect(two.a.patterns![0]!.len).toBeUndefined();
+    const one = rig();
+    applyPayload(one.p, 0, encodePayload(long().p, 0));
+    expect(one.a.params.len).toBe(16);
+    const back = long();
+    applyPayload(back.p, 1, encodePayload(long().p, 1));
+    expect(back.a.patterns![0]!.len).toBeUndefined();   // (64 on its 64-step track: the track's, as it was)
+  });
+
+  it('links and entries stored before 1.43 stay clean: the pattern is the old payload too', () => {
+    const { p } = long();
+    const old = encodePayload(p, 1, undefined, true), now = encodePayload(p, 1);
+    expect(fnv(FNV0, old)).not.toBe(fnv(FNV0, now));
+    expect(payloadIs(p, 1, fnv(FNV0, old)) && payloadIs(p, 1, fnv(FNV0, now))).toBe(true);
+    expect(payloadIs(p, 1, fnv(FNV0, old) ^ 1)).toBe(false);
+    const entry = { id: 7, len: old.length, hash: fnv(FNV0, old), layout: 0, tracks: 2, readOnly: false, kept: false, name: 'OLD' };
+    expect(storePlan(p, [entry]).links[1]).toEqual({ id: 7, hash: entry.hash });   // (no second copy in the store)
+    link(p, 1, 7, entry.hash);
+    expect(linkPlan(p, deviceView(p, true).patch, new Map([[7, entry.hash]])).refs).toEqual([1]);
   });
 });

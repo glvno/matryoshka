@@ -10,7 +10,8 @@
 //   per track k < T (track k: the k-th Steps module of the binary's module order):
 //       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (version 2:
 //                     0..TRACK_NOTES_MAX, track.ts countBytes)
-//       if n != 0xFF: u8 len (bits 0..6: 0 the track's length, else 1..64; bit 7: short words), u8 rate (0xFF the
+//       if n != 0xFF: u8 len (bits 0..6: the pattern's length, 1..64, its own or the track's; 0 only in payloads written
+//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (0xFF the
 //                     track's, else a STEPS_RATES index), n words: u16 LE short ones when every note is short
 //                     (track.ts isShortNote, shortWord), else u32 LE (noteWords: a note with a trig condition, #674, and
 //                     its condition word), in the order the engine keeps them
@@ -18,16 +19,17 @@
 //   per locked track, ascending k: u8 k, u8 c (1..64), c x (u8 step, u8 module index, u8 parameter index, i32 LE value
 //                     Q16.16): the row's own parameter, in engine.c eng_locks_list order
 //
-// Pattern 1 (index 0) has no own length or rate: it is written with len 0 and rate 0xFF, and every track has it. A payload
-// loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and drops
-// pattern p from the others; its locks apply only in the layout they were written for.
+// Pattern 1 (index 0) has no own length or rate: it is written with the track's length and rate 0xFF, and every track has
+// it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
+// drops pattern p from the others; its locks apply only in the layout they were written for.
 import { DEFS } from './modules';
 import type { Patch } from './patch';
 import { deviceView } from './poly';
 import { lockPlan } from './locks';
+import { setTrackLength } from './pattern-ops';
 import { patternOneHasContent, patternsWithContent, TYPE_ORDER, toQ16 } from './patchbin';
 import type { StoredPatternEntry } from './protocol';
-import { COUNT_ESC, countBytes, fixLocks, fixNotes, fixPatterns, LINK_ID_MAX, patternWords, TRACK_NOTES_1_26, TRACK_NOTES_MAX, withoutLinks, wordShort, wordsNotes, type Pattern, type PatternLink, type StepLock, type StepNote } from './track';
+import { COUNT_ESC, countBytes, fixLocks, fixNotes, fixPatterns, LINK_ID_MAX, patternOf, patternWords, TRACK_NOTES_1_26, TRACK_NOTES_MAX, withoutLinks, wordShort, wordsNotes, type Pattern, type PatternLink, type StepLock, type StepNote } from './track';
 import LEGACY_FACTORY_PATTERNS from './factory-store.json';
 
 export const PAYLOAD_VERSION = 1;
@@ -55,8 +57,10 @@ export function layoutOf(dev: Patch): number {
   return h || 1;
 }
 
-/** pattern p (0-based) of a patch as a stored pattern's payload (`dev`: its device form) */
-export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(source, true).patch): Uint8Array {
+/** pattern p (0-based) of a patch as a stored pattern's payload (`dev`: its device form). Each track's entry carries the
+ *  length the pattern plays, its own or the track's (#1892). `legacy`: as firmware and editors before 1.43 wrote it, with
+ *  len 0 for a pattern on its track's length (pattern 1 always): what payloadIs compares a link or an entry made then to */
+export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(source, true).patch, legacy = false): Uint8Array {
   const tracks = dev.modules.filter((m) => m.type === 'steps');   // (the payload's tracks, in the binary's order)
   const pattern = (k: number): Pattern | null => (p === 0 ? { notes: tracks[k].notes } : tracks[k].patterns?.[p - 1] ?? null);
   let t = 1;
@@ -82,7 +86,8 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
       continue;
     }
     const { short, words } = patternWords(x.notes);
-    out.push(...countBytes(words.length), (p ? x.len ?? 0 : 0) | (short ? 0x80 : 0), p ? x.rate ?? 0xff : 0xff);
+    const len = legacy ? (p ? x.len ?? 0 : 0) : patternOf(tracks[k], p).len;
+    out.push(...countBytes(words.length), len | (short ? 0x80 : 0), p ? x.rate ?? 0xff : 0xff);
     for (const w of words) {
       out.push(w & 0xff, (w >>> 8) & 0xff);
       if (!short) out.push((w >>> 16) & 0xff, w >>> 24);
@@ -96,9 +101,15 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
 /** pattern p's payload hash (patstore.c's record hash): what a link compares to see whether the pattern is still the
  * stored one */
 export const payloadHash = (source: Patch, p: number, dev?: Patch): number => fnv(FNV0, encodePayload(source, p, dev));
+/** pattern p of `source` is the stored payload whose hash is `hash`: its payload, or the one written for it before 1.43
+ *  (encodePayload's `legacy`), so links and entries made then stay clean (#1892) */
+export function payloadIs(source: Patch, p: number, hash: number, dev: Patch = deviceView(source, true).patch): boolean {
+  return payloadHash(source, p, dev) === hash || fnv(FNV0, encodePayload(source, p, dev, true)) === hash;
+}
 
-/** a payload read back: its layout, per track its notes, own length (0: the track's) and rate (0xFF: the track's) or
- * null where the track has no such pattern, and per locked track its locks (device-form module and parameter indices) */
+/** a payload read back: its layout, per track its notes, length (0: the track's, a payload from before 1.43) and rate
+ * (0xFF: the track's) or null where the track has no such pattern, and per locked track its locks (device-form module and
+ * parameter indices) */
 export interface Payload {
   layout: number;
   tracks: ({ notes: StepNote[]; len: number; rate: number } | null)[];
@@ -147,12 +158,26 @@ export function decodePayload(bytes: ArrayLike<number>): Payload {
 /** what loading a payload did with its locks: it had none, they apply, or they were left out (another layout) */
 export type LocksLoaded = 'none' | 'applied' | 'dropped';
 
+/** the length a pattern loaded from the store plays on a track of `trackLen` steps (#1892): the payload's (`len`), else
+ *  (a payload from before 1.43, which wrote 0 for a pattern on its track's length) the track's, made longer to the end of
+ *  the last 16-step page a note starts on when notes start past it. firmware/src/patlink.c pl_load_len */
+export function loadedLength(len: number, notes: readonly StepNote[], trackLen: number): number {
+  if (len) return len;
+  const last = Math.max(-1, ...notes.map((x) => x.at));
+  return last < trackLen ? trackLen : (Math.floor(last / 16) + 1) * 16;
+}
+
 /**
  * A payload loaded into pattern index p (0-based) of `patch` (changed in place): each Steps track of the patch takes what
- * the payload holds for it (pattern 1 takes only the notes); a track the payload has nothing for loses pattern p (pattern
- * 1: its notes). Pattern p's locks are replaced by the payload's when the layouts match, else removed.
+ * the payload holds for it; a track the payload has nothing for loses pattern p (pattern 1: its notes). Pattern p's locks
+ * are replaced by the payload's when the layouts match, else removed. A pattern 2..64 gets the payload's length as its own
+ * unless it is the track's length. `load`: someone loads the entry from the store (the pattern library, the FM-1's SEQ
+ * page), so it plays as long as it was saved (#1892): a payload from before 1.43 gets loadedLength, and pattern 1 sets the
+ * track's length, the track's other patterns that took the track's length keeping it as their own (as a double of pattern
+ * 1 does, D-838). Without `load` (a patch's own links resolved) pattern 1 keeps the track's length and len 0 is the
+ * track's.
  */
-export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>): LocksLoaded {
+export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, load = false): LocksLoaded {
   const pl = decodePayload(bytes);
   const dev = deviceView(patch, true).patch;
   const locked = pl.layout !== 0 && pl.layout === layoutOf(dev);
@@ -165,12 +190,15 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>):
       const target = dev.modules[l.module], pd = target ? DEFS[target.type]?.params[l.param] : undefined;
       return target && pd ? [{ at: l.at, module: target.id, param: pd.name, value: l.value }] : [];
     }) : []);
+    const trackLen = patternOf(m, 0).len;
+    const len = x && load ? loadedLength(x.len, x.notes, trackLen) : x?.len ?? 0;
     if (p === 0) {
       const notes = fixNotes(x?.notes);
       if (notes) m.notes = notes;
       else delete m.notes;
       if (locks && x) m.locks = locks;
       else delete m.locks;
+      if (load && len && len !== trackLen) setTrackLength(m, len);
       return;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -180,7 +208,7 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>):
       next = {};
       const notes = fixNotes(x.notes);
       if (notes) next.notes = notes;
-      if (x.len) next.len = x.len;
+      if (len && len !== trackLen) next.len = len;
       if (x.rate !== 0xff) next.rate = x.rate;
       if (locks) next.locks = locks;
     }
@@ -249,10 +277,11 @@ export function storePlan(patch: Patch, entries: readonly StoredPatternEntry[], 
   const links: Record<number, PatternLink> = {};
   const put: EntryToPut[] = [];
   for (const p of [...(one && patternOneHasContent(dev) ? [0] : []), ...patternsWithContent(dev)]) {
-    const payload = encodePayload(patch, p, dev), hash = fnv(FNV0, payload);
-    const same = (e: StoredPatternEntry): boolean => e.hash === hash && e.len === payload.length && e.id <= LINK_ID_MAX;
+    const payload = encodePayload(patch, p, dev), hash = fnv(FNV0, payload), old = encodePayload(patch, p, dev, true), oldHash = fnv(FNV0, old);
+    // (an entry stored before 1.43 holds an unchanged pattern's legacy payload, #1892)
+    const same = (e: StoredPatternEntry): boolean => ((e.hash === hash && e.len === payload.length) || (e.hash === oldHash && e.len === old.length)) && e.id <= LINK_ID_MAX;
     const e = entries.find((x) => x.id === had[p]?.id && same(x)) ?? entries.filter(same).sort((a, b) => a.id - b.id)[0];
-    if (e) links[p] = { id: e.id, hash };
+    if (e) links[p] = { id: e.id, hash: e.hash };
     else {
       const twin = put.find((x) => x.hash === hash && x.payload.length === payload.length);
       if (twin) twin.ps.push(p);

@@ -4120,7 +4120,7 @@ static __attribute__((noinline)) void dp_pattern(uint32_t d, const char *name)  
  * record's PATTERN section names a stored entry for the device's driving tracks' selected pattern, its SONG section a song
  * (its entries, each pattern's entry); the entries hold the driving tracks only (patlink.c pl_preset_payload) */
 static uint32_t pl_preset_payload(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t layout, const uint8_t *mem,
-                                  uint32_t nm, uint8_t *out, uint32_t cap, uint32_t *hash);   /* (patlink.c) */
+                                  uint32_t nm, uint32_t old, uint8_t *out, uint32_t cap, uint32_t *hash);   /* (patlink.c) */
 static int pl_entry_stat(uint32_t id, uint32_t *len, uint32_t *hash);
 static int pl_preset_load(uint32_t p, uint32_t id, const uint8_t *mods, uint32_t nt, uint32_t layout, const uint8_t *mem,
                           uint32_t nm);
@@ -4195,12 +4195,16 @@ static int dp_pattern_bare(const uint8_t *mods, uint32_t nt, uint32_t p)
     return 1;
 }
 /* pattern p of device d's driving tracks (dp_tracks_of's) is stored entry id's payload (its length and hash, as the store
- * keeps them) */
+ * keeps them; an entry stored before 1.43 as that firmware wrote it, #1892) */
 static int dp_pattern_is(uint32_t d, const uint8_t *mods, uint32_t nt, uint32_t nm, uint32_t p, uint32_t id)
 {
-    uint32_t len, h, now;
-    return id && !pl_entry_stat(id, &len, &h) && pl_preset_payload(p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, 0, &now) == len
-        && now == h;
+    uint32_t len, h, now, old;
+    if (!id || pl_entry_stat(id, &len, &h))
+        return 0;
+    for (old = 0; old < 2u; old++)
+        if (pl_preset_payload(p, mods, nt, pg_dev[d].structure, dp_mem, nm, old, 0, 0, &now) == len && now == h)
+            return 1;
+    return 0;
 }
 /* device d's selected pattern (of the tracks that drive it) as a hash, with its number: 0 none or empty */
 static uint32_t dp_pattern_hash(uint32_t d)
@@ -4209,7 +4213,7 @@ static uint32_t dp_pattern_hash(uint32_t d)
     uint32_t nm, nt, h = 0;
     int p = eng_pattern();
     if (p >= 0 && d < pg_ndev && (nt = dp_tracks_of(d, mods, &nm)) != 0u && !dp_pattern_bare(mods, nt, (uint32_t)p))
-        (void)pl_preset_payload((uint32_t)p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, 0, &h);
+        (void)pl_preset_payload((uint32_t)p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, 0, 0, &h);
     return h ? h + (uint32_t)p : 0;
 }
 
@@ -4247,7 +4251,7 @@ static uint32_t dp_pattern_payload(uint32_t d, uint32_t p, uint8_t *out, uint32_
     uint32_t nm, nt, n, h;
     if (d >= pg_ndev || p >= ENG_PATTERNS || !(nt = dp_tracks_of(d, mods, &nm)) || dp_pattern_bare(mods, nt, p))
         return 0;
-    n = pl_preset_payload(p, mods, nt, pg_dev[d].structure, dp_mem, nm, out, cap, &h);
+    n = pl_preset_payload(p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, out, cap, &h);
     return n <= cap ? n : 0u;
 }
 

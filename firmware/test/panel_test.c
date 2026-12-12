@@ -7348,6 +7348,48 @@ int main(void)
         check("  a note in P01: the roll's hint", !ct_shows(HINT_EMPTY) && !strcmp(seq_grid_text[2], HINT_ROLL));
         pt_on = 0;
     }
+    {   /* a stored pattern loads with its length (#1892): a pattern saved on a 64-step track, loaded on the SEQ page into a
+         * 16-step track's pattern 1 (the browser, SEQ held + SEL then SEL) makes the track 64 steps and tells the editor
+         * (PATTERN_OP 7); SEL held + PRESET into P02 of a 16-step track gives it 64 steps of its own */
+        const uint32_t far = NW(50, 1, 40, STEP_VEL, 0);
+        pl_out_t s = { m1_up, sizeof m1_up, 0, PT_FNV0 };
+        uint32_t id = 0, mod;
+        check("(the factory 808 Kit on its SEQ page, every pattern cleared)", ct_load_factory("808 KIT") == 0);
+        host_pt_init();
+        pl_clear_all();
+        ct_seq(0, 0, 1);
+        mod = (uint32_t)seq_module();
+        eng_set_param(mod, STEPS_P_LEN, 64 << 16);
+        (void)eng_pattern_set_notes(mod, 0, &far, 1);
+        pl_encode(0, &s);
+        check("(its pattern 1 on 64 steps, a note on step 51, stored)", pt_put(&id, "LONG P01", m1_up, s.n, 0) == 0);
+        eng_set_param(mod, STEPS_P_LEN, 16 << 16);
+        (void)eng_pattern_set_notes(mod, 0, &far, 0);
+        check("(the track 16 steps again, pattern 1 selected)", round_q16(eng_get_param(mod, STEPS_P_LEN)) == 16 && eng_pattern() == 0);
+        panel_held |= 1u << BTN_SEQ;
+        panel_edges(1u << BTN_SEQ, 0);
+        tap(BTN_SEL);
+        panel_held &= ~(1u << BTN_SEQ);
+        panel_edges(0, 1u << BTN_SEQ);
+        loop();
+        host_op_told = 0;
+        tap(BTN_SEL);
+        loop();
+        check("SEL in the browser into P01: the track plays the pattern's 64 steps, the editor told (PATTERN_OP 7)",
+              !seq_br_at && round_q16(eng_get_param(mod, STEPS_P_LEN)) == 64 && host_op_told == 1u && host_op_last[0] == 7u
+              && host_op_last[2] == mod && host_op_last[3] == 64u);
+        eng_pattern_set(1);
+        eng_set_param(mod, STEPS_P_LEN, 16 << 16);
+        panel_held |= 1u << BTN_PEN;
+        panel_edges(1u << BTN_PEN, 0);
+        enc(6, 1);
+        panel_held &= ~(1u << BTN_PEN);
+        panel_edges(0, 1u << BTN_PEN);
+        loop();
+        check("SEL held + PRESET into P02: 64 steps of its own on the 16-step track", eng_pattern_has(mod, 1) && eng_pattern_len(mod, 1) == 64
+              && round_q16(eng_get_param(mod, STEPS_P_LEN)) == 16);
+        pt_on = 0;
+    }
     {   /* The SEQ page drawn whole: once when SEQ opens it from a Steps track's device page (seq_select drew it a second
          * time after page_show, and the device page's header before it), and its ground cleared around the cells only
          * (seq_grid_ground): pixel for pixel the page drawn over a ground cleared whole first, from any screen */

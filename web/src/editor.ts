@@ -90,11 +90,11 @@ import { alsoSentText, bindingOfRow, bindRow, fixMidiLearn, MIDI_LEARN_MAX, Midi
 import { patternStrip, type PatternStrip } from './pattern-strip';
 import { SongView } from './song';
 import type { PatternView } from './engine';
-import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, SONGS_MAX, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
+import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, SONGS_MAX, STEPS_MAX, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
 import { liveLock, LIVE_LOCK_MS } from './live-locks';
 import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
-import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
+import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, setTrackLength, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
 import { applyDrawerNow, applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, forkInstrument, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
@@ -2188,7 +2188,7 @@ export class Editor {
   loadStoredPattern(p: number, payload: ArrayLike<number>, link: PatternLink | null): LocksLoaded | null {
     let locks: LocksLoaded = 'none';
     const changed = this.change(() => {
-      locks = applyPayload(this.patch, p, payload);
+      locks = applyPayload(this.patch, p, payload, true);
       this.putSeq((s) => {
         const links = { ...(s.links ?? {}) };
         if (link) links[p] = link;
@@ -2305,8 +2305,9 @@ export class Editor {
   /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-838, D-841, D-848): the same here, an undo
    *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything
    *  cleared; op 4: pattern `from` of every track doubled; op 5: halved; op 6: pattern `from` of the Steps module `to`
-   *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set. Any
-   *  other op (3, retired) does nothing */
+   *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set; op
+   *  7: the Steps module `to`'s pattern 1 made `hash` steps long (a stored pattern loaded into it, #1892). Any other op
+   *  (3, retired) does nothing */
   patternOpFromDevice(op: number, from: number, to: number, hash = 0): void {
     if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to > 0 && to < PATTERNS_MAX) {
       this.copyPattern(from, to);
@@ -2316,6 +2317,14 @@ export class Editor {
     else if (op === PATTERN_OP.rotate && from >= 0 && from < PATTERNS_MAX) {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, row = (hash >> 8) & 0xff;
       if (id !== undefined) this.rotatePattern(from, id, ((hash & 0xff) << 24) >> 24, row ? row - 1 : undefined);
+    } else if (op === PATTERN_OP.length && hash >= 1 && hash <= STEPS_MAX) {
+      const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
+      if (!m) return;
+      this.touch();
+      setTrackLength(m, hash);
+      this.ev.onStructure(this.patch);
+      this.rebuild();
+      this.refreshStrips();
     }
   }
   /** the open song drawer (song.ts), if any */

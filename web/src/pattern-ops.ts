@@ -113,6 +113,15 @@ function trackLocks(m: ModuleInst): number {
   return (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0);
 }
 
+/** pattern 1 of a track made `len` steps long: the track's length, the track's other patterns that took it keeping the
+ *  old one as their own, so they do not change (a double or halve of pattern 1, D-838, D-841; a stored pattern loaded into
+ *  pattern 1, #1892) */
+export function setTrackLength(m: ModuleInst, len: number): void {
+  const was = patternOf(m, 0).len;
+  for (const x of m.patterns ?? []) if (x && x.len === undefined) x.len = was;
+  m.params.len = len;
+}
+
 /** the pattern p (0-based) of every Steps track doubled (D-838): twice its length, its steps copied into the new second
  *  half (doubled), so it plays the same twice. Pattern p's own length doubles; one on the track's length gets its own,
  *  twice that; pattern 1 (which has none) doubles the track's length, and the track's other patterns on the track's
@@ -140,8 +149,7 @@ export function doublePattern(patch: Patch, p: number): { len: number } | { refu
       else delete m.notes;
       if (l) m.locks = l;
       else delete m.locks;
-      for (const x of m.patterns ?? []) if (x && x.len === undefined) x.len = len;
-      m.params.len = 2 * len;
+      setTrackLength(m, 2 * len);
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -173,8 +181,7 @@ export function halvePattern(patch: Patch, p: number): { len: number } | { refus
   for (const { m, len, has } of plan) {
     const half = Math.floor(len / 2);
     if (p === 0) {
-      for (const x of m.patterns ?? []) if (x && x.len === undefined) x.len = len;
-      m.params.len = half;
+      setTrackLength(m, half);
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
