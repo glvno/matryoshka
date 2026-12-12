@@ -111,7 +111,7 @@ v1.4.1 fixed-links
 v1.4.1 noise-svf
 v1.4.1 side-input-fanout
 
-# v1.24.1: 1.25.0 changed the engine on purpose, and the change reaches these 13 golden kits.
+# v1.24.1: 1.25.0 changed the engine on purpose, and the change reaches these 14 golden kits.
 #   #1182 (D-834, D-543 amended): a song entry, or a pattern turned to at a pass's end, starts on its first step. Each kit
 #   switches to a longer pattern at a pass's end, which started part-way in before.
 v1.24.1 play-once-song
@@ -243,3 +243,23 @@ v1.34.1 scrounge-armed-counted
 v1.34.1 scrounge-armed-slim
 v1.34.1 scrounge-counted
 v1.34.1 scrounge-slim
+
+# v1.42.2: the next release changes the engine on purpose, and the change reaches these 14 golden kits.
+#   #1902 (D-1561, D-1562): a ratchet's hits are spaced from the note's start to the next step's start, so they fit
+#   inside a swung step and never pass the pass's end; late or early micro timing (its own, feel, humanize, a row's
+#   offset) narrows or widens that room; a flam's second hit comes no later than the next step's start. Each kit has
+#   ratchets or flams with swing or micro timing.
+v1.42.2 drum-thru-unquant
+v1.42.2 drum-thru-unquant-counted
+v1.42.2 drum-thru-unquant-slim
+v1.42.2 steps-feel
+v1.42.2 steps-feel-counted
+v1.42.2 steps-feel-slim
+v1.42.2 steps-flams
+v1.42.2 steps-flams-trig
+v1.42.2 steps-human
+v1.42.2 steps-ratchets
+v1.42.2 steps-ratchets-trig
+v1.42.2 steps-row-mutes
+v1.42.2 steps-row-mutes-counted
+v1.42.2 steps-row-mutes-slim
