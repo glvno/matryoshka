@@ -710,7 +710,8 @@ int eng_steps_hit_note(uint32_t module, uint32_t note, int accent, int record);
  * ENG_NOTE_COND, and its condition word comes right after it: velocity 0, the note's start and note, the condition byte
  * (track.ts COND_*: bit 6 the inverse, bits 3..5 B - 1 and bits 0..2 A - 1 of A:B, else 1 FILL, 2 PRE, 3 NEI, 4 1ST) in
  * bits 6..11 (its low six bits) and 26 (bit 6). The tracks keep the words as the binary has them (eng_steps_notes too);
- * a word of velocity 0 is no note. FILL: the performer's (eng_fill, held or not). A note's condition (0 none) and setting
+ * a word of velocity 0 is no note. FILL: the performer's (eng_fill: 1 held, 2 latched: each track's FILL notes play
+ * until its pass ends, #1903, 0 neither; eng_fill_on says which). A note's condition (0 none) and setting
  * it (0: none; a note on `note` must start on step k; -1 when there is none or no room for the word) */
 #define ENG_NOTE_COND 31u
 #define ENG_COND_WORD(w, c) (((w) & 0x7F03Fu) | ((c) & 63u) << 6 | ((c) >> 6 & 1u) << 26)

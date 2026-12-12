@@ -33,7 +33,7 @@ export type Part =
                                                         // n), any key, the keys played, keys pressed together, the three highest keys
 /** what is done: `do` while `hold` is held. Several parts in `do` are alternatives (either one), or with `join: 'list'`
  * a list of buttons that all do the same, or with `join: 'together'` buttons all pressed together. `how`: tap (a short
- * press), held (kept down while the keys play), hold 1 s, hold 2 s.
+ * press), twice (pressed again soon after its release), held (kept down while the keys play), hold 1 s, hold 2 s.
  * `where`: where on the screen it applies ("on END"). `first`: a button pressed and let go before (ENV then SEL: SEL on
  * the page ENV opens) */
 export interface Gesture {
@@ -41,7 +41,7 @@ export interface Gesture {
   hold?: Button | 'step' | 'row';                       // 'step': a step's white key held; 'row': a drum row's black key held
   do: Part[];
   join?: 'or' | 'list' | 'together';
-  how?: 'tap' | 'held' | 'hold 1 s' | 'hold 2 s';
+  how?: 'tap' | 'twice' | 'held' | 'hold 1 s' | 'hold 2 s';
   where?: string;
 }
 
@@ -57,7 +57,7 @@ export const EFFECTS = [
   'menu_area', 'menu_page', 'scroll', 'set', 'save_close', 'run_row',
   'editor', 'analog_out', 'chord_button', 'fx_open',
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
-  'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
+  'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
   'tap_tempo', 'shift', 'row_offset', 'repeat',
 ] as const;
@@ -164,6 +164,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'play once, for recording a whole take into a recorder: stopped, one bar is counted in with a click on each beat (on the speaker and the jacks, not on USB audio), then the pattern or the song plays once and the transport stops by itself. Running or counting in: it stops, as PLAY' },
   { id: 'fill', gesture: { hold: 'SEQ', do: [B('FX')] }, does: 'fill while FX held', plain: 'FILL while FX is held', when: 'tracks', everywhere: at(137, but('sandbox')), effect: 'fill',
     help: 'FILL (#674): while FX stays down, the notes with a FILL trig condition play and the NOT FILL ones rest; let FX go and the pattern is as before. SEQ may be let go once FX is down; FX is no accent then and does nothing of its own' },
+  { id: 'fill-latch', gesture: { hold: 'SEQ', do: [B('FX')], how: 'twice' }, does: 'fill to pass end', plain: 'FILL to the end of the pass', when: 'tracks', everywhere: at(138, but('sandbox')), effect: 'fill_latch',
+    help: 'a latched FILL (#1903): FX pressed again within 0.4 s of a held fill’s release, SEQ held. The bar says FILL TO END OF PASS, and each track plays its FILL notes until its pattern next starts again (a pattern change or a song’s next entry ends it there too, and a stop ends it), then plays as before by itself. Holding FX with SEQ again ends it: the fill plays while FX is held, as a held fill' },
   { id: 'out-35mm', gesture: { do: [B('HOME'), B('OCT-'), B('OCT+')], join: 'together', how: 'hold 2 s' }, does: '3.5mm', plain: '3.5MM OUT on / off', everywhere: at(140, ALL), effect: 'analog_out',
     help: 'GLO › SOUND › OUTPUT › 3.5MM OUT on or off. OFF silences the speaker and the headphone jack, so they stay quiet while a computer records the FM-1 over USB audio, which plays on at the volume knob’s level; a red speaker with an X shows left of the battery while it is off. The three held together for 2 s; the screen then says 3.5MM OUT OFF or 3.5MM OUT ON. SAVE keeps it, as the other settings' },
 
@@ -380,6 +382,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   store: { _: "save this device's values as a preset", env: "save this row's device as a preset" },
   arm: 'arm or disarm track n for the keys', mute: 'mute or unmute track n', solo: 'play only track n (again: the mutes from before)',
   'play-once': 'count in a bar, play the pattern or song once, stop', fill: 'hold FX with SEQ to play the fill notes',
+  'fill-latch': 'press FX twice with SEQ: fill until the pattern starts again',
   'tap-tempo': 'tap the tempo: hold PLAY, tap GLO on the beat',
   'out-35mm': 'turn the speaker and headphone jack off or on (USB audio plays on)',
   palette: 'switch to palette entry n (at the next bar while playing)', 'palette-save': 'save the sound to palette position n',
@@ -509,6 +512,7 @@ export function gestureSpec(g: Gesture): string {
   else if (g.hold) out.push(`k:${g.hold}`, 't:+');
   out.push(g.do.map(part).join(g.join === 'list' ? '|' : g.join === 'together' ? '|t:+|' : '|t:/|'));
   if (g.how === 'tap') out.push('t:tap');
+  if (g.how === 'twice') out.push('t:twice');
   if (g.how === 'held') out.push('t:held');
   if (g.how === 'hold 1 s') out.push('t:1 s');
   if (g.how === 'hold 2 s') out.push('t:2 s');
@@ -583,6 +587,7 @@ export function gestureText(g: Gesture): string {
   };
   let t = g.do.map(part).join(g.join === 'list' ? ', ' : g.join === 'together' ? ' + ' : ' / ');
   if (g.how === 'tap') t += ' tapped';
+  if (g.how === 'twice') t += ' twice';
   if (g.how === 'held') t += ' held + the keys';
   if (g.how === 'hold 1 s') t += ' held 1 s';
   if (g.how === 'hold 2 s') t += ' held 2 s';

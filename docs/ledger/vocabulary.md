@@ -232,7 +232,7 @@ The Quantizer's default order of roots for its `root` input: C G D A E B F# C# G
 
 ### Fill
 
-A performance control for **trig conditions**: while it is held, notes with the FILL condition play and notes with NOT FILL rest. On the FM-1 it is SEQ held, then FX held; in the editor, a **Steps track** card's fill button ([D-830](steps.md#D-830)).
+A performance control for **trig conditions**: while it is held, notes with the FILL condition play and notes with NOT FILL rest. On the FM-1 it is SEQ held, then FX held; in the editor, a **Steps track** card's fill button ([D-830](steps.md#D-830)). On the FM-1 it can also be latched, by pressing FX twice with SEQ held: it then plays until each track's pattern starts again ([D-1568](steps.md#D-1568), [D-1569](steps.md#D-1569)).
 
 ### Firmware tier
 

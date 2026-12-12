@@ -169,7 +169,7 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w('#define CH_NONE 255u');
   w('#define CH_STEP 254u');
   w('#define CH_ROW 253u');
-  w('enum { CW_PRESS, CW_TAP, CW_HELD, CW_HOLD2S, CW_HOLD1S };   /* how: as the handler takes it, a tap, held while keys play, held 2 s, held 1 s */');
+  w('enum { CW_PRESS, CW_TAP, CW_HELD, CW_HOLD2S, CW_HOLD1S, CW_TWICE };   /* how: as the handler takes it, a tap, held while keys play, held 2 s, held 1 s, twice */');
   w('typedef struct { uint8_t kind, id, n; } ctl_part_t;');
   w('/* first: a button tapped before the rest (ENV then SEL), CH_NONE none; all: the parts are buttons pressed together (nalt 1,');
   w(' * all of them in alt), 0: alternatives */');
@@ -185,7 +185,7 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   for (const r of CONTROLS) {
     const g = r.gesture;
     const hold = g.hold === undefined ? 'CH_NONE' : g.hold === 'step' ? 'CH_STEP' : g.hold === 'row' ? 'CH_ROW' : String(BUTTON_ID[g.hold]);
-    const how = g.how === 'tap' ? 'CW_TAP' : g.how === 'held' ? 'CW_HELD' : g.how === 'hold 2 s' ? 'CW_HOLD2S' : g.how === 'hold 1 s' ? 'CW_HOLD1S' : 'CW_PRESS';
+    const how = g.how === 'tap' ? 'CW_TAP' : g.how === 'held' ? 'CW_HELD' : g.how === 'hold 2 s' ? 'CW_HOLD2S' : g.how === 'hold 1 s' ? 'CW_HOLD1S' : g.how === 'twice' ? 'CW_TWICE' : 'CW_PRESS';
     if (g.do.length > 5) throw new Error(`controls: ${r.id}: more than 5 parts`);
     const first = g.first === undefined ? 'CH_NONE' : String(BUTTON_ID[g.first]);
     const all = g.join === 'together';

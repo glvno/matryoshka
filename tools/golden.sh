@@ -15,8 +15,10 @@ gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/host
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/idle_test firmware/test/idle_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/ratchet_swing_test firmware/test/ratchet_swing_test.c -lm -lpthread
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/fill_latch_test firmware/test/fill_latch_test.c -lm -lpthread
 fail=0
 build/ratchet_swing_test build/golden/steps-ratchet-swing-trig.m1p || fail=1   # (#1902) a swung step's ratchet hits
+build/fill_latch_test build/golden/steps-fill-latch-trig.m1p || fail=1   # (#1903) a latched fill ends with its pass
 build/idle_test build/golden/idle-stagger.m1p build/golden/idle-stagger.ev || fail=1
 build/proto_test build/golden/acid.m1p build/golden/proto.syx $(cat build/golden/proto.args) build/golden/proto-slot.syx build/golden/steps-kit.m1p build/golden/proto-sandbox.syx build/golden/steps-patterns.m1p build/golden/steps-song.m1p build/golden/steps-locks.m1p || fail=1
 build/proto_test --grow build/golden/*-counted.m1p build/golden/*-slim.m1p build/golden/arm-wide*.m1p || fail=1   # (the FM-1's edits of a counted copy, format 51 and 64, and of format 67's wide member counts: grown in place, D-1005)

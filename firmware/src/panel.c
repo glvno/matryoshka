@@ -590,6 +590,9 @@ static void tempo_change(int32_t bpm, int relative)
         ui_dirty = 1;
 }
 
+#define FILL_TWICE_MS 400u                     /* the FILL latch (SEQ held + FX twice): FX's second press after a held fill's release that latches it (#1903) */
+static uint32_t fill_up_ms;                    /* fm1_ms | 1 of a held fill's release, 0: none */
+
 /* the tap tempo (D-1463): PLAY held + GLO tapped. The tempo is the average interval of the last 2..4 taps; a tap more than
  * TAP_GAP_MS after the one before starts again (the bar says TAP: TAP AGAIN). PLAY's release then neither starts nor
  * stops, GLO's opens nothing */
@@ -1172,9 +1175,10 @@ static void panel_release_quiet(uint32_t rel)
         seq_held_used = 0;
     if (rel & (1u << BTN_REC))
         rec_held_used = 0;
-    if ((rel >> BTN_ACC & 1u) && seq_fill) {        /* (FILL let go under a card, #674) */
+    if ((rel >> BTN_ACC & 1u) && seq_fill) {        /* (FILL let go under a card, #674; a latched one plays on) */
+        if (seq_fill == 1u)
+            eng_fill(0);
         seq_fill = 0;
-        eng_fill(0);
     }
 }
 
@@ -1301,17 +1305,30 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel &= own;
     }
     if ((p >> BTN_ACC & 1u) && (panel_held >> BTN_SEQ & 1u) && !sb_on) {   /* SEQ held + FX (#674, D-830): FILL while FX is
-                                                     * held; neither SEQ's release nor FX's does its own, and FX is no accent */
+                                                     * held; neither SEQ's release nor FX's does its own, and FX is no accent.
+                                                     * FX again within FILL_TWICE_MS of its release latches it: each track's
+                                                     * fill plays to the end of its pass (#1903, engine.c); a latched fill
+                                                     * held again becomes a held one, ending at FX's release */
         seq_held_used = 1;
-        seq_fill = 1;
-        eng_fill(1);
-        ui_msg("FILL", 600);
+        if (fill_up_ms && fm1_ms - fill_up_ms < FILL_TWICE_MS) {
+            seq_fill = 2;
+            eng_fill(2);
+            ui_msg("FILL TO END OF PASS", 900);
+        } else {
+            seq_fill = 1;
+            eng_fill(1);
+            ui_msg("FILL", 600);
+        }
+        fill_up_ms = 0;
     }
     if (seq_fill) {
         p &= ~(1u << BTN_ACC);
         if (rel >> BTN_ACC & 1u) {
+            if (seq_fill == 1u) {
+                eng_fill(0);
+                fill_up_ms = fm1_ms | 1u;
+            }
             seq_fill = 0;
-            eng_fill(0);
             rel &= ~(1u << BTN_ACC);
         }
     }
