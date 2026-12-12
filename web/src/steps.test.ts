@@ -619,14 +619,15 @@ describe('Song Position (#596; firmware/test/clock_in_test.c the same)', () => {
     }
     const e = new Engine(SR);
     e.load(p);
-    e.setSongs([[0, 1, 1, 2, 0, 3, 2].map((pat, k) => ({ pat, shift: k - 3 }))]);
+    e.setSongs([[0, 1, 1, 2, 0, 3, 2].map((pat, k) => ({ pat, shift: k - 3 })),
+      [0, 1, 1, 2, 0, 3, 2].map((pat, k) => ({ pat, shift: k - 3, ...(k % 3 ? { times: [2, 8][k % 2] } : {}) }))]);   // (#1898: repeat counts)
     // (the tracks' whole states are private to the engine; the test reads them as clock_in_test.c reads inst_pool)
     const order = (e as unknown as { order: { type: string; inst: { state: unknown }[] }[] }).order;
     return { e, tracks: () => order.filter((n) => n.type === 'steps').map((n) => n.inst[0].state as StepsState) };
   }
 
-  for (const song of [0, 1])
-    it(`lands every track where playing from the top puts it (${song ? 'a song of patterns with their own lengths and rates' : 'the pattern'})`, () => {
+  for (const song of [0, 1, 2])
+    it(`lands every track where playing from the top puts it (${song ? `a song of patterns with their own lengths and rates${song > 1 ? ', entries repeated' : ''}` : 'the pattern'})`, () => {
       const { e, tracks } = rigSpp();
       e.setSong(song);
       const l = new Float32Array(128), r = new Float32Array(128);
@@ -634,7 +635,7 @@ describe('Song Position (#596; firmware/test/clock_in_test.c the same)', () => {
         e.clockTick(); // one MIDI clock a block, both runs alike
         e.render(l, r);
       };
-      const state = (): object[] => tracks().map((s) => ({ pos: s.pos, visit: s.visit, count: s.count, half: s.half, songPos: s.songPos, pat: s.pat, loop: s.loop, pass: s.pass }));
+      const state = (): object[] => tracks().map((s) => ({ pos: s.pos, visit: s.visit, count: s.count, half: s.half, songPos: s.songPos, rep: s.rep, pat: s.pat, loop: s.loop, pass: s.pass }));
       const loops0 = (): void => tracks().forEach((s) => (s.loop = 0)); // (the times round count from the start in both runs)
       e.clockExternal(true);
       for (let k = 0; k < 4; k++) tick();
@@ -685,6 +686,36 @@ describe('Song Position (#596; firmware/test/clock_in_test.c the same)', () => {
     e.render(l, r);
     expect(e.transportRunning).toBe(true);
     expect(tracks()[0].pos).toBe(37 % 16); // (16 steps at 1/16)
+  });
+});
+
+describe('a pattern\'s own swing and a song entry\'s repeat count (#1898)', () => {
+  it('a pattern with its own swing plays it; pattern 1 and one without its own play the track\'s', () => {
+    const { p, st, main } = rig([ON, ON, ON, ON], { len: 4, swing: 50 });
+    st.patterns = [{ notes: st.notes, swing: 75 }, { notes: st.notes }];
+    const e = new Engine(SR);
+    e.load(p);
+    for (const [pat, late] of [[0, 0], [1, 3000], [2, 0]]) {
+      main.seq = { pattern: pat };
+      e.setPattern(pat);
+      e.transport(true);
+      expect(edges(e, 20000).trig.slice(0, 2), `pattern ${pat + 1}`).toEqual([0, 5999 + late]);   // (75 %: half a step late)
+      e.transport(false);
+      edges(e, 20000);   // (the last note ends)
+    }
+  });
+
+  it('a song entry plays its repeat count of passes before the next; PLAY starts the first entry\'s passes again', () => {
+    const { p, st } = rig([ON], { len: 1 });
+    st.patterns = [{ notes: [note(0, 1, 48, 127)] }];
+    const e = new Engine(SR);
+    e.load(p);
+    e.setSongs([[{ pat: 0, shift: 0, times: 2 }, { pat: 1, shift: 0 }]]);
+    e.setSong(1);
+    e.transport(true);
+    const { r } = edges(e, 6000 * 7);
+    const accents = Array.from({ length: 7 }, (_, k) => r[6000 * k + 100] === 1);
+    expect(accents).toEqual([false, false, true, false, false, true, false]);   // (pattern 1 twice, pattern 2 once, again)
   });
 });
 

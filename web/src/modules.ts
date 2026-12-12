@@ -3939,8 +3939,8 @@ export function clickSample(k: number, len: number, half: number): number {
   return (Math.floor(k / half) & 1 ? -a : a) / 65536;
 }
 
-/** a track's pattern as the engine holds it (track.ts Pattern; pattern 1 has no length or rate of its own) */
-export interface StepsPattern { notes: StepNote[]; len?: number; rate?: number; locks?: StepLock[] }
+/** a track's pattern as the engine holds it (track.ts Pattern; pattern 1 has no length, rate or swing of its own) */
+export interface StepsPattern { notes: StepNote[]; len?: number; rate?: number; swing?: number; locks?: StepLock[] }
 /** the patch's song state the engine shares with its tracks (Main's `seq`): the song playing (0 none) and the songs */
 export interface StepsSong { song: number; songs: SongEntry[][] }
 /** what the engine shares with its tracks: for trig conditions (#674, D-830) FILL held (Engine.setFill) and the tracks'
@@ -3976,6 +3976,8 @@ export interface StepsState {
   pat: number;
   queued: number;
   songPos: number;
+  /** the passes the song entry playing has left after this one (its repeat count, SongEntry.times; stepsTurn) */
+  rep: number;
   shift: number;
   drum: boolean;
   /** the parameters of the Drum maps the track plays directly or through a bypassed Arpeggiator (Engine.feelRows): their
@@ -4079,9 +4081,16 @@ export function stepsGo(s: StepsState, p: number): void {
   s.pat = p;
   s.notes = stepsPattern(s).notes;
 }
-/** the end of a pass (engine.c steps_turn): in a song, the next entry's pattern and shift (after the last, the first
- * again); else a queued pattern */
-function stepsTurn(s: StepsState): void {
+/** a track's song entry has passes left after this one: its repeat count (track.ts SongEntry.times, counted down in
+ * `rep` from the entry's start; engine.c STEPS_MORE, the same) */
+const stepsMore = (s: StepsState): boolean => s.song.song > 0 && s.songPos >= 0 && s.rep > 0;
+/** the end of a pass (engine.c steps_turn): in a song, the entry again while it has passes left, then the next entry's
+ * pattern and shift (after the last, the first again); else a queued pattern. true: a song's entry began */
+function stepsTurn(s: StepsState): boolean {
+  if (stepsMore(s)) { // (the entry's next pass: #1899 builds on this)
+    s.rep--;
+    return false;
+  }
   if (s.once > 1) s.once--; // (play once, #632: at 1 its passes are played; it loops on until the last track ends, D-820)
   const song = s.song.song > 0 ? s.song.songs[s.song.song - 1] : undefined;
   if (song?.length) {
@@ -4090,11 +4099,13 @@ function stepsTurn(s: StepsState): void {
     stepsGo(s, e.pat);
     s.shift = s.drum ? 0 : e.shift;
     s.queued = -1;
-    return;
+    s.rep = (e.times ?? 1) - 1;
+    return true;
   }
   s.shift = 0;
   if (s.queued >= 0) stepsGo(s, s.queued);
   s.queued = -1;
+  return false;
 }
 
 const stepCycle = (len: number, dir: number): number => dir === 2 && len > 1 ? 2 * (len - 1) : len;
@@ -4104,7 +4115,7 @@ const stepCycle = (len: number, dir: number): number => dir === 2 && len > 1 ? 2
  * will count them (the start, a step half a tick on, the block's ticks: run, tick, ticks and skip, tickSkip, as Voice has
  * them); a reset edge is not foreseen */
 export function stepsTurnAt(s: StepsState, p: Readonly<Record<string, number>>, run: boolean, tick: number, ticks: number, n: number, skip = 0): number {
-  if (!run) return -1;
+  if (!run || stepsMore(s)) return -1; // (its song entry plays again: no end of its passes)
   if (!s.run) return 0; // (the start: its first step, a pass's start, on sample 0)
   const x = s.pat > 0 ? s.pats[s.pat] : null;
   const len = Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16)));
@@ -4156,12 +4167,14 @@ function recAt(s: StepsState, len: number, dir: number, swing: number): { at: nu
   return { at: next ? y.pos : s.pos, loop: next ? y.loop : s.loop, t, micro };
 }
 
-/** the length and the half ticks a step of the pattern a track plays: its own, else the track's parameters p */
-function stepsShape(s: StepsState, p: Readonly<Record<string, number>>): { len: number; ht: number } {
+/** the length, the half ticks a step and the swing (Q16 past 50 %) of the pattern a track plays: its own, else the
+ * track's parameters p (engine.c steps_len, steps_ht, steps_swing_of) */
+function stepsShape(s: StepsState, p: Readonly<Record<string, number>>): { len: number; ht: number; swing: number } {
   const x = s.pat > 0 ? s.pats[s.pat] : null;
   return {
     len: Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16))),
     ht: STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, x?.rate ?? Math.round(p.rate ?? 4)))],
+    swing: Math.round((x?.swing ?? p.swing ?? 50) * 65536) - 50 * 65536,
   };
 }
 
@@ -4191,7 +4204,7 @@ export function stepsFf(s: StepsState, p: Readonly<Record<string, number>>, tick
       continue;
     }
     const was = s.pat, fresh = s.pos < 0, loop = (s.loop + 1) >>> 0; // the pass's end, or the start's first step (process's step there)
-    stepsTurn(s);
+    const began = stepsTurn(s);
     ({ len, ht } = stepsShape(s, p));
     s.pass = fresh || s.pat !== was ? 0 : s.pass + 1;
     if (fresh) s.pre = false;
@@ -4200,7 +4213,7 @@ export function stepsFf(s: StepsState, p: Readonly<Record<string, number>>, tick
     s.loop = loop;
     last = h;
     h += ht + (!(ht & 1) && last & 1 ? 1 : 0);
-    if (!song || s.songPos === 0) { // a repeat begins: its second and third beginnings measure it
+    if (!song || (began && s.songPos === 0)) { // a repeat begins (a song's at its first entry): its second and third beginnings measure it
       if (++seen === 2) (aH = last), (aLoop = s.loop), (aPass = s.pass);
       else if (seen === 3) {
         const per = last - aH, k = Math.floor((end - last - 1) / per);
@@ -4269,7 +4282,7 @@ const steps: ModuleImpl<StepsState> = {
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, rep: 0, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4280,15 +4293,14 @@ const steps: ModuleImpl<StepsState> = {
       stepsGo(s, s.queued);
       s.queued = -1;
     }
-    // the pattern's own length and rate, else the track's (a pattern switch at the end of a pass changes them)
-    let len = 0, ht = 0, step = 0;
+    // the pattern's own length, rate and swing, else the track's (a pattern switch at the end of a pass changes them)
+    let len = 0, ht = 0, step = 0, swing = 0;
     const shape = (): void => {
-      ({ len, ht } = stepsShape(s, c.p));
+      ({ len, ht, swing } = stepsShape(s, c.p));
       step = Math.floor((ht * v.tickLen) / 2); // a step's samples at the clock's rate
     };
     shape();
     const dir = Math.max(0, Math.min(3, Math.round(c.p.dir ?? 0)));
-    const swing = q16(c.p.swing ?? 50) - 50 * 65536;
     const gate = q16(c.p.gate ?? 0.25);
     const ext = !!c.connected.clk;
     const { clk, reset, transpose } = c.inp;

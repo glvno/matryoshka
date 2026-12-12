@@ -495,18 +495,38 @@ export const SONGS_MAX = 8;
 export const SONG_LEN_MAX = 64;
 /** a song entry's shift, in semitones either way */
 export const SHIFT_MAX = 12;
+/** a song entry's repeat counts (#1898): the passes it plays before the next entry (engine.h ENG_SONG_REP: bits 6..7 of
+ *  its pattern byte) */
+export const SONG_TIMES = [1, 2, 4, 8] as const;
+/** a pattern's own swing levels (#1898; engine.c eng_swing_ofs): 50 to 72 % in steps of 2, then 75, 78 and 80 % */
+export const SWING_LEVELS = [50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 75, 78, 80] as const;
+/** the level nearest a swing in % (a tie: the lower; engine.c eng_swing_level, on the Q16 value) */
+export function swingLevel(pct: number): number {
+  const q = Math.round(pct * 65536);
+  let s = 0;
+  while (s + 1 < SWING_LEVELS.length && 2 * q > (SWING_LEVELS[s] + SWING_LEVELS[s + 1]) * 65536) s++;
+  return s;
+}
+/** a pattern's rate byte in the binary and a store payload (engine.h ENG_RT): bits 0..3 the rate (15: the track's), bits
+ *  4..7 the swing level s (15: the track's) as (s + (rate != 15)) & 15, so the bytes before format 79 (a rate, 0xFF) read
+ *  as the track's swing */
+export const rtByte = (rate: number, level: number): number => ((((level + (rate !== 15 ? 1 : 0)) & 15) << 4) | rate) & 0xff;
+/** the swing level of a rate byte (15: the track's) */
+export const rtSwing = (b: number): number => ((b >> 4) - ((b & 15) !== 15 ? 1 : 0)) & 15;
 
-/** a track's pattern 2..PATTERNS_MAX: its notes and, when set, its own length (1..STEPS_MAX) and rate (an index of
- * STEPS_RATES) instead of the track's `len` / `rate` */
+/** a track's pattern 2..PATTERNS_MAX: its notes and, when set, its own length (1..STEPS_MAX), rate (an index of
+ * STEPS_RATES) and swing (one of SWING_LEVELS, %) instead of the track's `len` / `rate` / `swing` */
 export interface Pattern {
   notes?: StepNote[];
   len?: number;
   rate?: number;
+  swing?: number;
   /** its P-locks (#524; pattern 1's are ModuleInst.locks) */
   locks?: StepLock[];
 }
-/** a song entry: the pattern it plays (0-based) and its shift in semitones (never applied to a track that plays a Drum map) */
-export interface SongEntry { pat: number; shift: number }
+/** a song entry: the pattern it plays (0-based), its shift in semitones (never applied to a track that plays a Drum map)
+ *  and its repeat count (SONG_TIMES; absent: 1) */
+export interface SongEntry { pat: number; shift: number; times?: number }
 /** the patch's pattern and songs (Main's `seq`): the selected pattern (0-based, saved), the song playing (0: none, the
  * selected pattern plays; 1..SONGS_MAX), the songs */
 export interface SeqState {
@@ -554,6 +574,7 @@ export function fixPatterns(raw: unknown): (Pattern | null)[] | undefined {
     if (len !== null) p.len = len;
     const rate = o.rate === undefined ? null : int(o.rate, 0, STEPS_RATES.length - 1);
     if (rate !== null) p.rate = rate;
+    if (typeof o.swing === 'number' && Number.isFinite(o.swing)) p.swing = SWING_LEVELS[swingLevel(o.swing)];
     const locks = fixLocks(o.locks);
     if (locks) p.locks = locks;
     return p;
@@ -575,7 +596,8 @@ export function fixSeq(raw: unknown): SeqState | undefined {
     const songs = o.songs.slice(0, SONGS_MAX).map((s) => (Array.isArray(s) ? s : []).slice(0, SONG_LEN_MAX).flatMap((e): SongEntry[] => {
       if (!e || typeof e !== 'object') return [];
       const x = e as Record<string, unknown>;
-      return [{ pat: int(x.pat, 0, PATTERNS_MAX - 1) ?? 0, shift: int(x.shift, -SHIFT_MAX, SHIFT_MAX) ?? 0 }];
+      const times = SONG_TIMES.find((n) => n === x.times);
+      return [{ pat: int(x.pat, 0, PATTERNS_MAX - 1) ?? 0, shift: int(x.shift, -SHIFT_MAX, SHIFT_MAX) ?? 0, ...(times && times > 1 ? { times } : {}) }];
     }));
     while (songs.length && !songs[songs.length - 1].length) songs.pop();
     if (songs.length) out.songs = songs;
@@ -613,14 +635,15 @@ export function withoutLinks<P extends { modules: { type: string; seq?: SeqState
   }) } as P;
 }
 
-/** pattern p (0-based) of a track as it plays: its notes, length and rate. A pattern the track has not got plays its
- * pattern 1 (`own` false); pattern 1 and a pattern without its own length / rate take the track's parameters */
-export function patternOf(m: { notes?: StepNote[]; patterns?: (Pattern | null)[]; params: Record<string, number> }, p: number): { notes: StepNote[] | undefined; len: number; rate: number; own: boolean } {
+/** pattern p (0-based) of a track as it plays: its notes, length, rate and swing (%). A pattern the track has not got plays
+ * its pattern 1 (`own` false); pattern 1 and a pattern without its own length / rate / swing take the track's parameters */
+export function patternOf(m: { notes?: StepNote[]; patterns?: (Pattern | null)[]; params: Record<string, number> }, p: number): { notes: StepNote[] | undefined; len: number; rate: number; swing: number; own: boolean } {
   const x = p > 0 ? m.patterns?.[p - 1] ?? null : null;
   const len = Math.min(STEPS_MAX, Math.max(1, Math.round(m.params.len ?? 16)));
   const rate = Math.round(m.params.rate ?? 4);
-  if (!x) return { notes: m.notes, len, rate, own: p === 0 };
-  return { notes: x.notes, len: x.len ?? len, rate: x.rate ?? rate, own: true };
+  const swing = m.params.swing ?? 50;
+  if (!x) return { notes: m.notes, len, rate, swing, own: p === 0 };
+  return { notes: x.notes, len: x.len ?? len, rate: x.rate ?? rate, swing: x.swing ?? swing, own: true };
 }
 
 /** a short note word (format 48's patterns section, 16 bits): bits 0..3 the start, 4..7 the length - 1, 8..14 the note,

@@ -4994,6 +4994,23 @@ tests['steps-song'] = make('steps-song', (add, wire) => {
     [128 * 760, 'pat', 1], [128 * 900, 'stop', 0]];
   ends['steps-song'] = 128 * 960;
 }
+// a pattern's own swing and a song entry's repeat count (#1898, format 79): the track swings 60 %, its pattern 2 72 % and
+// its pattern 3 straight (50 %) of their own, pattern 1 the track's; the song's entries play 2, 1, 4 and 8 passes, the
+// second song's first entry 2; stop and PLAY start the first entry's passes again; a song chosen while an entry repeats
+// starts from its first entry at the end of the pass; then none
+tests['steps-song-repeat'] = structuredClone(tests['steps-song']);
+{
+  const p = tests['steps-song-repeat'];
+  const [a, d] = p.modules.filter((m) => m.type === 'steps');
+  a.params.swing = 60;
+  a.patterns![0]!.swing = 72;
+  a.patterns![1]!.swing = 50;
+  d.patterns![0]!.swing = 66;
+  p.modules.find((m) => m.type === 'fm1')!.seq = { song: 1, songs: [[{ pat: 0, shift: 0, times: 2 }, { pat: 1, shift: 5 }, { pat: 2, shift: -7, times: 4 }, { pat: 1, shift: 12, times: 8 }], [{ pat: 2, shift: 3, times: 2 }, { pat: 0, shift: -12 }]] };
+  events['steps-song-repeat'] = [[128 * 5, 'run', 0], [128 * 300, 'stop', 0], [128 * 330, 'run', 0], [128 * 600, 'song', 2], [128 * 800, 'song', 0],
+    [128 * 860, 'pat', 2], [128 * 1000, 'stop', 0]];
+  ends['steps-song-repeat'] = 128 * 1060;
+}
 
 // play once (#632): a bar counted in with a click on each beat (beat 1 higher), then each track plays its pattern once,
 // the shorter ones looping on until the longest ends and the transport stops by itself (D-820); again, and PLAY in the
@@ -5005,6 +5022,9 @@ ends['play-once'] = 128 * 1850;
 tests['play-once-song'] = structuredClone(tests['steps-song']);
 events['play-once-song'] = [[128 * 5, 'once', 0], [128 * 700, 'pat', 1], [128 * 720, 'song', 0], [128 * 740, 'once', 0]];
 ends['play-once-song'] = 128 * 1300;
+tests['play-once-song-repeat'] = structuredClone(tests['steps-song-repeat']);
+events['play-once-song-repeat'] = [[128 * 5, 'once', 0]];
+ends['play-once-song-repeat'] = 128 * 1700;
 tests['play-once-loop'] = structuredClone(tests['steps-kit']);
 {
   const st = tests['play-once-loop'].modules.filter((m) => m.type === 'steps');

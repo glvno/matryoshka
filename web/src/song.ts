@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The song drawer (#375): opened by SONG on a Steps card's pattern strip, over the canvas above the dock like the piano
 // roll. Songs 1..8 in tabs; PATTERN / SONG says what the patch plays (its selected pattern, or the song shown); a song is a
-// list of entries, a pattern and a shift (-12..+12 semitones, never on a track that plays a Drum map) each: add one at the
+// list of entries, a pattern, a shift (-12..+12 semitones, never on a track that plays a Drum map) and a repeat count
+// (×1, ×2, ×4, ×8 passes, #1898) each: add one at the
 // end, insert a copy before one, delete one, drag one to another place. While a song plays, the entry each track plays is
 // marked (from the engine). The editor owns the patch: the drawer only reports through `ops` (setSong is one undo step;
 // choosing a song or the pattern is none, as on the FM-1).
-import { patternName, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, type SongEntry } from './track';
+import { patternName, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONG_TIMES, SONGS_MAX, type SongEntry } from './track';
 
 export interface SongOps {
   songs(): SongEntry[][];
@@ -146,6 +147,17 @@ export class SongView {
         const v = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, Math.round(Number(shift.value) || 0)));
         this.put(es.map((x, j) => (j === k ? { ...x, shift: v } : x)));
       };
+      const times = document.createElement('select');
+      times.className = 'song-times';
+      times.title = 'how many passes the entry plays before the next (on the FM-1: K3 on the SONG page)';
+      times.onkeydown = (ev) => ev.stopPropagation();
+      times.replaceChildren(...SONG_TIMES.map((n) => Object.assign(document.createElement('option'), { value: String(n), text: `×${n}` })));
+      times.value = String(e.times ?? 1);
+      times.onchange = () => this.put(es.map((x, j) => {
+        if (j !== k) return x;
+        const { times: _t, ...rest } = x;
+        return Number(times.value) > 1 ? { ...rest, times: Number(times.value) } : rest;
+      }));
       const ins = document.createElement('button');
       ins.type = 'button';
       ins.className = 'song-ins';
@@ -159,7 +171,7 @@ export class SongView {
       del.textContent = '×';
       del.title = 'delete this entry (on the FM-1: SEQ held + REC, twice)';
       del.onclick = () => this.put(es.filter((_, j) => j !== k));
-      row.append(no, pat, shift, ins, del);
+      row.append(no, pat, shift, times, ins, del);
       return row;
     });
     const add = document.createElement('button');
@@ -171,7 +183,7 @@ export class SongView {
     add.onclick = () => this.put([...es, { pat: es.length ? es[es.length - 1].pat : this.ops.pattern(), shift: 0 }]);
     const note = document.createElement('p');
     note.className = 'song-note';
-    note.textContent = 'Each track plays one entry per pass of its own, in order, then the first again. PLAY starts a song at its first entry.';
+    note.textContent = 'Each track plays an entry for its repeat count of passes of its own, in order, then the first again. PLAY starts a song at its first entry.';
     this.list.replaceChildren(...rows, add, note);
   }
 }

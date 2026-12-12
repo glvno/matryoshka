@@ -13631,6 +13631,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 if (ENG_RARELY(ff_ticks)) {      /* (a Song Position: the steps up to it without a sound, #596) */
                     adv += steps_ff(it, t, dir, &len, &ht);
                     step = (ht * E.tick_len) >> 1;
+                    swing = steps_swing_of(it, t);
                 } else {
                     adv++;
                 }

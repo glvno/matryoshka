@@ -30,7 +30,7 @@ import { assembliesOf, boundary, type AssemblyDef, type AssemblyInst, type Param
 import { toggleTargets } from './buttons';
 import { encodePatch, mapSource, POLY_ROW, POLY_ROW_PARAMS, Q, toQ16 } from './patchbin';
 import { parseBinary, type BinGroup, type BinPatch } from './bin-parse';
-import { wordShort, wordsNotes, type Pattern, type StepLock } from './track';
+import { rtSwing, SWING_LEVELS, wordShort, wordsNotes, type Pattern, type StepLock } from './track';
 import { applyPayload, fnv, FNV0 } from './pattern-store';
 import { SHARED_TYPES } from './patch';
 import { ALLOC } from './poly';
@@ -309,7 +309,8 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
       const notes = x.short ? x.words.map(wordShort) : wordsNotes(x.words);
       if (notes.length) pat.notes = notes;
       if (x.len) pat.len = x.len;
-      if (x.rate !== 0xff) pat.rate = x.rate;
+      if ((x.rate & 15) !== 15) pat.rate = x.rate & 15;
+      if (rtSwing(x.rate) !== 15) pat.swing = SWING_LEVELS[rtSwing(x.rate)];
       return pat;
     });
   }
