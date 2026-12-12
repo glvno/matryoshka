@@ -12,9 +12,10 @@
  *        KiB -> 24 / 408 KiB: the four voices' state and buffers live in the pool; 1.27: 128 B more to the pool, which
  *        the effects' module table left .bss for, engine.c node_t fxrun; 1.33: 4 KiB of the main stack, as free pool,
  *        #1450 / #1452, D-373; 1.37: 512 B more of the main stack, to RAM, for FM-1 Live's state, #1716; 1 KiB more of
- *        it for FM-1 LINK's state, #595, D-1375); tools/build.py
- *        reads both lengths from here
- * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry. Main stack 10,496 B, supervisor stack 7,936 B;
+ *        it for FM-1 LINK's state, #595, D-1375; 1 KiB of the supervisor stack, as free pool, #1904, D-373's proposed
+ *        amendment); tools/build.py reads both lengths from here
+ * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry. Main stack 10,496 B, supervisor stack 6,912 B
+ *        (it held at most 3,244 B on the test FM-1 and in the emulator; 1 KiB to the pool in #1904);
  *        both painted at boot and their deepest use reported (#273: main.c stack_paint, DIAG page 124). Below the guard band
  *        under the main stack, 4 KiB for the second core (#271, hal/fm1_cpu1.h): its user stack (3,584 B; it guards its
  *        own lowest 256 B) and its supervisor stack (512 B, exceptions only). The main stack gave them up (D-379), 4 KiB
@@ -29,7 +30,7 @@ MEMORY
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
     RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 0x6180
-    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x68480
+    POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x68880
     NOINIT (rwx) : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS
@@ -53,8 +54,8 @@ SECTIONS
      * checks). */
     .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT AT > XIP
     _ft_load = LOADADDR(.fast_text);
-    _c1_ustack = 0x01C76600; _c1_ustack_top = 0x01C77400; _c1_sstack_top = 0x01C77600;
-    _guard0 = 0x01C77600; _ustack_lo = 0x01C77700; _ustack_top = 0x01C7A000;
-    _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
+    _c1_ustack = 0x01C76A00; _c1_ustack_top = 0x01C77800; _c1_sstack_top = 0x01C77A00;
+    _guard0 = 0x01C77A00; _ustack_lo = 0x01C77B00; _ustack_top = 0x01C7A400;
+    _guard1 = 0x01C7A400; _sstack_lo = 0x01C7A500; _sstack_top = 0x01C7C000;
     /DISCARD/ : { *(.comment) *(.note*) }
 }
