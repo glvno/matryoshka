@@ -1286,6 +1286,22 @@ static void lengths(void)
     nreplies = 0;
     OK(pl_load_entry(1, s1, got) == 0 && eng_pattern_len(m, 1) == 0 && trk_len(m) == 64u);
     OK(pl_load_entry(0, p1, got) == 0 && trk_len(m) == 64u && !told_any(PATTERN_OP_TRACK));   /* (as long and fast as the track) */
+    /* across pattern numbers (seq-audit fm1.md): LONG WORDS' P03 (24 steps at rate 5 of its own) into pattern 1 sets the
+     * track's 24 and 5; SHORT WORDS' pattern 1 (its track's 16 at its rate) into P03 gives P03 those as its own */
+    {
+        uint32_t lw = case_of("LONG WORDS"), e3, e1;
+        OK(lw < N_PATTERN_CASES && !load_patch(PATTERN_CASES[lw].patch, PATTERN_CASES[lw].patch_len));
+        OK(eng_pattern_len(m, 2) == 24 && eng_pattern_rate(m, 2) == 5);
+        e3 = put_entry(2, 0, "LW P03");
+        OK(e3 && !load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
+        e1 = put_entry(0, 0, "SW P01");
+        OK(e1 && pl_load_entry(0, e3, got) == 0 && trk_len(m) == 24u && pl_rate(m, 0) == 5u);
+        OK(!load_patch(PATTERN_CASES[lt].patch, PATTERN_CASES[lt].patch_len));
+        OK(pl_load_entry(2, e1, got) == 0 && eng_pattern_len(m, 2) == 16 && eng_pattern_rate(m, 2) == (int)r0
+           && trk_len(m) == 64u && pl_rate(m, 0) == 2u);
+        (void)pt_del(e3);
+        (void)pt_del(e1);
+    }
     (void)pt_del(p2);
     (void)pt_del(p1);
     (void)pt_del(o2);
