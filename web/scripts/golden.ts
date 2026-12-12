@@ -4838,6 +4838,51 @@ ends['steps-roll-drone'] = 128 * 600;
   ends['steps-flams-trig'] = ends['steps-flams'];
 }
 
+// A ratchet on a swung step (#1902, D-1561, D-1562): its hits evenly from the note's start to the next step's start, never
+// past the pass's end. A swung melody track of 4 steps (step 1 x2 and step 3 x3, tools/golden.sh's ratchet_swing_test
+// renders it at 50, 62, 75 and 80 %), and a pattern 2 with a late and an early ratchet, one on an even step (the swung
+// step after it gives it the longer span) and a flam; a ping-pong drum track of 5 steps at 1/32, whose swung span is
+// shorter than its FLAM (the flam's second hit at the next step's start), ratchets and flams late and early, one early
+// across the pass's end; a pattern change, stop and run
+{
+  const t = (x: StepNote, ratchet: number, micro = 0): StepNote => ({ ...x, ...(ratchet > 1 ? { ratchet } : {}), ...(micro ? { micro } : {}) });
+  const f = (x: StepNote, micro = 0): StepNote => ({ ...x, flam: true, ...(micro ? { micro } : {}) });
+  tests['steps-ratchet-swing'] = make('steps-ratchet-swing', (add, wire) => {
+    add('fm1', 0, 0, { tempo: 120 });
+    const out = add('output', 1600, 0, { level: 0.5 });
+    for (const [i, port] of [[0, 'l'], [1, 'r']] as const) {
+      const st = add('steps', 200, 300 * i, [{ len: 4, rate: 4, gate: 0.25, swing: 75 }, { len: 5, rate: 6, gate: 0.5, dir: 2, swing: 70, flam: 7 }][i]);
+      const al = add('alloc', 400, 300 * i, { voices: 4, legato: 0 });
+      const o = add('osc', 600, 300 * i, { wave: 2, level: 0.3 });
+      const e = add('adsr', 600, 300 * i + 150, { a: 0.001, d: 0.03, s: 0.3, r: 0.01 });
+      const v = add('vca', 800, 300 * i);
+      wire(st, 'keys', al, 'keys');
+      wire(al, 'pitch', o, 'pitch');
+      wire(al, 'gate', e, 'gate');
+      wire(o, 'out', v, 'in');
+      wire(e, 'env', v, 'cv');
+      wire(v, 'out', out, port);
+    }
+  });
+  const p = tests['steps-ratchet-swing'];
+  const [a, b] = p.modules.filter((m) => m.type === 'steps');
+  a.notes = [n(0, 1, 48), t(n(1, 1, 50), 2), n(2, 1, 52), t(n(3, 1, 55), 3)];
+  a.patterns = [{ len: 4, notes: [t(n(0, 1, 47), 2), t(n(1, 1, 49), 3, 6), f(n(2, 1, 52)), t(n(3, 1, 53), 2, -5)] }];
+  b.notes = [t(n(0, 1, 36), 2, -6), f(n(1, 1, 38)), t(n(2, 1, 42), 5), f(n(3, 1, 42), 8), t(n(4, 1, 39), 3, 4)];
+  events['steps-ratchet-swing'] = [[128 * 5, 'run', 0], [128 * 380, 'pat', 1], [128 * 560, 'pat', 0], [128 * 760, 'stop', 0], [128 * 800, 'run', 0]];
+  ends['steps-ratchet-swing'] = 128 * 1000;
+  // the same tracks' trig outputs straight out at level 1: every hit's start and end on the same sample in both engines
+  const g = structuredClone(p);
+  g.name = 'steps-ratchet-swing-trig';
+  const outG = g.modules.find((m) => m.type === 'output')!;
+  outG.params.level = 1;
+  g.cables = g.cables.filter((x) => x.to.module !== outG.id);
+  g.cables.push({ from: { module: a.id, port: 'trig' }, to: { module: outG.id, port: 'l' } }, { from: { module: b.id, port: 'trig' }, to: { module: outG.id, port: 'r' } });
+  tests['steps-ratchet-swing-trig'] = g;
+  events['steps-ratchet-swing-trig'] = events['steps-ratchet-swing'];
+  ends['steps-ratchet-swing-trig'] = ends['steps-ratchet-swing'];
+}
+
 // P-locks (#524, format 49): a melody track into an oscillator and a filter, its steps locking the filter's cutoff and
 // resonance and the oscillator's wave (a choice) on some steps, every other step back at the normal values; pattern 2 with
 // locks of its own, pattern 3 the track has not got (it plays pattern 1's notes and locks), stop (the locks let go) and

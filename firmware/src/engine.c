@@ -13112,8 +13112,14 @@ static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t 
         m += (int32_t)(hash32(it->s.stp.seed ^ (loop * 0x9e3779b9u) ^ ((k + 1u) * 0x85ebca6bu) ^ ((note + 1u) * 0xc2b2ae35u) ^ 0x68756d61u) % (uint32_t)(2 * h + 1)) - h;
     return clampi(m, -MICRO_MAX, MICRO_MAX);
 }
-/* a note's hits (timing word tw, step length sl, the track's flam samples fl) and the samples between them (modules.ts
- * hitsOfNote): a ratchet's (#675) a step's 1 / ratchet apart, a flam's (format 73) two FLAM apart, at most a step */
+/* the samples from visit v's swung start to the next visit's (the next pass's first: on the grid): a ratchet's room, D-1562 */
+static int32_t steps_span(int32_t v, int32_t len, int32_t dir, int32_t sl, int32_t swing, int32_t sw)
+{
+    return sl - steps_swing((uint32_t)v, swing, sw) + steps_swing(v + 1 >= steps_cycle(len, dir) ? 0u : (uint32_t)v + 1u, swing, sw);
+}
+/* a note's hits (timing word tw, sl the samples from its first hit to its step's end, steps_span, the track's flam samples
+ * fl) and the samples between them (modules.ts hitsOfNote): a ratchet's (#675) sl / ratchet apart, a flam's (format 73)
+ * two FLAM apart, at most sl (#1902: inside a swung step, never past the next step's start or the pass's end) */
 static uint32_t steps_hits_of(uint32_t tw, int32_t sl, int32_t fl, int32_t *every)
 {
     uint32_t r;
@@ -13188,6 +13194,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
 {
     uint32_t t = nd->trk, node = (uint32_t)(nd - E.node), i, nx, j = 0, end, h, tw;
     int32_t semis = (int32_t)(((int64_t)tr * 12 + 32768) >> 16), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), early, fl = steps_flam(it);
+    int32_t span = steps_span(it->s.stp.visit, len, dir, sl, swing, sw);
     int was, any = 0;
     for (i = 0; i < E.trk_nsnd[t]; i++) {
         snd_t *x = &E.trk_snd[t][i];
@@ -13258,11 +13265,11 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 uint32_t remaining = (uint32_t)clampi(steps_cycle(len, dir) - it->s.stp.visit, 1, 126);
                 left = (NW_LEN(w) < remaining ? NW_LEN(w) : remaining) - 1u;
             }
-            /* a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; a
-             * flam's two its track's FLAM apart, each as long as a note; micro timing (#677) late: all of them
-             * later (early: on the step, unless queued at the step before) */
-            r = steps_hits_of(tw, sl, fl, &every);
+            /* a ratchet's hits (#675) evenly from the note's start to the next step's (#1902), each the gate of that
+             * long, the last one its length; a flam's two its track's FLAM apart, each as long as a note; micro timing
+             * (#677) late: all of them later, closer together (early: on the step, unless queued at the step before) */
             off = m > 0 ? (int32_t)(((int64_t)m * sl) / MICRO_STEPS) : 0;
+            r = steps_hits_of(tw, span - off, fl, &every);
             if (off > 0) {
                 steps_queue(t, w, tw, off, every, r, left, -1);
                 continue;
@@ -13289,11 +13296,9 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                                                   * play once) */
         step_visit_t y = steps_next(it, len, dir);
         uint32_t pass, jj = 0;
-        int32_t ahead;
         if (y.visit == 0 && ((E.song && E.song_n[E.song - 1u]) || E.trk_q[t] != 0xFFu || E.trk_once[t]))
             return;
         pass = y.visit == 0 ? it->s.stp.pass + 1u : it->s.stp.pass;
-        ahead = sl - steps_swing(it->s.stp.visit, swing, sw) + steps_swing((uint32_t)y.visit, swing, sw);
         for (i = TRK_FIRST(t); i < end; i = nx) {
             uint32_t w = E.trk_note[i], left, r;
             int32_t m, c, every;
@@ -13312,8 +13317,9 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 uint32_t remaining = (uint32_t)clampi(steps_cycle(len, dir) - y.visit, 1, 126);
                 left = (NW_LEN(w) < remaining ? NW_LEN(w) : remaining) - 1u;
             }
-            r = steps_hits_of(tw, sl, fl, &every);
-            c = ahead + (int32_t)(((int64_t)m * sl) / MICRO_STEPS);
+            c = (int32_t)(((int64_t)m * sl) / MICRO_STEPS);   /* (its hits from its early start to the step after it) */
+            r = steps_hits_of(tw, steps_span(y.visit, len, dir, sl, swing, sw) - c, fl, &every);
+            c += span;
             steps_queue(t, w, tw, c > 1 ? c : 1, every, r, left ? left + 1u : 0u, y.pos);
         }
         steps_early[t] = (int8_t)y.pos;
@@ -13542,12 +13548,13 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
             }
         steps_early[t] = -1;
     }
-    /* Stopped, internally clocked, nothing sounding, no hit, no swung step pending, no reset cable: no sample of the loop
+    /* Stopped, internally clocked, nothing sounding, no hit (nor one to come: a swung step pending at the stop fires and
+     * may queue them, as engine.ts plays them), no swung step pending, no reset cable: no sample of the loop
      * below can step, fire or end a note (no tick falls: E.tick_off is -1 while stopped), so it would only count sst, keep
      * r1 at 0, clear gap and write constant outputs. The same in one pass, bit-identical (an idle track cost Canvas ~145 us
      * a block on the FM-1 in its per-sample loop) */
     if (n && !ext && !E.running && (E.tick_off < 0 || (uint32_t)E.tick_off >= n) && !it->s.stp.hit && it->s.stp.pend <= 0 &&
-        !E.trk_nsnd[t] && reset == zero_buf) {
+        !E.trk_nsnd[t] && !steps_nhits[t] && reset == zero_buf) {
         it->s.stp.r1 = 0;
         it->s.stp.sst = (int32_t)((uint32_t)it->s.stp.sst + n);
         it->s.stp.gap = 0;
