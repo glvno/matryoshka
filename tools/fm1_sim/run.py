@@ -65,7 +65,7 @@ def main():
     print("session:", d, flush=True)
     t0 = time.time()
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
-                             "--settings", json.dumps(THINKING),
+                             "--settings", json.dumps(THINKING), "--thinking-display", "summarized",   # (Sonnet needs the flag; Haiku the setting)
                              "--mcp-config", os.path.join(work, "mcp.json"), "--strict-mcp-config",
                              "--allowedTools", ",".join("mcp__fm1__" + t for t in TOOLS), "--max-budget-usd", str(a.budget)],
                             goal["text"], work, os.path.join(d, "transcript.jsonl"), a.timeout * 60)
