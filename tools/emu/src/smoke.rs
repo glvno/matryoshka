@@ -1763,7 +1763,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
 
 /// The count-in (#414): GLO > TIME > TEMPO > COUNT-IN, saved in the settings record (SAVE, then a boot on the same flash);
 /// REC, stopped, then starts the transport, the bar counts the beats of a bar, and REC records from the next bar line
-/// (nothing armed here: it says so); REC again during the count cancels it.
+/// (nothing armed here: it says so). REC while running punches in at once, with no count-in (#1895, D-803).
 fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let mut m = Machine::boot(app, None);
     quick_start(&mut m, 9000)?;
@@ -1793,9 +1793,11 @@ fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     m.tap(REC, 120, 300)?;
     t.screen(&m, "count-in: REC again: off", "REC OFF");
     m.tap(REC, 120, 300)?;
-    t.screen(&m, "count-in: REC while running: a count-in again", "COUNT-IN");
+    let counting = font::on_screen(m.lcd(), "COUNT-IN");
+    t.screen(&m, "count-in: REC while running: records at once (#1895)", "REC: NO TRACK ARMED");
+    t.check("count-in: REC while running: no count-in (#1895)", !counting, if counting { format!("COUNT-IN on the LCD at {} ms", m.ms()) } else { String::new() });
     m.tap(REC, 120, 300)?;
-    t.screen(&m, "count-in: REC during the count: off, nothing recorded", "REC OFF");
+    t.screen(&m, "count-in: REC again: off, nothing recorded", "REC OFF");
     m.tap(PLAY, 120, 300)?;
     *emulated += m.ms();
     Ok(())
