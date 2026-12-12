@@ -22,9 +22,14 @@ SPEED_ROOTS = ("fm1_alnk0_irq",)                 # hal/fm1_isr.S isr_alnk0 -> au
 # the compiler's helpers (64-bit division: div64.c; block copies: libc.c): the audio path calls them without naming them
 # in the IR
 LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "memcpy", "memset")
-# the two other interrupts (the USB poll and panel scan, the second core's handshake) and the hot main-loop code build.py
-# moves to RAM (FAST_TEXT, passed on the command line), with all they reach, stay at -Os: no -Oz (minsize), linkage kept
+# the two other interrupts (the USB poll and panel scan, the second core's handshake), with all they reach, and the hot
+# main-loop code build.py moves to RAM (FAST_TEXT, passed on the command line) with the functions it calls directly stay
+# at -Os: no -Oz (minsize), linkage kept. (A callee at -Oz changes what its caller is compiled to: its register use.)
+# What only FAST_TEXT's callees reach further (the editor link behind host_poll, the stores, the menus) is main-loop
+# code like the rest of the UI, at -Oz (#1904: 17 KB); OS_KEEP's roots keep all their reach at -Os: the patch load (a
+# palette switch's gap) and the firmware update's session
 TIMING_ROOTS = ("fm1_timer5_irq", "fm1_timer2_irq")
+OS_KEEP = ("eng_load", "ota_session")
 # named by the assembly (crt0.S, hal/*.S; the Bluetooth interrupts' stubs in hal/fm1_ble.h): external, or the compiler
 # would drop them
 ASM_ENTRIES = ("fm1_cstart", "fm1_timer5_irq", "fm1_timer2_irq", "fm1_alnk0_irq", "fm1_fault_c", "fm1_c1_main",
@@ -133,10 +138,16 @@ def main(src, dst, *keep_out):
     if lost:
         raise SystemExit(f"size_fns: COLD names {', '.join(lost)}, which the audio path does not reach")
     timing = speed_set(ir, TIMING_ROOTS + tuple(keep_out))
-    timing |= {m.group(1) for m in IR_BODY.finditer(ir) if not set(KEEP_CALLERS).isdisjoint(IR_REF.findall(m.group(2)))}
+    keep_callers = {m.group(1) for m in IR_BODY.finditer(ir) if not set(KEEP_CALLERS).isdisjoint(IR_REF.findall(m.group(2)))}
+    timing |= keep_callers
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
-    closure = cold_closure(ir, speed, timing, external)
+    closure = cold_closure(ir, speed, timing, external)   # (with all FAST_TEXT reaches: the audio path as before #1904)
+    body = {m.group(1): m.group(2) for m in IR_BODY.finditer(ir)}
+    if [f for f in OS_KEEP if f not in body]:
+        raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
+    called = {g for f in keep_out for g in IR_REF.findall(body.get(f, "")) if g in body}
+    timing = speed_set(ir, TIMING_ROOTS + OS_KEEP) | set(keep_out) | called | keep_callers
 
     def mark(m):
         name = m.group(2)

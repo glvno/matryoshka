@@ -12,6 +12,7 @@
 # ring never drained and fm1_ms stood still, so a PALETTE_NOW longer than the ring waited in usb.c sx_room for ever.
 # Each skip now keeps its then-part's start; a jump made from inside the then-part to outside it drops the skip. A call
 # keeps it (it comes back into the then-part; the firmware has none inside a then-part with an else).
+# Third (#1904): the halfword post-increment `d0 ed` decodes through route 19 as `d1..d7 ed` does (see its edit below).
 # Run by tools/emu/isa_fix.sh on tools/emu/target/fm1-core/src and by tools/emu/live_build.sh on fm1-live's copy;
 # every edit asserts its anchor.
 import sys
@@ -91,3 +92,11 @@ edit(f'{src}/jit_wasm.rs', '        cpu.pred_skips.retain(|&(t, _)| t != te);\n'
                            '        cpu.pred_skips.push((te, ee));\n',
      '        cpu.pred_skips.retain(|&(t, _, _)| t != te);\n'
      '        cpu.pred_skips.push((te, ee, te));\n')
+
+# ---- the third fix (#1904): `d0 ed`, the halfword post-increment with byte 0's low bits clear (an increment under 256,
+# unsigned), is route 19's layout as `d1..d7 ed` is (data 28..31, base 20..23, increment 16..19 and 24..27, store
+# bit 16); the corpora had only its store, `h[r2++=128] = r1`, as a table class, so the load `r2 = h[r9++=128] (u)`
+# (eng_notes_record at -Oz) halted the emulator with UnknownInstruction
+edit(lib, '        Err(_) if matches!(win & 0xff, 0xd1..=0xd7) && matches!((win >> 8) & 0xff, 0xec | 0xed | 0xee) => {\n',
+     '        Err(_) if (matches!(win & 0xff, 0xd1..=0xd7) && matches!((win >> 8) & 0xff, 0xec | 0xed | 0xee))\n'
+     '            || win & 0xffff == 0xedd0 => {\n')

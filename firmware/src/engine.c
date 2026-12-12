@@ -2399,8 +2399,8 @@ static void eng_gap(uint8_t *p, uint32_t *len, uint32_t at, uint32_t n)
 
 /* Rewrite a binary of an older format in place into a counted one (ENG_COUNTED, engine.h eng_upgrade). The edits go from
  * the binary's end to its start, so the offsets worked out first stay valid: the morph B set, then the records, last
- * to first. */
-int eng_upgrade(uint8_t *p, uint32_t *len, uint32_t cap)
+ * to first. Out of line: its 1.7 KB of tables would otherwise stay on the stack under m1_set_current's pattern load. */
+__attribute__((noinline)) int eng_upgrade(uint8_t *p, uint32_t *len, uint32_t cap)
 {
     uint32_t ver, at, b, e, i, j, n0, morph, ncab, grow, nmod, mb, mbytes;
     uint8_t keep[ENG_MAX_MODULES], pres[ENG_MAX_MODULES], mask[(ENG_MAX_MODULES + 7u) / 8u];

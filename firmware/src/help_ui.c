@@ -99,31 +99,33 @@ static int hc_learning(void) { return learn_keys(); }   /* (learn mode waits for
 static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }   /* (REC records the device in focus: K1..K4
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 
-/* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed), into
- * help_btn_row: the button by its own name, then its job: a Toggle "name on/off", a Page button "name pages", a Gate with
- * a cable from its jack "name held", or "name on/off" when it switches; the name is the patch's label for it, in lower
- * case. A Gate with no cable does nothing: no row */
-static char help_btn_row[4][40];
-static uint32_t help_patch_rows(void)
+/* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): how
+ * many, and with out row `want` into out (at least 40 bytes): the button by its own name, then its job: a Toggle "name
+ * on/off", a Page button "name pages", a Gate with a cable from its jack "name held", or "name on/off" when it switches;
+ * the name is the patch's label for it, in lower case. A Gate with no cable does nothing: no row. (Made again for each
+ * row drawn, not kept: #1904, static RAM.) */
+static uint32_t help_patch_rows(uint32_t want, char *out)
 {
     static const uint8_t B[4] = {0, 3, 4, 6};
     const uint8_t *pn = m1_panel();
     uint32_t i, n = 0, tog = pn ? ((uint32_t)pn[0] | (uint32_t)pn[1] << 8) : 0u;
     for (i = 0; i < 4u; i++) {
         uint32_t b = B[i], kind = eng_button_kind(b), k;
-        char lab[16], *p = help_btn_row[n];
+        char lab[16], *p = out;
         if (b == 0u && hc_fx_rack())
             continue;                              /* controls.ts's FX row says where FX goes in a patch with an FX rack */
         if (!panel_btn_job(b))                      /* (ui.c: a Gate's job is its jack's cable) */
             continue;
-        if (!m1_panel_label(b, lab))
-            put(lab, PANEL_BTN_NAME[b])[0] = 0;
-        for (k = 0; lab[k]; k++)
-            lab[k] = lab[k] >= 'A' && lab[k] <= 'Z' ? (char)(lab[k] + 32) : lab[k];
-        p = put(put(put(p, "k:"), PANEL_BTN_NAME[b]), "~");
-        p = put(p, lab);
-        p = put(p, kind == ENG_BTN_PAGE ? " pages" : kind == ENG_BTN_TOGGLE || (tog >> b & 1u) ? " on/off" : " held");
-        *p = 0;
+        if (p && n == want) {
+            if (!m1_panel_label(b, lab))
+                put(lab, PANEL_BTN_NAME[b])[0] = 0;
+            for (k = 0; lab[k]; k++)
+                lab[k] = lab[k] >= 'A' && lab[k] <= 'Z' ? (char)(lab[k] + 32) : lab[k];
+            p = put(put(put(p, "k:"), PANEL_BTN_NAME[b]), "~");
+            p = put(p, lab);
+            p = put(p, kind == ENG_BTN_PAGE ? " pages" : kind == ENG_BTN_TOGGLE || (tog >> b & 1u) ? " on/off" : " held");
+            *p = 0;
+        }
         n++;
     }
     return n;
@@ -164,7 +166,7 @@ static const char *help_fill(char *b)
 
 /* the rows of tab t (0 the state's, 1 EVERYWHERE) in the state now: the HELP section's lines of that tab whose condition
  * holds (controls.h CTL_COND), the patch buttons in their place; help_line[i]: row i's line (CTL_PATCH a patch button's,
- * help_btn_row). None without the section */
+ * help_patch_rows). None without the section */
 static uint8_t help_line[HC_ROWS];
 static uint32_t help_lines(uint32_t t)
 {
@@ -178,7 +180,7 @@ static uint32_t help_lines(uint32_t t)
         if ((c & 127u) && !HC_FN[c & 127u]() == !(c >> 7))
             continue;
         if (*p == CTL_PATCH_LINE) {
-            for (k = help_patch_rows(); k && n < HC_ROWS; k--)
+            for (k = help_patch_rows(0, 0); k && n < HC_ROWS; k--)
                 help_line[n++] = (uint8_t)CTL_PATCH;
         } else
             help_line[n++] = *p;
@@ -194,7 +196,9 @@ static const char *help_text(uint32_t i, char *b)
     if (help_line[i] == CTL_PATCH) {
         for (k = 0; k < i; k++)
             j += help_line[k] == CTL_PATCH;
-        return help_btn_row[j];
+        b[0] = 0;
+        (void)help_patch_rows(j, b);
+        return b;
     }
     if (fc_help_str(fc_help(), help_line[i], 1u, b, HELP_LINE) < 0)
         b[0] = 0;
