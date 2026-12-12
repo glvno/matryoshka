@@ -38,7 +38,7 @@
 #define PL_KIT (PT_ID_MAX + 1u)            /* one above the user ids: 0xE000 (the legacy factory patterns' first, up to 1.25) */
 /* the pattern commands of the SEQ page (#1177, #1178, D-838, D-841, D-848), as the editor's: what the device link's
  * PATTERN_OP says ran (op 3 is retired; proto.c m1_pattern_op_now); op 7 a stored pattern loaded into pattern 1 set a
- * track's length and rate (pl_one_shape, #1892) */
+ * track's length and rate (pl_load_shape, #1892) */
 #define PATTERN_OP_COPY 1u
 #define PATTERN_OP_CLEAR_ALL 2u
 #define PATTERN_OP_DOUBLE 4u
@@ -130,7 +130,7 @@ static uint32_t pl_layout(void)
 }
 
 /* the length of pattern p on module m's track: its own, else the track's (pattern 1 has none) */
-static uint32_t pl_len(uint32_t m, uint32_t p)
+static __attribute__((noinline)) uint32_t pl_len(uint32_t m, uint32_t p)   /* (one copy: called from 8 places) */
 {
     int l = p ? eng_pattern_len(m, p) : 0;
     return l > 0 ? (uint32_t)l : (uint32_t)clampi(round_q16(eng_get_param(m, STEPS_P_LEN)), 1, TRACK_STEPS);
@@ -139,7 +139,28 @@ static uint32_t pl_len(uint32_t m, uint32_t p)
 static uint32_t pl_rate(uint32_t m, uint32_t p)
 {
     int r = p ? eng_pattern_rate(m, p) : -1;
-    return r >= 0 ? (uint32_t)r : (uint32_t)clampi(round_q16(eng_get_param(m, STEPS_P_RATE)), 0, 8);
+    return r >= 0 ? (uint32_t)r : (uint32_t)round_q16(eng_get_param(m, STEPS_P_RATE));   /* (a choice row: 0..8) */
+}
+/* before track m's length or rate changes (a double, halve or load of pattern 1): its patterns 2..64 on the track's length
+ * get L as their own (L 0: not), those on the track's rate get R (0xFF: not), so they play as before (D-838, #1892). The
+ * patterns that got one (bit q) */
+static uint64_t pl_pin(uint32_t m, uint32_t L, uint32_t R)
+{
+    uint64_t pin = 0;
+    uint32_t q;
+    int l, r;
+    for (q = 1; q < ENG_PATTERNS; q++)
+        if (eng_pattern_has(m, q)) {
+            l = eng_pattern_len(m, q);
+            r = eng_pattern_rate(m, q);
+            if (L && !l)
+                l = (int)L;
+            else if (R == 0xFFu || r >= 0)
+                continue;
+            (void)eng_pattern_shape(m, q, (uint32_t)l, R != 0xFFu && r < 0 ? R : r < 0 ? 0xFFu : (uint32_t)r);
+            pin |= (uint64_t)1u << q;
+        }
+    return pin;
 }
 
 /* a track's entry: n (ENG_COUNT_ESC), len (with the short words bit), rate, the words */
@@ -241,15 +262,6 @@ static uint32_t pl_hash_of(uint32_t p)
     pl_encode(p, &s);
     return s.h;
 }
-/* pattern p of the running patch is the stored payload of hash h: as it writes it, or as firmware before 1.43 did */
-static int pl_is(uint32_t p, uint32_t h)
-{
-    pl_out_t s = { 0, 0, 0, PT_FNV0 };
-    if (pl_hash_of(p) == h)
-        return 1;
-    pl_encode_on(p, 0, (uint32_t)eng_steps_count(), pl_layout(), 0, 0, 1, &s);
-    return s.h == h;
-}
 
 /* a slot's patch binary that boot moves into the store (main.c bank_patterns, #1202): it holds patterns 2..64 of its own
  * (format 48's patterns section names a track: a binary of 1.25 or before, or one an older editor wrote) */
@@ -341,10 +353,11 @@ static const uint8_t *pl_row_more(uint32_t m, uint32_t j)
 /* the length a pattern loaded off the store plays on a track of trk steps (pattern-store.ts loadedLength, #1892): the
  * payload's len, else (an entry from before 1.43, len 0: it was on its track's length) the track's, made longer to the
  * end of the last 16-step page a note starts on when one starts past it */
-static uint32_t pl_load_len(const uint32_t *w, uint32_t n, uint32_t len, uint32_t trk)
+static uint32_t pl_load_len(uint32_t m, uint32_t p, uint32_t len, uint32_t trk)
 {
-    uint32_t j, last = 0, any = 0;
-    for (j = 0; !len && j < n; j++)
+    const uint32_t *w;
+    uint32_t j, last = 0, any = 0, n = len ? 0u : (uint32_t)eng_pattern_notes(m, p, &w);
+    for (j = 0; j < n; j++)
         if (NW_VEL(w[j]) && NW_AT(w[j]) >= last) {
             last = NW_AT(w[j]);
             any = 1;
@@ -356,8 +369,7 @@ static uint32_t pl_load_len(const uint32_t *w, uint32_t n, uint32_t len, uint32_
  * Steps tracks; nt of them) gets its entry's notes (and for p >= 1 its length and rate, no own one where it is the
  * track's); a track without one no longer has p (pattern 1: no notes). *at: from the first entry to the locks' count;
  * *got: the tracks that had an entry (bit t). shape (a load off the store, pl_load_entry; 0 otherwise): each track's
- * length (pl_load_len; 0 no entry) at 2t and rate (0xFF the track's) at 2t + 1, and a len 0 for p >= 1 is
- * pl_load_len's. 0 done, -2 no room for all the notes */
+ * entry's len byte at 2t (0xFF no entry) and rate byte at 2t + 1, for pl_load_shape. 0 done, -2 no room for all the notes */
 static int pl_apply_notes(uint32_t p, const uint8_t *mods, uint32_t nt, const uint8_t *b, uint32_t *at, uint32_t *got,
                           uint8_t *shape)
 {
@@ -370,7 +382,7 @@ static int pl_apply_notes(uint32_t p, const uint8_t *mods, uint32_t nt, const ui
         n = t < T && b[*at] != 0xFFu ? eng_count_at(b, *at, &c) : 0xFFu;
         *at += t < T ? (n == 0xFFu ? 1u : c) : 0u;
         if (shape && t < nt) {
-            shape[2u * t] = 0;
+            shape[2u * t] = 0xFFu;
             shape[2u * t + 1u] = 0xFFu;
         }
         if (n == 0xFFu) {
@@ -388,7 +400,7 @@ static int pl_apply_notes(uint32_t p, const uint8_t *mods, uint32_t nt, const ui
         }
         if (t < nt) {
             trk = pl_len(m, 0);
-            L = shape ? pl_load_len(w, n, b[*at] & 0x7Fu, trk) : b[*at] & 0x7Fu;
+            L = b[*at] & 0x7Fu;
             R = b[*at + 1u];
             if (shape) {
                 shape[2u * t] = (uint8_t)L;
@@ -497,9 +509,8 @@ static void m1_pat_load(void)
     for (k = 0; k < n && k < ENG_PATTERNS; k++, e += 3) {
         p = e[0];
         id = (uint32_t)e[1] | (uint32_t)e[2] << 8;
-        if (pl_has(p)) {                              /* (an edited copy: clean while it is the entry, also as written
-                                                       * before 1.43, #1892) */
-            pl_hash[p] = id > PT_ID_MAX || at[k] < 0 ? 0u : pl_is(p, hash[k]) ? pl_hash_of(p) : hash[k];
+        if (pl_has(p)) {                              /* (an edited copy) */
+            pl_hash[p] = id > PT_ID_MAX || at[k] < 0 ? 0u : hash[k];
             continue;
         }
         rc = id > PT_ID_MAX || at[k] < 0 ? -1 : pt_read_at((uint32_t)at[k], m1_up, sizeof m1_up, &in);
@@ -967,85 +978,57 @@ static int pl_keep(uint32_t p, char *got)
     return !rc ? 1 : rc == -1 ? -1 : -2;
 }
 
-/* a load off the store into pattern 1 (pl_load_entry, #1892): each track whose entry's length or rate (shape, as
- * pl_apply_notes fills it) is not the track's gets them as the track's, the track's other patterns on the track's length
- * or rate keeping the old one as their own (as pl_double does, D-838), and the editor hears it (PATTERN_OP 7); then the
- * binary (pl_rewrite). 0 done, -2 the binary could not hold a track's length or rate: that track stays as it was */
-static __attribute__((noinline)) int pl_one_shape(const uint8_t *shape)   /* (its frame not pl_apply_notes') */
+/* after a load off the store into pattern p (pl_load_entry, #1892): each track with an entry (shape, as pl_apply_notes
+ * fills it) plays it at the entry's length (pl_load_len: an entry from before 1.43, the length its notes need) and rate.
+ * Pattern p >= 1 takes them as its own where they are not the track's. Pattern 1 makes them the track's, the track's
+ * other patterns on the old ones keeping them as their own (pl_pin). The tracks whose length or rate changed (bit t), and
+ * bit 16 + t: their rate; bit 31: a track the binary had no room for stays as it was (its record grows by at most its two
+ * rows) */
+static __attribute__((noinline)) uint32_t pl_load_shape(uint32_t p, const uint8_t *shape)   /* (its frame not pl_apply_notes') */
 {
-    int32_t was[ENG_MAX_TRACKS], wasr[ENG_MAX_TRACKS];
-    uint64_t pin[ENG_MAX_TRACKS], pinr[ENG_MAX_TRACKS];
-    uint8_t rn[ENG_MAX_TRACKS];
-    uint32_t nt = (uint32_t)eng_steps_count(), t, m, q, L, R, nl, nr, set = 0, rated = 0;
-    int r, l;
-    int rc = 0;
+    uint32_t nt = (uint32_t)eng_steps_count(), t, m, L, R, nl, nr, set = 0;
     for (t = 0; t < nt; t++) {
+        if (shape[2u * t] == 0xFFu)
+            continue;
         m = (uint32_t)eng_steps_module(t);
         L = pl_len(m, 0);
         R = pl_rate(m, 0);
-        nl = shape[2u * t] ? shape[2u * t] : L;
+        nl = pl_load_len(m, p, shape[2u * t] & 0x7Fu, L);
         nr = shape[2u * t + 1u] <= 8u ? shape[2u * t + 1u] : R;
-        pin[t] = pinr[t] = 0;
+        if (p) {
+            (void)eng_pattern_shape(m, p, nl == L ? 0u : nl, nr == R ? 0xFFu : nr);
+            continue;
+        }
         if (nl == L && nr == R)
             continue;
-        was[t] = eng_get_param(m, STEPS_P_LEN);
-        wasr[t] = eng_get_param(m, STEPS_P_RATE);
-        rn[t] = (uint8_t)m1_track_npar(m);
-        for (q = 1; q < ENG_PATTERNS; q++) {
-            if (!eng_pattern_has(m, q))
-                continue;
-            l = eng_pattern_len(m, q);
-            r = eng_pattern_rate(m, q);
-            pin[t] |= (uint64_t)(nl != L && !l) << q;
-            pinr[t] |= (uint64_t)(nr != R && r < 0) << q;
-            (void)eng_pattern_shape(m, q, nl != L && !l ? L : (uint32_t)l, nr != R && r < 0 ? R : r < 0 ? 0xFFu : (uint32_t)r);
+        if (m1_cur_len + 8u > M1_PATCH_MAX) {
+            set |= 1u << 31;
+            continue;
         }
+        (void)pl_pin(m, nl != L ? L : 0u, nr != R ? R : 0xFFu);
         eng_set_param(m, STEPS_P_LEN, (int32_t)nl << 16);
         eng_set_param(m, STEPS_P_RATE, (int32_t)nr << 16);
-        set |= 1u << t;
-        rated |= (uint32_t)(nr != R) << t;
+        set |= (1u << t) | (uint32_t)(nr != R) << (16u + t);
     }
-    pl_rewrite();
-    for (t = 0; t < nt; t++) {
-        if (!(set >> t & 1u))
-            continue;
-        m = (uint32_t)eng_steps_module(t);
-        if ((!(rated >> t & 1u) || m1_track_rate(m)) && m1_track_fit(m, -1)) {
-            m1_pattern_op_now(PATTERN_OP_TRACK, 0, m, pl_len(m, 0) | (pl_rate(m, 0) + 1u) << 8);
-            continue;
-        }
-        eng_set_param(m, STEPS_P_LEN, was[t]);
-        eng_set_param(m, STEPS_P_RATE, wasr[t]);
-        for (q = 1; q < ENG_PATTERNS; q++)
-            if ((pin[t] | pinr[t]) >> q & 1u) {
-                l = eng_pattern_len(m, q);
-                r = eng_pattern_rate(m, q);
-                (void)eng_pattern_shape(m, q, (pin[t] >> q & 1u) ? 0u : (uint32_t)l, (pinr[t] >> q & 1u) || r < 0 ? 0xFFu : (uint32_t)r);
-            }
-        (void)m1_patterns_fit();
-        if (rated >> t & 1u)
-            (void)m1_track_rate(m);
-        (void)m1_track_fit(m, (int)rn[t]);
-        rc = -2;
-    }
-    return rc;
+    return set;
 }
 
 /* stored entry id (a user entry: an id past PT_ID_MAX is never loaded) loaded into pattern p: p >= 1 links
  * it, p 0 is a copy (an older link of p goes). Either plays at the length and rate it was stored with (#1892): p >= 1
- * gets them as its own (pl_apply_notes), p 0 sets the track's (pl_one_shape). got: its name. 0 done, 1 done with the
+ * gets them as its own, p 0 sets the track's (pl_load_shape). got: its name. 0 done, 1 done with the
  * locks left out (another layout), -1 none, -2 no room */
 static int pl_load_entry(uint32_t p, uint32_t id, char *got)
 {
     pt_info_t in;
     uint8_t shape[2u * ENG_MAX_TRACKS];
-    uint32_t t, i, m;
+    uint32_t t, i, m, set;
     int rc;
     if (id > PT_ID_MAX || pl_read(id, m1_up, sizeof m1_up, &in)
         || (rc = pl_apply_on(p, 0, (uint32_t)eng_steps_count(), pl_layout(), 0, 0, m1_up, in.len, shape)) == -1)
         return -1;
     for (i = 0; i <= PT_NAME; i++)
         got[i] = in.name[i];
+    set = pl_load_shape(p, shape);
     if (p) {
         pl_hash[p] = pl_hash_of(p);
         (void)pl_set_link(p, id);
@@ -1053,10 +1036,17 @@ static int pl_load_entry(uint32_t p, uint32_t id, char *got)
         pl_hash[0] = 0;
         (void)pl_set_link(0, 0);
     }
-    if (p)
-        pl_rewrite();
-    else if (pl_one_shape(shape))
-        rc = -2;
+    pl_rewrite();
+    rc = set >> 31 ? -2 : rc;
+    for (t = 0; t < 16u; t++)                         /* (pattern 1's tracks that changed: their records, the editor told) */
+        if (set >> t & 1u) {
+            m = (uint32_t)eng_steps_module(t);
+            if (set >> (16u + t) & 1u)
+                m1_track_rate(m);
+            if (!m1_track_fit(m, -1))
+                rc = -2;
+            m1_pattern_op_now(PATTERN_OP_TRACK, 0, m, pl_len(m, 0) | (pl_rate(m, 0) + 1u) << 8);
+        }
     for (t = 0; t < (uint32_t)eng_steps_count(); t++)   /* (the editor follows the tracks that have it) */
         if (eng_pattern_has(m = (uint32_t)eng_steps_module(t), p)) {
             m1_track_pattern_now(m, p);
@@ -1301,12 +1291,7 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
         if (p)
             (void)eng_pattern_shape(m, p, 2u * L, r < 0 ? 0xFFu : (uint32_t)r);
         else {
-            for (q = 1; q < ENG_PATTERNS; q++)
-                if (eng_pattern_has(m, q) && !eng_pattern_len(m, q)) {
-                    r = eng_pattern_rate(m, q);
-                    (void)eng_pattern_shape(m, q, L, r < 0 ? 0xFFu : (uint32_t)r);
-                    pin[t] |= (uint64_t)1u << q;
-                }
+            pin[t] = pl_pin(m, L, 0xFFu);
             eng_set_param(m, STEPS_P_LEN, (int32_t)(2u * L) << 16);
         }
         for (j = 0; j < c; j++) {                /* the locks: those on L..2L-1 go, those on 0..L-1 copied L steps on */
@@ -1379,12 +1364,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         rn[t] = (uint8_t)m1_track_npar(m);
         own[t] = (uint8_t)(p && has[t] ? eng_pattern_len(m, p) : 0);
         if (!p) {
-            for (q = 1; q < ENG_PATTERNS; q++)
-                if (eng_pattern_has(m, q) && !eng_pattern_len(m, q)) {
-                    r = eng_pattern_rate(m, q);
-                    (void)eng_pattern_shape(m, q, len[t], r < 0 ? 0xFFu : (uint32_t)r);
-                    pin[t] |= (uint64_t)1u << q;
-                }
+            pin[t] = pl_pin(m, len[t], 0xFFu);
             eng_set_param(m, STEPS_P_LEN, (int32_t)(len[t] / 2u) << 16);
         } else {
             if (!has[t]) {

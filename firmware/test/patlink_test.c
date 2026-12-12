@@ -1244,7 +1244,6 @@ static void lengths(void)
     static uint8_t bin[M1_PATCH_MAX];
     char got[PT_NAME + 1u];
     uint32_t lt = case_of("LONG TRACK"), sw = case_of("SHORT WORDS"), p2, p1, o2, o1, s1, m, len, r0;
-    pl_out_t s = { 0, 0, 0, PT_FNV0 };
     pt_info_t in;
     OK(lt < N_PATTERN_CASES && sw < N_PATTERN_CASES);
     OK(!load_patch(PATTERN_CASES[lt].patch, PATTERN_CASES[lt].patch_len));
@@ -1255,8 +1254,6 @@ static void lengths(void)
     o2 = put_entry(1, 1, "OLD P2");
     o1 = put_entry(0, 1, "OLD P1");
     OK(p2 && p1 && o2 && o1);
-    pl_encode_on(1, 0, (uint32_t)eng_steps_count(), pl_layout(), 0, 0, 1, &s);
-    OK(pl_is(1, s.h) && pl_is(1, pl_hash_of(1)) && !pl_is(1, s.h + 1u));   /* (an entry stored before 1.43 is the pattern) */
     /* pattern 2: its 64 steps and rate 2 as its own, from the entry; the old one: its length from its notes, the track's rate */
     OK(!load_patch(PATTERN_CASES[sw].patch, PATTERN_CASES[sw].patch_len));
     m = (uint32_t)eng_steps_module(0);
