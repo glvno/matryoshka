@@ -3070,11 +3070,13 @@ static void seq_draw(int full)
 }
 
 /* ---- the SONG page (#375; the owner, 2026-10-27: D-541, D-544): SEL tapped on the SEQ page. A song's entries, one a row
- * (03  P12  +5: its number, pattern, shift), an END row after the last; the patch plays its songs or its selected pattern.
+ * (03  P12  +5  X4: its number, pattern, shift, repeat count past 1), an END row after the last; the patch plays its songs
+ * or its selected pattern.
  *   SELECT          the cursor (an entry, or END)
  *   K1              the entry's pattern; on END: adds an entry (the selected pattern, no shift); FX held: a copy of the
  *                   entry inserted before it
  *   K2              the entry's shift, -12..+12 semitones (a track that plays a Drum map is never shifted)
+ *   K3              the entry's repeat count, x1, x2, x4, x8 (D-1566)
  *   K4              right: the song plays (from the end of each track's pass, its first entry), left: the pattern again
  *   ALGO            the song, 1..8 (while one plays, that one plays)
  *   SEQ held + REC  deletes the entry, asked first (REC again within 3 s), as the track clear
@@ -3357,7 +3359,7 @@ static void song_knobs(int32_t *st)
             changed = !eng_song_put(song_sel, song_cur, (uint32_t)clampi((e & 63) + st[2], 0, ENG_PATTERNS - 1) | (e & 0xC0), (int8_t)(e >> 8));
         }
     }
-    if ((st[3] || st[4]) && song_cur < song_len()) {   /* K2: the shift; K3: the repeat count (x1, x2, x4, x8: D-1560) */
+    if ((st[3] || st[4]) && song_cur < song_len()) {   /* K2: the shift; K3: the repeat count (x1, x2, x4, x8: D-1566) */
         e = eng_song_get(song_sel, song_cur);
         changed |= !eng_song_put(song_sel, song_cur, (uint32_t)(e & 63) | (uint32_t)clampi(((e >> 6) & 3) + (st[4] > 0) - (st[4] < 0), 0, 3) << 6,
                                  clampi((int8_t)(e >> 8) + st[3], -ENG_SHIFT_MAX, ENG_SHIFT_MAX));
