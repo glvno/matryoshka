@@ -12,6 +12,11 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.43': [
+    'The FM-1\'s sequencer: each pattern can keep its own swing, song entries repeat 1 to 8 times, and patterns switch on every track together. SEQ held + FX twice latches the fill.',
+    'REC counts in before the pattern and records at once while running. SEQ held + GLO undoes the last take; SEQ held + LFO erases notes while recording.',
+    'Bluetooth broadcast sync: set LINK > BT SYNC > SYNC to LEAD on one FM-1 and FOLLOW on the others, and they play to its beat with nothing to pair.',
+  ],
   '1.42': [
     'The FM-1\'s settings menu (GLO) is five areas of pages: TIME, MIDI, SOUND, LINK and SYSTEM. GLO opens on TIME > TEMPO; SELECT steps the areas and ALGO an area\'s pages, as on the device pages.',
     'Every setting keeps its value but most have moved: CLOCK IN is on TIME > SYNC IN, MIDI CHANNEL on MIDI > NOTES, TUNING on SOUND > TUNING, BLUETOOTH and FM-1 LINK on LINK > CONNECTIONS.',
