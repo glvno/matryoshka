@@ -985,13 +985,9 @@ static uint32_t m1_track_npar(uint32_t mod)
     uint32_t at = m1_record(mod);
     return at ? eng_rec_npar(m1_cur, at) : 0u;
 }
-/* a track's rate and swing as the engine has them into the binary (a stored pattern loaded into its pattern 1, patlink.c
- * pl_load_entry, #1892, #1898; the caller made sure the record can grow by them) */
-static void m1_track_rate(uint32_t mod)
-{
-    m1_patch_param(mod, STEPS_P_RATE, eng_get_param(mod, STEPS_P_RATE));
-    m1_patch_param(mod, STEPS_P_SWING, eng_get_param(mod, STEPS_P_SWING));
-}
+/* a track's rate as the engine has it into the binary (a stored pattern loaded into its pattern 1, patlink.c
+ * pl_load_entry, #1892; the caller made sure the record can grow by it) */
+static void m1_track_rate(uint32_t mod) { m1_patch_param(mod, STEPS_P_RATE, eng_get_param(mod, STEPS_P_RATE)); }
 /* a track's pattern 1 and its length as the engine has them into the binary (a double of pattern 1, D-838), saying
  * whether both went in: 0 when it could not hold them (the caller undoes the engine's change and writes it again, with
  * npar). npar: the parameters the record held before (m1_track_npar), to which a record the double grew goes back, the

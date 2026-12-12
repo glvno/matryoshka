@@ -2160,6 +2160,40 @@ async function main() {
         JSON.stringify({ len: (await track()).params.len, rate: (await track()).params.rate, p2: (await track()).patterns[0] }));
       await emu.tap(B.seq);
     },
+    async patternSwing() {   // #1898 (D-1462 amended, D-1565, D-1566): on pattern 2 K3 on the SEQ page sets the pattern's own
+                             // swing (PATTERN_OP 8: the editor follows), and K3 on the SONG page an entry's repeat count
+                             // (SONG_NOW). After patternLength: the patch it sends stores an entry, which would be first in
+                             // that scenario's browser
+      const patterned = (name) => page.evaluate(async (n) => {
+        const { factoryWithPatterns } = await import('/src/presets.ts');
+        return window.__m1test.openFactory(n, JSON.stringify(factoryWithPatterns(n)));
+      }, name);
+      await check('patternSwing: Silver Box with its patterns opens, synced', await openSynced('Silver Box', patterned));
+      const steps = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps');
+      const seqOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'fm1')?.seq ?? {};
+      const trackSwing = (await steps()).params?.swing ?? 50;
+      await emu.tap(B.seq);
+      await emu.turn(ENC.preset, 1);
+      await check('patternSwing: PRESET picks pattern 2', !!(await until(async () => (await seqOf()).pattern === 1, 3000)), JSON.stringify(await seqOf()));
+      await emu.elapse(400);
+      await emu.turn(ENC.k3, 3);
+      await check('patternSwing: K3 names pattern 2\'s own swing (SWING n% (P02 OWN))', await emu.waitText('(P02 OWN)', 2000));
+      await check('patternSwing: the editor\'s pattern 2 has a swing of its own, the track\'s stays',
+        !!(await until(async () => { const t = await steps(); return t.patterns?.[0]?.swing > 50 && (t.params?.swing ?? 50) === trackSwing; }, 3000)),
+        JSON.stringify({ own: (await steps()).patterns?.[0]?.swing, track: (await steps()).params?.swing }));
+      await emu.tap(B.scl);
+      await check('patternSwing: SEL tapped opens the SONG page', await emu.waitText('SONG', 3000));
+      const n = ((await seqOf()).songs?.[0] ?? []).length;
+      if (!n) await emu.turn(ENC.k1, 1);          // (K1 on END: an entry)
+      await emu.elapse(300);
+      await emu.turn(ENC.k3, 1);
+      await check('patternSwing: K3 on the SONG page: the entry plays twice (X2)', await emu.waitText('X2', 2000));
+      await check('patternSwing: the editor\'s song entry follows (times 2)',
+        !!(await until(async () => (await seqOf()).songs?.[0]?.[0]?.times === 2, 3000)), JSON.stringify((await seqOf()).songs?.[0]?.[0]));
+      await emu.turn(ENC.k3, -1);
+      await emu.tap(B.scl);
+      await emu.tap(B.seq);
+    },
     async sandbox() {
       await page.evaluate(() => window.__sent.splice(0));
       await open('Hera 6 XL');

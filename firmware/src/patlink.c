@@ -1005,8 +1005,8 @@ static int pl_keep(uint32_t p, char *got)
  * fills it) plays it at the entry's length (pl_load_len: an entry from before 1.43, the length its notes need), rate and
  * swing level (#1898; an entry from before 1.43: the track's). Pattern p >= 1 takes them as its own where they are not the
  * track's (pl_apply_notes). Pattern 1 makes them the track's, the track's other patterns on the old ones keeping them as
- * their own (pl_pin). The tracks whose length, rate or swing changed (bit t); bit 31: a track the binary had no room for
- * stays as it was (its record grows by at most its three rows) */
+ * their own (pl_pin; a new swing goes into the binary here). The tracks whose length, rate or swing changed (bit t); bit
+ * 31: a track the binary had no room for stays as it was (its record grows by at most its two rows, three with the swing) */
 static __attribute__((noinline)) uint32_t pl_load_shape(uint32_t p, const uint8_t *shape)   /* (its frame not pl_apply_notes') */
 {
     uint32_t nt = (uint32_t)eng_steps_count(), t, m, L, R, S, nl, nr, ns, set = 0;
@@ -1026,15 +1026,17 @@ static __attribute__((noinline)) uint32_t pl_load_shape(uint32_t p, const uint8_
         }
         if (nl == L && nr == R && ns == S)
             continue;
-        if (m1_cur_len + 12u > M1_PATCH_MAX) {
+        if (m1_cur_len + (ns != S ? 12u : 8u) > M1_PATCH_MAX) {
             set |= 1u << 31;
             continue;
         }
         (void)pl_pin(m, nl != L ? L : 0u, nr != R ? R : 15u, ns != S ? S : 15u);
         eng_set_param(m, STEPS_P_LEN, (int32_t)nl << 16);
         eng_set_param(m, STEPS_P_RATE, (int32_t)nr << 16);
-        if (ns != S)
+        if (ns != S) {                           /* (its record holds the swing then: m1_track_rate) */
             eng_set_param(m, STEPS_P_SWING, (int32_t)ENG_SWING_PCT(ns) << 16);
+            m1_patch_param(m, STEPS_P_SWING, (int32_t)ENG_SWING_PCT(ns) << 16);
+        }
         set |= 1u << t;
     }
     return set;
