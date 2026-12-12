@@ -1155,6 +1155,25 @@ void eng_locks_clear(uint32_t p);
 /* the P-locks section as the engine has it now (patchbin.ts lockRecord), into out (cap bytes): its length, 0 when there
  * are no locks, -1 when it does not fit */
 int eng_locks_record(uint8_t *out, uint32_t cap);
+/* One level of undo (#333; seq_ui.c seq_undo_press). eng_undo_begin opens a change (a live take, a step record run, a
+ * clear): the first pattern it touches throws the undo before away, and each track's pattern it touches (its notes, its
+ * own length and rate, its P-locks and their rows) is kept as it was, once, before it changes. join: the change goes on
+ * from the one before (a take's last notes, recorded as their keys are let go after REC) instead of starting again.
+ * eng_undo_end closes it; after that any change to a pattern it keeps (by hand, from the editor, a pattern command)
+ * throws it away. eng_undo_swap puts the kept patterns back and keeps what they had become (its redo, the same call): 1
+ * done (ENG_UNDO_NONE after it when there was no room to keep the redo), 0 nothing to undo, -1 the patch's notes or
+ * locks have no room for it (nothing changed). eng_undo_entry: the i-th track (its module) and pattern it keeps, and
+ * whether the track has that pattern now (1, 0), -1 past the last. ENG_UNDO_BIG: the last change touched more than the
+ * undo keeps (about 240 notes and locks); a patch load empties it */
+#define ENG_UNDO_NONE 0
+#define ENG_UNDO_UNDO 1
+#define ENG_UNDO_REDO 2
+#define ENG_UNDO_BIG 3
+void eng_undo_begin(int join);
+void eng_undo_end(void);
+int eng_undo_state(void);
+int eng_undo_swap(void);
+int eng_undo_entry(uint32_t i, uint32_t *module, uint32_t *pat);
 /* arming and recording from the keys (#139): the armed Steps module (-1 none); live recording on a track; the notes it
  * recorded, one at a time (0: none); cursor entry's chord; a recorded note laid over the track */
 void eng_arm(int module);
