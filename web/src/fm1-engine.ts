@@ -32,6 +32,8 @@ interface Exports {
   fm1e_transport_at(ticks: number, wait: number): void;
   fm1e_running(): number;
   fm1e_once(): void;
+  /** (absent from a wasm built before 1.42.3) REC's count-in from a stop (#1893): bars, then the transport from `at` ticks */
+  fm1e_count_start?(bars: number, at: number): void;
   fm1e_count_in(bars: number): void;
   fm1e_tempo(bpm: number): void;
   fm1e_meter(m: number): void;
@@ -180,7 +182,11 @@ export class Fm1Engine {
       case 'panic': x.fm1e_panic(); break;
       case 'transport': x.fm1e_transport(m.on ? 1 : 0); break;
       case 'clockrun': if (m.top) x.fm1e_transport_at(m.at ?? 0, 1); else x.fm1e_transport(m.on ? 1 : 0); break;
-      case 'once': x.fm1e_once(); break;
+      case 'once':
+        if (!m.bars) x.fm1e_once();
+        else if (x.fm1e_count_start) x.fm1e_count_start(m.bars, m.at ?? 0);
+        else x.fm1e_transport(1);
+        break;
       case 'cin': x.fm1e_count_in(m.bars); break;
       case 'tempo': x.fm1e_tempo(m.bpm === null ? 0 : Math.round(m.bpm)); break;
       case 'meter': x.fm1e_meter(m.meter); break;

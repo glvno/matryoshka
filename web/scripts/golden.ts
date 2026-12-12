@@ -59,8 +59,9 @@ mkdirSync(OUT, { recursive: true });
  * eng_side_midi, D-1273); a preset load (#1545, engine.ts presetBegin .. presetEnd, engine.c eng_preset_*): pbeg, pmem
  * (a module of its instrument, `note` its index), ppar (`note` module index x 256 + parameter index, `ch` the Q16 value),
  * pend; tune: the global tuning (#1795, engine.ts setTuning, engine.c eng_tuning), just intonation on root `note` (0..11,
- * 12 equal temperament), `ch` 0 new notes only, else the sounding ones too */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend' | 'tune' | 'adapt', number, number?];
+ * 12 equal temperament), `ch` 0 new notes only, else the sounding ones too; cstart: REC's count-in from a stop (#1893,
+ * engine.ts countStart, engine.c eng_count_start), `note` bars, then the transport from `ch` clock ticks into the song */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'cstart' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend' | 'tune' | 'adapt', number, number?];
 /** the table a tune event sets */
 const tuneTable = (root: number): number[] => (root < 12 ? jiTable(root) : [...EQUAL]);
 const EVENTS: Ev[] = [
@@ -4983,6 +4984,13 @@ ends['play-once-68'] = 128 * 1500;
 tests['rec-count-in-78'] = structuredClone(tests['steps-kit']);
 events['rec-count-in-78'] = [[0, 'meter', 5], [128 * 5, 'run', 0], [128 * 5, 'cin', 2], [128 * 1300, 'cin', 1]];
 ends['rec-count-in-78'] = 128 * 2000;
+// REC's count-in from a stop (#1893, D-803): two bars counted in with the transport held (beat 1 of each higher), then the
+// transport runs on from the top; one bar then ended by REC off (0 bars) before it starts: nothing; one bar, then the
+// transport from a Song Position 16 sixteenths in (the SONG page's entry)
+tests['rec-count-start'] = structuredClone(tests['steps-kit']);
+events['rec-count-start'] = [[128 * 5, 'cstart', 2, 0], [128 * 2500, 'stop', 0], [128 * 2520, 'cstart', 1, 0], [128 * 2700, 'cin', 0],
+  [128 * 3000, 'cstart', 1, 96]];
+ends['rec-count-start'] = 128 * 4200;
 
 // arming as a set (#191): two Voicing modules on Main's keys (A's gate left, B's right) and a Drum map on them (its first
 // row's gate added right); armed: only the armed ones hear Main, several at once; none: the cables again
@@ -6068,6 +6076,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'tick') e.clockTick();
     else if (kind === 'once') e.playOnce();
     else if (kind === 'cin') e.countIn(note);
+    else if (kind === 'cstart') e.countStart(note, ch ?? 0);
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
     else if (kind === 'tune') e.setTuning(tuneTable(note), !!ch);   // (#1795: the global tuning)
@@ -6099,7 +6108,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649); and whether the FM-1 builds the Wavetable's tables or plays the sine (D-190, D-1475)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes} ${b.lines.wtTablesBytes ? 1 : 0} ${b.lines.wtSine ? 1 : 0}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' || k === 'adapt' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'tune' ? `${fr} tune ${ch ? 1 : 0} ${tuneTable(n).join(' ')}` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' || k === 'adapt' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' || k === 'cstart' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

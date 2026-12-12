@@ -469,6 +469,29 @@ int main(void)
             check(what, w >= 0 && count(at, 0x40u) == 1 && fa >= 0 && w > fa && st > w && n == k1 - 1
                   && (double)(int32_t)(log_t[st] - log_t[w]) / FM1_TICKS_PER_US >= lead_us);
         }
+        play(0);
+        play_ms(200);
+        /* REC's count-in from a stop (#1893): the word (two bars, the transport after them), beat 1 on its k-th tick, PLAY's
+         * Start two bars on */
+        at = log_n;
+        clk_out_play(0xFAu, 0u);
+        eng_count_start(2u, 0u);
+        play_ms(4600);
+        {
+            int w = first(at, 0x20u), fa = first(at, 0xFAu), i, n = 0, b1 = -1;
+            for (i = w; w >= 0 && i < log_n && b1 < 0; i++)
+                if (log_b[i] == 0xF8u && ++n == (int)((log_p[w] >> 8) & 0x3Fu))
+                    b1 = i;
+            n = 0;
+            for (i = b1; b1 >= 0 && fa >= 0 && i < fa; i++)
+                n += log_b[i] == 0xF8u;
+            snprintf(what, sizeof what, "lead: REC's count-in from a stop: the word (two bars, the transport after), the Start "
+                     "two bars (%d ticks) after beat 1, then running on", n);
+            check(what, w >= 0 && ((log_p[w] >> 14) & 3u) == 2u && ((log_p[w] >> 16) & 1u) && b1 >= 0 && fa > b1
+                  && log_b[fa + 1] == 0xF8u && n == 192 && count(at, 0xFAu) == 1 && count(at, 0xFCu) == 0 && eng_transport_running());
+        }
+        play(0);
+        play_ms(200);
         check("a factory patch with Main loads again (lead)", load_factory() >= 0);
         set_tempo(120);
         eng_start_lead(0);
@@ -493,6 +516,42 @@ int main(void)
         eng_start_lead(0);
         play_ms(600);
         check("following MIDI clock: no lead, Bar Marker or catch-up goes out", count(at, 0x10u) + count(at, 0x20u) + count(at, 0x30u) == 0);
+        {                                           /* REC's count-in from a stop (#1893, eng_count_start): PLAY's Start asked
+                                                     * at the press waits through the count-in, then the transport runs on */
+            int fa2;
+            play_ms(300);
+            at = log_n;
+            clk_out_play(0xFAu, 0u);
+            eng_count_start(1u, 0u);
+            play_ms(1900);
+            check("REC's count-in from a stop: PLAY's Start waits through the bar, the clock goes on", count(at, 0xFAu) == 0
+                  && !eng_transport_running() && abs(count(at, 0xF8u) - 91) <= 2);
+            play_ms(300);
+            fa2 = first(at, 0xFAu);
+            check("  then the Start, and tick 0 with it", count(at, 0xFAu) == 1 && fa2 >= 0 && log_b[fa2 + 1] == 0xF8u
+                  && log_t[fa2 + 1] == log_t[fa2]);
+            play_ms(4000);
+            check("  the transport runs on past the pattern's pass: no Stop", count(at, 0xFCu) == 0 && eng_transport_running());
+            play(0);
+            play_ms(200);
+            at = log_n;
+            clk_out_play(0xFAu, 0u);
+            eng_count_start(1u, 0u);
+            play_ms(500);
+            clk_out_play(0u, 0u);                   /* (REC off or PLAY in the count-in: the Start asked for is dropped) */
+            eng_count_in(0u, 0u);
+            play_ms(3000);
+            check("  ended in the count-in: no Start, no Stop, stopped", count(at, 0xFAu) == 0 && count(at, 0xFCu) == 0
+                  && !eng_transport_running() && eng_once_state() == 0);
+            at = log_n;                             /* (on the SONG page: from its entry, Song Position and Continue) */
+            clk_out_play(0xFBu, 16u);
+            eng_count_start(1u, 96u);
+            play_ms(2300);
+            check("  from a Song Position: Continue after the bar, the run from there (16 sixteenths in)", count(at, 0xFBu) == 1
+                  && count(at, 0xFAu) == 0 && eng_run_ticks() >= 96 && eng_run_ticks() < 96 + 24);
+            play(0);
+            play_ms(200);
+        }
     }
 
     at = log_n;                                     /* MIDI clock in drives the clock: nothing passed on, no own clock */

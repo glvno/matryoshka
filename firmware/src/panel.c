@@ -13,7 +13,8 @@ static void leds_play(void);
 static void leds_panel(void);
 static void leds_avail(void);
 static void midi_send(uint32_t status, uint32_t d1, uint32_t d2);
-static void midi_send_play(uint32_t b, uint32_t spp);   /* PLAY's Start 0xFA, Continue 0xFB after Song Position spp, Stop 0xFC */
+static void midi_send_play(uint32_t b, uint32_t spp);   /* PLAY's Start 0xFA, Continue 0xFB after Song Position spp, Stop 0xFC
+                                                         * (0: the one still waiting for its edge is dropped) */
 static void preset_step(int32_t d);                     /* PRESET: the next / previous patch */
 static void save_state(void);                           /* SAVE */
 static void settings_store(void);                       /* the settings record now, alone (HOME + SAVE on the quick start) */
@@ -471,22 +472,29 @@ static void panel_patch_follow(void)
 static void play_toggle(void)                       /* PLAY: the transport (the Main module's run output and clock); a stop
                                                      * ends recording too (#395: PLAY stops everything). A start in step
                                                      * record makes it a live take: REC records (the owner, 2026-11-02,
-                                                     * D-804; seq_rec_press ends step record). On the SONG page a start
-                                                     * plays from the cursor's entry, with Song Position and Continue (#596) */
+                                                     * D-804; seq_rec_press ends step record), with COUNT-IN after the
+                                                     * count-in, the transport held (seq_count_start, #1893). On the SONG
+                                                     * page a start plays from the cursor's entry, with Song Position and
+                                                     * Continue (#596) */
 {
-    int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && sr_on;   /* (in play once's count-in:
-                                                     * it stops, #632) */
+    int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && sr_on;   /* (in a count-in from a
+                                                     * stop, play once's or REC's: it stops, #632) */
     uint32_t spp = run ? song_play_spp() : 0u;
-    if (run || was)                                 /* (asked first: main.c sends it with the render that starts or stops) */
-        midi_send_play(!run ? 0xFCu : spp ? 0xFBu : 0xFAu, spp);
-    if (spp)
-        eng_transport_at(spp * 6u, 0);
-    else
-        eng_transport(run);
-    if (!eng_transport_running() && seq_rec)
-        seq_rec_off();
-    if (take && eng_transport_running())
+    if (take && seq_count_start())
         seq_rec_press();
+    else {
+        /* (asked first: main.c sends it with the render that starts or stops; a count-in from a stop ended: the Start
+         * REC's asked for is dropped, 0) */
+        midi_send_play(!run ? (was ? 0xFCu : 0u) : spp ? 0xFBu : 0xFAu, spp);
+        if (spp)
+            eng_transport_at(spp * 6u, 0);
+        else
+            eng_transport(run);
+        if (!eng_transport_running() && seq_rec)
+            seq_rec_off();
+        if (take && eng_transport_running())
+            seq_rec_press();
+    }
     leds_play();
     ui_dirty = ui_dirty ? ui_dirty : 1;
 }
@@ -1434,9 +1442,10 @@ static void panel_edges(uint32_t p, uint32_t rel)
         sr_rec_tap();                               /* REC on the SEQ page: stopped, step record on / off; running, as below
                                                      * (the owner, 2026-11-02: D-548, D-804) */
     else if ((rel & (1u << BTN_REC)) && !rec_held_used) {   /* REC (#395): the same on every other page, the page stays.
-                                                     * Stopped: the transport starts (as PLAY) and it records; running: it
-                                                     * records; recording: it ends, the transport goes on */
-        if (!seq_rec && !eng_transport_running())
+                                                     * Stopped: the transport starts (as PLAY) and it records, with COUNT-IN
+                                                     * after the count-in, the transport held (seq_count_start, #1893);
+                                                     * running: it records; recording: it ends, the transport goes on */
+        if (!seq_rec && !eng_transport_running() && !seq_count_start())
             play_toggle();
         seq_rec_press();
     }
@@ -1590,8 +1599,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             play_auto = 0;
             ui_dirty = ui_dirty ? ui_dirty : 1;
         }
-        if (st == 1 && !help_on) {
-            uint32_t b = eng_once_beat();
+        if (st == 1 && !help_on && seq_cin != 3u) {   /* (REC's count-in from a stop: seq_cin_poll names its beats) */
+            uint32_t b = eng_once_ticks() / eng_beat_ticks();
             if (b != beat_seen && b < eng_bar_ticks() / eng_beat_ticks()) {   /* (the time signature's beats, #1011: 7 at most) */
                 char m[] = MSG_COUNT_IN " 1";
                 m[sizeof m - 2u] = (char)('1' + b);

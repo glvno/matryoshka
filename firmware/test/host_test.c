@@ -267,6 +267,11 @@ int main(int argc, char **argv)
 #ifdef ENG_COUNT_IN
             eng_count_in(eng_ticks(), note);
 #endif
+        } else if (!strcmp(kind, "cstart")) {    /* (#1893) REC's count-in from a stop: n bars, then the transport from ch ticks */
+            fscanf(ev, "%u %u", &note, &ch);
+#ifdef ENG_COUNT_START
+            eng_count_start(note, ch);
+#endif
         } else if (!strcmp(kind, "meter")) {     /* (#1011) the global time signature: an index into METER_BAR */
             fscanf(ev, "%u", &note);
 #ifdef ENG_METER

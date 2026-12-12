@@ -372,6 +372,11 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   the editor). After the count-in the bar says `PLAY ONCE` and the FM-1's Start reaches the editor; half a pass in it
   still runs, and after the pass it stops by itself (its Stop reaches the editor). SEQ held + PLAY again, then PLAY a beat
   later, must end it with nothing started.
+- **REC's count-in from a stop (`recCountIn`, issue #1893, [D-803](ledger/steps.md#D-803), [D-1560](ledger/steps.md#D-1560)):**
+  on the 808 Kit with GLO › TIME › TEMPO › COUNT-IN at 1 BAR, REC on the device page while stopped must show `COUNT-IN`
+  with the transport still stopped (no Start reaches the editor); the FM-1's Start must reach the editor a bar after
+  REC, and the transport must run on after that. REC, then REC again during the count-in, must leave it stopped. The
+  scenario sets COUNT-IN back to OFF when it ends.
 - **A Harmonizer's chord keys (`harmKeys`, issue #1053, [D-643](ledger/editor.md#D-643),
   [D-781](ledger/modules.md#D-781), [D-958](ledger/editor.md#D-958)):** Monolith D with its Harmonizer on. Under Live,
   at octaves 0, +1 and -1, one of the FM-1's seven lowest keys must name its chord on the bar (`CHORD: MAJ`) and send

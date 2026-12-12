@@ -64,8 +64,11 @@ static void mlog_add(uint32_t s, uint32_t a, uint32_t b)
     midi_out++;
 }
 static void midi_send(uint32_t status, uint32_t d1, uint32_t d2) { mlog_add(status, d1, d2); }
-static void midi_send_play(uint32_t b, uint32_t spp)   /* (Song Position before a Continue: F2, its two bytes) */
+/* (Song Position before a Continue: F2, its two bytes; 0 drops the one waiting for its edge, here none: they go at once) */
+static void midi_send_play(uint32_t b, uint32_t spp)
 {
+    if (!b)
+        return;
     if (b == 0xFBu)
         mlog_add(0xF2u, spp & 127u, spp >> 7 & 127u);
     mlog_add(b, 0xFFu, 0xFFu);
@@ -4612,81 +4615,101 @@ int main(void)
                 got += ((w[i] >> 12) & 127u) == seq_row_note(map, 6);
             check("the live take: black key 7 recorded as row 7's note", seq_black(15) == 6 && got == n1 + 1);
         }
-        {                                                   /* the count-in (#414): GLO > TIME > TEMPO > COUNT-IN; the bars count
-                                                             * from the transport's start (eng_run_ticks) */
+        {                                                   /* the count-in (#414): GLO > TIME > TEMPO > COUNT-IN; only from a
+                                                             * stop (#1893): running, REC punches in at once */
             int32_t rel;
             uint32_t guard;
             tap(BTN_REC);                                   /* REC off, the transport runs on */
             cfg.count_in = 1;
-            tap(BTN_REC);                                   /* running: REC on, the count-in begins at the next bar line */
-            check("COUNT-IN 1 BAR, REC while running: REC on, the count-in runs, nothing records yet, the bar says COUNT-IN",
-                  seq_rec && seq_cin && !E.trk_rec && !strcmp(msg_text, MSG_COUNT_IN) && eng_transport_running());
-            for (guard = 0; seq_cin == 1u && guard < 10u; guard++) {
-                eng_render(l, r, 128);
-                loop();
-            }
-            rel = eng_run_ticks();
-            check("  it ends on the bar line a bar after the next one", seq_cin == 2u && seq_cin_end % 96u == 0u
-                  && seq_cin_end > (uint32_t)rel + 96u && seq_cin_end <= (uint32_t)rel + 192u);
-            for (guard = 0; seq_cin && seq_cin_end - (uint32_t)eng_run_ticks() > 96u - 25u && guard < 100000u; guard++) {
-                eng_render(l, r, 128);
-                loop();
-            }
-            check("  beat 2 of the count: the bar says COUNT-IN 2, nothing records", seq_cin == 2u && !strcmp(msg_text, MSG_COUNT_IN " 2") && !E.trk_rec);
-            check("  REC's LED on the device page: on in the beat's first half", (host_led_mask(fm1_led, 0) >> BTN_REC & 1u) == ((uint32_t)(eng_run_ticks() - (int32_t)(seq_cin_end - 96u)) % 24u < 12u));
-            n0 = eng_steps_notes((uint32_t)drums, &w);
-            th = thru_head;
-            panel_keys(1u << 15);                           /* G#4 during the count: heard through DRUMS, not recorded */
-            blocks(10);
-            panel_keys(0);
-            blocks(2);
+            blocks(30);                                     /* (mid-bar) */
             loop();
-            check("  a key played during the count-in sounds through the track and is not recorded", thru_heard(th, (uint32_t)drums, seq_row_note(map, 6))
-                  && eng_steps_notes((uint32_t)drums, &w) == n0 && !E.trk_rec);
-            for (guard = 0; seq_cin && guard < 100000u; guard++) {
+            rel = eng_run_ticks();
+            tap(BTN_REC);                                   /* running: REC on, recording at once */
+            check("COUNT-IN 1 BAR, REC while running: it records at once from the step playing, no count-in, no restart (#1893)",
+                  seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u) && !strcmp(msg_text, MSG_REC "DRUMS")
+                  && eng_transport_running() && eng_once_state() == 0 && rel > 0 && eng_run_ticks() >= rel);
+            for (guard = 0; guard < 400u; guard++) {        /* (a bar on: still recording, nothing counted) */
                 eng_render(l, r, 128);
                 loop();
             }
-            rel = eng_run_ticks();
-            check("  at the bar line: the count-in ends, DRUMS records, the bar names it", !seq_cin && seq_rec && (E.trk_rec >> E.node[drums].trk & 1u)
-                  && !strcmp(msg_text, MSG_REC "DRUMS") && rel >= 0 && (uint32_t)rel % 96u < 2u);
+            check("  a bar on: still recording, no COUNT-IN", seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u)
+                  && eng_run_ticks() > rel);
             tap(BTN_REC);
             tap(BTN_PLAY);
             blocks(1);                                      /* (the engine takes the stop: a start within the same block is
                                                              * none to it, and the tracks' bars go on from the old start) */
             cfg.count_in = 2;
-            tap(BTN_REC);                                   /* stopped: the transport starts, two bars of count-in from its start */
-            check("COUNT-IN 2 BARS, REC while stopped: the transport starts, the count-in runs from its start", seq_rec && seq_cin
-                  && eng_transport_running() && !E.trk_rec);
-            for (guard = 0; seq_cin == 1u && guard < 10u; guard++) {
-                eng_render(l, r, 128);
+            {                                               /* #1893: from a stop the count-in is time before the pattern: the
+                                                             * transport held, the cursor waiting, then the take from step 1 */
+                int m0 = mlen, moved = 0, b, key = -1, saw22 = 0;
+                uint32_t t0 = eng_ticks(), ticks;
+                tap(BTN_REC);
+                check("COUNT-IN 2 BARS, REC while stopped (#1893): REC on, the count-in counts with the transport held, PLAY's Start asked",
+                      seq_rec && seq_cin == 3u && !eng_transport_running() && eng_once_state() == 1 && sent(m0, 0xFAu, 0xFFu, 0xFFu));
+                for (guard = 0; seq_cin && guard < 100000u; guard++) {
+                    eng_render(l, r, 128);
+                    moved |= eng_steps_pos((uint32_t)drums) >= 0 || eng_run_ticks() >= 0 || eng_transport_running();
+                    loop();
+                    if (seq_cin && eng_once_ticks() >= 24u * 5u + 1u && eng_once_ticks() < 24u * 6u)
+                        saw22 |= seq_cin == 3u && !strcmp(msg_text, MSG_COUNT_IN " 2.2");
+                    if (moved)
+                        break;
+                }
+                ticks = eng_ticks() - t0;
+                check("  bar 2, beat 2: the bar says COUNT-IN 2.2", saw22);
+                check("  through the count-in the transport stays stopped and the cursor waits at the start", moved
+                      && eng_run_ticks() >= 0 && eng_run_ticks() <= 1 && eng_steps_pos((uint32_t)drums) == 0);
+                check("  the transport starts two bars after REC, on the downbeat, the take with it: DRUMS records from step 1",
+                      ticks >= 192u && ticks <= 193u && !seq_cin && seq_rec && (E.trk_rec >> E.node[drums].trk & 1u)
+                      && !strcmp(msg_text, MSG_REC "DRUMS"));
+                printf("      (REC from a stop: the transport started %u ticks after REC)\n", (unsigned)ticks);
+                n0 = eng_steps_notes((uint32_t)drums, &w);
+                for (b = 0; b < 11 && key < 0; b++) {       /* a row with no note on step 1 */
+                    int hit = 0;
+                    for (i = 0; i < n0; i++)
+                        hit |= (w[i] & 63u) == 0u && ((w[i] >> 12) & 127u) == seq_row_note(map, (uint32_t)b) && !(w[i] >> 31);
+                    if (!hit)
+                        key = b;
+                }
+                panel_keys(1u << BLACK_N[key]);             /* on the downbeat: the first note of the take */
+                blocks(6);
+                panel_keys(0);
+                blocks(2);
                 loop();
+                {
+                    int n = eng_steps_notes((uint32_t)drums, &w), got = 0;
+                    for (i = 0; i < n; i++)
+                        got += (w[i] & 63u) == 0u && ((w[i] >> 12) & 127u) == seq_row_note(map, (uint32_t)key) && !(w[i] >> 31);
+                    check("  a note played on the downbeat lands on step 1", key >= 0 && got == 1);
+                }
+                tap(BTN_REC);                               /* (REC off, the transport runs on) */
+                tap(BTN_PLAY);
+                blocks(1);
             }
-            check("  it ends 192 ticks after the start", seq_cin == 2u && seq_cin_end == 192u);
-            for (guard = 0; seq_cin && eng_run_ticks() < 24 * 5 + 1 && guard < 100000u; guard++) {
-                eng_render(l, r, 128);
-                loop();
-            }
-            check("  bar 2, beat 2: the bar says COUNT-IN 2.2", seq_cin == 2u && !strcmp(msg_text, MSG_COUNT_IN " 2.2"));
             tap(BTN_REC);
-            check("  REC again during the count-in: REC off, nothing recorded, the transport goes on", !seq_rec && !seq_cin && !E.trk_rec
-                  && eng_transport_running() && !strcmp(msg_text, MSG_REC_OFF));
+            blocks(4);
+            loop();
             tap(BTN_REC);
-            check("  REC once more: a new count-in", seq_rec && seq_cin);
+            blocks(1);
+            loop();
+            check("  REC again during the count-in: REC off, nothing recorded, the transport stays stopped and no count-in goes on",
+                  !seq_rec && !seq_cin && !eng_transport_running() && eng_once_state() == 0 && !strcmp(msg_text, MSG_REC_OFF));
+            tap(BTN_REC);
+            check("  REC once more: a new count-in", seq_rec && seq_cin == 3u);
             tap(BTN_PLAY);
-            check("  PLAY during the count-in: all stopped, nothing recorded", !seq_rec && !seq_cin && !eng_transport_running() && !E.trk_rec);
+            blocks(1);
+            loop();
+            check("  PLAY during the count-in: all stopped, nothing recorded", !seq_rec && !seq_cin && !eng_transport_running()
+                  && eng_once_state() == 0);
             {                                               /* (D-803 amended 2026-11-07: REC's count-in clicks as play
                                                              * once's, on the analog output only) */
                 uint32_t on = 0, onsets = 0, hi = 0, first = 0xFFFFFFFFu;
-                blocks(1);                                  /* (the engine takes the stop) */
                 cfg.count_in = 2;
-                tap(BTN_REC);                               /* stopped: the transport starts, two bars from its start */
+                tap(BTN_REC);                               /* stopped: two bars counted in, the transport held */
                 for (guard = 0; seq_cin && guard < 100000u; guard++) {
                     int32_t c[128], d[128];
-                    uint32_t j;
-                    int32_t rt;
+                    uint32_t j, ot = eng_once_ticks();
                     eng_render(l, r, 128);
-                    rt = eng_run_ticks();
                     for (j = 0; j < 128u; j++)
                         c[j] = l[j], d[j] = r[j];
                     if (eng_click_mix(c, d, 128)) {
@@ -4696,21 +4719,22 @@ int main(void)
                         }
                         if (!on) {
                             onsets++;
-                            first = first == 0xFFFFFFFFu ? (uint32_t)rt : first;
+                            first = first == 0xFFFFFFFFu ? ot : first;
                         }
                         on = 1;
                     } else
                         on = 0;
                     loop();
                 }
-                check("COUNT-IN 2 BARS: REC's count-in clicks on each beat, 8 from the transport's start, a quarter of full scale, on the analog output only",
-                      onsets == 8u && first <= 1u && hi >= 16000u && hi <= 16400u);
-                printf("      (REC's count-in: %u clicks, the first %u ticks after the start)\n", (unsigned)onsets, (unsigned)first);
+                check("COUNT-IN 2 BARS: REC's count-in clicks on each beat, 8 before the transport starts, a quarter of full scale, on the analog output only",
+                      onsets == 8u && first == 0u && hi >= 16000u && hi <= 16400u);
+                printf("      (REC's count-in: %u clicks)\n", (unsigned)onsets);
                 blocks(12);
                 {
                     int32_t c[128], d[128];
                     eng_render(c, d, 128);
-                    check("  after the count-in: no click, REC records", !eng_click_mix(c, d, 128) && seq_rec && !seq_cin);
+                    check("  after the count-in: no click, REC records, the transport runs", !eng_click_mix(c, d, 128) && seq_rec && !seq_cin
+                          && eng_transport_running());
                 }
                 tap(BTN_REC);                               /* (REC off) */
             }
@@ -4757,6 +4781,40 @@ int main(void)
                 eng_clock_external(0);
                 blocks(2);
                 loop();
+                {   /* #1893: the leader's REC from a stop (its lead word: a count-in, then the transport after it): REC
+                     * here joins it with the transport stopped, and the take starts with the transport on its downbeat */
+                    uint32_t at;
+                    eng_clock_external(1);
+                    for (k2 = 0; k2 < 4u; k2++) {
+                        eng_clock_tick();
+                        blocks(1);
+                        loop();
+                    }
+                    at = eng_clock_count() + 1u;
+                    eng_count_in_clk(at, 1u);
+                    eng_transport_clk(0u, at + 96u);
+                    for (k2 = 0; k2 < 30u; k2++) {
+                        eng_clock_tick();
+                        blocks(1);
+                        loop();
+                    }
+                    tap(BTN_REC);
+                    check("FM-1 LINK, the leader's REC from a stop (#1893): REC here joins its count-in, stopped, no count-in of its own",
+                          seq_rec && seq_cin == 3u && eng_once_state() == 0 && eng_run_ticks() < 0 && eng_count_in_left(&bars) > 0);
+                    for (k2 = 0; seq_cin && k2 < 200u; k2++) {
+                        eng_clock_tick();
+                        blocks(1);
+                        loop();
+                    }
+                    check("  on the leader's downbeat the transport starts, the cursor on step 1, and the armed track records",
+                          !seq_cin && seq_rec && (E.trk_rec >> E.node[drums].trk & 1u) && eng_run_ticks() >= 0 && eng_run_ticks() <= 1
+                          && eng_steps_pos((uint32_t)drums) == 0);
+                    tap(BTN_REC);
+                    eng_transport(0);
+                    eng_clock_external(0);
+                    blocks(2);
+                    loop();
+                }
                 tap(BTN_PLAY);                              /* (running again, as before) */
             }
         }

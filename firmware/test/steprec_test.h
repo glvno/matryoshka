@@ -511,11 +511,37 @@ static void steprec_suite(void)
         eng_transport(1);
         blocks(1);
         loop();
-        check("COUNT-IN 1 BAR: a MIDI Start in step record counts in first, nothing records yet", !sr_on && seq_rec && seq_cin
-              && !E.trk_rec);
+        check("COUNT-IN 1 BAR: a MIDI Start in step record (a running transport): a live take at once, no count-in (#1893)",
+              !sr_on && seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u));
         eng_transport(0);
         blocks(1);
         loop();
+        tap(BTN_PLAY);                                  /* #1893: PLAY in step record with COUNT-IN: the count-in first, the
+                                                         * transport held, the cursor waiting at step 1 */
+        check("COUNT-IN 1 BAR: PLAY in step record counts in with the transport held, nothing records", !sr_on && seq_rec
+              && seq_cin == 3u && !eng_transport_running() && eng_once_state() == 1 && eng_steps_pos((uint32_t)drums) < 0);
+        {
+            uint32_t t0 = eng_ticks(), early = 0;
+            int32_t p0 = inst_pool[E.node[drums].inst0].s.stp.pos;   /* (the playhead itself: eng_steps_pos says -1 stopped) */
+            for (k2 = 0; !eng_transport_running() && k2 < 4000u; k2++) {
+                blocks(1);
+                early |= !eng_transport_running() && inst_pool[E.node[drums].inst0].s.stp.pos != p0;
+                loop();
+            }
+            check("  the cursor waits through the bar; the transport starts on its downbeat, at step 1, and the take with it",
+                  !early && eng_ticks() - t0 >= 96u && eng_ticks() - t0 <= 97u && eng_steps_pos((uint32_t)drums) == 0
+                  && !seq_cin && seq_rec && (E.trk_rec >> E.node[drums].trk & 1u));
+        }
+        tap(BTN_PLAY);
+        check("  PLAY stops it: step record again", sr_on == 2u && !seq_rec && !eng_transport_running());
+        tap(BTN_PLAY);                                  /* (PLAY during that count-in: stopped, step record again) */
+        blocks(2);
+        loop();
+        tap(BTN_PLAY);
+        blocks(1);
+        loop();
+        check("  PLAY during the count-in: all stopped, no count-in goes on, step record again", sr_on == 2u && !seq_rec
+              && !seq_cin && !eng_transport_running() && eng_once_state() == 0);
         panel_held |= 1u << BTN_SEQ;                    /* (play once: SEQ held + PLAY) */
         panel_edges(1u << BTN_SEQ, 0);
         panel_held |= 1u << BTN_PLAY;

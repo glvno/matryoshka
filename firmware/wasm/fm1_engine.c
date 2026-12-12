@@ -149,6 +149,7 @@ WASM_EXPORT("fm1e_transport") void fm1e_transport(uint32_t on) { eng_transport((
 WASM_EXPORT("fm1e_transport_at") void fm1e_transport_at(uint32_t ticks, uint32_t wait) { eng_transport_at(ticks, (int)wait); }   /* MIDI Start, Continue after a Song Position (#870, #596) */
 WASM_EXPORT("fm1e_running") uint32_t fm1e_running(void) { return (uint32_t)eng_transport_running(); }
 WASM_EXPORT("fm1e_once") void fm1e_once(void) { eng_play_once(); }
+WASM_EXPORT("fm1e_count_start") void fm1e_count_start(uint32_t bars, uint32_t at) { eng_count_start(bars, at); }   /* (#1893) */
 WASM_EXPORT("fm1e_count_in") void fm1e_count_in(uint32_t bars) { eng_count_in(eng_ticks(), bars); }
 WASM_EXPORT("fm1e_tempo") void fm1e_tempo(uint32_t bpm) { eng_tempo_global(bpm); }   /* 0: each patch its own */
 WASM_EXPORT("fm1e_meter") void fm1e_meter(uint32_t m) { eng_meter(m); }   /* the global time signature (#1011) */

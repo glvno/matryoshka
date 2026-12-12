@@ -85,6 +85,7 @@ function play(p: Patch, evs: Ev[], end: number, ids: (sourceIndex: number) => nu
     else if (kind === 'tick') e.clockTick();
     else if (kind === 'once') e.playOnce();
     else if (kind === 'cin') e.countIn(note);
+    else if (kind === 'cstart') e.countStart(note, ch ?? 0);
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;
     else if (kind === 'fill') e.setFill(!!note);

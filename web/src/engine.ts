@@ -437,6 +437,9 @@ export class Engine {
   private once = 0;
   private cin = 0;
   private cinFirst = false;
+  /** REC's count-in from a stop (countStart): its bars (0: play once's one) and the clock ticks into the song it starts at */
+  private onceBars = 0;
+  private onceAt = 0;
   private clickK = -1;
   private clickHalf = 1;
   /** the click of this render (both count-ins), added after the patch is held to full scale (engine.c eng_click_mix: on
@@ -1879,9 +1882,11 @@ export class Engine {
 
   /** REC's count-in click (D-803; engine.c eng_count_in, the same): a click on each beat of `bars` bars from the transport's
    * start or, running already at `at` (the clock's ticks then), from the next bar line, as the FM-1's REC counts them
-   * (seq_ui.c seq_cin_poll); 0 bars: none. The editor's own REC has no count-in: the FM-1 tab asks for it */
+   * (seq_ui.c seq_cin_poll); 0 bars: none, which also ends REC's count-in from a stop (countStart), the transport left
+   * stopped. The editor's own REC has no count-in: the FM-1 tab asks for it */
   countIn(bars: number, at = this.ticks): void {
     this.cinReq = { at: at >>> 0, bars };
+    if (!bars && this.once === 1 && this.onceBars) this.onceEnd();
   }
 
   /** play once (#632; engine.c eng_play_once, the same): the transport stops, a bar of the meter is counted in on the
@@ -1892,9 +1897,17 @@ export class Engine {
     this.running = false;
     for (const node of this.tracks) (node.inst[0].state as StepsState).once = 0;
     this.once = 1;
+    this.onceBars = 0;
     this.cin = 0;
     this.cinFirst = true;
     this.tickAcc = 0;
+  }
+  /** REC's count-in from a stop (D-803, #1893; engine.c eng_count_start, the same): play once's count-in of `bars` bars
+   * (beat 1 of each higher), the transport held stopped; then it runs on as PLAY's would, `at` clock ticks into the song */
+  countStart(bars: number, at = 0): void {
+    this.playOnce();
+    this.onceBars = bars;
+    this.onceAt = at;
   }
   /** play once: 0 not, 1 counting in, 2 playing */
   get onceState(): number {
@@ -1904,11 +1917,17 @@ export class Engine {
     this.once = 0;
     for (const node of this.tracks) (node.inst[0].state as StepsState).once = 0;
   }
-  /** play once's count-in is over: the transport starts, each track the clock steps counts its passes */
+  /** the count-in is over: the transport starts. Play once: each track the clock steps counts its passes; REC's
+   * (countStart): it runs on from onceAt */
   private onceStart(): void {
-    this.once = 2;
     this.running = true;
     this.tickAcc = 0;
+    if (this.onceBars) {
+      this.once = 0;
+      this.topFf = this.onceAt;
+      return;
+    }
+    this.once = 2;
     const song = this.song.song > 0 ? this.song.songs[this.song.song - 1]?.length ?? 0 : 0;
     for (const node of this.tracks) (node.inst[0].state as StepsState).once = node.connected.clk ? 0 : (song || 1) + 2;
   }
@@ -2377,7 +2396,7 @@ export class Engine {
       if (this.gl.r.length || this.gl.h.length || this.gl.dir) this.glTick();   // (a preset load's glides and dip, #1545)
       this.adBlock();   // (the chord, and adapt's glide, #1834)
       const { bar, beat } = METERS[meterOf(this.meter)]; // (the global time signature's, #1011)
-      if (this.once === 1 && this.cin >= bar) this.onceStart();
+      if (this.once === 1 && this.cin >= bar * (this.onceBars || 1)) this.onceStart();
       // the transport this block (engine.c the same, #870): MIDI Start (transportTop) running stops it for a block, its MIDI
       // ticks held for the start; it starts on a MIDI tick, tick 0 (after a MIDI Start with no clock yet, up to TOP_WAIT)
       let run = this.running, held = false, ff = 0;
@@ -2451,7 +2470,8 @@ export class Engine {
         else if (seen) {
           const before = this.cin;
           this.cin += nt;
-          if (this.cin < bar && Math.floor(this.cin / beat) > Math.floor(before / beat)) clickAt = Math.max(0, tick);
+          if (this.cin < bar * (this.onceBars || 1) && Math.floor(this.cin / beat) > Math.floor(before / beat))
+            (clickAt = Math.max(0, tick)), (accent = Math.floor(this.cin / beat) * beat % bar === 0);
         }
       }
       // REC's count-in (D-803, as the FM-1's REC counts the bars): a click on each beat from the bar it starts on, beat 1 higher

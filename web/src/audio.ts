@@ -297,6 +297,13 @@ export class AudioHost {
     this.send({ t: 'once' });
   }
 
+  /** REC's count-in from a stop (D-803, #1893, Engine.countStart): `bars` bars counted in with the transport held, then it
+   * runs on from `at` clock ticks into the song (onRun follows it) */
+  countStart(bars: number, at: number): void {
+    this.transportOn = false;
+    this.send({ t: 'once', bars, at });
+  }
+
   /** REC's count-in click (D-803, Engine.countIn): `bars` bars of clicks from the transport's start or the next bar line; 0 none */
   countIn(bars: number): void {
     this.send({ t: 'cin', bars });

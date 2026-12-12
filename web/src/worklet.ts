@@ -32,8 +32,9 @@ export type HostMsg =
   | { t: 'bypass'; id: number; on: boolean }
   | { t: 'range'; id: number; index: number; name: string; range: Range | null }
   | { t: 'transport'; on: boolean }
-  /** play once (#632, Engine.playOnce): a bar counted in with a click, the pattern or song once, then it stops */
-  | { t: 'once' }
+  /** play once (#632, Engine.playOnce): a bar counted in with a click, the pattern or song once, then it stops; with
+   * `bars`, REC's count-in from a stop (Engine.countStart): those bars, then the transport runs on from `at` clock ticks */
+  | { t: 'once'; bars?: number; at?: number }
   | { t: 'cin'; bars: number }
   /** the global tempo (D-907), null: each patch its own */
   | { t: 'tempo'; bpm: number | null }
@@ -271,6 +272,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'unenvwatch') this.envs.delete(m.key);
         else if (m.t === 'listen') this.listen.set(m.srcs);
         else if (m.t === 'transport') this.engine.transport(m.on);
+        else if (m.t === 'once' && m.bars) this.engine.countStart(m.bars, m.at ?? 0);
         else if (m.t === 'once') this.engine.playOnce();
         else if (m.t === 'cin') this.engine.countIn(m.bars);
         else if (m.t === 'tempo') this.engine.tempoGlobal = m.bpm;

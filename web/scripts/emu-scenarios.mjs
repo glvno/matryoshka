@@ -2728,6 +2728,39 @@ async function main() {
       await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
+    async recCountIn() {   // #1893 (D-803): REC from a stop with COUNT-IN counts in with the transport held, then starts it
+      await check('rec count-in: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      const set = await setCountIn(1);
+      try {
+        await check('rec count-in: GLO > TIME > TEMPO > COUNT-IN at 1 BAR', set === '1 BAR', `read ${set}`);
+        await emu.waitOwnPage(3000);
+        const bar = 4 * 60000 / ((await tempo()) ?? 120);
+        const t0 = await emu.now();
+        await emu.tap(B.rec);
+        await emu.elapse(Math.min(600, bar / 3));
+        const st = await T();
+        await check('rec count-in: REC, stopped: the bar counts in (COUNT-IN)', await emu.text('COUNT-IN'));
+        await check('rec count-in: the transport stays stopped during the count-in (no Start reached the editor)',
+          !st.deviceRunning && !st.playing, `FM-1 ${st.deviceRunning ? 'running' : 'stopped'}, editor ${st.playing ? 'playing' : 'stopped'}`);
+        const ran = await until(async () => (await T()).deviceRunning, bar + 3000);
+        const t1 = await emu.now();
+        await check('rec count-in: the FM-1 starts after the bar, its Start reaching the editor', !!ran && t1 - t0 >= bar - 100,
+          `running ${t1 - t0} ms after REC, a bar is ${bar} ms`);
+        await emu.elapse(bar);
+        await check('rec count-in: then it runs on', (await T()).deviceRunning && !(await emu.text('COUNT-IN')));
+        await emu.tap(B.rec);                          // (REC off)
+        await emu.tap(B.play);                         // (stopped)
+        await emu.elapse(300);
+        await emu.tap(B.rec);                          // REC in the count-in again: REC off, nothing starts
+        await emu.elapse(Math.min(600, bar / 3));
+        await emu.tap(B.rec);
+        await emu.elapse(bar + 1000);
+        await check('rec count-in: REC again in the count-in ends it, nothing starts', !(await T()).deviceRunning);
+        await emu.snap('rec-count-in');
+      } finally {
+        await setCountIn(0);
+      }
+    },
     async clickAlways() {   // D-1478: GLO > TIME > TEMPO > CLICK ALWAYS clicks each beat while the transport runs (the analog output only)
       await check('click always: Init opens, synced (no pattern: only the click sounds)', await openSynced('Init'));
       const onsetsOf = (win) => win.filter((w, i) => w[1] > LOUD && (i === 0 || win[i - 1][1] <= LOUD)).map((w) => w[0]);

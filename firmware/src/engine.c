@@ -1212,10 +1212,16 @@ static volatile uint8_t fill_on;      /* FILL held (#674, eng_fill): notes with 
  * it) counts once_gen up and the next block takes it (once_seen); the engine's state (once_st: 0 not, 1 counting in, 2
  * playing), the transport while it plays (once_run: eng_transport_running adds it), the count-in's ticks, its first
  * block to come, the transport's edge in this render made by play once (eng_clock_out: 2 / -2); the click sounding:
- * its sample (-1 none) and half period */
+ * its sample (-1 none) and half period. once_req: eng_count_start's count-in asked with it (0: play once's), once_k the
+ * one counting: bits 30..31 its bars (0: play once, one bar, its passes), bits 0..29 the run tick the transport then
+ * starts on (ONCE_BARS, ONCE_AT) */
 static volatile uint8_t once_cmd, once_gen, once_st, once_run;
 static uint8_t once_seen, once_first, once_edge;
 static uint32_t once_cin;
+static volatile uint32_t once_req ENG_POOL;
+static uint32_t once_k ENG_POOL;
+#define ONCE_BARS (once_k >> 30 ? once_k >> 30 : 1u)
+#define ONCE_AT (once_k & 0x3FFFFFFFu)
 /* play once: the sample of this block where the last Steps track still playing its passes ends them (steps_once_at; -1
  * not in this block). From there no track plays a note more: a shorter track loops until then (D-820) */
 static int32_t once_end_at = -1;
@@ -7238,12 +7244,17 @@ uint32_t eng_link_token(uint32_t *at)
 }
 void eng_link_catch(void) { lnk.catch = 1; }
 /* REC's count-in click (D-803; engine.ts countIn, the same): `bars` bars of clicks from the transport's start, or, running
- * already at `at` (eng_ticks then), from the next bar line; 0 bars: none (REC off) */
+ * already at `at` (eng_ticks then), from the next bar line; 0 bars: none (REC off), which also ends REC's count-in from a
+ * stop (eng_count_start), the transport left stopped */
 void eng_count_in(uint32_t at, uint32_t bars)
 {
     cin_req_at = at;
     cin_req_bars = (uint8_t)bars;
     cin_gen++;
+    if (!bars && once_req && eng_once_state() == 1) {
+        once_cmd = 2;
+        once_gen++;
+    }
 }
 /* FM-1 LINK (link_sync.h): `bars` bars from the clock counted clk, on the followed clock (render_voice converts it) */
 void eng_count_in_clk(uint32_t clk, uint32_t bars) { eng_count_in(clk, bars ? bars | 0x80u : 0u); }
@@ -7259,11 +7270,21 @@ int eng_transport_running(void) { return transport_on || (once_run && once_gen =
 void eng_play_once(void)
 {
     transport_on = 0;
+    once_req = 0;
+    once_cmd = 1;
+    once_gen++;
+}
+/* REC's count-in from a stop (D-803): play once's, `bars` bars (1, 2), then the transport runs on as PLAY's from `at`
+ * clock ticks into the song */
+void eng_count_start(uint32_t bars, uint32_t at)
+{
+    transport_on = 0;
+    once_req = (bars & 3u) << 30 | (at & 0x3FFFFFFFu);
     once_cmd = 1;
     once_gen++;
 }
 int eng_once_state(void) { return once_gen != once_seen ? (once_cmd == 1u ? 1 : 0) : once_st; }
-uint32_t eng_once_beat(void) { return once_gen != once_seen || once_st != 1u ? 0u : once_cin / METER_BEAT[meter]; }
+uint32_t eng_once_ticks(void) { return once_gen != once_seen || once_st != 1u ? 0u : once_cin; }
 void eng_meter(uint32_t m) { meter = (uint8_t)(m < METER_N ? m : METER_DEFAULT); }
 uint32_t eng_meter_get(void) { return meter; }
 uint32_t eng_bar_ticks(void) { return METER_BAR[meter]; }
@@ -7309,7 +7330,7 @@ static void once_end(void)
     for (t = 0; t < ENG_MAX_TRACKS; t++)
         E.trk_once[t] = 0;
 }
-int eng_start_waits(void) { return lnk.st != 0u; }
+int eng_start_waits(void) { return lnk.st != 0u || (once_st == 1u && once_k); }
 /* Bluetooth broadcast sync's leader (engine.h eng_sync_get; ble_sync_fw.h, D-1398): the clock as the last render left
  * it, read from the BLE event interrupt. The audio interrupt runs whole between two of its reads, so a render that came
  * in between shows as a new fol_heard, and the read is taken again. A render is one half (ENG_BLOCK samples, audio.c):
@@ -7384,7 +7405,7 @@ ENG_RARE int lnk_play(uint32_t n)
 /* play once's count-in under the lead (lnk.st 3): 1 when this block's tick ends its bar (the transport starts on it) */
 ENG_RARE int lnk_once_down(uint32_t n, uint32_t bar)
 {
-    if (once_cin + 1u < bar || !lnk_tick_here(n))
+    if (once_cin + 1u < bar * ONCE_BARS || !lnk_tick_here(n))
         return 0;
     lnk.st = 0;
     return 1;
@@ -7396,7 +7417,7 @@ ENG_RARE int lnk_once_first(int seen)
     if (!seen)
         return 0;
     if (E.ticks + 1u == lnk.at && !lnk.tok) {
-        lnk.tok = ENG_TOK_MARK | 1u << 8;
+        lnk.tok = ENG_TOK_MARK | ONCE_BARS << 8;
         lnk.tok_at = cko.n;
     }
     if ((int32_t)(E.ticks - lnk.at) < 0)
@@ -16999,12 +17020,14 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
             lnk.st = 0;
         if (c == 1u && E.loaded) {
             once_st = 1;
+            once_k = once_req;
             lnk.stop = once_early = 0;
             once_cin = 0;
             once_first = 1;
             if (lnk.lead && !clk_ext) {          /* (FM-1 LINK's lead: beat 1 on a tick of the clock that goes on) */
+                uint32_t spp = ONCE_AT / 6u;
                 lnk.st = 2;
-                lnk_ahead(ENG_TOK_LEAD | 1u << 14 | 1u << 16);
+                lnk_ahead(ENG_TOK_LEAD | ONCE_BARS << 14 | 1u << 16 | (spp < 16384u ? spp : 0u) << 17);
             } else
                 E.tick_acc = 0;
         }
@@ -17030,15 +17053,23 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
 #endif
         /* (ahead: FM-1 LINK's lead starts the transport on this block's tick, the clock going on: lnk_play, lnk_once_down) */
         uint8_t ahead = ENG_RARELY(lnk.st == 3u) ? (uint8_t)lnk_once_down(n, bar) : 0u;
-        if (ENG_RARELY(once_st == 1u && (once_cin >= bar || ahead))) {   /* play once's count-in is over: the transport starts, each */
-            uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song_n[E.song - 1u] : 1u;   /* track its passes (the clock */
-            once_st = 2;                                                                       /* steps counts) */
-            once_run = 1;
-            once_edge = 1;
-            for (k = 0; k < E.norder; k++) {
-                const node_t *nd = &E.node[E.order[k]];
-                if (nd->type == T_STEPS)
-                    E.trk_once[nd->trk] = ((nd->conn >> STEPS_I_CLK) & 1u) ? 0u : (uint8_t)(s + 2u);
+        /* the count-in is over: the transport starts. REC's (eng_count_start, once_k): it runs on as PLAY's, from ONCE_AT,
+         * its Start or Continue PLAY's, asked for at the press (clock_out.h) */
+        if (ENG_RARELY(once_st == 1u && (once_cin >= bar * ONCE_BARS || ahead))) {
+            if (once_k) {
+                once_st = 0;
+                transport_on = 1;
+                top_ff = ONCE_AT;
+            } else {                             /* (play once: each track counts its passes, the clock steps counts) */
+                uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song_n[E.song - 1u] : 1u;
+                once_st = 2;
+                once_run = 1;
+                once_edge = 1;
+                for (k = 0; k < E.norder; k++) {
+                    const node_t *nd = &E.node[E.order[k]];
+                    if (nd->type == T_STEPS)
+                        E.trk_once[nd->trk] = ((nd->conn >> STEPS_I_CLK) & 1u) ? 0u : (uint8_t)(s + 2u);
+                }
             }
         }
         if (ENG_RARELY(ramp_any))
@@ -17178,8 +17209,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                     seen = 1;
                 }
             }
-            if (ENG_RARELY(once_st == 1u)) {     /* play once's count-in (#632): beat 1's click on this block's first sample,
-                                                  * then one on each beat of the bar */
+            if (ENG_RARELY(once_st == 1u)) {     /* play once's count-in (#632), or REC's from a stop: beat 1's click on this
+                                                  * block's first sample, then one on each beat of its bars */
                 if (once_first) {
                     if (ENG_RARELY(lnk.st == 2u)) {   /* (FM-1 LINK's lead: beat 1 on its tick, lnk_once_first) */
                         if (lnk_once_first((int)seen)) {
@@ -17195,8 +17226,10 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                 } else if (seen) {
                     uint32_t before = once_cin;
                     once_cin += (uint32_t)E.tick_n;
-                    if (once_cin < bar && once_cin / beat > before / beat)
+                    if (once_cin < bar * ONCE_BARS && once_cin / beat > before / beat) {
                         click_at = E.tick_off > 0 ? E.tick_off : 0;
+                        accent = once_cin / beat * beat % bar == 0u;
+                    }
                 }
             }
             if (!run && !lnk.ext && (cin_gen == cin_seen || !(cin_req_bars & 0x80u)))   /* REC's count-in waits for the */
