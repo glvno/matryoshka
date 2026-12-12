@@ -71,15 +71,15 @@ describe('patterns and songs: the model', () => {
     expect(v.modules.find((m) => m.id === out.id)).not.toHaveProperty('seq');
   });
 
-  it('a pattern a track has not got plays its first; a pattern without its own length or rate takes the track\'s', () => {
+  it('a pattern a track has not got plays its first; a pattern without its own length, rate or swing takes the track\'s', () => {
     const { tracks } = rig([6]);
     const t = tracks[0];
     t.notes = [note(0, 1, 60)];
     t.patterns = [null, { notes: [note(1, 1, 61)], len: 3 }, {}];
-    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, own: true });
-    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, own: false });
-    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, own: true });
-    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, own: true });
+    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: true });
+    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: false });
+    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, swing: 50, own: true });
+    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, swing: 50, own: true });
     expect(patternOf(t, 40).own).toBe(false);
   });
 });
