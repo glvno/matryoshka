@@ -9,10 +9,14 @@
  *   down NAME / up NAME   a button held / let go
  *   turn KNOB N       a knob turned N clicks (SELECT ALGO K1 K2 K3 K4 PRESET; + clockwise)
  *   keydown K / keyup K   a key (1..27, left to right, F3 up at octave 0) held / let go
+ *   keysdown K,K,.. / keysup K,K,..   keys held / let go together, as a hand plays a chord (one pass of the loop)
  *   wait MS           time passing (the engine runs)
  *   listen MS         as wait, and what is heard goes to HEARD.txt
  * Every action takes at least 50 ms (ACTION_MS) with the engine running before the next one.
- * OUT.ppm is the LCD after the last action; STATE.json what the grader reads (never shown to the player). */
+ * OUT.ppm is the LCD after the last action; STATE.json what the grader reads (never shown to the player): the patch, the
+ * page, each track's patterns and notes, the songs, recording, the fill, the undo, the settings, the pattern store, and a
+ * trace of what changed when (tools/fm1_sim/grade.py reads it). With FM1_SIM_WAV (a path) and FM1_SIM_WAV_FROM (a line
+ * number), what the output played from that line on is written there as a WAV file (none for silence). */
 #include <math.h>
 #define UI_PREVIEW_LIB
 #include "ui_preview.c"
@@ -74,6 +78,93 @@ static int load_at(uint32_t p)
     return 0;
 }
 
+/* what happened over the run, for the grader (STATE.json "trace"): each change of the transport, the pattern and song
+ * entry each track plays, its passes, the song, the cue, the fill, recording, the undo and the page, with its time */
+static uint32_t keys_held;
+#define TRACE_MAX 6000u
+static struct { uint32_t ms; char kind[6]; int a, b; } trace[TRACE_MAX];
+static uint32_t trace_n, trace_lost, fill_free_ms, fill_free_at;
+static uint32_t line_ms[4096];                          /* the time each action line began (its first: line 1) */
+static void trace_add(const char *kind, int a, int b)
+{
+    if (trace_n >= TRACE_MAX) {
+        trace_lost++;
+        return;
+    }
+    trace[trace_n].ms = fm1_ms;
+    strncpy(trace[trace_n].kind, kind, 5);
+    trace[trace_n].a = a;
+    trace[trace_n++].b = b;
+}
+static void trace_poll(void)
+{
+    static int was[12] = {-9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9}, pat[16], ent[16], pos[16], first = 1;
+    int now[12], t, i, n = eng_steps_count();
+    static const char *const K[12] = {"run", "song", "cue", "fill", "rec", "sr", "cin", "undo", "page", "pat", "arm", "quant"};
+    now[0] = eng_transport_running();
+    now[1] = eng_song();
+    now[2] = eng_song_cued();
+    now[3] = eng_fill_on();
+    now[4] = seq_rec;
+    now[5] = sr_on;
+    now[6] = seq_cin;
+    now[7] = eng_undo_state();
+    now[8] = page;
+    now[9] = eng_pattern() + 1;
+    now[10] = eng_armed();
+    now[11] = (int)eng_rec_quantize_get();
+    for (i = 0; i < 12; i++)
+        if (now[i] != was[i]) {
+            trace_add(K[i], now[i], i == 3 ? (panel_held || keys_held) : 0);
+            was[i] = now[i];
+        }
+    if (now[3] == 2 && !panel_held && !keys_held) {     /* a latched fill playing with the hands off the panel */
+        if (fill_free_at)
+            fill_free_ms += fm1_ms - fill_free_at;
+        fill_free_at = fm1_ms;
+    } else
+        fill_free_at = 0;
+    for (t = 0; t < n && t < 16; t++) {
+        static uint32_t hash[16], mute[16];
+        int mod = eng_steps_module((uint32_t)t), p, e, q, nn, sel = eng_pattern();
+        const uint32_t *w;
+        uint32_t h = 2166136261u, m, r, nr;
+        uint8_t rm[ENG_DRUM_LIST], rr[ENG_DRUM_LIST];
+        if (mod < 0)
+            continue;
+        p = eng_pattern_playing((uint32_t)mod) + 1;
+        e = eng_song_entry((uint32_t)mod);
+        q = eng_steps_pos((uint32_t)mod);
+        if (first || p != pat[t])
+            trace_add("tpat", t, p);
+        if (first || e != ent[t])
+            trace_add("entry", t, e);
+        if (now[0] && q >= 0 && pos[t] >= 0 && q < pos[t])
+            trace_add("pass", t, p);                    /* (the playhead went round: a pass of the pattern it plays now) */
+        pat[t] = p;
+        ent[t] = e;
+        pos[t] = q;
+        nn = eng_pattern_notes((uint32_t)mod, sel > 0 && eng_pattern_has((uint32_t)mod, (uint32_t)sel) ? (uint32_t)sel : 0u, &w);
+        for (i = 0; i < nn; i++)                        /* the selected pattern's notes changed (a hash of them) */
+            h = (h ^ w[i]) * 16777619u;
+        h = (h ^ (uint32_t)sel) & 0x7FFFFFFFu;
+        if (first || h != hash[t])
+            trace_add("notes", t, (int)h);
+        hash[t] = h;
+        m = eng_steps_muted((uint32_t)mod) ? 1u : 0u;      /* the track muted (bit 0) and its drum rows muted (bit 1 + row) */
+        nr = eng_steps_drummap((uint32_t)mod) >= 0 ? eng_steps_rows((uint32_t)mod, rm, rr) : 0u;
+        for (r = 0; r < nr && r < 30u; r++) {
+            int note = eng_drummap_note(rm[r], rr[r]);
+            if (note >= 0 && eng_steps_row_muted((uint32_t)mod, (uint32_t)note))
+                m |= 2u << r;
+        }
+        if (first || m != mute[t])
+            trace_add("mute", t, (int)m);
+        mute[t] = m;
+    }
+    first = 0;
+}
+
 /* one turn of the main loop (as fm1_main) */
 static void loop(void)
 {
@@ -81,6 +172,7 @@ static void loop(void)
     panel_edges(0, 0);
     seq_poll();
     panel_draw();
+    trace_poll();
 }
 
 /* what is heard: the notes the tracks start, in order, and whether the output sounds */
@@ -104,7 +196,7 @@ static void hear_tracks(void)
             continue;
         nn = eng_steps_notes((uint32_t)mod, &w);
         for (i = 0; i < nn; i++)
-            if ((int)(w[i] & 63u) == pos) {
+            if ((int)(w[i] & 63u) == pos && (w[i] >> 19 & 127u) && !ENG_IS_TIME(w[i])) {   /* (a note: not its condition or timing word) */
                 static const char *const NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
                 uint32_t p = (w[i] >> 12) & 127u;
                 if (heard && heard_n < 512u)
@@ -113,6 +205,49 @@ static void hear_tracks(void)
     }
 }
 static double out_peak, out_energy;
+/* what the output plays, for a person to hear (FM1_SIM_WAV): the actions from line FM1_SIM_WAV_FROM on, as 16-bit
+ * stereo at the FM-1's rate, at USB audio's level (audio.c: MASTER's default gain and << 6 to 24 bit, then >> 8) */
+static int16_t *wav_buf;
+static uint32_t wav_n, wav_cap, wav_from;
+static int cur_line;
+static double wav_peak;
+static void wav_add(const int32_t *l, const int32_t *r, uint32_t n)
+{
+    uint32_t j;
+    if (!wav_from || cur_line < (int)wav_from)
+        return;
+    if (wav_n + n > wav_cap) {
+        wav_cap = (wav_n + n) * 2u;
+        wav_buf = realloc(wav_buf, wav_cap * 4u);
+    }
+    for (j = 0; j < n; j++, wav_n++) {
+        int32_t a = l[j] >> 3, b = r[j] >> 3;
+        double m = fabs((double)l[j]) + fabs((double)r[j]);
+        if (m > wav_peak)
+            wav_peak = m;
+        wav_buf[2u * wav_n] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
+        wav_buf[2u * wav_n + 1u] = (int16_t)(b > 32767 ? 32767 : b < -32768 ? -32768 : b);
+    }
+}
+static void wav_write(const char *path)
+{
+    static const uint32_t RATE = 44118u;                /* (the FM-1's 44117.6 Hz) */
+    uint8_t h[44];
+    uint32_t bytes = wav_n * 4u, i;
+    FILE *o;
+    const uint32_t v[] = {0x46464952u, 36u + bytes, 0x45564157u, 0x20746d66u, 16u, 0x00020001u, RATE, RATE * 4u, 0x00100004u, 0x61746164u, bytes};
+    if (!wav_n || wav_peak <= 1000.0 || !(o = fopen(path, "wb")))   /* (silence: no file, as listen says it) */
+        return;
+    for (i = 0; i < 11u; i++) {
+        h[4u * i] = (uint8_t)v[i];
+        h[4u * i + 1u] = (uint8_t)(v[i] >> 8);
+        h[4u * i + 2u] = (uint8_t)(v[i] >> 16);
+        h[4u * i + 3u] = (uint8_t)(v[i] >> 24);
+    }
+    fwrite(h, 1, 44, o);
+    fwrite(wav_buf, 4, wav_n, o);
+    fclose(o);
+}
 #define ACTION_MS 50u                                   /* the least time an action takes (main) */
 static void run_ms(uint32_t ms)
 {
@@ -127,6 +262,7 @@ static void run_ms(uint32_t ms)
             if (listening)
                 out_energy += a * a;
         }
+        wav_add(l, r, 128u);
         hear_tracks();
         if (i % 4u == 3u) {
             fm1_ms += 10u;
@@ -177,7 +313,6 @@ static int knob_id(const char *s)
             return i;
     return -1;
 }
-static uint32_t keys_held;
 
 static void btn(int id, int down)
 {
@@ -230,11 +365,140 @@ static void json_str(FILE *f, const char *s)
     fputc('"', f);
 }
 
+/* a pattern's notes as the grader reads them: step, length in steps, pitch, velocity, chance code (31: a condition),
+ * condition (track.ts COND_*: 0 none, 1 FILL, 65 NOT FILL, bits 0..2 A - 1 and 3..5 B - 1 of A:B), ratchet (6: a flam)
+ * and micro timing in 24ths of a step */
+static void write_notes(FILE *f, const uint32_t *w, int nn)
+{
+    int i, j, k = 0;
+    fputc('[', f);
+    for (i = 0; i < nn; i++) {
+        uint32_t x = w[i], cond = 0, ratchet = 1;
+        int32_t micro = 0;
+        if (!(x >> 19 & 127u) || ENG_IS_TIME(x))
+            continue;                                   /* (a condition or timing word: its note's) */
+        for (j = i + 1; j < nn && j <= i + 2; j++) {
+            if (((w[j] ^ x) & 0x7F03Fu) || (w[j] >> 19 & 127u))
+                break;
+            if (ENG_IS_TIME(w[j])) {
+                ratchet = ENG_TIME_RATCHET(w[j]);
+                micro = ENG_TIME_MICRO(w[j]);
+            } else
+                cond = ENG_COND_OF(w[j]);
+        }
+        fprintf(f, "%s{\"s\": %u, \"l\": %u, \"n\": %u, \"v\": %u, \"ch\": %u, \"c\": %u, \"r\": %u, \"m\": %d}", k++ ? ", " : "",
+                (unsigned)(x & 63u), (unsigned)((x >> 6 & 63u) + 1u), (unsigned)(x >> 12 & 127u), (unsigned)(x >> 19 & 127u),
+                (unsigned)(x >> 26 & 31u), (unsigned)cond, (unsigned)ratchet, (int)micro);
+    }
+    fputc(']', f);
+}
+
+/* the sequencer as the grader reads it: each track's own rows, its patterns (their own length, rate and swing, and what
+ * they play), the songs, recording, the fill, the undo, the settings and the pattern store */
+static void write_seq(FILE *f)
+{
+    static const char *const RATE[9] = {"1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/2", "1/64"};
+    int t, s, k, n = eng_steps_count();
+    uint32_t d, p;
+    fprintf(f, "  \"tracks\": [");
+    for (t = 0; t < n; t++) {
+        int mod = eng_steps_module((uint32_t)t), nn, map, trk;
+        int32_t tl, tr, ts;
+        const uint32_t *w;
+        const char *name = "";
+        char nm[40];
+        uint8_t rm[ENG_DRUM_LIST], rr[ENG_DRUM_LIST];
+        uint32_t nrows, r;
+        if (mod < 0)
+            continue;
+        for (d = 0; d < pg_ndev; d++)
+            if (pg_dev[d].module == mod) {
+                uint32_t c;
+                for (c = 0; c < pg_dev[d].nlen && c < sizeof nm - 1u; c++)
+                    nm[c] = pg_dev[d].name[c];
+                nm[c] = 0;
+                name = nm;
+            }
+        map = eng_steps_drummap((uint32_t)mod);
+        trk = E.node[mod].trk;
+        tl = clampi(round_q16(steps_inst((uint32_t)mod)->eff[STEPS_P_LEN]), 1, TRACK_STEPS);   /* (as it plays: a macro's */
+        tr = clampi(round_q16(steps_inst((uint32_t)mod)->eff[STEPS_P_RATE]), 0, 8);          /* row, the 909 Kit's SHUFFLE, */
+        ts = round_q16(steps_inst((uint32_t)mod)->eff[STEPS_P_SWING]);                         /* moves them there) */
+        fprintf(f, "%s\n    {\"index\": %d, \"module\": %d, \"name\": ", t ? "," : "", t, mod);
+        json_str(f, name);
+        fprintf(f, ", \"kind\": \"%s\", \"length\": %d, \"rate\": \"%s\", \"swing\": %d, \"gate\": %d, \"dir\": %d,\n     \"muted\": %d, \"playing\": %d, \"queued\": %d, \"pos\": %d, \"song_entry\": %d,\n     \"rows\": [",
+                map >= 0 ? "drum" : "roll", tl, RATE[tr], (int)ts, (int)round_q16(eng_get_param((uint32_t)mod, STEPS_P_GATE)),
+                (int)round_q16(eng_get_param((uint32_t)mod, STEPS_P_DIR)), eng_steps_muted((uint32_t)mod), eng_pattern_playing((uint32_t)mod) + 1,
+                eng_pattern_queued((uint32_t)mod) + 1, eng_steps_pos((uint32_t)mod), eng_song_entry((uint32_t)mod));
+        nrows = map >= 0 ? eng_steps_rows((uint32_t)mod, rm, rr) : 0u;
+        for (r = 0; r < nrows; r++) {
+            int note = eng_drummap_note(rm[r], rr[r]);
+            char rn[24];
+            drum_row_name(rm, rr, r, rn);
+            fprintf(f, "%s{\"note\": %d, \"name\": ", r ? ", " : "", note);
+            json_str(f, rn);
+            fprintf(f, ", \"muted\": %d}", note >= 0 ? eng_steps_row_muted((uint32_t)mod, (uint32_t)note) : 0);
+        }
+        fprintf(f, "],\n     \"patterns\": {");
+        for (p = 0, k = 0; p < ENG_PATTERNS; p++) {
+            uint32_t own_len, own_rt, own_sw;
+            if (p && !eng_pattern_has((uint32_t)mod, p))
+                continue;
+            own_len = p ? E.pat_len[trk][p] : 0u;
+            own_rt = p ? E.pat_rate[trk][p] & 15u : 15u;
+            own_sw = p ? (uint32_t)E.pat_rate[trk][p] >> 4 : 15u;
+            nn = eng_pattern_notes((uint32_t)mod, p, &w);
+            fprintf(f, "%s\n      \"%u\": {\"own_length\": %u, \"own_rate\": %s%s%s, \"own_swing\": %d, \"length\": %d, \"rate\": \"%s\", \"swing\": %d, \"notes\": ",
+                    k++ ? "," : "", (unsigned)p + 1u, (unsigned)own_len, own_rt < 9u ? "\"" : "", own_rt < 9u ? RATE[own_rt] : "null", own_rt < 9u ? "\"" : "",
+                    own_sw < ENG_SWINGS ? (int)ENG_SWING_PCT(own_sw) : 0, own_len ? (int)own_len : (int)tl,
+                    RATE[own_rt < 9u ? own_rt : (uint32_t)tr], own_sw < ENG_SWINGS ? (int)ENG_SWING_PCT(own_sw) : (int)ts);
+            write_notes(f, w, nn > 0 ? nn : 0);
+            fputc('}', f);
+        }
+        fprintf(f, "}}");
+    }
+    fprintf(f, "\n  ],\n  \"song\": %d, \"song_shown\": %d, \"song_cued\": %d,\n  \"songs\": [", eng_song(), (int)song_sel + 1, eng_song_cued());
+    for (s = 0; s < ENG_SONGS; s++) {
+        fprintf(f, "%s[", s ? ", " : "");
+        for (k = 0; k < eng_song_len((uint32_t)s); k++) {
+            int e = eng_song_get((uint32_t)s, (uint32_t)k);
+            fprintf(f, "%s{\"pattern\": %u, \"shift\": %d, \"repeat\": %u}", k ? ", " : "", ENG_SONG_PAT((uint32_t)e & 255u) + 1u,
+                    (int)(int8_t)(e >> 8), ENG_SONG_REP((uint32_t)e & 255u));
+        }
+        fputc(']', f);
+    }
+    fprintf(f, "],\n  \"recording\": %d, \"step_record\": %d, \"count_in_now\": %d, \"fill\": %d, \"undo\": \"%s\",\n", seq_rec, sr_on, seq_cin,
+            eng_fill_on(), (const char *const[]){"none", "undo", "redo", "too big"}[eng_undo_state() & 3]);
+    fprintf(f, "  \"quantize\": \"%s\", \"count_in\": %u, \"armed_module\": %d,\n  \"store\": [", cfg.quantize == ENG_QUANT_OFF ? "OFF" : cfg.quantize == ENG_QUANT_HALF ? "50%" : "100%",
+            (unsigned)cfg.count_in, eng_armed());
+    {
+        pt_info_t in;
+        uint32_t after = 0;
+        k = 0;
+        while (pt_on && k < 200 && !pt_next(after, &in)) {
+            fprintf(f, "%s", k++ ? ", " : "");
+            json_str(f, in.name);
+            after = in.id;
+        }
+    }
+    fprintf(f, "],\n");
+}
+static void write_trace(FILE *f)
+{
+    uint32_t i;
+    fprintf(f, "  \"fill_hands_off_ms\": %u, \"trace_lost\": %u,\n  \"trace\": [", (unsigned)fill_free_ms, (unsigned)trace_lost);
+    for (i = 0; i < trace_n; i++)
+        fprintf(f, "%s[%u, \"%s\", %d, %d]", i ? ", " : "", (unsigned)trace[i].ms, trace[i].kind, trace[i].a, trace[i].b);
+    fprintf(f, "],\n  \"line_ms\": [");
+    for (i = 0; i < (uint32_t)cur_line && i < 4096u; i++)
+        fprintf(f, "%s%u", i ? ", " : "", (unsigned)line_ms[i]);
+    fprintf(f, "]\n");
+}
+
 static void write_state(const char *path, int ok_lines, int bad_line)
 {
     FILE *f = fopen(path, "w");
     uint32_t d;
-    int t, i;
     if (!f)
         return;
     pages_ensure();
@@ -266,19 +530,10 @@ static void write_state(const char *path, int ok_lines, int bad_line)
         json_str(f, dev_preset(d));
         fputc('}', f);
     }
-    fprintf(f, "\n  ],\n  \"tracks\": [");
-    for (t = 0; t < eng_steps_count(); t++) {
-        int mod = eng_steps_module((uint32_t)t), nn;
-        const uint32_t *w;
-        if (mod < 0)
-            continue;
-        nn = eng_steps_notes((uint32_t)mod, &w);
-        fprintf(f, "%s\n    {\"module\": %d, \"length\": %d, \"notes\": [", t ? "," : "", mod, seq_len(mod));
-        for (i = 0; i < nn; i++)
-            fprintf(f, "%s[%u, %u, %u]", i ? ", " : "", (unsigned)(w[i] & 63u), (unsigned)((w[i] >> 6) & 63u), (unsigned)((w[i] >> 12) & 127u));
-        fprintf(f, "]}");
-    }
-    fprintf(f, "\n  ]\n}\n");
+    fprintf(f, "\n  ],\n");
+    write_seq(f);
+    write_trace(f);
+    fprintf(f, "}\n");
     fclose(f);
 }
 
@@ -293,6 +548,9 @@ int main(int argc, char **argv)
     }
     if (argc > 4)
         heard = fopen(argv[4], "w");
+    if (getenv("FM1_SIM_WAV") && getenv("FM1_SIM_WAV_FROM"))
+        wav_from = (uint32_t)atoi(getenv("FM1_SIM_WAV_FROM"));   /* (the audio of the actions from that line on) */
+    host_pt_init();                                     /* the pattern store on and empty, as a new FM-1's (#901) */
     /* power-on, as main.c: the bank's first patch, the quick start over its first page (D-247) */
     if (load_at(0))
         return 1;
@@ -317,7 +575,9 @@ int main(int argc, char **argv)
         long num = 0;
         int k, got;
         uint32_t ran = 0;                               /* the engine time this action ran (a wait's, a listen's) */
-        lineno++;
+        cur_line = ++lineno;
+        if (lineno <= 4096)
+            line_ms[lineno - 1] = fm1_ms;
         got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
         if (got < 1 || verb[0] == '#')
             continue;
@@ -346,6 +606,33 @@ int main(int argc, char **argv)
             else
                 keys_held &= ~(1u << (k - 1));
             (void)panel_key((uint32_t)k - 1u, down, 0);
+            loop();
+        } else if ((!strcmp(verb, "keysdown") || !strcmp(verb, "keysup")) && got >= 2) {
+            int down = verb[4] == 'd', ks[27], nk = 0, i;
+            const char *c = arg;
+            while (*c && nk < 27) {                     /* (the list checked first: a bad one presses nothing) */
+                ks[nk] = atoi(c);
+                if (ks[nk] < 1 || ks[nk] > 27)
+                    break;
+                nk++;
+                while (*c >= '0' && *c <= '9')
+                    c++;
+                if (*c != ',' && *c)
+                    break;
+                if (*c)
+                    c++;
+            }
+            if (*c || !nk) {
+                bad = lineno;
+                break;
+            }
+            for (i = 0; i < nk; i++) {
+                if (down)
+                    keys_held |= 1u << (ks[i] - 1);
+                else
+                    keys_held &= ~(1u << (ks[i] - 1));
+                (void)panel_key((uint32_t)ks[i] - 1u, down, 0);
+            }
             loop();
         } else if ((!strcmp(verb, "wait") || !strcmp(verb, "listen")) && (k = atoi(arg)) > 0 && k <= 60000) {
             heard_n = 0;
@@ -379,6 +666,9 @@ int main(int argc, char **argv)
     run_ms(20);
     write_ppm(argv[2]);
     write_state(argv[3], n_ok, bad);
+    if (wav_from)
+        wav_write(getenv("FM1_SIM_WAV"));
+    wav_from = 0;                                       /* (the settled screen below is only shown, never heard) */
     if (argc > 5) {                                     /* the screen settled: messages and banners gone, nothing touched
                                                          * (only shown: the session's own time does not move on) */
         static uint16_t was[240 * 240];
