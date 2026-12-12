@@ -7273,13 +7273,16 @@ async function main() {
         console.log(`   (${name}: ${(t.wallMs / 1000).toFixed(1)} s${t.emuMs === null ? '' : `, ${(t.emuMs / 1000).toFixed(1)} s emulated`})`);
       }
     }
-    // the main stack's canary (D-373): after a full run, a shard or a part of one, the most it held since boot (its paint,
+    // the stacks' canary (D-373): after a full run, a shard or a part of one, the most each held since boot (its paint,
     // DIAG page 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also
-    // reaches the ones through pointers
+    // reaches the ones through pointers. The supervisor stack's since #1904 (6,912 B; it held at most 3,244 B).
     if ((!only || SHARD || PART) && emu.rp) {
       const d = await withDeadline(() => emu.diagWords(124), 10000, 'DIAG 124').catch((e) => e);
       if (d instanceof Error) await check('main stack: held at most half its size since boot (DIAG 124)', false, d.message);
-      else await check('main stack: held at most half its size since boot (DIAG 124)', d[4] * 2 <= d[3], `${d[4]} of ${d[3]} B; supervisor ${d[6]} of ${d[5]} B`);
+      else {
+        await check('main stack: held at most half its size since boot (DIAG 124)', d[4] * 2 <= d[3], `${d[4]} of ${d[3]} B; supervisor ${d[6]} of ${d[5]} B`);
+        await check('supervisor stack: held at most half its size since boot (DIAG 124)', d[6] * 2 <= d[5], `${d[6]} of ${d[5]} B`);
+      }
     }
   } finally {
     writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
