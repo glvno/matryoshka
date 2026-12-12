@@ -175,6 +175,80 @@ static int fails;
 /* ------------------------------------------------------------------ descriptors --- */
 static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
 
+#if FELUCCA_UAC2
+/* The UAC2 configuration (#1702): one IAD over audio control, recording, playback and MIDI; one clock source that
+ * every terminal names; 16-bit stereo PCM both ways; the endpoints' attributes; every length adds up. The rate,
+ * 44,100, is the clock's (test_ep0, GET RANGE). */
+static void walk_uac2(const char *what, const uint8_t *c, uint32_t len)
+{
+    uint32_t off, ifs = 0, clk = 0, iad = 0, terms = 0, fmts = 0, eps = 0, ac_total = 0, ac_sum = 0;
+    int cur_if = -1, cur_alt = -1;
+    CHECK(c[4] == 4u, "%s: 4 interfaces, %u", what, c[4]);
+    for (off = 9; off < len; off += c[off]) {
+        const uint8_t *d = c + off;
+        CHECK(d[0] >= 2u && off + d[0] <= len, "%s: descriptor at %u runs past the end", what, off);
+        if (d[0] < 2u || off + d[0] > len)
+            return;
+        if (d[1] == 0x0B) {
+            CHECK(off == 9u && d[0] == 8u && d[2] == 0 && d[3] == 4 && d[4] == 1 && d[5] == 0 && d[6] == 0x20,
+                  "%s: the IAD first, over interfaces 0..3, audio 2.00", what);
+            iad++;
+        }
+        if (d[1] == 4) {
+            cur_if = d[2], cur_alt = d[3];
+            ifs += cur_alt == 0;
+            CHECK(d[5] == 1 && d[6] == (cur_if == 0 ? 1 : cur_if == 3 ? 3 : 2) && d[7] == (cur_if == 3 ? 0 : 0x20),
+                  "%s: interface %u class %u/%u protocol %02X", what, d[2], d[5], d[6], d[7]);
+        }
+        if (d[1] == 0x24 && cur_if == 0) {
+            if (d[2] == 1) {
+                CHECK(d[0] == 9u && d[3] == 0 && d[4] == 2, "%s: AC header 2.00", what);
+                ac_total = le16(d + 6);
+            }
+            ac_sum += d[0];
+            if (d[2] == 0x0A) {
+                CHECK(d[0] == 8u && d[3] == CLK_ID && d[4] == 0x01 && d[5] == 0x05,
+                      "%s: clock source: internal fixed, not synced to SOF, frequency and validity read", what);
+                clk++;
+            }
+            if (d[2] == 2) {
+                CHECK(d[0] == 17u && d[7] == CLK_ID && d[8] == 2, "%s: input terminal %u: the clock, 2 ch", what, d[3]);
+                terms++;
+            }
+            if (d[2] == 3) {
+                CHECK(d[0] == 12u && d[8] == CLK_ID, "%s: output terminal %u: the clock", what, d[3]);
+                terms++;
+            }
+        }
+        if (d[1] == 0x24 && (cur_if == 1 || cur_if == 2) && cur_alt == 1) {
+            if (d[2] == 1)
+                CHECK(d[0] == 16u && d[3] == (cur_if == 1 ? 2 : 3) && d[5] == 1 && d[6] == 1 && d[10] == 2,
+                      "%s: AS %u general: terminal, PCM, 2 ch", what, cur_if);
+            if (d[2] == 2) {
+                CHECK(d[0] == 6u && d[3] == 1 && d[4] == 2 && d[5] == 16, "%s: AS %u: type I, 2-byte slots, 16 bit", what, cur_if);
+                fmts++;
+            }
+        }
+        if (d[1] == 5) {
+            uint32_t mp = le16(d + 4);
+            eps |= 1u << ((d[2] & 15u) + (d[2] & 0x80u ? 16u : 0u));
+            if (d[2] == 0x84)
+                CHECK(d[0] == 7u && d[3] == 0x05 && mp == UAC_MAXP && d[6] == 1, "%s: EP 84: isochronous async IN, 1 ms", what);
+            else if (d[2] == 0x02)
+                CHECK(d[0] == 7u && d[3] == 0x05 && mp == 180u && d[6] == 1, "%s: EP 02: isochronous async OUT, 1 ms", what);
+            else if (d[2] == 0x83)
+                CHECK(d[0] == 7u && d[3] == 0x11 && mp == 3u && d[6] == 1, "%s: EP 83: explicit feedback, 3 bytes", what);
+            else
+                CHECK(d[3] == 2 && mp == 64u && cur_if == 3, "%s: EP %02X: MIDI bulk 64", what, d[2]);
+        }
+    }
+    CHECK(off == len, "%s: the descriptors fill wTotalLength", what);
+    CHECK(ifs == 4 && iad == 1 && clk == 1 && terms == 4 && fmts == 2, "%s: 4 interfaces (%u), 1 IAD, 1 clock, 4 terminals, 2 formats", what, ifs);
+    CHECK(ac_total == ac_sum && ac_total == 75u, "%s: AC header wTotalLength %u, its descriptors %u", what, ac_total, ac_sum);
+    CHECK(eps == (1u << 1 | 1u << 17 | 1u << 2 | 1u << 19 | 1u << 20), "%s: endpoints %08X", what, eps);
+}
+#endif
+
 /* walk one configuration descriptor; uac: the audio streaming interface must be there */
 static void walk_config(const char *what, const uint8_t *c, uint32_t len, int uac, int cdc)
 {
@@ -192,6 +266,12 @@ static void walk_config(const char *what, const uint8_t *c, uint32_t len, int ua
         ep_if[i] = -1;
     CHECK(len >= 9u && c[0] == 9u && c[1] == 2u, "%s: configuration header", what);
     CHECK(le16(c + 2) == len, "%s: wTotalLength %u, sent %u", what, le16(c + 2), len);
+#if FELUCCA_UAC2
+    if (duplex) {
+        walk_uac2(what, c, len);
+        return;
+    }
+#endif
     for (off = 0; off < len;) {
         const uint8_t *d = c + off;
         uint32_t bl = d[0];
@@ -401,8 +481,8 @@ static void test_descriptors(void)
     uint16_t l;
     usb_uac_on = 1;
     CHECK(get_desc(0x0100, &d, &l) && l == 18u && d[0] == 18u && d[1] == 1u, "device descriptor");
-    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0 : BCD_LO(USB_CDC_ON)) && d[13] == (FELUCCA_UAC_RETURN ? 4 : 3), "bcdDevice %02X%02X", d[13], d[12]);
-    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0 : USB_CDC_ON ? 0x91u + 2u * FELUCCA_USB_LAYOUT : 0x90u), "bcdDevice 3.90 (+CDC): %02X", d[12]);
+    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x20u * FELUCCA_UAC2 : BCD_LO(USB_CDC_ON)) && d[13] == (FELUCCA_UAC_RETURN ? 4 : 3), "bcdDevice %02X%02X", d[13], d[12]);
+    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x20u * FELUCCA_UAC2 : USB_CDC_ON ? 0x91u + 2u * FELUCCA_USB_LAYOUT : 0x90u), "bcdDevice 3.90 (+CDC): %02X", d[12]);
     CHECK(get_desc(0x0200, &d, &l), "configuration descriptor");
     walk_config("audio + MIDI", d, l, 1, USB_CDC_ON);
 #if FELUCCA_CDC
@@ -470,6 +550,17 @@ static void test_ep0(void)
           "GET_CUR after SET_CUR 48000: still 44100");
     CHECK(setup(0xA2, 0x83, 0x0100, 0x84, 3) == 0x0A && (ep0_sent[0] | ep0_sent[1] << 8 | ep0_sent[2] << 16) == 44100,
           "GET_MAX: 44100");
+#if FELUCCA_UAC2
+    CHECK(setup(0xA1, 1, 0x0100, CLK_ID << 8, 4) == 0x0A && ep0_sent_n == 4u &&
+              (ep0_sent[0] | ep0_sent[1] << 8 | ep0_sent[2] << 16 | (uint32_t)ep0_sent[3] << 24) == 44100,
+          "UAC2 clock GET CUR frequency: 44100");
+    CHECK(setup(0xA1, 2, 0x0100, CLK_ID << 8, 14) == 0x0A && ep0_sent_n == 14u && ep0_sent[0] == 1 &&
+              (ep0_sent[2] | ep0_sent[3] << 8 | ep0_sent[4] << 16) == 44100 && (ep0_sent[6] | ep0_sent[7] << 8) == 44100,
+          "UAC2 clock GET RANGE: one rate, 44100");
+    CHECK(setup(0xA1, 1, 0x0200, CLK_ID << 8, 1) == 0x0A && ep0_sent_n == 1u && ep0_sent[0] == 1, "UAC2 clock valid");
+    CHECK(setup(0x21, 1, 0x0100, CLK_ID << 8, 4) == 0x40 && data_stage(R48, 3) == 0x48, "UAC2 clock SET CUR: acknowledged");
+    CHECK(setup(0xA1, 1, 0x0100, 5 << 8, 4) == 0x60, "UAC2: another entity stalls");
+#endif
     CHECK(setup(0x02, 1, 0, 0x84, 0) == 0x48, "CLEAR_FEATURE EP 0x84");
     CHECK(setup(0x01, 11, 0, UAC_AS_IF, 0) == 0x48 && uac.alt == 0u, "SET_INTERFACE AS alt 0");
     CHECK(setup(0x80, 6, 0x0200, 0, 255) == 0x02 && ep0_sent_n == 64u, "GET_DESCRIPTOR config: the first 64 bytes");
