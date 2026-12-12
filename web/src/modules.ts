@@ -4208,20 +4208,18 @@ function nextStep(s: StepsState, len: number, dir: number): { visit: number; pos
 
 /** where a note played now into a running track lands (a live take: D-507, D-843; engine.c steps_rec_at, the same): its
  * step and that step's time round the pattern, t the samples from the step's start on the grid (negative: before it) and
- * the micro timing QUANTIZE keeps (undefined: snapped). Snapped (as made), the step is the one playing, or the next once
- * half of this one has passed. Otherwise it is the one whose swung start is nearer (swing: the track's, Q16 past 50 %),
- * and the note keeps all (OFF) or half (50 %) of its distance from that start, in 24ths of a step, at most 23 either way */
+ * the micro timing QUANTIZE keeps (undefined: snapped, 100 %). The step is the one whose swung start is nearer (swing:
+ * the track's, Q16 past 50 %), at every QUANTIZE (#1901); at 50 % and OFF the note keeps half or all of its distance
+ * from that start, in 24ths of a step, at most 23 either way */
 function recAt(s: StepsState, len: number, dir: number, swing: number): { at: number; loop: number; t: number; micro?: number } {
   const y = nextStep(s, len, dir), sl = s.sl, ago = s.ago;
-  if (s.conds.quant === REC_QUANT_FULL || sl <= 0) {
-    const next = sl > 0 && ago * 2 >= sl;
-    return next ? { at: y.pos, loop: y.loop, t: ago - sl } : { at: s.pos, loop: s.loop, t: ago };
-  }
-  const sw = (visit: number): number => (visit & 1 && swing > 0 ? Math.floor((swing * sl) / (50 * 65536)) : 0);
-  const d0 = sw(s.visit), d1 = sw(y.visit), next = ago * 2 >= d0 + sl + d1, t = next ? ago - sl : ago, h = Math.floor(sl / 2);
+  const sw = (visit: number): number => (visit & 1 && swing > 0 && sl > 0 ? Math.floor((swing * sl) / (50 * 65536)) : 0);
+  const d0 = sw(s.visit), d1 = sw(y.visit), next = sl > 0 && ago * 2 >= d0 + sl + d1, t = next ? ago - sl : ago, h = Math.floor(sl / 2);
+  const at = next ? { at: y.pos, loop: y.loop, t } : { at: s.pos, loop: s.loop, t };
+  if (s.conds.quant === REC_QUANT_FULL || sl <= 0) return at;
   const x = (t - (next ? d1 : d0)) * (s.conds.quant === REC_QUANT_HALF ? MICRO_STEPS / 2 : MICRO_STEPS);
   const micro = Math.max(-MICRO_MAX, Math.min(MICRO_MAX, Math.trunc((x >= 0 ? x + h : x - h) / sl)));
-  return { at: next ? y.pos : s.pos, loop: next ? y.loop : s.loop, t, micro };
+  return { ...at, micro };
 }
 
 /** the length, the half ticks a step and the swing (Q16 past 50 %) of the pattern a track plays: its own, else the

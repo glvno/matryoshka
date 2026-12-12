@@ -240,6 +240,9 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
                                                          * step playing, the row's own value as it was) */
     case CE_LIVE_ERASE: return a->locks < b->locks && a->params == b->params && a->page == b->page;   /* (SEQ's release
                                                          * opened no SEQ page) */
+    case CE_LIVE_ERASE_NOTES: return a->notes_n < b->notes_n && a->params == b->params && a->page == b->page && a->rec && !seq_erase;
+                                                        /* (#1900: notes gone, still recording; the erase let go with LFO,
+                                                         * whose own job and SEQ's release's were not done) */
     case CE_PATTERN_COPY: return a->pattern != b->pattern && a->pat_sum == b->pat_sum && a->page == b->page;   /* (the copy
                                                          * selected: the same notes on every track; the page stays) */
     case CE_CLEAR_ALL: return b->notes_n > 0 && a->notes_n == 0 && !a->pattern && !a->song_len && !a->song && a->page == b->page;
@@ -631,9 +634,14 @@ static int ct_enter(uint32_t s, uint32_t v)
         ct_seq(1, (int)v, 0);
         return 1;
     case HS_LIVE:
-        if (v > 0 || ct_load("<7PH"))
+        if (v > 1 || ct_load("<7PH"))
             return 0;
         ct_seq(1, 0, 1);
+        if (v == 1) {                                   /* (v 1: a note on every step, for the notes' erase, #1900) */
+            uint32_t k;
+            for (k = 0; k < 16u; k++)
+                eng_steps_set((uint32_t)seq_module(), k, 1u);
+        }
         tap(BTN_PLAY);
         tap(BTN_REC);
         blocks(40);                                     /* (the take under way, as the live take's test above) */
@@ -817,7 +825,14 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         ct_key(n, 0);
     } else if (r->hold != CH_NONE) {
         ct_down(r->hold);
-        ct_part(&r->alt[alt], r->how, dir, r->hold);
+        if (r->effect == CE_LIVE_ERASE_NOTES) {         /* (#1900: the erase lasts while its button is down, the playhead
+                                                         * moving on meanwhile) */
+            ct_down(r->alt[alt].id);
+            blocks(50);
+            loop();
+            ct_up(r->alt[alt].id);
+        } else
+            ct_part(&r->alt[alt], r->how, dir, r->hold);
         if (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL)
             ct_part(&r->alt[alt], r->how, dir, r->hold);
         ct_up(r->hold);
