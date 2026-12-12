@@ -98,6 +98,8 @@ static int hc_drum_banks(void) { return page == PAGE_SEQ && seq_map() >= 0 && se
 static int hc_learning(void) { return learn_keys(); }   /* (learn mode waits for a knob or a drum key: HOME + SEL, D-939) */
 static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }   /* (REC records the device in focus: K1..K4
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
+static int hc_song_runs(void) { return eng_song() == song_sel + 1 && eng_transport_running(); }   /* (the song shown plays: LFO
+                                                     * plays the cursor's entry next, seq_ui.c song_cue_press, #1899) */
 
 /* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): how
  * many, and with out row `want` into out (at least 40 bytes): the button by its own name, then its job: a Toggle "name

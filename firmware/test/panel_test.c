@@ -6863,7 +6863,7 @@ int main(void)
                     tri += px(x, y) == C_ACC;
             check("  stopped again: no marker, SONG 1 STOPPED", !tri && bar_shows(MSG_SONG "1" MSG_SONG_STOPPED, C_ACC));
             {                                           /* PLAY from the cursor's entry (#596): Song Position + Continue */
-                int at = mlen = 0, t = eng_song_ticks((uint32_t)mod, 0, 1), f2 = 0, k;   /* (the MIDI log holds 256: empty) */
+                int at = mlen = 0, t = eng_song_ticks(0, 1), f2 = 0, k;   /* (the MIDI log holds 256: empty) */
                 uint32_t spp = t > 0 ? (uint32_t)t / 6u : 0u;
                 enc(0, -1);                             /* (END to entry 02) */
                 tap(BTN_PLAY);

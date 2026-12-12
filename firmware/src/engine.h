@@ -1109,7 +1109,11 @@ void eng_song_set(uint32_t n);
 int eng_song(void);                                  /* the song playing (0 none) */
 int eng_song_entry(uint32_t module);                 /* the entry a track plays in the song, -1 none yet */
 int eng_song_len(uint32_t s);                        /* song s's entries (0-based s) */
-int eng_song_ticks(uint32_t module, uint32_t s, uint32_t k);   /* clock ticks from song s's top to its entry k on a track, -1 none */
+int eng_song_ticks(uint32_t s, uint32_t k);          /* clock ticks from song s's top to its entry k (#1899: each entry the
+                                                      * longest track's passes), -1 none */
+int eng_song_cue(int32_t k);                         /* the SONG page's cue (#1899): entry k of the song playing next, from
+                                                      * the switch (k < 0: none); 0 done, -1 no song plays or stopped */
+int eng_song_cued(void);                             /* the entry cued, -1 none */
 int eng_song_get(uint32_t s, uint32_t k);            /* entry k: its pattern byte (ENG_SONG_PAT) | (shift & 0xFF) << 8, -1 none */
 int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift);   /* entry k set (pat: its pattern byte; k = its length:
                                                                           * appended); 0 = done */

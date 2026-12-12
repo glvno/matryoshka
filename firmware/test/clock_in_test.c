@@ -265,9 +265,10 @@ static int host_start(int preroll, int ticks)
 
 /* (#596) every Steps track's state after a Song Position + Continue, against the same tick reached by playing from the
  * top: its step, visit, times round the pattern (from 0 at the start: the test sets it), passes, half ticks, song entry and
- * pattern. One MIDI clock a half buffer, so both runs measure the same samples a tick */
+ * pattern, and the passes the entry has left (#1899: the song's, counted on the longest track). One MIDI clock a half
+ * buffer, so both runs measure the same samples a tick */
 #define FF_TRK 16
-typedef struct { int32_t pos, visit, count, half, spos, pat; uint32_t loop, pass; } ff_st;
+typedef struct { int32_t pos, visit, count, half, spos, pat, rep; uint32_t loop, pass; } ff_st;
 static const int FF_AT[] = {1, 2, 3, 5, 7, 15, 16, 17, 31, 33, 63, 64, 65, 100, 127, 128, 129, 255, 256, 257, 1000, 4095,
                             4096, 9999, 16383};
 #define FF_N ((int)(sizeof FF_AT / sizeof FF_AT[0]))
@@ -286,6 +287,7 @@ static void ff_get(ff_st *s)
         s[k].pat = E.trk_pat[t];
         s[k].loop = it->s.stp.loop;
         s[k].pass = it->s.stp.pass;
+        s[k].rep = E.song ? song_rep : 0;
     }
 }
 static void ff_loops0(void)
@@ -353,6 +355,44 @@ static void ff_suite(const char *name, int npos)   /* (the first npos of FF_AT) 
     ff_clock();
 }
 
+/* the switch (#1899, the owner's rulings on #1899, Q3 and Q11): tracks 1 and 2 from the Start for `ticks` clock ticks, one
+ * a tick; at tick ev_at, ev 1 chooses pattern 2, ev 2 cues the song's entry 1 (the SONG page's LFO). at[k] gets each tick
+ * on which track k's pattern (what 0) or song entry (what 1) changed, up to 8; *n the counts */
+static void sw_run(int ticks, int what, int ev, int ev_at, int at[2][8], int n[2])
+{
+    int was[2], t, k;
+    ff_send(0xFCu, 0, 0);
+    for (k = 0; k < 4; k++)
+        ff_clock();
+    ff_send(0xFAu, 0, 0);
+    ff_clock();                                     /* (tick 0) */
+    for (k = 0; k < 2; k++) {
+        uint32_t mod = (uint32_t)eng_steps_module((uint32_t)k);
+        was[k] = what ? eng_song_entry(mod) : eng_pattern_playing(mod);
+        n[k] = 0;
+    }
+    for (t = 1; t <= ticks; t++) {
+        if (t == ev_at && ev == 1)
+            eng_pattern_set(1);
+        else if (t == ev_at && ev == 2)
+            (void)eng_song_cue(0);
+        ff_clock();
+        for (k = 0; k < 2; k++) {
+            uint32_t mod = (uint32_t)eng_steps_module((uint32_t)k);
+            int v = what ? eng_song_entry(mod) : eng_pattern_playing(mod);
+            if (v != was[k] && n[k] < 8)
+                at[k][n[k]++] = t;
+            was[k] = v;
+        }
+    }
+    ff_send(0xFCu, 0, 0);
+    ff_clock();
+}
+static int sw_at_ticks(const int *at, int n, const int *want, int nw)
+{
+    return n == nw && !memcmp(at, want, (size_t)nw * sizeof *at);
+}
+
 /* (#1132, D-543) song s (0-based, the one playing) from the top: every track starts each entry on its first step (visit
  * 0, whatever the length of the entry before it), on the tick eng_song_ticks gives (the SONG page's PLAY start), or the
  * tick after when the entry's first step falls half a tick after it (after a step of 1/64) */
@@ -373,7 +413,7 @@ static void song_starts(const char *name, uint32_t s)
             const inst_t *it = &inst_pool[E.node[mod].inst0];
             int e = E.trk_spos[E.node[mod].trk];
             if (seen[k] < len && e == seen[k]) {
-                int want = eng_song_ticks((uint32_t)mod, s, (uint32_t)e);
+                int want = eng_song_ticks(s, (uint32_t)e);
                 if ((it->s.stp.visit != 0 || !(t == want || (t == want + 1 && half[k] > 0))) && !bad++) {
                     b_k = k;
                     b_e = e;
@@ -1504,6 +1544,55 @@ int main(void)
         song_starts("song 3 (1, 2, 3, 3, 1, 4, 3), pattern 2 of 5 steps at 1/64, forward, the track 16 steps at 1/16", 2);
         ff_suite("song 3 (1, 2, 3, 3, 1, 4, 3), pattern 2 of 5 steps at 1/64, forward, the track 16 steps at 1/16", 21);
         eng_song_set(0);
+        {   /* the switch (#1899): a 3-step and a 4-step track at 1/16 (fm1.md H-C, H-D: before, each on its own pass) */
+            static uint8_t bin[4096];
+            static const int PAT[] = {48}, SONG[] = {24, 72, 96, 144}, CUE[] = {24, 48, 72};
+            int at[2][8], nn[2], m0, m1, k, ok;
+            for (k = 0; k < N_PATTERN_CASES && strcmp(PATTERN_CASES[k].name, "SONGS LINKS"); k++)
+                ;
+            memcpy(bin, PATTERN_CASES[k].patch, PATTERN_CASES[k].patch_len);
+            check("  (SONGS LINKS: two tracks)", eng_load(bin, PATTERN_CASES[k].patch_len) == 0 && eng_steps_count() == 2);
+            m0 = eng_steps_module(0);
+            m1 = eng_steps_module(1);
+            for (k = 0; k < 2; k++) {
+                uint32_t m = (uint32_t)(k ? m1 : m0);
+                eng_set_param(m, STEPS_P_LEN, (3 + k) << 16);
+                eng_set_param(m, STEPS_P_RATE, 4 << 16);
+                eng_set_param(m, STEPS_P_DIR, 0);
+            }
+            eng_song_set(0);
+            eng_pattern_set(0);
+            ff_clock();
+            sw_run(100, 0, 1, 33, at, nn);              /* (pattern 2 chosen at step 5.5) */
+            check("pattern 2 chosen at step 5.5 with a 3-step and a 4-step track: both take it at step 8, where the 4-step "
+                  "track's pass ends (before #1899: 6 and 8)", sw_at_ticks(at[0], nn[0], PAT, 1) && sw_at_ticks(at[1], nn[1], PAT, 1));
+            eng_pattern_set(0);
+            ff_clock();
+            while (eng_song_len(0) > 0)
+                (void)eng_song_delete(0, 0);
+            (void)eng_song_put(0, 0, 0, 0);             /* (P1, then P1 twice) */
+            (void)eng_song_put(0, 1, 0 | 1u << 6, 0);
+            eng_song_set(1);
+            sw_run(150, 1, 0, 0, at, nn);
+            check("a song of P1, then P1 x2: both tracks move to each entry together, where the 4-step track's passes of it "
+                  "end (steps 4, 12, 16, 24)", sw_at_ticks(at[0], nn[0], SONG, 4) && sw_at_ticks(at[1], nn[1], SONG, 4));
+            if (!sw_at_ticks(at[0], nn[0], SONG, 4) || !sw_at_ticks(at[1], nn[1], SONG, 4))
+                printf("      (track 1: %d changes, the first at %d; track 2: %d, %d)\n", nn[0], at[0][0], nn[1], at[1][0]);
+            sw_run(80, 1, 2, 30, at, nn);               /* (entry 01 cued at step 5, entry 02's first pass) */
+            check("entry 01 cued on the SONG page while entry 02 (x2) plays: both tracks take it where the 4-step track's pass "
+                  "ends (step 8), its second pass left out", sw_at_ticks(at[0], nn[0], CUE, 3) && sw_at_ticks(at[1], nn[1], CUE, 3));
+            ok = eng_song_cued() < 0;
+            check("  and the cue is spent", ok);
+            (void)eng_song_put(0, 2, 1, 2);             /* (then P2, P1 x4) */
+            (void)eng_song_put(0, 3, 0 | 2u << 6, -3);
+            song_starts("a song of P1, P1 x2, P2, P1 x4, a 3-step and a 4-step track", 0);
+            ff_suite("a song of P1, P1 x2, P2, P1 x4, a 3-step and a 4-step track (#1899)", 21);
+            eng_set_param((uint32_t)m0, STEPS_P_RATE, 6 << 16);   /* (3 steps of 1/32 against 7 of 1/64: the switch half a */
+            eng_set_param((uint32_t)m1, STEPS_P_LEN, 7 << 16);    /* tick after a tick) */
+            eng_set_param((uint32_t)m1, STEPS_P_RATE, 8 << 16);
+            ff_suite("the same song, 3 steps of 1/32 against 7 of 1/64 (#1899)", 21);
+            eng_song_set(0);
+        }
         check("the 808 Kit loads again", factory_load("808 Kit") == 0);
         eng_set_param((uint32_t)eng_find(T_FM1), FM1_P_TEMPO, 120 << 16);
         trk_mod = eng_steps_module(0);
