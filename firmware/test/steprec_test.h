@@ -511,8 +511,8 @@ static void steprec_suite(void)
         eng_transport(1);
         blocks(1);
         loop();
-        check("COUNT-IN 1 BAR: a MIDI Start in step record counts in first, nothing records yet", !sr_on && seq_rec && seq_cin
-              && !E.trk_rec);
+        check("COUNT-IN 1 BAR: a MIDI Start in step record (a running transport): a live take at once, no count-in (#1893)",
+              !sr_on && seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u));
         eng_transport(0);
         blocks(1);
         loop();

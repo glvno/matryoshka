@@ -33,13 +33,12 @@
 static uint8_t seq_trk;                 /* the selected track (index among the patch's Steps modules) */
 static uint8_t seq_pg;                  /* the page of 16 steps */
 static uint8_t seq_rec;                 /* REC records (#395: global; the armed Steps tracks; the transport runs meanwhile) */
-static uint8_t seq_cin;                 /* REC's count-in (#414): 1 waiting for the engine to take the transport's start,
-                                         * 2 counting; 3 counting with the transport stopped, until it starts (#1893:
+static uint8_t seq_cin;                 /* REC's count-in (#414): 2 counting with the transport running (joined to FM-1
+                                         * LINK's leader's); 3 counting with the transport stopped, until it starts (#1893:
                                          * seq_count_start's, or FM-1 LINK's leader's); the tracks record once it ends
                                          * (seq_cin_poll) */
 static uint8_t seq_cin_bars;            /* ... the bars it counts (the setting when REC was pressed) */
 static uint8_t seq_cin_bar, seq_cin_beat;   /* ... its bar and beat in clock ticks */
-static uint32_t seq_cin_at;             /* ... the clock's ticks when REC was pressed */
 static uint32_t seq_cin_end;            /* ... ticks since the transport's start at which recording begins */
 static uint8_t seq_cin_shown;           /* ... the beat the bar shows (0.. over the bars, 0xFF none yet) */
 static uint8_t seq_cin_lit;             /* ... REC's LED (on for the first half of each beat) */
@@ -49,11 +48,11 @@ static uint8_t seq_cin_asked;           /* ... asked for (its bars) or ended (0)
 static uint32_t seq_cin_click;
 static void midi_send_play(uint32_t b, uint32_t spp);   /* (panel.c: PLAY's Start, Continue, Stop; 0 drops one waiting) */
 static uint32_t song_play_spp(void);
-/* REC's count-in click (D-803): the engine's, on the analog output only (D-820), on the bars seq_cin_poll counts */
-static void seq_cin_engine(uint32_t bars)
+/* REC off in its count-in (D-803): the engine's count-in ends, and its click; the page told (seq_cin_asked, 0 bars) */
+static void seq_cin_stop(void)
 {
-    eng_count_in(seq_cin_at, bars);
-    seq_cin_click = (uint8_t)bars;
+    eng_count_in(0u, 0u);
+    seq_cin_click = 0;
     seq_cin_asked++;
 }
 static uint8_t seq_thru_note[27];       /* a black key held on a drum track's page (#368): its note + 1 (0 none), sounding through */
@@ -1616,7 +1615,7 @@ static void seq_rec_off(void)
     int back = seq_rec && !eng_transport_running() && page == PAGE_SEQ && !sr_on;
     seq_rec = 0;
     if (seq_cin && eng_count_in_left(&bars) < 0) {   /* (REC off in its count-in: its click ends too, and a count-in */
-        seq_cin_engine(0u);                          /* from a stop with its transport, whose Start asked for is */
+        seq_cin_stop();                              /* from a stop with its transport, whose Start asked for is */
         if (seq_cin == 3u)                           /* dropped; a leader's goes on) */
             midi_send_play(0u, 0u);
     }
@@ -1719,25 +1718,22 @@ static int seq_count_start(void)
     seq_cin_asked++;
     return 1;
 }
-/* the live take begins: REC's own press, PLAY in step record, or any start of the transport in step record (seq_take);
- * bars of count-in first (0 none): with the transport held stopped (seq_count_start), the engine's (seq_cin 3), else
- * REC's own over the running transport (1) */
+/* the live take begins: REC's own press, PLAY in step record, or any start of the transport in step record (seq_take).
+ * `bars` of count-in only from a stop, where seq_count_start holds the transport through them (seq_cin 3); with the
+ * transport running it records at once, from the step playing (the owner 2026-12-11, D-803: a punch-in, no count-in) */
 static void seq_rec_go(uint32_t bars)
 {
     sr_stop();
     seq_rec = 1;
     if (seq_rec_join())                          /* (FM-1 LINK's leader counts in: its downbeat) */
         return;
-    if (bars) {
-        seq_cin = eng_once_state() == 1 && !eng_transport_running() ? 3u : 1u;
+    if (bars && eng_once_state() == 1 && !eng_transport_running()) {
+        seq_cin = 3;
         seq_cin_bars = (uint8_t)bars;
         seq_cin_bar = (uint8_t)eng_bar_ticks();
         seq_cin_beat = (uint8_t)eng_beat_ticks();
-        seq_cin_at = eng_ticks();
         seq_cin_shown = 0xFF;
         seq_cin_lit = 1;
-        if (seq_cin == 1u)
-            seq_cin_engine(seq_cin_bars);        /* (a click on each beat, D-803) */
         ui_msg(MSG_COUNT_IN, 4000);
     } else
         seq_rec_msg();
@@ -1828,14 +1824,13 @@ static int seq_rec_join(void)
     ui_dirty = 2;
     return 1;
 }
-/* The count-in (#414), every pass while it runs (seq_take). Its bars count from the transport's start (eng_run_ticks:
- * where the tracks' bars are). REC with the transport stopped (seq_cin 3, #1893): the transport waits through them
- * (eng_count_start, or FM-1 LINK's leader's) and recording begins with its start, on the pattern's first step; running
- * already: it begins at the next bar line and lasts the set bars, so recording always begins on a bar. A bar and its
- * beats are the global time signature's (#1011, eng_bar_ticks / eng_beat_ticks, as the click counts them), taken as it
- * begins. Each beat the bar says COUNT-IN and the beat (with two bars the bar before it: 1.3) and REC's LED is on for the
- * beat's first half; the keys sound as ever and the tracks do not record (seq_rec_sync). When it ends the tracks record
- * and the bar names them */
+/* The count-in (#414), every pass while it runs (seq_take). REC with the transport stopped (seq_cin 3, #1893): the
+ * transport waits through its bars (eng_count_start, or FM-1 LINK's leader's) and recording begins with its start, on the
+ * pattern's first step. Joined to FM-1 LINK's leader's count-in with the transport running (2): its bars count from the
+ * transport's start (eng_run_ticks) to seq_cin_end. A bar and its beats are the global time signature's (#1011,
+ * eng_bar_ticks / eng_beat_ticks, as the click counts them), taken as it begins. Each beat the bar says COUNT-IN and the
+ * beat (with two bars the bar before it: 1.3) and REC's LED is on for the beat's first half; the keys sound as ever and
+ * nothing records. When it ends the tracks record and the bar names them */
 static void seq_cin_poll(void)
 {
     int32_t rel = eng_run_ticks(), left;
@@ -1854,15 +1849,6 @@ static void seq_cin_poll(void)
         }
         if (rel < 0)
             return;                              /* (the engine has not taken the start yet) */
-        if (seq_cin == 1u) {
-            uint32_t start = eng_ticks() - (uint32_t)rel, from = 0;   /* the tick the transport started on */
-            seq_cin_bar = (uint8_t)(bar = eng_bar_ticks());
-            seq_cin_beat = (uint8_t)(beat = eng_beat_ticks());
-            if ((int32_t)(seq_cin_at - start) > 0)   /* running already when REC was pressed: from the next bar line */
-                from = (seq_cin_at - start + bar - 1u) / bar * bar;
-            seq_cin_end = from + seq_cin_bars * bar;
-            seq_cin = 2;
-        }
         if ((uint32_t)rel >= seq_cin_end) {      /* it ends: the armed tracks record from this bar */
             seq_cin = 0;
             seq_rec_sync();
@@ -2249,9 +2235,9 @@ static void seq_take(void)
         ui_dirty = ui_dirty ? ui_dirty : 1;
     if (sr_on == 2u && eng_transport_running())  /* REC follows the transport (D-801): a start by any means (MIDI Start or
                                                   * Continue from USB, TRS or Bluetooth, FM-1 LINK, play once's downbeat)
-                                                  * makes step record a live take, with the count-in rules (play once has
-                                                  * counted its own) */
-        seq_rec_go(eng_once_state() == 2 ? 0u : cfg.count_in);
+                                                  * makes step record a live take at once, with no count-in: the
+                                                  * transport runs (D-803; FM-1 LINK's leader's count-in it joins) */
+        seq_rec_go(0u);
     if (seq_rec && !eng_transport_running() && eng_once_state() != 1)   /* (not in REC's count-in from a stop, #1893) */
         seq_rec_off();
     if (seq_cin)

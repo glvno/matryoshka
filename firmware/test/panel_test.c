@@ -4615,44 +4615,25 @@ int main(void)
                 got += ((w[i] >> 12) & 127u) == seq_row_note(map, 6);
             check("the live take: black key 7 recorded as row 7's note", seq_black(15) == 6 && got == n1 + 1);
         }
-        {                                                   /* the count-in (#414): GLO > TIME > TEMPO > COUNT-IN; the bars count
-                                                             * from the transport's start (eng_run_ticks) */
+        {                                                   /* the count-in (#414): GLO > TIME > TEMPO > COUNT-IN; only from a
+                                                             * stop (#1893): running, REC punches in at once */
             int32_t rel;
             uint32_t guard;
             tap(BTN_REC);                                   /* REC off, the transport runs on */
             cfg.count_in = 1;
-            tap(BTN_REC);                                   /* running: REC on, the count-in begins at the next bar line */
-            check("COUNT-IN 1 BAR, REC while running: REC on, the count-in runs, nothing records yet, the bar says COUNT-IN",
-                  seq_rec && seq_cin && !E.trk_rec && !strcmp(msg_text, MSG_COUNT_IN) && eng_transport_running());
-            for (guard = 0; seq_cin == 1u && guard < 10u; guard++) {
-                eng_render(l, r, 128);
-                loop();
-            }
-            rel = eng_run_ticks();
-            check("  it ends on the bar line a bar after the next one", seq_cin == 2u && seq_cin_end % 96u == 0u
-                  && seq_cin_end > (uint32_t)rel + 96u && seq_cin_end <= (uint32_t)rel + 192u);
-            for (guard = 0; seq_cin && seq_cin_end - (uint32_t)eng_run_ticks() > 96u - 25u && guard < 100000u; guard++) {
-                eng_render(l, r, 128);
-                loop();
-            }
-            check("  beat 2 of the count: the bar says COUNT-IN 2, nothing records", seq_cin == 2u && !strcmp(msg_text, MSG_COUNT_IN " 2") && !E.trk_rec);
-            check("  REC's LED on the device page: on in the beat's first half", (host_led_mask(fm1_led, 0) >> BTN_REC & 1u) == ((uint32_t)(eng_run_ticks() - (int32_t)(seq_cin_end - 96u)) % 24u < 12u));
-            n0 = eng_steps_notes((uint32_t)drums, &w);
-            th = thru_head;
-            panel_keys(1u << 15);                           /* G#4 during the count: heard through DRUMS, not recorded */
-            blocks(10);
-            panel_keys(0);
-            blocks(2);
+            blocks(30);                                     /* (mid-bar) */
             loop();
-            check("  a key played during the count-in sounds through the track and is not recorded", thru_heard(th, (uint32_t)drums, seq_row_note(map, 6))
-                  && eng_steps_notes((uint32_t)drums, &w) == n0 && !E.trk_rec);
-            for (guard = 0; seq_cin && guard < 100000u; guard++) {
+            rel = eng_run_ticks();
+            tap(BTN_REC);                                   /* running: REC on, recording at once */
+            check("COUNT-IN 1 BAR, REC while running: it records at once from the step playing, no count-in, no restart (#1893)",
+                  seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u) && !strcmp(msg_text, MSG_REC "DRUMS")
+                  && eng_transport_running() && eng_once_state() == 0 && rel > 0 && eng_run_ticks() >= rel);
+            for (guard = 0; guard < 400u; guard++) {        /* (a bar on: still recording, nothing counted) */
                 eng_render(l, r, 128);
                 loop();
             }
-            rel = eng_run_ticks();
-            check("  at the bar line: the count-in ends, DRUMS records, the bar names it", !seq_cin && seq_rec && (E.trk_rec >> E.node[drums].trk & 1u)
-                  && !strcmp(msg_text, MSG_REC "DRUMS") && rel >= 0 && (uint32_t)rel % 96u < 2u);
+            check("  a bar on: still recording, no COUNT-IN", seq_rec && !seq_cin && (E.trk_rec >> E.node[drums].trk & 1u)
+                  && eng_run_ticks() > rel);
             tap(BTN_REC);
             tap(BTN_PLAY);
             blocks(1);                                      /* (the engine takes the stop: a start within the same block is
