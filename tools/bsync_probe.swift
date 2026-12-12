@@ -4,7 +4,10 @@
 // scans with duplicates allowed and decodes the leader's AD structure (company 0xFFFF, 6 octets) from every advert it
 // is told of; CoreMIDI takes the same FM-1's USB MIDI clock (0xF8) with its timestamps. Both on the Mac's host clock.
 // At the end (Ctrl-C or SECONDS) it prints:
-//   - the adverts: how many, their spacing (30 ms + 0..10 ms as made, 50 ms + 0..10 ms after DIAG 229), the share whose stamp is clean, the pairs
+//   - the adverts: how many (one per advertising event: the Mac reports an event again when it hears another of its
+//     channels, so a report with the same sequence number and stamp within 15 ms is the same advert), the spacing of
+//     adverts with sequence numbers in a row (30 ms + 0..10 ms as made, 50 ms + 0..10 ms after DIAG 229), the longest
+//     silence, the share whose stamp is clean, the pairs
 //     (an advert and the one before it, so its stamp has a time);
 //   - the line through the pairs (position against the Mac's time): its period (the tempo) and its residuals (the Mac's
 //     own reception jitter plus the stamps');
@@ -84,12 +87,20 @@ func midiStart() {
 }
 
 func report() {
-    lock.lock(); let a = adverts; let c = clocks; lock.unlock()
+    lock.lock(); let all = adverts; let c = clocks; lock.unlock()
+    var a: [Advert] = []
+    for x in all {
+        if let l = a.last, l.seq == x.seq, l.pos == x.pos, x.t - l.t < 0.015 { continue }
+        a.append(x)
+    }
     guard a.count > 10 else { print("adverts heard: \(a.count) (too few)"); return }
-    let gaps = zip(a.dropFirst(), a).map { ($0.t - $1.t) * 1000 }
-    let one = gaps.filter { $0 < 75 }
-    print(String(format: "adverts heard %d over %.1f s; spacing of consecutive ones: mean %.2f ms, min %.2f, max %.2f; clean %.0f %%",
-                 a.count, a.last!.t - a.first!.t, one.reduce(0, +) / Double(max(one.count, 1)), one.min() ?? 0, one.max() ?? 0,
+    let steps = zip(a.dropFirst(), a).filter { $0.seq == ($1.seq + 1) & 7 }.map { ($0.t - $1.t) * 1000 }.filter { $0 < 125 }
+    let silence = zip(a.dropFirst(), a).map { ($0.t - $1.t) * 1000 }.max() ?? 0
+    let sm = steps.reduce(0, +) / Double(max(steps.count, 1))
+    let ssd = (steps.map { ($0 - sm) * ($0 - sm) }.reduce(0, +) / Double(max(steps.count, 1))).squareRoot()
+    print(String(format: "adverts heard %d (%d reports) over %.1f s; spacing of consecutive ones (%d with sequence numbers in a row): "
+                 + "mean %.2f ms, min %.2f, sd %.2f; the longest silence: max %.2f, clean %.0f %%",
+                 a.count, all.count, a.last!.t - a.first!.t, steps.count, sm, steps.min() ?? 0, ssd, silence,
                  100.0 * Double(a.filter { $0.clean }.count) / Double(a.count)))
     // pairs: advert k's stamp is advert k-1's position (same leader, next seq, 19..125 ms apart: 30 or 50 ms adverts and
     // the Mac's own delivery jitter)

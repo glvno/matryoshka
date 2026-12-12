@@ -7102,7 +7102,7 @@ void eng_stop_clk(uint32_t clk)
 }
 /* the follower's ticks for the block at `off` of n samples (render_voice): the count of ticks to reach by its end, from
  * E.clk_seen on (got: the ticks counted, as without a period; stopped, no more than those), and in *at the sample of
- * the first one past E.clk_seen (0: its time went by) */
+ * the first one past E.clk_seen (0: its time went by, or it is taken before its time because the ticks came) */
 ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int32_t *at)
 {
     const fol_t *f = &fol;
@@ -7127,10 +7127,13 @@ ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int3
                                                   * filter has not caught up with yet) */
     if ((int32_t)(tgt - E.clk_seen) <= 0)
         return E.clk_seen;
-    k = (int32_t)(E.clk_seen + 1u - f->n);       /* (the first new tick, from tick n) */
-    if (k > 0 && (d = (int32_t)(f->t + (uint32_t)k * f->per - t0)) > 0) {
-        *at = (int32_t)(((uint64_t)(uint32_t)d * FOL_SPT32) >> 32);
-        if (*at >= (int32_t)n)
+    k = (int32_t)(E.clk_seen + 1u - f->n);       /* (the first new tick, from tick n: tick n itself or one before it too,
+                                                  * as broadcast sync hands each tick before it is due, ble_sync_fw.h) */
+    if ((d = (int32_t)(f->t + (uint32_t)k * f->per - t0)) > 0) {
+        int32_t s = (int32_t)(((uint64_t)(uint32_t)d * FOL_SPT32) >> 32);
+        if (s < (int32_t)n)
+            *at = s;
+        else if (k > 0)
             *at = (int32_t)n - 1;
     }
     return tgt;
