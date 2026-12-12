@@ -65,7 +65,8 @@ static int8_t seq_roll_trk = -1;        /* the track its window was opened for (
 static uint32_t seq_roll_gen;
 static uint32_t ent_keys;               /* the keys held while they are the armed track's keyboard (bit n: key n) */
 static int8_t seq_held = -1;            /* the step whose white key is held (SELECT / the roll's K3 its chance, K1 / K2 its values), -1 none */
-static uint8_t seq_fill;                /* FILL held (#674, D-830: SEQ held + FX, while FX is down; panel.c): FX's accent is not */
+static uint8_t seq_fill;                /* FX down for FILL (#674, D-830: SEQ held + FX; panel.c): 1 a held fill, 2 the press
+                                         * that latched one (#1903); FX's accent is not */
 static uint32_t seq_held_notes[TRACK_NOTES_MAX];   /* the track's notes before the held step's press switched it */
 static uint8_t seq_held_n;
 static uint8_t seq_held_turned;         /* a knob turned while it is held (an FX press's switch is undone once; 1: none to undo) */

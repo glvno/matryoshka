@@ -4883,6 +4883,21 @@ ends['steps-roll-drone'] = 128 * 600;
   ends['steps-ratchet-swing-trig'] = ends['steps-ratchet-swing'];
 }
 
+// A latched fill (#1903): a track of 4 steps, a note on step 1 and a FILL note on step 3, its trig straight out on the
+// left. Both engines play it without fill; tools/golden.sh's fill_latch_test latches the fill (eng_fill 2) in the C engine
+// and counts the FILL note's hits in each pass: it plays to the end of the pass it was latched in, and no further
+{
+  tests['steps-fill-latch-trig'] = make('steps-fill-latch-trig', (add, wire) => {
+    add('fm1', 0, 0, { tempo: 120 });
+    const out = add('output', 1600, 0, { level: 1 });
+    const st = add('steps', 200, 0, { len: 4, rate: 4, gate: 0.25 });
+    wire(st, 'trig', out, 'l');
+  });
+  tests['steps-fill-latch-trig'].modules.find((m) => m.type === 'steps')!.notes = [n(0, 1, 48), { ...n(2, 1, 52), cond: COND_FILL }];
+  events['steps-fill-latch-trig'] = [[128 * 5, 'run', 0]];
+  ends['steps-fill-latch-trig'] = 128 * 400;
+}
+
 // P-locks (#524, format 49): a melody track into an oscillator and a filter, its steps locking the filter's cutoff and
 // resonance and the oscillator's wave (a choice) on some steps, every other step back at the normal values; pattern 2 with
 // locks of its own, pattern 3 the track has not got (it plays pattern 1's notes and locks), stop (the locks let go) and

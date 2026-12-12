@@ -1136,8 +1136,10 @@ typedef struct {
     uint8_t trk_once[ENG_MAX_TRACKS];   /* play once (#632, modules.ts StepsState.once): 0 not, 1 its passes played (it
                                          * loops on until the last ends: steps_fire), n >= 2: n - 1 pass ends to go (the start counts as
                                          * one; steps_turn counts) */
-    uint8_t trk_pre[ENG_MAX_TRACKS];    /* trig conditions (#674, modules.ts StepsState.pre): what the last condition each
-                                         * track judged gave (PRE; NEI on the track after it) */
+    uint8_t trk_pre[ENG_MAX_TRACKS];    /* trig conditions (#674, modules.ts StepsState.pre): bit 0 what the last condition
+                                         * each track judged gave (PRE; NEI on the track after it); bit 1 a latched fill
+                                         * (#1903, eng_fill 2) still plays on the track, until its pass ends. Only the
+                                         * track's own render writes its byte, so the second core needs no lock */
 } eng_t;
 
 /* the slice of the pattern track t plays (one it has not got: pattern 0), its first note and count */
@@ -1209,6 +1211,8 @@ static uint8_t top_seen, tick0, tick_skip;
 static uint16_t top_wait;
 static uint32_t top_ff, ff_ticks;
 static volatile uint8_t fill_on;      /* FILL held (#674, eng_fill): notes with a FILL condition play */
+static volatile uint8_t fill_gen, fill_cmd;   /* a latched fill asked for (fill_cmd 1) or ended (0, #1903, eng_fill): */
+static uint8_t fill_seen;             /* the next render takes it to every track's E.trk_pre bit 1 */
 /* play once (#632, eng_play_once; engine.ts playOnce, the same): the main loop's last word (once_cmd: 1 play once, 2 end
  * it) counts once_gen up and the next block takes it (once_seen); the engine's state (once_st: 0 not, 1 counting in, 2
  * playing), the transport while it plays (once_run: eng_transport_running adds it), the count-in's ticks, its first
@@ -7211,6 +7215,10 @@ void eng_transport(int on)
     }
     if (!on)                                     /* (a stop ends REC's count-in click, asked for or counting) */
         eng_count_in(0u, 0u);
+    if (!on && fill_cmd) {                       /* (and a latched fill, #1903) */
+        fill_cmd = 0;
+        fill_gen++;
+    }
 }
 /* MIDI Start (#870): the transport from the top, on the next MIDI tick (waiting up to 150 ms for one when no MIDI clock
  * drives yet). Running, it stops for a block first */
@@ -8621,8 +8629,24 @@ void eng_steps_overdub_at(uint32_t module, uint32_t word, int32_t micro)
 }
 void eng_steps_overdub(uint32_t module, uint32_t word) { eng_steps_overdub_at(module, word, ENG_MICRO_KEEP); }
 /* trig conditions (#674, engine.h): FILL held, a note's condition and setting it */
-void eng_fill(int on) { fill_on = (uint8_t)(on != 0); }
-int eng_fill_on(void) { return fill_on; }
+void eng_fill(int on)
+{
+    fill_on = (uint8_t)(on == 1);
+    fill_cmd = (uint8_t)(on == 2);
+    fill_gen++;
+}
+int eng_fill_on(void)
+{
+    uint32_t t;
+    if (fill_on)
+        return 1;
+    if (fill_gen != fill_seen)
+        return fill_cmd ? 2 : 0;
+    for (t = 0; E.loaded && t < E.ntrk; t++)
+        if (E.trk_pre[t] & 2u)
+            return 2;
+    return 0;
+}
 uint32_t eng_steps_cond(uint32_t module, uint32_t k, uint32_t note)
 {
     uint32_t i, t;
@@ -12844,9 +12868,9 @@ static int steps_cond(uint32_t t, uint32_t c, uint32_t pass)
 {
     uint32_t b = (c >> 3) & 7u, a = c & 7u, inv = (c >> 6) & 1u, r;
     if (!b && (a == 2u || a == 3u))               /* PRE, NEI (the track before; the first has none) */
-        return (int)(inv ^ (a == 2u ? E.trk_pre[t] : t ? E.trk_pre[t - 1u] : 0u));
-    r = inv ^ (uint32_t)(b ? pass % (b + 1u) == a : a == 1u ? fill_on != 0 : a == 4u && !pass);
-    E.trk_pre[t] = (uint8_t)r;
+        return (int)(inv ^ ((a == 2u ? E.trk_pre[t] : t ? E.trk_pre[t - 1u] : 0u) & 1u));
+    r = inv ^ (uint32_t)(b ? pass % (b + 1u) == a : a == 1u ? fill_on || (E.trk_pre[t] & 2u) : a == 4u && !pass);
+    E.trk_pre[t] = (uint8_t)((E.trk_pre[t] & 2u) | r);
     return (int)r;
 }
 
@@ -13074,8 +13098,11 @@ static int steps_judge(const inst_t *it, uint32_t t, uint32_t i, uint32_t k, uin
     uint32_t w = E.trk_note[i];
     if (NW_CODE(w) == ENG_NOTE_COND)              /* (its condition word follows it: words_ok, trk_put_at) */
         return steps_cond(t, ENG_COND_OF(E.trk_note[i + 1u]), pass);
-    if (NW_CODE(w))
-        return E.trk_pre[t] = (uint8_t)steps_plays(it->s.stp.seed, loop, k, j, NW_CODE(w));
+    if (NW_CODE(w)) {
+        int r = steps_plays(it->s.stp.seed, loop, k, j, NW_CODE(w));
+        E.trk_pre[t] = (uint8_t)((E.trk_pre[t] & 2u) | (uint32_t)r);
+        return r;
+    }
     return 1;
 }
 /* a swung step's delay: every second visit (m_steps, modules.ts swingOf) */
@@ -13442,8 +13469,7 @@ ENG_RARE int32_t steps_ff(inst_t *it, uint32_t t, int32_t dir, int32_t *len, int
             uint32_t loop = it->s.stp.loop + 1u;
             began = steps_turn(it, t);
             it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;
-            if (it->s.stp.pos < 0)
-                E.trk_pre[t] = 0;
+            E.trk_pre[t] &= it->s.stp.pos < 0 ? 2u : 1u;   /* (the start: PRE forgotten; a pass's end: a latched fill ends, #1903) */
             *len = steps_len(it, t);
             *ht = steps_ht(it, t);
             it->s.stp.pos = (int8_t)steps_pos_at(it, *len, dir, 0, loop);   /* (the next pass from its first step, #1132) */
@@ -13680,8 +13706,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 uint32_t was = E.trk_pat[t];
                 steps_turn(it, t);
                 it->s.stp.pass = it->s.stp.pos < 0 || E.trk_pat[t] != was ? 0u : it->s.stp.pass + 1u;   /* (trig conditions, #674) */
-                if (it->s.stp.pos < 0)
-                    E.trk_pre[t] = 0;
+                E.trk_pre[t] &= it->s.stp.pos < 0 ? 2u : 1u;   /* (the start: PRE forgotten; a pass's end: a latched fill ends, #1903) */
                 len = steps_len(it, t);
                 ht = steps_ht(it, t);
                 swing = steps_swing_of(it, t);
@@ -17052,6 +17077,12 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
     click_k0 = click_k;                          /* (eng_click_mix: the click from here) */
     click_h0 = click_half;
     click_nev = 0;
+    if (ENG_RARELY(fill_gen != fill_seen)) {     /* a latched fill asked for or ended (#1903): every track from this render */
+        uint32_t t, c = fill_cmd ? 2u : 0u;
+        fill_seen = fill_gen;
+        for (t = 0; E.loaded && t < E.ntrk; t++)
+            E.trk_pre[t] = (uint8_t)((E.trk_pre[t] & 1u) | c);
+    }
     if (ENG_RARELY(once_gen != once_seen)) {     /* play once asked for or ended (#632): from this render */
         uint8_t c = once_cmd;
         once_seen = once_gen;

@@ -264,6 +264,9 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
                                && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;   /* (OCT's own jobs not done) */
     case CE_FILL: return a->msg_sum != b->msg_sum && a->page == b->page && a->notes_sum == b->notes_sum && a->mutes == b->mutes
                          && a->params == b->params && !eng_fill_on();   /* (FILL said, and let go with FX; FX's own job not done) */
+    case CE_FILL_LATCH: return a->msg_sum != b->msg_sum && a->page == b->page && a->notes_sum == b->notes_sum && a->mutes == b->mutes
+                               && a->params == b->params && eng_fill_on() == 2;   /* (#1903: latched past FX's release; FX's own job
+                                                         * not done) */
     case CE_CHORD_BUTTON: {                             /* (#598) a chord button: its key under the split out, no note played;
                                                          * an inversion key (#1311): its key over the split */
         int i, btn = 0;
@@ -715,6 +718,12 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ct_key(ct_white(CT_STEP), 1);
             ct_key(ct_white(CT_STEP), 0);
             ct_up(p->id);
+        } else if (how == CW_TWICE) {                   /* (pressed again soon after its release: the FILL latch, #1903;
+                                                         * first past any earlier tap's window) */
+            later(500);
+            tap(p->id);
+            later(100);
+            tap(p->id);
         } else
             tap(p->id);
         break;

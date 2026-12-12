@@ -3382,6 +3382,32 @@ int main(void)
         panel_held &= ~(1u << BTN_ACC);
         w = eng_steps_note((uint32_t)drums, 2, 55);
         check("FX + a white key: an accented hit (velocity 127)", w && ((w >> 19) & 127u) == ACCENT_VEL);
+        {                                                   /* #1903: SEQ held + FX twice latches FILL past FX's release; SEQ +
+                                                             * FX held again makes it a held one, ending at FX's release */
+            panel_held |= 1u << BTN_SEQ;
+            panel_edges(1u << BTN_SEQ, 0);
+            tap(BTN_ACC);
+            check("SEQ + FX tapped once: FILL ends with FX's release", eng_fill_on() == 0);
+            later(100);
+            tap(BTN_ACC);
+            check("SEQ + FX again within 0.4 s: FILL latched", eng_fill_on() == 2 && !strcmp(msg_text, "FILL TO END OF PASS"));
+            panel_held |= 1u << BTN_ACC;
+            panel_edges(1u << BTN_ACC, 0);
+            loop();
+            check("SEQ + FX held while latched: a held FILL", eng_fill_on() == 1);
+            panel_held &= ~(1u << BTN_ACC);
+            panel_edges(0, 1u << BTN_ACC);
+            loop();
+            check("... and FX let go: FILL ends", eng_fill_on() == 0);
+            later(600);
+            tap(BTN_ACC);
+            check("FX tapped over 0.4 s after its release: not latched", eng_fill_on() == 0);
+            panel_held &= ~(1u << BTN_SEQ);
+            panel_edges(0, 1u << BTN_SEQ);
+            loop();
+            check("SEQ let go after FILL: still on the SEQ page", page == PAGE_SEQ);
+            check("FILL left the accented hit as it was", eng_steps_note((uint32_t)drums, 2, 55) == w);
+        }
         ui_dirty = 2;
         loop();
         snap_to(getenv("PANEL_SNAP_DRUMS"));
