@@ -277,3 +277,20 @@ fn if_else_then_part_skips_else() {
     assert_eq!((cpu.pc, cpu.regs[1]), (0x40a, 5), "back at the then-part's end: the else-part skipped");
     assert!(cpu.pred_skips.is_empty());
 }
+
+/// `d0 ed`: the halfword post-increment with byte 0's low bits clear, decoded through route 19 as `d1..d7 ed` (#1904).
+#[test]
+fn half_post_increment_d0() {
+    let mut ram = Ram(vec![0; 0x1000]);
+    let mut cpu = Cpu::new(0);
+    // `d0 ed 90 28` r2 = h[r9++=128] (u): eng_notes_record in firmware/src/engine.c at -Oz
+    cpu.regs[9] = 0x200;
+    ram.write16(0x200, 0x8123);
+    run(&mut cpu, &mut ram, [0xd0, 0xed, 0x90, 0x28]);
+    assert_eq!((cpu.regs[2], cpu.regs[9]), (0x8123, 0x280), "r2 = h[r9++=128] (u)");
+    // `d0 ed 21 18` h[r2++=128] = r1 (the table's class, from the corpora): the same layout
+    cpu.regs[1] = 0x1_5678;
+    cpu.regs[2] = 0x300;
+    run(&mut cpu, &mut ram, [0xd0, 0xed, 0x21, 0x18]);
+    assert_eq!((ram.read16(0x300), cpu.regs[2]), (0x5678, 0x380), "h[r2++=128] = r1");
+}
