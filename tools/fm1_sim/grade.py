@@ -236,6 +236,22 @@ def pass_patterns(st, t0, track=0):
     return [p for _, p in out], out
 
 
+def history(d, lines, st, st0, t0, find):
+    """What track 0's patterns held at any time from t0 on (an owner may change a pattern and change it back): the
+    session replayed to the end of each action in which its notes changed. find picks the track from a state"""
+    lm, snaps = st["line_ms"], [(t0, find(st0)["patterns"])]
+    done = set()
+    for e in after(st, t0, ("notes",)):
+        if e[2] != 0:
+            continue
+        i = max([j for j in range(len(lm)) if lm[j] <= e[0]] or [0])
+        if i not in done and i + 1 <= len(lines):
+            done.add(i)
+            snaps.append((e[0], find(replay(d, lines[:i + 1], "history"))["patterns"]))
+    snaps.sort(key=lambda x: x[0])
+    return lambda t: [p for t1, p in snaps if t1 <= t][-1] if t >= snaps[0][0] else snaps[0][1]
+
+
 # ---- the checks: each returns (reached, what it saw)
 def check(goal, st, st0, t0, d, lines):
     o = {}
@@ -316,23 +332,25 @@ def check(goal, st, st0, t0, d, lines):
                 start = e[0]
             elif not e[2] and start is not None:
                 on_ms, start = on_ms + e[0] - start, None
-        # or another pattern for a pass or two (once it is as it ends up) between passes of the beat, the beat back
-        edited = max([e[0] for e in after(st, t0, ("notes",)) if e[2] == 0] or [t0])
-        ks = lambda p: normal(tr["patterns"].get(str(p)) or tr["patterns"]["1"])
-        runs = []
+        # or another pattern for a pass or two between passes of the beat, as the patterns were then; the beat back
+        then = history(d, lines, st, st0, t0, drum)
         pl = [x for x in pass_patterns(st, t0)[1] if x[1] is not None]
+        runs = []
         for i, (t, p) in enumerate(pl):
-            ends = pl[i + 1][0] if i + 1 < len(pl) else 1 << 30
-            if runs and runs[-1][0] == p:
-                runs[-1][1] += ends > edited            # (a pass that ended before the last edit played something else)
+            t1 = (pl[i + 1][0] - 1) if i + 1 < len(pl) else (st["trace"][-1][0] if st["trace"] else t)
+            pats = then(t1)
+            k = normal(pats.get(str(p)) or pats["1"])
+            lab = "beat" if k == main else str(sorted(k))
+            if runs and runs[-1][0] == lab:
+                runs[-1][1] += 1
             else:
-                runs.append([p, int(ends > edited)])
-        detour = any(ks(runs[i][0]) == main and ks(runs[i + 1][0]) != main and 1 <= runs[i + 1][1] <= 2 and ks(runs[i + 2][0]) == main
+                runs.append([lab, 1])
+        detour = any(runs[i][0] == "beat" and runs[i + 1][0] != "beat" and runs[i + 1][1] <= 2 and runs[i + 2][0] == "beat"
                      for i in range(len(runs) - 2))
         fill_now = st["fill"]
         o.update(fill_notes=conds, fill_on_ms=on_ms, fill_hands_off_ms=st["fill_hands_off_ms"], fill_now=fill_now,
-                 pattern_detour=detour, beat_back=normal(playing(tr)) == main and not fill_now, stopped=stopped_after(st, t0))
-        return ((conds >= 1 and on_ms >= 100) or detour) and o["beat_back"] and not o["stopped"], o
+                 pattern_detour=detour, beat_back=normal(playing(tr)) == main and not fill_now, running=bool(st["transport_running"]))
+        return ((conds >= 1 and on_ms >= 100) or detour) and o["beat_back"] and o["running"], o
 
     if goal == "arrange":
         t0p = drum(st0)["patterns"]
@@ -349,18 +367,20 @@ def check(goal, st, st0, t0, d, lines):
         intro, verse, chorus = keyset(tr0["3"]), keyset(tr0["1"]), keyset(tr0["2"])
         tr = drum(st)
         ks = lambda p: keyset(tr["patterns"].get(str(p)) or tr["patterns"]["1"])
-        n, ok, seq = 0, False, []
-        for p in pass_patterns(st, t0)[0]:
+        n, ok, seq, at = 0, False, [], None
+        for t, p in pass_patterns(st, t0)[1]:
             if p is None:
                 continue
             k = ks(p)
             seq.append(p)
             if k == chorus:
-                ok = n < 4
+                ok, at = n < 4, t
                 break
             n = n + 1 if k == verse else 0 if k == intro else n
-        o.update(stopped=stopped_after(st, t0), passes=seq[:12], chorus_early=ok)
-        return ok and not o["stopped"], o
+        # (the music kept going until the chorus came in: what the owner did after it is not the goal)
+        stopped = at is None or any(e[1] == "run" and e[2] == 0 for e in after(st, t0) if e[0] <= at)
+        o.update(stopped_before_chorus=stopped, passes=seq[:12], chorus_early=ok)
+        return ok and not stopped, o
 
     if goal in ("fixnote", "overdub", "chorus", "tighten", "octave", "countin"):
         tr = roll(st)
@@ -394,7 +414,7 @@ def check(goal, st, st0, t0, d, lines):
             tight = all(abs(n["m"]) <= 2 for n in p["notes"])
             beat = all(on(s * BEATS[p["rate"]], 1) for s in groups)
             o.update(chords=order, tight=tight, on_beats=beat)
-            return cyclic_eq(order, want) and tight and beat and o["running"], o
+            return cyclic_eq(order, want) and tight and beat, o
         if goal == "octave":
             by = {}
             for s, n in keyset(p):
@@ -424,9 +444,16 @@ def check(goal, st, st0, t0, d, lines):
         main = keyset(playing(tr0))
         used = {n for _, n in main}
         clap = {r["note"] for r in tr["rows"] if "CLAP" in r["name"]} & used
+        then = history(d, lines, st, st0, t0, drum)   # (the patterns as they were then: a breakdown made by editing counts)
+        cuts = sorted({e[0] for e in after(st, t0, ("notes",)) if e[2] == 0})
+        parts = []
+        for a, b, pat, mute in segments(st, t0):
+            edges = [a] + [c for c in cuts if a < c < b] + [b]
+            parts += [(x, y, pat, mute) for x, y in zip(edges, edges[1:])]
         longest, run = 0, 0
-        for a, b, pat, mute in segments(st, t0):     # what sounds in each stretch: the pattern's rows, less the muted
-            notes = {n for _, n in keyset(tr["patterns"].get(str(pat)) or tr["patterns"]["1"])} if pat else used
+        for a, b, pat, mute in parts:                # what sounds in each stretch: the pattern's rows, less the muted
+            pats = then(a)
+            notes = {n for _, n in keyset(pats.get(str(pat)) or pats["1"])} if pat else used
             heard = {n for n in notes if not mute & 1 and not (n in rows and mute & (2 << rows.index(n)))}
             if clap and clap <= heard and not heard & (k["kick"] | k["hat"]) & (used | notes):
                 run += b - a

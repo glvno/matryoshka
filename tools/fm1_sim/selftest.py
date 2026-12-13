@@ -106,6 +106,9 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
     "breakdown": [("the clap soloed", seqheld(tap(WHITE[2])) + ["wait 2500"] + seqheld(tap(WHITE[2])) + ["wait 1000"], True),
                   ("a clap-only pattern and back", seqheld(["press SAVE"]) + ["wait 2500"] + row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15])
                    + ["wait 2500", "turn PRESET -1", "wait 2500"], True),
+                  ("the kick and hats taken out by hand, then put back", row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15]) + ["wait 2500"]
+                   + row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15]) + ["wait 1000"], True),
+                  ("taken out, never put back", row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15]) + ["wait 2500"], False),
                   ("the whole track muted (from a device page)", ["press HOME"] + seqheld(tap(BLACK[0])) + ["wait 2500"] + seqheld(tap(BLACK[0])) + ["wait 1000"], False)],
 }
 
