@@ -8,14 +8,19 @@ followed, so a grader can tell a player who understood from one who got there by
 
 The firmware runs in build/fm1_sim (firmware/test/fm1_sim.c), replaying the session's actions from power-on each time.
 A session is a folder under build/fm1_sim/sessions/ (FM1_SIM_SESSION labels it, FM1_SIM_SESSION_NAME names it whole): actions.txt, log.jsonl, screen-N.png,
-audio-N.wav (what each action sounded like, when it was not silence), state.json (for the grader only: no tool returns
+audio-N.wav (what each action sounded like, when it was not silence), drawn-N.json (what the firmware drew: the texts on
+the screen, for perceive.py and measures.py; no tool returns it), state.json (for the grader only: no tool returns
 it), heard.txt. build/fm1_sim/sessions/latest points at the newest (tools/fm1_sim/watch.py shows it live). A session on a
 prepared FM-1 starts from a prefix of actions (FM1_SIM_PREFIX, or NEW_SESSION_PREFIX beside NEW_SESSION: a file of
-actions), kept in prefix.txt; the player sees only the screen it leaves.
+actions), kept in prefix.txt; the player sees only the screen it leaves. With FM1_SIM_COACH=1 there is an `ask` tool too
+(bounded.coach: answers from the manual's lines alone).
 
 Claude Code starts this server once and shares it between every copy of the agent that uses it: run one player at a
-time, or their actions mix in one session."""
+time, or their actions mix in one session. bounded.py imports it instead, for the bounded owner (run.py --bounded)."""
 import base64, json, os, re, struct, subprocess, sys, time, zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import perceive  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SIM = os.path.join(ROOT, "build", "fm1_sim", "fm1_sim")
@@ -28,6 +33,8 @@ NEW = os.path.join(ROOT, "build", "fm1_sim", "NEW_SESSION")   # touched before a
 NEW_PREFIX = NEW + "_PREFIX"                                  # ... on the FM-1 these actions leave (goals.py)
 SESSION = ACTIONS = LOG = None
 step = 0
+RECORD = None                                                 # the last step's log record (run)
+ON_RECORD = None                                              # called with each record before it is logged (bounded.py: what the owner perceived)
 
 
 def new_session(label=None, prefix=None):
@@ -66,10 +73,14 @@ def session_check():
         new_session(os.environ.get("FM1_SIM_SESSION"), os.environ.get("FM1_SIM_PREFIX"))
 
 
-def png(ppm_path, out_path):
+def png(ppm_path, out_path, cover=None):
+    """The screen (a PPM) as a PNG, SCALE times as big; cover: a box (x0, y0, x1, y1) a bounded owner's look sees only
+    as a card of text (perceive.mask)"""
     d = open(ppm_path, "rb").read()
     w = h = 240
     px = d[len(d) - w * h * 3:]
+    if cover:
+        px = perceive.mask(px, cover)
     raw = bytearray()
     for y in range(h):
         row = px[y * w * 3:(y + 1) * w * 3]
@@ -85,9 +96,12 @@ def png(ppm_path, out_path):
     return data
 
 
-def run(lines, tool, args):
-    """Append the action lines, replay the session, log it; the new screen as PNG bytes and what was heard"""
-    global step
+def run(lines, tool, args, log=True):
+    """Append the action lines, replay the session, log it (log False: the caller adds to the record and logs it, with
+    log_write); the new screen as PNG bytes, the settled one (None when the same), what was heard, the simulator's exit
+    code and the senses. RECORD: the step's log record (its `lines`: the first and last of its lines in actions.txt; its
+    `drawn`, `drawn_settled`: what the firmware drew, perceive.py's input)"""
+    global step, RECORD
     first = sum(1 for _ in open(ACTIONS)) + 1        # this action's first line: its audio from there
     with open(ACTIONS, "a") as f:
         for ln in lines:
@@ -98,7 +112,10 @@ def run(lines, tool, args):
     wav = os.path.join(SESSION, "audio-%03d.wav" % (step + 1))
     t = time.time()
     now = os.path.join(SESSION, "now.txt")
-    env = dict(os.environ, FM1_SIM_NOW=now, **({"FM1_SIM_WAV": wav, "FM1_SIM_WAV_FROM": str(first)} if lines else {}))
+    drawn = os.path.join(SESSION, "drawn-%03d.json" % (step + 1))
+    drawn_settled = os.path.join(SESSION, "drawn-%03d-settled.json" % (step + 1))
+    env = dict(os.environ, FM1_SIM_NOW=now, FM1_SIM_DRAWN=drawn, FM1_SIM_DRAWN_SETTLED=drawn_settled,
+               **({"FM1_SIM_WAV": wav, "FM1_SIM_WAV_FROM": str(first)} if lines else {}))
     r = subprocess.run([SIM, ACTIONS, ppm, os.path.join(SESSION, "state.json"), heard, settled_ppm], capture_output=True, text=True, env=env)
     sim_ms = int((time.time() - t) * 1000)
     if r.returncode == 3:                           # refused: its lines go again, so the session replays past it
@@ -111,6 +128,8 @@ def run(lines, tool, args):
     if os.path.exists(settled_ppm) and open(settled_ppm, "rb").read() != open(ppm, "rb").read():
         settled_shot = os.path.join(SESSION, "screen-%03d-settled.png" % step)
         settled = png(settled_ppm, settled_shot)
+    elif os.path.exists(drawn_settled):
+        os.remove(drawn_settled)
     listened = sum(1 for ln in lines if ln.startswith(("listen", "phrase")))
     text = ""
     if listened and os.path.exists(heard):              # this action's listen: the last block of the replay's heard file
@@ -122,12 +141,23 @@ def run(lines, tool, args):
     except (OSError, ValueError):
         leds = {}
     senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear"), "hands": hands_words()}
-    with open(LOG, "a") as f:
-        f.write(json.dumps({"step": step, "tool": tool, "args": args, "screen": os.path.basename(shot),
-                            "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text, **senses,
-                            "audio": os.path.basename(wav) if lines and os.path.exists(wav) else None,
-                            "sim_rc": r.returncode, "sim_ms": sim_ms, "t": time.time()}) + "\n")
+    RECORD = {"step": step, "tool": tool, "args": args, "screen": os.path.basename(shot),
+              "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text, **senses,
+              "audio": os.path.basename(wav) if lines and os.path.exists(wav) else None,
+              "lines": [first, first + len(lines) - 1] if lines and r.returncode != 3 else None,
+              "drawn": os.path.basename(drawn) if os.path.exists(drawn) else None,
+              "drawn_settled": os.path.basename(drawn_settled) if settled and os.path.exists(drawn_settled) else None,
+              "leds": leds, "sim_rc": r.returncode, "sim_ms": sim_ms, "t": time.time()}
+    if ON_RECORD:
+        ON_RECORD(RECORD)
+    if log:
+        log_write(RECORD)
     return data, settled, text, r.returncode, senses
+
+
+def log_write(rec):
+    with open(LOG, "a") as f:
+        f.write(json.dumps(rec) + "\n")
 
 
 def screens(data, settled):
@@ -292,7 +322,51 @@ def call(tool, a):
             json.dump(a, f)
         run([], tool, a)
         return [{"type": "text", "text": "Noted. Stop here."}]
-    o = octave_now()
+    if tool == "ask" and COACH:                     # (run.py --coach: the coach, from the manual's text alone)
+        import bounded
+        said = bounded.coach(a.get("question", ""), bounded.manual_text(), bounded.model_call(os.environ.get("FM1_SIM_COACH_MODEL", "haiku")))
+        run([], tool, a, log=False)
+        RECORD.update(coach=said)
+        log_write(RECORD)
+        return [{"type": "text", "text": said["told"]}]
+    if tool not in ACTS:
+        raise ValueError("no such tool")
+    if not str(a.get("expect", "")).strip():
+        return [{"type": "text", "text": "Say what you expect first (the expect field), then act."}]
+    wrong = invalid(tool, a)
+    if wrong:
+        return [{"type": "text", "text": "Nothing happened: " + wrong}]
+    data, settled, text, rc, senses = run(lines_for(tool, a), tool, a)
+    out = screens(data, settled)
+    if tool in ("listen", "play_key", "key_down", "play_along"):   # (focused: while listening, the keys down, or playing)
+        out.append({"type": "text", "text": heard_words(text, {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
+    if tool == "play_along":
+        out.append({"type": "text", "text": came_in()})
+    out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}] + \
+        ([{"type": "text", "text": senses["hands"]}] if senses["hands"] else [])
+    if rc == 3:
+        out.append({"type": "text", "text": "(That action could not be done.)"})
+    return out
+
+
+ACTS = ("press", "hold", "release", "turn", "play_key", "key_down", "key_up", "play_along", "wait", "listen")   # (the hands' and ears' actions)
+
+
+def came_in():
+    """How play along came in, as a person playing along knows it"""
+    try:
+        came = json.load(open(os.path.join(SESSION, "state.json"))).get("phrase_start", "")
+    except (OSError, ValueError):
+        came = ""
+    return {"count-in": "You came in on the downbeat after the count-in.",
+            "bar": "You came in on the next bar line of what is playing.",
+            "no beat": "You heard no beat to play along with, so you started at once, at the tempo the screen shows.",
+            "now": "You started at once."}.get(came, "")
+
+
+def lines_for(tool, a, o=None):
+    """The simulator's action lines for a tool call (ACTS), the keys named at octave o (default: the octave now)"""
+    o = octave_now() if o is None else o
     ks = lambda: ",".join(str(key_of(k, o)) for k in (a.get("keys") or [a.get("key")]))
     m = {"press": lambda: ["press " + a["button"]], "hold": lambda: ["down " + a["button"]],
          "release": lambda: ["up " + a["button"]], "turn": lambda: ["turn %s %d" % (a["knob"], a["clicks"])],
@@ -304,29 +378,7 @@ def call(tool, a):
                                                            for x in a["notes"]))]}
     if tool not in m:
         raise ValueError("no such tool")
-    if not str(a.get("expect", "")).strip():
-        return [{"type": "text", "text": "Say what you expect first (the expect field), then act."}]
-    wrong = invalid(tool, a)
-    if wrong:
-        return [{"type": "text", "text": "Nothing happened: " + wrong}]
-    data, settled, text, rc, senses = run(m[tool](), tool, a)
-    out = screens(data, settled)
-    if tool in ("listen", "play_key", "key_down", "play_along"):   # (focused: while listening, the keys down, or playing)
-        out.append({"type": "text", "text": heard_words(text, {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
-    if tool == "play_along":                                # (how you came in: what a person playing along knows)
-        try:
-            came = json.load(open(os.path.join(SESSION, "state.json"))).get("phrase_start", "")
-        except (OSError, ValueError):
-            came = ""
-        out.append({"type": "text", "text": {"count-in": "You came in on the downbeat after the count-in.",
-                                              "bar": "You came in on the next bar line of what is playing.",
-                                              "no beat": "You heard no beat to play along with, so you started at once, at the tempo the screen shows.",
-                                              "now": "You started at once."}.get(came, "")})
-    out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}] + \
-        ([{"type": "text", "text": senses["hands"]}] if senses["hands"] else [])
-    if rc == 3:
-        out.append({"type": "text", "text": "(That action could not be done.)"})
-    return out
+    return m[tool]()
 
 
 def invalid(tool, a):
@@ -378,16 +430,28 @@ def reply(i, result=None, error=None):
     sys.stdout.flush()
 
 
-if os.environ.get("FM1_SIM_SESSION_NAME"):           # (run.py: the session named and begun at once, for the watcher)
-    session_check()
-for line in sys.stdin:
+COACH = os.environ.get("FM1_SIM_COACH") == "1"
+if COACH:
+    TOOLS.insert(-1, {"name": "ask", "description": "Ask the coach a question about the FM-1. The coach knows only the printed controls sheet: it points you to the lines of it that answer you, or says it doesn't say.",
+                      "inputSchema": schema({"question": {"type": "string"}}, ["question"])})
+
+
+def serve():
+    """The MCP server on stdio (Claude Code starts it: the attentive owner's tools)"""
+    if os.environ.get("FM1_SIM_SESSION_NAME"):       # (run.py: the session named and begun at once, for the watcher)
+        session_check()
+    for line in sys.stdin:
+        serve_line(line)
+
+
+def serve_line(line):
     try:
         req = json.loads(line)
     except ValueError:
-        continue
+        return
     meth, i = req.get("method"), req.get("id")
     if i is None:
-        continue                                    # a notification (initialized, cancelled)
+        return                                      # a notification (initialized, cancelled)
     try:
         if meth == "initialize":
             reply(i, {"protocolVersion": req.get("params", {}).get("protocolVersion", "2025-06-18"),
@@ -403,3 +467,7 @@ for line in sys.stdin:
             reply(i, error="unknown method " + str(meth))
     except Exception as e:                          # a tool error goes back as text, the server keeps going
         reply(i, {"content": [{"type": "text", "text": "error: %s" % e}], "isError": True})
+
+
+if __name__ == "__main__":
+    serve()

@@ -14,6 +14,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SESSIONS = os.path.join(ROOT, "build", "fm1_sim", "sessions")
 sys.path.insert(0, HERE)
 import goals as G  # noqa: E402
+import bounded as B  # noqa: E402
 
 THINKING = {"showThinkingSummaries": True}         # the owner's thinking as text in its transcript (else only a signature)
 TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "play_along", "wait", "listen", "done"]
@@ -22,13 +23,18 @@ TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "ke
 MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)
 
 
-def agent_prompt(manual=True):
-    """fm1-naive-owner.md's text, without its header (the header's tools and server are given here), with the printed
-    controls sheet at its end; without it (manual False: the self-teaching test, D-134) the owner has none"""
+def agent_prompt(manual=True, mode="attentive"):
+    """fm1-naive-owner.md's text, without its header (the header's tools and server are given here), its parts for the
+    mode (attentive or bounded); the attentive owner has the printed controls sheet at its end, the bounded owner as a
+    tool (bounded.py); without it (manual False: the self-teaching test, D-134) the owner has none"""
     t = re.sub(r"\A---\n.*?\n---\n+", "", open(os.path.join(HERE, "fm1-naive-owner.md")).read(), flags=re.S)
+    other = "bounded" if mode == "attentive" else "attentive"
+    t = re.sub(r"<!-- %s -->.*?<!-- /%s -->\n?" % (other, other), "", t, flags=re.S)
+    t = re.sub(r"<!-- /?%s -->" % mode, "", t)
     if not manual:
         return re.sub(r"<!-- manual -->.*?<!-- /manual -->", "You have no manual.", t, flags=re.S)
-    return re.sub(r"<!-- /?manual -->", "", t) + "\n\n---\n\n" + open(MANUAL).read()
+    t = re.sub(r"<!-- /?manual -->", "", t)
+    return t + "\n\n---\n\n" + open(MANUAL).read() if mode == "attentive" else t
 
 
 def claude(args, prompt, cwd, out_path, timeout):
@@ -61,7 +67,8 @@ def forecasts(d):
                 out.write(json.dumps({"step": e["step"], "tool": e["tool"], "args": {k: v for k, v in e["args"].items() if k != "expect"},
                                       "expect": e["args"]["expect"], "before": before, "screen": full(e["screen"]),
                                       "settled": full(e.get("settled")), "heard": e.get("heard", ""),
-                                      "lights": e.get("lights", ""), "around": e.get("around", ""), "hands": e.get("hands", "")}) + "\n")
+                                      "lights": e.get("lights", ""), "around": e.get("around", ""), "hands": e.get("hands", ""),
+                                      **({"glance": [x["s"] for x in e["glance"]]} if e.get("glance") is not None else {})}) + "\n")
             before = full(e.get("settled") or e["screen"])
 
 
@@ -86,6 +93,15 @@ def grade_and_judge(goal, d, judge_model, work):
     return grade, judge, jmodel, jcost
 
 
+def judged(judge):
+    """The judge's verdict for summary.json: its counts, hit rate and surprises, and how its misses and partials spread
+    over Grossman's kinds and the walkthrough's questions"""
+    if not judge:
+        return None
+    tally = lambda k: {v: sum(1 for x in judge.get("steps") or [] if x.get(k) == v) for v in sorted({x.get(k) for x in judge.get("steps") or [] if x.get(k)})}
+    return dict({k: judge.get(k) for k in ("counts", "hit_rate", "surprises")}, kinds=tally("kind"), walkthrough=tally("walkthrough"))
+
+
 def rejudge(d, judge_model):
     """A finished session graded and judged again (run.py --rejudge DIR): its summary.json keeps the owner's part"""
     sp = os.path.join(d, "summary.json")
@@ -93,8 +109,7 @@ def rejudge(d, judge_model):
     goal = sm.get("goal") or os.path.basename(d.rstrip("/")).split("-")[2]
     grade, judge, jmodel, jcost = grade_and_judge(goal, d, judge_model, tempfile.mkdtemp(prefix="fm1-judge-"))
     sm.update(goal=goal, reached=grade.get("reached"), seen=grade.get("seen"), actions=grade.get("actions"), judge_model=jmodel,
-              judge_cost_usd=jcost, judge={k: judge.get(k) for k in ("counts", "hit_rate", "surprises")} if judge else None,
-              rejudged=time.strftime("%Y-%m-%d %H:%M"))
+              judge_cost_usd=jcost, judge=judged(judge), measures=grade.get("measures"), rejudged=time.strftime("%Y-%m-%d %H:%M"))
     json.dump(sm, open(sp, "w"), indent=1)
     print(json.dumps({"session": os.path.basename(d), "reached": sm["reached"], "judge": sm["judge"] and sm["judge"]["counts"],
                       "hit_rate": sm["judge"] and sm["judge"]["hit_rate"]}))
@@ -116,6 +131,16 @@ def main():
     ap.add_argument("--budget", type=float, default=5.0, help="the owner's spending limit in USD (default 5)")
     ap.add_argument("--timeout", type=float, default=60, help="minutes the owner may take (default 60)")
     ap.add_argument("--no-manual", action="store_true", help="no printed controls sheet: the self-teaching test (D-134)")
+    ap.add_argument("--coach", action="store_true", help="attentive: the ask tool too (a coach answering from the manual alone)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--attentive", dest="bounded", action="store_false", help="the owner sees every screen whole and keeps its "
+                      "transcript (the default)")
+    mode.add_argument("--bounded", dest="bounded", action="store_true", help="the bounded owner (bounded.py): glances, a notebook "
+                      "of C notes, the manual as a tool")
+    for k, v in B.DEFAULTS.items():
+        ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v, help="bounded: %s (default %s)" % (k, v))
+    ap.add_argument("--encode-model", default="haiku", help="bounded: the notebook's encoding and the coach's model (default haiku)")
+    ap.add_argument("--max-steps", type=int, default=150, help="bounded: the owner's turns at most (default 150)")
     a = ap.parse_args()
     goal = G.GOALS[a.goal]
     name = time.strftime("%Y%m%d-%H%M%S") + "-" + a.goal + "-" + re.sub(r"[^A-Za-z0-9.]+", "-", a.model)
@@ -124,26 +149,41 @@ def main():
     open(os.path.join(d, "goal.txt"), "w").write(goal["text"])
     pre = os.path.join(d, "prefix-in.txt")
     open(pre, "w").write("".join(x + "\n" for x in G.prefix(a.goal)))
+    params = {k: getattr(a, k) for k in B.DEFAULTS}
+    json.dump({"goal": a.goal, "mode": "bounded" if a.bounded else "attentive", "manual": not a.no_manual, "model": a.model,
+               "coach": a.coach, "params": params if a.bounded else None}, open(os.path.join(d, "run.json"), "w"), indent=1)
+    if a.bounded:
+        json.dump(params, open(os.path.join(d, "bounded-params.json"), "w"), indent=1)
+        return bounded_session(a, goal, name, d, pre, params)
     work = tempfile.mkdtemp(prefix="fm1-owner-")
+    tools = TOOLS + (["ask"] if a.coach and not a.no_manual else [])
     mcp = {"mcpServers": {"fm1": {"type": "stdio", "command": sys.executable, "args": [os.path.join(HERE, "server.py")],
-                                  "env": {"FM1_SIM_SESSION_NAME": name, "FM1_SIM_PREFIX": pre}}}}
+                                  "env": {"FM1_SIM_SESSION_NAME": name, "FM1_SIM_PREFIX": pre, "FM1_SIM_COACH": "1" if "ask" in tools else "0",
+                                          "FM1_SIM_COACH_MODEL": a.encode_model}}}}
     open(os.path.join(work, "mcp.json"), "w").write(json.dumps(mcp))
-    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(not a.no_manual), "tools": ["mcp__fm1__" + t for t in TOOLS]}}
+    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(not a.no_manual), "tools": ["mcp__fm1__" + t for t in tools]}}
     print("session:", d, flush=True)
     t0 = time.time()
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
                              "--settings", json.dumps(THINKING), "--thinking-display", "summarized",   # (Sonnet needs the flag; Haiku the setting)
                              "--mcp-config", os.path.join(work, "mcp.json"), "--strict-mcp-config",
-                             "--allowedTools", ",".join("mcp__fm1__" + t for t in TOOLS), "--max-budget-usd", str(a.budget)],
+                             "--allowedTools", ",".join("mcp__fm1__" + t for t in tools), "--max-budget-usd", str(a.budget)],
                             goal["text"], work, os.path.join(d, "transcript.jsonl"), a.timeout * 60)
     owner_s = time.time() - t0
     grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, work)
+    summarize(a, goal, d, model or a.model, grade, judge, jmodel, jcost, res.get("result"), res.get("num_turns"), res.get("total_cost_usd"),
+              owner_s, rc)
+
+
+def summarize(a, goal, d, model, grade, judge, jmodel, jcost, note, turns, cost, owner_s, rc):
+    """summary.json, and the run's line on the terminal"""
     summary = {"goal": a.goal, "text": goal["text"], "start": goal["start"], "level": goal["level"],
-               "model": model or a.model, "owner_settings": THINKING, "manual": not a.no_manual, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
-               "actions": grade.get("actions"), "said": grade.get("said"), "owner_note": res.get("result"),
-               "owner_turns": res.get("num_turns"), "owner_cost_usd": res.get("total_cost_usd"), "owner_minutes": round(owner_s / 60, 1),
+               "mode": "bounded" if a.bounded else "attentive", "params": {k: getattr(a, k) for k in B.DEFAULTS} if a.bounded else None,
+               "model": model, "owner_settings": THINKING, "manual": not a.no_manual, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
+               "actions": grade.get("actions"), "said": grade.get("said"), "owner_note": note,
+               "owner_turns": turns, "owner_cost_usd": cost, "owner_minutes": round(owner_s / 60, 1), "measures": grade.get("measures"),
                "owner_exit": rc, "judge_cost_usd": jcost,
-               "judge": {k: judge.get(k) for k in ("counts", "hit_rate", "surprises")} if judge else None}
+               "judge": judged(judge)}
     json.dump(summary, open(os.path.join(d, "summary.json"), "w"), indent=1)
     print(json.dumps({k: summary[k] for k in ("goal", "model", "judge_model", "reached", "actions", "owner_minutes", "owner_cost_usd")}))
     if summary["judge"]:
@@ -152,4 +192,27 @@ def main():
             print(" -", s.get("what"), s.get("steps"))
 
 
-main()
+def bounded_session(a, goal, name, d, pre, params):
+    """A bounded owner's session (bounded.py) on this process's own copy of the simulated FM-1, then grade, judge, sum up"""
+    os.environ.update(FM1_SIM_SESSION_NAME=name, FM1_SIM_PREFIX=pre)
+    calls = []
+    owner = B.model_call(a.model, calls)
+    enc = B.model_call(a.encode_model, calls)
+
+    def on_step(rec, o):
+        with open(os.path.join(d, "calls.jsonl"), "a") as f:
+            for c in calls:
+                f.write(json.dumps(c) + "\n")
+        calls.clear()
+        print("step %d %s %s  notes %d  $%.3f" % (rec["step"], rec["tool"], json.dumps({k: v for k, v in rec["args"].items() if k != "expect"})[:80],
+                                                len(o.nb.notes), o.cost), flush=True)
+    print("session:", d, flush=True)
+    t0 = time.time()
+    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps, a.budget, on_step)
+    owner_s = time.time() - t0
+    grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, tempfile.mkdtemp(prefix="fm1-judge-"))
+    summarize(a, goal, d, a.model, grade, judge, jmodel, jcost, None, None, cost, owner_s, 0)
+
+
+if __name__ == "__main__":
+    main()

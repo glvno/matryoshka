@@ -12,6 +12,7 @@ import json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import goals as G  # noqa: E402
+import measures as M  # noqa: E402
 
 SIM = os.environ.get("FM1_SIM_BIN") or os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim")   # FM1_SIM_BIN: another build (a variant)
 ROW = "C C C D E E D E F G C C C G G G E E E C C C G F E D C".split()   # the tune, in C (any key, any octave)
@@ -524,9 +525,16 @@ def main():
     t0 = st["line_ms"][n0] if n0 < len(st["line_ms"]) else 1 << 30     # the owner's first action
     log = [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))] if os.path.exists(os.path.join(d, "log.jsonl")) else []
     done = json.load(open(os.path.join(d, "done.json"))) if os.path.exists(os.path.join(d, "done.json")) else None
-    acts = [e for e in log if e["tool"] not in ("look", "done", "start")]
+    acts = [e for e in log if e["tool"] not in ("look", "done", "start", "read", "manual", "ask")]   # (the hands' and ears' actions)
     reached, seen = check(goal, st, st0, t0, d, lines)
     out = {"goal": goal, "reached": bool(reached), "actions": len(acts), "said": done, "seen": seen}
+    if log:                                         # how well the FM-1 conveyed its controls (measures.py): measures.json
+        run = next((json.load(open(os.path.join(d, f))) for f in ("run.json", "summary.json") if os.path.exists(os.path.join(d, f))), {})
+        manual = os.path.join(HERE, "..", "..", "build", "fm1_sim", "manual.md")
+        m = M.compute(goal, d, st, out, replay=lambda ls: replay(d, ls, "route"), sim=SIM,
+                      manual_text=open(manual).read() if run.get("manual", True) and run.get("mode") != "bounded" and os.path.exists(manual) else None)
+        json.dump(m, open(os.path.join(d, "measures.json"), "w"), indent=1)
+        out["measures"] = M.summary(m)
     out["predictions"] = [{"step": e["step"], "tool": e["tool"], "args": {k: v for k, v in e["args"].items() if k != "expect"},
                            "expect": e["args"].get("expect", ""), "screen": e["screen"], "heard": e.get("heard", "")} for e in acts]
     json.dump(out, sys.stdout, indent=1)

@@ -1,0 +1,391 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""The bounded owner (run.py --bounded): a naive owner whose limits are built in, not asked for. Asking a model to act
+forgetful does not make it so; a bottleneck in what it is given does (Balog & Bakken, EMNLP 2026 Findings, CBUS).
+
+- It perceives as a person (perceive.py): after each action a glance of at most K items; the whole screen only by
+  `look`, long text only by `read`; both take simulated time, so a message can be gone by then.
+- It remembers as a person: the owner model keeps no transcript. Each turn it is given the goal, the last KEEP
+  observations and a notebook of at most C short notes. After each action a separate encoding call rewrites the
+  notebook from what was perceived, within C; before it, each note fades with probability DROPOUT (seeded: the same
+  seed fades the same notes).
+- The printed controls sheet is a tool (manual: open, page, search) and survives only through notes; reading it again
+  is allowed and logged. A coach (ask) answers a question with lines of the manual alone.
+
+Every model call goes through a function `call(system, content, schema) -> (output, cost)` (model_call makes one from
+`claude -p`), so selftest.py drives all of it with scripted stand-ins. A bounded owner is for bracketing and
+sensitivity, not prediction: bounded simulators match people's overall accuracy, not which items are hard (Leong,
+Tomlin & Linzen, arXiv 2610.24232)."""
+import json, os, random, re, subprocess, tempfile
+
+import perceive as P
+import server as S
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MANUAL = os.path.join(S.ROOT, "build", "fm1_sim", "manual.md")
+DEFAULTS = {
+    "k": P.K_GLANCE,        # glance items (Sperling 1960; Cowan 2001)
+    "n_words": P.N_WORDS,   # longer text is a card until read
+    "c": 4,                 # notebook notes: ~4 chunks (Cowan 2001), the C of CBUS (Balog & Bakken)
+    "note_words": 12,       # words a note may hold: about one proposition
+    "dropout": 0.1,         # each note's chance to fade per step: random dropout matches people's coarse levels
+                            # (Leong, Tomlin & Linzen); the rate itself is a free parameter, for bracketing (0 .. 0.25)
+    "seed": 1,
+    "look_ms": P.LOOK_MS,
+    "wpm": P.WPM,
+    "keep": 2,              # observations the owner is given besides its notes ("the last 1-2")
+    "page_lines": 20,       # lines a page of the printed manual holds
+}
+GROSSMAN = ["task flow", "awareness", "locating", "understanding", "transition"]   # Grossman, Fitzmaurice & Attar 2009
+
+
+# ---- the models
+def model_call(model, log=None):
+    """call(system, content, schema) -> (output, cost) on `claude -p` (no tools, no transcript: a fresh process each
+    call); content: a string or a list of content blocks (text, images). log: a list each call is appended to"""
+    work = tempfile.mkdtemp(prefix="fm1-bounded-")
+
+    def call(system, content, schema):
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+        msg = {"type": "user", "message": {"role": "user", "content": blocks}}
+        out, cost = None, 0.0
+        for _ in range(2):                          # (one retry: a call that ended without its structured output)
+            p = subprocess.run(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                                "--model", model, "--tools", "", "--system-prompt", system, "--no-session-persistence",
+                                "--setting-sources", "project", "--strict-mcp-config", "--json-schema", json.dumps(schema)],
+                               input=json.dumps(msg) + "\n", capture_output=True, text=True, cwd=work, timeout=600)
+            for ln in p.stdout.splitlines():
+                try:
+                    m = json.loads(ln)
+                except ValueError:
+                    continue
+                if m.get("type") == "result":
+                    out = m.get("structured_output")
+                    cost += m.get("total_cost_usd") or 0.0
+            if out is not None:
+                break
+        if log is not None:
+            log.append({"model": model, "system": system[:200], "content": [b.get("text", "[image]") for b in blocks],
+                        "output": out, "cost": cost})
+        return out or {}, cost
+    return call
+
+
+# ---- the notebook
+class Notebook:
+    """At most c notes of at most note_words words. forget(step) fades each note with probability dropout, from a
+    generator seeded by (seed, step): the same notebook, seed and step fade the same notes"""
+
+    def __init__(self, c=DEFAULTS["c"], note_words=DEFAULTS["note_words"], dropout=DEFAULTS["dropout"], seed=DEFAULTS["seed"]):
+        self.c, self.note_words, self.dropout, self.seed = c, note_words, dropout, seed
+        self.notes = []
+
+    def forget(self, step):
+        rng = random.Random("%s:%d" % (self.seed, step))
+        kept, gone = [], []
+        for n in self.notes:
+            (gone if rng.random() < self.dropout else kept).append(n)
+        self.notes = kept
+        return gone
+
+    def write(self, notes):
+        """The encoder's notes, held to the caps whatever it wrote"""
+        out = []
+        for n in notes or []:
+            w = str(n).split()
+            if w:
+                out.append(" ".join(w[:self.note_words]))
+        self.notes = out[:self.c]
+        return self.notes
+
+
+ENCODE = ("You are a person's short-term memory while they use a synthesizer, the FM-1. You hold at most {c} short notes, "
+          "each at most {w} words. Given the person's goal, their notes, and what they just did and perceived, write their "
+          "notes anew: keep what will help them reach the goal (what a control does, where something is, what they are in "
+          "the middle of, what failed), merge, and drop the rest. Write only what the notes already hold or what this "
+          "observation shows: never add knowledge of your own.")
+
+
+def encode(nb, goal, observation, call):
+    """The notebook rewritten from an observation (content blocks) by the encoding call, within its caps"""
+    schema = {"type": "object", "properties": {"notes": {"type": "array", "maxItems": nb.c, "items": {"type": "string"}}}, "required": ["notes"]}
+    head = "Goal: %s\n\nNotes now:\n%s\n\nWhat just happened:\n" % (goal, "\n".join("- " + n for n in nb.notes) or "(none)")
+    out, cost = call(ENCODE.format(c=nb.c, w=nb.note_words), [{"type": "text", "text": head}] + observation, schema)
+    return nb.write(out.get("notes")), cost
+
+
+# ---- the printed manual and the coach
+def manual_text():
+    return open(MANUAL).read()
+
+
+def manual_pages(text, page_lines=DEFAULTS["page_lines"]):
+    ls = [ln for ln in text.splitlines() if ln.strip()]
+    return [ls[i:i + page_lines] for i in range(0, len(ls), page_lines)]
+
+
+def manual(a, text, page_lines=DEFAULTS["page_lines"]):
+    """What the manual tool shows: open (its contents: each heading and its page), page N, or search WORDS (the lines
+    holding the most of them, with their pages). Returns (text shown, the manual's lines shown)"""
+    pages = manual_pages(text, page_lines)
+    do = a.get("do")
+    if do == "page":
+        n = int(a.get("page") or 1)
+        if not 1 <= n <= len(pages):
+            return "The manual has pages 1 to %d." % len(pages), []
+        return "Page %d of %d:\n%s" % (n, len(pages), "\n".join(pages[n - 1])), pages[n - 1]
+    if do == "search":
+        ws = [w for w in re.findall(r"[a-z0-9+#-]+", str(a.get("query", "")).lower()) if len(w) > 1]
+        hits = []
+        for i, pg in enumerate(pages):
+            for ln in pg:
+                n = sum(w in ln.lower() for w in ws)
+                if ws and n >= max(1, (len(ws) + 1) // 2):
+                    hits.append((-n, i, ln))
+        hits = sorted(hits)[:6]
+        if not hits:
+            return "Nothing in the manual matches %r." % a.get("query", ""), []
+        cut = lambda t: t if len(t) <= 240 else t[:237] + "..."
+        return "\n".join("page %d: %s" % (i + 1, cut(ln)) for _, i, ln in hits), [cut(ln) for _, _, ln in hits]
+    heads = [(i + 1, ln) for i, pg in enumerate(pages) for ln in pg if ln.startswith("#")]
+    shown = [ln for _, ln in heads]
+    return "The manual has %d pages. Contents:\n%s" % (len(pages), "\n".join("page %d: %s" % h for h in heads)), shown
+
+
+def norm(t):
+    return re.sub(r"\s+", " ", re.sub(r"[*`_]", "", str(t))).strip().lower()
+
+
+COACH = ("You are a coach who knows the FM-1 only from its printed controls sheet, given below. Answer the owner's question "
+         "only with lines of that sheet: put each line you rely on in `quotes`, copied exactly. If the sheet does not answer "
+         "it, give no quotes. Also classify the question by the kind of learning problem it shows (Grossman, Fitzmaurice & "
+         "Attar 2009): task flow (how to do a task), awareness (whether a feature exists), locating (where a known function "
+         "is), understanding (what something means or does), transition (a better way than the one they use).\n\n"
+         "THE CONTROLS SHEET:\n")
+
+
+def coach(question, text, call):
+    """The coach's answer: only lines of the manual that the model quoted and that are in the manual word for word
+    reach the owner (a quote not in it is dropped); none: the manual doesn't say. {question, kind, quotes, rejected,
+    told, cost}"""
+    schema = {"type": "object", "properties": {"quotes": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+                                               "kind": {"type": "string", "enum": GROSSMAN}}, "required": ["quotes", "kind"]}
+    out, cost = call(COACH + text, "The owner asks: " + str(question), schema)
+    whole = norm(text)
+    good, bad = [], []
+    for q in out.get("quotes") or []:
+        (good if len(norm(q).split()) >= 2 and norm(q) in whole else bad).append(q)
+    told = ("The coach points you to these lines of the controls sheet:\n" + "\n".join("- " + q for q in good)) if good \
+        else "The coach says the controls sheet doesn't say."
+    return {"question": question, "kind": out.get("kind"), "quotes": good, "rejected": bad, "told": told, "cost": cost}
+
+
+# ---- the owner
+TOOL_NAMES = list(S.ACTS) + ["look", "read", "manual", "ask", "done"]
+
+
+def owner_prompt(persona, manual_on):
+    """The owner's instructions: the persona (bounded parts) and its tools, from server.py's own descriptions"""
+    tools = [t for t in S.TOOLS if t["name"] in S.ACTS]
+    lines = ["- %s(%s): %s" % (t["name"], ", ".join(k for k in t["inputSchema"]["properties"] if k != "expect"), t["description"]) for t in tools]
+    lines += ["- look(): look at the whole screen (takes about a second).",
+              "- read(): read the text on the screen closely, a card of text included (takes as long as reading it).",
+              "- done(result: reached | gave_up, belief): you are finished; say what you believe the FM-1's state is."]
+    if manual_on:
+        lines += ["- manual(do: open | page | search, page, query): the printed controls sheet: its contents, a page, or the lines matching some words.",
+                  "- ask(question): ask your friend who has read the controls sheet."]
+    return (persona + "\n\nYour tools (each turn, pick one: give its name as `tool` and its arguments in `args`; every FM-1 action "
+            "needs `expect`):\n" + "\n".join(lines))
+
+
+def owner_schema(manual_on):
+    props = {"button": {"type": "string"}, "knob": {"type": "string"}, "clicks": {"type": "integer"},
+             "keys": {"type": "array", "items": {"type": ["integer", "string"]}}, "ms": {"type": "integer"},
+             "notes": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": ["integer", "string"]}},
+                                                                                  "beat": {"type": "number"}, "length": {"type": "number"}}}},
+             "start": {"type": "string", "enum": ["next bar line", "now"]}, "result": {"type": "string", "enum": ["reached", "gave_up"]},
+             "belief": {"type": "string"}}
+    if manual_on:
+        props.update({"do": {"type": "string", "enum": ["open", "page", "search"]}, "page": {"type": "integer"},
+                      "query": {"type": "string"}, "question": {"type": "string"}})
+    names = [t for t in TOOL_NAMES if manual_on or t not in ("manual", "ask")]
+    return {"type": "object", "properties": {"thought": {"type": "string", "description": "a sentence: what you are trying now and why"},
+                                             "tool": {"type": "string", "enum": names}, "args": {"type": "object", "properties": props},
+                                             "expect": {"type": "string", "description": "what you expect to see or hear right after it"}},
+            "required": ["thought", "tool", "args", "expect"]}
+
+
+def say_action(tool, a):
+    """An action in words, for the observation it heads"""
+    x = {k: v for k, v in a.items() if k not in ("expect", "belief")}
+    return "You did %s(%s)." % (tool, ", ".join("%s=%s" % (k, json.dumps(v)) for k, v in x.items()))
+
+
+class Owner:
+    """One bounded session: the FM-1 (server.py's session), the owner's notebook and its recent observations"""
+
+    def __init__(self, goal, owner_call, encode_call, coach_call=None, persona="", params=None, manual_on=True):
+        self.p = dict(DEFAULTS, **(params or {}))
+        self.goal, self.owner_call, self.encode_call, self.coach_call = goal, owner_call, encode_call, coach_call or encode_call
+        self.manual_on = manual_on
+        self.system = owner_prompt(persona, manual_on)
+        self.nb = Notebook(self.p["c"], self.p["note_words"], self.p["dropout"], self.p["seed"])
+        self.recent, self.cost, self.done = [], 0.0, False
+        self.prev = None                            # the last step's record (its drawn screen, its lights)
+        self.manual_txt = manual_text() if manual_on else ""
+        S.ON_RECORD = self.perceived
+        S.session_check()                           # (the start: a glance at the FM-1 as the owner finds it)
+
+    # what the record of each step gets: what the owner perceived of it
+    def perceived(self, rec):
+        d = lambda f: json.load(open(os.path.join(S.SESSION, f))) if f and os.path.exists(os.path.join(S.SESSION, f)) else None
+        drawn, settled = d(rec.get("drawn")), d(rec.get("drawn_settled"))
+        before = d(self.prev.get("drawn")) if self.prev else None
+        tool, blocks, seen = rec["tool"], [], []
+        if tool == "look":
+            c = P.card(drawn, self.p["n_words"])
+            img = S.png(os.path.join(S.SESSION, "screen.ppm"), os.path.join(S.SESSION, "look-%03d.png" % rec["step"]), c and c["box"])
+            rec["look"] = "look-%03d.png" % rec["step"]
+            blocks = [{"type": "text", "text": "You look at the whole screen:"}, S.img(img)]
+            if c:
+                blocks.append({"type": "text", "text": "A card of text (%s) covers part of it, %d lines: read to read it." % (c["kind"], len(c["lines"]))})
+            blocks.append({"type": "text", "text": rec["lights"]})
+            seen = [{"how": "looked", "texts": P.visible(drawn, self.p["n_words"])}]
+        elif tool == "read":
+            c = P.card(before or drawn, self.p["n_words"])
+            txt = c["lines"] if c else [ln["s"] for ln in P.lines(before or drawn)]
+            blocks = [{"type": "text", "text": "You read the screen's text:\n" + "\n".join(txt)}]
+            seen = [{"how": "read", "texts": txt}]
+        elif tool in ("manual", "ask", "done"):
+            pass                                    # (their words: the caller's)
+        else:
+            g = P.glance(drawn, before, settled, rec.get("leds"), self.prev.get("leds") if self.prev else None, self.p["k"], self.p["n_words"])
+            rec["glance"] = g
+            seen = [{"how": "glanced", "texts": [x["s"] for x in g]}]
+            blocks = [{"type": "text", "text": "You glance at the FM-1 and notice:\n" + "\n".join("- " + x["s"] for x in g)
+                       + "\n(Look to see the whole screen.)"}]
+            if tool in ("listen", "play_key", "key_down", "play_along"):
+                blocks.append({"type": "text", "text": S.heard_words(rec.get("heard", ""), {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
+            if tool == "play_along":
+                blocks.append({"type": "text", "text": S.came_in()})
+        if tool not in ("listen", "done", "manual", "ask"):
+            blocks.append({"type": "text", "text": rec["around"]})
+        if rec.get("hands"):
+            blocks.append({"type": "text", "text": rec["hands"]})
+        if rec.get("sim_rc") == 3:
+            blocks.append({"type": "text", "text": "(That action could not be done.)"})
+        rec["seen"] = seen
+        rec["mode"] = "bounded"
+        self._blocks = blocks
+        self.prev = rec
+
+    def observe(self, rec, head):
+        """The observation of the step just logged: its words and pictures, kept among the last `keep`"""
+        obs = [{"type": "text", "text": head}] + self._blocks
+        self.recent = (self.recent + [obs])[-self.p["keep"]:]
+        return obs
+
+    def turn(self):
+        """One turn: the owner picks an action from its goal, notes and recent observations; it is done; the notebook
+        fades and is written again from what was perceived. Returns the step's record"""
+        ctx = [{"type": "text", "text": "Your goal: %s\n\nYour notes (all you remember beyond the last moments):\n%s\n\nWhat just happened (most recent last):"
+                % (self.goal, "\n".join("- " + n for n in self.nb.notes) or "(none)")}]
+        for o in self.recent:
+            ctx += o
+        ctx.append({"type": "text", "text": "What do you do next?"})
+        d, cost = self.owner_call(self.system, ctx, owner_schema(self.manual_on))
+        self.cost += cost
+        tool, a = d.get("tool"), dict(d.get("args") or {})
+        if tool in S.ACTS:
+            a["expect"] = d.get("expect", "")
+        rec = self.act(tool, a, d.get("thought", ""))
+        gone, notes, ecost = [], list(self.nb.notes), 0.0
+        if not self.done:                            # (nothing to remember after done)
+            gone = self.nb.forget(rec["step"])
+            notes, ecost = encode(self.nb, self.goal, self.recent[-1], self.encode_call)
+            self.cost += ecost
+        extra = {"thought": d.get("thought", ""), "expect": d.get("expect", ""), "faded": gone, "notebook": list(notes),
+                 "owner_cost": cost, "encode_cost": ecost}
+        with open(os.path.join(S.SESSION, "bounded.jsonl"), "a") as f:
+            f.write(json.dumps(dict(step=rec["step"], tool=tool, **extra)) + "\n")
+        return rec
+
+    def act(self, tool, a, thought=""):
+        """Do one of the owner's tools on the simulated FM-1, log it (with what it perceived) and keep its observation"""
+        p = self.p
+        S.RECORD = None
+        if tool in S.ACTS:
+            wrong = S.invalid(tool, a) if str(a.get("expect", "")).strip() else "say what you expect first (the expect field)."
+            if wrong:
+                S.run([], tool, a, log=False)
+                rec = S.RECORD
+                rec["refused"] = wrong
+                self._blocks = [{"type": "text", "text": "Nothing happened: " + wrong}]
+            else:
+                S.run(S.lines_for(tool, a), tool, a, log=False)
+                rec = S.RECORD
+        elif tool == "look":
+            S.run(["wait %d" % p["look_ms"]], tool, a, log=False)
+            rec = S.RECORD
+        elif tool == "read":
+            c = P.card(self._drawn_now(), p["n_words"])
+            txt = "\n".join(c["lines"]) if c else "\n".join(ln["s"] for ln in P.lines(self._drawn_now()))
+            S.run(P.wait_lines(P.reading_ms(txt, p["wpm"])), tool, a, log=False)
+            rec = S.RECORD
+        elif tool == "manual" and self.manual_on:
+            shown, ls = manual(a, self.manual_txt, p["page_lines"])
+            S.run(P.wait_lines(P.reading_ms(shown, p["wpm"])), tool, a, log=False)
+            rec = S.RECORD
+            rec["seen"] = [{"how": "manual", "texts": ls}]
+            self._blocks = [{"type": "text", "text": "The controls sheet:\n" + shown}]
+        elif tool == "ask" and self.manual_on:
+            said = coach(a.get("question", ""), self.manual_txt, self.coach_call)
+            self.cost += said["cost"]
+            S.run(P.wait_lines(P.reading_ms(said["question"] + " " + said["told"], p["wpm"])), tool, a, log=False)
+            rec = S.RECORD
+            rec["coach"] = said
+            rec["seen"] = [{"how": "coach", "texts": said["quotes"]}]
+            self._blocks = [{"type": "text", "text": said["told"]}]
+        elif tool == "done":
+            json.dump(a, open(os.path.join(S.SESSION, "done.json"), "w"))
+            S.run([], tool, a, log=False)
+            rec = S.RECORD
+            self._blocks = []
+            self.done = True
+        else:
+            S.run([], tool or "?", a, log=False)
+            rec = S.RECORD
+            rec["refused"] = "no such tool"
+            self._blocks = [{"type": "text", "text": "There is no tool %r." % tool}]
+        rec["thought"] = thought
+        S.log_write(rec)
+        self.observe(rec, say_action(tool, a) + (" You expected: %s" % a["expect"] if a.get("expect") else ""))
+        return rec
+
+    def _drawn_now(self):
+        f = self.prev and self.prev.get("drawn")
+        return json.load(open(os.path.join(S.SESSION, f))) if f else None
+
+    def start(self):
+        """The first observation: the FM-1 as the owner finds it (the session's start step, glanced at), noted"""
+        rec = json.loads(open(S.LOG).read().splitlines()[-1])
+        obs = self.observe(rec, "You have just sat down at the FM-1.")
+        notes, cost = encode(self.nb, self.goal, obs, self.encode_call)
+        self.cost += cost
+        with open(os.path.join(S.SESSION, "bounded.jsonl"), "a") as f:
+            f.write(json.dumps({"step": rec["step"], "tool": "start", "notebook": list(notes), "faded": [], "encode_cost": cost}) + "\n")
+
+
+def run(goal, owner_call, encode_call, coach_call=None, persona="", params=None, manual_on=True, max_steps=150, budget=2.0, on_step=None):
+    """A bounded session to its end: the owner done, out of steps or out of budget (then done for it: gave_up). The
+    server's session must be named first (FM1_SIM_SESSION_NAME, FM1_SIM_PREFIX). Returns the owner's cost"""
+    o = Owner(goal, owner_call, encode_call, coach_call, persona, params, manual_on)
+    o.start()
+    n = 0
+    while not o.done and n < max_steps and o.cost < budget:
+        rec = o.turn()
+        n += 1
+        if on_step:
+            on_step(rec, o)
+    if not o.done:
+        o.act("done", {"result": "gave_up", "belief": "(ran out of %s)" % ("steps" if n >= max_steps else "budget")})
+    return o.cost

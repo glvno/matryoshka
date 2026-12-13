@@ -258,6 +258,127 @@ def senses():
     return out
 
 
+def bounded():
+    """The bounded owner (bounded.py, perceive.py, measures.py) without a model: a scripted owner and a stand-in encoder
+    and coach on the real simulator. Each: (what, ok, what it said)"""
+    import perceive as P
+    import bounded as B
+    import server as S
+    from goals import GOALS
+    sim = os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim")
+    sessions = os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions")
+    d0 = os.path.join(OUT, "bounded-drawn")
+    os.makedirs(d0, exist_ok=True)
+
+    def drawn(acts):                                 # the screen and LEDs the actions leave, as the firmware drew them
+        open(d0 + "/a.txt", "w").write("".join(a + "\n" for a in acts))
+        subprocess.run([sim, d0 + "/a.txt", d0 + "/s.ppm", d0 + "/s.json", d0 + "/h.txt", d0 + "/t.ppm"],
+                       env=dict(os.environ, FM1_SIM_DRAWN=d0 + "/d.json", FM1_SIM_DRAWN_SETTLED=d0 + "/t.json"), capture_output=True)
+        return json.load(open(d0 + "/d.json")), json.load(open(d0 + "/t.json")), json.load(open(d0 + "/s.json"))["leds"]
+    out = []
+    on, _, leds0 = drawn([])
+    g = P.glance(on, None, None, leds0, None)
+    card_lines = P.card(on)["lines"]
+    out.append(("glance at power-on: at most K (4) items, the quick start one item, none of its words",
+                len(g) == 4 and g[0]["s"].startswith("a card (the quick start)") and not any(x["s"] in card_lines for x in g), str([x["s"] for x in g])))
+    out.append(("K 2: two items", len(P.glance(on, None, None, leds0, None, k=2)) == 2, ""))
+    dev, _, leds1 = drawn(["press HOME"])
+    g = P.glance(dev, on, None, leds1, leds0)
+    out.append(("the card dismissed: 'went away' first, then the device page's title", g[0]["s"].startswith("the card (the quick start) went away")
+                and "MONOLITH D" in g[1]["s"], str([x["s"] for x in g])))
+    run_, _, leds2 = drawn(["press HOME", "press PLAY"])
+    g = P.glance(run_, dev, None, leds2, leds1)
+    out.append(("PLAY: its light's change is in the glance", any("PLAY's light turned green" in x["s"] for x in g), str([x["s"] for x in g])))
+    sv, sv_settled, leds3 = drawn(["press HOME", "press SAVE"])
+    g = P.glance(sv, dev, sv_settled, leds3, leds1)
+    out.append(("SAVE: its message SAVED is a toast in the glance, first", g[0]["s"].startswith("SAVED") and "toast" in g[0]["why"], str(g[:2])))
+    big = {"bg": 0, "card": "", "texts": [{"x": 8, "y": 40, "w": 50, "h": 14, "ink": 255, "paper": 0, "s": "A0"}]
+           + [{"x": 8, "y": 60 + 20 * i, "w": 50, "h": 14, "ink": 255, "paper": 0, "s": "OLD %d" % i} for i in range(6)]}
+    g = P.glance(big, {"bg": 0, "card": "", "texts": big["texts"][1:]}, None, {}, {})
+    out.append(("a new line outranks six unchanged ones", g[0]["s"] == "A0" and g[0]["why"] == ["new"], str(g[:2])))
+    # the notebook
+    nb = B.Notebook(c=4, note_words=5, dropout=0.3, seed=7)
+    nb.write(["one two three four five six seven"] + ["note %d" % i for i in range(9)])
+    out.append(("notebook: at most C (4) notes, each at most its words (5)", len(nb.notes) == 4 and nb.notes[0] == "one two three four five", str(nb.notes)))
+    fades = []
+    for seed in (7, 7, 8):
+        n2 = B.Notebook(c=8, dropout=0.3, seed=seed)
+        n2.notes = ["n%d" % i for i in range(8)]
+        fades.append([n2.forget(s) for s in range(1, 6)])
+    out.append(("dropout: the same seed fades the same notes, another seed others", fades[0] == fades[1] and fades[0] != fades[2], str(fades[0][:2])))
+    n3, n4 = B.Notebook(dropout=0.0), B.Notebook(dropout=1.0)
+    n3.notes, n4.notes = ["a", "b"], ["a", "b"]
+    out.append(("dropout 0 keeps every note, 1 fades every one", not n3.forget(1) and n3.notes == ["a", "b"] and n4.forget(1) == ["a", "b"] and not n4.notes, ""))
+    # the coach: only lines of the manual reach the owner
+    man = B.manual_text()
+    real = next(ln for ln in man.splitlines() if "HOME held + PRESET" in ln)
+    said = B.coach("how do I change patch?", man, lambda *a: ({"quotes": [real, "Press the MAGIC button twice."], "kind": "task flow"}, 0.0))
+    out.append(("coach: a quoted manual line reaches the owner, a made-up one does not", said["quotes"] == [real] and "MAGIC" not in said["told"]
+                and said["rejected"] == ["Press the MAGIC button twice."] and said["kind"] == "task flow", said["told"][:120]))
+    said = B.coach("can it make coffee?", man, lambda *a: ({"quotes": ["It makes coffee with SEQ."], "kind": "awareness"}, 0.0))
+    out.append(("coach: nothing grounded, so the manual doesn't say", not said["quotes"] and "doesn't say" in said["told"], said["told"]))
+
+    def session(name, goal, script, params=None):  # a scripted bounded session, graded (measures.json with it)
+        shutil.rmtree(os.path.join(sessions, name), ignore_errors=True)
+        os.environ["FM1_SIM_SESSION_NAME"] = name
+        os.environ.pop("FM1_SIM_PREFIX", None)
+        it = iter(script)
+
+        def owner(system, content, schema):
+            t, a = next(it)
+            return {"thought": "-", "tool": t, "args": dict(a), "expect": "-"}, 0.0
+
+        def enc(system, content, schema):
+            if "coach" in system:
+                return {"quotes": [real], "kind": "task flow"}, 0.0
+            return {"notes": ["seen %d" % i for i in range(9)]}, 0.0
+        S.SESSION = None
+        B.run(GOALS[goal]["text"], owner, enc, enc, "persona", params, True, len(script), 1.0)
+        d = os.path.join(sessions, name)
+        r = subprocess.run([sys.executable, os.path.join(HERE, "grade.py"), goal, d], capture_output=True, text=True)
+        return d, [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))], json.loads(r.stdout), json.load(open(os.path.join(d, "measures.json")))
+    d, log, grade, m = session("selftest-bounded-1", "patch", [
+        ("look", {}), ("read", {}), ("manual", {"do": "search", "query": "patches"}), ("ask", {"question": "how do I change patch?"}),
+        ("press", {"button": "HOME"}), ("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}),
+        ("release", {"button": "HOME"}), ("done", {"result": "reached", "belief": "the next patch"})])
+    acts = open(os.path.join(d, "actions.txt")).read().splitlines()
+    by = {e["tool"]: e for e in log}
+    lk, rd = by["look"], by["read"]
+    out.append(("look: the picture with the card covered, logged with what it made out (not the card's words), a second passing",
+                bool(lk.get("look")) and os.path.exists(os.path.join(d, lk["look"])) and "[a card with 9 lines of text]" in lk["seen"][0]["texts"]
+                and "SELECT  devices" not in lk["seen"][0]["texts"] and acts[lk["lines"][0] - 1] == "wait 1000", str(lk.get("seen"))[:200]))
+    out.append(("read: the card's words, logged, taking its reading time", rd["seen"][0]["how"] == "read" and "HOME  +  PRESET  patches" in rd["seen"][0]["texts"]
+                and acts[rd["lines"][0] - 1] == "wait %d" % P.reading_ms("\n".join(rd["seen"][0]["texts"])), str(rd["seen"])[:200]))
+    out.append(("the manual and the coach: logged with what they showed", by["manual"]["seen"][0]["how"] == "manual" and by["ask"]["coach"]["quotes"] == [real], ""))
+    bl = [json.loads(ln) for ln in open(os.path.join(d, "bounded.jsonl"))]
+    out.append(("the notebook after each step: within C, logged (the start and every turn)", all(len(x["notebook"]) <= 4 for x in bl)
+                and [x["step"] for x in bl] == [e["step"] for e in log], str(bl[-1])[:160]))
+    ex = {x["row"]: x for x in m["exposure"]}
+    tags = {e["step"]: e["rows"] for e in m["actions"]}
+    turn = by["turn"]["step"]
+    out.append(("measures: HOME held + PRESET tagged 'patch' from its effect", tags.get(turn) == ["patch"], str(tags)))
+    out.append(("measures: 'patch' first shown by the read (the quick start's line), used 3 actions later, read 3 times before (read, manual, coach)",
+                ex.get("patch", {}).get("first_shown_how") == "read" and ex["patch"]["first_shown_step"] == rd["step"]
+                and ex["patch"]["actions_to_use"] == 3 and ex["patch"]["read_before"] == 3, str(ex.get("patch"))))
+    out.append(("measures: reached, no false success; the route's sub-goal 'patch' reached at the turn", grade["reached"] and not m["false_success"]
+                and bool(m["subgoals"]) and m["subgoals"][0]["reached_step"] == turn, str(m["subgoals"])))
+    out.append(("measures: the first action towards 'patch' was HOME's tap (wrong)", m["subgoals"][0]["first_action_correct"] is False, ""))
+    out.append(("measures: lostness from the screens (S, N, R)", m["lostness"]["S"] >= 2 and m["lostness"]["R"] is not None and m["lostness"]["L"] is not None, str(m["lostness"])))
+    d, log, grade, m = session("selftest-bounded-2", "patch", [("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}),
+                                                              ("release", {"button": "HOME"}), ("done", {"result": "reached", "belief": "-"})])
+    out.append(("measures: HOME held as the first action starts the right gesture (correct)", m["subgoals"][0]["first_action_correct"] is True, str(m["subgoals"])))
+    out.append(("measures: a row used but never shown says so", next(x for x in m["exposure"] if x["row"] == "patch")["first_shown_step"] is None, ""))
+    d, log, grade, m = session("selftest-bounded-3", "patch", [("press", {"button": "HOME"}), ("done", {"result": "reached", "belief": "-"})])
+    out.append(("measures: said reached, not reached: a false success", m["false_success"] and not grade["reached"], ""))
+    d, log, grade, m = session("selftest-bounded-4", "patch", [("press", {"button": "HOME"}), ("press", {"button": "SAVE"}), ("look", {}),
+                                                              ("press", {"button": "SAVE"}), ("wait", {"ms": 2000}), ("look", {}),
+                                                              ("done", {"result": "gave_up", "belief": "-"})])
+    looks = [e for e in log if e["tool"] == "look"]
+    out.append(("toast: SAVED seen by a look a second after SAVE, gone by a look 2 s later (its 1.5 s, in simulated time)",
+                any("SAVED" in t for t in looks[0]["seen"][0]["texts"]) and not any("SAVED" in t for t in looks[1]["seen"][0]["texts"]), str([e["seen"] for e in looks])[:300]))
+    return out
+
+
 def main():
     names = sys.argv[1:] or list(CASES)
     bad = 0
@@ -266,6 +387,11 @@ def main():
             bad += not ok
             print("%-4s senses     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
         names = [n for n in names if n != "senses"]
+    if not sys.argv[1:] or "bounded" in names:
+        for what, ok, txt in bounded():
+            bad += not ok
+            print("%-4s bounded    %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
+        names = [n for n in names if n != "bounded"]
     for goal in names:
         runs = [("pass", CASES[goal][0], True), ("fail", CASES[goal][1], False)] + ALT.get(goal, [])
         for i, (kind, acts, want) in enumerate(runs):

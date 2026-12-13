@@ -9,10 +9,12 @@ Measures how well the FM-1 teaches itself ([D-134](../../docs/ledger/releases.md
 - `fm1-naive-owner.md`: the agent's definition: how a real owner behaves, its senses, and its tools (only those of `server.py`). It runs on the newest Haiku. The owner has the printed controls sheet (`manual.ts` makes it from `web/src/controls.ts`: the sheet the FM-1 shows with OCT- + OCT+, and the README's list of controls); `run.py --no-manual` takes it away, for the self-teaching test.
 - `goals.py`: the goals, each as the owner is told it, and the FM-1 it starts on: power-on, or a prepared FM-1 (a prefix of actions replayed first; the owner sees only the screen it leaves). `goals.py` lists them; `goals.py GOAL` prints one.
 - `grade.py`: checks a goal from the session replayed, by its musical result whatever route the owner took: what plays over the whole loop it built (a pattern, or a song's entries with their repeats, with the notes' trig conditions), and the state file's trace of what happened on the way.
-- `selftest.py`: proves every check without an agent: for each goal, scripted actions that reach it by different routes, and actions that don't.
-- `judge.md`: the instructions for a judge agent that scores the forecasts.
+- `selftest.py`: proves every check without an agent: for each goal, scripted actions that reach it by different routes, and actions that don't; the owner's senses; and the bounded owner (`selftest.py bounded`) with a scripted owner and stand-in models on the real simulator: the glance's limits, a toast's expiry, the notebook's cap and its seeded fading, what looks, reads, the manual and the coach log, the coach's grounding, and the measures.
+- `judge.md`: the instructions for a judge agent that scores the forecasts, and labels each miss with its learnability kind and the walkthrough question it failed.
 - `run.py`: one session from start to summary: the owner agent, then the grader and the judge.
-- `watch.py`: a page that shows a session live, newest action first: each screen with the owner's reasoning and thinking before it (from `transcript.jsonl`) and its forecast, and what each action sounded like.
+- `perceive.py`, `bounded.py`: the bounded owner (`run.py --bounded`, below).
+- `measures.py`: how well the FM-1 conveyed its controls (below); `grade.py` writes it as `measures.json`.
+- `watch.py`: a page that shows a session live, newest action first: each screen with the owner's reasoning and thinking before it (from `transcript.jsonl`; a bounded owner's thought, glance, notes and what faded) and its forecast, the row each action triggered, what each action sounded like, and the measures once graded.
 
 ## Running it
 
@@ -23,6 +25,39 @@ Measures how well the FM-1 teaches itself ([D-134](../../docs/ledger/releases.md
 Run one owner at a time: the viewer shows the newest session.
 
 To start the agent from a Claude Code conversation instead: `tools/fm1_sim/install-agent.sh` installs it, `printf <label> > build/fm1_sim/NEW_SESSION` (and the prefix's actions in `build/fm1_sim/NEW_SESSION_PREFIX`) starts a fresh session at the next action, and `tools/fm1_sim/grade.py GOAL build/fm1_sim/sessions/latest` grades it. Claude Code shares one `server.py` between every copy of the agent, so two at once press buttons on the same FM-1.
+
+## The bounded owner
+
+A model told to act forgetful does not forget; a limit built into what it is given does (Balog & Bakken, EMNLP 2026 Findings, "Act Like a 5th Grader is Not Enough"). `run.py GOAL --bounded` runs an owner with a person's limits built in. `--attentive`, the default, is the owner above: it sees every screen whole and keeps its whole transcript.
+
+- **It glances, looks and reads** (`perceive.py`). After each action it is told at most K things it noticed: the most salient lines and light changes. Salience comes from the firmware's own draw calls (`fm1_sim` writes them with `FM1_SIM_DRAWN`: each text's box, font height, ink and paper) and its LED state, never from the picture: what is new or changed, a message or toast, large text, a highlighted row, ink contrast, the title bar, a light that changed, a card that appeared or went away. A card of more than N words (the quick start, the controls sheet, the GUIDE) shows only as "a card with L lines of text". `look` shows the whole screen, with such a card covered, and takes a second of simulated time. `read` gives the card's words and takes the time to read them. So a message the firmware shows for 1.5 s is gone by a look that comes too late.
+- **It remembers in a notebook** (`bounded.py`). The owner model keeps no transcript: each turn it gets the goal, the last KEEP observations and at most C short notes. After each action a separate, cheap encoding call rewrites the notes from what was perceived. Before that, each note fades with probability DROPOUT, from a generator seeded by SEED and the step, so a replay fades the same notes.
+- **The printed controls sheet is a tool** (`manual`: open, page, search) and lasts only through notes; reading it again is allowed and logged. **A coach** (`ask`) answers a question with lines of the sheet alone: only lines it quotes that are in the sheet word for word reach the owner. Each question is logged with its learnability kind (Grossman, Fitzmaurice & Attar, CHI 2009). The attentive owner gets the coach with `--coach`.
+
+| Option | Default | Where it comes from |
+|---|---|---|
+| `--k` | 4 items a glance | a brief display's whole report holds about 4 items (Sperling 1960); about 4 chunks (Cowan 2001) |
+| `--n-words` | 12 words | about two hint lines; people read a fraction of a page's words (Nielsen 2008, 20–28 %, from timings) and skip manuals to start doing (Carroll & Rosson 1987) |
+| `--c` | 4 notes | about 4 chunks (Cowan 2001); the capacity C of CBUS (Balog & Bakken) |
+| `--note-words` | 12 words a note | about one proposition |
+| `--dropout` | 0.1 a note a step | random dropout of kept items matches people's coarse accuracy as well as finer schemes (Leong, Tomlin & Linzen, arXiv 2610.24232); the rate is free, for bracketing (try 0 and 0.25) |
+| `--seed` | 1 | which notes fade |
+| `--look-ms` | 1000 ms | a saccade of about 230 ms and a few fixations of about 250 ms (Card, Moran & Newell 1983) |
+| `--wpm` | 238 words a minute | silent reading of non-fiction (Brysbaert 2019) |
+| `--keep` | 2 observations | "the last one or two" |
+| `--page-lines` | 20 lines a manual page | a printed page of the sheet |
+
+`--encode-model` (Haiku) runs the notebook and the coach; `--max-steps` (150) and `--budget` end a session. A bounded session adds `bounded.jsonl` (each step's thought, notes and faded notes), `calls.jsonl` (every model call), `bounded-params.json` and a `look-N.png` for each look, and each `log.jsonl` line carries its `glance` and what was `seen`. A bounded owner brackets how much the FM-1's teaching depends on attention and memory. It does not predict a person: bounded simulators match people's overall accuracy and their repetition effects, but not which items people find hard, since people misremember where models forget (Leong, Tomlin & Linzen).
+
+## The measures
+
+`grade.py` writes `measures.json` beside `grade.json` (a summary goes into both `grade.json` and `summary.json`), and the viewer shows it:
+
+- **The row each action triggered.** The simulator judges it by the row's own effect, the check `panel_test` makes of every row (`firmware/test/controls_effect.h`), never from the owner's words: STATE.json's `rows`.
+- **Exposure to use.** For each row the owner used, or the reference route needs: when it was first shown and how, how many actions later the owner first used it, and how often it was shown (glanced, looked, on screen) or read (read, manual, coach) before. A bounded owner was shown what it perceived; an attentive owner was shown every line of every screen, and the whole manual at the start.
+- **First action right, per sub-goal.** The sub-goals are the steps of the reference route in `static/walkthrough.json`. For each, the measure asks whether the owner's first action after the previous sub-goal was the right row. Holding the button that starts the right gesture counts.
+- **Secondary measures**: false success (the owner said it reached the goal, the grader says not), destructive fallback (actions whose row clears or deletes work), and lostness (Smith 1996, over the screens the simulator reports in STATE.json's `screens`; below 0.4 is not lost, above 0.5 is lost).
+- **From the judge**: each missed or partial forecast's learnability kind (task flow, awareness, locating, understanding, transition) and the first cognitive-walkthrough question it failed (Wharton, Rieman, Lewis & Polson 1994: A, B, C or D).
 
 ## The goals
 

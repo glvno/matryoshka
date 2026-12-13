@@ -22,7 +22,7 @@ button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #666;bac
 .ev{background:#1b1f2a;border:1px solid #334;border-radius:8px;padding:10px;margin:8px 0}.ev b.ok{color:#8f8}.ev b.no{color:#f88}
 .ev li{margin:4px 0}.ev pre{white-space:pre-wrap;font-size:12px;color:#aaa}.vd{font-size:13px;margin:4px 0}
 .vb{display:inline-block;border-radius:4px;padding:0 6px;margin-right:6px;color:#111;font-weight:600}.hit{background:#8d8}.partial{background:#ec6}.miss{background:#f77}.vague{background:#999}
-a{color:#9cf}
+a{color:#9cf}.bd{color:#9fd;font-size:13px;margin:3px 0}.nb{color:#e9c;font-size:13px;margin:3px 0}.ev table{border-collapse:collapse;font-size:13px}.ev td,.ev th{padding:2px 6px;border-bottom:1px solid #334;text-align:left}
 audio{width:min(480px,92vw);height:32px}select{font:inherit;background:#222;color:#ddd;max-width:92vw}.m{color:#888;font-size:13px}</style>
 <div id=bar><button id=live>&#9654; listen live</button><span id=now class=m></span><select id=pick></select><a href="all">all sessions</a></div>
 <div id=goal></div><div id=done></div><div id=eval></div><div id=log>Waiting for the player to start...</div>
@@ -49,9 +49,12 @@ async function tick(){
       lines.slice(Math.max(seen,0)).forEach(e=>{
         const a=Object.assign({},e.args), x=a.expect||''; delete a.expect;
         const div=document.createElement('div'); div.className='s'; div.id='s'+e.step;
-        div.innerHTML=`<img src="${S}${e.screen}">`+(e.settled?`<img src="${S}${e.settled}" title="a moment later">`:'')+
-          `<div class=t><div class=r id="r${e.step}"></div><b>step ${e.step}: ${e.tool}</b> ${esc(Object.entries(a).map(([k,v])=>k+'='+v).join(' '))}`+
+        div.innerHTML=`<img src="${S}${e.screen}">`+(e.settled?`<img src="${S}${e.settled}" title="a moment later">`:'')+(e.look?`<img src="${S}${e.look}" title="what the bounded owner's look saw">`:'')+
+          `<div class=t><div class=r id="r${e.step}"></div>`+(e.thought?`<div class=why>${esc(e.thought)}</div>`:'')+`<b>step ${e.step}: ${e.tool}</b> ${esc(Object.entries(a).map(([k,v])=>k+'='+(typeof v==='object'?JSON.stringify(v):v)).join(' '))}`+
           (x?`<p class=x>expects: ${esc(x)}</p><div class=vd id="v${e.step}"></div>`:'')+(e.heard?`<p class=h>heard: ${esc(e.heard.replace(/\\n/g,' \\u00b7 '))}</p>`:'')+(e.around?`<p class=h>${esc(e.around)}</p>`:'')+(e.lights?`<p class=m>${esc(e.lights)}</p>`:'')+(e.hands?`<p class=m>${esc(e.hands)}</p>`:'')+
+          (e.glance?`<p class=bd>glanced: ${e.glance.map(g=>esc(g.s)).join(' &middot; ')}</p>`:'')+
+          ((e.seen||[]).filter(s=>s.how!=='glanced').map(s=>`<p class=bd>${esc(s.how)}: ${esc(s.texts.join(' \\u00b7 '))}</p>`).join(''))+
+          (e.coach?`<p class=bd>asked (${esc(e.coach.kind||'?')}): ${esc(e.coach.question)}</p>`:'')+`<p class=nb id="n${e.step}"></p><p class=m id="w${e.step}"></p>`+
           (e.audio?`<audio controls preload=none src="${S}${e.audio}"></audio>`:'')+`</div>`;
         L.prepend(div)});
       heardUpTo=lines.length; seen=lines.length; next();
@@ -65,6 +68,9 @@ async function tick(){
     let h='';
     if(d.ok){const j=await d.json();h+=`<p class=d>done (${esc(j.result)}): ${esc(j.belief)}</p>`}
     document.getElementById('done').innerHTML=h;
+    const bj=await fetch(S+'bounded.jsonl?'+Date.now());   // (a bounded owner: its notes after each step, those that faded)
+    if(bj.ok) for(const ln of (await bj.text()).trim().split('\\n').filter(Boolean)){const b=JSON.parse(ln), el=document.getElementById('n'+b.step);
+      if(el&&!el.dataset.d){el.dataset.d=1;el.innerHTML='notes: '+(b.notebook||[]).map(esc).join(' &middot; ')+((b.faded||[]).length?` <span class=m>(faded: ${b.faded.map(esc).join(' &middot; ')})</span>`:'')}}
     await evaluation();
   }catch(e){}
 }
@@ -73,8 +79,8 @@ const get=async f=>{try{const r=await fetch(S+f+'?'+Date.now());return r.ok?awai
 const usd=v=>v==null?'?':'$'+Number(v).toFixed(2), pct=v=>v==null?'?':Math.round(v*100)+' %';
 let evalKey='';
 async function evaluation(){
-  const [sm,gr,jj]=await Promise.all([get('summary.json'),get('grade.json'),get('judge.json')]);
-  const key=JSON.stringify([!!sm,!!gr,jj&&jj.steps&&jj.steps.length]); if(key===evalKey) return; evalKey=key;
+  const [sm,gr,jj,ms]=await Promise.all([get('summary.json'),get('grade.json'),get('judge.json'),get('measures.json')]);
+  const key=JSON.stringify([!!sm,!!gr,jj&&jj.steps&&jj.steps.length,!!ms,document.querySelectorAll('.s').length]); if(key===evalKey) return; evalKey=key;
   let h='';
   const g=sm||gr;
   if(g){h+=`<div class=ev><b class="${g.reached?'ok':'no'}">${g.reached?'REACHED':'NOT REACHED'}</b> in ${g.actions} actions`+
@@ -84,7 +90,18 @@ async function evaluation(){
     h+=`<div class=ev><b>Forecasts</b>: hit rate ${pct(jj.hit_rate)} &middot; ${c.hit||0} hit, ${c.partial||0} partial, ${c.miss||0} miss, ${c.vague||0} vague`+
       ((jj.surprises||[]).length?'<ol>'+jj.surprises.map(x=>`<li>${esc(x.what)} <span class=m>(steps ${(x.steps||[]).map(n=>`<a href="#s${n}">${n}</a>`).join(', ')})</span>`+
         (x.screen_told?`<br><span class=m>the screen told: ${esc(x.screen_told)}</span>`:'')+'</li>').join('')+'</ol>':'')+'</div>';
-    for(const v of jj.steps||[]){const el=document.getElementById('v'+v.step); if(el) el.innerHTML=`<span class="vb ${esc(v.verdict)}">${esc(v.verdict)}</span>${esc(v.note||'')}`}}
+    for(const v of jj.steps||[]){const el=document.getElementById('v'+v.step); if(el) el.innerHTML=`<span class="vb ${esc(v.verdict)}">${esc(v.verdict)}</span>${esc(v.note||'')}`+
+      (v.kind?` <span class=m>[${esc(v.kind)}${v.walkthrough?', '+esc(v.walkthrough):''}]</span>`:'')}}
+  if(ms){const L=ms.lostness||{}, P=ms.perception||{}, st=n=>n==null?'-':`<a href="#s${n}">${n}</a>`;
+    h+=`<div class=ev><b>How the FM-1 conveyed its controls</b> <span class=m>(${esc(ms.mode)} owner${ms.params?', K '+ms.params.k+', N '+ms.params.n_words+', C '+ms.params.c+', dropout '+ms.params.dropout:''})</span><br>`+
+      `first action right: ${pct(ms.first_action_correct)} of the route's sub-goals tried &middot; ${ms.false_success?'<b class=no>false success</b>':'no false success'} &middot; `+
+      `destructive actions: ${(ms.destructive||[]).length} &middot; lostness ${L.L==null?'-':L.L+' ('+esc(L.verdict)+'; S '+L.S+', N '+L.N+', R '+L.R+')'} &middot; `+
+      `looks ${P.look||0}, reads ${P.read||0}, manual ${P.manual||0}, questions ${P.ask||0}`+
+      `<table><tr><th>row</th><th>route</th><th>first shown</th><th>how</th><th>first used</th><th>actions to use</th><th>shown / read before</th></tr>`+
+      (ms.exposure||[]).map(x=>`<tr><td>${esc(x.row)}</td><td>${x.on_route?'yes':''}</td><td>${st(x.first_shown_step)}</td><td>${esc(x.first_shown_how||'never')}</td><td>${st(x.first_use_step)}</td><td>${x.actions_to_use==null?'':x.actions_to_use}</td><td>${x.shown_before} / ${x.read_before}</td></tr>`).join('')+'</table>'+
+      ((ms.subgoals||[]).length?'<p>sub-goals: '+ms.subgoals.map(x=>`${esc(x.row)} ${x.first_action_correct==null?'(not tried)':x.first_action_correct?'&#10003;':'&#10007;'}${x.reached_step?' reached at '+st(x.reached_step):''}`).join(' &middot; ')+'</p>':'')+
+      ((ms.coach||[]).length?'<p>questions: '+ms.coach.map(c=>`${st(c.step)} ${esc(c.question)} <span class=m>(${esc(c.kind)}, ${c.quotes} lines)</span>`).join('<br>')+'</p>':'')+'</div>';
+    for(const x of ms.actions||[]){const el=document.getElementById('w'+x.step); if(el&&x.rows.length) el.textContent='triggered: '+x.rows.join(', ')}}
   if(sm&&sm.owner_note) h+=`<div class=ev><b>The owner's closing note</b><p style="white-space:pre-wrap">${esc(sm.owner_note)}</p></div>`;
   document.getElementById('eval').innerHTML=h;
 }
@@ -104,7 +121,7 @@ th{color:#aaa;font-weight:600;position:sticky;top:0;background:#111}a{color:#9cf
 <script>
 const esc=t=>String(t==null?'':t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function load(){const l=await (await fetch('overview.json?'+Date.now())).json();
-  document.getElementById('t').innerHTML=l.map(x=>`<tr><td><a href="./?s=${encodeURIComponent(x.name)}">${esc(x.when)}</a></td><td>${esc(x.goal)} <span class=m>${esc(x.level||'')}</span></td><td>${esc(String(x.model||'').replace(/^claude-/,'').replace(/-\\d{8}$/,''))}</td>`+
+  document.getElementById('t').innerHTML=l.map(x=>`<tr><td><a href="./?s=${encodeURIComponent(x.name)}">${esc(x.when)}</a></td><td>${esc(x.goal)} <span class=m>${esc(x.level||'')}</span></td><td>${esc(String(x.model||'').replace(/^claude-/,'').replace(/-\\d{8}$/,''))}${x.mode==='bounded'?' <span class=m>bounded</span>':''}</td>`+
     `<td class="${x.state==='graded'?(x.reached?'ok':'no'):'run'}">${x.state==='graded'?(x.reached?'yes':'no'):esc(x.state)}</td><td>${esc(x.actions)}</td>`+
     `<td>${x.hit_rate==null?'':Math.round(x.hit_rate*100)+' %'} <span class=m>${x.counts?`${x.counts.hit||0}/${x.counts.partial||0}/${x.counts.miss||0}/${x.counts.vague||0}`:''}</span></td>`+
     `<td>${x.cost==null?'':'$'+x.cost.toFixed(2)}</td><td>${esc(x.minutes)}</td></tr>`).join('');
@@ -129,7 +146,8 @@ def overview():
         sm, gr, jj = load("summary.json"), load("grade.json"), load("judge.json")
         parts = n.split("-")
         x = {"name": n, "when": "-".join(parts[:2]), "goal": (sm or gr or {}).get("goal") or (parts[2] if len(parts) > 3 else ""),
-             "model": (sm or {}).get("model") or (parts[-1] if len(parts) > 3 else ""), "level": (sm or {}).get("level")}
+             "model": (sm or {}).get("model") or (parts[-1] if len(parts) > 3 else ""), "level": (sm or {}).get("level"),
+             "mode": (sm or load("run.json") or {}).get("mode")}
         g = sm or gr
         x["state"] = "graded" if g else "done" if os.path.exists(os.path.join(d, "done.json")) else "playing" if n == os.path.basename(os.path.realpath(os.path.join(ROOT, "latest"))) else "stopped"
         if g:
