@@ -153,7 +153,22 @@ def static_view(r, analysis, walk, findings):
             "fails": fails, "findings": named, "bad": bad, "gesture": a.get("gesture") or r, "does": a.get("does") or ""}
 
 
-REMEDY = {   # row -> (question, recommendation): the remedies known so far; any other row gets one made from the static view
+SEQ_HELD = ("While SEQ is held, show what it combines with (a hint line or overlay: SAVE copy, OCT+ double, GLO undo, FX fill, PLAY play once, "
+            "a black key mute), as the static study's finding 1 proposes?", "Yes: SEQ is the held button of 17 rows and holding it shows nothing.")
+HELD_STEP = ("Let a held step's hint line page through all its meanings (ratchet, trig condition, micro timing, locks), not 3 of 8 (finding 3)?",
+             "Yes, if the paging is one turn of a knob the hand is not using.")
+SEQ_KNOBS = ("Name K1..K4 (length, rate, swing, gate) and PRESET (pattern) on the SEQ page, as finding 2 proposes?",
+             "Yes: the one page where they matter never says what they do.")
+REMEDY = {   # row -> (question, recommendation): the remedies the static study and the runs agree on; any other row gets one made
+    #          from the static view
+    **{r: SEQ_HELD for r in ("pattern-copy", "pattern-double", "pattern-halve", "undo", "fill", "fill-latch", "mute", "solo", "play-once",
+                             "pattern-browse", "shift", "clear")},
+    **{r: HELD_STEP for r in ("held-ratchet", "held-cond", "held-micro", "lock-rows", "held-row-offset")},
+    **{r: SEQ_KNOBS for r in ("track-knobs", "pattern")},
+    "glo": ("When REC starts a live take with no count-in, say how to get one (COUNT-IN: GLO > ... or SEQ + PLAY)?",
+            "Yes: owners who wanted a click never found the setting."),
+    "song-cue": ("Name LFO (play entry next) on the SONG page while its song plays?", "Yes: it is the page's one live control and only the sheet names it."),
+    "step-record": ("Name REC (step record) on the SEQ page's hint line when the track is empty?", "Yes: an empty track is the moment it is needed."),
 }
 
 
@@ -272,7 +287,12 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
             ("disagrees: the static study rates it %s (walkthrough %s), yet owners missed it" % (e(sv["conveyance"] or "?"), "/".join(sv["fails"]) or "passes"))
         a('<li><b>%s</b> <span class=m>(%s: %s)</span> <span class="b %s">%s</span><br><span class=m>%s</span><br>Static study (<a href="%s">conveyance page</a>): %s</li>'
           % (e(r), e(sv["gesture"]), e(sv["does"]), k, e(t), ev, CONV, agree))
-        qs.append((r,) + remedy(r, sv))
+        q, rec = remedy(r, sv)
+        same = next((x for x in qs if x[1] == q), None)
+        if same:
+            same[0].append(r)                       # (one remedy for several rows: asked once, naming them all)
+        else:
+            qs.append(([r], q, rec))
     a("</ol>")
     # per goal
     a("<h2>Per goal</h2>")
@@ -316,9 +336,10 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
         a("</table></div>")
     # questions
     a('<form id="f"><h2>Questions</h2><ol>')
-    for i, (r, q, rec) in enumerate(qs, 1):
-        a('<li>%s <span class="rec">➡️ %s</span><label><input type="radio" name="q%d" value="yes" checked> yes</label> '
-          '<label><input type="radio" name="q%d" value="no"> no</label> <label><input type="radio" name="q%d" value="later"> later</label></li>' % (e(q), e(rec), i, i, i))
+    for i, (rs, q, rec) in enumerate(qs, 1):
+        a('<li>%s <span class=m>(%s)</span><span class="rec">➡️ %s</span><label><input type="radio" name="q%d" value="yes" checked> yes</label> '
+          '<label><input type="radio" name="q%d" value="no"> no</label> <label><input type="radio" name="q%d" value="later"> later</label></li>'
+          % (e(q), e(", ".join(rs)), e(rec), i, i, i))
     a('</ol><h2>Notes</h2><textarea name="notes" placeholder="Anything to change or add…"></textarea></form><button id="copy" type="button">Copy my answers</button>')
     a("""<script>document.getElementById('copy').onclick=async()=>{const f=new FormData(document.getElementById('f'));const g={};for(const[k,v]of f){(g[k]=g[k]||[]).push(v)}
 const lines=['Bracket 2026-12-13:'];for(let i=1;i<=%d;i++)lines.push('Q'+i+': '+((g['q'+i]||['?'])[0]));
