@@ -1,0 +1,140 @@
+{
+ "all_pass": false,
+ "failed": [
+  "b2",
+  "b6"
+ ],
+ "missing": [
+  "b7",
+  "b8",
+  "b9"
+ ],
+ "required": [
+  "g0",
+  "S0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "S2",
+  "A3",
+  "A5",
+  "A6",
+  "b0",
+  "b1",
+  "b2",
+  "b3",
+  "b4",
+  "b5",
+  "b6",
+  "b7",
+  "b8",
+  "b9",
+  "c0",
+  "n4",
+  "p3"
+ ],
+ "skipped": {},
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package 4a8e54f99aef92e2 named in qual/pipeline.log (D-123, D-153)"
+  },
+  {
+   "id": "S0",
+   "ok": true,
+   "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.1 s: x cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.43.0"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72188 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text d70d28a9: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "S2",
+   "ok": true,
+   "what": "both on the RC 1.43.0 (4a8e54f99aef92e2)"
+  },
+  {
+   "id": "A3",
+   "ok": true,
+   "what": "LINKED after 1.1 s; FORGET 06DF; rig B is Matryoshka 06DF"
+  },
+  {
+   "id": "c0",
+   "ok": true,
+   "what": "recording offset D = B - A = 0.49 ms (sd 0.04); 1.41.1 LinkLag 0.4..0.5"
+  },
+  {
+   "id": "A5",
+   "ok": true,
+   "what": "follower - leader - D: {'n': 26, 'first_ms': 0.64, 'median_ms': 0.47, 'sd_ms': 0.06} (1.41.1: +0.47 sd 0.12, first +17.91; #1855: first within 2 ms); leader 26 onsets, follower 26; MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 250 ticks; noise 260 us, residual mean -43 us, the last tick filtered +105 us from its own time"
+  },
+  {
+   "id": "p3",
+   "ok": true,
+   "what": "the clock crossed: rig B locked and played 26 steps with rig A's 26"
+  },
+  {
+   "id": "A6",
+   "ok": true,
+   "what": "follower - leader - D: {'n': 27, 'first_ms': 1.28, 'median_ms': 1.28, 'sd_ms': 0.11} (1.41.1: +1.18 sd 0.22, first +10.68; #1855: first within 2 ms); leader 27 onsets, follower 27; MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 272 us, residual mean 212 us, the last tick filtered -484 us from its own time"
+  },
+  {
+   "id": "n4",
+   "ok": true,
+   "what": "play once on rig A: COUNT-IN on rig B True, rig B count-ins taken 1, clicks 4 (want 4); 4 steps paired, first 0.68 ms, offsets [0.68, 0.7, 0.61, 0.66]; leader 4 steps, follower 4 (both stop by themselves; #1868: equal)"
+  },
+  {
+   "id": "b0",
+   "ok": true,
+   "what": "rig A: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'OFF', {'set': 0}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'TOGETHER', {'together': True}), ('AT ONCE', 'AT ONCE', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: [] | rig B: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'OFF', {'set': 0}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'TOGETHER', {'together': True}), ('AT ONCE', 'AT ONCE', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: []"
+  },
+  {
+   "id": "b1",
+   "ok": true,
+   "what": "Matryoshka 9F3F: {30: {'mean_ms': 34.61, 'max_ms': 613.66, 'clean_pct': 46.0, 'usb_sd_ms': 0.16, 'drift_ms': 0.15, 'noeng': 0, 'lead_iv_ms': 34.68}, 50: {'mean_ms': 53.72, 'max_ms': 1456.04, 'clean_pct': 74.0, 'usb_sd_ms': 0.29, 'drift_ms': -0.64, 'noeng': 0, 'lead_iv_ms': 54.78}} (want the leader's own spacing iv..iv+10 ms, USB sd < 0.5 ms, no stamp without the engine; the probe's max gap and drift recorded)"
+  },
+  {
+   "id": "b2",
+   "ok": false,
+   "what": "30 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 16}"
+  },
+  {
+   "id": "b3",
+   "ok": true,
+   "what": "50 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 102, 'mean': -0.54, 'sd': 0.1, 'worst': 0.64, 'drift': 0.16}"
+  },
+  {
+   "id": "b4",
+   "ok": true,
+   "what": "starts 2 -> 3; worst offset within 0.5 s of a jump 14.5 ms (< 80); after 0.5 s: max |offset| 0.52 ms (<= 1) over 90 onsets"
+  },
+  {
+   "id": "b5",
+   "ok": true,
+   "what": "starts 3 -> 4; worst in the ramp 1.6 ms (< 15); 1..6 s after: max 0.53 ms (<= 1)"
+  },
+  {
+   "id": "b6",
+   "ok": false,
+   "what": "AT ONCE: starts +10, stops +10; per PLAY [{'lead_first_ms': 2143.7, 'fol_join_ms': -0.2, 'paired': [-0.23, -0.25, -0.29], 'fol_after_ms': -0.3}, {'lead_first_ms': 144.7, 'fol_join_ms': 499.7, 'paired': [-0.25, -0.25, -0.23, -0.22, -0.23], 'fol_after_ms': -0.2}, None, None, None, None, None, None, None, None]"
+  }
+ ]
+}

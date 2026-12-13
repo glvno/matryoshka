@@ -1,0 +1,206 @@
+{
+ "rejudge": {
+  "checks": {
+   "g0": {
+    "ok": true,
+    "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package a3b0959e5804e14f named in qual/pipeline.log (D-123, D-153)",
+    "from": "rig-rejudge1"
+   },
+   "S0": {
+    "ok": true,
+    "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical",
+    "from": "rig-rejudge1"
+   },
+   "i1": {
+    "ok": true,
+    "what": "fm1_install exit 0, up after 3.1 s: x cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.43.0",
+    "from": "rig-rejudge1"
+   },
+   "i2": {
+    "ok": true,
+    "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72188 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text d70d28a9: in the region; Bluetooth radio program (format 3): in the region",
+    "from": "rig-rejudge1"
+   },
+   "i3": {
+    "ok": true,
+    "what": "screen font 528f1926: screen font: installed, font 528f1926",
+    "from": "rig-rejudge1"
+   },
+   "i4": {
+    "ok": true,
+    "what": "2 CORES; barred no",
+    "from": "rig-rejudge1"
+   },
+   "q12": {
+    "ok": true,
+    "what": "rerun with SELECT: bars [4, 2, 4] (want 4, 2), the screen shows NEXT: ENTRY 02 (the cue's time stamp is the screen read's end: not judged)",
+    "original": {
+     "ok": false,
+     "what": "queued at 2.11 s; the screen 'NEXT: ENTRY 01 | 2 ENTRIES  K4 LEFT: PATTERN | 01  P02  0  X2 | 02  P02  0 | END   K1: ADD | SELECT '; onsets a bar [4, 2, 2] (want 4, 2: P01's repeat skipped)"
+    },
+    "rerun": {
+     "ok": false,
+     "what": "queued at 2.11 s; the screen 'NEXT: ENTRY 02 | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT '; onsets a bar [4, 2, 4] (want 4, 2: P01's repeat skipped)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "B-ble3": {
+    "ok": true,
+    "what": "rerun (clocksurvey143): [{'i': 1, 'interval_ms': 30.0, 'n': 8, 'first_ms': 18.83, 'median_ms': 6.53, 'sd_ms': 0.55, 'put_back': True, 'net_ms': 3.46}, {'i': 2, 'interval_ms': 30.0, 'n': 52, 'first_ms': 6.64, 'median_ms': 6.38, 'sd_ms': 0.28, 'put_back': True, 'net_ms': 3.31}, {'i': 3, 'interval_ms': 30.0, 'n': 52, 'first_ms': 6.77, 'median_ms': 6.3, 'sd_ms': 0.49, 'put_back': True, 'net_ms': 3.23}]; only connection 1's first step is off (18.83 vs median 6.53): the known issue #1855 (owner ruling, 1.41.2)",
+    "original": {
+     "ok": false,
+     "what": "#1 interval None ms, net None, sd None, first None (median None), put back True; #2 interval None ms, net None, sd None, first None (median None), put back True; #3 interval None ms, net None, sd None, first None (median None), put back True (USB median 3.07 ms; 1.41.1: net 3.38 / 2.39 / 2.62, sd <= 0.19, first -15.35 / +4.69 / +5.75)"
+    },
+    "rerun": {
+     "ok": false,
+     "what": "#1 interval 30.0 ms, net 3.46, sd 0.55, first 18.83 (median 6.53), put back True; #2 interval 30.0 ms, net 3.31, sd 0.28, first 6.64 (median 6.38), put back True; #3 interval 30.0 ms, net 3.23, sd 0.49, first 6.77 (median 6.3), put back True (USB median 3.07 ms; 1.41.1: net 3.38 / 2.39 / 2.62, sd <= 0.19, first -15.35 / +4.69 / +5.75)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "u0": {
+    "ok": true,
+    "what": "{'other sizes 0': True, 'dropped 0': True, '44/45 packets': True, 'player jumps, overloads 0': True, 'uac overruns, missed, stalls 0': True}; player final line {'final': True, 'in_frames': 1061888, 'in_jumps': 0, 'out_frames': 1061888, 'out_jumps': 0, 'overloads': 0}; uac after: usb audio: presented, configured; streams 5, packets 168375, frames 7428246, SET_CUR 0, bus resets 1, USB frame 1618 underruns 0, overruns 2, missed 0, stalls 0",
+    "from": "rig-rejudge1"
+   },
+   "S2": {
+    "ok": true,
+    "what": "both on the RC 1.43.0 (a3b0959e5804e14f)",
+    "from": "rig-rejudge1"
+   },
+   "j1": {
+    "ok": true,
+    "what": "rig A catch-ups sent 1, rig B Song Position + Continue taken 1; rig B joined with 30 of rig A's 38 steps, its first 16: {'n': 16, 'first_ms': 1.49, 'median_ms': 1.09, 'sd_ms': 0.23}; then the palette switch: rig A 'last switch at run tick 960 (bar 96 ticks), 1 switches', rig B 'last switch at run tick 960 (bar 96 ticks), 1 switches'",
+    "from": "rig-rejudge1"
+   },
+   "w1": {
+    "ok": true,
+    "what": "entry 2 from rig A: rig A 'last switch at run tick 192 (bar 96 ticks), 2 switches'; rig B 'last switch at run tick 192 (bar 96 ticks), 2 switches'; rig B palette switches taken 1, entry 1, bar 2 (rig A sent bar 2)",
+    "from": "rig-rejudge1"
+   },
+   "b0": {
+    "ok": false,
+    "what": "rig A: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'LEADING', {'set': 1}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'LEAD ONLY', {'together': False}), ('AT ONCE', 'LEAD ONLY', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: ['OFF', 'TOGETHER', 'AT ONCE'] | rig B: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'LEADING', {'set': 1}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'LEAD ONLY', {'together': False}), ('AT ONCE', 'LEAD ONLY', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: ['OFF', 'TOGETHER', 'AT ONCE']",
+    "from": "rig-rejudge1"
+   },
+   "b1": {
+    "ok": false,
+    "what": "Matryoshka 9F3F: {30: {'mean_ms': 9.71, 'max_ms': None, 'clean_pct': 56.0, 'usb_sd_ms': 0.2, 'drift_ms': 0.36, 'noeng': 0}, 50: {'mean_ms': 8.66, 'max_ms': None, 'clean_pct': 75.0, 'usb_sd_ms': 0.18, 'drift_ms': 0.23, 'noeng': 0}} (want spacing iv..iv+10 ms, max <= 200, USB sd < 0.5 ms, drift < 0.2 ms, no stamp without the engine)",
+    "from": "rig-rejudge1"
+   },
+   "b2": {
+    "ok": false,
+    "what": "30 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 103, 'mean': -1.43, 'sd': 0.82, 'worst': 2.81, 'drift': 0.12}",
+    "from": "rig-rejudge1"
+   },
+   "b3": {
+    "ok": false,
+    "what": "50 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 104, 'mean': -0.2, 'sd': 0.86, 'worst': 1.6, 'drift': 0.55}",
+    "from": "rig-rejudge1"
+   },
+   "b4": {
+    "ok": false,
+    "what": "starts 2 -> 3; worst offset within 0.5 s of a jump 44.1 ms (< 80); after 0.5 s: max |offset| 2.93 ms (<= 1) over 90 onsets",
+    "from": "rig-rejudge1"
+   },
+   "b5": {
+    "ok": false,
+    "what": "starts 3 -> 4; worst in the ramp 2.99 ms (< 15); 1..6 s after: max 3.01 ms (<= 1)",
+    "from": "rig-rejudge1"
+   },
+   "b6": {
+    "ok": false,
+    "what": "AT ONCE: starts +10, stops +10; per PLAY [{'lead_first_ms': 1144.4, 'fol_join_ms': 0.1, 'paired': [0.1, -1.14, -2.15, -0.2, 498.82], 'fol_after_ms': 498.8}, {'lead_first_ms': 143.9, 'fol_join_ms': 497.9, 'paired': [-2.11, -0.18, -1.16, -2.13, -0.23, 498.81], 'fol_after_ms': 498.8}, {'lead_first_ms': 143.4, 'fol_join_ms': 497.9, 'paired': [-2.11, -0.18, -1.16, -2.13, -0.23], 'fol_after_ms': -0.2}, {'lead_first_ms': 138.8, 'fol_join_ms': 497.9, 'paired': [-2.14, -0.19, -1.17, -2.14, -0.22, 498.83], 'fol_after_ms': 498.8}, {'lead_first_ms': 141.1, 'fol_join_ms': 497.9, 'paired': [-2.11, -0.11, -1.09, -2.09, -0.09, 498.93], 'fol_after_ms': 498.9}, {'lead_first_ms': 143.6, 'fol_join_ms': 498.1, 'paired': [-1.89, 0.04, -0.92, -1.87, 0.06], 'fol_after_ms': 0.1}, {'lead_first_ms': 142.9, 'fol_join_ms': 498.2, 'paired': [-1.81, 0.19, -0.85, -1.8, 0.23, 499.2], 'fol_after_ms': 499.2}, {'lead_first_ms': 142.6, 'fol_join_ms': 498.4, 'paired': [-1.62, 0.28, -0.67, -1.65, 0.3, 499.33], 'fol_after_ms': 499.3}, {'lead_first_ms': 140.9, 'fol_join_ms': 498.4, 'paired': [-1.6, -2.6, -0.68, -1.68, 0.25], 'fol_after_ms': 0.2}, {'lead_first_ms': 141.1, 'fol_join_ms': 498.3, 'paired': [-1.74, 0.22, -0.76, -1.82, 0.18, 499.2], 'fol_after_ms': 499.2}]",
+    "from": "rig-rejudge1"
+   },
+   "b7": {
+    "ok": false,
+    "what": "TOGETHER: starts +10, stops +10; per PLAY [{'lead_first_ms': 902.9, 'fol_join_ms': -3.0, 'paired': [-3.0, -0.83, -1.71, -2.68, -0.83, 498.22], 'fol_after_ms': 498.2}, {'lead_first_ms': 401.1, 'fol_join_ms': -1.8, 'paired': [-1.77, -2.75, -0.82, -1.82, -2.76, -0.88], 'fol_after_ms': 498.1}, {'lead_first_ms': 402.4, 'fol_join_ms': -1.8, 'paired': [-1.78, -2.76, -0.83, -1.8, -2.78], 'fol_after_ms': -2.8}, {'lead_first_ms': 397.4, 'fol_join_ms': -0.6, 'paired': [-0.6, -1.52, -2.51, -0.59, -1.57, -2.5], 'fol_after_ms': -2.5}, {'lead_first_ms': 413.0, 'fol_join_ms': -1.0, 'paired': [-1.05, -2.02, -3.0, -1.07, -2.02, -3.02], 'fol_after_ms': 498.9}, {'lead_first_ms': 408.2, 'fol_join_ms': -1.0, 'paired': [-1.0, -1.94, -2.89, -1.02, -2.0], 'fol_after_ms': -2.0}, {'lead_first_ms': 404.6, 'fol_join_ms': -0.2, 'paired': [-0.24, -1.19, -2.19, -0.26, -1.24, -2.21], 'fol_after_ms': -2.2}, {'lead_first_ms': 399.2, 'fol_join_ms': -2.1, 'paired': [-2.06, -3.03, -1.1, -2.08, -3.03, -1.1], 'fol_after_ms': 497.9}, {'lead_first_ms': 410.6, 'fol_join_ms': -1.5, 'paired': [-1.52, -2.5, -0.55, -1.55, -2.52, -0.59], 'fol_after_ms': -0.6}, {'lead_first_ms': 402.9, 'fol_join_ms': -0.3, 'paired': [-0.35, -1.32, -2.32, -0.39, -1.37], 'fol_after_ms': -1.4}]",
+    "from": "rig-rejudge1"
+   },
+   "b8": {
+    "ok": false,
+    "what": "CLOCK OUT ON: 0 clocks, 0.00 a second (want 48 +-1 %), Start 0, Stop 1; CLOCK OUT OFF: 0 clocks in 5 s",
+    "from": "rig-rejudge1"
+   },
+   "b9": {
+    "ok": false,
+    "what": "LOST after 2.5 s (<= 3); rig B onsets while lost 14 (plays on); starts +1 (the run's + at most one new); 2..8 s after LEAD again: max |offset| 1.9 ms (<= 1)",
+    "from": "rig-rejudge1"
+   },
+   "Z-set-A": {
+    "ok": true,
+    "what": "rig A's settings put back; palette entries (2, 3) as before",
+    "from": "rig-rejudge1"
+   },
+   "Z-set-B": {
+    "ok": true,
+    "what": "rig B's settings put back; palette entries (2, 3) as before",
+    "from": "rig-rejudge1"
+   },
+   "Z-B": {
+    "ok": true,
+    "what": "rig B restored: rigbsnap restore exit 0, snap identical, factory region identical, reads that differ none",
+    "from": "rig-rejudge1"
+   },
+   "Z-A": {
+    "ok": true,
+    "what": "rig A restored (restore1422.sh exit 0):    16:13 Release143-rig-restore: restored to snap-normal1422: rigsnap identical, state ok, 2 CORES; barred no. rig free",
+    "from": "rig-rejudge1"
+   },
+   "q1": {
+    "ok": true,
+    "what": "the clauses D-803 / D-1560 promise: COUNT-IN shown True ('COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | COUN'); MIDI Start on USB [2144] ms after REC (want >= 1900, a bar 2000); count-ins 0, clicks 4; REC shown after True. Dropped: a key pressed in the count-in recorded (D-803: nothing is recorded during the count-in)",
+    "original": {
+     "ok": false,
+     "what": "COUNT-IN shown True ('COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | COUN'); MIDI Start on USB [2144] ms after REC (want >= 1900, a bar 2000); count-ins 0, clicks 4; REC shown after True; TRACK_NOW notes (start, len, pitch) [] (want one at step 1 = start 0)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "q4": {
+    "ok": true,
+    "what": "P01 odd-step lateness [-0.12, -0.03, -0.16, -0.07, 0.0, 0.02, 0.02, 0.04] (0 +-2), P02 [249.75, 249.73, 249.86, 249.93, 249.96, 249.96, 249.96, 249.95] (250 +-3); P02's own swing on its page: 'SW 75%' (re-judged: 'P02 OWN' is the setting's bar message, not the page at rest)",
+    "original": {
+     "ok": false,
+     "what": "odd step lateness (ms): P01 [-0.12, -0.03, -0.16, -0.07, 0.0, 0.02, 0.02, 0.04] (want 0 +-2); P02 [249.75, 249.73, 249.86, 249.93, 249.96, 249.96, 249.96, 249.95] (want 250 +-3); P02's screen 'PATTERN 02 | 1-8 OF 8  RATE 1/8  SW 75% | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARM'"
+    },
+    "from": "rig-rejudge0"
+   },
+   "q8": {
+    "ok": true,
+    "what": "the take's notes in a bar [0, 375, 500, 875, 1000, 1375, 1500, 1875]; after the erase [0, 375, 500, 1875]; erased [875, 1000, 1375, 1500] (4 contiguous, the playhead's ~1 s under SEQ + LFO); per bar [4, 4, 2]",
+    "original": {
+     "ok": false,
+     "what": "bar 2 after the erase: first half 3 onsets (want 4: 2 quarters, 2 offbeats), second half 1 (want 0)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "q9": {
+    "ok": true,
+    "what": "passes from step 1 [[0.0, 1124.8, 1312.3, 1499.8], [-0.5, 1124.5, 1311.9, 1499.5], [-0.5, 1124.5, 1311.9, 1499.6]] (want 0, 1125, 1312.5, 1500 +-20)",
+    "original": {
+     "ok": false,
+     "what": "passes (onsets ms from each pass's start) [[0.0, 187.4, 375.0, 1875.0], [-0.2, 187.3, 374.8, 1874.6], [-0.5, 186.9, 374.5, 1874.6], [-0.5, 187.0, 374.6, 1874.6]] (want 0, 1125, 1312.5, 1500 +-20)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "q10": {
+    "ok": true,
+    "what": "QUANTIZE 100%; onsets in a pass from step 1 (ms) [0, 1125, 1312, 1500, 2625] (the key at 2250 straight: want 2625 +-10, none at 2250)",
+    "original": {
+     "ok": false,
+     "what": "QUANTIZE 100%; onsets in a pass (ms) [0.0, 187.0, 188.0, 375.0, 1500.0, 1875.0, 3000.0] (the key at step 4's straight time: want 2625 +-10 (swung), none at 2250)"
+    },
+    "from": "rig-rejudge0"
+   },
+   "q11": {
+    "ok": true,
+    "what": "onsets from step 1 (the first note from the recording's first gap) [0, 500, 1000, 1500, 2000, 2500, 3000, 3500] (want 0..3500 every 500, none from 4000)",
+    "original": {
+     "ok": false,
+     "what": "onsets (ms from the first) [0, 500, 1000, 1500, 2000, 2500, 3000] (want 0..3500 every 500 ms, none from 4000: both tracks switch at B's pass end)"
+    },
+    "from": "rig-rejudge0"
+   }
+  }
+ }
+}
