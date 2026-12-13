@@ -78,6 +78,13 @@ def keyset(pat):
     return {(pos(n, pat), n["n"]) for n in pat["notes"] if n["s"] < pat["length"]}
 
 
+def onsets(pat):
+    """When a pattern's notes sound, in beats from its start: step, micro timing and swing (which delays the odd steps of
+    its rate by (swing - 50) / 50 of a step)"""
+    sb = BEATS[pat["rate"]]
+    return [((n["s"] + n["m"] / 24 + (n["s"] % 2) * (pat["swing"] - 50) / 50) * sb, n["n"]) for n in pat["notes"] if n["s"] < pat["length"]]
+
+
 def kinds(tr):
     """A drum track's rows by kind, from their names: kick, backbeat (snare, clap, rim), hat, other"""
     out = {"kick": set(), "back": set(), "hat": set(), "other": set()}
@@ -185,11 +192,12 @@ def bars(ev, total):
 
 
 def shuffled(ev, notes, least):
-    """A shuffle: a pass with these notes swung at least `least` %, or their off-beat hits played late by hand (micro
-    timing, 2/24 of a step or more on average)"""
+    """A shuffle you can hear: some of these notes on the odd steps of a pass swung at least `least` % (swing moves only
+    every second step: on 1/16, eighth notes stay put), or their off-beat hits played late by hand (micro timing,
+    2/24 of a step or more on average)"""
     mine = [e for e in ev if e["n"] in notes]
     late = [e["m"] for e in mine if not on(e["x"], 1)]
-    return any(e["swing"] >= least for e in mine) or (bool(late) and sum(late) / len(late) >= 2)
+    return any(e["swing"] >= least and e["s"] % 2 == 1 for e in mine) or (bool(late) and sum(late) / len(late) >= 2)
 
 
 def figure(bar, notes):
@@ -297,9 +305,10 @@ def check(goal, st, st0, t0, d, lines):
             fill_bars = [i for i in range(3, n, 4) if differs(figure(bs[i], rest), figure(bs[0], rest)) >= 2]
             fev, _ = timeline(st, tr, fill=True)          # (with the fill on: notes with a FILL condition in the last bar)
             fill_notes = sum(1 for e in fev if e["x"] >= total - 4) - sum(1 for e in ev if e["x"] >= total - 4)
-            shuffle = shuffled(ev, k["hat"], 54)
+            swung_bars = sum(1 for b in bs if shuffled(b, k["hat"], 54))   # (the groove's shuffle, not only the fill's)
+            shuffle = swung_bars >= max(1, n - 1)
             o.update(kicks_on_beats=kick, backbeats=back, bars_with_offbeat_hats=hat_bars, fill_bars=fill_bars,
-                     fill_condition_notes_last_bar=fill_notes, shuffle=shuffle,
+                     fill_condition_notes_last_bar=fill_notes, bars_with_swung_hats=swung_bars, shuffle=shuffle,
                      swing_moves_a_hit=any(e["swing"] > 50 and e["s"] % 2 == 1 for e in ev))
             return (o["running"] and n >= 4 and kick >= 4 * n - 2 and back >= 2 * n - 1 and hat_bars >= n - 1 and shuffle
                     and (bool(fill_bars) or fill_notes >= 2)), o
@@ -398,11 +407,21 @@ def check(goal, st, st0, t0, d, lines):
             o.update(bassline_kept=good <= keyset(p), mess_left=sorted(mess & keyset(p)), new_notes=len(new))
             return good <= keyset(p) and not mess & keyset(p) and len(new) >= 4, o
         if goal == "chorus":
-            def feel(q):                            # straight, or swung (by the pattern's swing or late off-beats by hand)
-                late = [x["m"] for x in q["notes"] if x["s"] % 2 == 1 or not on(x["s"] * BEATS[q["rate"]], 1)]
-                by_hand = bool(late) and sum(late) / len(late) >= 2
-                return "C" if q["swing"] >= 56 or by_hand else "V" if q["swing"] <= 52 else "?"
-            label = [feel(q) if keyset(q) == good else "x" for q in cycle(st, tr)]
+            riff = sorted((st_ * .25, n) for st_, n in good)          # the riff's notes in beats (eighth notes at 1/16)
+
+            def feel(q):
+                """V: the riff as written; C: the riff swung, its on-beat notes in place and its off-beat ones late by
+                0.06 to 0.34 of a beat, by the pattern's swing, micro timing or where the notes were put, at any rate;
+                x: other notes"""
+                got = sorted(onsets(q))
+                if len(got) != len(riff) or [n for _, n in got] != [n for _, n in riff]:
+                    return "x"
+                d = [g[0] - r[0] for g, r in zip(got, riff)]
+                if all(abs(x) < .03 for x in d):
+                    return "V"
+                ok = all((abs(x) < .05) if on(r[0], 1) else (.06 <= x <= .34) for x, r in zip(d, riff))
+                return "C" if ok else "?"
+            label = [feel(q) for q in cycle(st, tr)]
             o.update(passes=label, song=st["song"])
             return o["running"] and len(label) % 3 == 0 and cyclic_eq(label, ["V", "V", "C"] * (len(label) // 3)), o
         if goal == "tighten":

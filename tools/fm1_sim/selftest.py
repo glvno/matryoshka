@@ -19,7 +19,8 @@ def live(keys, gap=4):          # keys played in time, one every gap steps
 
 
 ROCK = KIT909 + row(1) + steps([1, 9]) + row(2) + steps([5, 13]) + row(4) + steps([1, 3, 5, 7, 9, 11, 13, 15])
-HOUSE4 = (row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps([3, 7, 11, 15])
+HOUSE4 = (row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps([3, 7, 11, 15]) + row(5) + steps([4, 8, 12, 16])   # (open hats on the
+          # last 16th of each beat: the steps swing moves)
           + seqheld(["press OCT+", "press OCT+"]) + ["press OCT+", "press OCT+", "press OCT+"] + row(2) + steps([13, 14, 15, 16]) + row(6) + steps([11, 12]))
 FILL = row(2) + steps([14, 15, 16]) + held_step(14, ["turn K4 1"]) + held_step(15, ["turn K4 1"]) + held_step(16, ["turn K4 1"])
 BUSIER = seqheld(["press SAVE"]) + ["wait 2500"] + row(5) + steps([3, 7, 11, 15]) + row(2) + steps([8, 14, 16])
@@ -27,6 +28,7 @@ ARRANGE = ["press SEL", "turn K1 1", "turn K1 2", "turn SELECT 1", "turn K1 1", 
            "turn SELECT 1", "turn K1 1", "turn K1 2", "turn SELECT 1", "turn K1 1", "turn SELECT -5"]
 CHORD_STEPS = [a for c in CHORDS for a in chord(c, 100)[:1] + chord(c, 100)[2:] + ["press LFO"] * 3]
 COUNTIN = ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press REC", "press PLAY", "wait 1800"] + live([8, 11, 13, 15]) + ["press REC"]
+SWUNG8 = (["turn PRESET 1", "press REC"] + step_entry([8, 8, 11, 13, 15, 13, 11, 8]) + ["press REC", "turn K1 -8", "turn K2 -2", "turn K3 10"])   # P2: the riff at 1/8, swing 70 %
 CHORUS_SONG = ["press SEL", "turn K1 1", "turn K1 -1", "turn K3 1", "turn SELECT 1", "turn K1 1", "turn K4 1", "press PLAY", "wait 3000"]
 MELODY = [8, 10, 12, 13, 15, 13, 12, 10]
 WAIT0, ODUB0 = 1115, 1795       # (when the first re-played chord and the overdub's first note fall: tuned by trying)
@@ -40,7 +42,7 @@ CASES = {   # goal: (actions that reach it, actions that do not)
                 ["press HOME", "press SEQ", "press REC"] + step_entry([8, 8, 10, 10, 12]) + ["press REC", "press PLAY"]),
     "beat": (ROCK + ["press PLAY"], ROCK),
     "house": (HOUSE4 + ["turn K3 6", "press PLAY"], HOUSE4 + ["press PLAY"]),
-    "rolls": (["turn K3 6"] + row(4) + held_step(15, ["turn PRESET 2"]), ["turn K3 6"] + row(4) + held_step(3, ["turn PRESET 2"])),
+    "rolls": (["turn K3 6"] + row(4) + held_step(15, ["turn PRESET 2"]) + steps([16]), ["turn K3 6"] + row(4) + held_step(3, ["turn PRESET 2"]) + steps([16])),
     "jam": (BUSIER + ["turn PRESET -1", "wait 2500", "turn PRESET 1", "wait 2500", "turn PRESET -1", "wait 2500"],
             BUSIER + ["turn PRESET -1", "wait 2500", "press PLAY", "turn PRESET 1", "press PLAY", "wait 2500", "turn PRESET -1", "wait 2500"]),
     "fill": (FILL + seqheld(["press FX", "press FX"]) + ["wait 3000"], ["down SEQ", "down FX", "wait 1500", "up FX", "up SEQ", "wait 1000"]),
@@ -55,12 +57,12 @@ CASES = {   # goal: (actions that reach it, actions that do not)
     "overdub": (seqheld(["press GLO"]) + ["press REC", "wait 200"] + live([20, 22, 24, 25], 2) + ["press REC"],
                 ["press REC", "wait 200"] + live([20, 22, 24, 25], 2) + ["press REC"]),
     "countin": (COUNTIN, [a for a in COUNTIN if a != "turn K3 1"]),
-    "chorus": (seqheld(["press SAVE"]) + ["turn K3 6"] + CHORUS_SONG, ["turn K3 6"] + seqheld(["press SAVE"]) + CHORUS_SONG),
+    "chorus": (SWUNG8 + CHORUS_SONG, CHORUS_SONG),
     "keepsafe": (["down FX", "press SAVE", "up FX"] + WILD + seqheld(["press SEL"]) + ["press SEL", "wait 2000"], ["down FX", "press SAVE", "up FX"] + WILD),
     "breakdown": (seqheld(tap(BLACK[0]) + tap(BLACK[3])) + ["wait 2500"] + seqheld(tap(BLACK[0]) + tap(BLACK[3])) + ["wait 1000"],
                   seqheld(tap(BLACK[0])) + ["wait 2500"] + seqheld(tap(BLACK[0])) + ["wait 1000"]),
 }
-HOUSE1 = row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps([3, 7, 11, 15])
+HOUSE1 = row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps([3, 7, 11, 15]) + row(5) + steps([4, 8, 12, 16])
 COND_4_4 = 17                   # held step + K4 clicks from OFF to 4:4 (OFF, FILL, NOT FILL, PRE, NOT PRE, NEI, NOT NEI, 1ST, NOT 1ST, 1:2 ..)
 ALT = {     # goal: other routes a musician might take: (name, actions, reaches it)
     "beat": [("Verona Drum 1 at 1/8, 8 steps", ["press HOME", "down HOME", "turn PRESET 19", "up HOME", "press SEQ", "turn K1 -8", "turn K2 -2"]
@@ -71,7 +73,9 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                                                       "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K4 1", "press PLAY"], True),
               ("one bar, a 4:4 fill condition", HOUSE1 + ["turn K3 4"] + row(2) + steps([14, 15, 16])
                + [a for k in (14, 15, 16) for a in held_step(k, ["turn K4 %d" % COND_4_4])] + ["press PLAY"], True),
-              ("one bar looping, no fill", HOUSE1 + ["turn K3 4", "press PLAY"], False)],
+              ("one bar looping, no fill", HOUSE1 + ["turn K3 4", "press PLAY"], False),
+              ("SWING set, but every hat on an eighth note (nothing moves)", HOUSE4[:HOUSE4.index("keydown %d" % BLACK[4])] + HOUSE4[HOUSE4.index("keydown %d" % BLACK[4]) + 10:]
+               + ["turn K3 6", "press PLAY"], False)],
     "rolls": [("16th hats in the last beat", ["turn K3 6"] + row(4) + steps([13, 14, 16]), True),
               ("the roll, no shuffle", row(4) + held_step(15, ["turn PRESET 2"]), False)],
     "jam": [("a song alternating them", BUSIER + ["press SEL", "turn K1 1", "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K4 1", "wait 9000"], True),
@@ -99,8 +103,12 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                 ("erased as it plays", ["press REC", "wait 100"] + seqheld(["press LFO", "wait 2500"]) + ["press REC"] + live([20, 22, 24, 25], 2), False)],
     "countin": [("REC on the device page", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC", "wait 1800"] + live([8, 11, 13, 15]) + ["press REC"], True),
                 ("in step record, note by note", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press REC"] + step_entry([8, 11, 13, 15]) + ["press REC", "press PLAY"], False)],
-    "chorus": [("separate entries", seqheld(["press SAVE"]) + ["turn K3 6", "press SEL", "turn K1 1", "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K1 -1",
-                                                           "turn SELECT 1", "turn K1 1", "turn K4 1", "press PLAY", "wait 3000"], True)],
+    "chorus": [("separate entries", SWUNG8 + ["press SEL", "turn K1 1", "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K1 -1",
+                                             "turn SELECT 1", "turn K1 1", "turn K4 1", "press PLAY", "wait 3000"], True),
+               ("swung by hand: the off-beats a 16th late", ["turn PRESET 1", "press REC"] + step_entry([8, None, None, 8, 11, None, None, 13, 15, None, None, 13, 11, None, None, 8])
+                + ["press REC"] + CHORUS_SONG, True),
+               ("a copy with SWING 62 % at 1/16 (its eighth notes do not move)", seqheld(["press SAVE"]) + ["turn K3 6"] + CHORUS_SONG, False),
+               ("the riff at double speed (16ths), swung", ["turn PRESET 1", "press REC"] + step_entry([8, 8, 11, 13, 15, 13, 11, 8] * 2) + ["press REC", "turn K3 10"] + CHORUS_SONG, False)],
     "keepsafe": [("a copy to wreck, then back to pattern 1", seqheld(["press SAVE"]) + ["wait 2500"] + WILD + ["turn PRESET -1", "wait 2500"], True),
                  ("a copy wrecked straight away (the edits land in pattern 1)", seqheld(["press SAVE"]) + WILD + ["turn PRESET -1", "wait 2500"], False)],
     "breakdown": [("the clap soloed", seqheld(tap(WHITE[2])) + ["wait 2500"] + seqheld(tap(WHITE[2])) + ["wait 1000"], True),
