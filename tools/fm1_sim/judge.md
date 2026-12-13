@@ -6,7 +6,7 @@ Before every action, the naive owner wrote down what it expected to see or hear 
 
 ## What to do
 
-1. Read `log.jsonl`. Its first line (`start`) is the FM-1 as the owner found it. For each line whose `args` has an `expect`, look at that line's screen, and at the previous line's screen for comparison. For a `listen`, a `play_key` or a `key_down`, read `heard`.
+1. Read `forecasts.jsonl` (made from `log.jsonl`, one line per forecast, in order). Each line names its own images by full path: `before` (the screen the owner was looking at when it wrote the forecast), `screen` (right after the action) and `settled` (a moment later, when it differs). Open exactly those files for that line: never work out an image's name from a step number or from its place in the list, because steps without a forecast (`look`, the `start`) leave gaps. For a `listen`, a `play_key` or a `key_down`, read `heard`.
 2. Give each prediction one verdict:
    - **hit**: what it said would happen, happened. Small wording differences don't matter.
    - **partial**: part of it happened, or it happened with a difference the owner would notice.
