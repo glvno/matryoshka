@@ -52,6 +52,16 @@ def condition(d):
     return "bounded" if mode == "bounded" else "attentive" if manual else "nomanual"
 
 
+ABORTED = {   # sessions left out of the page, and why (a run that stopped for the simulator's own limits says nothing of the FM-1)
+    "20261213-161359-beat-sonnet": "bounded, stopped by the 60-minute wall-clock limit at 55 actions (bounded steps take about a minute; the "
+                                   "attentive beat needed 65 actions): the limit, not the FM-1, ended it. The batch was restarted with a longer one.",
+    "20261213-172039-house-sonnet": "bounded, a partial session from the batch's first restart, stopped within a minute.",
+    "20261213-172106-house-sonnet": "bounded, from the batch's second restart (--max-steps 150 turns, about 75 actions, below the attentive "
+                                    "runs' 136): restarted with --max-steps 300 --budget 12 --timeout 320.",
+}
+SINCE = [""]                                   # (the batch's start, for the page: main sets it)
+
+
 def pick(src, since):
     """Each goal's newest finished session of each condition: {goal: {cond: name}}"""
     out = {}
@@ -61,7 +71,7 @@ def pick(src, since):
         if not m or not os.path.isdir(d) or m.group(2) not in G.GOALS:
             continue
         c = condition(d)
-        if not c or (c == "bounded" and since and m.group(1) < since):
+        if not c or n in ABORTED or (c == "bounded" and since and m.group(1) < since):
             continue
         out.setdefault(m.group(2), {})[c] = n
     return out
@@ -172,9 +182,29 @@ def collect(src, since):
                 continue
             grade, m, judge, sm = regrade(src, n, goal)
             runs[c] = {"name": n, "grade": grade, "m": m, "judge": judge, "sm": sm, "reached": grade.get("reached"),
-                       "was": sm.get("reached")}
+                       "was": sm.get("reached"), "cut": cut_short(os.path.join(src, n))}
         data[goal] = {"runs": runs, "route": route_rows(goal, routes)}
     return data, routes
+
+
+def cut_short(d):
+    """Why a run was cut short (its budget, steps or clock ended it, not the owner), None when the owner ended it: such
+    a run stays out of the reached / not reached comparison"""
+    done = load(d, "done.json")
+    if not done:
+        return "it never said done (its budget or clock ended it)"
+    m = re.match(r"\(ran out of (\w+)\)", str(done.get("belief", "")))
+    return "it ran out of %s" % m.group(1) if m else None
+
+
+def outcome(r):
+    """A run's outcome for the bracket: True reached, False not, None cut short"""
+    return None if r["cut"] or r["reached"] is None else bool(r["reached"])
+
+
+def verdict(r):
+    o = outcome(r)
+    return '<span class=m>cut short</span>' if o is None else '<span class="%s">%s</span>' % ("ok" if o else "no", "yes" if o else "no")
 
 
 def page(data, routes, analysis, findings, sha):
@@ -183,7 +213,7 @@ def page(data, routes, analysis, findings, sha):
     for goal, g in data.items():
         for r in g["route"]:
             for c, run in g["runs"].items():
-                st, _ = row_state(run["m"], run["reached"], r)
+                st, _ = row_state(run["m"], run["reached"], r) if not run["cut"] else ("cut short", None)
                 allrows.setdefault(r, {}).setdefault(c, []).append((goal, st, run["name"]))
     L = []
     a = L.append
@@ -209,14 +239,15 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
       '4 notes of memory, the sheet as a tool, a coach that quotes it). A bounded owner brackets a person; it does not predict one. Read each '
       'finding by where it fails: <span class="b solid">solid</span> fails even attentive; <span class="b noticing">noticing</span> fails only '
       'bounded, so it depends on noticing or remembering; <span class="b convincing">convincing</span> a bounded owner succeeds.</p>')
+    a('<h2>Left out</h2><ul>' + "".join('<li><a href="%s%s">%s</a>: %s</li>' % (VIEW, n, e(n), e(why)) for n, why in ABORTED.items())
+      + '</ul><p class=m>The bounded runs are those of the batch begun %s, one a goal.</p>' % e(SINCE[0] or "?"))
     # the overview
     a("<h2>Overview</h2><table><tr><th>goal</th>" + "".join("<th>%s</th>" % e(t) for _, t in CONDS) + "<th>reading</th></tr>")
     for goal, g in data.items():
-        res = {c: (bool(r["reached"]) if r["reached"] is not None else None) for c, r in g["runs"].items()}
+        res = {c: outcome(r) for c, r in g["runs"].items()}
         k, t = reading(res, (g["runs"].get("bounded") or {}).get("m", {}).get("false_failure"))
         a("<tr><td><a href=\"#%s\">%s</a></td>%s<td><span class=\"b %s\">%s</span></td></tr>" % (goal, e(goal), "".join(
-            "<td>%s</td>" % (("<span class=\"%s\">%s</span>" % ("ok" if g["runs"][c]["reached"] else "no", "yes" if g["runs"][c]["reached"] else "no"))
-                             if c in g["runs"] else "<span class=m>not run</span>") for c, _ in CONDS), k, e(k)))
+            "<td>%s</td>" % (verdict(g["runs"][c]) if c in g["runs"] else "<span class=m>not run</span>") for c, _ in CONDS), k, e(k)))
     a("</table>")
     # what the FM-1 conveys badly: route rows ranked
     rank = []
@@ -246,7 +277,7 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
     # per goal
     a("<h2>Per goal</h2>")
     for goal, g in data.items():
-        res = {c: (bool(r["reached"]) if r["reached"] is not None else None) for c, r in g["runs"].items()}
+        res = {c: outcome(r) for c, r in g["runs"].items()}
         k, t = reading(res, (g["runs"].get("bounded") or {}).get("m", {}).get("false_failure"))
         cs = [c for c, _ in CONDS if c in g["runs"]]
         a('<div class="g" id="%s"><b>%s</b> <span class="b %s">%s</span><br><span class=m>%s</span><table><tr><th></th>%s</tr>'
@@ -255,10 +286,10 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
         def row(label, f):
             a("<tr><th>%s</th>%s</tr>" % (e(label), "".join("<td>%s</td>" % f(g["runs"][c]) for c in cs)))
         row("session", lambda r: '<a href="%s%s">%s</a>' % (VIEW, r["name"], e(r["name"][:15])))
-        row("reached", lambda r: ('<span class="%s">%s</span>' % ("ok" if r["reached"] else "no", "yes" if r["reached"] else "no"))
+        row("reached", lambda r: verdict(r) + ('<br><span class=m>%s; the grader: %s</span>' % (e(r["cut"]), "reached" if r["reached"] else "not reached") if r["cut"] else "")
             + (' <span class=m>(first graded %s)</span>' % ("yes" if r["was"] else "no") if r["was"] is not None and bool(r["was"]) != bool(r["reached"]) else ""))
         row("said", lambda r: e(((r["grade"].get("said") or {}).get("result")) or "?"))
-        row("false success / failure", lambda r: '<span class=no>false success</span>' if r["m"].get("false_success") else
+        row("false success / failure", lambda r: '<span class=m>-</span>' if r["cut"] else '<span class=no>false success</span>' if r["m"].get("false_success") else
             '<span class=no>false failure</span>' if r["m"].get("false_failure") else "no")
         row("actions", lambda r: e(r["grade"].get("actions")))
         row("first action right", lambda r: "-" if r["m"].get("first_action_correct") is None else "%d %%" % round(100 * r["m"]["first_action_correct"]))
@@ -267,6 +298,8 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
         for rr in g["route"]:
             def cell(r, rr=rr):
                 st, x = row_state(r["m"], r["reached"], rr)
+                if r["cut"] and st != "used":
+                    st = "avoided" if st == "avoided" else "not reached (cut short)"
                 if st == "used":
                     how = x.get("first_shown_how")
                     return '<span class=used>used %d</span><br><span class=m>%s</span>' % (x["first_use_step"], "never shown first" if not how else
@@ -300,6 +333,7 @@ def main():
     ap.add_argument("--since", default="")
     ap.add_argument("--out", default=os.path.join(MAIN, "build", "design", "triage", "2026-12-13-bracket.html"))
     a = ap.parse_args()
+    SINCE[0] = a.since
     os.makedirs(WORK, exist_ok=True)
     data, routes = collect(a.sessions, a.since)
     analysis = load(os.path.join(HERE, "static"), "analysis.json") or {}

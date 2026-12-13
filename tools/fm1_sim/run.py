@@ -18,6 +18,8 @@ import bounded as B  # noqa: E402
 
 THINKING = {"showThinkingSummaries": True}         # the owner's thinking as text in its transcript (else only a signature)
 TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "play_along", "wait", "listen", "done"]
+STEP_MINUTES = 3        # a bounded session's clock: --max-steps (actions) times this (an action is about 2 turns, a turn about 35 s)
+STEP_USD = 0.10         # ... and its budget (a turn, Sonnet and its note, costs about $0.038)
 
 
 MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)
@@ -131,8 +133,10 @@ def main():
     ap.add_argument("--model", default="haiku", help="the owner's model (default haiku: the newest Haiku)")
     ap.add_argument("--judge-model", default="sonnet", help="the judge's model (default sonnet)")
     ap.add_argument("--no-judge", action="store_true")
-    ap.add_argument("--budget", type=float, default=5.0, help="the owner's spending limit in USD (default 5)")
-    ap.add_argument("--timeout", type=float, default=60, help="minutes the owner may take (default 60)")
+    ap.add_argument("--budget", type=float, default=None, help="the owner's spending limit in USD (default: attentive 5; bounded "
+                    "--max-steps times %g, so the steps govern)" % STEP_USD)
+    ap.add_argument("--timeout", type=float, default=None, help="minutes the owner may take (default: attentive 60; bounded --max-steps "
+                    "times %g, a safety net: the steps govern)" % STEP_MINUTES)
     ap.add_argument("--no-manual", action="store_true", help="no printed controls sheet: the self-teaching test (D-134)")
     ap.add_argument("--coach", action="store_true", help="attentive: the ask tool too (a coach answering from the manual alone)")
     mode = ap.add_mutually_exclusive_group()
@@ -143,7 +147,8 @@ def main():
     for k, v in B.DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v, help="bounded: %s (default %s)" % (k, v))
     ap.add_argument("--encode-model", default="haiku", help="bounded: the notebook's encoding and the coach's model (default haiku)")
-    ap.add_argument("--max-steps", type=int, default=150, help="bounded: the owner's turns at most (default 150)")
+    ap.add_argument("--max-steps", type=int, default=150, help="bounded: the owner's actions on the FM-1 at most, as grade.py counts them "
+                    "(default 150: the attentive runs took up to 136); its turns at most %d times that" % B.TURNS_PER_ACTION)
     a = ap.parse_args()
     goal = G.GOALS[a.goal]
     name = time.strftime("%Y%m%d-%H%M%S") + "-" + a.goal + "-" + re.sub(r"[^A-Za-z0-9.]+", "-", a.model)
@@ -170,8 +175,8 @@ def main():
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
                              "--settings", json.dumps(THINKING), "--thinking-display", "summarized",   # (Sonnet needs the flag; Haiku the setting)
                              "--mcp-config", os.path.join(work, "mcp.json"), "--strict-mcp-config",
-                             "--allowedTools", ",".join("mcp__fm1__" + t for t in tools), "--max-budget-usd", str(a.budget)],
-                            goal["text"], work, os.path.join(d, "transcript.jsonl"), a.timeout * 60)
+                             "--allowedTools", ",".join("mcp__fm1__" + t for t in tools), "--max-budget-usd", str(a.budget or 5.0)],
+                            goal["text"], work, os.path.join(d, "transcript.jsonl"), (a.timeout or 60) * 60)
     owner_s = time.time() - t0
     grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, work)
     summarize(a, goal, d, model or a.model, grade, judge, jmodel, jcost, res.get("result"), res.get("num_turns"), res.get("total_cost_usd"),
@@ -211,8 +216,9 @@ def bounded_session(a, goal, name, d, pre, params):
                                                 len(o.nb.notes), o.cost), flush=True)
     print("session:", d, flush=True)
     t0 = time.time()
-    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps, a.budget, on_step,
-                 t0 + a.timeout * 60)
+    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps,
+                 a.budget or a.max_steps * STEP_USD, on_step,
+                 t0 + (a.timeout or a.max_steps * STEP_MINUTES) * 60)   # (the steps govern; the clock is a safety net of hours)
     owner_s = time.time() - t0
     grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, tempfile.mkdtemp(prefix="fm1-judge-"))
     summarize(a, goal, d, a.model, grade, judge, jmodel, jcost, None, None, cost, owner_s, 0)

@@ -424,20 +424,27 @@ class Owner:
             f.write(json.dumps({"step": rec["step"], "tool": "start", "notebook": list(notes), "faded": [], "encode_cost": cost}) + "\n")
 
 
+TURNS_PER_ACTION = 3      # a bounded session's turns at most: this many per action allowed (looks, reads, the manual and the coach
+                          # are turns too; the batch of 2026-12-13 took about 2 turns an action)
+
+
 def run(goal, owner_call, encode_call, coach_call=None, persona="", params=None, manual_on=True, max_steps=150, budget=2.0, on_step=None,
         deadline=None):
-    """A bounded session to its end: the owner done, out of steps, budget or time (deadline: a time.time(); then done
-    for it: gave_up). The server's session must be named first (FM1_SIM_SESSION_NAME, FM1_SIM_PREFIX). Returns the
-    owner's cost"""
+    """A bounded session to its end: the owner done, or out of actions (max_steps counts the owner's actions on the
+    FM-1, as grade.py does, not its looks, reads, manual reads or questions; its turns are held to TURNS_PER_ACTION
+    times that), budget or time (deadline: a time.time()); then done for it: gave_up. The server's session must be
+    named first (FM1_SIM_SESSION_NAME, FM1_SIM_PREFIX). Returns the owner's cost"""
     o = Owner(goal, owner_call, encode_call, coach_call, persona, params, manual_on)
     o.start()
-    n = 0
+    acts = turns = 0
     late = lambda: deadline is not None and time.time() > deadline
-    while not o.done and n < max_steps and o.cost < budget and not late():
+    while not o.done and acts < max_steps and turns < TURNS_PER_ACTION * max_steps and o.cost < budget and not late():
         rec = o.turn()
-        n += 1
+        turns += 1
+        acts += rec["tool"] in S.ACTS and not rec.get("refused")
         if on_step:
             on_step(rec, o)
     if not o.done:
-        o.act("done", {"result": "gave_up", "belief": "(ran out of %s)" % ("steps" if n >= max_steps else "time" if late() else "budget")})
+        o.act("done", {"result": "gave_up", "belief": "(ran out of %s)" % ("steps" if acts >= max_steps or turns >= TURNS_PER_ACTION * max_steps
+                                                                          else "time" if late() else "budget")})
     return o.cost

@@ -47,8 +47,11 @@ A model told to act forgetful does not forget; a limit built into what it is giv
 | `--wpm` | 238 words a minute | silent reading of non-fiction (Brysbaert 2019) |
 | `--keep` | 2 observations | "the last one or two" |
 | `--page-lines` | 20 lines a manual page | a printed page of the sheet |
+| `--max-steps` | 150 actions | the owner's actions on the FM-1, as `grade.py` counts them (its looks, reads, manual reads and questions are turns, not actions; a session's turns are held to 3 times its actions); the attentive runs took up to 136 actions, so a bounded owner gets at least their room |
+| `--timeout` | `--max-steps` × 3 minutes (7.5 hours) | a safety net only: an action takes about 2 turns and a turn about 35 s (two model calls and a replay), so a clock in minutes would end bounded runs early and bias them towards failure |
+| `--budget` | `--max-steps` × USD 0.10 (15) | likewise: a turn, Sonnet and its note, costs about USD 0.038, about 2 an action; the attentive owner's USD 5 would end a bounded run near 65 actions |
 
-`--encode-model` (Haiku) runs the notebook and the coach; `--max-steps` (150) and `--budget` end a session. A bounded session adds `bounded.jsonl` (each step's thought, notes and faded notes), `calls.jsonl` (every model call), `bounded-params.json` and a `look-N.png` for each look, and each `log.jsonl` line carries its `glance` and what was `seen`. A bounded owner brackets how much the FM-1's teaching depends on attention and memory. It does not predict a person: bounded simulators match people's overall accuracy and their repetition effects, but not which items people find hard, since people misremember where models forget (Leong, Tomlin & Linzen).
+`--encode-model` (Haiku) runs the notebook and the coach. `--max-steps` ends a session that neither reaches the goal nor gives up; the budget and the clock only stop one that runs away. A bounded session adds `bounded.jsonl` (each step's thought, notes and faded notes), `calls.jsonl` (every model call), `bounded-params.json` and a `look-N.png` for each look, and each `log.jsonl` line carries its `glance` and what was `seen`. A bounded owner brackets how much the FM-1's teaching depends on attention and memory. It does not predict a person: bounded simulators match people's overall accuracy and their repetition effects, but not which items people find hard, since people misremember where models forget (Leong, Tomlin & Linzen).
 
 ## The measures
 
