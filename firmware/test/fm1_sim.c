@@ -17,8 +17,11 @@
  * page, each track's patterns and notes, the songs, recording, the fill, the undo, the settings, the pattern store, and a
  * trace of what changed when (tools/fm1_sim/grade.py reads it). With FM1_SIM_WAV (a path) and FM1_SIM_WAV_FROM (a line
  * number), what the output played from that line on is written there as a WAV file (none for silence). */
+#include <sys/wait.h>
+#include <unistd.h>
 #include <math.h>
 #define UI_PREVIEW_LIB
+#define HOST_LED_HOOKS                              /* the panel's LEDs lit as main.c lights them (below) */
 #include "ui_preview.c"
 
 static volatile uint32_t eng_shed_count;
@@ -34,8 +37,35 @@ static void pal_save(uint32_t pos) { (void)pos; }
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 #include "../src/panel.c"
-static void leds_play(void) {}
-static void leds_panel(void) {}
+/* the LEDs, as main.c lights them (leds_play, leds_panel, leds_octave, leds_avail) into the host's LED arrays
+ * (host_ui.h fm1_led, fm1_led_breath, fm1_led_dim), which STATE.json reports as the owner sees them; as the WebAssembly
+ * build does (firmware/wasm/fm1_ui.c), PLAY's green LED is its breath */
+static void leds_play(void)
+{
+    int run = eng_transport_running();
+    fm1_led_key(BTN_PLAY, !run);                    /* stopped: PLAY's red LED; running: the green one breathes */
+    host_led_set(fm1_led_breath, BTN_PLAY, run);
+}
+static void leds_panel(void)                        /* a patch button's LED: lit while it is held or switched on */
+{
+    uint32_t b, mask = panel_lights();
+    for (b = 0; b < ENG_PANEL_BUTTONS; b++)
+        fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
+}
+static void leds_octave(void)                       /* OCT- / OCT+ breathe while the octave is shifted */
+{
+    host_led_set(fm1_led_breath, BTN_OCT_DOWN, octave < 0);
+    host_led_set(fm1_led_breath, BTN_OCT_UP, octave > 0);
+}
+static void leds_avail(void)                        /* HOME and the patch buttons the patch uses glow dimly (GLO > SYSTEM > PANEL > LEDS) */
+{
+    int on = cfg.leds != 0;
+    uint32_t b, used = panel_used();
+    host_led_set(fm1_led_dim, BTN_HOME, on);
+    for (b = 0; b < ENG_PANEL_BUTTONS; b++)
+        host_led_set(fm1_led_dim, PANEL_BTN_ID[b], on && (used >> b & 1u));
+    leds_panel();
+}
 static void midi_send(uint32_t status, uint32_t d1, uint32_t d2) { (void)status; (void)d1; (void)d2; }
 static void midi_send_play(uint32_t b, uint32_t spp) { (void)b; (void)spp; }
 static void m1_info(void) {}
@@ -75,6 +105,8 @@ static int load_at(uint32_t p)
     if (eng_load(pv_bin, pv_len))
         return -1;
     patch_label = PRESET_LIST[p].name;
+    leds_avail();                                   /* (main.c: the patch buttons it uses) */
+    leds_octave();
     return 0;
 }
 
@@ -179,9 +211,33 @@ static void loop(void)
 static FILE *heard;
 static int listening;
 static int last_pos[16];
-static uint32_t heard_n;
+static uint32_t heard_n, blocks_done;
+static double feel_late[512];                      /* each note heard: how late it sounds, in steps (feel_words) */
+static uint8_t feel_odd[512];
+static uint32_t feel_n;
+/* the timing a person hears in the notes of a listen: even, swung (every second note late) or loose */
+static const char *feel_words(void)
+{
+    uint32_t i, odd = 0, odd_late = 0, even_off = 0, off = 0;
+    if (feel_n < 3u)
+        return 0;
+    for (i = 0; i < feel_n; i++) {
+        double d = feel_late[i] < 0 ? -feel_late[i] : feel_late[i];
+        off += d >= .08;
+        if (feel_odd[i])
+            odd++, odd_late += feel_late[i] >= .1 && feel_late[i] <= .7;
+        else
+            even_off += d >= .08;
+    }
+    if (!off)
+        return "even, every note on the beat grid";
+    if (odd && odd_late * 4u >= odd * 3u && even_off * 4u <= (feel_n - odd))
+        return "swung: every second note comes late (a shuffle)";
+    return "loose: some notes come early or late";
+}
 static void hear_tracks(void)
 {
+    (void)blocks_done;
     int t, n = eng_steps_count();
     for (t = 0; t < n && t < 16; t++) {
         int mod = eng_steps_module((uint32_t)t), pos, i, nn;
@@ -199,8 +255,14 @@ static void hear_tracks(void)
             if ((int)(w[i] & 63u) == pos && (w[i] >> 19 & 127u) && !ENG_IS_TIME(w[i])) {   /* (a note: not its condition or timing word) */
                 static const char *const NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
                 uint32_t p = (w[i] >> 12) & 127u;
-                if (heard && heard_n < 512u)
+                if (heard && heard_n < 512u) {
+                    uint32_t tw = eng_steps_time((uint32_t)mod, (uint32_t)pos, p);
+                    double late = (tw ? ENG_TIME_MICRO(tw) / 24.0 : 0.0)   /* where it sounds, in steps off the straight grid: */
+                                + (pos & 1 ? steps_swing_of(steps_inst((uint32_t)mod), E.node[mod].trk) / (50.0 * ENG_ONE) : 0.0);   /* its micro timing, and swing on every second step */
+                    if (feel_n < 512u)
+                        feel_late[feel_n] = late, feel_odd[feel_n++] = (uint8_t)(pos & 1);
                     fprintf(heard, "%s%s%d", heard_n++ ? " " : "", NM[p % 12u], (int)p / 12 - 1);
+                }
             }
     }
 }
@@ -264,6 +326,7 @@ static void run_ms(uint32_t ms)
                 out_energy += a * a;
         }
         wav_add(l, r, 128u);
+        blocks_done++;
         hear_tracks();
         if (i % 4u == 3u) {
             fm1_ms += 10u;
@@ -484,6 +547,28 @@ static void write_seq(FILE *f)
     }
     fprintf(f, "],\n");
 }
+/* the panel's LEDs as the owner sees them (host_ui.h's arrays, lit as main.c lights them): each one not dark, by name
+ * (the buttons; KEY n for the keys' LEDs, 1..27): "lit", "breathing" (PLAY: "green, breathing" while the transport runs;
+ * lit alone, it is red), "half lit", "glowing dimly" */
+static void write_leds(FILE *f)
+{
+    uint32_t id, k = 0;
+    fprintf(f, "  \"leds\": {");
+    for (id = 0; id < 41u; id++) {
+        uint32_t p = id % FM1_NCOL, bit = 1u << (id / FM1_NCOL + 1u);
+        const char *st = fm1_led[p] & bit ? (id == BTN_PLAY ? "red" : "lit") : fm1_led_breath[p] & bit ? (id == BTN_PLAY ? "green, breathing" : "breathing")
+                       : fm1_led_mid[p] & bit ? "half lit" : fm1_led_dim[p] & bit ? "glowing dimly" : 0;
+        char nm[12];
+        if (!st)
+            continue;
+        if (id < 14u)
+            snprintf(nm, sizeof nm, "%s", BTN_NAMES[id]);
+        else
+            snprintf(nm, sizeof nm, "KEY %u", (unsigned)(id - 13u));
+        fprintf(f, "%s\"%s\": \"%s\"", k++ ? ", " : "", nm, st);
+    }
+    fprintf(f, "},\n");
+}
 static void write_trace(FILE *f)
 {
     uint32_t i;
@@ -533,6 +618,7 @@ static void write_state(const char *path, int ok_lines, int bad_line)
     }
     fprintf(f, "\n  ],\n");
     write_seq(f);
+    write_leds(f);
     write_trace(f);
     fprintf(f, "}\n");
     fclose(f);
@@ -559,6 +645,9 @@ int main(int argc, char **argv)
     gt_apply();                                         /* TEMPO: GLOBAL at the boot patch's tempo (main.c, D-907) */
     booting = 0;                                        /* the splash over (main.c): the pages draw */
     help_open(HELP_QUICK);
+    leds_play();                                        /* (main.c: the LEDs as the boot leaves them) */
+    leds_avail();
+    leds_octave();
     screen_idle();
     loop();
     {                                                   /* the page must be drawn under the card (a dim frame round it) */
@@ -636,7 +725,7 @@ int main(int argc, char **argv)
             }
             loop();
         } else if ((!strcmp(verb, "wait") || !strcmp(verb, "listen")) && (k = atoi(arg)) > 0 && k <= 60000) {
-            heard_n = 0;
+            heard_n = feel_n = 0;
             ran = (uint32_t)k;
             if (verb[0] == 'l') {
                 double whole = 0;
@@ -646,7 +735,7 @@ int main(int argc, char **argv)
                 fflush(heard);
                 sounds = count_sounds((uint32_t)k, &whole);
                 if (heard)
-                    fprintf(heard, "%s\npeak: %.0f\nsounds: %u\n", heard_n ? "" : "(none)", whole, (unsigned)sounds);
+                    fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
             } else {
                 listening = 0;
                 run_ms((uint32_t)k);
@@ -670,6 +759,37 @@ int main(int argc, char **argv)
     if (wav_from)
         wav_write(getenv("FM1_SIM_WAV"));
     wav_from = 0;                                       /* (the settled screen below is only shown, never heard) */
+    if (getenv("FM1_SIM_NOW")) {                        /* what a person hears going on after the action (a person hears all
+                                                         * the time): the next 2 s, in a copy of this run, so the settled
+                                                         * screen below is the same with it or without */
+        pid_t pid;
+        fflush(0);                                      /* (nothing buffered for both copies to write) */
+        pid = fork();
+        if (pid == 0) {
+            double whole = 0;
+            uint32_t sounds;
+            if (heard)
+                fclose(heard);
+            heard = fopen(getenv("FM1_SIM_NOW"), "w");
+            heard_n = feel_n = 0;
+            if (heard)
+                fprintf(heard, "notes: ");
+            sounds = count_sounds(1500u, &whole);
+            if (heard)
+                fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+            {                                           /* ... and its last half second: a tail dying away ends silent */
+                FILE *h = heard;
+                double end = 0;
+                heard = 0;
+                (void)count_sounds(500u, &end);
+                if (h)
+                    fprintf(h, "end_peak: %.0f\n", end), fclose(h);
+            }
+            _exit(0);
+        }
+        if (pid > 0)
+            waitpid(pid, 0, 0);
+    }
     if (argc > 5) {                                     /* the screen settled: messages and banners gone, nothing touched
                                                          * (only shown: the session's own time does not move on) */
         static uint16_t was[240 * 240];

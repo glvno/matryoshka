@@ -5,5 +5,6 @@
 set -e
 cd "$(dirname "$0")/../.."
 mkdir -p "$HOME/.claude/agents"
-sed "s|REPO/|$(pwd)/|" tools/fm1_sim/fm1-naive-owner.md > "$HOME/.claude/agents/fm1-naive-owner.md"
+{ sed -e "s|REPO/|$(pwd)/|" -e "s|<!-- /*manual -->||g" tools/fm1_sim/fm1-naive-owner.md; printf '\n\n---\n\n'; cat build/fm1_sim/manual.md; } \
+    > "$HOME/.claude/agents/fm1-naive-owner.md"   # (with the printed controls sheet: build.sh makes it)
 echo "installed: $HOME/.claude/agents/fm1-naive-owner.md -> $(pwd)/tools/fm1_sim/server.py"

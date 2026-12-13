@@ -133,9 +133,65 @@ def session(goal, kind, acts):
     return g["reached"], g["seen"]
 
 
+def senses():
+    """The owner's senses through server.py itself (MCP on stdio, a throwaway session): the lights, hearing after every
+    action, keys named by note, and the manual (with it, and without for --no-manual). Each: (what, ok, what it said)"""
+    pre = os.path.join(OUT, "senses-prefix.txt")
+    os.makedirs(OUT, exist_ok=True)
+    open(pre, "w").write("".join(a + "\n" for a in prefix("chorus")))   # (MONOLITH D's bassline in pattern 1, stopped)
+    calls = [("look", {}), ("press", {"button": "PLAY", "expect": "-"}), ("press", {"button": "HOME", "expect": "-"}), ("press", {"button": "OCT+", "expect": "-"}),
+             ("play_key", {"keys": ["C5"], "expect": "-"}), ("play_key", {"keys": ["C4"], "expect": "-"}), ("press", {"button": "OCT-", "expect": "-"}),
+             ("play_key", {"keys": ["F3"], "expect": "-"}), ("press", {"button": "GLO", "expect": "-"}), ("press", {"button": "PLAY", "expect": "-"})]
+    req = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}]
+    req += [{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls)]
+    env = dict(os.environ, FM1_SIM_SESSION_NAME="selftest-senses", FM1_SIM_PREFIX=pre)
+    shutil.rmtree(os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions", "selftest-senses"), ignore_errors=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "server.py")], input="".join(json.dumps(x) + "\n" for x in req),
+                       capture_output=True, text=True, env=env)
+    said = {}
+    for ln in r.stdout.splitlines():
+        m = json.loads(ln)
+        if m.get("id"):
+            said[m["id"]] = " | ".join(c["text"] for c in m["result"]["content"] if c["type"] == "text")
+    log = [json.loads(ln) for ln in open(os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions", "selftest-senses", "log.jsonl"))]
+    act = [l for l in open(os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions", "selftest-senses", "actions.txt")).read().splitlines()]
+    quiet = lambda t: "A sequence plays" not in t and ("you hear: silence" in t or "dying away, then silence" in t)
+    out = [("stopped: PLAY red, silence going on", "PLAY red" in said[1] and quiet(said[1]), said[1]),
+           ("PLAY pressed: PLAY green, the bassline heard going on", "PLAY green, breathing" in said[2] and "A sequence plays these notes, in order: C4" in said[2], said[2]),
+           ("OCT+: its light breathes", "breathing: OCT+" in said[4], said[4]),
+           ("at OCT+ 1, C5 is key 8 and C4 is no key", "keysdown 8" in act and "no key plays C4" in said[6], said[6]),
+           ("back at octave 0, F3 is key 1", act.count("keysdown 1") == 1, said[8]),
+           ("GLO's light lit on its page", "lit: GLO" in said[9], said[9]),
+           ("PLAY again: red, the music stops (a tail dies away)", "PLAY red" in said[10] and quiet(said[10]), said[10]),
+           ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), "")]
+    def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
+        d = os.path.join(OUT, "senses-feel")
+        os.makedirs(d, exist_ok=True)
+        open(d + "/a.txt", "w").write("\n".join(acts + ["listen 2500"]) + "\n")
+        subprocess.run([os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim"), d + "/a.txt", d + "/s.ppm", d + "/s.json", d + "/h.txt"])
+        return open(d + "/h.txt").read().split("feel: ")[-1].strip()
+    hat16 = prefix("beat") + KIT909 + row(4) + steps(range(1, 17))
+    out += [("a shuffle heard on 16th hats", feel(hat16 + ["turn K3 6", "press PLAY"]).startswith("swung"), ""),
+            ("straight 16ths heard even", feel(hat16 + ["press PLAY"]).startswith("even"), ""),
+            ("SWING on eighth notes heard even (it moves nothing)", feel(KIT909 + row(4) + steps(range(1, 17, 2)) + ["turn K3 6", "press PLAY"]).startswith("even"), ""),
+            ("a sloppy live take heard loose", feel(prefix("tighten")).startswith("loose"), "")]
+    src = open(os.path.join(HERE, "run.py")).read()
+    ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
+    exec(src[:src.index("\ndef main(")], ns)
+    with_m, without = ns["agent_prompt"](True), ns["agent_prompt"](False)
+    out += [("the owner has the controls sheet", "## The controls sheet" in with_m and "SEQ held + FX" in with_m and "<!--" not in with_m, ""),
+            ("--no-manual: no sheet, and told so", "## The controls sheet" not in without and "You have no manual." in without, "")]
+    return out
+
+
 def main():
     names = sys.argv[1:] or list(CASES)
     bad = 0
+    if not sys.argv[1:] or "senses" in names:
+        for what, ok, txt in senses():
+            bad += not ok
+            print("%-4s senses     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
+        names = [n for n in names if n != "senses"]
     for goal in names:
         runs = [("pass", CASES[goal][0], True), ("fail", CASES[goal][1], False)] + ALT.get(goal, [])
         for i, (kind, acts, want) in enumerate(runs):

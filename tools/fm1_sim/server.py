@@ -15,7 +15,7 @@ actions), kept in prefix.txt; the player sees only the screen it leaves.
 
 Claude Code starts this server once and shares it between every copy of the agent that uses it: run one player at a
 time, or their actions mix in one session."""
-import base64, json, os, struct, subprocess, sys, time, zlib
+import base64, json, os, re, struct, subprocess, sys, time, zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SIM = os.path.join(ROOT, "build", "fm1_sim", "fm1_sim")
@@ -97,8 +97,9 @@ def run(lines, tool, args):
     settled_ppm = os.path.join(SESSION, "settled.ppm")
     wav = os.path.join(SESSION, "audio-%03d.wav" % (step + 1))
     t = time.time()
-    r = subprocess.run([SIM, ACTIONS, ppm, os.path.join(SESSION, "state.json"), heard, settled_ppm], capture_output=True, text=True,
-                       env=dict(os.environ, FM1_SIM_WAV=wav, FM1_SIM_WAV_FROM=str(first)) if lines else None)
+    now = os.path.join(SESSION, "now.txt")
+    env = dict(os.environ, FM1_SIM_NOW=now, **({"FM1_SIM_WAV": wav, "FM1_SIM_WAV_FROM": str(first)} if lines else {}))
+    r = subprocess.run([SIM, ACTIONS, ppm, os.path.join(SESSION, "state.json"), heard, settled_ppm], capture_output=True, text=True, env=env)
     sim_ms = int((time.time() - t) * 1000)
     if r.returncode == 3:                           # refused: its lines go again, so the session replays past it
         keep = open(ACTIONS).read().splitlines()[:first - 1]
@@ -115,12 +116,18 @@ def run(lines, tool, args):
     if listened and os.path.exists(heard):              # this action's listen: the last block of the replay's heard file
         blocks = open(heard).read().strip().split("notes:")
         text = ("notes:" + blocks[-1]).strip() if len(blocks) > 1 else ""
+    around = open(now).read() if os.path.exists(now) else ""
+    try:
+        leds = json.load(open(os.path.join(SESSION, "state.json"))).get("leds", {})
+    except (OSError, ValueError):
+        leds = {}
+    senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear")}
     with open(LOG, "a") as f:
         f.write(json.dumps({"step": step, "tool": tool, "args": args, "screen": os.path.basename(shot),
-                            "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text,
+                            "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text, **senses,
                             "audio": os.path.basename(wav) if lines and os.path.exists(wav) else None,
                             "sim_rc": r.returncode, "sim_ms": sim_ms, "t": time.time()}) + "\n")
-    return data, settled, text, r.returncode
+    return data, settled, text, r.returncode, senses
 
 
 def screens(data, settled):
@@ -131,26 +138,87 @@ def screens(data, settled):
             {"type": "text", "text": "A moment later, if you touch nothing (messages gone):"}, img(settled)]
 
 
-def heard_words(text):
+def heard_words(text, lead="You hear"):
     """What a person with a good ear would say: silence or sound, how many sounds, the melody if a sequence played"""
     info = dict(ln.split(": ", 1) for ln in text.splitlines() if ": " in ln)
     peak = float(info.get("peak", "0") or 0)
     notes = info.get("notes", "(none)")
     sounds = int(info.get("sounds", "0") or 0)
     if peak < 1000:
-        return "You hear: silence."
-    out = "You hear: " + ("two or more different sounds at once." if sounds >= 2 else "sound.")
+        return lead + ": silence."
+    if notes == "(none)" and info.get("end_peak") and float(info["end_peak"]) < 1000:
+        return lead + ": sound dying away, then silence."
+    out = lead + ": " + ("two or more different sounds at once." if sounds >= 2 else "sound.")
     if notes != "(none)":
         out += " A sequence plays these notes, in order: " + notes + "."
+        if info.get("feel", "-") != "-":
+            out += " Its timing: " + info["feel"] + "."
     return out
+
+
+# the keyboard (panel.c panel_key: key n plays MIDI note 53 + n - 1 + 12 * octave): F3 to G5 at octave 0
+NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+FLAT = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+
+
+def key_note(k, octave):
+    p = 53 + k - 1 + 12 * octave
+    return "%s%d" % (NOTE[p % 12], p // 12 - 1)
+
+
+def key_colour(k):
+    return "black" if NOTE[(53 + k - 1) % 12].endswith("#") else "white"
+
+
+def octave_now():
+    try:
+        return json.load(open(os.path.join(SESSION, "state.json"))).get("octave", 0)
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def key_of(x, octave):
+    """A key by number (1..27) or by its note at the octave the keys play now ("C4", "F#3", "Bb3"); None when no key
+    plays it"""
+    if isinstance(x, int):
+        return x if 1 <= x <= 27 else None
+    m = re.fullmatch(r"\s*([A-Ga-g])([#b]?)(-?\d)\s*", str(x))
+    if not m:
+        return None
+    name = m.group(1).upper() + m.group(2)
+    name = FLAT.get(name, name)
+    if name not in NOTE:                        # (E#, B#, Cb, Fb)
+        return None
+    k = (int(m.group(3)) + 1) * 12 + NOTE.index(name) - 53 - 12 * octave + 1
+    return k if 1 <= k <= 27 else None
+
+
+def lights_words(leds):
+    """The panel's lights as a person sees them, from the simulator's LED state (main.c's): PLAY's colour, the lit,
+    breathing and dimly glowing buttons, and the keys' lights by note"""
+    o = octave_now()
+    name = lambda n: "key %s (%s, %s)" % (n[4:], key_note(int(n[4:]), o), key_colour(int(n[4:]))) if n.startswith("KEY ") else n
+    by = {}
+    for n, st in leds.items():
+        by.setdefault(st, []).append(name(n))
+    parts = ["PLAY " + leds.get("PLAY", "dark")]
+    for st in ("lit", "half lit", "breathing", "glowing dimly"):
+        xs = [x for x in by.get(st, []) if x != "PLAY"]
+        if xs:
+            parts.append(st + ": " + ", ".join(xs))
+    return "The panel's lights: " + "; ".join(parts) + "."
 
 
 def schema(props, required):
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
-KEYS = {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 27}, "minItems": 1, "maxItems": 10,
-        "description": "The key, or the keys of a chord (pressed together), 1 to 27 from the left."}
+KEYBOARD = ("27 keys, 16 white and 11 black as on any keyboard, from F3 to G5 at the default octave (OCT- / OCT+ shift the "
+            "notes they play by an octave): " + " ".join("%d %s%s" % (k, key_note(k, 0), "(b)" if key_colour(k) == "black" else "")
+                                                         for k in range(1, 28)) + " ((b): a black key). Middle C, C4, is key 8.")
+KEYS = {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 1, "maxItems": 10,
+        "description": "The key, or the keys of a chord (pressed together): each a key number, 1 to 27 from the left, or "
+                       "the note it plays at the octave the keys are on now, such as \"C4\", \"F#3\" or \"Bb3\". " + KEYBOARD}
 EXPECT = {"type": "string", "description": "What you expect to see on the screen, or hear, right after this action."}
 TOOLS = [
     {"name": "look", "description": "Look at the FM-1's screen without touching anything.",
@@ -163,7 +231,7 @@ TOOLS = [
      "inputSchema": schema({"button": {"type": "string", "enum": BUTTONS}, "expect": EXPECT}, ["button", "expect"])},
     {"name": "turn", "description": "Turn a knob by a number of clicks: positive clockwise, negative counter-clockwise. Knobs: " + ", ".join(KNOBS) + ".",
      "inputSchema": schema({"knob": {"type": "string", "enum": KNOBS}, "clicks": {"type": "integer", "minimum": -64, "maximum": 64}, "expect": EXPECT}, ["knob", "clicks", "expect"])},
-    {"name": "play_key", "description": "Play one key, or a chord of several keys pressed together: press and let go, as you would for a single note or chord. Keys are numbered 1 to 27 from the left; at the default octave key 1 is F3, key 8 is C4 (middle C), key 20 is C5. To hold keys (a chord held on, or keys held while you do something else) use key_down and key_up instead.",
+    {"name": "play_key", "description": "Play one key, or a chord of several keys pressed together: press and let go, as you would for a single note or chord. Name each key by its number or its note (see keys). To hold keys (a chord held on, or keys held while you do something else) use key_down and key_up instead.",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
     {"name": "key_down", "description": "Press one key, or several together as a chord, and keep them held (until key_up): for held notes, or keys held while you turn or press something else. Keys are numbered as for play_key.",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
@@ -178,17 +246,23 @@ TOOLS = [
 ]
 
 
+def told(senses):
+    """What a person notices with the action besides the screen: the panel's lights, and what is going on to hear"""
+    return [{"type": "text", "text": senses["lights"]}, {"type": "text", "text": senses["around"]}]
+
+
 def call(tool, a):
     session_check()
     if tool == "look":
-        data, settled, _, _ = run([], tool, a)
-        return screens(data, settled)
+        data, settled, _, _, senses = run([], tool, a)
+        return screens(data, settled) + told(senses)
     if tool == "done":
         with open(os.path.join(SESSION, "done.json"), "w") as f:
             json.dump(a, f)
         run([], tool, a)
         return [{"type": "text", "text": "Noted. Stop here."}]
-    ks = lambda: ",".join(str(int(k)) for k in (a.get("keys") or [a.get("key")]))
+    o = octave_now()
+    ks = lambda: ",".join(str(key_of(k, o)) for k in (a.get("keys") or [a.get("key")]))
     m = {"press": lambda: ["press " + a["button"]], "hold": lambda: ["down " + a["button"]],
          "release": lambda: ["up " + a["button"]], "turn": lambda: ["turn %s %d" % (a["knob"], a["clicks"])],
          "play_key": lambda: ["keysdown " + ks(), "listen 150", "keysup " + ks()],   # (heard while pressed)
@@ -201,10 +275,11 @@ def call(tool, a):
     wrong = invalid(tool, a)
     if wrong:
         return [{"type": "text", "text": "Nothing happened: " + wrong}]
-    data, settled, text, rc = run(m[tool](), tool, a)
+    data, settled, text, rc, senses = run(m[tool](), tool, a)
     out = screens(data, settled)
-    if tool in ("listen", "play_key", "key_down"):
-        out.append({"type": "text", "text": heard_words(text)})
+    if tool in ("listen", "play_key", "key_down"):           # (focused: while listening, or while the keys were down)
+        out.append({"type": "text", "text": heard_words(text, "You hear" if tool == "listen" else "While the keys are down, you hear")})
+    out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}]
     if rc == 3:
         out.append({"type": "text", "text": "(That action could not be done.)"})
     return out
@@ -222,8 +297,12 @@ def invalid(tool, a):
             return "clicks must be a whole number from -64 to 64, not 0."
     if tool in ("play_key", "key_down", "key_up"):
         k = a.get("keys") or ([a["key"]] if "key" in a else [])
-        if not k or len(k) > 10 or not all(isinstance(x, int) and 1 <= x <= 27 for x in k):
-            return "keys must be 1 to 10 key numbers from 1 to 27."
+        o = octave_now()
+        if not k or len(k) > 10:
+            return "name 1 to 10 keys."
+        bad = [x for x in k if key_of(x, o) is None]
+        if bad:
+            return "no key plays %s: at this octave the keys run from %s (key 1) to %s (key 27)." % (", ".join(map(str, bad)), key_note(1, o), key_note(27, o))
     if tool in ("wait", "listen") and not (isinstance(a.get("ms"), int) and 1 <= a["ms"] <= 10000):
         return "ms must be a whole number from 1 to 10000."
     return None

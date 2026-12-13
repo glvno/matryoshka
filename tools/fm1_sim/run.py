@@ -4,7 +4,7 @@
 simulated FM-1 through server.py with Claude Code (`claude -p`), then grade.py checks the goal and a judge agent
 (judge.md) scores the forecasts. Everything lands in the session's folder: goal.txt, transcript.jsonl (the owner's
 stream, its thinking summarized as text), grade.json, judge.json, judge.txt and summary.json; watch.py shows the session live as it plays.
-  tools/fm1_sim/run.py GOAL [--model haiku] [--judge-model sonnet] [--no-judge] [--budget USD] [--timeout MIN]
+  tools/fm1_sim/run.py GOAL [--model haiku] [--judge-model sonnet] [--no-judge] [--no-manual] [--budget USD] [--timeout MIN]
   tools/fm1_sim/run.py --rejudge SESSION_DIR... [--judge-model sonnet]   a finished session graded and judged again
 The owner and the judge run in an empty folder outside the checkout, so neither reads the repository's own notes."""
 import argparse, json, os, re, subprocess, sys, tempfile, time
@@ -19,9 +19,16 @@ THINKING = {"showThinkingSummaries": True}         # the owner's thinking as tex
 TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "wait", "listen", "done"]
 
 
-def agent_prompt():
-    """fm1-naive-owner.md's text, without its header (the header's tools and server are given here)"""
-    return re.sub(r"\A---\n.*?\n---\n+", "", open(os.path.join(HERE, "fm1-naive-owner.md")).read(), flags=re.S)
+MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)
+
+
+def agent_prompt(manual=True):
+    """fm1-naive-owner.md's text, without its header (the header's tools and server are given here), with the printed
+    controls sheet at its end; without it (manual False: the self-teaching test, D-134) the owner has none"""
+    t = re.sub(r"\A---\n.*?\n---\n+", "", open(os.path.join(HERE, "fm1-naive-owner.md")).read(), flags=re.S)
+    if not manual:
+        return re.sub(r"<!-- manual -->.*?<!-- /manual -->", "You have no manual.", t, flags=re.S)
+    return re.sub(r"<!-- /?manual -->", "", t) + "\n\n---\n\n" + open(MANUAL).read()
 
 
 def claude(args, prompt, cwd, out_path, timeout):
@@ -53,7 +60,8 @@ def forecasts(d):
             if "expect" in e["args"]:
                 out.write(json.dumps({"step": e["step"], "tool": e["tool"], "args": {k: v for k, v in e["args"].items() if k != "expect"},
                                       "expect": e["args"]["expect"], "before": before, "screen": full(e["screen"]),
-                                      "settled": full(e.get("settled")), "heard": e.get("heard", "")}) + "\n")
+                                      "settled": full(e.get("settled")), "heard": e.get("heard", ""),
+                                      "lights": e.get("lights", ""), "around": e.get("around", "")}) + "\n")
             before = full(e.get("settled") or e["screen"])
 
 
@@ -107,6 +115,7 @@ def main():
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--budget", type=float, default=5.0, help="the owner's spending limit in USD (default 5)")
     ap.add_argument("--timeout", type=float, default=60, help="minutes the owner may take (default 60)")
+    ap.add_argument("--no-manual", action="store_true", help="no printed controls sheet: the self-teaching test (D-134)")
     a = ap.parse_args()
     goal = G.GOALS[a.goal]
     name = time.strftime("%Y%m%d-%H%M%S") + "-" + a.goal + "-" + re.sub(r"[^A-Za-z0-9.]+", "-", a.model)
@@ -119,7 +128,7 @@ def main():
     mcp = {"mcpServers": {"fm1": {"type": "stdio", "command": sys.executable, "args": [os.path.join(HERE, "server.py")],
                                   "env": {"FM1_SIM_SESSION_NAME": name, "FM1_SIM_PREFIX": pre}}}}
     open(os.path.join(work, "mcp.json"), "w").write(json.dumps(mcp))
-    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(), "tools": ["mcp__fm1__" + t for t in TOOLS]}}
+    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(not a.no_manual), "tools": ["mcp__fm1__" + t for t in TOOLS]}}
     print("session:", d, flush=True)
     t0 = time.time()
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
@@ -130,7 +139,7 @@ def main():
     owner_s = time.time() - t0
     grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, work)
     summary = {"goal": a.goal, "text": goal["text"], "start": goal["start"], "level": goal["level"],
-               "model": model or a.model, "owner_settings": THINKING, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
+               "model": model or a.model, "owner_settings": THINKING, "manual": not a.no_manual, "judge_model": jmodel, "reached": grade.get("reached"), "seen": grade.get("seen"),
                "actions": grade.get("actions"), "said": grade.get("said"), "owner_note": res.get("result"),
                "owner_turns": res.get("num_turns"), "owner_cost_usd": res.get("total_cost_usd"), "owner_minutes": round(owner_s / 60, 1),
                "owner_exit": rc, "judge_cost_usd": jcost,
