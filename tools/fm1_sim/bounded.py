@@ -39,10 +39,13 @@ GROSSMAN = ["task flow", "awareness", "locating", "understanding", "transition"]
 
 
 # ---- the models
-def model_call(model, log=None):
+def model_call(model, log=None, thinking=True):
     """call(system, content, schema) -> (output, cost) on `claude -p` (no tools, no transcript: a fresh process each
-    call); content: a string or a list of content blocks (text, images). log: a list each call is appended to"""
+    call); content: a string or a list of content blocks (text, images). log: a list each call is appended to.
+    thinking False: none (the notebook's encoding and the coach: Haiku thinks ~5000 tokens a note otherwise, ten times
+    the cost and the time)"""
     work = tempfile.mkdtemp(prefix="fm1-bounded-")
+    settings = [] if thinking else ["--settings", json.dumps({"alwaysThinkingEnabled": False})]
 
     def call(system, content, schema):
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
@@ -52,7 +55,7 @@ def model_call(model, log=None):
             t0 = time.time()
             p = subprocess.run(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                                 "--model", model, "--tools", "", "--system-prompt", system, "--no-session-persistence",
-                                "--setting-sources", "project", "--strict-mcp-config", "--json-schema", json.dumps(schema)],
+                                "--setting-sources", "project", "--strict-mcp-config", "--json-schema", json.dumps(schema)] + settings,
                                input=json.dumps(msg) + "\n", capture_output=True, text=True, cwd=work, timeout=600)
             for ln in p.stdout.splitlines():
                 try:

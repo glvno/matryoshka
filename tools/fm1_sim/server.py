@@ -324,7 +324,7 @@ def call(tool, a):
         return [{"type": "text", "text": "Noted. Stop here."}]
     if tool == "ask" and COACH:                     # (run.py --coach: the coach, from the manual's text alone)
         import bounded
-        said = bounded.coach(a.get("question", ""), bounded.manual_text(), bounded.model_call(os.environ.get("FM1_SIM_COACH_MODEL", "haiku")))
+        said = bounded.coach(a.get("question", ""), bounded.manual_text(), bounded.model_call(os.environ.get("FM1_SIM_COACH_MODEL", "haiku"), thinking=False))
         run([], tool, a, log=False)
         RECORD.update(coach=said)
         log_write(RECORD)

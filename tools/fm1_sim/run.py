@@ -200,7 +200,7 @@ def bounded_session(a, goal, name, d, pre, params):
     os.environ.update(FM1_SIM_SESSION_NAME=name, FM1_SIM_PREFIX=pre)
     calls = []
     owner = B.model_call(a.model, calls)
-    enc = B.model_call(a.encode_model, calls)
+    enc = B.model_call(a.encode_model, calls, thinking=False)
 
     def on_step(rec, o):
         with open(os.path.join(d, "calls.jsonl"), "a") as f:
