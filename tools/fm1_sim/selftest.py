@@ -205,7 +205,7 @@ def senses():
              ("play_along", {"notes": [{"keys": ["C4", "E4"], "beat": 1, "length": 0.5}, {"keys": [8], "beat": 2.5, "length": 1}], "start": "next bar line", "expect": "-"}),
              ("play_along", {"notes": [{"keys": ["C9"], "beat": 1, "length": 0.5}], "start": "now", "expect": "-"}),
              ("hold", {"button": "SEQ", "expect": "-"}), ("key_down", {"keys": ["C4"], "expect": "-"}), ("key_up", {"keys": ["C4"], "expect": "-"}),
-             ("release", {"button": "SEQ", "expect": "-"})]
+             ("release", {"button": "SEQ", "expect": "-"}), ("hold", {"button": "SEQ", "expect": "-"}), ("press", {"button": "SEQ", "expect": "-"})]
     req = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}]
     req += [{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls)]
     env = dict(os.environ, FM1_SIM_SESSION_NAME="selftest-senses", FM1_SIM_PREFIX=pre)
@@ -233,7 +233,8 @@ def senses():
            ("play_along: told what it heard while it played", "While you played, you hear: sound" in said[11], said[11]),
            ("the hands: SEQ held, then a key too, then the key let go, then nothing", "holding down: SEQ." in said[13]
             and "holding down: SEQ, key 8 (C4)." in said[14] and "holding down: SEQ." in said[15] and "holding down" not in said[16], said[14]),
-           ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), "")]
+           ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), ""),
+           ("SEQ held, then pressed: the press lets it go, and the hands feel it", "holding down: SEQ." in said[17] and "holding down" not in said[18], said[18])]
     def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
         d = os.path.join(OUT, "senses-feel")
         os.makedirs(d, exist_ok=True)

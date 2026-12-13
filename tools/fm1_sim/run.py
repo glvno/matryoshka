@@ -106,6 +106,9 @@ def rejudge(d, judge_model):
     """A finished session graded and judged again (run.py --rejudge DIR): its summary.json keeps the owner's part"""
     sp = os.path.join(d, "summary.json")
     sm = json.load(open(sp)) if os.path.exists(sp) else {}
+    rj = os.path.join(d, "run.json")                # (a session whose summary never got written: what run.json says of it)
+    for k, v in (json.load(open(rj)) if os.path.exists(rj) else {}).items():
+        sm.setdefault(k, v)
     goal = sm.get("goal") or os.path.basename(d.rstrip("/")).split("-")[2]
     grade, judge, jmodel, jcost = grade_and_judge(goal, d, judge_model, tempfile.mkdtemp(prefix="fm1-judge-"))
     sm.update(goal=goal, reached=grade.get("reached"), seen=grade.get("seen"), actions=grade.get("actions"), judge_model=jmodel,
@@ -208,7 +211,8 @@ def bounded_session(a, goal, name, d, pre, params):
                                                 len(o.nb.notes), o.cost), flush=True)
     print("session:", d, flush=True)
     t0 = time.time()
-    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps, a.budget, on_step)
+    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps, a.budget, on_step,
+                 t0 + a.timeout * 60)
     owner_s = time.time() - t0
     grade, judge, jmodel, jcost = grade_and_judge(a.goal, d, None if a.no_judge else a.judge_model, tempfile.mkdtemp(prefix="fm1-judge-"))
     summarize(a, goal, d, a.model, grade, judge, jmodel, jcost, None, None, cost, owner_s, 0)

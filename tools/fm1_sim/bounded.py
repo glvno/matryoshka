@@ -15,7 +15,7 @@ Every model call goes through a function `call(system, content, schema) -> (outp
 `claude -p`), so selftest.py drives all of it with scripted stand-ins. A bounded owner is for bracketing and
 sensitivity, not prediction: bounded simulators match people's overall accuracy, not which items are hard (Leong,
 Tomlin & Linzen, arXiv 2610.24232)."""
-import json, os, random, re, subprocess, tempfile
+import base64, json, os, random, re, subprocess, tempfile, time
 
 import perceive as P
 import server as S
@@ -47,8 +47,9 @@ def model_call(model, log=None):
     def call(system, content, schema):
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
         msg = {"type": "user", "message": {"role": "user", "content": blocks}}
-        out, cost = None, 0.0
-        for _ in range(2):                          # (one retry: a call that ended without its structured output)
+        out, cost, why = None, 0.0, ""
+        for _ in range(3):                          # (two retries: a call that ended without its structured output)
+            t0 = time.time()
             p = subprocess.run(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                                 "--model", model, "--tools", "", "--system-prompt", system, "--no-session-persistence",
                                 "--setting-sources", "project", "--strict-mcp-config", "--json-schema", json.dumps(schema)],
@@ -61,11 +62,13 @@ def model_call(model, log=None):
                 if m.get("type") == "result":
                     out = m.get("structured_output")
                     cost += m.get("total_cost_usd") or 0.0
+                    why = str(m.get("result") or m.get("subtype") or "")[:500]
             if out is not None:
                 break
+            why = why or (p.stderr or p.stdout)[-500:]
         if log is not None:
             log.append({"model": model, "system": system[:200], "content": [b.get("text", "[image]") for b in blocks],
-                        "output": out, "cost": cost})
+                        "output": out, "cost": cost, "seconds": round(time.time() - t0, 1), **({"failed": why} if out is None else {})})
         return out or {}, cost
     return call
 
@@ -106,11 +109,17 @@ ENCODE = ("You are a person's short-term memory while they use a synthesizer, th
 
 
 def encode(nb, goal, observation, call):
-    """The notebook rewritten from an observation (content blocks) by the encoding call, within its caps"""
+    """The notebook rewritten from an observation (content blocks) by the encoding call, within its caps (a call that
+    failed leaves the notes as they were)"""
     schema = {"type": "object", "properties": {"notes": {"type": "array", "maxItems": nb.c, "items": {"type": "string"}}}, "required": ["notes"]}
     head = "Goal: %s\n\nNotes now:\n%s\n\nWhat just happened:\n" % (goal, "\n".join("- " + n for n in nb.notes) or "(none)")
     out, cost = call(ENCODE.format(c=nb.c, w=nb.note_words), [{"type": "text", "text": head}] + observation, schema)
-    return nb.write(out.get("notes")), cost
+    return (nb.write(out["notes"]) if isinstance(out.get("notes"), list) else nb.notes), cost
+
+
+def image(png):
+    """A PNG as a message's image block (the Messages API's form, which `claude -p --input-format stream-json` takes)"""
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}}
 
 
 # ---- the printed manual and the coach
@@ -245,7 +254,7 @@ class Owner:
             c = P.card(drawn, self.p["n_words"])
             img = S.png(os.path.join(S.SESSION, "screen.ppm"), os.path.join(S.SESSION, "look-%03d.png" % rec["step"]), c and c["box"])
             rec["look"] = "look-%03d.png" % rec["step"]
-            blocks = [{"type": "text", "text": "You look at the whole screen:"}, S.img(img)]
+            blocks = [{"type": "text", "text": "You look at the whole screen:"}, image(img)]
             if c:
                 blocks.append({"type": "text", "text": "A card of text (%s) covers part of it, %d lines: read to read it." % (c["kind"], len(c["lines"]))})
             blocks.append({"type": "text", "text": rec["lights"]})
@@ -375,17 +384,20 @@ class Owner:
             f.write(json.dumps({"step": rec["step"], "tool": "start", "notebook": list(notes), "faded": [], "encode_cost": cost}) + "\n")
 
 
-def run(goal, owner_call, encode_call, coach_call=None, persona="", params=None, manual_on=True, max_steps=150, budget=2.0, on_step=None):
-    """A bounded session to its end: the owner done, out of steps or out of budget (then done for it: gave_up). The
-    server's session must be named first (FM1_SIM_SESSION_NAME, FM1_SIM_PREFIX). Returns the owner's cost"""
+def run(goal, owner_call, encode_call, coach_call=None, persona="", params=None, manual_on=True, max_steps=150, budget=2.0, on_step=None,
+        deadline=None):
+    """A bounded session to its end: the owner done, out of steps, budget or time (deadline: a time.time(); then done
+    for it: gave_up). The server's session must be named first (FM1_SIM_SESSION_NAME, FM1_SIM_PREFIX). Returns the
+    owner's cost"""
     o = Owner(goal, owner_call, encode_call, coach_call, persona, params, manual_on)
     o.start()
     n = 0
-    while not o.done and n < max_steps and o.cost < budget:
+    late = lambda: deadline is not None and time.time() > deadline
+    while not o.done and n < max_steps and o.cost < budget and not late():
         rec = o.turn()
         n += 1
         if on_step:
             on_step(rec, o)
     if not o.done:
-        o.act("done", {"result": "gave_up", "belief": "(ran out of %s)" % ("steps" if n >= max_steps else "budget")})
+        o.act("done", {"result": "gave_up", "belief": "(ran out of %s)" % ("steps" if n >= max_steps else "time" if late() else "budget")})
     return o.cost

@@ -295,11 +295,11 @@ def hands_words():
         v, _, rest = ln.partition(" ")
         if v == "down" and rest not in btns:
             btns.append(rest)
-        elif v == "up" and rest in btns:
+        elif v in ("up", "press") and rest in btns:  # (a press of a button held lets it go: fm1_sim's press ends with its release)
             btns.remove(rest)
-        elif v in ("keysdown", "keysup"):
+        elif v in ("keysdown", "keysup", "keydown", "keyup"):
             ks = {int(k) for k in rest.split(",") if k.strip().isdigit()}
-            keys = keys | ks if v == "keysdown" else keys - ks
+            keys = keys | ks if v.endswith("down") else keys - ks
     o = octave_now()
     held = btns + ["key %d (%s)" % (k, key_note(k, o)) for k in sorted(keys)]
     return "Your hands are holding down: %s." % ", ".join(held) if held else ""

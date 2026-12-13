@@ -94,7 +94,7 @@ async function evaluation(){
       (v.kind?` <span class=m>[${esc(v.kind)}${v.walkthrough?', '+esc(v.walkthrough):''}]</span>`:'')}}
   if(ms){const L=ms.lostness||{}, P=ms.perception||{}, st=n=>n==null?'-':`<a href="#s${n}">${n}</a>`;
     h+=`<div class=ev><b>How the FM-1 conveyed its controls</b> <span class=m>(${esc(ms.mode)} owner${ms.params?', K '+ms.params.k+', N '+ms.params.n_words+', C '+ms.params.c+', dropout '+ms.params.dropout:''})</span><br>`+
-      `first action right: ${pct(ms.first_action_correct)} of the route's sub-goals tried &middot; ${ms.false_success?'<b class=no>false success</b>':'no false success'} &middot; `+
+      `first action right: ${pct(ms.first_action_correct)} of the route's sub-goals tried &middot; ${ms.false_success?'<b class=no>false success</b>':ms.false_failure?'<b class=no>false failure</b> (reached, but gave up)':'no false success'} &middot; `+
       `destructive actions: ${(ms.destructive||[]).length} &middot; lostness ${L.L==null?'-':L.L+' ('+esc(L.verdict)+'; S '+L.S+', N '+L.N+', R '+L.R+')'} &middot; `+
       `looks ${P.look||0}, reads ${P.read||0}, manual ${P.manual||0}, questions ${P.ask||0}`+
       `<table><tr><th>row</th><th>route</th><th>first shown</th><th>how</th><th>first used</th><th>actions to use</th><th>shown / read before</th></tr>`+

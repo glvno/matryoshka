@@ -251,7 +251,7 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
 def summary(m):
     """The few numbers grade.json and the session list show"""
     used = [x for x in m["exposure"] if x["first_use_step"]]
-    return {"mode": m["mode"], "false_success": m["false_success"], "first_action_correct": m["first_action_correct"],
+    return {"mode": m["mode"], "false_success": m["false_success"], "false_failure": m["false_failure"], "first_action_correct": m["first_action_correct"],
             "subgoals_reached": sum(1 for x in m["subgoals"] if x["reached_step"]), "subgoals": len(m["subgoals"]),
             "rows_used": len(used), "used_unshown": sum(1 for x in used if x["first_shown_step"] is None),
             "median_actions_to_use": sorted(x["actions_to_use"] for x in used if x["actions_to_use"] is not None)[len([x for x in used if x["actions_to_use"] is not None]) // 2]
