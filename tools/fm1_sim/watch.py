@@ -51,7 +51,7 @@ async function tick(){
         const div=document.createElement('div'); div.className='s'; div.id='s'+e.step;
         div.innerHTML=`<img src="${S}${e.screen}">`+(e.settled?`<img src="${S}${e.settled}" title="a moment later">`:'')+
           `<div class=t><div class=r id="r${e.step}"></div><b>step ${e.step}: ${e.tool}</b> ${esc(Object.entries(a).map(([k,v])=>k+'='+v).join(' '))}`+
-          (x?`<p class=x>expects: ${esc(x)}</p><div class=vd id="v${e.step}"></div>`:'')+(e.heard?`<p class=h>heard: ${esc(e.heard.replace(/\\n/g,' \\u00b7 '))}</p>`:'')+(e.around?`<p class=h>${esc(e.around)}</p>`:'')+(e.lights?`<p class=m>${esc(e.lights)}</p>`:'')+
+          (x?`<p class=x>expects: ${esc(x)}</p><div class=vd id="v${e.step}"></div>`:'')+(e.heard?`<p class=h>heard: ${esc(e.heard.replace(/\\n/g,' \\u00b7 '))}</p>`:'')+(e.around?`<p class=h>${esc(e.around)}</p>`:'')+(e.lights?`<p class=m>${esc(e.lights)}</p>`:'')+(e.hands?`<p class=m>${esc(e.hands)}</p>`:'')+
           (e.audio?`<audio controls preload=none src="${S}${e.audio}"></audio>`:'')+`</div>`;
         L.prepend(div)});
       heardUpTo=lines.length; seen=lines.length; next();

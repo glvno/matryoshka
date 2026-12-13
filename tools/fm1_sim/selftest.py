@@ -103,6 +103,10 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                 ("erased as it plays", ["press REC", "wait 100"] + seqheld(["press LFO", "wait 2500"]) + ["press REC"] + live([20, 22, 24, 25], 2), False)],
     "countin": [("played along (play_along) after the count-in", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC",
                                                                     "phrase bar 1:0.5:8;2:0.5:11;3:0.5:13;4:0.5:15;5:0.5:8", "press REC"], True),
+                ("play once's count-in (SEQ + PLAY) from step record, then played along", ["press SEQ", "press REC", "down SEQ", "press PLAY", "up SEQ",
+                                                                                          "phrase bar 1:0.5:8;2:0.5:11;3:0.5:13;4:0.5:15;5:0.5:8", "press REC"], True),
+                ("the same with SEQ still held: the keys solo and mute tracks, nothing recorded", ["press SEQ", "press REC", "down SEQ", "press PLAY",
+                                                                                                   "phrase bar 1:0.5:8;2:0.5:11;3:0.5:13;4:0.5:15", "up SEQ", "press REC"], False),
                 ("REC on the device page", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC", "wait 1800"] + live([8, 11, 13, 15]) + ["press REC"], True),
                 ("in step record, note by note", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press REC"] + step_entry([8, 11, 13, 15]) + ["press REC", "press PLAY"], False)],
     "chorus": [("separate entries", SWUNG8 + ["press SEL", "turn K1 1", "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K1 -1",
@@ -156,6 +160,9 @@ def play_along():
         came, notes = take(pre + ["press SEQ", "press HOME", "press REC", ph, "press REC"], True)
         out.append(("play along, counted in at %d bpm: a steady hand on beats 1-4 lands on steps 1, 5, 9, 13" % (120 + bpm),
                     came == "count-in" and [x[0] for x in notes] == [0, 4, 8, 12] and all(abs(x[2]) <= 1 for x in notes), str(notes)))
+    came, notes = take(q_off + ["press SEQ", "press REC", "down SEQ", "press PLAY", "up SEQ", ph, "press REC"], True)
+    out.append(("play along after play once's count-in (SEQ + PLAY, from step record): on the steps meant", came == "count-in"
+                and [x[0] for x in notes] == [0, 4, 8, 12] and all(abs(x[2]) <= 1 for x in notes), str(notes)))
     came, notes = take(prefix("chorus") + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC",
                                                    "phrase bar 1:0.5:20;2:0.5:22;3:0.5:24;4:0.5:25", "press REC"], True)
     top = [x for x in notes if x[1] > 70]
@@ -184,7 +191,9 @@ def senses():
              ("play_key", {"keys": ["C5"], "expect": "-"}), ("play_key", {"keys": ["C4"], "expect": "-"}), ("press", {"button": "OCT-", "expect": "-"}),
              ("play_key", {"keys": ["F3"], "expect": "-"}), ("press", {"button": "GLO", "expect": "-"}), ("press", {"button": "PLAY", "expect": "-"}),
              ("play_along", {"notes": [{"keys": ["C4", "E4"], "beat": 1, "length": 0.5}, {"keys": [8], "beat": 2.5, "length": 1}], "start": "next bar line", "expect": "-"}),
-             ("play_along", {"notes": [{"keys": ["C9"], "beat": 1, "length": 0.5}], "start": "now", "expect": "-"})]
+             ("play_along", {"notes": [{"keys": ["C9"], "beat": 1, "length": 0.5}], "start": "now", "expect": "-"}),
+             ("hold", {"button": "SEQ", "expect": "-"}), ("key_down", {"keys": ["C4"], "expect": "-"}), ("key_up", {"keys": ["C4"], "expect": "-"}),
+             ("release", {"button": "SEQ", "expect": "-"})]
     req = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}]
     req += [{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls)]
     env = dict(os.environ, FM1_SIM_SESSION_NAME="selftest-senses", FM1_SIM_PREFIX=pre)
@@ -209,6 +218,9 @@ def senses():
            ("play_along, nothing playing: told it started at once, and played (keys 8 and 12, then 8)",
             "no beat to play along with" in said[11] and any(a.startswith("phrase bar 1:0.5:8,12;2.5:1:8") for a in act), said[11]),
            ("play_along refuses a note no key plays, and plays nothing", "Nothing happened: each note needs 1 to 10 keys" in said[12], said[12]),
+           ("play_along: told what it heard while it played", "While you played, you hear: sound" in said[11], said[11]),
+           ("the hands: SEQ held, then a key too, then the key let go, then nothing", "holding down: SEQ." in said[13]
+            and "holding down: SEQ, key 8 (C4)." in said[14] and "holding down: SEQ." in said[15] and "holding down" not in said[16], said[14]),
            ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), "")]
     def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
         d = os.path.join(OUT, "senses-feel")

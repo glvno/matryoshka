@@ -130,9 +130,9 @@ static void trace_add(const char *kind, int a, int b)
 }
 static void trace_poll(void)
 {
-    static int was[12] = {-9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9}, pat[16], ent[16], pos[16], first = 1;
-    int now[12], t, i, n = eng_steps_count();
-    static const char *const K[12] = {"run", "song", "cue", "fill", "rec", "sr", "cin", "undo", "page", "pat", "arm", "quant"};
+    static int was[13] = {-9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9}, pat[16], ent[16], pos[16], first = 1;
+    int now[13], t, i, n = eng_steps_count();
+    static const char *const K[13] = {"run", "song", "cue", "fill", "rec", "sr", "cin", "undo", "page", "pat", "arm", "quant", "once"};
     now[0] = eng_transport_running();
     now[1] = eng_song();
     now[2] = eng_song_cued();
@@ -145,7 +145,8 @@ static void trace_poll(void)
     now[9] = eng_pattern() + 1;
     now[10] = eng_armed();
     now[11] = (int)eng_rec_quantize_get();
-    for (i = 0; i < 12; i++)
+    now[12] = eng_once_state();                         /* play once (SEQ + PLAY): 1 its count-in, 2 playing once */
+    for (i = 0; i < 13; i++)
         if (now[i] != was[i]) {
             trace_add(K[i], now[i], i == 3 ? (panel_held || keys_held) : 0);
             was[i] = now[i];
@@ -386,12 +387,17 @@ static void run_ms(uint32_t ms)
 /* a listen of ms: *whole its peak; how many separate sounds a person hears, read from the state (a sound made of the
  * output alone cannot be split by device): while it sounds, each armed device is one (an instrument and the track that
  * feeds it count once), and with none armed the keys' cables make one */
+static uint32_t sounds_heard(double *whole);
 static uint32_t count_sounds(uint32_t ms, double *whole)
 {
-    uint32_t d, n = 0;
     listening = 1;
     out_peak = out_energy = 0;
     run_ms(ms);
+    return sounds_heard(whole);
+}
+static uint32_t sounds_heard(double *whole)         /* (since `listening` began: its peak, its sounds) */
+{
+    uint32_t d, n = 0;
     *whole = out_peak;
     if (out_peak <= 1000.0)
         return 0;
@@ -841,11 +847,23 @@ int main(int argc, char **argv)
         got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
         if (got < 1 || verb[0] == '#')
             continue;
-        if (!strcmp(verb, "phrase")) {
+        if (!strcmp(verb, "phrase")) {                  /* (heard while it plays, as a listen: the owner's ears are on) */
+            double whole = 0;
+            uint32_t sounds;
+            heard_n = feel_n = 0;
+            listening = 1;
+            out_peak = out_energy = 0;
+            if (heard)
+                fprintf(heard, "notes: ");
+            fflush(heard);
             if (phrase(line + 6, lineno, &ran) < 0) {
                 bad = lineno;
                 break;
             }
+            sounds = sounds_heard(&whole);
+            if (heard)
+                fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+            listening = 0;
         } else if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
             btn(k, 1);
             fm1_ms += 60u;

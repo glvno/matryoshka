@@ -442,11 +442,35 @@ def check(goal, st, st0, t0, d, lines):
             o.update(onsets=len(by), octave_pairs=len(pairs))
             return len(by) >= 8 and len(pairs) >= 6 and o["running"], o
         if goal == "countin":
-            cin = any(e[1] == "cin" and e[2] == 3 for e in after(st, t0))
-            took = any(e[1] == "rec" and e[2] == 1 for e in after(st, t0))
-            first = [n for n in p["notes"] if abs(((n["s"] + n["m"] / 24 + p["length"] / 2) % p["length"]) - p["length"] / 2) <= 3 / 24]
-            o.update(count_in=st["count_in"], counted_from_stop=cin, live_take=took, notes=len(p["notes"]), on_downbeat=bool(first))
-            return cin and took and len(p["notes"]) >= 4 and bool(first), o
+            ev = after(st, t0)
+            runs = {e[0] for e in ev if e[1] == "run" and e[2] == 1}
+
+            def counted(t):
+                """the take beginning at t was counted in from silence: REC's count-in from a stop (the last count-in state
+                before it 3, no take between), or play once's (SEQ + PLAY) with the transport starting at t straight out of
+                its count-in"""
+                c = [e for e in ev if e[1] == "cin" and e[0] <= t and e[2] == 3]
+                if c and not any(e[1] == "rec" and e[2] == 1 and c[-1][0] <= e[0] < t for e in ev):
+                    return True
+                o = [e for e in ev if e[1] == "once" and e[0] < t]
+                return t in runs and bool(o) and o[-1][2] == 1 and not any(r for r in runs if o[-1][0] <= r < t)
+            then = history(d, lines, st, st0, t0, roll)
+            key = str(tr["playing"])
+            kept = {(n["s"], n["n"], n["m"]) for n in p["notes"]}
+            starts = [e[0] for e in ev if e[1] == "rec" and e[2] == 1]
+            best = set()
+            for t in starts:                        # each live take: the notes it added that are still there at the end
+                if not counted(t):
+                    continue
+                end = next((e[0] for e in ev if e[1] == "rec" and e[2] == 0 and e[0] > t), st["line_ms"][-1] + 10 ** 6)
+                pat = lambda ps: {(n["s"], n["n"], n["m"]) for n in (ps.get(key) or ps.get("1") or {"notes": []})["notes"]}
+                added = (pat(then(end)) - pat(then(t - 1))) & kept
+                best = max(best, added, key=len)
+            ln = p["length"]
+            first = [x for x in best if abs(((x[0] + x[2] / 24 + ln / 2) % ln) - ln / 2) <= 3 / 24]
+            o.update(count_in=st["count_in"], counted_takes=sum(1 for t in starts if counted(t)), live_notes_kept=len(best),
+                     on_downbeat=bool(first), notes=len(p["notes"]))
+            return len(best) >= 4 and bool(first), o
 
     if goal == "keepsafe":
         tr, tr0 = drum(st), drum(st0)

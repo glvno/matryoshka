@@ -61,7 +61,7 @@ def forecasts(d):
                 out.write(json.dumps({"step": e["step"], "tool": e["tool"], "args": {k: v for k, v in e["args"].items() if k != "expect"},
                                       "expect": e["args"]["expect"], "before": before, "screen": full(e["screen"]),
                                       "settled": full(e.get("settled")), "heard": e.get("heard", ""),
-                                      "lights": e.get("lights", ""), "around": e.get("around", "")}) + "\n")
+                                      "lights": e.get("lights", ""), "around": e.get("around", ""), "hands": e.get("hands", "")}) + "\n")
             before = full(e.get("settled") or e["screen"])
 
 

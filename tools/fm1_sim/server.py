@@ -111,7 +111,7 @@ def run(lines, tool, args):
     if os.path.exists(settled_ppm) and open(settled_ppm, "rb").read() != open(ppm, "rb").read():
         settled_shot = os.path.join(SESSION, "screen-%03d-settled.png" % step)
         settled = png(settled_ppm, settled_shot)
-    listened = sum(1 for ln in lines if ln.startswith("listen"))
+    listened = sum(1 for ln in lines if ln.startswith(("listen", "phrase")))
     text = ""
     if listened and os.path.exists(heard):              # this action's listen: the last block of the replay's heard file
         blocks = open(heard).read().strip().split("notes:")
@@ -121,7 +121,7 @@ def run(lines, tool, args):
         leds = json.load(open(os.path.join(SESSION, "state.json"))).get("leds", {})
     except (OSError, ValueError):
         leds = {}
-    senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear")}
+    senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear"), "hands": hands_words()}
     with open(LOG, "a") as f:
         f.write(json.dumps({"step": step, "tool": tool, "args": args, "screen": os.path.basename(shot),
                             "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text, **senses,
@@ -257,9 +257,29 @@ TOOLS = [
 ]
 
 
+def hands_words():
+    """What a person's hands are holding down, which they always feel (the buttons and keys held, from the session's
+    actions): '' when nothing"""
+    btns, keys = [], set()
+    for ln in open(ACTIONS).read().splitlines():
+        v, _, rest = ln.partition(" ")
+        if v == "down" and rest not in btns:
+            btns.append(rest)
+        elif v == "up" and rest in btns:
+            btns.remove(rest)
+        elif v in ("keysdown", "keysup"):
+            ks = {int(k) for k in rest.split(",") if k.strip().isdigit()}
+            keys = keys | ks if v == "keysdown" else keys - ks
+    o = octave_now()
+    held = btns + ["key %d (%s)" % (k, key_note(k, o)) for k in sorted(keys)]
+    return "Your hands are holding down: %s." % ", ".join(held) if held else ""
+
+
 def told(senses):
-    """What a person notices with the action besides the screen: the panel's lights, and what is going on to hear"""
-    return [{"type": "text", "text": senses["lights"]}, {"type": "text", "text": senses["around"]}]
+    """What a person notices with the action besides the screen: the panel's lights, what is going on to hear, and what
+    their hands hold down"""
+    return [{"type": "text", "text": senses["lights"]}, {"type": "text", "text": senses["around"]}] + \
+        ([{"type": "text", "text": senses["hands"]}] if senses.get("hands") else [])
 
 
 def call(tool, a):
@@ -291,8 +311,8 @@ def call(tool, a):
         return [{"type": "text", "text": "Nothing happened: " + wrong}]
     data, settled, text, rc, senses = run(m[tool](), tool, a)
     out = screens(data, settled)
-    if tool in ("listen", "play_key", "key_down"):           # (focused: while listening, or while the keys were down)
-        out.append({"type": "text", "text": heard_words(text, "You hear" if tool == "listen" else "While the keys are down, you hear")})
+    if tool in ("listen", "play_key", "key_down", "play_along"):   # (focused: while listening, the keys down, or playing)
+        out.append({"type": "text", "text": heard_words(text, {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
     if tool == "play_along":                                # (how you came in: what a person playing along knows)
         try:
             came = json.load(open(os.path.join(SESSION, "state.json"))).get("phrase_start", "")
@@ -302,7 +322,8 @@ def call(tool, a):
                                               "bar": "You came in on the next bar line of what is playing.",
                                               "no beat": "You heard no beat to play along with, so you started at once, at the tempo the screen shows.",
                                               "now": "You started at once."}.get(came, "")})
-    out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}]
+    out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}] + \
+        ([{"type": "text", "text": senses["hands"]}] if senses["hands"] else [])
     if rc == 3:
         out.append({"type": "text", "text": "(That action could not be done.)"})
     return out
