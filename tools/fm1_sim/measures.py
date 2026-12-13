@@ -242,7 +242,7 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
         "subgoals": sub_out,
         "first_action_correct": (sum(bool(x["first_action_correct"]) for x in tried) / len(tried)) if (tried := [x for x in sub_out if x["first_action_step"]]) else None,
         "destructive": destructive, "lostness": lost, "perception": perc,
-        "coach": [{"step": e["step"], "question": e["coach"]["question"], "kind": e["coach"]["kind"], "quotes": len(e["coach"]["quotes"])}
+        "coach": [{"step": e["step"], "question": e["coach"]["question"], "kind": e["coach"]["kind"], "quotes": len(e["coach"].get("lines", e["coach"]["quotes"]))}
                   for e in log if e.get("coach")],
         "params": json.load(open(os.path.join(d, "bounded-params.json"))) if os.path.exists(os.path.join(d, "bounded-params.json")) else None,
     }

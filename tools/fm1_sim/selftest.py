@@ -312,12 +312,23 @@ def bounded():
     out.append(("dropout 0 keeps every note, 1 fades every one", not n3.forget(1) and n3.notes == ["a", "b"] and n4.forget(1) == ["a", "b"] and not n4.notes, ""))
     # the coach: only lines of the manual reach the owner
     man = B.manual_text()
-    real = next(ln for ln in man.splitlines() if "HOME held + PRESET" in ln)
+    real = next(ln for ln in man.splitlines() if "HOME held + PRESET" in ln).strip()
     said = B.coach("how do I change patch?", man, lambda *a: ({"quotes": [real, "Press the MAGIC button twice."], "kind": "task flow"}, 0.0))
-    out.append(("coach: a quoted manual line reaches the owner, a made-up one does not", said["quotes"] == [real] and "MAGIC" not in said["told"]
-                and said["rejected"] == ["Press the MAGIC button twice."] and said["kind"] == "task flow", said["told"][:120]))
+    out.append(("coach: a quoted manual line reaches the owner (not the PRESET line inside it), a made-up one does not",
+                said["lines"] == [real] and "MAGIC" not in said["told"] and said["rejected"] == ["Press the MAGIC button twice."]
+                and said["kind"] == "task flow", said["told"][:160]))
+    lfo = next(ln for ln in man.splitlines() if ln.strip() == "- **LFO**: play entry next")   # (the bounded skip run, step 11)
+    said = B.coach("jump to the chorus next?", man, lambda *a: ({"quotes": ["**LFO**: play entry next (while the song shown plays)"], "kind": "transition"}, 0.0))
+    out.append(("coach: the manual's line with the coach's words added: the line alone reaches the owner",
+                said["lines"] == [lfo] and "while the song shown plays" not in said["told"] and lfo in said["told"] and not said["rejected"], said["told"]))
+    said = B.coach("jump to the chorus next?", man, lambda *a: ({"quotes": ["**LFO** held + SEL: jump to the chorus at once"], "kind": "transition"}, 0.0))
+    out.append(("coach: a made-up line in the manual's style still fails", not said["lines"] and "doesn't say" in said["told"], said["told"]))
     said = B.coach("can it make coffee?", man, lambda *a: ({"quotes": ["It makes coffee with SEQ."], "kind": "awareness"}, 0.0))
-    out.append(("coach: nothing grounded, so the manual doesn't say", not said["quotes"] and "doesn't say" in said["told"], said["told"]))
+    out.append(("coach: nothing grounded, so the manual doesn't say", not said["lines"] and "doesn't say" in said["told"], said["told"]))
+    shown, ls = B.manual({"do": "search", "query": "tap tempo"}, man)
+    out.append(("manual search: a long line shows its parts that hold the words, each word for word, never cut mid-way",
+                bool(ls) and all(p in man for ln in ls for p in ln.split(" … ")) and any("tap tempo" in ln for ln in ls)
+                and not any(ln.endswith("...") for ln in ls), shown[:300]))
 
     def session(name, goal, script, params=None):  # a scripted bounded session, graded (measures.json with it)
         shutil.rmtree(os.path.join(sessions, name), ignore_errors=True)
@@ -350,7 +361,7 @@ def bounded():
                 and "SELECT  devices" not in lk["seen"][0]["texts"] and acts[lk["lines"][0] - 1] == "wait 1000", str(lk.get("seen"))[:200]))
     out.append(("read: the card's words, logged, taking its reading time", rd["seen"][0]["how"] == "read" and "HOME  +  PRESET  patches" in rd["seen"][0]["texts"]
                 and acts[rd["lines"][0] - 1] == "wait %d" % P.reading_ms("\n".join(rd["seen"][0]["texts"])), str(rd["seen"])[:200]))
-    out.append(("the manual and the coach: logged with what they showed", by["manual"]["seen"][0]["how"] == "manual" and by["ask"]["coach"]["quotes"] == [real], ""))
+    out.append(("the manual and the coach: logged with what they showed", by["manual"]["seen"][0]["how"] == "manual" and by["ask"]["coach"]["lines"] == [real], ""))
     bl = [json.loads(ln) for ln in open(os.path.join(d, "bounded.jsonl"))]
     out.append(("the notebook after each step: within C, logged (the start and every turn)", all(len(x["notebook"]) <= 4 for x in bl)
                 and [x["step"] for x in bl] == [e["step"] for e in log], str(bl[-1])[:160]))

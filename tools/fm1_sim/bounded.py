@@ -156,7 +156,12 @@ def manual(a, text, page_lines=DEFAULTS["page_lines"]):
         hits = sorted(hits)[:6]
         if not hits:
             return "Nothing in the manual matches %r." % a.get("query", ""), []
-        cut = lambda t: t if len(t) <= 240 else t[:237] + "..."
+
+        def cut(t):                                 # (a long line, the README's lists: its parts that hold the words, verbatim)
+            if len(t) <= 240:
+                return t
+            parts = [p for p in re.split(r" · |; ", t) if any(w in p.lower() for w in ws)][:6]
+            return " … ".join(parts) if parts else t[:237] + "..."
         return "\n".join("page %d: %s" % (i + 1, cut(ln)) for _, i, ln in hits), [cut(ln) for _, _, ln in hits]
     heads = [(i + 1, ln) for i, pg in enumerate(pages) for ln in pg if ln.startswith("#")]
     shown = [ln for _, ln in heads]
@@ -175,20 +180,52 @@ COACH = ("You are a coach who knows the FM-1 only from its printed controls shee
          "THE CONTROLS SHEET:\n")
 
 
+def lnorm(t):
+    """A line as norm() has it, without its list or heading mark ('- ', '* ', '# ')"""
+    return re.sub(r"^[-*#>\s]+", "", norm(t))
+
+
+def grounded(q, text):
+    """The manual's own lines a quote rests on: each whole line the quote holds (a line with the coach's words around
+    it: the line alone; of lines that overlap in it, the longest), else the line the quote is part of (a line over 240
+    characters: the quoted part, as the manual has it); none when the quote is not in the manual"""
+    nq = lnorm(q)
+    if len(nq.split()) < 2:
+        return []
+    lines = [ln.strip() for ln in text.splitlines() if len(lnorm(ln).split()) >= 2]
+    spans = []
+    for ln in lines:
+        i = (" " + nq + " ").find(" " + lnorm(ln) + " ")
+        if i >= 0:
+            spans.append((i, i + len(lnorm(ln)), ln))
+    kept = []
+    for s in sorted(spans, key=lambda s: s[0] - s[1]):     # (longest first: a line inside a longer one is its part)
+        if all(s[1] <= k[0] or s[0] >= k[1] for k in kept) and s[2] not in [k[2] for k in kept]:
+            kept.append(s)
+    if kept:
+        return [k[2] for k in sorted(kept)]
+    for ln in lines:
+        if nq in lnorm(ln):
+            return [ln if len(ln) <= 240 else q.strip()]
+    return []
+
+
 def coach(question, text, call):
-    """The coach's answer: only lines of the manual that the model quoted and that are in the manual word for word
-    reach the owner (a quote not in it is dropped); none: the manual doesn't say. {question, kind, quotes, rejected,
-    told, cost}"""
+    """The coach's answer: only the manual's own lines reach the owner, those its quotes rest on (grounded: a quote
+    with the coach's words added passes the manual's line without them; a quote not in the manual is dropped); none:
+    the manual doesn't say. {question, kind, quotes (the coach's), lines (the manual's, shown), rejected, told, cost}"""
     schema = {"type": "object", "properties": {"quotes": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
                                                "kind": {"type": "string", "enum": GROSSMAN}}, "required": ["quotes", "kind"]}
     out, cost = call(COACH + text, "The owner asks: " + str(question), schema)
-    whole = norm(text)
-    good, bad = [], []
-    for q in out.get("quotes") or []:
-        (good if len(norm(q).split()) >= 2 and norm(q) in whole else bad).append(q)
-    told = ("The coach points you to these lines of the controls sheet:\n" + "\n".join("- " + q for q in good)) if good \
-        else "The coach says the controls sheet doesn't say."
-    return {"question": question, "kind": out.get("kind"), "quotes": good, "rejected": bad, "told": told, "cost": cost}
+    quotes, lines, bad = out.get("quotes") or [], [], []
+    for q in quotes:
+        g = grounded(q, text)
+        if not g:
+            bad.append(q)
+        lines += [ln for ln in g if ln not in lines]
+    told = ("The coach points you to these lines of the controls sheet:\n" + "\n".join(ln if ln.startswith(("- ", "* ")) else "- " + ln for ln in lines)) \
+        if lines else "The coach says the controls sheet doesn't say."
+    return {"question": question, "kind": out.get("kind"), "quotes": quotes, "lines": lines, "rejected": bad, "told": told, "cost": cost}
 
 
 # ---- the owner
@@ -355,7 +392,7 @@ class Owner:
             S.run(P.wait_lines(P.reading_ms(said["question"] + " " + said["told"], p["wpm"])), tool, a, log=False)
             rec = S.RECORD
             rec["coach"] = said
-            rec["seen"] = [{"how": "coach", "texts": said["quotes"]}]
+            rec["seen"] = [{"how": "coach", "texts": said["lines"]}]
             self._blocks = [{"type": "text", "text": said["told"]}]
         elif tool == "done":
             json.dump(a, open(os.path.join(S.SESSION, "done.json"), "w"))
