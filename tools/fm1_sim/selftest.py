@@ -170,6 +170,18 @@ def play_along():
                 and all(abs(x[2]) <= 1 for x in top), str(notes)))
     came, notes = take(["press HOME"] + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC", ph, "press REC"], True)
     out.append(("play along with nothing playing: no beat to hear, it starts at once", came == "no beat", came))
+    # (a sonnet countin session, 2026-12-13: a play once count-in cancelled, PLAY on an empty pattern, REC: the clicks were
+    # heard 1.5 s before, but no bar line of what runs; play along must not find the engine's silent bar line)
+    came, notes = take(["press HOME", "press SEQ", "down SEQ", "press PLAY", "up SEQ", "press REC", "press REC", "press PLAY", "listen 2000",
+                        "press PLAY", "press PLAY", "down SEQ", "up SEQ", "press SEQ", "press REC", "press PLAY", "press PLAY", "down SEQ",
+                        "press PLAY", "up SEQ", "press REC", "press PLAY", "listen 1500", "press PLAY", "press REC", "down SEQ", "press PLAY",
+                        "press PLAY", "up SEQ", "press REC", "press PLAY", "press PLAY", "press REC", ph], True)
+    out.append(("play along running an empty pattern after a cancelled count-in's clicks: no beat, it starts at once (not on the silent bar line)",
+                came == "no beat" and [x[0] for x in notes] != [0, 4, 8, 12], "%s %s" % (came, notes)))
+    came, _ = take(prefix("rolls") + seqheld(tap(BLACK[0]) + tap(BLACK[2]) + tap(BLACK[3])) + ["wait 2000", ph], True)
+    out.append(("play along over a drum track with every playing row muted: no beat to hear", came == "no beat", came))
+    came, _ = take(prefix("rolls") + seqheld(tap(BLACK[0]) + tap(BLACK[3])) + ["wait 2000", ph], True)
+    out.append(("... with the clap still playing: its bar line", came == "bar", came))
     spread, far = 0, 0
     for i in range(20):                             # (a person's hand: 20 takes, each its own spread)
         came, notes = take(prefix("chorus")[:1] * (i + 1) + prefix("chorus")[1:] + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC",

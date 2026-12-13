@@ -212,6 +212,7 @@ static void loop(void)
 static FILE *heard;
 static int listening;
 static int last_pos[16];
+static int64_t beat_block = -1000000;            /* the last block a running track played an unmuted note (play along's heard beat) */
 static uint32_t heard_n, blocks_done;
 static double feel_late[512];                      /* each note heard: how late it sounds, in steps (feel_words) */
 static uint8_t feel_odd[512];
@@ -272,13 +273,17 @@ static void hear_tracks(void)
         if (pos == last_pos[t])
             continue;
         last_pos[t] = pos;
-        if (!listening || !eng_transport_running() || pos < 0)
+        if (!eng_transport_running() || pos < 0)
             continue;
         nn = eng_steps_notes((uint32_t)mod, &w);
         for (i = 0; i < nn; i++)
             if ((int)(w[i] & 63u) == pos && (w[i] >> 19 & 127u) && !ENG_IS_TIME(w[i])) {   /* (a note: not its condition or timing word) */
                 static const char *const NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
                 uint32_t p = (w[i] >> 12) & 127u;
+                if (!eng_steps_muted((uint32_t)mod) && !eng_steps_row_muted((uint32_t)mod, p))
+                    beat_block = (int64_t)blocks_done;   /* (the running sequence played a note: a beat a person can count) */
+                if (!listening)
+                    continue;
                 if (heard && heard_n < 512u) {
                     uint32_t tw = eng_steps_time((uint32_t)mod, (uint32_t)pos, p);
                     double late = (tw ? ENG_TIME_MICRO(tw) / 24.0 : 0.0)   /* where it sounds, in steps off the straight grid: */
@@ -413,7 +418,8 @@ static uint32_t sounds_heard(double *whole)         /* (since `listening` began:
 
 /* Playing along (tools/fm1_sim/server.py play_along): a phrase of keys at beats, played as a person in time plays it.
  * The person comes in where they hear the bar line: the count-in's (its clicks, and the screen counting) or, the transport
- * running, the next bar line of what plays; with no beat to hear (stopped, or running silent), at once, counting the
+ * running, the next bar line of what plays (a note the sequence played in the last 1.7 s); with no beat to hear (stopped,
+ * or running silent: an empty pattern, a muted track, a cancelled count-in's clicks), at once, counting the
  * tempo the screen shows. This reads the engine's clock only to know when that heard bar line falls, never what any
  * track holds: each note goes in as a key press at its time, and the firmware records it as it records a hand. Each press
  * and release lands a little early or late (about +-10 ms, at most 25), and now and then (1 in 20) a fumble of 40 to 70
@@ -467,7 +473,9 @@ static int phrase(const char *spec, int line_no, uint32_t *ran)
         grid0 = tick_last + (int64_t)(((int64_t)bars * bar - eng_once_ticks()) * spt);   /* the count-in's downbeat: */
         grid0 = (grid0 / 128 + 1) * 128;            /* (the engine starts the transport with the block after its last tick) */
         phrase_came_in = "count-in";
-    } else if (eng_transport_running() && tick_last >= 0 && (int64_t)blocks_done - loud_block < 600) {   /* (heard in the last 1.7 s) */
+    } else if (eng_transport_running() && tick_last >= 0 && (int64_t)blocks_done - loud_block < 600
+               && (int64_t)blocks_done - beat_block < 600) {   /* (heard in the last 1.7 s, and a note of the running sequence among
+                                                     * it: a click or a tail from before the transport started gives no bar line) */
         int32_t rt = eng_run_ticks();
         grid0 = tick_last + (int64_t)((bar - (uint32_t)rt % bar) * spt);   /* the next bar line */
         phrase_came_in = "bar";
