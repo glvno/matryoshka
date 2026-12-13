@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: copying a pattern while it plays no longer lets your edits change the original** (issue #1919, [D-1574](docs/ledger/steps.md#D-1574), [D-1575](docs/ledger/steps.md#D-1575)). On the FM-1, SEQ held + SAVE while the sequencer runs selected the copy, but step edits made before the pass ended went into the pattern still playing. Now the tracks playing that pattern take the copy at once, so nothing you hear changes and every edit goes into the copy. The same goes for turning PRESET to an unused pattern number while pattern 1 plays (COPY OF 01): pattern 1 stays as it was.
 - **The FM-1's quick start shows undo** ([D-247](docs/ledger/device-ui.md#D-247)). The card after power-on has a new last row, SEQ + GLO undo, so you learn early that the FM-1 can take back the last take, step record or clear. Every other row is still there.
 
 ## 1.43.0 — 2026-12-12

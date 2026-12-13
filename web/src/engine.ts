@@ -1119,12 +1119,19 @@ export class Engine {
     this.conds.quant = q === REC_QUANT_HALF || q === REC_QUANT_OFF ? q : REC_QUANT_FULL;
   }
   /** the patch's pattern (0-based; track.ts SeqState.pattern): every track the clock steps plays it from the switch (#1899:
-   * together, where the longest track's pass ends), at once while the transport is stopped (from the next block) */
+   * together, where the longest track's pass ends), at once while the transport is stopped (from the next block). A track
+   * whose pattern playing holds just what p would play (p itself, or a pattern it has not got while it plays its pattern 1)
+   * takes it at once and its pass goes on, unless a song plays (#1919, D-1575; engine.c pattern_choose) */
   setPattern(p: number): void {
-    this.pattern = Math.min(PATTERNS_MAX - 1, Math.max(0, Math.round(p)));
+    const p0 = Math.min(PATTERNS_MAX - 1, Math.max(0, Math.round(p)));
+    const song = this.song.song > 0 && !!this.song.songs[this.song.song - 1]?.length;
+    this.pattern = p0;
     for (const node of this.tracks) {
       const s = node.inst[0].state as StepsState;
-      s.queued = this.pattern;
+      if (!song && (s.pats[s.pat] ? s.pat : 0) === (s.pats[p0] ? p0 : 0)) {
+        stepsGo(s, p0);
+        s.queued = -1;
+      } else s.queued = p0;
     }
   }
   /** the songs' entries (Main's `seq.songs`) changed: each track goes on from the entry it plays */

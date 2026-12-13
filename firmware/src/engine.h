@@ -1084,7 +1084,10 @@ int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n);   /* as set, 
 #define ENG_SONGS 8
 #define ENG_SONG_LEN 64
 #define ENG_SHIFT_MAX 12
+/* the patch's pattern: each track takes it at the switch (at once while stopped), or at once when it plays just what p holds
+ * (D-1575); eng_pattern_set_copy: p was just copied from `from`, so a track playing `from` takes it at once */
 void eng_pattern_set(uint32_t p);
+void eng_pattern_set_copy(uint32_t p, uint32_t from);
 int eng_pattern(void);                               /* the selected pattern (0-based), -1 no patch */
 int eng_pattern_playing(uint32_t module);            /* the pattern a track plays (0-based; one it has not got plays its first), -1 */
 int eng_pattern_queued(uint32_t module);             /* the pattern a track plays from the end of its pass, -1 none */

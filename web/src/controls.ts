@@ -248,7 +248,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'track', gesture: { do: [E('ALGO')] }, does: 'track', sheet: { drum: 140, roll: 180, live: 40 }, effect: 'track', hint: 'ALGO track',
     help: 'the track shown, which the page arms' },
   { id: 'pattern', gesture: { do: [E('PRESET')] }, does: 'pattern', sheet: { drum: 60, roll: 190, live: 50 }, effect: 'pattern',
-    help: 'the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. A track without that pattern plays its first' },
+    help: 'the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. A track without that pattern plays its first; one that plays its first already takes it at once, so an edit makes that pattern and pattern 1 stays as it was' },
   { id: 'accent', gesture: { hold: 'FX', do: [WHITE] }, does: 'accent', sheet: { drum: 30 }, effect: 'accent', hint: 'FX acc' },
   { id: 'tie', gesture: { hold: 'LFO', do: [WHITE] }, does: 'tie', sheet: { drum: 100 }, effect: 'tie',
     help: 'the note held on through that step (again: untie). With no note of the row before that step, the tie wraps round the loop: the row’s last note goes on across the loop’s end to it, and on the note’s own step it becomes a drone that never starts again (again: one step)' },
@@ -281,7 +281,7 @@ export const CONTROLS: ControlRow[] = [
     help: 'steps through the pattern store in its order, each click loading the next entry into the selected pattern, which links it (pattern 1 gets a copy). The bar names it (P3: SCROUNGE P3); its P-locks load only into a patch of the layout they were saved in, else the bar says LOCKS LEFT OUT: OTHER LAYOUT' },
   // (the pattern commands, #1177 and #1178: the editor's copy and clear all, D-544)
   { id: 'pattern-copy', gesture: { hold: 'SEQ', do: [B('SAVE')] }, does: 'copy pattern', sheet: { drum: 78, roll: 68 }, effect: 'pattern_copy',
-    help: 'the selected pattern of every track (notes, P-locks, its own length and rate) to the first empty number after it, round from P02 when there is none after it; the copy is selected and linked to nothing. The bar says P03 COPIED TO P04, ALL 64 PATTERNS USED when no number is empty, P03 EMPTY: NOT COPIED when it has no notes, PATCH FULL: NOT COPIED when the patch has no room' },
+    help: 'the selected pattern of every track (notes, P-locks, its own length and rate) to the first empty number after it, round from P02 when there is none after it; the copy is selected and linked to nothing. Running, a track playing the pattern takes the copy at once, its pass going on (it plays the same), so an edit reaches the copy and the original stays as it was. The bar says P03 COPIED TO P04, ALL 64 PATTERNS USED when no number is empty, P03 EMPTY: NOT COPIED when it has no notes, PATCH FULL: NOT COPIED when the patch has no room' },
   { id: 'clear', gesture: { hold: 'SEQ', do: [B('REC')] }, does: 'clear track', sheet: { drum: 80, roll: 200 }, effect: 'clear', hint: 'SEQ+REC clear',
     help: 'the bar asks first; REC again within 3 s, SEQ still held, clears the selected track' },
   { id: 'clear-all', gesture: { hold: 'SEQ', do: [B('HOME')] }, does: 'clear all patterns', sheet: { drum: 82, roll: 202 }, effect: 'clear_all',
