@@ -21,6 +21,8 @@
 #include <unistd.h>
 #include <math.h>
 #define UI_PREVIEW_LIB
+#define SCR_CH 95u                                  /* (screen_text.h: each text whole, for the owner's glance and read) */
+#define CTL_GESTURES                                /* (controls.h: the rows' gestures and effects, controls_effect.h) */
 #define HOST_LED_HOOKS                              /* the panel's LEDs lit as main.c lights them (below) */
 #include "ui_preview.c"
 
@@ -66,11 +68,24 @@ static void leds_avail(void)                        /* HOME and the patch button
         host_led_set(fm1_led_dim, PANEL_BTN_ID[b], on && (used >> b & 1u));
     leds_panel();
 }
-static void midi_send(uint32_t status, uint32_t d1, uint32_t d2) { (void)status; (void)d1; (void)d2; }
+/* MIDI out: the messages in order, as panel_test.c logs them (controls_effect.h reads them: a row whose effect is a note
+ * or a control change sent) */
+static uint8_t mlog[256][3];
+static int mlen;
+static void midi_send(uint32_t status, uint32_t d1, uint32_t d2)
+{
+    if (mlen < 256) {
+        mlog[mlen][0] = (uint8_t)status;
+        mlog[mlen][1] = (uint8_t)d1;
+        mlog[mlen][2] = (uint8_t)d2;
+        mlen++;
+    }
+}
 static void midi_send_play(uint32_t b, uint32_t spp) { (void)b; (void)spp; }
 static void m1_info(void) {}
 #include "../src/live.c"
 static int load_at(uint32_t p);
+static int presets_stepped;                         /* PRESET's patch steps (controls_effect.h CE_PATCH) */
 static void preset_step(int32_t d)
 {
     uint32_t n;
@@ -79,6 +94,7 @@ static void preset_step(int32_t d)
     n = (uint32_t)(((int32_t)cur_preset + d % (int32_t)N_PRESETS + (int32_t)N_PRESETS) % (int32_t)N_PRESETS);
     (void)load_at(n);
     cur_preset = n;
+    presets_stepped++;
     pv_gen++;
     screen_patch();
 }
@@ -542,6 +558,222 @@ static int phrase(const char *spec, int line_no, uint32_t *ran)
     return 0;
 }
 
+/* which row of the controls table each action triggered (STATE.json "rows", tools/fm1_sim/measures.py): the row's effect
+ * as panel_test.c checks it (controls_effect.h), on a snapshot before and after the action */
+static int ct_step;                                 /* the step of the white key held (CE_STEP_RECORD_AT) */
+#define CT_STEP ct_step
+static int pal_requests, pal_saves;                 /* (no palette here: its counts stay 0) */
+#define saved saves
+static int sent(int from, uint32_t s, uint32_t a, uint32_t b)
+{
+    int i;
+    for (i = from; i < mlen; i++)
+        if (mlog[i][0] == s && mlog[i][1] == a && mlog[i][2] == b)
+            return 1;
+    return 0;
+}
+#include "controls_effect.h"
+#undef saved
+
+/* row i works in state s now: a line of either tab of s's sheet (listed, or left out of it) is the row's, and its
+ * condition holds (as controls_test.h ct_applies) */
+static int row_here(uint32_t i, uint32_t s)
+{
+    uint32_t t, u, c;
+    const uint8_t *l;
+    for (t = 0; t < 2u; t++)
+        for (u = 0; u < 2u; u++)
+            for (l = u ? CTL_UNLISTED[t][s] : CTL_SHEET[t][s]; *l != CTL_END; l++)
+                if (CTL_LINE_ROW[*l] == i && (!((c = CTL_COND[*l]) & 127u) || !HC_FN[c & 127u]() != !(c >> 7)))
+                    return 1;
+    return 0;
+}
+
+/* an action line, as the rows' gestures name it: what it touched (a button's matrix id, an encoder, keys) and what was
+ * held when it began */
+typedef struct { int kind, id; uint32_t keys, held, keys_held; } ra_t;   /* kind: 0 none, 1 button down, 2 button up, 3 a tap,
+                                                     * 4 a turn, 5 keys down, 6 keys up, 7 time (wait / listen), 8 a phrase */
+static int part_matches(const ctl_part_t *p, const ra_t *x)
+{
+    uint32_t k, white = 0, black = 0, n = 0;
+    if (p->kind == CK_BUTTON)
+        return (x->kind >= 1 && x->kind <= 3) && x->id == p->id;
+    if (p->kind == CK_ENCODER)
+        return x->kind == 4 && x->id == p->id;
+    if (p->kind == CK_KNOBS)
+        return x->kind == 4 && x->id >= 2 && x->id <= 5 && (p->id >> (x->id - 2) & 1u);
+    if (x->kind != 5 && x->kind != 6 && x->kind != 8)
+        return 0;
+    for (k = 0; k < 27u; k++)
+        if (x->keys >> k & 1u) {
+            n++;
+            white |= seq_white(k) >= 0;
+            black |= seq_black(k) >= 0 && (!p->n || seq_black(k) == p->n - 1);
+        }
+    switch (p->kind) {
+    case CK_WHITE: return white;
+    case CK_BLACK: return black;
+    case CK_CHORD: return n >= 2u || x->kind == 8;
+    case CK_TOP: return (x->keys >> 24) != 0;
+    default: return n > 0u || x->kind == 8;   /* (CK_ANY, CK_KEYS) */
+    }
+}
+static int row_matches(const ctl_row_t *r, const ra_t *x)
+{
+    uint32_t k, held = x->held, white_held = 0, black_held = 0;
+    for (k = 0; k < 27u; k++)
+        if (x->keys_held >> k & 1u) {
+            white_held |= seq_white(k) >= 0;
+            black_held |= seq_black(k) >= 0;
+        }
+    if (r->how == CW_HELD)                          /* (its button held while keys play: the keys are the action) */
+        return (x->kind == 5 || x->kind == 8) && r->alt[0].kind == CK_BUTTON && (held >> r->alt[0].id & 1u);
+    if (x->kind == 7)                               /* (time passing: a hold's rows, while their button is down) */
+        return (r->how == CW_HOLD2S || r->how == CW_HOLD1S) && r->alt[0].kind == CK_BUTTON && (held >> r->alt[0].id & 1u);
+    if (r->all) {                                   /* (buttons together: the last of them, the others held) */
+        int mine = 0;
+        for (k = 0; k < r->all; k++)
+            if (part_matches(&r->alt[k], x))
+                mine = 1;
+            else if (r->alt[k].kind != CK_BUTTON || !(held >> r->alt[k].id & 1u))
+                return 0;
+        return mine;
+    }
+    for (k = 0; k < r->nalt; k++)
+        if (part_matches(&r->alt[k], x))
+            break;
+    if (k == r->nalt)
+        return 0;
+    if (x->kind >= 1 && x->kind <= 3)
+        held &= ~(1u << x->id);                     /* (the button itself) */
+    if (r->hold == CH_NONE)
+        return !held;
+    if (r->hold == CH_STEP)
+        return white_held;
+    if (r->hold == CH_ROW)
+        return black_held;
+    return (held >> r->hold & 1u) != 0;
+}
+#define ROWS_MAX 4096u
+static struct { uint16_t line, row; } rows_hit[ROWS_MAX];
+static uint32_t rows_n;
+static ct_snap_t row_before;
+static uint32_t row_state;
+static ra_t row_act;
+static void rows_begin(const ra_t *x)                /* before an action line: the snapshot and the state it began in */
+{
+    uint32_t k;
+    row_act = *x;
+    ct_mod = seq_module();
+    ct_step = -1;
+    for (k = 0; k < 27u; k++)
+        if ((x->keys_held | x->keys) >> k & 1u && seq_white(k) >= 0) {
+            ct_step = seq_white(k);
+            break;
+        }
+    row_state = help_state();
+    ct_pre_dev = pg_cur_dev, ct_pre_pg = pg_cur_page;
+    ct_held_lpg = seq_lpg;
+    ct_take(&row_before);
+}
+/* the screen each action left (STATE.json "screens", for lostness: Smith 1996): the controls sheet's state, the page,
+ * the device in focus and its page, and the card showing; one entry each time it changes */
+#define SCREENS_MAX 4096u
+static struct { uint16_t line; uint8_t st, page, dev, dpg, card; } screens[SCREENS_MAX];
+static uint32_t screens_n;
+static void screen_note(int line)
+{
+    uint8_t st = (uint8_t)help_state(), pg = (uint8_t)page, dv, dp, cd = help_on;
+    pages_ensure();
+    dv = (uint8_t)pg_cur_dev, dp = (uint8_t)pg_cur_page;
+    if (screens_n && screens[screens_n - 1].st == st && screens[screens_n - 1].page == pg && screens[screens_n - 1].dev == dv
+        && screens[screens_n - 1].dpg == dp && screens[screens_n - 1].card == cd)
+        return;
+    if (screens_n < SCREENS_MAX) {
+        screens[screens_n].line = (uint16_t)line;
+        screens[screens_n].st = st, screens[screens_n].page = pg, screens[screens_n].dev = dv;
+        screens[screens_n].dpg = dp, screens[screens_n++].card = cd;
+    }
+}
+static void rows_end(int line)                       /* after it: each row that works there, whose gesture it was, and
+                                                     * whose effect happened */
+{
+    ct_snap_t after;
+    uint32_t i;
+    screen_note(line);
+    if (!row_act.kind)
+        return;
+    ct_take(&after);
+    for (i = 0; i < CTL_NROWS && rows_n < ROWS_MAX; i++) {
+        const ctl_row_t *r = &CTL_ROW[i];
+        if (row_matches(r, &row_act) && row_here(i, row_state) && ct_effect(r->effect, &row_before, &after)) {
+            rows_hit[rows_n].line = (uint16_t)line;
+            rows_hit[rows_n++].row = (uint16_t)i;
+        }
+    }
+}
+
+/* the texts on the screen as the firmware drew them (screen_text.h, the link's SCREEN command), for the owner's glance
+ * (tools/fm1_sim/perceive.py): each text's box (h: its font's height), its ink and paper from the frame buffer inside
+ * that box (the two commonest colours there), the screen's commonest colour, the card showing (the quick start, the
+ * controls sheet, the GUIDE) and how long the top bar's message and a toast still show */
+static uint32_t lum565(uint16_t c)
+{
+    return ((c >> 11 & 31u) * 255u / 31u * 299u + (c >> 5 & 63u) * 255u / 63u * 587u + (c & 31u) * 255u / 31u * 114u) / 1000u;
+}
+static uint16_t box_colours(uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint16_t *ink)
+{
+    static uint16_t col[64];
+    static uint32_t cnt[64];
+    uint32_t n = 0, x, y, k, a = 0, b = 0;
+    for (y = y0; y < y0 + h && y < 240u; y++)
+        for (x = x0; x < x0 + w && x < 240u; x++) {
+            uint16_t c = fb[y * 240u + x];
+            for (k = 0; k < n && col[k] != c; k++)
+                ;
+            if (k == n && n < 64u)
+                col[n] = c, cnt[n++] = 0;
+            if (k < n)
+                cnt[k]++;
+        }
+    for (k = 1; k < n; k++)
+        if (cnt[k] > cnt[a])
+            a = k;
+    b = a;
+    for (k = 0; k < n; k++)                         /* (the ink: the commonest colour of those most unlike the paper) */
+        if (k != a && (b == a || cnt[k] * (1u + (uint32_t)abs((int)lum565(col[k]) - (int)lum565(col[a])))
+                                 > cnt[b] * (1u + (uint32_t)abs((int)lum565(col[b]) - (int)lum565(col[a])))))
+            b = k;
+    *ink = n ? col[b] : 0;
+    return n ? col[a] : 0;
+}
+static void json_str(FILE *f, const char *s);
+static void drawn_write(const char *path)
+{
+    uint8_t idx[SCR_N];
+    uint32_t n = scr_list(idx), i, bgl;
+    uint16_t ink, paper, bg = box_colours(0, 0, 240, 240, &ink);
+    FILE *f = path ? fopen(path, "w") : 0;
+    if (!f)
+        return;
+    bgl = lum565(bg);
+    fprintf(f, "{\"bg\": %u, \"card\": \"%s\", \"msg_ms\": %d, \"toast_ms\": %d, \"msg\": ", (unsigned)bgl,
+            help_on == HELP_QUICK ? "quick start" : help_on == HELP_SHEET ? "controls sheet" : page == PAGE_MENU && menu_pg == MP_GUIDE ? "guide" : "",
+            msg_until && fm1_ms < msg_until ? (int)(msg_until - fm1_ms) : 0, toast_until && fm1_ms < toast_until ? (int)(toast_until - fm1_ms) : 0);
+    json_str(f, msg_until && fm1_ms < msg_until ? msg_text : "");
+    fprintf(f, ", \"texts\": [");
+    for (i = 0; i < n; i++) {
+        const scr_text_t *t = &scr_text[idx[i]];
+        paper = box_colours(t->x, t->y, t->w, t->h, &ink);
+        fprintf(f, "%s\n  {\"x\": %u, \"y\": %u, \"w\": %u, \"h\": %u, \"ink\": %u, \"paper\": %u, \"s\": ", i ? "," : "", (unsigned)t->x,
+                (unsigned)t->y, (unsigned)t->w, (unsigned)t->h, (unsigned)lum565(ink), (unsigned)lum565(paper));
+        json_str(f, t->s);
+        fprintf(f, "}");
+    }
+    fprintf(f, "\n]}\n");
+    fclose(f);
+}
+
 static const char *const BTN_NAMES[14] = {"OCT-", "OCT+", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"};
 static int btn_id(const char *s)
 {
@@ -803,6 +1035,17 @@ static void write_state(const char *path, int ok_lines, int bad_line)
     fprintf(f, "\n  ],\n");
     write_seq(f);
     write_leds(f);
+    {                                                   /* the rows each action line triggered (rows_end) */
+        uint32_t i;
+        fprintf(f, "  \"rows\": [");
+        for (i = 0; i < rows_n; i++)
+            fprintf(f, "%s[%u, \"%s\"]", i ? ", " : "", (unsigned)rows_hit[i].line, CTL_ROW[rows_hit[i].row].id);
+        fprintf(f, "],\n  \"screens\": [");
+        for (i = 0; i < screens_n; i++)
+            fprintf(f, "%s[%u, \"%s/%u/%u/%u/%u\"]", i ? ", " : "", (unsigned)screens[i].line, HS_NAME[screens[i].st], (unsigned)screens[i].page,
+                    (unsigned)screens[i].dev, (unsigned)screens[i].dpg, (unsigned)screens[i].card);
+        fprintf(f, "],\n");
+    }
     write_trace(f);
     fprintf(f, "}\n");
     fclose(f);
@@ -843,6 +1086,7 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+    screen_note(0);                                     /* (the screen at power-on: line 0) */
     a = fopen(argv[1], "r");
     while (a && fgets(line, sizeof line, a)) {
         char verb[16] = "", arg[32] = "";
@@ -855,6 +1099,32 @@ int main(int argc, char **argv)
         got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
         if (got < 1 || verb[0] == '#')
             continue;
+        {                                               /* (which row of the controls table it triggers: rows_end below) */
+            ra_t x = {0, -1, 0, panel_held, keys_held};
+            if (!strcmp(verb, "press") || !strcmp(verb, "down") || !strcmp(verb, "up"))
+                x.kind = verb[0] == 'p' ? 3 : verb[0] == 'd' ? 1 : 2, x.id = btn_id(arg);
+            else if (!strcmp(verb, "turn"))
+                x.kind = 4, x.id = knob_id(arg);
+            else if (!strncmp(verb, "key", 3)) {
+                const char *c = arg;
+                x.kind = strstr(verb, "down") ? 5 : 6;
+                while (*c) {
+                    int kk = atoi(c);
+                    if (kk >= 1 && kk <= 27)
+                        x.keys |= 1u << (kk - 1);
+                    while (*c >= '0' && *c <= '9')
+                        c++;
+                    if (*c)
+                        c++;
+                }
+            } else if (!strcmp(verb, "wait") || !strcmp(verb, "listen"))
+                x.kind = 7;
+            else if (!strcmp(verb, "phrase"))
+                x.kind = 8;
+            if (x.kind >= 1 && x.kind <= 4 && x.id < 0)
+                x.kind = 0;
+            rows_begin(&x);
+        }
         if (!strcmp(verb, "phrase")) {                  /* (heard while it plays, as a listen: the owner's ears are on) */
             double whole = 0;
             uint32_t sounds;
@@ -947,6 +1217,7 @@ int main(int argc, char **argv)
             break;
         }
         n_ok++;
+        rows_end(lineno);
         if (ran < ACTION_MS)                            /* (#582: every action at least ACTION_MS of time, the engine running,
                                                          * before the next: no hand is faster, and a key in the same pass as
                                                          * the SEL that armed its device found it not yet armed) */
@@ -956,6 +1227,7 @@ int main(int argc, char **argv)
         fclose(a);
     run_ms(20);
     write_ppm(argv[2]);
+    drawn_write(getenv("FM1_SIM_DRAWN"));
     write_state(argv[3], n_ok, bad);
     if (wav_from)
         wav_write(getenv("FM1_SIM_WAV"));
@@ -1005,6 +1277,7 @@ int main(int argc, char **argv)
         }
         heard = h;
         write_ppm(argv[5]);
+        drawn_write(getenv("FM1_SIM_DRAWN_SETTLED"));
     }
     if (heard)
         fclose(heard);
