@@ -290,8 +290,8 @@ static void help_suite(void)
     cfg.quick = 1;
     help_open(HELP_QUICK);
     loop();
-    check("the quick start: its title, PRESS OCT- + OCT+", help_on == HELP_QUICK && on_screen("QUICK START")
-          && on_screen("TO SEE CONTROLS FOR CURRENT"));
+    check("the quick start: its title, a SEQ + GLO undo row, PRESS OCT- + OCT+", help_on == HELP_QUICK
+          && on_screen("QUICK START") && on_screen_whole("GLO") && on_screen_whole("undo") && on_screen("TO SEE CONTROLS FOR CURRENT"));
     check("  a whole redraw gives the same pixels", help_whole_same());
     sv0 = saved;
     tap(BTN_SAVE);

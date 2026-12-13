@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The FM-1's quick start shows undo** ([D-247](docs/ledger/device-ui.md#D-247)). The card after power-on has a new last row, SEQ + GLO undo, so you learn early that the FM-1 can take back the last take, step record or clear. Every other row is still there.
+
 ## 1.43.0 — 2026-12-12
 
 - **Firmware 1.43.0: a fuller sequencer and Bluetooth broadcast sync** ([D-1770](docs/ledger/releases.md#D-1770)). Each pattern can keep its own swing, song entries repeat, and patterns and song entries switch on every track together. The fill can be latched. REC counts in before the pattern and records at once while running. Saved patterns keep their length and rate, ratchets fit inside a swung step, SEQ + GLO undoes the last take, and SEQ + LFO erases notes while recording. FM-1s can also follow one leader's beat over Bluetooth, with nothing to pair. Install it from the editor's Install firmware panel, on every FM-1 you play together. Patches and saved patterns that use the new swing or song repeats need firmware 1.43.
