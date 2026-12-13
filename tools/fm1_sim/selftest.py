@@ -167,14 +167,17 @@ def senses():
     def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
         d = os.path.join(OUT, "senses-feel")
         os.makedirs(d, exist_ok=True)
-        open(d + "/a.txt", "w").write("\n".join(acts + ["listen 2500"]) + "\n")
+        open(d + "/a.txt", "w").write("\n".join(acts + ([] if acts[-1].startswith("listen") else ["listen 2500"])) + "\n")
         subprocess.run([os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim"), d + "/a.txt", d + "/s.ppm", d + "/s.json", d + "/h.txt"])
         return open(d + "/h.txt").read().split("feel: ")[-1].strip()
     hat16 = prefix("beat") + KIT909 + row(4) + steps(range(1, 17))
     out += [("a shuffle heard on 16th hats", feel(hat16 + ["turn K3 6", "press PLAY"]).startswith("swung"), ""),
             ("straight 16ths heard even", feel(hat16 + ["press PLAY"]).startswith("even"), ""),
             ("SWING on eighth notes heard even (it moves nothing)", feel(KIT909 + row(4) + steps(range(1, 17, 2)) + ["turn K3 6", "press PLAY"]).startswith("even"), ""),
-            ("a sloppy live take heard loose", feel(prefix("tighten")).startswith("loose"), "")]
+            ("a sloppy live take heard loose", feel(prefix("tighten")).startswith("loose"), ""),
+            ("bar by bar: SWING on eighth-note hats, a 16th roll in bar 4: only bar 4 swings",
+             feel(KIT909 + row(4) + steps([3, 7, 11, 15]) + seqheld(["press OCT+", "press OCT+"]) + ["press OCT+"] * 3 + row(2) + steps([13, 14, 15, 16])
+                  + ["turn K3 6", "press PLAY", "wait 10", "listen 7000"]).startswith("bar by bar: bar 1 even, bar 2 even, bar 3 even, bar 4 swung"), "")]
     src = open(os.path.join(HERE, "run.py")).read()
     ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
     exec(src[:src.index("\ndef main(")], ns)

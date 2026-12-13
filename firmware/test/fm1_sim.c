@@ -214,14 +214,15 @@ static int last_pos[16];
 static uint32_t heard_n, blocks_done;
 static double feel_late[512];                      /* each note heard: how late it sounds, in steps (feel_words) */
 static uint8_t feel_odd[512];
+static int32_t feel_bar[512];                      /* ... and the bar it falls in (transport bars) */
 static uint32_t feel_n;
-/* the timing a person hears in the notes of a listen: even, swung (every second note late) or loose */
-static const char *feel_words(void)
+/* the timing of the notes heard i0 .. i1 - 1: 0 too few to tell, 1 even, 2 swung (every second note late), 3 loose */
+static int feel_of(uint32_t i0, uint32_t i1)
 {
     uint32_t i, odd = 0, odd_late = 0, even_off = 0, off = 0;
-    if (feel_n < 3u)
+    if (i1 - i0 < 3u)
         return 0;
-    for (i = 0; i < feel_n; i++) {
+    for (i = i0; i < i1; i++) {
         double d = feel_late[i] < 0 ? -feel_late[i] : feel_late[i];
         off += d >= .08;
         if (feel_odd[i])
@@ -230,10 +231,32 @@ static const char *feel_words(void)
             even_off += d >= .08;
     }
     if (!off)
-        return "even, every note on the beat grid";
-    if (odd && odd_late * 4u >= odd * 3u && even_off * 4u <= (feel_n - odd))
-        return "swung: every second note comes late (a shuffle)";
-    return "loose: some notes come early or late";
+        return 1;
+    return odd && odd_late * 4u >= odd * 3u && even_off * 4u <= (i1 - i0 - odd) ? 2 : 3;
+}
+/* the timing a person hears in a listen's notes: one verdict when every bar sounds the same, else bar by bar (a roll
+ * in the last bar is no shuffle in the groove) */
+static const char *feel_words(void)
+{
+    static const char *const LONG[4] = {0, "even, every note on the beat grid", "swung: every second note comes late (a shuffle)",
+                                        "loose: some notes come early or late"};
+    static const char *const SHORT[4] = {"too few notes", "even", "swung", "loose"};
+    static char out[400];
+    uint32_t i0, i1, n = 0;
+    int f[64], all = feel_of(0, feel_n), same = 1;
+    char *p = out;
+    for (i0 = 0; i0 < feel_n && n < 64u; i0 = i1, n++) {   /* (the notes come in order: each bar's are together) */
+        for (i1 = i0; i1 < feel_n && feel_bar[i1] == feel_bar[i0]; i1++)
+            ;
+        f[n] = feel_of(i0, i1);
+        same &= !n || f[n] == f[0];
+    }
+    if (n <= 1u || same)
+        return LONG[n ? f[0] : all] ? LONG[n ? f[0] : all] : LONG[all];
+    p += snprintf(p, sizeof out, "bar by bar");
+    for (i0 = 0; i0 < n && p < out + sizeof out - 24; i0++)
+        p += snprintf(p, (size_t)(out + sizeof out - p), "%s bar %u %s", i0 ? "," : ":", (unsigned)i0 + 1u, SHORT[f[i0]]);
+    return out;
 }
 static void hear_tracks(void)
 {
@@ -259,8 +282,11 @@ static void hear_tracks(void)
                     uint32_t tw = eng_steps_time((uint32_t)mod, (uint32_t)pos, p);
                     double late = (tw ? ENG_TIME_MICRO(tw) / 24.0 : 0.0)   /* where it sounds, in steps off the straight grid: */
                                 + (pos & 1 ? steps_swing_of(steps_inst((uint32_t)mod), E.node[mod].trk) / (50.0 * ENG_ONE) : 0.0);   /* its micro timing, and swing on every second step */
-                    if (feel_n < 512u)
+                    if (feel_n < 512u) {
+                        int32_t rt = eng_run_ticks();
+                        feel_bar[feel_n] = rt >= 0 && eng_bar_ticks() ? rt / (int32_t)eng_bar_ticks() : 0;
                         feel_late[feel_n] = late, feel_odd[feel_n++] = (uint8_t)(pos & 1);
+                    }
                     fprintf(heard, "%s%s%d", heard_n++ ? " " : "", NM[p % 12u], (int)p / 12 - 1);
                 }
             }
