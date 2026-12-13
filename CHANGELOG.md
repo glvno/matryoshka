@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: copying a pattern while it plays no longer lets your edits change the original** (issue #1919, [D-1574](docs/ledger/steps.md#D-1574), [D-1575](docs/ledger/steps.md#D-1575)). On the FM-1, SEQ held + SAVE while the sequencer runs selected the copy, but step edits made before the pass ended went into the pattern still playing. Now the tracks playing that pattern take the copy at once, so nothing you hear changes and every edit goes into the copy. The same goes for turning PRESET to an unused pattern number while pattern 1 plays (COPY OF 01): pattern 1 stays as it was.
+
 ## 1.43.0 — 2026-12-12
 
 - **Firmware 1.43.0: a fuller sequencer and Bluetooth broadcast sync** ([D-1770](docs/ledger/releases.md#D-1770)). Each pattern can keep its own swing, song entries repeat, and patterns and song entries switch on every track together. The fill can be latched. REC counts in before the pattern and records at once while running. Saved patterns keep their length and rate, ratchets fit inside a swung step, SEQ + GLO undoes the last take, and SEQ + LFO erases notes while recording. FM-1s can also follow one leader's beat over Bluetooth, with nothing to pair. Install it from the editor's Install firmware panel, on every FM-1 you play together. Patches and saved patterns that use the new swing or song repeats need firmware 1.43.

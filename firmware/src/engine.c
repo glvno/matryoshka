@@ -7790,16 +7790,29 @@ int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n)
     return steps_inst(module) ? eng_pattern_put_notes(module, E.trk_pat[E.node[module].trk], w, n) : 0;
 }
 /* ------------------------------------------------------------------ patterns and songs (format 48) */
-void eng_pattern_set(uint32_t p)
+/* pattern p chosen (#1919, D-1575): a track whose pattern playing holds just what p would play takes p at once and its
+ * pass goes on, so an edit reaches p and never the pattern it played: the same slice (p itself, or a pattern it has not
+ * got while it plays its pattern 1: TRK_P), or `same`, the pattern p was just copied from (ENG_PATTERNS: none). Any other
+ * track waits for the switch (m_steps; at once while stopped), as every track while a song plays */
+static void pattern_choose(uint32_t p, uint32_t same)
 {
-    uint32_t t;
+    uint32_t t, song;
     if (!E.loaded || p >= ENG_PATTERNS)
         return;
+    song = E.song && E.song_n[E.song - 1u];
     E.pat_sel = (uint8_t)p;
-    for (t = 0; t < E.ntrk; t++)                  /* (m_steps: at the switch, at once while stopped) */
+    for (t = 0; t < E.ntrk; t++) {
+        if (!song && (E.trk_pat[t] == same || TRK_P(t) == ((E.pat_has[t] >> p & 1u) ? p : 0u))) {
+            E.trk_pat[t] = (uint8_t)p;
+            E.trk_q[t] = 0xFFu;
+            continue;
+        }
         E.trk_q[t] = (uint8_t)p;
-    sw_ask = 1;
+        sw_ask = 1;
+    }
 }
+void eng_pattern_set(uint32_t p) { pattern_choose(p, ENG_PATTERNS); }
+void eng_pattern_set_copy(uint32_t p, uint32_t from) { pattern_choose(p, from); }
 int eng_pattern(void) { return E.loaded ? E.pat_sel : -1; }
 int eng_pattern_playing(uint32_t module) { return steps_inst(module) ? E.trk_pat[E.node[module].trk] : -1; }
 int eng_pattern_queued(uint32_t module)
