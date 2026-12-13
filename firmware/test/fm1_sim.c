@@ -337,28 +337,48 @@ static void wav_write(const char *path)
     fclose(o);
 }
 #define ACTION_MS 50u                                   /* the least time an action takes (main) */
-static void run_ms(uint32_t ms)
+/* the clock a person hears (play along, `phrase`): the sample the last tick fell on, the samples a tick, and the last
+ * block that sounded */
+static int64_t tick_last = -1;
+static int32_t tick_len_now;
+static int64_t loud_block = -1000000;           /* (none yet) */
+/* one block of 128 samples: the engine, the click, what is heard; the main loop's pass every 4th (i: the block's place) */
+static void one_block(uint32_t i)
 {
     static int32_t l[128], r[128];
-    uint32_t blocks = ms * 48u / 128u, i, j;
-    for (i = 0; i < blocks; i++) {
-        eng_render(l, r, 128);
-        (void)eng_click_mix(l, r, 128);                /* a count-in's click: on the speaker, as audio.c adds it (D-820) */
-        for (j = 0; j < 128u; j++) {
-            double a = fabs((double)l[j]) + fabs((double)r[j]);
-            if (listening && a > out_peak)
-                out_peak = a;
-            if (listening)
-                out_energy += a * a;
-        }
-        wav_add(l, r, 128u);
-        blocks_done++;
-        hear_tracks();
-        if (i % 4u == 3u) {
-            fm1_ms += 10u;
-            loop();
-        }
+    uint32_t j;
+    eng_render(l, r, 128);
+    if (E.tick_off >= 0 && E.tick_n > 0) {
+        tick_last = (int64_t)blocks_done * 128 + E.tick_off + (int64_t)(E.tick_n - 1) * E.tick_len;
+        tick_len_now = E.tick_len;
+    } else if (eng_once_state() == 1 && E.tick_n > 0 && E.tick_at >= 0) {   /* (a count-in from a stop: its ticks, the
+                                                     * transport held, as its clicks fall: the clock's own, D-358) */
+        tick_last = (int64_t)blocks_done * 128 + E.tick_at + (int64_t)(E.tick_n - 1) * E.tick_len;
+        tick_len_now = E.tick_len;
     }
+    (void)eng_click_mix(l, r, 128);                /* a count-in's click: on the speaker, as audio.c adds it (D-820) */
+    for (j = 0; j < 128u; j++) {
+        double a = fabs((double)l[j]) + fabs((double)r[j]);
+        if (a > 1000.0)
+            loud_block = (int64_t)blocks_done;
+        if (listening && a > out_peak)
+            out_peak = a;
+        if (listening)
+            out_energy += a * a;
+    }
+    wav_add(l, r, 128u);
+    blocks_done++;
+    hear_tracks();
+    if (i % 4u == 3u) {
+        fm1_ms += 10u;
+        loop();
+    }
+}
+static void run_ms(uint32_t ms)
+{
+    uint32_t blocks = ms * 48u / 128u, i;
+    for (i = 0; i < blocks; i++)
+        one_block(i);
     fm1_ms += 1u;
     loop();
 }
@@ -383,6 +403,129 @@ static uint32_t count_sounds(uint32_t ms, double *whole)
         n += !(tr < pg_ndev && tr != d && env_armed(tr));
     }
     return n ? n : 1u;
+}
+
+/* Playing along (tools/fm1_sim/server.py play_along): a phrase of keys at beats, played as a person in time plays it.
+ * The person comes in where they hear the bar line: the count-in's (its clicks, and the screen counting) or, the transport
+ * running, the next bar line of what plays; with no beat to hear (stopped, or running silent), at once, counting the
+ * tempo the screen shows. This reads the engine's clock only to know when that heard bar line falls, never what any
+ * track holds: each note goes in as a key press at its time, and the firmware records it as it records a hand. Each press
+ * and release lands a little early or late (about +-10 ms, at most 25), and now and then (1 in 20) a fumble of 40 to 70
+ * ms, deterministic for the line (a replay plays it the same).
+ *   phrase START B:L:K,K;B:L:K,K;...   START bar | now; B the beat (1 the bar's first, quarters in 4/4), L its length in
+ *                                      beats, K the keys (1..27) */
+static const char *phrase_came_in = "";           /* how the last phrase began (STATE.json "phrase_start") */
+static uint32_t phrase_rng;
+static double phrase_jitter(void)                 /* a person's timing error, in ms */
+{
+    double g = 0;
+    int i;
+    if (getenv("FM1_SIM_STEADY"))                   /* (a perfect hand: the self test's check of the clock alone) */
+        return 0;
+    for (i = 0; i < 4; i++) {                       /* (about normal: the sum of four uniforms) */
+        phrase_rng = phrase_rng * 1664525u + 1013904223u;
+        g += (double)(phrase_rng >> 8) / 16777216.0 - .5;
+    }
+    g *= 17.3;                                      /* (sd about 10 ms) */
+    phrase_rng = phrase_rng * 1664525u + 1013904223u;
+    if ((phrase_rng >> 8) % 20u == 0u) {
+        phrase_rng = phrase_rng * 1664525u + 1013904223u;
+        return (g < 0 ? -1 : 1) * (40.0 + (double)((phrase_rng >> 8) % 31u));
+    }
+    return g < -25 ? -25 : g > 25 ? 25 : g;
+}
+static int phrase(const char *spec, int line_no, uint32_t *ran)
+{
+    struct { int64_t at; int key, down; } ev[256];
+    int n = 0, i, j, bars;
+    char start[8] = "";
+    const char *c;
+    int64_t now = (int64_t)blocks_done * 128, grid0, until;
+    double beat, spt;                               /* samples a beat, a tick */
+    uint32_t bar = eng_bar_ticks(), bt = eng_beat_ticks(), k = 0, t0 = blocks_done;
+    int panel = eng_find(T_FM1);
+    int bpm = panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120;
+    while (*spec == ' ')
+        spec++;
+    if (sscanf(spec, "%7s", start) != 1 || (strcmp(start, "bar") && strcmp(start, "now")))
+        return -1;
+    c = spec + strlen(start);
+    phrase_rng = 2166136261u ^ (uint32_t)line_no * 16777619u;
+    spt = (double)ENG_SR * 60.0 / ((clock_bpm() > 0 ? clock_bpm() : (uint32_t)(bpm > 0 ? bpm : 120)) * 24.0);   /* samples a
+                                                     * tick, as the clock counts them (a remainder carried: not E.tick_len) */
+    beat = spt * bt;
+    bars = seq_cin == 3 ? seq_cin_bars : 1;
+    if (!strcmp(start, "now")) {
+        grid0 = now, phrase_came_in = "now";
+    } else if (eng_once_state() == 1 && !eng_transport_running() && tick_last >= 0) {
+        grid0 = tick_last + (int64_t)(((int64_t)bars * bar - eng_once_ticks()) * spt);   /* the count-in's downbeat: */
+        grid0 = (grid0 / 128 + 1) * 128;            /* (the engine starts the transport with the block after its last tick) */
+        phrase_came_in = "count-in";
+    } else if (eng_transport_running() && tick_last >= 0 && (int64_t)blocks_done - loud_block < 600) {   /* (heard in the last 1.7 s) */
+        int32_t rt = eng_run_ticks();
+        grid0 = tick_last + (int64_t)((bar - (uint32_t)rt % bar) * spt);   /* the next bar line */
+        phrase_came_in = "bar";
+    } else {
+        grid0 = now, phrase_came_in = "no beat";
+    }
+    while (*c == ' ')
+        c++;
+    while (*c && n < 250) {
+        double b, len;
+        int used = 0, keys[10], nk = 0;
+        if (sscanf(c, "%lf:%lf:%n", &b, &len, &used) < 2 || !used || b < 1 || b > 65 || len <= 0 || len > 16)
+            return -1;
+        c += used;
+        while (nk < 10 && *c >= '0' && *c <= '9') {
+            keys[nk] = atoi(c);
+            if (keys[nk] < 1 || keys[nk] > 27)
+                return -1;
+            nk++;
+            while (*c >= '0' && *c <= '9')
+                c++;
+            if (*c == ',')
+                c++;
+        }
+        if (!nk || (*c && *c != ';' && *c != '\n' && *c != ' '))
+            return -1;
+        while (*c == ';' || *c == ' ' || *c == '\n')
+            c++;
+        for (i = 0; i < nk && n < 254; i++) {
+            int64_t on = grid0 + (int64_t)((b - 1) * beat + phrase_jitter() * 48.0);   /* (48 samples: the simulator's ms) */
+            int64_t off = grid0 + (int64_t)((b - 1 + len) * beat + phrase_jitter() * 48.0) - 600;   /* (let go a hair early) */
+            if (on < now)
+                on = now;
+            if (off <= on)
+                off = on + 128;
+            ev[n].at = on, ev[n].key = keys[i], ev[n++].down = 1;
+            ev[n].at = off, ev[n].key = keys[i], ev[n++].down = 0;
+        }
+    }
+    for (i = 1; i < n; i++)                         /* in time order (a release before a press at the same time) */
+        for (j = i; j > 0 && (ev[j - 1].at > ev[j].at || (ev[j - 1].at == ev[j].at && ev[j - 1].down && !ev[j].down)); j--) {
+            int64_t a = ev[j].at; int kk = ev[j].key, d = ev[j].down;
+            ev[j].at = ev[j - 1].at, ev[j].key = ev[j - 1].key, ev[j].down = ev[j - 1].down;
+            ev[j - 1].at = a, ev[j - 1].key = kk, ev[j - 1].down = d;
+        }
+    until = n ? ev[n - 1].at : now;
+    for (i = 0; i < n;) {
+        while ((int64_t)blocks_done * 128 <= ev[i].at)   /* (the block the press falls in rendered first: it comes in
+                                                          * after that block began, within 2.9 ms of its time) */
+            one_block(k++);
+        loop();                                     /* (the main loop runs between the blocks on the FM-1: it has seen the
+                                                     * transport start, as it would before a hand's key) */
+        for (; i < n && ev[i].at < (int64_t)blocks_done * 128; i++) {
+            if (ev[i].down)
+                keys_held |= 1u << (ev[i].key - 1);
+            else
+                keys_held &= ~(1u << (ev[i].key - 1));
+            (void)panel_key((uint32_t)ev[i].key - 1u, ev[i].down, 0);
+        }
+        loop();
+    }
+    (void)until;
+    *ran = (blocks_done - t0) * 128u / 48u;
+    return 0;
 }
 
 static const char *const BTN_NAMES[14] = {"OCT-", "OCT+", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"};
@@ -559,6 +702,7 @@ static void write_seq(FILE *f)
     }
     fprintf(f, "],\n  \"recording\": %d, \"step_record\": %d, \"count_in_now\": %d, \"fill\": %d, \"undo\": \"%s\",\n", seq_rec, sr_on, seq_cin,
             eng_fill_on(), (const char *const[]){"none", "undo", "redo", "too big"}[eng_undo_state() & 3]);
+    fprintf(f, "  \"phrase_start\": \"%s\",\n", phrase_came_in);
     fprintf(f, "  \"quantize\": \"%s\", \"count_in\": %u, \"armed_module\": %d,\n  \"store\": [", cfg.quantize == ENG_QUANT_OFF ? "OFF" : cfg.quantize == ENG_QUANT_HALF ? "50%" : "100%",
             (unsigned)cfg.count_in, eng_armed());
     {
@@ -653,7 +797,7 @@ static void write_state(const char *path, int ok_lines, int bad_line)
 int main(int argc, char **argv)
 {
     FILE *a;
-    char line[160];
+    char line[4096];
     int n_ok = 0, bad = 0, lineno = 0;
     if (argc < 4) {
         fprintf(stderr, "usage: fm1_sim ACTIONS OUT.ppm STATE.json [HEARD.txt]\n");
@@ -697,7 +841,12 @@ int main(int argc, char **argv)
         got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
         if (got < 1 || verb[0] == '#')
             continue;
-        if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
+        if (!strcmp(verb, "phrase")) {
+            if (phrase(line + 6, lineno, &ran) < 0) {
+                bad = lineno;
+                break;
+            }
+        } else if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
             btn(k, 1);
             fm1_ms += 60u;
             btn(k, 0);

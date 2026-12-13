@@ -16,7 +16,7 @@ sys.path.insert(0, HERE)
 import goals as G  # noqa: E402
 
 THINKING = {"showThinkingSummaries": True}         # the owner's thinking as text in its transcript (else only a signature)
-TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "wait", "listen", "done"]
+TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "play_along", "wait", "listen", "done"]
 
 
 MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)

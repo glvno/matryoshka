@@ -237,6 +237,17 @@ TOOLS = [
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
     {"name": "key_up", "description": "Let go of held keys (together).",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
+    {"name": "play_along", "description": "Play a phrase in time, as a musician plays along with a beat: you listen, count, "
+     "and come in on the next bar line you hear (of the pattern playing, or of a count-in's clicks), playing each note on the "
+     "beat you mean. Like anyone, you land a few milliseconds early or late, and now and then more. With no beat to hear "
+     "(nothing playing), you start at once at the tempo the screen shows. Use it for live takes and for playing with the "
+     "music; use play_key, key_down and key_up for single notes and chords.",
+     "inputSchema": schema({"notes": {"type": "array", "minItems": 1, "maxItems": 64, "items": schema({
+         "keys": KEYS, "beat": {"type": "number", "minimum": 1, "maximum": 65, "description": "When to play it, in beats from where you come in: 1 is the first beat of that bar, 1.5 the 'and' after it, 2.25 the second 16th of beat 2; in 4/4, 5 is beat 1 of the next bar. Up to 16 bars."},
+         "length": {"type": "number", "exclusiveMinimum": 0, "maximum": 16, "description": "How long you hold it, in beats (0.25 a 16th, 0.5 an 8th, 1 a quarter)."}},
+         ["keys", "beat", "length"])},
+         "start": {"type": "string", "enum": ["next bar line", "now"], "description": "Come in on the next bar line you hear (as usual), or at once."},
+         "expect": EXPECT}, ["notes", "start", "expect"])},
     {"name": "wait", "description": "Let time pass (milliseconds, up to 10000) without touching anything.",
      "inputSchema": schema({"ms": {"type": "integer", "minimum": 1, "maximum": 10000}, "expect": EXPECT}, ["ms", "expect"])},
     {"name": "listen", "description": "Listen for a while (milliseconds, up to 10000), keeping held keys and buttons held. You are told whether you hear sound and, if a sequence plays, its notes.",
@@ -267,7 +278,10 @@ def call(tool, a):
          "release": lambda: ["up " + a["button"]], "turn": lambda: ["turn %s %d" % (a["knob"], a["clicks"])],
          "play_key": lambda: ["keysdown " + ks(), "listen 150", "keysup " + ks()],   # (heard while pressed)
          "key_down": lambda: ["keysdown " + ks(), "listen 300"], "key_up": lambda: ["keysup " + ks()],
-         "wait": lambda: ["wait %d" % a["ms"]], "listen": lambda: ["listen %d" % a["ms"]]}
+         "wait": lambda: ["wait %d" % a["ms"]], "listen": lambda: ["listen %d" % a["ms"]],
+         "play_along": lambda: ["phrase %s %s" % ("now" if a.get("start") == "now" else "bar",
+                                                  ";".join("%g:%g:%s" % (float(x["beat"]), float(x["length"]), ",".join(str(key_of(k, o)) for k in x["keys"]))
+                                                           for x in a["notes"]))]}
     if tool not in m:
         raise ValueError("no such tool")
     if not str(a.get("expect", "")).strip():
@@ -279,6 +293,15 @@ def call(tool, a):
     out = screens(data, settled)
     if tool in ("listen", "play_key", "key_down"):           # (focused: while listening, or while the keys were down)
         out.append({"type": "text", "text": heard_words(text, "You hear" if tool == "listen" else "While the keys are down, you hear")})
+    if tool == "play_along":                                # (how you came in: what a person playing along knows)
+        try:
+            came = json.load(open(os.path.join(SESSION, "state.json"))).get("phrase_start", "")
+        except (OSError, ValueError):
+            came = ""
+        out.append({"type": "text", "text": {"count-in": "You came in on the downbeat after the count-in.",
+                                              "bar": "You came in on the next bar line of what is playing.",
+                                              "no beat": "You heard no beat to play along with, so you started at once, at the tempo the screen shows.",
+                                              "now": "You started at once."}.get(came, "")})
     out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}]
     if rc == 3:
         out.append({"type": "text", "text": "(That action could not be done.)"})
@@ -303,6 +326,18 @@ def invalid(tool, a):
         bad = [x for x in k if key_of(x, o) is None]
         if bad:
             return "no key plays %s: at this octave the keys run from %s (key 1) to %s (key 27)." % (", ".join(map(str, bad)), key_note(1, o), key_note(27, o))
+    if tool == "play_along":
+        ns, o = a.get("notes"), octave_now()
+        if not isinstance(ns, list) or not 1 <= len(ns) <= 64:
+            return "play 1 to 64 notes."
+        for x in ns:
+            if not isinstance(x, dict) or not isinstance(x.get("beat"), (int, float)) or not 1 <= x["beat"] <= 65:
+                return "each note needs a beat from 1 to 65."
+            if not isinstance(x.get("length"), (int, float)) or not 0 < x["length"] <= 16:
+                return "each note needs a length of more than 0 and up to 16 beats."
+            k = x.get("keys") or []
+            if not k or len(k) > 10 or any(key_of(y, o) is None for y in k):
+                return "each note needs 1 to 10 keys on the keyboard: at this octave they run from %s (key 1) to %s (key 27)." % (key_note(1, o), key_note(27, o))
     if tool in ("wait", "listen") and not (isinstance(a.get("ms"), int) and 1 <= a["ms"] <= 10000):
         return "ms must be a whole number from 1 to 10000."
     return None

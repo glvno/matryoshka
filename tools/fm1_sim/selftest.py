@@ -101,7 +101,9 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
     "overdub": [("cleared, the bassline entered again, overdubbed", seqheld(["press REC", "press REC"]) + ["press PLAY", "press REC"] + step_entry(GOOD_RIFF)
                  + ["press REC", "press PLAY", "wait 200", "press REC"] + live([20, 22, 24, 25], 2) + ["press REC"], True),
                 ("erased as it plays", ["press REC", "wait 100"] + seqheld(["press LFO", "wait 2500"]) + ["press REC"] + live([20, 22, 24, 25], 2), False)],
-    "countin": [("REC on the device page", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC", "wait 1800"] + live([8, 11, 13, 15]) + ["press REC"], True),
+    "countin": [("played along (play_along) after the count-in", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC",
+                                                                    "phrase bar 1:0.5:8;2:0.5:11;3:0.5:13;4:0.5:15;5:0.5:8", "press REC"], True),
+                ("REC on the device page", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press HOME", "press REC", "wait 1800"] + live([8, 11, 13, 15]) + ["press REC"], True),
                 ("in step record, note by note", ["press HOME", "press GLO", "turn K3 1", "press SEQ", "press REC"] + step_entry([8, 11, 13, 15]) + ["press REC", "press PLAY"], False)],
     "chorus": [("separate entries", SWUNG8 + ["press SEL", "turn K1 1", "turn K1 -1", "turn SELECT 1", "turn K1 1", "turn K1 -1",
                                              "turn SELECT 1", "turn K1 1", "turn K4 1", "press PLAY", "wait 3000"], True),
@@ -133,6 +135,45 @@ def session(goal, kind, acts):
     return g["reached"], g["seen"]
 
 
+def play_along():
+    """play_along (server.py's `phrase` line): a steady hand lands on the steps a person means, counted in or punching in
+    over what plays; with no beat it starts at once; a person's hand spreads its notes but never by more than a step"""
+    sim = os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim")
+    d = os.path.join(OUT, "senses-along")
+    os.makedirs(d, exist_ok=True)
+
+    def take(acts, steady):
+        open(d + "/a.txt", "w").write("\n".join(acts) + "\n")
+        subprocess.run([sim, d + "/a.txt", d + "/s.ppm", d + "/s.json"], env=dict(os.environ, **({"FM1_SIM_STEADY": "1"} if steady else {})))
+        st = json.load(open(d + "/s.json"))
+        t = st["tracks"][0]
+        return st["phrase_start"], [(n["s"], n["n"], n["m"]) for n in t["patterns"][str(t["playing"])]["notes"]]
+    ph = "phrase bar 1:0.5:8;2:0.5:11;3:0.5:13;4:0.5:15"
+    q_off = ["press HOME", "press GLO", "turn ALGO 1", "turn K1 2"]          # (QUANTIZE OFF: the timing kept as played)
+    out = []
+    for bpm in (0, -30, 60):
+        pre = ["press HOME"] + (["down PLAY", "turn PRESET %d" % bpm, "up PLAY"] if bpm else []) + q_off + ["turn ALGO -1", "turn K3 1"]
+        came, notes = take(pre + ["press SEQ", "press HOME", "press REC", ph, "press REC"], True)
+        out.append(("play along, counted in at %d bpm: a steady hand on beats 1-4 lands on steps 1, 5, 9, 13" % (120 + bpm),
+                    came == "count-in" and [x[0] for x in notes] == [0, 4, 8, 12] and all(abs(x[2]) <= 1 for x in notes), str(notes)))
+    came, notes = take(prefix("chorus") + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC",
+                                                   "phrase bar 1:0.5:20;2:0.5:22;3:0.5:24;4:0.5:25", "press REC"], True)
+    top = [x for x in notes if x[1] > 70]
+    out.append(("play along, punching in over the bassline: on the next bar line's beats", came == "bar" and [x[0] for x in top] == [0, 4, 8, 12]
+                and all(abs(x[2]) <= 1 for x in top), str(notes)))
+    came, notes = take(["press HOME"] + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC", ph, "press REC"], True)
+    out.append(("play along with nothing playing: no beat to hear, it starts at once", came == "no beat", came))
+    spread, far = 0, 0
+    for i in range(20):                             # (a person's hand: 20 takes, each its own spread)
+        came, notes = take(prefix("chorus")[:1] * (i + 1) + prefix("chorus")[1:] + q_off + ["press SEQ", "press PLAY", "wait 700", "press REC",
+                                                                                           "phrase bar 1:0.5:20;2:0.5:22;3:0.5:24;4:0.5:25", "press REC"], False)
+        top = [x for x in notes if x[1] > 70]
+        spread += sum(1 for x in top if x[2])
+        far += sum(1 for x in top if min(abs(x[0] + x[2] / 24 - s_) for s_ in (0, 4, 8, 12, 16)) > 1)
+    out.append(("a person's hand: notes spread off the grid, none more than a step from where it was meant", spread >= 20 and not far, "spread %d far %d" % (spread, far)))
+    return out
+
+
 def senses():
     """The owner's senses through server.py itself (MCP on stdio, a throwaway session): the lights, hearing after every
     action, keys named by note, and the manual (with it, and without for --no-manual). Each: (what, ok, what it said)"""
@@ -141,7 +182,9 @@ def senses():
     open(pre, "w").write("".join(a + "\n" for a in prefix("chorus")))   # (MONOLITH D's bassline in pattern 1, stopped)
     calls = [("look", {}), ("press", {"button": "PLAY", "expect": "-"}), ("press", {"button": "HOME", "expect": "-"}), ("press", {"button": "OCT+", "expect": "-"}),
              ("play_key", {"keys": ["C5"], "expect": "-"}), ("play_key", {"keys": ["C4"], "expect": "-"}), ("press", {"button": "OCT-", "expect": "-"}),
-             ("play_key", {"keys": ["F3"], "expect": "-"}), ("press", {"button": "GLO", "expect": "-"}), ("press", {"button": "PLAY", "expect": "-"})]
+             ("play_key", {"keys": ["F3"], "expect": "-"}), ("press", {"button": "GLO", "expect": "-"}), ("press", {"button": "PLAY", "expect": "-"}),
+             ("play_along", {"notes": [{"keys": ["C4", "E4"], "beat": 1, "length": 0.5}, {"keys": [8], "beat": 2.5, "length": 1}], "start": "next bar line", "expect": "-"}),
+             ("play_along", {"notes": [{"keys": ["C9"], "beat": 1, "length": 0.5}], "start": "now", "expect": "-"})]
     req = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}]
     req += [{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls)]
     env = dict(os.environ, FM1_SIM_SESSION_NAME="selftest-senses", FM1_SIM_PREFIX=pre)
@@ -163,6 +206,9 @@ def senses():
            ("back at octave 0, F3 is key 1", act.count("keysdown 1") == 1, said[8]),
            ("GLO's light lit on its page", "lit: GLO" in said[9], said[9]),
            ("PLAY again: red, the music stops (a tail dies away)", "PLAY red" in said[10] and quiet(said[10]), said[10]),
+           ("play_along, nothing playing: told it started at once, and played (keys 8 and 12, then 8)",
+            "no beat to play along with" in said[11] and any(a.startswith("phrase bar 1:0.5:8,12;2.5:1:8") for a in act), said[11]),
+           ("play_along refuses a note no key plays, and plays nothing", "Nothing happened: each note needs 1 to 10 keys" in said[12], said[12]),
            ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), "")]
     def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
         d = os.path.join(OUT, "senses-feel")
@@ -178,6 +224,7 @@ def senses():
             ("bar by bar: SWING on eighth-note hats, a 16th roll in bar 4: only bar 4 swings",
              feel(KIT909 + row(4) + steps([3, 7, 11, 15]) + seqheld(["press OCT+", "press OCT+"]) + ["press OCT+"] * 3 + row(2) + steps([13, 14, 15, 16])
                   + ["turn K3 6", "press PLAY", "wait 10", "listen 7000"]).startswith("bar by bar: bar 1 even, bar 2 even, bar 3 even, bar 4 swung"), "")]
+    out += play_along()
     src = open(os.path.join(HERE, "run.py")).read()
     ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
     exec(src[:src.index("\ndef main(")], ns)
