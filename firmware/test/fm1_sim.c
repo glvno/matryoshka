@@ -255,6 +255,7 @@ static void run_ms(uint32_t ms)
     uint32_t blocks = ms * 48u / 128u, i, j;
     for (i = 0; i < blocks; i++) {
         eng_render(l, r, 128);
+        (void)eng_click_mix(l, r, 128);                /* a count-in's click: on the speaker, as audio.c adds it (D-820) */
         for (j = 0; j < 128u; j++) {
             double a = fabs((double)l[j]) + fabs((double)r[j]);
             if (listening && a > out_peak)
