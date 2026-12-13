@@ -14,6 +14,7 @@ Measures how well the FM-1 teaches itself ([D-134](../../docs/ledger/releases.md
 - `run.py`: one session from start to summary: the owner agent, then the grader and the judge.
 - `perceive.py`, `bounded.py`: the bounded owner (`run.py --bounded`, below).
 - `measures.py`: how well the FM-1 conveyed its controls (below); `grade.py` writes it as `measures.json`.
+- `bracket.py`: a page that sets each goal's attentive runs (with and without the manual) and its bounded run side by side, regraded alike, and reads each finding by where it fails (even attentive: solid; only bounded: it depends on noticing or remembering; bounded succeeds: convincing), beside the static study.
 - `watch.py`: a page that shows a session live, newest action first: each screen with the owner's reasoning and thinking before it (from `transcript.jsonl`; a bounded owner's thought, glance, notes and what faded) and its forecast, the row each action triggered, what each action sounded like, and the measures once graded.
 
 ## Running it
@@ -55,7 +56,7 @@ A model told to act forgetful does not forget; a limit built into what it is giv
 
 - **The row each action triggered.** The simulator judges it by the row's own effect, the check `panel_test` makes of every row (`firmware/test/controls_effect.h`), never from the owner's words: STATE.json's `rows`.
 - **Exposure to use.** For each row the owner used, or the reference route needs: when it was first shown and how, how many actions later the owner first used it, and how often it was shown (glanced, looked, on screen) or read (read, manual, coach) before. A bounded owner was shown what it perceived; an attentive owner was shown every line of every screen, and the whole manual at the start.
-- **First action right, per sub-goal.** The sub-goals are the steps of the reference route in `static/walkthrough.json`. For each, the measure asks whether the owner's first action after the previous sub-goal was the right row. Holding the button that starts the right gesture counts.
+- **First action right, per sub-goal.** The sub-goals are the steps of the reference route in `static/walkthrough.json`. For each, the measure asks whether the owner's first action after the previous sub-goal was the right row. Holding the button that starts the right gesture counts. A sub-goal the owner never reached is skipped, since it may have taken another way, and the next is looked for from the same point; the first of a run of them is where it got `stuck`.
 - **Secondary measures**: false success (the owner said it reached the goal, the grader says not), destructive fallback (actions whose row clears or deletes work), and lostness (Smith 1996, over the screens the simulator reports in STATE.json's `screens`; below 0.4 is not lost, above 0.5 is lost).
 - **From the judge**: each missed or partial forecast's learnability kind (task flow, awareness, locating, understanding, transition) and the first cognitive-walkthrough question it failed (Wharton, Rieman, Lewis & Polson 1994: A, B, C or D).
 

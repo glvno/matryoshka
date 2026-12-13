@@ -9,7 +9,7 @@ shows it). Every measure is computed from what the firmware did and drew, not fr
   whole manual at the start), how many actions later they first used it, and how often it was shown or read before.
   A line shows a row when it holds one of the row's hint words, or its gesture's controls and what it does.
 - sub-goals: the reference route's steps (tools/fm1_sim/static/walkthrough.json, SimStatic's): for each, whether the
-  owner's first action towards it (the first after the one before was reached) was the right row (Bailey & Wolfson's
+  owner's first action towards it (the first after the last one reached; one never reached is skipped, the first of a run of them marked stuck) was the right row (Bailey & Wolfson's
   first action, MeasuringU's replications).
 - false success (the owner said reached, the grader says not), destructive fallback (actions whose row destroys
   work), and lostness (Smith 1996: N unique screens, S screens in all, R the route's unique screens;
@@ -203,17 +203,16 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
     for x in route_rows:
         if not subs or subs[-1] != x:
             subs.append(x)
-    sub_out, since = [], 0
-    for r in subs:
+    sub_out, since, stuck = [], 0, False        # (a sub-goal never reached is skipped: the next is looked for from the same point,
+    for r in subs:                              # as an owner may take another way; of a run of them only the first counts as stuck)
         first = next(((s, rs) for s, rs in toward if s > since), None)
         reached = next((s for s, rs in acts if s > since and r in rs), None)
-        sub_out.append({"row": r, "first_action_step": first and first[0], "first_action_rows": first and first[1],
-                        "first_action_correct": bool(first and r in first[1]), "reached_step": reached})
-        if reached is None:
-            sub_out += [{"row": x, "first_action_step": None, "first_action_rows": None, "first_action_correct": None, "reached_step": None}
-                        for x in subs[len(sub_out):]]   # (not attempted: the one before was never reached)
-            break
-        since = reached
+        ok = bool(first and r in first[1]) if (reached or not stuck) else None
+        sub_out.append({"row": r, "first_action_step": first and first[0] if ok is not None else None, "first_action_rows": first and first[1] if ok is not None else None,
+                        "first_action_correct": ok, "reached_step": reached, "stuck": reached is None and not stuck})
+        stuck = reached is None
+        if reached:
+            since = reached
     done = json.load(open(os.path.join(d, "done.json"))) if os.path.exists(os.path.join(d, "done.json")) else {}
     said = done.get("result")
     destructive = [{"step": s, "row": r} for s, rs in acts for r in rs if R.effect(r) in DESTRUCTIVE]
