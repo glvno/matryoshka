@@ -111,6 +111,12 @@ static void undo_suite(void)
     check("step record wrote notes", !ud_same() && !sr_on);
     ud_press();
     check("  the run undone, bit for bit", ud_same() && !strcmp(msg_text, MSG_UNDONE));
+    help_open(HELP_QUICK);                               /* (the quick start's last row says SEQ + GLO undo, D-247) */
+    loop();
+    ud_press();
+    check("  under the quick start: SEQ closes the card, SEQ + GLO redoes the run", !help_on && !strcmp(msg_text, MSG_REDONE));
+    ud_press();
+    check("  and undoes it again", ud_same() && !strcmp(msg_text, MSG_UNDONE));
 
     enc(6, 4);                                           /* (P05, which the track has not got) */
     later(50);
