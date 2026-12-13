@@ -1,0 +1,5 @@
+USB MIDI in 1: Matryoshka TEST RIG
+listening 120 s ...
+adverts heard 667 (1340 reports) over 125.7 s; spacing of consecutive ones (259 with sequence numbers in a row): mean 34.61 ms, min 28.05, sd 3.12; the longest silence: max 613.66, clean 46 %
+pairs 259; the line: 119.999 bpm, residuals sd 1.10 ms (min -2.38, max 3.73)
+USB 1: clocks 6034 against the line: offset mean -3.45 ms, sd 0.16 ms; first quarter -3.53, last quarter -3.38 ms
