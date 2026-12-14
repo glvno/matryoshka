@@ -524,75 +524,150 @@ def ram_code_check(rt, c1):
 # ---- the main stack's deepest call chain (#1450). The main loop runs on the main stack (fm1_cstart, app.ld _ustack_lo..
 # _ustack_top); the interrupts have their own. Each function's frame is what its code takes from sp: the registers it
 # pushes (4 B each) and its `sp += -N`. A chain follows every call and tail jump to a named function, also one the
-# compiler made conditional (`if (..) {` / `call N` / `} <name : ..>`: the name on the line that closes it). A function
-# never appears twice on one chain, so recursion and a callback that re-enters (lcd_sync -> midi_yield ->
-# midi_drain_mode, which midi_draining guards) are cut. Calls through a register are not seen, so the rig's and the
-# emulator's readings stay the evidence (docs/measurements/2026-11-30-stack.md); the gate keeps the main stack
-# STACK_MARGIN times the chain (D-1124).
+# compiler made conditional (`if (..) {` / `call N` / `} <name : ..>`: the name on the line that closes it). The search
+# is the longest path over every chain, so its result never depends on the order it visits functions (D-1133). A call
+# that comes back into a function already on the chain fails the gate unless one of the three lists below says how the
+# code bounds it: STACK_GUARDED (a nested call returns at once), STACK_UNTAKEN (calls the code never makes below a call)
+# and STACK_POINTERS (a call through a register, and the function that sets it). An entry that no longer matches the
+# listing fails the gate too. Other calls through a register are not seen, so the rig's and the emulator's readings stay
+# the evidence (docs/measurements/2026-11-30-stack.md); the gate keeps the main stack STACK_MARGIN times the chain
+# (D-1124).
 STACK_ROOT = "fm1_cstart"
 STACK_MARGIN = 1.5
+# function: why a call to it while it is already on the chain returns at once (that call counts its frame only)
+STACK_GUARDED = {
+    "midi_drain_mode": "midi_draining: a drain started inside a drain returns at once (midi_input.h)",
+    "pages_ensure": "pages_build marks the pages built first, so the nested call (dn_rebase > dp_pattern_hash > "
+                    "dp_pattern_tracks) finds them current (pages_ui.c)",
+}
+# (caller, callee): (the calls (a, b) never made anywhere below that call, why)
+_MIDI_QUICK = ("preset_load", "pages_patch_ask", "poly_row_set", "panel_button_set", "eng_knob_param", "pages_also",
+               "m1_param_now", "pages_now", "row_set_unit", "ui_msg", "learn_mode", "pad_prompt", "pad_name", "pad_set",
+               "gt_changed", "m1_pads_now")
+_MAP_QUICK = ("eng_get_param", "eng_knob_param", "eng_type", "lag_note", "learn_bind", "m1_param_now", "m1_patch_param",
+              "map_switch", "more_set", "pages_now", "row_find", "row_more", "row_set_unit")
+_HARM_AGAIN = {(f, h) for f in ("processor_keys_in",) for h in ("harm_root_on_snapshot", "harm_root_off")}
+STACK_UNTAKEN = {
+    ("midi_yield", "midi_drain_mode"): (
+        {("midi_drain_mode", f) for f in _MIDI_QUICK} | {("map_midi", f) for f in _MAP_QUICK},
+        "midi_yield drains quick (midi_input.h): the events that load, set rows, press buttons or learn (a program change, "
+        "CC 16..19 and 80..86 on the MIDI channel, a learned or learning control or note) stop it for the main loop, "
+        "and map_poll is not run, so a screen write never loads a patch; map_midi then finds no learn and no mapping"),
+    ("harm_emit_on", "processor_keys"): (
+        _HARM_AGAIN, "a Harmonizer's notes reach no Harmonizer: a patch with two on one key path does not load (eng_load)"),
+    ("harm_emit_off", "processor_keys"): (
+        _HARM_AGAIN, "a Harmonizer's notes reach no Harmonizer: a patch with two on one key path does not load (eng_load)"),
+    ("pal_draw", "pal_hold"): (
+        {("pal_hold", "pal_draw")}, "pal_draw sets pal_hold_px to 0 first, so its pal_hold never draws again (pal_ui.c)"),
+    ("ds_fxd_key", "ds_fxd_key"): (
+        {("ds_fxd_key", "ds_fxd_key")}, "only form 2 calls itself, with form 0, which does not (pages_ui.c)"),
+    ("fm1_ble_rf_exec", "fm1_ble_rf_exec"): (
+        {("fm1_ble_rf_exec", "fm1_ble_rf_exec")}, "only depth 0 calls itself, with depth 1 (hal/fm1_ble_rf.h)"),
+}
+# (caller, target): (the function that points the register at target while it runs, why)
+STACK_POINTERS = {
+    ("lcd_sync", "panel_draw_yield"): (
+        "panel_draw", "lcd_yield: panel_draw sets it for its redraw; panel_draw_yield clears it while it runs (panel.c)"),
+}
 FUNC = re.compile(r"^([A-Za-z_][\w$]*):\s*$")       # a function's label; local labels (.GJTI.., fn.X) stay in theirs
 PUSH = re.compile(r"^\[--sp\] = \{?([^}]*)\}?$")
-CALLED = re.compile(r"^(?:call|goto) -?\d+ <([A-Za-z_][\w$]*) :")   # (no +offset: the start of a function)
-CALL_BARE = re.compile(r"^(?:call|goto) -?\d+$")                     # a conditional one: its target on the next line
+CALLED = re.compile(r"^(call|goto) -?\d+ <([A-Za-z_][\w$]*) :")     # (no +offset: the start of a function)
+CALL_BARE = re.compile(r"^(call|goto) -?\d+$")                       # a conditional one: its target on the next line
 CALL_CLOSE = re.compile(r"^\s+\}(?: else \{)? <([A-Za-z_][\w$]*) : ")   # ... which closes the condition
 
 
 def stack_frames(dis):
-    """{function: (frame bytes, the functions it calls or jumps to by name)} from an objdump listing"""
-    funcs, fn, bare = {}, None, False
+    """{function: (frame bytes, the functions it calls or jumps to by name)} from an objdump listing. A function's call
+    to itself is kept (a recursion); its jump back to its own start is a loop and is not"""
+    funcs, fn, bare = {}, None, None
     for ln in dis.splitlines():
         mm = FUNC.match(ln)
         if mm:
             fn = mm.group(1)
             funcs.setdefault(fn, [0, set()])
-            bare = False
+            bare = None
             continue
         mm = LINE.match(ln)
         if not mm or fn is None:
-            if bare and fn is not None and (cm := CALL_CLOSE.match(ln)) and cm.group(1) != fn:
+            if bare and fn is not None and (cm := CALL_CLOSE.match(ln)) and (bare == "call" or cm.group(1) != fn):
                 funcs[fn][1].add(cm.group(1))
-            bare = False
+            bare = None
             continue
         ins = mm.group(3).strip()
-        bare = bool(CALL_BARE.match(ins))
+        bare = (cm := CALL_BARE.match(ins)) and cm.group(1)
         if pm := PUSH.match(ins):
             for reg in filter(None, (r.strip() for r in pm.group(1).split(","))):
                 rm = re.fullmatch(r"r(\d+)-r(\d+)", reg)
                 funcs[fn][0] += 4 * (abs(int(rm.group(1)) - int(rm.group(2))) + 1 if rm else 1)
         elif sm := re.fullmatch(r"sp \+= -(\d+)", ins):
             funcs[fn][0] += int(sm.group(1))
-        elif (cm := CALLED.match(ins)) and cm.group(1) != fn:
-            funcs[fn][1].add(cm.group(1))
+        elif (cm := CALLED.match(ins)) and (cm.group(1) == "call" or cm.group(2) != fn):
+            funcs[fn][1].add(cm.group(2))
     return {f: (size, sorted(callees)) for f, (size, callees) in funcs.items()}
 
 
-def deepest_chain(funcs, root=STACK_ROOT):
-    """(bytes, [function, ...]): the call chain from root that takes the most stack"""
-    best, path = {}, set()
-
-    def walk(f):
-        if f not in best:
-            path.add(f)
-            size, callees = funcs.get(f, (0, []))
-            deeper = max((walk(c) for c in callees if c not in path), key=lambda r: r[0], default=(0, []))
-            path.discard(f)
-            best[f] = (size + deeper[0], [f, *deeper[1]])
-        return best[f]
-    return walk(root)
+def stack_rules_unmatched(funcs, guarded, untaken, pointers):
+    """the entries of the three lists that no longer match the listing (a function or a call it no longer has)"""
+    def calls(a, b):
+        return a in funcs and b in funcs[a][1]
+    bad = [f"STACK_GUARDED {f}" for f in guarded if f not in funcs]
+    for (a, b), (edges, _) in untaken.items():
+        bad += [f"STACK_UNTAKEN {e[0]} > {e[1]}" for e in [(a, b), *sorted(edges)] if not calls(*e)]
+    for (a, b), (setter, _) in pointers.items():
+        bad += [f"STACK_POINTERS {f}" for f in (a, b, setter) if f not in funcs]
+    return bad
 
 
-def stack_check(dis, ustack):
+def deepest_chain(funcs, root=STACK_ROOT, guarded=STACK_GUARDED, untaken=STACK_UNTAKEN, pointers=STACK_POINTERS):
+    """(bytes, [function, ...], [recursion, ...]): the call chain from root that takes the most stack, the longest path
+    over every chain (so the same whatever order the calls are listed in), and each recursion none of the lists bounds.
+    A chain's state is the function, the calls untaken below it, the guarded functions on it and the register calls
+    set: a state met again on its own chain is a recursion, cut there and reported. Of two chains as deep, the one
+    first in name order is shown."""
+    best, path, loops = {}, [], set()
+
+    def walk(f, cut, busy, armed):
+        key = (f, cut, busy, armed)
+        if key in best:
+            return best[key]
+        size, callees = funcs.get(f, (0, []))
+        if f in busy:                                   # (a guarded function entered again: its frame only)
+            return size, [f]
+        if key in path:
+            loops.add(" > ".join(k[0] for k in path[path.index(key):]) + f" > {f}")
+            return 0, []
+        path.append(key)
+        busy = busy | {f} if f in guarded else busy
+        armed = (armed | {e for e, (setter, _) in pointers.items() if setter == f}) - {e for e in armed if e[1] == f}
+        top = (0, [])
+        for c in [*callees, *(t for (a, t) in armed if a == f)]:
+            if (f, c) not in cut:
+                r = walk(c, cut | untaken[(f, c)][0] if (f, c) in untaken else cut, busy, armed)
+                if r[0] > top[0] or (r[0] == top[0] and (not top[1] or r[1] < top[1])):
+                    top = r
+        path.pop()
+        best[key] = (size + top[0], [f, *top[1]])
+        return best[key]
+
+    depth, chain = walk(root, frozenset(), frozenset(), frozenset())
+    return depth, chain, sorted(loops)
+
+
+def stack_check(dis, ustack, guarded=STACK_GUARDED, untaken=STACK_UNTAKEN, pointers=STACK_POINTERS):
     """(errors, notes): the deepest chain against the main stack's size"""
     funcs = stack_frames(dis)
     if STACK_ROOT not in funcs:
         return [f"main stack: {STACK_ROOT} is not in the listing"], []
-    depth, chain = deepest_chain(funcs)
+    errors = [f"main stack: {e} no longer matches the listing; update the list (tools/build.py)"
+              for e in stack_rules_unmatched(funcs, guarded, untaken, pointers)]
+    depth, chain, loops = deepest_chain(funcs, STACK_ROOT, guarded, untaken, pointers)
+    errors += [f"main stack: a recursion no list bounds: {r}; say how the code bounds it in STACK_GUARDED, "
+               f"STACK_UNTAKEN or STACK_POINTERS (tools/build.py, D-1133)" for r in loops]
     text = " > ".join(f"{f} {funcs.get(f, (0,))[0]}" for f in chain)
     note = f"main stack: deepest call chain {depth} B of {ustack} B ({ustack / depth:.2f}x): {text}"
     if depth * STACK_MARGIN > ustack:
-        return [f"{note}; the main stack must stay {STACK_MARGIN}x the deepest chain (#1450)"], []
-    return [], [note]
+        errors.append(f"{note}; the main stack must stay {STACK_MARGIN}x the deepest chain (#1450)")
+    return (errors, []) if errors else ([], [note])
 
 
 
