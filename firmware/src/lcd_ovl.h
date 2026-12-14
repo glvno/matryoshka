@@ -107,7 +107,7 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 /* OVL_SHRINK: page scanline y (kept: OVL_SY0 <= y < OVL_SY1, and a row some screen row shows) at 3/5, its pixels
  * thinned in place (each read at or after where it is written); the texts announced for it where they land, their
  * boxes at 3/5. A row not kept keeps them for the next one (the text's next row, which lands where its top would) */
-static void lcd_line_shrink(uint32_t x, uint32_t y, uint32_t w)
+static __attribute__((noinline)) void lcd_line_shrink(uint32_t x, uint32_t y, uint32_t w)   /* (off every scanline's frame) */
 {
     uint32_t r = y - OVL_SY0, x0 = OVL_SH(x), x1 = OVL_SH(x + w), o, j, ox = scr_ox, a;
     if (y >= OVL_SY1) {

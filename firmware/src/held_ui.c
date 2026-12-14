@@ -338,7 +338,7 @@ static uint32_t hl_poll(void)
 }
 
 /* from panel_draw_now: the sides asked for (HOME's key side: pal_ui.c pal_follow) */
-static void hl_draw(void)
+static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows off panel_draw's frame, #1452) */
 {
     uint8_t it[HL_MAX];
     uint32_t n, sides, due = hl_due;
