@@ -1,0 +1,46 @@
+{
+ "checks": {
+  "install exit 0, INFO 1.43.2": true,
+  "MIDI port named both ways": true,
+  "info exit 0": true,
+  "store exit 0": true,
+  "return: other sizes 0": true,
+  "return: dropped 0": true,
+  "return: 44 and 45": true,
+  "player: jumps, overloads 0, frames in": true,
+  "uac: overruns, missed, stalls 0 over the run": true
+ },
+ "player": {
+  "actual_rate": 44118.2591251395,
+  "first_out_ht_ns": 2810699732814916,
+  "first_out_st": 1508,
+  "in_frames": 1235456,
+  "in_ht_ns": 2810727698465833,
+  "in_jump_frames": 0,
+  "in_jumps": 0,
+  "in_peak": 0,
+  "in_st": 1235314,
+  "out_calls": 2413,
+  "out_frames": 1235456,
+  "out_ht_ns": 2810727724260125,
+  "out_jump_frames": 0,
+  "out_jumps": 0,
+  "out_st": 1236452,
+  "overloads": 0,
+  "rate_scalar": 0.9995861322386338,
+  "running_somewhere": 1,
+  "t_ns": 2810727712838583
+ },
+ "descriptors_recorded": {
+  "bcdDevice": 1072,
+  "interfaces": [
+   "IOUSBHostInterface@0",
+   "IOUSBHostInterface@1",
+   "IOUSBHostInterface@2",
+   "IOUSBHostInterface@3",
+   "IOUSBHostInterface@4"
+  ],
+  "midi_server_on": "yes"
+ },
+ "all_pass": true
+}

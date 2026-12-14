@@ -1,0 +1,459 @@
+{
+  "schema": 1,
+  "version": "1.43.2",
+  "firmware_product": "FM-1_7014302",
+  "source_commit": "a5e8f572de23a52b892729d9f5a1c6d70d93d994",
+  "source_tree": "99c1dc6effad7f2847ab3bedc33d9b75f2ba357c",
+  "frozen_commit": "59af271d555b766fdbedc74ac8350413fbe7d888",
+  "status": "automated, by the owner's ruling for this release (chat 2026-12-14, \"Can we skip irrelevant runs and checks?\", answered yes by the main agent; owner_rulings): F differs from v1.43.1 only in usb.c's descriptors (#1942), version strings, docs and tests. Run: CI on F; the release rc build; emu:boot --link on the RC; the source diff; one rig A run on the RC (install over 1.43.1, the MIDI port named, m1_link info and a store, a 20 s USB audio duplex), restored. Reused from v1.43.1's record (cited): emu:scenarios, emu:smoke, oneCore, engine_exact, old_format, golden, coverage (as historical) and every other rig check. Not tested here: Windows (the fix's purpose; the reporter of #1897 tests it, the owner ships without waiting) and the iPad path",
+  "release_approval": {
+    "status": "owner (michael glaviano): issue #1897 P0, ship as soon as qualified, via the main agent 2026-12-14; 1.43.2 from main with #1942, #1941; the main agent ships (D-1772)",
+    "scope": "Publication of v1.43.2 from the tag on release/1.43.2: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "plan": "D-1772 (freeze PR #1943 = 59af271d)",
+  "patch_format": 79,
+  "factory_content": {
+    "version": 33,
+    "set": "b5d20b",
+    "layout": 7,
+    "format": 73,
+    "help": [
+      "d70d28a9"
+    ],
+    "bytes": 72188,
+    "sha256": "fa4dce966696e5f959cc561d308857d7c898b93f2d9e28cda80933e00fb9fb16",
+    "vs_base": "v1.43.1's set b5d20b"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.43.2.fwsc",
+      "size": 610615,
+      "sha256": "83a71da565799d0822caa258e795f249b98f9f823d6183846b27cee3466b3b6e"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.43.2-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.43.2-app.bin",
+      "size": 572132,
+      "sha256": "c569d47cf2d4b7785c21b4613c4a7fdd7e39f5b09a79c0437e1bc7ece3387ce7"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.43.2.json",
+      "size": 431,
+      "sha256": "08ad4d9168794c487779ac41d46d59f2fa38f0e9428973ace4889cfd68012f6d"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 568212,
+      "sha256": "4a069d7c6c3003c54803ce9b8157069415386e2ba69a5e4f4edf9f2b13f63d55"
+    }
+  },
+  "build_manifest_sha256": "dc7f83201a706222e602043477716ef0eddb58746140c06b7eb8675ec4f4083a",
+  "build": "release run 49335973008: image 572132 B; RAM .data+.bss 20740 B of 24960; pool 419932 B of 428160; app flash left: 9432 B of the 581,564 B slot",
+  "ci_runs": {
+    "release": 49335973008,
+    "freeze_pr": 1943
+  },
+  "coverage": "release/coverage/v1.43.2: prepared from release/coverage/v1.43.1 with --historical: v1.43.1's measurement shown as historical (owner ruling 'skip', D-147)",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.3 s emulated in 80.0 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1432/build/emu/boot)",
+  "source_diff": "source diff v1.43.1..F (firmware/, web/src, tools/ build inputs):\n firmware/src/modular.c            |  2 +-\n firmware/src/presets.h            |  2 +-\n firmware/src/usb.c                | 41 ++++++++++++++++++++++++------------\n firmware/test/host_ui.h           |  2 +-\n firmware/test/usb_test.c          | 44 ++++++++++++++++++++++++++-------------\n tools/old_format_known.txt        |  5 +++++\n web/scripts/released-factory.json |  3 ++-\n 7 files changed, 68 insertions(+), 31 deletions(-)\n\ndiff --git a/firmware/src/modular.c b/firmware/src/modular.c\nindex 5d0c7ed94..00340d8a9 100644\n--- a/firmware/src/modular.c\n+++ b/firmware/src/modular.c\n@@ -8,7 +8,7 @@\n #define FELUCCA_ID \"FM-1_7000000\"  /* package identity (build.py: the .fwsc marker string): FM-1_7MMmmpp, 7000000 dev / CI */\n #endif\n #ifndef FELUCCA_VERSION\n-#define FELUCCA_VERSION \"v1.43.1-DEV\"\n+#define FELUCCA_VERSION \"v1.43.2-DEV\"\n #endif\n #define FELUCCA_FLASH 1\n #define FELUCCA_OTA 1\ndiff --git a/firmware/src/presets.h b/firmware/src/presets.h\nindex aa6ad5089..61e6d7765 100644\n--- a/firmware/src/presets.h\n+++ b/firmware/src/presets.h\n@@ -84,7 +84,7 @@ static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SET\n     {0x969c2cu, 0x1fffffull},   /* v1.23.0 */\n     {0xabb57bu, 0x1fffffull},   /* v1.34.0 .. v1.34.1 */\n     {0xb126c6u, 0x1fffffull},   /* v1.38.0 .. v1.39.1 */\n-    {0xb5d20bu, 0x1fffffull},   /* v1.40.0 .. v1.43.0 */\n+    {0xb5d20bu, 0x1fffffull},   /* v1.40.0 .. v1.43.1 */\n     {0xb74",
+  "full_scenarios": "reused (owner ruling 'skip'): v1.43.1's 1101 of 1101 checks passed",
+  "smoke": "reused (owner ruling 'skip'): v1.43.1's emu:smoke: passed; 327 checks, 0 failed, 0 level warnings; 592.7 s emulated in 386.0 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1431/build/emu/smoke.log)",
+  "one_core_scenario": "reused (owner ruling 'skip'): v1.43.1's 9 of 9 checks passed",
+  "old_format": [
+    "reused (owner ruling 'skip'; no engine file changed): v1.43.1's tools/old_format.sh v1.43.0 on F: exit 1 (engine files changed: firmware/src/engine.c, firmware/src/engine.h, web/src/engine.ts, web/src/modules.ts; patch format 79 unchanged) (old_format v1.43.0 exit 1 only on steps-ratchet-swing and steps-ratchet-swing-trig, the two #1927 kits above (v1.43.0's binaries of them render as today's engine renders that kit); every other older binary renders bit-identically. tools/old_format_known.txt gets the lines 'v1.43.0 steps-ratchet-swing' and 'v1.43.0 steps-ratchet-swing-trig' in a pull request after the tag (tools/ must equal F on the release branch, D-105), as 1.43.0's #1916 did.)",
+    "reused (owner ruling 'skip'; no engine file changed): v1.43.1's tools/engine_exact.sh v1.43.0 on F: exit None (engine_exact v1.43.0 differs on three kits only, each by design: steps-countin-early (new in #1933, issue #1918, D-1576; v1.43.0's engine records nothing for an early note, which is what the kit tests) and steps-ratchet-swing / steps-ratchet-swing-trig (#1927, D-1575: the kit chooses pattern 1 then 0 while running, and its second track has no pattern 1, so it now takes the choice at once and its pass goes on instead of waiting and restarting at the switch). Traced: those two kits render differently with #1927's merge 9d15fba48 than with its parent, and identically with 9d15fba48 and F; steps-patterns and steps-song do not change with #1927. golden.sh exit 0 on F (both engines agree). Every other kit and the factory patches are bit-identical, also with the buffers poisoned.)",
+    "reused (owner ruling 'skip'; no engine file changed): v1.43.1's tools/golden.sh on F: exit 0"
+  ],
+  "hardware": {
+    "method": "build/release-1.43.2/prep/rig1432.sh: rig A alone (the test rig: USB 0x01140000, serial 415035443333360f105d4c5c0720da78), from the shipped 1.43.1 at snap-normal1431, restored to it after; criteria in its header, written before the run; rig B not used",
+    "verdict": {
+      "checks": {
+        "install exit 0, INFO 1.43.2": true,
+        "MIDI port named both ways": true,
+        "info exit 0": true,
+        "store exit 0": true,
+        "return: other sizes 0": true,
+        "return: dropped 0": true,
+        "return: 44 and 45": true,
+        "player: jumps, overloads 0, frames in": true,
+        "uac: overruns, missed, stalls 0 over the run": true
+      },
+      "player": {
+        "actual_rate": 44118.2591251395,
+        "first_out_ht_ns": 2810699732814916,
+        "first_out_st": 1508,
+        "in_frames": 1235456,
+        "in_ht_ns": 2810727698465833,
+        "in_jump_frames": 0,
+        "in_jumps": 0,
+        "in_peak": 0,
+        "in_st": 1235314,
+        "out_calls": 2413,
+        "out_frames": 1235456,
+        "out_ht_ns": 2810727724260125,
+        "out_jump_frames": 0,
+        "out_jumps": 0,
+        "out_st": 1236452,
+        "overloads": 0,
+        "rate_scalar": 0.9995861322386338,
+        "running_somewhere": 1,
+        "t_ns": 2810727712838583
+      },
+      "descriptors_recorded": {
+        "bcdDevice": 1072,
+        "interfaces": [
+          "IOUSBHostInterface@0",
+          "IOUSBHostInterface@1",
+          "IOUSBHostInterface@2",
+          "IOUSBHostInterface@3",
+          "IOUSBHostInterface@4"
+        ],
+        "midi_server_on": "yes"
+      },
+      "all_pass": true
+    },
+    "restored": true,
+    "triage": "harness fault, re-done by hand: rig1432.sh's restore ran without MIDI_PREFLIGHT_CHROME=no-editor-tabs, so its preflight stopped it (restore-exit-first.txt, kept); run again with it at 11:07: restored to snap-normal1431, rigsnap identical, state ok (restoreA2). Every rig check passed in the one run.",
+    "originals": "build/release-1.43.2/qual/rig-A"
+  },
+  "reused": [
+    "per-PR CI and targeted checks (green at merge): #1942, #1941; the freeze #1943; main's CI on F (qual/pipeline.log)",
+    "from v1.43.1's record (owner ruling 'skip'; no engine, UI, factory or font input changed, and the emulator does not emulate USB): the full emu:scenarios (1101 of 1101 checks passed), emu:smoke (emu:smoke: passed; 327 checks, 0 failed, 0 level warnings; 5), oneCore (9 of 9 checks passed), engine_exact / old_format / golden (tools/old_format.sh v1.43.0 on F: exit 1 (engine files changed: firmware/src/eng; tools/engine_exact.sh v1.43.0 on F: exit None (engine_exact v1.43.0 differs on t; tools/golden.sh on F: exit 0), host tests in its release rc run",
+    "coverage: v1.43.1's record prepared as historical for v1.43.2 (release/coverage/v1.43.2; owner ruling, no remeasure)",
+    "rig checks reused from v1.43.1's record (owner ruling): s1 (v1.43.1's record (qual/rig-A)), c1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), c3 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), q18 (v1.43.1's record (qual/rig-A)), m1 (v1.43.1's record (qual/rig-A)), m2 (v1.43.1's record (qual/rig-A)), q1 (v1.43.1's record (qual/rig-A)), q2 (v1.43.1's record (re-judged: rig-rejudge1)), q3 (v1.43.1's record (qual/rig-A)), q4 (v1.43.1's record (re-judged: rig-rejudge0)), q5 (v1.43.1's record (qual/rig-A)), q6 (v1.43.1's record (qual/rig-A)), q7 (v1.43.1's record (qual/rig-A)), q8 (v1.43.1's record (re-judged: rig-rejudge0)), q9 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all, re-judged: rig-rejudge0))), q10 (v1.43.1's record (re-judged: rig-rejudge0)), q11 (v1.43.1's record (re-judged: rig-rejudge1)), q12 (v1.43.1's record (re-judged: rig-rejudge0)), q13 (v1.43.1's record (qual/rig-A)), q14 (v1.43.1's record (qual/rig-A)), q15 (v1.43.1's record (qual/rig-A)), q16 (v1.43.1's record (qual/rig-A)), q17 (v1.43.1's record (qual/rig-A)), r8 (v1.43.1's record (qual/rig-A)), B-ble3 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all, re-judged: rig-rejudge0))), mB (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), A3 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), c0 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), A5 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), A6 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), p3 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), t1 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), n2 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), n3 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), n4 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), r1 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), r2 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), u1 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))), j1 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-rejudge1))), w1 (v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-rejudge1))), b0 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), b1 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), b2 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), b3 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), b4 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), b5 (v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)), b6 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), b7 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), b8 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), b9 (v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)), k1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), n1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), up0 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), up1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0), a1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2), u2 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)), p1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)), p2 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2), w3 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)), r5 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2), cpu1 (v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2)",
+    "supporting, not counted: Win1897's rig A session on #1942's CI package (build/win1897/rigA-run-49328830898)"
+  ],
+  "reused_hardware": {
+    "s1": {
+      "ok": true,
+      "what": "state 8 ok, 0 FAIL (state.json); by area and page: 4 of 4",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "c1": {
+      "ok": true,
+      "what": "RC {'n': 42, 'median_ms': 3.11, 'mean_ms': 3.22, 'sd_ms': 0.63, 'p05_ms': 2.92, 'p95_ms': 3.41, 'first_ms': 7.14, 'steady_median_ms': 3.11, 'steady_sd_ms': 0.15} (1.41.0's c1: steady median 3.07 sd 0.07, first 11.47)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "c3": {
+      "ok": true,
+      "what": "{\"latency_us\": 3441.97998046875, \"run1_pulses\": 8, \"after_stop\": 0, \"spp_first_us\": -460.7548828125, \"stall_extra\": 0, \"run3_pulses\": 8, \"run3_offsets_us\": [-573, -530, -513, -372, -198, -22, -81, -359], \"diag216\": [500028, 4294965333, 5751, 4294966753, 0, 762, 0, 0]}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "q18": {
+      "ok": true,
+      "what": "the card: 'QUICK START | SELECT | devices | ALGO | device pages | PRESET | device presets | HOME | + | PRESET | patches | PLAY | + | PRESET | tempo | adjust values | SEQ | + | GLO | undo | + | PRESS | OCT- | OCT+ | TO SEE CONTROLS FOR CURRENT PAG | HOME |  dismiss     | HOME | + | SAVE |  forever'; rows present ['devices', 'device pages', 'device presets', 'patches', 'tempo', 'adjust values', 'undo'] (want all 7); after HOME: \"IO 4 | VCO | 8' | RANGE | OFF | SUB | 0.00 | MOD | MOD | PW MODE | PRESET: prese\"",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "m1": {
+      "ok": true,
+      "what": "12 of 12 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 137', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'OFF'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'OFF', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'OFF', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'OFF'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '50%', 'LIMITER': '-6 DB'}; SOUND > EQ: {'LOW': '+8.0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'IGNORE'}; LINK > BT SYNC: {'SYNC': 'OFF', 'GROUP': 'A', 'START': 'LEAD ONLY'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'ON'}; SYSTEM > UPDATE:",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "m2": {
+      "ok": true,
+      "what": "GLO: ['TIME', 'TEMPO']; ALGO -1: ['TIME', 'SYNC OUT']; HOME: ['TIME', 'TEMPO']; HOME: ['IO 4', 'VCO']; GLO: ['TIME', 'TEMPO']; SELECT -1: ['SYSTEM', 'PANEL']; SELECT +1: ['TIME', 'TEMPO']; GLO: ['IO 4', 'VCO']",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q1": {
+      "ok": true,
+      "what": "COUNT-IN shown True ('COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRES'); MIDI Start on USB [2150] ms after REC (want >= 1900, a bar 2000); count-ins 0, clicks 4; REC shown after True; the key -248 ms from the downbeat; TRACK_NOW notes (start, len, pitch) [] (the key's: []; want none when it came > 82 ms early, one at start 0 within 62 ms)",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q2": {
+      "ok": true,
+      "what": "COUNT-IN shown within 1.5 s False; own count-ins 0 (want 0); REC shown True; the key ~3.42 s after the MIDI Start (seen): step ~12; TRACK_NOW notes [(0, 1, 60), (4, 1, 60), (8, 1, 60), (11, 1, 53), (12, 1, 60)] (one within 1 step: [(11, 1, 53)])",
+      "from": "v1.43.1's record (re-judged: rig-rejudge1)"
+    },
+    "q3": {
+      "ok": true,
+      "what": "{'P02 at load': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PATTERN 02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | '}, 'screen': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'kept': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'P02 changed': {'LEN': '16', 'RATE': '1/16', 'SWING': None, 'bar': 'RATE 1/16 (P02 OWN) | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A'}, 'browser P02': True, 'P02 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P2: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'browser P01': True, 'P01 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P1: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'P02 after': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PAT",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q4": {
+      "ok": true,
+      "what": "P01 odd-step lateness [0.14, -0.09, 0.0, -0.0, -0.0, -0.02, -0.0, 0.0] (0 +-2), P02 [249.87, 249.93, 249.95, 249.93, 249.93, 249.96, 249.96, 249.95] (250 +-3); P02's own swing on its page: 'SW 75%' (re-judged: 'P02 OWN' is the setting's bar message, not the page at rest)",
+      "from": "v1.43.1's record (re-judged: rig-rejudge0)"
+    },
+    "q5": {
+      "ok": true,
+      "what": "onsets a bar [4, 4, 2, 4, 4, 2] (want [4, 4, 2, 4, 4, 2]: P01, P01, P02, P01, P01, P02)",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q6": {
+      "ok": true,
+      "what": "onsets a bar: before [4, 4], after the take [8, 8], SEQ + GLO [4, 4], again [8, 8] (want 4, 8, 4, 8)",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q7": {
+      "ok": true,
+      "what": "onsets a pass [4, 6, 4, 4] (want 4, 6..7 with the latch at 3.24 s, 4, 4); FILL TO END OF PASS shown True",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q8": {
+      "ok": true,
+      "what": "the take's notes in a bar [0, 375, 500, 875, 1001, 1376, 1501, 1875] (ms from its first); after the erase [0, 375, 500, 1875]; erased [875, 1001, 1376, 1501] (4 contiguous, the playhead's span under SEQ + LFO); per full bar [4, 4, 4] (want 4 each)",
+      "from": "v1.43.1's record (re-judged: rig-rejudge0)"
+    },
+    "q9": {
+      "ok": true,
+      "what": "passes from step 1 [[0.0, 1124.8, 1312.3, 1499.8], [-0.5, 1124.5, 1311.9, 1499.5], [-0.5, 1124.5, 1311.9, 1499.6]] (want 0, 1125, 1312.5, 1500 +-20)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all, re-judged: rig-rejudge0))"
+    },
+    "q10": {
+      "ok": true,
+      "what": "QUANTIZE 100%; onsets in a pass from step 1 (ms) [0, 1124, 1125, 1312, 1500, 2624, 2625, 3000] (the key at 2250 straight: want 2625 +-10, none at 2250)",
+      "from": "v1.43.1's record (re-judged: rig-rejudge0)"
+    },
+    "q11": {
+      "ok": true,
+      "what": "onsets (ms from the first) [0, 500, 1000, 1500, 2000, 2500, 3000, 3500] (want 0..3500 every 500 ms, none from 4000: both tracks switch at B's pass end)",
+      "from": "v1.43.1's record (re-judged: rig-rejudge1)"
+    },
+    "q12": {
+      "ok": true,
+      "what": "bars [4, 2, 4] (want 4, 2), the screen shows NEXT: ENTRY 02 (the cue's time stamp is the screen read's end: not judged, as 1.43.0's re-judge)",
+      "from": "v1.43.1's record (re-judged: rig-rejudge0)"
+    },
+    "q13": {
+      "ok": true,
+      "what": "onsets a bar: before [4, 4], after the take with its erase [4, 4] (first half 4, second 0 = 4 a bar), SEQ + GLO [4, 4] (want 4, 4: the quarters back, the offbeats gone); halves after undo in q13-undo.json",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q14": {
+      "ok": true,
+      "what": "take 1: F3 pressed 27 ms before the downbeat and let go before it: recorded [(0, 1, 53)] (want one at start 0); A3 548 ms before it: recorded [] (want none); all takes [{'A3 ms': -548, 'F3 ms': -27, 'notes': [(0, 1, 53), (0, 1, 60), (4, 1, 60), (8, 1, 60), (12, 1, 60)], 'aimed latency': 144}]",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q15": {
+      "ok": true,
+      "what": "onsets a bar: P01 [4, 4] (want 4, 4: as before the copy), P02 [6, 6] (want 4 + the 2 keys); {'SEQ page': 'STEPS 1 ARM G#3-D#4 P01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3', 'copy ms': 667, 'REC ms': 963, 'keys ms': [1251, 1750], 'after': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3', 'P01 bar': 'PATTERN 01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B', 'P02 bar': 'PATTERN 02 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B'}",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q16": {
+      "ok": true,
+      "what": "{'device page': 'MAIN | PAGE | SEQ HELD + | 0.00 | MORPH | BLACK | mute | WHITE | solo | PLAY | play once | 120 | TEMPO | bpm | FX | fill | FX | twice: latch fill | GLO | undo | - | - | ARM STEPS 1 | 120 | = OCT =', 'device page, let go': 'STEPS 1 ARM G#3-D#4 P01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARMED  ALGO track  S | KEYS play  SELECT view  OCT oct', 'SEQ page': 'STEPS 1 ARM G#3-D#4 P01 | SEQ HELD + | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARMED  ALGO track  S | SEL | load pattern', 'SEQ page, let go': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT =', 'SEQ + FX': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT =', 'SEQ + FX, let go': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT ='}",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "q17": {
+      "ok": true,
+      "what": "{'device': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | FROM EDITOR | KEYS WIRED | 120 | = OCT =', 'settings': 'TIME | TEMPO | PATCH 120 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | COUNT-IN | CLICK | PRESET patches  SAVE close  GLO | FROM EDITOR | KEYS WIRED | 120 | = OCT =', 'SONG stopped': 'SONG 1 STOPPED | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  SEQ+REC ', 'SONG plays': 'SONG 1 PLAYS | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  LFO next', 'SONG stopped again': 'SONG 1 STOPPED | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  SEQ+REC '}",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "r8": {
+      "ok": true,
+      "what": "{'pages_seen': 32, 'dco2': True, 'dcw2': True, 'dca2': True}",
+      "from": "v1.43.1's record (qual/rig-A)"
+    },
+    "B-ble3": {
+      "ok": true,
+      "what": "rerun (clocksurvey143): [{'i': 1, 'interval_ms': 30.0, 'n': 8, 'first_ms': 18.83, 'median_ms': 6.53, 'sd_ms': 0.55, 'put_back': True, 'net_ms': 3.46}, {'i': 2, 'interval_ms': 30.0, 'n': 52, 'first_ms': 6.64, 'median_ms': 6.38, 'sd_ms': 0.28, 'put_back': True, 'net_ms': 3.31}, {'i': 3, 'interval_ms': 30.0, 'n': 52, 'first_ms': 6.77, 'median_ms': 6.3, 'sd_ms': 0.49, 'put_back': True, 'net_ms': 3.23}]; only connection 1's first step is off (18.83 vs median 6.53): the known issue #1855 (owner ruling, 1.41.2)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all, re-judged: rig-rejudge0))"
+    },
+    "mB": {
+      "ok": true,
+      "what": "12 of 12 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 125', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'COUNT-IN'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'ON', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'ON', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'AUTO'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '100%', 'LIMITER': 'OFF'}; SOUND > EQ: {'LOW': '0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'ALLOW'}; LINK > BT SYNC: {'SYNC': 'OFF', 'GROUP': 'A', 'START': 'LEAD ONLY'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'ON'}; SYSTEM > UPDATE: ",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "A3": {
+      "ok": true,
+      "what": "LINKED after 1.1 s; FORGET 06DF; rig B is Matryoshka 06DF",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "c0": {
+      "ok": true,
+      "what": "recording offset D = B - A = 0.23 ms (sd 0.08); 1.41.1 LinkLag 0.4..0.5",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "A5": {
+      "ok": true,
+      "what": "follower - leader - D: {'n': 26, 'first_ms': 0.64, 'median_ms': 0.47, 'sd_ms': 0.06} (1.41.1: +0.47 sd 0.12, first +17.91; #1855: first within 2 ms); leader 26 onsets, follower 26; MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 250 ticks; noise 260 us, residual mean -43 us, the last tick filtered +105 us from its own time",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "A6": {
+      "ok": true,
+      "what": "follower - leader - D: {'n': 27, 'first_ms': 1.28, 'median_ms': 1.28, 'sd_ms': 0.11} (1.41.1: +1.18 sd 0.22, first +10.68; #1855: first within 2 ms); leader 27 onsets, follower 27; MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 272 us, residual mean 212 us, the last tick filtered -484 us from its own time",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "p3": {
+      "ok": true,
+      "what": "the clock crossed: rig B locked and played 26 steps with rig A's 26",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "t1": {
+      "ok": true,
+      "what": "{'A->B': {'set': '3/4', 'follower_now': '3/4', 'follower_after_start': '3/4', 'ts_taken': 1}, 'B->A': {'set': '7/8', 'follower_now': '7/8', 'follower_after_start': '7/8', 'ts_taken': 7}}; rig B after rig A went back to 4/4: 4/4",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "n2": {
+      "ok": true,
+      "what": "rig B CLICK COUNT-IN: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 4 (want 4); rig A clicks 4 (want 4); Bar Markers sent by rig A 0; downbeat and after: {'n': 15, 'first_ms': 0.59, 'median_ms': 0.82, 'sd_ms': 0.13}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "n3": {
+      "ok": true,
+      "what": "rig B CLICK OFF: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 0 (want 0); rig A clicks 4 (want 4); Bar Markers sent by rig A 1; downbeat and after: {'n': 15, 'first_ms': 0.68, 'median_ms': 0.59, 'sd_ms': 0.03}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "n4": {
+      "ok": true,
+      "what": "play once on rig A: COUNT-IN on rig B True, rig B count-ins taken 1, clicks 4 (want 4); 4 steps paired, first 0.68 ms, offsets [0.68, 0.7, 0.61, 0.66]; leader 4 steps, follower 4 (both stop by themselves; #1868: equal)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "r1": {
+      "ok": true,
+      "what": "REC on rig B during the count-in: False; rig B count-ins taken 1; rig B's screen after the downbeat 'COUNT-IN 4 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 |'; TRACK_NOW frames from rig B 0, with notes 0",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "r2": {
+      "ok": true,
+      "what": "REC on rig B during the count-in: True; rig B count-ins taken 1; rig B's screen after the downbeat 'REC STEPS 1 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 '; TRACK_NOW frames from rig B 4, with notes 4",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "u1": {
+      "ok": true,
+      "what": "rig A TUNING JI C: rig B TUNING EQUAL -> MTS, tunings taken 1",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-all))"
+    },
+    "j1": {
+      "ok": true,
+      "what": "rig A catch-ups sent 1, rig B Song Position + Continue taken 1; rig B joined with 30 of rig A's 38 steps, its first 16: {'n': 16, 'first_ms': 1.49, 'median_ms': 1.09, 'sd_ms': 0.23}; then the palette switch: rig A 'last switch at run tick 960 (bar 96 ticks), 1 switches', rig B 'last switch at run tick 960 (bar 96 ticks), 1 switches'",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-rejudge1))"
+    },
+    "w1": {
+      "ok": true,
+      "what": "entry 2 from rig A: rig A 'last switch at run tick 192 (bar 96 ticks), 2 switches'; rig B 'last switch at run tick 192 (bar 96 ticks), 2 switches'; rig B palette switches taken 1, entry 1, bar 2 (rig A sent bar 2)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (the first candidate 2d9ede5d (qual/F1/rig-rejudge1))"
+    },
+    "b0": {
+      "ok": true,
+      "what": "rig A: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'OFF', {'set': 0}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'TOGETHER', {'together': True}), ('AT ONCE', 'AT ONCE', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: [] | rig B: [('start', 'OFF', {'set': 0}), ('LEAD', 'LEADING', {'set': 1}), ('FOLLOW', 'LISTENING', {'set': 2}), ('OFF', 'OFF', {'set': 0}), ('GROUP H', 'H', {'group': 'H'}), ('GROUP A', 'A', {'group': 'A'}), ('TOGETHER', 'TOGETHER', {'together': True}), ('AT ONCE', 'AT ONCE', {'together': False}), ('FM-1 LINK ON: SYNC OFF', 'OFF', {'set': 0}), ('SYNC LEAD', 'LEADING', {'set': 1}), ('FM-1 LINK after SYNC LEAD', 'OFF', {})]; wrong: []",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "b1": {
+      "ok": true,
+      "what": "Matryoshka 9F3F: {30: {'mean_ms': 34.61, 'max_ms': 613.66, 'clean_pct': 46.0, 'usb_sd_ms': 0.16, 'drift_ms': 0.15, 'noeng': 0, 'lead_iv_ms': 34.68}, 50: {'mean_ms': 53.72, 'max_ms': 1456.04, 'clean_pct': 74.0, 'usb_sd_ms': 0.29, 'drift_ms': -0.64, 'noeng': 0, 'lead_iv_ms': 54.78}} (want the leader's own spacing iv..iv+10 ms, USB sd < 0.5 ms, no stamp without the engine; the probe's max gap and drift recorded)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "b2": {
+      "ok": false,
+      "what": "30 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 104, 'mean': -0.16, 'sd': 0.21, 'worst': 0.39, 'drift': -0.52}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)",
+      "owner_ruling": {
+        "owner": "michael glaviano",
+        "words": "Ship it",
+        "date": "2026-12-12",
+        "decision": "ship 1.43.0 with b2's -0.52 ms 60 s drift accepted (waived)",
+        "via": "chat, Main"
+      }
+    },
+    "b3": {
+      "ok": true,
+      "what": "50 ms: rig B heard the leader after 0.2 s, SYNC 'WITH 9F3F' (rig A ...9F3F); offsets after 5 s {'n': 102, 'mean': -0.54, 'sd': 0.1, 'worst': 0.64, 'drift': 0.16}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "b4": {
+      "ok": true,
+      "what": "starts 2 -> 3; worst offset within 0.5 s of a jump 14.5 ms (< 80); after 0.5 s: max |offset| 0.52 ms (<= 1) over 90 onsets",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "b5": {
+      "ok": true,
+      "what": "starts 3 -> 4; worst in the ramp 1.6 ms (< 15); 1..6 s after: max 0.53 ms (<= 1)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (qual/rig-F2)"
+    },
+    "b6": {
+      "ok": true,
+      "what": "AT ONCE: starts +10, stops +10; per PLAY [{'lead_first_ms': 1140.2, 'fol_join_ms': -0.4, 'paired': [-0.43, -0.41, -0.45, -0.42, -0.4], 'fol_after_ms': -0.4}, {'lead_first_ms': 150.4, 'fol_join_ms': 499.6, 'paired': [-0.4, -0.32, -0.22, -0.27, -0.27], 'fol_after_ms': -0.3}, {'lead_first_ms': 144.3, 'fol_join_ms': 499.8, 'paired': [-0.16, -0.16, -0.21, -0.14, -0.14, -0.14], 'fol_after_ms': -0.1}, {'lead_first_ms': 142.9, 'fol_join_ms': 499.9, 'paired': [-0.09, -0.04, -0.01, -0.02, 0.03], 'fol_after_ms': 0.0}, {'lead_first_ms': 148.1, 'fol_join_ms': 500.0, 'paired': [0.05, 0.1, 0.12, 0.1, 0.1, 0.07], 'fol_after_ms': 0.1}, {'lead_first_ms': 143.8, 'fol_join_ms': 500.0, 'paired': [0.06, 0.08, 0.09, 0.07, 0.06], 'fol_after_ms': 0.1}, {'lead_first_ms': 150.1, 'fol_join_ms': 500.1, 'paired': [0.08, 0.09, 0.09, 0.07, 0.04, 0.06], 'fol_after_ms': 0.1}, {'lead_first_ms': 146.9, 'fol_join_ms': 500.0, 'paired': [0.04, 0.09, 0.09, 0.04, 0.03], 'fol_after_ms': 0.0}, {'lead_first_ms': 143.8, 'fol_join_ms': 500.0, 'paired': [0.05, 0.04, -0.01, -0.01, 0.04, 0.01], 'fol_after_ms': 0.0}, {'lead_first_ms': 150.8, 'fol_join_ms': 500.0, 'paired': [-0.05, 0.07, 0.06, 0.06, 0.08], 'fol_after_ms': 0.1}]",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "b7": {
+      "ok": true,
+      "what": "TOGETHER: starts +10, stops +10; per PLAY [{'lead_first_ms': 908.6, 'fol_join_ms': 0.2, 'paired': [0.18, 0.13, -0.02, 0.03, 0.01, 0.02], 'fol_after_ms': 0.0}, {'lead_first_ms': 405.9, 'fol_join_ms': 0.0, 'paired': [0.03, 0.03, 0.05, 0.06, 0.06, 0.04], 'fol_after_ms': 0.0}, {'lead_first_ms': 399.6, 'fol_join_ms': 0.1, 'paired': [0.05, -0.02, -0.02, 0.03, -0.02, -0.01], 'fol_after_ms': -0.0}, {'lead_first_ms': 404.9, 'fol_join_ms': -0.0, 'paired': [-0.02, -0.02, -0.06, -0.04, -0.07, 499.92], 'fol_after_ms': 499.9}, {'lead_first_ms': 407.7, 'fol_join_ms': -0.1, 'paired': [-0.11, -0.04, -0.06, -0.17, -0.11, -0.15], 'fol_after_ms': 499.8}, {'lead_first_ms': 404.1, 'fol_join_ms': -0.2, 'paired': [-0.2, -0.26, -0.26, -0.28, -0.27, 499.72], 'fol_after_ms': 499.7}, {'lead_first_ms': 414.6, 'fol_join_ms': -0.3, 'paired': [-0.28, -0.29, -0.33, -0.33, -0.35, -0.41], 'fol_after_ms': -0.3}, {'lead_first_ms': 416.2, 'fol_join_ms': -0.5, 'paired': [-0.46, -0.47, -0.46, -0.49, -0.51], 'fol_after_ms': -0.5}, {'lead_first_ms': 403.5, 'fol_join_ms': -0.4, 'paired': [-0.44, -0.49, -0.42, -0.39, -0.44, -0.39], 'fol_after_ms': -0.4}, {'lead_first_ms': 420.9, 'fol_join_ms': -0.4, 'paired': [-0.37, -0.3, -0.3, -0.32, -0.3], 'fol_after_ms': -0.3}]",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "b8": {
+      "ok": true,
+      "what": "CLOCK OUT read back 'ON'; ON: 264 clocks, 48.00 a second (want 48 +-1 %), Start / Continue 1, Stop 1; CLOCK OUT OFF: 0 clocks in 5 s",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "b9": {
+      "ok": true,
+      "what": "LOST after 2.5 s (<= 3); rig B onsets while lost 14 (plays on); starts +1 (the run's + at most one new); 2..8 s after LEAD again: max |offset| 0.11 ms (<= 1)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record (re-judged: rig-F2b)"
+    },
+    "k1": {
+      "ok": true,
+      "what": "K4 read ['OFF', 'COUNT-IN', 'ALWAYS']; clicks started in 4 s running: ALWAYS 9, OFF 0; put back OFF (was OFF)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "n1": {
+      "ok": true,
+      "what": "COUNT-IN shown True (COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | FROM EDITOR | KEYS WIRED | 120 | = OCT =); count-ins 1, clicks 4; REC on the screen after it False",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "up0": {
+      "ok": true,
+      "what": "control on 1.41.2: {'bytes': 804, 'chunks': 2, 'acks': [0, 1], 'read_back_same': False, 'deleted': 8, 'ok': False} (want chunk 1 refused with 1, bad offset or size: the bug #1849 fixes; nothing stored)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "up1": {
+      "ok": true,
+      "what": "{'bytes': 804, 'chunks': 2, 'acks': [0, 0], 'read_back_same': True, 'deleted': 0, 'ok': True} (1.42 keeps chunk 0 across LIVE, PRESETS, SLOT_INFO; up0 on 1.41.2 for contrast: control on 1.41.2: {'bytes': 804, 'chunks': 2, 'acks': [0, 1], 'read_back_same': False, 'deleted': 8, 'ok': False} (want)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.42.0"
+    },
+    "a1": {
+      "ok": true,
+      "what": "{'tuning': 'ADAPT', 'out_on': 'ON', 'E_minus_C': -13.68, 'G_minus_C': 1.95, 'back': 'EQUAL', 'out_back': 'OFF'}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2"
+    },
+    "u2": {
+      "ok": true,
+      "what": "rig A sent 6 tunings, rig B took 6 and reads MTS; follower - leader - D median +0.66 ms, sd 0.20 (26 steps)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)"
+    },
+    "p1": {
+      "ok": true,
+      "what": "ARP 0 both ways, keys 8 both ways, peer 1",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)"
+    },
+    "p2": {
+      "ok": true,
+      "what": "808 KIT on rig A with SC OUT on: rig B took 32 MIDI messages during 16 kicks (CC 119 = velocity then 0 each: 32)",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2"
+    },
+    "w3": {
+      "ok": true,
+      "what": "6 switches shown, counted 1 each, late 0, no SINE; the 2.07 s gap is the recording's lead-in before PLAY",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2 (re-judged there)"
+    },
+    "r5": {
+      "ok": true,
+      "what": "{'heard_us_max': 1524, 'heard_halves_max': 1, 'sidebar_ok': True, 'next_ok': True}",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2"
+    },
+    "cpu1": {
+      "ok": false,
+      "what": "VERNON 100 1185 -> 1208 us (+1.88 %) against a limit of +1.38 % (controls +0.38 %); ELVIRA 2 -0.50 %, WT HEAVY 8 +0.12 %; late 0, shed 0",
+      "from": "v1.43.1's record, reused there from v1.43.0's record, reused there from v1.41.2",
+      "owner_ruling": {
+        "by": "owner (michael glaviano), chat 2026-12-11, via the main agent: \"yes to all\"",
+        "ruling": "accepted for 1.41.2",
+        "finding": "VERNON 100 +1.88 % against a limit of +1.38 % (rerun1), +4.26 % against +3.92 % (the original run); the instruction-cache layout effect (engine.c, #803), no late halves, nothing shed"
+      }
+    }
+  },
+  "not_tested": "Windows: no Windows machine here; the reporter of issue #1897 confirms the fix on Windows separately. The iPad path: not checkable here.",
+  "owner_rulings": {
+    "skip": {
+      "status": "given",
+      "date": "2026-12-14",
+      "source": "owner chat via the main agent",
+      "ruling": "\"Can we skip irrelevant runs and checks?\" Answered yes by the main agent: run CI on F, emu:boot --link on the candidate, a check that the firmware differs from v1.43.1 only in usb.c and version strings, and on rig A the install, the MIDI port with its name, m1_link info and one store, a short USB audio duplex, then the restore; skip the full emu:scenarios and emu:smoke, oneCore, engine_exact / old_format / golden, the coverage remeasure and every other rig check, reused from v1.43.1's record. Also: ship without waiting for the reporter's Windows test."
+    }
+  }
+}
