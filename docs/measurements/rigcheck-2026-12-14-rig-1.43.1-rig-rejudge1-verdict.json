@@ -1,0 +1,55 @@
+{
+ "all_pass": false,
+ "failed": [],
+ "missing": [
+  "S0"
+ ],
+ "required": [
+  "g0",
+  "S0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "q11",
+  "q2"
+ ],
+ "skipped": {},
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log, D-123) and emu:smoke passed (qual/scenarios.log) on the package add36266caef0115 named in qual/pipeline.log"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.1 s: x cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.43.1"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72188 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text d70d28a9: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "q2",
+   "ok": true,
+   "what": "COUNT-IN shown within 1.5 s False; own count-ins 0 (want 0); REC shown True; the key ~3.42 s after the MIDI Start (seen): step ~12; TRACK_NOW notes [(0, 1, 60), (4, 1, 60), (8, 1, 60), (11, 1, 53), (12, 1, 60)] (one within 1 step: [(11, 1, 53)])"
+  },
+  {
+   "id": "q11",
+   "ok": true,
+   "what": "onsets (ms from the first) [0, 500, 1000, 1500, 2000, 2500, 3000, 3500] (want 0..3500 every 500 ms, none from 4000: both tracks switch at B's pass end)"
+  }
+ ]
+}
