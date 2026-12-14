@@ -92,6 +92,9 @@ export interface ControlRow {
   effect: Effect;
   /** its words in a hint line on an FM-1 page (HINTS): the control's name, then a short word ("WHITE step") */
   hint?: string;
+  /** a row held with SEQ: its words on SEQ's sidebar (SEQ held alone a moment, help_ui.c seq_side): the other control's
+   * name, a space, then a short word ("BLACK mute"); set from SIDE below */
+  side?: string;
   /** what it does, at length, for the editor's help (else `does`) */
   help?: string;
   /** what it does in plain words for the editor's controls strip (#554, D-957), about 3 to 9 words with no width limit,
@@ -346,7 +349,7 @@ export const CONTROLS: ControlRow[] = [
     help: 'how many passes the entry plays before the next: ×1, ×2, ×4 or ×8 (the row shows X2..X8)' },
   { id: 'song-play', gesture: { do: [K('4')] }, does: 'song on / off', sheet: { song: 70 }, effect: 'song_play',
     help: 'right: the song plays; left: the pattern again' },
-  { id: 'song-cue', gesture: { do: [B('LFO')] }, does: 'play entry next', when: 'song_runs', sheet: { song: 75 }, effect: 'song_cue',
+  { id: 'song-cue', gesture: { do: [B('LFO')] }, does: 'play entry next', when: 'song_runs', sheet: { song: 75 }, effect: 'song_cue', hint: 'LFO next',
     help: 'the cursor’s entry plays next, on every track together where the longest track’s pass ends, whatever passes the entry playing has left (the bar says SONG 1 PLAYS, NEXT 05); LFO on that entry again takes it back. Stopped, PLAY starts from the cursor’s entry' },
   { id: 'song-sel', gesture: { do: [E('ALGO')] }, does: 'song 1-8', sheet: { song: 80 }, effect: 'song', hint: 'ALGO song' },
   { id: 'song-preset', gesture: { do: [E('PRESET')] }, does: 'selected pattern', sheet: { song: 90 }, effect: 'pattern', hint: 'PRESET pat' },
@@ -363,8 +366,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'SYSTEM › GUIDE: its text' },
   { id: 'menu-set', gesture: { do: [K('1234')] }, does: 'set', when: 'menu_page', sheet: { menu: 40 }, effect: 'set',
     help: 'the settings, which act at once' },
-  { id: 'menu-patches', gesture: { do: [E('PRESET')] }, does: 'patches', sheet: { menu: 60 }, effect: 'patch' },
-  { id: 'menu-save', gesture: { do: [B('SAVE')] }, does: 'save, close', sheet: { menu: 10 }, effect: 'save_close',
+  { id: 'menu-patches', gesture: { do: [E('PRESET')] }, does: 'patches', sheet: { menu: 60 }, effect: 'patch', hint: 'PRESET patches' },
+  { id: 'menu-save', gesture: { do: [B('SAVE')] }, does: 'save, close', sheet: { menu: 10 }, effect: 'save_close', hint: 'SAVE close',
     help: 'saves (the settings too) and closes the menu' },
   { id: 'menu-back', gesture: { do: [B('GLO'), B('HOME')] }, does: 'back', sheet: { menu: 70 }, listed: false, effect: 'back',
     help: 'GLO closes the menu, back where you were; HOME first goes to the area’s first page, as on a device page, and there closes the menu' },
@@ -460,6 +463,17 @@ for (const r of CONTROLS) {
   }
 }
 
+/** SEQ's sidebar (help_ui.c seq_side): each row held with SEQ, its words there. export-defs refuses a row held with SEQ
+ * that has none, and words wider than the sidebar */
+const SIDE: Record<string, string> = {
+  mute: 'BLACK mute', solo: 'WHITE solo', 'play-once': 'PLAY play once', fill: 'FX fill', 'fill-latch': 'FX twice: latch fill',
+  undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear track', 'clear-all': 'HOME clear all',
+  'pattern-browse': 'SEL load pattern', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
+  shift: 'ALGO/SELECT shift', 'rec-erase': 'K1-K4 erase locks', 'rec-erase-notes': 'LFO erase notes',
+  'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry',
+};
+for (const r of CONTROLS) if (SIDE[r.id]) r.side = SIDE[r.id];
+
 /** a hint line on an FM-1 page (FONT_S): its rows' hints in order, two spaces apart, after `lead`; an item's `text`
  * stands for the rows named (two rows in one: "BLACK/SELECT row"); `width`: the line's field in pixels. export-defs
  * writes each as HINT_<ID> into controls.h and refuses a line wider than its field */
@@ -481,9 +495,18 @@ export const HINTS: HintLine[] = [
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
   { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228 },
   { id: 'no_track', items: ['seq-back'], width: 224 },
-  // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room)
+  // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room). While the
+  // song shown plays, LFO's cue takes the delete's place: deleting an entry of a playing song is what an owner who does
+  // not know the cue does instead (the delete stays on the controls sheet)
   { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-repeat'], width: 224 },
   { id: 'song_2', items: ['song-sel', 'song-preset', 'song-delete', 'song-back'], width: 228 },
+  { id: 'song_2_runs', items: ['song-sel', 'song-preset', 'song-cue', 'song-back'], width: 228 },
+  // a device page's line above the footer (pages_ui.c page_row): PRESET's three jobs there; a device without presets,
+  // the two held ones
+  { id: 'device', lead: 'PRESET:', items: [{ row: 'device-presets', text: 'preset' }, { row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228 },
+  { id: 'device_plain', lead: 'PRESET:', items: [{ row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228 },
+  // a settings page's line (the same place): PRESET still steps the patches there
+  { id: 'menu', items: ['menu-patches', 'menu-save', { row: 'menu-back', text: 'GLO back' }], width: 228 },
 ];
 /** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW> */
 export const HINT_ROWS = ['sr-accent', 'sr-back', 'sr-back-sel', 'track', 'clear'];

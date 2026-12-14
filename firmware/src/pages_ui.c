@@ -13,6 +13,8 @@
  *   y  40  K1..K4: four full-width bars, each tinted in its knob's hue: an accent tab, the row's name, its value and unit
  *          right, the fill to the base value edged in the hue, an ivory tick where modulation has it; an empty slot where
  *          the page has no row. A knob turned moves its own bar in place: the slider and the number (#298)
+ *   y 211  the hint line (LK_HINT): what PRESET turns here, in the controls table's words (page_hint, D-1487); the bars
+ *          end 4 px above it
  *   y 225  the footer (LK_FH, sand): the patch, the tempo, the octave, the battery
  * SELECT and ALGO redraw the header's sections that changed and the bars; PRESET grows the footer into a toast for a
  * second (the slot's number, the patch's name, a dash per filled slot), drawn first, the page around it; when it goes,
@@ -1807,8 +1809,9 @@ static void geo_set(uint32_t y0, uint32_t y1)
 }
 static uint32_t row_y(uint32_t k) { return (4u * g_y0 + k * (g_y1 - g_y0 + ROW_GAP) + 2u) / 4u; }
 static uint32_t row_h(void) { return (g_y1 - g_y0 - 3u * ROW_GAP + 2u) / 4u; }
-/* the device page's and the menu's area for the bars */
-static void geo_page(void) { geo_set(LK_HH + 4u, FOOT_Y - 4u); }
+/* the device page's and the menu's area for the bars: above the hint line (LK_HINT, page_row) */
+#define LK_HINT 14u                                     /* the hint line's band above the footer: FONT_S's line */
+static void geo_page(void) { geo_set(LK_HH + 4u, FOOT_Y - 4u - LK_HINT); }
 
 /* what a bar shows; grid: a Matrix column's row (#525), its four pins `amt` (Q16) and the column the page turns `cur` */
 typedef struct {
@@ -2210,8 +2213,15 @@ static void line_out(uint32_t x0, uint32_t y, uint32_t w, uint32_t s0, uint32_t 
 {
     uint16_t *row = lcd_line;
     uint32_t i;
-    if (y >= toast_top && toast_up())
-        return;
+    if (toast_up()) {
+        if (y >= toast_top) {
+            scr_npend = 0;                              /* (its texts were not drawn: none to report) */
+            return;
+        }
+        for (i = 0; i < scr_npend; i++)                 /* (a text the toast cuts: what shows of it ends at the toast) */
+            if (y + scr_pending[i].h > toast_top)
+                scr_pending[i].h = (uint16_t)(toast_top - y);
+    }
     if (s0 || s1 < w) {                                 /* a part of the scanline: its pixels to the front (the texts */
         for (i = s0; i < s1; i++)                       /* announced still count from the whole one's x: scr_ox) */
             row[i - s0] = row[i];
@@ -2299,16 +2309,20 @@ static void drawn_note(uint32_t k, const bar_t *b)
     pg_drawn[k].ok = 1;
 }
 
-/* the page's bars as they are now (pages_now), for a draw */
+/* the page's bars as they are now (pages_now), for a draw, and its hint line */
 static bar_t pg_bar[PG_ROWS] UI_POOL;
+static const char *hint_now, *hint_drawn;              /* the hint line to draw, the one on screen (page_hint) */
+static const char *page_hint(void);
 static void bars_get(const ppage_t *pg)
 {
     uint32_t k;
     for (k = 0; k < PG_ROWS; k++)
         pages_row(pg, k, &pg_bar[k]);
+    hint_now = page_hint();
 }
 
-/* the device page's (or GLO's) scanline y, whole: the header, the bars and the night around them, the footer */
+/* the device page's (or GLO's) scanline y, whole: the header, the bars and the night around them, the hint line, the
+ * footer */
 static head_t hd_now;
 static foot_t ft_now;
 static void page_row(uint32_t y, uint16_t *row)
@@ -2324,11 +2338,39 @@ static void page_row(uint32_t y, uint16_t *row)
     }
     for (i = 0; i < 240u; i++)
         row[i] = P_NIGHT;
+    if (y >= FOOT_Y - LK_HINT) {                        /* (its baseline 3 px above the footer) */
+        if (hint_now)
+            text_at(row, 240, &FONT_S, y, FOOT_Y - 3u, hint_now, BAR_X, C_HINT);
+        return;
+    }
     for (k = 0; k < PG_ROWS; k++)
         if (y >= row_y(k) && y < row_y(k) + row_h()) {
             bar_row(&pg_bar[k], k, y - row_y(k), row, BAR_X);
             return;
         }
+}
+
+/* ---- the hint line (D-1487): a line in the controls table's words (controls.ts HINTS) between the bars and the footer,
+ * as the SEQ page has under its grid. A device page: what PRESET turns there, alone (the device's presets, when it has
+ * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO */
+static const char *page_hint(void)
+{
+    if (bar_w != BAR_W_FULL)                            /* (a sidebar shows, the palette or SEQ's: no line beside it) */
+        return 0;
+    return menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
+}
+/* the hint line again when another device changed it (SELECT, ALGO: pages_staged) */
+static void hint_draw(void)
+{
+    uint32_t y;
+    hint_now = page_hint();
+    if (hint_now == hint_drawn)
+        return;
+    for (y = FOOT_Y - LK_HINT; y < FOOT_Y; y++) {
+        page_row(y, lcd_line);
+        line_out(0, y, 240, 0, 240);
+    }
+    hint_drawn = hint_now;
 }
 
 /* rows y0..y1 of the page, columns x0..x1 */
@@ -2427,6 +2469,7 @@ static void toast_restore(const ppage_t *pg)
     head_layout(&hd_now);
     ft_drawn = foot_layout(&ft_now);
     page_out(top, 240, 0, 240);
+    hint_drawn = hint_now;
     batt_drawn = batt_shown();
     for (k = 0; k < PG_ROWS && pg_plain; k++)           /* (a bar it met: noted as it is now, the rest of it too) */
         if (row_y(k) + row_h() > top)
@@ -2478,6 +2521,7 @@ static void pages_staged(const ppage_t *pg)
         if (k < 3u && pages_stop())
             return;
     }
+    hint_draw();
     foot_draw(0);                                       /* (PRESET: another patch's name) */
     pg_strip_dirty = 0;
     pg_algo_due = 0;
@@ -2509,6 +2553,8 @@ static void pages_draw(int full)
             head_draw(0);
         for (k = 0; k < PG_ROWS; k++)
             pages_row_update(pg, k);
+        if (!knob)
+            hint_draw();                                /* (PRESET's next preset: the device's presets may have come or gone) */
         foot_draw(0);
         pg_row_dirty = 0;
         pg_strip_dirty = 0;
@@ -2529,6 +2575,7 @@ static void pages_draw(int full)
     head_layout(&hd_now);
     ft_drawn = foot_layout(&ft_now);
     page_out(head_free() ? 0u : LK_HH, 240, 0, 240);
+    hint_drawn = hint_now;
     if (head_free()) {
         hd_drawn = hd_now;
         hd_ok = 1;
