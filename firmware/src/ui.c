@@ -428,10 +428,12 @@ static void batt_mark_sync(void)
 }
 
 #define MSG_FRAME 3u                            /* a message's frame in the menu (bar_text): px */
+static uint8_t bar_dot;                         /* the next bar_text has the edited dot at its left (seq_ui.c seq_bar,
+                                                 * #1931): its text is centred in what is left between two dots' room */
 static void bar_text(const char *s, uint16_t bg)
 {
     char b[48];
-    uint32_t n = str_len(s), i, h = bar_h(), x = 0, w = 240;
+    uint32_t n = str_len(s), i, h = bar_h(), x = 0, w = 240, dot = bar_dot;
     uint16_t fg = bg == C_FG || bg == C_ACC || bg == C_RED ? C_BG : C_FG;
     n = n > 47u ? 47u : n;                      /* (a nudge has at most 26, D-249; QUICK START OFF: GLO>SYSTEM 27, D-247; the
                                                  * SEQ bar of a roll in step record about 36, D-809; the palette's NEXT:
@@ -447,6 +449,12 @@ static void bar_text(const char *s, uint16_t bg)
         lcd_fill(x, MSG_FRAME, w, h - 2u * MSG_FRAME, C_BG);
         bg = C_BG;
         fg = C_FG;
+    }
+    bar_dot = 0;
+    if (dot) {
+        text_bc(&FONT_S, x + 4u, (h - FONT_S.h) / 2u, ED_DOT, fg, bg, 0, TA_LEFT);
+        x += 4u + ED_ADV(&FONT_S);
+        w -= 2u * (4u + ED_ADV(&FONT_S));
     }
     if (n)
         text_bc(&FONT_S, x, (h - FONT_S.h) / 2u, b, fg, bg, w, TA_CENTER);
@@ -492,12 +500,13 @@ static char *pal_label(char *out, uint32_t pos)
 }
 /* position pos's name on the palette's sidebar (pal_ui.c) and in the bar's NEXT: (D-942): its presets' names (N1: joined
  * with " + ") or its scene's, in capitals, no patch name; the patch's name alone when it keeps no preset or its preset
- * is Init (D-1457). out: PAL_PJOIN + 1 bytes, zero ended. Returns 1 when it is the entry playing and gets the live
- * asterisk (N7, D-1694: as pal_label) */
+ * is Init (D-1457). out: PAL_PJOIN + 1 bytes, zero ended. Returns, for the entry playing, 1 when it gets the live
+ * asterisk (N7, D-1694: an engine plays other values than its preset), 2 when it keeps no preset and the patch has
+ * changes that are not saved (the edited dot before its name, #1931); else 0 */
 static int pal_name(char *out, uint32_t pos)
 {
     uint32_t n = pal_preset(pos, out), k;
-    int star = pos == pal_cur && (n ? snd_star() : m1_edited != 0);
+    int star = pos != pal_cur ? 0 : n ? snd_star() : 2 * (m1_edited != 0);
     if (n == 4u && (out[0] | 32) == 'i' && (out[1] | 32) == 'n' && (out[2] | 32) == 'i' && (out[3] | 32) == 't')
         n = 0;
     if (!n)
@@ -571,9 +580,13 @@ static void header_draw_now(void)
             *p++ = ' ';
         }
         p = put(p, patch_label ? patch_label : "");
-        if (m1_edited)
-            p = put(p, " *");                   /* edited since it was loaded (SAVE writes it into its slot) */
         *p = 0;
+        if (m1_edited) {                        /* the edited dot before it (#1931): changed since it was loaded, SAVE
+                                                 * writes it into its slot */
+            for (b[25] = 0, p = b + 24; p > b; p--)
+                *p = p[-1];
+            b[0] = ED_DOT[0];
+        }
         b[24] = 0;                              /* (the CPU load is in GLO > SYSTEM > INFO) */
         msg_until = 0;
         if (dev_like() || page == PAGE_ENV)

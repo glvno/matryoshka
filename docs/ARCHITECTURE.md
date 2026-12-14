@@ -932,7 +932,7 @@ Rows: [D-467](ledger/link-and-midi.md#D-467) (the mode), [D-468](ledger/link-and
   [D-234](ledger/device-ui.md#D-234)): the device page's header from the editor's device, the page's group (its title
   without "1/2") and the group's pages with their dashes (`sb_head`, which pages_ui.c `head_layout` calls), the rows through
   pages_ui.c's `row_bar` in the device page's geometry, and the device page's footer on gold (`foot_row`, `sb_foot`):
-  SANDBOX where the patch's name goes (`SANDBOX *` with unsaved edits, `KEYS WIRED` after it when the editor says nothing
+  SANDBOX where the patch's name goes (the edited dot before it with unsaved edits, `KEYS WIRED` after it when the editor says nothing
   is armed), the editor's tempo, the octave and the battery; before the first page an empty header and a card. A page
   redraws only the rows and header sections that changed, and the footer when what it shows changed. Before the first
   page K1..K4, SELECT and ALGO change nothing on the FM-1 (its muted patch is never edited). K1..K4
@@ -1220,7 +1220,8 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     without presets, `HINT_MENU` on a page of settings; none while a sidebar narrows the bars). A full draw and PRESET's
     toast's end draw it with the page; SELECT, ALGO and PRESET's next preset draw it again only when it changed (`hint_draw`).
   - The footer (y 225..239, sand, `foot_row`): the patch's name (ARM / REC and the track's name while one is armed, red
-    for REC; " *" when edited; while nothing is armed `KEYS WIRED` after it in the tempo's ink, `foot_t.w`, the name cut
+    for REC; the edited dot before it while the patch has unsaved changes, [D-1497](ledger/device-ui.md#D-1497), the byte
+    5 `ED_DOT` in the text; while nothing is armed `KEYS WIRED` after it in the tempo's ink, `foot_t.w`, the name cut
     first, [D-236](ledger/device-ui.md#D-236)), the tempo with a quarter note (a bitmap: the mock's oval head and stem; "MIDI" on MIDI
     clock), the octave (= OCT =, OCT +, OCT ++, - OCT, -- OCT, centred in a slot as wide as its widest state, `FOOT_OCT_W`
     40 px, so the tempo stays put) and the battery, spread margin to margin (6 px). It is

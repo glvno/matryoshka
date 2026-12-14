@@ -35,8 +35,9 @@ static uint8_t pal_hold_px;                         /* the red bar along its foo
 
 /* position pos tapped (HOME + its black key let go within 1 s): an empty or MISSING position says so in the bar and a
  * switch already waiting stays; else palette.c switches (now, or at the next bar line; the waiting position again
- * cancels) */
-static void pal_tap(uint32_t pos)
+ * cancels). pal_go: without asking; pal_tap: a switch to another patch asks first while the patch has changes that are
+ * not saved (help_ui.c ask_first, #1931); a cancel and a scene of the patch playing never do */
+static void pal_go(uint32_t pos)
 {
     char m[32], *q;
     if (pos >= PAL_N)
@@ -49,6 +50,13 @@ static void pal_tap(uint32_t pos)
     *q++ = (char)('1' + pos);
     put(q, pal_ix[pos].state == PAL_MISSING ? MSG_PAL_MISSING : MSG_PAL_EMPTY)[0] = 0;
     ui_msg(m, PAL_NUDGE_MS);
+}
+static void pal_tap(uint32_t pos)
+{
+    if (pos < PAL_N && pal_ix[pos].state == PAL_OK && pos != pal_next && !pal_here(pos) && ask_first())
+        ask_open(0, pos);
+    else
+        pal_go(pos);
 }
 
 /* the palette's state changed (palette.c after a switch, a cancel, a save, a check of the bank; fm1_ui.c from the
@@ -212,17 +220,18 @@ static void pal_draw(void)
     for (i = 0; i < PAL_N; i++)
         any |= pal_ix[i].state != PAL_EMPTY;
     for (i = 0; i < PAL_N; i++) {
-        char s[PAL_PJOIN + 2u];
+        char s[PAL_PJOIN + 3u];                     /* (the dot, the name, the asterisk) */
         uint32_t y = pk_y(i), st = pal_ix[i].state;
         uint16_t bg = i == pal_next ? P_CORAL : i == pal_cur ? help_pct(P_SKY, 75u) : st == PAL_EMPTY ? P_DIM : P_NIGHT;
         uint16_t ink = bg != P_NIGHT ? P_NIGHT : st == PAL_MISSING ? P_REDC : P_INK;
         lcd_fill(PK_KX, y, PK_KW, PK_BLACK, bg);
         if (st != PAL_EMPTY) {
-            int star = pal_name(s, i);              /* (the live asterisk kept past the cut, N7) */
-            fit(s, &FONT_S, PK_ROOM - (star ? text_w(&FONT_S, "*", -1) : 0u));
-            if (star)
-                put(s + str_len(s), "*")[0] = 0;
-            text_bc(&FONT_S, PK_TX, y, s, ink, bg, PK_ROOM, TA_LEFT);
+            int star = pal_name(s + 1, i);          /* (the live asterisk kept past the cut, N7; the edited dot before) */
+            fit(s + 1, &FONT_S, PK_ROOM - (star == 1 ? text_w(&FONT_S, "*", -1) : star ? ED_ADV(&FONT_S) : 0u));
+            if (star == 1)
+                put(s + 1 + str_len(s + 1), "*")[0] = 0;
+            s[0] = ED_DOT[0];
+            text_bc(&FONT_S, PK_TX, y, star == 2 ? s : s + 1, ink, bg, PK_ROOM, TA_LEFT);
             if (pal_ix[i].rsv & PAL_IX_SCENE)
                 lcd_fill(240u - 9u, y + PK_BLACK / 2u - 2u, 5u, 5u, bg == P_NIGHT ? P_LILAC : P_NIGHT);
         } else if (!any && i < 3u)

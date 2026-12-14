@@ -9,10 +9,11 @@
 #include "../src/midi_queue.h"
 #include "../src/midi_uart.c"
 static int slot_used(uint32_t s) { return s < 64u && (bank_mask >> s & 1u); }
-static uint32_t preset_note_during;
+static uint32_t preset_note_during, pc_loads;
 static int preset_load(uint32_t n)
 {
     int rc = load_at(n);
+    pc_loads++;
     ui_msg("PATCH", 20); /* like a real patch change, this can draw from inside the normal MIDI drain */
     preset_note_during = E.grp[0].nheld;
     return rc;
@@ -126,6 +127,15 @@ int main(void)
         check("normal drain applies the control, then plays the queued note", mi_r == mi_w && E.grp[0].nheld == 1);
     }
     check("a draw inside a program change cannot reenter MIDI dispatch", !preset_note_during && !midi_draining);
+    {                                                   /* #1931: a program change never asks Save changes? */
+        uint32_t loads = pc_loads;
+        m1_edited = 1;
+        bank_mask |= 2u;
+        midi_enqueue(0x0Cu | 0xC0u << 8 | 1u << 16, 1);
+        midi_drain();
+        check("a program change over unsaved changes loads at once, with no Save changes? card (#1931)",
+              pc_loads == loads + 1u && help_on != HELP_ASK && !m1_edited);
+    }
     midi_enqueue(9u | 0x90u << 8 | 72u << 16, 1);
     midi_yield();
     check("zero-velocity note-on releases during drawing", !E.grp[0].nheld);

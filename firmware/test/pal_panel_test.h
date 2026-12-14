@@ -542,8 +542,8 @@ static void palette_panel_suite(void)
         m1_edited = 1;
         pal_ui_changed();
         loop();
-        check("  the entry playing, of no preset, with edits not saved: the live asterisk after its name (N7, D-1694)",
-              on_screen_whole("MONOLITH D*"));
+        check("  the entry playing, of no preset, with edits not saved: the edited dot before its name, no asterisk "
+              "(#1931, D-1694; the name cut to the key's room)", on_screen("EDITED MONOLITH") && !on_screen("*"));
         m1_edited = ed;
         pt_pname(0, "Init");
         pal_ui_changed();

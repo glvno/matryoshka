@@ -1212,19 +1212,37 @@ static __attribute__((noinline)) uint32_t m1_fx_put(uint32_t structure, uint32_t
     return rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH;
 }
 
-static void preset_step(int32_t d)                  /* the PRESET knob: the next / previous occupied slot */
+static uint32_t preset_next(int32_t d)              /* the slot PRESET turned d goes to: the next / previous occupied one */
 {
     uint32_t s = cur_preset, i;
-    if (!bank_mask)
-        return;
-    if (live_holds_preset())
-        return;
     for (i = 0; i < bank_slots; i++) {
         s = (s + (d > 0 ? 1u : bank_slots - 1u)) % bank_slots;
         if (slot_used(s))
             break;
     }
-    (void)preset_load(s);
+    return s;
+}
+static void preset_step(int32_t d)                  /* the PRESET knob */
+{
+    if (!bank_mask)
+        return;
+    if (live_holds_preset())
+        return;
+    (void)preset_load(preset_next(d));
+}
+/* help_ui.c's Save changes? (#1931): the slot PRESET turned d would load, its name into name (M1_NAME + 1 bytes, "" when
+ * its header does not read) */
+static uint32_t preset_peek(int32_t d, char *name)
+{
+    uint32_t s = preset_next(d), i;
+    sl_hdr_t h;
+    name[0] = 0;
+    if (!sl_head(s, &h, 0)) {
+        for (i = 0; i < M1_NAME && h.name[i]; i++)
+            name[i] = h.name[i];
+        name[i] = 0;
+    }
+    return s;
 }
 
 /* proto.c hooks: the bank */

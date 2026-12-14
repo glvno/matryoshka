@@ -73,13 +73,18 @@ static void sb_nudge(uint32_t p)                    /* SAVE, REC, SEQ, ENV or SE
 }
 
 /* HOME held + PRESET (#395), and PRESET in the menu: the next / previous patch, its name over the bars (#170); HOME's
- * release then does not go back. In sandbox mode the editor's Live holds it (live.c). An empty bank: a nudge (D-249) */
+ * release then does not go back. In sandbox mode the editor's Live holds it (live.c). An empty bank: a nudge (D-249).
+ * Unsaved changes: Save changes? first (ask_first), the turn held back until it is answered */
 static void patch_turn(int32_t d)
 {
     if (panel_held >> BTN_HOME & 1u)
         home_turned = 1;
     if (!sb_on && !bank_mask) {
         ui_msg(MSG_BANK_EMPTY, NUDGE_MS);
+        return;
+    }
+    if (ask_first()) {
+        ask_open(d, PAL_NONE);
         return;
     }
     if (!sb_on)
@@ -450,6 +455,9 @@ static void panel_patch_follow(void)
     if (panel_gen == pages_gen())
         return;
     panel_gen = pages_gen();
+    if (help_on == HELP_ASK)                       /* another patch loaded meanwhile (a program change, the editor): Save
+                                                     * changes? has nothing left to ask (#1931) */
+        help_close();
     drum_bank = seq_view = 0;                      /* a load: the keys' octave (after the boot's load), drum bank and DX7
                                                      * operator picker start over (the owner, 2026-11-27, D-1456), before
                                                      * the new pages are read; a Live parameter edit is no load (PARAM
@@ -634,7 +642,10 @@ static void panel_encoders(int32_t *st)
                                                      * D-247; PLAY held + PRESET the tempo at once) */
     if (help_on) {                                  /* a card shows (help_ui.c, D-245): SELECT scrolls the sheet, ALGO switches
                                                      * its tabs, the rest does nothing; none of it goes out as MIDI (in sandbox
-                                                     * mode the editor would act on it) */
+                                                     * mode the editor would act on it). Save changes? (#1931): HOME held +
+                                                     * PRESET again is no cancel at HOME's release */
+        if (help_on == HELP_ASK && st[6] && fine)
+            home_turned = 1;
         help_knobs_turn(st[0], st[1]);
         return;
     }
@@ -1184,13 +1195,37 @@ static void panel_release_quiet(uint32_t rel)
         seq_erase = 0;
 }
 
+/* Save changes? answered (help_edges): SAVE saves as SAVE does, then the patch change it held back goes on (a save that
+ * failed leaves the changes and loads nothing: its message stays); REC goes on without saving. HOME's and REC's
+ * releases afterwards go nowhere (REC records on its release) */
+static void ask_answer(int save)
+{
+    int32_t d = help_ask_turn;
+    uint32_t pos = help_ask_pal;
+    help_close();
+    home_turned = 1;
+    if (save) {
+        save_state();
+        if (m1_edited)
+            return;
+    } else
+        rec_held_used = 1;
+    if (pos < PAL_N)
+        pal_go(pos);
+    else {
+        pages_patch_ask();
+        preset_step(d);
+    }
+}
+
 /* the buttons while a card shows (help_ui.c; pair: OCT- + OCT+ just went down together). The sheet: HOME closes it. The
  * quick start: HOME closes it, HOME + SAVE closes it and turns it off for good (stored at once, D-247), OCT- + OCT+ opens
- * the sheet in its place; any other button closes it and then does its job (panel_edges, #582). On the sheet PLAY starts
- * and stops; every other button does nothing */
+ * the sheet in its place; any other button closes it and then does its job (panel_edges, #582). Save changes? (#1931):
+ * SAVE saves and goes on, REC goes on, HOME cancels; the pair opens nothing over it. On the sheet and Save changes? PLAY
+ * starts and stops; every other button does nothing */
 static void help_edges(uint32_t p, uint32_t rel, int pair)
 {
-    if (pair)
+    if (pair && help_on != HELP_ASK)
         help_open(HELP_SHEET);
     if (p & (1u << BTN_HOME))
         home_turned = 0;
@@ -1198,7 +1233,9 @@ static void help_edges(uint32_t p, uint32_t rel, int pair)
         play_turned = 0;
     if ((rel & (1u << BTN_PLAY)) && !play_turned)
         play_toggle();
-    if (help_on == HELP_QUICK && (p & (1u << BTN_SAVE)) && (panel_held >> BTN_HOME & 1u)) {
+    if (help_on == HELP_ASK && (p & (1u << BTN_SAVE | 1u << BTN_REC))) {
+        ask_answer((p >> BTN_SAVE & 1u) != 0);
+    } else if (help_on == HELP_QUICK && (p & (1u << BTN_SAVE)) && (panel_held >> BTN_HOME & 1u)) {
         cfg.quick = 0;
         settings_store();
         help_msg = MSG_QUICK_START_OFF;             /* (in the header as the card goes) */

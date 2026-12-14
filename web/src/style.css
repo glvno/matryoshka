@@ -531,6 +531,9 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .name-prompt-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .name-prompt-actions button { height: 26px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 .name-prompt-actions .primary { border-color: var(--secondary); background: var(--secondary); color: var(--accent-ink); }
+/* Send patch over the FM-1's unsaved changes (send-ask.ts): its question, then Cancel and Replace */
+.send-ask { width: 300px; }
+.send-ask p { margin: 0; font-weight: 500; line-height: 1.35; }
 .palette-send-keep { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .palette-send-keep[hidden] { display: none; }
 .palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }

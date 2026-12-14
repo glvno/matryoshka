@@ -91,6 +91,7 @@ static uint32_t seq_shown_pat = 0xFFFFFFFFu;   /* the bar's pattern, queued patt
 static uint8_t seq_shown_mark = 0xFFu;  /* ... and its ARM / REC (seq_bar_mark) */
 static uint8_t seq_shown_sr = 0xFFu;    /* ... and its STEP n (step record's cursor + 1, 0 none) */
 static uint8_t seq_shown_lo = 0xFEu;    /* ... and the roll's pitches (its lowest; 0xFF a drum grid) */
+static uint8_t seq_shown_ed = 0xFFu;    /* ... and the edited dot at its left (m1_edited, #1931) */
 
 static uint8_t seq_undo_take;           /* the undo's change was a live take, and REC ended it (#333): a note whose key is
                                          * let go after REC, recorded then (seq_take), joins its undo */
@@ -2394,7 +2395,10 @@ static void seq_bar(void)
     seq_shown_mark = seq_bar_mark();
     seq_shown_sr = (uint8_t)(sr_on ? sr_k + 1u : 0u);
     seq_shown_lo = seq_bar_lo();
+    seq_shown_ed = (uint8_t)(m1_edited != 0);
     *p = 0;
+    bar_dot = seq_shown_ed;                      /* (the patch has changes that are not saved: the edited dot at the bar's
+                                                  * left, #1931) */
     bar_text(b, seq_rec ? C_RED : C_ACC);
 }
 
@@ -3698,11 +3702,12 @@ static void seq_poll(void)
         }
     }
     if (page == PAGE_SEQ && !seq_lv && eng_steps_count() && (seq_pat_state() != seq_shown_pat || seq_bar_mark() != seq_shown_mark
-        || seq_shown_sr != (uint8_t)(sr_on ? sr_k + 1u : 0u) || seq_shown_lo != seq_bar_lo()) && !ui_yielding
+        || seq_shown_sr != (uint8_t)(sr_on ? sr_k + 1u : 0u) || seq_shown_lo != seq_bar_lo()
+            || seq_shown_ed != (uint8_t)(m1_edited != 0)) && !ui_yielding
         && !(msg_until && (int32_t)(fm1_ms - msg_until) < 0))
         header_draw();                           /* (a pattern taken at the end of a pass, a song's next entry, REC ended
-                                                  * by PLAY or a stop (#395), step record's cursor, the roll's pitches:
-                                                  * the bar, once a message on it is over) */
+                                                  * by PLAY or a stop (#395), step record's cursor, the roll's pitches,
+                                                  * the edited dot: the bar, once a message on it is over) */
     if (page != PAGE_SEQ) {
         kbd_was = -1;
         return;

@@ -48,6 +48,25 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #define KN3 "\003"
 #define KN4 "\004"
 #define KNOB_ADV(f) ((uint32_t)(f)->base + 1u)    /* a knob's advance: its circle (base px) and a pixel */
+/* the edited dot in a text (#1931): the byte 5 (ED_DOT) is a round dot in the text's ink, centred on the capitals, with a
+ * gap after it, before a patch's name while the patch has changes that are not saved. The same renderers draw it as the
+ * knobs; the screen as text names it EDITED (screen_text.h scr_words) */
+#define ED_DOT "\005"
+#define ED_D(f) ((((uint32_t)(f)->base + 2u) / 2u) | 1u)   /* its diameter: 7 px in FONT_S and FONT_F */
+#define ED_ADV(f) (ED_D(f) + 3u)
+
+/* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
+static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
+{
+    int32_t d = (int32_t)ED_D(f), i = (int32_t)r - 1 - ((int32_t)f->base - d) / 2, dy = 2 * i + 1 - d, j;
+    if (i < 0 || i >= d)
+        return;
+    for (j = 0; j < d; j++) {
+        int32_t dx = 2 * j + 1 - d;
+        if (dx * dx + dy * dy <= d * d && px + (uint32_t)j < w)
+            row[px + (uint32_t)j] = c;
+    }
+}
 
 /* row r of knob k (0..3) onto row[] (w px wide) from px: rows 1 .. base of the line box. On paper of the knob's own colour
  * (a coral selection under K1) it is drawn the other way round: night with its number in its colour */
@@ -86,6 +105,8 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
             w += f->g[g].adv;
         else if (c - 1u < 4u)
             w += KNOB_ADV(f);
+        else if (c == 5u)
+            w += ED_ADV(f);
     }
     return w;
 }
@@ -142,6 +163,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             if (c - 1u < 4u) {                   /* a knob */
                 knob_row(row, w, f, r, c - 1u, px);
                 if ((px += KNOB_ADV(f)) >= w)
+                    break;
+                continue;
+            }
+            if (c == 5u) {                       /* the edited dot */
+                ed_row(row, w, f, r, px, fg);
+                if ((px += ED_ADV(f)) >= w)
                     break;
                 continue;
             }

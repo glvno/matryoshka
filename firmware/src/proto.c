@@ -393,7 +393,7 @@ static void m1_ack(uint32_t cmd, uint32_t seq, uint32_t status, uint32_t aux)
  * (m1_cur_len 0: STORE answers S_NONE, every edit through m1_cur is refused), so no edit lands in the patch before it;
  * the caller refuses the load */
 static uint32_t m1_gen;                                     /* counts patches set as current: the LCD reads the device pages again */
-static uint8_t m1_edited;                                    /* the running patch differs from what was loaded (SAVE clears it; the LCD shows *) */
+static uint8_t m1_edited;                                    /* the running patch differs from what was loaded (SAVE clears it; the LCD shows the edited dot, #1931) */
 
 static int m1_set_current(const uint8_t *p, uint32_t len)
 {
