@@ -216,6 +216,134 @@ static void teach_suite(void)
     later(NUDGE_MS + 100u);
 }
 
+/* text s on the screen, as the screen's texts keep it: its first SCR_CH characters */
+static int on_screen_start(const char *s)
+{
+    char t[SCR_CH + 1u];
+    snprintf(t, sizeof t, "%s", s);
+    return on_screen(t);
+}
+
+/* SEQ held down alone (as panel_edges takes its press), held for ms */
+static void seq_hold(uint32_t ms)
+{
+    panel_held |= 1u << BTN_SEQ;
+    panel_edges(1u << BTN_SEQ, 0);
+    later(ms);
+}
+static void seq_let_go(void)
+{
+    panel_held &= ~(1u << BTN_SEQ);
+    panel_edges(0, 1u << BTN_SEQ);
+    loop();
+}
+
+/* the owner's rulings of 2026-12-13 (D-1486, D-1487, D-1488) on <7PH (two tracks): a device page's hint line names
+ * PRESET's jobs; SEQ held alone a moment lists its combinations that work where the FM-1 is, beside the page, through a
+ * combination, and SEQ's release still does SEQ's own job; a settings page names PRESET's patches; the SONG page names
+ * LFO's cue while its song plays */
+static void seq_side_suite(void)
+{
+    int drums;
+    uint32_t i, n;
+    check("(<7PH)", load("<7PH") == 0 && eng_steps_count() == 2);
+    drums = eng_steps_module(0);
+    pv_gen++;
+    trail_n = 0;
+    page_show(0);
+    screen_patch();
+    later(2000);
+    if (eng_transport_running())
+        tap(BTN_PLAY);
+    later(NUDGE_MS + 100u);
+    check("a device page: the hint line names PRESET alone, HOME + PRESET and PLAY + PRESET (D-1487)",
+          page == 0u && on_screen_start(hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN)
+          && strstr(HINT_DEVICE, "HOME+ patch") && strstr(HINT_DEVICE, "PLAY+ tempo") && strstr(HINT_DEVICE_PLAIN, "HOME+ patch"));
+    nudge_snap("device-hint");
+
+    seq_hold(SS_VIEW_MS - 100u);
+    check("SEQ held 0.5 s on a device page: no sidebar yet", !seq_side && !on_screen(MSG_SEQ_HELD));
+    later(200u);
+    check("SEQ held 0.7 s: its sidebar along the right edge, the page beside it plain (D-1486)",
+          seq_side && lcd_ovl == OVL_SIDE && on_screen(MSG_SEQ_HELD) && bar_w == BAR_W_SIDE);
+    for (i = 0, n = 0; i < SIDE_N; i++)
+        n += on_screen(SIDE_WORD[i]) != 0;
+    check("  it lists mute, solo, play once, fill, the latched fill and undo, and no row of the SEQ page",
+          on_screen("mute") && on_screen("solo") && on_screen("play once") && on_screen("latch fill") && on_screen("undo")
+          && !on_screen("copy") && !on_screen("double"));
+    printf("      (%u of its %u words on screen)\n", (unsigned)n, (unsigned)SIDE_N);
+    check("  the hint line steps aside for it", !on_screen("PRESET: "));
+    nudge_snap("seq-held-device");
+    panel_keys(1u << 1);                                /* SEQ held + black key 1 while it shows: track 1 muted, it stays */
+    loop();
+    panel_keys(0);
+    loop();
+    check("  SEQ + black key 1 while it shows: DRUMS muted, the sidebar stays", (eng_steps_muted((uint32_t)drums) || rows_any((uint32_t)drums)) && seq_side);
+    panel_keys(1u << 1);
+    loop();
+    panel_keys(0);
+    loop();
+    check("  again: unmuted", !eng_steps_muted((uint32_t)drums) && !rows_any((uint32_t)drums) && seq_side);
+    seq_let_go();
+    check("  SEQ let go: the sidebar goes, the page whole again, no SEQ page (a combination was used)",
+          !seq_side && lcd_ovl == OVL_NONE && bar_w == BAR_W_FULL && page == 0u && !on_screen(MSG_SEQ_HELD));
+    later(NUDGE_MS + 100u);
+    check("  the hint line back", on_screen_start(hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN));
+
+    panel_held |= 1u << BTN_SEQ;                        /* a combination before the moment: no sidebar at all */
+    panel_edges(1u << BTN_SEQ, 0);
+    later(100u);
+    tap(BTN_GLO);
+    later(SS_VIEW_MS);
+    check("SEQ + GLO within the moment (undo): no sidebar after it", !seq_side && strstr(msg_text, "UNDO") != 0);
+    seq_let_go();
+    check("  SEQ let go: still the device page", page == 0u);
+    later(NUDGE_MS + 100u);
+
+    seq_hold(SS_VIEW_MS + 100u);                        /* SEQ held a moment, nothing else: its release opens the SEQ page */
+    check("SEQ held 0.7 s alone, then let go: the sidebar showed", seq_side);
+    seq_let_go();
+    check("  its release still opens the SEQ page, the sidebar gone", page == PAGE_SEQ && !seq_side && lcd_ovl == OVL_NONE);
+    later(NUDGE_MS + 100u);
+    seq_hold(SS_VIEW_MS + 100u);
+    check("SEQ held 0.7 s on the SEQ page: the SEQ page's rows too (copy, double, halve, shift, clear, clear all)",
+          seq_side && on_screen("mute") && on_screen("copy") && on_screen("double") && on_screen("halve") && on_screen("shift")
+          && on_screen("clear track") && on_screen("clear all"));
+    nudge_snap("seq-held-seq");
+    seq_let_go();
+    check("  let go: back to the device page, as SEQ on the SEQ page", page == 0u && !seq_side);
+    later(NUDGE_MS + 100u);
+
+    tap(BTN_GLO);                                       /* the settings menu: PRESET still steps the patches */
+    later(NUDGE_MS + 100u);
+    check("a settings page: the hint line names PRESET's patches (D-1487)", page == PAGE_MENU && menu_page() && on_screen_start(HINT_MENU)
+          && strstr(HINT_MENU, "PRESET patches"));
+    nudge_snap("menu-hint");
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+
+    tap(BTN_SEQ);                                       /* the SONG page: LFO's cue named while the song plays (D-1488) */
+    tap(BTN_SEL);
+    later(NUDGE_MS + 100u);
+    check("the SONG page, stopped: its second line as before", page == PAGE_SONG && on_screen_start(HINT_SONG_2));
+    if (!song_len())
+        enc(2, 1);                                      /* (K1 on END: an entry) */
+    if (eng_song() != song_sel + 1)
+        enc(5, 1);                                      /* (K4 right: the song plays) */
+    tap(BTN_PLAY);
+    blocks(40);
+    later(100u);
+    check("  the song playing: LFO next in the delete's place (D-1491)", eng_transport_running() && song_playing() >= 0
+          && on_screen_start(HINT_SONG_2_RUNS) && strstr(HINT_SONG_2_RUNS, "LFO next") && !strstr(HINT_SONG_2_RUNS, "SEQ+REC"));
+    nudge_snap("song-runs");
+    tap(BTN_PLAY);
+    later(100u);
+    check("  stopped again: the delete back", on_screen_start(HINT_SONG_2));
+    page_show(0);
+    screen_patch();
+    later(NUDGE_MS + 100u);
+}
+
 static void nudge_suite(void)
 {
     uint32_t p, b = 0, d, k, found = 0;
@@ -529,4 +657,5 @@ static void nudge_suite(void)
     later(NUDGE_MS + 100u);
 
     teach_suite();
+    seq_side_suite();
 }

@@ -37,6 +37,8 @@ const PATCH_ROWS = 4;       // help_patch_rows: at most four
 const PAGE_BUTTONS = ['FX', 'LFO', 'EDIT', 'ARP'];   // the buttons a Page button's list can be on (help_ui.c help_fill names one)
 
 const cname = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+const SIDE_ROOM = 88;       // SEQ's sidebar (help_ui.c seq_side): a row's words from x 6 of its 96 px, 2 px short of the edge
+const SIDE_MAX = 13;        // .. the most rows it lists: 13 px apart under its title (help_ui.c SS_PITCH_MIN)
 
 /** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
  *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
@@ -139,6 +141,33 @@ export function controlsHeader(helpUi: string, fontH: string): string {
     if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
     w(`#define HINT_ROW_${cname(id)} ${JSON.stringify(t)}`);
   }
+  // SEQ's sidebar (help_ui.c seq_side): per state, the rows held with SEQ that work there (EVERYWHERE's, then the state's)
+  const side = CONTROLS.filter((r) => r.gesture.hold === 'SEQ');
+  for (const r of side) {
+    if (!r.side) throw new Error(`controls: ${r.id} is held with SEQ but has no words for SEQ's sidebar (SIDE)`);
+    if (!/^\S+ \S/.test(r.side)) throw new Error(`controls: ${r.id}: SEQ's sidebar words "${r.side}" are not "CONTROL word"`);
+    if (tw(r.side) > SIDE_ROOM) throw new Error(`controls: ${r.id}: "${r.side}" is ${tw(r.side) - SIDE_ROOM} px wider than SEQ's sidebar`);
+  }
+  const sideTabs = HELP_STATES.map((s) => {
+    const rows = [...new Set([...sheetRows(s, 'everywhere', true), ...sheetRows(s, 'state', true)])]
+      .filter((r): r is ControlRow => 'gesture' in r && r.gesture.hold === 'SEQ');
+    if (rows.length > SIDE_MAX) throw new Error(`controls: SEQ's sidebar in ${s} can list ${rows.length} rows, more than its ${SIDE_MAX}`);
+    return rows.map((r) => side.indexOf(r));
+  });
+  const smax = Math.max(...sideTabs.map((t) => t.length)) + 1;
+  w();
+  w('/* SEQ\'s sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and');
+  w(' * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state\'s rows in order,');
+  w(' * CTL_END after the last */');
+  w(`#define SIDE_N ${side.length}u`);
+  w(`#define SIDE_MAX ${SIDE_MAX}u`);
+  w(`static const char *const SIDE_KEY[SIDE_N] = {${side.map((r) => JSON.stringify(r.side!.slice(0, r.side!.indexOf(' ')))).join(', ')}};`);
+  w(`static const char *const SIDE_WORD[SIDE_N] = {${side.map((r) => JSON.stringify(r.side!.slice(r.side!.indexOf(' ') + 1))).join(', ')}};`);
+  w(`static const uint8_t SIDE_COND[SIDE_N] = {${side.map((r) => (r.when
+    ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0)).join(', ')}};`);
+  w(`static const uint8_t SIDE_TAB[HS_COUNT][${smax}] = {`);
+  sideTabs.forEach((t, i) => w(`    {${[...t, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
+  w('};');
   // the gestures and effects, for the test
   w();
   w('#ifdef CTL_GESTURES');

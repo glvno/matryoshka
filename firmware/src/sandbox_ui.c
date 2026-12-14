@@ -209,7 +209,7 @@ static void sandbox_card(void)
 static void sandbox_draw(int full)
 {
     uint32_t k;
-    geo_page();
+    geo_set(LK_HH + 4u, FOOT_Y - 4u);                   /* (the bars down to the footer: no hint line, the editor has the page) */
     if (full) {
         if (head_free())
             head_draw(1);
