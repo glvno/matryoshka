@@ -166,6 +166,16 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     return KM_PLAIN;
 }
 
+/* a key's name s in its tile, from (x, y), room px wide and th high: in FONT_S when it fits, else in FONT_XS, the next
+ * size down, cut at a whole letter only when even that does not fit (D-1902) */
+static void hl_tile_text(uint32_t x, uint32_t y, uint32_t th, uint32_t room, char *s, uint16_t ink, uint16_t bg)
+{
+    const font_t *f = text_w(&FONT_S, s, -1) <= room ? &FONT_S : &FONT_XS;
+    if (f == &FONT_XS)
+        fit(s, f, room);
+    text_bc(f, x, y + (th - f->h) / 2u, s, ink, bg, room, TA_LEFT);
+}
+
 /* the key side (not HOME's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
  * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label) */
 static void hl_keys(const uint8_t *it, uint32_t n)
@@ -205,7 +215,7 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN ? P_SAND : P_DIM;
         lcd_fill(OVL_SX, y + 1u, KS_WE, KS_P - 1u, bg);
         if (m != KM_NONE)
-            text_bc(&FONT_S, OVL_SX + 3u, y + 1u, s, P_NIGHT, bg, KS_WE - 4u, TA_LEFT);
+            hl_tile_text(OVL_SX + 3u, y + 1u, KS_P - 1u, KS_WE - 4u, s, P_NIGHT, bg);
     }
     for (i = 0; i < 8u; i++) {
         static const uint8_t AT[8] = {1, 2, 3, 5, 6, 8, 9, 10};   /* (pal_ui.c PK_AT: the white keys' edge it sits on) */
@@ -214,7 +224,7 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN || m == KM_SAME ? P_NIGHT : P_DIM;
         lcd_fill(OVL_SX + KS_WE, y, KS_W - KS_WE, KS_BT, bg);
         if (m == KM_PLAIN || m == KM_ON || m == KM_OFF)
-            text_bc(&FONT_S, OVL_SX + KS_WE + 4u, y, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg, KS_W - KS_WE - 6u, TA_LEFT);
+            hl_tile_text(OVL_SX + KS_WE + 4u, y, KS_BT, KS_W - KS_WE - 6u, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg);
     }
     lcd_ovl_self = 0;
 }

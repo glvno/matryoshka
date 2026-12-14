@@ -400,6 +400,40 @@ static void held_suite(void)
     held_snap("seq-drum-808");
     held_up(BTN_SEQ);
     later(NUDGE_MS + 100u);
+    check("(909 KIT)", load("909 KIT") == 0);
+    pv_gen++;
+    page_show(0);
+    screen_patch();
+    later(2000);
+    held_seq_page(0);
+    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
+    check("SEQ held on the 909 Kit's drum grid: LOW TOM and MID TOM whole on their white keys, in the smaller FONT_XS (D-1902)",
+          hl_b == HL_SEQ && on_screen_whole("LOW TOM") && on_screen_whole("MID TOM") && text_w(&FONT_S, "MID TOM", -1) > KS_WE - 4u);
+    held_snap("seq-drum-909");
+    held_up(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    check("(SCROUNGE: 8 tracks)", load("SCROUNGE") == 0 && eng_steps_count() == 8);
+    pv_gen++;
+    page_show(0);
+    screen_patch();
+    later(2000);
+    eng_arm_mask(s64(0));
+    loop();
+    held_down(BTN_REC, HL_VIEW_MS + 100u);
+    {
+        char n1[24];
+        seq_name(0, n1);
+        check("REC held on SCROUNGE: all eight tracks on the black keys, each name whole", hl_b == HL_REC && on_screen_whole(n1)
+              && hk_black(7) == P_NIGHT);
+    }
+    held_snap("rec-device-scrounge");
+    panel_keys(1u << 1);
+    loop();
+    panel_keys(0);
+    loop();
+    held_snap("rec-device-scrounge-armed");
+    held_up(BTN_REC);
+    later(NUDGE_MS + 100u);
     eng_arm_mask(s64(0));
     page_show(0);
     later(NUDGE_MS + 100u);
