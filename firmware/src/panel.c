@@ -788,6 +788,9 @@ static void panel_encoders(int32_t *st)
             sr_knob(st[5]);
             st[5] = 0;
         }
+        if ((st[3] || st[4]) && sr_on && roll)     /* K2 / K3 in step record on the roll (D-1577): the velocity / length
+                                                     * of the cursor's step's notes; K1..K3 send no CC there */
+            sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3]));
         for (k = 0; k < 4u; k++)                    /* K1..K4 with no step held, outside step record (D-1462): the shown
                                                      * track's LEN, RATE, SWING, GATE (HOME held: fine) */
             if (st[2u + k] && seq_held < 0 && !sr_on) {

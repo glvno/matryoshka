@@ -714,7 +714,7 @@ The line under the deck with hover help, messages, the FM-1 budget and the FM-1 
 
 ### Step record
 
-Entering notes on the FM-1's SEQ page one step after another, the way a cursor moves through text: the keys held together become the cursor's step when let go, and the cursor moves on. REC starts and ends it while the transport is stopped, and REC held with a white key starts it on that step, stopped or playing. PLAY turns it into a live take. The editor's counterpart is cursor entry.
+Entering notes on the FM-1's SEQ page one step after another, the way a cursor moves through text: the keys held together become the cursor's step when let go, and the cursor moves on. REC starts and ends it while the transport is stopped, and REC held with a white key starts it on that step, stopped or playing. PLAY turns it into a live take. On the piano roll the cursor's step is also edited as a held step: one note added to it or taken out of it, and the length and velocity of its notes set. The editor's counterpart is cursor entry.
 
 ### Step write
 

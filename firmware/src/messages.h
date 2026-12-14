@@ -149,6 +149,11 @@
 #define MSG_NOTE_MEMORY_FULL "PATCH NOTE MEMORY FULL"
 #define MSG_NOTE_PREVIEW_ON "NOTE PREVIEW ON"
 #define MSG_NOTE_PREVIEW_OFF "NOTE PREVIEW OFF"
+#define MSG_NOTE_ADDED " ADDED LEN "                    /* step record's step editing (#1925, D-1577): D#4 ADDED LEN 4 */
+#define MSG_NOTE_DELETED " DELETED"                     /* ... E4 DELETED */
+#define MSG_STEP_LEN "LEN "                             /* ... K3: LEN 2; the info line: STEP 1: C4 E4  LEN 4  VEL 100 */
+#define MSG_STEP_VEL "VEL "                             /* ... K2: VEL 96 */
+#define MSG_STEP_EMPTY " EMPTY"                         /* ... the info line of a step without notes: STEP 1: EMPTY */
 #define MSG_REC "REC "                                  /* then the track's name, or the count and MSG_REC_TRACKS */
 #define MSG_REC_TRACKS " TRACKS"
 #define MSG_REC_NO_TRACK "REC: NO TRACK ARMED"

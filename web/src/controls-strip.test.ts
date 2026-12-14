@@ -125,8 +125,9 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
     expect(ids(stripView(at('step', { held: 1 << BUTTON_ID.FX })).rows)).toEqual(['sr-accent']);
   });
 
-  it('K1..K4 come from the rows that turn them (step record: K4 moves the cursor)', () => {
-    expect(stripView(at('step')).knobs).toEqual(['', '', '', 'cursor, held: tie']);
+  it('K1..K4 come from the rows that turn them (step record: K4 moves the cursor; on the roll K2 / K3 the step, D-1577)', () => {
+    expect(stripView(at('step')).knobs).toEqual(['', 'step velocity', 'step length', 'cursor, held: tie']);
+    expect(stripView(at('step', { conditions: ALL_CONDS & ~cond('roll') })).knobs, 'a drum grid').toEqual(['', '', '', 'cursor, held: tie']);
     expect(stripView(at('device')).knobs).toEqual(Array(4).fill('adjust values'));
   });
 
@@ -191,7 +192,7 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
     expect(stripView(at('drum')).knobs).toEqual(track);
     expect(stripView(at('roll', { stepHeld: true })).knobs).toBeNull();
     expect(stripView(at('drum', { stepHeld: true })).knobs).toEqual(['p-lock rows', 'velocity', 'p-lock rows', 'trig condition']);
-    expect(stripView(at('step')).knobs, 'step record: K4 the cursor, no step to hold').toEqual(['', '', '', 'cursor, held: tie']);
+    expect(stripView(at('step')).knobs, 'step record: K4 the cursor, no step to hold; the roll: K2 / K3 the cursor\'s step').toEqual(['', 'step velocity', 'step length', 'cursor, held: tie']);
   });
 
   it('heldButtons names the buttons by matrix id (OCT- and OCT+, not the OCT alias)', () => {
