@@ -342,9 +342,9 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   and more of 25 ms windows across the loop point must each keep half their median level or more.
 - **Arming (`arming`, issue #395, [D-235](ledger/device-ui.md#D-235), [D-545](ledger/steps.md#D-545)):** the checks
   read the FM-1's screen, and the editor's armed set, which follows the FM-1's over the link (ARMS_NOW, #191, [D-802](ledger/steps.md#D-802)). The 808 Kit must load
-  with the footer saying KEYS WIRED. SEL on its home device, the Drum map, must say NOTHING HERE TAKES KEYS. The SEQ page
+  with nothing armed: its footer names no track, and the editor's armed set is empty. SEL on its home device, the Drum map, must say NOTHING HERE TAKES KEYS. The SEQ page
   must arm DRUMS (its bar says DRUMS ARM, the device page's footer ARM DRUMS), and black key 1 must then sound the kick.
-  On the environment, SEL on DRUMS' row must disarm it and say KEYS WIRED. REC there must start the transport and say
+  On the environment, SEL on DRUMS' row must disarm it, and the bar must say KEYS WIRED. REC there must start the transport and say
   REC: NO TRACK ARMED with the environment still showing ([D-548](ledger/steps.md#D-548),
   [D-549](ledger/steps.md#D-549)); PLAY stops it. SEL again must arm it. Monolith D opened with every keys cable gone
   (the test hook `openUnkeyed`) must say NO KEYS REACH THIS DEVICE on SEL and arm nothing ([D-905](ledger/device-ui.md#D-905)).
@@ -555,8 +555,11 @@ its feel, and every step across a power cycle ([D-139](ledger/releases.md#D-139)
   a failure, not a skip. The check "USB audio streams" fails when no audio comes within 8 s, or when less than 80 % of
   the expected audio arrives. Its message carries the FM-1's USB audio counters (DIAG pages 125 and 126). The checks that
   needed that recording are skipped. The first recording that flows passes it once in a run.
-- **The keys' octave.** A device run first brings the keys' octave back to 0 with OCT- or OCT+. The checks know a device
-  page by the footer's "= OCT =", and the rig was once left at OCT +.
+- **The keys' octave.** A device run first brings the keys' octave back to 0: OCT- three times, then OCT+ three times,
+  and OCT- three times more when the patch's black keys play drum banks. Pitches count from octave 0, and the rig was
+  once left at OCT +. The screen does not show the octave, so the run reads the bar's message after the last tap: a
+  `ROWS` message means the taps picked drum banks. The checks know a device page by the footer's help hint, `HELP:`
+  (the OCT keycaps after it are pictures the screen search cannot read).
 - **The rig's bank.** `checkStore` and `checkOldPattern` store into the bank's first empty slot and empty it again.
   With no empty slot they skip those checks. `checkStore`, `checkOldPattern` and `checkTeach` turn Live off and back on.
 

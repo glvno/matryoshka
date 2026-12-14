@@ -52,7 +52,8 @@ static void scr_erase(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 }
 
 /* the first n characters of s (n < 0: all) as text into d (SCR_CH + 1 bytes): a knob drawn in a text (font_bc.c, the
- * bytes 1..4) named K1..K4, as before it was drawn (D-1493); the edited dot (the byte 5) EDITED and a space */
+ * bytes 1..4) named K1..K4, as before it was drawn (D-1493); the edited dot (the byte 5) EDITED and a space; the OCT
+ * keycaps (the bytes 6, 7) OCT- and OCT+ */
 static void scr_words(char *d, const char *s, int32_t n)
 {
     uint32_t k = 0, j;
@@ -61,6 +62,9 @@ static void scr_words(char *d, const char *s, int32_t n)
         if (s[i] == 5) {
             for (j = 0; k < SCR_CH && "EDITED "[j]; j++)
                 d[k++] = "EDITED "[j];
+        } else if ((uint8_t)s[i] - 6u < 2u) {
+            for (j = 0; k < SCR_CH && j < 4u; j++)
+                d[k++] = j < 3u ? "OCT"[j] : s[i] == 6 ? '-' : '+';
         } else if ((uint8_t)s[i] - 1u < 4u) {
             d[k++] = 'K';
             if (k == SCR_CH)

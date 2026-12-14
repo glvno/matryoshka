@@ -8,7 +8,7 @@
 #define MESSAGES_H
 
 /* the keys and the arming (pages_ui.c dev_arm, seq_ui.c seq_arm_key, seq_leave) */
-#define MSG_KEYS_WIRED "KEYS WIRED"                     /* also the footer's, after the patch's name */
+#define MSG_KEYS_WIRED "KEYS WIRED"                     /* the bar's, as the last device is disarmed */
 #define MSG_NO_KEYS_REACH "NO KEYS REACH THIS DEVICE"
 #define MSG_NOTHING_TAKES_KEYS "NOTHING HERE TAKES KEYS"
 #define MSG_ARMED " ARMED"                              /* after a device's or a track's name */
@@ -125,12 +125,11 @@
 #define MSG_ONE_CORE "1 CORE: POWER OFF TO RESET"      /* the second core given up (main.c c1_poll, #1702; 26 characters) */
 
 /* the footer (pages_ui.c foot_layout, seq_ui.c seq_arm_label) */
-#define MSG_FOOT_OCT "= OCT ="                          /* no octave shift */
-#define MSG_FOOT_OCT_UP "OCT "                          /* then a + per octave */
-#define MSG_FOOT_OCT_DOWN " OCT"                        /* after a - per octave */
+#define MSG_FOOT_HELP "HELP: \006+\007"              /* HELP: then the OCT- and OCT+ keycaps (font_bc.c OCT_DN, OCT_UP), a
+                                                         * plus between: both open the controls sheet (D-245, D-1494); the
+                                                         * octave and a kit's drum bank show on their lights (oct_leds.h) */
 #define MSG_ROWS "ROWS "                                /* then 1-11, 9-16, 17: the drum rows the black keys play or the grid
-                                                         * shows (D-520, D-521), in the octave's place; the bank's nudge
-                                                         * (panel.c drum_bank_step) too */
+                                                         * shows (D-520, D-521): the bank's nudge (panel.c drum_bank_step) */
 #define MSG_FOOT_OUT35_OFF "3.5MM OFF"                  /* the mark left of the battery, as SCREEN reads it */
 #define MSG_FOOT_ARM "ARM "                             /* then the armed track's name */
 #define MSG_FOOT_REC "REC "

@@ -9,7 +9,7 @@
  * start, HELP=sheet the controls sheet over the page (HELP_TAB=1 its EVERYWHERE tab, HELP_TOP=n scrolled n rows) or HELP=ask
  * Save changes? for PRESET's next patch; EDITED=1 the patch with changes that are not saved (the edited dot); on the SEQ page
  * STEPS_LEN=n the track's length, HELD=k step k held, ARM=1 the track armed (#450); PAGE 11 the SONG page; MSG=text a message in the bar;
- * ENVPAGE=1 the environment page; EXTCLK=1 MIDI clock sets the tempo; PATCHFILE=path plays that patch binary instead of the preset (PRESET_INDEX still names a slot)
+ * NAME=text the patch's name; DRUMBANK=n a kit's drum bank; OCTLEDS=1 the OCT lights' levels on stderr; ENVPAGE=1 the environment page; EXTCLK=1 MIDI clock sets the tempo; PATCHFILE=path plays that patch binary instead of the preset (PRESET_INDEX still names a slot)
  * tools/ui_preview.sh converts the image to PNG. With UI_PREVIEW_LIB defined it is only the host's stand-ins and the UI
  * (host_ui.h; panel_test.c includes it so). */
 #include <stdint.h>
@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         int t = atoi(argv[8]), max = (int)man_n() - (int)MAN_VIS;
         man_top = (uint32_t)(t < 0 ? 0 : t > max ? max : t);
     }
-    patch_label = PRESET_LIST[p].name;
+    patch_label = getenv("NAME") ? getenv("NAME") : PRESET_LIST[p].name;   /* NAME=text: the patch's name instead */
     if (getenv("MIDIOUT"))
         cfg.midi_out = (uint8_t)atoi(getenv("MIDIOUT"));
     if (getenv("EXTCLK"))                                   /* MIDI clock sets the tempo (the menu's TEMPO row: GLOBAL EXT) */
@@ -203,6 +203,8 @@ int main(int argc, char **argv)
     }
     if (getenv("ENVPAGE"))                                  /* ENVPAGE=1: the environment page (ENV) */
         page = PAGE_ENV;
+    if (getenv("DRUMBANK"))                                 /* DRUMBANK=n: the black keys on a kit's bank n (0 the first, D-520) */
+        drum_bank = (uint8_t)atoi(getenv("DRUMBANK"));
     if (getenv("EDITED"))                                   /* EDITED=1: the patch has changes that are not saved (the
                                                              * edited dot, #1931) */
         m1_edited = 1;
@@ -243,6 +245,14 @@ int main(int argc, char **argv)
         seq_side_open();
         screen_idle();
         seq_side_draw();
+    }
+    if (getenv("OCTLEDS")) {                                /* OCTLEDS=1: the OCT lights' levels (0 dark, 1 the glow, 2 the mid
+                                                             * level, 3 lit; oct_leds.h) on stderr, OCT- then OCT+ */
+        leds_octave();
+        for (i = 0; i < 2u; i++) {
+            uint32_t lit = host_led_mask(fm1_led, 0) >> i & 1u, mid = host_led_mask(fm1_led_mid, 0) >> i & 1u;
+            fprintf(stderr, "%u%s", lit ? 3u : mid ? 2u : host_led_mask(fm1_led_dim, 0) >> i & 1u, i ? "\n" : " ");
+        }
     }
     f = fopen(argv[1], "wb");
     fprintf(f, "P6\n240 240\n255\n");

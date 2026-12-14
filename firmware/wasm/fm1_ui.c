@@ -190,13 +190,7 @@ static void leds_panel(void)
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
         fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
 }
-/* OCT- / OCT+ breathe while the octave is shifted; HOME and the patch buttons the patch uses glow (GLO > SYSTEM > PANEL > LEDS) */
-static void leds_octave(void)
-{
-    host_led_set(fm1_led_breath, BTN_OCT_DOWN, octave < 0);
-    host_led_set(fm1_led_breath, BTN_OCT_UP, octave > 0);
-    fb_dirty |= 2;
-}
+/* HOME and the patch buttons the patch uses glow (GLO > SYSTEM > PANEL > LEDS); OCT- / OCT+ are main.c's own (oct_leds.h) */
 static void leds_avail(void)
 {
     int on = cfg.leds != 0;

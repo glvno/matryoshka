@@ -146,6 +146,9 @@ if (flag('--list')) {
 const PORT_NAME = `FM-1 (emu ${process.pid})`;
 
 // panel ids (web/src/fm1-ui.ts BUTTONS, fm1-emu's key matrix): 14.. the note keys from F3
+/** the device page's footer: the help hint's text, HELP:, before its OCT- + OCT+ keycaps (pages_ui.c foot_layout, D-1494),
+ *  on every device page, a kit's too */
+const FOOT_HELP = 'HELP:';
 const B = { octDown: 0, octUp: 1, fx: 2, scl: 3, env: 4, lfo: 5, edit: 6, glo: 7, home: 8, save: 9, arp: 10, seq: 11, play: 12, rec: 13 };
 const C4 = 14 + 7;
 const BLACK = [15, 17, 19, 22, 24, 27, 29, 31];   // F#3 .. A#4's black keys: a drum grid's rows 1..8
@@ -305,13 +308,13 @@ class Target {
   }
   /** wait up to `ms` (times SLACK) for `s` on the LCD */
   waitText(s, ms = 3000) { return this.waitFor(() => this.text(s), ms); }
-  /** wait up to `ms` for the FM-1's own device page (its octave in the footer, or the drum rows its black keys play, ROWS 1-11, D-520),
+  /** wait up to `ms` for the FM-1's own device page (the help hint in the footer, D-1494),
    *  not the sandbox page, which has the same footer with SANDBOX in it (D-232) */
-  waitOwnPage(ms = 3000) { return this.waitFor(async () => ((await this.text('= OCT =')) || (await this.text('ROWS '))) && !(await this.text('SANDBOX')), ms); }
-  /** wait up to `ms` for the sandbox page with the editor's page on it (D-232): a device page (its octave in the footer)
+  waitOwnPage(ms = 3000) { return this.waitFor(async () => (await this.text(FOOT_HELP)) && !(await this.text('SANDBOX')), ms); }
+  /** wait up to `ms` for the sandbox page with the editor's page on it (D-232): a device page (the help hint in the footer)
    *  with SANDBOX where the patch's name goes, and not the card that shows before the first page */
   waitSandboxPage(ms = 3000) {
-    return this.waitFor(async () => (await this.text('SANDBOX')) && (await this.text('= OCT =')) && !(await this.text('KEYS AND KNOBS')), ms);
+    return this.waitFor(async () => (await this.text('SANDBOX')) && (await this.text(FOOT_HELP)) && !(await this.text('KEYS AND KNOBS')), ms);
   }
   /** the screen's texts as drawn (TEST_SCREEN; the emulator's through the rig's page on its port, `rp`) */
   async texts() { return (await this.screen()).texts.map((t) => t.s); }
@@ -406,7 +409,7 @@ class Emu extends Target {
    *  back each, none when a device page shows (there a tap would move to its first page); false after `tries` */
   async home(tries = 6) {
     for (let i = 0; ; i++) {
-      if ((await this.text('= OCT =')) || (await this.text('ROWS '))) return true;
+      if (await this.text(FOOT_HELP)) return true;
       if (i >= tries) return false;
       await this.tap(B.home);
       await this.elapse(300);
@@ -758,17 +761,18 @@ async function main() {
     await emu.tap(B.home);
     await emu.elapse(300);
   }
-  // the keys' octave back to 0: the footer's "= OCT =" is how the checks know a device page, and pitches count from it
-  // (the owner's rig was left at OCT + after a by-hand check, 2026-11-06, and every device-page check failed). After the
-  // quick start, which hides the footer: a run that installs firmware boots into it (1.14.0's first rig run kept - OCT)
+  // the keys' octave back to 0: pitches count from it (the owner's rig was left at OCT + after a by-hand check, 2026-11-06,
+  // and every device-page check failed). The screen does not show it (D-1494: the OCT lights do), so OCT- three times
+  // reaches -3 from anywhere and OCT+ three times 0; where the black keys play drum banks OCT picks the bank instead
+  // (D-520), left on the last by then (the last press's nudge names its ROWS), and OCT- three times more brings the first
+  // back. After the quick start, which hides the footer: a run that installs firmware boots into it (1.14.0's first rig
+  // run kept - OCT)
   if (DEVICE) {
-    for (let i = 0; i < 6; i++) {
-      const foot = (await emu.texts()).find((t) => /^(= OCT =|OCT \++|-+ OCT)$/.test(t));
-      if (!foot || foot === '= OCT =') break;
-      console.log(`  note: the keys' octave was ${foot}: OCT ${foot.startsWith('OCT') ? '-' : '+'} brings it back to 0`);
-      await emu.tap(foot.startsWith('OCT') ? B.octDown : B.octUp);
-      await emu.elapse(400);
+    for (const b of [B.octDown, B.octDown, B.octDown, B.octUp, B.octUp, B.octUp]) {
+      await emu.tap(b);
+      await emu.elapse(150);
     }
+    if (await emu.text('ROWS ')) for (let i = 0; i < 3; i++) { await emu.tap(B.octDown); await emu.elapse(150); }
   }
   // #779: the settings the checks count on, whatever a run before left. A failed run once left the rig with MIDI OUT off
   // and COUNT-IN at 1 BAR, both saved, and every later run failed its clock, sandbox and live-take checks. The emulator
@@ -784,6 +788,10 @@ async function main() {
   };
   let page = watch(await context.newPage());
   const T = () => page.evaluate(() => window.__m1test.state());
+  /** nothing armed (#395), on the FM-1 and in the editor: the FM-1's device page names no armed track in its footer
+   *  (D-1494: no KEYS WIRED there any more) and the editor's armed set, which follows the FM-1's (ARMS_NOW, #191), is empty */
+  const noneArmed = async (ms = 3000) => !!(await until(async () => ((await emu.text(FOOT_HELP)) && !(await emu.text('ARM '))
+    && (await T()).armed.length === 0 ? true : null), ms));
   const open = (name) => page.evaluate(async (n) => {
     const { loadCommunity, addCommunity } = await import('/src/community.ts');
     const entry = (await loadCommunity()).find(c => c.entry.title === n);
@@ -2642,7 +2650,7 @@ async function main() {
     },
     async drumBanks() {   // D-520 (banks, the owner 2026-11-19; 11 keys 2026-11-27): the 909 Kit's 17 rows from the black keys
       await check('banks: the 909 Kit opens, synced', await openSynced('909 Kit'));
-      await check('banks: the footer reads ROWS 1-11 (black keys 1..11 its first 11 rows, not the octave)', await emu.waitText('ROWS 1-11', 3000));
+      await check('banks: the device page (its footer\'s help hint, D-1494)', await emu.waitText(FOOT_HELP, 3000));
       await emu.tap(B.octUp);
       await check('banks: OCT+ shows ROWS 9-17, the nudge names its first rows', await emu.waitText('ROWS 9-17: MID TOM CRASH', 3000));
       const before = await emu.windows(8, 25);      // (quiet first)
@@ -2679,7 +2687,7 @@ async function main() {
         return { top: Math.max(...held.map((x) => x[1])), floor: Math.max(...before.map((x) => x[1])), held };
       };
       await check('drum keys: Verona Drum 1 opens, synced', await openSynced('Verona Drum 1'));
-      await check('drum keys: its 10 rows need no bank: the footer shows the octave (= OCT =)', (await emu.waitText('= OCT =', 3000)) && !(await emu.text('ROWS ')));
+      await check('drum keys: its 10 rows need no bank: the device page, no ROWS nudge', (await emu.waitText(FOOT_HELP, 3000)) && !(await emu.text('ROWS ')));
       for (const [i, name] of [[0, 'HH 1 CL'], [1, 'HH 2 CL']]) {
         const h = await hit(BLACK9_11[i]);
         await loudCheck(`drum keys: black key ${9 + i} plays row ${9 + i} (${name}) from the device page, heard`, h.top, h.top > 4 * QUIET && h.top > 4 * h.floor,
@@ -2707,14 +2715,15 @@ async function main() {
       await check('drum keys: Meridian 8 opens, synced', await openSynced('Meridian 8'));
       await emu.tap(B.octUp);
       await emu.tap(B.octUp);
-      await check('drum keys: OCT+ twice: OCT ++', await emu.waitText('OCT ++', 2000));
+      await check('drum keys: OCT+ twice: OCTAVE +2 in the header', await emu.waitText('OCTAVE +2', 2000));
       await emu.key(B.home, true);
       await emu.elapse(100);
       await emu.tap(BLACK[0], 150);
       await emu.key(B.home, false);
       await emu.elapse(400);
-      await check('drum keys: HOME + black key 1 tapped: palette 1 plays (VERONA), at octave 0 (= OCT =)', (await emu.waitText('VERONA', 2000))
-        && (await emu.waitText('= OCT =', 2000)) && !(await emu.text('OCT +')));
+      const oct = async () => (await page.evaluate(() => window.__m1test.panel())).fm1?.octave;   // (GUIDE_NOW's: the footer has none, D-1494)
+      await check('drum keys: HOME + black key 1 tapped: palette 1 plays (VERONA), at octave 0', (await emu.waitText('VERONA', 2000))
+        && !!(await until(async () => ((await oct()) === 0 ? true : null), 2000)), `octave ${await oct()}`);
     },
     async scroungeArmed() {   // #1517 (D-1056 amended): the SEQ page arms Scrounge's VOICE 1; every row still plays from the
       // MIDI keys and the black keys, near its level with nothing armed (before #1517 only the kick did). The seven rows sit
@@ -2750,7 +2759,7 @@ async function main() {
       const armed = await levels();
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
-      await check('scrounge armed: Scrounge opens again, nothing armed', (await openSynced('Scrounge')) && await emu.waitText('KEYS WIRED', 3000));
+      await check('scrounge armed: Scrounge opens again, nothing armed', (await openSynced('Scrounge')) && await noneArmed());
       await emu.elapse(300);
       const free = await levels();
       await check('scrounge armed: nothing armed, the seven rows sound from MIDI and from the black keys', free.every(([, p]) => p > LOUD),
@@ -3957,7 +3966,7 @@ async function main() {
       const took = (await emu.ms()) - t0;
       await emu.snap('deaf-steps');
       await emu.press(B.seq, 120);
-      const back = await emu.until(3000, 'ROWS 1-11');  // (the 808 Kit's device page: the rows its black keys play where the octave was, D-520)
+      const back = await emu.until(3000, FOOT_HELP);  // (the 808 Kit's device page: its footer's help hint, D-1494)
       await check('deaf: 30 steps entered with no app reading the FM-1, the panel keeps up', back !== null && back <= 400,
         `SEQ closed the page ${back === null ? 'not within 3000' : `after ${back}`} emulated ms (a reading host: about 140; the 30 steps took ${took} ms)`);
       await emu.deaf(false);
@@ -3973,7 +3982,7 @@ async function main() {
       await emu.press(WHITE[0], 40);                // (the step back)
       await emu.wait(200);
       await emu.press(B.seq, 120);
-      await emu.until(3000, 'ROWS 1-11');
+      await emu.until(3000, FOOT_HELP);
       const n1 = (await T()).loads;
       await open('Init');
       const s = await sentAfter(n1);
@@ -4004,7 +4013,7 @@ async function main() {
     // screen, heard through the peak, and seen in the editor: the FM-1 reports its armed set (ARMS_NOW, #191)
     async arming() {
       await check('arming: the 808 Kit opens, synced', await openSynced('808 Kit'));
-      await check('arming: a patch loads with nothing armed: the footer says KEYS WIRED', await emu.waitText('KEYS WIRED', 3000));
+      await check('arming: a patch loads with nothing armed: the footer names no track', await noneArmed());
       await emu.tap(B.scl);                         // the home device, the kit card: DRUMS' own device (#1202 K2, D-1062)
       await check('arming: SEL on the kit card arms it with its track, the bar names the card', await emu.waitText('808 KIT ARMED', 1500));
       await check('arming: the editor shows the set the FM-1 armed (ARMS_NOW, #191)', !!(await until(async () => (await T()).armed.length > 0, 2000)));
@@ -4065,7 +4074,7 @@ async function main() {
       // #191 (D-821): the editor's own arming reaches the FM-1 (ARMS, feature bit 20), and the FM-1 plays by it
       const drums = (await until(async () => { const a = (await T()).armed; return a.length ? a : null; }, 2000)) ?? [];
       await page.evaluate(() => window.__m1test.arm([]));
-      await check('arming: disarmed in the editor: the FM-1 disarms too, KEYS WIRED (ARMS, #191)', await emu.waitText('KEYS WIRED', 3000));
+      await check('arming: disarmed in the editor: the FM-1 disarms too, its footer names no track (ARMS, #191)', await noneArmed());
       await emu.elapse(1300);
       await page.evaluate((k) => window.__m1test.arm(k), drums);
       await check('arming: DRUMS armed in the editor: the FM-1 arms it, its footer says ARM DRUMS (#191)', drums.length > 0 && (await emu.waitText('ARM DRUMS', 3000)), `editor's set ${drums.join(' ')}`);
@@ -4077,7 +4086,7 @@ async function main() {
       await loudCheck('arming: armed from the editor, black key 1 plays the kick through DRUMS', kp, kp > LOUD, `peak ${kp}`);
       await check('arming: the editor\'s set stays as it set it (the FM-1 sends nothing back)', JSON.stringify((await T()).armed) === JSON.stringify(drums));
       await page.evaluate(() => window.__m1test.arm([]));
-      await emu.waitText('KEYS WIRED', 3000);
+      await noneArmed();
       await emu.elapse(1000);
       // an instrument whose keys come through its Arpeggiator alone (Community's Io 4 v1.13: no PATTERN track, the rig shed
       // voices with it; today's factory Io 4 has one, and Vernon 100 has its track since format 51, #667): SEL on its first
@@ -4109,7 +4118,7 @@ async function main() {
         await openSynced('Monolith D', (n) => page.evaluate((x) => window.__m1test.openUnkeyed(x), n)));
       await emu.tap(B.scl);
       await check('arming: SEL on an instrument no keys cable reaches: NO KEYS REACH THIS DEVICE (#215)', await emu.waitText('NO KEYS REACH THIS DEVICE', 1500));
-      await check('arming: nothing armed, in the editor either', (await emu.waitText('KEYS WIRED', 3000)) && (await T()).armed.length === 0);
+      await check('arming: nothing armed, in the editor either', await noneArmed());
       await emu.snap('arming-unreached');
       // D-905 / D-818: a poly engine too (Basic Poly keeps its group without its Voicing): SEL on its page and on its
       // environment row says so and arms nothing, so the editor draws no armed keys into it and plays nothing the FM-1 does not
@@ -4119,7 +4128,7 @@ async function main() {
       await check('arming: its device page is the one in focus', /basic poly/i.test((await T()).focusName), (await T()).focusName);
       await emu.tap(B.scl);
       await check('arming: SEL on a poly engine no keys cable reaches: NO KEYS REACH THIS DEVICE (D-905)', await emu.waitText('NO KEYS REACH THIS DEVICE', 1500));
-      await check('arming: the poly engine is not armed, in the editor either', (await emu.waitText('KEYS WIRED', 3000)) && (await T()).armed.length === 0);
+      await check('arming: the poly engine is not armed, in the editor either', await noneArmed());
       // the editor's ARM dot of an engine no keys reach (D-905): marked no-keys, and a click on it arms nothing
       const dot = await page.evaluate(() => document.querySelector('.arm-dot.no-keys')?.title ?? null);
       await check('arming: the poly engine\'s ARM dot in the editor is marked no-keys', dot !== null, `${dot}`);
@@ -4195,7 +4204,7 @@ async function main() {
       await check('arm wide: the editor shows what the FM-1 armed (ARMS_NOW past module 63)', armed.length > 0, armed.join(' '));
       await emu.elapse(1300);
       await page.evaluate(() => window.__m1test.arm([]));
-      await check('arm wide: disarmed in the editor: the FM-1 disarms too, KEYS WIRED', await emu.waitText('KEYS WIRED', 3000));
+      await check('arm wide: disarmed in the editor: the FM-1 disarms too, its footer names no track', await noneArmed());
       await emu.elapse(1300);
       await page.evaluate((k) => window.__m1test.arm(k), armed);
       await check('arm wide: armed in the editor: the FM-1 arms the same (its footer says ARM)', armed.length > 0 && (await emu.waitText('ARM ', 3000)));
@@ -4207,7 +4216,7 @@ async function main() {
       await loudCheck('arm wide: armed past module 63, a white key plays the instrument', pk, pk > LOUD, `peak ${pk}`);
       await check('arm wide: the editor\'s set stays as it set it', JSON.stringify((await T()).armed) === JSON.stringify(armed));
       await page.evaluate(() => window.__m1test.arm([]));
-      await emu.waitText('KEYS WIRED', 3000);
+      await noneArmed();
       await emu.elapse(1000);
     },
     // #504: under Live a SELECT or ALGO turn on the FM-1 reaches the editor twice, as FOCUS_NOW and as the mirror's MIDI;
@@ -4520,7 +4529,7 @@ async function main() {
       await check('factory reset presets: K2 right arms FACTORY RESET (the bar says ERASE ALL)', await emu.waitText('ERASE ALL', 2000));
       await emu.press(B.glo, 2300);                     // (the reset runs at 2 s, the hold still down: WRITING THE FACTORY BANK)
       await emu.elapse(5000);
-      if (await emu.text('FACTORY RESET')) await menuClose();  // (the reset leaves the menu open; its footer reads = OCT = too)
+      if (await emu.text('FACTORY RESET')) await menuClose();  // (the reset leaves the menu open; its footer reads the help hint too)
       await check('factory reset presets: back on a device page', !(await emu.text('FACTORY RESET')) && await emu.home(10));
       const after = await until(async () => page.evaluate(() => window.__m1test.presets()).catch(() => null), 5000);
       await check('factory reset presets: PRESETS lists none', !!after && after.length === 0, JSON.stringify(after?.map((p) => p.name)));

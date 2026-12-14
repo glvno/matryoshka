@@ -1242,6 +1242,19 @@ static int foot_reads(const char *s)
     (void)foot_layout(&f);
     return !strcmp(f.o, s);
 }
+/* the drum rows the bank control shows here, as its nudge names them (seq_ui.c drum_bank_label: ROWS 9-16) */
+static int bank_reads(const char *s)
+{
+    char m[40];
+    return drum_bank_label(m) && !strcmp(m, s);
+}
+#define FOOT_TEXT "HELP: OCT-+OCT+"                     /* the footer's help hint as the screen as text reads it (D-1494) */
+static uint32_t oct_led(uint32_t id)                    /* an OCT LED's level: 0 dark, 1 the glow, 2 the mid level (over it), 3 lit */
+{
+    uint32_t lit = host_led_mask(fm1_led, 0) >> id & 1u, mid = host_led_mask(fm1_led_mid, 0) >> id & 1u;
+    uint32_t dim = host_led_mask(fm1_led_dim, 0) >> id & 1u;
+    return lit && !mid && !dim ? 3u : mid && dim && !lit ? 2u : dim && !mid && !lit ? 1u : !lit && !mid ? 0u : 9u;
+}
 static void sel_oct(uint32_t oct)                       /* SEL held + OCT- / OCT+ */
 {
     panel_held |= 1u << BTN_SEL;
@@ -1283,20 +1296,24 @@ static void drum_bank_suite(void)
     cfg.midi_out = 1;
     drum_open("909 KIT");
     check("909 Kit (D-520 banks): its keys reach 17 drum rows, its three Drum maps' as one list", eng_keys_rows(rm, rr) == 17u);
-    check("  black keys 1..11 play KICK .. RIDE (rows 1-11), the footer reads ROWS 1-11", blacks_send(K909[0]) && foot_reads(MSG_ROWS "1-11"));
+    check("  black keys 1..11 play KICK .. RIDE (rows 1-11), the first bank: OCT+ dark, the footer's help hint (D-1494)",
+          blacks_send(K909[0]) && bank_reads(MSG_ROWS "1-11") && oct_led(BTN_OCT_UP) == 0u && oct_led(BTN_OCT_DOWN) == 0u
+          && foot_reads(MSG_FOOT_HELP));
     tap(BTN_OCT_UP);
     check("  OCT+: ROWS 9-17, the nudge names its first rows, the octave stays", drum_bank == 1u && octave == 0
-          && !strcmp(msg_text, MSG_ROWS "9-17: MID TOM CRASH..") && str_len(msg_text) <= 26u && foot_reads(MSG_ROWS "9-17"));
+          && !strcmp(msg_text, MSG_ROWS "9-17: MID TOM CRASH..") && str_len(msg_text) <= 26u && bank_reads(MSG_ROWS "9-17"));
+    check("  the second bank on the OCT lights: OCT+ at the glow, OCT- dark (D-1495)", oct_led(BTN_OCT_UP) == 1u && oct_led(BTN_OCT_DOWN) == 0u);
     check("  black keys 1..9 play MID TOM .. HI TOM 2 (rows 9-17, MIDI out: each row's own note), 10 and 11 nothing", blacks_send(K909[1]));
     loop();                                                 /* (black keys 10 and 11 silent: DRUMS: BLACK KEYS 1-9 first) */
     tap(BTN_OCT_UP);
     check("  OCT+ again: ROWS 17, HI TOM 2 on black key 1, the others silent", drum_bank == 2u && !strcmp(msg_text, MSG_ROWS "17: HI TOM 2")
-          && foot_reads(MSG_ROWS "17") && blacks_send(K909[2]));
+          && bank_reads(MSG_ROWS "17") && blacks_send(K909[2]) && oct_led(BTN_OCT_UP) == 2u);
     tap(BTN_OCT_UP);
     check("  OCT+ at the last bank: it stays", drum_bank == 2u && octave == 0);
     tap(BTN_OCT_DOWN);
     tap(BTN_OCT_DOWN);
-    check("  OCT- twice: ROWS 1-11 again", drum_bank == 0u && foot_reads(MSG_ROWS "1-11") && blacks_send(K909[0]));
+    check("  OCT- twice: ROWS 1-11 again, OCT+ dark", drum_bank == 0u && bank_reads(MSG_ROWS "1-11") && blacks_send(K909[0])
+          && oct_led(BTN_OCT_UP) == 0u);
 
     seq_select(0);                                          /* the SEQ page on DRUMS: the grid shows 8 rows */
     tap(BTN_SEQ);
@@ -1304,7 +1321,7 @@ static void drum_bank_suite(void)
     map = seq_map();
     seq_row_name(map, 1, nm);
     check("909 Kit's SEQ page: the grid's rows 1-8 (SNARE second), the footer ROWS 1-8", page == PAGE_SEQ && map >= 0 && !strcmp(nm, "SNARE")
-          && foot_reads(MSG_ROWS "1-8"));
+          && bank_reads(MSG_ROWS "1-8"));
     tap(BTN_OCT_UP);
     check("  OCT+ alone pages the steps as before (one page: ALL STEPS SHOWN), the bank stays", drum_bank == 0u && page == PAGE_SEQ);
     panel_keys(1u << BLACK_N[9]);                           /* black key 10: row 10, CRASH, past the rows shown */
@@ -1313,7 +1330,7 @@ static void drum_bank_suite(void)
     loop();
     seq_row_name(seq_map(), seq_row, nm);
     check("  black key 10: CRASH picked and heard, the grid jumps to ROWS 9-16 (D-521), the keys' bank stays", seq_rl_first() == 8u
-          && seq_row == 1 && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-16") && drum_bank == 0u
+          && seq_row == 1 && !strcmp(nm, "CRASH") && on_screen("CRASH") && bank_reads(MSG_ROWS "9-16") && drum_bank == 0u
           && seq_row_note(seq_map(), seq_row) == 69u && w == 69u + 1u);
     w = eng_steps_note((uint32_t)drums, 1, 69);
     panel_keys(1u << 2);                                    /* G3: step 2 */
@@ -1326,23 +1343,23 @@ static void drum_bank_suite(void)
     panel_keys(1u << BLACK_N[1]);                           /* black key 2: SNARE, back on the first rows */
     panel_keys(0);
     loop();
-    check("  black key 2: SNARE, the grid back on ROWS 1-8", seq_rl_first() == 0u && seq_row == 1 && foot_reads(MSG_ROWS "1-8"));
+    check("  black key 2: SNARE, the grid back on ROWS 1-8", seq_rl_first() == 0u && seq_row == 1 && bank_reads(MSG_ROWS "1-8"));
     enc(0, 6);                                              /* SELECT: row 8 */
     check("  SELECT to row 8: the grid stays", seq_rl_first() == 0u && seq_row == 7);
     th = thru_head;
     enc(0, 1);                                              /* past it: row 9 (option a, the owner 2026-11-27) */
     seq_row_name(seq_map(), seq_row, nm);
     check("  SELECT past row 8: row 9, MID TOM, the grid on ROWS 9-16, nothing sounds", seq_rl_first() == 8u && seq_row == 0
-          && !strcmp(nm, "MID TOM") && on_screen("MID TOM") && foot_reads(MSG_ROWS "9-16") && thru_head == th);
+          && !strcmp(nm, "MID TOM") && on_screen("MID TOM") && bank_reads(MSG_ROWS "9-16") && thru_head == th);
     enc(0, 20);
-    check("  SELECT on: row 17, the last (clamped), ROWS 17", seq_rl_first() == 16u && seq_row == 0 && foot_reads(MSG_ROWS "17"));
+    check("  SELECT on: row 17, the last (clamped), ROWS 17", seq_rl_first() == 16u && seq_row == 0 && bank_reads(MSG_ROWS "17"));
     enc(0, -9);
     check("  SELECT back past row 9: row 8, the grid on ROWS 1-8", seq_rl_first() == 0u && seq_row == 7);
     enc(0, -7);
     sel_oct(BTN_OCT_UP);
     seq_row_name(seq_map(), 1, nm);
     check("  SEL + OCT+: the grid shows ROWS 9-16 by name, the keys from row 9, SEL's release does not open SONG", drum_bank == 1u
-          && page == PAGE_SEQ && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-16"));
+          && page == PAGE_SEQ && !strcmp(nm, "CRASH") && on_screen("CRASH") && bank_reads(MSG_ROWS "9-16"));
     panel_keys(1u << BLACK_N[1]);                           /* black key 2: CRASH */
     panel_keys(0);
     check("  black key 2 picks CRASH (note 69), the row the white keys write", seq_row == 1 && seq_row_note(seq_map(), seq_row) == 69u);
@@ -1364,7 +1381,7 @@ static void drum_bank_suite(void)
 
     drum_open("VERONA DRUM 1");
     n = eng_keys_rows(rm, rr);
-    check("Verona Drum 1: its keys reach 10 rows, no banks (the octave footer)", n == 10u && foot_reads(MSG_FOOT_OCT));
+    check("Verona Drum 1: its keys reach 10 rows, no banks (the help hint footer)", n == 10u && foot_reads(MSG_FOOT_HELP));
     check("  black keys 9 and 10 play rows 9 and 10 (HH1, HH2), black key 11 nothing",
           black_sends(8) == eng_drummap_note(rm[8], rr[8]) && black_sends(9) == eng_drummap_note(rm[9], rr[9])
           && black_sends(10) == (eng_drummap_repeat((uint32_t)eng_keys_drummap()) ? 53 + 25 : -1));
@@ -1383,14 +1400,14 @@ static void drum_bank_suite(void)
         panel_keys(0);
         loop();
         check("  its SEQ page: black key 10 picks and sounds row 10, the grid on ROWS 9-10", page == PAGE_SEQ && seq_rl_first() == 8u
-              && seq_row == 1 && foot_reads(MSG_ROWS "9-10") && drums >= 0 && w == (uint32_t)eng_drummap_note(rm[9], rr[9]) + 1u);
+              && seq_row == 1 && bank_reads(MSG_ROWS "9-10") && drums >= 0 && w == (uint32_t)eng_drummap_note(rm[9], rr[9]) + 1u);
         sel_oct(BTN_OCT_DOWN);
         check("  SEL + OCT-: ROWS 1-8, black key 10 still row 10", seq_rl_first() == 0u && drum_key_row(seq_rl_n, 9) == 9);
         tap(BTN_HOME);
     }
 
     drum_open("808 KIT");
-    check("808 Kit: 12 rows, BD .. HT/HC on black keys 1..11", eng_keys_rows(rm, rr) == 12u && blacks_send(K808[0]) && foot_reads(MSG_ROWS "1-11"));
+    check("808 Kit: 12 rows, BD .. HT/HC on black keys 1..11", eng_keys_rows(rm, rr) == 12u && blacks_send(K808[0]) && bank_reads(MSG_ROWS "1-11"));
     {                                                       /* (1.23 qualification: a condition past bit 15 holds here, OCT picks
                                                              * the bank; main.c guide_poll compared GUIDE_NOW byte 14, which a
                                                              * pass without the conditions reads as 0, so it sent one on every
@@ -1405,7 +1422,7 @@ static void drum_bank_suite(void)
     }
     tap(BTN_OCT_UP);
     check("  OCT+: MT/MC HT/HC CY AC on black keys 1..4, the rest silent", drum_bank == 1u && blacks_send(K808[1])
-          && !strcmp(msg_text, MSG_ROWS "9-12: MT/MC HT/HC..") && foot_reads(MSG_ROWS "9-12"));
+          && !strcmp(msg_text, MSG_ROWS "9-12: MT/MC HT/HC..") && bank_reads(MSG_ROWS "9-12"));
     {                                                       /* the global pad map (#1067): learn mode, a drum key, a pad */
         uint32_t told = host_pads_told;
         int bd, ac;
@@ -1456,47 +1473,74 @@ static void drum_bank_suite(void)
     }
 
     drum_open("MERIDIAN 8");                                /* (drum_bank 0 again: drum_open) */
-    check("a kit of 8 rows (Meridian 8): no banks, the footer = OCT =", eng_keys_rows(rm, rr) == 8u && foot_reads(MSG_FOOT_OCT));
-    {                                                       /* the octave's own slot: the tempo stays put whatever the octave */
+    check("a kit of 8 rows (Meridian 8): no banks, the footer's help hint", eng_keys_rows(rm, rr) == 8u && foot_reads(MSG_FOOT_HELP));
+    {                                                       /* the octave on the OCT LEDs, not in the footer (D-1494, D-1495) */
         foot_t f;
-        uint32_t xt = 0, widest = 0, moved = 0;
+        uint32_t xt = 0, moved = 0, same = 1, leds = 1;
         int32_t o;
         for (o = -3; o <= 3; o++) {
+            uint32_t m = (uint32_t)(o < 0 ? -o : o);
             octave = o;
+            leds_octave();
             (void)foot_layout(&f);
             if (o == -3)
                 xt = f.xt;
             moved += f.xt != xt;
-            widest = text_w(&FONT_F, f.o, -1) > widest ? text_w(&FONT_F, f.o, -1) : widest;
+            same &= !strcmp(f.o, MSG_FOOT_HELP);
+            leds &= oct_led(BTN_OCT_DOWN) == (o < 0 ? m : 0u) && oct_led(BTN_OCT_UP) == (o > 0 ? m : 0u);
+            leds &= !(host_led_mask(fm1_led_breath, 0) & 3u);   /* (nothing breathes: PLAY's breath keeps its speed) */
         }
         octave = 0;
-        check("  the footer: the tempo at the same x in every octave state, the octave's slot its widest", moved == 0u && widest == FOOT_OCT_W);
+        leds_octave();
+        check("  the footer: the help hint in every octave state, the tempo at the same x", same && moved == 0u);
+        check("  the OCT LEDs: the one in the shift's direction at the glow, the mid level, lit for 1, 2, 3 octaves; the other dark, none breathing", leds);
+    }
+    {                                                       /* the footer in its tightest state (D-1494): Monolith D's name whole
+                                                             * with the edited dot, the tempo, HELP: and the two OCT keycaps
+                                                             * standing clear of the bar's edges, the battery */
+        foot_t f;
+        uint32_t x, gap;
+        load_as_device("MONOLITH D");
+        m1_edited = 1;
+        ui_dirty = 2;
+        loop();
+        (void)foot_layout(&f);
+        x = f.xo + text_w(&FONT_F, "HELP: ", -1) + 2u;      /* (in the OCT- keycap, clear of its cut corners) */
+        gap = BATT_FX - (f.xo + text_w(&FONT_F, f.o, -1));
+        check("footer, edited Monolith D: the dot and the whole name, the tempo, the help hint before the battery, no KEYS WIRED",
+              !strcmp(f.a, ED_DOT "MONOLITH D") && !strcmp(f.t, "120") && !strcmp(f.o, MSG_FOOT_HELP) && gap >= 6u && gap < 20u
+              && on_screen("EDITED MONOLITH D") && on_screen(FOOT_TEXT) && !on_screen(MSG_KEYS_WIRED));
+        check("  the keycaps: the text's ink from the bar's second row to its next to last, the bar's sand above and below",
+              px(x, FOOT_Y) == P_SAND && px(x, FOOT_Y + 1u) == P_INK2 && px(x, 238) == P_INK2 && px(x, 239) == P_SAND);
+        tap(BTN_GLO);
+        check("  the menu's footer: the same help hint", page == PAGE_MENU && on_screen(FOOT_TEXT));
+        tap(BTN_HOME);
+        m1_edited = 0;
     }
     {                                                       /* a load sets the octave and the drum bank back (the owner,
                                                              * 2026-11-27, D-1456): PRESET, any other load, never an edit */
-        uint32_t leds;
+        uint32_t mod;
         drum_open("909 KIT");
         tap(BTN_OCT_UP);
         tap(BTN_OCT_UP);
-        check("a load resets: the 909 Kit on ROWS 17", drum_bank == 2u && foot_reads(MSG_ROWS "17"));
+        check("a load resets: the 909 Kit on ROWS 17, OCT+ at the mid level", drum_bank == 2u && bank_reads(MSG_ROWS "17")
+              && oct_led(BTN_OCT_UP) == 2u);
         load_as_device("808 KIT");
-        check("  the 808 Kit loaded: the first bank, ROWS 1-11, BD on black key 1", drum_bank == 0u && foot_reads(MSG_ROWS "1-11")
+        check("  the 808 Kit loaded: the first bank, ROWS 1-11, BD on black key 1", drum_bank == 0u && bank_reads(MSG_ROWS "1-11")
               && black_sends(0) == 53);
         load_as_device("MERIDIAN 8");
         tap(BTN_OCT_UP);
         tap(BTN_OCT_UP);
-        check("  Meridian 8 (8 rows): OCT+ twice, octave +2", octave == 2 && foot_reads(MSG_FOOT_OCT_UP "++"));
+        check("  Meridian 8 (8 rows): OCT+ twice, octave +2, OCT+ at the mid level, the footer's help hint", octave == 2
+              && oct_led(BTN_OCT_UP) == 2u && oct_led(BTN_OCT_DOWN) == 0u && foot_reads(MSG_FOOT_HELP));
         enc(3, 4);                                          /* K1: a parameter edit, as the FM-1's knob */
-        {
-            uint32_t mod = (uint32_t)eng_keys_drummap();
-            m1_patch_param(mod, 0, eng_get_param(mod, 0));  /* and as the editor's Live sends one (PARAM: no load) */
-        }
+        mod = (uint32_t)eng_keys_drummap();
+        m1_patch_param(mod, 0, eng_get_param(mod, 0));      /* and as the editor's Live sends one (PARAM: no load) */
         loop();
-        check("  a knob turn, a Live parameter edit: the octave stays", octave == 2);
-        leds = host_oct_leds;
+        check("  a knob turn, a Live parameter edit: the octave stays", octave == 2 && oct_led(BTN_OCT_UP) == 2u);
         load_as_device("909 KIT");
-        check("  the 909 Kit loaded: octave 0, the OCT LEDs set again, ROWS 1-11", octave == 0 && host_oct_leds > leds
-              && foot_reads(MSG_ROWS "1-11"));
+        check("  the 909 Kit loaded: octave 0, both OCT LEDs dark, ROWS 1-11", octave == 0 && oct_led(BTN_OCT_UP) == 0u
+              && oct_led(BTN_OCT_DOWN) == 0u && bank_reads(MSG_ROWS "1-11"));
         load_as_device("MERIDIAN 8");
         tap(BTN_OCT_DOWN);
         preset_loads = 1;
@@ -1516,9 +1560,10 @@ static void drum_bank_suite(void)
         load_as_device("MERIDIAN 8");
     }
     tap(BTN_OCT_UP);
-    check("  OCT+ shifts the octave as before, black key 1 still plays row 1", octave == 1 && foot_reads(MSG_FOOT_OCT_UP "+")
+    check("  OCT+ shifts the octave as before, black key 1 still plays row 1", octave == 1 && oct_led(BTN_OCT_UP) == 1u
           && black_sends(0) == eng_drummap_note((uint32_t)eng_keys_drummap(), 0));
     octave = 0;
+    leds_octave();
     drum_bank = seq_view = 0;
     mlen = 0;
     page_show(0);
@@ -1872,32 +1917,34 @@ int main(void)
         check("the LCD: the header's dash of the device in focus gold, its name; K1's tab in its hue", gold >= 2u
               && on_screen("808 KIT") && K1_TAB == KNOB_HUE[0]);
     }
-    {                                                       /* the footer: the octave in a slot of its own, so the tempo stays
-                                                             * put whatever the octave (the owner, 2026-10-24); the 808 Kit's 12
-                                                             * drum rows: the bank in its place (D-520), the tempo put there too
-                                                             * (a kit of 8 rows: drum_bank_suite) */
+    {                                                       /* the footer on a kit with banks (D-1494, D-520): the help hint in
+                                                             * every octave and bank, the tempo put; the bank on the OCT lights */
         foot_t f;
-        uint32_t xt = 0, moved = 0, rows = 1;
+        uint32_t xt = 0, moved = 0, hint = 1, leds = 1;
         int32_t o, was = octave;
         for (o = -3; o <= 3; o++) {
             octave = o;
             drum_bank = (uint8_t)(o & 1);
+            leds_octave();
             (void)foot_layout(&f);
             if (o == -3)
                 xt = f.xt;
             moved += f.xt != xt;
-            rows &= !strcmp(f.o, o & 1 ? MSG_ROWS "9-12" : MSG_ROWS "1-11");
+            hint &= !strcmp(f.o, MSG_FOOT_HELP);
+            leds &= oct_led(BTN_OCT_UP) == (uint32_t)(o & 1) && oct_led(BTN_OCT_DOWN) == 0u;   /* (the bank, not the octave) */
         }
         octave = was;
         drum_bank = 0;
-        check("the footer on the 808 Kit: ROWS 1-11 / 9-12 in the octave's slot, the tempo at the same x in every state", moved == 0u && rows);
+        leds_octave();
+        check("the footer on the 808 Kit: the help hint, the tempo at the same x in every octave and bank; OCT+ the bank's light",
+              moved == 0u && hint && leds);
     }
     {                                                       /* #291: the screen as text, as SCREEN reports it */
         uint8_t idx[SCR_N];
         uint32_t n = scr_list(idx), i, ordered = 1;
         for (i = 1; i < n; i++)
             ordered &= scr_text[idx[i - 1]].y <= scr_text[idx[i]].y;
-        check("the screen as text: the device page's octave slot (ROWS 1-11) and K1's row, in reading order", on_screen(MSG_ROWS "1-11") && n > 4u && ordered);
+        check("the screen as text: the device page's help hint (HELP: OCT-+OCT+) and K1's row, in reading order", on_screen(FOOT_TEXT) && n > 4u && ordered);
     }
 
     {   /* SELECT / ALGO (the owner's design, 2026-10-24): no toast, the header shows where they went; the header's sections
@@ -2893,8 +2940,9 @@ int main(void)
         eng_mset_t kit;
         foot_t f;
         check("the edited patch stays WIRED: nothing armed, the footer names the edited sound (N7: INIT*, the edited dot "
-              "before it, #1931) and says KEYS WIRED",
-              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, ED_DOT "INIT*") && !strcmp(f.w, MSG_KEYS_WIRED)));
+              "before it, #1931), no KEYS WIRED (D-1494), the help hint",
+              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, ED_DOT "INIT*") && !strcmp(f.o, MSG_FOOT_HELP))
+              && !on_screen(MSG_KEYS_WIRED));
         pages_focus(1, 0);                                  /* the 808 kit card */
         loop();
         kit = env_listeners(1);
@@ -2903,7 +2951,7 @@ int main(void)
         tap(3);
         check("SEL there: the card and its track armed, no page opened, the bar names the card alone", page == 0 && mset_eq(eng_arm_mask_get(), kit)
               && !strcmp(msg_text, "808 KIT" MSG_ARMED));
-        check("  the footer: ARM DRUMS (the edited dot before it)", (foot_layout(&f), !strcmp(f.a, ED_DOT MSG_FOOT_ARM "DRUMS") && !f.w[0]));
+        check("  the footer: ARM DRUMS (the edited dot before it)", (foot_layout(&f), !strcmp(f.a, ED_DOT MSG_FOOT_ARM "DRUMS") && !strcmp(f.o, MSG_FOOT_HELP)));
         later(1500);
         tap(3);
         check("SEL again: a toggle, disarmed, the keys WIRED (#395)", page == 0 && m64(eng_arm_mask_get()) == 0u && !strcmp(msg_text, MSG_KEYS_WIRED));
@@ -5104,7 +5152,7 @@ int main(void)
             for (x = 0; x < 240u; x++)
                 gold += px(x, y) == P_GOLD;
         check("  the screen: the card (no bars yet), the device page's header (no gold band), the gold footer", gold > 30u
-              && K1_TAB == P_NIGHT && px(4, 4) != P_GOLD && SB_FOOT_GOLD && on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_OCT));
+              && K1_TAB == P_NIGHT && px(4, 4) != P_GOLD && SB_FOOT_GOLD && on_screen(MSG_SANDBOX) && on_screen(FOOT_TEXT));
         from = mlen;
         pn = param_now;
         enc(2, 3);                                          /* K1..K4 before the first page: nothing moves (D-232) */
@@ -5194,8 +5242,8 @@ int main(void)
         loop();
         for (gold = 0, x = 0; x < 240u; x++)
             gold += px(x, LK_HH - 6u) == P_GOLD;
-        check("  drawn: the device's dashes (the current gold), the tempo, the edited dot before SANDBOX (unsaved edits), KEYS WIRED", gold > 4u
-              && on_screen("128") && on_screen("EDITED " MSG_SANDBOX) && on_screen(MSG_KEYS_WIRED) && SB_FOOT_GOLD);
+        check("  drawn: the device's dashes (the current gold), the tempo, the edited dot before SANDBOX (unsaved edits), no KEYS WIRED (D-1494)", gold > 4u
+              && on_screen("128") && on_screen("EDITED " MSG_SANDBOX) && !on_screen(MSG_KEYS_WIRED) && on_screen(FOOT_TEXT) && SB_FOOT_GOLD);
         memcpy(whole, fb, sizeof whole);
         ui_dirty = 2;
         loop();
@@ -5290,12 +5338,12 @@ int main(void)
         check("GLO in sandbox mode: the menu", page == PAGE_MENU);
         tap(BTN_HOME);
         check("  HOME: back to the sandbox page", page == 0u && SB_FOOT_GOLD && K1_TAB != P_NIGHT);
-        check("  the screen as text: the sandbox page, as a device page", on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_OCT)
+        check("  the screen as text: the sandbox page, as a device page", on_screen(MSG_SANDBOX) && on_screen(FOOT_TEXT)
               && on_screen("SOL FILTER") && !on_screen(MSG_BROWSER_PLAYS));
         loop();
         check("  the battery in the footer, night on gold", px(BATT_FX, BATT_FY) == P_NIGHT && px(BATT_FX - 2u, BATT_FY) == P_GOLD);
         tap(BTN_OCT_UP);
-        check("  OCT+: the footer's octave", on_screen(MSG_FOOT_OCT_UP "+"));
+        check("  OCT+: the footer keeps its help hint, OCT+ glows", on_screen(FOOT_TEXT) && oct_led(BTN_OCT_UP) == 1u);
         tap(BTN_OCT_DOWN);
         from = mlen;
         panel_keys(1u);                                     /* a key: the note goes out (the FM-1 itself is muted) */
@@ -6801,8 +6849,8 @@ int main(void)
         check("SEL on the last one armed: nothing armed, the keys WIRED", m64(eng_arm_mask_get()) == 0u && !strcmp(msg_text, MSG_KEYS_WIRED));
         tap(4);
         later(1500);
-        printf("      (the footer: \"%s\" \"%s\")\n", (foot_layout(&f), f.a), f.w);
-        check("  the device page's footer: KEYS WIRED", page == 0u && (foot_layout(&f), !strcmp(f.w, MSG_KEYS_WIRED)) && on_screen(MSG_KEYS_WIRED));
+        check("  the device page's footer: no armed track, no KEYS WIRED (D-1494), the help hint", page == 0u
+              && (foot_layout(&f), !strstr(f.a, MSG_FOOT_ARM) && !strcmp(f.o, MSG_FOOT_HELP)) && !on_screen(MSG_KEYS_WIRED));
         pages_focus((uint32_t)dp, 0);                       /* a take on PATTERN, then SEL on DRUMS' page: DRUMS records instead */
         loop();
         tap(3);

@@ -830,7 +830,7 @@ The part of an engine that turns keys into notes for its voices. Allocated voici
 
 ### Wired
 
-The keys' state with no device armed: Main's cables decide where the keys go. Every patch loads wired. The FM-1's footer says `KEYS WIRED`. The environment says `WIRED` on the rows of the devices the cables reach.
+The keys' state with no device armed: Main's cables decide where the keys go. Every patch loads wired. The FM-1's bar says `KEYS WIRED` when the last armed device is disarmed. The environment says `WIRED` on the rows of the devices the cables reach.
 
 ### XL
 

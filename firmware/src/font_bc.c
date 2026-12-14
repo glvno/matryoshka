@@ -54,6 +54,16 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #define ED_DOT "\005"
 #define ED_D(f) ((((uint32_t)(f)->base + 2u) / 2u) | 1u)   /* its diameter: 7 px in FONT_S and FONT_F */
 #define ED_ADV(f) (ED_D(f) + 3u)
+/* OCT- and OCT+ as keycaps in a text (D-1494, D-1495): the bytes 6 and 7 (OCT_DN, OCT_UP) are keycaps as the controls
+ * sheet draws them, filled in the text's ink, their label (OCT- / OCT+ in FONT_S, 4 px each side) cut out in the paper
+ * under them; CAP_H rows high, its last row the one under the baseline (in the footer: a row of the bar above and below,
+ * its capitals' middle the text's). The same
+ * renderers draw them as the knobs; the screen as text names them OCT- and OCT+ (screen_text.h scr_words) */
+#define OCT_DN "\006"
+#define OCT_UP "\007"
+#define CAP_H 13u
+static uint32_t cap_w(uint32_t k);
+#define CAP_ADV(k) (cap_w(k) + 1u)                    /* a keycap's advance: it and a pixel */
 
 /* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
 static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
@@ -107,6 +117,8 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
             w += KNOB_ADV(f);
         else if (c == 5u)
             w += ED_ADV(f);
+        else if (c - 6u < 2u)
+            w += CAP_ADV(c - 6u);
     }
     return w;
 }
@@ -125,6 +137,41 @@ static void text_ramp(uint16_t *lut, uint16_t fg, uint16_t bg)
     int32_t r0 = bg >> 11, g0 = (bg >> 5) & 63, b0 = bg & 31, r1 = fg >> 11, g1 = (fg >> 5) & 63, b1 = fg & 31, a;
     for (a = 0; a < 16; a++)
         lut[a] = (uint16_t)(((r0 + ((r1 - r0) * a + 7) / 15) << 11) | ((g0 + ((g1 - g0) * a + 7) / 15) << 5) | (b0 + ((b1 - b0) * a + 7) / 15));
+}
+
+static const char *const CAP_LABEL[2] = {"OCT-", "OCT+"};
+static uint32_t cap_w(uint32_t k) { return text_w(&FONT_S, CAP_LABEL[k], -1) + 8u; }
+
+/* row r of keycap k (0 OCT-, 1 OCT+) onto row[] (w px wide) from px, in c (f: the text's font, on whose baseline it
+ * stands) */
+static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px, uint16_t c)
+{
+    font_t fb;
+    const font_t *s;
+    const char *lab = CAP_LABEL[k];
+    uint32_t cw = cap_w(k), x, q;
+    int32_t i = (int32_t)r - ((int32_t)f->base + 1 - (int32_t)CAP_H), j;   /* (its last row the one under the baseline) */
+    uint16_t bg, lut[16];
+    if (i < 0 || i >= (int32_t)CAP_H || px + cw > w)
+        return;
+    bg = row[px + cw / 2u];
+    for (j = 0; j < (int32_t)cw; j++)               /* the cap, its corners cut */
+        if (!((i == 0 || i == (int32_t)CAP_H - 1) && (j == 0 || j == (int32_t)cw - 1)))
+            row[px + (uint32_t)j] = c;
+    s = font_use(&FONT_S, &fb);                       /* the label: FONT_S's row i - 1 (its capitals rows 2 .. 11 of the cap) */
+    if (i < 1 || (uint32_t)i - 1u >= s->h)
+        return;
+    text_ramp(lut, bg, c);
+    for (x = px + 4u, q = 0; lab[q]; q++) {
+        const fglyph_t *g = &s->g[s->map[lab[q] - 0x20u]];
+        const uint8_t *bits = glyph_row(s, g, (uint32_t)i - 1u);
+        for (j = 0; bits && j < (int32_t)g->w; j++) {
+            uint32_t a = (j & 1) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = x + (uint32_t)(j + g->x);
+            if (a && at < w)
+                row[at] = lut[a];
+        }
+        x += g->adv;
+    }
 }
 
 #define TA_LEFT 0u
@@ -169,6 +216,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             if (c == 5u) {                       /* the edited dot */
                 ed_row(row, w, f, r, px, fg);
                 if ((px += ED_ADV(f)) >= w)
+                    break;
+                continue;
+            }
+            if (c - 6u < 2u) {                   /* an OCT keycap */
+                cap_row(row, w, f, r, c - 6u, px, fg);
+                if ((px += CAP_ADV(c - 6u)) >= w)
                     break;
                 continue;
             }
