@@ -7089,6 +7089,56 @@ int main(void)
         check("patterns fixture loads again", load_fixture("build/panel-fixtures/steps-patterns.m1p") == 0);
         pv_gen++;
     }
+    /* keeping a copy never changes the pattern playing (#1919, D-1574, D-1575): running, SEQ held + SAVE gives the track
+     * the copy at once (it plays the same notes), so a step edit before the pass ends lands in the copy, the original as it
+     * was; PRESET to a pattern the track has not got while it plays pattern 1 (COPY OF 01) the same, pattern 1 as it was */
+    {
+        uint32_t keep[TRACK_NOTES_MAX];
+        const uint32_t *w;
+        int m0 = eng_steps_module(0), n;
+        if (page != PAGE_SEQ)
+            page_set(PAGE_SEQ);
+        seq_select(0);
+        eng_pattern_set(1);                             /* (pattern 2: track 1's step 2 empty, the next empty number 5) */
+        blocks(1);
+        eng_transport(1);
+        blocks(4);
+        n = eng_pattern_notes((uint32_t)m0, 1, &w);
+        memcpy(keep, w, 4u * (uint32_t)n);
+        panel_held |= 1u << BTN_SEQ;
+        panel_edges(1u << BTN_SEQ, 0);
+        tap(BTN_SAVE);
+        panel_held &= ~(1u << BTN_SEQ);
+        panel_edges(0, 1u << BTN_SEQ);
+        loop();
+        check("running, SEQ held + SAVE on pattern 2: the copy (P05) selected and playing at once, the pass going on",
+              eng_pattern() == 4 && eng_pattern_playing((uint32_t)m0) == 4 && eng_pattern_queued((uint32_t)m0) < 0
+              && eng_steps_pos((uint32_t)m0) >= 0);
+        eng_steps_toggle((uint32_t)m0, 1, 50, STEP_VEL);
+        check("  a step edit before the pass ends: in the copy, pattern 2 as it was",
+              eng_pattern_notes((uint32_t)m0, 1, &w) == n && !memcmp(w, keep, 4u * (uint32_t)n)
+              && eng_pattern_notes((uint32_t)m0, 4, &w) == n + 1);
+        eng_transport(0);
+        eng_pattern_set(0);
+        blocks(1);
+        eng_transport(1);
+        blocks(4);
+        n = eng_pattern_notes((uint32_t)m0, 0, &w);
+        memcpy(keep, w, 4u * (uint32_t)n);
+        enc(6, 3);
+        later(100);
+        check("running, PRESET to pattern 4, which track 1 has not got: it takes it at once (PATTERN 04: COPY OF 01)",
+              eng_pattern() == 3 && eng_pattern_playing((uint32_t)m0) == 3 && eng_pattern_queued((uint32_t)m0) < 0
+              && !strcmp(msg_text, "PATTERN 04: COPY OF 01"));
+        eng_steps_toggle((uint32_t)m0, 3, 50, STEP_VEL);
+        check("  a step edit: pattern 4 made from pattern 1 with it, pattern 1 as it was", eng_pattern_has((uint32_t)m0, 3)
+              && eng_pattern_notes((uint32_t)m0, 0, &w) == n && !memcmp(w, keep, 4u * (uint32_t)n)
+              && eng_pattern_notes((uint32_t)m0, 3, &w) == n + 1);
+        eng_transport(0);
+        blocks(1);
+        check("patterns fixture loads again", load_fixture("build/panel-fixtures/steps-patterns.m1p") == 0);
+        pv_gen++;
+    }
     /* the double (D-838): SEQ held + OCT+ makes the selected pattern of every track twice as long, its steps repeated, on
      * the press; OCT+'s release changes neither the octave nor the step page, SEQ's leaves the page. Running, the tracks
      * go on where they are. Refused (the patch's bytes, 64 steps), nothing changes and the editor is not told */

@@ -1291,6 +1291,11 @@ static void panel_edges(uint32_t p, uint32_t rel)
         pal_combo();
     if (rel & (1u << BTN_HOME))
         pal_home_up();
+    if (p & (1u << BTN_SEQ))                        /* SEQ's sidebar (help_ui.c, D-1489): SEQ held alone a moment shows it; its
+                                                     * release closes it, before SEQ's own job draws */
+        seq_down_ms = fm1_ms;
+    if (rel & (1u << BTN_SEQ))
+        seq_side_close();
     rel = out_combo(p, rel);
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
         help_edges(p, rel, pair);
@@ -1698,6 +1703,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         *q = 0;
         ui_msg(m, 2000);
     }
+    seq_side_poll((panel_held & 0x3FFFu) == 1u << BTN_SEQ && !seq_held_used);   /* SEQ held alone a moment (D-1486): its
+                                                     * combinations along the right edge (help_ui.c) */
     if (chord_due >= 0) {                           /* a chord button moved (#598): the chord it plays now, or the root alone */
         char m[32], name[24];
         eng_harm_name((uint32_t)chord_due, name);
@@ -1792,6 +1799,7 @@ static void panel_repaint(void)
     batt_drawn = BATT_NONE;
     if (help_on)
         help_due = 2;
+    seq_side_due = seq_side;
 }
 
 /* the keys while a redraw runs (#230): a full page is ~0.15 s of LCD transfers, and a note waited for all of it. main.c
@@ -1825,6 +1833,8 @@ static void panel_draw_now(void)
 {
     panel_patch_follow();
     pal_follow();                                   /* the palette's overview (pal_ui.c) and its NEXT: bar, as the card */
+    if (seq_side_due)
+        seq_side_draw();                            /* SEQ's sidebar (help_ui.c, D-1489) */
     seq_lock_follow();                              /* the SEQ page's lock view: on or off as the held step asks (#1213) */
     help_follow();                                  /* a card first (help_ui.c), then the page: under it, a dim frame */
     if (help_due)
@@ -1873,6 +1883,8 @@ static void panel_align(const uint8_t *g)
         sel_down_ms = fm1_ms;                       /* (as its press: a key since is the pen) */
     if ((held & ~panel_held) >> BTN_HOME & 1u)
         pal_home_down();                            /* (as its press: the palette's overview may show) */
+    if ((held & ~panel_held) >> BTN_SEQ & 1u)
+        seq_down_ms = fm1_ms;                       /* (as its press: SEQ's sidebar may show) */
     panel_held = (panel_held & ~0x3FFFu) | held;
     if (off >> BTN_SEQ & 1u)
         seq_held_used = 0;

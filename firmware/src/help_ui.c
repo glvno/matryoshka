@@ -383,14 +383,16 @@ static void help_sheet_draw(int full)
 /* the quick start (D-247) */
 static void help_quick_draw(void)
 {
-    static const char *const R[6] = {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
-                                     "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values"};
+    static const char *const R[7] = {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
+                                     "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
+                                     "k:SEQ|t:+|k:GLO~undo"};
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
     static const char *const K[2] = {"OCT-", "OCT+"};
-    const uint32_t cx = 120u, ky0 = 15u, kw = 46u, kh = 20u, rh = 17u;   /* (six rows: 17 px apart, the sheet's 19 less) */
+    /* (seven rows: 17 px apart, the sheet's 19 less; PRESS beside the OCT keycaps, not over them, so the seventh fits) */
+    const uint32_t cx = 138u, ky0 = 4u, kw = 46u, kh = 18u, rh = 17u;
     uint32_t i, k, y, ac = 0;
-    for (i = 0; i < 6u; i++) {                      /* the description column: clear of the widest row */
+    for (i = 0; i < 7u; i++) {                      /* the description column: clear of the widest row */
         uint32_t e = help_row(HC_X0, 0, R[i], 0, 0);
         ac = e > ac ? e : ac;
     }
@@ -398,11 +400,11 @@ static void help_quick_draw(void)
     help_ground();
     lcd_fill(HC_IX, HC_M + 2u, HC_IW, 20, P_SKY);
     text_bc(&FONT_M, HC_IX, HC_M + 3u, "QUICK START", P_NIGHT, P_SKY, HC_IW, TA_CENTER);
-    for (i = 0, y = HC_M + 27u; i < 6u; i++, y += rh)
+    for (i = 0, y = HC_M + 27u; i < 7u; i++, y += rh)
         help_row(HC_X0, y, R[i], ac, 1);
     y += 2u;
     lcd_fill(HC_X0, y, HC_W - 16u, 1, P_TRACK);
-    text_bc(&FONT_S, HC_IX, y + 3u, "PRESS", P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, y + ky0 + 2u, "PRESS", P_DIM, P_PANEL, cx - 16u - kw - HC_IX, TA_RIGHT);
     for (k = 0; k < 2u; k++) {                      /* OCT- + OCT+ as two ivory keycaps */
         uint32_t x = k ? cx + 10u : cx - 10u - kw, ky = y + ky0;
         lcd_fill(x, ky, kw, kh, P_INK);
@@ -410,10 +412,10 @@ static void help_quick_draw(void)
         lcd_fill(x + kw - 2u, ky, 2, 2, P_PANEL);
         lcd_fill(x, ky + kh - 2u, 2, 2, P_PANEL);
         lcd_fill(x + kw - 2u, ky + kh - 2u, 2, 2, P_PANEL);
-        text_bc(&FONT_S, x, ky + 3u, K[k], P_NIGHT, P_INK, kw, TA_CENTER);
+        text_bc(&FONT_S, x, ky + 2u, K[k], P_NIGHT, P_INK, kw, TA_CENTER);
     }
     text_bc(&FONT_M, cx - 10u, y + ky0, "+", P_INK, P_PANEL, 20, TA_CENTER);
-    text_bc(&FONT_S, HC_IX, y + ky0 + kh + 3u, "TO SEE CONTROLS FOR CURRENT PAGE", P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, y + ky0 + kh + 2u, "TO SEE CONTROLS FOR CURRENT PAGE", P_DIM, P_PANEL, HC_IW, TA_CENTER);
     help_runs(HC_M + HC_W - 20u, F, FC, 6);
 }
 
@@ -514,6 +516,106 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
             help_due = help_due ? help_due : 1u;
         }
     }
+}
+
+/* ---- SEQ's sidebar (D-1486, D-1489): SEQ held alone a moment lists what SEQ held + another control does where the FM-1
+ * is: each row of the controls table held with SEQ that works in the state, its condition holding (controls.h SIDE_*),
+ * the control in ink and its word in grey. It stands along the right edge as HOME's palette does (pal_ui.c, D-942:
+ * lcd_ovl.h OVL_SIDE), the page beside it plain and the header whole, so a combination's result shows in the bar and on
+ * the page while it stays. It stays while SEQ is held, through the combinations, and follows the state; SEQ's release
+ * closes it and still does SEQ's own job when no combination was used. Not under a card or the palette, not in sandbox
+ * mode. panel.c: seq_side_poll from panel_status, seq_side_close at SEQ's release, seq_side_draw from panel_draw_now */
+#define SS_VIEW_MS 600u                             /* SEQ held alone this long (as PLAY's and REC's hints: panel.c PLAY_HINT_MS) */
+#define SS_W (240u - OVL_SX)                        /* its width: 96 px */
+#define SS_TITLE 16u                                /* the title band, SEQ HELD + */
+#define SS_PITCH 16u                                /* a row's pitch: closer when they are many, 13 px at least (SIDE_MAX rows) */
+#define SS_TX 6u                                    /* the text's x, after the 2 px edge (controls-h.ts SIDE_ROOM: 88 px of room) */
+static uint8_t seq_side;                            /* the sidebar shows */
+static uint8_t seq_side_due;                        /* .. to draw */
+static uint32_t seq_side_sig;                       /* what it shows: bit i the row SIDE_*[i], the state from bit 27 */
+static uint32_t seq_down_ms;                        /* fm1_ms of SEQ's press (panel.c panel_edges) */
+
+/* the rows that apply now into it (SIDE_MAX bytes), how many; *sig: which, and the state */
+static uint32_t seq_side_rows(uint8_t *it, uint32_t *sig)
+{
+    uint32_t s = help_state(), n = 0, c, m = 0;
+    const uint8_t *t;
+    for (t = SIDE_TAB[s]; *t != CTL_END && n < SIDE_MAX; t++) {
+        c = SIDE_COND[*t];
+        if ((c & 127u) && !HC_FN[c & 127u]() == !(c >> 7))
+            continue;
+        it[n++] = *t;
+        m |= 1u << *t;
+    }
+    *sig = m | s << 27;
+    return n;
+}
+
+/* the sidebar, a scanline at a time: a 2 px sky edge, the title on sky, the rows on the panel colour */
+static void seq_side_draw(void)
+{
+    uint8_t it[SIDE_MAX];
+    uint32_t n = seq_side_rows(it, &seq_side_sig), pitch, y, x, i, top = OVL_SY0 + SS_TITLE + 2u, sp = text_w(&FONT_S, " ", -1);
+    seq_side_due = 0;
+    if (!seq_side)
+        return;
+    pitch = n ? (OVL_SY1 - top - 2u) / n : SS_PITCH;
+    pitch = pitch > SS_PITCH ? SS_PITCH : pitch;
+    lcd_ovl_self = 1;
+    for (y = OVL_SY0; y < OVL_SY1; y++) {
+        uint16_t *row = lcd_line, bg = y < OVL_SY0 + SS_TITLE ? P_SKY : P_PANEL;
+        for (x = 0; x < SS_W; x++)
+            row[x] = bg;
+        row[0] = row[1] = P_SKY;
+        text_at(row, SS_W, &FONT_S, y, OVL_SY0 + 1u + FONT_S.base, MSG_SEQ_HELD, SS_TX, P_NIGHT);
+        for (i = 0; i < n; i++) {
+            uint32_t base = top + i * pitch + FONT_S.base;
+            if (y + FONT_S.base < base || y + FONT_S.base >= base + FONT_S.h)
+                continue;
+            text_at(row, SS_W, &FONT_S, y, base, SIDE_KEY[it[i]], SS_TX, P_INK);
+            text_at(row, SS_W, &FONT_S, y, base, SIDE_WORD[it[i]], SS_TX + text_w(&FONT_S, SIDE_KEY[it[i]], -1) + sp, P_DIM);
+        }
+        lcd_line_out(OVL_SX, y, SS_W);
+    }
+    lcd_ovl_self = 0;
+}
+
+/* the sidebar opens beside the page (drawn again whole, its bars narrowed) / closes (the page whole) */
+static void seq_side_open(void)
+{
+    seq_side = 1;
+    seq_side_due = 1;
+    lcd_ovl = OVL_SIDE;
+    bar_w = BAR_W_SIDE;
+    ovl_changed();
+}
+static void seq_side_close(void)
+{
+    if (!seq_side)
+        return;
+    seq_side = 0;
+    seq_side_due = 0;
+    bar_w = BAR_W_FULL;
+    if (!help_on)
+        lcd_ovl = OVL_NONE;
+    ovl_changed();
+}
+
+/* every pass (panel.c panel_status). alone: SEQ is the only button held and no combination was used since its press.
+ * Open: closes when SEQ is up, a card opened or sandbox mode began; drawn again when the state or a condition changed */
+static void seq_side_poll(int alone)
+{
+    uint8_t it[SIDE_MAX];
+    uint32_t sig;
+    if (seq_side) {
+        if (!(panel_held >> BTN_SEQ & 1u) || help_on || sb_on)
+            seq_side_close();
+        else if (!seq_side_due && (seq_side_rows(it, &sig), sig != seq_side_sig))
+            seq_side_due = 1;
+        return;
+    }
+    if (alone && !lcd_ovl && !help_on && !sb_on && fm1_ms - seq_down_ms >= SS_VIEW_MS && seq_side_rows(it, &sig))
+        seq_side_open();
 }
 
 /* ---- the FM-1's state for the editor (#549, #554): GUIDE_NOW (proto.c m1_guide_now), and the FM-1 tab's copy of the

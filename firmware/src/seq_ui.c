@@ -2011,8 +2011,9 @@ static int seq_patch_empty(void)
     return pt_on && pl_step(0, 1) != 0u;
 }
 /* SEQ held + SAVE (#1177): the selected pattern of every track copied to the first empty number after it (round from
- * P02), which is then selected (running: at the end of each track's pass, as PRESET). A key handler: state only, the bar
- * is the loop's (D-228) */
+ * P02), which is then selected: a track playing the pattern copied takes the copy at once, its pass going on, so an edit
+ * reaches the copy and never the original (#1919, D-1574); any other at the switch, as PRESET. A key handler: state only,
+ * the bar is the loop's (D-228) */
 static void seq_copy_press(void)
 {
     int p = eng_pattern();
@@ -2040,7 +2041,7 @@ static void seq_copy_press(void)
         seq_msg_due = MSG_FULL_NOT_COPIED;
         return;
     }
-    eng_pattern_set(q);
+    eng_pattern_set_copy(q, (uint32_t)p);
     m1_patch_patterns();
     m1_pattern_op_now(PATTERN_OP_COPY, (uint32_t)p, q, 0);
     m1_pattern_now();
@@ -3407,7 +3408,8 @@ static void seq_pattern_step(int32_t d)
     m1_pattern_now();
     {
         int mod = seq_module();
-        char *q = put(put2(put(m, "PATTERN "), p + 1), eng_song() ? " (SONG PLAYS)" : eng_transport_running() ? " NEXT" : "");
+        char *q = put(put2(put(m, "PATTERN "), p + 1), eng_song() ? " (SONG PLAYS)"
+                      : eng_transport_running() && (mod < 0 || eng_pattern_queued((uint32_t)mod) >= 0) ? " NEXT" : "");
         if (!eng_song() && p > 0 && mod >= 0 && !eng_pattern_has((uint32_t)mod, (uint32_t)p))
             q = put(q, ": COPY OF 01");             /* (#582: a pattern the track has not got plays its pattern 1, and an
                                                      * edit makes it from that first) */
@@ -3643,9 +3645,10 @@ static void song_draw(int full)
         *p = 0;
         song_line(r, SONG_Y + SONG_RH * r, t, k > n ? C_BG : k == n ? C_DIM : C_FG, k == song_cur, 120, k < n && k == play);
     }
-    /* (FONT_S, the controls table's words: controls.ts HINTS, #553) */
+    /* (FONT_S, the controls table's words: controls.ts HINTS, #553; while the song shown plays, LFO's cue in the delete's
+     * place, D-1491; song_poll redraws as play starts or stops) */
     song_line(SONG_ROWS + 1u, 202, HINT_SONG_1, C_DIM, 0, 224, -1);
-    song_line(SONG_ROWS + 2u, 222, HINT_SONG_2, C_HINT, 0, 228, -1);
+    song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT_SONG_2_RUNS : HINT_SONG_2, C_HINT, 0, 228, -1);
     song_shown_play = (int16_t)play;
     song_ok = 1;
 }

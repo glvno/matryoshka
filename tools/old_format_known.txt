@@ -263,3 +263,16 @@ v1.42.2 steps-ratchets-trig
 v1.42.2 steps-row-mutes
 v1.42.2 steps-row-mutes-counted
 v1.42.2 steps-row-mutes-slim
+
+# v1.42.2, #1912 (D-1572, D-1573): every track switches together at the longest track's pass end (pattern choice, song
+#   entries, links), and play once's end counts as one more pass for a shorter track, which reseeds its chance notes.
+v1.42.2 play-once
+v1.42.2 play-once-song
+v1.42.2 play-once-song-counted
+v1.42.2 play-once-song-slim
+v1.42.2 steps-links
+v1.42.2 steps-patterns
+v1.42.2 steps-patterns-dir
+v1.42.2 steps-song
+v1.42.2 steps-song-counted
+v1.42.2 steps-song-slim

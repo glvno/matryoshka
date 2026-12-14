@@ -574,7 +574,7 @@ The editor's keyboard way to build a patch: a radial menu in the middle of the c
 
 ### Quick start
 
-The card the FM-1 shows over its page after it starts. It lists how to move between devices, pages, presets and patches, how to set the tempo, and how to open the controls sheet.
+The card the FM-1 shows over its page after it starts. It lists how to move between devices, pages, presets and patches, how to set the tempo, how to undo, and how to open the controls sheet.
 
 ### Ratchet
 

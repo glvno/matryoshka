@@ -59,11 +59,35 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_NO_TRACK "SEQ back"   /* 44 of 224 px */
 #define HINT_SONG_1 "SELECT entry  K1 pat  K2 shift  K3 times"   /* 189 of 224 px */
 #define HINT_SONG_2 "ALGO song  PRESET pat  SEQ+REC del  SEL back"   /* 225 of 228 px */
+#define HINT_SONG_2_RUNS "ALGO song  PRESET pat  LFO next  SEL back"   /* 205 of 228 px */
+#define HINT_DEVICE "PRESET: preset  HOME+ patch  PLAY+ tempo"   /* 209 of 228 px */
+#define HINT_DEVICE_PLAIN "PRESET: HOME+ patch  PLAY+ tempo"   /* 172 of 228 px */
+#define HINT_MENU "PRESET patches  SAVE close  GLO back"   /* 184 of 228 px */
 #define HINT_ROW_SR_ACCENT "FX acc"
 #define HINT_ROW_SR_BACK "BLACK 10 del"
 #define HINT_ROW_SR_BACK_SEL "SEL+BLACK 10 del"
 #define HINT_ROW_TRACK "ALGO track"
 #define HINT_ROW_CLEAR "SEQ+REC clear"
+
+/* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
+ * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
+ * CTL_END after the last */
+#define SIDE_N 17u
+#define SIDE_MAX 13u
+static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "K1-K4", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "LFO", "REC"};
+static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "erase notes", "delete entry"};
+static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0};
+static const uint8_t SIDE_TAB[HS_COUNT][14] = {
+    {0, 1, 2, 3, 4, 5, 6, 7, CTL_END},   /* device */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* env */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, CTL_END},   /* drum */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, CTL_END},   /* roll */
+    {0, 1, 2, 3, 4, 5, 15, CTL_END},   /* live */
+    {0, 1, 2, 3, 4, 5, 16, CTL_END},   /* song */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* menu */
+    {CTL_END},   /* sandbox */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* step */
+};
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */

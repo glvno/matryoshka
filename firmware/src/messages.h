@@ -96,6 +96,7 @@
 #define MSG_SCENE "SCENE "                              /* a scene loaded in place (#1481): SCENE 3: DROP */
 #define MSG_SCENE_LEFT " LEFT OUT"                      /* SCENE 3: 2 LEFT OUT (devices whose preset did not load) */
 #define MSG_SCENE_NONE "NOTHING FITS"                   /* SCENE 3: NOTHING FITS (nothing changed) */
+#define MSG_SEQ_HELD "SEQ HELD +"                       /* SEQ's sidebar's title (help_ui.c seq_side_draw, D-1489) */
 #define MSG_SCENE_UPDATED " UPDATED"                    /* SCENE 3 UPDATED (the hold over a scene of the patch playing) */
 
 /* the menu (menu.c) */

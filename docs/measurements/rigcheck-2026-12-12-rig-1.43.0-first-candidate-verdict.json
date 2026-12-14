@@ -1,0 +1,300 @@
+{
+ "all_pass": false,
+ "failed": [
+  "q1",
+  "q4",
+  "q8",
+  "q9",
+  "q10",
+  "q11",
+  "q12",
+  "B-ble3",
+  "u0",
+  "Z-B"
+ ],
+ "missing": [
+  "j1",
+  "w1",
+  "b0",
+  "b1",
+  "b2",
+  "b3",
+  "b4",
+  "b5",
+  "b6",
+  "b7",
+  "b8",
+  "b9"
+ ],
+ "required": [
+  "g0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "s1",
+  "m1",
+  "m2",
+  "q1",
+  "q2",
+  "q3",
+  "q4",
+  "q5",
+  "q7",
+  "q9",
+  "q6",
+  "q8",
+  "q10",
+  "q11",
+  "q12",
+  "q13",
+  "B-ble3",
+  "u0",
+  "S0",
+  "S2",
+  "mB",
+  "A3",
+  "c0",
+  "A5",
+  "A6",
+  "p3",
+  "t1",
+  "n2",
+  "n3",
+  "n4",
+  "r1",
+  "r2",
+  "u1",
+  "j1",
+  "w1",
+  "b0",
+  "b1",
+  "b2",
+  "b3",
+  "b4",
+  "b5",
+  "b6",
+  "b7",
+  "b8",
+  "b9",
+  "Z-set-A",
+  "Z-set-B",
+  "Z-B",
+  "Z-A"
+ ],
+ "skipped": {
+  "w2": "rig B's own palette entry 3 is no scene ('slot 18 909 KIT, P01, 3484 bytes, hash 0x3fe9'); never written: 1.41.2's result reused"
+ },
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log) and emu:smoke passed (qual/scenarios.log) on the package a3b0959e5804e14f named in qual/pipeline.log (D-123, D-153)"
+  },
+  {
+   "id": "S0",
+   "ok": true,
+   "what": "rig B backed up and verified: snap identical on a second snap, factory region 73728 B, second read identical"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.0 s: x cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.43.0"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72188 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text d70d28a9: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "state 8 ok, 0 FAIL (state.json); by area and page: 4 of 4"
+  },
+  {
+   "id": "m1",
+   "ok": true,
+   "what": "12 of 12 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 137', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'OFF'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'OFF', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'OFF', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'OFF'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '50%', 'LIMITER': '-6 DB'}; SOUND > EQ: {'LOW': '+8.0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'IGNORE'}; LINK > BT SYNC: {'SYNC': 'OFF', 'GROUP': 'A', 'START': 'LEAD ONLY'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'OFF'}; SYSTEM > UPDATE"
+  },
+  {
+   "id": "m2",
+   "ok": true,
+   "what": "GLO: ['TIME', 'TEMPO']; ALGO -1: ['TIME', 'SYNC OUT']; HOME: ['TIME', 'TEMPO']; HOME: ['SALLEN 20', 'VCO']; GLO: ['TIME', 'TEMPO']; SELECT -1: ['SYSTEM', 'PANEL']; SELECT +1: ['TIME', 'TEMPO']; GLO: ['SALLEN 20', 'VCO']"
+  },
+  {
+   "id": "q1",
+   "ok": false,
+   "what": "COUNT-IN shown True ('COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | COUN'); MIDI Start on USB [2144] ms after REC (want >= 1900, a bar 2000); count-ins 0, clicks 4; REC shown after True; TRACK_NOW notes (start, len, pitch) [] (want one at step 1 = start 0)"
+  },
+  {
+   "id": "q2",
+   "ok": true,
+   "what": "COUNT-IN shown within 1.5 s False; own count-ins 0 (want 0); REC shown True; the key ~3.68 s after PLAY: step ~14; TRACK_NOW notes [(0, 1, 60), (4, 1, 60), (8, 1, 60), (12, 1, 53), (12, 1, 60)] (one within 1 step: [(12, 1, 53)])"
+  },
+  {
+   "id": "q3",
+   "ok": true,
+   "what": "{'P02 at load': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PATTERN 02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | '}, 'screen': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'kept': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'P02 changed': {'LEN': '16', 'RATE': '1/16', 'SWING': None, 'bar': 'RATE 1/16 (P02 OWN) | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A'}, 'browser P02': True, 'P02 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P2: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'browser P01': True, 'P01 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P1: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'P02 after': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PAT"
+  },
+  {
+   "id": "q4",
+   "ok": false,
+   "what": "odd step lateness (ms): P01 [-0.12, -0.03, -0.16, -0.07, 0.0, 0.02, 0.02, 0.04] (want 0 +-2); P02 [249.75, 249.73, 249.86, 249.93, 249.96, 249.96, 249.96, 249.95] (want 250 +-3); P02's screen 'PATTERN 02 | 1-8 OF 8  RATE 1/8  SW 75% | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARM'"
+  },
+  {
+   "id": "q5",
+   "ok": true,
+   "what": "onsets a bar [4, 4, 2, 4, 4, 2] (want [4, 4, 2, 4, 4, 2]: P01, P01, P02, P01, P01, P02)"
+  },
+  {
+   "id": "q6",
+   "ok": true,
+   "what": "onsets a bar: before [4, 4], after the take [8, 8], SEQ + GLO [4, 4], again [8, 8] (want 4, 8, 4, 8)"
+  },
+  {
+   "id": "q7",
+   "ok": true,
+   "what": "onsets a pass [4, 6, 4, 4] (want 4, 6..7 with the latch at 3.25 s, 4, 4); FILL TO END OF PASS shown True"
+  },
+  {
+   "id": "q8",
+   "ok": false,
+   "what": "bar 2 after the erase: first half 3 onsets (want 4: 2 quarters, 2 offbeats), second half 1 (want 0)"
+  },
+  {
+   "id": "q9",
+   "ok": false,
+   "what": "passes (onsets ms from each pass's start) [[0.0, 187.4, 375.0, 1875.0], [-0.2, 187.3, 374.8, 1874.6], [-0.5, 186.9, 374.5, 1874.6], [-0.5, 187.0, 374.6, 1874.6]] (want 0, 1125, 1312.5, 1500 +-20)"
+  },
+  {
+   "id": "q10",
+   "ok": false,
+   "what": "QUANTIZE 100%; onsets in a pass (ms) [0.0, 187.0, 188.0, 375.0, 1500.0, 1875.0, 3000.0] (the key at step 4's straight time: want 2625 +-10 (swung), none at 2250)"
+  },
+  {
+   "id": "q11",
+   "ok": false,
+   "what": "onsets (ms from the first) [0, 500, 1000, 1500, 2000, 2500, 3000] (want 0..3500 every 500 ms, none from 4000: both tracks switch at B's pass end)"
+  },
+  {
+   "id": "q12",
+   "ok": false,
+   "what": "queued at 2.11 s; the screen 'NEXT: ENTRY 01 | 2 ENTRIES  K4 LEFT: PATTERN | 01  P02  0  X2 | 02  P02  0 | END   K1: ADD | SELECT '; onsets a bar [4, 2, 2] (want 4, 2: P01's repeat skipped)"
+  },
+  {
+   "id": "q13",
+   "ok": true,
+   "what": "onsets a bar: before [4, 4], after the take with its erase [4, 4] (first half 4, second 0 = 4 a bar), SEQ + GLO [4, 4] (want 4, 4: the quarters back, the offbeats gone); halves after undo in q13-undo.json"
+  },
+  {
+   "id": "B-ble3",
+   "ok": false,
+   "what": "#1 interval None ms, net None, sd None, first None (median None), put back True; #2 interval None ms, net None, sd None, first None (median None), put back True; #3 interval None ms, net None, sd None, first None (median None), put back True (USB median 3.07 ms; 1.41.1: net 3.38 / 2.39 / 2.62, sd <= 0.19, first -15.35 / +4.69 / +5.75)"
+  },
+  {
+   "id": "u0",
+   "ok": false,
+   "what": "{'other sizes 0': True, 'dropped 0': True, '44/45 packets': True, 'player jumps, overloads 0': False, 'uac overruns, missed, stalls 0': False}; player final line {'final': True, 'in_frames': 0, 'in_jumps': 0, 'out_frames': 0, 'out_jumps': 0, 'overloads': 0}"
+  },
+  {
+   "id": "S2",
+   "ok": true,
+   "what": "both on the RC 1.43.0 (a3b0959e5804e14f)"
+  },
+  {
+   "id": "Z-set-A",
+   "ok": true,
+   "what": "rig A's settings put back; palette entries (2, 3) as before"
+  },
+  {
+   "id": "Z-B",
+   "ok": false,
+   "what": "rig B restored: rigbsnap restore exit 0, snap identical, factory region identical, reads that differ ['info']"
+  },
+  {
+   "id": "mB",
+   "ok": true,
+   "what": "12 of 12 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 125', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'COUNT-IN'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'ON', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'ON', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'AUTO'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '100%', 'LIMITER': 'OFF'}; SOUND > EQ: {'LOW': '0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'ALLOW'}; LINK > BT SYNC: {'SYNC': 'OFF', 'GROUP': 'A', 'START': 'LEAD ONLY'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'ON'}; SYSTEM > UPDATE: "
+  },
+  {
+   "id": "A3",
+   "ok": true,
+   "what": "LINKED after 1.1 s; FORGET 06DF; rig B is Matryoshka 06DF"
+  },
+  {
+   "id": "c0",
+   "ok": true,
+   "what": "recording offset D = B - A = 0.48 ms (sd 0.04); 1.41.1 LinkLag 0.4..0.5"
+  },
+  {
+   "id": "A5",
+   "ok": true,
+   "what": "follower - leader - D: {'n': 27, 'first_ms': 0.74, 'median_ms': 0.34, 'sd_ms': 0.18} (1.41.1: +0.47 sd 0.12, first +17.91; #1855: first within 2 ms); leader 27 onsets, follower 27; MIDI clock follower (D-1397, any source): locked, period 20.834 ms, memory 250 ticks; noise 287 us, residual mean -105 us, the last tick filtered +555 us from its own time"
+  },
+  {
+   "id": "p3",
+   "ok": true,
+   "what": "the clock crossed: rig B locked and played 27 steps with rig A's 27"
+  },
+  {
+   "id": "A6",
+   "ok": true,
+   "what": "follower - leader - D: {'n': 26, 'first_ms': 1.17, 'median_ms': 1.06, 'sd_ms': 0.09} (1.41.1: +1.18 sd 0.22, first +10.68; #1855: first within 2 ms); leader 26 onsets, follower 26; MIDI clock follower (D-1397, any source): locked, period 20.833 ms, memory 250 ticks; noise 248 us, residual mean 38 us, the last tick filtered -100 us from its own time"
+  },
+  {
+   "id": "t1",
+   "ok": true,
+   "what": "{'A->B': {'set': '3/4', 'follower_now': '3/4', 'follower_after_start': '3/4', 'ts_taken': 1}, 'B->A': {'set': '7/8', 'follower_now': '7/8', 'follower_after_start': '7/8', 'ts_taken': 7}}; rig B after rig A went back to 4/4: 4/4"
+  },
+  {
+   "id": "n2",
+   "ok": true,
+   "what": "rig B CLICK COUNT-IN: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 4 (want 4); rig A clicks 4 (want 4); Bar Markers sent by rig A 0; downbeat and after: {'n': 15, 'first_ms': 0.59, 'median_ms': 0.82, 'sd_ms': 0.13}"
+  },
+  {
+   "id": "n3",
+   "ok": true,
+   "what": "rig B CLICK OFF: COUNT-IN on rig B's screen True; rig B count-ins taken 1, clicks 0 (want 0); rig A clicks 4 (want 4); Bar Markers sent by rig A 1; downbeat and after: {'n': 15, 'first_ms': 0.68, 'median_ms': 0.59, 'sd_ms': 0.03}"
+  },
+  {
+   "id": "n4",
+   "ok": true,
+   "what": "play once on rig A: COUNT-IN on rig B True, rig B count-ins taken 1, clicks 4 (want 4); 4 steps paired, first 0.68 ms, offsets [0.68, 0.78, 0.83, 0.85]; leader 4 steps, follower 4 (both stop by themselves; #1868: equal)"
+  },
+  {
+   "id": "r1",
+   "ok": true,
+   "what": "REC on rig B during the count-in: False; rig B count-ins taken 1; rig B's screen after the downbeat 'COUNT-IN 4 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 |'; TRACK_NOW frames from rig B 0, with notes 0"
+  },
+  {
+   "id": "r2",
+   "ok": true,
+   "what": "REC on rig B during the count-in: True; rig B count-ins taken 1; rig B's screen after the downbeat 'REC STEPS 1 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 '; TRACK_NOW frames from rig B 4, with notes 4"
+  },
+  {
+   "id": "u1",
+   "ok": true,
+   "what": "rig A TUNING JI C: rig B TUNING EQUAL -> MTS, tunings taken 1"
+  },
+  {
+   "id": "Z-set-B",
+   "ok": true,
+   "what": "rig B's settings put back; palette entries (2, 3) as before"
+  },
+  {
+   "id": "Z-A",
+   "ok": true,
+   "what": "rig A restored (restore1422.sh exit 0):    15:37 Release143-rig-restore: restored to snap-normal1422: rigsnap identical, state ok, 2 CORES; barred no. rig free"
+  }
+ ]
+}

@@ -63,7 +63,9 @@ static void check(const char *what, int ok)
 static int32_t l[HALF], r[HALF];
 static uint64_t samples;                            /* samples rendered so far */
 static int run_engine = 1;
-
+static void bs_before(uint32_t t0);                 /* (broadcast sync's follower, below: the main loop's passes) */
+static void bs_after(uint32_t heard);               /* (.. each tick the render placed, judged) */
+static int bs_on;
 /* `ms` of audio: a half buffer at a time as the ISR does (its start at the sample clock's time, plus a little jitter of
  * its own as on the device), the timer at 2 kHz between */
 static void play_ms(uint32_t ms)
@@ -73,8 +75,15 @@ static void play_ms(uint32_t ms)
     while (samples < end) {
         uint32_t t0 = (uint32_t)(samples * 1000000u / ENG_SR * FM1_TICKS_PER_US), t_next;
         now_t = t0 + (uint32_t)(rand() % 20) * FM1_TICKS_PER_US;   /* the ISR starts up to 20 us late */
-        if (run_engine)
+        if (bs_on)
+            bs_before(now_t);
+        if (run_engine) {
+            if (bs_on)                              /* (audio.c: the half is heard a half buffer after the ISR's start) */
+                eng_clock_heard(now_t + (uint32_t)((uint64_t)HALF * 24000000u / ENG_SR));
             eng_render(l, r, HALF);
+            if (bs_on)
+                bs_after(now_t + (uint32_t)((uint64_t)HALF * 24000000u / ENG_SR));
+        }
         clk_out_block(now_t, run_engine);
         samples += HALF;
         t_next = (uint32_t)(samples * 1000000u / ENG_SR * FM1_TICKS_PER_US);
@@ -153,6 +162,65 @@ static void play(int run)
 {
     clk_out_play(run ? 0xFAu : 0xFCu, 0u);
     eng_transport(run);
+}
+
+/* Bluetooth broadcast sync's follower (ble_sync.h; ble_sync_fw.h bsy_follow, D-1399): the leader's line as the filter
+ * holds it, and the main loop's pass every bs_loop_us handing the engine each tick BSY_AHEAD (12 ms) before it is due,
+ * as bsy_follow does. Each tick the engine takes is judged where it plays (its sample, heard) against the line. The
+ * 1.43.0 rig run (b2, b3) found them up to a block early: the engine put a tick handed before its block on the block's
+ * first sample */
+#include "../src/ble_sync.h"
+static struct bs_fol bf;
+static struct bs_play bp;
+static uint32_t bs_next, bs_loop_us, bs_starts, bs_stops;
+static double bs_worst, bs_sum;
+static int bs_n;
+static void bs_before(uint32_t t0)
+{
+    while ((int32_t)(bs_next - t0) < 0) {
+        uint32_t now = bs_next, d = bs_plan(&bf, &bp, now, eng_transport_running()), k, s, t = 0, tt = 0, n = 0, from = 0;
+        bs_next += bs_loop_us * FM1_TICKS_PER_US;
+        if (d & BS_DO_LOCK) {
+            eng_clock_follow(0u, 0u, 0u, 0u);
+            eng_clock_external(1);
+        }
+        if (d & BS_DO_STOP) {
+            eng_transport(0);
+            clk_out_play(0xFCu, 0u);
+            bs_stops++;
+        }
+        for (k = 0; k < 8u && (s = bs_tick(&bf, &bp, now, 12000u * FM1_TICKS_PER_US, &t, &from)); k++) {
+            if (s == 2u) {
+                eng_transport_at(from, 1);
+                clk_out_play(from ? 0xFBu : 0xFAu, from / 6u);
+                bs_starts++;
+            }
+            n = eng_clock_tick();
+            tt = t;
+        }
+        if (k) {
+            uint32_t per = bf.p >> 8;
+            eng_clock_follow(n, tt, per, (1u + 60000u * FM1_TICKS_PER_US / (per | 1u)) | (cfg.clock_out ? ENG_FOL_RELAY : 0u));
+        }
+    }
+}
+/* (the render's ticks are CLOCK OUT's, which the follower relays: each one's sample against the line's nearest tick) */
+static void bs_after(uint32_t heard)
+{
+    uint32_t k;
+    for (k = 0; k < cko.n; k++) {
+        uint32_t h = heard + (uint32_t)((uint64_t)cko.off[k] * 24000000u / ENG_SR), p = bs_pos_at(&bf, h);
+        double e = (double)(int32_t)(h - bs_time_of(&bf, (p + 128u) & ~255u)) / FM1_TICKS_PER_US;
+        bs_sum += e;
+        bs_n++;
+        if ((e < 0 ? -e : e) > bs_worst)
+            bs_worst = e < 0 ? -e : e;
+    }
+}
+static void bs_judged(void)
+{
+    bs_worst = bs_sum = 0;
+    bs_n = 0;
 }
 
 int main(void)
@@ -580,6 +648,52 @@ int main(void)
     at = log_n;
     play_ms(1000);
     check("it reads again: the clock goes on at once", abs(count(at, 0xF8u) - 48) <= 1);
+
+    for (k = 0; k < 6u; k++) {                      /* broadcast sync's follower: three tempos, the main loop every 1 or 4 ms */
+        static const double BPM[] = {120.0, 97.3, 174.0};
+        double bpm = BPM[k / 2u];
+        uint32_t now = (uint32_t)(samples * 1000000u / ENG_SR * FM1_TICKS_PER_US);
+        int want = (int)(bpm * 24.0 * 5.0 / 60.0 + 0.5), n;
+        memset(&bf, 0, sizeof bf);
+        memset(&bp, 0, sizeof bp);
+        bf.have = 2;
+        bf.leader = 1;
+        bf.p = (uint32_t)(60e6 / (bpm * 24.0) * FM1_TICKS_PER_US * 256.0);
+        bf.tq = (uint64_t)(now + 777u) << 8;
+        bf.pq = 5000u << 8 | 77u;
+        bs_loop_us = k % 2u ? 4000u : 1000u;
+        bs_next = now;
+        bs_starts = bs_stops = 0;
+        bs_on = 1;
+        play_ms(500);
+        bs_judged();
+        at = log_n;
+        play_ms(5000);
+        n = count(at, 0xF8u);
+        snprintf(what, sizeof what, "broadcast sync, %.1f bpm, main loop every %u ms, stopped: CLOCK OUT passes %d ticks on in 5 s "
+                 "(want %d +-1); each on the leader's sample: mean %+.1f us, worst %.1f us (at most 60)", bpm, bs_loop_us / 1000u, n,
+                 want, bs_n ? bs_sum / bs_n : 0.0, bs_worst);
+        check(what, abs(n - want) <= 1 && bs_n >= want - 1 && bs_worst <= 60.0);
+        bf.run = 1;                                 /* the leader starts (AT ONCE): the follower joins on a tick */
+        bf.ng++;
+        bs_judged();
+        at = log_n;
+        play_ms(3000);
+        n = (int)(bs_pos_at(&bf, (uint32_t)(samples * 1000000u / ENG_SR * FM1_TICKS_PER_US)) >> 8) - eng_run_ticks();
+        snprintf(what, sizeof what, "  the leader starts: one start, Song Position + Continue out, the run %d ticks off the leader's "
+                 "(at most 1), its ticks worst %.1f us", n, bs_worst);
+        check(what, bs_starts == 1u && eng_transport_running() && count(at, 0xF2u) == 1 && count(at, 0xFBu) == 1
+              && count(at, 0xFAu) == 0 && abs(n) <= 1 && bs_worst <= 60.0);
+        bf.run = 0;                                 /* .. and stops */
+        bf.ng++;
+        at = log_n;
+        play_ms(300);
+        check("  the leader stops: the follower stops, Stop out", bs_stops == 1u && !eng_transport_running() && count(at, 0xFCu) == 1);
+        bs_on = 0;
+        eng_clock_follow(0u, 0u, 0u, 0u);
+        eng_clock_external(0);
+        play_ms(200);
+    }
 
     check("the settings record: a record from before reads CLOCK OUT, TRANSPORT IN and TRANSPORT OUT as ON",
           co_set_clock_out(0u) && co_set_clock_out(1u) && co_set_transport_in(0u) && co_set_transport_out(0u)
