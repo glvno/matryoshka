@@ -785,19 +785,25 @@ export function checkScenarios(h) {
       const slot = await firstEmpty();
       if (slot < 0) return skip('7 teach: factory patch fixture', 'the FM-1\'s bank has no empty slot');
       const running = async () => (await T()).deviceRunning;   // (the FM-1's MIDI Start / Stop, which the editor hears with Live off too)
-      /** REC held alone a moment: the bar's ARM: hint; then, REC still held, the black key `pick(hint)` chooses (a black key
-       *  with REC held arms, and REC's release then starts nothing: REC let go alone would start recording) */
+      /** REC held alone a moment: its held layer names the track on each black key, a * on the armed ones (D-1900, D-1901);
+       *  then, REC still held, the black key `pick(texts)` chooses (a black key with REC held arms, and REC's release then
+       *  starts nothing: REC let go alone would start recording). The screen's texts while the layer showed */
       const recHeld = async (pick) => {
         await emu.key(B.rec, true);
         await emu.elapse(800);
-        const hint = (await emu.texts()).find((t) => t.startsWith('ARM:')) ?? '';
+        const hint = await emu.texts();
         await emu.tap(BLACK[pick(hint)]);
         await emu.elapse(200);
         await emu.key(B.rec, false);
         await emu.elapse(600);
         return hint;
       };
-      const parse = (hint) => /^ARM: 1 \S+?(\*?) 2 \S+?(\*?)(\s|$)/.exec(hint);
+      /** [, DRUMS' mark, PATTERN's mark] ('*' armed, '' not) from REC's keys, null when either is not named */
+      const parse = (texts) => {
+        const mark = (name) => (texts.includes(`${name}*`) ? '*' : texts.includes(name) ? '' : null);
+        const d = mark('DRUMS'), p = mark('PATTERN');
+        return d === null || p === null || !texts.includes('arm') ? null : [null, d, p];
+      };
       try {
         await storeFixture(slot, '<7PH');
         await check('7 teach: Live off', await live(false));
@@ -811,13 +817,13 @@ export function checkScenarios(h) {
         // REC held finds one armed, as on the page)
         let m = null;
         let hint = await recHeld((x) => { m = parse(x); return m && m[1] ? 1 : 0; });
-        await check('7.2 teach: REC held alone a moment: ARM: 1 DRUMS 2 PATTERN, a * after each armed one', !!m, `"${hint}"`);
+        await check('7.2 teach: REC held alone a moment: its keys name DRUMS and PATTERN (arm), a * on each armed one', !!m, hint.join(' | '));
         let first = true;
         if (m && !m[1] && !m[2]) {
           await emu.elapse(1500);
           hint = await recHeld((x) => { m = parse(x); return 1; });
           first = false;
-          await check('7.2 teach: REC held again: DRUMS (black key 1 armed it) has its *', !!m && m[1] === '*' && !m[2], `"${hint}"`);
+          await check('7.2 teach: REC held again: DRUMS (black key 1 armed it) has its *', !!m && m[1] === '*' && !m[2], hint.join(' | '));
         }
         const info = (await emu.texts()).find((t) => /^ARM [^:\s]/.test(t)) ?? '';
         await check(`7.2 teach: still holding REC, the black key of the one not armed${first ? '' : ' (PATTERN)'}, then let go: it records nothing (the transport stays stopped), the info line reads ARM .. +1`,
@@ -830,15 +836,16 @@ export function checkScenarios(h) {
         await emu.elapse(1500);
         await emu.key(B.play, true);
         await emu.elapse(800);
-        const tempo = (await emu.texts()).find((t) => /^TEMPO \d+/.test(t)) ?? '';
+        const held = await emu.texts();
+        const tempo = held.find((t) => /^TEMPO \d+$/.test(t)) ?? '';
         await emu.turn(ENC.preset, 1);
         await emu.elapse(300);
         await emu.turn(ENC.preset, -1);
         await emu.elapse(300);
         await emu.key(B.play, false);
         await emu.elapse(600);
-        await check('7.3 teach: PLAY held alone a moment: TEMPO n: TURN PRESET; PRESET right and back, let go: the transport does not start',
-          !!tempo && !(await running()), `"${tempo}"; ${(await running()) ? 'running' : 'stopped'}`);
+        await check('7.3 teach: PLAY held alone a moment: TEMPO n in the top bar, PRESET tempo in its bar; PRESET right and back, let go: the transport does not start',
+          !!tempo && held.includes('PRESET tempo') && !(await running()), `"${tempo}"; ${held.join(' | ')}; ${(await running()) ? 'running' : 'stopped'}`);
       } finally {
         for (const k of [B.rec, B.play]) await emu.key(k, false);
         if ((await T()).deviceRunning) await emu.tap(B.play);

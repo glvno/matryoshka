@@ -4,7 +4,7 @@
 // lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
-import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, knobCodes, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, knobCodes, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, HELD_BUTTONS, heldBy, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
 
 /** FONT_S's advance per ASCII character (firmware/src/font_bc.h font_s_g, map 0x20.. in order, then the entry that ends
  * the last glyph's rows) */
@@ -43,9 +43,8 @@ const PATCH_ROWS = 4;       // help_patch_rows: at most four
 const PAGE_BUTTONS = ['FX', 'LFO', 'EDIT', 'ARP'];   // the buttons a Page button's list can be on (help_ui.c help_fill names one)
 
 const cname = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
-const SIDE_ROOM = 88;       // SEQ's sidebar (help_ui.c seq_side): a row's words from x 6 of its 96 px, 2 px short of the edge
-const SIDE_MAX = 14;        // .. the most rows it lists: 12 px apart under its title (help_ui.c SS_PITCH; the small font's caps and
-                            // descenders fit 12 px, #1930's swing note being the drum tab's 14th)
+const HL_KEYS_W = 96;       // a held layer's key side (held_ui.c): its width along the right edge (lcd_ovl.h OVL_SX)
+const HL_LINES = 7;         // .. its bottom bar's most lines, 12 px apart (held_ui.c HB_PITCH)
 
 /** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
  *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
@@ -159,33 +158,66 @@ export function controlsHeader(helpUi: string, fontH: string): string {
     w(`#define SWING_NOTE_HOLD ${BUTTON_ID[g.hold]}u`);
     w(`#define SWING_NOTE_KNOB ${Number(k.knobs) - 1}u`);
   }
-  // SEQ's sidebar (help_ui.c seq_side): per state, the rows held with SEQ that work there (EVERYWHERE's, then the state's)
-  const side = CONTROLS.filter((r) => r.gesture.hold === 'SEQ');
-  for (const r of side) {
-    if (!r.side) throw new Error(`controls: ${r.id} is held with SEQ but has no words for SEQ's sidebar (SIDE)`);
-    if (!/^\S+ \S/.test(r.side)) throw new Error(`controls: ${r.id}: SEQ's sidebar words "${r.side}" are not "CONTROL word"`);
-    if (tw(r.side) > SIDE_ROOM) throw new Error(`controls: ${r.id}: "${r.side}" is ${tw(r.side) - SIDE_ROOM} px wider than SEQ's sidebar`);
+  // the held layers (held_ui.c, D-1900): per held button and state, the rows held with it that work there (EVERYWHERE's,
+  // then the state's), each a key row (labelling the keys on the key side) or a bar entry
+  const held = CONTROLS.filter((r) => heldBy(r) !== undefined);
+  const keyOf = (r: ControlRow): string => r.side!.slice(0, r.side!.indexOf(' ')).replace(/_/g, ' ');
+  const wordOf = (r: ControlRow): string => r.side!.slice(r.side!.indexOf(' ') + 1);
+  for (const r of held) {
+    if (!r.side) throw new Error(`controls: ${r.id} is held with ${heldBy(r)} but has no words for its held layer (SIDE)`);
+    if (!/^\S+ \S/.test(r.side) || !/^[ -~]+$/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" are not "CONTROL word" in ASCII`);
   }
-  const sideTabs = HELP_STATES.map((s) => {
+  if (CONDITIONS.length >= 64) throw new Error('controls: HL_COND keeps a condition in 6 bits');
+  const heldTabs = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
     const rows = [...new Set([...sheetRows(s, 'everywhere', true), ...sheetRows(s, 'state', true)])]
-      .filter((r): r is ControlRow => 'gesture' in r && r.gesture.hold === 'SEQ');
-    if (rows.length > SIDE_MAX) throw new Error(`controls: SEQ's sidebar in ${s} can list ${rows.length} rows, more than its ${SIDE_MAX}`);
-    return rows.map((r) => side.indexOf(r));
-  });
-  const smax = Math.max(...sideTabs.map((t) => t.length)) + 1;
+      .filter((r): r is ControlRow => 'gesture' in r && heldBy(r) === h);
+    const keys = rows.filter(keySide), bar = rows.filter((r) => !keySide(r));
+    // the key side's legend band (held_ui.c hl_legend): a black key's swatch and word, a white key's; KEY: the word alone
+    const lb = keys.find((r) => keyOf(r) === 'BLACK'), lw = keys.find((r) => keyOf(r) === 'WHITE'), lk = keys.find((r) => keyOf(r) === 'KEY');
+    const legend = 4 + (lk ? tw(wordOf(lk)) : (lb ? 15 + tw(wordOf(lb)) : 0) + (lw ? 10 + tw(wordOf(lw)) : 0));
+    if (h !== 'HOME' && legend > HL_KEYS_W - 2) throw new Error(`controls: ${h}'s key side in ${s}: its legend is ${legend - HL_KEYS_W + 2} px too wide`);
+    // the bottom bar (held_ui.c hl_bar): its entries flowed as the hint lines are, after the tag, beside the key side
+    // when there is one (every condition holding: the most it can list)
+    const width = keys.length ? 240 - HL_KEYS_W : 240;
+    let x = 2 + tw(`${h} +`) + 6 + 6, lines = 1;
+    for (const r of bar) {
+      const ew = tw(keyOf(r)) + tw(' ') + tw(wordOf(r));
+      if (x + ew > width - 2) { x = 4; lines++; }
+      x += ew + 8;
+    }
+    if (bar.length && lines > HL_LINES) throw new Error(`controls: ${h}'s bar in ${s} takes ${lines} lines, more than its ${HL_LINES}`);
+    return rows.map((r) => held.indexOf(r));
+  }));
+  const list = heldTabs.flat(2), start = [0];
+  heldTabs.flat().forEach((t) => start.push(start[start.length - 1] + t.length));
+  if (list.length > 255 || held.length > 255) throw new Error('controls: the held layers\' table outgrows its bytes');
+  let at = 0;
+  const txt: string[] = [], offs: number[] = [];
+  for (const r of held) {
+    offs.push(at);
+    const k = knobCodes(keyOf(r)), wd = wordOf(r);
+    txt.push(`${cString(k)} "\\000" ${JSON.stringify(wd)} "\\000"`);
+    at += k.length + 1 + wd.length + 1;
+  }
   w();
-  w('/* SEQ\'s sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and');
-  w(' * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state\'s rows in order,');
-  w(' * CTL_END after the last */');
-  w(`#define SIDE_N ${side.length}u`);
-  w(`#define SIDE_MAX ${SIDE_MAX}u`);
-  w(`static const char *const SIDE_KEY[SIDE_N] = {${side.map((r) => cString(knobCodes(r.side!.slice(0, r.side!.indexOf(' '))))).join(', ')}};`);
-  w(`static const char *const SIDE_WORD[SIDE_N] = {${side.map((r) => JSON.stringify(r.side!.slice(r.side!.indexOf(' ') + 1))).join(', ')}};`);
-  w(`static const uint8_t SIDE_COND[SIDE_N] = {${side.map((r) => (r.when
-    ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0)).join(', ')}};`);
-  w(`static const uint8_t SIDE_TAB[HS_COUNT][${smax}] = {`);
-  sideTabs.forEach((t, i) => w(`    {${[...t, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
-  w('};');
+  w('/* the held layers (held_ui.c, D-1900): a button of HL_BTN held alone a moment shows the rows held with it that work where');
+  w(' * the FM-1 is. Row i: its control then its word at HL_TXT + HL_AT[i], each ending in a 0; shown when');
+  w(' * HC_FN[HL_COND[i] & 63]() is not HL_COND[i] >> 7; HL_KEYROW: it labels the keys (the key side), else a bar entry.');
+  w(' * Button b\'s rows in state s: HL_LIST[HL_START[b * HS_COUNT + s]] up to HL_START[b * HS_COUNT + s + 1]. HL_NAMES:');
+  w(' * each button\'s name in 4 bytes, ended by a 0 when shorter */');
+  w(`#define HL_NB ${HELD_BUTTONS.length}u`);
+  w(`#define HL_NAMES ${HELD_BUTTONS.map((h) => JSON.stringify(h) + (h.length < 4 ? ' "\\000"'.repeat(4 - h.length) : '')).join(' ')}`);
+  w(`static const uint8_t HL_BTN[HL_NB] = {${HELD_BUTTONS.map((h) => BUTTON_ID[h]).join(', ')}};`);
+  HELD_BUTTONS.forEach((h, i) => w(`#define HL_${h} ${i}u`));
+  w(`#define HL_N ${held.length}u`);
+  w('#define HL_KEYROW 64u');
+  w(`#define HL_MAX ${Math.max(...heldTabs.flat().map((t) => t.length))}u   /* the most rows a button and state list */`);
+  w(`static const char HL_TXT[] = ${txt.join('\n    ')};`);
+  w(`static const uint16_t HL_AT[HL_N] = {${offs.join(', ')}};`);
+  w(`static const uint8_t HL_COND[HL_N] = {${held.map((r) => (r.when
+    ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0) | (keySide(r) ? 64 : 0)).join(', ')}};`);
+  w(`static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {${start.join(', ')}};`);
+  w(`static const uint8_t HL_LIST[${list.length}] = {${list.join(', ')}};`);
   // the gestures and effects, for the test
   w();
   w('#ifdef CTL_GESTURES');
