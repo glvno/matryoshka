@@ -4,6 +4,10 @@ import { Engine } from './engine';
 import { barLength, DEFS, DRUM_MAP_DEFAULT, drumRowsOf, meterSteps, METERS, notePlays, type StepsState } from './modules';
 import { addModule, connect, emptyPatch, modulate, morphValue, stepByte, topOf, validatePatch, type ModuleInst, type Patch } from './patch';
 import { deviceBudget, encodePatch, FLAG_NOTES, recordSize } from './patchbin';
+import { parseBinary } from './bin-parse';
+import { plainPatch } from './patch-reader';
+import { applyPayload, decodePayload, encodePayload } from './pattern-store';
+import { setTrackTiming } from './pattern-ops';
 import { deviceView } from './poly';
 import { migrateSteps, noteWord, STEPS_RATES, type StepNote } from './track';
 
@@ -716,6 +720,84 @@ describe('a pattern\'s own swing and a song entry\'s repeat count (#1898)', () =
     const { r } = edges(e, 6000 * 7);
     const accents = Array.from({ length: 7 }, (_, k) => r[6000 * k + 100] === 1);
     expect(accents).toEqual([false, false, true, false, false, true, false]);   // (pattern 1 twice, pattern 2 once, again)
+  });
+});
+
+describe('SWING NOTE (#1930)', () => {
+  const play = (p: Patch, n: number, pat = 0): number[] => {
+    const e = new Engine(SR);
+    e.load(p);
+    e.setPattern(pat);
+    e.transport(true);
+    return edges(e, n).trig;
+  };
+
+  it('8THS: every second eighth late by the swing\'s share of two steps, the 16ths between half as far; 16THS as before', () => {
+    const { p, st } = rig([ON, ON, ON, ON, ON, ON, ON, ON], { len: 8, swing: 66 });   // (1920 samples: (66 - 50) / 50 of a step)
+    expect(play(p, 47000)).toEqual([0, 5999 + 1920, 11999, 17999 + 1920, 23999, 29999 + 1920, 35999, 41999 + 1920]);
+    st.swingNote = 8;
+    expect(play(p, 47000)).toEqual([0, 5999 + 1920, 11999 + 3840, 17999 + 1920, 23999, 29999 + 1920, 35999 + 3840, 41999 + 1920]);
+  });
+
+  it('past 75 % the late eighth comes after the next step\'s start, and the step after it waits for it: no note overtakes another', () => {
+    const { p, st } = rig([ON, ON, ON, ON, ON, ON, ON, ON], { len: 8, swing: 80 });
+    st.swingNote = 8;
+    expect(play(p, 47000)).toEqual([0, 5999 + 3600, 11999 + 7200, 17999 + 3600, 23999, 29999 + 3600, 35999 + 7200, 41999 + 3600]);
+  });
+
+  it('a pass that is no whole number of groups of four swings its last 1 to 3 steps as 16ths', () => {
+    const { p, st } = rig([ON, ON, ON, ON, ON, ON, ON], { len: 7, swing: 66 });
+    st.swingNote = 8;
+    expect(play(p, 47000)).toEqual([0, 5999 + 1920, 11999 + 3840, 17999 + 1920, 23999, 29999 + 1920, 35999, 41999]);
+  });
+
+  it('a pattern with its own swing plays its own SWING NOTE; pattern 1 and one without its own swing play the track\'s', () => {
+    const { p, st } = rig([ON, ON, ON, ON], { len: 4, swing: 75 });
+    st.swingNote = 8;
+    st.patterns = [{ notes: st.notes, swing: 75 }, { notes: st.notes }, { notes: st.notes, swing: 75, swingNote: 8 }];
+    const eighths = [0, 5999 + 3000, 11999 + 6000, 17999 + 3000];
+    expect(play(p, 23000, 0)).toEqual(eighths);
+    expect(play(p, 23000, 1)).toEqual([0, 5999 + 3000, 11999, 17999 + 3000]);
+    expect(play(p, 23000, 2)).toEqual(eighths);
+    expect(play(p, 23000, 3)).toEqual(eighths);
+  });
+
+  it('is written in format 80 only when a track or pattern uses 8THS, and reads back', () => {
+    const { p, st } = rig([ON, ON], { swing: 66 });
+    st.patterns = [{ notes: st.notes, swing: 72 }, { notes: st.notes, swing: 60 }];
+    expect(encodePatch(p, true)[1]).toBeLessThan(80);
+    st.swingNote = 8;
+    st.patterns[0]!.swingNote = 8;
+    const bin = encodePatch(p, true);
+    expect(bin[1]).toBe(80);
+    const back = plainPatch(parseBinary(bin)!, 'x').patch.modules.find((m) => m.type === 'steps')!;
+    expect([back.swingNote, back.patterns?.[0]?.swingNote, back.patterns?.[1]?.swingNote]).toEqual([8, 8, undefined]);
+    delete st.patterns;
+    const one = plainPatch(parseBinary(encodePatch(p, true))!, 'x').patch.modules.find((m) => m.type === 'steps')!;
+    expect([one.swingNote, one.patterns]).toEqual([8, undefined]);   // (a track with pattern 1 alone keeps it too)
+  });
+
+  it('a stored pattern carries the SWING NOTE it plays (payload version 4 only then); loaded, an own one where it is not the track\'s', () => {
+    const { p, st } = rig([ON, ON], { swing: 66 });
+    st.patterns = [{ notes: st.notes }];
+    expect(encodePayload(p, 1)[0]).toBe(3);
+    st.swingNote = 8;
+    const bytes = encodePayload(p, 1);
+    expect([bytes[0], decodePayload(bytes).tracks[0]?.swingNote]).toEqual([4, 8]);
+    const into = rig([ON, ON], { swing: 66 });
+    into.st.patterns = [{ notes: into.st.notes }];
+    applyPayload(into.p, 1, bytes, true);
+    expect(into.st.patterns?.[0]).toMatchObject({ swing: 66, swingNote: 8 });   // (its track plays 16THS: its own)
+    applyPayload(into.p, 0, bytes, true);
+    expect(into.st.swingNote).toBe(8);   // (into pattern 1: the track's)
+  });
+
+  it('pattern 1\'s SWING NOTE changing leaves the track\'s other patterns on its swing playing as they did', () => {
+    const { st } = rig([ON, ON], { swing: 66 });
+    st.swingNote = 8;
+    st.patterns = [{ notes: st.notes }, { notes: st.notes, swing: 60 }];
+    setTrackTiming(st, 16, 4, 66, 16);
+    expect([st.swingNote, st.patterns[0], st.patterns[1]]).toEqual([undefined, { notes: st.notes, swing: 66, swingNote: 8 }, { notes: st.notes, swing: 60 }]);
   });
 });
 

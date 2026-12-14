@@ -303,16 +303,22 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
   for (const t of b.patterns?.tracks ?? []) {
     const m = mod(t.module);
     if (!m) continue;
-    m.patterns = t.patterns.map((x): Pattern | null => {
+    const m8 = t.swing8 ?? 0n;   // (SWING NOTE, format 80: bit 0 the track's, bit p pattern p's own)
+    if (m8 & 1n) m.swingNote = 8;
+    const pats = t.patterns.map((x, k): Pattern | null => {
       if (!x) return null;
       const pat: Pattern = {};
       const notes = x.short ? x.words.map(wordShort) : wordsNotes(x.words);
       if (notes.length) pat.notes = notes;
       if (x.len) pat.len = x.len;
       if ((x.rate & 15) !== 15) pat.rate = x.rate & 15;
-      if (rtSwing(x.rate) !== 15) pat.swing = SWING_LEVELS[rtSwing(x.rate)];
+      if (rtSwing(x.rate) !== 15) {
+        pat.swing = SWING_LEVELS[rtSwing(x.rate)];
+        if ((m8 >> BigInt(k + 1)) & 1n) pat.swingNote = 8;
+      }
       return pat;
     });
+    if (pats.length) m.patterns = pats;
   }
   for (const t of b.locks) {
     const m = mod(t.module);

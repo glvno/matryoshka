@@ -44,7 +44,8 @@ const PAGE_BUTTONS = ['FX', 'LFO', 'EDIT', 'ARP'];   // the buttons a Page butto
 
 const cname = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 const SIDE_ROOM = 88;       // SEQ's sidebar (help_ui.c seq_side): a row's words from x 6 of its 96 px, 2 px short of the edge
-const SIDE_MAX = 13;        // .. the most rows it lists: 13 px apart under its title (help_ui.c SS_PITCH_MIN)
+const SIDE_MAX = 14;        // .. the most rows it lists: 12 px apart under its title (help_ui.c SS_PITCH; the small font's caps and
+                            // descenders fit 12 px, #1930's swing note being the drum tab's 14th)
 
 /** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
  *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
@@ -146,6 +147,17 @@ export function controlsHeader(helpUi: string, fontH: string): string {
     const t = CONTROLS.find((r) => r.id === id)?.hint;
     if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
     w(`#define HINT_ROW_${cname(id)} ${cString(knobCodes(t))}`);
+  }
+  // SWING NOTE's gesture (#1930, D-1499): panel.c takes the button held and the knob from its row, so the row alone sets it
+  {
+    const g = CONTROLS.find((r) => r.id === 'swing-note')?.gesture;
+    const k = g?.do[0];
+    if (!g || g.hold === undefined || g.hold === 'step' || g.hold === 'row' || g.do.length !== 1 || !k || !('knobs' in k) || k.knobs.length !== 1)
+      throw new Error('controls: swing-note must be one button held and one knob');
+    w();
+    w('/* SWING NOTE (#1930, D-1499): the button held (its matrix id) and the knob (0 K1 .. 3 K4) that set it on the SEQ page */');
+    w(`#define SWING_NOTE_HOLD ${BUTTON_ID[g.hold]}u`);
+    w(`#define SWING_NOTE_KNOB ${Number(k.knobs) - 1}u`);
   }
   // SEQ's sidebar (help_ui.c seq_side): per state, the rows held with SEQ that work there (EVERYWHERE's, then the state's)
   const side = CONTROLS.filter((r) => r.gesture.hold === 'SEQ');

@@ -201,6 +201,9 @@
 #define MSG_SOLO_OFF " SOLO OFF"
 #define MSG_OWN_LEN " (P"                               /* LEN 16 (P03 OWN): K1 on the SEQ page while the pattern has its own */
 #define MSG_OWN_END " OWN)"
+#define MSG_SWING_NOTE "SWING NOTE "                    /* SWING NOTE 8THS (P03 OWN): SEQ held + K3 on the SEQ page (#1930) */
+#define MSG_8THS "8THS"                                 /* SWING NOTE's values, also on the SEQ page's info line (SW 68% 8THS) */
+#define MSG_16THS "16THS"
 #define MSG_BAR_STEP "STEP "                            /* the SEQ bar in step record: STEP n/len, two spaces, the track */
 #define MSG_BAR_ARM " ARM"                              /* the SEQ bar: after the track's name */
 #define MSG_BAR_REC " REC"

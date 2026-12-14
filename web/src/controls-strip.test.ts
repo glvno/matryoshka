@@ -101,9 +101,9 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
   it('SEL held on the piano roll: the strip shows what SEL + something does there', () => {
     const v = stripView(at('roll', { held: 1 << BUTTON_ID.SEL }));
     expect(v.held).toBe('SEL');
-    expect(ids(v.rows)).toEqual(CONTROLS.filter((r) => r.gesture.hold === 'SEL' && r.sheet?.roll !== undefined)
+    expect(ids(v.rows)).toEqual(CONTROLS.filter((r) => r.gesture.hold === 'SEL' && r.sheet?.roll !== undefined && r.listed !== false)
       .sort((a, b) => a.sheet!.roll! - b.sheet!.roll!).map((r) => r.id));
-    expect(ids(v.rows)).toEqual(['pattern-load', 'roll-pitch', 'pen']);   // (the pattern store's load, #901; SEL + SAVE went, #1202 P1)
+    expect(ids(v.rows)).toEqual(['pattern-load', 'roll-pitch', 'pen']);   // (the pattern store's load, #901; SEL + SAVE went, #1202 P1; SWING NOTE is unlisted, #1930)
     expect(v.everywhere).toEqual([]);
   });
 

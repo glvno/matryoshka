@@ -590,7 +590,7 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
 #define SS_VIEW_MS 600u                             /* SEQ held alone this long (as PLAY's and REC's hints: panel.c PLAY_HINT_MS) */
 #define SS_W (240u - OVL_SX)                        /* its width: 96 px */
 #define SS_TITLE 16u                                /* the title band, SEQ HELD + */
-#define SS_PITCH 16u                                /* a row's pitch: closer when they are many, 13 px at least (SIDE_MAX rows) */
+#define SS_PITCH 16u                                /* a row's pitch: closer when they are many, 12 px at least (SIDE_MAX rows) */
 #define SS_TX 6u                                    /* the text's x, after the 2 px edge (controls-h.ts SIDE_ROOM: 88 px of room) */
 static uint8_t seq_side;                            /* the sidebar shows */
 static uint8_t seq_side_due;                        /* .. to draw */

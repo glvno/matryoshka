@@ -113,20 +113,26 @@ function trackLocks(m: ModuleInst): number {
   return (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0);
 }
 
-/** pattern 1 of a track made `len` steps long at rate `rate` (a STEPS_RATES index) and swing `swing` (%): the track's
- *  length, rate and swing, the track's other patterns that took the one that changes keeping the old one as their own
- *  (the swing as its nearest level, track.ts swingLevel), so they do not change (a double or halve of pattern 1, D-838,
- *  D-841; a stored pattern loaded into pattern 1, #1892; K1..K3 on the FM-1's SEQ page, #1898) */
-export function setTrackTiming(m: ModuleInst, len: number, rate = patternOf(m, 0).rate, swing = patternOf(m, 0).swing): void {
+/** pattern 1 of a track made `len` steps long at rate `rate` (a STEPS_RATES index), swing `swing` (%) and SWING NOTE
+ *  `note`: the track's length, rate, swing and SWING NOTE, the track's other patterns that took the one that changes
+ *  keeping the old one as their own (the swing as its nearest level, track.ts swingLevel, with the old SWING NOTE: a
+ *  pattern's own SWING NOTE goes with its own swing, #1930), so they do not change (a double or halve of pattern 1, D-838,
+ *  D-841; a stored pattern loaded into pattern 1, #1892; K1..K3 and SEQ + K3 on the FM-1's SEQ page, #1898, #1930) */
+export function setTrackTiming(m: ModuleInst, len: number, rate = patternOf(m, 0).rate, swing = patternOf(m, 0).swing, note = patternOf(m, 0).swingNote): void {
   const was = patternOf(m, 0);
   for (const x of m.patterns ?? []) {
     if (x && len !== was.len && x.len === undefined) x.len = was.len;
     if (x && rate !== was.rate && x.rate === undefined) x.rate = was.rate;
-    if (x && swing !== was.swing && x.swing === undefined) x.swing = SWING_LEVELS[swingLevel(was.swing)];
+    if (x && (swing !== was.swing || note !== was.swingNote) && x.swing === undefined) {
+      x.swing = SWING_LEVELS[swingLevel(was.swing)];
+      if (was.swingNote === 8) x.swingNote = 8;
+    }
   }
   m.params.len = len;
   if (rate !== was.rate) m.params.rate = rate;
   if (swing !== was.swing) m.params.swing = swing;
+  if (note === 8) m.swingNote = 8;
+  else delete m.swingNote;
 }
 
 /** the pattern p (0-based) of every Steps track doubled (D-838): twice its length, its steps copied into the new second

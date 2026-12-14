@@ -136,6 +136,22 @@ export function patternCases(): PatternCase[] {
     st[0].patterns = [{ notes: [n(0, 1, 36), n(52, 2, 40)] }];
     out.push({ name: 'LONG TRACK', patch: p, pattern: 1 });
   }
+  for (const pattern of [0, 1]) {   // (SWING NOTE, #1930: format 80's 8THS masks and payload version 4: a track at 8THS whose
+      // pattern 2 has its own 72 % 8THS, one at 16THS whose pattern 2 has its own 60 % 16THS, one at 8THS whose pattern 2 plays
+      // the track's)
+    const { p, st } = rig(pattern ? 'SWING 8THS P2' : 'SWING 8THS P1', 3);
+    st[0].params.swing = 66;
+    st[0].swingNote = 8;
+    st[0].notes = [n(0, 1, 36), n(2, 1, 38)];
+    st[0].patterns = [{ notes: [n(0, 1, 40), n(3, 1, 41)], swing: 72, swingNote: 8 }];
+    st[1].params.swing = 58;
+    st[1].notes = [n(1, 1, 50)];
+    st[1].patterns = [{ notes: [n(4, 1, 52)], swing: 60 }];
+    st[2].swingNote = 8;
+    st[2].notes = [n(0, 1, 60)];
+    st[2].patterns = [{ notes: [n(6, 1, 62)], len: 8 }];
+    out.push({ name: pattern ? 'SWING 8THS P2' : 'SWING 8THS P1', patch: p, pattern });
+  }
   return out;
 }
 

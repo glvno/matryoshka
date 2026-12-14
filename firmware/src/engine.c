@@ -771,12 +771,13 @@ typedef struct {
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
-         * a swung step waiting (samples, which), clk mode's edge distance; slen / sst: the step's length and samples since
+         * a swung step waiting (samples, which), owe: at SWING NOTE 8THS a step the clock brought while the one before
+         * still waited (#1930), the samples it then had to wait (0 none), clk mode's edge distance; slen / sst: the step's length and samples since
          * it began (live recording rounds to the nearest step); skip: a step recorded ahead, its notes not played again
          * when reached; hit: 1 / 2 (accented) = sound now (eng_steps_hit); pitch / vel: the outputs' held values (Q16, the
          * last note that started); the notes sounding are the track's (E.trk_snd); rmute: the drum rows muted (#1510,
          * D-1551), as their notes (bit n & 31 of rmute[n >> 5]: note n starts nothing; runtime, never saved, as mute) */
-        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, slen, sst, pitch, vel; uint32_t rmute[4]; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit, rep; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass); rep: the passes its song entry has played (steps_turn) */
+        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, owe, slen, sst, pitch, vel; uint32_t rmute[4]; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit, rep; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass); rep: the passes its song entry has played (steps_turn) */
         /* Drum map (modules.ts DrumMapState): its rows' velocities (Q16), the rows whose gate is up, the rows that restart
          * this block (a low first sample) */
         struct { int32_t vel[DRUMMAP_NOUT / 2]; uint32_t held[4]; uint8_t gate, gap, fell; } dm;   /* fell: let go since the last
@@ -1073,7 +1074,8 @@ typedef struct {
                                       * slice ends where the next begins (its count is not kept: up to TRACK_NOTES_MAX 256,
                                       * #1292) */
     uint16_t pat_first[ENG_MAX_TRACKS][ENG_PATTERNS];
-    uint8_t pat_len[ENG_MAX_TRACKS][ENG_PATTERNS];    /* its own length, 0 the track's */
+    uint8_t pat_len[ENG_MAX_TRACKS][ENG_PATTERNS];    /* its own length, 0 the track's; ENG_LEN_8THS its SWING NOTE (pattern
+                                                       * 0: the track's) */
     uint8_t pat_rate[ENG_MAX_TRACKS][ENG_PATTERNS];   /* its own swing level << 4 | its own rate, 15 each the track's (the
                                                        * record's byte: engine.h ENG_RT) */
     uint64_t pat_has[ENG_MAX_TRACKS];    /* bit p: the track has pattern p (bit 0 always); one it has not got plays pattern 0 */
@@ -3952,12 +3954,20 @@ int eng_load(const uint8_t *p, uint32_t len)
         at += 3u;
         for (i = 0; i < count; i++) {
             uint32_t mod;
+            uint64_t m8 = 0;
             if (at + 2u > len) return -3;
             mod = p[at];
-            np = p[at + 1u];
+            np = p[at + 1u] & ~ENG_PAT_8THS;
+            if (p[at + 1u] & ENG_PAT_8THS) {     /* (SWING NOTE's 8THS mask, ENG_SWING8_FMT) */
+                if (at + 10u > len) return -3;
+                for (k = 0; k < 8u; k++)
+                    m8 |= (uint64_t)p[at + 2u + k] << (8u * k);
+                at += 8u;
+            }
             at += 2u;
-            if (mod >= E.nmod || E.node[mod].type != T_STEPS || !np || np >= ENG_PATTERNS) return -3;
+            if (mod >= E.nmod || E.node[mod].type != T_STEPS || (!np && !m8) || np >= ENG_PATTERNS) return -3;
             t = E.node[mod].trk;
+            E.pat_len[t][0] = (uint8_t)(m8 & 1u ? ENG_LEN_8THS : 0u);
             if (i && t <= last) return -3;       /* in track order */
             last = t;
             for (k = 1; k <= np; k++) {
@@ -3993,8 +4003,8 @@ int eng_load(const uint8_t *p, uint32_t len)
                 }
                 if (!words_ok(&E.trk_note[E.nnotes], n)) return -3;
                 E.pat_first[t][k] = (uint16_t)n;  /* (its count until pat_layout) */
-                E.pat_len[t][k] = (uint8_t)ln;
                 E.pat_rate[t][k] = (uint8_t)(ENG_RT_SWING(rt) << 4 | (rt & 15u));
+                E.pat_len[t][k] = (uint8_t)(ln | ((m8 >> k & 1u) && ENG_RT_SWING(rt) != 15u ? ENG_LEN_8THS : 0u));
                 E.pat_has[t] |= (uint64_t)1u << k;
                 E.nnotes = (uint16_t)(E.nnotes + n);
             }
@@ -7825,7 +7835,25 @@ int eng_pattern_has(uint32_t module, uint32_t p)
 {
     return steps_inst(module) && p < ENG_PATTERNS && (E.pat_has[E.node[module].trk] >> p & 1u);
 }
-int eng_pattern_len(uint32_t module, uint32_t p) { return eng_pattern_has(module, p) ? E.pat_len[E.node[module].trk][p] : 0; }
+int eng_pattern_len(uint32_t module, uint32_t p) { return eng_pattern_has(module, p) ? E.pat_len[E.node[module].trk][p] & ~ENG_LEN_8THS : 0; }
+int eng_swing8(uint32_t module, uint32_t p)
+{
+    uint32_t t;
+    if (!steps_inst(module))
+        return 0;
+    t = E.node[module].trk;
+    p = eng_pattern_has(module, p) && E.pat_rate[t][p] >> 4 != 15u ? p : 0u;
+    return (E.pat_len[t][p] & ENG_LEN_8THS) != 0u;
+}
+int eng_swing8_set(uint32_t module, uint32_t p, uint32_t on)
+{
+    uint32_t t;
+    if (!steps_inst(module) || (p && (!eng_pattern_has(module, p) || E.pat_rate[E.node[module].trk][p] >> 4 == 15u)))
+        return -1;
+    t = E.node[module].trk;
+    E.pat_len[t][p] = (uint8_t)((E.pat_len[t][p] & ~ENG_LEN_8THS) | (on ? ENG_LEN_8THS : 0u));
+    return 0;
+}
 int eng_pattern_rt(uint32_t module, uint32_t p) { return eng_pattern_has(module, p) ? E.pat_rate[E.node[module].trk][p] : 0xFF; }
 int eng_pattern_rate(uint32_t module, uint32_t p)
 {
@@ -7857,8 +7885,8 @@ static int32_t steps_swing_of(const inst_t *it, uint32_t t)
 /* the length of the pattern track t plays: its own, else the track's (modules.ts steps: shape) */
 static int32_t steps_len(const inst_t *it, uint32_t t)
 {
-    uint32_t p = TRK_P(t);
-    return p && E.pat_len[t][p] ? E.pat_len[t][p] : clampi(round_q16(it->eff[STEPS_P_LEN]), 1, TRACK_STEPS);
+    uint32_t p = TRK_P(t), l = E.pat_len[t][p] & ~ENG_LEN_8THS;
+    return p && l ? (int32_t)l : clampi(round_q16(it->eff[STEPS_P_LEN]), 1, TRACK_STEPS);
 }
 int eng_steps_len(uint32_t module)   /* (the SEQ page's: the track's length as set, not as modulated this block) */
 {
@@ -7867,7 +7895,7 @@ int eng_steps_len(uint32_t module)   /* (the SEQ page's: the track's length as s
         return -1;
     t = E.node[module].trk;
     p = TRK_P(t);
-    return p && E.pat_len[t][p] ? E.pat_len[t][p] : clampi(round_q16(eng_get_param(module, STEPS_P_LEN)), 1, TRACK_STEPS);
+    return p && (E.pat_len[t][p] & ~ENG_LEN_8THS) ? E.pat_len[t][p] & ~ENG_LEN_8THS : clampi(round_q16(eng_get_param(module, STEPS_P_LEN)), 1, TRACK_STEPS);
 }
 int eng_pattern_notes(uint32_t module, uint32_t p, const uint32_t **w)
 {
@@ -7896,9 +7924,12 @@ int eng_pattern_put_notes(uint32_t module, uint32_t p, uint32_t *w, uint32_t n)
 }
 int eng_pattern_shape(uint32_t module, uint32_t p, uint32_t len, uint32_t rt)
 {
+    uint32_t t;
     if (!p || !eng_pattern_has(module, p) || len > TRACK_STEPS || rt > 255u || ((rt + 1u) & 15u) > 9u)   /* (rate: 0..8, 15) */
         return -1;
-    E.pat_len[E.node[module].trk][p] = (uint8_t)len;
+    t = E.node[module].trk;                      /* (its own SWING NOTE goes with its own swing, #1930: one it gets now takes
+                                                  * the track's) */
+    E.pat_len[t][p] = (uint8_t)(len | (rt >> 4 == 15u ? 0u : E.pat_len[t][E.pat_rate[t][p] >> 4 != 15u ? p : 0u] & ENG_LEN_8THS));
     E.pat_rate[E.node[module].trk][p] = (uint8_t)rt;
     return 0;
 }
@@ -7989,6 +8020,17 @@ int eng_notes_short(const uint32_t *w, uint32_t n)
 }
 /* pattern k of track t is written in short words */
 static int pat_short(uint32_t t, uint32_t k) { return eng_notes_short(&E.trk_note[E.pat_first[t][k]], PAT_N(t, k)); }
+/* track t's SWING NOTE mask as the patterns section writes it (ENG_PAT_8THS): bit 0 the track's 8THS, bit k pattern k's
+ * own (of the patterns has, with its own swing) */
+static uint64_t pat_8ths(uint32_t t, uint64_t has)
+{
+    uint64_t m = 0;
+    uint32_t k;
+    for (k = 0; k < ENG_PATTERNS; k++)
+        if ((E.pat_len[t][k] & ENG_LEN_8THS) && (!k || ((has >> k & 1u) && E.pat_rate[t][k] >> 4 != 15u)))
+            m |= (uint64_t)1u << k;
+    return m;
+}
 /* a word count into a record (ENG_COUNT_ESC) */
 #define PUT_COUNT(c) do { if ((c) >= ENG_COUNT_ESC) { PUT(ENG_COUNT_ESC); PUT((c) - ENG_COUNT_ESC); } else PUT(c); } while (0)
 /* the patterns and songs section (patchbin.ts patternRecord: byte for byte what the editor writes for the same patterns),
@@ -8004,19 +8046,22 @@ int eng_patterns_record(uint8_t *out, uint32_t cap)
         if (E.song_n[k])
             ns = k + 1u;
     for (t = 0; t < E.ntrk; t++)
-        nt += HAS(t) > 1u;
+        nt += HAS(t) > 1u || pat_8ths(t, HAS(t));
     if (!nt && !ns && !E.pat_sel && !E.song)
         return 0;
     PUT(E.pat_sel);
     PUT(E.song);
     PUT(nt);
     for (t = 0; t < E.ntrk; t++) {
-        if (HAS(t) <= 1u)
+        uint64_t m8 = pat_8ths(t, HAS(t));
+        if (HAS(t) <= 1u && !m8)
             continue;
-        for (np = ENG_PATTERNS - 1u; !(HAS(t) >> np & 1u); np--)
+        for (np = ENG_PATTERNS - 1u; np && !(HAS(t) >> np & 1u); np--)
             ;
         PUT(eng_steps_module(t));
-        PUT(np);
+        PUT(np | (m8 ? ENG_PAT_8THS : 0u));
+        for (k = 0; m8 && k < 8u; k++)
+            PUT(m8 >> (8u * k));
         for (k = 1; k <= np; k++) {
             uint32_t sh, first = E.pat_first[t][k], c = PAT_N(t, k);
             if (!(HAS(t) >> k & 1u)) {
@@ -8025,7 +8070,7 @@ int eng_patterns_record(uint8_t *out, uint32_t cap)
             }
             sh = (uint32_t)pat_short(t, k);
             PUT_COUNT(c);
-            PUT(E.pat_len[t][k] | (sh ? 0x80u : 0u));
+            PUT((E.pat_len[t][k] & ~ENG_LEN_8THS) | (sh ? 0x80u : 0u));
             PUT(ENG_RT(E.pat_rate[t][k] & 15u, (uint32_t)E.pat_rate[t][k] >> 4));
             for (j = 0; j < c; j++) {
                 uint32_t w = E.trk_note[first + j];
@@ -13422,10 +13467,21 @@ static int steps_judge(const inst_t *it, uint32_t t, uint32_t i, uint32_t k, uin
     }
     return 1;
 }
-/* a swung step's delay: every second visit (m_steps, modules.ts swingOf) */
-static int32_t steps_swing(uint32_t visit, int32_t swing, int32_t sw)
+/* a swung step's delay, sw the step length the swing is a share of (m_steps, modules.ts swingDelay): at SWING NOTE 16THS
+ * every second visit by that share; at 8THS (#1930) the visits before e8 (steps_e8) in groups of four from the pass's
+ * first, late by 0, 1, 2 and 1 shares, so every second eighth swings and the 16ths between move with it in proportion;
+ * the 1 to 3 visits after them as at 16THS */
+static int32_t steps_swing(uint32_t visit, int32_t swing, int32_t sw, uint32_t e8)
 {
-    return (visit & 1u) && swing > 0 && sw > 0 ? (int32_t)(((int64_t)swing * sw) / (50 * ENG_ONE)) : 0;
+    uint32_t m = visit < e8 ? ((visit & 1u) ? 1u : visit & 2u) : visit & 1u;
+    return m && swing > 0 && sw > 0 ? (int32_t)(((int64_t)swing * sw * m) / (50 * ENG_ONE)) : 0;
+}
+/* the visits of a pass that swing as eighths: at SWING NOTE 8THS (ENG_LEN_8THS of the pattern track t plays, its own with
+ * its own swing, else the track's) its whole groups of four, 0 at 16THS */
+static uint32_t steps_e8(uint32_t t, int32_t len, int32_t dir)
+{
+    uint32_t p = TRK_P(t);
+    return (E.pat_len[t][E.pat_rate[t][p] >> 4 != 15u ? p : 0u] & ENG_LEN_8THS) ? (uint32_t)steps_cycle(len, dir) & ~3u : 0u;
 }
 static uint32_t steps_ratchet(uint32_t tw) { return tw ? (ENG_TIME_RATCHET(tw) < RATCHET_MAX ? ENG_TIME_RATCHET(tw) : RATCHET_MAX) : 1u; }
 static int32_t steps_micro(uint32_t tw) { return tw ? clampi(ENG_TIME_MICRO(tw), -MICRO_MAX, MICRO_MAX) : 0; }
@@ -13443,13 +13499,22 @@ static int32_t steps_rec_micro(int32_t d, int32_t sl)
 /* where a note played now into a running track lands (a live take, the panel's recorded hits: D-507, D-843; modules.ts
  * recAt, the same): the step it goes on (*next: the one after the step playing), *t the samples from that step's start
  * on the grid (negative: before it) and *micro its micro timing (steps_rec_micro). The step is the one whose swung start
- * is nearer, at every QUANTIZE (#1901) */
+ * is nearer, at every QUANTIZE (#1901): at SWING NOTE 8THS also the step before, when the late eighth's start is further
+ * than that step's (#1930) */
 static int32_t steps_rec_at(const inst_t *it, uint32_t trk, int32_t len, int32_t *micro, int32_t *t, int *next)
 {
-    int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = steps_swing_of(it, trk), d0, d1;
-    step_visit_t y = steps_next(it, len, clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3));
-    d0 = steps_swing(it->s.stp.visit, swing, sl);
-    d1 = steps_swing((uint32_t)y.visit, swing, sl);
+    int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = steps_swing_of(it, trk), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), d0, d1, dp;
+    uint32_t e8 = steps_e8(trk, len, dir);
+    step_visit_t y = steps_next(it, len, dir);
+    d0 = steps_swing(it->s.stp.visit, swing, sl, e8);
+    d1 = steps_swing((uint32_t)y.visit, swing, sl, e8);
+    dp = it->s.stp.visit ? steps_swing(it->s.stp.visit - 1u, swing, sl, e8) : 0;
+    if (sl > 0 && it->s.stp.visit && (int64_t)ago * 2 < (int64_t)dp - sl + d0) {   /* (only at 8THS: at 16THS dp + d0 < sl) */
+        *next = 0;
+        *t = ago + sl;
+        *micro = steps_rec_micro(*t - dp, sl);
+        return steps_pos_at(it, len, dir, it->s.stp.visit - 1, it->s.stp.loop);
+    }
     *next = sl > 0 && (int64_t)ago * 2 >= (int64_t)d0 + sl + d1;
     *t = *next ? ago - sl : ago;
     *micro = steps_rec_micro(*t - (*next ? d1 : d0), sl);
@@ -13459,9 +13524,9 @@ static int32_t steps_rec_at(const inst_t *it, uint32_t trk, int32_t len, int32_t
  * its track's (#1918): a note played into it within half a step before that step goes on it, as a live take's note played
  * just before a step does (steps_rec_at), its micro timing as QUANTIZE keeps it; one let go already is recorded now,
  * one length. The notes played earlier, or into a track that no longer records, go */
-ENG_RARE void steps_rec_early(const inst_t *it, uint32_t t, uint32_t node, uint32_t i, int32_t swing)
+ENG_RARE void steps_rec_early(const inst_t *it, uint32_t t, uint32_t node, uint32_t i, int32_t swing, uint32_t e8)
 {
-    int32_t sl = it->s.stp.slen, d = steps_swing(it->s.stp.visit, swing, sl), m;
+    int32_t sl = it->s.stp.slen, d = steps_swing(it->s.stp.visit, swing, sl, e8), m;
     uint32_t j;
     for (j = 0; j < E.nrin;) {
         rin_t *x = &E.rin[j];
@@ -13511,9 +13576,9 @@ static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t 
     return clampi(m, -MICRO_MAX, MICRO_MAX);
 }
 /* the samples from visit v's swung start to the next visit's (the next pass's first: on the grid): a ratchet's room, D-1562 */
-static int32_t steps_span(int32_t v, int32_t len, int32_t dir, int32_t sl, int32_t swing, int32_t sw)
+static int32_t steps_span(int32_t v, int32_t len, int32_t dir, int32_t sl, int32_t swing, int32_t sw, uint32_t e8)
 {
-    return sl - steps_swing((uint32_t)v, swing, sw) + steps_swing(v + 1 >= steps_cycle(len, dir) ? 0u : (uint32_t)v + 1u, swing, sw);
+    return sl - steps_swing((uint32_t)v, swing, sw, e8) + steps_swing(v + 1 >= steps_cycle(len, dir) ? 0u : (uint32_t)v + 1u, swing, sw, e8);
 }
 /* a note's hits (timing word tw, sl the samples from its first hit to its step's end, steps_span, the track's flam samples
  * fl) and the samples between them (modules.ts hitsOfNote): a ratchet's (#675) sl / ratchet apart, a flam's (format 73)
@@ -13587,12 +13652,12 @@ static void steps_hit(inst_t *it, uint32_t t, uint32_t node, uint32_t h, int32_t
         steps_nhits[t]--;
 }
 
-/* swing, sw: the track's swing (Q16 past 50 %) and the step length it is a share of */
-static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int32_t gate, int32_t sl, int32_t tr, int32_t at, int32_t swing, int32_t sw)
+/* swing, sw, e8: the track's swing (Q16 past 50 %), the step length it is a share of and its eighths (steps_e8) */
+static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int32_t gate, int32_t sl, int32_t tr, int32_t at, int32_t swing, int32_t sw, uint32_t e8)
 {
     uint32_t t = nd->trk, node = (uint32_t)(nd - E.node), i, nx, j = 0, end, h, tw;
     int32_t semis = (int32_t)(((int64_t)tr * 12 + 32768) >> 16), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), early, fl = steps_flam(it);
-    int32_t span = steps_span(it->s.stp.visit, len, dir, sl, swing, sw);
+    int32_t span = steps_span(it->s.stp.visit, len, dir, sl, swing, sw, e8);
     int was, any = 0;
     for (i = 0; i < E.trk_nsnd[t]; i++) {
         snd_t *x = &E.trk_snd[t][i];
@@ -13716,7 +13781,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 left = (NW_LEN(w) < remaining ? NW_LEN(w) : remaining) - 1u;
             }
             c = (int32_t)(((int64_t)m * sl) / MICRO_STEPS);   /* (its hits from its early start to the step after it) */
-            r = steps_hits_of(tw, steps_span(y.visit, len, dir, sl, swing, sw) - c, fl, &every);
+            r = steps_hits_of(tw, steps_span(y.visit, len, dir, sl, swing, sw, e8) - c, fl, &every);
             c += span;
             steps_queue(t, w, tw, c > 1 ? c : 1, every, r, left ? left + 1u : 0u, y.pos);
         }
@@ -13820,7 +13885,7 @@ static uint32_t steps_lead(uint32_t p, uint32_t *node, int32_t *ht, uint32_t *as
         t = x->trk;
         q = p >= ENG_PATTERNS ? TRK_P(t) : (E.pat_has[t] >> p & 1u) ? p : 0u;
         h = RATE_HT[steps_rate(t, q, EF(it, STEPS_P_RATE))];
-        d = (uint32_t)(steps_cycle(q && E.pat_len[t][q] ? E.pat_len[t][q] : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS),
+        d = (uint32_t)(steps_cycle(q && (E.pat_len[t][q] & ~ENG_LEN_8THS) ? E.pat_len[t][q] & ~ENG_LEN_8THS : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS),
                                    clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) * h);
         *ask |= E.trk_q[t] != 0xFFu;
         if (d > best || (d == best && t < bt)) {
@@ -14016,7 +14081,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     int ext = (nd->conn >> STEPS_I_CLK) & 1u;
     int timed;
     int32_t swi = ext ? -1 : sw_at;              /* (the switch: this track turns with the others, #1899) */
-    uint32_t i;
+    uint32_t i, e8;
     if (E.trk_q[t] != 0xFFu && !E.running) {     /* stopped: a chosen pattern plays at once */
         E.trk_pat[t] = E.trk_q[t];
         E.trk_q[t] = 0xFFu;
@@ -14024,6 +14089,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     len = steps_len(it, t);                      /* the pattern's own length and rate, else the track's (modules.ts shape) */
     ht = steps_ht(it, t);
     step = (ht * E.tick_len) >> 1;               /* a step's samples */
+    e8 = steps_e8(t, len, dir);
     if (E.nthru || E.thru_kill)
         steps_thru(nd, it, len, ext, tr[0]);
     timed = steps_countdown(t);
@@ -14052,7 +14118,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
         goto stopped;
     }
     for (i = 0; i < n; i++) {
-        int32_t adv = 0, sl;
+        int32_t adv = 0, sl, late = 0;           /* (late: an owed step's samples since the clock brought it) */
         uint32_t how = ext ? TURN_EXT : TURN_OWN;   /* (a pass's end here: steps_turn) */
         if (!ext && reset == zero_buf) {         /* samples where nothing steps, fires or ends: in one pass (#802) */
             uint32_t e = steps_quiet(it, t, i, n, timed);
@@ -14086,6 +14152,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                     adv += steps_ff(it, t, dir, &len, &ht, &cut);
                     step = (ht * E.tick_len) >> 1;
                     swing = steps_swing_of(it, t);
+                    e8 = steps_e8(t, len, dir);
                     if (cut)                     /* (it lands on a switch: there the pass ends, #1899) */
                         how = TURN_ALL;
                 } else {
@@ -14117,6 +14184,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                     it->s.stp.count = sw_cnt;
                     it->s.stp.half = 0;
                     it->s.stp.pend = 0;
+                    it->s.stp.owe = 0;
                     steps_drop(t);
                     adv = 1;
                 }
@@ -14137,13 +14205,26 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 steps_hit(it, t, node, h, gate, sl, tr[i]);
                 timed |= steps_countdown(t);
             }
-        if (it->s.stp.pend > 0 && --it->s.stp.pend == 0 && (dir == 0 || it->s.stp.pstep < len)) {
-            steps_fire(nd, it, it->s.stp.pstep, len, gate, sl, tr[i], (int32_t)i, swing, ext ? it->s.stp.period : step);
-            timed |= steps_countdown(t);
+        if (it->s.stp.pend > 0 && --it->s.stp.pend == 0) {
+            if (dir == 0 || it->s.stp.pstep < len) {
+                steps_fire(nd, it, it->s.stp.pstep, len, gate, sl, tr[i], (int32_t)i, swing, ext ? it->s.stp.period : step, e8);
+                timed |= steps_countdown(t);
+            }
+            if (it->s.stp.owe) {                 /* (the step it owed, #1930: as late as the clock brought it) */
+                late = it->s.stp.owe;
+                it->s.stp.owe = 0;
+                adv++;
+            }
         }
         for (; adv > 0; adv--) {
-            int32_t sw, d = 0;
-            step_visit_t next = steps_next(it, len, dir);
+            int32_t sw, d;
+            step_visit_t next;
+            if (e8 && it->s.stp.pend > 0 && how != TURN_ALL) {   /* (8THS past 75 %, #1930: the step before still waits;
+                                                                 * this one comes once it has played) */
+                it->s.stp.owe = it->s.stp.pend;
+                continue;
+            }
+            next = steps_next(it, len, dir);
             if (how == TURN_ALL && next.visit) { /* (cut by the switch) */
                 next.visit = 0;
                 next.loop = it->s.stp.loop + 1u;
@@ -14157,6 +14238,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
                 len = steps_len(it, t);
                 ht = steps_ht(it, t);
                 swing = steps_swing_of(it, t);
+                e8 = steps_e8(t, len, dir);
                 step = (ht * E.tick_len) >> 1;
                 sl = ext && it->s.stp.period > 0 ? it->s.stp.period : ext ? 6 * E.tick_len : step;
                 next.pos = steps_pos_at(it, len, dir, 0, next.loop);   /* (the next pass from its first step, #1132) */
@@ -14178,17 +14260,17 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
             it->s.stp.pos = (int8_t)next.pos;
             it->s.stp.visit = (uint8_t)next.visit;
             it->s.stp.loop = next.loop;
-            it->s.stp.sst = 0;
+            it->s.stp.sst = late;
             it->s.stp.slen = sw;
             if (ENG_RARELY(E.nrin))              /* (notes played before the start: the first step takes them, #1918) */
-                steps_rec_early(it, t, node, (uint32_t)i, swing);
-            if ((it->s.stp.visit & 1) && swing > 0 && sw > 0)
-                d = (int32_t)(((int64_t)swing * sw) / (50 * ENG_ONE));
+                steps_rec_early(it, t, node, (uint32_t)i, swing, e8);
+            d = steps_swing(it->s.stp.visit, swing, sw, e8) - late;
+            late = 0;
             if (d > 0) {
                 it->s.stp.pend = d;
                 it->s.stp.pstep = it->s.stp.pos;
             } else {
-                steps_fire(nd, it, it->s.stp.pos, len, gate, sl, tr[i], (int32_t)i, swing, sw);
+                steps_fire(nd, it, it->s.stp.pos, len, gate, sl, tr[i], (int32_t)i, swing, sw, e8);
                 timed |= steps_countdown(t);
             }
         }
@@ -14232,7 +14314,8 @@ static int32_t steps_turn_at(const node_t *nd, uint32_t n, int32_t *cnt)
     int32_t len = steps_len(it, t), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), need, q;
     int32_t ht = steps_ht(it, t), ticks = 2 * (E.tick_n - tick_skip);
     int32_t count = it->s.stp.count, half = it->s.stp.half;
-    need = it->s.stp.pos < 0 ? 1 : steps_cycle(len, dir) - it->s.stp.visit;   /* steps to the pass's end */
+    need = it->s.stp.pos < 0 ? 1 : steps_cycle(len, dir) - it->s.stp.visit - (it->s.stp.owe > 0);   /* steps to the pass's
+                                                                     * end (one owed comes without the clock, #1930) */
     if (half > 0 && half - 1 < (int32_t)n && (E.tick_off < 0 || half - 1 <= E.tick_off)) {
         if (--need == 0) {
             *cnt = count + (half - 1 == E.tick_off ? ticks : 0);
@@ -14305,7 +14388,7 @@ ENG_RARE uint32_t steps_once_ticks(void)
     ht = steps_ht(it, nd->trk);
     if (!it->s.stp.run || it->s.stp.pos < 0 || it->s.stp.half > 0 || (ht & 1))
         return 0;
-    need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit;
+    need = steps_cycle(steps_len(it, nd->trk), clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) - it->s.stp.visit - (it->s.stp.owe > 0);
     if (need < 1)
         return 0;
     q = (ht - it->s.stp.count + 1) / 2;         /* (the next step's tick, then a step every ht / 2) */

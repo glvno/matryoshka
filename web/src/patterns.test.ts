@@ -76,10 +76,10 @@ describe('patterns and songs: the model', () => {
     const t = tracks[0];
     t.notes = [note(0, 1, 60)];
     t.patterns = [null, { notes: [note(1, 1, 61)], len: 3 }, {}];
-    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: true });
-    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, own: false });
-    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, swing: 50, own: true });
-    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, swing: 50, own: true });
+    expect(patternOf(t, 0)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, swingNote: 16, own: true });
+    expect(patternOf(t, 1)).toEqual({ notes: t.notes, len: 6, rate: 4, swing: 50, swingNote: 16, own: false });
+    expect(patternOf(t, 2)).toEqual({ notes: [note(1, 1, 61)], len: 3, rate: 4, swing: 50, swingNote: 16, own: true });
+    expect(patternOf(t, 3)).toEqual({ notes: undefined, len: 6, rate: 4, swing: 50, swingNote: 16, own: true });
     expect(patternOf(t, 40).own).toBe(false);
   });
 });

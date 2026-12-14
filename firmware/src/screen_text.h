@@ -106,8 +106,10 @@ static void scr_line(uint32_t x, uint32_t y, uint32_t w)
             continue;
         if (scr_ox == 0xFFFFu && tw > w - scr_pending[j].x)
             tw = w - scr_pending[j].x;
-        for (i = 0; i < SCR_N; i++)              /* a text drawn over another in the same band replaces it */
-            if (scr_meets(&scr_text[i], tx, y, tw, th))
+        for (i = 0; i < SCR_N; i++)              /* a text drawn over another in the same band replaces it; one starting in
+                                                  * its lower half is the next line of a tight list (SEQ's sidebar at 12 px,
+                                                  * #1930), not over it */
+            if (scr_meets(&scr_text[i], tx, y, tw, th) && !(y >= scr_text[i].y + scr_text[i].h / 2u && y < scr_text[i].y + scr_text[i].h))
                 scr_text[i].w = 0;
         for (i = 0; i < SCR_N && scr_text[i].w; i++)
             ;

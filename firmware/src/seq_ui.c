@@ -2155,7 +2155,7 @@ static void seq_undo_press(void)
             m1_track_pattern_now(m, p);
             m1_locks_now(m, p);
             if (p)                               /* (its own length, rate and swing, as they were too) */
-                m1_pattern_op_now(PATTERN_OP_SHAPE, p, m, (uint32_t)eng_pattern_len(m, p) | (uint32_t)eng_pattern_rt(m, p) << 8);
+                m1_pattern_op_now(PATTERN_OP_SHAPE, p, m, pl_shape_word(m, p));
         } else
             m1_pattern_op_now(PATTERN_OP_DROP, p, m, 0);
     seq_msg_due = st == ENG_UNDO_REDO ? MSG_REDONE : eng_undo_state() == ENG_UNDO_REDO ? MSG_UNDONE : MSG_UNDONE_NO_REDO;
@@ -2355,6 +2355,45 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
     *q = 0;
     ui_msg(msg, 1000);
     ui_dirty = m == (uint32_t)mod && k == 0u ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of steps) */
+}
+/* SEQ held + K3 on the SEQ page with no step held, outside step record (#1930): the SWING NOTE of the pattern playing, a
+ * click right 8THS, left 16THS. Beside SWING (K3), as K3 sets it: a pattern 2..64 the track has, its own (a pattern
+ * without its own swing first gets the track's as its own); pattern 1, or one the track has not got, the track's, the
+ * track's other patterns on the track's swing keeping the old one as their own (pl_pin). A macro range that sets the
+ * track's swing (the 909 Kit's SHUFFLE, D-1061) leaves pattern 1 at 16THS: the bar says SET BY. The bar names it:
+ * SWING NOTE 8THS (P03 OWN) */
+static void seq_swing_note(int32_t clicks)
+{
+    int mod = seq_module(), p;
+    uint32_t m, on = clicks > 0, own, b;
+    uint64_t pin = 0;
+    char msg[40], *q;
+    if (mod < 0 || !clicks)
+        return;
+    m = (uint32_t)mod;
+    p = eng_pattern_playing(m);
+    own = p > 0 && eng_pattern_has(m, (uint32_t)p);
+    if (!own && row_set_by(m, STEPS_P_SWING))
+        return;
+    if (own) {
+        b = (uint32_t)eng_pattern_rt(m, (uint32_t)p);
+        if (b >> 4 == 15u)
+            (void)eng_pattern_shape(m, (uint32_t)p, (uint32_t)eng_pattern_len(m, (uint32_t)p), (b & 15u) | pl_swing(m, 0) << 4);
+        (void)eng_swing8_set(m, (uint32_t)p, on);
+        pin = (uint64_t)1u << p;
+    } else if ((uint32_t)eng_swing8(m, 0) != on) {
+        pin = pl_pin(m, 0, 15u, pl_swing(m, 0));
+        (void)eng_swing8_set(m, 0, on);
+    }
+    pl_shapes_now(m, pin);                       /* (the binary, and the editor) */
+    if (!own)
+        m1_pattern_op_now(PATTERN_OP_SHAPE, 0, m, on << 16);
+    q = put(put(msg, MSG_SWING_NOTE), on ? MSG_8THS : MSG_16THS);
+    if (own)
+        q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
+    *q = 0;
+    ui_msg(msg, 1000);
+    ui_dirty = ui_dirty ? ui_dirty : 1;
 }
 /* SEQ held + HOME (#1178): every pattern and song cleared, asked first as the track's clear asks (D-534): HOME again
  * within 3 s, SEQ still held and nothing else pressed or turned meanwhile (seq_all_cancel) */
@@ -3323,11 +3362,11 @@ static void seq_draw(int full)
         uint32_t b = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
         int32_t sw = b >> 4 != 15u ? (int32_t)ENG_SWING_PCT(b >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16;
         p = put_param(p, &DEFS[T_STEPS], STEPS_P_RATE, (b & 15u) != 15u ? (int32_t)(b & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE));
-        if (sw > 50) {
+        if (sw > 50) {                           /* (and the SWING NOTE it plays, #1930: SW 68% 8THS) */
             p = put(p, "  SW ");
             fmt_int(num, sw);
             p = put(p, num);
-            *p++ = '%';
+            p = put(put(p, "% "), eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS);
         }
     }
     *p = 0;
