@@ -5,5 +5,6 @@
 set -e
 cd "$(dirname "$0")/../.."
 mkdir -p build/fm1_sim
-gcc -O1 -Wno-unused-function -Wno-unused-result -Wno-macro-redefined -o build/fm1_sim/fm1_sim firmware/test/fm1_sim.c
+gcc -O1 -Wno-unused-function -Wno-unused-result -Wno-macro-redefined -o build/fm1_sim/fm1_sim.new firmware/test/fm1_sim.c
+mv build/fm1_sim/fm1_sim.new build/fm1_sim/fm1_sim   # (a rename: runs going on keep the binary they started with)
 (cd web && npx vite-node ../tools/fm1_sim/manual.ts) > build/fm1_sim/manual.md   # the printed controls sheet (run.py)
