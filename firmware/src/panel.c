@@ -1891,6 +1891,7 @@ static void panel_draw_now(void)
         ui_full = 0;
         ui_dirty = 0;
         screen_idle();
+        leds_octave();                              /* (a kit's drum bank on the OCT lights follows the page, D-1495) */
         if (left)
             ui_msg(msg_text, left);
     }
@@ -1899,6 +1900,7 @@ static void panel_draw_now(void)
         int full = ui_dirty > 1;
         ui_dirty = 0;
         view_draw(full);
+        leds_octave();                              /* (the bank, the page, the focus or the patch may have changed) */
     }
     if (msg_wt_sine) {                              /* (after the load's redraw, so the bar keeps it: D-1475) */
         msg_wt_sine = 0;

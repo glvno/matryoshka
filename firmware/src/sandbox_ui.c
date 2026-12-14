@@ -6,8 +6,8 @@
  * device page shows the editor's page (SANDBOX, proto.c, sandbox_msg.h) as a device page (D-232, D-234):
  *   the header: the editor's device, its page group and the group's pages, with their dashes (pages_ui.c head_row, sb_head)
  *   K1..K4: the page's four rows, as the device page's bars
- *   the footer, on gold: SANDBOX where the patch's name goes (the edited dot before it with unsaved edits, KEYS WIRED
- *   with nothing armed), the editor's tempo, the help hint and the battery (pages_ui.c foot_row, sb_foot)
+ *   the footer, on gold: SANDBOX where the patch's name goes (the edited dot before it with unsaved edits), the editor's
+ *   tempo, the help hint and the battery (pages_ui.c foot_row, sb_foot)
  * An older editor sends no device, group or tempo fields (sandbox_msg.h sb_guess): no dashes for them, the group's pages
  * from the title's "1/2", and "--" for the tempo. Before the editor's first page, a card says what is going on, and K1..K4
  * change nothing (the FM-1's own patch is muted, not edited: panel.c). K1..K4 turn the editor's rows from the positions it
@@ -94,7 +94,7 @@ static __attribute__((noinline)) void m1_sandbox(const sb_page_t *s)   /* (not i
     }
     {
         uint8_t keep[SB_ROWS];
-        int foot = sb_have && (tempo != sb.tempo || s->flags != sb.flags || !s->armed != !sb.armed || s->ext != sb.ext);
+        int foot = sb_have && (tempo != sb.tempo || s->flags != sb.flags || s->ext != sb.ext);
         for (k = 0; k < SB_ROWS; k++)
             keep[k] = sb_recent(k) ? sb.pos[k] : s->pos[k];
         sb = *s;
@@ -102,7 +102,7 @@ static __attribute__((noinline)) void m1_sandbox(const sb_page_t *s)   /* (not i
         for (k = 0; k < SB_ROWS; k++)
             sb.pos[k] = keep[k];
         if (foot && !ui_dirty)
-            ui_dirty = 1;                               /* (the footer: the tempo, unsaved edits, KEYS WIRED) */
+            ui_dirty = 1;                               /* (the footer: the tempo, unsaved edits) */
     }
     if (!sb_have) {
         sb_have = 1;
@@ -175,16 +175,14 @@ static void sb_head(head_t *h)
 }
 
 /* the footer (pages_ui.c foot_layout): SANDBOX where the patch's name goes (the edited dot before it with unsaved edits)
- * and the editor's tempo ("--" when it sent none); 1 when nothing is armed in the editor (KEYS WIRED: only from an editor
- * that says) */
-static int sb_foot(char *name, char *tempo)
+ * and the editor's tempo ("--" when it sent none) */
+static void sb_foot(char *name, char *tempo)
 {
     put(name, sb_have && (sb.flags & SB_UNSAVED) ? MSG_SANDBOX_EDITED : MSG_SANDBOX)[0] = 0;
     if (sb_have && sb.tempo)
         fmt_int(tempo, (int32_t)sb.tempo);
     else
         put(tempo, "--")[0] = 0;
-    return sb_have && sb.ext && !sb.armed;
 }
 
 /* the header, whole (ui.c header_draw: a message's end) */
@@ -218,7 +216,7 @@ static void sandbox_draw(int full)
         foot_draw(1);
         sb_dirty = 0xFFu;
     } else
-        foot_draw(0);                                   /* (the tempo, unsaved edits, KEYS WIRED) */
+        foot_draw(0);                                   /* (the tempo, unsaved edits) */
     if (!sb_have) {
         if (full)
             sandbox_card();

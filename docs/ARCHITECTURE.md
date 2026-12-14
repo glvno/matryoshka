@@ -166,7 +166,7 @@ The aim is a groovebox: one patch that plays several factory instruments at once
 
 ## Panel buttons, saved state, LCD (M1-0.9)
 
-- **OCT- / OCT+** (matrix buttons 0 / 1) shift the keys by up to three octaves (the shifted button's LED lights steadily, brighter the further from 0: ±1 the glow, ±2 the mid level over it, ±3 lit, `oct_leds.h`, [D-1495](ledger/device-ui.md#D-1495); a message `OCTAVE +1` shows in the top bar); a held key ends the note it started. They act when let go ([D-245](ledger/device-ui.md#D-245)): a release does nothing if the other OCT was pressed while it was held (`oct_used`), and both down opens the controls sheet (below, "Controls sheet and quick start"). **SAVE** (button 9) writes the current state to flash: the patch with its edited parameters, the octave, the selected module and the preset index (the unused words of the current-patch header). The other buttons: see [D-203](ledger/device-ui.md#D-203) and [D-219](ledger/device-ui.md#D-219). The button ids are Felucca's panel table; only PLAY and REC there were measured on hardware.
+- **OCT- / OCT+** (matrix buttons 0 / 1) shift the keys by up to three octaves (the shifted button's LED lights steadily, brighter the further from 0: ±1 the glow, ±2 the mid level over it, ±3 lit, `oct_leds.h`, [D-1495](ledger/device-ui.md#D-1495); on a kit whose black keys play drum banks OCT+'s LED shows the bank the same way, [D-520](ledger/steps.md#D-520); a message `OCTAVE +1` shows in the top bar); a held key ends the note it started. They act when let go ([D-245](ledger/device-ui.md#D-245)): a release does nothing if the other OCT was pressed while it was held (`oct_used`), and both down opens the controls sheet (below, "Controls sheet and quick start"). **SAVE** (button 9) writes the current state to flash: the patch with its edited parameters, the octave, the selected module and the preset index (the unused words of the current-patch header). The other buttons: see [D-203](ledger/device-ui.md#D-203) and [D-219](ledger/device-ui.md#D-219). The button ids are Felucca's panel table; only PLAY and REC there were measured on hardware.
 - **LCD** (`firmware/src/ui.c`, previewed on the host with `tools/ui_preview.sh OUT.png PRESET [MODULE [OCTAVE [PAGE [ARP_STEP [MENU_PAGE [GUIDE_LINE [POLY]]]]]]]`): a top bar with the preset name (black on the accent colour; messages replace it for a moment), a picture of the patch as a vertical strip on the right third (modules as coloured boxes in rows by depth, cables as lines, the selected module framed), the selected module laid out like the arpeggiator pages (small label, value at 1.5x size, value bar per knob row), and the two parameter inputs with their attenuverters and assignments. Choice parameters show their names (SAW, TRIANGLE, S&H), numbers their units (180 HZ, 3.19 OCT) and the value the sound really uses (base plus modulation). With the FM-1 panel selected the rows name where each knob goes (`K1 FILTER CUTOFF`, found from the cables and the target's matrix) and show the knob's position as a bar. **One line buffer for all drawing** (`lcd_line` in `firmware/src/lcd.c`, 240 pixels): the LCD's DMA reads only RAM and goes on reading a transfer's source after `lcd_fill` / `lcd_blit` return (`lcd_busy`), until `lcd_sync()` (or the next LCD access) waits for it. Every renderer that builds pixels in RAM (`lcd_fill`, the text of font5x7.c / font_bc.c, `pages_bar`, the toast, the splash, the battery mark) builds them in `lcd_line` and calls `lcd_sync()` before each write into it; `lcd_line_out(x, y, w)` swaps a built scanline to big endian in place and sends it. No renderer keeps a row buffer of its own (up to 480 B of RAM each; there were nine, 4.2 KB of the 24 KB app RAM). Nothing may draw from `lcd_yield` (the keys taken inside `lcd_sync` during a redraw, #230), so a row being built is never overwritten there. The host stand-ins (`firmware/test/host_ui.h`) keep a copy of what each transfer from `lcd_line` sent and count a change made before the next sync; `tools/panel_test.sh` fails on any.
 
 ## Reverb, logarithmic cutoff, default knob routing
@@ -920,7 +920,7 @@ Rows: [D-467](ledger/link-and-midi.md#D-467) (the mode), [D-468](ledger/link-and
   13 more (`SB_EXT_BYTES`): devices u8, device u8, groups u8, group u8, pages u8, page u8 (counts, and places from 0),
   tempo u16 (bpm, 0 none), flags u8 (bit 0 unsaved edits), armed u32 (bit d: device d). 184 bytes, 217 on the wire.
   Firmware before 1.8 reads the first 171 and ignores the rest; from an editor before 1.8 `sb_guess` fills them in: no
-  device or group dashes, the group's pages from the title's "1/2", no tempo ("--"), KEYS WIRED not shown. INFO grows a seventh byte (feature bits
+  device or group dashes, the group's pages from the title's "1/2", no tempo ("--"). INFO grows a seventh byte (feature bits
   8..15; `M1_FEATURES2` = 1: bit 8) and flag bit 2 = GLO > MIDI > NOTES > MIDI OUT on (`Info.midiOut`, null without bit 8); the FM-1
   sends INFO unasked after a LIVE when MIDI OUT changed since it last told (live.c `live_mout_told`), and `DeviceLink`
   takes an unasked INFO as an `info` event. Tests: `protocol.test.ts`, proto_test (`tools/golden.sh` feeds it the frame
@@ -932,8 +932,8 @@ Rows: [D-467](ledger/link-and-midi.md#D-467) (the mode), [D-468](ledger/link-and
   [D-234](ledger/device-ui.md#D-234)): the device page's header from the editor's device, the page's group (its title
   without "1/2") and the group's pages with their dashes (`sb_head`, which pages_ui.c `head_layout` calls), the rows through
   pages_ui.c's `row_bar` in the device page's geometry, and the device page's footer on gold (`foot_row`, `sb_foot`):
-  SANDBOX where the patch's name goes (the edited dot before it with unsaved edits, `KEYS WIRED` after it when the editor says nothing
-  is armed), the editor's tempo, the octave and the battery; before the first page an empty header and a card. A page
+  SANDBOX where the patch's name goes (the edited dot before it with unsaved edits), the editor's tempo, the help hint and
+  the battery; before the first page an empty header and a card. A page
   redraws only the rows and header sections that changed, and the footer when what it shows changed. Before the first
   page K1..K4, SELECT and ALGO change nothing on the FM-1 (its muted patch is never edited). K1..K4
   (`sandbox_knob`): from the position the editor sent, a choice a click (steps > 1) or 1/127 (5/127 fast), sent as CC
@@ -1221,10 +1221,11 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     toast's end draw it with the page; SELECT, ALGO and PRESET's next preset draw it again only when it changed (`hint_draw`).
   - The footer (y 225..239, sand, `foot_row`): the patch's name (ARM / REC and the track's name while one is armed, red
     for REC; the edited dot before it while the patch has unsaved changes, [D-1497](ledger/device-ui.md#D-1497), the byte
-    5 `ED_DOT` in the text; while nothing is armed `KEYS WIRED` after it in the tempo's ink, `foot_t.w`, the name cut
-    first, [D-236](ledger/device-ui.md#D-236)), the tempo with a quarter note (a bitmap: the mock's oval head and stem; "MIDI" on MIDI
-    clock), the help hint `OCT-+ ?` (the octave is on the OCT LEDs, [D-1494](ledger/device-ui.md#D-1494); a drum bank's
-    `ROWS 1-11` in its place; centred in a slot `FOOT_HELP_W` 40 px wide, the octave's old one, so the name keeps its room) and the battery, spread margin to margin (6 px). It is
+    5 `ED_DOT` in the text; nothing after it while the keys are wired, [D-1494](ledger/device-ui.md#D-1494)), the tempo
+    with a quarter note (a bitmap: the mock's oval head and stem; "MIDI" on MIDI clock), the help hint `HELP:` and the
+    OCT- + OCT+ keycaps (`MSG_FOOT_HELP`: the bytes 6 and 7 are keycaps, `font_bc.c` `cap_row`, 13 px high with a row of the
+    bar above and below, their labels in `FONT_S`; the octave and a kit's drum bank are on the OCT lights instead) and the
+    battery, spread margin to margin (6 px). It is
     drawn whole (3,600 px) when its text changes (`foot_draw`, a hash of what it shows). The transport and the part count
     are not shown. In sandbox mode it is gold, with SANDBOX in place of the name and the editor's tempo (`sb_foot`).
   - Everything goes through one scanline composer per region (`page_row`, `bar_row`, `head_row`, `foot_row`,

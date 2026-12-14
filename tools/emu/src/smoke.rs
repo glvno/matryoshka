@@ -86,11 +86,9 @@ const HEADER_ROWS: usize = 36;
 pub(crate) const QUIET: i32 = 64;
 pub(crate) const LOUD: i32 = 1000;
 
-/// on the device page (pages_ui.c foot_layout): the footer's help hint, whatever the keys' octave (D-1494)
-pub(crate) const DEVICE_PAGE: &str = "OCT-+ ?";
-/// on the device page of a patch whose Drum map has more than 11 rows (the 808 Kit): the footer's octave slot names the
-/// drum rows black keys 1-11 play instead, here the first 11 (pages_ui.c foot_layout, seq_ui.c drum_bank_label, D-520)
-const DRUM_DEVICE_PAGE: &str = "ROWS 1-11";
+/// on the device page (pages_ui.c foot_layout): the footer's help hint, HELP: and the OCT- + OCT+ keycaps, whatever the
+/// keys' octave or a kit's drum bank (D-1494); the keycaps are glyphs (font_bc.c cap_row), so its text part
+pub(crate) const DEVICE_PAGE: &str = "HELP:";
 
 /// A factory patch as presets.h stores it, unpacked (the format: firmware/src/lz_unpack.h)
 fn lz_unpack(src: &[u8]) -> Vec<u8> {
@@ -478,7 +476,7 @@ pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
 }
 
 /// The patch's name on the screen (the footer, PRESET's toast), else in the environment's bar: a patch loads with nothing
-/// armed, and the footer then cuts a long name to show KEYS WIRED after it (#395). ENV opens and closes the environment.
+/// armed (D-1494: the footer names the patch alone). ENV opens and closes the environment.
 fn patch_screen(t: &mut Run, m: &mut Machine, what: &str, name: &str) -> Result<bool, String> {
     if font::on_screen(m.lcd(), name) {
         return Ok(t.screen(m, what, name));
@@ -1108,7 +1106,7 @@ fn long_delay(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String>
         quick_start(&mut m, 9000)?;
         wait_text(&mut m, DEVICE_PAGE, 9000)?;
         m.run_for(2500)?;
-        patch_screen(t, &mut m, &format!("long delay: {name} loads"), name)?;   // (the footer cuts the name before KEYS WIRED)
+        patch_screen(t, &mut m, &format!("long delay: {name} loads"), name)?;   // (the footer cuts a long name before the tempo)
         let mk = m.mark();
         m.midi(&[0x90, 60, 100], 60)?;
         m.midi(&[0x80, 60, 0], 3 * ms as u64 + 400)?;
@@ -1436,7 +1434,8 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     m.midi(&[0xC0, kit as u8], 500)?;
     t.screen(&m, "seq: the 808 Kit loads", "808 KIT");
     m.run_for(1200)?;                        // (PRESET's toast over)
-    t.screen(&m, "arm: a patch loads with nothing armed, the footer says KEYS WIRED (#395)", "KEYS WIRED");
+    t.check("arm: a patch loads with nothing armed, the footer names no track (#395, D-1494)",
+        !font::on_screen(m.lcd(), "ARM ") && font::on_screen(m.lcd(), DEVICE_PAGE), String::new());
     m.tap(SEL, 120, 300)?;                   // the home device, the kit card with DRUMS inside (D-1062): SEL arms it with DRUMS
     t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
     m.run_for(1200)?;
@@ -1523,7 +1522,7 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.screen(&m, "rec: the stop turns the take back into step record on the page's first step (D-801)", "STEP 1/16  DRUMS ARM");
     m.tap(SEQ, 120, 400)?;                   // SEQ ends step record (D-808); the page stays
     m.tap(SEQ, 120, 400)?;
-    t.screen(&m, "seq: SEQ again closes the page", DRUM_DEVICE_PAGE);
+    t.screen(&m, "seq: SEQ again closes the page", DEVICE_PAGE);
     t.screen(&m, "arm: the device page names the armed track", "ARM DRUMS");
     m.key(REC, true);
     m.run_for(200)?;
@@ -1531,11 +1530,12 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.screen(&m, "arm: REC held + the armed track's key disarms it", "DRUMS DISARMED");
     m.key(REC, false);
     m.run_for(1300)?;
-    t.screen(&m, "arm: nothing armed, the footer says KEYS WIRED", "KEYS WIRED");
+    t.check("arm: nothing armed, the footer names no track (D-1494)",
+        !font::on_screen(m.lcd(), "ARM DRUMS") && font::on_screen(m.lcd(), DEVICE_PAGE), String::new());
     m.tap(REC, 120, 300)?;                   // nothing armed: REC runs, the device page stays (#395)
     t.screen(&m, "rec: REC with nothing armed says so", "REC: NO TRACK ARMED");
     m.run_for(1200)?;
-    t.screen(&m, "rec: REC never changes the page", DRUM_DEVICE_PAGE);
+    t.screen(&m, "rec: REC never changes the page", DEVICE_PAGE);
     m.tap(REC, 120, 300)?;
     t.screen(&m, "rec: REC again: off", "REC OFF");
     m.tap(PLAY, 120, 300)?;

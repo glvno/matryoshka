@@ -258,7 +258,7 @@ mod tests {
             let b = (c[2] as u32 * 31 + 127) / 255;
             (r << 11 | g << 5 | b) as u16
         }).collect();
-        assert!(on_screen(&fb, "OCT-+ ?"), "the footer's help hint");
+        assert!(on_screen(&fb, "HELP:"), "the footer's help hint");
         assert!(on_screen(&fb, "MONOLITH D"), "the patch's name");
         assert!(!on_screen(&fb, "NOT THERE"));
     }

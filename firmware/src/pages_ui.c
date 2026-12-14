@@ -1435,6 +1435,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
                 break;
             continue;
         }
+        if (c - 6u < 2u) {                              /* an OCT keycap (font_bc.c cap_row) */
+            cap_row(row, w, f, r, c - 6u, px, fg);
+            if ((px += CAP_ADV(c - 6u)) >= w)
+                break;
+            continue;
+        }
         if (gi == 255u)
             continue;
         g = &f->g[gi];
@@ -2043,28 +2049,25 @@ static void toast_first(void)
 
 /* ---- the footer (LK_FH high, sand): the sound's name (N7, snd_name: its engines' presets joined with " + ", each with its
  * live asterisk; none named: the patch's name; ARM / REC and the track while one is armed; the edited dot before
- * whichever while the patch has changes that are not saved, #1931;
- * KEYS WIRED after it while nothing is armed, #395, the name cut first), the tempo and a quarter note ("MIDI" on MIDI
- * clock), the help hint OCT-+ ? (D-1494: the octave shows on the OCT LEDs) and the battery, spread from margin to margin. In sandbox mode (D-232)
+ * whichever while the patch has changes that are not saved, #1931; nothing while the keys are wired, D-1494), the tempo
+ * and a quarter note ("MIDI" on MIDI clock), the help hint HELP: [OCT-]+[OCT+] (D-1494: the octave and a kit's drum bank
+ * show on the OCT lights, oct_leds.h) and the battery, spread from margin to margin. In sandbox mode (D-232)
  * the same on gold, with SANDBOX in place of the name and the editor's tempo (sandbox_ui.c sb_foot). The battery: 0..3
  * bars, a bolt on USB power, red when empty. Left of it while GLO > SOUND > OUTPUT > 3.5MM OUT is OFF (#631, D-925): a red
  * speaker with an X, the speaker and the jack silent */
-static int sb_foot(char *name, char *tempo);            /* sandbox_ui.c */
+static void sb_foot(char *name, char *tempo);           /* sandbox_ui.c */
 typedef struct {
     uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
-    char a[40], t[8], o[12], w[12];                     /* the name, the tempo, the help hint (or the drum bank), WIRED */
-    uint32_t xa, xt, xo, xw;                            /* where each goes */
+    char a[40], t[8], o[12];                            /* the name, the tempo, the help hint */
+    uint32_t xa, xt, xo;                                /* where each goes */
 } foot_t;
 static uint32_t ft_drawn;                               /* the hash of the footer as drawn (0: not on the screen) */
 #define BATT_FX (240u - 6u - 13u)                       /* the battery's x: 11 x 6 and its nub 2 px */
-#define FOOT_HELP_W 40u                                 /* the help hint's slot: MSG_FOOT_HELP in FONT_F, as wide as the
-                                                         * octave's slot it took (OCT +++), so the name keeps its room */
 #define BATT_FY (FOOT_MID - 3u)
 #define OFF_FW 9u                                       /* 3.5MM OUT OFF's mark (#631): 9 x 6, 3 px left of the battery */
 #define OFF_FX (BATT_FX - 3u - OFF_FW)
 static const char OFF_MARK[6][10] = {"..#......", ".##.#..#.", "###..##..", "###..##..", ".##.#..#.", "..#......"};
 static int seq_arm_label(char *out, int *rec);          /* (seq_ui.c) */
-static int drum_bank_label(char *out);                  /* (seq_ui.c: ROWS 9-16 while the black keys play a bank of drum rows) */
 static const uint8_t NOTE_A[9][6] = {                   /* the quarter note as the mock draws it (4-bit coverage), x - 1 .. x + 4 */
     {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9},
     {0, 3, 11, 14, 12, 9}, {2, 15, 15, 15, 15, 10}, {3, 15, 15, 15, 14, 2}, {0, 11, 15, 12, 2, 0}};
@@ -2072,15 +2075,15 @@ static const uint8_t NOTE_A[9][6] = {                   /* the quarter note as t
 static uint32_t foot_layout(foot_t *f)
 {
     uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i, ed = 0;
-    int panel = eng_find(T_FM1), rec = 0, wired, named = 0;
+    int panel = eng_find(T_FM1), rec = 0, named = 0;
     const char *s;
     memset(f, 0, sizeof *f);
     f->off = out_off;
     wm = f->off ? OFF_FW + 3u : 0u;                     /* (the mark's room, taken from the spaces and the name) */
     if (sb_on && page == 0u) {                          /* sandbox mode (D-232): SANDBOX where the name goes, on gold, and the
-                                                         * editor's tempo; KEYS WIRED as the editor says */
+                                                         * editor's tempo */
         f->mode = 1;
-        wired = sb_foot(f->a, f->t);
+        sb_foot(f->a, f->t);
     } else {
         if (seq_arm_label(f->a, &rec)) {                /* a track armed (#139): ARM / REC and its name */
             f->rec = (uint8_t)rec;
@@ -2093,36 +2096,27 @@ static uint32_t foot_layout(foot_t *f)
             put(f->t, "MIDI")[0] = 0;
         else
             fmt_int(f->t, panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120);
-        wired = !mset_any(eng_arm_mask_get());
     }
     {
         put(f->o, MSG_FOOT_HELP)[0] = 0;
         wt = text_w(&FONT_F, f->t, -1) + 8u;
-        wo = FOOT_HELP_W;
-        if (drum_bank_label(f->o))                      /* (the drum bank instead, D-520: its slot as wide as ROWS 17-24) */
-            wo = text_w(&FONT_F, MSG_ROWS "17-24", -1);
-        {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */
-            uint32_t ww = wired ? text_w(&FONT_F, " " MSG_KEYS_WIRED, -1) : 0u;
+        wo = text_w(&FONT_F, f->o, -1);
+        {
             if (named)
-                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
+                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ed);
             else
-                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
+                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ed);
             if (ed) {                                   /* the edited dot before the name (font_bc.c ED_DOT) */
                 for (i = str_len(f->a) < sizeof f->a - 2u ? str_len(f->a) : sizeof f->a - 2u, f->a[i + 1u] = 0; i; i--)
                     f->a[i] = f->a[i - 1u];
                 f->a[0] = ED_DOT[0];
             }
             wa = text_w(&FONT_F, f->a, -1);
-            if (ww) {
-                put(f->w, MSG_KEYS_WIRED)[0] = 0;
-                f->xw = 6u + wa + text_w(&FONT_F, " ", -1);
-                wa += ww;
-            }
         }
         gap16 = (228u - wa - wt - wo - 13u - wm) * 16u / 3u;  /* (space between: the battery ends at the right margin) */
         f->xa = 6u;
         f->xt = 6u + ((wa * 16u + gap16 + 8u) >> 4);
-        f->xo = 6u + (((wa + wt) * 16u + 2u * gap16 + 8u) >> 4) + (wo - text_w(&FONT_F, f->o, -1)) / 2u;
+        f->xo = 6u + (((wa + wt) * 16u + 2u * gap16 + 8u) >> 4);
     }
     for (s = (const char *)f; s < (const char *)(f + 1); s++)   /* (what it shows, the battery apart: foot_batt) */
         h = (h ^ (uint8_t)*s) * 16777619u;
@@ -2157,8 +2151,6 @@ static void foot_row(const foot_t *f, uint32_t y, uint16_t *row)
         uint32_t nx = f->xt + text_w(&FONT_F, f->t, -1) + 2u;
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->t, f->xt, P_INK2);
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->o, f->xo, P_INK2);
-        if (f->w[0])
-            text_at(row, 240, &FONT_F, y, FOOT_BASE, f->w, f->xw, P_INK2);
         if (y + 5u >= FOOT_MID && y <= FOOT_MID + 3u)   /* the quarter note: rows -5..3 around the middle */
             for (i = 0; i < 6u; i++) {
                 uint32_t a = NOTE_A[y + 5u - FOOT_MID][i];
