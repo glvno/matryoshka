@@ -263,6 +263,44 @@ other:
  2000200:    c2 88             \tsp += -8
 """
 
+# A guarded re-entry (D-1135, as lcd_sync > midi_yield > midi_drain_mode): g is entered from x and again from y through d,
+# which calls g back. The deepest chain is y's (4 + 504 + 4 + 44 + 1000); a search that cut d's call back into g on x's
+# chain and kept d's depth found 1152, and 1556 when it visited y first.
+REENTER = """\
+fm1_cstart:
+ 2000000:    c8 04             \t[--sp] = {rets}
+ 2000002:    80 ea 7d 01       \tcall 762 <x : 2000100 >
+ 2000006:    80 ea 7d 01       \tcall 762 <y : 2000200 >
+
+x:
+ 2000100:    c8 04             \t[--sp] = {rets}
+ 2000102:    c2 88             \tsp += -100
+ 2000104:    80 ea 7d 01       \tcall 762 <g : 2000300 >
+
+y:
+ 2000200:    c8 04             \t[--sp] = {rets}
+ 2000202:    c2 88             \tsp += -500
+ 2000204:    80 ea 7d 01       \tcall 762 <d : 2000400 >
+
+g:
+ 2000300:    c8 04             \t[--sp] = {rets}
+ 2000302:    c2 88             \tsp += -40
+ 2000304:    80 ea 7d 01       \tcall 762 <d : 2000400 >
+ 2000308:    80 ea 7d 01       \tcall 762 <big : 2000500 >
+
+d:
+ 2000400:    c8 04             \t[--sp] = {rets}
+ 2000402:    80 ea 7d 01       \tcall 762 <g : 2000300 >
+
+big:
+ 2000500:    c2 88             \tsp += -1000
+
+hook:
+ 2000600:    c2 88             \tsp += -2000
+"""
+NONE = {"guarded": {}, "untaken": {}, "pointers": {}}
+GUARD_G = {"guarded": {"g": "a flag"}, "untaken": {}, "pointers": {}}
+
 
 class MainStack(unittest.TestCase):
     def test_frames_count_pushes_and_sp_and_keep_local_labels_in_their_function(self):
@@ -271,18 +309,53 @@ class MainStack(unittest.TestCase):
         self.assertEqual(f["big"], (12 + 1000, ["leaf"]))                    # (a tail jump is a call)
         self.assertNotIn(".GJTIS152_0_0_", f)
 
-    def test_deepest_chain_cuts_recursion(self):
-        self.assertEqual(build.deepest_chain(build.stack_frames(STACKS)), (4 + 276 + 1012 + 4, ["fm1_cstart", "fm1_main", "big", "leaf"]))
+    def test_a_recursion_no_list_bounds_fails_the_gate(self):
+        depth, chain, loops = build.deepest_chain(build.stack_frames(STACKS), **NONE)
+        self.assertEqual((depth, chain), (4 + 276 + 1012 + 4, ["fm1_cstart", "fm1_main", "big", "leaf"]))
+        self.assertEqual(loops, ["fm1_main > loop > fm1_main", "loop > loop"])
+        errors, _ = build.stack_check(STACKS, 99999, **NONE)
+        self.assertEqual(len(errors), 2)
+        self.assertIn("a recursion no list bounds: fm1_main > loop > fm1_main", errors[0])
 
     def test_a_conditional_call_is_a_call(self):
         f = build.stack_frames(COND)
         self.assertEqual(f["fm1_cstart"], (4, ["deep", "other"]))         # (the third condition holds no call)
-        self.assertEqual(build.deepest_chain(f), (104, ["fm1_cstart", "deep"]))
+        self.assertEqual(build.deepest_chain(f, **NONE), (104, ["fm1_cstart", "deep"], []))
 
     def test_gate_wants_the_margin(self):
-        self.assertEqual(build.stack_check(STACKS, 1944)[0], [])
-        errors, _ = build.stack_check(STACKS, 1943)
+        rules = {**NONE, "guarded": {"fm1_main": "", "loop": ""}}        # (each nested call: its frame only)
+        self.assertEqual(build.stack_check(STACKS, 1944, **rules)[0], [])
+        errors, _ = build.stack_check(STACKS, 1943, **rules)
         self.assertIn("1.5x the deepest chain", errors[0])
+
+    def test_the_deepest_chain_does_not_depend_on_the_order_calls_are_visited(self):
+        f = build.stack_frames(REENTER)
+        back = {k: (size, callees[::-1]) for k, (size, callees) in f.items()}
+        want = (4 + 504 + 4 + 44 + 1000, ["fm1_cstart", "y", "d", "g", "big"], [])
+        self.assertEqual(build.deepest_chain(f, **GUARD_G), want)
+        self.assertEqual(build.deepest_chain(back, **GUARD_G), want)
+        self.assertEqual(build.deepest_chain(f, **NONE)[2], ["g > d > g"])
+
+    def test_a_guarded_function_entered_again_counts_its_frame_and_untaken_calls_are_not_followed(self):
+        rules = {**GUARD_G, "untaken": {("y", "d"): ({("g", "big")}, "")}}
+        f = build.stack_frames(REENTER)
+        self.assertEqual(build.deepest_chain(f, "y", **rules), (504 + 4 + 44 + 4 + 44, ["y", "d", "g", "d", "g"], []))
+        self.assertEqual(build.deepest_chain(f, **rules)[:2], (4 + 104 + 44 + 1000, ["fm1_cstart", "x", "g", "big"]))
+
+    def test_a_register_call_counts_only_below_the_function_that_sets_it(self):
+        rules = {**GUARD_G, "pointers": {("d", "hook"): ("y", "")}}
+        depth, chain, _ = build.deepest_chain(build.stack_frames(REENTER), **rules)
+        self.assertEqual((depth, chain), (4 + 504 + 4 + 44 + 4 + 2000, ["fm1_cstart", "y", "d", "g", "d", "hook"]))
+        rules = {**GUARD_G, "pointers": {("d", "hook"): ("x", "")}}
+        depth, chain, _ = build.deepest_chain(build.stack_frames(REENTER), **rules)
+        self.assertEqual((depth, chain), (4 + 104 + 44 + 4 + 2000, ["fm1_cstart", "x", "g", "d", "hook"]))
+
+    def test_a_list_entry_the_listing_no_longer_has_fails_the_gate(self):
+        rules = {"guarded": {"g": "", "gone": ""}, "untaken": {("x", "d"): (set(), "")}, "pointers": {}}
+        errors, _ = build.stack_check(REENTER, 99999, **rules)
+        self.assertEqual(len(errors), 2)
+        self.assertIn("STACK_GUARDED gone no longer matches", errors[0])
+        self.assertIn("STACK_UNTAKEN x > d no longer matches", errors[1])
 
 
 if __name__ == "__main__":
