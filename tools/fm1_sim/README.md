@@ -53,6 +53,10 @@ A model told to act forgetful does not forget; a limit built into what it is giv
 
 `--encode-model` (Haiku) runs the notebook and the coach. `--max-steps` ends a session that neither reaches the goal nor gives up; the budget and the clock only stop one that runs away. A bounded session adds `bounded.jsonl` (each step's thought, notes and faded notes), `calls.jsonl` (every model call), `bounded-params.json` and a `look-N.png` for each look, and each `log.jsonl` line carries its `glance` and what was `seen`. A bounded owner brackets how much the FM-1's teaching depends on attention and memory. It does not predict a person: bounded simulators match people's overall accuracy and their repetition effects, but not which items people find hard, since people misremember where models forget (Leong, Tomlin & Linzen).
 
+## Known gaps
+
+Owner ruling, 2026-12-13: once a flaw in how the FM-1 conveys a control or a behaviour is clearly established, runs that need it get the information, so they stop relearning it. Each entry of `known_gaps.json` names the row of the controls table (or the behaviour), the conditions it is established in (attentive with the manual, attentive without it, bounded), the sessions that showed it, and the tip. `run.py` gives a run the tips whose condition matches its own and whose row its goal's reference route uses (or whose goals name the goal); `--no-tips` gives none. The tips go into the owner's instructions, so they never fade, for the bounded owner too: they are outside its notebook. `run.json` and `summary.json` list them, and `measures.py` marks the rows they name and leaves them out of exposure to use and first action right. `gaps.py GOAL CONDITION` prints what a run would get. `run.json` also records the commit the simulator was built from.
+
 ## The measures
 
 `grade.py` writes `measures.json` beside `grade.json` (a summary goes into both `grade.json` and `summary.json`), and the viewer shows it:

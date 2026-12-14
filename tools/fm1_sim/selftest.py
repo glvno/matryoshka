@@ -431,6 +431,50 @@ def bounded():
     same = len(la) == len(lb) and all({k: a.get(k) for k in keys} == {k: b.get(k) for k in keys} for a, b in zip(la, lb)) and all(
         open(os.path.join(da, a["screen"]), "rb").read() == open(os.path.join(db, b["screen"]), "rb").read() for a, b in zip(la, lb))
     out.append(("the owner perceives the same with --serve as with replays (FM1_SIM_SERVE=0): screens, glances, hearing, lights", same, ""))
+    # known gaps (known_gaps.json, gaps.py): which runs get which tips, and that a tip never fades and is left out of the measures
+    import gaps
+    ids = lambda goal, cond: [t["id"] for t in gaps.tips(goal, cond)]
+    out.append(("known gaps: chorus gets the swing tip in every condition; skip's song queue only without the manual and bounded",
+                all("swing-sixteenths" in ids("chorus", c) for c in ("attentive", "nomanual", "bounded")) and "song-cue" in ids("skip", "bounded")
+                and "song-cue" in ids("skip", "nomanual") and "song-cue" not in ids("skip", "attentive"), str(ids("skip", "attentive"))))
+    out.append(("known gaps: fill's tip without the manual only; undo for overdub; nothing for a goal that needs none",
+                "fill" in ids("fill", "nomanual") and "fill" not in ids("fill", "bounded") and "undo" in ids("overdub", "nomanual")
+                and ids("patch", "bounded") == [], str(ids("fill", "bounded"))))
+    src = open(os.path.join(HERE, "run.py")).read()
+    ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
+    exec(src[:src.index("\ndef main(")], ns)
+    tips = gaps.tips("skip", "bounded")
+    att = ns["agent_prompt"](True, "attentive", gaps.tips("chorus", "attentive"))
+    out.append(("known gaps: the attentive owner's instructions hold the tip", gaps.TOLD in att and "RATE 1/16" in att, ""))
+    seen_sys = []
+    it = iter([("press", {"button": "HOME"}), ("look", {}), ("wait", {"ms": 500}), ("listen", {"ms": 500}), ("done", {"result": "gave_up", "belief": "-"})])
+
+    def owner(system, content, schema):
+        seen_sys.append(system)
+        t, a = next(it)
+        return {"thought": "-", "tool": t, "args": dict(a), "expect": "-"}, 0.0
+
+    def enc(system, content, schema):
+        return {"notes": ["note %d" % i for i in range(9)]}, 0.0
+    os.environ["FM1_SIM_SESSION_NAME"] = "selftest-gaps"
+    os.environ["FM1_SIM_PREFIX"] = os.path.join(OUT, "skip-prefix.txt")
+    open(os.environ["FM1_SIM_PREFIX"], "w").write("".join(a + "\n" for a in prefix("skip")))
+    shutil.rmtree(os.path.join(SESSIONS, "selftest-gaps"), ignore_errors=True)
+    S.SESSION = None
+    B.run(GOALS["skip"]["text"], owner, enc, enc, ns["agent_prompt"](True, "bounded", tips), {"dropout": 1.0}, True, 10, 1.0)
+    os.environ.pop("FM1_SIM_PREFIX")
+    bl = [json.loads(ln) for ln in open(os.path.join(SESSIONS, "selftest-gaps", "bounded.jsonl"))]
+    out.append(("known gaps: the bounded owner has its tip every turn, outside the notebook (dropout 1: every note fades, the tip stays)",
+                len(seen_sys) == 5 and all(tips[0]["tip"] in s for s in seen_sys) and all(len(x.get("faded") or []) == len(bl[i - 1]["notebook"]) for i, x in enumerate(bl) if i and x["tool"] != "done")
+                and not any(tips[0]["tip"] in n for x in bl for n in x["notebook"]), ""))
+    d = os.path.join(SESSIONS, "selftest-bounded-2")                 # (the patch session above, told HOME held + PRESET as a tip)
+    json.dump({"tips": [{"id": "patch", "row": "patch", "tip": "-"}]}, open(os.path.join(d, "run.json"), "w"))
+    g = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "grade.py"), "patch", d], capture_output=True, text=True).stdout)
+    m = json.load(open(os.path.join(d, "measures.json")))
+    ex = next(x for x in m["exposure"] if x["row"] == "patch")
+    out.append(("known gaps: a row given as a tip is marked, and left out of first action right and exposure to use; reached still counts",
+                ex["given"] and m["subgoals"][0]["given"] and m["first_action_correct"] is None and g["measures"]["rows_used"] == 0 and g["reached"], str(g["measures"])))
+    os.remove(os.path.join(d, "run.json"))
     return out
 
 

@@ -142,6 +142,9 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
     pre = os.path.join(d, "prefix.txt")
     n0 = len([ln for ln in open(pre).read().splitlines() if ln.strip()]) if os.path.exists(pre) else 0
     bounded = any(e.get("mode") == "bounded" for e in log)
+    rj = os.path.join(d, "run.json")
+    given = {t["row"] for t in (json.load(open(rj)) if os.path.exists(rj) else {}).get("tips") or [] if t.get("row")}   # (rows the run
+    #     was told as known gaps, gaps.py: left out of exposure to use and first action right)
     sl = steps_lines(log, n0)
     upto = n0
     for e in log:
@@ -193,7 +196,7 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
         u = first_use.get(r)
         sh = [(s, how) for s, how, rs in shows if r in rs and (u is None or s < u)]
         first = sh[0] if sh else None
-        exposure.append({"row": r, "on_route": r in route_rows, "first_use_step": u,
+        exposure.append({"row": r, "on_route": r in route_rows, "first_use_step": u, "given": r in given,
                          "first_shown_step": first and first[0], "first_shown_how": first and first[1],
                          "actions_to_use": (sum(1 for s in act_steps if first[0] < s <= u) if first and u else None),
                          "shown_before": sum(1 for _, how in sh if how in ("glanced", "looked", "screen")),
@@ -209,7 +212,7 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
         reached = next((s for s, rs in acts if s > since and r in rs), None)
         ok = bool(first and r in first[1]) if (reached or not stuck) else None
         sub_out.append({"row": r, "first_action_step": first and first[0] if ok is not None else None, "first_action_rows": first and first[1] if ok is not None else None,
-                        "first_action_correct": ok, "reached_step": reached, "stuck": reached is None and not stuck})
+                        "first_action_correct": ok, "reached_step": reached, "stuck": reached is None and not stuck, "given": r in given})
         stuck = reached is None
         if reached:
             since = reached
@@ -239,7 +242,9 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
         "exposure": exposure,
         "route_rows_never_shown": [x["row"] for x in exposure if x["on_route"] and x["first_shown_step"] is None and x["first_use_step"] is None],
         "subgoals": sub_out,
-        "first_action_correct": (sum(bool(x["first_action_correct"]) for x in tried) / len(tried)) if (tried := [x for x in sub_out if x["first_action_step"]]) else None,
+        "first_action_correct": (sum(bool(x["first_action_correct"]) for x in tried) / len(tried))
+        if (tried := [x for x in sub_out if x["first_action_step"] and not x["given"]]) else None,
+        "given": sorted(given),
         "destructive": destructive, "lostness": lost, "perception": perc,
         "coach": [{"step": e["step"], "question": e["coach"]["question"], "kind": e["coach"]["kind"], "quotes": len(e["coach"].get("lines", e["coach"]["quotes"]))}
                   for e in log if e.get("coach")],
@@ -248,11 +253,12 @@ def compute(goal, d, st, grade, replay=None, sim=None, manual_text=None, rows=No
 
 
 def summary(m):
-    """The few numbers grade.json and the session list show"""
-    used = [x for x in m["exposure"] if x["first_use_step"]]
+    """The few numbers grade.json and the session list show (the discoverability ones without the rows the run was
+    given as tips)"""
+    used = [x for x in m["exposure"] if x["first_use_step"] and not x.get("given")]
+    timed = sorted(x["actions_to_use"] for x in used if x["actions_to_use"] is not None)
     return {"mode": m["mode"], "false_success": m["false_success"], "false_failure": m["false_failure"], "first_action_correct": m["first_action_correct"],
             "subgoals_reached": sum(1 for x in m["subgoals"] if x["reached_step"]), "subgoals": len(m["subgoals"]),
             "rows_used": len(used), "used_unshown": sum(1 for x in used if x["first_shown_step"] is None),
-            "median_actions_to_use": sorted(x["actions_to_use"] for x in used if x["actions_to_use"] is not None)[len([x for x in used if x["actions_to_use"] is not None]) // 2]
-            if any(x["actions_to_use"] is not None for x in used) else None,
+            "median_actions_to_use": timed[len(timed) // 2] if timed else None, "given": m.get("given", []),
             "destructive": len(m["destructive"]), "lostness": m["lostness"]["L"], "coach_questions": len(m["coach"]), "perception": m["perception"]}

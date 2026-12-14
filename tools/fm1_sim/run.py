@@ -15,6 +15,7 @@ SESSIONS = os.path.join(ROOT, "build", "fm1_sim", "sessions")
 sys.path.insert(0, HERE)
 import goals as G  # noqa: E402
 import bounded as B  # noqa: E402
+import gaps  # noqa: E402
 
 THINKING = {"showThinkingSummaries": True}         # the owner's thinking as text in its transcript (else only a signature)
 TOOLS = ["look", "press", "hold", "release", "turn", "play_key", "key_down", "key_up", "play_along", "wait", "listen", "done"]
@@ -25,14 +26,16 @@ STEP_USD = 0.10         # ... and its budget (a turn, Sonnet and its note, costs
 MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)
 
 
-def agent_prompt(manual=True, mode="attentive"):
+def agent_prompt(manual=True, mode="attentive", tips=()):
     """fm1-naive-owner.md's text, without its header (the header's tools and server are given here), its parts for the
-    mode (attentive or bounded); the attentive owner has the printed controls sheet at its end, the bounded owner as a
-    tool (bounded.py); without it (manual False: the self-teaching test, D-134) the owner has none"""
+    mode (attentive or bounded), and the known gaps' tips the run gets (gaps.py: in the instructions, so they never fade,
+    for the bounded owner too: they are outside its notebook); the attentive owner has the printed controls sheet at its
+    end, the bounded owner as a tool (bounded.py); without it (manual False: the self-teaching test, D-134) the owner has none"""
     t = re.sub(r"\A---\n.*?\n---\n+", "", open(os.path.join(HERE, "fm1-naive-owner.md")).read(), flags=re.S)
     other = "bounded" if mode == "attentive" else "attentive"
     t = re.sub(r"<!-- %s -->.*?<!-- /%s -->\n?" % (other, other), "", t, flags=re.S)
     t = re.sub(r"<!-- /?%s -->" % mode, "", t)
+    t += ("\n\n" + gaps.told(tips)) if tips else ""
     if not manual:
         return re.sub(r"<!-- manual -->.*?<!-- /manual -->", "You have no manual.", t, flags=re.S)
     t = re.sub(r"<!-- /?manual -->", "", t)
@@ -138,6 +141,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=None, help="minutes the owner may take (default: attentive 60; bounded --max-steps "
                     "times %g, a safety net: the steps govern)" % STEP_MINUTES)
     ap.add_argument("--no-manual", action="store_true", help="no printed controls sheet: the self-teaching test (D-134)")
+    ap.add_argument("--no-tips", action="store_true", help="no tips from known_gaps.json (gaps.py), even where a gap applies")
     ap.add_argument("--coach", action="store_true", help="attentive: the ask tool too (a coach answering from the manual alone)")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--attentive", dest="bounded", action="store_false", help="the owner sees every screen whole and keeps its "
@@ -158,8 +162,12 @@ def main():
     pre = os.path.join(d, "prefix-in.txt")
     open(pre, "w").write("".join(x + "\n" for x in G.prefix(a.goal)))
     params = {k: getattr(a, k) for k in B.DEFAULTS}
+    a.tips = [] if a.no_tips else gaps.tips(a.goal, gaps.condition(a.bounded, not a.no_manual))   # (known_gaps.json: given, never relearnt)
+    git = lambda *x: subprocess.run(["git", "-C", ROOT] + list(x), capture_output=True, text=True).stdout.strip()
     json.dump({"goal": a.goal, "mode": "bounded" if a.bounded else "attentive", "manual": not a.no_manual, "model": a.model,
-               "coach": a.coach, "params": params if a.bounded else None}, open(os.path.join(d, "run.json"), "w"), indent=1)
+               "coach": a.coach, "params": params if a.bounded else None, "tips": a.tips,
+               "commit": git("rev-parse", "--short", "HEAD"),           # (the checkout the run's simulator was built from)
+               "firmware_changed": bool(git("status", "--porcelain", "firmware"))}, open(os.path.join(d, "run.json"), "w"), indent=1)
     if a.bounded:
         json.dump(params, open(os.path.join(d, "bounded-params.json"), "w"), indent=1)
         return bounded_session(a, goal, name, d, pre, params)
@@ -169,7 +177,8 @@ def main():
                                   "env": {"FM1_SIM_SESSION_NAME": name, "FM1_SIM_PREFIX": pre, "FM1_SIM_COACH": "1" if "ask" in tools else "0",
                                           "FM1_SIM_COACH_MODEL": a.encode_model}}}}
     open(os.path.join(work, "mcp.json"), "w").write(json.dumps(mcp))
-    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(not a.no_manual), "tools": ["mcp__fm1__" + t for t in tools]}}
+    agents = {"fm1-naive-owner": {"description": "A new FM-1 owner", "prompt": agent_prompt(not a.no_manual, "attentive", a.tips),
+                                  "tools": ["mcp__fm1__" + t for t in tools]}}
     print("session:", d, flush=True)
     t0 = time.time()
     rc, model, res = claude(["--agents", json.dumps(agents), "--agent", "fm1-naive-owner", "--model", a.model, "--tools", "",
@@ -191,7 +200,7 @@ def summarize(a, goal, d, model, grade, judge, jmodel, jcost, note, turns, cost,
                "actions": grade.get("actions"), "said": grade.get("said"), "owner_note": note,
                "owner_turns": turns, "owner_cost_usd": cost, "owner_minutes": round(owner_s / 60, 1), "measures": grade.get("measures"),
                "owner_exit": rc, "judge_cost_usd": jcost,
-               "judge": judged(judge)}
+               "judge": judged(judge), "tips": a.tips}
     json.dump(summary, open(os.path.join(d, "summary.json"), "w"), indent=1)
     print(json.dumps({k: summary[k] for k in ("goal", "model", "judge_model", "reached", "actions", "owner_minutes", "owner_cost_usd")}))
     if summary["judge"]:
@@ -216,7 +225,7 @@ def bounded_session(a, goal, name, d, pre, params):
                                                 len(o.nb.notes), o.cost), flush=True)
     print("session:", d, flush=True)
     t0 = time.time()
-    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded"), params, not a.no_manual, a.max_steps,
+    cost = B.run(goal["text"], owner, enc, enc, agent_prompt(not a.no_manual, "bounded", a.tips), params, not a.no_manual, a.max_steps,
                  a.budget or a.max_steps * STEP_USD, on_step,
                  t0 + (a.timeout or a.max_steps * STEP_MINUTES) * 60)   # (the steps govern; the clock is a safety net of hours)
     owner_s = time.time() - t0

@@ -198,7 +198,7 @@ def collect(src, since):
                 continue
             grade, m, judge, sm = regrade(src, n, goal)
             runs[c] = {"name": n, "grade": grade, "m": m, "judge": judge, "sm": sm, "reached": grade.get("reached"),
-                       "was": sm.get("reached"), "cut": cut_short(os.path.join(src, n))}
+                       "was": sm.get("reached"), "cut": cut_short(os.path.join(src, n)), "rj": load(os.path.join(src, n), "run.json") or {}}
         data[goal] = {"runs": runs, "route": route_rows(goal, routes)}
     return data, routes
 
@@ -211,6 +211,11 @@ def cut_short(d):
         return "it never said done (its budget or clock ended it)"
     m = re.match(r"\(ran out of (\w+)\)", str(done.get("belief", "")))
     return "it ran out of %s" % m.group(1) if m else None
+
+
+def given(r):
+    """The rows a run was told as known gaps (run.json tips: gaps.py)"""
+    return {t.get("row") for t in r["rj"].get("tips") or [] if t.get("row")}
 
 
 def outcome(r):
@@ -230,6 +235,8 @@ def page(data, routes, analysis, findings, sha):
         for r in g["route"]:
             for c, run in g["runs"].items():
                 st, _ = row_state(run["m"], run["reached"], r) if not run["cut"] else ("cut short", None)
+                if r in given(run):
+                    st = "given"                    # (told as a known gap: not a finding about what the FM-1 conveys)
                 allrows.setdefault(r, {}).setdefault(c, []).append((goal, st, run["name"]))
     L = []
     a = L.append
@@ -257,6 +264,12 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
       'bounded, so it depends on noticing or remembering; <span class="b convincing">convincing</span> a bounded owner succeeds.</p>')
     a('<h2>Left out</h2><ul>' + "".join('<li><a href="%s%s">%s</a>: %s</li>' % (VIEW, n, e(n), e(why)) for n, why in ABORTED.items())
       + '</ul><p class=m>The bounded runs are those of the batch begun %s, one a goal.</p>' % e(SINCE[0] or "?"))
+    kg = json.load(open(os.path.join(HERE, "known_gaps.json")))["gaps"]
+    a('<h2>Known gaps, given as tips</h2><p class=m>Owner ruling, 2026-12-13: a flaw established in a condition is told, as a tip that never '
+      'fades, to later runs in that condition whose goal needs it (known_gaps.json). A row given as a tip is left out of the discoverability '
+      'measures of that run. Runs before the ruling had none.</p><ul>'
+      + "".join("<li><b>%s</b> <span class=m>(%s)</span>: %s</li>" % (e(g["id"]), e(", ".join(dict(CONDS)[c] for c in g["conditions"])), e(g["tip"])) for g in kg)
+      + "</ul>")
     # the overview
     a("<h2>Overview</h2><table><tr><th>goal</th>" + "".join("<th>%s</th>" % e(t) for _, t in CONDS) + "<th>reading</th></tr>")
     for goal, g in data.items():
@@ -319,7 +332,9 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
         for rr in g["route"]:
             def cell(r, rr=rr):
                 st, x = row_state(r["m"], r["reached"], rr)
-                if r["cut"] and st != "used":
+                if rr in given(r):
+                    st = "given as a tip, " + st
+                elif r["cut"] and st != "used":
                     st = "avoided" if st == "avoided" else "not reached (cut short)"
                 if st == "used":
                     how = x.get("first_shown_how")
@@ -333,6 +348,10 @@ button{position:fixed;bottom:12px;left:14px;right:14px;max-width:732px;margin:au
         row("forecasts", lambda r: "-" if not r["judge"] else "%s %% hit" % round(100 * (r["judge"].get("hit_rate") or 0)))
         row("judge: kinds", lambda r: ", ".join("%s %d" % kv for kv in sorted(tally(r["judge"], "kind").items(), key=lambda kv: -kv[1])) or '<span class=m>not labelled</span>')
         row("judge: walkthrough", lambda r: ", ".join("%s %d" % kv for kv in sorted(tally(r["judge"], "walkthrough").items())) or '<span class=m>not labelled</span>')
+        row("tips given (known gaps)", lambda r: (", ".join(e(t["id"]) for t in r["rj"]["tips"]) or "none") if "tips" in r["rj"]
+            else '<span class=m>none (run before the known gaps)</span>')
+        row("firmware", lambda r: e(r["rj"]["commit"]) + (" (changed)" if r["rj"].get("firmware_changed") else "") if r["rj"].get("commit")
+            else '<span class=m>not recorded: sim/seq-goals as built on %s</span>' % e(r["name"][:8]))
         row("cost", lambda r: "$%.2f" % ((r["sm"].get("owner_cost_usd") or 0) + (r["sm"].get("judge_cost_usd") or 0)))
         a("</table></div>")
     # questions
