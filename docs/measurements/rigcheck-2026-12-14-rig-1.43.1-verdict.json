@@ -1,0 +1,185 @@
+{
+ "all_pass": false,
+ "failed": [
+  "q2",
+  "q4",
+  "q8",
+  "q10",
+  "q11",
+  "q12"
+ ],
+ "missing": [],
+ "required": [
+  "g0",
+  "i1",
+  "i2",
+  "i3",
+  "i4",
+  "q18",
+  "s1",
+  "m1",
+  "m2",
+  "q1",
+  "q2",
+  "q3",
+  "q4",
+  "q5",
+  "q6",
+  "q7",
+  "q8",
+  "q10",
+  "q11",
+  "q12",
+  "q13",
+  "q14",
+  "q15",
+  "q16",
+  "q17",
+  "r8",
+  "Z-set-A",
+  "Z-A"
+ ],
+ "skipped": {},
+ "checks": [
+  {
+   "id": "g0",
+   "ok": true,
+   "what": "emu:boot --link PASS (qual/boot.log, D-123) and emu:smoke passed (qual/scenarios.log) on the package add36266caef0115 named in qual/pipeline.log"
+  },
+  {
+   "id": "i1",
+   "ok": true,
+   "what": "fm1_install exit 0, up after 3.1 s: x cables 255, flash ok, patch loaded, delays 255, editor IGNORE, firmware 1.43.1"
+  },
+  {
+   "id": "i2",
+   "ok": true,
+   "what": "factory region: valid; layout 7 (the firmware reads 7), format 73, version 33, set b5d20b, 72188 of 73728 bytes, 18 patches; the firmware tier: version 33, 3 patches; 21 factory patches in all; help text d70d28a9: in the region; Bluetooth radio program (format 3): in the region"
+  },
+  {
+   "id": "i3",
+   "ok": true,
+   "what": "screen font 528f1926: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "i4",
+   "ok": true,
+   "what": "2 CORES; barred no"
+  },
+  {
+   "id": "q18",
+   "ok": true,
+   "what": "the card: 'QUICK START | SELECT | devices | ALGO | device pages | PRESET | device presets | HOME | + | PRESET | patches | PLAY | + | PRESET | tempo | adjust values | SEQ | + | GLO | undo | + | PRESS | OCT- | OCT+ | TO SEE CONTROLS FOR CURRENT PAG | HOME |  dismiss     | HOME | + | SAVE |  forever'; rows present ['devices', 'device pages', 'device presets', 'patches', 'tempo', 'adjust values', 'undo'] (want all 7); after HOME: \"IO 4 | VCO | 8' | RANGE | OFF | SUB | 0.00 | MOD | MOD | PW MODE | PRESET: prese\""
+  },
+  {
+   "id": "s1",
+   "ok": true,
+   "what": "state 8 ok, 0 FAIL (state.json); by area and page: 4 of 4"
+  },
+  {
+   "id": "m1",
+   "ok": true,
+   "what": "12 of 12 pages right; wrong: []; TIME > TEMPO: {'TEMPO': 'GLOBAL 137', 'TIME SIG': '4/4', 'COUNT-IN': 'OFF', 'CLICK': 'OFF'}; TIME > RECORD: {'QUANTIZE': '100%', 'ROW PREVIEW': 'ON'}; TIME > SYNC IN: {'CLOCK IN': 'ON', 'TRANSPORT IN': 'ON', 'CLOCK IN DELAY': '0 MS'}; TIME > SYNC OUT: {'CLOCK OUT': 'OFF', 'TRANSPORT OUT': 'ON'}; MIDI > NOTES: {'MIDI CHANNEL': '1', 'MIDI OUT': 'OFF', 'VEL TO LEVEL': 'OFF', 'MPE EXP': 'OFF'}; SOUND > OUTPUT: {'OUTPUT': 'STEREO', '3.5MM OUT': 'ON', 'USB RETURN': '50%', 'LIMITER': '-6 DB'}; SOUND > EQ: {'LOW': '+8.0 DB', 'MID': '0 DB', 'HIGH': '0 DB', 'MID FREQ': '1.0 KHZ'}; SOUND > TUNING: {'TUNING': 'EQUAL', 'TUNING OUT': 'OFF'}; LINK > CONNECTIONS: {'BLUETOOTH': 'OFF', 'FM-1 LINK': 'OFF', 'FORGET': 'NONE', 'EDITOR': 'IGNORE'}; LINK > BT SYNC: {'SYNC': 'OFF', 'GROUP': 'A', 'START': 'LEAD ONLY'}; SYSTEM > PANEL: {'LEDS': 'DIM HIGH', 'KNOB ACCEL': 'ON', 'QUICK START': 'ON'}; SYSTEM > UPDATE:"
+  },
+  {
+   "id": "m2",
+   "ok": true,
+   "what": "GLO: ['TIME', 'TEMPO']; ALGO -1: ['TIME', 'SYNC OUT']; HOME: ['TIME', 'TEMPO']; HOME: ['IO 4', 'VCO']; GLO: ['TIME', 'TEMPO']; SELECT -1: ['SYSTEM', 'PANEL']; SELECT +1: ['TIME', 'TEMPO']; GLO: ['IO 4', 'VCO']"
+  },
+  {
+   "id": "q1",
+   "ok": true,
+   "what": "COUNT-IN shown True ('COUNT-IN 1 | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRES'); MIDI Start on USB [2150] ms after REC (want >= 1900, a bar 2000); count-ins 0, clicks 4; REC shown after True; the key -248 ms from the downbeat; TRACK_NOW notes (start, len, pitch) [] (the key's: []; want none when it came > 82 ms early, one at start 0 within 62 ms)"
+  },
+  {
+   "id": "q2",
+   "ok": false,
+   "what": "COUNT-IN shown within 1.5 s False; own count-ins 0 (want 0); REC shown True; the key ~3.70 s after PLAY: step ~15; TRACK_NOW notes [(0, 1, 60), (4, 1, 60), (8, 1, 60), (12, 1, 53), (12, 1, 60)] (one within 1 step: [])"
+  },
+  {
+   "id": "q3",
+   "ok": true,
+   "what": "{'P02 at load': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PATTERN 02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | '}, 'screen': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'kept': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 ', 'P02 changed': {'LEN': '16', 'RATE': '1/16', 'SWING': None, 'bar': 'RATE 1/16 (P02 OWN) | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A'}, 'browser P02': True, 'P02 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P2: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'browser P01': True, 'P01 loaded': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'P1: SALLEN 20 P02 | 1-16 OF 32  RATE 1/8 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 |'}, 'P02 after': {'LEN': '32', 'RATE': '1/8', 'SWING': None, 'bar': 'PAT"
+  },
+  {
+   "id": "q4",
+   "ok": false,
+   "what": "odd step lateness (ms): P01 [0.14, -0.09, 0.0, -0.0, -0.0, -0.02, -0.0, 0.0] (want 0 +-2); P02 [249.87, 249.93, 249.95, 249.93, 249.93, 249.96, 249.96, 249.95] (want 250 +-3); P02's screen 'PATTERN 02 | 1-8 OF 8  RATE 1/8  SW 75% | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARM'"
+  },
+  {
+   "id": "q5",
+   "ok": true,
+   "what": "onsets a bar [4, 4, 2, 4, 4, 2] (want [4, 4, 2, 4, 4, 2]: P01, P01, P02, P01, P01, P02)"
+  },
+  {
+   "id": "q6",
+   "ok": true,
+   "what": "onsets a bar: before [4, 4], after the take [8, 8], SEQ + GLO [4, 4], again [8, 8] (want 4, 8, 4, 8)"
+  },
+  {
+   "id": "q7",
+   "ok": true,
+   "what": "onsets a pass [4, 6, 4, 4] (want 4, 6..7 with the latch at 3.24 s, 4, 4); FILL TO END OF PASS shown True"
+  },
+  {
+   "id": "q8",
+   "ok": false,
+   "what": "bar 2 after the erase: first half 3 onsets (want 4: 2 quarters, 2 offbeats), second half 1 (want 0)"
+  },
+  {
+   "id": "q10",
+   "ok": false,
+   "what": "QUANTIZE 100%; onsets in a pass (ms) [0.0, 187.0, 375.0, 1499.0, 1500.0, 1875.0, 2999.0, 3000.0] (the key at step 4's straight time: want 2625 +-10 (swung), none at 2250)"
+  },
+  {
+   "id": "q11",
+   "ok": false,
+   "what": "onsets (ms from the first) [0, 500, 1000, 1500, 2000, 2500, 3000] (want 0..3500 every 500 ms, none from 4000: both tracks switch at B's pass end)"
+  },
+  {
+   "id": "q12",
+   "ok": false,
+   "what": "queued at 2.13 s; the screen 'NEXT: ENTRY 02 | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT '; onsets a bar [4, 2, 4] (want 4, 2: P01's repeat skipped)"
+  },
+  {
+   "id": "q13",
+   "ok": true,
+   "what": "onsets a bar: before [4, 4], after the take with its erase [4, 4] (first half 4, second 0 = 4 a bar), SEQ + GLO [4, 4] (want 4, 4: the quarters back, the offbeats gone); halves after undo in q13-undo.json"
+  },
+  {
+   "id": "q14",
+   "ok": true,
+   "what": "take 1: F3 pressed 27 ms before the downbeat and let go before it: recorded [(0, 1, 53)] (want one at start 0); A3 548 ms before it: recorded [] (want none); all takes [{'A3 ms': -548, 'F3 ms': -27, 'notes': [(0, 1, 53), (0, 1, 60), (4, 1, 60), (8, 1, 60), (12, 1, 60)], 'aimed latency': 144}]"
+  },
+  {
+   "id": "q15",
+   "ok": true,
+   "what": "onsets a bar: P01 [4, 4] (want 4, 4: as before the copy), P02 [6, 6] (want 4 + the 2 keys); {'SEQ page': 'STEPS 1 ARM G#3-D#4 P01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3', 'copy ms': 667, 'REC ms': 963, 'keys ms': [1251, 1750], 'after': 'STEPS 1 ARM G#3-D#4 P02 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3', 'P01 bar': 'PATTERN 01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B', 'P02 bar': 'PATTERN 02 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B'}"
+  },
+  {
+   "id": "q16",
+   "ok": true,
+   "what": "{'device page': 'MAIN | PAGE | SEQ HELD + | 0.00 | MORPH | BLACK | mute | WHITE | solo | PLAY | play once | 120 | TEMPO | bpm | FX | fill | FX | twice: latch fill | GLO | undo | - | - | ARM STEPS 1 | 120 | = OCT =', 'device page, let go': 'STEPS 1 ARM G#3-D#4 P01 | 1-16 OF 16  RATE 1/16 | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARMED  ALGO track  S | KEYS play  SELECT view  OCT oct', 'SEQ page': 'STEPS 1 ARM G#3-D#4 P01 | SEQ HELD + | D#4 | D4 | C#4 | C4 | B3 | A#3 | A3 | G#3 | TRACK 1/1  ARMED  ALGO track  S | SEL | load pattern', 'SEQ page, let go': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT =', 'SEQ + FX': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT =', 'SEQ + FX, let go': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | ARM STEPS 1 | 120 | = OCT ='}"
+  },
+  {
+   "id": "q17",
+   "ok": true,
+   "what": "{'device': 'MAIN | PAGE | 0.00 | MORPH | 120 | TEMPO | bpm | - | - | PRESET: HOME+ patch  PLAY+ temp | FROM EDITOR | KEYS WIRED | 120 | = OCT =', 'settings': 'TIME | TEMPO | PATCH 120 | TEMPO | 4/4 | TIME SIG | OFF | COUNT-IN | COUNT-IN | CLICK | PRESET patches  SAVE close  GLO | FROM EDITOR | KEYS WIRED | 120 | = OCT =', 'SONG stopped': 'SONG 1 STOPPED | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  SEQ+REC ', 'SONG plays': 'SONG 1 PLAYS | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  LFO next', 'SONG stopped again': 'SONG 1 STOPPED | 2 ENTRIES  K4 LEFT: PATTERN | 01  P01  0  X2 | 02  P02  0 | END   K1: ADD | SELECT entry  K1 pat  K2 shift  | ALGO song  PRESET pat  SEQ+REC '}"
+  },
+  {
+   "id": "r8",
+   "ok": true,
+   "what": "{'pages_seen': 32, 'dco2': True, 'dcw2': True, 'dca2': True}"
+  },
+  {
+   "id": "Z-set-A",
+   "ok": true,
+   "what": "rig A's settings put back; palette entries (2, 3) as before"
+  },
+  {
+   "id": "Z-A",
+   "ok": true,
+   "what": "rig A restored (restore143.sh exit 0):    02:37 Release1431-rig-restore: restored to snap-normal143: rigsnap identical, state ok, 2 CORES; barred no. rig free"
+  }
+ ]
+}
