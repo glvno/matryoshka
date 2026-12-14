@@ -1028,16 +1028,16 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
     } else if (eng_param_is_log(m, j)) {
         *v = eng_step_param(m, j, clicks * (fast ? 5 : 1), 655);   /* 1/100 of the octaves a click */
         if (fine) {                                     /* a fine click: 1/1000, raised to the editor's step, never past the click */
-            int32_t was = eng_get_param(m, j), f = eng_step_param(m, j, clicks * (fast ? 5 : 1), 65), st = d->pstep[j];
+            int32_t was = eng_get_param(m, j), f = eng_step_param(m, j, clicks * (fast ? 5 : 1), 65), st = def_pstep(d, j);
             if (st && f != was && (f > was ? f - was : was - f) < st)
                 f = clampi(was + (clicks > 0 ? st : -st), d->pmin[j], d->pmax[j]);
             *v = clicks > 0 ? (f < *v ? f : *v) : (f > *v ? f : *v);
         }
     } else {
-        int32_t inc = d->pinc[j] * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1);   /* (a Delay's time: k times the
+        int32_t inc = def_pinc(d, j) * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1);   /* (a Delay's time: k times the
                                                      * click at a lower rate, #659, so the knob spans the longer reach alike) */
         if (fine)                                       /* a fine click: a tenth of a click, never under the editor's step */
-            inc = d->pstep[j] > inc / 10 ? d->pstep[j] : inc / 10;
+            inc = def_pstep(d, j) > inc / 10 ? def_pstep(d, j) : inc / 10;
         *v = clampi(eng_get_param(m, j) + clicks * (fast ? 5 : 1) * inc, d->pmin[j], row_top(m, j, d));   /* (past pmax: a stretch) */
     }
     return 0;
@@ -1094,7 +1094,7 @@ static int pages_lock_turn(const ppage_t *pg, uint32_t k, int32_t cur, int32_t c
     } else if (eng_param_is_log(m, j))
         *v = eng_step_value(m, j, cur, clicks * (fast ? 5 : 1), 655);
     else
-        *v = clampi(cur + clicks * (fast ? 5 : 1) * d->pinc[j] * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1), d->pmin[j], row_top(m, j, d));
+        *v = clampi(cur + clicks * (fast ? 5 : 1) * def_pinc(d, j) * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1), d->pmin[j], row_top(m, j, d));
     return 0;
 }
 
@@ -3409,7 +3409,7 @@ static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
     uint32_t at = pb_record(s, mod), t;
     if (!at)
         return;
-    if (par >= eng_rec_npar(p, at) && (((t = p[at] & 0x7Fu) < N_TYPES && par < DEFS[t].npar && v == DEFS[t].pdef[par])
+    if (par >= eng_rec_npar(p, at) && (((t = p[at] & 0x7Fu) < N_TYPES && par < DEFS[t].npar && v == def_pdef(&DEFS[t], par))
                                        || p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))

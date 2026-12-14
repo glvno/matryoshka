@@ -1803,7 +1803,7 @@ int main(int argc, char **argv)
         rec = m1_record((uint32_t)m) + eng_rec_head(m1_cur[1]) + 4u * FM1_P_TEMPO;
         own = FM1_P_TEMPO < eng_rec_npar(m1_cur, m1_record((uint32_t)m))   /* (a counted record may leave it out at its default) */
             ? (uint32_t)m1_cur[rec] | (uint32_t)m1_cur[rec + 1] << 8 | (uint32_t)m1_cur[rec + 2] << 16 | (uint32_t)m1_cur[rec + 3] << 24
-            : (uint32_t)DEFS[T_FM1].pdef[FM1_P_TEMPO];
+            : (uint32_t)def_pdef(&DEFS[T_FM1], FM1_P_TEMPO);
         pl[0] = 0; pl[1] = 133; pl[2] = 0;                     /* GLOBAL at 133 */
         n = 4u + m1_pack7(pl, 3u, q + 4);
         nreplies = 0;

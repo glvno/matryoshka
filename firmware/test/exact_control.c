@@ -66,7 +66,7 @@ static void sequencer(uint32_t trial)
     node.type = T_STEPS; node.trk = 0;
     it.eff = params; it.s.stp.pos = it.s.stp.skip = -1; it.s.stp.since = -1;
     it.s.stp.seed = 0x71625431u;
-    memcpy(params, STEPS_DEF, sizeof params);
+    for (i = 0; i < STEPS_NPAR; i++) params[i] = def_pdef(&DEFS[T_STEPS], i);
     for (i = 0; i < STEPS_NOUT; i++) it.out[i] = output[i];
     it.in[STEPS_I_TRANSPOSE] = transpose;
     for (b = 0; b < 256; b++) {

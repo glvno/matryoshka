@@ -43,7 +43,7 @@ static inst_t *fixture_init(filter_fixture_t *f, uint32_t voice, uint32_t trial)
     for (k = 0; k < MAX_OUT; k++)
         it->out[k] = dummy_out;
     for (k = 0; k < FILTER_NPAR; k++)
-        f->params[k] = FILTER_DEF[k];
+        f->params[k] = def_pdef(&DEFS[T_FILTER], k);
     /* Large but representable integrators (float in steps of Q16), with both signs and different stage histories. */
     if (trial) {
         float a = trial == 1 ? 16777215.0f : -16777215.0f;

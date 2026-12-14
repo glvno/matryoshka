@@ -1500,7 +1500,9 @@ typedef struct {
     int8_t thru;            /* the input a bypassed module passes to all of its outputs, -1: they are silent */
     uint8_t ndata;          /* bytes the record carries after the parameters and pins (a Steps module: name + pattern) */
     uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group's mix weighs (engine.c para_w) */
-    const int32_t *pmin, *pmax, *pdef, *pinc;   /* Q16.16; pinc: what one knob click adds */
+    const int32_t *pmin, *pmax;                 /* Q16.16 */
+    const uint8_t *pdef, *pinc;                 /* per parameter its default and what one knob click adds, each the place of
+                                                 * its Q16.16 value in DEF_VALS (def_pdef, def_pinc) */
     const char *name;       /* upper case, for the LCD */
     const char *pname;      /* the parameters' names, upper case, packed: one after another, each NUL-ended (def_pname) */
     const uint8_t *inname;  /* per input its name's place in DEF_INNAMES (def_inname), or 0: no inputs */
@@ -1511,10 +1513,15 @@ typedef struct {
     const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */
     const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an
                              * older format holds fewer (engine.c eng_npar) */
-    const int32_t *pstep;   /* Q16.16, 0: none: the editor's step (ParamDef.step), the least a fine knob click moves (pages_ui.c) */
+    const uint8_t *pstep;   /* or 0: none: per parameter the editor's step (ParamDef.step), the least a fine knob click moves
+                             * (pages_ui.c), as the place of its Q16.16 value in DEF_VALS (def_pstep) */
 } def_t;
 /* the most parameter j of def d takes: its stretch past pmax (ptop), else pmax */
 #define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])
+/* parameter j's default, knob click and step, Q16.16 (none is read on the audio path) */
+#define def_pdef(d, j) DEF_VALS[(d)->pdef[j]]
+#define def_pinc(d, j) DEF_VALS[(d)->pinc[j]]
+#define def_pstep(d, j) DEF_VALS[(d)->pstep[j]]
 /* parameter j of type t is set when a patch loads (ParamDef.fixed: a Delay's length, its line's size), never while it plays */
 #define DEF_FIXED(t, j) (((t) == T_DELAY && (j) == DELAY_P_LENGTH))
 /* the values past min..top patches hold on purpose (ParamDef.limits): type, parameter, the top in whole units (the
@@ -1542,18 +1549,18 @@ static const uint16_t RATIO_X100[64] = {50, 71, 78, 87, 100, 141, 157, 173, 200,
 static const uint8_t FM1_INNAMES[] = {0};
 static const int32_t FM1_MIN[] = {0, 1310720};
 static const int32_t FM1_MAX[] = {65536, 19660800};
-static const int32_t FM1_DEF[] = {0, 7864320};
-static const int32_t FM1_INC[] = {655, 196608};
-static const int32_t FM1_STEP[] = {655, 65536};
+static const uint8_t FM1_DEF[] = {2, 74};
+static const uint8_t FM1_INC[] = {7, 50};
+static const uint8_t FM1_STEP[] = {7, 47};
 static const char FM1_PN[] = "MORPH\0" "TEMPO";
 static const uint8_t FM1_LOG[] = {0, 0};
 static const uint8_t FM1_UNIT[] = {0, 1};
 static const uint8_t OSC_INNAMES[] = {1, 2, 3, 4, 5, 6, 7, 8};
 static const int32_t OSC_MIN[] = {0, 3277, -3145728, -6553600, 0, 0, 0, 65536, 0, 0, 0, 0, 0, 0, 0};
 static const int32_t OSC_MAX[] = {196608, 62259, 3145728, 6553600, 524288, 65536, 65536, 327680, 6553600, 65536, 262144, 524288, 524288, 65536, 23592960};
-static const int32_t OSC_DEF[] = {0, 32768, 0, 0, 0, 52429, 0, 65536, 655360, 32768, 0, 0, 0, 0, 0};
-static const int32_t OSC_INC[] = {65536, 655, 65536, 131072, 5243, 655, 655, 65536, 65536, 655, 65536, 5243, 5243, 655, 262144};
-static const int32_t OSC_STEP[] = {65536, 655, 65536, 65536, 655, 655, 655, 65536, 65536, 655, 65536, 655, 655, 655, 65536};
+static const uint8_t OSC_DEF[] = {2, 41, 2, 2, 2, 46, 2, 47, 55, 41, 2, 2, 2, 2, 2};
+static const uint8_t OSC_INC[] = {47, 7, 47, 49, 20, 7, 7, 47, 47, 7, 47, 20, 20, 7, 51};
+static const uint8_t OSC_STEP[] = {47, 7, 47, 47, 7, 7, 7, 47, 47, 7, 47, 7, 7, 7, 47};
 static const int32_t OSC_TOP[] = {327680, 62259, 3145728, 6553600, 1048576, 65536, 65536, 327680, 6553600, 65536, 262144, 1048576, 1048576, 65536, 23592960};
 static const uint8_t OSC_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 49, 51, 58};
 static const char OSC_PN[] = "WAVE\0" "PW\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL\0" "FB\0" "UNISON\0" "DETUNE\0" "BLEND\0" "STACK\0" "PM2\0" "PM3\0" "ANALOG\0" "PHASE";
@@ -1563,9 +1570,9 @@ static const uint8_t OSC_CH[] = {4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0};
 static const uint8_t LFO_INNAMES[] = {9, 10, 4, 5, 11};
 static const int32_t LFO_MIN[] = {0, 1311, 0, 0, 0, 2555904, 0, 0, 0, 0, 52};
 static const int32_t LFO_MAX[] = {262144, 2621440, 65536, 65536, 655360, 19660800, 23592960, 131072, 65536, 393216, 5242880};
-static const int32_t LFO_DEF[] = {0, 262144, 65536, 0, 393216, 7864320, 0, 0, 0, 196608, 262144};
-static const int32_t LFO_INC[] = {65536, 26201, 655, 65536, 65536, 196608, 262144, 65536, 65536, 65536, 52428};
-static const int32_t LFO_STEP[] = {65536, 655, 655, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 7};
+static const uint8_t LFO_DEF[] = {2, 51, 47, 2, 52, 74, 2, 2, 2, 50, 51};
+static const uint8_t LFO_INC[] = {47, 37, 7, 47, 47, 50, 51, 47, 47, 47, 45};
+static const uint8_t LFO_STEP[] = {47, 7, 7, 47, 47, 47, 47, 47, 47, 47, 3};
 static const int32_t LFO_TOP[] = {327680, 2621440, 65536, 65536, 655360, 19660800, 23592960, 196608, 65536, 393216, 5242880};
 static const uint8_t LFO_SINCE[] = {0, 0, 0, 0, 0, 0, 35, 35, 35, 35, 40};
 static const char LFO_PN[] = "WAVE\0" "RATE\0" "DEPTH\0" "SYNC\0" "DIV\0" "BPM\0" "PHASE\0" "RANGE\0" "DIR\0" "MULT\0" "WIDE";
@@ -1575,33 +1582,27 @@ static const uint8_t LFO_CH[] = {6, 0, 0, 7, 8, 0, 0, 9, 10, 11, 0};
 static const uint8_t NOISE_INNAMES[] = {4, 5};
 static const int32_t NOISE_MIN[] = {0, 0};
 static const int32_t NOISE_MAX[] = {65536, 65536};
-static const int32_t NOISE_DEF[] = {32768, 0};
-static const int32_t NOISE_INC[] = {655, 655};
-static const int32_t NOISE_STEP[] = {655, 655};
+static const uint8_t NOISE_DEF[] = {41, 2};
+static const uint8_t NOISE_INC[] = {7, 7};
 static const char NOISE_PN[] = "LEVEL\0" "COLOR";
-static const uint8_t NOISE_LOG[] = {0, 0};
-static const uint8_t CONST_INNAMES[] = {4, 5};
 static const int32_t CONST_MIN[] = {-262144};
 static const int32_t CONST_MAX[] = {262144};
-static const int32_t CONST_DEF[] = {0};
-static const int32_t CONST_INC[] = {5243};
-static const int32_t CONST_STEP[] = {655};
+static const uint8_t CONST_DEF[] = {2};
+static const uint8_t CONST_INC[] = {20};
+static const uint8_t CONST_STEP[] = {7};
 static const char CONST_PN[] = "VALUE";
-static const uint8_t CONST_LOG[] = {0};
 static const uint8_t SCALE_INNAMES[] = {12, 4, 5};
 static const int32_t SCALE_MIN[] = {-262144, -262144};
 static const int32_t SCALE_MAX[] = {262144, 262144};
-static const int32_t SCALE_DEF[] = {65536, 0};
-static const int32_t SCALE_INC[] = {5243, 5243};
-static const int32_t SCALE_STEP[] = {655, 655};
+static const uint8_t SCALE_DEF[] = {47, 2};
+static const uint8_t SCALE_INC[] = {20, 20};
 static const char SCALE_PN[] = "GAIN\0" "OFFSET";
-static const uint8_t SCALE_LOG[] = {0, 0};
 static const uint8_t ADSR_INNAMES[] = {13, 4, 5, 14};
 static const int32_t ADSR_MIN[] = {66, 66, 0, 66, 0, 0};
 static const int32_t ADSR_MAX[] = {327680, 327680, 65536, 524288, 65536, 65536};
-static const int32_t ADSR_DEF[] = {655, 13107, 39322, 19661, 0, 0};
-static const int32_t ADSR_INC[] = {3276, 3276, 655, 5242, 65536, 65536};
-static const int32_t ADSR_STEP[] = {66, 66, 655, 66, 65536, 65536};
+static const uint8_t ADSR_DEF[] = {7, 31, 42, 34, 2, 2};
+static const uint8_t ADSR_INC[] = {16, 16, 7, 19, 47, 47};
+static const uint8_t ADSR_STEP[] = {4, 4, 7, 4, 47, 47};
 static const uint8_t ADSR_SINCE[] = {0, 0, 0, 0, 35, 57};
 static const char ADSR_PN[] = "A\0" "D\0" "S\0" "R\0" "LONG\0" "ADS";
 static const uint8_t ADSR_LOG[] = {1, 1, 0, 1, 0, 0};
@@ -1610,17 +1611,15 @@ static const uint8_t ADSR_CH[] = {0, 0, 0, 0, 12, 12};
 static const uint8_t VCA_INNAMES[] = {12, 15, 4, 5};
 static const int32_t VCA_MIN[] = {0};
 static const int32_t VCA_MAX[] = {131072};
-static const int32_t VCA_DEF[] = {65536};
-static const int32_t VCA_INC[] = {1311};
-static const int32_t VCA_STEP[] = {655};
+static const uint8_t VCA_DEF[] = {47};
+static const uint8_t VCA_INC[] = {11};
 static const char VCA_PN[] = "GAIN";
-static const uint8_t VCA_LOG[] = {0};
 static const uint8_t FILTER_INNAMES[] = {12, 15, 0, 4, 5};
 static const int32_t FILTER_MIN[] = {1310720, 0, 0, 0, 0, 0, 0};
 static const int32_t FILTER_MAX[] = {1048576000, 65536, 262144, 65536, 65536, 65536, 524288};
-static const int32_t FILTER_DEF[] = {78643200, 13107, 65536, 0, 0, 0, 0};
-static const int32_t FILTER_INC[] = {10485760, 655, 2621, 65536, 655, 65536, 5243};
-static const int32_t FILTER_STEP[] = {65536, 655, 655, 65536, 655, 65536, 655};
+static const uint8_t FILTER_DEF[] = {82, 31, 47, 2, 2, 2, 2};
+static const uint8_t FILTER_INC[] = {76, 7, 14, 47, 7, 47, 20};
+static const uint8_t FILTER_STEP[] = {47, 7, 7, 47, 7, 47, 7};
 static const uint8_t FILTER_SINCE[] = {0, 0, 0, 0, 0, 47, 51};
 static const char FILTER_PN[] = "CUTOFF\0" "RES\0" "CVAMT\0" "TRACK\0" "MORPH\0" "OSC\0" "DRIVE";
 static const uint8_t FILTER_LOG[] = {2, 0, 0, 0, 0, 0, 0};
@@ -1629,17 +1628,16 @@ static const uint8_t FILTER_CH[] = {0, 0, 0, 12, 0, 12, 0};
 static const uint8_t MIXER_INNAMES[] = {16, 17, 18, 19, 4, 5};
 static const int32_t MIXER_MIN[] = {0, 0, 0, 0};
 static const int32_t MIXER_MAX[] = {65536, 65536, 65536, 65536};
-static const int32_t MIXER_DEF[] = {45875, 45875, 45875, 45875};
-static const int32_t MIXER_INC[] = {655, 655, 655, 655};
-static const int32_t MIXER_STEP[] = {655, 655, 655, 655};
+static const uint8_t MIXER_DEF[] = {43, 43, 43, 43};
+static const uint8_t MIXER_INC[] = {7, 7, 7, 7};
 static const char MIXER_PN[] = "L1\0" "L2\0" "L3\0" "L4";
 static const uint8_t MIXER_LOG[] = {0, 0, 0, 0};
 static const uint8_t DELAY_INNAMES[] = {12, 9, 4, 5, 20};
 static const int32_t DELAY_MIN[] = {65536, 0, 0, 0, 0, 0, 0, 655360, 0, 0, 0, 0};
 static const int32_t DELAY_MAX[] = {45875200, 62259, 65536, 65536, 65536, 327680, 65536, 249036800, 131072, 65536, 65536, 393216};
-static const int32_t DELAY_DEF[] = {16384000, 26214, 19661, 0, 0, 0, 0, 45875200, 0, 0, 19661, 0};
-static const int32_t DELAY_INC[] = {458752, 655, 655, 65536, 65536, 65536, 65536, 2621440, 65536, 65536, 655, 65536};
-static const int32_t DELAY_STEP[] = {65536, 655, 655, 65536, 65536, 65536, 65536, 655360, 65536, 65536, 655, 65536};
+static const uint8_t DELAY_DEF[] = {78, 38, 34, 2, 2, 2, 2, 79, 2, 2, 34, 2};
+static const uint8_t DELAY_INC[] = {53, 7, 7, 47, 47, 47, 47, 64, 47, 47, 7, 47};
+static const uint8_t DELAY_STEP[] = {47, 7, 7, 47, 47, 47, 47, 55, 47, 47, 7, 47};
 static const uint8_t DELAY_SINCE[] = {0, 0, 0, 0, 0, 35, 35, 50, 51, 51, 51, 51};
 static const char DELAY_PN[] = "TIME\0" "FB\0" "MIX\0" "SYNC\0" "PINGPONG\0" "NOTE\0" "SWELL\0" "LENGTH\0" "RATE\0" "TAPE\0" "WOW\0" "HEADS";
 static const uint8_t DELAY_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -1648,9 +1646,8 @@ static const uint8_t DELAY_CH[] = {0, 0, 0, 13, 12, 14, 12, 0, 15, 12, 0, 16};
 static const uint8_t REVERB_INNAMES[] = {12, 4, 5, 20};
 static const int32_t REVERB_MIN[] = {0, 0, 0, 0, 0, 0};
 static const int32_t REVERB_MAX[] = {65536, 65536, 65536, 2621440, 65536, 65536};
-static const int32_t REVERB_DEF[] = {32768, 26214, 19661, 0, 19661, 0};
-static const int32_t REVERB_INC[] = {655, 655, 655, 32768, 655, 65536};
-static const int32_t REVERB_STEP[] = {655, 655, 655, 32768, 655, 65536};
+static const uint8_t REVERB_DEF[] = {41, 38, 34, 2, 34, 2};
+static const uint8_t REVERB_INC[] = {7, 7, 7, 41, 7, 47};
 static const uint8_t REVERB_SINCE[] = {0, 0, 0, 0, 0, 35};
 static const char REVERB_PN[] = "SIZE\0" "DAMP\0" "MIX\0" "PRE\0" "MOD\0" "FREEZE";
 static const uint8_t REVERB_LOG[] = {0, 0, 0, 0, 0, 0};
@@ -1659,28 +1656,23 @@ static const uint8_t REVERB_CH[] = {0, 0, 0, 0, 0, 12};
 static const uint8_t OUTPUT_INNAMES[] = {21, 20};
 static const int32_t OUTPUT_MIN[] = {0};
 static const int32_t OUTPUT_MAX[] = {65536};
-static const int32_t OUTPUT_DEF[] = {9830};
-static const int32_t OUTPUT_INC[] = {655};
-static const int32_t OUTPUT_STEP[] = {655};
+static const uint8_t OUTPUT_DEF[] = {27};
 static const char OUTPUT_PN[] = "LEVEL";
-static const uint8_t OUTPUT_LOG[] = {0};
-static const uint8_t GLIDE_INNAMES[] = {12, 4, 5};
 static const int32_t GLIDE_MIN[] = {66, 0, 0};
 static const int32_t GLIDE_MAX[] = {327680, 65536, 327680};
-static const int32_t GLIDE_DEF[] = {6554, 0, 0};
-static const int32_t GLIDE_INC[] = {3276, 65536, 3277};
-static const int32_t GLIDE_STEP[] = {66, 65536, 66};
+static const uint8_t GLIDE_DEF[] = {25, 2, 2};
+static const uint8_t GLIDE_INC[] = {16, 47, 17};
+static const uint8_t GLIDE_STEP[] = {4, 47, 4};
 static const uint8_t GLIDE_SINCE[] = {0, 0, 51};
 static const char GLIDE_PN[] = "TIME\0" "CURVE\0" "FALL";
 static const uint8_t GLIDE_LOG[] = {1, 0, 0};
 static const uint8_t GLIDE_UNIT[] = {7, 0, 7};
 static const uint8_t GLIDE_CH[] = {0, 17, 0};
-static const uint8_t SHAPE_INNAMES[] = {12, 4, 5};
 static const int32_t SHAPE_MIN[] = {65536, 0, 0, 0, -65536, 65536, 0};
 static const int32_t SHAPE_MAX[] = {2097152, 131072, 65536, 65536, 65536, 262144, 65536};
-static const int32_t SHAPE_DEF[] = {131072, 0, 45875, 0, 0, 65536, 0};
-static const int32_t SHAPE_INC[] = {20316, 65536, 655, 65536, 1311, 65536, 65536};
-static const int32_t SHAPE_STEP[] = {655, 65536, 655, 65536, 655, 65536, 65536};
+static const uint8_t SHAPE_DEF[] = {49, 2, 43, 2, 2, 47, 2};
+static const uint8_t SHAPE_INC[] = {35, 47, 7, 47, 11, 47, 47};
+static const uint8_t SHAPE_STEP[] = {7, 47, 7, 47, 7, 47, 47};
 static const uint8_t SHAPE_SINCE[] = {0, 0, 0, 0, 0, 0, 73};
 static const char SHAPE_PN[] = "DRIVE\0" "MODE\0" "LEVEL\0" "OS\0" "SYM\0" "STAGES\0" "DC";
 static const uint8_t SHAPE_LOG[] = {1, 0, 0, 0, 0, 0, 0};
@@ -1688,9 +1680,9 @@ static const uint8_t SHAPE_CH[] = {0, 18, 0, 12, 0, 0, 12};
 static const uint8_t ENV_INNAMES[] = {13, 4, 5};
 static const int32_t ENV_MIN[] = {0, 66, 0, 66, 0, 66, 0, 66, 0, 0};
 static const int32_t ENV_MAX[] = {65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 65536};
-static const int32_t ENV_DEF[] = {65536, 655, 39322, 19661, 39322, 65536, 0, 32768, 0, 0};
-static const int32_t ENV_INC[] = {655, 6553, 655, 6553, 655, 6553, 655, 6553, 65536, 65536};
-static const int32_t ENV_STEP[] = {655, 66, 655, 66, 655, 66, 655, 66, 65536, 65536};
+static const uint8_t ENV_DEF[] = {47, 7, 42, 34, 42, 47, 2, 41, 2, 2};
+static const uint8_t ENV_INC[] = {7, 24, 7, 24, 7, 24, 7, 24, 47, 47};
+static const uint8_t ENV_STEP[] = {7, 4, 7, 4, 7, 4, 7, 4, 47, 47};
 static const uint8_t ENV_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 56};
 static const char ENV_PN[] = "L1\0" "R1\0" "L2\0" "R2\0" "L3\0" "R3\0" "L4\0" "R4\0" "SHOT\0" "CURVE";
 static const uint8_t ENV_LOG[] = {0, 1, 0, 1, 0, 1, 0, 1, 0, 0};
@@ -1699,9 +1691,9 @@ static const uint8_t ENV_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 17};
 static const uint8_t STRING_INNAMES[] = {1, 13, 22, 4, 5};
 static const int32_t STRING_MIN[] = {3277, 0, 0, -1572864, 0};
 static const int32_t STRING_MAX[] = {655360, 65536, 65536, 1572864, 65536};
-static const int32_t STRING_DEF[] = {131072, 19661, 0, 0, 52429};
-static const int32_t STRING_INC[] = {6521, 655, 65536, 65536, 655};
-static const int32_t STRING_STEP[] = {655, 655, 65536, 65536, 655};
+static const uint8_t STRING_DEF[] = {49, 34, 2, 2, 46};
+static const uint8_t STRING_INC[] = {22, 7, 47, 47, 7};
+static const uint8_t STRING_STEP[] = {7, 7, 47, 47, 7};
 static const char STRING_PN[] = "DECAY\0" "DAMP\0" "BURST\0" "COARSE\0" "LEVEL";
 static const uint8_t STRING_LOG[] = {1, 0, 0, 0, 0};
 static const uint8_t STRING_UNIT[] = {7, 0, 0, 2, 0};
@@ -1709,66 +1701,52 @@ static const uint8_t STRING_CH[] = {0, 0, 19, 0, 0};
 static const uint8_t WAVETABLE_INNAMES[] = {1, 2, 3, 4, 5};
 static const int32_t WAVETABLE_MIN[] = {0, 0, -3145728, -6553600, 0, 0};
 static const int32_t WAVETABLE_MAX[] = {196608, 65536, 3145728, 6553600, 524288, 65536};
-static const int32_t WAVETABLE_DEF[] = {0, 0, 0, 0, 0, 52429};
-static const int32_t WAVETABLE_INC[] = {65536, 655, 65536, 131072, 5243, 655};
-static const int32_t WAVETABLE_STEP[] = {65536, 655, 65536, 65536, 655, 655};
+static const uint8_t WAVETABLE_DEF[] = {2, 2, 2, 2, 2, 46};
+static const uint8_t WAVETABLE_INC[] = {47, 7, 47, 49, 20, 7};
+static const uint8_t WAVETABLE_STEP[] = {47, 7, 47, 47, 7, 7};
 static const int32_t WAVETABLE_TOP[] = {524288, 65536, 3145728, 6553600, 1048576, 65536};
 static const char WAVETABLE_PN[] = "BANK\0" "POS\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL";
-static const uint8_t WAVETABLE_LOG[] = {0, 0, 0, 0, 0, 0};
 static const uint8_t WAVETABLE_UNIT[] = {0, 0, 2, 3, 4, 0};
 static const uint8_t WAVETABLE_CH[] = {20, 0, 0, 0, 0, 0};
-static const uint8_t CHORUS_INNAMES[] = {12, 4, 5, 20};
 static const int32_t CHORUS_MIN[] = {3277, 0, 0};
 static const int32_t CHORUS_MAX[] = {327680, 65536, 65536};
-static const int32_t CHORUS_DEF[] = {39322, 32768, 32768};
-static const int32_t CHORUS_INC[] = {3244, 655, 655};
-static const int32_t CHORUS_STEP[] = {655, 655, 655};
+static const uint8_t CHORUS_DEF[] = {42, 41, 41};
+static const uint8_t CHORUS_INC[] = {15, 7, 7};
+static const uint8_t CHORUS_STEP[] = {7, 7, 7};
 static const char CHORUS_PN[] = "RATE\0" "DEPTH\0" "MIX";
-static const uint8_t CHORUS_LOG[] = {1, 0, 0};
 static const uint8_t CHORUS_UNIT[] = {6, 0, 0};
 static const uint8_t SEQ_INNAMES[] = {23, 10, 4, 5};
 static const int32_t SEQ_MIN[] = {-65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, 65536, 0, 0, 0};
 static const int32_t SEQ_MAX[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 524288, 196608, 65536, 65536};
-static const int32_t SEQ_DEF[] = {0, 0, 0, 0, 0, 0, 0, 0, 524288, 0, 0, 0};
-static const int32_t SEQ_INC[] = {1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 65536, 65536, 655, 655};
-static const int32_t SEQ_STEP[] = {655, 655, 655, 655, 655, 655, 655, 655, 65536, 65536, 655, 655};
+static const uint8_t SEQ_DEF[] = {2, 2, 2, 2, 2, 2, 2, 2, 54, 2, 2, 2};
+static const uint8_t SEQ_INC[] = {11, 11, 11, 11, 11, 11, 11, 11, 47, 47, 7, 7};
+static const uint8_t SEQ_STEP[] = {7, 7, 7, 7, 7, 7, 7, 7, 47, 47, 7, 7};
 static const char SEQ_PN[] = "S1\0" "S2\0" "S3\0" "S4\0" "S5\0" "S6\0" "S7\0" "S8\0" "LEN\0" "DIR\0" "GLIDE\0" "GATE";
-static const uint8_t SEQ_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t SEQ_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0};
-static const uint8_t CLKDIV_INNAMES[] = {23, 10, 4, 5};
 static const int32_t CLKDIV_MIN[] = {65536};
 static const int32_t CLKDIV_MAX[] = {1048576};
-static const int32_t CLKDIV_DEF[] = {196608};
-static const int32_t CLKDIV_INC[] = {65536};
-static const int32_t CLKDIV_STEP[] = {65536};
+static const uint8_t CLKDIV_DEF[] = {50};
 static const char CLKDIV_PN[] = "DIV";
-static const uint8_t CLKDIV_LOG[] = {0};
 static const uint8_t SH_INNAMES[] = {12, 23, 4, 5};
 static const int32_t SH_MIN[] = {0};
 static const int32_t SH_MAX[] = {65536};
-static const int32_t SH_DEF[] = {0};
-static const int32_t SH_INC[] = {65536};
-static const int32_t SH_STEP[] = {65536};
 static const char SH_PN[] = "MODE";
-static const uint8_t SH_LOG[] = {0};
 static const uint8_t SH_CH[] = {22};
 static const uint8_t QUANT_INNAMES[] = {12, 4, 5, 24};
 static const int32_t QUANT_MIN[] = {0, 0, 0, 0};
 static const int32_t QUANT_MAX[] = {655360, 720896, 65536, 65536};
-static const int32_t QUANT_DEF[] = {65536, 0, 0, 65536};
-static const int32_t QUANT_INC[] = {65536, 65536, 65536, 65536};
-static const int32_t QUANT_STEP[] = {65536, 65536, 65536, 65536};
+static const uint8_t QUANT_DEF[] = {47, 2, 2, 47};
+static const uint8_t QUANT_INC[] = {47, 47, 47, 47};
 static const int32_t QUANT_TOP[] = {1441792, 720896, 65536, 65536};
 static const uint8_t QUANT_SINCE[] = {0, 0, 78, 78};
 static const char QUANT_PN[] = "SCALE\0" "ROOT\0" "MOVE\0" "ORDER";
-static const uint8_t QUANT_LOG[] = {0, 0, 0, 0};
 static const uint8_t QUANT_CH[] = {23, 24, 25, 26};
 static const uint8_t PULSE_INNAMES[] = {25, 4, 5};
 static const int32_t PULSE_MIN[] = {66, 0};
 static const int32_t PULSE_MAX[] = {131072, 65536};
-static const int32_t PULSE_DEF[] = {6554, 0};
-static const int32_t PULSE_INC[] = {1310, 65536};
-static const int32_t PULSE_STEP[] = {66, 65536};
+static const uint8_t PULSE_DEF[] = {25, 2};
+static const uint8_t PULSE_INC[] = {10, 47};
+static const uint8_t PULSE_STEP[] = {4, 47};
 static const uint8_t PULSE_SINCE[] = {0, 35};
 static const char PULSE_PN[] = "TIME\0" "INF";
 static const uint8_t PULSE_LOG[] = {1, 0};
@@ -1777,51 +1755,39 @@ static const uint8_t PULSE_CH[] = {0, 12};
 static const uint8_t PAN_INNAMES[] = {12, 26, 4, 5};
 static const int32_t PAN_MIN[] = {-65536};
 static const int32_t PAN_MAX[] = {65536};
-static const int32_t PAN_DEF[] = {0};
-static const int32_t PAN_INC[] = {1311};
-static const int32_t PAN_STEP[] = {655};
 static const char PAN_PN[] = "PAN";
-static const uint8_t PAN_LOG[] = {0};
 static const uint8_t XFADE_INNAMES[] = {27, 28, 26, 4, 5};
 static const int32_t XFADE_MIN[] = {0};
 static const int32_t XFADE_MAX[] = {65536};
-static const int32_t XFADE_DEF[] = {32768};
-static const int32_t XFADE_INC[] = {655};
-static const int32_t XFADE_STEP[] = {655};
+static const uint8_t XFADE_DEF[] = {41};
 static const char XFADE_PN[] = "MIX";
-static const uint8_t XFADE_LOG[] = {0};
 static const uint8_t VOWEL_INNAMES[] = {12, 29, 4, 5};
 static const int32_t VOWEL_MIN[] = {0, 0, 0};
 static const int32_t VOWEL_MAX[] = {262144, 65536, 65536};
-static const int32_t VOWEL_DEF[] = {0, 32768, 45875};
-static const int32_t VOWEL_INC[] = {2621, 655, 655};
-static const int32_t VOWEL_STEP[] = {655, 655, 655};
+static const uint8_t VOWEL_DEF[] = {2, 41, 43};
+static const uint8_t VOWEL_INC[] = {14, 7, 7};
 static const char VOWEL_PN[] = "VOWEL\0" "RES\0" "LEVEL";
 static const uint8_t VOWEL_LOG[] = {0, 0, 0};
-static const uint8_t PHASER_INNAMES[] = {12, 4, 5};
 static const int32_t PHASER_MIN[] = {1311, 0, 6553600, 0, 0};
 static const int32_t PHASER_MAX[] = {655360, 65536, 262144000, 58982, 65536};
-static const int32_t PHASER_DEF[] = {32768, 45875, 52428800, 19661, 32768};
-static const int32_t PHASER_INC[] = {6540, 655, 2555904, 655, 655};
-static const int32_t PHASER_STEP[] = {655, 655, 65536, 655, 655};
+static const uint8_t PHASER_DEF[] = {41, 43, 80, 34, 41};
+static const uint8_t PHASER_INC[] = {23, 7, 63, 7, 7};
+static const uint8_t PHASER_STEP[] = {7, 7, 47, 7, 7};
 static const char PHASER_PN[] = "RATE\0" "DEPTH\0" "CENTER\0" "FB\0" "MIX";
 static const uint8_t PHASER_LOG[] = {1, 0, 1, 0, 0};
 static const uint8_t PHASER_UNIT[] = {6, 0, 6, 0, 0};
-static const uint8_t CRUSH_INNAMES[] = {12, 4, 5};
 static const int32_t CRUSH_MIN[] = {65536, 65536, 0};
 static const int32_t CRUSH_MAX[] = {1048576, 4194304, 65536};
-static const int32_t CRUSH_DEF[] = {524288, 65536, 0};
-static const int32_t CRUSH_INC[] = {65536, 65536, 65536};
-static const int32_t CRUSH_STEP[] = {65536, 65536, 65536};
+static const uint8_t CRUSH_DEF[] = {54, 47, 2};
+static const uint8_t CRUSH_INC[] = {47, 47, 47};
 static const char CRUSH_PN[] = "BITS\0" "RATE\0" "OS";
-static const uint8_t CRUSH_LOG[] = {0, 0, 0};
 static const uint8_t CRUSH_CH[] = {0, 0, 12};
 static const uint8_t LADDER_INNAMES[] = {12, 15, 4, 5, 30};
 static const int32_t LADDER_MIN[] = {1310720, 0, 65536, 0, 0, 0, 0};
 static const int32_t LADDER_MAX[] = {1048576000, 65536, 524288, 262144, 65536, 65536, 65536};
-static const int32_t LADDER_DEF[] = {78643200, 13107, 65536, 65536, 0, 0, 0};
-static const int32_t LADDER_INC[] = {10485760, 655, 4588, 2621, 65536, 65536, 65536};
-static const int32_t LADDER_STEP[] = {65536, 655, 655, 655, 65536, 65536, 65536};
+static const uint8_t LADDER_DEF[] = {82, 31, 47, 47, 2, 2, 2};
+static const uint8_t LADDER_INC[] = {76, 7, 18, 14, 47, 47, 47};
+static const uint8_t LADDER_STEP[] = {47, 7, 7, 7, 47, 47, 47};
 static const uint8_t LADDER_SINCE[] = {0, 0, 0, 0, 0, 51, 51};
 static const char LADDER_PN[] = "CUTOFF\0" "RES\0" "DRIVE\0" "CVAMT\0" "TRACK\0" "DIODE\0" "STSAT";
 static const uint8_t LADDER_LOG[] = {2, 0, 1, 0, 0, 0, 0};
@@ -1830,9 +1796,9 @@ static const uint8_t LADDER_CH[] = {0, 0, 0, 0, 12, 12, 12};
 static const uint8_t DYN_INNAMES[] = {12, 31, 4, 5};
 static const int32_t DYN_MIN[] = {-2621440, 65536, 66, 655, 0, 0, 65536, 0, 655};
 static const int32_t DYN_MAX[] = {0, 1310720, 13107, 65536, 1572864, 65536, 1048576, 16711680, 65536};
-static const int32_t DYN_DEF[] = {-786432, 262144, 655, 6554, 0, 0, 1048576, 7798784, 6554};
-static const int32_t DYN_INC[] = {32768, 12452, 130, 655, 32768, 65536, 65536, 196608, 655};
-static const int32_t DYN_STEP[] = {32768, 6554, 66, 655, 32768, 65536, 65536, 65536, 655};
+static const uint8_t DYN_DEF[] = {0, 51, 7, 25, 2, 2, 57, 73, 25};
+static const uint8_t DYN_INC[] = {41, 29, 5, 7, 41, 47, 47, 50, 7};
+static const uint8_t DYN_STEP[] = {41, 25, 4, 7, 41, 47, 47, 47, 7};
 static const uint8_t DYN_SINCE[] = {0, 0, 0, 0, 0, 73, 73, 73, 73};
 static const char DYN_PN[] = "THRESH\0" "RATIO\0" "ATTACK\0" "RELEASE\0" "GAIN\0" "SIDESRC\0" "SIDECH\0" "SIDEMSG\0" "HOLD";
 static const uint8_t DYN_LOG[] = {0, 0, 1, 1, 0, 0, 0, 0, 1};
@@ -1841,25 +1807,18 @@ static const uint8_t DYN_CH[] = {0, 0, 0, 0, 0, 27, 0, 2, 0};
 static const uint8_t MATH_INNAMES[] = {27, 28, 4, 5};
 static const int32_t MATH_MIN[] = {-262144, -262144, -262144};
 static const int32_t MATH_MAX[] = {262144, 262144, 262144};
-static const int32_t MATH_DEF[] = {65536, 65536, 0};
-static const int32_t MATH_INC[] = {5243, 5243, 5243};
-static const int32_t MATH_STEP[] = {655, 655, 655};
+static const uint8_t MATH_DEF[] = {47, 47, 2};
+static const uint8_t MATH_INC[] = {20, 20, 20};
 static const char MATH_PN[] = "KA\0" "KB\0" "OFF";
-static const uint8_t MATH_LOG[] = {0, 0, 0};
-static const uint8_t LOGIC_INNAMES[] = {27, 28, 4, 5};
 static const int32_t LOGIC_MIN[] = {3277};
 static const int32_t LOGIC_MAX[] = {62259};
-static const int32_t LOGIC_DEF[] = {32768};
-static const int32_t LOGIC_INC[] = {655};
-static const int32_t LOGIC_STEP[] = {655};
 static const char LOGIC_PN[] = "THRESH";
-static const uint8_t LOGIC_LOG[] = {0};
 static const uint8_t GRAIN_INNAMES[] = {12, 25, 4, 5, 1};
 static const int32_t GRAIN_MIN[] = {0, 655, 0, -1572864, 0, 0, 0};
 static const int32_t GRAIN_MAX[] = {65536, 32768, 6553600, 1572864, 65536, 65536, 65536};
-static const int32_t GRAIN_DEF[] = {19661, 5243, 1310720, 0, 13107, 0, 32768};
-static const int32_t GRAIN_INC[] = {655, 321, 65536, 65536, 655, 65536, 655};
-static const int32_t GRAIN_STEP[] = {655, 66, 32768, 65536, 655, 65536, 655};
+static const uint8_t GRAIN_DEF[] = {34, 20, 58, 2, 31, 2, 41};
+static const uint8_t GRAIN_INC[] = {7, 6, 47, 47, 7, 47, 7};
+static const uint8_t GRAIN_STEP[] = {7, 4, 41, 47, 7, 47, 7};
 static const char GRAIN_PN[] = "POSITION\0" "SIZE\0" "DENSITY\0" "PITCH\0" "SPRAY\0" "FREEZE\0" "MIX";
 static const uint8_t GRAIN_LOG[] = {0, 1, 0, 0, 0, 0, 0};
 static const uint8_t GRAIN_UNIT[] = {0, 7, 6, 2, 0, 0, 0};
@@ -1867,49 +1826,44 @@ static const uint8_t GRAIN_CH[] = {0, 0, 0, 0, 0, 12, 0};
 static const uint8_t COMB_INNAMES[] = {12, 1, 4, 5};
 static const int32_t COMB_MIN[] = {-1572864, -64225, 0, 0};
 static const int32_t COMB_MAX[] = {1572864, 64225, 65536, 65536};
-static const int32_t COMB_DEF[] = {0, 45875, 13107, 65536};
-static const int32_t COMB_INC[] = {65536, 1285, 655, 655};
-static const int32_t COMB_STEP[] = {65536, 655, 655, 655};
+static const uint8_t COMB_DEF[] = {2, 43, 31, 47};
+static const uint8_t COMB_INC[] = {47, 8, 7, 7};
+static const uint8_t COMB_STEP[] = {47, 7, 7, 7};
 static const char COMB_PN[] = "COARSE\0" "FB\0" "DAMP\0" "MIX";
-static const uint8_t COMB_LOG[] = {0, 0, 0, 0};
 static const uint8_t COMB_UNIT[] = {2, 0, 0, 0};
-static const uint8_t MODAL_INNAMES[] = {12, 1, 4, 5};
 static const int32_t MODAL_MIN[] = {-1572864, 3277, 0, 0, 0};
 static const int32_t MODAL_MAX[] = {1572864, 327680, 65536, 65536, 65536};
-static const int32_t MODAL_DEF[] = {0, 65536, 0, 32768, 19661};
-static const int32_t MODAL_INC[] = {65536, 3244, 655, 655, 655};
-static const int32_t MODAL_STEP[] = {65536, 655, 655, 655, 655};
+static const uint8_t MODAL_DEF[] = {2, 47, 2, 41, 34};
+static const uint8_t MODAL_INC[] = {47, 15, 7, 7, 7};
+static const uint8_t MODAL_STEP[] = {47, 7, 7, 7, 7};
 static const char MODAL_PN[] = "COARSE\0" "DECAY\0" "STRUCT\0" "BRIGHT\0" "DAMP";
 static const uint8_t MODAL_LOG[] = {0, 1, 0, 0, 0};
 static const uint8_t MODAL_UNIT[] = {2, 7, 0, 0, 0};
 static const uint8_t SHIFT_INNAMES[] = {12, 15, 4, 5, 2};
 static const int32_t SHIFT_MIN[] = {-65536000, 0, 0, 0};
 static const int32_t SHIFT_MAX[] = {65536000, 65536000, 65536, 524288};
-static const int32_t SHIFT_DEF[] = {6553600, 6553600, 65536, 0};
-static const int32_t SHIFT_INC[] = {1310720, 655360, 655, 5243};
-static const int32_t SHIFT_STEP[] = {32768, 65536, 655, 655};
+static const uint8_t SHIFT_DEF[] = {72, 72, 47, 2};
+static const uint8_t SHIFT_INC[] = {58, 55, 7, 20};
+static const uint8_t SHIFT_STEP[] = {41, 47, 7, 7};
 static const int32_t SHIFT_TOP[] = {65536000, 65536000, 65536, 1048576};
 static const uint8_t SHIFT_SINCE[] = {0, 0, 0, 70};
 static const char SHIFT_PN[] = "SHIFT\0" "CVAMT\0" "MIX\0" "PM";
-static const uint8_t SHIFT_LOG[] = {0, 0, 0, 0};
 static const uint8_t SHIFT_UNIT[] = {6, 6, 0, 4};
 static const uint8_t PART_INNAMES[] = {32, 33, 34};
 static const uint8_t RANDOM_INNAMES[] = {4, 5, 23};
 static const int32_t RANDOM_MIN[] = {0, 3277};
 static const int32_t RANDOM_MAX[] = {65536, 1310720};
-static const int32_t RANDOM_DEF[] = {0, 98304};
-static const int32_t RANDOM_INC[] = {65536, 13074};
-static const int32_t RANDOM_STEP[] = {65536, 655};
+static const uint8_t RANDOM_DEF[] = {2, 48};
+static const uint8_t RANDOM_INC[] = {47, 30};
+static const uint8_t RANDOM_STEP[] = {47, 7};
 static const char RANDOM_PN[] = "MODE\0" "RATE";
-static const uint8_t RANDOM_LOG[] = {0, 1};
 static const uint8_t RANDOM_UNIT[] = {0, 6};
 static const uint8_t RANDOM_CH[] = {28, 0};
 static const uint8_t ALLOC_INNAMES[] = {35, 32, 33, 34};
 static const int32_t ALLOC_MIN[] = {65536, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const int32_t ALLOC_MAX[] = {1048576, 131072, 131072, 131072, 65536, 1048576, 8323072, 8323072, 65536, 1048576};
-static const int32_t ALLOC_DEF[] = {262144, 0, 0, 0, 0, 0, 0, 8323072, 65536, 0};
-static const int32_t ALLOC_INC[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
-static const int32_t ALLOC_STEP[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
+static const uint8_t ALLOC_DEF[] = {51, 2, 2, 2, 2, 2, 2, 75, 47, 2};
+static const uint8_t ALLOC_INC[] = {47, 47, 47, 47, 47, 47, 47, 47, 47, 47};
 static const int32_t ALLOC_TOP[] = {1048576, 196608, 131072, 131072, 131072, 1048576, 8323072, 8323072, 65536, 1048576};
 static const uint8_t ALLOC_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 37, 38};
 static const char ALLOC_PN[] = "VOICES\0" "ASSIGN\0" "LEGATO\0" "PRIORITY\0" "UNISON\0" "CHANNEL\0" "LOW\0" "HIGH\0" "STEAL\0" "STACK";
@@ -1918,41 +1872,32 @@ static const uint8_t ALLOC_CH[] = {0, 29, 30, 31, 32, 33, 1, 1, 12, 33};
 static const uint8_t ARP_INNAMES[] = {35, 9, 36};
 static const int32_t ARP_MIN[] = {0, 0, 65536, 6554, 0, 3276800};
 static const int32_t ARP_MAX[] = {262144, 393216, 262144, 65536, 65536, 4915200};
-static const int32_t ARP_DEF[] = {0, 262144, 65536, 32768, 0, 3276800};
-static const int32_t ARP_INC[] = {65536, 65536, 65536, 655, 65536, 65536};
-static const int32_t ARP_STEP[] = {65536, 65536, 65536, 655, 65536, 65536};
+static const uint8_t ARP_DEF[] = {2, 51, 47, 41, 2, 68};
+static const uint8_t ARP_INC[] = {47, 47, 47, 7, 47, 47};
 static const int32_t ARP_TOP[] = {262144, 655360, 262144, 65536, 65536, 5242880};
 static const uint8_t ARP_SINCE[] = {0, 0, 0, 0, 0, 63};
 static const char ARP_PN[] = "MODE\0" "RATE\0" "OCTAVES\0" "GATE\0" "LATCH\0" "SWING";
-static const uint8_t ARP_LOG[] = {0, 0, 0, 0, 0, 0};
 static const uint8_t ARP_UNIT[] = {0, 0, 0, 0, 0, 11};
 static const uint8_t ARP_CH[] = {34, 35, 0, 0, 12, 0};
 static const uint8_t STEPS_INNAMES[] = {9, 10, 37, 4, 5, 35};
 static const int32_t STEPS_MIN[] = {65536, 0, 3276800, 655, 0, -1507328, 0, 0};
 static const int32_t STEPS_MAX[] = {4194304, 393216, 4915200, 65536, 196608, 1507328, 1507328, 458752};
-static const int32_t STEPS_DEF[] = {1048576, 262144, 3276800, 16384, 0, 0, 0, 196608};
-static const int32_t STEPS_INC[] = {65536, 65536, 65536, 655, 65536, 65536, 65536, 65536};
-static const int32_t STEPS_STEP[] = {65536, 65536, 65536, 655, 65536, 65536, 65536, 65536};
+static const uint8_t STEPS_DEF[] = {57, 51, 68, 33, 2, 2, 2, 50};
+static const uint8_t STEPS_INC[] = {47, 47, 47, 7, 47, 47, 47, 47};
 static const int32_t STEPS_TOP[] = {4194304, 524288, 5242880, 65536, 196608, 1507328, 1507328, 458752};
 static const uint8_t STEPS_SINCE[] = {0, 0, 0, 0, 44, 73, 73, 73};
 static const char STEPS_PN[] = "LEN\0" "RATE\0" "SWING\0" "GATE\0" "DIR\0" "FEEL\0" "HUMAN\0" "FLAM";
 static const uint8_t STEPS_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t STEPS_UNIT[] = {0, 0, 11, 0, 0, 0, 0, 0};
 static const uint8_t STEPS_CH[] = {0, 36, 0, 0, 37, 0, 0, 38};
-static const uint8_t MACRO_INNAMES[] = {4, 5};
 static const int32_t MACRO_MIN[] = {0};
 static const int32_t MACRO_MAX[] = {65536};
-static const int32_t MACRO_DEF[] = {32768};
-static const int32_t MACRO_INC[] = {655};
-static const int32_t MACRO_STEP[] = {655};
 static const char MACRO_PN[] = "VALUE";
-static const uint8_t MACRO_LOG[] = {0};
 static const uint8_t DRUMMAP_INNAMES[] = {35};
 static const int32_t DRUMMAP_MIN[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, -1507328, -1507328, -1507328, -1507328, -1507328, -1507328, -1507328, -1507328};
 static const int32_t DRUMMAP_MAX[] = {8323072, 8323072, 8323072, 8323072, 8323072, 8323072, 8323072, 8323072, 65536, 1507328, 1507328, 1507328, 1507328, 1507328, 1507328, 1507328, 1507328};
-static const int32_t DRUMMAP_DEF[] = {2359296, 2490368, 2555904, 2752512, 3014656, 2949120, 2424832, 3670016, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static const int32_t DRUMMAP_INC[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
-static const int32_t DRUMMAP_STEP[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
+static const uint8_t DRUMMAP_DEF[] = {60, 62, 63, 65, 67, 66, 61, 69, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+static const uint8_t DRUMMAP_INC[] = {47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47};
 static const uint8_t DRUMMAP_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 35, 73, 73, 73, 73, 73, 73, 73, 73};
 static const char DRUMMAP_PN[] = "N1\0" "N2\0" "N3\0" "N4\0" "N5\0" "N6\0" "N7\0" "N8\0" "REPEAT\0" "OFF1\0" "OFF2\0" "OFF3\0" "OFF4\0" "OFF5\0" "OFF6\0" "OFF7\0" "OFF8";
 static const uint8_t DRUMMAP_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -1960,20 +1905,18 @@ static const uint8_t DRUMMAP_CH[] = {1, 1, 1, 1, 1, 1, 1, 1, 12, 0, 0, 0, 0, 0, 
 static const uint8_t PD_INNAMES[] = {1, 38, 2, 3, 4, 5};
 static const int32_t PD_MIN[] = {0, 0, 0, 0, -3145728, -6553600, 0, 0};
 static const int32_t PD_MAX[] = {458752, 524288, 65536, 327680, 3145728, 6553600, 524288, 65536};
-static const int32_t PD_DEF[] = {0, 0, 32768, 196608, 0, 0, 0, 52429};
-static const int32_t PD_INC[] = {65536, 65536, 655, 3277, 65536, 131072, 5243, 655};
-static const int32_t PD_STEP[] = {65536, 65536, 655, 655, 65536, 65536, 655, 655};
+static const uint8_t PD_DEF[] = {2, 2, 41, 50, 2, 2, 2, 46};
+static const uint8_t PD_INC[] = {47, 47, 7, 17, 47, 49, 20, 7};
+static const uint8_t PD_STEP[] = {47, 47, 7, 7, 47, 47, 7, 7};
 static const int32_t PD_TOP[] = {458752, 524288, 65536, 327680, 3145728, 6553600, 1048576, 65536};
 static const char PD_PN[] = "WAVE\0" "WAVE2\0" "DCW\0" "RANGE\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL";
-static const uint8_t PD_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t PD_UNIT[] = {0, 0, 0, 8, 2, 3, 4, 0};
 static const uint8_t PD_CH[] = {39, 40, 0, 0, 0, 0, 0, 0};
-static const uint8_t ENV8_INNAMES[] = {13, 4, 5};
 static const int32_t ENV8_MIN[] = {0, 66, 0, 66, 0, 66, 0, 66, 0, 66, 0, 66, 0, 66, 0, 66, 0, 65536};
 static const int32_t ENV8_MAX[] = {65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 524288, 524288};
-static const int32_t ENV8_DEF[] = {65536, 655, 39322, 19661, 0, 32768, 0, 13107, 0, 13107, 0, 13107, 0, 13107, 0, 13107, 131072, 196608};
-static const int32_t ENV8_INC[] = {655, 6553, 655, 6553, 655, 6553, 655, 6553, 655, 6553, 655, 6553, 655, 6553, 655, 6553, 65536, 65536};
-static const int32_t ENV8_STEP[] = {655, 66, 655, 66, 655, 66, 655, 66, 655, 66, 655, 66, 655, 66, 655, 66, 65536, 65536};
+static const uint8_t ENV8_DEF[] = {47, 7, 42, 34, 2, 41, 2, 31, 2, 31, 2, 31, 2, 31, 2, 31, 49, 50};
+static const uint8_t ENV8_INC[] = {7, 24, 7, 24, 7, 24, 7, 24, 7, 24, 7, 24, 7, 24, 7, 24, 47, 47};
+static const uint8_t ENV8_STEP[] = {7, 4, 7, 4, 7, 4, 7, 4, 7, 4, 7, 4, 7, 4, 7, 4, 47, 47};
 static const char ENV8_PN[] = "L1\0" "R1\0" "L2\0" "R2\0" "L3\0" "R3\0" "L4\0" "R4\0" "L5\0" "R5\0" "L6\0" "R6\0" "L7\0" "R7\0" "L8\0" "R8\0" "SUS\0" "END";
 static const uint8_t ENV8_LOG[] = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0};
 static const uint8_t ENV8_UNIT[] = {0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 0};
@@ -1981,116 +1924,93 @@ static const uint8_t ENV8_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 static const uint8_t SELECT_INNAMES[] = {26, 16, 17, 18, 19, 39, 40, 41, 42, 4, 5};
 static const int32_t SELECT_MIN[] = {65536, 131072, 0, -262144, -262144, -262144, -262144, -262144, -262144, -262144, -262144};
 static const int32_t SELECT_MAX[] = {524288, 524288, 6553600, 262144, 262144, 262144, 262144, 262144, 262144, 262144, 262144};
-static const int32_t SELECT_DEF[] = {65536, 524288, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static const int32_t SELECT_INC[] = {65536, 65536, 65536, 5243, 5243, 5243, 5243, 5243, 5243, 5243, 5243};
-static const int32_t SELECT_STEP[] = {65536, 65536, 6554, 66, 66, 66, 66, 66, 66, 66, 66};
+static const uint8_t SELECT_DEF[] = {47, 54, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+static const uint8_t SELECT_INC[] = {47, 47, 47, 20, 20, 20, 20, 20, 20, 20, 20};
+static const uint8_t SELECT_STEP[] = {47, 47, 25, 4, 4, 4, 4, 4, 4, 4, 4};
 static const char SELECT_PN[] = "POS\0" "COUNT\0" "FADE\0" "V1\0" "V2\0" "V3\0" "V4\0" "V5\0" "V6\0" "V7\0" "V8";
 static const uint8_t SELECT_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t SELECT_UNIT[] = {0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t RATEENV_INNAMES[] = {13, 1, 14, 4, 5};
 static const int32_t RATEENV_MIN[] = {0, 0, 0, 0, 0, 0};
 static const int32_t RATEENV_MAX[] = {2031616, 2031616, 983040, 2031616, 983040, 196608};
-static const int32_t RATEENV_DEF[] = {2031616, 786432, 655360, 0, 524288, 0};
-static const int32_t RATEENV_INC[] = {65536, 65536, 65536, 65536, 65536, 65536};
-static const int32_t RATEENV_STEP[] = {65536, 65536, 65536, 65536, 65536, 65536};
+static const uint8_t RATEENV_DEF[] = {59, 56, 55, 2, 54, 2};
+static const uint8_t RATEENV_INC[] = {47, 47, 47, 47, 47, 47};
 static const char RATEENV_PN[] = "AR\0" "D1R\0" "D1L\0" "D2R\0" "RR\0" "KRS";
-static const uint8_t RATEENV_LOG[] = {0, 0, 0, 0, 0, 0};
-static const uint8_t RATIO_INNAMES[] = {4, 5};
 static const int32_t RATIO_MIN[] = {0, 0};
 static const int32_t RATIO_MAX[] = {4128768, 393216};
-static const int32_t RATIO_DEF[] = {262144, 196608};
-static const int32_t RATIO_INC[] = {65536, 65536};
-static const int32_t RATIO_STEP[] = {65536, 65536};
+static const uint8_t RATIO_DEF[] = {51, 50};
+static const uint8_t RATIO_INC[] = {47, 47};
 static const char RATIO_PN[] = "RATIO\0" "DETUNE";
-static const uint8_t RATIO_LOG[] = {0, 0};
 static const uint8_t RATIO_CH[] = {3, 42};
-static const uint8_t ESP_INNAMES[] = {12, 4, 5};
 static const int32_t ESP_MIN[] = {0, 1310720, 3276800, -786432, 0};
 static const int32_t ESP_MAX[] = {262144, 327680000, 655360000, 786432, 65536};
-static const int32_t ESP_DEF[] = {65536, 2621440, 131072000, 0, 6554};
-static const int32_t ESP_INC[] = {2621, 3276800, 6553600, 15729, 655};
-static const int32_t ESP_STEP[] = {655, 65536, 65536, 655, 655};
+static const uint8_t ESP_DEF[] = {47, 64, 83, 2, 25};
+static const uint8_t ESP_INC[] = {14, 68, 72, 32, 7};
+static const uint8_t ESP_STEP[] = {7, 47, 47, 7, 7};
 static const char ESP_PN[] = "LEVEL\0" "LOWCUT\0" "HIGHCUT\0" "CVADJ\0" "THRESH";
 static const uint8_t ESP_LOG[] = {0, 1, 1, 0, 0};
 static const uint8_t ESP_UNIT[] = {0, 6, 6, 2, 0};
 static const uint8_t SHREG_INNAMES[] = {23, 12, 10, 4, 5};
 static const int32_t SHREG_MIN[] = {65536, 0, 65536};
 static const int32_t SHREG_MAX[] = {524288, 65536, 524288};
-static const int32_t SHREG_DEF[] = {524288, 0, 524288};
-static const int32_t SHREG_INC[] = {65536, 655, 65536};
-static const int32_t SHREG_STEP[] = {65536, 655, 65536};
+static const uint8_t SHREG_DEF[] = {54, 2, 54};
+static const uint8_t SHREG_INC[] = {47, 7, 47};
 static const char SHREG_PN[] = "LEN\0" "FLIP\0" "BITS";
-static const uint8_t SHREG_LOG[] = {0, 0, 0};
-static const uint8_t COMP_INNAMES[] = {27, 28, 4, 5};
 static const int32_t COMP_MIN[] = {-65536, 0};
 static const int32_t COMP_MAX[] = {65536, 32768};
-static const int32_t COMP_DEF[] = {0, 0};
-static const int32_t COMP_INC[] = {1311, 655};
-static const int32_t COMP_STEP[] = {655, 655};
+static const uint8_t COMP_DEF[] = {2, 2};
+static const uint8_t COMP_INC[] = {11, 7};
 static const char COMP_PN[] = "THRESH\0" "HYST";
-static const uint8_t COMP_LOG[] = {0, 0};
-static const uint8_t RANGE_INNAMES[] = {12, 4, 5};
 static const int32_t RANGE_MIN[] = {-524288, -524288, -524288, -524288, -65536, 0};
 static const int32_t RANGE_MAX[] = {524288, 524288, 524288, 524288, 65536, 65536};
-static const int32_t RANGE_DEF[] = {-65536, 65536, 0, 65536, 0, 0};
-static const int32_t RANGE_INC[] = {10486, 10486, 10486, 10486, 1311, 65536};
-static const int32_t RANGE_STEP[] = {655, 655, 655, 655, 655, 65536};
+static const uint8_t RANGE_DEF[] = {1, 47, 2, 47, 2, 2};
+static const uint8_t RANGE_INC[] = {28, 28, 28, 28, 11, 47};
+static const uint8_t RANGE_STEP[] = {7, 7, 7, 7, 7, 47};
 static const char RANGE_PN[] = "INLO\0" "INHI\0" "OUTLO\0" "OUTHI\0" "CURVE\0" "CLAMP";
-static const uint8_t RANGE_LOG[] = {0, 0, 0, 0, 0, 0};
 static const uint8_t RANGE_CH[] = {0, 0, 0, 0, 0, 12};
-static const uint8_t MATRIX_INNAMES[] = {16, 17, 18, 19, 4, 5};
 static const int32_t MATRIX_MIN[] = {-65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536, -65536};
 static const int32_t MATRIX_MAX[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
-static const int32_t MATRIX_DEF[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static const int32_t MATRIX_INC[] = {1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311, 1311};
-static const int32_t MATRIX_STEP[] = {655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655, 655};
+static const uint8_t MATRIX_DEF[] = {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+static const uint8_t MATRIX_INC[] = {11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11};
+static const uint8_t MATRIX_STEP[] = {7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
 static const char MATRIX_PN[] = "I1O1\0" "I2O1\0" "I3O1\0" "I4O1\0" "I1O2\0" "I2O2\0" "I3O2\0" "I4O2\0" "I1O3\0" "I2O3\0" "I3O3\0" "I4O3\0" "I1O4\0" "I2O4\0" "I3O4\0" "I4O4";
 static const uint8_t MATRIX_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static const uint8_t HARM_INNAMES[] = {35};
 static const int32_t HARM_MIN[] = {0, 0, 0, -524288, 0, 0, 0, 0};
 static const int32_t HARM_MAX[] = {196608, 196608, 196608, 524288, 65536, 8323072, 65536, 131072};
-static const int32_t HARM_DEF[] = {0, 0, 0, 0, 0, 3932160, 0, 0};
-static const int32_t HARM_INC[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
-static const int32_t HARM_STEP[] = {65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536};
+static const uint8_t HARM_DEF[] = {2, 2, 2, 2, 2, 70, 2, 2};
+static const uint8_t HARM_INC[] = {47, 47, 47, 47, 47, 47, 47, 47};
 static const uint8_t HARM_SINCE[] = {0, 0, 0, 0, 0, 0, 68, 69};
 static const char HARM_PN[] = "TYPE\0" "SUS\0" "EXT\0" "VOICING\0" "LOCK\0" "SPLIT\0" "INVKEYS\0" "RETRIG";
-static const uint8_t HARM_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t HARM_CH[] = {43, 44, 45, 0, 12, 1, 12, 46};
 static const uint8_t LPG_INNAMES[] = {12, 15, 43, 4, 5};
 static const int32_t LPG_MIN[] = {0, 1311, 0, 0, 0};
 static const int32_t LPG_MAX[] = {131072, 196608, 65536, 131072, 65536};
-static const int32_t LPG_DEF[] = {0, 26214, 0, 65536, 0};
-static const int32_t LPG_INC[] = {65536, 1953, 655, 1311, 655};
-static const int32_t LPG_STEP[] = {65536, 655, 655, 655, 655};
+static const uint8_t LPG_DEF[] = {2, 38, 2, 47, 2};
+static const uint8_t LPG_INC[] = {47, 12, 7, 11, 7};
 static const char LPG_PN[] = "MODE\0" "DECAY\0" "OFFSET\0" "LEVEL\0" "RES";
-static const uint8_t LPG_LOG[] = {0, 1, 0, 0, 0};
 static const uint8_t LPG_UNIT[] = {0, 7, 0, 0, 0};
 static const uint8_t LPG_CH[] = {47, 0, 0, 0, 0};
-static const uint8_t LIMIT_INNAMES[] = {12, 4, 5};
 static const int32_t LIMIT_MIN[] = {-1966080, 655, 0, 0};
 static const int32_t LIMIT_MAX[] = {0, 131072, 1572864, 65536};
-static const int32_t LIMIT_DEF[] = {-65536, 6554, 0, 65536};
-static const int32_t LIMIT_INC[] = {19661, 1304, 32768, 65536};
-static const int32_t LIMIT_STEP[] = {6554, 655, 32768, 65536};
+static const uint8_t LIMIT_DEF[] = {1, 25, 2, 47};
+static const uint8_t LIMIT_INC[] = {34, 9, 41, 47};
+static const uint8_t LIMIT_STEP[] = {25, 7, 41, 47};
 static const char LIMIT_PN[] = "CEILING\0" "RELEASE\0" "GAIN\0" "AHEAD";
 static const uint8_t LIMIT_LOG[] = {0, 1, 0, 0};
 static const uint8_t LIMIT_UNIT[] = {10, 7, 10, 0};
 static const uint8_t LIMIT_CH[] = {0, 0, 0, 12};
-static const uint8_t EUCLID_INNAMES[] = {23, 10, 4, 5};
 static const int32_t EUCLID_MIN[] = {65536, 0, 0, 0, 0};
 static const int32_t EUCLID_MAX[] = {2097152, 2097152, 2031616, 2097152, 393216};
-static const int32_t EUCLID_DEF[] = {524288, 196608, 0, 0, 262144};
-static const int32_t EUCLID_INC[] = {65536, 65536, 65536, 65536, 65536};
-static const int32_t EUCLID_STEP[] = {65536, 65536, 65536, 65536, 65536};
+static const uint8_t EUCLID_DEF[] = {54, 50, 2, 2, 51};
+static const uint8_t EUCLID_INC[] = {47, 47, 47, 47, 47};
 static const char EUCLID_PN[] = "STEPS\0" "HITS\0" "ROTATE\0" "ACCENT\0" "RATE";
 static const uint8_t EUCLID_LOG[] = {0, 0, 0, 0, 0};
 static const uint8_t EUCLID_CH[] = {0, 0, 0, 0, 48};
-static const uint8_t EQ_INNAMES[] = {12, 4, 5};
 static const int32_t EQ_MIN[] = {655360, -1179648, 6554, 0};
 static const int32_t EQ_MAX[] = {1441792000, 1179648, 655360, 327680};
-static const int32_t EQ_DEF[] = {65536000, 0, 46334, 65536};
-static const int32_t EQ_INC[] = {14411366, 23593, 6488, 65536};
-static const int32_t EQ_STEP[] = {6554, 6554, 66, 65536};
+static const uint8_t EQ_DEF[] = {81, 2, 44, 47};
+static const uint8_t EQ_INC[] = {77, 36, 21, 47};
+static const uint8_t EQ_STEP[] = {25, 25, 4, 47};
 static const char EQ_PN[] = "FREQ\0" "GAIN\0" "Q\0" "SHAPE";
 static const uint8_t EQ_LOG[] = {1, 0, 1, 0};
 static const uint8_t EQ_UNIT[] = {6, 10, 0, 0};
@@ -2098,52 +2018,46 @@ static const uint8_t EQ_CH[] = {0, 0, 0, 49};
 static const uint8_t DX7_INNAMES[] = {1, 13, 44, 45, 46, 47, 48, 49, 50, 4, 5};
 static const int32_t DX7_MIN[] = {0, -6553600, 0, 0, 0, 0};
 static const int32_t DX7_MAX[] = {65536, 6553600, 65536, 6488064, 393216, 4128768};
-static const int32_t DX7_DEF[] = {65536, 0, 0, 3276800, 0, 4128768};
-static const int32_t DX7_INC[] = {655, 131072, 655, 65536, 65536, 65536};
-static const int32_t DX7_STEP[] = {655, 65536, 655, 65536, 65536, 65536};
+static const uint8_t DX7_DEF[] = {47, 2, 2, 68, 2, 71};
+static const uint8_t DX7_INC[] = {7, 49, 7, 47, 47, 47};
+static const uint8_t DX7_STEP[] = {7, 47, 7, 47, 47, 47};
 static const char DX7_PN[] = "LEVEL\0" "TUNE\0" "MOD\0" "RANGE\0" "DEST\0" "OPS";
-static const uint8_t DX7_LOG[] = {0, 0, 0, 0, 0, 0};
 static const uint8_t DX7_UNIT[] = {0, 3, 0, 0, 0, 0};
 static const uint8_t DX7_CH[] = {0, 0, 0, 0, 50, 0};
 static const uint8_t STUTIL_INNAMES[] = {12, 21, 20, 4, 5};
 static const int32_t STUTIL_MIN[] = {0, -65536, 0, 0, 0, 0, 0, 0};
 static const int32_t STUTIL_MAX[] = {131072, 65536, 131072, 65536, 2949120, 2949120, 196608, 65536};
-static const int32_t STUTIL_DEF[] = {0, 0, 65536, 0, 0, 0, 0, 0};
-static const int32_t STUTIL_INC[] = {65536, 1311, 1311, 65536, 29491, 29491, 65536, 65536};
-static const int32_t STUTIL_STEP[] = {65536, 655, 655, 65536, 655, 655, 65536, 65536};
+static const uint8_t STUTIL_DEF[] = {2, 2, 47, 2, 2, 2, 2, 2};
+static const uint8_t STUTIL_INC[] = {47, 11, 11, 47, 39, 39, 47, 47};
+static const uint8_t STUTIL_STEP[] = {47, 7, 7, 47, 7, 7, 47, 47};
 static const char STUTIL_PN[] = "MODE\0" "BAL\0" "WIDTH\0" "SWAP\0" "DL\0" "DR\0" "INVERT\0" "UNIT";
-static const uint8_t STUTIL_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t STUTIL_UNIT[] = {0, 0, 0, 0, 9, 9, 0, 0};
 static const uint8_t STUTIL_CH[] = {51, 0, 0, 12, 0, 0, 52, 53};
 static const uint8_t NOUT_INNAMES[] = {13, 44, 4, 5};
 static const int32_t NOUT_MIN[] = {65536, 0, 0, 0};
 static const int32_t NOUT_MAX[] = {1048576, 8323072, 65536, 8323072};
-static const int32_t NOUT_DEF[] = {1048576, 2359296, 65536, 7798784};
-static const int32_t NOUT_INC[] = {65536, 65536, 65536, 65536};
-static const int32_t NOUT_STEP[] = {65536, 65536, 65536, 65536};
+static const uint8_t NOUT_DEF[] = {57, 60, 47, 73};
 static const char NOUT_PN[] = "CHANNEL\0" "NOTE\0" "SEND\0" "CC";
-static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
 static const uint8_t NOUT_CH[] = {0, 1, 54, 0};
-static const uint8_t SPEAK_INNAMES[] = {13, 4, 5};
 static const int32_t SPEAK_MIN[] = {65536, 16384, 0, 0};
 static const int32_t SPEAK_MAX[] = {524288, 262144, 786432, 65536};
-static const int32_t SPEAK_DEF[] = {65536, 65536, 262144, 0};
-static const int32_t SPEAK_INC[] = {65536, 2458, 7864, 65536};
-static const int32_t SPEAK_STEP[] = {65536, 655, 6554, 65536};
+static const uint8_t SPEAK_DEF[] = {47, 47, 51, 2};
+static const uint8_t SPEAK_INC[] = {47, 13, 26, 47};
+static const uint8_t SPEAK_STEP[] = {47, 7, 25, 47};
 static const char SPEAK_PN[] = "PHRASE\0" "RATE\0" "INTON\0" "MODE";
-static const uint8_t SPEAK_LOG[] = {0, 1, 0, 0};
 static const uint8_t SPEAK_UNIT[] = {0, 0, 2, 0};
 static const uint8_t SPEAK_CH[] = {0, 0, 0, 55};
 static const uint8_t SAMPLER_INNAMES[] = {1, 13, 4, 5};
 static const int32_t SAMPLER_MIN[] = {0, -1572864, 0};
 static const int32_t SAMPLER_MAX[] = {524288, 1572864, 65536};
-static const int32_t SAMPLER_DEF[] = {65536, 0, 52429};
-static const int32_t SAMPLER_INC[] = {65536, 31457, 655};
-static const int32_t SAMPLER_STEP[] = {65536, 655, 655};
+static const uint8_t SAMPLER_DEF[] = {47, 2, 46};
+static const uint8_t SAMPLER_INC[] = {47, 40, 7};
+static const uint8_t SAMPLER_STEP[] = {47, 7, 7};
 static const char SAMPLER_PN[] = "SAMPLE\0" "TUNE\0" "LEVEL";
-static const uint8_t SAMPLER_LOG[] = {0, 0, 0};
 static const uint8_t SAMPLER_UNIT[] = {0, 2, 0};
 static const uint8_t SAMPLER_CH[] = {56, 0, 0};
+/* the Q16.16 values of the parameters' defaults, knob clicks and steps (def_pdef, def_pinc, def_pstep) */
+static const int32_t DEF_VALS[84] = {-786432, -65536, 0, 7, 66, 130, 321, 655, 1285, 1304, 1310, 1311, 1953, 2458, 2621, 3244, 3276, 3277, 4588, 5242, 5243, 6488, 6521, 6540, 6553, 6554, 7864, 9830, 10486, 12452, 13074, 13107, 15729, 16384, 19661, 20316, 23593, 26201, 26214, 29491, 31457, 32768, 39322, 45875, 46334, 52428, 52429, 65536, 98304, 131072, 196608, 262144, 393216, 458752, 524288, 655360, 786432, 1048576, 1310720, 2031616, 2359296, 2424832, 2490368, 2555904, 2621440, 2752512, 2949120, 3014656, 3276800, 3670016, 3932160, 4128768, 6553600, 7798784, 7864320, 8323072, 10485760, 14411366, 16384000, 45875200, 52428800, 65536000, 78643200, 131072000};
 /* the input names, upper case, packed (def_t inname) */
 static const char DEF_INNAMES[] = "MORPH\0" "PITCH\0" "PM\0" "SYNC\0" "P1\0" "P2\0" "PM2\0" "PM3\0" "INDEX\0" "CLK\0" "RESET\0" "SHAPE\0" "IN\0" "GATE\0" "HOLD\0" "CV\0" "IN1\0" "IN2\0" "IN3\0" "IN4\0" "R\0" "L\0" "EXC\0" "CLOCK\0" "ROOT\0" "TRIG\0" "POS\0" "A\0" "B\0" "VOWEL\0" "FM\0" "SIDE\0" "ASSIGN\0" "UNISON\0" "PRIORITY\0" "KEYS\0" "RATE\0" "TRANSPOSE\0" "DCW\0" "IN5\0" "IN6\0" "IN7\0" "IN8\0" "STRIKE\0" "VEL\0" "OP1\0" "OP2\0" "OP3\0" "OP4\0" "OP5\0" "OP6";
 /* the units, packed (def_t punit: 0 is none) */
@@ -2223,67 +2137,67 @@ static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, 0, 0, 0, FM1_STEP},   /* fm1 */
     {OSC_NIN, OSC_NOUT, OSC_NPAR, 0, OSC_CVBASE, -1, OSC_NDATA, 1, OSC_MIN, OSC_MAX, OSC_DEF, OSC_INC, "OSCILLATOR", OSC_PN, OSC_INNAMES, OSC_LOG, OSC_UNIT, OSC_CH, OSC_TOP, OSC_SINCE, OSC_STEP},   /* osc */
     {LFO_NIN, LFO_NOUT, LFO_NPAR, 0, LFO_CVBASE, -1, LFO_NDATA, 0, LFO_MIN, LFO_MAX, LFO_DEF, LFO_INC, "LFO", LFO_PN, LFO_INNAMES, LFO_LOG, LFO_UNIT, LFO_CH, LFO_TOP, LFO_SINCE, LFO_STEP},   /* lfo */
-    {NOISE_NIN, NOISE_NOUT, NOISE_NPAR, 0, NOISE_CVBASE, -1, NOISE_NDATA, 1, NOISE_MIN, NOISE_MAX, NOISE_DEF, NOISE_INC, "NOISE", NOISE_PN, NOISE_INNAMES, NOISE_LOG, 0, 0, 0, 0, NOISE_STEP},   /* noise */
-    {CONST_NIN, CONST_NOUT, CONST_NPAR, 0, CONST_CVBASE, -1, CONST_NDATA, 0, CONST_MIN, CONST_MAX, CONST_DEF, CONST_INC, "OFFSET", CONST_PN, CONST_INNAMES, CONST_LOG, 0, 0, 0, 0, CONST_STEP},   /* const */
-    {SCALE_NIN, SCALE_NOUT, SCALE_NPAR, 0, SCALE_CVBASE, 0, SCALE_NDATA, 0, SCALE_MIN, SCALE_MAX, SCALE_DEF, SCALE_INC, "ATTENUVERTER", SCALE_PN, SCALE_INNAMES, SCALE_LOG, 0, 0, 0, 0, SCALE_STEP},   /* scale */
+    {NOISE_NIN, NOISE_NOUT, NOISE_NPAR, 0, NOISE_CVBASE, -1, NOISE_NDATA, 1, NOISE_MIN, NOISE_MAX, NOISE_DEF, NOISE_INC, "NOISE", NOISE_PN, NOISE_INNAMES, FM1_LOG, 0, 0, 0, 0, NOISE_INC},   /* noise */
+    {CONST_NIN, CONST_NOUT, CONST_NPAR, 0, CONST_CVBASE, -1, CONST_NDATA, 0, CONST_MIN, CONST_MAX, CONST_DEF, CONST_INC, "OFFSET", CONST_PN, NOISE_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* const */
+    {SCALE_NIN, SCALE_NOUT, SCALE_NPAR, 0, SCALE_CVBASE, 0, SCALE_NDATA, 0, SCALE_MIN, SCALE_MAX, SCALE_DEF, SCALE_INC, "ATTENUVERTER", SCALE_PN, SCALE_INNAMES, FM1_LOG, 0, 0, 0, 0, NOISE_INC},   /* scale */
     {ADSR_NIN, ADSR_NOUT, ADSR_NPAR, 0, ADSR_CVBASE, -1, ADSR_NDATA, 0, ADSR_MIN, ADSR_MAX, ADSR_DEF, ADSR_INC, "ADSR", ADSR_PN, ADSR_INNAMES, ADSR_LOG, ADSR_UNIT, ADSR_CH, 0, ADSR_SINCE, ADSR_STEP},   /* adsr */
-    {VCA_NIN, VCA_NOUT, VCA_NPAR, 2, VCA_CVBASE, 0, VCA_NDATA, 1, VCA_MIN, VCA_MAX, VCA_DEF, VCA_INC, "VCA", VCA_PN, VCA_INNAMES, VCA_LOG, 0, 0, 0, 0, VCA_STEP},   /* vca */
+    {VCA_NIN, VCA_NOUT, VCA_NPAR, 2, VCA_CVBASE, 0, VCA_NDATA, 1, VCA_MIN, VCA_MAX, VCA_DEF, VCA_INC, "VCA", VCA_PN, VCA_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* vca */
     {FILTER_NIN, FILTER_NOUT, FILTER_NPAR, 6, FILTER_CVBASE, 0, FILTER_NDATA, 511, FILTER_MIN, FILTER_MAX, FILTER_DEF, FILTER_INC, "MULTIMODE FILTER", FILTER_PN, FILTER_INNAMES, FILTER_LOG, FILTER_UNIT, FILTER_CH, 0, FILTER_SINCE, FILTER_STEP},   /* filter */
-    {MIXER_NIN, MIXER_NOUT, MIXER_NPAR, 0, MIXER_CVBASE, 0, MIXER_NDATA, 1, MIXER_MIN, MIXER_MAX, MIXER_DEF, MIXER_INC, "MIXER 4", MIXER_PN, MIXER_INNAMES, MIXER_LOG, 0, 0, 0, 0, MIXER_STEP},   /* mixer */
+    {MIXER_NIN, MIXER_NOUT, MIXER_NPAR, 0, MIXER_CVBASE, 0, MIXER_NDATA, 1, MIXER_MIN, MIXER_MAX, MIXER_DEF, MIXER_INC, "MIXER 4", MIXER_PN, MIXER_INNAMES, MIXER_LOG, 0, 0, 0, 0, MIXER_INC},   /* mixer */
     {DELAY_NIN, DELAY_NOUT, DELAY_NPAR, 0, DELAY_CVBASE, 0, DELAY_NDATA, 3, DELAY_MIN, DELAY_MAX, DELAY_DEF, DELAY_INC, "DELAY", DELAY_PN, DELAY_INNAMES, DELAY_LOG, DELAY_UNIT, DELAY_CH, 0, DELAY_SINCE, DELAY_STEP},   /* delay */
-    {REVERB_NIN, REVERB_NOUT, REVERB_NPAR, 0, REVERB_CVBASE, 0, REVERB_NDATA, 3, REVERB_MIN, REVERB_MAX, REVERB_DEF, REVERB_INC, "REVERB", REVERB_PN, REVERB_INNAMES, REVERB_LOG, REVERB_UNIT, REVERB_CH, 0, REVERB_SINCE, REVERB_STEP},   /* reverb */
-    {OUTPUT_NIN, OUTPUT_NOUT, OUTPUT_NPAR, 0, OUTPUT_CVBASE, -1, OUTPUT_NDATA, 0, OUTPUT_MIN, OUTPUT_MAX, OUTPUT_DEF, OUTPUT_INC, "OUTPUT", OUTPUT_PN, OUTPUT_INNAMES, OUTPUT_LOG, 0, 0, 0, 0, OUTPUT_STEP},   /* output */
-    {GLIDE_NIN, GLIDE_NOUT, GLIDE_NPAR, 0, GLIDE_CVBASE, 0, GLIDE_NDATA, 0, GLIDE_MIN, GLIDE_MAX, GLIDE_DEF, GLIDE_INC, "SLEW LIMITER", GLIDE_PN, GLIDE_INNAMES, GLIDE_LOG, GLIDE_UNIT, GLIDE_CH, 0, GLIDE_SINCE, GLIDE_STEP},   /* glide */
-    {SHAPE_NIN, SHAPE_NOUT, SHAPE_NPAR, 0, SHAPE_CVBASE, 0, SHAPE_NDATA, 1, SHAPE_MIN, SHAPE_MAX, SHAPE_DEF, SHAPE_INC, "WAVESHAPER", SHAPE_PN, SHAPE_INNAMES, SHAPE_LOG, 0, SHAPE_CH, 0, SHAPE_SINCE, SHAPE_STEP},   /* shape */
+    {REVERB_NIN, REVERB_NOUT, REVERB_NPAR, 0, REVERB_CVBASE, 0, REVERB_NDATA, 3, REVERB_MIN, REVERB_MAX, REVERB_DEF, REVERB_INC, "REVERB", REVERB_PN, REVERB_INNAMES, REVERB_LOG, REVERB_UNIT, REVERB_CH, 0, REVERB_SINCE, REVERB_INC},   /* reverb */
+    {OUTPUT_NIN, OUTPUT_NOUT, OUTPUT_NPAR, 0, OUTPUT_CVBASE, -1, OUTPUT_NDATA, 0, OUTPUT_MIN, OUTPUT_MAX, OUTPUT_DEF, CONST_STEP, "OUTPUT", OUTPUT_PN, OUTPUT_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* output */
+    {GLIDE_NIN, GLIDE_NOUT, GLIDE_NPAR, 0, GLIDE_CVBASE, 0, GLIDE_NDATA, 0, GLIDE_MIN, GLIDE_MAX, GLIDE_DEF, GLIDE_INC, "SLEW LIMITER", GLIDE_PN, SCALE_INNAMES, GLIDE_LOG, GLIDE_UNIT, GLIDE_CH, 0, GLIDE_SINCE, GLIDE_STEP},   /* glide */
+    {SHAPE_NIN, SHAPE_NOUT, SHAPE_NPAR, 0, SHAPE_CVBASE, 0, SHAPE_NDATA, 1, SHAPE_MIN, SHAPE_MAX, SHAPE_DEF, SHAPE_INC, "WAVESHAPER", SHAPE_PN, SCALE_INNAMES, SHAPE_LOG, 0, SHAPE_CH, 0, SHAPE_SINCE, SHAPE_STEP},   /* shape */
     {ENV_NIN, ENV_NOUT, ENV_NPAR, 0, ENV_CVBASE, -1, ENV_NDATA, 0, ENV_MIN, ENV_MAX, ENV_DEF, ENV_INC, "ENV L/R", ENV_PN, ENV_INNAMES, ENV_LOG, ENV_UNIT, ENV_CH, 0, ENV_SINCE, ENV_STEP},   /* env */
     {STRING_NIN, STRING_NOUT, STRING_NPAR, 0, STRING_CVBASE, -1, STRING_NDATA, 1, STRING_MIN, STRING_MAX, STRING_DEF, STRING_INC, "STRING", STRING_PN, STRING_INNAMES, STRING_LOG, STRING_UNIT, STRING_CH, 0, 0, STRING_STEP},   /* string */
-    {WAVETABLE_NIN, WAVETABLE_NOUT, WAVETABLE_NPAR, 0, WAVETABLE_CVBASE, -1, WAVETABLE_NDATA, 1, WAVETABLE_MIN, WAVETABLE_MAX, WAVETABLE_DEF, WAVETABLE_INC, "WAVETABLE", WAVETABLE_PN, WAVETABLE_INNAMES, WAVETABLE_LOG, WAVETABLE_UNIT, WAVETABLE_CH, WAVETABLE_TOP, 0, WAVETABLE_STEP},   /* wavetable */
-    {CHORUS_NIN, CHORUS_NOUT, CHORUS_NPAR, 0, CHORUS_CVBASE, 0, CHORUS_NDATA, 3, CHORUS_MIN, CHORUS_MAX, CHORUS_DEF, CHORUS_INC, "CHORUS", CHORUS_PN, CHORUS_INNAMES, CHORUS_LOG, CHORUS_UNIT, 0, 0, 0, CHORUS_STEP},   /* chorus */
-    {SEQ_NIN, SEQ_NOUT, SEQ_NPAR, 0, SEQ_CVBASE, -1, SEQ_NDATA, 0, SEQ_MIN, SEQ_MAX, SEQ_DEF, SEQ_INC, "SEQUENCER", SEQ_PN, SEQ_INNAMES, SEQ_LOG, 0, SEQ_CH, 0, 0, SEQ_STEP},   /* seq */
-    {CLKDIV_NIN, CLKDIV_NOUT, CLKDIV_NPAR, 0, CLKDIV_CVBASE, -1, CLKDIV_NDATA, 0, CLKDIV_MIN, CLKDIV_MAX, CLKDIV_DEF, CLKDIV_INC, "CLOCK DIVIDER", CLKDIV_PN, CLKDIV_INNAMES, CLKDIV_LOG, 0, 0, 0, 0, CLKDIV_STEP},   /* clkdiv */
-    {SH_NIN, SH_NOUT, SH_NPAR, 0, SH_CVBASE, 0, SH_NDATA, 0, SH_MIN, SH_MAX, SH_DEF, SH_INC, "S&H", SH_PN, SH_INNAMES, SH_LOG, 0, SH_CH, 0, 0, SH_STEP},   /* sh */
-    {QUANT_NIN, QUANT_NOUT, QUANT_NPAR, 0, QUANT_CVBASE, 0, QUANT_NDATA, 0, QUANT_MIN, QUANT_MAX, QUANT_DEF, QUANT_INC, "QUANTIZER", QUANT_PN, QUANT_INNAMES, QUANT_LOG, 0, QUANT_CH, QUANT_TOP, QUANT_SINCE, QUANT_STEP},   /* quant */
+    {WAVETABLE_NIN, WAVETABLE_NOUT, WAVETABLE_NPAR, 0, WAVETABLE_CVBASE, -1, WAVETABLE_NDATA, 1, WAVETABLE_MIN, WAVETABLE_MAX, WAVETABLE_DEF, WAVETABLE_INC, "WAVETABLE", WAVETABLE_PN, WAVETABLE_INNAMES, REVERB_LOG, WAVETABLE_UNIT, WAVETABLE_CH, WAVETABLE_TOP, 0, WAVETABLE_STEP},   /* wavetable */
+    {CHORUS_NIN, CHORUS_NOUT, CHORUS_NPAR, 0, CHORUS_CVBASE, 0, CHORUS_NDATA, 3, CHORUS_MIN, CHORUS_MAX, CHORUS_DEF, CHORUS_INC, "CHORUS", CHORUS_PN, REVERB_INNAMES, GLIDE_LOG, CHORUS_UNIT, 0, 0, 0, CHORUS_STEP},   /* chorus */
+    {SEQ_NIN, SEQ_NOUT, SEQ_NPAR, 0, SEQ_CVBASE, -1, SEQ_NDATA, 0, SEQ_MIN, SEQ_MAX, SEQ_DEF, SEQ_INC, "SEQUENCER", SEQ_PN, SEQ_INNAMES, DELAY_LOG, 0, SEQ_CH, 0, 0, SEQ_STEP},   /* seq */
+    {CLKDIV_NIN, CLKDIV_NOUT, CLKDIV_NPAR, 0, CLKDIV_CVBASE, -1, CLKDIV_NDATA, 0, CLKDIV_MIN, CLKDIV_MAX, CLKDIV_DEF, VCA_DEF, "CLOCK DIVIDER", CLKDIV_PN, SEQ_INNAMES, FM1_INNAMES, 0, 0, 0, 0, VCA_DEF},   /* clkdiv */
+    {SH_NIN, SH_NOUT, SH_NPAR, 0, SH_CVBASE, 0, SH_NDATA, 0, SH_MIN, SH_MAX, CONST_DEF, VCA_DEF, "S&H", SH_PN, SH_INNAMES, FM1_INNAMES, 0, SH_CH, 0, 0, VCA_DEF},   /* sh */
+    {QUANT_NIN, QUANT_NOUT, QUANT_NPAR, 0, QUANT_CVBASE, 0, QUANT_NDATA, 0, QUANT_MIN, QUANT_MAX, QUANT_DEF, QUANT_INC, "QUANTIZER", QUANT_PN, QUANT_INNAMES, MIXER_LOG, 0, QUANT_CH, QUANT_TOP, QUANT_SINCE, QUANT_INC},   /* quant */
     {PULSE_NIN, PULSE_NOUT, PULSE_NPAR, 0, PULSE_CVBASE, -1, PULSE_NDATA, 0, PULSE_MIN, PULSE_MAX, PULSE_DEF, PULSE_INC, "PULSE", PULSE_PN, PULSE_INNAMES, PULSE_LOG, PULSE_UNIT, PULSE_CH, 0, PULSE_SINCE, PULSE_STEP},   /* pulse */
-    {PAN_NIN, PAN_NOUT, PAN_NPAR, 2, PAN_CVBASE, 0, PAN_NDATA, 3, PAN_MIN, PAN_MAX, PAN_DEF, PAN_INC, "PAN", PAN_PN, PAN_INNAMES, PAN_LOG, 0, 0, 0, 0, PAN_STEP},   /* pan */
-    {XFADE_NIN, XFADE_NOUT, XFADE_NPAR, 4, XFADE_CVBASE, 0, XFADE_NDATA, 1, XFADE_MIN, XFADE_MAX, XFADE_DEF, XFADE_INC, "CROSSFADER", XFADE_PN, XFADE_INNAMES, XFADE_LOG, 0, 0, 0, 0, XFADE_STEP},   /* xfade */
-    {VOWEL_NIN, VOWEL_NOUT, VOWEL_NPAR, 2, VOWEL_CVBASE, 0, VOWEL_NDATA, 1, VOWEL_MIN, VOWEL_MAX, VOWEL_DEF, VOWEL_INC, "FORMANT FILTER", VOWEL_PN, VOWEL_INNAMES, VOWEL_LOG, 0, 0, 0, 0, VOWEL_STEP},   /* vowel */
-    {PHASER_NIN, PHASER_NOUT, PHASER_NPAR, 0, PHASER_CVBASE, 0, PHASER_NDATA, 1, PHASER_MIN, PHASER_MAX, PHASER_DEF, PHASER_INC, "PHASER", PHASER_PN, PHASER_INNAMES, PHASER_LOG, PHASER_UNIT, 0, 0, 0, PHASER_STEP},   /* phaser */
-    {CRUSH_NIN, CRUSH_NOUT, CRUSH_NPAR, 0, CRUSH_CVBASE, 0, CRUSH_NDATA, 1, CRUSH_MIN, CRUSH_MAX, CRUSH_DEF, CRUSH_INC, "BITCRUSHER", CRUSH_PN, CRUSH_INNAMES, CRUSH_LOG, 0, CRUSH_CH, 0, 0, CRUSH_STEP},   /* crush */
+    {PAN_NIN, PAN_NOUT, PAN_NPAR, 2, PAN_CVBASE, 0, PAN_NDATA, 3, PAN_MIN, PAN_MAX, CONST_DEF, VCA_INC, "PAN", PAN_PN, PAN_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* pan */
+    {XFADE_NIN, XFADE_NOUT, XFADE_NPAR, 4, XFADE_CVBASE, 0, XFADE_NDATA, 1, XFADE_MIN, XFADE_MAX, XFADE_DEF, CONST_STEP, "CROSSFADER", XFADE_PN, XFADE_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* xfade */
+    {VOWEL_NIN, VOWEL_NOUT, VOWEL_NPAR, 2, VOWEL_CVBASE, 0, VOWEL_NDATA, 1, VOWEL_MIN, VOWEL_MAX, VOWEL_DEF, VOWEL_INC, "FORMANT FILTER", VOWEL_PN, VOWEL_INNAMES, VOWEL_LOG, 0, 0, 0, 0, CHORUS_STEP},   /* vowel */
+    {PHASER_NIN, PHASER_NOUT, PHASER_NPAR, 0, PHASER_CVBASE, 0, PHASER_NDATA, 1, PHASER_MIN, PHASER_MAX, PHASER_DEF, PHASER_INC, "PHASER", PHASER_PN, SCALE_INNAMES, PHASER_LOG, PHASER_UNIT, 0, 0, 0, PHASER_STEP},   /* phaser */
+    {CRUSH_NIN, CRUSH_NOUT, CRUSH_NPAR, 0, CRUSH_CVBASE, 0, CRUSH_NDATA, 1, CRUSH_MIN, CRUSH_MAX, CRUSH_DEF, CRUSH_INC, "BITCRUSHER", CRUSH_PN, SCALE_INNAMES, VOWEL_LOG, 0, CRUSH_CH, 0, 0, CRUSH_INC},   /* crush */
     {LADDER_NIN, LADDER_NOUT, LADDER_NPAR, 2, LADDER_CVBASE, 0, LADDER_NDATA, 3, LADDER_MIN, LADDER_MAX, LADDER_DEF, LADDER_INC, "LADDER", LADDER_PN, LADDER_INNAMES, LADDER_LOG, LADDER_UNIT, LADDER_CH, 0, LADDER_SINCE, LADDER_STEP},   /* ladder */
     {DYN_NIN, DYN_NOUT, DYN_NPAR, 0, DYN_CVBASE, 0, DYN_NDATA, 1, DYN_MIN, DYN_MAX, DYN_DEF, DYN_INC, "COMPRESSOR", DYN_PN, DYN_INNAMES, DYN_LOG, DYN_UNIT, DYN_CH, 0, DYN_SINCE, DYN_STEP},   /* dyn */
-    {MATH_NIN, MATH_NOUT, MATH_NPAR, 0, MATH_CVBASE, -1, MATH_NDATA, 128, MATH_MIN, MATH_MAX, MATH_DEF, MATH_INC, "MATH", MATH_PN, MATH_INNAMES, MATH_LOG, 0, 0, 0, 0, MATH_STEP},   /* math */
-    {LOGIC_NIN, LOGIC_NOUT, LOGIC_NPAR, 0, LOGIC_CVBASE, -1, LOGIC_NDATA, 0, LOGIC_MIN, LOGIC_MAX, LOGIC_DEF, LOGIC_INC, "LOGIC", LOGIC_PN, LOGIC_INNAMES, LOGIC_LOG, 0, 0, 0, 0, LOGIC_STEP},   /* logic */
+    {MATH_NIN, MATH_NOUT, MATH_NPAR, 0, MATH_CVBASE, -1, MATH_NDATA, 128, MATH_MIN, MATH_MAX, MATH_DEF, MATH_INC, "MATH", MATH_PN, MATH_INNAMES, VOWEL_LOG, 0, 0, 0, 0, CHORUS_STEP},   /* math */
+    {LOGIC_NIN, LOGIC_NOUT, LOGIC_NPAR, 0, LOGIC_CVBASE, -1, LOGIC_NDATA, 0, LOGIC_MIN, LOGIC_MAX, XFADE_DEF, CONST_STEP, "LOGIC", LOGIC_PN, MATH_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* logic */
     {GRAIN_NIN, GRAIN_NOUT, GRAIN_NPAR, 0, GRAIN_CVBASE, 0, GRAIN_NDATA, 1, GRAIN_MIN, GRAIN_MAX, GRAIN_DEF, GRAIN_INC, "GRANULAR", GRAIN_PN, GRAIN_INNAMES, GRAIN_LOG, GRAIN_UNIT, GRAIN_CH, 0, 0, GRAIN_STEP},   /* grain */
-    {COMB_NIN, COMB_NOUT, COMB_NPAR, 0, COMB_CVBASE, 0, COMB_NDATA, 1, COMB_MIN, COMB_MAX, COMB_DEF, COMB_INC, "COMB FILTER", COMB_PN, COMB_INNAMES, COMB_LOG, COMB_UNIT, 0, 0, 0, COMB_STEP},   /* comb */
-    {MODAL_NIN, MODAL_NOUT, MODAL_NPAR, 0, MODAL_CVBASE, 0, MODAL_NDATA, 1, MODAL_MIN, MODAL_MAX, MODAL_DEF, MODAL_INC, "RESONATOR", MODAL_PN, MODAL_INNAMES, MODAL_LOG, MODAL_UNIT, 0, 0, 0, MODAL_STEP},   /* modal */
-    {SHIFT_NIN, SHIFT_NOUT, SHIFT_NPAR, 2, SHIFT_CVBASE, 0, SHIFT_NDATA, 3, SHIFT_MIN, SHIFT_MAX, SHIFT_DEF, SHIFT_INC, "FREQ SHIFTER", SHIFT_PN, SHIFT_INNAMES, SHIFT_LOG, SHIFT_UNIT, 0, SHIFT_TOP, SHIFT_SINCE, SHIFT_STEP},   /* shift */
+    {COMB_NIN, COMB_NOUT, COMB_NPAR, 0, COMB_CVBASE, 0, COMB_NDATA, 1, COMB_MIN, COMB_MAX, COMB_DEF, COMB_INC, "COMB FILTER", COMB_PN, COMB_INNAMES, MIXER_LOG, COMB_UNIT, 0, 0, 0, COMB_STEP},   /* comb */
+    {MODAL_NIN, MODAL_NOUT, MODAL_NPAR, 0, MODAL_CVBASE, 0, MODAL_NDATA, 1, MODAL_MIN, MODAL_MAX, MODAL_DEF, MODAL_INC, "RESONATOR", MODAL_PN, COMB_INNAMES, MODAL_LOG, MODAL_UNIT, 0, 0, 0, MODAL_STEP},   /* modal */
+    {SHIFT_NIN, SHIFT_NOUT, SHIFT_NPAR, 2, SHIFT_CVBASE, 0, SHIFT_NDATA, 3, SHIFT_MIN, SHIFT_MAX, SHIFT_DEF, SHIFT_INC, "FREQ SHIFTER", SHIFT_PN, SHIFT_INNAMES, MIXER_LOG, SHIFT_UNIT, 0, SHIFT_TOP, SHIFT_SINCE, SHIFT_STEP},   /* shift */
     {PART_NIN, PART_NOUT, PART_NPAR, 0, PART_CVBASE, -1, PART_NDATA, 0, 0, 0, 0, 0, "PART", 0, PART_INNAMES, 0, 0, 0, 0, 0, 0},   /* part */
-    {RANDOM_NIN, RANDOM_NOUT, RANDOM_NPAR, 0, RANDOM_CVBASE, -1, RANDOM_NDATA, 0, RANDOM_MIN, RANDOM_MAX, RANDOM_DEF, RANDOM_INC, "RANDOM", RANDOM_PN, RANDOM_INNAMES, RANDOM_LOG, RANDOM_UNIT, RANDOM_CH, 0, 0, RANDOM_STEP},   /* random */
-    {ALLOC_NIN, ALLOC_NOUT, ALLOC_NPAR, 14, ALLOC_CVBASE, -1, ALLOC_NDATA, 0, ALLOC_MIN, ALLOC_MAX, ALLOC_DEF, ALLOC_INC, "VOICING", ALLOC_PN, ALLOC_INNAMES, ALLOC_LOG, 0, ALLOC_CH, ALLOC_TOP, ALLOC_SINCE, ALLOC_STEP},   /* alloc */
-    {ARP_NIN, ARP_NOUT, ARP_NPAR, 0, ARP_CVBASE, -1, ARP_NDATA, 0, ARP_MIN, ARP_MAX, ARP_DEF, ARP_INC, "ARPEGGIATOR", ARP_PN, ARP_INNAMES, ARP_LOG, ARP_UNIT, ARP_CH, ARP_TOP, ARP_SINCE, ARP_STEP},   /* arp */
-    {STEPS_NIN, STEPS_NOUT, STEPS_NPAR, 0, STEPS_CVBASE, -1, STEPS_NDATA, 0, STEPS_MIN, STEPS_MAX, STEPS_DEF, STEPS_INC, "STEPS", STEPS_PN, STEPS_INNAMES, STEPS_LOG, STEPS_UNIT, STEPS_CH, STEPS_TOP, STEPS_SINCE, STEPS_STEP},   /* steps */
-    {MACRO_NIN, MACRO_NOUT, MACRO_NPAR, 0, MACRO_CVBASE, -1, MACRO_NDATA, 0, MACRO_MIN, MACRO_MAX, MACRO_DEF, MACRO_INC, "MACRO", MACRO_PN, MACRO_INNAMES, MACRO_LOG, 0, 0, 0, 0, MACRO_STEP},   /* macro */
-    {DRUMMAP_NIN, DRUMMAP_NOUT, DRUMMAP_NPAR, 0, DRUMMAP_CVBASE, -1, DRUMMAP_NDATA, 0, DRUMMAP_MIN, DRUMMAP_MAX, DRUMMAP_DEF, DRUMMAP_INC, "DRUM MAP", DRUMMAP_PN, DRUMMAP_INNAMES, DRUMMAP_LOG, 0, DRUMMAP_CH, 0, DRUMMAP_SINCE, DRUMMAP_STEP},   /* drummap */
-    {PD_NIN, PD_NOUT, PD_NPAR, 2, PD_CVBASE, -1, PD_NDATA, 1, PD_MIN, PD_MAX, PD_DEF, PD_INC, "PD OSC", PD_PN, PD_INNAMES, PD_LOG, PD_UNIT, PD_CH, PD_TOP, 0, PD_STEP},   /* pd */
-    {ENV8_NIN, ENV8_NOUT, ENV8_NPAR, 0, ENV8_CVBASE, -1, ENV8_NDATA, 0, ENV8_MIN, ENV8_MAX, ENV8_DEF, ENV8_INC, "ENV 8", ENV8_PN, ENV8_INNAMES, ENV8_LOG, ENV8_UNIT, ENV8_CH, 0, 0, ENV8_STEP},   /* env8 */
+    {RANDOM_NIN, RANDOM_NOUT, RANDOM_NPAR, 0, RANDOM_CVBASE, -1, RANDOM_NDATA, 0, RANDOM_MIN, RANDOM_MAX, RANDOM_DEF, RANDOM_INC, "RANDOM", RANDOM_PN, RANDOM_INNAMES, FM1_UNIT, RANDOM_UNIT, RANDOM_CH, 0, 0, RANDOM_STEP},   /* random */
+    {ALLOC_NIN, ALLOC_NOUT, ALLOC_NPAR, 14, ALLOC_CVBASE, -1, ALLOC_NDATA, 0, ALLOC_MIN, ALLOC_MAX, ALLOC_DEF, ALLOC_INC, "VOICING", ALLOC_PN, ALLOC_INNAMES, ALLOC_LOG, 0, ALLOC_CH, ALLOC_TOP, ALLOC_SINCE, ALLOC_INC},   /* alloc */
+    {ARP_NIN, ARP_NOUT, ARP_NPAR, 0, ARP_CVBASE, -1, ARP_NDATA, 0, ARP_MIN, ARP_MAX, ARP_DEF, ARP_INC, "ARPEGGIATOR", ARP_PN, ARP_INNAMES, REVERB_LOG, ARP_UNIT, ARP_CH, ARP_TOP, ARP_SINCE, ARP_INC},   /* arp */
+    {STEPS_NIN, STEPS_NOUT, STEPS_NPAR, 0, STEPS_CVBASE, -1, STEPS_NDATA, 0, STEPS_MIN, STEPS_MAX, STEPS_DEF, STEPS_INC, "STEPS", STEPS_PN, STEPS_INNAMES, STEPS_LOG, STEPS_UNIT, STEPS_CH, STEPS_TOP, STEPS_SINCE, STEPS_INC},   /* steps */
+    {MACRO_NIN, MACRO_NOUT, MACRO_NPAR, 0, MACRO_CVBASE, -1, MACRO_NDATA, 0, MACRO_MIN, MACRO_MAX, XFADE_DEF, CONST_STEP, "MACRO", MACRO_PN, NOISE_INNAMES, FM1_INNAMES, 0, 0, 0, 0, CONST_STEP},   /* macro */
+    {DRUMMAP_NIN, DRUMMAP_NOUT, DRUMMAP_NPAR, 0, DRUMMAP_CVBASE, -1, DRUMMAP_NDATA, 0, DRUMMAP_MIN, DRUMMAP_MAX, DRUMMAP_DEF, DRUMMAP_INC, "DRUM MAP", DRUMMAP_PN, DRUMMAP_INNAMES, DRUMMAP_LOG, 0, DRUMMAP_CH, 0, DRUMMAP_SINCE, DRUMMAP_INC},   /* drummap */
+    {PD_NIN, PD_NOUT, PD_NPAR, 2, PD_CVBASE, -1, PD_NDATA, 1, PD_MIN, PD_MAX, PD_DEF, PD_INC, "PD OSC", PD_PN, PD_INNAMES, STEPS_LOG, PD_UNIT, PD_CH, PD_TOP, 0, PD_STEP},   /* pd */
+    {ENV8_NIN, ENV8_NOUT, ENV8_NPAR, 0, ENV8_CVBASE, -1, ENV8_NDATA, 0, ENV8_MIN, ENV8_MAX, ENV8_DEF, ENV8_INC, "ENV 8", ENV8_PN, ENV_INNAMES, ENV8_LOG, ENV8_UNIT, ENV8_CH, 0, 0, ENV8_STEP},   /* env8 */
     {SELECT_NIN, SELECT_NOUT, SELECT_NPAR, 1, SELECT_CVBASE, 1, SELECT_NDATA, 1, SELECT_MIN, SELECT_MAX, SELECT_DEF, SELECT_INC, "SELECTOR", SELECT_PN, SELECT_INNAMES, SELECT_LOG, SELECT_UNIT, 0, 0, 0, SELECT_STEP},   /* select */
-    {RATEENV_NIN, RATEENV_NOUT, RATEENV_NPAR, 0, RATEENV_CVBASE, -1, RATEENV_NDATA, 0, RATEENV_MIN, RATEENV_MAX, RATEENV_DEF, RATEENV_INC, "RATE ENV", RATEENV_PN, RATEENV_INNAMES, RATEENV_LOG, 0, 0, 0, 0, RATEENV_STEP},   /* rateenv */
-    {RATIO_NIN, RATIO_NOUT, RATIO_NPAR, 0, RATIO_CVBASE, -1, RATIO_NDATA, 0, RATIO_MIN, RATIO_MAX, RATIO_DEF, RATIO_INC, "RATIO", RATIO_PN, RATIO_INNAMES, RATIO_LOG, 0, RATIO_CH, 0, 0, RATIO_STEP},   /* ratio */
-    {ESP_NIN, ESP_NOUT, ESP_NPAR, 0, ESP_CVBASE, 0, ESP_NDATA, 3, ESP_MIN, ESP_MAX, ESP_DEF, ESP_INC, "FOLLOWER", ESP_PN, ESP_INNAMES, ESP_LOG, ESP_UNIT, 0, 0, 0, ESP_STEP},   /* esp */
-    {SHREG_NIN, SHREG_NOUT, SHREG_NPAR, 0, SHREG_CVBASE, 1, SHREG_NDATA, 0, SHREG_MIN, SHREG_MAX, SHREG_DEF, SHREG_INC, "SHIFT REGISTER", SHREG_PN, SHREG_INNAMES, SHREG_LOG, 0, 0, 0, 0, SHREG_STEP},   /* shreg */
-    {COMP_NIN, COMP_NOUT, COMP_NPAR, 0, COMP_CVBASE, -1, COMP_NDATA, 0, COMP_MIN, COMP_MAX, COMP_DEF, COMP_INC, "COMPARATOR", COMP_PN, COMP_INNAMES, COMP_LOG, 0, 0, 0, 0, COMP_STEP},   /* comp */
-    {RANGE_NIN, RANGE_NOUT, RANGE_NPAR, 0, RANGE_CVBASE, 0, RANGE_NDATA, 0, RANGE_MIN, RANGE_MAX, RANGE_DEF, RANGE_INC, "RANGE", RANGE_PN, RANGE_INNAMES, RANGE_LOG, 0, RANGE_CH, 0, 0, RANGE_STEP},   /* range */
-    {MATRIX_NIN, MATRIX_NOUT, MATRIX_NPAR, 0, MATRIX_CVBASE, -1, MATRIX_NDATA, 15, MATRIX_MIN, MATRIX_MAX, MATRIX_DEF, MATRIX_INC, "MATRIX", MATRIX_PN, MATRIX_INNAMES, MATRIX_LOG, 0, 0, 0, 0, MATRIX_STEP},   /* matrix */
-    {HARM_NIN, HARM_NOUT, HARM_NPAR, 0, HARM_CVBASE, -1, HARM_NDATA, 0, HARM_MIN, HARM_MAX, HARM_DEF, HARM_INC, "HARMONIZER", HARM_PN, HARM_INNAMES, HARM_LOG, 0, HARM_CH, 0, HARM_SINCE, HARM_STEP},   /* harm */
-    {LPG_NIN, LPG_NOUT, LPG_NPAR, 0, LPG_CVBASE, 0, LPG_NDATA, 1, LPG_MIN, LPG_MAX, LPG_DEF, LPG_INC, "LOW PASS GATE", LPG_PN, LPG_INNAMES, LPG_LOG, LPG_UNIT, LPG_CH, 0, 0, LPG_STEP},   /* lpg */
-    {LIMIT_NIN, LIMIT_NOUT, LIMIT_NPAR, 0, LIMIT_CVBASE, 0, LIMIT_NDATA, 1, LIMIT_MIN, LIMIT_MAX, LIMIT_DEF, LIMIT_INC, "LIMITER", LIMIT_PN, LIMIT_INNAMES, LIMIT_LOG, LIMIT_UNIT, LIMIT_CH, 0, 0, LIMIT_STEP},   /* limit */
-    {EUCLID_NIN, EUCLID_NOUT, EUCLID_NPAR, 0, EUCLID_CVBASE, -1, EUCLID_NDATA, 0, EUCLID_MIN, EUCLID_MAX, EUCLID_DEF, EUCLID_INC, "EUCLID", EUCLID_PN, EUCLID_INNAMES, EUCLID_LOG, 0, EUCLID_CH, 0, 0, EUCLID_STEP},   /* euclid */
-    {EQ_NIN, EQ_NOUT, EQ_NPAR, 0, EQ_CVBASE, 0, EQ_NDATA, 1, EQ_MIN, EQ_MAX, EQ_DEF, EQ_INC, "EQ", EQ_PN, EQ_INNAMES, EQ_LOG, EQ_UNIT, EQ_CH, 0, 0, EQ_STEP},   /* eq */
-    {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, DX7_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
-    {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STUTIL_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
-    {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, NOUT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, NOUT_LOG, 0, NOUT_CH, 0, 0, NOUT_STEP},   /* nout */
-    {SPEAK_NIN, SPEAK_NOUT, SPEAK_NPAR, 0, SPEAK_CVBASE, -1, SPEAK_NDATA, 0, SPEAK_MIN, SPEAK_MAX, SPEAK_DEF, SPEAK_INC, "SPEAK", SPEAK_PN, SPEAK_INNAMES, SPEAK_LOG, SPEAK_UNIT, SPEAK_CH, 0, 0, SPEAK_STEP},   /* speak */
-    {SAMPLER_NIN, SAMPLER_NOUT, SAMPLER_NPAR, 0, SAMPLER_CVBASE, -1, SAMPLER_NDATA, 1, SAMPLER_MIN, SAMPLER_MAX, SAMPLER_DEF, SAMPLER_INC, "SAMPLER", SAMPLER_PN, SAMPLER_INNAMES, SAMPLER_LOG, SAMPLER_UNIT, SAMPLER_CH, 0, 0, SAMPLER_STEP},   /* sampler */
+    {RATEENV_NIN, RATEENV_NOUT, RATEENV_NPAR, 0, RATEENV_CVBASE, -1, RATEENV_NDATA, 0, RATEENV_MIN, RATEENV_MAX, RATEENV_DEF, RATEENV_INC, "RATE ENV", RATEENV_PN, RATEENV_INNAMES, REVERB_LOG, 0, 0, 0, 0, RATEENV_INC},   /* rateenv */
+    {RATIO_NIN, RATIO_NOUT, RATIO_NPAR, 0, RATIO_CVBASE, -1, RATIO_NDATA, 0, RATIO_MIN, RATIO_MAX, RATIO_DEF, RATIO_INC, "RATIO", RATIO_PN, NOISE_INNAMES, FM1_LOG, 0, RATIO_CH, 0, 0, RATIO_INC},   /* ratio */
+    {ESP_NIN, ESP_NOUT, ESP_NPAR, 0, ESP_CVBASE, 0, ESP_NDATA, 3, ESP_MIN, ESP_MAX, ESP_DEF, ESP_INC, "FOLLOWER", ESP_PN, SCALE_INNAMES, ESP_LOG, ESP_UNIT, 0, 0, 0, ESP_STEP},   /* esp */
+    {SHREG_NIN, SHREG_NOUT, SHREG_NPAR, 0, SHREG_CVBASE, 1, SHREG_NDATA, 0, SHREG_MIN, SHREG_MAX, SHREG_DEF, SHREG_INC, "SHIFT REGISTER", SHREG_PN, SHREG_INNAMES, VOWEL_LOG, 0, 0, 0, 0, SHREG_INC},   /* shreg */
+    {COMP_NIN, COMP_NOUT, COMP_NPAR, 0, COMP_CVBASE, -1, COMP_NDATA, 0, COMP_MIN, COMP_MAX, COMP_DEF, COMP_INC, "COMPARATOR", COMP_PN, MATH_INNAMES, FM1_LOG, 0, 0, 0, 0, NOISE_INC},   /* comp */
+    {RANGE_NIN, RANGE_NOUT, RANGE_NPAR, 0, RANGE_CVBASE, 0, RANGE_NDATA, 0, RANGE_MIN, RANGE_MAX, RANGE_DEF, RANGE_INC, "RANGE", RANGE_PN, SCALE_INNAMES, REVERB_LOG, 0, RANGE_CH, 0, 0, RANGE_STEP},   /* range */
+    {MATRIX_NIN, MATRIX_NOUT, MATRIX_NPAR, 0, MATRIX_CVBASE, -1, MATRIX_NDATA, 15, MATRIX_MIN, MATRIX_MAX, MATRIX_DEF, MATRIX_INC, "MATRIX", MATRIX_PN, MIXER_INNAMES, MATRIX_LOG, 0, 0, 0, 0, MATRIX_STEP},   /* matrix */
+    {HARM_NIN, HARM_NOUT, HARM_NPAR, 0, HARM_CVBASE, -1, HARM_NDATA, 0, HARM_MIN, HARM_MAX, HARM_DEF, HARM_INC, "HARMONIZER", HARM_PN, DRUMMAP_INNAMES, STEPS_LOG, 0, HARM_CH, 0, HARM_SINCE, HARM_INC},   /* harm */
+    {LPG_NIN, LPG_NOUT, LPG_NPAR, 0, LPG_CVBASE, 0, LPG_NDATA, 1, LPG_MIN, LPG_MAX, LPG_DEF, LPG_INC, "LOW PASS GATE", LPG_PN, LPG_INNAMES, MODAL_LOG, LPG_UNIT, LPG_CH, 0, 0, MODAL_STEP},   /* lpg */
+    {LIMIT_NIN, LIMIT_NOUT, LIMIT_NPAR, 0, LIMIT_CVBASE, 0, LIMIT_NDATA, 1, LIMIT_MIN, LIMIT_MAX, LIMIT_DEF, LIMIT_INC, "LIMITER", LIMIT_PN, SCALE_INNAMES, LIMIT_LOG, LIMIT_UNIT, LIMIT_CH, 0, 0, LIMIT_STEP},   /* limit */
+    {EUCLID_NIN, EUCLID_NOUT, EUCLID_NPAR, 0, EUCLID_CVBASE, -1, EUCLID_NDATA, 0, EUCLID_MIN, EUCLID_MAX, EUCLID_DEF, EUCLID_INC, "EUCLID", EUCLID_PN, SEQ_INNAMES, EUCLID_LOG, 0, EUCLID_CH, 0, 0, EUCLID_INC},   /* euclid */
+    {EQ_NIN, EQ_NOUT, EQ_NPAR, 0, EQ_CVBASE, 0, EQ_NDATA, 1, EQ_MIN, EQ_MAX, EQ_DEF, EQ_INC, "EQ", EQ_PN, SCALE_INNAMES, EQ_LOG, EQ_UNIT, EQ_CH, 0, 0, EQ_STEP},   /* eq */
+    {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, REVERB_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
+    {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STEPS_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
+    {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, QUANT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, MIXER_LOG, 0, NOUT_CH, 0, 0, QUANT_INC},   /* nout */
+    {SPEAK_NIN, SPEAK_NOUT, SPEAK_NPAR, 0, SPEAK_CVBASE, -1, SPEAK_NDATA, 0, SPEAK_MIN, SPEAK_MAX, SPEAK_DEF, SPEAK_INC, "SPEAK", SPEAK_PN, ENV_INNAMES, LIMIT_LOG, SPEAK_UNIT, SPEAK_CH, 0, 0, SPEAK_STEP},   /* speak */
+    {SAMPLER_NIN, SAMPLER_NOUT, SAMPLER_NPAR, 0, SAMPLER_CVBASE, -1, SAMPLER_NDATA, 1, SAMPLER_MIN, SAMPLER_MAX, SAMPLER_DEF, SAMPLER_INC, "SAMPLER", SAMPLER_PN, SAMPLER_INNAMES, VOWEL_LOG, SAMPLER_UNIT, SAMPLER_CH, 0, 0, SAMPLER_STEP},   /* sampler */
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */

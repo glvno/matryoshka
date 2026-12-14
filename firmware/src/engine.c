@@ -2095,7 +2095,7 @@ static void gl_reset(void)
 /* parameter j of def d switches under the dip (a choice, or whole steps with no unit; modules.ts presetStepped) */
 static int gl_stepped(const def_t *d, uint32_t j)
 {
-    return (d->pchoice && d->pchoice[j]) || (d->pstep && d->pstep[j] >= ENG_ONE && !(d->pstep[j] & 0xFFFF) && !(d->punit && d->punit[j]));
+    return (d->pchoice && d->pchoice[j]) || (d->pstep && def_pstep(d, j) >= ENG_ONE && !(def_pstep(d, j) & 0xFFFF) && !(d->punit && d->punit[j]));
 }
 /* the dip's outputs: the instrument's audio outputs a module outside it reads (with a pair's right output read through the
  * cable), or with no module named those an Output module reads; added to the ones a dip under way scales (merge) */
@@ -2474,7 +2474,7 @@ __attribute__((noinline)) int eng_upgrade(uint8_t *p, uint32_t *len, uint32_t ca
         const def_t *d = &DEFS[p[rec[i]] & 0x7Fu];
         uint32_t n, bi = morph && (mask[i >> 3] >> (i & 7u) & 1u), blk;
         n = n0 = eng_npar(d, ver);
-        while (n && rd32(p + rec[i] + 1u + 4u * (n - 1u)) == d->pdef[n - 1u] && (!bi || rd32(p + bat[i] + 4u * (n - 1u)) == d->pdef[n - 1u]))
+        while (n && rd32(p + rec[i] + 1u + 4u * (n - 1u)) == def_pdef(d, n - 1u) && (!bi || rd32(p + bat[i] + 4u * (n - 1u)) == def_pdef(d, n - 1u)))
             n--;
         keep[i] = (uint8_t)n;
         pres[i] = 0;
@@ -2793,7 +2793,7 @@ int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t
     }
     eng_gap(p, len, at + 2u + 4u * n, 4u * k);
     for (j = n; j < npar; j++)
-        eng_put32(p + at + 2u + 4u * j, d->pdef[j]);
+        eng_put32(p + at + 2u + 4u * j, def_pdef(d, j));
     p[at + 1u] = (uint8_t)((p[at + 1u] & ~ENG_REC_COUNT) | npar);
     return 0;
 }
@@ -3446,7 +3446,7 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
             lo = lo < 0 ? -hi : lo;
         }
     if (v > hi)
-        return t == T_OUTPUT ? d->pdef[j] : hi;
+        return t == T_OUTPUT ? def_pdef(d, j) : hi;
     return v < lo ? lo : v;
 }
 int eng_load(const uint8_t *p, uint32_t len)
@@ -3629,7 +3629,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->par[j] = par_fit(nd->type, j, rd32(p + at));   /* (D-1129) */
                 at += 4;
             } else
-                nd->par[j] = d->pdef[j];          /* added since the binary's format, or after a counted record's count */
+                nd->par[j] = def_pdef(d, j);      /* added since the binary's format, or after a counted record's count */
         if (d->cvbase >= 0) {
             uint32_t mb = eng_mask_bytes(d, p[1]), pres = ENG_PRES_ALL;
             nd->att[0] = nd->att[1] = ENG_ONE;   /* (format 51: what the record leaves out is at its template) */
@@ -3859,7 +3859,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->morph = 1;
             nd->over = 0;
             for (j = 0; j < d->npar; j++) {
-                int32_t b = j < n0 ? rd32(p + at) : d->pdef[j];
+                int32_t b = j < n0 ? rd32(p + at) : def_pdef(d, j);
                 if (p[1] >= ENG_COUNTED && !(bits && j < n0 && (bits[j >> 3] >> (j & 7u) & 1u)))
                     b = nd->par[j];              /* (its A value) */
                 else if (j < n0)

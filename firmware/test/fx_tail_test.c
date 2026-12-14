@@ -27,7 +27,7 @@ static stage_t *setup(uint32_t type)
     memset(line, 0, sizeof line);
     node.type = (uint8_t)type;
     inst.eff = effective;
-    for (i = 0; i < DEFS[type].npar; i++) effective[i] = DEFS[type].pdef[i];
+    for (i = 0; i < DEFS[type].npar; i++) effective[i] = def_pdef(&DEFS[type], i);
     for (i = 0; i < MAX_IN; i++) inst.in[i] = zero_buf;
     for (i = 0; i < MAX_OUT; i++) inst.out[i] = dummy_out;
     inst.in[DEFS[type].thru] = input;

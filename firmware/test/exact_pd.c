@@ -37,7 +37,7 @@ static void wave_pairs(void)
         inst_t it = {0};
         int32_t params[PD_NPAR];
         uint32_t b, i;
-        memcpy(params, PD_DEF, sizeof params);
+        for (i = 0; i < PD_NPAR; i++) params[i] = def_pdef(&DEFS[T_PD], i);
         node.type = T_PD;
         it.eff = params;
         for (i = 0; i < MAX_IN; i++) it.in[i] = zero_buf;

@@ -14,7 +14,7 @@ import { catalogEffectDef, dcEffectForms, EFFECT_CATALOG, effectKind, legacyEffe
 import { effectDefinition, EFD1_FLAG_LEGACY, EFD1_FLAG_STEREO_DRY, type EffectDefinition } from '../src/effect-def';
 import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, LIMIT_AHEAD, LIMIT_CHUNK, LIMIT_KA, NOTE_OUT_CC_VALUE, NOTE_OUT_VEL, STU_DELAY_MAX } from '../src/modules';
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
-import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
+import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName, type ParamDef } from '../src/patch';
 import { ACCENT_VEL, FLAM_CODE, FLAM_MS, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
 import { CODED_CHOICES, DRUM_MAP_DEFAULT, DRUM_ROWS, RATIOS, SIDE_MSGS, STEPS_HITS } from '../src/modules';
 import { MAX_POLY } from '../src/poly';
@@ -241,7 +241,9 @@ w('    int8_t cvbase;          /* index of the p1 input (p2 follows), -1: the mo
 w('    int8_t thru;            /* the input a bypassed module passes to all of its outputs, -1: they are silent */');
 w('    uint8_t ndata;          /* bytes the record carries after the parameters and pins (a Steps module: name + pattern) */');
 w('    uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group\'s mix weighs (engine.c para_w) */');
-w('    const int32_t *pmin, *pmax, *pdef, *pinc;   /* Q16.16; pinc: what one knob click adds */');
+w('    const int32_t *pmin, *pmax;                 /* Q16.16 */');
+w('    const uint8_t *pdef, *pinc;                 /* per parameter its default and what one knob click adds, each the place of');
+w('                                                 * its Q16.16 value in DEF_VALS (def_pdef, def_pinc) */');
 w('    const char *name;       /* upper case, for the LCD */');
 w('    const char *pname;      /* the parameters\' names, upper case, packed: one after another, each NUL-ended (def_pname) */');
 w('    const uint8_t *inname;  /* per input its name\'s place in DEF_INNAMES (def_inname), or 0: no inputs */');
@@ -252,10 +254,15 @@ w('                             * writes by code; else stored, def_choices; def_
 w('    const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */');
 w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an');
 w('                             * older format holds fewer (engine.c eng_npar) */');
-w('    const int32_t *pstep;   /* Q16.16, 0: none: the editor\'s step (ParamDef.step), the least a fine knob click moves (pages_ui.c) */');
+w('    const uint8_t *pstep;   /* or 0: none: per parameter the editor\'s step (ParamDef.step), the least a fine knob click moves');
+w('                             * (pages_ui.c), as the place of its Q16.16 value in DEF_VALS (def_pstep) */');
 w('} def_t;');
 w('/* the most parameter j of def d takes: its stretch past pmax (ptop), else pmax */');
 w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
+w('/* parameter j\'s default, knob click and step, Q16.16 (none is read on the audio path) */');
+w('#define def_pdef(d, j) DEF_VALS[(d)->pdef[j]]');
+w('#define def_pinc(d, j) DEF_VALS[(d)->pinc[j]]');
+w('#define def_pstep(d, j) DEF_VALS[(d)->pstep[j]]');
 {
   // the rows set when a patch loads (ParamDef.fixed): no knob, preset, input or edit moves them while it plays
   const fixed = TYPE_ORDER.flatMap((t) => DEFS[t].params.filter((p) => p.fixed).map((p) => `((t) == T_${up(t)} && (j) == ${up(t)}_P_${up(p.name)})`));
@@ -310,26 +317,45 @@ const stored: string[][] = [];                                     // the stored
 const choiceRef: { t: string; i: number; text: string }[] = [];   // every choice parameter, for firmware/test/choice_names.h
 const units = new Map<string, number>([['', 0]]);                  // DEF_UNITS: 0 is none
 const innames = new Map<string, number>();                         // DEF_INNAMES
+// a knob click: 1/100 of the range, at least the step; a row of whole steps moves a whole number of them, so a click
+// stays on its grid (a Delay time of 1 ms went to 7.99, not 8)
+const inc = (p: ParamDef): number => {
+  const step = p.step ?? 0, c = Math.max(step, (p.max - p.min) / 100);
+  return step >= 1 && Number.isInteger(step) ? Math.max(1, Math.round(c / step)) * step : c;
+};
+// the defaults, knob clicks and steps, read only when a patch loads and by the pages' knobs (never on the audio path), are
+// a byte per parameter: the place of the Q16.16 value in DEF_VALS, the few distinct ones (#1904: 4,188 B of 32-bit rows
+// became 1,047 B and a table of 84 values)
+const VALS = [...new Set(TYPE_ORDER.flatMap((t) => DEFS[t].params.flatMap((p) => [p.default, inc(p), p.step ?? 0].map(toQ16))))].sort((a, b) => a - b);
+if (VALS.length > 256) throw new Error('def_t pdef, pinc and pstep number their values in 8 bits');
+const val = (v: number): number => VALS.indexOf(toQ16(v));
+// a byte row the same as one written before is not written again: the DEFS row names the first (def_t's uint8_t rows but
+// pchoice, whose QUANT_CH and HARM_CH the firmware reads by name)
+const byteRows = new Map<string, string>();
+const rowName = new Map<string, string>();
+const byteRow = (name: string, values: number[]): void => {
+  const text = values.join(', ');
+  const first = byteRows.get(text);
+  rowName.set(name, first ?? name);
+  if (first) return;
+  byteRows.set(text, name);
+  w(`static const uint8_t ${name}[] = {${text}};`);
+};
+const rowOf = (name: string): string => rowName.get(name) ?? name;
 for (const t of TYPE_ORDER) {
   const ps = DEFS[t].params;
-  if (DEFS[t].inputs.length) w(`static const uint8_t ${up(t)}_INNAMES[] = {${DEFS[t].inputs.map((p) => {
+  if (DEFS[t].inputs.length) byteRow(`${up(t)}_INNAMES`, DEFS[t].inputs.map((p) => {
     const s = p.name.toUpperCase();
     if (!innames.has(s)) innames.set(s, innames.size);
     return innames.get(s)!;
-  }).join(', ')}};`);
+  }));
   if (!ps.length) continue;
   const row = (f: (p: (typeof ps)[number]) => number): string => ps.map((p) => toQ16(f(p))).join(', ');
   w(`static const int32_t ${up(t)}_MIN[] = {${row((p) => p.min)}};`);
   w(`static const int32_t ${up(t)}_MAX[] = {${row((p) => p.max)}};`);
-  w(`static const int32_t ${up(t)}_DEF[] = {${row((p) => p.default)}};`);
-  // a knob click: 1/100 of the range, at least the step; a row of whole steps moves a whole number of them, so a click
-  // stays on its grid (a Delay time of 1 ms went to 7.99, not 8)
-  const inc = (p: (typeof ps)[number]): number => {
-    const step = p.step ?? 0, c = Math.max(step, (p.max - p.min) / 100);
-    return step >= 1 && Number.isInteger(step) ? Math.max(1, Math.round(c / step)) * step : c;
-  };
-  w(`static const int32_t ${up(t)}_INC[] = {${row(inc)}};`);
-  w(`static const int32_t ${up(t)}_STEP[] = {${row((p) => p.step ?? 0)}};`);
+  byteRow(`${up(t)}_DEF`, ps.map((p) => val(p.default)));
+  byteRow(`${up(t)}_INC`, ps.map((p) => val(inc(p))));
+  byteRow(`${up(t)}_STEP`, ps.map((p) => val(p.step ?? 0)));
   // (engine.c keeps a morph B side past max as B - min in 1/2048 of a unit, in 16 bits: a stretch is under 32 wide)
   for (const p of ps) if (p.top !== undefined && (p.log || p.top - p.min >= 32)) throw new Error(`${t}.${p.name}: a stretch (top) must be linear and under 32 wide`);
   if (ps.some((p) => p.top !== undefined)) w(`static const int32_t ${up(t)}_TOP[] = {${row((p) => p.top ?? p.max)}};`);
@@ -338,15 +364,15 @@ for (const t of TYPE_ORDER) {
     if ((ps[i - 1]?.since ?? 0) > (p.since ?? 0)) throw new Error(`${t}.${p.name}: a parameter with \`since\` must come after the older ones`);
     if ((p.since ?? 0) > VERSION) throw new Error(`${t}.${p.name}: since ${p.since} is past the format ${VERSION}`);
   });
-  if (ps.some((p) => p.since !== undefined)) w(`static const uint8_t ${up(t)}_SINCE[] = {${ps.map((p) => p.since ?? 0).join(', ')}};`);
+  if (ps.some((p) => p.since !== undefined)) byteRow(`${up(t)}_SINCE`, ps.map((p) => p.since ?? 0));
   w(`static const char ${up(t)}_PN[] = ${packed(ps.map((p) => p.name))};`);
-  w(`static const uint8_t ${up(t)}_LOG[] = {${ps.map((p) => (p.log ? (p.bend ? 2 : 1) : 0)).join(', ')}};`);
+  byteRow(`${up(t)}_LOG`, ps.map((p) => (p.log ? (p.bend ? 2 : 1) : 0)));
   const unit = ps.map((p) => {
     const u = (p.unit ?? '').toUpperCase();
     if (!units.has(u)) units.set(u, units.size);
     return units.get(u)!;
   });
-  if (unit.some((u) => u)) w(`static const uint8_t ${up(t)}_UNIT[] = {${unit.join(', ')}};`);
+  if (unit.some((u) => u)) byteRow(`${up(t)}_UNIT`, unit);
   const ch = ps.map((p, i) => {
     if (!p.choices) return 0;
     if (p.choices.some((c) => !c)) throw new Error(`${t}.${p.name}: an empty choice name would end its packed list`);
@@ -362,6 +388,8 @@ for (const t of TYPE_ORDER) {
 }
 if (CODED.length + 1 + stored.length > 256) throw new Error('def_t pchoice numbers the choice lists in 8 bits');
 if (units.size > 256 || innames.size > 256) throw new Error('def_t punit and inname number the units and the input names in 8 bits');
+w('/* the Q16.16 values of the parameters\' defaults, knob clicks and steps (def_pdef, def_pinc, def_pstep) */');
+w(`static const int32_t DEF_VALS[${VALS.length}] = {${VALS.join(', ')}};`);
 w('/* the input names, upper case, packed (def_t inname) */');
 w(`static const char DEF_INNAMES[] = ${packed([...innames.keys()])};`);
 w('/* the units, packed (def_t punit: 0 is none) */');
@@ -401,7 +429,7 @@ for (const t of TYPE_ORDER) {
   const has = d.params.length > 0;
   const n = up(t);
   const hasUnit = d.params.some((p) => p.unit), hasChoice = d.params.some((p) => p.choices);
-  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${has ? `${n}_MIN, ${n}_MAX, ${n}_DEF, ${n}_INC` : '0, 0, 0, 0'}, "${d.label.toUpperCase()}", ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? `${n}_INNAMES` : '0'}, ${has ? `${n}_LOG` : '0'}, ${hasUnit ? `${n}_UNIT` : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.top !== undefined) ? `${n}_TOP` : '0'}, ${d.params.some((p) => p.since !== undefined) ? `${n}_SINCE` : '0'}, ${has ? `${n}_STEP` : '0'}},   /* ${t} */`);
+  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${has ? `${n}_MIN, ${n}_MAX, ${rowOf(`${n}_DEF`)}, ${rowOf(`${n}_INC`)}` : '0, 0, 0, 0'}, "${d.label.toUpperCase()}", ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? rowOf(`${n}_INNAMES`) : '0'}, ${has ? rowOf(`${n}_LOG`) : '0'}, ${hasUnit ? rowOf(`${n}_UNIT`) : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.top !== undefined) ? `${n}_TOP` : '0'}, ${d.params.some((p) => p.since !== undefined) ? rowOf(`${n}_SINCE`) : '0'}, ${has ? rowOf(`${n}_STEP`) : '0'}},   /* ${t} */`);
 }
 w('};');
 // what one copy of each type costs a block, in 64 cycles: what the two-core plan balances (engine.c sched_build, #802; cpu.ts

@@ -89,7 +89,7 @@ static void alone(uint32_t trial)
     node.type = T_STEPS; node.trk = 0;
     it.eff = params; it.s.stp.pos = it.s.stp.skip = -1; it.s.stp.since = -1;
     it.s.stp.seed = 0x71625431u ^ trial;
-    memcpy(params, STEPS_DEF, sizeof params);
+    for (i = 0; i < STEPS_NPAR; i++) params[i] = def_pdef(&DEFS[T_STEPS], i);
     for (i = 0; i < STEPS_NOUT; i++)                 /* some trials leave outputs unconnected (dummy_out: not compared) */
         it.out[i] = (trial >> i) & 1u && trial >= 8u ? dummy_out : output[i];
     for (b = 0; b < 1200; b++) {

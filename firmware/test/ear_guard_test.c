@@ -142,14 +142,14 @@ int main(void)
         out = eng_find(T_OUTPUT);
         for (sc = 0; sc < (int)E.nmod && E.node[sc].type != T_SCALE; sc++)
             ;
-        check("the Output level of 13483 loads as its default (0.15), never full volume", out >= 0 && eng_get_param((uint32_t)out, OUTPUT_P_LEVEL) == DEFS[T_OUTPUT].pdef[OUTPUT_P_LEVEL]);
+        check("the Output level of 13483 loads as its default (0.15), never full volume", out >= 0 && eng_get_param((uint32_t)out, OUTPUT_P_LEVEL) == def_pdef(&DEFS[T_OUTPUT], OUTPUT_P_LEVEL));
         check("the Attenuverter's gain of 15.6 loads as it is (PAR_LIMITS: +-16)", eng_get_param((uint32_t)sc, SCALE_P_GAIN) == wide);
         eng_set_param((uint32_t)sc, SCALE_P_GAIN, 40 * ENG_ONE);
         check("a set past +-16 is held to 16", eng_get_param((uint32_t)sc, SCALE_P_GAIN) == 16 * ENG_ONE);
         eng_set_param((uint32_t)sc, SCALE_P_GAIN, -40 * ENG_ONE);
         check("... and to -16 below", eng_get_param((uint32_t)sc, SCALE_P_GAIN) == -16 * ENG_ONE);
         eng_knob_param(0, (uint32_t)out, OUTPUT_P_LEVEL, 2 * ENG_ONE);
-        check("a knob set of the Output level past its top goes to its default", eng_get_param((uint32_t)out, OUTPUT_P_LEVEL) == DEFS[T_OUTPUT].pdef[OUTPUT_P_LEVEL]);
+        check("a knob set of the Output level past its top goes to its default", eng_get_param((uint32_t)out, OUTPUT_P_LEVEL) == def_pdef(&DEFS[T_OUTPUT], OUTPUT_P_LEVEL));
         eng_set_param((uint32_t)out, OUTPUT_P_LEVEL, -ENG_ONE);
         check("below its bottom it is held to 0", eng_get_param((uint32_t)out, OUTPUT_P_LEVEL) == 0);
     }
