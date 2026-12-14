@@ -92,8 +92,8 @@ export interface ControlRow {
   effect: Effect;
   /** its words in a hint line on an FM-1 page (HINTS): the control's name, then a short word ("WHITE step") */
   hint?: string;
-  /** a row held with SEQ: its words on SEQ's sidebar (SEQ held alone a moment, help_ui.c seq_side): the other control's
-   * name, a space, then a short word ("BLACK mute"); set from SIDE below */
+  /** a row held with a button (heldBy): its words on that button's held layer (the button held alone a moment, held_ui.c):
+   * the other control's name ('_' a space in it), a space, then a short word ("BLACK mute"); set from SIDE below */
   side?: string;
   /** what it does, at length, for the editor's help (else `does`) */
   help?: string;
@@ -479,16 +479,40 @@ for (const r of CONTROLS) {
   }
 }
 
-/** SEQ's sidebar (help_ui.c seq_side): each row held with SEQ, its words there. export-defs refuses a row held with SEQ
- * that has none, and words wider than the sidebar */
+/** the held layers (held_ui.c, D-1900): each row held with one of HELD_BUTTONS, its words there. A row whose other control
+ * is a white key, a black key or any key (KEY) labels the keys on the layer's key side, its word the key side's legend;
+ * every other row is an entry of the layer's bottom bar. export-defs refuses a held row with no words, a legend wider than
+ * the key side and a bar of more than its lines */
 const SIDE: Record<string, string> = {
   mute: 'BLACK mute', solo: 'WHITE solo', 'play-once': 'PLAY play once', fill: 'FX fill', 'fill-latch': 'FX twice: latch fill',
-  undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear track', 'clear-all': 'HOME clear all',
-  'pattern-browse': 'SEL load pattern', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
+  undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear', 'clear-all': 'HOME clear all',
+  'pattern-browse': 'SEL patterns', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
   shift: 'ALGO/SELECT shift', 'rec-erase': 'K1-K4 erase locks', 'rec-erase-notes': 'LFO erase notes',
   'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry', 'swing-note': 'K3 swing note',
+  tempo: 'PRESET tempo', 'tap-tempo': 'GLO tap tempo',
+  patch: 'PRESET patches', palette: 'BLACK palette', 'palette-save': 'BLACK 1 s: save', fine: 'K1-K4 fine', 'learn-mode': 'SEL MIDI learn',
+  store: 'SAVE save preset',
+  arm: 'BLACK arm', 'step-record-there': 'WHITE step rec',
+  'roll-pitch': 'SELECT nudge', pen: 'KEY jump there', 'drum-bank-seq': 'OCT-/+ 8 rows', 'pattern-load': 'PRESET pattern',
+  'sr-preview-off': 'FX preview off', 'sr-preview-on': 'FX preview on', 'sr-note': 'KEY add/delete', 'sr-back-sel': 'BLACK_10 back',
+  accent: 'WHITE accent', 'pattern-new': 'SAVE keep copy', 'song-dup': 'K1 duplicate', 'take-accent': 'KEYS accent', 'sr-accent': 'KEYS accent',
+  tie: 'WHITE tie', 'row-drone': 'FX row drone',
 };
 for (const r of CONTROLS) if (SIDE[r.id]) r.side = SIDE[r.id];
+/** the buttons whose held layer lists their combinations (D-1900), in controls.h's order (HL_BTN). HOME's key side is the
+ * palette (pal_ui.c, D-942) */
+export const HELD_BUTTONS = ['SEQ', 'PLAY', 'HOME', 'ENV', 'REC', 'SEL', 'FX', 'LFO'] as const;
+/** the button a row's gesture holds while another control acts, for its held layer: `hold`, or FX held while the keys
+ * play (`how: 'held'`); undefined: none of HELD_BUTTONS (a held step, a held row key) */
+export function heldBy(r: ControlRow): (typeof HELD_BUTTONS)[number] | undefined {
+  const g = r.gesture;
+  const b = g.hold ?? (g.how === 'held' && g.do.length === 1 && 'button' in g.do[0] ? g.do[0].button : undefined);
+  return (HELD_BUTTONS as readonly string[]).includes(b ?? '') ? (b as (typeof HELD_BUTTONS)[number]) : undefined;
+}
+/** a held row that labels the keys on its layer's key side: a white key, a black key or any key, not one key by number
+ * (BLACK10, beyond the drawn keys, is a bar entry) */
+export const keySide = (r: ControlRow): boolean =>
+  r.gesture.do.length === 1 && 'key' in r.gesture.do[0] && ['white', 'black', 'any'].includes(r.gesture.do[0].key) && !r.gesture.do[0].n;
 
 /** a hint line on an FM-1 page (FONT_S): its rows' hints in order, two spaces apart, after `lead`; an item's `text`
  * stands for the rows named (two rows in one: "BLACK/SELECT row"); `width`: the line's field in pixels. export-defs

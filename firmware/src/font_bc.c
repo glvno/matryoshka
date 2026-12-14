@@ -16,11 +16,12 @@
 static uint8_t font_ok;                         /* the font area holds this firmware's font (font_area.c fa_scan) */
 #endif
 
-/* the font f's tables, or FONT_S's in f's line box (in fb) while the font area does not hold this firmware's font */
+/* the font f's tables, or FONT_S's in f's line box (in fb) while the font area does not hold this firmware's font (FONT_S
+ * and FONT_XS are the firmware's own) */
 static const font_t *font_use(const font_t *f, font_t *fb)
 {
 #if FONT_AREA
-    if (!font_ok && f->bits != font_s_bits) {
+    if (!font_ok && f->bits != font_s_bits && f->bits != font_xs_bits) {
         fb->h = f->h;
         fb->base = f->base;
         fb->map = font_s_map;

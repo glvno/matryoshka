@@ -322,6 +322,10 @@ A copy of a repository that goes its own way for good: it takes no regular updat
 
 A module between the keys and an engine that plays a whole chord from one key, with that key as the chord's root, after the Telepathic Instruments Orchid. Its [chord buttons](#chord-button) pick the chord.
 
+### Held layer
+
+What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys.
+
 ### ID block
 
 The range of `D-###` numbers a subject file owns, declared under its title. A file that fills its block gets a second one. The ID alone tells you which file a row lives in.

@@ -30,12 +30,9 @@ static uint8_t seq_held_used;                 /* SEQ is held and a black key mut
 #define BTN_ENV_IDX 2u                /* ENV (#197): fixed, the environment; its jack a Gate */
 #define FIXED_BTNS ((1u << BTN_GLO_IDX) | (1u << BTN_SEL_IDX) | (1u << BTN_ENV_IDX))
 static uint8_t play_turned;                   /* PRESET turned the tempo while PLAY was held: its release does not start / stop */
-static uint8_t play_hinted;                   /* PLAY held alone a moment: the bar said where the tempo is (#582) */
 static uint8_t play_auto;                     /* leds_play is told of a start or stop play once made itself (#632; the editor's
                                                * FM-1 tab plays its own play once, fm1_ui.c) */
 static uint8_t play_once_asked;               /* SEQ held + PLAY started play once: counts up (fm1_ui.c tells the page) */
-static uint32_t play_down_ms;                 /* fm1_ms of PLAY's press */
-#define PLAY_HINT_MS 600u
 static uint8_t home_turned;                   /* PRESET turned the patch, or K1..K4 turned fine, while HOME was held: its release does
                                                * not go back (#395, #340) */
 
@@ -649,9 +646,9 @@ static void panel_encoders(int32_t *st)
         help_knobs_turn(st[0], st[1]);
         return;
     }
-    if ((panel_held >> BTN_HOME & 1u) && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
-        pal_combo();                                /* HOME held + a knob (fine K1..K4, PRESET's patches): the palette's overview
-                                                     * goes, the knob does its job (#1196) */
+    if (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6])
+        hl_combo(HL_BAR);                           /* a button held + a knob: its held layer keeps its bar alone (held_ui.c,
+                                                     * D-1901; HOME's palette goes, the knob does its job, #1196) */
     for (k = 0; k < 7u; k++)                        /* MIDI out: the encoders as they turn, before anything uses them */
         if (ENC_CC[k] && st[k])
             midi_send(0xB0u, ENC_CC[k], rel_cc(st[k]));
@@ -905,8 +902,6 @@ static int chord_button_of(uint32_t n, int h)
         return (int)n;
     return n >= INV_KEY0 && eng_get_param((uint32_t)h, HARM_P_INVKEYS) >= ENG_ONE / 2 ? (int)(n - INV_KEY0 + CHORD_KEYS) : -1;
 }
-static uint8_t rec_hinted;                       /* REC held alone a moment: the bar named the tracks' black keys (#582) */
-static uint32_t rec_down_ms;                     /* fm1_ms of REC's press */
 static uint8_t rec_held_used;                    /* REC is held and a black key armed a track: its release does not record */
 /* the keys as the panel last took them (bit n: key n down) */
 static uint32_t keys_now;
@@ -934,6 +929,8 @@ static int panel_key(uint32_t n, int down, int quick)
         return 0;
     keys_now ^= bit;
     m1_keys_now(n, down);
+    if (down)
+        hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
     if (down) {                                     /* a key while a clear asks: not done (#231, #1178); the stored patterns'
                                                      * browser closes (#1202 G8) */
         seq_clear_cancel();
@@ -1331,19 +1328,12 @@ static void panel_edges(uint32_t p, uint32_t rel)
         }
         midi_btn_sent = (midi_btn_sent | po) & ~rel;
     }
-    if (p & (1u << BTN_HOME))                       /* the palette's overview (#1196, pal_ui.c): HOME held alone shows it; the
-                                                     * first edge of another button while HOME is held closes it (that combo
-                                                     * does its own job), and HOME's release */
-        pal_home_down();
-    if ((p & ~(1u << BTN_HOME)) && (panel_held >> BTN_HOME & 1u))
-        pal_combo();
+    hl_press(p);                                    /* the held layers (held_ui.c, D-1900): a button held alone a moment shows
+                                                     * one (HOME's: the palette, #1196); another button meanwhile keeps its bar
+                                                     * alone; the release closes it, before the button's own job draws */
+    hl_release(rel);
     if (rel & (1u << BTN_HOME))
         pal_home_up();
-    if (p & (1u << BTN_SEQ))                        /* SEQ's sidebar (help_ui.c, D-1489): SEQ held alone a moment shows it; its
-                                                     * release closes it, before SEQ's own job draws */
-        seq_down_ms = fm1_ms;
-    if (rel & (1u << BTN_SEQ))
-        seq_side_close();
     rel = out_combo(p, rel);
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
         help_edges(p, rel, pair);
@@ -1542,10 +1532,6 @@ static void panel_edges(uint32_t p, uint32_t rel)
     }
     if (rel & (1u << BTN_REC))
         rec_held_used = 0;
-    if (p & (1u << BTN_REC)) {
-        rec_hinted = 0;
-        rec_down_ms = fm1_ms;
-    }
     if (oct_rel & (1u << BTN_OCT_DOWN))             /* (on release: D-245) */
         octave = octave > -3 ? octave - 1 : octave;
     if (oct_rel & (1u << BTN_OCT_UP))
@@ -1653,14 +1639,11 @@ static void panel_edges(uint32_t p, uint32_t rel)
                                                      * press; neither SEQ's release nor PLAY's then does its own */
         seq_held_used = 1;
         p &= ~(1u << BTN_PLAY);
-        play_turned = play_hinted = 1;
+        play_turned = 1;
         play_once_press();
     }
-    if (p & (1u << BTN_PLAY)) {                     /* PLAY acts on release, unless PRESET turned the tempo meanwhile */
+    if (p & (1u << BTN_PLAY))                       /* PLAY acts on release, unless PRESET turned the tempo meanwhile */
         play_turned = 0;
-        play_hinted = 0;
-        play_down_ms = fm1_ms;
-    }
     if ((rel & (1u << BTN_PLAY)) && !play_turned)
         play_toggle();
 }
@@ -1683,8 +1666,7 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         if (sb_on && !cfg.midi_out && !help_on)
             sb_mout_nudge();
     }
-    if (pal_poll((panel_held & 0x3FFFu) == 1u << BTN_HOME))   /* the palette (#1196): a key's tap or hold, the overview */
-        home_turned = 1;                            /* (the overview opened: HOME's release only closes it) */
+    pal_poll();                                     /* the palette (#1196): a key's tap or hold */
     {                                               /* play once (#632): the transport as the engine starts and stops it (the
                                                      * PLAY LED, the editor's FM-1 tab); the count-in's beats in the bar */
         static int8_t run_seen = -1;
@@ -1713,46 +1695,18 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             beat_seen = 0xFFu;
         }
     }
-    if (!(panel_held >> BTN_PLAY & 1u))             /* (up: no hint until the next press's edge, panel_edges, sets its time;
-                                                     * knobs_poll can see a press before buttons_poll takes its edge) */
-        play_hinted = 1;
-    if (!(panel_held >> BTN_REC & 1u))
-        rec_hinted = 1;
-    if ((panel_held >> BTN_PLAY & 1u) && !play_turned && !play_hinted && !help_on && !sb_on
-        && fm1_ms - play_down_ms >= PLAY_HINT_MS) {   /* PLAY held alone a moment (#582): the tempo, and how it changes */
-        int panel = eng_find(T_FM1);
-        play_hinted = 1;
-        if (panel >= 0 && !eng_clock_is_external()) {
-            char m[32], num[8];
-            fmt_int(num, (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16);
-            put(put(put(m, MSG_TEMPO), num), MSG_TURN_PRESET)[0] = 0;   /* (22 characters at most) */
+    {                                               /* a button held alone a moment: its held layer (held_ui.c, D-1900) */
+        uint32_t b = hl_poll();
+        if (b == HL_HOME + 1u)
+            home_turned = 1;                        /* (HOME's palette opened: its release only closes it, D-942) */
+        if (b == HL_PLAY + 1u && eng_find(T_FM1) >= 0) {   /* PLAY's: the tempo in the top bar, the layer says how it
+                                                     * changes (D-920) */
+            char m[16], num[8];
+            fmt_int(num, (eng_get_param((uint32_t)eng_find(T_FM1), FM1_P_TEMPO) + 32768) >> 16);
+            put(put(m, MSG_TEMPO), num)[0] = 0;
             ui_msg(m, 1500);
         }
     }
-    if ((panel_held >> BTN_REC & 1u) && !rec_held_used && !rec_hinted && !help_on && !sb_on && eng_steps_count()
-        && !(panel_held >> BTN_SEQ & 1u) && fm1_ms - rec_down_ms >= PLAY_HINT_MS) {   /* REC held alone a moment (#582):
-                                                     * which black key arms which track, the armed ones marked */
-        char m[40], name[TRACK_NAME_MAX + 8], *q = put(m, "ARM:");
-        int t;
-        rec_hinted = 1;
-        for (t = 0; t < eng_steps_count() && t < 8; t++) {
-            uint32_t w;
-            seq_name((uint32_t)t, name);
-            w = 3u + str_len(name) + (seq_mod_armed(eng_steps_module((uint32_t)t)) ? 1u : 0u);
-            if ((uint32_t)(q - m) + w > 26u)   /* (as a nudge: 26 characters, D-249) */
-                break;
-            *q++ = ' ';
-            *q++ = (char)('1' + t);
-            *q++ = ' ';
-            q = put(q, name);
-            if (seq_mod_armed(eng_steps_module((uint32_t)t)))
-                *q++ = '*';
-        }
-        *q = 0;
-        ui_msg(m, 2000);
-    }
-    seq_side_poll((panel_held & 0x3FFFu) == 1u << BTN_SEQ && !seq_held_used);   /* SEQ held alone a moment (D-1486): its
-                                                     * combinations along the right edge (help_ui.c) */
     if (chord_due >= 0) {                           /* a chord button moved (#598): the chord it plays now, or the root alone */
         char m[32], name[24];
         eng_harm_name((uint32_t)chord_due, name);
@@ -1847,7 +1801,8 @@ static void panel_repaint(void)
     batt_drawn = BATT_NONE;
     if (help_on)
         help_due = 2;
-    seq_side_due = seq_side;
+    hl_due = hl_side;
+    pal_due = pal_view;
 }
 
 /* the keys while a redraw runs (#230): a full page is ~0.15 s of LCD transfers, and a note waited for all of it. main.c
@@ -1881,8 +1836,8 @@ static void panel_draw_now(void)
 {
     panel_patch_follow();
     pal_follow();                                   /* the palette's overview (pal_ui.c) and its NEXT: bar, as the card */
-    if (seq_side_due)
-        seq_side_draw();                            /* SEQ's sidebar (help_ui.c, D-1489) */
+    if (hl_due)
+        hl_draw();                                  /* a held layer's key side and bar (held_ui.c, D-1901) */
     seq_lock_follow();                              /* the SEQ page's lock view: on or off as the held step asks (#1213) */
     help_follow();                                  /* a card first (help_ui.c), then the page: under it, a dim frame */
     if (help_due)
@@ -1926,16 +1881,14 @@ static void panel_draw_now(void)
 #ifdef PANEL_ALIGN
 static void panel_align(const uint8_t *g)
 {
-    uint32_t held = ((uint32_t)g[7] | (uint32_t)g[8] << 8) & 0x3FFFu, off = panel_held & ~held;
+    uint32_t held = ((uint32_t)g[7] | (uint32_t)g[8] << 8) & 0x3FFFu, off = panel_held & ~held, on = held & ~panel_held;
     uint32_t want = g[1];
     int sr = (g[2] & 1u) != 0, sheet = (g[2] & 16u) != 0;
     if ((held & ~panel_held) >> BTN_SEL & 1u)
         sel_down_ms = fm1_ms;                       /* (as its press: a key since is the pen) */
-    if ((held & ~panel_held) >> BTN_HOME & 1u)
-        pal_home_down();                            /* (as its press: the palette's overview may show) */
-    if ((held & ~panel_held) >> BTN_SEQ & 1u)
-        seq_down_ms = fm1_ms;                       /* (as its press: SEQ's sidebar may show) */
     panel_held = (panel_held & ~0x3FFFu) | held;
+    hl_press(on);                                   /* (as its press: its held layer may show) */
+    hl_release(off);
     if (off >> BTN_SEQ & 1u)
         seq_held_used = 0;
     if (off >> BTN_REC & 1u)
