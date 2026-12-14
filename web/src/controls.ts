@@ -59,7 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase', 'live_erase_notes',
-  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue',
+  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue', 'step_note', 'length',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -242,8 +242,8 @@ export const CONTROLS: ControlRow[] = [
   { id: 'roll-view', gesture: { do: [E('SELECT')] }, does: 'next 8-pitch page', sheet: { roll: 70, live: 30 }, effect: 'roll_view', hint: 'SELECT view',
     help: 'the next or previous 8 pitches; the bar names the pitches shown' },
   { id: 'roll-pitch', gesture: { hold: 'SEL', do: [E('SELECT')] }, does: 'shift page up/down', plain: 'the view a pitch up / down', sheet: { roll: 80 }, effect: 'roll_pitch' },
-  { id: 'pen', gesture: { hold: 'SEL', do: [ANY_KEY] }, does: 'jump to pitch', when: 'roll', sheet: { roll: 90, step: 80 }, effect: 'jump', hint: 'SEL+KEY view',
-    help: 'the view jumps to that key’s pitch; in step record this writes nothing and sounds only when note preview is on' },
+  { id: 'pen', gesture: { hold: 'SEL', do: [ANY_KEY] }, does: 'jump to pitch', when: 'roll', sheet: { roll: 90 }, effect: 'jump', hint: 'SEL+KEY view',
+    help: 'the view jumps to that key’s pitch, writing nothing (in step record SEL + a key adds or deletes that pitch on the cursor’s step instead)' },
   { id: 'steps-page', gesture: { do: [B('OCT-'), B('OCT+')] }, does: 'next/prev 16 steps', when: 'long_track', sheet: { drum: 90 }, effect: 'steps_page', hint: 'OCT 17+',
     help: 'a track of more than 16 steps: the next or previous 16' },
   { id: 'drum-bank-seq', gesture: { hold: 'SEL', do: [B('OCT-'), B('OCT+')] }, does: 'other 8 rows', plain: 'the next or previous 8 drum rows', when: 'drum_banks', sheet: { drum: 92, step: 92 }, effect: 'drum_bank',
@@ -264,11 +264,11 @@ export const CONTROLS: ControlRow[] = [
   { id: 'held-velocity', gesture: { hold: 'step', do: [K('2')] }, does: 'velocity', sheet: { drum: 110 }, effect: 'velocity', hint: 'K2 vel' },
   { id: 'held-chance-select', gesture: { hold: 'step', do: [E('SELECT')] }, does: 'chance', sheet: { drum: 120 }, effect: 'chance', hint: 'SELECT chance' },
   { id: 'held-cond', gesture: { hold: 'step', do: [K('4')] }, does: 'trig condition', sheet: { drum: 125 }, effect: 'condition', hint: 'K4 cond',
-    help: 'the selected row’s note on the held step plays only when its trig condition holds (the roll: the note of the selected pitch): one click a step through OFF, FILL, NOT FILL, PRE, NOT PRE, NEI, NOT NEI, 1ST, NOT 1ST, 1:2 .. 8:8 (pass A of every B), NOT 1:2 .. NOT 8:8. A condition takes the chance’s place; the bar names it (COND 3:4) and the cell gets a blue corner' },
+    help: 'the selected row’s note on the held step plays only when its trig condition holds: one click a step through OFF, FILL, NOT FILL, PRE, NOT PRE, NEI, NOT NEI, 1ST, NOT 1ST, 1:2 .. 8:8 (pass A of every B), NOT 1:2 .. NOT 8:8. A condition takes the chance’s place; the bar names it (COND 3:4) and the cell gets a blue corner' },
   { id: 'held-ratchet', gesture: { hold: 'step', do: [E('PRESET')] }, does: 'ratchet', sheet: { drum: 126 }, effect: 'ratchet', hint: 'PRESET ratchet',
-    help: 'the selected row’s note on the held step plays 1 to 5 times inside its step, evenly spaced, each hit the gate of its slice (the roll: the note of the selected pitch); one click one more or one fewer. One past 5 is a flam: the note plays twice, its track’s FLAM apart (10 to 38 ms, a row of the track’s device page). The bar names it (RATCHET X3, FLAM, at one RATCHET OFF) and the cell is cut into as many slices (a flam: one cut a quarter in)' },
+    help: 'the selected row’s note on the held step plays 1 to 5 times inside its step, evenly spaced, each hit the gate of its slice; one click one more or one fewer. One past 5 is a flam: the note plays twice, its track’s FLAM apart (10 to 38 ms, a row of the track’s device page). The bar names it (RATCHET X3, FLAM, at one RATCHET OFF) and the cell is cut into as many slices (a flam: one cut a quarter in)' },
   { id: 'held-micro', gesture: { hold: 'step', do: [B('OCT-'), B('OCT+')] }, does: 'microtiming', plain: 'micro timing', sheet: { drum: 127 }, effect: 'micro', hint: 'OCT micro',
-    help: 'micro timing: the selected row’s note on the held step plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way (the roll: the note of the selected pitch). An early note on a pass’s first step plays at the end of the pass before when the pattern plays again. The bar names it (MICRO +5/24, MICRO OFF) and the cell gets a lilac foot, left early, right late' },
+    help: 'micro timing: the selected row’s note on the held step plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way. An early note on a pass’s first step plays at the end of the pass before when the pattern plays again. The bar names it (MICRO +5/24, MICRO OFF) and the cell gets a lilac foot, left early, right late' },
   { id: 'held-row-offset', gesture: { hold: 'row', do: [B('OCT-'), B('OCT+')] }, does: 'row offset', plain: 'the drum row’s feel offset', sheet: { drum: 128 }, effect: 'row_offset',
     help: 'the held row’s feel offset (the Drum map’s OFF 1..8 row for it): every note of that row plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way, on top of each note’s own micro timing, the track’s FEEL and HUMAN. The row sounds as its key goes down, as a black key does. The bar names it (SNARE OFFSET +5/24, SNARE OFFSET 0); the Drum map’s device page shows the same row' },
   { id: 'lock-pages', gesture: { hold: 'step', do: [E('ALGO')] }, does: 'p-lock pages', sheet: { drum: 150 }, effect: 'lock_page', hint: 'ALGO lock',
@@ -303,7 +303,7 @@ export const CONTROLS: ControlRow[] = [
     help: 'ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes' },
   // (the pattern playing's rows, D-1462: LEN, RATE, SWING (its own on patterns 2..64) and the track's GATE without leaving the steps)
   { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the pattern's LEN, RATE, SWING and the track's GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
-    help: 'with no step held (and not in step record, where K4 is the cursor): K1 the length, K2 the rate and K3 the swing of the pattern playing, K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
+    help: 'with no step held (and not in step record, where K4 is the cursor and, on the piano roll, K2 and K3 the velocity and length of the cursor’s step): K1 the length, K2 the rate and K3 the swing of the pattern playing, K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
 
   // ---- STEP RECORD (#532, D-804)
   { id: 'sr-keys', gesture: { do: [{ key: 'keys' }] }, does: 'play, let go: write', sheet: { step: 20 }, effect: 'write', hint: 'KEYS note',
@@ -320,6 +320,14 @@ export const CONTROLS: ControlRow[] = [
   { id: 'sr-accent', gesture: { do: [B('FX')], how: 'held' }, does: 'accent', sheet: { step: 50 }, effect: 'accent', hint: 'FX acc' },
   { id: 'sr-cursor', gesture: { do: [K('4')] }, does: 'cursor, held: tie', sheet: { step: 60 }, effect: 'cursor', hint: 'K4 move',
     help: 'no key held: the cursor, nothing written; past the last step it wraps to step 1. Keys held: each click right ties their notes onto the next step, as LFO does, so a long note is drawn by turning; each click left takes back the last tie, never before the step the notes started on, while all of them are still held' },
+  // (step editing on the piano roll, #1925, D-1577: the cursor's step is the held step, its notes named on the info line
+  // and lit on the keys; Circuit's add / delete, Push's knobs)
+  { id: 'sr-note', gesture: { hold: 'SEL', do: [ANY_KEY] }, does: 'add/delete note', plain: 'add or delete that note on the step', when: 'roll', sheet: { step: 62 }, effect: 'step_note', hint: 'SEL+KEY add/del',
+    help: 'piano roll: a key whose note is on the cursor’s step (lit) deletes that note, with its condition, ratchet and micro timing (E4 DELETED); any other key adds its pitch to the step, as long and as loud as the step’s longest note, or one step at 100 on an empty step (D#4 ADDED LEN 4). The cursor stays and the view jumps to the pitch. To change a note, add the new one first, then delete the old one, so it keeps the step’s length and velocity. While keys of a chord are held it only moves the view' },
+  { id: 'sr-velocity', gesture: { do: [K('2')] }, does: 'step velocity', plain: 'velocity of the notes on the step', when: 'roll', sheet: { step: 64 }, effect: 'velocity', hint: 'K2 vel',
+    help: 'piano roll: every note on the cursor’s step gets the velocity the info line shows (its longest note’s) plus one a click, five turned fast, 1 to 127 (VEL 96)' },
+  { id: 'sr-length', gesture: { do: [K('3')] }, does: 'step length', plain: 'length of the notes on the step', when: 'roll', sheet: { step: 66 }, effect: 'length', hint: 'K3 len',
+    help: 'piano roll: every note on the cursor’s step gets the length the info line shows (its longest note’s) plus one step a click, from 1 step to the pattern’s length; past the last step it ties across the loop point (LEN 2)' },
   { id: 'sr-back', gesture: { do: [{ key: 'black', n: 10 }] }, does: 'back, clear step', sheet: { step: 70 }, effect: 'back_clear', hint: 'BLACK 10 del',
     help: 'the cursor back one step and that step cleared; on a drum grid whose black key 10 plays a row (10 rows or more), black key 10 writes that row and SEL + black key 10 goes back' },
   { id: 'sr-back-sel', gesture: { hold: 'SEL', do: [{ key: 'black', n: 10 }] }, does: 'back, clear step', when: '!roll', sheet: { step: 72 }, effect: 'back_clear', hint: 'SEL+BLACK 10 del',
@@ -436,6 +444,8 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   // step record
   'sr-end': 'stop step recording', 'sr-keys': 'play a note; letting go writes it and moves on', 'sr-chord': 'press keys together to write a chord',
   'sr-rest': 'write a rest (with keys held: tie the note on)', 'sr-accent': 'accent the notes you write',
+  'sr-note': 'add or delete that note on the step (lit keys: on it)', 'sr-velocity': 'set the velocity of the notes on the step',
+  'sr-length': 'set the length of the notes on the step',
   'sr-cursor': 'move the cursor without writing', 'sr-back': 'go back a step and clear it', 'sr-back-sel': 'go back a step and clear it', 'sr-live': 'start playback and keep recording live',
   // a live take
   take: 'play the keys to record notes into the track', 'take-accent': 'record accented notes', 'take-erase': 'erase the notes the playhead passes while LFO is held',
@@ -483,6 +493,7 @@ export const HINTS: HintLine[] = [
   // the SEQ page's line under the grid (seq_ui.c seq_grid_draw)
   // (#582 p7: LFO's two jobs apart, the tie with a key held; K4's move left to the sheet for the room)
   { id: 'step_record', items: ['sr-keys', { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228 },
+  { id: 'step_roll', items: ['sr-note', 'sr-velocity', 'sr-length'], width: 228 },
   { id: 'step_silent', items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228 },
   { id: 'live', items: ['take', 'roll-view', 'octave', 'take-accent'], width: 228 },
   { id: 'held_drum', lead: 'HELD:', items: ['held-velocity', 'held-chance-select', 'lock-pages'], width: 228 },

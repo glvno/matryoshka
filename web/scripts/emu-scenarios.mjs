@@ -3127,10 +3127,9 @@ async function main() {
       await emu.waitOwnPage(3000);
     },
     // the owner on the rig, 2026-11-02 (D-804, D-809): REC from a stop starts step record on the page's first step, never
-    // where the cursor last was. In step record on the roll SEL held + a key wrote its note off screen and SEL's release
-    // opened the SONG page; SEL held + any key, white or black, is the pen there too: the view jumps to the fixed page of
-    // 8 pitches that holds the key's pitch, nothing is written, the cursor stays. A held step's K1 moves the view the same
-    // way. Silver Box's PATTERN; the keys' octave is the FM-1's, so each pitch is checked at the one octave that fits
+    // where the cursor last was. In step record on the roll SEL held + any key, white or black, moves the view as the pen
+    // does: to the fixed page of 8 pitches that holds the key's pitch, the cursor staying; and it adds that pitch to the
+    // cursor's step or deletes it from it (D-1577, #1925). Silver Box's PATTERN; the keys' octave is the FM-1's, so each pitch is checked at the one octave that fits
     // every check. #549: the editor's copy of the FM-1 gets no SEQ-page keys, so it takes SEL's release after the pen (and
     // REC's after REC held + a key) as a tap and guesses wrong; the FM-1's REC must still do what it does there (step
     // record on or off, never a live take), the transport stays stopped, and the editor sends no TRANSPORT
@@ -3143,7 +3142,7 @@ async function main() {
       let octs = [-3, -2, -1, 0, 1, 2, 3];
       /** the octaves at which key n's pitch is on the page the bar names (narrowing `octs`) */
       const penShows = async (n) => {
-        await emu.elapse(400);
+        await emu.elapse(1100);                     // (past the bar's ADDED / DELETED message, 800 ms)
         const ok = [];
         for (const o of octs) if (await emu.text(pageOf(53 + n + 12 * o))) ok.push(o);
         octs = ok;
@@ -3178,8 +3177,9 @@ async function main() {
       await check('roll pen: SEL + black key 1: its own pitch\'s page, not a row', await penShows(1), `octaves ${octs}`);
       await emu.key(B.scl, false);
       await emu.elapse(400);
-      ns = await trackNotes();
-      await check('roll pen: nothing written, the cursor stays (STEP 1), SEL\'s release opens no SONG page', ns.length === 1
+      ns = await notesUntil((x) => x.length === 2);
+      await check('roll pen: step 1\'s F3 (lit) deleted, G5 and F#3 added on step 1 (D-1577), the cursor stays (STEP 1), SEL\'s release opens no SONG page',
+        ns.length === 2 && ns.every((n) => n.at === 0 && n.len === 1) && Math.abs(ns[0].note - ns[1].note) === 25
         && (await emu.text('STEP 1')) && !(await emu.text('SONG 1')), fmt(ns));
       await emu.snap('roll-pen-step-record');
       await emu.tap(B.rec);

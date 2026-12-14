@@ -77,6 +77,169 @@ static int sr_whole_same(void)
     return !n;
 }
 
+/* SEL held + key n in step record */
+static void sr_sel_key(uint32_t n)
+{
+    panel_held |= 1u << BTN_SEL;
+    panel_edges(1u << BTN_SEL, 0);
+    loop();
+    sr_tap_key(n);
+    panel_held &= ~(1u << BTN_SEL);
+    panel_edges(0, 1u << BTN_SEL);
+    loop();
+    later(200);
+}
+/* the track's note words now, as their count (into w) */
+static int sr_words(int mod, uint32_t *w)
+{
+    const uint32_t *ws;
+    int i, n = eng_steps_notes((uint32_t)mod, &ws);
+    for (i = 0; i < n; i++)
+        w[i] = ws[i];
+    return n;
+}
+/* a CC sent since mlog entry `from` */
+static int sr_cc_since(int from)
+{
+    int i, cc = 0;
+    for (i = from; i < mlen; i++)
+        cc |= (mlog[i][0] & 0xF0u) == 0xB0u;
+    return cc;
+}
+
+/* PANEL_SNAP_STEPEDIT=dir: step editing's screens as dir/NAME.ppm, with the keys' LEDs as dir/NAME.keys (three masks,
+ * bit n key n: bright, middle, dim), to look at (#1925) */
+static void snap_stepedit(const char *name)
+{
+    char path[512];
+    const char *d = getenv("PANEL_SNAP_STEPEDIT");
+    FILE *f;
+    if (!d)
+        return;
+    ui_dirty = 2;
+    loop();
+    snprintf(path, sizeof path, "%s/%s.ppm", d, name);
+    snap_to(path);
+    snprintf(path, sizeof path, "%s/%s.keys", d, name);
+    if ((f = fopen(path, "w"))) {
+        fprintf(f, "%u %u %u\n", (unsigned)host_led_mask(fm1_led, 14), (unsigned)host_led_mask(fm1_led_mid, 14),
+                (unsigned)host_led_mask(fm1_led_dim, 14));
+        fclose(f);
+    }
+}
+/* step editing on the roll in step record (#1925, D-1577, D-1578; the design page's example): the cursor's step is the
+ * held step, its notes on the info line and lit on the keys; SEL + a lit key deletes that note, SEL + an unlit key adds
+ * its pitch with the step's longest note's length and velocity; K3 / K2 set the length / velocity of every note on the
+ * step and send no CC; the run is one undo */
+static void steprec_edit_suite(int pat)
+{
+    static uint32_t before[TRACK_NOTES_MAX], after[TRACK_NOTES_MAX], now[TRACK_NOTES_MAX];
+    static const uint32_t ex[] = {                       /* step 1: C4 E4 G4, 4 steps; step 13: C4 D#4 2 steps, G4 4 at 90 */
+        0u | 3u << 6 | 60u << 12 | 100u << 19, 0u | 3u << 6 | 64u << 12 | 100u << 19, 0u | 3u << 6 | 67u << 12 | 100u << 19,
+        12u | 1u << 6 | 60u << 12 | 100u << 19, 12u | 1u << 6 | 63u << 12 | 100u << 19, 12u | 3u << 6 | 67u << 12 | 90u << 19,
+    };
+    uint32_t keys = 1u << K_C4 | 1u << K_E4 | 1u << K_G4, d4s = 10u;   /* (key 10: D#4) */
+    int nb, na, i, same, at;
+    if (page != PAGE_SEQ)
+        page_set(PAGE_SEQ);
+    seq_select(1);
+    octave = 0;
+    (void)eng_steps_set_notes((uint32_t)pat, ex, sizeof ex / sizeof ex[0]);
+    (void)eng_steps_time_set((uint32_t)pat, 0, 60, 3, 0);   /* (C4 a ratchet, G4 a condition: the details a delete keeps) */
+    (void)eng_steps_cond_set((uint32_t)pat, 0, 67, 4);
+    seq_sync(pat);
+    nb = sr_words(pat, before);
+    sr_begin(0);
+    later(1100);
+    check("step editing: step record on step 1 of the roll, the info line names its notes, the longest's length and velocity",
+          sr_on && sr_k == 0u && !strcmp(seq_grid_text[0], MSG_BAR_STEP "1: C4 E4 G4  " MSG_STEP_LEN "4  " MSG_STEP_VEL "100"));
+    check("  the keys of its notes lit at the middle level (not bright), C5 still dim; the hint line SEL+KEY add/del, K2, K3",
+          (host_led_mask(fm1_led_mid, 14) & keys) == keys && !(host_led_mask(fm1_led, 14) & keys)
+          && (host_led_mask(fm1_led_dim, 14) >> 19 & 1u) && !strcmp(seq_grid_text[2], HINT_STEP_ROLL)
+          && text_w(&FONT_S, seq_grid_text[2], -1) <= 228u);
+    snap_stepedit("1-step1");
+
+    /* fix A: E4 becomes D#4 by add + delete; C4 and G4 keep their details */
+    sr_sel_key(d4s);
+    check("SEL + D#4 (unlit): D#4 added on step 1 with the step's length and velocity, the cursor stays, the bar says so",
+          sr_len_at(pat, 0, 63) == 4u && sr_vel_at(pat, 0, 63) == 100u && sr_k == 0u && sr_on && page == PAGE_SEQ
+          && !strcmp(msg_text, "D#4" MSG_NOTE_ADDED "4") && (host_led_mask(fm1_led_mid, 14) >> d4s & 1u));
+    snap_stepedit("2-add-d#4");
+    sr_sel_key(K_E4);
+    check("SEL + E4 (lit): E4 deleted; C4 keeps its ratchet, G4 its condition, D#4 stays; the bar says E4 DELETED",
+          !sr_len_at(pat, 0, 64) && sr_len_at(pat, 0, 60) == 4u && ENG_TIME_RATCHET(eng_steps_time((uint32_t)pat, 0, 60)) == 3u
+          && eng_steps_cond((uint32_t)pat, 0, 67) == 4u && sr_len_at(pat, 0, 63) == 4u && sr_k == 0u
+          && !strcmp(msg_text, "E4" MSG_NOTE_DELETED) && !(host_led_mask(fm1_led_mid, 14) >> K_E4 & 1u)
+          && !strcmp(seq_grid_text[0], MSG_BAR_STEP "1: C4 D#4 G4  " MSG_STEP_LEN "4  " MSG_STEP_VEL "100"));
+    snap_stepedit("3-delete-e4");
+    check("  drawn in place = drawn whole", sr_whole_same());
+
+    /* fix C: K3 sets every note on step 13 to 2 steps; K2 their velocity; K1..K3 send no CC */
+    enc(5, 12);
+    later(200);
+    check("K4 to step 13: its notes named, the longest (G4, 4 steps, 90) gives LEN and VEL",
+          sr_k == 12u && !strcmp(seq_grid_text[0], MSG_BAR_STEP "13: C4 D#4 G4  " MSG_STEP_LEN "4  " MSG_STEP_VEL "90"));
+    at = mlen;
+    later(500);
+    enc(4, -2);
+    check("K3 two clicks left: every note on step 13 two steps long, velocities kept, the bar says LEN 2",
+          sr_len_at(pat, 12, 60) == 2u && sr_len_at(pat, 12, 63) == 2u && sr_len_at(pat, 12, 67) == 2u
+          && sr_vel_at(pat, 12, 60) == 100u && sr_vel_at(pat, 12, 67) == 90u && !strcmp(msg_text, MSG_STEP_LEN "2") && sr_k == 12u);
+    snap_stepedit("4-step13-len2");
+    later(500);
+    enc(3, 1);
+    check("K2 one click right: every note on step 13 at the longest's (the first of the equal: C4's) velocity + 1, lengths kept",
+          sr_vel_at(pat, 12, 60) == 101u && sr_vel_at(pat, 12, 63) == 101u && sr_vel_at(pat, 12, 67) == 101u
+          && sr_len_at(pat, 12, 67) == 2u && !strcmp(msg_text, MSG_STEP_VEL "101"));
+    na = sr_words(pat, after);
+    later(500);
+    enc(2, 1);
+    for (i = 0, same = sr_words(pat, now) == na; same && i < na; i++)
+        same = after[i] == now[i];
+    check("K1 in step record: nothing changes; K1..K3 sent no MIDI CC", same && !sr_cc_since(at));
+    later(500);
+    enc(4, 40);
+    check("  K3 far right: up to the pattern's length, tied across the loop point", sr_len_at(pat, 12, 60) == (uint32_t)seq_len(pat)
+          && (eng_steps_note((uint32_t)pat, 12, 60) & ENG_NOTE_WRAP));
+    later(500);
+    enc(4, -40);
+    check("  K3 far left: one step, no longer tied round", sr_len_at(pat, 12, 60) == 1u && !(eng_steps_note((uint32_t)pat, 12, 60) & ENG_NOTE_WRAP));
+
+    /* an empty step: the step record defaults; K2 / K3 do nothing there */
+    enc(5, -10);
+    later(200);
+    check("K4 to step 3 (empty): the info line says EMPTY", sr_k == 2u && !strcmp(seq_grid_text[0], MSG_BAR_STEP "3:" MSG_STEP_EMPTY));
+    snap_stepedit("5-empty");
+    na = sr_notes(pat);
+    enc(4, 1);
+    check("  K3 there: nothing", sr_notes(pat) == na && !sr_len_at(pat, 2, 65));
+    sr_sel_key(K_F4);
+    check("SEL + F4 on the empty step: F4 one step at 100", sr_len_at(pat, 2, 65) == 1u && sr_vel_at(pat, 2, 65) == STEP_VEL
+          && !strcmp(msg_text, "F4" MSG_NOTE_ADDED "1"));
+
+    /* a chord held: SEL + a key is only the pen */
+    sr_down(K_D4);
+    na = sr_notes(pat);
+    sr_sel_key(K_B3);
+    check("keys of a chord held: SEL + a key writes nothing (the pen)", sr_notes(pat) == na && !sr_len_at(pat, 2, 59));
+    sr_up(K_D4);
+
+    /* the run is one undo */
+    tap(BTN_REC);
+    panel_held |= 1u << BTN_SEQ;
+    panel_edges(1u << BTN_SEQ, 0);
+    tap(BTN_GLO);
+    panel_held &= ~(1u << BTN_SEQ);
+    panel_edges(0, 1u << BTN_SEQ);
+    loop();
+    na = sr_words(pat, after);
+    for (i = 0, same = na == nb; same && i < na; i++)
+        same = after[i] == before[i];
+    check("REC, then SEQ + GLO: one undo takes the whole run back (the adds, the delete, the knobs)", !sr_on && same
+          && !strcmp(msg_text, MSG_UNDONE));
+    sr_empty(pat);
+}
+
 static void steprec_suite(void)
 {
     int pat, drums, map;
@@ -123,7 +286,7 @@ static void steprec_suite(void)
     cy = GRID_Y + GRID_RH * 1u + GRID_CH - 1u;
     check("  the cursor's column: its empty cells tinted, a sky tick under it; the next column plain",
           px(cx, cy) == C_CUR && px(cx, GRID_CUR_Y) == P_SKY && px(seq_grid_x(3) + 5u, cy) != C_CUR && px(seq_grid_x(3) + 5u, GRID_CUR_Y) == C_BG);
-    check("  the hint line: the keys, LFO, K4, REC; the track line black key 10", !strcmp(seq_grid_text[2], HINT_STEP_RECORD)
+    check("  the hint line: SEL+KEY add/del, K2, K3 (the roll); the track line black key 10", !strcmp(seq_grid_text[2], HINT_STEP_ROLL)
           && text_w(&FONT_S, seq_grid_text[2], -1) <= 228u && strstr(seq_grid_text[1], HINT_ROW_SR_BACK));
     check("  drawn in place = drawn whole", sr_whole_same());
 
@@ -184,9 +347,9 @@ static void steprec_suite(void)
     check("  C4's key at octave +1 writes C5 on step 3", sr_len_at(pat, 2, 72) == 1u && sr_k == 3u);
     tap(BTN_OCT_DOWN);
 
-    /* the pen in step record (the owner on the rig, 2026-11-02): SEL held + any key, white or black, jumps the roll to
-     * that key's pitch (its fixed page when off screen, D-809) and sounds it; nothing is written, the cursor stays, and
-     * SEL's release opens no SONG page. Before: the key wrote its note off screen and SEL's release opened the SONG page */
+    /* SEL held + any key in step record, white or black, jumps the roll to that key's pitch (its fixed page when off
+     * screen, D-809), as the pen (the owner on the rig, 2026-11-02), and adds that pitch to the cursor's step or deletes it
+     * (D-1577); the cursor stays, and SEL's release opens no SONG page */
     {
         int before = sr_notes(pat);
         uint32_t k0 = sr_k;
@@ -197,13 +360,18 @@ static void steprec_suite(void)
         steps_inst((uint32_t)pat)->s.stp.hit = 0;
         sr_tap_key(K_G4);
         later(1100);
-        check("SEL held + G4's white key in step record: the pen, the view on G4's page (E4-B4), the row G4, heard, nothing written, the cursor stays",
+        check("SEL held + G4's white key in step record: the view on G4's page (E4-B4), the row G4, heard, G4 added on the cursor's step, the cursor stays",
               sr_on && seq_roll_lo == 64u && seq_grid_note(-1, seq_row) == 67u && steps_inst((uint32_t)pat)->s.stp.hit
-              && sr_notes(pat) == before && sr_k == k0 && bar_shows(MSG_BAR_STEP "4/16  PATTERN" MSG_BAR_ARM " E4-B4 P01", C_ACC));
+              && sr_len_at(pat, k0, 67) == 1u && sr_notes(pat) == before + 1 && sr_k == k0
+              && bar_shows(MSG_BAR_STEP "4/16  PATTERN" MSG_BAR_ARM " E4-B4 P01", C_ACC));
+        sr_tap_key(K_G4);
+        check("  SEL + G4 again (now lit): deleted", sr_notes(pat) == before && !sr_len_at(pat, k0, 67));
         sr_tap_key(1u);                                 /* black key 1: F#3 */
-        check("  SEL + black key 1: its own pitch (F#3), not a row; the view on C3-G3, nothing written", seq_roll_lo == 48u
-              && seq_grid_note(-1, seq_row) == 54u && sr_notes(pat) == before && sr_k == k0);
+        check("  SEL + black key 1: its own pitch (F#3), not a row; the view on C3-G3, F#3 added", seq_roll_lo == 48u
+              && seq_grid_note(-1, seq_row) == 54u && sr_len_at(pat, k0, 54) == 1u && sr_k == k0);
+        sr_tap_key(1u);
         sr_tap_key(3u);                                 /* G#3: back on G#3-D#4 */
+        sr_tap_key(3u);
         panel_held &= ~(1u << BTN_SEL);
         panel_edges(0, 1u << BTN_SEL);
         loop();
@@ -305,7 +473,8 @@ static void steprec_suite(void)
     oct_pair();
     check("OCT- + OCT+: the controls sheet says STEP RECORD", help_on && help_state() == HS_STEP && on_screen("STEP RECORD")
           && help_rows_shown(0));
-    check("  every row fits the card", sheet_fits() && help_rows(0, (const char **)sr_rows) <= HC_VIS + 3u);
+    check("  every row fits the card", sheet_fits() && help_rows(0, (const char **)sr_rows) <= HC_VIS + 5u);   /* (the roll's
+                                                        * step editing, D-1577: SEL + a key, K2, K3 for the pen) */
     tap(BTN_HOME);
     check("  HOME closes the sheet; step record goes on", !help_on && sr_on && page == PAGE_SEQ);
 
@@ -422,6 +591,7 @@ static void steprec_suite(void)
     check("preview enabled again: new notes sound and write", sr_preview && thru_heard(th0, (uint32_t)pat, 62u)
           && sr_len_at(pat, 3, 62) == 1u && sr_k == 4u && page == PAGE_SEQ);
     tap(BTN_REC);
+    steprec_edit_suite(pat);
     sr_preview = 0;                                      /* the preference must not silence drum entry */
 
     /* a drum grid: the live take's rule (D-805) */

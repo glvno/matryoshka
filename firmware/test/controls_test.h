@@ -206,6 +206,9 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_CHORD: return a->notes_n >= b->notes_n + 2 && a->sr_k != b->sr_k;
     case CE_REST: case CE_CURSOR: return a->sr_k != b->sr_k && same_notes;
     case CE_BACK_CLEAR: return a->sr_k != b->sr_k && a->notes_n <= b->notes_n;
+    case CE_STEP_NOTE: return a->notes_n != b->notes_n && a->sr_k == b->sr_k && a->sr_on;   /* (D-1577: a note added to the
+                                                        * cursor's step, the cursor staying) */
+    case CE_LENGTH: return same_notes && a->len_sum != b->len_sum && a->vel_sum == b->vel_sum;
     case CE_LIVE: return a->run && !b->run;
     case CE_END: return b->sr_on && !a->sr_on;
     case CE_PREVIEW: return a->preview != b->preview && a->sr_on && a->sr_k == b->sr_k && a->notes_sum == b->notes_sum;
@@ -841,6 +844,18 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
     later(50);
 }
 
+/* what the row's state needs before its snapshot: K2 / K3 in step record on the roll set the cursor's step's notes
+ * (D-1577), so the step gets one */
+static void ct_prep(const ctl_row_t *r)
+{
+    if (sr_on && ct_mod >= 0 && seq_map() < 0 && (r->effect == CE_VELOCITY || r->effect == CE_LENGTH)
+        && !eng_steps_note((uint32_t)ct_mod, sr_k, 60u)) {
+        eng_steps_toggle((uint32_t)ct_mod, sr_k, 60u, STEP_VEL);
+        seq_sync(ct_mod);
+        loop();
+    }
+}
+
 /* the sheet of state s's tab t lists row i now */
 static int ct_listed(uint32_t i, uint32_t t)
 {
@@ -930,6 +945,7 @@ static void controls_suite(void)
                             if (dir < 0 && r->nalt == 2u)   /* (the other way: OCT+ first, then OCT- has a page to go back to) */
                                 ct_drive(r, alt ^ 1u, 1);
                             ct_mod = seq_module();
+                            ct_prep(r);
                             msg_text[0] = 0;
                             ct_take(&b);
                             ct_drive(r, alt, dir);

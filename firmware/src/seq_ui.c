@@ -9,7 +9,9 @@
  * REC tapped while stopped starts step record on the first visible step; REC + a white key starts on that step.
  * Keys held together make a chord; the last release writes it and moves the cursor. LFO rests or ties held notes,
  * FX accents, K4 moves the cursor, and black key 10 clears the previous step. REC, HOME and SEQ end step record;
- * PLAY turns it into a live take. SEL + FX toggles piano-roll preview without changing what is written. Preview starts
+ * PLAY turns it into a live take. On the roll the cursor's step is edited as a held step (D-1577): the info line names its
+ * notes and their keys light, SEL + a key adds or deletes that pitch, K3 / K2 set its notes' length / velocity.
+ * SEL + FX toggles piano-roll preview without changing what is written. Preview starts
  * on at power-on. The drum grid keeps sounding its entered notes regardless of the piano-roll preview choice.
  *
  * ALGO picks the track, PRESET the pattern, SEL tapped the song page. REC + a black key arms a track and SEQ + a
@@ -493,7 +495,7 @@ static void seq_leds(void)
 {
     int mod = seq_module(), pos = mod >= 0 ? eng_steps_pos((uint32_t)mod) : -1;
     int blink = (fm1_ms / 200u) & 1u, kbd = seq_play_keys(), map = seq_map();
-    uint32_t n, rows = 0, rn = mod >= 0 ? seq_grid_note(map, seq_row) : 0u, sel = seq_rl_first() + seq_row;
+    uint32_t n, rows = 0, rn = mod >= 0 ? seq_grid_note(map, seq_row) : 0u, sel = seq_rl_first() + seq_row, step = 0;
     if (mod >= 0) {                              /* the rows with notes, bit b: black key b's row (the roll's: 7 - b) */
         const uint32_t *ws;
         int i, nn = eng_steps_notes((uint32_t)mod, &ws), k;
@@ -507,13 +509,20 @@ static void seq_leds(void)
                 if (((ws[i] >> 12) & 127u) == note && (int)(ws[i] & 63u) < seq_len(mod))
                     rows |= 1u << r;
         }
+        for (i = 0; sr_on && map < 0 && i < nn; i++) {   /* step record on the roll: the keys of the cursor's step's notes
+                                                     * (D-1577), bit n: key n */
+            k = (int)((ws[i] >> 12) & 127u) - 53 - 12 * octave;
+            if ((ws[i] & 63u) == sr_k && (ws[i] >> 19 & 127u) && k >= 0 && k < 27)
+                step |= 1u << k;
+        }
     }
     for (n = 0; n < 27u; n++) {
         int w = seq_white(n), b = seq_black(n), lit = 0, mid = 0, dim = 0;
         if (kbd || sr_on) {                      /* the armed track's keyboard, step record's: the keys held bright, every */
             uint32_t note = (uint32_t)clampi(53 + (int32_t)n + 12 * octave, 0, 127);   /* C dim (to find your place; */
-            lit = (int)((sr_on ? sr_keys : ent_keys) >> n & 1u);                       /* a drum grid: its rows' keys) */
-            dim = !lit && (sr_on && map >= 0 ? drum_key_row(seq_rl_n, b) >= 0 : note % 12u == 0u);
+            lit = (int)((sr_on ? sr_keys : ent_keys) >> n & 1u);                       /* a drum grid: its rows' keys; */
+            mid = !lit && (step >> n & 1u);                                            /* the cursor's step's notes mid) */
+            dim = !lit && !mid && (sr_on && map >= 0 ? drum_key_row(seq_rl_n, b) >= 0 : note % 12u == 0u);
         } else if (mod >= 0 && b >= 0 && map >= 0) {   /* a drum track's rows: the keys' 11 (D-520), the selected one bright
                                                      * (blinking: the track or the row muted), the others with notes dim
                                                      * (blinking: the row muted, #1510) */
@@ -1249,15 +1258,23 @@ static void sr_preview_toggle(void)
     ui_dirty = ui_dirty ? ui_dirty : 1;
 }
 
+static void sr_pitch_edit(int mod, uint32_t n);
 /* Step-record keys, or drum-grid rows and steps. Piano-roll playing is handled by panel_key. */
 static void seq_key(uint32_t n, int down)
 {
     int w = seq_white(n), b = seq_black(n), mod = seq_module(), map = seq_map();
     int fx = (int)(panel_held >> BTN_ACC & 1u) && !seq_fill;
-    if (sr_on) {                                 /* (on the roll SEL held + any key is the pen, D-804: nothing written) */
+    if (sr_on) {                                 /* (on the roll SEL held + any key adds its pitch to the cursor's step or
+                                                  * deletes it, D-1577; while keys of a chord are held, the pen: nothing
+                                                  * written) */
         if (down && mod >= 0 && map < 0 && (panel_held >> BTN_PEN & 1u)) {
+            if (!sr_guard())
+                return;
             seq_roll_aim(mod);
-            seq_pen(mod, n);
+            if (sr_keys)
+                seq_pen(mod, n);
+            else
+                sr_pitch_edit(mod, n);
             ui_dirty = ui_dirty ? ui_dirty : 1;
             return;
         }
@@ -1575,6 +1592,154 @@ static void seq_value(int32_t note_clicks, int32_t vel_clicks, int fast)
     seq_sync(mod);
     seq_held_msg(map, w);
     ui_dirty = ui_dirty ? ui_dirty : 1;
+}
+
+/* ---- step record's step editing on the roll (#1925, D-1577, D-1578: Circuit's step editing with Push's knobs). The
+ * cursor's step stands for a held step: the info line names its notes, their keys light at the middle level (seq_leds),
+ * SEL held + a key adds that pitch to it or deletes it, K3 sets the length and K2 the velocity of all its notes. Each
+ * edit goes into the run's undo (sr_start). Not while keys of a chord are held: the chord's write would lay the track as
+ * it was when its first key went down over the edit (sr_write) */
+
+/* the cursor's step's longest note (the first of the longest), 0 none: the length and velocity the step shows, an added
+ * note takes and K2 / K3 start from */
+static uint32_t sr_step_main(int mod)
+{
+    const uint32_t *ws;
+    int i, nn = eng_steps_notes((uint32_t)mod, &ws);
+    uint32_t x = 0;
+    for (i = 0; i < nn; i++)
+        if ((ws[i] & 63u) == sr_k && (ws[i] >> 19 & 127u) && (!x || ((ws[i] >> 6) & 63u) > ((x >> 6) & 63u)))
+            x = ws[i];
+    return x;
+}
+
+/* the info line in step record on the roll (line: 64 bytes): STEP 1: C4 E4 G4  LEN 4  VEL 100 (the longest note's), the
+ * names that do not fit the line's 224 px counted as +n; a step without notes STEP 1: EMPTY */
+static void sr_info(int mod, char *line)
+{
+    const uint32_t *ws;
+    int i, nn = eng_steps_notes((uint32_t)mod, &ws);
+    uint32_t x = sr_step_main(mod), more = 0, room;
+    char num[8], tail[20], *p, *q;
+    if (x) {
+        fmt_int(num, (int32_t)((x >> 6) & 63u) + 1);
+        q = put(put(put(tail, "  "), MSG_STEP_LEN), num);
+        fmt_int(num, (int32_t)((x >> 19) & 127u));
+        put(put(put(q, "  "), MSG_STEP_VEL), num)[0] = 0;
+    } else
+        put(tail, MSG_STEP_EMPTY)[0] = 0;
+    room = 224u - 24u - text_w(&FONT_S, tail, -1);   /* (24 px for a +n) */
+    fmt_int(num, (int32_t)sr_k + 1);
+    p = put(put(put(line, MSG_BAR_STEP), num), ":");
+    for (i = 0; i < nn; i++)
+        if ((ws[i] & 63u) == sr_k && (ws[i] >> 19 & 127u)) {
+            if (!more && p - line <= 30) {       /* (at most 35 + 5 + 17 characters) */
+                q = seq_note_name(put(p, " "), (ws[i] >> 12) & 127u);
+                *q = 0;
+                if (text_w(&FONT_S, line, -1) <= room) {
+                    p = q;
+                    continue;
+                }
+            }
+            more++;
+        }
+    if (more) {
+        fmt_int(num, (int32_t)more);
+        p = put(put(p, " +"), num);
+    }
+    put(p, tail)[0] = 0;
+}
+
+/* the track's notes with an edit (w, m) into the engine, then the patch and the editor; 0 not (the patch is full) */
+static int sr_edit_put(int mod, uint32_t *w, uint32_t m)
+{
+    if (!eng_steps_put_notes((uint32_t)mod, w, m)) {
+        seq_msg_due = MSG_NOTE_MEMORY_FULL;
+        return 0;
+    }
+    seq_sync(mod);
+    ui_dirty = ui_dirty ? ui_dirty : 1;
+    return 1;
+}
+
+/* SEL held + key n in step record on the roll: its pitch deleted from the cursor's step (its condition, ratchet and micro
+ * timing with it) when the step holds it, else added with the longest note's length and velocity (an empty step: one step
+ * at 100, FX held 127), a note of that pitch sounding into the step ending before it (D-807). The view follows the pitch
+ * as the pen's; the bar says D#4 ADDED LEN 4 or E4 DELETED; the cursor stays. Not inlined: the track's copy off
+ * seq_key's frame (#1452) */
+static __attribute__((noinline)) void sr_pitch_edit(int mod, uint32_t n)
+{
+    uint32_t w[TRACK_NOTES_MAX], len = (uint32_t)seq_len(mod), x = sr_step_main(mod), p, had, m = 0;
+    const uint32_t *ws;
+    int i, nn = eng_steps_notes((uint32_t)mod, &ws);
+    char num[8], *q;
+    p = (uint32_t)clampi(53 + (int32_t)n + 12 * octave, 0, 127);
+    seq_pen_ms = fm1_ms | 1u;                    /* (SEL's release then opens no SONG page) */
+    seq_roll_show((int32_t)p, 0);
+    had = eng_steps_note((uint32_t)mod, sr_k, p) != 0u;
+    for (i = 0; i < nn; i++) {
+        uint32_t y = ws[i];
+        if (((y >> 12) & 127u) == p) {
+            if ((y & 63u) == sr_k)
+                continue;                        /* (the note and its condition and timing words) */
+            if (!had && eng_note_through(y, sr_k, len))
+                y = eng_note_cut_before(y, sr_k, len);
+        }
+        w[m++] = y;
+    }
+    if (!had) {
+        if (m >= TRACK_NOTES_MAX) {
+            seq_msg_due = "TRACK FULL: 256 NOTES";
+            return;
+        }
+        w[m++] = (x ? x & (ENG_NOTE_WRAP | 63u << 6 | 127u << 19) : ((panel_held >> BTN_ACC & 1u) ? ACCENT_VEL : STEP_VEL) << 19)
+            | sr_k | p << 12;
+    }
+    if (!sr_edit_put(mod, w, m))
+        return;
+    if (!had && sr_preview)
+        (void)eng_steps_hit_note((uint32_t)mod, p, 0, 0);
+    q = seq_note_name(seq_msg_buf, p);
+    if (had)
+        q = put(q, MSG_NOTE_DELETED);
+    else {
+        fmt_int(num, (int32_t)((w[m - 1u] >> 6) & 63u) + 1);
+        q = put(put(q, MSG_NOTE_ADDED), num);
+    }
+    *q = 0;
+    seq_msg_due = seq_msg_buf;
+}
+
+/* K3 / K2 in step record on the roll: every note on the cursor's step gets the longest note's length + len clicks (1 to
+ * the pattern's length; past its last step tied across the loop point, D-807) / its velocity + vel clicks (5 a click turned
+ * fast, 1..127). The bar names the value (LEN 2, VEL 96); an empty step: nothing */
+static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t vel_clicks, int fast)
+{
+    uint32_t w[TRACK_NOTES_MAX], len, x, l, v;
+    const uint32_t *ws;
+    int i, nn, mod = seq_module();
+    char num[8];
+    if (!sr_guard() || mod < 0 || sr_keys || !(x = sr_step_main(mod)))
+        return;
+    len = (uint32_t)seq_len(mod);
+    l = (uint32_t)clampi((int32_t)((x >> 6) & 63u) + 1 + len_clicks, 1, (int32_t)len);
+    v = (uint32_t)clampi((int32_t)((x >> 19) & 127u) + vel_clicks * (fast ? 5 : 1), 1, 127);
+    nn = eng_steps_notes((uint32_t)mod, &ws);
+    for (i = 0; i < nn; i++) {
+        uint32_t y = ws[i];
+        if ((y & 63u) == sr_k && (y >> 19 & 127u)) {
+            if (len_clicks)
+                y = (y & ~(ENG_NOTE_WRAP | 63u << 6)) | (l - 1u) << 6 | (sr_k + l > len ? ENG_NOTE_WRAP : 0u);
+            if (vel_clicks)
+                y = (y & ~(127u << 19)) | v << 19;
+        }
+        w[i] = y;
+    }
+    if (!sr_edit_put(mod, w, (uint32_t)nn))
+        return;
+    fmt_int(num, (int32_t)(vel_clicks ? v : l));
+    put(put(seq_msg_buf, vel_clicks ? MSG_STEP_VEL : MSG_STEP_LEN), num)[0] = 0;
+    seq_msg_due = seq_msg_buf;
 }
 
 static void seq_page_step(int d)
@@ -3097,7 +3262,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
      * (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more than 16
      * steps, OCT's pages (#490); else SEL's SONG page */
     if (sr_on)
-        hint = map < 0 && !sr_preview ? HINT_STEP_SILENT : HINT_STEP_RECORD;
+        hint = map >= 0 ? HINT_STEP_RECORD : sr_preview ? HINT_STEP_ROLL : HINT_STEP_SILENT;
     else if (seq_play_keys() && (seq_kbd() || seq_held >= 0 || !seq_patch_empty()))
         hint = seq_kbd() ? HINT_LIVE : HINT_ROLL;
     else if (seq_held >= 0)
@@ -3114,11 +3279,11 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     seq_grid_ok = 1;
 }
 
-/* the page: the info line (y 26: the page's steps of the track's length, its rate and swing when not straight), then the
- * grid (seq_grid_draw, above) */
+/* the page: the info line (y 26: the page's steps of the track's length, its rate and swing when not straight; in step
+ * record on the roll the cursor's step's notes, sr_info), then the grid (seq_grid_draw, above) */
 static void seq_draw(int full)
 {
-    char line[40], num[8], *p;
+    char line[64], num[8], *p;                   /* (sr_info: 57 characters at most) */
     int mod = seq_module(), map = seq_map();
     int32_t len;
     seq_clamp();
@@ -3139,6 +3304,11 @@ static void seq_draw(int full)
     }
     if (map < 0)
         seq_roll_aim(mod);
+    if (sr_on && map < 0) {                      /* step record on the roll: the cursor's step's notes (D-1577) */
+        sr_info(mod, line);
+        seq_grid_draw(full, mod, map, line);
+        return;
+    }
     len = seq_len(mod);
     fmt_int(num, seq_pg * 16 + 1);              /* 1-16 OF 32  RATE 1/16  SW 66% */
     p = put(line, num);
