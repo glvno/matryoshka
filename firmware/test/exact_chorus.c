@@ -7,6 +7,7 @@
  * value's end to be strictly before the new definition, so eng_load does not permit Chorus input/output aliasing. */
 #include <stdio.h>
 #include "engine.c"
+#include "exact_defaults.h"
 
 static int emit(const void *p, size_t n)
 {
@@ -55,7 +56,7 @@ static int render_case(uint32_t trial, uint32_t phase, uint32_t w, uint32_t bloc
         case 1: params[CHORUS_P_RATE] = CHORUS_MAX[CHORUS_P_RATE]; break;
         case 2: params[CHORUS_P_RATE] = CHORUS_MIN[CHORUS_P_RATE] + 1; break;
         case 3: params[CHORUS_P_RATE] = CHORUS_MAX[CHORUS_P_RATE] - 1; break;
-        case 4: params[CHORUS_P_RATE] = def_pdef(&DEFS[T_CHORUS], CHORUS_P_RATE); break;
+        case 4: params[CHORUS_P_RATE] = EXACT_DEF(T_CHORUS, CHORUS_P_RATE); break;
         default: params[CHORUS_P_RATE] = ENG_ONE; break;
         }
         params[CHORUS_P_DEPTH] = levels[b % (sizeof levels / sizeof levels[0])];
