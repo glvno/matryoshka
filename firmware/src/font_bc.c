@@ -101,6 +101,17 @@ static void knob_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uin
                 row[px + (uint32_t)((d - 5) / 2 + j)] = ink;
 }
 
+/* the width of s in plain letters only, no glyph bytes (a keycap's label: so cap_w never calls text_w, which calls it) */
+static uint32_t letters_w(const font_t *f, const char *s)
+{
+    font_t fb;
+    uint32_t w = 0;
+    f = font_use(f, &fb);
+    for (; *s; s++)
+        w += f->g[f->map[(uint8_t)*s - 0x20u]].adv;
+    return w;
+}
+
 /* the width of the first n characters of s (n < 0: all of it) */
 static uint32_t text_w(const font_t *f, const char *s, int32_t n)
 {
@@ -140,7 +151,7 @@ static void text_ramp(uint16_t *lut, uint16_t fg, uint16_t bg)
 }
 
 static const char *const CAP_LABEL[2] = {"OCT-", "OCT+"};
-static uint32_t cap_w(uint32_t k) { return text_w(&FONT_S, CAP_LABEL[k], -1) + 8u; }
+static uint32_t cap_w(uint32_t k) { return letters_w(&FONT_S, CAP_LABEL[k]) + 8u; }
 
 /* row r of keycap k (0 OCT-, 1 OCT+) onto row[] (w px wide) from px, in c (f: the text's font, on whose baseline it
  * stands) */
