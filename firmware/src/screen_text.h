@@ -61,6 +61,9 @@ static void scr_words(char *d, const char *s, int32_t n)
         if (s[i] == 5) {
             for (j = 0; k < SCR_CH && "EDITED "[j]; j++)
                 d[k++] = "EDITED "[j];
+        } else if ((uint8_t)s[i] - 6u < 2u) {
+            for (j = 0; k < SCR_CH && "OCT-"[j]; j++)
+                d[k++] = j == 3u && s[i] == 7 ? '+' : "OCT-"[j];
         } else if ((uint8_t)s[i] - 1u < 4u) {
             d[k++] = 'K';
             if (k == SCR_CH)

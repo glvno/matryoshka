@@ -125,8 +125,15 @@
 #define MSG_ONE_CORE "1 CORE: POWER OFF TO RESET"      /* the second core given up (main.c c1_poll, #1702; 26 characters) */
 
 /* the footer (pages_ui.c foot_layout, seq_ui.c seq_arm_label) */
-#define MSG_FOOT_HELP "OCT-+ ?"                        /* both OCT buttons open the controls sheet (D-245, D-1494), in the
-                                                         * octave's old room; the octave shows on their LEDs (oct_leds.h) */
+/* both OCT buttons open the controls sheet (D-245, D-1494), in the octave's old room; the octave shows on their LEDs
+ * (oct_leds.h). OCTCAP_HINT (the keycap mock, font_bc.c cap_row): 1 two keycaps with a plus between, 2 and a ? after */
+#if !defined(OCTCAP_HINT)
+#define MSG_FOOT_HELP "OCT-+ ?"
+#elif OCTCAP_HINT == 1
+#define MSG_FOOT_HELP "\006+\007"
+#else
+#define MSG_FOOT_HELP "\006+\007 ?"
+#endif
 #define MSG_ROWS "ROWS "                                /* then 1-11, 9-16, 17: the drum rows the black keys play or the grid
                                                          * shows (D-520, D-521), in the help hint's place; the bank's nudge
                                                          * (panel.c drum_bank_step) too */

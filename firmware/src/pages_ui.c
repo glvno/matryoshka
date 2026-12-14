@@ -1435,6 +1435,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
                 break;
             continue;
         }
+        if (c - 6u < 2u) {                              /* an OCT keycap (font_bc.c cap_row) */
+            cap_row(row, w, f, r, c - 6u, px, fg);
+            if ((px += CAP_ADV(f)) >= w)
+                break;
+            continue;
+        }
         if (gi == 255u)
             continue;
         g = &f->g[gi];
@@ -2098,7 +2104,7 @@ static uint32_t foot_layout(foot_t *f)
     {
         put(f->o, MSG_FOOT_HELP)[0] = 0;
         wt = text_w(&FONT_F, f->t, -1) + 8u;
-        wo = FOOT_HELP_W;
+        wo = text_w(&FONT_F, MSG_FOOT_HELP, -1) > FOOT_HELP_W ? text_w(&FONT_F, MSG_FOOT_HELP, -1) : FOOT_HELP_W;
         if (drum_bank_label(f->o))                      /* (the drum bank instead, D-520: its slot as wide as ROWS 17-24) */
             wo = text_w(&FONT_F, MSG_ROWS "17-24", -1);
         {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */

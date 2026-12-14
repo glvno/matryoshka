@@ -55,6 +55,48 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #define ED_D(f) ((((uint32_t)(f)->base + 2u) / 2u) | 1u)   /* its diameter: 7 px in FONT_S and FONT_F */
 #define ED_ADV(f) (ED_D(f) + 3u)
 
+/* OCT- and OCT+ as small keycaps in a text (a mock for the footer's help hint, D-1494): the bytes 6 and 7 (OCT_DN,
+ * OCT_UP) are keycaps filled in the text's ink, a pixel taller than the capitals each way, corners cut, their label cut
+ * out in the paper under them. OCTCAP 1: the label a minus or a plus (7 px, 1 px strokes); OCTCAP 2: OCT- / OCT+ in a
+ * 3 x 5 pixel font. The screen as text names them OCT- and OCT+ (screen_text.h scr_words) */
+#ifndef OCTCAP
+#define OCTCAP 1
+#endif
+#define OCT_DN "\006"
+#define OCT_UP "\007"
+#define CAP_W (OCTCAP == 2 ? 19u : 11u)               /* a keycap's width: OCT- (15 px of 3 x 5 letters) or the sign, 2 px each side */
+#define CAP_ADV(f) ((void)(f), CAP_W + 1u)
+static const uint8_t MICRO3X5[5][5] = {               /* O C T - +: rows top down, bit 2 the left column */
+    {7, 5, 5, 5, 7}, {7, 4, 4, 4, 7}, {7, 2, 2, 2, 2}, {0, 0, 7, 0, 0}, {0, 2, 7, 2, 0}};
+/* row r of keycap k (0 OCT-, 1 OCT+) onto row[] (w px wide) from px, in c: rows 1 .. base of the line box */
+static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px, uint16_t c)
+{
+    int32_t h = f->base, i = (int32_t)r - 1, j;
+    uint16_t bg;
+    if (i < 0 || i >= h || px + CAP_W > w)
+        return;
+    bg = row[px + CAP_W / 2u];
+    for (j = 0; j < (int32_t)CAP_W; j++) {
+        int corner = (i == 0 || i == h - 1) && (j == 0 || j == (int32_t)CAP_W - 1);
+        int ink = !corner;
+        if (OCTCAP == 2) {                            /* OCT- / OCT+ in 3 x 5, centred */
+            int32_t y = i - (h - 5) / 2, x = j - 2, ch = x / 4, cx = x % 4;
+            if (y >= 0 && y < 5 && x >= 0 && ch < 4 && cx < 3) {
+                uint32_t g = ch == 0 ? 0u : ch == 1 ? 1u : ch == 2 ? 2u : 3u + k;
+                if (MICRO3X5[g][y] >> (2 - cx) & 1u)
+                    ink = 0;
+            }
+        } else {                                      /* a minus or a plus, 7 px */
+            int32_t y = i - h / 2, x = j - (int32_t)CAP_W / 2;
+            if ((y == 0 && x >= -3 && x <= 3) || (k && x == 0 && y >= -3 && y <= 3))
+                ink = 0;
+        }
+        if (corner)
+            continue;
+        row[px + (uint32_t)j] = ink ? c : bg;
+    }
+}
+
 /* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
 static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
 {
@@ -107,6 +149,8 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
             w += KNOB_ADV(f);
         else if (c == 5u)
             w += ED_ADV(f);
+        else if (c - 6u < 2u)
+            w += CAP_ADV(f);
     }
     return w;
 }
@@ -169,6 +213,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             if (c == 5u) {                       /* the edited dot */
                 ed_row(row, w, f, r, px, fg);
                 if ((px += ED_ADV(f)) >= w)
+                    break;
+                continue;
+            }
+            if (c - 6u < 2u) {                   /* an OCT keycap */
+                cap_row(row, w, f, r, c - 6u, px, fg);
+                if ((px += CAP_ADV(f)) >= w)
                     break;
                 continue;
             }
