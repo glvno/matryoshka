@@ -259,6 +259,36 @@ def senses():
     return out
 
 
+SESSIONS = os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions")
+
+
+def scripted(name, goal, script, params=None):
+    """A bounded session (bounded.py) on the real simulator with a scripted owner, a stand-in encoder (it notes 9 things, the
+    notebook keeps C) and a coach quoting the manual's HOME held + PRESET line; graded. (its folder, grade.py's verdict)"""
+    import bounded as B
+    import server as S
+    from goals import GOALS
+    real = next(ln for ln in B.manual_text().splitlines() if "HOME held + PRESET" in ln).strip()
+    shutil.rmtree(os.path.join(SESSIONS, name), ignore_errors=True)
+    os.environ["FM1_SIM_SESSION_NAME"] = name
+    os.environ.pop("FM1_SIM_PREFIX", None)
+    it = iter(script)
+
+    def owner(system, content, schema):
+        t, a = next(it)
+        return {"thought": "-", "tool": t, "args": dict(a), "expect": "-"}, 0.0
+
+    def enc(system, content, schema):
+        if "coach" in system:
+            return {"quotes": [real], "kind": "task flow"}, 0.0
+        return {"notes": ["seen %d" % i for i in range(9)]}, 0.0
+    S.SESSION = None
+    B.run(GOALS[goal]["text"], owner, enc, enc, "persona", params, True, len(script), 1.0)
+    d = os.path.join(SESSIONS, name)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "grade.py"), goal, d], capture_output=True, text=True)
+    return d, json.loads(r.stdout)
+
+
 def bounded():
     """The bounded owner (bounded.py, perceive.py, measures.py) without a model: a scripted owner and a stand-in encoder
     and coach on the real simulator. Each: (what, ok, what it said)"""
@@ -331,24 +361,8 @@ def bounded():
                 and not any(ln.endswith("...") for ln in ls), shown[:300]))
 
     def session(name, goal, script, params=None):  # a scripted bounded session, graded (measures.json with it)
-        shutil.rmtree(os.path.join(sessions, name), ignore_errors=True)
-        os.environ["FM1_SIM_SESSION_NAME"] = name
-        os.environ.pop("FM1_SIM_PREFIX", None)
-        it = iter(script)
-
-        def owner(system, content, schema):
-            t, a = next(it)
-            return {"thought": "-", "tool": t, "args": dict(a), "expect": "-"}, 0.0
-
-        def enc(system, content, schema):
-            if "coach" in system:
-                return {"quotes": [real], "kind": "task flow"}, 0.0
-            return {"notes": ["seen %d" % i for i in range(9)]}, 0.0
-        S.SESSION = None
-        B.run(GOALS[goal]["text"], owner, enc, enc, "persona", params, True, len(script), 1.0)
-        d = os.path.join(sessions, name)
-        r = subprocess.run([sys.executable, os.path.join(HERE, "grade.py"), goal, d], capture_output=True, text=True)
-        return d, [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))], json.loads(r.stdout), json.load(open(os.path.join(d, "measures.json")))
+        d, grade = scripted(name, goal, script, params)
+        return d, [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))], grade, json.load(open(os.path.join(d, "measures.json")))
     d, log, grade, m = session("selftest-bounded-1", "patch", [
         ("look", {}), ("read", {}), ("manual", {"do": "search", "query": "patches"}), ("ask", {"question": "how do I change patch?"}),
         ("press", {"button": "HOME"}), ("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}),
@@ -388,10 +402,74 @@ def bounded():
     looks = [e for e in log if e["tool"] == "look"]
     out.append(("toast: SAVED seen by a look a second after SAVE, gone by a look 2 s later (its 1.5 s, in simulated time)",
                 any("SAVED" in t for t in looks[0]["seen"][0]["texts"]) and not any("SAVED" in t for t in looks[1]["seen"][0]["texts"]), str([e["seen"] for e in looks])[:300]))
+    # fm1_sim --serve (server.py's one simulator process a session): what replays give, step by step
+    import serve_check
+    import server as S
+    diff, n = serve_check.check(os.path.join(SESSIONS, "selftest-bounded-1"), every=1)
+    out.append(("--serve: every step of a scripted session (looks, reads, the manual, the coach) as a replay gives it, byte for byte",
+                not diff and n > 5, "; ".join(diff[:4])))
+    d, log, grade, m = session("selftest-bounded-5", "patch", [("press", {"button": "HOME"}), ("hold", {"button": "HOME"}),
+                                                              ("done", {"result": "gave_up", "belief": "-"})])
+    S.run(["nonsense 1"], "press", {"button": "X", "expect": "-"})          # (a line the simulator refuses: its step is dropped)
+    S.run(["turn PRESET 1", "up HOME"], "turn", {"knob": "PRESET", "clicks": 1, "expect": "-"})
+    log = [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))]
+    diff, n = serve_check.check(d, every=1)
+    out.append(("--serve: a refused step is dropped and the session plays on as a replay without it",
+                log[-2]["sim_rc"] == 3 and log[-1]["sim_rc"] == 0 and "nonsense 1" not in open(os.path.join(d, "actions.txt")).read() and not diff,
+                "; ".join(diff[:4])))
+    script = [("look", {}), ("read", {}), ("press", {"button": "HOME"}), ("play_key", {"keys": ["C4"]}), ("listen", {"ms": 500}),
+              ("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}), ("release", {"button": "HOME"}), ("look", {}),
+              ("done", {"result": "reached", "belief": "-"})]
+    da, _ = scripted("selftest-serve-on", "patch", script)
+    S.SERVE = False
+    try:
+        db, _ = scripted("selftest-serve-off", "patch", script)
+    finally:
+        S.SERVE = True
+    la, lb = ([json.loads(ln) for ln in open(os.path.join(x, "log.jsonl"))] for x in (da, db))
+    keys = ("tool", "heard", "lights", "around", "hands", "glance", "seen", "lines", "sim_rc")
+    same = len(la) == len(lb) and all({k: a.get(k) for k in keys} == {k: b.get(k) for k in keys} for a, b in zip(la, lb)) and all(
+        open(os.path.join(da, a["screen"]), "rb").read() == open(os.path.join(db, b["screen"]), "rb").read() for a, b in zip(la, lb))
+    out.append(("the owner perceives the same with --serve as with replays (FM1_SIM_SERVE=0): screens, glances, hearing, lights", same, ""))
+    return out
+
+
+PAR = {"selftest-par-1": ("patch", [("press", {"button": "HOME"}), ("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}),
+                                    ("release", {"button": "HOME"}), ("done", {"result": "reached", "belief": "-"})], True),
+       "selftest-par-2": ("tempo", [("press", {"button": "HOME"}), ("hold", {"button": "PLAY"}), ("turn", {"knob": "PRESET", "clicks": -20}),
+                                    ("release", {"button": "PLAY"}), ("listen", {"ms": 1000}), ("done", {"result": "reached", "belief": "-"})], True),
+       "selftest-par-3": ("patch", [("press", {"button": "HOME"}), ("look", {}), ("press", {"button": "SEQ"}), ("listen", {"ms": 1500}),
+                                    ("done", {"result": "gave_up", "belief": "-"})], False)}
+
+
+def parallel():
+    """Three bounded sessions at once, each in its own process (as run.py runs them side by side): each keeps to its own
+    folder, actions and simulator, and grades as it should"""
+    import serve_check
+    ps = {n: subprocess.Popen([sys.executable, __file__, "--scripted", n], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for n in PAR}
+    got = {n: p.communicate() for n, p in ps.items()}
+    out = []
+    for n, (goal, script, want) in PAR.items():
+        d = os.path.join(SESSIONS, n)
+        try:
+            res = json.loads(got[n][0].strip().splitlines()[-1])
+            log = [json.loads(ln) for ln in open(os.path.join(d, "log.jsonl"))]
+        except (ValueError, IndexError, OSError):
+            out.append(("side by side: %s ran" % n, False, got[n][1][-300:]))
+            continue
+        diff, _ = serve_check.check(d, every=1)
+        own = [e["tool"] for e in log if e["tool"] != "start"] == [t for t, _ in script]
+        out.append(("side by side: %s (%s) kept its own steps, graded %s, and every step as a replay gives it" % (n, goal, "reached" if want else "not reached"),
+                    own and res["reached"] == want and not diff, "%s %s" % (res.get("reached"), "; ".join(diff[:3]))))
     return out
 
 
 def main():
+    if sys.argv[1:2] == ["--scripted"]:            # (one of parallel()'s sessions, in a process of its own)
+        goal, script, _ = PAR[sys.argv[2]]
+        _, grade = scripted(sys.argv[2], goal, script)
+        print(json.dumps({"reached": grade["reached"]}))
+        return
     names = sys.argv[1:] or list(CASES)
     bad = 0
     if not sys.argv[1:] or "senses" in names:
@@ -399,11 +477,12 @@ def main():
             bad += not ok
             print("%-4s senses     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
         names = [n for n in names if n != "senses"]
-    if not sys.argv[1:] or "bounded" in names:
-        for what, ok, txt in bounded():
-            bad += not ok
-            print("%-4s bounded    %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
-        names = [n for n in names if n != "bounded"]
+    for part, f in (("bounded", bounded), ("parallel", parallel)):
+        if not sys.argv[1:] or part in names:
+            for what, ok, txt in f():
+                bad += not ok
+                print("%-4s %-10s %s%s" % ("ok" if ok else "BAD", part, what, "" if ok else "   <- " + txt[:300]))
+            names = [n for n in names if n != part]
     for goal in names:
         runs = [("pass", CASES[goal][0], True), ("fail", CASES[goal][1], False)] + ALT.get(goal, [])
         for i, (kind, acts, want) in enumerate(runs):

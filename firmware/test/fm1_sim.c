@@ -1051,184 +1051,149 @@ static void write_state(const char *path, int ok_lines, int bad_line)
     fclose(f);
 }
 
-int main(int argc, char **argv)
+/* one action line, numbered lineno: 0 done, 1 nothing to do (a blank line, a comment), -1 refused (it did nothing) */
+static int n_ok;
+static int do_line(const char *line, int lineno)
 {
-    FILE *a;
-    char line[4096];
-    int n_ok = 0, bad = 0, lineno = 0;
-    if (argc < 4) {
-        fprintf(stderr, "usage: fm1_sim ACTIONS OUT.ppm STATE.json [HEARD.txt]\n");
-        return 2;
-    }
-    if (argc > 4)
-        heard = fopen(argv[4], "w");
-    if (getenv("FM1_SIM_WAV") && getenv("FM1_SIM_WAV_FROM"))
-        wav_from = (uint32_t)atoi(getenv("FM1_SIM_WAV_FROM"));   /* (the audio of the actions from that line on) */
-    host_pt_init();                                     /* the pattern store on and empty, as a new FM-1's (#901) */
-    /* power-on, as main.c: the bank's first patch, the quick start over its first page (D-247) */
-    if (load_at(0))
+    char verb[16] = "", arg[32] = "";
+    long num = 0;
+    int k, got;
+    uint32_t ran = 0;                                   /* the engine time this action ran (a wait's, a listen's) */
+    cur_line = lineno;
+    if (lineno <= 4096)
+        line_ms[lineno - 1] = fm1_ms;
+    got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
+    if (got < 1 || verb[0] == '#')
         return 1;
-    cur_preset = 0;
-    gt_apply();                                         /* TEMPO: GLOBAL at the boot patch's tempo (main.c, D-907) */
-    booting = 0;                                        /* the splash over (main.c): the pages draw */
-    help_open(HELP_QUICK);
-    leds_play();                                        /* (main.c: the LEDs as the boot leaves them) */
-    leds_avail();
-    leds_octave();
-    screen_idle();
-    loop();
-    {                                                   /* the page must be drawn under the card (a dim frame round it) */
-        uint32_t i, lit = 0;
-        for (i = 0; i < 240u * 16u; i++)
-            lit += fb[i] != 0;
-        if (!lit) {
-            fprintf(stderr, "fm1_sim: nothing drawn at power-on\n");
-            return 1;
-        }
-    }
-    screen_note(0);                                     /* (the screen at power-on: line 0) */
-    a = fopen(argv[1], "r");
-    while (a && fgets(line, sizeof line, a)) {
-        char verb[16] = "", arg[32] = "";
-        long num = 0;
-        int k, got;
-        uint32_t ran = 0;                               /* the engine time this action ran (a wait's, a listen's) */
-        cur_line = ++lineno;
-        if (lineno <= 4096)
-            line_ms[lineno - 1] = fm1_ms;
-        got = sscanf(line, "%15s %31s %ld", verb, arg, &num);
-        if (got < 1 || verb[0] == '#')
-            continue;
-        {                                               /* (which row of the controls table it triggers: rows_end below) */
-            ra_t x = {0, -1, 0, panel_held, keys_held};
-            if (!strcmp(verb, "press") || !strcmp(verb, "down") || !strcmp(verb, "up"))
-                x.kind = verb[0] == 'p' ? 3 : verb[0] == 'd' ? 1 : 2, x.id = btn_id(arg);
-            else if (!strcmp(verb, "turn"))
-                x.kind = 4, x.id = knob_id(arg);
-            else if (!strncmp(verb, "key", 3)) {
-                const char *c = arg;
-                x.kind = strstr(verb, "down") ? 5 : 6;
-                while (*c) {
-                    int kk = atoi(c);
-                    if (kk >= 1 && kk <= 27)
-                        x.keys |= 1u << (kk - 1);
-                    while (*c >= '0' && *c <= '9')
-                        c++;
-                    if (*c)
-                        c++;
-                }
-            } else if (!strcmp(verb, "wait") || !strcmp(verb, "listen"))
-                x.kind = 7;
-            else if (!strcmp(verb, "phrase"))
-                x.kind = 8;
-            if (x.kind >= 1 && x.kind <= 4 && x.id < 0)
-                x.kind = 0;
-            rows_begin(&x);
-        }
-        if (!strcmp(verb, "phrase")) {                  /* (heard while it plays, as a listen: the owner's ears are on) */
-            double whole = 0;
-            uint32_t sounds;
-            heard_n = feel_n = 0;
-            listening = 1;
-            out_peak = out_energy = 0;
-            if (heard)
-                fprintf(heard, "notes: ");
-            fflush(heard);
-            if (phrase(line + 6, lineno, &ran) < 0) {
-                bad = lineno;
-                break;
-            }
-            sounds = sounds_heard(&whole);
-            if (heard)
-                fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
-            listening = 0;
-        } else if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
-            btn(k, 1);
-            fm1_ms += 60u;
-            btn(k, 0);
-        } else if (!strcmp(verb, "down") && (k = btn_id(arg)) >= 0) {
-            btn(k, 1);
-        } else if (!strcmp(verb, "up") && (k = btn_id(arg)) >= 0) {
-            btn(k, 0);
-        } else if (!strcmp(verb, "turn") && (k = knob_id(arg)) >= 0 && got == 3 && num != 0) {
-            int32_t st[7] = {0};
-            long s = num > 0 ? 1 : -1, i;
-            for (i = 0; i != num; i += s) {             /* one click a turn, 120 ms apart: no acceleration */
-                memset(st, 0, sizeof st);
-                st[k] = (int32_t)s;
-                fm1_ms += 120u;
-                panel_encoders(st);
-                loop();
-            }
-        } else if ((!strcmp(verb, "keydown") || !strcmp(verb, "keyup")) && (k = atoi(arg)) >= 1 && k <= 27) {
-            int down = verb[3] == 'd';
-            if (down)
-                keys_held |= 1u << (k - 1);
-            else
-                keys_held &= ~(1u << (k - 1));
-            (void)panel_key((uint32_t)k - 1u, down, 0);
-            loop();
-        } else if ((!strcmp(verb, "keysdown") || !strcmp(verb, "keysup")) && got >= 2) {
-            int down = verb[4] == 'd', ks[27], nk = 0, i;
+    {                                                   /* (which row of the controls table it triggers: rows_end below) */
+        ra_t x = {0, -1, 0, panel_held, keys_held};
+        if (!strcmp(verb, "press") || !strcmp(verb, "down") || !strcmp(verb, "up"))
+            x.kind = verb[0] == 'p' ? 3 : verb[0] == 'd' ? 1 : 2, x.id = btn_id(arg);
+        else if (!strcmp(verb, "turn"))
+            x.kind = 4, x.id = knob_id(arg);
+        else if (!strncmp(verb, "key", 3)) {
             const char *c = arg;
-            while (*c && nk < 27) {                     /* (the list checked first: a bad one presses nothing) */
-                ks[nk] = atoi(c);
-                if (ks[nk] < 1 || ks[nk] > 27)
-                    break;
-                nk++;
+            x.kind = strstr(verb, "down") ? 5 : 6;
+            while (*c) {
+                int kk = atoi(c);
+                if (kk >= 1 && kk <= 27)
+                    x.keys |= 1u << (kk - 1);
                 while (*c >= '0' && *c <= '9')
                     c++;
-                if (*c != ',' && *c)
-                    break;
                 if (*c)
                     c++;
             }
-            if (*c || !nk) {
-                bad = lineno;
-                break;
-            }
-            for (i = 0; i < nk; i++) {
-                if (down)
-                    keys_held |= 1u << (ks[i] - 1);
-                else
-                    keys_held &= ~(1u << (ks[i] - 1));
-                (void)panel_key((uint32_t)ks[i] - 1u, down, 0);
-            }
+        } else if (!strcmp(verb, "wait") || !strcmp(verb, "listen"))
+            x.kind = 7;
+        else if (!strcmp(verb, "phrase"))
+            x.kind = 8;
+        if (x.kind >= 1 && x.kind <= 4 && x.id < 0)
+            x.kind = 0;
+        rows_begin(&x);
+    }
+    if (!strcmp(verb, "phrase")) {                      /* (heard while it plays, as a listen: the owner's ears are on) */
+        double whole = 0;
+        uint32_t sounds;
+        heard_n = feel_n = 0;
+        listening = 1;
+        out_peak = out_energy = 0;
+        if (heard)
+            fprintf(heard, "notes: ");
+        fflush(heard);
+        if (phrase(line + 6, lineno, &ran) < 0)
+            return -1;
+        sounds = sounds_heard(&whole);
+        if (heard)
+            fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+        listening = 0;
+    } else if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
+        btn(k, 1);
+        fm1_ms += 60u;
+        btn(k, 0);
+    } else if (!strcmp(verb, "down") && (k = btn_id(arg)) >= 0) {
+        btn(k, 1);
+    } else if (!strcmp(verb, "up") && (k = btn_id(arg)) >= 0) {
+        btn(k, 0);
+    } else if (!strcmp(verb, "turn") && (k = knob_id(arg)) >= 0 && got == 3 && num != 0) {
+        int32_t st[7] = {0};
+        long s = num > 0 ? 1 : -1, i;
+        for (i = 0; i != num; i += s) {                 /* one click a turn, 120 ms apart: no acceleration */
+            memset(st, 0, sizeof st);
+            st[k] = (int32_t)s;
+            fm1_ms += 120u;
+            panel_encoders(st);
             loop();
-        } else if ((!strcmp(verb, "wait") || !strcmp(verb, "listen")) && (k = atoi(arg)) > 0 && k <= 60000) {
-            heard_n = feel_n = 0;
-            ran = (uint32_t)k;
-            if (verb[0] == 'l') {
-                double whole = 0;
-                uint32_t sounds;
-                if (heard)
-                    fprintf(heard, "notes: ");
-                fflush(heard);
-                sounds = count_sounds((uint32_t)k, &whole);
-                if (heard)
-                    fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
-            } else {
-                listening = 0;
-                run_ms((uint32_t)k);
-            }
-            listening = 0;
-        } else {
-            bad = lineno;
-            break;
         }
-        n_ok++;
-        rows_end(lineno);
-        if (ran < ACTION_MS)                            /* (#582: every action at least ACTION_MS of time, the engine running,
+    } else if ((!strcmp(verb, "keydown") || !strcmp(verb, "keyup")) && (k = atoi(arg)) >= 1 && k <= 27) {
+        int down = verb[3] == 'd';
+        if (down)
+            keys_held |= 1u << (k - 1);
+        else
+            keys_held &= ~(1u << (k - 1));
+        (void)panel_key((uint32_t)k - 1u, down, 0);
+        loop();
+    } else if ((!strcmp(verb, "keysdown") || !strcmp(verb, "keysup")) && got >= 2) {
+        int down = verb[4] == 'd', ks[27], nk = 0, i;
+        const char *c = arg;
+        while (*c && nk < 27) {                         /* (the list checked first: a bad one presses nothing) */
+            ks[nk] = atoi(c);
+            if (ks[nk] < 1 || ks[nk] > 27)
+                break;
+            nk++;
+            while (*c >= '0' && *c <= '9')
+                c++;
+            if (*c != ',' && *c)
+                break;
+            if (*c)
+                c++;
+        }
+        if (*c || !nk)
+            return -1;
+        for (i = 0; i < nk; i++) {
+            if (down)
+                keys_held |= 1u << (ks[i] - 1);
+            else
+                keys_held &= ~(1u << (ks[i] - 1));
+            (void)panel_key((uint32_t)ks[i] - 1u, down, 0);
+        }
+        loop();
+    } else if ((!strcmp(verb, "wait") || !strcmp(verb, "listen")) && (k = atoi(arg)) > 0 && k <= 60000) {
+        heard_n = feel_n = 0;
+        ran = (uint32_t)k;
+        if (verb[0] == 'l') {
+            double whole = 0;
+            uint32_t sounds;
+            if (heard)
+                fprintf(heard, "notes: ");
+            fflush(heard);
+            sounds = count_sounds((uint32_t)k, &whole);
+            if (heard)
+                fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+        } else {
+            listening = 0;
+            run_ms((uint32_t)k);
+        }
+        listening = 0;
+    } else
+        return -1;
+    n_ok++;
+    rows_end(lineno);
+    if (ran < ACTION_MS)                                /* (#582: every action at least ACTION_MS of time, the engine running,
                                                          * before the next: no hand is faster, and a key in the same pass as
                                                          * the SEL that armed its device found it not yet armed) */
-            run_ms(ACTION_MS - ran);
-    }
-    if (a)
-        fclose(a);
+        run_ms(ACTION_MS - ran);
+    return 0;
+}
+
+/* after the last line: the screen, the state, the sound, what is heard going on and the settled screen (their paths: the
+ * screen's, the state's, the settled screen's (0 none), and FM1_SIM_DRAWN, _DRAWN_SETTLED, _WAV, _NOW); returns the exit
+ * code. It moves the session's time on (20 ms, and the settle): --serve runs it in a copy of the process */
+static int finish(const char *ppm, const char *state, const char *settled, int bad)
+{
     run_ms(20);
-    write_ppm(argv[2]);
+    write_ppm(ppm);
     drawn_write(getenv("FM1_SIM_DRAWN"));
-    write_state(argv[3], n_ok, bad);
+    write_state(state, n_ok, bad);
     if (wav_from)
         wav_write(getenv("FM1_SIM_WAV"));
     wav_from = 0;                                       /* (the settled screen below is only shown, never heard) */
@@ -1263,7 +1228,7 @@ int main(int argc, char **argv)
         if (pid > 0)
             waitpid(pid, 0, 0);
     }
-    if (argc > 5) {                                     /* the screen settled: messages and banners gone, nothing touched
+    if (settled) {                                      /* the screen settled: messages and banners gone, nothing touched
                                                          * (only shown: the session's own time does not move on) */
         static uint16_t was[240 * 240];
         uint32_t t, still = 0;
@@ -1276,10 +1241,140 @@ int main(int argc, char **argv)
                   ? still + 100u : 0u;                  /* (the top bar's message, a toast such as the patch's banner) */
         }
         heard = h;
-        write_ppm(argv[5]);
+        write_ppm(settled);
         drawn_write(getenv("FM1_SIM_DRAWN_SETTLED"));
     }
     if (heard)
         fclose(heard);
+    heard = 0;
     return bad ? 3 : 0;
+}
+
+/* a field of a --serve command: key=value among the tab-separated words of cmd ('' when absent) */
+static const char *serve_arg(const char *cmd, const char *key, char *out, size_t size)
+{
+    size_t n = strlen(key);
+    const char *c = cmd;
+    out[0] = 0;
+    while ((c = strchr(c, '\t'))) {
+        c++;
+        if (!strncmp(c, key, n) && c[n] == '=') {
+            size_t k = strcspn(c + n + 1, "\t\n");
+            if (k >= size)
+                k = size - 1;
+            memcpy(out, c + n + 1, k);
+            out[k] = 0;
+            break;
+        }
+    }
+    return out;
+}
+static void serve_env(const char *name, const char *v)
+{
+    if (v[0])
+        setenv(name, v, 1);
+    else
+        unsetenv(name);
+}
+
+/* fm1_sim --serve: the session kept running in one process, so each step plays only its own lines (tools/fm1_sim/server.py).
+ * stdin, one step at a time:
+ *   @begin<TAB>heard=PATH<TAB>wav=PATH     (the step's heard file and sound: each empty for none)
+ *   ACTION LINES                            (as a replay's, numbered on from the last step's)
+ *   @end<TAB>ppm=..<TAB>state=..<TAB>settled=..<TAB>now=..<TAB>drawn=..<TAB>drawn_settled=..
+ * after @end a copy of the process writes what a replay of every line so far writes (finish: it moves time on, so the
+ * session itself does not), and "@ok RC" goes to stdout (RC as a replay's exit code). A refused line ends the process
+ * after its "@ok 3": the lines before it in the step have played, so the caller replays the session without the step.
+ * @end with ppm empty writes nothing: a step of lines already played, to catch up. */
+static int serve(void)
+{
+    static char line[65536];
+    char v[4096], ppm[4096], state[4096], settled[4096];
+    int lineno = 0, bad = 0;
+    while (fgets(line, sizeof line, stdin)) {
+        if (!strncmp(line, "@begin", 6)) {
+            bad = 0;
+            if (heard)
+                fclose(heard);
+            heard = serve_arg(line, "heard", v, sizeof v)[0] ? fopen(v, "w") : 0;
+            serve_env("FM1_SIM_WAV", serve_arg(line, "wav", v, sizeof v));
+            wav_from = v[0] ? (uint32_t)lineno + 1u : 0u;
+            wav_n = 0, wav_peak = 0;
+        } else if (!strncmp(line, "@end", 4)) {
+            int rc = bad ? 3 : 0, status = 0;
+            if (serve_arg(line, "ppm", ppm, sizeof ppm)[0]) {
+                pid_t pid;
+                serve_arg(line, "state", state, sizeof state);
+                serve_arg(line, "settled", settled, sizeof settled);
+                serve_env("FM1_SIM_NOW", serve_arg(line, "now", v, sizeof v));
+                serve_env("FM1_SIM_DRAWN", serve_arg(line, "drawn", v, sizeof v));
+                serve_env("FM1_SIM_DRAWN_SETTLED", serve_arg(line, "drawn_settled", v, sizeof v));
+                fflush(0);
+                pid = fork();
+                if (pid == 0)
+                    _exit(finish(ppm, state, settled[0] ? settled : 0, bad));
+                if (pid > 0)
+                    waitpid(pid, &status, 0);
+            }
+            if (heard)
+                fclose(heard);
+            heard = 0, wav_from = 0, wav_n = 0;
+            printf("@ok %d\n", rc);
+            fflush(stdout);
+            if (bad)
+                return 3;
+        } else if (!bad && do_line(line, ++lineno) < 0)
+            bad = lineno;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    FILE *a;
+    char line[4096];
+    int bad = 0, lineno = 0, serving = argc > 1 && !strcmp(argv[1], "--serve");
+    if (argc < 4 && !serving) {
+        fprintf(stderr, "usage: fm1_sim ACTIONS OUT.ppm STATE.json [HEARD.txt [SETTLED.ppm]] | fm1_sim --serve\n");
+        return 2;
+    }
+    if (argc > 4 && !serving)
+        heard = fopen(argv[4], "w");
+    if (getenv("FM1_SIM_WAV") && getenv("FM1_SIM_WAV_FROM") && !serving)
+        wav_from = (uint32_t)atoi(getenv("FM1_SIM_WAV_FROM"));   /* (the audio of the actions from that line on) */
+    host_pt_init();                                     /* the pattern store on and empty, as a new FM-1's (#901) */
+    /* power-on, as main.c: the bank's first patch, the quick start over its first page (D-247) */
+    if (load_at(0))
+        return 1;
+    cur_preset = 0;
+    gt_apply();                                         /* TEMPO: GLOBAL at the boot patch's tempo (main.c, D-907) */
+    booting = 0;                                        /* the splash over (main.c): the pages draw */
+    help_open(HELP_QUICK);
+    leds_play();                                        /* (main.c: the LEDs as the boot leaves them) */
+    leds_avail();
+    leds_octave();
+    screen_idle();
+    loop();
+    {                                                   /* the page must be drawn under the card (a dim frame round it) */
+        uint32_t i, lit = 0;
+        for (i = 0; i < 240u * 16u; i++)
+            lit += fb[i] != 0;
+        if (!lit) {
+            fprintf(stderr, "fm1_sim: nothing drawn at power-on\n");
+            return 1;
+        }
+    }
+    screen_note(0);                                     /* (the screen at power-on: line 0) */
+    if (serving)
+        return serve();
+    a = fopen(argv[1], "r");
+    while (a && fgets(line, sizeof line, a)) {
+        if (do_line(line, ++lineno) < 0) {
+            bad = lineno;
+            break;
+        }
+    }
+    if (a)
+        fclose(a);
+    return finish(argv[2], argv[3], argc > 5 ? argv[5] : 0, bad);
 }

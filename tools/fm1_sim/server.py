@@ -39,7 +39,10 @@ ON_RECORD = None                                              # called with each
 
 def new_session(label=None, prefix=None):
     """A session from power-on, or from a prefix's actions: its own folder, `latest` pointing at it"""
-    global SESSION, ACTIONS, LOG, step
+    global SESSION, ACTIONS, LOG, step, PROC
+    if PROC:                                        # (the last session's simulator process ends with it)
+        PROC[0].kill()
+        PROC = None
     name = os.environ.get("FM1_SIM_SESSION_NAME") or time.strftime("%Y%m%d-%H%M%S") + "-%d" % os.getpid() + ("-" + label if label else "")
     SESSION = os.path.join(SESSIONS, name)
     os.makedirs(SESSION, exist_ok=True)
@@ -60,8 +63,9 @@ def new_session(label=None, prefix=None):
 
 
 def session_check():
-    """A new session when the flag file is there (its text: the run's label) or none is open yet"""
-    if os.path.exists(NEW):
+    """A new session when the flag file is there (its text: the run's label) or none is open yet. A server whose session
+    run.py named (FM1_SIM_SESSION_NAME) never takes the flag: runs side by side each keep their own session"""
+    if os.path.exists(NEW) and not os.environ.get("FM1_SIM_SESSION_NAME"):
         label = open(NEW).read().strip() or None
         os.remove(NEW)
         prefix = None
@@ -96,6 +100,52 @@ def png(ppm_path, out_path, cover=None):
     return data
 
 
+SERVE = os.environ.get("FM1_SIM_SERVE", "1") != "0"   # one simulator process a session (fm1_sim --serve), each step playing only its
+PROC = None                                           # own lines; 0: every step replays the session from power-on. PROC: (the
+                                                      # process, its session)
+
+
+def served(lines, first, outs):
+    """A step on the session's fm1_sim --serve process (started, and caught up on the actions before `first`, when there is
+    none for this session): its exit code as a replay's, None when the process failed (the caller replays instead). A
+    refused step ends the process: the next starts afresh from actions.txt, which no longer holds it"""
+    global PROC
+    try:
+        if PROC and (PROC[1] != SESSION or PROC[0].poll() is not None):
+            PROC[0].kill()
+            PROC = None
+        if PROC is None:
+            p = subprocess.Popen([SIM, "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            PROC = (p, SESSION)
+            before = open(ACTIONS).read().splitlines()[:first - 1]
+            if before and serve_step(p, before, {"ppm": ""}) != 0:
+                raise RuntimeError("the session's lines so far were refused")
+        rc = serve_step(PROC[0], lines, outs)
+        if rc == 3:
+            PROC[0].kill()
+            PROC = None
+        return rc
+    except (OSError, RuntimeError, ValueError):
+        if PROC:
+            PROC[0].kill()
+        PROC = None
+        return None
+
+
+def serve_step(p, lines, outs):
+    """One step's lines to a --serve process, and its outputs' paths ({"ppm": ""}: none, a catch-up); its exit code"""
+    tab = lambda keys: "".join("\t%s=%s" % (k, outs.get(k, "")) for k in keys)
+    p.stdin.write("@begin" + tab(("heard", "wav")) + "\n" + "".join(ln + "\n" for ln in lines)
+                  + "@end" + tab(("ppm", "state", "settled", "now", "drawn", "drawn_settled")) + "\n")
+    p.stdin.flush()
+    while True:
+        ln = p.stdout.readline()
+        if not ln:
+            raise RuntimeError("fm1_sim --serve ended")
+        if ln.startswith("@ok "):
+            return int(ln.split()[1])
+
+
 def run(lines, tool, args, log=True):
     """Append the action lines, replay the session, log it (log False: the caller adds to the record and logs it, with
     log_write); the new screen as PNG bytes, the settled one (None when the same), what was heard, the simulator's exit
@@ -114,9 +164,14 @@ def run(lines, tool, args, log=True):
     now = os.path.join(SESSION, "now.txt")
     drawn = os.path.join(SESSION, "drawn-%03d.json" % (step + 1))
     drawn_settled = os.path.join(SESSION, "drawn-%03d-settled.json" % (step + 1))
-    env = dict(os.environ, FM1_SIM_NOW=now, FM1_SIM_DRAWN=drawn, FM1_SIM_DRAWN_SETTLED=drawn_settled,
-               **({"FM1_SIM_WAV": wav, "FM1_SIM_WAV_FROM": str(first)} if lines else {}))
-    r = subprocess.run([SIM, ACTIONS, ppm, os.path.join(SESSION, "state.json"), heard, settled_ppm], capture_output=True, text=True, env=env)
+    outs = {"ppm": ppm, "state": os.path.join(SESSION, "state.json"), "heard": heard, "settled": settled_ppm, "now": now, "drawn": drawn,
+            "drawn_settled": drawn_settled, "wav": wav if lines else ""}
+    rc = served(lines, first, outs) if SERVE else None
+    if rc is None:                                  # (a replay of the whole session: FM1_SIM_SERVE=0, or the --serve process failed)
+        env = dict(os.environ, FM1_SIM_NOW=now, FM1_SIM_DRAWN=drawn, FM1_SIM_DRAWN_SETTLED=drawn_settled,
+                   **({"FM1_SIM_WAV": wav, "FM1_SIM_WAV_FROM": str(first)} if lines else {}))
+        rc = subprocess.run([SIM, ACTIONS, ppm, outs["state"], heard, settled_ppm], capture_output=True, text=True, env=env).returncode
+    r = subprocess.CompletedProcess([], rc)
     sim_ms = int((time.time() - t) * 1000)
     if r.returncode == 3:                           # refused: its lines go again, so the session replays past it
         keep = open(ACTIONS).read().splitlines()[:first - 1]
