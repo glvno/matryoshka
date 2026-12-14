@@ -222,6 +222,10 @@ static void midi_send_play(uint32_t b, uint32_t spp)   /* PLAY's Start / Continu
     js_midi(b & 0xFFu, 0u, 0u);
 }
 static void preset_step(int32_t d) { js_preset(d); }
+/* (the FM-1 tab plays the editor's patch, which the editor's own Undo keeps (D-580): Save changes? never asks here, as
+ * under the editor's Live, and the next slot is the page's) */
+static int editor_live(void) { return 1; }
+static uint32_t preset_peek(int32_t d, char *name) { (void)d; name[0] = 0; return UINT32_MAX; }
 static void save_state(void) { js_save(); }
 static void settings_store(void) {}             /* (the quick start is the FM-1's, after power-on: not here) */
 /* the palette (#1196, palette.h): HOME + a black key tapped / held 1 s asks the page to switch to position pos (0..7) /

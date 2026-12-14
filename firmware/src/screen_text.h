@@ -52,13 +52,16 @@ static void scr_erase(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 }
 
 /* the first n characters of s (n < 0: all) as text into d (SCR_CH + 1 bytes): a knob drawn in a text (font_bc.c, the
- * bytes 1..4) named K1..K4, as before it was drawn (D-1493) */
+ * bytes 1..4) named K1..K4, as before it was drawn (D-1493); the edited dot (the byte 5) EDITED and a space */
 static void scr_words(char *d, const char *s, int32_t n)
 {
-    uint32_t k = 0;
+    uint32_t k = 0, j;
     int32_t i;
     for (i = 0; k < SCR_CH && s[i] && (n < 0 || i < n); i++) {
-        if ((uint8_t)s[i] - 1u < 4u) {
+        if (s[i] == 5) {
+            for (j = 0; k < SCR_CH && "EDITED "[j]; j++)
+                d[k++] = "EDITED "[j];
+        } else if ((uint8_t)s[i] - 1u < 4u) {
             d[k++] = 'K';
             if (k == SCR_CH)
                 break;

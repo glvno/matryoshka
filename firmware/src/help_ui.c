@@ -20,7 +20,10 @@
 
 #define HELP_SHEET 1u
 #define HELP_QUICK 2u
-static uint8_t help_on;                             /* the card showing: 0 none, HELP_SHEET, HELP_QUICK */
+#define HELP_ASK 3u                                 /* Save changes? before a patch change on the panel (#1931) */
+static uint8_t help_on;                             /* the card showing: 0 none, HELP_SHEET, HELP_QUICK, HELP_ASK */
+static int8_t help_ask_turn;                        /* HELP_ASK: PRESET's clicks it holds back (patch_turn), 0 none .. */
+static uint8_t help_ask_pal = PAL_NONE;             /* .. or the palette position tapped (pal_ui.c pal_tap) */
 static uint8_t help_tab;                            /* the sheet's tab: 0 the state's, 1 EVERYWHERE */
 static uint8_t help_top;                            /* the sheet's first row shown */
 static uint8_t help_due;                            /* the card to draw: 1 its rows and tabs, 2 all of it */
@@ -419,6 +422,48 @@ static void help_quick_draw(void)
     help_runs(HC_M + HC_W - 20u, F, FC, 6);
 }
 
+static uint32_t preset_peek(int32_t d, char *name); /* (main.c: the slot PRESET turned d would load, its name) */
+/* Save changes? (#1931): the patch's name has changes that are not saved; NEXT: the patch PRESET would load (02 ORACLE
+ * V) or the palette position tapped (3 BRIGHT PAD, as the bar's NEXT: names it); SAVE, REC and HOME answer it, in the
+ * stack order of a Mac alert (the default action on top, Cancel at the bottom) */
+static void help_ask_draw(void)
+{
+    static const char *const R[3] = {"k:SAVE~" MSG_ASK_SAVE, "k:REC~" MSG_ASK_DONT, "k:HOME~" MSG_ASK_CANCEL};
+    char t[8u + PAL_PJOIN + 1u], nm[PAL_PJOIN + 1u], *p;   /* (NEXT: 3 and a palette name, the longest line) */
+    uint32_t i, s;
+    help_ground();
+    lcd_fill(HC_IX, HC_M + 2u, HC_IW, 20, P_SKY);
+    text_bc(&FONT_M, HC_IX, HC_M + 3u, MSG_ASK_TITLE, P_NIGHT, P_SKY, HC_IW, TA_CENTER);
+    caps(t, patch_label && patch_label[0] ? patch_label : MSG_ASK_PATCH, patch_label && patch_label[0] ? str_len(patch_label)
+         : sizeof MSG_ASK_PATCH - 1u, M1_NAME);
+    put(t + str_len(t), MSG_ASK_HAS)[0] = 0;
+    fit(t, &FONT_S, HC_IW - 8u);
+    text_bc(&FONT_S, HC_IX, HC_M + 32u, t, P_INK, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, HC_M + 48u, MSG_ASK_NOT_SAVED, P_INK, P_PANEL, HC_IW, TA_CENTER);
+    p = put(t, MSG_PAL_NEXT);
+    if (help_ask_pal < PAL_N) {
+        *p++ = (char)('1' + help_ask_pal);
+        *p++ = ' ';
+        (void)pal_name(nm, help_ask_pal);
+        p = put(p, nm);
+    } else if ((s = preset_peek(help_ask_turn, nm)) < 100u) {
+        *p++ = (char)('0' + (s + 1u) / 10u);
+        *p++ = (char)('0' + (s + 1u) % 10u);
+        *p++ = ' ';
+        caps(p, nm, str_len(nm), M1_NAME);
+        p += str_len(p);
+    } else
+        p = put(p, help_ask_turn > 0 ? MSG_ASK_UP : MSG_ASK_DOWN);
+    *p = 0;
+    fit(t, &FONT_S, HC_IW - 8u);
+    text_bc(&FONT_S, HC_IX, HC_M + 68u, t, P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    lcd_fill(HC_X0, HC_M + 90u, HC_W - 16u, 1, P_TRACK);
+    for (i = 0; i < 3u; i++)
+        help_row(HC_X0 + 40u, HC_M + 100u + i * 24u, R[i], HC_X0 + 96u, 1);
+    lcd_fill(HC_X0, HC_M + 174u, HC_W - 16u, 1, P_TRACK);
+    text_bc(&FONT_S, HC_IX, HC_M + 182u, MSG_ASK_KEYS, P_DIM, P_PANEL, HC_IW, TA_CENTER);
+}
+
 /* the card, as help_due asks (panel.c panel_draw, before the page's own drawing) */
 static void help_draw(void)
 {
@@ -429,6 +474,8 @@ static void help_draw(void)
     lcd_ovl_self = 1;
     if (help_on == HELP_QUICK)
         help_quick_draw();
+    else if (help_on == HELP_ASK)
+        help_ask_draw();
     else
         help_sheet_draw((int)full);
     lcd_ovl_self = 0;
@@ -468,6 +515,8 @@ static void help_close(void)
     if (!help_on)
         return;
     help_on = 0;
+    help_ask_turn = 0;
+    help_ask_pal = PAL_NONE;
     help_due = 0;
     lcd_ovl = 0;
     ovl_changed();
@@ -479,6 +528,19 @@ static void help_close(void)
         msg_until = fm1_ms + help_msg_ms;           /* (panel_draw's full redraw puts it in the bar) */
         help_msg = 0;
     }
+}
+
+/* Save changes? (#1931): a patch change made on the panel (PRESET in the menu, HOME + PRESET: panel.c patch_turn; a
+ * palette tap: pal_ui.c pal_tap) asks first while the running patch has changes that are not saved. Never in sandbox
+ * mode or under the editor's Live (the editor's patch, D-580), and never for a program change (main.c loads it as
+ * before). ask_open: the card, holding back PRESET's clicks d or palette position pos (PAL_NONE) */
+static int editor_live(void);
+static int ask_first(void) { return m1_edited && !sb_on && !editor_live(); }
+static void ask_open(int32_t d, uint32_t pos)
+{
+    help_open(HELP_ASK);
+    help_ask_turn = (int8_t)(d > 127 ? 127 : d < -127 ? -127 : d);
+    help_ask_pal = (uint8_t)pos;
 }
 
 /* the sheet follows the state (D-245): another state, device, tab, track or patch draws its rows again, from the top

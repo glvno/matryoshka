@@ -788,6 +788,10 @@ A rule on one note of a **Steps track** that says on which passes of its pattern
 
 A part of a patch with no path to the Output: allowed and silent. A finished patch has none (editor-only modules such as a scope aside). Avoid: dead, disconnected (as an error).
 
+### Unsaved changes
+
+Edits to the running patch on the FM-1 since it was loaded or last saved. SAVE keeps them; changing patch without saving drops them. The FM-1 shows them as the edited dot: a round dot before the name in the footer, and at the left of the SEQ page's top bar. An asterisk after a preset's name means something else: that engine's values differ from its preset. Avoid: dirty, modified.
+
 ### Untouched factory slot
 
 A saved slot whose bytes match a bundled factory revision. Such a match does not authorize replacing its bytes or name during an update.

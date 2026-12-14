@@ -6,7 +6,8 @@
  * in slot SLOT, default the preset index), SANDBOX=1 sandbox mode before the editor's first page (the card), SANDBOX=2
  * with a page of the editor's (MIDIOUT=0: GLO > MIDI > NOTES > MIDI OUT off; SAVED=1 no unsaved edits, ARMED=1 a device armed), SANDBOX=3
  * an older editor's page, BATT=0..3 or 4 (USB) the battery's level, HELP=quick the quick
- * start or HELP=sheet the controls sheet over the page (HELP_TAB=1 its EVERYWHERE tab, HELP_TOP=n scrolled n rows); on the SEQ page
+ * start, HELP=sheet the controls sheet over the page (HELP_TAB=1 its EVERYWHERE tab, HELP_TOP=n scrolled n rows) or HELP=ask
+ * Save changes? for PRESET's next patch; EDITED=1 the patch with changes that are not saved (the edited dot); on the SEQ page
  * STEPS_LEN=n the track's length, HELD=k step k held, ARM=1 the track armed (#450); PAGE 11 the SONG page; MSG=text a message in the bar;
  * ENVPAGE=1 the environment page; EXTCLK=1 MIDI clock sets the tempo; PATCHFILE=path plays that patch binary instead of the preset (PRESET_INDEX still names a slot)
  * tools/ui_preview.sh converts the image to PNG. With UI_PREVIEW_LIB defined it is only the host's stand-ins and the UI
@@ -30,6 +31,14 @@ static void m1_param_now(uint32_t mod, uint32_t par, int32_t v) { (void)mod; (vo
 static void screen_back(void) {}                   /* (panel.c's: midi_learn.c leaves the menu as a learn starts) */
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }   /* (no palette here: ui.c's NEXT bar) */
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
+static int editor_live(void) { return 0; }
+/* (Save changes?, #1931: the factory patch after the one shown, as PRESET's next slot) */
+static uint32_t preset_peek(int32_t d, char *name)
+{
+    uint32_t n = (uint32_t)(((int32_t)cur_preset + (d > 0 ? 1 : -1) + (int32_t)N_PRESETS) % (int32_t)N_PRESETS);
+    snprintf(name, 21, "%s", PRESET_LIST[n].name);
+    return n;
+}
 int main(int argc, char **argv)
 {
     uint32_t i, p;
@@ -194,6 +203,9 @@ int main(int argc, char **argv)
     }
     if (getenv("ENVPAGE"))                                  /* ENVPAGE=1: the environment page (ENV) */
         page = PAGE_ENV;
+    if (getenv("EDITED"))                                   /* EDITED=1: the patch has changes that are not saved (the
+                                                             * edited dot, #1931) */
+        m1_edited = 1;
     if (page == 9u && !getenv("ENVPAGE")) {                 /* the loading screen, the bar 60 % in (PLAIN=1: without the logo) */
         splash_draw(getenv("PLAIN") != 0);
         splash_line("LOADING PATCH");
@@ -204,7 +216,8 @@ int main(int argc, char **argv)
         ui_msg(getenv("MSG"), 1000);
     if (getenv("HELP")) {                                   /* a card over the page (help_ui.c): the quick start, or the sheet on
                                                              * HELP_TAB (1: EVERYWHERE) from row HELP_TOP */
-        help_open(!strcmp(getenv("HELP"), "quick") ? HELP_QUICK : HELP_SHEET);
+        help_open(!strcmp(getenv("HELP"), "quick") ? HELP_QUICK : !strcmp(getenv("HELP"), "ask") ? HELP_ASK : HELP_SHEET);
+        help_ask_turn = 1;                                  /* (HELP=ask: Save changes? for PRESET's next patch, #1931) */
         help_tab = (uint8_t)(getenv("HELP_TAB") ? atoi(getenv("HELP_TAB")) : 0);
         help_top = (uint8_t)(getenv("HELP_TOP") ? atoi(getenv("HELP_TOP")) : 0);
         help_draw();

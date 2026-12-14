@@ -102,7 +102,20 @@ static void preset_step(int32_t d)
         screen_patch();
     }
 }
-static void save_state(void) { saved++; }
+/* the slot PRESET turned d would load and its name (main.c preset_peek, for Save changes?, #1931) */
+static uint32_t preset_peek(int32_t d, char *name)
+{
+    uint32_t n = (uint32_t)(((int32_t)cur_preset + d % (int32_t)N_PRESETS + (int32_t)N_PRESETS) % (int32_t)N_PRESETS);
+    snprintf(name, 21, "%s", PRESET_LIST[n].name);
+    return n;
+}
+static int save_fails;                              /* SAVE writes nothing (no flash): the patch stays edited */
+static void save_state(void)
+{
+    saved++;
+    if (!save_fails)
+        m1_edited = 0;
+}
 static int settings_stored;                         /* the settings record written alone (HOME + SAVE on the quick start) */
 static void settings_store(void) { settings_stored++; }
 /* palette.c's switch and save (#1196): counted, the position kept (pal_panel_test.h) */
@@ -477,6 +490,7 @@ static int load_at(uint32_t p)
         return -1;
     m1_pat_load();                                      /* (no links: the last patch's are gone, #901) */
     patch_label = PRESET_LIST[p].name;
+    m1_edited = 0;                                      /* (proto.c m1_set_current: the patch as loaded) */
     {
         static int32_t l[128], r[128];
         eng_render(l, r, 128);
@@ -569,6 +583,7 @@ static uint32_t panel_buttons_at(void)
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
+#include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
 static const char *harm_notes(int h)
@@ -2877,8 +2892,9 @@ int main(void)
         uint32_t dm = (uint32_t)eng_steps_module(0), om = (uint32_t)eng_find(T_OUTPUT);
         eng_mset_t kit;
         foot_t f;
-        check("the edited patch stays WIRED: nothing armed, the footer names the edited sound (N7: INIT*) and says KEYS WIRED",
-              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, "INIT*") && !strcmp(f.w, MSG_KEYS_WIRED)));
+        check("the edited patch stays WIRED: nothing armed, the footer names the edited sound (N7: INIT*, the edited dot "
+              "before it, #1931) and says KEYS WIRED",
+              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, ED_DOT "INIT*") && !strcmp(f.w, MSG_KEYS_WIRED)));
         pages_focus(1, 0);                                  /* the 808 kit card */
         loop();
         kit = env_listeners(1);
@@ -2887,7 +2903,7 @@ int main(void)
         tap(3);
         check("SEL there: the card and its track armed, no page opened, the bar names the card alone", page == 0 && mset_eq(eng_arm_mask_get(), kit)
               && !strcmp(msg_text, "808 KIT" MSG_ARMED));
-        check("  the footer: ARM DRUMS", (foot_layout(&f), !strcmp(f.a, MSG_FOOT_ARM "DRUMS") && !f.w[0]));
+        check("  the footer: ARM DRUMS (the edited dot before it)", (foot_layout(&f), !strcmp(f.a, ED_DOT MSG_FOOT_ARM "DRUMS") && !f.w[0]));
         later(1500);
         tap(3);
         check("SEL again: a toggle, disarmed, the keys WIRED (#395)", page == 0 && m64(eng_arm_mask_get()) == 0u && !strcmp(msg_text, MSG_KEYS_WIRED));
@@ -5178,8 +5194,8 @@ int main(void)
         loop();
         for (gold = 0, x = 0; x < 240u; x++)
             gold += px(x, LK_HH - 6u) == P_GOLD;
-        check("  drawn: the device's dashes (the current gold), the tempo, SANDBOX * (unsaved edits), KEYS WIRED", gold > 4u
-              && on_screen("128") && on_screen(MSG_SANDBOX_EDITED) && on_screen(MSG_KEYS_WIRED) && SB_FOOT_GOLD);
+        check("  drawn: the device's dashes (the current gold), the tempo, the edited dot before SANDBOX (unsaved edits), KEYS WIRED", gold > 4u
+              && on_screen("128") && on_screen("EDITED " MSG_SANDBOX) && on_screen(MSG_KEYS_WIRED) && SB_FOOT_GOLD);
         memcpy(whole, fb, sizeof whole);
         ui_dirty = 2;
         loop();
@@ -5200,7 +5216,7 @@ int main(void)
         m1_sandbox(&pg);
         loop();
         check("  the next page: its group, the new tempo, SANDBOX alone (saved, a device armed)", on_screen("AMP") && on_screen("140")
-              && on_screen(MSG_SANDBOX) && !on_screen(MSG_SANDBOX_EDITED) && !on_screen(MSG_KEYS_WIRED) && on_screen("9.99"));
+              && on_screen(MSG_SANDBOX) && !on_screen("EDITED " MSG_SANDBOX) && !on_screen(MSG_KEYS_WIRED) && on_screen("9.99"));
         memcpy(whole, fb, sizeof whole);
         ui_dirty = 2;
         loop();
@@ -7920,6 +7936,7 @@ int main(void)
     report_suite();
     palette_panel_suite();
     held_load_suite();
+    ask_suite();
     {   /* Big Screen's whole screen (fm1live.c, #1716): panel_repaint draws every pixel again, as the page already stood,
          * on the pages (ENV's keeps a band ui_full alone does not draw) and under a card */
         static uint16_t was[240 * 240];

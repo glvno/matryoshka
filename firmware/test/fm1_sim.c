@@ -48,10 +48,19 @@ static void preset_step(int32_t d)
     pv_gen++;
     screen_patch();
 }
+/* the slot PRESET turned d would load and its name (main.c's, for Save changes?) */
+static uint32_t preset_peek(int32_t d, char *name)
+{
+    uint32_t n = (uint32_t)(((int32_t)cur_preset + (d > 0 ? 1 : -1) + (int32_t)N_PRESETS) % (int32_t)N_PRESETS);
+    strncpy(name, PRESET_LIST[n].name, 20);
+    name[20] = 0;
+    return n;
+}
 static int saves;
 static void save_state(void)                        /* main.c's, without the flash: its messages */
 {
     saves++;
+    m1_edited = 0;
     ui_msg("SAVED", 1500);
 }
 static void settings_store(void) {}

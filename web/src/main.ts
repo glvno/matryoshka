@@ -60,6 +60,7 @@ import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { idbBackend as paletteBackend, isPaletteFile, memoryBackend as paletteMemory, paletteFile, paletteFileName, readPaletteFile, SavedPaletteStore, soundChip, soundOf, type PaletteSound, type SavedPalette } from './saved-palettes';
 import { buildPalettesSection, SAVED_UPDATE_TITLE, type PalettesSection } from './library-palettes';
 import { askName } from './name-prompt';
+import { askReplace, sendOverUnsaved } from './send-ask';
 import { buildPresetsSection } from './library-presets';
 import { buildSamplesSection } from './sample-library';
 import { setStoredSample } from './adpcm';
@@ -275,8 +276,8 @@ function sandboxCheck(): void {
   if (sandboxFollows && mirror.following) unfollowFm1('sandbox mode ended: not following the FM-1');
   sandboxFollows = false;
 }
-/** whether the patch has unsaved edits, for the FM-1's footer (" *"): read at most every UNSAVED_MS (it compares the
- *  patch with the saved one of its name) */
+/** whether the patch has unsaved edits, for the FM-1's footer (the edited dot before SANDBOX): read at most every
+ *  UNSAVED_MS (it compares the patch with the saved one of its name) */
 const UNSAVED_MS = 500;
 let unsavedAt = -Infinity;
 let unsavedNow = false;
@@ -4440,7 +4441,13 @@ $<HTMLSelectElement>('mirror-fw').onchange = () => {
 };
 $('dev-settings').onclick = () => void openDeviceSettings($<HTMLDialogElement>('device-settings'), device);
 $('dev-meq').onclick = () => void openMasterEq($<HTMLDialogElement>('master-eq'), device);
-$('dev-send').onclick = () => void sendPatch();
+// Send patch without Live over the FM-1's unsaved changes asks first, Cancel / Replace (send-ask.ts, #1931, D-580)
+$('dev-send').onclick = async () => {
+  const go = await sendOverUnsaved({ live: live(), readNow: device.connected && device.hasPalette ? () => device.readPalette() : null,
+    name: deviceSlot?.name, ask: (text) => askReplace(text, $('dev-send')) });
+  if (!go) return devStatus('nothing sent');
+  void sendPatch();
+};
 bindPatchPresetTransfer($<HTMLButtonElement>('dev-presets'), () => editor.patch, device, devStatus, libraryDeviceChanged);
 /** the open patch into slot n of the FM-1's bank, under its name (the device does not switch to it) */
 async function storeToSlot(): Promise<void> {

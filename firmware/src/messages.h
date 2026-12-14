@@ -68,8 +68,24 @@
 #define MSG_SANDBOX_PATCH_STAYS "SANDBOX: PATCH STAYS"
 #define MSG_LIVE_PATCH_STAYS "EDITOR LIVE: PATCH STAYS"
 #define MSG_SANDBOX "SANDBOX"                           /* the footer, where the patch's name goes */
-#define MSG_SANDBOX_EDITED MSG_SANDBOX " *"             /* the same, the patch with unsaved edits */
+#define MSG_SANDBOX_EDITED "\005" MSG_SANDBOX           /* the same, the patch with unsaved edits: the edited dot before it
+                                                         * (font_bc.c ED_DOT, #1931) */
 #define MSG_BROWSER_PLAYS "THE BROWSER PLAYS THIS PATCH"
+
+/* Save changes? before a patch change made on the panel while the patch has changes that are not saved (help_ui.c
+ * help_ask_draw, #1931): SAVE CHANGES? / MONOLITH D HAS CHANGES / THAT ARE NOT SAVED. / NEXT: 02 ORACLE V, the answers,
+ * THE KEYS STILL PLAY. A patch with no name: THIS PATCH; a PRESET whose next slot the page does not know (the editor's
+ * FM-1 tab): THE NEXT PATCH, THE PREVIOUS PATCH */
+#define MSG_ASK_TITLE "SAVE CHANGES?"
+#define MSG_ASK_HAS " HAS CHANGES"
+#define MSG_ASK_NOT_SAVED "THAT ARE NOT SAVED."
+#define MSG_ASK_PATCH "THIS PATCH"
+#define MSG_ASK_UP "THE NEXT PATCH"
+#define MSG_ASK_DOWN "THE PREVIOUS PATCH"
+#define MSG_ASK_SAVE "SAVE"
+#define MSG_ASK_DONT "DON'T SAVE"
+#define MSG_ASK_CANCEL "CANCEL"
+#define MSG_ASK_KEYS "THE KEYS STILL PLAY"
 
 /* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
  * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */

@@ -1429,6 +1429,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
                 break;
             continue;
         }
+        if (c == 5u) {                                  /* the edited dot (font_bc.c ed_row) */
+            ed_row(row, w, f, r, px, fg);
+            if ((px += ED_ADV(f)) >= w)
+                break;
+            continue;
+        }
         if (gi == 255u)
             continue;
         g = &f->g[gi];
@@ -2036,7 +2042,8 @@ static void toast_first(void)
 }
 
 /* ---- the footer (LK_FH high, sand): the sound's name (N7, snd_name: its engines' presets joined with " + ", each with its
- * live asterisk; none named: the patch's name, " *" when edited; ARM / REC and the track while one is armed;
+ * live asterisk; none named: the patch's name; ARM / REC and the track while one is armed; the edited dot before
+ * whichever while the patch has changes that are not saved, #1931;
  * KEYS WIRED after it while nothing is armed, #395, the name cut first), the tempo and a quarter note ("MIDI" on MIDI
  * clock), the octave as = OCT = / OCT + / -- OCT and the battery, spread from margin to margin. In sandbox mode (D-232)
  * the same on gold, with SANDBOX in place of the name and the editor's tempo (sandbox_ui.c sb_foot). The battery: 0..3
@@ -2065,7 +2072,7 @@ static const uint8_t NOTE_A[9][6] = {                   /* the quarter note as t
 
 static uint32_t foot_layout(foot_t *f)
 {
-    uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i;
+    uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i, ed = 0;
     int panel = eng_find(T_FM1), rec = 0, wired, named = 0;
     const char *s;
     char *q;
@@ -2083,6 +2090,7 @@ static uint32_t foot_layout(foot_t *f)
         } else {
             named = 1;                                  /* the sound's name (N7, snd_name), fitted below */
         }
+        ed = m1_edited ? ED_ADV(&FONT_F) : 0u;          /* (the edited dot's room, taken from the name) */
         if (eng_clock_is_external())
             put(f->t, "MIDI")[0] = 0;
         else
@@ -2104,9 +2112,14 @@ static uint32_t foot_layout(foot_t *f)
         {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */
             uint32_t ww = wired ? text_w(&FONT_F, " " MSG_KEYS_WIRED, -1) : 0u;
             if (named)
-                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww);
+                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
             else
-                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww);
+                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
+            if (ed) {                                   /* the edited dot before the name (font_bc.c ED_DOT) */
+                for (i = str_len(f->a) < sizeof f->a - 2u ? str_len(f->a) : sizeof f->a - 2u, f->a[i + 1u] = 0; i; i--)
+                    f->a[i] = f->a[i - 1u];
+                f->a[0] = ED_DOT[0];
+            }
             wa = text_w(&FONT_F, f->a, -1);
             if (ww) {
                 put(f->w, MSG_KEYS_WIRED)[0] = 0;
@@ -5427,9 +5440,10 @@ static int dev_preset_step(int32_t st)
  * an engine (a device with presets that is no effect of an FX drawer) is named by the preset it is set to, with an
  * asterisk while its values differ from what that preset holds (N2, N3: compared live, as dp_same compares them for
  * PRESET; turning a knob back clears it). An engine set to no preset takes the name of a preset whose values it has,
- * without an asterisk (N4). The sound: its engines' names joined with " + " (N1); none named: the patch's name, with
- * " *" while it has edits not saved (N4, as before). Each device's answer is kept until its values, its preset, the
- * preset store or the patch change (dn_sig), so a redraw reads the store only after a change. */
+ * without an asterisk (N4). The sound: its engines' names joined with " + " (N1); none named: the patch's name (the
+ * footer puts the edited dot before either while the patch has changes that are not saved, #1931). Each device's answer
+ * is kept until its values, its preset, the preset store or the patch change (dn_sig), so a redraw reads the store only
+ * after a change. */
 #define DN_NONE 0xFFFFu
 #define DN_STAR 1u
 static uint32_t dn_sig[PG_DEVS] UI_POOL;               /* what device d's answer was worked out for, 0 never */
@@ -5552,7 +5566,7 @@ static int snd_star(void)
 #define SND_FIT_MIN 4u                                  /* a name shortened to fit keeps this many characters */
 /* the sound's name (N1-N4) into out (SND_MAX + 1 bytes), fitted into px pixels of f: the engines' names joined with " + ",
  * the longest shortened first (its asterisk kept), down to SND_FIT_MIN characters each, then cut; none named: the patch's
- * name and " *" while it has edits not saved. Its length */
+ * name. Its length */
 static uint32_t snd_name(char *out, const font_t *f, uint32_t px)
 {
     char lab[SND_ENGINES][18];
@@ -5567,8 +5581,6 @@ static uint32_t snd_name(char *out, const font_t *f, uint32_t px)
         }
     if (!n) {
         caps(out, patch_label ? patch_label : "", patch_label ? str_len(patch_label) : 0u, 30);
-        if (m1_edited)
-            put(out + str_len(out), " *")[0] = 0;
         fit(out, f, px);
         return str_len(out);
     }

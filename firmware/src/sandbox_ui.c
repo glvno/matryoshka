@@ -6,8 +6,8 @@
  * device page shows the editor's page (SANDBOX, proto.c, sandbox_msg.h) as a device page (D-232, D-234):
  *   the header: the editor's device, its page group and the group's pages, with their dashes (pages_ui.c head_row, sb_head)
  *   K1..K4: the page's four rows, as the device page's bars
- *   the footer, on gold: SANDBOX where the patch's name goes (" *" with unsaved edits, KEYS WIRED with nothing armed), the
- *   editor's tempo, the octave and the battery (pages_ui.c foot_row, sb_foot)
+ *   the footer, on gold: SANDBOX where the patch's name goes (the edited dot before it with unsaved edits, KEYS WIRED
+ *   with nothing armed), the editor's tempo, the octave and the battery (pages_ui.c foot_row, sb_foot)
  * An older editor sends no device, group or tempo fields (sandbox_msg.h sb_guess): no dashes for them, the group's pages
  * from the title's "1/2", and "--" for the tempo. Before the editor's first page, a card says what is going on, and K1..K4
  * change nothing (the FM-1's own patch is muted, not edited: panel.c). K1..K4 turn the editor's rows from the positions it
@@ -174,8 +174,9 @@ static void sb_head(head_t *h)
     h->cs = sb.page_at;
 }
 
-/* the footer (pages_ui.c foot_layout): SANDBOX where the patch's name goes (" *" with unsaved edits) and the editor's
- * tempo ("--" when it sent none); 1 when nothing is armed in the editor (KEYS WIRED: only from an editor that says) */
+/* the footer (pages_ui.c foot_layout): SANDBOX where the patch's name goes (the edited dot before it with unsaved edits)
+ * and the editor's tempo ("--" when it sent none); 1 when nothing is armed in the editor (KEYS WIRED: only from an editor
+ * that says) */
 static int sb_foot(char *name, char *tempo)
 {
     put(name, sb_have && (sb.flags & SB_UNSAVED) ? MSG_SANDBOX_EDITED : MSG_SANDBOX)[0] = 0;
