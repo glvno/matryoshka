@@ -34,6 +34,8 @@ DEFAULTS = {
     "wpm": P.WPM,
     "keep": 2,              # observations the owner is given besides its notes ("the last 1-2")
     "page_lines": 20,       # lines a page of the printed manual holds
+    "plan": 0,              # 1: the owner keeps a plan of its own, rewritten as it likes, shown every turn and never faded (goal
+                            # maintenance: the intention a person holds, apart from what they remember seeing)
 }
 GROSSMAN = ["task flow", "awareness", "locating", "understanding", "transition"]   # Grossman, Fitzmaurice & Attar 2009
 
@@ -246,7 +248,7 @@ def owner_prompt(persona, manual_on):
             "needs `expect`):\n" + "\n".join(lines))
 
 
-def owner_schema(manual_on):
+def owner_schema(manual_on, plan=False):
     props = {"button": {"type": "string"}, "knob": {"type": "string"}, "clicks": {"type": "integer"},
              "keys": {"type": "array", "items": {"type": ["integer", "string"]}}, "ms": {"type": "integer"},
              "notes": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": ["integer", "string"]}},
@@ -257,10 +259,14 @@ def owner_schema(manual_on):
         props.update({"do": {"type": "string", "enum": ["open", "page", "search"]}, "page": {"type": "integer"},
                       "query": {"type": "string"}, "question": {"type": "string"}})
     names = [t for t in TOOL_NAMES if manual_on or t not in ("manual", "ask")]
-    return {"type": "object", "properties": {"thought": {"type": "string", "description": "a sentence: what you are trying now and why"},
-                                             "tool": {"type": "string", "enum": names}, "args": {"type": "object", "properties": props},
-                                             "expect": {"type": "string", "description": "what you expect to see or hear right after it"}},
-            "required": ["thought", "tool", "args", "expect"]}
+    out = {"type": "object", "properties": {"thought": {"type": "string", "description": "a sentence: what you are trying now and why"},
+                                            "tool": {"type": "string", "enum": names}, "args": {"type": "object", "properties": props},
+                                            "expect": {"type": "string", "description": "what you expect to see or hear right after it"}},
+           "required": ["thought", "tool", "args", "expect"]}
+    if plan:
+        out["properties"]["plan"] = {"type": "string", "description": "your plan for the goal in a sentence or two (what you have done, "
+                                                                       "what you will do next); you keep it in mind until you change it"}
+    return out
 
 
 def say_action(tool, a):
@@ -278,7 +284,7 @@ class Owner:
         self.manual_on = manual_on
         self.system = owner_prompt(persona, manual_on)
         self.nb = Notebook(self.p["c"], self.p["note_words"], self.p["dropout"], self.p["seed"])
-        self.recent, self.cost, self.done = [], 0.0, False
+        self.recent, self.cost, self.done, self.plan = [], 0.0, False, ""
         self.prev = None                            # the last step's record (its drawn screen, its lights)
         self.manual_txt = manual_text() if manual_on else ""
         S.ON_RECORD = self.perceived
@@ -340,8 +346,10 @@ class Owner:
                 % (self.goal, "\n".join("- " + n for n in self.nb.notes) or "(none)")}]
         for o in self.recent:
             ctx += o
+        if self.p["plan"]:
+            ctx.insert(1, {"type": "text", "text": "Your plan (you keep it in mind; rewrite it in `plan` when it changes): %s" % (self.plan or "(none yet)")})
         ctx.append({"type": "text", "text": "What do you do next?"})
-        d, cost = self.owner_call(self.system, ctx, owner_schema(self.manual_on))
+        d, cost = self.owner_call(self.system, ctx, owner_schema(self.manual_on, self.p["plan"]))
         self.cost += cost
         tool, a = d.get("tool"), dict(d.get("args") or {})
         if tool in S.ACTS:
@@ -352,8 +360,10 @@ class Owner:
             gone = self.nb.forget(rec["step"])
             notes, ecost = encode(self.nb, self.goal, self.recent[-1], self.encode_call)
             self.cost += ecost
+        if self.p["plan"] and d.get("plan"):
+            self.plan = " ".join(str(d["plan"]).split()[:40])   # (a plan of at most 40 words, kept as written)
         extra = {"thought": d.get("thought", ""), "expect": d.get("expect", ""), "faded": gone, "notebook": list(notes),
-                 "owner_cost": cost, "encode_cost": ecost}
+                 "owner_cost": cost, "encode_cost": ecost, "plan": self.plan}
         with open(os.path.join(S.SESSION, "bounded.jsonl"), "a") as f:
             f.write(json.dumps(dict(step=rec["step"], tool=tool, **extra)) + "\n")
         return rec

@@ -221,7 +221,7 @@ def senses():
     act = [l for l in open(os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions", "selftest-senses", "actions.txt")).read().splitlines()]
     quiet = lambda t: "A sequence plays" not in t and ("you hear: silence" in t or "dying away, then silence" in t)
     out = [("stopped: PLAY red, silence going on", "PLAY red" in said[1] and quiet(said[1]), said[1]),
-           ("PLAY pressed: PLAY green, the bassline heard going on", "PLAY green, breathing" in said[2] and "A sequence plays these notes, in order: C4" in said[2], said[2]),
+           ("PLAY pressed: PLAY green, the bassline heard going on", "PLAY green, breathing" in said[2] and "A sequence plays these, in order: C4" in said[2], said[2]),
            ("OCT+: its light breathes", "breathing: OCT+" in said[4], said[4]),
            ("at OCT+ 1, C5 is key 8 and C4 is no key", "keysdown 8" in act and "no key plays C4" in said[6], said[6]),
            ("back at octave 0, F3 is key 1", act.count("keysdown 1") == 1, said[8]),
@@ -320,6 +320,9 @@ def bounded():
     run_, _, leds2 = drawn(["press HOME", "press PLAY"])
     g = P.glance(run_, dev, None, leds2, leds1)
     out.append(("PLAY: its light's change is in the glance", any("PLAY's light turned green" in x["s"] for x in g), str([x["s"] for x in g])))
+    k = P.led_changes({"KEY 1": "lit", "KEY 8": "lit", "KEY 2": "lit"}, {"KEY 1": "lit"})
+    out.append(("the keys' lights: one item naming the keys lit (a drum grid's steps, as a person sees them)",
+                len(k) == 1 and k[0]["s"].endswith("now lit white keys 1, 5; black keys 1"), str(k)))
     sv, sv_settled, leds3 = drawn(["press HOME", "press SAVE"])
     g = P.glance(sv, dev, sv_settled, leds3, leds1)
     out.append(("SAVE: its message SAVED is a toast in the glance, first", g[0]["s"].startswith("SAVED") and "toast" in g[0]["why"], str(g[:2])))

@@ -191,8 +191,11 @@ def run(lines, tool, args, log=True):
         blocks = open(heard).read().strip().split("notes:")
         text = ("notes:" + blocks[-1]).strip() if len(blocks) > 1 else ""
     around = open(now).read() if os.path.exists(now) else ""
+    global DRUMS
     try:
-        leds = json.load(open(os.path.join(SESSION, "state.json"))).get("leds", {})
+        st = json.load(open(os.path.join(SESSION, "state.json")))
+        leds = st.get("leds", {})
+        DRUMS = {r["note"]: r["name"] for t in st.get("tracks", []) if t.get("kind") == "drum" for r in t.get("rows", [])}
     except (OSError, ValueError):
         leds = {}
     senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear"), "hands": hands_words()}
@@ -223,6 +226,9 @@ def screens(data, settled):
             {"type": "text", "text": "A moment later, if you touch nothing (messages gone):"}, img(settled)]
 
 
+DRUMS = {}                                      # the drum kit's rows by note (run: from the state), for hearing its hits by name
+
+
 def heard_words(text, lead="You hear"):
     """What a person with a good ear would say: silence or sound, how many sounds, the melody if a sequence played"""
     info = dict(ln.split(": ", 1) for ln in text.splitlines() if ": " in ln)
@@ -234,8 +240,9 @@ def heard_words(text, lead="You hear"):
     if notes == "(none)" and info.get("end_peak") and float(info["end_peak"]) < 1000:
         return lead + ": sound dying away, then silence."
     out = lead + ": " + ("two or more different sounds at once." if sounds >= 2 else "sound.")
-    if notes != "(none)":
-        out += " A sequence plays these notes, in order: " + notes + "."
+    if notes != "(none)":                       # (a drum kit's hits are heard as its drums, not as pitches: the kit's rows name them)
+        heardas = lambda n: DRUMS.get(NOTE.index(n[:-1]) + 12 * (int(n[-1]) + 1), n) if n[:-1] in NOTE and n[-1].isdigit() else n
+        out += " A sequence plays these, in order: " + " ".join(heardas(n) for n in notes.split()) + "."
         if info.get("feel", "-") != "-":
             out += " Its timing: " + info["feel"] + "."
     return out

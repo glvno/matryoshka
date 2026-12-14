@@ -104,10 +104,22 @@ def led_changes(now, before, first=False):
             (keys_on if a != "dark" else keys_off).append(int(n[4:]))
             continue
         out.append({"s": "%s's light %s %s" % (n, "is" if first else "turned", LED_WORDS.get(a, a)), "led": n, "score": 3.0 + (n == "PLAY")})
-    if keys_on or keys_off:
-        out.append({"s": "the keys' lights %s (%s)" % ("are on" if first else "changed", ", ".join(filter(None, [
-            "%d lit" % len(keys_on) if keys_on else "", "%d went dark" % len(keys_off) if keys_off else ""]))), "led": "KEYS", "score": 3.0})
+    if keys_on or keys_off:                     # (the keys' lights are one shape, seen at once: which keys are lit now, as
+        lit = sorted(int(n[4:]) for n, s in now.items() if n.startswith("KEY ") and s != "dark")   # a person sees the grid's steps)
+        out.append({"s": "the keys' lights %s: now lit %s" % ("are on" if first else "changed", keys_words(lit) or "none"), "led": "KEYS", "score": 3.0})
     return out
+
+
+WHITE = [1, 3, 5, 7, 8, 10, 12, 13, 15, 17, 19, 20, 22, 24, 25, 27]   # (goals.py's: the keys of white key 1..16, black key 1..11)
+BLACK = [2, 4, 6, 9, 11, 14, 16, 18, 21, 23, 26]
+
+
+def keys_words(keys):
+    """Lit keys as a person names them on the keyboard: white keys by place (white 1 is the leftmost: on a drum grid,
+    step 1 of the page), black keys likewise"""
+    w = [str(WHITE.index(k) + 1) for k in keys if k in WHITE]
+    b = [str(BLACK.index(k) + 1) for k in keys if k in BLACK]
+    return "; ".join(filter(None, ["white keys " + ", ".join(w) if w else "", "black keys " + ", ".join(b) if b else ""]))
 
 
 def glance(drawn, before=None, settled=None, leds=None, leds_before=None, k=K_GLANCE, n_words=N_WORDS):
