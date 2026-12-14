@@ -2057,8 +2057,8 @@ static void toast_first(void)
  * speaker with an X, the speaker and the jack silent */
 static int sb_foot(char *name, char *tempo);            /* sandbox_ui.c */
 typedef struct {
-    uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
-    char a[40], t[8], o[12], w[12];                     /* the name, the tempo, the help hint (or the drum bank), WIRED */
+    uint8_t mode, rec, off, note;                       /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark); f->t a tempo */
+    char a[40], t[12], o[12], w[12];                     /* the name, the tempo, the help hint (or the drum bank), WIRED */
     uint32_t xa, xt, xo, xw;                            /* where each goes */
 } foot_t;
 static uint32_t ft_drawn;                               /* the hash of the footer as drawn (0: not on the screen) */
@@ -2075,6 +2075,7 @@ static const uint8_t NOTE_A[9][6] = {                   /* the quarter note as t
     {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9}, {0, 0, 0, 0, 6, 9},
     {0, 3, 11, 14, 12, 9}, {2, 15, 15, 15, 15, 10}, {3, 15, 15, 15, 14, 2}, {0, 11, 15, 12, 2, 0}};
 
+static const char *foot_mock_name;                      /* (the layout mock: ui_preview's FOOTNAME, a sound's name) */
 static uint32_t foot_layout(foot_t *f)
 {
     uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i, ed = 0;
@@ -2101,18 +2102,39 @@ static uint32_t foot_layout(foot_t *f)
             fmt_int(f->t, panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120);
         wired = !mset_any(eng_arm_mask_get());
     }
+    f->note = 1;
+#ifdef FOOTLAY                                          /* the footer layout mock (2026-12-14): 1 no KEYS WIRED, the bank on the
+                                                         * OCT lights; 2 also no tempo (MIDI on MIDI clock), the bank in its
+                                                         * place; 3 as 1, the bank in the tempo's place on a kit */
+    wired = 0;
+    if (FOOTLAY == 2 && !(f->mode ? 0 : eng_clock_is_external())) {
+        f->t[0] = 0;
+        f->note = 0;
+    }
+    if (FOOTLAY >= 2 && drum_bank_label(f->t))
+        f->note = 0;
+#endif
     {
+        uint32_t ng = f->t[0] ? 3u : 2u;
         put(f->o, MSG_FOOT_HELP)[0] = 0;
-        wt = text_w(&FONT_F, f->t, -1) + 8u;
+        wt = f->t[0] ? text_w(&FONT_F, f->t, -1) + (f->note ? 8u : 0u) : 0u;
         wo = text_w(&FONT_F, MSG_FOOT_HELP, -1) > FOOT_HELP_W ? text_w(&FONT_F, MSG_FOOT_HELP, -1) : FOOT_HELP_W;
-        if (drum_bank_label(f->o))                      /* (the drum bank instead, D-520: its slot as wide as ROWS 17-24) */
+#ifdef FOOTLAY
+        if (0)
+#else
+        if (drum_bank_label(f->o))
+#endif                      /* (the drum bank instead, D-520: its slot as wide as ROWS 17-24) */
             wo = text_w(&FONT_F, MSG_ROWS "17-24", -1);
         {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */
             uint32_t ww = wired ? text_w(&FONT_F, " " MSG_KEYS_WIRED, -1) : 0u;
+            if (named && foot_mock_name) {
+                put(f->a, foot_mock_name)[0] = 0;
+                named = 0;
+            }
             if (named)
-                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
+                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - ng * 6u - ww - ed);
             else
-                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww - ed);
+                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - ng * 6u - ww - ed);
             if (ed) {                                   /* the edited dot before the name (font_bc.c ED_DOT) */
                 for (i = str_len(f->a) < sizeof f->a - 2u ? str_len(f->a) : sizeof f->a - 2u, f->a[i + 1u] = 0; i; i--)
                     f->a[i] = f->a[i - 1u];
@@ -2125,10 +2147,13 @@ static uint32_t foot_layout(foot_t *f)
                 wa += ww;
             }
         }
-        gap16 = (228u - wa - wt - wo - 13u - wm) * 16u / 3u;  /* (space between: the battery ends at the right margin) */
+        gap16 = (228u - wa - wt - wo - 13u - wm) * 16u / ng;  /* (space between: the battery ends at the right margin) */
         f->xa = 6u;
         f->xt = 6u + ((wa * 16u + gap16 + 8u) >> 4);
-        f->xo = 6u + (((wa + wt) * 16u + 2u * gap16 + 8u) >> 4) + (wo - text_w(&FONT_F, f->o, -1)) / 2u;
+        if (f->t[0])
+            f->xo = 6u + (((wa + wt) * 16u + (ng - 1u) * gap16 + 8u) >> 4) + (wo - text_w(&FONT_F, f->o, -1)) / 2u;
+        else                                            /* (no tempo: the hint against the battery, the slack after the name) */
+            f->xo = 6u + 228u - 13u - wm - 6u - wo + (wo - text_w(&FONT_F, f->o, -1)) / 2u;
     }
     for (s = (const char *)f; s < (const char *)(f + 1); s++)   /* (what it shows, the battery apart: foot_batt) */
         h = (h ^ (uint8_t)*s) * 16777619u;
@@ -2165,7 +2190,7 @@ static void foot_row(const foot_t *f, uint32_t y, uint16_t *row)
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->o, f->xo, P_INK2);
         if (f->w[0])
             text_at(row, 240, &FONT_F, y, FOOT_BASE, f->w, f->xw, P_INK2);
-        if (y + 5u >= FOOT_MID && y <= FOOT_MID + 3u)   /* the quarter note: rows -5..3 around the middle */
+        if (f->note && f->t[0] && y + 5u >= FOOT_MID && y <= FOOT_MID + 3u)   /* the quarter note: rows -5..3 around the middle */
             for (i = 0; i < 6u; i++) {
                 uint32_t a = NOTE_A[y + 5u - FOOT_MID][i];
                 if (a && nx + i >= 1u)

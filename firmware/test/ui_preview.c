@@ -203,6 +203,7 @@ int main(int argc, char **argv)
     }
     if (getenv("ENVPAGE"))                                  /* ENVPAGE=1: the environment page (ENV) */
         page = PAGE_ENV;
+    foot_mock_name = getenv("FOOTNAME");                    /* FOOTNAME=text: the footer names that sound (the layout mock) */
     if (getenv("EDITED"))                                   /* EDITED=1: the patch has changes that are not saved (the
                                                              * edited dot, #1931) */
         m1_edited = 1;
@@ -243,6 +244,15 @@ int main(int argc, char **argv)
         seq_side_open();
         screen_idle();
         seq_side_draw();
+    }
+    if (getenv("FOOTDUMP")) {                               /* (the footer's texts as laid out, the dot as *: the layout mock) */
+        foot_t ft;
+        char a[40];
+        (void)foot_layout(&ft);
+        for (i = 0; ft.a[i] && i < 39u; i++)
+            a[i] = ft.a[i] == 5 ? '*' : ft.a[i];
+        a[i] = 0;
+        fprintf(stderr, "name [%s] wired [%s] tempo [%s] hint w %u\n", a, ft.w, ft.t, text_w(&FONT_F, ft.o, -1));
     }
     f = fopen(argv[1], "wb");
     fprintf(f, "P6\n240 240\n255\n");

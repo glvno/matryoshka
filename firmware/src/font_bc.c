@@ -64,38 +64,12 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #endif
 #define OCT_DN "\006"
 #define OCT_UP "\007"
-#define CAP_W (OCTCAP == 2 ? 19u : 11u)               /* a keycap's width: OCT- (15 px of 3 x 5 letters) or the sign, 2 px each side */
+#define CAP_W (OCTCAP == 3 ? 32u : OCTCAP == 2 ? 19u : 11u)   /* a keycap's width: OCT+ in FONT_S and 4 px each side (3),
+                                                         * OCT- in 3 x 5 letters (2) or the sign (1), 2 px each side */
 #define CAP_ADV(f) ((void)(f), CAP_W + 1u)
 static const uint8_t MICRO3X5[5][5] = {               /* O C T - +: rows top down, bit 2 the left column */
     {7, 5, 5, 5, 7}, {7, 4, 4, 4, 7}, {7, 2, 2, 2, 2}, {0, 0, 7, 0, 0}, {0, 2, 7, 2, 0}};
-/* row r of keycap k (0 OCT-, 1 OCT+) onto row[] (w px wide) from px, in c: rows 1 .. base of the line box */
-static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px, uint16_t c)
-{
-    int32_t h = f->base, i = (int32_t)r - 1, j;
-    uint16_t bg;
-    if (i < 0 || i >= h || px + CAP_W > w)
-        return;
-    bg = row[px + CAP_W / 2u];
-    for (j = 0; j < (int32_t)CAP_W; j++) {
-        int corner = (i == 0 || i == h - 1) && (j == 0 || j == (int32_t)CAP_W - 1);
-        int ink = !corner;
-        if (OCTCAP == 2) {                            /* OCT- / OCT+ in 3 x 5, centred */
-            int32_t y = i - (h - 5) / 2, x = j - 2, ch = x / 4, cx = x % 4;
-            if (y >= 0 && y < 5 && x >= 0 && ch < 4 && cx < 3) {
-                uint32_t g = ch == 0 ? 0u : ch == 1 ? 1u : ch == 2 ? 2u : 3u + k;
-                if (MICRO3X5[g][y] >> (2 - cx) & 1u)
-                    ink = 0;
-            }
-        } else {                                      /* a minus or a plus, 7 px */
-            int32_t y = i - h / 2, x = j - (int32_t)CAP_W / 2;
-            if ((y == 0 && x >= -3 && x <= 3) || (k && x == 0 && y >= -3 && y <= 3))
-                ink = 0;
-        }
-        if (corner)
-            continue;
-        row[px + (uint32_t)j] = ink ? c : bg;
-    }
-}
+static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px, uint16_t c);
 
 /* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
 static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
@@ -169,6 +143,52 @@ static void text_ramp(uint16_t *lut, uint16_t fg, uint16_t bg)
     int32_t r0 = bg >> 11, g0 = (bg >> 5) & 63, b0 = bg & 31, r1 = fg >> 11, g1 = (fg >> 5) & 63, b1 = fg & 31, a;
     for (a = 0; a < 16; a++)
         lut[a] = (uint16_t)(((r0 + ((r1 - r0) * a + 7) / 15) << 11) | ((g0 + ((g1 - g0) * a + 7) / 15) << 5) | (b0 + ((b1 - b0) * a + 7) / 15));
+}
+
+/* row r of keycap k (0 OCT-, 1 OCT+) onto row[] (w px wide) from px, in c: rows 1 .. base of the line box (OCTCAP 3:
+ * rows 1 .. base + 1, its label OCT- / OCT+ in FONT_S as the controls sheet's keycaps, antialiased out of the ink) */
+static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px, uint16_t c)
+{
+    int32_t h = (int32_t)f->base + (OCTCAP == 3 ? 1 : 0), i = (int32_t)r - 1, j;
+    uint16_t bg, lut[16];
+    if (i < 0 || i >= h || px + CAP_W > w)
+        return;
+    bg = row[px + CAP_W / 2u];
+    for (j = 0; j < (int32_t)CAP_W; j++) {
+        int corner = (i == 0 || i == h - 1) && (j == 0 || j == (int32_t)CAP_W - 1);
+        int ink = !corner;
+        if (OCTCAP == 2) {                            /* OCT- / OCT+ in 3 x 5, centred */
+            int32_t y = i - (h - 5) / 2, x = j - 2, ch = x / 4, cx = x % 4;
+            if (y >= 0 && y < 5 && x >= 0 && ch < 4 && cx < 3) {
+                uint32_t g = ch == 0 ? 0u : ch == 1 ? 1u : ch == 2 ? 2u : 3u + k;
+                if (MICRO3X5[g][y] >> (2 - cx) & 1u)
+                    ink = 0;
+            }
+        } else if (OCTCAP == 1) {                     /* a minus or a plus, 7 px */
+            int32_t y = i - h / 2, x = j - (int32_t)CAP_W / 2;
+            if ((y == 0 && x >= -3 && x <= 3) || (k && x == 0 && y >= -3 && y <= 3))
+                ink = 0;
+        }
+        if (!corner)
+            row[px + (uint32_t)j] = ink ? c : bg;
+    }
+    if (OCTCAP == 3) {                                /* the label: FONT_S's row r - 1, centred */
+        font_t fb;
+        const font_t *s = font_use(&FONT_S, &fb);
+        const char *lab = k ? "OCT+" : "OCT-";
+        uint32_t x = px + (CAP_W - text_w(s, lab, -1)) / 2u, q;
+        text_ramp(lut, bg, c);
+        for (q = 0; lab[q]; q++) {
+            const fglyph_t *g = &s->g[s->map[lab[q] - 0x20u]];
+            const uint8_t *bits = (uint32_t)i < s->h ? glyph_row(s, g, (uint32_t)i) : 0;
+            for (j = 0; bits && j < (int32_t)g->w; j++) {
+                uint32_t a = (j & 1) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = x + (uint32_t)(j + g->x);
+                if (a && at < w)
+                    row[at] = lut[a];
+            }
+            x += g->adv;
+        }
+    }
 }
 
 #define TA_LEFT 0u

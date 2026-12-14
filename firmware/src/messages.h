@@ -131,8 +131,10 @@
 #define MSG_FOOT_HELP "OCT-+ ?"
 #elif OCTCAP_HINT == 1
 #define MSG_FOOT_HELP "\006+\007"
-#else
+#elif OCTCAP_HINT == 2
 #define MSG_FOOT_HELP "\006+\007 ?"
+#else                                                  /* (3: full-size keycaps, then HELP) */
+#define MSG_FOOT_HELP "\006+\007 HELP"
 #endif
 #define MSG_ROWS "ROWS "                                /* then 1-11, 9-16, 17: the drum rows the black keys play or the grid
                                                          * shows (D-520, D-521), in the help hint's place; the bank's nudge
