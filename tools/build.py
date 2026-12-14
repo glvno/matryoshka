@@ -525,7 +525,7 @@ def ram_code_check(rt, c1):
 # _ustack_top); the interrupts have their own. Each function's frame is what its code takes from sp: the registers it
 # pushes (4 B each) and its `sp += -N`. A chain follows every call and tail jump to a named function, also one the
 # compiler made conditional (`if (..) {` / `call N` / `} <name : ..>`: the name on the line that closes it). The search
-# is the longest path over every chain, so its result never depends on the order it visits functions (D-1133). A call
+# is the longest path over every chain, so its result never depends on the order it visits functions (D-1135). A call
 # that comes back into a function already on the chain fails the gate unless one of the three lists below says how the
 # code bounds it: STACK_GUARDED (a nested call returns at once), STACK_UNTAKEN (calls the code never makes below a call)
 # and STACK_POINTERS (a call through a register, and the function that sets it). An entry that no longer matches the
@@ -662,7 +662,7 @@ def stack_check(dis, ustack, guarded=STACK_GUARDED, untaken=STACK_UNTAKEN, point
               for e in stack_rules_unmatched(funcs, guarded, untaken, pointers)]
     depth, chain, loops = deepest_chain(funcs, STACK_ROOT, guarded, untaken, pointers)
     errors += [f"main stack: a recursion no list bounds: {r}; say how the code bounds it in STACK_GUARDED, "
-               f"STACK_UNTAKEN or STACK_POINTERS (tools/build.py, D-1133)" for r in loops]
+               f"STACK_UNTAKEN or STACK_POINTERS (tools/build.py, D-1135)" for r in loops]
     text = " > ".join(f"{f} {funcs.get(f, (0,))[0]}" for f in chain)
     note = f"main stack: deepest call chain {depth} B of {ustack} B ({ustack / depth:.2f}x): {text}"
     if depth * STACK_MARGIN > ustack:

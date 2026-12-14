@@ -263,7 +263,7 @@ other:
  2000200:    c2 88             \tsp += -8
 """
 
-# A guarded re-entry (D-1133, as lcd_sync > midi_yield > midi_drain_mode): g is entered from x and again from y through d,
+# A guarded re-entry (D-1135, as lcd_sync > midi_yield > midi_drain_mode): g is entered from x and again from y through d,
 # which calls g back. The deepest chain is y's (4 + 504 + 4 + 44 + 1000); a search that cut d's call back into g on x's
 # chain and kept d's depth found 1152, and 1556 when it visited y first.
 REENTER = """\
