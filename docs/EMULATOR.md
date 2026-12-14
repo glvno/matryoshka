@@ -555,8 +555,9 @@ its feel, and every step across a power cycle ([D-139](ledger/releases.md#D-139)
   a failure, not a skip. The check "USB audio streams" fails when no audio comes within 8 s, or when less than 80 % of
   the expected audio arrives. Its message carries the FM-1's USB audio counters (DIAG pages 125 and 126). The checks that
   needed that recording are skipped. The first recording that flows passes it once in a run.
-- **The keys' octave.** A device run first brings the keys' octave back to 0 with OCT- or OCT+. The checks know a device
-  page by the footer's "= OCT =", and the rig was once left at OCT +.
+- **The keys' octave.** A device run first brings the keys' octave back to 0: OCT- three times, then OCT+ three times,
+  and OCT- three times more when the patch's black keys play drum banks. Pitches count from octave 0, and the rig was
+  once left at OCT +. The checks know a device page by the footer's help hint, `OCT-+ ?`, or a drum bank's `ROWS`.
 - **The rig's bank.** `checkStore` and `checkOldPattern` store into the bank's first empty slot and empty it again.
   With no empty slot they skip those checks. `checkStore`, `checkOldPattern` and `checkTeach` turn Live off and back on.
 

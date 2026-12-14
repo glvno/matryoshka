@@ -7,7 +7,7 @@
  *   the header: the editor's device, its page group and the group's pages, with their dashes (pages_ui.c head_row, sb_head)
  *   K1..K4: the page's four rows, as the device page's bars
  *   the footer, on gold: SANDBOX where the patch's name goes (the edited dot before it with unsaved edits, KEYS WIRED
- *   with nothing armed), the editor's tempo, the octave and the battery (pages_ui.c foot_row, sb_foot)
+ *   with nothing armed), the editor's tempo, the help hint and the battery (pages_ui.c foot_row, sb_foot)
  * An older editor sends no device, group or tempo fields (sandbox_msg.h sb_guess): no dashes for them, the group's pages
  * from the title's "1/2", and "--" for the tempo. Before the editor's first page, a card says what is going on, and K1..K4
  * change nothing (the FM-1's own patch is muted, not edited: panel.c). K1..K4 turn the editor's rows from the positions it
@@ -218,7 +218,7 @@ static void sandbox_draw(int full)
         foot_draw(1);
         sb_dirty = 0xFFu;
     } else
-        foot_draw(0);                                   /* (the tempo, the octave, unsaved edits, KEYS WIRED) */
+        foot_draw(0);                                   /* (the tempo, unsaved edits, KEYS WIRED) */
     if (!sb_have) {
         if (full)
             sandbox_card();

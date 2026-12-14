@@ -66,7 +66,7 @@ export interface KeyPlay { note: number; vel: number; on: boolean; kind?: number
 
 /** bits of lit buttons (matrix ids) and keys (key n = F3 + n) */
 export interface Lights {
-  buttons: { lit: number; dim: number; breath: number };
+  buttons: { lit: number; dim: number; mid: number; breath: number };
   keys: { lit: number; mid: number; dim: number };
 }
 
@@ -257,11 +257,11 @@ export class Fm1Ui {
   get focusPage(): number { return this.x.fm1w_focus_page(); }
   get octave(): number { return this.x.fm1w_octave(); }
   /** the panel's lights as the firmware sets them (after X0X's browser emulator): the buttons by matrix id, the 27 keys
-   * from F3; lit, a dim glow, the mid level (the SEQ page's playhead), breathing (PLAY running, a shifted octave) */
+   * from F3; lit, a dim glow, the mid level (the SEQ page's playhead, OCT- / OCT+ two octaves out), breathing (PLAY running) */
   lights(): Lights {
     const m = (kind: number, first: number): number => this.x.fm1w_led(kind, first) >>> 0;
     return {
-      buttons: { lit: m(0, 0) & 0x3fff, dim: m(1, 0) & 0x3fff, breath: m(3, 0) & 0x3fff },
+      buttons: { lit: m(0, 0) & 0x3fff, dim: m(1, 0) & 0x3fff, mid: m(2, 0) & 0x3fff, breath: m(3, 0) & 0x3fff },
       keys: { lit: m(0, 14), mid: m(2, 14), dim: m(1, 14) },
     };
   }

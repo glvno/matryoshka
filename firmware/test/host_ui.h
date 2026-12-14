@@ -337,12 +337,10 @@ static uint32_t host_led_mask(const uint8_t *a, uint32_t first)
 static void fm1_led_key(uint32_t id, int on) { host_led_set(fm1_led, id, on); fb_dirty |= 2; }
 #ifndef HOST_LED_HOOKS                      /* (the wasm build lights them as main.c does) */
 static void leds_avail(void) {}
-static uint32_t host_oct_leds;              /* the OCT LEDs set again (panel_test.c: a load's octave reset) */
-static void leds_octave(void) { host_oct_leds++; }
 #else
 static void leds_avail(void);
-static void leds_octave(void);
 #endif
+static void leds_octave(void);              /* main.c's own (oct_leds.h, after seq_ui.c below) */
 static int host_updates, host_defaults;    /* UPDATE MODE / FACTORY RESET reached (panel_test.c) */
 static void update_only(const char *why) { (void)why; host_updates++; }
 static void defaults_now(void) { host_defaults++; ps_clear_all(); }   /* (main.c's: of its stores, the presets here) */
@@ -489,6 +487,7 @@ static void host_steps_thru(uint32_t module, uint32_t note, uint32_t vel);
 #ifdef HOST_THRU_HOOK
 #undef eng_steps_thru
 #endif
+#include "../src/oct_leds.h"
 #include "../src/splash.c"
 #include "../src/help_ui.c"
 

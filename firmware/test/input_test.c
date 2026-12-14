@@ -163,6 +163,16 @@ int main(void)
             check(m, !bad && !fm1_in.buttons);
         }
     check("LFO (5) held while the poll takes 1 ms: not SEQ (11)", !(hold_buttons(5, 1000, 0) >> 11 & 1u));
+    {   /* PLAY's breath has one speed, a step a frame (~1.1 s a breath): no octave speeds it up any more (D-1495) */
+        uint32_t ph;
+        fm1_led_breath[8] = 2u;                     /* (PLAY's green LED, as main.c leds_play) */
+        run_ticks(FM1_NCOL * 4u, 5, 0);
+        ph = fm1__br_ph;
+        run_ticks(FM1_NCOL * 100u, 5, 0);
+        check("a breath steps one frame a frame (FM1_LED_BREATH_FRAMES a breath)",
+              ((fm1__br_ph - ph) & (FM1_LED_BREATH_FRAMES - 1u)) == 100u);
+        fm1_led_breath[8] = 0;
+    }
     printf("%s\n", fails ? "input_test: FAILED" : "input_test: all passed");
     return fails != 0;
 }

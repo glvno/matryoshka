@@ -1242,6 +1242,12 @@ static int foot_reads(const char *s)
     (void)foot_layout(&f);
     return !strcmp(f.o, s);
 }
+static uint32_t oct_led(uint32_t id)                    /* an OCT LED's level: 0 dark, 1 the glow, 2 the mid level (over it), 3 lit */
+{
+    uint32_t lit = host_led_mask(fm1_led, 0) >> id & 1u, mid = host_led_mask(fm1_led_mid, 0) >> id & 1u;
+    uint32_t dim = host_led_mask(fm1_led_dim, 0) >> id & 1u;
+    return lit && !mid && !dim ? 3u : mid && dim && !lit ? 2u : dim && !mid && !lit ? 1u : !lit && !mid ? 0u : 9u;
+}
 static void sel_oct(uint32_t oct)                       /* SEL held + OCT- / OCT+ */
 {
     panel_held |= 1u << BTN_SEL;
@@ -1364,7 +1370,7 @@ static void drum_bank_suite(void)
 
     drum_open("VERONA DRUM 1");
     n = eng_keys_rows(rm, rr);
-    check("Verona Drum 1: its keys reach 10 rows, no banks (the octave footer)", n == 10u && foot_reads(MSG_FOOT_OCT));
+    check("Verona Drum 1: its keys reach 10 rows, no banks (the help hint footer)", n == 10u && foot_reads(MSG_FOOT_HELP));
     check("  black keys 9 and 10 play rows 9 and 10 (HH1, HH2), black key 11 nothing",
           black_sends(8) == eng_drummap_note(rm[8], rr[8]) && black_sends(9) == eng_drummap_note(rm[9], rr[9])
           && black_sends(10) == (eng_drummap_repeat((uint32_t)eng_keys_drummap()) ? 53 + 25 : -1));
@@ -1456,25 +1462,32 @@ static void drum_bank_suite(void)
     }
 
     drum_open("MERIDIAN 8");                                /* (drum_bank 0 again: drum_open) */
-    check("a kit of 8 rows (Meridian 8): no banks, the footer = OCT =", eng_keys_rows(rm, rr) == 8u && foot_reads(MSG_FOOT_OCT));
-    {                                                       /* the octave's own slot: the tempo stays put whatever the octave */
+    check("a kit of 8 rows (Meridian 8): no banks, the footer's help hint", eng_keys_rows(rm, rr) == 8u && foot_reads(MSG_FOOT_HELP));
+    {                                                       /* the octave on the OCT LEDs, not in the footer (D-1494, D-1495) */
         foot_t f;
-        uint32_t xt = 0, widest = 0, moved = 0;
+        uint32_t xt = 0, moved = 0, same = 1, leds = 1;
         int32_t o;
         for (o = -3; o <= 3; o++) {
+            uint32_t m = (uint32_t)(o < 0 ? -o : o);
             octave = o;
+            leds_octave();
             (void)foot_layout(&f);
             if (o == -3)
                 xt = f.xt;
             moved += f.xt != xt;
-            widest = text_w(&FONT_F, f.o, -1) > widest ? text_w(&FONT_F, f.o, -1) : widest;
+            same &= !strcmp(f.o, MSG_FOOT_HELP);
+            leds &= oct_led(BTN_OCT_DOWN) == (o < 0 ? m : 0u) && oct_led(BTN_OCT_UP) == (o > 0 ? m : 0u);
+            leds &= !(host_led_mask(fm1_led_breath, 0) & 3u);   /* (nothing breathes: PLAY's breath keeps its speed) */
         }
         octave = 0;
-        check("  the footer: the tempo at the same x in every octave state, the octave's slot its widest", moved == 0u && widest == FOOT_OCT_W);
+        leds_octave();
+        check("  the footer: the help hint in every octave state, the tempo at the same x, the hint inside the octave's old slot",
+              same && moved == 0u && text_w(&FONT_F, MSG_FOOT_HELP, -1) <= FOOT_HELP_W);
+        check("  the OCT LEDs: the one in the shift's direction at the glow, the mid level, lit for 1, 2, 3 octaves; the other dark, none breathing", leds);
     }
     {                                                       /* a load sets the octave and the drum bank back (the owner,
                                                              * 2026-11-27, D-1456): PRESET, any other load, never an edit */
-        uint32_t leds;
+        uint32_t mod;
         drum_open("909 KIT");
         tap(BTN_OCT_UP);
         tap(BTN_OCT_UP);
@@ -1485,18 +1498,16 @@ static void drum_bank_suite(void)
         load_as_device("MERIDIAN 8");
         tap(BTN_OCT_UP);
         tap(BTN_OCT_UP);
-        check("  Meridian 8 (8 rows): OCT+ twice, octave +2", octave == 2 && foot_reads(MSG_FOOT_OCT_UP "++"));
+        check("  Meridian 8 (8 rows): OCT+ twice, octave +2, OCT+ at the mid level, the footer's help hint", octave == 2
+              && oct_led(BTN_OCT_UP) == 2u && oct_led(BTN_OCT_DOWN) == 0u && foot_reads(MSG_FOOT_HELP));
         enc(3, 4);                                          /* K1: a parameter edit, as the FM-1's knob */
-        {
-            uint32_t mod = (uint32_t)eng_keys_drummap();
-            m1_patch_param(mod, 0, eng_get_param(mod, 0));  /* and as the editor's Live sends one (PARAM: no load) */
-        }
+        mod = (uint32_t)eng_keys_drummap();
+        m1_patch_param(mod, 0, eng_get_param(mod, 0));      /* and as the editor's Live sends one (PARAM: no load) */
         loop();
-        check("  a knob turn, a Live parameter edit: the octave stays", octave == 2);
-        leds = host_oct_leds;
+        check("  a knob turn, a Live parameter edit: the octave stays", octave == 2 && oct_led(BTN_OCT_UP) == 2u);
         load_as_device("909 KIT");
-        check("  the 909 Kit loaded: octave 0, the OCT LEDs set again, ROWS 1-11", octave == 0 && host_oct_leds > leds
-              && foot_reads(MSG_ROWS "1-11"));
+        check("  the 909 Kit loaded: octave 0, both OCT LEDs dark, ROWS 1-11", octave == 0 && oct_led(BTN_OCT_UP) == 0u
+              && oct_led(BTN_OCT_DOWN) == 0u && foot_reads(MSG_ROWS "1-11"));
         load_as_device("MERIDIAN 8");
         tap(BTN_OCT_DOWN);
         preset_loads = 1;
@@ -1516,9 +1527,10 @@ static void drum_bank_suite(void)
         load_as_device("MERIDIAN 8");
     }
     tap(BTN_OCT_UP);
-    check("  OCT+ shifts the octave as before, black key 1 still plays row 1", octave == 1 && foot_reads(MSG_FOOT_OCT_UP "+")
+    check("  OCT+ shifts the octave as before, black key 1 still plays row 1", octave == 1 && oct_led(BTN_OCT_UP) == 1u
           && black_sends(0) == eng_drummap_note((uint32_t)eng_keys_drummap(), 0));
     octave = 0;
+    leds_octave();
     drum_bank = seq_view = 0;
     mlen = 0;
     page_show(0);
@@ -5104,7 +5116,7 @@ int main(void)
             for (x = 0; x < 240u; x++)
                 gold += px(x, y) == P_GOLD;
         check("  the screen: the card (no bars yet), the device page's header (no gold band), the gold footer", gold > 30u
-              && K1_TAB == P_NIGHT && px(4, 4) != P_GOLD && SB_FOOT_GOLD && on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_OCT));
+              && K1_TAB == P_NIGHT && px(4, 4) != P_GOLD && SB_FOOT_GOLD && on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_HELP));
         from = mlen;
         pn = param_now;
         enc(2, 3);                                          /* K1..K4 before the first page: nothing moves (D-232) */
@@ -5290,12 +5302,12 @@ int main(void)
         check("GLO in sandbox mode: the menu", page == PAGE_MENU);
         tap(BTN_HOME);
         check("  HOME: back to the sandbox page", page == 0u && SB_FOOT_GOLD && K1_TAB != P_NIGHT);
-        check("  the screen as text: the sandbox page, as a device page", on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_OCT)
+        check("  the screen as text: the sandbox page, as a device page", on_screen(MSG_SANDBOX) && on_screen(MSG_FOOT_HELP)
               && on_screen("SOL FILTER") && !on_screen(MSG_BROWSER_PLAYS));
         loop();
         check("  the battery in the footer, night on gold", px(BATT_FX, BATT_FY) == P_NIGHT && px(BATT_FX - 2u, BATT_FY) == P_GOLD);
         tap(BTN_OCT_UP);
-        check("  OCT+: the footer's octave", on_screen(MSG_FOOT_OCT_UP "+"));
+        check("  OCT+: the footer keeps its help hint, OCT+ glows", on_screen(MSG_FOOT_HELP) && oct_led(BTN_OCT_UP) == 1u);
         tap(BTN_OCT_DOWN);
         from = mlen;
         panel_keys(1u);                                     /* a key: the note goes out (the FM-1 itself is muted) */
