@@ -308,6 +308,65 @@ static void held_suite(void)
     held_up(BTN_HOME);
     later(NUDGE_MS + 100u);
 
+    /* ---- more pages: SEQ on the roll and after a mute, HOME in the menu, FX on the SONG page, SEL on a big kit */
+    held_seq_page(1);
+    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
+    check("SEQ held on the piano roll: the tracks on its keys, the roll at 3/5, its bar", hl_b == HL_SEQ
+          && hl_side == (HL_KEYS | HL_BAR) && on_screen_whole("PATTERN") && on_screen("swing note"));
+    held_snap("seq-roll");
+    held_up(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    held_seq_page(0);
+    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
+    panel_keys(1u << 1);
+    loop();
+    panel_keys(0);
+    loop();
+    check("SEQ + black key 1 on the drum grid: KICK muted, its key grey, the keys alone beside the whole grid",
+          hl_side == HL_KEYS && lcd_ovl == OVL_SIDE && hk_black(0) == P_DIM && rows_any((uint32_t)drums));
+    held_snap("seq-drum-afterkey");
+    panel_keys(1u << 1);
+    loop();
+    panel_keys(0);
+    loop();
+    held_up(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    if (eng_steps_count()) {
+        tap(BTN_SEL);                                   /* the SONG page */
+        later(NUDGE_MS + 100u);
+        held_down(BTN_ACC, HL_VIEW_MS + 100u);
+        check("FX held on the SONG page: its bar alone, K1 duplicate", page == PAGE_SONG && hl_b == HL_FX && hl_side == HL_BAR
+              && on_screen("duplicate"));
+        held_snap("fx-song");
+        held_up(BTN_ACC);
+        tap(BTN_SEQ);
+        later(NUDGE_MS + 100u);
+    }
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_HOME, PAL_VIEW_MS + 50u);
+    check("HOME held in the settings menu: the palette alone (PRESET's patches are the menu's own there), the page beside it",
+          page == PAGE_MENU && hl_b == HL_HOME && hl_side == HL_KEYS && lcd_ovl == OVL_SIDE);
+    held_snap("home-menu");
+    held_up(BTN_HOME);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+    held_snap("play-device");
+    held_up(BTN_PLAY);
+    if (eng_transport_running())
+        tap(BTN_PLAY);
+    blocks(400);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
+    held_snap("seq-device");
+    held_up(BTN_SEQ);
+    if (page != 0u)
+        tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+
     /* ---- the other buttons and the sandbox: nothing */
     page_show(0);
     later(NUDGE_MS + 100u);
@@ -323,6 +382,24 @@ static void held_suite(void)
         check("OCT-, OCT+, EDIT, ARP held alone: no layer", !any);
     }
     (void)pat;
+    check("(808 KIT: a drum track of more than 8 rows)", load("808 KIT") == 0);
+    pv_gen++;
+    page_show(0);
+    screen_patch();
+    later(2000);
+    held_seq_page(0);
+    held_down(BTN_SEL, HL_VIEW_MS + 100u);
+    check("SEL held on a drum grid of more than 8 rows: its bar alone, OCT-/+ 8 rows", hl_b == HL_SEL && hl_side == HL_BAR
+          && on_screen("8 rows"));
+    held_snap("sel-drum");
+    held_up(BTN_SEL);
+    if (page == PAGE_SONG)
+        tap(BTN_SEL);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
+    held_snap("seq-drum-808");
+    held_up(BTN_SEQ);
+    later(NUDGE_MS + 100u);
     eng_arm_mask(s64(0));
     page_show(0);
     later(NUDGE_MS + 100u);
