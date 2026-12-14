@@ -3142,7 +3142,7 @@ async function main() {
       let octs = [-3, -2, -1, 0, 1, 2, 3];
       /** the octaves at which key n's pitch is on the page the bar names (narrowing `octs`) */
       const penShows = async (n) => {
-        await emu.elapse(400);
+        await emu.elapse(1100);                     // (past the bar's ADDED / DELETED message, 800 ms)
         const ok = [];
         for (const o of octs) if (await emu.text(pageOf(53 + n + 12 * o))) ok.push(o);
         octs = ok;
