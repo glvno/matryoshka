@@ -5084,6 +5084,29 @@ tests['rec-count-start'] = structuredClone(tests['steps-kit']);
 events['rec-count-start'] = [[128 * 5, 'cstart', 2, 0], [128 * 2500, 'stop', 0], [128 * 2520, 'cstart', 1, 0], [128 * 2700, 'cin', 0],
   [128 * 3000, 'cstart', 1, 96]];
 ends['rec-count-start'] = 128 * 4200;
+// A note played just before the downbeat of REC's count-in from a stop (#1918): an 8-step melody track at 120 bpm
+// recording with QUANTIZE OFF. A key let go before the downbeat 8 blocks (1024 samples) before it, one 3 blocks before it
+// held across it, and one 200 blocks before it (an earlier beat) let go at once. The first two go on step 1 with their
+// distance as micro timing, the third is not recorded; the take then plays on the next passes. tools/golden.sh's
+// countin_early_test checks the steps and timings the C engine records here and with play once's count-in
+{
+  tests['steps-countin-early'] = make('steps-countin-early', (add, wire) => {
+    add('fm1', 0, 0, { tempo: 120 });
+    const out = add('output', 1600, 0, { level: 0.6 });
+    const st = add('steps', 200, 0, { len: 8, rate: 4, gate: 0.5 });
+    const o = add('osc', 400, 0, { wave: 1 });
+    const env = add('adsr', 400, 200, { a: 0.002, d: 0.08, s: 0.4, r: 0.03 });
+    const v1 = add('vca', 600, 0);
+    wire(st, 'pitch', o, 'pitch'); wire(st, 'trig', env, 'gate');
+    wire(o, 'out', v1, 'in'); wire(env, 'env', v1, 'cv');
+    wire(v1, 'out', out, 'l');
+  });
+  const st = tests['steps-countin-early'].modules.findIndex((m) => m.type === 'steps'), D = 128 * 695;
+  events['steps-countin-early'] = [[128 * 2, 'quant', 2], [128 * 5, 'cstart', 1, 0], [128 * 6, 'rec', st, 1],
+    [D - 128 * 200, 'thon', st, 67], [D - 128 * 199, 'thoff', st, 67], [D - 128 * 8, 'thon', st, 60], [D - 128 * 4, 'thoff', st, 60],
+    [D - 128 * 3, 'thon', st, 64], [D + 128 * 40, 'thoff', st, 64], [D + 128 * 100, 'take', 0], [D + 128 * 110, 'rec', st, 0]];
+  ends['steps-countin-early'] = D + 128 * 1000;
+}
 
 // arming as a set (#191): two Voicing modules on Main's keys (A's gate left, B's right) and a Drum map on them (its first
 // row's gate added right); armed: only the armed ones hear Main, several at once; none: the cables again
