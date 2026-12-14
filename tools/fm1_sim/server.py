@@ -59,6 +59,7 @@ def new_session(label=None, prefix=None):
     open(os.path.join(SESSION, "prefix.txt"), "w").write("".join(ln + "\n" for ln in pre))
     open(ACTIONS, "w").write("".join(ln + "\n" for ln in pre))
     step = 0
+    HEARD_BEFORE.clear()                            # (an owner new to this FM-1 has heard nothing of it)
     run([], "start", {})                            # the FM-1 as the player finds it (the watcher's first screen)
 
 
@@ -191,21 +192,25 @@ def run(lines, tool, args, log=True):
         blocks = open(heard).read().strip().split("notes:")
         text = ("notes:" + blocks[-1]).strip() if len(blocks) > 1 else ""
     around = open(now).read() if os.path.exists(now) else ""
-    global DRUMS
+    global DRUMS, TRACKS
     try:
         st = json.load(open(os.path.join(SESSION, "state.json")))
         leds = st.get("leds", {})
         DRUMS = {r["note"]: r["name"] for t in st.get("tracks", []) if t.get("kind") == "drum" for r in t.get("rows", [])}
+        TRACKS = {t["index"]: (t.get("name", ""), t.get("kind") == "drum") for t in st.get("tracks", [])}
     except (OSError, ValueError):
         leds = {}
-    senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear"), "hands": hands_words()}
+    senses = {"lights": lights_words(leds), "around": heard_words(around, "Going on around you, you hear", busy=True), "hands": hands_words()}
     RECORD = {"step": step, "tool": tool, "args": args, "screen": os.path.basename(shot),
-              "settled": "screen-%03d-settled.png" % step if settled else None, "heard": text, **senses,
+              "settled": "screen-%03d-settled.png" % step if settled else None, "heard": unbusy(text), **senses,
+              "busy": dict(around=busy_figures(around), **({"listen": busy_figures(text)} if tool == "listen" else {})),
               "audio": os.path.basename(wav) if lines and os.path.exists(wav) else None,
               "lines": [first, first + len(lines) - 1] if lines and r.returncode != 3 else None,
               "drawn": os.path.basename(drawn) if os.path.exists(drawn) else None,
               "drawn_settled": os.path.basename(drawn_settled) if settled and os.path.exists(drawn_settled) else None,
               "leds": leds, "sim_rc": r.returncode, "sim_ms": sim_ms, "t": time.time()}
+    if tool == "listen":                            # (what the listen tells the owner, compared with what it heard before)
+        RECORD["heard_said"] = heard_words(text, "You hear", busy=True)
     if ON_RECORD:
         ON_RECORD(RECORD)
     if log:
@@ -227,10 +232,13 @@ def screens(data, settled):
 
 
 DRUMS = {}                                      # the drum kit's rows by note (run: from the state), for hearing its hits by name
+TRACKS = {}                                     # each track's (name, drum track) by index (run: from the state)
+HEARD_BEFORE = {}                               # each track's hits a bar when the owner last heard it (remember_heard)
 
 
-def heard_words(text, lead="You hear"):
-    """What a person with a good ear would say: silence or sound, how many sounds, the melody if a sequence played"""
+def heard_words(text, lead="You hear", busy=False):
+    """What a person with a good ear would say: silence or sound, how many sounds, the melody if a sequence played (busy:
+    and how busy it sounds, against the last time the owner heard it)"""
     info = dict(ln.split(": ", 1) for ln in text.splitlines() if ": " in ln)
     peak = float(info.get("peak", "0") or 0)
     notes = info.get("notes", "(none)")
@@ -241,11 +249,122 @@ def heard_words(text, lead="You hear"):
         return lead + ": sound dying away, then silence."
     out = lead + ": " + ("two or more different sounds at once." if sounds >= 2 else "sound.")
     if notes != "(none)":                       # (a drum kit's hits are heard as its drums, not as pitches: the kit's rows name them)
-        heardas = lambda n: DRUMS.get(NOTE.index(n[:-1]) + 12 * (int(n[-1]) + 1), n) if n[:-1] in NOTE and n[-1].isdigit() else n
-        out += " A sequence plays these, in order: " + " ".join(heardas(n) for n in notes.split()) + "."
+        out += " A sequence plays these, in order: " + " ".join(drum_or_note(n) for n in notes.split()) + "."
         if info.get("feel", "-") != "-":
             out += " Its timing: " + info["feel"] + "."
-    return out
+    return out + (busy_words(busy_of(info)) if busy else "")
+
+
+def drum_or_note(n):
+    """A note heard ("F3"): the kit's drum it plays, else the note"""
+    return DRUMS.get(NOTE.index(n[:-1]) + 12 * (int(n[-1]) + 1), n) if n[:-1] in NOTE and n[-1].isdigit() else n
+
+
+# How busy the sequence sounds (README.md "Hearing how busy it is"): the notes its tracks started in the window (fm1_sim's
+# `ticks: FROM TO BAR` and `hits: TICK:TRACK:NOTE ...`, a hit at TICK in the window when FROM < TICK <= TO, in clock ticks
+# since the transport started), counted over a span of whole beats a loop repeats in: whole bars' worth, else whole half
+# bars, else whole beats; scaled to a bar of the meter at its tempo
+BEAT = 24                                       # clock ticks a quarter note (engine.h)
+SAME = 0.11                                     # a change smaller than this part of the figure (and than one hit) is heard as
+                                                # the same: adults' number sense (Halberda & Feigenson 2008, Weber fraction ~0.11)
+
+
+def busy_span(a, b, bar):
+    """The span of the window (FROM, TO] its hits are counted over: (lo, hi, how) with how "bars" (whole bars' worth of
+    whole beats, from the first beat heard whole), "half" (whole half bars, on their bar's half-bar lines), "beats" (whole
+    beats, at least half a bar of them) or "short" (less: too short to tell)"""
+    lo = (a // BEAT + 1) * BEAT
+    n = (b - lo) // bar
+    if n >= 1:
+        return lo, lo + n * bar, "bars"
+    if bar % (2 * BEAT) == 0:
+        half = bar // 2
+        lo, hi = (a // half + 1) * half, b // half * half
+        if hi > lo:
+            return lo, hi, "half"
+    lo, hi = (a // BEAT + 1) * BEAT, b // BEAT * BEAT
+    return lo, hi, "beats" if (hi - lo) * 2 >= bar else "short"
+
+
+def busy_of(info):
+    """How busy the hits in a hearing's lines (a dict) are: None when no sequence played; {"short": True} when the window
+    was too short to tell; else {"tracks": [{key, name, drum, per_bar, parts: [(drum, per_bar)]}], "how" (busy_span's),
+    "beats" counted, "bar_beats"}"""
+    if "ticks" not in info or info.get("hits", "(none)").strip() == "(none)":
+        return None
+    a, b, bar = (int(x) for x in info["ticks"].split())
+    hits = [tuple(int(x) for x in h.split(":")) for h in info["hits"].split()]
+    if bar <= 0 or b <= a:
+        return None
+    lo, hi, how = busy_span(a, b, bar)
+    if how == "short":
+        return {"short": True}
+    span, window = (hi - lo) / bar, (b - a) / bar
+    out = []
+    for t in sorted({h[1] for h in hits}):
+        mine = [h for h in hits if h[1] == t]
+        inside = [h for h in mine if lo <= h[0] < hi]
+        use, over = (inside, span) if inside else (mine, window)   # (a track that hit only outside it: the whole window)
+        name, drum = TRACKS.get(t, ("", False))
+        parts = {}
+        for h in use:
+            nm = DRUMS.get(h[2], NOTE[h[2] % 12] + str(h[2] // 12 - 1)) if drum else ""
+            parts[nm] = parts.get(nm, 0) + 1
+        out.append({"key": "%d %s" % (t, name), "name": name or "%s track %d" % ("drum" if drum else "note", t + 1), "drum": drum,
+                    "per_bar": len(use) / over, "parts": sorted(((k, v / over) for k, v in parts.items()), key=lambda x: (-x[1], x[0])) if drum else []})
+    return {"tracks": out, "how": how, "beats": (hi - lo) // BEAT, "bar_beats": bar // BEAT}
+
+
+def per_bar_words(x, unit):
+    if x < 0.75:                                # (sparser than one a bar)
+        return "about one %s every %d bars" % (unit, max(2, int(1 / x + 0.5)))
+    n = int(x + 0.5)
+    return "about %d %s%s a bar" % (n, unit, "" if n == 1 else "s")
+
+
+def compared(now, was):
+    """How a person hears now against was (hits a bar)"""
+    rn, rw = int(now + 0.5), int(was + 0.5)
+    if rn == rw:
+        return "the same as before"
+    if abs(now - was) < max(1.0, SAME * max(now, was)):
+        return "about the same as before (%d)" % rw
+    return "%s than before (%d)" % ("busier" if now > was else "sparser", rw)
+
+
+def busy_words(b):
+    """How busy it sounds, as a sentence to add to a hearing ("" when no sequence played)"""
+    if b is None:
+        return ""
+    if "short" in b:
+        return " It was too short a moment to tell how busy it is."
+    parts = []
+    for tr in b["tracks"]:
+        s = per_bar_words(tr["per_bar"], "hit" if tr["drum"] else "note")
+        if len(tr["parts"]) > 1:
+            s += " (" + ", ".join("%s %s" % (nm, "%d" % int(f + 0.5) if f >= 0.75 else "<1") for nm, f in tr["parts"]) + ")"
+        if tr["key"] in HEARD_BEFORE:
+            s += ", " + compared(tr["per_bar"], HEARD_BEFORE[tr["key"]])
+        parts.append(("%s: " % tr["name"] if len(b["tracks"]) > 1 else "") + s)
+    whole = {"half": " (from the half bar you heard whole)",
+             "beats": " (from the %d whole beats you heard of its %d-beat bar)" % (b["beats"], b["bar_beats"])}.get(b["how"], "")
+    return " How busy it is%s: %s." % (whole, "; ".join(parts))
+
+
+def busy_figures(text):
+    """Each track's hits a bar in a hearing's raw text ({} when no sequence played, or too short to tell)"""
+    b = busy_of(dict(ln.split(": ", 1) for ln in text.splitlines() if ": " in ln))
+    return {tr["key"]: round(tr["per_bar"], 3) for tr in b["tracks"]} if b and "tracks" in b else {}
+
+
+def remember_heard(rec, which):
+    """The owner was told a step's hearing (which: "around" or "listen"): what it heard is what the next is compared with"""
+    HEARD_BEFORE.update((rec or {}).get("busy", {}).get(which, {}))
+
+
+def unbusy(text):
+    """A hearing's raw text without its hits (the log's `heard`)"""
+    return "\n".join(ln for ln in text.splitlines() if not ln.startswith(("ticks:", "hits:")))
 
 
 # the keyboard (panel.c panel_key: key n plays MIDI note 53 + n - 1 + 12 * octave): F3 to G5 at octave 0
@@ -342,7 +461,7 @@ TOOLS = [
          "expect": EXPECT}, ["notes", "start", "expect"])},
     {"name": "wait", "description": "Let time pass (milliseconds, up to 10000) without touching anything.",
      "inputSchema": schema({"ms": {"type": "integer", "minimum": 1, "maximum": 10000}, "expect": EXPECT}, ["ms", "expect"])},
-    {"name": "listen", "description": "Listen for a while (milliseconds, up to 10000), keeping held keys and buttons held. You are told whether you hear sound and, if a sequence plays, its notes.",
+    {"name": "listen", "description": "Listen for a while (milliseconds, up to 10000), keeping held keys and buttons held. You are told whether you hear sound and, if a sequence plays, its notes and how busy it is.",
      "inputSchema": schema({"ms": {"type": "integer", "minimum": 1, "maximum": 10000}, "expect": EXPECT}, ["ms", "expect"])},
     {"name": "done", "description": "Say you are finished: you reached the goal, or you are giving up. Describe what you believe the FM-1's state is now.",
      "inputSchema": schema({"result": {"type": "string", "enum": ["reached", "gave_up"]}, "belief": {"type": "string"}}, ["result", "belief"])},
@@ -378,6 +497,7 @@ def call(tool, a):
     session_check()
     if tool == "look":
         data, settled, _, _, senses = run([], tool, a)
+        remember_heard(RECORD, "around")
         return screens(data, settled) + told(senses)
     if tool == "done":
         with open(os.path.join(SESSION, "done.json"), "w") as f:
@@ -400,12 +520,15 @@ def call(tool, a):
         return [{"type": "text", "text": "Nothing happened: " + wrong}]
     data, settled, text, rc, senses = run(lines_for(tool, a), tool, a)
     out = screens(data, settled)
-    if tool in ("listen", "play_key", "key_down", "play_along"):   # (focused: while listening, the keys down, or playing)
-        out.append({"type": "text", "text": heard_words(text, {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
+    if tool == "listen":
+        out.append({"type": "text", "text": RECORD["heard_said"]})
+    elif tool in ("play_key", "key_down", "play_along"):   # (focused: while listening, the keys down, or playing)
+        out.append({"type": "text", "text": heard_words(text, {"play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
     if tool == "play_along":
         out.append({"type": "text", "text": came_in()})
     out += told(senses) if tool != "listen" else [{"type": "text", "text": senses["lights"]}] + \
         ([{"type": "text", "text": senses["hands"]}] if senses["hands"] else [])
+    remember_heard(RECORD, "listen" if tool == "listen" else "around")
     if rc == 3:
         out.append({"type": "text", "text": "(That action could not be done.)"})
     return out

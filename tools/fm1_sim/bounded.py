@@ -25,7 +25,7 @@ MANUAL = os.path.join(S.ROOT, "build", "fm1_sim", "manual.md")
 DEFAULTS = {
     "k": P.K_GLANCE,        # glance items (Sperling 1960; Cowan 2001)
     "n_words": P.N_WORDS,   # longer text is a card until read
-    "c": 4,                 # notebook notes: ~4 chunks (Cowan 2001), the C of CBUS (Balog & Bakken)
+    "c": 5,                 # notebook notes: about 4 chunks, give or take one (Cowan 2001), the C of CBUS (Balog & Bakken)
     "note_words": 12,       # words a note may hold: about one proposition
     "dropout": 0.1,         # each note's chance to fade per step: random dropout matches people's coarse levels
                             # (Leong, Tomlin & Linzen); the rate itself is a free parameter, for bracketing (0 .. 0.25)
@@ -34,8 +34,8 @@ DEFAULTS = {
     "wpm": P.WPM,
     "keep": 2,              # observations the owner is given besides its notes ("the last 1-2")
     "page_lines": 20,       # lines a page of the printed manual holds
-    "plan": 0,              # 1: the owner keeps a plan of its own, rewritten as it likes, shown every turn and never faded (goal
-                            # maintenance: the intention a person holds, apart from what they remember seeing)
+    "plan": 1,              # the owner keeps a plan of its own (at most 40 words), rewritten as it likes, shown every turn and
+                            # never faded (goal maintenance: the intention a person holds, apart from what they remember seeing)
 }
 GROSSMAN = ["task flow", "awareness", "locating", "understanding", "transition"]   # Grossman, Fitzmaurice & Attar 2009
 
@@ -296,6 +296,7 @@ class Owner:
         drawn, settled = d(rec.get("drawn")), d(rec.get("drawn_settled"))
         before = d(self.prev.get("drawn")) if self.prev else None
         tool, blocks, seen = rec["tool"], [], []
+        self._heard = []                             # the hearings the owner is told this step (remember_heard, at observe)
         if tool == "look":
             c = P.card(drawn, self.p["n_words"])
             img = S.png(os.path.join(S.SESSION, "screen.ppm"), os.path.join(S.SESSION, "look-%03d.png" % rec["step"]), c and c["box"])
@@ -318,12 +319,16 @@ class Owner:
             seen = [{"how": "glanced", "texts": [x["s"] for x in g]}]
             blocks = [{"type": "text", "text": "You glance at the FM-1 and notice:\n" + "\n".join("- " + x["s"] for x in g)
                        + "\n(Look to see the whole screen.)"}]
-            if tool in ("listen", "play_key", "key_down", "play_along"):
-                blocks.append({"type": "text", "text": S.heard_words(rec.get("heard", ""), {"listen": "You hear", "play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
+            if tool == "listen":
+                blocks.append({"type": "text", "text": rec["heard_said"]})
+                self._heard = ["listen"]
+            elif tool in ("play_key", "key_down", "play_along"):
+                blocks.append({"type": "text", "text": S.heard_words(rec.get("heard", ""), {"play_along": "While you played, you hear"}.get(tool, "While the keys are down, you hear"))})
             if tool == "play_along":
                 blocks.append({"type": "text", "text": S.came_in()})
         if tool not in ("listen", "done", "manual", "ask"):
             blocks.append({"type": "text", "text": rec["around"]})
+            self._heard = ["around"]
         if rec.get("hands"):
             blocks.append({"type": "text", "text": rec["hands"]})
         if rec.get("sim_rc") == 3:
@@ -336,6 +341,8 @@ class Owner:
     def observe(self, rec, head):
         """The observation of the step just logged: its words and pictures, kept among the last `keep`"""
         obs = [{"type": "text", "text": head}] + self._blocks
+        for which in self._heard:                   # (what it was told it heard: the next hearing is compared with it)
+            S.remember_heard(rec, which)
         self.recent = (self.recent + [obs])[-self.p["keep"]:]
         return obs
 
@@ -378,7 +385,7 @@ class Owner:
                 S.run([], tool, a, log=False)
                 rec = S.RECORD
                 rec["refused"] = wrong
-                self._blocks = [{"type": "text", "text": "Nothing happened: " + wrong}]
+                self._blocks, self._heard = [{"type": "text", "text": "Nothing happened: " + wrong}], []
             else:
                 S.run(S.lines_for(tool, a), tool, a, log=False)
                 rec = S.RECORD
@@ -395,7 +402,7 @@ class Owner:
             S.run(P.wait_lines(P.reading_ms(shown, p["wpm"])), tool, a, log=False)
             rec = S.RECORD
             rec["seen"] = [{"how": "manual", "texts": ls}]
-            self._blocks = [{"type": "text", "text": "The controls sheet:\n" + shown}]
+            self._blocks, self._heard = [{"type": "text", "text": "The controls sheet:\n" + shown}], []
         elif tool == "ask" and self.manual_on:
             said = coach(a.get("question", ""), self.manual_txt, self.coach_call)
             self.cost += said["cost"]
@@ -403,18 +410,18 @@ class Owner:
             rec = S.RECORD
             rec["coach"] = said
             rec["seen"] = [{"how": "coach", "texts": said["lines"]}]
-            self._blocks = [{"type": "text", "text": said["told"]}]
+            self._blocks, self._heard = [{"type": "text", "text": said["told"]}], []
         elif tool == "done":
             json.dump(a, open(os.path.join(S.SESSION, "done.json"), "w"))
             S.run([], tool, a, log=False)
             rec = S.RECORD
-            self._blocks = []
+            self._blocks, self._heard = [], []
             self.done = True
         else:
             S.run([], tool or "?", a, log=False)
             rec = S.RECORD
             rec["refused"] = "no such tool"
-            self._blocks = [{"type": "text", "text": "There is no tool %r." % tool}]
+            self._blocks, self._heard = [{"type": "text", "text": "There is no tool %r." % tool}], []
         rec["thought"] = thought
         S.log_write(rec)
         self.observe(rec, say_action(tool, a) + (" You expected: %s" % a["expect"] if a.get("expect") else ""))

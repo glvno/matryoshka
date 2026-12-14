@@ -364,12 +364,52 @@ static void wav_write(const char *path)
 static int64_t tick_last = -1;
 static int32_t tick_len_now;
 static int64_t loud_block = -1000000;           /* (none yet) */
+/* how busy the sequence sounds (server.py's hits a bar): each note the tracks started while listening, from the engine's
+ * own keys out (a muted track or drum row, or a trig condition that fails, starts none; each hit of a ratchet is one),
+ * with the run tick of the block it sounded in, and the run ticks the window heard (busy_from -1: the transport started
+ * in it, at tick 0) */
+#define BUSY_MAX 2048u
+static int32_t busy_tick[BUSY_MAX], busy_from = -2, busy_to = -1;
+static uint8_t busy_trk[BUSY_MAX], busy_key[BUSY_MAX];
+static uint32_t busy_n;
+static void busy_reset(void)
+{
+    busy_n = 0;
+    busy_from = -2, busy_to = -1;
+}
+static void busy_block(int32_t r0, int32_t r1)
+{
+    uint32_t e;
+    if (r1 < 0)
+        return;
+    if (busy_from == -2 || r1 < busy_to)               /* (the first running block heard, or the transport started again:
+                                                         * only the newest run counts) */
+        busy_n = 0, busy_from = r0 >= 0 && r0 <= r1 ? r0 : -1;
+    busy_to = r1;
+    for (e = 0; e < E.nkev && busy_n < BUSY_MAX; e++)
+        if (E.kev[e][1] & 0x80u)
+            busy_tick[busy_n] = r1, busy_trk[busy_n] = E.kev[e][0] & 15u, busy_key[busy_n++] = E.kev[e][1] & 0x7Fu;
+}
+static void busy_write(FILE *f)
+{
+    uint32_t i;
+    if (!f)
+        return;
+    fprintf(f, "ticks: %d %d %u\nhits:", busy_from == -2 ? 0 : busy_from, busy_to, (unsigned)eng_bar_ticks());
+    for (i = 0; i < busy_n; i++)
+        fprintf(f, " %d:%u:%u", (int)busy_tick[i], (unsigned)busy_trk[i], (unsigned)busy_key[i]);
+    fprintf(f, "%s\n", busy_n ? "" : " (none)");
+}
+
 /* one block of 128 samples: the engine, the click, what is heard; the main loop's pass every 4th (i: the block's place) */
 static void one_block(uint32_t i)
 {
     static int32_t l[128], r[128];
     uint32_t j;
+    int32_t r0 = eng_run_ticks();
     eng_render(l, r, 128);
+    if (listening)
+        busy_block(r0, eng_run_ticks());
     if (E.tick_off >= 0 && E.tick_n > 0) {
         tick_last = (int64_t)blocks_done * 128 + E.tick_off + (int64_t)(E.tick_n - 1) * E.tick_len;
         tick_len_now = E.tick_len;
@@ -1094,7 +1134,7 @@ static int do_line(const char *line, int lineno)
     if (!strcmp(verb, "phrase")) {                      /* (heard while it plays, as a listen: the owner's ears are on) */
         double whole = 0;
         uint32_t sounds;
-        heard_n = feel_n = 0;
+        heard_n = feel_n = 0, busy_reset();
         listening = 1;
         out_peak = out_energy = 0;
         if (heard)
@@ -1105,6 +1145,7 @@ static int do_line(const char *line, int lineno)
         sounds = sounds_heard(&whole);
         if (heard)
             fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+        busy_write(heard);
         listening = 0;
     } else if (!strcmp(verb, "press") && (k = btn_id(arg)) >= 0) {
         btn(k, 1);
@@ -1158,7 +1199,7 @@ static int do_line(const char *line, int lineno)
         }
         loop();
     } else if ((!strcmp(verb, "wait") || !strcmp(verb, "listen")) && (k = atoi(arg)) > 0 && k <= 60000) {
-        heard_n = feel_n = 0;
+        heard_n = feel_n = 0, busy_reset();
         ran = (uint32_t)k;
         if (verb[0] == 'l') {
             double whole = 0;
@@ -1169,6 +1210,7 @@ static int do_line(const char *line, int lineno)
             sounds = count_sounds((uint32_t)k, &whole);
             if (heard)
                 fprintf(heard, "%s\npeak: %.0f\nsounds: %u\nfeel: %s\n", heard_n ? "" : "(none)", whole, (unsigned)sounds, feel_words() ? feel_words() : "-");
+            busy_write(heard);
         } else {
             listening = 0;
             run_ms((uint32_t)k);
@@ -1209,7 +1251,7 @@ static int finish(const char *ppm, const char *state, const char *settled, int b
             if (heard)
                 fclose(heard);
             heard = fopen(getenv("FM1_SIM_NOW"), "w");
-            heard_n = feel_n = 0;
+            heard_n = feel_n = 0, busy_reset();
             if (heard)
                 fprintf(heard, "notes: ");
             sounds = count_sounds(1500u, &whole);
@@ -1221,7 +1263,7 @@ static int finish(const char *ppm, const char *state, const char *settled, int b
                 heard = 0;
                 (void)count_sounds(500u, &end);
                 if (h)
-                    fprintf(h, "end_peak: %.0f\n", end), fclose(h);
+                    fprintf(h, "end_peak: %.0f\n", end), busy_write(h), fclose(h);   /* (how busy: over the whole 2 s) */
             }
             _exit(0);
         }

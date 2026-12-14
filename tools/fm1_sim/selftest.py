@@ -380,7 +380,7 @@ def bounded():
                 and acts[rd["lines"][0] - 1] == "wait %d" % P.reading_ms("\n".join(rd["seen"][0]["texts"])), str(rd["seen"])[:200]))
     out.append(("the manual and the coach: logged with what they showed", by["manual"]["seen"][0]["how"] == "manual" and by["ask"]["coach"]["lines"] == [real], ""))
     bl = [json.loads(ln) for ln in open(os.path.join(d, "bounded.jsonl"))]
-    out.append(("the notebook after each step: within C, logged (the start and every turn)", all(len(x["notebook"]) <= 4 for x in bl)
+    out.append(("the notebook after each step: within C, logged (the start and every turn)", all(len(x["notebook"]) <= B.DEFAULTS["c"] for x in bl)
                 and [x["step"] for x in bl] == [e["step"] for e in log], str(bl[-1])[:160]))
     ex = {x["row"]: x for x in m["exposure"]}
     tags = {e["step"]: e["rows"] for e in m["actions"]}
@@ -430,7 +430,7 @@ def bounded():
     finally:
         S.SERVE = True
     la, lb = ([json.loads(ln) for ln in open(os.path.join(x, "log.jsonl"))] for x in (da, db))
-    keys = ("tool", "heard", "lights", "around", "hands", "glance", "seen", "lines", "sim_rc")
+    keys = ("tool", "heard", "heard_said", "busy", "lights", "around", "hands", "glance", "seen", "lines", "sim_rc")
     same = len(la) == len(lb) and all({k: a.get(k) for k in keys} == {k: b.get(k) for k in keys} for a, b in zip(la, lb)) and all(
         open(os.path.join(da, a["screen"]), "rb").read() == open(os.path.join(db, b["screen"]), "rb").read() for a, b in zip(la, lb))
     out.append(("the owner perceives the same with --serve as with replays (FM1_SIM_SERVE=0): screens, glances, hearing, lights", same, ""))
@@ -481,6 +481,69 @@ def bounded():
     return out
 
 
+def hearing():
+    """How busy the sequence sounds (server.py busy_words): a drum loop's and a melodic line's hits a bar, from what the
+    engine played; busier, sparser or the same as the last time the owner heard it, never changed by silence; told to the
+    attentive owner (server.call) and the bounded one (its observations); --serve as replays. Each: (what, ok, what it said)"""
+    import bounded as B
+    import server as S
+    import serve_check
+    from goals import GOALS
+    S.ON_RECORD = None
+    said = lambda o: " | ".join(c["text"] for c in o if c["type"] == "text" and "hear" in c["text"])
+    pre = os.path.join(OUT, "hearing-prefix.txt")
+
+    def start(name, acts, open_it=True):
+        os.makedirs(OUT, exist_ok=True)
+        open(pre, "w").write("".join(a + "\n" for a in acts))
+        os.environ["FM1_SIM_SESSION_NAME"], os.environ["FM1_SIM_PREFIX"] = name, pre
+        shutil.rmtree(os.path.join(SESSIONS, name), ignore_errors=True)
+        S.SESSION = None
+        if open_it:
+            S.session_check()
+    rock = prefix("beat") + ROCK + ["press PLAY"]                   # (kick 1, 9; snare 5, 13; hats on the eighths: 12 hits a bar)
+    start("selftest-hearing", rock)
+    hear = lambda ms=2500: said(S.call("listen", {"ms": ms, "expect": "-"}))
+    first = said(S.call("wait", {"ms": 500, "expect": "-"}))
+    same = hear()
+    S.run(steps(range(2, 17, 2)), "press", {})                     # (8 hats more, made unheard: the next hearing compares with 12)
+    busier = hear()
+    S.run(steps(range(2, 17, 2)), "press", {})
+    sparser = hear()
+    again = hear()
+    before = dict(S.HEARD_BEFORE)
+    stop = said(S.call("press", {"button": "PLAY", "expect": "-"}))
+    kept = dict(S.HEARD_BEFORE)
+    back = said(S.call("press", {"button": "PLAY", "expect": "-"}))
+    short = hear(700)
+    out = [("a drum loop: about 12 hits a bar, each drum's share, nothing to compare with yet",
+            "about 12 hits a bar (CL HAT 8," in first and "before" not in first, first),
+           ("heard again unchanged: the same as before", "about 12 hits a bar (CL HAT 8, KICK 2, SNARE 2), the same as before." in same, same),
+           ("8 hats added: busier than before (12)", "about 20 hits a bar (CL HAT 16, KICK 2, SNARE 2), busier than before (12)." in busier, busier),
+           ("taken out again: sparser than before (20)", "about 12 hits a bar (CL HAT 8, KICK 2, SNARE 2), sparser than before (20)." in sparser, sparser),
+           ("and then unchanged: the same", "the same as before." in again, again),
+           ("silence: no hits, no comparison, and what was heard before is kept", "you hear: silence." in stop and "busy" not in stop and kept == before, stop),
+           ("started again: compared with the hearing before the silence", "about the same as before (12)" in back or "12 hits a bar" in back and "the same as before" in back, back),
+           ("less than half a bar of whole beats: too short to tell", "too short a moment to tell how busy" in short and "a bar" not in short, short)]
+    diff, n = serve_check.check(os.path.join(SESSIONS, "selftest-hearing"), every=1)
+    out.append(("--serve: the hearing session as replays give it, byte for byte (its hits too)", not diff and n > 5, "; ".join(diff[:4])))
+    start("selftest-hearing-melody", prefix("chorus"))             # (MONOLITH D's bassline: 8 notes in 16 steps, stopped)
+    melody = said(S.call("press", {"button": "PLAY", "expect": "-"}))
+    out.append(("a melodic line: about 8 notes a bar", "about 8 notes a bar." in melody, melody))
+    seen, script = [], iter([("wait", {"ms": 500}), ("listen", {"ms": 2500}), ("done", {"result": "gave_up", "belief": "-"})])
+
+    def owner(system, content, schema):
+        seen.append(" ".join(c.get("text", "") for c in content))
+        t, a = next(script)
+        return {"thought": "-", "tool": t, "args": dict(a), "expect": "-"}, 0.0
+    start("selftest-hearing-bounded", rock, False)
+    B.run(GOALS["jam"]["text"], owner, lambda *a: ({"notes": []}, 0.0), None, "persona", None, True, 3, 1.0)
+    out.append(("bounded: the glance's hearing says how busy (the start, then the listen against it)", len(seen) == 3
+                and "about 12 hits a bar" in seen[0] and "the same as before." in seen[2], seen[-1][-400:]))
+    os.environ.pop("FM1_SIM_PREFIX", None)
+    return out
+
+
 PAR = {"selftest-par-1": ("patch", [("press", {"button": "HOME"}), ("hold", {"button": "HOME"}), ("turn", {"knob": "PRESET", "clicks": 1}),
                                     ("release", {"button": "HOME"}), ("done", {"result": "reached", "belief": "-"})], True),
        "selftest-par-2": ("tempo", [("press", {"button": "HOME"}), ("hold", {"button": "PLAY"}), ("turn", {"knob": "PRESET", "clicks": -20}),
@@ -524,7 +587,7 @@ def main():
             bad += not ok
             print("%-4s senses     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
         names = [n for n in names if n != "senses"]
-    for part, f in (("bounded", bounded), ("parallel", parallel)):
+    for part, f in (("bounded", bounded), ("parallel", parallel), ("hearing", hearing)):
         if not sys.argv[1:] or part in names:
             for what, ok, txt in f():
                 bad += not ok
