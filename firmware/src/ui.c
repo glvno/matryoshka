@@ -266,7 +266,7 @@ static char *put_num(char *d, int32_t q16)
  * not 2.00), as the editor's card does; a value typed between its steps keeps them */
 static char *put_value(char *d, const def_t *def, uint32_t j, int32_t q16)
 {
-    int32_t st = def->pstep ? def->pstep[j] : 0;
+    int32_t st = def->pstep ? def_pstep(def, j) : 0;
     if (st >= 65536 && !(st & 0xFFFF)) {
         int64_t h = (int64_t)q16 * 100, x = (h + (h < 0 ? -32768 : 32768)) / 65536;   /* hundredths, rounded as put_num */
         if (x % 100 == 0) {

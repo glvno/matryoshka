@@ -105,7 +105,7 @@ static int map_switch(uint32_t m, uint32_t j)
         return 0;
     d = &DEFS[t];
     n = def_nchoice(d, j);
-    return n == 2u || (!n && d->pmin[j] == 0 && d->pmax[j] == 65536 && d->pinc[j] == 65536);
+    return n == 2u || (!n && d->pmin[j] == 0 && d->pmax[j] == 65536 && def_pinc(d, j) == 65536);
 }
 
 /* is a learn under way? 1: learn mode waits for a knob or a drum key, 2: a row waits for a control, 3: a drum row waits

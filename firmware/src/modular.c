@@ -170,6 +170,7 @@ static int m1_slot_info(uint32_t slot, char *name, uint32_t *len);
 static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   /* main.c: SLOT_GET (#1202 P2) */
 static void m1_slot_back(void);
 static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DIAG command's pages */
+static uint32_t diag_words(uint8_t *out, const uint32_t *v, uint32_t n);   /* main.c: n words as a page's bytes */
 static void m1_ui_changed(void);                               /* main.c: a live edit changed what the LCD shows */
 static void m1_ui_rows(void);                                  /* main.c: a live parameter changed: the rows */
 static void m1_preset_live(uint32_t dev, int begin, const char *name);   /* pages_ui.c: the editor's PRESET_LIVE (#1545) */

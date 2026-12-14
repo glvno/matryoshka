@@ -617,9 +617,7 @@ static uint32_t bench_diag(uint32_t page, uint8_t *out)
         v[5] = c[3];
         v[6] = c[4];
         v[7] = c[0];
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     k = page - BENCH_PAGE - 1u;
     if (k >= BENCH_K || bench_done != BENCH_MAGIC)

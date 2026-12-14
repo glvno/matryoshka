@@ -7694,15 +7694,15 @@ int main(void)
             v0 = eng_get_param(m, j);
             enc(2u + kd, 1);
             v1 = eng_get_param(m, j);
-            check("drone: a click adds 0.01 (1/100 of 0..1)", v1 == v0 + dn->pinc[j] && dn->pinc[j] == 655);
+            check("drone: a click adds 0.01 (1/100 of 0..1)", v1 == v0 + def_pinc(dn, j) && def_pinc(dn, j) == 655);
             enc(2u + kd, 1);                                /* at once, the same way: fast */
             v2 = eng_get_param(m, j);
-            check("a second click within 80 ms the same way: five clicks (KNOB ACCEL)", v2 == v1 + 5 * dn->pinc[j]);
+            check("a second click within 80 ms the same way: five clicks (KNOB ACCEL)", v2 == v1 + 5 * def_pinc(dn, j));
             enc(2u + kd, -1);                               /* at once, the other way: a single click, not five */
             v3 = eng_get_param(m, j);
-            check("a click back within 80 ms: a single click, so the value before the fast one is reachable (#340)", v3 == v2 - dn->pinc[j]);
+            check("a click back within 80 ms: a single click, so the value before the fast one is reachable (#340)", v3 == v2 - def_pinc(dn, j));
             enc(2u + kd, -1);
-            check("  the next click back, the same way: fast again", eng_get_param(m, j) == v3 - 5 * dn->pinc[j]);
+            check("  the next click back, the same way: fast again", eng_get_param(m, j) == v3 - 5 * def_pinc(dn, j));
             value_parts(dn, j, v1, num, unit);
             printf("      (the drone row: device %u page %u K%u, the patch opens on device %u; after one click it reads \"%s\" \"%s\")\n", (unsigned)dd, (unsigned)gd, (unsigned)kd + 1u, (unsigned)pages_home(), num, unit);
             /* the ramp (#405) */
@@ -7712,7 +7712,7 @@ int main(void)
             check("(the module stands at the value)", eng_get_eff(m, j) == v0);
             enc(2u + kd, 1);
             v1 = eng_get_param(m, j);
-            check("a click: the parameter takes the value at once, the module still at the old one", v1 == v0 + dn->pinc[j] && eng_get_eff(m, j) == v0);
+            check("a click: the parameter takes the value at once, the module still at the old one", v1 == v0 + def_pinc(dn, j) && eng_get_eff(m, j) == v0);
             off = v0 - v1;
             step = off / ENG_RAMP_BLOCKS;
             blocks(1);
@@ -7726,7 +7726,7 @@ int main(void)
             v2 = eng_get_param(m, j);
             blocks(1);
             check("a click mid-ramp: the parameter at once, the module on from where it stood, no jump back",
-                  v2 == v1 + dn->pinc[j] && eng_get_eff(m, j) > e && eng_get_eff(m, j) < v2);
+                  v2 == v1 + def_pinc(dn, j) && eng_get_eff(m, j) > e && eng_get_eff(m, j) < v2);
             blocks(ENG_RAMP_BLOCKS - 1u);
             check("eight blocks after the last click: the module at the value", eng_get_eff(m, j) == v2 && ramp[kd].left == 0u);
             /* a choice row: at once */
@@ -7751,7 +7751,7 @@ int main(void)
             later(200);
             v0 = eng_get_param(m, j);
             enc(2u + kf, 1);
-            check("fine (ct): a click is 2 ct (1/100 of -100..100)", eng_get_param(m, j) == v0 + 2 * 65536 && dn->pinc[j] == 2 * 65536);
+            check("fine (ct): a click is 2 ct (1/100 of -100..100)", eng_get_param(m, j) == v0 + 2 * 65536 && def_pinc(dn, j) == 2 * 65536);
             later(200);
             panel_held |= 1u << BTN_HOME;
             panel_edges(1u << BTN_HOME, 0);
@@ -7818,8 +7818,8 @@ int main(void)
                 panel_edges(0, 1u << BTN_HOME);
                 loop();
                 dfine = eng_get_param(m, j) - v0;
-                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, def_pname(dn, j), (int)dc, (int)dfine, (int)dn->pstep[j]);
-                check("a log row, HOME held: under a click, not under the editor's step", dfine > 0 && dfine <= dc && dfine >= dn->pstep[j]);
+                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, def_pname(dn, j), (int)dc, (int)dfine, (int)def_pstep(dn, j));
+                check("a log row, HOME held: under a click, not under the editor's step", dfine > 0 && dfine <= dc && dfine >= def_pstep(dn, j));
             } else {
                 printf("      (no log row on Elvira 2's pages)\n");
             }

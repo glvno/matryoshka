@@ -372,7 +372,7 @@ static uint32_t bsync_diag(uint32_t page, uint8_t *out)
 {
     const struct bs_fol *f = &bsy.u.fo.f;
     const struct bs_play *pl = &bsy.u.fo.pl;
-    uint32_t v[8], i, lead = blk.run.sync == BSY_LEAD, fol = blk.run.sync == BSY_FOLLOW;
+    uint32_t v[8], lead = blk.run.sync == BSY_LEAD, fol = blk.run.sync == BSY_FOLLOW;
     if (page >= BSY_PAGE + 2u && page <= BSY_PAGE + 4u) {
         uint32_t m = page - BSY_PAGE - 2u;      /* (OFF, LEAD, FOLLOW) */
         link_sync = (uint8_t)((link_sync & ~3u) | (m == 2u ? LSYNC_FOLLOW : m));
@@ -423,8 +423,6 @@ static uint32_t bsync_diag(uint32_t page, uint8_t *out)
         v[6] = f->p >> 8;
         v[7] = (uint32_t)(var < 65535.0f ? var : 65535.0f);
     }
-    for (i = 0; i < 32u; i++)
-        out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-    return 32u;
+    return diag_words(out, v, 8);
 }
 #endif
