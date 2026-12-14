@@ -717,14 +717,6 @@ static void ble_halt(void)
     ble_release = 1;                    /* (TIMER5's poll ends the notes a central left on) */
 }
 
-static uint32_t ble_put_words(uint8_t *out, const uint32_t *v, uint32_t n)
-{
-    uint32_t i;
-    for (i = 0; i < 4u * n; i++)
-        out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-    return 4u * n;
-}
-
 /* DIAG (tools/m1_link.py ble): 210 the state (flags, FM-1 LINK's state and why its last attempt or link ended; the
  * start-up's breadcrumb now, its interrupts, the previous run's;
  * the radio program's ops and groups; its timeouts; the address), 211 start / 212 stop until the next change of the
@@ -756,7 +748,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         return bsync_diag(page, out);
     if (page >= 217u && page <= 220u && blk.run.sync) {   /* (FM-1 LINK's table holds broadcast sync's state now) */
         memset(v, 0, sizeof v);
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 210u) {
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
@@ -771,7 +763,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = fm1_ble_rf_stat.sections;
         v[6] = fm1_ble_rf_stat.bbp_timeouts | fm1_ble_rf_stat.spi_timeouts << 16;
         v[7] = (uint32_t)ble_addr[0] | (uint32_t)ble_addr[1] << 8 | (uint32_t)ble_addr[4] << 16 | (uint32_t)ble_addr[5] << 24;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 211u || page == 212u) {
         ble_forced = (uint8_t)(page == 211u);
@@ -785,7 +777,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = fm1_rfc.us_total;
         v[6] = fm1_rfc.to_filter | fm1_rfc.to_dem << 16;
         v[7] = fm1_rfc.dem_reads | fm1_rfc.bbp_timeouts << 16;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 213u) {
         v[0] = ble_ct.in_pushed;
@@ -796,7 +788,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = ble_ct.out_full;
         v[6] = ble_ct.out_sent;
         v[7] = ble_ct.links;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 215u) {
         v[0] = ble_ll_ctl.ctl_n;
@@ -807,11 +799,11 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = ble_ll_ctl.close_since_rx_us;
         v[6] = ble_up ? (uint32_t)ble_ll_interval() | (uint32_t)ble_ll_timeout() << 16 : 0u;
         v[7] = ble_bin.late_max | (uint32_t)ble_bin.restarts << 16;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 216u) {
         cin_follow_state(v);
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 217u) {
         v[0] = drv.scan_evts;
@@ -822,7 +814,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = blk.found.dropped_full;
         v[6] = blk.found.ignored_type | blk.found.bad_ad << 16;
         v[7] = (uint32_t)drv.state | (uint32_t)blk.run.scanning << 8 | (uint32_t)blk.run.st << 16;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 218u) {
         uint32_t i;
@@ -838,7 +830,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
             v[2u * i + 1u] = (uint32_t)(uint8_t)nm[0] | (uint32_t)(uint8_t)nm[1] << 8 | (uint32_t)(uint8_t)nm[2] << 16 |
                              (uint32_t)(uint8_t)nm[3] << 24;
         }
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 219u) {
         uint32_t i;
@@ -853,16 +845,16 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
             v[6] |= (uint32_t)blk.found.e[i].req << 8u * i;
             v[7] |= (uint32_t)blk.found.e[i].rsp << 8u * i;
         }
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     if (page == 220u) {
         memcpy(v, blk.found.rsp_raw, sizeof blk.found.rsp_raw);
-        return ble_put_words(out, v, 3);
+        return diag_words(out, v, 3);
     }
     if (page == 221u) {
         v[0] = ble_central_code();
         ble_gattc_diag(v + 1);
-        return ble_put_words(out, v, 6);
+        return diag_words(out, v, 6);
     }
     if (page == 222u) {
         uint32_t cins, bars, in = cin_link_diag();
@@ -878,7 +870,7 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = lks.bar_in | (uint32_t)lks.pal_bar << 16;
         v[6] = lks.ct[LKC_MARK] | (uint32_t)lks.ct[LKC_LEAD] << 8 | ((in >> 16) & 0xFFu) << 16 | (uint32_t)lks.ct[LKC_DROP] << 24;
         v[7] = (left < 0 ? 0xFFFFu : (uint32_t)left & 0xFFFFu) | (bars & 0xFFu) << 16 | (uint32_t)lks.up << 24;
-        return ble_put_words(out, v, 8);
+        return diag_words(out, v, 8);
     }
     v[0] = ble_hw_stat.events;
     v[1] = ble_hw_stat.rx;
@@ -889,5 +881,5 @@ static uint32_t ble_diag(uint32_t page, uint8_t *out)
     v[6] = ble_hw_stat.connects | ble_hw_stat.late_instant << 16;
     v[7] = ble_hw_stat.isr_max_ticks;
     ble_hw_stat.isr_max_ticks = 0;
-    return ble_put_words(out, v, 8);
+    return diag_words(out, v, 8);
 }

@@ -419,6 +419,14 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
 typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];   /* (modular.c's marks: one per engine.c LM_*) */
+/* n words as a DIAG page's bytes, each little-endian: their count (one copy of the loop for every page that sends words) */
+static uint32_t diag_words(uint8_t *out, const uint32_t *v, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < 4u * n; i++)
+        out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
+    return 4u * n;
+}
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
@@ -462,9 +470,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[6] = uac.fill_lo;
             v[7] = uac.fill_hi;
         }
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
 #endif
 #if USB_LOG
@@ -504,9 +510,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[7] = (uint32_t)(usb.config != 0) | (uint32_t)usb.suspended << 1 | (uint32_t)usb.up << 2 |
                    (uint32_t)ul.addr << 8 | (uint32_t)usb.retries << 16;
         }
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
 #endif
     if (page == 116u) {                         /* #473: MIDI clock out (clock_out.h), since boot: ticks sent, ticks dropped
@@ -522,9 +526,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[5] = cfg.transport_out;
         v[6] = (uint32_t)eng_clock_is_external();
         v[7] = (uint32_t)eng_transport_running();
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 117u || page == 118u) {         /* #486: the editor link's counters (usb.c lk), since boot */
         uint32_t v[8];
@@ -547,9 +549,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[6] = usb.frame_stalls;
             v[7] = (uint32_t)usb.suspended | (uint32_t)(usb.config != 0) << 1 | (so_w - so_r) << 8;
         }
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 108u || page == 109u) {         /* #271: the self-test stress on (108) / off (109); reads as 114 */
         c1_test_ms = page == 108u ? 1u : C1_TEST_MS;
@@ -570,9 +570,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[5] = fm1_c1_bar.arg;
         v[6] = fm1_c1_bar.ms;
         v[7] = fm1_c1_bar.halves;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page >= 110u && page <= 114u) {         /* #271: the second core (113 first arms one wrong check word: the fallback;
                                                  * 110 / 111 turn the render's split off / on, 112 reads) */
@@ -592,9 +590,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[6] = c1_wait_max / FM1_TICKS_PER_US;
         v[7] = fm1_c1_mb.done;
         c1_wait_max = 0;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 124u) {                         /* #273: .lowram and the stacks */
         uint32_t v[8];
@@ -606,9 +602,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[5] = (uint32_t)(_sstack_top - _sstack_lo);
         v[6] = stack_deepest(_sstack_lo, _sstack_top);
         v[7] = (uint32_t)((uintptr_t)_c1_ustack - (uintptr_t)_pool_end);   /* the pool left free (up to core 1's stacks, #271) */
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page >= 120u && page <= 123u)                    /* the draw times (ui.c ui_time_diag) */
         return ui_time_diag(page, out);
@@ -625,9 +619,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         ovl_run_max = 0;
         ovl_gap_max = 0;
         ovl_us_min = 0xFFFFFFFFu;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 128u || page == 129u) {         /* #656: the store's flash writes (storage_hw.c st_stat: erases, programs, the
                                                  * longest stretch with the interrupts off, the longest erase and program, the
@@ -645,18 +637,14 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[5] = st_stat.steps;
         v[6] = st_stat.unserved;
         v[7] = st_stat.sus_fail;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 131u) {                         /* #735: the clock and the rails, read only (hal/fm1_clock.h fm1_clock_probe) */
         uint32_t v[8];
         fm1_clock_probe(v);
         v[6] = fm1_power_report();
         v[7] = fm1_power_before;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 130u) {                         /* #729: what held the interrupts off since this page was last read (zeroed
                                                  * by the read): TIMER5's longest wait between two entries (us) and the
@@ -676,9 +664,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         t5_gap_max = 0;
         st_off.rd_max = st_off.step_max = 0;
         fm1_irq_on();
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page >= 144u && page <= 176u) {         /* #802: each module's time a half (modular.c mt_sum) */
         uint32_t v[8], k;
@@ -699,9 +685,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
                 v[2u * k] = mt_on ? 0u : bt_ns(mt_sum[0][q], mt_blocks);
                 v[2u * k + 1u] = mt_on ? 0u : bt_ns(mt_sum[1][q], mt_blocks);
             }
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page >= 132u && page <= 139u) {         /* #802, #803: the block's time (blk_time.h) */
         uint32_t v[8], k;
@@ -738,9 +722,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[7] = bt_ns(w->job_max, 1u);
         } else
             bt_spin(v);
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
 #if FELUCCA_UAC_RETURN
     if (page == 143u) {                       /* USB return: stream flags, positions, losses, fill servo, level (bits 0..7)
@@ -767,9 +749,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[7] = (uint32_t)ur_alt | (uint32_t)ur_frame << 16;
         }
         fm1__unlock(key);
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
 #endif
     if (page == 127u) {
@@ -783,9 +763,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         v[6] = (uint32_t)batt_raw();
         v[7] = eng_shed_count;
         diag_us_peak = 0;
-        for (i = 0; i < sizeof v; i++)
-            out[i] = (uint8_t)(v[i / 4u] >> (8u * (i % 4u)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     n = n > 32u ? 32u : n;
     for (i = 0; i < n; i++)
