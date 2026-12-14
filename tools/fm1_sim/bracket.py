@@ -56,6 +56,7 @@ ABORTED = {   # sessions left out of the page, and why (a run that stopped for t
     "20261213-161359-beat-sonnet": "bounded, stopped by the 60-minute wall-clock limit at 55 actions (bounded steps take about a minute; the "
                                    "attentive beat needed 65 actions): the limit, not the FM-1, ended it. The batch was restarted with a longer one.",
     "20261213-172039-house-sonnet": "bounded, a partial session from the batch's first restart, stopped within a minute.",
+    "20261213-212241-rolls-sonnet": "bounded, the old serial loop's duplicate of rolls, stopped at its start (the parallel runner's rolls is the one shown).",
     "20261213-172106-house-sonnet": "bounded, from the batch's second restart (--max-steps 150 turns, about 75 actions, below the attentive "
                                     "runs' 136): restarted with --max-steps 300 --budget 12 --timeout 320.",
 }
