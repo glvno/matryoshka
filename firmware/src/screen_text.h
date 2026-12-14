@@ -53,15 +53,30 @@ static void scr_erase(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
     scr_lx = 0xFFFFu;
 }
 
+/* the first n characters of s (n < 0: all) as text into d (SCR_CH + 1 bytes): a knob drawn in a text (font_bc.c, the
+ * bytes 1..4) named K1..K4, as before it was drawn (D-1493) */
+static void scr_words(char *d, const char *s, int32_t n)
+{
+    uint32_t k = 0;
+    int32_t i;
+    for (i = 0; k < SCR_CH && s[i] && (n < 0 || i < n); i++) {
+        if ((uint8_t)s[i] - 1u < 4u) {
+            d[k++] = 'K';
+            if (k == SCR_CH)
+                break;
+            d[k++] = (char)('0' + s[i]);
+        } else
+            d[k++] = s[i];
+    }
+    d[k] = 0;
+}
+
 /* a text whose top row is in the next scanline: the first n characters of s (n < 0: all), x px into the scanline, w x h */
 static void scr_pend(uint32_t x, uint32_t w, uint32_t h, const char *s, int32_t n)
 {
-    uint32_t k;
     if (scr_npend >= SCR_PEND || !w || !h || !s[0] || !n)
         return;
-    for (k = 0; k < SCR_CH && s[k] && (n < 0 || (int32_t)k < n); k++)
-        scr_pending[scr_npend].s[k] = s[k];
-    scr_pending[scr_npend].s[k] = 0;
+    scr_words(scr_pending[scr_npend].s, s, n);
     scr_pending[scr_npend].x = (uint16_t)x;
     scr_pending[scr_npend].w = (uint16_t)w;
     scr_pending[scr_npend].h = (uint16_t)h;

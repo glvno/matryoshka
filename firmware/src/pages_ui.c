@@ -23,22 +23,16 @@
 #include "controls.h"                              /* the controls table (web/src/controls.ts, #553): the menu's hint */
 #include "dev_text.h"                              /* a preset's name as the extras keep it (the editor's deviceText, #1740) */
 
-/* ---- colours (RGB565): web/src/style.css's dark theme */
-#define P_NIGHT 0x10E4u
+/* ---- colours (RGB565): web/src/style.css's dark theme (P_NIGHT and the knobs' P_CORAL .. P_SAND, KNOB_HUE: font_bc.c) */
 #define P_STRIP 0x08A2u
 #define P_PANEL 0x2145u
 #define P_TRACK 0x31E7u
 #define P_INK 0xFFBDu
 #define P_DIM 0x9CF2u
 #define P_FAINT 0x6B6Du
-#define P_CORAL 0xE3ABu
-#define P_GOLD 0xEDABu
-#define P_SEA 0x7E38u
-#define P_SAND 0xCE36u
 #define P_LILAC 0xC55Bu
 #define P_SKY 0x9DFCu
 #define P_REDC 0xE249u
-static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K4: the logo's colours (style.css --k1..--k4) */
 
 /* ---- the model, read from the running patch's binary (in the pool on the device: modular.c UI_POOL) */
 #ifndef UI_POOL
@@ -1429,6 +1423,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
         const fglyph_t *g;
         const uint8_t *bits;
         uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
+        if (c - 1u < 4u) {                              /* a knob (font_bc.c knob_row) */
+            knob_row(row, w, f, r, c - 1u, px);
+            if ((px += KNOB_ADV(f)) >= w)
+                break;
+            continue;
+        }
         if (gi == 255u)
             continue;
         g = &f->g[gi];
