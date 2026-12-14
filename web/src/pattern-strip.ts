@@ -85,7 +85,7 @@ export function patternStrip(ops: PatternStripOps, opts: { compact?: boolean } =
   swingSel.onchange = () => ops.setShape(ops.pattern(), { swing: swingSel.value === '' ? null : Number(swingSel.value) });
   const noteSel = document.createElement('select');
   noteSel.className = 'pat-note';
-  noteSel.title = 'SWING NOTE: which notes the swing moves. 16THS: the 16ths between the eighths (as a TR-909). 8THS: every second eighth, and the 16ths between move with it. On pattern 1 it is the track’s; on another pattern its own, with its own swing (on the FM-1: SEL held + K3 on the SEQ page while it plays)';
+  noteSel.title = 'SWING NOTE: which notes the swing moves. 16THS: the 16ths between the eighths (as a TR-909). 8THS: every second eighth, and the 16ths between move with it. On pattern 1 it is the track’s; on another pattern its own, with its own swing (on the FM-1: SEQ held + K3 on the SEQ page while it plays)';
   noteSel.onkeydown = (e) => e.stopPropagation();
   noteSel.onchange = () => ops.setShape(ops.pattern(), { swingNote: noteSel.value === '8' ? 8 : 16 });
   const clear = btn('clear', 'pat-act', 'clear this track’s notes in this pattern (the pattern stays, silent; undo brings them back)', () => ops.clear(ops.pattern()));

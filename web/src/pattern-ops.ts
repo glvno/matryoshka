@@ -117,7 +117,7 @@ function trackLocks(m: ModuleInst): number {
  *  `note`: the track's length, rate, swing and SWING NOTE, the track's other patterns that took the one that changes
  *  keeping the old one as their own (the swing as its nearest level, track.ts swingLevel, with the old SWING NOTE: a
  *  pattern's own SWING NOTE goes with its own swing, #1930), so they do not change (a double or halve of pattern 1, D-838,
- *  D-841; a stored pattern loaded into pattern 1, #1892; K1..K3 and SEL + K3 on the FM-1's SEQ page, #1898, #1930) */
+ *  D-841; a stored pattern loaded into pattern 1, #1892; K1..K3 and SEQ + K3 on the FM-1's SEQ page, #1898, #1930) */
 export function setTrackTiming(m: ModuleInst, len: number, rate = patternOf(m, 0).rate, swing = patternOf(m, 0).swing, note = patternOf(m, 0).swingNote): void {
   const was = patternOf(m, 0);
   for (const x of m.patterns ?? []) {

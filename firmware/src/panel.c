@@ -792,8 +792,9 @@ static void panel_encoders(int32_t *st)
                                                      * of the cursor's step's notes; K1..K3 send no CC there */
             sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3]));
         if (st[2u + SWING_NOTE_KNOB] && (panel_held >> SWING_NOTE_HOLD & 1u) && seq_held < 0 && !sr_on) {
-            /* SEL held + K3 (#1930, D-1499; the gesture is controls.ts's swing-note row): the SWING NOTE of the pattern
-             * playing; the held button's release then does nothing else (SEL's opens no SONG page) */
+            /* SEQ held + K3 (#1930, D-1499; the gesture is controls.ts's swing-note row): the SWING NOTE of the pattern
+             * playing; the held button's release then does nothing else (seq_held_used: SEQ's; seq_pen_ms: SEL's) */
+            seq_held_used = 1;
             seq_pen_ms = fm1_ms | 1u;
             seq_swing_note(st[2u + SWING_NOTE_KNOB]);
             st[2u + SWING_NOTE_KNOB] = 0;

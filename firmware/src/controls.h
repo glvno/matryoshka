@@ -71,24 +71,24 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_ROW_CLEAR "SEQ+REC clear"
 
 /* SWING NOTE (#1930, D-1499): the button held (its matrix id) and the knob (0 K1 .. 3 K4) that set it on the SEQ page */
-#define SWING_NOTE_HOLD 3u
+#define SWING_NOTE_HOLD 11u
 #define SWING_NOTE_KNOB 2u
 
 /* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
  * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
  * CTL_END after the last */
-#define SIDE_N 17u
-#define SIDE_MAX 13u
-static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "\001-\004", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "LFO", "REC"};
-static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "erase notes", "delete entry"};
-static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0};
-static const uint8_t SIDE_TAB[HS_COUNT][14] = {
+#define SIDE_N 18u
+#define SIDE_MAX 14u
+static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "\001-\004", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "\003", "LFO", "REC"};
+static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "swing note", "erase notes", "delete entry"};
+static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0};
+static const uint8_t SIDE_TAB[HS_COUNT][15] = {
     {0, 1, 2, 3, 4, 5, 6, 7, CTL_END},   /* device */
     {0, 1, 2, 3, 4, 5, CTL_END},   /* env */
-    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, CTL_END},   /* drum */
-    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, CTL_END},   /* roll */
-    {0, 1, 2, 3, 4, 5, 15, CTL_END},   /* live */
-    {0, 1, 2, 3, 4, 5, 16, CTL_END},   /* song */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, 15, CTL_END},   /* drum */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 15, 9, 10, 11, CTL_END},   /* roll */
+    {0, 1, 2, 3, 4, 5, 16, 15, CTL_END},   /* live */
+    {0, 1, 2, 3, 4, 5, 17, CTL_END},   /* song */
     {0, 1, 2, 3, 4, 5, CTL_END},   /* menu */
     {CTL_END},   /* sandbox */
     {0, 1, 2, 3, 4, 5, CTL_END},   /* step */
@@ -247,7 +247,7 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"pattern-halve", CE_PATTERN_HALVE, CH_NONE, 11, CW_PRESS, 0, 1, 0, {{CK_BUTTON, 0, 0}}},
     {"shift", CE_SHIFT, CH_NONE, 11, CW_PRESS, 0, 2, 0, {{CK_ENCODER, 1, 0}, {CK_ENCODER, 0, 0}}},
     {"track-knobs", CE_PARAM, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, {{CK_KNOBS, 15, 0}}},
-    {"swing-note", CE_SWING_NOTE, CH_NONE, 3, CW_PRESS, 0, 1, 0, {{CK_KNOBS, 4, 0}}},
+    {"swing-note", CE_SWING_NOTE, CH_NONE, 11, CW_PRESS, 0, 1, 0, {{CK_KNOBS, 4, 0}}},
     {"sr-keys", CE_WRITE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, {{CK_KEYS, 0, 0}}},
     {"sr-preview-off", CE_PREVIEW, CH_NONE, 3, CW_PRESS, 0, 1, 0, {{CK_BUTTON, 2, 0}}},
     {"sr-preview-on", CE_PREVIEW, CH_NONE, 3, CW_PRESS, 0, 1, 0, {{CK_BUTTON, 2, 0}}},

@@ -2356,7 +2356,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
     ui_msg(msg, 1000);
     ui_dirty = m == (uint32_t)mod && k == 0u ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of steps) */
 }
-/* SEL held + K3 on the SEQ page with no step held, outside step record (#1930): the SWING NOTE of the pattern playing, a
+/* SEQ held + K3 on the SEQ page with no step held, outside step record (#1930): the SWING NOTE of the pattern playing, a
  * click right 8THS, left 16THS. Beside SWING (K3), as K3 sets it: a pattern 2..64 the track has, its own (a pattern
  * without its own swing first gets the track's as its own); pattern 1, or one the track has not got, the track's, the
  * track's other patterns on the track's swing keeping the old one as their own (pl_pin). A macro range that sets the

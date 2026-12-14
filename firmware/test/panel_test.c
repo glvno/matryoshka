@@ -7348,16 +7348,16 @@ int main(void)
         check("  K4: its GATE", eng_get_param((uint32_t)m0, STEPS_P_GATE) != gt && strstr(msg_text, "GATE ") != 0);
         enc(4, -2);
         check("  K3 back: SWING as it was", eng_get_param((uint32_t)m0, STEPS_P_SWING) == sw);
-        {   /* #1930: SEL held + K3, the SWING NOTE of the pattern playing: on pattern 1 the track's, its pattern 2 on the
+        {   /* #1930: SEQ held + K3, the SWING NOTE of the pattern playing: on pattern 1 the track's, its pattern 2 on the
              * track's swing keeping 16THS (with the track's swing level) as its own (pl_pin); the info line names it */
             uint32_t rt1 = (uint32_t)eng_pattern_rt((uint32_t)m0, 1), rt2 = (uint32_t)eng_pattern_rt((uint32_t)m0, 2);
             int pp = eng_pattern_playing((uint32_t)m0);
             (void)eng_pattern_shape((uint32_t)m0, 1, (uint32_t)eng_pattern_len((uint32_t)m0, 1), rt1 | 0xF0u);   /* (on the track's swing) */
             told = host_op_told;
-            panel_held |= 1u << BTN_SEL;
-            panel_edges(1u << BTN_SEL, 0);
+            panel_held |= 1u << BTN_SEQ;
+            panel_edges(1u << BTN_SEQ, 0);
             enc(4, 1);
-            check("SEL held + K3 on pattern 1: the track's SWING NOTE 8THS (SWING NOTE 8THS), its pattern 2 on the track's swing "
+            check("SEQ held + K3 on pattern 1: the track's SWING NOTE 8THS (SWING NOTE 8THS), its pattern 2 on the track's swing "
                   "keeps 16THS as its own; the editor told (PATTERN_OP 8: pattern 2's own, then from 0)", pp == 0 && eng_swing8((uint32_t)m0, 0)
                   && !eng_swing8((uint32_t)m0, 1) && (uint32_t)eng_pattern_rt((uint32_t)m0, 1) >> 4 == eng_swing_level(eng_get_param((uint32_t)m0, STEPS_P_SWING))
                   && host_op_told >= told + 2u && host_op_last[0] == 8u && host_op_last[1] == 0u && host_op_last[3] == 1u << 16
@@ -7365,10 +7365,10 @@ int main(void)
             seq_draw(1);
             enc(4, -1);
             check("  left: 16THS again", !eng_swing8((uint32_t)m0, 0) && strstr(msg_text, MSG_SWING_NOTE MSG_16THS) != 0);
-            panel_held &= ~(1u << BTN_SEL);
-            panel_edges(0, 1u << BTN_SEL);
+            panel_held &= ~(1u << BTN_SEQ);
+            panel_edges(0, 1u << BTN_SEQ);
             loop();
-            check("  SEL let go: the SEQ page stays (no SONG page)", page == PAGE_SEQ);
+            check("  SEQ let go: the SEQ page stays (SEQ's release does nothing else)", page == PAGE_SEQ);
             (void)eng_pattern_shape((uint32_t)m0, 1, (uint32_t)eng_pattern_len((uint32_t)m0, 1), rt1);
             (void)eng_pattern_shape((uint32_t)m0, 2, (uint32_t)eng_pattern_len((uint32_t)m0, 2), rt2);
         }

@@ -303,10 +303,11 @@ export const CONTROLS: ControlRow[] = [
     help: 'ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes' },
   // (the pattern playing's rows, D-1462: LEN, RATE, SWING (its own on patterns 2..64) and the track's GATE without leaving the steps)
   { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the pattern's LEN, RATE, SWING and the track's GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
-    help: 'with no step held (and not in step record, where K4 is the cursor and, on the piano roll, K2 and K3 the velocity and length of the cursor’s step): K1 the length, K2 the rate and K3 the swing of the pattern playing (SEL held: its SWING NOTE), K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
+    help: 'with no step held (and not in step record, where K4 is the cursor and, on the piano roll, K2 and K3 the velocity and length of the cursor’s step): K1 the length, K2 the rate and K3 the swing of the pattern playing (SEQ held: its SWING NOTE), K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
   // (SWING NOTE, #1930: the MPC's note value beside SWING, where K3 sets the swing; the sheet's K1-K4 row names it, the
-  // drum tab being full. Outside step record only: there K3 is the length on the roll, D-1577)
-  { id: 'swing-note', gesture: { hold: 'SEL', do: [K('3')] }, does: 'swing note', plain: 'the SWING NOTE of the pattern playing: 16THS or 8THS', sheet: { drum: 108.5, roll: 175.5, live: 45.5 }, listed: false, effect: 'swing_note',
+  // drum tab being full; SEQ's sidebar lists it. SEQ held, as SEQ's combinations are the sequencer's (the owner, D-1499).
+  // On the SEQ page only (on a device page SEQ + a knob erases locks while REC records), outside step record (D-1577))
+  { id: 'swing-note', gesture: { hold: 'SEQ', do: [K('3')] }, does: 'swing note', plain: 'the SWING NOTE of the pattern playing: 16THS or 8THS', sheet: { drum: 108.5, roll: 175.5, live: 45.5 }, listed: false, effect: 'swing_note',
     help: 'with no step held (and not in step record): which notes the swing moves, for the pattern playing: right 8THS, left 16THS. 16THS (as made) swings the 16ths between the eighths, as a TR-909 does; 8THS swings every second eighth, and the 16ths between move with it. On patterns 2 to 64 it is the pattern’s own, with its own swing (the bar says SWING NOTE 8THS (P03 OWN)); on pattern 1 it is the track’s, and the track’s other patterns keep what they played. The info line shows it after the swing (SW 68% 8THS), the track’s device page beside SWING at 8THS. Not on pattern 1 of a track whose swing a macro sets (the 909 Kit’s SHUFFLE stays a 16th shuffle): the bar says SET BY' },
 
   // ---- STEP RECORD (#532, D-804)
@@ -485,7 +486,7 @@ const SIDE: Record<string, string> = {
   undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear track', 'clear-all': 'HOME clear all',
   'pattern-browse': 'SEL load pattern', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
   shift: 'ALGO/SELECT shift', 'rec-erase': 'K1-K4 erase locks', 'rec-erase-notes': 'LFO erase notes',
-  'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry',
+  'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry', 'swing-note': 'K3 swing note',
 };
 for (const r of CONTROLS) if (SIDE[r.id]) r.side = SIDE[r.id];
 

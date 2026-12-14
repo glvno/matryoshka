@@ -2353,7 +2353,7 @@ export class Editor {
       this.ev.onStructure(this.patch);
       this.rebuild();
       this.refreshStrips();
-    } else if (op === PATTERN_OP.shape && from === 0) {   // (the track's SWING NOTE, SEL + K3 on pattern 1, #1930)
+    } else if (op === PATTERN_OP.shape && from === 0) {   // (the track's SWING NOTE, SEQ + K3 on pattern 1, #1930)
       const id = deviceView(this.patch, true).patch.modules[to]?.id;
       if (id !== undefined) this.setPatternShape(id, 0, { swingNote: (hash >> 16) & 1 ? 8 : 16 });
     } else if (op === PATTERN_OP.shape && from > 0 && from < PATTERNS_MAX) {

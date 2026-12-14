@@ -306,9 +306,9 @@ static void seq_side_suite(void)
     check("  its release still opens the SEQ page, the sidebar gone", page == PAGE_SEQ && !seq_side && lcd_ovl == OVL_NONE);
     later(NUDGE_MS + 100u);
     seq_hold(SS_VIEW_MS + 100u);
-    check("SEQ held 0.7 s on the SEQ page: the SEQ page's rows too (copy, double, halve, shift, clear, clear all)",
+    check("SEQ held 0.7 s on the SEQ page: the SEQ page's rows too (copy, double, halve, shift, clear, clear all, K3 swing note)",
           seq_side && on_screen("mute") && on_screen("copy") && on_screen("double") && on_screen("halve") && on_screen("shift")
-          && on_screen("clear track") && on_screen("clear all"));
+          && on_screen("clear track") && on_screen("clear all") && on_screen("swing note"));
     nudge_snap("seq-held-seq");
     seq_let_go();
     check("  let go: back to the device page, as SEQ on the SEQ page", page == 0u && !seq_side);

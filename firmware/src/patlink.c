@@ -46,7 +46,7 @@
  * track's length, rate and swing (pl_load_shape, #1892, #1898): to the module, hash len | (rate + 1) << 8 | (swing level
  * + 1) << 16 | its SWING NOTE (16 or 8, #1930) << 24; op 8 pattern `from` of module `to` got its own length, rate and
  * swing (K1..K3 on the SEQ page, or kept as its own when pattern 1's changed: pl_pin, #1898): hash pl_shape_word; from 0:
- * the track's SWING NOTE changed (SEL + K3 on pattern 1, #1930), hash 1 << 16 for 8THS */
+ * the track's SWING NOTE changed (SEQ + K3 on pattern 1, #1930), hash 1 << 16 for 8THS */
 #define PATTERN_OP_COPY 1u
 #define PATTERN_OP_CLEAR_ALL 2u
 #define PATTERN_OP_DOUBLE 4u
@@ -164,7 +164,7 @@ static uint32_t pl_shape_word(uint32_t m, uint32_t p)
 {
     return (uint32_t)eng_pattern_len(m, p) | (uint32_t)eng_pattern_rt(m, p) << 8 | (uint32_t)eng_swing8(m, p) << 16;
 }
-/* before track m's length, rate, swing or SWING NOTE changes (a double, halve or load of pattern 1, K1..K3 and SEL + K3 on
+/* before track m's length, rate, swing or SWING NOTE changes (a double, halve or load of pattern 1, K1..K3 and SEQ + K3 on
  * the SEQ page): its patterns 2..64 on the track's length get L as their own (L 0: not), those on the track's rate get R
  * and those on the track's swing level S (15: not), with the track's SWING NOTE (eng_pattern_shape), so they play as
  * before (D-838, #1892, #1898, #1930). The patterns that got one (bit q) */
