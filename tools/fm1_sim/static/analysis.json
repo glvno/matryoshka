@@ -1138,7 +1138,7 @@
    "actions": 1
   }
  },
- "rule": "Walk-up: what a new owner needs in a first session to choose a sound, play it, start and stop, set the tempo, make a pattern (drum steps or step record), record a live take, switch patterns, keep the work (SAVE) and find the way back (HOME, the controls sheet). Manual-level: everything that refines a pattern (per-step detail, P-locks, conditions, ratchets, micro timing), arranges (songs), performs (fills, mutes, the palette), routes (arming, the environment, MIDI learn) or repairs in bulk (clear all, halve, shift). Uncertain: a plausible first-session need the rule does not settle.",
+ "rule": "Walk-up: what a new owner needs in a first session to choose a sound, play it, start and stop, set the tempo, make a pattern (drum steps or step record), record a live take, switch patterns, keep the work (SAVE) and find the way back (HOME, the controls sheet). Manual-level: everything that refines a pattern (per-step detail, P-locks, conditions, ratchets, micro timing), arranges (songs), performs (fills, mutes, the palette), routes (arming, the environment, MIDI learn) or repairs in bulk (clear all, halve, shift).",
  "rows": {
   "play": {
    "id": "play",
@@ -1367,7 +1367,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "start and stop: the first thing anyone does"
+    "start and stop: the first thing anyone does",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -1546,7 +1547,8 @@
    "guide_min": 73,
    "mark": [
     "walk-up",
-    "record a live take, on any page"
+    "record a live take, on any page",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -1781,7 +1783,8 @@
    "guide_min": 3,
    "mark": [
     "walk-up",
-    "keep what you made"
+    "keep what you made",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -2035,7 +2038,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "the way back from anywhere"
+    "the way back from anywhere",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -2273,8 +2277,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "settings: count-in and quantize live there, but no first-session goal needs them"
+    "manual",
+    "settings: count-in and quantize live there, but no first-session goal needs them",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -2512,7 +2517,8 @@
    "guide_min": 95,
    "mark": [
     "manual",
-    "the environment: layers and routing"
+    "the environment: layers and routing",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -2646,7 +2652,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "the way into the sequencer"
+    "the way into the sequencer",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -2760,7 +2767,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "the way out of the sequencer"
+    "the way out of the sequencer",
+    "proposed"
    ],
    "conveyance": "nowhere on the FM-1",
    "conveyance_score": 0,
@@ -2930,7 +2938,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "reach the notes you want"
+    "reach the notes you want",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -2987,7 +2996,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "kits of more than 11 rows only"
+    "kits of more than 11 rows only",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -3222,7 +3232,8 @@
    "guide_min": 2,
    "mark": [
     "walk-up",
-    "set the tempo"
+    "set the tempo",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -3470,7 +3481,8 @@
    "guide_min": 2,
    "mark": [
     "manual",
-    "a second way to set the tempo"
+    "a second way to set the tempo",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -3705,7 +3717,8 @@
    "guide_min": 3,
    "mark": [
     "walk-up",
-    "choose a sound"
+    "choose a sound",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -3952,7 +3965,8 @@
    "guide_min": 39,
    "mark": [
     "manual",
-    "performance recall"
+    "performance recall",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -4197,7 +4211,8 @@
    "guide_min": 39,
    "mark": [
     "manual",
-    "performance recall"
+    "performance recall",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -4442,7 +4457,8 @@
    "guide_min": 32,
    "mark": [
     "manual",
-    "storing a device's values as a preset"
+    "storing a device's values as a preset",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -4690,8 +4706,9 @@
    "guide": "ARMING",
    "guide_min": 85,
    "mark": [
-    "uncertain",
-    "needed only when the keys reach the wrong device or track"
+    "manual",
+    "needed only when the keys reach the wrong device or track",
+    "owner 2026-12-13"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -4940,7 +4957,8 @@
    "guide_min": 47,
    "mark": [
     "manual",
-    "performance: mutes"
+    "performance: mutes",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -5188,7 +5206,8 @@
    "guide_min": 47,
    "mark": [
     "manual",
-    "performance: solos"
+    "performance: solos",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -5436,7 +5455,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "recording a whole take into a recorder"
+    "recording a whole take into a recorder",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -5683,7 +5703,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "performance: fills need FILL conditions first"
+    "performance: fills need FILL conditions first",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -5930,7 +5951,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "performance: a latched fill"
+    "performance: a latched fill",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -6176,8 +6198,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "first sessions make mistakes; is undo something a new owner should find unaided?"
+    "walk-up",
+    "first sessions make mistakes; is undo something a new owner should find unaided?",
+    "owner 2026-12-13"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -6425,7 +6448,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "recording over USB audio"
+    "recording over USB audio",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -6530,7 +6554,8 @@
    "guide_min": 22,
    "mark": [
     "walk-up",
-    "the quick start's first row: move between the patch's devices"
+    "the quick start's first row: move between the patch's devices",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -6628,7 +6653,8 @@
    "guide_min": 29,
    "mark": [
     "walk-up",
-    "the quick start: a device's pages"
+    "the quick start: a device's pages",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -6726,7 +6752,8 @@
    "guide_min": 33,
    "mark": [
     "walk-up",
-    "the quick start: a device's stored sounds"
+    "the quick start: a device's stored sounds",
+    "proposed"
    ],
    "conveyance": "up front once (the quick start)",
    "conveyance_score": 2,
@@ -6826,7 +6853,8 @@
    "guide_min": 29,
    "mark": [
     "walk-up",
-    "the quick start: turn a value"
+    "the quick start: turn a value",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -6878,7 +6906,8 @@
    "guide_min": 60,
    "mark": [
     "manual",
-    "P-locks recorded live"
+    "P-locks recorded live",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -6925,7 +6954,8 @@
    "guide_min": 60,
    "mark": [
     "manual",
-    "P-locks erased live"
+    "P-locks erased live",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -6972,7 +7002,8 @@
    "guide_min": 74,
    "mark": [
     "manual",
-    "erasing notes while recording"
+    "erasing notes while recording",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7064,7 +7095,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "MIDI learn"
+    "MIDI learn",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7158,7 +7190,8 @@
    "guide_min": 29,
    "mark": [
     "manual",
-    "fine adjustment"
+    "fine adjustment",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7252,8 +7285,9 @@
    "guide": "ARMING",
    "guide_min": 86,
    "mark": [
-    "uncertain",
-    "a patch with several instruments needs it to play the second one"
+    "manual",
+    "a patch with several instruments needs it to play the second one",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7348,7 +7382,8 @@
    "guide_min": 86,
    "mark": [
     "manual",
-    "layers and splits"
+    "layers and splits",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7398,7 +7433,8 @@
    "guide_min": 22,
    "mark": [
     "manual",
-    "the environment"
+    "the environment",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -7446,7 +7482,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "the environment"
+    "the environment",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7492,7 +7529,8 @@
    "guide_min": 33,
    "mark": [
     "manual",
-    "the environment"
+    "the environment",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7539,7 +7577,8 @@
    "guide_min": 86,
    "mark": [
     "manual",
-    "the environment: layers"
+    "the environment: layers",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7641,8 +7680,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "reaching the effects: a natural first tweak, not needed to make music"
+    "walk-up",
+    "reaching the effects: a natural first tweak, not needed to make music",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -7696,7 +7736,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "play notes on the piano roll"
+    "play notes on the piano roll",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -7779,7 +7820,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "drum steps on and off"
+    "drum steps on and off",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -7865,7 +7907,8 @@
    "guide_min": 81,
    "mark": [
     "walk-up",
-    "pick the drum to program"
+    "pick the drum to program",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -7937,7 +7980,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "a second way to pick a row"
+    "a second way to pick a row",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -8008,8 +8052,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "notes outside the 8 pitches shown are invisible without it"
+    "walk-up",
+    "notes outside the 8 pitches shown are invisible without it",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -8058,7 +8103,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "fine view control"
+    "fine view control",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8118,7 +8164,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "view control"
+    "view control",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8195,7 +8242,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "kits of more than 8 rows"
+    "kits of more than 8 rows",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8322,8 +8370,9 @@
    "guide": "TRACK",
    "guide_min": 48,
    "mark": [
-    "uncertain",
-    "patches with several tracks only"
+    "manual",
+    "patches with several tracks only",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -8432,7 +8481,8 @@
    "guide_min": 52,
    "mark": [
     "walk-up",
-    "switch patterns"
+    "switch patterns",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -8519,8 +8569,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "named on the drum hint line, but not needed for a first beat"
+    "manual",
+    "named on the drum hint line, but not needed for a first beat",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -8600,7 +8651,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "per-step detail"
+    "per-step detail",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8678,7 +8730,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "per-step detail"
+    "per-step detail",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8771,7 +8824,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "enter a melody note by note"
+    "enter a melody note by note",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8866,7 +8920,8 @@
    "guide_min": 74,
    "mark": [
     "manual",
-    "step record from a chosen step: editing"
+    "step record from a chosen step: editing",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -8949,7 +9004,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "per-step detail"
+    "per-step detail",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -9032,7 +9088,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "per-step detail"
+    "per-step detail",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -9112,7 +9169,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "trig conditions"
+    "trig conditions",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9190,7 +9248,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "ratchets"
+    "ratchets",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9268,7 +9327,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "micro timing"
+    "micro timing",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9346,7 +9406,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "per-row feel"
+    "per-row feel",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9427,7 +9488,8 @@
    "guide_min": 60,
    "mark": [
     "manual",
-    "P-locks"
+    "P-locks",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -9508,7 +9570,8 @@
    "guide_min": 60,
    "mark": [
     "manual",
-    "P-locks"
+    "P-locks",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9608,7 +9671,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -9705,7 +9769,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "the pattern store"
+    "the pattern store",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9799,7 +9864,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "the pattern store"
+    "the pattern store",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -9892,8 +9958,9 @@
    "guide": "PATTERN",
    "guide_min": 52,
    "mark": [
-    "uncertain",
-    "a second pattern to switch to is easiest as a copy of the first"
+    "walk-up",
+    "a second pattern to switch to is easiest as a copy of the first",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10003,8 +10070,9 @@
    "guide": "TRACK",
    "guide_min": 48,
    "mark": [
-    "uncertain",
-    "starting a track over is common in a first session"
+    "walk-up",
+    "starting a track over is common in a first session",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -10098,7 +10166,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "bulk repair"
+    "bulk repair",
+    "proposed"
    ],
    "conveyance": "transient (a message)",
    "conveyance_score": 3,
@@ -10191,7 +10260,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "the pattern store"
+    "the pattern store",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10285,7 +10355,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "lengthening a pattern"
+    "lengthening a pattern",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10379,7 +10450,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "shortening a pattern"
+    "shortening a pattern",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10473,7 +10545,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "moving notes in time"
+    "moving notes in time",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10580,8 +10653,9 @@
    "guide": "PATTERN",
    "guide_min": 52,
    "mark": [
-    "uncertain",
-    "length, rate and swing: swing is a first-session wish for many"
+    "walk-up",
+    "length, rate and swing: swing is a first-session wish for many",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10636,7 +10710,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "write notes in step record"
+    "write notes in step record",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -10684,7 +10759,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "note preview"
+    "note preview",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10729,8 +10805,9 @@
    "guide": "STEP RECORD",
    "guide_min": 74,
    "mark": [
-    "uncertain",
-    "chords in step record"
+    "walk-up",
+    "chords in step record",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10781,7 +10858,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "rests in step record"
+    "rests in step record",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -10833,7 +10911,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "accents in step record"
+    "accents in step record",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -10879,8 +10958,9 @@
    "guide": "STEP RECORD",
    "guide_min": 74,
    "mark": [
-    "uncertain",
-    "moving the cursor without writing"
+    "manual",
+    "moving the cursor without writing",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -10931,7 +11011,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "fix a wrong note while entering"
+    "fix a wrong note while entering",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -10978,8 +11059,9 @@
    "guide": "STEP RECORD",
    "guide_min": 74,
    "mark": [
-    "uncertain",
-    "from step record straight into a live take"
+    "manual",
+    "from step record straight into a live take",
+    "owner 2026-12-13"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -11030,7 +11112,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "leave step record"
+    "leave step record",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -11082,7 +11165,8 @@
    "guide_min": 74,
    "mark": [
     "walk-up",
-    "record notes live"
+    "record notes live",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -11148,7 +11232,8 @@
    "guide_min": null,
    "mark": [
     "manual",
-    "accents while recording"
+    "accents while recording",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -11197,7 +11282,8 @@
    "guide_min": 74,
    "mark": [
     "manual",
-    "erasing notes while recording"
+    "erasing notes while recording",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -11267,7 +11353,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11339,7 +11426,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11403,7 +11491,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11467,7 +11556,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -11538,7 +11628,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11610,7 +11701,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11674,7 +11766,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11723,7 +11816,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "the song queue"
+    "the song queue",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -11793,7 +11887,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11865,7 +11960,8 @@
    "guide_min": 52,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -11937,7 +12033,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time, repeated",
    "conveyance_score": 5,
@@ -12002,7 +12099,8 @@
    "guide_min": 67,
    "mark": [
     "manual",
-    "songs"
+    "songs",
+    "proposed"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -12049,8 +12147,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "only to reach a setting"
+    "manual",
+    "only to reach a setting",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -12096,8 +12195,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "only to reach a setting"
+    "manual",
+    "only to reach a setting",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -12143,8 +12243,9 @@
    "guide": null,
    "guide_min": null,
    "mark": [
-    "uncertain",
-    "only to change a setting"
+    "manual",
+    "only to change a setting",
+    "owner 2026-12-13"
    ],
    "conveyance": "just in time",
    "conveyance_score": 4,
@@ -12191,7 +12292,8 @@
    "guide_min": 2,
    "mark": [
     "manual",
-    "a second way to change patch"
+    "a second way to change patch",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -12238,7 +12340,8 @@
    "guide_min": 2,
    "mark": [
     "manual",
-    "saving from the menu"
+    "saving from the menu",
+    "proposed"
    ],
    "conveyance": "persistent (the sheet only)",
    "conveyance_score": 1,
@@ -12282,7 +12385,8 @@
    "guide_min": null,
    "mark": [
     "walk-up",
-    "the way out of the menu"
+    "the way out of the menu",
+    "proposed"
    ],
    "conveyance": "nowhere on the FM-1",
    "conveyance_score": 0,

@@ -39,7 +39,7 @@ seq_held_silent = [st for g, st in steps if st["acts"] and st["acts"][0] == "dow
 held_rows = [r for r in ROWS.values() if r["gesture"].startswith("a held step") or r["gesture"].startswith("a held row")]
 held_named = [r for r in held_rows if r["named"] != "none"]
 far = sorted([r for r in ROWS.values() if r["max"] is not None and r["max"] >= 8], key=lambda r: -r["max"])
-walk = {k: [r for r in ROWS.values() if r["mark"][0] == k] for k in ("walk-up", "manual", "uncertain")}
+walk = {k: [r for r in ROWS.values() if r["mark"][0] == k] for k in ("walk-up", "manual")}
 walk_far = sorted([r for r in walk["walk-up"] if (r["max"] or 0) >= 2], key=lambda r: -(r["max"] or 0))
 ctl = {c["control"]: c for c in A["controls"]}
 BUTTONS = {"OCT-", "OCT+", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"}
@@ -107,8 +107,8 @@ def qmark(v):
 
 def mark_radio(rid, cur):
     return "".join('<label class="mk"><input type="radio" name="m:%s" value="%s"%s data-was="%s">%s</label>' % (
-        e(rid), k, " checked" if k == cur else "", e(cur), {"walk-up": "walk-up", "manual": "manual", "uncertain": "?"}[k])
-        for k in ("walk-up", "manual", "uncertain"))
+        e(rid), k, " checked" if k == cur else "", e(cur), k)
+        for k in ("walk-up", "manual"))
 
 
 def dist(r):
@@ -126,8 +126,8 @@ QUESTIONS = [
      "Yes: these are the farthest rows on the FM-1 (the bottom of a 29-row tab)."),
     ("Give device pages a hint line (PRESET presets  HOME+PRESET patches  PLAY+PRESET tempo)?",
      "Yes, if it fits under the four rows; else a message the first time PRESET is turned there."),
-    ("Correct the walk-up / manual marking below (the uncertain list first), so the sheet's tabs can put walk-up rows first?",
-     "Yes: the drum tab lists the track and len-rate-swing-gate rows near the bottom today."),
+    ("Correct any proposed walk-up / manual marking below (the 17 you decided on 2026-12-13 are marked so), then reorder the sheet's tabs to put walk-up rows first?",
+     "Yes: the drum tab lists len-rate-swing-gate at row 20 of 29 and copy, clear near the middle today."),
     ("Review the six A failures (steps the owner would not think of): are they the FM-1's gaps or the goals' wording?",
      "Review: three point at missing features (a fill without conditions, quantize after recording, swing on eighth notes)."),
     ("Use this static study as the baseline for every change to controls.ts (rerun build.sh, compare the numbers)?",
@@ -182,12 +182,14 @@ label.mk{font-size:12px;white-space:nowrap;margin-right:4px}code{font-size:12px;
     a("</ol>")
 
     a("<h2>Walk-up or manual-level: the proposed marking</h2>")
-    a('<p class="note"><b>The rule.</b> %s Each row has a one-line reason. Change any marking with its buttons; “Copy my answers” lists only the changes.</p>' % e(A["rule"]))
-    a("<p>%d walk-up, %d manual-level, %d uncertain. The uncertain ones first:</p>" % (len(walk["walk-up"]), len(walk["manual"]), len(walk["uncertain"])))
-    for k in ("uncertain", "walk-up", "manual"):
-        a("<h3>%s (%d)</h3><div class=\"scroll\"><table><tr><th>control</th><th>marking</th><th>why</th></tr>" % ({"uncertain": "Uncertain", "walk-up": "Walk-up", "manual": "Manual-level"}[k], len(walk[k])))
-        for r in sorted(walk[k], key=lambda r: r["gesture"]):
-            a('<tr><td><span class="k">%s</span><br><span class="m">%s</span></td><td>%s</td><td class="m">%s</td></tr>' % (e(r["gesture"]), e(r["does"]), mark_radio(r["id"], k), e(r["mark"][1])))
+    a('<p class="note"><b>The rule.</b> %s Each row has a one-line reason and who decided it (marking.json). Change any marking with its buttons; “Copy my answers” lists only the changes.</p>' % e(A["rule"]))
+    a("<p>%d walk-up, %d manual-level; %d decided by the owner on 2026-12-13, the rest proposed.</p>" % (
+        len(walk["walk-up"]), len(walk["manual"]), sum(1 for r in ROWS.values() if r["mark"][2].startswith("owner"))))
+    for k in ("walk-up", "manual"):
+        a("<h3>%s (%d)</h3><div class=\"scroll\"><table><tr><th>control</th><th>marking</th><th>why</th></tr>" % ({"walk-up": "Walk-up", "manual": "Manual-level"}[k], len(walk[k])))
+        for r in sorted(walk[k], key=lambda r: (not r["mark"][2].startswith("owner"), r["gesture"])):
+            a('<tr><td><span class="k">%s</span><br><span class="m">%s</span></td><td>%s</td><td class="m">%s<br><i>%s</i></td></tr>' % (
+                e(r["gesture"]), e(r["does"]), mark_radio(r["id"], k), e(r["mark"][1]), e(r["mark"][2])))
         a("</table></div>")
 
     a("<h2>Meanings per physical control</h2>")
@@ -209,7 +211,7 @@ label.mk{font-size:12px;white-space:nowrap;margin-right:4px}code{font-size:12px;
       "and a SELECT click a row past the eighth, at the row's real place on that page's sheet as the simulator draws it. <b>GUIDE</b>: actions to the GUIDE "
       "heading that explains the idea (GLO, SELECT, ALGO, then K1 a line); it never names a control. <b>Conveyance</b>: how it is presented (below).</p>")
     a('<div class="scroll"><table><tr><th>row</th><th>mark</th><th>distance</th><th>worst pages</th><th>conveyance</th><th>GUIDE</th></tr>')
-    for r in sorted(ROWS.values(), key=lambda r: (["walk-up", "uncertain", "manual"].index(r["mark"][0]), -(r["max"] if r["max"] is not None else 99), r["id"])):
+    for r in sorted(ROWS.values(), key=lambda r: (["walk-up", "manual"].index(r["mark"][0]), -(r["max"] if r["max"] is not None else 99), r["id"])):
         a('<tr><td><span class="k">%s</span><br><span class="m">%s · %s</span></td><td class="m">%s</td><td>%s</td><td class="m">%s</td><td class="m">%s<br>%s</td><td class="m">%s</td></tr>' % (
             e(r["gesture"]), e(r["does"]), e(r["id"]), e(r["mark"][0]), dist(r), e(", ".join(r["worst"][:4]) + (" …" if len(r["worst"]) > 4 else "")),
             e(r["conveyance"]), e("; ".join(r["places"])), e("%s %s" % (r["guide"], r["guide_min"])) if r["guide"] else "-"))

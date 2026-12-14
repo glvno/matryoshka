@@ -3,7 +3,7 @@
 """The static conveyance study: how the FM-1 conveys its controls, from its controls table (conveyance.json, made from
 web/src/controls.ts by conveyance.ts) and the screens the simulator draws for a set of pages (simtext.py), with no owner
 in the loop. For every row of the table (a control's meaning in one or more states):
-  1. a proposed marking, walk-up or manual-level (MARK below, the rule in RULE), for the owner to correct;
+  1. its marking, walk-up or manual-level (marking.json: the rule, each row's reason and who decided it);
   2. the meanings each physical control has across the states, held buttons and conditions, and whether the screen names
      each where it applies (the page's hint line, or the bar / the rows naming what it moves, or nothing);
   3. the information distance: the fewest owner actions from a page to a screen that explains it (0 on the page's hint
@@ -91,58 +91,12 @@ GUIDE = {"PATCH": ["patch", "menu-patches", "save", "menu-save"], "GLOBAL TEMPO"
                          "sr-live", "take", "rec", "rec-erase-notes", "take-erase"],
          "ROW PREVIEW": ["row-key"], "ARMING": ["arm", "arm-device", "arm-several", "env-arm"], "THE ENVIRONMENT": ["env"]}
 
-# ---- 1. walk-up or manual-level: the rule, and a proposed marking with a reason for each row (the owner corrects it)
-RULE = ("Walk-up: what a new owner needs in a first session to choose a sound, play it, start and stop, set the tempo, "
-        "make a pattern (drum steps or step record), record a live take, switch patterns, keep the work (SAVE) and find "
-        "the way back (HOME, the controls sheet). Manual-level: everything that refines a pattern (per-step detail, P-locks, "
-        "conditions, ratchets, micro timing), arranges (songs), performs (fills, mutes, the palette), routes (arming, the "
-        "environment, MIDI learn) or repairs in bulk (clear all, halve, shift). Uncertain: a plausible first-session need "
-        "the rule does not settle.")
-W, M, U = "walk-up", "manual", "uncertain"
-MARK = {
-    "play": (W, "start and stop: the first thing anyone does"), "rec": (W, "record a live take, on any page"),
-    "save": (W, "keep what you made"), "home": (W, "the way back from anywhere"), "glo": (U, "settings: count-in and quantize live there, but no first-session goal needs them"),
-    "env": (M, "the environment: layers and routing"), "seq": (W, "the way into the sequencer"), "seq-back": (W, "the way out of the sequencer"),
-    "octave": (W, "reach the notes you want"), "drum-bank": (M, "kits of more than 11 rows only"), "tempo": (W, "set the tempo"),
-    "tap-tempo": (M, "a second way to set the tempo"), "patch": (W, "choose a sound"), "palette": (M, "performance recall"),
-    "palette-save": (M, "performance recall"), "store": (M, "storing a device's values as a preset"), "arm": (U, "needed only when the keys reach the wrong device or track"),
-    "mute": (M, "performance: mutes"), "solo": (M, "performance: solos"), "play-once": (M, "recording a whole take into a recorder"),
-    "fill": (M, "performance: fills need FILL conditions first"), "fill-latch": (M, "performance: a latched fill"),
-    "undo": (U, "first sessions make mistakes; is undo something a new owner should find unaided?"), "out-35mm": (M, "recording over USB audio"),
-    "list-home": (M, "patch buttons' page lists"), "devices": (W, "the quick start's first row: move between the patch's devices"),
-    "list-pages": (M, "patch buttons' page lists"), "device-pages": (W, "the quick start: a device's pages"),
-    "device-presets": (W, "the quick start: a device's stored sounds"), "adjust": (W, "the quick start: turn a value"),
-    "rec-lock": (M, "P-locks recorded live"), "rec-erase": (M, "P-locks erased live"), "rec-erase-notes": (M, "erasing notes while recording"),
-    "learn-row": (M, "MIDI learn"), "learn-mode": (M, "MIDI learn"), "learn-end": (M, "MIDI learn"), "fine": (M, "fine adjustment"),
-    "arm-device": (U, "a patch with several instruments needs it to play the second one"), "fx-switch": (M, "effects on and off"),
-    "arm-several": (M, "layers and splits"), "chord-quality": (M, "the Harmonizer's chord buttons"), "chord-add": (M, "the Harmonizer's chord buttons"),
-    "chord-inversion": (M, "the Harmonizer's inversion keys"), "env-rows": (M, "the environment"), "env-first-page": (M, "the environment"),
-    "env-presets": (M, "the environment"), "env-presets-algo": (M, "the environment"), "env-arm": (M, "the environment: layers"),
-    "fx-open": (U, "reaching the effects: a natural first tweak, not needed to make music"),
-    "roll-keys": (W, "play notes on the piano roll"), "step": (W, "drum steps on and off"), "row-key": (W, "pick the drum to program"),
-    "row-select": (M, "a second way to pick a row"), "roll-view": (U, "notes outside the 8 pitches shown are invisible without it"),
-    "roll-pitch": (M, "fine view control"), "pen": (M, "view control"), "steps-page": (U, "only for patterns longer than 16 steps"),
-    "drum-bank-seq": (M, "kits of more than 8 rows"), "track": (U, "patches with several tracks only"), "pattern": (W, "switch patterns"),
-    "accent": (U, "named on the drum hint line, but not needed for a first beat"), "tie": (M, "per-step detail"), "row-drone": (M, "per-step detail"),
-    "step-record": (W, "enter a melody note by note"), "step-record-there": (M, "step record from a chosen step: editing"),
-    "held-velocity": (M, "per-step detail"), "held-chance-select": (M, "per-step detail"), "held-cond": (M, "trig conditions"),
-    "held-ratchet": (M, "ratchets"), "held-micro": (M, "micro timing"), "held-row-offset": (M, "per-row feel"),
-    "lock-pages": (M, "P-locks"), "lock-rows": (M, "P-locks"), "song-page": (M, "songs"), "pattern-new": (M, "the pattern store"),
-    "pattern-load": (M, "the pattern store"), "pattern-copy": (U, "a second pattern to switch to is easiest as a copy of the first"),
-    "clear": (U, "starting a track over is common in a first session"), "clear-all": (M, "bulk repair"), "pattern-browse": (M, "the pattern store"),
-    "pattern-double": (M, "lengthening a pattern"), "pattern-halve": (M, "shortening a pattern"), "shift": (M, "moving notes in time"),
-    "track-knobs": (U, "length, rate and swing: swing is a first-session wish for many"), "sr-keys": (W, "write notes in step record"),
-    "sr-preview-off": (M, "note preview"), "sr-preview-on": (M, "note preview"), "sr-chord": (U, "chords in step record"),
-    "sr-rest": (W, "rests in step record"), "sr-accent": (M, "accents in step record"), "sr-cursor": (U, "moving the cursor without writing"),
-    "sr-back": (W, "fix a wrong note while entering"), "sr-back-sel": (M, "drum grids of 10 rows or more"),
-    "sr-live": (U, "from step record straight into a live take"), "sr-end": (W, "leave step record"), "take": (W, "record notes live"),
-    "take-accent": (M, "accents while recording"), "take-erase": (M, "erasing notes while recording"),
-    "song-entry": (M, "songs"), "song-pattern": (M, "songs"), "song-add": (M, "songs"), "song-dup": (M, "songs"), "song-shift": (M, "songs"),
-    "song-repeat": (M, "songs"), "song-play": (M, "songs"), "song-cue": (M, "the song queue"), "song-sel": (M, "songs"), "song-preset": (M, "songs"),
-    "song-delete": (M, "songs"), "song-back": (M, "songs"), "menu-areas": (U, "only to reach a setting"), "menu-pages": (U, "only to reach a setting"),
-    "menu-scroll": (M, "the GUIDE"), "menu-set": (U, "only to change a setting"), "menu-patches": (M, "a second way to change patch"),
-    "menu-save": (M, "saving from the menu"), "menu-back": (W, "the way out of the menu"), "menu-run": (M, "update and factory reset"),
-}
+# ---- 1. walk-up or manual-level: the rule and each row's marking, its reason and who decided it (marking.json: the owner
+# decided the 17 rows that were uncertain on 2026-12-13; the rest is proposed, for the owner to correct)
+MARKING = json.load(open(os.path.join(HERE, "marking.json")))
+RULE = MARKING["rule"]
+MARK = {rid: (m["mark"], m["why"], m["by"]) for rid, m in MARKING["rows"].items()}
+
 
 # ---- the sheet as the simulator draws it
 
@@ -260,7 +214,7 @@ def run():
                     "unreachable": [h["page"] for h in here if h["dist"] is None], "listed": r["listed"],
                     "worst": [h["page"] for h in here if h["dist"] == worst] if ds else [h["page"] for h in here],
                     "guide": concept.get(rid), "guide_min": min((h["guide"] for h in here if h["guide"] is not None), default=None),
-                    "mark": MARK.get(rid, (U, "not marked: add it to MARK"))}
+                    "mark": MARK.get(rid, ("unmarked", "not in marking.json", ""))}
         # 4. conveyance
         jit = sorted({h["page"] for h in here if any(v[0] == "hint line" for v in h["all"])})
         bars = [b["page"] for b in bar_ok.get(rid, [])]
@@ -353,7 +307,7 @@ def main():
     json.dump(a, open(os.path.join(HERE, "analysis.json"), "w"), indent=1, default=sorted)
     open(os.path.join(HERE, "analysis.json"), "a").write("\n")
     print("rows %d, rules (control meanings) %d, unmarked %s" % (a["rows_total"], a["rules_total"], a["unmarked"]))
-    sys.exit(1 if a["bar_failed"] else 0)
+    sys.exit(1 if a["bar_failed"] or a["unmarked"] else 0)
 
 
 if __name__ == "__main__":
