@@ -22,7 +22,8 @@ def git(*a):
     return subprocess.run(["git", "-C", ROOT] + list(a), capture_output=True, text=True).stdout.strip()
 
 
-SHA, BRANCH = git("rev-parse", "--short=9", "HEAD"), git("rev-parse", "--abbrev-ref", "HEAD")
+SHA = git("rev-parse", "--short=9", "HEAD")
+BRANCH = git("rev-parse", "--abbrev-ref", "@{u}").removeprefix("origin/") or git("rev-parse", "--abbrev-ref", "HEAD")   # (the branch it pushes to)
 ROWS = A["rows"]
 PAGES = A["pages"]
 
