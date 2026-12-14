@@ -10,7 +10,7 @@ import {
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
-  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
+  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS,
 } from './patchbin';
 import { COUNT_ESC, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
@@ -58,7 +58,8 @@ export interface BinPatternSet {
   pattern: number;
   song: number;
   /** rate: the rate byte as written (track.ts rtByte: the rate and the swing level) */
-  tracks: { module: number; patterns: ({ words: number[]; short: boolean; len: number; rate: number } | null)[] }[];
+  /** swing8: the SWING NOTE 8THS mask (patchbin.ts PAT_8THS, swing8Mask), absent none */
+  tracks: { module: number; patterns: ({ words: number[]; short: boolean; len: number; rate: number } | null)[]; swing8?: bigint }[];
   songs: SongEntry[][];
 }
 export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number }[] }[] }
@@ -246,7 +247,9 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   if (flags & FLAG_PATTERNS) {
     patterns = { pattern: r.u8(), song: r.u8(), tracks: [], songs: [] };
     for (let k = r.u8(); k > 0; k--) {
-      const module = r.u8(), np = r.u8();
+      const module = r.u8(), b = r.u8(), np = b & ~PAT_8THS;
+      let m8 = 0n;   // (SWING NOTE's 8THS mask, format 80)
+      for (let j = 0n; b & PAT_8THS && j < 64n; j += 8n) m8 |= BigInt(r.u8()) << j;
       const list: BinPatternSet['tracks'][number]['patterns'] = [];
       for (let p = 0; p < np; p++) {
         const n0 = r.u8();
@@ -255,7 +258,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
         const len = r.u8(), rate = r.u8(), short = !!(len & 0x80);
         list.push({ words: Array.from({ length: n }, () => (short ? r.u16() : r.u32())), short, len: len & 0x7f, rate });
       }
-      patterns.tracks.push({ module, patterns: list });
+      patterns.tracks.push({ module, patterns: list, ...(m8 ? { swing8: m8 } : {}) });
     }
     for (let s = r.u8(); s > 0; s--) {
       const song: SongEntry[] = [];

@@ -32,6 +32,7 @@ typedef struct {
     int32_t slen;                                       /* the shown track's length (D-838: a double), 0 none */
     uint32_t br;                                        /* the stored patterns' browser's cursor (#1202 G8), 0 closed */
     int32_t rowoff_sum;                                 /* every Drum map's row offsets, off1..off8 (D-844), Q16 */
+    int32_t swing8;                                     /* the shown track's pattern playing plays SWING NOTE 8THS (#1930) */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -133,6 +134,7 @@ static void ct_take(ct_snap_t *s)
         s->msg_sum = ct_fnv(s->msg_sum, (uint8_t)msg_text[k]);
     s->mlen = mlen;
     s->slen = ct_mod >= 0 ? seq_len(ct_mod) : 0;
+    s->swing8 = ct_mod >= 0 ? eng_swing8((uint32_t)ct_mod, (uint32_t)eng_pattern_playing((uint32_t)ct_mod)) : -1;
     {
         pt_info_t in;
         uint32_t id = 0, t;
@@ -182,6 +184,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
             && (b->dev != ct_pre_dev || b->devpage != ct_pre_pg);
     case CE_LIST_PAGE: return a->list_step != b->list_step || a->dev != b->dev || a->devpage != b->devpage;
     case CE_PRESET: case CE_PARAM: case CE_FINE: return a->params != b->params;
+    case CE_SWING_NOTE: return a->swing8 != b->swing8 && a->params == b->params && a->page == b->page;   /* (#1930: no row
+                                                         * moved, SEL's release opened no SONG page) */
     case CE_STEP: return a->notes_n != b->notes_n;
     case CE_ROW: return a->row != b->row;
     case CE_ROLL_VIEW: return a->roll_lo == b->roll_lo + 8u || a->roll_lo + 8u == b->roll_lo;

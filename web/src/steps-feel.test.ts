@@ -141,4 +141,24 @@ describe('QUANTIZE (D-843)', () => {
     expect([at75.at, at80.at]).toEqual([0, 0]);
     expect(at75.micro).toBeUndefined();
   });
+  it('at SWING NOTE 8THS the swung grid is the 8THS one (#1930): a note just after step 3\'s straight start goes on step 2, late', () => {
+    const take = (eighths: boolean): StepNote => {
+      const { p, e } = rig({ len: 8, swing: 75 }, []);
+      const st = p.modules.find((m) => m.type === 'steps')!;
+      if (eighths) st.swingNote = 8;
+      e.load(p);
+      e.recQuantize = REC_QUANT_OFF;
+      e.setRec(st.id, true);
+      starts(e, 12928);                  // (step 3's grid start 12000; at 8THS step 2 sounds at 9000, step 3 at 18000)
+      e.thru(st.id, 60, 100);
+      starts(e, 1536);
+      e.thru(st.id, 60, 0);
+      starts(e, 1536);
+      return e.takeRecorded()[0].note;
+    };
+    expect(take(false).at).toBe(2);
+    const late = take(true);
+    expect(late.at).toBe(1);
+    expect(late.micro).toBeGreaterThan(12);   // (about 4000 samples after step 2's swung start: 16/24 of a step)
+  });
 });

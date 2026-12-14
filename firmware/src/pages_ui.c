@@ -1322,8 +1322,12 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
         (void)seq_lock_value(m, j, &v);
         if (row_name(pg, k, v, num))                    /* a Selector's position by the name its card row gives it (#358) */
             unit[0] = 0;
-        else
+        else {
             value_parts(d, j, stretched(m, j, v), num, unit);
+            if (eng_type(m) == T_STEPS && j == STEPS_P_SWING && eng_swing8(m, 0))   /* (the track's SWING NOTE at 8THS beside
+                                                         * it, #1930: 68% 8THS) */
+                put(unit + str_len(unit), " " MSG_8THS)[0] = 0;
+        }
         if (top != DEF_TOP(d, j)) {                     /* a Selector's position: the bar spans the positions in use */
             *base = (uint32_t)(((int64_t)(clampi(v, d->pmin[j], top) - d->pmin[j]) * width) / (top - d->pmin[j]));
             *live = (uint32_t)(((int64_t)(clampi(e, d->pmin[j], top) - d->pmin[j]) * width) / (top - d->pmin[j]));

@@ -748,6 +748,10 @@ A 32-bit hash of an assembly's module types, cables, nesting and card-row pairs,
 
 One markdown file in `docs/ledger/` covering one subject, with a current-state paragraph, a table, and a Not-yet-settled list.
 
+### Swing
+
+How late a **Steps track** plays every second note of a pair, from 50 % (straight) to 80 %. A pattern 2 to 64 can have a swing of its own; one without plays the track's ([D-1565](steps.md#D-1565)). Its **SWING NOTE** says which notes it moves: 16THS (as made) moves every second sixteenth, as a TR-909's shuffle does; 8THS moves every second eighth, as on an MPC, and the sixteenths between move in proportion. The SWING NOTE belongs where the swing does: a pattern with its own swing has its own, and the others play the track's ([D-1579](steps.md#D-1579)).
+
 ### Sync group
 
 One of eight letters, A to H (GLO › LINK › BT SYNC › GROUP), shared by a [broadcast sync](#broadcast-sync) [leader](#leader) and its [followers](#follower). A follower hears only leaders in its own group, so two sets of FM-1s can play side by side. Avoid: [group](#group), which is up to four card rows on one page.

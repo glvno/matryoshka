@@ -3940,7 +3940,7 @@ export function clickSample(k: number, len: number, half: number): number {
 }
 
 /** a track's pattern as the engine holds it (track.ts Pattern; pattern 1 has no length, rate or swing of its own) */
-export interface StepsPattern { notes: StepNote[]; len?: number; rate?: number; swing?: number; locks?: StepLock[] }
+export interface StepsPattern { notes: StepNote[]; len?: number; rate?: number; swing?: number; swingNote?: 8; locks?: StepLock[] }
 /** the patch's song state the engine shares with its tracks (Main's `seq`): the song playing (0 none) and the songs; and
  * the switch (#1899; engine.c sw_at, sw_cnt, sw_lead, song_rep, sw_k), where a pattern chosen, a song's next entry and an
  * entry the FM-1's SONG page cued start on every track the clock steps together: the sample of this block (-1 none, the
@@ -4036,6 +4036,9 @@ export interface StepsState {
   /** a swung step waiting: samples to go (0: none) and which step */
   pend: number;
   pstep: number;
+  /** SWING NOTE 8THS (#1930): a step the clock brought while the one before still waited, the samples that one then had
+   *  to wait (0: none): it comes once that one has played */
+  owe: number;
   /** the notes sounding; one low trig sample before a note that starts while one sounds */
   snd: StepsSound[];
   gap: boolean;
@@ -4139,7 +4142,7 @@ export function stepsTurnAt(s: StepsState, p: Readonly<Record<string, number>>, 
   const len = Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16)));
   const ht = STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, x?.rate ?? Math.round(p.rate ?? 4)))];
   const dir = Math.max(0, Math.min(3, Math.round(p.dir ?? 0))), more = 2 * (ticks - skip);
-  let need = s.pos < 0 ? 1 : stepCycle(len, dir) - s.visit, count = s.count, half = s.half; // (steps to the pass's end)
+  let need = s.pos < 0 ? 1 : stepCycle(len, dir) - s.visit - (s.owe > 0 ? 1 : 0), count = s.count, half = s.half; // (steps to the pass's end; one owed comes without the clock, #1930)
   if (half > 0 && half - 1 < n && (tick < 0 || half - 1 <= tick)) {
     if (--need === 0) {
       g.cnt = count + (half - 1 === tick ? more : 0);
@@ -4220,23 +4223,38 @@ function recMicro(d: number, sl: number, quant: number): number | undefined {
  * step and that step's time round the pattern, t the samples from the step's start on the grid (negative: before it) and
  * the micro timing QUANTIZE keeps (recMicro). The step is the one whose swung start is nearer (swing: the track's, Q16
  * past 50 %), at every QUANTIZE (#1901) */
-function recAt(s: StepsState, len: number, dir: number, swing: number): { at: number; loop: number; t: number; micro?: number } {
+function recAt(s: StepsState, len: number, dir: number, swing: number, e8: number): { at: number; loop: number; t: number; micro?: number } {
   const y = nextStep(s, len, dir), sl = s.sl, ago = s.ago;
-  const sw = (visit: number): number => (visit & 1 && swing > 0 && sl > 0 ? Math.floor((swing * sl) / (50 * 65536)) : 0);
-  const d0 = sw(s.visit), d1 = sw(y.visit), next = sl > 0 && ago * 2 >= d0 + sl + d1, t = next ? ago - sl : ago;
+  const d0 = swingDelay(s.visit, swing, sl, e8), d1 = swingDelay(y.visit, swing, sl, e8), dp = s.visit ? swingDelay(s.visit - 1, swing, sl, e8) : 0;
+  if (sl > 0 && s.visit && ago * 2 < dp - sl + d0) { // (8THS, #1930: the step before, whose swung start is nearer; at 16THS dp + d0 < sl)
+    const t = ago + sl, micro = recMicro(t - dp, sl, s.conds.quant), at = { at: stepPos(s, len, dir, s.visit - 1, s.loop), loop: s.loop, t };
+    return micro === undefined ? at : { ...at, micro };
+  }
+  const next = sl > 0 && ago * 2 >= d0 + sl + d1, t = next ? ago - sl : ago;
   const at = next ? { at: y.pos, loop: y.loop, t } : { at: s.pos, loop: s.loop, t };
   const micro = recMicro(t - (next ? d1 : d0), sl, s.conds.quant);
   return micro === undefined ? at : { ...at, micro };
 }
 
-/** the length, the half ticks a step and the swing (Q16 past 50 %) of the pattern a track plays: its own, else the
- * track's parameters p (engine.c steps_len, steps_ht, steps_swing_of) */
-function stepsShape(s: StepsState, p: Readonly<Record<string, number>>): { len: number; ht: number; swing: number } {
+/** a swung step's delay, sw the step length the swing (Q16 past 50 %) is a share of (engine.c steps_swing, the same): at
+ * SWING NOTE 16THS every second visit by that share; at 8THS (#1930) the visits before e8 (stepsShape's eighths: a pass's
+ * whole groups of four) late by 0, 1, 2 and 1 shares from the pass's first, so every second eighth swings and the 16ths
+ * between move with it in proportion; the 1 to 3 visits after them as at 16THS */
+export function swingDelay(visit: number, swing: number, sw: number, e8: number): number {
+  const m = visit < e8 ? (visit & 1 ? 1 : visit & 2) : visit & 1;
+  return m && swing > 0 && sw > 0 ? Math.floor((swing * sw * m) / (50 * 65536)) : 0;
+}
+
+/** the length, the half ticks a step, the swing (Q16 past 50 %) and the SWING NOTE (8: 8THS) of the pattern a track
+ * plays: its own, else the track's parameters p and pattern 1's SWING NOTE (engine.c steps_len, steps_ht,
+ * steps_swing_of, steps_e8) */
+function stepsShape(s: StepsState, p: Readonly<Record<string, number>>): { len: number; ht: number; swing: number; eighths: boolean } {
   const x = s.pat > 0 ? s.pats[s.pat] : null;
   return {
     len: Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16))),
     ht: STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, x?.rate ?? Math.round(p.rate ?? 4)))],
     swing: Math.round((x?.swing ?? p.swing ?? 50) * 65536) - 50 * 65536,
+    eighths: (x?.swing !== undefined ? x.swingNote : s.pats[0]?.swingNote) === 8,
   };
 }
 
@@ -4359,7 +4377,7 @@ const steps: ModuleImpl<StepsState> = {
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, rep: 0, shift: 0, drum: false, rows: [], song: { song: 0, songs: [], at: -1, cnt: 0, lead: -1, rep: 0, cue: -1 }, host: null, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, rep: 0, shift: 0, drum: false, rows: [], song: { song: 0, songs: [], at: -1, cnt: 0, lead: -1, rep: 0, cue: -1 }, host: null, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, owe: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4370,14 +4388,17 @@ const steps: ModuleImpl<StepsState> = {
       stepsGo(s, s.queued);
       s.queued = -1;
     }
-    // the pattern's own length, rate and swing, else the track's (a pattern switch at the end of a pass changes them)
-    let len = 0, ht = 0, step = 0, swing = 0;
+    // the pattern's own length, rate, swing and SWING NOTE, else the track's (a pattern switch at the end of a pass
+    // changes them); e8: the visits that swing as eighths (swingDelay)
+    const dir = Math.max(0, Math.min(3, Math.round(c.p.dir ?? 0)));
+    let len = 0, ht = 0, step = 0, swing = 0, e8 = 0;
     const shape = (): void => {
-      ({ len, ht, swing } = stepsShape(s, c.p));
+      let eighths: boolean;
+      ({ len, ht, swing, eighths } = stepsShape(s, c.p));
+      e8 = eighths ? stepCycle(len, dir) & ~3 : 0;
       step = Math.floor((ht * v.tickLen) / 2); // a step's samples at the clock's rate
     };
     shape();
-    const dir = Math.max(0, Math.min(3, Math.round(c.p.dir ?? 0)));
     const gate = q16(c.p.gate ?? 0.25);
     const ext = !!c.connected.clk;
     const { clk, reset, transpose } = c.inp;
@@ -4464,11 +4485,8 @@ const steps: ModuleImpl<StepsState> = {
         m += (hash32((s.seed ^ Math.imul(loop, 0x9e3779b9) ^ Math.imul(k + 1, 0x85ebca6b) ^ Math.imul(n.note + 1, 0xc2b2ae35) ^ 0x68756d61) >>> 0) % (2 * human + 1)) - human;
       return Math.max(-MICRO_MAX, Math.min(MICRO_MAX, m));
     };
-    // a swung step's delay: every second visit (engine.c, the same)
-    const swingOf = (visit: number): number => {
-      const sw = ext ? s.period : step;
-      return visit & 1 && swing > 0 && sw > 0 ? Math.floor((swing * sw) / (50 * 65536)) : 0;
-    };
+    // a swung step's delay (swingDelay)
+    const swingOf = (visit: number): number => swingDelay(visit, swing, ext ? s.period : step, e8);
     // the samples from a visit's swung start to the next visit's (the next pass's first: on the grid): a ratchet's room
     // (D-1562; engine.c steps_span, the same)
     const span = (visit: number, sl: number): number => sl - swingOf(visit) + swingOf(visit + 1 >= stepCycle(len, dir) ? 0 : visit + 1);
@@ -4572,7 +4590,7 @@ const steps: ModuleImpl<StepsState> = {
     // timing as QUANTIZE keeps it; one let go already is recorded now, one step long. The notes played earlier, or into a
     // track that no longer records, go
     const recEarly = (i: number): void => {
-      const d = s.visit & 1 && swing > 0 && s.sl > 0 ? Math.floor((swing * s.sl) / (50 * 65536)) : 0;
+      const d = swingDelay(s.visit, swing, s.sl, e8);
       for (let j = 0; j < s.rin.length;) {
         const x = s.rin[j], w = x.t + i; // (the samples it came before the step)
         if (!x.early) {
@@ -4599,7 +4617,7 @@ const steps: ModuleImpl<StepsState> = {
         if (r >= 0 && s.rin[r].early) s.rin[r].up = true; // (played before the start: recorded when its step comes)
         else if (r >= 0) take(s.rin.splice(r, 1)[0]);
         if (!(s.thru[e] & 0x80)) continue;
-        if (live) s.rin.push({ ...recAt(s, len, dir, swing), note, vel });
+        if (live) s.rin.push({ ...recAt(s, len, dir, swing, e8), note, vel });
         else if (early) s.rin.push({ at: -1, loop: 0, t: 0, note, vel, early: true });
         const was = s.snd.some((x) => x.cnt > 0);
         const key = Math.max(0, Math.min(127, note + semis));
@@ -4616,7 +4634,7 @@ const steps: ModuleImpl<StepsState> = {
       s.thruSnapshot.length = 0;
     }
     for (let i = 0; i < c.n; i++) {
-      let adv = 0, how = ext ? TURN_EXT : TURN_OWN; // (a pass's end here: stepsTurn)
+      let adv = 0, how = ext ? TURN_EXT : TURN_OWN, late = 0; // (a pass's end here: stepsTurn; late: an owed step's samples since the clock brought it)
       if (reset[i] >= 0.5 && s.r1 < 0.5) s.pos = -1;
       s.r1 = reset[i];
       if (ext) {
@@ -4661,6 +4679,7 @@ const steps: ModuleImpl<StepsState> = {
             s.count = s.song.cnt;
             s.half = 0;
             s.pend = 0;
+            s.owe = 0;
             drop();
             adv = 1;
           }
@@ -4671,9 +4690,20 @@ const steps: ModuleImpl<StepsState> = {
         const e = pool[h];
         if (e?.trk === s.trk && --e.cnt === 0) hit(h, i);
       }
-      if (s.pend > 0 && --s.pend === 0 && (dir === 0 || s.pstep < len)) fire(s.pstep, i);
+      if (s.pend > 0 && --s.pend === 0) {
+        if (dir === 0 || s.pstep < len) fire(s.pstep, i);
+        if (s.owe) { // (the step it owed, #1930: as late as the clock brought it)
+          late = s.owe;
+          s.owe = 0;
+          adv++;
+        }
+      }
       s.ago++;
       for (; adv > 0; adv--) {
+        if (e8 && s.pend > 0 && how !== TURN_ALL) { // (8THS past 75 %, #1930: the step before still waits; this one comes once it has played)
+          s.owe = s.pend;
+          continue;
+        }
         const next = nextStep(s, len, dir);
         if (how === TURN_ALL && next.visit) (next.visit = 0), (next.loop = (s.loop + 1) >>> 0); // (cut by the switch)
         if (next.visit === 0) { // the end of a pass: a song's next entry, a queued pattern (the switch)
@@ -4693,10 +4723,11 @@ const steps: ModuleImpl<StepsState> = {
             if (x.thru === undefined && !x.dr && x.left > 0 && x.cnt > 0) { x.left = 0; x.cnt = 1; }
         s.pos = next.pos; s.visit = next.visit; s.loop = next.loop;
         const sl = ext ? s.period : step;
-        s.ago = 0;
+        s.ago = late;
         s.sl = sl;
         if (s.rin.length) recEarly(i); // (notes played before the start: the first step takes them, #1918)
-        const d = s.visit & 1 && swing > 0 && sl > 0 ? Math.floor((swing * sl) / (50 * 65536)) : 0;
+        const d = swingDelay(s.visit, swing, sl, e8) - late;
+        late = 0;
         if (d > 0) {
           s.pend = d;
           s.pstep = s.pos;

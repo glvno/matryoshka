@@ -618,7 +618,7 @@ export class Engine {
       if (m.type === 'steps')
         for (const inst of node.inst) {
           const st = inst.state as StepsState;
-          st.pats = [{ notes: (m.notes ?? []).map((n) => ({ ...n })) }, ...(m.patterns ?? []).map((x) => (x ? { ...x, notes: (x.notes ?? []).map((n) => ({ ...n })) } : null))];
+          st.pats = [{ notes: (m.notes ?? []).map((n) => ({ ...n })), ...(m.swingNote ? { swingNote: m.swingNote } : {}) }, ...(m.patterns ?? []).map((x) => (x ? { ...x, notes: (x.notes ?? []).map((n) => ({ ...n })) } : null))];
           st.song = this.song;
           st.conds = this.conds;
           st.trk = this.conds.tracks.length;
@@ -1622,7 +1622,7 @@ export class Engine {
           else delete out.notes;
           const pats = st.pats.slice(1).map((x) => (x ? { ...x, notes: x.notes.map((y) => ({ ...y })) } : null));
           while (pats.length && !pats[pats.length - 1]) pats.pop();
-          if (pats.length) out.patterns = pats.map((x) => (x ? { ...(x.notes.length ? { notes: x.notes } : {}), ...(x.len !== undefined ? { len: x.len } : {}), ...(x.rate !== undefined ? { rate: x.rate } : {}), ...(x.swing !== undefined ? { swing: x.swing } : {}), ...(x.locks?.length ? { locks: x.locks } : {}) } : null));
+          if (pats.length) out.patterns = pats.map((x) => (x ? { ...(x.notes.length ? { notes: x.notes } : {}), ...(x.len !== undefined ? { len: x.len } : {}), ...(x.rate !== undefined ? { rate: x.rate } : {}), ...(x.swing !== undefined ? { swing: x.swing } : {}), ...(x.swingNote ? { swingNote: x.swingNote } : {}), ...(x.locks?.length ? { locks: x.locks } : {}) } : null));
           else delete out.patterns;
         }
         return out;

@@ -1954,7 +1954,8 @@ export class Editor {
         const t = m();
         if (!t) return { own: true };
         const x = p > 0 ? t.patterns?.[p - 1] ?? null : null;
-        return { own: p === 0 || !!x, len: x?.len, rate: x?.rate, swing: x?.swing };
+        // (a macro range that sets the track's swing, the 909 Kit's SHUFFLE, keeps the track at 16THS: D-1061)
+        return { own: p === 0 || !!x, len: x?.len, rate: x?.rate, swing: x?.swing, ...(p > 0 || !setBy(this.patch, t, 'swing') ? { swingNote: patternOf(t, p).swingNote } : {}) };
       },
       setShape: (p, shape) => this.setPatternShape(id, p, shape),
       clear: (p) => {
@@ -2227,26 +2228,44 @@ export class Editor {
   songFromDevice(k: number, entries: SongEntry[]): void {
     this.setSong(k, entries);
   }
-  /** a track's pattern p's own length, rate or swing (% of track.ts SWING_LEVELS; null: the track's); pattern 1 has none
-   *  of its own: its track's are set */
-  setPatternShape(id: number, p: number, shape: { len?: number | null; rate?: number | null; swing?: number | null }): void {
+  /** a track's pattern p's own length, rate, swing (% of track.ts SWING_LEVELS; null: the track's) or SWING NOTE (#1930:
+   *  with its own swing; a pattern without one gets the track's swing level as its own); pattern 1 has none of its own:
+   *  its track's are set (a SWING NOTE as the FM-1 sets it, the track's other patterns on the track's swing keeping the
+   *  old one: setTrackTiming) */
+  setPatternShape(id: number, p: number, shape: { len?: number | null; rate?: number | null; swing?: number | null; swingNote?: 8 | 16 }): void {
     const m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
     if (!m) return;
     if (p <= 0) {
       if (shape.len) this.setParam(id, 'len', shape.len);
       if (shape.rate !== undefined && shape.rate !== null) this.setParam(id, 'rate', shape.rate);
       if (shape.swing !== undefined && shape.swing !== null) this.setParam(id, 'swing', shape.swing);
+      if (shape.swingNote !== undefined && shape.swingNote !== patternOf(m, 0).swingNote) {
+        this.touch();
+        const was = patternOf(m, 0);
+        setTrackTiming(m, was.len, was.rate, was.swing, shape.swingNote);
+        this.ev.onStructure(this.patch);
+        this.stepGrids.get(id)?.refresh();
+        this.refreshStrips();
+      }
       return;
     }
     this.touch();
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
     while (pats.length < p) pats.push(null);
     const x: Pattern = { ...(pats[p - 1] ?? { ...(m.notes ? { notes: m.notes.map((n) => ({ ...n })) } : {}) }) };
+    const had = x.swing !== undefined;
     for (const k of ['len', 'rate', 'swing'] as const) {
       const v = shape[k];
       if (v === null) delete x[k];
       else if (v !== undefined) x[k] = v;
     }
+    if (!had && x.swing !== undefined && m.swingNote === 8) x.swingNote = 8;   // (an own swing it gets now takes the track's SWING NOTE)
+    if (shape.swingNote !== undefined) {   // (#1930: its own SWING NOTE goes with its own swing)
+      x.swing ??= SWING_LEVELS[swingLevel(patternOf(m, 0).swing)];
+      if (shape.swingNote === 8) x.swingNote = 8;
+      else delete x.swingNote;
+    }
+    if (x.swing === undefined) delete x.swingNote;
     pats[p - 1] = x;
     m.patterns = fixPatterns(pats);
     this.ev.onStructure(this.patch);
@@ -2325,19 +2344,22 @@ export class Editor {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, row = (hash >> 8) & 0xff;
       if (id !== undefined) this.rotatePattern(from, id, ((hash & 0xff) << 24) >> 24, row ? row - 1 : undefined);
     } else if (op === PATTERN_OP.track) {
-      const len = hash & 0xff, rate = ((hash >> 8) & 0xff) - 1, level = ((hash >> 16) & 0xff) - 1;
+      const len = hash & 0xff, rate = ((hash >> 8) & 0xff) - 1, level = ((hash >> 16) & 0xff) - 1, note = hash >>> 24;
       const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
       if (!m || len < 1 || len > STEPS_MAX || rate < 0 || rate >= STEPS_RATES.length || level >= SWING_LEVELS.length) return;
       this.touch();
-      const swing = patternOf(m, 0).swing;
-      setTrackTiming(m, len, rate, level >= 0 && level !== swingLevel(swing) ? SWING_LEVELS[level] : swing);
+      const was = patternOf(m, 0);
+      setTrackTiming(m, len, rate, level >= 0 && level !== swingLevel(was.swing) ? SWING_LEVELS[level] : was.swing, note === 8 || note === 16 ? note : was.swingNote);
       this.ev.onStructure(this.patch);
       this.rebuild();
       this.refreshStrips();
+    } else if (op === PATTERN_OP.shape && from === 0) {   // (the track's SWING NOTE, SEL + K3 on pattern 1, #1930)
+      const id = deviceView(this.patch, true).patch.modules[to]?.id;
+      if (id !== undefined) this.setPatternShape(id, 0, { swingNote: (hash >> 16) & 1 ? 8 : 16 });
     } else if (op === PATTERN_OP.shape && from > 0 && from < PATTERNS_MAX) {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, len = hash & 0xff, rate = (hash >> 8) & 15, level = (hash >> 12) & 15;
       if (id === undefined || len > STEPS_MAX || (rate !== 15 && rate >= STEPS_RATES.length) || (level !== 15 && level >= SWING_LEVELS.length)) return;
-      this.setPatternShape(id, from, { len: len || null, rate: rate === 15 ? null : rate, swing: level === 15 ? null : SWING_LEVELS[level] });
+      this.setPatternShape(id, from, { len: len || null, rate: rate === 15 ? null : rate, swing: level === 15 ? null : SWING_LEVELS[level], ...(level !== 15 ? { swingNote: (hash >> 16) & 1 ? 8 : 16 } : {}) });
       this.refreshStrips();
     } else if (op === PATTERN_OP.drop && from > 0 && from < PATTERNS_MAX) {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');

@@ -791,6 +791,13 @@ static void panel_encoders(int32_t *st)
         if ((st[3] || st[4]) && sr_on && roll)     /* K2 / K3 in step record on the roll (D-1577): the velocity / length
                                                      * of the cursor's step's notes; K1..K3 send no CC there */
             sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3]));
+        if (st[2u + SWING_NOTE_KNOB] && (panel_held >> SWING_NOTE_HOLD & 1u) && seq_held < 0 && !sr_on) {
+            /* SEL held + K3 (#1930, D-1499; the gesture is controls.ts's swing-note row): the SWING NOTE of the pattern
+             * playing; the held button's release then does nothing else (SEL's opens no SONG page) */
+            seq_pen_ms = fm1_ms | 1u;
+            seq_swing_note(st[2u + SWING_NOTE_KNOB]);
+            st[2u + SWING_NOTE_KNOB] = 0;
+        }
         for (k = 0; k < 4u; k++)                    /* K1..K4 with no step held, outside step record (D-1462): the shown
                                                      * track's LEN, RATE, SWING, GATE (HOME held: fine) */
             if (st[2u + k] && seq_held < 0 && !sr_on) {

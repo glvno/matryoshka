@@ -521,6 +521,9 @@ export interface Pattern {
   len?: number;
   rate?: number;
   swing?: number;
+  /** its own SWING NOTE (#1930), only with its own swing: 8 the 8THS, absent the 16THS (without its own swing it plays
+   *  the track's, ModuleInst.swingNote) */
+  swingNote?: 8;
   /** its P-locks (#524; pattern 1's are ModuleInst.locks) */
   locks?: StepLock[];
 }
@@ -574,7 +577,10 @@ export function fixPatterns(raw: unknown): (Pattern | null)[] | undefined {
     if (len !== null) p.len = len;
     const rate = o.rate === undefined ? null : int(o.rate, 0, STEPS_RATES.length - 1);
     if (rate !== null) p.rate = rate;
-    if (typeof o.swing === 'number' && Number.isFinite(o.swing)) p.swing = SWING_LEVELS[swingLevel(o.swing)];
+    if (typeof o.swing === 'number' && Number.isFinite(o.swing)) {
+      p.swing = SWING_LEVELS[swingLevel(o.swing)];
+      if (o.swingNote === 8) p.swingNote = 8;
+    }
     const locks = fixLocks(o.locks);
     if (locks) p.locks = locks;
     return p;
@@ -637,13 +643,14 @@ export function withoutLinks<P extends { modules: { type: string; seq?: SeqState
 
 /** pattern p (0-based) of a track as it plays: its notes, length, rate and swing (%). A pattern the track has not got plays
  * its pattern 1 (`own` false); pattern 1 and a pattern without its own length / rate / swing take the track's parameters */
-export function patternOf(m: { notes?: StepNote[]; patterns?: (Pattern | null)[]; params: Record<string, number> }, p: number): { notes: StepNote[] | undefined; len: number; rate: number; swing: number; own: boolean } {
+export function patternOf(m: { notes?: StepNote[]; patterns?: (Pattern | null)[]; swingNote?: 8; params: Record<string, number> }, p: number): { notes: StepNote[] | undefined; len: number; rate: number; swing: number; swingNote: 8 | 16; own: boolean } {
   const x = p > 0 ? m.patterns?.[p - 1] ?? null : null;
   const len = Math.min(STEPS_MAX, Math.max(1, Math.round(m.params.len ?? 16)));
   const rate = Math.round(m.params.rate ?? 4);
   const swing = m.params.swing ?? 50;
-  if (!x) return { notes: m.notes, len, rate, swing, own: p === 0 };
-  return { notes: x.notes, len: x.len ?? len, rate: x.rate ?? rate, swing: x.swing ?? swing, own: true };
+  const swingNote = m.swingNote ?? 16;
+  if (!x) return { notes: m.notes, len, rate, swing, swingNote, own: p === 0 };
+  return { notes: x.notes, len: x.len ?? len, rate: x.rate ?? rate, swing: x.swing ?? swing, swingNote: x.swing !== undefined ? x.swingNote ?? 16 : swingNote, own: true };
 }
 
 /** a short note word (format 48's patterns section, 16 bits): bits 0..3 the start, 4..7 the length - 1, 8..14 the note,

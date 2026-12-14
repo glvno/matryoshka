@@ -7,6 +7,8 @@
 //                     PAYLOAD_WIDE when a track's n passes TRACK_NOTES_1_26 (#1292: firmware before 1.27 refuses it)
 //   u32 LE layout     0 when the pattern has no P-locks, else the patch's layout fingerprint (layoutOf)
 //   u8  T             tracks written: 1 + the last track that has this pattern (at least 1)
+//   version 4 only:   u16 LE: bit k, track k plays SWING NOTE 8THS (#1930: its own, else its track's); written only
+//                     when a track does (PAYLOAD_8THS), else version 3 (firmware and editors before 1.44 refuse version 4)
 //   per track k < T (track k: the k-th Steps module of the binary's module order):
 //       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (versions 2 and 3:
 //                     0..TRACK_NOTES_MAX, track.ts countBytes)
@@ -38,6 +40,9 @@ export const PAYLOAD_VERSION = 1;
 export const PAYLOAD_WIDE = 2;
 /** the version of every payload written since 1.43 (#1898): its rate byte holds the swing level too (track.ts rtByte) */
 export const PAYLOAD_SWING = 3;
+/** the version of a payload with a track that plays SWING NOTE 8THS (#1930): version 3 with the 8THS mask after T,
+ *  written only then */
+export const PAYLOAD_8THS = 4;
 /** the most payload bytes a stored pattern takes (patstore.c PT_MAX) */
 export const PAYLOAD_MAX = 2048;
 /** a stored pattern's name: printable ASCII, 16 bytes (patstore.c PT_NAME) */
@@ -82,7 +87,9 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
   locks.sort((a, b) => a[0] - b[0]);
   const layout = locks.length ? layoutOf(dev) : 0;
   const wide = tracks.some((_, k) => patternWords(pattern(k)?.notes).words.length > TRACK_NOTES_1_26);
-  const out = [!legacy ? PAYLOAD_SWING : wide ? PAYLOAD_WIDE : PAYLOAD_VERSION, layout & 0xff, (layout >>> 8) & 0xff, (layout >>> 16) & 0xff, layout >>> 24, t];
+  let m8 = 0;   // (the tracks that play SWING NOTE 8THS: version 4)
+  for (let k = 0; !legacy && k < t; k++) if (pattern(k) && patternOf(tracks[k], p).swingNote === 8) m8 |= 1 << k;
+  const out = [legacy ? (wide ? PAYLOAD_WIDE : PAYLOAD_VERSION) : m8 ? PAYLOAD_8THS : PAYLOAD_SWING, layout & 0xff, (layout >>> 8) & 0xff, (layout >>> 16) & 0xff, layout >>> 24, t, ...(m8 ? [m8 & 0xff, m8 >>> 8] : [])];
   for (let k = 0; k < t; k++) {
     const x = k < tracks.length ? pattern(k) : null;
     if (!x) {
@@ -113,11 +120,11 @@ export function payloadIs(source: Patch, p: number, hash: number, dev: Patch = d
 }
 
 /** a payload read back: its layout, per track its notes, length (0: the track's, a payload from before 1.43), rate
- * (0xFF: the track's) and swing level (15: the track's, a payload from before 1.43) or null where the track has no such
- * pattern, and per locked track its locks (device-form module and parameter indices) */
+ * (0xFF: the track's), swing level (15: the track's, a payload from before 1.43) and SWING NOTE (8: 8THS, version 4) or
+ * null where the track has no such pattern, and per locked track its locks (device-form module and parameter indices) */
 export interface Payload {
   layout: number;
-  tracks: ({ notes: StepNote[]; len: number; rate: number; swing: number } | null)[];
+  tracks: ({ notes: StepNote[]; len: number; rate: number; swing: number; swingNote: 8 | 16 } | null)[];
   locks: { track: number; locks: { at: number; module: number; param: number; value: number }[] }[];
 }
 
@@ -129,11 +136,12 @@ export function decodePayload(bytes: ArrayLike<number>): Payload {
   const u16 = (): number => u8() | (u8() << 8);
   const u32 = (): number => (u16() | (u16() << 16)) >>> 0;
   const version = bytes.length <= PAYLOAD_MAX ? u8() : bad();
-  if (version !== PAYLOAD_VERSION && version !== PAYLOAD_WIDE && version !== PAYLOAD_SWING) bad();
+  if (version !== PAYLOAD_VERSION && version !== PAYLOAD_WIDE && version !== PAYLOAD_SWING && version !== PAYLOAD_8THS) bad();
   const wide = version !== PAYLOAD_VERSION;
   const layout = u32();
   const t = u8();
   if (!t) bad();
+  const m8 = version === PAYLOAD_8THS ? u16() : 0;
   const tracks: Payload['tracks'] = [];
   for (let k = 0; k < t; k++) {
     let n = u8();
@@ -145,7 +153,7 @@ export function decodePayload(bytes: ArrayLike<number>): Payload {
     if (n > (wide ? TRACK_NOTES_MAX : TRACK_NOTES_1_26)) bad();
     const len = u8(), rate = u8(), short = !!(len & 0x80);
     const notes = short ? Array.from({ length: n }, () => wordShort(u16())) : wordsNotes(Array.from({ length: n }, u32));
-    tracks.push({ notes, len: len & 0x7f, rate: (rate & 15) === 15 ? 0xff : rate & 15, swing: rtSwing(rate) });
+    tracks.push({ notes, len: len & 0x7f, rate: (rate & 15) === 15 ? 0xff : rate & 15, swing: rtSwing(rate), swingNote: (m8 >> k) & 1 ? 8 : 16 });
   }
   const locks: Payload['locks'] = [];
   for (let l = u8(); l > 0; l--) {
@@ -196,8 +204,11 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       const target = dev.modules[l.module], pd = target ? DEFS[target.type]?.params[l.param] : undefined;
       return target && pd ? [{ at: l.at, module: target.id, param: pd.name, value: l.value }] : [];
     }) : []);
-    const { len: trackLen, rate: trackRate, swing: trackSwing } = patternOf(m, 0);
-    const trackLevel = swingLevel(trackSwing), level = x?.swing ?? 15;
+    const { len: trackLen, rate: trackRate, swing: trackSwing, swingNote: trackNote } = patternOf(m, 0);
+    const trackLevel = swingLevel(trackSwing), note = x?.swingNote ?? 16;
+    // (a payload before 1.43 holds no swing: the track's; one before 1.44 plays 16THS. A swing level and SWING NOTE that are
+    // the track's are no own swing, #1930)
+    const level = x && x.swing !== 15 && (x.swing !== trackLevel || note !== trackNote) ? x.swing : 15;
     const len = x && load ? loadedLength(x.len, x.notes, trackLen) : x?.len ?? 0;
     const rate = x?.rate ?? 0xff;
     if (p === 0) {
@@ -206,8 +217,8 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       else delete m.notes;
       if (locks && x) m.locks = locks;
       else delete m.locks;
-      if (load && x && ((len && len !== trackLen) || (rate !== 0xff && rate !== trackRate) || (level !== 15 && level !== trackLevel)))
-        setTrackTiming(m, len || trackLen, rate !== 0xff ? rate : trackRate, level !== 15 && level !== trackLevel ? SWING_LEVELS[level] : trackSwing);
+      if (load && x && ((len && len !== trackLen) || (rate !== 0xff && rate !== trackRate) || level !== 15))
+        setTrackTiming(m, len || trackLen, rate !== 0xff ? rate : trackRate, level !== 15 && level !== trackLevel ? SWING_LEVELS[level] : trackSwing, level !== 15 ? note : trackNote);
       return;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -219,7 +230,8 @@ export function applyPayload(patch: Patch, p: number, bytes: ArrayLike<number>, 
       if (notes) next.notes = notes;
       if (len && len !== trackLen) next.len = len;
       if (rate !== 0xff && rate !== trackRate) next.rate = rate;
-      if (level !== 15 && level !== trackLevel) next.swing = SWING_LEVELS[level];
+      if (level !== 15) next.swing = SWING_LEVELS[level];
+      if (level !== 15 && note === 8) next.swingNote = 8;
       if (locks) next.locks = locks;
     }
     pats[p - 1] = next;

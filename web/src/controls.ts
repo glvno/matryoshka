@@ -59,7 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase', 'live_erase_notes',
-  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue', 'step_note', 'length',
+  'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue', 'step_note', 'length', 'swing_note',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -303,7 +303,11 @@ export const CONTROLS: ControlRow[] = [
     help: 'ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes' },
   // (the pattern playing's rows, D-1462: LEN, RATE, SWING (its own on patterns 2..64) and the track's GATE without leaving the steps)
   { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the pattern's LEN, RATE, SWING and the track's GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
-    help: 'with no step held (and not in step record, where K4 is the cursor and, on the piano roll, K2 and K3 the velocity and length of the cursor’s step): K1 the length, K2 the rate and K3 the swing of the pattern playing, K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
+    help: 'with no step held (and not in step record, where K4 is the cursor and, on the piano roll, K2 and K3 the velocity and length of the cursor’s step): K1 the length, K2 the rate and K3 the swing of the pattern playing (SEL held: its SWING NOTE), K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1' },
+  // (SWING NOTE, #1930: the MPC's note value beside SWING, where K3 sets the swing; the sheet's K1-K4 row names it, the
+  // drum tab being full. Outside step record only: there K3 is the length on the roll, D-1577)
+  { id: 'swing-note', gesture: { hold: 'SEL', do: [K('3')] }, does: 'swing note', plain: 'the SWING NOTE of the pattern playing: 16THS or 8THS', sheet: { drum: 108.5, roll: 175.5, live: 45.5 }, listed: false, effect: 'swing_note',
+    help: 'with no step held (and not in step record): which notes the swing moves, for the pattern playing: right 8THS, left 16THS. 16THS (as made) swings the 16ths between the eighths, as a TR-909 does; 8THS swings every second eighth, and the 16ths between move with it. On patterns 2 to 64 it is the pattern’s own, with its own swing (the bar says SWING NOTE 8THS (P03 OWN)); on pattern 1 it is the track’s, and the track’s other patterns keep what they played. The info line shows it after the swing (SW 68% 8THS), the track’s device page beside SWING at 8THS. Not on pattern 1 of a track whose swing a macro sets (the 909 Kit’s SHUFFLE stays a 16th shuffle): the bar says SET BY' },
 
   // ---- STEP RECORD (#532, D-804)
   { id: 'sr-keys', gesture: { do: [{ key: 'keys' }] }, does: 'play, let go: write', sheet: { step: 20 }, effect: 'write', hint: 'KEYS note',
@@ -440,7 +444,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   track: 'pick which track to edit (the keys play it)', 'lock-pages': 'pick a device page to lock values on this step',
   'lock-rows': 'lock these values on this step only (P-lock)', 'roll-view': 'show the next or previous 8 pitches',
   'roll-pitch': 'scroll the view one pitch', pen: "jump the view to that key's pitch", 'keys-octave': "move the keys' octave instead of the grid",
-  'track-knobs': "set the pattern's length, rate and swing and the track's gate", shift: 'shift the pattern (ALGO) or the selected row (SELECT) a step, wrapping',
+  'track-knobs': "set the pattern's length, rate and swing and the track's gate", 'swing-note': 'choose which notes the swing moves: 16ths or 8ths', shift: 'shift the pattern (ALGO) or the selected row (SELECT) a step, wrapping',
   // step record
   'sr-end': 'stop step recording', 'sr-keys': 'play a note; letting go writes it and moves on', 'sr-chord': 'press keys together to write a chord',
   'sr-rest': 'write a rest (with keys held: tie the note on)', 'sr-accent': 'accent the notes you write',

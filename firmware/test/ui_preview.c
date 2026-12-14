@@ -118,6 +118,8 @@ int main(int argc, char **argv)
         seq_rec = argc > 7 && atoi(argv[7]) != 0;
         if (getenv("STEPS_LEN") && eng_steps_module(seq_trk) >= 0)
             eng_set_param((uint32_t)eng_steps_module(seq_trk), STEPS_P_LEN, atoi(getenv("STEPS_LEN")) << 16);
+        if (getenv("SWING") && eng_steps_module(seq_trk) >= 0)   /* SWING=n: the track's swing in % (#1930: SW 68% 8THS) */
+            eng_set_param((uint32_t)eng_steps_module(seq_trk), STEPS_P_SWING, atoi(getenv("SWING")) << 16);
         if (getenv("ARM"))                                  /* ARM=1: the track armed, as opening the page arms it (#395) */
             seq_arm_shown(0);
         if (getenv("HELD"))

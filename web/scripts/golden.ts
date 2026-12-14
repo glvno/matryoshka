@@ -4293,6 +4293,21 @@ tests['drum-thru-unquant'] = make('drum-thru-unquant', (add, wire) => {
     [128 * 160, 'take', 0], [128 * 170, 'rec', st, 0], [128 * 600, 'stop', 0]];
   ends['drum-thru-unquant'] = 128 * 640;
 }
+// QUANTIZE on the SWING NOTE 8THS grid (#1930, D-843): the same track at 75 % 8THS. The kick just after step 3's start on
+// the grid goes on step 2, whose swung start is nearer (step 3's is a whole step late), late; the snare later goes on step
+// 3, early; the clap on step 4; at 50 % the closed hat; then the passes play the take back
+tests['drum-thru-swing8'] = structuredClone(tests['drum-thru-unquant']);
+{
+  const p = tests['drum-thru-swing8'], st = p.modules.findIndex((m) => m.type === 'steps');
+  p.name = 'drum-thru-swing8';
+  Object.assign(p.modules[st].params, { swing: 75 });
+  p.modules[st].swingNote = 8;
+  events['drum-thru-swing8'] = [[128 * 2, 'quant', 2], [128 * 4, 'run', 0], [128 * 6, 'rec', st, 1], [128 * 80, 'thon', st, 36],
+    [128 * 86, 'thoff', st, 36], [128 * 100, 'thon', st, 38], [128 * 106, 'thoff', st, 38], [128 * 125, 'thon', st, 39],
+    [128 * 130, 'thoff', st, 39], [128 * 140, 'quant', 1], [128 * 156, 'thon', st, 42], [128 * 160, 'thoff', st, 42],
+    [128 * 200, 'take', 0], [128 * 210, 'rec', st, 0], [128 * 640, 'stop', 0]];
+  ends['drum-thru-swing8'] = 128 * 680;
+}
 
 // Dilla mode's feel (D-844, D-845): a drum track swung 58 % with every note 2/24 early (feel), its Drum map's snare row
 // 6/24 late and closed hat 3/24 early (off2, off4), one note with its own micro timing on top, and a little humanize
@@ -4881,6 +4896,64 @@ ends['steps-roll-drone'] = 128 * 600;
   tests['steps-ratchet-swing-trig'] = g;
   events['steps-ratchet-swing-trig'] = events['steps-ratchet-swing'];
   ends['steps-ratchet-swing-trig'] = ends['steps-ratchet-swing'];
+}
+
+// SWING NOTE 8THS (#1930): every second eighth late by the swing's share of two steps, the 16ths between half as far, the
+// last 1 to 3 steps of a pass that is no whole number of groups of four as at 16THS. A melodic track at the track's 66 %
+// 8THS, an eighth-note riff with 16ths, ratchets (one on the late eighth), micro timing late and early and a flam; its
+// pattern 2 its own 80 % 8THS (the late eighth past the next step's start: the step after it waits for it), pattern 3 its
+// own 72 % at 16THS, pattern 4 none of its own on 7 steps (the track's 8THS, the last three steps as 16ths); a ping-pong
+// drum track of 5 steps at 1/32, 75 % 8THS, ratchets and flams late and early; a track of 6 steps a clock cable steps,
+// 78 % 8THS; pattern changes, stop and run
+{
+  const t = (x: StepNote, ratchet: number, micro = 0): StepNote => ({ ...x, ...(ratchet > 1 ? { ratchet } : {}), ...(micro ? { micro } : {}) });
+  const f = (x: StepNote, micro = 0): StepNote => ({ ...x, flam: true, ...(micro ? { micro } : {}) });
+  tests['steps-swing8'] = make('steps-swing8', (add, wire) => {
+    add('fm1', 0, 0, { tempo: 112 });
+    const out = add('output', 1600, 0, { level: 0.5 });
+    const mx = add('mixer', 1400, 0, {});
+    const st = [{ len: 16, rate: 4, gate: 0.25, swing: 66 }, { len: 5, rate: 6, gate: 0.5, dir: 2, swing: 75, flam: 7 }, { len: 6, gate: 0.4, swing: 78 }].map((ps, i) => {
+      const s = add('steps', 200, 300 * i, ps);
+      const al = add('alloc', 400, 300 * i, { voices: 4, legato: 0 });
+      const o = add('osc', 600, 300 * i, { wave: 2, level: 0.3 });
+      const e = add('adsr', 600, 300 * i + 150, { a: 0.001, d: 0.03, s: 0.3, r: 0.01 });
+      const v = add('vca', 800, 300 * i);
+      wire(s, 'keys', al, 'keys');
+      wire(al, 'pitch', o, 'pitch');
+      wire(al, 'gate', e, 'gate');
+      wire(o, 'out', v, 'in');
+      wire(e, 'env', v, 'cv');
+      wire(v, 'out', mx, `in${i + 1}`);
+      return s;
+    });
+    const clk = add('lfo', 600, 900, { wave: 3, rate: 7, depth: 1 });
+    wire(clk, 'out', st[2], 'clk');
+    wire(mx, 'out', out, 'l');
+  });
+  const p = tests['steps-swing8'];
+  const [a, b, c] = p.modules.filter((m) => m.type === 'steps');
+  for (const m of [a, b, c]) m.swingNote = 8;
+  a.notes = [n(0, 2, 48), n(2, 1, 50), t(n(4, 2, 55), 2), n(6, 1, 53), t(n(7, 1, 52), 1, 6), t(n(8, 2, 48), 1, -5), t(n(10, 1, 57), 3), n(11, 1, 55), f(n(12, 1, 53)), t(n(14, 1, 50), 2, -4), n(15, 1, 52)];
+  a.patterns = [
+    { swing: 80, swingNote: 8, notes: [n(0, 1, 47), t(n(1, 1, 49), 2), t(n(2, 1, 52), 3, 5), n(3, 1, 54), t(n(6, 1, 55), 2, -6), f(n(9, 1, 57)), t(n(10, 1, 59), 4), n(11, 1, 60), n(14, 2, 62)] },
+    { swing: 72, notes: [n(0, 1, 60), n(2, 1, 62), t(n(5, 1, 64), 2), n(6, 1, 65), t(n(9, 1, 67), 1, 7), n(13, 1, 69)] },
+    { len: 7, notes: [n(0, 1, 43), t(n(2, 1, 45), 2), n(4, 1, 47), t(n(5, 1, 48), 3, -3), n(6, 1, 50)] },
+  ];
+  b.notes = [t(n(0, 1, 36), 2, -6), f(n(1, 1, 38)), t(n(2, 1, 42), 4), f(n(3, 1, 42), 8), t(n(4, 1, 39), 3, 4)];
+  c.notes = [n(0, 1, 60), t(n(1, 1, 62), 2), n(2, 1, 63), t(n(3, 1, 65), 1, 5), n(4, 1, 67), t(n(5, 1, 70), 1, -4)];
+  events['steps-swing8'] = [[128 * 5, 'run', 0], [128 * 380, 'pat', 1], [128 * 600, 'pat', 2], [128 * 780, 'pat', 3], [128 * 940, 'pat', 0],
+    [128 * 1060, 'stop', 0], [128 * 1100, 'run', 0]];
+  ends['steps-swing8'] = 128 * 1300;
+  // the same tracks' trig outputs straight out at level 1: every hit's start and end on the same sample in both engines
+  const g = structuredClone(p);
+  g.name = 'steps-swing8-trig';
+  const outG = g.modules.find((m) => m.type === 'output')!;
+  outG.params.level = 1;
+  g.cables = g.cables.filter((x) => x.to.module !== outG.id);
+  g.cables.push({ from: { module: a.id, port: 'trig' }, to: { module: outG.id, port: 'l' } }, { from: { module: b.id, port: 'trig' }, to: { module: outG.id, port: 'r' } });
+  tests['steps-swing8-trig'] = g;
+  events['steps-swing8-trig'] = events['steps-swing8'];
+  ends['steps-swing8-trig'] = ends['steps-swing8'];
 }
 
 // A latched fill (#1903): a track of 4 steps, a note on step 1 and a FILL note on step 3, its trig straight out on the
