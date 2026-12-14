@@ -456,7 +456,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
  * The requests (SET_INTERFACE, GET_INTERFACE) use the numbers by name (UAC_AS_IF); the endpoints never move. */
 #if FELUCCA_UAC_MIDI_LAST
 #define IF_AS 1                                            /* from the audio function's first interface */
-#define IF_MIDI (2 + FELUCCA_UAC_RETURN)
+#define IF_MIDI (2 + FELUCCA_UAC_RETURN + FELUCCA_UAC2)    /* (UAC2: after its own audio control, D_MIDI_FN) */
 #else
 #define IF_MIDI 1
 #define IF_AS 2
@@ -478,8 +478,15 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
  * clock. Under UAC1 it could not know that: iOS ran the two streams apart and crackled at some buffer sizes (Loopy at
  * 44.1 kHz, buffer 35, with the microphone), and refused 44.1 kHz with the microphone at all. Both streams stay
  * asynchronous; EP3 IN keeps the explicit 10.14 feedback for playback (UAC2 at full speed keeps the 10.14 format).
- * UAC2 has no bDelay: hosts measure or ask for the latency instead. The MIDI streaming interface (MIDI 1.0) stays
- * the function's last interface, inside the one IAD that UAC2 requires. */
+ * UAC2 has no bDelay: hosts measure or ask for the latency instead.
+ * MIDI (MIDI 1.0) is a function of its own (#1897): an IAD over a Class 1.0 audio control interface whose header lists
+ * the MIDI streaming interface, as a MIDI-only device presents them (D_AC_MIDI), after the audio function's IAD. In the
+ * audio function's IAD (1.42.2 .. 1.43.1) Windows gave all four interfaces to its Class 2.0 driver, usbaudio2.sys,
+ * which has no MIDI, so no MIDI port appeared there: Windows' usbccgp.sys makes one function of each IAD, and only
+ * usbaudio.sys (Class 1.0, wdma_usb.inf's USB\Class_01, which excludes protocol 20) makes MIDI ports. Microsoft Learn,
+ * "USB Audio 2.0 drivers": "USB Audio 2.0 Devices with MIDI ... enumerate the MIDI function as a separate multiple
+ * function device with usbaudio.sys"; "Enumeration of interface collections": with any IAD, interfaces are grouped by
+ * IADs only, so MIDI gets an IAD too. XMOS lib_xua splits the same way: its Class 2.0 IAD covers the audio alone. */
 #if !FELUCCA_UAC_MIDI_LAST || FELUCCA_CDC
 #error "FELUCCA_UAC2 is built with the MIDI streaming interface last and without the console"
 #endif
@@ -507,6 +514,10 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     7, 5, 0x02, 0x05, 180, 0, 1,                           /* EP2 OUT isochronous async, 1 ms */        \
     8, 0x25, 1, 0, 0, 0, 0, 0,                                                                       \
     7, 5, 0x83, 0x11, 3, 0, 1,                             /* EP3 IN feedback, 10.14 */
+#define AUD2_NIF 3                                         /* the audio function: audio control, recording, playback */
+#define D_MIDI_FN(m)                                                                                 \
+    D_IAD((m), 2, 1, 1, 0),                                /* IAD: MIDI, audio control 1.0 */           \
+    D_AC_MIDI(m) D_MIDI((m) + 1)
 #elif FELUCCA_UAC_RETURN
 #define AC_HEAD(a) 11, 0x24, 1, 0, 1, 53, 0, 3, (a)+1, (a)+2, (a)+3,
 #define AC_RETURN 12, 0x24, 2, 3, 1, 1, 0, 2, 3, 0, 0, 0, 9, 0x24, 3, 4, 1, 3, 0, 3, 0,
@@ -555,15 +566,17 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     5, 0x25, 1, 1, 1,                                                                                \
     9, 5, 0x81, 2, 64, 0, 0, 0, 0,                                                                   \
     5, 0x25, 1, 1, 3,
-/* audio + MIDI from interface a, in the order FELUCCA_UAC_MIDI_LAST picks */
-#if FELUCCA_UAC_MIDI_LAST
+/* audio + MIDI from interface a, in the order FELUCCA_UAC_MIDI_LAST picks; UAC2: two functions, audio then MIDI */
+#if FELUCCA_UAC2
+#define D_AUDIO(a) D_IAD((a), AUD2_NIF, 1, 0, 0x20), D_AC(a) D_AS((a) + IF_AS) D_RETURN(a) D_MIDI_FN((a) + AUD2_NIF)
+#elif FELUCCA_UAC_MIDI_LAST
 #define D_AUDIO(a) D_AC(a) D_AS((a) + IF_AS) D_RETURN(a) D_MIDI((a) + IF_MIDI)
 #else
 #define D_AUDIO(a) D_AC(a) D_MIDI((a) + IF_MIDI) D_AS((a) + IF_AS)
 #endif
-#define AUD_NIF (2 + FELUCCA_UAC + FELUCCA_UAC_RETURN)
+#define AUD_NIF (2 + FELUCCA_UAC + FELUCCA_UAC_RETURN + FELUCCA_UAC2)
 #if FELUCCA_UAC2
-#define AUD_LEN (9 + AC2_LEN + AS2_LEN + AS2_LEN + 7 + 74)
+#define AUD_LEN (8 + 9 + AC2_LEN + AS2_LEN + AS2_LEN + 7 + 8 + 18 + 74)   /* both IADs, the MIDI audio control */
 #else
 #define AUD_LEN (92 + (63 + FMT_LEN) * FELUCCA_UAC + 83 * FELUCCA_UAC_RETURN)
 #endif
@@ -586,16 +599,18 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, 0x09, 0x12, FELUCCA_USB_PID & 0xFF, \
     FELUCCA_USB_PID >> 8, (lo), (hi), 1, 2, 0, 1
 #define D_DEV_BCD(bcdusb, cls, sub, proto, lo) D_DEV_BASE(bcdusb, cls, sub, proto, lo, 3)
-/* bcdDevice 4.20 for the UAC2 build, so a host that cached the UAC1 descriptors (4.00) reads them again */
-#define D_DEV(bcdusb, cls, sub, proto, cdc) D_DEV_BASE(bcdusb, cls, sub, proto, FELUCCA_UAC_RETURN ? 0x20 * FELUCCA_UAC2 : BCD_LO(cdc), FELUCCA_UAC_RETURN ? 4 : 3)
+/* bcdDevice 4.30 for the UAC2 build with MIDI as its own function (#1897; 4.20 in 1.42.2 .. 1.43.1, MIDI inside the
+ * audio function), so a host that kept an older layout's descriptors reads them again */
+#define D_DEV(bcdusb, cls, sub, proto, cdc) D_DEV_BASE(bcdusb, cls, sub, proto, FELUCCA_UAC_RETURN ? 0x30 * FELUCCA_UAC2 : BCD_LO(cdc), FELUCCA_UAC_RETURN ? 4 : 3)
 
 /* without the console (FELUCCA_CDC=0, or usb_cdc_on = 0): no CDC IAD, as a plain USB-MIDI / audio device. UAC2
- * needs its function inside an IAD, so it is USB 2.0 with class EF 02 01; it stays full speed, so a host's device
- * qualifier request stalls (get_desc), as USB 2.0 9.6.2 asks of a full-speed-only device. */
+ * needs its function inside an IAD, so it is USB 2.0 with class EF 02 01 and an IAD per function (D_AUDIO); it stays
+ * full speed, so a host's device qualifier request stalls (get_desc), as USB 2.0 9.6.2 asks of a full-speed-only
+ * device. */
 #if FELUCCA_UAC2
-#define CFG_LEN_PLAIN (9 + 8 + AUD_LEN)
+#define CFG_LEN_PLAIN (9 + AUD_LEN)
 static const uint8_t DEV_DESC_PLAIN[18] = {D_DEV(0x0200, 0xEF, 0x02, 0x01, 0)};
-static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF), D_IAD(0, AUD_NIF, 1, 0, 0x20), D_AUDIO(0)};
+static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF), D_AUDIO(0)};
 #else
 #define CFG_LEN_PLAIN (9 + AUD_LEN)
 static const uint8_t DEV_DESC_PLAIN[18] = {D_DEV(0x0110, 0, 0, 0, 0)};

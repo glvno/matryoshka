@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: on Windows, the editor and the installer find an FM-1 running 1.42.2 or later again** (issue #1897, [D-1867](docs/ledger/link-and-midi.md#D-1867)). Since 1.42.2 Windows gave the FM-1's MIDI port to its USB audio driver, which has no MIDI, so the FM-1 played audio but no browser app could reach it. Now MIDI is a USB function of its own, and USB audio is unchanged.
+
 ## 1.43.1 — 2026-12-14
 
 - **Firmware 1.43.1: the FM-1 shows its SEQ combinations, and two sequencer fixes** ([D-1771](docs/ledger/releases.md#D-1771)). Hold SEQ to see what it does with other controls. Device pages name what PRESET turns, the SONG page names LFO's cue, the quick start shows undo, and K1 to K4 show as their knobs. A copy of a pattern made while it plays takes your edits, not the original, and a note played just before a count-in's downbeat is recorded on step 1. Install it from the editor's Install firmware panel.

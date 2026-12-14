@@ -176,29 +176,44 @@ static int fails;
 static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
 
 #if FELUCCA_UAC2
-/* The UAC2 configuration (#1702): one IAD over audio control, recording, playback and MIDI; one clock source that
- * every terminal names; 16-bit stereo PCM both ways; the endpoints' attributes; every length adds up. The rate,
- * 44,100, is the clock's (test_ep0, GET RANGE). */
+/* The UAC2 configuration (#1702): an IAD over audio control, recording and playback; one clock source that every
+ * terminal names; 16-bit stereo PCM both ways; the endpoints' attributes; every length adds up. The rate, 44,100, is
+ * the clock's (test_ep0, GET RANGE). MIDI is a function of its own (#1897): a second IAD, protocol 00, over a Class 1.0
+ * audio control interface whose header lists the MIDI streaming interface, then that interface. Windows' usbccgp.sys
+ * makes one function of each IAD and gives a protocol 20 function to usbaudio2.sys, which has no MIDI: no MIDI
+ * streaming interface may sit inside a protocol 20 IAD. */
 static void walk_uac2(const char *what, const uint8_t *c, uint32_t len)
 {
-    uint32_t off, ifs = 0, clk = 0, iad = 0, terms = 0, fmts = 0, eps = 0, ac_total = 0, ac_sum = 0;
-    int cur_if = -1, cur_alt = -1;
-    CHECK(c[4] == 4u, "%s: 4 interfaces, %u", what, c[4]);
+    uint32_t off, ifs = 0, clk = 0, iad = 0, terms = 0, fmts = 0, eps = 0, ac_total = 0, ac_sum = 0, ms_ac = 0;
+    int cur_if = -1, cur_alt = -1, iad_first = -1, iad_n = 0, iad_proto = -1;
+    CHECK(c[4] == 5u, "%s: 5 interfaces, %u", what, c[4]);
     for (off = 9; off < len; off += c[off]) {
         const uint8_t *d = c + off;
         CHECK(d[0] >= 2u && off + d[0] <= len, "%s: descriptor at %u runs past the end", what, off);
         if (d[0] < 2u || off + d[0] > len)
             return;
         if (d[1] == 0x0B) {
-            CHECK(off == 9u && d[0] == 8u && d[2] == 0 && d[3] == 4 && d[4] == 1 && d[5] == 0 && d[6] == 0x20,
-                  "%s: the IAD first, over interfaces 0..3, audio 2.00", what);
+            if (iad == 0)
+                CHECK(off == 9u && d[0] == 8u && d[2] == 0 && d[3] == 3 && d[4] == 1 && d[5] == 0 && d[6] == 0x20,
+                      "%s: the audio IAD first, over interfaces 0..2, audio 2.00", what);
+            else
+                CHECK(d[0] == 8u && d[2] == 3 && d[3] == 2 && d[4] == 1 && d[5] == 1 && d[6] == 0 && cur_if == 2,
+                      "%s: the MIDI IAD after the audio, over interfaces 3..4, audio control 1.0", what);
+            iad_first = d[2], iad_n = d[3], iad_proto = d[6];
             iad++;
         }
         if (d[1] == 4) {
             cur_if = d[2], cur_alt = d[3];
             ifs += cur_alt == 0;
-            CHECK(d[5] == 1 && d[6] == (cur_if == 0 ? 1 : cur_if == 3 ? 3 : 2) && d[7] == (cur_if == 3 ? 0 : 0x20),
-                  "%s: interface %u class %u/%u protocol %02X", what, d[2], d[5], d[6], d[7]);
+            CHECK(cur_if >= iad_first && cur_if < iad_first + iad_n, "%s: interface %u outside its IAD", what, d[2]);
+            CHECK(d[5] == 1 && d[6] == (cur_if == 0 || cur_if == 3 ? 1 : cur_if == 4 ? 3 : 2) &&
+                  d[7] == (cur_if >= 3 ? 0 : 0x20), "%s: interface %u class %u/%u protocol %02X", what, d[2], d[5], d[6], d[7]);
+            CHECK(d[6] != 3 || iad_proto == 0, "%s: MIDI streaming inside a Class 2.0 IAD (Windows: no MIDI port)", what);
+        }
+        if (d[1] == 0x24 && cur_if == 3) {
+            CHECK(d[0] == 9u && d[2] == 1 && d[3] == 0 && d[4] == 1 && le16(d + 5) == 9u && d[7] == 1 && d[8] == 4,
+                  "%s: MIDI's audio control header 1.00 lists interface 4 alone", what);
+            ms_ac++;
         }
         if (d[1] == 0x24 && cur_if == 0) {
             if (d[2] == 1) {
@@ -239,11 +254,12 @@ static void walk_uac2(const char *what, const uint8_t *c, uint32_t len)
             else if (d[2] == 0x83)
                 CHECK(d[0] == 7u && d[3] == 0x11 && mp == 3u && d[6] == 1, "%s: EP 83: explicit feedback, 3 bytes", what);
             else
-                CHECK(d[3] == 2 && mp == 64u && cur_if == 3, "%s: EP %02X: MIDI bulk 64", what, d[2]);
+                CHECK(d[3] == 2 && mp == 64u && cur_if == 4, "%s: EP %02X: MIDI bulk 64", what, d[2]);
         }
     }
     CHECK(off == len, "%s: the descriptors fill wTotalLength", what);
-    CHECK(ifs == 4 && iad == 1 && clk == 1 && terms == 4 && fmts == 2, "%s: 4 interfaces (%u), 1 IAD, 1 clock, 4 terminals, 2 formats", what, ifs);
+    CHECK(ifs == 5 && iad == 2 && clk == 1 && terms == 4 && fmts == 2 && ms_ac == 1,
+          "%s: 5 interfaces (%u), 2 IADs (%u), 1 clock, 4 terminals, 2 formats, MIDI's AC header", what, ifs, iad);
     CHECK(ac_total == ac_sum && ac_total == 75u, "%s: AC header wTotalLength %u, its descriptors %u", what, ac_total, ac_sum);
     CHECK(eps == (1u << 1 | 1u << 17 | 1u << 2 | 1u << 19 | 1u << 20), "%s: endpoints %08X", what, eps);
 }
@@ -481,8 +497,8 @@ static void test_descriptors(void)
     uint16_t l;
     usb_uac_on = 1;
     CHECK(get_desc(0x0100, &d, &l) && l == 18u && d[0] == 18u && d[1] == 1u, "device descriptor");
-    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x20u * FELUCCA_UAC2 : BCD_LO(USB_CDC_ON)) && d[13] == (FELUCCA_UAC_RETURN ? 4 : 3), "bcdDevice %02X%02X", d[13], d[12]);
-    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x20u * FELUCCA_UAC2 : USB_CDC_ON ? 0x91u + 2u * FELUCCA_USB_LAYOUT : 0x90u), "bcdDevice 3.90 (+CDC): %02X", d[12]);
+    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x30u * FELUCCA_UAC2 : BCD_LO(USB_CDC_ON)) && d[13] == (FELUCCA_UAC_RETURN ? 4 : 3), "bcdDevice %02X%02X", d[13], d[12]);
+    CHECK(d[12] == (FELUCCA_UAC_RETURN ? 0x30u * FELUCCA_UAC2 : USB_CDC_ON ? 0x91u + 2u * FELUCCA_USB_LAYOUT : 0x90u), "bcdDevice 3.90 (+CDC): %02X", d[12]);
     CHECK(get_desc(0x0200, &d, &l), "configuration descriptor");
     walk_config("audio + MIDI", d, l, 1, USB_CDC_ON);
 #if FELUCCA_CDC
