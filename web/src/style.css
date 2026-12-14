@@ -2559,6 +2559,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .cs-dot::after { content: ''; position: absolute; top: .08em; left: calc(50% - .07em); width: .14em; height: .32em; background: color-mix(in srgb, var(--ref-night) 60%, transparent); }
 /* K1..K4 in the FM-1's knob colours (the panel's own, as in the Emu view's drawing) */
 .cs-dot.k1 { background: var(--ref-coral); } .cs-dot.k2 { background: var(--ref-gold); } .cs-dot.k3 { background: var(--ref-seafoam); } .cs-dot.k4 { background: var(--ref-sand); }
+.cs-dot.cs-inline { width: 1.25em; height: 1.25em; margin: 0 .08em; vertical-align: -.22em; font-size: .9em; line-height: 1; }   /* K1..K4 named in a text (D-1493) */
 .cs-key i { display: inline-block; width: .6em; height: 1.3em; border-radius: .12em; }
 .cs-key.white i { background: var(--ref-ivory); border: 1px solid var(--muted); box-sizing: border-box; }
 .cs-key.black i { background: var(--ref-night); box-shadow: 0 0 0 1px var(--ref-mist); }

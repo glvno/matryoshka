@@ -33,6 +33,45 @@ static const font_t *font_use(const font_t *f, font_t *fb)
     return f;
 }
 
+/* K1..K4 in a text (D-1493): the bytes 1..4 (KN1..KN4 in a C string, controls.h's from controls.ts's words) are the knobs
+ * drawn as the quick start card draws them (help_ui.c help_knobs): a circle in the knob's colour with its number in the
+ * 5x7 font, as high as the font's capitals and a pixel more each way. Every renderer of this type draws them (text_bcn,
+ * pages_ui.c text_onto, seq_ui.c song_line); the screen as text names them K1..K4 again (screen_text.h scr_words). */
+#define P_NIGHT 0x10E4u
+#define P_CORAL 0xE3ABu
+#define P_GOLD 0xEDABu
+#define P_SEA 0x7E38u
+#define P_SAND 0xCE36u
+static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K4: the logo's colours (style.css --k1..--k4) */
+#define KN1 "\001"
+#define KN2 "\002"
+#define KN3 "\003"
+#define KN4 "\004"
+#define KNOB_ADV(f) ((uint32_t)(f)->base + 1u)    /* a knob's advance: its circle (base px) and a pixel */
+
+/* row r of knob k (0..3) onto row[] (w px wide) from px: rows 1 .. base of the line box. On paper of the knob's own colour
+ * (a coral selection under K1) it is drawn the other way round: night with its number in its colour */
+static void knob_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t k, uint32_t px)
+{
+    int32_t d = f->base, i = (int32_t)r - 1, dy = 2 * i + 1 - d, top = (d - 7) / 2, j;
+    uint16_t hue = KNOB_HUE[k], ink = P_NIGHT;
+    if (i < 0 || i >= d)
+        return;
+    if (px + (uint32_t)d / 2u < w && row[px + (uint32_t)d / 2u] == hue) {
+        ink = hue;
+        hue = P_NIGHT;
+    }
+    for (j = 0; j < d; j++) {
+        int32_t dx = 2 * j + 1 - d;
+        if (dx * dx + dy * dy <= d * d && px + (uint32_t)j < w)
+            row[px + (uint32_t)j] = hue;
+    }
+    if (i >= top && i < top + 7)
+        for (j = 0; j < 5; j++)
+            if (FONT5X7['1' + k - 0x20u][j] >> (i - top) & 1u && px + (uint32_t)((d - 5) / 2 + j) < w)
+                row[px + (uint32_t)((d - 5) / 2 + j)] = ink;
+}
+
 /* the width of the first n characters of s (n < 0: all of it) */
 static uint32_t text_w(const font_t *f, const char *s, int32_t n)
 {
@@ -45,6 +84,8 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
         uint8_t g = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
         if (g != 255u)
             w += f->g[g].adv;
+        else if (c - 1u < 4u)
+            w += KNOB_ADV(f);
     }
     return w;
 }
@@ -98,6 +139,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             const fglyph_t *g;
             const uint8_t *bits;
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
+            if (c - 1u < 4u) {                   /* a knob */
+                knob_row(row, w, f, r, c - 1u, px);
+                if ((px += KNOB_ADV(f)) >= w)
+                    break;
+                continue;
+            }
             if (gi == 255u)
                 continue;
             g = &f->g[gi];

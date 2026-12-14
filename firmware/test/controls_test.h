@@ -866,8 +866,7 @@ static int ct_applies(uint32_t i)
 static int ct_shows(const char *t)
 {
     char b[SCR_CH + 1u];
-    strncpy(b, t, SCR_CH);
-    b[SCR_CH] = 0;
+    scr_words(b, t, -1);                            /* (its knobs as the screen's text names them) */
     return on_screen(b);
 }
 

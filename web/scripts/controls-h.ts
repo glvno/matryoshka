@@ -4,7 +4,7 @@
 // lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
-import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, knobCodes, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, type ControlRow, type HelpState, type Part } from '../src/controls';
 
 /** FONT_S's advance per ASCII character (firmware/src/font_bc.h font_s_g, map 0x20.. in order, then the entry that ends
  * the last glyph's rows) */
@@ -19,7 +19,7 @@ export function fontAdvances(fontH: string): number[] {
 /** help_ui.c help_row's layout: where a line's parts end, and its right edge with the description (HC_X0 24, the
  * description column 124, 4 px between parts) */
 export function lineWidth(spec: string, adv: number[]): { parts: number; right: number } {
-  const tw = (s: string): number => [...s].reduce((w, c) => w + (adv[c.charCodeAt(0) - 32] ?? 0), 0);
+  const tw = (s: string): number => textWidth(knobCodes(s), adv);
   const [head, desc] = spec.includes('~') ? [spec.slice(0, spec.indexOf('~')), spec.slice(spec.indexOf('~') + 1)] : [spec, undefined];
   let x = 24;
   for (const p of head.split('|')) {
@@ -30,6 +30,12 @@ export function lineWidth(spec: string, adv: number[]): { parts: number; right: 
   }
   return { parts: x, right: desc === undefined ? x : (x > 124 ? x + 2 : 124) + tw(desc) };
 }
+
+/** FONT_S's width of a text in the FM-1's bytes (knobCodes): a knob is FONT_S's base and a pixel (font_bc.c KNOB_ADV) */
+const KNOB_ADV = 12;
+const textWidth = (s: string, adv: number[]): number => [...s].reduce((w, c) => w + (c.charCodeAt(0) < 5 ? KNOB_ADV : adv[c.charCodeAt(0) - 32] ?? 0), 0);
+/** a text as a C string: its knobs as octal escapes (three digits, so a digit after one stays a digit) */
+const cString = (s: string): string => `"${[...s].map((c) => (c.charCodeAt(0) < 5 ? `\\00${c.charCodeAt(0)}` : c === '"' || c === '\\' ? `\\${c}` : c)).join('')}"`;
 
 const C_ROWS = 30;          // help_ui.c HC_ROWS: the most lines a tab holds
 const RIGHT = 222;          // a line's last pixel column (the card's inside, help_row's text field)
@@ -128,18 +134,18 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w(`#define CTL_TAB_MAX ${max}u`);
   w(`static const uint8_t CTL_COND[CTL_NLINES] = {${lines.map((l) => l.cond | l.neg << 7).join(', ')}};`);
   // the hint lines (FONT_S, each within its field)
-  const tw = (t: string): number => [...t].reduce((n, c) => n + (adv[c.charCodeAt(0) - 32] ?? 0), 0);
+  const tw = (t: string): number => textWidth(knobCodes(t), adv);
   w();
   w('/* the pages\' hint lines, in the rows\' words (controls.ts HINTS): the text and the field it fits */');
   for (const h of HINTS) {
     const t = hintText(h);
     if (tw(t) > h.width) throw new Error(`controls: the hint ${h.id} "${t}" is ${tw(t) - h.width} px wider than its ${h.width}`);
-    w(`#define HINT_${cname(h.id)} ${JSON.stringify(t)}   /* ${tw(t)} of ${h.width} px */`);
+    w(`#define HINT_${cname(h.id)} ${cString(knobCodes(t))}   /* ${tw(t)} of ${h.width} px */`);
   }
   for (const id of HINT_ROWS) {
     const t = CONTROLS.find((r) => r.id === id)?.hint;
     if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
-    w(`#define HINT_ROW_${cname(id)} ${JSON.stringify(t)}`);
+    w(`#define HINT_ROW_${cname(id)} ${cString(knobCodes(t))}`);
   }
   // SEQ's sidebar (help_ui.c seq_side): per state, the rows held with SEQ that work there (EVERYWHERE's, then the state's)
   const side = CONTROLS.filter((r) => r.gesture.hold === 'SEQ');
@@ -161,7 +167,7 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w(' * CTL_END after the last */');
   w(`#define SIDE_N ${side.length}u`);
   w(`#define SIDE_MAX ${SIDE_MAX}u`);
-  w(`static const char *const SIDE_KEY[SIDE_N] = {${side.map((r) => JSON.stringify(r.side!.slice(0, r.side!.indexOf(' ')))).join(', ')}};`);
+  w(`static const char *const SIDE_KEY[SIDE_N] = {${side.map((r) => cString(knobCodes(r.side!.slice(0, r.side!.indexOf(' '))))).join(', ')}};`);
   w(`static const char *const SIDE_WORD[SIDE_N] = {${side.map((r) => JSON.stringify(r.side!.slice(r.side!.indexOf(' ') + 1))).join(', ')}};`);
   w(`static const uint8_t SIDE_COND[SIDE_N] = {${side.map((r) => (r.when
     ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0)).join(', ')}};`);
