@@ -380,6 +380,29 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(ui.lights().buttons.breath & (1 << BUTTONS.play)).not.toBe(0);  // running: the green one breathes
   }, 30_000);
 
+  it('OCT- / OCT+ show the octave by brightness: the glow, the mid level, lit; nothing breathes for it (D-1495)', async () => {
+    const ui = await Fm1Ui.create(bytes);
+    expect(ui.load(encodePatch(FM1_PRESETS['Silver Box']()), 'SILVER BOX')).toBe(0);
+    const tap = (id: number, at: number): void => { ui.tick(at); ui.button(id, true); ui.tick(at + 50); ui.button(id, false); ui.tick(at + 100); };
+    const level = (id: number): string => {
+      const b = ui.lights().buttons, m = 1 << id;
+      return `${b.lit & m ? 'lit' : ''}${b.mid & m ? 'mid' : ''}${b.dim & m ? 'dim' : ''}${b.breath & m ? 'breath' : ''}`;
+    };
+    ui.tick(1000);
+    expect([ui.octave, level(BUTTONS.octUp), level(BUTTONS.octDown)]).toEqual([0, '', '']);
+    const seen: [number, string, string][] = [];
+    for (let i = 0; i < 3; i++) {
+      tap(BUTTONS.octUp, 2000 + 400 * i);
+      seen.push([ui.octave, level(BUTTONS.octUp), level(BUTTONS.octDown)]);
+    }
+    for (let i = 0; i < 5; i++) {
+      tap(BUTTONS.octDown, 4000 + 400 * i);
+      seen.push([ui.octave, level(BUTTONS.octUp), level(BUTTONS.octDown)]);
+    }
+    expect(seen).toEqual([[1, 'dim', ''], [2, 'middim', ''], [3, 'lit', ''],
+      [2, 'middim', ''], [1, 'dim', ''], [0, '', ''], [-1, '', 'dim'], [-2, '', 'middim']]);
+  });
+
   it('a Matryoshka FM-1\'s MIDI out, fed back through its profile, does what its panel did (#120)', async () => {
     const focus: [number, number][] = [];
     const ui = await Fm1Ui.create(bytes, { focus: (d, g) => focus.push([d, g]) });

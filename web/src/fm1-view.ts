@@ -397,6 +397,7 @@ export class Fm1View {
     for (const [id, el] of this.btnEls) {
       el.classList.toggle('lit', (b.lit >> id & 1) !== 0);
       el.classList.toggle('dim', (b.dim >> id & 1) !== 0);
+      el.classList.toggle('mid', (b.mid >> id & 1) !== 0);
       el.classList.toggle('breath', (b.breath >> id & 1) !== 0);
     }
     for (const [n, el] of this.keyEls) {

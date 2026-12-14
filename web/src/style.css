@@ -2478,9 +2478,10 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .fm1-btn:hover { color: var(--ink); }
 .fm1-btn.down, .fm1-btn.latched { transform: translateY(.16cqw); box-shadow: inset 0 0 0 .08cqw var(--line); }
 .fm1-btn.latched { outline: .16cqw solid var(--accent); outline-offset: .1cqw; }
-/* the lights (fm1-ui.ts lights(), after X0X's browser emulator): lit, a dim glow, breathing; PLAY is red while stopped
-   and breathes teal while it runs; on the keys the SEQ page's steps (lit), playhead (mid) and tracks (dim) */
+/* the lights (fm1-ui.ts lights(), after X0X's browser emulator): lit, a dim glow, the mid level, breathing; PLAY is red
+   while stopped and breathes teal while it runs; OCT- / OCT+ glow, mid, lit for 1, 2, 3 octaves (D-1495); on the keys the SEQ page's steps (lit), playhead (mid) and tracks (dim) */
 .fm1-btn.dim { background: color-mix(in oklab, var(--f-glow) 22%, var(--f-cap)); color: var(--ink); }
+.fm1-btn.mid { background: color-mix(in oklab, var(--f-glow) 55%, var(--f-cap)); color: var(--ink); }
 .fm1-btn.lit { background: var(--accent); color: var(--accent-ink); }
 .fm1-btn.play.lit { background: var(--danger); color: var(--ref-ivory); }
 .fm1-btn.breath { animation: fm1-breath 1.6s ease-in-out infinite; color: var(--accent-ink); }

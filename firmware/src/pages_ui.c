@@ -15,7 +15,7 @@
  *          the page has no row. A knob turned moves its own bar in place: the slider and the number (#298)
  *   y 211  the hint line (LK_HINT): what PRESET turns here, in the controls table's words (page_hint, D-1487); the bars
  *          end 4 px above it
- *   y 225  the footer (LK_FH, sand): the patch, the tempo, the octave, the battery
+ *   y 225  the footer (LK_FH, sand): the patch, the tempo, the help hint, the battery
  * SELECT and ALGO redraw the header's sections that changed and the bars; PRESET grows the footer into a toast for a
  * second (the slot's number, the patch's name, a dash per filled slot), drawn first, the page around it; when it goes,
  * only its band is drawn again. A newer click stops a draw, so turning fast redraws only what is needed. */
@@ -2045,21 +2045,20 @@ static void toast_first(void)
  * live asterisk; none named: the patch's name; ARM / REC and the track while one is armed; the edited dot before
  * whichever while the patch has changes that are not saved, #1931;
  * KEYS WIRED after it while nothing is armed, #395, the name cut first), the tempo and a quarter note ("MIDI" on MIDI
- * clock), the octave as = OCT = / OCT + / -- OCT and the battery, spread from margin to margin. In sandbox mode (D-232)
+ * clock), the help hint OCT-+ ? (D-1494: the octave shows on the OCT LEDs) and the battery, spread from margin to margin. In sandbox mode (D-232)
  * the same on gold, with SANDBOX in place of the name and the editor's tempo (sandbox_ui.c sb_foot). The battery: 0..3
  * bars, a bolt on USB power, red when empty. Left of it while GLO > SOUND > OUTPUT > 3.5MM OUT is OFF (#631, D-925): a red
  * speaker with an X, the speaker and the jack silent */
 static int sb_foot(char *name, char *tempo);            /* sandbox_ui.c */
 typedef struct {
     uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
-    char a[40], t[8], o[12], w[12];                     /* the name, the tempo, the octave (or the drum bank), WIRED */
+    char a[40], t[8], o[12], w[12];                     /* the name, the tempo, the help hint (or the drum bank), WIRED */
     uint32_t xa, xt, xo, xw;                            /* where each goes */
 } foot_t;
 static uint32_t ft_drawn;                               /* the hash of the footer as drawn (0: not on the screen) */
 #define BATT_FX (240u - 6u - 13u)                       /* the battery's x: 11 x 6 and its nub 2 px */
-#define FOOT_OCT_W 40u                                  /* the octave's slot: its widest state in FONT_F, "OCT +++" (the
-                                                         * octave runs -3..3: panel.c), the text centred in it, so the
-                                                         * tempo stays put when the octave changes (panel_test.c checks) */
+#define FOOT_HELP_W 40u                                 /* the help hint's slot: MSG_FOOT_HELP in FONT_F, as wide as the
+                                                         * octave's slot it took (OCT +++), so the name keeps its room */
 #define BATT_FY (FOOT_MID - 3u)
 #define OFF_FW 9u                                       /* 3.5MM OUT OFF's mark (#631): 9 x 6, 3 px left of the battery */
 #define OFF_FX (BATT_FX - 3u - OFF_FW)
@@ -2075,7 +2074,6 @@ static uint32_t foot_layout(foot_t *f)
     uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i, ed = 0;
     int panel = eng_find(T_FM1), rec = 0, wired, named = 0;
     const char *s;
-    char *q;
     memset(f, 0, sizeof *f);
     f->off = out_off;
     wm = f->off ? OFF_FW + 3u : 0u;                     /* (the mark's room, taken from the spaces and the name) */
@@ -2098,15 +2096,9 @@ static uint32_t foot_layout(foot_t *f)
         wired = !mset_any(eng_arm_mask_get());
     }
     {
-        q = f->o;                                       /* = OCT =, OCT +, OCT ++, - OCT, -- OCT (the owner, 2026-10-24) */
-        for (i = 0; i < (uint32_t)(octave < 0 ? -octave : 0); i++)
-            *q++ = '-';
-        q = put(q, octave > 0 ? MSG_FOOT_OCT_UP : octave < 0 ? MSG_FOOT_OCT_DOWN : MSG_FOOT_OCT);
-        for (i = 0; i < (uint32_t)(octave > 0 ? octave : 0); i++)
-            *q++ = '+';
-        *q = 0;
+        put(f->o, MSG_FOOT_HELP)[0] = 0;
         wt = text_w(&FONT_F, f->t, -1) + 8u;
-        wo = FOOT_OCT_W;
+        wo = FOOT_HELP_W;
         if (drum_bank_label(f->o))                      /* (the drum bank instead, D-520: its slot as wide as ROWS 17-24) */
             wo = text_w(&FONT_F, MSG_ROWS "17-24", -1);
         {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */

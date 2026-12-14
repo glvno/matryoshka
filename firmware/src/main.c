@@ -1931,19 +1931,6 @@ static void midi_send_play(uint32_t b, uint32_t spp) { clk_out_play(b, spp); }
 /* PLAY: red while the transport is stopped, green while it runs. The green LED sits at matrix column 8, row bit 1,
  * where there is no key (found on the hardware by Felucca); the red one is PLAY's own. */
 /* the patch buttons (the Main module's outputs fx .. rec, engine.h ENG_PANEL_BUTTONS): their matrix ids, M-VAVE's order */
-static void led_breath_key(uint32_t id, int on)     /* a button's LED breathes (the HAL's one shared speed, fm1_br_step) */
-{
-    uint32_t p, r;
-    for (p = 0; p < FM1_NCOL; p++)
-        for (r = 1; r < 5u; r++)
-            if (FM1_KEYMAP[r][p] == (int8_t)id) {
-                if (on)
-                    fm1_led_breath[p] |= (uint8_t)(1u << r);
-                else
-                    fm1_led_breath[p] &= (uint8_t)~(1u << r);
-            }
-}
-
 static void leds_play(void)
 {
     int run = eng_transport_running();
@@ -1963,14 +1950,7 @@ static void leds_panel(void)
         fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));   /* (GLO, ENV: lit on their pages) */
 }
 
-/* OCT- / OCT+ light up while the octave is shifted */
-static void leds_octave(void)
-{
-    uint32_t m = (uint32_t)(octave < 0 ? -octave : octave);
-    led_breath_key(0, octave < 0);                  /* the further from 0 the faster: 1 slow, 2 medium, 3 fast */
-    led_breath_key(1, octave > 0);
-    fm1_br_step = m >= 3u ? 4u : m == 2u ? 2u : 1u;   /* (the PLAY breath runs at the same speed) */
-}
+#include "oct_leds.h"                              /* OCT- / OCT+: the octave by brightness (D-1494, D-1495) */
 
 /* SAVE: the current state (the patch with its edited parameters, the octave, the selected module and preset) to flash.
  * The running patch of a slot keeps its changed devices as presets first (fm1_save.h fs_save, Q13 / Q12, D-1692): on a

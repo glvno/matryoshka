@@ -332,7 +332,7 @@ static uint32_t drum_shown(uint32_t n, uint32_t *first)
     e = *first + (grid ? ENG_DRUM_ROWS : DRUM_KEYS);
     return e < n ? e : n;
 }
-/* those rows as words, "ROWS 9-16" ("ROWS 17" for one; the footer's octave slot, pages_ui.c foot_layout), 0 when there
+/* those rows as words, "ROWS 9-16" ("ROWS 17" for one; the footer's help hint slot, pages_ui.c foot_layout), 0 when there
  * are no banks */
 static int drum_bank_label(char *out)
 {

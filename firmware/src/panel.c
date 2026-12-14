@@ -1541,7 +1541,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         octave = octave < 3 ? octave + 1 : octave;
     if (oct_rel) {
         leds_octave();
-        ui_dirty = ui_dirty ? ui_dirty : 1;         /* (the footer's octave) */
+        ui_dirty = ui_dirty ? ui_dirty : 1;         /* (the SEQ page's keys follow the octave) */
         {
             char m[12], num[8], *q = m;
             q = put(q, MSG_OCTAVE);
