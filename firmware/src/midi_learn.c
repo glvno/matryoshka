@@ -30,7 +30,7 @@
 /* the CCs with a fixed job (midi_input.h), named when a learn heard them (D-939): K1..K4, mod wheel, breath, morph,
  * sustain, foot */
 static const uint8_t FIXED_CC[9] = {16, 17, 18, 19, 1, 2, 22, 64, 65};
-static const char *const FIXED_JOB[9] = {"TURNS K1", "TURNS K2", "TURNS K3", "TURNS K4", "MOD WHEEL", "BREATH", "MORPH",
+static const char *const FIXED_JOB[9] = {"TURNS " KN1, "TURNS " KN2, "TURNS " KN3, "TURNS " KN4, "MOD WHEEL", "BREATH", "MORPH",
                                          "SUSTAIN", "FOOT"};
 
 static struct {

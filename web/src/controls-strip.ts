@@ -14,7 +14,7 @@
 // "+N more" toggle; the choice is remembered per viewer.
 import { kindOf, mainOf, switches } from './buttons';
 import {
-  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, HELP_STATE_TITLE, HELP_STATES, sheetRows, stateRows, stripDoes,
+  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, knobParts, HELP_STATE_TITLE, HELP_STATES, sheetRows, stateRows, stripDoes,
   type Button, type Condition, type ControlRow, type HelpState,
 } from './controls';
 import { buttonLabel } from './modules';
@@ -162,6 +162,16 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e;
 };
 
+/** a text with the knobs it names as the FM-1 draws them (controls.ts knobParts, D-1493): coloured numbered knobs */
+export function withKnobs(t: string): (string | HTMLElement)[] {
+  return knobParts(t).map((p) => {
+    if (typeof p !== 'number') return p;
+    const k = el('span', `cs-dot k${p} cs-inline`, String(p));
+    k.title = `K${p}`;
+    return k;
+  });
+}
+
 /** one part of a row spec ('k:SEL', 'n:ALGO', 'c:1234', 'w:', 'b:10', 't:+', 'm:KEYS') as a chip */
 function part(spec: string, held: Modifier | null): HTMLElement {
   const k = spec[0];
@@ -197,7 +207,11 @@ export function rowChip(r: StripRow, held: Modifier | null, lead = false, state?
   for (const s of (isControl(r) ? gestureSpec(r.gesture) : `k:${r.button}`).split('|').filter(Boolean)) spec.append(part(s, held));
   c.append(spec);
   const does = isControl(r) ? stripDoes(r, state) : r.does;   // (the strip's own words; {list}: the Page button, GUIDE_NOW does not name it)
-  if (does) c.append(el('span', 'cs-does', does));
+  if (does) {
+    const d = el('span', 'cs-does');
+    d.append(...withKnobs(does));
+    c.append(d);
+  }
   return c;
 }
 

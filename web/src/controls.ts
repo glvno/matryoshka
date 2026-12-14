@@ -606,6 +606,25 @@ export const CONDITION_TEXT: Record<Condition, string> = {
   live_rec: 'while REC records and an armed track drives the device', song_runs: 'while the song shown plays',
 };
 
+/** K1..K4 named in a text: K2, or a range K1-K4 / K1..K4 (its first and last knob) */
+const KNOB_WORD = /\bK([1-4])(?:(?:-|\.\.)K([1-4]))?\b/g;
+/** a text as the FM-1 and the editor draw it (D-1493): each knob it names as a coloured, numbered knob, a range as its first
+ *  and last with a dash between; the rest as text. Markdown (the README) keeps the words */
+export function knobParts(t: string): (string | number)[] {
+  const out: (string | number)[] = [];
+  let at = 0;
+  for (const m of t.matchAll(KNOB_WORD)) {
+    if (m.index > at) out.push(t.slice(at, m.index));
+    out.push(Number(m[1]));
+    if (m[2]) out.push('-', Number(m[2]));
+    at = m.index + m[0].length;
+  }
+  if (at < t.length) out.push(t.slice(at));
+  return out;
+}
+/** the FM-1's bytes for a text: a knob as byte 1..4 (font_bc.c knob_row draws it) */
+export const knobCodes = (t: string): string => knobParts(t).map((p) => (typeof p === 'number' ? String.fromCharCode(p) : p)).join('');
+
 /** a gesture in words: "HOME held + PRESET", "a held step + K2", "OCT- / OCT+" */
 export function gestureText(g: Gesture): string {
   const part = (p: Part): string => {

@@ -131,7 +131,7 @@ static void midi_learn_tests(void)
         check("  the third: CC 7 moves the row, in the patch, the editor told (MAP_NOW)", !learn_live()
               && eng_maps(pv_bin, pv_len, &e) == 1u && e[0] == 7u && e[1] == m && e[2] == j && host_map_told == heard + 1u);
         check("  the bar names CC 16, heard meanwhile, and its job; MAP_NOW's tail too",
-              strstr(msg_text, "CC 16 ALSO SENT: TURNS K1") && host_map_na == 1u && host_map_also[0] == 16u);
+              strstr(msg_text, "CC 16 ALSO SENT: TURNS " KN1) && host_map_na == 1u && host_map_also[0] == 16u);
         ml_cc(1, 7, 127);
         check("  and moves it", eng_get_param(m, j) == top);
         (void)m1_patch_map(7, 0, 0, 0, 0, 0);

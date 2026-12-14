@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The ? card's "On the FM-1" section, made from the controls table (controls.ts, #553): what the FM-1 does that is no
 // single control, then the controls that work everywhere, then each state's, in the controls sheet's order.
+import { withKnobs } from './controls-strip';
 import { everywhereRows, FM1_NOTES, gestureText, HELP_STATES, HELP_STATE_TITLE, onlyIn, rowHelp, stateRows, type HelpState } from './controls';
 
 export interface HelpGroup { title: string | null; state?: HelpState; rows: { keys: string; text: string }[] }
@@ -30,9 +31,9 @@ export function renderFm1Help(section: HTMLElement): void {
       row.className = 'hrow';
       const keys = document.createElement('span');
       keys.className = 'hkeys';
-      keys.textContent = r.keys;
+      keys.append(...withKnobs(r.keys));
       const text = document.createElement('span');
-      text.textContent = r.text;
+      text.append(...withKnobs(r.text));   // (K1..K4 as the FM-1's coloured knobs, D-1493)
       row.append(keys, text);
       section.append(row);
     }

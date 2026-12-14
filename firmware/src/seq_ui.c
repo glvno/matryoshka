@@ -3578,6 +3578,12 @@ static void song_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, int cu
             const uint8_t *bits;
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? FONT_S.map[c - 0x20u] : 255u;
             uint16_t col;
+            if (c - 1u < 4u) {                   /* a knob (font_bc.c knob_row) */
+                knob_row(row, field, &FONT_S, r, c - 1u, px);
+                if ((px += KNOB_ADV(&FONT_S)) >= field)
+                    break;
+                continue;
+            }
             if (gi == 255u)
                 continue;
             num += c >= '0' && c <= '9' && num == (uint32_t)k;   /* (the leading digits: the entry's number) */
@@ -3622,7 +3628,7 @@ static void song_draw(int full)
         song_top = (uint8_t)(song_cur - SONG_ROWS + 1u);
     fmt_int(num, n);                             /* 12 ENTRIES  K4: PATTERN / SONG */
     p = put(put(t, num), n == 1 ? " ENTRY" : " ENTRIES");
-    put(p, eng_song() == song_sel + 1 ? "  K4 LEFT: PATTERN" : "  K4 RIGHT: SONG")[0] = 0;
+    put(p, eng_song() == song_sel + 1 ? "  " KN4 " LEFT: PATTERN" : "  " KN4 " RIGHT: SONG")[0] = 0;
     song_line(SONG_ROWS, 26, t, C_FG, 0, 224, -1);
     for (r = 0; r < SONG_ROWS; r++) {
         int k = song_top + (int)r;
@@ -3641,7 +3647,7 @@ static void song_draw(int full)
                 p = put(put(p, "  X"), num);
             }
         } else if (k == n)
-            p = put(p, n < (int)ENG_SONG_LEN ? "END   K1: ADD" : "END   FULL");
+            p = put(p, n < (int)ENG_SONG_LEN ? "END   " KN1 ": ADD" : "END   FULL");
         *p = 0;
         song_line(r, SONG_Y + SONG_RH * r, t, k > n ? C_BG : k == n ? C_DIM : C_FG, k == song_cur, 120, k < n && k == play);
     }

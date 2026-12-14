@@ -48,7 +48,7 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_STEP_RECORD "KEYS note  LFO rest  KEY+LFO tie  REC done"   /* 206 of 228 px */
 #define HINT_STEP_SILENT "SILENT  LFO rest  KEY+LFO tie  REC done"   /* 190 of 228 px */
 #define HINT_LIVE "KEYS record  SELECT view  OCT octave  FX acc"   /* 219 of 228 px */
-#define HINT_HELD_DRUM "HELD: K2 vel  SELECT chance  ALGO lock"   /* 188 of 228 px */
+#define HINT_HELD_DRUM "HELD: \002 vel  SELECT chance  ALGO lock"   /* 188 of 228 px */
 #define HINT_DRUM_REC_LONG "BLACK rec  SELECT row  WHITE step  OCT 17+"   /* 211 of 228 px */
 #define HINT_DRUM_REC "BLACK rec  SELECT row  WHITE step  FX acc"   /* 205 of 228 px */
 #define HINT_DRUM_LONG "BLACK/SELECT row  WHITE step  FX acc  OCT 17+"   /* 228 of 228 px */
@@ -57,7 +57,7 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_EMPTY "EMPTY  SEQ+SEL load a pattern"   /* 150 of 228 px */
 #define HINT_BROWSE "PRESET choose  SEL load  HOME cancel"   /* 185 of 228 px */
 #define HINT_NO_TRACK "SEQ back"   /* 44 of 224 px */
-#define HINT_SONG_1 "SELECT entry  K1 pat  K2 shift  K3 times"   /* 189 of 224 px */
+#define HINT_SONG_1 "SELECT entry  \001 pat  \002 shift  \003 times"   /* 191 of 224 px */
 #define HINT_SONG_2 "ALGO song  PRESET pat  SEQ+REC del  SEL back"   /* 225 of 228 px */
 #define HINT_SONG_2_RUNS "ALGO song  PRESET pat  LFO next  SEL back"   /* 205 of 228 px */
 #define HINT_DEVICE "PRESET: preset  HOME+ patch  PLAY+ tempo"   /* 209 of 228 px */
@@ -74,7 +74,7 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
  * CTL_END after the last */
 #define SIDE_N 17u
 #define SIDE_MAX 13u
-static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "K1-K4", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "LFO", "REC"};
+static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "\001-\004", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "LFO", "REC"};
 static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "erase notes", "delete entry"};
 static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0};
 static const uint8_t SIDE_TAB[HS_COUNT][14] = {

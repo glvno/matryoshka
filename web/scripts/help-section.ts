@@ -19,6 +19,7 @@
 //   the blocks: the strings in order, the sheet's lines and then the GUIDE's, each NUL-ended (the patch buttons' place:
 //     an empty string), no string split between blocks.
 import { GUIDE, GUIDE_COLS } from '../src/fm1-guide';
+import { knobCodes } from '../src/controls';
 import { sheetLines } from './controls-h';
 import { mcCheckInPlace, mcPack } from './factory-coder';
 
@@ -32,7 +33,7 @@ export interface HelpText { strings: string[]; nlines: number; tabs: number[][] 
 
 const bytesOf = (s: string, what: string): number[] => [...s].map((c) => {
   const k = c.charCodeAt(0);
-  if (k < 0x20 || k > 0x7e) throw new Error(`help: ${what} "${s}" holds a character outside printable ASCII`);
+  if ((k < 0x20 && (k < 1 || k > 4)) || k > 0x7e) throw new Error(`help: ${what} "${s}" holds a character outside printable ASCII and the knobs 1..4`);
   return k;
 });
 
@@ -44,7 +45,7 @@ export function helpText(): HelpText {
     if (l.includes(';') || /[a-z]/.test(l)) throw new Error(`help: GUIDE line ${i} "${l}" has a ';' or a small letter (D-200)`);
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
-  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE], nlines: lines.length, tabs: tabs.flat() };
+  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes), nlines: lines.length, tabs: tabs.flat() };   // (K1..K4 drawn as knobs, D-1493)
 }
 
 /** the content's FNV-1a (32 bits) over the version, the counts, every string NUL-ended and every tab 0xFF-ended: the
