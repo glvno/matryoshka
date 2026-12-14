@@ -97,6 +97,35 @@ MARKING = json.load(open(os.path.join(HERE, "marking.json")))
 RULE = MARKING["rule"]
 MARK = {rid: (m["mark"], m["why"], m["by"]) for rid, m in MARKING["rows"].items()}
 
+# ---- 3. the learning effort (the owner's rule, 2026-12-14): reading a screen costs line by line from the top of what is
+# shown, in its reading order, and a line below the first screenful costs far more than one already on screen.
+#   effort = ACTION x (actions to open the explaining screen + scroll actions) + lines read above the fold
+#            + BELOW x lines read below the fold + SCROLL x scroll actions
+# ACTION: a deliberate press or click against reading a short line (the keystroke-level model, Card, Moran & Newell 1980:
+# a mental preparation and a press, about 1.6 s, is about two lines of two to four words). BELOW: NN/g's eyetracking
+# (Fessenden, "Scrolling and Attention", 2018: 57 % of viewing time on the first screenful, 17 % on the second, a third
+# of it): a line in the second screenful is about 57 / 17 = 3.4 times less likely to be read, so it costs 3.4 lines.
+# SCROLL: each scroll action costs as much again (the interaction cost NN/g names as why lower content is seen less).
+# "no fold penalty" is the alternative that shows how much of the ranking the fold decides.
+EFFORT = {"default": {"action": 2.0, "below": 3.4, "scroll": 3.4}, "no fold penalty": {"action": 2.0, "below": 1.0, "scroll": 0.0}}
+SHEET_VIS = 8                                       # help_ui.c HC_VIS: the sheet's rows on one screen (its tab line above them)
+GUIDE_VIS = 12                                      # menu.c MAN_VIS: the GUIDE's lines on one screen (the area's bar above them)
+QUICK_WORDS = {"devices": "devices", "device-pages": "device pages", "device-presets": "device presets", "patch": "patches",
+               "tempo": "tempo", "adjust": "adjust values"}
+
+
+def effort(path, k):
+    w = EFFORT[k]
+    return round(w["action"] * (path["open"] + path["scrolls"]) + path["above"] + w["below"] * path["below"] + w["scroll"] * path["scrolls"], 1)
+
+
+def screen_lines(scr):
+    """A screen's texts as the lines a person reads, top to bottom (texts at the same height joined)"""
+    by = {}
+    for y, x, t in scr:
+        by.setdefault(y // 6, []).append((x, t))
+    return [" ".join(t for _, t in sorted(v)) for _, v in sorted(by.items())]
+
 
 # ---- the sheet as the simulator draws it
 
@@ -154,7 +183,7 @@ def run():
             ev, _ = sheet_rows(p, 1)
         else:
             st, ev, title = pages[src["id"]]["sheet_state"], pages[src["id"]]["sheet_everywhere"], pages[src["id"]]["sheet_title"]
-        pages[p["id"]] = {**p, "screen": txt, "hint_rows": S.hint_rows(scr["settled"]), "sheet_state": st, "sheet_everywhere": ev, "sheet_title": title,
+        pages[p["id"]] = {**p, "screen": txt, "lines": screen_lines(scr["settled"]), "hint_rows": S.hint_rows(scr["settled"]), "sheet_state": st, "sheet_everywhere": ev, "sheet_title": title,
                           "leds": scr["leds"]}
         print("page %-12s %2d texts, hint rows %s, sheet %d + %d lines (%d unmatched)" % (p["id"], len(txt), pages[p["id"]]["hint_rows"], len(st), len(ev),
                                                                                        st.count(None) + ev.count(None)), file=sys.stderr)
@@ -189,21 +218,35 @@ def run():
                 applies = True
             if not applies:
                 continue
-            via = []
+            paths = []                                  # each way to an explaining screen: its actions and the lines read
             if rid in pg["hint_rows"]:
-                via.append(("hint line", 0))
+                words = [it["text"] for h in C["hints"] for it in h["items"] if rid in it["rows"]] + [h["text"] for h in C["hintRows"] if h["id"] == rid]
+                n = next(i for i, ln in enumerate(pg["lines"]) if any(w in ln for w in words)) + 1
+                paths.append({"via": "hint line", "open": 0, "scrolls": 0, "above": n, "below": 0})
             if pid == "power-on" and rid in QUICK:
-                via.append(("quick start", 0))
+                n = next(i for i, ln in enumerate(pg["lines"]) if ln.endswith(QUICK_WORDS[rid])) + 1
+                paths.append({"via": "quick start", "open": 0, "scrolls": 0, "above": n, "below": 0})
             if on_state or on_ev:
                 i = (pg["sheet_state"] if on_state else pg["sheet_everywhere"]).index(rid)
-                via.append(("sheet" + ("" if on_state else " EVERYWHERE") + " row %d" % (i + 1), 1 + (0 if on_state else 1) + max(0, i - 7)))
-            g = None
-            if rid in concept:
-                g = (0 if pg["state"] == "menu" else 1) + 2 + max(0, guide_line[concept[rid]] - 11)
+                paths.append({"via": "sheet" + ("" if on_state else " EVERYWHERE") + " row %d" % (i + 1), "open": 1 + (0 if on_state else 1),
+                              "scrolls": max(0, i + 1 - SHEET_VIS), "above": 1 + min(i + 1, SHEET_VIS), "below": max(0, i + 1 - SHEET_VIS)})
+            for x in paths:
+                x["dist"] = x["open"] + x["scrolls"]
+                x["effort"] = {k: effort(x, k) for k in EFFORT}
+            g = ge = None
+            if rid in concept:                          # the GUIDE: GLO, SELECT to SYSTEM, ALGO to GUIDE, then its lines to the
+                L = guide_line[concept[rid]]            # end of the idea's section
+                end = next((j for j in range(L + 1, len(C["guide"])) if C["guide"][j].startswith("#")), len(C["guide"]))
+                gp = {"open": (0 if pg["state"] == "menu" else 1) + 2, "scrolls": max(0, end - GUIDE_VIS), "above": 1 + min(end, GUIDE_VIS),
+                      "below": max(0, end - GUIDE_VIS)}
+                g, ge = gp["open"] + gp["scrolls"], {k: effort(gp, k) for k in EFFORT}
             off = "left off the sheet: another row there does the same (D-916)"
-            best = min(via, key=lambda v: v[1]) if via else (off if not r["listed"] else "nowhere on the FM-1", None)
+            best = min(paths, key=lambda x: x["effort"]["default"]) if paths else None
             bar = any(b["page"] == pid for b in bar_ok.get(rid, []))
-            here.append({"page": pid, "dist": best[1], "via": best[0], "all": via, "guide": g, "bar": bar,
+            here.append({"page": pid, "dist": min((x["dist"] for x in paths), default=None),
+                         "effort": {k: min(x["effort"][k] for x in paths) for k in EFFORT} if paths else None,
+                         "via": best["via"] if best else off if not r["listed"] else "nowhere on the FM-1",
+                         "all": [(x["via"], x["dist"]) for x in paths], "paths": paths, "guide": g, "guide_effort": ge, "bar": bar,
                          "named": "hint" if rid in pg["hint_rows"] else "quick start" if pid == "power-on" and rid in QUICK else "bar" if bar else "none"})
         if not here:
             continue
@@ -215,6 +258,12 @@ def run():
                     "worst": [h["page"] for h in here if h["dist"] == worst] if ds else [h["page"] for h in here],
                     "guide": concept.get(rid), "guide_min": min((h["guide"] for h in here if h["guide"] is not None), default=None),
                     "mark": MARK.get(rid, ("unmarked", "not in marking.json", ""))}
+        for k in EFFORT:                                # the learning effort over the pages where it applies
+            es = [h["effort"][k] for h in here if h["effort"]]
+            top = max(es) if es else None
+            per[rid].setdefault("effort", {})[k] = {"min": min(es) if es else None, "median": round(statistics.median(es), 1) if es else None, "max": top,
+                                                     "worst": [h["page"] for h in here if h["effort"] and h["effort"][k] == top]}
+        per[rid]["guide_effort"] = min((h["guide_effort"]["default"] for h in here if h["guide_effort"]), default=None)
         # 4. conveyance
         jit = sorted({h["page"] for h in here if any(v[0] == "hint line" for v in h["all"])})
         bars = [b["page"] for b in bar_ok.get(rid, [])]
@@ -297,8 +346,30 @@ def run():
     return {"pages": {k: {kk: vv for kk, vv in v.items() if kk != "prefix"} | {"actions": len(v["prefix"])} for k, v in pages.items()},
             "rule": RULE, "rows": per, "controls": controls, "bar_failed": bar_bad, "rules_total": sum(c["n"] for c in controls),
             "rows_total": len(per), "far_by_page": {k: sorted(v) for k, v in worst_pages.items()},
-            "unmarked": sorted(set(per) - set(MARK)), "guide_lines": guide_line}
+            "unmarked": sorted(set(per) - set(MARK)), "guide_lines": guide_line, "effort_settings": EFFORT, "effort_rank": rank_change(per)}
 
+
+def tau(a, b):
+    """Kendall's tau between two orders of the same ids"""
+    pa, pb = {x: i for i, x in enumerate(a)}, {x: i for i, x in enumerate(b)}
+    n = len(a)
+    s = sum(1 if (pa[x] - pa[y]) * (pb[x] - pb[y]) > 0 else -1 if (pa[x] - pa[y]) * (pb[x] - pb[y]) < 0 else 0 for i, x in enumerate(a) for y in a[i + 1:])
+    return round(s / (n * (n - 1) / 2), 2) if n > 1 else 1.0
+
+
+def rank_change(per):
+    """How the order by worst learning effort moves between the settings, and against the old step count (the ranking's
+    sensitivity): for the walk-up rows and for every row the FM-1 explains somewhere"""
+    out = {}
+    for name, keep in (("walk-up", lambda r: r["mark"][0] == "walk-up"), ("all", lambda r: True)):
+        rs = [r for r in per.values() if keep(r) and r["effort"]["default"]["max"] is not None]
+        order = {k: [r["id"] for r in sorted(rs, key=lambda r: (-r["effort"][k]["max"], -r["effort"][k]["median"], r["id"]))] for k in EFFORT}
+        order["steps (old distance)"] = [r["id"] for r in sorted(rs, key=lambda r: (-r["max"], -r["median"], r["id"]))]
+        d = order["default"]
+        out[name] = {"order": order, "n": len(d),
+                     "vs": {k: {"kendall_tau": tau(d, o), "top10_shared": len(set(d[:10]) & set(o[:10])),
+                                "moved_most": [x for x in sorted(d, key=lambda x: -abs(d.index(x) - o.index(x))) if d.index(x) != o.index(x)][:5]} for k, o in order.items() if k != "default"}}
+    return out
 
 def main():
     a = run()

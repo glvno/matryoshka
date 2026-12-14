@@ -53,6 +53,12 @@ def ctl_list(rs):
     return ", ".join(sorted({r["gesture"] for r in rs}))
 
 
+EF = lambda r, f="max", k="default": r["effort"][k][f]
+ER = A["effort_rank"]
+hint_costs = sorted({x["effort"]["default"] for r in ROWS.values() for h in r["pages"] for x in h["paths"] if x["via"] == "hint line"})
+below_rows = [r for r in ROWS.values() if any(x["below"] for h in r["pages"] for x in h["paths"]
+                                              if h["effort"] and x["effort"]["default"] == h["effort"]["default"] and h["effort"]["default"] == EF(r))]
+wu_worst = [ROWS[i] for i in ER["walk-up"]["order"]["default"]]
 FINDINGS = [
     ("SEQ held shows nothing, yet SEQ is the held button of %d rows" % len(held_seq),
      "Holding SEQ alone changes nothing on the screen (%d of the walkthrough's SEQ steps held it a moment and saw the same screen), "
@@ -61,19 +67,30 @@ FINDINGS = [
      "button is the one moment the owner is asking “what does this do with…?”: a SEQ-held overlay (or hint line) would name "
      "%d rules exactly when they are needed, which is the just-in-time presentation the evidence favours." % (
          len(seq_held_silent), len(b_fail), len(steps), e(ctl_list([ROWS[st["ctl"]] for _, st in b_fail if st["ctl"] in ROWS])), len(held_seq))),
+    ("Scrolling decides the worst cases; reading from the top makes even a hint line cost %g to %g" % (hint_costs[0], hint_costs[-1]),
+     "Counted line by line (the owner's rule of 2026-12-14), %d of the %d rows the FM-1 explains somewhere are worst where the explaining "
+     "line is below the first screenful: the sheet's rows past the eighth, each read at %g line-reads plus a scroll action (%g + %g). The worst walk-up rows: %s. "
+     "A hint line is the last line of the SEQ page, so a person reading from the top reads the grid's %d-odd lines first: this is why a "
+     "row named on its page still costs %g to %g, not 0. The order is insensitive to the fold's weight (Kendall's tau %g between the default "
+     "and no fold penalty, walk-up rows), but the fold multiplies the worst rows' cost (undo %g against %g); against the old step count the "
+     "order moves (tau %g): %s rose, being named only at the bottom of a full screen." % (
+         len(below_rows), len(ROWS), A["effort_settings"]["default"]["below"], A["effort_settings"]["default"]["action"], A["effort_settings"]["default"]["scroll"], e(", ".join("%s %g" % (r["gesture"], EF(r)) for r in wu_worst[:5])),
+         hint_costs[-1] - 1, hint_costs[0], hint_costs[-1], ER["walk-up"]["vs"]["no fold penalty"]["kendall_tau"], EF(ROWS["undo"]),
+         EF(ROWS["undo"], k="no fold penalty"), ER["walk-up"]["vs"]["steps (old distance)"]["kendall_tau"],
+         e(", ".join(ROWS[i]["gesture"] for i in ER["walk-up"]["vs"]["steps (old distance)"]["moved_most"][:3])))),
     ("The SEQ page never names K1 to K4 or PRESET",
      "On the drum grid and the piano roll, K1..K4 are length, rate, swing and gate and PRESET switches the pattern, but the hint line "
      "names neither (the top bar shows P01, the info line shows the length and rate as values). %d walkthrough steps failed C "
      "(no line ties the control to the effect); %d of them are K1..K4 or PRESET on the SEQ page (swing, length, rate, pattern switch). "
-     "On the sheet the drum tab lists them at rows %s of %d (len rate swing gate) and %s (pattern), %s actions away." % (
+     "On the sheet the drum tab lists them at rows %s of %d (len rate swing gate) and %s (pattern): learning effort %g (was %s actions)." % (
          len(c_fail), sum(1 for _, st in c_fail if st["ctl"] in ("track-knobs", "pattern")),
          PAGES["drum"]["sheet_state"].index("track-knobs") + 1, len(PAGES["drum"]["sheet_state"]), PAGES["drum"]["sheet_state"].index("pattern") + 1,
-         ROWS["track-knobs"]["max"])),
+         EF(ROWS["track-knobs"]), ROWS["track-knobs"]["max"])),
     ("A held step or row has %d meanings; the held hint names %d" % (len(held_rows), len(held_named)),
      "Holding a step shows HELD: K2 vel  SELECT chance  ALGO lock. Ratchet (PRESET), trig condition (K4), micro timing (OCT), "
-     "the P-lock rows (K1..K4) and a held row's offset are on the sheet only, at the bottom of a 29-row drum tab: %s actions away "
+     "the P-lock rows (K1..K4) and a held row's offset are on the sheet only, at the bottom of a 29-row drum tab: learning effort %s "
      "(the farthest rows on the FM-1). The house goal's “stutter” (a ratchet) fails B and C in the walkthrough." % (
-         ", ".join("%s %d" % (r["does"], r["max"]) for r in held_rows if r["max"] is not None and r["named"] == "none"))),
+         ", ".join("%s %g" % (r["does"], EF(r)) for r in held_rows if r["max"] is not None and r["named"] == "none"))),
     ("%d meanings on %d physical controls; %s carry the most unnamed ones" % (A["rules_total"], len(A["controls"]), ", ".join(c["control"] for c in A["controls"][:3])),
      "Counting each control's distinct meanings across the states, held buttons and conditions (Grossman et al.'s rule count; FX, LFO, EDIT "
      "and ARP's patch jobs left out): " + "; ".join("%s %d (%g unnamed)" % (c["control"], c["n"], c["unnamed"]) for c in A["controls"][:6])
@@ -87,9 +104,9 @@ FINDINGS = [
      "(tempo): the quick start showed them once, up front, at power-on. Walk-up rows unnamed on a device page: %s. The tempo has a "
      "message (PLAY held a moment: TEMPO 120: TURN PRESET), so it is found by holding PLAY; patches and presets have none." % e(ctl_list(dev_unnamed))),
     ("Performance and repair live on the EVERYWHERE tab's last rows",
-     "Mute, solo, play once, fill, the latched fill and undo are EVERYWHERE rows 14 to 20: from a device page %s actions "
+     "Mute, solo, play once, fill, the latched fill and undo are EVERYWHERE rows 14 to 20: from a device page a learning effort of %s "
      "(OCT- + OCT+, ALGO to EVERYWHERE, then SELECT a row a click). Undo is named by a message only after it has been used "
-     "(UNDONE: SEQ+GLO REDOES)." % ", ".join("%s %s" % (ROWS[i]["does"], ROWS[i]["max"]) for i in ("mute", "solo", "play-once", "fill", "undo"))),
+     "(UNDONE: SEQ+GLO REDOES)." % ", ".join("%s %g" % (ROWS[i]["does"], EF(ROWS[i])) for i in ("mute", "solo", "play-once", "fill", "undo"))),
     ("Feedback is mostly good",
      "%d of %d readable walkthrough steps passed D: after the action a line names the result (DOUBLED: 64 STEPS, P01 COPIED TO P02, "
      "RATCHET X3, CL HAT MUTED, KEPT AS…) or a light changes (the step's key, PLAY green). %d steps' feedback is drawn, not written "
@@ -109,6 +126,12 @@ def mark_radio(rid, cur):
     return "".join('<label class="mk"><input type="radio" name="m:%s" value="%s"%s data-was="%s">%s</label>' % (
         e(rid), k, " checked" if k == cur else "", e(cur), k)
         for k in ("walk-up", "manual"))
+
+
+def eff(r, k="default"):
+    if r["effort"][k]["min"] is None:
+        return '<span class="m">%s</span>' % ("off the sheet (D-916)" if not r["listed"] else "nowhere")
+    return "%g / %g / %g" % (r["effort"][k]["min"], r["effort"][k]["median"], r["effort"][k]["max"])
 
 
 def dist(r):
@@ -205,18 +228,53 @@ label.mk{font-size:12px;white-space:nowrap;margin-right:4px}code{font-size:12px;
             e(c["control"]), ms, c["n"], c["unnamed"], c["score"], len(c["modifier_of"])))
     a("</table></div><p class=\"m\">“Held for”: the rows where this button is held (or pressed first) while another control acts.</p>")
 
+    S = A["effort_settings"]
+    a("<h2>Learning effort</h2>")
+    a('<p class="note"><b>What changed (2026-12-14) and why.</b> The owner ruled that the effort to learn a control from a screen is counted line '
+      'by line, and that information reached only by scrolling costs much more than information already on screen. So the step count '
+      '(“distance”) is replaced by a <b>learning effort</b>, and kept as a secondary column. Findings 2, 3, 4 and 7 now quote it.</p>')
+    a("<p><b>Definition.</b> For a row on a page, the cheapest way to a screen that explains it (the page's hint line, the quick start at power-on, "
+      "or the controls sheet; the GUIDE apart, as it explains ideas only):</p><p><code>effort = ACTION × (actions to open it + scroll actions) + "
+      "lines read above the fold + BELOW × lines read below the fold + SCROLL × scroll actions</code></p>"
+      "<p>Lines are read from the top of what is shown, in its real reading order, down to and including the explaining line: the page's lines "
+      "as the simulator draws them (the hint line is the last), the quick start's title and rows, the sheet's tab line and rows (8 rows on one "
+      "screen, a SELECT click a row past them), the GUIDE's bar and lines to the end of the idea's section (12 lines on one screen).</p><ul>"
+      "<li><b>ACTION = %g</b> line-reads: a deliberate press or click (the keystroke-level model, Card, Moran &amp; Newell 1980: a mental preparation "
+      "and a press, about 1.6 s) against reading a short line of two to four words.</li>"
+      "<li><b>BELOW = %g</b>: NN/g's eyetracking (<a href=\"https://www.nngroup.com/articles/scrolling-and-attention/\">Fessenden, Scrolling and "
+      "Attention, 2018</a>: 57 %% of viewing time on the first screenful, 17 %% on the second): a line below the fold is about 3.4 times less likely "
+      "to be read, so it costs 3.4 lines. In 2010 the share above the fold was 80 %% (<a href=\"https://www.nngroup.com/articles/scrolling-and-attention-original-research/\">Nielsen</a>), "
+      "a steeper fold; 2018's is the conservative figure.</li><li><b>SCROLL = %g</b> per scroll action, on top of its action: the interaction cost "
+      "NN/g gives as why lower content is seen less.</li></ul>" % (S["default"]["action"], S["default"]["below"], S["default"]["scroll"]))
+    a("<p><b>Sensitivity.</b> The alternative, <i>no fold penalty</i> (BELOW 1, SCROLL 0), keeps the same order (Kendall's tau %g for the walk-up "
+      "rows, %g for all rows; top 10 shared: %d and %d) but shrinks the worst costs by about half: the fold's weight changes how far the worst rows "
+      "are, not which they are. Against the old step count the order does move (tau %g walk-up, %g all): rows named only by a hint line at the "
+      "bottom of a full screen rise.</p>" % (ER["walk-up"]["vs"]["no fold penalty"]["kendall_tau"], ER["all"]["vs"]["no fold penalty"]["kendall_tau"],
+                                            ER["walk-up"]["vs"]["no fold penalty"]["top10_shared"], ER["all"]["vs"]["no fold penalty"]["top10_shared"],
+                                            ER["walk-up"]["vs"]["steps (old distance)"]["kendall_tau"], ER["all"]["vs"]["steps (old distance)"]["kendall_tau"]))
+    a("<h3>Walk-up rows, worst learning effort first</h3>")
+    a('<div class="scroll"><table><tr><th>row</th><th>effort min / median / max</th><th>no fold penalty, max</th><th>old distance</th><th>worst pages, how</th></tr>')
+    for r in wu_worst:
+        wp = r["effort"]["default"]["worst"]
+        how = next((h["via"] for h in r["pages"] if h["page"] == wp[0]), "") if wp else ""
+        a('<tr><td><span class="k">%s</span><br><span class="m">%s</span></td><td>%s</td><td>%g</td><td>%s</td><td class="m">%s: %s</td></tr>' % (
+            e(r["gesture"]), e(r["does"]), eff(r), EF(r, k="no fold penalty"), dist(r), e(", ".join(wp[:3]) + (" …" if len(wp) > 3 else "")), e(how)))
+    a("</table></div>")
+
     a("<h2>Each row's numbers</h2>")
-    a("<p><b>Distance</b>: the fewest owner actions from a page where the row applies to a screen that explains it, min / median / max over those pages: "
+    a("<p><b>Effort</b>: the learning effort above (default; then no fold penalty, max). <b>Old distance</b>: the fewest owner actions from a page where the row applies to a screen that explains it, min / median / max over those pages: "
       "0 when the page's hint line (or, at power-on, the quick start) names it; else the controls sheet: OCT- + OCT+ (1), ALGO to the EVERYWHERE tab (1), "
       "and a SELECT click a row past the eighth, at the row's real place on that page's sheet as the simulator draws it. <b>GUIDE</b>: actions to the GUIDE "
-      "heading that explains the idea (GLO, SELECT, ALGO, then K1 a line); it never names a control. <b>Conveyance</b>: how it is presented (below).</p>")
-    a('<div class="scroll"><table><tr><th>row</th><th>mark</th><th>distance</th><th>worst pages</th><th>conveyance</th><th>GUIDE</th></tr>')
-    for r in sorted(ROWS.values(), key=lambda r: (["walk-up", "manual"].index(r["mark"][0]), -(r["max"] if r["max"] is not None else 99), r["id"])):
-        a('<tr><td><span class="k">%s</span><br><span class="m">%s · %s</span></td><td class="m">%s</td><td>%s</td><td class="m">%s</td><td class="m">%s<br>%s</td><td class="m">%s</td></tr>' % (
-            e(r["gesture"]), e(r["does"]), e(r["id"]), e(r["mark"][0]), dist(r), e(", ".join(r["worst"][:4]) + (" …" if len(r["worst"]) > 4 else "")),
-            e(r["conveyance"]), e("; ".join(r["places"])), e("%s %s" % (r["guide"], r["guide_min"])) if r["guide"] else "-"))
+      "heading and the idea's section (GLO, SELECT, ALGO, then K1 a line), as actions and as effort; it never names a control. <b>Conveyance</b>: how it is presented (below).</p>")
+    a('<div class="scroll"><table><tr><th>row</th><th>mark</th><th>effort</th><th>old distance</th><th>worst pages</th><th>conveyance</th><th>GUIDE</th></tr>')
+    for r in sorted(ROWS.values(), key=lambda r: (["walk-up", "manual"].index(r["mark"][0]), -(EF(r) if EF(r) is not None else 999), r["id"])):
+        wp = r["effort"]["default"]["worst"] or r["worst"]
+        a('<tr><td><span class="k">%s</span><br><span class="m">%s · %s</span></td><td class="m">%s</td><td>%s<br><span class="m">%s</span></td><td>%s</td><td class="m">%s</td><td class="m">%s<br>%s</td><td class="m">%s</td></tr>' % (
+            e(r["gesture"]), e(r["does"]), e(r["id"]), e(r["mark"][0]), eff(r), ("%g" % EF(r, k="no fold penalty")) if EF(r) is not None else "", dist(r),
+            e(", ".join(wp[:4]) + (" …" if len(wp) > 4 else "")),
+            e(r["conveyance"]), e("; ".join(r["places"])), e("%s: %s actions, effort %g" % (r["guide"], r["guide_min"], r["guide_effort"])) if r["guide"] else "-"))
     a("</table></div>")
-    a("<h3>Pages where rows are 3 actions or more away</h3><ul>")
+    a("<h3>Pages where rows are 3 actions or more away (old distance)</h3><ul>")
     for p, ids in sorted(A["far_by_page"].items(), key=lambda kv: -len(kv[1])):
         a("<li><b>%s</b> (%s): %d rows</li>" % (e(p), e(PAGES[p]["what"]), len(ids)))
     a("</ul>")
@@ -289,10 +347,14 @@ def report():
         L.append("%d. **%s** %s" % (i, t, html.unescape(body)))
     L += ["", "## Meanings per physical control", "", "| control | meanings | unnamed | score |", "|---|---|---|---|"]
     L += ["| %s | %d | %g | %g |" % (c["control"], c["n"], c["unnamed"], c["score"]) for c in A["controls"]]
-    L += ["", "## Rows", "", "| row | gesture | mark | distance min/median/max | worst pages | conveyance |", "|---|---|---|---|---|---|"]
+    L += ["", "## Learning effort", "", "effort = ACTION x (actions to open + scroll actions) + lines read above the fold + BELOW x lines below + SCROLL x scroll actions; "
+          "settings: %s. Walk-up rows, worst first: %s." % (json.dumps(A["effort_settings"]), ", ".join("%s %g" % (r["id"], EF(r)) for r in wu_worst)),
+          "", "## Rows", "", "| row | gesture | mark | effort min/median/max | no fold penalty max | old distance min/median/max | worst pages | conveyance |", "|---|---|---|---|---|---|---|---|"]
     for r in sorted(ROWS.values(), key=lambda r: r["id"]):
         d = "%s / %g / %s" % (r["min"], r["median"], r["max"]) if r["min"] is not None else ("off the sheet (D-916)" if not r["listed"] else "nowhere")
-        L.append("| %s | %s: %s | %s | %s | %s | %s |" % (r["id"], r["gesture"], r["does"], r["mark"][0], d, ", ".join(r["worst"][:3]), r["conveyance"]))
+        ef = "%g / %g / %g" % (EF(r, "min"), EF(r, "median"), EF(r)) if EF(r) is not None else "-"
+        L.append("| %s | %s: %s | %s | %s | %s | %s | %s | %s |" % (r["id"], r["gesture"], r["does"], r["mark"][0], ef, EF(r, k="no fold penalty") if EF(r) is not None else "-", d,
+                                                              ", ".join((r["effort"]["default"]["worst"] or r["worst"])[:3]), r["conveyance"]))
     L += ["", "## Walkthroughs", "", "| goal | steps | A fail | B fail | C fail | D fail | D unreadable |", "|---|---|---|---|---|---|---|"]
     for g, r in W.items():
         qs = [st["q"] for st in r["steps"] if st["q"]]

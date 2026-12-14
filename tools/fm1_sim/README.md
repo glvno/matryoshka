@@ -53,6 +53,24 @@ A model told to act forgetful does not forget; a limit built into what it is giv
 
 `--encode-model` (Haiku) runs the notebook and the coach. `--max-steps` ends a session that neither reaches the goal nor gives up; the budget and the clock only stop one that runs away. A bounded session adds `bounded.jsonl` (each step's thought, notes and faded notes), `calls.jsonl` (every model call), `bounded-params.json` and a `look-N.png` for each look, and each `log.jsonl` line carries its `glance` and what was `seen`. A bounded owner brackets how much the FM-1's teaching depends on attention and memory. It does not predict a person: bounded simulators match people's overall accuracy and their repetition effects, but not which items people find hard, since people misremember where models forget (Leong, Tomlin & Linzen).
 
+## The reading model
+
+Owner ruling, 2026-12-14: the effort to learn a control from a screen is counted line by line, and information reached only by scrolling costs much more than information already on screen. The static study (`static/analyze.py`, `EFFORT`) measures it as a **learning effort**: for a row on a page, the cheapest way to a screen that explains it,
+
+`effort = ACTION × (actions to open it + scroll actions) + lines read above the fold + BELOW × lines read below the fold + SCROLL × scroll actions`
+
+- Lines are read from the top of what is shown, in its reading order, down to and including the explaining line: the page's lines as drawn (the hint line is the last), the quick start's title and rows, the controls sheet's tab line and rows (8 rows on one screen), the GUIDE's bar and lines to the end of the idea's section (12 on one screen).
+- ACTION = 2 line-reads: a deliberate press or click (the keystroke-level model, Card, Moran & Newell 1980: a mental preparation and a press, about 1.6 s) against reading a short line.
+- BELOW = 3.4: a line below the first screenful is about 3.4 times less likely to be read (NN/g eyetracking, Fessenden, "Scrolling and Attention", 2018: 57 % of viewing time on the first screenful, 17 % on the second; 80 % above the fold in Nielsen's 2010 study).
+- SCROLL = 3.4 per scroll action, on top of its action.
+- The alternative "no fold penalty" (BELOW 1, SCROLL 0) shows how much of a ranking the fold decides; the static page reports both.
+
+The bounded owner's `read` and its manual paging must follow the same model at its next change (`bounded.py` is unchanged while the bounded batch is paused):
+
+- `read` gives a screen's lines from the top in reading order, and each line given costs 1 against the turn's reading allowance; a line the owner reaches only by scrolling (a sheet row past the eighth, a GUIDE line past the twelfth) costs BELOW, and each scroll costs an action plus SCROLL.
+- The printed manual's first page is the first screenful: its lines cost 1 each; every further page is a scroll, and its lines cost BELOW each. A search's result lines cost 1 each, but opening a page it names costs as paging there.
+- Measures that report reading (exposure to use, the coach's lines) count it in the same units, so a bounded run, an attentive run and the static study compare on one scale.
+
 ## Known gaps
 
 Owner ruling, 2026-12-13: once a flaw in how the FM-1 conveys a control or a behaviour is clearly established, runs that need it get the information, so they stop relearning it. Each entry of `known_gaps.json` names the row of the controls table (or the behaviour), the conditions it is established in (attentive with the manual, attentive without it, bounded), the sessions that showed it, and the tip. `run.py` gives a run the tips whose condition matches its own and whose row its goal's reference route uses (or whose goals name the goal); `--no-tips` gives none. The tips go into the owner's instructions, so they never fade, for the bounded owner too: they are outside its notebook. `run.json` and `summary.json` list them, and `measures.py` marks the rows they name and leaves them out of exposure to use and first action right. `gaps.py GOAL CONDITION` prints what a run would get. `run.json` also records the commit the simulator was built from.
