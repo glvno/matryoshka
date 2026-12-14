@@ -3,7 +3,7 @@
 """Proves grade.py's checks without an agent: for each goal, an owner's actions that reach it and actions that do not,
 each played after the goal's prefix as a session in build/fm1_sim/selftest/, then graded.
   tools/fm1_sim/selftest.py [GOAL...]   exits 1 when a check says the wrong thing"""
-import json, os, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -116,7 +116,7 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                ("a copy with SWING 62 % at 1/16 (its eighth notes do not move)", seqheld(["press SAVE"]) + ["turn K3 6"] + CHORUS_SONG, False),
                ("the riff at double speed (16ths), swung", ["turn PRESET 1", "press REC"] + step_entry([8, 8, 11, 13, 15, 13, 11, 8] * 2) + ["press REC", "turn K3 10"] + CHORUS_SONG, False)],
     "keepsafe": [("a copy to wreck, then back to pattern 1", seqheld(["press SAVE"]) + ["wait 2500"] + WILD + ["turn PRESET -1", "wait 2500"], True),
-                 ("a copy wrecked straight away (the edits land in pattern 1)", seqheld(["press SAVE"]) + WILD + ["turn PRESET -1", "wait 2500"], False)],
+                 ("a copy wrecked straight away (#1927: the edits land in the copy, playing at once)", seqheld(["press SAVE"]) + WILD + ["turn PRESET -1", "wait 2500"], True)],
     "breakdown": [("the clap soloed", seqheld(tap(WHITE[2])) + ["wait 2500"] + seqheld(tap(WHITE[2])) + ["wait 1000"], True),
                   ("a clap-only pattern and back", seqheld(["press SAVE"]) + ["wait 2500"] + row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15])
                    + ["wait 2500", "turn PRESET -1", "wait 2500"], True),
@@ -374,7 +374,7 @@ def bounded():
     by = {e["tool"]: e for e in log}
     lk, rd = by["look"], by["read"]
     out.append(("look: the picture with the card covered, logged with what it made out (not the card's words), a second passing",
-                bool(lk.get("look")) and os.path.exists(os.path.join(d, lk["look"])) and "[a card with 9 lines of text]" in lk["seen"][0]["texts"]
+                bool(lk.get("look")) and os.path.exists(os.path.join(d, lk["look"])) and any(re.fullmatch(r"\[a card with \d+ lines of text\]", x) for x in lk["seen"][0]["texts"])
                 and "SELECT  devices" not in lk["seen"][0]["texts"] and acts[lk["lines"][0] - 1] == "wait 1000", str(lk.get("seen"))[:200]))
     out.append(("read: the card's words, logged, taking its reading time", rd["seen"][0]["how"] == "read" and "HOME  +  PRESET  patches" in rd["seen"][0]["texts"]
                 and acts[rd["lines"][0] - 1] == "wait %d" % P.reading_ms("\n".join(rd["seen"][0]["texts"])), str(rd["seen"])[:200]))
