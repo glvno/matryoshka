@@ -266,6 +266,8 @@ def questions(st, before, during, after, leds0, leds1):
         b = (True, "a labelled control on the panel")
     else:
         hit = [ln for ln in seen if all(named(ln, n) for n in held + do[:1])]
+        if not hit and held == ["SEQ"] and SIDE_TITLE in seen:   # (SEQ's sidebar: the held button is its title)
+            hit = ["%s / %s" % (SIDE_TITLE, ln) for ln in seen if named(ln, do[0])]
         b = (bool(hit), ("the screen names it: \"%s\"" % hit[0]) if hit else "a combination the screen does not name (%s)" % row["gestureText"])
     # C: the screen ties the control to the effect, or its printed name is the effect
     w = re.compile(st["words"], re.I) if st["words"] else None
@@ -288,6 +290,41 @@ def questions(st, before, during, after, leds0, leds1):
     return {"A": a, "B": b, "C": c, "D": d}
 
 
+SIDE_TITLE = "SEQ HELD +"                          # messages.h MSG_SEQ_HELD
+
+
+def help_state(st):
+    """The controls sheet's state (help_ui.c help_state) from the simulator's state file: the page, step record, a live
+    take (REC on a melodic track's SEQ page), the track's kind"""
+    page = st["page"]
+    if page == 5:
+        return "menu"
+    if page == 9:
+        return "env"
+    if page == 11:
+        return "song"
+    if page == 8:
+        return "step" if st["step_record"] else "live" if st["recording"] and st["tracks"][0]["kind"] == "roll" else st["tracks"][0]["kind"]
+    return "device"
+
+
+def side_lines(scr, st):
+    """SEQ's sidebar (#1932) as lines, when the screen shows it (its title or one of its words): its rows from controls.ts
+    (EVERYWHERE's, then the state's, as help_ui.c seq_side_rows lists them; live_rec's only while REC records). Added to
+    what the screen's text holds because the text loses the rows the SEQ grid lies under (the screen shows them all)"""
+    seen = [t for _, _, t in scr]
+    s = help_state(st)
+    tabs = S.CONV["tabs"][s]
+    rows = []
+    for rid in tabs["everywhere"] + tabs["state"]:
+        r = ROWS.get(rid)
+        if r and r["gesture"].get("hold") == "SEQ" and rid not in rows and (r["when"] != "live_rec" or st["recording"]) and r["listed"]:
+            rows.append(rid)
+    if SIDE_TITLE not in seen and not any(ROWS[r]["side"].split(" ", 1)[1] in seen for r in rows):
+        return []
+    return [SIDE_TITLE] + [ROWS[r]["side"] for r in rows]
+
+
 def walk(goal, route):
     pre = prefix(goal)
     done = list(pre)
@@ -301,7 +338,10 @@ def walk(goal, route):
             g = ROWS[st["ctl"]]["gesture"]
             first = st["acts"][0]
             if g.get("hold") and (first.startswith("down ") or first.startswith("keydown ")):   # (held a moment, as a person
-                during = lines(S.run(done + [first, "wait 700"])["now"])                     # looks before going on)
+                held = S.run(done + [first, "wait 700"])
+                during = lines(held["now"])                                                  # looks before going on)
+                if first == "down SEQ":
+                    during += side_lines(held["now"], held["state"])
         done += st["acts"]
         r = S.run(done)
         after = lines(r["now"]) + lines(r["settled"])

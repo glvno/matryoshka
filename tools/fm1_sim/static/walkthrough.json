@@ -10,7 +10,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -34,7 +35,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -46,7 +48,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -54,19 +57,17 @@
      "ORACLE V VOICE",
      "VOICES 5",
      "UNISON OFF",
-     "ALL",
-     "UNI VOICES",
-     "120",
-     "0.00",
-     "UNI DETUNE",
+     "UNI VOICES ALL",
+     "UNI DETUNE 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "INIT KEYS WIRED 120 = OCT ="
     ],
     "right_after": [
      "ORACLE V VOICE",
      "VOICES 5",
      "UNISON OFF",
-     "ALL",
-     "UNI VOICES",
+     "UNI VOICES ALL",
+     "UNI DETUNE 0.00",
      "02. ORACLE V"
     ],
     "leds": {
@@ -112,7 +113,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -134,7 +136,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -144,10 +147,9 @@
      "TUNE 0.00",
      "GLIDE 40.0",
      "ms",
-     "OFF",
-     "GLIDE ON",
-     "0.00",
-     "MOD MIX",
+     "GLIDE ON OFF",
+     "MOD MIX 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "FAT BASS KEYS WIRED 120 = OCT ="
     ],
     "right_after": [
@@ -155,10 +157,9 @@
      "TUNE 0.00",
      "GLIDE 40.0",
      "ms",
-     "OFF",
-     "GLIDE ON",
-     "0.00",
-     "MOD MIX",
+     "GLIDE ON OFF",
+     "MOD MIX 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "FAT BASS KEYS WIRED 120 = OCT ="
     ],
     "leds": {
@@ -203,7 +204,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -227,7 +229,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -236,10 +239,9 @@
      "TUNE 0.00",
      "GLIDE 40.0",
      "ms",
-     "ON",
-     "GLIDE ON",
-     "0.00",
-     "MOD MIX",
+     "GLIDE ON ON",
+     "MOD MIX 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "after": [
@@ -247,10 +249,9 @@
      "TUNE 0.00",
      "GLIDE 40.0",
      "ms",
-     "ON",
-     "GLIDE ON",
-     "0.00",
-     "MOD MIX",
+     "GLIDE ON ON",
+     "MOD MIX 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "MONOLITH D KEYS WIRED 100 = OCT ="
     ],
     "right_after": [
@@ -258,10 +259,9 @@
      "TUNE 0.00",
      "GLIDE 40.0",
      "ms",
-     "ON",
-     "GLIDE ON",
-     "0.00",
-     "MOD MIX",
+     "GLIDE ON ON",
+     "MOD MIX 0.00",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "MONOLITH D KEYS WIRED 100 = OCT ="
     ],
     "leds": {
@@ -306,7 +306,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -328,7 +329,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -384,7 +386,7 @@
      ],
      "C": [
       true,
-      "its printed name says it"
+      "\"SEQ + GLO undo\""
      ],
      "D": [
       true,
@@ -740,7 +742,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -764,7 +767,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -776,32 +780,29 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
     "after": [
      "VERONA DRUM1 KICK",
-     "ms",
-     "120",
      "DECAY 500",
      "ms",
      "PITCH 0.28",
-     "0.55",
-     "BEND",
-     "40.0",
-     "TIME ms",
+     "BEND 0.55",
+     "TIME 40.0",
+     "ms",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "INIT KEYS WIRED 120 = OCT ="
     ],
     "right_after": [
      "VERONA DRUM1 KICK",
-     "ms",
-     "120",
      "DECAY 500",
      "ms",
      "PITCH 0.28",
-     "0.55",
-     "BEND",
+     "BEND 0.55",
+     "TIME 40.0",
      "20. VERONA DRUM 1"
     ],
     "leds": {
@@ -843,20 +844,18 @@
     ],
     "before": [
      "VERONA DRUM1 KICK",
-     "ms",
-     "120",
      "DECAY 500",
      "ms",
      "PITCH 0.28",
-     "0.55",
-     "BEND",
-     "40.0",
-     "TIME ms",
+     "BEND 0.55",
+     "TIME 40.0",
+     "ms",
+     "PRESET: preset  HOME+ patch  PLAY+ tempo",
      "INIT KEYS WIRED 120 = OCT ="
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -870,7 +869,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -923,7 +922,7 @@
      "keyup 2"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -938,7 +937,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -952,7 +951,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1007,7 +1006,7 @@
      "keyup 15"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1022,7 +1021,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1036,7 +1035,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1091,7 +1090,7 @@
      "keyup 11"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1106,7 +1105,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1120,7 +1119,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1176,7 +1175,7 @@
      "keyup 22"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1191,7 +1190,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1205,7 +1204,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1261,7 +1260,7 @@
      "keyup 21"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "KICK",
      "DRUM 1",
@@ -1276,7 +1275,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1284,7 +1283,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1347,7 +1346,7 @@
      "keyup 25"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1356,7 +1355,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1364,7 +1363,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1420,7 +1419,7 @@
      "press PLAY"
     ],
     "before": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1429,7 +1428,7 @@
     ],
     "during": [],
     "after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -1437,7 +1436,7 @@
      "BLACK row  WHITE step  FX acc  SEL song"
     ],
     "right_after": [
-     "PATTERN ARM P01 ms",
+     "PATTERN ARM P01",
      "1-16 OF 16  RATE 1/16",
      "HH 1 CL",
      "HH 2 CL",
@@ -2234,7 +2233,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -2244,7 +2243,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P01",
@@ -2299,12 +2312,12 @@
       "a four-bar groove from a one-bar one by doubling is an editor idea; nothing on the grid suggests it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + OCT+)"
+      true,
+      "the screen names it: \"SEQ HELD + / OCT+ double\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + OCT+ to \"SEQ held + OCT+ twice: the pattern doubled to 4 bars\""
+      true,
+      "\"OCT+ double\""
      ],
      "D": [
       true,
@@ -3377,7 +3390,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -3387,7 +3400,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P02",
@@ -3442,12 +3469,12 @@
       "the goal asks for it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + SAVE)"
+      true,
+      "the screen names it: \"SEQ HELD + / SAVE copy\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + SAVE to \"SEQ held + SAVE: pattern 1 copied to 2, which plays next\""
+      true,
+      "\"SAVE copy\""
      ],
      "D": [
       true,
@@ -4403,7 +4430,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -4413,7 +4440,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P02",
@@ -4468,12 +4509,12 @@
       "a fill as a second pattern played once is a route the owner must invent; the FM-1's own fill (SEQ + FX) needs FILL conditions"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + SAVE)"
+      true,
+      "the screen names it: \"SEQ HELD + / SAVE copy\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + SAVE to \"SEQ held + SAVE: a copy (pattern 2) plays next\""
+      true,
+      "\"SAVE copy\""
      ],
      "D": [
       true,
@@ -5885,7 +5926,7 @@
      "05  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -5897,7 +5938,7 @@
      "05  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -5946,7 +5987,7 @@
      "05  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "during": [],
     "after": [
@@ -5959,7 +6000,7 @@
      "05  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -5971,7 +6012,7 @@
      "05  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -6000,7 +6041,7 @@
    "04  P01  0",
    "END   K1: ADD",
    "SELECT entry  K1 pat  K2 shift  K3 times",
-   "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+   "ALGO song  PRESET pat  LFO next  SEL back"
   ],
   "reached": true,
   "actions": 3,
@@ -6021,7 +6062,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "during": [],
     "after": [
@@ -6033,7 +6074,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -6044,7 +6085,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -6092,7 +6133,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "during": [],
     "after": [
@@ -6104,7 +6145,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "NEXT: ENTRY 03",
@@ -6115,7 +6156,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -6138,8 +6179,8 @@
       "a labelled control on the panel"
      ],
      "C": [
-      false,
-      "no line ties LFO to \"LFO: that entry plays next\""
+      true,
+      "\"ALGO song  PRESET pat  LFO next  SEL back\""
      ],
      "D": [
       true,
@@ -6163,7 +6204,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "during": [],
     "after": [
@@ -6175,7 +6216,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -6186,7 +6227,7 @@
      "04  P01  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -6532,7 +6573,7 @@
     ],
     "during": [
      "REC OFF",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "D#4",
      "D4",
      "C#4",
@@ -6542,7 +6583,21 @@
      "A3",
      "G#3",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "KEYS play  SELECT view  OCT octave  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "PATTERN ARM G#3-D#4 P01",
@@ -6590,12 +6645,12 @@
       "tightening by undoing the take and entering it again is a detour the owner must think of; no quantize-after exists"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + GLO)"
+      true,
+      "the screen names it: \"SEQ HELD + / GLO undo\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + GLO to \"SEQ held + GLO: the take undone\""
+      true,
+      "\"GLO undo\""
      ],
      "D": [
       true,
@@ -7042,7 +7097,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -7064,7 +7120,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -7120,7 +7177,7 @@
      ],
      "C": [
       true,
-      "its printed name says it"
+      "\"SEQ + GLO undo\""
      ],
      "D": [
       true,
@@ -7516,7 +7573,7 @@
     ],
     "during": [
      "REC OFF",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "D#4",
      "D4",
      "C#4",
@@ -7526,7 +7583,21 @@
      "A3",
      "G#3",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "KEYS play  SELECT view  OCT octave  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "PATTERN ARM G#3-D#4 P01",
@@ -7574,12 +7645,12 @@
       "the goal asks for it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + GLO)"
+      true,
+      "the screen names it: \"SEQ HELD + / GLO undo\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + GLO to \"SEQ held + GLO: the overdub undone\""
+      true,
+      "\"GLO undo\""
      ],
      "D": [
       true,
@@ -7861,7 +7932,8 @@
    "HOME + PRESET patches",
    "PLAY + PRESET tempo",
    "adjust values",
-   "OCT- + OCT+",
+   "SEQ + GLO undo",
+   "PRESS OCT- + OCT+",
    "TO SEE CONTROLS FOR CURRENT PAGE",
    "HOME  dismiss     HOME + SAVE  forever"
   ],
@@ -7883,7 +7955,8 @@
      "HOME + PRESET patches",
      "PLAY + PRESET tempo",
      "adjust values",
-     "OCT- + OCT+",
+     "SEQ + GLO undo",
+     "PRESS OCT- + OCT+",
      "TO SEE CONTROLS FOR CURRENT PAGE",
      "HOME  dismiss     HOME + SAVE  forever"
     ],
@@ -7892,20 +7965,18 @@
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "OFF",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN OFF",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "right_after": [
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "OFF",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN OFF",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "leds": {
@@ -7948,10 +8019,9 @@
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "OFF",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN OFF",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "during": [],
@@ -7959,20 +8029,18 @@
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "1 BAR",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN 1 BAR",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "right_after": [
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "1 BAR",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN 1 BAR",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "leds": {
@@ -7996,11 +8064,11 @@
      ],
      "C": [
       true,
-      "\"(a row named for it, in its knob's colour) COUNT-IN\""
+      "\"(a row named for it, in its knob's colour) COUNT-IN OFF\""
      ],
      "D": [
       true,
-      "\"1 BAR\""
+      "\"COUNT-IN 1 BAR\""
      ]
     }
    },
@@ -8015,10 +8083,9 @@
      "TIME TEMPO",
      "TEMPO GLOBAL 120",
      "TIME SIG 4/4",
-     "1 BAR",
-     "COUNT-IN",
-     "COUNT-IN",
-     "CLICK",
+     "COUNT-IN 1 BAR",
+     "CLICK COUNT-IN",
+     "PRESET patches  SAVE close  GLO back",
      "MONOLITH D KEYS WIRED 120 = OCT ="
     ],
     "during": [],
@@ -9429,7 +9496,7 @@
      "02  P02  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -9438,7 +9505,7 @@
      "02  P02  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -9483,7 +9550,7 @@
      "02  P02  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "during": [],
     "after": [
@@ -9493,7 +9560,7 @@
      "02  P02  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "right_after": [
      "SONG 1 PLAYS",
@@ -9502,7 +9569,7 @@
      "02  P02  0",
      "END   K1: ADD",
      "SELECT entry  K1 pat  K2 shift  K3 times",
-     "ALGO song  PRESET pat  SEQ+REC del  SEL back"
+     "ALGO song  PRESET pat  LFO next  SEL back"
     ],
     "leds": {
      "FX": "glowing dimly",
@@ -10194,7 +10261,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -10204,7 +10271,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P01",
@@ -10242,12 +10323,12 @@
       "the goal asks for it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + SEL)"
+      true,
+      "the screen names it: \"SEQ HELD + / BLACK row  WHITE step  FX acc  SEL song\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + SEL to \"SEQ held + SEL: the stored patterns\""
+      true,
+      "\"SEL load pattern\""
      ],
      "D": [
       true,
@@ -10450,7 +10531,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -10460,7 +10541,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P01",
@@ -10513,12 +10608,12 @@
       "the goal asks for it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + a black key)"
+      true,
+      "the screen names it: \"SEQ HELD + / BLACK row  WHITE step  FX acc  SEL song\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + a black key to \"SEQ held + black keys 1 and 4: KICK and CL HAT muted\""
+      true,
+      "\"BLACK mute\""
      ],
      "D": [
       true,
@@ -10623,7 +10718,7 @@
     ],
     "during": [
      "DRUMS ARM P01",
-     "1-16 OF 16  RATE 1/16",
+     "SEQ HELD +",
      "KICK",
      "SNARE",
      "CLAP",
@@ -10633,7 +10728,21 @@
      "RIM",
      "HI TOM",
      "TRACK 1/1  ARMED  ALGO track  SEQ+REC clear",
-     "BLACK row  WHITE step  FX acc  SEL song"
+     "SEL load pattern",
+     "SEQ HELD +",
+     "BLACK mute",
+     "WHITE solo",
+     "PLAY play once",
+     "FX fill",
+     "FX twice: latch fill",
+     "GLO undo",
+     "SAVE copy",
+     "OCT+ double",
+     "OCT- halve",
+     "ALGO/SELECT shift",
+     "REC clear track",
+     "HOME clear all",
+     "SEL load pattern"
     ],
     "after": [
      "DRUMS ARM P01",
@@ -10688,12 +10797,12 @@
       "the goal asks for it"
      ],
      "B": [
-      false,
-      "a combination the screen does not name (SEQ held + a black key)"
+      true,
+      "the screen names it: \"SEQ HELD + / BLACK row  WHITE step  FX acc  SEL song\""
      ],
      "C": [
-      false,
-      "no line ties SEQ held + a black key to \"SEQ held + black keys 1 and 4: back on\""
+      true,
+      "\"BLACK mute\""
      ],
      "D": [
       true,

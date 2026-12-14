@@ -42,7 +42,13 @@ PAGES = [
     {"id": "song-playing", "state": "song", "what": "the SONG page while the song plays", "prefix": SONG_PLAYING},
     {"id": "menu", "state": "menu", "what": "the settings menu (GLO), TIME > TEMPO", "prefix": ["press GLO"]},
 ]
-QUICK = ["devices", "device-pages", "device-presets", "patch", "tempo", "adjust"]   # help_ui.c help_quick_draw's six rows
+# the quick start's rows, read from help_ui.c help_quick_draw (its words to the row each names)
+QUICK_ROW = {"devices": "devices", "device pages": "device-pages", "device presets": "device-presets", "patches": "patch",
+             "tempo": "tempo", "adjust values": "adjust", "undo": "undo"}
+_HELP_UI = open(os.path.join(S.ROOT, "firmware", "src", "help_ui.c")).read()
+_QS = re.findall(r'"[^"~]*~([^"]+)"', re.search(r"help_quick_draw\(void\)\s*\{\s*static const char \*const R\[\d+\] = \{(.*?)\};", _HELP_UI, re.S).group(1))
+QUICK = [QUICK_ROW[w] for w in _QS]                 # (a KeyError: the quick start names something QUICK_ROW lacks)
+QUICK_WORDS = {QUICK_ROW[w]: w for w in _QS}
 
 # the screen naming what a control moves, outside the hint line: (row, {page: regex one of its texts must match}, why)
 SEQ_PAGES = ["drum", "drum-held", "drum-rec", "roll", "live"]
@@ -110,13 +116,25 @@ MARK = {rid: (m["mark"], m["why"], m["by"]) for rid, m in MARKING["rows"].items(
 EFFORT = {"default": {"action": 2.0, "below": 3.4, "scroll": 3.4}, "no fold penalty": {"action": 2.0, "below": 1.0, "scroll": 0.0}}
 SHEET_VIS = 8                                       # help_ui.c HC_VIS: the sheet's rows on one screen (its tab line above them)
 GUIDE_VIS = 12                                      # menu.c MAN_VIS: the GUIDE's lines on one screen (the area's bar above them)
-QUICK_WORDS = {"devices": "devices", "device-pages": "device pages", "device-presets": "device presets", "patch": "patches",
-               "tempo": "tempo", "adjust": "adjust values"}
 
 
 def effort(path, k):
     w = EFFORT[k]
     return round(w["action"] * (path["open"] + path["scrolls"]) + path["above"] + w["below"] * path["below"] + w["scroll"] * path["scrolls"], 1)
+
+
+SIDE_TITLE = "SEQ HELD +"                          # messages.h MSG_SEQ_HELD: the sidebar's title
+
+
+def side_rows(page):
+    """SEQ's sidebar on a page (help_ui.c seq_side_rows, #1932): the rows held with SEQ that work there, EVERYWHERE's then
+    the state's, in the sheet's order; those the page's sheet shows are the ones whose condition holds (the same
+    conditions). [] where holding SEQ shows no sidebar"""
+    out = []
+    for rid in page["sheet_everywhere"] + page["sheet_state"]:
+        if rid and ROWS[rid]["gesture"].get("hold") == "SEQ" and rid not in out:
+            out.append(rid)
+    return out
 
 
 def screen_lines(scr):
@@ -183,8 +201,16 @@ def run():
             ev, _ = sheet_rows(p, 1)
         else:
             st, ev, title = pages[src["id"]]["sheet_state"], pages[src["id"]]["sheet_everywhere"], pages[src["id"]]["sheet_title"]
-        pages[p["id"]] = {**p, "screen": txt, "lines": screen_lines(scr["settled"]), "hint_rows": S.hint_rows(scr["settled"]), "sheet_state": st, "sheet_everywhere": ev, "sheet_title": title,
+        held = S.run(p["prefix"] + ["down SEQ", "wait 700"])["now"] if not p.get("sheet_from") else None
+        side_seen = [t for _, _, t in held] if held else pages[src["id"]]["side_seen"]
+        pages[p["id"]] = {**p, "screen": txt, "lines": screen_lines(scr["settled"]), "side_seen": side_seen, "hint_rows": S.hint_rows(scr["settled"]), "sheet_state": st, "sheet_everywhere": ev, "sheet_title": title,
                           "leds": scr["leds"]}
+        pg = pages[p["id"]]
+        cand = side_rows(pg)                            # (the sidebar is open when its title or any of its words show: the
+        pg["side"] = cand if SIDE_TITLE in side_seen or any(ROWS[r]["side"].split(" ", 1)[1] in side_seen for r in cand) else []   # text loses some)
+        words = [ROWS[r]["side"] for r in pg["side"]]
+        seen_words = [w for w in words if w.split(" ", 1)[1] in side_seen]
+        pg["side_text_missing"] = [w for w in words if w not in seen_words]   # (rows the screen's text lost; see README)
         print("page %-12s %2d texts, hint rows %s, sheet %d + %d lines (%d unmatched)" % (p["id"], len(txt), pages[p["id"]]["hint_rows"], len(st), len(ev),
                                                                                        st.count(None) + ev.count(None)), file=sys.stderr)
     bar_ok, bar_bad = {}, []
@@ -219,6 +245,9 @@ def run():
             if not applies:
                 continue
             paths = []                                  # each way to an explaining screen: its actions and the lines read
+            if rid in pg["side"]:                     # SEQ held alone a moment: the sidebar, read down from its title
+                paths.append({"via": "SEQ-held sidebar line %d" % (pg["side"].index(rid) + 1), "open": 1, "scrolls": 0,
+                              "above": 1 + pg["side"].index(rid) + 1, "below": 0})
             if rid in pg["hint_rows"]:
                 words = [it["text"] for h in C["hints"] for it in h["items"] if rid in it["rows"]] + [h["text"] for h in C["hintRows"] if h["id"] == rid]
                 n = next(i for i, ln in enumerate(pg["lines"]) if any(w in ln for w in words)) + 1
@@ -247,7 +276,7 @@ def run():
                          "effort": {k: min(x["effort"][k] for x in paths) for k in EFFORT} if paths else None,
                          "via": best["via"] if best else off if not r["listed"] else "nowhere on the FM-1",
                          "all": [(x["via"], x["dist"]) for x in paths], "paths": paths, "guide": g, "guide_effort": ge, "bar": bar,
-                         "named": "hint" if rid in pg["hint_rows"] else "quick start" if pid == "power-on" and rid in QUICK else "bar" if bar else "none"})
+                         "named": "hint" if rid in pg["hint_rows"] else "sidebar" if rid in pg["side"] else "quick start" if pid == "power-on" and rid in QUICK else "bar" if bar else "none"})
         if not here:
             continue
         ds = [h["dist"] for h in here if h["dist"] is not None]
@@ -266,10 +295,13 @@ def run():
         per[rid]["guide_effort"] = min((h["guide_effort"]["default"] for h in here if h["guide_effort"]), default=None)
         # 4. conveyance
         jit = sorted({h["page"] for h in here if any(v[0] == "hint line" for v in h["all"])})
+        side = sorted({h["page"] for h in here if any(v[0].startswith("SEQ-held sidebar") for v in h["all"])})
         bars = [b["page"] for b in bar_ok.get(rid, [])]
         places = []
         if jit:
             places.append("hint line (%s)" % ", ".join(jit))
+        if side:
+            places.append("SEQ-held sidebar (%s)" % ", ".join(side))
         if bars:
             places.append("named on the page (%s)" % ", ".join(bars))
         if rid in toasts:
@@ -280,8 +312,8 @@ def run():
             places.append("controls sheet")
         if rid in concept:
             places.append("GUIDE: " + concept[rid] + " (the idea)")
-        n_on = len(jit) + len(bars) + (rid in toasts) + (rid in QUICK) + bool(r["listed"] and (r["sheet"] or r["everywhere"]))
-        if jit or bars:
+        n_on = len(jit) + len(side) + len(bars) + (rid in toasts) + (rid in QUICK) + bool(r["listed"] and (r["sheet"] or r["everywhere"]))
+        if jit or bars or side:
             kind, score = ("just in time, repeated", 5) if n_on >= 3 else ("just in time", 4)
         elif rid in toasts:
             kind, score = "transient (a message)", 3

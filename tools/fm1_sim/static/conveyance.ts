@@ -13,7 +13,7 @@ import { GUIDE } from '../../../web/src/fm1-guide';
 const rows = CONTROLS.map((r) => ({
   id: r.id, gesture: r.gesture, gestureText: gestureText(r.gesture), does: doesText(r), doesIn: Object.fromEntries(HELP_STATES.map((s) => [s, doesText(r, s)])),
   sheet: r.sheet ?? {}, everywhere: r.everywhere ?? {}, listed: r.listed !== false, when: r.when ?? null, effect: r.effect,
-  hint: r.hint ?? null, help: r.help ?? null,
+  hint: r.hint ?? null, side: r.side ?? null, help: r.help ?? null,
 }));
 const tabs = Object.fromEntries(HELP_STATES.map((s) => [s, {
   state: sheetRows(s, 'state', true).map((r) => r.id),

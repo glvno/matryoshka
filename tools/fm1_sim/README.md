@@ -59,7 +59,7 @@ Owner ruling, 2026-12-14: the effort to learn a control from a screen is counted
 
 `effort = ACTION × (actions to open it + scroll actions) + lines read above the fold + BELOW × lines read below the fold + SCROLL × scroll actions`
 
-- Lines are read from the top of what is shown, in its reading order, down to and including the explaining line: the page's lines as drawn (the hint line is the last), the quick start's title and rows, the controls sheet's tab line and rows (8 rows on one screen), the GUIDE's bar and lines to the end of the idea's section (12 on one screen).
+- Lines are read from the top of what is shown, in its reading order, down to and including the explaining line: the page's lines as drawn (the hint line is the last), the quick start's title and rows, SEQ's sidebar (one hold action, then its title and rows; #1932), the controls sheet's tab line and rows (8 rows on one screen), the GUIDE's bar and lines to the end of the idea's section (12 on one screen).
 - ACTION = 2 line-reads: a deliberate press or click (the keystroke-level model, Card, Moran & Newell 1980: a mental preparation and a press, about 1.6 s) against reading a short line.
 - BELOW = 3.4: a line below the first screenful is about 3.4 times less likely to be read (NN/g eyetracking, Fessenden, "Scrolling and Attention", 2018: 57 % of viewing time on the first screenful, 17 % on the second; 80 % above the fold in Nielsen's 2010 study).
 - SCROLL = 3.4 per scroll action, on top of its action.

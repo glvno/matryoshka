@@ -59,14 +59,23 @@ hint_costs = sorted({x["effort"]["default"] for r in ROWS.values() for h in r["p
 below_rows = [r for r in ROWS.values() if any(x["below"] for h in r["pages"] for x in h["paths"]
                                               if h["effort"] and x["effort"]["default"] == h["effort"]["default"] and h["effort"]["default"] == EF(r))]
 wu_worst = [ROWS[i] for i in ER["walk-up"]["order"]["default"]]
+B4 = json.load(open(os.path.join(HERE, "before-1932.json")))   # the study before main's #1926, #1927, #1932, #1933 (7c90fd4ba)
+side_pages = [p for p, v in PAGES.items() if v["side"]]
+side_named = sorted({rid for v in PAGES.values() for rid in v["side"]})
+dev_hint = sorted({rid for p, v in PAGES.items() if p.startswith("device") for rid in v["hint_rows"]})
+lost = sorted({p for p, v in PAGES.items() if v["side_text_missing"]})
 FINDINGS = [
-    ("SEQ held shows nothing, yet SEQ is the held button of %d rows" % len(held_seq),
-     "Holding SEQ alone changes nothing on the screen (%d of the walkthrough's SEQ steps held it a moment and saw the same screen), "
-     "while SEQ + something is mute, solo, fill, undo, copy, clear, the stored patterns, double, halve, shift, play once and the live "
-     "erases. %d of the walkthrough's %d steps failed B (the action is not visible), and every one is a combination: %s. A held "
-     "button is the one moment the owner is asking “what does this do with…?”: a SEQ-held overlay (or hint line) would name "
-     "%d rules exactly when they are needed, which is the just-in-time presentation the evidence favours." % (
-         len(seq_held_silent), len(b_fail), len(steps), e(ctl_list([ROWS[st["ctl"]] for _, st in b_fail if st["ctl"] in ROWS])), len(held_seq))),
+    ("SEQ's sidebar (#1932) names the SEQ combinations when SEQ is held: B failures %d → %d" % (B4["walkthrough"]["counts"]["B"]["fail"], len(b_fail)),
+     "Holding SEQ alone a moment now shows a sidebar of every SEQ combination that works on the page (%d to %d lines, on %d of the %d pages%s). "
+     "Before it, %d of the walkthrough's steps failed B (the action is not visible), all of them combinations; now %d do: %s. C failures went from %d to %d. "
+     "Its learning effort is one hold and reading down the sidebar: undo's worst case fell from %g to %g, copy's from %g to %g. "
+     "The sidebar's rows that lie over the SEQ grid (%d of 13 on the drum grid and the piano roll) are missing from the screen's text, though drawn "
+     "(screen_text.h, which the device's SCREEN command and its reader use too); the study adds them from controls.ts there." % (
+         min(len(PAGES[p]["side"]) for p in side_pages), max(len(PAGES[p]["side"]) for p in side_pages), len(side_pages), len(PAGES),
+         (": all but " + e(", ".join(p for p in PAGES if p not in side_pages))) if len(side_pages) < len(PAGES) else ", every page studied", B4["walkthrough"]["counts"]["B"]["fail"], len(b_fail),
+         e(ctl_list([ROWS[st["ctl"]] for _, st in b_fail if st["ctl"] in ROWS])), B4["walkthrough"]["counts"]["C"]["fail"], len(c_fail),
+         B4["rows"]["undo"]["effort"]["max"], EF(ROWS["undo"]), B4["rows"]["pattern-copy"]["effort"]["max"], EF(ROWS["pattern-copy"]),
+         len(PAGES["drum"]["side_text_missing"]))),
     ("Scrolling decides the worst cases; reading from the top makes even a hint line cost %g to %g" % (hint_costs[0], hint_costs[-1]),
      "Counted line by line (the owner's rule of 2026-12-14), %d of the %d rows the FM-1 explains somewhere are worst where the explaining "
      "line is below the first screenful: the sheet's rows past the eighth, each read at %g line-reads plus a scroll action (%g + %g). The worst walk-up rows: %s. "
@@ -99,14 +108,15 @@ FINDINGS = [
          e(", ".join(m["does"] for m in ctl["PRESET"]["meanings"] if m["named"] == "all")) or "none",
          e(", ".join("%s (only %s)" % (m["does"], ", ".join(sorted(set(m["named_on"])))) for m in ctl["PRESET"]["meanings"] if m["named"] == "some")) or "none",
          e(", ".join(m["does"] for m in ctl["PRESET"]["meanings"] if m["named"] == "none")) or "none")),
-    ("Device pages and the settings menu have no hint line",
-     "After the quick start goes, nothing on a device page names PRESET (the device's presets), HOME + PRESET (patches) or PLAY + PRESET "
-     "(tempo): the quick start showed them once, up front, at power-on. Walk-up rows unnamed on a device page: %s. The tempo has a "
-     "message (PLAY held a moment: TEMPO 120: TURN PRESET), so it is found by holding PLAY; patches and presets have none." % e(ctl_list(dev_unnamed))),
-    ("Performance and repair live on the EVERYWHERE tab's last rows",
+    ("Device and settings pages now have a hint line (#1932)",
+     "A device page's line above the footer names PRESET's three jobs there (%s); the settings menu's names PRESET patches, SAVE close and GLO back. "
+     "Before #1932 the quick start was the only place that named them, once, at power-on. Walk-up rows still unnamed on a device page: %s. "
+     "The hint line is the page's last line, so reading from the top it costs 9 to 13: cheap, but not free." % (
+         e(", ".join(ROWS[r]["gesture"] for r in dev_hint)), e(ctl_list(dev_unnamed)) or "none")),
+    ("Performance and repair: cheap where SEQ's sidebar opens",
      "Mute, solo, play once, fill, the latched fill and undo are EVERYWHERE rows 14 to 20: from a device page a learning effort of %s "
-     "(OCT- + OCT+, ALGO to EVERYWHERE, then SELECT a row a click). Undo is named by a message only after it has been used "
-     "(UNDONE: SEQ+GLO REDOES)." % ", ".join("%s %g" % (ROWS[i]["does"], EF(ROWS[i])) for i in ("mute", "solo", "play-once", "fill", "undo"))),
+     "(the cheapest way: the sheet, or SEQ held for its sidebar, or for undo the quick start at power-on, #1926). "
+     "The sidebar makes the SEQ ones cheap where it opens; the environment page is now their worst place." % ", ".join("%s %g" % (ROWS[i]["does"], EF(ROWS[i])) for i in ("mute", "solo", "play-once", "fill", "undo"))),
     ("Feedback is mostly good",
      "%d of %d readable walkthrough steps passed D: after the action a line names the result (DOUBLED: 64 STEPS, P01 COPIED TO P02, "
      "RATCHET X3, CL HAT MUTED, KEPT AS…) or a light changes (the step's key, PLAY green). %d steps' feedback is drawn, not written "
@@ -141,14 +151,14 @@ def dist(r):
 
 
 QUESTIONS = [
-    ("Show the SEQ-held combinations on the screen while SEQ is held alone (an overlay or the hint line), as PLAY held already shows the tempo?",
-     "Yes: one change names %d rules at the moment the owner holds the button, and it fixes most of the walkthrough's B failures." % len(held_seq)),
+    ("Fix screen_text.h so the sidebar's rows over the SEQ grid are reported (the device's SCREEN command, its reader, and the bounded owner's glance all read that table)?",
+     "Yes: on the drum grid and the piano roll 12 of the 13 rows drawn are missing from it, so a reader or a bounded owner misses the sidebar there."),
     ("Name K1..K4 and PRESET on the SEQ page (for example an info line K1 LEN  K2 RATE  K3 SWING  K4 GATE, and PRESET pat on the hint line)?",
      "Yes: swing, length and pattern switching are first-session wishes, and the walkthrough's C failures cluster there."),
     ("Make the held-step hint name every held meaning (a second line, or the hint cycling: PRESET ratch  K4 cond  OCT micro)?",
      "Yes: these are the farthest rows on the FM-1 (the bottom of a 29-row tab)."),
-    ("Give device pages a hint line (PRESET presets  HOME+PRESET patches  PLAY+PRESET tempo)?",
-     "Yes, if it fits under the four rows; else a message the first time PRESET is turned there."),
+    ("Name FX on device pages of a patch with effects (the next worst walk-up row after K1..K4 and PRESET's pattern: effort %g)?" % EF(ROWS["fx-open"]),
+     "Yes if the device hint line has room on those pages; else the sheet stays the place."),
     ("Correct any proposed walk-up / manual marking below (the 17 you decided on 2026-12-13 are marked so), then reorder the sheet's tabs to put walk-up rows first?",
      "Yes: the drum tab lists len-rate-swing-gate at row 20 of 29 and copy, clear near the middle today."),
     ("Review the six A failures (steps the owner would not think of): are they the FM-1's gaps or the goals' wording?",
@@ -232,9 +242,10 @@ label.mk{font-size:12px;white-space:nowrap;margin-right:4px}code{font-size:12px;
     a("<h2>Learning effort</h2>")
     a('<p class="note"><b>What changed (2026-12-14) and why.</b> The owner ruled that the effort to learn a control from a screen is counted line '
       'by line, and that information reached only by scrolling costs much more than information already on screen. So the step count '
-      '(“distance”) is replaced by a <b>learning effort</b>, and kept as a secondary column. Findings 2, 3, 4 and 7 now quote it.</p>')
+      '(“distance”) is replaced by a <b>learning effort</b>, and kept as a secondary column. Findings 2, 3, 4 and 7 now quote it. '
+      'On the same day main was merged in (#1926 to #1933): the study now counts SEQ\'s sidebar and the device and settings hint lines (before and after below).</p>')
     a("<p><b>Definition.</b> For a row on a page, the cheapest way to a screen that explains it (the page's hint line, the quick start at power-on, "
-      "or the controls sheet; the GUIDE apart, as it explains ideas only):</p><p><code>effort = ACTION × (actions to open it + scroll actions) + "
+      "SEQ\'s sidebar for a SEQ combination (one hold, then its title and lines), or the controls sheet; the GUIDE apart, as it explains ideas only):</p><p><code>effort = ACTION × (actions to open it + scroll actions) + "
       "lines read above the fold + BELOW × lines read below the fold + SCROLL × scroll actions</code></p>"
       "<p>Lines are read from the top of what is shown, in its real reading order, down to and including the explaining line: the page's lines "
       "as the simulator draws them (the hint line is the last), the quick start's title and rows, the sheet's tab line and rows (8 rows on one "
@@ -260,6 +271,23 @@ label.mk{font-size:12px;white-space:nowrap;margin-right:4px}code{font-size:12px;
         a('<tr><td><span class="k">%s</span><br><span class="m">%s</span></td><td>%s</td><td>%g</td><td>%s</td><td class="m">%s: %s</td></tr>' % (
             e(r["gesture"]), e(r["does"]), eff(r), EF(r, k="no fold penalty"), dist(r), e(", ".join(wp[:3]) + (" …" if len(wp) > 3 else "")), e(how)))
     a("</table></div>")
+
+    a("<h2>Before and after main's #1926 to #1933</h2>")
+    a("<p>The study first read the branch's firmware, from before main's quick start row for undo (#1926), a copy that leaves the playing "
+      "pattern alone (#1927), SEQ's sidebar, the device and settings hint lines and SONG's “LFO next” (#1932) and the count-in fix (#1933). "
+      "After merging main it reads them all, and counts the sidebar as one hold and reading down its lines. The walk-up rows that were "
+      "or are among the ten worst, learning effort (default) min / median / max:</p>")
+    a('<div class="scroll"><table><tr><th>row</th><th>before</th><th>after</th><th>named before → after</th><th>how it is explained now</th></tr>')
+    top = list(dict.fromkeys(B4["walkup_order"][:10] + ER["walk-up"]["order"]["default"][:10]))
+    for rid in sorted(top, key=lambda i: -(EF(ROWS[i]) or 0)):
+        r, b = ROWS[rid], B4["rows"][rid]
+        bb = "%g / %g / %g" % (b["effort"]["min"], b["effort"]["median"], b["effort"]["max"]) if b["effort"]["max"] is not None else "-"
+        a('<tr><td><span class="k">%s</span><br><span class="m">%s</span></td><td>%s</td><td>%s</td><td class="m">%s → %s</td><td class="m">%s</td></tr>' % (
+            e(r["gesture"]), e(r["does"]), bb, eff(r), e(b["named"]), e(r["named"]), e("; ".join(r["places"][:3]))))
+    a("</table></div>")
+    a("<p>Walkthrough: B failed %d → %d, C %d → %d, D unreadable %d → %d (A is the analyst's and did not change).</p>" % (
+        B4["walkthrough"]["counts"]["B"]["fail"], len(b_fail), B4["walkthrough"]["counts"]["C"]["fail"], len(c_fail),
+        B4["walkthrough"]["counts"]["D"]["open"], len(d_open)))
 
     a("<h2>Each row's numbers</h2>")
     a("<p><b>Effort</b>: the learning effort above (default; then no fold penalty, max). <b>Old distance</b>: the fewest owner actions from a page where the row applies to a screen that explains it, min / median / max over those pages: "

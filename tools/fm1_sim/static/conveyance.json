@@ -126,6 +126,7 @@
    "when": null,
    "effect": "transport",
    "hint": null,
+   "side": null,
    "help": "the transport: Main’s run output and clock (on release; while the controls sheet shows too). On the SONG page, while its song plays, it starts from the cursor’s entry and sends Song Position and Continue"
   },
   {
@@ -162,6 +163,7 @@
    "when": null,
    "effect": "record",
    "hint": null,
+   "side": null,
    "help": "the same on every page but the SEQ page, and it never changes the page. Stopped: the transport starts and recording begins. Running: recording begins. Again: recording stops, the transport goes on. PLAY stops both. What records is the armed Steps tracks, over the notes already there; with none armed the bar says REC: NO TRACK ARMED"
   },
   {
@@ -200,6 +202,7 @@
    "when": null,
    "effect": "save",
    "hint": null,
+   "side": null,
    "help": "the patch into its slot, with the panel settings"
   },
   {
@@ -239,6 +242,7 @@
    "when": null,
    "effect": "back",
    "hint": null,
+   "side": null,
    "help": "back one step, on release: on a device page to its device’s first page, then to the patch’s home page (its first device); out of the SEQ, SONG and environment pages, back where you were. Held alone a moment it shows the palette along the right edge as the keyboard’s eight black keys, each named by its preset or scene, until it is let go, and its release then goes nowhere"
   },
   {
@@ -278,6 +282,7 @@
    "when": null,
    "effect": "menu",
    "hint": null,
+   "side": null,
    "help": "the settings menu, in five areas, moved through as devices are: SELECT the area, ALGO its pages, HOME back to the area’s first page; it opens on TIME › TEMPO. TIME: TEMPO (TEMPO: GLOBAL or PATCH, with the tempo playing, or EXT while MIDI clock sets it, TIME SIG: 2/4 .. 12/8, 4/4 as made, the bar that play once and REC count in, CLICK counts and the arpeggiator’s bar rates fill, and the bars and beats the SEQ grid marks (patterns keep their lengths), COUNT-IN: OFF as made, 1 BAR or 2 BARS before REC records, and CLICK: COUNT-IN as made, a click on each beat of a count-in, ALWAYS, also one on each beat of the time signature while the transport runs, beat 1 higher, on the clock it follows, or OFF, the count-ins silent; on the speaker and the jacks, never on USB audio; kept without SAVE), RECORD (QUANTIZE: 100 % as made, every note of a live take on its step, 50 %, or OFF, each note on the nearest step keeping how early or late you played it as micro timing, and ROW PREVIEW: ON as made, a black key that picks a drum row on the SEQ page sounds it, or OFF, the pick is silent unless REC records the track), SYNC IN (CLOCK IN, TRANSPORT IN: Start, Continue, Stop and Song Position followed, ON as made, and CLOCK IN DELAY: 0 to 200 ms, 0 as made, the FM-1 follows the clock and transport it receives that much later, for a host whose clock runs ahead of its own audio, such as Reel at about 70 ms) and SYNC OUT (CLOCK OUT, TRANSPORT OUT: PLAY’s sent, ON as made). MIDI: NOTES (MIDI CHANNEL, MIDI OUT: the panel’s controls, VEL TO LEVEL: OFF as made, or 5 % to 100 %, how far every patch with a Voicing gets quieter the softer you play, on top of what the patch already does with velocity, and MPE EXP), LEARN (the mappings, CLEAR, LEARN) and PADS (the pad map: PAD MAP, the drum row, CLEAR, CLEAR ALL). SOUND: OUTPUT (OUTPUT: STEREO, MONO, the sum of both sides on both, for headphones or a stereo input, or MONO L, the sum on the left only and the right silent, for one mono cable into a recorder, 3.5MM OUT: ON, or OFF, the speaker and the headphone jack silent while USB audio plays on, USB RETURN: the level of playback from a phone or computer in your headphones against the synth, MASTER turning both, and LIMITER: -6 DB as made, or -3, -9, -12 DB or OFF, the loudest the sound gets, and a patch stuck at full volume goes silent until another loads; SAVE keeps it), EQ (the master EQ on the speaker and the headphone jack, for every patch: LOW, a shelf at 120 Hz, MID, a bell at MID FREQ, and HIGH, a shelf at 8 kHz, each ±12 dB in half decibels, and MID FREQ, 100 Hz to 8 kHz; flat as made, kept without SAVE, USB audio left as it is; a band off 0 dB costs CPU on every patch, about 3.5 % for the first and 1.3 % for each one after it, so the heaviest patches with every effect on may drop a voice with all three bands in use) and TUNING (TUNING: EQUAL as made, or JI C to JI B, every patch in just intonation on that key, or MTS for a tuning received over MIDI; TUNING OUT: OFF as made, or ON, the FM-1 sends its TUNING over USB when it changes). LINK: CONNECTIONS (BLUETOOTH: OFF as made, or ON, the FM-1 shows up as Matryoshka and four hex digits in a Mac’s or an iPad’s Bluetooth MIDI list, and notes, controls and clock go both ways as over USB, no pairing; ON reads WAITING, VISIBLE, CONNECTED, LEADING, or NO CONTENT without the factory content; FM-1 LINK: OFF as made, or ON on the one FM-1 that leads, with BLUETOOTH ON on both: it searches for the other FM-1 (the one it remembers, else the first it hears), connects to it and remembers it, again after each power-on, and notes and clock go both ways (the panel’s own controls stay on USB), so its CLOCK OUT drives the other’s CLOCK IN; ON reads SEARCHING, CONNECTING or LINKED, and while it searches no Mac can find it; FORGET: the FM-1 it remembers, by its four hex digits, or NONE; turned right, it forgets it and searches for any FM-1 again; kept without SAVE; and EDITOR: ALLOW, or IGNORE, so the editor and its Install panel leave this FM-1 alone) and BT SYNC (Bluetooth broadcast sync, with BLUETOOTH ON: SYNC: OFF as made, LEAD on the one FM-1 whose clock the others play to, its adverts carry its tempo, beat and Start / Stop, or FOLLOW on any number of others, which play on the leader’s beat and ignore MIDI clock in meanwhile; LEAD reads LEADING, or PAUSED while a Mac is connected to it; FOLLOW reads LISTENING, WITH and the leader’s four hex digits, LOST and its digits while it plays on at the last tempo without hearing it, or 2 LEADERS; NEEDS BT while BLUETOOTH is OFF; LEAD or FOLLOW turns FM-1 LINK OFF and FM-1 LINK turns SYNC OFF; GROUP: A as made to H, a leader and its followers share one; START: AT ONCE as made, or TOGETHER on the leader, PLAY waits a quarter second so every follower starts on the same tick; kept without SAVE). SYSTEM: PANEL (LEDs, knob acceleration, quick start), UPDATE (update mode, factory reset), INFO (version, CPU, bank slots, battery, processor, device name) and GUIDE (the ideas behind the FM-1)"
   },
   {
@@ -316,6 +321,7 @@
    "when": null,
    "effect": "env",
    "hint": null,
+   "side": null,
    "help": "the environment: every device from Main to the Output, each Steps track followed by what it plays (from the menu too)"
   },
   {
@@ -350,6 +356,7 @@
    "when": null,
    "effect": "seq",
    "hint": null,
+   "side": null,
    "help": "the SEQ page: from a Steps track’s device page that track, else the track shown last"
   },
   {
@@ -385,6 +392,7 @@
    "when": null,
    "effect": "back",
    "hint": "SEQ back",
+   "side": null,
    "help": "out of the SEQ or SONG page, back where you were"
   },
   {
@@ -427,6 +435,7 @@
    "when": "!oct_banks",
    "effect": "octave",
    "hint": "OCT octave",
+   "side": null,
    "help": "the keys’ octave, up to three either way, on release: pressing both opens the controls sheet and changes neither. Loading a patch sets it back to 0"
   },
   {
@@ -463,6 +472,7 @@
    "when": "oct_banks",
    "effect": "drum_bank",
    "hint": null,
+   "side": null,
    "help": "while the keys reach a drum track with more than 11 rows (the rows of every Drum map it plays, as one list), the bank 8 rows on or back: black keys 1..11 play 11 rows from its first (rows 1-11, 9-19, 17-24), the footer shows ROWS 1-11, ROWS 9-17 and so on in the octave’s place, and the bar names the rows and the first of them. Loading a patch goes back to the first bank"
   },
   {
@@ -504,6 +514,7 @@
    "when": null,
    "effect": "tempo",
    "hint": null,
+   "side": null,
    "help": "the tempo, 1 bpm a click (the global one while TEMPO is GLOBAL; in sandbox mode the browser’s); PLAY’s release then neither starts nor stops"
   },
   {
@@ -546,6 +557,7 @@
    "when": null,
    "effect": "tap_tempo",
    "hint": null,
+   "side": null,
    "help": "tap GLO on the beat, PLAY held: from the second tap the tempo follows the average of the last 2 to 4 taps, within 20..300 bpm (the global one while TEMPO is GLOBAL; in sandbox mode the browser’s). A pause of over 2 s starts again (TAP: TAP AGAIN). Under MIDI clock the bar says TEMPO: MIDI CLOCK. GLO opens nothing, PLAY’s release neither starts nor stops"
   },
   {
@@ -585,6 +597,7 @@
    "when": null,
    "effect": "patch",
    "hint": null,
+   "side": null,
    "help": "the patches in the bank (an empty bank says BANK EMPTY; while the editor’s Live is on the patch stays, EDITOR LIVE: PATCH STAYS); HOME’s release then goes nowhere"
   },
   {
@@ -626,6 +639,7 @@
    "when": null,
    "effect": "palette_go",
    "hint": null,
+   "side": null,
    "help": "black key n: the palette’s entry n, its patch with every device’s preset and its pattern; stopped at once, while playing at the next bar line (the bar says NEXT: 3 and the name until then; the same key again cancels). A scene (a lilac square on its key) of the patch playing loads only its presets into it, with no gap, the pattern and song playing on: at the next bar line, or at once if the scene says so (the bar then says SCENE 3: and its name); a scene of another patch switches to it. An empty position says PALETTE 3 EMPTY: HOLD KEY, a missing patch PALETTE 3: MISSING. While HOME is held the keys play nothing, and HOME held alone a moment shows the palette. In sandbox mode the editor’s patch stays (SANDBOX: PATCH STAYS)"
   },
   {
@@ -667,6 +681,7 @@
    "when": null,
    "effect": "palette_save",
    "hint": null,
+   "side": null,
    "help": "black key n held 1 s: the sound playing into palette position n (its patch, every device’s preset, the pattern), over what was there; an edited patch is saved into its slot first, a patch from the editor into the first empty slot. The bar says SAVED TO PALETTE 3. Over a scene of the patch playing it updates the scene instead: each device it names keeps the preset it has now (SCENE 3 UPDATED); scenes are made in the editor. The key’s release then does nothing"
   },
   {
@@ -708,6 +723,7 @@
    "when": "dev_store",
    "effect": "store",
    "hint": null,
+   "side": null,
    "help": "the device in focus’s values as its preset (an assembly)"
   },
   {
@@ -748,6 +764,7 @@
    "when": "tracks",
    "effect": "arm",
    "hint": null,
+   "side": null,
    "help": "black key n: track n into the armed devices or out (any page)"
   },
   {
@@ -788,6 +805,7 @@
    "when": "tracks",
    "effect": "mute",
    "hint": null,
+   "side": "BLACK mute",
    "help": "black key n: mutes track n, or unmutes it (any page); a solo ends, its mutes staying. While the SEQ page’s track is a drum grid (it plays a Drum map), the black key’s drum row instead, the row the key plays (the bar says BD MUTED, BD ON; #1510)"
   },
   {
@@ -828,6 +846,7 @@
    "when": "tracks",
    "effect": "mute",
    "hint": null,
+   "side": "WHITE solo",
    "help": "white key n: track n soloed, every other track muted (any page; the bar says BASS SOLO). Again on the soloed track: the mutes from before the solo back (BASS SOLO OFF); another track’s white key moves the solo there. While the SEQ page’s track is a drum grid, drum row n of the keys’ bank instead (white key 1 the row black key 1 plays): every other row muted (BD SOLO), again the row mutes from before (#1510). Mutes are never saved"
   },
   {
@@ -868,6 +887,7 @@
    "when": "tracks",
    "effect": "play_once",
    "hint": null,
+   "side": "PLAY play once",
    "help": "play once, for recording a whole take into a recorder: stopped, one bar is counted in with a click on each beat (on the speaker and the jacks, not on USB audio), then the pattern or the song plays once and the transport stops by itself. Running or counting in: it stops, as PLAY"
   },
   {
@@ -908,6 +928,7 @@
    "when": "tracks",
    "effect": "fill",
    "hint": null,
+   "side": "FX fill",
    "help": "FILL (#674): while FX stays down, the notes with a FILL trig condition play and the NOT FILL ones rest; let FX go and the pattern is as before. SEQ may be let go once FX is down; FX is no accent then and does nothing of its own"
   },
   {
@@ -949,6 +970,7 @@
    "when": "tracks",
    "effect": "fill_latch",
    "hint": null,
+   "side": "FX twice: latch fill",
    "help": "a latched FILL (#1903): FX pressed again within 0.4 s of a held fill’s release, SEQ held. The bar says FILL TO END OF PASS, and each track plays its FILL notes until its pattern next starts again (a pattern change or a song’s next entry ends it there too, and a stop ends it), then plays as before by itself. Holding FX with SEQ again ends it: the fill plays while FX is held, as a held fill"
   },
   {
@@ -989,6 +1011,7 @@
    "when": "tracks",
    "effect": "undo",
    "hint": null,
+   "side": "GLO undo",
    "help": "one level of undo (#333): takes back the last live take, step record run or track clear, whichever came last: the notes and P-locks of every pattern it changed, as they were (UNDONE: SEQ+GLO REDOES). Again: redoes it (REDONE), and again undoes it. A take or a run still going ends first. Any page. NOTHING TO UNDO when there is none; TOO BIG TO UNDO when the change touched more than the undo keeps (about 240 notes and P-locks). It goes when another patch loads, and when the pattern it would bring back is changed some other way (a step edit, a pattern command, the editor); a pattern switch and SAVE keep it"
   },
   {
@@ -1037,6 +1060,7 @@
    "when": null,
    "effect": "analog_out",
    "hint": null,
+   "side": null,
    "help": "GLO › SOUND › OUTPUT › 3.5MM OUT on or off. OFF silences the speaker and the headphone jack, so they stay quiet while a computer records the FM-1 over USB audio, which plays on at the volume knob’s level; a red speaker with an X shows left of the battery while it is off. The three held together for 2 s; the screen then says 3.5MM OUT OFF or 3.5MM OUT ON. SAVE keeps it, as the other settings"
   },
   {
@@ -1069,6 +1093,7 @@
    "when": "list",
    "effect": "list_back",
    "hint": null,
+   "side": null,
    "help": "a Page button’s list showing: leaves it, back to the page shown before the button’s first press (a Page button’s press: the next page of its list; held: its first page while it is down)"
   },
   {
@@ -1101,6 +1126,7 @@
    "when": null,
    "effect": "focus",
    "hint": null,
+   "side": null,
    "help": "the device in focus: every top-level module or assembly with card rows, Main, each Steps track and the Output (a Page button’s list showing: it closes too)"
   },
   {
@@ -1133,6 +1159,7 @@
    "when": "list",
    "effect": "list_page",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -1165,6 +1192,7 @@
    "when": "!list",
    "effect": "device_page",
    "hint": null,
+   "side": null,
    "help": "the device’s pages of four rows (a Matrix: a page per output, OUT 1..OUT 4, each drawn as the whole grid with its column framed)"
   },
   {
@@ -1197,6 +1225,7 @@
    "when": "dev_presets",
    "effect": "preset",
    "hint": null,
+   "side": null,
    "help": "the focused device’s presets, loaded as it turns (a module on its own has none)"
   },
   {
@@ -1229,6 +1258,7 @@
    "when": "!learning",
    "effect": "param",
    "hint": null,
+   "side": null,
    "help": "the four rows of the page in focus (on a Matrix’s page: the framed column’s pins, in 1..in 4)"
   },
   {
@@ -1261,6 +1291,7 @@
    "when": "live_rec",
    "effect": "live_lock",
    "hint": null,
+   "side": null,
    "help": "while REC records and an armed Steps track drives the device on screen: the knob locks its row on the step the track plays (a P-lock), from that step’s lock or the row’s value, and the row’s own value stays. For a quarter of a second after each click every step the playhead reaches gets the same value, so a sweep locks each step it crosses. A step already locked on that row takes the new value; other rows and steps keep theirs. Turned back to the row’s own value, the lock goes. A full pattern (64 locks) or patch (256 locks, 32 rows) says NO ROOM FOR MORE LOCKS and changes nothing"
   },
   {
@@ -1294,6 +1325,7 @@
    "when": "live_rec",
    "effect": "live_erase",
    "hint": null,
+   "side": "K1-K4 erase locks",
    "help": "while REC records: SEQ held + a knob erases its row’s P-locks on the step playing and on each step the playhead reaches for a quarter of a second after each click; SEQ’s release then does not open the SEQ page"
   },
   {
@@ -1327,6 +1359,7 @@
    "when": "live_rec",
    "effect": "live_erase_notes",
    "hint": null,
+   "side": "LFO erase notes",
    "help": "while REC records: SEQ held + LFO erases the notes of every recording track that start on the step it plays, and on each step the playhead reaches while LFO stays down (the bar says ERASE NOTES). A longer note from an earlier step keeps its length; notes played meanwhile go too. SEQ may be let go once LFO is down; neither SEQ’s release nor LFO’s does its own job"
   },
   {
@@ -1359,6 +1392,7 @@
    "when": "learning",
    "effect": "learn_row",
    "hint": null,
+   "side": null,
    "help": "MIDI learn mode: the knob’s row waits for a MIDI control and does not move; the first control to send three different values (two for a switch), or the first note played, moves it from then on and does nothing else in this patch. That ends learn mode, as do HOME, another patch or 30 s without a step"
   },
   {
@@ -1392,6 +1426,7 @@
    "when": "!learning",
    "effect": "learn_mode",
    "hint": null,
+   "side": null,
    "help": "MIDI learn mode, on a device page or the environment: turn the knob of the row to learn, then move a control on a MIDI controller. While the keys reach a drum kit, a black key picks its drum row instead and the next pad hit on the controller plays that row from then on, in every patch (GLO > MIDI > PADS); learn mode then waits for the next row’s pad. Neither HOME’s release nor SEL’s does its own job. GLO > MIDI > LEARN lists and clears the mappings, and its LEARN turned right starts learn mode too"
   },
   {
@@ -1424,6 +1459,7 @@
    "when": "learning",
    "effect": "learn_end",
    "hint": null,
+   "side": null,
    "help": "leaves MIDI learn mode (LEARN OFF, or PADS: 3 LEARNED after pads); the page stays. HOME + SEL again does the same"
   },
   {
@@ -1457,6 +1493,7 @@
    "when": null,
    "effect": "fine",
    "hint": null,
+   "side": null,
    "help": "fine turns: the least step of the row"
   },
   {
@@ -1489,6 +1526,7 @@
    "when": "dev_keys",
    "effect": "arm",
    "hint": null,
+   "side": null,
    "help": "arms the device on screen, so the keys play it, and disarms the others; on a device already armed it takes it out. A device with no keys input says NOTHING HERE TAKES KEYS, one whose keys input no cable reaches NO KEYS REACH THIS DEVICE. Nothing armed: Main’s cables decide what the keys play (KEYS WIRED). On the page of an effect SEL switches the effect instead: one in an FX drawer, or one on the canvas that takes no keys"
   },
   {
@@ -1521,6 +1559,7 @@
    "when": "fx_effect",
    "effect": "fx_switch",
    "hint": null,
+   "side": null,
    "help": "on the page of an effect: that effect on or off, as its ⏻ in the editor; the bar says DRIVE ON or DRIVE OFF. The effect is one in an FX drawer, or one on the canvas that takes no keys: an effect card dragged out of a drawer, or a single effect module such as a Delay or a Filter. A Delay or a Reverb in a drawer, or dragged out of one, rings out as it goes off. A Toggle on the effect or its drawer follows, and SAVE keeps the switch. An effect the FM-1 runs by plain bypass (one of more than 8 modules) says SWITCH IT WITH A TOGGLE, and so does a card on the canvas made only of effect modules that came from no drawer: the patch does not list which of its modules its ⏻ switches (one you switched off yourself stays off), so the FM-1 leaves it to a Toggle"
   },
   {
@@ -1554,6 +1593,7 @@
    "when": "dev_keys",
    "effect": "arm",
    "hint": null,
+   "side": null,
    "help": "on the environment page (ENV), SEL adds the row’s device to the armed devices or drops it, so the keys play several at once (a layer or a split)"
   },
   {
@@ -1588,6 +1628,7 @@
    "when": "harm",
    "effect": "chord_button",
    "hint": null,
+   "side": null,
    "help": "with the keys on a Harmonizer: black keys 1..3 are its chord buttons maj, min and dim, at any octave (held with others, the one pressed last wins); every key from C up plays that chord on its root. With no button held (and none latched) a key plays the card’s chord, or itself. A chord held meanwhile keeps its notes; its RETRIG row ALL or DIFF changes it at once (#1329)"
   },
   {
@@ -1622,6 +1663,7 @@
    "when": "harm",
    "effect": "chord_button",
    "hint": null,
+   "side": null,
    "help": "with the keys on a Harmonizer: white keys 1..4 add to the chord: sus2 and sus4 (beside maj, min or dim an added 2nd or 4th), 7 (the minor seventh) and 9; pressed together the buttons combine. Its LOCK row on: the buttons pressed together stay latched until chord buttons are pressed again (the only latched one alone again lets go); a latched inversion stays"
   },
   {
@@ -1656,6 +1698,7 @@
    "when": "harm_inv",
    "effect": "chord_button",
    "hint": null,
+   "side": null,
    "help": "with the keys on a Harmonizer whose INVKEYS row is on (#1311): the three highest keys, F, F♯ and G at the right edge, play the 1st, 2nd and 3rd inversion at any octave, in place of its VOICING row (held together, the one pressed last wins). Its LOCK row on: the inversion stays latched, apart from the chord buttons, until another inversion key replaces it; its key alone again lets it go (root position, or the VOICING row). MIDI out sends them as their keys over the split (F5, F♯5, G5 over C4). Its row off: they play notes"
   },
   {
@@ -1688,6 +1731,7 @@
    "when": null,
    "effect": "focus",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -1720,6 +1764,7 @@
    "when": null,
    "effect": "param",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -1752,6 +1797,7 @@
    "when": "dev_presets",
    "effect": "preset",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -1784,6 +1830,7 @@
    "when": "dev_presets",
    "effect": "preset",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -1816,6 +1863,7 @@
    "when": "dev_keys",
    "effect": "arm",
    "hint": null,
+   "side": null,
    "help": "the row’s device into the armed devices or out (several at once: a layer or a split)"
   },
   {
@@ -1849,6 +1897,7 @@
    "when": "fx_rack",
    "effect": "fx_open",
    "hint": null,
+   "side": null,
    "help": "the first page of the first effect in the FX drawer of the instrument on show (an effect’s page counts as its instrument’s), else of the armed instrument, else of the Output drawer; with none the bar says NO FX IN THE RACK. Effects are ordinary devices right after their instrument: SELECT walks them in their order, K1-K4 edit them, ALGO turns their pages. FX again goes back. A patch with no effect keeps its own FX button job; with none either, FX says NO FX IN THE RACK"
   },
   {
@@ -1881,6 +1930,7 @@
    "when": null,
    "effect": "play_notes",
    "hint": "KEYS play",
+   "side": null,
    "help": "keys play their own pitch, except the seven Side chord buttons on a Harmonizer path; outside step record, notes are recorded only while REC and the transport run"
   },
   {
@@ -1913,6 +1963,7 @@
    "when": null,
    "effect": "step",
    "hint": "WHITE step",
+   "side": null,
    "help": "the selected drum row’s hit on that step"
   },
   {
@@ -1945,6 +1996,7 @@
    "when": null,
    "effect": "row",
    "hint": "BLACK row",
+   "side": null,
    "help": "black keys 1..11 pick drum rows 1..11 (from the bank’s first) and sound them while held (silently with GLO › TIME › RECORD › ROW PREVIEW OFF); a row past the 8 shown brings the grid to the 8 that hold it. While REC records, the hit goes into the nearest step and sounds (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late it came)"
   },
   {
@@ -1977,6 +2029,7 @@
    "when": null,
    "effect": "row",
    "hint": "SELECT row",
+   "side": null,
    "help": "the row, silently, through every row of the track: past the 8 shown the grid shows the next or previous 8"
   },
   {
@@ -2010,6 +2063,7 @@
    "when": null,
    "effect": "roll_view",
    "hint": "SELECT view",
+   "side": null,
    "help": "the next or previous 8 pitches; the bar names the pitches shown"
   },
   {
@@ -2043,6 +2097,7 @@
    "when": null,
    "effect": "roll_pitch",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -2077,6 +2132,7 @@
    "when": "roll",
    "effect": "jump",
    "hint": "SEL+KEY view",
+   "side": null,
    "help": "the view jumps to that key’s pitch; in step record this writes nothing and sounds only when note preview is on"
   },
   {
@@ -2112,6 +2168,7 @@
    "when": "long_track",
    "effect": "steps_page",
    "hint": "OCT 17+",
+   "side": null,
    "help": "a track of more than 16 steps: the next or previous 16"
   },
   {
@@ -2149,6 +2206,7 @@
    "when": "drum_banks",
    "effect": "drum_bank",
    "hint": null,
+   "side": null,
    "help": "a drum track with more than 8 rows: the grid shows the next or previous 8, with their names, and the black keys play from the first of them (black keys 1..11, rows 9-19 for the second 8); the footer shows ROWS 1-8, ROWS 9-16 or ROWS 17-24"
   },
   {
@@ -2183,6 +2241,7 @@
    "when": null,
    "effect": "track",
    "hint": "ALGO track",
+   "side": null,
    "help": "the track shown, which the page arms"
   },
   {
@@ -2217,7 +2276,8 @@
    "when": null,
    "effect": "pattern",
    "hint": null,
-   "help": "the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. A track without that pattern plays its first"
+   "side": null,
+   "help": "the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. A track without that pattern plays its first; one that plays its first already takes it at once, so an edit makes that pattern and pattern 1 stays as it was"
   },
   {
    "id": "accent",
@@ -2250,6 +2310,7 @@
    "when": null,
    "effect": "accent",
    "hint": "FX acc",
+   "side": null,
    "help": null
   },
   {
@@ -2283,6 +2344,7 @@
    "when": null,
    "effect": "tie",
    "hint": null,
+   "side": null,
    "help": "the note held on through that step (again: untie). With no note of the row before that step, the tie wraps round the loop: the row’s last note goes on across the loop’s end to it, and on the note’s own step it becomes a drone that never starts again (again: one step)"
   },
   {
@@ -2316,6 +2378,7 @@
    "when": null,
    "effect": "drone",
    "hint": null,
+   "side": null,
    "help": "the selected row as one drone: its first note holds for as long as the pattern plays, and the row’s other notes go (again: one step; an empty row says NOTHING TO DRONE). Not in step record, where LFO is the rest / tie"
   },
   {
@@ -2349,6 +2412,7 @@
    "when": null,
    "effect": "step_record",
    "hint": null,
+   "side": null,
    "help": "stopped: step record from the first step shown; running, REC records as everywhere"
   },
   {
@@ -2383,6 +2447,7 @@
    "when": null,
    "effect": "step_record_at",
    "hint": null,
+   "side": null,
    "help": "step record from that step (running too; during a live take it ends the take)"
   },
   {
@@ -2416,6 +2481,7 @@
    "when": null,
    "effect": "velocity",
    "hint": "K2 vel",
+   "side": null,
    "help": null
   },
   {
@@ -2449,6 +2515,7 @@
    "when": null,
    "effect": "chance",
    "hint": "SELECT chance",
+   "side": null,
    "help": null
   },
   {
@@ -2482,6 +2549,7 @@
    "when": null,
    "effect": "condition",
    "hint": "K4 cond",
+   "side": null,
    "help": "the selected row’s note on the held step plays only when its trig condition holds (the roll: the note of the selected pitch): one click a step through OFF, FILL, NOT FILL, PRE, NOT PRE, NEI, NOT NEI, 1ST, NOT 1ST, 1:2 .. 8:8 (pass A of every B), NOT 1:2 .. NOT 8:8. A condition takes the chance’s place; the bar names it (COND 3:4) and the cell gets a blue corner"
   },
   {
@@ -2515,6 +2583,7 @@
    "when": null,
    "effect": "ratchet",
    "hint": "PRESET ratchet",
+   "side": null,
    "help": "the selected row’s note on the held step plays 1 to 5 times inside its step, evenly spaced, each hit the gate of its slice (the roll: the note of the selected pitch); one click one more or one fewer. One past 5 is a flam: the note plays twice, its track’s FLAM apart (10 to 38 ms, a row of the track’s device page). The bar names it (RATCHET X3, FLAM, at one RATCHET OFF) and the cell is cut into as many slices (a flam: one cut a quarter in)"
   },
   {
@@ -2551,6 +2620,7 @@
    "when": null,
    "effect": "micro",
    "hint": "OCT micro",
+   "side": null,
    "help": "micro timing: the selected row’s note on the held step plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way (the roll: the note of the selected pitch). An early note on a pass’s first step plays at the end of the pass before when the pattern plays again. The bar names it (MICRO +5/24, MICRO OFF) and the cell gets a lilac foot, left early, right late"
   },
   {
@@ -2587,6 +2657,7 @@
    "when": null,
    "effect": "row_offset",
    "hint": null,
+   "side": null,
    "help": "the held row’s feel offset (the Drum map’s OFF 1..8 row for it): every note of that row plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way, on top of each note’s own micro timing, the track’s FEEL and HUMAN. The row sounds as its key goes down, as a black key does. The bar names it (SNARE OFFSET +5/24, SNARE OFFSET 0); the Drum map’s device page shows the same row"
   },
   {
@@ -2620,6 +2691,7 @@
    "when": null,
    "effect": "lock_page",
    "hint": "ALGO lock",
+   "side": null,
    "help": "P-locks: pages through the device the track plays, one stop a click: first the step’s note on the grid (K2 velocity, SELECT chance), then each of the device’s pages, shown as the device page shows it, its bars at the held step’s values. Letting the step go returns to the grid at the steps and row it showed"
   },
   {
@@ -2653,6 +2725,7 @@
    "when": null,
    "effect": "lock",
    "hint": "K1-K4 lock",
+   "side": null,
    "help": "on a device page’s stop: that page’s rows locked on the held step, each bar showing the lock’s value; turned back to the row’s normal value, the lock goes. SELECT stays the chance, PRESET the ratchet and OCT the micro timing there"
   },
   {
@@ -2687,6 +2760,7 @@
    "when": null,
    "effect": "song_page",
    "hint": "SEL song",
+   "side": null,
    "help": "the SONG page (not after SEL held as the pen)"
   },
   {
@@ -2721,6 +2795,7 @@
    "when": "pattern_store",
    "effect": "pattern_new",
    "hint": null,
+   "side": null,
    "help": "a copy of the selected pattern into the pattern store as a new entry named after the patch and the pattern (SCROUNGE P3), kept: no patch links it, the FM-1 never deletes it and SAVE never writes over it; the pattern’s own link stays (SAVE puts the patterns into the store). The bar says KEPT AS and the name, PATTERN STORE FULL when there is no room"
   },
   {
@@ -2755,6 +2830,7 @@
    "when": "pattern_store",
    "effect": "pattern_load",
    "hint": null,
+   "side": null,
    "help": "steps through the pattern store in its order, each click loading the next entry into the selected pattern, which links it (pattern 1 gets a copy). The bar names it (P3: SCROUNGE P3); its P-locks load only into a patch of the layout they were saved in, else the bar says LOCKS LEFT OUT: OTHER LAYOUT"
   },
   {
@@ -2789,7 +2865,8 @@
    "when": null,
    "effect": "pattern_copy",
    "hint": null,
-   "help": "the selected pattern of every track (notes, P-locks, its own length and rate) to the first empty number after it, round from P02 when there is none after it; the copy is selected and linked to nothing. The bar says P03 COPIED TO P04, ALL 64 PATTERNS USED when no number is empty, P03 EMPTY: NOT COPIED when it has no notes, PATCH FULL: NOT COPIED when the patch has no room"
+   "side": "SAVE copy",
+   "help": "the selected pattern of every track (notes, P-locks, its own length and rate) to the first empty number after it, round from P02 when there is none after it; the copy is selected and linked to nothing. Running, a track playing the pattern takes the copy at once, its pass going on (it plays the same), so an edit reaches the copy and the original stays as it was. The bar says P03 COPIED TO P04, ALL 64 PATTERNS USED when no number is empty, P03 EMPTY: NOT COPIED when it has no notes, PATCH FULL: NOT COPIED when the patch has no room"
   },
   {
    "id": "clear",
@@ -2823,6 +2900,7 @@
    "when": null,
    "effect": "clear",
    "hint": "SEQ+REC clear",
+   "side": "REC clear track",
    "help": "the bar asks first; REC again within 3 s, SEQ still held, clears the selected track"
   },
   {
@@ -2857,6 +2935,7 @@
    "when": null,
    "effect": "clear_all",
    "hint": null,
+   "side": "HOME clear all",
    "help": "the bar asks first (CLEAR ALL? HOME AGAIN); HOME again within 3 s, SEQ still held, clears every pattern of every track (1 to 64, their links and P-locks) and every song: pattern 1 stays, empty and selected (PATTERNS + SONGS CLEARED). The pattern store keeps its patterns"
   },
   {
@@ -2891,6 +2970,7 @@
    "when": "pattern_store",
    "effect": "pattern_browse",
    "hint": "SEQ+SEL load a pattern",
+   "side": "SEL load pattern",
    "help": "the pattern store’s entries as a list in place of the steps, named as the store names them (909 KIT P03; KEPT after a kept copy), from the one the selected pattern links, with the pattern they load into and the place in the list (LOAD INTO P03  3/12). PRESET moves through them; SEL loads the one shown into the selected pattern, which links it (pattern 1 gets a copy), and closes the list; HOME closes it without loading. Any other button, a key or another knob closes it without loading and does its own job. NO STORED PATTERNS when the store is empty"
   },
   {
@@ -2925,6 +3005,7 @@
    "when": null,
    "effect": "pattern_double",
    "hint": null,
+   "side": "OCT+ double",
    "help": "the selected pattern of every track twice as long (16 steps become 32), its steps copied into the new half: notes, ties, velocities, chance, conditions, ratchets, micro timing and P-locks, so it plays the same twice; again doubles it again, up to 64 steps. Pattern 1 doubles the track’s length (its other patterns keep theirs). While playing it goes on in the first half. The bar says DOUBLED: 32 STEPS (the longest track); nothing changes when a track would pass 64 steps (64 STEPS MAX: NOT DOUBLED), a pattern 256 notes or the patch 1536 (TOO MANY NOTES TO DOUBLE), a pattern 64 P-locks or the patch 256 (TOO MANY P-LOCKS TO DOUBLE), or the patch its bytes (PATCH FULL: NOT DOUBLED)"
   },
   {
@@ -2959,6 +3040,7 @@
    "when": null,
    "effect": "pattern_halve",
    "hint": null,
+   "side": "OCT- halve",
    "help": "the selected pattern of every track half as long, rounded down (16 steps become 8, 15 become 7), down to 1 step. Its notes and P-locks stay as they are: those past the new end wait unplayed, as when LAST STEP shortens the track, and play again if LAST STEP lengthens it (a double copies the first half over them instead). Pattern 1 halves the track’s length (its other patterns keep theirs). The bar says HALVED: 8 STEPS (the longest track); nothing changes when a track is at 1 step (1 STEP MIN: NOT HALVED), when a track that lacks the pattern would take a copy of its pattern 1 past the patch’s 1536 notes (TOO MANY NOTES TO HALVE) or 256 P-locks (TOO MANY P-LOCKS TO HALVE), or the patch its bytes (PATCH FULL: NOT HALVED)"
   },
   {
@@ -2996,6 +3078,7 @@
    "when": null,
    "effect": "shift",
    "hint": null,
+   "side": "ALGO/SELECT shift",
    "help": "ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes"
   },
   {
@@ -3030,6 +3113,7 @@
    "when": null,
    "effect": "param",
    "hint": null,
+   "side": null,
    "help": "with no step held (and not in step record, where K4 is the cursor): K1 the length, K2 the rate and K3 the swing of the pattern playing, K4 the track’s gate. On patterns 2 to 64 they are the pattern’s own (swing in 15 steps from 50 to 80 %) and the bar says whose (LEN 24 (P03 OWN)); on pattern 1 they are the track’s, as its device page sets them (HOME held: fine), and the track’s other patterns keep what they played. The bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead on pattern 1"
   },
   {
@@ -3062,6 +3146,7 @@
    "when": null,
    "effect": "write",
    "hint": "KEYS note",
+   "side": null,
    "help": "a note or a chord: Side buttons on a Harmonizer path shape the next root without entering notes; letting go of the last note key writes it on the cursor’s step and moves on one (on a drum grid black keys 1..11 write their rows, and the grid shows the 8 that hold the row)"
   },
   {
@@ -3095,6 +3180,7 @@
    "when": "roll_preview",
    "effect": "preview",
    "hint": null,
+   "side": null,
    "help": "piano roll only: toggle hearing notes during step record; starts on at power-on. SILENT means notes are still written but do not sound until playback"
   },
   {
@@ -3128,6 +3214,7 @@
    "when": "roll_silent",
    "effect": "preview",
    "hint": null,
+   "side": null,
    "help": "piano roll only: toggle hearing notes during step record; starts on at power-on. SILENT means notes are still written but do not sound until playback"
   },
   {
@@ -3160,6 +3247,7 @@
    "when": null,
    "effect": "chord",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -3192,6 +3280,7 @@
    "when": null,
    "effect": "rest",
    "hint": "LFO rest/tie",
+   "side": null,
    "help": "no key held: a rest, the cursor on one. Keys held: their notes go on through the next step; from the last step the tie goes on across the loop point to step 1, and a note tied round onto its own step becomes a drone that keeps sounding across passes (DRONE)"
   },
   {
@@ -3225,6 +3314,7 @@
    "when": null,
    "effect": "accent",
    "hint": "FX acc",
+   "side": null,
    "help": null
   },
   {
@@ -3257,6 +3347,7 @@
    "when": null,
    "effect": "cursor",
    "hint": "K4 move",
+   "side": null,
    "help": "no key held: the cursor, nothing written; past the last step it wraps to step 1. Keys held: each click right ties their notes onto the next step, as LFO does, so a long note is drawn by turning; each click left takes back the last tie, never before the step the notes started on, while all of them are still held"
   },
   {
@@ -3290,6 +3381,7 @@
    "when": null,
    "effect": "back_clear",
    "hint": "BLACK 10 del",
+   "side": null,
    "help": "the cursor back one step and that step cleared; on a drum grid whose black key 10 plays a row (10 rows or more), black key 10 writes that row and SEL + black key 10 goes back"
   },
   {
@@ -3324,6 +3416,7 @@
    "when": "!roll",
    "effect": "back_clear",
    "hint": "SEL+BLACK 10 del",
+   "side": null,
    "help": "a drum grid: the cursor back one step and that step cleared, also while black key 10 plays a row"
   },
   {
@@ -3356,6 +3449,7 @@
    "when": null,
    "effect": "live",
    "hint": null,
+   "side": null,
    "help": "the transport starts and step record goes on as a live take. Any start does the same (MIDI Start or Continue, FM-1 LINK, play once on its downbeat), with the count-in when COUNT-IN is on, and a stop brings step record back on the first step shown"
   },
   {
@@ -3388,6 +3482,7 @@
    "when": null,
    "effect": "end",
    "hint": "REC done",
+   "side": null,
    "help": "step record ends, the page stays (SEQ too)"
   },
   {
@@ -3420,6 +3515,7 @@
    "when": null,
    "effect": "take",
    "hint": "KEYS record",
+   "side": null,
    "help": "all 27 keys play the track and record their own pitch into the nearest step (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late each came as micro timing)"
   },
   {
@@ -3454,6 +3550,7 @@
    "when": null,
    "effect": "take_accent",
    "hint": "FX acc",
+   "side": null,
    "help": null
   },
   {
@@ -3487,6 +3584,7 @@
    "when": null,
    "effect": "live_erase_notes",
    "hint": null,
+   "side": "LFO erase notes",
    "help": "while REC records: SEQ held + LFO erases the notes of every recording track that start on the step it plays, and on each step the playhead reaches while LFO stays down (the bar says ERASE NOTES). A longer note from an earlier step keeps its length; notes played meanwhile go too. SEQ may be let go once LFO is down; neither SEQ’s release nor LFO’s does its own job"
   },
   {
@@ -3519,6 +3617,7 @@
    "when": null,
    "effect": "entry",
    "hint": "SELECT entry",
+   "side": null,
    "help": "the entry (a pattern and a shift per row)"
   },
   {
@@ -3551,6 +3650,7 @@
    "when": null,
    "effect": "entry_pattern",
    "hint": "K1 pat",
+   "side": null,
    "help": null
   },
   {
@@ -3584,6 +3684,7 @@
    "when": null,
    "effect": "add_entry",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -3617,6 +3718,7 @@
    "when": null,
    "effect": "dup_entry",
    "hint": "FX+K1 copy",
+   "side": null,
    "help": "a copy of the entry inserted before it"
   },
   {
@@ -3649,6 +3751,7 @@
    "when": null,
    "effect": "transpose",
    "hint": "K2 shift",
+   "side": null,
    "help": "the entry’s shift, −12..+12 (never on a drum track)"
   },
   {
@@ -3681,6 +3784,7 @@
    "when": null,
    "effect": "repeat",
    "hint": "K3 times",
+   "side": null,
    "help": "how many passes the entry plays before the next: ×1, ×2, ×4 or ×8 (the row shows X2..X8)"
   },
   {
@@ -3713,6 +3817,7 @@
    "when": null,
    "effect": "song_play",
    "hint": null,
+   "side": null,
    "help": "right: the song plays; left: the pattern again"
   },
   {
@@ -3744,7 +3849,8 @@
    "listed": true,
    "when": "song_runs",
    "effect": "song_cue",
-   "hint": null,
+   "hint": "LFO next",
+   "side": null,
    "help": "the cursor’s entry plays next, on every track together where the longest track’s pass ends, whatever passes the entry playing has left (the bar says SONG 1 PLAYS, NEXT 05); LFO on that entry again takes it back. Stopped, PLAY starts from the cursor’s entry"
   },
   {
@@ -3777,6 +3883,7 @@
    "when": null,
    "effect": "song",
    "hint": "ALGO song",
+   "side": null,
    "help": null
   },
   {
@@ -3809,6 +3916,7 @@
    "when": null,
    "effect": "pattern",
    "hint": "PRESET pat",
+   "side": null,
    "help": null
   },
   {
@@ -3842,6 +3950,7 @@
    "when": null,
    "effect": "delete_entry",
    "hint": "SEQ+REC del",
+   "side": "REC delete entry",
    "help": "asked first: REC again within 3 s deletes the entry"
   },
   {
@@ -3874,6 +3983,7 @@
    "when": null,
    "effect": "back_steps",
    "hint": "SEL back",
+   "side": null,
    "help": null
   },
   {
@@ -3906,6 +4016,7 @@
    "when": null,
    "effect": "menu_area",
    "hint": null,
+   "side": null,
    "help": "the next or previous area (TIME, MIDI, SOUND, LINK, SYSTEM), on its first page"
   },
   {
@@ -3938,6 +4049,7 @@
    "when": null,
    "effect": "menu_page",
    "hint": null,
+   "side": null,
    "help": "the area’s next or previous page, wrapping inside the area"
   },
   {
@@ -3970,6 +4082,7 @@
    "when": "menu_guide",
    "effect": "scroll",
    "hint": null,
+   "side": null,
    "help": "SYSTEM › GUIDE: its text"
   },
   {
@@ -4002,6 +4115,7 @@
    "when": "menu_page",
    "effect": "set",
    "hint": null,
+   "side": null,
    "help": "the settings, which act at once"
   },
   {
@@ -4033,7 +4147,8 @@
    "listed": true,
    "when": null,
    "effect": "patch",
-   "hint": null,
+   "hint": "PRESET patches",
+   "side": null,
    "help": null
   },
   {
@@ -4065,7 +4180,8 @@
    "listed": true,
    "when": null,
    "effect": "save_close",
-   "hint": null,
+   "hint": "SAVE close",
+   "side": null,
    "help": "saves (the settings too) and closes the menu"
   },
   {
@@ -4101,6 +4217,7 @@
    "when": null,
    "effect": "back",
    "hint": null,
+   "side": null,
    "help": "GLO closes the menu, back where you were; HOME first goes to the area’s first page, as on a device page, and there closes the menu"
   },
   {
@@ -4134,6 +4251,7 @@
    "when": "menu_run",
    "effect": "run_row",
    "hint": null,
+   "side": null,
    "help": "SYSTEM › UPDATE’s UPDATE MODE and FACTORY RESET and MIDI › PADS’s CLEAR ALL run only after their knob is turned right (armed for 5 s)"
   },
   {
@@ -4166,6 +4284,7 @@
    "when": null,
    "effect": "editor",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -4198,6 +4317,7 @@
    "when": null,
    "effect": "editor",
    "hint": null,
+   "side": null,
    "help": null
   },
   {
@@ -4230,6 +4350,7 @@
    "when": null,
    "effect": "editor",
    "hint": null,
+   "side": null,
    "help": "the editor’s rows, from the positions it sent (nothing before its first page)"
   },
   {
@@ -4275,6 +4396,7 @@
    "when": null,
    "effect": "editor",
    "hint": null,
+   "side": null,
    "help": "their work is done in the editor; the FM-1 says so (SANDBOX: SEQ IN EDITOR)"
   }
  ],
@@ -4997,6 +5119,106 @@
       "song-back"
      ],
      "text": "SEL back"
+    }
+   ]
+  },
+  {
+   "id": "song_2_runs",
+   "text": "ALGO song  PRESET pat  LFO next  SEL back",
+   "lead": null,
+   "items": [
+    {
+     "rows": [
+      "song-sel"
+     ],
+     "text": "ALGO song"
+    },
+    {
+     "rows": [
+      "song-preset"
+     ],
+     "text": "PRESET pat"
+    },
+    {
+     "rows": [
+      "song-cue"
+     ],
+     "text": "LFO next"
+    },
+    {
+     "rows": [
+      "song-back"
+     ],
+     "text": "SEL back"
+    }
+   ]
+  },
+  {
+   "id": "device",
+   "text": "PRESET: preset  HOME+ patch  PLAY+ tempo",
+   "lead": "PRESET:",
+   "items": [
+    {
+     "rows": [
+      "device-presets"
+     ],
+     "text": "preset"
+    },
+    {
+     "rows": [
+      "patch"
+     ],
+     "text": "HOME+ patch"
+    },
+    {
+     "rows": [
+      "tempo"
+     ],
+     "text": "PLAY+ tempo"
+    }
+   ]
+  },
+  {
+   "id": "device_plain",
+   "text": "PRESET: HOME+ patch  PLAY+ tempo",
+   "lead": "PRESET:",
+   "items": [
+    {
+     "rows": [
+      "patch"
+     ],
+     "text": "HOME+ patch"
+    },
+    {
+     "rows": [
+      "tempo"
+     ],
+     "text": "PLAY+ tempo"
+    }
+   ]
+  },
+  {
+   "id": "menu",
+   "text": "PRESET patches  SAVE close  GLO back",
+   "lead": null,
+   "items": [
+    {
+     "rows": [
+      "menu-patches"
+     ],
+     "text": "PRESET patches"
+    },
+    {
+     "rows": [
+      "menu-save"
+     ],
+     "text": "SAVE close"
+    },
+    {
+     "rows": [
+      "menu-back"
+     ],
+     "text": "GLO back"
     }
    ]
   }
