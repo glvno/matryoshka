@@ -276,3 +276,8 @@ v1.42.2 steps-patterns-dir
 v1.42.2 steps-song
 v1.42.2 steps-song-counted
 v1.42.2 steps-song-slim
+
+# v1.43.0, #1927 (D-1575): a pattern chosen that holds exactly what a track's pattern playing would play switches that
+#   track at once, its pass going on from the step it is on, instead of waiting for the pass end.
+v1.43.0 steps-ratchet-swing
+v1.43.0 steps-ratchet-swing-trig
