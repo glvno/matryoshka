@@ -57,6 +57,10 @@ ABORTED = {   # sessions left out of the page, and why (a run that stopped for t
                                    "attentive beat needed 65 actions): the limit, not the FM-1, ended it. The batch was restarted with a longer one.",
     "20261213-172039-house-sonnet": "bounded, a partial session from the batch's first restart, stopped within a minute.",
     "20261213-212241-rolls-sonnet": "bounded, the old serial loop's duplicate of rolls, stopped at its start (the parallel runner's rolls is the one shown).",
+    "20261213-203907-rolls-sonnet": "bounded, aborted when the batch was paused for calibration (2026-12-13).",
+    "20261213-222500-fill-sonnet": "bounded, aborted at its start when the batch was paused for calibration (2026-12-13).",
+    "20261213-222922-tempo-sonnet": "bounded, a cancelled calibration agent's run (40 actions, no tips, no judge), not part of the batch.",
+    "20261213-222924-patch-sonnet": "bounded, a cancelled calibration agent's run (40 actions, no tips, no judge), not part of the batch.",
     "20261213-172106-house-sonnet": "bounded, from the batch's second restart (--max-steps 150 turns, about 75 actions, below the attentive "
                                     "runs' 136): restarted with --max-steps 300 --budget 12 --timeout 320.",
 }
