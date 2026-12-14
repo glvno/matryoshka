@@ -563,6 +563,9 @@ STACK_UNTAKEN = {
         {("ds_fxd_key", "ds_fxd_key")}, "only form 2 calls itself, with form 0, which does not (pages_ui.c)"),
     ("fm1_ble_rf_exec", "fm1_ble_rf_exec"): (
         {("fm1_ble_rf_exec", "fm1_ble_rf_exec")}, "only depth 0 calls itself, with depth 1 (hal/fm1_ble_rf.h)"),
+    ("cap_w", "text_w"): (
+        {("text_w", "cap_w")}, "cap_w measures a keycap's label, OCT- or OCT+, which holds no keycap byte (6, 7), so that "
+                               "text_w measures no keycap (font_bc.c)"),
 }
 # (caller, target): (the function that points the register at target while it runs, why)
 STACK_POINTERS = {
