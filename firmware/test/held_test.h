@@ -461,6 +461,67 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
     scr_words(w, hl_word(e), -1);
     snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
 }
+/* MODERN's ring (SEQ + REC held 2 s; ENV held too: clear all, #552): its question drawn once, then each pass only the
+ * line's newly filled pixels, never the bar again (the owner on the test build, 2026-12-14); partway through, the screen
+ * is the screen with the ring drawn whole */
+static void held_ring_suite(void)
+{
+    static uint16_t inc[240 * 240];
+    uint32_t all, i, n, most, passes;
+    char m[224];
+    for (all = 0; all < 2u; all++) {
+        cfg.layout = 1;
+        if (!ct_enter(HS_DRUM, 0)) {
+            check("MODERN's ring: the drum grid opens", 0);
+            return;
+        }
+        later(NUDGE_MS + 100u);
+        if (all)
+            held_down(BTN_ENV, 100u);
+        held_down(BTN_SEQ, 100u);
+        held_down(BTN_REC, 40u);                        /* (its first pass: the question) */
+        for (most = 0, passes = 0; passes < 20u; passes++) {
+            lcd_px = 0;
+            later(40u);
+            most = lcd_px > most ? lcd_px : most;
+        }
+        memcpy(inc, fb, sizeof inc);
+        ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
+        loop();
+        for (i = 0, n = 0; i < 240u * 240u; i++)
+            n += inc[i] != fb[i];
+        snprintf(m, sizeof m, "MODERN's ring%s: the question on show, each pass after it at most %u px (its line's new part), "
+                 "drawn so the same as drawn whole (%u px differ)", all ? " with ENV (clear all)" : "", (unsigned)most, (unsigned)n);
+        check(m, on_screen(all ? "CLEAR ALL" : "CLEAR P") && most && most < 3u * 240u && !n);
+        held_up(BTN_REC);
+        held_up(BTN_SEQ);
+        if (all)
+            held_up(BTN_ENV);
+        later(NUDGE_MS + 100u);
+    }
+}
+/* MODERN: PLAY held + HOME locks its layer open and says so; the layer reopening locked does not put PLAY's tempo over
+ * that message */
+static void held_lock_suite(void)
+{
+    int said, kept;
+    cfg.layout = 1;
+    if (!ct_enter(HS_DEVICE, 0)) {
+        check("MODERN's lock: a device page opens", 0);
+        return;
+    }
+    later(NUDGE_MS + 100u);
+    held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+    tap(BTN_HOME);
+    later(100u);
+    said = on_screen("PLAY LOCKED");
+    held_up(BTN_PLAY);
+    later(400u);
+    kept = on_screen("tap tempo") && lay_lock_bit;
+    check("MODERN: PLAY held + HOME: PLAY LOCKED: HOME AGAIN CLOSES in the bar; PLAY let go, its layer stays open", said && kept);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+}
 static void held_modern_suite(void)
 {
     static uint16_t seen[HL_TABS];                       /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */
@@ -577,6 +638,8 @@ static void held_modern_suite(void)
     snprintf(m, sizeof m, "MODERN's held layers: each of the %u entries drawn where its row works (%u layers opened, %u entries wrong)",
              (unsigned)entries, (unsigned)opened, (unsigned)bad);
     check(m, entries > 0u && shown == entries && !bad);
+    held_ring_suite();
+    held_lock_suite();
     cfg.layout = 0;
     ct_reset();
 }

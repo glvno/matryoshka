@@ -87,6 +87,9 @@ static uint8_t ns_copy;                 /* NOTE SHEET's COPY TO: the step + 1, 0
 static uint8_t vp_moved;                /* a move of this hold began its undo (one undo for the hold's moves) */
 static uint32_t ring_t0;                /* the ring: fm1_ms | 1 of REC's press, 0 none */
 static uint8_t ring_all;                /* .. ENV held at REC's press: every pattern and song */
+#define RING_UNDRAWN 0xFFu
+static uint8_t ring_x;                  /* .. its line's pixels drawn; RING_UNDRAWN: its question not drawn yet */
+static uint32_t ring_until;             /* .. the msg_until it set last (another value: something else drew the bar) */
 static int8_t erase_key = -1;           /* SEQ + REC + a key while the transport runs: that key (its notes go as the
                                          * playhead passes), -1 none */
 static uint8_t erase_note, erase_pos = 0xFFu;   /* .. its pitch, the step it last erased */
@@ -4329,6 +4332,7 @@ static void ring_start(int all)
 {
     ring_t0 = fm1_ms | 1u;
     ring_all = (uint8_t)all;
+    ring_x = RING_UNDRAWN;
     erase_key = -1;
 }
 static void ring_stop(int said)
@@ -4341,7 +4345,8 @@ static void ring_stop(int said)
     else
         header_draw();
 }
-/* each pass (panel.c's binding): let go, it stops; full, it acts; else its question and how far it has filled */
+/* each pass (panel.c's binding): let go, it stops; full, it acts; else its question, drawn once (again when anything else
+ * drew the bar: msg_until is no longer the ring's), and the line's pixels filled since the last pass */
 static void ring_poll(void)
 {
     char m[40], name[TRACK_NAME_MAX + 8];
@@ -4367,19 +4372,25 @@ static void ring_poll(void)
         }
         return;
     }
-    if (ring_all)
-        put(m, "CLEAR ALL PATTERNS AND SONGS?")[0] = 0;
-    else if (page == PAGE_SONG)
-        put(put2(put(m, "DELETE ENTRY "), song_cur + 1), "?")[0] = 0;
-    else {
-        seq_name(seq_trk, name);
-        put(put(put(put2(put(m, "CLEAR P"), eng_pattern() + 1), " OF "), name), "?")[0] = 0;
+    if (ring_x == RING_UNDRAWN || msg_until != ring_until) {
+        if (ring_all)
+            put(m, "CLEAR ALL PATTERNS AND SONGS?")[0] = 0;
+        else if (page == PAGE_SONG)
+            put(put2(put(m, "DELETE ENTRY "), song_cur + 1), "?")[0] = 0;
+        else {
+            seq_name(seq_trk, name);
+            put(put(put(put2(put(m, "CLEAR P"), eng_pattern() + 1), " OF "), name), "?")[0] = 0;
+        }
+        fit(m, &FONT_S, 232u);
+        ui_msg(m, 0);                            /* (msg_text: a whole redraw puts the question back, panel_draw) */
+        ring_x = 0;
     }
-    fit(m, &FONT_S, 232u);
-    bar_text(m, C_FG);
-    msg_until = fm1_ms + 300u;
+    msg_until = ring_until = fm1_ms + 300u;      /* (on show while it fills: the page's header waits) */
     x = t * 240u / RING_MS;
-    lcd_fill(0, bar_h() - 3u, x, 3, C_RED);      /* (the ring: a line filling across the bar's foot) */
+    if (x > ring_x) {                            /* (the ring: a line filling across the bar's foot) */
+        lcd_fill(ring_x, bar_h() - 3u, x - ring_x, 3, C_RED);
+        ring_x = (uint8_t)x;
+    }
 }
 
 /* ---- SEQ + REC + a key while the transport runs (MODERN): the key's notes on the shown track (a drum row's, the roll's

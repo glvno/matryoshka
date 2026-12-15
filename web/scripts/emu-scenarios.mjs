@@ -7272,15 +7272,19 @@ async function main() {
       await check('modernClear: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await modern('modernClear', async () => {
         await emu.tap(B.seq, 120);
-        const before = await notesUntil((ns) => ns.length > 0);
-        await check('modernClear: the SEQ page, the kit\'s pattern has hits', (await emu.waitText('ALGO track', 3000)) && before.length > 0, fmt(before));
+        const shown = await emu.waitText('ALGO track', 3000);
+        for (const k of [0, 4, 8]) await emu.tap(WHITE[k]);   // (the 808 Kit ships silent: MODERN's drum grid, WHITE step)
+        const before = await notesUntil((ns) => ns.length >= 3);
+        await check('modernClear: the SEQ page, three hits put on the kit\'s pattern', shown && before.length >= 3, fmt(before));
         await emu.key(B.seq, true);
         await emu.elapse(150);
         await emu.key(B.rec, true);
         await check('modernClear: SEQ + REC held: the question in the top bar', await emu.waitText('CLEAR P', 1500));
         await emu.elapse(700);
         await emu.key(B.rec, false);
-        await check('modernClear: let go before 2 s: NOT CLEARED, the hits stay', (await emu.waitText('NOT CLEARED', 1500)) && (await trackNotes()).length === before.length);
+        await check('modernClear: let go before 2 s: NOT CLEARED, the hits stay', (await emu.waitText('NOT CLEARED', 1500)) && (await trackNotes()).length === before.length,
+          fmt(await trackNotes()));
+        await emu.snap('modern-not-cleared');
         await emu.elapse(400);
         await emu.key(B.rec, true);
         await emu.elapse(2600);
@@ -7295,6 +7299,7 @@ async function main() {
         await emu.key(B.home, false);
         ns = await notesUntil((x) => x.length === before.length);
         await check('modernClear: HOME + OCT-: UNDONE, the hits back', (await emu.waitText('UNDONE', 2000)) && ns.length === before.length, fmt(ns));
+        await emu.snap('modern-undone');
         await emu.elapse(400);
         await emu.key(B.home, true);
         await emu.elapse(150);
@@ -7350,7 +7355,8 @@ async function main() {
           && !!(await until(async () => ((await T()).armed.length > n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
         await emu.elapse(1000);
         await hold();
-        await check('modernSel: held 1 s again: DISARMED, the editor\'s set as it was', (await emu.waitText('DISARMED', 2000))
+        await check('modernSel: held 1 s again: DISARMED (nothing armed left: KEYS WIRED), the editor\'s set as it was',
+          (await emu.waitText(n0 ? 'DISARMED' : 'KEYS WIRED', 2000))
           && !!(await until(async () => ((await T()).armed.length === n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
       });
     },
