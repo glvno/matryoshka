@@ -21,7 +21,7 @@ import { drawerScope, effectSettings, rebuildDrawer, resolveEffects, type KnownE
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, type Patch } from './patch';
-import { binaryPage, DEV_TABLE, encodePatch, LABEL_RULES, toQ16 } from './patchbin';
+import { binaryPage, DEV_TABLE, DEVICE, encodePatch, LABEL_RULES, layout, toQ16 } from './patchbin';
 import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
@@ -242,6 +242,47 @@ describe('#1738: a user drawer preset of another factory instrument\'s chain, it
   }
 });
 
+describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the rebuilt patch within 3,840 B, its preset name kept (D-284, D-1807)', () => {
+  // (Cassia 1 as the editor sends it (format 73, no text table), Monolith D's chain picked on the FM-1 as its PRESET turn
+  // picks it; each MIDI map adds 5 B, so the rebuilt patch walks across the edge. The editor counts 12 B for the
+  // instrument's preset name whatever its length; the FM-1 used to rebuild a copy that fitted only without the name and
+  // leave the name out: a patch the editor calls over and does not send or store. The editor's count here is that of the
+  // layout the FM-1 holds (layout's base form), which the FM-1's copy matches byte for byte (#1738))
+  it('Cassia 1 + Drive, Chorus, Delay, Reverb, Compressor, 0 to 8 MIDI maps', async () => {
+    const mono = PRESETS['Monolith D'](), ma = mono.assemblies!.find((a) => drawerScope(mono, a)?.effects.length)!;
+    const fx = resolveEffects(mono, ma, presetsOf(mono, ma).find((x) => x.factory && drawerPresetInfo(x))!, drawerScope(mono, ma)!);
+    if (typeof fx === 'string') throw new Error(fx);
+    const make = PRESETS['Cassia 1'], probe = make(), id = probe.assemblies!.find((a) => drawerScope(probe, a)?.effects.length)!.id;
+    const made = make();
+    rebuildDrawer(made, drawerScope(made, made.assemblies!.find((x) => x.id === id)!)!, fx);
+    const preset = capturePreset(made, made.assemblies!.find((x) => x.id === id)!, 'ZZ CHAIN');
+    const words = encodePresetV2({ values: preset.values, drawer: fx.map((e) => e.structure), settings: preset.settings });
+    const rows = layout(probe).devs.find((d) => d.asm === id)!.pages.flatMap((pg) => pg.rows);
+    const diffs: string[] = [];
+    let fits = 0, over = 0;
+    for (let k = 0; k <= 8; k++) {
+      const before = make();
+      before.midiLearn = rows.slice(0, k).map((r, i) => ({ src: i + 1, module: r.module, param: r.param }));
+      const ed = structuredClone(before);
+      expect(applyPreset(ed, ed.assemblies!.find((x) => x.id === id)!, preset, true)).toBe(true);
+      const held = encodePatch(before), { base } = layout(ed), takes = base.bytes <= DEVICE.bytes;
+      expect(base.v).toBe(held[1]);
+      const ui = await Fm1Ui.create(bytes);
+      expect(ui.load(held, 'CASSIA 1')).toBe(0);
+      const r = ui.presetLoad(binaryPage(before, `a${id}`, 0)![0], drawerPresetInfo(preset)!.baseStructure, preset.name, words)!;
+      expect(r.put).toBe(0);
+      const rebuilt = r.status === 0;
+      if (takes) fits++;
+      else over++;
+      if (rebuilt !== takes) diffs.push(`${k} maps: the editor counts ${base.bytes} B, the FM-1 ${rebuilt ? `rebuilt it (${r.bin.length} B)` : 'did not rebuild it'}`);
+      else if (rebuilt && !parseBinary(r.bin)?.extras.some((e) => e.preset === preset.name)) diffs.push(`${k} maps: the FM-1 left the preset name out`);
+      else if (rebuilt && r.bin.length !== encodePatch(ed).length) diffs.push(`${k} maps: the FM-1's copy is ${r.bin.length} B, the editor's ${encodePatch(ed).length} B`);
+    }
+    expect(diffs).toEqual([]);
+    expect(fits).toBeGreaterThan(0);
+    expect(over).toBeGreaterThan(0);
+  }, 240_000);
+});
 describe('#1788: a send-mode drawer (a wet effect as its kernel alone, its one-jack return beside the dry sound) rebuilt by the FM-1 and by the editor: the same bytes', () => {
   const known = (name: string, send: boolean): KnownEffect => {
     const def = catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === name)!, { send });

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: an FX drawer the FM-1 rebuilds keeps its preset name, and the editor can always send the result back** (issue #1735, [D-1807](docs/ledger/patches-and-presets.md#D-1807)). When you load a drawer preset with a different chain on the FM-1, it rebuilds the instrument's FX drawer. Right at the edge of a patch's 3,840 bytes, the FM-1 used to make the rebuilt patch fit by leaving the preset's name out. The editor keeps 12 bytes for that name, so it then counted the patch as over and would not send or store it. The FM-1 now keeps the same room: a rebuild that fits only without it is refused, and the bar says FX DRAWER NOT REBUILT, as for any rebuild that does not fit.
+
 ## 1.44.0 — 2026-12-15
 
 - **Firmware 1.44.0: held buttons show what they do, the FM-1 asks before it drops unsaved work, and swing on eighth notes** ([D-1774](docs/ledger/releases.md#D-1774)). Hold SEQ, PLAY, REC, SEL, FX, LFO or ENV alone for a moment and the screen shows what that button does with the other controls on the page; what each combination does is unchanged. A patch change on the FM-1 asks SAVE CHANGES? when the patch has unsaved changes, and a dot before the name shows them. In step record you can fix one note of a chord, swing can move eighth notes, and the 808 and 909 Kits' SC OUT ducks by how loud the kick plays. Install it from the editor's Install firmware panel, then install the factory sounds when the editor offers them. Patches and saved patterns that use SWING NOTE 8THS need firmware 1.44.
