@@ -683,7 +683,8 @@ writeFileSync(new URL('../../firmware/test/pattern_cases.h', import.meta.url), p
 // the stored samples' codec and pieces, cross-language (adpcm-vectors.ts; firmware/test/adpcm_test.c, samplestore_test.c)
 writeFileSync(new URL('../../firmware/test/adpcm_cases.h', import.meta.url), adpcmCasesHeader());
 writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), controlsHeader(
-  readFileSync(new URL('../../firmware/src/help_ui.c', import.meta.url), 'utf8'), readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8')));
+  readFileSync(new URL('../../firmware/src/help_ui.c', import.meta.url), 'utf8'), readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../firmware/src/panel.c', import.meta.url), 'utf8')));
 { // the README's list of the FM-1's controls (between its controls markers), from the same table
   const readme = new URL('../../README.md', import.meta.url);
   writeFileSync(readme, readmeWithControls(readFileSync(readme, 'utf8')));
