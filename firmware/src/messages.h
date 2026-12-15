@@ -54,6 +54,7 @@
 #define MIDI_OUT_LINK 4u
 #define MSG_OCTAVE "OCTAVE "                            /* then +1, 0, -1 */
 #define MSG_TEMPO "TEMPO "                              /* then the bpm */
+#define MSG_TURN_PRESET ": TURN PRESET"                 /* after TEMPO n, PLAY held */
 #define MSG_TEMPO_MIDI_CLOCK "TEMPO: MIDI CLOCK"
 #define MSG_TAP "TAP: TAP AGAIN"                        /* the tap tempo's first tap (PLAY held + GLO, D-1463) */
 #define MSG_CHORD "CHORD: "                             /* then the chord's name */
@@ -120,6 +121,7 @@
 #define MSG_SCENE "SCENE "                              /* a scene loaded in place (#1481): SCENE 3: DROP */
 #define MSG_SCENE_LEFT " LEFT OUT"                      /* SCENE 3: 2 LEFT OUT (devices whose preset did not load) */
 #define MSG_SCENE_NONE "NOTHING FITS"                   /* SCENE 3: NOTHING FITS (nothing changed) */
+#define MSG_SEQ_HELD "SEQ HELD +"                       /* SEQ's sidebar's title (help_ui.c seq_side_draw, D-1489) */
 #define MSG_SCENE_UPDATED " UPDATED"                    /* SCENE 3 UPDATED (the hold over a scene of the patch playing) */
 
 /* the menu (menu.c) */

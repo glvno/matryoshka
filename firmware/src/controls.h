@@ -294,72 +294,25 @@ static const char *const BIND_WHAT[BIND_N] = {
     "CLASSIC keys: up any: palette_up"};
 #endif
 
-/* the held layers (held_ui.c, D-1900): a button of HL_BTN held alone a moment shows the rows held with it that work where
- * the FM-1 is. Row i: its control then its word at HL_TXT + HL_AT[i], each ending in a 0; shown when
- * HC_FN[HL_COND[i] & 63]() is not HL_COND[i] >> 7; HL_KEYROW: it labels the keys (the key side), else a bar entry.
- * Button b's rows in state s: HL_LIST[HL_START[b * HS_COUNT + s]] up to HL_START[b * HS_COUNT + s + 1]. HL_NAMES:
- * each button's name in 4 bytes, ended by a 0 when shorter */
-#define HL_NB 8u
-#define HL_NAMES "SEQ" "\000" "PLAY" "HOME" "ENV" "\000" "REC" "\000" "SEL" "\000" "FX" "\000" "\000" "LFO" "\000"
-static const uint8_t HL_BTN[HL_NB] = {11, 12, 8, 4, 13, 3, 2, 5};
-#define HL_SEQ 0u
-#define HL_PLAY 1u
-#define HL_HOME 2u
-#define HL_ENV 3u
-#define HL_REC 4u
-#define HL_SEL 5u
-#define HL_FX 6u
-#define HL_LFO 7u
-#define HL_N 43u
-#define HL_KEYROW 64u
-#define HL_MAX 14u   /* the most rows a button and state list */
-static const char HL_TXT[] = "PRESET" "\000" "tempo" "\000"
-    "GLO" "\000" "tap tempo" "\000"
-    "PRESET" "\000" "patches" "\000"
-    "BLACK" "\000" "palette" "\000"
-    "BLACK" "\000" "1 s: save" "\000"
-    "SAVE" "\000" "save preset" "\000"
-    "BLACK" "\000" "arm" "\000"
-    "BLACK" "\000" "mute" "\000"
-    "WHITE" "\000" "solo" "\000"
-    "PLAY" "\000" "play once" "\000"
-    "FX" "\000" "fill" "\000"
-    "FX" "\000" "twice: latch fill" "\000"
-    "GLO" "\000" "undo" "\000"
-    "\001-\004" "\000" "erase locks" "\000"
-    "LFO" "\000" "erase notes" "\000"
-    "SEL" "\000" "MIDI learn" "\000"
-    "\001-\004" "\000" "fine" "\000"
-    "SELECT" "\000" "nudge" "\000"
-    "KEY" "\000" "jump there" "\000"
-    "OCT-/+" "\000" "8 rows" "\000"
-    "WHITE" "\000" "accent" "\000"
-    "WHITE" "\000" "tie" "\000"
-    "FX" "\000" "row drone" "\000"
-    "WHITE" "\000" "step rec" "\000"
-    "SAVE" "\000" "keep copy" "\000"
-    "PRESET" "\000" "pattern" "\000"
-    "SAVE" "\000" "copy" "\000"
-    "REC" "\000" "clear" "\000"
-    "HOME" "\000" "clear all" "\000"
-    "SEL" "\000" "patterns" "\000"
-    "OCT+" "\000" "double" "\000"
-    "OCT-" "\000" "halve" "\000"
-    "ALGO/SELECT" "\000" "shift" "\000"
-    "\003" "\000" "swing note" "\000"
-    "FX" "\000" "preview off" "\000"
-    "FX" "\000" "preview on" "\000"
-    "KEYS" "\000" "accent" "\000"
-    "KEY" "\000" "add/delete" "\000"
-    "BLACK 10" "\000" "back" "\000"
-    "KEYS" "\000" "accent" "\000"
-    "LFO" "\000" "erase notes" "\000"
-    "\001" "\000" "duplicate" "\000"
-    "REC" "\000" "delete entry" "\000";
-static const uint16_t HL_AT[HL_N] = {0, 13, 27, 42, 56, 72, 89, 99, 110, 121, 136, 144, 165, 174, 190, 206, 221, 230, 243, 258, 272, 285, 295, 308, 323, 338, 353, 363, 373, 388, 401, 413, 424, 442, 455, 470, 484, 496, 511, 525, 537, 553, 565};
-static const uint8_t HL_COND[HL_N] = {0, 0, 0, 64, 64, 3, 70, 70, 70, 6, 6, 6, 6, 21, 21, 146, 0, 0, 74, 17, 64, 64, 0, 64, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 12, 13, 0, 74, 138, 0, 0, 0, 0};
-static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 8, 14, 28, 42, 50, 57, 63, 63, 69, 71, 73, 75, 77, 79, 81, 83, 85, 87, 92, 95, 98, 101, 104, 107, 109, 109, 112, 113, 114, 115, 116, 117, 118, 119, 119, 120, 121, 122, 124, 126, 127, 128, 129, 129, 130, 130, 130, 132, 135, 135, 135, 135, 135, 140, 140, 140, 142, 144, 145, 146, 146, 146, 147, 147, 147, 149, 149, 149, 149, 149, 149, 149};
-static const uint8_t HL_LIST[149] = {7, 8, 9, 10, 11, 12, 13, 14, 7, 8, 9, 10, 11, 12, 7, 8, 9, 10, 11, 12, 26, 30, 31, 32, 27, 28, 29, 33, 7, 8, 9, 10, 11, 12, 26, 30, 31, 32, 33, 27, 28, 29, 7, 8, 9, 10, 11, 12, 40, 33, 7, 8, 9, 10, 11, 12, 42, 7, 8, 9, 10, 11, 12, 7, 8, 9, 10, 11, 12, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 16, 15, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 3, 4, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 23, 6, 23, 6, 6, 6, 6, 25, 19, 25, 17, 18, 34, 35, 37, 38, 19, 20, 24, 24, 39, 39, 41, 36, 21, 22};
+/* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
+ * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
+ * CTL_END after the last */
+#define SIDE_N 18u
+#define SIDE_MAX 14u
+static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "\001-\004", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "\003", "LFO", "REC"};
+static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "swing note", "erase notes", "delete entry"};
+static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0};
+static const uint8_t SIDE_TAB[HS_COUNT][15] = {
+    {0, 1, 2, 3, 4, 5, 6, 7, CTL_END},   /* device */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* env */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, 15, CTL_END},   /* drum */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 15, 9, 10, 11, CTL_END},   /* roll */
+    {0, 1, 2, 3, 4, 5, 16, 15, CTL_END},   /* live */
+    {0, 1, 2, 3, 4, 5, 17, CTL_END},   /* song */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* menu */
+    {CTL_END},   /* sandbox */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* step */
+};
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */

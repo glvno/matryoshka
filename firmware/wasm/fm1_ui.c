@@ -162,7 +162,6 @@ static void ui_steps_chord_button(uint32_t track, uint32_t b, int down)
 #define eng_note_on ui_note_on
 #define eng_note_off ui_note_off
 #include "../src/pal_ui.c"                     /* the palette's keys and overview (#1196): pal_request, pal_save below */
-#include "../src/held_ui.c"                         /* the held layers (D-1900) */
 #define PANEL_ALIGN                             /* (panel_align: following an FM-1, its GUIDE_NOW puts the copy back in line) */
 #include "../src/panel.c"
 #undef eng_steps_chord_button
