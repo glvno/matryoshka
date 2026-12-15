@@ -7820,7 +7820,7 @@ int main(void)
                 panel_edges(0, 1u << BTN_HOME);
                 loop();
                 dfine = eng_get_param(m, j) - v0;
-                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, def_pname(dn, j), (int)dc, (int)dfine, (int)def_pstep(dn, j));
+                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", def_name(dn), def_pname(dn, j), (int)dc, (int)dfine, (int)def_pstep(dn, j));
                 check("a log row, HOME held: under a click, not under the editor's step", dfine > 0 && dfine <= dc && dfine >= def_pstep(dn, j));
             } else {
                 printf("      (no log row on Elvira 2's pages)\n");
