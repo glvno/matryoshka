@@ -365,7 +365,6 @@ static void ct_reset(void)
     sr_preview = 1;
     cfg.row_quiet = 0;
     lay_unlock(0);                                  /* (MODERN: no layer locked, nothing waiting, ringing or erasing) */
-    lp_btn = 0xFFu;
     rec_wait = 0;
     ring_t0 = 0;
     erase_key = -1;
@@ -649,13 +648,16 @@ static int ct_enter(uint32_t s, uint32_t v)
             ct_seq(0, 0, 0);
             return seq_map() >= 0;
         }
-        if (v == 4u) {                                  /* (running: MODERN's SEQ + REC + a key erases as it plays) */
+        if (v == 4u) {                                  /* (a take: MODERN's REC + a key erases as it plays; the SEQ page
+                                                         * armed its track) */
             if (ct_load("808 KIT"))
                 return 0;
             ct_seq(0, 0, 0);
             tap(BTN_PLAY);
             blocks(10);
-            return eng_transport_running();
+            tap(BTN_REC);
+            blocks(10);
+            return seq_rec && eng_transport_running();
         }
         if (v > 2 || ct_load(v == 2 ? "<7PH" : "808 KIT"))
             return 0;
@@ -668,14 +670,6 @@ static int ct_enter(uint32_t s, uint32_t v)
                 return 0;
             ct_seq(0, 0, 0);
             return seq_map() < 0;
-        }
-        if (v == 5u) {                                  /* (running: MODERN's SEQ + REC + a key erases as it plays) */
-            if (ct_load("<7PH"))
-                return 0;
-            ct_seq(1, 0, 0);
-            tap(BTN_PLAY);
-            blocks(10);
-            return eng_transport_running();
         }
         if (v > 1 || ct_load("<7PH"))
             return 0;
@@ -898,25 +892,13 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         if (r->hold != CH_NONE)
             ct_up(r->hold);
     } else if (r->hold == CH_STEP) {                    /* (MODERN: step record's cursor is the held step, no key held) */
-        uint32_t n = ct_white(CT_STEP), stops = 0, k;
+        uint32_t n = ct_white(CT_STEP);
         if (!sr_on)
             ct_key(n, 1);
         if (r->effect == CE_LOCK)
-            stops = ctl_modern ? 3u : 1u;               /* (MODERN: the grid, STEP, NOTE SHEET, then the device's pages) */
-        else if (r->effect == CE_STEP_VALUES)
-            stops = 1;
-        else if (ctl_modern && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO || r->effect == CE_RATCHET))
-            stops = 2;
-        for (k = 0; k < stops; k++)
-            enc(1, 1);
-        if (r->effect == CE_STEP_VALUES)                /* (K2: the velocity, on a drum grid too; K1's pitch is the row's there) */
-            enc(3, dir);
-        else if (r->effect == CE_NOTE_COPY)
-            enc(3, 7);                                  /* (COPY TO step 7, empty in the fixtures) */
-        else
-            ct_part(&r->alt[alt], r->how, dir, r->hold);
-        if (sr_on && r->effect == CE_NOTE_COPY)
-            enc(1, -1);                                 /* (step record: leaving NOTE SHEET copies) */
+            enc(1, 1);                                  /* (ALGO: the device's first page to lock) */
+        ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? 1 : dir, r->hold);   /* (MODERN's K4: from
+                                                         * 100 % on the right) */
         ct_held_lpg = seq_lpg;
         if (!sr_on)
             ct_key(n, 0);
@@ -929,6 +911,17 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         ct_down(BTN_SEQ);
         ct_part(&r->alt[alt], r->how, dir, BTN_SEQ);
         ct_up(BTN_SEQ);
+    } else if (r->effect == CE_ERASE_KEY) {             /* (MODERN: REC held + a key during a take; the playhead passes its
+                                                         * notes, a pass and more) */
+        uint32_t key = ct_note_key(), k;
+        ct_down(r->hold);
+        ct_key(key, 1);
+        for (k = 0; k < 120u; k++) {
+            blocks(20);
+            loop();
+        }
+        ct_key(key, 0);
+        ct_up(r->hold);
     } else if (r->hold != CH_NONE) {
         ct_down(r->hold);
         if (r->effect == CE_LIVE_ERASE_NOTES) {         /* (#1900: the erase lasts while its button is down, the playhead
@@ -951,8 +944,9 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
  * (D-1577), so the step gets one */
 static void ct_prep(const ctl_row_t *r)
 {
-    if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_STEP_VALUES
-        || ((r->effect == CE_MICRO || r->effect == CE_RATCHET) && r->hold == CH_STEP)) && !vp_word(ct_mod, sr_k)) {
+    if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO
+        || ((r->effect == CE_RATCHET || r->effect == CE_CHANCE || r->effect == CE_VELOCITY || r->effect == CE_LENGTH) && r->hold == CH_STEP))
+        && !vp_word(ct_mod, sr_k)) {
         eng_steps_toggle((uint32_t)ct_mod, sr_k, seq_map() >= 0 ? seq_grid_note(seq_map(), seq_row) : 60u, STEP_VEL);
         seq_sync(ct_mod);                               /* (MODERN: step record's cursor's step holds a note to edit) */
         loop();

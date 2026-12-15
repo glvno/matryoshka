@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The FM-1 tab's copy following a connected FM-1 that reports its panel (copy-edits.ts, #552), on the real firmware UI as
-// WebAssembly in MODERN. MODERN's SEQ + REC ring and ENV + SEQ + REC clear all end on the copy's own clock, after the
+// WebAssembly in MODERN. MODERN's SEQ + REC ring and ENV + REC clear all end on the copy's own clock, after the
 // presses it replayed. In the emulator check, the copy's 2 s ran out while the FM-1 had counted 0.7 s, and its clear went
 // to the FM-1 as TRACK. While the copy follows such an FM-1, none of its edits gets out, whenever it makes them; alone, they
 // all do.
@@ -56,17 +56,16 @@ async function copy(follows: boolean): Promise<Copy> {
   return { ui, at, tap, emitted, passed, dropped: () => dropped };
 }
 
-/** SEQ + REC held (ENV first: clear all), the copy's clock run on by `ms` after REC's press */
+/** SEQ + REC held (ENV + REC: clear all), the copy's clock run on by `ms` after REC's press */
 function ring(c: Copy, ms: number, all = false): string[] {
-  if (all) { c.ui.button(BUTTONS.env, true); c.at(150); }
-  c.ui.button(BUTTONS.seq, true);
+  const by = all ? BUTTONS.env : BUTTONS.seq;
+  c.ui.button(by, true);
   c.at(150);
   c.ui.button(BUTTONS.rec, true);
   const atPress = [...c.emitted];
   c.at(ms);
   c.ui.button(BUTTONS.rec, false);
-  c.ui.button(BUTTONS.seq, false);
-  if (all) c.ui.button(BUTTONS.env, false);
+  c.ui.button(by, false);
   c.at(100);
   return atPress;
 }
@@ -90,7 +89,7 @@ describe('the copy of a followed FM-1 sends none of its edits (#552)', () => {
     expect(c.emitted).toEqual([]);
   });
 
-  it('ENV + SEQ + REC held 2 s: clear all on the copy\'s clock gets out alone, not while it follows', async () => {
+  it('ENV + REC held 2 s: clear all on the copy\'s clock gets out alone, not while it follows', async () => {
     const alone = await copy(false);
     ring(alone, 2100, true);
     expect(alone.passed).toContain('patternOp');
@@ -106,7 +105,7 @@ describe('the copy of a followed FM-1 sends none of its edits (#552)', () => {
     expect(c.emitted).toEqual([]);
   });
 
-  it('undo, redo, SEQ + SAVE, ENV + SAVE and a held step\'s move: nothing gets out while it follows', async () => {
+  it('undo, redo, SEQ + SAVE, ENV + SAVE and a held step\'s move, velocity and copy: nothing gets out while it follows', async () => {
     const c = await copy(true);
     ring(c, 2100);
     const hold = (b: number, then: () => void): void => { c.ui.button(b, true); c.at(150); then(); c.ui.button(b, false); c.at(150); };
@@ -115,10 +114,11 @@ describe('the copy of a followed FM-1 sends none of its edits (#552)', () => {
     hold(BUTTONS.home, () => c.tap(BUTTONS.octDown));
     hold(BUTTONS.seq, () => c.tap(BUTTONS.save));       // the pattern copied to the next
     hold(BUTTONS.env, () => c.tap(BUTTONS.save));       // a new pattern
-    c.ui.keys(1 << HITS[1]);                            // a held step: K1 moves it, K2 copies it at its release
+    c.ui.keys(1 << HITS[1]);                            // a held step: K1 moves it, K2 its velocity, SAVE copies it
     c.at(300);
     c.ui.encoder(ENCODERS.k1, 1);
     c.ui.encoder(ENCODERS.k2, 2);
+    c.tap(BUTTONS.save);
     c.at(100);
     c.ui.keys(0);
     c.at(100);

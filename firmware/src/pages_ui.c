@@ -883,8 +883,8 @@ static void menu_value(uint32_t row, char *out);
 static const char *const ROW_NAME[MR_COUNT];            /* menu.c: each row's name */
 static uint8_t menu_armed = MR_COUNT;                   /* menu.c: the row a turn armed for GLO's hold (MR_COUNT: none) */
 static const char *map_label(void);                     /* midi_learn.c: MIDI > LEARN's mapping row's label */
-static uint32_t vp_kind(void);                          /* seq_ui.c: MODERN's page of values on show (a held step's, the
-                                                         * track's defaults), 0 none; the page, a row's value, bar, turn */
+static uint32_t vp_kind(void);                          /* seq_ui.c: MODERN's page of values on show (the track's
+                                                         * defaults), 0 none; the page, a row's value, bar, turn */
 static const ppage_t *vp_page(void);
 static char *vp_value(uint32_t row, char *p);
 static uint32_t vp_bar(uint32_t row, uint32_t width);
@@ -955,7 +955,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC ? ((link_sync & 3u) == LSYNC_FOLLOW ? width : (link_sync & 3u) ? width / 2u : 0u)   /* (OFF, LEAD, FOLLOW) */
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
-         : row >= MR_ST_PITCH && row <= MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
+         : row == MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
          : row == MR_CONTROLS ? cfg.layout * width
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
@@ -1078,8 +1078,8 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
     *par = j;
     if (m == SETTING_ROW) {                             /* GLO: an FM-1 setting, one step a click, applied here (CLOCK IN
                                                          * DELAY's 200 steps: turned fast, five, as a device page's row) */
-        if (j >= MR_ST_PITCH && j <= MR_SWING_NOTE)
-            vp_step(j, clicks, fast);                   /* (MODERN's pages of values: seq_ui.c) */
+        if (j == MR_SWING_NOTE)
+            vp_step(j, clicks, fast);                   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
         else
             setting_step(j, (j == MR_CLK_DELAY || j == MR_BPM) && fast ? clicks * 5 : clicks);
         *v = 0;
@@ -1194,8 +1194,7 @@ static int pages_map_move(uint32_t m, uint32_t j, int32_t u, uint32_t slot, uint
     if (pg == pages_now()) {                            /* (on screen: the row moves where it is, #298) */
         pg_row_dirty |= (uint8_t)(1u << k);
         lag_note(k, *mod, *par);
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
     }
     eng_knob_param(ENG_KNOBS + slot % ENG_MAP_RAMPS, *mod, *par, *v);
     m1_patch_param(*mod, *par, *v);
@@ -2473,8 +2472,7 @@ static void screen_patch(void)
     pages_ensure();
     if (!booting && page == 0 && !sb_on && pg_plain && toast_wanted()) {
         ui_full = 0;
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
         return;
     }
     screen_idle();
@@ -2511,8 +2509,7 @@ static int pages_stop(void)
 {
     if (!pages_waiting || !pages_waiting())
         return 0;
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
     return 1;
 }
 
@@ -3075,7 +3072,7 @@ static void fx_head_follow(void)
 {
     if (page == 0u && !sb_on && pg_plain && hd_ok && hd_drawn.mode == HM_DEV && head_free()
         && (uint32_t)fx_page_off() != hd_drawn.off)
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
 }
 /* the effect FX goes to (pages_ensure first): the first of the drawer of the instrument on show (an effect's page counts
  * as its drawer's instrument's), else of the first armed instrument with one, else of the Output drawer, the first that

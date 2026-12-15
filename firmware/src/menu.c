@@ -33,8 +33,7 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
                                               "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
                                               "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET",
-                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "PITCH", "VELOCITY", "LENGTH", "CHANCE",
-                                              "MOVE TO", "COPY TO", "MICRO", "RATCHET", "SWING NOTE"};
+                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "SWING NOTE"};
 #ifdef CTL_FROZEN                               /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to show) */
 #define INFO_N 7u
 static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};
@@ -250,8 +249,7 @@ static void menu_value(uint32_t row, char *out)
         break;
     }
     case MR_CONTROLS: p = put(p, CTL_LAYOUT_NAME[cfg.layout]); break;   /* (#552: CLASSIC, MODERN) */
-    case MR_ST_PITCH: case MR_ST_VEL: case MR_ST_LEN: case MR_ST_CHANCE: case MR_NS_MOVE: case MR_NS_COPY: case MR_NS_MICRO:
-    case MR_NS_RATCHET: case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's pages of values: seq_ui.c) */
+    case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
     case MR_PEAK:
         fmt_int(p, (int32_t)cpu_peak);
         p += str_len(p);
