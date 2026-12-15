@@ -12,6 +12,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.44': [
+    'Hold SEQ, PLAY, REC, SEL, FX, LFO or ENV alone for a moment and the FM-1 shows what it does with the other controls: the keys it changes along the right edge, the knobs and buttons in a bar along the bottom. Letting go still does the button\'s own job.',
+    'Before a patch change on the FM-1 would drop unsaved changes it asks SAVE CHANGES?, and a dot before the patch\'s name shows them.',
+    'Swing can move eighth notes (SWING NOTE 8THS), and in step record on the piano roll SEL + a key adds or deletes one note of a chord.',
+    'Install the factory sounds again when the editor offers them: the 808 and 909 Kits and the controls sheet changed.',
+  ],
   '1.43': [
     'The FM-1\'s sequencer: each pattern can keep its own swing, song entries repeat 1 to 8 times, and patterns switch on every track together. SEQ held + FX twice latches the fill.',
     'REC counts in before the pattern and records at once while running. SEQ held + GLO undoes the last take; SEQ held + LFO erases notes while recording.',
