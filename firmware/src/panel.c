@@ -221,7 +221,7 @@ static void page_show(uint32_t p)
         header_draw();
     leds_play();
     leds_panel();                                   /* (GLO is lit while its page shows) */
-    if (page == PAGE_ENV) {                         /* its rows are drawn whole, edge to edge: only the strips above and
+    if (page == PAGE_ENV && !ctl_modern) {          /* its rows are drawn whole, edge to edge: only the strips above and
                                                      * below them are cleared (the menu, SEQ and SONG pages clear their
                                                      * own ground when drawn whole) */
         lcd_fill(0, BAR_H, 240, ENV_Y0 - BAR_H, C_BG);
@@ -482,7 +482,8 @@ static void play_toggle(void)                       /* PLAY: the transport (the 
                                                      * page a start plays from the cursor's entry, with Song Position and
                                                      * Continue (#596) */
 {
-    int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && sr_on;   /* (in a count-in from a
+    int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && (sr_on || rec_wait);   /* (MODERN: REC
+                                                     * waiting off the SEQ page, rec_wait, as step record) (in a count-in from a
                                                      * stop, play once's or REC's: it stops, #632) */
     uint32_t spp = run ? song_play_spp() : 0u;
     if (take && seq_count_start())
@@ -500,6 +501,7 @@ static void play_toggle(void)                       /* PLAY: the transport (the 
         if (take && eng_transport_running())
             seq_rec_press();
     }
+    rec_wait = 0;
     leds_play();
     ui_dirty = ui_dirty ? ui_dirty : 1;
 }
@@ -1059,10 +1061,88 @@ static uint32_t out_combo(uint32_t p, uint32_t rel)
  * order, each row's trigger, held button, pages and condition (bind_if) deciding whether its effect (the cases below)
  * runs. The layout is read at run time: a table the compiler sees whole is turned back into code, row by row, which takes
  * more room (#552's prototype). CLASSIC is 1.43's order and effects, the same in every case (tools/dispatch_diff.sh). */
-static const ctl_layout_t *volatile ctl_layout = &CTL_LAYOUT_CLASSIC;
+static const ctl_layout_t *ctl_lay(void) { return ctl_modern ? &CTL_LAYOUT_MODERN : &CTL_LAYOUT_CLASSIC; }   /* (the
+                                                     * layout in use, GLO > SYSTEM > PANEL > CONTROLS: ui.c cfg.layout) */
 #ifdef BIND_COUNT
 static uint32_t bind_hits[BIND_N];                  /* (dispatch_diff.c: how often each row of CLASSIC fired) */
 #endif
+
+/* ---- MODERN's own (#552 stage 2): the layer lock, PLAY's and REC's layer pages, SEL held 1 s */
+static void bind_mark(uint32_t b);
+static uint32_t bind_btn(uint32_t m);
+#define SEL_LAYER_MS 1000u                          /* SEL held this long on a device page: the device into the armed set or out */
+static uint8_t lp_btn = 0xFFu;                      /* PLAY's or REC's layer page shows (its matrix id), 0xFF none */
+static uint8_t lp_ret;                              /* .. the menu's page it came from | 0x80, 0: another page (the trail's) */
+
+/* the layer button held (HL_BTN but HOME), its HL index; -1 none */
+static int lay_held(void)
+{
+    uint32_t b;
+    for (b = 0; b < HL_NB; b++)
+        if (b != HL_HOME && (panel_held >> HL_BTN[b] & 1u))
+            return (int)b;
+    return -1;
+}
+/* the locked layer closes (HOME again, its button tapped: its own release then does nothing; the layout switched): its
+ * button let go, as fresh as before its press */
+static void bind_fresh(uint32_t b);
+static void lay_unlock(int tapped)
+{
+    uint32_t b = bind_btn(lay_lock_bit);
+    if (!lay_lock_bit)
+        return;
+    lay_lock_bit = 0;
+    panel_held &= ~(1u << b);
+    if (tapped)
+        bind_mark(b);
+    else
+        bind_fresh(b);
+    hl_close();
+    hl_cand = HL_NONE;
+}
+/* PLAY's or REC's layer (matrix id b) shows its page: TIME > TEMPO or TIME > RECORD, its knobs live, until b is let go */
+static void lp_close(void);
+static void lp_open(uint32_t b)
+{
+    if (lp_btn == b || sb_on || help_on)
+        return;
+    lp_close();
+    if (page == PAGE_MENU)
+        lp_ret = (uint8_t)(menu_pg | 0x80u);
+    else {
+        lp_ret = 0;
+        menu_open();
+        page_set(PAGE_MENU);
+    }
+    menu_go(b == BTN_PLAY ? MP_TEMPO : MP_RECORD);
+    lp_btn = (uint8_t)b;
+}
+static void lp_close(void)
+{
+    if (lp_btn == 0xFFu)
+        return;
+    lp_btn = 0xFFu;
+    if (page != PAGE_MENU)
+        return;
+    if (lp_ret)
+        menu_go(lp_ret & 0x7Fu);
+    else
+        screen_back();
+}
+/* GLO > SYSTEM > PANEL > CONTROLS turned (menu.c): what the other layout left behind is set aside */
+static void ctl_switched(void)
+{
+    lay_unlock(0);
+    lp_btn = 0xFFu;
+    ring_t0 = 0;
+    rec_wait = 0;
+    if (erase_key >= 0)
+        erase_key_up((uint32_t)erase_key);
+    ns_copy = 0;
+    seq_lpg = 0;
+    leds_play();
+    ui_dirty = 2;
+}
 
 /* a binding's condition (controls-layout.ts BIND_CONDITIONS), as 0 or 1 */
 static int bind_if(uint32_t c)
@@ -1098,6 +1178,16 @@ static int bind_if(uint32_t c)
     case BI_LIVE_KEYS: return !sb_on && !help_on;
     case BI_REC_WHITE: return !sb_on && !help_on && !(panel_held >> BTN_SEQ & 1u);
     case BI_HELP: return help_on != 0;
+    case BI_LAYER_HELD: return !lay_lock_bit && lay_held() >= 0;   /* (MODERN, #552 stage 2) */
+    case BI_LOCKED: return lay_lock_bit != 0u;
+    case BI_SEL_LONG: return page == 0u && !sel_used && (panel_held >> BTN_SEL & 1u) && fm1_ms - sel_down_ms >= SEL_LAYER_MS;
+    case BI_STEP_ON: return (seq_held >= 0 || sr_on) && seq_module() >= 0;
+    case BI_STEP_VPAGE: return vp_kind() == VP_STEP || vp_kind() == VP_NOTE;
+    case BI_LOCK_PAGE_M: return (seq_held >= 0 || sr_on) && seq_lock_page();
+    case BI_ERASE_LOCKS: return (panel_held >> BTN_REC & 1u) && eng_transport_running();
+    case BI_ERASE_KEYS: return (panel_held >> BTN_REC & 1u) && !sb_on && !help_on;
+    case BI_ERASE_ON: return erase_key >= 0;
+    case BI_SEQ_BTN: return (panel_held >> BTN_SEQ & 1u) != 0;
     default: return 1;
     }
 }
@@ -1117,6 +1207,20 @@ static void bind_mark(uint32_t b)
     }
 }
 
+/* button b not used yet (bind_edges' BF_EDGES_FRESH) */
+static void bind_fresh(uint32_t b)
+{
+    switch (b) {
+    case BTN_SEL: sel_down_ms = fm1_ms; sel_used = 0; break;
+    case BTN_ENV: env_held_used = 0; break;
+    case BTN_SEQ: seq_held_used = 0; break;
+    case BTN_REC: rec_held_used = 0; break;
+    case BTN_HOME: home_turned = 0; break;
+    case BTN_PLAY: play_turned = 0; break;
+    default: break;
+    }
+}
+
 /* the lowest button of a mask (a trigger of one button) */
 static uint32_t bind_btn(uint32_t m)
 {
@@ -1130,7 +1234,7 @@ static uint32_t bind_btn(uint32_t m)
  * then what it uses is marked (BU_HELD, BU_TRIG, BU_PEN) */
 static int bind_match(const ctl_bind_t *r, uint32_t t, uint32_t pg)
 {
-    uint32_t held = r->hpc & 15u, pages = r->hpc >> 4 & 63u, cond = r->hpc >> 10;
+    uint32_t held = r->hpc & 15u, pages = r->hpc >> 4 & 63u, cond = r->hpc >> 10;   /* (cond: 6 bits) */
     if (held != CB_NONE && !(panel_held >> held & 1u))
         return 0;
     if (pages && !(pages & pg))
@@ -1141,7 +1245,7 @@ static int bind_match(const ctl_bind_t *r, uint32_t t, uint32_t pg)
             : b == BTN_SEL ? sel_used : b == BTN_PLAY ? play_turned : 0)
             return 0;
     }
-    if (cond && bind_if(cond & 31u) == !!(cond & BI_NOT))
+    if (cond && bind_if(cond) == !!(r->uses & BU_NOT))
         return 0;
     if (r->uses & BU_HELD)
         bind_mark(held);
@@ -1174,7 +1278,8 @@ static const ctl_bind_t *bind_next(const ctl_bind_t *r, const ctl_bind_t *end, u
  * release is not used: oct_rel) */
 static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
 {
-    const ctl_layout_t *l = ctl_layout;
+    const ctl_layout_t *l = ctl_lay();
+    panel_held |= lay_lock_bit;                     /* (a layer locked open, MODERN: its button held) */
     const ctl_bind_t *r = l->edges, *end = r + l->n_edges;
     uint32_t t;
     int chain = 0;
@@ -1277,15 +1382,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_FRESH:                        /* a button that acts on release went down (SEQ, REC: let go): not used
                                                      * yet (set at the release, not the press, for SEQ and REC: panel_keys
                                                      * runs first in a pass, #179) */
-            switch (bind_btn(t)) {
-            case BTN_SEL: sel_down_ms = fm1_ms; sel_used = 0; break;
-            case BTN_ENV: env_held_used = 0; break;
-            case BTN_SEQ: seq_held_used = 0; break;
-            case BTN_REC: rec_held_used = 0; break;
-            case BTN_HOME: home_turned = 0; break;
-            case BTN_PLAY: play_turned = 0; break;
-            default: break;
-            }
+            bind_fresh(bind_btn(t));
             break;
         case BF_EDGES_BROWSE: seq_br_open(); break;   /* (#1202 G8) */
         case BF_EDGES_SONG_PAGE:                    /* SEL tapped on the SEQ page, no key as the pen since its press (#375,
@@ -1369,6 +1466,68 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_HOME: home_tap(); break;
         case BF_EDGES_PLAY_ONCE: play_once_press(); break;       /* (#632) */
         case BF_EDGES_PLAY: play_toggle(); break;
+        /* (MODERN, #552 stage 2) */
+        case BF_EDGES_RING: ring_poll(); erase_poll(); break;   /* (the ring filling, SEQ + REC + a key erasing) */
+        case BF_EDGES_RING_START: ring_start(0); break;
+        case BF_EDGES_RING_ALL:                     /* (ENV held too: SEQ's release then does nothing either) */
+            ring_start(1);
+            bind_mark(BTN_SEQ);
+            break;
+        case BF_EDGES_UNLOCK: lay_unlock(0); break; /* (HOME again: the locked layer closes) */
+        case BF_EDGES_LOCK: {                       /* a layer held + HOME: locked open, its button held until HOME again */
+            int b = lay_held();
+            char m[32], nm[5] = {0};
+            if (b < 0)
+                break;
+            lay_lock_bit = 1u << HL_BTN[b];
+            bind_mark(HL_BTN[b]);
+            hl_lock((uint32_t)b);
+            memcpy(nm, &HL_NAMES[4u * (uint32_t)b], 4);
+            put(put(m, nm), " LOCKED: HOME AGAIN CLOSES")[0] = 0;
+            ui_msg(m, 2000);
+            break;
+        }
+        case BF_EDGES_UNDO_ONLY: seq_undo_only(0); break;
+        case BF_EDGES_REDO: seq_undo_only(1); break;
+        case BF_EDGES_SONG_OPEN:                    /* SEQ again on the SEQ page: the SONG page */
+            if (eng_steps_count()) {
+                song_prep();
+                page_set(PAGE_SONG);
+            }
+            break;
+        case BF_EDGES_SEL_LAYER:                    /* SEL held 1 s on a device page: its device into the armed set or out (a
+                                                     * layer); SEL's release then does nothing */
+            sel_used = 1;
+            dev_arm(1);
+            ui_dirty = ui_dirty ? ui_dirty : 1;
+            break;
+        case BF_EDGES_DEFAULTS:                     /* ENV: the track's defaults (the track shown on the SEQ page, else the
+                                                     * armed one, else the one shown last); ENV again goes back */
+            if (page != PAGE_ENV) {
+                int a = seq_armed_trk();
+                if (!eng_steps_count()) {
+                    ui_msg("NO TRACK", NUDGE_MS);
+                    break;
+                }
+                df_trk = (uint8_t)(page == PAGE_SEQ || a < 0 ? seq_trk : (uint32_t)a);
+                df_pg = 0;
+            }
+            page_set(PAGE_ENV);
+            break;
+        case BF_EDGES_REC_WAIT: rec_wait_press(); break;
+        case BF_EDGES_ENV_STORE:                    /* ENV + SAVE: the SEQ page's pattern into the pattern store, else the
+                                                     * device's preset */
+            if (page == PAGE_SEQ) {
+                if (!sr_on)
+                    seq_pattern_keep();
+            } else
+                preset_store_focused();
+            break;
+        case BF_EDGES_SONG_DUP: song_dup_press(); break;
+        case BF_EDGES_LAYER_PAGE:                   /* PLAY's or REC's layer page closes as its button is let go */
+            if (lp_btn != 0xFFu && (page != PAGE_MENU || !((panel_held | lay_lock_bit) >> lp_btn & 1u)))
+                lp_close();                         /* (the menu left meanwhile: nothing to go back from) */
+            break;
         default: break;
         }
         if ((r->uses & BU_EAT) && r->on_hi >> 6 == BK_OFF)   /* (nothing after it sees the button) */
@@ -1382,7 +1541,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
  * BU_EAT takes its knobs' turns, BU_STOP ends the pass's knobs */
 static __attribute__((noinline)) void bind_knobs(int32_t *st)
 {
-    const ctl_layout_t *l = ctl_layout;
+    const ctl_layout_t *l = ctl_lay();
+    panel_held |= lay_lock_bit;                     /* (a layer locked open, MODERN: its button held) */
     const ctl_bind_t *r = l->knobs, *end = r + l->n_knobs;
     uint32_t t, k, on;
     int chain = 0;
@@ -1402,7 +1562,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                                                      * page's */
             int tempo = st[6] && (panel_held >> BTN_PLAY & 1u);
             menu_knobs(st);
-            if (st[6] && !tempo)
+            if (st[6] && !tempo && !ctl_modern)     /* (MODERN: PRESET is no patches here, HOME + PRESET is) */
                 patch_turn(st[6]);
             st[0] = st[1] = 0;
             if (!tempo)
@@ -1440,10 +1600,36 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             break;
         case BF_KNOBS_SONG_KNOBS: song_knobs(st); break;   /* (#375) */
         case BF_KNOBS_LOCK_PAGE: seq_lock_step(st[1]); break;   /* (#524, P-locks) */
-        case BF_KNOBS_LOCK:
+        case BF_KNOBS_LOCK: {
+            int h = vp_hold();                      /* (MODERN: step record's cursor is the held step) */
             for (k = 0; k < 4u; k++)
                 if (st[2u + k])
                     seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
+            vp_unhold(h);
+            break;
+        }
+        case BF_KNOBS_LAYER_KNOBS:                  /* MODERN: PLAY's or REC's knobs: its layer page first (TIME > TEMPO, TIME >
+                                                     * RECORD), then they set its rows (page_rows, below) */
+            lp_open(r->hpc & 15u);
+            break;
+        case BF_KNOBS_STEP_PAGE: vp_algo(st[1]); break;   /* (a held step's stops: the grid, STEP, NOTE SHEET, the locks) */
+        case BF_KNOBS_SR_SELECT: sr_knob(st[0]); break;    /* (MODERN: SELECT is step record's cursor) */
+        case BF_KNOBS_TRACK_DEFAULTS:               /* MODERN: ENV + K1..K4, the track's LEN, RATE, SWING, GATE whatever the
+                                                     * pattern playing; ENV + SEQ + K3 its SWING NOTE */
+            for (k = 0; k < 4u; k++)
+                if (st[2u + k]) {
+                    if (k == 2u && (panel_held >> BTN_SEQ & 1u)) {
+                        seq_swing_note_on(seq_module(), st[4], 1);
+                        seq_held_used = 1;
+                    } else
+                        seq_track_knob(k, st[2u + k], knob_fast(2u + k, st[2u + k]), fine, 1);
+                }
+            break;
+        case BF_KNOBS_DEFAULTS_PAGE:                /* MODERN: ALGO on the track's defaults, 1/2 and 2/2 */
+            if ((st[1] > 0) != (df_pg != 0)) {
+                df_pg = (uint8_t)(st[1] > 0);
+                ui_full = 1;
+            }
             break;
         case BF_KNOBS_SHIFT:                        /* (D-848) */
             if (st[1])
@@ -1459,8 +1645,10 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         case BF_KNOBS_ROW: {                        /* no step held: the row (REC on or off); the roll's view a page of 8
                                                      * pitches, with SEL held a pitch (D-809; SEL's release then opens no SONG
                                                      * page, as after the pen) */
-            int f = hc_roll() && (panel_held >> BTN_SEL & 1u);
-            if (f)
+            int f = hc_roll() && (panel_held >> (ctl_modern ? BTN_HOME : BTN_SEL) & 1u);   /* (MODERN: HOME held, as the fine turns) */
+            if (f && ctl_modern)
+                home_turned = 1;
+            else if (f)
                 seq_pen_ms = fm1_ms | 1u;
             seq_row_step(st[0], f);
             break;
@@ -1473,7 +1661,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         case BF_KNOBS_TRACK_KNOBS:                  /* the shown track's LEN, RATE, SWING, GATE (D-1462; HOME held: fine) */
             for (k = 0; k < 4u; k++)
                 if (st[2u + k]) {
-                    seq_track_knob(k, st[2u + k], knob_fast(2u + k, st[2u + k]), fine);
+                    seq_track_knob(k, st[2u + k], knob_fast(2u + k, st[2u + k]), fine, 0);
                     if (fine)
                         home_turned = 1;
                 }
@@ -1513,6 +1701,10 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             }
             break;
         }
+        case BF_KNOBS_ERASE_LOCKS:                  /* MODERN: SEQ + REC + a knob erases its row's locks as it plays (as
+                                                     * CLASSIC's SEQ + a knob while REC records, seq_lrec_turn) */
+            ring_stop(0);
+            /* fall through */
         case BF_KNOBS_PAGE_ROWS:                    /* K1..K4: the rows of the page in focus, relative */
             for (k = 0; k < 4u; k++) {
                 uint32_t mod, par;
@@ -1545,7 +1737,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                     pages_also(k, v);               /* (the parameters the row also sets, #357) */
                 }
                 m1_param_now(mod, par, rr == 1 ? v << 16 : v);   /* the editor follows (Live) */
-                if (page == PAGE_ENV)
+                if (page == PAGE_ENV && !ctl_modern)
                     env_knob_msg(k);
                 midi_send(0xB0u, 16u + k, pages_cc(k));
                 if (!ui_dirty)
@@ -1567,7 +1759,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
  * (1) when a row stops there */
 static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
 {
-    const ctl_layout_t *l = ctl_layout;
+    const ctl_layout_t *l = ctl_lay();
+    panel_held |= lay_lock_bit;                     /* (a layer locked open, MODERN: its button held) */
     const ctl_bind_t *r = l->keys, *end = r + l->n_keys;
     uint32_t t, c = BK_ANY | (seq_black(n) >= 0 ? BK_BLACK : 0u) | (seq_white(n) >= 0 ? BK_WHITE : 0u);
     int chain = 0;
@@ -1585,6 +1778,13 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
                                                      * (pal_ui.c, from panel_status); HOME's release then goes nowhere */
             if (pal_key_down(n))
                 home_turned = 1;
+            break;
+        case BF_KEYS_ERASE_KEY: erase_key_down(n); break;   /* (MODERN: SEQ + REC + the key, erased as it plays) */
+        case BF_KEYS_ERASE_KEY_UP:
+            if (erase_key == (int8_t)n) {           /* (its release taken too: it played nothing) */
+                erase_key_up(n);
+                return 1;
+            }
             break;
         case BF_KEYS_PALETTE_UP:                    /* (a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
@@ -1605,6 +1805,15 @@ static void panel_edges(uint32_t p, uint32_t rel)
     uint32_t oct_rel;
     int pair = 0;
     panel_patch_follow();
+    if (lay_lock_bit) {                             /* MODERN: a layer locked open (#552): its button counts as held; its own
+                                                     * release is not one, its tap closes it */
+        panel_held |= lay_lock_bit;
+        rel &= ~lay_lock_bit;
+        if (p & lay_lock_bit) {
+            p &= ~lay_lock_bit;
+            lay_unlock(1);
+        }
+    }
     if (p & OCT_BTNS) {                             /* an OCT down while the other is (or both at once): the pair (D-245) */
         if ((panel_held & OCT_BTNS) == OCT_BTNS) {
             oct_used = (uint8_t)OCT_BTNS;
@@ -1637,7 +1846,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
     hl_release(rel);
     if (rel & (1u << BTN_HOME))
         pal_home_up();
-    rel = out_combo(p, rel);
+    if (!ctl_modern)
+        rel = out_combo(p, rel);                    /* (MODERN: 3.5MM OUT only in GLO > SOUND > OUTPUT) */
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
         help_edges(p, rel, pair);
         return;
@@ -1706,6 +1916,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         uint32_t b = hl_poll();
         if (b == HL_HOME + 1u)
             home_turned = 1;                        /* (HOME's palette opened: its release only closes it, D-942) */
+        if (ctl_modern && (b == HL_PLAY + 1u || b == HL_REC + 1u))
+            lp_open(HL_BTN[b - 1u]);                /* (MODERN: PLAY's and REC's layers show their TIME pages) */
         if (b == HL_PLAY + 1u && eng_find(T_FM1) >= 0) {   /* PLAY's: the tempo in the top bar, the layer says how it
                                                      * changes (D-920) */
             char m[16], num[8];
@@ -1929,7 +2141,7 @@ static void panel_align(const uint8_t *g)
     if (want != page) {
         if (want == PAGE_SONG)
             song_prep();
-        else if (want == PAGE_ENV)
+        else if (want == PAGE_ENV && !ctl_modern)
             env_open();
         if (want != 0u)
             trail_push();

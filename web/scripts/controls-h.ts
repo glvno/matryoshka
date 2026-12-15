@@ -4,8 +4,34 @@
 // lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
-import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, knobCodes, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, HELD_BUTTONS, heldBy, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BUTTON_ID, CONDITIONS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINT_ROWS_MODERN, HINTS, hintText, knobCodes, LAYOUT_KEYS, LAYOUT_NAME, LIST_MARK, onLayer, PATCH_BUTTONS, README_END, README_START, readmeControls, rowsOf, rowSpec, sheetRows, HELD_BUTTONS, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
 import { BIND_CONDITIONS, bindRow, checkLayout, fireNames, LAYOUTS, PAGES, type Table } from '../src/controls-layout';
+
+/** what the firmware keeps of a row for the sheet and the test: its gesture, its words on the sheet, its condition and
+ *  effect. Two layouts' rows alike in these are one row of controls.h (CTL_ROW, the sheet's lines) */
+const cKey = (r: ControlRow): string => JSON.stringify([r.id, r.gesture, r.does, r.doesIn, r.heading, r.when, r.effect]);
+/** a held layer's entry: its words, its condition, its side (two layouts' alike are one entry of HL_*) */
+const hlKey = (r: ControlRow): string => JSON.stringify([r.side, r.when, keySide(r)]);
+/** every layout's rows, each distinct one once (CLASSIC's first), and where each layout's rows are in it */
+export function cRows(): { rows: ControlRow[]; of: Map<ControlRow, number>; lays: number[] } {
+  const rows: ControlRow[] = [], at = new Map<string, number>(), of = new Map<ControlRow, number>(), lays: number[] = [];
+  LAYOUT_KEYS.forEach((l, li) => {
+    const ids = new Set<string>();
+    for (const r of rowsOf(l)) {
+      if (ids.has(r.id)) throw new Error(`controls: ${LAYOUT_NAME[l]} has two rows named ${r.id}`);
+      ids.add(r.id);
+      const k = cKey(r);
+      if (!at.has(k)) {
+        at.set(k, rows.length);
+        rows.push(r);
+        lays.push(0);
+      }
+      of.set(r, at.get(k)!);
+      lays[at.get(k)!] |= 1 << li;
+    }
+  });
+  return { rows, of, lays };
+}
 
 /** FONT_S's advance per ASCII character (firmware/src/font_bc.h font_s_g, map 0x20.. in order, then the entry that ends
  * the last glyph's rows) */
@@ -46,41 +72,47 @@ const PAGE_BUTTONS = ['FX', 'LFO', 'EDIT', 'ARP'];   // the buttons a Page butto
 const cname = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 const HL_KEYS_W = 96;       // a held layer's key side (held_ui.c): its width along the right edge (lcd_ovl.h OVL_SX)
 const HL_LINES = 7;         // .. its bottom bar's most lines, 12 px apart (held_ui.c HB_PITCH)
+/** where on the screen a gesture applies (Gesture.where), as controls_test.h drives it (CX_*) */
+const WHERE = ['on END'];
 
 /** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
  *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
 export interface SheetLine { spec: string | null; row: number; cond: number; neg: number }
 /** the sheet's lines (a row's heading, then the row, then its words in a state of `doesIn`; the patch buttons' place last)
- *  and each tab's lines in order: tabs[0] the state's tab, tabs[1] EVERYWHERE, per state in HELP_STATES order; unlisted:
- *  the rows the sheet leaves out (`listed: false`) in the tabs where they work, for the test */
-export function sheetLines(): { lines: SheetLine[]; tabs: number[][][]; unlisted: number[][][] } {
+ *  and each layout's tabs' lines in order: tabs[layout][0] the state's tab, tabs[layout][1] EVERYWHERE, per state in
+ *  HELP_STATES order; unlisted: the rows the sheet leaves out (`listed: false`) in the tabs where they work, for the test.
+ *  The lines are every layout's rows' (cRows), each once */
+export function sheetLines(): { lines: SheetLine[]; tabs: number[][][][]; unlisted: number[][][][] } {
   const lines: SheetLine[] = [];
   const lineOf = new Map<string, number[]>();
+  const { rows: all, of } = cRows();
   const condOf = (r: ControlRow): { cond: number; neg: number } => {
     if (!r.when) return { cond: 0, neg: 0 };
     const neg = r.when.startsWith('!');
     return { cond: CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1, neg: neg ? 1 : 0 };
   };
-  CONTROLS.forEach((r, i) => {
+  all.forEach((r, i) => {
     const c = condOf(r), at: number[] = [];
     if (r.heading) at.push(lines.push({ spec: `t:${r.heading}`, row: i, ...c }) - 1);
     at.push(lines.push({ spec: rowSpec(r), row: i, ...c }) - 1);
-    lineOf.set(r.id, at);
+    lineOf.set(`${i}`, at);
     for (const s of Object.keys(r.doesIn ?? {}))
-      lineOf.set(`${r.id}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
+      lineOf.set(`${i}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
   });
-  lineOf.set(PATCH_BUTTONS.id, [lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1]);
+  const patch = lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1;
   if (lines.length >= 255) throw new Error('controls: more than 254 lines');
   if (CONDITIONS.length >= 128) throw new Error('controls: more than 127 conditions (CTL_COND keeps neg in bit 7)');
-  const tabs = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
-    const rows = sheetRows(s, tab);
-    const at = rows.flatMap((r) => (tab === 'state' && lineOf.get(`${r.id}@${s}`)) || lineOf.get(r.id)!);
+  const linesOf = (r: ControlRow | typeof PATCH_BUTTONS, s?: HelpState): number[] =>
+    !('gesture' in r) ? [patch] : (s && lineOf.get(`${of.get(r)}@${s}`)) || lineOf.get(`${of.get(r)}`)!;
+  const tabs = LAYOUT_KEYS.map((l) => (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
+    const rows = sheetRows(s, tab, false, l);
+    const at = rows.flatMap((r) => linesOf(r, tab === 'state' ? s : undefined));
     const most = at.length + (rows.includes(PATCH_BUTTONS) ? PATCH_ROWS - 1 : 0);
-    if (most > C_ROWS) throw new Error(`controls: ${s}'s ${tab} tab can hold ${most} lines, more than the sheet's ${C_ROWS}`);
+    if (most > C_ROWS) throw new Error(`controls: ${LAYOUT_NAME[l]}: ${s}'s ${tab} tab can hold ${most} lines, more than the sheet's ${C_ROWS}`);
     return at;
-  }));
-  const unlisted = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
-    sheetRows(s, tab, true).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => lineOf.get(r.id)!.slice(-1))));
+  })));
+  const unlisted = LAYOUT_KEYS.map((l) => (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
+    sheetRows(s, tab, true, l).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => linesOf(r).slice(-1)))));
   return { lines, tabs, unlisted };
 }
 
@@ -98,7 +130,7 @@ function layoutLines(panelC: string): string[] {
   w(' * (bind_edges), the knobs\' (bind_knobs) and the keys held with a button (bind_keys), in order. A row: the trigger\'s');
   w(' * mask (buttons by matrix id; knobs by panel_encoders\' index; keys BK_BLACK, BK_WHITE, BK_ANY), its bits 8..13 and its');
   w(' * kind (on_hi: BK_* << 6); in one word (BH) the button that must be held (CB_NONE: none), the pages (BP_*, 0 any) and');
-  w(' * the condition (bind_if\'s BI_*, BI_NOT: it must not hold); the effect (BF_*), what it uses (BU_*) */');
+  w(' * the condition (bind_if\'s BI_*); the effect (BF_*), what it uses (BU_*; BU_NOT: the condition must not hold) */');
   w('#define CB_NONE 15u');
   w('#define BH(held, pages, cond) ((held) | (pages) << 4 | (cond) << 10)');
   w('enum { BK_PASS, BK_ON, BK_OFF };   /* every pass; a press, a turn or a key down; a release or a key up */');
@@ -106,8 +138,7 @@ function layoutLines(panelC: string): string[] {
   w('#define BK_WHITE 2u');
   w('#define BK_ANY 4u');
   PAGES.forEach((p, i) => w(`#define BP_${cname(p)} ${1 << i}u`));
-  ['HELD', 'TRIG', 'PEN', 'EAT', 'ELSE', 'UNLESS', 'STOP'].forEach((u, i) => w(`#define BU_${u} ${1 << i}u`));
-  w('#define BI_NOT 32u');
+  ['HELD', 'TRIG', 'PEN', 'EAT', 'ELSE', 'UNLESS', 'STOP', 'NOT'].forEach((u, i) => w(`#define BU_${u} ${1 << i}u`));
   w(`enum { BI_NONE, ${BIND_CONDITIONS.map((c) => `BI_${cname(c)}`).join(', ')}, BI_COUNT };`);
   w(`enum { ${fires.map((f) => `BF_${cname(f)}`).join(', ')}, BF_COUNT };`);
   w('typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;');
@@ -116,17 +147,17 @@ function layoutLines(panelC: string): string[] {
   for (const l of LAYOUTS) {
     checkLayout(l);
     for (const t of ['edges', 'knobs', 'keys'] as Table[]) {
-      w(`static const ctl_bind_t ${cname(l.name)}_${cname(t)}[${l[t].length}] = {`);
+      w(`static const ctl_bind_t ${LAYOUT_NAME[l.key]}_${cname(t)}[${l[t].length}] = {`);
       l[t].forEach((b) => {
         const r = bindRow(t, b, fires);
         const say = `${b.on}${b.held ? `, ${b.held} held` : ''}${b.pages ? `, ${b.pages.join(' ')}` : ''}${b.if ? `, if ${b.if}` : ''}: ${b.fire}${b.uses ? ` (${b.uses})` : ''}`;
-        const cond = r[4] ? `BI_${cname(BIND_CONDITIONS[(r[4] & 31) - 1])}${r[4] & 32 ? ' | BI_NOT' : ''}` : '0';
+        const cond = r[4] ? `BI_${cname(BIND_CONDITIONS[r[4] - 1])}` : '0';
         w(`    {${r[0]}, ${r[1]}, BH(${r[2] === 15 ? 'CB_NONE' : r[2]}, ${r[3]}, ${cond}), BF_${cname(`${t}_${b.fire}`)}, ${r[6]}},   /* ${say} */`);
-        what.push(`"${l.name} ${t}: ${say.replace(/"/g, '')}"`);
+        what.push(`"${LAYOUT_NAME[l.key]} ${t}: ${say.replace(/"/g, '')}"`);
       });
       w('};');
     }
-    w(`static const ctl_layout_t CTL_LAYOUT_${cname(l.name)} = {${(['edges', 'knobs', 'keys'] as Table[]).map((t) => `${cname(l.name)}_${cname(t)}`).join(', ')}, `
+    w(`static const ctl_layout_t CTL_LAYOUT_${LAYOUT_NAME[l.key]} = {${(['edges', 'knobs', 'keys'] as Table[]).map((t) => `${LAYOUT_NAME[l.key]}_${cname(t)}`).join(', ')}, `
       + `${(['edges', 'knobs', 'keys'] as Table[]).map((t) => l[t].length).join(', ')}};`);
   }
   w('#ifdef BIND_COUNT');
@@ -141,12 +172,10 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   const adv = fontAdvances(fontH);
   for (const c of CONDITIONS)
     if (!new RegExp(`static int hc_${c}\\(void\\)`).test(helpUi)) throw new Error(`controls: the condition ${c} has no hc_${c}(void) in help_ui.c`);
-  const ids = new Set<string>();
-  for (const r of CONTROLS) {
-    if (ids.has(r.id)) throw new Error(`controls: two rows named ${r.id}`);
-    ids.add(r.id);
+  const { rows: allRows, lays } = cRows();
+  for (const r of allRows) {
     if (!r.sheet && !r.everywhere) throw new Error(`controls: ${r.id} shows nowhere`);
-    if (r.gesture.where && r.gesture.where !== 'on END') throw new Error(`controls: ${r.id}: where "${r.gesture.where}" is not known to controls_test.h`);
+    if (r.gesture.where && !WHERE.includes(r.gesture.where)) throw new Error(`controls: ${r.id}: where "${r.gesture.where}" is not known to controls_test.h`);
     for (const s of Object.keys(r.doesIn ?? {})) if (!r.sheet?.[s as HelpState]) throw new Error(`controls: ${r.id}: doesIn names ${s}, a tab it is not on`);
     // (`{list}`: checked with each patch button's name; help_fill puts a label that does not fit back to the name)
     const specs = [rowSpec(r), ...Object.keys(r.doesIn ?? {}).map((s) => rowSpec(r, s as HelpState))];
@@ -175,8 +204,8 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   w();
   const { lines, tabs, unlisted } = sheetLines();
   const patch = lines.findIndex((l) => l.spec === null);
-  const max = Math.max(...tabs.flat().map((t) => t.length)) + 1;
-  const umax = Math.max(...unlisted.flat().map((t) => t.length)) + 1;
+  const max = Math.max(...tabs.flat(2).map((t) => t.length)) + 1;
+  const umax = Math.max(...unlisted.flat(2).map((t) => t.length)) + 1;
   w('/* the sheet\'s lines (help_ui.c help_lines): line i shows when HC_FN[CTL_COND[i] & 127]() is not CTL_COND[i] >> 7. Its');
   w(' * words (help_ui.c help_part\'s specs) and the lines of each tab are the factory region\'s HELP section (factory.c');
   w(' * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the');
@@ -190,32 +219,46 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   // the hint lines (FONT_S, each within its field)
   const tw = (t: string): number => textWidth(knobCodes(t), adv);
   w();
-  w('/* the pages\' hint lines, in the rows\' words (controls.ts HINTS): the text and the field it fits */');
-  for (const h of HINTS) {
-    const t = hintText(h);
-    if (tw(t) > h.width) throw new Error(`controls: the hint ${h.id} "${t}" is ${tw(t) - h.width} px wider than its ${h.width}`);
-    w(`#define HINT_${cname(h.id)} ${cString(knobCodes(t))}   /* ${tw(t)} of ${h.width} px */`);
-  }
-  for (const id of HINT_ROWS) {
-    const t = CONTROLS.find((r) => r.id === id)?.hint;
-    if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
-    w(`#define HINT_ROW_${cname(id)} ${cString(knobCodes(t))}`);
-  }
+  w('/* the pages\' hint lines, in the rows\' words (controls.ts HINTS): the text and the field it fits, CLASSIC\'s and');
+  w(' * MODERN\'s (_M); HINT(name): the layout\'s own (ui.c ctl_modern) */');
+  w('#define HINT(h) (ctl_modern ? HINT_##h##_M : HINT_##h)');
+  for (const h of HINTS)
+    LAYOUT_KEYS.forEach((l, li) => {
+      const t = hintText(h, l);
+      if (tw(t) > h.width) throw new Error(`controls: the ${LAYOUT_NAME[l]} hint ${h.id} "${t}" is ${tw(t) - h.width} px wider than its ${h.width}`);
+      w(`#define HINT_${cname(h.id)}${li ? '_M' : ''} ${cString(knobCodes(t))}   /* ${tw(t)} of ${h.width} px */`);
+    });
+  for (const id of HINT_ROWS)
+    LAYOUT_KEYS.forEach((l, li) => {
+      const rid = li ? HINT_ROWS_MODERN[id] ?? id : id;
+      const t = rowsOf(l).find((r) => r.id === rid)?.hint;
+      if (!t) throw new Error(`controls: HINT_ROWS: ${LAYOUT_NAME[l]}'s ${rid} has no hint`);
+      w(`#define HINT_ROW_${cname(id)}${li ? '_M' : ''} ${cString(knobCodes(t))}`);
+    });
   w();
+  w('/* the layouts by GLO > SYSTEM > PANEL > CONTROLS\'s value (ui.c cfg.layout), their names (controls.ts LAYOUT_NAME) */');
+  w(`#define CTL_NLAYOUTS ${LAYOUT_KEYS.length}u`);
+  w(`static const char *const CTL_LAYOUT_NAME[CTL_NLAYOUTS] = {${LAYOUT_KEYS.map((l) => `"${LAYOUT_NAME[l]}"`).join(', ')}};`);
   for (const l of layoutLines(panelC)) w(l);
   // the held layers (held_ui.c, D-1900): per held button and state, the rows held with it that work there (EVERYWHERE's,
   // then the state's), each a key row (labelling the keys on the key side) or a bar entry
-  const held = CONTROLS.filter((r) => heldBy(r) !== undefined);
+  const heldAt = new Map<string, number>(), held: ControlRow[] = [];
+  for (const l of LAYOUT_KEYS)
+    for (const r of rowsOf(l))
+      if (!r.onPage && r.side !== '-' && HELD_BUTTONS.some((h) => onLayer(r, h)) && !heldAt.has(hlKey(r))) {
+        heldAt.set(hlKey(r), held.length);
+        held.push(r);
+      }
   const keyOf = (r: ControlRow): string => r.side!.slice(0, r.side!.indexOf(' ')).replace(/_/g, ' ');
   const wordOf = (r: ControlRow): string => r.side!.slice(r.side!.indexOf(' ') + 1);
   for (const r of held) {
-    if (!r.side) throw new Error(`controls: ${r.id} is held with ${heldBy(r)} but has no words for its held layer (SIDE)`);
+    if (!r.side) throw new Error(`controls: ${r.id} is held with ${r.gesture.hold} but has no words for its held layer (SIDE)`);
     if (!/^\S+ \S/.test(r.side) || !/^[ -~]+$/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" are not "CONTROL word" in ASCII`);
   }
   if (CONDITIONS.length >= 64) throw new Error('controls: HL_COND keeps a condition in 6 bits');
-  const heldTabs = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
-    const rows = [...new Set([...sheetRows(s, 'everywhere', true), ...sheetRows(s, 'state', true)])]
-      .filter((r): r is ControlRow => 'gesture' in r && heldBy(r) === h);
+  const heldTabs = LAYOUT_KEYS.map((l) => HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
+    const rows = [...new Set([...sheetRows(s, 'everywhere', true, l), ...sheetRows(s, 'state', true, l)])]
+      .filter((r): r is ControlRow => 'gesture' in r && !r.onPage && r.side !== '-' && onLayer(r, h));
     const keys = rows.filter(keySide), bar = rows.filter((r) => !keySide(r));
     // the key side's legend band (held_ui.c hl_legend): a black key's swatch and word, a white key's; KEY: the word alone
     const lb = keys.find((r) => keyOf(r) === 'BLACK'), lw = keys.find((r) => keyOf(r) === 'WHITE'), lk = keys.find((r) => keyOf(r) === 'KEY');
@@ -230,12 +273,21 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
       if (x + ew > width - 2) { x = 4; lines++; }
       x += ew + 8;
     }
-    if (bar.length && lines > HL_LINES) throw new Error(`controls: ${h}'s bar in ${s} takes ${lines} lines, more than its ${HL_LINES}`);
-    return rows.map((r) => held.indexOf(r));
-  }));
-  const list = heldTabs.flat(2), start = [0];
-  heldTabs.flat().forEach((t) => start.push(start[start.length - 1] + t.length));
-  if (list.length > 255 || held.length > 255) throw new Error('controls: the held layers\' table outgrows its bytes');
+    if (bar.length && lines > HL_LINES) throw new Error(`controls: ${LAYOUT_NAME[l]}: ${h}'s bar in ${s} takes ${lines} lines, more than its ${HL_LINES}`);
+    return rows.map((r) => heldAt.get(hlKey(r))!);
+  })));
+  const list = heldTabs.flat(3), start: number[] = [], base: number[] = [];
+  heldTabs.forEach((lt) => {                          // (each layout's starts from its own base: a byte each)
+    base.push(start.length ? start[start.length - 1] + base[base.length - 1] : 0);
+    let at = 0;
+    lt.flat().forEach((t) => {
+      start.push(at);
+      at += t.length;
+    });
+    start.push(at);
+    if (at > 255) throw new Error('controls: a layout\'s held layers outgrow HL_START\'s bytes');
+  });
+  if (held.length > 255) throw new Error('controls: the held layers\' table outgrows its bytes');
   let at = 0;
   const txt: string[] = [], offs: number[] = [];
   for (const r of held) {
@@ -248,39 +300,49 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   w('/* the held layers (held_ui.c, D-1900): a button of HL_BTN held alone a moment shows the rows held with it that work where');
   w(' * the FM-1 is. Row i: its control then its word at HL_TXT + HL_AT[i], each ending in a 0; shown when');
   w(' * HC_FN[HL_COND[i] & 63]() is not HL_COND[i] >> 7; HL_KEYROW: it labels the keys (the key side), else a bar entry.');
-  w(' * Button b\'s rows in state s: HL_LIST[HL_START[b * HS_COUNT + s]] up to HL_START[b * HS_COUNT + s + 1]. HL_NAMES:');
-  w(' * each button\'s name in 4 bytes, ended by a 0 when shorter */');
+  w(' * Button b\'s rows in state s, in layout l (ui.c cfg.layout): HL_LIST[HL_BASE[l] + HL_START[l * HL_TABS + b * HS_COUNT + s]]');
+  w(' * up to the next. HL_NAMES: each button\'s name in 4 bytes, ended by a 0 when shorter */');
   w(`#define HL_NB ${HELD_BUTTONS.length}u`);
   w(`#define HL_NAMES ${HELD_BUTTONS.map((h) => JSON.stringify(h) + (h.length < 4 ? ' "\\000"'.repeat(4 - h.length) : '')).join(' ')}`);
   w(`static const uint8_t HL_BTN[HL_NB] = {${HELD_BUTTONS.map((h) => BUTTON_ID[h]).join(', ')}};`);
   HELD_BUTTONS.forEach((h, i) => w(`#define HL_${h} ${i}u`));
   w(`#define HL_N ${held.length}u`);
   w('#define HL_KEYROW 64u');
-  w(`#define HL_MAX ${Math.max(...heldTabs.flat().map((t) => t.length))}u   /* the most rows a button and state list */`);
+  w(`#define HL_MAX ${Math.max(...heldTabs.flat(2).map((t) => t.length))}u   /* the most rows a button and state list */`);
   w(`static const char HL_TXT[] = ${txt.join('\n    ')};`);
   w(`static const uint16_t HL_AT[HL_N] = {${offs.join(', ')}};`);
   w(`static const uint8_t HL_COND[HL_N] = {${held.map((r) => (r.when
     ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0) | (keySide(r) ? 64 : 0)).join(', ')}};`);
-  w(`static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {${start.join(', ')}};`);
+  w(`#define HL_TABS (HL_NB * HS_COUNT + 1u)`);
+  w(`static const uint16_t HL_BASE[${LAYOUT_KEYS.length}] = {${base.join(', ')}};`);
+  w(`static const uint8_t HL_START[${LAYOUT_KEYS.length}u * HL_TABS] = {${start.join(', ')}};`);
   w(`static const uint8_t HL_LIST[${list.length}] = {${list.join(', ')}};`);
   // the gestures and effects, for the test
   w();
   w('#ifdef CTL_GESTURES');
   w('/* each line\'s row (CTL_ROW; CTL_PATCH the patch buttons\' place) and each tab\'s lines, as the HELP section has them */');
   w(`static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {${lines.map((l) => (l.row === 255 ? 'CTL_PATCH' : l.row)).join(', ')}};`);
-  w(`static const uint8_t CTL_SHEET[2][${HELP_STATES.length}][${max}] = {`);
-  tabs.forEach((states) => {
-    w('    {');
-    states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
-    w('    },');
+  w(`static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][${HELP_STATES.length}][${max}] = {`);
+  tabs.forEach((lt) => {
+    w('  {');
+    lt.forEach((states) => {
+      w('    {');
+      states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
+      w('    },');
+    });
+    w('  },');
   });
   w('};');
   w('/* the lines of the rows the sheet leaves out (controls.ts `listed: false`) in the tabs where they work, as CTL_SHEET */');
-  w(`static const uint8_t CTL_UNLISTED[2][${HELP_STATES.length}][${umax}] = {`);
-  unlisted.forEach((states) => {
-    w('    {');
-    states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
-    w('    },');
+  w(`static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][${HELP_STATES.length}][${umax}] = {`);
+  unlisted.forEach((lt) => {
+    w('  {');
+    lt.forEach((states) => {
+      w('    {');
+      states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
+      w('    },');
+    });
+    w('  },');
   });
   w('};');
   w('/* what each row does (firmware/test/controls_test.h checks it) */');
@@ -288,34 +350,38 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   w('/* a gesture part: a button (id: its matrix id), an encoder (id: panel_encoders\' index), K1..K4 (id: a mask, bit 0 K1), a');
   w(' * white key, a black key (n: black key n, 0 any), any key, the keys played, keys together, the three highest keys */');
   w('enum { CK_BUTTON, CK_ENCODER, CK_KNOBS, CK_WHITE, CK_BLACK, CK_ANY, CK_KEYS, CK_CHORD, CK_TOP };');
-  w('/* hold: nothing held (CH_NONE); a step held, its white key (CH_STEP); a drum row held, its black key (CH_ROW); else a');
-  w(' * matrix id */');
+  w('/* hold: nothing held (CH_NONE); a step held, its white key (CH_STEP); a drum row held, its black key (CH_ROW); any');
+  w(' * button whose layer shows (CH_LAYER); else a matrix id */');
   w('#define CH_NONE 255u');
   w('#define CH_STEP 254u');
   w('#define CH_ROW 253u');
+  w('#define CH_LAYER 252u');
   w('enum { CW_PRESS, CW_TAP, CW_HELD, CW_HOLD2S, CW_HOLD1S, CW_TWICE };   /* how: as the handler takes it, a tap, held while keys play, held 2 s, held 1 s, twice */');
   w('typedef struct { uint8_t kind, id, n; } ctl_part_t;');
-  w('/* first: a button tapped before the rest (ENV then SEL), CH_NONE none; all: the parts are buttons pressed together (nalt 1,');
-  w(' * all of them in alt), 0: alternatives */');
-  w('typedef struct { const char *id; uint8_t effect, first, hold, how, at_end, nalt, all; ctl_part_t alt[5]; } ctl_row_t;');
+  w('/* first: a button tapped before the rest (ENV then SEL), CH_NONE none; all: the parts are pressed together, buttons first');
+  w(' * (nalt 1, all of them in alt), 0: alternatives; where: 0 anywhere, else WHERE\'s index + 1 (on END, on STEP ..); lays: the');
+  w(' * layouts it is in (bit l) */');
+  w(`enum { ${['CX_ANY', ...WHERE.map((x) => `CX_${cname(x.replace(/^on /, ''))}`)].join(', ')} };`);
+  w('typedef struct { const char *id; uint8_t effect, first, hold, how, where, nalt, all, lays; ctl_part_t alt[5]; } ctl_row_t;');
   const part = (p: Part): string => {
     if ('button' in p) return `{CK_BUTTON, ${BUTTON_ID[p.button]}, 0}`;
     if ('encoder' in p) return `{CK_ENCODER, ${ENCODER_ID[p.encoder]}, 0}`;
     if ('knobs' in p) return `{CK_KNOBS, ${[...p.knobs].reduce((m, d) => m | 1 << (Number(d) - 1), 0)}, 0}`;
     return `{CK_${p.key === 'white' ? 'WHITE' : p.key === 'black' ? 'BLACK' : p.key === 'any' ? 'ANY' : p.key === 'keys' ? 'KEYS' : p.key === 'top' ? 'TOP' : 'CHORD'}, 0, ${p.n ?? 0}}`;
   };
-  w(`#define CTL_NROWS ${CONTROLS.length}`);
+  w(`#define CTL_NROWS ${allRows.length}`);
   w('static const ctl_row_t CTL_ROW[CTL_NROWS] = {');
-  for (const r of CONTROLS) {
+  allRows.forEach((r, i) => {
     const g = r.gesture;
-    const hold = g.hold === undefined ? 'CH_NONE' : g.hold === 'step' ? 'CH_STEP' : g.hold === 'row' ? 'CH_ROW' : String(BUTTON_ID[g.hold]);
+    const hold = g.hold === undefined ? 'CH_NONE' : g.hold === 'step' ? 'CH_STEP' : g.hold === 'row' ? 'CH_ROW' : g.hold === 'layer' ? 'CH_LAYER' : String(BUTTON_ID[g.hold]);
     const how = g.how === 'tap' ? 'CW_TAP' : g.how === 'held' ? 'CW_HELD' : g.how === 'hold 2 s' ? 'CW_HOLD2S' : g.how === 'hold 1 s' ? 'CW_HOLD1S' : g.how === 'twice' ? 'CW_TWICE' : 'CW_PRESS';
     if (g.do.length > 5) throw new Error(`controls: ${r.id}: more than 5 parts`);
     const first = g.first === undefined ? 'CH_NONE' : String(BUTTON_ID[g.first]);
     const all = g.join === 'together';
-    if (all && g.do.some((p) => !('button' in p))) throw new Error(`controls: ${r.id}: only buttons are pressed together`);
-    w(`    {"${r.id}", CE_${cname(r.effect)}, ${first}, ${hold}, ${how}, ${g.where ? 1 : 0}, ${all ? 1 : g.do.length}, ${all ? g.do.length : 0}, {${g.do.map(part).join(', ')}}},`);
-  }
+    if (all && g.do.some((p, k) => !('button' in p) && k !== g.do.length - 1)) throw new Error(`controls: ${r.id}: pressed together, the buttons first and at most one other control last`);
+    const where = g.where ? WHERE.indexOf(g.where) + 1 : 0;
+    w(`    {"${r.id}", CE_${cname(r.effect)}, ${first}, ${hold}, ${how}, ${where}, ${all ? 1 : g.do.length}, ${all ? g.do.length : 0}, ${lays[i]}, {${g.do.map(part).join(', ')}}},`);
+  });
   w('};');
   w('#endif');
   w();

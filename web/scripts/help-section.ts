@@ -11,7 +11,8 @@
 // endian:
 //   12 bytes: u8 version (HELP_V), u8 blocks, u16 strings of the sheet (its lines), u16 strings of the GUIDE, u8 tabs, u8
 //     spare, u32 the signature (helpSig: factory_tier.h FC_HELP_SIG, the firmware's own);
-//   u16 per tab, the offset of its lines from the section's start (tab t * 9 + state, as controls.h HS_*);
+//   u16 per tab, the offset of its lines from the section's start (tab (layout * 2 + t) * 9 + state, as controls.h HS_*:
+//     each layout's state tabs, then its EVERYWHERE tabs, CLASSIC first);
 //   8 bytes per block: u16 offset of its bytes from the section's start, u16 their length, u16 the block's length, u16 its
 //     first string. Equal lengths: stored; else coded with the factory coder (factory-coder.ts mcPack), which the firmware
 //     unpacks in place into a HELP_BLOCK buffer;
@@ -45,7 +46,7 @@ export function helpText(): HelpText {
     if (l.includes(';') || /[a-z]/.test(l)) throw new Error(`help: GUIDE line ${i} "${l}" has a ';' or a small letter (D-200)`);
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
-  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes), nlines: lines.length, tabs: tabs.flat() };   // (K1..K4 drawn as knobs, D-1493)
+  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes), nlines: lines.length, tabs: tabs.flat(2) };   // (K1..K4 drawn as knobs, D-1493)
 }
 
 /** the content's FNV-1a (32 bits) over the version, the counts, every string NUL-ended and every tab 0xFF-ended: the

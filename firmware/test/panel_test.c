@@ -2612,8 +2612,18 @@ int main(void)
               && b.vx > b.nx + 6u + text_w(&FONT_N, b.name, -1) - 1u);
     }
     glo_to(MP_PANEL);
-    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START", menu_pg == MP_PANEL && pages_now()->nrows == 3u && pages_now()->par[0] == MR_LEDS
-          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && cfg.accel == 1u && on_screen("KNOB ACCEL") && on_screen_whole("PANEL"));
+    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START, CONTROLS CLASSIC", menu_pg == MP_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS
+          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_CONTROLS && cfg.accel == 1u
+          && cfg.layout == 0u && on_screen("KNOB ACCEL") && on_screen("CLASSIC") && on_screen_whole("PANEL"));
+    {                                               /* CONTROLS (#552): K4 right MODERN, at once, the bar says how to see it;
+                                                     * left CLASSIC again (the settings record: settings_versions_test.c) */
+        enc(5, 1);
+        check("K4 right: CONTROLS MODERN, the bar says so, its table dispatches", cfg.layout == 1u && on_screen("MODERN")
+              && ctl_lay() == &CTL_LAYOUT_MODERN);
+        enc(5, -1);
+        check("  left: CLASSIC again", cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC);
+        later(2100);                                /* (the bar's word on it gone) */
+    }
     {
         uint8_t leds = cfg.leds;
         enc(2, leds < 2u ? 1 : -1);
