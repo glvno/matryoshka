@@ -28,6 +28,8 @@ interface Copy {
   /** the copy's edits, and those that got past the gate */
   emitted: string[];
   passed: string[];
+  /** how many times the copy was to be put back to the editor's patch */
+  dropped(): number;
 }
 
 /** a MODERN copy on the 808 Kit's SEQ page with three hits: what it emitted, and what got past the gate */
@@ -35,9 +37,10 @@ async function copy(follows: boolean): Promise<Copy> {
   const emitted: string[] = [];
   const passed: string[] = [];
   const record = (to: string[]): Fm1Events => Object.fromEntries(COPY_EDITS.map((k) => [k, () => { to.push(k); }]));
-  const gated = gateCopyEdits(record(passed), () => following);
+  const gated = gateCopyEdits(record(passed), () => following, () => { dropped++; });
   const outer: Fm1Events = Object.fromEntries(COPY_EDITS.map((k) => [k, (...a: never[]) => { emitted.push(k); (gated[k] as (...x: never[]) => void)(...a); }]));
   let following = false;   // (the hits go in first, as the patch had them)
+  let dropped = 0;
   const ui = await Fm1Ui.create(bytes, outer);
   ui.setLayout('modern');
   expect(ui.load(encodePatch(FM1_PRESETS['808 Kit']()), '808 KIT')).toBe(0);
@@ -50,7 +53,7 @@ async function copy(follows: boolean): Promise<Copy> {
   expect(passed.filter((k) => k === 'track').length, 'the hits put on the copy').toBeGreaterThanOrEqual(HITS.length);
   following = follows;
   emitted.length = passed.length = 0;
-  return { ui, at, tap, emitted, passed };
+  return { ui, at, tap, emitted, passed, dropped: () => dropped };
 }
 
 /** SEQ + REC held (ENV first: clear all), the copy's clock run on by `ms` after REC's press */
@@ -77,6 +80,14 @@ describe('the copy of a followed FM-1 sends none of its edits (#552)', () => {
     expect(ring(followed, 2100)).toEqual([]);
     expect(followed.emitted, 'the copy cleared').toContain('track');
     expect(followed.passed, 'and none of it got out').toEqual([]);
+    expect(followed.dropped(), 'the copy put back to the editor\'s patch').toBe(followed.emitted.length);
+  });
+
+  it('a dropped edit reloads the copy, and a reload makes no edit: no reload loop', async () => {
+    const c = await copy(true);
+    expect(c.ui.load(encodePatch(FM1_PRESETS['808 Kit']()), '808 KIT', { fresh: false })).toBe(0);
+    c.at(500);
+    expect(c.emitted).toEqual([]);
   });
 
   it('ENV + SEQ + REC held 2 s: clear all on the copy\'s clock gets out alone, not while it follows', async () => {

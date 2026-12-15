@@ -1202,7 +1202,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   },
   master: (v) => { emuLevel = v; host.setMaster(v); try { localStorage.setItem(MASTER_KEY, String(v)); } catch { /* private mode */ } },
   used: () => { if (!host.running) void startAudio(); },
-}, panelReported), emuMaster);
+}, panelReported, queueEmu), emuMaster);
 emu.onReady = () => { emu.ui?.setLayout(fm1Layout() ?? emuLayout); emuLoad(); };
 // the controls strip under the emulated FM-1 (#554): the connected FM-1's panel state while it reports it (GUIDE_NOW,
 // feature bit 18), else the Emu view's copy's (older firmware, or no FM-1)
