@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Held buttons' hints are drawn over the page, which keeps its size** ([D-1901](docs/ledger/device-ui.md#D-1901), [D-942](docs/ledger/device-ui.md#D-942)). While you hold a button, the bar of what it does is only as tall as its lines, so PLAY's or ENV's one line takes one line, and the keys along the right edge are drawn over the page too. The page no longer shrinks into the top-left corner, and the palette no longer narrows the page's bars: everything stays where it is with nothing held, and the bar and the keys cover its foot and its right edge until you let go.
 - **Fixed: an FX drawer the FM-1 rebuilds keeps its preset name, and the editor can always send the result back** (issue #1735, [D-1807](docs/ledger/patches-and-presets.md#D-1807)). When you load a drawer preset with a different chain on the FM-1, it rebuilds the instrument's FX drawer. Right at the edge of a patch's 3,840 bytes, the FM-1 used to make the rebuilt patch fit by leaving the preset's name out. The editor keeps 12 bytes for that name, so it then counted the patch as over and would not send or store it. The FM-1 now keeps the same room: a rebuild that fits only without it is refused, and the bar says FX DRAWER NOT REBUILT, as for any rebuild that does not fit.
 
 ## 1.44.0 — 2026-12-15

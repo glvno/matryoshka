@@ -6,9 +6,9 @@
  * the switch and the save are palette.c's (pal_request, pal_save; the FM-1 tab's copy: its imports, fm1_ui.c). The
  * sidebar (D-942) is the FM-1's keyboard on its side along the right edge, between the header and the footer: a band of
  * white key ends, then the eight black keys to the edge in their 3-2-3 groups, F#3 at the top, each holding its entry's
- * name (ui.c pal_name). The page goes on beside it, plain, its bars narrowed (pages_ui.c bar_w) and kept off the sidebar
- * (lcd_ovl.h OVL_SIDE). It is HOME's held layer's key side (held_ui.c, D-1901): with HOME's other combinations in the
- * layer's bottom bar the page is drawn at 3/5 beside it. Needs ui.c, pages_ui.c and help_ui.c before it, held_ui.c and
+ * name (ui.c pal_name). It is an overlay: the page goes on under it at its full size, plain, and is kept off it
+ * (lcd_ovl.h OVL_HELD). It is HOME's held layer's key side (held_ui.c, D-1901), with HOME's other combinations in the
+ * layer's bottom bar. Needs ui.c, pages_ui.c and help_ui.c before it, held_ui.c and
  * panel.c after it. */
 
 #define PAL_KEY_NONE 0xFFu

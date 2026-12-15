@@ -2089,8 +2089,8 @@ int main(void)
                                                              * sidebar (#1196) */
     panel_edges(1u << BTN_HOME, 0);
     later(1200);
-    check("HOME held 1.2 s: no menu, the palette's sidebar shows beside HOME's bar, the page at 3/5 (an empty palette: HOLD A "
-          "BLACK KEY TO SAVE; D-1901)", page == 0 && pal_view && hl_b == HL_HOME && lcd_ovl == OVL_SHRINK && on_screen_whole("HOLD A"));
+    check("HOME held 1.2 s: no menu, the palette's sidebar shows with HOME's bar, over the page (an empty palette: HOLD A "
+          "BLACK KEY TO SAVE; D-1901)", page == 0 && pal_view && hl_b == HL_HOME && lcd_ovl == OVL_HELD && on_screen_whole("HOLD A"));
     panel_held &= ~(1u << BTN_HOME);
     panel_edges(0, 1u << BTN_HOME);
     loop();

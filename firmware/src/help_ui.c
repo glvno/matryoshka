@@ -484,7 +484,7 @@ static void help_draw(void)
 /* ---- opening, closing, following */
 
 /* a card or a held layer (held_ui.c) opened, went or changed shape: the whole screen at the next panel_draw, the footer's
- * battery too. Until then the bars on screen are not the page as it draws them (dimmed, under the card, or narrowed),
+ * battery too. Until then the bars on screen are not the page as it draws them (dimmed, or under a held layer),
  * so nothing draws in place over them: PRESET's next patch (screen_patch) keeps the whole redraw rather than staging
  * its page over the old one (#1222: the overview left between the next patch's bars) */
 static void ovl_changed(void)
