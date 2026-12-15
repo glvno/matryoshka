@@ -33,9 +33,18 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
                                               "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
                                               "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET",
-                                              "SYNC", "GROUP", "START"};
+                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "PITCH", "VELOCITY", "LENGTH", "CHANCE",
+                                              "MOVE TO", "COPY TO", "MICRO", "RATCHET", "SWING NOTE"};
+#ifdef CTL_FROZEN                               /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to show) */
 #define INFO_N 7u
-static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};   /* SYSTEM > INFO's list, top down */
+static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};
+#else
+#define INFO_N 8u
+static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME, MR_CONTROLS};   /* SYSTEM >
+                                                 * INFO's list, top down (CONTROLS: the layout, #552) */
+#endif
+static void tempo_change(int32_t bpm, int relative);   /* (panel.c: MODERN's TIME > TEMPO K1, MR_BPM) */
+static void ctl_switched(void);                 /* (panel.c: the layout's own state set aside as it changes) */
 #define MENU_ARM_MS 5000u                               /* an armed row waits this long for GLO's hold */
 
 static uint32_t cpu_peak;                       /* the highest CPU % since boot */
@@ -238,6 +247,17 @@ static void menu_value(uint32_t row, char *out)
         }
         break;
     }
+    case MR_CONTROLS: p = put(p, CTL_LAYOUT_NAME[cfg.layout]); break;   /* (#552: CLASSIC, MODERN) */
+    case MR_BPM:                                 /* MODERN's TIME > TEMPO K1: the tempo alone (EXT under MIDI clock) */
+        if (eng_clock_is_external())
+            p = put(p, "EXT");
+        else {
+            fmt_int(p, eng_find(T_FM1) >= 0 ? (eng_get_param((uint32_t)eng_find(T_FM1), FM1_P_TEMPO) + 32768) >> 16 : 120);
+            p += str_len(p);
+        }
+        break;
+    case MR_ST_PITCH: case MR_ST_VEL: case MR_ST_LEN: case MR_ST_CHANCE: case MR_NS_MOVE: case MR_NS_COPY: case MR_NS_MICRO:
+    case MR_NS_RATCHET: case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's pages of values: seq_ui.c) */
     case MR_PEAK:
         fmt_int(p, (int32_t)cpu_peak);
         p += str_len(p);
@@ -549,6 +569,17 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     }
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
+    case MR_CONTROLS:                                   /* CONTROLS (#552): CLASSIC, MODERN; at once (the bar says how to see the
+                                                         * controls); SAVE keeps it */
+        if (cfg.layout != (uint8_t)up) {
+            char m[40];
+            cfg.layout = (uint8_t)up;
+            ctl_switched();
+            put(put(put(m, "CONTROLS: "), CTL_LAYOUT_NAME[up]), "  (OCT-+OCT+ SHEET)")[0] = 0;
+            ui_msg(m, 2000);
+        }
+        break;
+    case MR_BPM: tempo_change(s, 1); break;             /* (MODERN's TIME > TEMPO K1, as PLAY held + PRESET turns it) */
     case MR_OUTPUT: {                                   /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
         int32_t v = (int32_t)out_mono + d;
         out_mono = (uint8_t)(v < 0 ? 0 : v > 2 ? 2 : v);
@@ -652,6 +683,12 @@ static int menu_home(void)
 static void menu_knobs(const int32_t *st)
 {
     uint32_t a = menu_area(), p0 = MA_P0[a], n = MA_P0[a + 1u] - p0;
+    if (ctl_modern && menu_pg == MP_GUIDE) {    /* (MODERN: SELECT scrolls the GUIDE, as it moves through any list) */
+        manual_scroll(st[0]);
+        if (st[1] && n > 1u)
+            menu_go(p0 + (menu_pg - p0 + (st[1] > 0 ? 1u : n - 1u)) % n);
+        return;
+    }
     if (st[0])
         menu_go(MA_P0[(a + (st[0] > 0 ? 1u : MA_COUNT - 1u)) % MA_COUNT]);
     else if (st[1] && n > 1u)

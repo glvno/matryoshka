@@ -46,15 +46,16 @@ static const char *hl_word(uint32_t i) { return hl_key(i) + str_len(hl_key(i)) +
 /* button b's rows that work where the FM-1 is into it (HL_MAX bytes); how many. *sides: the sides they fill, *sig: which */
 static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
 {
-    uint32_t s = help_state(), k = b * HS_COUNT + s, n = 0, c, i, m = s;
+    uint32_t s = help_state(), k = cfg.layout * HL_TABS + b * HS_COUNT + s, n = 0, c, i, m = s;   /* (the layout's own, #552) */
+    const uint8_t *l = HL_LIST + HL_BASE[cfg.layout];
     *sides = 0;
     for (i = HL_START[k]; i < HL_START[k + 1u]; i++) {
-        c = HL_COND[HL_LIST[i]];
+        c = HL_COND[l[i]];
         if ((c & 63u) && !HC_FN[c & 63u]() == !(c >> 7))
             continue;
-        it[n++] = HL_LIST[i];
+        it[n++] = l[i];
         *sides |= c & HL_KEYROW ? HL_KEYS : HL_BAR;
-        m = m * 61u + HL_LIST[i] + 1u;
+        m = m * 61u + l[i] + 1u;
     }
     *sig = m;
     return n;
@@ -96,7 +97,8 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
         line = 0;
         if (draw) {
             for (x = 0; x < w; x++)
-                row[x] = y < y0 + 2u || (x - 2u < tw && y - y0 - 3u < FONT_S.h) ? P_SKY : P_PANEL;
+                row[x] = y < y0 + 2u || (x - 2u < tw && y - y0 - 3u < FONT_S.h) ? (lay_lock_bit ? P_GOLD : P_SKY) : P_PANEL;   /* (locked
+                                                     * open, MODERN: gold) */
             text_at(row, w, &FONT_S, y, y0 + 3u + FONT_S.base, tag, 5u, P_NIGHT);
         }
         x = 2u + tw + 6u;
@@ -258,6 +260,17 @@ static void hl_close(void)
     hl_b = HL_NONE;
 }
 
+/* MODERN (#552): button b's layer locked open (panel.c, a layer held + HOME): it opens as HOME is let go, its button
+ * counting as held (lay_lock_bit) until HOME again or the button tapped; its sides open whole again */
+static void hl_lock(uint32_t b)
+{
+    hl_close();
+    hl_cand = (uint8_t)b;
+    hl_used = 0;
+    hl_shut = 0;
+    hl_t0 = fm1_ms - HL_VIEW_MS - PAL_VIEW_MS;
+}
+
 /* the first combination's rule (D-1901), from panel.c: another control used while the button is held, keep the side it
  * belongs to (HL_KEYS: a key, HL_BAR: a knob or another button). Before the layer shows it never opens this hold, but
  * HOME + a key (a palette key held to save) still opens the palette alone, as D-942 does */
@@ -314,6 +327,7 @@ static uint32_t hl_poll(void)
 {
     uint8_t it[HL_MAX];
     uint32_t sides, sig, b = hl_cand;
+    panel_held |= lay_lock_bit;                     /* (a layer locked open: its button counts as held, MODERN) */
     if (hl_b != HL_NONE) {
         if (help_on || sb_on) {
             hl_close();
