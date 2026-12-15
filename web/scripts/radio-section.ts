@@ -11,7 +11,7 @@
 //     bytes, u16 addresses, u16 AGC words, u16 trim field bytes, u16 spare (0), u32 the CRC-32 of everything after it;
 //   u32 per address, u32 per AGC word (both 4-aligned), the trim fields (4 bytes each), the program.
 import { readFileSync } from 'node:fs';
-import { crc32 } from './factory-region';
+import { crc32 } from '../src/released-factory';
 
 export const RADIO_FORMAT = 3;          // ble_rf_tables_v15.h BLE_RF_TABLES_FORMAT: the program's opcodes the runner reads
 export const RADIO_V = 1;

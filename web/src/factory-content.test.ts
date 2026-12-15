@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { factoryLine, factoryOffer, installFactory, pickSet, sectorPages, staleFactoryPart, sectorSum, type Ask, type FactorySet } from './factory-content';
 import { crc16, FACT, FACT_HEADER, FACT_SIZE, parse, type FactoryInfo, type Parsed } from './protocol';
-import { crc32 } from '../scripts/factory-region';
+import { crc32 } from './released-factory';
 
 const image = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url)));
 const manifest = JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] };
