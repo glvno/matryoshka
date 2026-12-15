@@ -120,7 +120,7 @@ A release that changes the factory region's image and not the firmware, so a fac
 
 ### Controls layout
 
-Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has one, CLASSIC, the controls as they are in 1.43. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the clean slate ([D-1905](device-ui.md#D-1905)); GLO › SYSTEM › PANEL › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
 
 ### Controls sheet
 
