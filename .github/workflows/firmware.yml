@@ -157,7 +157,10 @@ jobs:
           if-no-files-found: error
       - name: Host checks selected for this scope
         run: python3 tools/ci_checks.py run --area firmware
+      # controls-redesign only (D-1776): the owner's test packages are uploaded even when a host check is red; the run
+      # stays red, and emu:smoke on the exact bytes still comes before any install (D-153). Revert before merging to main.
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: matryoshka-firmware
           path: |
@@ -168,6 +171,7 @@ jobs:
             build/ui-preview.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: matryoshka-elf
           path: |
@@ -175,6 +179,7 @@ jobs:
             build/matryoshka.dis
           if-no-files-found: error
       - name: the emulator bridge's build (M1_EMU_MIDI=1, never installed; docs/EMULATOR.md, #290)
+        if: ${{ !cancelled() }}
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
           sha256sum build/matryoshka.bin | tee build/normal.sha256
@@ -185,6 +190,7 @@ jobs:
           cp build/matryoshka.bin build/emu-midi/matryoshka-emu.bin
           cp build/matryoshka.elf build/emu-midi/matryoshka-emu.elf
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: matryoshka-emu-midi
           path: build/emu-midi/
