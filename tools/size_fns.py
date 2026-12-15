@@ -71,7 +71,7 @@ def inline_calls(body):
 # light module kernels, least audio time per byte freed first, and Math (D-1132, os-cpu-138): measured on the test FM-1,
 # the 21 factory patches run 4.1 % faster in all with them built for size. The oscillators, filters, Select, Scale, VCA,
 # envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. Then
-# (D-1138, #1904: 3.2 KB) the audio-path functions no factory patch runs while notes are held (per-event code: the
+# (D-1138, #1904: 3.4 KB) the audio-path functions no factory patch runs while notes are held (per-event code: the
 # voices' note on / off, the arpeggiator's and harmonizer's notes, the quantizer's lookups; the palette fade, the morph's
 # space, the link's ticks), and the Multimode filter, the Ladder filter and the analog oscillator's FM path, which the
 # emulator's timing model measured within its noise built for size. A name the audio path no longer reaches fails the
