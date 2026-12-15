@@ -7,12 +7,12 @@
  * in the palette's design (pal_ui.c, D-942): the legend band, the white key ends and the black keys, each key named by what
  * it acts on (a track, a drum row, a step, a pitch), sky when on (armed, soloed), grey when muted, grey and blank with
  * nothing behind it, plain and blank when it keeps its own job. HOME's key side is the palette itself. The other rows are
- * the bottom bar's entries, flowed as the hint lines are after a tag (SEQ +). With both, the page between the top bar
- * and the footer is drawn at 3/5 into the top-left corner (lcd_ovl.h OVL_SHRINK) and the bar is under it; with the key
- * side alone the page stands beside it (OVL_SIDE); with the bar alone the bar runs the full width, as tall as its lines,
- * over the page's foot (OVL_BAR). The top bar stays whole. After the first combination only the side used stays (a key
- * closes the bar, a knob or another button the key side) and the page is whole again; a closed side stays closed until
- * the button's next press. It closes at the button's release, which still does the button's own job when no combination
+ * the bottom bar's entries, flowed as the hint lines are after a tag (SEQ +). Both sides are overlays over the page,
+ * which draws at its full size under them, plain (lcd_ovl.h OVL_HELD): the key side from the top bar down to the
+ * footer, the bar as tall as its lines over the page's foot, across the whole width, or left of the key side with it
+ * (the key side then down to the screen's foot). The top bar stays whole. After the first combination only the side
+ * used stays (a key closes the bar, a knob or another button the key side); a closed side stays closed until the
+ * button's next press. It closes at the button's release, which still does the button's own job when no combination
  * was used (panel.c); HOME's opens at PAL_VIEW_MS and its release only closes it (D-942). Never over a card, in sandbox
  * mode, while MIDI clock sets the tempo (PLAY), or while the patch wires ENV's or SEL's jack (a Gate there). It only
  * draws. Needs help_ui.c, seq_ui.c and pal_ui.c before it; panel.c calls hl_press, hl_release, hl_combo, hl_poll and
@@ -23,7 +23,6 @@
 #define HL_KEYS 1u                                  /* the key side */
 #define HL_BAR 2u                                   /* the bottom bar */
 #define HB_PITCH 12u                                /* the bar's lines (controls-h.ts HL_LINES of them beside the key side) */
-#define HB_SY OVL_SHY1                             /* .. its top under the page at 3/5: y 149 */
 #define KS_W (240u - OVL_SX)                        /* the key side: 96 px (controls-h.ts HL_KEYS_W) */
 #define KS_Y0 (OVL_SY0 + 16u)                       /* .. its keys, under the legend band */
 #define KS_P 16u                                    /* a white key: F3 .. A4 whole, B4 in part */
@@ -39,7 +38,6 @@ static uint8_t hl_cand = HL_NONE;                   /* the button held alone sin
 static uint8_t hl_used;                             /* .. a combination came first, or its layer showed: it opens no more */
 static uint32_t hl_t0;                              /* .. fm1_ms of its press */
 static uint32_t hl_sig;                             /* what the layer shows: its rows and the state */
-static uint32_t hl_by;                              /* .. its bar's top as hl_set placed it */
 
 static const char *hl_key(uint32_t i) { return HL_TXT + HL_AT[i]; }
 static const char *hl_word(uint32_t i) { return hl_key(i) + str_len(hl_key(i)) + 1u; }
@@ -383,24 +381,30 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     lcd_ovl_self = 0;
 }
 
-/* the layer shows these sides (0: none): the overlay's shape, the bars' width, the palette for HOME's key side, all drawn
- * again (the page whole at the next panel_draw, below the top bar) */
-static void hl_set(uint32_t sides)
+/* the bar's top row for these sides: as tall as its lines (240: no bar) */
+static uint32_t hl_by(uint32_t sides)
 {
     uint8_t it[HL_MAX];
     uint32_t n, all, sig;
+    if (!(sides & HL_BAR))
+        return 240u;
+    n = hl_rows(hl_b, it, &all, &sig);
+    return 240u - 5u - HB_PITCH * hl_bar(it, n, 0, sides & HL_KEYS ? OVL_SX : 240u, 0);
+}
+
+/* the layer shows these sides (0: none): the overlay's shape, the palette for HOME's key side, all drawn again (the page
+ * whole at the next panel_draw, below the top bar) */
+static void hl_set(uint32_t sides)
+{
     scr_erase(0, OVL_SY0, 240u, 240u - OVL_SY0);   /* (the screen as text: the page and the layer as they were go; the whole
                                                      * redraw reports them as they are) */
     hl_side = (uint8_t)sides;
     pal_view = (uint8_t)(hl_b == HL_HOME && (sides & HL_KEYS));
     pal_due = pal_view;
-    lcd_ovl = sides == (HL_KEYS | HL_BAR) ? OVL_SHRINK : sides == HL_KEYS ? OVL_SIDE : sides ? OVL_BAR : help_on ? OVL_CARD : OVL_NONE;
-    if (sides == HL_BAR) {                          /* (as tall as its lines, across the screen) */
-        n = hl_rows(hl_b, it, &all, &sig);
-        lcd_ovl_by = (uint8_t)(240u - 5u - HB_PITCH * hl_bar(it, n, 0, 240u, 0));
-    }
-    hl_by = lcd_ovl_by;
-    bar_w = sides == HL_KEYS ? BAR_W_SIDE : BAR_W_FULL;
+    lcd_ovl = sides ? OVL_HELD : help_on ? OVL_CARD : OVL_NONE;
+    lcd_ovl_kx = (uint8_t)(sides & HL_KEYS ? OVL_SX : 240u);
+    lcd_ovl_ky1 = (uint8_t)(sides & HL_BAR ? 240u : OVL_SY1);
+    lcd_ovl_by = (uint8_t)hl_by(sides);
     hl_due = (uint8_t)sides;
     ovl_changed();
 }
@@ -505,8 +509,8 @@ static uint32_t hl_poll(void)
             sides &= ~(uint32_t)hl_shut;
             if (!sides)
                 hl_close();
-            else if (sides != hl_side || (sides == HL_BAR && 240u - 5u - HB_PITCH * hl_bar(it, n, 0, 240u, 0) != hl_by))
-                hl_set(sides);                      /* (another shape, or the bar another height) */
+            else if (sides != hl_side || hl_by(sides) != lcd_ovl_by)   /* (another shape, or the bar's lines) */
+                hl_set(sides);
             else
                 hl_due = hl_side;
         }
@@ -540,9 +544,9 @@ static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows 
         hl_keys(it, n);
     if (due & hl_side & HL_BAR) {
         lcd_ovl_self = 1;
-        if (hl_side & HL_KEYS) {                    /* (under the shrunk page, and the footer's corner under the keys) */
+        if (hl_side & HL_KEYS) {                    /* (left of the key side, and the footer's corner under the keys) */
             lcd_fill(OVL_SX, OVL_SY1, KS_W, 240u - OVL_SY1, P_PANEL);
-            (void)hl_bar(it, n, HB_SY, OVL_SX, 1);
+            (void)hl_bar(it, n, lcd_ovl_by, OVL_SX, 1);
         } else
             (void)hl_bar(it, n, lcd_ovl_by, 240u, 1);
         lcd_ovl_self = 0;

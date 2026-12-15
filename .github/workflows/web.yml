@@ -3,7 +3,7 @@ name: web
 # also runs the full web suite of a release candidate's coverage group, and a red run opens a `main-red` issue: D-1183.
 on:
   push:
-    branches: [main]
+    branches: [main, controls-redesign]
   pull_request:
   workflow_dispatch:
     inputs:
