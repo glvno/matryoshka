@@ -464,6 +464,7 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
 static void held_modern_suite(void)
 {
     static uint16_t seen[HL_TABS];                       /* per (button, state) tab: its list's entries drawn, a bit each */
+    static uint8_t shot[HL_TABS / 8u + 1u];
     uint8_t it[HL_MAX];
     uint32_t s, v, b, i, j, n, sides, sig, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
     char m[160];
@@ -478,12 +479,24 @@ static void held_modern_suite(void)
                 any = 1;
                 if (help_state() != s)
                     continue;
+                if (!b) {                               /* (HELD_SNAP: each state's page, its first fixture) */
+                    char nm[48];
+                    snprintf(nm, sizeof nm, "modern-page-%s-%u", HS_NAME[s], (unsigned)v);
+                    later(NUDGE_MS + 100u);
+                    held_snap(nm);
+                }
                 later(NUDGE_MS + 100u);
                 held_down(HL_BTN[b], (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS) + 100u);
                 n = hl_rows(b, it, &sides, &sig);
                 if (hl_b == b && n) {
                     opened++;
                     k = HL_TABS + b * HS_COUNT + s;
+                    if (!(shot[k >> 3] >> (k & 7u) & 1u)) {   /* (HELD_SNAP: each layer once, its first fixture) */
+                        char nm[48];
+                        shot[k >> 3] |= (uint8_t)(1u << (k & 7u));
+                        snprintf(nm, sizeof nm, "modern-held-%.4s-%s", &HL_NAMES[4u * b], HS_NAME[s]);
+                        held_snap(nm);
+                    }
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
                         ok = key && b == HL_HOME ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));
@@ -521,6 +534,44 @@ static void held_modern_suite(void)
                 check(m, 0);
             }
         }
+    if (getenv("HELD_SNAP")) {                          /* MODERN's own pages and moments, to look at */
+        cfg.layout = 1;
+        if (ct_enter(HS_DRUM, 0)) {
+            held_snap("modern-page-seq-drum");
+            held_down(BTN_SEQ, 100u);
+            held_down(BTN_REC, 900u);
+            held_snap("modern-clear-ring");
+            held_up(BTN_REC);
+            held_up(BTN_SEQ);
+            later(1600u);
+            panel_keys(1u << 0);                        /* (white key 1 held: step 1; ALGO its STEP page, again NOTE SHEET) */
+            later(600u);
+            held_snap("modern-step-held");
+            enc(1, 1);
+            later(300u);
+            held_snap("modern-step-page");
+            enc(1, 1);
+            later(300u);
+            held_snap("modern-note-sheet");
+            panel_keys(0);
+            loop();
+        }
+        if (ct_enter(HS_ENV, 0)) {
+            held_snap("modern-defaults-1");
+            enc(1, 1);
+            later(300u);
+            held_snap("modern-defaults-2");
+        }
+        if (ct_enter(HS_DEVICE, 0)) {
+            held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+            tap(BTN_HOME);
+            held_up(BTN_PLAY);
+            later(400u);
+            held_snap("modern-locked-play");
+            tap(BTN_HOME);
+            later(NUDGE_MS + 100u);
+        }
+    }
     snprintf(m, sizeof m, "MODERN's held layers: each of the %u entries drawn where its row works (%u layers opened, %u entries wrong)",
              (unsigned)entries, (unsigned)opened, (unsigned)bad);
     check(m, entries > 0u && shown == entries && !bad);
