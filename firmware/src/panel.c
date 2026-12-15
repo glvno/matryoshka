@@ -1920,8 +1920,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             home_turned = 1;                        /* (HOME's palette opened: its release only closes it, D-942) */
         if (ctl_modern && (b == HL_PLAY + 1u || b == HL_REC + 1u))
             lp_open(HL_BTN[b - 1u]);                /* (MODERN: PLAY's and REC's layers show their TIME pages) */
-        if (b == HL_PLAY + 1u && eng_find(T_FM1) >= 0) {   /* PLAY's: the tempo in the top bar, the layer says how it
-                                                     * changes (D-920) */
+        if (b == HL_PLAY + 1u && !lay_lock_bit && eng_find(T_FM1) >= 0) {   /* PLAY's: the tempo in the top bar, the layer
+                                                     * says how it changes (D-920); locked open (HOME), its message stays */
             char m[16], num[8];
             fmt_int(num, (eng_get_param((uint32_t)eng_find(T_FM1), FM1_P_TEMPO) + 32768) >> 16);
             put(put(m, MSG_TEMPO), num)[0] = 0;
@@ -2089,6 +2089,7 @@ static void panel_draw_now(void)
         leds_octave();                              /* (a kit's drum bank on the OCT lights follows the page, D-1495) */
         if (left)
             ui_msg(msg_text, left);
+        ring_x = RING_UNDRAWN;                      /* (MODERN's ring, filling: its question and line drawn again) */
     }
     fx_head_follow();                               /* an effect's on/off in its page's header (#1323) */
     if (ui_dirty) {
