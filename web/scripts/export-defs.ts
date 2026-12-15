@@ -240,29 +240,29 @@ w('    uint8_t fixed_inputs;    /* inputs with independently switchable paramete
 w('    int8_t cvbase;          /* index of the p1 input (p2 follows), -1: the module has no parameter inputs */');
 w('    int8_t thru;            /* the input a bypassed module passes to all of its outputs, -1: they are silent */');
 w('    uint8_t ndata;          /* bytes the record carries after the parameters and pins (a Steps module: name + pattern) */');
+w('    uint8_t stretch;        /* 1: a parameter reaches past its max (ParamDef.top, DEF_TOP) */');
 w('    uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group\'s mix weighs (engine.c para_w) */');
-w('    const int32_t *pmin, *pmax;                 /* Q16.16 */');
-w('    const uint8_t *pdef, *pinc;                 /* per parameter its default and what one knob click adds, each the place of');
-w('                                                 * its Q16.16 value in DEF_VALS (def_pdef, def_pinc) */');
-w('    const char *name;       /* upper case, for the LCD */');
+w('    uint16_t name;          /* its name\'s place in DEF_NAMES (def_name) */');
+w('    const uint8_t *pkind;   /* per parameter its kind, the place of its range, default, knob click, step, log and unit in the');
+w('                             * PAR_ rows (def_pmin .. def_punit), or 0: no parameters */');
 w('    const char *pname;      /* the parameters\' names, upper case, packed: one after another, each NUL-ended (def_pname) */');
 w('    const uint8_t *inname;  /* per input its name\'s place in DEF_INNAMES (def_inname), or 0: no inputs */');
-w('    const uint8_t *plog;                    /* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff) */');
-w('    const uint8_t *punit;   /* per parameter its unit\'s place in DEF_UNITS (0: none; def_punit), or 0: none has one */');
 w('    const uint8_t *pchoice; /* per parameter its choice list (0: not a choice; CH_NOTE .. CH_RATIO: one ui.c choice_put');
 w('                             * writes by code; else stored, def_choices; def_nchoice counts them), or 0: no choices */');
-w('    const int32_t *ptop;    /* Q16.16, or 0: past pmax, the most the knobs and a stored value reach (ParamDef.top) */');
 w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an');
 w('                             * older format holds fewer (engine.c eng_npar) */');
-w('    const uint8_t *pstep;   /* or 0: none: per parameter the editor\'s step (ParamDef.step), the least a fine knob click moves');
-w('                             * (pages_ui.c), as the place of its Q16.16 value in DEF_VALS (def_pstep) */');
 w('} def_t;');
-w('/* the most parameter j of def d takes: its stretch past pmax (ptop), else pmax */');
-w('#define DEF_TOP(d, j) ((d)->ptop ? (d)->ptop[j] : (d)->pmax[j])');
-w('/* parameter j\'s default, knob click and step, Q16.16 (none is read on the audio path) */');
-w('#define def_pdef(d, j) DEF_VALS[(d)->pdef[j]]');
-w('#define def_pinc(d, j) DEF_VALS[(d)->pinc[j]]');
-w('#define def_pstep(d, j) DEF_VALS[(d)->pstep[j]]');
+w('/* parameter j\'s range, Q16.16 */');
+w('#define def_pmin(d, j) PAR_MIN[(d)->pkind[j]]');
+w('#define def_pmax(d, j) PAR_MAX[(d)->pkind[j]]');
+w('/* the most parameter j of def d takes: its stretch past its max (ParamDef.top), else its max */');
+w('#define DEF_TOP(d, j) PAR_TOP[(d)->pkind[j]]');
+w('/* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff), 0: linear */');
+w('#define def_plog(d, j) PAR_LOG[(d)->pkind[j]]');
+w('/* parameter j\'s default, knob click and step (the editor\'s ParamDef.step, the least a fine knob click moves), Q16.16 */');
+w('#define def_pdef(d, j) DEF_VALS[PAR_DEF[(d)->pkind[j]]]');
+w('#define def_pinc(d, j) DEF_VALS[PAR_INC[(d)->pkind[j]]]');
+w('#define def_pstep(d, j) DEF_VALS[PAR_STEP[(d)->pkind[j]]]');
 {
   // the rows set when a patch loads (ParamDef.fixed): no knob, preset, input or edit moves them while it plays
   const fixed = TYPE_ORDER.flatMap((t) => DEFS[t].params.filter((p) => p.fixed).map((p) => `((t) == T_${up(t)} && (j) == ${up(t)}_P_${up(p.name)})`));
@@ -315,7 +315,6 @@ w();
 const choiceLists = new Map<string, number>(CODED.map((c, k) => [quoted(c.list), k + 1]));
 const stored: string[][] = [];                                     // the stored lists, from CH_STORED
 const choiceRef: { t: string; i: number; text: string }[] = [];   // every choice parameter, for firmware/test/choice_names.h
-const units = new Map<string, number>([['', 0]]);                  // DEF_UNITS: 0 is none
 const innames = new Map<string, number>();                         // DEF_INNAMES
 // a knob click: 1/100 of the range, at least the step; a row of whole steps moves a whole number of them, so a click
 // stays on its grid (a Delay time of 1 ms went to 7.99, not 8)
@@ -323,12 +322,28 @@ const inc = (p: ParamDef): number => {
   const step = p.step ?? 0, c = Math.max(step, (p.max - p.min) / 100);
   return step >= 1 && Number.isInteger(step) ? Math.max(1, Math.round(c / step)) * step : c;
 };
-// the defaults, knob clicks and steps, read only when a patch loads and by the pages' knobs (never on the audio path), are
-// a byte per parameter: the place of the Q16.16 value in DEF_VALS, the few distinct ones (#1904: 4,188 B of 32-bit rows
-// became 1,047 B and a table of 84 values)
+// the defaults, knob clicks and steps are a byte each: the place of the Q16.16 value in DEF_VALS, the few distinct ones
+// (#1904: 4,188 B of 32-bit rows became 1,047 B and a table of 84 values)
 const VALS = [...new Set(TYPE_ORDER.flatMap((t) => DEFS[t].params.flatMap((p) => [p.default, inc(p), p.step ?? 0].map(toQ16))))].sort((a, b) => a - b);
-if (VALS.length > 256) throw new Error('def_t pdef, pinc and pstep number their values in 8 bits');
+if (VALS.length > 256) throw new Error('PAR_DEF, PAR_INC and PAR_STEP number their values in 8 bits');
 const val = (v: number): number => VALS.indexOf(toQ16(v));
+// a parameter's kind: its min, max, top, default, knob click, step, log and unit, written once in the PAR_ rows for every
+// parameter that has the same (#1904: 349 parameters have 153 kinds; 3,080 B of 32-bit range rows, the byte rows and
+// eight def_t pointers per type became a byte per parameter and the kinds)
+const units = new Map<string, number>([['', 0]]);                  // DEF_UNITS: 0 is none
+const unitOf = (p: ParamDef): number => {
+  const u = (p.unit ?? '').toUpperCase();
+  if (!units.has(u)) units.set(u, units.size);
+  return units.get(u)!;
+};
+const kinds = new Map<string, number>();
+const kindRows: number[][] = [];
+const kindOf = (p: ParamDef): number => {
+  const k = [toQ16(p.min), toQ16(p.max), toQ16(p.top ?? p.max), val(p.default), val(inc(p)), val(p.step ?? 0), p.log ? (p.bend ? 2 : 1) : 0, unitOf(p)];
+  const key = k.join(',');
+  if (!kinds.has(key)) { kinds.set(key, kindRows.length); kindRows.push(k); }
+  return kinds.get(key)!;
+};
 // a byte row the same as one written before is not written again: the DEFS row names the first (def_t's uint8_t rows but
 // pchoice, whose QUANT_CH and HARM_CH the firmware reads by name)
 const byteRows = new Map<string, string>();
@@ -350,15 +365,9 @@ for (const t of TYPE_ORDER) {
     return innames.get(s)!;
   }));
   if (!ps.length) continue;
-  const row = (f: (p: (typeof ps)[number]) => number): string => ps.map((p) => toQ16(f(p))).join(', ');
-  w(`static const int32_t ${up(t)}_MIN[] = {${row((p) => p.min)}};`);
-  w(`static const int32_t ${up(t)}_MAX[] = {${row((p) => p.max)}};`);
-  byteRow(`${up(t)}_DEF`, ps.map((p) => val(p.default)));
-  byteRow(`${up(t)}_INC`, ps.map((p) => val(inc(p))));
-  byteRow(`${up(t)}_STEP`, ps.map((p) => val(p.step ?? 0)));
+  byteRow(`${up(t)}_KIND`, ps.map(kindOf));
   // (engine.c keeps a morph B side past max as B - min in 1/2048 of a unit, in 16 bits: a stretch is under 32 wide)
   for (const p of ps) if (p.top !== undefined && (p.log || p.top - p.min >= 32)) throw new Error(`${t}.${p.name}: a stretch (top) must be linear and under 32 wide`);
-  if (ps.some((p) => p.top !== undefined)) w(`static const int32_t ${up(t)}_TOP[] = {${row((p) => p.top ?? p.max)}};`);
   // (engine.c eng_npar drops the last parameters newer than a binary's format: `since` only on a type's last ones, rising)
   ps.forEach((p, i) => {
     if ((ps[i - 1]?.since ?? 0) > (p.since ?? 0)) throw new Error(`${t}.${p.name}: a parameter with \`since\` must come after the older ones`);
@@ -366,13 +375,6 @@ for (const t of TYPE_ORDER) {
   });
   if (ps.some((p) => p.since !== undefined)) byteRow(`${up(t)}_SINCE`, ps.map((p) => p.since ?? 0));
   w(`static const char ${up(t)}_PN[] = ${packed(ps.map((p) => p.name))};`);
-  byteRow(`${up(t)}_LOG`, ps.map((p) => (p.log ? (p.bend ? 2 : 1) : 0)));
-  const unit = ps.map((p) => {
-    const u = (p.unit ?? '').toUpperCase();
-    if (!units.has(u)) units.set(u, units.size);
-    return units.get(u)!;
-  });
-  if (unit.some((u) => u)) byteRow(`${up(t)}_UNIT`, unit);
   const ch = ps.map((p, i) => {
     if (!p.choices) return 0;
     if (p.choices.some((c) => !c)) throw new Error(`${t}.${p.name}: an empty choice name would end its packed list`);
@@ -387,14 +389,28 @@ for (const t of TYPE_ORDER) {
   if (ch.some((c) => c)) w(`static const uint8_t ${up(t)}_CH[] = {${ch.join(', ')}};`);
 }
 if (CODED.length + 1 + stored.length > 256) throw new Error('def_t pchoice numbers the choice lists in 8 bits');
-if (units.size > 256 || innames.size > 256) throw new Error('def_t punit and inname number the units and the input names in 8 bits');
-w('/* the Q16.16 values of the parameters\' defaults, knob clicks and steps (def_pdef, def_pinc, def_pstep) */');
+if (units.size > 256 || innames.size > 256) throw new Error('PAR_UNIT and def_t inname number the units and the input names in 8 bits');
+if (kindRows.length > 256) throw new Error('def_t pkind numbers the parameter kinds in 8 bits');
+w('/* the Q16.16 values of the parameters\' defaults, knob clicks and steps (PAR_DEF, PAR_INC, PAR_STEP) */');
 w(`static const int32_t DEF_VALS[${VALS.length}] = {${VALS.join(', ')}};`);
+w('/* the parameter kinds (def_t pkind): min, max and top, Q16.16; default, knob click and step, each the place of its value in');
+w(' * DEF_VALS; log (def_plog); unit, its place in DEF_UNITS (0: none) */');
+const kindCol = (c: number): string => kindRows.map((k) => k[c]).join(', ');
+w(`static const int32_t PAR_MIN[${kindRows.length}] = {${kindCol(0)}};`);
+w(`static const int32_t PAR_MAX[${kindRows.length}] = {${kindCol(1)}};`);
+w(`static const int32_t PAR_TOP[${kindRows.length}] = {${kindCol(2)}};`);
+w(`static const uint8_t PAR_DEF[${kindRows.length}] = {${kindCol(3)}};`);
+w(`static const uint8_t PAR_INC[${kindRows.length}] = {${kindCol(4)}};`);
+w(`static const uint8_t PAR_STEP[${kindRows.length}] = {${kindCol(5)}};`);
+w(`static const uint8_t PAR_LOG[${kindRows.length}] = {${kindCol(6)}};`);
+w(`static const uint8_t PAR_UNIT[${kindRows.length}] = {${kindCol(7)}};`);
 w('/* the input names, upper case, packed (def_t inname) */');
 w(`static const char DEF_INNAMES[] = ${packed([...innames.keys()])};`);
-w('/* the units, packed (def_t punit: 0 is none) */');
+w('/* the units, packed (PAR_UNIT: 0 is none) */');
 w(`static const char DEF_UNITS[] = ${packed([...units.keys()])};`);
-w('#define def_punit(d, j) ((d)->punit ? def_nth(DEF_UNITS, (d)->punit[j]) : "")');
+w('/* parameter j\'s unit\'s place in DEF_UNITS (0: none), and its name ("": none) */');
+w('#define def_punit_n(d, j) PAR_UNIT[(d)->pkind[j]]');
+w('#define def_punit(d, j) def_nth(DEF_UNITS, def_punit_n(d, j))');
 w('/* the stored choice lists, packed, each ended by an empty name; list k from CH_STORED at CHOICE_AT[k - CH_STORED] */');
 {
   // (each name its own literal with its NUL; a list's empty name its own "\0", the last one the array's NUL)
@@ -423,13 +439,26 @@ w('            ;');
 w('    return n;');
 w('}');
 w();
+// the types' names, upper case, one packed string (def_t name: a 16-bit place instead of a pointer, so def_t is 32 bytes)
+const typeName = new Map<string, number>();
+let typeNamesAt = 0;
+for (const t of TYPE_ORDER) {
+  const s = DEFS[t].label.toUpperCase();
+  if (typeName.has(s)) continue;
+  typeName.set(s, typeNamesAt);
+  typeNamesAt += Buffer.byteLength(s) + 1;
+}
+if (typeNamesAt > 65536) throw new Error('def_t name places the types\' names in 16 bits');
+w('/* the types\' names, upper case, for the LCD, packed (def_t name) */');
+w(`static const char DEF_NAMES[] = ${packed([...typeName.keys()])};`);
+w('#define def_name(d) (DEF_NAMES + (d)->name)');
 w('static const def_t DEFS[N_TYPES] = {');
 for (const t of TYPE_ORDER) {
   const d = DEFS[t];
   const has = d.params.length > 0;
   const n = up(t);
-  const hasUnit = d.params.some((p) => p.unit), hasChoice = d.params.some((p) => p.choices);
-  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${has ? `${n}_MIN, ${n}_MAX, ${rowOf(`${n}_DEF`)}, ${rowOf(`${n}_INC`)}` : '0, 0, 0, 0'}, "${d.label.toUpperCase()}", ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? rowOf(`${n}_INNAMES`) : '0'}, ${has ? rowOf(`${n}_LOG`) : '0'}, ${hasUnit ? rowOf(`${n}_UNIT`) : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.top !== undefined) ? `${n}_TOP` : '0'}, ${d.params.some((p) => p.since !== undefined) ? rowOf(`${n}_SINCE`) : '0'}, ${has ? rowOf(`${n}_STEP`) : '0'}},   /* ${t} */`);
+  const hasChoice = d.params.some((p) => p.choices);
+  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.params.some((p) => p.top !== undefined) ? 1 : 0}, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${typeName.get(d.label.toUpperCase())}, ${has ? rowOf(`${n}_KIND`) : '0'}, ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? rowOf(`${n}_INNAMES`) : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.since !== undefined) ? rowOf(`${n}_SINCE`) : '0'}},   /* ${t} */`);
 }
 w('};');
 // what one copy of each type costs a block, in 64 cycles: what the two-core plan balances (engine.c sched_build, #802; cpu.ts

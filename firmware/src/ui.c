@@ -266,7 +266,7 @@ static char *put_num(char *d, int32_t q16)
  * not 2.00), as the editor's card does; a value typed between its steps keeps them */
 static char *put_value(char *d, const def_t *def, uint32_t j, int32_t q16)
 {
-    int32_t st = def->pstep ? def_pstep(def, j) : 0;
+    int32_t st = def_pstep(def, j);
     if (st >= 65536 && !(st & 0xFFFF)) {
         int64_t h = (int64_t)q16 * 100, x = (h + (h < 0 ? -32768 : 32768)) / 65536;   /* hundredths, rounded as put_num */
         if (x % 100 == 0) {
@@ -315,7 +315,7 @@ static char *put_param(char *d, const def_t *def, uint32_t j, int32_t q16)
         return d;
     }
     d = put_value(d, def, j, q16);
-    if (def->punit && def->punit[j]) {
+    if (def_punit_n(def, j)) {
         *d++ = ' ';
         d = put(d, def_punit(def, j));
     }
@@ -333,11 +333,11 @@ static uint32_t log2_q8(uint32_t x)             /* log2 of x >= 1 in 1/256, line
 /* where parameter j stands in its range, 0..width pixels (logarithmic parameters on a log scale) */
 static uint32_t param_bar(const def_t *def, uint32_t j, int32_t q16, uint32_t width)
 {
-    int32_t lo = def->pmin[j], hi = DEF_TOP(def, j);
+    int32_t lo = def_pmin(def, j), hi = DEF_TOP(def, j);
     int64_t v = q16 < lo ? lo : q16 > hi ? hi : q16;
     if (hi <= lo)
         return 0;
-    if (def->plog && def->plog[j] && lo > 0) {
+    if (def_plog(def, j) && lo > 0) {
         uint32_t a = log2_q8((uint32_t)lo), b = log2_q8((uint32_t)hi), x = log2_q8((uint32_t)v);
         return b > a ? (x - a) * width / (b - a) : 0u;
     }

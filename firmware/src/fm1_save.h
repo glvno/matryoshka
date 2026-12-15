@@ -130,19 +130,6 @@ static int fs_factory(const uint8_t *s, uint32_t n, const char *name, uint8_t *s
     return 0;
 }
 
-/* where module mod's record starts in binary (p, len), 0 malformed (pages_ui.c pb_record's, without its walker) */
-static uint32_t fs_rec(const uint8_t *p, uint32_t len, uint32_t mod)
-{
-    uint32_t at = eng_records_at(p, len), i;
-    if (!at || mod >= p[2])
-        return 0;
-    for (i = 0; i < mod; i++) {
-        if (!eng_rec_ok(p, len, at))
-            return 0;
-        at += eng_rec_size(p, at);
-    }
-    return eng_rec_ok(p, len, at) ? at : 0;
-}
 /* the running patch's Main TEMPO into buf's (len bytes, a binary of its structure): the patch tempo never makes a patch
  * (Q11a) */
 static void fs_tempo_into(uint8_t *buf, uint32_t len)
@@ -150,7 +137,7 @@ static void fs_tempo_into(uint8_t *buf, uint32_t len)
     uint32_t n, at, bt, hd;
     const uint8_t *p = pages_src(&n);
     int m = eng_find(T_FM1);
-    if (!p || m < 0 || p[1] != buf[1] || !(at = fs_rec(p, n, (uint32_t)m)) || !(bt = fs_rec(buf, len, (uint32_t)m))
+    if (!p || m < 0 || p[1] != buf[1] || !(at = eng_rec_at(p, n, (uint32_t)m)) || !(bt = eng_rec_at(buf, len, (uint32_t)m))
         || FM1_P_TEMPO >= eng_rec_npar(p, at) || FM1_P_TEMPO >= eng_rec_npar(buf, bt))
         return;
     hd = eng_rec_head(p[1]) + 4u * FM1_P_TEMPO;

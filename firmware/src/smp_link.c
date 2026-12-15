@@ -46,14 +46,6 @@ static void smp_to_engine(void)
         smp_engine(n);
 }
 
-static void smp_put32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
 /* SMP_PUT's status for the piece of the write in progress (see the top). The engine stops reading sample num only
  * before its sectors change: before a piece goes into a slot that holds one of its pieces, and before the last piece's
  * write erases the old pieces. Every other answer leaves the sample that stands playing (D-1614) */
@@ -131,11 +123,11 @@ static __attribute__((noinline)) void m1_smp_cmd(uint32_t cmd, const uint8_t *d,
             p[4] = inf.flags;
             for (i = 0; i < M1_NAME; i++)
                 p[5u + i] = (uint8_t)name[i];
-            smp_put32(p + 25, inf.frames);
-            smp_put32(p + 29, inf.start);
-            smp_put32(p + 33, inf.loop_start);
-            smp_put32(p + 37, inf.loop_end);
-            smp_put32(p + 41, inf.release);
+            eng_put32(p + 25, inf.frames);
+            eng_put32(p + 29, inf.start);
+            eng_put32(p + 33, inf.loop_start);
+            eng_put32(p + 37, inf.loop_end);
+            eng_put32(p + 41, inf.release);
             for (k = 0; k < cnt; k++)
                 p[SMP_INFO_LEN + k] = (uint8_t)smp_piece_slot(num, k);
         }

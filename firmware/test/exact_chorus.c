@@ -52,10 +52,10 @@ static int render_case(uint32_t trial, uint32_t phase, uint32_t w, uint32_t bloc
         /* The first one-sample call uses full depth/mix and maximum rate: starts just below table or quadrature
          * wrap cross immediately, while the following minimum-rate partial block spends many samples per endpoint. */
         switch (b % 6) {
-        case 0: params[CHORUS_P_RATE] = CHORUS_MIN[CHORUS_P_RATE]; break;
-        case 1: params[CHORUS_P_RATE] = CHORUS_MAX[CHORUS_P_RATE]; break;
-        case 2: params[CHORUS_P_RATE] = CHORUS_MIN[CHORUS_P_RATE] + 1; break;
-        case 3: params[CHORUS_P_RATE] = CHORUS_MAX[CHORUS_P_RATE] - 1; break;
+        case 0: params[CHORUS_P_RATE] = EXACT_MIN(T_CHORUS, CHORUS_P_RATE); break;
+        case 1: params[CHORUS_P_RATE] = EXACT_MAX(T_CHORUS, CHORUS_P_RATE); break;
+        case 2: params[CHORUS_P_RATE] = EXACT_MIN(T_CHORUS, CHORUS_P_RATE) + 1; break;
+        case 3: params[CHORUS_P_RATE] = EXACT_MAX(T_CHORUS, CHORUS_P_RATE) - 1; break;
         case 4: params[CHORUS_P_RATE] = EXACT_DEF(T_CHORUS, CHORUS_P_RATE); break;
         default: params[CHORUS_P_RATE] = ENG_ONE; break;
         }
@@ -65,7 +65,7 @@ static int render_case(uint32_t trial, uint32_t phase, uint32_t w, uint32_t bloc
             uint32_t k;
             for (k = 0; k < CHORUS_NPAR; k++) {
                 seed = lcg(seed);
-                params[k] = CHORUS_MIN[k] + (int32_t)(seed % ((uint32_t)(CHORUS_MAX[k] - CHORUS_MIN[k]) + 1u));
+                params[k] = EXACT_MIN(T_CHORUS, k) + (int32_t)(seed % ((uint32_t)(EXACT_MAX(T_CHORUS, k) - EXACT_MIN(T_CHORUS, k)) + 1u));
             }
         }
 

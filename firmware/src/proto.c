@@ -1039,12 +1039,10 @@ static void m1_origin_now(uint32_t mod, uint32_t pattern, uint32_t identity)
     for (k = 0; k < 4u; k++) p[k + 2u] = (uint8_t)(identity >> (8u * k));
     m1_reply(R_PATTERN_ORIGIN, p, sizeof p);
 }
-static uint32_t m1_origin_read(const uint8_t *p)
-{ return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint32_t m1_pattern_origin(uint32_t mod, uint32_t pattern)
 {
     uint32_t at = eng_origin_record(m1_cur, m1_cur_len, mod, pattern);
-    return at ? m1_origin_read(m1_cur + at + 2u) : 0;
+    return at ? (uint32_t)rd32(m1_cur + at + 2u) : 0;
 }
 static void m1_origin_snapshot(void)
 {
@@ -1052,7 +1050,7 @@ static void m1_origin_snapshot(void)
     uint32_t count = at ? (end - at - 2u) / 6u : 0;
     m1_origin_now(255u, 0, count);
     if (at) for (at += 2u; at < end; at += 6u)
-        m1_origin_now(m1_cur[at], m1_cur[at + 1u], m1_origin_read(m1_cur + at + 2u));
+        m1_origin_now(m1_cur[at], m1_cur[at + 1u], (uint32_t)rd32(m1_cur + at + 2u));
     m1_origin_now(255u, 1, count);
 }
 static void m1_clear_origin(uint32_t mod, uint32_t pattern)

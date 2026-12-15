@@ -1226,7 +1226,7 @@ static int op_told(uint32_t op, uint32_t to, uint32_t hash)
     uint8_t b[8];
     uint32_t k;
     for (k = 0; k < nreplies; k++)
-        if (reply(k, R_PATTERN_OP, b, sizeof b) == 7u && b[0] == op && b[2] == to && pl_rd32(b + 3) == hash)
+        if (reply(k, R_PATTERN_OP, b, sizeof b) == 7u && b[0] == op && b[2] == to && (uint32_t)rd32(b + 3) == hash)
             return 1;
     return 0;
 }

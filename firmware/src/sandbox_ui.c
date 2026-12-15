@@ -66,13 +66,6 @@ static int sb_fresh(uint32_t t) { return t && fm1_ms - (t & ~1u) < SB_ECHO_MS; }
 /* K(k + 1) was turned here within SB_ECHO_MS */
 static int sb_recent(uint32_t k) { return sb_fresh(sb_turned[k]); }
 
-static int sb_same(const char *a, const char *b)
-{
-    while (*a && *a == *b)
-        a++, b++;
-    return *a == *b;
-}
-
 /* the editor's page (proto.c SANDBOX): only what changed is drawn again (the footer: foot_draw compares) */
 static __attribute__((noinline)) void m1_sandbox(const sb_page_t *s)   /* (not inlined: off m1_handle's frame, #1745) */
 {
@@ -80,14 +73,14 @@ static __attribute__((noinline)) void m1_sandbox(const sb_page_t *s)   /* (not i
     uint16_t tempo = sb_fresh(sb_tempo_turned) ? sb.tempo : s->tempo;   /* (the tempo turned here wins for a moment) */
     if (!sb_on)
         return;                                         /* (a page after sandbox mode ended) */
-    if (!sb_have || !sb_same(s->dev, sb.dev) || !sb_same(s->page, sb.page) || s->ndev != sb.ndev || s->dev_at != sb.dev_at
+    if (!sb_have || !str_eq(s->dev, sb.dev) || !str_eq(s->page, sb.page) || s->ndev != sb.ndev || s->dev_at != sb.dev_at
         || s->ngroup != sb.ngroup || s->group_at != sb.group_at || s->npage != sb.npage || s->page_at != sb.page_at)
         sb_dirty |= SB_DIRTY_HEAD;
     for (k = 0; k < SB_ROWS; k++) {
         int recent = sb_recent(k);
         uint8_t pos = recent ? sb.pos[k] : s->pos[k];
         if (!sb_have || ((s->rows ^ sb.rows) >> k & 1u) || pos != sb.pos[k] || s->steps[k] != sb.steps[k]
-            || !sb_same(s->label[k], sb.label[k]) || !sb_same(s->value[k], sb.value[k]) || !sb_same(s->unit[k], sb.unit[k]))
+            || !str_eq(s->label[k], sb.label[k]) || !str_eq(s->value[k], sb.value[k]) || !str_eq(s->unit[k], sb.unit[k]))
             sb_dirty |= (uint8_t)(1u << k);
         if (!recent)
             sb_cc[k] = (uint8_t)(((uint32_t)s->pos[k] * 127u + 127u) / 255u);

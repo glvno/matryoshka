@@ -357,7 +357,7 @@ static void drt_preset_load(void)
     for (moved = 0, e = 0; e < n; e++)
         for (ed = drt_fx_dev(ds, e), i = 0; ed < pg_ndev && i < pg_dev[ed].nmem; i++)
             for (m = pg_mem(ed, i), p = 0; p < DEFS[eng_type(m)].npar; p++) {
-                int32_t lo = DEFS[eng_type(m)].pmin[p], hi = DEF_TOP(&DEFS[eng_type(m)], p);
+                int32_t lo = def_pmin(&DEFS[eng_type(m)], p), hi = DEF_TOP(&DEFS[eng_type(m)], p);
                 if (drt_is_row(ed, m, p) || DEF_FIXED((uint32_t)eng_type(m), p) || lo >= hi)
                     continue;
                 moved += !dp_param_set(m, p, eng_get_param(m, p) == lo ? hi : lo);
@@ -408,7 +408,7 @@ static void drt_preset_load(void)
             && row_ok(pg_dev[d].rows[2u * e], pg_dev[d].rows[2u * e + 1u])
             && !DEF_FIXED((uint32_t)eng_type(pg_dev[d].rows[2u * e]), pg_dev[d].rows[2u * e + 1u])) {
             uint32_t m = pg_dev[d].rows[2u * e], p = pg_dev[d].rows[2u * e + 1u];
-            int32_t lo = DEFS[eng_type(m)].pmin[p], hi = DEF_TOP(&DEFS[eng_type(m)], p);
+            int32_t lo = def_pmin(&DEFS[eng_type(m)], p), hi = DEF_TOP(&DEFS[eng_type(m)], p);
             if (lo < hi) {
                 rows[e] = rows[e] == lo ? hi : lo;
                 break;

@@ -110,8 +110,8 @@ static void fx_preset_suite(void)
     for (i = 0; i < rows; i++) {
         m = pg_dev[d].rows[2u * i]; p = pg_dev[d].rows[2u * i + 1u];
         if (m != 0xFFu && !(p & POLY_ROW) && row_ok(m, p) && !eng_tempo_row(m, p) && !DEF_FIXED((uint32_t)eng_type(m), p) &&
-            DEFS[eng_type(m)].pmin[p] < DEF_TOP(&DEFS[eng_type(m)], p)) {
-            int32_t value = expected[i] == DEFS[eng_type(m)].pmin[p] ? DEF_TOP(&DEFS[eng_type(m)], p) : DEFS[eng_type(m)].pmin[p];
+            def_pmin(&DEFS[eng_type(m)], p) < DEF_TOP(&DEFS[eng_type(m)], p)) {
+            int32_t value = expected[i] == def_pmin(&DEFS[eng_type(m)], p) ? DEF_TOP(&DEFS[eng_type(m)], p) : def_pmin(&DEFS[eng_type(m)], p);
             eng_set_param(m, p, value); m1_patch_param(m, p, value);
             pages_ensure();
             break;
@@ -304,7 +304,7 @@ static void fxd_preset_suite(void)
             uint32_t m = pg_dev[ed[e]].rows[2u * i], p = pg_dev[ed[e]].rows[2u * i + 1u];
             int32_t lo, hi, *v = &expected[eat[e] + 1u + i];
             if (m == 0xFFu || (p & POLY_ROW) || !row_ok(m, p) || DEF_FIXED((uint32_t)eng_type(m), p)) continue;
-            lo = DEFS[eng_type(m)].pmin[p];
+            lo = def_pmin(&DEFS[eng_type(m)], p);
             hi = DEF_TOP(&DEFS[eng_type(m)], p);
             if (lo < hi) {
                 *v = *v == lo ? hi : lo;

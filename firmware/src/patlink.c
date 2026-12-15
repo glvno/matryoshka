@@ -126,7 +126,6 @@ static void pl_w(pl_out_t *s, uint32_t v, uint32_t k)
     for (; k; k--, v >>= 8)
         pl_b(s, v);
 }
-static uint32_t pl_rd32(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
 
 /* the running patch's layout fingerprint: FNV-1a over its module count and each module's type, 0 made 1 */
 static uint32_t pl_layout(void)
@@ -434,7 +433,7 @@ static int pl_apply_notes(uint32_t p, const uint8_t *mods, uint32_t nt, const ui
         sh = b[*at] & 0x80u;
         for (j = 0; j < n; j++) {
             const uint8_t *x = b + *at + 2u + j * (sh ? 2u : 4u);
-            uint32_t v = sh ? (uint32_t)x[0] | (uint32_t)x[1] << 8 : pl_rd32(x);
+            uint32_t v = sh ? (uint32_t)x[0] | (uint32_t)x[1] << 8 : (uint32_t)rd32(x);
             w[j] = sh ? NW(v & 15u, ((v >> 4) & 15u) + 1u, (v >> 8) & 127u, (v & 0x8000u) ? ACCENT_VEL : STEP_VEL, 0u) : v;
         }
         if (t < nt) {
@@ -486,7 +485,7 @@ static int pl_apply_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t la
     else
         eng_locks_clear(p);
     n = b[at++];
-    if (n && pl_rd32(b + 1) != layout)
+    if (n && (uint32_t)rd32(b + 1) != layout)
         return rc ? rc : 1;
     for (k = 0; k < n; k++, at += 2u + 7u * c) {
         t = b[at];
@@ -497,7 +496,7 @@ static int pl_apply_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t la
             if (mem && x[1] >= nm)
                 continue;
             mod = mem ? mem[x[1]] : x[1];
-            if (eng_lock_set(m, p, x[0], mod, x[2], pl_row_more(mod, x[2]), (int32_t)pl_rd32(x + 3), 1) < 0)
+            if (eng_lock_set(m, p, x[0], mod, x[2], pl_row_more(mod, x[2]), rd32(x + 3), 1) < 0)
                 rc = -2;
         }
     }
@@ -1275,7 +1274,7 @@ static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, 
             for (j = 0; b[q] == t && j < b[q + 1u]; j++) {
                 const uint8_t *x = b + q + 2u + 7u * j;
                 if (x[0] >= lo && x[0] < hi)
-                    (void)eng_lock_set(m, p, x[0], x[1], x[2], pl_row_more(x[1], x[2]), (int32_t)pl_rd32(x + 3), 1);
+                    (void)eng_lock_set(m, p, x[0], x[1], x[2], pl_row_more(x[1], x[2]), rd32(x + 3), 1);
             }
     }
 }
@@ -1352,11 +1351,11 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
             if (has[t] && x[0] >= L && x[0] < 2u * L)
                 (void)eng_lock_set(m, p, x[0], x[1], x[2], 0, 0, 0);
             else if (!has[t] && (x[0] < L || x[0] >= 2u * L))
-                ok &= eng_lock_set(m, p, x[0], x[1], x[2], 0, (int32_t)pl_rd32(x + 3), 1) == 0;
+                ok &= eng_lock_set(m, p, x[0], x[1], x[2], 0, rd32(x + 3), 1) == 0;
         }
         for (j = 0; j < c; j++)
             if (lk[7u * j] < L)
-                ok &= eng_lock_set(m, p, lk[7u * j] + L, lk[7u * j + 1u], lk[7u * j + 2u], 0, (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
+                ok &= eng_lock_set(m, p, lk[7u * j] + L, lk[7u * j + 1u], lk[7u * j + 2u], 0, rd32(lk + 7u * j + 3u), 1) == 0;
         most = 2u * L > most ? 2u * L : most;
     }
     ok = ok && m1_patterns_fit();
@@ -1427,7 +1426,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
                 ok &= eng_pattern_put_notes(m, p, w, n) != 0;
                 c = (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
                 for (j = 0; j < c; j++)
-                    ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], 0, (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
+                    ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], 0, rd32(lk + 7u * j + 3u), 1) == 0;
             }
             (void)eng_pattern_shape(m, p, len[t] / 2u, (uint32_t)eng_pattern_rt(m, p));
         }
@@ -1531,7 +1530,7 @@ static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note,
     pl_rotated(src, n, L, note, d, w);
     ok &= eng_pattern_put_notes(m, p, w, n) != 0;
     for (j = 0; made && j < c; j++)
-        ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], pl_row_more(lk[7u * j + 1u], lk[7u * j + 2u]), (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
+        ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], pl_row_more(lk[7u * j + 1u], lk[7u * j + 2u]), rd32(lk + 7u * j + 3u), 1) == 0;
     if (note < 0)
         eng_locks_shift(m, p, L, d);
     ok = ok && m1_patterns_fit();
@@ -1552,7 +1551,7 @@ static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note,
         if (note < 0)
             eng_locks_shift(m, p, L, -d);
         for (j = 0; j < n; j++)
-            w[j] = pl_rd32(m1_up + 4u * j);
+            w[j] = (uint32_t)rd32(m1_up + 4u * j);
         (void)eng_pattern_put_notes(m, p, w, n);
     }
     (void)m1_patterns_fit();
