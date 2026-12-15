@@ -307,6 +307,8 @@ export interface PalettePorts {
   /** an add stored a patch because the slot of its patch holds that patch from older factory sounds: say `text`,
    *  offering the factory update (D-1503) */
   factoryOlder?(text: string): void;
+  /** the FM-1 is offered factory sounds to install (D-1503), or the editor cannot tell; absent: assumed */
+  factoryUpdate?(): boolean;
   /** the chips changed: draw them again */
   changed(): void;
 }
@@ -392,6 +394,12 @@ export class Palette {
    *  and patch (readFm1Bin, once asked: slotPatch) as last read, with the name and binary length it had then
    *  (slotStructure); dropped when an FM-1 connects */
   private structures = new Map<number, { name: string; length: number; bin: Uint8Array; key: string | null; core: string | null; versions: string[]; read?: Patch | null }>();
+  /** how often a slot's kept read was dropped (an FM-1 connected, the editor wrote a slot): a count from before is stale */
+  private dropped = 0;
+  /** Update palette's count (olderEntries) as last worked out, for the palette and slots as they were then (olderKey) */
+  private olderMemo: { key: string; n: number } | null = null;
+  /** the count being worked out, for `key` */
+  private olderRun: { key: string; run: Promise<number | null> } | null = null;
 
   constructor(private ports: PalettePorts, private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
     const kept = loadKept(storage);
@@ -423,6 +431,7 @@ export class Palette {
     const d = this.ports.device;
     this.linked = d.connected && d.hasPalette;
     this.structures.clear();
+    this.dropped++;
     this.ports.changed();
     if (!this.linked) return;
     try {
@@ -899,35 +908,80 @@ export class Palette {
     return read;
   }
 
-  /** how many entries play a slot holding an instrument made on an older version of it, or name a preset the FM-1 keeps
-   *  for an older form of the slot's FX drawer (olderDrawerRecord: it plays the bare patch then; 1.34.1) (Update palette's
-   *  count, owner 2026-12-02, Q15): each slot's devices and patch as last read while its name and length stay
-   *  (slotStructure, slotPatch), else read now: counted again as the palette changes, it reads only the slots that
-   *  changed. Null without an FM-1 that keeps a palette and sends its slots back */
+  /** slot `slot`'s kept read dropped (the editor wrote it): read again when next needed, and a count from before is stale */
+  private forget(slot: number): void {
+    this.structures.delete(slot);
+    this.dropped++;
+  }
+
+  /** what Update palette's count depends on: the palette's positions (their entries, slots, names and lengths) and the
+   *  slot reads kept since they were last dropped */
+  private olderKey(): string {
+    return `${this.dropped}:${JSON.stringify(this.now?.positions.map((p) => [p.state, p.slot, p.name, p.len, p.hash]) ?? [])}`;
+  }
+
+  /** slot `slot` holds an instrument made on an older version of it, as last read (its devices' structures) */
+  private olderSlot(slot: number): boolean {
+    return !!this.structures.get(slot)?.versions.some((v) => isOlder(identityOf(v), v));
+  }
+
+  /**
+   * How many entries use older versions in the sense Update palette acts on (owner 2026-12-14: the line under the head
+   * said "4 entries use older versions" while Update palette found the palette up to date): the entries Update palette
+   * would change (planUpdate) among those olderAt finds. Without any such entry it is 0 at once, so the whole plan
+   * (which reads every slot) runs only when an entry may be older. Kept for the palette and slots as they are (olderKey):
+   * counted again as the palette changes, when an FM-1 connects and after the editor writes a slot; Update palette's own
+   * plan replaces it. Null without an FM-1 that keeps a palette and sends its slots back, or while the palette cannot be
+   * planned (a switch waiting) with no count yet
+   */
   async olderEntries(): Promise<number | null> {
     const d = this.ports.device;
     if (!this.linked || !d.readsSlots || !this.now) return null;
-    const bins = new Map<number, Uint8Array | null>();
-    const list: { on?: DevicePresetEntry[] } = {};
-    let n = 0;
-    for (const [pos, p] of this.now.positions.entries()) {
-      if (p.state !== 1) continue;
-      const s: SlotInfo = { slot: p.slot, used: true, length: p.len, name: p.name };
-      const kept = this.structures.get(p.slot);
-      if (!kept || kept.name !== s.name || kept.length !== s.length) await this.readSlot(s, bins);
-      if (this.structures.get(p.slot)?.versions.some((v) => isOlder(identityOf(v), v)) || (await this.namesOlderDrawer(pos, s, bins, list))) n++;
-    }
-    return n;
+    const key = this.olderKey();
+    if (this.olderMemo?.key === key) return this.olderMemo.n;
+    if (this.olderRun?.key === key) return this.olderRun.run;
+    const run: Promise<number | null> = this.countOlder(key).finally(() => { if (this.olderRun?.run === run) this.olderRun = null; });
+    this.olderRun = { key, run };
+    return run;
   }
 
-  /** entry `pos` on slot `s` names a record of an older form of the slot's FX drawer (olderDrawerRecord) */
-  private async namesOlderDrawer(pos: number, s: SlotInfo, bins: Map<number, Uint8Array | null>, list: { on?: DevicePresetEntry[] }): Promise<boolean> {
-    const e = this.entries[pos];
-    if (!e?.devices.some((x) => x.name) || !this.ports.device.hasPresets) return false;
-    const slot = await this.slotPatch(s, bins);
-    if (!slot) return false;
-    for (const x of e.devices) if (await this.olderDrawerRecord(slot, x, list)) return true;
-    return false;
+  private async countOlder(key: string): Promise<number | null> {
+    if (!(await this.olderAt()).size) {
+      this.olderMemo = { key: this.olderKey(), n: 0 };
+      return 0;
+    }
+    const plan = await this.planUpdate();
+    return typeof plan === 'string' ? (this.olderMemo?.key === key ? this.olderMemo.n : null) : plan.older;
+  }
+
+  /**
+   * The positions whose entry may use an older version: its slot holds an instrument made on an older version of it
+   * (olderSlot), or it names a preset the FM-1 holds only for an older version of its device's instrument, or for an older
+   * form of its slot's FX drawer (olderNamed, as Update palette translates them). Each slot's devices and patch as last
+   * read while its name and length stay (slotStructure, slotPatch), else read now.
+   */
+  private async olderAt(): Promise<Set<number>> {
+    const bins = new Map<number, Uint8Array | null>(), list: { on?: DevicePresetEntry[] } = {}, at = new Set<number>();
+    for (const [pos, p] of (this.now?.positions ?? []).entries()) {
+      if (p.state !== 1) continue;
+      const s: SlotInfo = { slot: p.slot, used: true, length: p.len, name: p.name };
+      const kept = this.structures.get(p.slot), e = this.entries[pos];
+      if (!kept || kept.name !== s.name || kept.length !== s.length) await this.readSlot(s, bins);
+      if (this.olderSlot(p.slot)) at.add(pos);
+      else if (e?.devices.some((x) => x.name) && this.ports.device.hasPresets) {
+        const slot = await this.slotPatch(s, bins), older = slot && (await this.olderNamed(slot, e, list));
+        if (older && (older.presets.length || older.devices.size)) at.add(pos);
+      }
+    }
+    return at;
+  }
+
+  /** why Update palette keeps an entry whose slot, of a factory patch's name, holds older factory sounds (D-1671): the
+   *  factory sounds' update brings them when the FM-1 is offered one (D-1503); else it leaves the slot as it is */
+  private factoryKept(slot: number): string {
+    return this.ports.factoryUpdate?.() ?? true
+      ? `slot ${slot + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again`
+      : `slot ${slot + 1} holds an older version of a factory instrument, which the factory sounds' update leaves as it is (the FM-1's are up to date)`;
   }
 
   /**
@@ -1594,7 +1648,7 @@ export class Palette {
           const now = await d.readSlotBin(r.slot);
           if (!now || !sameBytes(now, fromB64(r.narrow))) return `${label} changed since: nothing written`;
           await d.uploadSlotBin(r.slot, r.name, fromB64(r.wide));
-          this.structures.delete(r.slot);
+          this.forget(r.slot);
           this.ports.banked?.();
           return `${label} widened again: ${effectsSaid(r.adds)} added, switched off`;
         } catch (e) {
@@ -1632,11 +1686,11 @@ export class Palette {
           if (now && sameBytes(now, widen.was)) {
             const slot = base.slot, label = base.name;
             await d.uploadSlotBin(slot, label, widen.bin);
-            this.structures.delete(slot);
+            this.forget(slot);
             this.widened((list) => [...list.filter((x) => x.slot !== slot), { slot, name: label, narrow: toB64(widen.was), wide: toB64(widen.bin), adds: widen.adds }]);
             undo.push(async () => {
               await d.uploadSlotBin(slot, label, widen.was);
-              this.structures.delete(slot);
+              this.forget(slot);
               this.widened((list) => list.filter((x) => x.slot !== slot));
             });
             this.ports.banked?.();
@@ -1668,7 +1722,7 @@ export class Palette {
           const s = bank.find((x) => x.slot === step.from.slot);
           if (this.now?.positions.some((p) => p.state && p.slot === step.from.slot) || this.ports.inBank?.(step.from.name) || !s?.used || s.name !== step.from.name || s.length !== bin.length) continue;
           await d.eraseSlot(step.from.slot);
-          this.structures.delete(step.from.slot);
+          this.forget(step.from.slot);
           freed.push({ slot: step.from.slot, name: step.from.name, bin });
         }
       } catch (e) {
@@ -1684,7 +1738,7 @@ export class Palette {
       try {
         for (const f of freed) {
           await d.uploadSlotBin(f.slot, f.name, f.bin);
-          this.structures.delete(f.slot);
+          this.forget(f.slot);
         }
         if (freed.length) this.ports.banked?.();
         for (const { item, undo: back } of [...done].reverse()) {
@@ -1713,9 +1767,11 @@ export class Palette {
    * name are captured from it for today's versions (a slot of a factory patch's name is left to the factory update,
    * D-1503); else each preset it names that the FM-1 holds only for an older version of the device's instrument (or
    * this browser only, made on one) is translated for the slot's version (instrument.ts translatePreset). Every other
-   * entry is up to date (`current`), or kept as a patch, `kept` saying why. Nothing is written. A string: why not now.
+   * entry is up to date (`current`), or kept as a patch, `kept` saying why; `older` how many of the entries it changes use
+   * older versions (olderAt), the count under the palette's head, which it replaces (olderEntries). Nothing is written. A
+   * string: why not now.
    */
-  async planUpdate(): Promise<{ items: UpdateItem[]; kept: string[]; current: number } | string> {
+  async planUpdate(): Promise<{ items: UpdateItem[]; kept: string[]; current: number; older: number } | string> {
     const plan = await this.planConsolidate();
     if (typeof plan === 'string') return plan;
     const d = this.ports.device, now = this.now!;
@@ -1724,8 +1780,7 @@ export class Palette {
     const list: { on?: DevicePresetEntry[] } = {};
     // (an entry whose only fold is Fold anyway or Widen, opt-in steps that change its sound or its base slot, while its
     // slot holds an older instrument: updated in place instead, which keeps its sound, Q14)
-    const olderSlot = (slot: number): boolean => !!this.structures.get(slot)?.versions.some((v) => isOlder(identityOf(v), v));
-    const folds: ConsolidateItem[] = plan.items.filter((i) => !(i.step.adopts || i.step.widen) || !olderSlot(i.step.from.slot)), updates: UpdateItem[] = [];
+    const folds: ConsolidateItem[] = plan.items.filter((i) => !(i.step.adopts || i.step.widen) || !this.olderSlot(i.step.from.slot)), updates: UpdateItem[] = [];
     const kept = plan.skipped.map(keptLine), skippedAt = new Set(plan.skipped.map((s) => Number.parseInt(s, 10) - 1));
     let current = 0;
     for (let pos = 0; pos < PALETTE_SIZE; pos++) {
@@ -1769,7 +1824,7 @@ export class Palette {
       if (up) {
         const slotUp = FACTORY_SLOTS.has(deviceName(x.name)) ? null : updateInstrumentsIn(slotPatch);
         if (!slotUp) {
-          kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? `slot ${x.slot + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again` : 'its slot\'s instruments could not be updated'}`);
+          kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? this.factoryKept(x.slot) : 'its slot\'s instruments could not be updated'}`);
           continue;
         }
         // (the presets its updated devices name, captured for today's versions; a factory one of that name and values
@@ -1788,8 +1843,8 @@ export class Palette {
         updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes }, says, rewrite: { slot: x.slot, label: x.name, patch: slotUp.patch, was: bin }, presets, entry });
         continue;
       }
-      if (olderSlot(x.slot)) {
-        if (!skippedAt.has(pos)) kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? `slot ${x.slot + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again` : `slot ${x.slot + 1} holds an older instrument and this browser has no copy of its patch to update it from`}`);
+      if (this.olderSlot(x.slot)) {
+        if (!skippedAt.has(pos)) kept.push(`${pos + 1} · ${x.name} kept as it is: ${FACTORY_SLOTS.has(deviceName(x.name)) ? this.factoryKept(x.slot) : `slot ${x.slot + 1} holds an older instrument and this browser has no copy of its patch to update it from`}`);
         continue;
       }
       const older = await this.olderNamed(read.patch, e, list);
@@ -1813,7 +1868,9 @@ export class Palette {
       ...fold.map((f): UpdateItem => ({ pos: f.step.pos, name: f.step.from.name, row: stepRow(f.step), says: `folded onto slot ${f.step.to.slot + 1} · ${f.step.to.name}${f.step.presets.length ? ` as ${presetWord(f.step.presets)}` : ''}${f.step.updates?.length ? `; updated ${f.step.updates.join(', ')}` : ''}`, fold: f, presets: [] })),
       ...updates,
     ].sort((a, b) => a.pos - b.pos);
-    return { items, kept, current };
+    const at = await this.olderAt(), older = items.filter((i) => at.has(i.pos)).length;
+    this.olderMemo = { key: this.olderKey(), n: older };
+    return { items, kept, current, older };
   }
 
   /**
@@ -1892,11 +1949,11 @@ export class Palette {
             continue;
           }
           await d.uploadSlot(r.slot, r.label, r.patch);
-          this.structures.delete(r.slot);
+          this.forget(r.slot);
           rewritten.add(r.slot);
           undo.push(async () => {
             await d.uploadSlotBin(r.slot, r.label, r.was);
-            this.structures.delete(r.slot);
+            this.forget(r.slot);
             rewritten.delete(r.slot);
           });
           this.ports.banked?.();

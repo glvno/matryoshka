@@ -7142,7 +7142,10 @@ async function main() {
       // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
       const chip = await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[0]?.name === 'ALGO FOUR T' && p.chips[0].fromFm1 ? p.chips[0] : null; }, 15000);
       await check('update palette: palette 1 plays the stored ALGO FOUR T', !!chip, JSON.stringify((await T()).palette?.chips[0]));
-      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      // (Update palette's one prompt, owner 2026-12-14: the line under the head, once it has counted the entry)
+      const older = await until(() => page.evaluate(() => [...document.querySelectorAll('.palette-older')].find((l) => !l.hidden && l.offsetParent)?.textContent ?? null), 60000);
+      await check('update palette: the line under the head says "1 entry uses older versions · Update palette"', older === '1 entry uses older versions · Update palette', String(older));
+      await page.evaluate(() => [...document.querySelectorAll('.palette-older')].find((l) => !l.hidden && l.offsetParent)?.querySelector('.palette-older-go')?.click());
       const row = await until(() => page.evaluate(() => document.querySelector('form.consolidate .consolidate-line')?.textContent ?? null), 60000);
       await check('update palette: its confirmation lists palette 1 folding onto slot 7 · ALGO FOUR', !!row && row.startsWith('1 · ALGO FOUR T → slot 7 · ALGO FOUR'), String(row));
       await shot('update-palette-confirm');
@@ -7191,7 +7194,9 @@ async function main() {
       await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[1]?.name === '808 KIT' && p.chips[1].fromFm1; }, 15000);
       const banner = (await until(async () => { const b = (await T()).olderPresets?.banner ?? ''; return /made on older versions/.test(b) ? b : null; }, 15000)) ?? '';
       await check('older drawer: on connect the banner counts it among the presets made on older versions', /made on older versions/.test(banner), banner);
-      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      // (Update palette's one prompt, owner 2026-12-14: the line under the head, once it has counted the entry)
+      await until(() => page.evaluate(() => [...document.querySelectorAll('.palette-older')].some((l) => !l.hidden && l.offsetParent)), 60000);
+      await page.evaluate(() => [...document.querySelectorAll('.palette-older')].find((l) => !l.hidden && l.offsetParent)?.querySelector('.palette-older-go')?.click());
       // (the confirmation comes after Update palette has read the slots and presets: an empty list is no answer yet)
       const rows = await until(() => page.evaluate(() => { const r = [...document.querySelectorAll('form.consolidate .consolidate-step')].map((x) => x.textContent); return r.length ? r : null; }), 60000);
       const row = rows?.find((r) => r.startsWith('2 · 808 KIT'));

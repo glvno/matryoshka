@@ -6,12 +6,13 @@
 // the bar line. With an FM-1 that keeps a palette: a click switches to it, a patch dropped on it goes there, a chip
 // dragged onto another moves there (onto a full one the two swap), × empties it. With no FM-1: the last palette read,
 // greyed and read-only; a click opens the entry from this browser's copy. palette.ts holds the model. The FM-1's square
-// is headed ON THE FM-1 (after Send to FM-1: "· from Palette 3") with Update palette… and Save as a palette; a saved
-// palette (#1236, library-palettes.ts) uses the same square in mode `saved`: a click hears the sound, drops, moves and ×
-// change the saved palette. Under the head, when entries use older versions: "3 entries use older versions · Update
-// palette" (owner 2026-12-02, Q15). A scene's chip (#1481) reads SCENE and its name, its patch's name, and how many
-// devices it changes and when it lands ("3 devices · bar", "2 of 3 fit" with the open patch its own), its number boxed
-// as the FM-1 draws it; its ⋯ and right-click open its menu (Edit scene…).
+// is headed ON THE FM-1 (after Send to FM-1: "· from Palette 3") with Save as a palette; a saved palette (#1236,
+// library-palettes.ts) uses the same square in mode `saved`: a click hears the sound, drops, moves and × change the saved
+// palette. Under the head, only when Update palette would bring entries onto today's versions: "3 entries use older
+// versions · Update palette" (owner 2026-12-02, Q15), its one prompt (owner 2026-12-14: no second Update palette… in the
+// head; a status with its link, as a card's "older version · Update"). A scene's chip (#1481) reads SCENE and its name,
+// its patch's name, and how many devices it changes and when it lands ("3 devices · bar", "2 of 3 fit" with the open
+// patch its own), its number boxed as the FM-1 draws it; its ⋯ and right-click open its menu (Edit scene…).
 import type { Chip } from './palette';
 import { patchDropTarget, DRAG_START_PX, type PatchDragItem } from './patch-drag';
 import { chipName } from './sound-names';
@@ -122,9 +123,9 @@ export class PaletteView {
   private sub: HTMLElement;
   private keys: HTMLElement;
   private saveBtn: HTMLButtonElement;
-  private updateBtn: HTMLButtonElement;
   private older: HTMLElement;
   private olderText: HTMLElement;
+  private olderSep: HTMLElement;
   private olderGo: HTMLButtonElement;
   private progress = progressLine();
 
@@ -151,23 +152,19 @@ export class PaletteView {
     this.saveBtn.textContent = 'Save as a palette';
     this.saveBtn.hidden = true;
     this.saveBtn.onclick = () => this.act.save?.();
-    this.updateBtn = document.createElement('button');
-    this.updateBtn.type = 'button';
-    this.updateBtn.className = 'palette-update';
-    this.updateBtn.textContent = 'Update palette…';
-    this.updateBtn.hidden = true;
-    this.updateBtn.onclick = () => this.act.update?.(this.updateBtn);
-    head.append(this.title, this.sub, this.keys, this.updateBtn, this.saveBtn);
+    head.append(this.title, this.sub, this.keys, this.saveBtn);
     this.older = document.createElement('p');
     this.older.className = 'palette-older';
     this.older.hidden = true;
     this.olderText = document.createElement('span');
+    this.olderSep = document.createElement('span');
+    this.olderSep.textContent = ' · ';
     const go = this.olderGo = document.createElement('button');
     go.type = 'button';
     go.className = 'palette-older-go';
     go.textContent = 'Update palette';
     go.onclick = () => this.act.update?.(go);
-    this.older.append(this.olderText, ' · ', go);
+    this.older.append(this.olderText, this.olderSep, go);
     this.grid = document.createElement('div');
     this.grid.className = 'palette-grid';
     this.note = document.createElement('p');
@@ -190,20 +187,18 @@ export class PaletteView {
     this.saveBtn.title = title ?? '';
   }
 
-  /** Update palette…: shown with `title` as its hover text, or hidden (null); `note` ("3 entries use older versions")
-   *  shows the line under the head with its own Update palette, none hides it. A saved palette's (D-1514): `stale`, a
-   *  stored note from before the palette, the editor or the instrument versions changed, dimmed; `checking`, the
-   *  buttons say "checking…" while it is worked out first */
-  setUpdate(title: string | null, note: string | null = null, o: { stale?: boolean; checking?: boolean } = {}): void {
-    this.updateBtn.hidden = title === null || !this.act.update;
-    this.updateBtn.title = title ?? '';
-    this.older.hidden = title === null || !note || !this.act.update;
+  /** the line under the head, Update palette's one prompt: `note` ("3 entries use older versions") and Update palette
+   *  with `title` as its hover text; none hides it. A saved palette's (D-1514): `stale`, a stored note from before the
+   *  palette, the editor or the instrument versions changed, dimmed; `checking`, the link says "checking…" while it is
+   *  worked out first (shown alone with no note yet) */
+  setUpdate(note: string | null, title = '', o: { stale?: boolean; checking?: boolean } = {}): void {
+    this.older.hidden = !(note || o.checking) || !this.act.update;
     this.olderText.textContent = note ?? '';
+    this.olderSep.hidden = !note;
     this.older.classList.toggle('stale', !!o.stale);
-    for (const [b, text] of [[this.updateBtn, 'Update palette…'], [this.olderGo, 'Update palette']] as const) {
-      b.textContent = o.checking ? 'checking…' : text;
-      b.disabled = !!o.checking;
-    }
+    this.olderGo.title = title;
+    this.olderGo.textContent = o.checking ? 'checking…' : 'Update palette';
+    this.olderGo.disabled = !!o.checking;
   }
 
   /** the saved palettes being checked (D-1514): palette `n` of `of`, a thin bar and "checking 3 of 20"; null hides it */
