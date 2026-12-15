@@ -3,7 +3,7 @@ name: ledger-check
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, controls-redesign]
 
 jobs:
   ledger-check:

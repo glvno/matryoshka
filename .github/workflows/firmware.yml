@@ -4,7 +4,7 @@ name: firmware
 # The reviewed path/test plan is tools/ci_checks.json; no workflow parses its own YAML.
 on:
   push:
-    branches: [main]
+    branches: [main, controls-redesign]
   pull_request:
   workflow_dispatch:
     inputs:
