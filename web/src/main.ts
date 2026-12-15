@@ -5603,6 +5603,9 @@ if (import.meta.env.DEV) {
       syncAsk: syncAsk.open, status: $('dev-status').textContent, armed: [...editor.armedSet],
       loads: loadsSeen, uploadedLoad, uploads: uploadsDone, presetLives, drawerPicks, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
       uploadPending: linkBusy(),
+      // the controls layout (#552, the MODERN scenarios): the FM-1's as INFO says it (null: not said), FM-1 & MIDI's choice,
+      // the ? card's and the controls strip's
+      layout: { fm1: device.info?.layout ?? null, chosen: layoutSel.value, help: helpLayout, strip: controlsStrip.el.dataset.layout ?? null },
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
       // the FM-1's presets made on older versions (Q16, the scenario updatePalette): the pinned banner's text (null:
