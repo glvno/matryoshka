@@ -485,7 +485,7 @@ static void hl_release(uint32_t rel)
 static uint32_t hl_poll(void)
 {
     uint8_t it[HL_MAX];
-    uint32_t sides, sig, b = hl_cand, n;
+    uint32_t sides, sig, b = hl_cand;
     int due;
     panel_held |= lay_lock_bit;                     /* (a layer locked open: its button counts as held, MODERN) */
     due = b != HL_NONE && !hl_used && (panel_held & 0x3FFFu) == 1u << HL_BTN[b] && fm1_ms - hl_t0 >= (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS);
@@ -503,7 +503,7 @@ static uint32_t hl_poll(void)
             hl_close();
             return 0;
         }
-        n = hl_rows(hl_b, it, &sides, &sig);
+        (void)hl_rows(hl_b, it, &sides, &sig);
         if (sig != hl_sig) {                        /* (the state, a condition or a value changed: its rows again) */
             hl_sig = sig;
             sides &= ~(uint32_t)hl_shut;
