@@ -766,10 +766,11 @@ tick in, with the transport stopped, it sends its own again at its tempo ([D-477
   the transport running; at 300 bpm 0.23 ms (99 % within 0.38 ms, at most 0.42 ms) running and 0.25 ms (99 % within
   0.40 ms) stopped. No tick was dropped and no link reply was refused for want of room (DIAG pages 116, 117).
 - On supported flash chips, writes run in steps and let audio and USB service run between steps, as described under "Writes keep the sound". Unsupported chips and the fallback path still block interrupts during writes, pausing the clock. Missed ticks are not made up. The settings record waits until playback has stopped and the sound has been silent for 2 s ([D-921](ledger/device-ui.md#D-921)).
-- A host that stops reading: at most 8 ticks wait in the USB ring; later ones are dropped, so no burst of old ticks
-  arrives when it reads again. SysEx goes first on the endpoint (`ep1_tx`): during a long editor message the ticks wait
-  behind it.
-- DIAG page 116 (`tools/m1_link.py clock`): ticks sent, ticks dropped, bytes waiting, the USB MIDI ring's fill, CLOCK
+- A host that stops reading: at most 8 ticks wait in the USB ring; later ones are kept out of it, so no burst of old
+  ticks arrives when it reads again. They still go to Bluetooth (`usb.c` `midi_out_ble`), so FM-1 LINK's clock and a
+  Bluetooth central's never depend on a USB host reading ([D-1868](ledger/link-and-midi.md#D-1868)). SysEx goes first on
+  the endpoint (`ep1_tx`): during a long editor message the ticks wait behind it.
+- DIAG page 116 (`tools/m1_link.py clock`): ticks sent over USB, ticks kept off USB, bytes waiting, the USB MIDI ring's fill, CLOCK
   OUT, MIDI OUT, whether clock in drives, whether the transport runs. `tools/m1_link.py clock SECONDS` also times the
   ticks the computer receives (CoreMIDI timestamps) and prints the period's mean and deviation.
 - The editor ignores 0xF8 from an input that is an FM-1 (the linked input, or one named like an FM-1: `input.ts`

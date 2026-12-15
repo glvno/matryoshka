@@ -28,6 +28,7 @@ static uint32_t now_t;                              /* the simulated TIMER4 (24 
 #define LOGN 100000
 static uint32_t log_t[LOGN], log_p[LOGN];
 static int log_n;
+static void midi_out_ble(uint32_t pkt) { (void)pkt; }   /* (usb.c's Bluetooth alone: no Bluetooth here) */
 static void midi_out_event(uint32_t pkt)
 {
     mo_w++;

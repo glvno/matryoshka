@@ -51,8 +51,8 @@ static uint8_t co_play_age;             /* renders the request waited: after CO_
 #define CO_PLAY_WAIT 3u
 static uint32_t co_mark[CO_KEEP];       /* where each of the last CO_KEEP ticks sits in the USB ring (mo_w after it) */
 static uint32_t co_k;
-static uint32_t co_dropped;             /* ticks not sent because the host stopped reading (DIAG) */
-static uint32_t co_sent;                /* ticks sent (DIAG, the host test) */
+static uint32_t co_dropped;             /* ticks kept off USB because the host stopped reading (DIAG; Bluetooth still got them) */
+static uint32_t co_sent;                /* ticks sent over USB (DIAG, the host test) */
 
 /* the settings record's byte 6 (main.c settings_pack): CLOCK IN in bit 0, CLOCK OUT off in bit 1, TRANSPORT OUT off in bit
  * 3, TRANSPORT IN off in bit 4 (bit 2 is 3.5MM OUT's). A record from before has bits 1, 3 and 4 clear, so it reads them as
@@ -159,9 +159,10 @@ static void clk_out_block(uint32_t t0, int rendered)
         co_push(t0 + (CO_LAT_SAMPLES + (n ? off[n - 1u] : 0u)) * 1000000u / ENG_SR * FM1_TICKS_PER_US, co_rt(0xFCu));
 }
 
-/* the 2 kHz timer, before usb_poll: the messages whose time has come go to the USB ring (midi_out_event). A tick is
- * dropped while CO_KEEP ticks before it still wait there (the host stopped reading: no burst of old ticks when it reads
- * again) */
+/* the 2 kHz timer, before usb_poll: the messages whose time has come go to the USB ring and to Bluetooth (midi_out_event).
+ * A tick is kept out of the USB ring while CO_KEEP ticks before it still wait there (the host stopped reading: no burst
+ * of old ticks when it reads again); it still goes to Bluetooth (midi_out_ble), so FM-1 LINK's clock and a Bluetooth
+ * central's never depend on a USB host reading (D-1868) */
 static void clk_out_poll(uint32_t now)
 {
     while (co_r != co_w) {
@@ -175,6 +176,7 @@ static void clk_out_poll(uint32_t now)
         } else if (p != CO_TICK) {
             midi_out_event(p);
         } else if ((int32_t)(co_mark[co_k % CO_KEEP] - mo_r) > 0) {
+            midi_out_ble(p);
             co_dropped++;
         } else {
             midi_out_event(p);

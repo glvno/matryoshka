@@ -383,12 +383,20 @@ static void midi_out_usb(uint32_t pkt)              /* USB alone (link_panel.h: 
     }
 }
 
-static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
+static void midi_out_ble(uint32_t pkt)              /* Bluetooth alone (clock_out.h: a tick kept off USB because the host
+                                                     * stopped reading, D-1868) */
 {
 #ifdef MIDI_OUT_TAP
     MIDI_OUT_TAP(pkt);                              /* (modular.c: midi_ble.c's ble_midi_out, the same stream to a Bluetooth
                                                      * central, D-1372) */
+#else
+    (void)pkt;
 #endif
+}
+
+static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
+{
+    midi_out_ble(pkt);
     midi_out_usb(pkt);
 }
 

@@ -1107,7 +1107,7 @@ def main():
                 sys.exit(f"no DIAG page {n} (a firmware from before #473?)")
             return [int.from_bytes(bytes(p[1 + 4 * i:5 + 4 * i]), "little") for i in range(8)]
         def show(w):
-            print(f"clock out: {w[0]} ticks sent, {w[1]} dropped (host not reading), {w[2]} waiting for their time, "
+            print(f"clock out: {w[0]} ticks sent over USB, {w[1]} kept off USB (host not reading; Bluetooth still got them), {w[2]} waiting for their time, "
                   f"USB MIDI ring {w[3]}; CLOCK OUT {'on' if w[4] else 'off'}, TRANSPORT OUT {'on' if w[5] else 'off'} "
                   f"(MIDI OUT before #596), "
                   f"clock in {'drives' if w[6] else 'idle'}, transport {'runs' if w[7] else 'stopped'}")

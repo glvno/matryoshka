@@ -10,8 +10,9 @@
  *         (midi_ble_time.h ble_in_time: the central's send time at the least delay lately, D-1397); they wait in
  *         ble_in_q until TIMER5's 2 kHz poll moves them into midi_in_q as source 3 with that time, where they play as
  *         USB's and the clock follower takes a clock at its time (clock_in.h; one producer, one consumer each).
- *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT, TRANSPORT OUT) also waits in
- *         ble_out_q while a central has the MIDI notifications on (or, as FM-1 LINK's central, the other FM-1 does), each
+ *   out   everything usb.c's midi_out_event sends (the panel's MIDI OUT, CLOCK OUT, TRANSPORT OUT, Note Out) also waits in
+ *         ble_out_q, and so do the clock ticks kept off USB because its host stopped reading (usb.c midi_out_ble, D-1868),
+ *         while a central has the MIDI notifications on (or, as FM-1 LINK's central, the other FM-1 does), each
  *         with its millisecond; the main loop (ble_poll: ble_midi_flush) and each connection event's end pack it with
  *         BLE-MIDI timestamps, and it goes at the next connection event (#595). Nothing is bridged between USB / TRS and
  *         Bluetooth. While FM-1 LINK runs, the panel's own control changes stay on USB (link_panel.h, D-1396). Of SysEx
