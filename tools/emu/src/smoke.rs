@@ -487,6 +487,19 @@ fn patch_screen(t: &mut Run, m: &mut Machine, what: &str, name: &str) -> Result<
     Ok(ok)
 }
 
+/// SAVE CHANGES?, the card a panel patch change asks first while the patch has unsaved changes (D-1496)
+const ASK: &str = "SAVE CHANGES?";
+
+/// The patch `name` loaded by a patch change, its name on the screen and no SAVE CHANGES? card (whose NEXT: names it
+/// too), and `before` (what led to it) true; snapshot either way
+fn patch_shown(t: &mut Run, m: &Machine, what: &str, name: &str, before: bool) {
+    let (shown, card) = (font::on_screen(m.lcd(), name), font::on_screen(m.lcd(), ASK));
+    t.snap(m, &what.replace(' ', "-"));
+    let why = [(!before, "not asked first"), (!shown, "the name not on the LCD"), (card, "SAVE CHANGES? still open")];
+    let why: Vec<&str> = why.iter().filter(|w| w.0).map(|w| w.1).collect();
+    t.check(what, why.is_empty(), if why.is_empty() { String::new() } else { format!("{name}: {} at {} ms", why.join(", "), m.ms()) });
+}
+
 /// Run up to `max` ms more until `s` shows (checked every 50 ms).
 pub(crate) fn wait_text(m: &mut Machine, s: &str, max: u64) -> Result<bool, String> {
     let end = m.ms() + max;
@@ -2112,12 +2125,17 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     // (the footer now names the engine by the preset just loaded, D-1694; the environment's bar names the patch)
     patch_screen(t, &mut m, "  (the patch stays: the environment's bar names it)", &presets[0].0)?;
     m.run_for(1500)?;
+    // (the preset PRESET loaded is a change not saved: HOME held + PRESET asks SAVE CHANGES? first, naming the patch it
+    // would load, and REC loads it without saving, D-1496; the patches after it have none, so they load at once)
     patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "HOME held + PRESET +1", &presets[1].0);
+    let ask = format!("NEXT: 02 {}", presets[1].0);
+    let asked = font::on_screen(m.lcd(), ASK) && font::on_screen(m.lcd(), &ask);
+    m.tap(REC, 120, 500)?;
+    patch_shown(t, &m, &format!("HOME held + PRESET +1 (first SAVE CHANGES?, {ask}; REC loads it, D-1496)"), &presets[1].0, asked);
     patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "HOME held + PRESET +1 again", &presets[2].0);
+    patch_shown(t, &m, "HOME held + PRESET +1 again", &presets[2].0, true);
     patch_turn(&mut m, -2, 500)?;
-    t.screen(&m, "HOME held + PRESET -2", &presets[0].0);
+    patch_shown(t, &m, "HOME held + PRESET -2", &presets[0].0, true);
 
     // ---- 4b. K1..K4 (#340, #405): on the test's own patch (knobs, its own part)
 
@@ -2169,8 +2187,10 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     m.tap(OCT_UP, 120, 1200)?;                // (the OCTAVE message leaves the bar after 1 s)
     let as_made = diagram(&m);
     m.turn(K1, 5, 1200)?;
-    let edited = format!("{} *", presets[target].0);
-    t.screen(&m, "an edit marks the patch (*)", &edited);
+    // (the edited dot before the footer's name, D-1497; Sallen 20's engine is named by no preset, so the footer names the
+    // patch, D-1694)
+    let edited = format!("\u{5}{}", presets[target].0);
+    t.screen(&m, "an edit marks the patch (the edited dot, D-1497)", &edited);
     m.tap(SAVE, 120, 50)?;
     let saved = wait_text(&mut m, "SAVED", 3000)?;
     t.snap(&m, "SAVE");
@@ -2181,14 +2201,19 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
 
     let mut m = Machine::boot(app, Some(&flash));
     quick_start(&mut m, 9000)?;
-    wait_text(&mut m, "OCT +", 9000)?;                   // (the octave saved at +1)
+    wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     t.screen(&m, "restart: the saved slot opens", &presets[target].0);
     t.check("restart: no edit mark", !font::on_screen(m.lcd(), &edited), String::new());
     // (D-1692 / D-1693, firmware 1.34: SAVE on a factory slot keeps the edit of an engine set to no preset as a new preset,
     // INIT 2, and the slot stays factory, so it loads with the factory values again; the rig's H1 checks the same)
     t.check("restart: the factory slot as made (the diagram: the edit went to a preset, D-1693)", diagram(&m) == as_made, String::new());
-    t.screen(&m, "restart: the saved octave", "OCT +");
+    // (the octave saved at +1: OCT+'s light glows and OCT-'s is dark, the octave is on the lights alone, D-1494, D-1495)
+    m.leds();
+    m.run_for(500)?;
+    let lit = m.leds();
+    let (down, up) = (lit[OCT_DOWN as usize], lit[OCT_UP as usize]);
+    t.check("restart: the saved octave (+1: OCT+ lit, OCT- dark, D-1494)", up > 0.0 && down == 0.0, format!("OCT- {down:.4}, OCT+ {up:.4}"));
     *emulated += m.ms();
 
     // ---- 7. the preset bank in flash

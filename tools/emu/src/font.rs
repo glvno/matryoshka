@@ -62,6 +62,9 @@ pub fn render(s: &str, size2: usize) -> (usize, usize, Vec<bool>) {
 /// Where `s` is on the screen at size `size2` (2 = 1x, 3 = 1.5x, 4 = 2x): (x, y, fg, bg).
 /// Trailing cells may run past the right edge (the firmware clips at 240 px).
 pub fn find(fb: &[u16], s: &str, size2: usize) -> Option<(usize, usize, u16, u16)> {
+    if s.chars().any(|c| (c as u32) < 0x20) {
+        return None; // (the edited dot is the brand type's, render_bc: text_dots has no such glyph)
+    }
     let (w, h, px) = render(s, size2);
     let first = px.iter().position(|&b| b)?;
     let (fy, fx) = (first / w, first % w);
@@ -113,6 +116,7 @@ static BC: LazyLock<String> = LazyLock::new(|| crate::repo::text("firmware/src/f
 
 pub struct BcFont {
     h: usize,
+    base: usize,
     map: Vec<u8>,
     glyphs: Vec<(usize, usize, i32, usize, usize, usize)>, // ink width, advance, ink start, first ink row, its rows' bits
                                                          // (from, to): a glyph keeps only its ink rows
@@ -149,22 +153,26 @@ pub fn bc_fonts() -> &'static Vec<BcFont> {
         for name in names {
             let l = name.to_lowercase();
             let head = &BC[BC.find(&format!("static const font_t {name} = {{")).unwrap_or_else(|| panic!("{name}"))..];
-            let h = numbers(&head[..head.find('}').unwrap()])[0] as usize;
+            let hb = numbers(&head[..head.find('}').unwrap()]);
+            let (h, base) = (hb[0] as usize, hb[1] as usize);
             let map: Vec<u8> = numbers(array(&format!("{l}_map"))).into_iter().map(|v| v as u8).collect();
             let g = numbers(array(&format!("{l}_g")));
             // (w, adv, x, y, off) each, then an entry whose off ends the last glyph's rows
             let ends: Vec<usize> = g.chunks(5).skip(1).map(|c| c[4] as usize).collect();
             let glyphs = g.chunks(5).zip(ends).map(|(c, end)| (c[0] as usize, c[1] as usize, c[2] as i32, c[3] as usize, c[4] as usize, end)).collect();
             let bits = numbers(array(&format!("{l}_bits"))).into_iter().map(|v| v as u8).collect();
-            out.push(BcFont { h, map, glyphs, bits });
+            out.push(BcFont { h, base, map, glyphs, bits });
         }
         out
     })
 }
 
-/// The block `text_bc` draws for `s` in font `f`: coverage 0..15 per pixel (left aligned, as wide as the text).
+/// The block `text_bc` draws for `s` in font `f`: coverage 0..15 per pixel (left aligned, as wide as the text). The byte
+/// 5 is the edited dot (font_bc.c ED_DOT, D-1497): a round dot in the ink, `ED_D` px across, centred on the capitals,
+/// `ED_ADV` px of advance.
 pub fn render_bc(s: &str, f: usize) -> (usize, usize, Vec<u8>) {
     let font = &bc_fonts()[f];
+    let dot = ((font.base + 2) / 2) | 1; // ED_D
     let gl = |c: char| -> Option<&(usize, usize, i32, usize, usize, usize)> {
         let c = c as u32;
         if !(0x20..0x7f).contains(&c) {
@@ -173,10 +181,24 @@ pub fn render_bc(s: &str, f: usize) -> (usize, usize, Vec<u8>) {
         let g = font.map[(c - 0x20) as usize];
         (g != 255).then(|| &font.glyphs[g as usize])
     };
-    let w: usize = s.chars().filter_map(gl).map(|g| g.1).sum();
+    let w: usize = s.chars().map(|c| if c == '\u{5}' { dot + 3 } else { gl(c).map_or(0, |g| g.1) }).sum();
     let mut px = vec![0u8; w * font.h];
     let mut x = 0usize;
     for c in s.chars() {
+        if c == '\u{5}' {
+            // (ed_row: rows 1 + (base - d) / 2 on, a pixel in where (2j + 1 - d)^2 + (2i + 1 - d)^2 <= d^2)
+            let d = dot as i32;
+            for i in 0..d {
+                for j in 0..d {
+                    let (dx, dy) = (2 * j + 1 - d, 2 * i + 1 - d);
+                    if dx * dx + dy * dy <= d * d {
+                        px[(1 + (font.base - dot) / 2 + i as usize) * w + x + j as usize] = 15;
+                    }
+                }
+            }
+            x += dot + 3;
+            continue;
+        }
         let Some(&(gw, adv, gx, gy, off, end)) = gl(c) else { continue };
         let rb = (gw + 1) / 2;
         for r in gy..font.h {
