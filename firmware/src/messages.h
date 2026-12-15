@@ -43,6 +43,15 @@
 #define MSG_OFF " OFF"
 #define MSG_SIDECHAIN_OUT "SIDECHAIN OUT"              /* a Toggle of Note Outs only (a kit's SC OUT on ARP), then MSG_ON /
                                                          * MSG_OFF (owner ruling G, #1511) */
+#define MSG_SENDS_TO ": "                               /* SIDECHAIN OUT ON, then where MIDI out goes now (D-1464): */
+#define MSG_TO_USB "USB"                                /* a USB host, */
+#define MSG_TO_BT "BT MIDI"                             /* a Bluetooth central (a Mac, an iPad), */
+#define MSG_TO_LINK "FM-1 LINK"                         /* or an FM-1 over FM-1 LINK, */
+#define MSG_TO_AND " + "                                /* (USB with either) */
+#define MSG_TO_NONE "NOT CONNECTED"                     /* or none */
+#define MIDI_OUT_USB 1u                                 /* midi_out_dests (midi_ble.c): where MIDI out goes now */
+#define MIDI_OUT_BT 2u
+#define MIDI_OUT_LINK 4u
 #define MSG_OCTAVE "OCTAVE "                            /* then +1, 0, -1 */
 #define MSG_TEMPO "TEMPO "                              /* then the bpm */
 #define MSG_TEMPO_MIDI_CLOCK "TEMPO: MIDI CLOCK"

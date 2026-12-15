@@ -1720,7 +1720,8 @@ async function main() {
         `${log.length} messages: ${log.slice(0, 10).map((d) => d.map((x) => x.toString(16)).join(' ')).join(', ')}`);
     },
     async factorySidechain() {   // D-1241: the 808 Kit as it ships sends nothing; ARP (its SC OUT Toggle) switches SC OUT on,
-                                 // and then each kick (F3, the kick row) sends CC 119 on channel 16 and nothing else; Hera 6
+                                 // the bar saying where to (D-1464), and then each kick (F3, the kick row) sends CC 119 on
+                                 // channel 16 at its level (D-1242) and nothing else; Hera 6
                                  // with its factory Compressor switched on ducks a held chord to CC 119 on channel 16
       const midi = (msgs) => page.evaluate(async (m) => {
         const a = await navigator.requestMIDIAccess({ sysex: true });
@@ -1743,11 +1744,13 @@ async function main() {
       const off = await kicks();
       await check('factory sidechain: SC OUT off as made: four kicks send nothing', !off.some((d) => (d[0] & 0xf0) === 0xb0 || (d[0] & 0xe0) === 0x80), show(off));
       await emu.tap(B.arp);
+      // (D-1464 amended: the bar names where the messages go; the emulator's USB host is always there, usb.c emu_midi_poll)
+      await check('factory sidechain: ARP says SIDECHAIN OUT ON: USB', await emu.waitText('SIDECHAIN OUT ON: USB', 1000));
       await emu.elapse(300);
       const on = await kicks();
       const cc = on.filter((d) => d[0] === 0xbf && d[1] === 119);
-      await check('factory sidechain: ARP switches SC OUT on: each kick sends CC 119 on channel 16 (its velocity, then 0), and no note',
-        cc.filter((d) => d[2] > 0).length === 4 && cc.filter((d) => d[2] === 0).length >= 4 && !on.some((d) => (d[0] & 0xe0) === 0x80), show(on));
+      await check('factory sidechain: ARP switches SC OUT on: each kick sends CC 119 on channel 16 (its level, 127 at velocity 100 with VELOCITY at 0, D-1242, then 0), and no note',
+        cc.filter((d) => d[2] === 127).length === 4 && cc.filter((d) => d[2] > 0).length === 4 && cc.filter((d) => d[2] === 0).length >= 4 && !on.some((d) => (d[0] & 0xe0) === 0x80), show(on));
       await emu.tap(B.arp);
       await emu.elapse(300);
       const again = await kicks();

@@ -1741,7 +1741,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         char m[40], name[16], num[12], *q = m;
         (void)num;
         int sc = 0;                                 /* a kit's SC OUT on ARP: SIDECHAIN OUT ON / OFF on any page, as only
-                                                     * its LED told before (owner ruling G, #1511) */
+                                                     * its LED told before (owner ruling G, #1511); ON names where its
+                                                     * messages go: USB, BT MIDI, FM-1 LINK, or NOT CONNECTED (D-1464) */
         if (!knob_touched) {
             uint32_t b = button_touched - 1u, k;
             const uint8_t *t;
@@ -1754,6 +1755,16 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
                 put(name, PANEL_BTN_NAME[b])[0] = 0;
             q = put(q, name);
             q = put(q, panel_lights() >> b & 1u ? MSG_ON : MSG_OFF);
+            if (sc && panel_lights() >> b & 1u) {   /* and where its messages go now (D-1464): what is connected */
+                uint32_t d = midi_out_dests();
+                q = put(q, MSG_SENDS_TO);
+                if (d & MIDI_OUT_USB)
+                    q = put(q, MSG_TO_USB);
+                if (d & (MIDI_OUT_BT | MIDI_OUT_LINK))
+                    q = put(put(q, d & MIDI_OUT_USB ? MSG_TO_AND : ""), d & MIDI_OUT_LINK ? MSG_TO_LINK : MSG_TO_BT);
+                if (!d)
+                    q = put(q, MSG_TO_NONE);
+            }
         }
         *q = 0;
         if ((page == 0 || sc) && !knob_touched)

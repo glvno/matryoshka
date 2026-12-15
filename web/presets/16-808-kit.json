@@ -5419,13 +5419,14 @@
   },
   {
    "from": {
-    "module": 3,
-    "port": "v1"
+    "module": 68,
+    "port": "out"
    },
    "to": {
     "module": 150,
     "port": "vel"
-   }
+   },
+   "gain": 2
   }
  ],
  "assemblies": [
@@ -5953,9 +5954,9 @@
      "label": "kick"
     },
     {
-     "module": 3,
-     "port": "v1",
-     "label": "kick vel"
+     "module": 68,
+     "port": "out",
+     "label": "kick level"
     }
    ],
    "params": [

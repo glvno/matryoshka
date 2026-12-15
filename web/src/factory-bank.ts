@@ -90,6 +90,11 @@ export const selectedFactoryProfile: Readonly<Record<string, SelectedFactoryOpti
 /** The factory drum machines with SC OUT (owner 2026-11-30, D-1241: "808 Verona Scrounge now, 909 after" flam in Steps),
  *  each with the label of the kick row's jacks on its card. */
 export const SC_OUT_KITS: Readonly<Record<string, string>> = { '808 Kit': 'kick', '909 Kit': 'kick', 'Verona Drum 1': 'kick', Scrounge: 'voice 1' };
+/** The kits whose SC OUT sends the kick's level, not its row's velocity (owner 2026-12-14, D-1242): the gain of the cable from
+ *  the Sample & Hold that sets the kick's level per hit, so a plain hit at full velocity sends 127 (the 808 Kit's holds half
+ *  the VCA's gain, the 909 Kit's the level itself). An accent sends more, kept at 127. Verona Drum 1's and Scrounge's kick
+ *  levels follow their row's velocity already. */
+export const SC_OUT_LEVEL: Readonly<Record<string, number>> = { '808 Kit': 2, '909 Kit': 1 };
 
 /** Selected names in source order, without building the patch graphs. */
 export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProfile[name]?.bankName ?? name);
@@ -226,7 +231,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
     if (!audit) {
       const kit = withKitPatterns(p);
       const racked = options?.drumRack ? withFxDrawer(kit, options.omit ?? []) : options?.drawer ? withKitDrawer(kit, options.drawer) : kit;
-      return { name, patch: options?.scOut ? withScOut(racked, options.scOut) : racked };
+      return { name, patch: options?.scOut ? withScOut(racked, options.scOut, SC_OUT_LEVEL[name]) : racked };
     }
     if (options?.paraphony === 'shared-filter') p = sharedFilterFactory(p);
     else if (options?.paraphony === 'shared-articulation') p = sharedArticulationFactory(p);
@@ -318,21 +323,34 @@ function withCompressor(p: Patch, label: string): void {
   e.kept = kept;
 }
 
-/** SC OUT (D-1241): a top-level Note Out as made (CC 119 on channel 16, D-1368), off (bypassed), fed by the kick row: row 1 of the
- *  kit's first Drum map whose row 1 is F3 (note 53), its gate and velocity exposed on the kit card that holds it under
- *  `label`. The ARP button is a Toggle of it, lit while it sends (buttons.ts litWhileEnabled). Off, the kit plays sample for
- *  sample as without it, and nothing goes out over MIDI. */
-function withScOut(p: Patch, label: string): Patch {
+/** the Sample & Hold that sets the kick's level per hit in kit `p`: clocked by the kick row's gate (`map`'s g1), its output
+ *  into a VCA (the 808 Kit's bass drum's gain pin, the 909 Kit's kick's cv): velocity through VELOCITY, and the accent */
+function kickLevelOf(p: Patch, map: ModuleInst): ModuleInst | undefined {
+  return p.modules.find((m) => m.type === 'sh'
+    && p.cables.some((c) => c.to.module === m.id && c.to.port === 'clock' && c.from.module === map.id && c.from.port === 'g1')
+    && p.cables.some((c) => c.from.module === m.id && c.from.port === 'out' && p.modules.find((x) => x.id === c.to.module)?.type === 'vca'));
+}
+
+/** SC OUT (D-1241, D-1242): a top-level Note Out as made (CC 119 on channel 16, D-1368), off (bypassed), its gate from the
+ *  kick row: row 1 of the kit's first Drum map whose row 1 is F3 (note 53). Its vel is the kick's level when `level` is given
+ *  (kickLevelOf, through a cable of that gain: SC_OUT_LEVEL), else the row's velocity. Both jacks are exposed on the kit card
+ *  that holds the row, under `label` and `label` level (or vel). The ARP button is a Toggle of it, lit while it sends
+ *  (buttons.ts litWhileEnabled). Off, the kit plays sample for sample as without it, and nothing goes out over MIDI. */
+function withScOut(p: Patch, label: string, level?: number): Patch {
   const map = p.modules.find((m) => m.type === 'drummap' && m.params.n1 === 53);
   const card = map && assembliesOf(p).find((a) => !parentOf(p, a.id) && !a.drawer && allModules(p, a).includes(map.id));
   if (!map || !card) throw new Error(`${p.name}: SC OUT needs a kick row (row 1 at F3) in a card`);
+  const sh = level === undefined ? undefined : kickLevelOf(p, map);
+  if (level !== undefined && (!sh || !allModules(p, card).includes(sh.id))) throw new Error(`${p.name}: SC OUT's level needs the kick's Sample & Hold in its card`);
   const out = addModule(p, DEFS.nout, card.x + 320, card.y);
   out.name = 'SC OUT';
   out.bypass = true;
-  for (const [port, to] of [['g1', 'gate'], ['v1', 'vel']] as const) {
-    if (!connect(p, DEFS, { module: map.id, port }, { module: out.id, port: to })) throw new Error(`${p.name}: cannot cable SC OUT`);
-    card.outputs.push({ module: map.id, port, label: port === 'g1' ? label : `${label} vel` });
+  const feeds: [Endpoint, string, string][] = [[{ module: map.id, port: 'g1' }, 'gate', label], sh ? [{ module: sh.id, port: 'out' }, 'vel', `${label} level`] : [{ module: map.id, port: 'v1' }, 'vel', `${label} vel`]];
+  for (const [from, to, jack] of feeds) {
+    if (!connect(p, DEFS, from, { module: out.id, port: to })) throw new Error(`${p.name}: cannot cable SC OUT`);
+    card.outputs.push({ module: from.module, port: from.port, label: jack });
   }
+  if (sh && level !== 1) p.cables.find((c) => c.to.module === out.id && c.to.port === 'vel')!.gain = level;
   setKind(p, 'arp', 'bypass');
   setTarget(p, 'arp', { module: out.id });
   setSwitches(p, 'arp', true);
@@ -363,7 +381,7 @@ export function scOutAside(p: Patch): Patch | null {
   out.modules = out.modules.filter((m) => m !== sc);
   out.cables = out.cables.filter((c) => c.to.module !== sc.id);
   for (const a of assembliesOf(out)) {
-    a.outputs = a.outputs.filter((o) => !feeds.some((c) => c.from.module === o.module && c.from.port === o.port && (o.label === label || o.label === `${label} vel`)));
+    a.outputs = a.outputs.filter((o) => !feeds.some((c) => c.from.module === o.module && c.from.port === o.port && (o.label === label || o.label === `${label} vel` || o.label === `${label} level`)));
   }
   for (const k of ['kinds', 'labels', 'targets'] as const) {
     delete panel[k]!.arp;
@@ -381,7 +399,7 @@ export function scOutAside(p: Patch): Patch | null {
  *  Its SC OUT sits where the slot's does (where the cards sit is the FM-1's device order, D-1458). Null otherwise */
 export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
   const there = scOutOf(slot);
-  const map = there && slot.modules.find((m) => m.id === there.feeds[0].from.module);
+  const map = there && slot.modules.find((m) => m.id === there.feeds.find((c) => c.to.port === 'gate')?.from.module);
   const card = map && assembliesOf(slot).find((a) => !parentOf(slot, a.id) && !a.drawer && allModules(slot, a).includes(map.id));
   const panel = sound.modules.find((m) => m.type === 'fm1')?.panel;
   if (!there || !card || sound.modules.some((m) => m.type === 'nout' && m.name === 'SC OUT')) return null;
@@ -389,7 +407,8 @@ export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
   const kick = sound.modules.find((m) => m.type === 'drummap' && m.params.n1 === 53);
   const own = kick && assembliesOf(sound).find((a) => !parentOf(sound, a.id) && !a.drawer && allModules(sound, a).includes(kick.id));
   if (!own || structureOf(sound, own) !== structureOf(slot, card)) return null;
-  const out = withScOut(structuredClone(sound), card.outputs.find((o) => o.module === map.id && o.port === 'g1')?.label ?? 'g1');
+  const vel = there.feeds.find((c) => c.to.port === 'vel')!, level = slot.modules.find((m) => m.id === vel.from.module)?.type === 'sh' ? vel.gain ?? 1 : undefined;
+  const out = withScOut(structuredClone(sound), card.outputs.find((o) => o.module === map.id && o.port === 'g1')?.label ?? 'g1', level);
   const sc = out.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT')!;
   [sc.x, sc.y] = [there.sc.x, there.sc.y];
   return out;

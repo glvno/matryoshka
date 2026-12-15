@@ -7,7 +7,9 @@
  * change nothing, and a bypass, the transport stopping and a patch change turn off what was left on. Many Note Outs at
  * once with the clock and the transport: no note is ever on twice, and every Note On gets its Note Off. Sent as a CC
  * (D-1368): the same edges as CC 119 on channel 16 at the same times, 127 rising and 0 falling, the value from vel, and
- * value 0 where a note would go off.
+ * value 0 where a note would go off. A factory kit's SC OUT (D-1242): each kick sends the level it plays at (its
+ * velocity through VELOCITY, an accent on top, kept at 127), taken on its own gate's sample: a quiet hit straight after a
+ * loud one sends its own level, at the kick's due time.
  * The patches: web/scripts/note-out-kits.ts (tools/note_out_test.sh makes them).
  *   tools/note_out_test.sh */
 #include <stdio.h>
@@ -90,8 +92,8 @@ static void play_ms(uint32_t ms)
 /* the due time of sample s: its render's ISR start, a half buffer, its place in the render */
 static uint32_t due_of(uint64_t s) { return t0_of[(s / HALF) % RENDERS] + (CO_LAT_SAMPLES + (uint32_t)(s % HALF)) * 1000000u / ENG_SR * FM1_TICKS_PER_US; }
 
-static uint8_t bins[8][4096];
-static uint32_t bin_len[8];
+static uint8_t bins[12][4096];
+static uint32_t bin_len[12];
 static int load(int k, const char *dir, const char *name)
 {
     char path[512];
@@ -151,7 +153,7 @@ static int count_cc(int from, int cc, int v)
     return n;
 }
 
-enum { K_EDGES, K_VEL, K_HELD, K_MANY, K_CC, K_CCVEL, K_CCHELD };
+enum { K_EDGES, K_VEL, K_HELD, K_MANY, K_CC, K_CCVEL, K_CCHELD, K_808V0, K_808V1, K_909V0, K_909V1 };
 
 int main(int argc, char **argv)
 {
@@ -407,6 +409,50 @@ int main(int argc, char **argv)
     run(K_HELD);
     play_ms(100);
     check("  another patch: CC 119 at 0, then the new patch's note", count_cc(at, 119, 0) == 1 && count(at, 1, 50) == 1);
+
+    /* SC OUT's level (D-1242): the shipped 808 and 909 Kits, SC OUT on; kicks (F3) at 127, 13, 100, 39, then 13 and 127 with
+     * the accent row (C5), each 100 ms after the last's release. A value is the hit's own level, so one taken before the
+     * Sample & Hold took it (the Note Out ahead of it in the order, or a block late) would send the hit before's */
+    check("the kit SC OUT kits load", !load(K_808V0, dir, "808-v0") && !load(K_808V1, dir, "808-v1") && !load(K_909V0, dir, "909-v0") && !load(K_909V1, dir, "909-v1"));
+    for (k = K_808V0; k <= K_909V1; k++) {
+        static const uint8_t vel[6] = {127, 13, 100, 39, 13, 127}, acc[6] = {0, 0, 0, 0, 1, 1};
+        int d = (k - K_808V0) & 1, got[6], n = 0, late = 0, h;
+        const char *kit = k < K_909V0 ? "808 Kit" : "909 Kit";
+        snprintf(what, sizeof what, "%s, VELOCITY %d, SC OUT on: plays", kit, d);
+        check(what, run(k) == 0);
+        play_ms(50);
+        for (h = 0; h < 6; h++) {
+            uint64_t s = samples;
+            at = log_n;
+            eng_note_on(53, (int32_t)(vel[h] * 65536u / 127u), 0);
+            if (acc[h])
+                eng_note_on(72, (int32_t)(vel[h] * 65536u / 127u), 0);
+            play_ms(60);
+            eng_note_off(53, 0);
+            if (acc[h])
+                eng_note_off(72, 0);
+            play_ms(100);
+            for (i = at; i < log_n; i++)
+                if (is_cc(log_p[i]) && note_of(log_p[i]) == 119u && vel_of(log_p[i])) {
+                    if (n < 6)
+                        got[n] = (int)vel_of(log_p[i]);
+                    n++;
+                    late |= (int32_t)(log_t[i] - due_of(s)) < 0 || (int32_t)(log_t[i] - due_of(s + 2u * HALF)) > 500 * 24;
+                    break;
+                }
+        }
+        {
+            int ok = n == 6 && !late, plain[4];
+            for (h = 0; h < 4; h++)
+                plain[h] = d ? (int)vel[h] : 127;
+            for (h = 0; ok && h < 4; h++)
+                ok = got[h] >= plain[h] - 1 && got[h] <= plain[h];
+            ok = ok && (d ? got[4] >= 75 && got[4] <= 78 : got[4] == 127) && got[5] == 127;
+            snprintf(what, sizeof what, "  kicks 127 13 100 39, 13 and 127 accented: CC 119 at %d %d %d %d %d %d (%d sent), each within its block",
+                     n > 0 ? got[0] : -1, n > 1 ? got[1] : -1, n > 2 ? got[2] : -1, n > 3 ? got[3] : -1, n > 4 ? got[4] : -1, n > 5 ? got[5] : -1, n);
+            check(what, ok);
+        }
+    }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
