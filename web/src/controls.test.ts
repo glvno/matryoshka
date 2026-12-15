@@ -6,7 +6,7 @@ import { fm1HelpGroups } from './controls-help';
 import { FIXED_DOES } from './modules';
 import { BUTTONS } from './fm1-ui';
 import { controlsHeader, readmeWithControls } from '../scripts/controls-h';
-import { checkLayout, CLASSIC, type Layout } from './controls-layout';
+import { checkLayout, checkOneHeld, CLASSIC, MODERN, type Layout } from './controls-layout';
 
 describe('the controls table (#553)', () => {
   it('names the buttons by the panel\'s matrix ids', () => {
@@ -38,8 +38,10 @@ describe('the controls table (#553)', () => {
   it('MODERN (#552): CLASSIC\'s rows as they were, its own gestures, each gesture once per state', () => {
     const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
     expect(rowsOf('classic')).toBe(CONTROLS);
-    for (const gone of ['tempo', 'out-35mm', 'learn-mode', 'song-page', 'pattern-browse', 'held-velocity', 'sr-back']) expect(ids.has(gone), gone).toBe(false);
-    for (const own of ['lock', 'redo', 'erase-key', 'seq-song', 'step-pages', 'note-move', 'note-copy', 'def-values']) expect(ids.has(own), own).toBe(true);
+    for (const gone of ['out-35mm', 'song-page', 'pattern-browse', 'held-chance-select', 'sr-back', 'track-swing-note']) expect(ids.has(gone), gone).toBe(false);
+    for (const own of ['lock', 'redo', 'erase-key', 'seq-song', 'held-move', 'held-copy', 'sr-micro', 'def-values']) expect(ids.has(own), own).toBe(true);
+    for (const kept of ['tempo', 'learn-mode', 'held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step, the row's feel offset and MIDI learn as CLASSIC's, owner and DiveAudit 2026-12-14)
+    expect(gestureText(modern.find((r) => r.id === 'clear-all')!.gesture)).toBe('ENV held + REC held 2 s');
     expect(gestureText(modern.find((r) => r.id === 'undo')!.gesture)).toBe('HOME held + OCT-');
     expect(gestureText(modern.find((r) => r.id === 'clear')!.gesture)).toBe('SEQ held + REC held 2 s');
     expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });
@@ -84,6 +86,14 @@ describe('the layouts (#552)', () => {
   });
   it('refuses a layout that dispatches a row nowhere', () => {
     expect(() => checkLayout(edit((l) => { l.keys = l.keys.filter((b) => b.fire !== 'solo'); }))).toThrow(/dispatches no row solo/);
+  });
+  it('MODERN: a knob turn needs at most one held control (owner, 2026-12-14); CLASSIC is exempt', () => {
+    expect(() => checkOneHeld(MODERN)).not.toThrow();
+    const two = structuredClone(MODERN);   // (a held step's knobs needing HOME held too)
+    two.knobs.find((b) => b.fire === 'held_knobs' && !b.held)!.held = 'HOME';
+    two.knobs.find((b) => b.fire === 'held_knobs' && b.held === 'HOME')!.if = 'held_step';
+    expect(() => checkOneHeld(two)).toThrow(/at most one held control.*held_knobs: 2 held/);
+    expect(() => checkOneHeld(CLASSIC)).not.toThrow();   // (SEQ held + K1..K4 alone; its knob rows hold at most one)
   });
 });
 

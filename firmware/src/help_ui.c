@@ -103,7 +103,9 @@ static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }  
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 static int hc_song_runs(void) { return eng_song() == song_sel + 1 && eng_transport_running(); }   /* (the song shown plays: LFO
                                                      * plays the cursor's entry next, seq_ui.c song_cue_press, #1899) */
-static int hc_running(void) { return eng_transport_running(); }   /* (MODERN's SEQ + REC + a key erases as it plays) */
+static int hc_taking(void) { return seq_rec && !seq_cin && eng_transport_running(); }   /* (a live take: MODERN's REC + a
+                                                     * key erases as it plays) */
+static int hc_rec_arms(void) { return hc_tracks() && !hc_taking(); }   /* (REC + a black key arms; MODERN: not in a take) */
 
 /* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): how
  * many, and with out row `want` into out (at least 40 bytes): the button by its own name, then its job: a Toggle "name

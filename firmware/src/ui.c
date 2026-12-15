@@ -38,10 +38,9 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_ST_PITCH, MR_ST_VEL, MR_ST_LEN, MR_ST_CHANCE, MR_NS_MOVE,
-       MR_NS_COPY, MR_NS_MICRO, MR_NS_RATCHET, MR_SWING_NOTE, MR_COUNT };   /* (MR_CONTROLS: the layout; MR_BPM: the tempo alone, MODERN's
-                                         * TIME > TEMPO K1; MR_ST_* .. MR_NS_*: a held step's STEP and NOTE SHEET pages and MR_SWING_NOTE
-                                         * the track's DEFAULTS 2/2, MODERN, seq_ui.c vp_*) */
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_COUNT };   /* (MR_CONTROLS: the layout; MR_BPM:
+                                         * the tempo alone, MODERN's TIME > TEMPO K1; MR_SWING_NOTE the track's DEFAULTS 2/2,
+                                         * MODERN, seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -164,6 +163,8 @@ static void cfg_defaults(void)
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */
 static volatile uint8_t ui_dirty;               /* 1: the knob rows need a redraw, 2: the module changed too (title, picture) */
+/* the knob rows need a redraw (a module's change already asked for stays asked): one call, not the test at each place */
+static __attribute__((noinline)) void ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }
 static uint8_t ui_full;                         /* a patch was loaded: the whole screen (header too) at the next panel_draw */
 static uint32_t panel_held;                     /* the buttons held now, matrix ids as bits (main.c sets it from the HAL, panel.c) */
 static int32_t octave;                          /* the keys' octave shift, -3..3 (OCT- / OCT+) */

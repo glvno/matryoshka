@@ -378,7 +378,7 @@ static void lk_poll(void)
             if (m != gt_meter) {
                 gt_set_meter(m, fm1_ms);        /* (kept 5 s later, as any TIME SIG) */
                 m1_tempo_now();                 /* (the editor follows, D-990) */
-                ui_dirty = ui_dirty ? ui_dirty : 1;
+                ui_rows();
             }
         }
     }

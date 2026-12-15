@@ -255,8 +255,7 @@ static int pad_learn(uint32_t n, uint32_t raw, uint32_t chn)
         ml.at = fm1_ms;
     } else
         learn_mode(0);
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
     return 1;
 }
 

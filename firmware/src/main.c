@@ -779,7 +779,7 @@ static void m1_transport(int run)
 {
     eng_transport(run);
     leds_play();
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* The bank (slotstore.c) is the only patch list: 60 slots (64 while the pattern store is off: bank_slots, slotstore.c
@@ -858,8 +858,7 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
         } else {
             meq_unpack(p);
             gt_changed(fm1_ms);
-            if (!ui_dirty)
-                ui_dirty = 1;
+            ui_rows();
         }
     }
     meq_pack(out + 1);
@@ -899,8 +898,7 @@ static void m1_tempo(uint32_t patch, uint32_t bpm, uint32_t meter)
     gt_set(patch, bpm, fm1_ms);
     if (meter < METER_N)
         gt_set_meter(meter, fm1_ms);
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
 }
 
 static char label_buf[M1_NAME + 1];              /* the running patch's name (its slot's) */
@@ -1960,9 +1958,9 @@ static __attribute__((noinline)) void m1_arms(eng_mset_t mask)   /* (not inlined
         return;
     eng_arm_mask(mask);
     seq_rec_sync();
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
-static void m1_ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }   /* proto.c: the editor moved a parameter (Live) */
+static void m1_ui_rows(void) { ui_rows(); }   /* proto.c: the editor moved a parameter (Live) */
 
 /* The device test mode (#291): a script on the Mac drives the panel over the editor link and reads the screen and the
  * output level, as `m1emu serve` does the emulator's. A key goes into the HAL's scan as a closed contact (fm1_input.h
