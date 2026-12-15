@@ -4,7 +4,8 @@
  * the audio ISR does, the 2 kHz timer hands the messages on, and the test counts and times the ticks against the tempo:
  * several tempos, a tempo change mid-run, the global tempo against the patch's, Start / Stop with PLAY, Song Position +
  * Continue with PLAY from a SONG page entry, MIDI clock in (no clock out while it drives, the FM-1's own again after its
- * timeout), CLOCK OUT off, TRANSPORT OUT off, MIDI OUT off (none of it changes), a host that stops reading.
+ * timeout), CLOCK OUT off, TRANSPORT OUT off, MIDI OUT off (none of it changes), a host that stops reading (its ticks
+ * still reach Bluetooth, D-1868).
  *   tools/clock_out_test.sh */
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,8 +29,12 @@ static uint32_t now_t;                              /* the simulated TIMER4 (24 
 static uint8_t log_b[LOGN];
 static uint32_t log_t[LOGN], log_p[LOGN];          /* (the status byte, its time, the whole USB MIDI packet) */
 static int log_n;
+/* usb.c midi_out_ble: midi_ble.c's ring while FM-1 LINK or a Bluetooth central listens; the clock ticks it got */
+static uint32_t ble_ticks;
+static void midi_out_ble(uint32_t pkt) { ble_ticks += pkt == (0x0Fu | 0xF8u << 8); }
 static void midi_out_event(uint32_t pkt)
 {
+    midi_out_ble(pkt);
     if (mo_w - mo_r < MQ)
         mo_w++;
     if (log_n < LOGN) {
@@ -637,11 +642,14 @@ int main(void)
 
     at = log_n;                                     /* a host that stops reading: at most CO_KEEP ticks wait, none pile up */
     reading = 0;
+    k = ble_ticks;
     play_ms(3000);
     {
-        int sent = count(at, 0xF8u);
+        int sent = count(at, 0xF8u), ble = (int)(ble_ticks - k);
         snprintf(what, sizeof what, "a host that stops reading: %d ticks queued (at most %u), %u dropped", sent, CO_KEEP, co_dropped);
         check(what, sent == (int)CO_KEEP && co_dropped > 100u);
+        snprintf(what, sizeof what, "  Bluetooth (FM-1 LINK, a central) still gets every tick: %d in 3 s at 120 bpm (want 144 +-1, D-1868)", ble);
+        check(what, abs(ble - 144) <= 1);
     }
     reading = 1;
     mo_r = mo_w;

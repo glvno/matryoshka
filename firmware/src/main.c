@@ -513,8 +513,9 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return diag_words(out, v, 8);
     }
 #endif
-    if (page == 116u) {                         /* #473: MIDI clock out (clock_out.h), since boot: ticks sent, ticks dropped
-                                                 * (the host stopped reading), the bytes waiting for their time, the MIDI
+    if (page == 116u) {                         /* #473: MIDI clock out (clock_out.h), since boot: ticks sent over USB, ticks
+                                                 * kept off USB (the host stopped reading; Bluetooth still got them, D-1868),
+                                                 * the bytes waiting for their time, the MIDI
                                                  * packets waiting in the USB ring, CLOCK OUT, TRANSPORT OUT (#596), MIDI
                                                  * clock in drives */
         uint32_t v[8];
