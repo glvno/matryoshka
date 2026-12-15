@@ -29,6 +29,7 @@
 // start-up program, 1.38, D-1374), 4-aligned, between those zero bytes and the HELP sections; outside the set's
 // fingerprint, as the HELP sections and the logo are.
 import { sectionCuts } from '../src/bin-parse';
+import { crc32, fnv32 } from '../src/released-factory';
 import { mcCheckInPlace, mcPack } from './factory-coder';
 
 export const REGION_SIZE = 18 * 0x1000;
@@ -90,23 +91,6 @@ export function crc16(data: ArrayLike<number>, c = 0xffff): number {
     for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
   }
   return c;
-}
-
-/** CRC-32 (IEEE, as zlib's) */
-export function crc32(data: ArrayLike<number>): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) {
-    c ^= data[i];
-    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
-  }
-  return ~c >>> 0;
-}
-
-/** FNV-1a, 32 bits (factory.c fc_fnv32) */
-export function fnv32(data: ArrayLike<number>): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < data.length; i++) h = Math.imul(h ^ data[i], 0x01000193) >>> 0;
-  return h;
 }
 
 /** a patch's fingerprint as released-factory.json keeps it: its length, FNV-1a and CRC-32 */

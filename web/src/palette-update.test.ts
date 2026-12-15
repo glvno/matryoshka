@@ -23,6 +23,7 @@ import { setRows } from './fx-preset';
 import { archivedOriginals } from './community-factory';
 import { PaletteFm1 } from './test-palette-fm1';
 import { parseBinary } from './bin-parse';
+import { releasedCopy } from './released-factory';
 
 const mem = new Map<string, string>();
 const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
@@ -204,20 +205,45 @@ describe('Update palette on the FM-1 (Q15: "Replaces the Consolidate / Fold anyw
     expect(reads.mock.calls.map(([s]) => s)).toEqual([mono]);
   });
 
-  it('the line\'s count is what Update palette changes (owner 2026-12-14: "4 entries use older versions" while it found the palette up to date)', async () => {
-    // (a slot of a factory patch's name holding an older Algo Four, as one stored over it leaves it: Update palette leaves
-    // it to the factory sounds' update, which, the FM-1's sounds being up to date, leaves it as it is)
-    const { fm1, link, palette } = await reset([], { factoryUpdate: () => false });
-    const old = oldAlgo().patch, bin = link.encodeFor(old);
+  it('a factory slot the owner overwrote with an older Algo Four is counted and rewritten with today\'s, which the factory sounds\' update never does (owner 2026-12-14); Undo stores it back', async () => {
+    // (stored from this browser, which keeps its copy: the rewrite starts from it, D-1671)
+    const old = oldAlgo().patch;
+    const { fm1, link, palette } = await reset([old], { factoryUpdate: () => false });
+    const bin = link.encodeFor(old);
     fm1.slots[ALGO] = { slot: ALGO, used: true, length: bin.length, name: 'ALGO FOUR' };
     fm1.bins[ALGO] = bin;
     fm1.entries[0] = entryOf(old, ALGO, 'ALGO FOUR');
     await palette.connected();
+    expect(await palette.olderEntries()).toBe(1);
+    const plan = await palette.planUpdate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect([plan.items.map((i) => [i.pos, i.rewrite?.slot]), plan.older, plan.kept]).toEqual([[[0, ALGO]], 1, []]);
+    // (the factory Algo Four's slot is this one: no fold onto another is missed)
+    expect(plan.items[0].row.notes).toEqual([expect.stringMatching(/^updated Algo Four v1\.13 → /), `slot ${ALGO + 1} · ALGO FOUR rewritten with today's version`]);
+    const r = await palette.update(plan.items);
+    await fm1.quiet();
+    expect(r.entries[0]).toMatch(new RegExp(`^1 · ALGO FOUR: updated Algo Four v1\\.13 → v\\S+.*; slot ${ALGO + 1} rewritten with today's version`));
+    expect(versions(fm1.bins[ALGO])).toContain(today());
+    expect(await palette.olderEntries()).toBe(0);
+    await r.undo!();
+    await fm1.quiet();
+    expect(fm1.bins[ALGO]).toEqual(bin);
+  });
+
+  it('a factory slot still holding the Algo Four 1.29.0 wrote, byte for byte, is left to the factory sounds\' update and not counted', async () => {
+    const { fm1, palette } = await reset();
+    const bin = new Uint8Array(readFileSync(new URL('./test-fixtures/algo-four-1.29.0.bin', import.meta.url)));
+    fm1.slots[ALGO] = { slot: ALGO, used: true, length: bin.length, name: 'ALGO FOUR' };
+    fm1.bins[ALGO] = bin;
+    fm1.entries[0] = { slot: ALGO, name: 'ALGO FOUR', pattern: 0, devices: [] };
+    await palette.connected();
     expect(await palette.olderEntries()).toBe(0);
     const plan = await palette.planUpdate();
     if (typeof plan === 'string') throw new Error(plan);
-    expect([plan.items, plan.older]).toEqual([[], 0]);
-    expect(plan.kept).toEqual([`1 · ALGO FOUR kept as it is: slot ${ALGO + 1} holds an older version of a factory instrument, which the factory sounds' update leaves as it is (the FM-1's are up to date)`]);
+    expect([plan.items, plan.older, plan.kept]).toEqual([[], 0, [`1 · ALGO FOUR kept as it is: slot ${ALGO + 1} holds older factory sounds; update the FM-1's factory sounds (FM-1 & MIDI), then Update palette again`]]);
+    // (one byte changed: an edit saved over it, which the factory sounds' update leaves as it is)
+    bin[bin.length - 1] ^= 1;
+    expect(await releasedCopy('ALGO FOUR', bin)).toBe(false);
   });
 
   it('an entry naming a preset the FM-1 holds only for an older Algo Four is counted, as Update palette translates it', async () => {

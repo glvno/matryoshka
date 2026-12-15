@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { releasedFactoryHas } from '../scripts/released-factory-names';
 import { lzPack, presetsHPatches as parse } from '../scripts/factory-lz';
-import { crc32, fnv32 } from '../scripts/factory-region';
+import { crc32, fnv32 } from './released-factory';
 
 const now = readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8');
 const names = parse(now).map((p) => p.name);

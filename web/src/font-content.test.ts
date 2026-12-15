@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fontId, fontOffer, installFont } from './font-content';
 import { type Ask } from './factory-content';
 import { crc16, FACT_HEADER, FONT, parse, parseInfo, type Info, type Parsed } from './protocol';
-import { crc32 } from '../scripts/factory-region';
+import { crc32 } from './released-factory';
 
 const image = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
 const FA_ID = Number.parseInt(/#define FA_ID 0x([0-9A-F]+)u/.exec(readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'))![1], 16);

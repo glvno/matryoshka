@@ -4,7 +4,7 @@
 // 4-aligned before the HELP sections, so the firmware's help walk still finds its own HELP section first.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { crc32 } from '../scripts/factory-region';
+import { crc32 } from './released-factory';
 import { helpSigs } from '../scripts/help-section';
 import { RADIO_FORMAT, RADIO_HEAD, radioAt, radioSection, radioTables } from '../scripts/radio-section';
 
