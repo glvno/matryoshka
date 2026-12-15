@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A second set of controls for the FM-1: MODERN** (issue #552, [D-1905](docs/ledger/device-ui.md#D-1905)). GLO › SYSTEM › PANEL › CONTROLS switches between CLASSIC, the controls you know, and MODERN, where each button has one job and the rest sit on the layer a held button shows: ENV opens the track's defaults, HOME + OCT- undoes and HOME + OCT+ redoes, and ENV + SEQ + REC held 2 s clears every pattern and song. The FM-1 keeps your choice, also through FACTORY RESET. The editor shows and switches it in FM-1 & MIDI › Controls (or the Emu FM-1's, with no FM-1 connected), and its controls strip and the ? card's On the FM-1 follow it.
 - **Fixed: an FX drawer the FM-1 rebuilds keeps its preset name, and the editor can always send the result back** (issue #1735, [D-1807](docs/ledger/patches-and-presets.md#D-1807)). When you load a drawer preset with a different chain on the FM-1, it rebuilds the instrument's FX drawer. Right at the edge of a patch's 3,840 bytes, the FM-1 used to make the rebuilt patch fit by leaving the preset's name out. The editor keeps 12 bytes for that name, so it then counted the patch as over and would not send or store it. The FM-1 now keeps the same room: a rebuild that fits only without it is refused, and the bar says FX DRAWER NOT REBUILT, as for any rebuild that does not fit.
 
 ## 1.44.0 — 2026-12-15
