@@ -612,7 +612,7 @@ const MODERN_ONLY: ControlRow[] = [
     strip: 'keep a held button’s layer open (HOME again closes)' },
   { id: 'erase-key', gesture: { hold: 'SEQ', do: [B('REC'), ANY_KEY], join: 'together' }, does: 'erase it', plain: 'erase that key’s notes as the playhead passes',
     when: 'running', sheet: { drum: 83, roll: 203 }, effect: 'erase_key', side: 'REC+KEY erase',
-    help: 'while the transport runs, SEQ + REC held and a key held too: that key’s notes (a drum row’s hits, the roll’s pitch) go from the shown track as the playhead passes them, until the key is let go (ERASING AS IT PLAYS; on the piano roll with its pitch, ERASING C4 AS IT PLAYS). The key stops the ring first. Stopped, the key only stops the ring',
+    help: 'while the transport runs, SEQ + REC held and a key held too: that key’s notes (a drum row’s hits, the roll’s pitch) go from the shown track as the playhead passes them, until the key is let go (ERASING CL HAT AS IT PLAYS). The key stops the ring first. Stopped, the key only stops the ring',
     strip: 'erase that key’s notes as the playhead passes' },
   { id: 'erase-locks', gesture: { hold: 'SEQ', do: [B('REC'), K('1234')], join: 'together' }, does: 'erase', plain: 'erase the knob’s row’s locks as the playhead passes',
     when: 'live_rec', sheet: { device: 33 }, effect: 'live_erase', side: 'REC+K1-K4 erase locks',
