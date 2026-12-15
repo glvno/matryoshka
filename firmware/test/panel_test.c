@@ -2622,6 +2622,16 @@ int main(void)
               && ctl_lay() == &CTL_LAYOUT_MODERN);
         enc(5, -1);
         check("  left: CLASSIC again", cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC);
+        {
+            __typeof__(cfg) keep = cfg;
+            uint8_t mono = out_mono, off = out_off;
+            cfg.layout = 1;
+            cfg_defaults();                         /* (FACTORY RESET's settings: main.c defaults_now) */
+            check("  FACTORY RESET keeps the layout chosen (the owner, #552: only a first install picks it)", cfg.layout == 1u);
+            cfg = keep;
+            out_mono = mono;
+            out_off = off;
+        }
         later(2100);                                /* (the bar's word on it gone) */
     }
     {
