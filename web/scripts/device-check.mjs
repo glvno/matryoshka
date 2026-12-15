@@ -168,6 +168,7 @@ export function checkScenarios(h) {
     await emu.elapse(150);
     await emu.key(B.home, false);
     await emu.elapse(400);
+    if (await emu.text('SAVE CHANGES?')) { await emu.tap(B.rec); await emu.elapse(400); }   // (D-1496: unsaved changes ask first; REC loads without saving)
   }
   /** HOME held + PRESET a click at a time until the patch named `name` plays (its name in the top bar), at most 64; with
    *  `slot`, until the FM-1 says it plays that slot (SLOT_NOW), since a bank may hold another patch of that name. A click
