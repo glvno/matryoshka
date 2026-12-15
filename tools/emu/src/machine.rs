@@ -461,6 +461,12 @@ impl Machine {
         &self.soc.lcd.fb
     }
 
+    /// The fraction of the time since the last call each panel LED was lit, by key id (0..13 buttons, 14..40 the note
+    /// keys): fm1-emu's LED lines and column latch
+    pub fn leds(&mut self) -> [f32; 41] {
+        self.soc.periph.led_take()
+    }
+
     /// The LCD as a PNG.
     pub fn snap(&self, path: &str) {
         let _ = std::fs::write(path, crate::png::encode(&self.soc.lcd.fb, 240, 240, false));

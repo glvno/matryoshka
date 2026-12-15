@@ -570,7 +570,9 @@ mix), USB plugging, the scenarios' sound judged by ear.
 ## The smoke test (`tools/emu/src/smoke.rs`)
 
 It reads the LCD with the firmware's own font (`font.rs` parses `font5x7.c` and finds a string drawn by
-`text_dots` exactly), so it needs no symbols and runs on the release binary. Steps (the list at the top of `tools/emu/src/smoke.rs`): the loading screen, the
+`text_dots` exactly; the brand type from `font_bc.h`, with the edited dot of [D-1497](ledger/device-ui.md#D-1497)), so it
+needs no symbols and runs on the release binary. The keys' octave, which the screen no longer shows
+([D-1494](ledger/device-ui.md#D-1494)), it reads off the OCT- and OCT+ lights (fm1-emu's LED lines, `Machine::leds`). Steps (the list at the top of `tools/emu/src/smoke.rs`): the loading screen, the
 device page of factory patch 0; silence, a panel key, silence after the release; GLO (Main's global page), PLAY, HOME,
 HOME held (the menu), HOME; the PRESET encoder; knob acceleration, a fine click, MIDI CC and a switch on a test patch of
 its own (`knobs.m1p` from `web/scripts/emu-patches.ts`, not a factory patch); TRS MIDI program change and notes, then every factory patch in turn
