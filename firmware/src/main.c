@@ -1240,7 +1240,7 @@ static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *b
         return -1;
     return ps_put2(structure, name, body, nw);
 }
-static int m1_preset_del(uint32_t structure, const char *name)
+static __attribute__((noinline)) int m1_preset_del(uint32_t structure, const char *name)
 {
     int rc;
     if (!flash_ok)
@@ -1256,7 +1256,7 @@ static int m1_preset_del(uint32_t structure, const char *name)
 
 /* the editor's SLOT and SLOT_ERASE; then the stored patterns no patch links any more go (patlink.c pl_gc, #1202: p, in
  * m1_up, is written by then) */
-static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len)
+static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len)
 {
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))

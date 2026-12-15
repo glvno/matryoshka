@@ -603,7 +603,7 @@ static uint32_t fill_up_ms;                    /* fm1_ms | 1 of a held fill's re
 #define TAP_MAX 4u
 static uint32_t tap_ms[TAP_MAX];
 static uint8_t tap_n;
-static void tap_tempo(void)
+static __attribute__((noinline)) void tap_tempo(void)
 {
     uint32_t i, span;
     if (tap_n && fm1_ms - tap_ms[tap_n - 1u] > TAP_GAP_MS)
@@ -1534,12 +1534,6 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             break;
         case BF_KNOBS_BROWSER_STEP: seq_br_step(st[6]); break;   /* (#1202 G8) */
         case BF_KNOBS_PATCH: patch_turn(st[6]); break;           /* (#395) */
-        case BF_KNOBS_RATCHET: {                    /* (#675; MODERN: step record's cursor is the held step) */
-            int h = vp_hold();
-            seq_timing(st[6], 0);
-            vp_unhold(h);
-            break;
-        }
         case BF_KNOBS_PATTERN: seq_pattern_step(st[6]); break;   /* (#375, D-541) */
         case BF_KNOBS_DEVICE_PRESET:                /* the focused device's presets (#198; a module has none), loaded as it
                                                      * turns; in sandbox mode the editor's Live holds it */
@@ -1560,32 +1554,22 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             }
             break;
         case BF_KNOBS_SONG_KNOBS: song_knobs(st); break;   /* (#375) */
-        case BF_KNOBS_LOCK_PAGE: {                  /* (#524, P-locks; MODERN: step record's cursor is the held step) */
+        case BF_KNOBS_RATCHET:                      /* (#675) */
+        case BF_KNOBS_LOCK_PAGE:                    /* (#524, P-locks) */
+        case BF_KNOBS_LOCK:
+        case BF_KNOBS_HELD_KNOBS: {                 /* (MODERN: step record's cursor is the held step) */
             int h = vp_hold();
-            seq_lock_step(st[1]);
-            vp_unhold(h);
-            break;
-        }
-        case BF_KNOBS_LOCK: {
-            int h = vp_hold();                      /* (MODERN: step record's cursor is the held step) */
-            for (k = 0; k < 4u; k++)
-                if (st[2u + k])
-                    seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
-            vp_unhold(h);
-            break;
-        }
-        case BF_KNOBS_LAYER_KNOBS:                  /* MODERN: PLAY's or REC's knobs set what its layer's bar names (TIME >
-                                                     * TEMPO's, TIME > RECORD's rows), the page staying */
-            for (k = 0; k < 4u; k++)
-                if (st[2u + k] && MENU_ROWS_M[(r->hpc & 15u) == BTN_REC][k] != MR_COUNT) {
-                    uint32_t row = MENU_ROWS_M[(r->hpc & 15u) == BTN_REC][k];
-                    setting_step(row, row == MR_BPM && knob_fast(2u + k, st[2u + k]) ? st[2u + k] * 5 : st[2u + k]);
-                }
-            break;
-        case BF_KNOBS_HELD_KNOBS: {                 /* MODERN: a held step's (step record: the cursor's) K1 move (HOME held in
-                                                     * step record: micro timing), K2 velocity, K3 length, K4 chance, conditions */
-            int h = vp_hold();
-            if (!sr_on || vp_word(seq_module(), seq_held)) {
+            if (r->fire == BF_KNOBS_RATCHET)
+                seq_timing(st[6], 0);
+            else if (r->fire == BF_KNOBS_LOCK_PAGE)
+                seq_lock_step(st[1]);
+            else if (r->fire == BF_KNOBS_LOCK) {
+                for (k = 0; k < 4u; k++)
+                    if (st[2u + k])
+                        seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
+            } else if (!sr_on || vp_word(seq_module(), seq_held)) {   /* MODERN: a held step's (step record: the
+                                                     * cursor's) K1 move (HOME held in step record: micro timing), K2
+                                                     * velocity, K3 length, K4 chance, conditions */
                 if (st[2] && sr_on && (panel_held >> BTN_HOME & 1u)) {
                     seq_timing(0, st[2]);
                     home_turned = 1;
@@ -1601,6 +1585,14 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             vp_unhold(h);
             break;
         }
+        case BF_KNOBS_LAYER_KNOBS:                  /* MODERN: PLAY's or REC's knobs set what its layer's bar names (TIME >
+                                                     * TEMPO's, TIME > RECORD's rows), the page staying */
+            for (k = 0; k < 4u; k++)
+                if (st[2u + k] && MENU_ROWS_M[(r->hpc & 15u) == BTN_REC][k] != MR_COUNT) {
+                    uint32_t row = MENU_ROWS_M[(r->hpc & 15u) == BTN_REC][k];
+                    setting_step(row, row == MR_BPM && knob_fast(2u + k, st[2u + k]) ? st[2u + k] * 5 : st[2u + k]);
+                }
+            break;
         case BF_KNOBS_SR_SELECT: sr_knob(st[0]); break;    /* (MODERN: SELECT is step record's cursor) */
         case BF_KNOBS_TRACK_DEFAULTS:               /* MODERN: ENV + K1..K4, the track's LEN, RATE, SWING, GATE whatever the
                                                      * pattern playing (its SWING NOTE: DEFAULTS 2/2) */

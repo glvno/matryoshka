@@ -484,7 +484,7 @@ static void m1_panel_on(uint32_t mask)
     m1_edited = 1;
 }
 
-static void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
+static __attribute__((noinline)) void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
 {
     uint32_t at = m1_record(mod);
     if (!at || input >= 2u || DEFS[M1_TYPE(m1_cur[at])].cvbase < 0)
@@ -1204,7 +1204,7 @@ static void m1_song_now(uint32_t s)
 
 /* the stored copy follows a macro range edit: update, append or remove the entry (the section comes last but for the
  * MIDI mappings, which follow it: what comes after it moves) */
-static void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
+static __attribute__((noinline)) void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
 {
     uint32_t sec = m1_range_section(), i, n, at;
     if (!sec) {

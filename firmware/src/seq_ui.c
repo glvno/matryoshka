@@ -1285,7 +1285,7 @@ static void sr_preview_toggle(void)
 
 static void sr_pitch_edit(int mod, uint32_t n);
 /* Step-record keys, or drum-grid rows and steps. Piano-roll playing is handled by panel_key. */
-static void seq_key(uint32_t n, int down)
+static __attribute__((noinline)) void seq_key(uint32_t n, int down)
 {
     int w = seq_white(n), b = seq_black(n), mod = seq_module(), map = seq_map();
     int fx = (int)(panel_held >> BTN_ACC & 1u) && !seq_fill;
@@ -1524,10 +1524,16 @@ static void seq_timing(int32_t ratchet_clicks, int32_t micro_clicks)
     ui_rows();
 }
 
+/* the drum grid's row list entry i: its feel offset (D-844) in 24ths, -MICRO_MAX..MICRO_MAX (0: none, or no Drum map row) */
+static int32_t seq_row_off(uint32_t i)
+{
+    return i < seq_rl_n && seq_rl_row[i] < ENG_DRUM_ROWS
+           ? clampi((eng_get_param(seq_rl_map[i], DRUMMAP_P_OFF1 + seq_rl_row[i]) + 32768) >> 16, -MICRO_MAX, MICRO_MAX) : 0;
+}
 /* OCT- / OCT+ with a drum grid's row key held (D-844): that row's feel offset (its Drum map's off1..off8) 1/24 of a step
  * earlier / later a press, -23/24 .. +23/24, set as a device page sets it; the bar names it: SNARE OFFSET +5/24 (at 0:
  * SNARE OFFSET 0). 0: no row key held here (OCT does its own job) */
-static int seq_row_offset(int32_t clicks)
+static __attribute__((noinline)) int seq_row_offset(int32_t clicks)
 {
     int mod = seq_module();
     uint32_t map, par;
@@ -1538,8 +1544,7 @@ static int seq_row_offset(int32_t clicks)
         return 0;
     map = seq_rl_map[seq_row_list];
     par = DRUMMAP_P_OFF1 + seq_rl_row[seq_row_list];
-    v = clampi((eng_get_param(map, par) + 32768) >> 16, -MICRO_MAX, MICRO_MAX);
-    v = clampi(v + clicks, -MICRO_MAX, MICRO_MAX);
+    v = clampi(seq_row_off(seq_row_list) + clicks, -MICRO_MAX, MICRO_MAX);
     (void)dp_param_set(map, par, v * 65536);
     seq_hold_ms = 0;                             /* (MODERN: the row's bar at once, held_ui.c hs_want) */
     drum_row_name(seq_rl_map, seq_rl_row, seq_row_list, name);
@@ -2776,6 +2781,15 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d)   /* (not inlined
     ui_msg(m, 1200);
     ui_rows();
 }
+/* row k of lock stop pg at value v as the messages and MODERN's bar name it: its label, its value and unit (LEVEL 0.50);
+ * the text's end */
+static char *lock_text(char *o, const ppage_t *pg, uint32_t k, int32_t v)
+{
+    char num[16], unit[8];
+    caps(o, pg->lab[k], pg->llen[k], 12u);
+    value_parts(&DEFS[eng_type(pg->mod[k])], pg->par[k], v, num, unit);
+    return put(put(put(put(o + str_len(o), " "), num), unit[0] ? " " : ""), unit);
+}
 /* K1..K4 (knob k) with a step held on a lock page: its row locked on the step, from the lock's value or the normal one;
  * its bar on the lock view moves in place (pages_draw) */
 static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, int fast)   /* (not inlined: #1452) */
@@ -2784,7 +2798,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
     int mod = seq_module(), had, p, made;
     uint32_t m, j;
     int32_t normal, cur = 0, v;
-    char msg[40], t[16], num[16], unit[8];
+    char msg[40], t[16];
     if (mod < 0 || seq_held < 0 || !(pg = seq_lock_page()) || k >= pg->nrows)
         return;
     m = pg->mod[k];
@@ -2815,9 +2829,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
             ui_msg("NO ROOM FOR MORE LOCKS", 1500);
             return;
         }
-        value_parts(&DEFS[eng_type(m)], j, v, num, unit);
-        put(put(put(put(put(msg, "LOCK "), t), " "), num), unit[0] ? " " : "")[0] = 0;
-        put(msg + str_len(msg), unit)[0] = 0;
+        *lock_text(put(msg, "LOCK "), pg, k, v) = 0;
     }
     if (!m1_patch_locks()) {                     /* (the patch would outgrow the FM-1's bytes: the edit is undone) */
         if (had)
@@ -2920,7 +2932,7 @@ static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, i
     int mod, pos, erase = (int)(panel_held >> (ctl_modern ? BTN_REC : BTN_SEQ) & 1u);   /* (MODERN: REC held) */
     uint32_t m, j;
     int32_t v, normal;
-    char msg[40], t[16], num[16], unit[8];
+    char msg[40], t[16];
     if (k >= 4u || !pg || k >= pg->nrows || (mod = seq_lrec_track()) < 0 || pages_lock_turn(pg, k, 0, 1, 0, &v) < 0)
         return 0;
     pos = eng_steps_pos((uint32_t)mod);
@@ -2950,11 +2962,8 @@ static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, i
         put(put(put(msg, "ERASE "), t), " LOCKS")[0] = 0;
     else if (s->v == normal)
         put(put(msg, t), ": NO LOCK")[0] = 0;
-    else {
-        value_parts(&DEFS[eng_type(m)], j, s->v, num, unit);
-        put(put(put(put(put(msg, "LOCK "), t), " "), num), unit[0] ? " " : "")[0] = 0;
-        put(msg + str_len(msg), unit)[0] = 0;
-    }
+    else
+        *lock_text(put(msg, "LOCK "), pg, k, s->v) = 0;
     ui_msg(msg, 1200);
     return erase ? 2 : 1;
 }
@@ -3159,9 +3168,7 @@ static void seq_grid_mark_paint(uint32_t i, int down, int on)
 #ifndef CTL_FROZEN
 static int seq_grid_off(int map, uint32_t r)
 {
-    uint32_t i = seq_rl_first() + r;
-    return map >= 0 && i < seq_rl_n && seq_rl_row[i] < ENG_DRUM_ROWS
-           && (eng_get_param(seq_rl_map[i], DRUMMAP_P_OFF1 + seq_rl_row[i]) + 32768) >> 16 != 0;
+    return map >= 0 && seq_row_off(seq_rl_first() + r) != 0;
 }
 #else
 #define seq_grid_off(map, r) 0
@@ -3170,25 +3177,19 @@ static int seq_grid_off(int map, uint32_t r)
 static void seq_grid_frame(int c, int dotted, uint16_t col)
 {
     uint32_t x = seq_grid_x((uint32_t)c & 15u) - 1u, y = GRID_Y + GRID_RH * ((uint32_t)c >> 4) - 2u, w = GRID_CW + 2u, h = GRID_CH + 4u, i;
-    if (!dotted) {
-        lcd_fill(x, y, w, 2, col);
-        lcd_fill(x, y + h - 2u, w, 2, col);
-        lcd_fill(x, y, 1, h, col);
-        lcd_fill(x + w - 1u, y, 1, h, col);
-        return;
+    uint32_t s = dotted ? 3u : 64u, t = dotted ? 1u : 2u;   /* (solid: each side one fill, top and bottom 2 px) */
+    for (i = 0; i < w; i += s) {
+        lcd_fill(x + i, y, dotted ? 1u : w, t, col);
+        lcd_fill(x + i, y + h - t, dotted ? 1u : w, t, col);
     }
-    for (i = 0; i < w; i += 3u) {
-        lcd_fill(x + i, y, 1, 1, col);
-        lcd_fill(x + i, y + h - 1u, 1, 1, col);
-    }
-    for (i = 0; i < h; i += 3u) {
-        lcd_fill(x, y + i, 1, 1, col);
-        lcd_fill(x + w - 1u, y + i, 1, 1, col);
+    for (i = 0; i < h; i += s) {
+        lcd_fill(x, y + i, 1, dotted ? 1u : h, col);
+        lcd_fill(x + w - 1u, y + i, 1, dotted ? 1u : h, col);
     }
 }
 
 /* row r's name at the left (a drum row muted, #1510: dim; a feel offset: the mark left of it) */
-static void seq_grid_name(int map, uint32_t r, int muted)
+static __attribute__((noinline)) void seq_grid_name(int map, uint32_t r, int muted)
 {
     char name[16];
     int sel = r == seq_row;
@@ -3415,7 +3416,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
 
 /* the page: the info line (y 26: the page's steps of the track's length, its rate and swing when not straight; in step
  * record on the roll the cursor's step's notes, sr_info), then the grid (seq_grid_draw, above) */
-static void seq_draw(int full)
+static __attribute__((noinline)) void seq_draw(int full)
 {
     char line[64], num[8], *p;                   /* (sr_info: 57 characters at most) */
     int mod = seq_module(), map = seq_map();
@@ -3909,7 +3910,7 @@ static void song_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, int cu
         lcd_line_out(8, y + r, field);
     }
 }
-static void song_draw(int full)
+static __attribute__((noinline)) void song_draw(int full)
 {
     char t[40], num[8], *p;
     int n, play = song_playing();
@@ -4132,7 +4133,7 @@ static void vp_step(uint32_t row, int32_t s, int fast)
 
 /* the held note's length (K3), a step a click from 1 to the pattern's length (past the last step it ties across the loop
  * point) */
-static void vp_len(int32_t clicks)
+static __attribute__((noinline)) void vp_len(int32_t clicks)
 {
     int mod = seq_module(), map = seq_map();
     uint32_t w, len, l;
@@ -4145,7 +4146,7 @@ static void vp_len(int32_t clicks)
     seq_say(MSG_STEP_LEN, (int32_t)l, "");
 }
 /* K4: one list, the chance from 100 % down in 5 % steps, then the trig conditions (seq_cond_at), a click a step */
-static void vp_chance(int32_t clicks)
+static __attribute__((noinline)) void vp_chance(int32_t clicks)
 {
     int mod = seq_module(), map = seq_map();
     uint32_t w, note, c;
@@ -4211,7 +4212,7 @@ static __attribute__((noinline)) uint32_t vp_shift(int mod, uint32_t w, uint32_t
 }
 /* K1: the held note a step later (right) or earlier a click, at once, within the pattern; a step that has the note
  * already stops it (STEP 6 IS TAKEN). Its condition and timing go along */
-static void vp_move(int32_t clicks)
+static __attribute__((noinline)) void vp_move(int32_t clicks)
 {
     int mod = seq_module(), map = seq_map(), d = clicks < 0 ? -1 : 1;
     uint32_t w, len, to;

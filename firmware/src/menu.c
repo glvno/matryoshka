@@ -352,7 +352,7 @@ static void manual_scroll(int32_t s)
 
 /* SYSTEM > INFO and GUIDE (view_draw; a page of settings is drawn as a device page, pages_ui.c pages_draw): the area's
  * header (unless a message has it), the list or the text, the footer */
-static void menu_draw(int full)
+static __attribute__((noinline)) void menu_draw(int full)
 {
     static uint8_t shown = 255;
     uint32_t r;
@@ -383,7 +383,7 @@ static void menu_open(void)             /* GLO (panel.c): the menu on TIME > TEM
 
 /* GLO held 2 s in the menu (panel.c panel_edges): the row a turn armed (UPDATE MODE, FACTORY RESET, CLEAR ALL), while its
  * MENU_ARM_MS last. 1 = taken */
-static int menu_fire(void)
+static __attribute__((noinline)) int menu_fire(void)
 {
     uint32_t row = menu_armed;
     if (row == MR_COUNT || fm1_ms - (update_arm & ~1u) > MENU_ARM_MS)

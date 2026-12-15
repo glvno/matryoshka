@@ -31,21 +31,21 @@ static void row_offset_suite(void)
     later(1500);
     ct_key(ct_black((int)snare), 1);
     later(HL_VIEW_MS + 100u);
-    check("MODERN: SNARE's key held: the grid stays, the bar names the row and its offset, feel -16/24 early",
-          page == PAGE_SEQ && on_screen("ROW SNARE") && on_screen("feel -16/24 early"));
+    check("MODERN: SNARE's key held: the grid stays, the bar names the row and its offset, feel -16/24",
+          page == PAGE_SEQ && on_screen("ROW SNARE") && on_screen("feel -16/24"));
     tap(BTN_OCT_UP);
     later(100);
     check("  OCT+: -15 (the Drum map's row, and the bar)", eng_get_param(map, DRUMMAP_P_OFF1 + row) == -15 * 65536
-          && on_screen("feel -15/24 early"));
+          && on_screen("feel -15/24"));
     for (i = 0; i < 15u; i++)
         tap(BTN_OCT_UP);
     later(100);
-    check("  15 more: 0, the snare on its step again (feel 0 on time)", eng_get_param(map, DRUMMAP_P_OFF1 + row) == 0
-          && on_screen("feel 0 on time"));
+    check("  15 more: 0, the snare on its step again (feel 0)", eng_get_param(map, DRUMMAP_P_OFF1 + row) == 0
+          && on_screen("feel 0"));
     tap(BTN_OCT_DOWN);
     later(100);
     check("  OCT-: -1, the page and track as they were", eng_get_param(map, DRUMMAP_P_OFF1 + row) == -65536
-          && page == PAGE_SEQ && on_screen("feel -1/24 early"));
+          && page == PAGE_SEQ && on_screen("feel -1/24"));
     ct_key(ct_black((int)snare), 0);
     eng_set_param(map, DRUMMAP_P_OFF1 + row, 0);
     cfg.layout = 0;

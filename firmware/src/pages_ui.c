@@ -2557,7 +2557,7 @@ static void pages_staged(const ppage_t *pg)
 
 /* the device page (page 0) and the menu's settings tabs (menu_page); full: everything, else what changed (the header's sections, the bars
  * in place, the footer, PRESET's toast going) */
-static void pages_draw(int full)
+static __attribute__((noinline)) void pages_draw(int full)
 {
     const ppage_t *pg = pages_now();
     uint32_t k;
@@ -4080,7 +4080,7 @@ static void dp_name_set(uint32_t d, const char *name)
  * Live. The begin names the device's modules to the engine (its dip) and the PARAMs after it glide or dip
  * (eng_preset_param); the end gives the device the preset's name, as a PRESET turn does (dp_name_set). A device the
  * running patch does not have: a load with no module named (what reaches the Output dips), no name */
-static void m1_preset_live(uint32_t dev, int begin, const char *name)
+static __attribute__((noinline)) void m1_preset_live(uint32_t dev, int begin, const char *name)
 {
     uint32_t d, i;
     pages_ensure();
