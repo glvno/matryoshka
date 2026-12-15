@@ -3635,6 +3635,7 @@ async function main() {
           await emu.elapse(150);
           await emu.key(B.home, false);
           await emu.elapse(400);
+          if (await emu.text('SAVE CHANGES?')) { await emu.tap(B.rec); await emu.elapse(400); }   // (D-1496: unsaved changes ask first; REC loads without saving)
           const s = (await until(async () => { const x = (await T()).slot; return x === n ? x : null; }, 600 / SLACK)) ?? (await T()).slot;
           seen.push(s);
           if (s === n) return { ok: true, seen };
@@ -5241,6 +5242,7 @@ async function main() {
           await emu.elapse(150);
           await emu.key(B.home, false);
           await emu.elapse(400);
+          if (await emu.text('SAVE CHANGES?')) { await emu.tap(B.rec); await emu.elapse(400); }   // (D-1496: unsaved changes ask first; REC loads without saving)
           const s = (await until(async () => { const x = (await T()).slot; return x === n ? x : null; }, 600 / SLACK)) ?? (await T()).slot;
           seen.push(s);
           if (s === n) return { ok: true, seen };
@@ -5762,6 +5764,9 @@ async function main() {
         const e1 = await entry();
         await check(`palette scene: palette 2 reads back as scene ${NAME}, at the bar line`, e1?.scene?.name === NAME && e1.scene.atOnce === false && e1.slot === e0.slot, JSON.stringify(e1));
         const slot = (await T()).slot;
+        /** the footer names preset `x`: after a scene the patch has unsaved changes, so the edited dot (EDITED in the screen
+         *  as text, D-1497) comes first and the footer may cut the name's end */
+        const plays = async (x) => (await emu.text(x)) || (await emu.texts()).some((t) => t.startsWith('EDITED ') && t.length > 12 && x.startsWith(t.slice(7)));
         const turnOn = async (what) => {
           await emu.turn(ENC.preset, 1);
           await check(`palette scene: ${what}: PRESET turned on: ${Bn}`, await emu.waitText(`PRESET ${Bn}`, 2000));
@@ -5776,7 +5781,7 @@ async function main() {
         const d1 = await emu.diagWords(202);
         await check('palette scene: stopped: one scene counted, no bar line, no switch (DIAG 202)', d1[3] === d0[3] + 1 && d1[4] === 0xFFFFFFFF && d1[2] === d0[2] && (d1[7] >> 8 & 255) >= 1 && (d1[7] >> 16 & 255) === 0, d1.join(' '));
         await emu.elapse(1600);
-        await check(`palette scene: the engine plays ${A} again, the same slot`, (await emu.text(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
+        await check(`palette scene: the engine plays ${A} again, the same slot`, (await plays(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
         await turnOn('playing');
         await emu.tap(B.play);
         await emu.elapse(700);
@@ -5789,7 +5794,7 @@ async function main() {
         await check('palette scene: playing: loaded on a bar line in one pass, no switch counted (DIAG 202)',
           d2[3] === d1[3] + 1 && (d2[4] | 0) > 0 && d2[2] === d1[2] && d2[6] > 0 && (d2[7] >> 8 & 255) >= 1 && (d2[7] >> 16 & 255) === 0, timing);
         await emu.elapse(1600);
-        await check(`palette scene: playing: the engine plays ${A}, the same slot, still running`, (await emu.text(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
+        await check(`palette scene: playing: the engine plays ${A}, the same slot, still running`, (await plays(A)) && (await T()).slot === slot, (await emu.texts()).join(' | '));
         // (the hold over the scene: the preset playing written into it, its name, when and slot kept)
         await emu.turn(ENC.preset, 1);
         await emu.waitText(`PRESET ${Bn}`, 2000);
