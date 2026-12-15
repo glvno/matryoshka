@@ -1179,6 +1179,20 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
 
 /* ---- loading a drawer preset (pages_ui.c dp_load) */
 
+/* the room the editor's budget keeps in patch p (len bytes) for preset names (patchbin.ts presetNames, D-284): what
+ * DEV_TEXT_MAX leaves of the name of each device that can be an engine, a card (a device with a structure) outside every
+ * FX drawer. The FM-1 cannot tell an engine from another card, so it keeps the room for each (#1735, D-1807) */
+static uint32_t drw_reserve(const uint8_t *p, uint32_t len)
+{
+    uint32_t at = eng_section_at(p, len, ENG_SEC_FX), k, e, fx = 0, r = 0, end;
+    for (k = 0, e = at + 1u; k < p[at]; k++, e += 2u + p[e + 1u])
+        fx |= 1u << (p[e] & 31u);                       /* (drw_build took at most DRW_DEVS devices) */
+    for (k = 0; (e = drw_extra_at(p, len, k, &end)) != 0; k++)
+        if (!(fx >> k & 1u) && (p[e + 1u] | p[e + 2u] | p[e + 3u] | p[e + 4u]))
+            r += DEV_TEXT_MAX - p[e + 5u];
+    return r;
+}
+
 static char drw_name[PS_NAME + 1u] UI_POOL;         /* a rebuild waiting for its switch: its device's preset name, key */
 static uint32_t drw_dev UI_POOL, drw_key UI_POOL;   /* (drw_dev: the device + 1, 0 none) */
 
@@ -1305,6 +1319,9 @@ static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int 
     src = pages_src(&slen);
     buf = src ? drw_buf(&cap) : 0;
     rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss, &fresh) : DRW_SHAPE;
+    if (rc == DRW_OK && len + drw_reserve(buf, len) > cap)   /* (the instrument's new name always fits: the copy holds
+                                                     * its old one, D-284) */
+        rc = DRW_ROOM;
     if (rc == DRW_OK && !drw_take(d, nm, n, buf, len, cap, sw, fresh, key))
         return 0;
     if (older)
