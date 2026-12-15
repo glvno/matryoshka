@@ -1,0 +1,106 @@
+name: nightly-smoke
+# D-1773: emu:smoke once a night on main's head, on firmware built from that commit. A failed night fails the run and
+# opens an issue labelled nightly-smoke, or comments on the one still open; a green night closes it. Pull requests keep
+# D-1195: this workflow runs on one only when it changes this file, so a change to it proves itself, and files no issue.
+on:
+  schedule:
+    - cron: '17 9 * * *'    # 09:17 UTC: 03:17 in Chicago (CST)
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/nightly-smoke.yml]
+
+concurrency:
+  group: nightly-smoke-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      # (the firmware workflow's build, without its checks: those run on every firmware change already)
+      - name: JieLi toolchain and AC79 SDK (cached)
+        id: jieli
+        uses: actions/cache@v5
+        with:
+          path: ~/.jieli
+          key: jieli-AC79NN_SDK_V1.2.1_2023-12-13-toolchain-v1
+      - name: fetch the toolchain and the three SDK files
+        if: steps.jieli.outputs.cache-hit != 'true'
+        run: |
+          tools/get_toolchain.sh
+          git clone --filter=blob:none --no-checkout --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+            https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/.jieli/ac79-sdk
+          git -C ~/.jieli/ac79-sdk sparse-checkout set cpu/wl82/tools
+          git -C ~/.jieli/ac79-sdk checkout
+      - name: build the firmware
+        run: |
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
+          mkdir -p build
+          python3 tools/build.py
+      - name: m1emu's build (cached)
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/emu/target
+          key: m1emu-${{ runner.os }}-${{ hashFiles('tools/emu/Cargo.*', 'tools/emu/src/**', 'tools/emu/*.py', 'tools/emu/*.sh') }}
+          restore-keys: m1emu-${{ runner.os }}-
+      - name: emu:smoke
+        working-directory: web
+        run: |
+          set -o pipefail
+          npm run emu:smoke -- ../build/matryoshka.bin 2>&1 | tee ../build/emu-smoke.log
+      # (one archive: the snapshots' names hold colons, which an artifact refuses)
+      - name: the log and the snapshots
+        if: ${{ !cancelled() }}
+        run: tar -czf build/nightly-smoke.tgz build/emu-smoke.log build/emu/smoke build/matryoshka.bin 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-smoke
+          path: build/nightly-smoke.tgz
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: a failed night opens an issue, or comments on the open one
+        if: failure() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          fails=$(grep -E '^  FAIL|^[0-9]+ checks, ' build/emu-smoke.log 2>/dev/null || true)
+          {
+            echo "emu:smoke failed on \`main\` at $GITHUB_SHA ([D-1773]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ledger/releases.md#D-1773))."
+            echo
+            echo "Run: $URL (artifact \`nightly-smoke\`: the log, the snapshots and the firmware it ran)."
+            echo
+            echo '```'
+            echo "${fails:-no smoke summary: the firmware or the emulator did not build, or the run stopped; see the run}"
+            echo '```'
+          } > build/issue.md
+          gh label create nightly-smoke --color B60205 --description "the nightly emu:smoke on main failed (D-1773)" --force
+          n=$(gh issue list --label nightly-smoke --state open --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file build/issue.md
+          else gh issue create --title "Nightly emu:smoke failed on main (${GITHUB_SHA::9})" --label nightly-smoke --assignee glvno --body-file build/issue.md; fi
+      - name: a green night closes the open issue
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          n=$(gh issue list --label nightly-smoke --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          if [ -n "$n" ]; then gh issue close "$n" --comment "emu:smoke is green again on \`main\` at $GITHUB_SHA: $URL"; fi

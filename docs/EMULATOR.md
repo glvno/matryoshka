@@ -60,7 +60,8 @@ firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tr
 ## Choosing checks
 
 The firmware CI runs the full emulator suite only on an outside contributor's firmware pull request, a pull request
-labelled `emu-full` or a dispatch with `emu` ([D-1195](ledger/releases.md#D-1195), Decided; below). Local runs choose commands using the canonical stage rules:
+labelled `emu-full` or a dispatch with `emu` ([D-1195](ledger/releases.md#D-1195), Decided; below). Separately, `emu:smoke`
+runs once a night on `main` ([D-1773](ledger/releases.md#D-1773), Decided; below). Local runs choose commands using the canonical stage rules:
 
 - **Agent branches → `main` → frozen candidate:** [D-145](ledger/releases.md#D-145) defines branch roles;
   [D-144](ledger/releases.md#D-144) defines targeted checks and review before the freeze.
@@ -131,6 +132,15 @@ ask no approval), fails when an emulator job fails or its approval is refused, a
 
 A failed check in either suite fails the run. To reproduce one locally: `npm run emu:scenarios -- BIN --part K/4 --timings
 timings.json` with that run's `emu-timings` artifact, or `--only` the failed scenario.
+
+### The nightly smoke on `main`
+
+`.github/workflows/nightly-smoke.yml` builds `main`'s head and runs `emu:smoke` on it once a night, at 09:17 UTC
+([D-1773](ledger/releases.md#D-1773)). It needs no approval. A failed night fails the run and opens an issue labelled
+`nightly-smoke`, assigned to the owner, with the failed checks and the run's link, or comments on the issue still open.
+The next green night closes that issue. The `nightly-smoke` artifact holds the log, the snapshots and the firmware the
+run used. `gh workflow run nightly-smoke.yml --ref BRANCH` runs it on a branch (once the workflow is on `main`), and a
+pull request that changes the workflow runs it once. Neither files an issue.
 
 ## Preparing the coverage display
 
