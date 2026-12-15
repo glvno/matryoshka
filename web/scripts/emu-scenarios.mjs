@@ -891,6 +891,23 @@ async function main() {
     }
     return emu.waitText(row, 1000);
   }
+  /** the controls layout (#552) chosen in FM-1 & MIDI › Controls, as a person picks it there; whether the FM-1 then says it
+   *  (its INFO), the ? card and the controls strip follow */
+  async function layoutTo(l) {
+    await page.evaluate((v) => { const s = document.getElementById('layout-sel'); s.value = v; s.dispatchEvent(new Event('change')); }, l);
+    return !!(await until(async () => { const x = (await T()).layout; return x.fm1 === l && x.help === l ? x : null; }, 4000));
+  }
+  /** a MODERN scenario: the layout set through the editor, the body run, CLASSIC again whatever happened (the scenarios after
+   *  it press CLASSIC's gestures) */
+  async function modern(tag, body) {
+    await check(`${tag}: FM-1 & MIDI › Controls MODERN: the FM-1 says MODERN, the ? card follows`, await layoutTo('modern'), JSON.stringify((await T()).layout));
+    try {
+      await body();
+    } finally {
+      await emu.elapse(300);   // (the keys still held are let go before the next scenario)
+      if ((await T()).layout.fm1 !== 'classic' && !(await layoutTo('classic'))) console.log(`${tag}: CLASSIC not restored: ${JSON.stringify((await T()).layout)}`);
+    }
+  }
   /** GLO again: from the menu back to the device page */
   async function menuClose() {
     await emu.tap(B.glo);
@@ -7212,6 +7229,130 @@ async function main() {
       await check('older drawer: the FM-1 holds KIT DUSTY for today\'s drawer (v2, under its own name) and keeps the 1.33 one', !!line && !!v2 && after.presets.some((p) => p.structure === made.from), JSON.stringify({ line, presets: after.presets }));
       await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
       await shot('older-drawer-done');
+    },
+    async modernSwitch() {   // #552 (D-1905): FM-1 & MIDI › Controls sets the FM-1's layout (DEVICE_SETTINGS 3, layout); turned on the
+                             // FM-1 (GLO > SYSTEM > PANEL, CONTROLS on K4) the editor hears it (an INFO) and follows
+      await check('modernSwitch: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      await modern('modernSwitch', async () => {
+        const x = (await T()).layout;
+        await check('modernSwitch: FM-1 & MIDI shows MODERN, the controls strip follows the FM-1\'s layout', x.chosen === 'modern' && (x.strip === null || x.strip === 'modern'), JSON.stringify(x));
+        const panel = await menuTo('KNOB ACCEL');   // (SYSTEM > PANEL: KNOB ACCEL on K1 .. CONTROLS on K4)
+        await check('modernSwitch: GLO > SYSTEM > PANEL on the FM-1 says CONTROLS MODERN', panel && (await emu.waitText('MODERN', 2000)));
+        await emu.snap('modern-panel');
+        await emu.turn(ENC.k4, -1);
+        await check('modernSwitch: K4 left on the FM-1: CONTROLS: CLASSIC in the bar', await emu.waitText('CONTROLS: CLASSIC', 2000));
+        const heard = await until(async () => { const l = (await T()).layout; return l.fm1 === 'classic' && l.chosen === 'classic' && l.help === 'classic' ? l : null; }, 4000);
+        await check('modernSwitch: the editor hears it: FM-1 & MIDI and the ? card say CLASSIC', !!heard, JSON.stringify((await T()).layout));
+        await emu.turn(ENC.k4, 1);
+        await check('modernSwitch: K4 right: MODERN again, the editor with it', await emu.waitText('CONTROLS: MODERN', 2000)
+          && !!(await until(async () => ((await T()).layout.fm1 === 'modern' ? 1 : null), 4000)));
+        await menuClose();
+      });
+    },
+    async modernLock() {   // #552 (D-1905): a held button's layer + HOME stays open after the button is let go, until HOME again
+      await check('modernLock: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      await modern('modernLock', async () => {
+        await emu.key(B.play, true);
+        await emu.elapse(900);
+        await check('modernLock: PLAY held alone: its layer (tempo, tap tempo)', await emu.waitText('tap tempo', 2000));
+        await emu.tap(B.home);
+        await check('modernLock: PLAY held + HOME: PLAY LOCKED', await emu.waitText('LOCKED', 2000));
+        await emu.key(B.play, false);
+        await emu.elapse(800);
+        await check('modernLock: PLAY let go: its layer stays open, the transport stopped', (await emu.text('tap tempo')) && !(await T()).deviceRunning);
+        await emu.snap('modern-lock');
+        await emu.tap(B.home);
+        await emu.elapse(600);
+        await check('modernLock: HOME again closes it', !(await emu.text('tap tempo')) && !(await T()).deviceRunning);
+      });
+    },
+    async modernClear() {   // #552 (D-1905): SEQ + REC held 2 s clears the track's pattern (the top bar's question and its red line),
+                            // let go sooner nothing; HOME + OCT- undoes it and HOME + OCT+ redoes it; ENV + SEQ + REC held 2 s
+                            // clears every pattern and song
+      await check('modernClear: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      await modern('modernClear', async () => {
+        await emu.tap(B.seq, 120);
+        const before = await notesUntil((ns) => ns.length > 0);
+        await check('modernClear: the SEQ page, the kit\'s pattern has hits', (await emu.waitText('ALGO track', 3000)) && before.length > 0, fmt(before));
+        await emu.key(B.seq, true);
+        await emu.elapse(150);
+        await emu.key(B.rec, true);
+        await check('modernClear: SEQ + REC held: the question in the top bar', await emu.waitText('CLEAR P', 1500));
+        await emu.elapse(700);
+        await emu.key(B.rec, false);
+        await check('modernClear: let go before 2 s: NOT CLEARED, the hits stay', (await emu.waitText('NOT CLEARED', 1500)) && (await trackNotes()).length === before.length);
+        await emu.elapse(400);
+        await emu.key(B.rec, true);
+        await emu.elapse(2600);
+        await emu.key(B.rec, false);
+        await emu.key(B.seq, false);
+        let ns = await notesUntil((x) => !x.length);
+        await check('modernClear: held 2 s: CLEARED, the editor\'s track empty', (await emu.waitText('CLEARED', 2000)) && !ns.length, fmt(ns));
+        await emu.elapse(400);
+        await emu.key(B.home, true);
+        await emu.elapse(150);
+        await emu.tap(B.octDown);
+        await emu.key(B.home, false);
+        ns = await notesUntil((x) => x.length === before.length);
+        await check('modernClear: HOME + OCT-: UNDONE, the hits back', (await emu.waitText('UNDONE', 2000)) && ns.length === before.length, fmt(ns));
+        await emu.elapse(400);
+        await emu.key(B.home, true);
+        await emu.elapse(150);
+        await emu.tap(B.octUp);
+        await emu.key(B.home, false);
+        ns = await notesUntil((x) => !x.length);
+        await check('modernClear: HOME + OCT+: redone, empty again', !ns.length, fmt(ns));
+        await emu.elapse(400);
+        await emu.key(B.home, true);
+        await emu.elapse(150);
+        await emu.tap(B.octDown);
+        await emu.key(B.home, false);
+        await notesUntil((x) => x.length === before.length);
+        await emu.elapse(400);
+        await emu.key(B.env, true);
+        await emu.elapse(150);
+        await emu.key(B.seq, true);
+        await emu.elapse(100);
+        await emu.key(B.rec, true);
+        await check('modernClear: ENV + SEQ + REC held: CLEAR ALL PATTERNS AND SONGS?', await emu.waitText('CLEAR ALL', 1500));
+        await emu.elapse(2600);
+        for (const b of [B.rec, B.seq, B.env]) await emu.key(b, false);
+        ns = await notesUntil((x) => !x.length);
+        await check('modernClear: held 2 s: PATTERNS + SONGS CLEARED, the track empty', (await emu.waitText('SONGS CLEARED', 2000)) && !ns.length, fmt(ns));
+        await emu.tap(B.seq, 120);
+      });
+    },
+    async modernEnv() {   // #552 (D-1905): ENV opens the track's defaults (DEFAULTS 1/2: LENGTH, RATE, SWING, GATE; ALGO 2/2: SWING
+                          // NOTE); K3 there is the track's swing, which the editor follows; ENV again goes back
+      await check('modernEnv: Silver Box opens, synced', await openSynced('Silver Box'));
+      const swingOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps')?.params?.swing ?? 50;
+      await modern('modernEnv', async () => {
+        await emu.tap(B.env, 120);
+        await check('modernEnv: ENV: the track\'s defaults, LENGTH and GATE', (await emu.waitText('DEFAULTS', 2000)) && (await emu.waitText('GATE', 1000)));
+        await emu.snap('modern-defaults');
+        const before = await swingOf();
+        await emu.turn(ENC.k3, 3);
+        await check('modernEnv: K3: the track\'s swing, the editor follows', !!(await until(async () => (await swingOf()) > before, 3000)), `swing ${await swingOf()}`);
+        await emu.turn(ENC.k3, -3);
+        await emu.turn(ENC.algo, 1);
+        await check('modernEnv: ALGO: 2/2, SWING NOTE', await emu.waitText('SWING NOTE', 2000));
+        await emu.tap(B.env, 120);
+        await check('modernEnv: ENV again: back on the device page', await emu.waitOwnPage(3000));
+      });
+    },
+    async modernSel() {   // #552 (D-1905): SEL held 1 s on a device page adds its device to the armed ones (a layer), again drops it
+      await check('modernSel: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      await modern('modernSel', async () => {
+        const n0 = (await T()).armed.length;
+        const hold = async () => { await emu.key(B.scl, true); await emu.elapse(1300); await emu.key(B.scl, false); await emu.elapse(300); };
+        await hold();
+        await check('modernSel: SEL held 1 s: the kit card ARMED, the editor\'s armed set grows', (await emu.waitText(' ARMED', 2000))
+          && !!(await until(async () => ((await T()).armed.length > n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
+        await emu.elapse(1000);
+        await hold();
+        await check('modernSel: held 1 s again: DISARMED, the editor\'s set as it was', (await emu.waitText('DISARMED', 2000))
+          && !!(await until(async () => ((await T()).armed.length === n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
+      });
     },
     async editorIgnore() {   // #702: GLO > LINK > CONNECTIONS > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)
