@@ -378,7 +378,7 @@ static void lk_poll(void)
             if (m != gt_meter) {
                 gt_set_meter(m, fm1_ms);        /* (kept 5 s later, as any TIME SIG) */
                 m1_tempo_now();                 /* (the editor follows, D-990) */
-                ui_dirty = ui_dirty ? ui_dirty : 1;
+                ui_rows();
             }
         }
     }
@@ -753,7 +753,7 @@ static void ble_halt(void)
  * frames that found no room; an adopted count-in's ticks left (0xFFFF none) | its bars << 16 | the link-up's state << 24 */
 static void cin_follow_state(uint32_t *v);
 static uint32_t cin_link_diag(void);
-static uint32_t ble_diag(uint32_t page, uint8_t *out)
+static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
     if (page >= BSY_PAGE)

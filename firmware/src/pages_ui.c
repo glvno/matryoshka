@@ -883,6 +883,12 @@ static void menu_value(uint32_t row, char *out);
 static const char *const ROW_NAME[MR_COUNT];            /* menu.c: each row's name */
 static uint8_t menu_armed = MR_COUNT;                   /* menu.c: the row a turn armed for GLO's hold (MR_COUNT: none) */
 static const char *map_label(void);                     /* midi_learn.c: MIDI > LEARN's mapping row's label */
+static uint32_t vp_kind(void);                          /* seq_ui.c: MODERN's page of values on show (the track's
+                                                         * defaults), 0 none; the page, a row's value, bar, turn */
+static const ppage_t *vp_page(void);
+static char *vp_value(uint32_t row, char *p);
+static uint32_t vp_bar(uint32_t row, uint32_t width);
+static void vp_step(uint32_t row, int32_t s, int fast);
 static uint32_t map_bar(uint32_t row, uint32_t width);
 static const char *pad_label(void);                     /* midi_learn.c: MIDI > PADS's row label (1 BASS DRUM) */
 static const char *const MENU_AREA_NAME[MA_COUNT] = {"TIME", "MIDI", "SOUND", "LINK", "SYSTEM"};
@@ -895,7 +901,11 @@ static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
     {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
-    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_COUNT}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
+    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_CONTROLS}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
+/* MODERN's TIME > TEMPO and TIME > RECORD (#552 stage 2: PLAY's and REC's layers show them): the tempo alone on K1 and
+ * GLOBAL or PATCH on K4 (TEMPO IS); COUNT-IN with REC's settings, PREVIEW (ROW PREVIEW, which step record's notes follow
+ * too) */
+static const uint8_t MENU_ROWS_M[2][PG_ROWS] = {{MR_BPM, MR_METER, MR_CLICK, MR_TEMPO}, {MR_QUANT, MR_ROW_PREVIEW, MR_CIN, MR_COUNT}};
 static ppage_t pg_menu;
 static const ppage_t *menu_rows_page(void)
 {
@@ -907,11 +917,16 @@ static const ppage_t *menu_rows_page(void)
     pg_menu.display = 0;
     pg_menu.nrows = 0;
     for (k = 0; k < PG_ROWS; k++) {
-        r = MENU_ROWS[menu_pg][k];
+        r = ctl_modern && menu_pg <= MP_RECORD ? MENU_ROWS_M[menu_pg][k] : MENU_ROWS[menu_pg][k];
+#ifdef CTL_FROZEN
+        if (r == MR_CONTROLS)                           /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to switch) */
+            r = MR_COUNT;
+#endif
         pg_menu.mod[k] = SETTING_ROW;
         pg_menu.par[k] = (uint8_t)r;
-        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ROW_NAME[r];   /* (the
-                                                         * mapping shown: CC 1  1/2; the pad map's row: 1 BASS DRUM) */
+        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ctl_modern && r == MR_TEMPO
+                         ? "TEMPO IS" : ctl_modern && r == MR_ROW_PREVIEW ? "PREVIEW" : ROW_NAME[r];   /* (the mapping shown: CC 1
+                                                         * 1/2; the pad map's row: 1 BASS DRUM) */
         pg_menu.llen[k] = (uint8_t)str_len(pg_menu.lab[k]);
         if (r != MR_COUNT)
             pg_menu.nrows = (uint8_t)(k + 1u);
@@ -940,6 +955,8 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC ? ((link_sync & 3u) == LSYNC_FOLLOW ? width : (link_sync & 3u) ? width / 2u : 0u)   /* (OFF, LEAD, FOLLOW) */
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
+         : row == MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
+         : row == MR_CONTROLS ? cfg.layout * width
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }
@@ -947,6 +964,8 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
 static const ppage_t *pages_now(void)
 {
     pages_ensure();
+    if (vp_kind())
+        return vp_page();
     if (menu_page())
         return menu_rows_page();
     return pg_ndev ? &pg_page[pg_dev[pg_cur_dev].pg0 + pg_cur_page] : 0;
@@ -1059,7 +1078,10 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
     *par = j;
     if (m == SETTING_ROW) {                             /* GLO: an FM-1 setting, one step a click, applied here (CLOCK IN
                                                          * DELAY's 200 steps: turned fast, five, as a device page's row) */
-        setting_step(j, j == MR_CLK_DELAY && fast ? clicks * 5 : clicks);
+        if (j == MR_SWING_NOTE)
+            vp_step(j, clicks, fast);                   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
+        else
+            setting_step(j, (j == MR_CLK_DELAY || j == MR_BPM) && fast ? clicks * 5 : clicks);
         *v = 0;
         return 2;
     }
@@ -1172,8 +1194,7 @@ static int pages_map_move(uint32_t m, uint32_t j, int32_t u, uint32_t slot, uint
     if (pg == pages_now()) {                            /* (on screen: the row moves where it is, #298) */
         pg_row_dirty |= (uint8_t)(1u << k);
         lag_note(k, *mod, *par);
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
     }
     eng_knob_param(ENG_KNOBS + slot % ENG_MAP_RAMPS, *mod, *par, *v);
     m1_patch_param(*mod, *par, *v);
@@ -1519,6 +1540,7 @@ static uint32_t page_bar_h(void) { return LK_HH; }
 
 static int pages_unheaded(const ppage_t *pg, const pdev_t *d);
 static void sb_head(head_t *h);                         /* sandbox_ui.c: the editor's device page's header */
+static void vp_head(head_t *h);                         /* seq_ui.c: MODERN's page of values' header */
 static void head_widths(head_t *h);
 static int fx_page_off(void);
 
@@ -1530,6 +1552,11 @@ static void head_layout(head_t *h)
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
+        head_widths(h);
+        return;
+    }
+    if (vp_kind()) {                                    /* MODERN's pages of values (seq_ui.c vp_head) */
+        vp_head(h);
         head_widths(h);
         return;
     }
@@ -1778,7 +1805,7 @@ static int head_free(void) { return !msg_until && !eng_overload && !load_err && 
 /* the top bar of page 0, GLO and ENV (ui.c header_draw): the device page's header; ENV's bar */
 static void pages_strip(void)
 {
-    if (page == PAGE_ENV) {                             /* the environment: ENVIRONMENT and the patch, on lilac */
+    if (page == PAGE_ENV && !ctl_modern) {              /* the environment: ENVIRONMENT and the patch, on lilac */
         char nm[32], num[8], *q = nm;
         if (cur_preset < bank_slots) {
             fmt_int(num, (int32_t)cur_preset + 1);
@@ -2353,7 +2380,7 @@ static void page_row(uint32_t y, uint16_t *row)
  * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO */
 static const char *page_hint(void)
 {
-    return menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
+    return vp_kind() ? 0 : menu_page() ? HINT(MENU) : hc_dev_presets() ? HINT(DEVICE) : HINT(DEVICE_PLAIN);
 }
 /* the hint line again when another device changed it (SELECT, ALGO: pages_staged) */
 static void hint_draw(void)
@@ -2440,8 +2467,7 @@ static void screen_patch(void)
     pages_ensure();
     if (!booting && page == 0 && !sb_on && pg_plain && toast_wanted()) {
         ui_full = 0;
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
         return;
     }
     screen_idle();
@@ -2478,8 +2504,7 @@ static int pages_stop(void)
 {
     if (!pages_waiting || !pages_waiting())
         return 0;
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
     return 1;
 }
 
@@ -2527,7 +2552,7 @@ static void pages_staged(const ppage_t *pg)
 
 /* the device page (page 0) and the menu's settings tabs (menu_page); full: everything, else what changed (the header's sections, the bars
  * in place, the footer, PRESET's toast going) */
-static void pages_draw(int full)
+static __attribute__((noinline)) void pages_draw(int full)
 {
     const ppage_t *pg = pages_now();
     uint32_t k;
@@ -3042,7 +3067,7 @@ static void fx_head_follow(void)
 {
     if (page == 0u && !sb_on && pg_plain && hd_ok && hd_drawn.mode == HM_DEV && head_free()
         && (uint32_t)fx_page_off() != hd_drawn.off)
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
 }
 /* the effect FX goes to (pages_ensure first): the first of the drawer of the instrument on show (an effect's page counts
  * as its drawer's instrument's), else of the first armed instrument with one, else of the Output drawer, the first that
@@ -4050,7 +4075,7 @@ static void dp_name_set(uint32_t d, const char *name)
  * Live. The begin names the device's modules to the engine (its dip) and the PARAMs after it glide or dip
  * (eng_preset_param); the end gives the device the preset's name, as a PRESET turn does (dp_name_set). A device the
  * running patch does not have: a load with no module named (what reaches the Output dips), no name */
-static void m1_preset_live(uint32_t dev, int begin, const char *name)
+static __attribute__((noinline)) void m1_preset_live(uint32_t dev, int begin, const char *name)
 {
     uint32_t d, i;
     pages_ensure();

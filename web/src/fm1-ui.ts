@@ -3,6 +3,7 @@
 // panel core and screens on the C engine, with no hardware. The page loads a patch binary (patchbin.ts encodePatch),
 // drives the panel and the clock, and draws the 240 x 240 RGB565 framebuffer. No DOM here: the editor's FM-1 tab
 // (#110) and the tests use it.
+import { LAYOUT_KEYS, type LayoutKey } from './controls';
 import { DX7_VOICE } from './dx7';
 import { wordsNotes, type SongEntry, type StepNote } from './track';
 import { GUIDE_BYTES, parseGuideNow, type PanelState, type RawLock } from './protocol';
@@ -97,6 +98,7 @@ interface Exports {
   fm1w_focus_dev(): number; fm1w_focus_page(): number; fm1w_octave(): number;
   /** (absent from a wasm built before #549) */
   fm1w_held?(): number; fm1w_guide?(): number; fm1w_align_buf?(): number; fm1w_align?(): void;
+  fm1w_layout?(): number; fm1w_set_layout?(l: number): void;
   /** (absent from a wasm built before #1196) the palette the copy shows: 8 x 24 bytes {state, slot, pattern, flags,
    * name[20]} at fm1w_palette_buf (flags, #1481: bit 0 a scene, bit 1 it lands at once, bit 2 it is of the patch the page
    * plays), taken with the position playing and the one waiting (0xFF none) */
@@ -214,6 +216,10 @@ export class Fm1Ui {
   /** the editor's armed devices (#191): their modules as a mask (arm.ts armMask, ARM_WORDS words, #721, #1286) */
   armMask(words: readonly number[]): void { this.x.fm1w_arm_mask(...Array.from({ length: 8 }, (_, i) => (words[i] ?? 0) >>> 0)); }
 
+  /** the copy's controls layout (GLO › SYSTEM › PANEL › CONTROLS, #552); null from a wasm built before it */
+  get layout(): LayoutKey | null { return this.x.fm1w_layout ? LAYOUT_KEYS[this.x.fm1w_layout()] ?? null : null; }
+  /** switch the copy's controls layout, as its CONTROLS setting does (a wasm built before it ignores it) */
+  setLayout(l: LayoutKey): void { this.x.fm1w_set_layout?.(LAYOUT_KEYS.indexOf(l)); }
   /** the buttons held (bit: matrix id), as the panel logic took them; null from a wasm built before #549 */
   get held(): number | null { return this.x.fm1w_held ? this.x.fm1w_held() : null; }
   /** the panel's state as the FM-1's GUIDE_NOW says its own (#549, firmware/src/help_ui.c guide_state); null from a wasm

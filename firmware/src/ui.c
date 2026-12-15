@@ -38,7 +38,9 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT };
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_COUNT };   /* (MR_CONTROLS: the layout; MR_BPM:
+                                         * the tempo alone, MODERN's TIME > TEMPO K1; MR_SWING_NOTE the track's DEFAULTS 2/2,
+                                         * MODERN, seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -95,7 +97,14 @@ static struct {
     uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received,
                                          * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
+    uint8_t layout;                     /* GLO > SYSTEM > PANEL > CONTROLS (#552): 0 CLASSIC, 1 MODERN (controls.h CTL_LAYOUT_*: panel.c
+                                         * dispatches from its table, the hints, the held layers and the controls sheet are its
+                                         * own); the settings record's byte 4 bit 7, so a record from before reads as CLASSIC;
+                                         * FACTORY RESET keeps it */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+#define ctl_modern (cfg.layout != 0u)          /* the MODERN layout is the one in use */
+static uint32_t lay_lock_bit;                  /* MODERN: the button (a matrix id's bit) whose layer is locked open (a layer
+                                                 * held + HOME, panel.c): it counts as held until HOME again or its tap, 0 none */
 /* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
  * made; link_peer, the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its address's three
  * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
@@ -154,6 +163,8 @@ static void cfg_defaults(void)
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */
 static volatile uint8_t ui_dirty;               /* 1: the knob rows need a redraw, 2: the module changed too (title, picture) */
+/* the knob rows need a redraw (a module's change already asked for stays asked): one call, not the test at each place */
+static __attribute__((noinline)) void ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }
 static uint8_t ui_full;                         /* a patch was loaded: the whole screen (header too) at the next panel_draw */
 static uint32_t panel_held;                     /* the buttons held now, matrix ids as bits (main.c sets it from the HAL, panel.c) */
 static int32_t octave;                          /* the keys' octave shift, -3..3 (OCT- / OCT+) */
@@ -409,7 +420,8 @@ static void ui_battery(int32_t sample, int host)
  * step held on a device page, seq_ui.c seq_lock_follow, #1213): a header and a footer of their own (pages_ui.c); the
  * other pages have the 20 px top bar */
 static uint8_t seq_lv;                          /* seq_ui.c: the SEQ page shows a device's real page for its held step's locks */
-static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv); }   /* (the menu: its area's header) */
+static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv) || (page == PAGE_ENV && ctl_modern); }   /* (the menu:
+                                                 * its area's header; MODERN's ENV: the track's defaults, seq_ui.c vp_*) */
 static uint32_t page_bar_h(void);               /* pages_ui.c: the header's height (LK_HH) */
 static uint32_t bar_h(void) { return dev_like() ? page_bar_h() : BAR_H; }
 
@@ -701,7 +713,7 @@ static void view_draw(int full)                 /* whichever page is showing */
         seq_draw(full);                         /* (its lock view: the device page, below) */
     else if (page == 11u)
         song_draw(full);
-    else if (page == PAGE_ENV)
+    else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
     else if (sb_on && page == 0u)
         sandbox_draw(full);

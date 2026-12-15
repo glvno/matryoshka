@@ -17,6 +17,7 @@
  * table) also how often each row of the table fired. */
 #define UI_PREVIEW_LIB
 #ifdef DD_BIND_COUNT                                    /* (the table build: panel.c counts each row as it fires) */
+#define CTL_FROZEN                                      /* (CLASSIC as 1.43 had it: no CONTROLS row to switch, none in INFO: menu.c, pages_ui.c) */
 #define BIND_COUNT
 #endif
 #include "ui_preview.c"
@@ -332,7 +333,11 @@ static void apply(const pass_t *in, FILE *log)
         hd = fnv_bytes(fnv_bytes(fnv_bytes(fnv(0x811C9DC5u, pv_len), pv_bin, pv_len), host_ps_flash, sizeof host_ps_flash),
                        host_pt_flash, sizeof host_pt_flash);
         hd = fnv(fnv(fnv(fnv(hd, saves), settings_saves), host_preset_stored), (uint32_t)(host_updates << 8 | host_defaults));
+#ifdef ctl_modern                                   /* (the settings main had: the layout, #552, is the build's own) */
+        hd = fnv_bytes(hd, &cfg, (uint32_t)((const uint8_t *)&cfg.layout - (const uint8_t *)&cfg));
+#else
         hd = fnv_bytes(hd, &cfg, sizeof cfg);
+#endif
         fprintf(log, "%u %s | scr %08x ui %08x eng %08x led %08x store %08x told %08x midi %u:%08x\n", (unsigned)pass_no, what,
                 (unsigned)fnv_bytes(0x811C9DC5u, fb, sizeof fb), (unsigned)hs, (unsigned)he, (unsigned)hl, (unsigned)hd,
                 (unsigned)h_ev, (unsigned)n_midi, (unsigned)h_midi);

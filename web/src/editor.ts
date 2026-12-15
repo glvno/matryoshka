@@ -2019,8 +2019,7 @@ export class Editor {
     this.originsFromDevice({ kind: 'reset' });
   }
 
-  originsFromDevice(update: OriginUpdate, replay = false): boolean {
-    if (replay) return true;
+  originsFromDevice(update: OriginUpdate): boolean {
     const view = deviceView(this.patch, true).patch;
     const records = update.kind === 'snapshot' ? update.records : update.kind === 'change' ? [update.record] : [];
     const valid = records.every((r) => view.modules[r.module]?.type === 'steps' && r.pattern >= 0 && r.pattern < 64);

@@ -457,3 +457,213 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     mlen = 0;                                           /* (the MIDI log: room for the suites after this one) */
 }
+
+/* MODERN (#552): every binding on MODERN's held layers shows where its row works. In each controls-test fixture
+ * (controls_test.h ct_enter), each held button held alone opens its layer, and each of its rows that works there (hl_rows)
+ * is drawn: a bar entry's control and word, a key row's word in the legend band (HOME's key rows: the palette). Every entry
+ * of MODERN's held lists has to show in some fixture, but in sandbox mode, where no layer opens (held_ui.c). Called after
+ * controls_suite (ct_enter, ct_reset) */
+static int ct_enter(uint32_t s, uint32_t v);
+static void ct_reset(void);
+static uint32_t ct_white(int step);
+static uint32_t ct_black(int b);
+static void ct_key(uint32_t n, int down);
+/* an entry's text as the screen as text reports it (screen_text.h scr_words: a knob K1..K4), drawn */
+static int hl_drawn(const char *s)
+{
+    char w[SCR_CH + 1u];
+    scr_words(w, s, -1);
+    return on_screen(w);
+}
+static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, const char *how)
+{
+    char k[SCR_CH + 1u], w[SCR_CH + 1u];
+    scr_words(k, hl_key(e), -1);
+    scr_words(w, hl_word(e), -1);
+    snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
+}
+/* MODERN's ring (SEQ + REC held 2 s; ENV held too: clear all, #552): its question drawn once, then each pass only the
+ * line's newly filled pixels, never the bar again (the owner on the test build, 2026-12-14); partway through, the screen
+ * is the screen with the ring drawn whole */
+static void held_ring_suite(void)
+{
+    static uint16_t inc[240 * 240];
+    uint32_t all, i, n, most, passes;
+    char m[224];
+    for (all = 0; all < 2u; all++) {
+        cfg.layout = 1;
+        if (!ct_enter(HS_DRUM, 0)) {
+            check("MODERN's ring: the drum grid opens", 0);
+            return;
+        }
+        later(NUDGE_MS + 100u);
+        if (all)
+            held_down(BTN_ENV, 100u);
+        held_down(BTN_SEQ, 100u);
+        held_down(BTN_REC, 40u);                        /* (its first pass: the question) */
+        for (most = 0, passes = 0; passes < 20u; passes++) {
+            lcd_px = 0;
+            later(40u);
+            most = lcd_px > most ? lcd_px : most;
+        }
+        memcpy(inc, fb, sizeof inc);
+        ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
+        loop();
+        for (i = 0, n = 0; i < 240u * 240u; i++)
+            n += inc[i] != fb[i];
+        snprintf(m, sizeof m, "MODERN's ring%s: the question on show, each pass after it at most %u px (its line's new part), "
+                 "drawn so the same as drawn whole (%u px differ)", all ? " with ENV (clear all)" : "", (unsigned)most, (unsigned)n);
+        check(m, on_screen(all ? "CLEAR ALL" : "CLEAR P") && most && most < 3u * 240u && !n);
+        held_up(BTN_REC);
+        held_up(BTN_SEQ);
+        if (all)
+            held_up(BTN_ENV);
+        later(NUDGE_MS + 100u);
+    }
+}
+/* MODERN: PLAY held + HOME locks its layer open and says so; the layer reopening locked does not put PLAY's tempo over
+ * that message */
+static void held_lock_suite(void)
+{
+    int said, kept;
+    cfg.layout = 1;
+    if (!ct_enter(HS_DEVICE, 0)) {
+        check("MODERN's lock: a device page opens", 0);
+        return;
+    }
+    later(NUDGE_MS + 100u);
+    held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+    tap(BTN_HOME);
+    later(100u);
+    said = on_screen("PLAY LOCKED");
+    held_up(BTN_PLAY);
+    later(400u);
+    kept = on_screen("tap tempo") && lay_lock_bit;
+    check("MODERN: PLAY held + HOME: PLAY LOCKED: HOME AGAIN CLOSES in the bar; PLAY let go, its layer stays open", said && kept);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+}
+static void held_modern_suite(void)
+{
+    static uint16_t seen[HL_TABS];                       /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */
+    static uint8_t shot[HL_TABS / 8u + 1u];
+    uint8_t it[HL_MAX];
+    uint32_t s, v, b, i, j, n, sides, sig, t, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
+    char m[160];
+    memset(seen, 0, sizeof seen);
+    for (s = 0; s < HS_COUNT; s++)
+        for (v = 0; ; v++) {
+            int any = 0;
+            for (b = 0; b < HL_NB; b++) {
+                cfg.layout = 1;
+                if (!ct_enter(s, v))
+                    break;
+                any = 1;
+                if (help_state() != s)
+                    continue;
+                if (!b) {                               /* (HELD_SNAP: each state's page, its first fixture) */
+                    char nm[48];
+                    snprintf(nm, sizeof nm, "modern-page-%s-%u", HS_NAME[s], (unsigned)v);
+                    later(NUDGE_MS + 100u);
+                    held_snap(nm);
+                }
+                later(NUDGE_MS + 100u);
+                held_down(HL_BTN[b], (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS) + 100u);
+                n = hl_rows(b, it, &sides, &sig);
+                if (hl_b == b && n) {
+                    opened++;
+                    t = b * HS_COUNT + s;               /* (the tab in MODERN's lists; HL_START holds both layouts' tabs) */
+                    k = HL_TABS + t;
+                    if (!(shot[t >> 3] >> (t & 7u) & 1u)) {   /* (HELD_SNAP: each layer once, its first fixture) */
+                        char nm[48];
+                        shot[t >> 3] |= (uint8_t)(1u << (t & 7u));
+                        snprintf(nm, sizeof nm, "modern-held-%.4s-%s", &HL_NAMES[4u * b], HS_NAME[s]);
+                        held_snap(nm);
+                    }
+                    for (i = 0; i < n; i++) {
+                        int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
+                        ok = key && b == HL_HOME ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));
+                        for (j = HL_START[k]; j < HL_START[k + 1u]; j++)
+                            if ((HL_LIST + HL_BASE[1])[j] == it[i]) {
+                                pos = j - HL_START[k];
+                                if (ok)
+                                    seen[t] |= (uint16_t)(1u << pos);
+                            }
+                        if (!ok && bad++ < 12u) {
+                            hl_say(m, sizeof m, b, s, it[i], "not drawn");
+                            check(m, 0);
+                        }
+                    }
+                }
+                held_up(HL_BTN[b]);
+                later(NUDGE_MS + 100u);
+            }
+            if (!any)
+                break;
+        }
+    for (b = 0; b < HL_NB; b++)
+        for (s = 0; s < HS_COUNT; s++) {
+            if (s == HS_SANDBOX)
+                continue;
+            t = b * HS_COUNT + s;
+            k = HL_TABS + t;
+            for (j = HL_START[k]; j < HL_START[k + 1u]; j++) {
+                uint8_t e = (HL_LIST + HL_BASE[1])[j];
+                entries++;
+                if (seen[t] >> (j - HL_START[k]) & 1u) {
+                    shown++;
+                    continue;
+                }
+                hl_say(m, sizeof m, b, s, e, "never drawn in a fixture");
+                check(m, 0);
+            }
+        }
+    if (getenv("HELD_SNAP")) {                          /* MODERN's own pages and moments, to look at */
+        cfg.layout = 1;
+        if (ct_enter(HS_DRUM, 0)) {
+            held_snap("modern-page-seq-drum");
+            held_down(BTN_ENV, 100u);
+            held_down(BTN_REC, 900u);
+            held_snap("modern-clear-ring");
+            held_up(BTN_REC);
+            held_up(BTN_ENV);
+            later(1600u);
+            ct_key(ct_white(0), 1);                     /* (step 1 held: the grid stays, its bar has the step's values; ALGO
+                                                         * puts a lock stop's rows in it) */
+            later(600u);
+            held_snap("modern-step-held");
+            enc(1, 1);
+            later(300u);
+            held_snap("modern-step-locks");
+            ct_key(ct_white(0), 0);
+            later(300u);
+            ct_key(ct_black(1), 1);                     /* (the second drum row's key held: its feel offset in the bar) */
+            later(600u);
+            held_snap("modern-row-offset");
+            ct_key(ct_black(1), 0);
+            later(300u);
+        }
+        if (ct_enter(HS_ENV, 0)) {
+            held_snap("modern-defaults-1");
+            enc(1, 1);
+            later(300u);
+            held_snap("modern-defaults-2");
+        }
+        if (ct_enter(HS_DEVICE, 0)) {
+            held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+            tap(BTN_HOME);
+            held_up(BTN_PLAY);
+            later(400u);
+            held_snap("modern-locked-play");
+            tap(BTN_HOME);
+            later(NUDGE_MS + 100u);
+        }
+    }
+    snprintf(m, sizeof m, "MODERN's held layers: each of the %u entries drawn where its row works (%u layers opened, %u entries wrong)",
+             (unsigned)entries, (unsigned)opened, (unsigned)bad);
+    check(m, entries > 0u && shown == entries && !bad);
+    held_ring_suite();
+    held_lock_suite();
+    cfg.layout = 0;
+    ct_reset();
+}

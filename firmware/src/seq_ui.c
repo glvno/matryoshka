@@ -75,6 +75,25 @@ static uint8_t seq_held_n;
 static uint8_t seq_held_turned;         /* a knob turned while it is held (an FX press's switch is undone once; 1: none to undo) */
 static uint8_t seq_held_tap;            /* the held step not used yet: its key's release switches its note (seq_held_note) */
 static uint8_t seq_held_note;           /* ... the selected row's note when its key went down */
+static uint8_t seq_held_key;            /* ... its key (MODERN: a move takes the step away from it) */
+/* MODERN (#552 stage 2, below): */
+#define RING_MS 2000u
+static uint8_t df_pg, df_trk;           /* ENV's page: DEFAULTS 1/2 (0) or 2/2 (1), of this track */
+static uint8_t vp_moved;                /* a move or copy of this hold began its undo (one undo for the hold's) */
+static int8_t vp_from = -1;             /* .. the step the held note came from (a dotted frame there), -1 none */
+static uint32_t seq_hold_ms;            /* fm1_ms of the held step's or the row key's press (its bar: held_ui.c) */
+static uint32_t ring_t0;                /* the ring: fm1_ms | 1 of REC's press, 0 none */
+static uint8_t ring_all;                /* .. ENV held at REC's press: every pattern and song */
+#define RING_UNDRAWN 0xFFu
+static uint8_t ring_x;                  /* .. its line's pixels drawn; RING_UNDRAWN: its question not drawn yet */
+static uint32_t ring_until;             /* .. the msg_until it set last (another value: something else drew the bar) */
+static int8_t erase_key = -1;           /* SEQ + REC + a key while the transport runs: that key (its notes go as the
+                                         * playhead passes), -1 none */
+static uint8_t erase_note, erase_pos = 0xFFu;   /* .. its pitch, the step it last erased */
+static uint8_t rec_wait;                /* REC tapped stopped off the SEQ page: the take waits for PLAY */
+static ppage_t pg_vp;
+static void vp_release(void);
+static int vp_k(void);
 static uint8_t seq_lpg;                 /* P-locks (#524, #519 Q2, #1213): ALGO's stop with a step held, 0 its note (the grid,
                                          * K1..K3 as ever), n the n-th page of the devices the track drives (the page itself
                                          * shown, K1..K4 lock its rows on the held step); a new hold starts at 0 */
@@ -84,6 +103,14 @@ static uint8_t seq_page_armed;           /* 1 + the track the SEQ page armed on 
 static const char *seq_msg_due;         /* a key's message for the bar, shown by the loop's pass (a key never draws: D-228) */
 static uint16_t seq_msg_ms;             /* ... its time on show (0: 800 ms) */
 static char seq_msg_buf[28];            /* ... a message made up of a track's name */
+/* a message made up of a, the number n and b, for the bar (seq_msg_due) */
+static void seq_say(const char *a, int32_t n, const char *b)
+{
+    char num[12];
+    fmt_int(num, n);
+    put(put(put(seq_msg_buf, a), num), b)[0] = 0;
+    seq_msg_due = seq_msg_buf;
+}
 static uint32_t seq_clear_at;           /* SEQ held + REC (#231): fm1_ms | 1 of the press that asked, 0 none */
 static uint32_t seq_clear_gen;          /* ... the patch then */
 static uint8_t seq_clear_trk;           /* ... the track it asked for */
@@ -240,7 +267,7 @@ static void seq_row_show(uint32_t i)
 {
     seq_view = (uint8_t)(i / ENG_DRUM_ROWS);
     seq_row = (uint8_t)(i % ENG_DRUM_ROWS);
-    ui_dirty = ui_dirty ? ui_dirty : 1;         /* (a bank changed: the names and cells, seq_grid_draw) */
+    ui_rows();         /* (a bank changed: the names and cells, seq_grid_draw) */
 }
 #define ROW_NONE 0xFFu                  /* the note of a grid row past the list's end: none (it matches no note) */
 /* list row i's note (a row past the list's end: ROW_NONE) */
@@ -543,7 +570,7 @@ static void seq_leds(void)
         led_bit(fm1_led_mid, 14u + n, mid);
         led_bit(fm1_led_dim, 14u + n, dim);
     }
-    fm1_led_key(BTN_REC, seq_rec_lit() || sr_on);   /* (step record: lit, REC ends it) */
+    fm1_led_key(BTN_REC, seq_rec_lit() || sr_on || rec_wait);   /* (step record: lit, REC ends it) */
 }
 
 /* ---- the panel */
@@ -582,7 +609,7 @@ static void seq_row_step(int32_t d, int fine)
         seq_roll_lo = (uint8_t)clampi((int32_t)seq_roll_lo - (fine ? d : 8 * d), 0, 120);
     } else if (mod >= 0 && seq_rl_n)
         seq_row_show((uint32_t)clampi((int32_t)(seq_rl_first() + seq_row) + d, 0, (int32_t)seq_rl_n - 1));
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* SEQ / REC held + a black key past the patch's tracks: say so, instead of nothing (#179: on a drum track's page the black
@@ -607,8 +634,7 @@ static int seq_no_track(int b)
  * the page's layout changes) stays. */
 static void seq_track_redraw(void)
 {
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
 }
 
 /* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then.
@@ -940,7 +966,7 @@ static void seq_row_drone(void)
     if (mod < 0)
         return;
     seq_sync(mod);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* SEL held + a key on the roll (#241): the pen. The selected row is that key's pitch (the keys' octave; off screen: the
@@ -1028,7 +1054,7 @@ static int sr_put(int mod, uint32_t from, uint32_t to, int chord)
 {
     if (!sr_guard() || !sr_write(mod, from, to, chord)) return 0;
     seq_sync(mod);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
     return 1;
 }
 
@@ -1050,7 +1076,7 @@ static void sr_move(int mod, int32_t d)
         seq_pg = (uint8_t)(k / 16);
         ui_dirty = ui_dirty < 2u ? 1 : 2;       /* (the grid redraws its cells in place) */
     }
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* step record starts on step k (D-804); key: the white key REC held went down on (its release is nobody's), -1 none.
@@ -1070,7 +1096,7 @@ static void sr_start(int k, int key)
     eng_undo_begin(0);                           /* (the run is one undo, #333: what it writes, from its first write) */
     seq_held = -1;
     sr_move(mod, 0);                             /* (the view shows the cursor's 16 steps) */
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* step record ends (HOME, SEQ, REC, ALGO, another page or patch): a chord still held is not written; its keys sound
@@ -1084,8 +1110,7 @@ static void sr_stop(void)
     sr_skip = 0;
     sr_keys = 0;
     sr_n = 0;
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
 }
 
 /* LFO in step record (panel.c): no key held, a rest and on one; keys held, the tie: the notes still held go on through
@@ -1169,7 +1194,7 @@ static void sr_key(uint32_t n, int down)
     }
     if (mod < 0)
         return;
-    if (n == SR_BACK && !(sr_keys & bit)
+    if (n == SR_BACK && !(sr_keys & bit) && !ctl_modern   /* (MODERN: a key as the others; SELECT back, LFO the rest) */
         && (!down || map < 0 || drum_key_row(seq_rl_n, seq_black(n)) < 0 || (panel_held >> BTN_PEN & 1u))) {
         if (down && (panel_held >> BTN_PEN & 1u))
             seq_pen_ms = fm1_ms | 1u;            /* (SEL's release then does not open the SONG page) */
@@ -1203,7 +1228,7 @@ static void sr_key(uint32_t n, int down)
     if (map < 0 && (p < seq_roll_lo || p > seq_roll_lo + 7)) {
         seq_roll_show(p, 0);                     /* a note off the roll's view: the view moves to its page, as the pen's
                                                   * (#582, D-809), so its pitch and its tie show */
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
     } else if (map >= 0 && drum_key_row(seq_rl_n, seq_black(n)) >= 0)
         seq_row_show((uint32_t)drum_key_row(seq_rl_n, seq_black(n)));   /* (a row past the bank shown: its bank, D-521) */
     if (!sr_keys) {                              /* a new chord on the cursor's step, over the track as it is now */
@@ -1255,12 +1280,12 @@ static void sr_preview_toggle(void)
                 seq_thru_up(n);
     seq_pen_ms = fm1_ms | 1u;                     /* SEL's release must not open SONG */
     ui_msg(sr_preview ? MSG_NOTE_PREVIEW_ON : MSG_NOTE_PREVIEW_OFF, 1500);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 static void sr_pitch_edit(int mod, uint32_t n);
 /* Step-record keys, or drum-grid rows and steps. Piano-roll playing is handled by panel_key. */
-static void seq_key(uint32_t n, int down)
+static __attribute__((noinline)) void seq_key(uint32_t n, int down)
 {
     int w = seq_white(n), b = seq_black(n), mod = seq_module(), map = seq_map();
     int fx = (int)(panel_held >> BTN_ACC & 1u) && !seq_fill;
@@ -1275,7 +1300,7 @@ static void seq_key(uint32_t n, int down)
                 seq_pen(mod, n);
             else
                 sr_pitch_edit(mod, n);
-            ui_dirty = ui_dirty ? ui_dirty : 1;
+            ui_rows();
             return;
         }
         sr_key(n, down);
@@ -1284,10 +1309,12 @@ static void seq_key(uint32_t n, int down)
     if (map < 0)
         return;                                  /* melodic keys belong to panel_key outside step record */
     if (!down) {
-        if (w >= 0 && seq_held == seq_pg * 16 + w) {
+        if (w >= 0 && (seq_held == seq_pg * 16 + w || (ctl_modern && seq_held >= 0 && seq_held_key == (uint8_t)n))) {
             seq_held_tap_done(mod);              /* (a tap: its step switched now; a step used while held: nothing) */
+            if (ctl_modern)
+                vp_release();                    /* (its moves' and copies' undo) */
             seq_held = -1;
-            ui_dirty = ui_dirty ? ui_dirty : 1;  /* (the hint line: no step held, #450) */
+            ui_rows();  /* (the hint line: no step held, #450) */
         }
         seq_thru_up(n);
         return;
@@ -1307,6 +1334,7 @@ static void seq_key(uint32_t n, int down)
         seq_thru_up(n);
         seq_row_key = (int8_t)n;                 /* (OCT meanwhile: the row's offset, D-844) */
         seq_row_list = (uint8_t)k;
+        seq_hold_ms = fm1_ms;
         if (cfg.row_quiet && !(seq_rec && seq_mod_armed(mod)))
             return;
         seq_thru_mod[n] = (uint8_t)mod;
@@ -1326,17 +1354,20 @@ static void seq_key(uint32_t n, int down)
         if (panel_held >> BTN_LFO & 1u) {        /* LFO held: the tie (not a held step) */
             seq_roll_tie(mod, (uint32_t)k, note);
             seq_sync(mod);
-            ui_dirty = ui_dirty ? ui_dirty : 1;
+            ui_rows();
             return;
         }
-        if (seq_held < 0)
+        if (seq_held < 0) {
             seq_lpg = 0;                         /* (a new hold starts on the note's stop, the grid: #1213 P1) */
+            seq_hold_ms = fm1_ms;
+        }
         seq_held = (int8_t)k;
+        seq_held_key = (uint8_t)n;
         if (!fx) {                               /* a plain press: the step held, switched on its release if not used */
             seq_held_turned = 1;                 /* (nothing to undo) */
             seq_held_tap = 1;
             seq_held_note = (uint8_t)note;
-            ui_dirty = ui_dirty ? ui_dirty : 1;  /* (the hint line: a step held, #450) */
+            ui_rows();  /* (the hint line: a step held, #450) */
             return;
         }
         have = eng_steps_note((uint32_t)mod, (uint32_t)k, note);
@@ -1345,7 +1376,7 @@ static void seq_key(uint32_t n, int down)
         else                                     /* (a step a tie runs through: the tie cut before it, #368 on a drum track) */
             seq_roll_toggle(mod, (uint32_t)k, note, ACCENT_VEL);
         seq_sync(mod);
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
     }
 }
 
@@ -1383,7 +1414,7 @@ static void seq_chance(int32_t clicks)
     fmt_int(num, 100 - 5 * code);
     put(put(put(m, "CHANCE "), num), "%")[0] = 0;
     ui_msg(m, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* trig conditions (#674, D-830; track.ts COND_ORDER, condName): the i-th condition a knob steps through (0 none, FILL,
@@ -1441,7 +1472,7 @@ static void seq_cond(int32_t clicks)
     seq_sync(mod);
     seq_cond_name(put(m, "COND "), c)[0] = 0;
     ui_msg(m, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* ratchets, flams and micro timing (#675, #677; track.ts RATCHET_MAX, HITS_FLAM, MICRO_STEPS, microName): with a step
@@ -1490,13 +1521,19 @@ static void seq_timing(int32_t ratchet_clicks, int32_t micro_clicks)
     }
     *p = 0;
     ui_msg(msg, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
+/* the drum grid's row list entry i: its feel offset (D-844) in 24ths, -MICRO_MAX..MICRO_MAX (0: none, or no Drum map row) */
+static int32_t seq_row_off(uint32_t i)
+{
+    return i < seq_rl_n && seq_rl_row[i] < ENG_DRUM_ROWS
+           ? clampi((eng_get_param(seq_rl_map[i], DRUMMAP_P_OFF1 + seq_rl_row[i]) + 32768) >> 16, -MICRO_MAX, MICRO_MAX) : 0;
+}
 /* OCT- / OCT+ with a drum grid's row key held (D-844): that row's feel offset (its Drum map's off1..off8) 1/24 of a step
  * earlier / later a press, -23/24 .. +23/24, set as a device page sets it; the bar names it: SNARE OFFSET +5/24 (at 0:
  * SNARE OFFSET 0). 0: no row key held here (OCT does its own job) */
-static int seq_row_offset(int32_t clicks)
+static __attribute__((noinline)) int seq_row_offset(int32_t clicks)
 {
     int mod = seq_module();
     uint32_t map, par;
@@ -1507,9 +1544,9 @@ static int seq_row_offset(int32_t clicks)
         return 0;
     map = seq_rl_map[seq_row_list];
     par = DRUMMAP_P_OFF1 + seq_rl_row[seq_row_list];
-    v = clampi((eng_get_param(map, par) + 32768) >> 16, -MICRO_MAX, MICRO_MAX);
-    v = clampi(v + clicks, -MICRO_MAX, MICRO_MAX);
+    v = clampi(seq_row_off(seq_row_list) + clicks, -MICRO_MAX, MICRO_MAX);
     (void)dp_param_set(map, par, v * 65536);
+    seq_hold_ms = 0;                             /* (MODERN: the row's bar at once, held_ui.c hs_want) */
     drum_row_name(seq_rl_map, seq_rl_row, seq_row_list, name);
     caps(msg, name, str_len(name), 10u);
     p = put(msg + str_len(msg), " OFFSET ");
@@ -1523,7 +1560,7 @@ static int seq_row_offset(int32_t clicks)
     }
     *p = 0;
     ui_msg(msg, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
     return 1;
 }
 
@@ -1591,7 +1628,7 @@ static void seq_value(int32_t note_clicks, int32_t vel_clicks, int fast)
     }
     seq_sync(mod);
     seq_held_msg(map, w);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* ---- step record's step editing on the roll (#1925, D-1577, D-1578: Circuit's step editing with Push's knobs). The
@@ -1658,7 +1695,7 @@ static int sr_edit_put(int mod, uint32_t *w, uint32_t m)
         return 0;
     }
     seq_sync(mod);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
     return 1;
 }
 
@@ -1718,7 +1755,6 @@ static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t v
     uint32_t w[TRACK_NOTES_MAX], len, x, l, v;
     const uint32_t *ws;
     int i, nn, mod = seq_module();
-    char num[8];
     if (!sr_guard() || mod < 0 || sr_keys || !(x = sr_step_main(mod)))
         return;
     len = (uint32_t)seq_len(mod);
@@ -1737,9 +1773,7 @@ static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t v
     }
     if (!sr_edit_put(mod, w, (uint32_t)nn))
         return;
-    fmt_int(num, (int32_t)(vel_clicks ? v : l));
-    put(put(seq_msg_buf, vel_clicks ? MSG_STEP_VEL : MSG_STEP_LEN), num)[0] = 0;
-    seq_msg_due = seq_msg_buf;
+    seq_say(vel_clicks ? MSG_STEP_VEL : MSG_STEP_LEN, (int32_t)(vel_clicks ? v : l), "");
 }
 
 static void seq_page_step(int d)
@@ -2033,7 +2067,7 @@ static void seq_cin_poll(void)
             seq_cin = 0;
             seq_rec_sync();
             seq_rec_msg();
-            ui_dirty = ui_dirty ? ui_dirty : 1;  /* (the footer: REC and the track) */
+            ui_rows();  /* (the footer: REC and the track) */
             return;
         }
         if (seq_cin_end - (uint32_t)rel > seq_cin_bars * bar) {   /* before the bar line it begins on */
@@ -2101,7 +2135,7 @@ static void seq_clear_press(void)
         put(put(seq_msg_buf, name), MSG_CLEARED)[0] = 0;
         seq_msg_due = seq_msg_buf;
         seq_msg_ms = 1200;
-        ui_dirty = ui_dirty ? ui_dirty : 1;      /* (the cells that had notes) */
+        ui_rows();      /* (the cells that had notes) */
         return;
     }
     seq_clear_at = fm1_ms | 1u;
@@ -2158,8 +2192,8 @@ static void seq_undo_press(void)
                 m1_pattern_op_now(PATTERN_OP_SHAPE, p, m, pl_shape_word(m, p));
         } else
             m1_pattern_op_now(PATTERN_OP_DROP, p, m, 0);
-    seq_msg_due = st == ENG_UNDO_REDO ? MSG_REDONE : eng_undo_state() == ENG_UNDO_REDO ? MSG_UNDONE : MSG_UNDONE_NO_REDO;
-    ui_dirty = ui_dirty ? ui_dirty : 1;          /* (the cells) */
+    seq_msg_due = st == ENG_UNDO_REDO ? MSG_REDONE : eng_undo_state() != ENG_UNDO_REDO ? MSG_UNDONE_NO_REDO : ctl_modern ? MSG_UNDONE_M : MSG_UNDONE;
+    ui_rows();          /* (the cells) */
 }
 
 /* the stored patterns' browser (seq_br_open, below): the cursor's entry (0: closed), the one drawn (0: none), the patch
@@ -2213,7 +2247,7 @@ static void seq_copy_press(void)
     m1_pattern_now();
     put2(put(put(put2(put(m, "P"), p + 1), MSG_COPIED_TO), "P"), (int32_t)q + 1);
     seq_msg_due = m;
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 /* SEQ held + OCT+ (D-838) / OCT- (D-841, halve): the selected pattern of every track doubled (pl_double: twice as long,
  * its steps repeated in the new half) or halved (pl_halve: half as long, rounded down, its notes as they were). Running,
@@ -2226,7 +2260,6 @@ static void seq_resize_press(int halve)
                                            { MSG_HALVE_STEPS, MSG_HALVE_NOTES, MSG_HALVE_LOCKS, MSG_HALVE_FULL } };
     int p = eng_pattern(), rc;
     uint32_t most = 0;
-    char num[8];
     if (p < 0 || !eng_steps_count()) {
         seq_msg_due = MSG_NO_STEPS;
         return;
@@ -2239,9 +2272,7 @@ static void seq_resize_press(int halve)
     }
     seq_held = -1;
     m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0, 0);
-    fmt_int(num, (int32_t)most);
-    put(put(put(seq_msg_buf, halve ? MSG_HALVED : MSG_DOUBLED), num), most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER)[0] = 0;
-    seq_msg_due = seq_msg_buf;
+    seq_say(halve ? MSG_HALVED : MSG_DOUBLED, (int32_t)most, most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER);
     ui_dirty = 2;                                /* (the grid has more or fewer pages of steps now: seq_draw clamps) */
 }
 /* SEQ held + ALGO / SELECT (D-848), no step held, outside step record: the shown track's pattern (ALGO) or the selected
@@ -2280,7 +2311,7 @@ static void seq_shift_turn(int32_t clicks, int row)
         *q++ = '+';
     put(q, num)[0] = 0;
     ui_msg(m, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* K1..K4 on the SEQ page with no step held, outside step record (D-1462): LEN, RATE, SWING and GATE, the rows of the shown
@@ -2290,7 +2321,8 @@ static void seq_shift_turn(int32_t clicks, int row)
  * page turns it, the track's other patterns on the old value keeping it as their own (pl_pin, as a double of pattern 1:
  * D-838). GATE is the track's. A row a macro range sets (the 909 Kit's SHUFFLE and SCALE, D-1061) turns its source's row
  * instead. The bar names it: SWING 62% */
-static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
+static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int track)   /* (track, MODERN's ENV held: the track's
+                                                 * own values, whatever the pattern playing) */
 {
     static const uint8_t PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE }, HI[3] = { TRACK_STEPS, 8, 14 };
     static const char *const NAME[4] = { "LEN", "RATE", "SWING", "GATE" };
@@ -2305,7 +2337,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
     m = (uint32_t)mod;
     j = PAR[k];
     p = eng_pattern_playing(m);
-    own = k < 3u && p > 0 && eng_pattern_has(m, (uint32_t)p);
+    own = !track && k < 3u && p > 0 && eng_pattern_has(m, (uint32_t)p);
     put(t, NAME[k])[0] = 0;
     if (own) {                                   /* (the pattern's own: the bar says whose) */
         uint32_t b = (uint32_t)eng_pattern_rt(m, (uint32_t)p);
@@ -2362,9 +2394,10 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
  * track's other patterns on the track's swing keeping the old one as their own (pl_pin). A macro range that sets the
  * track's swing (the 909 Kit's SHUFFLE, D-1061) leaves pattern 1 at 16THS: the bar says SET BY. The bar names it:
  * SWING NOTE 8THS (P03 OWN) */
-static void seq_swing_note(int32_t clicks)
+static void seq_swing_note_on(int mod, int32_t clicks, int track)   /* (track, MODERN's ENV + SEQ + K3 and DEFAULTS 2/2: the
+                                                 * track's own, pattern 1's, whatever the pattern playing) */
 {
-    int mod = seq_module(), p;
+    int p;
     uint32_t m, on = clicks > 0, own, b;
     uint64_t pin = 0;
     char msg[40], *q;
@@ -2372,7 +2405,7 @@ static void seq_swing_note(int32_t clicks)
         return;
     m = (uint32_t)mod;
     p = eng_pattern_playing(m);
-    own = p > 0 && eng_pattern_has(m, (uint32_t)p);
+    own = !track && p > 0 && eng_pattern_has(m, (uint32_t)p);
     if (!own && row_set_by(m, STEPS_P_SWING))
         return;
     if (own) {
@@ -2393,8 +2426,9 @@ static void seq_swing_note(int32_t clicks)
         q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
     *q = 0;
     ui_msg(msg, 1000);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
+static void seq_swing_note(int32_t clicks) { seq_swing_note_on(seq_module(), clicks, 0); }
 /* SEQ held + HOME (#1178): every pattern and song cleared, asked first as the track's clear asks (D-534): HOME again
  * within 3 s, SEQ still held and nothing else pressed or turned meanwhile (seq_all_cancel) */
 static uint32_t seq_all_at;             /* fm1_ms | 1 of the press that asked, 0 none */
@@ -2414,7 +2448,7 @@ static void seq_clear_all_press(void)
         m1_pattern_now();
         seq_msg_due = MSG_ALL_CLEARED;
         seq_msg_ms = 1200;
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
         return;
     }
     if (pl_all_empty()) {
@@ -2540,7 +2574,7 @@ static void seq_take(void)
     if (seq_erase && seq_rec && !seq_cin)
         done |= seq_erase_notes();
     if (done && page == PAGE_SEQ)
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
     if (sr_on == 2u && eng_transport_running())  /* REC follows the transport (D-801): a start by any means (MIDI Start or
                                                   * Continue from USB, TRS or Bluetooth, FM-1 LINK, play once's downbeat)
                                                   * makes step record a live take at once, with no count-in: the
@@ -2555,7 +2589,7 @@ static void seq_take(void)
     seq_rec_sync();
     seq_lrec_poll();                             /* (live P-lock recording's sweeps: after REC's state is settled) */
     if (page != PAGE_SEQ)
-        fm1_led_key(BTN_REC, seq_rec_lit());
+        fm1_led_key(BTN_REC, seq_rec_lit() || rec_wait);
 }
 
 /* ---- the LCD */
@@ -2649,12 +2683,14 @@ static uint32_t seq_lock_pat(int mod)
 /* the lock view (ui.c seq_lv) as the held step and ALGO's stop now ask, before each draw (panel.c panel_draw_now): on a
  * device page's stop that page is put in focus (the focus before it kept) and drawn whole; ALGO to another page moves
  * it as ALGO moves a device page; the step let go (or the stop back on the note, the page left) gives the focus back and
- * the grid drawn whole, at the steps and row it showed (#1213 P3) */
+ * the grid drawn whole, at the steps and row it showed (#1213 P3). MODERN keeps the grid: the stop's rows are in the
+ * held step's bar (held_ui.c), and step record's cursor is the held step */
 static void seq_lock_follow(void)
 {
-    const ppage_t *pg = page == PAGE_SEQ && seq_held >= 0 && !sr_on ? seq_lock_page() : 0;
+    int hold = seq_held >= 0 || (ctl_modern && sr_on);
+    const ppage_t *pg = page == PAGE_SEQ && hold && !sr_on && !ctl_modern ? seq_lock_page() : 0;
     uint32_t d, g;
-    if (seq_held < 0)
+    if (!hold)
         seq_lpg = 0;
     if (!pg) {
         if (seq_lv) {
@@ -2675,7 +2711,7 @@ static void seq_lock_follow(void)
         ui_full = 1;
     } else if (pages_focus(d, g)) {
         pages_moved();
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
     }
 }
 /* another patch became current (panel.c panel_patch_follow, #1339): a step held through the load is let go of there, its
@@ -2688,7 +2724,7 @@ static void seq_hold_drop(void)
     seq_held_tap = 0;
     seq_lv_dev = pages_home();
     seq_lv_pg = 0;
-    ui_dirty = ui_dirty ? ui_dirty : 1;          /* (the hint line: no step held, #450) */
+    ui_rows();          /* (the hint line: no step held, #450) */
 }
 /* row (m, j) of the lock view's page (pages_ui.c row_show): 1 and *v its value when the held step locks it */
 static int seq_lock_value(uint32_t m, uint32_t j, int32_t *v)
@@ -2728,7 +2764,7 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d)   /* (not inlined
     if (!s)
         put(m, "STEP NOTE")[0] = 0;
     else {
-        const ppage_t *pg = &pg_page[l[s - 1]];
+        const ppage_t *pg = &pg_page[l[s - 1u]];
         char t[16];
         caps(t, pg->name, pg->nlen, 12u);
         put(put(m, "LOCK "), t)[0] = 0;
@@ -2743,7 +2779,16 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d)   /* (not inlined
         }
     }
     ui_msg(m, 1200);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
+}
+/* row k of lock stop pg at value v as the messages and MODERN's bar name it: its label, its value and unit (LEVEL 0.50);
+ * the text's end */
+static char *lock_text(char *o, const ppage_t *pg, uint32_t k, int32_t v)
+{
+    char num[16], unit[8];
+    caps(o, pg->lab[k], pg->llen[k], 12u);
+    value_parts(&DEFS[eng_type(pg->mod[k])], pg->par[k], v, num, unit);
+    return put(put(put(put(o + str_len(o), " "), num), unit[0] ? " " : ""), unit);
 }
 /* K1..K4 (knob k) with a step held on a lock page: its row locked on the step, from the lock's value or the normal one;
  * its bar on the lock view moves in place (pages_draw) */
@@ -2753,7 +2798,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
     int mod = seq_module(), had, p, made;
     uint32_t m, j;
     int32_t normal, cur = 0, v;
-    char msg[40], t[16], num[16], unit[8];
+    char msg[40], t[16];
     if (mod < 0 || seq_held < 0 || !(pg = seq_lock_page()) || k >= pg->nrows)
         return;
     m = pg->mod[k];
@@ -2784,9 +2829,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
             ui_msg("NO ROOM FOR MORE LOCKS", 1500);
             return;
         }
-        value_parts(&DEFS[eng_type(m)], j, v, num, unit);
-        put(put(put(put(put(msg, "LOCK "), t), " "), num), unit[0] ? " " : "")[0] = 0;
-        put(msg + str_len(msg), unit)[0] = 0;
+        *lock_text(put(msg, "LOCK "), pg, k, v) = 0;
     }
     if (!m1_patch_locks()) {                     /* (the patch would outgrow the FM-1's bytes: the edit is undone) */
         if (had)
@@ -2799,7 +2842,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
     m1_locks_now((uint32_t)mod, (uint32_t)p);
     ui_msg(msg, 1200);
     pg_row_dirty |= (uint8_t)(1u << k);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* Live P-lock recording (#519 Q2): while REC records (the transport runs, the count-in over), K1..K4 on a page of a
@@ -2886,10 +2929,10 @@ static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, i
 {
     const ppage_t *pg = pages_now();
     lrec_t *s = &seq_lrec[k & 3u];
-    int mod, pos, erase = (int)(panel_held >> BTN_SEQ & 1u);
+    int mod, pos, erase = (int)(panel_held >> (ctl_modern ? BTN_REC : BTN_SEQ) & 1u);   /* (MODERN: REC held) */
     uint32_t m, j;
     int32_t v, normal;
-    char msg[40], t[16], num[16], unit[8];
+    char msg[40], t[16];
     if (k >= 4u || !pg || k >= pg->nrows || (mod = seq_lrec_track()) < 0 || pages_lock_turn(pg, k, 0, 1, 0, &v) < 0)
         return 0;
     pos = eng_steps_pos((uint32_t)mod);
@@ -2919,11 +2962,8 @@ static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, i
         put(put(put(msg, "ERASE "), t), " LOCKS")[0] = 0;
     else if (s->v == normal)
         put(put(msg, t), ": NO LOCK")[0] = 0;
-    else {
-        value_parts(&DEFS[eng_type(m)], j, s->v, num, unit);
-        put(put(put(put(put(msg, "LOCK "), t), " "), num), unit[0] ? " " : "")[0] = 0;
-        put(msg + str_len(msg), unit)[0] = 0;
-    }
+    else
+        *lock_text(put(msg, "LOCK "), pg, k, s->v) = 0;
     ui_msg(msg, 1200);
     return erase ? 2 : 1;
 }
@@ -2992,6 +3032,9 @@ static int8_t seq_grid_row = -1, seq_grid_tick = -2; /* the selected row, the pl
 static int8_t seq_grid_cur = -2;        /* step record's cursor column as drawn (-1 none) */
 static uint8_t seq_grid_lo = 0xFFu;     /* the roll's lowest pitch as drawn (0xFF: a drum grid's names) */
 static uint8_t seq_grid_rm;             /* the drum grid's rows drawn muted (bit r: row r, #1510) */
+static uint8_t seq_grid_of;             /* .. drawn with a feel offset's mark (bit r) */
+static int16_t seq_grid_hf = -1, seq_grid_ff = -1;   /* MODERN: the held cell's frame, the dotted one where its note came
+                                                      * from (row * 16 + column), as drawn; -1 none */
 static uint8_t seq_grid_ok;             /* the grid is on the LCD (else the next draw is a whole one) */
 static uint32_t seq_grid_mark;          /* the roll's markers as drawn: bit c a note above the window on column c, bit 16 + c
                                          * one below */
@@ -3119,8 +3162,34 @@ static void seq_grid_mark_paint(uint32_t i, int down, int on)
     }
 }
 
-/* row r's name at the left (a drum row muted, #1510: dim) */
-static void seq_grid_name(int map, uint32_t r, int muted)
+/* drum grid row r's feel offset (D-844) is not 0: a mark left of its name, in both layouts, so an offset is never out of
+ * sight (owner, 2026-12-14). dispatch_diff.c's builds (CTL_FROZEN, CLASSIC as 1.43) leave it out: their screens compare
+ * as before */
+#ifndef CTL_FROZEN
+static int seq_grid_off(int map, uint32_t r)
+{
+    return map >= 0 && seq_row_off(seq_rl_first() + r) != 0;
+}
+#else
+#define seq_grid_off(map, r) 0
+#endif
+/* the frame around cell c (row * 16 + column), outside it: solid, or dotted (a dot every third pixel), in colour col */
+static void seq_grid_frame(int c, int dotted, uint16_t col)
+{
+    uint32_t x = seq_grid_x((uint32_t)c & 15u) - 1u, y = GRID_Y + GRID_RH * ((uint32_t)c >> 4) - 2u, w = GRID_CW + 2u, h = GRID_CH + 4u, i;
+    uint32_t s = dotted ? 3u : 64u, t = dotted ? 1u : 2u;   /* (solid: each side one fill, top and bottom 2 px) */
+    for (i = 0; i < w; i += s) {
+        lcd_fill(x + i, y, dotted ? 1u : w, t, col);
+        lcd_fill(x + i, y + h - t, dotted ? 1u : w, t, col);
+    }
+    for (i = 0; i < h; i += s) {
+        lcd_fill(x, y + i, 1, dotted ? 1u : h, col);
+        lcd_fill(x + w - 1u, y + i, 1, dotted ? 1u : h, col);
+    }
+}
+
+/* row r's name at the left (a drum row muted, #1510: dim; a feel offset: the mark left of it) */
+static __attribute__((noinline)) void seq_grid_name(int map, uint32_t r, int muted)
 {
     char name[16];
     int sel = r == seq_row;
@@ -3134,6 +3203,10 @@ static void seq_grid_name(int map, uint32_t r, int muted)
     }
     name[8] = 0;
     text_bc(&FONT_S, 4, GRID_Y + GRID_RH * r, name, sel ? C_BG : muted ? C_DIM : C_FG, sel ? (muted ? C_DIM : C_ACC) : bg, GRID_NAME_W, TA_LEFT);
+#ifndef CTL_FROZEN
+    if (seq_grid_off(map, r) || (seq_grid_of >> r & 1u))   /* (drawn, or there to clear: no pixel more otherwise) */
+        lcd_fill(1, GRID_Y + GRID_RH * r + 2u, 2, GRID_CH - 4u, seq_grid_off(map, r) ? P_LILAC : C_BG);
+#endif
 }
 
 /* a text line of the grid page, drawn when it is not on the LCD as it is */
@@ -3187,6 +3260,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             for (i = 0; i < 16u; i++)
                 seq_grid_cell[r][i] = GRID_NONE;
         seq_grid_row = -1;
+        seq_grid_hf = seq_grid_ff = -1;
         seq_grid_tick = -2;
         seq_grid_cur = -2;
         seq_grid_mark = 0;
@@ -3230,9 +3304,12 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {
         int tint = map < 0 && note[r] % 12u == 0u, rm = map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]);
-        if (!seq_grid_ok || ((int)r == seq_grid_row) != (r == seq_row) || lo != seq_grid_lo || (seq_grid_rm >> r & 1u) != (uint32_t)rm) {
+        int of = seq_grid_off(map, r);
+        if (!seq_grid_ok || ((int)r == seq_grid_row) != (r == seq_row) || lo != seq_grid_lo || (seq_grid_rm >> r & 1u) != (uint32_t)rm
+            || (seq_grid_of >> r & 1u) != (uint32_t)of) {
             seq_grid_name(map, r, rm);
             seq_grid_rm = (uint8_t)(rm ? seq_grid_rm | 1u << r : seq_grid_rm & ~(1u << r));
+            seq_grid_of = (uint8_t)(of ? seq_grid_of | 1u << r : seq_grid_of & ~(1u << r));
         }
         for (i = 0; i < 16u; i++) {
             uint32_t s = seq_grid_state(cell[r][i], k0 + (int)i, len, pos, tint, sr_on && k0 + (int)i == sr_k);
@@ -3248,6 +3325,25 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                 seq_grid_paint(r, i, s, seq_grid_cell[r][i]);
                 seq_grid_cell[r][i] = (uint16_t)s;
             }
+        }
+    }
+    {                                            /* MODERN: the held cell framed, a dotted frame where its note came from */
+        int k = vp_k(), hk = -1, fk = -1;
+        if (ctl_modern && k >= k0 && k < k0 + 16)
+            hk = (int)seq_row * 16 + k - k0;
+        if (ctl_modern && hk >= 0 && vp_from >= k0 && vp_from < k0 + 16 && vp_from != k)
+            fk = (int)seq_row * 16 + vp_from - k0;
+        if (hk != seq_grid_hf || fk != seq_grid_ff) {
+            if (seq_grid_ff >= 0)
+                seq_grid_frame(seq_grid_ff, 0, C_BG);
+            if (seq_grid_hf >= 0)
+                seq_grid_frame(seq_grid_hf, 0, C_BG);
+            if (fk >= 0)
+                seq_grid_frame(fk, 1, P_SKY);
+            if (hk >= 0)
+                seq_grid_frame(hk, 0, P_SKY);
+            seq_grid_hf = (int16_t)hk;
+            seq_grid_ff = (int16_t)fk;
         }
     }
     seq_grid_row = (int8_t)seq_row;
@@ -3287,9 +3383,9 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         p = put(p, "  MUTED");
     {                                            /* the hints where they fit (#231; the track shown is armed: #395; step
                                                   * record's, #532) */
-        char *q = put(put(p, "  "), sr_on ? HINT_ROW_SR_ACCENT : HINT_ROW_TRACK);   /* (controls.h, #553) */
-        *put(put(q, "  "), !sr_on ? HINT_ROW_CLEAR : seq_map() >= 0 && drum_key_row(seq_rl_n, 9) >= 0 ? HINT_ROW_SR_BACK_SEL
-            : HINT_ROW_SR_BACK) = 0;                /* (black key 10 a drum row: SEL + black key 10 the step back) */
+        char *q = put(put(p, "  "), sr_on ? HINT(ROW_SR_ACCENT) : HINT(ROW_TRACK));   /* (controls.h, #553) */
+        *put(put(q, "  "), !sr_on ? HINT(ROW_CLEAR) : seq_map() >= 0 && drum_key_row(seq_rl_n, 9) >= 0 ? HINT(ROW_SR_BACK_SEL)
+            : HINT(ROW_SR_BACK)) = 0;                /* (black key 10 a drum row: SEL + black key 10 the step back) */
         if (text_w(&FONT_S, line, -1) > 224u)
             *q = 0;
         if (text_w(&FONT_S, line, -1) > 224u)
@@ -3301,26 +3397,26 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
      * (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more than 16
      * steps, OCT's pages (#490); else SEL's SONG page */
     if (sr_on)
-        hint = map >= 0 ? HINT_STEP_RECORD : sr_preview ? HINT_STEP_ROLL : HINT_STEP_SILENT;
+        hint = map >= 0 ? HINT(STEP_RECORD) : sr_preview ? HINT(STEP_ROLL) : HINT(STEP_SILENT);
     else if (seq_play_keys() && (seq_kbd() || seq_held >= 0 || !seq_patch_empty()))
-        hint = seq_kbd() ? HINT_LIVE : HINT_ROLL;
+        hint = seq_kbd() ? HINT(LIVE) : HINT(ROLL);
     else if (seq_held >= 0)
-        hint = HINT_HELD_DRUM;
+        hint = HINT(HELD_DRUM);
     else if (map >= 0 && seq_rec && seq_mod_armed(mod))
-        hint = len > 16 ? HINT_DRUM_REC_LONG : HINT_DRUM_REC;
+        hint = len > 16 ? HINT(DRUM_REC_LONG) : HINT(DRUM_REC);
     else if (seq_patch_empty())
-        hint = HINT_EMPTY;
+        hint = HINT(EMPTY);
     else if (map >= 0)
-        hint = len > 16 ? HINT_DRUM_LONG : HINT_DRUM;
+        hint = len > 16 ? HINT(DRUM_LONG) : HINT(DRUM);
     else
-        hint = HINT_ROLL;
+        hint = HINT(ROLL);
     seq_grid_line(2, 222, hint, C_HINT, 228);
     seq_grid_ok = 1;
 }
 
 /* the page: the info line (y 26: the page's steps of the track's length, its rate and swing when not straight; in step
  * record on the roll the cursor's step's notes, sr_info), then the grid (seq_grid_draw, above) */
-static void seq_draw(int full)
+static __attribute__((noinline)) void seq_draw(int full)
 {
     char line[64], num[8], *p;                   /* (sr_info: 57 characters at most) */
     int mod = seq_module(), map = seq_map();
@@ -3337,7 +3433,7 @@ static void seq_draw(int full)
             lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
             text_bc(&FONT_M, 10, 56, "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
             text_bc(&FONT_S, 10, 80, "Add one in the editor.", C_DIM, C_BG, 224, TA_LEFT);
-            text_bc(&FONT_S, 10, 222, HINT_NO_TRACK, C_HINT, C_BG, 224, TA_LEFT);
+            text_bc(&FONT_S, 10, 222, HINT(NO_TRACK), C_HINT, C_BG, 224, TA_LEFT);
         }
         return;
     }
@@ -3464,7 +3560,7 @@ static void seq_pattern_keep(void)
         q = put(q, got);
     q[0] = 0;
     ui_msg(m, 1500);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 /* the bar after stored entry `got` loaded into pattern p (pl_load_entry's rc) */
 static void seq_pl_said(int p, int rc, const char *got)
@@ -3476,7 +3572,7 @@ static void seq_pl_said(int p, int rc, const char *got)
     q = put(q, rc ? SEQ_PL_LOADED[rc + 2] : got);
     q[0] = 0;
     ui_msg(m, 1500);
-    ui_dirty = ui_dirty ? ui_dirty : 1;          /* (the cells of the pattern loaded) */
+    ui_rows();          /* (the cells of the pattern loaded) */
 }
 static void seq_pattern_load(int32_t d)
 {
@@ -3536,7 +3632,7 @@ static void seq_br_step(int32_t d)
 {
     for (; d && seq_br_at; d += d > 0 ? -1 : 1)
         seq_br_at = (uint16_t)pl_step(seq_br_at, d);
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 static void seq_br_load(void)
 {
@@ -3594,7 +3690,7 @@ static int seq_br_draw(int full)
         q[0] = 0;
         text_bc(&FONT_S, 8, y, t, id == seq_br_at ? C_BG : C_FG, id == seq_br_at ? C_ACC : C_BG, 224, TA_LEFT);
     }
-    text_bc(&FONT_S, 8, 222, HINT_BROWSE, C_HINT, C_BG, 228, TA_LEFT);
+    text_bc(&FONT_S, 8, 222, HINT(BROWSE), C_HINT, C_BG, 228, TA_LEFT);
     seq_br_shown = seq_br_at;
     seq_grid_ok = 0;                             /* (the grid is not on the LCD) */
     return 1;
@@ -3605,7 +3701,7 @@ static void seq_pattern_step(int32_t d)
 {
     char m[32];
     int p = eng_pattern();
-    if (page == PAGE_SEQ && pt_on && (panel_held >> BTN_PEN & 1u)) {
+    if (page == PAGE_SEQ && pt_on && (panel_held >> (ctl_modern ? BTN_ENV : BTN_PEN) & 1u)) {   /* (MODERN: ENV held) */
         seq_pattern_load(d);
         return;
     }
@@ -3629,8 +3725,7 @@ static void seq_pattern_step(int32_t d)
         q[0] = 0;
     }
     ui_msg(m, 1000);
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
 }
 /* the knobs on the SONG page (panel.c panel_encoders): st[0..6] = SELECT, ALGO, K1..K4, PRESET */
 static void song_knobs(int32_t *st)
@@ -3685,7 +3780,7 @@ static void song_knobs(int32_t *st)
         seq_pattern_step(st[6]);
     if (changed)
         song_sync();
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 /* SEQ held + REC on the SONG page: the entry at the cursor deleted, asked first (as seq_clear_press) */
 static void song_del_press(void)
@@ -3703,7 +3798,7 @@ static void song_del_press(void)
         put(put(put(seq_msg_buf, "ENTRY "), num), " DELETED")[0] = 0;
         seq_msg_due = seq_msg_buf;
         seq_msg_ms = 1200;
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
         return;
     }
     song_del_at = fm1_ms | 1u;
@@ -3815,7 +3910,7 @@ static void song_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, int cu
         lcd_line_out(8, y + r, field);
     }
 }
-static void song_draw(int full)
+static __attribute__((noinline)) void song_draw(int full)
 {
     char t[40], num[8], *p;
     int n, play = song_playing();
@@ -3866,8 +3961,8 @@ static void song_draw(int full)
     }
     /* (FONT_S, the controls table's words: controls.ts HINTS, #553; while the song shown plays, LFO's cue in the delete's
      * place, D-1491; song_poll redraws as play starts or stops) */
-    song_line(SONG_ROWS + 1u, 202, HINT_SONG_1, C_DIM, 0, 224, -1);
-    song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT_SONG_2_RUNS : HINT_SONG_2, C_HINT, 0, 228, -1);
+    song_line(SONG_ROWS + 1u, 202, HINT(SONG_1), C_DIM, 0, 224, -1);
+    song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT(SONG_2_RUNS) : HINT(SONG_2), C_HINT, 0, 228, -1);
     song_shown_play = (int16_t)play;
     song_ok = 1;
 }
@@ -3906,7 +4001,7 @@ static void seq_poll(void)
         if (pl != seq_cells_pl) {                /* (the track took another pattern, a queued one at once while stopped:
                                                   * its cells and the roll's markers too, not only the bar) */
             if (seq_cells_pl != 0xFFu)
-                ui_dirty = ui_dirty ? ui_dirty : 1;
+                ui_rows();
             seq_cells_pl = pl;
         }
     }
@@ -3927,13 +4022,13 @@ static void seq_poll(void)
         sr_stop();                               /* (another patch, track: step record ends, D-808) */
     if (sr_on && (int32_t)sr_k >= seq_len(seq_module())) {
         sr_k = 0;                                /* (the pattern got shorter under the cursor) */
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
     }
     if (seq_kbd() != kbd_was) {                  /* REC on / off on the armed roll, a stop: its keyboard or the roll */
         kbd_was = (int8_t)seq_kbd();
         ent_keys = 0;
         seq_held = -1;
-        ui_dirty = ui_dirty ? ui_dirty : 1;      /* (the hint line) */
+        ui_rows();      /* (the hint line) */
     }
     mod = seq_module();
     if (mod >= 0 && seq_map() < 0)
@@ -3941,4 +4036,407 @@ static void seq_poll(void)
     seq_leds();
     if (mod >= 0 && !seq_lv && eng_steps_pos((uint32_t)mod) != seq_shown_pos && !ui_dirty)
         ui_dirty = 1;                            /* (the playhead; the lock view shows no grid) */
+}
+
+/* ---- MODERN (#552 stage 2, the clean slate the owner approved on 2026-12-14; controls-layout.ts MODERN). A held step
+ * keeps the grid in view (owner, 2026-12-14): K1 moves its note along its row, K2 its velocity, K3 its length, K4 its
+ * chance and then its trig conditions, PRESET its ratchet, OCT- / OCT+ its micro timing (HOME + K1 in step record), SAVE
+ * copies it (SEQ + SAVE in step record), ALGO puts a device page's rows in its bar and K1..K4 lock them; the bar names each
+ * control's job with its value (held_ui.c hs_*). In step record the cursor's step is the held step (vp_hold). The track's
+ * defaults (ENV): a page of four values drawn as a device page (pages_ui.c pages_now, head_layout: vp_kind, vp_page,
+ * vp_head; menu.c and pages_ui.c ask vp_value, vp_bar, vp_step for its SWING NOTE row). SEQ + REC held 2 s, the ring; REC
+ * + a key during a take, erased as it plays; HOME + OCT, undo and redo; REC off the SEQ page, waiting for PLAY. Only the
+ * MODERN layout's bindings call them (panel.c) */
+
+/* the page of values on show (the track's defaults), 0 none */
+static uint32_t vp_kind(void) { return ctl_modern && page == PAGE_ENV; }
+/* step record's cursor stands for the held step while seq_* edit it (seq_held: the step; 1 none) */
+static int vp_hold(void)
+{
+    if (!sr_on || seq_held >= 0)
+        return 0;
+    seq_held = (int8_t)sr_k;
+    seq_held_turned = 1;                         /* (no FX press to undo) */
+    seq_held_tap = 0;
+    return 1;
+}
+static void vp_unhold(int h)
+{
+    if (h)
+        seq_held = -1;
+}
+/* the held step's note the knobs edit: the selected row's (a drum grid), the roll's selected pitch, else the step's
+ * longest (step record on the roll); 0 none */
+static uint32_t vp_word(int mod, int k)
+{
+    int map = seq_map();
+    uint32_t w;
+    if (mod < 0 || k < 0)
+        return 0;
+    if ((w = eng_steps_note((uint32_t)mod, (uint32_t)k, seq_grid_note(map, seq_row))) != 0u || map >= 0)
+        return w;
+    if (sr_on && (w = sr_step_main(mod)) != 0u)
+        seq_roll_show((int32_t)((w >> 12) & 127u), 0);   /* (the roll's row on it: K1 moves it) */
+    return w;
+}
+static int vp_k(void) { return sr_on && seq_held < 0 ? (int)sr_k : seq_held; }
+
+#define SR_ SETTING_ROW
+static const ppage_t VP_PG[2] = {
+    {"DEFAULTS", 8, 0, 2, 0, 4, {0}, {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE}, {6, 4, 5, 4},
+     {"LENGTH", "RATE", "SWING", "GATE"}, {0}},
+    {"DEFAULTS", 8, 1, 2, 0, 1, {SR_, SR_, SR_, SR_}, {MR_SWING_NOTE}, {10}, {"SWING NOTE", "", "", ""}, {0}}};
+#undef SR_
+static const ppage_t *vp_page(void)
+{
+    uint32_t k;
+    if (!vp_kind())
+        return 0;
+    if (df_pg)
+        return &VP_PG[1];
+    pg_vp = VP_PG[0];                            /* (DEFAULTS 1/2: the track's own rows) */
+    for (k = 0; k < PG_ROWS; k++)
+        pg_vp.mod[k] = (uint8_t)eng_steps_module(df_trk);
+    return &pg_vp;
+}
+/* its header (pages_ui.c head_layout): the track's name, DEFAULTS and its two parts */
+static void vp_head(head_t *h)
+{
+    h->mode = HM_DEV;
+    h->nd = 1;
+    h->ng = 1;
+    h->cg = 0;
+    h->ns = 2;
+    h->cs = df_pg;
+    seq_name(df_trk, h->a);
+    put(h->b, VP_PG[0].name)[0] = 0;
+}
+/* SWING NOTE's value (menu.c menu_value), from p; its end; its bar, 0..width; turned (menu.c setting_step) */
+static char *vp_value(uint32_t row, char *p)
+{
+    int mod = eng_steps_module(df_trk);
+    (void)row;
+    return put(p, mod < 0 ? "-" : eng_swing8((uint32_t)mod, 0) ? MSG_8THS : MSG_16THS);
+}
+static uint32_t vp_bar(uint32_t row, uint32_t width)
+{
+    int mod = eng_steps_module(df_trk);
+    (void)row;
+    return mod >= 0 && eng_swing8((uint32_t)mod, 0) ? width : 0u;
+}
+static void vp_step(uint32_t row, int32_t s, int fast)
+{
+    (void)row;
+    (void)fast;
+    seq_swing_note_on(eng_steps_module(df_trk), s, 1);
+}
+
+/* the held note's length (K3), a step a click from 1 to the pattern's length (past the last step it ties across the loop
+ * point) */
+static __attribute__((noinline)) void vp_len(int32_t clicks)
+{
+    int mod = seq_module(), map = seq_map();
+    uint32_t w, len, l;
+    if (mod < 0 || seq_held < 0 || !(w = seq_grid_held(map, mod)))
+        return;
+    len = (uint32_t)seq_len(mod);
+    l = (uint32_t)clampi((int32_t)((w >> 6) & 63u) + 1 + clicks, 1, (int32_t)len);
+    eng_steps_overdub((uint32_t)mod, (w & ~(ENG_NOTE_WRAP | 63u << 6)) | (l - 1u) << 6 | ((w & 63u) + l > len ? ENG_NOTE_WRAP : 0u));
+    seq_sync(mod);
+    seq_say(MSG_STEP_LEN, (int32_t)l, "");
+}
+/* K4: one list, the chance from 100 % down in 5 % steps, then the trig conditions (seq_cond_at), a click a step */
+static __attribute__((noinline)) void vp_chance(int32_t clicks)
+{
+    int mod = seq_module(), map = seq_map();
+    uint32_t w, note, c;
+    int32_t i;
+    char m[24], num[8];
+    if (mod < 0 || seq_held < 0 || !(w = seq_grid_held(map, mod)))
+        return;
+    note = (w >> 12) & 127u;
+    if (w >> 26 == ENG_NOTE_COND) {
+        c = eng_steps_cond((uint32_t)mod, (uint32_t)seq_held, note);
+        for (i = 0; i < SEQ_CONDS && seq_cond_at(i) != c; i++)
+            ;
+        i += 19;
+    } else
+        i = (int32_t)(w >> 26 & 31u);
+    i = clampi(i + clicks, 0, 19 + SEQ_CONDS - 1);
+    if (i < 20) {
+        if (w >> 26 == ENG_NOTE_COND)
+            (void)eng_steps_cond_set((uint32_t)mod, (uint32_t)seq_held, note, 0);
+        if ((w = eng_steps_note((uint32_t)mod, (uint32_t)seq_held, note)) != 0u)
+            eng_steps_overdub((uint32_t)mod, (w & ~(31u << 26)) | (uint32_t)i << 26);
+        fmt_int(num, 100 - 5 * i);
+        put(put(put(m, "CHANCE "), num), "%")[0] = 0;
+    } else if (eng_steps_cond_set((uint32_t)mod, (uint32_t)seq_held, note, seq_cond_at(i - 19)) < 0) {
+        ui_msg("TRACK FULL: 256 NOTES", 1500);
+        return;
+    } else
+        seq_cond_name(put(m, "COND "), seq_cond_at(i - 19))[0] = 0;
+    seq_sync(mod);
+    ui_msg(m, 1000);
+    ui_rows();
+}
+/* the held note (word w of track mod) moved to step `to`, or with keep copied there: its condition and timing with it, its
+ * tie across the loop point. One undo for the hold's moves and copies (outside step record, whose run is one); the step it
+ * came from (the dotted frame). The held note is the one on `to` now (the held key holds it; step record's cursor goes
+ * with it), its 16 steps shown. Its word there */
+static __attribute__((noinline)) uint32_t vp_shift(int mod, uint32_t w, uint32_t to, int keep)
+{
+    uint32_t note = (w >> 12) & 127u, len = (uint32_t)seq_len(mod), k = (uint32_t)seq_held;
+    uint32_t c = eng_steps_cond((uint32_t)mod, k, note), t = eng_steps_time((uint32_t)mod, k, note);
+    if (vp_from < 0 || keep)
+        vp_from = (int8_t)k;
+    if (!vp_moved && !sr_on) {
+        vp_moved = 1;
+        eng_undo_begin(0);
+        seq_undo_take = 0;
+    }
+    if (!keep)
+        eng_steps_toggle((uint32_t)mod, k, note, STEP_VEL);   /* (off: it is there) */
+    eng_steps_overdub((uint32_t)mod, (w & ~(63u | ENG_NOTE_WRAP)) | to | (to + ((w >> 6) & 63u) + 1u > len ? ENG_NOTE_WRAP : 0u));
+    if (c)
+        (void)eng_steps_cond_set((uint32_t)mod, to, note, c);
+    if (t)
+        (void)eng_steps_time_set((uint32_t)mod, to, note, ENG_TIME_RATCHET(t), ENG_TIME_MICRO(t));
+    seq_held = (int8_t)to;
+    if (sr_on)
+        sr_k = (uint8_t)to;
+    if (seq_pg != to / 16u) {
+        seq_pg = (uint8_t)(to / 16u);
+        ui_dirty = 2;
+    }
+    return eng_steps_note((uint32_t)mod, to, note);
+}
+/* K1: the held note a step later (right) or earlier a click, at once, within the pattern; a step that has the note
+ * already stops it (STEP 6 IS TAKEN). Its condition and timing go along */
+static __attribute__((noinline)) void vp_move(int32_t clicks)
+{
+    int mod = seq_module(), map = seq_map(), d = clicks < 0 ? -1 : 1;
+    uint32_t w, len, to;
+    if (mod < 0 || seq_held < 0 || !(w = seq_grid_held(map, mod)))
+        return;
+    len = (uint32_t)seq_len(mod);
+    for (; clicks; clicks -= d) {
+        to = (uint32_t)(seq_held + d);
+        if (seq_held + d < 0 || to >= len)
+            break;
+        if (eng_steps_note((uint32_t)mod, to, (w >> 12) & 127u)) {
+            seq_say("STEP ", (int32_t)to + 1, " IS TAKEN");
+            break;
+        }
+        w = vp_shift(mod, w, to, 0);
+    }
+    seq_sync(mod);
+    if (seq_msg_due != seq_msg_buf)
+        seq_say("MOVED: STEP ", seq_held + 1, "");
+    ui_rows();
+}
+/* SAVE with a step held (SEQ + SAVE in step record): its note copied onto the next step on that has not got it (round
+ * the loop), its condition and timing with it; the copy is the held note now, which K1 places (COPIED TO STEP 6) */
+static void vp_copy(void)
+{
+    int mod = seq_module(), h = vp_hold();
+    uint32_t w, len, to = 0, i = 1;
+    if (mod >= 0 && seq_held >= 0 && (!sr_on || vp_word(mod, seq_held)) && (w = seq_grid_held(seq_map(), mod)) != 0u) {
+        len = (uint32_t)seq_len(mod);
+        for (; i < len && eng_steps_note((uint32_t)mod, to = ((uint32_t)seq_held + i) % len, (w >> 12) & 127u); i++)
+            ;
+        if (i < len) {
+            (void)vp_shift(mod, w, to, 1);
+            seq_sync(mod);
+            seq_say("COPIED TO STEP ", (int32_t)to + 1, "");
+            ui_rows();
+        }
+    }
+    vp_unhold(h);
+}
+/* the held step let go: the hold's moves and copies end their undo */
+static void vp_release(void)
+{
+    vp_from = -1;
+    if (vp_moved) {
+        vp_moved = 0;
+        eng_undo_end();
+    }
+}
+
+/* ---- the ring (SEQ + REC held, MODERN): full at RING_MS it clears the shown track's pattern, on the SONG page deletes the
+ * entry, with ENV held at REC's press every pattern and song (each the CLASSIC gesture's work, asked and confirmed at once:
+ * seq_clear_press). Letting go of SEQ or REC (or ENV) before, or a key, stops it. Drawn in the top bar: the question and a
+ * line filling under it (ring_draw) */
+static void ring_start(int all)
+{
+    ring_t0 = fm1_ms | 1u;
+    ring_all = (uint8_t)all;
+    ring_x = RING_UNDRAWN;
+    erase_key = -1;
+}
+static void ring_stop(int said)
+{
+    if (!ring_t0)
+        return;
+    ring_t0 = 0;
+    if (said)
+        ui_msg(MSG_NOT_CLEARED, 1500);
+    else
+        header_draw();
+}
+/* each pass (panel.c's binding): let go, it stops; full, it acts; else its question, drawn once (again when anything else
+ * drew the bar: msg_until is no longer the ring's), and the line's pixels filled since the last pass */
+static void ring_poll(void)
+{
+    char m[40], name[TRACK_NAME_MAX + 8];
+    uint32_t t, x;
+    if (!ring_t0)
+        return;
+    if (!(panel_held >> (ring_all ? BTN_ENV : BTN_SEQ) & 1u) || !(panel_held >> BTN_REC & 1u)) {   /* (clear all: ENV + REC) */
+        ring_stop(1);
+        return;
+    }
+    t = fm1_ms - (ring_t0 & ~1u);
+    if (t >= RING_MS) {
+        ring_t0 = 0;
+        if (ring_all) {
+            seq_clear_all_press();
+            seq_clear_all_press();
+        } else if (page == PAGE_SONG) {
+            song_del_press();
+            song_del_press();
+        } else {
+            seq_clear_press();
+            seq_clear_press();
+        }
+        return;
+    }
+    if (ring_x == RING_UNDRAWN || msg_until != ring_until) {
+        if (ring_all)
+            put(m, "CLEAR ALL PATTERNS AND SONGS?")[0] = 0;
+        else if (page == PAGE_SONG)
+            put(put2(put(m, "DELETE ENTRY "), song_cur + 1), "?")[0] = 0;
+        else {
+            seq_name(seq_trk, name);
+            put(put(put(put2(put(m, "CLEAR P"), eng_pattern() + 1), " OF "), name), "?")[0] = 0;
+        }
+        fit(m, &FONT_S, 232u);
+        ui_msg(m, 0);                            /* (msg_text: a whole redraw puts the question back, panel_draw) */
+        ring_x = 0;
+    }
+    msg_until = ring_until = fm1_ms + 300u;      /* (on show while it fills: the page's header waits) */
+    x = t * 240u / RING_MS;
+    if (x > ring_x) {                            /* (the ring: a line filling across the bar's foot) */
+        lcd_fill(ring_x, bar_h() - 3u, x - ring_x, 3, C_RED);
+        ring_x = (uint8_t)x;
+    }
+}
+
+/* ---- REC held + a key during a live take (MODERN): the key's notes on the track it records (the shown track when it is
+ * armed, else the armed one: a drum row's, the roll's pitch) go as the playhead passes them, while the key is held; one
+ * undo */
+static int8_t erase_mod = -1;           /* .. the track's module */
+static void erase_key_down(uint32_t n)
+{
+    int a = seq_mod_armed(seq_module()) ? (int)seq_trk : seq_armed_trk(), p;
+    uint32_t was = seq_trk;
+    char m[40], name[ENG_DRUM_NAME + 8u];
+    if (a < 0)
+        return;
+    seq_trk = (uint8_t)a;                        /* (that track's key rows: seq_map's) */
+    erase_mod = (int8_t)seq_module();
+    if ((p = sr_pitch(seq_map(), n)) >= 0 && seq_map() >= 0 && drum_key_row(seq_rl_n, seq_black(n)) >= 0) {
+        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)drum_key_row(seq_rl_n, seq_black(n)), name);
+        caps(name, name, str_len(name), 10u);
+    } else if (p >= 0)
+        seq_note_name(name, (uint32_t)p)[0] = 0;
+    seq_trk = (uint8_t)was;
+    (void)seq_map();
+    if (p < 0)
+        return;
+    if (erase_key < 0) {
+        eng_undo_begin(0);
+        seq_undo_take = 0;
+    }
+    erase_key = (int8_t)n;
+    erase_note = (uint8_t)p;
+    erase_pos = 0xFFu;
+    put(put(put(m, "ERASING "), name), " AS IT PLAYS")[0] = 0;
+    ui_msg(m, 1500);
+}
+static void erase_key_up(uint32_t n)
+{
+    if (erase_key != (int8_t)n)
+        return;
+    erase_key = -1;
+    eng_undo_end();
+}
+static void erase_poll(void)
+{
+    int mod = erase_mod, pos;
+    if (erase_key < 0)
+        return;
+    if (mod < 0 || !eng_transport_running()) {
+        erase_key_up((uint32_t)erase_key);
+        return;
+    }
+    if ((pos = eng_steps_pos((uint32_t)mod)) >= 0 && pos != erase_pos) {
+        erase_pos = (uint8_t)pos;
+        if (eng_steps_note((uint32_t)mod, (uint32_t)pos, erase_note)) {
+            eng_steps_toggle((uint32_t)mod, (uint32_t)pos, erase_note, STEP_VEL);   /* (off: it is there) */
+            seq_sync(mod);
+            ui_rows();
+        }
+    }
+}
+
+/* HOME + OCT- (MODERN): undo, only something done (NOTHING TO UNDO after an undo, which HOME + OCT+ redoes) */
+static void seq_undo_only(int redo)
+{
+    if ((eng_undo_state() == ENG_UNDO_REDO) != redo) {
+        seq_msg_due = redo ? MSG_NOTHING_TO_REDO : MSG_NOTHING_TO_UNDO;
+        seq_msg_ms = 1200;
+        return;
+    }
+    seq_undo_press();
+}
+
+/* SEQ + SAVE on the SONG page (MODERN): a copy of the entry before it */
+static void song_dup_press(void)
+{
+    if (song_cur >= song_len())
+        seq_msg_due = "NO ENTRY HERE";
+    else if (eng_song_insert(song_sel, song_cur))
+        ui_msg("SONG FULL: 64 ENTRIES", 1000);
+    else {
+        song_sync();
+        seq_msg_due = "ENTRY DUPLICATED";
+        ui_rows();
+    }
+}
+
+/* REC off the SEQ page (MODERN): running or recording, as CLASSIC; stopped, REC lights and the armed tracks wait for PLAY
+ * (play_toggle: the count-in, then the take); again, the wait ends. None armed: ARM A TRACK: REC + BLACK */
+static void rec_wait_press(void)
+{
+    uint32_t t;
+    int armed = 0;
+    if (seq_rec || eng_transport_running()) {
+        rec_wait = 0;
+        seq_rec_press();
+        return;
+    }
+    if (rec_wait) {
+        rec_wait = 0;
+        ui_msg(MSG_REC_OFF, 1000);
+        return;
+    }
+    for (t = 0; t < (uint32_t)eng_steps_count(); t++)
+        armed |= seq_mod_armed(eng_steps_module(t));
+    if (!armed) {
+        ui_msg("ARM A TRACK: REC + BLACK", 1500);
+        return;
+    }
+    rec_wait = 1;
+    ui_msg("REC: PLAY STARTS THE TAKE", 1500);
 }

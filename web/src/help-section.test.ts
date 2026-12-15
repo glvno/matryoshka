@@ -44,7 +44,7 @@ describe('the HELP section (D-1466)', () => {
     const back = readSection(helpSection(t));
     expect(back.strings).toEqual([...lines.map((l) => l.spec ?? ''), ...GUIDE]);
     expect(back.nlines).toBe(lines.length);
-    expect(back.tabs).toEqual(tabs.flat());
+    expect(back.tabs).toEqual(tabs.flat(2));
     expect(back.sig).toBe(helpSig(t));
   });
   it('is coded: well under the 6 KB of words', () => {

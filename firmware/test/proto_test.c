@@ -225,7 +225,7 @@ static void m1_send(const uint8_t *f, uint32_t n)
 static int midi_out_on = 1;                                   /* GLO > MIDI > NOTES > MIDI OUT (INFO's flag bit 2) */
 static int m1_midi_out(void) { return midi_out_on; }
 static int editor_ignore_on;                                   /* GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO's flag bit 3, #702) */
-static int m1_editor_ignore(void) { return editor_ignore_on; }
+static uint32_t m1_panel_flags(void) { return editor_ignore_on ? 8u : 0u; }   /* (M1_INFO_EDITOR_IGNORE) */
 static uint32_t one_core_why;                                  /* why the second core is barred (INFO byte 28, #1702), 0 none */
 static uint32_t m1_one_core(void) { return one_core_why; }
 #include "../src/sandbox_msg.h"
@@ -1316,7 +1316,8 @@ int main(int argc, char **argv)
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
-              && (p[27] & 1u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698) */
+              && (p[27] & 1u) && (p[27] & 4u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698; bit 50 the
+                                                    * controls layout, #552) */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes

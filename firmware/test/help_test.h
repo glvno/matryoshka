@@ -425,11 +425,11 @@ static void help_region_suite(void)
     uint32_t at = fc_help(), t, s, k, bad = 0;
     FILE *v30;
     check("the factory region holds this firmware's HELP section (D-1466)", at != 0u);
-    for (t = 0; t < 2u; t++)
+    for (t = 0; t < 2u * CTL_NLAYOUTS; t++)            /* (each layout's two tabs, #552) */
         for (s = 0; s < HS_COUNT; s++) {
             bad += fc_help_tab(at, t * HS_COUNT + s, l, sizeof l) != 0;
-            for (k = 0; k < CTL_TAB_MAX && CTL_SHEET[t][s][k] != CTL_END; k++)
-                bad += l[k] != CTL_SHEET[t][s][k];
+            for (k = 0; k < CTL_TAB_MAX && CTL_SHEET[t / 2u][t & 1u][s][k] != CTL_END; k++)
+                bad += l[k] != CTL_SHEET[t / 2u][t & 1u][s][k];
             bad += k == CTL_TAB_MAX || l[k] != CTL_END;
         }
     check("  each tab's lines as controls.h has them", bad == 0u);

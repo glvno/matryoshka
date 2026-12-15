@@ -45,8 +45,9 @@
  *                                                               bit 2 PATTERN, bit 3 SONG
  *   static void m1_sandbox(const sb_page_t *s);                 SANDBOX: the editor's page while its patch is a sandbox patch
  *   static int  m1_midi_out(void);                              GLO > MIDI > NOTES > MIDI OUT is on (INFO says so, with feature bit 8)
- *   static int  m1_editor_ignore(void);                         GLO > LINK > CONNECTIONS > EDITOR is at IGNORE (INFO says so, with feature
- *                                                               bit 19; the firmware refuses nothing, #702)
+ *   static uint32_t m1_panel_flags(void);                       INFO's flags M1_INFO_EDITOR_IGNORE (GLO > LINK > CONNECTIONS > EDITOR
+ *                                                               is at IGNORE, with feature bit 19; the firmware refuses nothing, #702)
+ *                                                               and M1_INFO_MODERN (the MODERN layout, with feature bit 50, #552)
  *   static uint32_t m1_one_core(void);                          why the FM-1 runs on one core until power-off (INFO byte 28,
  *                                                               #1702: hal/fm1_cpu1.h FM1_C1_*), 0 = not barred
  *   static int  m1_test_key(uint32_t id, int down);             the device test mode (#291): a panel key held / let go as if
@@ -214,10 +215,12 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES6_SAMPLES 0u
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
-#define M1_FEATURES7 3u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it); bit 49 (1.40) = palette scenes: an entry whose last device is the SCN1 marker loads its presets into the patch playing, with no PARAM_NOW for their rows (palette.c, D-1393; web protocol.ts FEATURE27_SCENES) */
+#define M1_FEATURES7 7u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it); bit 49 (1.40) = palette scenes: an entry whose last device is the SCN1 marker loads its presets into the patch playing, with no PARAM_NOW for their rows (palette.c, D-1393; web protocol.ts FEATURE27_SCENES); bit 50 = the controls layout: INFO's flags bit 4 says MODERN, DEVICE_SETTINGS 3, layout sets it (#552) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
+#define M1_INFO_MODERN 16u                                   /* INFO byte 3 (flags) bit 4: GLO > SYSTEM > PANEL > CONTROLS is MODERN
+                                                              * (with feature bit 50, #552) */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
 #define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
 #define M1_P2_WORDS 352u                                     /* a v2 payload's words at most (presetstore.c PS_MAXW, main.c checks) */
@@ -323,7 +326,7 @@ static void m1_info(void)
     p[1] = ENG_MAX_MODULES;
     p[2] = ENG_MAX_CABLES;
     p[3] = (uint8_t)((m1_flash_ok() ? 1u : 0u) | (m1_cur_len ? 2u : 0u) | (m1_midi_out() ? M1_INFO_MIDI_OUT : 0u)
-                     | (m1_editor_ignore() ? M1_INFO_EDITOR_IGNORE : 0u));
+                     | m1_panel_flags());
     p[4] = 255u;                                             /* (was the delay count: any number since 1.10, the effect memory holds their lines) */
     p[5] = M1_FEATURES;
     p[6] = M1_FEATURES2;
@@ -481,7 +484,7 @@ static void m1_panel_on(uint32_t mask)
     m1_edited = 1;
 }
 
-static void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
+static __attribute__((noinline)) void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
 {
     uint32_t at = m1_record(mod);
     if (!at || input >= 2u || DEFS[M1_TYPE(m1_cur[at])].cvbase < 0)
@@ -1201,7 +1204,7 @@ static void m1_song_now(uint32_t s)
 
 /* the stored copy follows a macro range edit: update, append or remove the entry (the section comes last but for the
  * MIDI mappings, which follow it: what comes after it moves) */
-static void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
+static __attribute__((noinline)) void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
 {
     uint32_t sec = m1_range_section(), i, n, at;
     if (!sec) {

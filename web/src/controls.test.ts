@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BUTTON_ID, CONDITIONS, CONTROLS, fixedDoes, type Gesture, gestureSpec, gestureText, HELP_STATES, HINTS, hintText, rowSpec, sheetRows, stateRows } from './controls';
+import { BUTTON_ID, CONDITIONS, CONTROLS, fixedDoes, LAYOUT_KEYS, LAYOUT_NAME, rowsOf, type Gesture, gestureSpec, gestureText, HELP_STATES, HINTS, hintText, rowSpec, sheetRows, stateRows } from './controls';
 import { fm1HelpGroups } from './controls-help';
 import { FIXED_DOES } from './modules';
 import { BUTTONS } from './fm1-ui';
 import { controlsHeader, readmeWithControls } from '../scripts/controls-h';
-import { checkLayout, CLASSIC, type Layout } from './controls-layout';
+import { checkLayout, checkOneHeld, CLASSIC, MODERN, type Layout } from './controls-layout';
 
 describe('the controls table (#553)', () => {
   it('names the buttons by the panel\'s matrix ids', () => {
@@ -27,12 +27,24 @@ describe('the controls table (#553)', () => {
     expect(gestureText(together)).toBe('HOME + OCT- + OCT+ held 2 s');
   });
   it('uses every condition, and a state never lists the same words twice', () => {
-    for (const c of CONDITIONS) expect(CONTROLS.some((r) => r.when?.replace('!', '') === c), c).toBe(true);
-    for (const s of HELP_STATES)
-      for (const tab of ['state', 'everywhere'] as const) {
-        const specs = sheetRows(s, tab).flatMap((r) => ('gesture' in r ? [`${tab === 'state' ? rowSpec(r, s) : rowSpec(r)}|${r.when ?? ''}`] : []));
-        expect(new Set(specs).size, `${s} ${tab}`).toBe(specs.length);
-      }
+    for (const c of CONDITIONS) expect(LAYOUT_KEYS.some((l) => rowsOf(l).some((r) => r.when?.replace('!', '') === c)), c).toBe(true);
+    for (const l of LAYOUT_KEYS)
+      for (const s of HELP_STATES)
+        for (const tab of ['state', 'everywhere'] as const) {
+          const specs = sheetRows(s, tab, false, l).flatMap((r) => ('gesture' in r ? [`${tab === 'state' ? rowSpec(r, s) : rowSpec(r)}|${r.when ?? ''}`] : []));
+          expect(new Set(specs).size, `${l} ${s} ${tab}`).toBe(specs.length);
+        }
+  });
+  it('MODERN (#552): CLASSIC\'s rows as they were, its own gestures, each gesture once per state', () => {
+    const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
+    expect(rowsOf('classic')).toBe(CONTROLS);
+    for (const gone of ['out-35mm', 'song-page', 'pattern-browse', 'held-chance-select', 'sr-back', 'track-swing-note']) expect(ids.has(gone), gone).toBe(false);
+    for (const own of ['lock', 'redo', 'erase-key', 'seq-song', 'held-move', 'held-copy', 'sr-micro', 'def-values']) expect(ids.has(own), own).toBe(true);
+    for (const kept of ['tempo', 'learn-mode', 'held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step, the row's feel offset and MIDI learn as CLASSIC's, owner and DiveAudit 2026-12-14)
+    expect(gestureText(modern.find((r) => r.id === 'clear-all')!.gesture)).toBe('ENV held + REC held 2 s');
+    expect(gestureText(modern.find((r) => r.id === 'undo')!.gesture)).toBe('HOME held + OCT-');
+    expect(gestureText(modern.find((r) => r.id === 'clear')!.gesture)).toBe('SEQ held + REC held 2 s');
+    expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });
   });
   it('controls.h is what export-defs writes from it (npm run export-defs)', () => {
     const src = (p: string): string => readFileSync(new URL(`../../firmware/src/${p}`, import.meta.url), 'utf8');
@@ -74,6 +86,14 @@ describe('the layouts (#552)', () => {
   });
   it('refuses a layout that dispatches a row nowhere', () => {
     expect(() => checkLayout(edit((l) => { l.keys = l.keys.filter((b) => b.fire !== 'solo'); }))).toThrow(/dispatches no row solo/);
+  });
+  it('MODERN: a knob turn needs at most one held control (owner, 2026-12-14); CLASSIC is exempt', () => {
+    expect(() => checkOneHeld(MODERN)).not.toThrow();
+    const two = structuredClone(MODERN);   // (a held step's knobs needing HOME held too)
+    two.knobs.find((b) => b.fire === 'held_knobs' && !b.held)!.held = 'HOME';
+    two.knobs.find((b) => b.fire === 'held_knobs' && b.held === 'HOME')!.if = 'held_step';
+    expect(() => checkOneHeld(two)).toThrow(/at most one held control.*held_knobs: 2 held/);
+    expect(() => checkOneHeld(CLASSIC)).not.toThrow();   // (SEQ held + K1..K4 alone; its knob rows hold at most one)
   });
 });
 

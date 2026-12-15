@@ -586,6 +586,7 @@ static uint32_t panel_buttons_at(void)
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
 static const char *harm_notes(int h)
@@ -2612,8 +2613,28 @@ int main(void)
               && b.vx > b.nx + 6u + text_w(&FONT_N, b.name, -1) - 1u);
     }
     glo_to(MP_PANEL);
-    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START", menu_pg == MP_PANEL && pages_now()->nrows == 3u && pages_now()->par[0] == MR_LEDS
-          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && cfg.accel == 1u && on_screen("KNOB ACCEL") && on_screen_whole("PANEL"));
+    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START, CONTROLS CLASSIC", menu_pg == MP_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS
+          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_CONTROLS && cfg.accel == 1u
+          && cfg.layout == 0u && on_screen("KNOB ACCEL") && on_screen("CLASSIC") && on_screen_whole("PANEL"));
+    {                                               /* CONTROLS (#552): K4 right MODERN, at once, the bar says how to see it;
+                                                     * left CLASSIC again (the settings record: settings_versions_test.c) */
+        enc(5, 1);
+        check("K4 right: CONTROLS MODERN, the bar says so, its table dispatches", cfg.layout == 1u && on_screen("MODERN")
+              && ctl_lay() == &CTL_LAYOUT_MODERN);
+        enc(5, -1);
+        check("  left: CLASSIC again", cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC);
+        {
+            __typeof__(cfg) keep = cfg;
+            uint8_t mono = out_mono, off = out_off;
+            cfg.layout = 1;
+            cfg_defaults();                         /* (FACTORY RESET's settings: main.c defaults_now) */
+            check("  FACTORY RESET keeps the layout chosen (the owner, #552: only a first install picks it)", cfg.layout == 1u);
+            cfg = keep;
+            out_mono = mono;
+            out_off = off;
+        }
+        later(2100);                                /* (the bar's word on it gone) */
+    }
     {
         uint8_t leds = cfg.leds;
         enc(2, leds < 2u ? 1 : -1);
@@ -8013,6 +8034,7 @@ int main(void)
     steprec_suite();
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
+    held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */
@@ -8028,6 +8050,7 @@ int main(void)
     report_suite();
     palette_panel_suite();
     held_load_suite();
+    row_offset_suite();
     ask_suite();
     {   /* Big Screen's whole screen (fm1live.c, #1716): panel_repaint draws every pixel again, as the page already stood,
          * on the pages (ENV's keeps a band ui_full alone does not draw) and under a card */
