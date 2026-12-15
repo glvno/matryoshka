@@ -89,7 +89,7 @@ describe('Update palette on a saved palette (Q15)', () => {
   });
 });
 
-async function reset(mine: Patch[] = []) {
+async function reset(mine: Patch[] = [], more: Partial<PalettePorts> = {}) {
   const fm1 = new PaletteFm1({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
@@ -99,6 +99,7 @@ async function reset(mine: Patch[] = []) {
   const ports: PalettePorts = {
     device: link, candidates: () => [...NAMES.map((name) => ({ name, patch: FM1_PRESETS[name], factory: true })), ...mine.map((p) => ({ name: p.name, patch: () => p, factory: false }))], live: () => false,
     current: () => FM1_PRESETS['Algo Four'](), versions: () => [], open: () => {}, kept: () => {}, liveOff: () => {}, say: () => {}, full: () => {}, changed: () => {},
+    ...more,
   };
   const palette = new Palette(ports, storage);
   link.onEvent = (e) => {
@@ -201,6 +202,36 @@ describe('Update palette on the FM-1 (Q15: "Replaces the Consolidate / Fold anyw
     await vi.waitFor(() => expect(palette.now?.positions[1]?.state).toBe(1));
     expect(await palette.olderEntries()).toBe(0);
     expect(reads.mock.calls.map(([s]) => s)).toEqual([mono]);
+  });
+
+  it('the line\'s count is what Update palette changes (owner 2026-12-14: "4 entries use older versions" while it found the palette up to date)', async () => {
+    // (a slot of a factory patch's name holding an older Algo Four, as one stored over it leaves it: Update palette leaves
+    // it to the factory sounds' update, which, the FM-1's sounds being up to date, leaves it as it is)
+    const { fm1, link, palette } = await reset([], { factoryUpdate: () => false });
+    const old = oldAlgo().patch, bin = link.encodeFor(old);
+    fm1.slots[ALGO] = { slot: ALGO, used: true, length: bin.length, name: 'ALGO FOUR' };
+    fm1.bins[ALGO] = bin;
+    fm1.entries[0] = entryOf(old, ALGO, 'ALGO FOUR');
+    await palette.connected();
+    expect(await palette.olderEntries()).toBe(0);
+    const plan = await palette.planUpdate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect([plan.items, plan.older]).toEqual([[], 0]);
+    expect(plan.kept).toEqual([`1 · ALGO FOUR kept as it is: slot ${ALGO + 1} holds an older version of a factory instrument, which the factory sounds' update leaves as it is (the FM-1's are up to date)`]);
+  });
+
+  it('an entry naming a preset the FM-1 holds only for an older Algo Four is counted, as Update palette translates it', async () => {
+    const { fm1, palette } = await reset();
+    const old = oldAlgo().patch, a = engine(old);
+    fm1.presets.push({ structure: structureOf(old, a), name: 'Velour', q16: currentValues(old, a).map((v) => Math.round(v * 65536)) });
+    const slotPatch = FM1_PRESETS['Algo Four']();
+    engine(slotPatch).preset = 'Velour';
+    fm1.entries[0] = entryOf(slotPatch, ALGO, 'ALGO FOUR');
+    await palette.connected();
+    expect(await palette.olderEntries()).toBe(1);
+    const plan = await palette.planUpdate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect([plan.items.map((i) => i.pos), plan.older]).toEqual([[0], 1]);
   });
 
   it('a palette of today\'s factory sounds is up to date', async () => {

@@ -263,7 +263,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
   /** the open palette's marker and the check's progress */
   function marksOpen(p: SavedPalette): void {
     const older = ev.older(p);
-    view.setUpdate(older.note || older.checking ? SAVED_UPDATE_TITLE : null, older.note, older);
+    view.setUpdate(older.note, SAVED_UPDATE_TITLE, older);
     view.setProgress(ev.progress());
   }
 

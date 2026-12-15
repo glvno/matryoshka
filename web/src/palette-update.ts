@@ -60,14 +60,15 @@ export function updateSound(s: PaletteSound): SoundUpdate {
   return { older, says: c ? `up to date: the factory ${c.factory} with presets` : 'up to date' };
 }
 
-/** Update palette planned for a saved palette's sounds: each position's update (null: empty), how many use older versions
- *  and how many it would change */
+/** Update palette planned for a saved palette's sounds: each position's update (null: empty), how many of those it would
+ *  change use older versions (one it keeps as it is is not counted: the note agrees with what Update palette does) and
+ *  how many it would change */
 export interface SavedUpdatePlan { updates: (SoundUpdate | null)[]; older: number; changes: number }
 
 /** Update palette on a saved palette's sounds */
 export function planSavedUpdate(sounds: readonly (PaletteSound | null)[]): SavedUpdatePlan {
   const updates = sounds.map((s) => (s ? updateSound(s) : null));
-  return { updates, older: updates.filter((u) => u?.older).length, changes: updates.filter((u) => u?.sound).length };
+  return { updates, older: updates.filter((u) => u?.older && u.sound).length, changes: updates.filter((u) => u?.sound).length };
 }
 
 /** "3 entries use older versions" (Q15's words), or for a palette with none that the update still folds, "2 entries can

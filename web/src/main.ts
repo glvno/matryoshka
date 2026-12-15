@@ -2097,7 +2097,7 @@ function dockMarks(): void {
   const p = dockState()?.saved;
   if (!p) return;
   const m = savedMarker(p);
-  paletteLib.setUpdate(m.note || m.checking ? SAVED_UPDATE_TITLE : null, m.note, m);
+  paletteLib.setUpdate(m.note, SAVED_UPDATE_TITLE, m);
   paletteLib.setProgress(palettePlans.progress());
 }
 /** the Library's dock square now: hidden (a palette open in Library › Palettes shows its own chips), or the saved palette
@@ -2219,14 +2219,13 @@ function renderPalette(): void {
   const save = mode === 'old' || !palette.now ? null
     : palette.linked ? 'Save the FM-1’s palette as a new palette in Library › Palettes, each sound read back from the FM-1'
       : 'Save the palette as last read as a new palette in Library › Palettes, from the sounds this browser has copies of';
-  // (Update palette, Q15: with an FM-1 that keeps a palette holding a sound and sends its slots back; the count of its
-  // entries on older versions as last worked out, olderFm1Entries)
-  const update = palette.linked && device.readsSlots && palette.now?.positions.some((p) => p.state === 1)
-    ? 'Bring the palette’s entries onto today’s versions: older presets translated and sent, instruments in your patches updated, stored patches folded into presets where they now fit' : null;
+  // (Update palette, Q15: with an FM-1 that keeps a palette holding a sound and sends its slots back, the line under the
+  // head when entries Update palette would change use older versions, as last worked out, olderFm1Entries)
+  const update = palette.linked && device.readsSlots && palette.now?.positions.some((p) => p.state === 1);
   for (const v of [paletteSide, paletteLib]) {
     v.setHead(ON_THE_FM1, sub);
     v.setSave(save);
-    v.setUpdate(update, update && fm1Older.n ? updateNote(fm1Older.n, 0) : null);
+    v.setUpdate(update ? updateNote(fm1Older, 0) : null, 'Bring the palette’s entries onto today’s versions: older presets translated and sent, instruments in your patches updated, stored patches folded into presets where they now fit');
   }
   if (update) olderFm1Entries();
   paletteSide.render(chips, mode);
@@ -2306,6 +2305,8 @@ palette = new Palette({
   changed: renderPalette,
   banked: () => libraryPanes.patches?.deviceChanged(currentView === 'library' && librarySection === 'patches'),
   inBank,
+  // (Update palette's advice for a factory slot on older factory sounds: their update, only while the FM-1 is offered one)
+  factoryUpdate: () => !factoryNow?.set || !!factoryOffer(factoryNow.info, factoryNow.set),
   // (the slot of its patch holds it from older factory sounds: the add stored a patch, and Update brings the newer set,
   // after which Consolidate makes that patch a preset on the slot, D-1503)
   factoryOlder(text) {
@@ -2449,16 +2450,15 @@ async function saveFm1Palette(): Promise<boolean> {
   showAction(status.textContent, 'Open', () => openSavedPalette(p.id), got.missed.length ? 12000 : undefined);
   return true;
 }
-/** the FM-1's entries on older versions as last counted (Palette.olderEntries), for the palette as it was (`key`) */
-const fm1Older = { key: '', n: 0, busy: false };
-/** count the FM-1's entries on older versions again when its palette changed (slots read only as needed), then draw */
+/** the FM-1's entries on older versions that Update palette would change, as last drawn (Palette.olderEntries) */
+let fm1Older = 0;
+/** the count as it is now (Palette.olderEntries keeps it until the palette or its slots change, worked out again then),
+ *  drawn again when it differs, a drop to none too */
 function olderFm1Entries(): void {
-  const key = JSON.stringify(palette?.now?.positions.map((p) => [p.state, p.slot, p.name, p.len]) ?? []);
-  if (!palette || fm1Older.busy || key === fm1Older.key) return;
-  fm1Older.busy = true;
-  void palette.olderEntries().catch(() => null).then((n) => {
-    Object.assign(fm1Older, { key, n: n ?? 0, busy: false });
-    if (n) renderPalette();
+  void palette?.olderEntries().catch(() => null).then((n) => {
+    if ((n ?? 0) === fm1Older) return;
+    fm1Older = n ?? 0;
+    renderPalette();
   });
 }
 /** the summary of an Update palette: each entry's line, then the status line and a toast with Undo */
@@ -2498,6 +2498,7 @@ async function updateFm1Palette(anchor?: HTMLElement | null): Promise<void> {
     return void showToast(plan);
   }
   const left = plan.kept.length ? ` · ${plan.kept.join(' · ')}` : '';
+  renderPalette();   // (its count replaces the line's: the two agree)
   if (!plan.items.length) {
     status.textContent = `The FM-1’s palette is up to date${plan.current ? ` (${plan.current} entr${plan.current === 1 ? 'y' : 'ies'})` : ''}${left}`;
     return void showToast(status.textContent);
@@ -2506,7 +2507,6 @@ async function updateFm1Palette(anchor?: HTMLElement | null): Promise<void> {
   const chosen = await askUpdatePalette(plan.items.map((i) => i.row), { anchor });
   if (!chosen?.length) return void (status.textContent = 'Update palette cancelled: nothing changed');
   const r = await palette.update(chosen.map((i) => plan.items[i]));
-  fm1Older.key = '';
   renderPalette();
   sayUpdated('Updated the FM-1’s palette', [...r.entries, ...plan.kept], r.undo);
 }
