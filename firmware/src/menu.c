@@ -68,12 +68,14 @@ static void menu_value(uint32_t row, char *out)
     case MR_ACCEL: p = put(p, ONOFF[cfg.accel]); break;
     case MR_CIN: p = put(p, cfg.count_in == 0 ? "OFF" : cfg.count_in == 1 ? "1 BAR" : "2 BARS"); break;
     case MR_METER: p = put(p, METER_NAME[gt_meter]); break;   /* the time signature (#1011) */
-    case MR_TEMPO: {                             /* GLOBAL or PATCH, and the tempo now as the footer shows it (#582);
+    case MR_TEMPO: case MR_BPM: {                /* GLOBAL or PATCH, and the tempo now as the footer shows it (#582);
                                                   * under MIDI clock (the footer: MIDI) EXT in its place, as GLOBAL EXT
                                                   * (D-907: GLOBAL MIDI would not fit the row's 10 characters) */
         int m = eng_find(T_FM1);
-        p = put(p, gt_patch ? "PATCH" : "GLOBAL");
-        *p++ = ' ';
+        if (row == MR_TEMPO) {                   /* (MODERN's MR_BPM, TIME > TEMPO K1: the tempo alone) */
+            p = put(p, gt_patch ? "PATCH" : "GLOBAL");
+            *p++ = ' ';
+        }
         if (eng_clock_is_external()) {
             p = put(p, "EXT");
         } else {
@@ -248,14 +250,6 @@ static void menu_value(uint32_t row, char *out)
         break;
     }
     case MR_CONTROLS: p = put(p, CTL_LAYOUT_NAME[cfg.layout]); break;   /* (#552: CLASSIC, MODERN) */
-    case MR_BPM:                                 /* MODERN's TIME > TEMPO K1: the tempo alone (EXT under MIDI clock) */
-        if (eng_clock_is_external())
-            p = put(p, "EXT");
-        else {
-            fmt_int(p, eng_find(T_FM1) >= 0 ? (eng_get_param((uint32_t)eng_find(T_FM1), FM1_P_TEMPO) + 32768) >> 16 : 120);
-            p += str_len(p);
-        }
-        break;
     case MR_ST_PITCH: case MR_ST_VEL: case MR_ST_LEN: case MR_ST_CHANCE: case MR_NS_MOVE: case MR_NS_COPY: case MR_NS_MICRO:
     case MR_NS_RATCHET: case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's pages of values: seq_ui.c) */
     case MR_PEAK:

@@ -4103,7 +4103,7 @@ static char *vp_value(uint32_t row, char *p)
     case MR_ST_VEL: fmt_int(p, (int32_t)((w >> 19) & 127u)); return p + str_len(p);
     case MR_ST_LEN:
         fmt_int(p, (int32_t)((w >> 6) & 63u) + 1);
-        return put(p + str_len(p), ((w >> 6) & 63u) ? " STEPS" : " STEP");
+        return put(p + str_len(p), " STEP");
     case MR_ST_CHANCE:
         if (w >> 26 == ENG_NOTE_COND)
             return seq_cond_name(p, eng_steps_cond((uint32_t)mod, (uint32_t)k, (w >> 12) & 127u));
@@ -4133,21 +4133,17 @@ static char *vp_value(uint32_t row, char *p)
     default: return p;
     }
 }
-/* its bar, 0..width */
+/* its bar, 0..width (a value's place in its range; the pitch, the length and a step none) */
 static uint32_t vp_bar(uint32_t row, uint32_t width)
 {
     int mod = row == MR_SWING_NOTE ? eng_steps_module(df_trk) : seq_module(), k = vp_k();
-    uint32_t w = row == MR_SWING_NOTE ? 1u : vp_word(mod, k), x, len = (uint32_t)seq_len(mod);
+    uint32_t w = row == MR_SWING_NOTE ? 1u : vp_word(mod, k), x;
     if (mod < 0 || !w)
         return 0;
     x = row == MR_NS_MICRO || row == MR_NS_RATCHET ? eng_steps_time((uint32_t)mod, (uint32_t)k, (w >> 12) & 127u) : 0u;
     switch (row) {
-    case MR_ST_PITCH: return seq_map() >= 0 ? 0u : ((w >> 12) & 127u) * width / 127u;
     case MR_ST_VEL: return ((w >> 19) & 127u) * width / 127u;
-    case MR_ST_LEN: return (((w >> 6) & 63u) + 1u) * width / (len ? len : 1u);
     case MR_ST_CHANCE: return w >> 26 == ENG_NOTE_COND ? width : (20u - (w >> 26 & 31u)) * width / 20u;
-    case MR_NS_MOVE: return (uint32_t)k * width / (len > 1u ? len - 1u : 1u);
-    case MR_NS_COPY: return ns_copy * width / (len ? len : 1u);
     case MR_NS_MICRO: return (uint32_t)((x ? ENG_TIME_MICRO(x) : 0) + MICRO_MAX) * width / (2u * MICRO_MAX);
     case MR_NS_RATCHET: return ((x ? ENG_TIME_RATCHET(x) : 1u) - 1u) * width / (ENG_HITS_FLAM - 1u);
     case MR_SWING_NOTE: return eng_swing8((uint32_t)mod, 0) ? width : 0u;
@@ -4315,7 +4311,7 @@ static void vp_step(uint32_t row, int32_t s, int fast)
             if (ns_copy) {
                 char num[8];
                 fmt_int(num, ns_copy);
-                put(put(seq_msg_buf, sr_on ? "ALGO ON: COPY TO STEP " : "LET GO: COPY TO STEP "), num)[0] = 0;
+                put(put(seq_msg_buf, "COPY TO STEP "), num)[0] = 0;   /* (at the step's release; step record: ALGO off the page) */
                 seq_msg_due = seq_msg_buf;
             }
         }
