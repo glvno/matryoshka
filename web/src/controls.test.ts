@@ -6,6 +6,7 @@ import { fm1HelpGroups } from './controls-help';
 import { FIXED_DOES } from './modules';
 import { BUTTONS } from './fm1-ui';
 import { controlsHeader, readmeWithControls } from '../scripts/controls-h';
+import { checkLayout, CLASSIC, type Layout } from './controls-layout';
 
 describe('the controls table (#553)', () => {
   it('names the buttons by the panel\'s matrix ids', () => {
@@ -35,10 +36,10 @@ describe('the controls table (#553)', () => {
   });
   it('controls.h is what export-defs writes from it (npm run export-defs)', () => {
     const src = (p: string): string => readFileSync(new URL(`../../firmware/src/${p}`, import.meta.url), 'utf8');
-    expect(controlsHeader(src('help_ui.c'), src('font_bc.h'))).toBe(src('controls.h'));
+    expect(controlsHeader(src('help_ui.c'), src('font_bc.h'), src('panel.c'))).toBe(src('controls.h'));
   });
   it('refuses a condition help_ui.c does not define', () => {
-    expect(() => controlsHeader('', readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'))).toThrow(/hc_list/);
+    expect(() => controlsHeader('', readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'), '')).toThrow(/hc_list/);
   });
   it('makes the hint lines from the rows\' hints', () => {
     for (const x of HINTS) expect(hintText(x), x.id).not.toBe('');
@@ -58,6 +59,21 @@ describe('the controls table (#553)', () => {
   it('the README\'s list of controls is the table\'s (npm run export-defs)', () => {
     const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
     expect(readmeWithControls(readme)).toBe(readme);
+  });
+});
+
+describe('the layouts (#552)', () => {
+  const edit = (f: (l: Layout) => void): Layout => {
+    const l = structuredClone(CLASSIC);
+    f(l);
+    return l;
+  };
+  it('refuses a binding whose row has another gesture: a row changed without its dispatch', () => {
+    expect(() => checkLayout(edit((l) => { l.edges.find((b) => b.fire === 'undo')!.held = 'HOME'; }))).toThrow(/row undo is held with SEQ/);
+    expect(() => checkLayout(edit((l) => { l.edges.find((b) => b.fire === 'undo')!.on = 'press SAVE'; }))).toThrow(/row undo's gesture is not "press SAVE"/);
+  });
+  it('refuses a layout that dispatches a row nowhere', () => {
+    expect(() => checkLayout(edit((l) => { l.keys = l.keys.filter((b) => b.fire !== 'solo'); }))).toThrow(/dispatches no row solo/);
   });
 });
 

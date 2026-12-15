@@ -70,9 +70,229 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_ROW_TRACK "ALGO track"
 #define HINT_ROW_CLEAR "SEQ+REC clear"
 
-/* SWING NOTE (#1930, D-1499): the button held (its matrix id) and the knob (0 K1 .. 3 K4) that set it on the SEQ page */
-#define SWING_NOTE_HOLD 11u
-#define SWING_NOTE_KNOB 2u
+/* the layouts (#552, web/src/controls-layout.ts): for each pass of input panel.c walks a list of bindings, the buttons'
+ * (bind_edges), the knobs' (bind_knobs) and the keys held with a button (bind_keys), in order. A row: the trigger's
+ * mask (buttons by matrix id; knobs by panel_encoders' index; keys BK_BLACK, BK_WHITE, BK_ANY), its bits 8..13 and its
+ * kind (on_hi: BK_* << 6); in one word (BH) the button that must be held (CB_NONE: none), the pages (BP_*, 0 any) and
+ * the condition (bind_if's BI_*, BI_NOT: it must not hold); the effect (BF_*), what it uses (BU_*) */
+#define CB_NONE 15u
+#define BH(held, pages, cond) ((held) | (pages) << 4 | (cond) << 10)
+enum { BK_PASS, BK_ON, BK_OFF };   /* every pass; a press, a turn or a key down; a release or a key up */
+#define BK_BLACK 1u
+#define BK_WHITE 2u
+#define BK_ANY 4u
+#define BP_DEVICE 1u
+#define BP_MENU 2u
+#define BP_SEQ 4u
+#define BP_ENV 8u
+#define BP_SONG 16u
+#define BP_OTHER 32u
+#define BU_HELD 1u
+#define BU_TRIG 2u
+#define BU_PEN 4u
+#define BU_EAT 8u
+#define BU_ELSE 16u
+#define BU_UNLESS 32u
+#define BU_STOP 64u
+#define BI_NOT 32u
+enum { BI_NONE, BI_SB, BI_FILL, BI_SEQ_REC, BI_ERASE, BI_BROWSER, BI_OCT_BANKS, BI_DRUM_BANKS, BI_SR, BI_SR_MAPLESS, BI_DRUM_NSR, BI_PLAY_KEYS, BI_NPK_NSR, BI_NPK_NSR_HELD, BI_KEEP, BI_UNDO, BI_LEARNING, BI_HELD_STEP, BI_HELD_STEP_NSR, BI_NO_STEP_NSR, BI_LOCK_PAGE, BI_HELD_DRUM, BI_HELD_ROLL, BI_ROLL, BI_MODULE, BI_SR_ROLL, BI_MENU_PAGE, BI_LIST, BI_LIVE_KEYS, BI_REC_WHITE, BI_HELP, BI_COUNT };
+enum { BF_EDGES_FILL, BF_EDGES_FILL_HOLD, BF_EDGES_ERASE_NOTES, BF_EDGES_ERASE_HOLD, BF_EDGES_CANCEL_ASKS, BF_EDGES_BROWSER_BUTTONS, BF_EDGES_CLEAR, BF_EDGES_SONG_DELETE, BF_EDGES_PATTERN_DOUBLE, BF_EDGES_PATTERN_HALVE, BF_EDGES_NONE, BF_EDGES_DRUM_BANK, BF_EDGES_PREVIEW, BF_EDGES_DRONE, BF_EDGES_SONG_CUE, BF_EDGES_SR_LFO, BF_EDGES_MICRO, BF_EDGES_ROW_OFFSET, BF_EDGES_STEPS_PAGE, BF_EDGES_BACK, BF_EDGES_SR_STOP, BF_EDGES_OPEN_SEQ, BF_EDGES_FRESH, BF_EDGES_BROWSE, BF_EDGES_SONG_PAGE, BF_EDGES_SEL, BF_EDGES_ENV, BF_EDGES_STEP_RECORD, BF_EDGES_RECORD, BF_EDGES_OCTAVE, BF_EDGES_STORE, BF_EDGES_PATTERN_COPY, BF_EDGES_PATTERN_KEEP, BF_EDGES_SAVE, BF_EDGES_UNDO, BF_EDGES_TAP_TEMPO, BF_EDGES_PATCH_BUTTONS, BF_EDGES_PAGE_HOLD, BF_EDGES_GLO_HOLD, BF_EDGES_CLEAR_ALL, BF_EDGES_LEARN, BF_EDGES_LEARN_END, BF_EDGES_HOME, BF_EDGES_PLAY_ONCE, BF_EDGES_PLAY, BF_KNOBS_MENU_KNOBS, BF_KNOBS_TEMPO, BF_KNOBS_BROWSER_STEP, BF_KNOBS_PATCH, BF_KNOBS_RATCHET, BF_KNOBS_PATTERN, BF_KNOBS_DEVICE_PRESET, BF_KNOBS_SANDBOX_KNOBS, BF_KNOBS_SONG_KNOBS, BF_KNOBS_LOCK_PAGE, BF_KNOBS_LOCK, BF_KNOBS_SHIFT, BF_KNOBS_TRACK, BF_KNOBS_CHANCE, BF_KNOBS_ROW, BF_KNOBS_STEP_VALUE, BF_KNOBS_CONDITION, BF_KNOBS_SR_CURSOR, BF_KNOBS_SR_STEP, BF_KNOBS_SWING_NOTE, BF_KNOBS_TRACK_KNOBS, BF_KNOBS_ENV_ROW, BF_KNOBS_ENV_PRESET, BF_KNOBS_NONE, BF_KNOBS_LEAVE_LIST, BF_KNOBS_LIST_PAGE, BF_KNOBS_DEVICE_FOCUS, BF_KNOBS_PAGE_ROWS, BF_KEYS_ARM, BF_KEYS_MUTE, BF_KEYS_SOLO, BF_KEYS_STEP_RECORD_AT, BF_KEYS_PALETTE, BF_KEYS_PALETTE_UP, BF_COUNT };
+typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;
+typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;
+static const ctl_bind_t CLASSIC_EDGES[56] = {
+    {4, 64, BH(11, 0, BI_SB | BI_NOT), BF_EDGES_FILL, 1},   /* press FX, SEQ held, if !sb: fill (held) */
+    {0, 0, BH(CB_NONE, 0, BI_FILL), BF_EDGES_FILL_HOLD, 0},   /* pass, if fill: fill_hold */
+    {32, 64, BH(11, 0, BI_SEQ_REC), BF_EDGES_ERASE_NOTES, 1},   /* press LFO, SEQ held, if seq_rec: erase_notes (held) */
+    {0, 0, BH(CB_NONE, 0, BI_ERASE), BF_EDGES_ERASE_HOLD, 0},   /* pass, if erase: erase_hold */
+    {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_CANCEL_ASKS, 0},   /* pass: cancel_asks */
+    {255, 127, BH(CB_NONE, 0, BI_BROWSER), BF_EDGES_BROWSER_BUTTONS, 0},   /* press *, if browser: browser_buttons */
+    {0, 96, BH(11, 4, 0), BF_EDGES_CLEAR, 11},   /* press REC, SEQ held, seq: clear (held trig eat) */
+    {0, 96, BH(11, 16, 0), BF_EDGES_SONG_DELETE, 11},   /* press REC, SEQ held, song: song_delete (held trig eat) */
+    {2, 64, BH(11, 4, 0), BF_EDGES_PATTERN_DOUBLE, 3},   /* press OCT+, SEQ held, seq: pattern_double (held trig) */
+    {1, 64, BH(11, 4, 0), BF_EDGES_PATTERN_HALVE, 3},   /* press OCT-, SEQ held, seq: pattern_halve (held trig) */
+    {3, 128, BH(CB_NONE, 2, 0), BF_EDGES_NONE, 8},   /* release OCT, menu: none (eat) */
+    {3, 128, BH(CB_NONE, 0, BI_OCT_BANKS), BF_EDGES_DRUM_BANK, 8},   /* release OCT, if oct_banks: drum_bank (eat) */
+    {3, 128, BH(3, 4, BI_DRUM_BANKS), BF_EDGES_DRUM_BANK, 12},   /* release OCT, SEL held, seq, if drum_banks: drum_bank (pen eat) */
+    {4, 64, BH(3, 4, BI_SR_MAPLESS), BF_EDGES_PREVIEW, 0},   /* press FX, SEL held, seq, if sr_mapless: preview */
+    {32, 64, BH(2, 4, BI_DRUM_NSR), BF_EDGES_DRONE, 0},   /* press LFO, FX held, seq, if drum_nsr: drone */
+    {4, 64, BH(5, 4, BI_DRUM_NSR), BF_EDGES_DRONE, 16},   /* press FX, LFO held, seq, if drum_nsr: drone (else) */
+    {32, 64, BH(CB_NONE, 16, 0), BF_EDGES_SONG_CUE, 8},   /* press LFO, song: song_cue (eat) */
+    {32, 64, BH(CB_NONE, 4, BI_SR), BF_EDGES_SR_LFO, 0},   /* press LFO, seq, if sr: sr_lfo */
+    {3, 128, BH(CB_NONE, 4, BI_NPK_NSR_HELD), BF_EDGES_MICRO, 8},   /* release OCT, seq, if npk_nsr_held: micro (eat) */
+    {3, 128, BH(CB_NONE, 4, BI_PLAY_KEYS | BI_NOT), BF_EDGES_ROW_OFFSET, 0},   /* release OCT, seq, if !play_keys: row_offset */
+    {3, 128, BH(CB_NONE, 4, BI_NPK_NSR), BF_EDGES_STEPS_PAGE, 8},   /* release OCT, seq, if npk_nsr: steps_page (eat) */
+    {36, 64, BH(CB_NONE, 4, 0), BF_EDGES_NONE, 8},   /* press FX LFO, seq: none (eat) */
+    {0, 136, BH(CB_NONE, 16, 0), BF_EDGES_BACK, 32},   /* release SEQ, song: back (unless) */
+    {0, 136, BH(CB_NONE, 4, BI_SR), BF_EDGES_SR_STOP, 48},   /* release SEQ, seq, if sr: sr_stop (unless else) */
+    {0, 136, BH(CB_NONE, 0, 0), BF_EDGES_OPEN_SEQ, 48},   /* release SEQ: open_seq (unless else) */
+    {8, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press SEL: fresh */
+    {8, 64, BH(11, 4, 0), BF_EDGES_BROWSE, 7},   /* press SEL, SEQ held, seq: browse (held trig pen) */
+    {8, 128, BH(CB_NONE, 4, 0), BF_EDGES_SONG_PAGE, 0},   /* release SEL, seq: song_page */
+    {8, 128, BH(CB_NONE, 0, 0), BF_EDGES_SEL, 48},   /* release SEL: sel (unless else) */
+    {16, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press ENV: fresh */
+    {16, 128, BH(CB_NONE, 0, 0), BF_EDGES_ENV, 32},   /* release ENV: env (unless) */
+    {0, 136, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* release SEQ: fresh */
+    {0, 160, BH(CB_NONE, 4, 0), BF_EDGES_STEP_RECORD, 32},   /* release REC, seq: step_record (unless) */
+    {0, 160, BH(CB_NONE, 0, 0), BF_EDGES_RECORD, 48},   /* release REC: record (unless else) */
+    {0, 160, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* release REC: fresh */
+    {3, 128, BH(CB_NONE, 0, 0), BF_EDGES_OCTAVE, 0},   /* release OCT: octave */
+    {0, 66, BH(4, 0, 0), BF_EDGES_STORE, 9},   /* press SAVE, ENV held: store (held eat) */
+    {0, 66, BH(11, 4, 0), BF_EDGES_PATTERN_COPY, 9},   /* press SAVE, SEQ held, seq: pattern_copy (held eat) */
+    {0, 66, BH(2, 4, BI_KEEP), BF_EDGES_PATTERN_KEEP, 8},   /* press SAVE, FX held, seq, if keep: pattern_keep (eat) */
+    {0, 66, BH(3, 4, 0), BF_EDGES_NONE, 12},   /* press SAVE, SEL held, seq: none (pen eat) */
+    {0, 66, BH(CB_NONE, 0, 0), BF_EDGES_SAVE, 0},   /* press SAVE: save */
+    {128, 64, BH(11, 0, BI_UNDO), BF_EDGES_UNDO, 9},   /* press GLO, SEQ held, if undo: undo (held eat) */
+    {128, 64, BH(12, 0, 0), BF_EDGES_TAP_TEMPO, 9},   /* press GLO, PLAY held: tap_tempo (held eat) */
+    {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_PATCH_BUTTONS, 0},   /* pass: patch_buttons */
+    {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_PAGE_HOLD, 0},   /* pass: page_hold */
+    {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_GLO_HOLD, 0},   /* pass: glo_hold */
+    {0, 65, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press HOME: fresh */
+    {0, 65, BH(11, 4, 0), BF_EDGES_CLEAR_ALL, 3},   /* press HOME, SEQ held, seq: clear_all (held trig) */
+    {8, 64, BH(8, 4, 0), BF_EDGES_LEARN, 7},   /* press SEL, HOME held, seq: learn (held trig pen) */
+    {8, 64, BH(8, 59, 0), BF_EDGES_LEARN, 3},   /* press SEL, HOME held, device menu env song other: learn (held trig) */
+    {0, 129, BH(CB_NONE, 4, BI_SR), BF_EDGES_SR_STOP, 32},   /* release HOME, seq, if sr: sr_stop (unless) */
+    {0, 129, BH(CB_NONE, 0, BI_LEARNING), BF_EDGES_LEARN_END, 48},   /* release HOME, if learning: learn_end (unless else) */
+    {0, 129, BH(CB_NONE, 0, 0), BF_EDGES_HOME, 48},   /* release HOME: home (unless else) */
+    {0, 80, BH(11, 0, BI_SB | BI_NOT), BF_EDGES_PLAY_ONCE, 11},   /* press PLAY, SEQ held, if !sb: play_once (held trig eat) */
+    {0, 80, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press PLAY: fresh */
+    {0, 144, BH(CB_NONE, 0, 0), BF_EDGES_PLAY, 32},   /* release PLAY: play (unless) */
+};
+static const ctl_bind_t CLASSIC_KNOBS[29] = {
+    {0, 0, BH(CB_NONE, 2, 0), BF_KNOBS_MENU_KNOBS, 0},   /* pass, menu: menu_knobs */
+    {64, 64, BH(12, 0, 0), BF_KNOBS_TEMPO, 65},   /* turn PRESET, PLAY held: tempo (held stop) */
+    {64, 64, BH(CB_NONE, 0, BI_BROWSER), BF_KNOBS_BROWSER_STEP, 64},   /* turn PRESET, if browser: browser_step (stop) */
+    {64, 64, BH(8, 0, 0), BF_KNOBS_PATCH, 64},   /* turn PRESET, HOME held: patch (stop) */
+    {64, 64, BH(CB_NONE, 4, BI_HELD_STEP_NSR), BF_KNOBS_RATCHET, 64},   /* turn PRESET, seq, if held_step_nsr: ratchet (stop) */
+    {64, 64, BH(CB_NONE, 20, 0), BF_KNOBS_PATTERN, 64},   /* turn PRESET, seq song: pattern (stop) */
+    {64, 64, BH(CB_NONE, 0, 0), BF_KNOBS_DEVICE_PRESET, 64},   /* turn PRESET: device_preset (stop) */
+    {0, 0, BH(CB_NONE, 1, BI_SB), BF_KNOBS_SANDBOX_KNOBS, 64},   /* pass, device, if sb: sandbox_knobs (stop) */
+    {0, 0, BH(CB_NONE, 16, 0), BF_KNOBS_SONG_KNOBS, 64},   /* pass, song: song_knobs (stop) */
+    {2, 64, BH(CB_NONE, 4, BI_HELD_STEP_NSR), BF_KNOBS_LOCK_PAGE, 8},   /* turn ALGO, seq, if held_step_nsr: lock_page (eat) */
+    {60, 64, BH(CB_NONE, 4, BI_LOCK_PAGE), BF_KNOBS_LOCK, 8},   /* turn K1-K4, seq, if lock_page: lock (eat) */
+    {3, 64, BH(11, 4, BI_NO_STEP_NSR), BF_KNOBS_SHIFT, 9},   /* turn SELECT ALGO, SEQ held, seq, if no_step_nsr: shift (held eat) */
+    {2, 64, BH(CB_NONE, 4, 0), BF_KNOBS_TRACK, 8},   /* turn ALGO, seq: track (eat) */
+    {1, 64, BH(CB_NONE, 4, BI_HELD_DRUM), BF_KNOBS_CHANCE, 8},   /* turn SELECT, seq, if held_drum: chance (eat) */
+    {16, 64, BH(CB_NONE, 4, BI_HELD_ROLL), BF_KNOBS_CHANCE, 8},   /* turn K3, seq, if held_roll: chance (eat) */
+    {1, 64, BH(CB_NONE, 4, BI_MODULE), BF_KNOBS_ROW, 8},   /* turn SELECT, seq, if module: row (eat) */
+    {12, 64, BH(CB_NONE, 4, BI_HELD_STEP), BF_KNOBS_STEP_VALUE, 8},   /* turn K1 K2, seq, if held_step: step_value (eat) */
+    {32, 64, BH(CB_NONE, 4, BI_HELD_STEP_NSR), BF_KNOBS_CONDITION, 8},   /* turn K4, seq, if held_step_nsr: condition (eat) */
+    {32, 64, BH(CB_NONE, 4, BI_SR), BF_KNOBS_SR_CURSOR, 8},   /* turn K4, seq, if sr: sr_cursor (eat) */
+    {24, 64, BH(CB_NONE, 4, BI_SR_ROLL), BF_KNOBS_SR_STEP, 0},   /* turn K2 K3, seq, if sr_roll: sr_step */
+    {16, 64, BH(11, 4, BI_NO_STEP_NSR), BF_KNOBS_SWING_NOTE, 13},   /* turn K3, SEQ held, seq, if no_step_nsr: swing_note (held pen eat) */
+    {60, 64, BH(CB_NONE, 4, BI_NO_STEP_NSR), BF_KNOBS_TRACK_KNOBS, 8},   /* turn K1-K4, seq, if no_step_nsr: track_knobs (eat) */
+    {1, 64, BH(CB_NONE, 8, 0), BF_KNOBS_ENV_ROW, 8},   /* turn SELECT, env: env_row (eat) */
+    {2, 64, BH(CB_NONE, 8, 0), BF_KNOBS_ENV_PRESET, 8},   /* turn ALGO, env: env_preset (eat) */
+    {0, 0, BH(CB_NONE, 54, BI_MENU_PAGE | BI_NOT), BF_KNOBS_NONE, 64},   /* pass, menu seq song other, if !menu_page: none (stop) */
+    {1, 64, BH(CB_NONE, 0, BI_LIST), BF_KNOBS_LEAVE_LIST, 0},   /* turn SELECT, if list: leave_list */
+    {2, 64, BH(CB_NONE, 0, BI_LIST), BF_KNOBS_LIST_PAGE, 8},   /* turn ALGO, if list: list_page (eat) */
+    {0, 0, BH(CB_NONE, 1, 0), BF_KNOBS_DEVICE_FOCUS, 0},   /* pass, device: device_focus */
+    {0, 0, BH(CB_NONE, 0, 0), BF_KNOBS_PAGE_ROWS, 0},   /* pass: page_rows */
+};
+static const ctl_bind_t CLASSIC_KEYS[6] = {
+    {1, 64, BH(13, 0, BI_LIVE_KEYS), BF_KEYS_ARM, 65},   /* down black, REC held, if live_keys: arm (held stop) */
+    {1, 64, BH(11, 0, BI_LIVE_KEYS), BF_KEYS_MUTE, 65},   /* down black, SEQ held, if live_keys: mute (held stop) */
+    {2, 64, BH(11, 0, BI_LIVE_KEYS), BF_KEYS_SOLO, 65},   /* down white, SEQ held, if live_keys: solo (held stop) */
+    {2, 64, BH(13, 4, BI_REC_WHITE), BF_KEYS_STEP_RECORD_AT, 65},   /* down white, REC held, seq, if rec_white: step_record_at (held stop) */
+    {4, 64, BH(8, 0, BI_HELP | BI_NOT), BF_KEYS_PALETTE, 64},   /* down any, HOME held, if !help: palette (stop) */
+    {4, 128, BH(CB_NONE, 0, 0), BF_KEYS_PALETTE_UP, 0},   /* up any: palette_up */
+};
+static const ctl_layout_t CTL_LAYOUT_CLASSIC = {CLASSIC_EDGES, CLASSIC_KNOBS, CLASSIC_KEYS, 56, 29, 6};
+#ifdef BIND_COUNT
+/* each row's words, the layouts' tables in order (dispatch_diff.c's coverage) */
+#define BIND_N 91u
+static const char *const BIND_WHAT[BIND_N] = {
+    "CLASSIC edges: press FX, SEQ held, if !sb: fill (held)",
+    "CLASSIC edges: pass, if fill: fill_hold",
+    "CLASSIC edges: press LFO, SEQ held, if seq_rec: erase_notes (held)",
+    "CLASSIC edges: pass, if erase: erase_hold",
+    "CLASSIC edges: pass: cancel_asks",
+    "CLASSIC edges: press *, if browser: browser_buttons",
+    "CLASSIC edges: press REC, SEQ held, seq: clear (held trig eat)",
+    "CLASSIC edges: press REC, SEQ held, song: song_delete (held trig eat)",
+    "CLASSIC edges: press OCT+, SEQ held, seq: pattern_double (held trig)",
+    "CLASSIC edges: press OCT-, SEQ held, seq: pattern_halve (held trig)",
+    "CLASSIC edges: release OCT, menu: none (eat)",
+    "CLASSIC edges: release OCT, if oct_banks: drum_bank (eat)",
+    "CLASSIC edges: release OCT, SEL held, seq, if drum_banks: drum_bank (pen eat)",
+    "CLASSIC edges: press FX, SEL held, seq, if sr_mapless: preview",
+    "CLASSIC edges: press LFO, FX held, seq, if drum_nsr: drone",
+    "CLASSIC edges: press FX, LFO held, seq, if drum_nsr: drone (else)",
+    "CLASSIC edges: press LFO, song: song_cue (eat)",
+    "CLASSIC edges: press LFO, seq, if sr: sr_lfo",
+    "CLASSIC edges: release OCT, seq, if npk_nsr_held: micro (eat)",
+    "CLASSIC edges: release OCT, seq, if !play_keys: row_offset",
+    "CLASSIC edges: release OCT, seq, if npk_nsr: steps_page (eat)",
+    "CLASSIC edges: press FX LFO, seq: none (eat)",
+    "CLASSIC edges: release SEQ, song: back (unless)",
+    "CLASSIC edges: release SEQ, seq, if sr: sr_stop (unless else)",
+    "CLASSIC edges: release SEQ: open_seq (unless else)",
+    "CLASSIC edges: press SEL: fresh",
+    "CLASSIC edges: press SEL, SEQ held, seq: browse (held trig pen)",
+    "CLASSIC edges: release SEL, seq: song_page",
+    "CLASSIC edges: release SEL: sel (unless else)",
+    "CLASSIC edges: press ENV: fresh",
+    "CLASSIC edges: release ENV: env (unless)",
+    "CLASSIC edges: release SEQ: fresh",
+    "CLASSIC edges: release REC, seq: step_record (unless)",
+    "CLASSIC edges: release REC: record (unless else)",
+    "CLASSIC edges: release REC: fresh",
+    "CLASSIC edges: release OCT: octave",
+    "CLASSIC edges: press SAVE, ENV held: store (held eat)",
+    "CLASSIC edges: press SAVE, SEQ held, seq: pattern_copy (held eat)",
+    "CLASSIC edges: press SAVE, FX held, seq, if keep: pattern_keep (eat)",
+    "CLASSIC edges: press SAVE, SEL held, seq: none (pen eat)",
+    "CLASSIC edges: press SAVE: save",
+    "CLASSIC edges: press GLO, SEQ held, if undo: undo (held eat)",
+    "CLASSIC edges: press GLO, PLAY held: tap_tempo (held eat)",
+    "CLASSIC edges: pass: patch_buttons",
+    "CLASSIC edges: pass: page_hold",
+    "CLASSIC edges: pass: glo_hold",
+    "CLASSIC edges: press HOME: fresh",
+    "CLASSIC edges: press HOME, SEQ held, seq: clear_all (held trig)",
+    "CLASSIC edges: press SEL, HOME held, seq: learn (held trig pen)",
+    "CLASSIC edges: press SEL, HOME held, device menu env song other: learn (held trig)",
+    "CLASSIC edges: release HOME, seq, if sr: sr_stop (unless)",
+    "CLASSIC edges: release HOME, if learning: learn_end (unless else)",
+    "CLASSIC edges: release HOME: home (unless else)",
+    "CLASSIC edges: press PLAY, SEQ held, if !sb: play_once (held trig eat)",
+    "CLASSIC edges: press PLAY: fresh",
+    "CLASSIC edges: release PLAY: play (unless)",
+    "CLASSIC knobs: pass, menu: menu_knobs",
+    "CLASSIC knobs: turn PRESET, PLAY held: tempo (held stop)",
+    "CLASSIC knobs: turn PRESET, if browser: browser_step (stop)",
+    "CLASSIC knobs: turn PRESET, HOME held: patch (stop)",
+    "CLASSIC knobs: turn PRESET, seq, if held_step_nsr: ratchet (stop)",
+    "CLASSIC knobs: turn PRESET, seq song: pattern (stop)",
+    "CLASSIC knobs: turn PRESET: device_preset (stop)",
+    "CLASSIC knobs: pass, device, if sb: sandbox_knobs (stop)",
+    "CLASSIC knobs: pass, song: song_knobs (stop)",
+    "CLASSIC knobs: turn ALGO, seq, if held_step_nsr: lock_page (eat)",
+    "CLASSIC knobs: turn K1-K4, seq, if lock_page: lock (eat)",
+    "CLASSIC knobs: turn SELECT ALGO, SEQ held, seq, if no_step_nsr: shift (held eat)",
+    "CLASSIC knobs: turn ALGO, seq: track (eat)",
+    "CLASSIC knobs: turn SELECT, seq, if held_drum: chance (eat)",
+    "CLASSIC knobs: turn K3, seq, if held_roll: chance (eat)",
+    "CLASSIC knobs: turn SELECT, seq, if module: row (eat)",
+    "CLASSIC knobs: turn K1 K2, seq, if held_step: step_value (eat)",
+    "CLASSIC knobs: turn K4, seq, if held_step_nsr: condition (eat)",
+    "CLASSIC knobs: turn K4, seq, if sr: sr_cursor (eat)",
+    "CLASSIC knobs: turn K2 K3, seq, if sr_roll: sr_step",
+    "CLASSIC knobs: turn K3, SEQ held, seq, if no_step_nsr: swing_note (held pen eat)",
+    "CLASSIC knobs: turn K1-K4, seq, if no_step_nsr: track_knobs (eat)",
+    "CLASSIC knobs: turn SELECT, env: env_row (eat)",
+    "CLASSIC knobs: turn ALGO, env: env_preset (eat)",
+    "CLASSIC knobs: pass, menu seq song other, if !menu_page: none (stop)",
+    "CLASSIC knobs: turn SELECT, if list: leave_list",
+    "CLASSIC knobs: turn ALGO, if list: list_page (eat)",
+    "CLASSIC knobs: pass, device: device_focus",
+    "CLASSIC knobs: pass: page_rows",
+    "CLASSIC keys: down black, REC held, if live_keys: arm (held stop)",
+    "CLASSIC keys: down black, SEQ held, if live_keys: mute (held stop)",
+    "CLASSIC keys: down white, SEQ held, if live_keys: solo (held stop)",
+    "CLASSIC keys: down white, REC held, seq, if rec_white: step_record_at (held stop)",
+    "CLASSIC keys: down any, HOME held, if !help: palette (stop)",
+    "CLASSIC keys: up any: palette_up"};
+#endif
 
 /* the held layers (held_ui.c, D-1900): a button of HL_BTN held alone a moment shows the rows held with it that work where
  * the FM-1 is. Row i: its control then its word at HL_TXT + HL_AT[i], each ending in a 0; shown when

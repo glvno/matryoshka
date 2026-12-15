@@ -6,7 +6,9 @@
 //   - firmware/test/panel_test.c (controls_test.h) drives each row's gesture in its state and checks its effect, so a
 //     handler that no longer does what its row says fails the test.
 // A row's condition (`when`) names a C function `hc_<name>` in help_ui.c; export-defs checks that it is there.
-// The input handlers (panel.c, seq_ui.c, menu.c) do not read this table (#552 moves them onto it later, page by page).
+// panel.c dispatches its buttons, knobs and keys held with a button from a controls layout (controls-layout.ts, #552):
+// its bindings name the rows here they dispatch, and export-defs refuses a row whose gesture is not its binding's, or a
+// row no binding dispatches.
 
 /** the states the controls sheet knows (help_ui.c HS_*, in that order): its first tab is named after the one the FM-1 is in */
 export const HELP_STATES = ['device', 'env', 'drum', 'roll', 'live', 'song', 'menu', 'sandbox', 'step'] as const;

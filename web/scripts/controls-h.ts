@@ -5,6 +5,7 @@
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
 import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, knobCodes, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, HELD_BUTTONS, heldBy, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BIND_CONDITIONS, bindRow, checkLayout, fireNames, LAYOUTS, PAGES, type Table } from '../src/controls-layout';
 
 /** FONT_S's advance per ASCII character (firmware/src/font_bc.h font_s_g, map 0x20.. in order, then the entry that ends
  * the last glyph's rows) */
@@ -83,7 +84,60 @@ export function sheetLines(): { lines: SheetLine[]; tabs: number[][][]; unlisted
   return { lines, tabs, unlisted };
 }
 
-export function controlsHeader(helpUi: string, fontH: string): string {
+/** the layouts (controls-layout.ts) as panel.c walks them: each a row of 7 bytes per binding (bindRow), each table's
+ *  rows in order; every effect and condition must be a case of panel.c (BF_<TABLE>_<FIRE>, BI_<NAME>) */
+function layoutLines(panelC: string): string[] {
+  const L: string[] = [];
+  const w = (s = ''): number => L.push(s);
+  const fires = fireNames();
+  for (const f of fires)
+    if (!f.endsWith('_none') && !panelC.includes(`case BF_${cname(f)}:`)) throw new Error(`controls: the effect ${f} has no case BF_${cname(f)} in panel.c`);
+  for (const c of BIND_CONDITIONS)
+    if (!panelC.includes(`case BI_${cname(c)}:`)) throw new Error(`controls: the condition ${c} has no case BI_${cname(c)} in panel.c bind_if`);
+  w('/* the layouts (#552, web/src/controls-layout.ts): for each pass of input panel.c walks a list of bindings, the buttons\'');
+  w(' * (bind_edges), the knobs\' (bind_knobs) and the keys held with a button (bind_keys), in order. A row: the trigger\'s');
+  w(' * mask (buttons by matrix id; knobs by panel_encoders\' index; keys BK_BLACK, BK_WHITE, BK_ANY), its bits 8..13 and its');
+  w(' * kind (on_hi: BK_* << 6); in one word (BH) the button that must be held (CB_NONE: none), the pages (BP_*, 0 any) and');
+  w(' * the condition (bind_if\'s BI_*, BI_NOT: it must not hold); the effect (BF_*), what it uses (BU_*) */');
+  w('#define CB_NONE 15u');
+  w('#define BH(held, pages, cond) ((held) | (pages) << 4 | (cond) << 10)');
+  w('enum { BK_PASS, BK_ON, BK_OFF };   /* every pass; a press, a turn or a key down; a release or a key up */');
+  w('#define BK_BLACK 1u');
+  w('#define BK_WHITE 2u');
+  w('#define BK_ANY 4u');
+  PAGES.forEach((p, i) => w(`#define BP_${cname(p)} ${1 << i}u`));
+  ['HELD', 'TRIG', 'PEN', 'EAT', 'ELSE', 'UNLESS', 'STOP'].forEach((u, i) => w(`#define BU_${u} ${1 << i}u`));
+  w('#define BI_NOT 32u');
+  w(`enum { BI_NONE, ${BIND_CONDITIONS.map((c) => `BI_${cname(c)}`).join(', ')}, BI_COUNT };`);
+  w(`enum { ${fires.map((f) => `BF_${cname(f)}`).join(', ')}, BF_COUNT };`);
+  w('typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;');
+  w('typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;');
+  const what: string[] = [];
+  for (const l of LAYOUTS) {
+    checkLayout(l);
+    for (const t of ['edges', 'knobs', 'keys'] as Table[]) {
+      w(`static const ctl_bind_t ${cname(l.name)}_${cname(t)}[${l[t].length}] = {`);
+      l[t].forEach((b) => {
+        const r = bindRow(t, b, fires);
+        const say = `${b.on}${b.held ? `, ${b.held} held` : ''}${b.pages ? `, ${b.pages.join(' ')}` : ''}${b.if ? `, if ${b.if}` : ''}: ${b.fire}${b.uses ? ` (${b.uses})` : ''}`;
+        const cond = r[4] ? `BI_${cname(BIND_CONDITIONS[(r[4] & 31) - 1])}${r[4] & 32 ? ' | BI_NOT' : ''}` : '0';
+        w(`    {${r[0]}, ${r[1]}, BH(${r[2] === 15 ? 'CB_NONE' : r[2]}, ${r[3]}, ${cond}), BF_${cname(`${t}_${b.fire}`)}, ${r[6]}},   /* ${say} */`);
+        what.push(`"${l.name} ${t}: ${say.replace(/"/g, '')}"`);
+      });
+      w('};');
+    }
+    w(`static const ctl_layout_t CTL_LAYOUT_${cname(l.name)} = {${(['edges', 'knobs', 'keys'] as Table[]).map((t) => `${cname(l.name)}_${cname(t)}`).join(', ')}, `
+      + `${(['edges', 'knobs', 'keys'] as Table[]).map((t) => l[t].length).join(', ')}};`);
+  }
+  w('#ifdef BIND_COUNT');
+  w('/* each row\'s words, the layouts\' tables in order (dispatch_diff.c\'s coverage) */');
+  w(`#define BIND_N ${what.length}u`);
+  w(`static const char *const BIND_WHAT[BIND_N] = {\n    ${what.join(',\n    ')}};`);
+  w('#endif');
+  return L;
+}
+
+export function controlsHeader(helpUi: string, fontH: string, panelC: string): string {
   const adv = fontAdvances(fontH);
   for (const c of CONDITIONS)
     if (!new RegExp(`static int hc_${c}\\(void\\)`).test(helpUi)) throw new Error(`controls: the condition ${c} has no hc_${c}(void) in help_ui.c`);
@@ -147,17 +201,8 @@ export function controlsHeader(helpUi: string, fontH: string): string {
     if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
     w(`#define HINT_ROW_${cname(id)} ${cString(knobCodes(t))}`);
   }
-  // SWING NOTE's gesture (#1930, D-1499): panel.c takes the button held and the knob from its row, so the row alone sets it
-  {
-    const g = CONTROLS.find((r) => r.id === 'swing-note')?.gesture;
-    const k = g?.do[0];
-    if (!g || g.hold === undefined || g.hold === 'step' || g.hold === 'row' || g.do.length !== 1 || !k || !('knobs' in k) || k.knobs.length !== 1)
-      throw new Error('controls: swing-note must be one button held and one knob');
-    w();
-    w('/* SWING NOTE (#1930, D-1499): the button held (its matrix id) and the knob (0 K1 .. 3 K4) that set it on the SEQ page */');
-    w(`#define SWING_NOTE_HOLD ${BUTTON_ID[g.hold]}u`);
-    w(`#define SWING_NOTE_KNOB ${Number(k.knobs) - 1}u`);
-  }
+  w();
+  for (const l of layoutLines(panelC)) w(l);
   // the held layers (held_ui.c, D-1900): per held button and state, the rows held with it that work there (EVERYWHERE's,
   // then the state's), each a key row (labelling the keys on the key side) or a bar entry
   const held = CONTROLS.filter((r) => heldBy(r) !== undefined);
