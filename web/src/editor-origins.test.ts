@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
+import { gateCopyEdits } from './copy-edits';
 import { Editor, type EditorEvents } from './editor';
 import { BUTTONS, ENCODERS, Fm1Ui } from './fm1-ui';
 import { DEFS } from './modules';
@@ -43,14 +44,14 @@ async function rig() {
   const sounds = presetsOf(editor.patch, card);
   const device = editor.devices.findIndex((d) => d.asm === card.id);
   for (let i = 0; i < 2; i++) {
-    panels.push(await Fm1Ui.create(bytes, {
+    // (a replay: the panel follows an FM-1 that reports its own edits, so its own go nowhere, copy-edits.ts)
+    panels.push(await Fm1Ui.create(bytes, gateCopyEdits({
       origin(module, pattern, identity) {
         source = i;
-        try { editor.originsFromDevice({ kind: 'change', record: { module, pattern, identity } }, replay); }
+        try { editor.originsFromDevice({ kind: 'change', record: { module, pattern, identity } }); }
         finally { source = -1; }
       },
       track(module, notes, pat) {
-        if (replay) return;
         editor.trackFromDevice(deviceView(editor.patch, true).patch.modules[module].id, notes, pat);
       },
       param(module, param, value) {
@@ -58,7 +59,7 @@ async function rig() {
         const name = m && DEFS[m.type].params[param]?.name;
         if (name) editor.setParam(m.id, name, value / 65536);
       },
-    }));
+    }, () => replay)));
   }
   const load = (i: number) => {
     expect(panels[i].load(encodePatch(editor.patch), '808 KIT')).toBe(0);
