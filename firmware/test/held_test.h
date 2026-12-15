@@ -463,10 +463,10 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
 }
 static void held_modern_suite(void)
 {
-    static uint16_t seen[HL_TABS];                       /* per (button, state) tab: its list's entries drawn, a bit each */
+    static uint16_t seen[HL_TABS];                       /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */
     static uint8_t shot[HL_TABS / 8u + 1u];
     uint8_t it[HL_MAX];
-    uint32_t s, v, b, i, j, n, sides, sig, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
+    uint32_t s, v, b, i, j, n, sides, sig, t, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
     char m[160];
     memset(seen, 0, sizeof seen);
     for (s = 0; s < HS_COUNT; s++)
@@ -490,10 +490,11 @@ static void held_modern_suite(void)
                 n = hl_rows(b, it, &sides, &sig);
                 if (hl_b == b && n) {
                     opened++;
-                    k = HL_TABS + b * HS_COUNT + s;
-                    if (!(shot[k >> 3] >> (k & 7u) & 1u)) {   /* (HELD_SNAP: each layer once, its first fixture) */
+                    t = b * HS_COUNT + s;               /* (the tab in MODERN's lists; HL_START holds both layouts' tabs) */
+                    k = HL_TABS + t;
+                    if (!(shot[t >> 3] >> (t & 7u) & 1u)) {   /* (HELD_SNAP: each layer once, its first fixture) */
                         char nm[48];
-                        shot[k >> 3] |= (uint8_t)(1u << (k & 7u));
+                        shot[t >> 3] |= (uint8_t)(1u << (t & 7u));
                         snprintf(nm, sizeof nm, "modern-held-%.4s-%s", &HL_NAMES[4u * b], HS_NAME[s]);
                         held_snap(nm);
                     }
@@ -504,7 +505,7 @@ static void held_modern_suite(void)
                             if ((HL_LIST + HL_BASE[1])[j] == it[i]) {
                                 pos = j - HL_START[k];
                                 if (ok)
-                                    seen[k] |= (uint16_t)(1u << pos);
+                                    seen[t] |= (uint16_t)(1u << pos);
                             }
                         if (!ok && bad++ < 12u) {
                             hl_say(m, sizeof m, b, s, it[i], "not drawn");
@@ -522,11 +523,12 @@ static void held_modern_suite(void)
         for (s = 0; s < HS_COUNT; s++) {
             if (s == HS_SANDBOX)
                 continue;
-            k = HL_TABS + b * HS_COUNT + s;
+            t = b * HS_COUNT + s;
+            k = HL_TABS + t;
             for (j = HL_START[k]; j < HL_START[k + 1u]; j++) {
                 uint8_t e = (HL_LIST + HL_BASE[1])[j];
                 entries++;
-                if (seen[k] >> (j - HL_START[k]) & 1u) {
+                if (seen[t] >> (j - HL_START[k]) & 1u) {
                     shown++;
                     continue;
                 }
