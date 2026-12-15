@@ -59,7 +59,7 @@ async function rig() {
         const name = m && DEFS[m.type].params[param]?.name;
         if (name) editor.setParam(m.id, name, value / 65536);
       },
-    }, () => replay)));
+    }, () => replay, () => {})));
   }
   const load = (i: number) => {
     expect(panels[i].load(encodePatch(editor.patch), '808 KIT')).toBe(0);

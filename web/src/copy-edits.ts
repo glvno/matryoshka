@@ -12,12 +12,13 @@ import type { Fm1Events } from './fm1-ui';
 export const COPY_EDITS = ['origin', 'track', 'locks', 'pattern', 'song', 'mute', 'rowMutes', 'patternOp', 'voice'] as const satisfies readonly (keyof Fm1Events)[];
 
 /** the copy's events, with its edits dropped whenever `follows()` (the followed FM-1 reports its panel, so it reports
- *  its own edits as well) */
-export function gateCopyEdits<T extends Fm1Events>(ev: T, follows: () => boolean): T {
+ *  its own edits as well). After a dropped edit, `dropped` puts the copy's patch back to the editor's: the copy's hold
+ *  can fill before the FM-1's release reaches it, and the FM-1 may then never make that edit */
+export function gateCopyEdits<T extends Fm1Events>(ev: T, follows: () => boolean, dropped: () => void): T {
   const out: T = { ...ev };
   for (const k of COPY_EDITS) {
     const f = ev[k] as ((...a: never[]) => void) | undefined;
-    if (f) (out as Record<string, unknown>)[k] = (...a: never[]): void => { if (!follows()) f(...a); };
+    if (f) (out as Record<string, unknown>)[k] = (...a: never[]): void => { if (follows()) dropped(); else f(...a); };
   }
   return out;
 }
