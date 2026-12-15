@@ -70,8 +70,12 @@ def inline_calls(body):
 # only); then the code run per event, not per sample (key, step, transport and note events). Then the factory patches'
 # light module kernels, least audio time per byte freed first, and Math (D-1132, os-cpu-138): measured on the test FM-1,
 # the 21 factory patches run 4.1 % faster in all with them built for size. The oscillators, filters, Select, Scale, VCA,
-# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. A name
-# the audio path no longer reaches fails the build.
+# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. Then
+# (D-1138, #1904: 3.4 KB) the audio-path functions no factory patch runs while notes are held (per-event code: the
+# voices' note on / off, the arpeggiator's and harmonizer's notes, the quantizer's lookups; the palette fade, the morph's
+# space, the link's ticks), and the Multimode filter, the Ladder filter and the analog oscillator's FM path, which the
+# emulator's timing model measured within its noise built for size. A name the audio path no longer reaches fails the
+# build.
 COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m_range", "m_rateenv", "m_sampler",
         "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
         "smp_value", "eq_design",
@@ -81,7 +85,12 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         # (D-1132)
         "m_random", "m_esp", "m_ratio", "m_phaser", "m_logic", "m_vowel", "m_dyn", "m_mixer", "m_part", "m_arp", "m_fm1",
         "m_const", "m_pd", "m_drummap", "m_delay", "m_matrix", "m_pan", "m_glide", "m_modal", "m_steps", "m_xfade",
-        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math")
+        "m_comb", "m_noise", "m_sh", "m_chorus", "m_env", "m_lfo", "m_math",
+        # (D-1138)
+        "pal_fade_half", "steps_sw_at", "steps_lead", "quant_find", "unison_switch", "group_off_mpe", "eng_samples_to",
+        "harm_emit_on", "morph_unit", "mono_part", "nto_off", "dx7_outlevel", "harm_root_off", "arp_note_on", "para_w",
+        "quant_scale", "smp_xip_piece", "lnk_tick_here", "arp_note_off", "nto_sweep", "harm_emit_off", "cab_scale",
+        "sc_below", "qg_deg", "m_filter", "m_ladder", "m_osc_ana")
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)
