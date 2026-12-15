@@ -200,9 +200,13 @@ def execute(plan_path, area, group=None, part=None):
         raise ValueError('--part goes with --group slow.')
     config = json.loads(CONFIG.read_text())
     if area == 'firmware':
+        failed = []                                 # (every selected check runs; the run fails at the end, naming each)
         for check in chosen['host']:
             print('host check:', check, flush=True)
-            subprocess.run(config['host_commands'][check], cwd=ROOT, check=True)
+            if subprocess.run(config['host_commands'][check], cwd=ROOT).returncode:
+                failed.append(check)
+        if failed:
+            raise SystemExit('host checks failed: ' + ', '.join(failed))
     elif chosen['mode'] in ('rc', 'main'):
         # Disjoint groups: coverage does not instrument the slow renders (loudness, headroom, the XL comparison),
         # which pass their time limits only uninstrumented. Every web test runs once.

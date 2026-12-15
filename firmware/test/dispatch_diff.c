@@ -45,7 +45,9 @@ static void m1_panel_on(uint32_t mask) { ev(3, mask, 0, 0); }
 static void m1_patch_bypass(uint32_t mod, int on) { ev(4, mod, (uint32_t)on, 0); }
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v) { ev(5, mod, par, (uint32_t)v); }
 #include "../src/pal_ui.c"
+#if __has_include("../src/held_ui.c")                   /* (a base revision with #1952's held layers) */
 #include "../src/held_ui.c"
+#endif
 static uint32_t pal_request(uint32_t pos, uint32_t *aux) { ev(6, pos, 0, 0); if (aux) *aux = 0; return 0; }
 static void pal_save(uint32_t pos) { ev(7, pos, 0, 0); }
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }

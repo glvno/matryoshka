@@ -27,7 +27,6 @@ CAPS = "".join(chr(c) for c in range(0x20, 0x60))      # space .. _: capitals, d
 # the owner's mock's (pages_ui.c's look constants check them against the _PX defines written here)
 SIZES = [
     ("FONT_S", 13, ASCII),     # small captions, the menu's lines, the lists' notes
-    ("FONT_XS", 11, CAPS),     # a held layer's key label that FONT_S cannot fit (held_ui.c, D-1902)
     ("FONT_M", 17, ASCII),     # the lists' names, the menu
     ("FONT_L", 24, ASCII),     # the menu's title, the sandbox card
     ("FONT_F", 14, CAPS + "bcdkmopstz"),   # the device page's footer (its height - 1) and the bars' units (kHz ms dB bpm ct st oct)

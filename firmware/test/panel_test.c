@@ -45,7 +45,6 @@ static void m1_keys_now(uint32_t n, int down)
     kr_n++;
 }
 #include "../src/pal_ui.c"                          /* the palette's keys and overview (#1196): pal_request, pal_save below */
-#include "../src/held_ui.c"                         /* the held layers (D-1900) */
 #include "../src/panel.c"
 /* the hooks */
 static int presets_stepped, saved, midi_out;
@@ -565,7 +564,6 @@ static uint32_t help_rows(uint32_t t, const char **r)
 }
 
 #include "help_test.h"                              /* #450: OCT on release, the controls sheet, the quick start */
-#include "held_test.h"                              /* the held layers (D-1900): held_suite, from nudge_test.h */
 #include "nudge_test.h"                             /* #450: the nudges (D-249), ENV in the menu */
 #include "steprec_test.h"                           /* #532: step record on the SEQ page */
 /* Page-button fixture insertion walks forward, like the format readers: later optional sections stay intact. */
@@ -2090,8 +2088,13 @@ int main(void)
                                                              * sidebar (#1196) */
     panel_edges(1u << BTN_HOME, 0);
     later(1200);
+<<<<<<< HEAD
     check("HOME held 1.2 s: no menu, the palette's sidebar shows with HOME's bar, over the page (an empty palette: HOLD A "
           "BLACK KEY TO SAVE; D-1901)", page == 0 && pal_view && hl_b == HL_HOME && lcd_ovl == OVL_HELD && on_screen_whole("HOLD A"));
+=======
+    check("HOME held 1.2 s: no menu, the palette's sidebar shows (an empty palette: HOLD A BLACK KEY TO SAVE)", page == 0
+          && pal_view && lcd_ovl == OVL_SIDE && on_screen_whole("HOLD A"));
+>>>>>>> origin/classic-held-1432
     panel_held &= ~(1u << BTN_HOME);
     panel_edges(0, 1u << BTN_HOME);
     loop();

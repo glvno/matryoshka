@@ -6,10 +6,11 @@
  * the switch and the save are palette.c's (pal_request, pal_save; the FM-1 tab's copy: its imports, fm1_ui.c). The
  * sidebar (D-942) is the FM-1's keyboard on its side along the right edge, between the header and the footer: a band of
  * white key ends, then the eight black keys to the edge in their 3-2-3 groups, F#3 at the top, each holding its entry's
- * name (ui.c pal_name). It is an overlay: the page goes on under it at its full size, plain, and is kept off it
- * (lcd_ovl.h OVL_HELD). It is HOME's held layer's key side (held_ui.c, D-1901), with HOME's other combinations in the
- * layer's bottom bar. Needs ui.c, pages_ui.c and help_ui.c before it, held_ui.c and
- * panel.c after it. */
+ * name (ui.c pal_name). In the CLASSIC layout (D-1912) HOME held alone opens it here: the page goes on beside it, plain,
+ * its bars narrowed (pages_ui.c bar_w) and kept off the sidebar (lcd_ovl.h OVL_SIDE). In MODERN it is HOME's held
+ * layer's key side (held_ui.c sets pal_view, D-1901), an overlay over the full-size page (OVL_HELD), with HOME's other
+ * combinations in the layer's bottom bar. Needs ui.c, pages_ui.c and help_ui.c before it, held_ui.c and panel.c after
+ * it. */
 
 #define PAL_KEY_NONE 0xFFu
 #define PAL_NUDGE_MS 1500u                          /* (panel.c NUDGE_MS: a nudge's time, D-249) */
@@ -20,8 +21,10 @@
 #define PK_TX (PK_KX + 5u)                          /* a name's x .. */
 #define PK_ROOM (240u - PK_TX - 11u)                /* .. its room, 60 px, cut at the end to it; a scene's square after it */
 static const uint8_t PK_AT[PAL_N] = {1, 2, 3, 5, 6, 8, 9, 10};   /* each black key's place: the white keys' edge it sits on */
-static uint8_t pal_view;                            /* the sidebar shows: HOME's held layer's key side (held_ui.c sets it) */
+static uint8_t pal_view;                            /* the sidebar shows (MODERN: HOME's held layer's key side, held_ui.c) */
 static uint8_t pal_due;                             /* the sidebar to draw */
+static uint8_t pal_shut;                            /* no sidebar until HOME's next press (another combo used this hold) */
+static uint32_t pal_home_ms;                        /* fm1_ms of HOME's press */
 static uint8_t pal_key = PAL_KEY_NONE;              /* the palette key held (its key number), whose release taps */
 static uint32_t pal_key_t0;                         /* fm1_ms of its press */
 static uint8_t pal_timing;                          /* its hold is timed (HOME still down since the press) */
@@ -68,11 +71,51 @@ static void pal_ui_changed(void)
     pal_bar_due = 1;
 }
 
+/* the sidebar opens beside the page (the page is drawn again whole, its bars narrowed) / closes (the page whole) */
+static void pal_open(void)
+{
+    pal_view = 1;
+    pal_due = 1;
+    lcd_ovl = OVL_SIDE;
+    bar_w = BAR_W_SIDE;
+    ovl_changed();
+}
+static void pal_close(void)
+{
+    if (!pal_view)
+        return;
+    pal_view = 0;
+    pal_due = 0;
+    bar_w = BAR_W_FULL;
+    if (!help_on)
+        lcd_ovl = OVL_NONE;
+    ovl_changed();
+}
+
+/* the first edge of another combo while HOME is held (a button, a knob): the sidebar closes, and stays shut until
+ * HOME's next press; the combo then does its own job */
+static void pal_combo(void)
+{
+    pal_shut = 1;
+    pal_close();
+}
+
+/* HOME pressed: the sidebar may show again after PAL_VIEW_MS */
+static void pal_home_down(void)
+{
+    pal_home_ms = fm1_ms;
+    pal_shut = 0;
+}
+
 /* HOME let go (panel_edges; panel_align: the FM-1 the copy follows let it go): a palette key's hold is no longer timed
- * (its release is a tap); the sidebar closes with HOME's held layer (held_ui.c hl_release) */
+ * (its release is a tap); CLASSIC's sidebar closes (MODERN's with HOME's held layer, held_ui.c hl_release) */
 static void pal_home_up(void)
 {
     pal_timing = 0;
+    if (ctl_modern)
+        return;
+    pal_shut = 1;
+    pal_close();
 }
 
 /* a key pressed while HOME is held (panel_key: taken, nothing sounds): a black key 1..8 (seq_black 0..7) is a palette
@@ -111,9 +154,11 @@ static int pal_key_up(uint32_t n)
     return 1;
 }
 
-/* from panel_status, every pass: a tap or a refusal the keys asked for, the palette key's hold (PAL_HOLD_MS: save, once).
- * The sidebar opens as HOME's held layer, HOME held alone PAL_VIEW_MS (held_ui.c hl_poll) */
-static void pal_poll(void)
+/* from panel_status, every pass: a tap or a refusal the keys asked for, the palette key's hold (PAL_HOLD_MS: save, once),
+ * in CLASSIC HOME held alone (home_alone: no other button) PAL_VIEW_MS: the sidebar (not in sandbox mode, not under a
+ * card; MODERN's opens as HOME's held layer, held_ui.c hl_poll). Returns 1 as the sidebar opens (HOME's release then
+ * only closes it) */
+static int pal_poll(int home_alone)
 {
     if (pal_sb_due) {
         pal_sb_due = 0;
@@ -129,6 +174,14 @@ static void pal_poll(void)
         pal_fired = 1;
         pal_save((uint32_t)seq_black(pal_key));
     }
+    if (ctl_modern)
+        return 0;
+    if (pal_view && (help_on || sb_on))
+        pal_close();
+    if (pal_view || pal_shut || !home_alone || sb_on || help_on || fm1_ms - pal_home_ms < PAL_VIEW_MS)
+        return 0;
+    pal_open();
+    return 1;
 }
 
 /* black key i's top: in the band OVL_SY0..OVL_SY1, astride the white keys' edge PK_AT[i] */

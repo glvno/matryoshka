@@ -120,7 +120,11 @@ A release that changes the factory region's image and not the firmware, so a fac
 
 ### Controls layout
 
+<<<<<<< HEAD
 Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the clean slate ([D-1905](device-ui.md#D-1905)); GLO › SYSTEM › PANEL › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+=======
+Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has one, CLASSIC, the controls as they are in 1.43. A second, MODERN, is developed on the `controls-redesign` branch ([D-1776](releases.md#D-1776)). It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+>>>>>>> origin/classic-held-1432
 
 ### Controls sheet
 
@@ -328,7 +332,7 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys.
+What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
 
 ### ID block
 
