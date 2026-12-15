@@ -2618,11 +2618,14 @@ int main(void)
           && cfg.layout == 0u && on_screen("KNOB ACCEL") && on_screen("CLASSIC") && on_screen_whole("PANEL"));
     {                                               /* CONTROLS (#552): K4 right MODERN, at once, the bar says how to see it;
                                                      * left CLASSIC again (the settings record: settings_versions_test.c) */
+        gt_due = 0;
         enc(5, 1);
-        check("K4 right: CONTROLS MODERN, the bar says so, its table dispatches", cfg.layout == 1u && on_screen("MODERN")
-              && ctl_lay() == &CTL_LAYOUT_MODERN);
+        check("K4 right: CONTROLS MODERN, the bar says so, its table dispatches, kept without SAVE", cfg.layout == 1u
+              && on_screen("MODERN") && ctl_lay() == &CTL_LAYOUT_MODERN && gt_due);
+        gt_due = 0;
         enc(5, -1);
-        check("  left: CLASSIC again", cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC);
+        check("  left: CLASSIC again, kept without SAVE (the owner's GAUZE build came back MODERN after a restart)",
+              cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC && gt_due);
         {
             __typeof__(cfg) keep = cfg;
             uint8_t mono = out_mono, off = out_off;

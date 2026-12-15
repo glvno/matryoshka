@@ -562,10 +562,11 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
     }
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_CONTROLS:                                   /* CONTROLS (#552): CLASSIC, MODERN; at once (the bar says how to see the
-                                                         * controls); SAVE keeps it */
+                                                         * controls), kept without SAVE, as TEMPO (tempo_glo.h gt_changed) */
         if (cfg.layout != (uint8_t)up) {
             char m[40];
             cfg.layout = (uint8_t)up;
+            gt_changed(fm1_ms);
             ctl_switched();
             put(put(put(m, "CONTROLS: "), CTL_LAYOUT_NAME[up]), "  (OCT-+OCT+ SHEET)")[0] = 0;
             ui_msg(m, 2000);
