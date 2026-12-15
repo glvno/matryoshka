@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* The held layers (held_ui.c, D-1900, D-1901, D-1902): every button that is the held part of a combination, held alone a
- * moment, shows its combinations where the FM-1 is: the keys on the right, the rest in a bottom bar, the page at 3/5
- * between them while both show; the first combination keeps only its side; the release still does the button's job.
+ * moment, shows its combinations where the FM-1 is: the keys on the right, the rest in a bottom bar, both overlays over
+ * the page at its full size; the first combination keeps only its side; the release still does the button's job.
  * Included by panel_test.c after nudge_test.h (SEQ's and PLAY's own checks are there: seq_side_suite, teach_suite).
  * HELD_SNAP=dir: each layer as dir/NAME.ppm, to look at */
 
@@ -58,15 +58,16 @@ static void held_wire(int b)
     }
 }
 
-/* the page drawn at 3/5 (D-1902): every pixel of the shrunk page is the full page's nearest one, every text of the full page
- * between the top bar and the footer is reported where it lands, and partial redraws while it plays land as a whole
- * redraw would */
-static void held_shrink_suite(void)
+/* the layer's sides are overlays (D-1902): the page under them is drawn at its full size, every pixel and text of it
+ * left of the key side and above the bar as with nothing held; the bar is as tall as its lines; partial redraws while
+ * it plays land as a whole redraw would; the release leaves the page as a whole redraw draws it */
+static void held_overlay_suite(void)
 {
     static uint16_t was[240 * 240];
     static scr_text_t full[SCR_N];
-    uint32_t x, y, bad = 0, i, j, nt = 0, miss = 0;
-    char m[96];
+    uint8_t it[HL_MAX];
+    uint32_t x, y, bad = 0, i, j, nt = 0, miss = 0, hid = 0, lines, sides, sig;
+    char m[128];
     held_seq_page(0);
     if (eng_transport_running())
         tap(BTN_PLAY);
@@ -76,31 +77,45 @@ static void held_shrink_suite(void)
     memcpy(was, fb, sizeof was);
     memcpy(full, scr_text, sizeof full);
     held_down(BTN_SEQ, HL_VIEW_MS + 100u);
-    check("(SEQ held on the drum grid: key side and bar, the page at 3/5)", hl_b == HL_SEQ && lcd_ovl == OVL_SHRINK);
-    for (y = OVL_SY0; y < HB_SY; y++)
-        for (x = 0; x < OVL_SX; x++)
-            bad += fb[y * 240u + x] != was[(OVL_SY0 + OVL_SRC(y - OVL_SY0)) * 240u + OVL_SRC(x)];
-    snprintf(m, sizeof m, "the shrunk page: screen pixel (x, y) is page pixel (x * 5/3, 36 + (y - 36) * 5/3), nearest (%u differ)", (unsigned)bad);
+    check("(SEQ held on the drum grid: key side and bar over the page)", hl_b == HL_SEQ && hl_side == (HL_KEYS | HL_BAR)
+          && lcd_ovl == OVL_HELD && lcd_ovl_kx == OVL_SX && lcd_ovl_ky1 == 240u);
+    for (y = 0; y < lcd_ovl_by; y++)
+        for (x = 0; x < (y < OVL_SY0 ? 240u : OVL_SX); x++)
+            bad += fb[y * 240u + x] != was[y * 240u + x];
+    snprintf(m, sizeof m, "the page full size under the layer: every pixel left of the keys and above the bar as unheld (%u differ)", (unsigned)bad);
     check(m, bad == 0u);
-    check("  the top bar whole", !memcmp(fb, was, 240u * OVL_SY0 * sizeof fb[0]));
+    lines = hl_bar(it, hl_rows(hl_b, it, &sides, &sig), 0, OVL_SX, 0);
+    snprintf(m, sizeof m, "  the bar as tall as its %u lines: its top rule at 240 - 5 - 12 x lines, the page right above it", (unsigned)lines);
+    check(m, lines >= 2u && lines <= 7u && lcd_ovl_by == 240u - 5u - HB_PITCH * lines && px(4u, lcd_ovl_by) == P_SKY && px(4u, lcd_ovl_by + 1u) == P_SKY
+          && px(70u, lcd_ovl_by - 1u) == was[(lcd_ovl_by - 1u) * 240u + 70u]);
     for (i = 0; i < SCR_N; i++) {
         const scr_text_t *t = &full[i];
-        if (!t->w || t->y < OVL_SY0 || t->y >= OVL_SY1)
+        if (!t->w || t->y < OVL_SY0)
             continue;
-        nt++;
-        for (j = 0; j < SCR_N; j++)
-            if (scr_text[j].w && !strcmp(scr_text[j].s, t->s) && scr_text[j].x == OVL_SH(t->x)
-                && scr_text[j].y == OVL_SY0 + OVL_SH(t->y - OVL_SY0) && scr_text[j].h == (OVL_SY0 + OVL_SH(t->y - OVL_SY0) + OVL_SH(t->h) > OVL_SHY1 ? OVL_SHY1 - OVL_SY0 - OVL_SH(t->y - OVL_SY0) : OVL_SH(t->h)))
-                break;
-        if (j == SCR_N) {
-            printf("      (not at 3/5: %s at %u,%u)\n", t->s, t->x, t->y);
-            miss++;
-        }
+        if (t->x + t->w <= OVL_SX && t->y + t->h <= lcd_ovl_by) {
+            nt++;
+            for (j = 0; j < SCR_N; j++)
+                if (scr_text[j].w && !strcmp(scr_text[j].s, t->s) && scr_text[j].x == t->x && scr_text[j].y == t->y
+                    && scr_text[j].w == t->w && scr_text[j].h == t->h)
+                    break;
+            if (j == SCR_N) {
+                printf("      (not where it was: %s at %u,%u)\n", t->s, t->x, t->y);
+                miss++;
+            }
+        } else if (t->x >= OVL_SX || t->y >= lcd_ovl_by)
+            for (j = 0; j < SCR_N; j++)
+                if (scr_text[j].w && !strcmp(scr_text[j].s, t->s) && scr_text[j].x == t->x && scr_text[j].y == t->y) {
+                    printf("      (reported under a side: %s at %u,%u)\n", t->s, t->x, t->y);
+                    hid++;
+                }
     }
-    snprintf(m, sizeof m, "the screen as text: the page's %u texts at 3/5 (x, y and height), none of the footer's", (unsigned)nt);
-    check(m, nt > 4u && miss == 0u);
+    snprintf(m, sizeof m, "the screen as text: the page's %u uncovered texts where they were, none under a side", (unsigned)nt);
+    check(m, nt > 4u && miss == 0u && hid == 0u);
     held_snap("seq-drum");
     held_up(BTN_SEQ);
+    bad = fb_stale();
+    snprintf(m, sizeof m, "  SEQ let go: the page whole again, as a whole redraw draws it (%u differ)", (unsigned)bad);
+    check(m, hl_b == HL_NONE && lcd_ovl == OVL_NONE && bad == 0u);
     later(NUDGE_MS + 100u);
 
     tap(BTN_PLAY);                                      /* playing: the playhead redraws its cells while SEQ's layer shows */
@@ -112,12 +127,14 @@ static void held_shrink_suite(void)
     memcpy(was, fb, sizeof was);
     ui_full = 1;
     loop();
-    for (y = OVL_SY0, bad = 0; y < HB_SY; y++)
-        for (x = 0; x < OVL_SX; x++)
-            bad += fb[y * 240u + x] != was[y * 240u + x];
-    snprintf(m, sizeof m, "  playing: the playhead's partial redraws land as a whole redraw of the shrunk page does (%u differ)", (unsigned)bad);
+    for (i = 0, bad = 0; i < 240u * 240u; i++)
+        bad += fb[i] != was[i];
+    snprintf(m, sizeof m, "  playing: the playhead's partial redraws land as a whole redraw does, the layer untouched (%u differ)", (unsigned)bad);
     check(m, hl_side == (HL_KEYS | HL_BAR) && eng_transport_running() && bad == 0u);
     held_up(BTN_SEQ);
+    bad = fb_stale();
+    snprintf(m, sizeof m, "  let go while playing: nothing of the layer left (%u differ)", (unsigned)bad);
+    check(m, bad == 0u);
     tap(BTN_PLAY);
     blocks(400);
     later(NUDGE_MS + 100u);
@@ -139,17 +156,18 @@ static void held_suite(void)
     eng_arm_mask(s64(0));
     later(NUDGE_MS + 100u);
 
-    held_shrink_suite();
+    held_overlay_suite();
 
-    /* ---- REC: the key side alone (black n arms track n), the page whole beside it; on the SEQ page white n step records */
+    /* ---- REC: the key side alone (black n arms track n), over the page's right edge; on the SEQ page white n step records */
     page_show(0);
     eng_arm_mask(s64(0));
     later(NUDGE_MS + 100u);
     held_down(BTN_REC, HL_VIEW_MS - 100u);
     check("REC held 0.5 s: no layer yet", hl_b == HL_NONE);
     later(200u);
-    check("REC held 0.7 s on a device page: its key side alone, the page whole beside it (D-920's ARM: line gone)",
-          hl_b == HL_REC && hl_side == HL_KEYS && lcd_ovl == OVL_SIDE && bar_w == BAR_W_SIDE && on_screen("arm")
+    check("REC held 0.7 s on a device page: its key side alone over the page's right edge, the footer whole (D-920's ARM: line gone)",
+          hl_b == HL_REC && hl_side == HL_KEYS && lcd_ovl == OVL_HELD && lcd_ovl_kx == OVL_SX && lcd_ovl_ky1 == OVL_SY1
+          && lcd_ovl_by == 240u && on_screen("arm")
           && on_screen_whole("DRUMS") && on_screen_whole("PATTERN") && !on_screen("ARM:"));
     check("  black keys 1, 2 the tracks (plain), 3..8 grey (no track), the white keys plain and blank (they play)",
           hk_black(0) == P_NIGHT && hk_black(1) == P_NIGHT && hk_black(2) == P_DIM && hk_black(7) == P_DIM && hk_white(0) == P_SAND
@@ -207,8 +225,8 @@ static void held_suite(void)
     held_up(BTN_ACC);
     later(NUDGE_MS + 100u);
     held_down(BTN_LFO, HL_VIEW_MS + 100u);
-    check("LFO held on the drum grid: white n ties step n on the keys, FX row drone in the bar, the page at 3/5",
-          hl_b == HL_LFO && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_SHRINK && on_screen("tie") && on_screen("row drone")
+    check("LFO held on the drum grid: white n ties step n on the keys, FX row drone in the bar, over the page",
+          hl_b == HL_LFO && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("tie") && on_screen("row drone")
           && on_screen("LFO +"));
     held_snap("lfo-drum");
     held_up(BTN_LFO);
@@ -216,7 +234,7 @@ static void held_suite(void)
     held_seq_page(1);
     held_down(BTN_ACC, HL_VIEW_MS + 100u);
     check("FX held on the piano roll: its bar alone (KEYS accent stays in the list, D-1901), the page whole",
-          hl_b == HL_FX && hl_side == HL_BAR && lcd_ovl == OVL_BAR && on_screen("KEYS") && on_screen("accent"));
+          hl_b == HL_FX && hl_side == HL_BAR && lcd_ovl == OVL_HELD && on_screen("KEYS") && on_screen("accent"));
     held_snap("fx-roll");
     held_up(BTN_ACC);
     later(NUDGE_MS + 100u);
@@ -242,7 +260,7 @@ static void held_suite(void)
     held_seq_page(1);
     held_down(BTN_SEL, HL_VIEW_MS + 100u);
     enc(0, 1);                                          /* SEL + SELECT (nudge): the key side closes, the bar stays */
-    check("  SEL + SELECT: the view a pitch on; the keys close, the bar alone (rule C)", hl_side == HL_BAR && lcd_ovl == OVL_BAR);
+    check("  SEL + SELECT: the view a pitch on; the keys close, the bar alone (rule C)", hl_side == HL_BAR && lcd_ovl == OVL_HELD);
     held_up(BTN_SEL);
     check("  let go: no SONG page (a combination was used)", page == PAGE_SEQ && hl_b == HL_NONE);
     later(NUDGE_MS + 100u);
@@ -270,7 +288,7 @@ static void held_suite(void)
     held_down(BTN_ENV, HL_VIEW_MS - 100u);
     check("ENV held 0.5 s: no layer yet", hl_b == HL_NONE);
     later(200u);
-    check("ENV held 0.7 s: its bar alone, one line: SAVE save preset", hl_b == HL_ENV && hl_side == HL_BAR && lcd_ovl == OVL_BAR
+    check("ENV held 0.7 s: its bar alone, one line: SAVE save preset", hl_b == HL_ENV && hl_side == HL_BAR && lcd_ovl == OVL_HELD
           && lcd_ovl_by == 240u - 5u - HB_PITCH && on_screen("ENV +") && on_screen("save preset"));
     held_snap("env-device");
     held_up(BTN_ENV);
@@ -288,14 +306,14 @@ static void held_suite(void)
 
     /* ---- HOME: the palette and its bar; a key keeps the palette alone, as D-942's keys always did */
     held_down(BTN_HOME, PAL_VIEW_MS + 50u);
-    check("HOME held 0.35 s on a device page: the palette, HOME's bar under the page at 3/5", hl_b == HL_HOME && pal_view
-          && lcd_ovl == OVL_SHRINK && on_screen("patches") && on_screen("MIDI learn"));
+    check("HOME held 0.35 s on a device page: the palette, HOME's bar over the page's foot", hl_b == HL_HOME && pal_view
+          && lcd_ovl == OVL_HELD && on_screen("patches") && on_screen("MIDI learn"));
     held_snap("home-device");
     panel_keys(1u << 0);                                /* HOME + a white key (no palette key): taken; the bar closes */
     loop();
     panel_keys(0);
     loop();
-    check("  HOME + a key: the palette alone, the page whole beside it (rule C)", pal_view && hl_side == HL_KEYS && lcd_ovl == OVL_SIDE
+    check("  HOME + a key: the palette alone, the bar gone (rule C)", pal_view && hl_side == HL_KEYS && lcd_ovl == OVL_HELD
           && !on_screen("MIDI learn"));
     held_up(BTN_HOME);
     check("  let go: nothing else (HOME's release only closes it, D-942)", hl_b == HL_NONE && !pal_view && !lcd_ovl && page == 0u);
@@ -311,7 +329,7 @@ static void held_suite(void)
     /* ---- more pages: SEQ on the roll and after a mute, HOME in the menu, FX on the SONG page, SEL on a big kit */
     held_seq_page(1);
     held_down(BTN_SEQ, HL_VIEW_MS + 100u);
-    check("SEQ held on the piano roll: the tracks on its keys, the roll at 3/5, its bar", hl_b == HL_SEQ
+    check("SEQ held on the piano roll: the tracks on its keys, its bar, the roll full size under them", hl_b == HL_SEQ
           && hl_side == (HL_KEYS | HL_BAR) && on_screen_whole("PATTERN") && on_screen("swing note"));
     held_snap("seq-roll");
     held_up(BTN_SEQ);
@@ -322,8 +340,8 @@ static void held_suite(void)
     loop();
     panel_keys(0);
     loop();
-    check("SEQ + black key 1 on the drum grid: KICK muted, its key grey, the keys alone beside the whole grid",
-          hl_side == HL_KEYS && lcd_ovl == OVL_SIDE && hk_black(0) == P_DIM && rows_any((uint32_t)drums));
+    check("SEQ + black key 1 on the drum grid: KICK muted, its key grey, the keys alone over the grid",
+          hl_side == HL_KEYS && lcd_ovl == OVL_HELD && hk_black(0) == P_DIM && rows_any((uint32_t)drums));
     held_snap("seq-drum-afterkey");
     panel_keys(1u << 1);
     loop();
@@ -347,8 +365,8 @@ static void held_suite(void)
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
     held_down(BTN_HOME, PAL_VIEW_MS + 50u);
-    check("HOME held in the settings menu: the palette alone (PRESET's patches are the menu's own there), the page beside it",
-          page == PAGE_MENU && hl_b == HL_HOME && hl_side == HL_KEYS && lcd_ovl == OVL_SIDE);
+    check("HOME held in the settings menu: the palette alone (PRESET's patches are the menu's own there)",
+          page == PAGE_MENU && hl_b == HL_HOME && hl_side == HL_KEYS && lcd_ovl == OVL_HELD);
     held_snap("home-menu");
     held_up(BTN_HOME);
     tap(BTN_GLO);

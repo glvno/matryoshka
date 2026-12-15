@@ -131,7 +131,7 @@ static void teach_suite(void)
     check("PLAY held 0.5 s: no layer yet", hl_b == HL_NONE && !on_screen("tap tempo"));
     later(200u);
     check("PLAY held 0.7 s: its bar alone across the foot (PRESET tempo, GLO tap tempo), TEMPO 97 in the top bar (D-920)",
-          hl_b == HL_PLAY && hl_side == HL_BAR && lcd_ovl == OVL_BAR && on_screen("PLAY +") && on_screen("tempo")
+          hl_b == HL_PLAY && hl_side == HL_BAR && lcd_ovl == OVL_HELD && on_screen("PLAY +") && on_screen("tempo")
           && on_screen("tap tempo") && nudged(MSG_TEMPO "97"));
     nudge_snap("play-held");
     check("  the top bar's message ends: the screen as a whole redraw, the bar kept", nudge_ends_whole() && hl_b == HL_PLAY);
@@ -265,8 +265,8 @@ static void seq_side_suite(void)
     seq_hold(HL_VIEW_MS - 100u);
     check("SEQ held 0.5 s on a device page: no layer yet", hl_b == HL_NONE && !on_screen("SEQ +"));
     later(200u);
-    check("SEQ held 0.7 s: its key side (mute, solo) and its bar, the page at 3/5 between them (D-1486, D-1901)",
-          hl_b == HL_SEQ && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_SHRINK && on_screen("SEQ +") && bar_w == BAR_W_FULL);
+    check("SEQ held 0.7 s: its key side (mute, solo) and its bar, both over the page (D-1486, D-1901)",
+          hl_b == HL_SEQ && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("SEQ +"));
     check("  it lists mute and solo on the keys, play once, fill, the latched fill and undo in the bar, no row of the SEQ page",
           on_screen("mute") && on_screen("solo") && on_screen("play once") && on_screen("latch fill") && on_screen("undo")
           && !on_screen("copy") && !on_screen("double"));
@@ -276,9 +276,9 @@ static void seq_side_suite(void)
     loop();
     panel_keys(0);
     loop();
-    check("  SEQ + black key 1: DRUMS' row muted; the bar closes, the keys stay, the page whole beside them (rule C)",
-          (eng_steps_muted((uint32_t)drums) || rows_any((uint32_t)drums)) && hl_side == HL_KEYS && lcd_ovl == OVL_SIDE
-          && bar_w == BAR_W_SIDE && !on_screen("play once"));
+    check("  SEQ + black key 1: DRUMS' row muted; the bar closes, the keys stay (rule C)",
+          (eng_steps_muted((uint32_t)drums) || rows_any((uint32_t)drums)) && hl_side == HL_KEYS && lcd_ovl == OVL_HELD
+          && lcd_ovl_by == 240u && !on_screen("play once"));
     check("  .. its key grey", px(239u, KS_Y0 + KS_P - KS_BT / 2u + 1u) == P_DIM);
     panel_keys(1u << 1);
     loop();
@@ -288,7 +288,7 @@ static void seq_side_suite(void)
           && px(239u, KS_Y0 + KS_P - KS_BT / 2u + 1u) == P_NIGHT);
     seq_let_go();
     check("  SEQ let go: the layer goes, the page whole again, no SEQ page (a combination was used)",
-          hl_b == HL_NONE && lcd_ovl == OVL_NONE && bar_w == BAR_W_FULL && page == 0u && !on_screen("SEQ +"));
+          hl_b == HL_NONE && lcd_ovl == OVL_NONE && page == 0u && !on_screen("SEQ +"));
     later(NUDGE_MS + 100u);
     check("  the hint line back", on_screen_start(hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN));
 
@@ -313,8 +313,8 @@ static void seq_side_suite(void)
           && on_screen("clear") && on_screen("clear all") && on_screen("swing note"));
     nudge_snap("seq-held-seq");
     enc(1, 1);                                          /* SEQ + ALGO: the pattern shifted; the keys close, the bar re-flows */
-    check("  SEQ + ALGO (shift): the key side closes, the bar alone across the foot, the page whole above it (rule C)",
-          hl_side == HL_BAR && lcd_ovl == OVL_BAR && lcd_ovl_by > HB_SY && !on_screen("mute") && on_screen("double"));
+    check("  SEQ + ALGO (shift): the key side closes, the bar alone across the whole foot (rule C)",
+          hl_side == HL_BAR && lcd_ovl == OVL_HELD && lcd_ovl_kx == 240u && px(4u, lcd_ovl_by) == P_SKY && !on_screen("mute") && on_screen("double"));
     nudge_snap("seq-held-seq-knob");
     enc(1, -1);
     seq_let_go();
