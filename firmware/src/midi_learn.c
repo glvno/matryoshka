@@ -105,7 +105,7 @@ static int map_switch(uint32_t m, uint32_t j)
         return 0;
     d = &DEFS[t];
     n = def_nchoice(d, j);
-    return n == 2u || (!n && d->pmin[j] == 0 && d->pmax[j] == 65536 && def_pinc(d, j) == 65536);
+    return n == 2u || (!n && def_pmin(d, j) == 0 && def_pmax(d, j) == 65536 && def_pinc(d, j) == 65536);
 }
 
 /* is a learn under way? 1: learn mode waits for a knob or a drum key, 2: a row waits for a control, 3: a drum row waits
@@ -439,8 +439,8 @@ static int map_midi(uint32_t src, uint32_t raw)
             return 1;
         if (map_switch(m, j) && t >= 0) {               /* a switch: to the end it is further from */
             const def_t *d = &DEFS[t];
-            int32_t span = d->pmax[j] - d->pmin[j];
-            int32_t at = span > 0 ? (int32_t)(((int64_t)(eng_get_param(m, j) - d->pmin[j]) * 255) / span) : 0;
+            int32_t span = def_pmax(d, j) - def_pmin(d, j);
+            int32_t at = span > 0 ? (int32_t)(((int64_t)(eng_get_param(m, j) - def_pmin(d, j)) * 255) / span) : 0;
             u = ((at > hi ? at - hi : hi - at) < (at > lo ? at - lo : lo - at) ? lo : hi) * 65536 / 255;
         } else                                          /* (the velocity 1..127 across the ends, as a CC's value) */
             u = (int32_t)(((int64_t)lo * 65536 + (int64_t)(hi - lo) * (int32_t)(raw * 65536u / 127u)) / 255);

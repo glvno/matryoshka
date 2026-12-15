@@ -589,7 +589,7 @@ static int grow_test(int n, char **argv)
             CHECK(at);
             d = &DEFS[m1_cur[at] & 0x7Fu];
             for (j = 0; j < d->npar; j++) {
-                int32_t v = d->pmin[j] + (d->pmax[j] - d->pmin[j]) / 2;
+                int32_t v = def_pmin(d, j) + (def_pmax(d, j) - def_pmin(d, j)) / 2;
                 if (DEF_FIXED(m1_cur[at] & 0x7Fu, j) || eng_tempo_row(m, j))
                     continue;
                 if (d->pchoice && d->pchoice[j])
@@ -1266,7 +1266,7 @@ static int param_range_test(const char *path)
         const struct { uint32_t m, p; int32_t v; } bad[] = {
             {ch, CHORUS_P_DEPTH, -2 * ENG_ONE}, {ch, CHORUS_P_DEPTH, 2 * ENG_ONE}, {ch, CHORUS_P_DEPTH, -1},
             {ch, CHORUS_P_DEPTH, ENG_ONE + 1}, {ch, DEFS[T_CHORUS].npar, ENG_ONE / 2}, {ch, 7, 0},
-            {dl, DELAY_P_TIME, DELAY_TIME_TOP + 1}, {dl, DELAY_P_LENGTH, DEFS[T_DELAY].pmin[DELAY_P_LENGTH]},
+            {dl, DELAY_P_TIME, DELAY_TIME_TOP + 1}, {dl, DELAY_P_LENGTH, def_pmin(&DEFS[T_DELAY], DELAY_P_LENGTH)},
             {(uint32_t)eng_nmodules(), 0, 0}, {255, 1, -2 * ENG_ONE},
         };
         for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {

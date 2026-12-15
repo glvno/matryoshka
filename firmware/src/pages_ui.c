@@ -173,7 +173,7 @@ static int32_t dly_k(uint32_t m)
 static int32_t row_top(uint32_t m, uint32_t j, const def_t *d)
 {
     if (eng_type(m) == T_SELECT && j == SELECT_P_POS)
-        return clampi((eng_get_param(m, SELECT_P_COUNT) + 32768) >> 16, 2, (int32_t)(d->pmax[j] >> 16)) << 16;
+        return clampi((eng_get_param(m, SELECT_P_COUNT) + 32768) >> 16, 2, (int32_t)(def_pmax(d, j) >> 16)) << 16;
     if (eng_type(m) == T_DELAY && j == DELAY_P_TIME && eng_get_param(m, DELAY_P_SYNC) < 32768) {   /* a free Delay's time: up to
                                                      * its length times its rate's k, half of it with ping-pong (modules.ts delayReach) */
         int32_t l = clampi((eng_get_param(m, DELAY_P_LENGTH) + 32768) >> 16, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX) * dly_k(m);
@@ -229,7 +229,7 @@ static int row_set_by(uint32_t m, uint32_t j)
             if (pg_mem(d, k) == (uint32_t)src)
                 s = pg_dev[d].name, n = pg_dev[d].nlen;
     if (!s || !n)
-        s = DEFS[eng_type((uint32_t)src)].name, n = str_len(s);
+        s = def_name(&DEFS[eng_type((uint32_t)src)]), n = str_len(s);
     put(t, "SET BY ");
     caps(t + 7, s, n, sizeof t - 8u);
     ui_msg(t, 1200);
@@ -273,9 +273,9 @@ static void more_set(const uint8_t *x, int32_t v)
             continue;
         d = &DEFS[eng_type(m)];
         if (dp_ph != DP_PH_BIN)
-            eng_preset_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
+            eng_preset_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
         if (dp_ph != DP_PH_ENG)
-            m1_patch_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));
+            m1_patch_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));
     }
 }
 
@@ -495,7 +495,7 @@ static void pages_plain(uint32_t m, const char *name, uint32_t nlen)
     n = t == T_DX7 ? DX7_NPAGES : (d->npar + PG_ROWS - 1u) / PG_ROWS;
     if (!n || pg_npage + n > PG_PAGES)
         return;
-    pg_dev[pg_ndev].name = d->name;
+    pg_dev[pg_ndev].name = def_name(d);
     if (t == T_STEPS) {                                 /* a Steps track: its name if it has one, else STEPS (#196) */
         m1_track_name(m, pg_tname[pg_ndev]);
         if (pg_tname[pg_ndev][0])
@@ -743,7 +743,7 @@ static void pages_build(void)
     for (d = 0; d < pg_ndev; d++)                       /* (rule T on an assembly's name: its first member's type) */
         if (!pg_dev[d].name) {
             int t = pg_dev[d].nmem ? eng_type(pg_mem(d, 0)) : -1;
-            pg_dev[d].name = t >= 0 ? DEFS[t].name : "";
+            pg_dev[d].name = t >= 0 ? def_name(&DEFS[t]) : "";
             pg_dev[d].nlen = (uint8_t)str_len(pg_dev[d].name);
             for (g = pg_dev[d].pg0; g < pg_dev[d].pg0 + pg_dev[d].npg; g++)
                 if (!pg_page[g].name)                   /* (its pages named after it) */
@@ -826,7 +826,7 @@ static int32_t eff_now(uint32_t m, uint32_t j, const def_t *d, int32_t v)
                 pg_lag[k].on = 0;
                 return e;
             }
-            return clampi(e + (v - pg_lag[k].was), d->pmin[j], DEF_TOP(d, j));
+            return clampi(e + (v - pg_lag[k].was), def_pmin(d, j), DEF_TOP(d, j));
         }
     return e;
 }
@@ -1030,7 +1030,7 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
         if (fine) {                                     /* a fine click: 1/1000, raised to the editor's step, never past the click */
             int32_t was = eng_get_param(m, j), f = eng_step_param(m, j, clicks * (fast ? 5 : 1), 65), st = def_pstep(d, j);
             if (st && f != was && (f > was ? f - was : was - f) < st)
-                f = clampi(was + (clicks > 0 ? st : -st), d->pmin[j], d->pmax[j]);
+                f = clampi(was + (clicks > 0 ? st : -st), def_pmin(d, j), def_pmax(d, j));
             *v = clicks > 0 ? (f < *v ? f : *v) : (f > *v ? f : *v);
         }
     } else {
@@ -1038,7 +1038,7 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
                                                      * click at a lower rate, #659, so the knob spans the longer reach alike) */
         if (fine)                                       /* a fine click: a tenth of a click, never under the editor's step */
             inc = def_pstep(d, j) > inc / 10 ? def_pstep(d, j) : inc / 10;
-        *v = clampi(eng_get_param(m, j) + clicks * (fast ? 5 : 1) * inc, d->pmin[j], row_top(m, j, d));   /* (past pmax: a stretch) */
+        *v = clampi(eng_get_param(m, j) + clicks * (fast ? 5 : 1) * inc, def_pmin(d, j), row_top(m, j, d));   /* (past pmax: a stretch) */
     }
     return 0;
 }
@@ -1094,7 +1094,7 @@ static int pages_lock_turn(const ppage_t *pg, uint32_t k, int32_t cur, int32_t c
     } else if (eng_param_is_log(m, j))
         *v = eng_step_value(m, j, cur, clicks * (fast ? 5 : 1), 655);
     else
-        *v = clampi(cur + clicks * (fast ? 5 : 1) * def_pinc(d, j) * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1), d->pmin[j], row_top(m, j, d));
+        *v = clampi(cur + clicks * (fast ? 5 : 1) * def_pinc(d, j) * (eng_type(m) == T_DELAY && j == DELAY_P_TIME ? dly_k(m) : 1), def_pmin(d, j), row_top(m, j, d));
     return 0;
 }
 
@@ -1121,7 +1121,7 @@ static int row_set_unit(const ppage_t *pg, uint32_t k, int32_t u, uint32_t *mod,
         int32_t n = (int32_t)def_nchoice(d, j);
         *v = (int32_t)((((int64_t)u * (n - 1)) + 32768) >> 16) << 16;
     } else if (row_top(m, j, d) != DEF_TOP(d, j)) {      /* a Selector's position: over the positions in use */
-        int32_t lo = d->pmin[j] >> 16, hi = row_top(m, j, d) >> 16;
+        int32_t lo = def_pmin(d, j) >> 16, hi = row_top(m, j, d) >> 16;
         *v = (lo + (int32_t)((((int64_t)u * (hi - lo)) + 32768) >> 16)) << 16;
     } else {
         *v = value_of(d, j, u);
@@ -1196,9 +1196,9 @@ static uint32_t pages_cc(uint32_t k)
     {
         const def_t *d = &DEFS[eng_type(pg->mod[k])];
         uint32_t j = pg->par[k];
-        int32_t v = eng_get_param(pg->mod[k], j), lo = d->pmin[j], u;
-        if (d->ptop && d->pchoice && d->pchoice[j])     /* a choice list past pmax (a stretch): over every choice, as pages_set_unit */
-            u = (int32_t)(((int64_t)(clampi(v, lo, d->ptop[j]) - lo) << 16) / (d->ptop[j] - lo));
+        int32_t v = eng_get_param(pg->mod[k], j), lo = def_pmin(d, j), u;
+        if (d->stretch && d->pchoice && d->pchoice[j])     /* a choice list past its max (a stretch): over every choice, as pages_set_unit */
+            u = (int32_t)(((int64_t)(clampi(v, lo, DEF_TOP(d, j)) - lo) << 16) / (DEF_TOP(d, j) - lo));
         else if (row_top(pg->mod[k], j, d) != DEF_TOP(d, j))   /* a Selector's position: over the positions in use */
             u = (int32_t)(((int64_t)(clampi(v, lo, row_top(pg->mod[k], j, d)) - lo) << 16) / (row_top(pg->mod[k], j, d) - lo));
         else
@@ -1329,8 +1329,8 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
                 put(unit + str_len(unit), " " MSG_8THS)[0] = 0;
         }
         if (top != DEF_TOP(d, j)) {                     /* a Selector's position: the bar spans the positions in use */
-            *base = (uint32_t)(((int64_t)(clampi(v, d->pmin[j], top) - d->pmin[j]) * width) / (top - d->pmin[j]));
-            *live = (uint32_t)(((int64_t)(clampi(e, d->pmin[j], top) - d->pmin[j]) * width) / (top - d->pmin[j]));
+            *base = (uint32_t)(((int64_t)(clampi(v, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
+            *live = (uint32_t)(((int64_t)(clampi(e, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
         } else {
             *base = param_bar(d, j, v, width);
             *live = param_bar(d, j, e, width);
@@ -2789,7 +2789,8 @@ static uint32_t row_sig(uint32_t h, const char *s, uint32_t n)
         h = (h ^ (uint8_t)s[i]) * 16777619u;
     return h;
 }
-static uint32_t row_sig_word(uint32_t h, uint32_t v)
+/* h with v's four bytes mixed in, low first (FNV-1a) */
+static uint32_t fnv_word(uint32_t h, uint32_t v)
 {
     uint32_t i;
     for (i = 0; i < 4u; i++, v >>= 8)
@@ -2873,9 +2874,9 @@ static void env_row(uint32_t d, uint32_t i)
         if ((n = str_len(pre)) != 0u && n < pl && pn[pl - 1u] == '*')
             pre[n - 1u] = '*';                          /* (cut short: the asterisk stays) */
     }
-    h = row_sig_word(row_sig_word(2166136261u, d), (uint32_t)on << 16 | mark_w << 8 | (uint32_t)hue);
+    h = fnv_word(fnv_word(2166136261u, d), (uint32_t)on << 16 | mark_w << 8 | (uint32_t)hue);
     h = row_sig(row_sig(row_sig(h, name, str_len(name) + 1u), pre, str_len(pre) + 1u), st, str_len(st) + 1u);
-    h = row_sig_word(h, (uint32_t)env_armed(d)) | 2u;   /* (never 0 or 1) */
+    h = fnv_word(h, (uint32_t)env_armed(d)) | 2u;   /* (never 0 or 1) */
     if (list_shown[i] == h)
         return;
     list_shown[i] = h;
@@ -3441,7 +3442,7 @@ static void pb_more(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
         if (!ds_row_ok(s, m, p) || (p & POLY_ROW))
             continue;
-        pb_param(s, m, p, clampi(v, DEFS[s->type[m]].pmin[p], DEF_TOP(&DEFS[s->type[m]], p)));
+        pb_param(s, m, p, clampi(v, def_pmin(&DEFS[s->type[m]], p), DEF_TOP(&DEFS[s->type[m]], p)));
     }
 }
 /* pb's device's preset name is name as the extras keep it (dev_text.h), in any case */
@@ -3715,7 +3716,7 @@ static int ds_rows_ok(const dp_at_t *s, uint32_t at)
         if (p & POLY_ROW) {
             if (pr_at[at] % 65536 || pr_at[at] < ((p & 0x7Fu) == ENG_POLY_PARTS ? 65536 : 0) ||
                 pr_at[at] / 65536 > poly_max(p & 0x7Fu)) return 0;
-        } else if (pr_at[at] < DEFS[ds_type(s, m)].pmin[p] || pr_at[at] > DEF_TOP(&DEFS[ds_type(s, m)], p)) return 0;
+        } else if (pr_at[at] < def_pmin(&DEFS[ds_type(s, m)], p) || pr_at[at] > DEF_TOP(&DEFS[ds_type(s, m)], p)) return 0;
     }
     return 1;
 }
@@ -3804,7 +3805,7 @@ static int ds_check(dp_at_t *s, int n)
         for (c = 0; c < DP_FX_N[kind]; c++, at++)
             for (t = 0; t < count; t++) {
                 if (!ds_fx_binding(s, stage, c, t, &m, &p) ||
-                    pr_at[at] < DEFS[ds_type(s, m)].pmin[p] || pr_at[at] > DEF_TOP(&DEFS[ds_type(s, m)], p) ||
+                    pr_at[at] < def_pmin(&DEFS[ds_type(s, m)], p) || pr_at[at] > DEF_TOP(&DEFS[ds_type(s, m)], p) ||
                     (kind == ENG_FX_REVERB && c == 2u && (pr_at[at] < 0 || pr_at[at] > 65536))) return 0;
             }
     }
@@ -4502,7 +4503,7 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
         if (!row_ok(m, p) || (p & POLY_ROW)) continue;
-        if (dp_param_set(m, p, clampi(value, DEFS[eng_type(m)].pmin[p], DEF_TOP(&DEFS[eng_type(m)], p))))
+        if (dp_param_set(m, p, clampi(value, def_pmin(&DEFS[eng_type(m)], p), DEF_TOP(&DEFS[eng_type(m)], p))))
             x = dev_row_more(d, mod, par);             /* a grown record moved the row extras too */
     }
 }
@@ -5438,35 +5439,28 @@ static uint32_t dn_sig[PG_DEVS] UI_POOL;               /* what device d's answer
 static uint16_t dn_entry[PG_DEVS] UI_POOL;             /* N4: the list entry whose values it has (set to none), DN_NONE */
 static uint8_t dn_flag[PG_DEVS] UI_POOL;               /* DN_STAR */
 
-static uint32_t dn_mix(uint32_t h, uint32_t v)
-{
-    uint32_t i;
-    for (i = 0; i < 4u; i++, v >>= 8)
-        h = (h ^ (v & 255u)) * 16777619u;
-    return h;
-}
 /* device d's values (and its drawer's, on/off too) mixed into h */
 static uint32_t dn_vals(uint32_t h, uint32_t d)
 {
     uint32_t i, e, first, cnt;
     for (i = 0; i < pg_dev[d].nrows; i++)
-        h = dn_mix(h, (uint32_t)dp_row_value(d, i));
+        h = fnv_word(h, (uint32_t)dp_row_value(d, i));
     if (dp_drawer(d, &first, &cnt))
         for (e = first; e < first + cnt; e++) {
             uint32_t ed = pages_dev_of(eng_fx_device(e));
-            h = dn_mix(h, (uint32_t)eng_fx_on(e));
+            h = fnv_word(h, (uint32_t)eng_fx_on(e));
             for (i = 0; ed < pg_ndev && i < pg_dev[ed].nrows; i++)
-                h = dn_mix(h, (uint32_t)dp_row_value(ed, i));
+                h = fnv_word(h, (uint32_t)dp_row_value(ed, i));
         }
     return h | 1u;
 }
 /* device d's preset, its values (and its drawer's), the store and the patch, as one number (never 0) */
 static uint32_t dn_sig_of(uint32_t d)
 {
-    uint32_t h = dn_mix(dn_mix(dn_mix(2166136261u, dn_epoch), ps_seq), pages_gen()), i;
-    h = dn_mix(h, pg_pstructure[d]);
+    uint32_t h = fnv_word(fnv_word(fnv_word(2166136261u, dn_epoch), ps_seq), pages_gen()), i;
+    h = fnv_word(h, pg_pstructure[d]);
     for (i = 0; i < 16u && pg_pname[d][i]; i++)
-        h = dn_mix(h, (uint8_t)pg_pname[d][i]);
+        h = fnv_word(h, (uint8_t)pg_pname[d][i]);
     return dn_vals(h, d);
 }
 /* every device's values as the patch loaded or was last saved (SAVE keeps only devices changed since: fm1_save.h, as the

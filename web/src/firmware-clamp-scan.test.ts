@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The FM-1 clamps every parameter to its range as a patch loads (and on eng_set_param / eng_knob_param): Q16 value v of
-// parameter j of def d kept within [pmin[j], par_reach(d, j)] (DEF_TOP, the Delay's time DELAY_TIME_TOP), the Output level
+// parameter j of def d kept within [def_pmin(d, j), par_reach(d, j)] (DEF_TOP, the Delay's time DELAY_TIME_TOP), the Output level
 // past its top to its default. Owner ruling 2026-12-05: those bounds change no factory, community or example value. This
 // scans every patch (as loaded and as written before validatePatch clamped it), both morph sides, and every factory device
 // preset applied to each instrument, against the firmware's bounds plus PAR_LIMITS below.
@@ -43,7 +43,7 @@ const PAR_LIMITS: { type: string; param: string; lo: number; hi: number }[] = [
 ];
 const DELAY_REACH_MAX = 15200;   // firmware/src/defs.h: engine.c DELAY_TIME_TOP = DELAY_REACH_MAX * ENG_ONE
 
-/** firmware bounds, Q16: [pmin, par_reach], widened by PAR_LIMITS */
+/** firmware bounds, Q16: [def_pmin, par_reach], widened by PAR_LIMITS */
 function fwBounds(type: string, pd: ParamDef, limits = true): [number, number] {
   const l = limits ? PAR_LIMITS.find((x) => x.type === type && x.param === pd.name) : undefined;
   if (l) return [toQ16(l.lo), toQ16(l.hi)];

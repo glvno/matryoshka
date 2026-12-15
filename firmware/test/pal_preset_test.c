@@ -237,8 +237,8 @@ static void plain_and_poly(void)
     for (k = 0; k < pg_dev[d].nrows; k++) {             /* (and a plain row elsewhere) */
         uint32_t m = pg_dev[d].rows[2u * k], p = pg_dev[d].rows[2u * k + 1u];
         if (m != 0xFFu && !(p & POLY_ROW) && row_ok(m, p) && !DEF_FIXED((uint32_t)eng_type(m), p)
-            && DEFS[eng_type(m)].pmin[p] < DEF_TOP(&DEFS[eng_type(m)], p)) {
-            vals[k] = vals[k] == DEFS[eng_type(m)].pmin[p] ? DEF_TOP(&DEFS[eng_type(m)], p) : DEFS[eng_type(m)].pmin[p];
+            && def_pmin(&DEFS[eng_type(m)], p) < DEF_TOP(&DEFS[eng_type(m)], p)) {
+            vals[k] = vals[k] == def_pmin(&DEFS[eng_type(m)], p) ? DEF_TOP(&DEFS[eng_type(m)], p) : def_pmin(&DEFS[eng_type(m)], p);
             break;
         }
     }
@@ -283,8 +283,8 @@ static void scoped(void)
     for (k = 0; k < rows; k++) {                        /* (a synth row away from the fixture's too) */
         uint32_t m = pg_dev[d].rows[2u * k], p = pg_dev[d].rows[2u * k + 1u];
         if (m != 0xFFu && !(p & POLY_ROW) && row_ok(m, p) && !DEF_FIXED((uint32_t)eng_type(m), p)
-            && DEFS[eng_type(m)].pmin[p] < DEF_TOP(&DEFS[eng_type(m)], p)) {
-            vals[k] = vals[k] == DEFS[eng_type(m)].pmin[p] ? DEF_TOP(&DEFS[eng_type(m)], p) : DEFS[eng_type(m)].pmin[p];
+            && def_pmin(&DEFS[eng_type(m)], p) < DEF_TOP(&DEFS[eng_type(m)], p)) {
+            vals[k] = vals[k] == def_pmin(&DEFS[eng_type(m)], p) ? DEF_TOP(&DEFS[eng_type(m)], p) : def_pmin(&DEFS[eng_type(m)], p);
             break;
         }
     }
@@ -390,8 +390,8 @@ static void drawer(void)
     for (i = 0; i < pg_dev[ed].nrows; i++) {            /* (a row of the first effect moved) */
         uint32_t m = pg_dev[ed].rows[2u * i], p = pg_dev[ed].rows[2u * i + 1u];
         if (m != 0xFFu && !(p & POLY_ROW) && row_ok(m, p) && !DEF_FIXED((uint32_t)eng_type(m), p)
-            && DEFS[eng_type(m)].pmin[p] < DEF_TOP(&DEFS[eng_type(m)], p)) {
-            vals[rows + 1u + i] = vals[rows + 1u + i] == DEFS[eng_type(m)].pmin[p] ? DEF_TOP(&DEFS[eng_type(m)], p) : DEFS[eng_type(m)].pmin[p];
+            && def_pmin(&DEFS[eng_type(m)], p) < DEF_TOP(&DEFS[eng_type(m)], p)) {
+            vals[rows + 1u + i] = vals[rows + 1u + i] == def_pmin(&DEFS[eng_type(m)], p) ? DEF_TOP(&DEFS[eng_type(m)], p) : def_pmin(&DEFS[eng_type(m)], p);
             break;
         }
     }
@@ -556,8 +556,8 @@ static void scene_poly(void)
         mod = pg_dev[d].rows[2u * k];
         par = pg_dev[d].rows[2u * k + 1u];
         if (mod != 0xFFu && !(par & POLY_ROW) && row_ok(mod, par) && !DEF_FIXED((uint32_t)eng_type(mod), par)
-            && DEFS[eng_type(mod)].pmin[par] < DEF_TOP(&DEFS[eng_type(mod)], par)) {
-            vals[k] = vals[k] == DEFS[eng_type(mod)].pmin[par] ? DEF_TOP(&DEFS[eng_type(mod)], par) : DEFS[eng_type(mod)].pmin[par];
+            && def_pmin(&DEFS[eng_type(mod)], par) < DEF_TOP(&DEFS[eng_type(mod)], par)) {
+            vals[k] = vals[k] == def_pmin(&DEFS[eng_type(mod)], par) ? DEF_TOP(&DEFS[eng_type(mod)], par) : def_pmin(&DEFS[eng_type(mod)], par);
             break;
         }
     }

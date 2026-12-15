@@ -22,8 +22,10 @@ SPEED_ROOTS = ("fm1_alnk0_irq",)                 # hal/fm1_isr.S isr_alnk0 -> au
 # the compiler's helpers (64-bit division: div64.c; block copies: libc.c): the audio path calls them without naming them
 # in the IR
 LIBCALLS = ("__udivmoddi4", "__udivdi3", "__umoddi3", "__divdi3", "__moddi3", "memcpy", "memset")
-# the two other interrupts (the USB poll and panel scan, the second core's handshake), with all they reach, and the hot
-# code build.py moves to RAM (FAST_TEXT, passed on the command line) stay at -Os: no -Oz (minsize), linkage kept.
+# the hot code build.py moves to RAM (FAST_TEXT, passed on the command line) stays at -Os: no -Oz (minsize), linkage
+# kept. The two other interrupts (the USB poll and panel scan, the second core's handshake) and what they reach off the
+# audio path are at -Oz like the main loop (D-1136, #1904: 448 B; their time moved within 3 % either way, about 4 % of
+# core 0), and keep their audio-path helpers at -O2 (TIMING_ROOTS).
 # What FAST_TEXT's main-loop functions call (the editor link behind host_poll, panel_key, the stores, the menus), even
 # directly, is main-loop code like the rest of the UI, at -Oz (#1904: 17 KB, then 1 KB more for the direct callees,
 # D-1133: a callee at -Oz changes its caller's register use, here only in main-loop code); FAST_TEXT's audio and
@@ -148,7 +150,7 @@ def main(src, dst, *keep_out):
     body = {m.group(1): m.group(2) for m in IR_BODY.finditer(ir)}
     if [f for f in OS_KEEP if f not in body]:
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
-    timing = speed_set(ir, TIMING_ROOTS + OS_KEEP) | set(keep_out) | keep_callers
+    timing = speed_set(ir, OS_KEEP) | set(keep_out) | keep_callers
 
     def mark(m):
         name = m.group(2)

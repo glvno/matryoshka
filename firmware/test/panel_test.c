@@ -1648,7 +1648,7 @@ int main(void)
     int32_t v0;
     {
         char num[24], unit[8];
-        value_parts(&DEFS[T_LFO], LFO_P_WIDE, DEFS[T_LFO].pmin[LFO_P_WIDE], num, unit);
+        value_parts(&DEFS[T_LFO], LFO_P_WIDE, def_pmin(&DEFS[T_LFO], LFO_P_WIDE), num, unit);
         check("slow LFO endpoint displays millihertz instead of zero", !strcmp(num, "0.79") && !strcmp(unit, "mHz"));
         value_parts(&DEFS[T_LFO], LFO_P_WIDE, 55 << 16, num, unit);
         check("fast LFO endpoint displays hertz", !strcmp(num, "55.0") && !strcmp(unit, "Hz"));
@@ -1676,7 +1676,7 @@ int main(void)
             for (i = 0; i < k; i++, n++) {
                 put_param(out, d, CHOICE_REF[r].par, (int32_t)(i << 16));
                 if (strcmp(out, ref[i]) && bad++ < 8)
-                    printf("      %s %s %u: \"%s\", not \"%s\"\n", d->name, def_pname(d, CHOICE_REF[r].par), (unsigned)i, out, ref[i]);
+                    printf("      %s %s %u: \"%s\", not \"%s\"\n", def_name(d), def_pname(d, CHOICE_REF[r].par), (unsigned)i, out, ref[i]);
             }
             put_param(out, d, CHOICE_REF[r].par, -65536);   /* (past either end: the end's name) */
             bad += strcmp(out, ref[0]) != 0;
@@ -1689,16 +1689,16 @@ int main(void)
         printf("      (%u choice parameters, %u names)\n", (unsigned)rows, (unsigned)n);
         check("every choice name on the LCD is the editor's, byte for byte, stored or written by code", !bad && rows == CHOICE_REF_N && n > 0);
     }
-    {                                                       /* #396: a bent (plog 2) cutoff at its top read as at its bottom, so the
+    {                                                       /* #396: a bent (def_plog 2) cutoff at its top read as at its bottom, so the
                                                              * bar went empty at 20 kHz and the next click up landed near 20 Hz */
         uint32_t t, j, n = 0, ok = 1;
         for (t = 0; t < N_TYPES; t++) {
             const def_t *d = &DEFS[t];
             for (j = 0; j < d->npar; j++) {
                 int32_t hi, u;
-                if (!d->plog || d->plog[j] != 2)
+                if (def_plog(d, j) != 2)
                     continue;
-                hi = d->pmax[j];
+                hi = def_pmax(d, j);
                 u = unit_of(d, j, hi);
                 n++;
                 ok &= u == ENG_ONE && value_of(d, j, u) == hi && value_of(d, j, u + 655) == hi && unit_of(d, j, value_of(d, j, ENG_ONE - 655)) < ENG_ONE;
@@ -5803,7 +5803,7 @@ int main(void)
                     int32_t was = eng_get_param(mod, par), other = eng_get_param(mod, ((g + 1u) % MATRIX_NOUT) * MATRIX_NOUT + k);
                     fm1_ms += 150u;
                     enc(2u + k, TURN[t]);
-                    turned &= eng_get_param(mod, par) != was || was == DEFS[T_MATRIX].pmin[par] || was == DEFS[T_MATRIX].pmax[par];
+                    turned &= eng_get_param(mod, par) != was || was == def_pmin(&DEFS[T_MATRIX], par) || was == def_pmax(&DEFS[T_MATRIX], par);
                     if (t == 3u) {                      /* the editor sets a pin of the next column */
                         eng_set_param(mod, ((g + 1u) % MATRIX_NOUT) * MATRIX_NOUT + k, other ? 0 : 40000);
                         eng_render(al, ar, 128);
@@ -7680,7 +7680,7 @@ int main(void)
                     if (kd == 9 && t == T_MACRO) { kd = k; dd = d; gd = g; }
                     if (kf == 9 && t == T_WAVETABLE && pg->par[k] == WAVETABLE_P_FINE) { kf = k; df = d; gf = g; }
                     if (kc == 9 && DEFS[t].pchoice && DEFS[t].pchoice[pg->par[k]]) { kc = k; dc = d; gc = g; }
-                    if (kl == 9 && DEFS[t].plog && DEFS[t].plog[pg->par[k]]) { kl = k; dl = d; gl = g; }
+                    if (kl == 9 && def_plog(&DEFS[t], pg->par[k])) { kl = k; dl = d; gl = g; }
                 }
             }
         check("Elvira 2: a drone row (a Macro's value), a fine row (a wavetable's) and a choice row on its pages", kd < 9u && kf < 9u && kc < 9u);
@@ -7820,7 +7820,7 @@ int main(void)
                 panel_edges(0, 1u << BTN_HOME);
                 loop();
                 dfine = eng_get_param(m, j) - v0;
-                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", dn->name, def_pname(dn, j), (int)dc, (int)dfine, (int)def_pstep(dn, j));
+                printf("      (a log row, %s %s: a click %d, a fine click %d, the step %d)\n", def_name(dn), def_pname(dn, j), (int)dc, (int)dfine, (int)def_pstep(dn, j));
                 check("a log row, HOME held: under a click, not under the editor's step", dfine > 0 && dfine <= dc && dfine >= def_pstep(dn, j));
             } else {
                 printf("      (no log row on Elvira 2's pages)\n");

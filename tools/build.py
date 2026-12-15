@@ -56,6 +56,10 @@ SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
 # float result rounded as written (no fused multiply-add)
 FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
+# the app's code built for size takes a switch's jump table only when 60 % of its entries are cases (the compiler's 40 %
+# before; #1904: 176 B less, and no function the audio interrupt or the other interrupts reach compiles differently). The
+# speed-built audio path keeps its own density (-jump-table-density), and the loader keeps the compiler's
+APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # Functions that run from SRAM (#1072, #803): their compiled sections (-ffunction-sections: .text.NAME) are renamed
 # .fast_text.NAME in matryoshka.o before the link, so the code is the compiler's own, only placed elsewhere (app.ld .fast_text,
 # in NOINIT, copied there at boot by main.c). Only functions the compiler keeps out of line everywhere: a section attribute in
@@ -399,7 +403,7 @@ def build_app():
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
         if os.environ.get(switch, "0") not in ("0", "1"):
             raise SystemExit(f"{switch} must be 0 or 1")
-    flags = [*CFLAGS, *FPU_FLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags = [*CFLAGS, *FPU_FLAGS, *APP_SIZE_FLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
     for flag in APP_SWITCHES:      # unset: defaults in the pinned firmware source
         v = os.environ.get(flag)    # unset: the default in firmware/src/modular.c
         if v in ("0", "1"):

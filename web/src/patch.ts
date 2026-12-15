@@ -45,7 +45,7 @@ export interface ParamDef {
   /** a browser-only stretch: the browser's engine takes values up to this (the card's slider reaches it). A value past
    * `max` is a browser-only ability: the patch is over the FM-1 budget (patchbin.ts browserOnly). Linear parameters only. */
   browserMax?: number;
-  /** a stretch both engines take, past `max` (defs.h ptop): the card's slider, a typed value and the FM-1's knobs reach it,
+  /** a stretch both engines take, past `max` (defs.h DEF_TOP): the card's slider, a typed value and the FM-1's knobs reach it,
    * while the parameter inputs, macro ranges and the morph keep moving over min..max, so patches made before the stretch
    * play the same (the Steps rates 1/2 and 1/64, swing to 80 %). A base past max stays past it under modulation, and a
    * morph with a side past max moves linearly. MIDI CC knobs span every choice of a choice list, else min..max. Linear

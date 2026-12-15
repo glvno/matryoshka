@@ -64,7 +64,7 @@ static uint32_t run(const uint8_t *p, uint32_t len, int w, int *bound, int fuzz)
             const def_t *d = &DEFS[eng_type(m)];
             if (d->npar && eng_type(m) != T_FM1 && eng_type(m) != T_OUTPUT) {
                 uint32_t j = rnd(&s) % d->npar;
-                int64_t lo = d->pmin[j], hi = d->pmax[j];
+                int64_t lo = def_pmin(d, j), hi = def_pmax(d, j);
                 int32_t v = (int32_t)(lo + (int64_t)(rnd(&s) % 1024u) * (hi - lo) / 1023);
                 if (!DEF_FIXED(eng_type(m), j))
                     eng_set_param(m, j, v);

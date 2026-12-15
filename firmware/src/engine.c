@@ -684,26 +684,26 @@ static uint32_t isqrt32(uint32_t x)
 
 static void eg_reset(void);                       /* (the ear guard, after out_block) */
 static void nf_check(float *s, uint32_t n);
-/* a parameter's position in its range as Q16 0..1: linear, or logarithmic for the cutoff (plog 2: bent, the position is
+/* a parameter's position in its range as Q16 0..1: linear, or logarithmic for the cutoff (def_plog 2: bent, the position is
  * the square root of the octave fraction, so the low end gets more of the knob) */
 static int32_t unit_of(const def_t *d, uint32_t j, int32_t v)
 {
-    int32_t lo = d->pmin[j], hi = d->pmax[j];
+    int32_t lo = def_pmin(d, j), hi = def_pmax(d, j);
     v = clampi(v, lo, hi);
-    if (d->plog && d->plog[j]) {
+    if (def_plog(d, j)) {
         int32_t l0 = log2_q16((uint32_t)lo);
         int32_t t = (int32_t)(((int64_t)(log2_q16((uint32_t)v) - l0) << 16) / (log2_q16((uint32_t)hi) - l0));
-        return d->plog[j] != 2 ? t : t >= ENG_ONE ? ENG_ONE : (int32_t)isqrt32((uint32_t)t << 16);   /* (at the top t << 16 is 2^32: 0 in 32 bits, which read a cutoff at its maximum as at its minimum, #396) */
+        return def_plog(d, j) != 2 ? t : t >= ENG_ONE ? ENG_ONE : (int32_t)isqrt32((uint32_t)t << 16);   /* (at the top t << 16 is 2^32: 0 in 32 bits, which read a cutoff at its maximum as at its minimum, #396) */
     }
     return (int32_t)(((int64_t)(v - lo) << 16) / (hi - lo));
 }
 
 static int32_t value_of(const def_t *d, uint32_t j, int32_t u)
 {
-    int32_t lo = d->pmin[j], hi = d->pmax[j];
+    int32_t lo = def_pmin(d, j), hi = def_pmax(d, j);
     u = clampi(u, 0, ENG_ONE);
-    if (d->plog && d->plog[j]) {
-        int32_t l0 = log2_q16((uint32_t)lo), t = d->plog[j] == 2 ? (int32_t)(((int64_t)u * u) >> 16) : u;
+    if (def_plog(d, j)) {
+        int32_t l0 = log2_q16((uint32_t)lo), t = def_plog(d, j) == 2 ? (int32_t)(((int64_t)u * u) >> 16) : u;
         return clampi((int32_t)exp2_q16(l0 + (int32_t)(((int64_t)t * (log2_q16((uint32_t)hi) - l0)) >> 16)), lo, hi);
     }
     return lo + (int32_t)(((int64_t)u * (hi - lo)) >> 16);
@@ -819,7 +819,7 @@ typedef struct {
     int32_t att[2];                  /* attenuverters of p1, p2: Q16, -2..2 (patch.ts DEPTH_MAX, #526) */
     int32_t *par;                    /* its type's npar values in par_pool, then, when E.has_b, the morph B side (PARB): npar unit
                                       * positions (0..65535 of the range, octaves for a log parameter); par_spare until it loads */
-    uint32_t over;                   /* bit j: parameter j's B side is past pmax (a stretch, DEF_TOP): PARB(nd)[j] is B - pmin in 1/2048 */
+    uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
     uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd) */
     uint8_t locked;                  /* a P-lock (#524) can set one of its parameters (apply_cv: lock_base) */
@@ -2095,7 +2095,7 @@ static void gl_reset(void)
 /* parameter j of def d switches under the dip (a choice, or whole steps with no unit; modules.ts presetStepped) */
 static int gl_stepped(const def_t *d, uint32_t j)
 {
-    return (d->pchoice && d->pchoice[j]) || (d->pstep && def_pstep(d, j) >= ENG_ONE && !(def_pstep(d, j) & 0xFFFF) && !(d->punit && d->punit[j]));
+    return (d->pchoice && d->pchoice[j]) || (def_pstep(d, j) >= ENG_ONE && !(def_pstep(d, j) & 0xFFFF) && !def_punit_n(d, j));
 }
 /* the dip's outputs: the instrument's audio outputs a module outside it reads (with a pair's right output read through the
  * cable), or with no module named those an Output module reads; added to the ones a dip under way scales (merge) */
@@ -3431,14 +3431,14 @@ static inline int32_t par_reach(const def_t *d, uint32_t j)
 {
     return d == &DEFS[T_DELAY] && j == DELAY_P_TIME ? DELAY_TIME_TOP : DEF_TOP(d, j);
 }
-/* D-1129: v as parameter j of type t may hold it: within pmin .. par_reach, or the wider bounds patches use on purpose
+/* D-1129: v as parameter j of type t may hold it: within def_pmin .. par_reach, or the wider bounds patches use on purpose
  * (PAR_LIMITS, modules.ts limits: no factory or community patch changes); the Output's level past its top is its
  * default, never full volume (modules.ts safeDefault). The modules trust their values: past its range a value can be
  * deafening (an Output level of 13483), read out of bounds (a Chorus's depth) or turn a float state to NaN */
 static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
 {
     const def_t *d = &DEFS[t];
-    int32_t lo = d->pmin[j], hi = par_reach(d, j);
+    int32_t lo = def_pmin(d, j), hi = par_reach(d, j);
     uint32_t k;
     for (k = 0; k < PAR_LIMITS_N; k++)
         if (PAR_LIMITS[k][0] == t && PAR_LIMITS[k][1] == j) {
@@ -3864,9 +3864,9 @@ int eng_load(const uint8_t *p, uint32_t len)
                     b = nd->par[j];              /* (its A value) */
                 else if (j < n0)
                     at += 4;
-                if (d->ptop && b > d->pmax[j]) {          /* past the range (a stretch, under 32 wide: export-defs): B - pmin in 1/2048 */
+                if (d->stretch && b > def_pmax(d, j)) {   /* past the range (a stretch, under 32 wide: export-defs): B - its min in 1/2048 */
                     nd->over |= 1u << j;
-                    pb[j] = (clampi(b, d->pmin[j], d->ptop[j]) - d->pmin[j]) >> 5;
+                    pb[j] = (clampi(b, def_pmin(d, j), DEF_TOP(d, j)) - def_pmin(d, j)) >> 5;
                 } else
                     pb[j] = clampi(morph_unit(d, j, b), 0, 65535);
             }
@@ -4600,7 +4600,7 @@ void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
 }
 
 /* #1453: does the running patch have module `module` with a parameter `param` an edit sets (not a row only a load sets),
- * and is q16 a value it takes (pmin .. par_reach)? The modules trust their values: a Chorus's depth past 0..1 reads its
+ * and is q16 a value it takes (def_pmin .. par_reach)? The modules trust their values: a Chorus's depth past 0..1 reads its
  * line out of bounds */
 int eng_param_ok(uint32_t module, uint32_t param, int32_t q16)
 {
@@ -4608,7 +4608,7 @@ int eng_param_ok(uint32_t module, uint32_t param, int32_t q16)
     if (module >= E.nmod || param >= DEFS[E.node[module].type].npar || DEF_FIXED(E.node[module].type, param))
         return 0;
     d = &DEFS[E.node[module].type];
-    return q16 >= d->pmin[param] && q16 <= par_reach(d, param);
+    return q16 >= def_pmin(d, param) && q16 <= par_reach(d, param);
 }
 
 /* module m's DX7 voice changed (DX7_NDATA packed bytes, #1338: VOICE from the editor, a voice row turned on the FM-1):
@@ -4714,7 +4714,7 @@ HOT const int32_t *lock_base(const node_t *nd, const int32_t *par, uint32_t npar
                     lock_buf[lane][j] = par[j];
                 any = 1;
             }
-            lock_buf[lane][x->par[k]] = clampi(x->v, d->pmin[x->par[k]], DEF_TOP(d, x->par[k]));
+            lock_buf[lane][x->par[k]] = clampi(x->v, def_pmin(d, x->par[k]), DEF_TOP(d, x->par[k]));
         }
     }
     return any ? lock_buf[lane] : par;
@@ -4974,9 +4974,9 @@ static int32_t morph_position(uint32_t n)
  * the knob bend of unit_of (the midpoint of 200 and 3200 Hz is 800 Hz), and back */
 static int32_t morph_unit(const def_t *d, uint32_t j, int32_t v)
 {
-    int32_t lo = d->pmin[j], hi = d->pmax[j];
+    int32_t lo = def_pmin(d, j), hi = def_pmax(d, j);
     v = clampi(v, lo, hi);
-    if (d->plog && d->plog[j]) {
+    if (def_plog(d, j)) {
         int32_t l0 = log2_q16((uint32_t)lo);
         return (int32_t)(((int64_t)(log2_q16((uint32_t)v) - l0) << 16) / (log2_q16((uint32_t)hi) - l0));
     }
@@ -4985,9 +4985,9 @@ static int32_t morph_unit(const def_t *d, uint32_t j, int32_t v)
 
 static int32_t morph_value(const def_t *d, uint32_t j, int32_t u)
 {
-    int32_t lo = d->pmin[j], hi = d->pmax[j];
+    int32_t lo = def_pmin(d, j), hi = def_pmax(d, j);
     u = clampi(u, 0, ENG_ONE);
-    if (d->plog && d->plog[j]) {
+    if (def_plog(d, j)) {
         int32_t l0 = log2_q16((uint32_t)lo);
         return clampi((int32_t)exp2_q16(l0 + (int32_t)(((int64_t)u * (log2_q16((uint32_t)hi) - l0)) >> 16)), lo, hi);
     }
@@ -4995,13 +4995,13 @@ static int32_t morph_value(const def_t *d, uint32_t j, int32_t u)
 }
 
 /* a parameter at morph position t between its value and its B side (patch.ts morphValue): a choice or switch snaps at
- * 0.5, the rest moves in morph_unit space; with either side past pmax (a stretch: `over`, the B side (PARB) is B - pmin
+ * 0.5, the rest moves in morph_unit space; with either side past its max (a stretch: `over`, the B side (PARB) is B - its min
  * in 1/2048) linearly between the values */
 HOT int32_t morph_of(const def_t *d, uint32_t j, int32_t a, uint32_t ub, int32_t t, int over)
 {
     int32_t ua;
-    if (over || (d->ptop && a > d->pmax[j])) {
-        int32_t b = over ? d->pmin[j] + (int32_t)(ub << 5) : morph_value(d, j, (int32_t)ub);
+    if (over || (d->stretch && a > def_pmax(d, j))) {
+        int32_t b = over ? def_pmin(d, j) + (int32_t)(ub << 5) : morph_value(d, j, (int32_t)ub);
         if (d->pchoice && d->pchoice[j])
             return t < 32768 ? a : b;
         return a + (int32_t)(((int64_t)(b - a) * t) >> 16);
@@ -5033,7 +5033,7 @@ int32_t eng_step_value(uint32_t module, uint32_t j, int32_t v, int32_t clicks, i
 
 int eng_param_is_log(uint32_t module, uint32_t j)
 {
-    return module < E.nmod && j < DEFS[E.node[module].type].npar && DEFS[E.node[module].type].plog && DEFS[E.node[module].type].plog[j];
+    return module < E.nmod && j < DEFS[E.node[module].type].npar && def_plog(&DEFS[E.node[module].type], j);
 }
 
 /* the value the module used in the last block: the base plus what the parameter inputs added */
@@ -5608,13 +5608,12 @@ static __attribute__((noinline)) void group_on_mpe(grp_t *g, uint32_t note, int3
 static int arp_latched(const arp_t *a) { return E.node[a->node].par[ARP_P_LATCH] >= 32768; }
 
 /* A bypassed Arpeggiator hands the keys it hears straight on (engine.ts effSrc / passesMain): its groups and Drum maps
- * play them as its own source's (Main's keys, or the track cabled into it). arp_hears_main: it takes Main's keys now */
+ * play them as its own source's (Main's keys, or the track cabled into it). hears_main: the Arpeggiator or Harmonizer m
+ * takes Main's keys now (engine.ts keyHarms: a Harmonizer always while nothing is armed, else when armed) */
 static uint32_t key_src(uint32_t s);
-static int arp_hears_main(uint32_t m) { return ((E.node[m].ksrc < 2u && (E.node[m].ksrc || !chained_keys || E.armany)) || (E.node[m].ksrc >= 2u && key_src(E.node[m].ksrc - 1u) == 0u)) && (!E.armany || mset_has(E.armm, m)); }
+static int hears_main(uint32_t m) { return ((E.node[m].ksrc < 2u && (E.node[m].ksrc || !chained_keys || E.armany)) || (E.node[m].ksrc >= 2u && key_src(E.node[m].ksrc - 1u) == 0u)) && (!E.armany || mset_has(E.armm, m)); }
 static int arp_thru(uint32_t m) { return m < E.nmod && E.node[m].type == T_ARP && E.node[m].bypass; }
-/* a Harmonizer hears Main's keys (engine.ts keyHarms): always while nothing is armed, else when armed; bypassed it hands
- * them straight on (harmPasses) */
-static int harm_hears_main(uint32_t m) { return ((E.node[m].ksrc < 2u && (E.node[m].ksrc || !chained_keys || E.armany)) || (E.node[m].ksrc >= 2u && key_src(E.node[m].ksrc - 1u) == 0u)) && (!E.armany || mset_has(E.armm, m)); }
+/* a bypassed Harmonizer hands Main's keys straight on (harmPasses) */
 static int harm_thru(uint32_t m) { return m < E.nmod && E.node[m].type == T_HARM && E.node[m].bypass; }
 /* where group g's notes come from now (grp_t src coding: 0 the keys, 1 + a node); 0xFF nothing */
 static uint32_t key_src(uint32_t s)
@@ -6759,8 +6758,8 @@ int eng_hears_keys(uint32_t m)
     nd = &E.node[m];
     switch (nd->type) {
     case T_STEPS: return hears_trk(m);
-    case T_ARP: return arp_hears_main(m);
-    case T_HARM: return harm_hears_main(m);
+    case T_ARP: return hears_main(m);
+    case T_HARM: return hears_main(m);
     case T_DRUMMAP: return nd->ksrc == 1u && (!E.armany || ARMED(m));
     default: return nd->grp && !E.grp[nd->grp].src && hears_grp(nd->grp);
     }
@@ -6798,10 +6797,10 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
             E.mpe ? group_on_mpe(&E.grp[g], note, vel_q16, mpe_ch(ch)) : group_on(&E.grp[g], note, vel_q16);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)            /* (the Harmonizers' chords at once, before the arpeggiators: engine.ts noteOn) */
-            if (harm_hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
+            if (hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
                 harm_key(&E.harm[g], note, VEL_WITH(vel_q16, kc), 1);
         for (g = 0; g < E.narp; g++)
-            if (arp_hears_main(E.arp[g].node))
+            if (hears_main(E.arp[g].node))
                 arp_note_on(&E.arp[g], note, VEL_WITH(vel_q16, kc));
         dm_keys(1u, note | 0x80u, v);
         for (g = 0; g < E.nmod; g++)
@@ -6820,10 +6819,10 @@ void eng_note_off(uint32_t note, uint32_t ch)
             E.mpe ? group_off_mpe(&E.grp[g], note, mpe_ch(ch)) : group_off(&E.grp[g], note);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)
-            if (harm_hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
+            if (hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
                 harm_key(&E.harm[g], note, 0, 0);
         for (g = 0; g < E.narp; g++)
-            if (arp_hears_main(E.arp[g].node))
+            if (hears_main(E.arp[g].node))
                 arp_note_off(&E.arp[g], note);
         dm_keys(1u, note, 0u);
         for (g = 0; g < E.nmod; g++)
@@ -7008,10 +7007,10 @@ static int keys_maps(eng_mset_t *maps)
         if (!E.grp[g].src && hears_grp(g))
             return -1;
     for (g = 0; g < E.narp; g++)
-        if (arp_hears_main(E.arp[g].node))   /* (one a track feeds hears the track: the track decides, below) */
+        if (hears_main(E.arp[g].node))   /* (one a track feeds hears the track: the track decides, below) */
             return -1;
     for (g = 0; g < E.nharm; g++)            /* (a Harmonizer plays the keys as notes) */
-        if (harm_hears_main(E.harm[g].node))
+        if (hears_main(E.harm[g].node))
             return -1;
     for (m = 0; m < E.nmod; m++) {
         int d = -1;
@@ -8760,7 +8759,7 @@ uint32_t eng_text(const uint8_t *tab, const uint8_t *t, int type, const char **s
     } else if (*t & ENG_TEXT_TYPE) {             /* (rule T: the type's name) */
         if (type < 0 || type >= N_TYPES)
             return 0;
-        for (*s = DEFS[type].name, i = 0; (*s)[i]; i++)
+        for (*s = def_name(&DEFS[type]), i = 0; (*s)[i]; i++)
             ;
         return i;
     }
@@ -11324,7 +11323,7 @@ static void m_mixer(const node_t *nd, inst_t *it, uint32_t n)
  * past it the longest (modules.ts delayDivIndex; also used by the LCD) */
 uint32_t delay_div(int32_t time_q16)
 {
-    int64_t lo = DEFS[T_DELAY].pmin[DELAY_P_TIME], range = (int64_t)DELAY_SYNC_TOP * 65536 - lo;
+    int64_t lo = def_pmin(&DEFS[T_DELAY], DELAY_P_TIME), range = (int64_t)DELAY_SYNC_TOP * 65536 - lo;
     int64_t i = (((int64_t)time_q16 - lo) * (DELAY_NDIV - 1) * 2 + range) / (range * 2);
     return (uint32_t)(i < 0 ? 0 : i > DELAY_NDIV - 1 ? DELAY_NDIV - 1 : i);
 }
@@ -15629,11 +15628,11 @@ HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, 
         }
         if (!touched)
             eff[j] = v;
-        else if (d->plog && d->plog[j])
+        else if (def_plog(d, j))
             eff[j] = value_of(d, j, unit_of(d, j, v) + mod);            /* in octaves */
         else
-            eff[j] = clampi(v + mul16(mod, d->pmax[j] - d->pmin[j]), d->pmin[j], v <= d->pmax[j] ? d->pmax[j] : par_reach(d, j));
-                                                 /* (a base past pmax: a stretch; the Delay's time: up to the longest length) */
+            eff[j] = clampi(v + mul16(mod, def_pmax(d, j) - def_pmin(d, j)), def_pmin(d, j), v <= def_pmax(d, j) ? def_pmax(d, j) : par_reach(d, j));
+                                                 /* (a base past its max: a stretch; the Delay's time: up to the longest length) */
     }
 }
 
@@ -15642,7 +15641,7 @@ HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, 
 static void flaw_scale(const def_t *d, inst_t *it, uint32_t j, int64_t k_q16)
 {
     if (k_q16 != ENG_ONE)
-        it->eff[j] = clampi((int32_t)(((int64_t)it->eff[j] * k_q16) >> 16), d->pmin[j], d->pmax[j]);
+        it->eff[j] = clampi((int32_t)(((int64_t)it->eff[j] * k_q16) >> 16), def_pmin(d, j), def_pmax(d, j));
 }
 HOT void apply_flaws(const node_t *nd, inst_t *it, uint32_t v)   /* (v: the part, IT_V(nd, it)) */
 {

@@ -4,6 +4,7 @@
  * Optional arguments are complete patch binaries (for example the original Canvas phase graphs), rendered unchanged. */
 #include <stdio.h>
 #include "engine.c"
+#include "exact_defaults.h"
 #ifndef RV_MEM
 #define RV_MEM RV_LEN                        /* (an engine before D-1103: no ring of inputs after the lines) */
 #endif
@@ -90,11 +91,11 @@ int main(int argc, char **argv)
             uint32_t n = lengths[b % (sizeof lengths / sizeof lengths[0])];
             if (b % 64 == 0) {
                 for (k = 0; k < REVERB_NPAR; k++)
-                    params[k] = (int32_t)(((int64_t)edges[(b / 64 + k) % 5] * REVERB_MAX[k]) / ENG_ONE);
+                    params[k] = (int32_t)(((int64_t)edges[(b / 64 + k) % 5] * EXACT_MAX(T_REVERB, k)) / ENG_ONE);
             } else if (b % 17 == 0) {
                 for (k = 0; k < REVERB_NPAR; k++) {
                     seed = lcg(seed);
-                    params[k] = (int32_t)(seed % ((uint32_t)REVERB_MAX[k] + 1u));
+                    params[k] = (int32_t)(seed % ((uint32_t)EXACT_MAX(T_REVERB, k) + 1u));
                 }
             }
             /* Cross the freeze threshold in both directions, retaining tails through full and partial blocks. */
