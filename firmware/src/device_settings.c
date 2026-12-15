@@ -5,11 +5,22 @@
  * came later (D-1460), the one byte 2 with LIMITER too (D-1128). Reply status, name[16], percent, physical serial[16]; to
  * the one-byte reads also VEL TO LEVEL in % (cfg.vel_level, 0 off), and to 2 then LIMITER (cfg.limiter: 0 OFF, k = 1..4
  * -3k dB). A firmware before a read answers it status 1 with the 34 bytes, so the editor knows it cannot report them
- * (an editor that asks 1 gets the 35 bytes it knows). Save before replying. */
+ * (an editor that asks 1 gets the 35 bytes it knows). The two bytes 3, layout set GLO > SYSTEM > PANEL > CONTROLS (#552,
+ * feature bit 50: 0 CLASSIC, 1 MODERN; INFO's flags bit 4 then says MODERN, and an INFO follows) and answer the 34 bytes.
+ * Save before replying. */
 static __attribute__((noinline)) int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out)   /* (not inlined: #1452) */
 {
     uint8_t status=0, more=n==1 && (p[0]==1 || p[0]==2) ? p[0] : 0;
-    if (n && !more) {
+    if (n==2 && p[0]==3) {
+        uint8_t set[SET_LEN];
+        if (p[1]>1) status=1;
+        else if (!flash_ok || boot_safe || !patches_up) status=6;
+        else {
+            if (cfg.layout!=p[1]) { cfg.layout=p[1]; ctl_switched(); }
+            settings_pack(set);
+            if (store_write(SL_SETTINGS,0,set,SET_LEN)) status=6;
+        }
+    } else if (n && !more) {
         if (n!=17 || p[16]>100 || !di_valid_name(p)) status=1;
         else if (!flash_ok || boot_safe || !patches_up) status=6;
         else {

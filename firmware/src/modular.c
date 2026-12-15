@@ -179,7 +179,7 @@ static void m1_transport(int run);                             /* main.c: the ed
 static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the editor's FOCUS command (a device page) */
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */
 static int m1_midi_out(void);                                  /* main.c: GLO > MIDI > NOTES > MIDI OUT (INFO says it) */
-static int m1_editor_ignore(void);                             /* main.c: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO says it, #702) */
+static uint32_t m1_panel_flags(void);                          /* main.c: INFO's flags bits 3 (EDITOR at IGNORE, #702) and 4 (MODERN, #552) */
 static uint32_t m1_one_core(void);                             /* main.c: why the second core is barred (INFO byte 28, #1702) */
 #include "sandbox_msg.h"
 static void m1_sandbox(const sb_page_t *s);                    /* sandbox_ui.c: the editor's page in sandbox mode */

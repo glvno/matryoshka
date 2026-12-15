@@ -1129,9 +1129,11 @@ static void lp_close(void)
     else
         screen_back();
 }
-/* GLO > SYSTEM > PANEL > CONTROLS turned (menu.c): what the other layout left behind is set aside */
+/* GLO > SYSTEM > PANEL > CONTROLS turned (menu.c) or set by the editor (device_settings.c): what the other layout left
+ * behind is set aside, and a linked editor hears the layout (INFO's flags bit 4) */
 static void ctl_switched(void)
 {
+    editor_info_due = 1;
     lay_unlock(0);
     lp_btn = 0xFFu;
     ring_t0 = 0;

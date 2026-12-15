@@ -4401,7 +4401,7 @@ static void ring_poll(void)
 static void erase_key_down(uint32_t n)
 {
     int mod = seq_module(), p;
-    char m[40], name[ENG_DRUM_NAME + 8u];
+    char m[40], name[8];
     ring_stop(0);
     if (!eng_transport_running() || mod < 0 || (p = sr_pitch(seq_map(), n)) < 0)
         return;
@@ -4412,11 +4412,11 @@ static void erase_key_down(uint32_t n)
     erase_key = (int8_t)n;
     erase_note = (uint8_t)p;
     erase_pos = 0xFFu;
-    if (seq_map() >= 0 && drum_key_row(seq_rl_n, seq_black(n)) >= 0) {
-        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)drum_key_row(seq_rl_n, seq_black(n)), name);
-        caps(name, name, str_len(name), 10u);
-    } else
-        seq_note_name(name, (uint32_t)p)[0] = 0;
+    if (seq_map() >= 0) {                        /* (a drum row: the key held names it; the roll: its pitch) */
+        ui_msg("ERASING AS IT PLAYS", 1500);
+        return;
+    }
+    seq_note_name(name, (uint32_t)p)[0] = 0;
     put(put(put(m, "ERASING "), name), " AS IT PLAYS")[0] = 0;
     ui_msg(m, 1500);
 }

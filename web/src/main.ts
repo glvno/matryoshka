@@ -7,6 +7,7 @@ import { openDeviceSettings } from './device-settings';
 import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
+import type { LayoutKey } from './controls';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
 import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, sameName, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
@@ -463,6 +464,7 @@ syncChip();
 device.onStatus = (msg) => {
   devStatus(msg);
   showPads();
+  showLayout();
   if (!device.connected) {
     clearDevicePatternOrigins(); installedLayout = null; indicesHeld = false;
     readFm1Vel();   // (reserved again: no FM-1)
@@ -557,6 +559,7 @@ device.onEvent = (e) => {
       if (mirror.following && mirror.follows(port)) unfollowFm1(IGNORED_NOW);
     }
     showBudget();
+    showLayout();   // (#552: the controls layout, changed on the FM-1 or here)
     // INFO changes capabilities, not the connection or its in-flight bank operations.
     for (const pane of Object.values(libraryPanes)) pane.refresh();
     showPads();
@@ -1201,11 +1204,52 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   master: (v) => { emuLevel = v; host.setMaster(v); try { localStorage.setItem(MASTER_KEY, String(v)); } catch { /* private mode */ } },
   used: () => { if (!host.running) void startAudio(); },
 }, emuMaster);
-emu.onReady = () => emuLoad();
+emu.onReady = () => { emu.ui?.setLayout(fm1Layout() ?? emuLayout); emuLoad(); };
 // the controls strip under the emulated FM-1 (#554): the connected FM-1's panel state while it reports it (GUIDE_NOW,
 // feature bit 18), else the Emu view's copy's (older firmware, or no FM-1)
 const controlsStrip = new ControlsStrip();
 emu.below(controlsStrip.el);
+// The controls layout (#552): FM-1 & MIDI › Controls shows and sets the connected FM-1's (INFO feature bit 50: its flags
+// say it, DEVICE_SETTINGS sets it, an INFO follows each change), else the Emu FM-1's, which this browser keeps. The Emu copy
+// takes the connected FM-1's, so following its panel matches; the controls strip and the ? card's On the FM-1 follow the
+// layout of the FM-1 they show. An FM-1 without the feature has CLASSIC alone.
+const LAYOUT_STORE = 'matryoshka.controls-layout';
+const layoutSel = $<HTMLSelectElement>('layout-sel');
+let emuLayout: LayoutKey = (() => { try { return localStorage.getItem(LAYOUT_STORE) === 'modern' ? 'modern' : 'classic'; } catch { return 'classic'; } })();
+/** the connected FM-1's layout: undefined none connected, null one whose firmware has CLASSIC alone */
+const fm1Layout = (): LayoutKey | null | undefined => (device.connected ? device.info?.layout ?? null : undefined);
+/** the layout the ? card shows: the connected FM-1's, else the Emu FM-1's */
+const shownLayout = (): LayoutKey => { const f = fm1Layout(); return f === undefined ? emu.ui?.layout ?? emuLayout : f ?? 'classic'; };
+let helpLayout: LayoutKey | null = null;
+function showLayout(): void {
+  const f = fm1Layout();
+  if (f && emu.ui && emu.ui.layout !== f) emu.ui.setLayout(f);   // (the copy follows the FM-1's)
+  const own = f === undefined ? emu.ui?.layout : null;
+  if (own && own !== emuLayout) {   // (CONTROLS turned on the Emu FM-1 itself: kept as its choice)
+    emuLayout = own;
+    try { localStorage.setItem(LAYOUT_STORE, own); } catch { /* storage blocked: this visit only */ }
+  }
+  const l = shownLayout();
+  layoutSel.value = l;
+  layoutSel.disabled = f === null;
+  $('layout-note').textContent = f === null ? 'This FM-1’s firmware has the CLASSIC controls alone. Update it for MODERN.'
+    : `${f ? 'Your FM-1’s controls: it switches at once and keeps the layout (on the FM-1: GLO › SYSTEM › PANEL › CONTROLS). The Emu FM-1 follows it.'
+      : 'The Emu FM-1’s controls, kept in this browser. A connected FM-1 shows and sets its own here.'} CLASSIC is the layout of 1.43; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
+  if (l === helpLayout) return;
+  helpLayout = l;
+  renderFm1Help($('help-fm1'), l);   // (the FM-1's controls, from the controls table: controls.ts, #553)
+}
+layoutSel.onchange = async () => {
+  const l = layoutSel.value as LayoutKey;
+  if (fm1Layout()) {
+    try { await device.setLayout(l); } catch (e) { devStatus(`Controls not changed: ${(e as Error).message}`); }
+  } else {
+    emuLayout = l;
+    try { localStorage.setItem(LAYOUT_STORE, l); } catch { /* storage blocked: this visit only */ }
+    emu.ui?.setLayout(l);
+  }
+  showLayout();
+};
 /** the patch the emulated FM-1 took last (its patch buttons and device pages' knob names, controls-strip.ts stripPatch):
  *  the strip's words for them; a refused patch leaves the last one's, which the emulator still shows */
 let stripCtx: StripPatch | null = null;
@@ -1214,8 +1258,9 @@ emu.onFrame = () => {
   const now = performance.now();   // (twenty times a second: the copy's state asks its conditions, which read the preset store)
   if (now - stripAt < 50) return;
   stripAt = now;
-  if (panelReported() && fm1Panel) controlsStrip.draw(fm1Panel, 'fm1', live() && onEditorPatch ? stripCtx : null);
-  else controlsStrip.draw(emu.ui?.guide() ?? null, 'emu', stripCtx);
+  if (panelReported() && fm1Panel) controlsStrip.draw(fm1Panel, 'fm1', live() && onEditorPatch ? stripCtx : null, fm1Layout() ?? 'classic');
+  else controlsStrip.draw(emu.ui?.guide() ?? null, 'emu', stripCtx, emu.ui?.layout ?? emuLayout);
+  if (shownLayout() !== helpLayout) showLayout();   // (CONTROLS turned on the Emu FM-1 itself)
 };
 /** another patch opened (the emulator's focus starts at its first device) */
 let emuFresh = true;
@@ -3394,7 +3439,7 @@ $('mobile-commands').onclick = () => openCommands();
 $('commands-close').onclick = () => cmdDialog.close();
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-query]')) button.onclick = () => prefill(button.dataset.query!);
 const help = $<HTMLDialogElement>('help');
-renderFm1Help($('help-fm1'));   // (the FM-1's controls, from the controls table: controls.ts, #553)
+showLayout();
 $('help-btn').onclick = () => help.showModal();
 
 // A pointer interaction gives focus back to the page, so Space / arrows / Delete reach the shortcuts below, not the control.

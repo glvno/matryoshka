@@ -466,6 +466,17 @@ WASM_EXPORT("fm1w_arm_mask") void fm1w_arm_mask(uint32_t w0, uint32_t w1, uint32
 WASM_EXPORT("fm1w_focus_dev") uint32_t fm1w_focus_dev(void) { return pg_cur_dev; }
 WASM_EXPORT("fm1w_focus_page") uint32_t fm1w_focus_page(void) { return pg_cur_page; }
 WASM_EXPORT("fm1w_octave") int32_t fm1w_octave(void) { return octave; }
+/* the controls layout (GLO > SYSTEM > PANEL > CONTROLS, #552: 0 CLASSIC, 1 MODERN): the page's controls strip and help card
+ * follow it, and the page sets it to the connected FM-1's or the viewer's choice */
+WASM_EXPORT("fm1w_layout") uint32_t fm1w_layout(void) { return cfg.layout; }
+WASM_EXPORT("fm1w_set_layout") void fm1w_set_layout(uint32_t l)
+{
+    if (l > 1u || cfg.layout == l)
+        return;
+    cfg.layout = (uint8_t)l;
+    ctl_switched();
+    panel_draw();
+}
 
 /* following an FM-1 (#549): the buttons held here (matrix ids), so the page replays a press or release only when it is
  * news; the panel's state as GUIDE_NOW reports the FM-1's (help_ui.c guide_state), to compare; and the FM-1's GUIDE_NOW

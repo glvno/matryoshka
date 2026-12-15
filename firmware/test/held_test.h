@@ -439,3 +439,91 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     mlen = 0;                                           /* (the MIDI log: room for the suites after this one) */
 }
+
+/* MODERN (#552): every binding on MODERN's held layers shows where its row works. In each controls-test fixture
+ * (controls_test.h ct_enter), each held button held alone opens its layer, and each of its rows that works there (hl_rows)
+ * is drawn: a bar entry's control and word, a key row's word in the legend band (HOME's key rows: the palette). Every entry
+ * of MODERN's held lists has to show in some fixture, but in sandbox mode, where no layer opens (held_ui.c). Called after
+ * controls_suite (ct_enter, ct_reset) */
+static int ct_enter(uint32_t s, uint32_t v);
+static void ct_reset(void);
+/* an entry's text as the screen as text reports it (screen_text.h scr_words: a knob K1..K4), drawn */
+static int hl_drawn(const char *s)
+{
+    char w[SCR_CH + 1u];
+    scr_words(w, s, -1);
+    return on_screen(w);
+}
+static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, const char *how)
+{
+    char k[SCR_CH + 1u], w[SCR_CH + 1u];
+    scr_words(k, hl_key(e), -1);
+    scr_words(w, hl_word(e), -1);
+    snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
+}
+static void held_modern_suite(void)
+{
+    static uint16_t seen[HL_TABS];                       /* per (button, state) tab: its list's entries drawn, a bit each */
+    uint8_t it[HL_MAX];
+    uint32_t s, v, b, i, j, n, sides, sig, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
+    char m[160];
+    memset(seen, 0, sizeof seen);
+    for (s = 0; s < HS_COUNT; s++)
+        for (v = 0; ; v++) {
+            int any = 0;
+            for (b = 0; b < HL_NB; b++) {
+                cfg.layout = 1;
+                if (!ct_enter(s, v))
+                    break;
+                any = 1;
+                if (help_state() != s)
+                    continue;
+                later(NUDGE_MS + 100u);
+                held_down(HL_BTN[b], (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS) + 100u);
+                n = hl_rows(b, it, &sides, &sig);
+                if (hl_b == b && n) {
+                    opened++;
+                    k = HL_TABS + b * HS_COUNT + s;
+                    for (i = 0; i < n; i++) {
+                        int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
+                        ok = key && b == HL_HOME ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));
+                        for (j = HL_START[k]; j < HL_START[k + 1u]; j++)
+                            if ((HL_LIST + HL_BASE[1])[j] == it[i]) {
+                                pos = j - HL_START[k];
+                                if (ok)
+                                    seen[k] |= (uint16_t)(1u << pos);
+                            }
+                        if (!ok && bad++ < 12u) {
+                            hl_say(m, sizeof m, b, s, it[i], "not drawn");
+                            check(m, 0);
+                        }
+                    }
+                }
+                held_up(HL_BTN[b]);
+                later(NUDGE_MS + 100u);
+            }
+            if (!any)
+                break;
+        }
+    for (b = 0; b < HL_NB; b++)
+        for (s = 0; s < HS_COUNT; s++) {
+            if (s == HS_SANDBOX)
+                continue;
+            k = HL_TABS + b * HS_COUNT + s;
+            for (j = HL_START[k]; j < HL_START[k + 1u]; j++) {
+                uint8_t e = (HL_LIST + HL_BASE[1])[j];
+                entries++;
+                if (seen[k] >> (j - HL_START[k]) & 1u) {
+                    shown++;
+                    continue;
+                }
+                hl_say(m, sizeof m, b, s, e, "never drawn in a fixture");
+                check(m, 0);
+            }
+        }
+    snprintf(m, sizeof m, "MODERN's held layers: each of the %u entries drawn where its row works (%u layers opened, %u entries wrong)",
+             (unsigned)entries, (unsigned)opened, (unsigned)bad);
+    check(m, entries > 0u && shown == entries && !bad);
+    cfg.layout = 0;
+    ct_reset();
+}
