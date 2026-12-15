@@ -586,6 +586,7 @@ static uint32_t panel_buttons_at(void)
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
 static const char *harm_notes(int h)
@@ -8049,6 +8050,7 @@ int main(void)
     report_suite();
     palette_panel_suite();
     held_load_suite();
+    row_offset_suite();
     ask_suite();
     {   /* Big Screen's whole screen (fm1live.c, #1716): panel_repaint draws every pixel again, as the page already stood,
          * on the pages (ENV's keeps a band ui_full alone does not draw) and under a card */

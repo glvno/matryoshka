@@ -7267,7 +7267,7 @@ async function main() {
       });
     },
     async modernClear() {   // #552 (D-1905): SEQ + REC held 2 s clears the track's pattern (the top bar's question and its red line),
-                            // let go sooner nothing; HOME + OCT- undoes it and HOME + OCT+ redoes it; ENV + SEQ + REC held 2 s
+                            // let go sooner nothing; HOME + OCT- undoes it and HOME + OCT+ redoes it; ENV + REC held 2 s
                             // clears every pattern and song
       await check('modernClear: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await modern('modernClear', async () => {
@@ -7316,12 +7316,10 @@ async function main() {
         await emu.elapse(400);
         await emu.key(B.env, true);
         await emu.elapse(150);
-        await emu.key(B.seq, true);
-        await emu.elapse(100);
         await emu.key(B.rec, true);
-        await check('modernClear: ENV + SEQ + REC held: CLEAR ALL PATTERNS AND SONGS?', await emu.waitText('CLEAR ALL', 1500));
+        await check('modernClear: ENV + REC held: CLEAR ALL PATTERNS AND SONGS?', await emu.waitText('CLEAR ALL', 1500));
         await emu.elapse(2600);
-        for (const b of [B.rec, B.seq, B.env]) await emu.key(b, false);
+        for (const b of [B.rec, B.env]) await emu.key(b, false);
         ns = await notesUntil((x) => !x.length);
         await check('modernClear: held 2 s: PATTERNS + SONGS CLEARED, the track empty', (await emu.waitText('SONGS CLEARED', 2000)) && !ns.length, fmt(ns));
         await emu.tap(B.seq, 120);

@@ -447,6 +447,9 @@ static void held_suite(void)
  * controls_suite (ct_enter, ct_reset) */
 static int ct_enter(uint32_t s, uint32_t v);
 static void ct_reset(void);
+static uint32_t ct_white(int step);
+static uint32_t ct_black(int b);
+static void ct_key(uint32_t n, int down);
 /* an entry's text as the screen as text reports it (screen_text.h scr_words: a knob K1..K4), drawn */
 static int hl_drawn(const char *s)
 {
@@ -601,23 +604,26 @@ static void held_modern_suite(void)
         cfg.layout = 1;
         if (ct_enter(HS_DRUM, 0)) {
             held_snap("modern-page-seq-drum");
-            held_down(BTN_SEQ, 100u);
+            held_down(BTN_ENV, 100u);
             held_down(BTN_REC, 900u);
             held_snap("modern-clear-ring");
             held_up(BTN_REC);
-            held_up(BTN_SEQ);
+            held_up(BTN_ENV);
             later(1600u);
-            panel_keys(1u << 0);                        /* (white key 1 held: step 1; ALGO its STEP page, again NOTE SHEET) */
+            ct_key(ct_white(0), 1);                     /* (step 1 held: the grid stays, its bar has the step's values; ALGO
+                                                         * puts a lock stop's rows in it) */
             later(600u);
             held_snap("modern-step-held");
             enc(1, 1);
             later(300u);
-            held_snap("modern-step-page");
-            enc(1, 1);
+            held_snap("modern-step-locks");
+            ct_key(ct_white(0), 0);
             later(300u);
-            held_snap("modern-note-sheet");
-            panel_keys(0);
-            loop();
+            ct_key(ct_black(1), 1);                     /* (the second drum row's key held: its feel offset in the bar) */
+            later(600u);
+            held_snap("modern-row-offset");
+            ct_key(ct_black(1), 0);
+            later(300u);
         }
         if (ct_enter(HS_ENV, 0)) {
             held_snap("modern-defaults-1");

@@ -831,7 +831,7 @@ export const CONDITION_TEXT: Record<Condition, string> = {
   oct_banks: 'the keys on a drum track of more than 11 rows', drum_banks: 'a drum track of more than 8 rows',
   learning: 'while MIDI learn mode waits for a knob or a drum key (HOME + SEL)', fx_effect: 'an effect, in an FX drawer or on the canvas',
   live_rec: 'while REC records and an armed track drives the device', song_runs: 'while the song shown plays',
-  running: 'while the transport runs',
+  taking: 'during a take (REC on, playing)', rec_arms: 'with no take running',
 };
 
 /** K1..K4 named in a text: K2, or a range K1-K4 / K1..K4 (its first and last knob) */
