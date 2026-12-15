@@ -25,7 +25,6 @@ static void m1_panel_on(uint32_t mask) { (void)mask; }
 static void m1_patch_bypass(uint32_t mod, int on) { (void)mod; (void)on; }
 #include "../src/pal_ui.c"                          /* the palette's keys and overview (#1196): this simulator keeps no
                                                      * palette, so every position reads empty and nothing is saved */
-#include "../src/held_ui.c"                         /* the held layers (D-1900) */
 static uint32_t pal_request(uint32_t pos, uint32_t *aux) { (void)pos; if (aux) *aux = 0; return 0; }
 static void pal_save(uint32_t pos) { (void)pos; }
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }
