@@ -5237,8 +5237,8 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v1"
+    "module": 47,
+    "port": "out"
    },
    "to": {
     "module": 164,
@@ -6308,9 +6308,9 @@
      "label": "kick"
     },
     {
-     "module": 34,
-     "port": "v1",
-     "label": "kick vel"
+     "module": 47,
+     "port": "out",
+     "label": "kick level"
     }
    ],
    "params": [

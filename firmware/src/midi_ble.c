@@ -668,6 +668,17 @@ static void ble_poll(void)
 }
 
 /* the BLUETOOTH row's value (menu.c), at most 10 characters */
+/* where MIDI out goes now (panel.c's SIDECHAIN OUT ON, D-1464): MIDI_OUT_USB a host configured USB and still reads it
+ * (not suspended), MIDI_OUT_BT a Bluetooth central has the MIDI notifications on, MIDI_OUT_LINK that central is an FM-1
+ * (FM-1 LINK): what midi_out_event's two paths reach (usb.c midi_out_usb, ble_midi_out) */
+static uint32_t midi_out_dests(void)
+{
+    uint32_t d = usb.config && !usb.suspended ? MIDI_OUT_USB : 0u;
+    if (ble_out_on)
+        d |= ble_link_fm1() ? MIDI_OUT_LINK : MIDI_OUT_BT;
+    return d;
+}
+
 static const char *ble_row_text(void)
 {
     if (!cfg.bluetooth)

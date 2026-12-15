@@ -7,9 +7,12 @@
 //   held   an Offset at 1 into a Note Out's gate (note 50): one Note On at the first sample, then nothing until it goes off;
 //   many   six Note Outs on one square LFO (notes 60..65), and two on note 70 by LFOs at 13 Hz and 17 Hz (one note turned
 //          on again while it is on);
-//   cc / ccvel / ccheld  send as CC (D-1368): edges as CC 119 on channel 16, a CC 20 on channel 3 from vel 0.5, one held.
+//   cc / ccvel / ccheld  send as CC (D-1368): edges as CC 119 on channel 16, a CC 20 on channel 3 from vel 0.5, one held;
+//   808-v0 / 808-v1 / 909-v0 / 909-v1  the shipped kits, SC OUT on, VELOCITY 0 and 1 (D-1242).
 // Run from web/: npx vite-node scripts/note-out-kits.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { assembliesOf, parentOf } from '../src/assembly';
+import { buildSelectedFactoryBank, SC_OUT_LEVEL } from '../src/factory-bank';
 import { DEFS } from '../src/modules';
 import { encodePatch } from '../src/patchbin';
 import { addModule, connect, newPatch, type ModuleInst, type Patch } from '../src/patch';
@@ -74,3 +77,15 @@ kit('ccheld', (_p, add, wire) => {
   const c = add('const', { value: 1 }), n = add('nout', { send: 1, channel: 16, cc: 119 });
   wire(c, 'out', n, 'gate');
 });
+// SC OUT's level (D-1242): the 808 Kit and the 909 Kit as they ship, SC OUT switched on, VELOCITY at 0 and at 1 (808-v0,
+// 808-v1, 909-v0, 909-v1): each kick sends the level it plays at, not its velocity
+for (const c of buildSelectedFactoryBank().filter((x) => SC_OUT_LEVEL[x.name])) {
+  for (const d of [0, 1]) {
+    const p = structuredClone(c.patch);
+    const card = assembliesOf(p).find((a) => !parentOf(p, a.id) && a.params.some((r) => r.label === 'velocity'))!;
+    const row = card.params.find((r) => r.label === 'velocity')!;
+    p.modules.find((m) => m.id === row.module)!.params[row.param] = d;
+    p.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT')!.bypass = false;
+    writeFileSync(new URL(`${c.name.slice(0, 3)}-v${d}.m1p`, OUT), encodePatch(p, true));
+  }
+}

@@ -4214,6 +4214,34 @@ events['drummap'] = [[128 * 4, 'run', 0], [128 * 30, 'on', 60], [128 * 60, 'on',
   [128 * 120, 'off', 62], [128 * 140, 'off', 60], [128 * 300, 'stop', 0]];
 ends['drummap'] = 128 * 360;
 
+// SC OUT's level (D-1242): a factory kit's kick level path in small. Main's keys into a Drum map; a Sample & Hold clocked by
+// row 1's gate holds an offset velocity (as the 808 Kit's accent Math and VELOCITY Matrix make it) and sets a VCA's gain
+// through its pin; a Note Out takes its gate from the row and its vel from the hold through a cable of gain 2. The left
+// channel is the struck voice, the right the hold itself, so both engines take the same level on the same sample: an edge
+// inside a block, a hit restarted while its row is up, a quiet hit straight after a loud one. (That the level is taken on
+// the gate's own sample, before the Note Out reads it: factory-sidechain.test.ts and tools/note_out_test.sh)
+tests['sc-out-level'] = make('sc-out-level', (add, wire) => {
+  const main = add('fm1', 0, 0);
+  const dk = add('drummap', 200, 0, { n1: 53 });
+  const m = add('math', 400, 0, { ka: 0.5, kb: 0, off: 0.1 });
+  const sh = add('sh', 400, 200, { mode: 0 });
+  const o = add('osc', 400, 400, { wave: 1, coarse: -24, level: 1 });
+  const env = add('adsr', 600, 400, { a: 0.001, d: 0.15, s: 0, r: 0.05 });
+  const vca = add('vca', 600, 200, {}, { map: { p1: ['gain'], p2: [] } });
+  const nout = add('nout', 800, 200);
+  const out = add('output', 800, 0, { level: 0.5 });
+  wire(main, 'keys', dk, 'keys');
+  wire(dk, 'v1', m, 'a'); wire(m, 'add', sh, 'in'); wire(dk, 'g1', sh, 'clock');
+  wire(dk, 'g1', env, 'gate'); wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(sh, 'out', vca, 'p1');
+  wire(dk, 'g1', nout, 'gate'); wire(sh, 'out', nout, 'vel');
+  wire(vca, 'out', out, 'l'); wire(sh, 'out', out, 'r');
+});
+tests['sc-out-level'].cables.find((c) => c.to.port === 'vel')!.gain = 2;
+events['sc-out-level'] = [[128 * 4, 'von', 53, 127], [128 * 20, 'off', 53], [128 * 30 + 37, 'von', 53, 13], [128 * 50, 'off', 53],
+  [128 * 60, 'von', 53, 100], [128 * 64 + 90, 'von', 53, 39], [128 * 80, 'off', 53], [128 * 90 + 5, 'von', 53, 127], [128 * 91, 'off', 53],
+  [128 * 91 + 64, 'von', 53, 24], [128 * 110, 'off', 53]];
+ends['sc-out-level'] = 128 * 140;
+
 // A drum track's black keys on the FM-1's SEQ page (#368): a note played into the track's keys in (thru) sounds through it
 // into its Drum map, the row up while held; recording live, it lands on the nearest step lasting the whole steps held. The
 // track plays the recorded notes on the next pass; stopped, a held note keeps its row up, nothing recorded.

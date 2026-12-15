@@ -5574,17 +5574,35 @@ int main(void)
         check("(the shipped 808 Kit, its SC OUT, loads)", load_fixture("build/panel-fixtures/sc-out-kit.m1p") == 0 && eng_find(T_NOUT) >= 0);
         page = 0;
         loop();
+        host_midi_out = 0;
         tap(10);
-        check("808 Kit, ARP: SIDECHAIN OUT ON, ARP lit", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON) && (eng_buttons_lit() >> 6 & 1u));
+        check("808 Kit, ARP: SIDECHAIN OUT ON: NOT CONNECTED (nothing connected), ARP lit",
+              !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON MSG_SENDS_TO MSG_TO_NONE) && (eng_buttons_lit() >> 6 & 1u));
         tap(10);
         check("ARP again: SIDECHAIN OUT OFF, dark", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF) && !(eng_buttons_lit() >> 6 & 1u));
         tap(BTN_SEQ);
+        host_midi_out = MIDI_OUT_USB;
         tap(10);
-        check("on the SEQ page: SIDECHAIN OUT ON", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON));
+        check("on the SEQ page: SIDECHAIN OUT ON: USB", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON MSG_SENDS_TO MSG_TO_USB));
         tap(10);
         check("  and SIDECHAIN OUT OFF", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF));
         page = 0;
         loop();
+        {   /* D-1464 amended (owner 2026-12-14): ON names what is connected now, every way out at once, none implied */
+            static const struct { uint32_t d; const char *says; } to[] = {
+                {MIDI_OUT_BT, MSG_TO_BT}, {MIDI_OUT_LINK, MSG_TO_LINK}, {MIDI_OUT_USB | MIDI_OUT_BT, MSG_TO_USB MSG_TO_AND MSG_TO_BT},
+                {MIDI_OUT_USB | MIDI_OUT_LINK, MSG_TO_USB MSG_TO_AND MSG_TO_LINK}};
+            uint32_t k;
+            for (k = 0; k < sizeof to / sizeof to[0]; k++) {
+                char want[48];
+                host_midi_out = to[k].d;
+                tap(10);
+                snprintf(want, sizeof want, "%s%s%s%s", MSG_SIDECHAIN_OUT, MSG_ON, MSG_SENDS_TO, to[k].says);
+                check(want, !strcmp(msg_text, want) && text_w(&FONT_S, msg_text, -1) <= 232u);
+                tap(10);
+            }
+            host_midi_out = 0;
+        }
     }
 
     {                                                       /* #231: SEQ held + REC clears the selected track, asked first */
