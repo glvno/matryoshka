@@ -11,6 +11,8 @@
  * lcd_ovl_by to the foot, the whole width), which draw with lcd_ovl_self set. Both reach the right edge, so a row's
  * page shows from x 0 up to one place (lcd_ovl_cov). A text a side hides more than half of is not reported; one it
  * cuts is reported as its part left of the key side or above the bar.
+ * In the CLASSIC layout (D-1912) the palette's and SEQ's sidebars (pal_ui.c, help_ui.c) use OVL_SIDE instead: the page
+ * beside them plain, cut at OVL_SX between OVL_SY0 and OVL_SY1, its texts reported whole, as in 1.43.
  * Included by the LCD driver (lcd.c on the device, host_ui.h on the host) after its lcd_fill_raw, lcd_line_out_raw,
  * lcd_blit and lcd_line_flip. */
 #ifndef LCD_OVL_H
@@ -21,9 +23,11 @@
 #define OVL_SX 144u                                 /* the key side: x from OVL_SX to the edge, y from OVL_SY0 */
 #define OVL_SY0 36u                                 /* (pages_ui.c LK_HH: the header stays whole) */
 #define OVL_SY1 225u                                /* .. up to OVL_SY1 alone (240 - LK_FH: the footer whole too) */
-enum { OVL_NONE, OVL_CARD, OVL_HELD };
+enum { OVL_NONE, OVL_CARD, OVL_HELD, OVL_SIDE };
 static uint8_t lcd_ovl;                             /* OVL_CARD: a card shows, the rest is the page under it, dimmed;
-                                                     * OVL_HELD: a held layer's sides over the page, plain */
+                                                     * OVL_HELD: a held layer's sides over the page, plain (MODERN);
+                                                     * OVL_SIDE: CLASSIC's sidebar (the palette's, SEQ's), the page beside
+                                                     * it plain */
 static uint8_t lcd_ovl_self;                        /* the card or the layer is drawing itself */
 static uint8_t lcd_ovl_kx = 240u;                   /* OVL_HELD: the key side's left edge (240: none) .. */
 static uint8_t lcd_ovl_ky1 = OVL_SY1;               /* .. and its foot (the screen's with the bar) */
@@ -61,6 +65,21 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
         return;
     w = x + w > 240u ? 240u - x : w;
     h = y + h > 240u ? 240u - y : h;
+    if (lcd_ovl == OVL_SIDE) {                      /* beside the sidebar: plain, its rows left of OVL_SX */
+        y0 = y > OVL_SY0 ? y : OVL_SY0;
+        y1 = y + h < OVL_SY1 ? y + h : OVL_SY1;
+        if (y0 >= y1 || x + w <= OVL_SX) {
+            lcd_fill_raw(x, y, w, h, c);
+            return;
+        }
+        if (y < y0)
+            lcd_fill_raw(x, y, w, y0 - y, c);
+        if (x < OVL_SX)
+            lcd_fill_raw(x, y0, OVL_SX - x, y1 - y0, c);
+        if (y + h > y1)
+            lcd_fill_raw(x, y1, w, y + h - y1, c);
+        return;
+    }
     if (lcd_ovl == OVL_HELD) {                      /* plain, a band of rows at a time, left of the layer's sides */
         for (y1 = y + h; y < y1; y = y0) {
             uint32_t cx = lcd_ovl_cov(y, &y0);
@@ -91,6 +110,17 @@ static void lcd_line_out(uint32_t x, uint32_t y, uint32_t w)
 {
     uint32_t i;
     if (!lcd_ovl || lcd_ovl_self) {
+        lcd_line_out_raw(x, y, w);
+        return;
+    }
+    if (lcd_ovl == OVL_SIDE) {                      /* beside the sidebar: plain, cut at OVL_SX in its rows */
+        if (y >= OVL_SY0 && y < OVL_SY1 && x + w > OVL_SX) {
+            if (x >= OVL_SX) {
+                scr_npend = 0;
+                return;
+            }
+            w = OVL_SX - x;
+        }
         lcd_line_out_raw(x, y, w);
         return;
     }

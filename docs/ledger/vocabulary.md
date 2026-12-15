@@ -328,7 +328,7 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys.
+What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
 
 ### ID block
 

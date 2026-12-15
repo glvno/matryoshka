@@ -1418,7 +1418,10 @@ static const uint16_t KNOB_FILL[4] = {RGB565(MIX24(0xE7775Du, C24_PANEL, 400u)),
 #define FOOT_MID ((2u * FOOT_Y + LK_FH + 1u) / 2u)     /* the footer's middle row (the mock: its centre + 0.5) */
 #define FOOT_BASE BASE6(2u * FOOT_Y + LK_FH + 1u, LK_FH - 1u)   /* its type's baseline */
 #define BAR_X 6u
-#define BAR_W 228u
+#define BAR_W_FULL 228u
+#define BAR_W_SIDE (OVL_SX - 2u * BAR_X)               /* beside CLASSIC's sidebars (pal_ui.c, help_ui.c): 6 px before */
+static uint8_t bar_w = BAR_W_FULL;                     /* the bars' width now: the layout (bar_layout) keeps the value whole */
+#define BAR_W ((uint32_t)bar_w)
 #define ROW_GAP 4u
 
 /* a mixed with b: a by 0..16 sixteenths (RGB565) */
@@ -2380,6 +2383,8 @@ static void page_row(uint32_t y, uint16_t *row)
  * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO */
 static const char *page_hint(void)
 {
+    if (bar_w != BAR_W_FULL)                            /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
+        return 0;
     return vp_kind() ? 0 : menu_page() ? HINT(MENU) : hc_dev_presets() ? HINT(DEVICE) : HINT(DEVICE_PLAIN);
 }
 /* the hint line again when another device changed it (SELECT, ALGO: pages_staged) */

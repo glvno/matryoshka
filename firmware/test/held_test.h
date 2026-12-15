@@ -165,10 +165,9 @@ static void held_suite(void)
     held_down(BTN_REC, HL_VIEW_MS - 100u);
     check("REC held 0.5 s: no layer yet", hl_b == HL_NONE);
     later(200u);
-    check("REC held 0.7 s on a device page: its key side alone over the page's right edge, the footer whole (D-920's ARM: line gone)",
-          hl_b == HL_REC && hl_side == HL_KEYS && lcd_ovl == OVL_HELD && lcd_ovl_kx == OVL_SX && lcd_ovl_ky1 == OVL_SY1
-          && lcd_ovl_by == 240u && on_screen("arm")
-          && on_screen_whole("DRUMS") && on_screen_whole("PATTERN") && !on_screen("ARM:"));
+    check("REC held 0.7 s on a device page: the tracks on its black keys (arm), its bar the take's settings (K1 quantize), over the page (D-1910)",
+          hl_b == HL_REC && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && lcd_ovl_kx == OVL_SX && on_screen("arm")
+          && on_screen_whole("DRUMS") && on_screen_whole("PATTERN") && on_screen("quantize") && !on_screen("ARM:"));
     check("  black keys 1, 2 the tracks (plain), 3..8 grey (no track), the white keys plain and blank (they play)",
           hk_black(0) == P_NIGHT && hk_black(1) == P_NIGHT && hk_black(2) == P_DIM && hk_black(7) == P_DIM && hk_white(0) == P_SAND
           && !on_screen("step 1"));
@@ -187,22 +186,24 @@ static void held_suite(void)
     held_down(BTN_REC, HL_VIEW_MS + 100u);              /* a look, then let go: REC records, as its tap does */
     check("REC held 0.7 s again: DRUMS shown armed", hl_b == HL_REC && on_screen_whole("DRUMS*"));
     held_up(BTN_REC);
-    check("  let go with no combination: REC records (the transport starts), the layer gone", seq_rec && eng_transport_running()
-          && hl_b == HL_NONE);
+    check("  let go with no combination: REC lights, the take waits for PLAY (MODERN), the layer gone", !eng_transport_running()
+          && strstr(msg_text, "PLAY STARTS THE TAKE") && hl_b == HL_NONE);
     tap(BTN_REC);
-    tap(BTN_PLAY);
+    if (eng_transport_running())
+        tap(BTN_PLAY);
     blocks(400);
     later(NUDGE_MS + 100u);
     held_seq_page(0);
     held_down(BTN_REC, HL_VIEW_MS + 100u);
-    check("REC held on the drum grid: the tracks on the black keys, white n step n (step record from there), keys alone",
-          hl_b == HL_REC && hl_side == HL_KEYS && on_screen_whole("step 1") && on_screen_whole("step 10") && on_screen("step rec"));
+    check("REC held on the drum grid: the tracks on the black keys, the take's settings in the bar, no step record on the white keys",
+          hl_b == HL_REC && hl_side == (HL_KEYS | HL_BAR) && on_screen("arm") && on_screen("quantize") && !on_screen("step 1"));
     held_snap("rec-drum");
     held_up(BTN_REC);
     later(NUDGE_MS + 100u);
     held_seq_page(1);
     held_down(BTN_REC, HL_VIEW_MS + 100u);
-    check("REC held on the piano roll: the same", hl_b == HL_REC && hl_side == HL_KEYS && on_screen_whole("step 1"));
+    check("REC held on the piano roll: the same", hl_b == HL_REC && hl_side == (HL_KEYS | HL_BAR) && on_screen("arm")
+          && !on_screen("step 1"));
     held_snap("rec-roll");
     held_up(BTN_REC);
     later(NUDGE_MS + 100u);
@@ -211,10 +212,11 @@ static void held_suite(void)
     page_show(0);
     later(NUDGE_MS + 100u);
     held_down(BTN_ACC, HL_VIEW_MS + 100u);
-    check("FX held on a device page: no layer (FX is the patch's there)", hl_b == HL_NONE && !lcd_ovl);
+    check("FX held on a device page: its bar names HOME lock alone (FX's own combinations are the SEQ and SONG pages')",
+          hl_b == HL_FX && hl_side == HL_BAR && on_screen("lock") && !on_screen("accent"));
     held_up(BTN_ACC);
     held_down(BTN_LFO, HL_VIEW_MS + 100u);
-    check("LFO held on a device page: no layer", hl_b == HL_NONE && !lcd_ovl);
+    check("LFO held on a device page: HOME lock alone", hl_b == HL_LFO && hl_side == HL_BAR && on_screen("lock") && !on_screen("tie"));
     held_up(BTN_LFO);
     later(NUDGE_MS + 100u);
     held_seq_page(0);
@@ -225,9 +227,9 @@ static void held_suite(void)
     held_up(BTN_ACC);
     later(NUDGE_MS + 100u);
     held_down(BTN_LFO, HL_VIEW_MS + 100u);
-    check("LFO held on the drum grid: white n ties step n on the keys, FX row drone in the bar, over the page",
-          hl_b == HL_LFO && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("tie") && on_screen("row drone")
-          && on_screen("LFO +"));
+    check("LFO held on the drum grid: white n ties step n on the keys, HOME lock in the bar, over the page (no row drone in MODERN)",
+          hl_b == HL_LFO && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("tie") && on_screen_whole("step 1")
+          && !on_screen("row drone") && on_screen("LFO +"));
     held_snap("lfo-drum");
     held_up(BTN_LFO);
     later(NUDGE_MS + 100u);
@@ -241,13 +243,13 @@ static void held_suite(void)
 
     /* ---- SEL: the roll's keys named by their pitch, its bar; none while the patch wires SEL's jack */
     held_down(BTN_SEL, HL_VIEW_MS + 100u);
-    check("SEL held on the piano roll: each key named by its pitch (white 1 F3 .. black 8 A#4), SELECT nudge in the bar",
+    check("SEL held on the piano roll: each key named by its pitch (white 1 F3 .. black 8 A#4), HOME lock in the bar (the view: HOME + SELECT)",
           hl_b == HL_SEL && hl_side == (HL_KEYS | HL_BAR) && on_screen("jump there") && on_screen_whole("F3")
-          && on_screen_whole("A#4") && on_screen("nudge"));
+          && on_screen_whole("A#4") && on_screen("lock") && !on_screen("nudge"));
     held_snap("sel-roll");
     held_up(BTN_SEL);
-    check("  SEL let go with no combination: the SONG page, as SEL's tap", page == PAGE_SONG && hl_b == HL_NONE);
-    tap(BTN_SEL);
+    check("  SEL let go with no combination: the layer gone, no SONG page (MODERN: SEQ again opens it)", page == PAGE_SEQ
+          && hl_b == HL_NONE);
     held_seq_page(1);
     held_wire(1);
     held_down(BTN_SEL, HL_VIEW_MS + 100u);
@@ -288,8 +290,8 @@ static void held_suite(void)
     held_down(BTN_ENV, HL_VIEW_MS - 100u);
     check("ENV held 0.5 s: no layer yet", hl_b == HL_NONE);
     later(200u);
-    check("ENV held 0.7 s: its bar alone, one line: SAVE save preset", hl_b == HL_ENV && hl_side == HL_BAR && lcd_ovl == OVL_HELD
-          && lcd_ovl_by == 240u - 5u - HB_PITCH && on_screen("ENV +") && on_screen("save preset"));
+    check("ENV held 0.7 s: its bar alone, one line: HOME lock, SAVE store the preset", hl_b == HL_ENV && hl_side == HL_BAR
+          && lcd_ovl == OVL_HELD && lcd_ovl_by == 240u - 5u - HB_PITCH && on_screen("ENV +") && on_screen("store the preset"));
     held_snap("env-device");
     held_up(BTN_ENV);
     check("  let go with no combination: the environment opens, as ENV's tap", page == PAGE_ENV && hl_b == HL_NONE);
@@ -330,7 +332,7 @@ static void held_suite(void)
     held_seq_page(1);
     held_down(BTN_SEQ, HL_VIEW_MS + 100u);
     check("SEQ held on the piano roll: the tracks on its keys, its bar, the roll full size under them", hl_b == HL_SEQ
-          && hl_side == (HL_KEYS | HL_BAR) && on_screen_whole("PATTERN") && on_screen("swing note"));
+          && hl_side == (HL_KEYS | HL_BAR) && on_screen_whole("PATTERN") && on_screen("K3 swing"));
     held_snap("seq-roll");
     held_up(BTN_SEQ);
     later(NUDGE_MS + 100u);
@@ -350,11 +352,11 @@ static void held_suite(void)
     held_up(BTN_SEQ);
     later(NUDGE_MS + 100u);
     if (eng_steps_count()) {
-        tap(BTN_SEL);                                   /* the SONG page */
+        tap(BTN_SEQ);                                   /* the SONG page (MODERN: SEQ again) */
         later(NUDGE_MS + 100u);
         held_down(BTN_ACC, HL_VIEW_MS + 100u);
-        check("FX held on the SONG page: its bar alone, K1 duplicate", page == PAGE_SONG && hl_b == HL_FX && hl_side == HL_BAR
-              && on_screen("duplicate"));
+        check("FX held on the SONG page: its bar alone, HOME lock (the duplicate: SEQ + SAVE)", page == PAGE_SONG && hl_b == HL_FX
+              && hl_side == HL_BAR && on_screen("lock") && !on_screen("duplicate"));
         held_snap("fx-song");
         held_up(BTN_ACC);
         tap(BTN_SEQ);
@@ -365,8 +367,9 @@ static void held_suite(void)
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
     held_down(BTN_HOME, PAL_VIEW_MS + 50u);
-    check("HOME held in the settings menu: the palette alone (PRESET's patches are the menu's own there)",
-          page == PAGE_MENU && hl_b == HL_HOME && hl_side == HL_KEYS && lcd_ovl == OVL_HELD);
+    check("HOME held in the settings menu: the palette, OCT- undo and OCT+ redo in its bar (PRESET's patches are the menu's own there)",
+          page == PAGE_MENU && hl_b == HL_HOME && pal_view && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("undo")
+          && !on_screen("patches"));
     held_snap("home-menu");
     held_up(BTN_HOME);
     tap(BTN_GLO);
@@ -407,8 +410,8 @@ static void held_suite(void)
     later(2000);
     held_seq_page(0);
     held_down(BTN_SEL, HL_VIEW_MS + 100u);
-    check("SEL held on a drum grid of more than 8 rows: its bar alone, OCT-/+ 8 rows", hl_b == HL_SEL && hl_side == HL_BAR
-          && on_screen("8 rows"));
+    check("SEL held on a drum grid of more than 8 rows: its bar alone, HOME lock (the bank: SELECT past the 8 rows, D-1911)",
+          hl_b == HL_SEL && hl_side == HL_BAR && on_screen("lock") && !on_screen("8 rows"));
     held_snap("sel-drum");
     held_up(BTN_SEL);
     if (page == PAGE_SONG)
@@ -545,8 +548,8 @@ static void held_lock_suite(void)
 }
 static void held_modern_suite(void)
 {
-    static uint16_t seen[HL_TABS];                       /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */
-    static uint8_t shot[HL_TABS / 8u + 1u];
+    static uint16_t seen[HL_NB * HS_COUNT];                     /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */
+    static uint8_t shot[HL_NB * HS_COUNT / 8u + 1u];
     uint8_t it[HL_MAX];
     uint32_t s, v, b, i, j, n, sides, sig, t, k, pos, entries = 0, shown = 0, opened = 0, bad = 0;
     char m[160];
@@ -572,8 +575,8 @@ static void held_modern_suite(void)
                 n = hl_rows(b, it, &sides, &sig);
                 if (hl_b == b && n) {
                     opened++;
-                    t = b * HS_COUNT + s;               /* (the tab in MODERN's lists; HL_START holds both layouts' tabs) */
-                    k = HL_TABS + t;
+                    t = b * HS_COUNT + s;               /* (the tab in MODERN's lists) */
+                    k = t;
                     if (!(shot[t >> 3] >> (t & 7u) & 1u)) {   /* (HELD_SNAP: each layer once, its first fixture) */
                         char nm[48];
                         shot[t >> 3] |= (uint8_t)(1u << (t & 7u));
@@ -584,7 +587,7 @@ static void held_modern_suite(void)
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
                         ok = key && b == HL_HOME ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));
                         for (j = HL_START[k]; j < HL_START[k + 1u]; j++)
-                            if ((HL_LIST + HL_BASE[1])[j] == it[i]) {
+                            if (HL_LIST[j] == it[i]) {
                                 pos = j - HL_START[k];
                                 if (ok)
                                     seen[t] |= (uint16_t)(1u << pos);
@@ -606,9 +609,9 @@ static void held_modern_suite(void)
             if (s == HS_SANDBOX)
                 continue;
             t = b * HS_COUNT + s;
-            k = HL_TABS + t;
+            k = t;
             for (j = HL_START[k]; j < HL_START[k + 1u]; j++) {
-                uint8_t e = (HL_LIST + HL_BASE[1])[j];
+                uint8_t e = HL_LIST[j];
                 entries++;
                 if (seen[t] >> (j - HL_START[k]) & 1u) {
                     shown++;

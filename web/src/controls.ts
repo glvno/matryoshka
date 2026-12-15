@@ -96,9 +96,10 @@ export interface ControlRow {
   effect: Effect;
   /** its words in a hint line on an FM-1 page (HINTS): the control's name, then a short word ("WHITE step") */
   hint?: string;
-  /** a row held with a button (heldBy): its words on that button's held layer (the button held alone a moment, held_ui.c):
-   * the other control's name ('_' a space in it), a space, then a short word ("BLACK mute"); set from SIDE below. '-': the
-   * bar names it in another row's entry (MODERN's OCT-/+ halve/double) */
+  /** a row held with a button (heldBy): its words on that button's held layer in MODERN (the button held alone a moment,
+   * held_ui.c), and for a row held with SEQ on CLASSIC's SEQ sidebar (help_ui.c seq_side, D-1912): the other control's
+   * name ('_' a space in it), a space, then a short word ("BLACK mute"); set from SIDE below. '-': the bar names it in
+   * another row's entry (MODERN's OCT-/+ halve/double) */
   side?: string;
   /** what it does, at length, for the editor's help (else `does`) */
   help?: string;
@@ -487,14 +488,15 @@ for (const r of CONTROLS) {
   }
 }
 
-/** the held layers (held_ui.c, D-1900): each row held with one of HELD_BUTTONS, its words there. A row whose other control
- * is a white key, a black key or any key (KEY) labels the keys on the layer's key side, its word the key side's legend;
- * every other row is an entry of the layer's bottom bar. export-defs refuses a held row with no words, a legend wider than
- * the key side and a bar of more than its lines */
+/** the held layers (held_ui.c, D-1900, MODERN's alone: D-1912): each row held with one of HELD_BUTTONS, its words there. A
+ * row whose other control is a white key, a black key or any key (KEY) labels the keys on the layer's key side, its word
+ * the key side's legend; every other row is an entry of the layer's bottom bar. CLASSIC's rows held with SEQ list their
+ * words on SEQ's sidebar (help_ui.c seq_side). export-defs refuses a held row with no words, a legend wider than the key
+ * side, a bar of more than its lines and SEQ's words wider than its sidebar */
 const SIDE: Record<string, string> = {
   mute: 'BLACK mute', solo: 'WHITE solo', 'play-once': 'PLAY play once', fill: 'FX fill', 'fill-latch': 'FX twice: latch fill',
-  undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear', 'clear-all': 'HOME clear all',
-  'pattern-browse': 'SEL patterns', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
+  undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear track', 'clear-all': 'HOME clear all',
+  'pattern-browse': 'SEL load pattern', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
   shift: 'ALGO/SELECT shift', 'rec-erase': 'K1-K4 erase locks', 'rec-erase-notes': 'LFO erase notes',
   'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry', 'swing-note': 'K3 swing note',
   tempo: 'PRESET tempo', 'tap-tempo': 'GLO tap tempo',

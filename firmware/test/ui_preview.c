@@ -227,6 +227,27 @@ int main(int argc, char **argv)
         help_draw();
         screen_idle();                                      /* (the page again: the dim frame around the card) */
     }
+    if (getenv("SIDE")) {                                   /* SEQ's sidebar (SEQ held alone a moment, help_ui.c seq_side_draw);
+                                                             * LREC=1: REC records the device page's track, armed (live_rec) */
+        if (getenv("LREC")) {
+            int m;
+            pages_ensure();
+            m = pg_cur_dev < pg_ndev && pg_dev[pg_cur_dev].track < pg_ndev ? pg_track_mod(pg_dev[pg_cur_dev].track) : -1;
+            if (m >= 0) {
+                eng_arm_mask(mset_one((uint32_t)m));
+                eng_transport(1);
+                {
+                    static int32_t l[128], r[128];
+                    for (i = 0; i < 100u; i++)   /* (the playhead under way: eng_steps_pos) */
+                        eng_render(l, r, 128);
+                }
+                seq_rec = 1;
+            }
+        }
+        seq_side_open();
+        screen_idle();
+        seq_side_draw();
+    }
     if (getenv("OCTLEDS")) {                                /* OCTLEDS=1: the OCT lights' levels (0 dark, 1 the glow, 2 the mid
                                                              * level, 3 lit; oct_leds.h) on stderr, OCT- then OCT+ */
         leds_octave();

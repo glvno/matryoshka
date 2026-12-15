@@ -523,8 +523,7 @@ static const char *const BIND_WHAT[BIND_N] = {
 /* the held layers (held_ui.c, D-1900): a button of HL_BTN held alone a moment shows the rows held with it that work where
  * the FM-1 is. Row i: its control then its word at HL_TXT + HL_AT[i], each ending in a 0; shown when
  * HC_FN[HL_COND[i] & 63]() is not HL_COND[i] >> 7; HL_KEYROW: it labels the keys (the key side), else a bar entry.
- * Button b's rows in state s, in layout l (ui.c cfg.layout): HL_LIST[HL_BASE[l] + HL_START[l * HL_TABS + b * HS_COUNT + s]]
- * up to the next. HL_NAMES: each button's name in 4 bytes, ended by a 0 when shorter */
+ * Button b's rows in state s: HL_LIST[HL_START[b * HS_COUNT + s]] up to the next. MODERN's alone (D-1912). HL_NAMES: each button's name in 4 bytes, ended by a 0 when shorter */
 #define HL_NB 8u
 #define HL_NAMES "SEQ" "\000" "PLAY" "HOME" "ENV" "\000" "REC" "\000" "SEL" "\000" "FX" "\000" "\000" "LFO" "\000"
 static const uint8_t HL_BTN[HL_NB] = {11, 12, 8, 4, 13, 3, 2, 5};
@@ -536,78 +535,73 @@ static const uint8_t HL_BTN[HL_NB] = {11, 12, 8, 4, 13, 3, 2, 5};
 #define HL_SEL 5u
 #define HL_FX 6u
 #define HL_LFO 7u
-#define HL_N 63u
+#define HL_N 40u
 #define HL_KEYROW 64u
-#define HL_MAX 14u   /* the most rows a button and state list */
+#define HL_MAX 10u   /* the most rows a button and state list */
 static const char HL_TXT[] = "PRESET" "\000" "tempo" "\000"
     "GLO" "\000" "tap tempo" "\000"
     "PRESET" "\000" "patches" "\000"
     "BLACK" "\000" "palette" "\000"
     "BLACK" "\000" "1 s: save" "\000"
-    "SAVE" "\000" "save preset" "\000"
+    "SAVE" "\000" "store the preset" "\000"
     "BLACK" "\000" "arm" "\000"
     "BLACK" "\000" "mute" "\000"
     "WHITE" "\000" "solo" "\000"
-    "PLAY" "\000" "play once" "\000"
+    "PLAY" "\000" "once" "\000"
     "FX" "\000" "fill" "\000"
-    "FX" "\000" "twice: latch fill" "\000"
-    "GLO" "\000" "undo" "\000"
-    "\001-\004" "\000" "erase locks" "\000"
-    "LFO" "\000" "erase notes" "\000"
+    "OCT-" "\000" "undo" "\000"
     "SEL" "\000" "MIDI learn" "\000"
     "\001-\004" "\000" "fine" "\000"
-    "SELECT" "\000" "nudge" "\000"
-    "KEY" "\000" "jump there" "\000"
-    "OCT-/+" "\000" "8 rows" "\000"
-    "WHITE" "\000" "accent" "\000"
-    "WHITE" "\000" "tie" "\000"
-    "FX" "\000" "row drone" "\000"
-    "WHITE" "\000" "step rec" "\000"
-    "SAVE" "\000" "keep copy" "\000"
-    "PRESET" "\000" "pattern" "\000"
-    "SAVE" "\000" "copy" "\000"
-    "REC" "\000" "clear" "\000"
-    "HOME" "\000" "clear all" "\000"
-    "SEL" "\000" "patterns" "\000"
-    "OCT+" "\000" "double" "\000"
-    "OCT-" "\000" "halve" "\000"
-    "ALGO/SELECT" "\000" "shift" "\000"
-    "\003" "\000" "swing note" "\000"
-    "FX" "\000" "preview off" "\000"
-    "FX" "\000" "preview on" "\000"
-    "KEYS" "\000" "accent" "\000"
-    "KEY" "\000" "add/delete" "\000"
-    "BLACK 10" "\000" "back" "\000"
-    "LFO" "\000" "erase notes" "\000"
-    "\001" "\000" "duplicate" "\000"
-    "REC" "\000" "delete entry" "\000"
-    "SAVE" "\000" "store the preset" "\000"
-    "BLACK" "\000" "arm" "\000"
-    "PLAY" "\000" "once" "\000"
-    "OCT-" "\000" "undo" "\000"
     "1 s" "\000" "add/drop" "\000"
     "SELECT" "\000" "a pitch" "\000"
+    "KEY" "\000" "jump there" "\000"
+    "WHITE" "\000" "accent" "\000"
+    "WHITE" "\000" "tie" "\000"
     "SAVE" "\000" "to store" "\000"
     "PRESET" "\000" "from store" "\000"
+    "SAVE" "\000" "copy" "\000"
     "REC 2 s" "\000" "clear" "\000"
     "REC 2 s:" "\000" "clear all" "\000"
     "OCT-/+" "\000" "halve/double" "\000"
     "ALGO" "\000" "shift" "\000"
     "\003" "\000" "swing" "\000"
+    "FX" "\000" "preview off" "\000"
+    "FX" "\000" "preview on" "\000"
+    "KEYS" "\000" "accent" "\000"
+    "KEY" "\000" "add/delete" "\000"
     "SAVE" "\000" "duplicate" "\000"
     "REC" "\000" "2_s: delete" "\000"
     "OCT+" "\000" "redo" "\000"
     "HOME" "\000" "lock" "\000"
     "KEY" "\000" "erase" "\000"
+    "\001-\004" "\000" "erase locks" "\000"
     "\001-\004" "\000" "the track's" "\000"
     "SAVE" "\000" "copy the step" "\000"
     "\001" "\000" "micro timing" "\000";
-static const uint16_t HL_AT[HL_N] = {0, 13, 27, 42, 56, 72, 89, 99, 110, 121, 136, 144, 165, 174, 190, 206, 221, 230, 243, 258, 272, 285, 295, 308, 323, 338, 353, 363, 373, 388, 401, 413, 424, 442, 455, 470, 484, 496, 511, 525, 541, 553, 570, 592, 602, 612, 622, 635, 650, 664, 682, 696, 715, 735, 746, 754, 769, 785, 795, 805, 815, 831, 850};
-static const uint8_t HL_COND[HL_N] = {0, 0, 0, 64, 64, 3, 70, 70, 70, 6, 6, 6, 6, 21, 21, 146, 0, 0, 74, 17, 64, 64, 0, 64, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 12, 13, 0, 74, 138, 0, 0, 0, 3, 88, 6, 6, 4, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 6, 0, 87, 0, 0, 10};
-#define HL_TABS (HL_NB * HS_COUNT + 1u)
-static const uint16_t HL_BASE[2] = {0, 149};
-static const uint8_t HL_START[2u * HL_TABS] = {0, 8, 14, 28, 42, 50, 57, 63, 63, 69, 71, 73, 75, 77, 79, 81, 83, 85, 87, 92, 95, 98, 101, 104, 107, 109, 109, 112, 113, 114, 115, 116, 117, 118, 119, 119, 120, 121, 122, 124, 126, 127, 128, 129, 129, 130, 130, 130, 132, 135, 135, 135, 135, 135, 140, 140, 140, 142, 144, 145, 146, 146, 146, 147, 147, 147, 149, 149, 149, 149, 149, 149, 149, 0, 5, 10, 20, 30, 36, 43, 48, 48, 54, 57, 60, 63, 66, 69, 72, 75, 77, 80, 87, 92, 97, 103, 108, 113, 117, 117, 124, 126, 127, 132, 137, 139, 140, 142, 142, 143, 146, 148, 151, 153, 155, 157, 159, 159, 161, 163, 164, 165, 167, 168, 169, 170, 170, 174, 175, 176, 178, 180, 182, 183, 184, 184, 186, 187, 188, 190, 191, 192, 193, 194, 194, 195};
-static const uint8_t HL_LIST[344] = {7, 8, 9, 10, 11, 12, 13, 14, 7, 8, 9, 10, 11, 12, 7, 8, 9, 10, 11, 12, 26, 30, 31, 32, 27, 28, 29, 33, 7, 8, 9, 10, 11, 12, 26, 30, 31, 32, 33, 27, 28, 29, 7, 8, 9, 10, 11, 12, 39, 33, 7, 8, 9, 10, 11, 12, 41, 7, 8, 9, 10, 11, 12, 7, 8, 9, 10, 11, 12, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 16, 15, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 3, 4, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 23, 6, 23, 6, 6, 6, 6, 25, 19, 25, 17, 18, 34, 35, 37, 38, 19, 20, 24, 24, 36, 36, 40, 36, 21, 22, 7, 8, 44, 10, 58, 7, 8, 44, 10, 58, 7, 8, 44, 10, 58, 26, 52, 53, 50, 54, 7, 8, 44, 10, 58, 26, 52, 53, 54, 50, 7, 8, 44, 10, 58, 54, 7, 8, 44, 10, 58, 55, 56, 7, 8, 44, 10, 58, 7, 8, 44, 10, 58, 61, 0, 1, 58, 0, 1, 58, 0, 1, 58, 0, 1, 58, 0, 1, 58, 0, 1, 58, 0, 1, 58, 0, 1, 0, 1, 58, 2, 3, 4, 45, 57, 16, 15, 2, 3, 4, 45, 57, 2, 3, 4, 45, 57, 2, 3, 4, 45, 57, 47, 2, 3, 4, 45, 57, 2, 3, 4, 45, 57, 3, 4, 45, 57, 2, 3, 4, 45, 57, 62, 47, 58, 42, 58, 58, 48, 49, 51, 60, 58, 48, 49, 60, 51, 58, 60, 58, 42, 58, 58, 43, 58, 13, 43, 58, 43, 58, 59, 43, 58, 58, 59, 43, 58, 43, 58, 43, 58, 58, 46, 58, 58, 58, 18, 58, 58, 58, 58, 34, 35, 37, 58, 58, 58, 20, 58, 36, 58, 36, 58, 58, 58, 36, 58, 58, 58, 21, 58, 58, 58, 58, 58};
+static const uint16_t HL_AT[HL_N] = {0, 13, 27, 42, 56, 72, 94, 104, 115, 126, 136, 144, 154, 169, 178, 191, 206, 221, 234, 244, 258, 276, 286, 300, 319, 339, 350, 358, 373, 387, 399, 414, 429, 445, 455, 465, 475, 491, 507, 526};
+static const uint8_t HL_COND[HL_N] = {0, 0, 0, 64, 64, 3, 88, 70, 70, 6, 6, 6, 146, 0, 4, 0, 74, 64, 64, 15, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 74, 0, 0, 6, 0, 87, 21, 0, 0, 10};
+static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 5, 10, 20, 30, 36, 43, 48, 48, 54, 57, 60, 63, 66, 69, 72, 75, 77, 80, 87, 92, 97, 103, 108, 113, 117, 117, 124, 126, 127, 132, 137, 139, 140, 142, 142, 143, 146, 148, 151, 153, 155, 157, 159, 159, 161, 163, 164, 165, 167, 168, 169, 170, 170, 174, 175, 176, 178, 180, 182, 183, 184, 184, 186, 187, 188, 190, 191, 192, 193, 194, 194, 195};
+static const uint8_t HL_LIST[195] = {7, 8, 9, 10, 34, 7, 8, 9, 10, 34, 7, 8, 9, 10, 34, 21, 24, 25, 22, 26, 7, 8, 9, 10, 34, 21, 24, 25, 26, 22, 7, 8, 9, 10, 34, 26, 7, 8, 9, 10, 34, 31, 32, 7, 8, 9, 10, 34, 7, 8, 9, 10, 34, 38, 0, 1, 34, 0, 1, 34, 0, 1, 34, 0, 1, 34, 0, 1, 34, 0, 1, 34, 0, 1, 34, 0, 1, 0, 1, 34, 2, 3, 4, 11, 33, 13, 12, 2, 3, 4, 11, 33, 2, 3, 4, 11, 33, 2, 3, 4, 11, 33, 15, 2, 3, 4, 11, 33, 2, 3, 4, 11, 33, 3, 4, 11, 33, 2, 3, 4, 11, 33, 39, 15, 34, 5, 34, 34, 19, 20, 23, 37, 34, 19, 20, 37, 23, 34, 37, 34, 5, 34, 34, 6, 34, 36, 6, 34, 6, 34, 35, 6, 34, 34, 35, 6, 34, 6, 34, 6, 34, 34, 14, 34, 34, 34, 16, 34, 34, 34, 34, 27, 28, 30, 34, 34, 34, 17, 34, 29, 34, 29, 34, 34, 34, 29, 34, 34, 34, 18, 34, 34, 34, 34, 34};
+
+/* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
+ * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
+ * CTL_END after the last */
+#define SIDE_N 18u
+#define SIDE_MAX 14u
+static const char *const SIDE_KEY[SIDE_N] = {"BLACK", "WHITE", "PLAY", "FX", "FX", "GLO", "\001-\004", "LFO", "SAVE", "REC", "HOME", "SEL", "OCT+", "OCT-", "ALGO/SELECT", "\003", "LFO", "REC"};
+static const char *const SIDE_WORD[SIDE_N] = {"mute", "solo", "play once", "fill", "twice: latch fill", "undo", "erase locks", "erase notes", "copy", "clear track", "clear all", "load pattern", "double", "halve", "shift", "swing note", "erase notes", "delete entry"};
+static const uint8_t SIDE_COND[SIDE_N] = {6, 6, 6, 6, 6, 6, 21, 21, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0};
+static const uint8_t SIDE_TAB[HS_COUNT][15] = {
+    {0, 1, 2, 3, 4, 5, 6, 7, CTL_END},   /* device */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* env */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 9, 10, 11, 15, CTL_END},   /* drum */
+    {0, 1, 2, 3, 4, 5, 8, 12, 13, 14, 15, 9, 10, 11, CTL_END},   /* roll */
+    {0, 1, 2, 3, 4, 5, 16, 15, CTL_END},   /* live */
+    {0, 1, 2, 3, 4, 5, 17, CTL_END},   /* song */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* menu */
+    {CTL_END},   /* sandbox */
+    {0, 1, 2, 3, 4, 5, CTL_END},   /* step */
+};
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */
