@@ -32,6 +32,8 @@ static uint8_t seq_held_used;                 /* SEQ is held and a black key mut
 static uint8_t play_turned;                   /* PRESET turned the tempo while PLAY was held: its release does not start / stop */
 static uint8_t play_hinted;                   /* PLAY held alone a moment: the bar said where the tempo is (#582, CLASSIC); a combination
                                                * that uses PLAY sets play_turned, which keeps it from showing */
+static uint32_t play_down_ms;                 /* fm1_ms of PLAY's press */
+#define PLAY_HINT_MS 600u
 static uint8_t play_auto;                     /* leds_play is told of a start or stop play once made itself (#632; the editor's
                                                * FM-1 tab plays its own play once, fm1_ui.c) */
 static uint8_t play_once_asked;               /* SEQ held + PLAY started play once: counts up (fm1_ui.c tells the page) */

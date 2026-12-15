@@ -179,8 +179,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
  * (HL_STEP: none, its bar's values: hv_make) */
 static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
 {
-    uint32_t s = help_state(), k = cfg.layout * HL_TABS + b * HS_COUNT + s, n = 0, c, i, m;
-    const uint8_t *l = HL_LIST + HL_BASE[cfg.layout];
+    uint32_t s = help_state(), k = b * HS_COUNT + s, n = 0, c, i, m;   /* (MODERN's layers alone: D-1912) */
+    const uint8_t *l = HL_LIST;
     char eb[HV_EB], tg[HV_TAG];
     *sides = hv_make(b, eb, tg) != eb ? HL_BAR : 0u;
     m = s + hv_sig * 977u;

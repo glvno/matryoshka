@@ -79,21 +79,13 @@ static void pt_snap(const char *name)
     snprintf(p, sizeof p, "%s/pal-%s.ppm", getenv("PAL_SNAP_DIR"), name);
     snap_to(p);
 }
-<<<<<<< HEAD
-/* the page's texts beside the sidebar: none reported past its edge (the sidebar is over the page, D-1902) */
-=======
 /* the page's texts beside the sidebar: none reaches into the 6 px before it */
->>>>>>> origin/classic-held-1432
 static int pt_page_left(void)
 {
     uint32_t i;
     for (i = 0; i < SCR_N; i++)
         if (scr_text[i].w && scr_text[i].y >= OVL_SY0 && scr_text[i].y < OVL_SY1 && scr_text[i].x < OVL_SX
-<<<<<<< HEAD
-            && scr_text[i].x + scr_text[i].w > OVL_SX)
-=======
             && scr_text[i].x + scr_text[i].w > OVL_SX - BAR_X)
->>>>>>> origin/classic-held-1432
             return 0;
     return 1;
 }
@@ -270,20 +262,18 @@ static void palette_panel_suite(void)
     check("a HOME tap alone: back to the device's first page, no overview on the way (D-243)", !n && !pal_view
           && page == 0u && pg_cur_page == 0u);
 
-<<<<<<< HEAD
-    /* the sidebar (D-942): after 300 ms, not before; on a device page HOME's bar too (D-1901), both over the page at its
-     * full size, the header whole */
-=======
     /* the sidebar (D-942): after 300 ms, not before; the page beside it plain, the header and the footer whole, the bars
      * narrowed with every value whole */
->>>>>>> origin/classic-held-1432
     pal_next = PAL_NONE;
     {
-        static uint16_t head[240u * LK_HH], foot[240u * LK_FH], page_was[240u * 240u];
-        uint32_t x, y, bad = 0;
+        static uint16_t head[240u * LK_HH], foot[240u * LK_FH];
+        char vals[8][SCR_CH + 1u];
+        uint32_t nv = 0, whole = 1;
         ui_full = 1;
         loop();
-        memcpy(page_was, fb, sizeof page_was);
+        for (i = 0; i < SCR_N && nv < 8u; i++)          /* (the values and units: at the full bars' right) */
+            if (scr_text[i].w && scr_text[i].y >= OVL_SY0 && scr_text[i].y < OVL_SY1 && scr_text[i].x >= 120u)
+                strcpy(vals[nv++], scr_text[i].s);
         memcpy(head, fb, sizeof head);
         memcpy(foot, fb + 240u * FOOT_Y, sizeof foot);
         pt_home(1);
@@ -291,33 +281,18 @@ static void palette_panel_suite(void)
         check("HOME held 250 ms: no sidebar yet", !pal_view && !on_screen("MONOLITH D"));
         later(60);
         check("HOME held 310 ms: the sidebar, each key its entry's name alone (MONOLITH D, 808 KIT, SILVER BOX, CANVAS)",
-<<<<<<< HEAD
-              pal_view && lcd_ovl == OVL_HELD && on_screen("MONOLITH D") && on_screen_whole("808 KIT")
-=======
               pal_view && lcd_ovl == OVL_SIDE && on_screen("MONOLITH D") && on_screen_whole("808 KIT")
->>>>>>> origin/classic-held-1432
               && on_screen_whole("SILVER BOX") && on_screen_whole("CANVAS") && !on_screen("EMPTY") && !on_screen("MISSING"));
         check("  key 1 sky (playing), 2 and 3 black, 4 black with its name red (missing), 5..8 grey (empty)",
               pt_key_bg(0) == help_pct(P_SKY, 75u) && pt_key_bg(1) == P_NIGHT && pt_key_bg(2) == P_NIGHT
               && pt_key_bg(3) == P_NIGHT && pt_key_ink(3, P_REDC) && !pt_key_ink(1, P_REDC) && pt_key_bg(4) == P_DIM
               && pt_key_bg(7) == P_DIM);
-<<<<<<< HEAD
-        check("  the header whole, nothing dimmed; HOME's bar in the footer's place: PRESET patches, K1-K4 fine, SEL MIDI learn "
-              "(D-1901)", !memcmp(head, fb, sizeof head) && memcmp(foot, fb + 240u * FOOT_Y, sizeof foot) && on_screen("HOME +")
-              && on_screen("patches") && on_screen("fine") && on_screen("MIDI learn"));
-        for (y = OVL_SY0; y < lcd_ovl_by; y++)
-            for (x = 0; x < OVL_SX; x++)
-                bad += fb[y * 240u + x] != page_was[y * 240u + x];
-        check("  the page under it at its full size: left of the sidebar and above the bar as unheld, no page text past it",
-              bad == 0u && lcd_ovl_by < FOOT_Y && pt_page_left());
-=======
         check("  the header and the footer whole, nothing dimmed", !memcmp(head, fb, sizeof head)
               && !memcmp(foot, fb + 240u * FOOT_Y, sizeof foot));
         for (i = 0; i < nv; i++)
             whole &= on_screen_whole(vals[i]);
         check("  the bars narrowed beside it, every value and unit whole, no page text reaching it", bar_w == BAR_W_SIDE
               && nv >= 2u && whole && pt_page_left());
->>>>>>> origin/classic-held-1432
     }
     pal_next = 2;
     pal_ui_changed();
@@ -341,8 +316,8 @@ static void palette_panel_suite(void)
     check("  its release: pal_request(1), the frame and the bar gone, the sidebar stays", pal_view && pal_requests == 1
           && pal_req_pos == 1u && !pt_framed(1) && px(PK_KX + 20u, pk_y(1) + PK_BLACK - 2u) != P_REDC);
     pt_home(0);
-    check("  HOME let go: the sidebar closes, the page whole again", !pal_view && !lcd_ovl
-          && !on_screen("MONOLITH D") && fb_stale() == 0u);
+    check("  HOME let go: the sidebar closes, the page whole again, its bars full width", !pal_view && !lcd_ovl
+          && bar_w == BAR_W_FULL && !on_screen("MONOLITH D") && fb_stale() == 0u);
     pal_next = PAL_NONE;
     pal_ui_changed();
     later(NUDGE_MS + 100u);
@@ -396,13 +371,8 @@ static void palette_panel_suite(void)
     pt_home(0);
     pt_home(1);
     later(400);
-<<<<<<< HEAD
-    check("HOME + PRESET: the overview closes, HOME's bar alone stays (D-1901), the patch steps, its toast", pt_preset() && !pal_view
-          && hl_side == HL_BAR && lcd_ovl == OVL_HELD && toast_wanted());
-=======
     check("HOME + PRESET: the overview closes, the patch steps, its toast", pt_preset() && !pal_view && !lcd_ovl
           && toast_wanted());
->>>>>>> origin/classic-held-1432
     check("  nothing of the overview left on the next patch's page and toast (#1222: a full redraw changes nothing)",
           fb_stale() == 0u);
     pt_home(0);

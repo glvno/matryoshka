@@ -246,12 +246,12 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   // the held layers (held_ui.c, D-1900; MODERN's alone, D-1912): per held button and state, the rows held with it that work there (EVERYWHERE's,
   // then the state's), each a key row (labelling the keys on the key side) or a bar entry
   const heldAt = new Map<string, number>(), held: ControlRow[] = [];
-  for (const l of HL_LAYOUTS)
-    for (const r of rowsOf(l))
-      if (!r.onPage && r.side !== '-' && HELD_BUTTONS.some((h) => onLayer(r, h)) && !heldAt.has(hlKey(r))) {
-        heldAt.set(hlKey(r), held.length);
-        held.push(r);
-      }
+  const l = 'modern' as const;
+  for (const r of rowsOf(l))
+    if (!r.onPage && r.side !== '-' && HELD_BUTTONS.some((h) => onLayer(r, h)) && !heldAt.has(hlKey(r))) {
+      heldAt.set(hlKey(r), held.length);
+      held.push(r);
+    }
   const keyOf = (r: ControlRow): string => r.side!.slice(0, r.side!.indexOf(' ')).replace(/_/g, ' ');
   const wordOf = (r: ControlRow): string => r.side!.slice(r.side!.indexOf(' ') + 1);
   for (const r of held) {
@@ -259,7 +259,6 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
     if (!/^\S+ \S/.test(r.side) || !/^[ -~]+$/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" are not "CONTROL word" in ASCII`);
   }
   if (CONDITIONS.length >= 64) throw new Error('controls: HL_COND keeps a condition in 6 bits');
-  const l: LayoutKey = 'modern';
   const heldTabs = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
     const rows = [...new Set([...sheetRows(s, 'everywhere', true, l), ...sheetRows(s, 'state', true, l)])]
       .filter((r): r is ControlRow => 'gesture' in r && !r.onPage && r.side !== '-' && onLayer(r, h));
@@ -315,168 +314,8 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
     ? (CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1) | (r.when.startsWith('!') ? 128 : 0) : 0) | (keySide(r) ? 64 : 0)).join(', ')}};`);
   w(`static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {${start.join(', ')}};`);
   w(`static const uint8_t HL_LIST[${list.length}] = {${list.join(', ')}};`);
-  // SEQ's sidebar (help_ui.c seq_side): a row's words from x 6 of its 96 px, 2 px short of the edge
-const SIDE_MAX = 14;        // .. the most rows it lists: 12 px apart under its title (help_ui.c SS_PITCH; the small font's caps and
-                            // descenders fit 12 px, #1930's swing note being the drum tab's 14th)
-
-/** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
- *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
-export interface SheetLine { spec: string | null; row: number; cond: number; neg: number }
-/** the sheet's lines (a row's heading, then the row, then its words in a state of `doesIn`; the patch buttons' place last)
- *  and each tab's lines in order: tabs[0] the state's tab, tabs[1] EVERYWHERE, per state in HELP_STATES order; unlisted:
- *  the rows the sheet leaves out (`listed: false`) in the tabs where they work, for the test */
-export function sheetLines(): { lines: SheetLine[]; tabs: number[][][]; unlisted: number[][][] } {
-  const lines: SheetLine[] = [];
-  const lineOf = new Map<string, number[]>();
-  const condOf = (r: ControlRow): { cond: number; neg: number } => {
-    if (!r.when) return { cond: 0, neg: 0 };
-    const neg = r.when.startsWith('!');
-    return { cond: CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1, neg: neg ? 1 : 0 };
-  };
-  CONTROLS.forEach((r, i) => {
-    const c = condOf(r), at: number[] = [];
-    if (r.heading) at.push(lines.push({ spec: `t:${r.heading}`, row: i, ...c }) - 1);
-    at.push(lines.push({ spec: rowSpec(r), row: i, ...c }) - 1);
-    lineOf.set(r.id, at);
-    for (const s of Object.keys(r.doesIn ?? {}))
-      lineOf.set(`${r.id}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
-  });
-  lineOf.set(PATCH_BUTTONS.id, [lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1]);
-  if (lines.length >= 255) throw new Error('controls: more than 254 lines');
-  if (CONDITIONS.length >= 128) throw new Error('controls: more than 127 conditions (CTL_COND keeps neg in bit 7)');
-  const tabs = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
-    const rows = sheetRows(s, tab);
-    const at = rows.flatMap((r) => (tab === 'state' && lineOf.get(`${r.id}@${s}`)) || lineOf.get(r.id)!);
-    const most = at.length + (rows.includes(PATCH_BUTTONS) ? PATCH_ROWS - 1 : 0);
-    if (most > C_ROWS) throw new Error(`controls: ${s}'s ${tab} tab can hold ${most} lines, more than the sheet's ${C_ROWS}`);
-    return at;
-  }));
-  const unlisted = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
-    sheetRows(s, tab, true).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => lineOf.get(r.id)!.slice(-1))));
-  return { lines, tabs, unlisted };
-}
-
-/** the layouts (controls-layout.ts) as panel.c walks them: each a row of 7 bytes per binding (bindRow), each table's
- *  rows in order; every effect and condition must be a case of panel.c (BF_<TABLE>_<FIRE>, BI_<NAME>) */
-function layoutLines(panelC: string): string[] {
-  const L: string[] = [];
-  const w = (s = ''): number => L.push(s);
-  const fires = fireNames();
-  for (const f of fires)
-    if (!f.endsWith('_none') && !panelC.includes(`case BF_${cname(f)}:`)) throw new Error(`controls: the effect ${f} has no case BF_${cname(f)} in panel.c`);
-  for (const c of BIND_CONDITIONS)
-    if (!panelC.includes(`case BI_${cname(c)}:`)) throw new Error(`controls: the condition ${c} has no case BI_${cname(c)} in panel.c bind_if`);
-  w('/* the layouts (#552, web/src/controls-layout.ts): for each pass of input panel.c walks a list of bindings, the buttons\'');
-  w(' * (bind_edges), the knobs\' (bind_knobs) and the keys held with a button (bind_keys), in order. A row: the trigger\'s');
-  w(' * mask (buttons by matrix id; knobs by panel_encoders\' index; keys BK_BLACK, BK_WHITE, BK_ANY), its bits 8..13 and its');
-  w(' * kind (on_hi: BK_* << 6); in one word (BH) the button that must be held (CB_NONE: none), the pages (BP_*, 0 any) and');
-  w(' * the condition (bind_if\'s BI_*, BI_NOT: it must not hold); the effect (BF_*), what it uses (BU_*) */');
-  w('#define CB_NONE 15u');
-  w('#define BH(held, pages, cond) ((held) | (pages) << 4 | (cond) << 10)');
-  w('enum { BK_PASS, BK_ON, BK_OFF };   /* every pass; a press, a turn or a key down; a release or a key up */');
-  w('#define BK_BLACK 1u');
-  w('#define BK_WHITE 2u');
-  w('#define BK_ANY 4u');
-  PAGES.forEach((p, i) => w(`#define BP_${cname(p)} ${1 << i}u`));
-  ['HELD', 'TRIG', 'PEN', 'EAT', 'ELSE', 'UNLESS', 'STOP'].forEach((u, i) => w(`#define BU_${u} ${1 << i}u`));
-  w('#define BI_NOT 32u');
-  w(`enum { BI_NONE, ${BIND_CONDITIONS.map((c) => `BI_${cname(c)}`).join(', ')}, BI_COUNT };`);
-  w(`enum { ${fires.map((f) => `BF_${cname(f)}`).join(', ')}, BF_COUNT };`);
-  w('typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;');
-  w('typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;');
-  const what: string[] = [];
-  for (const l of LAYOUTS) {
-    checkLayout(l);
-    for (const t of ['edges', 'knobs', 'keys'] as Table[]) {
-      w(`static const ctl_bind_t ${cname(l.name)}_${cname(t)}[${l[t].length}] = {`);
-      l[t].forEach((b) => {
-        const r = bindRow(t, b, fires);
-        const say = `${b.on}${b.held ? `, ${b.held} held` : ''}${b.pages ? `, ${b.pages.join(' ')}` : ''}${b.if ? `, if ${b.if}` : ''}: ${b.fire}${b.uses ? ` (${b.uses})` : ''}`;
-        const cond = r[4] ? `BI_${cname(BIND_CONDITIONS[(r[4] & 31) - 1])}${r[4] & 32 ? ' | BI_NOT' : ''}` : '0';
-        w(`    {${r[0]}, ${r[1]}, BH(${r[2] === 15 ? 'CB_NONE' : r[2]}, ${r[3]}, ${cond}), BF_${cname(`${t}_${b.fire}`)}, ${r[6]}},   /* ${say} */`);
-        what.push(`"${l.name} ${t}: ${say.replace(/"/g, '')}"`);
-      });
-      w('};');
-    }
-    w(`static const ctl_layout_t CTL_LAYOUT_${cname(l.name)} = {${(['edges', 'knobs', 'keys'] as Table[]).map((t) => `${cname(l.name)}_${cname(t)}`).join(', ')}, `
-      + `${(['edges', 'knobs', 'keys'] as Table[]).map((t) => l[t].length).join(', ')}};`);
-  }
-  w('#ifdef BIND_COUNT');
-  w('/* each row\'s words, the layouts\' tables in order (dispatch_diff.c\'s coverage) */');
-  w(`#define BIND_N ${what.length}u`);
-  w(`static const char *const BIND_WHAT[BIND_N] = {\n    ${what.join(',\n    ')}};`);
-  w('#endif');
-  return L;
-}
-
-export function controlsHeader(helpUi: string, fontH: string, panelC: string): string {
-  const adv = fontAdvances(fontH);
-  for (const c of CONDITIONS)
-    if (!new RegExp(`static int hc_${c}\\(void\\)`).test(helpUi)) throw new Error(`controls: the condition ${c} has no hc_${c}(void) in help_ui.c`);
-  const ids = new Set<string>();
-  for (const r of CONTROLS) {
-    if (ids.has(r.id)) throw new Error(`controls: two rows named ${r.id}`);
-    ids.add(r.id);
-    if (!r.sheet && !r.everywhere) throw new Error(`controls: ${r.id} shows nowhere`);
-    if (r.gesture.where && r.gesture.where !== 'on END') throw new Error(`controls: ${r.id}: where "${r.gesture.where}" is not known to controls_test.h`);
-    for (const s of Object.keys(r.doesIn ?? {})) if (!r.sheet?.[s as HelpState]) throw new Error(`controls: ${r.id}: doesIn names ${s}, a tab it is not on`);
-    // (`{list}`: checked with each patch button's name; help_fill puts a label that does not fit back to the name)
-    const specs = [rowSpec(r), ...Object.keys(r.doesIn ?? {}).map((s) => rowSpec(r, s as HelpState))];
-    const lines = [...specs, ...(r.heading ? [`t:${r.heading}`] : [])].flatMap((l) => (l.includes(LIST_MARK) ? PAGE_BUTTONS.map((b) => l.replace(LIST_MARK, b)) : [l]));
-    if (r.does.split(LIST_MARK).length > 2) throw new Error(`controls: ${r.id}: more than one ${LIST_MARK}`);
-    for (const line of lines) {
-      const w = lineWidth(line, adv);
-      if (w.right > RIGHT) throw new Error(`controls: ${r.id}: "${line}" is ${w.right - RIGHT} px wider than the sheet`);
-    }
-  }
-  const L: string[] = [];
-  const w = (s = ''): number => L.push(s);
-  w('/* SPDX-License-Identifier: GPL-3.0-only */');
-  w('/* Generated by web/scripts/export-defs.ts from web/src/controls.ts (#553). Do not edit: change the table there. */');
-  w('#pragma once');
-  w('#include <stdint.h>');
-  w();
-  w('/* the states (D-245): the sheet\'s first tab is named after the one the FM-1 is in (help_ui.c help_state) */');
-  w(`enum { ${HELP_STATES.map((s) => `HS_${cname(s)}`).join(', ')}, HS_COUNT };`);
-  w(`static const char *const HS_NAME[HS_COUNT] = {${HELP_STATES.map((s) => `"${HELP_STATE_NAME[s]}"`).join(', ')}};`);
-  w();
-  w('/* the conditions a line shows under: help_ui.c hc_<name> */');
-  for (const c of CONDITIONS) w(`static int hc_${c}(void);`);
-  w(`enum { HC_NONE, ${CONDITIONS.map((c) => `HC_${cname(c)}`).join(', ')}, HC_COUNT };`);
-  w(`static int (*const HC_FN[HC_COUNT])(void) = {0, ${CONDITIONS.map((c) => `hc_${c}`).join(', ')}};`);
-  w();
-  const { lines, tabs, unlisted } = sheetLines();
-  const patch = lines.findIndex((l) => l.spec === null);
-  const max = Math.max(...tabs.flat().map((t) => t.length)) + 1;
-  const umax = Math.max(...unlisted.flat().map((t) => t.length)) + 1;
-  w('/* the sheet\'s lines (help_ui.c help_lines): line i shows when HC_FN[CTL_COND[i] & 127]() is not CTL_COND[i] >> 7. Its');
-  w(' * words (help_ui.c help_part\'s specs) and the lines of each tab are the factory region\'s HELP section (factory.c');
-  w(' * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the');
-  w(' * last, at most CTL_TAB_MAX bytes with it. CTL_PATCH_LINE: the patch buttons go there (help_patch_rows) */');
-  w(`#define CTL_NLINES ${lines.length}u`);
-  w(`#define CTL_PATCH_LINE ${patch}u`);
-  w('#define CTL_PATCH 255u');
-  w('#define CTL_END 255u');
-  w(`#define CTL_TAB_MAX ${max}u`);
-  w(`static const uint8_t CTL_COND[CTL_NLINES] = {${lines.map((l) => l.cond | l.neg << 7).join(', ')}};`);
-  // the hint lines (FONT_S, each within its field)
-  const tw = (t: string): number => textWidth(knobCodes(t), adv);
-  w();
-  w('/* the pages\' hint lines, in the rows\' words (controls.ts HINTS): the text and the field it fits */');
-  for (const h of HINTS) {
-    const t = hintText(h);
-    if (tw(t) > h.width) throw new Error(`controls: the hint ${h.id} "${t}" is ${tw(t) - h.width} px wider than its ${h.width}`);
-    w(`#define HINT_${cname(h.id)} ${cString(knobCodes(t))}   /* ${tw(t)} of ${h.width} px */`);
-  }
-  for (const id of HINT_ROWS) {
-    const t = CONTROLS.find((r) => r.id === id)?.hint;
-    if (!t) throw new Error(`controls: HINT_ROWS: ${id} has no hint`);
-    w(`#define HINT_ROW_${cname(id)} ${cString(knobCodes(t))}`);
-  }
-  w();
-  for (const l of layoutLines(panelC)) w(l);
   // SEQ's sidebar (help_ui.c seq_side, CLASSIC's alone: D-1912): per state, the rows held with SEQ that work there (EVERYWHERE's, then the state's)
-  const side = CONTROLS.filter((r) => r.gesture.hold === 'SEQ');
+  const side = rowsOf('classic').filter((r) => r.gesture.hold === 'SEQ');
   for (const r of side) {
     if (!r.side) throw new Error(`controls: ${r.id} is held with SEQ but has no words for SEQ's sidebar (SIDE)`);
     if (!/^\S+ \S/.test(r.side)) throw new Error(`controls: ${r.id}: SEQ's sidebar words "${r.side}" are not "CONTROL word"`);

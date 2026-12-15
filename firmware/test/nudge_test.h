@@ -130,13 +130,7 @@ static void teach_suite(void)
     later(PLAY_HINT_MS - 100u);
     check("PLAY held 0.5 s: no hint yet", !strstr(msg_text, MSG_TURN_PRESET));
     later(200u);
-<<<<<<< HEAD
-    check("PLAY held 0.7 s: its bar alone across the foot (PRESET tempo, GLO tap tempo), TEMPO 97 in the top bar (D-920)",
-          hl_b == HL_PLAY && hl_side == HL_BAR && lcd_ovl == OVL_HELD && on_screen("PLAY +") && on_screen("tempo")
-          && on_screen("tap tempo") && nudged(MSG_TEMPO "97"));
-=======
     check("PLAY held 0.7 s: TEMPO 97: TURN PRESET in the header (D-920)", nudged(MSG_TEMPO "97" MSG_TURN_PRESET));
->>>>>>> origin/classic-held-1432
     nudge_snap("play-held");
     check("  the hint ends: the screen as a whole redraw", nudge_ends_whole());
     panel_held &= ~(1u << BTN_PLAY);
@@ -270,17 +264,11 @@ static void seq_side_suite(void)
     seq_hold(SS_VIEW_MS - 100u);
     check("SEQ held 0.5 s on a device page: no sidebar yet", !seq_side && !on_screen(MSG_SEQ_HELD));
     later(200u);
-<<<<<<< HEAD
-    check("SEQ held 0.7 s: its key side (mute, solo) and its bar, both over the page (D-1486, D-1901)",
-          hl_b == HL_SEQ && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("SEQ +"));
-    check("  it lists mute and solo on the keys, play once, fill, the latched fill and undo in the bar, no row of the SEQ page",
-=======
     check("SEQ held 0.7 s: its sidebar along the right edge, the page beside it plain (D-1486)",
           seq_side && lcd_ovl == OVL_SIDE && on_screen(MSG_SEQ_HELD) && bar_w == BAR_W_SIDE);
     for (i = 0, n = 0; i < SIDE_N; i++)
         n += on_screen(SIDE_WORD[i]) != 0;
     check("  it lists mute, solo, play once, fill, the latched fill and undo, and no row of the SEQ page",
->>>>>>> origin/classic-held-1432
           on_screen("mute") && on_screen("solo") && on_screen("play once") && on_screen("latch fill") && on_screen("undo")
           && !on_screen("copy") && !on_screen("double"));
     printf("      (%u of its %u words on screen)\n", (unsigned)n, (unsigned)SIDE_N);
@@ -290,27 +278,15 @@ static void seq_side_suite(void)
     loop();
     panel_keys(0);
     loop();
-<<<<<<< HEAD
-    check("  SEQ + black key 1: DRUMS' row muted; the bar closes, the keys stay (rule C)",
-          (eng_steps_muted((uint32_t)drums) || rows_any((uint32_t)drums)) && hl_side == HL_KEYS && lcd_ovl == OVL_HELD
-          && lcd_ovl_by == 240u && !on_screen("play once"));
-    check("  .. its key grey", px(239u, KS_Y0 + KS_P - KS_BT / 2u + 1u) == P_DIM);
-=======
     check("  SEQ + black key 1 while it shows: DRUMS muted, the sidebar stays", (eng_steps_muted((uint32_t)drums) || rows_any((uint32_t)drums)) && seq_side);
->>>>>>> origin/classic-held-1432
     panel_keys(1u << 1);
     loop();
     panel_keys(0);
     loop();
     check("  again: unmuted", !eng_steps_muted((uint32_t)drums) && !rows_any((uint32_t)drums) && seq_side);
     seq_let_go();
-<<<<<<< HEAD
-    check("  SEQ let go: the layer goes, the page whole again, no SEQ page (a combination was used)",
-          hl_b == HL_NONE && lcd_ovl == OVL_NONE && page == 0u && !on_screen("SEQ +"));
-=======
     check("  SEQ let go: the sidebar goes, the page whole again, no SEQ page (a combination was used)",
           !seq_side && lcd_ovl == OVL_NONE && bar_w == BAR_W_FULL && page == 0u && !on_screen(MSG_SEQ_HELD));
->>>>>>> origin/classic-held-1432
     later(NUDGE_MS + 100u);
     check("  the hint line back", on_screen_start(hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN));
 
@@ -334,14 +310,6 @@ static void seq_side_suite(void)
           seq_side && on_screen("mute") && on_screen("copy") && on_screen("double") && on_screen("halve") && on_screen("shift")
           && on_screen("clear track") && on_screen("clear all") && on_screen("swing note"));
     nudge_snap("seq-held-seq");
-<<<<<<< HEAD
-    enc(1, 1);                                          /* SEQ + ALGO: the pattern shifted; the keys close, the bar re-flows */
-    check("  SEQ + ALGO (shift): the key side closes, the bar alone across the whole foot (rule C)",
-          hl_side == HL_BAR && lcd_ovl == OVL_HELD && lcd_ovl_kx == 240u && px(4u, lcd_ovl_by) == P_SKY && !on_screen("mute") && on_screen("double"));
-    nudge_snap("seq-held-seq-knob");
-    enc(1, -1);
-=======
->>>>>>> origin/classic-held-1432
     seq_let_go();
     check("  let go: back to the device page, as SEQ on the SEQ page", page == 0u && !seq_side);
     later(NUDGE_MS + 100u);
@@ -690,4 +658,7 @@ static void nudge_suite(void)
 
     teach_suite();
     seq_side_suite();
+    cfg.layout = 1;                                     /* (the held layers are MODERN's alone, D-1912) */
+    held_suite();
+    cfg.layout = 0;
 }
