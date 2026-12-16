@@ -1,24 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* The held layers (D-1900, D-1901, D-1902): a button that is the held part of a combination (controls.h HL_BTN: SEQ, PLAY,
- * HOME, ENV, REC, SEL, FX, LFO), held alone a moment with no other control used since its press, shows what it does with
+/* The held layers (D-1900, D-1901, D-1902; MODERN's, G1: D-1914..D-1921): a button that is the held part of a combination
+ * (controls.h HL_BTN: SEQ, PLAY, HOME, ENV, REC, SEL, FX, SAVE, GLO, EDIT), held alone a moment with no other control used
+ * since its press, shows what it does with
  * another control where the FM-1 is: each row of the controls table held with it that works in the state, its condition
  * holding (controls.h HL_*). The rows whose other control is a key label the keys on the key side, along the right edge
  * in the palette's design (pal_ui.c, D-942): the legend band, the white key ends and the black keys, each key named by what
  * it acts on (a track, a drum row, a step, a pitch), sky when on (armed, soloed), grey when muted, grey and blank with
- * nothing behind it, plain and blank when it keeps its own job. HOME's key side is the palette itself. The other rows are
+ * nothing behind it, plain and blank when it keeps its own job; key n is thing n of the set on screen (a device on SOUND, a
+ * track, a drum row, a pattern on TRACKS, a step, a song entry), OCT under the verb its next ones (g1s.verb_pg, D-1919). ENV's
+ * key side is the palette itself. A layer shows its key side or its bar, never both (D-1913, controls-h.ts). The other rows are
  * the bottom bar's entries, flowed as the hint lines are after a tag (SEQ +). Both sides are overlays over the page,
  * which draws at its full size under them, plain (lcd_ovl.h OVL_HELD): the key side from the top bar down to the
  * footer, the bar as tall as its lines over the page's foot, across the whole width, or left of the key side with it
  * (the key side then down to the screen's foot). The top bar stays whole. After the first combination only the side
  * used stays (a key closes the bar, a knob or another button the key side); a closed side stays closed until the
- * button's next press. It closes at the button's release, which still does the button's own job when no combination
- * was used (panel.c); HOME's opens at PAL_VIEW_MS and its release only closes it (D-942). Never over a card, in sandbox
- * mode, while MIDI clock sets the tempo (PLAY), or while the patch wires ENV's or SEL's jack (a Gate there). It only
+ * button's next press. It closes at the button's release, which does the button's own job only when neither a combination
+ * was used nor its layer showed (the cancel rule, D-1917: panel.c marks it used as it opens). Never over a card, in sandbox
+ * mode, or while the patch wires ENV's or SEL's jack (a Gate there). It only
  * draws. Needs help_ui.c, seq_ui.c and pal_ui.c before it; panel.c calls hl_press, hl_release, hl_combo, hl_poll and
  * hl_draw. */
 
-#define HL_VIEW_MS 600u                             /* held alone this long (HOME: PAL_VIEW_MS) */
+#define HL_VIEW_MS 600u                             /* held alone this long */
+#define HL_PAGERS ((1u << HL_SEQ) | (1u << HL_SEL) | (1u << HL_PLAY) | (1u << HL_REC) | (1u << HL_SAVE))   /* (OCT pages their keys) */
 #define HL_NONE 0xFFu
 #define HL_KEYS 1u                                  /* the key side */
 #define HL_BAR 2u                                   /* the bottom bar */
@@ -43,24 +47,23 @@ static const char *hl_key(uint32_t i) { return HL_TXT + HL_AT[i]; }
 static const char *hl_word(uint32_t i) { return hl_key(i) + str_len(hl_key(i)) + 1u; }
 
 /* ---- MODERN's bars with values (#552, owner 2026-12-14: the page stays, the bar names each control's job and its value
- * now): PLAY's and REC's layers end with what K1..K4 set there (TIME > TEMPO's and, with no take running, TIME >
- * RECORD's rows, panel.c layer_knobs); a held step (in step record the cursor's) and a drum row's black key held have a
+ * now): GLO's layer is what K1..K4 set while it is held (TIME > TEMPO's rows, ALGO: TIME > RECORD's and ONCE, panel.c
+ * layer_knobs), EDIT's on STEPS the pattern's tools (SHIFT, ROW, SWING NOTE, SIZE; ALGO: LOAD, KEEP; panel.c edit_knobs,
+ * G1); a held step (in step record the cursor's) and a drum row's black key held have a
  * bar of their own, HL_STEP, over the grid's track and hint lines: the step's K1..K4, PRESET, OCT, SAVE and ALGO with
  * the note's values, a lock stop's four rows at the step's values (seq_ui.c seq_lock_page), the row's feel offset
  * (D-844). Each entry is its control and its word, as the rows' (hl_bar), made when asked for (hv_make): none is kept */
 #define HL_STEP HL_NB                               /* the held step's bar (a layer of no button) */
-#define HV_EB 176u                                  /* hv_make's entries: control, 0, word, 0, ...; an entry's most */
-#define HV_EN 52u
+#define HV_EN 52u                                   /* hv_make's entries: control, 0, word, 0, ...; an entry's most */
+#define HV_EB (7u * HV_EN)                          /* .. and the room for the most a bar has (the held step's: K1..K4, ARP,
+                                                     * OCT, ALGO) */
 #define HV_TAG 24u
 #define HV_24 16u                                   /* hv_put: a number in 24ths: + before it above 0, /24 after it not 0 */
-static char *hv_e, *hv_lim;                         /* hv_make: the entries' end, its room's */
-static uint32_t hv_sig;                             /* .. a signature of them */
+static char *hv_e;                                  /* hv_make: the entries' end */
 /* an entry: the control (k & 15 < 4: knob k + 1's glyph, else the text c), then the words a and b (b 0: the number n) */
 static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const char *a, const char *b, int32_t n)
 {
     char *p = hv_e;
-    if (p > hv_lim)
-        return;
     if ((k & 15u) < 4u)
         *p++ = (char)((k & 15u) + 1u);
     else
@@ -88,27 +91,28 @@ static int hs_want(void)
         return 0;
     return sr_on || (seq_held >= 0 && !seq_held_tap) || ((seq_held >= 0 || seq_row_key >= 0) && fm1_ms - seq_hold_ms >= HL_VIEW_MS);
 }
-/* the entries of button b's bar with values into hv_eb (HV_EB bytes; HL_STEP: its tag into hv_tag, HV_TAG); their end.
- * hv_sig: a signature of them */
+/* the entries of button b's bar with values into hv_eb (HV_EB bytes; HL_STEP: its tag into hv_tag, HV_TAG); their end */
 static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv_tag)
 {
-    static const char *const PL[2][4] = {{"tempo ", "", "click ", ""}, {"quantize ", "preview ", "count-in ", ""}};
+    static const char *const PL[2][4] = {{"tempo ", "", "click ", ""}, {"quantize ", "preview ", "count-in ", "once"}};
     char v[40], num[16], *q;
     uint32_t k, w, x;
     int mod = seq_module(), st = vp_k(), map = seq_map();
     const ppage_t *pg;
     hv_e = hv_eb;
-    hv_lim = hv_eb + HV_EB - HV_EN;
     hv_tag[0] = 0;
-    if (ctl_modern && (b == HL_PLAY || (b == HL_REC && !hc_live_rec())))   /* (a take on its device: REC + K1..K4 erase) */
-        for (k = 0; k < 4u; k++)
-            if (MENU_ROWS_M[b == HL_REC][k] != MR_COUNT) {
-                menu_value(MENU_ROWS_M[b == HL_REC][k], v);
-                for (q = v; *q && (k < 3u || *q != ' '); q++)   /* (TEMPO IS: GLOBAL or PATCH alone) */
-                    ;
-                *q = 0;
-                hv_put(k, 0, PL[b == HL_REC][k], v, 0);
-            }
+    if (b == HL_GLO) {                              /* GLO: the clock, then the settings for a take */
+        for (k = 0; k < 4u; k++) {
+            v[0] = 0;
+            if (MENU_ROWS_M[g1s.lay_pg][k] != MR_COUNT)
+                menu_value(MENU_ROWS_M[g1s.lay_pg][k], v);
+            for (q = v; *q && (k < 3u || *q != ' '); q++)   /* (TEMPO IS: GLOBAL or PATCH alone) */
+                ;
+            *q = 0;
+            hv_put(k, 0, PL[g1s.lay_pg][k], v, 0);
+        }
+        hv_put(9, "ALGO", g1s.lay_pg ? "clock" : "rec", "", 0);
+    }
     if (b != HL_STEP || mod < 0)
         ;
     else if (!sr_on && seq_held < 0) {             /* a drum row's black key held: its feel offset (D-844) */
@@ -162,16 +166,10 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         }
         hv_put(3, 0, no ? no : v, "", 0);
         k = x ? ENG_TIME_RATCHET(x) : 1u;
-        hv_put(9, "PRESET", "ratchet ", k == ENG_HITS_FLAM ? "flam" : 0, (int32_t)k);
-        hv_put(9u | HV_24, sr_on && map < 0 ? "HOME+\001" : "OCT-/+", "micro ", 0, x ? ENG_TIME_MICRO(x) : 0);
-        hv_put(9, sr_on ? "SEQ+SAVE" : "SAVE", "copy", "", 0);
+        hv_put(9, "ARP", "ratchet ", k == ENG_HITS_FLAM ? "flam" : 0, (int32_t)k);
+        hv_put(9u | HV_24, sr_on && map < 0 ? "OCT-+\001" : "OCT-/+", "micro ", 0, x ? ENG_TIME_MICRO(x) : 0);
         hv_put(9, "ALGO", "locks", "", 0);
     }
-    hv_sig = b;
-    for (q = hv_eb; q < hv_e; q++)
-        hv_sig = hv_sig * 33u + (uint8_t)*q;
-    for (q = hv_tag; *q; q++)
-        hv_sig = hv_sig * 33u + (uint8_t)*q;
     return hv_e;
 }
 
@@ -181,9 +179,14 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
 {
     uint32_t s = help_state(), k = b * HS_COUNT + s, n = 0, c, i, m;   /* (MODERN's layers alone: D-1912) */
     const uint8_t *l = HL_LIST;
-    char eb[HV_EB], tg[HV_TAG];
-    *sides = hv_make(b, eb, tg) != eb ? HL_BAR : 0u;
-    m = s + hv_sig * 977u;
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(b, eb, tg), *q;
+    *sides = e != eb ? HL_BAR : 0u;
+    m = b;                                          /* (a signature of the bar's entries and tag) */
+    for (q = eb; q < e; q++)
+        m = m * 33u + (uint8_t)*q;
+    for (q = tg; *q; q++)
+        m = m * 33u + (uint8_t)*q;
+    m = s + m * 977u + g1s.verb_pg * 7u + page;     /* (OCT under the verb, the set: its keys again) */
     if (b == HL_STEP) {
         *sig = m;
         return 0;
@@ -281,41 +284,46 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
 static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *s)
 {
     static const uint8_t W[10] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16}, B[8] = {1, 3, 5, 8, 10, 13, 15, 17};
-    int nt = eng_steps_count(), mod = seq_rows_mod(), r;
+    int mod = seq_rows_mod(), on, off = 0, k = (int)i + (white ? 16 : 8) * (int)g1s.verb_pg;   /* (thing k: G1) */
     s[0] = 0;
-    if (key) {                                      /* SEL + a key: that key's pitch, the keys' octave with it (seq_pen) */
+    if (key) {                                      /* REC + a key: that key's pitch, the keys' octave with it */
         seq_note_name(s, (uint32_t)clampi(53 + (white ? W[i] : B[i]) + 12 * octave, 0, 127))[0] = 0;
         return KM_PLAIN;
     }
     if (!row)
         return KM_SAME;
-    if (hl_b == HL_SEQ && mod >= 0) {               /* SEQ on a drum-grid track: its rows, the keys' bank (D-1552) */
-        r = white ? (int)(drum_bank_in(seq_rl_n) * ENG_DRUM_ROWS + i) : drum_key_row(seq_rl_n, (int)i);
-        if (r < 0 || r >= (int)seq_rl_n)
+    if (white) {
+        if (page == PAGE_SONG || page == PAGE_ENV) {   /* SONG: entry k of the 16 the cursor is among (SAVE: one past the
+                                                     * last adds one); TRACKS: pattern k */
+            if (page == PAGE_SONG && (k = song_key(i, white)) >= song_len() + (hl_b == HL_SAVE))
+                return KM_NONE;
+            put2(put(s, page == PAGE_SONG ? "E" : "P"), k + 1)[0] = 0;
+        } else
+            fmt_int(put(s, "step "), seq_pg * 16 + k + 1);   /* a drum grid's steps (REC, SAVE, FX) */
+        return KM_PLAIN;
+    }
+    if (page == 0u) {                               /* SOUND: device k, sky when it takes the keys */
+        if (k >= (int)pg_ndev)
             return KM_NONE;
-        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)r, s);
+        caps(s, pg_dev[k].name, pg_dev[k].nlen, 14u);
+        on = env_armed((uint32_t)k);
+    } else if (mod >= 0) {                          /* a drum grid: its rows, the keys' bank (D-1552) and OCT's next; soloed
+                                                     * (SEL) sky, muted grey */
+        if ((k = drum_key_row(seq_rl_n, (int)i)) < 0)
+            return KM_NONE;
+        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)k, s);
         s[ENG_DRUM_NAME] = 0;
-        if (white)
-            return seq_solo == (int8_t)seq_trk && seq_solo_row == (int8_t)r ? KM_ON : KM_PLAIN;
-        return eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)r)) ? KM_OFF : KM_PLAIN;
-    }
-    if (hl_b == HL_SEQ || !white) {                 /* SEQ: the tracks; REC's black keys: the tracks to arm */
-        if ((int)i >= nt)
+        on = seq_solo == (int8_t)seq_trk && seq_solo_row == (int8_t)k;
+        off = eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)k));
+    } else {                                        /* the tracks: armed (REC) or soloed (SEL) sky, muted grey */
+        if (k >= eng_steps_count())
             return KM_NONE;
-        seq_name(i, s);
-        mod = eng_steps_module(i);
-        if (hl_b == HL_REC) {
-            if (!seq_mod_armed(mod))
-                return KM_PLAIN;
-            put(s + str_len(s), "*")[0] = 0;
-            return KM_ON;
-        }
-        if (white)
-            return seq_solo == (int8_t)i && seq_solo_row < 0 ? KM_ON : KM_PLAIN;
-        return eng_steps_muted((uint32_t)mod) ? KM_OFF : KM_PLAIN;
+        seq_name((uint32_t)k, s);
+        mod = eng_steps_module((uint32_t)k);
+        on = hl_b == HL_REC ? seq_mod_armed(mod) : seq_solo == (int8_t)k && seq_solo_row < 0;
+        off = eng_steps_muted((uint32_t)mod);
     }
-    fmt_int(put(s, "step "), (int32_t)(seq_pg * 16u + i + 1u));   /* REC, FX, LFO + a white key: the page's step */
-    return KM_PLAIN;
+    return hl_b == HL_SEQ && page ? (off ? KM_OFF : KM_PLAIN) : on ? KM_ON : KM_PLAIN;
 }
 
 /* a key's name s in its tile, from (x, y), room px wide and th high: in FONT_S when it fits, else in FONT_XS, the next
@@ -399,7 +407,7 @@ static void hl_set(uint32_t sides)
     scr_erase(0, OVL_SY0, 240u, 240u - OVL_SY0);   /* (the screen as text: the page and the layer as they were go; the whole
                                                      * redraw reports them as they are) */
     hl_side = (uint8_t)sides;
-    pal_view = (uint8_t)(hl_b == HL_HOME && (sides & HL_KEYS));
+    pal_view = (uint8_t)(hl_b == HL_ENV && (sides & HL_KEYS));
     pal_due = pal_view;
     lcd_ovl = sides ? OVL_HELD : help_on ? OVL_CARD : OVL_NONE;
     lcd_ovl_kx = (uint8_t)(sides & HL_KEYS ? OVL_SX : 240u);
@@ -425,7 +433,17 @@ static void hl_lock(uint32_t b)
     hl_cand = (uint8_t)b;
     hl_used = 0;
     hl_shut = 0;
-    hl_t0 = fm1_ms - HL_VIEW_MS - PAL_VIEW_MS;
+    hl_t0 = fm1_ms - HL_VIEW_MS;
+}
+
+/* OCT under a held verb (panel.c page_keys, D-1919): its key side shows at once with the next things, as soon as the
+ * verb is held alone again */
+static void hl_show_now(void)
+{
+    if (hl_cand != HL_NONE && hl_b == HL_NONE) {
+        hl_used = 0;
+        hl_t0 = fm1_ms - HL_VIEW_MS;
+    }
 }
 
 /* the first combination's rule (D-1901), from panel.c: another control used while the button is held, keep the side it
@@ -436,7 +454,7 @@ static void hl_combo(uint32_t keep)
     if (hl_cand == HL_NONE || !(panel_held >> HL_BTN[hl_cand] & 1u))
         return;
     if (hl_b == HL_NONE || hl_b == HL_STEP) {       /* (its layer not open: it opens no more this hold) */
-        if (hl_cand == HL_HOME && keep == HL_KEYS)
+        if (hl_cand == HL_ENV && keep == HL_KEYS)
             hl_shut |= HL_BAR;
         else
             hl_used = 1;
@@ -457,6 +475,8 @@ static void hl_combo(uint32_t keep)
 static void hl_press(uint32_t p)
 {
     uint32_t b;
+    if (hl_cand != HL_NONE && (HL_PAGERS >> hl_cand & 1u))
+        p &= ~3u;                                   /* (OCT under a paging verb turns its keys' page: no combination, G1) */
     if (p & ~(hl_cand != HL_NONE ? 1u << HL_BTN[hl_cand] : 0u))
         hl_combo(HL_BAR);
     for (b = 0; b < HL_NB; b++)
@@ -467,6 +487,7 @@ static void hl_press(uint32_t p)
             hl_t0 = fm1_ms;
             hl_used = 0;
             hl_shut = 0;
+            g1s.lay_pg = 0;
         }
 }
 
@@ -488,7 +509,7 @@ static uint32_t hl_poll(void)
     uint32_t sides, sig, b = hl_cand;
     int due;
     panel_held |= lay_lock_bit;                     /* (a layer locked open: its button counts as held, MODERN) */
-    due = b != HL_NONE && !hl_used && (panel_held & 0x3FFFu) == 1u << HL_BTN[b] && fm1_ms - hl_t0 >= (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS);
+    due = b != HL_NONE && !hl_used && (panel_held & 0x3FFFu) == 1u << HL_BTN[b] && fm1_ms - hl_t0 >= HL_VIEW_MS;
     if (hl_b == HL_STEP && (due || !hs_want()))   /* (a button's layer due: it shows instead, the step's bar after it) */
         hl_close();
     if (hl_b == HL_NONE && !due && hs_want()) {    /* (MODERN: a held step's bar) */
@@ -517,11 +538,10 @@ static uint32_t hl_poll(void)
         return 0;
     }
     if (b == HL_NONE || hl_used || (panel_held & 0x3FFFu) != 1u << HL_BTN[b] || lcd_ovl || help_on || sb_on
-        || fm1_ms - hl_t0 < (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS))
+        || fm1_ms - hl_t0 < HL_VIEW_MS)
         return 0;
     hl_used = 1;
-    if (((b == HL_ENV || b == HL_SEL) && panel_btn_job(HL_BTN[b] - 2u))   /* (a patch button's index: its matrix id - 2) */
-        || (b == HL_PLAY && eng_clock_is_external()))
+    if ((b == HL_ENV || b == HL_SEL) && panel_btn_job(HL_BTN[b] - 2u))   /* (a patch button's index: its matrix id - 2) */
         return 0;
     (void)hl_rows(b, it, &sides, &hl_sig);
     if (!(sides & ~(uint32_t)hl_shut))
@@ -540,7 +560,7 @@ static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows 
     if (hl_b == HL_NONE)
         return;
     n = hl_rows(hl_b, it, &sides, &hl_sig);
-    if ((due & hl_side & HL_KEYS) && hl_b != HL_HOME)
+    if ((due & hl_side & HL_KEYS) && hl_b != HL_ENV)
         hl_keys(it, n);
     if (due & hl_side & HL_BAR) {
         lcd_ovl_self = 1;

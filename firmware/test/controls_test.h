@@ -33,8 +33,7 @@ typedef struct {
     uint32_t br;                                        /* the stored patterns' browser's cursor (#1202 G8), 0 closed */
     int32_t rowoff_sum;                                 /* every Drum map's row offsets, off1..off8 (D-844), Q16 */
     int32_t swing8;                                     /* the shown track's pattern playing plays SWING NOTE 8THS (#1930) */
-    uint32_t lock, vpg, rwait;                          /* MODERN (#552): a layer locked open (lay_lock_bit); DEFAULTS' page; REC
-                                                         * waiting for PLAY */
+    uint32_t lock, vpg;                                 /* MODERN (#552): a layer locked open (lay_lock_bit); TRACKS' page */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -80,7 +79,6 @@ static void ct_take(ct_snap_t *s)
     s->out_off = out_off;
     s->lock = lay_lock_bit;
     s->vpg = df_pg;
-    s->rwait = rec_wait;
     s->octave = octave;
     s->tempo = (panel >= 0 ? eng_get_param((uint32_t)panel, FM1_P_TEMPO) : 0) + (int32_t)eng_tempo_global_get();
     s->params = ct_params();
@@ -168,9 +166,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     switch (e) {
     case CE_TRANSPORT: return a->run != b->run;
     case CE_PLAY_ONCE: return a->run != b->run || a->once != b->once;   /* (stopped: the count-in; running: a stop) */
-    case CE_RECORD: return a->rec != b->rec || a->rwait != b->rwait   /* (MODERN: stopped off the SEQ page, the take waits for PLAY;
-                                                         * with no track armed it says how to arm one) */
-                           || (ctl_modern && !strcmp(msg_text, "ARM A TRACK: REC + BLACK"));
+    case CE_RECORD: return a->rec != b->rec;
+    case CE_NEXT_SET: return a->page != b->page;        /* (MODERN, G1: SELECT, the next set or the one before) */
     case CE_SAVE: return a->saved != b->saved;
     case CE_BACK: return moved || (b->sr_on && !a->sr_on);
     case CE_MENU: return a->page == PAGE_MENU && b->page != PAGE_MENU;
@@ -365,8 +362,7 @@ static void ct_reset(void)
     sr_preview = 1;
     cfg.row_quiet = 0;
     lay_unlock(0);                                  /* (MODERN: no layer locked, nothing waiting, ringing or erasing) */
-    rec_wait = 0;
-    ring_t0 = 0;
+    g1s.ring_t0 = 0;
     erase_key = -1;
     df_pg = 0;
     pg_list_btn = -1;
@@ -624,20 +620,20 @@ static int ct_enter(uint32_t s, uint32_t v)
         if (v == 2) {
             if (!ct_fx_load())
                 return 0;
-            tap(BTN_ENV);
+            tap(ctl_modern ? BTN_SEQ : BTN_ENV);             /* (MODERN: SEQ, TRACKS) */
             return page == PAGE_ENV;
         }
         if (v == 3) {                                   /* the 808 Kit: the keys reach its DRUMS, 12 rows in two banks (D-520) */
             if (ct_load("808 KIT"))
                 return 0;
-            tap(BTN_ENV);
+            tap(ctl_modern ? BTN_SEQ : BTN_ENV);
             later(500);
             return page == PAGE_ENV;
         }
         if (v > 1 || ct_load(v ? "<7PH" : "ORACLE V"))
             return 0;
         ct_focus_assembly();
-        tap(BTN_ENV);
+        tap(ctl_modern ? BTN_SEQ : BTN_ENV);
         later(500);
         return page == PAGE_ENV;
     case HS_DRUM:                                       /* the 808 Kit's DRUMS, 16 and 32 steps; <7PH's drums (two tracks); the
@@ -696,7 +692,10 @@ static int ct_enter(uint32_t s, uint32_t v)
         ct_seq(1, 0, 0);
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
-        tap(ctl_modern ? BTN_SEQ : BTN_SEL);            /* (MODERN: SEQ again) */
+        if (ctl_modern)
+            set_go(4u);                                 /* (MODERN, G1: the SONG set) */
+        else
+            tap(BTN_SEL);
         song_cur = 0;
         if (v) {
             eng_song_set(1);
@@ -717,6 +716,13 @@ static int ct_enter(uint32_t s, uint32_t v)
         if (v == 2)
             enc(2, 1);                                  /* (SYSTEM > UPDATE: UPDATE MODE armed for GLO's hold) */
         return page == PAGE_MENU;
+    case HS_SOUNDS:                                     /* (MODERN, G1: the SOUNDS set, HOME's tap) */
+        if (v || !ctl_modern || ct_load("<7PH"))
+            return 0;
+        ct_focus_assembly();
+        tap(BTN_HOME);
+        later(500);
+        return page == PAGE_SOUNDS;
     case HS_SANDBOX:                                    /* (v 1: begun in the menu, a step on the trail: D-243's HOME) */
         if (v > 1 || ct_load("<7PH"))
             return 0;

@@ -89,6 +89,11 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "harm_emit_on", "morph_unit", "mono_part", "nto_off", "dx7_outlevel", "harm_root_off", "arp_note_on", "para_w",
         "quant_scale", "smp_xip_piece", "lnk_tick_here", "arp_note_off", "nto_sweep", "harm_emit_off", "cab_scale",
         "sc_below", "qg_deg")
+# BRANCH-ONLY (controls-redesign, G1 test build; owner 2026-12-16; issue #1975): the three every-sample functions D-1138
+# kept at -O2 (the Multimode filter, the Ladder filter, the analog oscillator's FM path) built for size too, for the G1
+# controls' flash. A deviation from D-1138: revert or replace it before any release.
+BRANCH_COLD = ("m_filter", "m_ladder", "m_osc_ana")
+COLD += BRANCH_COLD
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)

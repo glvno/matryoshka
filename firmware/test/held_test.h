@@ -215,9 +215,6 @@ static void held_suite(void)
     check("FX held on a device page: its bar names HOME lock alone (FX's own combinations are the SEQ and SONG pages')",
           hl_b == HL_FX && hl_side == HL_BAR && on_screen("lock") && !on_screen("accent"));
     held_up(BTN_ACC);
-    held_down(BTN_LFO, HL_VIEW_MS + 100u);
-    check("LFO held on a device page: HOME lock alone", hl_b == HL_LFO && hl_side == HL_BAR && on_screen("lock") && !on_screen("tie"));
-    held_up(BTN_LFO);
     later(NUDGE_MS + 100u);
     held_seq_page(0);
     held_down(BTN_ACC, HL_VIEW_MS + 100u);
@@ -226,12 +223,12 @@ static void held_suite(void)
     held_snap("fx-drum");
     held_up(BTN_ACC);
     later(NUDGE_MS + 100u);
-    held_down(BTN_LFO, HL_VIEW_MS + 100u);
-    check("LFO held on the drum grid: white n ties step n on the keys, HOME lock in the bar, over the page (no row drone in MODERN)",
-          hl_b == HL_LFO && hl_side == (HL_KEYS | HL_BAR) && lcd_ovl == OVL_HELD && on_screen("tie") && on_screen_whole("step 1")
-          && !on_screen("row drone") && on_screen("LFO +"));
-    held_snap("lfo-drum");
-    held_up(BTN_LFO);
+    held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+    check("G1: EDIT held on STEPS: the tools bar alone (SHIFT, ROW, SWING NOTE, SIZE; ALGO: LOAD, KEEP), the grid whole",
+          hl_b == HL_EDIT && hl_side == HL_BAR && lcd_ovl == OVL_HELD && on_screen("shift") && on_screen("swing note")
+          && on_screen("size") && on_screen("load") && on_screen("keep"));
+    held_snap("edit-drum");
+    held_up(BTN_EDIT);
     later(NUDGE_MS + 100u);
     held_seq_page(1);
     held_down(BTN_ACC, HL_VIEW_MS + 100u);
@@ -510,7 +507,7 @@ static void held_ring_suite(void)
             most = lcd_px > most ? lcd_px : most;
         }
         memcpy(inc, fb, sizeof inc);
-        ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
+        g1s.ring_x = RING_UNDRAWN;                      /* (the ring drawn whole at the same moment) */
         loop();
         for (i = 0, n = 0; i < 240u * 240u; i++)
             n += inc[i] != fb[i];
