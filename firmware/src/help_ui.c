@@ -66,7 +66,7 @@ static uint32_t help_state_sig(void)
     uint32_t s = help_state(), len = mod >= 0 ? (uint32_t)seq_len(mod) > 16u : 0u;
     return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(pg_list_btn >= 0) << 10
          | (page == PAGE_MENU ? menu_pg : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
-         | (uint32_t)(!sr_preview) << 30 | ((uint32_t)(eng_keys_harm() >= 0) << 31 ^ (uint32_t)cfg.layout << 9);   /* (the layout: #552) */
+         | (uint32_t)(!sr_preview) << 30 | ((uint32_t)(eng_keys_harm() >= 0) << 31 ^ (uint32_t)CTL_LAYOUT << 9);   /* (the layout: #552) */
 }
 
 /* the rows' conditions (controls.ts CONDITIONS): the device in focus has presets to step / can store one (an assembly) /
@@ -181,7 +181,7 @@ static uint32_t help_lines(uint32_t t)
     uint8_t l[CTL_TAB_MAX + 1u];
     const uint8_t *p;
     uint32_t n = 0, k, c;
-    if (fc_help_tab(fc_help(), cfg.layout * 2u * HS_COUNT + (t ? HS_COUNT : 0u) + help_state(), l, sizeof l))   /* (the layout's own
+    if (fc_help_tab(fc_help(), CTL_LAYOUT * 2u * HS_COUNT + (t ? HS_COUNT : 0u) + help_state(), l, sizeof l))   /* (the layout's own
                                                      * tabs, #552) */
         return 0;
     for (p = l; *p != CTL_END && *p < CTL_NLINES && n < HC_ROWS; p++) {
@@ -397,7 +397,7 @@ static void help_quick_draw(void)
                                          {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",   /* (MODERN, #552) */
                                           "k:ENV|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
                                           "k:HOME|t:+|k:OCT-~undo"}};
-    const char *const *R = RL[cfg.layout];
+    const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
     static const char *const K[2] = {"OCT-", "OCT+"};

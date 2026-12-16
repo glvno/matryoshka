@@ -103,7 +103,16 @@ static struct {
                                          * own); the settings record's byte 4 bit 7, so a record from before reads as CLASSIC;
                                          * FACTORY RESET keeps it */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+#ifdef FM1_PROTO_MODERN_ONLY                   /* a prototype build for the owner's FM-1 (D-1943): MODERN alone, CLASSIC's
+                                                 * paths and tables compiled out; never a release (tools/build.py) */
+#define ctl_modern 1
+#define CTL_LAYOUT 1u
+#define FM1_MODERN_ONLY_ON 1
+#else
 #define ctl_modern (cfg.layout != 0u)          /* the MODERN layout is the one in use */
+#define CTL_LAYOUT ((uint32_t)cfg.layout)      /* .. its index (controls.h CTL_LAYOUT_*) */
+#define FM1_MODERN_ONLY_ON 0
+#endif
 static uint32_t lay_lock_bit;                  /* MODERN: the button (a matrix id's bit) whose layer is locked open (a layer
                                                  * held + HOME, panel.c): it counts as held until HOME again or its tap, 0 none */
 /* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as

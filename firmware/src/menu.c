@@ -248,7 +248,11 @@ static void menu_value(uint32_t row, char *out)
         }
         break;
     }
+#ifdef FM1_PROTO_MODERN_ONLY
+    case MR_CONTROLS: p = put(p, "MODERN ONLY"); break;   /* (a prototype build: no CLASSIC to switch to, D-1943) */
+#else
     case MR_CONTROLS: p = put(p, CTL_LAYOUT_NAME[cfg.layout]); break;   /* (#552: CLASSIC, MODERN) */
+#endif
     case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
     case MR_PEAK:
         fmt_int(p, (int32_t)cpu_peak);
@@ -568,7 +572,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_CONTROLS:                                   /* CONTROLS (#552): CLASSIC, MODERN; at once (the bar says how to see the
                                                          * controls), kept without SAVE, as TEMPO (tempo_glo.h gt_changed) */
-        if (cfg.layout != (uint8_t)up) {
+        if (CTL_LAYOUT != (uint8_t)up && !FM1_MODERN_ONLY_ON) {   /* (a prototype build: it stays MODERN, D-1943) */
             char m[40];
             cfg.layout = (uint8_t)up;
             gt_changed(fm1_ms);
