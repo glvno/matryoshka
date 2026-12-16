@@ -346,6 +346,7 @@ static void hand_suite(void)
         (void)seq_lock_where(&g, &dn, &pi, &pn);
         ok &= g == g0 && (pn > 1u ? pi == 1u : pi == 0u);
         held_snap(grid ? "hand-roll-lock" : "hand-drum-lock");
+        ok &= !msg_until;                               /* (SELECT, ALGO: no LOCK toast, D-1944) */
         snprintf(m, sizeof m, "  %s: the bar's small header (D-1941) the device > its page, a dash per device (%u, the %u. lit) "
                  "and per page (%u, the %u. lit), as SELECT and ALGO have them; the step not named", grid ? "the roll" : "the drum grid",
                  (unsigned)hv_hnd, (unsigned)hv_hcd + 1u, (unsigned)hv_hng, (unsigned)hv_hcg + 1u);
@@ -365,7 +366,9 @@ static void hand_suite(void)
         later(200u);
         l1 = (uint32_t)eng_locks_count();
         held_snap(grid ? "hand-roll-locked" : "hand-drum-locked");
-        check("  a row locked: its cap in the knob's full colour (D-1940)", hv_locked != 0u);
+        snprintf(m, sizeof m, "  a row locked: its cap in the knob's full colour (D-1940), and no top-bar toast over the header "
+                 "(the cap and the small header say it, D-1944; top bar: %s)", msg_until ? msg_text : "none");
+        check(m, hv_locked != 0u && !msg_until && !on_screen("LOCK "));
         n0 = g1_notes();
         held_down(BTN_REC, 1000u);
         ok = on_screen("LOCKS");

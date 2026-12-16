@@ -121,6 +121,7 @@ static const char *seq_msg_due;         /* a key's message for the bar, shown by
 static uint16_t seq_msg_ms;             /* ... its time on show (0: 800 ms) */
 static char seq_msg_buf[28];            /* ... a message made up of a track's name */
 /* a message made up of a, the number n and b, for the bar (seq_msg_due) */
+static int hs_want(void);              /* held_ui.c: MODERN's bar of the held step shows (its caps say the values, D-1944) */
 static void seq_say(const char *a, int32_t n, const char *b)
 {
     char num[12];
@@ -1565,7 +1566,8 @@ static void seq_timing(int32_t ratchet_clicks, int32_t micro_clicks)
             p = put(p, "OFF");
     }
     *p = 0;
-    ui_msg(msg, 1000);
+    if (!hs_want())                              /* (MODERN: the bar shows ARP's and OCT's values, D-1944) */
+        ui_msg(msg, 1000);
     ui_rows();
 }
 
@@ -1630,7 +1632,8 @@ static void seq_held_msg(int map, uint32_t w)
     p = put(p, "  VEL ");
     fmt_int(num, (int32_t)((w >> 19) & 127u));
     put(p, num)[0] = 0;
-    ui_msg(m, 1200);
+    if (!hs_want())                              /* (MODERN: its caps show it, D-1944) */
+        ui_msg(m, 1200);
 }
 
 /* K1 / K2 turned with a step held: the selected row's note's velocity (K2, 1 a click, 5 when turned fast); on the roll K1
@@ -1818,7 +1821,8 @@ static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t v
     }
     if (!sr_edit_put(mod, w, (uint32_t)nn))
         return;
-    seq_say(vel_clicks ? MSG_STEP_VEL : MSG_STEP_LEN, (int32_t)(vel_clicks ? v : l), "");
+    if (!hs_want())                              /* (MODERN: its cap shows it, D-1944) */
+        seq_say(vel_clicks ? MSG_STEP_VEL : MSG_STEP_LEN, (int32_t)(vel_clicks ? v : l), "");
 }
 
 static void seq_page_step(int d)
@@ -2892,7 +2896,8 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (no
             put(q, num)[0] = 0;
         }
     }
-    ui_msg(m, 1200);
+    if (!hs_want())                              /* (MODERN: the bar's small header names the page, D-1944) */
+        ui_msg(m, 1200);
     ui_rows();
 }
 /* ---- a step in hand (MODERN, D-1930): SEL held + white key n on STEPS (a drum grid or the piano roll) takes step n of the
@@ -3020,7 +3025,8 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
         return;
     }
     m1_locks_now((uint32_t)mod, (uint32_t)p);
-    ui_msg(msg, 1200);
+    if (!hs_want())                              /* (MODERN: the cap shows the lock, D-1944) */
+        ui_msg(msg, 1200);
     pg_row_dirty |= (uint8_t)(1u << k);
     ui_rows();
 }
@@ -4411,7 +4417,8 @@ static __attribute__((noinline)) void vp_len(int32_t clicks)
     l = (uint32_t)clampi((int32_t)((w >> 6) & 63u) + 1 + clicks, 1, (int32_t)len);
     eng_steps_overdub((uint32_t)mod, (w & ~(ENG_NOTE_WRAP | 63u << 6)) | (l - 1u) << 6 | ((w & 63u) + l > len ? ENG_NOTE_WRAP : 0u));
     seq_sync(mod);
-    seq_say(MSG_STEP_LEN, (int32_t)l, "");
+    if (!hs_want())                              /* (MODERN: its cap shows it, D-1944) */
+        seq_say(MSG_STEP_LEN, (int32_t)l, "");
 }
 /* K4: one list, the chance from 100 % down in 5 % steps, then the trig conditions (seq_cond_at), a click a step */
 static __attribute__((noinline)) void vp_chance(int32_t clicks)
@@ -4444,7 +4451,8 @@ static __attribute__((noinline)) void vp_chance(int32_t clicks)
     } else
         seq_cond_name(put(m, "COND "), seq_cond_at(i - 19))[0] = 0;
     seq_sync(mod);
-    ui_msg(m, 1000);
+    if (!hs_want())                              /* (MODERN: its cap shows it, D-1944) */
+        ui_msg(m, 1000);
     ui_rows();
 }
 /* the held note (word w of track mod) moved to step `to`, or with keep copied there: its condition and timing with it, its
