@@ -275,7 +275,7 @@ static void fm1_fault(const fm1_crash_t *c)
 static int m1_flash_ok(void) { return flash_ok; }
 static uint32_t m1_panel_flags(void)            /* proto.c INFO's flags: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); MODERN (#552) */
 {
-    return (cfg.editor_ignore ? M1_INFO_EDITOR_IGNORE : 0u) | (cfg.layout ? M1_INFO_MODERN : 0u);
+    return (cfg.editor_ignore ? M1_INFO_EDITOR_IGNORE : 0u) | (CTL_LAYOUT ? M1_INFO_MODERN : 0u);
 }
 static int m1_midi_out(void) { return cfg.midi_out; }   /* proto.c INFO: GLO > MIDI > NOTES > MIDI OUT (sandbox mode needs it) */
 static void m1_send(const uint8_t *f, uint32_t n) { (void)ota_wire_send(f, n); }

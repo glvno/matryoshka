@@ -956,7 +956,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
          : row == MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
-         : row == MR_CONTROLS ? cfg.layout * width
+         : row == MR_CONTROLS ? CTL_LAYOUT * width
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }
@@ -1544,6 +1544,7 @@ static uint32_t page_bar_h(void) { return LK_HH; }
 static int pages_unheaded(const ppage_t *pg, const pdev_t *d);
 static void sb_head(head_t *h);                         /* sandbox_ui.c: the editor's device page's header */
 static void vp_head(head_t *h);                         /* seq_ui.c: MODERN's page of values' header */
+static void seq_head(head_t *h);                        /* seq_ui.c: MODERN's STEPS and SONG headers */
 static void head_widths(head_t *h);
 static int fx_page_off(void);
 
@@ -1555,6 +1556,11 @@ static void head_layout(head_t *h)
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
+        head_widths(h);
+        return;
+    }
+    if (seq_headed()) {                                 /* MODERN's STEPS and SONG (seq_ui.c seq_head) */
+        seq_head(h);
         head_widths(h);
         return;
     }

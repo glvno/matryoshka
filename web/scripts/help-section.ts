@@ -46,7 +46,14 @@ export function helpText(): HelpText {
     if (l.includes(';') || /[a-z]/.test(l)) throw new Error(`help: GUIDE line ${i} "${l}" has a ';' or a small letter (D-200)`);
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
-  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes), nlines: lines.length, tabs: tabs.flat(2) };   // (K1..K4 drawn as knobs, D-1493)
+  let flat = tabs.flat(2), specs = lines.map((l) => l.spec ?? '');
+  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1777): CLASSIC's tabs empty and
+    const half = flat.length / 2;                    // the lines only they show blank, every index kept (CLASSIC first)
+    flat = flat.map((l, i) => (i < half ? [] : l));
+    const keep = new Set(flat.flat());
+    specs = specs.map((s, i) => (keep.has(i) ? s : ''));
+  }
+  return { strings: [...specs, ...GUIDE].map(knobCodes), nlines: lines.length, tabs: flat };   // (K1..K4 drawn as knobs, D-1493)
 }
 
 /** the content's FNV-1a (32 bits) over the version, the counts, every string NUL-ended and every tab 0xFF-ended: the

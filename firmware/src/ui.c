@@ -25,6 +25,7 @@ static uint8_t page;                            /* 0: the device page, 5 the men
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
 static void seq_bar(void);
 static void seq_draw(int full);
+static void seq_frame(int whole, int foot);
 static void song_bar(void);                     /* the SONG page (seq_ui.c, #375) */
 static void song_draw(int full);
 static uint8_t booting = 1;                     /* the loading screen is up (main.c boot_step): the pages stay unseen */
@@ -102,7 +103,16 @@ static struct {
                                          * own); the settings record's byte 4 bit 7, so a record from before reads as CLASSIC;
                                          * FACTORY RESET keeps it */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+#ifdef FM1_PROTO_MODERN_ONLY                   /* a prototype build for the owner's FM-1 (D-1777): MODERN alone, CLASSIC's
+                                                 * paths and tables compiled out; never a release (tools/build.py) */
+#define ctl_modern 1
+#define CTL_LAYOUT 1u
+#define FM1_MODERN_ONLY_ON 1
+#else
 #define ctl_modern (cfg.layout != 0u)          /* the MODERN layout is the one in use */
+#define CTL_LAYOUT ((uint32_t)cfg.layout)      /* .. its index (controls.h CTL_LAYOUT_*) */
+#define FM1_MODERN_ONLY_ON 0
+#endif
 static uint32_t lay_lock_bit;                  /* MODERN: the button (a matrix id's bit) whose layer is locked open (a layer
                                                  * held + HOME, panel.c): it counts as held until HOME again or its tap, 0 none */
 /* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
@@ -423,7 +433,10 @@ static uint8_t seq_lv;                          /* seq_ui.c: the SEQ page shows 
 static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv) || (page == PAGE_ENV && ctl_modern); }   /* (the menu:
                                                  * its area's header; MODERN's ENV: the track's defaults, seq_ui.c vp_*) */
 static uint32_t page_bar_h(void);               /* pages_ui.c: the header's height (LK_HH) */
-static uint32_t bar_h(void) { return dev_like() ? page_bar_h() : BAR_H; }
+/* MODERN's sequencer pages (STEPS, SONG): the device page's header (H-A, D-1942: the track > its pattern) and footer
+ * around their own drawing */
+static int seq_headed(void) { return ctl_modern && ((page == 8u && !seq_lv) || page == 11u); }
+static uint32_t bar_h(void) { return dev_like() || seq_headed() ? page_bar_h() : BAR_H; }
 
 /* a top bar's ground, the whole width (on the device page the header's height: a message covers it) */
 static void bar_fill(uint16_t bg)
@@ -709,10 +722,14 @@ static void view_draw(int full)                 /* whichever page is showing */
         pg_plain = 0;
     if (page == PAGE_MENU && !menu_page())
         menu_draw(full);                        /* (INFO, GUIDE; a page of settings is drawn as a device page) */
-    else if (page == 8u && !seq_lv)
-        seq_draw(full);                         /* (its lock view: the device page, below) */
-    else if (page == 11u)
-        song_draw(full);
+    else if ((page == 8u && !seq_lv) || page == 11u) {
+        if (page == 8u)
+            seq_draw(full);                     /* (its lock view: the device page, below) */
+        else
+            song_draw(full);
+        if (seq_headed())                       /* MODERN: the device page's header and footer (H-A) */
+            seq_frame(0, full);
+    }
     else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
     else if (sb_on && page == 0u)

@@ -2658,7 +2658,7 @@ static uint8_t seq_bar_lo(void)
  * the rows show the row) */
 static void seq_bar(void)
 {
-    char b[56], name[TRACK_NAME_MAX + 8], *p = ctl_modern ? put(b, "STEPS ") : b;   /* (MODERN: the set's name first, D-1914) */
+    char b[56], name[TRACK_NAME_MAX + 8], *p = b;
     if (!eng_steps_count()) {
         bar_text(MSG_NO_STEPS, C_ACC);
         return;
@@ -2684,6 +2684,10 @@ static void seq_bar(void)
     seq_shown_sr = (uint8_t)(sr_on ? sr_k + 1u : 0u);
     seq_shown_lo = seq_bar_lo();
     seq_shown_ed = (uint8_t)(m1_edited != 0);
+    if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
+        seq_frame(1, -1);
+        return;
+    }
     *p = 0;
     bar_dot = seq_shown_ed;                      /* (the patch has changes that are not saved: the edited dot at the bar's
                                                   * left, #1931) */
@@ -3176,6 +3180,8 @@ static void seq_lrec_poll(void)
  *          tinted sky, #532)
  *   y 202  TRACK n/m, ARMED, MUTED
  *   y 222  the hint line */
+static uint8_t seq_foot_due;            /* MODERN: the grid's ground went over the footer since seq_frame drew it */
+#define SEQ_HINT_Y_M 211u                /* MODERN: the one hint line, over the footer (H-A) */
 #define GRID_X 52u
 #define GRID_Y 44u
 #define GRID_RH 19u
@@ -3407,7 +3413,7 @@ static void seq_grid_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, ui
 static void seq_grid_ground(void)
 {
     uint32_t i, r, x1 = seq_grid_x(15) + GRID_CW;
-    lcd_fill(0, BAR_H, 240, GRID_Y - BAR_H, C_BG);                       /* the info line's band */
+    lcd_fill(0, bar_h(), 240, GRID_Y - bar_h(), C_BG);                   /* the info line's band */
     lcd_fill(0, GRID_Y, seq_grid_x(0), GRID_TICK_Y - GRID_Y, C_BG);       /* the names' column */
     lcd_fill(x1, GRID_Y, 240u - x1, GRID_TICK_Y - GRID_Y, C_BG);          /* right of the last cell */
     for (i = 0; i + 1u < 16u; i++)                                        /* the gaps between the columns */
@@ -3469,7 +3475,8 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                         cell[r][c] = 1u;
             }
     }
-    seq_grid_line(0, 26, info, C_FG, 224);
+    if (!ctl_modern)                             /* (MODERN: the header's pattern and its dashes say it, H-A) */
+        seq_grid_line(0, 26, info, C_FG, 224);
     {                                            /* the steps with P-locks (#524): bit i; and those with a hit shown */
         uint32_t lp = seq_lock_pat(mod);
         for (i = 0; i < 16u; i++)
@@ -3570,7 +3577,8 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         if (text_w(&FONT_S, line, -1) > 224u)
             *p = 0;
     }
-    seq_grid_line(1, 202, line, C_DIM, 224);
+    if (!ctl_modern)                             /* (MODERN: the header's dashes, the footer's ARM, the name's MUTED) */
+        seq_grid_line(1, 202, line, C_DIM, 224);
     /* the hint line (FONT_S, at most 228 px: export-defs checks it), in the controls table's words (controls.ts HINTS,
      * #553): a step held, its knobs; a patch with no notes in any pattern while the store holds an entry, how to fill it
      * (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more than 16
@@ -3589,7 +3597,8 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         hint = len > 16 ? HINT(DRUM_LONG) : HINT(DRUM);
     else
         hint = HINT(ROLL);
-    seq_grid_line(2, 222, hint, C_HINT, 228);
+    seq_grid_line(2, ctl_modern ? SEQ_HINT_Y_M : 222u, hint, C_HINT, 228);
+    seq_foot_due |= (uint8_t)full;               /* (its ground went over the footer: ui.c view_draw, seq_frame) */
     seq_grid_ok = 1;
 }
 
@@ -3609,7 +3618,7 @@ static __attribute__((noinline)) void seq_draw(int full)
     if (mod < 0) {
         seq_grid_ok = 0;
         if (full) {
-            lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
+            lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);
             text_bc(&FONT_M, 10, 56, "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
             text_bc(&FONT_S, 10, 80, "Add one in the editor.", C_DIM, C_BG, 224, TA_LEFT);
             text_bc(&FONT_S, 10, 222, HINT(NO_TRACK), C_HINT, C_BG, 224, TA_LEFT);
@@ -4019,6 +4028,10 @@ static void song_bar(void)
     p = put(p, MSG_SONG);
     *p++ = (char)('1' + song_sel);
     song_shown_run = song_bar_key();
+    if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
+        seq_frame(1, -1);
+        return;
+    }
     p = put(p, eng_song() == song_sel + 1 ? (song_shown_run & 1 ? MSG_SONG_RUNS : MSG_SONG_STOPPED) : eng_song() ? " (SONG " : " (PATTERN P");
     if (eng_song() && eng_song() != song_sel + 1) {
         *p++ = (char)('0' + eng_song());
@@ -4101,13 +4114,13 @@ static __attribute__((noinline)) void song_draw(int full)
     if (!eng_steps_count()) {
         song_ok = 0;
         if (full) {
-            lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
+            lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);
             text_bc(&FONT_M, 10, 56, "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
         }
         return;
     }
     if (full) {
-        lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
+        lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);
         song_ok = 0;
     }
     n = song_len();
@@ -4120,7 +4133,8 @@ static __attribute__((noinline)) void song_draw(int full)
     fmt_int(num, n);                             /* 12 ENTRIES  K4: PATTERN / SONG */
     p = put(put(t, num), n == 1 ? " ENTRY" : " ENTRIES");
     put(p, eng_song() == song_sel + 1 ? "  " KN4 " LEFT: PATTERN" : "  " KN4 " RIGHT: SONG")[0] = 0;
-    song_line(SONG_ROWS, 26, t, C_FG, 0, 224, -1);
+    if (!ctl_modern)                             /* (MODERN: the header's ENTRY and its dashes, H-A) */
+        song_line(SONG_ROWS, 26, t, C_FG, 0, 224, -1);
     for (r = 0; r < SONG_ROWS; r++) {
         int k = song_top + (int)r;
         p = t;
@@ -4144,8 +4158,12 @@ static __attribute__((noinline)) void song_draw(int full)
     }
     /* (FONT_S, the controls table's words: controls.ts HINTS, #553; while the song shown plays, LFO's cue in the delete's
      * place, D-1491; song_poll redraws as play starts or stops) */
-    song_line(SONG_ROWS + 1u, 202, HINT(SONG_1), C_DIM, 0, 224, -1);
-    song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT(SONG_2_RUNS) : HINT(SONG_2), C_HINT, 0, 228, -1);
+    if (ctl_modern)                              /* MODERN: the knobs' hint line (the header and the footer: seq_frame) */
+        song_line(SONG_ROWS + 1u, SEQ_HINT_Y_M, HINT(SONG_1), C_HINT, 0, 228, -1);
+    else {
+        song_line(SONG_ROWS + 1u, 202, HINT(SONG_1), C_DIM, 0, 224, -1);
+        song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT(SONG_2_RUNS) : HINT(SONG_2), C_HINT, 0, 228, -1);
+    }
     song_shown_play = (int16_t)play;
     song_ok = 1;
 }
@@ -4285,17 +4303,81 @@ static const ppage_t *vp_page(void)
 }
 /* its header (pages_ui.c head_layout): TRACKS and the track in view (a dash per track, G1's set: D-1914), DEFAULTS and its
  * two parts */
+static void seq_trk_head(head_t *h);
 static void vp_head(head_t *h)
 {
-    h->mode = HM_DEV;
-    h->nd = (uint8_t)eng_steps_count();
-    h->cd = seq_trk;
+    seq_trk_head(h);
     h->ng = 1;
     h->cg = 0;
     h->ns = 2;
     h->cs = df_pg;
-    seq_name(seq_trk, put(h->a, "TRACKS "));
     put(h->b, VP_PG[0].name)[0] = 0;
+}
+/* MODERN's STEPS and SONG (H-A): the header whole (whole) or its sections that changed, when no message has its band;
+ * the footer, whole when foot > 0 or the page's ground went over it (foot < 0: none). Not inlined: one copy, off the
+ * grid's frame */
+static __attribute__((noinline)) void seq_frame(int whole, int foot)
+{
+    if (foot >= 0 && seq_br_at)                  /* (the stored patterns' browser has the screen) */
+        return;
+    if (whole)
+        head_draw(1);
+    else if (head_free())
+        head_draw(0);
+    if (foot >= 0)
+        foot_draw(foot || seq_foot_due);
+    if (foot >= 0)
+        seq_foot_due = 0;
+}
+/* the header's first level on STEPS and TRACKS: the track in view, a dash per track; muted: dim, with MUTED */
+static void seq_trk_head(head_t *h)
+{
+    int mod = eng_steps_module(seq_trk);
+    h->mode = HM_DEV;
+    h->nd = (uint8_t)eng_steps_count();
+    h->cd = seq_trk;
+    seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
+    if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
+        h->off = 1;
+        put(h->a + str_len(h->a), " MUTED")[0] = 0;
+    }
+}
+/* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942): the track in view (a dash per track; muted: dim
+ * with MUTED) > its pattern (P01, P03>P04 queued; in step record STEP 05/16), a dash per 16 steps, the page on screen
+ * lit; SONG: SONG (dim with OFF while the pattern plays instead) > ENTRY 01 (END), a dash per entry */
+static void seq_head(head_t *h)
+{
+    int mod = seq_module();
+    char *q;
+    h->mode = HM_DEV;
+    h->ns = 1;
+    if (page == PAGE_SONG) {
+        q = put(h->a, "SONG");
+        if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
+            q = put(q, MSG_OFF);
+        *q = 0;
+        h->ng = (uint8_t)song_len();
+        h->cg = song_cur;
+        if (song_cur < song_len())
+            put2(put(h->b, "ENTRY "), song_cur + 1)[0] = 0;
+        else
+            put(h->b, "END")[0] = 0;
+        return;
+    }
+    seq_trk_head(h);
+    if (mod < 0)
+        return;
+    h->ng = (uint8_t)((seq_len(mod) + 15) / 16);
+    h->cg = seq_pg;
+    if (sr_on) {
+        q = put2(put(h->b, "STEP "), (int)sr_k + 1);
+        *q++ = '/';
+        fmt_int(q, seq_len(mod));
+    } else
+        *seq_pat_text(h->b) = 0;
+    if (h->b[0] == ' ')                          /* (seq_pat_text: " P01") */
+        for (q = h->b; (q[0] = q[1]) != 0; q++)
+            ;
 }
 /* SWING NOTE's value (menu.c menu_value), from p; its end; its bar, 0..width; turned (menu.c setting_step) */
 static char *vp_value(uint32_t row, char *p)
