@@ -69,7 +69,7 @@ runs once a night on `main` ([D-1773](ledger/releases.md#D-1773), Decided; below
   The owner's pull requests (the agents' included) are merged when the checks their change touches are green: CI, the
   host tests and vitest files they change or depend on, and those targeted scenarios. The full `emu:smoke` and
   `emu:scenarios` run once, on the frozen candidate; the firmware CI does not run them on the owner's pull requests.
-  Installs ask for their own: `emu:boot` before the test rig ([D-123](ledger/releases.md#D-123)), `emu:smoke` before any other FM-1 ([D-153](ledger/firmware-install.md#D-153)).
+  Installs ask for their own: `emu:boot` before the test rig ([D-123](ledger/releases.md#D-123)), `emu:smoke` before any other FM-1, except a prototype build on the owner's GAUZE, which needs only `emu:boot` before the install ([D-153](ledger/firmware-install.md#D-153)).
 - **Frozen release candidate and fixes:** [D-144](ledger/releases.md#D-144) defines the full run and affected revalidation;
   [D-146](ledger/releases.md#D-146) governs the final artifacts carried through qualification and publication.
 - **Registered test rig:** [D-123](ledger/releases.md#D-123) governs installation; [D-141](ledger/releases.md#D-141)

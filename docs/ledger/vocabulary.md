@@ -52,7 +52,7 @@ A factory engine's one-line description in the owner's wording, kept on the asse
 
 ### Boot check
 
-`npm run emu:boot`: a firmware build run in the emulator for about 30 seconds. It checks that the build starts, draws its home page, makes sound from a key, enters update mode, answers the editor's HELLO, and answers the update handshake. Far shorter than the full emulator checks, it is enough only for the test rig while the owner iterates ([D-123](releases.md#D-123)).
+`npm run emu:boot`: a firmware build run in the emulator for about 30 seconds. It checks that the build starts, draws its home page, makes sound from a key, enters update mode, answers the editor's HELLO, and answers the update handshake. Far shorter than the full emulator checks, it is enough only for the test rig while the owner iterates ([D-123](releases.md#D-123)), and for prototype installs on GAUZE, the owner's own FM-1 ([D-153](firmware-install.md#D-153)).
 
 ### Broadcast sync
 
