@@ -170,6 +170,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_PLAY_ONCE: return a->run != b->run || a->once != b->once;   /* (stopped: the count-in; running: a stop) */
     case CE_RECORD: return a->rec != b->rec;
     case CE_NEXT_SET: return a->page != b->page;        /* (MODERN, G1: SELECT, the next set or the one before) */
+    case CE_SEQ_SET:                                    /* (MODERN, G1: SEQ, STEPS; on STEPS, TRACKS) */
+        return b->page == PAGE_SEQ ? a->page == PAGE_ENV : a->page == PAGE_SEQ;
     case CE_SAVE: return a->saved != b->saved;
     case CE_BACK: return moved || (b->sr_on && !a->sr_on);
     case CE_MENU: return a->page == PAGE_MENU && b->page != PAGE_MENU;
@@ -196,7 +198,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_STEP: return a->notes_n != b->notes_n;
     case CE_ROW: return a->row != b->row;
     case CE_ROLL_VIEW: return a->roll_lo == b->roll_lo + 8u || a->roll_lo + 8u == b->roll_lo;
-    case CE_ROLL_PITCH: return a->roll_lo == b->roll_lo + 1u || a->roll_lo + 1u == b->roll_lo;
+    case CE_ROLL_PITCH:                                 /* (the selected pitch, a pitch up or down) */
+        return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
     case CE_TRACK: return a->trk != b->trk;
     case CE_PATTERN: return a->pattern != b->pattern;
@@ -620,12 +623,17 @@ static int ct_enter(uint32_t s, uint32_t v)
         }
         return 0;
     case HS_ENV:
-        if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ, a patch with Steps tracks: <7PH; the
-                                                         * 808 Kit, its 12 drum rows in two banks on the keys) */
+        if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ twice, STEPS then TRACKS, a patch with
+                                                         * Steps tracks: <7PH; the 808 Kit, its 12 drum rows in two banks on
+                                                         * the keys) */
             if (v > 1 || ct_load(v ? "808 KIT" : "<7PH"))
                 return 0;
             tap(BTN_SEQ);
             later(500);
+            if (page == PAGE_SEQ) {
+                tap(BTN_SEQ);
+                later(500);
+            }
             return page == PAGE_ENV;
         }
         if (v == 2) {
@@ -972,10 +980,13 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         } else {
             if (ctl_modern && r->hold == BTN_EDIT && (r->effect == CE_PATTERN_NEW || r->effect == CE_PATTERN_LOAD))
                 enc(1, 1);                              /* (MODERN, G1: EDIT's bar turned to its second four, LOAD and KEEP) */
+            if (r->effect == CE_LOCK)
+                enc(1, 1);                              /* (MODERN's step record: OCT+ held, ALGO to the first lock page) */
             ct_part(&r->alt[alt], r->how, dir, r->hold);
         }
         if (!ctl_modern && (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL))
             ct_part(&r->alt[alt], r->how, dir, r->hold);   /* (CLASSIC asks first; MODERN's ring is the hold) */
+        ct_held_lpg = seq_lpg;                          /* (the lock stop before the held button's release) */
         ct_up(r->hold);
     } else
         ct_part(&r->alt[alt], r->how, dir, r->hold);

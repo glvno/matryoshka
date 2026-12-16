@@ -42,7 +42,7 @@ describe('the controls table (#553)', () => {
     for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page']) expect(ids.has(own), own).toBe(true);
     for (const kept of ['held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
-    // G1, "set, thing, verb" (D-1914..D-1921): SELECT steps the sets, SEQ jumps to TRACKS; a verb held + key n is thing n
+    // G1, "set, thing, verb" (D-1914..D-1921): SELECT steps the sets, SEQ jumps to STEPS (on STEPS to TRACKS); a verb held + key n is thing n
     expect([g('seq'), g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('song-delete'), g('fx-switch'), g('pattern-copy')]).toEqual([
       'SELECT', 'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
       'REC held + a white key held 2 s', 'PLAY held + a black key', 'SAVE held + a white key']);

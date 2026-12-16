@@ -32,6 +32,7 @@
 #define PAGE_SONG 11u                   /* the SONG page (#375): seq_ui.c song_draw */
 #define BTN_LFO 5u                      /* LFO: the grid's tie key */
 #define BTN_EDIT 6u                     /* EDIT (MODERN): held on STEPS, the pattern's tools */
+#define BTN_OCT_P 1u                    /* OCT+ (MODERN): held in step record, the cursor step's lock stops (panel.c BTN_OCT_UP) */
 #define BTN_ARP 10u                     /* ARP (MODERN): the fill on the sequencer's sets; a held step's ratchet */
 #define BTN_HOME 8u                     /* HOME (MODERN, G1: held + a knob while recording, its locks go) */
 
@@ -98,6 +99,7 @@ static uint8_t vp_moved;                /* a move or copy of this hold began its
 static int8_t vp_from = -1;             /* .. the step the held note came from (a dotted frame there), -1 none */
 static uint32_t seq_hold_ms;            /* fm1_ms of the held step's or the row key's press (its bar: held_ui.c) */
 #define RING_UNDRAWN 0xFFu
+#define RING_SELF 0xFEu                         /* the ring's thing: REC held alone on STEPS, the track on screen */
 static int8_t erase_key = -1;           /* SEQ + REC + a key while the transport runs: that key (its notes go as the
                                          * playhead passes), -1 none */
 static uint8_t erase_note, erase_pos = 0xFFu;   /* .. its pitch, the step it last erased */
@@ -621,14 +623,24 @@ static void seq_select(uint32_t t)
  * last row (no wrap; REC on or off), through every row of the list: past the bank shown the grid shows the next or the
  * previous one (the owner, 2026-11-27, "option a", D-521). The roll (the owner, 2026-11-02, D-809): its view d pages of
  * 8 pitches down (a fixed page stays one; a view moved by a pitch keeps that offset), with SEL held (fine) d pitches; the
- * selected row stays on its screen row, so its black key stays. Only the two names are redrawn, or a scroll's rows or a
- * bank's (seq_grid_draw) */
+ * selected row stays on its screen row, so its black key stays. MODERN (the owner, 2026-12-16): the selected pitch d
+ * down, the highlight moving through the rows shown and the view scrolling only when the pitch would leave it, a row of
+ * margin kept where there is one. Only the two names are redrawn, or a scroll's rows or a bank's (seq_grid_draw) */
 static void seq_row_step(int32_t d, int fine)
 {
     int mod = seq_module();
     if (mod >= 0 && seq_map() < 0) {
         seq_roll_aim(mod);
-        seq_roll_lo = (uint8_t)clampi((int32_t)seq_roll_lo - (fine ? d : 8 * d), 0, 120);
+        if (ctl_modern) {
+            int32_t p = clampi((int32_t)seq_roll_lo + 7 - (int32_t)seq_row - d, 0, 127), lo = seq_roll_lo;
+            if (p < lo + 1)
+                lo = p - 1;
+            else if (p > lo + 6)
+                lo = p - 6;
+            seq_roll_lo = (uint8_t)clampi(lo, 0, 120);
+            seq_row = (uint8_t)(seq_roll_lo + 7 - p);
+        } else
+            seq_roll_lo = (uint8_t)clampi((int32_t)seq_roll_lo - (fine ? d : 8 * d), 0, 120);
     } else if (mod >= 0 && seq_rl_n)
         seq_row_show((uint32_t)clampi((int32_t)(seq_rl_first() + seq_row) + d, 0, (int32_t)seq_rl_n - 1));
     ui_rows();
@@ -2717,7 +2729,8 @@ static uint32_t seq_lock_pat(int mod)
  * held step's bar (held_ui.c), and step record's cursor is the held step */
 static void seq_lock_follow(void)
 {
-    int hold = seq_held >= 0 || (ctl_modern && sr_on);
+    int hold = seq_held >= 0 || (ctl_modern && sr_on && (panel_held >> BTN_OCT_P & 1u));   /* (MODERN's step record: the
+                                                 * cursor's lock stops while OCT+ is held) */
     const ppage_t *pg = page == PAGE_SEQ && hold && !sr_on && !ctl_modern ? seq_lock_page() : 0;
     uint32_t d, g;
     if (!hold)
@@ -4317,7 +4330,7 @@ static void ring_start(uint32_t n)
 static int song_key(uint32_t n, int side);
 static int ring_thing(void)
 {
-    return page == PAGE_SONG ? song_key(g1s.ring_n, 0) : seq_bk(g1s.ring_n);
+    return page == PAGE_SONG ? song_key(g1s.ring_n, 0) : g1s.ring_n == RING_SELF ? (int)seq_trk : seq_bk(g1s.ring_n);
 }
 static void ring_stop(int said)
 {
@@ -4353,6 +4366,9 @@ static void ring_poll(void)
                 song_del_press();
                 song_del_press();
             }
+        } else if (g1s.ring_n == RING_SELF) {
+            seq_clear_press();
+            seq_clear_press();
         } else if (k < eng_steps_count()) {
             seq_arm_key(g1s.ring_n);                 /* (the press's arm undone: the hold clears instead) */
             seq_trk = (uint8_t)k;

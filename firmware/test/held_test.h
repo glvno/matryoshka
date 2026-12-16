@@ -163,6 +163,149 @@ static void held_overlay_suite(void)
     later(NUDGE_MS + 100u);
 }
 
+static void hl_bar_text(char *out, size_t size);
+/* the shown track's note count */
+static int g1_notes(void)
+{
+    const uint32_t *ws;
+    int mod = seq_module();
+    return mod >= 0 ? eng_steps_notes((uint32_t)mod, &ws) : -1;
+}
+/* MODERN on STEPS (the owner's notes of 2026-12-16): ALGO picks the roll's pitch row as a list does, the highlight moving
+ * and the view scrolling only at its margin, both ways; step record's cursor P-locked with OCT+ held (ALGO to the lock
+ * stops, K1..K4 lock); REC held alone 2 s clears the pattern on screen, a tap still step records, a release before does
+ * nothing, undo brings it back, and during a take it clears nothing */
+static void g1_steps_suite(void)
+{
+    int ok, moved, scrolled, i, n0, oct0, mod;
+    uint32_t r, lo, p, k0, lk0;
+    char bar[256];
+    if (!ct_enter(HS_ROLL, 0)) {
+        check("G1 roll: <7PH's roll opens", 0);
+        return;
+    }
+    for (i = 0, ok = 1, moved = scrolled = 0; i < 12; i++) {
+        r = seq_row;
+        lo = seq_roll_lo;
+        p = lo + 7u - r;
+        enc(1, 1);
+        later(100u);
+        ok &= seq_roll_lo + 7u - seq_row == p - 1u;
+        if (seq_roll_lo == lo)
+            ok &= seq_row == r + 1u && seq_row <= 6u, moved++;
+        else
+            ok &= seq_roll_lo == lo - 1u && seq_row == 6u, scrolled++;
+    }
+    check("G1 roll: ALGO right picks the next pitch down, the highlight moving down the rows shown, the view scrolling only "
+          "past its last row but one", ok && moved && scrolled);
+    for (i = 0, ok = 1, moved = scrolled = 0; i < 12; i++) {
+        r = seq_row;
+        lo = seq_roll_lo;
+        p = lo + 7u - r;
+        enc(1, -1);
+        later(100u);
+        ok &= seq_roll_lo + 7u - seq_row == p + 1u;
+        if (seq_roll_lo == lo)
+            ok &= seq_row + 1u == r && seq_row >= 1u, moved++;
+        else
+            ok &= seq_roll_lo == lo + 1u && seq_row == 1u, scrolled++;
+    }
+    check("  ALGO left: the highlight moving up, the view scrolling only past its first row but one", ok && moved && scrolled);
+    for (i = 0; i < 140; i++)
+        enc(1, -1);
+    later(100u);
+    check("  at the top pitch the highlight reaches the top row (no margin left), and stays", seq_roll_lo == 120u
+          && seq_row == 0u);
+    ct_enter(HS_ROLL, 0);
+
+    /* the roll's P-locks: step record, OCT+ held, ALGO to the lock stops, K1 locks the cursor's step */
+    mod = seq_module();
+    tap(BTN_REC);
+    later(300u);
+    k0 = sr_k;
+    lk0 = eng_locks_count();
+    oct0 = octave;
+    held_down(BTN_OCT_UP, 100u);
+    enc(1, 1);
+    later(300u);
+    hl_bar_text(bar, sizeof bar);
+    ok = seq_lpg == 1u && seq_lock_page() != 0;
+    enc(2, 3);
+    later(200u);
+    ok &= eng_locks_count() > lk0 && sr_k == k0;
+    held_up(BTN_OCT_UP);
+    later(NUDGE_MS + 100u);
+    printf("      (OCT+ held, ALGO: %s)\n", bar);
+    check("G1 roll P-locks: in step record OCT+ held + ALGO turns to a lock stop, K1 then locks its row on the cursor's step "
+          "(the cursor stays)", sr_on && mod >= 0 && ok);
+    check("  OCT+ let go: back to the step's own four, the octave as it was", seq_lpg == 0u && octave == oct0);
+    enc(1, 1);
+    later(100u);
+    check("  ALGO without OCT+: the cursor again", sr_k == (k0 + 1u) % (uint32_t)seq_len(mod) && seq_lpg == 0u);
+    tap(BTN_REC);
+    later(300u);
+
+    /* REC held alone on STEPS: the ring clears the pattern on screen */
+    for (i = 0; i < 2; i++) {
+        if (!ct_enter(i ? HS_DRUM : HS_ROLL, 0)) {
+            check("G1 REC held on STEPS: the grid opens", 0);
+            continue;
+        }
+        n0 = g1_notes();
+        tap(BTN_REC);
+        later(300u);
+        ok = sr_on && g1_notes() == n0;
+        tap(BTN_REC);
+        later(300u);
+        ok &= !sr_on;
+        held_down(BTN_REC, 1300u);
+        ok &= g1_notes() == n0 && on_screen("CLEAR");
+        held_up(BTN_REC);
+        later(NUDGE_MS + 100u);
+        ok &= g1_notes() == n0 && !sr_on && page == PAGE_SEQ;
+        held_down(BTN_REC, 2200u);
+        held_up(BTN_REC);
+        later(NUDGE_MS + 100u);
+        check(i ? "  the drum grid: the same" : "G1 REC on STEPS (the roll): a tap step records (again ends it); held 1.3 s and "
+              "let go, the question showed and nothing changed; held 2 s, the pattern cleared, no step record",
+              ok && n0 > 0 && g1_notes() == 0 && !sr_on && page == PAGE_SEQ);
+        held_down(BTN_HOME, 50u);
+        held_down(BTN_OCT_DOWN, 50u);
+        held_up(BTN_OCT_DOWN);
+        held_up(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        check(i ? "  undo: back" : "  HOME + OCT- (undo): the pattern back", g1_notes() == n0);
+        held_down(BTN_REC, 300u);
+        ct_key(ct_white(0), 1);
+        later(2000u);
+        ct_key(ct_white(0), 0);
+        held_up(BTN_REC);
+        later(NUDGE_MS + 100u);
+        if (!i)
+            check("  REC + a key held 2 s (a combination): the ring stops, nothing cleared", g1_notes() > 0);
+        if (sr_on) {
+            tap(BTN_REC);
+            later(300u);
+        }
+    }
+    if (ct_enter(HS_LIVE, 1)) {
+        n0 = g1_notes();
+        held_down(BTN_REC, 2200u);
+        held_up(BTN_REC);
+        later(NUDGE_MS + 100u);
+        check("  during a take REC held 2 s clears nothing", n0 > 0 && g1_notes() >= n0);
+        if (eng_transport_running())
+            tap(BTN_PLAY);
+        later(300u);
+        if (seq_rec)
+            tap(BTN_REC);
+        later(NUDGE_MS + 100u);
+    } else
+        check("  a take on <7PH starts", 0);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+}
+
 /* G1 (D-1914): the set s (0 SOUNDS, 1 SOUND, 2 TRACKS, 3 STEPS on track t, 4 SONG), nothing held, stopped */
 static void g1_set(uint32_t s, uint32_t t)
 {
@@ -252,8 +395,8 @@ static void held_suite(void)
 
     held_overlay_suite();
 
-    /* ---- the sets: SELECT steps them and stops at the ends; HOME jumps to SOUNDS, SEQ to TRACKS; the top bar names the
-     * set (D-1914, D-1920) */
+    /* ---- the sets: SELECT steps them and stops at the ends; HOME jumps to SOUNDS, SEQ to STEPS (on STEPS to TRACKS, on
+     * TRACKS back to STEPS); the top bar names the set (D-1914, D-1920) */
     page_show(0);
     trail_n = 0;
     later(NUDGE_MS + 100u);
@@ -275,13 +418,29 @@ static void held_suite(void)
     check("  SELECT on: SOUND, TRACKS (named), STEPS, SONG, and on SONG it stays (the last set)", ok && page == PAGE_SONG);
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    check("  SEQ tapped on SONG: TRACKS", page == PAGE_ENV);
+    check("  SEQ tapped on SONG: STEPS (one action to the grid)", page == PAGE_SEQ);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    ok = page == PAGE_ENV && on_screen("TRACKS");
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    check("  SEQ again on STEPS: TRACKS; again on TRACKS: STEPS", ok && page == PAGE_SEQ);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
     ok = page == PAGE_SOUNDS;
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    check("  HOME on TRACKS: SOUNDS; SEQ on SOUNDS: TRACKS", ok && page == PAGE_ENV);
+    ok &= page == PAGE_SEQ;
+    page_show(0);
+    trail_n = 0;
+    later(NUDGE_MS + 100u);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    check("  HOME on TRACKS: SOUNDS; SEQ on SOUNDS: STEPS; SEQ on SOUND: STEPS", ok && page == PAGE_SEQ);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
     for (k = 0; k < 4; k++)
         enc(0, -1);
     check("  SELECT back from TRACKS: SOUND, then SOUNDS, where it stays", page == PAGE_SOUNDS);
@@ -549,6 +708,7 @@ static void held_suite(void)
     eng_arm_mask(s64(0));
     page_show(0);
     later(NUDGE_MS + 100u);
+    g1_steps_suite();
     mlen = 0;                                           /* (the MIDI log: room for the suites after this one) */
 }
 

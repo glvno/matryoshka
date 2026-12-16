@@ -169,8 +169,8 @@ export const CLASSIC: Layout = {
 };
 
 /** the modern layout: G1, "set, thing, verb" (michael glaviano, 2026-12-16, D-1914..D-1921). SELECT steps the set (SOUNDS,
- *  SOUND, TRACKS, STEPS, SONG; the SOUNDS page is 'other'), SEQ jumps to TRACKS, HOME back and else to SOUNDS. A verb button
- *  held + black key n acts on thing n of the set on screen, + white key n on place n (dev_key, copy_key ..); OCT under it
+ *  SOUND, TRACKS, STEPS, SONG; the SOUNDS page is 'other'), SEQ jumps to STEPS (on STEPS to TRACKS), HOME back and else to
+ *  SOUNDS. A verb button held + black key n acts on thing n of the set on screen, + white key n on place n (dev_key, copy_key ..); OCT under it
  *  shows the next things (page_keys), back to the first when it is let go. A button's own job happens on its release after
  *  a tap ('unless'); held until its layer shows, its release does nothing (held_ui.c marks it used); combinations act at
  *  once. A knob turn needs at most one held control (owner, 2026-12-14; checkOneHeld) */
@@ -194,10 +194,11 @@ export const MODERN: Layout = {
     { on: 'release OCT', pages: ['seq'], if: '!play_keys', fire: 'row_offset', rows: ['held-row-offset'] },
     { on: 'release OCT', pages: ['seq'], if: 'npk_nsr', fire: 'steps_page', uses: 'eat', rows: ['steps-page'] },
     { on: 'release OCT', fire: 'octave', rows: ['octave'] },
-    { on: 'release SEQ', fire: 'tracks', uses: 'unless', rows: ['env'] },
+    { on: 'release SEQ', fire: 'seq_set', uses: 'unless', rows: ['env'] },
     { on: 'release SEQ', fire: 'fresh' },
     { on: 'press SEL', fire: 'fresh' },
     { on: 'press ENV', fire: 'fresh' },
+    { on: 'press REC', pages: ['seq'], if: '!take', fire: 'rec_ring' },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
     { on: 'release REC', fire: 'fresh' },
@@ -230,6 +231,7 @@ export const MODERN: Layout = {
     { on: 'pass', pages: ['device'], if: 'sb', fire: 'sandbox_knobs', uses: 'stop', inside: ['sb-adjust'] },
     { on: 'pass', pages: ['song'], fire: 'song_knobs', uses: 'stop',
       inside: ['song-entry', 'song-pattern', 'song-add', 'song-shift', 'song-repeat', 'song-play', 'song-sel'] },
+    { on: 'turn ALGO', held: 'OCT+', pages: ['seq'], if: 'sr', fire: 'lock_page', uses: 'held eat', rows: ['sr-lock-pages'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'sr', fire: 'sr_select', uses: 'eat', rows: ['sr-cursor'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'step_on', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'lock_page_m', fire: 'lock', uses: 'eat', rows: ['lock-rows'] },
