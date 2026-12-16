@@ -137,7 +137,7 @@ static int hs_want(void)
 /* the entries of button b's bar with values into hv_eb (HV_EB bytes; HL_STEP: its tag into hv_tag, HV_TAG); their end */
 static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv_tag)
 {
-    static const char *const PL[2][4] = {{"tempo", "time sig", "click", "tempo is"}, {"quantize", "preview", "count-in", "once"}};
+    static const char *const PL[2][4] = {{"TEMPO", "TIME SIG", "CLICK", "TEMPO IS"}, {"QUANTIZE", "PREVIEW", "COUNT-IN", "ONCE"}};
     char v[40], num[24], *q;
     uint32_t k, w, x;
     int mod = seq_module(), st = vp_k(), map = seq_map();
@@ -160,13 +160,13 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
     if (b == HL_EDIT && mod >= 0 && (help_state() == HS_DRUM || help_state() == HS_ROLL)) {   /* EDIT on STEPS: the pattern's
                                                      * tools, ALGO: the pattern store's */
         if (edit_pg()) {                            /* (a knob that moves things: "< >", turn it either way) */
-            hv_put(0, 0, "load", "< >", 0);
-            hv_put(1, 0, "keep", "< >", 0);
+            hv_put(0, 0, "LOAD", "< >", 0);
+            hv_put(1, 0, "KEEP", "< >", 0);
         } else {
-            hv_put(0, 0, "shift", "< >", 0);
-            hv_put(1, 0, "row", "< >", 0);
-            hv_put(2, 0, "swing", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
-            hv_put(3, 0, "size", 0, (int32_t)seq_len(mod));
+            hv_put(0, 0, "SHIFT", "< >", 0);
+            hv_put(1, 0, "ROW", "< >", 0);
+            hv_put(2, 0, "SWING", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
+            hv_put(3, 0, "SIZE", 0, (int32_t)seq_len(mod));
         }
         if (hc_pattern_store())
             hv_page(edit_pg() + 1u, 2u);
@@ -217,16 +217,16 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         caps(hv_tag, hv_tag, str_len(hv_tag), 20u);
         if (!w)
             no = "-";
-        hv_put(0, 0, "step", 0, st + 1);
-        hv_put(1, 0, "vel", no, (int32_t)((w >> 19) & 127u));
-        hv_put(2, 0, "len", no, (int32_t)((w >> 6) & 63u) + 1);
+        hv_put(0, 0, "STEP", 0, st + 1);
+        hv_put(1, 0, "VEL", no, (int32_t)((w >> 19) & 127u));
+        hv_put(2, 0, "LEN", no, (int32_t)((w >> 6) & 63u) + 1);
         if (w >> 26 == ENG_NOTE_COND)
             seq_cond_name(v, eng_steps_cond((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u))[0] = 0;
         else {
             fmt_int(v, 100 - 5 * (int32_t)(w >> 26 & 31u));
             put(v + str_len(v), "%")[0] = 0;
         }
-        hv_put(3, 0, "chance", no ? no : v, 0);
+        hv_put(3, 0, "CHANCE", no ? no : v, 0);
         if (!sr_on && hv_stops() > 1u) {            /* (in step record ALGO is the cursor) the small header: STEP, the
                                                      * step's own four */
             hv_where();
@@ -307,7 +307,7 @@ static void hv_cap_row(uint16_t *row, uint32_t cx, uint32_t w, uint32_t r, uint1
  * grey, HB_PITCH apart */
 static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
-    char tag[HV_TAG + 4u], eb[HV_EB], lab[16], *end = hv_make(hl_b, eb, tag);
+    char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(hl_b, eb, tag);
     uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, cx, cw, ty, cell = w / 4u,
              kn = end > eb && (uint8_t)eb[0] - 1u < 4u;
     uint16_t *row, rule = lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
@@ -361,16 +361,15 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
             if (none)
                 ws = "-";
             cx = cell * kk + cell / 2u;
-            f = text_w(&FONT_S, ws, -1) + 8u <= cell - 4u ? &FONT_S : &FONT_XS;
-            cw = text_w(f, ws, -1) + 8u;
-            cw = none || cw < HV_CH ? HV_CH : cw > cell - 4u ? cell - 4u : cw;
+            f = text_w(&FONT_S, ws, -1) + 12u <= cell ? &FONT_S : &FONT_XS;
+            kw = text_w(f, ws, -1);
+            cw = none ? HV_CH : kw + 8u > cell - 4u ? cell - 4u : kw + 8u;
             if (y - y0 - co < HV_CH)
                 hv_cap_row(row, cx, cw, y - y0 - co, none ? P_DARK : lk ? KNOB_HUE[kk] : KNOB_FILL[kk]);
             text_at(row, w, f, y, y0 + co + (HV_CH + f->h) / 2u - (f->h - f->base) + 1u, ws,
-                    cx - text_w(f, ws, -1) / 2u, none ? P_DIM : lk ? P_NIGHT : P_INK);
-            caps(lab, ks, str_len(ks), sizeof lab - 1u);
-            fit(lab, &FONT_XS, cell - 2u);
-            text_at(row, w, &FONT_XS, y, y0 + co + HV_CH + FONT_XS.base, lab, cx - text_w(&FONT_XS, lab, -1) / 2u, P_DIM);
+                    cx - kw / 2u, none ? P_DIM : lk ? P_NIGHT : P_INK);
+            text_at(row, w, &FONT_XS, y, y0 + co + HV_CH + FONT_XS.base, ks, cx - text_w(&FONT_XS, ks, -1) / 2u, P_DIM);   /* (its
+                                                     * label: capitals, hv_make) */
         }
         if (!kn)
             e = eb;

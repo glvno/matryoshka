@@ -4303,20 +4303,14 @@ static const ppage_t *vp_page(void)
 }
 /* its header (pages_ui.c head_layout): TRACKS and the track in view (a dash per track, G1's set: D-1914), DEFAULTS and its
  * two parts */
+static void seq_trk_head(head_t *h);
 static void vp_head(head_t *h)
 {
-    h->mode = HM_DEV;
-    h->nd = (uint8_t)eng_steps_count();
-    h->cd = seq_trk;
+    seq_trk_head(h);
     h->ng = 1;
     h->cg = 0;
     h->ns = 2;
     h->cs = df_pg;
-    seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
-    if (eng_steps_module(seq_trk) >= 0 && eng_steps_muted((uint32_t)eng_steps_module(seq_trk))) {
-        h->off = 1;
-        put(h->a + str_len(h->a), " MUTED")[0] = 0;
-    }
     put(h->b, VP_PG[0].name)[0] = 0;
 }
 /* MODERN's STEPS and SONG (H-A): the header whole (whole) or its sections that changed, when no message has its band;
@@ -4335,6 +4329,19 @@ static __attribute__((noinline)) void seq_frame(int whole, int foot)
     if (foot >= 0)
         seq_foot_due = 0;
 }
+/* the header's first level on STEPS and TRACKS: the track in view, a dash per track; muted: dim, with MUTED */
+static void seq_trk_head(head_t *h)
+{
+    int mod = eng_steps_module(seq_trk);
+    h->mode = HM_DEV;
+    h->nd = (uint8_t)eng_steps_count();
+    h->cd = seq_trk;
+    seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
+    if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
+        h->off = 1;
+        put(h->a + str_len(h->a), " MUTED")[0] = 0;
+    }
+}
 /* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942): the track in view (a dash per track; muted: dim
  * with MUTED) > its pattern (P01, P03>P04 queued; in step record STEP 05/16), a dash per 16 steps, the page on screen
  * lit; SONG: SONG (dim with OFF while the pattern plays instead) > ENTRY 01 (END), a dash per entry */
@@ -4346,10 +4353,6 @@ static void seq_head(head_t *h)
     h->ns = 1;
     if (page == PAGE_SONG) {
         q = put(h->a, "SONG");
-        if (song_sel) {
-            *q++ = ' ';
-            *q++ = (char)('1' + song_sel);
-        }
         if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
             q = put(q, MSG_OFF);
         *q = 0;
@@ -4361,13 +4364,7 @@ static void seq_head(head_t *h)
             put(h->b, "END")[0] = 0;
         return;
     }
-    h->nd = (uint8_t)eng_steps_count();
-    h->cd = seq_trk;
-    seq_name(seq_trk, h->a);
-    if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
-        h->off = 1;
-        put(h->a + str_len(h->a), " MUTED")[0] = 0;
-    }
+    seq_trk_head(h);
     if (mod < 0)
         return;
     h->ng = (uint8_t)((seq_len(mod) + 15) / 16);
