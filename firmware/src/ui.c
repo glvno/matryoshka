@@ -25,6 +25,7 @@ static uint8_t page;                            /* 0: the device page, 5 the men
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
 static void seq_bar(void);
 static void seq_draw(int full);
+static void seq_frame(int whole, int foot);
 static void song_bar(void);                     /* the SONG page (seq_ui.c, #375) */
 static void song_draw(int full);
 static uint8_t booting = 1;                     /* the loading screen is up (main.c boot_step): the pages stay unseen */
@@ -712,10 +713,14 @@ static void view_draw(int full)                 /* whichever page is showing */
         pg_plain = 0;
     if (page == PAGE_MENU && !menu_page())
         menu_draw(full);                        /* (INFO, GUIDE; a page of settings is drawn as a device page) */
-    else if (page == 8u && !seq_lv)
-        seq_draw(full);                         /* (its lock view: the device page, below) */
-    else if (page == 11u)
-        song_draw(full);
+    else if ((page == 8u && !seq_lv) || page == 11u) {
+        if (page == 8u)
+            seq_draw(full);                     /* (its lock view: the device page, below) */
+        else
+            song_draw(full);
+        if (seq_headed())                       /* MODERN: the device page's header and footer (H-A) */
+            seq_frame(0, full);
+    }
     else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
     else if (sb_on && page == 0u)

@@ -2685,7 +2685,7 @@ static void seq_bar(void)
     seq_shown_lo = seq_bar_lo();
     seq_shown_ed = (uint8_t)(m1_edited != 0);
     if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
-        head_draw(1);
+        seq_frame(1, -1);
         return;
     }
     *p = 0;
@@ -3180,6 +3180,7 @@ static void seq_lrec_poll(void)
  *          tinted sky, #532)
  *   y 202  TRACK n/m, ARMED, MUTED
  *   y 222  the hint line */
+static uint8_t seq_foot_due;            /* MODERN: the grid's ground went over the footer since seq_frame drew it */
 #define SEQ_HINT_Y_M 211u                /* MODERN: the one hint line, over the footer (H-A) */
 #define GRID_X 52u
 #define GRID_Y 44u
@@ -3597,11 +3598,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     else
         hint = HINT(ROLL);
     seq_grid_line(2, ctl_modern ? SEQ_HINT_Y_M : 222u, hint, C_HINT, 228);
-    if (ctl_modern) {                            /* the device page's header (its sections that changed) and footer */
-        if (head_free())
-            head_draw(0);
-        foot_draw(full);
-    }
+    seq_foot_due |= (uint8_t)full;               /* (its ground went over the footer: ui.c view_draw, seq_frame) */
     seq_grid_ok = 1;
 }
 
@@ -4032,7 +4029,7 @@ static void song_bar(void)
     *p++ = (char)('1' + song_sel);
     song_shown_run = song_bar_key();
     if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
-        head_draw(1);
+        seq_frame(1, -1);
         return;
     }
     p = put(p, eng_song() == song_sel + 1 ? (song_shown_run & 1 ? MSG_SONG_RUNS : MSG_SONG_STOPPED) : eng_song() ? " (SONG " : " (PATTERN P");
@@ -4161,12 +4158,9 @@ static __attribute__((noinline)) void song_draw(int full)
     }
     /* (FONT_S, the controls table's words: controls.ts HINTS, #553; while the song shown plays, LFO's cue in the delete's
      * place, D-1491; song_poll redraws as play starts or stops) */
-    if (ctl_modern) {                            /* MODERN: the knobs' hint line, the header and the footer (H-A) */
+    if (ctl_modern)                              /* MODERN: the knobs' hint line (the header and the footer: seq_frame) */
         song_line(SONG_ROWS + 1u, SEQ_HINT_Y_M, HINT(SONG_1), C_HINT, 0, 228, -1);
-        if (head_free())
-            head_draw(0);
-        foot_draw(full);
-    } else {
+    else {
         song_line(SONG_ROWS + 1u, 202, HINT(SONG_1), C_DIM, 0, 224, -1);
         song_line(SONG_ROWS + 2u, 222, play >= 0 ? HINT(SONG_2_RUNS) : HINT(SONG_2), C_HINT, 0, 228, -1);
     }
@@ -4324,6 +4318,22 @@ static void vp_head(head_t *h)
         put(h->a + str_len(h->a), " MUTED")[0] = 0;
     }
     put(h->b, VP_PG[0].name)[0] = 0;
+}
+/* MODERN's STEPS and SONG (H-A): the header whole (whole) or its sections that changed, when no message has its band;
+ * the footer, whole when foot > 0 or the page's ground went over it (foot < 0: none). Not inlined: one copy, off the
+ * grid's frame */
+static __attribute__((noinline)) void seq_frame(int whole, int foot)
+{
+    if (foot >= 0 && seq_br_at)                  /* (the stored patterns' browser has the screen) */
+        return;
+    if (whole)
+        head_draw(1);
+    else if (head_free())
+        head_draw(0);
+    if (foot >= 0)
+        foot_draw(foot || seq_foot_due);
+    if (foot >= 0)
+        seq_foot_due = 0;
 }
 /* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942): the track in view (a dash per track; muted: dim
  * with MUTED) > its pattern (P01, P03>P04 queued; in step record STEP 05/16), a dash per 16 steps, the page on screen
