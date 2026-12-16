@@ -1544,6 +1544,7 @@ static uint32_t page_bar_h(void) { return LK_HH; }
 static int pages_unheaded(const ppage_t *pg, const pdev_t *d);
 static void sb_head(head_t *h);                         /* sandbox_ui.c: the editor's device page's header */
 static void vp_head(head_t *h);                         /* seq_ui.c: MODERN's page of values' header */
+static void seq_head(head_t *h);                        /* seq_ui.c: MODERN's STEPS and SONG headers */
 static void head_widths(head_t *h);
 static int fx_page_off(void);
 
@@ -1555,6 +1556,11 @@ static void head_layout(head_t *h)
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
+        head_widths(h);
+        return;
+    }
+    if (seq_headed()) {                                 /* MODERN's STEPS and SONG (seq_ui.c seq_head) */
+        seq_head(h);
         head_widths(h);
         return;
     }

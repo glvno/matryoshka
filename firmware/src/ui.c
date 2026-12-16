@@ -423,7 +423,10 @@ static uint8_t seq_lv;                          /* seq_ui.c: the SEQ page shows 
 static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv) || (page == PAGE_ENV && ctl_modern); }   /* (the menu:
                                                  * its area's header; MODERN's ENV: the track's defaults, seq_ui.c vp_*) */
 static uint32_t page_bar_h(void);               /* pages_ui.c: the header's height (LK_HH) */
-static uint32_t bar_h(void) { return dev_like() ? page_bar_h() : BAR_H; }
+/* MODERN's sequencer pages (STEPS, SONG): the device page's header (H-A, D-1942: the track > its pattern) and footer
+ * around their own drawing */
+static int seq_headed(void) { return ctl_modern && ((page == 8u && !seq_lv) || page == 11u); }
+static uint32_t bar_h(void) { return dev_like() || seq_headed() ? page_bar_h() : BAR_H; }
 
 /* a top bar's ground, the whole width (on the device page the header's height: a message covers it) */
 static void bar_fill(uint16_t bg)
