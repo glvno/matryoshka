@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GUIDE } from './fm1-guide';
+import { knobCodes } from './controls';
 import { sheetLines } from '../scripts/controls-h';
 import { mcUnpack } from '../scripts/factory-coder';
 import { HELP_BLOCK, helpSection, helpSig, helpSigs, helpText, type HelpText } from '../scripts/help-section';
@@ -42,7 +43,7 @@ describe('the HELP section (D-1466)', () => {
   it('holds the sheet\'s lines, the GUIDE and every tab, read back as the firmware reads them', () => {
     const t = helpText(), { lines, tabs } = sheetLines();
     const back = readSection(helpSection(t));
-    expect(back.strings).toEqual([...lines.map((l) => l.spec ?? ''), ...GUIDE]);
+    expect(back.strings).toEqual([...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes));   // (K1..K4 as knobs, D-1493)
     expect(back.nlines).toBe(lines.length);
     expect(back.tabs).toEqual(tabs.flat(2));
     expect(back.sig).toBe(helpSig(t));

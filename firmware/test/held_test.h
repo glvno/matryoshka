@@ -184,6 +184,53 @@ static int g1_layer(uint32_t b, uint32_t hl, uint32_t side, const char *word)
     return ok;
 }
 
+/* the bar showing as text, in reading order: its texts (the tag, then each entry, "K1 shift") joined by '|', or by '/'
+ * where the next starts a line below */
+static void hl_bar_text(char *out, size_t size)
+{
+    const scr_text_t *t[SCR_N], *x;
+    uint32_t i, j, n = 0, at = 0;
+    for (i = 0; i < SCR_N; i++)
+        if (lcd_ovl_by < 240u && scr_text[i].w && scr_text[i].y >= lcd_ovl_by)
+            t[n++] = &scr_text[i];
+    for (i = 1; i < n; i++)
+        for (j = i; j && (t[j]->y < t[j - 1u]->y || (t[j]->y == t[j - 1u]->y && t[j]->x < t[j - 1u]->x)); j--) {
+            x = t[j];
+            t[j] = t[j - 1u];
+            t[j - 1u] = x;
+        }
+    out[0] = 0;
+    for (i = 0; i < n && at < size; i++)
+        at += (uint32_t)snprintf(out + at, size - at, "%s%s", !i ? "" : t[i]->y != t[i - 1u]->y ? "/" : "|", t[i]->s);
+}
+/* a bar of knobs is a knob row (D-1926): the knobs it names in knob order, then the page marker ALGO pg/n (pg 0: none)
+ * and no other ALGO; button (0: none), the first button, starts a line of its own after them */
+static int knob_row_ok(const char *bar, uint32_t pg, const char *button)
+{
+    const char *p = bar, *q, *a = strstr(bar, "ALGO");
+    char k[4];
+    unsigned at = 0, of = 0;
+    int len = 0;
+    uint32_t i;
+    for (i = 1; i <= 4u; i++) {
+        snprintf(k, sizeof k, "K%u", (unsigned)i);
+        if ((q = strstr(bar, k)) != 0) {
+            if (q < p)
+                return 0;
+            p = q;
+        }
+    }
+    if (!pg != !a)
+        return 0;
+    if (a && (a < p || sscanf(a, "ALGO %u/%u%n", &at, &of, &len) != 2 || at != pg || of < 2u
+              || !strchr("|/", a[len]) || strstr(a + 4, "ALGO")))   /* (strchr: the end too, the marker last) */
+        return 0;
+    if (!button)
+        return 1;
+    q = strstr(bar, button);
+    return q && q > (a ? a : p) && q[-1] == '/';
+}
+
 static void held_suite(void)
 {
     int drums, pat, w, ok, k;
@@ -255,8 +302,67 @@ static void held_suite(void)
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
     check("  EDIT held on STEPS: the tools bar alone (SHIFT, ROW, SWING NOTE, SIZE; with a pattern store, ALGO: LOAD, KEEP)",
-          g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "shift") && g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "swing note")
+          g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "shift") && g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "swing")
           && g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "size"));
+    {                                                   /* the knob rows (D-1926) */
+        char bar[400], b2[400], b3[400];
+        int pt = pt_on;
+        uint32_t note = seq_grid_note(seq_map(), seq_row), s0;
+        pt_on = 1;
+        held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+        hl_bar_text(bar, sizeof bar);
+        enc(1, 1);
+        later(100u);
+        hl_bar_text(b2, sizeof b2);
+        ok = hl_b == HL_EDIT && g1s.lay_pg == 1u;
+        enc(1, -1);
+        later(100u);
+        hl_bar_text(b3, sizeof b3);
+        held_up(BTN_EDIT);
+        later(NUDGE_MS + 100u);
+        printf("      (EDIT: %s; ALGO: %s)\n", bar, b2);
+        check("G1 knob row: EDIT held on STEPS, its bar the first four alone, in knob order, one entry each, then ALGO 1/2",
+              strstr(bar, "K1 shift|K2 row|K3 swing 16THS") && strstr(bar, "K4 size 16") && knob_row_ok(bar, 1u, 0)
+              && !strstr(bar, "load") && !strstr(bar, "keep"));
+        check("  ALGO turned, EDIT held: the bar the second four (K1 load, K2 keep, ALGO 2/2); back: the first again",
+              ok && !strcmp(b2, "EDIT +|K1 load|K2 keep|ALGO 2/2") && knob_row_ok(b2, 2u, 0) && !strcmp(b3, bar));
+        pt_on = 0;
+        held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+        hl_bar_text(b2, sizeof b2);
+        enc(1, 1);
+        later(100u);
+        hl_bar_text(b3, sizeof b3);
+        held_up(BTN_EDIT);
+        later(NUDGE_MS + 100u);
+        pt_on = pt;
+        check("  with the pattern store off: one four, no page marker, and ALGO keeps it",
+              knob_row_ok(b2, 0u, 0) && strstr(b2, "K1 shift") && !strcmp(b2, b3));
+        held_down(BTN_GLO, HL_VIEW_MS + 100u);
+        hl_bar_text(bar, sizeof bar);
+        enc(1, 1);
+        later(100u);
+        hl_bar_text(b2, sizeof b2);
+        held_up(BTN_GLO);
+        later(NUDGE_MS + 100u);
+        printf("      (GLO: %s; ALGO: %s)\n", bar, b2);
+        check("  GLO held: K1 tempo .. K4, ALGO 1/2 after them, PLAY tap tempo on a line of its own; ALGO: QUANTIZE .., ALGO 2/2",
+              strstr(bar, "GLO +|K1 tempo") && knob_row_ok(bar, 1u, "PLAY tap tempo") && strstr(b2, "K1 quantize")
+              && knob_row_ok(b2, 2u, "PLAY tap tempo"));
+        for (s0 = 0; s0 < 16u && !eng_steps_note((uint32_t)seq_module(), s0, note); s0++)
+            ;
+        ct_key(ct_white((int)s0), 1);
+        later(HL_VIEW_MS + 100u);
+        hl_bar_text(bar, sizeof bar);
+        enc(1, 1);
+        later(200u);
+        hl_bar_text(b2, sizeof b2);
+        ct_key(ct_white((int)s0), 0);
+        later(NUDGE_MS + 100u);
+        printf("      (a held step: %s; ALGO: %s)\n", bar, b2);
+        check("  a step held: its K1..K4, then ALGO 1/n (its lock stops), ARP and OCT on a line of their own; ALGO: a lock stop's four, ALGO 2/n",
+              strstr(bar, "|K1 step ") && knob_row_ok(bar, 1u, "ARP ratchet") && strstr(bar, "|OCT-/+ micro")
+              && strstr(b2, "LOCK ") && knob_row_ok(b2, 2u, 0) && !strstr(b2, "ARP"));
+    }
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);

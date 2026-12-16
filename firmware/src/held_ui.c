@@ -50,9 +50,11 @@ static const char *hl_word(uint32_t i) { return hl_key(i) + str_len(hl_key(i)) +
  * now): GLO's layer is what K1..K4 set while it is held (TIME > TEMPO's rows, ALGO: TIME > RECORD's and ONCE, panel.c
  * layer_knobs), EDIT's on STEPS the pattern's tools (SHIFT, ROW, SWING NOTE, SIZE; ALGO: LOAD, KEEP; panel.c edit_knobs,
  * G1); a held step (in step record the cursor's) and a drum row's black key held have a
- * bar of their own, HL_STEP, over the grid's track and hint lines: the step's K1..K4, PRESET, OCT, SAVE and ALGO with
- * the note's values, a lock stop's four rows at the step's values (seq_ui.c seq_lock_page), the row's feel offset
- * (D-844). Each entry is its control and its word, as the rows' (hl_bar), made when asked for (hv_make): none is kept */
+ * bar of their own, HL_STEP, over the grid's track and hint lines: the step's K1..K4, ARP, OCT with the note's values, a
+ * lock stop's four rows at the step's values (seq_ui.c seq_lock_page), the row's feel offset (D-844). Each entry is its
+ * control and its word, as the rows' (hl_bar), made when asked for (hv_make): none is kept. A bar of knobs is a knob row
+ * (D-1926): the four knobs of the page showing, in knob order, one entry each; with more than one four, the page marker
+ * after them (ALGO 1/2), ALGO turning the bar to the next four; buttons on a line of their own after the knobs */
 #define HL_STEP HL_NB                               /* the held step's bar (a layer of no button) */
 #define HV_EN 52u                                   /* hv_make's entries: control, 0, word, 0, ...; an entry's most */
 #define HV_EB (7u * HV_EN)                          /* .. and the room for the most a bar has (the held step's: K1..K4, ARP,
@@ -60,6 +62,10 @@ static const char *hl_word(uint32_t i) { return hl_key(i) + str_len(hl_key(i)) +
 #define HV_TAG 24u
 #define HV_24 16u                                   /* hv_put: a number in 24ths: + before it above 0, /24 after it not 0 */
 static char *hv_e;                                  /* hv_make: the entries' end */
+/* EDIT's four showing: its second (LOAD, KEEP) only with the pattern store on */
+static uint32_t edit_pg(void) { return g1s.lay_pg && hc_pattern_store(); }
+/* the stops ALGO turns a held step through: its note, then the pages of the device its track drives (seq_lock_pages) */
+static __attribute__((noinline)) uint32_t hv_stops(void) { uint16_t l[PG_PAGES]; return 1u + seq_lock_pages(l, PG_PAGES); }
 /* an entry: the control (k & 15 < 4: knob k + 1's glyph, else the text c), then the words a and b (b 0: the number n) */
 static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const char *a, const char *b, int32_t n)
 {
@@ -82,6 +88,16 @@ static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const ch
     }
     *p++ = 0;
     hv_e = p;
+}
+/* the page marker: ALGO, then four at of n (ALGO 1/2) */
+static void hv_page(uint32_t at, uint32_t n)
+{
+    char t[12], *q;
+    fmt_int(t, (int32_t)at);
+    q = t + str_len(t);
+    *q++ = '/';
+    fmt_int(q, (int32_t)n);
+    hv_put(9, "ALGO", t, "", 0);
 }
 /* the held step's bar: wanted now (MODERN, the SEQ page: step record, or a step or a drum row's key held a moment or
  * used) */
@@ -111,7 +127,21 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             *q = 0;
             hv_put(k, 0, PL[g1s.lay_pg][k], v, 0);
         }
-        hv_put(9, "ALGO", g1s.lay_pg ? "clock" : "rec", "", 0);
+        hv_page(g1s.lay_pg + 1u, 2u);
+    }
+    if (b == HL_EDIT && mod >= 0 && (help_state() == HS_DRUM || help_state() == HS_ROLL)) {   /* EDIT on STEPS: the pattern's
+                                                     * tools, ALGO: the pattern store's */
+        if (edit_pg()) {
+            hv_put(0, 0, "load", "", 0);
+            hv_put(1, 0, "keep", "", 0);
+        } else {
+            hv_put(0, 0, "shift", "", 0);
+            hv_put(1, 0, "row", "", 0);
+            hv_put(2, 0, "swing ", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
+            hv_put(3, 0, "size ", 0, (int32_t)seq_len(mod));
+        }
+        if (hc_pattern_store())
+            hv_page(edit_pg() + 1u, 2u);
     }
     if (b != HL_STEP || mod < 0)
         ;
@@ -135,8 +165,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             *lock_text(v, pg, k, lv) = 0;
             hv_put(k, 0, v, "", 0);
         }
-        hv_put(9, "ALGO", "next page or back", "", 0);
-    } else if (st >= 0) {                          /* the held step: its knobs, PRESET, OCT, SAVE, ALGO */
+        hv_page(seq_lpg + 1u, hv_stops());
+    } else if (st >= 0) {                          /* the held step: its knobs, ALGO's stops, ARP, OCT */
         const char *no = 0;
         w = eng_steps_note((uint32_t)mod, (uint32_t)st, seq_grid_note(map, seq_row));
         if (!w && map < 0 && sr_on)
@@ -165,10 +195,11 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             put(v + str_len(v), " %")[0] = 0;
         }
         hv_put(3, 0, no ? no : v, "", 0);
+        if (!sr_on && (k = hv_stops()) > 1u)        /* (in step record ALGO is the cursor) */
+            hv_page(1u, k);
         k = x ? ENG_TIME_RATCHET(x) : 1u;
         hv_put(9, "ARP", "ratchet ", k == ENG_HITS_FLAM ? "flam" : 0, (int32_t)k);
         hv_put(9u | HV_24, sr_on && map < 0 ? "OCT-+\001" : "OCT-/+", "micro ", 0, x ? ENG_TIME_MICRO(x) : 0);
-        hv_put(9, "ALGO", "locks", "", 0);
     }
     return hv_e;
 }
@@ -220,14 +251,15 @@ static void hl_join(void)
     scr_npend--;
 }
 
-/* the bar's entries (the rows of it[0..n) not on the key side) after the tag (SEQ +), flowed into w px from the screen's
- * left edge as the hint lines are, the control in ink and its word in grey, HB_PITCH apart: drawn from row y0 to the
- * screen's foot, a scanline at a time (one band: its lines overlap their neighbours' boxes, screen_text.h), when draw;
- * how many lines */
+/* the bar's entries (the rows of it[0..n) not on the key side, and hv_make's) after the tag (SEQ +), flowed into w px
+ * from the screen's left edge as the hint lines are, the control in ink and its word in grey, HB_PITCH apart: the knobs
+ * and the page marker (ALGO 1/2) first, then the buttons from a line of their own (a knob row, D-1926); drawn from row
+ * y0 to the screen's foot, a scanline at a time (one band: its lines overlap their neighbours' boxes, screen_text.h),
+ * when draw; how many lines */
 static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(hl_b, eb, tag);
-    uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew;
+    uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, pass, knobs;
     uint16_t *row;
     const char *ks, *ws, *e;
     if (hl_b != HL_STEP) {
@@ -247,32 +279,36 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
             text_at(row, w, &FONT_S, y, y0 + 3u + FONT_S.base, tag, 5u, P_NIGHT);
         }
         x = 2u + tw + 6u;
-        for (i = 0, e = eb; i < n || e < end; i++) {
-            if (i < n && (HL_COND[it[i]] & HL_KEYROW))
-                continue;
-            if (i < n) {
-                ks = hl_key(it[i]);
-                ws = hl_word(it[i]);
-            } else {                                /* (the values after the rows) */
-                ks = e;
-                ws = ks + str_len(ks) + 1u;
-                e = ws + str_len(ws) + 1u;
+        for (pass = 0, knobs = 0; pass < 2u; pass++)   /* (the knobs and the marker, then the buttons) */
+            for (i = 0, e = eb; i < n || e < end; i++) {
+                if (i < n && (HL_COND[it[i]] & HL_KEYROW))
+                    continue;
+                if (i < n) {
+                    ks = hl_key(it[i]);
+                    ws = hl_word(it[i]);
+                } else {                            /* (the values after the rows) */
+                    ks = e;
+                    ws = ks + str_len(ks) + 1u;
+                    e = ws + str_len(ws) + 1u;
+                }
+                if (((uint8_t)ks[0] - 1u < 4u || str_eq(ks, "ALGO")) == pass)
+                    continue;
+                kw = text_w(&FONT_S, ks, -1);
+                ew = kw + sp + text_w(&FONT_S, ws, -1);
+                if (x + ew > w - 2u || (pass && knobs == 1u)) {
+                    x = 4u;
+                    line++;
+                }
+                knobs = pass + 1u;
+                if (draw) {
+                    base = y0 + 3u + line * HB_PITCH + FONT_S.base;
+                    text_at(row, w, &FONT_S, y, base, ks, x, P_INK);
+                    text_at(row, w, &FONT_S, y, base, ws, x + kw + sp, P_DIM);
+                    if (y + FONT_S.base == base)
+                        hl_join();
+                }
+                x += ew + 8u;
             }
-            kw = text_w(&FONT_S, ks, -1);
-            ew = kw + sp + text_w(&FONT_S, ws, -1);
-            if (x + ew > w - 2u) {
-                x = 4u;
-                line++;
-            }
-            if (draw) {
-                base = y0 + 3u + line * HB_PITCH + FONT_S.base;
-                text_at(row, w, &FONT_S, y, base, ks, x, P_INK);
-                text_at(row, w, &FONT_S, y, base, ws, x + kw + sp, P_DIM);
-                if (y + FONT_S.base == base)
-                    hl_join();
-            }
-            x += ew + 8u;
-        }
         if (draw)
             lcd_line_out(0, y, w);
     }

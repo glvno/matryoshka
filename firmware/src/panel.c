@@ -1703,7 +1703,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         case BF_KNOBS_EDIT_KNOBS:                   /* MODERN (G1): EDIT held on STEPS, the pattern's tools: K1 SHIFT, K2 ROW,
                                                      * K3 SWING NOTE, K4 SIZE (right doubles, left halves); ALGO turned, K1
                                                      * LOAD (the pattern store) and K2 KEEP (right: a copy into it) */
-            if (g1s.lay_pg) {
+            if (edit_pg()) {
                 if (st[2])
                     seq_pattern_load(st[2]);
                 if (st[3] > 0 && !sr_on)

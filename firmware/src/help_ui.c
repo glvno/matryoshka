@@ -364,14 +364,16 @@ static void help_sheet_draw(int full)
         help_ground();
     else
         lcd_fill(HC_IX, HC_TOP, HC_IW, HC_M + HC_W - 2u - HC_TOP, P_PANEL);
-    {                                               /* the bottom line: SELECT only when the rows scroll (D-246) */
-        static const char *const F[6] = {"ALGO", " tab   ", "SELECT", " scroll   ", "HOME", " close"};
-        static const char *const F2[4] = {"ALGO", " tab   ", "HOME", " close"};
+    {                                               /* the bottom line: the scroll only when the rows scroll (D-246); MODERN's
+                                                     * knobs swapped (panel.c: SELECT the tab, ALGO scrolls) */
+        static const char *const F[2][6] = {{"ALGO", " tab   ", "SELECT", " scroll   ", "HOME", " close"},
+                                            {"SELECT", " tab   ", "ALGO", " scroll   ", "HOME", " close"}};
+        static const char *const F2[2][4] = {{"ALGO", " tab   ", "HOME", " close"}, {"SELECT", " tab   ", "HOME", " close"}};
         static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
         if (n > HC_VIS)
-            help_runs(HC_M + HC_W - 20u, F, FC, 6);
+            help_runs(HC_M + HC_W - 20u, F[ctl_modern != 0], FC, 6);
         else
-            help_runs(HC_M + HC_W - 20u, F2, FC, 4);
+            help_runs(HC_M + HC_W - 20u, F2[ctl_modern != 0], FC, 4);
     }
     lcd_fill(HC_IX, HC_M + 2u, w1, 20, t ? P_TRACK : on);          /* the tabs: the one shown sky at 75 % */
     lcd_fill(HC_IX + w1, HC_M + 2u, w2, 20, t ? on : P_TRACK);
