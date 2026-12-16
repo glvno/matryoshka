@@ -345,6 +345,11 @@ static void hand_suite(void)
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
         ok &= g == g0 && (pn > 1u ? pi == 1u : pi == 0u);
+        held_snap(grid ? "hand-roll-lock" : "hand-drum-lock");
+        snprintf(m, sizeof m, "  %s: the bar's small header (D-1941) the device > its page, a dash per device (%u, the %u. lit) "
+                 "and per page (%u, the %u. lit), as SELECT and ALGO have them; the step not named", grid ? "the roll" : "the drum grid",
+                 (unsigned)hv_hnd, (unsigned)hv_hcd + 1u, (unsigned)hv_hng, (unsigned)hv_hcg + 1u);
+        check(m, hv_mh && hv_hnd == dn && hv_hcd == g && hv_hng == pn && hv_hcg == pi && hv_hb[0] && !on_screen("STEP "));
         enc(1, 5 * (int32_t)pn);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
@@ -359,6 +364,8 @@ static void hand_suite(void)
         enc(2, 3);
         later(200u);
         l1 = (uint32_t)eng_locks_count();
+        held_snap(grid ? "hand-roll-locked" : "hand-drum-locked");
+        check("  a row locked: its cap in the knob's full colour (D-1940)", hv_locked != 0u);
         n0 = g1_notes();
         held_down(BTN_REC, 1000u);
         ok = on_screen("LOCKS");
@@ -542,6 +549,33 @@ static void held_suite(void)
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
     check("  ENV tapped on STEPS: SONG, again back to STEPS; on TRACKS: SONG, again back to TRACKS", ok && page == PAGE_ENV);
+    {                                                   /* the sequencer's heading (H-A, D-1942) */
+        head_t h;
+        char nm[40];
+        int mod;
+        page_show(PAGE_SEQ);
+        later(NUDGE_MS + 100u);
+        mod = seq_module();
+        head_layout(&h);
+        seq_name(seq_trk, nm);
+        printf("      (STEPS: %s > %s, %u/%u tracks, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
+        held_snap("ha-steps-drum");
+        check("H-A on STEPS: the device page's header, the track (a dash per track) > its pattern (a dash per 16 steps), "
+              "no set word, no rate, no info line; the footer under the hint line",
+              mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.nd == eng_steps_count() && h.cd == seq_trk
+              && h.b[0] == 'P' && !strstr(h.b, "/") && !strstr(h.a, "STEPS") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u
+              && h.cg == seq_pg && px(2u, 2u) == P_SEC1 && px(2u, 232u) == P_SAND && !on_screen("RATE") && !on_screen("TRACK "));
+        page_show(PAGE_SONG);
+        later(NUDGE_MS + 100u);
+        head_layout(&h);
+        printf("      (SONG: %s > %s)\n", h.a, h.b);
+        held_snap("ha-song");
+        check("  H-A on SONG: SONG > ENTRY 01 (END with no entries), a dash per entry; the footer",
+              !strncmp(h.a, "SONG", 4) && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
+              && h.ng == (uint32_t)song_len() && px(2u, 2u) == P_SEC1 && px(2u, 232u) == P_SAND);
+        page_show(PAGE_SEQ);
+        later(NUDGE_MS + 100u);
+    }
     g1_set(1, 0);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
@@ -624,33 +658,6 @@ static void held_suite(void)
     held_down(BTN_OCT_UP, 50u);
     held_up(BTN_OCT_DOWN);
     held_up(BTN_OCT_UP);
-    {                                                   /* the sequencer's heading (H-A, D-1942) */
-        head_t h;
-        char nm[40];
-        int mod;
-        page_show(PAGE_SEQ);
-        later(NUDGE_MS + 100u);
-        mod = seq_module();
-        head_layout(&h);
-        seq_name(seq_trk, nm);
-        printf("      (STEPS: %s > %s, %u/%u tracks, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
-        held_snap("ha-steps-drum");
-        check("H-A on STEPS: the device page's header, the track (a dash per track) > its pattern (a dash per 16 steps), "
-              "no set word, no rate, no info line; the footer under the hint line",
-              mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.nd == eng_steps_count() && h.cd == seq_trk
-              && h.b[0] == 'P' && !strstr(h.b, "/") && !strstr(h.a, "STEPS") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u
-              && h.cg == seq_pg && px(2u, 2u) == P_SEC1 && px(2u, 232u) == P_SAND && !on_screen("RATE") && !on_screen("TRACK "));
-        page_show(PAGE_SONG);
-        later(NUDGE_MS + 100u);
-        head_layout(&h);
-        printf("      (SONG: %s > %s)\n", h.a, h.b);
-        held_snap("ha-song");
-        check("  H-A on SONG: SONG > ENTRY 01 (END with no entries), a dash per entry; the footer",
-              !strncmp(h.a, "SONG", 4) && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
-              && h.ng == (uint32_t)song_len() && px(2u, 2u) == P_SEC1 && px(2u, 232u) == P_SAND);
-        page_show(PAGE_SEQ);
-        later(NUDGE_MS + 100u);
-    }
     later(NUDGE_MS + 100u);
     ok = help_on == HELP_SHEET && help_tab == 0u;
     check("  the controls sheet on a device page: its tab DEVICE (no SOUND)", ok && on_screen("DEVICE"));

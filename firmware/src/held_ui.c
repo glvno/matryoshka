@@ -308,82 +308,77 @@ static void hv_cap_row(uint16_t *row, uint32_t cx, uint32_t w, uint32_t r, uint1
 static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(hl_b, eb, tag);
-    uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, cx, cw, ty, cell = w / 4u,
-             kn = end > eb && (uint8_t)eb[0] - 1u < 4u;
+    uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, nc = 0, ty, cell = w / 4u,
+             mh = hv_mh, co = mh ? 17u : 3u, x1 = 0, x2 = 0;
     uint16_t *row, rule = lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
-    const char *ks, *ws, *e;
-    const font_t *f;
+    const char *ks, *ws, *q, *e = eb;
+    struct { const char *v, *l; const font_t *f; uint16_t cx, cw, vw, fill, ink; } c[4];   /* the caps, read once */
     if (hl_b != HL_STEP) {
         for (i = 0; i < 4u && HL_NAMES[4u * hl_b + i]; i++)
             tag[i] = HL_NAMES[4u * hl_b + i];
         put(tag + i, " +")[0] = 0;
     }
-    uint32_t mh = hv_mh, co = mh ? 17u : 3u, x1 = 0, x2 = 0, d;
+    while (nc < 4u && e < end && (uint8_t)e[0] - 1u < 4u) {   /* knob k: label, value; a lock's: full colour */
+        k = (uint8_t)e[0] - 1u;
+        c[nc].l = e + 2;
+        ws = c[nc].l + str_len(c[nc].l) + 1u;
+        e = ws + str_len(ws) + 1u;
+        x = !ws[0] || str_eq(ws, "-");
+        c[nc].v = x ? "-" : ws;
+        c[nc].f = text_w(&FONT_S, c[nc].v, -1) + 12u <= cell ? &FONT_S : &FONT_XS;
+        c[nc].vw = (uint16_t)text_w(c[nc].f, c[nc].v, -1);
+        c[nc].cx = (uint16_t)(cell * k + cell / 2u);
+        c[nc].cw = (uint16_t)(x ? HV_CH : c[nc].vw + 8u > cell - 4u ? cell - 4u : c[nc].vw + 8u);
+        c[nc].fill = x ? P_DARK : (hv_locked >> k & 1u) ? KNOB_HUE[k] : KNOB_FILL[k];
+        c[nc].ink = x ? P_DIM : (hv_locked >> k & 1u) ? P_NIGHT : P_INK;
+        nc++;
+    }
     if (mh) {                                       /* a step in hand: the small header, device > page (FONT_XS) */
         tag[0] = 0;
-        x1 = 4u + text_w(&FONT_XS, hv_ha, -1) + 6u;
-        x2 = hv_hb[0] ? x1 + 8u + 6u + text_w(&FONT_XS, hv_hb, -1) + 6u : x1;
+        x1 = 10u + text_w(&FONT_XS, hv_ha, -1);
         x1 = x1 < 40u ? 40u : x1;
-        x2 = hv_hb[0] && x2 < x1 + 40u ? x1 + 40u : x2;
+        x2 = hv_hb[0] ? x1 + 16u + text_w(&FONT_XS, hv_hb, -1) : x1;
     }
     tw = mh ? x2 + 2u : text_w(&FONT_S, tag, -1) + 6u;
-    ty = mh ? y0 + 1u : kn ? y0 + 3u + 2u * HB_PITCH : y0 + 3u;   /* the tag's line: under the caps and their labels */
+    ty = mh ? y0 + 1u : nc ? y0 + 3u + 2u * HB_PITCH : y0 + 3u;   /* the tag's line: under the caps and their labels */
     for (y = y0; y < (draw ? 240u : y0 + 1u); y++) {
         row = lcd_line;
         line = 0;
         if (draw) {
-            for (x = 0; x < w; x++)
-                row[x] = mh || (x - 2u < tw && y - ty < FONT_S.h) || (y < y0 + 2u && hv_pn < 2u) ? rule : P_PANEL;
-            if (mh) {                               /* (the sections, each ending in a point, a band between) */
-                d = 2u * (y - y0) + 1u;
-                d = y - y0 < 16u ? 6u * (16u - (d > 16u ? d - 16u : 16u - d)) / 16u : 0u;
-                for (x = 0; x < w; x++)
-                    row[x] = y - y0 >= 16u ? P_PANEL : x < x1 + d ? P_SEC1 : x < x1 + d + 2u ? P_STRIP
-                        : hv_hb[0] && x < x2 + d ? P_SEC2 : hv_hb[0] && x < x2 + d + 2u ? P_STRIP : P_PANEL;
+            for (x = 0; x < w; x++)                 /* (the small header's sections, a band after each) */
+                row[x] = mh ? (y - y0 >= 16u ? P_PANEL : x < x1 ? P_SEC1 : x < x1 + 2u ? P_STRIP : x < x2 ? P_SEC2
+                               : x < x2 + 2u ? P_STRIP : P_PANEL)
+                    : (x - 2u < tw && y - ty < FONT_S.h) || (y < y0 + 2u && hv_pn < 2u) ? rule : P_PANEL;
+            if (mh) {
                 text_at(row, w, &FONT_XS, y, y0 + 10u, hv_ha, 4u, P_INK);
                 text_at(row, w, &FONT_XS, y, y0 + 10u, hv_hb, x1 + 8u, P_INK);
                 if (y - y0 - 13u < 2u) {            /* (the dashes: a device each, SELECT; a page each, ALGO) */
                     dashes_onto(row, 4, (int32_t)x1 - 2, 1u, hv_hnd, hv_hcd, P_GOLD, P_SEC1_OFF);
                     dashes_onto(row, (int32_t)x1 + 8, (int32_t)x2 - 2, 1u, hv_hng, hv_hcg, P_SKY, P_SEC2_OFF);
                 }
-            } else if (y < y0 + 2u)                        /* (the fours: as the device header's page dashes) */
-                dashes_onto(row, 2, (int32_t)w - 2, 2u, hv_pn < 2u ? 0u : hv_pn, hv_pc, rule, P_SEC2_OFF);
+            } else if (y < y0 + 2u && hv_pn > 1u)   /* (the fours: as the device header's page dashes) */
+                dashes_onto(row, 2, (int32_t)w - 2, 2u, hv_pn, hv_pc, rule, P_SEC2_OFF);
             text_at(row, w, &FONT_S, y, ty + FONT_S.base, tag, 5u, P_NIGHT);
+            for (k = 0; k < nc; k++) {              /* the caps */
+                if (y - y0 - co < HV_CH)
+                    hv_cap_row(row, c[k].cx, c[k].cw, y - y0 - co, c[k].fill);
+                text_at(row, w, c[k].f, y, y0 + co + (HV_CH + c[k].f->h) / 2u - (c[k].f->h - c[k].f->base) + 1u, c[k].v,
+                        c[k].cx - c[k].vw / 2u, c[k].ink);
+                text_at(row, w, &FONT_XS, y, y0 + co + HV_CH + FONT_XS.base, c[k].l,
+                        c[k].cx - text_w(&FONT_XS, c[k].l, -1) / 2u, P_DIM);   /* (its label: capitals, hv_make) */
+            }
         }
-        for (k = 0, e = eb; kn && k < 4u && e < end && (uint8_t)e[0] - 1u < 4u; k++) {   /* the caps */
-            uint32_t kk = (uint8_t)e[0] - 1u, lk = (hv_locked >> kk) & 1u, none;
-            ks = e + 2;
-            ws = ks + str_len(ks) + 1u;
-            e = ws + str_len(ws) + 1u;
-            if (!draw)
-                continue;
-            none = !ws[0] || str_eq(ws, "-");
-            if (none)
-                ws = "-";
-            cx = cell * kk + cell / 2u;
-            f = text_w(&FONT_S, ws, -1) + 12u <= cell ? &FONT_S : &FONT_XS;
-            kw = text_w(f, ws, -1);
-            cw = none ? HV_CH : kw + 8u > cell - 4u ? cell - 4u : kw + 8u;
-            if (y - y0 - co < HV_CH)
-                hv_cap_row(row, cx, cw, y - y0 - co, none ? P_DARK : lk ? KNOB_HUE[kk] : KNOB_FILL[kk]);
-            text_at(row, w, f, y, y0 + co + (HV_CH + f->h) / 2u - (f->h - f->base) + 1u, ws,
-                    cx - kw / 2u, none ? P_DIM : lk ? P_NIGHT : P_INK);
-            text_at(row, w, &FONT_XS, y, y0 + co + HV_CH + FONT_XS.base, ks, cx - text_w(&FONT_XS, ks, -1) / 2u, P_DIM);   /* (its
-                                                     * label: capitals, hv_make) */
-        }
-        if (!kn)
-            e = eb;
         x = tw + 8u;                                /* then the buttons (all of a bar without knobs) */
-        for (i = 0; i < n || e < end; i++) {
+        for (i = 0, q = e; i < n || q < end; i++) {
             if (i < n && (HL_COND[it[i]] & HL_KEYROW))
                 continue;
             if (i < n) {
                 ks = hl_key(it[i]);
                 ws = hl_word(it[i]);
             } else {                                /* (the values after the rows) */
-                ks = e;
+                ks = q;
                 ws = ks + str_len(ks) + 1u;
-                e = ws + str_len(ws) + 1u;
+                q = ws + str_len(ws) + 1u;
             }
             kw = text_w(&FONT_S, ks, -1);
             ew = kw + sp + text_w(&FONT_S, ws, -1);
@@ -403,7 +398,7 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
         if (draw)
             lcd_line_out(0, y, w);
     }
-    return line + 1u + (kn || mh ? 2u : 0u);
+    return line + 1u + (nc || mh ? 2u : 0u);
 }
 
 /* white key i (0..9: F3 .. A4) or black key i (0..7: F#3 .. A#4) on the key side: its name into s (24 bytes) and its mark.

@@ -52,7 +52,7 @@ APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_O
                 "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
                 "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_USB_HS", "M1_EMU_MIDI",
                 "ENG_AOT", "ENG_BUF_REUSE", "M1_BENCH", "FM1_PROTO_MODERN_ONLY")   # (FM1_PROTO_MODERN_ONLY=1: a prototype for
-                                    # the owner's FM-1 with MODERN alone, D-1943; refused with --release)
+                                    # the owner's FM-1 with MODERN alone, D-1777; refused with --release)
 SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=0 builds it at -Os
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
 # float result rounded as written (no fused multiply-add)
@@ -817,7 +817,7 @@ def main():
         if os.environ.get("M1_BENCH") == "1":
             ap.error("M1_BENCH=1 is a measurement build (#950), never a release")
         if os.environ.get("FM1_PROTO_MODERN_ONLY") == "1":
-            raise SystemExit("--release with FM1_PROTO_MODERN_ONLY=1: a release always keeps CLASSIC and MODERN (D-1943)")
+            raise SystemExit("--release with FM1_PROTO_MODERN_ONLY=1: a release always keeps CLASSIC and MODERN (D-1777)")
         PRODUCT, VERSION, FW_VERSION = release_identity(a.release)
         name = f"matryoshka-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk

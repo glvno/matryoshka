@@ -47,7 +47,7 @@ export function helpText(): HelpText {
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
   let flat = tabs.flat(2), specs = lines.map((l) => l.spec ?? '');
-  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1943): CLASSIC's tabs empty and
+  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1777): CLASSIC's tabs empty and
     const half = flat.length / 2;                    // the lines only they show blank, every index kept (CLASSIC first)
     flat = flat.map((l, i) => (i < half ? [] : l));
     const keep = new Set(flat.flat());
