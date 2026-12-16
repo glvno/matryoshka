@@ -268,8 +268,9 @@ static void screen_back(void)
 }
 
 /* ---- MODERN's sets (G1, D-1914): SOUNDS (the palette and the patches), SOUND (the patch's devices), TRACKS, STEPS (the
- * track in view), SONG. SELECT steps them, stopping at the ends; SEQ jumps to TRACKS, HOME to SOUNDS with nothing to go
- * back from. TRACKS, STEPS and SONG need a Steps track. A set is no dive: moving to one leaves no step on the trail */
+ * track in view), SONG. SELECT steps them, stopping at the ends; SEQ jumps to STEPS (on STEPS to TRACKS), HOME to SOUNDS
+ * with nothing to go back from. TRACKS, STEPS and SONG need a Steps track. A set is no dive: moving to one leaves no step
+ * on the trail */
 #define SETS 5u
 static const uint8_t SET_PAGE[SETS] = {PAGE_SOUNDS, 0, PAGE_ENV, PAGE_SEQ, PAGE_SONG};
 static void set_go(uint32_t s)
@@ -1526,7 +1527,12 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_PLAY: play_toggle(); break;
         /* (MODERN, #552; G1, D-1914..D-1921) */
         case BF_EDGES_RING:                         /* (the ring filling, REC + a key erasing; no verb held: its keys back on
-                                                     * their first page, D-1919) */
+                                                     * their first page, D-1919. REC's own ring on STEPS: another button or a
+                                                     * key down with it is a combination, and the ring stops) */
+            if (g1s.ring_t0 && g1s.ring_n == RING_SELF && ((panel_held & ~(1u << BTN_REC)) || keys_now))
+                ring_stop(0);
+            else if (g1s.ring_t0 && g1s.ring_n == RING_SELF && fm1_ms - (g1s.ring_t0 & ~1u) >= RING_ASK_MS)
+                bind_mark(BTN_REC);                 /* (its question up: REC's release then does nothing, D-1917) */
             ring_poll();
             erase_poll();
             if (!((panel_held | lay_lock_bit) & PAGER_BTNS))
@@ -1570,7 +1576,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             vp_unhold(h);
             break;
         }
-        case BF_EDGES_TRACKS: set_go(2); break;     /* SEQ (G1): the TRACKS set */
+        case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? 2u : 3u); break;   /* SEQ (G1): STEPS, on STEPS TRACKS */
+        case BF_EDGES_REC_RING: ring_start(RING_SELF); break;   /* REC held on STEPS: 2 s clears the pattern on screen */
         case BF_EDGES_UNLOCK: lay_unlock(0); break; /* (HOME again: the locked layer closes) */
         case BF_EDGES_LOCK: {                       /* a layer held + HOME: locked open, its button held until HOME again */
             int b = lay_held();

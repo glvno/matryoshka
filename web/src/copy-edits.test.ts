@@ -34,7 +34,7 @@ interface Copy {
   dropped(): number;
 }
 
-/** a MODERN copy on the 808 Kit's STEPS (G1: SEQ jumps to TRACKS, SELECT on to STEPS) with three hits: what it emitted,
+/** a MODERN copy on the 808 Kit's STEPS (G1: SEQ jumps to STEPS) with three hits: what it emitted,
  *  and what got past the gate */
 async function copy(follows: boolean): Promise<Copy> {
   const emitted: string[] = [];
@@ -52,8 +52,6 @@ async function copy(follows: boolean): Promise<Copy> {
   at(0);
   const tap = (b: number): void => { ui.button(b, true); at(100); ui.button(b, false); at(100); };
   tap(BUTTONS.seq);
-  ui.encoder(ENCODERS.select, 1);
-  at(100);
   for (const k of HITS) { ui.keys(1 << k); at(50); ui.keys(0); at(50); }
   expect(passed.filter((k) => k === 'track').length, 'the hits put on the copy').toBeGreaterThanOrEqual(HITS.length);
   following = follows;
@@ -61,7 +59,7 @@ async function copy(follows: boolean): Promise<Copy> {
   return { ui, at, tap, emitted, passed, dropped: () => dropped };
 }
 
-/** on TRACKS (SEQ tapped), REC + black key 1 held (all: ALGO to the track's second four, K4 CLEAR ALL armed, GLO held),
+/** on TRACKS (SEQ tapped again on STEPS), REC + black key 1 held (all: ALGO to the track's second four, K4 CLEAR ALL armed, GLO held),
  *  the copy's clock run on by `ms` after the last press; what it emitted at the presses */
 function ring(c: Copy, ms: number, all = false): string[] {
   c.tap(BUTTONS.seq);
