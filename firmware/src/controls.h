@@ -52,7 +52,7 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_STEP_RECORD "KEYS note  LFO rest  KEY+LFO tie  REC done"   /* 206 of 228 px */
 #define HINT_STEP_RECORD_M "KEYS note  ALGO step  KEY+ALGO tie  REC done"   /* 222 of 228 px */
 #define HINT_STEP_ROLL "SEL+KEY add/del  \002 vel  \003 len"   /* 153 of 228 px */
-#define HINT_STEP_ROLL_M "SEL+KEY add/del  \002 vel  \003 len  PLAY live"   /* 202 of 228 px */
+#define HINT_STEP_ROLL_M "REC+KEY off  \002 vel  \003 len  PLAY live"   /* 179 of 228 px */
 #define HINT_STEP_SILENT "SILENT  LFO rest  KEY+LFO tie  REC done"   /* 190 of 228 px */
 #define HINT_STEP_SILENT_M "SILENT  ALGO cursor  REC done"   /* 146 of 228 px */
 #define HINT_LIVE "KEYS record  SELECT view  OCT octave  FX acc"   /* 219 of 228 px */

@@ -610,12 +610,6 @@ static void held_modern_suite(void)
         cfg.layout = 1;
         if (ct_enter(HS_DRUM, 0)) {
             held_snap("modern-page-seq-drum");
-            held_down(BTN_ENV, 100u);
-            held_down(BTN_REC, 900u);
-            held_snap("modern-clear-ring");
-            held_up(BTN_REC);
-            held_up(BTN_ENV);
-            later(1600u);
             ct_key(ct_white(0), 1);                     /* (step 1 held: the grid stays, its bar has the step's values; ALGO
                                                          * puts a lock stop's rows in it) */
             later(600u);
@@ -631,11 +625,19 @@ static void held_modern_suite(void)
             ct_key(ct_black(1), 0);
             later(300u);
         }
-        if (ct_enter(HS_ENV, 0)) {
-            held_snap("modern-defaults-1");
+        if (ct_enter(HS_ENV, 0)) {                      /* (TRACKS: the track's first four, its second; REC + black key 1
+                                                         * held 1 s, the clear's question and line, D-1916) */
+            held_snap("modern-tracks-1");
             enc(1, 1);
             later(300u);
-            held_snap("modern-defaults-2");
+            held_snap("modern-tracks-2");
+            held_down(BTN_REC, 40u);
+            ct_key(ct_black(0), 1);
+            later(1000u);
+            held_snap("modern-clear-ring");
+            ct_key(ct_black(0), 0);
+            held_up(BTN_REC);
+            later(NUDGE_MS + 100u);
         }
         if (ct_enter(HS_DEVICE, 0)) {
             held_down(BTN_PLAY, HL_VIEW_MS + 100u);

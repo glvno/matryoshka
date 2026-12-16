@@ -628,7 +628,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'sr-preview-on': false,
   'sr-rest': false,
   'sr-cursor': { gesture: { do: [E('ALGO')] }, hint: 'ALGO cursor' },
-  'sr-note': { gesture: { hold: 'REC', do: [ANY_KEY] }, does: 'take note off', side: 'KEY take off', help: 'in step record: REC held + a lit key takes that note off the cursor’s step (to add one, play the chord again)' },
+  'sr-note': { gesture: { hold: 'REC', do: [ANY_KEY] }, does: 'take note off', side: 'KEY take off', hint: 'REC+KEY off', help: 'in step record: REC held + a lit key takes that note off the cursor’s step (to add one, play the chord again)' },
   'sr-back': false,
   'sr-back-sel': false,
   'step-record-there': { sheet: { drum: 42 } },
