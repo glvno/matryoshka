@@ -38,12 +38,16 @@ describe('the controls table (#553)', () => {
   it('MODERN (#552): CLASSIC\'s rows as they were, its own gestures, each gesture once per state', () => {
     const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
     expect(rowsOf('classic')).toBe(CONTROLS);
-    for (const gone of ['out-35mm', 'song-page', 'pattern-browse', 'held-chance-select', 'sr-back', 'track-swing-note']) expect(ids.has(gone), gone).toBe(false);
-    for (const own of ['lock', 'redo', 'erase-key', 'seq-song', 'held-move', 'held-copy', 'sr-micro', 'def-values']) expect(ids.has(own), own).toBe(true);
-    for (const kept of ['tempo', 'learn-mode', 'held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step, the row's feel offset and MIDI learn as CLASSIC's, owner and DiveAudit 2026-12-14)
-    expect(gestureText(modern.find((r) => r.id === 'clear-all')!.gesture)).toBe('ENV held + REC held 2 s');
-    expect(gestureText(modern.find((r) => r.id === 'undo')!.gesture)).toBe('HOME held + OCT-');
-    expect(gestureText(modern.find((r) => r.id === 'clear')!.gesture)).toBe('SEQ held + REC held 2 s');
+    for (const gone of ['out-35mm', 'song-page', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode']) expect(ids.has(gone), gone).toBe(false);
+    for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page']) expect(ids.has(own), own).toBe(true);
+    for (const kept of ['held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
+    const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
+    // G1, "set, thing, verb" (D-1914..D-1921): SELECT steps the sets, SEQ jumps to TRACKS; a verb held + key n is thing n
+    expect([g('seq'), g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('song-delete'), g('fx-switch'), g('pattern-copy')]).toEqual([
+      'SELECT', 'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
+      'REC held + a white key held 2 s', 'PLAY held + a black key', 'SAVE held + a white key']);
+    expect(g('undo')).toBe('HOME held + OCT-');
+    expect(g('clear-all')).toBe('K4');
     expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });
   });
   it('controls.h is what export-defs writes from it (npm run export-defs)', () => {
@@ -60,8 +64,8 @@ describe('the controls table (#553)', () => {
   it('the ? card lists every row of every state, in the sheet\'s order', () => {
     const groups = fm1HelpGroups();
     for (const s of HELP_STATES) {
-      const g = groups.find((x) => x.state === s)!;
-      expect(g.rows.map((r) => r.keys), s).toEqual(stateRows(s).map((r) => gestureText(r.gesture)));
+      const g = groups.find((x) => x.state === s);
+      expect(g?.rows.map((r) => r.keys) ?? [], s).toEqual(stateRows(s).map((r) => gestureText(r.gesture)));   // (CLASSIC's SOUNDS: none)
     }
     expect(groups.find((g) => g.title === 'Everywhere')!.rows.some((r) => r.keys === 'PLAY held + PRESET')).toBe(true);
   });

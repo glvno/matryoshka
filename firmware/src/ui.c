@@ -20,7 +20,9 @@ static const char *patch_label;
 #define PAGE_MENU 5u                            /* GLO: the settings menu (menu.c, #395), in areas of pages (#1861): the pages
                                                  * of settings are drawn as a device page (pages_ui.c menu_rows_page); INFO
                                                  * and GUIDE are a list and a text under the area's header */
-#define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw) */
+#define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw); MODERN: TRACKS */
+#define PAGE_SOUNDS 10u                         /* MODERN (G1, D-1914): the SOUNDS set, the palette and the patches (pal_ui.c
+                                                 * sounds_draw) */
 static uint8_t page;                            /* 0: the device page, 5 the menu (6, GLO's own page, went into it: #395), 8 the SEQ page, 9 the environment,
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
 static void seq_bar(void);
@@ -31,6 +33,7 @@ static uint8_t booting = 1;                     /* the loading screen is up (mai
 static uint8_t sb_on;                           /* sandbox mode (sandbox_ui.c): the device page shows the editor's page instead */
 static void sandbox_draw(int full);
 static void sandbox_bar(void);
+static void sounds_draw(int full);              /* (pal_ui.c: MODERN's SOUNDS set) */
 
 /* the settings' rows (menu.c; the menu's pages show them as device pages: pages_ui.c menu_rows_page) */
 #include "device_identity.h"
@@ -38,9 +41,9 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_COUNT };   /* (MR_CONTROLS: the layout; MR_BPM:
-                                         * the tempo alone, MODERN's TIME > TEMPO K1; MR_SWING_NOTE the track's DEFAULTS 2/2,
-                                         * MODERN, seq_ui.c vp_*) */
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_CONTROLS: the
+                                         * layout; MR_BPM: the tempo alone, MODERN's TIME > TEMPO K1; MR_SWING_NOTE and
+                                         * MR_CLEAR_ALL the track's second four on MODERN's TRACKS, seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -583,7 +586,7 @@ static void header_draw_now(void)
         p[str_len(num)] = 0;
         bar_text(b, C_RED);
     } else {
-        char b[40], num[12], *p = b;
+        char b[40], num[12], *p = page == PAGE_SOUNDS ? put(b, "SOUNDS ") : b;   /* (MODERN's SOUNDS: the set's name first) */
         if (cur_preset < bank_slots && !booting) {   /* the slot's number (1..60, 64 without the pattern store) before the name */
             fmt_int(num, (int32_t)cur_preset + 1);
             if (cur_preset < 9u)
@@ -715,6 +718,8 @@ static void view_draw(int full)                 /* whichever page is showing */
         song_draw(full);
     else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
+    else if (page == PAGE_SOUNDS)
+        sounds_draw(full);
     else if (sb_on && page == 0u)
         sandbox_draw(full);
     else

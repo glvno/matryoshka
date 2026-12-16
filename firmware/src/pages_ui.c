@@ -946,7 +946,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_VEL_LEVEL ? cfg.vel_level * width / 100u
          : row == MR_QUANT ? cfg.quantize * width / 2u     /* (100%, 50%, OFF) */
          : row == MR_LIMITER ? cfg.limiter * width / 4u    /* (OFF, -3 .. -12 dB) */
-         : row == MR_UPDATE || row == MR_DEFAULTS || row == MR_PADS_CLEAR ? (menu_armed == row ? width : 0u)
+         : row == MR_UPDATE || row == MR_DEFAULTS || row == MR_PADS_CLEAR || row == MR_CLEAR_ALL ? (menu_armed == row ? width : 0u)
          : row == MR_LEARN || row == MR_MAPS || row == MR_MAP_CLEAR || row == MR_PAD_ROW || row == MR_PAD_CLEAR ? map_bar(row, width)
          : row == MR_PADS_ON ? pad_on * width
          : row == MR_MPE ? cfg.mpe * width / 2u        /* (OFF, AUTO, ON) */
@@ -1019,6 +1019,28 @@ static int pages_select(int32_t s)
     return pages_focus((uint32_t)(((int32_t)pg_cur_dev + s % (int32_t)pg_ndev + (int32_t)pg_ndev) % (int32_t)pg_ndev), 0);
 }
 
+/* MODERN's ALGO (G1, D-1914): along the patch, a device's next page and past its last the next device's first (back:
+ * the previous device's last), wrapping */
+static int pages_walk(int32_t s)
+{
+    uint32_t d, g;
+    pages_ensure();
+    if (!pg_ndev || !s)
+        return 0;
+    d = pg_cur_dev;
+    g = pg_cur_page;
+    for (; s > 0; s--)
+        if (++g >= pg_dev[d].npg) {
+            g = 0;
+            d = (d + 1u) % pg_ndev;
+        }
+    for (; s < 0; s++)
+        if (!g--) {
+            d = (d + pg_ndev - 1u) % pg_ndev;
+            g = pg_dev[d].npg - 1u;
+        }
+    return pages_focus(d, g);
+}
 /* ALGO: the next / previous page of the device (wrapping) */
 static int pages_page(int32_t s)
 {
@@ -1632,7 +1654,8 @@ static void head_layout(head_t *h)
             h->ns++;
         h->cs = (uint8_t)(pg_cur_page - gs);
         pg = &pg_page[g0 + gs];
-        caps(h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
+        caps(ctl_modern ? put(h->a, "SOUND ") : h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);   /* (MODERN: the
+                                                         * set's name first, D-1914) */
         if ((h->off = (uint8_t)fx_page_off()) != 0)
             put(h->a + str_len(h->a), MSG_OFF)[0] = 0;
         if (pages_unheaded(pg, &pg_dev[pg_cur_dev]))

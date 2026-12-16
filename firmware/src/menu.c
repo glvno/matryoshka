@@ -33,7 +33,7 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
                                               "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
                                               "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET",
-                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "SWING NOTE"};
+                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "SWING NOTE", "CLEAR ALL"};
 #ifdef CTL_FROZEN                               /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to show) */
 #define INFO_N 7u
 static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};
@@ -257,6 +257,7 @@ static void menu_value(uint32_t row, char *out)
         break;
     case MR_LEARN: case MR_MAPS: case MR_MAP_CLEAR:
     case MR_PADS_ON: case MR_PAD_ROW: case MR_PAD_CLEAR: map_value(row, out); return;   /* (MIDI learn, the pad map: midi_learn.c) */
+    case MR_COUNT: break;                       /* (an empty row: MODERN's TRACKS, K2 and K3 of the second four) */
     default: p = put(p, menu_armed == row ? "HOLD GLO" : "TURN >"); break;   /* (UPDATE MODE, FACTORY RESET, CLEAR ALL) */
     }
     *p = 0;
@@ -381,8 +382,9 @@ static void menu_open(void)             /* GLO (panel.c): the menu on TIME > TEM
     update_arm = 0;
 }
 
-/* GLO held 2 s in the menu (panel.c panel_edges): the row a turn armed (UPDATE MODE, FACTORY RESET, CLEAR ALL), while its
- * MENU_ARM_MS last. 1 = taken */
+static void seq_clear_all_press(void);          /* (seq_ui.c) */
+/* GLO held 2 s in the menu (panel.c panel_edges): the row a turn armed (UPDATE MODE, FACTORY RESET, CLEAR ALL; MODERN's
+ * TRACKS: its CLEAR ALL), while its MENU_ARM_MS last. 1 = taken */
 static __attribute__((noinline)) int menu_fire(void)
 {
     uint32_t row = menu_armed;
@@ -399,7 +401,10 @@ static __attribute__((noinline)) int menu_fire(void)
         update_only("FROM THE MENU");
     else if (row == MR_PADS_CLEAR)
         pad_clear_now();
-    else
+    else if (row == MR_CLEAR_ALL) {                 /* (MODERN's TRACKS: every pattern and song, asked and answered at once) */
+        seq_clear_all_press();
+        seq_clear_all_press();
+    } else
         defaults_now();
     return 1;
 }
@@ -624,6 +629,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
     }
     case MR_UPDATE:
     case MR_DEFAULTS:
+    case MR_CLEAR_ALL:
     case MR_PADS_CLEAR:                             /* a turn right arms the row for GLO's hold (menu_fire), left disarms it */
         menu_armed = MR_COUNT;
         update_arm = 0;
@@ -635,7 +641,8 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         }
         menu_armed = (uint8_t)row;
         update_arm = fm1_ms | 1u;
-        ui_msg(row == MR_UPDATE ? MSG_HOLD_UPDATE : row == MR_PADS_CLEAR ? MSG_HOLD_PADS : MSG_HOLD_RESET, MENU_ARM_MS);   /* (26 characters) */
+        ui_msg(row == MR_UPDATE ? MSG_HOLD_UPDATE : row == MR_PADS_CLEAR ? MSG_HOLD_PADS : row == MR_CLEAR_ALL ? "HOLD GLO"
+               : MSG_HOLD_RESET, MENU_ARM_MS);   /* (26 characters) */
         break;
     case MR_LEARN:
     case MR_MAPS:
@@ -676,10 +683,12 @@ static int menu_home(void)
 static void menu_knobs(const int32_t *st)
 {
     uint32_t a = menu_area(), p0 = MA_P0[a], n = MA_P0[a + 1u] - p0;
-    if (ctl_modern && menu_pg == MP_GUIDE) {    /* (MODERN: SELECT scrolls the GUIDE, as it moves through any list) */
-        manual_scroll(st[0]);
-        if (st[1] && n > 1u)
-            menu_go(p0 + (menu_pg - p0 + (st[1] > 0 ? 1u : n - 1u)) % n);
+    if (ctl_modern) {                           /* (MODERN, G1: ALGO along every page, the areas in one line; on the GUIDE it
+                                                 * scrolls, HOME leaves it; SELECT nothing) */
+        if (menu_pg == MP_GUIDE)
+            manual_scroll(st[1]);
+        else if (st[1])
+            menu_go((menu_pg + (st[1] > 0 ? 1u : MP_COUNT - 1u)) % MP_COUNT);
         return;
     }
     if (st[0])

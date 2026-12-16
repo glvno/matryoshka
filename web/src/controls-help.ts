@@ -12,7 +12,7 @@ export function fm1HelpGroups(l: LayoutKey = 'classic'): HelpGroup[] {
   return [
     { title: null, rows: FM1_NOTES },
     { title: 'Everywhere', rows: everywhereRows(l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) + onlyIn(r) })) },
-    ...HELP_STATES.map((s) => ({ title: cap(stateTitle(s, l)), state: s, rows: stateRows(s, l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) })),
+    ...HELP_STATES.filter((s) => stateRows(s, l).length).map((s) => ({ title: cap(stateTitle(s, l)), state: s, rows: stateRows(s, l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) })),   // (a state a layout never shows: none, CLASSIC's SOUNDS)
   ];
 }
 

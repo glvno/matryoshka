@@ -53,6 +53,8 @@ static uint32_t help_state(void)
         return HS_ENV;
     if (page == PAGE_SONG)
         return HS_SONG;
+    if (page == PAGE_SOUNDS)
+        return HS_SOUNDS;                           /* (MODERN's SOUNDS set) */
     if (page == PAGE_SEQ)
         return sr_on ? HS_STEP : seq_kbd() ? HS_LIVE : seq_module() >= 0 && seq_map() < 0 ? HS_ROLL : HS_DRUM;
     return sb_on ? HS_SANDBOX : HS_DEVICE;
@@ -351,7 +353,8 @@ static void help_sheet_draw(int full)
 {
     char b[HELP_LINE];
     uint32_t n = help_lines(help_tab), i, y, total = n * HC_ROW, win = HC_BOT - HC_TOP;
-    const char *title = HS_NAME[help_state()];
+    uint32_t hs = help_state();
+    const char *title = ctl_modern && hs <= HS_ENV ? (hs ? "TRACKS" : "SOUND") : HS_NAME[hs];   /* (MODERN: its sets' names, G1) */
     uint32_t w1 = text_w(&FONT_S, title, -1) + 20u, w2 = HC_IW - w1;
     uint16_t on = help_pct(P_SKY, 75u);
     int t = help_tab != 0;

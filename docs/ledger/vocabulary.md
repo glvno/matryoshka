@@ -120,7 +120,7 @@ A release that changes the factory region's image and not the firmware, so a fac
 
 ### Controls layout
 
-Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the clean slate ([D-1905](device-ui.md#D-1905)); GLO › SYSTEM › PANEL › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the set grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)); GLO › SYSTEM › PANEL › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
 
 ### Controls sheet
 
@@ -328,7 +328,7 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
+What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
 
 ### ID block
 
@@ -664,6 +664,10 @@ A way an instrument's [FX drawer](#fx-drawer) can work. Each voice of the instru
 
 The FM-1 screen, opened by SEQ, showing a track on an 8 × 16 grid. A drum track shows its Drum map rows: black keys pick rows and white keys enter steps. A melodic track shows a piano roll of 8 pitches: its keys play notes, or enter notes in step record.
 
+### Set
+
+In the MODERN controls layout, what the keys and knobs act on: SOUNDS (the palette and the patches), SOUND (this patch's devices), TRACKS, STEPS (the track in view) or SONG. SELECT steps through them, and the top bar names the one on screen ([D-1914](device-ui.md#D-1914)).
+
 ### Settings record
 
 The 65th record of the bank (`SL_SETTINGS`): the slot to boot, octave, LED mode and other FM-1 settings saved with SAVE.
@@ -819,6 +823,10 @@ An in-app mode with only USB and firmware updates running, no audio engine, left
 ### Variation
 
 A saved copy of the learner's patch kept by the tutorial, so work replaced by a chapter start or by Back can be restored.
+
+### Verb
+
+In the MODERN controls layout, a button held with a key: it acts on that key's thing in the set on screen. SEL, PLAY, REC, SAVE and SEQ are verbs; ENV held with a black key is the palette ([D-1915](device-ui.md#D-1915)).
 
 ### Version map
 

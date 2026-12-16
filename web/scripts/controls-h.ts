@@ -4,7 +4,7 @@
 // lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
-import { BUTTON_ID, CONDITIONS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINT_ROWS_MODERN, HINTS, hintText, knobCodes, LAYOUT_KEYS, LAYOUT_NAME, LIST_MARK, onLayer, PATCH_BUTTONS, README_END, README_START, readmeControls, rowsOf, rowSpec, sheetRows, HELD_BUTTONS, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BUTTON_ID, CONDITIONS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HELP_STATE_NAME_MODERN, HINT_ROWS, HINT_ROWS_MODERN, HINTS, hintText, knobCodes, LAYOUT_KEYS, LAYOUT_NAME, LIST_MARK, onLayer, PATCH_BUTTONS, README_END, README_START, readmeControls, rowsOf, rowSpec, sheetRows, HELD_BUTTONS, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
 import { BIND_CONDITIONS, bindRow, checkLayout, fireNames, LAYOUTS, PAGES, type Table } from '../src/controls-layout';
 
 /** what the firmware keeps of a row for the sheet and the test: its gesture, its words on the sheet, its condition and
@@ -76,7 +76,7 @@ const SIDE_MAX = 14;        // .. the most rows it lists: 12 px apart under its 
 const HL_KEYS_W = 96;       // a held layer's key side (held_ui.c): its width along the right edge (lcd_ovl.h OVL_SX)
 const HL_LINES = 7;         // .. its bottom bar's most lines, 12 px apart (held_ui.c HB_PITCH)
 /** where on the screen a gesture applies (Gesture.where), as controls_test.h drives it (CX_*) */
-const WHERE = ['on END'];
+const WHERE = ['on END', 'on CLEAR ALL', 'on QUANTIZE'];
 
 /** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
  *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
@@ -199,6 +199,8 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   w('/* the states (D-245): the sheet\'s first tab is named after the one the FM-1 is in (help_ui.c help_state) */');
   w(`enum { ${HELP_STATES.map((s) => `HS_${cname(s)}`).join(', ')}, HS_COUNT };`);
   w(`static const char *const HS_NAME[HS_COUNT] = {${HELP_STATES.map((s) => `"${HELP_STATE_NAME[s]}"`).join(', ')}};`);
+  if (HELP_STATES.some((s) => HELP_STATE_NAME_MODERN[s] !== HELP_STATE_NAME[s] && !(s === 'device' || s === 'env')))
+    throw new Error('controls: MODERN renames a state help_ui.c help_sheet_draw does not (device SOUND, env TRACKS)');
   w();
   w('/* the conditions a line shows under: help_ui.c hc_<name> */');
   for (const c of CONDITIONS) w(`static int hc_${c}(void);`);
@@ -263,6 +265,10 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
     const rows = [...new Set([...sheetRows(s, 'everywhere', true, l), ...sheetRows(s, 'state', true, l)])]
       .filter((r): r is ControlRow => 'gesture' in r && !r.onPage && r.side !== '-' && onLayer(r, h));
     const keys = rows.filter(keySide), bar = rows.filter((r) => !keySide(r));
+    // a held layer shows its key side or its bar, never both (D-1913): a button's key combinations and its knob or button
+    // combinations are never held with the same button in one state (a bar of values, GLO's and EDIT's, is a bar)
+    if (keys.length && (bar.length || (['GLO', 'EDIT'] as string[]).includes(h)))
+      throw new Error(`controls: ${h}'s layer in ${s} would show the key side and the bar together: ${[...keys, ...bar].map((r) => r.id).join(', ')}`);
     // the key side's legend band (held_ui.c hl_legend): a black key's swatch and word, a white key's; KEY: the word alone
     const lb = keys.find((r) => keyOf(r) === 'BLACK'), lw = keys.find((r) => keyOf(r) === 'WHITE'), lk = keys.find((r) => keyOf(r) === 'KEY');
     const legend = 4 + (lk ? tw(wordOf(lk)) : (lb ? 15 + tw(wordOf(lb)) : 0) + (lw ? 10 + tw(wordOf(lw)) : 0));
