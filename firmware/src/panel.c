@@ -267,16 +267,12 @@ static void screen_back(void)
     page_mask();
 }
 
-/* ---- MODERN's sets (G1, D-1914): SOUNDS (the palette and the patches), SOUND (the patch's devices), TRACKS, STEPS (the
- * track in view), SONG. SELECT steps them, stopping at the ends; SEQ jumps to STEPS (on STEPS to TRACKS), HOME to SOUNDS
- * with nothing to go back from. TRACKS, STEPS and SONG need a Steps track. A set is no dive: moving to one leaves no step
- * on the trail */
-#define SETS 5u
-static const uint8_t SET_PAGE[SETS] = {PAGE_SOUNDS, 0, PAGE_ENV, PAGE_SEQ, PAGE_SONG};
-static void set_go(uint32_t s)
+/* ---- MODERN's jumps (D-1914, D-1932): SEQ to STEPS (the grid of the track in view), on STEPS to TRACKS, on TRACKS back;
+ * ENV on either to SONG and back (song_jump); HOME with nothing to go back from to the first device page. TRACKS, STEPS
+ * and SONG need a Steps track. A jump to STEPS or TRACKS is no dive: it leaves no step on the trail */
+static void set_go(uint32_t p)
 {
-    uint32_t p = SET_PAGE[s];
-    if (s >= 2u && !eng_steps_count()) {
+    if (p && !eng_steps_count()) {
         ui_msg(MSG_NO_STEPS, NUDGE_MS);
         return;
     }
@@ -291,15 +287,18 @@ static void set_go(uint32_t s)
     if (p == PAGE_ENV)
         seq_arm_shown(1);                           /* (TRACKS: the keys play the track in view, as on STEPS) */
 }
-/* SELECT: d sets on (from the settings or a card: SOUND's neighbours) */
-static void set_step(int32_t d)
+/* ENV tapped on STEPS or TRACKS: SONG, a step on the trail; on SONG, back (a song is an environment of patterns) */
+static void song_jump(void)
 {
-    int32_t s = 1, k, n = eng_steps_count() ? (int32_t)SETS : 2;
-    for (k = 0; k < (int32_t)SETS; k++)
-        if (SET_PAGE[k] == page)
-            s = k;
-    s = clampi(s + d, 0, n - 1);
-    set_go((uint32_t)s);
+    if (page == PAGE_SONG) {
+        if (trail_n)
+            screen_back();
+        else
+            set_go(PAGE_SEQ);
+    } else if (eng_steps_count()) {
+        song_prep();
+        page_set(PAGE_SONG);
+    }
 }
 
 /* HOME tapped (#391, #365, D-243). A device page: its device's first page; a device's first page: the patch's home page
@@ -312,8 +311,14 @@ static void home_tap(void)
     uint32_t home;
     if (page == PAGE_MENU && menu_home())
         return;
-    if (ctl_modern && !trail_n && !sb_on && pg_list_btn < 0) {
-        set_go(0);                                  /* (MODERN, G1: a set, nothing to go back from: SOUNDS) */
+    if (ctl_modern && !trail_n && !sb_on && page != 0u) {   /* (MODERN: nothing to go back from, the first device page,
+                                                     * as from a device page, D-243) */
+        pg_list_btn = -1;
+        pages_ensure();
+        if (pages_focus(pages_home(), 0))
+            m1_focus_now(pg_cur_dev, pg_cur_page);
+        page_show(0);
+        page_mask();
         return;
     }
     if (page != 0u || sb_on || pg_list_btn >= 0) {
@@ -699,10 +704,7 @@ static void panel_encoders(int32_t *st)
                                                      * PRESET again is no cancel at HOME's release */
         if (help_on == HELP_ASK && st[6] && fine)
             home_turned = 1;
-        if (ctl_modern)
-            help_knobs_turn(st[1], st[0]);          /* (MODERN, G1: SELECT the tab, ALGO scrolls) */
-        else
-            help_knobs_turn(st[0], st[1]);
+        help_knobs_turn(st[0], st[1]);
         return;
     }
     if (ctl_modern && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
@@ -1192,11 +1194,12 @@ static void ctl_switched(void)
         erase_key_up((uint32_t)erase_key);
     seq_lpg = 0;
     g1s.verb_pg = 0;
-    for (k = 0; k < trail_n; k++)                   /* (SOUNDS and TRACKS are MODERN's, the environment CLASSIC's: back to
-                                                     * the device page instead) */
-        if (trail[k].page == PAGE_SOUNDS || trail[k].page == PAGE_ENV)
+    hand_drop();
+    for (k = 0; k < trail_n; k++)                   /* (TRACKS is MODERN's, the environment CLASSIC's: back to the device
+                                                     * page instead) */
+        if (trail[k].page == PAGE_ENV)
             trail[k].page = 0;
-    if (page == PAGE_SOUNDS || page == PAGE_ENV)
+    if (page == PAGE_ENV)
         page_show(0);
     leds_play();
     ui_dirty = 2;
@@ -1245,6 +1248,7 @@ static int bind_if(uint32_t c)
     case BI_PAGED: return g1s.verb_pg != 0u;            /* (G1: OCT turned a held verb's keys to their next things) */
     case BI_VERB_HELD: return (panel_held & PAGER_BTNS) != 0u;
     case BI_DRUM: return seq_map() >= 0;
+    case BI_HAND: return hand_on();                 /* (a step in hand, D-1930) */
     default: return 1;
     }
 }
@@ -1576,7 +1580,9 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             vp_unhold(h);
             break;
         }
-        case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? 2u : 3u); break;   /* SEQ (G1): STEPS, on STEPS TRACKS */
+        case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? PAGE_ENV : PAGE_SEQ); break;   /* SEQ: STEPS, on STEPS TRACKS */
+        case BF_EDGES_SONG_JUMP: song_jump(); break;   /* ENV on STEPS or TRACKS: SONG; again, back */
+        case BF_EDGES_HAND_DROP: hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
         case BF_EDGES_REC_RING: ring_start(RING_SELF); break;   /* REC held on STEPS: 2 s clears the pattern on screen */
         case BF_EDGES_UNLOCK: lay_unlock(0); break; /* (HOME again: the locked layer closes) */
         case BF_EDGES_LOCK: {                       /* a layer held + HOME: locked open, its button held until HOME again */
@@ -1666,13 +1672,16 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         case BF_KNOBS_SONG_KNOBS: song_knobs(st); break;   /* (#375) */
         case BF_KNOBS_RATCHET:                      /* (#675) */
         case BF_KNOBS_LOCK_PAGE:                    /* (#524, P-locks) */
+        case BF_KNOBS_LOCK_DEV:
         case BF_KNOBS_LOCK:
         case BF_KNOBS_HELD_KNOBS: {                 /* (MODERN: step record's cursor is the held step) */
             int h = vp_hold();
             if (r->fire == BF_KNOBS_RATCHET)
                 seq_timing(st[6], 0);
             else if (r->fire == BF_KNOBS_LOCK_PAGE)
-                seq_lock_step(st[1]);
+                seq_lock_step(st[1], 0);
+            else if (r->fire == BF_KNOBS_LOCK_DEV)
+                seq_lock_step(st[0], 1);           /* (MODERN: SELECT, the lock stops' next device, D-1932) */
             else if (r->fire == BF_KNOBS_LOCK) {
                 for (k = 0; k < 4u; k++)
                     if (st[2u + k])
@@ -1726,25 +1735,31 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (st[5])
                 seq_resize_press(st[5] < 0);
             break;
-        case BF_KNOBS_NEXT_SET: set_step(st[0]); break;   /* MODERN (G1): SELECT, the next set */
-        case BF_KNOBS_TRACK_WALK: {                 /* MODERN (G1): ALGO on TRACKS, along the tracks: a track's first four, its
-                                                     * second (SWING NOTE, CLEAR ALL), the next track; the keys play it */
-            uint32_t n = (uint32_t)eng_steps_count(), tr = seq_trk;
-            int32_t s = st[1];
+        case BF_KNOBS_TRACK_WALK:                   /* MODERN: ALGO on TRACKS, the track's first four or its second (SWING
+                                                     * NOTE, CLEAR ALL), D-1932 */
+            if ((uint32_t)(st[1] > 0) != df_pg) {
+                df_pg = (uint8_t)(st[1] > 0);
+                ui_dirty = 2;
+            }
+            break;
+        case BF_KNOBS_TRACK_PICK: {                 /* MODERN: SELECT on TRACKS, the next track down the list (on its first
+                                                     * four); the keys play it */
+            uint32_t n = (uint32_t)eng_steps_count();
             if (!n)
                 break;
-            for (; s; s -= s > 0 ? 1 : -1) {        /* (on: the second four, then the next track's first; back the same way) */
-                df_pg ^= 1u;
-                if (!df_pg == (s > 0))
-                    tr = (tr + (s > 0 ? 1u : n - 1u)) % n;
-            }
-            if (tr != seq_trk) {
-                seq_select(tr);
-                seq_arm_shown(0);
-            }
+            df_pg = 0;
+            seq_select((seq_trk + n * 8u + (uint32_t)st[0]) % n);
+            seq_arm_shown(0);
             ui_dirty = 2;
             break;
         }
+        case BF_KNOBS_STEPS_PAGE:                   /* MODERN: ALGO on STEPS, the next 16 steps (D-1932; one page of steps:
+                                                     * nothing to page to, D-249) */
+            if (seq_len(seq_module()) <= 16)
+                ui_msg(MSG_ALL_STEPS_SHOWN, NUDGE_MS);
+            else
+                seq_page_step(st[1] > 0 ? 1 : -1);
+            break;
         case BF_KNOBS_SR_SELECT: sr_knob(st[1]); break;    /* (MODERN: ALGO is step record's cursor) */
         case BF_KNOBS_SHIFT:                        /* (D-848) */
             if (st[1])
@@ -1765,7 +1780,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             int f = ctl_modern ? hc_roll() : hc_roll() && (panel_held >> BTN_SEL & 1u);
             if (f && !ctl_modern)
                 seq_pen_ms = fm1_ms | 1u;
-            seq_row_step(ctl_modern ? st[1] : st[0], f);
+            seq_row_step(st[0], f);
             if (ctl_modern && seq_map() >= 0)
                 drum_bank = seq_view;
             break;
@@ -1809,8 +1824,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         }
         case BF_KNOBS_DEVICE_FOCUS: {               /* SELECT: the device, ALGO: its page (the editor follows); the header
                                                      * shows which, the page is drawn in passes (#298) */
-            int dev = pages_select(st[0]), pg = ctl_modern ? pages_walk(st[1]) : pages_page(st[1]);   /* (MODERN, G1: ALGO along
-                                                     * the patch) */
+            int dev = pages_select(st[0]), pg = pages_page(st[1]);
             if (dev | pg) {
                 pages_moved();
                 m1_focus_now(pg_cur_dev, pg_cur_page);
@@ -1934,7 +1948,8 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             else
                 vp_copy_to(n);
             break;
-        case BF_KEYS_DEV_KEY: dev_key(n, r->hpc & 15u); break;   /* SOUND: SEL, PLAY or SAVE + black key n, device n */
+        case BF_KEYS_DEV_KEY: dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
+        case BF_KEYS_HAND: hand_take(n); break;     /* STEPS: SEL + white key n, step n in hand (D-1930) */
         case BF_KEYS_PALETTE_UP:                    /* (CLASSIC: a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
                 return 1;
@@ -2305,6 +2320,8 @@ static void panel_draw_now(void)
         view_draw(full);
         leds_octave();                              /* (the bank, the page, the focus or the patch may have changed) */
     }
+    if (ctl_modern && !help_on)
+        toast_over();                               /* (PRESET's toast over STEPS and SONG, after their draw, D-1934) */
     if (msg_wt_sine) {                              /* (after the load's redraw, so the bar keeps it: D-1475) */
         msg_wt_sine = 0;
         ui_msg(MSG_WT_SINE, 3000);

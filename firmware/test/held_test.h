@@ -171,15 +171,16 @@ static int g1_notes(void)
     int mod = seq_module();
     return mod >= 0 ? eng_steps_notes((uint32_t)mod, &ws) : -1;
 }
-/* MODERN on STEPS (the owner's notes of 2026-12-16): ALGO picks the roll's pitch row as a list does, the highlight moving
- * and the view scrolling only at its margin, both ways; step record's cursor P-locked with OCT+ held (ALGO to the lock
- * stops, K1..K4 lock); REC held alone 2 s clears the pattern on screen, a tap still step records, a release before does
- * nothing, undo brings it back, and during a take it clears nothing */
+/* MODERN on STEPS (the owner's notes of 2026-12-16): SELECT picks the roll's pitch row as a list does, the highlight moving
+ * and the view scrolling only at its margin, both ways (D-1928, D-1932); a step in hand on both grids (D-1930), its lock
+ * pages by SELECT and ALGO (D-1933), REC held 2 s clearing its locks (D-1931), HOME letting go; ENV held + PRESET with the
+ * toast over the grid (D-1934); REC held alone 2 s clears the pattern on screen, a tap still step records, a release
+ * before does nothing, undo brings it back, and during a take it clears nothing */
+static void hand_suite(void);
 static void g1_steps_suite(void)
 {
-    int ok, moved, scrolled, i, n0, oct0, mod;
-    uint32_t r, lo, p, k0, lk0;
-    char bar[256];
+    int ok, moved, scrolled, i, n0;
+    uint32_t r, lo, p;
     if (!ct_enter(HS_ROLL, 0)) {
         check("G1 roll: <7PH's roll opens", 0);
         return;
@@ -188,7 +189,7 @@ static void g1_steps_suite(void)
         r = seq_row;
         lo = seq_roll_lo;
         p = lo + 7u - r;
-        enc(1, 1);
+        enc(0, 1);
         later(100u);
         ok &= seq_roll_lo + 7u - seq_row == p - 1u;
         if (seq_roll_lo == lo)
@@ -196,13 +197,13 @@ static void g1_steps_suite(void)
         else
             ok &= seq_roll_lo == lo - 1u && seq_row == 6u, scrolled++;
     }
-    check("G1 roll: ALGO right picks the next pitch down, the highlight moving down the rows shown, the view scrolling only "
+    check("G1 roll: SELECT right picks the next pitch down, the highlight moving down the rows shown, the view scrolling only "
           "past its last row but one", ok && moved && scrolled);
     for (i = 0, ok = 1, moved = scrolled = 0; i < 12; i++) {
         r = seq_row;
         lo = seq_roll_lo;
         p = lo + 7u - r;
-        enc(1, -1);
+        enc(0, -1);
         later(100u);
         ok &= seq_roll_lo + 7u - seq_row == p + 1u;
         if (seq_roll_lo == lo)
@@ -210,40 +211,15 @@ static void g1_steps_suite(void)
         else
             ok &= seq_roll_lo == lo + 1u && seq_row == 1u, scrolled++;
     }
-    check("  ALGO left: the highlight moving up, the view scrolling only past its first row but one", ok && moved && scrolled);
+    check("  SELECT left: the highlight moving up, the view scrolling only past its first row but one", ok && moved && scrolled);
     for (i = 0; i < 140; i++)
-        enc(1, -1);
+        enc(0, -1);
     later(100u);
     check("  at the top pitch the highlight reaches the top row (no margin left), and stays", seq_roll_lo == 120u
           && seq_row == 0u);
     ct_enter(HS_ROLL, 0);
 
-    /* the roll's P-locks: step record, OCT+ held, ALGO to the lock stops, K1 locks the cursor's step */
-    mod = seq_module();
-    tap(BTN_REC);
-    later(300u);
-    k0 = sr_k;
-    lk0 = eng_locks_count();
-    oct0 = octave;
-    held_down(BTN_OCT_UP, 100u);
-    enc(1, 1);
-    later(300u);
-    hl_bar_text(bar, sizeof bar);
-    ok = seq_lpg == 1u && seq_lock_page() != 0;
-    enc(2, 3);
-    later(200u);
-    ok &= eng_locks_count() > lk0 && sr_k == k0;
-    held_up(BTN_OCT_UP);
-    later(NUDGE_MS + 100u);
-    printf("      (OCT+ held, ALGO: %s)\n", bar);
-    check("G1 roll P-locks: in step record OCT+ held + ALGO turns to a lock stop, K1 then locks its row on the cursor's step "
-          "(the cursor stays)", sr_on && mod >= 0 && ok);
-    check("  OCT+ let go: back to the step's own four, the octave as it was", seq_lpg == 0u && octave == oct0);
-    enc(1, 1);
-    later(100u);
-    check("  ALGO without OCT+: the cursor again", sr_k == (k0 + 1u) % (uint32_t)seq_len(mod) && seq_lpg == 0u);
-    tap(BTN_REC);
-    later(300u);
+    hand_suite();
 
     /* REC held alone on STEPS: the ring clears the pattern on screen */
     for (i = 0; i < 2; i++) {
@@ -306,13 +282,142 @@ static void g1_steps_suite(void)
     later(NUDGE_MS + 100u);
 }
 
-/* G1 (D-1914): the set s (0 SOUNDS, 1 SOUND, 2 TRACKS, 3 STEPS on track t, 4 SONG), nothing held, stopped */
+/* MODERN: a step in hand (D-1930) on the drum grid and the piano roll: SEL + white key n, both let go, step n stays in hand
+ * under its bar, the knobs act at once (the roll: its column framed, its bar on the lock pages, the keys still playing);
+ * SELECT the lock device, ALGO that device's pages (D-1933); K1 locks; REC held 2 s clears the locks of the page shown, the
+ * pattern staying (D-1931); HOME lets go, the page staying. Then ENV held + PRESET over the grid (D-1934): the palette goes,
+ * the patch's toast shows over STEPS, ENV's release opens no SONG, and the toast's end leaves the page whole */
+static void hand_suite(void)
+{
+    uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0, i;
+    int grid, ok, mod, n0, played;
+    char m[240];
+    for (grid = 0; grid < 2; grid++) {
+        if (!ct_enter(grid ? HS_ROLL : HS_DRUM, 0)) {
+            check("MODERN step in hand: the grid opens", 0);
+            continue;
+        }
+        mod = seq_module();
+        note = seq_grid_note(seq_map(), seq_row);
+        for (s0 = 0; s0 < 16u && !eng_steps_note((uint32_t)mod, s0, note); s0++)
+            ;
+        if (s0 == 16u)
+            s0 = 2u;
+        n0 = g1_notes();
+        held_down(BTN_SEL, 50u);
+        ct_key(ct_white((int)s0), 1);
+        ct_key(ct_white((int)s0), 0);
+        held_up(BTN_SEL);
+        later(HL_VIEW_MS + 100u);
+        ok = hand_on() && seq_held == (int)s0 && hl_b == HL_STEP && hl_side == HL_BAR && page == PAGE_SEQ && g1_notes() == n0;
+        if (!grid) {
+            v0 = (eng_steps_note((uint32_t)mod, s0, note) >> 19) & 127u;
+            enc(3, -1);
+            later(100u);
+            v1 = (eng_steps_note((uint32_t)mod, s0, note) >> 19) & 127u;
+            snprintf(m, sizeof m, "MODERN step in hand (drum grid): SEL + white key %u, both let go: step %u stays in hand, its bar alone, "
+                     "no note switched; K2 sets its velocity at once (%u > %u)", (unsigned)s0 + 1u, (unsigned)s0 + 1u, (unsigned)v0, (unsigned)v1);
+            check(m, ok && v1 != v0 && hand_on());
+        } else {
+            mlen = 0;
+            ct_key(ct_white(9), 1);
+            ct_key(ct_white(9), 0);
+            for (i = 0, played = 0; i < (uint32_t)mlen; i++)
+                played |= (mlog[i][0] & 0xF0u) == 0x90u;
+            loop();
+            check("MODERN step in hand (piano roll): SEL + white key n, let go: in hand, its whole column framed, its bar on the "
+                  "first lock page; a key still plays its pitch, the step staying in hand",
+                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && hand_on() && seq_held == (int)s0);
+        }
+        (void)seq_lock_where(&g0, &dn, &pi, &pn);
+        enc(0, -1);
+        later(100u);
+        (void)seq_lock_where(&g, &dn, &pi, &pn);
+        ok = g == (grid ? 1u : 0u) && g0 == g;
+        enc(0, 1);
+        later(100u);
+        (void)seq_lock_where(&g, &dn, &pi, &pn);
+        ok &= (dn > g0 + 1u ? g == g0 + 1u : g == g0) && pi == 0u && seq_lpg > 0u;
+        g0 = g;
+        enc(1, 1);
+        later(100u);
+        (void)seq_lock_where(&g, &dn, &pi, &pn);
+        ok &= g == g0 && (pn > 1u ? pi == 1u : pi == 0u);
+        enc(1, 5 * (int32_t)pn);
+        later(100u);
+        (void)seq_lock_where(&g, &dn, &pi, &pn);
+        ok &= g == g0 && pi == pn - 1u;
+        enc(1, -5 * (int32_t)pn);
+        later(100u);
+        (void)seq_lock_where(&g, &dn, &pi, &pn);
+        snprintf(m, sizeof m, "  %s: SELECT the lock device (%s first), ALGO its pages, stopping at its ends (device %u of %u, %u pages)",
+                 grid ? "the roll" : "the drum grid", grid ? "no STEP on the roll" : "STEP, its own four,", (unsigned)g, (unsigned)dn, (unsigned)pn);
+        check(m, ok && g == g0 && pi == 0u && hand_on());
+        l0 = (uint32_t)eng_locks_count();
+        enc(2, 3);
+        later(200u);
+        l1 = (uint32_t)eng_locks_count();
+        n0 = g1_notes();
+        held_down(BTN_REC, 1000u);
+        ok = on_screen("LOCKS");
+        later(1200u);
+        held_up(BTN_REC);
+        later(NUDGE_MS + 100u);
+        snprintf(m, sizeof m, "  K1 locks its row (%u > %u locks); REC held 2 s asks, then clears the page's locks (%u), the pattern "
+                 "and the hand staying, no step record", (unsigned)l0, (unsigned)l1, (unsigned)eng_locks_count());
+        check(m, l1 > l0 && ok && (uint32_t)eng_locks_count() == l0 && g1_notes() == n0 && hand_on() && !sr_on);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        check("  HOME tapped: the step let go, the grid stays (no device page)", !hand_on() && seq_held < 0 && page == PAGE_SEQ
+              && hl_b == HL_NONE);
+    }
+    if (ct_enter(HS_DRUM, 0)) {                         /* ENV held + PRESET on STEPS: the toast over the grid */
+        uint64_t bm = bank_mask;
+        uint32_t cp = cur_preset;
+        int at;
+        bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;
+        cur_preset = preset_at("<7PH") - 1u;
+        preset_loads = 1;
+        held_down(BTN_ENV, HL_VIEW_MS + 100u);
+        ok = pal_view && hl_b == HL_ENV;
+        enc(6, 1);
+        later(100u);
+        at = toast_scr && toast_wanted() && px(0, toast_top) == P_SAND && px(0, 239u) == P_SAND;
+        check("MODERN: ENV held on STEPS shows the palette; PRESET turned, the palette goes, the next patch loads and its toast "
+              "shows over the grid", ok && !pal_view && at && !strcmp(patch_label, "<7PH") && page == PAGE_SEQ);
+        held_up(BTN_ENV);
+        later(100u);
+        check("  ENV let go after the turn: no SONG page, the toast still up", page == PAGE_SEQ && toast_scr && toast_wanted());
+        later(LK_TMS + 200u);
+        loop();
+        snprintf(m, sizeof m, "  the toast's time up: the page whole again (%u differ)", (unsigned)fb_stale());
+        check(m, !toast_wanted() && lcd_ovl == OVL_NONE && fb_stale() == 0u);
+        held_down(BTN_HOME, 50u);
+        enc(6, 1);
+        held_up(BTN_HOME);
+        later(100u);
+        check("  HOME held + PRESET: no patch (patches are ENV's)", !strcmp(patch_label, "<7PH"));
+        preset_loads = 0;
+        bank_mask = bm;
+        cur_preset = cp;
+        later(LK_TMS + 200u);
+    } else
+        check("MODERN ENV + PRESET: the drum grid opens", 0);
+}
+
+/* MODERN: the page s (0, 1 a device page, 2 TRACKS, 3 STEPS on track t, 4 SONG from STEPS), nothing held, stopped */
 static void g1_set(uint32_t s, uint32_t t)
 {
     page_show(0);
+    trail_n = 0;
     loop();
     seq_select(t);
-    set_go(s);
+    if (s == 2u || s == 3u)
+        set_go(s == 2u ? PAGE_ENV : PAGE_SEQ);
+    else if (s == 4u) {
+        set_go(PAGE_SEQ);
+        song_jump();
+    }
     later(NUDGE_MS + 100u);
 }
 /* a button held to its layer: the layer that shows is the button's, with the word, a key side or a bar alone (never
@@ -395,60 +500,137 @@ static void held_suite(void)
 
     held_overlay_suite();
 
-    /* ---- the sets: SELECT steps them and stops at the ends; HOME jumps to SOUNDS, SEQ to STEPS (on STEPS to TRACKS, on
-     * TRACKS back to STEPS); the top bar names the set (D-1914, D-1920) */
-    page_show(0);
-    trail_n = 0;
-    later(NUDGE_MS + 100u);
+    /* ---- the jumps (D-1914, D-1932): HOME with nothing to go back from to the first device page, as CLASSIC (D-243); SEQ to
+     * STEPS, again TRACKS, again STEPS; ENV on STEPS or TRACKS to SONG, again back; no SOUNDS page */
+    g1_set(3, 1);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
-    check("G1: HOME tapped on a device page, nothing to go back from: the SOUNDS set, named in the top bar",
-          page == PAGE_SOUNDS && on_screen("SOUNDS"));
-    enc(0, -1);
-    check("  SELECT back on SOUNDS: it stays (the first set)", page == PAGE_SOUNDS);
-    enc(0, 1);
-    ok = page == 0u;
-    enc(0, 1);
+    check("MODERN: HOME tapped on STEPS, nothing to go back from: the first device page (the home device's first page)",
+          page == 0u && pg_cur_dev == pages_home() && pg_cur_page == 0u);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    check("  HOME again on the first device page: it stays (no SOUNDS page)", page == 0u && !on_screen("SOUNDS") && !on_screen("SOUND "));
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    ok = page == PAGE_SEQ;
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
     ok &= page == PAGE_ENV && on_screen("TRACKS");
-    enc(0, 1);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    check("  SEQ tapped: STEPS; again: TRACKS; again: STEPS", ok && page == PAGE_SEQ);
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
+    ok = page == PAGE_SONG;
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
     ok &= page == PAGE_SEQ;
-    enc(0, 1);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
     ok &= page == PAGE_SONG;
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
+    check("  ENV tapped on STEPS: SONG, again back to STEPS; on TRACKS: SONG, again back to TRACKS", ok && page == PAGE_ENV);
+    g1_set(1, 0);
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
+    check("  ENV tapped on a device page: nothing", page == 0u);
+    for (n = 0, ok = 1; n < 5u; n++) {                  /* (no SELECT turn reaches a page of sets) */
+        g1_set(n, 0);
+        for (k = 0; k < 6; k++) {
+            enc(0, k < 3 ? 1 : -2);
+            ok &= page == 0u || page == PAGE_ENV || page == PAGE_SEQ || page == PAGE_SONG;
+        }
+    }
+    check("  SELECT on every page: no page of sets (SOUNDS) anywhere", ok);
+
+    /* ---- the two axes (D-1932): SELECT down the list on screen, ALGO sideways */
+    g1_set(1, 0);
+    {
+        uint32_t d0 = pg_cur_dev, p0 = pg_cur_page;
+        enc(1, 1);
+        later(100u);
+        ok = pg_cur_dev == d0 && (pg_dev[d0].npg < 2u || pg_cur_page != p0);
+        enc(0, 1);
+        later(100u);
+        check("MODERN axes on a device page: ALGO the device's pages (the device stays), SELECT the next device on its first page",
+              ok && pg_cur_dev != d0 && pg_cur_page == 0u);
+    }
+    g1_set(2, 0);
+    enc(1, 1);
+    later(100u);
+    ok = df_pg == 1u && seq_trk == 0u;
+    enc(1, 1);
+    later(100u);
+    ok &= df_pg == 1u && seq_trk == 0u;
     enc(0, 1);
-    check("  SELECT on: SOUND, TRACKS (named), STEPS, SONG, and on SONG it stays (the last set)", ok && page == PAGE_SONG);
-    tap(BTN_SEQ);
+    later(100u);
+    check("  TRACKS: ALGO the track's second four (and no further), SELECT the next track on its first four",
+          ok && seq_trk == 1u && df_pg == 0u && page == PAGE_ENV);
+    g1_set(3, 0);
+    {
+        uint32_t r0 = seq_row, pg0 = seq_pg;
+        int mod = seq_module();
+        enc(0, 1);
+        later(100u);
+        ok = seq_row != r0 && seq_pg == pg0;
+        if (mod >= 0 && seq_len(mod) <= 16)
+            seq_resize_press(0);                        /* (32 steps: a page to turn to) */
+        later(100u);
+        enc(1, 1);
+        later(100u);
+        check("  STEPS (a drum grid): SELECT the row, ALGO the next 16 steps", ok && seq_pg == pg0 + 1u);
+        enc(1, -1);
+        if (mod >= 0)
+            seq_resize_press(1);
+        later(NUDGE_MS + 100u);
+    }
+    (void)eng_song_put(0, 0, 0, 0);
+    (void)eng_song_put(0, 1, 1, 0);
+    g1_set(4, 0);
+    song_cur = 0;
+    enc(0, 1);
+    later(100u);
+    ok = song_cur == 1u;
+    enc(1, 1);
+    later(100u);
+    check("  SONG: SELECT the entry; ALGO nothing", ok && song_cur == 1u && page == PAGE_SONG);
+    g1_set(1, 0);
+    tap(BTN_GLO);
     later(NUDGE_MS + 100u);
-    check("  SEQ tapped on SONG: STEPS (one action to the grid)", page == PAGE_SEQ);
-    tap(BTN_SEQ);
+    {
+        uint32_t a0 = menu_area(), p0 = menu_pg;
+        enc(1, 1);
+        later(100u);
+        ok = menu_area() == a0 && menu_pg != p0;
+        enc(0, 1);
+        later(100u);
+        check("  settings: ALGO the area's pages, SELECT the next area", page == PAGE_MENU && ok && menu_area() != a0);
+    }
+    tap(BTN_GLO);
     later(NUDGE_MS + 100u);
-    ok = page == PAGE_ENV && on_screen("TRACKS");
-    tap(BTN_SEQ);
+    held_down(BTN_OCT_DOWN, 50u);
+    held_down(BTN_OCT_UP, 50u);
+    held_up(BTN_OCT_DOWN);
+    held_up(BTN_OCT_UP);
     later(NUDGE_MS + 100u);
-    check("  SEQ again on STEPS: TRACKS; again on TRACKS: STEPS", ok && page == PAGE_SEQ);
-    tap(BTN_SEQ);
-    later(NUDGE_MS + 100u);
+    ok = help_on == HELP_SHEET && help_tab == 0u;
+    check("  the controls sheet on a device page: its tab DEVICE (no SOUND)", ok && on_screen("DEVICE"));
+    enc(1, 1);
+    later(100u);
+    ok &= help_tab == 1u;
+    enc(0, 1);
+    later(100u);
+    check("  the controls sheet: ALGO the tabs, SELECT scrolls", ok && help_on == HELP_SHEET && (help_top == 1u || help_lines(1) <= HC_VIS));
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
-    ok = page == PAGE_SOUNDS;
-    tap(BTN_SEQ);
-    later(NUDGE_MS + 100u);
-    ok &= page == PAGE_SEQ;
-    page_show(0);
-    trail_n = 0;
-    later(NUDGE_MS + 100u);
-    tap(BTN_SEQ);
-    later(NUDGE_MS + 100u);
-    check("  HOME on TRACKS: SOUNDS; SEQ on SOUNDS: STEPS; SEQ on SOUND: STEPS", ok && page == PAGE_SEQ);
-    tap(BTN_SEQ);
-    later(NUDGE_MS + 100u);
-    for (k = 0; k < 4; k++)
-        enc(0, -1);
-    check("  SELECT back from TRACKS: SOUND, then SOUNDS, where it stays", page == PAGE_SOUNDS);
 
     /* ---- the verbs: held + black key n acts on thing n of the set on screen, + white key n on place n; each key side
      * names them (D-1915); ENV + a black key is the palette from any set (D-1914) */
     g1_set(1, 0);
-    check("G1 on SOUND: SEL, PLAY, SAVE held: device n on the black keys (alone, on/off, store), the key side alone",
+    check("G1 on a device page: SEL, PLAY, SAVE held: device n on the black keys (alone, on/off, store), the key side alone",
           g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "on/off")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store"));
     g1_set(2, 0);
@@ -512,13 +694,13 @@ static void held_suite(void)
         ct_key(ct_white((int)s0), 1);
         later(HL_VIEW_MS + 100u);
         hl_bar_text(bar, sizeof bar);
-        enc(1, 1);
+        enc(0, 1);                                      /* (SELECT: the first device to lock, D-1933) */
         later(200u);
         hl_bar_text(b2, sizeof b2);
         ct_key(ct_white((int)s0), 0);
         later(NUDGE_MS + 100u);
         printf("      (a held step: %s; ALGO: %s)\n", bar, b2);
-        check("  a step held: its K1..K4, then ALGO 1/n (its lock stops), ARP and OCT on a line of their own; ALGO: a lock stop's four, ALGO 2/n",
+        check("  a step held: its K1..K4, then ALGO 1/n (its lock stops), ARP and OCT on a line of their own; SELECT: a lock stop's four, ALGO 2/n",
               strstr(bar, "|K1 step ") && knob_row_ok(bar, 1u, "ARP ratchet") && strstr(bar, "|OCT-/+ micro")
               && strstr(b2, "LOCK ") && knob_row_ok(b2, 2u, 0) && !strstr(b2, "ARP"));
     }
@@ -528,19 +710,19 @@ static void held_suite(void)
     check("G1 on SONG: PLAY next, REC 2 s delete, SAVE copy to (entry n on the white keys)",
           page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_REC, HL_REC, HL_KEYS, "delete")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
-    for (n = 0, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every set */
+    for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
         g1_set(n, 0);
         held_down(BTN_ENV, HL_VIEW_MS + 100u);
         ok &= hl_b == HL_ENV && pal_view && hl_side == HL_KEYS;
         held_up(BTN_ENV);
         later(NUDGE_MS + 100u);
     }
-    check("G1: ENV held on SOUNDS, SOUND, TRACKS, STEPS and SONG: the palette on the black keys, from any set", ok);
+    check("G1: ENV held on a device page, TRACKS, STEPS and SONG: the palette on the black keys, from any page", ok);
     for (n = 0, ok = 1; n < 5u; n++) {                  /* GLO held: its bar alone everywhere */
         g1_set(n, 0);
         ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "tempo");
     }
-    check("G1: GLO held on every set: its bar alone (the clock: tempo ..)", ok);
+    check("G1: GLO held on every page: its bar alone (the clock: tempo ..)", ok);
 
     /* ---- OCT under a held verb: its key side's next things; letting go goes back to the first (D-1919) */
     g1_set(2, 0);
@@ -597,7 +779,7 @@ static void held_suite(void)
     held_down(BTN_HOME, HL_VIEW_MS + 100u);
     held_up(BTN_HOME);
     later(NUDGE_MS + 100u);
-    check("  HOME held past its layer then let go: no SOUNDS", page == 0u);
+    check("  HOME held past its layer then let go: nowhere", page == 0u);
     tap(BTN_SEL);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
@@ -667,7 +849,7 @@ static void held_suite(void)
             held_up(NONE_BTNS[n]);
             later(NUDGE_MS + 100u);
         }
-        check("OCT-, OCT+, ARP held alone on SOUND: no layer", !any);
+        check("OCT-, OCT+, ARP held alone on a device page: no layer", !any);
     }
     held_wire(2);
     held_down(BTN_ENV, HL_VIEW_MS + 100u);
@@ -880,7 +1062,7 @@ static void held_modern_suite(void)
                                                          * puts a lock stop's rows in it) */
             later(600u);
             held_snap("modern-step-held");
-            enc(1, 1);
+            enc(0, 1);
             later(300u);
             held_snap("modern-step-locks");
             ct_key(ct_white(0), 0);

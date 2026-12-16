@@ -53,8 +53,6 @@ static uint32_t help_state(void)
         return HS_ENV;
     if (page == PAGE_SONG)
         return HS_SONG;
-    if (page == PAGE_SOUNDS)
-        return HS_SOUNDS;                           /* (MODERN's SOUNDS set) */
     if (page == PAGE_SEQ)
         return sr_on ? HS_STEP : seq_kbd() ? HS_LIVE : seq_module() >= 0 && seq_map() < 0 ? HS_ROLL : HS_DRUM;
     return sb_on ? HS_SANDBOX : HS_DEVICE;
@@ -354,7 +352,7 @@ static void help_sheet_draw(int full)
     char b[HELP_LINE];
     uint32_t n = help_lines(help_tab), i, y, total = n * HC_ROW, win = HC_BOT - HC_TOP;
     uint32_t hs = help_state();
-    const char *title = ctl_modern && hs <= HS_ENV ? (hs ? "TRACKS" : "SOUND") : HS_NAME[hs];   /* (MODERN: its sets' names, G1) */
+    const char *title = ctl_modern && hs == HS_ENV ? "TRACKS" : HS_NAME[hs];   /* (MODERN: TRACKS, D-1914) */
     uint32_t w1 = text_w(&FONT_S, title, -1) + 20u, w2 = HC_IW - w1;
     uint16_t on = help_pct(P_SKY, 75u);
     int t = help_tab != 0;
@@ -364,16 +362,14 @@ static void help_sheet_draw(int full)
         help_ground();
     else
         lcd_fill(HC_IX, HC_TOP, HC_IW, HC_M + HC_W - 2u - HC_TOP, P_PANEL);
-    {                                               /* the bottom line: the scroll only when the rows scroll (D-246); MODERN's
-                                                     * knobs swapped (panel.c: SELECT the tab, ALGO scrolls) */
-        static const char *const F[2][6] = {{"ALGO", " tab   ", "SELECT", " scroll   ", "HOME", " close"},
-                                            {"SELECT", " tab   ", "ALGO", " scroll   ", "HOME", " close"}};
-        static const char *const F2[2][4] = {{"ALGO", " tab   ", "HOME", " close"}, {"SELECT", " tab   ", "HOME", " close"}};
+    {                                               /* the bottom line: the scroll only when the rows scroll (D-246) */
+        static const char *const F[6] = {"ALGO", " tab   ", "SELECT", " scroll   ", "HOME", " close"};
+        static const char *const F2[4] = {"ALGO", " tab   ", "HOME", " close"};
         static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
         if (n > HC_VIS)
-            help_runs(HC_M + HC_W - 20u, F[ctl_modern != 0], FC, 6);
+            help_runs(HC_M + HC_W - 20u, F, FC, 6);
         else
-            help_runs(HC_M + HC_W - 20u, F2[ctl_modern != 0], FC, 4);
+            help_runs(HC_M + HC_W - 20u, F2, FC, 4);
     }
     lcd_fill(HC_IX, HC_M + 2u, w1, 20, t ? P_TRACK : on);          /* the tabs: the one shown sky at 75 % */
     lcd_fill(HC_IX + w1, HC_M + 2u, w2, 20, t ? on : P_TRACK);
@@ -399,7 +395,7 @@ static void help_quick_draw(void)
                                           "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
                                           "k:SEQ|t:+|k:GLO~undo"},
                                          {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",   /* (MODERN, #552) */
-                                          "k:HOME|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
+                                          "k:ENV|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
                                           "k:HOME|t:+|k:OCT-~undo"}};
     const char *const *R = RL[cfg.layout];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
