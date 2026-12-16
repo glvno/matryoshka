@@ -141,6 +141,18 @@ jobs:
         run: |
           python3 tools/gen_font.py
           git diff --exit-code firmware/src/font_bc.h web/public/firmware/matryoshka-font.bin || { echo "::error::font_bc.h / the font area's image are stale: run 'python3 tools/gen_font.py' and commit"; exit 1; }
+      # controls-redesign only (D-1778, revert before merging to main): every device build of this branch is a prototype
+      # for GAUZE, so the device image, its budget and the emulator bridge build MODERN-only (FM1_PROTO_MODERN_ONLY=1,
+      # D-1777); the host checks below run on both layouts with the committed generated files
+      - name: controls-redesign only, the device build MODERN-only (D-1778)
+        if: github.ref_name == 'controls-redesign' || github.base_ref == 'controls-redesign'
+        working-directory: web
+        run: |
+          echo FM1_PROTO_MODERN_ONLY=1 >> "$GITHUB_ENV"
+          mkdir -p ../build/both-gen && (cd .. && cp --parents firmware/src/factory_tier.h firmware/test/factory_region.h web/public/firmware/matryoshka-factory.bin web/public/firmware/factory-sets.json build/both-gen/)
+          FM1_PROTO_MODERN_ONLY=1 npm run export-defs
+          mkdir -p ../build && cp public/firmware/matryoshka-factory.bin ../build/matryoshka-factory-modern-only.bin
+          echo "MODERN-only prototype build (FM1_PROTO_MODERN_ONLY=1, D-1777): CLASSIC left out; never a release. Install with build/matryoshka-factory-modern-only.bin as its factory region. CLASSIC = reinstall 1.44.0." > ../build/MODERN-ONLY.txt
       - name: build the firmware, no warnings, pool headroom >= 8 KB
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
@@ -156,7 +168,13 @@ jobs:
           path: build/budget.json
           if-no-files-found: error
       - name: Host checks selected for this scope
-        run: python3 tools/ci_checks.py run --area firmware
+        env:
+          FM1_PROTO_MODERN_ONLY: ""
+        run: |
+          if [ -d build/both-gen ]; then mkdir -p build/proto-gen && cp --parents firmware/src/factory_tier.h firmware/test/factory_region.h web/public/firmware/matryoshka-factory.bin web/public/firmware/factory-sets.json build/proto-gen/ && cp -r build/both-gen/. .; fi
+          r=0; python3 tools/ci_checks.py run --area firmware || r=$?
+          if [ -d build/proto-gen ]; then cp -r build/proto-gen/. .; fi
+          exit $r
       # controls-redesign only (D-1776): the owner's test packages are uploaded even when a host check is red; the run
       # stays red, and emu:smoke on the exact bytes still comes before any install (D-153). Revert before merging to main.
       - uses: actions/upload-artifact@v4
@@ -169,6 +187,8 @@ jobs:
             build/matryoshka.bin
             build/matryoshka-font.bin
             build/ui-preview.png
+            build/matryoshka-factory-modern-only.bin
+            build/MODERN-ONLY.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
