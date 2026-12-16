@@ -568,8 +568,12 @@ static void held_modern_suite(void)
                     held_snap(nm);
                 }
                 later(NUDGE_MS + 100u);
-                held_down(HL_BTN[b], (b == HL_HOME ? PAL_VIEW_MS : HL_VIEW_MS) + 100u);
+                held_down(HL_BTN[b], HL_VIEW_MS + 100u);
                 n = hl_rows(b, it, &sides, &sig);
+                if (hl_b == b && hl_side == (HL_KEYS | HL_BAR) && bad++ < 12u) {   /* (G1: a key side or a bar, never both) */
+                    snprintf(m, sizeof m, "MODERN: %.4s held in %s: key side and bar together", &HL_NAMES[4u * b], HS_NAME[s]);
+                    check(m, 0);
+                }
                 if (hl_b == b && n) {
                     opened++;
                     t = b * HS_COUNT + s;               /* (the tab in MODERN's lists) */
@@ -582,7 +586,8 @@ static void held_modern_suite(void)
                     }
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
-                        ok = key && b == HL_HOME ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));
+                        ok = key && b == HL_ENV ? pal_view : hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i])));   /* (ENV's
+                                                         * keys: the palette, G1) */
                         for (j = HL_START[k]; j < HL_START[k + 1u]; j++)
                             if (HL_LIST[j] == it[i]) {
                                 pos = j - HL_START[k];
