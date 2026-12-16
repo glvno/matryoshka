@@ -32,7 +32,6 @@ static void screen_back(void) {}                   /* (panel.c's: midi_learn.c l
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }   /* (no palette here: ui.c's NEXT bar) */
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 static int editor_live(void) { return 0; }
-static void sounds_draw(int full) { (void)full; }   /* (pal_ui.c's: MODERN's SOUNDS set, never shown here) */
 /* (Save changes?, #1931: the factory patch after the one shown, as PRESET's next slot) */
 static uint32_t preset_peek(int32_t d, char *name)
 {

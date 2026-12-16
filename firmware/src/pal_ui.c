@@ -68,8 +68,6 @@ static void pal_ui_changed(void)
 {
     if (pal_view)
         pal_due = 1;
-    if (page == PAGE_SOUNDS)
-        ui_dirty = 1;                               /* (MODERN's SOUNDS shows the palette) */
     pal_bar_due = 1;
 }
 
@@ -209,24 +207,6 @@ static void pal_hold(void)
     lcd_fill(PK_KX + pal_hold_px, pk_y(pal_framed) + PK_BLACK - 2u, px - pal_hold_px, 2u, P_REDC);
     lcd_ovl_self = 0;
     pal_hold_px = (uint8_t)px;
-}
-
-/* MODERN's SOUNDS set (G1, D-1914): the palette's eight places under the top bar's patch, each with its number (ENV held +
- * black key n switches to it, held 1 s stores the sound there), the one playing in the accent colour, an empty one dim;
- * PRESET steps the patches. Each text pads its field, so a partial redraw is the whole one without the clear */
-static void sounds_draw(int full)
-{
-    char s[PAL_PJOIN + 8u];
-    uint32_t i;
-    if (full)
-        lcd_fill(0, BAR_H, 240, 240u - BAR_H, C_BG);
-    for (i = 0; i < PAL_N; i++) {
-        s[0] = (char)('1' + i);
-        s[1] = s[2] = ' ';
-        (void)pal_name(s + 3, i);                   /* (an empty place: its number alone) */
-        text_bc(&FONT_S, 8, BAR_H + 26u + i * 22u, s, i == pal_cur ? C_ACC : C_FG, C_BG, 224, TA_LEFT);
-    }
-    text_bc(&FONT_S, 8, 222, HINT_SOUNDS_M, C_HINT, C_BG, 224, TA_LEFT);
 }
 
 /* the sidebar (D-942): the white key ends and their edges, then each black key named (ui.c pal_name, cut at its end to

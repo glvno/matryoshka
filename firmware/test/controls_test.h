@@ -35,6 +35,7 @@ typedef struct {
     int32_t swing8;                                     /* the shown track's pattern playing plays SWING NOTE 8THS (#1930) */
     uint32_t lock, vpg;                                 /* MODERN (#552): a layer locked open (lay_lock_bit); TRACKS' page, a
                                                          * held layer's four (g1s.lay_pg) */
+    int32_t hand;                                       /* MODERN: the step in hand (D-1930), -1 none */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -81,6 +82,7 @@ static void ct_take(ct_snap_t *s)
     s->out_off = out_off;
     s->lock = lay_lock_bit;
     s->vpg = df_pg | (uint32_t)g1s.lay_pg << 1;
+    s->hand = hand_on() ? seq_held : -1;
     s->octave = octave;
     s->tempo = (panel >= 0 ? eng_get_param((uint32_t)panel, FM1_P_TEMPO) : 0) + (int32_t)eng_tempo_global_get();
     s->params = ct_params();
@@ -169,7 +171,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_TRANSPORT: return a->run != b->run;
     case CE_PLAY_ONCE: return a->run != b->run || a->once != b->once;   /* (stopped: the count-in; running: a stop) */
     case CE_RECORD: return a->rec != b->rec;
-    case CE_NEXT_SET: return a->page != b->page;        /* (MODERN, G1: SELECT, the next set or the one before) */
+    case CE_HAND: return a->hand >= 0 && b->hand < 0 && a->page == b->page;   /* (MODERN: SEL + a white key, the step stays
+                                                         * in hand once both are let go, D-1930) */
     case CE_SEQ_SET:                                    /* (MODERN, G1: SEQ, STEPS; on STEPS, TRACKS) */
         return b->page == PAGE_SEQ ? a->page == PAGE_ENV : a->page == PAGE_SEQ;
     case CE_SAVE: return a->saved != b->saved;
@@ -712,7 +715,7 @@ static int ct_enter(uint32_t s, uint32_t v)
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
         if (ctl_modern)
-            set_go(4u);                                 /* (MODERN, G1: the SONG set) */
+            tap(BTN_ENV);                               /* (MODERN: ENV on STEPS, D-1932) */
         else
             tap(BTN_SEL);
         song_cur = 0;
@@ -735,14 +738,6 @@ static int ct_enter(uint32_t s, uint32_t v)
         if (v == 2)
             enc(2, 1);                                  /* (SYSTEM > UPDATE: UPDATE MODE armed for GLO's hold) */
         return page == PAGE_MENU;
-    case HS_SOUNDS:                                     /* (MODERN, G1: the SOUNDS set, HOME's tap; v 1: the 808 Kit, its 12
-                                                         * drum rows in two banks on the keys) */
-        if (v > 1 || !ctl_modern || ct_load(v ? "808 KIT" : "<7PH"))
-            return 0;
-        ct_focus_assembly();
-        tap(BTN_HOME);
-        later(500);
-        return page == PAGE_SOUNDS;
     case HS_SANDBOX:                                    /* (v 1: begun in the menu, a step on the trail: D-243's HOME) */
         if (v > 1 || ct_load("<7PH"))
             return 0;
@@ -942,8 +937,9 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         uint32_t n = ct_white(CT_STEP);
         if (!sr_on)
             ct_key(n, 1);
-        if (r->effect == CE_LOCK)
-            enc(1, 1);                                  /* (ALGO: the device's first page to lock) */
+        if (r->effect == CE_LOCK || (ctl_modern && r->effect == CE_LOCK_PAGE && r->alt[alt].id == 1u))
+            enc(ctl_modern ? 0 : 1, 1);                 /* (ALGO: the device's first page to lock; MODERN: SELECT, the
+                                                         * first device, D-1932) */
         ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? 1 : dir, r->hold);   /* (MODERN's K4: from
                                                          * 100 % on the right) */
         ct_held_lpg = seq_lpg;
@@ -980,8 +976,6 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         } else {
             if (ctl_modern && r->hold == BTN_EDIT && (r->effect == CE_PATTERN_NEW || r->effect == CE_PATTERN_LOAD))
                 enc(1, 1);                              /* (MODERN, G1: EDIT's bar turned to its second four, LOAD and KEEP) */
-            if (r->effect == CE_LOCK)
-                enc(1, 1);                              /* (MODERN's step record: OCT+ held, ALGO to the first lock page) */
             ct_part(&r->alt[alt], r->how, dir, r->hold);
         }
         if (!ctl_modern && (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL))

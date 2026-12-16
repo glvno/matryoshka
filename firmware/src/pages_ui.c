@@ -1019,28 +1019,6 @@ static int pages_select(int32_t s)
     return pages_focus((uint32_t)(((int32_t)pg_cur_dev + s % (int32_t)pg_ndev + (int32_t)pg_ndev) % (int32_t)pg_ndev), 0);
 }
 
-/* MODERN's ALGO (G1, D-1914): along the patch, a device's next page and past its last the next device's first (back:
- * the previous device's last), wrapping */
-static int pages_walk(int32_t s)
-{
-    uint32_t d, g;
-    pages_ensure();
-    if (!pg_ndev || !s)
-        return 0;
-    d = pg_cur_dev;
-    g = pg_cur_page;
-    for (; s > 0; s--)
-        if (++g >= pg_dev[d].npg) {
-            g = 0;
-            d = (d + 1u) % pg_ndev;
-        }
-    for (; s < 0; s++)
-        if (!g--) {
-            d = (d + pg_ndev - 1u) % pg_ndev;
-            g = pg_dev[d].npg - 1u;
-        }
-    return pages_focus(d, g);
-}
 /* ALGO: the next / previous page of the device (wrapping) */
 static int pages_page(int32_t s)
 {
@@ -1654,8 +1632,7 @@ static void head_layout(head_t *h)
             h->ns++;
         h->cs = (uint8_t)(pg_cur_page - gs);
         pg = &pg_page[g0 + gs];
-        caps(ctl_modern ? put(h->a, "SOUND ") : h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);   /* (MODERN: the
-                                                         * set's name first, D-1914) */
+        caps(h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
         if ((h->off = (uint8_t)fx_page_off()) != 0)
             put(h->a + str_len(h->a), MSG_OFF)[0] = 0;
         if (pages_unheaded(pg, &pg_dev[pg_cur_dev]))
@@ -2022,7 +1999,10 @@ static void bar_row(const bar_t *b, uint32_t k, uint32_t r, uint16_t *row, uint3
 static uint32_t toast_until;
 static uint8_t toast_scr;                               /* it is on the screen (the page leaves its rows alone) */
 static uint32_t toast_top = 240u;                       /* its first row while it shows */
-static int toast_wanted(void) { return toast_until && fm1_ms < toast_until && !sb_on && page == 0u; }
+static int toast_wanted(void)                           /* (MODERN: on every page but the settings, D-1934) */
+{
+    return toast_until && fm1_ms < toast_until && !sb_on && (page == 0u || (ctl_modern && page != PAGE_MENU));
+}
 static int toast_up(void) { return toast_scr && toast_wanted(); }
 static void toast_end(void) { toast_until = 0; }
 
@@ -2099,6 +2079,32 @@ static void toast_first(void)
     }
     toast_scr = 1;
     ut_end(UT_TOAST);
+}
+
+/* MODERN (D-1934): the toast over a page that draws itself (STEPS, SONG), after its draw: kept off by the overlay's bar
+ * (lcd_ovl.h OVL_HELD across the whole width from toast_top, toast_clip) so the page's redraws go around it; drawn again
+ * when a held layer took the overlay meanwhile; its time up (or a device page reached), the page whole again */
+static int toast_clip(void) { return lcd_ovl == OVL_HELD && lcd_ovl_kx == 240u && lcd_ovl_by == toast_top; }
+static void toast_over(void)
+{
+    if (!dev_like() && toast_wanted()) {
+        if (lcd_ovl == OVL_NONE) {
+            lcd_ovl = OVL_HELD;
+            lcd_ovl_kx = 240u;
+            lcd_ovl_ky1 = OVL_SY1;
+            lcd_ovl_by = (uint8_t)toast_top;
+            lcd_ovl_self = 1;
+            toast_first();
+            lcd_ovl_self = 0;
+        }
+        return;
+    }
+    if (toast_clip()) {
+        lcd_ovl = OVL_NONE;
+        lcd_ovl_by = 240u;
+        toast_scr = 0;
+        ui_full = 1;
+    }
 }
 
 /* ---- the footer (LK_FH high, sand): the sound's name (N7, snd_name: its engines' presets joined with " + ", each with its

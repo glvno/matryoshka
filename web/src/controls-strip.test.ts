@@ -45,7 +45,7 @@ const tableRows = (s: HelpState, tab: 'state' | 'everywhere', conds = ALL_CONDS)
   sheetRows(s, tab).filter((r): r is ControlRow => 'gesture' in r).filter((r) => conditionHolds(r.when, conds)).map((r) => r.id);
 
 describe('the controls strip is made from the controls table (#554, controls.ts)', () => {
-  it.each(HELP_STATES.filter((x) => x !== 'sounds'))('%s: the state\'s rows and its EVERYWHERE rows, in the table\'s order', (s) => {   // (SOUNDS: MODERN's alone)
+  it.each(HELP_STATES)('%s: the state\'s rows and its EVERYWHERE rows, in the table\'s order', (s) => {
     const v = stripView(at(s));
     expect(v.state).toBe(s);
     expect(v.name).toBe(HELP_STATE_NAME[s]);

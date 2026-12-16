@@ -21,8 +21,6 @@ static const char *patch_label;
                                                  * of settings are drawn as a device page (pages_ui.c menu_rows_page); INFO
                                                  * and GUIDE are a list and a text under the area's header */
 #define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw); MODERN: TRACKS */
-#define PAGE_SOUNDS 10u                         /* MODERN (G1, D-1914): the SOUNDS set, the palette and the patches (pal_ui.c
-                                                 * sounds_draw) */
 static uint8_t page;                            /* 0: the device page, 5 the menu (6, GLO's own page, went into it: #395), 8 the SEQ page, 9 the environment,
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
 static void seq_bar(void);
@@ -33,7 +31,6 @@ static uint8_t booting = 1;                     /* the loading screen is up (mai
 static uint8_t sb_on;                           /* sandbox mode (sandbox_ui.c): the device page shows the editor's page instead */
 static void sandbox_draw(int full);
 static void sandbox_bar(void);
-static void sounds_draw(int full);              /* (pal_ui.c: MODERN's SOUNDS set) */
 
 /* the settings' rows (menu.c; the menu's pages show them as device pages: pages_ui.c menu_rows_page) */
 #include "device_identity.h"
@@ -586,7 +583,7 @@ static void header_draw_now(void)
         p[str_len(num)] = 0;
         bar_text(b, C_RED);
     } else {
-        char b[40], num[12], *p = page == PAGE_SOUNDS ? put(b, "SOUNDS ") : b;   /* (MODERN's SOUNDS: the set's name first) */
+        char b[40], num[12], *p = b;
         if (cur_preset < bank_slots && !booting) {   /* the slot's number (1..60, 64 without the pattern store) before the name */
             fmt_int(num, (int32_t)cur_preset + 1);
             if (cur_preset < 9u)
@@ -718,8 +715,6 @@ static void view_draw(int full)                 /* whichever page is showing */
         song_draw(full);
     else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
-    else if (page == PAGE_SOUNDS)
-        sounds_draw(full);
     else if (sb_on && page == 0u)
         sandbox_draw(full);
     else

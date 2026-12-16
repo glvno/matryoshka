@@ -42,7 +42,7 @@ export const BIND_CONDITIONS = [   // (at most 63: a row keeps one in 6 bits)
   'sb', 'fill', 'seq_rec', 'erase', 'browser', 'oct_banks', 'drum_banks', 'sr', 'sr_mapless', 'drum_nsr', 'play_keys',
   'npk_nsr', 'npk_nsr_held', 'keep', 'undo', 'learning', 'held_step', 'held_step_nsr', 'no_step_nsr', 'lock_page',
   'held_drum', 'held_roll', 'roll', 'module', 'sr_roll', 'menu_page', 'list', 'live_keys', 'rec_white', 'help',
-  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'live_rec', 'paged', 'verb_held', 'drum',
+  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'live_rec', 'paged', 'verb_held', 'drum', 'hand',
 ] as const;
 
 const ELSEWHERE: Page[] = ['device', 'menu', 'env', 'song', 'other'];
@@ -168,12 +168,13 @@ export const CLASSIC: Layout = {
   ],
 };
 
-/** the modern layout: G1, "set, thing, verb" (michael glaviano, 2026-12-16, D-1914..D-1921). SELECT steps the set (SOUNDS,
- *  SOUND, TRACKS, STEPS, SONG; the SOUNDS page is 'other'), SEQ jumps to STEPS (on STEPS to TRACKS), HOME back and else to
- *  SOUNDS. A verb button held + black key n acts on thing n of the set on screen, + white key n on place n (dev_key, copy_key ..); OCT under it
- *  shows the next things (page_keys), back to the first when it is let go. A button's own job happens on its release after
- *  a tap ('unless'); held until its layer shows, its release does nothing (held_ui.c marks it used); combinations act at
- *  once. A knob turn needs at most one held control (owner, 2026-12-14; checkOneHeld) */
+/** the modern layout: G1, "thing, verb" (michael glaviano, 2026-12-16, D-1914..D-1921, D-1930..D-1936). SELECT picks down
+ *  the list on screen, ALGO turns sideways to its next page (D-1932); SEQ jumps to STEPS (on STEPS to TRACKS), ENV on either to
+ *  SONG and back; HOME back, else to the first device page. A verb button held + black key n acts on thing n of the page on
+ *  screen, + white key n on place n (dev_key, copy_key, hand ..); OCT under it shows the next things (page_keys), back to the
+ *  first when it is let go. A button's own job happens on its release after a tap ('unless'); held until its layer shows,
+ *  its release does nothing (held_ui.c marks it used); combinations act at once. A knob turn needs at most one held control
+ *  (owner, 2026-12-14; checkOneHeld) */
 export const MODERN: Layout = {
   key: 'modern',
   edges: [
@@ -192,12 +193,12 @@ export const MODERN: Layout = {
     { on: 'release OCT', if: 'oct_banks', fire: 'drum_bank', uses: 'eat', rows: ['drum-bank'] },
     { on: 'release OCT', pages: ['seq'], if: 'npk_nsr_held', fire: 'micro', uses: 'eat', rows: ['held-micro'] },
     { on: 'release OCT', pages: ['seq'], if: '!play_keys', fire: 'row_offset', rows: ['held-row-offset'] },
-    { on: 'release OCT', pages: ['seq'], if: 'npk_nsr', fire: 'steps_page', uses: 'eat', rows: ['steps-page'] },
     { on: 'release OCT', fire: 'octave', rows: ['octave'] },
     { on: 'release SEQ', fire: 'seq_set', uses: 'unless', rows: ['env'] },
     { on: 'release SEQ', fire: 'fresh' },
     { on: 'press SEL', fire: 'fresh' },
     { on: 'press ENV', fire: 'fresh' },
+    { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'song_jump', uses: 'unless', rows: ['song-page', 'song-back'] },
     { on: 'press REC', pages: ['seq'], if: '!take', fire: 'rec_ring' },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
@@ -209,7 +210,8 @@ export const MODERN: Layout = {
     { on: 'pass', fire: 'page_hold' },
     { on: 'pass', fire: 'glo_hold', inside: ['menu-run', 'clear-all'] },
     { on: 'press HOME', fire: 'fresh' },
-    { on: 'release HOME', pages: ['seq'], if: 'sr', fire: 'sr_stop', uses: 'unless' },
+    { on: 'release HOME', pages: ['seq'], if: 'hand', fire: 'hand_drop', uses: 'unless' },
+    { on: 'release HOME', pages: ['seq'], if: 'sr', fire: 'sr_stop', uses: 'unless else' },
     { on: 'release HOME', if: 'learning', fire: 'learn_end', uses: 'unless else', rows: ['learn-end'] },
     { on: 'release HOME', fire: 'home', uses: 'unless else', rows: ['home', 'list-home', 'menu-back'] },
     { on: 'press PLAY', fire: 'fresh' },
@@ -217,6 +219,7 @@ export const MODERN: Layout = {
   ],
   knobs: [
     { on: 'turn K1-K4', held: 'HOME', if: 'live_rec', fire: 'erase_locks', uses: 'held stop', rows: ['erase-locks'] },
+    { on: 'turn PRESET', held: 'ENV', fire: 'patch', uses: 'held stop', rows: ['patch'] },
     { on: 'turn ALGO', held: 'GLO', fire: 'lay_page', uses: 'held eat' },
     { on: 'turn K1-K4', held: 'GLO', if: '!sb', fire: 'layer_knobs', uses: 'held stop',
       rows: ['play-page'] },
@@ -224,23 +227,23 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', held: 'EDIT', pages: ['seq'], fire: 'edit_knobs', uses: 'held stop',
       rows: ['shift', 'shift-row', 'swing-note', 'pattern-double', 'pattern-load', 'pattern-new'] },
     { on: 'pass', pages: ['menu'], fire: 'menu_knobs', inside: ['menu-areas', 'menu-pages', 'menu-scroll'] },
-    { on: 'turn SELECT', if: '!sb', fire: 'next_set', uses: 'eat', rows: ['seq'] },
-    { on: 'turn PRESET', pages: ['other'], fire: 'patch', uses: 'stop', rows: ['patch'] },
     { on: 'turn PRESET', pages: ['seq', 'env'], fire: 'pattern', uses: 'stop', rows: ['pattern'] },
     { on: 'turn PRESET', pages: ['device'], fire: 'device_preset', uses: 'stop', rows: ['device-presets'] },
     { on: 'pass', pages: ['device'], if: 'sb', fire: 'sandbox_knobs', uses: 'stop', inside: ['sb-adjust'] },
     { on: 'pass', pages: ['song'], fire: 'song_knobs', uses: 'stop',
       inside: ['song-entry', 'song-pattern', 'song-add', 'song-shift', 'song-repeat', 'song-play', 'song-sel'] },
-    { on: 'turn ALGO', held: 'OCT+', pages: ['seq'], if: 'sr', fire: 'lock_page', uses: 'held eat', rows: ['sr-lock-pages'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'sr', fire: 'sr_select', uses: 'eat', rows: ['sr-cursor'] },
-    { on: 'turn ALGO', pages: ['seq'], if: 'step_on', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
+    { on: 'turn SELECT', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_dev', uses: 'eat', rows: ['lock-devices'] },
+    { on: 'turn ALGO', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'lock_page_m', fire: 'lock', uses: 'eat', rows: ['lock-rows'] },
     { on: 'turn K2 K3', pages: ['seq'], if: 'sr_roll', fire: 'sr_step', uses: 'eat', rows: ['sr-velocity', 'sr-length'] },
     { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'sr_roll', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'eat', rows: ['held-move', 'held-velocity', 'held-length', 'held-cond'] },
-    { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
+    { on: 'turn SELECT', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
+    { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'steps_page', uses: 'eat', rows: ['steps-page'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'no_step_nsr', fire: 'track_knobs', uses: 'eat', rows: ['track-knobs'] },
-    { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track'] },
+    { on: 'turn SELECT', pages: ['env'], fire: 'track_pick', uses: 'eat', rows: ['track'] },
+    { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track-page'] },
     { on: 'turn K1-K4', pages: ['env'], fire: 'page_rows', uses: 'eat', rows: ['track-defaults', 'clear-all'] },
     { on: 'pass', pages: ['menu', 'seq', 'song', 'env', 'other'], if: '!menu_page', fire: 'none', uses: 'stop' },
     { on: 'turn ALGO', if: 'list', fire: 'list_page', uses: 'eat', rows: ['list-pages'] },
@@ -256,6 +259,7 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'REC', pages: ['env'], if: 'live_keys', fire: 'arm_ring', uses: 'held stop', rows: ['arm', 'clear'] },
     { on: 'down black', held: 'SEL', pages: ['env'], if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
     { on: 'down black', held: 'SEL', pages: ['seq'], if: 'drum', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    { on: 'down white', held: 'SEL', pages: ['seq'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },
     { on: 'down black', held: 'SEL', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['arm-device'] },
     { on: 'down black', held: 'PLAY', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['fx-switch'] },
     { on: 'down black', held: 'SAVE', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['store'] },

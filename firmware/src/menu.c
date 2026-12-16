@@ -683,14 +683,6 @@ static int menu_home(void)
 static void menu_knobs(const int32_t *st)
 {
     uint32_t a = menu_area(), p0 = MA_P0[a], n = MA_P0[a + 1u] - p0;
-    if (ctl_modern) {                           /* (MODERN, G1: ALGO along every page, the areas in one line; on the GUIDE it
-                                                 * scrolls, HOME leaves it; SELECT nothing) */
-        if (menu_pg == MP_GUIDE)
-            manual_scroll(st[1]);
-        else if (st[1])
-            menu_go((menu_pg + (st[1] > 0 ? 1u : MP_COUNT - 1u)) % MP_COUNT);
-        return;
-    }
     if (st[0])
         menu_go(MA_P0[(a + (st[0] > 0 ? 1u : MA_COUNT - 1u)) % MA_COUNT]);
     else if (st[1] && n > 1u)
