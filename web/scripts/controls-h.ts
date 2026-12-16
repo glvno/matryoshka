@@ -259,6 +259,8 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   for (const r of held) {
     if (!r.side) throw new Error(`controls: ${r.id} is held with ${r.gesture.hold} but has no words for its held layer (SIDE)`);
     if (!/^\S+ \S/.test(r.side) || !/^[ -~]+$/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" are not "CONTROL word" in ASCII`);
+    // a knob row (D-1926): ALGO on a bar is only its page marker (held_ui.c hv_page), never part of an entry
+    if (/ALGO/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" name ALGO, which a bar shows only as its page marker`);
   }
   if (CONDITIONS.length >= 64) throw new Error('controls: HL_COND keeps a condition in 6 bits');
   const heldTabs = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {

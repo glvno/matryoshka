@@ -33,7 +33,8 @@ typedef struct {
     uint32_t br;                                        /* the stored patterns' browser's cursor (#1202 G8), 0 closed */
     int32_t rowoff_sum;                                 /* every Drum map's row offsets, off1..off8 (D-844), Q16 */
     int32_t swing8;                                     /* the shown track's pattern playing plays SWING NOTE 8THS (#1930) */
-    uint32_t lock, vpg;                                 /* MODERN (#552): a layer locked open (lay_lock_bit); TRACKS' page */
+    uint32_t lock, vpg;                                 /* MODERN (#552): a layer locked open (lay_lock_bit); TRACKS' page, a
+                                                         * held layer's four (g1s.lay_pg) */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -79,7 +80,7 @@ static void ct_take(ct_snap_t *s)
                        cfg.quantize);
     s->out_off = out_off;
     s->lock = lay_lock_bit;
-    s->vpg = df_pg;
+    s->vpg = df_pg | (uint32_t)g1s.lay_pg << 1;
     s->octave = octave;
     s->tempo = (panel >= 0 ? eng_get_param((uint32_t)panel, FM1_P_TEMPO) : 0) + (int32_t)eng_tempo_global_get();
     s->params = ct_params();
@@ -309,7 +310,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_NOTE_COPY: return a->notes_n > b->notes_n && a->page == b->page;
     case CE_STEP_VALUES: return (a->vel_sum != b->vel_sum || a->len_sum != b->len_sum || a->chance_sum != b->chance_sum
                                  || a->pitch_sum != b->pitch_sum || a->cond_n != b->cond_n) && a->page == b->page;
-    case CE_DEFAULTS_PAGE: return a->vpg != b->vpg && a->page == b->page;
+    case CE_KNOB_PAGE: return a->vpg != b->vpg && a->page == b->page;
     default: return 0;
     }
 }
@@ -366,6 +367,7 @@ static void ct_reset(void)
     g1s.ring_t0 = 0;
     erase_key = -1;
     df_pg = 0;
+    g1s.lay_pg = 0;
     pg_list_btn = -1;
     song_sel = 0;
     song_cur = 0;
