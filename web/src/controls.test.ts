@@ -47,7 +47,7 @@ describe('the controls table (#553)', () => {
       'SELECT', 'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
       'REC held + a white key held 2 s', 'PLAY held + a black key', 'SAVE held + a white key']);
     expect(g('undo')).toBe('HOME held + OCT-');
-    expect(g('clear-all')).toBe('K4 on CLEAR ALL');
+    expect(g('clear-all')).toBe('K4');
     expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });
   });
   it('controls.h is what export-defs writes from it (npm run export-defs)', () => {

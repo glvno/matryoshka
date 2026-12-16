@@ -614,7 +614,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   clear: { gesture: { hold: 'REC', do: [BLACK], how: 'hold 2 s' }, does: 'clear pattern', plain: 'clear track n’s pattern', sheet: { env: 42 }, side: '-', hint: undefined,
     help: 'on TRACKS: REC and black key n held 2 s while a line fills under the top bar (CLEAR P01 OF BASS?): track n’s pattern is cleared, its arm as before. Let go sooner, nothing. Undo takes it back',
     strip: 'hold 2 s to clear track n’s pattern' },
-  'clear-all': { gesture: { do: [K('4')], where: 'on CLEAR ALL' }, does: 'arm clear all', plain: 'clear every pattern and song', sheet: { env: 70 }, side: undefined,
+  'clear-all': { gesture: { do: [K('4')] }, does: 'arm clear all', plain: 'clear every pattern and song', sheet: { env: 70 }, side: undefined,
     help: 'on TRACKS, ALGO to the track’s second four: K4 CLEAR ALL turned right arms it, GLO held 2 s then clears every pattern of every track and every song (PATTERNS + SONGS CLEARED)',
     strip: 'arm CLEAR ALL, then hold GLO 2 s' },
   'pattern-browse': false,

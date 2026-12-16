@@ -845,7 +845,7 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"pattern-load", CE_PATTERN_LOAD, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 1, 0}}},
     {"pattern-copy", CE_PATTERN_COPY, CH_NONE, 9, CW_PRESS, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
     {"clear", CE_CLEAR, CH_NONE, 13, CW_HOLD2S, 0, 1, 0, 2, {{CK_BLACK, 0, 0}}},
-    {"clear-all", CE_CLEAR_ALL, CH_NONE, CH_NONE, CW_PRESS, 2, 1, 0, 2, {{CK_KNOBS, 8, 0}}},
+    {"clear-all", CE_CLEAR_ALL, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 8, 0}}},
     {"pattern-double", CE_PATTERN_DOUBLE, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 8, 0}}},
     {"shift", CE_SHIFT, CH_NONE, 6, CW_PRESS, 0, 2, 0, 2, {{CK_KNOBS, 1, 0}, {CK_KNOBS, 2, 0}}},
     {"swing-note", CE_SWING_NOTE, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 4, 0}}},
