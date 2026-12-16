@@ -535,11 +535,11 @@ const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, numbe
 const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   play: { everywhere: at(10, HELP_STATES) },
   rec: { everywhere: at(20, ['sounds', 'device', 'env', 'live', 'song', 'menu']),
-    help: 'on every set but STEPS, and it never changes the page. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
+    help: 'on every set but STEPS. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },
   save: { everywhere: g1(30), help: 'the patch into its slot, with the panel settings, when SAVE is let go after a tap (held, it is a verb: SAVE + a key)' },
-  home: { does: 'back, then SOUNDS', everywhere: at(5, [...G1_SETS, 'menu']),
-    help: 'back one step, on release: out of the settings, an effect page FX opened, a Page button’s list, MIDI learn, the help, a card; on a device page to its first page, then the patch’s first device. With nothing to go back from, the SOUNDS set', strip: 'go back; with nothing to go back from, SOUNDS' },
+  home: { does: 'back, then SOUNDS', everywhere: at(5, [...G1_SETS.filter((s) => s !== 'sounds'), 'menu']),
+    help: 'back one step, on release: out of the settings, an effect page FX opened, a Page button’s list, MIDI learn, the help, a card. With nothing to go back from, the SOUNDS set', strip: 'go back; with nothing to go back from, SOUNDS' },
   glo: { everywhere: at(50, [...G1_SETS, 'sandbox']), help: 'the settings, when GLO is let go after a tap; GLO again goes back. Held, its bar: K1..K4 the tempo, the time signature, the click, TEMPO IS; ALGO turns it to QUANTIZE, PREVIEW, COUNT-IN and ONCE' },
   env: { gesture: { do: [B('SEQ')] }, does: 'TRACKS', plain: 'jump to the TRACKS set', everywhere: g1(60, 'env'), hint: 'SEQ tracks',
     help: 'the TRACKS set: every Steps track, the one in view with its LENGTH, RATE, SWING and GATE on K1..K4 (ALGO: its SWING NOTE, CLEAR ALL, then the next track). A patch with no Steps track says NO TRACK', strip: 'jump to TRACKS' },
@@ -562,7 +562,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   solo: { gesture: { hold: 'SEL', do: [BLACK] }, everywhere: undefined, sheet: { env: 45, drum: 45 }, side: 'BLACK solo',
     help: 'on TRACKS: track n alone plays (again: the mutes from before); on a drum grid, row n' },
   'play-once': false,   /* (rec-page: GLO held, ALGO, K4 ONCE) */
-  fill: { gesture: { do: [B('ARP')], how: 'held' }, does: 'fill; tap: to end', plain: 'FILL while ARP is held; tapped, to the end of the pass', everywhere: at(137, G1_SEQ), side: undefined,
+  fill: { gesture: { do: [B('ARP')], how: 'held' }, does: 'fill; tap: to end', plain: 'FILL while ARP is held; tapped, to the end of the pass', everywhere: at(137, G1_SEQ.filter((s) => s !== 'step')), side: undefined,
     help: 'on the sequencer’s sets: while ARP stays down the notes with a FILL trig condition play and the NOT FILL ones rest. ARP tapped: each track plays its FILL notes until its pattern next starts again' },
   'fill-latch': false,   /* (fill: ARP tapped) */
   undo: { gesture: { hold: 'HOME', do: [B('OCT-')] }, does: 'undo', plain: 'undo the last take, step record, clear, move or copy', side: 'OCT- undo', everywhere: at(139, [...G1_SETS, 'menu']),
@@ -592,7 +592,8 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'roll-view': false,
   'drum-bank-seq': false,   /* (row-select: ALGO past the 8 rows shown) */
   'row-drone': false,   /* (held-length: a length round the loop) */
-  'held-chance-select': false,   /* (held-cond: K4 is chance, then the conditions) */
+  'held-chance-select': false,
+  'held-cond': { does: 'chance, cond', plain: 'the held note’s chance, then its trig conditions', sheet: { drum: 125, step: 78 }, effect: 'chance', hint: 'K4 chance' },
   'roll-pitch': { gesture: { do: [E('ALGO')] }, does: 'a pitch', sheet: { roll: 80 }, side: undefined, hint: 'ALGO pitch', help: 'the roll’s pitch the held step and the cursor edit, one at a time; the roll follows' },
   pen: false,
   track: { sheet: { env: 10 }, hint: 'ALGO track', help: 'the track in view: its LENGTH, RATE, SWING, GATE, then its SWING NOTE and CLEAR ALL, then the next track (the keys play it, STEPS shows it)' },
@@ -600,9 +601,9 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   tie: false,
   'held-ratchet': { gesture: { hold: 'step', do: [B('ARP')] }, hint: 'ARP ratchet' },
   'held-micro': { help: 'the held note 1/24 of a step earlier or later a press (up to 23/24); in step record on the roll OCT- held + K1' },
-  'lock-pages': { does: 'locks', plain: 'a device page’s rows in the held step’s bar, to lock', sheet: { drum: 150, step: 80 },
+  'lock-pages': { does: 'locks', plain: 'a device page’s rows in the held step’s bar, to lock', sheet: { drum: 150 },
     help: 'the held step’s bar shows the next page of the device the track plays, its four rows at the step’s values; ALGO on, the next page, back to the step’s own values. The grid stays' },
-  'lock-rows': { sheet: { drum: 160, step: 80.5 }, help: 'on a lock page in the bar: that row locked on the held step (P-lock); turned back to the row’s normal value, the lock goes' },
+  'lock-rows': { sheet: { drum: 160 }, help: 'on a lock page in the bar: that row locked on the held step (P-lock); turned back to the row’s normal value, the lock goes' },
   'song-page': false,
   'pattern-new': { gesture: { hold: 'EDIT', do: [K('2')] }, does: 'KEEP a copy', side: 'ALGO,K2 keep', sheet: { drum: 74, roll: 64 },
     help: 'EDIT held on STEPS, ALGO to its second four: K2 KEEP turned right keeps a copy of the pattern in the pattern store' },
@@ -613,7 +614,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   clear: { gesture: { hold: 'REC', do: [BLACK], how: 'hold 2 s' }, does: 'clear pattern', plain: 'clear track n’s pattern', sheet: { env: 42 }, side: '-', hint: undefined,
     help: 'on TRACKS: REC and black key n held 2 s while a line fills under the top bar (CLEAR P01 OF BASS?): track n’s pattern is cleared, its arm as before. Let go sooner, nothing. Undo takes it back',
     strip: 'hold 2 s to clear track n’s pattern' },
-  'clear-all': { gesture: { do: [K('4')] }, does: 'arm clear all', plain: 'clear every pattern and song', sheet: { env: 70 }, side: undefined, where: 'on CLEAR ALL',
+  'clear-all': { gesture: { do: [K('4')], where: 'on CLEAR ALL' }, does: 'arm clear all', plain: 'clear every pattern and song', sheet: { env: 70 }, side: undefined,
     help: 'on TRACKS, ALGO to the track’s second four: K4 CLEAR ALL turned right arms it, GLO held 2 s then clears every pattern of every track and every song (PATTERNS + SONGS CLEARED)',
     strip: 'arm CLEAR ALL, then hold GLO 2 s' },
   'pattern-browse': false,

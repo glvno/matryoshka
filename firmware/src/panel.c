@@ -1811,8 +1811,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             }
             break;
         }
-        case BF_KNOBS_ERASE_LOCKS:                  /* MODERN: SEQ + REC + a knob erases its row's locks as it plays (as
-                                                     * CLASSIC's SEQ + a knob while REC records, seq_lrec_turn) */
+        case BF_KNOBS_ERASE_LOCKS:                  /* MODERN: HOME held + a knob during a take erases its row's locks as it
+                                                     * plays (as CLASSIC's SEQ + a knob while REC records, seq_lrec_turn) */
             ring_stop(0);
             /* fall through */
         case BF_KNOBS_PAGE_ROWS:                    /* K1..K4: the rows of the page in focus, relative */
@@ -1828,7 +1828,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                 if ((rr = seq_lrec_turn(k, c, fast)) != 0) {   /* a device page while REC records: a P-lock on the step
                                                      * playing, not the row's normal value (#519 Q2); SEQ held: erased */
                     if (rr == 2)
-                        seq_held_used = 1;
+                        bind_mark(ctl_modern ? BTN_HOME : BTN_SEQ);   /* (the erase's held button: its release does nothing) */
                     continue;
                 }
                 if ((rr = pages_turn(k, c, fast, fine, &mod, &par, &v)) < 0)

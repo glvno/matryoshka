@@ -45,7 +45,7 @@ const tableRows = (s: HelpState, tab: 'state' | 'everywhere', conds = ALL_CONDS)
   sheetRows(s, tab).filter((r): r is ControlRow => 'gesture' in r).filter((r) => conditionHolds(r.when, conds)).map((r) => r.id);
 
 describe('the controls strip is made from the controls table (#554, controls.ts)', () => {
-  it.each(HELP_STATES)('%s: the state\'s rows and its EVERYWHERE rows, in the table\'s order', (s) => {
+  it.each(HELP_STATES.filter((x) => x !== 'sounds'))('%s: the state\'s rows and its EVERYWHERE rows, in the table\'s order', (s) => {   // (SOUNDS: MODERN's alone)
     const v = stripView(at(s));
     expect(v.state).toBe(s);
     expect(v.name).toBe(HELP_STATE_NAME[s]);
@@ -272,15 +272,15 @@ describe('ControlsStrip draws chips as the FM-1\'s sheet does', () => {
     expect(v.title).toBe(stateTitle(st, 'modern'));
   });
 
-  it('the strip draws the layout it is given: ENV is the track\'s defaults in MODERN, the environment in CLASSIC', () => {
+  it('the strip draws the layout it is given: the environment is TRACKS in MODERN (G1), the environment in CLASSIC', () => {
     const s = new ControlsStrip();
     s.draw(at('env'), 'emu', null, 'modern');
     expect(s.el.dataset.layout).toBe('modern');
-    expect(s.el.querySelector('[data-row="def-pages"]'), 'MODERN: the defaults pages').not.toBeNull();
-    expect(s.el.querySelector('.cs-sub')!.textContent).toBe('on the track’s defaults (ENV)');
+    expect(s.el.querySelector('[data-row="track-defaults"]'), 'MODERN: the track\'s values on K1..K4').not.toBeNull();
+    expect(s.el.querySelector('.cs-sub')!.textContent).toBe('on TRACKS (SEQ)');
     s.draw(at('env'), 'emu', null, 'classic');
     expect(s.el.dataset.layout).toBe('classic');
-    expect(s.el.querySelector('[data-row="def-pages"]'), 'CLASSIC: redrawn without them').toBeNull();
+    expect(s.el.querySelector('[data-row="track-defaults"]'), 'CLASSIC: redrawn without them').toBeNull();
     expect(s.el.querySelector('.cs-sub')!.textContent).toBe(HELP_STATE_TITLE.env);
   });
 });

@@ -369,7 +369,7 @@ static uint32_t drum_rows_now(uint8_t *map, uint8_t *row)
 static int drum_bank_oct(void)
 {
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
-    return (page == 0 || page == PAGE_ENV) && drum_rows_now(map, row) > DRUM_KEYS;
+    return (page == 0 || page == PAGE_ENV || page == PAGE_SOUNDS) && drum_rows_now(map, row) > DRUM_KEYS;   /* (SOUNDS: MODERN's) */
 }
 /* the rows of n the bank control pages here, list rows *first .. the end returned - 1: on the SEQ page the grid's 8 while
  * its list has more than 8, elsewhere (the lock view too: a device page, P2) the black keys' 11 while they reach more than

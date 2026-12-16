@@ -38,6 +38,7 @@ typedef struct {
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
 static uint32_t ct_held_lpg;                            /* ALGO's lock stop (seq_lpg) just before a held step's release */
+static uint32_t ct_eff;                                 /* the effect of the row ct_drive drives */
 
 static uint32_t ct_fnv(uint32_t h, uint32_t v) { return (h ^ v) * 0x01000193u; }
 static uint32_t ct_params(void)
@@ -617,23 +618,31 @@ static int ct_enter(uint32_t s, uint32_t v)
         }
         return 0;
     case HS_ENV:
+        if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ, a patch with Steps tracks: <7PH; the
+                                                         * 808 Kit, its 12 drum rows in two banks on the keys) */
+            if (v > 1 || ct_load(v ? "808 KIT" : "<7PH"))
+                return 0;
+            tap(BTN_SEQ);
+            later(500);
+            return page == PAGE_ENV;
+        }
         if (v == 2) {
             if (!ct_fx_load())
                 return 0;
-            tap(ctl_modern ? BTN_SEQ : BTN_ENV);             /* (MODERN: SEQ, TRACKS) */
+            tap(BTN_ENV);
             return page == PAGE_ENV;
         }
         if (v == 3) {                                   /* the 808 Kit: the keys reach its DRUMS, 12 rows in two banks (D-520) */
             if (ct_load("808 KIT"))
                 return 0;
-            tap(ctl_modern ? BTN_SEQ : BTN_ENV);
+            tap(BTN_ENV);
             later(500);
             return page == PAGE_ENV;
         }
         if (v > 1 || ct_load(v ? "<7PH" : "ORACLE V"))
             return 0;
         ct_focus_assembly();
-        tap(ctl_modern ? BTN_SEQ : BTN_ENV);
+        tap(BTN_ENV);
         later(500);
         return page == PAGE_ENV;
     case HS_DRUM:                                       /* the 808 Kit's DRUMS, 16 and 32 steps; <7PH's drums (two tracks); the
@@ -716,8 +725,9 @@ static int ct_enter(uint32_t s, uint32_t v)
         if (v == 2)
             enc(2, 1);                                  /* (SYSTEM > UPDATE: UPDATE MODE armed for GLO's hold) */
         return page == PAGE_MENU;
-    case HS_SOUNDS:                                     /* (MODERN, G1: the SOUNDS set, HOME's tap) */
-        if (v || !ctl_modern || ct_load("<7PH"))
+    case HS_SOUNDS:                                     /* (MODERN, G1: the SOUNDS set, HOME's tap; v 1: the 808 Kit, its 12
+                                                         * drum rows in two banks on the keys) */
+        if (v > 1 || !ctl_modern || ct_load(v ? "808 KIT" : "<7PH"))
             return 0;
         ct_focus_assembly();
         tap(BTN_HOME);
@@ -781,10 +791,14 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ct_down(p->id);
             later(how == CW_HOLD2S ? 2100u : 1100u);
             ct_up(p->id);
-        } else if (how == CW_HELD) {                    /* FX held while a key plays */
+        } else if (how == CW_HELD) {                    /* FX held while a key plays (MODERN, G1: ARP held past a tap) */
             ct_down(p->id);
-            ct_key(ct_white(CT_STEP), 1);
-            ct_key(ct_white(CT_STEP), 0);
+            if (ctl_modern && p->id == BTN_ARP)
+                later(HL_VIEW_MS + 100u);
+            else {
+                ct_key(ct_white(CT_STEP), 1);
+                ct_key(ct_white(CT_STEP), 0);
+            }
             ct_up(p->id);
         } else if (how == CW_TWICE) {                   /* (pressed again soon after its release: the FILL latch, #1903;
                                                          * first past any earlier tap's window) */
@@ -803,16 +817,22 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ;
         enc(2u + k, dir);
         break;
-    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; else step 3's) */
-        k = hold == 11u ? ct_white(0) : ct_white(CT_STEP);
+    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; MODERN's REC on SONG: entry 1; else step
+                                                         * 3's) */
+        k = hold == 11u || (ctl_modern && page == PAGE_SONG && hold == 13u) ? ct_white(0) : ct_white(CT_STEP);
         ct_key(k, 1);
+        if (how == CW_HOLD2S)                           /* (MODERN: REC + white key n held 2 s, entry n deleted) */
+            later(2100);
         ct_key(k, 0);
         break;
-    case CK_BLACK:                                      /* (REC / SEQ held: track 1; else a second row; b:N black key N) */
-        k = p->n ? ct_black(p->n - 1) : ct_black(hold == 13u || hold == 11u ? 0 : 1);
+    case CK_BLACK:                                      /* (REC / SEQ held: track 1; MODERN's PLAY + a device's key: the device
+                                                         * in view, an effect in the fixture; else a second row; b:N black key N) */
+        k = p->n ? ct_black(p->n - 1) : ct_eff == CE_FX_SWITCH && ctl_modern ? ct_black((int)pg_cur_dev)
+            : ct_black(hold == 13u || hold == 11u ? 0 : 1);
         ct_key(k, 1);
-        if (how == CW_HOLD1S)                           /* (HOME + a black key held 1 s: the palette's save) */
-            later(1100);
+        if (how == CW_HOLD1S || how == CW_HOLD2S)       /* (HOME + a black key held 1 s: the palette's save; MODERN's REC + a
+                                                         * track's key held 2 s: its pattern cleared) */
+            later(how == CW_HOLD2S ? 2100u : 1100u);
         ct_key(k, 0);
         break;
     case CK_ANY:
@@ -853,6 +873,17 @@ static uint32_t ct_note_key(void)
 static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
 {
     ct_held_lpg = seq_lpg;
+    ct_eff = r->effect;
+    if (ctl_modern && r->effect == CE_CLEAR_ALL) {     /* (MODERN, G1: on TRACKS ALGO to the track's second four, K4 CLEAR
+                                                         * ALL right arms it, GLO held 2 s clears) */
+        enc(1, 1);
+        enc(5, 1);
+        ct_down(BTN_GLO);
+        later(2100);
+        ct_up(BTN_GLO);
+        later(50);
+        return;
+    }
     if ((r->effect == CE_UNDO || r->effect == CE_REDO) && ct_mod >= 0) {   /* (#333: a change to take back, made as a take would;
                                                          * MODERN's redo: taken back first) */
         eng_undo_begin(0);
@@ -936,8 +967,11 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
             blocks(50);
             loop();
             ct_up(r->alt[alt].id);
-        } else
+        } else {
+            if (ctl_modern && r->hold == BTN_EDIT && (r->effect == CE_PATTERN_NEW || r->effect == CE_PATTERN_LOAD))
+                enc(1, 1);                              /* (MODERN, G1: EDIT's bar turned to its second four, LOAD and KEEP) */
             ct_part(&r->alt[alt], r->how, dir, r->hold);
+        }
         if (!ctl_modern && (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL))
             ct_part(&r->alt[alt], r->how, dir, r->hold);   /* (CLASSIC asks first; MODERN's ring is the hold) */
         ct_up(r->hold);
@@ -950,6 +984,18 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
  * (D-1577), so the step gets one */
 static void ct_prep(const ctl_row_t *r)
 {
+    if (ctl_modern && r->effect == CE_NOTE_COPY && !sr_on && ct_mod >= 0 && seq_map() >= 0) {   /* (MODERN, G1: SAVE + white
+                                                         * key n copies the step touched last: an empty step of the row tapped
+                                                         * on first, step 3 emptied for the copy) */
+        uint32_t note = seq_grid_note(seq_map(), seq_row), s;
+        if (eng_steps_note((uint32_t)ct_mod, CT_STEP, note))
+            eng_steps_toggle((uint32_t)ct_mod, CT_STEP, note, STEP_VEL);
+        seq_sync(ct_mod);
+        for (s = 0; s < 16u && (s == CT_STEP || eng_steps_note((uint32_t)ct_mod, s, note)); s++)
+            ;
+        ct_key(ct_white((int)s), 1);
+        ct_key(ct_white((int)s), 0);
+    }
     if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO
         || ((r->effect == CE_RATCHET || r->effect == CE_CHANCE || r->effect == CE_VELOCITY || r->effect == CE_LENGTH) && r->hold == CH_STEP))
         && !vp_word(ct_mod, sr_k)) {
@@ -1089,7 +1135,10 @@ static void controls_suite(void)
                 rows++;
             }
     }
+    ct_reset();                                         /* (MODERN's held layers closed first, as the settings' LAYOUT row
+                                                         * finds them) */
     cfg.layout = 0;
+    ctl_switched();
     ct_reset();
     printf("      (controls: %u rows in their states, %u gestures driven, %u wrong)\n", (unsigned)rows, (unsigned)runs, (unsigned)bad);
     /* the hint lines come from the table too: the SONG page's */
