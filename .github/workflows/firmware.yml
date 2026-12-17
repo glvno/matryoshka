@@ -148,7 +148,7 @@ jobs:
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
           mkdir -p build
           for lay in modern legacy; do
-            log=build/build$([ "$lay" = legacy ] && echo -legacy).log
+            log=build/build.log; if [ "$lay" = legacy ]; then log=build/build-legacy.log; fi
             python3 tools/build.py --layout "$lay" 2>&1 | tee "$log"
             test "${PIPESTATUS[0]}" -eq 0
             if grep -E "warning:" "$log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($lay)"; exit 1; fi
