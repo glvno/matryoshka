@@ -184,21 +184,23 @@ export function check(chart: Chart, vals: Record<string, boolean>): { space: Spa
 
   // (b) escape: from every rest, HOME taps reach home; a tap never destroys anything or leaves the slice
   const pH = k.eventIx.get('press HOME')!, rH = k.eventIx.get('release HOME')!;
+  const homeExit = chart.homeExit === undefined ? undefined : sp.exits.indexOf(chart.homeExit);   // (home in another slice)
   const destructive = new Set(k.effects.map((f, i) => (f.destructive ? i : -1)).filter((i) => i >= 0));
   const harmless = (x: number | undefined) => x !== undefined && sp.to[x] >= 0 && ![...sp.effects(x)].some((f) => destructive.has(f));
   let maxTaps = 0, escapes = 0;
   for (let i = 0; i < n; i++) {
     if (!quiet(cfgs[i])) continue;
-    let j = i, taps = 0, bad = '';
+    let j = i, taps = 0, bad = '', left = false;
     while (!home(cfgs[j]) && taps < 6) {
       const a = edgesOf(j).find((x) => sp.ev[x] === pH);
       if (!harmless(a)) { bad = 'HOME press'; break; }
       const b = edgesOf(sp.to[a!]).find((x) => sp.ev[x] === rH);
+      taps++;
+      if (b !== undefined && sp.to[b] < 0 && homeExit !== undefined && sp.exitOf.get(b) === homeExit && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
       if (!harmless(b)) { bad = 'HOME release'; break; }
       j = sp.to[b!];
-      taps++;
     }
-    if (!home(cfgs[j]) && escapes++ < 3)
+    if (!left && !home(cfgs[j]) && escapes++ < 3)
       problems.push({ kind: 'escape', msg: `HOME taps from [${show(k, cfgs[i])}] ${bad ? `stop at the ${bad} in [${show(k, cfgs[j])}]` : `do not reach home (6 taps: [${show(k, cfgs[j])}])`}` });
     maxTaps = Math.max(maxTaps, taps);
   }
@@ -291,9 +293,13 @@ export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem
   for (const r of reports) { r.reachedStates.forEach((x) => st.add(x)); r.reachedEffects.forEach((x) => fx.add(x)); r.firedRules.forEach((v, i) => { ru[i] |= v; }); }
   for (const r of chart.regions) for (const s of r.states) if (!st.has(`${r.id}:${s}`)) unreached.push({ kind: 'unreachable state', msg: `state ${r.id}:${s} is never reached` });
   for (const f of chart.effects) if (!fx.has(f.id)) unreached.push({ kind: 'unreachable effect', msg: `effect ${f.id} never fires` });
+  // (a group's rules are one rule split by where it leads: a binding row's, one per page; the group is dead or not)
+  const groupFired = new Set<string>();
   let idx = 0;
+  for (const r of chart.regions) for (const t of r.on) { if (t.group && ru[idx]) groupFired.add(t.group); idx++; }
+  idx = 0;
   for (const r of chart.regions) r.on.forEach((t, ti) => {
-    if (!ru[idx]) unreached.push({ kind: 'dead rule', msg: `rule ${r.id}#${ti} ("${t.on}"${t.from ? ' from ' + t.from.join('|') : ''}${t.to ? ' -> ' + t.to : ''}${t.do?.length ? ' do ' + t.do.join(',') : ''}${t.exit ? ', leaves for ' + exitName(t.exit) : ''}) never fires` });
+    if (!ru[idx] && !(t.group && groupFired.has(t.group))) unreached.push({ kind: 'dead rule', msg: `rule ${r.id}#${ti} ("${t.on}"${t.from ? ' from ' + t.from.join('|') : ''}${t.to ? ' -> ' + t.to : ''}${t.do?.length ? ' do ' + t.do.join(',') : ''}${t.exit ? ', leaves for ' + exitName(t.exit) : ''}) never fires` });
     idx++;
   });
   return { reports, problems, unreached };

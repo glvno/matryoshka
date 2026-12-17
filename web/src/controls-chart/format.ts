@@ -27,6 +27,9 @@ export interface Transition {
   to?: string;                // the state it enters (omitted: stays)
   do?: string[];              // effect ids, in order
   exit?: Exit;
+  set?: Record<string, string>;   // other regions' states it sets (after every rule of the event: an entry into another
+                                  // slice's page, resolved from an exit by compose.ts)
+  group?: string;                 // one rule split in several (a binding row's, by page): the checker's dead rule is the group
 }
 /** runs while its region is in one of `states` (from the moment it enters them), held still while `paused` holds */
 export interface Timer { id: string; ms: number; states: string[]; paused?: Guard }
@@ -59,7 +62,8 @@ export interface Chart {
   settings: Record<string, { doc: string; bypasses?: string }>;
   maxHeld: number;            // the hands: at most this many controls held at once (the checker states it)
   quiet: Guard;               // rest: nothing held, nothing pending
-  home: Guard;                // where HOME taps lead (or an exit to the slice that has home)
+  home: Guard;                // where HOME taps lead
+  homeExit?: string;          // .. or the exit (exitName) to the slice that has home, when this chart has not
   initial?: Record<string, string>[];   // more states to start from (entries of other slices), as region -> state
 }
 
@@ -91,7 +95,7 @@ export function expandClasses(chart: Chart): Chart {
 
 export type Cfg = Uint8Array;
 export interface CTrans { region: number; from: Uint8Array | null; event: number; guard: (c: Cfg) => boolean; to: number;
-  effects: number[]; exit: Exit | null; src: Transition; index: number }
+  effects: number[]; exit: Exit | null; set: [number, number][]; src: Transition; index: number }
 export interface Compiled {
   chart: Chart;
   regions: Region[];
@@ -211,7 +215,12 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
     }
     const to = t.to === undefined ? -1 : stateIx[ri].get(t.to) ?? (errors.push(`${where}: no state ${t.to}`), -1);
     const effects = (t.do ?? []).map((d) => effectIx.get(d) ?? (errors.push(`${where}: no effect ${d}`), 0));
-    (byEvent[e] ??= []).push({ region: ri, from, event: e, guard: guard(t.if, where), to, effects, exit: t.exit ?? null, src: t, index: index++ });
+    const set = Object.entries(t.set ?? {}).map(([rn, s]): [number, number] => {
+      const x = rIx.get(rn), y = x === undefined ? undefined : stateIx[x].get(s);
+      if (x === undefined || y === undefined) { errors.push(`${where}: set: no state ${rn}:${s}`); return [0, 0]; }
+      return [x, y];
+    });
+    (byEvent[e] ??= []).push({ region: ri, from, event: e, guard: guard(t.if, where), to, effects, exit: t.exit ?? null, set, src: t, index: index++ });
   }));
   for (let e = 0; e < events.length; e++) byEvent[e] ??= [];
   const timers: Compiled['timers'] = timerDefs.map(([i, t]) => {
@@ -281,6 +290,7 @@ function micro(k: Compiled, c: Cfg, e: number, out: StepOut): void {
     out.fired.push(t);
     if (t.exit && !out.exit) out.exit = t.exit;
   }
+  for (const t of sel) for (const [r, s] of t.set) out.next[r] = s;
 }
 
 export function step(k: Compiled, c: Cfg, e: number): StepOut {

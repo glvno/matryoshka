@@ -2,7 +2,7 @@
 // The agreement run (D-1966): a chart's transitions driven through the host panel core (firmware/test/statechart_agree.c)
 // and the FM-1's state after each compared with the chart's. Builds the harness, plans the tree, runs it in SHARDS
 // processes, prints each kind of difference once (with the first path that shows it). Exit 1 on any difference.
-//   node web/scripts/controls-chart/agree.ts [--chart NAME] [--held N] [--json OUT] [--shards N]
+//   (in web/) npm run chart-agree -- [--chart NAME] [--held N] [--json OUT] [--shards N]
 //   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 per push, 3 nightly)
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
