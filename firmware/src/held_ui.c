@@ -387,7 +387,7 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
 /* button b's layer (HL_*) shows its bar or its key side */
 static int hl_showing(uint32_t b) { return hl_b == b && hl_side; }
 /* the STEPS page's caps (seq_ui.c seq_frame): a signature of what they show */
-static uint32_t hv_def_sig(void)
+static __attribute__((noinline)) uint32_t hv_def_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
 {
     char eb[HV_EB], tg[HV_TAG], *e = hv_make(HV_DEF, eb, tg), *q;
     uint32_t m = 2166136261u;
@@ -508,7 +508,7 @@ static void hl_keys(const uint8_t *it, uint32_t n)
 
 /* a held step's caps under the page's header (D-1947): a bar of caps, unless they would hide the held cell (a drum grid's
  * top two rows: then at the foot, as the other bars) */
-static int hs_top(void)
+static __attribute__((noinline)) int hs_top(void)   /* (not inlined: its entries off hl_by's frame) */
 {
     char eb[HV_EB], tg[HV_TAG], *e = hv_make(HL_STEP, eb, tg);
     return e > eb && (uint8_t)eb[0] - 1u < 4u && (seq_map() < 0 || seq_row >= 2u);

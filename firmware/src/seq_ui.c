@@ -2703,7 +2703,7 @@ static void seq_bar(void)
     seq_shown_lo = seq_bar_lo();
     seq_shown_ed = (uint8_t)(m1_edited != 0);
     if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
-        seq_frame(1, -1);
+        head_draw(1);
         return;
     }
     *p = 0;
@@ -3205,7 +3205,7 @@ static uint8_t seq_foot_due;            /* MODERN: the grid's ground went over t
 #define HV_DEF (HL_NB + 1u)             /* held_ui.c: the STEPS page's own knobs' caps, nothing held (D-1946) */
 #define SEQ_CAPS_Y 200u                 /* .. their top row, in the hint line's and the footer's place */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw);
-static uint32_t hv_def_sig(void);
+static __attribute__((noinline)) uint32_t hv_def_sig(void);
 static uint32_t seq_caps_sig;           /* .. what they show as drawn (0: not drawn) */
 /* MODERN's STEPS with nothing held: K1..K4's caps under the grid instead of its hint line and the footer (D-1946); not
  * in step record (its knobs are the cursor's step's) */
@@ -4068,7 +4068,7 @@ static void song_bar(void)
     *p++ = (char)('1' + song_sel);
     song_shown_run = song_bar_key();
     if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
-        seq_frame(1, -1);
+        head_draw(1);
         return;
     }
     p = put(p, eng_song() == song_sel + 1 ? (song_shown_run & 1 ? MSG_SONG_RUNS : MSG_SONG_STOPPED) : eng_song() ? " (SONG " : " (PATTERN P");
