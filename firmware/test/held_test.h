@@ -467,6 +467,42 @@ static void hand_suite(void)
         later(LK_TMS + 200u);
     } else
         check("MODERN ENV + PRESET: the drum grid opens", 0);
+    {   /* the owner's stale toast: PRESET turned faster than a load on the grid, SONG and TRACKS; the toast ends naming
+         * the patch it landed on */
+        static const uint32_t ON[3] = {HS_DRUM, HS_SONG, HS_ENV};
+        static const char *const NM[3] = {"STEPS", "SONG", "TRACKS"};
+        uint64_t bm = bank_mask;
+        uint32_t cp = cur_preset, s, c;
+        bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;
+        preset_loads = 1;
+        for (s = 0; s < 3u; s++) {
+            if (!ct_enter(ON[s], 0)) {
+                check("MODERN fast PRESET: the page opens", 0);
+                continue;
+            }
+            held_down(BTN_ENV, HL_VIEW_MS + 100u);
+            enc(6, 1);                                  /* the first click: its toast up */
+            later(30u);
+            pages_waiting = stop_probe;
+            stop_answer = 1;                            /* the next clicks each faster than a draw */
+            for (c = 0; c < 5u; c++) {
+                enc(6, 1);
+                fm1_ms += 10u;
+            }
+            stop_answer = 0;
+            pages_waiting = 0;
+            later(100u);
+            snprintf(m, sizeof m, "  %s: a burst of six PRESET clicks, the toast names the patch landed on (%s)", NM[s],
+                     patch_label);
+            check(m, toast_scr && toast_wanted() && toast_slot == cur_preset && on_screen(patch_label)
+                  && px(0, toast_top) == P_SAND);
+            held_up(BTN_ENV);
+            later(LK_TMS + 200u);
+        }
+        preset_loads = 0;
+        bank_mask = bm;
+        cur_preset = cp;
+    }
 }
 
 /* MODERN: the page s (0, 1 a device page, 2 TRACKS, 3 STEPS on track t, 4 SONG from STEPS), nothing held, stopped */

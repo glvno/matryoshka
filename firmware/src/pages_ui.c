@@ -2005,6 +2005,7 @@ static void bar_row(const bar_t *b, uint32_t k, uint32_t r, uint16_t *row, uint3
 static uint32_t toast_until;
 static uint8_t toast_scr;                               /* it is on the screen (the page leaves its rows alone) */
 static uint32_t toast_top = 240u;                       /* its first row while it shows */
+static uint32_t toast_slot = UINT32_MAX;                /* the slot its drawn band names (a faster turn: drawn again) */
 static int toast_wanted(void)                           /* (MODERN: on every page but the settings, D-1934) */
 {
     return toast_until && fm1_ms < toast_until && !sb_on && (page == 0u || (ctl_modern && page != PAGE_MENU));
@@ -2084,6 +2085,7 @@ static void toast_first(void)
         lcd_line_out(0, y, 240);
     }
     toast_scr = 1;
+    toast_slot = cur_preset;
     ut_end(UT_TOAST);
 }
 
@@ -2093,8 +2095,15 @@ static void toast_first(void)
 static int toast_clip(void) { return lcd_ovl == OVL_HELD && lcd_ovl_kx == 240u && lcd_ovl_by == toast_top; }
 static void toast_over(void)
 {
+    if (pg_patch_ask)
+        pages_ensure();                                 /* (a load the page did not build yet: its toast now) */
     if (!dev_like() && toast_wanted()) {
-        if (lcd_ovl == OVL_NONE) {
+        if (toast_clip() && (!toast_scr || toast_slot != cur_preset)) {   /* PRESET turned faster than the toast:
+                                                                           * the patch it landed on, never a stale name */
+            lcd_ovl_self = 1;
+            toast_first();
+            lcd_ovl_self = 0;
+        } else if (lcd_ovl == OVL_NONE) {
             lcd_ovl = OVL_HELD;
             lcd_ovl_kx = 240u;
             lcd_ovl_ky1 = OVL_SY1;
