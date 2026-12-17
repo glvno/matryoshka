@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The chart as the firmware would read it (spike): tables for firmware/test/statechart_interp.c. Rows of 8 bytes, one per
+// rule, grouped by event; guards as a postfix byte code (In(region, states) 3 bytes, a condition or setting 1 byte, not /
+// and / or 1 byte), shared between rules that have the same guard; effect lists as bytes.
+//   node web/scripts/statechart/encode.ts OUT.h
+import { writeFileSync } from 'node:fs';
+import type { Chart, Guard } from './format.ts';
+import { MODERN_SLICE } from './modern-slice.ts';
+
+export interface Encoded { header: string; rows: number; guardBytes: number; fxBytes: number; tableBytes: number; events: string[]; effects: string[]; regions: number }
+
+export function encode(chart: Chart): Encoded {
+  const regions = chart.regions;
+  const rIx = new Map(regions.map((r, i) => [r.id, i]));
+  const sIx = regions.map((r) => new Map(r.states.map((s, i) => [s, i])));
+  const conds = [...chart.conds, ...Object.keys(chart.settings).map((s) => `$${s}`)];
+  const events: string[] = [];
+  regions.forEach((r) => {
+    if (r.control === 'button') events.push(`press ${r.id}`, `release ${r.id}`);
+    if (r.control === 'key') events.push(`down ${r.id}`, `up ${r.id}`);
+  });
+  chart.knobs.forEach((k) => events.push(`turn ${k}`));
+  regions.forEach((r) => (r.timers ?? []).forEach((t) => events.push(`after ${t.id}`)));
+  events.push('always');
+  const effects = chart.effects.map((e) => e.id);
+  const exits = [''];
+
+  const code: number[] = [];
+  const guardAt = new Map<string, number>();
+  const mask = (r: number, states: string[]) => states.reduce((m, s) => m | (1 << sIx[r].get(s)!), 0);
+  const emit = (g: Guard, out: number[]): void => {
+    if (typeof g === 'string') {
+      const neg = g.startsWith('!');
+      const a = neg ? g.slice(1) : g;
+      if (a.startsWith('@') || a.startsWith('$')) {
+        out.push(0x40 | conds.indexOf(a.startsWith('@') ? a.slice(1) : a));
+        if (neg) out.push(0x20);
+        return;
+      }
+      const [rn, ss] = a.split(':');
+      const r = rIx.get(rn)!;
+      let m = mask(r, ss.split('|'));
+      if (neg) m = ~m & ((1 << regions[r].states.length) - 1);
+      out.push(0x80 | r, m & 0xFF, m >> 8);
+      return;
+    }
+    if (top !== g && (uses.get(JSON.stringify(g)) ?? 0) > 1) { const at = guardOf(g); out.push(0x23, at & 0xFF, at >> 8); return; }   // (shared: a call)
+    if ('not' in g) { emit(g.not, out); out.push(0x20); return; }
+    const parts = 'all' in g ? g.all : g.any;
+    parts.forEach((p, i) => { emit(p, out); if (i) out.push('all' in g ? 0x21 : 0x22); });
+  };
+  let top: Guard | undefined;
+  const uses = new Map<string, number>();       // how often each compound subexpression occurs in the chart's guards
+  const count = (g: Guard | undefined): void => {
+    if (g === undefined || typeof g === 'string') return;
+    const key = JSON.stringify(g);
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+    if ((uses.get(key) ?? 0) > 1) return;
+    if ('not' in g) count(g.not); else ('all' in g ? g.all : g.any).forEach(count);
+  };
+  regions.forEach((r) => { r.on.forEach((t) => count(t.if)); (r.timers ?? []).forEach((t) => count(t.paused)); });
+  const guardOf = (g: Guard | undefined): number => {
+    if (g === undefined) return 0xFFFF;
+    const key = JSON.stringify(g);
+    let at = guardAt.get(key);
+    if (at === undefined) {
+      const was = top;
+      top = g;
+      const b: number[] = [];
+      emit(g, b);
+      top = was;
+      at = code.length;
+      code.push(...b, 0x00);
+      guardAt.set(key, at);
+    }
+    return at;
+  };
+  const fxPool: number[] = [0xFF];
+  const fxAt = new Map<string, number>([['', 0]]);
+  const fxOf = (d: string[] | undefined): number => {
+    const key = (d ?? []).join(',');
+    let at = fxAt.get(key);
+    if (at === undefined) { at = fxPool.length; fxPool.push(...d!.map((x) => effects.indexOf(x)), 0xFF); fxAt.set(key, at); }
+    return at;
+  };
+  const rows: { e: number; text: string }[] = [];
+  regions.forEach((r, ri) => r.on.forEach((t) => {
+    const e = events.indexOf(t.on);
+    const from = t.from ? mask(ri, t.from) : 0xFFFF;
+    const to = t.to === undefined ? 0xFF : sIx[ri].get(t.to)!;
+    let ex = 0;
+    if (t.exit) { ex = exits.indexOf(t.exit); if (ex < 0) ex = exits.push(t.exit) - 1; }
+    rows.push({ e, text: `{${ri}, ${to}, 0x${from.toString(16)}, ${guardOf(t.if)}, ${fxOf(t.do)}, ${ex}}` });
+  }));
+  rows.sort((a, b) => a.e - b.e);
+  const first: number[] = [];
+  for (let e = 0, i = 0; e <= events.length; e++) { while (i < rows.length && rows[i].e < e) i++; first.push(i); }
+  const timers = regions.flatMap((r, ri) => (r.timers ?? []).map((t) => `{${ri}, 0x${mask(ri, t.states).toString(16)}, ${t.ms}, ${guardOf(t.paused)}, ${events.indexOf(`after ${t.id}`)}}`));
+  const init = regions.map((r, i) => sIx[i].get(r.initial)!);
+  const header = `/* generated by web/scripts/statechart/encode.ts from ${chart.id}: do not edit */
+#define SC_NREG ${regions.length}u
+#define SC_NEV ${events.length}u
+#define SC_NTIMER ${timers.length}u
+#define SC_NCOND ${conds.length}u
+#define SC_ALWAYS ${events.length - 1}u
+/* events: ${events.map((e, i) => `${i} ${e}`).join(', ')} */
+/* effects: ${effects.map((e, i) => `${i} ${e}`).join(', ')} */
+/* exits: ${exits.map((e, i) => `${i} ${e || '-'}`).join(', ')} */
+/* conditions: ${conds.map((e, i) => `${i} ${e}`).join(', ')} */
+static const sc_row_t SC_ROWS[${rows.length}] = {
+    ${rows.map((r) => r.text).join(',\n    ')}
+};
+static const uint16_t SC_FIRST[SC_NEV + 1u] = {${first.join(', ')}};
+static const uint8_t SC_GUARD[${code.length}] = {${code.join(', ')}};
+static const uint8_t SC_FX[${fxPool.length}] = {${fxPool.join(', ')}};
+static const sc_timer_t SC_TIMERS[SC_NTIMER] = {${timers.join(', ')}};
+static const uint8_t SC_INIT[SC_NREG] = {${init.join(', ')}};
+`;
+  const tableBytes = rows.length * 8 + (events.length + 1) * 2 + code.length + fxPool.length + timers.length * 8 + regions.length;
+  return { header, rows: rows.length, guardBytes: code.length, fxBytes: fxPool.length, tableBytes, events, effects, regions: regions.length };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const e = encode(MODERN_SLICE);
+  writeFileSync(process.argv[2], e.header);
+  console.log(`${e.rows} rows (${e.rows * 8} B), guards ${e.guardBytes} B, effect lists ${e.fxBytes} B, tables ${e.tableBytes} B in all`);
+}

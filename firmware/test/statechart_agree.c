@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 glvno */
+/* The statechart spike's agreement run (web/scripts/statechart/agree.ts): the panel core as panel_test.c builds it (its
+ * fixtures and helpers: ct_enter), MODERN, the 808 Kit's drum grid on STEPS with a lock on every step, driven through a
+ * tree of the model's transitions. Each node of the tree is one event after its parent's (a button pressed or let go, a
+ * key, a knob's click, or time to a timer's end); a node's siblings run in forked copies of the process, so every
+ * transition the model enumerates runs once from the state the model says it starts in. After each event the FM-1's
+ * state is printed, the input layer (page, cards, the held step, the clear's question, the ring, the lock, the used marks)
+ * and what the effects touched (the pattern, locks, mutes, octave, drum bank, arms, parameters, notes out, patch).
+ *   statechart_agree TREE SHARD SHARDS        (TREE lines: id parent event dt; output: O id fields..) */
+#define main panel_test_main
+#include "panel_test.c"
+#undef main
+#include <sys/wait.h>
+#include <unistd.h>
+
+static uint32_t held_btn, held_keys;
+static uint32_t W1, W2, B1;                             /* the keys: steps 3 and 4's white keys, the first black key */
+static int mod0 = -1;
+
+/* one pass of main.c's loop, as dispatch_diff.c's the_loop */
+static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
+{
+    int32_t st[7] = {0};
+    if (turn)
+        memcpy(st, turn, sizeof st);
+    panel_status();
+    panel_held = held_btn;
+    panel_keys(held_keys);
+    panel_edges(p, rel);
+    panel_encoders(st);
+    seq_poll();
+    panel_draw();
+}
+static void run_ms(uint32_t ms)
+{
+    while (ms) {
+        uint32_t s = ms > 10u ? 10u : ms;
+        fm1_ms += s;
+        ms -= s;
+        pass(0, 0, 0);
+    }
+}
+static int btn_of(const char *s)
+{
+    return !strcmp(s, "SEQ") ? BTN_SEQ : !strcmp(s, "REC") ? BTN_REC : !strcmp(s, "SEL") ? BTN_SEL : !strcmp(s, "HOME") ? BTN_HOME
+        : !strcmp(s, "ENV") ? BTN_ENV : !strcmp(s, "OCT-") ? BTN_OCT_DOWN : !strcmp(s, "OCT+") ? BTN_OCT_UP : -1;
+}
+static uint32_t key_of(const char *s) { return !strcmp(s, "W1") ? W1 : !strcmp(s, "W2") ? W2 : B1; }
+
+/* event ev ("press SEQ", "down W1", "turn K2", "after T") after dt ms */
+static void apply(const char *ev, uint32_t dt)
+{
+    char verb[16], what[16];
+    int32_t st[7] = {0};
+    if (sscanf(ev, "%15[^_]_%15s", verb, what) != 2)
+        return;
+    mlen = 0;
+    if (!strcmp(verb, "after")) {
+        run_ms(dt);
+        fm1_ms += 1u;                                   /* (and a pass, as below) */
+        pass(0, 0, 0);
+        return;
+    }
+    if (dt > 1u)
+        run_ms(dt - 1u);
+    fm1_ms += 1u;
+    mlen = 0;
+    if (!strcmp(verb, "press") || !strcmp(verb, "release")) {
+        uint32_t b = 1u << btn_of(what);
+        int press = verb[0] == 'p';
+        held_btn = press ? held_btn | b : held_btn & ~b;
+        pass(press ? b : 0, press ? 0 : b, 0);
+    } else if (!strcmp(verb, "down") || !strcmp(verb, "up")) {
+        uint32_t k = 1u << key_of(what);
+        held_keys = verb[0] == 'd' ? held_keys | k : held_keys & ~k;
+        pass(0, 0, 0);
+    } else if (!strcmp(verb, "turn")) {
+        st[!strcmp(what, "K2") ? 3 : 6] = 1;
+        pass(0, 0, st);
+    }
+    fm1_ms += 1u;                                       /* one more pass of the loop, nothing new: what a binding of the
+                                                         * buttons' table does every pass (the ring, a page of keys let go,
+                                                         * REC's moment) has run once after the event, as the model's
+                                                         * eventless transitions have */
+    pass(0, 0, 0);
+}
+
+static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    while (n--)
+        h = (h ^ *b++) * 0x01000193u;
+    return h;
+}
+static void observe(int id)
+{
+    char line[400];
+    const uint32_t *ws = 0;
+    uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
+    int step = 0, ring, lock, pg, n;
+    eng_mset_t am = eng_arm_mask_get();
+    pg = page == 0u ? 0 : page == PAGE_SEQ ? 1 : page == PAGE_ENV ? 2 : page == PAGE_SONG ? 3 : 9;
+    if (seq_held < 0)
+        step = 0;
+    else if (page != PAGE_SEQ)
+        step = 8;                                       /* (a step held off its page: stale) */
+    else if (hand_on())
+        step = seq_held == seq_white(W1) + seq_pg * 16 ? 5 : seq_held == seq_white(W2) + seq_pg * 16 ? 6 : 7;
+    else if (seq_held_key == (uint8_t)W1)
+        step = seq_held_tap ? 1 : 2;
+    else if (seq_held_key == (uint8_t)W2)
+        step = seq_held_tap ? 3 : 4;
+    else
+        step = 7;
+    ring = !g1s.ring_t0 ? 0 : fm1_ms - (g1s.ring_t0 & ~1u) < RING_ASK_MS ? 1 : 2;   /* (its moment by the clock) */
+    lock = !lay_lock_bit ? 0 : lay_lock_bit == 1u << BTN_SEQ ? 1 : lay_lock_bit == 1u << BTN_ENV ? 2 : lay_lock_bit == 1u << BTN_REC ? 3
+        : lay_lock_bit == 1u << BTN_SEL ? 4 : 9;
+    if (mod0 >= 0 && (n = eng_steps_notes((uint32_t)mod0, &ws)) > 0) {
+        notes = (uint32_t)n;
+        nh = fnv32(nh, ws, notes * 4u);
+        for (k = 0; k < 16u; k++) {
+            uint32_t t = eng_steps_time((uint32_t)mod0, k, seq_grid_note(seq_map(), seq_row));
+            nh = fnv32(nh, &t, 4);
+        }
+    }
+    if (mod0 >= 0)
+        (void)eng_steps_row_mutes_get((uint32_t)mod0, rows);
+    mh = fnv32(0x811C9DC5u, rows, sizeof rows);
+    mh = fnv32(mh, &(int){eng_steps_muted((uint32_t)mod0)}, sizeof(int));
+    ah = fnv32(0x811C9DC5u, &am, sizeof am);
+    for (k = 0; k < (uint32_t)mlen; k++)
+        ons += (mlog[k][0] & 0xF0u) == 0x90u;
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u\n", id, pg,
+             help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on ? 3u : 0u, (unsigned)sr_on,
+             (unsigned)(seq_rec || eng_transport_running()), step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
+             (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
+             (unsigned)notes, (unsigned)nh, (unsigned)eng_locks_count(), (unsigned)mh, (int)octave, (unsigned)drum_bank, (unsigned)ah,
+             param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms);
+    (void)!write(1, line, strlen(line));
+}
+
+/* the tree */
+typedef struct { int id, parent; char ev[24]; uint32_t dt; int kid0, nkids; } tnode_t;
+static tnode_t *nodes;
+static int *kids, n_nodes;
+static int node_ix(int id)
+{
+    int lo = 0, hi = n_nodes - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (nodes[m].id == id) return m;
+        if (nodes[m].id < id) lo = m + 1; else hi = m - 1;
+    }
+    return -1;
+}
+static void dfs(int i)
+{
+    int c;
+    apply(nodes[i].ev, nodes[i].dt);
+    observe(nodes[i].id);
+    for (c = 0; c < nodes[i].nkids; c++) {
+        int j = kids[nodes[i].kid0 + c];
+        if (c + 1 < nodes[i].nkids) {
+            pid_t pid = fork();
+            if (pid == 0) {
+                dfs(j);
+                _exit(0);
+            }
+            waitpid(pid, 0, 0);
+        } else
+            dfs(j);                                     /* (the last child: this process, no copy needed) */
+    }
+}
+
+static void setup(void)
+{
+    uint32_t i;
+    for (i = 0; i < PAL_N; i++) {                       /* (a palette whose every position holds a patch: controls_suite) */
+        memset(&pal_ix[i], 0, sizeof pal_ix[i]);
+        pal_ix[i].state = PAL_OK;
+        snprintf(pal_ix[i].name, sizeof pal_ix[i].name, "ENTRY %u", (unsigned)i + 1u);
+    }
+    cfg.layout = 1;
+    host_pt_init();
+    if (!ct_enter(HS_DRUM, 0)) {
+        fprintf(stderr, "statechart_agree: the 808 Kit's drum grid does not open\n");
+        exit(2);
+    }
+    mod0 = seq_module();
+    {                                                   /* a lock on every step (ct_enter's live-lock fixture, v 9) */
+        uint16_t l[PG_PAGES];
+        uint32_t n = seq_lock_pages(l, PG_PAGES), q, s;
+        int32_t x, w;
+        int p;
+        const ppage_t *pgp = 0;
+        for (q = 0; q < n && !pgp; q++)
+            if (pages_lock_turn(&pg_page[l[q]], 0, 0, 1, 0, &x) >= 0)
+                pgp = &pg_page[l[q]];
+        if (pgp && (p = eng_locks_pattern((uint32_t)mod0)) >= 0) {
+            w = eng_get_param(pgp->mod[0], pgp->par[0]);
+            if (pages_lock_turn(pgp, 0, w, 1, 0, &x) < 0 || x == w)
+                (void)pages_lock_turn(pgp, 0, w, -1, 0, &x);
+            for (s = 0; s < 16u; s++)
+                (void)eng_lock_set((uint32_t)mod0, (uint32_t)p, s, pgp->mod[0], pgp->par[0], 0, x, 1);
+        }
+    }
+    W1 = ct_white(CT_STEP);
+    W2 = ct_white(CT_STEP + 1);
+    B1 = ct_black(0);
+    bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;        /* (ENV + PRESET: a patch to go to) */
+    m1_edited = 1;                                      /* (edited: SAVE CHANGES? asks) */
+    panel_held = held_btn = 0;
+    held_keys = 0;
+    panel_keys(0);
+    run_ms(3000);
+    mlen = 0;
+}
+
+int main(int argc, char **argv)
+{
+    FILE *f;
+    char line[128];
+    int i, shard, shards, cap = 1 << 16;
+    if (argc < 4 || !(f = fopen(argv[1], "r")))
+        return 2;
+    shard = atoi(argv[2]);
+    shards = atoi(argv[3]);
+    nodes = malloc((size_t)cap * sizeof *nodes);
+    while (fgets(line, sizeof line, f)) {
+        tnode_t *nd;
+        if (n_nodes == cap)
+            nodes = realloc(nodes, (size_t)(cap *= 2) * sizeof *nodes);
+        nd = &nodes[n_nodes];
+        if (sscanf(line, "%d %d %23s %u", &nd->id, &nd->parent, nd->ev, &nd->dt) == 4)
+            n_nodes++;
+    }
+    fclose(f);
+    {                                                   /* children by parent, in file order (ids ascending) */
+        int *cnt = calloc((size_t)n_nodes + 1u, sizeof(int)), nroots = 0, r;
+        kids = malloc((size_t)n_nodes * sizeof(int));
+        for (i = 0; i < n_nodes; i++) {
+            int p = nodes[i].parent < 0 ? -1 : node_ix(nodes[i].parent);
+            nodes[i].nkids = 0;
+            if (p >= 0) cnt[p]++;
+            else nroots++;
+        }
+        for (i = 0, r = 0; i < n_nodes; i++) { nodes[i].kid0 = r; r += cnt[i]; }
+        for (i = 0; i < n_nodes; i++) {
+            int p = nodes[i].parent < 0 ? -1 : node_ix(nodes[i].parent);
+            if (p >= 0) kids[nodes[p].kid0 + nodes[p].nkids++] = i;
+        }
+        free(cnt);
+        setup();
+        observe(-1);                                    /* (the state every tree starts from) */
+        fflush(stdout);
+        for (i = 0, r = 0; i < n_nodes; i++) {
+            pid_t pid;
+            if (nodes[i].parent >= 0 || r++ % shards != shard)
+                continue;
+            if ((pid = fork()) == 0) {
+                dfs(i);
+                _exit(0);
+            }
+            waitpid(pid, 0, 0);
+        }
+    }
+    return 0;
+}
