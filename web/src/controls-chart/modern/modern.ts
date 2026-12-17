@@ -29,10 +29,15 @@ export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spik
 
 /** the buttons every chart has (the spike's), and the groups the others come in: a chart with all fourteen is too big to
  *  prove (S1 at 2 held: over 3 million configurations), so each group is proved with the core, every pair and triple
- *  of the core and the group held. What a group's button does with another group's held is not proved here: the
- *  independence check (independence.ts) lists the rules that link two groups */
+ *  of the core and the group held (D-1964, proof (b)). Buttons that one rule depends on together are in one group, as
+ *  the independence check (independence.ts, independence.test.ts) requires; the others never meet in a rule:
+ *  - layers: the lowest layer held is the one HOME locks; ALGO turns GLO's and EDIT's layer page;
+ *  - keys: a drum grid's step key with SAVE (a copy), LFO (a tie), FX (an accent) held, and ARP's fill playing;
+ *  - verbs: PLAY's locked layer tapped closed keeps the keys' page while SAVE, another verb, is held */
 export const CORE = ['SEQ', 'REC', 'SEL', 'HOME', 'ENV', 'OCT-', 'OCT+'];
-export const GROUPS: Record<string, string[]> = { '': [], play: ['PLAY', 'ARP'], glo: ['GLO', 'SAVE'], tempo: ['GLO', 'PLAY'], patch: ['FX', 'LFO', 'EDIT'] };
+export const GROUPS: Record<string, string[]> = {
+  '': [], play: ['PLAY', 'ARP'], tempo: ['GLO', 'PLAY'], layers: ['FX', 'EDIT', 'GLO', 'SAVE'], keys: ['FX', 'LFO', 'SAVE', 'ARP'], verbs: ['SAVE', 'PLAY'],
+};
 const alphabetOf = (g: string): Alphabet => ({ ...FULL_ALPHABET, buttons: FULL_ALPHABET.buttons.filter((b) => CORE.includes(b) || GROUPS[g].includes(b)) });
 const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks };
 
@@ -96,7 +101,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     },
     cats: [
       { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'ring_clear'],
-        may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page'] },
+        may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
+          'keys.copy_key'] },
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
         may: ['knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo'] },
@@ -141,7 +147,7 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
 export const RUNS: Record<string, string[]> = { mini: ['steps-drum'] };
 for (const g of Object.keys(GROUPS)) {
   const sx = g ? `/${g}` : '';
-  const run = g === 'play' || g === 'tempo';
+  const run = GROUPS[g].includes('PLAY');
   RUNS['S1' + sx] = ['steps-drum', 'steps-roll', ...(g === '' ? ['steps-drum-quick'] : []), ...(run ? ['steps-drum-run', 'steps-roll-run'] : [])];
   RUNS['S2' + sx] = ['tracks', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
   RUNS['S1+S2' + sx] = ['steps-drum', 'tracks'];

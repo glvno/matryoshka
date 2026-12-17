@@ -123,9 +123,9 @@ export interface Report {
   seconds: number;
 }
 
-export function check(chart: Chart, vals: Record<string, boolean>): { space: Space; report: Report } {
+export function check(chart: Chart, vals: Record<string, boolean>, limit?: number): { space: Space; report: Report } {
   const t0 = performance.now();
-  const sp = explore(chart, vals);
+  const sp = explore(chart, vals, limit);
   const { k, cfgs, out } = sp;
   const problems = sp.problems;
   const quiet = k.guardOf(chart.quiet, 'quiet'), home = k.guardOf(chart.home, 'home');
@@ -279,9 +279,9 @@ export function valuations(chart: Chart): Record<string, boolean>[] {
 
 /** the whole check over every setting: problems (once each), and what nothing reached (`items`: everything reach
  *  counts, reached or not) */
-export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
+export function checkAll(chartIn: Chart, limit?: number): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
   const chart = compile(chartIn, {}).chart;    // (its event classes written out: the rules the checker counts)
-  const reports = valuations(chart).map((v) => check(chart, v).report);
+  const reports = valuations(chart).map((v) => check(chart, v, limit).report);
   const problems: Problem[] = [];
   const seen = new Set<string>();
   for (const r of reports) for (const p of r.problems) {
@@ -310,12 +310,12 @@ export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem
 /** a chart checked in button groups (modern.ts GROUPS), each chart the same slices with the core buttons and one group:
  *  each group's problems, and what no group reaches (a rule, state or effect counts as unreached only when every group
  *  chart that has it leaves it unreached; rules matched by what they do, their index aside) */
-export function checkGroups(charts: Chart[]): { checks: { chart: Chart; reports: Report[]; problems: Problem[] }[]; unreached: Problem[] } {
+export function checkGroups(charts: Chart[], limit?: number): { checks: { chart: Chart; reports: Report[]; problems: Problem[] }[]; unreached: Problem[] } {
   const key = (p: Problem) => `${p.kind}|${p.msg.replace(/#\d+ /, ' ')}`;
   const reached = new Set<string>();
   const missed = new Map<string, Problem>();
   const checks = charts.map((chart) => {
-    const { reports, problems, items } = checkAll(chart);
+    const { reports, problems, items } = checkAll(chart, limit);
     for (const { p, reached: r } of items) if (r) reached.add(key(p)); else if (!missed.has(key(p))) missed.set(key(p), p);
     return { chart, reports, problems };
   });

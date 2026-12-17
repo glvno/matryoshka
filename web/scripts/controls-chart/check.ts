@@ -4,8 +4,8 @@
 // --chart NAME/*: NAME with the core buttons and each button group in turn (modern.ts GROUPS); a rule, state or effect
 // fails reach only when no group's chart reaches it.
 // --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 or S1+S2):
-// which button groups' proofs compose, and the rules that link the others. Exit 1 when any two groups interact.
-//   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--json OUT] [--broken | --independence]
+// which button groups' proofs compose, and the rules that link the others. Exit 1 when a rule depends on buttons that no group holds together.
+//   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--limit CONFIGS] [--json OUT] [--broken | --independence]
 import { writeFileSync } from 'node:fs';
 import { runVariants } from '../../src/controls-chart/broken.ts';
 import { chartSize, checkAll, checkGroups, type Report } from '../../src/controls-chart/check.ts';
@@ -14,6 +14,7 @@ import { allButtons, CORE, GROUPS } from '../../src/controls-chart/modern/modern
 import { chartNamed } from './charts.ts';
 
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
+const limit = process.argv.includes('--limit') ? Number(arg('--limit', '0')) : undefined;   // (configurations per check; V8 Map: under 16.7M)
 const t0 = performance.now();
 if (process.argv.includes('--broken')) {
   const res = runVariants();
@@ -36,15 +37,15 @@ if (process.argv.includes('--broken')) {
   }
   for (const g of r.groups) console.log(`  groups ${g.g} and ${g.h}: ${g.independent ? 'independent' : 'interact (' + g.pairs.map((p) => `${p.a} + ${p.b}`).join(', ') + ')'}`);
   for (const n of r.needs) console.log(`  needs ${n.buttons.join(' ')} proved together: ${n.rules.length} rules, e.g. ${n.rules.slice(0, 3).map(ruleName).join(', ')}`);
-  console.log(`${r.groups.filter((g) => !g.independent).length} of ${r.groups.length} group pairs interact, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  console.log(`${r.needs.length} sets of buttons no group holds together; ${r.groups.filter((g) => !g.independent).length} of ${r.groups.length} group pairs share a rule, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const j = process.argv.indexOf('--json');
   if (j > 0) writeFileSync(process.argv[j + 1], JSON.stringify(r, null, 1));
-  process.exitCode = r.groups.every((g) => g.independent) ? 0 : 1;
+  process.exitCode = r.needs.length ? 1 : 0;
 } else if (arg('--chart', '').endsWith('/*')) {
   const base = arg('--chart', '').slice(0, -2);
   const held = Number(arg('--held', '3'));
   const charts = Object.keys(GROUPS).map((g) => ({ ...chartNamed(g ? `${base}/${g}` : base).chart, maxHeld: held }));
-  const { checks, unreached } = checkGroups(charts);
+  const { checks, unreached } = checkGroups(charts, limit);
   const fails = [...checks.flatMap((c) => c.problems.map((p) => ({ ...p, msg: `${c.chart.id}: ${p.msg}` }))), ...(charts[0].partial ? [] : unreached)];
   for (const c of checks) for (const r of c.reports) console.log(`  ${c.chart.id} ${reportLine(r)}`);
   for (const p of fails) console.log(`FAIL ${p.kind}: ${p.msg}`);
@@ -55,7 +56,7 @@ if (process.argv.includes('--broken')) {
   const name = arg('--chart', 'spike');
   const { chart } = chartNamed(name);
   const c = { ...chart, maxHeld: Number(arg('--held', String(chart.maxHeld))) };
-  const { reports, problems, unreached } = checkAll(c);
+  const { reports, problems, unreached } = checkAll(c, limit);
   console.log(`${name}: ${JSON.stringify(chartSize(c))}`);
   for (const r of reports) console.log(`  ${reportLine(r)}`);
   const fails = c.partial ? problems : [...problems, ...unreached];
