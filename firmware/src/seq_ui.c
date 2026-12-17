@@ -536,17 +536,23 @@ static void led_bit(uint8_t *a, uint32_t id, int on)   /* a key's bit in one of 
             }
 }
 
+/* the 27 keys' LEDs, bit n key n: lit, at the middle level, dim */
+static void keys_light(uint32_t lit, uint32_t mid, uint32_t dim)
+{
+    uint32_t n;
+    for (n = 0; n < 27u; n++) {
+        led_bit(fm1_led, 14u + n, (int)(lit >> n & 1u));
+        led_bit(fm1_led_mid, 14u + n, (int)(mid >> n & 1u));
+        led_bit(fm1_led_dim, 14u + n, (int)(dim >> n & 1u));
+    }
+}
+
 static uint32_t song_led[3];            /* MODERN's SONG: the keys' lit, mid and dim levels as written (song_leds) */
 static uint8_t song_led_ok;             /* .. 0: not written since the keys went dark */
 static void seq_leds_off(void)
 {
-    uint32_t n;
     song_led_ok = 0;
-    for (n = 0; n < 27u; n++) {
-        led_bit(fm1_led, 14u + n, 0);
-        led_bit(fm1_led_dim, 14u + n, 0);
-        led_bit(fm1_led_mid, 14u + n, 0);
-    }
+    keys_light(0, 0, 0);
     fm1_led_key(BTN_REC, 0);
 }
 
@@ -560,7 +566,7 @@ static void seq_leds(void)
 {
     int mod = seq_module(), pos = mod >= 0 ? eng_steps_pos((uint32_t)mod) : -1;
     int blink = (fm1_ms / 200u) & 1u, kbd = seq_play_keys(), map = seq_map();
-    uint32_t n, rows = 0, rn = mod >= 0 ? seq_grid_note(map, seq_row) : 0u, sel = seq_rl_first() + seq_row, step = 0;
+    uint32_t n, rows = 0, rn = mod >= 0 ? seq_grid_note(map, seq_row) : 0u, sel = seq_rl_first() + seq_row, step = 0, lv[3] = {0, 0, 0};
     if (mod >= 0) {                              /* the rows with notes, bit b: black key b's row (the roll's: 7 - b) */
         const uint32_t *ws;
         int i, nn = eng_steps_notes((uint32_t)mod, &ws), k;
@@ -604,10 +610,11 @@ static void seq_leds(void)
             lit = on && k != pos;
             mid = !on && k == pos;
         }
-        led_bit(fm1_led, 14u + n, lit);
-        led_bit(fm1_led_mid, 14u + n, mid);
-        led_bit(fm1_led_dim, 14u + n, dim);
+        lv[0] |= (uint32_t)lit << n;
+        lv[1] |= (uint32_t)mid << n;
+        lv[2] |= (uint32_t)dim << n;
     }
+    keys_light(lv[0], lv[1], lv[2]);
     fm1_led_key(BTN_REC, seq_rec_lit() || sr_on);   /* (step record: lit, REC ends it) */
 }
 
@@ -4778,38 +4785,22 @@ static __attribute__((noinline)) void song_draw(int full)
  * selected row's pattern; the entry playing is the playhead (mid on a key not lit, a lit key dark). Written on change */
 static void song_leds(void)
 {
-    int n = song_len(), k0 = song_cur & ~15, pos = song_playing(), e = song_cur < n ? eng_song_get(song_sel, song_cur) : -1, k;
-    uint32_t lo = song_bank_now(), rows = 0, lv[3] = {0, 0, 0}, i, p;
-    for (k = 0; k < n; k++)                      /* the rows with entries, bit b: black key b's */
-        if ((p = (uint32_t)eng_song_get(song_sel, (uint32_t)k) & 63u) - lo < ENG_DRUM_ROWS)
-            rows |= 1u << (p - lo);
-    for (i = 0; i < 27u; i++) {
-        int w = seq_white(i), b = seq_black(i), on;
-        if (b >= 0 && b < (int)ENG_DRUM_ROWS) {
-            if (e >= 0 && ((uint32_t)e & 63u) == lo + (uint32_t)b)
-                lv[0] |= 1u << i;
-            else if (rows >> b & 1u)
-                lv[2] |= 1u << i;
-        } else if (w >= 0) {
-            k = k0 + w;
-            on = e >= 0 && k < n && ((eng_song_get(song_sel, (uint32_t)k) ^ e) & 63) == 0;
-            if (on && k != pos)
-                lv[0] |= 1u << i;
-            else if (!on && k == pos)
-                lv[1] |= 1u << i;
-        }
+    static const uint8_t BK[8] = {1, 3, 5, 8, 10, 13, 15, 17},   /* black key b's key, white key w's (seq_black, seq_white) */
+        WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+    int n = song_len(), k0 = song_cur & ~15, pos = song_playing(), k;
+    uint32_t lo = song_bank_now(), sel = song_cur < n ? (uint32_t)eng_song_get(song_sel, song_cur) & 63u : 64u, lv[3] = {0, 0, 0}, p;
+    for (k = 0; k < n; k++) {
+        p = (uint32_t)eng_song_get(song_sel, (uint32_t)k) & 63u;
+        if (p - lo < ENG_DRUM_ROWS)              /* (its row's black key: the selected row bright, another dim) */
+            lv[p == sel ? 0 : 2] |= 1u << BK[p - lo];
+        if ((uint32_t)(k - k0) < 16u && (p == sel) != (k == pos))   /* (its white key on screen: the selected row's lit, the
+                                                                      * playhead mid, both dark) */
+            lv[p == sel ? 0 : 1] |= 1u << WK[k - k0];
     }
-    if (song_led_ok && lv[0] == song_led[0] && lv[1] == song_led[1] && lv[2] == song_led[2])
+    if (song_led_ok && !memcmp(lv, song_led, sizeof lv))
         return;
-    for (i = 0; i < 27u; i++)
-        if (!song_led_ok || ((lv[0] ^ song_led[0]) | (lv[1] ^ song_led[1]) | (lv[2] ^ song_led[2])) >> i & 1u) {
-            led_bit(fm1_led, 14u + i, (int)(lv[0] >> i & 1u));
-            led_bit(fm1_led_mid, 14u + i, (int)(lv[1] >> i & 1u));
-            led_bit(fm1_led_dim, 14u + i, (int)(lv[2] >> i & 1u));
-        }
-    song_led[0] = lv[0];
-    song_led[1] = lv[1];
-    song_led[2] = lv[2];
+    keys_light(lv[0], lv[1], lv[2]);
+    memcpy(song_led, lv, sizeof lv);
     song_led_ok = 1;
 }
 /* every pass (seq_poll): the SONG page's marker follows the entry playing (MODERN: the grid's marks, song_sig); a delete
