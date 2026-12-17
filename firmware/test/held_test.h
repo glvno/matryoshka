@@ -726,12 +726,17 @@ static void krow_clicks_suite(void)
     later(100u);
     ok = seq_pg == 1u;
     for (d = -1; d <= 1; d += 2) {
+        head_t h;
+        uint32_t xs;
+        head_layout(&h);
+        xs = (uint32_t)h.xs >> 4;
         r = krow_click(0, d, seq_grid_x(15) - 1u, seq_grid_x(15) + GRID_CW + 1u);
         krow_report("LEN 32, steps 17-32", 0, d, &r);
-        ok &= !r.blinked && !r.stray && !r.stale && r.grid && r.grid == r.cols && !r.head && !r.below
-              && r.sent <= cell + GRID_CW * GRID_TICK_Y;
+        ok &= !r.blinked && !r.stray && !r.stale && r.grid && r.grid == r.cols && r.head && !fb_changed_in(0, 0, xs, LK_HH)
+              && !r.below && r.sent <= cell + GRID_CW * GRID_TICK_Y + (240u - xs) * LK_HH;
     }
-    check("  LEN 32 with steps 17-32 in view: 31 and back redraw step 32's column alone, no pixel twice", ok && seq_len(mod) == 32);
+    check("  LEN 32 with steps 17-32 in view: 31 and back redraw step 32's column and the header's third section (17-31) "
+          "alone, no pixel twice", ok && seq_len(mod) == 32);
     eng_set_param((uint32_t)mod, STEPS_P_LEN, len0 << 16);
     seq_pg = 0;
     ui_full = 1;
@@ -823,14 +828,31 @@ static void held_suite(void)
         mod = seq_module();
         head_layout(&h);
         seq_name(seq_trk, nm);
-        printf("      (STEPS: %s > %s, %u/%u tracks, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
+        printf("      (STEPS: %s > %s > %s, %u/%u patterns, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.c, h.cd + 1u, h.nd,
+               h.cg + 1u, h.ng, h.cp + 1u, h.np);
         held_snap("ha-steps-drum");
-        check("H-A on STEPS: the device page's header, the track (a dash per track) > its pattern (a dash per 16 steps), "
-              "no set word, no rate, no info line, no hint line (D-1942)",
-              mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.nd == eng_steps_count() && h.cd == seq_trk
-              && h.b[0] == 'P' && !strstr(h.b, "/") && !strstr(h.a, "STEPS") && h.ns == (uint32_t)(seq_len(mod) + 15) / 16u
-              && h.cs == seq_pg && h.cg == (uint32_t)eng_pattern_playing((uint32_t)mod) && h.ng > h.cg
-              && px(2u, 2u) == P_SEC1 && !on_screen("TRACK ") && steps_no_hint());
+        check("H-A on STEPS, three levels (D-1942, D-1945): the pattern (a sand square per pattern, the playing one lit) > "
+              "the track (a gold dash per row of its grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 "
+              "steps), no stack, no set word, no rate, no info line, no hint line",
+              mod >= 0 && h.mode == HM_DEV && h.three && !strcmp(h.a, "P01") && !strncmp(h.b, nm, strlen(nm))
+              && h.nd > h.cd && h.cd == (uint32_t)eng_pattern_playing((uint32_t)mod)
+              && (seq_map() >= 0 ? h.ng == seq_rl_n && h.cg == seq_rl_first() + seq_row : h.ng == 8u && h.cg == seq_row)
+              && !strcmp(h.c, "1-16") && h.np == (uint32_t)(seq_len(mod) + 15) / 16u
+              && h.cp == seq_pg && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) == P_SAND && !on_screen("TRACK ")
+              && steps_no_hint());
+        {                                               /* SELECT: the second section's columns alone */
+            uint32_t r0 = seq_row, xd = (uint32_t)h.xd >> 4, xs = ((uint32_t)h.xs + LK_AD * 16u + 40u + 15u) >> 4, out;
+            fb_watch_reset();
+            enc(0, 1);
+            later(100u);
+            head_layout(&h);
+            out = fb_sends_in(0, 0, 240u, LK_HH) - fb_sends_in(xd - 1u, 0, xs, LK_HH);
+            check("  SELECT on STEPS: the next row; its gold dash lit, only the second section's columns of the header sent",
+                  seq_row != r0 && h.cg == (seq_map() >= 0 ? seq_rl_first() : 0u) + seq_row && fb_sends_in(xd, 0, xs, LK_HH) > 0u && out == 0u
+                  && fb_sent_in(0, 0, 240u, LK_HH, 2u) == 0u);
+            enc(0, -1);
+            later(100u);
+        }
         check("  STEPS with nothing held: K1..K4's sliders under the header (LEN, RATE, SWING, GATE, their values) in the "
               "footer's place (D-1946)", on_screen("LEN") && on_screen("RATE") && on_screen("SWING")
               && on_screen("GATE") && px(2u, 232u) != P_SAND && !on_screen("ARM "));
@@ -839,14 +861,24 @@ static void held_suite(void)
             eng_set_param((uint32_t)mod, STEPS_P_LEN, 32 << 16);
             ui_full = 1;
             loop();
-            enc(1, 1);
-            later(100u);
-            head_layout(&h);
-            held_snap("ha-steps-drum-32");
-            printf("      (32 steps, ALGO: %u/%u pages, top bar %s)\n", h.cs + 1u, h.ns, msg_until ? msg_text : "free");
-            check("  H-A pagination (D-1945): the second level's dashes the track's patterns, the playing one lit; the right "
-                  "section a bar per 16 steps; ALGO to the second 16 lights the second bar, and no top-bar toast says it",
-                  seq_len(mod) == 32 && h.ns == 2u && h.cs == 1u && seq_pg == 1u && !msg_until && steps_no_hint());
+            {
+                int pat = eng_pattern();
+                uint32_t xs = (uint32_t)h.xs >> 4;
+                fb_watch_reset();
+                enc(1, 1);
+                later(100u);
+                head_layout(&h);
+                held_snap("ha-steps-drum-32");
+                printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.c, h.cp + 1u, h.np, msg_until ? msg_text : "free");
+                check("  H-A pagination (D-1945): ALGO to the second 16: the third section reads 17-32, its second sky dash "
+                      "lit, only its columns of the header sent, and no top-bar toast says it",
+                      seq_len(mod) == 32 && !strcmp(h.c, "17-32") && h.np == 2u && h.cp == 1u && seq_pg == 1u && !msg_until
+                      && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
+                enc(1, 1);
+                later(100u);
+                check("  ALGO on the last page: it stays there, the pattern unchanged (it never reaches another pattern)",
+                      seq_pg == 1u && eng_pattern() == pat);
+            }
             enc(1, -1);
             later(100u);
             eng_set_param((uint32_t)mod, STEPS_P_LEN, len0);
@@ -866,6 +898,13 @@ static void held_suite(void)
     }
     g1_set(3, 1);
     check("  the piano roll: no hint line under the grid either (D-1942)", page == PAGE_SEQ && seq_map() < 0 && steps_no_hint());
+    {
+        head_t h;
+        head_layout(&h);
+        held_snap("ha-steps-roll");
+        check("  the piano roll's header: the track's gold dashes the eight pitches on screen, SELECT's lit",
+              h.three && h.ng == 8u && h.cg == seq_row);
+    }
     g1_set(1, 0);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);

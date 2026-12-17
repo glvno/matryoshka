@@ -1532,6 +1532,12 @@ typedef struct {
     uint8_t off;                                        /* the effect on show is off (fx_page_off, #1323): its name and OFF, dim */
     char a[40], b[24];                                  /* the device's and the group's names (the bands: their texts) */
     int32_t xd, xs;                                     /* where the second and the third section start, 1/16 px */
+    uint8_t three;                                      /* MODERN's STEPS: three named levels, one knob's each (PRESET's,
+                                                         * SELECT's, ALGO's): the first section's marks PRESET's squares,
+                                                         * the second's SELECT's gold dashes, the third named, ALGO's sky
+                                                         * dashes under it, no stack */
+    uint8_t np, cp;                                     /* .. the third's dashes, the one lit */
+    char c[12];                                         /* .. the third's name */
 } head_t;
 static head_t hd_drawn;                                 /* what the header shows (hd_ok: known) */
 static uint8_t hd_ok;
@@ -1650,13 +1656,18 @@ static void head_widths(head_t *h)
 {
     uint32_t i, n0, n1, n2, w[3], need[3], j;
     n2 = (12u + LK_AD) * 16u;                          /* what each section needs (1/16 px); long names cut to fit together */
+    if (h->three) {                                     /* (a named third: its name after the point, room for "33-48" at
+                                                         * least, so a range of steps changes its digits, not the places) */
+        uint32_t cw = text_w(&FONT_H, h->c, -1), lo = text_w(&FONT_H, "33-48", -1);
+        n2 = ((cw > lo ? cw : lo) + LK_AD + 12u) * 16u;
+    }
     for (;;) {
         n0 = (text_w(&FONT_H, h->a, -1) + 14u) * 16u;
         n1 = (text_w(&FONT_H, h->b, -1) + 14u + LK_AD) * 16u;
         if (n0 + n1 + n2 <= 240u * 16u)
             break;
         if (str_len(h->a) >= str_len(h->b)) {
-            char *q = h->a + str_len(h->a) - (h->off ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
+            char *q = h->a + str_len(h->a) - (h->off & 1u ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
             do
                 q[0] = q[1];
             while (*q++);
@@ -1669,6 +1680,11 @@ static void head_widths(head_t *h)
     w[0] = 240u * 16u * 2u / 6u;
     w[1] = 240u * 16u * 3u / 6u;
     w[2] = 240u * 16u / 6u;
+    if (h->three) {                                     /* (three named levels: 3 : 5 : 4) */
+        w[0] = 240u * 16u * 3u / 12u;
+        w[1] = 240u * 16u * 5u / 12u;
+        w[2] = 240u * 16u * 4u / 12u;
+    }
     for (i = 0; i < 3u; i++)                            /* (the mock's splitW) */
         if (need[i] > w[i]) {
             uint32_t d = need[i] - w[i];
@@ -1700,6 +1716,30 @@ static int32_t head_tri(uint32_t y)
 /* the device page's header colours, then the menu's (Paper, #1861, D-1481: the footer's sand at the top too, night ink, a
  * rust page dash): the sections and the bands between them, the names' ink, the first section's dashes (current, other),
  * the second's, the stack's bar */
+/* PRESET's marks in a header section: n squares 6 px wide, 2 px apart, from x0, before x1 (more than fit: closer, then
+ * narrower); square `on` in c_on, the rest c_off (PRESET's toast's slots, made small) */
+static void squares_onto(uint16_t *row, int32_t x0, int32_t x1, uint32_t n, int32_t on, uint16_t c_on, uint16_t c_off)
+{
+    int32_t w = 6, gap = 2, i, a, b;
+    if (!n || x1 <= x0)
+        return;
+    while ((int32_t)n * (w + gap) - gap > x1 - x0 && w > 1) {
+        if (gap > 1)
+            gap--;
+        else if (w > 2)
+            w--;
+        else if (gap)
+            gap--;
+        else
+            w--;
+    }
+    for (i = 0; i < (int32_t)n; i++) {
+        a = x0 + i * (w + gap);
+        for (b = a; b < a + w && b < x1 && b < 240; b++)
+            row[b] = i == on ? c_on : c_off;
+    }
+}
+#define P_SQ_OFF RGB565(MIX24(C24_SAND, C24_NIGHT, 300u))   /* a square of PRESET's not shown */
 #define C24_RUST 0x8E2E22u
 enum { HDC_INK = 5, HDC_D1, HDC_D1_OFF, HDC_D2, HDC_D2_OFF, HDC_STACK, HDC_N };
 static const uint16_t HEAD_C[2][HDC_N] = {
@@ -1742,6 +1782,19 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
         uint32_t px = ((uint32_t)h->xd + (LK_AD + 6u) * 16u + 8u) >> 4;   /* the group's name: the second section + A + 6 */
         text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off & 1u ? P_DIM : c[HDC_INK]);
         text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, h->off & 2u ? P_DIM : c[HDC_INK]);
+        if (h->three) {                                 /* (three levels: PRESET's squares, SELECT's gold, ALGO's sky) */
+            uint32_t cx = ((uint32_t)h->xs + (LK_AD + 6u) * 16u + 8u) >> 4;
+            text_at(row, 240, &FONT_H, y, HEAD_BASE, h->c, cx, c[HDC_INK]);
+            if (y >= LK_HH - 10u && y < LK_HH - 4u)
+                squares_onto(row, 6, (h->xd - 64) >> 4, h->nd ? h->nd : 1u, h->nd ? h->cd : -1, P_SAND, P_SQ_OFF);
+            if (y >= LK_HH - 7u && y < LK_HH - 4u) {
+                dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : 1u, h->ng ? h->cg : -1, c[HDC_D1],
+                            c[HDC_D1_OFF]);
+                dashes_onto(row, (int32_t)cx, (int32_t)w - 6, 2u, h->np ? h->np : 1u, h->np ? h->cp : -1, c[HDC_D2],
+                            c[HDC_D2_OFF]);
+            }
+            return;
+        }
         if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's; in MODERN
                                                          * every section has its row (D-1954): none to count, one unlit
                                                          * dash (LEGACY's sandbox header as 1.44's: D-1961) */
@@ -1786,7 +1839,8 @@ static void head_draw(int whole)
     head_t h;
     int32_t a = 240, b = 0;
     head_layout(&h);
-    if (whole || !hd_ok || h.mode != hd_drawn.mode || h.xd != hd_drawn.xd || h.xs != hd_drawn.xs || h.mode != HM_DEV) {
+    if (whole || !hd_ok || h.mode != hd_drawn.mode || h.xd != hd_drawn.xd || h.xs != hd_drawn.xs || h.mode != HM_DEV
+        || h.three != hd_drawn.three) {
         if (whole || !hd_ok || memcmp(&h, &hd_drawn, sizeof h))
             head_out(&h, 0, 240);
         return;
@@ -1799,7 +1853,7 @@ static void head_draw(int whole)
         a = a < (h.xd >> 4) - 1 ? a : (h.xd >> 4) - 1;
         b = b > (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4 ? b : (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }
-    if (h.ns != hd_drawn.ns || h.cs != hd_drawn.cs) {
+    if (h.ns != hd_drawn.ns || h.cs != hd_drawn.cs || h.np != hd_drawn.np || h.cp != hd_drawn.cp || !str_eq(h.c, hd_drawn.c)) {
         a = a < (h.xs >> 4) ? a : (h.xs >> 4);
         b = 240;
     }

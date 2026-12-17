@@ -4561,9 +4561,12 @@ static void seq_trk_head(head_t *h)
         put(h->a + str_len(h->a), " MUTED")[0] = 0;
     }
 }
-/* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942): the track in view (a dash per track; muted: dim
- * with MUTED) > its pattern (P01, P03>P04 queued; in step record STEP 05/16), a dash per pattern up to the track's highest,
- * the playing one lit; the right section a bar per 16 steps, the page on screen lit (D-1945); SONG: SONG (dim with OFF while the pattern plays instead) > ENTRY 01 (END), a dash per entry */
+/* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942). STEPS in three levels, one knob's each: the
+ * pattern (P01, P03>P04 queued, S1 P03 while song 1 plays), PRESET's, a sand square per pattern up to the track's
+ * highest, the playing one lit > the track in view (ARM / REC, MUTED: dim), SELECT's, a gold dash per row of the grid's
+ * track (a drum list's rows; the roll's eight pitches on screen), the selected one lit > the steps on screen (1-16; in
+ * step record STEP 05/16), ALGO's, a sky dash per 16 steps, the page on screen lit. SONG: SONG (dim with OFF while the
+ * pattern plays instead) > ENTRY 01 (END), a dash per entry */
 static void seq_head(head_t *h)
 {
     int mod = seq_module();
@@ -4635,25 +4638,40 @@ static void seq_head(head_t *h)
     seq_trk_head(h);
     if (mod < 0)
         return;
-    {                                            /* (the second level's dashes: patterns 1 .. the track's highest it has or
-                                                  * plays, the one playing lit; the third section: a bar per 16 steps, the
-                                                  * page on screen lit, as a device page's fours) */
-        int pl = eng_pattern_playing((uint32_t)mod), p;
+    h->three = 1;
+    h->a[sizeof h->b - 1u] = 0;                  /* (the track: the second level) */
+    put(h->b, h->a)[0] = 0;
+    h->off = (uint8_t)(h->off ? 2u : 0u);
+    if (seq_map() >= 0) {                        /* (SELECT's: the drum list's rows, or the roll's eight on screen) */
+        h->ng = seq_rl_n;
+        h->cg = (uint8_t)(seq_rl_first() + seq_row);
+    } else {
+        h->ng = 8;
+        h->cg = seq_row;
+    }
+    {                                            /* (PRESET's: patterns 1 .. the track's highest it has or plays, the one
+                                                  * playing lit; ALGO's: a dash per 16 steps, the page on screen lit) */
+        int pl = eng_pattern_playing((uint32_t)mod), p, len = seq_len(mod), last = seq_pg * 16 + 16;
         for (p = ENG_PATTERNS; p > 0 && !eng_pattern_has((uint32_t)mod, (uint32_t)p - 1u); p--)
             ;
-        h->ng = (uint8_t)(p > pl + 1 ? p : pl + 1);
-        h->cg = (uint8_t)(pl < 0 ? 0 : pl);
-        h->ns = (uint8_t)((seq_len(mod) + 15) / 16);
-        h->cs = seq_pg;
+        h->nd = (uint8_t)(p > pl + 1 ? p : pl + 1);
+        h->cd = (uint8_t)(pl < 0 ? 0 : pl);
+        h->np = (uint8_t)((len + 15) / 16);
+        h->cp = seq_pg;
+        if (sr_on) {
+            q = put2(put(h->c, "STEP "), (int)sr_k + 1);
+            *q++ = '/';
+            fmt_int(q, len);
+        } else {
+            fmt_int(h->c, seq_pg * 16 + 1);
+            q = h->c + str_len(h->c);
+            *q++ = '-';
+            fmt_int(q, last < len ? last : len);
+        }
     }
-    if (sr_on) {
-        q = put2(put(h->b, "STEP "), (int)sr_k + 1);
-        *q++ = '/';
-        fmt_int(q, seq_len(mod));
-    } else
-        *seq_pat_text(h->b) = 0;
-    if (h->b[0] == ' ')                          /* (seq_pat_text: " P01") */
-        for (q = h->b; (q[0] = q[1]) != 0; q++)
+    *seq_pat_text(h->a) = 0;
+    if (h->a[0] == ' ')                          /* (seq_pat_text: " P01") */
+        for (q = h->a; (q[0] = q[1]) != 0; q++)
             ;
 }
 /* SWING NOTE's value (menu.c menu_value), from p; its end; its bar, 0..width; turned (menu.c setting_step) */
