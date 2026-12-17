@@ -119,6 +119,27 @@ static void card_ring_suite(void)
               "the device page", page == 0u && hl_b == HL_NONE);
     }
 
+    /* F6: ARP's fill (MODERN, G1) let go under a card ends, as FX's FILL does in CLASSIC; FX let go there ends none */
+    if (ct_enter(HS_DRUM, 0)) {
+        held_down(BTN_ARP, 40u);
+        ok = seq_fill == 1u;
+        held_down(BTN_OCT_DOWN, 40u);
+        held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet over the fill) */
+        ok = ok && help_on == HELP_SHEET;
+        held_down(BTN_ACC, 40u);
+        held_up(BTN_ACC);
+        ok = ok && seq_fill == 1u;                  /* (FX let go under the sheet: ARP's fill goes on) */
+        held_up(BTN_ARP);
+        later(100u);
+        held_up(BTN_OCT_UP);
+        held_up(BTN_OCT_DOWN);
+        tap(BTN_HOME);
+        later(100u);
+        check("MODERN: ARP held (a fill), the sheet over it; FX let go there leaves the fill, ARP let go there ends it, and "
+              "it stays ended once the sheet closes", ok && seq_fill == 0u && help_on == 0u);
+    } else
+        check("MODERN: the drum grid opens for ARP's fill", 0);
+
     /* F2: STEPS left with a white key down: no step held off its page */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);

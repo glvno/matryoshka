@@ -1041,7 +1041,8 @@ static void panel_release_quiet(uint32_t rel)
         seq_held_used = 0;
     if (rel & (1u << BTN_REC))
         rec_held_used = 0;
-    if ((rel >> BTN_ACC & 1u) && seq_fill) {        /* (FILL let go under a card, #674; a latched one plays on) */
+    if ((rel >> (ctl_modern ? BTN_ARP : BTN_ACC) & 1u) && seq_fill) {   /* (FILL let go under a card, #674; a latched one
+                                                     * plays on. MODERN's fill is ARP's, G1: FX let go there ends none) */
         if (seq_fill == 1u)
             eng_fill(0);
         seq_fill = 0;
