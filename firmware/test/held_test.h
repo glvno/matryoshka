@@ -631,6 +631,124 @@ static int knob_row_ok(const char *bar, const char *labels, uint32_t pg, const c
     return !button || (strstr(t, button) && !strchr(t, '/') && strstr(t, button)[-1] == '|');
 }
 
+/* MODERN's STEPS: knob k (0..3) clicked d (D-1946): what it sent to the LCD and changed where; never a pixel cleared and
+ * drawn again (a knob cell filled black before its redraw blinks: the owner's LEN, 2026-12-17), in the knob row only the
+ * cell of the knob turned; then a whole redraw changes nothing (what it drew is the page's). out: the pixels sent, the
+ * header's, the grid's (x0..x1) and the lines' under it changed */
+typedef struct { uint32_t sent, head, grid, cols, below, blinked, stray, stale; } krow_click_t;
+static krow_click_t krow_click(uint32_t k, int32_t d, uint32_t x0, uint32_t x1)
+{
+    krow_click_t r;
+    uint32_t b = lcd_px, cell = 240u / 4u, y, x;
+    memset(&r, 0, sizeof r);
+    fb_watch_reset();
+    enc(2u + k, d);
+    later(100u);
+    r.sent = lcd_px - b;
+    r.blinked = fb_blinked();
+    for (y = 0; y < 240u; y++)
+        for (x = 0; x < 240u; x++) {
+            uint32_t c = fb_changes[y * 240u + x] != 0u;
+            if (y < SEQ_KROW_Y)
+                r.head += c;
+            else if (y < SEQ_KROW_Y + SEQ_KROW_H)
+                r.stray += c && (x < cell * k || x >= cell * (k + 1u));
+            else if (y < GRID_TICK_Y) {
+                r.grid += c;
+                r.cols += c && x >= x0 && x < x1;
+            } else
+                r.below += c;
+        }
+    r.stale = fb_stale();
+    return r;
+}
+static void krow_report(const char *what, uint32_t k, int32_t d, const krow_click_t *r)
+{
+    printf("      (%s: K%u %s: %u px sent; changed: header %u, grid %u (%u in the columns allowed), under it %u; blinked %u, "
+           "other cells %u, stale %u)\n", what, (unsigned)k + 1u, d > 0 ? "+" : "-", (unsigned)r->sent, (unsigned)r->head,
+           (unsigned)r->grid, (unsigned)r->cols, (unsigned)r->below, (unsigned)r->blinked, (unsigned)r->stray, (unsigned)r->stale);
+}
+static void krow_clicks_suite(void)
+{
+    static const char *const NM[4] = {"LEN", "RATE", "SWING", "GATE"};
+    const uint32_t cell = (240u / 4u) * SEQ_KROW_H, head = 240u * SEQ_KROW_Y, line = 240u * 16u;
+    char m[300];
+    krow_click_t r;
+    uint32_t k, note, s0;
+    int32_t d, len0;
+    int mod, ok;
+    g1_set(3, 0);
+    later(NUDGE_MS + 100u);
+    mod = seq_module();
+    len0 = seq_len(mod);
+    for (k = 0, ok = 1; k < 4u; k++)                    /* the page's own four, nothing held */
+        for (d = 1; d >= -1; d -= 2) {
+            r = krow_click(k, d, 0, 0);
+            krow_report(NM[k], k, d, &r);
+            ok &= !r.blinked && !r.stray && !r.stale && r.sent > 0u;
+            if (k == 0u)                                /* (LEN 16 <> 17: a page out of view; the hint line may change) */
+                ok &= !r.grid && r.sent <= cell + head + line;
+            else if (k > 1u)                            /* (SWING, GATE: their cell alone) */
+                ok &= !r.head && !r.grid && !r.below && r.sent <= cell;
+            else                                        /* (RATE: the groups move the columns; the cells again, nothing else) */
+                ok &= !r.head && !r.below;
+        }
+    snprintf(m, sizeof m, "STEPS, nothing held: K1..K4 clicked each way, no pixel cleared and drawn again, the knob row "
+             "only the knob's cell (%u px), LEN on a page out of view not the grid, SWING / GATE their cell alone (D-1946)",
+             (unsigned)cell);
+    check(m, ok && seq_len(mod) == len0);
+    eng_set_param((uint32_t)mod, STEPS_P_LEN, 32 << 16);   /* LEN 32, steps 1-16 in view: LEN 33 and back, 31 and back */
+    ui_full = 1;
+    later(100u);
+    ok = seq_len(mod) == 32 && seq_pg == 0u;
+    for (d = 1; d >= -1; d -= 2) {
+        r = krow_click(0, d, 0, 0);
+        krow_report("LEN 32, steps 1-16", 0, d, &r);
+        ok &= !r.blinked && !r.stray && !r.stale && !r.grid && !r.below && (d > 0 ? r.head > 0u : !r.head) && r.sent <= cell + head;
+        r = krow_click(0, -d, 0, 0);
+        krow_report("LEN 32, steps 1-16", 0, -d, &r);
+        ok &= !r.blinked && !r.stray && !r.stale && !r.grid && !r.below && seq_len(mod) == 32;
+    }
+    check("  LEN 32 with steps 1-16 in view: 33 and 31 change the header's pages of steps and K1's cell, the grid untouched", ok);
+    seq_pg = 1;                                         /* steps 17-32 in view: LEN 31 and back, column 16 alone */
+    ui_dirty = 2;
+    later(100u);
+    ok = seq_pg == 1u;
+    for (d = -1; d <= 1; d += 2) {
+        r = krow_click(0, d, seq_grid_x(15) - 1u, seq_grid_x(15) + GRID_CW + 1u);
+        krow_report("LEN 32, steps 17-32", 0, d, &r);
+        ok &= !r.blinked && !r.stray && !r.stale && r.grid && r.grid == r.cols && !r.head && !r.below
+              && r.sent <= cell + GRID_CW * GRID_TICK_Y;
+    }
+    check("  LEN 32 with steps 17-32 in view: 31 and back redraw step 32's column alone, no pixel twice", ok && seq_len(mod) == 32);
+    eng_set_param((uint32_t)mod, STEPS_P_LEN, len0 << 16);
+    seq_pg = 0;
+    ui_full = 1;
+    later(100u);
+    note = (uint32_t)seq_grid_note(seq_map(), seq_row);   /* a step held: its own four, then SELECT's device page */
+    for (s0 = 0; s0 < 16u && !eng_steps_note((uint32_t)mod, s0, note); s0++)
+        ;
+    ct_key(ct_white((int)s0), 1);
+    later(HL_VIEW_MS + 100u);
+    for (k = 0, ok = hv_krow() == HL_STEP; k < 4u; k++)
+        for (d = 1; d >= -1; d -= 2) {
+            r = krow_click(k, d, 0, 240u);
+            krow_report("a step held", k, d, &r);
+            ok &= !r.blinked && !r.stray && !r.stale && r.sent <= cell + head + r.grid * 2u + line;
+        }
+    check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell", ok);
+    enc(0, 1);                                          /* (SELECT: the first device's lock page, D-1933) */
+    later(200u);
+    for (k = 0, ok = hv_krow() == HL_STEP && hv_lockpg; k < 4u; k++)
+        for (d = 1; d >= -1; d -= 2) {
+            r = krow_click(k, d, 0, 240u);
+            krow_report("a device's lock page", k, d, &r);
+            ok &= !r.blinked && !r.stray && !r.stale && r.sent <= cell + head + r.grid * 2u + line;
+        }
+    check("  the step's device lock page: its four clicked each way, the same", ok);
+    ct_key(ct_white((int)s0), 0);
+    later(NUDGE_MS + 100u);
+}
 static void held_suite(void)
 {
     int drums, pat, w, ok, k;
@@ -945,19 +1063,7 @@ static void held_suite(void)
             ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO");
     }
     check("G1: GLO held on every page: its bar alone (the clock: tempo ..); on STEPS the knob row (D-1946)", ok);
-    g1_set(3, 0);                                       /* a knob's click on STEPS: its cell alone goes out (D-1946) */
-    later(NUDGE_MS + 100u);
-    {
-        uint32_t before = lcd_px_sent, sent;
-        enc(5, 1);                                      /* (K4: the track's GATE, a click) */
-        later(100u);
-        sent = lcd_px_sent - before;
-        snprintf(m, sizeof m, "STEPS: K4 clicked: %u px sent to the LCD (one knob cell is %u, the knob row %u, the screen %u)",
-                 (unsigned)sent, (unsigned)(60u * (SEQ_KROW_H - 2u)), (unsigned)(240u * (SEQ_KROW_H - 2u)), 240u * 240u);
-        check(m, sent > 0u && sent <= 60u * (SEQ_KROW_H - 2u) + 240u * 16u);   /* (its cell, and at most a line of text) */
-        enc(5, -1);
-        later(100u);
-    }
+    krow_clicks_suite();
 
     /* ---- OCT under a held verb: its key side's next things; letting go goes back to the first (D-1919) */
     g1_set(2, 0);

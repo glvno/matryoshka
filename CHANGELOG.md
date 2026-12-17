@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **MODERN: turning LEN or RATE on STEPS no longer flashes the knob row black** ([D-1946](docs/ledger/device-ui.md#D-1946)). LEN redraws its slider, the header's step pages and only the grid columns it changes; a length change past the 16 steps on screen leaves the grid alone. RATE moves the grid's columns without blanking the row above. Moving a held step with K1 leaves the header alone: the STEP slider shows where it went ([D-1944](docs/ledger/device-ui.md#D-1944)).
 - **MODERN: the knob row shows the rows K2 and K3 really turn** ([D-1951](docs/ledger/device-ui.md#D-1951)). On the 909 Kit they read SCALE and SHUFFLE, on the 808 Kit K2 reads PRE-SCALE, with the values they set, instead of a RATE and SWING that never moved.
 - **MODERN: a shorter controls sheet, in pages** ([D-1950](docs/ledger/device-ui.md#D-1950)). OCT- + OCT+ now lists each control used alone, one line for what each held button does, and every combination that deletes or overwrites; hold a button a moment for the rest. Its header names the two tabs and has a bar per page: SELECT turns the page, ALGO switches the tab.
 - **MODERN: the patch toast names the patch you land on** ([D-1934](docs/ledger/device-ui.md#D-1934)). Turning ENV + PRESET fast on STEPS or SONG could leave the toast showing a patch you passed; it now ends on the one that loaded.
