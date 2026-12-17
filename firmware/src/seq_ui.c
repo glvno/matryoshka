@@ -2702,8 +2702,12 @@ static uint8_t seq_bar_lo(void)
 static void seq_bar(void)
 {
     char b[56], name[TRACK_NAME_MAX + 8], *p = b;
-    if (!eng_steps_count()) {
-        bar_text(MSG_NO_STEPS, C_ACC);
+    if (!eng_steps_count()) {                    /* (MODERN: its header all the same, each section's one unlit dash, D-1954;
+                                                  * the page says why) */
+        if (ctl_modern)
+            head_draw(1);
+        else
+            bar_text(MSG_NO_STEPS, C_ACC);
         return;
     }
     seq_name(seq_trk, name);
@@ -4545,6 +4549,7 @@ static void seq_head(head_t *h)
     h->mode = HM_DEV;
     h->ns = 1;
     if (page == PAGE_SONG) {
+        h->nd = 1;                               /* (SONG alone: its one dash, lit, D-1954) */
         q = put(h->a, "SONG");
         if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
             q = put(q, MSG_OFF);
@@ -4561,6 +4566,7 @@ static void seq_head(head_t *h)
                                                   * them, a dash per four (D-1946) */
         uint32_t ks = hv_krow(), at = 0;
         if (ks == HL_EDIT || ks == HL_GLO) {
+            h->nd = 1;                           /* (EDIT or GLO alone: its one dash, lit, D-1954) */
             h->ng = (uint8_t)hv_fours(ks, &at);
             h->cg = (uint8_t)at;
             put(h->a, ks == HL_EDIT ? "EDIT" : "GLO")[0] = 0;
@@ -4577,6 +4583,7 @@ static void seq_head(head_t *h)
         h->nd = (uint8_t)dn;
         h->cd = (uint8_t)dg;
         if (d < 0) {
+            h->ng = 1;                           /* (the step's own four, NOTE alone: its one dash, lit, D-1954) */
             put(h->a, "STEP")[0] = 0;
             put(h->b, "NOTE")[0] = 0;
             return;

@@ -60,6 +60,7 @@ static void held_wire(int b)
 
 static int ct_enter(uint32_t s, uint32_t v);
 static int ct_load_factory(const char *name);
+static void ct_seq(uint32_t t, int longer, int empty);
 static void ct_reset(void);
 static uint32_t ct_white(int step);
 static uint32_t ct_black(int b);
@@ -1359,6 +1360,90 @@ static void held_lock_suite(void)
     check("MODERN: PLAY held + HOME on SOUND: PLAY LOCKED: HOME AGAIN CLOSES in the bar; PLAY let go, its key side stays open", said && kept);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
+}
+/* the header's dash row under section k (0 the first, 1 the second): its colour in the middle of the section's dashes */
+static uint16_t hd_dash(uint32_t k)
+{
+    head_t h;
+    uint32_t x0, x1;
+    head_layout(&h);
+    x0 = k ? ((uint32_t)h.xd + (LK_AD + 6u) * 16u + 8u) >> 4 : 6u;
+    x1 = (uint32_t)((k ? h.xs : h.xd) - 64) >> 4;
+    return px((x0 + x1) / 2u, LK_HH - 6u);
+}
+/* MODERN: every section of the chevron header has its dash row (D-1954): alone, one dash, lit; nothing to count, one
+ * unlit dash. SONG, EDIT held on STEPS, a step in hand on STEP > NOTE, a patch with no Steps track (TRACKS, STEPS),
+ * sandbox mode before the editor's device; HELD_SNAP: each as head-dash-<case> */
+static void head_dash_suite(void)
+{
+    static const char *const NO_STEPS[] = {"dx7-voice", "fx-none", "matrix-audio", "dx7-poly"};
+    char n[M1_NAME + 1u], m[200];
+    uint32_t i, s, g, dn, pi, pn;
+    int ok;
+    cfg.layout = 1;
+    ct_load_factory("909 KIT");
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+    held_snap("head-dash-edit");
+    check("MODERN header (D-1954): EDIT held on STEPS: EDIT's one dash, lit", hv_krow() == HL_EDIT && hd_dash(0) == P_GOLD);
+    held_up(BTN_EDIT);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SEL, 50u);                            /* (a step in hand, SELECT to the lock view's first: STEP, its own four) */
+    ct_key(ct_white(2), 1);
+    loop();
+    ct_key(ct_white(2), 0);
+    held_up(BTN_SEL);
+    later(HL_VIEW_MS + 100u);
+    enc(0, -8);
+    later(NUDGE_MS + 100u);
+    held_snap("head-dash-step-note");
+    check("  a step in hand on STEP > NOTE: NOTE's one dash, lit", hand_on() && seq_lock_where(&g, &dn, &pi, &pn) < 0
+          && hd_dash(1) == P_SKY);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    for (s = 0; s < ENG_SONGS && eng_song_len(s); s++)
+        ;
+    song_sel = (uint8_t)s;
+    page_show(PAGE_SONG);
+    later(NUDGE_MS + 100u);
+    held_snap("head-dash-song");
+    check("  SONG with an empty song: SONG's one dash lit, the entry section's one unlit", s < ENG_SONGS && !song_len()
+          && hd_dash(0) == P_GOLD && hd_dash(1) == P_SEC2_OFF);
+    song_sel = 0;
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    for (i = 0, ok = 0; i < sizeof NO_STEPS / sizeof NO_STEPS[0] && !ok; i++) {   /* (a patch with no Steps track) */
+        snprintf(n, sizeof n, "%s", NO_STEPS[i]);
+        snprintf(m, sizeof m, "build/panel-fixtures/%s.m1p", n);
+        ct_reset();
+        ok = !load_fixture(m) && !eng_steps_count();
+    }
+    page_show(PAGE_ENV);
+    later(NUDGE_MS + 100u);
+    held_snap("head-dash-tracks-none");
+    snprintf(m, sizeof m, "  TRACKS on a patch with no Steps track (%s): the track section's one unlit dash", n);
+    check(m, ok && vp_kind() && hd_dash(0) == P_SEC1_OFF && hd_dash(1) == P_SKY);
+    page_show(PAGE_SEQ);
+    later(NUDGE_MS + 100u);
+    held_snap("head-dash-steps-none");
+    check("  STEPS on it: the track and pattern sections, one unlit dash each", ok && seq_headed() && hd_dash(0) == P_SEC1_OFF
+          && hd_dash(1) == P_SEC2_OFF);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    sandbox_live(1, fm1_ms + 20000u);
+    for (i = 0; msg_until && i < 60u; i++)              /* (the bar's message ends: the header's band) */
+        later(100u);
+    ui_full = 1;
+    later(100u);
+    held_snap("head-dash-sandbox");
+    check("  sandbox mode before the editor sends its device: one unlit dash in each section", sb_on && !sb_have
+          && hd_dash(0) == P_SEC1_OFF && hd_dash(1) == P_SEC2_OFF);
+    sandbox_live(0, 0);
+    ui_full = 1;
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
 }
 static void held_modern_suite(void)
 {

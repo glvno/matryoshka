@@ -1746,9 +1746,11 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
         uint32_t px = ((uint32_t)h->xd + (LK_AD + 6u) * 16u + 8u) >> 4;   /* the group's name: the second section + A + 6 */
         text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off & 1u ? P_DIM : c[HDC_INK]);
         text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, h->off & 2u ? P_DIM : c[HDC_INK]);
-        if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's */
-            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd, h->cd, c[HDC_D1], c[HDC_D1_OFF]);
-            dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng, h->cg, c[HDC_D2], c[HDC_D2_OFF]);
+        if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's; every
+                                                         * section has its row (D-1954): none to count, one unlit dash */
+            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd ? h->nd : 1u, h->nd ? h->cd : -1, c[HDC_D1], c[HDC_D1_OFF]);
+            dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : 1u, h->ng ? h->cg : -1, c[HDC_D2],
+                        c[HDC_D2_OFF]);
         }
     }
     if (y >= LK_SI && y < LK_HH - LK_SI) {              /* the stack: a bar per page of the group, the left edge along the notch */

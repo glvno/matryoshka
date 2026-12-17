@@ -8060,6 +8060,7 @@ int main(void)
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
+    head_dash_suite();                                  /* (D-1954: every header section's dash row) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */
