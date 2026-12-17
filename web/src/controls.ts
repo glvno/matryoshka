@@ -519,12 +519,14 @@ for (const r of CONTROLS) if (SIDE[r.id]) r.side = SIDE[r.id];
 // 2026-12-14) is CLASSIC's rows with MODERN_EDIT's changes (false: not in it) and MODERN_ONLY's rows. A row the modern layout
 // keeps unchanged is the same object in both, so its words on the sheet, the held layers and the hints are shared.
 
-/** the layouts by the setting's value (GLO › SYSTEM › UPDATE › CONTROLS: 0 CLASSIC, so a settings record from before
- *  reads as CLASSIC) */
+/** the layouts by their index (controls.h CTL_LAYOUT_*, tools/build.py FM1_LAYOUT: each has its own firmware image,
+ *  D-1962; 0 CLASSIC, the layout every release before the two images had) */
 export const LAYOUT_KEYS = ['classic', 'modern'] as const;
 export type LayoutKey = (typeof LAYOUT_KEYS)[number];
 /** each layout's name on the FM-1 and in the editor. MODERN: the owner's name for it, 2026-12-14 (after Street Fighter 6's pair) */
 export const LAYOUT_NAME: Record<LayoutKey, string> = { classic: 'CLASSIC', modern: 'MODERN' };
+/** each layout's name for owners, in the editor and the docs: CLASSIC is LEGACY to them (D-1961) */
+export const LAYOUT_LABEL: Record<LayoutKey, string> = { classic: 'LEGACY', modern: 'MODERN' };
 // MODERN is G1, "thing, verb" (michael glaviano, 2026-12-16; D-1914..D-1921, D-1930..D-1936): SELECT picks down the list
 // on screen and ALGO turns sideways, to its next page (D-1932); HOME goes back, else to the first device page; SEQ jumps to
 // STEPS (on STEPS to TRACKS), ENV on either to SONG; a verb button held + black key n acts on thing n of the page on screen,
@@ -1053,7 +1055,7 @@ export function readmeControls(): string {
   const line = (r: ControlRow, s?: HelpState): string => `**${gestureText(r.gesture)}** ${plainDoes(r, s) || 'go to the editor'}${whenText(r)}`;
   const L = [README_START];
   for (const l of LAYOUT_KEYS) {
-    L.push('', `**${LAYOUT_NAME[l]}** (GLO › SYSTEM › UPDATE › CONTROLS)`, '', `* **Everywhere:** ${everywhereRows(l).map((r) => line(r) + onlyIn(r)).join(' · ')}`);
+    L.push('', `**${LAYOUT_LABEL[l]}** (${l === 'classic' ? 'the installer\'s box `Use legacy controls layout` ticked' : 'the box unticked'})`, '', `* **Everywhere:** ${everywhereRows(l).map((r) => line(r) + onlyIn(r)).join(' · ')}`);
     for (const s of HELP_STATES) {
       const t = stateTitle(s, l), rows = stateRows(s, l);
       if (rows.length) L.push(`* **${t[0].toUpperCase()}${t.slice(1)}:** ${rows.map((r) => line(r, s)).join(' · ')}`);

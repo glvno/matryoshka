@@ -891,21 +891,16 @@ async function main() {
     }
     return emu.waitText(row, 1000);
   }
-  /** the controls layout (#552) chosen in FM-1 & MIDI › Controls, as a person picks it there; whether the FM-1 then says it
-   *  (its INFO), the ? card and the controls strip follow */
-  async function layoutTo(l) {
-    await page.evaluate((v) => { const s = document.getElementById('layout-sel'); s.value = v; s.dispatchEvent(new Event('change')); }, l);
-    return !!(await until(async () => { const x = (await T()).layout; return x.fm1 === l && x.help === l ? x : null; }, 4000));
-  }
-  /** a MODERN scenario: the layout set through the editor, the body run, CLASSIC again whatever happened (the scenarios after
-   *  it press CLASSIC's gestures) */
+  /** a MODERN scenario: run on the MODERN image only (each layout has its own firmware, D-1962; the other scenarios press
+   *  LEGACY's gestures and run on the LEGACY image), skipped on LEGACY's */
   async function modern(tag, body) {
-    await check(`${tag}: FM-1 & MIDI › Controls MODERN: the FM-1 says MODERN, the ? card follows`, await layoutTo('modern'), JSON.stringify((await T()).layout));
+    const lay = (await T()).layout;
+    if (lay.fm1 !== 'modern') return skip(tag, `a MODERN scenario: this firmware is ${lay.fm1 === 'classic' ? 'the LEGACY image' : 'without the controls layout'} (D-1962)`);
+    await check(`${tag}: the FM-1 says MODERN, FM-1 & MIDI and the ? card follow`, lay.chosen === 'modern' && lay.help === 'modern', JSON.stringify(lay));
     try {
       await body();
     } finally {
       await emu.elapse(300);   // (the keys still held are let go before the next scenario)
-      if ((await T()).layout.fm1 !== 'classic' && !(await layoutTo('classic'))) console.log(`${tag}: CLASSIC not restored: ${JSON.stringify((await T()).layout)}`);
     }
   }
   /** GLO again: from the menu back to the device page */
@@ -7235,24 +7230,17 @@ async function main() {
       await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
       await shot('older-drawer-done');
     },
-    async modernSwitch() {   // #552 (D-1905): FM-1 & MIDI › Controls sets the FM-1's layout (DEVICE_SETTINGS 4, layout); turned on the
-                             // FM-1 (GLO > SYSTEM > PANEL, CONTROLS on K4) the editor hears it (an INFO) and follows
+    async modernSwitch() {   // D-194, D-1962: the FM-1 has no CONTROLS row; FM-1 & MIDI › Controls choosing the other layout opens
+                             // Install firmware with its legacy box set for that layout's firmware, and changes nothing on the FM-1
       await check('modernSwitch: the 808 Kit opens, synced', await openSynced('808 Kit'));
-      await modern('modernSwitch', async () => {
-        const x = (await T()).layout;
-        await check('modernSwitch: FM-1 & MIDI shows MODERN, the controls strip follows the FM-1\'s layout', x.chosen === 'modern' && (x.strip === null || x.strip === 'modern'), JSON.stringify(x));
-        const panel = await menuTo('KNOB ACCEL');   // (SYSTEM > PANEL: KNOB ACCEL on K1 .. CONTROLS on K4)
-        await check('modernSwitch: GLO > SYSTEM > PANEL on the FM-1 says CONTROLS MODERN', panel && (await emu.waitText('MODERN', 2000)));
-        await emu.snap('modern-panel');
-        await emu.turn(ENC.k4, -1);
-        await check('modernSwitch: K4 left on the FM-1: CONTROLS: CLASSIC in the bar', await emu.waitText('CONTROLS: CLASSIC', 2000));
-        const heard = await until(async () => { const l = (await T()).layout; return l.fm1 === 'classic' && l.chosen === 'classic' && l.help === 'classic' ? l : null; }, 4000);
-        await check('modernSwitch: the editor hears it: FM-1 & MIDI and the ? card say CLASSIC', !!heard, JSON.stringify((await T()).layout));
-        await emu.turn(ENC.k4, 1);
-        await check('modernSwitch: K4 right: MODERN again, the editor with it', await emu.waitText('CONTROLS: MODERN', 2000)
-          && !!(await until(async () => ((await T()).layout.fm1 === 'modern' ? 1 : null), 4000)));
-        await menuClose();
-      });
+      const before = (await T()).layout, other = before.fm1 === 'modern' ? 'classic' : 'modern';
+      await page.evaluate((v) => { const s = document.getElementById('layout-sel'); s.value = v; s.dispatchEvent(new Event('change')); }, other);
+      const shown = await page.evaluate(() => ({ open: !document.getElementById('flash-view').hidden, legacy: document.getElementById('install-legacy').checked }));
+      await check(`modernSwitch: choosing ${other === 'classic' ? 'LEGACY' : 'MODERN'} opens Install firmware with the legacy box ${other === 'classic' ? 'ticked' : 'unticked'}`,
+        shown.open && shown.legacy === (other === 'classic'), JSON.stringify(shown));
+      const after = (await T()).layout;
+      await check('modernSwitch: the FM-1 keeps its layout, and FM-1 & MIDI still shows it', after.fm1 === before.fm1 && after.chosen === (before.fm1 ?? 'classic'), JSON.stringify(after));
+      await page.evaluate(() => document.getElementById('install-close').click());
     },
     async modernLock() {   // #552 (D-1905): a held button's layer + HOME stays open after the button is let go, until HOME again
       await check('modernLock: the 808 Kit opens, synced', await openSynced('808 Kit'));

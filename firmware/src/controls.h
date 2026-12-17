@@ -87,7 +87,7 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_ROW_CLEAR "SEQ+REC clear"
 #define HINT_ROW_CLEAR_M "SEQ tracks"
 
-/* the layouts by GLO > SYSTEM > UPDATE > CONTROLS's value (ui.c cfg.layout), their names (controls.ts LAYOUT_NAME) */
+/* the layouts by their index (an image's FM1_LAYOUT, D-1962; ui.c cfg.layout in the host tests), their names (controls.ts LAYOUT_NAME) */
 #define CTL_NLAYOUTS 2u
 static const char *const CTL_LAYOUT_NAME[CTL_NLAYOUTS] = {"CLASSIC", "MODERN"};
 /* the layouts (#552, web/src/controls-layout.ts): for each pass of input panel.c walks a list of bindings, the buttons'

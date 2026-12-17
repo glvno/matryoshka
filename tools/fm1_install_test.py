@@ -7,6 +7,7 @@ local copy (its .fwsc or the Workbench page) for the one test that needs it.
   python3 tools/fm1_install_test.py"""
 import hashlib
 import json
+import re
 import os
 import sys
 import tempfile
@@ -329,6 +330,19 @@ class Identities(unittest.TestCase):
         body = bytes([0x00, 0x59, 0x11, 27, 0, 0]) + b"FM-1_7010800".ljust(27, b"\0")
         pkt = b"\xF0" + fi.pack7(body + bytes([~sum(body[6:]) & 0xFF])) + b"\xF7"
         self.assertEqual(fi.parse_identity(pkt).text, "FM-1_7010800")
+
+
+class ControlsDefault(unittest.TestCase):
+    """D-194: the installer's box "Use legacy controls layout" (and fm1_install.py without --controls) is ticked when the
+    FM-1 runs any Matryoshka or sits in an update loader, and unticked for stock firmware, Felucca, Sloop, Official Open
+    and anything else (web/src/install-layout.test.ts checks the editor's rule on the same identities)"""
+    def test_each_firmware_identity(self):
+        for text, want in (("FM-1_7014400", "legacy"), ("FM-1_7000000", "legacy"), ("FM-1_717", "legacy"),
+                           ("FM-1_700", "legacy"), ("ota-FM-1_700", "legacy"), ("ota-FM-1_7014400", "legacy"),
+                           ("ota-FM-1_015", "legacy"), ("FM-1_015", "new"), ("FM-1_912", "new"), ("FM-1_900", "new"),
+                           ("FM-1_8000014", "new"), ("FM-1_800", "new")):
+            m = re.fullmatch(r"([^_]+)_(\d+)", text)
+            self.assertEqual(fi.controls_default(fi.Identity(text, m[1], int(m[2]))), want, text)
 
 
 class EditorLink(Link):
@@ -953,6 +967,66 @@ class CloseWhileInput(unittest.TestCase):
     def test_m1_link_input_close_lets_a_waiting_callback_finish(self):
         m1_link._RtIn(self.port()).close()
         self.closed()
+
+
+class ControlsImages(RigFakes, unittest.TestCase):
+    """D-194, D-1962: without a PACKAGE the bundled image of --controls or of the default rule goes on, with the factory
+    region its sidecar names; a PACKAGE of the other layout than --controls is refused before anything is sent"""
+    def setUp(self):
+        super().setUp()
+        import shutil
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
+        for stem, lay in (("matryoshka", "modern"), ("matryoshka-legacy", "legacy")):
+            shutil.copy(OURS, os.path.join(self.d, stem + ".fwsc"))
+            fact = "matryoshka-factory.bin" if lay == "modern" else "matryoshka-factory-legacy.bin"
+            with open(os.path.join(self.d, stem + ".json"), "w") as f:
+                json.dump({"layout": lay, "factory": fact}, f)
+            with open(os.path.join(self.d, fact), "wb") as f:
+                f.write(lay.encode())
+        self.old_bundle, fi.BUNDLE = fi.BUNDLE, self.d
+
+    def tearDown(self):
+        fi.BUNDLE = self.old_bundle
+        super().tearDown()
+
+    def install(self, identity, *args):
+        import io
+        usb = self.usb((RIG, identity, MARK))
+        buf, got = io.StringIO(), []
+        code = fi.main([*args, "--rig", "--yes"], backend=self.backend(usb), out=buf,
+                       factory=lambda a, out: got.append(open(a.factory_bin, "rb").read().decode() if a.factory_bin else "today's"),
+                       font_step=lambda a, out, img: None)
+        return code, buf.getvalue(), got
+
+    def test_the_default_rule_picks_the_image_and_its_factory_region(self):
+        code, out, got = self.install("FM-1_7014400")
+        self.assertEqual((code, got), (0, ["legacy"]), out)
+        self.assertIn("matryoshka-legacy.fwsc", out)
+        code, out, got = self.install("FM-1_7014400", "--controls", "new")
+        self.assertEqual((code, got), (0, ["modern"]), out)
+        self.assertIn(os.path.join(self.d, "matryoshka.fwsc"), out)
+
+    def test_a_package_of_the_other_layout_is_refused(self):
+        code, out, got = self.install("FM-1_7014400", os.path.join(self.d, "matryoshka.fwsc"), "--controls", "legacy")
+        self.assertEqual((code, got, self.installed), (fi.EXIT["usage"], [], []))
+        code, out, got = self.install("FM-1_7014400", os.path.join(self.d, "matryoshka-legacy.fwsc"))
+        self.assertEqual((code, got), (0, ["legacy"]), out)
+
+    def test_a_release_from_before_the_two_images_is_the_legacy_one(self):
+        os.remove(os.path.join(self.d, "matryoshka-legacy.fwsc"))
+        with open(os.path.join(self.d, "matryoshka.json"), "w") as f:
+            json.dump({"version": "v1.44.0"}, f)                    # (1.44.0's sidecar: no layout)
+        code, out, got = self.install("FM-1_7014400")
+        self.assertEqual((code, got), (0, ["today's"]), out)            # (its factory region: today's, as before)
+        self.assertIn(os.path.join(self.d, "matryoshka.fwsc"), out)
+        code, out, got = self.install("FM-1_015")                    # (stock: the new layout, not bundled here)
+        self.assertEqual((code, self.installed[-1:]), (fi.EXIT["usage"], [(RIG, "FM-1_7014400")]))
+
+    def test_a_missing_image_is_refused(self):
+        os.remove(os.path.join(self.d, "matryoshka-legacy.fwsc"))
+        code, out, got = self.install("FM-1_7014400")
+        self.assertEqual((code, got, self.installed), (fi.EXIT["usage"], [], []))
 
 
 if __name__ == "__main__":
