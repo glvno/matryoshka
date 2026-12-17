@@ -1918,7 +1918,7 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
         case BF_KEYS_SR_NOTE: seq_key(n, 1); break;         /* (REC + a lit key in step record on the roll: off the step) */
         case BF_KEYS_KEY_UP:                        /* a key let go: the ring it held stops; an erase's or a palette key's
                                                      * release is taken (it played nothing) */
-            if (g1s.ring_t0 && (g1s.ring_n & ~RING_SONG) == n)
+            if (g1s.ring_t0 && (g1s.ring_n & RING_KEY) == n)
                 ring_stop(fm1_ms - (g1s.ring_t0 & ~1u) >= RING_ASK_MS);
             if (erase_key == (int8_t)n) {
                 erase_key_up(n);

@@ -2167,9 +2167,14 @@ static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined:
  * cleared in place, the editor told (one step in its undo). A key handler: state only, the bar is the loop's (D-228) */
 #define SEQ_CLEAR_MS 3000u
 static void hand_unlock(void);
-/* hand: a step in hand's locks instead of the pattern (MODERN's SEQ + REC, D-1949; the ring never: its track's pattern) */
-static void seq_clear_as(int hand)
+/* how: CLEAR_PATTERN; CLEAR_HAND a step in hand's locks instead (MODERN's SEQ + REC, D-1949); CLEAR_RING the ring's track's
+ * pattern, a step held (in hand or by its key) staying held (the ring is no gesture on the grid) */
+#define CLEAR_PATTERN 0
+#define CLEAR_HAND 1
+#define CLEAR_RING 2
+static void seq_clear_as(int how)
 {
+    int hand = how == CLEAR_HAND;
     int mod = seq_module();
     char name[TRACK_NAME_MAX + 8];
     if (mod < 0)
@@ -2189,7 +2194,8 @@ static void seq_clear_as(int hand)
         (void)eng_steps_set_notes((uint32_t)mod, none, 0);
         if (!sr_on && !seq_rec)
             eng_undo_end();
-        seq_held = -1;
+        if (how != CLEAR_RING)
+            seq_held = -1;
         seq_sync(mod);
         put(put(seq_msg_buf, name), MSG_CLEARED)[0] = 0;
         seq_msg_due = seq_msg_buf;
@@ -2207,7 +2213,7 @@ static void seq_clear_as(int hand)
     seq_msg_due = seq_msg_buf;
     seq_msg_ms = SEQ_CLEAR_MS;
 }
-static void seq_clear_press(void) { seq_clear_as(ctl_modern && hand_on()); }
+static void seq_clear_press(void) { seq_clear_as(ctl_modern && hand_on() ? CLEAR_HAND : CLEAR_PATTERN); }
 /* anything else pressed or turned, or SEQ let go, while the clear asks: not cleared */
 static uint32_t song_del_at;
 static void seq_clear_cancel(void)
@@ -4801,13 +4807,15 @@ static void vp_release(void)
  * and confirmed at once (seq_clear_press). Letting go of REC or the key before stops it, under a card too, where it stands
  * still (ring_card). It does the work of the page it began on, whatever page it ends on. Drawn in the top bar: the
  * question and a line filling under it */
-#define RING_SONG 0x80u                         /* g1s.ring_n: begun on SONG (an entry), else TRACKS (a track's pattern) */
+#define RING_SONG 0x80u                         /* g1s.ring_n: begun on SONG (an entry), else TRACKS (a track's pattern); */
+#define RING_PG 5u                              /* .. bits 5, 6: the key's page then (g1s.verb_pg); bits 0..4: the key */
+#define RING_KEY 31u
 static uint32_t ring_seen;                      /* fm1_ms the ring was last looked at (ring_card: a card's time not counted) */
 static void ring_start(uint32_t n)
 {
     g1s.ring_t0 = fm1_ms | 1u;
     ring_seen = fm1_ms;
-    g1s.ring_n = (uint8_t)(n | (page == PAGE_SONG ? RING_SONG : 0u));
+    g1s.ring_n = (uint8_t)(n | (uint32_t)g1s.verb_pg << RING_PG | (page == PAGE_SONG ? RING_SONG : 0u));
     g1s.ring_x = RING_UNDRAWN;
     erase_key = -1;
 }
@@ -4816,8 +4824,14 @@ static void ring_start(uint32_t n)
 static int song_key(uint32_t n, int side);
 static int ring_thing(void)
 {
-    uint32_t n = g1s.ring_n & ~RING_SONG;
-    return g1s.ring_n & RING_SONG ? song_key(n, 0) : seq_bk(n);
+    uint32_t n = g1s.ring_n & RING_KEY;
+    int k, pg = g1s.verb_pg;
+    if (g1s.ring_n & RING_SONG)
+        return song_key(n, 0);
+    g1s.verb_pg = (uint8_t)(g1s.ring_n >> RING_PG & 3u);   /* (the thing its key named as it began: OCT since moves no ring) */
+    k = seq_bk(n);
+    g1s.verb_pg = (uint8_t)pg;
+    return k;
 }
 static void ring_stop(int said)
 {
@@ -4855,10 +4869,13 @@ static void ring_poll(void)
                 song_del_press();
             }
         } else if (k < eng_steps_count()) {
-            seq_arm_key(g1s.ring_n);                 /* (the press's arm undone: the hold clears instead; ring_n < RING_SONG) */
+            int pg = g1s.verb_pg;
+            g1s.verb_pg = (uint8_t)(g1s.ring_n >> RING_PG & 3u);
+            seq_arm_key(g1s.ring_n & RING_KEY);      /* (the press's arm undone: the hold clears instead) */
+            g1s.verb_pg = (uint8_t)pg;
             seq_trk = (uint8_t)k;
-            seq_clear_as(0);                     /* (track n's pattern on any page, a step in hand or not) */
-            seq_clear_as(0);
+            seq_clear_as(CLEAR_RING);            /* (track n's pattern on any page) */
+            seq_clear_as(CLEAR_RING);
             seq_trk = (uint8_t)was;
         }
         return;

@@ -97,7 +97,8 @@ static void card_ring_suite(void)
         ok &= page == PAGE_SEQ && hand_on() && g1s.ring_t0;
         later(RING_MS + 100u);
         check("MODERN: a ring begun on TRACKS (REC's layer locked) and ended on STEPS with a step in hand clears the "
-              "track's pattern, not the step's locks", ok && n0 > 0 && g1_notes() == 0 && (uint32_t)eng_locks_count() == l0);
+              "track's pattern, not the step's locks; the step stays in hand", ok && n0 > 0 && g1_notes() == 0
+              && (uint32_t)eng_locks_count() == l0 && hand_on());
         ct_key(W, 0);
         ct_key(B1, 0);
         held_up(BTN_SEL);
