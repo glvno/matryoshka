@@ -16,6 +16,8 @@
     "firmware": "node scripts/sync-firmware.mjs",
     "flash": "node scripts/flash.mjs",
     "export-defs": "vite-node scripts/export-defs.ts",
+    "chart-check": "vite-node scripts/controls-chart/check.ts --",
+    "chart-agree": "vite-node scripts/controls-chart/agree.ts --",
     "presets": "vite-node scripts/presets.ts",
     "cpu-costs": "vite-node scripts/cpu-costs.ts",
     "cpu-costs-emu": "vite-node scripts/cpu-costs-emu.ts",

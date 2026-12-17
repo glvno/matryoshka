@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The checker (D-1964) on a chart, for each value of its settings: prints the sizes and every problem; exit 1 on any.
 // --broken: the checker's own test, the spike chart's broken copies, each of which must be rejected.
-//   node web/scripts/controls-chart/check.ts [--chart NAME] [--held N] [--json OUT] [--broken]
+//   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--json OUT] [--broken]
 import { writeFileSync } from 'node:fs';
 import { runVariants } from '../../src/controls-chart/broken.ts';
 import { chartSize, checkAll } from '../../src/controls-chart/check.ts';
