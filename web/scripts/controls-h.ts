@@ -231,10 +231,11 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   const tw = (t: string): number => textWidth(knobCodes(t), adv);
   w();
   w('/* the pages\' hint lines, in the rows\' words (controls.ts HINTS): the text and the field it fits, CLASSIC\'s and');
-  w(' * MODERN\'s (_M); HINT(name): the layout\'s own (ui.c ctl_modern) */');
+  w(' * MODERN\'s (_M, where MODERN draws the line); HINT(name): the layout\'s own (ui.c ctl_modern) */');
   w('#define HINT(h) (ctl_modern ? HINT_##h##_M : HINT_##h)');
   for (const h of HINTS)
     LAYOUT_KEYS.forEach((l, li) => {
+      if (li && h.modern === false) return;
       const t = hintText(h, l);
       if (tw(t) > h.width) throw new Error(`controls: the ${LAYOUT_NAME[l]} hint ${h.id} "${t}" is ${tw(t) - h.width} px wider than its ${h.width}`);
       w(`#define HINT_${cname(h.id)}${li ? '_M' : ''} ${cString(knobCodes(t))}   /* ${tw(t)} of ${h.width} px */`);
