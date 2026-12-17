@@ -54,6 +54,37 @@ static int song_until(int p)
     return eng_pattern_playing((uint32_t)seq_module()) == p;
 }
 
+/* key n's LED as STEPS' drum grid lights it (seq_leds): 3 lit, 2 mid, 1 dim, 0 dark (9: two levels at once) */
+static uint32_t song_key_lv(uint32_t n)
+{
+    uint32_t lit = host_led_mask(fm1_led, 14) >> n & 1u, mid = host_led_mask(fm1_led_mid, 14) >> n & 1u,
+             dim = host_led_mask(fm1_led_dim, 14) >> n & 1u;
+    return lit + mid + dim > 1u ? 9u : lit ? 3u : mid ? 2u : dim;
+}
+/* every key as STEPS' X0X rules say for SONG (the owner, 2026-12-17): black key b, row b's pattern: lit the cursor's entry's,
+ * dim another the song has entries on; white key n, entry n of the 16 on screen: lit when it plays the cursor's entry's
+ * pattern, the entry playing the playhead (mid when not lit, else dark); 0 all as said, else the first key that is not + 1 */
+static uint32_t song_keys_off(void)
+{
+    int n = eng_song_len(0), k0 = (int)song_cur & ~15, pos = song_playing(), e = (int)song_cur < n ? eng_song_get(0, song_cur) : -1, k;
+    uint32_t lo = song_bank_now(), i, want;
+    for (i = 0; i < 27u; i++) {
+        int w = seq_white(i), b = seq_black(i), on, has = 0;
+        if (b >= 0) {
+            for (k = 0; k < n; k++)
+                has |= (uint32_t)(eng_song_get(0, (uint32_t)k) & 63) == lo + (uint32_t)b;
+            want = b >= (int)ENG_DRUM_ROWS ? 0u : e >= 0 && (uint32_t)(e & 63) == lo + (uint32_t)b ? 3u : has ? 1u : 0u;
+        } else {
+            k = k0 + w;
+            on = e >= 0 && k < n && (eng_song_get(0, (uint32_t)k) & 63) == (e & 63);
+            want = on && k != pos ? 3u : !on && k == pos ? 2u : 0u;
+        }
+        if (song_key_lv(i) != want)
+            return i + 1u;
+    }
+    return 0;
+}
+
 /* HOME held + OCT- (undo) or OCT+ (redo) */
 static void tap_home_oct(int redo)
 {
@@ -82,6 +113,11 @@ static void song_suite(void)
           "sky; the knob row PATTERN, SHIFT, TIMES and an empty K4; no hint line, no footer",
           song_cell(0, 0) == C_FG && song_cell(1, 1) == C_FG && song_cell(1, 0) == C_CUR && song_cell(0, 1) != C_FG
           && on_screen("PATTERN") && on_screen("SHIFT") && on_screen("TIMES") && !on_screen("PLAYS") && song_no_foot());
+    check("  its keys as STEPS' X0X rules (the owner, 2026-12-17): black key 1 (P01, the cursor's entry's) bright, black key 2 "
+          "(P02, in the song) dim, the rest dark; white key 1 (an entry on P01) lit, white key 2 dark",
+          song_key_lv(ct_black(0)) == 3u && song_key_lv(ct_black(1)) == 1u && song_key_lv(ct_black(2)) == 0u
+          && song_key_lv(ct_white(0)) == 3u && song_key_lv(ct_white(1)) == 0u && song_key_lv(ct_white(2)) == 0u
+          && !song_keys_off());
 
     /* the keys alone (D-1982) */
     n0 = eng_song_len(0);
@@ -95,10 +131,15 @@ static void song_suite(void)
     ok = song_partial_ok();
     snprintf(m, sizeof m, "  black key 3 alone: the cursor's entry plays P03, its shift and times kept (%u px)", (unsigned)song_px);
     check(m, (eng_song_get(0, 1) & 63) == 2 && (eng_song_get(0, 1) & ~63) == (e & ~63) && eng_song_len(0) == n0 && ok);
+    check("  .. its keys: black key 3 bright, black key 1 dim, black key 2 dark (P02 in no entry now); white key 2 lit, white "
+          "key 1 dark (P01 is not the selected row)", song_key_lv(ct_black(2)) == 3u && song_key_lv(ct_black(0)) == 1u
+          && song_key_lv(ct_black(1)) == 0u && song_key_lv(ct_white(1)) == 3u && song_key_lv(ct_white(0)) == 0u && !song_keys_off());
     tap_home_oct(0);
     check("  undo (HOME + OCT-) takes the black key back; redo (HOME + OCT+) puts it again (D-1987)", eng_song_get(0, 1) == e
           && (tap_home_oct(1), (eng_song_get(0, 1) & 63) == 2));
     song_key_tap(ct_white(2));                          /* (END) */
+    check("  on END no row selected: no black key bright, the rows with entries dim, no white key lit", song_key_lv(ct_black(0)) == 1u
+          && song_key_lv(ct_black(2)) == 1u && !(host_led_mask(fm1_led, 14) & 0x7FFFFFFu) && !song_keys_off());
     for (i = 0; i < 4u; i++)
         song_key_tap(ct_black(3));
     e = eng_song_get(0, 2);
@@ -186,6 +227,15 @@ static void song_suite(void)
           "header dash ivory", k == 0 && song_cell((eng_song_get(0, 0) & 63) == 0 ? 1u : 0u, 0) == C_HINT
           && px(1u, GRID_Y + GRID_RH * (uint32_t)(eng_song_get(0, 0) & 63) + 4u) == C_ACC
           && px(seq_grid_x(0), GRID_TICK_Y) == C_ACC && h.pi == 1u && h.cg == 2u);
+    k = song_keys_off();
+    check("  .. its keys: the entry playing the playhead, as STEPS' step playing (mid, or dark on an entry lit); the rest as "
+          "stopped", !k && song_key_lv(ct_white(0)) == ((eng_song_get(0, 0) ^ eng_song_get(0, 2)) & 63 ? 2u : 0u));
+    for (i = 0; i < 3000u && song_playing() == 0; i++)
+        blocks(1);
+    loop();
+    k = song_keys_off();
+    snprintf(m, sizeof m, "  .. the next entry playing: the playhead's key moves with it (key %d not as said; 0 all are)", k);
+    check(m, song_playing() == 1 && !k);
     held_snap("song-playing");
     held_down(BTN_PLAY, 40u);
     lcd_px = 0;
