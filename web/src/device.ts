@@ -22,7 +22,7 @@ export function deviceLayoutKey(patch: Patch): string {
 }
 import { FEATURE_DEVICE_SETTINGS, deviceSettingsFrame, parseDeviceSettings, deviceSettingsMoreFrame, parseDeviceSettingsMore, type DeviceSettings, FEATURE_MASTER_EQ, MASTER_EQ, masterEqFrame, parseMasterEq, type MasterEq, armsFrame, parseArmsNow, FEATURE_WIDE_ARMS, editorSkips, FEATURE_ARMS, FEATURE_LONG_PRESETS, FEATURE_PANEL_REPORT, parseKeysNow, parseGuideNow, type KeysNow, type PanelState, PRESET_VALUES_MAX, PRESET_VALUES_OLD, FEATURE_TEMPO, parseTempoNow, tempoFrame, RIG_STRUCTURE, sandboxFrame, FEATURE_SANDBOX, type SandboxPage, devicePresetName, parsePresetData, parsePresetEntry, parsePresetStored, presetDelFrame, presetGetFrame, presetPutFrame, presetsFrame, type DevicePresetEntry, muteFrame, trackFrames, parseTrack, parseLocksNow, type RawLock, patternFrame, songFrame, parsePatternNow, parseSongNow, focusFrame, liveFrame, transportFrame, attFrame, bypassFrame, chunkFrames, CMD, parseSlot, rangeFrame, slotEraseFrame, slotFrame, slotInfoFrame, slotCount, type SlotInfo, commitFrame, helloFrame, paramFrame, parse, parseAck, parseInfo, STATUS_TEXT, storeFrame, type Ack, type Info } from './protocol';
 import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD, parseLinkNow, parsePatEntry, parsePatStored, PAT_FULL, PAT_MISSING, PAT_OK, PAT_RANGE, PAT_STATUS, PAT_USED, patDelFrame, patPutFrames, patsFrame, readStoredPattern, type PatListItem, type StoredPatternEntry } from './protocol';
-import { deviceSettingsLimiterFrame, FEATURE27_LAYOUT, layoutFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
+import { deviceSettingsLimiterFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
 import type { LayoutKey } from './controls';
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
@@ -1073,18 +1073,6 @@ export class DeviceLink {
     return this.serial(async () => {
       if (!this.connected || !this.takesDeviceSettings) throw new Error('Connect an FM-1 with firmware that supports device names and USB playback.');
       return parseDeviceSettings(await this.request(deviceSettingsFrame(settings), (x) => x?.cmd === CMD.deviceSettingsReply));
-    });
-  }
-
-  /** the FM-1 says and takes its controls layout (GLO › SYSTEM › UPDATE › CONTROLS, #552, feature bit 50) */
-  get takesLayout(): boolean { return !!(this.info && this.info.features27 & FEATURE27_LAYOUT); }
-
-  /** set the FM-1's controls layout: it switches at once and keeps it; its INFO that follows says it (info.layout) */
-  setLayout(l: LayoutKey): Promise<void> {
-    return this.serial(async () => {
-      if (!this.connected || !this.takesLayout) throw new Error('Connect an FM-1 with firmware that has the MODERN controls.');
-      parseDeviceSettings(await this.request(layoutFrame(l), (x) => x?.cmd === CMD.deviceSettingsReply));
-      if (this.info) this.info = { ...this.info, layout: l };
     });
   }
 

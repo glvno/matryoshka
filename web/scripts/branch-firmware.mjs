@@ -54,9 +54,10 @@ export async function findBuild() {
 }
 
 /** a firmware CI run's matryoshka-firmware artifact in build/flash/<run> (downloaded once); its folder. A run of release.yml
- *  has the release package instead (matryoshka-release-X.Y.Z, #783): its package, sidecar, app and screen font (#602, from
- *  1.26) are copied to the names a CI build has (matryoshka.fwsc, .json, .bin, matryoshka-font.bin), so the gates and the
- *  installer take release bytes as they take a CI build */
+ *  has the release package instead (matryoshka-release-X.Y.Z, #783): each image's package, sidecar and app (MODERN's and,
+ *  from the two images, LEGACY's: D-1962) and the screen font (#602, from 1.26) are copied to the names a CI build has
+ *  (matryoshka[-legacy].fwsc, .json, .bin, matryoshka-font.bin), so the gates and the installer take release bytes as they
+ *  take a CI build */
 export async function download(id) {
   const dir = join(ROOT, 'build/flash', String(id));
   if (existsSync(join(dir, 'matryoshka.fwsc')) && existsSync(join(dir, 'matryoshka.json'))) return dir;
@@ -71,11 +72,15 @@ export async function download(id) {
     mkdirSync(dir, { recursive: true });
     const v = rel.slice('matryoshka-release-'.length);
     const got = await run('gh', ['run', 'download', String(id), '-R', REPO, '-n', rel, '-D', dir]);
-    const [pkg, side, app, font] = [`matryoshka-${v}.fwsc`, `matryoshka-${v}.json`, `matryoshka-${v}-app.bin`, `matryoshka-${v}-font.bin`].map((f) => join(dir, f));
-    if (got.code === 0 && existsSync(pkg) && existsSync(side)) {
-      copyFileSync(pkg, join(dir, 'matryoshka.fwsc'));
-      copyFileSync(side, join(dir, 'matryoshka.json'));
-      if (existsSync(app)) copyFileSync(app, join(dir, 'matryoshka.bin'));
+    const font = join(dir, `matryoshka-${v}-font.bin`);
+    if (got.code === 0 && existsSync(join(dir, `matryoshka-${v}.fwsc`)) && existsSync(join(dir, `matryoshka-${v}.json`))) {
+      for (const stem of ['matryoshka', 'matryoshka-legacy']) {
+        const [pkg, side, app] = [`${stem}-${v}.fwsc`, `${stem}-${v}.json`, `${stem}-${v}-app.bin`].map((f) => join(dir, f));
+        if (!existsSync(pkg) || !existsSync(side)) continue;   // (a release from before the two images: MODERN's names alone)
+        copyFileSync(pkg, join(dir, `${stem}.fwsc`));
+        copyFileSync(side, join(dir, `${stem}.json`));
+        if (existsSync(app)) copyFileSync(app, join(dir, `${stem}.bin`));
+      }
       if (existsSync(font)) copyFileSync(font, join(dir, 'matryoshka-font.bin'));
       console.log(`run ${id} is release ${v}: its package, as built (${rel})`);
       return dir;
@@ -147,7 +152,9 @@ async function runGate(dir, gate, quiet) {
         }
       }, 2000);
     });
-  const bin = join(dir, existsSync(join(dir, 'matryoshka.bin')) ? 'matryoshka.bin' : 'matryoshka.fwsc');
+  // (emu:smoke scripts LEGACY's controls: on a build with both images it runs on LEGACY's, the same source; D-1962)
+  const stem = gate === 'smoke' && existsSync(join(dir, 'matryoshka-legacy.bin')) ? 'matryoshka-legacy' : 'matryoshka';
+  const bin = join(dir, existsSync(join(dir, `${stem}.bin`)) ? `${stem}.bin` : `${stem}.fwsc`);
   let extra = [];
   if (gate === 'boot') {
     const link = await downloadEmuMidi(basename(dir), dir);

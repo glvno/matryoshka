@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { CMD, deviceSettingsAskFrame, deviceSettingsFrame, deviceSettingsMoreFrame, FEATURE27_LAYOUT, frame, layoutFrame, parse, parseDeviceSettings, parseDeviceSettingsAsk, parseDeviceSettingsMore, parseInfo } from './protocol';
+import { CMD, deviceSettingsAskFrame, deviceSettingsFrame, deviceSettingsMoreFrame, FEATURE27_LAYOUT, frame, parse, parseDeviceSettings, parseDeviceSettingsAsk, parseDeviceSettingsMore, parseInfo } from './protocol';
 describe('FM-1 device settings', () => {
   it('round trips a padded ASCII name and independent return level', () => {
     const p = parse(deviceSettingsFrame({ name: ' STAGE ', returnLevel: 73 }))!;
@@ -43,7 +43,7 @@ describe('FM-1 device settings', () => {
     expect(() => parseDeviceSettingsAsk(reply(6, 0, 2, 1))).toThrow('could not save');
   });
 });
-describe('the controls layout over the link (#552, feature bit 50)', () => {
+describe('the controls layout over the link (#552, feature bit 50: which image runs, D-1962)', () => {
   // INFO: flags (byte 3) bit 4 is MODERN; byte 27 bit 2 says the FM-1 reports and takes it
   const info = (flags: number, f27: number) => parseInfo(parse(frame(CMD.info, [1, 128, 255, flags, 1, 128, 0, 31, 74, 1, 34, 0, 2, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, f27]))!)!;
   it('INFO says CLASSIC or MODERN only with the feature bit; a firmware without it has CLASSIC alone', () => {
@@ -52,13 +52,5 @@ describe('the controls layout over the link (#552, feature bit 50)', () => {
     expect(info(16 | 8, FEATURE27_LAYOUT).editorIgnored).toBe(false);   // (bit 3 alone is EDITOR, and needs its own feature bit)
     expect(info(16, 1).layout, 'no feature bit: bit 4 means nothing').toBeUndefined();
     expect(parseInfo(parse(frame(CMD.info, [1, 128, 255, 16, 1, 128, 0, 31, 74]))!)!.layout, 'an INFO before byte 27').toBeUndefined();
-  });
-  it('DEVICE_SETTINGS 4, layout sets it; the FM-1 answers the 34 bytes, a refusal as an error', () => {
-    expect(parse(layoutFrame('classic'))).toEqual({ cmd: CMD.deviceSettings, payload: [4, 0] });
-    expect(parse(layoutFrame('modern'))).toEqual({ cmd: CMD.deviceSettings, payload: [4, 1] });
-    const reply = (status: number) => parse(frame(CMD.deviceSettingsReply, [status, ...Array(16).fill(0), 40, ...Array(16).fill(1)]));
-    expect(parseDeviceSettings(reply(0)).returnLevel).toBe(40);
-    expect(() => parseDeviceSettings(reply(6))).toThrow('could not save');
-    expect(() => parseDeviceSettings(reply(1))).toThrow('could not use');
   });
 });

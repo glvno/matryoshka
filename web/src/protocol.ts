@@ -289,13 +289,13 @@
 //               [byte26 features from 1.34 on (Info.features26): bit0 PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2 and the
 //               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
 //               bit5 SAVE on the FM-1 keeps presets, bit6 screen names], [byte27 features from 1.36 on (Info.features27):
-//               bit0 PRESET_LOAD, bit1 palette scenes, bit2 the controls layout (flags bit 4 MODERN, DEVICE_SETTINGS 3,
-//               layout sets it, #552)]. Also unasked after a LIVE when MIDI OUT changed since the editor last heard (feature
-//               bit 8), when EDITOR changed after a HELLO (feature bit 19), and when the controls layout changed (feature bit 50)
+//               bit0 PRESET_LOAD, bit1 palette scenes, bit2 the controls layout (flags bit 4: the MODERN image, else the
+//               LEGACY one, #552, D-1962)]. Also unasked after a LIVE when MIDI OUT changed since the editor last heard
+//               (feature bit 8) and when EDITOR changed after a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
 //                                                    4 flash error, 5 unknown command, 6 nothing to store
 
-import { LAYOUT_KEYS, type LayoutKey } from './controls';
+import type { LayoutKey } from './controls';
 import { meterOf } from './modules';
 import { ARM_WORDS, type Range } from './patch';
 import { bytesRows, rowBytes } from './row-mutes';
@@ -611,8 +611,8 @@ export interface Info {
   /** INFO byte 27 (M1_FEATURES7, feature bits 48..55), the feature bits from 1.36 on: FEATURE27_*; 0 from firmware that
    *  sends fewer bytes */
   features27: number;
-  /** the FM-1's controls layout (GLO › SYSTEM › UPDATE › CONTROLS, #552): INFO's flags bit 4; absent from firmware without
-   *  feature bit 50, which has CLASSIC's alone */
+  /** the FM-1's controls layout (#552), its firmware image's (D-1962): INFO's flags bit 4; absent from firmware without
+   *  feature bit 50, which has CLASSIC's (LEGACY's) alone */
   layout?: LayoutKey;
   /** INFO byte 28 (#1702): why the FM-1 gave up its second core until power-off (ONE_CORE_WHY's keys); absent when it runs
    *  both, and from firmware before it */
@@ -645,8 +645,8 @@ export const FEATURE27_PRESET_LOAD = 1;
 /** INFO byte 27 bit 1 (feature bit 49, 1.40): palette scenes (#1481): the FM-1 recalls an entry whose last device is the
  *  scene marker (SCENE_DEV) in place, and takes a PUT of one; the editor writes no scene to an FM-1 without it */
 export const FEATURE27_SCENES = 2;
-/** INFO byte 27 bit 2 (feature bit 50): the FM-1 says its controls layout (GLO › SYSTEM › UPDATE › CONTROLS, #552) in INFO's
- *  flags bit 4 (Info.layout), takes DEVICE_SETTINGS 4, layout (layoutFrame) and sends an INFO when it changes */
+/** INFO byte 27 bit 2 (feature bit 50): the FM-1 says its controls layout (#552) in INFO's flags bit 4 (Info.layout): each
+ *  layout has its own firmware image (D-1962), so it says which image runs */
 export const FEATURE27_LAYOUT = 4;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
@@ -1277,9 +1277,6 @@ export function parseDeviceSettingsMore(p: Parsed | null): (DeviceSettings & { v
   if (p.payload[34] > 100) throw new Error('The FM-1 sent invalid settings.');
   return { ...parseDeviceSettings({ ...p, payload: p.payload.slice(0, 34) }), velLevel: p.payload[34] };
 }
-/** DEVICE_SETTINGS 4, layout (feature bit 50, #552; 3 is ASK TO SAVE's, D-908): the FM-1's controls layout (0 CLASSIC, 1 MODERN), at once and kept; the
- *  reply is the 34 bytes (parseDeviceSettings), then an INFO with the layout */
-export const layoutFrame = (l: LayoutKey): Uint8Array => frame(CMD.deviceSettings, [4, LAYOUT_KEYS.indexOf(l)]);
 /** DEVICE_SETTINGS' read [2] (1.36.3): the longer read's 35 bytes, then LIMITER (GLO › SOUND › OUTPUT: 0 OFF, k = 1..4 caps the
  *  output at -3k dB RMS). A firmware before it answers status 1 with the 34 bytes (parseDeviceSettingsLimiter: null) */
 export const deviceSettingsLimiterFrame = (): Uint8Array => frame(CMD.deviceSettings, [2]);

@@ -2,7 +2,7 @@
 // The ? card's "On the FM-1" section, made from the controls table (controls.ts, #553): what the FM-1 does that is no
 // single control, then the controls that work everywhere, then each state's, in the controls sheet's order.
 import { withKnobs } from './controls-strip';
-import { everywhereRows, FM1_NOTES, modernSheetLines, gestureText, HELP_STATES, LAYOUT_NAME, onlyIn, rowHelp, stateRows, stateTitle, type HelpState, type LayoutKey } from './controls';
+import { everywhereRows, FM1_NOTES, modernSheetLines, gestureText, HELP_STATES, LAYOUT_LABEL, onlyIn, rowHelp, stateRows, stateTitle, type HelpState, type LayoutKey } from './controls';
 
 export interface HelpGroup { title: string | null; state?: HelpState; rows: { keys: string; text: string }[] }
 
@@ -26,7 +26,7 @@ export function renderFm1Help(section: HTMLElement, l: LayoutKey = 'classic'): v
   const which = document.createElement('p');
   which.className = 'muted';
   which.dataset.layout = l;
-  which.textContent = `The ${LAYOUT_NAME[l]} controls (GLO › SYSTEM › UPDATE › CONTROLS; FM-1 & MIDI › Controls switches them).`;
+  which.textContent = `The ${LAYOUT_LABEL[l]} controls (each has its own firmware: FM-1 & MIDI › Controls switches them by installing the other).`;
   section.replaceChildren(...(h3 ? [h3] : []), which);
   for (const g of fm1HelpGroups(l)) {
     if (g.title) {

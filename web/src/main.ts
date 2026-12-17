@@ -1208,14 +1208,15 @@ emu.onReady = () => { emu.ui?.setLayout(fm1Layout() ?? emuLayout); emuLoad(); };
 // feature bit 18), else the Emu view's copy's (older firmware, or no FM-1)
 const controlsStrip = new ControlsStrip();
 emu.below(controlsStrip.el);
-// The controls layout (#552): FM-1 & MIDI › Controls shows and sets the connected FM-1's (INFO feature bit 50: its flags
-// say it, DEVICE_SETTINGS sets it, an INFO follows each change), else the Emu FM-1's, which this browser keeps. The Emu copy
-// takes the connected FM-1's, so following its panel matches; the controls strip and the ? card's On the FM-1 follow the
-// layout of the FM-1 they show. An FM-1 without the feature has CLASSIC alone.
+// The controls layout (#552): FM-1 & MIDI › Controls shows the connected FM-1's (INFO feature bit 50: its flags say it),
+// else the Emu FM-1's, which this browser keeps. Each layout has its own firmware (D-1962), so choosing the other one for a
+// connected FM-1 is installing again: it opens the Install panel with its legacy box set (D-194). The Emu copy takes the
+// connected FM-1's, so following its panel matches; the controls strip and the ? card's On the FM-1 follow the layout of
+// the FM-1 they show. An FM-1 without the feature runs LEGACY's controls (CLASSIC inside the project).
 const LAYOUT_STORE = 'matryoshka.controls-layout';
 const layoutSel = $<HTMLSelectElement>('layout-sel');
 let emuLayout: LayoutKey = (() => { try { return localStorage.getItem(LAYOUT_STORE) === 'modern' ? 'modern' : 'classic'; } catch { return 'classic'; } })();
-/** the connected FM-1's layout: undefined none connected, null one whose firmware has CLASSIC alone */
+/** the connected FM-1's layout: undefined none connected, null one whose firmware has CLASSIC (LEGACY) alone */
 const fm1Layout = (): LayoutKey | null | undefined => (device.connected ? device.info?.layout ?? null : undefined);
 /** the layout the ? card shows: the connected FM-1's, else the Emu FM-1's */
 const shownLayout = (): LayoutKey => { const f = fm1Layout(); return f === undefined ? emu.ui?.layout ?? emuLayout : f ?? 'classic'; };
@@ -1230,18 +1231,19 @@ function showLayout(): void {
   }
   const l = shownLayout();
   layoutSel.value = l;
-  layoutSel.disabled = f === null;
-  $('layout-note').textContent = f === null ? 'This FM-1’s firmware has the CLASSIC controls alone. Update it for MODERN.'
-    : `${f ? 'Your FM-1’s controls: it switches at once and keeps the layout (on the FM-1: GLO › SYSTEM › UPDATE › CONTROLS). The Emu FM-1 follows it.'
-      : 'The Emu FM-1’s controls, kept in this browser. A connected FM-1 shows and sets its own here.'} CLASSIC is the layout of 1.43; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
+  $('layout-note').textContent = `${f !== undefined ? 'Your FM-1’s controls. Each layout has its own firmware: choosing the other one opens Install firmware to install it, which takes about 2 minutes and keeps your patches, the palette and the settings. The Emu FM-1 follows the FM-1.'
+    : 'The Emu FM-1’s controls, kept in this browser. With an FM-1 connected, this shows its controls and switches them by installing the other layout’s firmware.'} LEGACY is the controls of Matryoshka 1.44; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
   if (l === helpLayout) return;
   helpLayout = l;
   renderFm1Help($('help-fm1'), l);   // (the FM-1's controls, from the controls table: controls.ts, #553)
 }
-layoutSel.onchange = async () => {
-  const l = layoutSel.value as LayoutKey;
-  if (fm1Layout()) {
-    try { await device.setLayout(l); } catch (e) { devStatus(`Controls not changed: ${(e as Error).message}`); }
+layoutSel.onchange = () => {
+  const l = layoutSel.value as LayoutKey, f = fm1Layout();
+  if (f !== undefined) {   // (a connected FM-1: its other layout is its other firmware, D-194)
+    if (l !== (f ?? 'classic')) {
+      openInstall();
+      flash.switchControls(l === 'classic');
+    }
   } else {
     emuLayout = l;
     try { localStorage.setItem(LAYOUT_STORE, l); } catch { /* storage blocked: this visit only */ }

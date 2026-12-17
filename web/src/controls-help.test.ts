@@ -29,7 +29,7 @@ it('the ? card follows the layout (#552): MODERN\'s rows, titles and gestures, n
   const undo = (sec: HTMLElement) => [...sec.querySelectorAll('.hrow')].find((r) => r.textContent!.includes('one level of undo') || r.textContent!.includes('undo or redo'))!.querySelector('.hkeys')!.textContent;
   expect(undo(s)).toBe('HOME held + OCT-');
   renderFm1Help(s, 'classic');
-  expect(s.querySelector('[data-layout]')!.textContent).toContain('CLASSIC');
+  expect(s.querySelector('[data-layout]')!.textContent).toContain('LEGACY');   // (CLASSIC's name for owners, D-1961)
   expect(undo(s)).toBe('SEQ held + GLO');
   expect([...s.querySelectorAll('h4')].map((h) => h.textContent), 'CLASSIC has no TRACKS').not.toContain('On TRACKS (SEQ)');
   expect(s.textContent, 'CLASSIC has no defaults page').not.toContain('DEFAULTS 1/2 (LENGTH');

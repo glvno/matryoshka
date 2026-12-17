@@ -259,7 +259,11 @@ fm1-emu has no USB controller, so the checks that cross the editor link (Sync, L
 editor, the reconnect) run against a firmware built for it ([D-119](ledger/releases.md#D-119), issue #290):
 
 - **The firmware:** `M1_EMU_MIDI=1 python3 tools/build.py` (CI does this after the normal build: artifact
-  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF). Its `usb_poll` moves USB-MIDI event packets through a mailbox
+  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF, and LEGACY's `matryoshka-legacy-emu.bin`: one image per
+  controls layout, [D-1962](ledger/device-ui.md#D-1962)). `emu:boot`, `emu:smoke` and `emu:scenarios` give the emulator
+  the factory region of the image they run: LEGACY's (`matryoshka-factory-legacy.bin`) for a `matryoshka-legacy*` file,
+  else the new layout's (`matryoshka-factory.bin`). `emu:smoke` and the scenarios press LEGACY's controls, so CI runs them on
+  the LEGACY image; the MODERN scenarios (`modern*`) run on the MODERN image and are skipped on LEGACY's. Its `usb_poll` moves USB-MIDI event packets through a mailbox
   in RAM (`m1_emu_mb` in `firmware/src/usb.c`, found by its magic words `M1EM` `MIDI`) instead of EP1; the rest of the
   MIDI path (the rings, SysEx, the editor protocol) is the normal one. It is never packaged or installed. The normal
   build does not change: the flag defaults to 0 (checked by comparing the CI builds' sha256 before and after).

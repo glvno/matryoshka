@@ -247,7 +247,7 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
       w(`#define HINT_ROW_${cname(id)}${li ? '_M' : ''} ${cString(knobCodes(t))}`);
     });
   w();
-  w('/* the layouts by GLO > SYSTEM > UPDATE > CONTROLS\'s value (ui.c cfg.layout), their names (controls.ts LAYOUT_NAME) */');
+  w('/* the layouts by their index (an image\'s FM1_LAYOUT, D-1962; ui.c cfg.layout in the host tests), their names (controls.ts LAYOUT_NAME) */');
   w(`#define CTL_NLAYOUTS ${LAYOUT_KEYS.length}u`);
   w(`static const char *const CTL_LAYOUT_NAME[CTL_NLAYOUTS] = {${LAYOUT_KEYS.map((l) => `"${LAYOUT_NAME[l]}"`).join(', ')}};`);
   for (const l of layoutLines(panelC)) w(l);

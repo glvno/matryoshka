@@ -9,13 +9,21 @@ step 2, the loader reads the whole package and writes it. In both steps the
 device asks (SysEx read requests on the logical image) and we answer. Then
 the FM-1 restarts and the installed identity is checked.
 
-  fm1_install.py PACKAGE.fwsc [--port NAME] [--yes] [--force] [--no-factory]
-                                      (a Matryoshka package: then its screen font, NAME-font.bin beside it or
-                                      web/public/firmware/matryoshka-font.bin, into the FM-1's font area, #602: always,
-                                      and refused before anything is written when the package's NAME.json names another
-                                      font; then the factory content, web/public/firmware/matryoshka-factory.bin, into
-                                      the FM-1's factory region over the editor link, #915; --no-factory leaves it out:
-                                      the FM-1 plays its firmware tier until it is installed)
+  fm1_install.py [PACKAGE.fwsc] [--controls legacy|new] [--port NAME] [--yes] [--force] [--no-factory]
+                                      (a Matryoshka package: then its screen font, NAME-font.bin or matryoshka-font.bin
+                                      beside it or web/public/firmware/matryoshka-font.bin, into the FM-1's font area,
+                                      #602: always, and refused before anything is written when the package's NAME.json
+                                      names another font; then the factory content of its image, the factory region
+                                      image its NAME.json names (beside it, else in web/public/firmware), into the FM-1's
+                                      factory region over the editor link, #915; --no-factory leaves it out: the FM-1
+                                      plays its firmware tier until it is installed.
+                                      Each controls layout has its own image (D-1962, D-194): without a PACKAGE, the one
+                                      this checkout bundles (web/public/firmware/matryoshka.fwsc, the new layout, or
+                                      matryoshka-legacy.fwsc), picked by --controls, else as the editor's installer box
+                                      "Use legacy controls layout" is: legacy when the FM-1 runs any Matryoshka or sits in
+                                      an update loader, new over stock firmware, Felucca, Sloop or Official Open. With a
+                                      PACKAGE, --controls must be the layout its NAME.json names. Patches, the palette and
+                                      the settings stay: switching layout is installing the other image)
   fm1_install.py FM-1.fwsc            (the official V15 file: back to the stock firmware)
   fm1_install.py FM1-Open-V14-Workbench.html   (M-VAVE Official Open, from its Workbench page or its .fwsc:
                                       for an FM-1 set up by Official Open, #183; not shipped with Matryoshka:
@@ -1009,16 +1017,60 @@ def close_editor(a):
         a.editor = None
 
 
+BUNDLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "firmware")   # (the editor's)
+# the controls layouts' images (D-1962, tools/build.py LAYOUTS): --controls -> the sidecar's layout, the package's stem
+CONTROLS = {"legacy": ("legacy", "matryoshka-legacy"), "new": ("modern", "matryoshka")}
+
+
+def controls_default(ident):
+    """D-194: the layout the editor's box "Use legacy controls layout" picks from the FM-1's identity: legacy (ticked) when
+    it runs any Matryoshka or sits in an update loader, new over stock firmware, Felucca, Sloop, Official Open or
+    anything else"""
+    return "legacy" if ident.loader or matryoshka_version(ident.text) is not None else "new"
+
+
+def package_image(path):
+    """a Matryoshka package's image (D-1962): (its layout as --controls names it, its factory region image's path), from
+    its sidecar NAME.json (tools/build.py "layout", "factory": beside it, else web/public/firmware); (None, None) for a
+    package from before the two images (one image with every layout it had: today's factory region image)"""
+    try:
+        with open(os.path.splitext(path)[0] + ".json") as f:
+            side = json.load(f)
+    except (OSError, ValueError):
+        return None, None
+    lay = next((k for k, (v, _) in CONTROLS.items() if v == side.get("layout")), None)
+    fact = side.get("factory")
+    if lay is None or not isinstance(fact, str) or os.path.basename(fact) != fact:
+        return None, None
+    near = os.path.join(os.path.dirname(os.path.abspath(path)), fact)
+    return lay, near if os.path.exists(near) else os.path.join(BUNDLE, fact)
+
+
+def bundled(lay):
+    """the bundled package of a layout (BUNDLE): its path, or None. A matryoshka.fwsc whose sidecar names no layout is a
+    release from before the two images (1.44 and older), whose controls are LEGACY's alone"""
+    own = os.path.join(BUNDLE, CONTROLS[lay][1] + ".fwsc")
+    if os.path.exists(own) and package_image(own)[0] == lay:
+        return own
+    old = os.path.join(BUNDLE, CONTROLS["new"][1] + ".fwsc")
+    if lay == "legacy" and os.path.exists(old) and package_image(old)[0] is None:
+        return old
+    return None
+
+
 def install_factory(a, out):
-    """#915: the factory content (web/public/firmware/matryoshka-factory.bin) into the FM-1's factory region over the editor
-    link, once the new firmware runs (tools/m1_link.py factory-install; run that again to finish a cut install)"""
+    """#915: the factory content of the package's image (a.factory_bin, else web/public/firmware/matryoshka-factory.bin)
+    into the FM-1's factory region over the editor link, once the new firmware runs (tools/m1_link.py factory-install; run
+    that again to finish a cut install)"""
     import m1_link
     link = editor_link(a)
     if not m1_link.has_factory(link):
         print("factory content: not needed (this firmware carries its factory sounds itself: 1.17 and older)", file=out)
         return
-    print("factory content: installing (FACTORY SOUNDS MISSING on the FM-1 until it is done)", file=out)
-    info = m1_link.factory_install(link, open(m1_link.FACTORY_BIN, "rb").read(), log=lambda s: print(f"  {s}", file=out))
+    path = getattr(a, "factory_bin", None) or m1_link.FACTORY_BIN
+    print(f"factory content: installing {os.path.basename(path)} (FACTORY SOUNDS MISSING on the FM-1 until it is done)",
+          file=out)
+    info = m1_link.factory_install(link, open(path, "rb").read(), log=lambda s: print(f"  {s}", file=out))
     print(m1_link.factory_info_text(info), file=out)
 
 
@@ -1045,7 +1097,8 @@ def package_font(path):
     except (OSError, ValueError):
         pass
     found = []
-    for p in (stem + "-font.bin", FONT_BIN):
+    for p in (stem + "-font.bin", stem.replace("matryoshka-legacy", "matryoshka", 1) + "-font.bin", FONT_BIN):   # (the
+        # LEGACY image's font: the one both images share, beside it as matryoshka[-X.Y.Z]-font.bin)
         try:
             with open(p, "rb") as f:
                 img = f.read()
@@ -1136,11 +1189,23 @@ def run(a, backend, out, ask, factory=None, font_step=None):
                 raise InstallError("usage", f"cannot write {a.save_head}: {e.strerror}")
             print(f"saved to {a.save_head} ({len(head)} bytes)", file=out)
         return 0
-    product, image, target = load_package(a.package, a.force)
-    print(f"package: {product}  ({a.package})", file=out)
-    font = package_font(a.package) if product.startswith("FM-1_7") else None   # (#602: refused here, before any write)
-    if font:
-        print(f"screen font: {font[0]} (font {font_image_id(font[1]):08x})", file=out)
+    def take(path, picked=False):                         # (the package, its font, its image's layout and factory
+        nonlocal product, image, target, font               # region; `picked`: the bundled one of a.controls)
+        product, image, target = load_package(path, a.force)
+        print(f"package: {product}  ({path})", file=out)
+        font = package_font(path) if product.startswith("FM-1_7") else None   # (#602: refused here, before any write)
+        if font:
+            print(f"screen font: {font[0]} (font {font_image_id(font[1]):08x})", file=out)
+        lay, a.factory_bin = package_image(path) if product.startswith("FM-1_7") else (None, None)
+        if a.controls and lay != a.controls and not picked:
+            raise InstallError("usage", f"--controls {a.controls}: {path} is " + (
+                f"the {lay} layout's image" if lay else "not one layout's image (no layout in its sidecar)")
+                + ": nothing was sent")
+        if lay:
+            print(f"controls: the {lay} layout (its factory region: {os.path.basename(a.factory_bin)})", file=out)
+    product = image = target = font = None
+    if a.package:
+        take(a.package)
     dev = up.find()
     if not dev:
         if a.location:
@@ -1151,6 +1216,21 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         import fm1_usb
         check_rig(dev, rig, fm1_usb.read_mark, a.location)
         print(f"the test rig: its mark reads back at USB location {a.location}", file=out)
+    if not a.package:                                     # (D-194: the bundled image of --controls, else of the box's rule)
+        lay = a.controls or controls_default(dev.id)
+        how = "--controls" if a.controls else f"as the installer's box: {'an update loader' if dev.id.loader else describe(dev.id.text) or dev.id.text}"
+        print(f"controls: {lay} ({how}; the other: --controls {'new' if lay == 'legacy' else 'legacy'})", file=out)
+        path = bundled(lay)
+        if not path:
+            dev.link.close()
+            raise InstallError("usage", f"this checkout bundles no {lay} layout's image in {os.path.relpath(BUNDLE)} "
+                                        f"(npm run firmware in web/): nothing was sent")
+        a.controls = lay
+        try:
+            take(path, picked=True)
+        except InstallError:
+            dev.link.close()
+            raise
     bank_check(dev, product, out)
     older_check(dev, product, a.force, out)
     if a.dry_run:
@@ -1214,9 +1294,12 @@ def main(argv=None, backend=None, out=sys.stdout, ask=ask_tty, factory=None, fon
                                                         "although it is not recorded which one it was writing")
     ap.add_argument("--no-factory", action="store_true", help="Matryoshka: leave out the factory content after the firmware "
                                                               "(#915: the FM-1 plays its firmware tier until it is installed)")
+    ap.add_argument("--controls", choices=tuple(CONTROLS), help="Matryoshka: the controls layout's image (D-194, D-1962); "
+                                                                "without a PACKAGE the bundled one, by default legacy over "
+                                                                "Matryoshka or an update loader, else new")
     a = ap.parse_args(argv)
-    if bool(a.info) == bool(a.package):
-        ap.error("give a PACKAGE.fwsc or --info")
+    if a.info and (a.package or a.controls):
+        ap.error("--info goes alone: no PACKAGE or --controls")
     if a.save_head and not a.info:
         ap.error("--save-head goes with --info")
     if a.rig and a.location:
