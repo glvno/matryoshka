@@ -447,9 +447,10 @@ def build_app(stem, layout):
                         *FAST_TEXT], check=True)
         tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-c",
            OUT / f"{stem}_size.ll", "-o", OUT / f"{stem}.o")
-    # FAST_TEXT's renames, and the merged variables' blocks to their members' alignment (tools/size_fns.py merged_align);
-    # the toolchain's objcopy can do neither
+    # FAST_TEXT's renames, the code that calls to or from it first in .text (size_fns.py near_fast, app.ld), and the merged
+    # variables' blocks to their members' alignment (size_fns.py merged_align); the toolchain's objcopy can do none of them
     fix = [a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")]
+    fix += size_fns.near_fast(OUT / f"{stem}.o", FAST_TEXT)
     if size:
         fix += size_fns.merged_align(OUT / f"{stem}.o", (OUT / f"{stem}_size.ll").read_text())
     if fix:
@@ -737,6 +738,9 @@ def check(img, syms, dis, rts):
     notes.append(f".fast_text {ft} B at {sym('_ft_start'):#x} (NOINIT {ni_org + ni_len - sym('_ft_end')} B free after it)")
     if ft and not ni_org <= sym("_ft_start") <= sym("_ft_end") <= ni_org + ni_len:
         errors.append(".fast_text is not inside NOINIT")
+    if ft:                                        # (calls to and from it reach 4 MiB: size_fns.py near_fast)
+        notes.append(f".text.near (the code that calls to or from .fast_text) ends {sym('_ft_start') + 0x400000 - sym('_near_end')}"
+                     f" B before a call's reach; {sym('_etext') - sym('_near_end')} B of code and constants after it")
     placed = {mm.group(2): mm.group(1) for mm in re.finditer(r"^[0-9a-f]+ .*\sF\s+(\S+)\s+[0-9a-f]+\s+(\S+)$", syms, re.M)}
     off = [f"{f} ({placed.get(f, 'not in the build')})" for f in FAST_TEXT if placed.get(f) != ".fast_text"]
     # (FAST_TEXT comes from the -O2 build's profile: at -Os, FELUCCA_SPEED=0, a function the compiler did not keep as one of
