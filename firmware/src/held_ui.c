@@ -694,10 +694,10 @@ static void hl_lock(uint32_t b)
 }
 
 /* OCT under a held verb (panel.c page_keys, D-1919): its key side shows at once with the next things, as soon as the
- * verb is held alone again */
+ * verb is held alone again (only a paging verb's: a button held before the verb, HOME or ENV, keeps its layer closed) */
 static void hl_show_now(void)
 {
-    if (hl_cand != HL_NONE && hl_b == HL_NONE) {
+    if (hl_cand != HL_NONE && (HL_PAGERS >> hl_cand & 1u) && hl_b == HL_NONE) {
         hl_used = 0;
         hl_t0 = fm1_ms - HL_VIEW_MS;
     }

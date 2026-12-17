@@ -1918,7 +1918,7 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
         case BF_KEYS_SR_NOTE: seq_key(n, 1); break;         /* (REC + a lit key in step record on the roll: off the step) */
         case BF_KEYS_KEY_UP:                        /* a key let go: the ring it held stops; an erase's or a palette key's
                                                      * release is taken (it played nothing) */
-            if (g1s.ring_t0 && g1s.ring_n == n)
+            if (g1s.ring_t0 && (g1s.ring_n & RING_KEY) == n)
                 ring_stop(fm1_ms - (g1s.ring_t0 & ~1u) >= RING_ASK_MS);
             if (erase_key == (int8_t)n) {
                 erase_key_up(n);
@@ -2032,6 +2032,14 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel = out_combo(p, rel);                    /* (MODERN: 3.5MM OUT only in GLO > SOUND > OUTPUT) */
     }
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
+        if (ctl_modern) {                           /* MODERN: what the buttons' table's every-pass rows do (BF_EDGES_RING),
+                                                     * as a card needs it: the ring stands still or stops (seq_ui.c ring_card);
+                                                     * no verb held, its keys back on their first page, so the keys play
+                                                     * under the card (D-245, D-1919) */
+            ring_card();
+            if (!(panel_held & PAGER_BTNS))
+                g1s.verb_pg = 0;
+        }
         help_edges(p, rel, pair);
         return;
     }
