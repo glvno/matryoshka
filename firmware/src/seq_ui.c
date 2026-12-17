@@ -3823,10 +3823,11 @@ static __attribute__((noinline)) void seq_draw(int full)
     if (mod < 0) {
         seq_grid_ok = 0;
         if (full) {
-            lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);
-            text_bc(&FONT_M, 10, 56, "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
+            lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);   /* (MODERN: the owner's words, no hint line, D-1971) */
+            text_bc(&FONT_M, 10, 56, ctl_modern ? "Patch has no SEQ" : "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
             text_bc(&FONT_S, 10, 80, "Add one in the editor.", C_DIM, C_BG, 224, TA_LEFT);
-            text_bc(&FONT_S, 10, 222, HINT(NO_TRACK), C_HINT, C_BG, 224, TA_LEFT);
+            if (!ctl_modern)
+                text_bc(&FONT_S, 10, 222, HINT_NO_TRACK, C_HINT, C_BG, 224, TA_LEFT);
         }
         return;
     }

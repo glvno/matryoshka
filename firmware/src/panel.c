@@ -2328,6 +2328,18 @@ static void panel_draw_now(void)
         } else
             ui_msg_clear();
     }
+    if (lcd_win_due) {                              /* a held layer's side went or shrank (held_ui.c hl_set, D-1972): the
+                                                     * page where it was, alone (a whole redraw due: that) */
+        if (!ui_full && !booting) {
+            lcd_win = 1;
+            view_draw(1);
+            lcd_win = 0;
+        }
+        lcd_win_due = 0;
+        lcd_win_kx = 240u;
+        lcd_win_ky1 = OVL_SY0;
+        lcd_win_by = 240u;
+    }
     if (ui_full) {                                  /* (a message still on show, such as the boot's, stays) */
         uint32_t left = msg_until && fm1_ms < msg_until ? msg_until - fm1_ms : 0u;
         ui_full = 0;

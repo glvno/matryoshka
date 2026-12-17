@@ -2477,12 +2477,13 @@ static void page_row(uint32_t y, uint16_t *row)
 
 /* ---- the hint line (D-1487): a line in the controls table's words (controls.ts HINTS) between the bars and the footer,
  * as the SEQ page has under its grid. A device page: what PRESET turns there, alone (the device's presets, when it has
- * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO */
+ * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO.
+ * MODERN has none: its band stays blank, the controls sheet teaches (D-1970) */
 static const char *page_hint(void)
 {
-    if (bar_w != BAR_W_FULL)                            /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
+    if (ctl_modern || bar_w != BAR_W_FULL)              /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
         return 0;
-    return vp_kind() ? 0 : menu_page() ? HINT(MENU) : hc_dev_presets() ? HINT(DEVICE) : HINT(DEVICE_PLAIN);
+    return vp_kind() ? 0 : menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
 }
 /* the hint line again when another device changed it (SELECT, ALGO: pages_staged) */
 static void hint_draw(void)
