@@ -437,7 +437,8 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
     return h ? h : 5u + HB_PITCH * (line + 1u);
 }
 static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw) { return hb_draw(hl_b, it, n, y0, w, draw); }
-static int hv_knobs(uint32_t b);
+/* a held step's bar is one of knobs: a step held or step record's cursor (not a drum row's feel) */
+static int hs_knobs(void) { return sr_on || seq_held >= 0; }
 /* what the STEPS page's knob row shows (D-1946): EDIT's or GLO's four while held (no bar of their own there), a held
  * step's (its own four or its lock page), else the page's own (HV_DEF) */
 static uint32_t hv_krow(void)
@@ -446,19 +447,16 @@ static uint32_t hv_krow(void)
         return HL_EDIT;
     if (panel_held >> HL_BTN[HL_GLO] & 1u)
         return HL_GLO;
-    return hs_want() && hv_knobs(HL_STEP) ? HL_STEP : HV_DEF;
+    return hs_want() && hs_knobs() ? HL_STEP : HV_DEF;
 }
 /* button b's layer (HL_*) shows its bar or its key side, or its knobs show in the STEPS page's knob row */
 static int hl_showing(uint32_t b) { return (hl_b == b && hl_side) || (ctl_modern && page == PAGE_SEQ && hv_krow() == b); }
 /* button b's fours (0 or 1: one) and the one showing, *at (seq_ui.c seq_head: EDIT's and GLO's on STEPS) */
-static __attribute__((noinline)) uint32_t hv_fours(uint32_t b, uint32_t *at)
+static uint32_t hv_fours(uint32_t b, uint32_t *at)   /* (as hv_make's hv_page, without its entries) */
 {
-    char eb[HV_EB], tg[HV_TAG];
-    (void)hv_make(b, eb, tg);
-    *at = hv_pc;
-    return hv_pn;
-}
-/* the STEPS page's knob row (seq_ui.c seq_frame): a signature of what it shows */
+    *at = b == HL_EDIT ? edit_pg() : g1s.lay_pg;
+    return b == HL_GLO || hc_pattern_store() ? 2u : 0u;
+}/* the STEPS page's knob row (seq_ui.c seq_frame): a signature of what it shows */
 static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
 {
     char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q;
@@ -578,12 +576,6 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     lcd_ovl_self = 0;
 }
 
-/* button b's bar is one of knobs (sliders) */
-static __attribute__((noinline)) int hv_knobs(uint32_t b)   /* (not inlined: its entries off its callers' frames) */
-{
-    char eb[HV_EB], tg[HV_TAG], *e = hv_make(b, eb, tg);
-    return e > eb && (uint8_t)eb[0] - 1u < 4u;
-}
 /* the bar's top row for these sides: as tall as its lines (240: no bar) */
 static uint32_t hl_by(uint32_t sides)
 {
@@ -705,10 +697,10 @@ static uint32_t hl_poll(void)
     int due;
     panel_held |= lay_lock_bit;                     /* (a layer locked open: its button counts as held, MODERN) */
     due = b != HL_NONE && !hl_used && (panel_held & 0x3FFFu) == 1u << HL_BTN[b] && fm1_ms - hl_t0 >= HL_VIEW_MS;
-    if (hl_b == HL_STEP && (due || !hs_want() || hv_knobs(HL_STEP)))   /* (a button's layer due: it shows instead, the
+    if (hl_b == HL_STEP && (due || !hs_want() || hs_knobs()))   /* (a button's layer due: it shows instead, the
                                                      * step's bar after it; its knobs: the STEPS page's knob row, D-1946) */
         hl_close();
-    if (hl_b == HL_NONE && !due && hs_want() && !hv_knobs(HL_STEP)) {   /* (MODERN: a drum row's feel bar) */
+    if (hl_b == HL_NONE && !due && hs_want() && !hs_knobs()) {   /* (MODERN: a drum row's feel bar) */
         hl_b = HL_STEP;
         hl_shut = 0;
         (void)hl_rows(HL_STEP, it, &sides, &hl_sig);
