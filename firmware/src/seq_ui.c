@@ -2475,7 +2475,9 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
     *q = 0;
     if (!seq_caps_on())                          /* (MODERN's STEPS: its cap shows the value, D-1946) */
         ui_msg(msg, 1000);
-    ui_dirty = m == (uint32_t)mod && k == 0u ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of steps) */
+    ui_dirty = m == (uint32_t)mod && k == 0u && !ctl_modern ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of
+                                                 * steps; MODERN: seq_draw clamps the page, only the grid's cells that
+                                                 * changed, the header's stack and K1's cell are drawn again, D-1946) */
 }
 /* SEQ held + K3 on the SEQ page with no step held, outside step record (#1930): the SWING NOTE of the pattern playing, a
  * click right 8THS, left 16THS. Beside SWING (K3), as K3 sets it: a pattern 2..64 the track has, its own (a pattern
@@ -3337,6 +3339,41 @@ static uint32_t seq_grid_state(uint32_t w, int k, int32_t len, int pos, int tint
     return s | (k == pos && (!(s & 1u) || s >> 2) ? 0x80u : 0u);   /* (a full hit looks the same under the playhead) */
 }
 
+/* MODERN's frames around cells (seq_grid_frame: c is row * 16 + column, + GRID_COLUMN the column whole): pixel x, y on
+ * frame c's edge, solid (top and bottom 2 px, the sides 1) or dotted (every third pixel) */
+#define GRID_COLUMN 0x80                         /* seq_grid_frame: + the column, framed whole */
+static int seq_grid_on_frame(int c, int dotted, uint32_t x, uint32_t y)
+{
+    uint32_t fx, fy, w = GRID_CW + 2u, h;
+    if (c < 0)
+        return 0;
+    fx = seq_grid_x((uint32_t)c & 15u) - 1u;
+    fy = GRID_Y + GRID_RH * ((uint32_t)c >> 4 & 7u) - 2u;
+    h = GRID_CH + 4u + (c & GRID_COLUMN ? GRID_RH * (ENG_DRUM_ROWS - 1u) : 0u);
+    if (x - fx >= w || y - fy >= h)
+        return 0;
+    if (dotted)
+        return ((x == fx || x == fx + w - 1u) && (y - fy) % 3u == 0u) || ((y == fy || y == fy + h - 1u) && (x - fx) % 3u == 0u);
+    return x == fx || x == fx + w - 1u || y < fy + 2u || y >= fy + h - 2u;
+}
+/* .. on a frame as drawn (seq_grid_hf, seq_grid_ff) */
+static int seq_grid_framed(uint32_t x, uint32_t y)
+{
+    return seq_grid_on_frame(seq_grid_hf, 0, x, y) || seq_grid_on_frame(seq_grid_ff, 1, x, y);
+}
+/* a gap's band beside a cell, x0..x1 - 1 on row y.., in colour col; the pixels of the frames drawn left as they are (a
+ * whole redraw draws the frames over the gaps: never a frame's pixel cleared and drawn again, D-1946) */
+static void seq_grid_gap(uint32_t x0, uint32_t x1, uint32_t y, uint16_t col)
+{
+    uint32_t x, j, a;
+    for (x = x0; x < x1; x++)
+        for (j = a = 0; j <= GRID_CH; j++)
+            if (j == GRID_CH || seq_grid_framed(x, y + j)) {
+                if (j > a)
+                    lcd_fill(x, y + a, 1, j - a, col);
+                a = j + 1u;
+            }
+}
 /* a cell painted as code s (was: as drawn); a tie also fills the gap to the cell before, which a cell no longer tied clears */
 static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
 {
@@ -3346,7 +3383,10 @@ static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
                      : seq_gk(i) == 2u ? C_BAR : seq_gk(i) ? C_BEAT : C_TRACK;
     if (i && (s == GRID_TIE || was == GRID_TIE)) {
         uint32_t gx = seq_grid_x(i - 1u) + GRID_CW;
-        lcd_fill(gx, y, x - gx, GRID_CH, s == GRID_TIE ? C_DIM : C_BG);
+        if (seq_grid_hf < 0 && seq_grid_ff < 0)
+            lcd_fill(gx, y, x - gx, GRID_CH, s == GRID_TIE ? C_DIM : C_BG);
+        else
+            seq_grid_gap(gx, x, y, s == GRID_TIE ? C_DIM : C_BG);
     }
     if (s == GRID_PAST || s == GRID_TIE) {
         lcd_fill(x, y, GRID_CW, GRID_CH, s == GRID_TIE ? C_DIM : C_BG);
@@ -3386,7 +3426,7 @@ static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
 
 /* the roll's marker of column i (#241): a small triangle over the top row (up) or under the bottom row (down), pointing
  * at notes outside the window on that step; on: drawn, else cleared */
-#define MARK_UP_Y (GRID_Y - 4u)                     /* y 40..42: under the info line */
+#define MARK_UP_Y (GRID_Y - (ctl_modern ? 3u : 4u)) /* y 40..42: under the info line (MODERN: 67..69, under the knob row) */
 #define MARK_DN_Y (GRID_Y + GRID_RH * 7u + GRID_CH) /* y 192..194: over the playhead's tick */
 static void seq_grid_mark_paint(uint32_t i, int down, int on)
 {
@@ -3413,7 +3453,6 @@ static int seq_grid_off(int map, uint32_t r)
 #define seq_grid_off(map, r) 0
 #endif
 /* the frame around cell c (row * 16 + column), outside it: solid, or dotted (a dot every third pixel), in colour col */
-#define GRID_COLUMN 0x80                         /* seq_grid_frame: + the column, framed whole */
 static void seq_grid_frame(int c, int dotted, uint16_t col)
 {
     uint32_t x = seq_grid_x((uint32_t)c & 15u) - 1u, y = GRID_Y + GRID_RH * ((uint32_t)c >> 4 & 7u) - 2u, w = GRID_CW + 2u,
@@ -3427,6 +3466,65 @@ static void seq_grid_frame(int c, int dotted, uint16_t col)
         lcd_fill(x, y + i, 1, dotted ? 1u : h, col);
         lcd_fill(x + w - 1u, y + i, 1, dotted ? 1u : h, col);
     }
+}
+
+/* what a frame's pixel x, y covers: a tie's band in the gap before a tied cell, else the ground */
+static uint16_t seq_grid_under(uint32_t x, uint32_t y)
+{
+    uint32_t r = (y - GRID_Y) / GRID_RH, i;
+    if (y < GRID_Y || r >= ENG_DRUM_ROWS || (y - GRID_Y) % GRID_RH >= GRID_CH)
+        return C_BG;
+    for (i = 1; i < 16u; i++)
+        if (x >= seq_grid_x(i - 1u) + GRID_CW && x < seq_grid_x(i))
+            return seq_grid_cell[r][i] == GRID_TIE ? C_DIM : C_BG;
+    return C_BG;
+}
+/* frame c's (dotted or not) pixels on n pixels from x, y along a row (horiz) or a column that the frames nh (solid) and
+ * nf (dotted) do not cover: what is under them, a fill per run of one colour */
+static void seq_grid_unframe(int c, int dotted, uint32_t x, uint32_t y, uint32_t n, int horiz, int nh, int nf)
+{
+    uint32_t j, a = 0, px, py;
+    uint16_t col = 0, cj;
+    int on = 0, e;
+    for (j = 0; j <= n; j++) {
+        px = horiz ? x + j : x;
+        py = horiz ? y : y + j;
+        e = j < n && seq_grid_on_frame(c, dotted, px, py) && !seq_grid_on_frame(nh, 0, px, py) && !seq_grid_on_frame(nf, 1, px, py);
+        cj = e ? seq_grid_under(px, py) : 0u;
+        if (on && (!e || cj != col)) {
+            lcd_fill(horiz ? x + a : x, horiz ? y : y + a, horiz ? j - a : 1u, horiz ? 1u : j - a, col);
+            on = 0;
+        }
+        if (e && !on) {
+            on = 1;
+            a = j;
+            col = cj;
+        }
+    }
+}
+/* MODERN: the frames as drawn (seq_grid_hf solid, seq_grid_ff dotted) to nh, nf: the old ones' pixels the new ones do not
+ * cover back to what is under them, then the new ones; a pixel on both never cleared and drawn again (D-1946) */
+static void seq_grid_reframe(int nh, int nf)
+{
+    int f[2] = {seq_grid_hf, seq_grid_ff};
+    uint32_t k, fx, fy, w = GRID_CW + 2u, h, y;
+    for (k = 0; k < 2u; k++) {
+        if (f[k] < 0)
+            continue;
+        fx = seq_grid_x((uint32_t)f[k] & 15u) - 1u;
+        fy = GRID_Y + GRID_RH * ((uint32_t)f[k] >> 4 & 7u) - 2u;
+        h = GRID_CH + 4u + (f[k] & GRID_COLUMN ? GRID_RH * (ENG_DRUM_ROWS - 1u) : 0u);
+        for (y = 0; y < 2u; y++) {               /* (the top and bottom edges, then the sides between them) */
+            seq_grid_unframe(f[k], (int)k, fx, fy + y, w, 1, nh, nf);
+            seq_grid_unframe(f[k], (int)k, fx, fy + h - 1u - y, w, 1, nh, nf);
+        }
+        seq_grid_unframe(f[k], (int)k, fx, fy + 2u, h - 4u, 0, nh, nf);
+        seq_grid_unframe(f[k], (int)k, fx + w - 1u, fy + 2u, h - 4u, 0, nh, nf);
+    }
+    if (nf >= 0)
+        seq_grid_frame(nf, 1, P_SKY);
+    if (nh >= 0)
+        seq_grid_frame(nh, 0, P_SKY);
 }
 
 /* row r's name at the left (a drum row muted, #1510: dim; a feel offset: the mark left of it) */
@@ -3467,16 +3565,22 @@ static void seq_grid_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, ui
 /* the ground of a whole redraw: the page's colour everywhere but under the 128 cells, which seq_grid_draw paints whole
  * next (a cell is always painted edge to edge: seq_grid_paint), so their pixels go out once (a whole SEQ page was the
  * ground and then the cells over it) */
-static void seq_grid_ground(void)
+static void seq_grid_gaps(void)                  /* .. its gaps around the cells, at the columns as they are now */
 {
     uint32_t i, r, x1 = seq_grid_x(15) + GRID_CW;
-    lcd_fill(0, bar_h(), 240, GRID_Y - bar_h(), C_BG);                   /* the info line's band */
-    lcd_fill(0, GRID_Y, seq_grid_x(0), GRID_TICK_Y - GRID_Y, C_BG);       /* the names' column */
     lcd_fill(x1, GRID_Y, 240u - x1, GRID_TICK_Y - GRID_Y, C_BG);          /* right of the last cell */
     for (i = 0; i + 1u < 16u; i++)                                        /* the gaps between the columns */
         lcd_fill(seq_grid_x(i) + GRID_CW, GRID_Y, seq_grid_x(i + 1u) - seq_grid_x(i) - GRID_CW, GRID_TICK_Y - GRID_Y, C_BG);
     for (r = 0; r < ENG_DRUM_ROWS; r++)                                   /* the gaps under each row of cells */
         lcd_fill(seq_grid_x(0), GRID_Y + GRID_RH * r + GRID_CH, x1 - seq_grid_x(0), GRID_RH - GRID_CH, C_BG);
+}
+static void seq_grid_ground(void)
+{
+    uint32_t y0 = ctl_modern ? SEQ_KROW_Y + SEQ_KROW_H : bar_h();
+    lcd_fill(0, y0, 240, GRID_Y - y0, C_BG);     /* the info line's band (MODERN: under the knob row, which seq_frame draws
+                                                  * over itself, never cleared first: D-1946) */
+    lcd_fill(0, GRID_Y, seq_grid_x(0), GRID_TICK_Y - GRID_Y, C_BG);       /* the names' column */
+    seq_grid_gaps();
     lcd_fill(0, GRID_TICK_Y, 240, 240u - GRID_TICK_Y, C_BG);              /* the playhead, the track and hint lines */
 }
 
@@ -3490,10 +3594,34 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     int32_t len = seq_len(mod), k0 = seq_pg * 16;
     char line[64], num[8], *p;
     const char *hint;
-    int remark;
-    if (seq_grid_groups(mod, k0))                /* (the time signature's groups moved: the columns too, a whole redraw) */
-        full = 1;
-    remark = !full && !seq_grid_ok;              /* the markers' columns unknown: each drawn or cleared */
+    int remark, moved = 0;
+    uint32_t tx = seq_grid_tick >= 0 ? seq_grid_x((uint32_t)seq_grid_tick) : 240u;   /* (the ticks' columns before a move) */
+    uint32_t cx = seq_grid_cur >= 0 ? seq_grid_x((uint32_t)seq_grid_cur) : 240u;
+    if (seq_grid_groups(mod, k0)) {              /* (the time signature's groups moved: the columns too, a whole redraw;
+                                                  * MODERN, the grid on the LCD: the cells' columns alone, the names, the
+                                                  * lines and the knob row left as they are, D-1946) */
+        if (ctl_modern && !full && seq_grid_ok)
+            moved = 1;
+        else
+            full = 1;
+    }
+    remark = !full && (!seq_grid_ok || moved);   /* the markers' columns unknown: each drawn or cleared */
+    if (moved) {                                 /* (the markers' and the frames' band over the cells, the gaps, the old
+                                                  * ticks: every cell is painted edge to edge next) */
+        lcd_fill(GRID_X - 1u, SEQ_KROW_Y + SEQ_KROW_H, 241u - GRID_X, GRID_Y - SEQ_KROW_Y - SEQ_KROW_H, C_BG);
+        seq_grid_gaps();
+        if (tx < 240u)
+            lcd_fill(tx, GRID_TICK_Y, GRID_CW, 3, C_BG);
+        if (cx < 240u)
+            lcd_fill(cx, GRID_CUR_Y, GRID_CW, 2, C_BG);
+        for (r = 0; r < ENG_DRUM_ROWS; r++)
+            for (i = 0; i < 16u; i++)
+                seq_grid_cell[r][i] = GRID_NONE;
+        seq_grid_hf = seq_grid_ff = -1;
+        seq_grid_tick = -2;
+        seq_grid_cur = -2;
+        seq_grid_mark = 0;
+    }
     if (full || !seq_grid_ok) {
         if (full)
             seq_grid_ground();
@@ -3577,14 +3705,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         if (ctl_modern && hk >= 0 && vp_from >= k0 && vp_from < k0 + 16 && vp_from != k)
             fk = (int)seq_row * 16 + vp_from - k0;
         if (hk != seq_grid_hf || fk != seq_grid_ff) {
-            if (seq_grid_ff >= 0)
-                seq_grid_frame(seq_grid_ff, 0, C_BG);
-            if (seq_grid_hf >= 0)
-                seq_grid_frame(seq_grid_hf, 0, C_BG);
-            if (fk >= 0)
-                seq_grid_frame(fk, 1, P_SKY);
-            if (hk >= 0)
-                seq_grid_frame(hk, 0, P_SKY);
+            seq_grid_reframe(hk, fk);
             seq_grid_hf = (int16_t)hk;
             seq_grid_ff = (int16_t)fk;
         }
@@ -4627,7 +4748,7 @@ static __attribute__((noinline)) void vp_move(int32_t clicks)
         w = vp_shift(mod, w, to, 0);
     }
     seq_sync(mod);
-    if (seq_msg_due != seq_msg_buf)
+    if (seq_msg_due != seq_msg_buf && !hs_want())   /* (MODERN: the STEP slider shows it, D-1944) */
         seq_say("MOVED: STEP ", seq_held + 1, "");
     ui_rows();
 }
