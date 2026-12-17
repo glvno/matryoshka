@@ -698,15 +698,38 @@ static void fm1_input_tick(void)
 
 /* main-loop critical section against fm1_input_tick (main loop only: it
  * re-enables interrupts unconditionally) */
+#ifndef FM1_INPUT_CLI                               /* (input_test.c: its simulated interrupts) */
+#define FM1_INPUT_CLI() __asm__ volatile("cli" ::: "memory")
+#define FM1_INPUT_STI() __asm__ volatile("csync\n\tsti" ::: "memory")
+#define FM1_INPUT_SPIN() ((void)0)
+#endif
 static inline uint32_t fm1__lock(void)
 {
-    __asm__ volatile("cli" ::: "memory");
+    FM1_INPUT_CLI();
     return 0;
 }
 static inline void fm1__unlock(uint32_t v)
 {
     (void)v;
-    __asm__ volatile("csync\n\tsti" ::: "memory");
+    FM1_INPUT_STI();
+}
+
+/* the interrupts off for a stretch of main-loop work (storage_hw.c st_read: a flash read with the flash's read path off),
+ * never while a split glow pulse is lit (see above): its end is the one-shot's interrupt, so with the interrupts off the
+ * glowing LEDs of that column stayed lit to the stretch's end. Every read of the factory region or the preset store (a
+ * redraw, a press, the editor's GUIDE_NOW) flashed the glowing buttons so. Waits for the pulse's end with the interrupts
+ * on (the rest of FM1_LED_DIM_HI_NS; the next tick ends it if the one-shot never comes); fm1__unlock or the caller's own
+ * sti turns them on again. Main loop only, as fm1__lock */
+static uint32_t fm1_input_irq_off(void)
+{
+    uint32_t k = fm1__lock();
+    while (*(volatile uint8_t *)&fm1__half.due) {
+        fm1__unlock(k);
+        while (*(volatile uint8_t *)&fm1__half.due)
+            FM1_INPUT_SPIN();
+        k = fm1__lock();
+    }
+    return k;
 }
 
 /* whether encoder e has steps waiting (fm1_enc_take would return them); only looks */
