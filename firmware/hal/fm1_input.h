@@ -709,6 +709,23 @@ static inline void fm1__unlock(uint32_t v)
     __asm__ volatile("csync\n\tsti" ::: "memory");
 }
 
+/* the interrupts off for a stretch of main-loop work (storage_hw.c st_read: a flash read with the flash's read path off),
+ * never while a split glow pulse is lit (see above): its end is the one-shot's interrupt, so with the interrupts off the
+ * glowing LEDs of that column stayed lit to the stretch's end. Every read of the factory region or the preset store (a
+ * redraw, a press, the controls sheet) flashed the glowing buttons so. Waits for the pulse's end with the interrupts on
+ * (a few us; the next tick ends it if the one-shot never comes); fm1__unlock or the caller's own sti turns them on again */
+static uint32_t fm1_input_irq_off(void)
+{
+    for (;;) {
+        uint32_t k = fm1__lock();
+        if (!*(volatile uint8_t *)&fm1__half.due)
+            return k;
+        fm1__unlock(k);
+        while (*(volatile uint8_t *)&fm1__half.due)
+            ;
+    }
+}
+
 /* whether encoder e has steps waiting (fm1_enc_take would return them); only looks */
 static int fm1_enc_waiting(uint32_t e)
 {

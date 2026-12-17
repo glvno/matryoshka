@@ -161,10 +161,12 @@ static uint8_t *host_flash(uint32_t off, uint32_t n)   /* the RAM behind flash b
         return host_pt_flash + off - 0xDC000u;
     return host_fr(off, n);
 }
+static uint32_t host_st_reads;                      /* st_read calls (tests: what reads the flash) */
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
     uint32_t i;
     const uint8_t *f = host_flash(off, n);
+    host_st_reads++;
     if (!f)
         return -8;
     for (i = 0; i < n; i++)
