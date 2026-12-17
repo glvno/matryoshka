@@ -7,8 +7,9 @@
 static uint16_t fb[240 * 240];
 static uint8_t fb_dirty;                   /* the framebuffer changed since the host last looked */
 #ifdef FB_WATCH
-static uint8_t fb_changes[240 * 240];      /* panel_test.c: how often each pixel changed value since fb_watch_reset() */
-#define FB_PUT(p, c) (fb_changes[p] += fb[p] != (c) && fb_changes[p] < 255u, fb[p] = (c))
+static uint8_t fb_changes[240 * 240];      /* panel_test.c: how often each pixel changed value since fb_watch_reset() .. */
+static uint8_t fb_sends[240 * 240];        /* .. and how often it was sent, whatever its value */
+#define FB_PUT(p, c) (fb_sends[p] += fb_sends[p] < 255u, fb_changes[p] += fb[p] != (c) && fb_changes[p] < 255u, fb[p] = (c))
 #else
 #define FB_PUT(p, c) (fb[p] = (c))
 #endif
