@@ -33,7 +33,7 @@ static const char *const ROW_NAME[MR_COUNT] = {"LEDS", "KNOB ACCEL", "COUNT-IN",
                                               "TIME SIG", "LOW", "MID", "HIGH", "MID FREQ", "TRANSPORT IN", "TRANSPORT OUT", "LEARN", "MAPPING",
                                               "CLEAR", "PAD MAP", "", "CLEAR", "CLEAR ALL", "CLOCK IN DELAY", "MPE EXP", "VEL TO LEVEL", "QUANTIZE",
                                               "LIMITER", "BLUETOOTH", "ROW PREVIEW", "TUNING", "TUNING OUT", "CLICK", "FM-1 LINK", "FORGET",
-                                              "SYNC", "GROUP", "START", "CONTROLS", "TEMPO", "SWING NOTE", "CLEAR ALL"};
+                                              "SYNC", "GROUP", "START", "ASK TO SAVE", "CONTROLS", "TEMPO", "SWING NOTE", "CLEAR ALL"};
 #ifdef CTL_FROZEN                               /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to show) */
 #define INFO_N 7u
 static const uint8_t INFO_ROWS[INFO_N] = {MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_CORES, MR_DEVICE_NAME};
@@ -178,6 +178,7 @@ static void menu_value(uint32_t row, char *out)
     case MR_SYNC_GROUP: *p++ = (char)('A' + (link_sync >> 2 & 7u)); break;   /* (A .. H) */
     case MR_SYNC_START: p = put(p, !(link_sync & 1u) ? "LEAD ONLY" : (link_sync & 3u) == LSYNC_LEAD_TOGETHER ? "TOGETHER" : "AT ONCE"); break;
     case MR_ROW_PREVIEW: p = put(p, ONOFF[!cfg.row_quiet]); break;   /* (#1636) */
+    case MR_ASK: p = put(p, ONOFF[!cfg.ask_off]); break;   /* (D-908) */
     case MR_TUNING: {                            /* (#1795, #1834) EQUAL, JI C .. JI B, ADAPT, ADAPT C .. ADAPT B, MTS */
         uint32_t k = cfg.tun_key, key = k < TUN_MTS ? k : k - TUN_ADAPT;   /* (the key + 1; 0 none) */
         if (!k || k == TUN_MTS) {
@@ -534,6 +535,13 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
                                                          * page silently (seq_ui.c seq_key); kept 5 s later without SAVE */
         if ((uint32_t)!up != cfg.row_quiet) {
             cfg.row_quiet = (uint8_t)!up;
+            gt_changed(fm1_ms);
+        }
+        break;
+    case MR_ASK:                                        /* ASK TO SAVE (D-908): OFF, a patch change on the panel loads without
+                                                         * SAVE CHANGES? (help_ui.c ask_first); kept 5 s later without SAVE */
+        if ((uint32_t)!up != cfg.ask_off) {
+            cfg.ask_off = (uint8_t)!up;
             gt_changed(fm1_ms);
         }
         break;

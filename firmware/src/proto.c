@@ -219,7 +219,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
-#define M1_INFO_MODERN 16u                                   /* INFO byte 3 (flags) bit 4: GLO > SYSTEM > PANEL > CONTROLS is MODERN
+#define M1_INFO_MODERN 16u                                   /* INFO byte 3 (flags) bit 4: GLO > SYSTEM > UPDATE > CONTROLS is MODERN
                                                               * (with feature bit 50, #552) */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
 #define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
@@ -1404,7 +1404,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         p2_got = 0;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
-        uint8_t out[36];                                     /* (36: the one-byte read's, D-1460, D-1128) */
+        uint8_t out[37];                                     /* (37: the read 3's, D-1460, D-1128, D-908) */
         uint32_t count=(uint32_t)m1_device_settings(d,len,out);
         m1_reply(R_DEVICE_SETTINGS,out,count);
         break;

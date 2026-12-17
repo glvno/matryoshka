@@ -26,7 +26,7 @@ export function renderFm1Help(section: HTMLElement, l: LayoutKey = 'classic'): v
   const which = document.createElement('p');
   which.className = 'muted';
   which.dataset.layout = l;
-  which.textContent = `The ${LAYOUT_NAME[l]} controls (GLO › SYSTEM › PANEL › CONTROLS; FM-1 & MIDI › Controls switches them).`;
+  which.textContent = `The ${LAYOUT_NAME[l]} controls (GLO › SYSTEM › UPDATE › CONTROLS; FM-1 & MIDI › Controls switches them).`;
   section.replaceChildren(...(h3 ? [h3] : []), which);
   for (const g of fm1HelpGroups(l)) {
     if (g.title) {

@@ -39,9 +39,10 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_CONTROLS: the
-                                         * layout; MR_BPM: the tempo alone, MODERN's TIME > TEMPO K1; MR_SWING_NOTE and
-                                         * MR_CLEAR_ALL the track's second four on MODERN's TRACKS, seq_ui.c vp_*) */
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_ASK:
+                                         * ASK TO SAVE, D-908; MR_CONTROLS: the layout; MR_BPM: the tempo alone, MODERN's TIME >
+                                         * TEMPO K1; MR_SWING_NOTE and MR_CLEAR_ALL the track's second four on MODERN's TRACKS,
+                                         * seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -98,11 +99,14 @@ static struct {
     uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received,
                                          * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
-    uint8_t layout;                     /* GLO > SYSTEM > PANEL > CONTROLS (#552): 0 CLASSIC, 1 MODERN (controls.h CTL_LAYOUT_*: panel.c
-                                         * dispatches from its table, the hints, the held layers and the controls sheet are its
-                                         * own); the settings record's byte 4 bit 7, so a record from before reads as CLASSIC;
-                                         * FACTORY RESET keeps it */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+    uint8_t ask_off;                    /* ASK TO SAVE at OFF (D-908): a patch change on the panel loads without SAVE CHANGES?
+                                         * (help_ui.c ask_first), its unsaved changes dropped; 0 (ON) as made; kept in the
+                                         * settings extension */
+    uint8_t layout;                     /* GLO > SYSTEM > UPDATE > CONTROLS (#552, D-1955): 0 CLASSIC, 1 MODERN (controls.h
+                                         * CTL_LAYOUT_*: panel.c dispatches from its table, the hints, the held layers and the
+                                         * controls sheet are its own); the settings record's byte 4 bit 7, so a record from
+                                         * before reads as CLASSIC; FACTORY RESET keeps it */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0, 0};
 #ifdef FM1_PROTO_MODERN_ONLY                   /* a prototype build for the owner's FM-1 (D-1777): MODERN alone, CLASSIC's
                                                  * paths and tables compiled out; never a release (tools/build.py) */
 #define ctl_modern 1
@@ -164,6 +168,7 @@ static void cfg_defaults(void)
     cfg.mpe = MPE_AUTO;                 /* (and MPE at AUTO, #1404) */
     cfg.bluetooth = 0;                  /* (and BLUETOOTH OFF, D-1389: the radio stops at the main loop's next pass) */
     cfg.row_quiet = 0;                  /* (and ROW PREVIEW ON, #1636) */
+    cfg.ask_off = 0;                    /* (and ASK TO SAVE ON, D-908) */
     cfg.tun_out = 0;                    /* (and TUNING OUT OFF, TUNING EQUAL: the sounding notes too, #1795) */
     tun_key(0);
     link_on = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */

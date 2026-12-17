@@ -7235,7 +7235,7 @@ async function main() {
       await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
       await shot('older-drawer-done');
     },
-    async modernSwitch() {   // #552 (D-1905): FM-1 & MIDI › Controls sets the FM-1's layout (DEVICE_SETTINGS 3, layout); turned on the
+    async modernSwitch() {   // #552 (D-1905): FM-1 & MIDI › Controls sets the FM-1's layout (DEVICE_SETTINGS 4, layout); turned on the
                              // FM-1 (GLO > SYSTEM > PANEL, CONTROLS on K4) the editor hears it (an INFO) and follows
       await check('modernSwitch: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await modern('modernSwitch', async () => {

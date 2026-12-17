@@ -16,8 +16,9 @@
  * by the controls sheet's state (help_ui.c help_state); with BIND_COUNT (a build whose panel.c dispatches from the binding
  * table) also how often each row of the table fired. */
 #define UI_PREVIEW_LIB
+#define CTL_FROZEN                                      /* (both builds CLASSIC as 1.43 had it: no CONTROLS row to switch, none in
+                                                         * INFO: menu.c, pages_ui.c; so a BASE that has the row is pinned too) */
 #ifdef DD_BIND_COUNT                                    /* (the table build: panel.c counts each row as it fires) */
-#define CTL_FROZEN                                      /* (CLASSIC as 1.43 had it: no CONTROLS row to switch, none in INFO: menu.c, pages_ui.c) */
 #define BIND_COUNT
 #endif
 #include "ui_preview.c"
@@ -336,6 +337,10 @@ static void apply(const pass_t *in, FILE *log)
                        host_pt_flash, sizeof host_pt_flash);
         hd = fnv(fnv(fnv(fnv(hd, saves), settings_saves), host_preset_stored), (uint32_t)(host_updates << 8 | host_defaults));
 #ifdef ctl_modern                                   /* (the settings main had: the layout, #552, is the build's own) */
+        if (ctl_modern) {                               /* (a comparison of CLASSIC alone: MODERN reached is a broken pin) */
+            fprintf(stderr, "dispatch_diff: pass %u reached the MODERN layout; the comparison is of CLASSIC alone\n", (unsigned)pass_no);
+            exit(3);
+        }
         hd = fnv_bytes(hd, &cfg, (uint32_t)((const uint8_t *)&cfg.layout - (const uint8_t *)&cfg));
 #else
         hd = fnv_bytes(hd, &cfg, sizeof cfg);

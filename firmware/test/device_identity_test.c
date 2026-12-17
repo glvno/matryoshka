@@ -35,7 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, layout; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; FM-1 LINK and the FM-1 remembered, #595; CONTROLS, #552) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off, layout; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; ASK TO SAVE, D-908; FM-1 LINK and the FM-1 remembered, #595; CONTROLS, #552) */
 static unsigned switched;                                     /* (menu.c setting_step's CONTROLS: the layout changed) */
 enum { MR_CONTROLS = 1 };
 static void setting_step(uint32_t row, int32_t s)             /* (menu.c's CONTROLS row: the layout, switched on a change) */
@@ -74,7 +74,7 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; cfg.mpe = MPE_OFF; settings_ext_pack(ext);   /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES + 1u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
     assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
@@ -272,7 +272,7 @@ static void settings_ext_test(void)
         static const uint8_t peer[4] = {LINK_PEER_ON | LINK_PEER_RANDOM, 0xB2, 0xA1, 3};
         uint8_t old[SET_EXT_LEN];
         uint32_t crc;
-        assert(SET_EXT_LEN == 63u);                             /* (D-1396: one byte of the 64 every release reads is left) */
+        assert(SET_EXT_LEN == 64u);                             /* (D-908: the flags byte takes the last of the 64 every release reads) */
         cfg.row_quiet = 1; link_on = 1; memcpy(link_peer, peer, 4); settings_ext_pack(old);
         assert(old[LINK_AT] == (1 | (LINK_PEER_ON | LINK_PEER_RANDOM) << 1) && !memcmp(old + LINK_AT + 1, peer + 1, 3));
         assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
@@ -304,6 +304,34 @@ static void settings_ext_test(void)
         sl_scan(); settings_ext_load();
         assert(!link_peer[0] && !link_peer[1] && !link_peer[3]);
         cfg.row_quiet = 0; link_on = 0; link_sync = 0;
+    }
+    {   /* D-908: ASK TO SAVE, bit 0 of the flags byte after FM-1 LINK's: OFF kept across a power cycle; an extension from
+         * before it (FM-1 LINK's, 59 bytes) reads ON; bits 1..7 are ignored and written 0 */
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc;
+        cfg.row_quiet = 1; cfg.ask_off = 1; settings_ext_pack(old);
+        assert(old[1] == MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES + 1u && old[FLAGS_AT] == 1u && FLAGS_AT == 2u + SET_EXT_N - 1u);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.ask_off = 0; cfg.row_quiet = 0; sl_scan(); settings_ext_load();
+        assert(cfg.ask_off == 1 && cfg.row_quiet == 1);
+        old[1] = MEQ_BYTES + PAD_BYTES + 7u + TUN_BYTES + LINK_BYTES;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, 4u + old[1]) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.ask_off && cfg.row_quiet == 1);
+        cfg.ask_off = 1; settings_ext_pack(old);
+        old[FLAGS_AT] = 0xFEu;
+        crc = m1_crc16(old, 2u + SET_EXT_N);
+        old[2u + SET_EXT_N] = (uint8_t)crc;
+        old[3u + SET_EXT_N] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.ask_off);
+        settings_ext_pack(old);
+        assert(old[FLAGS_AT] == 0u);
+        cfg.row_quiet = 0;
     }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};
@@ -362,7 +390,7 @@ int main(void) {
     sl_clear_all(); /* physical serial is outside the erased settings */
     for(unsigned i=0;i<16;i++) assert(di_serial[i]==i+1);
     memcpy(flash,saved,sizeof flash); sl_scan();
-    uint8_t request[17]={ 'R','I','G' }, reply[36]; request[16]=40;
+    uint8_t request[17]={ 'R','I','G' }, reply[37]; request[16]=40;
     memcpy(saved,flash,sizeof flash); boot_safe=1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==6);
     assert(!memcmp(flash,saved,sizeof flash)); /* safe mode must never touch an unscanned bank */
@@ -376,7 +404,7 @@ int main(void) {
     assert(!sl_head(SL_SETTINGS,&h,1) && di_unpack((uint8_t*)h.name) && !strcmp(di_name,"RIG"));
     {   /* D-1460: the one-byte read (1) adds VEL TO LEVEL after the 34 bytes and writes nothing; D-1128: the read 2 adds LIMITER
          * after it; any other one byte is refused */
-        uint8_t more=1, lim=2, other=3;
+        uint8_t more=1, lim=2, other=4;
         memcpy(saved,flash,sizeof flash); cfg.vel_level=35; reply[34]=0xEE; reply[35]=0xEE;
         assert(m1_device_settings(&more,1,reply)==35 && reply[0]==0 && !strcmp((char *)reply+1,"RIG") && reply[17]==40 && reply[34]==35);
         assert(reply[18]==1 && reply[33]==16 && reply[35]==0xEE && !memcmp(flash,saved,sizeof flash));
@@ -390,9 +418,27 @@ int main(void) {
         assert(m1_device_settings(&other,1,reply)==34 && reply[0]==1 && reply[34]==0xEE && !memcmp(flash,saved,sizeof flash));
         assert(m1_device_settings(request,0,reply)==34 && reply[0]==0 && reply[17]==40);
     }
-    {   /* #552: 3, layout sets CONTROLS (0 CLASSIC, 1 MODERN) at once and saves the settings; a bad layout, safe mode or a
+    {   /* D-908: the read 3 adds ASK TO SAVE (1 ON) after LIMITER and writes nothing; 3, v sets it (v 1 ON, 0 OFF) and saves
+         * it at once; another v, a write in safe mode or before the patches, or a failed save changes nothing */
+        uint8_t ask=3, off[2]={3,0}, on[2]={3,1}, bad[2]={3,2}, lim2[2]={2,0};
+        memcpy(saved,flash,sizeof flash); cfg.vel_level=35; cfg.limiter=4; cfg.ask_off=0;
+        assert(m1_device_settings(&ask,1,reply)==37 && reply[0]==0 && reply[17]==40 && reply[34]==35 && reply[35]==4 && reply[36]==1
+               && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(bad,2,reply)==34 && reply[0]==1 && !cfg.ask_off && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(lim2,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
+        boot_safe=1;
+        assert(m1_device_settings(off,2,reply)==37 && reply[0]==6 && reply[36]==1 && !cfg.ask_off && !memcmp(flash,saved,sizeof flash));
+        boot_safe=0; cut=0;
+        assert(m1_device_settings(off,2,reply)==37 && reply[0]==6 && reply[36]==1 && !cfg.ask_off);
+        cut=-1;
+        assert(m1_device_settings(off,2,reply)==37 && reply[0]==0 && reply[36]==0 && cfg.ask_off==1 && !strcmp(di_name,"RIG") && di_level==40);
+        assert(m1_device_settings(&ask,1,reply)==37 && reply[36]==0);
+        assert(m1_device_settings(on,2,reply)==37 && reply[0]==0 && reply[36]==1 && !cfg.ask_off);
+        cfg.vel_level=0; cfg.limiter=2;
+    }
+    {   /* #552: 4, layout sets CONTROLS (0 CLASSIC, 1 MODERN) at once and saves the settings; a bad layout, safe mode or a
          * bank not read yet changes nothing */
-        uint8_t modern[2]={3,1}, classic[2]={3,0}, bad[2]={3,2};
+        uint8_t modern[2]={4,1}, classic[2]={4,0}, bad[2]={4,2};
         memcpy(saved,flash,sizeof flash);
         assert(m1_device_settings(bad,2,reply)==34 && reply[0]==1 && !cfg.layout && !switched && !memcmp(flash,saved,sizeof flash));
         boot_safe=1;

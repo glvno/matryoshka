@@ -1232,7 +1232,7 @@ function showLayout(): void {
   layoutSel.value = l;
   layoutSel.disabled = f === null;
   $('layout-note').textContent = f === null ? 'This FM-1’s firmware has the CLASSIC controls alone. Update it for MODERN.'
-    : `${f ? 'Your FM-1’s controls: it switches at once and keeps the layout (on the FM-1: GLO › SYSTEM › PANEL › CONTROLS). The Emu FM-1 follows it.'
+    : `${f ? 'Your FM-1’s controls: it switches at once and keeps the layout (on the FM-1: GLO › SYSTEM › UPDATE › CONTROLS). The Emu FM-1 follows it.'
       : 'The Emu FM-1’s controls, kept in this browser. A connected FM-1 shows and sets its own here.'} CLASSIC is the layout of 1.43; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
   if (l === helpLayout) return;
   helpLayout = l;

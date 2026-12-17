@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { CMD, deviceSettingsFrame, deviceSettingsMoreFrame, FEATURE27_LAYOUT, frame, layoutFrame, parse, parseDeviceSettings, parseDeviceSettingsMore, parseInfo } from './protocol';
+import { CMD, deviceSettingsAskFrame, deviceSettingsFrame, deviceSettingsMoreFrame, FEATURE27_LAYOUT, frame, layoutFrame, parse, parseDeviceSettings, parseDeviceSettingsAsk, parseDeviceSettingsMore, parseInfo } from './protocol';
 describe('FM-1 device settings', () => {
   it('round trips a padded ASCII name and independent return level', () => {
     const p = parse(deviceSettingsFrame({ name: ' STAGE ', returnLevel: 73 }))!;
@@ -29,6 +29,19 @@ describe('FM-1 device settings', () => {
     expect(() => parseDeviceSettingsMore(reply(6, 0))).toThrow('could not save');
     expect(parseDeviceSettings(reply(0))).toMatchObject({ name: 'RIG', returnLevel: 40 });   // (the plain read's reply as before)
   });
+  it('ASK TO SAVE (D-908): read [3] after LIMITER, write [3, v]; older firmware refuses both', () => {
+    expect(parse(deviceSettingsAskFrame())).toEqual({ cmd: CMD.deviceSettings, payload: [3] });
+    expect(parse(deviceSettingsAskFrame(false))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 0] });
+    expect(parse(deviceSettingsAskFrame(true))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 1] });
+    const name = [...Array.from('RIG', (c) => c.charCodeAt(0)), ...Array(13).fill(0)], serial = Array.from({ length: 16 }, (_, i) => i);
+    const reply = (status: number, ...more: number[]) => parse(frame(CMD.deviceSettingsReply, [status, ...name, 40, ...serial, ...more]));
+    expect(parseDeviceSettingsAsk(reply(0, 35, 4, 1))).toEqual({ name: 'RIG', returnLevel: 40, serial: '000102030405060708090A0B0C0D0E0F', velLevel: 35, limiter: 4, askToSave: true });
+    expect(parseDeviceSettingsAsk(reply(0, 0, 2, 0))?.askToSave).toBe(false);
+    expect(parseDeviceSettingsAsk(reply(1))).toBeNull();   // (a firmware from before it: status 1, the 34 bytes)
+    expect(() => parseDeviceSettingsAsk(reply(0, 0, 2))).toThrow('incomplete');   // (read [2]'s reply is not an answer to it)
+    expect(() => parseDeviceSettingsAsk(reply(0, 0, 2, 2))).toThrow('invalid');
+    expect(() => parseDeviceSettingsAsk(reply(6, 0, 2, 1))).toThrow('could not save');
+  });
 });
 describe('the controls layout over the link (#552, feature bit 50)', () => {
   // INFO: flags (byte 3) bit 4 is MODERN; byte 27 bit 2 says the FM-1 reports and takes it
@@ -40,9 +53,9 @@ describe('the controls layout over the link (#552, feature bit 50)', () => {
     expect(info(16, 1).layout, 'no feature bit: bit 4 means nothing').toBeUndefined();
     expect(parseInfo(parse(frame(CMD.info, [1, 128, 255, 16, 1, 128, 0, 31, 74]))!)!.layout, 'an INFO before byte 27').toBeUndefined();
   });
-  it('DEVICE_SETTINGS 3, layout sets it; the FM-1 answers the 34 bytes, a refusal as an error', () => {
-    expect(parse(layoutFrame('classic'))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 0] });
-    expect(parse(layoutFrame('modern'))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 1] });
+  it('DEVICE_SETTINGS 4, layout sets it; the FM-1 answers the 34 bytes, a refusal as an error', () => {
+    expect(parse(layoutFrame('classic'))).toEqual({ cmd: CMD.deviceSettings, payload: [4, 0] });
+    expect(parse(layoutFrame('modern'))).toEqual({ cmd: CMD.deviceSettings, payload: [4, 1] });
     const reply = (status: number) => parse(frame(CMD.deviceSettingsReply, [status, ...Array(16).fill(0), 40, ...Array(16).fill(1)]));
     expect(parseDeviceSettings(reply(0)).returnLevel).toBe(40);
     expect(() => parseDeviceSettings(reply(6))).toThrow('could not save');
