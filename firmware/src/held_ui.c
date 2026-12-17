@@ -68,6 +68,8 @@ static char *hv_e;                                  /* hv_make: the entries' end
 static uint8_t hv_pn, hv_pc;                        /* .. its fours (the top rule's segments, 0 or 1: none) and the one showing */
 static uint8_t hv_locked;                           /* .. a lock stop's rows locked on the held step (bit k: knob k) */
 static uint8_t hv_lockpg;                           /* .. its caps are a lock stop's rows */
+static uint8_t hv_mask = 15u;                       /* hb_draw: the knob cells it sends to the LCD (bit k: knob k's) */
+static uint32_t hv_cell_sig[4];                     /* hv_krow_sig: each knob cell's entries' signature */
 static uint8_t hv_fill, hv_bip;                     /* hv_put: the next knob's fill (0: none, else 1 + 0..200) and its kind */
 /* EDIT's four showing: its second (LOAD, KEEP) only with the pattern store on */
 static uint32_t edit_pg(void) { return g1s.lay_pg && hc_pattern_store(); }
@@ -431,8 +433,21 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
             }
             x += ew + 8u;
         }
-        if (draw)
+        if (draw && (!band || hv_mask == 15u))
             lcd_line_out(0, y, w);
+        else if (draw && hv_mask) {                 /* (the knob row: only the span of the cells that changed, D-1946; its
+                                                     * texts where they are on the row) */
+            uint32_t lo = 0, hi = 3u;
+            while (!(hv_mask >> lo & 1u))
+                lo++;
+            while (!(hv_mask >> hi & 1u))
+                hi--;
+            for (x = 0; x < (hi + 1u - lo) * cell; x++)   /* (to the line's start: lcd_line_out sends from there) */
+                lcd_line[x] = lcd_line[cell * lo + x];
+            scr_ox = 0;
+            lcd_line_out(cell * lo, y, (hi + 1u - lo) * cell);
+            scr_ox = 0xFFFFu;
+        }
     }
     return h ? h : 5u + HB_PITCH * (line + 1u);
 }
@@ -451,6 +466,18 @@ static uint32_t hv_krow(void)
 }
 /* button b's layer (HL_*) shows its bar or its key side, or its knobs show in the STEPS page's knob row */
 static int hl_showing(uint32_t b) { return (hl_b == b && hl_side) || (ctl_modern && page == PAGE_SEQ && hv_krow() == b); }
+/* the knob row's cells to send (hv_mask): all (whole), else those whose entries changed since they were drawn */
+static void hv_krow_cells(int whole)
+{
+    static uint32_t drawn[4];
+    uint32_t k;
+    hv_mask = 0;
+    for (k = 0; k < 4u; k++) {
+        if (whole || drawn[k] != hv_cell_sig[k])
+            hv_mask |= (uint8_t)(1u << k);
+        drawn[k] = hv_cell_sig[k];
+    }
+}
 /* button b's fours (0 or 1: one) and the one showing, *at (seq_ui.c seq_head: EDIT's and GLO's on STEPS) */
 static uint32_t hv_fours(uint32_t b, uint32_t *at)   /* (as hv_make's hv_page, without its entries) */
 {
@@ -460,9 +487,15 @@ static uint32_t hv_fours(uint32_t b, uint32_t *at)   /* (as hv_make's hv_page, w
 static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
 {
     char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q;
-    uint32_t m = 2166136261u;
-    for (q = eb; q < e; q++)
+    uint32_t m = 2166136261u, k = 4u;
+    hv_cell_sig[0] = hv_cell_sig[1] = hv_cell_sig[2] = hv_cell_sig[3] = 0;   /* (a knob with no entry: an empty cell) */
+    for (q = eb; q < e; q++) {                      /* (and each cell's own, hv_cell_sig: which of them changed) */
+        if (q < e && (uint8_t)q[0] - 1u < 4u && (q == eb || !q[-1]) && k != (uint8_t)q[0] - 1u)
+            k = (uint8_t)q[0] - 1u, hv_cell_sig[k] = 2166136261u;
+        if (k < 4u)
+            hv_cell_sig[k] = (hv_cell_sig[k] ^ (uint8_t)*q) * 16777619u;
         m = (m ^ (uint8_t)*q) * 16777619u;
+    }
     return m | 1u;
 }
 

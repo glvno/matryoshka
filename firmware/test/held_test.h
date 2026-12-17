@@ -870,6 +870,19 @@ static void held_suite(void)
             ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO");
     }
     check("G1: GLO held on every page: its bar alone (the clock: tempo ..); on STEPS the knob row (D-1946)", ok);
+    g1_set(3, 0);                                       /* a knob's click on STEPS: its cell alone goes out (D-1946) */
+    later(NUDGE_MS + 100u);
+    {
+        uint32_t before = lcd_px_sent, sent;
+        enc(5, 1);                                      /* (K4: the track's GATE, a click) */
+        later(100u);
+        sent = lcd_px_sent - before;
+        snprintf(m, sizeof m, "STEPS: K4 clicked: %u px sent to the LCD (one knob cell is %u, the knob row %u, the screen %u)",
+                 (unsigned)sent, (unsigned)(60u * (SEQ_KROW_H - 2u)), (unsigned)(240u * (SEQ_KROW_H - 2u)), 240u * 240u);
+        check(m, sent > 0u && sent <= 60u * (SEQ_KROW_H - 2u) + 240u * 16u);   /* (its cell, and at most a line of text) */
+        enc(5, -1);
+        later(100u);
+    }
 
     /* ---- OCT under a held verb: its key side's next things; letting go goes back to the first (D-1919) */
     g1_set(2, 0);

@@ -3209,6 +3209,7 @@ static uint8_t seq_foot_due;            /* MODERN: the grid's ground went over t
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw);
 static __attribute__((noinline)) uint32_t hv_krow_sig(void);
 static uint32_t hv_krow(void);
+static void hv_krow_cells(int whole);
 static uint32_t hv_fours(uint32_t b, uint32_t *at);
 static uint32_t seq_caps_sig;           /* .. what it shows as drawn (0: not drawn) */
 /* MODERN's STEPS: the knob row is part of the page, the grid under it (D-1946) */
@@ -4366,6 +4367,7 @@ static __attribute__((noinline)) void seq_frame(int whole, int foot)
     if (foot >= 0 && seq_caps_on()) {            /* (STEPS: the knob row, when it changed or its ground went; no footer) */
         uint32_t sg = hv_krow_sig();
         if (foot || seq_foot_due || sg != seq_caps_sig) {
+            hv_krow_cells(foot || seq_foot_due || !seq_caps_sig);   /* (a knob's click: its cell alone, D-1946) */
             (void)hb_draw(hv_krow() | HV_BAND, 0, 0, SEQ_KROW_Y, 240u, 1);
             seq_caps_sig = sg;
         }
