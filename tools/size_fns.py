@@ -157,10 +157,8 @@ IR_ALIGN = re.compile(r", align (\d+)$")
 MERGED_MIN_ALIGN = 4
 
 
-def merged_align(obj, ir):
-    """llvm-objcopy's --set-section-alignment arguments for the GlobalMerge blocks' sections of the object `obj` (ELF32,
-    little-endian, -fdata-sections) compiled from the IR `ir`: each to its members' largest alignment in the IR, at
-    least MERGED_MIN_ALIGN; a block with a member the IR does not name an alignment for is left as it is"""
+def elf_object(obj):
+    """an ELF32 little-endian object's section names and its symbols as (name, section index), symbol table order"""
     b = Path(obj).read_bytes()
     shoff, = struct.unpack_from("<I", b, 0x20)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", b, 0x2E)
@@ -172,16 +170,23 @@ def merged_align(obj, ir):
         start = sh[strtab][4] + at
         return b[start:b.index(b"\0", start)].decode()
     names = [name(shstrndx, s[0]) for s in sh]
+    tab = next(i for i, s in enumerate(sh) if s[1] == 2)   # SHT_SYMTAB
+    syms = [(name(sh[tab][6], st_name) if st_name else "", shndx)
+            for st_name, _, _, _, _, shndx in struct.iter_unpack("<IIIBBH", b[sh[tab][4]:sh[tab][4] + sh[tab][5]])]
+    return b, sh, names, syms
+
+
+def merged_align(obj, ir):
+    """llvm-objcopy's --set-section-alignment arguments for the GlobalMerge blocks' sections of the object `obj` (ELF32,
+    little-endian, -fdata-sections) compiled from the IR `ir`: each to its members' largest alignment in the IR, at
+    least MERGED_MIN_ALIGN; a block with a member the IR does not name an alignment for is left as it is"""
+    _, sh, names, syms = elf_object(obj)
     merged = {i: n for i, n in enumerate(names) if ".L_MergedGlobals" in n}
     align = {m.group(1): IR_ALIGN.search(m.group(2)) for m in IR_GLOBAL.finditer(ir)}
     members = {i: [] for i in merged}
-    for s in sh:
-        if s[1] != 2:                                   # SHT_SYMTAB
-            continue
-        for at in range(s[4], s[4] + s[5], 16):
-            st_name, _, _, _, _, shndx = struct.unpack_from("<IIIBBH", b, at)
-            if shndx in members and st_name:
-                members[shndx].append(name(s[6], st_name))
+    for sym, shndx in syms:
+        if shndx in members and sym:
+            members[shndx].append(sym)
 
     def of(m):                                          # (a piece of a variable the optimizer split, cfg.3: at most its
         while m not in align and re.search(r"\.\d+$", m):   # variable's alignment)
@@ -196,6 +201,35 @@ def merged_align(obj, ir):
         if want < sh[i][8]:
             out.append(f"--set-section-alignment={n}={want}")
     return out
+
+
+# A call reaches 4 MiB either way (the pi32v2's 23-bit call, in half-words), and the code that build.py runs from RAM
+# (FAST_TEXT: .fast_text, in NOINIT at 0x01C7C000..) sits 3.5 MiB below the flash's code (0x02000120..): a call between
+# the two reaches only the first ~510 KB of .text, about all of it. build.py renames the code sections that call a
+# FAST_TEXT function, or that a FAST_TEXT function calls, .text.near.NAME, and app.ld puts them first in .text, so the
+# rest of the code can grow without a call to or from the RAM code going out of reach. Each relocation but an absolute
+# word (R_PI32V2 5: an address, any distance) counts as a call
+ABS32 = 5
+
+
+def near_fast(obj, fast):
+    """llvm-objcopy's --rename-section arguments that put .text.NAME as .text.near.NAME for every code section of `obj`
+    (ELF32, -ffunction-sections, before FAST_TEXT's renames) that calls one of `fast` (the FAST_TEXT functions) or that
+    one of them calls"""
+    b, sh, names, syms = elf_object(obj)
+    ram = {f".text.{f}" for f in fast}
+    near = set()
+    for s in sh:
+        if s[1] != 4 or not names[s[7]].startswith(".text."):   # SHT_RELA, on a code section
+            continue
+        src = names[s[7]]
+        for _, info, _ in struct.iter_unpack("<IIi", b[s[4]:s[4] + s[5]]):
+            if info & 0xFF == ABS32:
+                continue
+            dst = names[syms[info >> 8][1]] if syms[info >> 8][1] < len(names) else ""
+            if src != dst and dst.startswith(".text.") and (src in ram) != (dst in ram):
+                near.add(dst if src in ram else src)
+    return [a for n in sorted(near) for a in ("--rename-section", f"{n}=.text.near.{n[len('.text.'):]}")]
 
 
 def main(src, dst, *keep_out):
