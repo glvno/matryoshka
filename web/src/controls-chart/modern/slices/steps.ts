@@ -91,10 +91,10 @@ export function steps(a: Alphabet): Slice {
     effects: [
       { id: 'step_toggle', kind: 'job', doc: 'a step switched on or off' }, { id: 'hand_drop', kind: 'side' },
       { id: 'row_pick', kind: 'job', doc: "a drum row's key: the row picked (and heard)" },
-      { id: 'ask_clear', kind: 'side', doc: 'CLEAR name? REC AGAIN (3 s)' },
+      { id: 'ask_clear', kind: 'side', doc: 'CLEAR P01? REC AGAIN (3 s), beside the track' },
       { id: 'clear_pattern', kind: 'side', destructive: { confirm: 'clear:asking' }, doc: "the shown track's pattern cleared" },
       { id: 'clear_locks', kind: 'side', destructive: { confirm: 'clear:asking' }, doc: "the step in hand's locks cleared" },
-      { id: 'clear_cancel', kind: 'side', doc: 'NOT CLEARED' },
+      { id: 'clear_cancel', kind: 'side', doc: 'the question goes, no message' },
     ],
     exits: {
       'edges.seq_set': { slice: 'S2', entry: 'page' },

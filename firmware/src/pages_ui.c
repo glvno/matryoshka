@@ -853,7 +853,8 @@ static void pages_ensure(void)
                 pg_patch_ask = 0;
                 toast_start();
                 pg_algo_due = 1;
-                if (n > 1u) {                           /* (#582: a patch that can layer says so, and how) */
+                if (n > 1u && !ctl_modern) {            /* (#582: a patch that can layer says so, and how; MODERN: a
+                                                         * CLASSIC gesture, the controls sheet teaches, D-1978) */
                     static char m[32];
                     m[0] = (char)('0' + (n > 9u ? 9u : n));
                     put(m + 1, " SOUNDS: ENV THEN SEL")[0] = 0;   /* (as the sheet says it: "ENV+SEL" read as both at once) */
@@ -1838,6 +1839,8 @@ static void head_draw(int whole)
 {
     head_t h;
     int32_t a = 240, b = 0;
+    if (msg_part)                                       /* (a message's end, MODERN: only what it took, msg_slot) */
+        whole = 0;
     head_layout(&h);
     if (whole || !hd_ok || h.mode != hd_drawn.mode || h.xd != hd_drawn.xd || h.xs != hd_drawn.xs || h.mode != HM_DEV
         || h.three != hd_drawn.three) {
@@ -1863,6 +1866,89 @@ static void head_draw(int whole)
 
 /* the header's band is the page's (no message, no OVERLOAD or LOAD ERR, no palette switch waiting: ui.c's NEXT bar) */
 static int head_free(void) { return !msg_until && !eng_overload && !load_err && pal_next == PAL_NONE; }
+
+/* MODERN's messages (D-1976): the header's second and third sections turn ivory and hold the message, one line or two
+ * (cut after ':', '?' or '.', else at the last space that fits), a FONT_S em after the chevron's point; the first section
+ * stays as it is, so the device or track and its ARM / REC stay on screen (STEPS: the track takes the first section
+ * meanwhile, its pattern giving way). Only the columns from the band before the second section are sent when the first
+ * section is drawn already. Not the menu's sand header, sandbox mode or a page without the chevron header: 0, the bar as
+ * before */
+#define MSG_PAD 13u                                     /* the em after the point: FONT_S's height */
+static void msg_split(char *a, char *b, uint32_t max)
+{
+    uint32_t n = str_len(a), i, cut = 0;
+    b[0] = 0;
+    if (text_w(&FONT_S, a, -1) <= max)
+        return;
+    for (i = 1; i + 1u < n && !cut; i++)
+        if ((a[i - 1u] == ':' || a[i - 1u] == '?' || a[i - 1u] == '.') && a[i] == ' ' && text_w(&FONT_S, a, (int32_t)i) <= max)
+            cut = i;
+    for (i = n; i > 1u && !cut; i--)
+        if (a[i - 1u] == ' ' && text_w(&FONT_S, a, (int32_t)i - 1) <= max)
+            cut = i - 1u;
+    if (cut) {
+        put(b, a + cut + 1u)[0] = 0;
+        a[cut] = 0;
+        fit(b, &FONT_S, max);
+    }
+    fit(a, &FONT_S, max);
+}
+static int msg_slot(const char *s)
+{
+    head_t h;
+    char a[40], b[40];
+    uint32_t y, x, px, x0;
+    int whole;
+    if (page == PAGE_MENU || (sb_on && page == 0u) || !(dev_like() || seq_headed()) || eng_overload || load_err
+        || pal_next != PAL_NONE)
+        return 0;
+    head_layout(&h);
+    if (h.mode != HM_DEV)
+        return 0;
+    if (h.three) {                                      /* (STEPS: the track first, its rows' dashes under it) */
+        put(h.a, h.b)[0] = 0;
+        h.nd = h.ng;
+        h.cd = h.cg;
+        h.off >>= 1;
+        h.three = 0;
+        h.b[0] = 0;
+        head_widths(&h);
+    }
+    h.b[0] = 0;                                         /* (the names it covers are not drawn under it: the screen's text
+                                                         * would list them) */
+    if (h.xd > (int32_t)(104u * 16u)) {                 /* (a long first name gives the message its share back) */
+        h.xd = (int32_t)(104u * 16u);
+        fit(h.a, &FONT_H, 104u - 14u);
+    }
+    whole = !hd_ok || hd_drawn.mode != HM_DEV || hd_drawn.three || hd_drawn.xd != h.xd || hd_drawn.nd != h.nd
+            || hd_drawn.cd != h.cd || (hd_drawn.off & 1u) != (h.off & 1u) || !str_eq(hd_drawn.a, h.a);
+    px = ((uint32_t)h.xd + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4;
+    put(a, s)[0] = 0;
+    msg_split(a, b, 240u - 6u - px);
+    x0 = whole ? 0u : ((uint32_t)h.xd + 40u) >> 4;
+    for (y = 0; y < LK_HH; y++) {
+        int32_t e = h.xd + head_tri(y) + 40;
+        head_row(&h, y, lcd_line, 240u);
+        x = (uint32_t)e >> 4;
+        if ((uint32_t)e & 15u)
+            lcd_line[x] = mix565(P_STRIP, C_FG, (uint32_t)e & 15u), x++;
+        for (; x < 240u; x++)
+            lcd_line[x] = C_FG;
+        if (b[0]) {
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH - 15u, FONT_S_PX), a, px, P_NIGHT);
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH + 15u, FONT_S_PX), b, px, P_NIGHT);
+        } else
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH, FONT_S_PX), a, px, P_NIGHT);
+        line_out(0, y, 240, x0, 240);
+    }
+    hd_drawn = h;                                       /* (what shows: the first section; the rest never matches, so the
+                                                         * header's next draw puts back what the message took) */
+    hd_drawn.b[0] = 1;
+    hd_drawn.ns = 0xFFu;
+    hd_ok = 1;
+    msg_x0 = (uint8_t)(((uint32_t)h.xd + 40u) >> 4);
+    return 1;
+}
 
 /* the top bar of page 0, GLO and ENV (ui.c header_draw): the device page's header; ENV's bar */
 static void pages_strip(void)
@@ -2187,6 +2273,8 @@ static void sb_foot(char *name, char *tempo);           /* sandbox_ui.c */
 typedef struct {
     uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
     char a[40], t[8], o[12];                            /* the name, the tempo, the help hint */
+    char v[4];                                          /* MODERN: the octave while it is not 0, after the tempo's note
+                                                         * (+1, -2: D-1977) */
     uint32_t xa, xt, xo;                                /* where each goes */
 } foot_t;
 static uint32_t ft_drawn;                               /* the hash of the footer as drawn (0: not on the screen) */
@@ -2224,10 +2312,12 @@ static uint32_t foot_layout(foot_t *f)
             put(f->t, "MIDI")[0] = 0;
         else
             fmt_int(f->t, panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120);
+        if (ctl_modern && octave)
+            oct_text(f->v);
     }
     {
         put(f->o, MSG_FOOT_HELP)[0] = 0;
-        wt = text_w(&FONT_F, f->t, -1) + 8u;
+        wt = text_w(&FONT_F, f->t, -1) + 8u + (f->v[0] ? text_w(&FONT_F, f->v, -1) + 4u : 0u);
         wo = text_w(&FONT_F, f->o, -1);
         {
             if (named)
@@ -2278,6 +2368,7 @@ static void foot_row(const foot_t *f, uint32_t y, uint16_t *row)
     {
         uint32_t nx = f->xt + text_w(&FONT_F, f->t, -1) + 2u;
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->t, f->xt, P_INK2);
+        text_at(row, 240, &FONT_F, y, FOOT_BASE, f->v, nx + 8u, P_INK2);
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->o, f->xo, P_INK2);
         if (y + 5u >= FOOT_MID && y <= FOOT_MID + 3u)   /* the quarter note: rows -5..3 around the middle */
             for (i = 0; i < 6u; i++) {
@@ -2844,11 +2935,14 @@ static void dev_arm(int layer)
     if (pg_cur_dev >= pg_ndev)
         return;
     if (!mset_any(l = env_listeners(pg_cur_dev))) {
-        ui_msg(dev_keys_input(pg_cur_dev) ? MSG_NO_KEYS_REACH : MSG_NOTHING_TAKES_KEYS, 1200);
+        ui_msg(dev_keys_input(pg_cur_dev) ? ctl_modern ? MSG_NO_KEYS_REACH_M : MSG_NO_KEYS_REACH
+               : ctl_modern ? MSG_NOTHING_TAKES_KEYS_M : MSG_NOTHING_TAKES_KEYS, 1200);
         return;
     }
     mask = env_armed(pg_cur_dev) ? mset_minus(eng_arm_mask_get(), l) : layer ? mset_or(eng_arm_mask_get(), l) : l;
     seq_arm_set(mask);
+    if (ctl_modern)                                     /* (MODERN: the footer's ARM and the key side, D-1976) */
+        return;
     caps(t, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 14);
     put(put(m, t), env_armed(pg_cur_dev) ? MSG_ARMED : MSG_DISARMED)[0] = 0;
     if (env_armed(pg_cur_dev) && env_track_no(pg_cur_dev) < 0) {   /* (#582: a track that came along is named too, as the
@@ -4706,7 +4800,7 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
     uint32_t mod = e & 0xFFu;
     int on = e & FX_SEL_MODULE ? eng_bypass(mod) : !eng_fx_on(e);
     if (e == FX_SEL_TOGGLE || (!(e & FX_SEL_MODULE) && !eng_fx_targets(e, 0))) {
-        ui_msg(MSG_FX_TOGGLE_ONLY, 1200);
+        ui_msg(ctl_modern ? MSG_FX_TOGGLE_ONLY_M : MSG_FX_TOGGLE_ONLY, 1200);
         return;
     }
     if (e & FX_SEL_MODULE) {
@@ -4715,6 +4809,8 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
         m1_param_now(mod, 0xFFu, on ? 0 : 65536);
     } else
         ds_fx_switch(dp_eng(&s, pg_cur_dev), e, on);
+    if (ctl_modern)                                     /* (MODERN: the page's header, OFF dim, D-1976) */
+        return;
     caps(m, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
     put(m + str_len(m), on ? MSG_ON : MSG_OFF)[0] = 0;
     ui_msg(m, 1200);
@@ -5511,8 +5607,12 @@ static void dp_deleted(uint32_t structure, const char *name)
  * editor's Send or Live, then SAVE, rewrites it); else none stored yet */
 static void dp_none_msg(uint32_t d)
 {
-    ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES
-           : !pg_dev[d].structure ? MSG_OLD_PATCH : MSG_NONE_YET, 1500);
+    if (ctl_modern)                                     /* (MODERN: only why, D-1978) */
+        ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES_M
+               : !pg_dev[d].structure ? MSG_OLD_PATCH_M : MSG_NONE_YET_M, 1500);
+    else
+        ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES
+               : !pg_dev[d].structure ? MSG_OLD_PATCH : MSG_NONE_YET, 1500);
 }
 
 /* PRESET on a device page (#395), PRESET or ALGO on the environment (#198): the focused device's next / previous preset,

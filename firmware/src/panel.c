@@ -652,7 +652,7 @@ static void tempo_change(int32_t bpm, int relative)
     }
     fmt_int(num, bpm);
     put(put(m, MSG_TEMPO), num)[0] = 0;
-    if (!ctl_modern || !hl_showing(HL_GLO))     /* (MODERN, GLO held: its TEMPO cap shows it, D-1945) */
+    if (!ctl_modern)                            /* (MODERN: the footer, GLO's TEMPO cap, the settings row, D-1945, D-1976) */
         ui_msg(m, 1000);
     ui_rows();
 }
@@ -1492,7 +1492,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 *q++ = '+';
             fmt_int(num, octave);
             put(q, num)[0] = 0;                     /* (put does not end the text) */
-            ui_msg(m, 1000);
+            if (!ctl_modern)                        /* (MODERN: +1 by the tempo, on STEPS by the track, D-1977) */
+                ui_msg(m, 1000);
             break;
         }
         case BF_EDGES_STORE: preset_store_focused(); break;   /* (#194) */
@@ -1845,7 +1846,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         }
         case BF_KNOBS_ERASE_LOCKS:                  /* MODERN: HOME held + a knob during a take erases its row's locks as it
                                                      * plays (as CLASSIC's SEQ + a knob while REC records, seq_lrec_turn) */
-            ring_stop(0);
+            ring_stop();
             /* fall through */
         case BF_KNOBS_PAGE_ROWS:                    /* K1..K4: the rows of the page in focus, relative */
             for (k = 0; k < 4u; k++) {
@@ -1926,7 +1927,7 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
         case BF_KEYS_KEY_UP:                        /* a key let go: the ring it held stops; an erase's or a palette key's
                                                      * release is taken (it played nothing) */
             if (g1s.ring_t0 && (g1s.ring_n & RING_KEY) == n)
-                ring_stop(fm1_ms - (g1s.ring_t0 & ~1u) >= RING_ASK_MS);
+                ring_stop();
             if (erase_key == (int8_t)n) {
                 erase_key_up(n);
                 return 1;
@@ -2221,7 +2222,7 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             }
         }
         *q = 0;
-        if ((page == 0 || sc) && !knob_touched)
+        if (((page == 0 && !ctl_modern) || sc) && !knob_touched)   /* (MODERN: the button's light; SC OUT names where, D-1976) */
             ui_msg(m, 1000);
         knob_touched = button_touched = 0;
     }
