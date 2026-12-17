@@ -24,6 +24,17 @@ static void ask_turn(int32_t d)
     loop();
 }
 
+/* MODERN's patch change: ENV held + PRESET (D-1934) */
+static void ask_turn_modern(int32_t d)
+{
+    panel_held |= 1u << BTN_ENV;
+    panel_edges(1u << BTN_ENV, 0);
+    enc(6, d);
+    panel_held &= ~(1u << BTN_ENV);
+    panel_edges(0, 1u << BTN_ENV);
+    loop();
+}
+
 static void ask_suite(void)
 {
     uint32_t k3 = pt_black(2), dev, pgi, i;
@@ -216,6 +227,65 @@ static void ask_suite(void)
     pt_key(pt_black(4), 0);
     pt_home(0);
     check("an empty position: its nudge, no card", !help_on && !pal_requests && strstr(msg_text, MSG_PAL_EMPTY));
+    screen_idle();
+    later(2000);
+
+    /* ASK TO SAVE OFF (D-908): a panel patch change never asks; the patch loads and its changes go */
+    cfg.ask_off = 1;
+    m1_edited = 1;
+    pal_requests = 0;
+    pt_home(1);
+    pt_key(k3, 1);
+    pt_key(k3, 0);
+    pt_home(0);
+    check("ASK TO SAVE OFF: HOME + black key 3 with unsaved changes, no card, the switch asked at once", !help_on && pal_requests == 1
+          && pal_req_pos == 2u);
+    m1_edited = 1;
+    sv = presets_stepped;
+    sv_saved = saved;
+    preset_loads = 1;
+    ask_turn(1);
+    preset_loads = 0;
+    check("ASK TO SAVE OFF: HOME + PRESET with unsaved changes, no card, the next patch without a save, its changes gone",
+          !help_on && presets_stepped == sv + 1 && saved == sv_saved && !m1_edited);
+    tap(BTN_GLO);
+    m1_edited = 1;
+    enc(6, -1);
+    check("ASK TO SAVE OFF: PRESET in the menu with unsaved changes, no card, the patch before", !help_on && page == PAGE_MENU
+          && presets_stepped == sv);
+    tap(BTN_GLO);
+    cfg.ask_off = 0;
+    m1_edited = 0;
+    page = 0;
+    trail_n = 0;
+    screen_idle();
+    later(2000);
+
+    /* MODERN (the owner's MODERN-only build: the same row and the same skip, D-908 in every layout) */
+    cfg.layout = 1;
+    menu_pg = MP_PANEL;
+    check("MODERN: ASK TO SAVE on K4 of SYSTEM > PANEL", menu_rows_page()->par[3] == MR_ASK);
+    cfg.ask_off = 1;
+    m1_edited = 1;
+    sv = presets_stepped;
+    sv_saved = saved;
+    preset_loads = 1;
+    ask_turn_modern(1);
+    preset_loads = 0;
+    check("MODERN, ASK TO SAVE OFF: a patch change with unsaved changes, no card, no save, its changes gone",
+          !help_on && presets_stepped == sv + 1 && saved == sv_saved && !m1_edited);
+    cfg.ask_off = 0;
+    m1_edited = 1;
+    sv = presets_stepped;
+    ask_turn_modern(1);
+    check("MODERN, ASK TO SAVE ON: the card again, nothing loads", help_on == HELP_ASK && presets_stepped == sv);
+    help_close();
+    cfg.layout = 0;
+    m1_edited = 0;
+    page = 0;
+    trail_n = 0;
+    screen_idle();
+    later(2000);
 
     /* the SEQ page's top bar */
     check("(808 KIT loads)", load("808 KIT") == 0);

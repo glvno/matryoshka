@@ -216,7 +216,7 @@ export class Fm1Ui {
   /** the editor's armed devices (#191): their modules as a mask (arm.ts armMask, ARM_WORDS words, #721, #1286) */
   armMask(words: readonly number[]): void { this.x.fm1w_arm_mask(...Array.from({ length: 8 }, (_, i) => (words[i] ?? 0) >>> 0)); }
 
-  /** the copy's controls layout (GLO › SYSTEM › PANEL › CONTROLS, #552); null from a wasm built before it */
+  /** the copy's controls layout (GLO › SYSTEM › UPDATE › CONTROLS, #552); null from a wasm built before it */
   get layout(): LayoutKey | null { return this.x.fm1w_layout ? LAYOUT_KEYS[this.x.fm1w_layout()] ?? null : null; }
   /** switch the copy's controls layout, as its CONTROLS setting does (a wasm built before it ignores it) */
   setLayout(l: LayoutKey): void { this.x.fm1w_set_layout?.(LAYOUT_KEYS.indexOf(l)); }

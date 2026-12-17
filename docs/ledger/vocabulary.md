@@ -52,7 +52,7 @@ A factory engine's one-line description in the owner's wording, kept on the asse
 
 ### Boot check
 
-`npm run emu:boot`: a firmware build run in the emulator for about 30 seconds. It checks that the build starts, draws its home page, makes sound from a key, enters update mode, answers the editor's HELLO, and answers the update handshake. Far shorter than the full emulator checks, it is enough only for the test rig while the owner iterates ([D-123](releases.md#D-123)).
+`npm run emu:boot`: a firmware build run in the emulator for about 30 seconds. It checks that the build starts, draws its home page, makes sound from a key, enters update mode, answers the editor's HELLO, and answers the update handshake. Far shorter than the full emulator checks, it is enough only for the test rig while the owner iterates ([D-123](releases.md#D-123)), and for prototype installs on GAUZE, the owner's own FM-1, after the test rig ([D-153](firmware-install.md#D-153), [D-193](firmware-install.md#D-193)).
 
 ### Broadcast sync
 
@@ -120,7 +120,7 @@ A release that changes the factory region's image and not the firmware, so a fac
 
 ### Controls layout
 
-Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)); GLO › SYSTEM › PANEL › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)); GLO › SYSTEM › UPDATE › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
 
 ### Controls sheet
 

@@ -2635,17 +2635,42 @@ int main(void)
               && b.vx > b.nx + 6u + text_w(&FONT_N, b.name, -1) - 1u);
     }
     glo_to(MP_PANEL);
-    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START, CONTROLS CLASSIC", menu_pg == MP_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS
-          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_CONTROLS && cfg.accel == 1u
-          && cfg.layout == 0u && on_screen("KNOB ACCEL") && on_screen("CLASSIC") && on_screen_whole("PANEL"));
-    {                                               /* CONTROLS (#552): K4 right MODERN, at once, the bar says how to see it;
+    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START, ASK TO SAVE", menu_pg == MP_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS
+          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_ASK && cfg.accel == 1u && on_screen("KNOB ACCEL")
+          && on_screen("ASK TO SAVE") && on_screen_whole("PANEL"));
+    {
+        uint8_t leds = cfg.leds;
+        enc(2, leds < 2u ? 1 : -1);
+        check("K1: LEDS steps", cfg.leds != leds);
+        enc(2, leds < 2u ? -1 : 1);
+        check("  and back", cfg.leds == leds);
+    }
+    check("  K2 left: KNOB ACCEL OFF, right: ON again", (enc(3, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(3, 1), cfg.accel == 1u));
+    check("ASK TO SAVE reads ON as made (D-908)", !cfg.ask_off && setting_bar(MR_ASK, 70u) == 70u);
+    gt_due = 0;
+    enc(5, -1);
+    check("K4 left: ASK TO SAVE OFF, kept 5 s later without SAVE", cfg.ask_off == 1u && setting_bar(MR_ASK, 70u) == 0u && on_screen("OFF") && gt_due);
+    gt_due = 0;
+    enc(5, -1);
+    check("  stays OFF, nothing more to keep", cfg.ask_off == 1u && !gt_due);
+    enc(5, 1);
+    check("K4 right: ON again", !cfg.ask_off && gt_due);
+    enc(5, -1);
+    cfg_defaults();
+    check("  FACTORY RESET's defaults: ASK TO SAVE ON", !cfg.ask_off);
+    glo_to(MP_UPDATE);
+    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >; CONTROLS CLASSIC on K3 (D-1955)", menu_pg == MP_UPDATE
+          && pages_now()->nrows == 3u && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS
+          && pages_now()->par[2] == MR_CONTROLS && cfg.layout == 0u && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")
+          && on_screen("TURN >") && on_screen("CONTROLS") && on_screen("CLASSIC") && hc_menu_run());
+    {                                               /* CONTROLS (#552): K3 right MODERN, at once, the bar says how to see it;
                                                      * left CLASSIC again (the settings record: settings_versions_test.c) */
         gt_due = 0;
-        enc(5, 1);
-        check("K4 right: CONTROLS MODERN, the bar says so, its table dispatches, kept without SAVE", cfg.layout == 1u
+        enc(4, 1);
+        check("K3 right: CONTROLS MODERN, the bar says so, its table dispatches, kept without SAVE", cfg.layout == 1u
               && on_screen("MODERN") && ctl_lay() == &CTL_LAYOUT_MODERN && gt_due);
         gt_due = 0;
-        enc(5, -1);
+        enc(4, -1);
         check("  left: CLASSIC again, kept without SAVE (the owner's GAUZE build came back MODERN after a restart)",
               cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC && gt_due);
         {
@@ -2660,18 +2685,6 @@ int main(void)
         }
         later(2100);                                /* (the bar's word on it gone) */
     }
-    {
-        uint8_t leds = cfg.leds;
-        enc(2, leds < 2u ? 1 : -1);
-        check("K1: LEDS steps", cfg.leds != leds);
-        enc(2, leds < 2u ? -1 : 1);
-        check("  and back", cfg.leds == leds);
-    }
-    check("  K2 left: KNOB ACCEL OFF, right: ON again", (enc(3, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(3, 1), cfg.accel == 1u));
-    glo_to(MP_UPDATE);
-    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >", menu_pg == MP_UPDATE && pages_now()->nrows == 2u
-          && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")
-          && on_screen("TURN >") && hc_menu_run());
     glo_to(MP_INFO);
     check("SYSTEM > INFO: a list, not a page, under the area's header; the footer", menu_pg == MP_INFO && !menu_page() && on_screen("BANK SLOTS")
           && on_screen("VERSION") && on_screen_whole("SYSTEM") && on_screen_whole("INFO") && px(2, 2) == P_SAND && px(2, FOOT_Y + 2u) == P_SAND);
