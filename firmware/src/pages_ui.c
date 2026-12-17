@@ -1457,6 +1457,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
                 break;
             continue;
         }
+        if (c - 14u < 2u) {                             /* the arm mark (font_bc.c arm_row) */
+            arm_row(row, w, f, r, c == 14u, px, fg);
+            if ((px += ARM_ADV(f)) >= w)
+                break;
+            continue;
+        }
         if (c - 6u < 2u) {                              /* an OCT keycap (font_bc.c cap_row) */
             cap_row(row, w, f, r, c - 6u, px, fg);
             if ((px += CAP_ADV(c - 6u)) >= w)
@@ -2986,7 +2992,7 @@ static void env_status(uint32_t d, char *out)
     char num[12];
     out[0] = 0;
     if (env_armed(d)) {
-        put(out, MSG_ROW_ARMED)[0] = 0;
+        put(out, ctl_modern ? ARM_ON : MSG_ROW_ARMED)[0] = 0;    /* (MODERN: the arm mark, D-1979) */
     } else if (env_wired(d)) {
         put(out, MSG_ROW_WIRED)[0] = 0;
     } else if (t == T_FM1) {

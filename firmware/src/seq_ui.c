@@ -2653,7 +2653,7 @@ static int seq_arm_label(char *out, int *rec)
         if (d == pg_ndev)
             return 0;
         *rec = 0;
-        caps(put(out, MSG_FOOT_ARM), pg_dev[d].name, pg_dev[d].nlen, 16);
+        caps(put(out, ARM_ON), pg_dev[d].name, pg_dev[d].nlen, 16);   /* (the arm mark for ARM, D-1979) */
         return 1;
     }
     if (t < 0)
@@ -2662,7 +2662,7 @@ static int seq_arm_label(char *out, int *rec)
         more += k != t && seq_mod_armed(eng_steps_module((uint32_t)k));
     seq_name((uint32_t)t, name);
     *rec = seq_rec != 0;                         /* (REC on: the armed tracks record, #395; COUNT-IN until then, #414) */
-    q = put(put(out, seq_cin ? MSG_COUNT_IN " " : *rec ? MSG_FOOT_REC : MSG_FOOT_ARM), name);
+    q = put(put(out, seq_cin ? MSG_COUNT_IN " " : *rec ? MSG_FOOT_REC : ctl_modern ? ARM_ON : MSG_FOOT_ARM), name);
     if (more) {
         q = put(q, " +");
         q[0] = (char)('0' + (more > 9 ? 9 : more));
@@ -4595,7 +4595,7 @@ static void seq_trk_head(head_t *h)
     h->cd = seq_trk;
     seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
     if (page == PAGE_SEQ && mod >= 0 && seq_mod_armed(mod))   /* (STEPS has no footer: ARM, REC by the name, D-1946) */
-        put(h->a + str_len(h->a), seq_rec ? " REC" : " ARM")[0] = 0;
+        put(h->a + str_len(h->a), seq_rec ? " REC" : ctl_modern ? " " ARM_ON : " ARM")[0] = 0;   /* (MODERN: the arm mark, D-1979) */
     if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
         h->off = 1;
         put(h->a + str_len(h->a), " MUTED")[0] = 0;

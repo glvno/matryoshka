@@ -2146,8 +2146,9 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         }
         if ((panel_held >> BTN_REC & 1u) && !rec_held_used && !rec_hinted && !help_on && !sb_on && eng_steps_count()
             && !(panel_held >> BTN_SEQ & 1u) && fm1_ms - rec_down_ms >= PLAY_HINT_MS) {   /* REC held alone a moment (#582):
-                                                         * which black key arms which track, the armed ones marked */
-            char m[40], name[TRACK_NAME_MAX + 8], *q = put(m, "ARM:");
+                                                         * which black key arms which track, the armed ones marked
+                                                         * (MODERN: each name after its arm mark, no ARM:, D-1979) */
+            char m[40], name[TRACK_NAME_MAX + 8], *q = ctl_modern ? m : put(m, "ARM:");
             int t;
             rec_hinted = 1;
             for (t = 0; t < eng_steps_count() && t < 8; t++) {
@@ -2156,11 +2157,14 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
                 w = 3u + str_len(name) + (seq_mod_armed(eng_steps_module((uint32_t)t)) ? 1u : 0u);
                 if ((uint32_t)(q - m) + w > 26u)   /* (as a nudge: 26 characters, D-249) */
                     break;
-                *q++ = ' ';
+                if (q > m || !ctl_modern)
+                    *q++ = ' ';
                 *q++ = (char)('1' + t);
                 *q++ = ' ';
+                if (ctl_modern)
+                    *q++ = seq_mod_armed(eng_steps_module((uint32_t)t)) ? ARM_ON[0] : ARM_OFF[0];
                 q = put(q, name);
-                if (seq_mod_armed(eng_steps_module((uint32_t)t)))
+                if (!ctl_modern && seq_mod_armed(eng_steps_module((uint32_t)t)))
                     *q++ = '*';
             }
             *q = 0;

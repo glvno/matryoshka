@@ -65,6 +65,32 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #define CAP_H 13u
 static uint32_t cap_w(uint32_t k);
 #define CAP_ADV(k) (cap_w(k) + 1u)                    /* a keycap's advance: it and a pixel */
+/* a track's record arm in a text, MODERN (D-1979, Ableton Live's Arm button): the byte 14 (ARM_ON) a disc filled in the
+ * record red, the byte 15 (ARM_OFF, armable and not armed) its ring in the muted ink; as high as the capitals, centred
+ * on them, a gap after. On the coral of a selection or on red both take the text's ink. The same renderers draw them
+ * as the knobs; the screen as text names them ARMED and UNARMED (screen_text.h scr_words) */
+#define ARM_ON "\016"
+#define ARM_OFF "\017"
+#define P_RED 0xE249u                                 /* (ui.c C_RED) */
+#define P_MUTED 0x9CF2u                               /* (ui.c C_DIM) */
+#define ARM_D(f) (((uint32_t)(f)->base - 2u) | 1u)    /* its diameter: the capitals' height, odd */
+#define ARM_ADV(f) (ARM_D(f) + 3u)
+
+/* row r of the arm mark (on: filled) onto row[] (w px wide) from px; fg the text's ink */
+static void arm_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, int on, uint32_t px, uint16_t fg)
+{
+    int32_t d = (int32_t)ARM_D(f), i = (int32_t)r - 1 - ((int32_t)f->base - d) / 2, dy = 2 * i + 1 - d, j, in = d - 3;
+    uint32_t m = px + (uint32_t)d / 2u;
+    uint16_t c;
+    if (i < 0 || i >= d)
+        return;
+    c = m < w && (row[m] == P_CORAL || row[m] == P_RED) ? fg : on ? P_RED : P_MUTED;
+    for (j = 0; j < d; j++) {
+        int32_t dx = 2 * j + 1 - d, q = dx * dx + dy * dy;
+        if (q <= d * d && (on || q > in * in) && px + (uint32_t)j < w)
+            row[px + (uint32_t)j] = c;
+    }
+}
 
 /* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
 static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
@@ -129,6 +155,8 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
             w += KNOB_ADV(f);
         else if (c == 5u)
             w += ED_ADV(f);
+        else if (c - 14u < 2u)
+            w += ARM_ADV(f);
         else if (c - 6u < 2u)
             w += CAP_ADV(c - 6u);
     }
@@ -228,6 +256,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             if (c == 5u) {                       /* the edited dot */
                 ed_row(row, w, f, r, px, fg);
                 if ((px += ED_ADV(f)) >= w)
+                    break;
+                continue;
+            }
+            if (c - 14u < 2u) {                  /* the arm mark */
+                arm_row(row, w, f, r, c == 14u, px, fg);
+                if ((px += ARM_ADV(f)) >= w)
                     break;
                 continue;
             }

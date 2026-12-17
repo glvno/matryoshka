@@ -1620,10 +1620,17 @@ static void toast_suite(void)
     later(100u);
     check("  OCT- back to 0: the +1 goes", octave == 0 && !msg_until && !on_screen_whole("+1"));
     pages_ensure();
+    later(100u);
+    fb_watch_reset();
     dev_arm(0);
     later(100u);
     held_snap("toast-arm-device");
-    ok = !msg_until && mset_any(eng_arm_mask_get()) && on_screen("ARM ");
+    for (y = FOOT_Y, same = 0; y < 240u; y++)
+        for (x = 0; x < 120u; x++)
+            same += fb[y * 240u + x] == C_RED;
+    check("MODERN: the footer's ARM is the arm mark, a disc in the record red, and only the footer and the device's row "
+          "are sent (D-1979)", same >= 20u && fb_sends_in(0, 0, 240u, LK_HH) == 0u);
+    ok = !msg_until && mset_any(eng_arm_mask_get()) && on_screen("ARMED");
     dev_arm(0);
     later(100u);
     check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
@@ -1641,6 +1648,19 @@ static void toast_suite(void)
     head_layout(&h);
     check("MODERN STEPS: OCT+ puts +1 after the track's name in the header (STEPS has no footer, D-1977)",
           octave == 1 && !msg_until && h.three && strstr(h.b, "+1") != 0 && on_screen("+1"));
+    seq_arm_set(mset_none());
+    later(100u);
+    fb_watch_reset();
+    seq_arm_set(mset_one((uint32_t)eng_steps_module(seq_trk)));
+    later(100u);
+    held_snap("arm-steps");
+    head_layout(&h);
+    for (y = 0, same = 0; y < LK_HH; y++)
+        for (x = 0; x < 240u; x++)
+            same += fb[y * 240u + x] == C_RED;
+    check("MODERN STEPS: an armed track's ARM in the header is the arm mark after its name, red, the header alone sent "
+          "(D-1979)", same >= 20u && strchr(h.b, ARM_ON[0]) != 0 && !strstr(h.b, " ARM")
+          && fb_sends_in(0, LK_HH, 240u, 240u) == 0u);
     tap(BTN_OCT_DOWN);
     later(100u);
     held_down(BTN_SEQ, 50u);
