@@ -46,6 +46,7 @@ LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
 import lz4blk  # noqa: E402
+import size_fns  # noqa: E402
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
 APP_SLOT = fm1pkg_make.APP_SLOT
@@ -278,7 +279,8 @@ def llvm_objcopy():
     found = sorted(glob.glob("/usr/lib/llvm-*/bin/llvm-objcopy")) + sorted(glob.glob("/opt/homebrew/opt/llvm/bin/llvm-objcopy"))
     if found:
         return found[-1]
-    raise SystemExit("build: FAST_TEXT needs llvm-objcopy on the host (apt install llvm, brew install llvm)")
+    raise SystemExit("build: FAST_TEXT and the merged variables' alignment need llvm-objcopy on the host (apt install llvm, "
+                     "brew install llvm)")
 
 
 # ---- the FPU's instructions in the disassembly (#979)
@@ -445,10 +447,13 @@ def build_app(stem, layout):
                         *FAST_TEXT], check=True)
         tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-c",
            OUT / f"{stem}_size.ll", "-o", OUT / f"{stem}.o")
-    if FAST_TEXT:                                       # see FAST_TEXT; the toolchain's objcopy cannot rename
-        loc = llvm_objcopy()
-        subprocess.run([loc, *[a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")],
-                        OUT / f"{stem}.o"], check=True)
+    # FAST_TEXT's renames, and the merged variables' blocks to their members' alignment (tools/size_fns.py merged_align);
+    # the toolchain's objcopy can do neither
+    fix = [a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")]
+    if size:
+        fix += size_fns.merged_align(OUT / f"{stem}.o", (OUT / f"{stem}_size.ll").read_text())
+    if fix:
+        subprocess.run([llvm_objcopy(), *fix, OUT / f"{stem}.o"], check=True)
     elf = OUT / f"{stem}.elf"
     lib = toolchain() / "pi32v2" / "lib" / "r3"     # the FPU's libm and float helpers (FPU_FLAGS)
     libm = [str(lib / "libm.a")] if os.environ.get("M1_BENCH") == "1" else []   # the benchmark's sinf, expf, ...
@@ -717,7 +722,7 @@ def check(img, syms, dis, rts):
     region = ld_regions()
     ram_org, ram_len = region["RAM"]
     pool_len = region["POOL"][1]
-    bss = sym("_bss_end") - ram_org
+    bss = max(sym("_bss_end"), sym("_data_end")) - ram_org   # (app.ld: .bss, then .data)
     pool = sym("_pool_end") - sym("_pool_start")
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of {ram_len}; pool {pool} B of {pool_len}")
     lowram, lr_free = sym("_lr_end") - sym("_lr_start"), sym("_lr_limit") - sym("_lr_end")

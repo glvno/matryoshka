@@ -15,6 +15,7 @@ RAM code (.ram_text: the flash driver, run with the flash off; .c1_text: the sec
 at -O2 could break that.
   size_fns.py IN.ll OUT.ll"""
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -145,6 +146,56 @@ def cold_closure(ir, speed, timing, external):
         if not more:
             return closure
         closure |= more
+
+
+# the variables the compiler merged into blocks (its GlobalMerge pass: .L_MergedGlobals, one base address for many) get
+# 16-byte alignment only for being larger than 16 B, which leaves up to 12 B of RAM unused after each of the ~25 blocks;
+# no member asks more than 4 (the machine has no wider access). build.py sets each block's section to its members' largest
+# alignment (a piece of a split variable, its variable's), at least 4 (the compiler may have counted on a word-aligned
+# base), ~100 B of .bss+.data less
+IR_ALIGN = re.compile(r", align (\d+)$")
+MERGED_MIN_ALIGN = 4
+
+
+def merged_align(obj, ir):
+    """llvm-objcopy's --set-section-alignment arguments for the GlobalMerge blocks' sections of the object `obj` (ELF32,
+    little-endian, -fdata-sections) compiled from the IR `ir`: each to its members' largest alignment in the IR, at
+    least MERGED_MIN_ALIGN; a block with a member the IR does not name an alignment for is left as it is"""
+    b = Path(obj).read_bytes()
+    shoff, = struct.unpack_from("<I", b, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", b, 0x2E)
+    if b[:6] != b"\x7fELF\x01\x01" or shnum == 0:
+        raise SystemExit(f"size_fns: {obj} is not a little-endian ELF32 object with its section count in the header")
+    sh = [struct.unpack_from("<10I", b, shoff + i * shentsize) for i in range(shnum)]
+
+    def name(strtab, at):
+        start = sh[strtab][4] + at
+        return b[start:b.index(b"\0", start)].decode()
+    names = [name(shstrndx, s[0]) for s in sh]
+    merged = {i: n for i, n in enumerate(names) if ".L_MergedGlobals" in n}
+    align = {m.group(1): IR_ALIGN.search(m.group(2)) for m in IR_GLOBAL.finditer(ir)}
+    members = {i: [] for i in merged}
+    for s in sh:
+        if s[1] != 2:                                   # SHT_SYMTAB
+            continue
+        for at in range(s[4], s[4] + s[5], 16):
+            st_name, _, _, _, _, shndx = struct.unpack_from("<IIIBBH", b, at)
+            if shndx in members and st_name:
+                members[shndx].append(name(s[6], st_name))
+
+    def of(m):                                          # (a piece of a variable the optimizer split, cfg.3: at most its
+        while m not in align and re.search(r"\.\d+$", m):   # variable's alignment)
+            m = m[:m.rindex(".")]
+        return align.get(m)
+    out = []
+    for i, n in merged.items():
+        got = [of(m) for m in members[i] if not m.startswith(".L")]
+        if not got or None in got:
+            continue
+        want = max(MERGED_MIN_ALIGN, *(int(a.group(1)) for a in got))
+        if want < sh[i][8]:
+            out.append(f"--set-section-alignment={n}={want}")
+    return out
 
 
 def main(src, dst, *keep_out):
