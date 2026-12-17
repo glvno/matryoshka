@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **MODERN: the knob row shows the rows K2 and K3 really turn** ([D-1951](docs/ledger/device-ui.md#D-1951)). On the 909 Kit they read SCALE and SHUFFLE, on the 808 Kit K2 reads PRE-SCALE, with the values they set, instead of a RATE and SWING that never moved.
+- **MODERN: a shorter controls sheet, in pages** ([D-1950](docs/ledger/device-ui.md#D-1950)). OCT- + OCT+ now lists each control used alone, one line for what each held button does, and every combination that deletes or overwrites; hold a button a moment for the rest. Its header names the two tabs and has a bar per page: SELECT turns the page, ALGO switches the tab.
 - **MODERN: the patch toast names the patch you land on** ([D-1934](docs/ledger/device-ui.md#D-1934)). Turning ENV + PRESET fast on STEPS or SONG could leave the toast showing a patch you passed; it now ends on the one that loaded.
 - **MODERN: a knob row of mini sliders on STEPS** ([D-1946](docs/ledger/device-ui.md#D-1946)). Under the header, four small bars like the device page's show what K1..K4 do now: the track's LEN, RATE, SWING, GATE; a held step's values or its lock page; EDIT's or GLO's tools while held. The grid moves down and keeps all 8 rows. Labels and values are always white; a locked row is framed in its knob's colour.
 - **MODERN: the header as the lock view, SEQ + REC twice to clear** ([D-1945](docs/ledger/device-ui.md#D-1945), [D-1947](docs/ledger/device-ui.md#D-1947)–[D-1949](docs/ledger/device-ui.md#D-1949)). A held step turns the top header into its lock view (STEP or the device > its page). The header's right section counts the 16-step pages. SEQ held + REC twice clears the pattern (REC held alone no longer does). Fewer top-bar messages repeat what the screen already shows.

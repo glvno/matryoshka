@@ -113,6 +113,9 @@ export interface ControlRow {
   /** a row held with PLAY or REC whose knobs set the page that button's layer shows (the modern layout's TIME › TEMPO and
    * TIME › RECORD): the page names them, so the layer's bar does not */
   onPage?: true;
+  /** a line of MODERN's sheet alone (D-1950): a held button's role, or a destructive combination in its words. Not a
+   * control of rowsOf: nothing drives it, the held layers and the layout do not list it */
+  sheetOnly?: true;
 }
 
 /** the patch buttons with a job in the loaded patch (help_ui.c help_patch_rows): made from the patch, not this table; this
@@ -707,6 +710,58 @@ const MODERN_ONLY: ControlRow[] = [
   { id: 'track-page', gesture: { do: [E('ALGO')] }, does: 'next 4', plain: 'the track’s second four: SWING NOTE, CLEAR ALL',
     sheet: { env: 11 }, effect: 'knob_page', help: 'on TRACKS: ALGO right shows the track’s second four (K1 SWING NOTE, K4 CLEAR ALL), left its first' },
 ];
+// ---- MODERN's controls sheet (D-1950, michael glaviano 2026-12-16): on each tab every control alone that works there,
+// one line per held button's role there, and the combinations that delete or overwrite. The rest of the combinations
+// are on the held layers (the button held alone a moment), so the sheet no longer lists them one by one
+/** the combinations that delete or overwrite, listed although held with a button */
+const MODERN_DESTRUCTIVE: Record<string, true> = { clear: true, 'song-delete': true, 'pattern-copy': true, 'song-dup': true, 'held-copy': true, store: true, 'palette-save': true, 'erase-key': true, 'erase-locks': true };
+/** each held button's role: its words, per state where they differ (`_`: elsewhere) */
+const MODERN_ROLE: Record<string, { _: string } & Partial<Record<HelpState, string>>> = {
+  GLO: { _: 'tempo, rec, tap' },
+  ENV: { _: 'palette, patches' },
+  SEQ: { _: 'mute tracks' },
+  HOME: { _: 'undo, redo', device: 'undo, erase locks' },
+  REC: { _: 'arm, clear', drum: 'rec here, erase', live: 'erase a key', step: 'take a note off', song: 'delete entry' },
+  SEL: { _: 'solo, in hand', env: 'solo', roll: 'in hand', device: 'alone' },
+  'OCT-': { _: 'fine', step: 'micro' },
+  PLAY: { _: 'on/off', song: 'plays next' },
+  FX: { _: 'accent' },
+  EDIT: { _: 'pattern tools' },
+  step: { _: 'edit, lock it' },
+  row: { _: 'row offset' },
+  layer: { _: 'lock open' },
+};
+const roleGesture = (h: string): Gesture =>
+  h === 'step' ? { do: [WHITE], how: 'held' } : h === 'row' ? { do: [BLACK], how: 'held' } : h === 'layer' ? { hold: 'layer', do: [B('HOME')] } : { do: [B(h as Button)], how: 'held' };
+/** MODERN's own sheet lines: a role per held button where it has combinations (EVERYWHERE where they are everywhere's), and
+ * SEQ + REC twice as the two clears it does */
+const modernSheetOnly = (): ControlRow[] => {
+  const rows = rowsOf('modern');
+  const out: ControlRow[] = Object.keys(MODERN_ROLE).map((h, i) => {
+    const mine = rows.filter((r) => r.gesture.hold === h && !MODERN_DESTRUCTIVE[r.id] && r.listed !== false && r.id !== 'seq-clear');
+    if (!mine.length) throw new Error(`controls: MODERN's role words name ${h}, held by no row`);
+    const sheet: Partial<Record<HelpState, number>> = {}, everywhere: Partial<Record<HelpState, number>> = {};
+    for (const r of mine) {
+      for (const s of Object.keys(r.everywhere ?? {}) as HelpState[]) everywhere[s] = 500 + i;
+      for (const s of Object.keys(r.sheet ?? {}) as HelpState[]) if (everywhere[s] === undefined) sheet[s] = 500 + i;
+    }
+    const w = MODERN_ROLE[h], doesIn = Object.fromEntries(HELP_STATES.filter((s) => w[s]).map((s) => [s, w[s]!]));
+    return { id: `role-${h}`, gesture: roleGesture(h), does: w._, doesIn, sheet, everywhere, effect: 'shift', sheetOnly: true,
+      help: `held: ${w._}; the button held alone a moment lists its combinations on its layer` };
+  });
+  for (const r of rows) if (r.gesture.hold && !MODERN_DESTRUCTIVE[r.id] && !MODERN_ROLE[r.gesture.hold] && r.listed !== false)
+    throw new Error(`controls: MODERN's sheet has no role words for ${r.gesture.hold} (${r.id})`);
+  out.push(
+    { id: 'clear-x2', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice' }, does: 'clear pattern', sheet: { drum: 80, roll: 200 }, effect: 'clear', sheetOnly: true,
+      help: 'on STEPS: SEQ held, REC asks, REC again clears the pattern on screen. Let go of SEQ first: NOT CLEARED' },
+    { id: 'clear-locks', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice', where: 'in hand' }, does: 'its locks', sheet: { drum: 81, roll: 201 }, effect: 'clear', sheetOnly: true,
+      help: 'a step in hand: SEQ held, REC asks, REC again clears that step’s locks on the page shown' },
+  );
+  return out;
+};
+let modernSheet: ControlRow[] | undefined;
+/** MODERN's sheet-only lines (controls-h.ts gives them their lines) */
+export const modernSheetLines = (): ControlRow[] => (modernSheet ??= modernSheetOnly());
 let modernRows: ControlRow[] | undefined;
 /** a layout's rows: CLASSIC is CONTROLS; the modern layout CONTROLS with MODERN_EDIT's changes, then MODERN_ONLY's rows */
 export function rowsOf(l: LayoutKey = 'classic'): ControlRow[] {
@@ -873,8 +928,10 @@ export const stripDoes = (r: ControlRow, state?: HelpState): string =>
 export function sheetRows(state: HelpState, tab: 'state' | 'everywhere', all = false, l: LayoutKey = 'classic'): (ControlRow | typeof PATCH_BUTTONS)[] {
   const place = (r: { sheet?: Partial<Record<HelpState, number>>; everywhere?: Partial<Record<HelpState, number>> }): number | undefined =>
     tab === 'state' ? r.sheet?.[state] : r.everywhere?.[state];
-  const rows: (ControlRow | typeof PATCH_BUTTONS)[] = [...rowsOf(l), PATCH_BUTTONS];
-  return rows.filter((r) => place(r) !== undefined && (all || !('listed' in r) || r.listed !== false)).sort((a, b) => place(a)! - place(b)!);
+  const modern = l === 'modern' && !all;   // (MODERN's sheet: D-1950; `all`, every row where it works, is the same in both)
+  const rows: (ControlRow | typeof PATCH_BUTTONS)[] = [...rowsOf(l), ...(modern ? modernSheetLines() : []), PATCH_BUTTONS];
+  return rows.filter((r) => place(r) !== undefined && (all || !('listed' in r) || r.listed !== false)
+    && (!modern || !('gesture' in r) || r.sheetOnly || (!r.gesture.hold && !r.gesture.first) || MODERN_DESTRUCTIVE[r.id])).sort((a, b) => place(a)! - place(b)!);   // (MODERN: alone, destructive, its own lines)
 }
 
 // ---- the editor's and the README's words for the table

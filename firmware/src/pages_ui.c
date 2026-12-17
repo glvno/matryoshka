@@ -1711,14 +1711,14 @@ static const uint16_t HEAD_C[2][HDC_N] = {
     {P_SAND, P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 820u)), P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 660u)), P_NIGHT, P_NIGHT,
      RGB565(MIX24(C24_SAND, C24_NIGHT, 700u)), RGB565(C24_RUST), RGB565(MIX24(C24_SAND, C24_NIGHT, 600u)), RGB565(MIX24(C24_SAND, C24_NIGHT, 380u))}};
 
-/* the header's scanline y */
-static void head_row(const head_t *h, uint32_t y, uint16_t *row)
+/* the header's scanline y, w px wide (the screen's 240; the controls sheet's card: narrower, D-1950) */
+static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
 {
     uint32_t x = 0, i;
     const uint16_t *c = HEAD_C[h->mode == HM_GLO];
     if (h->mode != HM_DEV && h->mode != HM_GLO) {
         uint16_t bg = h->mode == HM_LIST ? P_SEA : P_STRIP;
-        for (i = 0; i < 240u; i++)
+        for (i = 0; i < w; i++)
             row[i] = bg;
         if (h->mode == HM_LIST)
             text_at(row, 240, &FONT_H, y, BAND_BASE, h->a, (240u - text_w(&FONT_H, h->a, -1)) / 2u, P_NIGHT);
@@ -1733,10 +1733,10 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
         e[2] = h->xs + t;
         e[3] = e[2] + 40;
         for (i = 0; i < 5u; i++) {
-            hi = i < 4u ? e[i] : 240 * 16;
-            for (; (int32_t)(x + 1u) * 16 <= hi && x < 240u; x++)
+            hi = i < 4u ? e[i] : (int32_t)w * 16;
+            for (; (int32_t)(x + 1u) * 16 <= hi && x < w; x++)
                 row[x] = c[i];
-            if (i < 4u && x < 240u && (int32_t)x * 16 < hi) {   /* (the pixel the edge crosses: by how much of it) */
+            if (i < 4u && x < w && (int32_t)x * 16 < hi) {   /* (the pixel the edge crosses: by how much of it) */
                 row[x] = mix565(c[i], c[i + 1u], (uint32_t)(hi - (int32_t)x * 16));
                 x++;
             }
@@ -1744,8 +1744,8 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
     }
     {
         uint32_t px = ((uint32_t)h->xd + (LK_AD + 6u) * 16u + 8u) >> 4;   /* the group's name: the second section + A + 6 */
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off ? P_DIM : c[HDC_INK]);
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, c[HDC_INK]);
+        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off & 1u ? P_DIM : c[HDC_INK]);
+        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, h->off & 2u ? P_DIM : c[HDC_INK]);
         if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's */
             dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd, h->cd, c[HDC_D1], c[HDC_D1_OFF]);
             dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng, h->cg, c[HDC_D2], c[HDC_D2_OFF]);
@@ -1758,7 +1758,7 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
                      y1 = (2u * (LK_SI * n + k * (span + LK_SG) + span - LK_SG * (n - 1u)) + n) / (2u * n);
             if (y >= y0 && y < (y1 > y0 ? y1 : y0 + 1u)) {
                 l = ((uint32_t)h->xs + (uint32_t)head_tri(y) + (LK_SG + 1u) * 16u + 8u) >> 4;
-                for (x = l; x < 236u; x++)
+                for (x = l; x < w - 4u; x++)
                     row[x] = n == 1u || k == h->cs ? c[HDC_STACK] : P_DARK;
                 break;
             }
@@ -1772,7 +1772,7 @@ static void head_out(const head_t *h, uint32_t x0, uint32_t x1)
 {
     uint32_t y;
     for (y = 0; y < LK_HH; y++) {
-        head_row(h, y, lcd_line);
+        head_row(h, y, lcd_line, 240u);
         line_out(0, y, 240, x0, x1);
     }
     hd_drawn = *h;
@@ -2401,7 +2401,7 @@ static void page_row(uint32_t y, uint16_t *row)
 {
     uint32_t i, k;
     if (y < LK_HH) {
-        head_row(&hd_now, y, row);
+        head_row(&hd_now, y, row, 240u);
         return;
     }
     if (y >= FOOT_Y) {

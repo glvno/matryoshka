@@ -2386,23 +2386,51 @@ static void seq_shift_turn(int32_t clicks, int row)
  * page turns it, the track's other patterns on the old value keeping it as their own (pl_pin, as a double of pattern 1:
  * D-838). GATE is the track's. A row a macro range sets (the 909 Kit's SHUFFLE and SCALE, D-1061) turns its source's row
  * instead. The bar names it: SWING 62% */
+/* K1..K3 on STEPS (LEN, RATE, SWING): what the knob turns, one answer for the turn (seq_track_knob) and the knob row's cell
+ * (held_ui.c hv_make), so the cell never shows a row the knob does not turn: TK_OWN the pattern playing's own value (2..64,
+ * the track has it; not with track, MODERN's ENV held); TK_SRC the first page row (*pg, row *r) of the module whose macro
+ * range sets the track's row (D-944, D-1462: the 909 Kit's SCALE and SHUFFLE, the 808 Kit's PRE-SCALE); TK_SETBY such a
+ * module with no page row; else TK_ROW, the track's own row */
+#define TK_ROW 0
+#define TK_OWN 1
+#define TK_SRC 2
+#define TK_SETBY 3
+static const uint8_t TK_PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE };
+static __attribute__((noinline)) int tk_target(uint32_t m, uint32_t k, int track, const ppage_t **pg, uint32_t *r)
+{
+    int p = eng_pattern_playing(m), src;
+    uint32_t d, i;
+    *pg = 0;
+    if (k > 2u)
+        return TK_ROW;
+    if (!track && p > 0 && eng_pattern_has(m, (uint32_t)p))
+        return TK_OWN;
+    if ((src = eng_set_by(m, TK_PAR[k])) < 0)
+        return TK_ROW;
+    pages_ensure();
+    for (d = 0; d < pg_npage && !*pg; d++)
+        for (i = 0; i < pg_page[d].nrows && !*pg; i++)
+            if (pg_page[d].mod[i] == (uint32_t)src && !(pg_page[d].par[i] & POLY_ROW))
+                *pg = &pg_page[d], *r = i;
+    return *pg ? TK_SRC : TK_SETBY;
+}
 static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int track)   /* (track, MODERN's ENV held: the track's
                                                  * own values, whatever the pattern playing) */
 {
-    static const uint8_t PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE }, HI[3] = { TRACK_STEPS, 8, 14 };
+    static const uint8_t HI[3] = { TRACK_STEPS, 8, 14 };
     static const char *const NAME[4] = { "LEN", "RATE", "SWING", "GATE" };
     const ppage_t *pg = 0;
-    int mod = seq_module(), src, p;
-    uint32_t m, j, r = 0, d, i, own;
+    int mod = seq_module(), p, tk;
+    uint32_t m, j, r = 0, own;
     uint64_t pin = 0;
     int32_t v;
     char msg[40], t[16], num[16], unit[8], *q;
     if (mod < 0 || k > 3u || !clicks)
         return;
     m = (uint32_t)mod;
-    j = PAR[k];
+    j = TK_PAR[k];
     p = eng_pattern_playing(m);
-    own = !track && k < 3u && p > 0 && eng_pattern_has(m, (uint32_t)p);
+    own = (tk = tk_target(m, k, track, &pg, &r)) == TK_OWN;
     put(t, NAME[k])[0] = 0;
     if (own) {                                   /* (the pattern's own: the bar says whose) */
         uint32_t b = (uint32_t)eng_pattern_rt(m, (uint32_t)p);
@@ -2413,16 +2441,11 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
         pin = (uint64_t)1u << p;
         v = (int32_t)(k == 2u ? ENG_SWING_PCT((uint32_t)v) : (uint32_t)v) << 16;
     } else {
-        if ((src = eng_set_by(m, j)) >= 0) {     /* (a macro range sets it: the first page row of its source) */
-            pages_ensure();
-            for (d = 0; d < pg_npage && !pg; d++)
-                for (i = 0; i < pg_page[d].nrows && !pg; i++)
-                    if (pg_page[d].mod[i] == (uint32_t)src && !(pg_page[d].par[i] & POLY_ROW))
-                        pg = &pg_page[d], r = i;
-            if (!pg) {
-                (void)row_set_by(m, j);          /* (SET BY and its name) */
-                return;
-            }
+        if (tk == TK_SETBY) {                    /* (a macro range sets it, its source on no page: SET BY and its name) */
+            (void)row_set_by(m, j);
+            return;
+        }
+        if (tk == TK_SRC) {                      /* (a macro range sets it: the first page row of its source) */
             m = pg->mod[r];
             j = pg->par[r];
             caps(t, pg->lab[r], pg->llen[r], 12u);
