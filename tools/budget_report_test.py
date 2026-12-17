@@ -47,11 +47,12 @@ class BudgetReportTests(unittest.TestCase):
                 self.assertLessEqual(sizes[key]['used'], br.target(spec, sizes[key]['capacity']))
 
     def test_the_plans_end_state(self):
-        # the plan's "left" row: flash ~3 KB, pool at least the floor (8,500 headroom at 1.34.0, ~300 over), region ~4.7 KB
+        # the plan's "left" row: flash ~3 KB, pool at least the floor (8,500 headroom at 1.34.0, ~300 over); the region's
+        # budget its capacity once the radio's tables count (D-1781)
         m = self.budget['measures']
         self.assertEqual(581564 - br.target(m['image'], 581564), 3152)
         self.assertEqual(br.target(m['pool'], 422016), 422016 - 8192)
-        self.assertEqual(73728 - br.target(m['factory'], 73728), 4623)
+        self.assertEqual(br.target(m['factory'], 73728), 73728)
         self.assertEqual(br.target(m['ram'], 24960), 20740)   # FM-1 Live's 512 B, the only new static RAM (D-1379)
 
     def test_report_columns_and_warnings(self):
@@ -63,7 +64,7 @@ class BudgetReportTests(unittest.TestCase):
         self.assertIn('[aaaaaaaaa](https://github.com/o/r/commit/' + 'a' * 40 + ') ([run 7](https://github.com/o/r/actions/runs/7))', text)
         self.assertIn('| image (flash) | 580,000 | +7,388 | +7,388 | 578,412 | −1,588 ⚠️ | 1,564 of 581,564 |', text)
         self.assertIn('| pool | 414,000 | +484 | +484 | 413,824 | −176 ❌ | 8,016 of 422,016 (8,192) |', text)
-        self.assertIn('| factory region | 59,217 | – | +12 | 69,105 | +9,888 | 14,511 of 73,728 |', text)
+        self.assertIn('| factory region | 59,217 | – | +12 | 73,728 | +14,511 | 14,511 of 73,728 |', text)
         self.assertIn("- pool: 8,016 B free, under the build's floor of 8,192 B", text)
         self.assertIn('- image (flash): 1,588 B over the 1.35 budget', text)
         self.assertIn('No green run of main', br.report(cur, None, self.budget))

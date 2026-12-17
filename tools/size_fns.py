@@ -71,10 +71,13 @@ def inline_calls(body):
 # only); then the code run per event, not per sample (key, step, transport and note events). Then the factory patches'
 # light module kernels, least audio time per byte freed first, and Math (D-1132, os-cpu-138): measured on the test FM-1,
 # the 21 factory patches run 4.1 % faster in all with them built for size. The oscillators, filters, Select, Scale, VCA,
-# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. Then
+# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 % (the two
+# filters and the analog oscillator's FM path since D-1139, below). Then
 # (D-1138, #1904: 0.9 KB) the audio-path functions no factory patch runs while notes are held (per-event code: the
 # voices' note on / off, the arpeggiator's and harmonizer's notes, the quantizer's lookups; the palette fade, the morph's
-# space, the link's ticks). A name the audio path no longer reaches fails the build.
+# space, the link's ticks). Then (D-1139: 2.5 KB) the Multimode filter, the Ladder filter and the analog oscillator's FM
+# path, which run on every sample: on the test FM-1 the 21 factory patches ran 0.3 % faster in all with them built for
+# size, no patch more than 1.8 % either way. A name the audio path no longer reaches fails the build.
 COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m_range", "m_rateenv", "m_sampler",
         "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
         "smp_value", "eq_design",
@@ -89,12 +92,9 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "pal_fade_half", "steps_sw_at", "steps_lead", "quant_find", "unison_switch", "group_off_mpe", "eng_samples_to",
         "harm_emit_on", "morph_unit", "mono_part", "nto_off", "dx7_outlevel", "harm_root_off", "arp_note_on", "para_w",
         "quant_scale", "smp_xip_piece", "lnk_tick_here", "arp_note_off", "nto_sweep", "harm_emit_off", "cab_scale",
-        "sc_below", "qg_deg")
-# BRANCH-ONLY (controls-redesign, G1 test build; owner 2026-12-16; issue #1975): the three every-sample functions D-1138
-# kept at -O2 (the Multimode filter, the Ladder filter, the analog oscillator's FM path) built for size too, for the G1
-# controls' flash. A deviation from D-1138: revert or replace it before any release.
-BRANCH_COLD = ("m_filter", "m_ladder", "m_osc_ana")
-COLD += BRANCH_COLD
+        "sc_below", "qg_deg",
+        # (D-1139)
+        "m_filter", "m_ladder", "m_osc_ana")
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)

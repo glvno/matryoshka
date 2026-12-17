@@ -38,7 +38,8 @@
     "factory": {
       "label": "factory region",
       "base": 59205,
-      "items": {"logo + wordmark": 2500, "effect table (36 EFD1 records)": 7400}
+      "items": {"logo + wordmark": 2500, "effect table (36 EFD1 records)": 7400,
+                "Bluetooth radio start-up tables (D-1374, D-1781)": 6707}
     }
   }
 }
