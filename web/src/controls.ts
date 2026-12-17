@@ -806,30 +806,25 @@ export const keySide = (r: ControlRow): boolean =>
  * writes each as HINT_<ID> into controls.h and refuses a line wider than its field */
 export interface HintLine {
   id: string; lead?: string; items: (string | { row: string | string[]; text: string })[]; width: number;
-  /** the modern layout's line where it differs (its lead and items) */
-  modern?: { lead?: string; items: (string | { row: string | string[]; text: string })[] };
+  /** the modern layout's line where it differs (its lead and items); false: MODERN draws no such line */
+  modern?: false | { lead?: string; items: (string | { row: string | string[]; text: string })[] };
 }
 export const HINTS: HintLine[] = [
-  // the SEQ page's line under the grid (seq_ui.c seq_grid_draw)
+  // the SEQ page's line under the grid (seq_ui.c seq_grid_draw); MODERN's STEPS has none, its controls sheet teaches
+  // (D-1942: "cryptic and also maybe not necessary", the owner 2026-12-17)
   // (#582 p7: LFO's two jobs apart, the tie with a key held; K4's move left to the sheet for the room)
-  { id: 'step_record', items: ['sr-keys', { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228,
-    modern: { items: ['sr-keys', { row: 'sr-cursor', text: 'ALGO step  KEY+ALGO tie' }, 'sr-end'] } },
-  { id: 'step_roll', items: ['sr-note', 'sr-velocity', 'sr-length'], width: 228, modern: { items: ['sr-note', 'sr-velocity', 'sr-length', { row: 'sr-live', text: 'PLAY live' }] } },
-  { id: 'step_silent', items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228,
-    modern: { items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-cursor', text: 'ALGO cursor' }, 'sr-end'] } },
-  { id: 'live', items: ['take', 'roll-view', 'octave', 'take-accent'], width: 228, modern: { items: ['take', 'roll-pitch', 'octave', 'take-accent'] } },
-  { id: 'held_drum', lead: 'HELD:', items: ['held-velocity', 'held-chance-select', 'lock-pages'], width: 228,
-    modern: { lead: 'HELD:', items: ['held-move', 'held-velocity', 'held-length', 'held-cond'] } },
-  { id: 'drum_rec_long', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'steps-page'], width: 228 },
-  { id: 'drum_rec', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'accent'], width: 228 },
-  { id: 'drum_long', items: [{ row: ['row-key', 'row-select'], text: 'BLACK/SELECT row' }, 'step', 'accent', 'steps-page'], width: 228,
-    modern: { items: [{ row: ['row-key', 'row-select'], text: 'BLACK/SELECT row' }, 'step', 'steps-page'] } },
-  { id: 'drum', items: ['row-key', 'step', 'accent', 'song-page'], width: 228,
-    modern: { items: ['row-key', 'step', { row: 'step-record', text: 'REC step rec' }, 'accent'] } },
-  { id: 'roll', items: ['roll-keys', 'roll-view', 'octave', 'song-page'], width: 228,
-    modern: { items: ['roll-keys', 'roll-pitch', { row: 'step-record', text: 'REC step rec' }, { row: 'steps-page', text: 'ALGO 17+' }] } },
+  { id: 'step_record', items: ['sr-keys', { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228, modern: false },
+  { id: 'step_roll', items: ['sr-note', 'sr-velocity', 'sr-length'], width: 228, modern: false },
+  { id: 'step_silent', items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228, modern: false },
+  { id: 'live', items: ['take', 'roll-view', 'octave', 'take-accent'], width: 228, modern: false },
+  { id: 'held_drum', lead: 'HELD:', items: ['held-velocity', 'held-chance-select', 'lock-pages'], width: 228, modern: false },
+  { id: 'drum_rec_long', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'steps-page'], width: 228, modern: false },
+  { id: 'drum_rec', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'accent'], width: 228, modern: false },
+  { id: 'drum_long', items: [{ row: ['row-key', 'row-select'], text: 'BLACK/SELECT row' }, 'step', 'accent', 'steps-page'], width: 228, modern: false },
+  { id: 'drum', items: ['row-key', 'step', 'accent', 'song-page'], width: 228, modern: false },
+  { id: 'roll', items: ['roll-keys', 'roll-view', 'octave', 'song-page'], width: 228, modern: false },
   // (a patch without a note in any pattern while the store holds patterns, #1202 G8: how to fill it)
-  { id: 'empty', lead: 'EMPTY ', items: ['pattern-browse'], width: 228, modern: { lead: 'EMPTY ', items: ['pattern-load'] } },
+  { id: 'empty', lead: 'EMPTY ', items: ['pattern-browse'], width: 228, modern: false },
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
   { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228,
     modern: { items: [{ row: 'pattern', text: 'PRESET choose  SEL load  HOME cancel' }] } },   // (MODERN opens no browser)
@@ -860,6 +855,7 @@ export const HINT_ROWS_MODERN: Record<string, string> = { 'sr-accent': 'sr-curso
 /** a hint line's text in a layout */
 export function hintText(h: HintLine, l: LayoutKey = 'classic'): string {
   const rows = new Map(rowsOf(l).map((r) => [r.id, r]));
+  if (l !== 'classic' && h.modern === false) throw new Error(`controls: ${LAYOUT_NAME[l]} has no hint ${h.id}`);
   if (l !== 'classic' && h.modern) h = { ...h, lead: h.modern.lead, items: h.modern.items };
   const items = h.items.map((it) => {
     for (const id of typeof it === 'string' ? [it] : [it.row].flat()) if (!rows.has(id)) throw new Error(`controls: hint ${h.id} names no row ${id}`);

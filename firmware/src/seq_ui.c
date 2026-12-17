@@ -3257,8 +3257,7 @@ static uint32_t hv_fours(uint32_t b, uint32_t *at);
 static uint32_t seq_caps_sig;           /* .. what it shows as drawn (0: not drawn) */
 /* MODERN's STEPS: the knob row is part of the page, the grid under it (D-1946) */
 static int seq_caps_on(void) { return ctl_modern && page == PAGE_SEQ && !seq_lv && !seq_br_at && seq_module() >= 0; }
-#define SEQ_HINT_Y_M 211u                /* MODERN: SONG's one hint line, over the footer (H-A) */
-#define SEQ_HINT_Y_S 225u                /* .. STEPS': under the playhead's tick, no footer (D-1946) */
+#define SEQ_HINT_Y_M 211u                /* MODERN: SONG's one hint line, over the footer (H-A); STEPS has none (D-1942) */
 #define GRID_X 52u
 #define GRID_Y (ctl_modern ? 70u : 44u)  /* (MODERN: under the header and the knob row, D-1946) */
 #define GRID_RH 19u
@@ -3611,7 +3610,6 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     int nn = eng_steps_notes((uint32_t)mod, &ws), j, pos = eng_steps_pos((uint32_t)mod), tick;
     int32_t len = seq_len(mod), k0 = seq_pg * 16;
     char line[64], num[8], *p;
-    const char *hint;
     int remark, moved = 0;
     uint32_t tx = seq_grid_tick >= 0 ? seq_grid_x((uint32_t)seq_grid_tick) : 240u;   /* (the ticks' columns before a move) */
     uint32_t cx = seq_grid_cur >= 0 ? seq_grid_x((uint32_t)seq_grid_cur) : 240u;
@@ -3775,25 +3773,28 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     }
     if (!ctl_modern)                             /* (MODERN: the header's dashes, the footer's ARM, the name's MUTED) */
         seq_grid_line(1, 202, line, C_DIM, 224);
-    /* the hint line (FONT_S, at most 228 px: export-defs checks it), in the controls table's words (controls.ts HINTS,
-     * #553): a step held, its knobs; a patch with no notes in any pattern while the store holds an entry, how to fill it
-     * (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more than 16
-     * steps, OCT's pages (#490); else SEL's SONG page */
-    if (sr_on)
-        hint = map >= 0 ? HINT(STEP_RECORD) : sr_preview ? HINT(STEP_ROLL) : HINT(STEP_SILENT);
-    else if (seq_play_keys() && (seq_kbd() || seq_held >= 0 || !seq_patch_empty()))
-        hint = seq_kbd() ? HINT(LIVE) : HINT(ROLL);
-    else if (seq_held >= 0 && !ctl_modern)       /* (MODERN: the knob row shows the held step's four, D-1946) */
-        hint = HINT(HELD_DRUM);
-    else if (map >= 0 && seq_rec && seq_mod_armed(mod))
-        hint = len > 16 ? HINT(DRUM_REC_LONG) : HINT(DRUM_REC);
-    else if (seq_patch_empty())
-        hint = HINT(EMPTY);
-    else if (map >= 0)
-        hint = len > 16 ? HINT(DRUM_LONG) : HINT(DRUM);
-    else
-        hint = HINT(ROLL);
-    seq_grid_line(2, ctl_modern ? SEQ_HINT_Y_S : 222u, hint, C_HINT, 228);
+    /* CLASSIC's hint line (FONT_S, at most 228 px: export-defs checks it), in the controls table's words (controls.ts
+     * HINTS, #553): a step held, its knobs; a patch with no notes in any pattern while the store holds an entry, how to
+     * fill it (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more
+     * than 16 steps, OCT's pages (#490); else SEL's SONG page. MODERN has none: the controls sheet teaches (D-1942) */
+    if (!ctl_modern) {
+        const char *hint;
+        if (sr_on)
+            hint = map >= 0 ? HINT_STEP_RECORD : sr_preview ? HINT_STEP_ROLL : HINT_STEP_SILENT;
+        else if (seq_play_keys() && (seq_kbd() || seq_held >= 0 || !seq_patch_empty()))
+            hint = seq_kbd() ? HINT_LIVE : HINT_ROLL;
+        else if (seq_held >= 0)
+            hint = HINT_HELD_DRUM;
+        else if (map >= 0 && seq_rec && seq_mod_armed(mod))
+            hint = len > 16 ? HINT_DRUM_REC_LONG : HINT_DRUM_REC;
+        else if (seq_patch_empty())
+            hint = HINT_EMPTY;
+        else if (map >= 0)
+            hint = len > 16 ? HINT_DRUM_LONG : HINT_DRUM;
+        else
+            hint = HINT_ROLL;
+        seq_grid_line(2, 222u, hint, C_HINT, 228);
+    }
     seq_foot_due |= (uint8_t)full;               /* (its ground went over the footer: ui.c view_draw, seq_frame) */
     seq_grid_ok = 1;
 }

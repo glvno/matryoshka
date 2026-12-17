@@ -47,30 +47,19 @@ static int (*const HC_FN[HC_COUNT])(void) = {0, hc_list, hc_dev_presets, hc_dev_
 static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 6, 6, 6, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 0, 0, 15, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the pages' hint lines, in the rows' words (controls.ts HINTS): the text and the field it fits, CLASSIC's and
- * MODERN's (_M); HINT(name): the layout's own (ui.c ctl_modern) */
+ * MODERN's (_M, where MODERN draws the line); HINT(name): the layout's own (ui.c ctl_modern) */
 #define HINT(h) (ctl_modern ? HINT_##h##_M : HINT_##h)
 #define HINT_STEP_RECORD "KEYS note  LFO rest  KEY+LFO tie  REC done"   /* 206 of 228 px */
-#define HINT_STEP_RECORD_M "KEYS note  ALGO step  KEY+ALGO tie  REC done"   /* 222 of 228 px */
 #define HINT_STEP_ROLL "SEL+KEY add/del  \002 vel  \003 len"   /* 153 of 228 px */
-#define HINT_STEP_ROLL_M "REC+KEY off  \002 vel  \003 len  PLAY live"   /* 179 of 228 px */
 #define HINT_STEP_SILENT "SILENT  LFO rest  KEY+LFO tie  REC done"   /* 190 of 228 px */
-#define HINT_STEP_SILENT_M "SILENT  ALGO cursor  REC done"   /* 146 of 228 px */
 #define HINT_LIVE "KEYS record  SELECT view  OCT octave  FX acc"   /* 219 of 228 px */
-#define HINT_LIVE_M "KEYS record  SELECT pitch  OCT octave  FX acc"   /* 221 of 228 px */
 #define HINT_HELD_DRUM "HELD: \002 vel  SELECT chance  ALGO lock"   /* 188 of 228 px */
-#define HINT_HELD_DRUM_M "HELD: \001 move  \002 vel  \003 len  \004 chance"   /* 196 of 228 px */
 #define HINT_DRUM_REC_LONG "BLACK rec  SELECT row  WHITE step  OCT 17+"   /* 211 of 228 px */
-#define HINT_DRUM_REC_LONG_M "BLACK rec  SELECT row  WHITE step  ALGO steps"   /* 227 of 228 px */
 #define HINT_DRUM_REC "BLACK rec  SELECT row  WHITE step  FX acc"   /* 205 of 228 px */
-#define HINT_DRUM_REC_M "BLACK rec  SELECT row  WHITE step  FX acc"   /* 205 of 228 px */
 #define HINT_DRUM_LONG "BLACK/SELECT row  WHITE step  FX acc  OCT 17+"   /* 228 of 228 px */
-#define HINT_DRUM_LONG_M "BLACK/SELECT row  WHITE step  ALGO steps"   /* 208 of 228 px */
 #define HINT_DRUM "BLACK row  WHITE step  FX acc  SEL song"   /* 195 of 228 px */
-#define HINT_DRUM_M "BLACK row  WHITE step  REC step rec  FX acc"   /* 212 of 228 px */
 #define HINT_ROLL "KEYS play  SELECT view  OCT octave  SEL song"   /* 221 of 228 px */
-#define HINT_ROLL_M "KEYS play  SELECT pitch  REC step rec  ALGO 17+"   /* 228 of 228 px */
 #define HINT_EMPTY "EMPTY  SEQ+SEL load a pattern"   /* 150 of 228 px */
-#define HINT_EMPTY_M "EMPTY  EDIT+ALGO+\001 load"   /* 129 of 228 px */
 #define HINT_BROWSE "PRESET choose  SEL load  HOME cancel"   /* 185 of 228 px */
 #define HINT_BROWSE_M "PRESET choose  SEL load  HOME cancel"   /* 185 of 228 px */
 #define HINT_NO_TRACK "SEQ back"   /* 44 of 224 px */

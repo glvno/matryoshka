@@ -387,7 +387,7 @@ static void hand_suite(void)
                      h.b, (unsigned)h.ng);
             check(m, h.mode == HM_DEV && h.nd == dn && h.cd == g && h.a[0] && h.b[0] && strcmp(h.a, "STEP")
                   && hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && GRID_Y >= SEQ_KROW_Y + SEQ_KROW_H
-                  && GRID_TICK_Y + 3u <= SEQ_HINT_Y_S && px(2u, 2u) == P_SEC1 && !on_screen("STEP "));
+                  && GRID_CUR_Y + 2u <= 240u && px(2u, 2u) == P_SEC1 && !on_screen("STEP "));
         }
         enc(1, 5 * (int32_t)pn);
         later(100u);
@@ -555,6 +555,15 @@ static void g1_set(uint32_t s, uint32_t t)
     }
     later(NUDGE_MS + 100u);
 }
+/* MODERN's STEPS: no text under the grid, no hint line (D-1942: the controls sheet teaches) */
+static int steps_no_hint(void)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && scr_text[i].y >= GRID_TICK_Y)
+            return 0;
+    return 1;
+}
 /* a button held to its layer: the layer that shows is the button's, with the word, a key side or a bar alone (never
  * both, D-1918) */
 static int g1_layer(uint32_t b, uint32_t hl, uint32_t side, const char *word)
@@ -672,7 +681,7 @@ static void krow_report(const char *what, uint32_t k, int32_t d, const krow_clic
 static void krow_clicks_suite(void)
 {
     static const char *const NM[4] = {"LEN", "RATE", "SWING", "GATE"};
-    const uint32_t cell = (240u / 4u) * SEQ_KROW_H, head = 240u * SEQ_KROW_Y, line = 240u * 16u;
+    const uint32_t cell = (240u / 4u) * SEQ_KROW_H, head = 240u * SEQ_KROW_Y;
     char m[300];
     krow_click_t r;
     uint32_t k, note, s0;
@@ -687,8 +696,9 @@ static void krow_clicks_suite(void)
             r = krow_click(k, d, 0, 0);
             krow_report(NM[k], k, d, &r);
             ok &= !r.blinked && !r.stray && !r.stale && r.sent > 0u;
-            if (k == 0u)                                /* (LEN 16 <> 17: a page out of view; the hint line may change) */
-                ok &= !r.grid && r.sent <= cell + head + line;
+            if (k == 0u)                                /* (LEN 16 <> 17: a page out of view; no hint line under the grid,
+                                                         * D-1942) */
+                ok &= !r.grid && !r.below && r.sent <= cell + head;
             else if (k > 1u)                            /* (SWING, GATE: their cell alone) */
                 ok &= !r.head && !r.grid && !r.below && r.sent <= cell;
             else                                        /* (RATE: the groups move the columns; the cells again, nothing else) */
@@ -735,7 +745,7 @@ static void krow_clicks_suite(void)
         for (d = 1; d >= -1; d -= 2) {
             r = krow_click(k, d, 0, 240u);
             krow_report("a step held", k, d, &r);
-            ok &= !r.blinked && !r.stray && !r.stale && r.sent <= cell + head + r.grid * 2u + line;
+            ok &= !r.blinked && !r.stray && !r.stale && !r.below && r.sent <= cell + head + r.grid * 2u;
         }
     check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell", ok);
     enc(0, 1);                                          /* (SELECT: the first device's lock page, D-1933) */
@@ -744,7 +754,7 @@ static void krow_clicks_suite(void)
         for (d = 1; d >= -1; d -= 2) {
             r = krow_click(k, d, 0, 240u);
             krow_report("a device's lock page", k, d, &r);
-            ok &= !r.blinked && !r.stray && !r.stale && r.sent <= cell + head + r.grid * 2u + line;
+            ok &= !r.blinked && !r.stray && !r.stale && !r.below && r.sent <= cell + head + r.grid * 2u;
         }
     check("  the step's device lock page: its four clicked each way, the same", ok);
     ct_key(ct_white((int)s0), 0);
@@ -816,13 +826,13 @@ static void held_suite(void)
         printf("      (STEPS: %s > %s, %u/%u tracks, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
         held_snap("ha-steps-drum");
         check("H-A on STEPS: the device page's header, the track (a dash per track) > its pattern (a dash per 16 steps), "
-              "no set word, no rate, no info line; the footer under the hint line",
+              "no set word, no rate, no info line, no hint line (D-1942)",
               mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.nd == eng_steps_count() && h.cd == seq_trk
               && h.b[0] == 'P' && !strstr(h.b, "/") && !strstr(h.a, "STEPS") && h.ns == (uint32_t)(seq_len(mod) + 15) / 16u
               && h.cs == seq_pg && h.cg == (uint32_t)eng_pattern_playing((uint32_t)mod) && h.ng > h.cg
-              && px(2u, 2u) == P_SEC1 && !on_screen("TRACK "));
-        check("  STEPS with nothing held: K1..K4's caps under the grid (LEN, RATE, SWING, GATE, their values) in the hint "
-              "line's and the footer's place (D-1946)", on_screen("LEN") && on_screen("RATE") && on_screen("SWING")
+              && px(2u, 2u) == P_SEC1 && !on_screen("TRACK ") && steps_no_hint());
+        check("  STEPS with nothing held: K1..K4's sliders under the header (LEN, RATE, SWING, GATE, their values) in the "
+              "footer's place (D-1946)", on_screen("LEN") && on_screen("RATE") && on_screen("SWING")
               && on_screen("GATE") && px(2u, 232u) != P_SAND && !on_screen("ARM "));
         {                                               /* (a 32-step pattern: ALGO to its second 16, D-1945) */
             int32_t len0 = eng_get_param((uint32_t)mod, STEPS_P_LEN);
@@ -836,7 +846,7 @@ static void held_suite(void)
             printf("      (32 steps, ALGO: %u/%u pages, top bar %s)\n", h.cs + 1u, h.ns, msg_until ? msg_text : "free");
             check("  H-A pagination (D-1945): the second level's dashes the track's patterns, the playing one lit; the right "
                   "section a bar per 16 steps; ALGO to the second 16 lights the second bar, and no top-bar toast says it",
-                  seq_len(mod) == 32 && h.ns == 2u && h.cs == 1u && seq_pg == 1u && !msg_until);
+                  seq_len(mod) == 32 && h.ns == 2u && h.cs == 1u && seq_pg == 1u && !msg_until && steps_no_hint());
             enc(1, -1);
             later(100u);
             eng_set_param((uint32_t)mod, STEPS_P_LEN, len0);
@@ -854,6 +864,8 @@ static void held_suite(void)
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
     }
+    g1_set(3, 1);
+    check("  the piano roll: no hint line under the grid either (D-1942)", page == PAGE_SEQ && seq_map() < 0 && steps_no_hint());
     g1_set(1, 0);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
