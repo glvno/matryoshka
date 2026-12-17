@@ -3,11 +3,16 @@
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 """Build Matryoshka: the app, the update loader and an installable .fwsc package.
 
-  tools/build.py [--release X.Y.Z[-suffix]] [--out-dir build/variant]
+  tools/build.py [--release X.Y.Z[-suffix]] [--out-dir build/variant] [--layout legacy|modern|both]
 
-Outputs in build/ (or --out-dir, within build/): matryoshka.bin (app), loader/ota.bin (update loader),
-matryoshka.fwsc (package) and matryoshka.json (its version, identity, size and sha256). A release build
-(--release X.Y.Z) writes matryoshka-X.Y.Z.fwsc / .json and a folder release-X.Y.Z/ with those, the app, SHA256SUMS, the sample attribution and the licence files.
+One firmware image per controls layout (D-1962), built from the same source: MODERN (matryoshka.*) and LEGACY
+(matryoshka-legacy.*), each with its own factory region (web/public/firmware/matryoshka-factory.bin and
+matryoshka-factory-legacy.bin, export-defs: the HELP section its firmware reads). --layout (or FM1_LAYOUT=legacy|modern)
+builds one of them; the default is both. Outputs in build/ (or --out-dir, within build/), per image: <stem>.bin (app),
+<stem>.fwsc (package) and <stem>.json (its version, identity, size, sha256 and layout); once: loader/ota.bin (update
+loader) and matryoshka-font.bin (the font area's image both need). A release build (--release X.Y.Z) writes
+<stem>-X.Y.Z.fwsc / .json and a folder release-X.Y.Z/ with those, the apps, the font, SHA256SUMS, the sample attribution
+and the licence files.
 Identity: FM-1_7MMmmpp (7, then major, minor and patch as two digits each: 1.8.0 = FM-1_7010800); dev and CI builds
 FM-1_7000000 (#216).
 See BUILDING.md for the toolchain and the SDK.
@@ -51,8 +56,11 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                 "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
                 "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_USB_HS", "M1_EMU_MIDI",
-                "ENG_AOT", "ENG_BUF_REUSE", "M1_BENCH", "FM1_PROTO_MODERN_ONLY")   # (FM1_PROTO_MODERN_ONLY=1: a prototype for
-                                    # the owner's FM-1 with MODERN alone, D-1777; refused with --release)
+                "ENG_AOT", "ENG_BUF_REUSE", "M1_BENCH")
+# the images (D-1962): layout -> (FM1_LAYOUT, its index in controls.h CTL_LAYOUT_*: the firmware compiles that layout
+# alone; the stem of its files; its factory region's image). MODERN keeps the names a build had before
+LAYOUTS = {"modern": (1, "matryoshka", "matryoshka-factory.bin"),
+           "legacy": (0, "matryoshka-legacy", "matryoshka-factory-legacy.bin")}
 SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=0 builds it at -Os
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
 # float result rounded as written (no fused multiply-add)
@@ -400,11 +408,12 @@ def fpu_reread(elf, dis, rt, c1):
     return tuple(fpu_merge(t, found, i == 0) for i, t in enumerate(again))
 
 
-def build_app():
+def build_app(stem, layout):
+    """the app of one image: `layout` its FM1_LAYOUT (LAYOUTS), `stem` its files' names in OUT"""
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
         if os.environ.get(switch, "0") not in ("0", "1"):
             raise SystemExit(f"{switch} must be 0 or 1")
-    flags = [*CFLAGS, *FPU_FLAGS, *APP_SIZE_FLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags = [*CFLAGS, *FPU_FLAGS, *APP_SIZE_FLAGS, "-Ifirmware/hal", "-Ifirmware/src", f"-DFM1_LAYOUT={layout}"]
     for flag in APP_SWITCHES:      # unset: defaults in the pinned firmware source
         v = os.environ.get(flag)    # unset: the default in firmware/src/modular.c
         if v in ("0", "1"):
@@ -424,27 +433,27 @@ def build_app():
     size = speed != "0"
     sflags = [f for f in flags if f != "-Os"] + [speed, "-fdata-sections"] if size else flags
     cmain = (("cc", *sflags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-optzns", "-c",
-              FW / "src" / "modular.c", "-o", OUT / "matryoshka.ll") if size else
-             ("cc", *flags, "-c", FW / "src" / "modular.c", "-o", OUT / "matryoshka.o"))
+              FW / "src" / "modular.c", "-o", OUT / f"{stem}.ll") if size else
+             ("cc", *flags, "-c", FW / "src" / "modular.c", "-o", OUT / f"{stem}.o"))
     tc_all(("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
            ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
            ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
            ("cc", "-c", FW / "hal" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"),   # the second core's entry (#271)
            cmain)
     if size:
-        subprocess.run([sys.executable, SRC / "tools" / "size_fns.py", OUT / "matryoshka.ll", OUT / "matryoshka_size.ll",
+        subprocess.run([sys.executable, SRC / "tools" / "size_fns.py", OUT / f"{stem}.ll", OUT / f"{stem}_size.ll",
                         *FAST_TEXT], check=True)
         tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-c",
-           OUT / "matryoshka_size.ll", "-o", OUT / "matryoshka.o")
+           OUT / f"{stem}_size.ll", "-o", OUT / f"{stem}.o")
     if FAST_TEXT:                                       # see FAST_TEXT; the toolchain's objcopy cannot rename
         loc = llvm_objcopy()
         subprocess.run([loc, *[a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")],
-                        OUT / "matryoshka.o"], check=True)
-    elf = OUT / "matryoshka.elf"
+                        OUT / f"{stem}.o"], check=True)
+    elf = OUT / f"{stem}.elf"
     lib = toolchain() / "pi32v2" / "lib" / "r3"     # the FPU's libm and float helpers (FPU_FLAGS)
     libm = [str(lib / "libm.a")] if os.environ.get("M1_BENCH") == "1" else []   # the benchmark's sinf, expf, ...
     tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o",
-       OUT / "fm1_isr.o", OUT / "fm1_cpu1.o", OUT / "matryoshka.o", *libm, str(lib / "libcompiler-rt.a"), "-o", elf)
+       OUT / "fm1_isr.o", OUT / "fm1_cpu1.o", OUT / f"{stem}.o", *libm, str(lib / "libcompiler-rt.a"), "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin", "fasttext.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt, c1 = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
@@ -457,7 +466,7 @@ def build_app():
                                    ("common/bin/objdump", "-d", "-j", ".ram_text", elf),
                                    ("common/bin/objdump", "-d", "-j", ".c1_text", elf))
     dis, rt, c1 = fpu_reread(elf, dis, rt, c1)
-    (OUT / "matryoshka.dis").write_text(dis)
+    (OUT / f"{stem}.dis").write_text(dis)
 
     def symv(name):
         return int(re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M).group(1), 16)
@@ -484,7 +493,7 @@ def build_app():
             img += b"\xff" * (load - APP_XIP - len(img))
             img += blob
     img += b"\xff" * (-len(img) % 4)
-    (OUT / "matryoshka.bin").write_bytes(img)
+    (OUT / f"{stem}.bin").write_bytes(img)
     return bytes(img), syms, dis, (rt, c1)
 
 
@@ -799,7 +808,12 @@ def main():
     ap.add_argument("--release", metavar="X.Y.Z", help="release build: identity FM-1_7MMmmpp, version string vX.Y.Z")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     ap.add_argument("--out-dir", type=Path, help="new, empty output directory within build/ (default: build/)")
+    ap.add_argument("--layout", choices=(*LAYOUTS, "both"), default=os.environ.get("FM1_LAYOUT") or "both",
+                    help="the image of one controls layout, or both (default: $FM1_LAYOUT, else both; D-1962)")
     a = ap.parse_args()
+    if a.layout not in (*LAYOUTS, "both"):
+        ap.error(f"FM1_LAYOUT={a.layout}: use legacy or modern")
+    layouts = tuple(LAYOUTS) if a.layout == "both" else (a.layout,)
     OUT = (SRC / (a.out_dir or Path("build"))).resolve()
     if not OUT.is_relative_to((SRC / "build").resolve()):
         ap.error("--out-dir must be within the repository's build/ directory")
@@ -811,76 +825,84 @@ def main():
     if a.release and (OUT / f"release-{a.release}").exists():
         ap.error("release artifacts already exist; choose a new --out-dir instead of replacing them")
     GEN, LDR = OUT / "gen", OUT / "loader"
-    name = "matryoshka.fwsc"
     check_identity(PRODUCT)
     if a.release:                   # two digits each for major, minor and patch (#216); VERSION: GLO > SYSTEM > INFO, the splash
         if os.environ.get("M1_BENCH") == "1":
             ap.error("M1_BENCH=1 is a measurement build (#950), never a release")
-        if os.environ.get("FM1_PROTO_MODERN_ONLY") == "1":
-            raise SystemExit("--release with FM1_PROTO_MODERN_ONLY=1: a release always keeps CLASSIC and MODERN (D-1777)")
+        if a.layout != "both":
+            ap.error("a release carries both images, LEGACY and MODERN (D-1962): leave out --layout and FM1_LAYOUT")
         PRODUCT, VERSION, FW_VERSION = release_identity(a.release)
-        name = f"matryoshka-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
     OUT.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(2) as ex:
-        ota = ex.submit(build_loader).result()
-    img, syms, dis, rt = build_app()
-    errors, notes = check(img, syms, dis, rt)
-    hal_err = mmio_check()
-    errors += hal_err
-    if not hal_err:
-        notes.append("register access: hal/ only (src/, loader/ clean)")
-    for n in notes:
-        print("  ok   ", n)
-    for e in errors:
-        print("  FAIL ", e)
-    if errors:
-        raise SystemExit("build: checks failed")
-    pkg = fm1pkg_make.ufw(fm1pkg_make.flash_image(img, fm1pkg_make.KEY), ota, PRODUCT)
-    (OUT / name).write_bytes(pkg)
-    # the font area's image this firmware needs (#602, firmware/src/font_area.c): next to the package as <name>-font.bin,
-    # its id in the sidecar, so the installers write the font that goes with the firmware
+    # the font area's image both images need (#602, firmware/src/font_area.c): next to the packages as
+    # matryoshka[-X.Y.Z]-font.bin, its id in each sidecar, so the installers write the font that goes with the firmware
     font = FONT_BIN.read_bytes()
     font_id = struct.unpack_from("<I", font, 12)[0]
     want = int(re.search(r"#define FA_ID 0x([0-9A-F]+)u", (FW / "src" / "font_bc.h").read_text())[1], 16)
     if font_id != want:
         raise SystemExit(f"build: {FONT_BIN.relative_to(SRC)} is font {font_id:08x}, font_bc.h needs {want:08x}: run tools/gen_font.py")
-    font_name = f"{Path(name).stem}-font.bin"
-    (OUT / font_name).write_bytes(font)
-    # the package's image is encrypted: its version goes in a sidecar for web/scripts/sync-firmware.mjs (x.fwsc -> x.json)
+    with ThreadPoolExecutor(2) as ex:
+        ota = ex.submit(build_loader).result()
+    hal_err = mmio_check()
     version = VERSION or re.search(r'#define FELUCCA_VERSION "([^"]+)"', (FW / "src" / "modular.c").read_text())[1]
-    side = json.dumps({"version": version, "product": PRODUCT, "size": len(pkg), "sha256": hashlib.sha256(pkg).hexdigest(),
-                       "app_sha256": hashlib.sha256(img).hexdigest(), "font": f"{font_id:08x}",
-                       "build": {"ENG_AOT": int(os.environ.get("ENG_AOT", "0")),
-                                 "ENG_RAMCODE": int(RAMCODE),
-                                 "ENG_BUF_REUSE": int(os.environ.get("ENG_BUF_REUSE", "1")),
-                                 "FELUCCA_SPEED": os.environ.get("FELUCCA_SPEED", SPEED),
-                                 # Missing overrides use defaults in the recorded source commit.
-                                 "defines": {k: os.environ[k] for k in APP_SWITCHES
-                                             if os.environ.get(k) in ("0", "1")},
-                                 "FELUCCA_USB_LAYOUT": os.environ.get("FELUCCA_USB_LAYOUT")
-                                     if os.environ.get("FELUCCA_USB_LAYOUT") in ("0", "1", "2", "3") else None}})
-    (OUT / name).with_suffix(".json").write_text(side)
+    built = []                      # (layout, package name, package, app name, app, sidecar)
+    for lay in layouts:             # each image's app, its checks (the slot, RAM, pool, stacks: per image) and package
+        index, stem, factory = LAYOUTS[lay]
+        print(f"{lay.upper()} image ({stem}, FM1_LAYOUT={index})")
+        img, syms, dis, rt = build_app(stem, index)
+        errors, notes = check(img, syms, dis, rt)
+        errors += hal_err
+        if not hal_err:
+            notes.append("register access: hal/ only (src/, loader/ clean)")
+        for n in notes:
+            print("  ok   ", n)
+        for e in errors:
+            print("  FAIL ", e)
+        if errors:
+            raise SystemExit(f"build: {lay.upper()} image: checks failed")
+        name = f"{stem}-{a.release}.fwsc" if a.release else f"{stem}.fwsc"
+        pkg = fm1pkg_make.ufw(fm1pkg_make.flash_image(img, fm1pkg_make.KEY), ota, PRODUCT)
+        (OUT / name).write_bytes(pkg)
+        # the package's image is encrypted: its version, layout and factory region's image (web/public/firmware) go in a
+        # sidecar for web/scripts/sync-firmware.mjs (x.fwsc -> x.json) and the installers
+        side = json.dumps({"version": version, "product": PRODUCT, "layout": lay, "factory": factory, "size": len(pkg),
+                           "sha256": hashlib.sha256(pkg).hexdigest(),
+                           "app_sha256": hashlib.sha256(img).hexdigest(), "font": f"{font_id:08x}",
+                           "build": {"ENG_AOT": int(os.environ.get("ENG_AOT", "0")),
+                                     "ENG_RAMCODE": int(RAMCODE),
+                                     "ENG_BUF_REUSE": int(os.environ.get("ENG_BUF_REUSE", "1")),
+                                     "FELUCCA_SPEED": os.environ.get("FELUCCA_SPEED", SPEED),
+                                     # Missing overrides use defaults in the recorded source commit.
+                                     "defines": {k: os.environ[k] for k in APP_SWITCHES
+                                                 if os.environ.get(k) in ("0", "1")},
+                                     "FELUCCA_USB_LAYOUT": os.environ.get("FELUCCA_USB_LAYOUT")
+                                         if os.environ.get("FELUCCA_USB_LAYOUT") in ("0", "1", "2", "3") else None}})
+        (OUT / name).with_suffix(".json").write_text(side)
+        print(f"app      {OUT / f'{stem}.bin'}  {len(img)} B")
+        print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
+        built.append((lay, name, pkg, f"{stem}-{a.release}-app.bin", bytes(img), side))
+    font_name = f"matryoshka-{a.release}-font.bin" if a.release else "matryoshka-font.bin"
+    (OUT / font_name).write_bytes(font)
     att = SRC / "assets" / "samples-cc0" / "ATTRIBUTION.txt"
     if att.exists():
         shutil.copy(att, OUT / "ATTRIBUTION.txt")
-    print(f"app      {OUT / 'matryoshka.bin'}  {len(img)} B")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
-    print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
     print(f"font     {OUT / font_name}  {len(font)} B, font {font_id:08x}")
-    if a.release:                   # what a release carries: the package, the app, the font and every licence they need
+    if a.release:                   # what a release carries: both packages and apps, the font and every licence they need
         rel = OUT / f"release-{a.release}"
         (rel / "LICENSES").mkdir(parents=True)
-        app = f"matryoshka-{a.release}-app.bin"
-        (rel / name).write_bytes(pkg)
-        (rel / app).write_bytes(img)
+        sums = []
+        for _, name, pkg, app, img, side in built:
+            (rel / name).write_bytes(pkg)
+            (rel / app).write_bytes(img)
+            (rel / name).with_suffix(".json").write_text(side)
+            sums += [(name, pkg), (app, img)]
         (rel / font_name).write_bytes(font)
-        (rel / name).with_suffix(".json").write_text(side)
         (rel / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n"
-                                                for n, b in ((name, pkg), (app, bytes(img)), (font_name, font))))
+                                                for n, b in (*sums, (font_name, font))))
         # only the texts for what the package embeds (LICENSING.md): the JieLi SDK files, LCD font bitmaps, rate-envelope implementation and the DX7's msfa
         for f in (SRC / "LICENSES" / "Apache-2.0.txt", SRC / "web" / "public" / "fonts" / "OFL-BarlowCondensed.txt", SRC / "LICENSES" / "BSD-3-Clause-ymfm.txt", SRC / "LICENSES" / "Apache-2.0-msfa.txt"):
             shutil.copy(f, rel / "LICENSES" / f.name)

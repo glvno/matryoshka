@@ -2660,32 +2660,10 @@ int main(void)
     cfg_defaults();
     check("  FACTORY RESET's defaults: ASK TO SAVE ON", !cfg.ask_off);
     glo_to(MP_UPDATE);
-    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >; CONTROLS CLASSIC on K3 (D-1955)", menu_pg == MP_UPDATE
-          && pages_now()->nrows == 3u && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS
-          && pages_now()->par[2] == MR_CONTROLS && cfg.layout == 0u && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")
-          && on_screen("TURN >") && on_screen("CONTROLS") && on_screen("CLASSIC") && hc_menu_run());
-    {                                               /* CONTROLS (#552): K3 right MODERN, at once, the bar says how to see it;
-                                                     * left CLASSIC again (the settings record: settings_versions_test.c) */
-        gt_due = 0;
-        enc(4, 1);
-        check("K3 right: CONTROLS MODERN, the bar says so, its table dispatches, kept without SAVE", cfg.layout == 1u
-              && on_screen("MODERN") && ctl_lay() == &CTL_LAYOUT_MODERN && gt_due);
-        gt_due = 0;
-        enc(4, -1);
-        check("  left: CLASSIC again, kept without SAVE (the owner's GAUZE build came back MODERN after a restart)",
-              cfg.layout == 0u && ctl_lay() == &CTL_LAYOUT_CLASSIC && gt_due);
-        {
-            __typeof__(cfg) keep = cfg;
-            uint8_t mono = out_mono, off = out_off;
-            cfg.layout = 1;
-            cfg_defaults();                         /* (FACTORY RESET's settings: main.c defaults_now) */
-            check("  FACTORY RESET keeps the layout chosen (the owner, #552: only a first install picks it)", cfg.layout == 1u);
-            cfg = keep;
-            out_mono = mono;
-            out_off = off;
-        }
-        later(2100);                                /* (the bar's word on it gone) */
-    }
+    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >; no CONTROLS (an image has one layout, D-194)",
+          menu_pg == MP_UPDATE && pages_now()->nrows == 2u && pages_now()->par[0] == MR_UPDATE
+          && pages_now()->par[1] == MR_DEFAULTS && pages_now()->par[2] == MR_COUNT && on_screen("UPDATE MODE")
+          && on_screen("FACTORY RESET") && on_screen("TURN >") && hc_menu_run());
     glo_to(MP_INFO);
     check("SYSTEM > INFO: a list, not a page, under the area's header; the footer", menu_pg == MP_INFO && !menu_page() && on_screen("BANK SLOTS")
           && on_screen("VERSION") && on_screen_whole("SYSTEM") && on_screen_whole("INFO") && px(2, 2) == P_SAND && px(2, FOOT_Y + 2u) == P_SAND);

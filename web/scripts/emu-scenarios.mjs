@@ -47,7 +47,7 @@ import { hz, parseWav, startCapture, toneLevel } from './audio-capture.mjs';
 import { CHECK_SCENARIOS, checkScenarios } from './device-check.mjs';
 import { EmuChannel } from './emu-channel.mjs';
 import { acquireEmulatorSlot, withDeadline } from './emu-slot.mjs';
-import { runEmulatorProcess } from './emu-process.mjs';
+import { factoryFor, runEmulatorProcess } from './emu-process.mjs';
 import { mergeShards, partOf, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -378,7 +378,7 @@ class RigTarget extends Target {
 class Emu extends Target {
   constructor(bin, fw) {
     super();
-    this.proc = own(spawn(bin, ['serve', fw, '--name', PORT_NAME, '--factory', join(ROOT, 'web/public/firmware/matryoshka-factory.bin')],
+    this.proc = own(spawn(bin, ['serve', fw, '--name', PORT_NAME, '--factory', factoryFor(ROOT, fw)],   // (the image's, D-1962)
       { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] }));
     this.cutSysex = 0;
     this.channel = new EmuChannel(this.proc, { onComment: (line) => {

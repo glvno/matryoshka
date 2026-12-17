@@ -136,45 +136,37 @@ jobs:
         working-directory: web
         run: |
           npm run export-defs
-          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/factory-sets.json ../README.md || { echo "::error::defs.h / presets.h / factory_tier.h / controls.h / aot_gen.h / test/factory_region.h / test/choice_names.h / the factory region's image and manifest / the README's controls are stale: run 'npm run export-defs' and commit"; exit 1; }
+          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/factory-sets.json ../README.md || { echo "::error::defs.h / presets.h / factory_tier.h / controls.h / aot_gen.h / test/factory_region.h / test/choice_names.h / the factory regions' images and manifest / the README's controls are stale: run 'npm run export-defs' and commit"; exit 1; }
       - name: the screen type and the font area's image are current (#602)
         run: |
           python3 tools/gen_font.py
           git diff --exit-code firmware/src/font_bc.h web/public/firmware/matryoshka-font.bin || { echo "::error::font_bc.h / the font area's image are stale: run 'python3 tools/gen_font.py' and commit"; exit 1; }
-      # controls-redesign only (D-1778, revert before merging to main): every device build of this branch is a prototype
-      # for GAUZE, so the device image, its budget and the emulator bridge build MODERN-only (FM1_PROTO_MODERN_ONLY=1,
-      # D-1777); the host checks below run on both layouts with the committed generated files
-      - name: controls-redesign only, the device build MODERN-only (D-1778)
-        if: github.ref_name == 'controls-redesign' || github.base_ref == 'controls-redesign'
-        working-directory: web
-        run: |
-          echo FM1_PROTO_MODERN_ONLY=1 >> "$GITHUB_ENV"
-          mkdir -p ../build/both-gen && (cd .. && cp --parents firmware/src/factory_tier.h firmware/test/factory_region.h web/public/firmware/matryoshka-factory.bin web/public/firmware/factory-sets.json build/both-gen/)
-          FM1_PROTO_MODERN_ONLY=1 npm run export-defs
-          mkdir -p ../build && cp public/firmware/matryoshka-factory.bin ../build/matryoshka-factory-modern-only.bin
-          echo "MODERN-only prototype build (FM1_PROTO_MODERN_ONLY=1, D-1777): CLASSIC left out; never a release. Install with build/matryoshka-factory-modern-only.bin as its factory region. CLASSIC = reinstall 1.44.0." > ../build/MODERN-ONLY.txt
-      - name: build the firmware, no warnings, pool headroom >= 8 KB
+      # D-1962, D-1780: one image per controls layout, MODERN (matryoshka.*) and LEGACY (matryoshka-legacy.*), from the
+      # same source, each with its own build checks and log (the budget report measures each)
+      - name: build both images, no warnings, pool headroom >= 8 KB
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
           mkdir -p build
-          python3 tools/build.py 2>&1 | tee build/build.log
-          test "${PIPESTATUS[0]}" -eq 0
-          if grep -E "warning:" build/build.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings"; exit 1; fi
-      - name: the build's space for the budget report (tools/budget_report.py, D-1195)
-        run: python3 tools/budget_report.py measure --out build/budget.json
+          for lay in modern legacy; do
+            log=build/build.log; if [ "$lay" = legacy ]; then log=build/build-legacy.log; fi
+            python3 tools/build.py --layout "$lay" 2>&1 | tee "$log"
+            test "${PIPESTATUS[0]}" -eq 0
+            if grep -E "warning:" "$log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($lay)"; exit 1; fi
+          done
+          cp web/public/firmware/matryoshka-factory.bin web/public/firmware/matryoshka-factory-legacy.bin build/
+      - name: each image's space for the budget report (tools/budget_report.py, D-1195)
+        run: |
+          python3 tools/budget_report.py measure --out build/budget.json
+          python3 tools/budget_report.py measure --log build/build-legacy.log --factory build/matryoshka-factory-legacy.bin --out build/budget-legacy.json
       - uses: actions/upload-artifact@v4
         with:
           name: matryoshka-budget
-          path: build/budget.json
+          path: |
+            build/budget.json
+            build/budget-legacy.json
           if-no-files-found: error
       - name: Host checks selected for this scope
-        env:
-          FM1_PROTO_MODERN_ONLY: ""
-        run: |
-          if [ -d build/both-gen ]; then mkdir -p build/proto-gen && cp --parents firmware/src/factory_tier.h firmware/test/factory_region.h web/public/firmware/matryoshka-factory.bin web/public/firmware/factory-sets.json build/proto-gen/ && cp -r build/both-gen/. .; fi
-          r=0; python3 tools/ci_checks.py run --area firmware || r=$?
-          if [ -d build/proto-gen ]; then cp -r build/proto-gen/. .; fi
-          exit $r
+        run: python3 tools/ci_checks.py run --area firmware
       # controls-redesign only (D-1776): the owner's test packages are uploaded even when a host check is red; the run
       # stays red, and emu:smoke on the exact bytes still comes before any install (D-153). Revert before merging to main.
       - uses: actions/upload-artifact@v4
@@ -185,10 +177,13 @@ jobs:
             build/matryoshka.fwsc
             build/matryoshka.json
             build/matryoshka.bin
+            build/matryoshka-legacy.fwsc
+            build/matryoshka-legacy.json
+            build/matryoshka-legacy.bin
             build/matryoshka-font.bin
+            build/matryoshka-factory.bin
+            build/matryoshka-factory-legacy.bin
             build/ui-preview.png
-            build/matryoshka-factory-modern-only.bin
-            build/MODERN-ONLY.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -197,18 +192,22 @@ jobs:
           path: |
             build/matryoshka.elf
             build/matryoshka.dis
+            build/matryoshka-legacy.elf
+            build/matryoshka-legacy.dis
           if-no-files-found: error
-      - name: the emulator bridge's build (M1_EMU_MIDI=1, never installed; docs/EMULATOR.md, #290)
+      - name: the emulator bridge's build of both images (M1_EMU_MIDI=1, never installed; docs/EMULATOR.md, #290)
         if: ${{ !cancelled() }}
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
-          sha256sum build/matryoshka.bin | tee build/normal.sha256
-          M1_EMU_MIDI=1 python3 tools/build.py 2>&1 | tee build/build-emu.log
+          sha256sum build/matryoshka.bin build/matryoshka-legacy.bin | tee build/normal.sha256
+          M1_EMU_MIDI=1 python3 tools/build.py --out-dir build/bridge 2>&1 | tee build/build-emu.log
           test "${PIPESTATUS[0]}" -eq 0
           if grep -E "warning:" build/build-emu.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings (M1_EMU_MIDI=1)"; exit 1; fi
           mkdir -p build/emu-midi
-          cp build/matryoshka.bin build/emu-midi/matryoshka-emu.bin
-          cp build/matryoshka.elf build/emu-midi/matryoshka-emu.elf
+          for stem in matryoshka matryoshka-legacy; do
+            cp "build/bridge/$stem.bin" "build/emu-midi/$stem-emu.bin"
+            cp "build/bridge/$stem.elf" "build/emu-midi/$stem-emu.elf"
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -242,8 +241,8 @@ jobs:
           path: build/variants/
           if-no-files-found: error
 
-  # D-1195: this run's space against the release budget (tools/budget135.json) and main's last green run, in the job
-  # summary and, on a pull request, in one comment each run updates (also when a later step of the build failed). It warns;
+  # D-1195: this run's space against the release budget (tools/budget135.json) and main's last green run, each image's
+  # (D-1962), in the job summary and, on a pull request, in one comment each run updates (also when a later step of the build failed). It warns;
   # the build's own floors fail the build.
   budget:
     needs: build
@@ -275,8 +274,11 @@ jobs:
           done
       - name: the report
         if: steps.measure.outcome == 'success'
-        run: |
-          python3 tools/budget_report.py report --main build/main/budget.json --out build/budget.md
+        run: |   # (each image against the same budget, D-1962; main's LEGACY column once main has budget-legacy.json)
+          for img in "" -legacy; do
+            python3 tools/budget_report.py report --current "build/budget$img.json" --main "build/main/budget$img.json" --out "build/budget$img.part"
+          done
+          { echo '#### MODERN image (matryoshka.fwsc)'; cat build/budget.part; echo; echo '#### LEGACY image (matryoshka-legacy.fwsc)'; cat build/budget-legacy.part; } > build/budget.md
           cat build/budget.md >> "$GITHUB_STEP_SUMMARY"
       - name: the pull request's budget comment
         if: github.event_name == 'pull_request' && steps.measure.outcome == 'success'
@@ -328,13 +330,16 @@ jobs:
         with:
           name: matryoshka-emu-midi
           path: build/ci/emu-midi
-      - name: emu:boot, with the bridge build's link checks
+      # both images boot (D-1780); emu:smoke scripts LEGACY's controls, so it runs on the LEGACY image
+      - name: emu:boot, each image with its bridge build's link checks
         working-directory: web
-        run: npm run emu:boot -- ../build/ci/matryoshka.bin --link ../build/ci/emu-midi/matryoshka-emu.bin
-      - name: emu:smoke
+        run: |
+          npm run emu:boot -- ../build/ci/matryoshka.bin --link ../build/ci/emu-midi/matryoshka-emu.bin
+          npm run emu:boot -- ../build/ci/matryoshka-legacy.bin --link ../build/ci/emu-midi/matryoshka-legacy-emu.bin
+      - name: emu:smoke (the LEGACY image)
         if: ${{ !cancelled() }}
         working-directory: web
-        run: npm run emu:smoke -- ../build/ci/matryoshka.bin
+        run: npm run emu:smoke -- ../build/ci/matryoshka-legacy.bin
       # (one archive: the snapshots' names hold colons, which an artifact refuses)
       - name: the boot and smoke snapshots
         if: ${{ !cancelled() }}
@@ -396,9 +401,9 @@ jobs:
         with:
           name: emu-timings
           path: build/emu-timings
-      - name: emu:scenarios, part ${{ matrix.part }} of 4
+      - name: emu:scenarios, part ${{ matrix.part }} of 4, on the LEGACY image (they script its controls)
         working-directory: web
-        run: npm run emu:scenarios -- ../build/ci/emu-midi/matryoshka-emu.bin --part ${{ matrix.part }}/4 --timings ../build/emu-timings/timings.json
+        run: npm run emu:scenarios -- ../build/ci/emu-midi/matryoshka-legacy-emu.bin --part ${{ matrix.part }}/4 --timings ../build/emu-timings/timings.json
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

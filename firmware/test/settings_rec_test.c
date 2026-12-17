@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The settings record's CONTROLS (#552): byte 4 bit 7, 0 CLASSIC. A record from before (every release wrote bit 7 as 0)
- * reads as CLASSIC with its other settings as they were; MODERN written is MODERN read back (a restart keeps it), and its
- * bit leaves byte 4's other settings alone. FACTORY RESET keeping it: panel_test.c (ui.c cfg_defaults). Builds
- * firmware/src/settings_rec.h, main.c's own, with the few things it reads stubbed */
+/* The settings record's byte 4 bit 7 (D-1962): the layout of the image that wrote it, 0 LEGACY (as every release before
+ * the two images wrote it), 1 MODERN; it leaves byte 4's other settings alone, and nothing reads it, so a record either
+ * image wrote reads the same in both (an image has one layout, D-194). Builds firmware/src/settings_rec.h, main.c's own,
+ * with the few things it reads stubbed */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,8 +25,10 @@ static uint8_t co_set_transport_in(uint8_t d) { return !(d >> 4 & 1u); }
 static void gt_pack(uint8_t *d) { d[5] = 120; d[7] = 0; }
 static void gt_unpack(const uint8_t *d, uint32_t len) { (void)d; (void)len; }
 static struct {
-    uint8_t leds, accel, quick, editor_ignore, clock_in, clock_out, transport_in, transport_out, ch, midi_out, count_in, layout;
+    uint8_t leds, accel, quick, editor_ignore, clock_in, clock_out, transport_in, transport_out, ch, midi_out, count_in;
 } cfg;
+static uint32_t image;                          /* (ui.c CTL_LAYOUT: the image's layout, 0 LEGACY, 1 MODERN) */
+#define CTL_LAYOUT image
 static uint32_t cur_preset, sel, bank_set;
 static uint8_t bank_fmt, out_mono, out_off;
 static int32_t octave;
@@ -43,32 +45,21 @@ int main(void)
     out_mono = 2;
     click = ENG_CLICK_OFF;
     settings_pack(d);
-    check("CLASSIC writes byte 4 bit 7 clear (as every release before it wrote it)", !(d[4] & 0x80u));
+    check("LEGACY writes byte 4 bit 7 clear (as every release before the two images wrote it)", !(d[4] & 0x80u));
     memcpy(was, d, sizeof d);
-    cfg.layout = 1;
-    cfg.accel = 0;
-    settings_unpack(d, SET_LEN, &slot, &module);
-    check("a record from before reads as CLASSIC, its other settings of byte 4 as they were", cfg.layout == 0u && cfg.accel == 1u
-          && cfg.quick == 1u && cfg.editor_ignore == 1u && out_mono == 2u && click == ENG_CLICK_OFF);
-    d[4] = 0;                                   /* (the oldest records: byte 4 the knob accel alone) */
-    cfg.layout = 1;
-    settings_unpack(d, SET_MIN, &slot, &module);
-    check("  a 12-byte record too", cfg.layout == 0u);
-    cfg.layout = 1;
-    cfg.accel = 1;
-    cfg.quick = 1;
-    cfg.editor_ignore = 1;
-    out_mono = 2;
-    click = ENG_CLICK_OFF;
+    image = 1;
     settings_pack(d);
-    check("MODERN writes bit 7, the rest of byte 4 as CLASSIC wrote it", (d[4] & 0x80u) && (d[4] & 0x7Fu) == (was[4] & 0x7Fu));
-    cfg.layout = 0;
-    settings_unpack(d, SET_LEN, &slot, &module);
-    check("  read back (the next power-on): MODERN", cfg.layout == 1u);
-    cfg.layout = 0;
-    settings_pack(d);
-    settings_unpack(d, SET_LEN, &slot, &module);
-    check("CLASSIC again: read back CLASSIC", cfg.layout == 0u && !(d[4] & 0x80u));
+    check("MODERN writes bit 7, the rest of the record as LEGACY wrote it", (d[4] & 0x80u) && (d[4] & 0x7Fu) == (was[4] & 0x7Fu)
+          && !memcmp(d, was, 4) && !memcmp(d + 5, was + 5, SET_LEN - 5));
+    for (image = 0; image < 2u; image++) {         /* (either image reads what either wrote the same: bit 7 is not read) */
+        uint8_t back[SET_LEN];
+        cfg.accel = 0;
+        settings_unpack(d, SET_LEN, &slot, &module);
+        settings_pack(back);
+        check(image ? "  MODERN reads MODERN's record: byte 4's settings as written" : "  LEGACY reads MODERN's record: byte 4's settings as written",
+              cfg.accel == 1u && cfg.quick == 1u && cfg.editor_ignore == 1u && out_mono == 2u && click == ENG_CLICK_OFF
+              && (back[4] & 0x7Fu) == (d[4] & 0x7Fu) && (back[4] >> 7) == image);
+    }
     printf(fails ? "settings record test FAILED\n" : "settings record test: all ok\n");
     return fails != 0;
 }

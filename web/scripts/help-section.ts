@@ -38,8 +38,13 @@ const bytesOf = (s: string, what: string): number[] => [...s].map((c) => {
   return k;
 });
 
-/** today's: controls.ts's lines and tabs, the GUIDE (each GUIDE line checked against D-200's rules) */
-export function helpText(): HelpText {
+/** an image's controls layout (D-1962: one firmware image per layout, tools/build.py FM1_LAYOUT), its factory region
+ *  holding that layout's tabs alone; undefined: both, the host tests' build (test/factory_region.h) */
+export type ImageLayout = 'legacy' | 'modern';
+
+/** today's: controls.ts's lines and tabs, the GUIDE (each GUIDE line checked against D-200's rules); for one image's
+ *  `layout`, the other layout's tabs empty and the lines only they show blank */
+export function helpText(layout?: ImageLayout): HelpText {
   const { lines, tabs } = sheetLines();
   GUIDE.forEach((l, i) => {
     if (l.length > GUIDE_COLS + 1) throw new Error(`help: GUIDE line ${i} "${l}" is longer than ${GUIDE_COLS} characters`);
@@ -47,9 +52,9 @@ export function helpText(): HelpText {
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
   let flat = tabs.flat(2), specs = lines.map((l) => l.spec ?? '');
-  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1777): CLASSIC's tabs empty
-    const half = flat.length / 2;
-    flat = flat.map((l, i) => (i < half ? [] : l));
+  if (layout) {                                      // (CLASSIC's, LEGACY's, tabs first: controls.h HS_*)
+    const half = flat.length / 2, first = layout === 'legacy';
+    flat = flat.map((l, i) => (i < half === first ? l : []));
   }
   const keep = new Set(flat.flat());                 // a line no tab shows: blank (the firmware reads lines only through the
   specs = specs.map((s, i) => (keep.has(i) ? s : ''));   // tabs, fc_help_str), every index kept

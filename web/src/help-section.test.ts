@@ -11,6 +11,7 @@ import { mcUnpack } from '../scripts/factory-coder';
 import { HELP_BLOCK, helpSection, helpSig, helpSigs, helpText, type HelpText } from '../scripts/help-section';
 
 const image = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url)));
+const legacyImage = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-factory-legacy.bin', import.meta.url)));
 const tierH = readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8');
 
 /** a section (its trailer last) read back: the strings and the tabs, as the firmware reads them */
@@ -53,12 +54,25 @@ describe('the HELP section (D-1466)', () => {
     const t = helpText(), raw = t.strings.reduce((n, s) => n + s.length + 1, 0);
     expect(helpSection(t).length).toBeLessThan(raw * 0.65);
   });
-  it('is in today\'s image before the logo, with the signature the firmware compiles in', () => {
-    const sig = Number.parseInt(/FC_HELP_SIG 0x([0-9a-f]{8})u/.exec(tierH)![1], 16);
-    expect(helpSigs(image)).toEqual([sig]);
-    expect(helpSig(helpText())).toBe(sig);
-    const v = new DataView(image.buffer, image.byteOffset), end = 64 + v.getUint32(12, true) - v.getUint16(60, true), s = helpSection();
-    expect(Array.from(image.subarray(end - s.length, end))).toEqual(Array.from(s));
+  it('is in each image\'s region before the logo, with the signature that image\'s firmware compiles in (D-1962)', () => {
+    for (const [lay, img] of [['modern', image], ['legacy', legacyImage]] as const) {
+      const sig = Number.parseInt(new RegExp(`FC_HELP_SIG_${lay.toUpperCase()} 0x([0-9a-f]{8})u`).exec(tierH)![1], 16);
+      expect(helpSigs(img)).toEqual([sig]);
+      expect(helpSig(helpText(lay))).toBe(sig);
+      const v = new DataView(img.buffer, img.byteOffset), end = 64 + v.getUint32(12, true) - v.getUint16(60, true), s = helpSection(helpText(lay));
+      expect(Array.from(img.subarray(end - s.length, end))).toEqual(Array.from(s));
+    }
+    expect(Number.parseInt(/FC_HELP_SIG_BOTH 0x([0-9a-f]{8})u/.exec(tierH)![1], 16)).toBe(helpSig(helpText()));   // (the host tests')
+  });
+  it('holds one layout\'s tabs in each image: the other\'s empty, the lines only they show blank', () => {
+    const both = helpText(), half = both.tabs.length / 2;
+    for (const [lay, mine] of [['legacy', 0], ['modern', 1]] as const) {
+      const t = helpText(lay);
+      expect(t.tabs).toEqual(both.tabs.map((l, i) => (Math.floor(i / half) === mine ? l : [])));
+      const shown = new Set(t.tabs.flat());
+      expect(t.strings.slice(0, t.nlines).every((s, i) => (shown.has(i) ? s === both.strings[i] : s === ''))).toBe(true);
+      expect(t.strings.slice(t.nlines)).toEqual(both.strings.slice(both.nlines));   // (the GUIDE in both)
+    }
   });
   it('changes its signature with any word, line or tab', () => {
     const t = helpText(), sig = helpSig(t);

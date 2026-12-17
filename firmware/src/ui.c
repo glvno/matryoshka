@@ -39,8 +39,8 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_CONTROLS, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_ASK:
-                                         * ASK TO SAVE, D-908; MR_CONTROLS: the layout; MR_BPM: the tempo alone, MODERN's TIME >
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_ASK:
+                                         * ASK TO SAVE, D-908; MR_BPM: the tempo alone, MODERN's TIME >
                                          * TEMPO K1; MR_SWING_NOTE and MR_CLEAR_ALL the track's second four on MODERN's TRACKS,
                                          * seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
@@ -102,20 +102,18 @@ static struct {
     uint8_t ask_off;                    /* ASK TO SAVE at OFF (D-908): a patch change on the panel loads without SAVE CHANGES?
                                          * (help_ui.c ask_first), its unsaved changes dropped; 0 (ON) as made; kept in the
                                          * settings extension */
-    uint8_t layout;                     /* GLO > SYSTEM > UPDATE > CONTROLS (#552, D-1955): 0 CLASSIC, 1 MODERN (controls.h
-                                         * CTL_LAYOUT_*: panel.c dispatches from its table, the hints, the held layers and the
-                                         * controls sheet are its own); the settings record's byte 4 bit 7, so a record from
-                                         * before reads as CLASSIC; FACTORY RESET keeps it */
+    uint8_t layout;                     /* the host tests' and the editor's Emu FM-1's controls layout (#552): 0 CLASSIC (LEGACY),
+                                         * 1 MODERN (controls.h CTL_LAYOUT_*: panel.c dispatches from its table, the hints, the
+                                         * held layers and the controls sheet are its own). A device image has one layout,
+                                         * FM1_LAYOUT (below), and no setting for it (D-194, D-1962) */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0, 0};
-#ifdef FM1_PROTO_MODERN_ONLY                   /* a prototype build for the owner's FM-1 (D-1777): MODERN alone, CLASSIC's
-                                                 * paths and tables compiled out; never a release (tools/build.py) */
-#define ctl_modern 1
-#define CTL_LAYOUT 1u
-#define FM1_MODERN_ONLY_ON 1
-#else
-#define ctl_modern (cfg.layout != 0u)          /* the MODERN layout is the one in use */
-#define CTL_LAYOUT ((uint32_t)cfg.layout)      /* .. its index (controls.h CTL_LAYOUT_*) */
-#define FM1_MODERN_ONLY_ON 0
+#ifdef FM1_LAYOUT                              /* a device image (tools/build.py, D-1962): one layout, FM1_LAYOUT its index,
+                                                 * the other's paths and tables compiled out */
+#define ctl_modern (FM1_LAYOUT != 0)           /* the MODERN layout is the one in use */
+#define CTL_LAYOUT ((uint32_t)FM1_LAYOUT)      /* .. its index (controls.h CTL_LAYOUT_*) */
+#else                                          /* (the host tests and the Emu FM-1: both, cfg.layout picks) */
+#define ctl_modern (cfg.layout != 0u)
+#define CTL_LAYOUT ((uint32_t)cfg.layout)
 #endif
 static uint32_t lay_lock_bit;                  /* MODERN: the button (a matrix id's bit) whose layer is locked open (a layer
                                                  * held + HOME, panel.c): it counts as held until HOME again or its tap, 0 none */

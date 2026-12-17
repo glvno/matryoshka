@@ -901,8 +901,8 @@ static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
     {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
-    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_CONTROLS, MR_COUNT}};   /* (CONTROLS on UPDATE's K3:
-                                                         * PANEL's K4 is ASK TO SAVE, D-908, D-1955) */
+    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};   /* (no CONTROLS: each image
+                                                         * has one layout, D-194) */
 /* MODERN's TIME > TEMPO and TIME > RECORD (#552 stage 2: PLAY's and REC's layers show them): the tempo alone on K1 and
  * GLOBAL or PATCH on K4 (TEMPO IS); COUNT-IN with REC's settings, PREVIEW (ROW PREVIEW, which step record's notes follow
  * too) */
@@ -919,10 +919,6 @@ static const ppage_t *menu_rows_page(void)
     pg_menu.nrows = 0;
     for (k = 0; k < PG_ROWS; k++) {
         r = ctl_modern && menu_pg <= MP_RECORD ? MENU_ROWS_M[menu_pg][k] : MENU_ROWS[menu_pg][k];
-#ifdef CTL_FROZEN
-        if (r == MR_CONTROLS)                           /* (dispatch_diff.c: CLASSIC as 1.43 had it, with no layout to switch) */
-            r = MR_COUNT;
-#endif
         pg_menu.mod[k] = SETTING_ROW;
         pg_menu.par[k] = (uint8_t)r;
         pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ctl_modern && r == MR_TEMPO
@@ -957,7 +953,6 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
          : row == MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
-         : row == MR_CONTROLS ? CTL_LAYOUT * width
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_ASK ? !cfg.ask_off : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }
@@ -1749,7 +1744,7 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
         text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, h->off & 2u ? P_DIM : c[HDC_INK]);
         if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's; in MODERN
                                                          * every section has its row (D-1954): none to count, one unlit
-                                                         * dash (CLASSIC's sandbox header as main's: D-1778) */
+                                                         * dash (LEGACY's sandbox header as 1.44's: D-1961) */
             dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd ? h->nd : ctl_modern, h->nd ? h->cd : -1, c[HDC_D1], c[HDC_D1_OFF]);
             dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : ctl_modern, h->ng ? h->cg : -1, c[HDC_D2],
                         c[HDC_D2_OFF]);
