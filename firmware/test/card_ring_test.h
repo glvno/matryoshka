@@ -1,0 +1,133 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 glvno */
+/* MODERN under a card, the hold ring and the held step (the statechart spike's agreement run, F1..F5): each a directed
+ * path from that run, checked on the FM-1's state. Included by panel_test.c after held_test.h (its helpers, g1_notes) and
+ * controls_test.h (ct_enter, ct_key) */
+
+static int card_notes_out(void)
+{
+    int i, n = 0;
+    for (i = 0; i < mlen; i++)
+        n += (mlog[i][0] & 0xF0u) == 0x90u;
+    return n;
+}
+
+static void card_ring_suite(void)
+{
+    uint32_t B1, W, l0;
+    int n0, ok;
+    cfg.layout = 1;
+
+    /* F1: OCT under a held verb, then the sheet over it (the OCT pair): the verb let go, its keys play under the sheet (D-245) */
+    if (ct_enter(HS_DRUM, 0)) {
+        held_down(BTN_SEQ, 50u);
+        held_down(BTN_OCT_UP, 50u);                 /* (SEQ's keys to their next page) */
+        held_down(BTN_OCT_DOWN, 50u);               /* (the pair: the sheet) */
+        ok = help_on == HELP_SHEET;
+        held_up(BTN_SEQ);
+        held_up(BTN_OCT_DOWN);
+        held_up(BTN_OCT_UP);
+        mlen = 0;
+        ct_key(ct_black(0), 1);
+        check("MODERN: SEQ + OCT+ then the OCT pair opens the sheet; SEQ let go, a black key under the sheet plays its note "
+              "(the verb's page of keys back to the first)", ok && g1s.verb_pg == 0u && card_notes_out() > 0);
+        ct_key(ct_black(0), 0);
+        tap(BTN_HOME);
+    } else
+        check("MODERN under a card: the drum grid opens", 0);
+
+    /* F3: on TRACKS, REC + black key's ring, the sheet opened over it: REC let go there stops it; the sheet's close finishes
+     * nothing (D-1916) */
+    if (ct_enter(HS_ENV, 1)) {
+        B1 = ct_black(0);
+        n0 = g1_notes();
+        held_down(BTN_OCT_DOWN, 40u);
+        held_down(BTN_REC, 40u);
+        ct_key(B1, 1);
+        held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet over the ring) */
+        ok = help_on == HELP_SHEET && g1s.ring_t0;
+        held_up(BTN_REC);
+        later(2500u);
+        held_down(BTN_REC, 40u);
+        tap(BTN_HOME);
+        later(100u);
+        check("MODERN: TRACKS, REC + black key held, the sheet opened over the ring; REC let go under it, held again 2.5 s "
+              "later, the sheet closed: nothing cleared, the ring stopped", ok && n0 > 0 && g1_notes() == n0 && !g1s.ring_t0);
+        held_up(BTN_REC);
+        held_up(BTN_OCT_UP);
+        held_up(BTN_OCT_DOWN);
+        ct_key(B1, 0);
+    } else
+        check("MODERN under a card: TRACKS opens", 0);
+    if (ct_enter(HS_ENV, 1)) {                      /* .. REC held through the sheet: it stands still, and finishes after */
+        B1 = ct_black(0);
+        n0 = g1_notes();
+        held_down(BTN_OCT_DOWN, 40u);
+        held_down(BTN_REC, 40u);
+        ct_key(B1, 1);
+        held_down(BTN_OCT_UP, 40u);
+        held_up(BTN_OCT_UP);
+        held_up(BTN_OCT_DOWN);
+        later(2500u);
+        ok = help_on == HELP_SHEET && g1_notes() == n0;
+        tap(BTN_HOME);
+        later(100u);
+        ok &= help_on == 0 && g1_notes() == n0 && g1s.ring_t0;
+        later(RING_MS + 100u);
+        check("  REC held through the sheet: the ring stands still under it (nothing cleared as it closes), then fills and "
+              "clears the track's pattern", ok && n0 > 0 && g1_notes() == 0);
+        held_up(BTN_REC);
+        ct_key(B1, 0);
+    }
+
+    /* F4: a ring begun on TRACKS clears that track's pattern on whatever page it ends, a step in hand there or not */
+    if (ct_enter(HS_ENV, 1)) {
+        B1 = ct_black(0);
+        W = ct_white(CT_STEP);
+        n0 = g1_notes();
+        l0 = (uint32_t)eng_locks_count();
+        held_down(BTN_REC, 40u);
+        held_down(BTN_SEL, 40u);
+        tap(BTN_HOME);                              /* (REC's layer locked open: REC counts as held) */
+        ok = lay_lock_bit == 1u << BTN_REC;
+        held_up(BTN_REC);
+        ct_key(B1, 1);
+        tap(BTN_SEQ);                               /* (TRACKS to STEPS, the ring going on) */
+        ct_key(W, 1);                               /* (SEL + white key: a step in hand) */
+        ok &= page == PAGE_SEQ && hand_on() && g1s.ring_t0;
+        later(RING_MS + 100u);
+        check("MODERN: a ring begun on TRACKS (REC's layer locked) and ended on STEPS with a step in hand clears the "
+              "track's pattern, not the step's locks", ok && n0 > 0 && g1_notes() == 0 && (uint32_t)eng_locks_count() == l0);
+        ct_key(W, 0);
+        ct_key(B1, 0);
+        held_up(BTN_SEL);
+        tap(BTN_HOME);
+    } else
+        check("MODERN: TRACKS opens", 0);
+
+    /* F5: OCT under a verb held after HOME: HOME's layer stays shut, its tap still goes home */
+    if (ct_enter(HS_DRUM, 0)) {
+        held_down(BTN_HOME, 40u);
+        held_down(BTN_SEQ, 40u);
+        tap(BTN_OCT_UP);
+        held_up(BTN_SEQ);
+        later(HL_VIEW_MS + 100u);
+        held_up(BTN_HOME);
+        later(100u);
+        check("MODERN: HOME held, SEQ + OCT+ (its keys' page), SEQ let go: HOME's layer does not open, its release goes to "
+              "the device page", page == 0u && hl_b == HL_NONE);
+    }
+
+    /* F2: STEPS left with a white key down: no step held off its page */
+    if (ct_enter(HS_DRUM, 0)) {
+        W = ct_white(CT_STEP);
+        held_down(BTN_SEQ, 40u);
+        ct_key(W, 1);
+        ok = seq_held >= 0;
+        held_up(BTN_SEQ);
+        check("MODERN: SEQ + a white key on STEPS, SEQ let go: TRACKS, and no step held there", ok && page == PAGE_ENV && seq_held < 0);
+        ct_key(W, 0);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}

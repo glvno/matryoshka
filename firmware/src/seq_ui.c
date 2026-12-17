@@ -2167,9 +2167,10 @@ static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined:
  * cleared in place, the editor told (one step in its undo). A key handler: state only, the bar is the loop's (D-228) */
 #define SEQ_CLEAR_MS 3000u
 static void hand_unlock(void);
-static void seq_clear_press(void)
+/* hand: a step in hand's locks instead of the pattern (MODERN's SEQ + REC, D-1949; the ring never: its track's pattern) */
+static void seq_clear_as(int hand)
 {
-    int mod = seq_module(), hand = ctl_modern && hand_on();   /* (MODERN, a step in hand: its locks instead, D-1949) */
+    int mod = seq_module();
     char name[TRACK_NAME_MAX + 8];
     if (mod < 0)
         return;
@@ -2206,6 +2207,7 @@ static void seq_clear_press(void)
     seq_msg_due = seq_msg_buf;
     seq_msg_ms = SEQ_CLEAR_MS;
 }
+static void seq_clear_press(void) { seq_clear_as(ctl_modern && hand_on()); }
 /* anything else pressed or turned, or SEQ let go, while the clear asks: not cleared */
 static uint32_t song_del_at;
 static void seq_clear_cancel(void)
@@ -2570,6 +2572,12 @@ static void seq_leave(void)
     ent_keys = 0;
     sr_stop();
     hand_drop();                                 /* (a step in hand stays on its page alone) */
+    if (ctl_modern && seq_held >= 0 && !sr_on) { /* MODERN: a white key's step too, its key still down (its release then
+                                                  * switches nothing elsewhere) */
+        vp_release();
+        seq_held = -1;
+        seq_lpg = 0;
+    }
     seq_br_at = seq_br_shown = 0;
     if (seq_page_armed && page != PAGE_SONG) {   /* the page armed its track (#582): on the way out the bar says it stays so,
                                                   * the footer's ARM name has a reason (not on the way to the SONG page,
@@ -4790,12 +4798,16 @@ static void vp_release(void)
 
 /* ---- the ring (MODERN, G1: REC held + a thing's key, D-1916): full at RING_MS it clears the pattern of TRACKS' track n
  * (black key n, its arm as before the press) or deletes SONG's entry n (white key n), each the CLASSIC gesture's work, asked
- * and confirmed at once (seq_clear_press). Letting go of REC or the key before stops it. Drawn in the top bar: the question
- * and a line filling under it */
+ * and confirmed at once (seq_clear_press). Letting go of REC or the key before stops it, under a card too, where it stands
+ * still (ring_card). It does the work of the page it began on, whatever page it ends on. Drawn in the top bar: the
+ * question and a line filling under it */
+#define RING_SONG 0x80u                         /* g1s.ring_n: begun on SONG (an entry), else TRACKS (a track's pattern) */
+static uint32_t ring_seen;                      /* fm1_ms the ring was last looked at (ring_card: a card's time not counted) */
 static void ring_start(uint32_t n)
 {
     g1s.ring_t0 = fm1_ms | 1u;
-    g1s.ring_n = (uint8_t)n;
+    ring_seen = fm1_ms;
+    g1s.ring_n = (uint8_t)(n | (page == PAGE_SONG ? RING_SONG : 0u));
     g1s.ring_x = RING_UNDRAWN;
     erase_key = -1;
 }
@@ -4804,7 +4816,8 @@ static void ring_start(uint32_t n)
 static int song_key(uint32_t n, int side);
 static int ring_thing(void)
 {
-    return page == PAGE_SONG ? song_key(g1s.ring_n, 0) : seq_bk(g1s.ring_n);
+    uint32_t n = g1s.ring_n & ~RING_SONG;
+    return g1s.ring_n & RING_SONG ? song_key(n, 0) : seq_bk(n);
 }
 static void ring_stop(int said)
 {
@@ -4824,6 +4837,7 @@ static void ring_poll(void)
     uint32_t t, x;
     if (!g1s.ring_t0)
         return;
+    ring_seen = fm1_ms;
     t = fm1_ms - (g1s.ring_t0 & ~1u);
     if (!(panel_held >> BTN_REC & 1u)) {         /* (the key's release: panel.c's key_up) */
         ring_stop(t >= RING_ASK_MS);
@@ -4834,23 +4848,23 @@ static void ring_poll(void)
     if (t >= RING_MS) {
         int k = ring_thing(), was = seq_trk;
         g1s.ring_t0 = 0;
-        if (page == PAGE_SONG) {
+        if (g1s.ring_n & RING_SONG) {
             if (k < song_len()) {
                 song_cur = (uint8_t)k;
                 song_del_press();
                 song_del_press();
             }
         } else if (k < eng_steps_count()) {
-            seq_arm_key(g1s.ring_n);                 /* (the press's arm undone: the hold clears instead) */
+            seq_arm_key(g1s.ring_n);                 /* (the press's arm undone: the hold clears instead; ring_n < RING_SONG) */
             seq_trk = (uint8_t)k;
-            seq_clear_press();
-            seq_clear_press();
+            seq_clear_as(0);                     /* (track n's pattern on any page, a step in hand or not) */
+            seq_clear_as(0);
             seq_trk = (uint8_t)was;
         }
         return;
     }
     if (g1s.ring_x == RING_UNDRAWN || msg_until != g1s.ring_until) {
-        if (page == PAGE_SONG)
+        if (g1s.ring_n & RING_SONG)
             put(put2(put(m, "DELETE ENTRY "), ring_thing() + 1), "?")[0] = 0;
         else {
             seq_name((uint32_t)ring_thing(), name);
@@ -4866,6 +4880,22 @@ static void ring_poll(void)
         lcd_fill(g1s.ring_x, bar_h() - 3u, x - g1s.ring_x, 3, C_RED);
         g1s.ring_x = (uint8_t)x;
     }
+}
+
+/* each pass while a card shows (panel.c panel_edges: the buttons' table, ring_poll's caller, does not run then): the ring
+ * stands still, the card's time not counted, its question drawn whole again after; REC let go stops it, quietly (the bar
+ * is under the card), so a card's close never finishes a hold that was let go */
+static void ring_card(void)
+{
+    if (!g1s.ring_t0)
+        return;
+    if (!(panel_held >> BTN_REC & 1u)) {
+        g1s.ring_t0 = 0;
+        return;
+    }
+    g1s.ring_t0 = ((g1s.ring_t0 & ~1u) + (fm1_ms - ring_seen)) | 1u;
+    ring_seen = fm1_ms;
+    g1s.ring_x = RING_UNDRAWN;
 }
 
 /* ---- REC held + a key during a live take (MODERN): the key's notes on the track it records (the shown track when it is
