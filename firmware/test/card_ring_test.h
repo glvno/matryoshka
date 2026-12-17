@@ -140,6 +140,26 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the drum grid opens for ARP's fill", 0);
 
+    /* F7: the OCT pair (the sheet) leaves MODERN's GLO and SAVE marks alone: GLO used (ALGO, its layer's page), the sheet
+     * opened and closed under it, GLO's release opens no menu */
+    if (ct_enter(HS_ENV, 1)) {
+        held_down(BTN_GLO, 40u);
+        enc(1, 1);                                  /* (ALGO with GLO held: its layer's other page; GLO used) */
+        ok = (oct_used & OU_GLO) != 0u;
+        held_down(BTN_OCT_DOWN, 40u);
+        held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet) */
+        ok = ok && help_on == HELP_SHEET;
+        held_up(BTN_OCT_UP);
+        held_up(BTN_OCT_DOWN);
+        tap(BTN_HOME);                              /* (the sheet closes, GLO still held) */
+        ok = ok && help_on == 0u;
+        held_up(BTN_GLO);
+        later(100u);
+        check("MODERN: GLO used (ALGO), the sheet opened and closed while it is held; its release opens no menu",
+              ok && page != PAGE_MENU);
+    } else
+        check("MODERN: TRACKS opens for GLO's mark under the sheet", 0);
+
     /* F2: STEPS left with a white key down: no step held off its page */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);

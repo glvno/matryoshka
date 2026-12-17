@@ -1987,7 +1987,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
     }
     if (p & OCT_BTNS) {                             /* an OCT down while the other is (or both at once): the pair (D-245) */
         if ((panel_held & OCT_BTNS) == OCT_BTNS) {
-            oct_used = (uint8_t)OCT_BTNS;
+            oct_used |= (uint8_t)OCT_BTNS;          /* (both OCTs used; MODERN's SAVE and GLO marks kept) */
             pair = !(panel_held >> BTN_HOME & 1u);  /* (HOME held: 3.5MM OUT's hold instead, out_combo) */
         } else
             oct_used &= (uint8_t)~(p & OCT_BTNS);
