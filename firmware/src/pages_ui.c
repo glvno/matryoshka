@@ -1545,7 +1545,7 @@ static int pages_unheaded(const ppage_t *pg, const pdev_t *d);
 static void sb_head(head_t *h);                         /* sandbox_ui.c: the editor's device page's header */
 static void vp_head(head_t *h);                         /* seq_ui.c: MODERN's page of values' header */
 static void seq_head(head_t *h);                        /* seq_ui.c: MODERN's STEPS and SONG headers */
-static void head_widths(head_t *h, uint32_t wd);
+static void head_widths(head_t *h);
 static int fx_page_off(void);
 
 /* the header as it is now */
@@ -1556,17 +1556,17 @@ static void head_layout(head_t *h)
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
-        head_widths(h, 240u);
+        head_widths(h);
         return;
     }
     if (seq_headed()) {                                 /* MODERN's STEPS and SONG (seq_ui.c seq_head) */
         seq_head(h);
-        head_widths(h, 240u);
+        head_widths(h);
         return;
     }
     if (vp_kind()) {                                    /* MODERN's pages of values (seq_ui.c vp_head) */
         vp_head(h);
-        head_widths(h, 240u);
+        head_widths(h);
         return;
     }
     if (page == PAGE_MENU) {                            /* the menu (#395, #1861): its area | the page, drawn as a device
@@ -1580,7 +1580,7 @@ static void head_layout(head_t *h)
         h->ns = 1;
         put(h->a, MENU_AREA_NAME[a])[0] = 0;
         put(h->b, MENU_PAGE_NAME[menu_pg])[0] = 0;
-        head_widths(h, 240u);
+        head_widths(h);
         return;
     }
     if (!pg_ndev) {
@@ -1646,19 +1646,18 @@ static void head_layout(head_t *h)
         else
             caps(h->b, pg->name, pg->nlen, 16);
     }
-    head_widths(h, 240u);
+    head_widths(h);
 }
 
-/* the device page's header, wd px wide (the screen's 240; the controls sheet's card: narrower, D-1950): where its
- * sections start, from their names (cut to fit together) */
-static void head_widths(head_t *h, uint32_t wd)
+/* the device page's header: where its sections start, from their names (cut to fit together) */
+static void head_widths(head_t *h)
 {
     uint32_t i, n0, n1, n2, w[3], need[3], j;
     n2 = (12u + LK_AD) * 16u;                          /* what each section needs (1/16 px); long names cut to fit together */
     for (;;) {
         n0 = (text_w(&FONT_H, h->a, -1) + 14u) * 16u;
         n1 = (text_w(&FONT_H, h->b, -1) + 14u + LK_AD) * 16u;
-        if (n0 + n1 + n2 <= wd * 16u)
+        if (n0 + n1 + n2 <= 240u * 16u)
             break;
         if (str_len(h->a) >= str_len(h->b)) {
             char *q = h->a + str_len(h->a) - (h->off ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
@@ -1671,9 +1670,9 @@ static void head_widths(head_t *h, uint32_t wd)
     need[0] = n0;
     need[1] = n1;
     need[2] = n2;
-    w[0] = wd * 16u * 2u / 6u;
-    w[1] = wd * 16u * 3u / 6u;
-    w[2] = wd * 16u / 6u;
+    w[0] = 240u * 16u * 2u / 6u;
+    w[1] = 240u * 16u * 3u / 6u;
+    w[2] = 240u * 16u / 6u;
     for (i = 0; i < 3u; i++)                            /* (the mock's splitW) */
         if (need[i] > w[i]) {
             uint32_t d = need[i] - w[i];

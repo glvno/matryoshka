@@ -937,26 +937,34 @@ static void held_suite(void)
     held_up(BTN_OCT_UP);
     later(NUDGE_MS + 100u);
     ok = help_on == HELP_SHEET && help_tab == 0u;
-    check("  the controls sheet on a device page: its list DEVICE (no SOUND)", ok && on_screen("DEVICE"));
-    check("  its header in the card: HELP > DEVICE, EVERYWHERE a dash, a bar per page (D-1952)", on_screen("HELP")
-          && !on_screen("EVERYWHERE") && px(HC_IX + HC_IW - 10u, HC_M + 2u + LK_HH / 2u) != P_PANEL);
-    {                                                   /* ALGO the pages, into the other list; SELECT nothing (D-1950) */
-        uint32_t n0 = help_lines(0), n1 = help_lines(1), band = HC_M + 2u + LK_HH, body, out, twice, left, k;
-        lcd_px = 0;
+    check("  the controls sheet on a device page: its tab DEVICE (no SOUND)", ok && on_screen("DEVICE"));
+    {                                                   /* the tab strip (D-1953): both names, a straight cut, the tab shown lit */
+        uint32_t t0 = HC_M + 2u, tb = t0 + HC_TB;
+        check("  its tab strip in the card: DEVICE and EVERYWHERE side by side, a straight cut, DEVICE's cell lit (D-1953)",
+              on_screen("EVERYWHERE") && px(HC_IX + HC_TC, t0) == P_STRIP
+              && px(HC_IX + HC_TC + 1u, tb - 1u) == P_STRIP && px(HC_IX + HC_TC - 2u, t0 + 2u) == P_SEC1
+              && px(HC_IX + HC_IW - 2u, t0 + 2u) == P_SEC3);
+    }
+    {                                                   /* SELECT the other tab; ALGO the pages, on into the other tab (D-1950) */
+        uint32_t n0 = help_lines(0), n1 = help_lines(1), t0 = HC_M + 2u, tb = t0 + HC_TB, body, out, twice, band, k;
+        fb_watch_reset();
         enc(0, 1);
         later(100u);
-        check("  the controls sheet: SELECT nothing, nothing drawn", help_tab == 0u && help_top == 0u && lcd_px == 0u);
+        out = fb_sends_in(0, 0, 240u, 240u) - fb_sends_in(HC_M, HC_M, HC_M + HC_W, HC_M + HC_W);
+        check("  SELECT: EVERYWHERE's first page, nothing outside the card", help_tab == 1u && help_top == 0u && out == 0u
+              && px(HC_IX + HC_IW - 2u, t0 + 2u) == P_SEC1 && px(HC_IX + HC_TC - 2u, t0 + 2u) == P_SEC3);
+        enc(0, -1);
+        later(100u);
+        ok = help_tab == 0u && help_top == 0u;
         for (k = 0; help_tab == 0u && k < 8u; k++) {
             fb_watch_reset();
             enc(1, 1);
             later(100u);
         }
         out = fb_sends_in(0, 0, 240u, 240u) - fb_sends_in(HC_M, HC_M, HC_M + HC_W, HC_M + HC_W);
-        left = fb_sends_in(HC_IX, HC_M + 2u, HC_IX + 40u, band);
-        snprintf(m, sizeof m, "  ALGO past DEVICE's last page (%u lines): EVERYWHERE's first, HELP left as drawn, nothing outside the"
-                 " card (%u, %u px)", (unsigned)n0, (unsigned)left, (unsigned)out);
-        check(m, k == (n0 + HC_MVIS - 1u) / HC_MVIS && help_tab == 1u && help_top == 0u && on_screen("EVERYWHERE")
-              && !on_screen("DEVICE") && out == 0u && left == 0u);
+        snprintf(m, sizeof m, "  SELECT back, then ALGO past DEVICE's last page (%u lines): EVERYWHERE's first, nothing outside the"
+                 " card (%u px)", (unsigned)n0, (unsigned)out);
+        check(m, ok && k == (n0 + HC_MVIS - 1u) / HC_MVIS && help_tab == 1u && help_top == 0u && out == 0u);
         fb_watch_reset();
         lcd_px = 0;
         enc(1, 1);
@@ -965,29 +973,29 @@ static void held_suite(void)
             char b[HELP_LINE];
             uint32_t sent = lcd_px, i, y, rows = fb_sends_in(HC_IX, HC_MTOP, HC_IX + HC_IW, HC_BOT);
             body = fb_sent_in(HC_IX, HC_MTOP, HC_IX + HC_IW, HC_M + HC_W - 2u, 1u);
-            twice = fb_sent_in(HC_IX, HC_M + 2u, HC_IX + HC_IW, band, 2u);
+            twice = fb_sent_in(HC_IX, t0, HC_IX + HC_IW, tb, 2u);
             out = fb_sends_in(0, 0, 240u, 240u) - fb_sends_in(HC_M, HC_M, HC_M + HC_W, HC_M + HC_W);
-            left = fb_sends_in(HC_IX, HC_M + 2u, HC_IX + HC_IW / 2u, band);
+            band = fb_sends_in(HC_IX, t0, HC_IX + HC_IW, t0 + HC_TD) + fb_sends_in(HC_IX, t0 + HC_TD + 3u, HC_IX + HC_IW, tb);
             lcd_px = 0;
             lcd_ovl_self = 1;
             for (i = help_top, y = HC_MTOP; i < n1 && i < help_top + HC_MVIS; i++, y += HC_ROW)
                 help_row(HC_X0, y, help_text(i, b), HC_AC, 1);
             lcd_ovl_self = 0;
-            snprintf(m, sizeof m, "  ALGO: EVERYWHERE's next page (%u lines): one fill of the body, each line once, of the header the stack"
-                     " alone, nothing outside the card (%u px)", (unsigned)n1, (unsigned)sent);
+            snprintf(m, sizeof m, "  ALGO: EVERYWHERE's next page (%u lines): one fill of the body, each line once, of the strip its"
+                     " dashes' rows alone, nothing outside the card (%u px)", (unsigned)n1, (unsigned)sent);
             check(m, n1 > HC_MVIS && help_tab == 1u && help_top == HC_MVIS && body == HC_IW * (HC_M + HC_W - 2u - HC_MTOP)
-                  && rows == HC_IW * (HC_BOT - HC_MTOP) + lcd_px && twice == 0u && out == 0u && left == 0u);
+                  && rows == HC_IW * (HC_BOT - HC_MTOP) + lcd_px && twice == 0u && out == 0u && band == 0u
+                  && fb_sent_in(HC_IX, t0 + HC_TD, HC_IX + HC_IW, t0 + HC_TD + 3u, 1u) == HC_IW * 3u);
         }
         for (k = 0; help_tab == 1u && k < 8u; k++) {
             enc(1, 1);
             later(100u);
         }
         check("  ALGO past EVERYWHERE's last page: round to DEVICE's first", k == (n1 - 1u) / HC_MVIS && help_tab == 0u
-              && help_top == 0u && on_screen("DEVICE"));
+              && help_top == 0u);
         enc(1, -1);
         later(100u);
-        check("  ALGO back: EVERYWHERE's last page", help_tab == 1u && help_top == (n1 - 1u) / HC_MVIS * HC_MVIS
-              && on_screen("EVERYWHERE"));
+        check("  ALGO back: EVERYWHERE's last page", help_tab == 1u && help_top == (n1 - 1u) / HC_MVIS * HC_MVIS);
     }
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);

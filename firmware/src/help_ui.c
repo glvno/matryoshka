@@ -4,8 +4,8 @@
  * power-on (D-247). Both are a card 16 px in from the screen's edges, with a 2 px sky edge, over the page dimmed to 40 %
  * (lcd_ovl.h: the page goes on drawing itself as a dim frame around it). After seq_ui.c, before panel.c, which routes the
  * controls while a card shows (help_edges, help_knobs): the note keys and PLAY work, HOME closes, the sheet's knobs turn
- * it (help_knobs_turn: CLASSIC's ALGO its tabs and SELECT its rows, MODERN's ALGO its pages); every other control does
- * nothing.
+ * it (help_knobs_turn: CLASSIC's ALGO its tabs and SELECT its rows, MODERN's SELECT its tabs and ALGO its pages); every
+ * other control does nothing.
  *
  * The sheet's rows are specs: parts separated by '|', then '~' and the description. A part: k:NAME a button (an outlined
  * keycap), n:NAME a grey knob and its name, c:DIGITS coloured knobs K1..K4 with their numbers, w: a white key, b: a
@@ -346,54 +346,68 @@ static void help_ground(void)
     lcd_fill(HC_IX, HC_M + 2u, HC_IW, HC_W - 4u, P_PANEL);
 }
 
-/* MODERN's sheet (D-1950, D-1958): the device page's header inside the card, as a hierarchy: HELP (no dashes: no
- * siblings) > the list shown, the state's or EVERYWHERE (a sky dash per list, the one shown lit) > a bar per page of its
- * rows (the one shown lit). ALGO turns the page, past a list's last into the other list; SELECT nothing. A turn draws the
- * body once (one fill, then each row once) and of the header only what changed; the page under the card never */
-#define HC_MTOP (HC_M + 2u + LK_HH + 4u)           /* the rows: under the header */
-#define HC_MVIS ((HC_BOT - HC_MTOP) / HC_ROW)       /* rows on a page: 7 */
-static uint8_t help_hd = 255u, help_hd_cs, help_hd_ns;   /* the card's header as drawn: its list (help_tab << 7 | the state;
-                                                     * 255 none yet), page and pages */
-static __attribute__((noinline)) void help_sheet_modern(int full)   /* (not inlined: its header off panel_draw's frame) */
+/* MODERN's sheet (D-1950, D-1953): a tab strip across the card, HC_TB high, its two tabs equals: the state's list and
+ * EVERYWHERE, each a cell as wide as the other, a straight 2 px band of the strip's colour between them (the header's
+ * band between sections, without its point). Each tab its name in the header's type over its own dashes, one per page of
+ * its rows (the header's dashes: 3 px, 2 px apart; sky, as every dash ALGO moves along). The tab shown: on the header's
+ * first tint, its name in ink, the page shown its lit dash; the other: on its third, its name grey, no dash lit. ALGO
+ * turns the page, on from a tab's last into the other tab; SELECT the other tab. A turn draws the body once (one fill,
+ * then each row once) and of the strip only what changed; the page under the card never */
+#define HC_TB 26u                                   /* the tab strip's height .. */
+#define HC_TBASE 15u                                /* .. its names' baseline row .. */
+#define HC_TD (HC_TB - 6u)                          /* .. its dashes' first row */
+#define HC_MTOP (HC_M + 2u + HC_TB + 2u)            /* the rows: under the strip */
+#define HC_MVIS ((HC_BOT - HC_MTOP) / HC_ROW)       /* rows on a page: 8 */
+static uint8_t help_hd = 255u, help_hd_cs, help_hd_ns;   /* the strip as drawn: help_tab << 7 | the state (255: none yet),
+                                                     * the page shown, both tabs' pages (the state's + 16 x EVERYWHERE's) */
+
+/* the strip's scanline y in row: tab k's cell, HC_TC wide, from x0 (the first one's band after it); each tab the same:
+ * its name centred over its dashes, the dashes 6 px in from both of the cell's edges, one even for a single page */
+#define HC_TC ((HC_IW - 2u) / 2u)
+static void help_tabs_row(uint32_t y, uint16_t *row, const char *name, const uint32_t *np, uint32_t cs)
 {
-    static const char *const F[4] = {"ALGO", " page   ", "HOME", " close"};
-    static const uint16_t FC[4] = {P_INK, P_FAINT, P_INK, P_FAINT};
+    uint32_t k, x;
+    for (k = 0; k < 2u; k++) {
+        const char *t = k ? "EVERYWHERE" : name;
+        uint32_t x0 = k * (HC_TC + 2u), x1 = x0 + HC_TC, on = k == help_tab, tw = text_w(&FONT_H, t, -1);
+        for (x = x0; x < x1; x++)
+            row[x] = on ? P_SEC1 : P_SEC3;
+        if (!k)
+            row[x1] = row[x1 + 1u] = P_STRIP;
+        text_at(row, x1 - 2u, &FONT_H, y, HC_TBASE, t, x0 + (tw + 4u < HC_TC ? (HC_TC - tw) / 2u : 2u), on ? P_INK : P_DIM);
+        if (y >= HC_TD && y < HC_TD + 3u)
+            dashes_onto(row, (int32_t)x0 + 6, (int32_t)x1 - 6, 2u, np[k], on ? (int32_t)cs : -1, P_SKY, P_SEC2_OFF);
+    }
+}
+
+static __attribute__((noinline)) void help_sheet_modern(int full)   /* (not inlined: its strip off panel_draw's frame) */
+{
+    static const char *const F[6] = {"SELECT", " tab   ", "ALGO", " page   ", "HOME", " close"};
+    static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
     char b[HELP_LINE];
-    uint32_t s = help_state(), n = help_lines(help_tab), pages = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u, i, y, x0 = 0,
-             hd = (uint32_t)help_tab << 7 | s;
-    const char *st = s == HS_ENV ? "TRACKS" : HS_NAME[s], *cur = help_tab ? "EVERYWHERE" : st, *oth = help_tab ? st : "EVERYWHERE";
-    int narrow = text_w(&FONT_H, cur, -1) < text_w(&FONT_H, oth, -1);
-    head_t h;
-    if (help_top >= pages * HC_MVIS)
-        help_top = (uint8_t)((pages - 1u) * HC_MVIS);
-    memset(&h, 0, sizeof h);
-    h.mode = HM_DEV;
-    put(h.a, "HELP")[0] = 0;
-    put(h.b, narrow ? oth : cur)[0] = 0;            /* (the widths from the wider list's name: they stay as ALGO goes between) */
-    head_widths(&h, HC_IW);
-    if (narrow)
-        put(h.b, cur)[0] = 0;
-    h.ng = 2;
-    h.cg = help_tab;
-    h.ns = (uint8_t)pages;
-    h.cs = (uint8_t)(help_top / HC_MVIS);
+    uint32_t s = help_state(), np[2], n, i, y, y0 = 0, y1 = HC_TB, cs, hd = (uint32_t)help_tab << 7 | s;
+    n = help_lines(help_tab ^ 1u);
+    np[help_tab ^ 1u] = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u;
+    n = help_lines(help_tab);                       /* (the tab shown last: help_line its rows) */
+    np[help_tab] = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u;
+    if (help_top >= np[help_tab] * HC_MVIS)
+        help_top = (uint8_t)((np[help_tab] - 1u) * HC_MVIS);
+    cs = help_top / HC_MVIS;
     if (full)
         help_ground();
     else {
         lcd_fill(HC_IX, HC_MTOP, HC_IW, HC_M + HC_W - 2u - HC_MTOP, P_PANEL);
-        if (hd == help_hd)                          /* the same list: its stack, if another page or another count */
-            x0 = h.cs == help_hd_cs && pages == help_hd_ns ? HC_IW : (uint32_t)h.xs >> 4;
-        else if ((hd ^ help_hd) == 128u)            /* the other list: from the second section on */
-            x0 = (uint32_t)h.xd >> 4;
+        if (hd == help_hd)                          /* the same tab: its dashes' rows, if another page or another count */
+            y0 = cs == help_hd_cs && np[0] + 16u * np[1] == help_hd_ns ? HC_TB : HC_TD, y1 = HC_TD + 3u;
     }
-    for (y = 0; x0 < HC_IW && y < LK_HH; y++) {
-        head_row(&h, y, lcd_line, HC_IW);
-        line_out(HC_IX, HC_M + 2u + y, HC_IW, x0, HC_IW);
+    for (y = y0; y < y1; y++) {
+        help_tabs_row(y, lcd_line, s == HS_ENV ? "TRACKS" : HS_NAME[s], np, cs);
+        line_out(HC_IX, HC_M + 2u + y, HC_IW, 0, HC_IW);
     }
     help_hd = (uint8_t)hd;
-    help_hd_cs = h.cs;
-    help_hd_ns = (uint8_t)pages;
-    help_runs(HC_M + HC_W - 20u, F, FC, 4u);
+    help_hd_cs = (uint8_t)cs;
+    help_hd_ns = (uint8_t)(np[0] + 16u * np[1]);
+    help_runs(HC_M + HC_W - 20u, F, FC, 6u);
     for (i = help_top, y = HC_MTOP; i < n && i < help_top + HC_MVIS; i++, y += HC_ROW)
         help_row(HC_X0, y, help_text(i, b), HC_AC, 1);
     for (i = 0; !fc_help() && i < sizeof HELP_NONE / sizeof HELP_NONE[0]; i++)
@@ -626,14 +640,21 @@ static void help_follow(void)
     help_due = help_due ? help_due : 1u;
 }
 
-/* the knobs on the sheet. MODERN (D-1950): ALGO a page a click, from a list's last page on into the other list's first
- * (back: its last), round; SELECT nothing. CLASSIC: SELECT whole rows, as far as the last row; ALGO the other tab */
+/* the knobs on the sheet. MODERN (D-1950): ALGO a page a click, from a tab's last page on into the other tab's first
+ * (back: its last), round; SELECT the other tab, its first page. CLASSIC: SELECT whole rows, as far as the last row; ALGO
+ * the other tab */
 static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t algo)   /* (not inlined: #1452) */
 {
     if (help_on != HELP_SHEET)
         return;
     if (ctl_modern) {
-        uint32_t n = help_lines(help_tab);
+        uint32_t n;
+        if (select & 1) {
+            help_tab ^= 1u;
+            help_top = 0;
+            help_due = help_due ? help_due : 1u;
+        }
+        n = help_lines(help_tab);
         for (; algo; algo += algo > 0 ? -1 : 1) {
             if (algo > 0 ? help_top + HC_MVIS < n : help_top != 0u)
                 help_top = (uint8_t)(algo > 0 ? help_top + HC_MVIS : help_top - HC_MVIS);
