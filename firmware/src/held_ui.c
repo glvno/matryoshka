@@ -118,6 +118,62 @@ static void hv_par(const def_t *d, uint32_t j, int32_t v)
 {
     hv_at(param_bar(d, j, v, 200u), def_pmin(d, j) < 0 && DEF_TOP(d, j) > 0);
 }
+/* knob k's cell for row r of page pg, the row a macro range's source turns (seq_ui.c tk_target): its own label and value,
+ * filled to where it stands, a Selector's from 1 to its count, not its definition's top (not inlined: hv_make's frame
+ * stays as it was on the main stack's deepest chain) */
+static __attribute__((noinline)) void hv_src(uint32_t k, const ppage_t *pg, uint32_t r)
+{
+    uint32_t m = pg->mod[r], j = pg->par[r];
+    const def_t *d = &DEFS[eng_type(m)];
+    int32_t lv = eng_get_param(m, j), lo = def_pmin(d, j), hi = row_top(m, j, d);
+    char lab[16], num[24], unit[8];
+    caps(lab, pg->lab[r], pg->llen[r], 12u);
+    if (!row_name(pg, r, lv, num)) {
+        value_parts(d, j, lv, num, unit);
+        put(num + str_len(num), unit)[0] = 0;
+    }
+    hv_at(hi > lo ? (uint32_t)(((int64_t)clampi(lv, lo, hi) - lo) * 200 / (hi - lo)) : 0u, 0);
+    hv_put(k, 0, lab, num, 0);
+}
+/* STEPS, nothing held: K1..K4 the track's LEN, RATE, SWING, GATE (the pattern's own where it has them; a row a macro range
+ * sets, D-944: the row K1..K3 turn instead, by its own name and value; seq_ui.c tk_target, as seq_track_knob turns them,
+ * D-1462). Not inlined: hv_make's frame stays small on the main stack's deepest chain */
+static __attribute__((noinline)) void hv_def(int mod)
+{
+    char v[40], num[24];
+    uint32_t k;
+    const ppage_t *pg;
+    uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)), r;
+    char unit[8];
+    int32_t rv = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
+            sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
+            g = eng_get_param((uint32_t)mod, STEPS_P_GATE);
+    for (k = 0; k < 4u; k++) {
+        int t = tk_target((uint32_t)mod, k, 0, &pg, &r);
+        if (t == TK_SETBY)
+            hv_put(k, 0, "SET BY", "-", 0);
+        else if (t == TK_SRC)
+            hv_src(k, pg, r);
+        else if (k == 0u) {
+            hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
+            hv_put(0, 0, "LEN", 0, seq_len(mod));
+        } else if (k == 1u) {
+            *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, rv) = 0;
+            hv_par(&DEFS[T_STEPS], STEPS_P_RATE, rv);
+            hv_put(1, 0, "RATE", v, 0);
+        } else if (k == 2u) {
+            fmt_int(v, sw);
+            put(v + str_len(v), "%")[0] = 0;
+            hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
+            hv_put(2, 0, "SWING", v, 0);
+        } else {
+            value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
+            put(num + str_len(num), unit)[0] = 0;
+            hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
+            hv_put(3, 0, "GATE", num, 0);
+        }
+    }
+}
 /* the bar's fours: the one showing (from 1) of n */
 static void hv_page(uint32_t at, uint32_t n)
 {
@@ -169,51 +225,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         if (hc_pattern_store())
             hv_page(edit_pg() + 1u, 2u);
     }
-    if (b == HV_DEF && mod >= 0) {                 /* STEPS, nothing held: K1..K4 the track's LEN, RATE, SWING, GATE (the
-                                                     * pattern's own where it has them; a row a macro range sets, D-944: the
-                                                     * row K1..K3 turn instead, by its own name and value; seq_ui.c tk_target,
-                                                     * as seq_track_knob turns them, D-1462) */
-        uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)), r;
-        char unit[8];
-        int32_t rv = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
-                sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
-                g = eng_get_param((uint32_t)mod, STEPS_P_GATE);
-        for (k = 0; k < 4u; k++) {
-            int t = tk_target((uint32_t)mod, k, 0, &pg, &r);
-            if (t == TK_SETBY)
-                hv_put(k, 0, "SET BY", "-", 0);
-            else if (t == TK_SRC) {
-                uint32_t m = pg->mod[r], j = pg->par[r];
-                const def_t *d = &DEFS[eng_type(m)];
-                int32_t lv = eng_get_param(m, j), lo = def_pmin(d, j), hi = row_top(m, j, d);
-                caps(v, pg->lab[r], pg->llen[r], 12u);
-                if (!row_name(pg, r, lv, num)) {
-                    value_parts(d, j, lv, num, unit);
-                    put(num + str_len(num), unit)[0] = 0;
-                }
-                hv_at(hi > lo ? (uint32_t)(((int64_t)clampi(lv, lo, hi) - lo) * 200 / (hi - lo)) : 0u, 0);   /* (a Selector:
-                                                     * 1 to its count, not its definition's top) */
-                hv_put(k, 0, v, num, 0);
-            } else if (k == 0u) {
-                hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
-                hv_put(0, 0, "LEN", 0, seq_len(mod));
-            } else if (k == 1u) {
-                *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, rv) = 0;
-                hv_par(&DEFS[T_STEPS], STEPS_P_RATE, rv);
-                hv_put(1, 0, "RATE", v, 0);
-            } else if (k == 2u) {
-                fmt_int(v, sw);
-                put(v + str_len(v), "%")[0] = 0;
-                hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
-                hv_put(2, 0, "SWING", v, 0);
-            } else {
-                value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
-                put(num + str_len(num), unit)[0] = 0;
-                hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
-                hv_put(3, 0, "GATE", num, 0);
-            }
-        }
-    }
+    if (b == HV_DEF && mod >= 0)
+        hv_def(mod);
     if (b != HL_STEP || mod < 0)
         ;
     else if (!sr_on && seq_held < 0) {             /* a drum row's black key held: its feel offset (D-844) */

@@ -2396,7 +2396,7 @@ static void seq_shift_turn(int32_t clicks, int row)
 #define TK_SRC 2
 #define TK_SETBY 3
 static const uint8_t TK_PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE };
-static int tk_target(uint32_t m, uint32_t k, int track, const ppage_t **pg, uint32_t *r)
+static __attribute__((noinline)) int tk_target(uint32_t m, uint32_t k, int track, const ppage_t **pg, uint32_t *r)
 {
     int p = eng_pattern_playing(m), src;
     uint32_t d, i;

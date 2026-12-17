@@ -350,7 +350,7 @@ static void help_ground(void)
  * draw of the body, no rows scrolled */
 #define HC_MTOP (HC_M + 2u + LK_HH + 4u)           /* the rows: under the header */
 #define HC_MVIS ((HC_BOT - HC_MTOP) / HC_ROW)       /* rows on a page: 7 */
-static void help_sheet_modern(int full)
+static __attribute__((noinline)) void help_sheet_modern(int full)   /* (not inlined: its header off panel_draw's frame) */
 {
     static const char *const F[6] = {"SELECT", " page   ", "ALGO", " tab   ", "HOME", " close"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
