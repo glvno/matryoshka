@@ -108,7 +108,7 @@ static void observe(int id)
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
     int step = 0, ring, lock, pg, n;
     eng_mset_t am = eng_arm_mask_get();
-    pg = page == 0u ? 0 : page == PAGE_SEQ ? 1 : page == PAGE_ENV ? 2 : page == PAGE_SONG ? 3 : 9;
+    pg = page == 0u ? 0 : page == PAGE_SEQ ? 1 : page == PAGE_ENV ? 2 : page == PAGE_SONG ? 3 : page == PAGE_MENU ? 4 : 9;
     if (seq_held < 0)
         step = 0;
     else if (page != PAGE_SEQ)
@@ -135,16 +135,20 @@ static void observe(int id)
     if (mod0 >= 0)
         (void)eng_steps_row_mutes_get((uint32_t)mod0, rows);
     mh = fnv32(0x811C9DC5u, rows, sizeof rows);
-    mh = fnv32(mh, &(int){eng_steps_muted((uint32_t)mod0)}, sizeof(int));
+    for (k = 0; k < (uint32_t)eng_steps_count(); k++)   /* (every track's mute: a black key mutes track n, not the one shown) */
+        mh = fnv32(mh, &(int){eng_steps_muted((uint32_t)eng_steps_module(k))}, sizeof(int));
     ah = fnv32(0x811C9DC5u, &am, sizeof am);
     for (k = 0; k < (uint32_t)mlen; k++)
         ons += (mlog[k][0] & 0xF0u) == 0x90u;
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u\n", id, pg,
-             help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on ? 3u : 0u, (unsigned)sr_on,
-             (unsigned)(seq_rec || eng_transport_running()), step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
+             help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
+             (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
              (unsigned)notes, (unsigned)nh, (unsigned)eng_locks_count(), (unsigned)mh, (int)octave, (unsigned)drum_bank, (unsigned)ah,
-             param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms);
+             param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms,
+             (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
+             (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
+             (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0));
     (void)!write(1, line, strlen(line));
 }
 
@@ -184,10 +188,15 @@ static void dfs(int i)
 /* the fixtures: where a slice's run starts (a controls sheet state and variant for ct_enter); its keys W1, W2 (white:
  * steps CT_STEP + 1 and + 2) and B1 (the first black key); whether every step gets a lock (for SEQ + REC's clear of a
  * step in hand's locks) */
-static const struct { const char *name; uint32_t hs, v; int locks; } FIXTURES[] = {
-    {"steps-drum", HS_DRUM, 0, 1},                      /* the 808 Kit's drum grid on STEPS */
-    {"steps-roll", HS_ROLL, 0, 1},                      /* <7PH's melodic track on STEPS: the piano roll */
-    {"tracks", HS_ENV, 1, 1},                           /* the 808 Kit on TRACKS */
+static const struct { const char *name; uint32_t hs, v; int locks, run, quick; } FIXTURES[] = {
+    {"steps-drum", HS_DRUM, 0, 1, 0, 0},                /* the 808 Kit's drum grid on STEPS */
+    {"steps-drum-run", HS_DRUM, 0, 1, 1, 0},            /* .. the transport running */
+    {"steps-drum-quick", HS_DRUM, 0, 1, 0, 1},          /* .. under the quick start (the boot's card, D-247) */
+    {"steps-roll", HS_ROLL, 0, 1, 0, 0},                /* <7PH's melodic track on STEPS: the piano roll */
+    {"steps-roll-run", HS_ROLL, 0, 1, 1, 0},
+    {"tracks", HS_ENV, 1, 1, 0, 0},                     /* the 808 Kit on TRACKS */
+    {"tracks-run", HS_ENV, 1, 1, 1, 0},
+    {"tracks-quick", HS_ENV, 1, 1, 0, 1},
 };
 static void setup(const char *fixture)
 {
@@ -235,8 +244,27 @@ static void setup(const char *fixture)
     panel_held = held_btn = 0;
     held_keys = 0;
     panel_keys(0);
+    if (FIXTURES[fx].run && !eng_transport_running())
+        play_toggle();
     run_ms(3000);
+    if (FIXTURES[fx].quick)
+        help_open(HELP_QUICK);
     mlen = 0;
+    {                                                   /* the fixture's data the chart reads (its `@` conditions): the patch
+                                                         * buttons' kinds and jobs (FX LFO EDIT ARP: PANEL_BTN_ID 0 3 4 6), FX
+                                                         * going to the effects (fx_takes, fx_button) */
+        static const uint32_t PB[4] = {0, 3, 4, 6};
+        static const char *const PN[4] = {"FX", "LFO", "EDIT", "ARP"};
+        uint32_t i, d = UINT32_MAX, e;
+        pages_ensure();
+        e = fx_target();
+        if (e != UINT32_MAX)
+            d = pages_dev_of(eng_fx_device(e));
+        for (i = 0; i < 4u; i++)
+            printf("F kind.%s %u\nF job.%s %d\n", PN[i], (unsigned)eng_button_kind(PB[i]), PN[i], panel_btn_job(PB[i]) ? 1 : 0);
+        printf("F fxTakes %d\nF fxTarget %d\n", !sb_on && (fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0))),
+               d < pg_ndev);
+    }
 }
 
 int main(int argc, char **argv)

@@ -18,6 +18,8 @@ export const HL_ORDER = ['SEQ', 'PLAY', 'HOME', 'ENV', 'REC', 'SEL', 'FX', 'SAVE
 export const PAGERS = ['SEQ', 'SEL', 'PLAY', 'REC', 'SAVE'];
 /** how a button's used mark works: reset at its release (SEQ, REC: their release rows `fresh`), at its press (bind_fresh
  *  rows; the mark outlives the release), OCT's oct_used (cleared at a press), or none the layout reads */
+/** HOME's and PLAY's marks are new at every press: bind_fresh, a lock's trig, help_edges under a card */
+const ALWAYS_FRESH = ['HOME', 'PLAY'];
 export const FLAG: Record<string, 'release' | 'press' | 'oct' | 'none'> = {
   SEQ: 'release', REC: 'release', HOME: 'press', ENV: 'press', PLAY: 'press', SAVE: 'press', GLO: 'press',
   'OCT-': 'oct', 'OCT+': 'oct', SEL: 'none', FX: 'none', LFO: 'none', EDIT: 'none', ARP: 'none',
@@ -35,6 +37,7 @@ export interface Machine {
   held: (b: string) => Guard;
   fresh: (b: string) => Guard;
   noHelp: Guard;
+  open: (e: string) => Guard;
   helpUp: Guard;
   verbHeld: Guard;
   pair: (oct: string) => Guard;
@@ -48,12 +51,20 @@ export function machine(a: Alphabet): Machine {
   const lockable = HL_ORDER.filter((b) => b !== 'HOME' && has(b));
   const layered = HL_ORDER.filter((b) => has(b) && FLAG[b] !== 'none');   // a layer whose moment marks a used flag
   const downS = (b: string) => FLAG[b] === 'none' ? `${b}:down` : `${b}:down|down.used`;
-  const upS = (b: string) => FLAG[b] === 'press' && b !== 'HOME' ? `${b}:up|up.used` : `${b}:up`;
+  const upS = (b: string) => FLAG[b] === 'press' && !ALWAYS_FRESH.includes(b) ? `${b}:up|up.used` : `${b}:up`;
   /** b counted as held: physically, or its layer locked open (panel_edges: panel_held |= lay_lock_bit) */
   const held = (b: string): Guard => lockable.includes(b) ? or(downS(b), `lock:${b}`) : has(b) ? downS(b) : FALSE;
   /** b held, not used, its release not masked by a lock: `unless` passes */
   const fresh = (b: string): Guard => FLAG[b] === 'none' ? held(b) : lockable.includes(b) ? and(`${b}:down`, `!lock:${b}`) : `${b}:down`;
   const noHelp: Guard = 'help:closed', helpUp: Guard = '!help:closed';
+  /** the event meets no card: none shows, or the quick start, which a press (but OCT, HOME, SAVE; a locked layer's tap is
+   *  no press) or a knob closes first (panel_edges, panel_encoders) */
+  const open = (e: string): Guard => {
+    const [v, c] = e.split(' ');
+    if (v === 'turn') return 'help:closed|quick';
+    if (v !== 'press' || ['OCT-', 'OCT+', 'HOME', 'SAVE'].includes(c)) return noHelp;
+    return or(noHelp, and('help:quick', lockable.includes(c) ? `!lock:${c}` : TRUE));
+  };
   const verbHeld = or(...PAGERS.filter(has).map(held));
   const lockedHeld = or(...lockable.map(held));
   const lowestHeld = (b: string): Guard => and(held(b), ...lockable.slice(0, lockable.indexOf(b)).map((x) => not(held(x))));
@@ -76,7 +87,7 @@ export function machine(a: Alphabet): Machine {
   // ---- the buttons (their held set is part of the state)
   const button = (b: string): Region => {
     const f = FLAG[b];
-    const always = b === 'HOME';     // (HOME's mark is new at every press: bind_fresh, lock / unlock's trig, help_edges)
+    const always = ALWAYS_FRESH.includes(b);
     const usedBy = (from: string[], to: string): Transition[] => events.filter((e) => e !== `press ${b}` && e !== `release ${b}`)
       .map((e) => ({ on: e, from, if: marks(b, e), to }));
     const unlock: Transition[] = lockable.includes(b) && has('HOME')
@@ -147,28 +158,98 @@ export function machine(a: Alphabet): Machine {
     on: [{ on: `down ${k.id}`, to: 'down' }, { on: `up ${k.id}`, to: 'up' }],
   });
 
-  // ---- the cards: the help sheet (the OCT pair, D-245; HOME closes it), SAVE CHANGES? (a patch change, edited: ASK TO SAVE)
+  // ---- the cards (help_edges): the help sheet (the OCT pair, D-245; HOME closes it); SAVE CHANGES? (a patch change,
+  // edited, ASK TO SAVE on: SAVE saves and goes on, REC goes on, HOME cancels); the quick start (the boot's, D-247: HOME
+  // closes it, HOME + SAVE turns it off for good, the pair opens the sheet in its place, any other button or a knob
+  // closes it and then does its job). Under every card PLAY starts and stops
   const patch = fires('knobs.patch', 'turn PRESET');
+  const quickKeeps = (b: string) => b === 'OCT-' || b === 'OCT+' || b === 'HOME' || b === 'SAVE';
   const HELP: Region = {
-    id: 'help', owner: 'machine', states: ['closed', 'sheet', 'ask'], initial: 'closed',
+    id: 'help', owner: 'machine', states: ['closed', 'sheet', 'ask', 'quick'], initial: 'closed',
     on: [
-      ...(['OCT-', 'OCT+'] as const).filter(has).map((o): Transition => ({ on: `press ${o}`, from: ['closed'], if: pair(o), to: 'sheet', do: ['help_open'] })),
+      ...(['OCT-', 'OCT+'] as const).filter(has).map((o): Transition => ({ on: `press ${o}`, from: ['closed', 'quick'], if: pair(o), to: 'sheet', do: ['help_open'] })),
       ...(has('HOME') ? [
-        { on: 'release HOME', from: ['sheet'], if: 'HOME:down', to: 'closed', do: ['help_close'] },
+        { on: 'release HOME', from: ['sheet', 'quick'], if: 'HOME:down', to: 'closed', do: ['help_close'] },
         { on: 'release HOME', from: ['ask'], if: 'HOME:down', to: 'closed', do: ['ask_cancel'] },
       ] : []),
       ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: '!lock:REC', exit: 'new patch', do: ['patch_discard'] }] : []),
-      ...(a.knobs.includes('PRESET') ? [
-        { on: 'turn PRESET', from: ['closed'], if: and(patch, '@edited', '$askToSave'), to: 'ask', do: ['ask_save'] },
-        { on: 'turn PRESET', from: ['closed'], if: and(patch, '@edited', '!$askToSave'), exit: 'new patch', do: ['patch_discard'] },
-        { on: 'turn PRESET', from: ['closed'], if: and(patch, '!@edited'), exit: 'new patch', do: ['patch_new'] },
+      ...(has('SAVE') ? [
+        { on: 'press SAVE', from: ['ask'], if: '!lock:SAVE', exit: 'new patch', do: ['patch_save'] },
+        ...(has('HOME') ? [{ on: 'press SAVE', from: ['quick'], if: and('!lock:SAVE', downS('HOME')), to: 'closed', do: ['quick_off'] }] : []),
       ] : []),
+      ...B.filter((b) => !quickKeeps(b)).map((b): Transition => ({ on: `press ${b}`, from: ['quick'], if: lockable.includes(b) ? `!lock:${b}` : undefined, to: 'closed', do: ['quick_close'] })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['quick'], if: n === 'PRESET' ? not(patch) : undefined, to: 'closed', do: ['quick_close'] })),
+      ...(a.knobs.includes('PRESET') ? [
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '$askToSave'), to: 'ask', do: ['ask_save'] },
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '!$askToSave'), exit: 'new patch', do: ['patch_discard'] },
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '!@edited'), exit: 'new patch', do: ['patch_new'] },
+      ] : []),
+    ],
+  };
+
+  // ---- the transport (play_toggle): PLAY tapped (BF_EDGES_PLAY; under a card help_edges)
+  const TRANSPORT: Region = {
+    id: 'transport', owner: 'machine', states: ['stopped', 'running'], initial: 'stopped',
+    on: has('PLAY') ? [
+      { on: 'release PLAY', from: ['stopped'], if: fires('edges.play', 'release PLAY'), to: 'running' },
+      { on: 'release PLAY', from: ['running'], if: fires('edges.play', 'release PLAY'), to: 'stopped' },
+      { on: 'release PLAY', from: ['stopped'], if: and(helpUp, 'PLAY:down', lockable.includes('PLAY') ? '!lock:PLAY' : TRUE), to: 'running', do: ['play_toggle'] },
+      { on: 'release PLAY', from: ['running'], if: and(helpUp, 'PLAY:down', lockable.includes('PLAY') ? '!lock:PLAY' : TRUE), to: 'stopped', do: ['play_toggle'] },
+    ] : [],
+  };
+
+  // ---- ARP's fill on the sequencer's pages (BF_EDGES_ARP_FILL / ARP_HOLD, seq_fill): held, a fill; let go within
+  // HL_VIEW_MS, to the end of the pass (latched; the running pattern's pass ends it); held longer, it ends
+  const FILL: Region = {
+    id: 'fill', owner: 'machine', states: ['off', 'tap', 'hold', 'latched'], initial: 'off',
+    timers: [{ id: 'fill600', ms: 600, states: ['tap'] }],
+    on: has('ARP') ? [
+      { on: 'press ARP', if: fires('edges.arp_fill', 'press ARP'), to: 'tap' },
+      { on: 'after fill600', from: ['tap'], to: 'hold' },
+      { on: 'release ARP', from: ['tap'], if: '#reaches:edges.arp_hold@release ARP', to: 'latched' },
+      { on: 'release ARP', from: ['hold'], if: '#reaches:edges.arp_hold@release ARP', to: 'off' },
+      // (let go under a card: ended, as CLASSIC's FX FILL is, panel_release_quiet; F6, #2014)
+      { on: 'release ARP', from: ['tap', 'hold', 'latched'], if: helpUp, to: 'off' },
+    ] : [],
+  };
+
+  // ---- GLO (panel_button_set, BF_EDGES_GLO_HOLD): its press times it (glo_t0, where the layout sees it); held 2 s it does
+  // an armed row (none armed here: it only spends the press); let go after a tap, not used, the menu opens
+  const gloSeen = (e: string) => `#reaches:edges.patch_buttons@${e}`;
+  // (HOME closing GLO's locked layer while GLO is up lets go of it without a release: glo_t0 stays, stale, until GLO's
+  // next press; held no more, it fires nothing)
+  const GLO: Region = {
+    id: 'glo', owner: 'machine', states: ['idle', 'down', 'ripe', 'spent', 'stale', 'staleSpent'], initial: 'idle',
+    timers: [{ id: 'glo2s', ms: 2000, states: ['down'] }],
+    on: has('GLO') ? [
+      { on: 'press GLO', from: ['idle', 'stale', 'staleSpent'], if: gloSeen('press GLO'), to: 'down' },
+      ...(has('HOME') && lockable.includes('GLO') ? [
+        { on: 'press HOME', from: ['down', 'ripe'], if: and('lock:GLO', upS('GLO'), fires('edges.unlock', 'press HOME')), to: 'stale' },
+        { on: 'press HOME', from: ['spent'], if: and('lock:GLO', upS('GLO'), fires('edges.unlock', 'press HOME')), to: 'staleSpent' },
+      ] : []),
+      { on: 'after glo2s', from: ['down'], if: noHelp, to: 'spent' },
+      { on: 'after glo2s', from: ['down'], if: helpUp, to: 'ripe' },
+      { on: 'always', from: ['ripe'], if: noHelp, to: 'spent' },
+      { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down'), to: 'idle', exit: { slice: 'S7', entry: 'menu' }, do: ['menu_open'] },
+      { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down.used'), to: 'idle' },
+      { on: 'release GLO', from: ['ripe', 'spent'], if: gloSeen('release GLO'), to: 'idle' },
+      { on: 'release GLO', from: ['down', 'ripe', 'spent'], if: and(helpUp, '!lock:GLO'), to: 'idle' },   // (panel_release_quiet)
+    ] : [],
+  };
+
+  // ---- the GLO and EDIT layers' page (g1s.lay_pg): ALGO with GLO or EDIT held, their other four; a layer button pressed
+  // alone, back to the first
+  const LAYPG: Region = {
+    id: 'layPg', owner: 'machine', states: ['p0', 'p1'], initial: 'p0',
+    on: [
+      ...(a.knobs.includes('ALGO') ? [{ on: 'turn ALGO', from: ['p0'], if: fires('knobs.lay_page', 'turn ALGO'), to: 'p1' }] : []),
+      ...HL_ORDER.filter(has).map((b): Transition => ({ on: `press ${b}`, from: ['p1'], if: alone(b), to: 'p0' })),
     ],
   };
 
   // ---- a layer locked open (BF_EDGES_LOCK / UNLOCK; its own tap: lay_unlock)
   const LOCK: Region = {
-    id: 'lock', owner: 'machine', states: ['none', ...lockable], initial: 'none',
+    id: 'lock', owner: 'machine', states: ['none', ...lockable], initial: 'none', latch: true,
     on: has('HOME') ? [
       ...lockable.map((b): Transition => ({ on: 'press HOME', from: ['none'], if: and(fires('edges.lock', 'press HOME'), lowestHeld(b)), to: b })),
       { on: 'press HOME', from: lockable, if: fires('edges.unlock', 'press HOME'), to: 'none' },
@@ -218,8 +299,8 @@ export function machine(a: Alphabet): Machine {
         ...(R ? [{ on: `down ${k.id}`, from: ['wait.REC'], to: 'blocked.REC' }, { on: `down ${k.id}`, from: ['ripe.REC'], to: 'blockedRipe.REC' }] : []),
       ]),
       ...a.knobs.flatMap((n): Transition[] => [
-        { on: `turn ${n}`, from: others.flatMap((b) => [`wait.${b}`, `ripe.${b}`]), if: noHelp, to: 'none' },
-        ...(R ? [{ on: `turn ${n}`, from: ['wait.REC'], if: noHelp, to: 'blocked.REC' }] : []),
+        { on: `turn ${n}`, from: others.flatMap((b) => [`wait.${b}`, `ripe.${b}`]), if: open(`turn ${n}`), to: 'none' },
+        ...(R ? [{ on: `turn ${n}`, from: ['wait.REC'], if: open(`turn ${n}`), to: 'blocked.REC' }] : []),
       ]),
       ...layered.map((b): Transition => ({ on: `release ${b}`, from: b === 'REC' ? ['wait.REC', 'ripe.REC', 'blocked.REC', 'blockedRipe.REC'] : [`wait.${b}`, `ripe.${b}`], to: 'none' })),
       ...layered.flatMap((b): Transition[] => [
@@ -266,9 +347,8 @@ export function machine(a: Alphabet): Machine {
   /** how an event reaches the tables (panel_edges, panel_encoders, panel_key) */
   const runs = (t: string, e: string): Guard => {
     if (t === 'keys') return TRUE;
-    if (t === 'knobs') return noHelp;
     const [v, b] = e.split(' ');
-    return v === 'press' && (b === 'OCT-' || b === 'OCT+') ? and(noHelp, not(pair(b))) : noHelp;
+    return v === 'press' && (b === 'OCT-' || b === 'OCT+') ? and(open(e), not(pair(b))) : open(e);
   };
   const there = (t: string, e: string): Guard => {
     if (t !== 'edges') return TRUE;
@@ -282,7 +362,7 @@ export function machine(a: Alphabet): Machine {
   const conds: Record<string, Guard> = {
     help: helpUp, locked: lockable.length ? '!lock:none' : FALSE, layer_held: lockable.length ? and('lock:none', lockedHeld) : FALSE,
     paged: '!verb:p0', verb_held: verbHeld, live_keys: noHelp, rec_white: has('SEQ') ? and(noHelp, not(held('SEQ'))) : noHelp,
-    undo: TRUE, sb: FALSE, menu_page: FALSE, list: FALSE, learning: FALSE, fill: FALSE, take: FALSE, live_rec: FALSE,
+    undo: TRUE, sb: FALSE, menu_page: FALSE, list: FALSE, learning: FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
   };
 
@@ -296,17 +376,26 @@ export function machine(a: Alphabet): Machine {
     { id: 'ring_clear', kind: 'job', destructive: { confirm: `ring:${blacks.map((k) => `asking.${k}`).join('|') || 'idle'}` }, doc: "track n's pattern cleared" },
     { id: 'ring_stop', kind: 'side' },
     { id: 'note', kind: 'job', doc: 'a note' },
+    { id: 'quick_close', kind: 'side', doc: 'the quick start closes (the press or turn then does its job)' },
+    { id: 'quick_off', kind: 'job', doc: 'HOME + SAVE: the quick start off for good' },
+    { id: 'patch_save', kind: 'job', doc: 'SAVE CHANGES? answered SAVE: saved, then the next patch' },
+    { id: 'play_toggle', kind: 'job', doc: 'PLAY under a card: the transport starts or stops' },
+    { id: 'menu_open', kind: 'job', doc: 'GLO tapped: the menu' },
   ];
 
-  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none', lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
-  const regions = [...B.map(button), ...a.keys.map(key), HELP, LOCK, VERB, LAYER, RING, NOTES];
+  // rest: nothing held or pending; a locked layer, a latched fill, the transport running are modes, not pending
+  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none',
+    lockable.includes('GLO') ? or('glo:idle|stale|staleSpent', 'lock:GLO') : 'glo:idle', 'fill:off|latched',
+    lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
+  const regions = [...B.map(button), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER, RING, NOTES];
 
   const context = (page: Context['page'], cond: Context['cond'], exits: Context['exits']): Context => ({
     page, cond, buttons: B, keys: a.keys, knobs: a.knobs, held, fresh, runs: runs as Context['runs'], there: there as Context['there'],
     fires: MODERN_FIRES(lockable, PAGERS.filter(has), held, lowestHeld), exits,
   });
   // SAVE CHANGES? answered: REC's press is used (ask_answer: rec_held_used); HOME held + PRESET there is no cancel at
-  // HOME's release (panel_encoders: home_turned)
-  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask', 'marks:HOME@turn PRESET': 'help:ask' };
-  return { regions, effects, conds, defs, quiet, context, held, fresh, noHelp, helpUp, verbHeld, pair, lockable, upS, downS };
+  // HOME's release (panel_encoders: home_turned); the quick start turned off (HOME + SAVE): HOME's release does nothing
+  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask', 'marks:HOME@turn PRESET': 'help:ask',
+    ...(has('SAVE') && has('HOME') ? { 'marks:HOME@press SAVE': and('help:quick', '!lock:SAVE') } : {}) };
+  return { regions, effects, conds, defs, quiet, context, held, fresh, noHelp, open, helpUp, verbHeld, pair, lockable, upS, downS };
 }

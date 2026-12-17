@@ -65,7 +65,8 @@ export function plan(k: Compiled, start: Cfg = k.init, test?: (c: Cfg) => boolea
 
 /** the harness's fields, in the order statechart_agree.c observe prints them */
 export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'ring', 'lock', 'verb', 'seqUsed', 'recUsed', 'homeTurned', 'envUsed',
-  'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms'] as const;
+  'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms',
+  'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
@@ -75,6 +76,7 @@ export interface AgreeSpec {
   start?: Record<string, string>;                         // the fixture's configuration (region -> state), else init
   env: Record<string, boolean>;
   settings: Record<string, boolean>;
+  facts?: Record<string, number[]>;                       // the fixture's data the chart assumes (the harness's 'F' lines)
   expect: (k: Compiled, c: Cfg) => Partial<Obs>;
   also?: (k: Compiled, c: Cfg, got: Obs) => string | null;  // more checks: what differs, in words
   cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[] }[];
@@ -86,6 +88,13 @@ export interface AgreeSpec {
 
 export interface Mismatch { field: string; want: string; got: string; path: string[]; from: string; to: string; effects: string[]; first: boolean }
 export interface Comparison { tested: number; mismatches: Mismatch[]; groups: [string, { n: number; first: Mismatch }][] }
+
+/** the fixture's data, as the harness reads it from the FM-1 ('F name value' lines) */
+export function parseFacts(out: string): Record<string, number> {
+  const f: Record<string, number> = {};
+  for (const line of out.split('\n')) if (line.startsWith('F ')) { const [, n, v] = line.split(' '); f[n] = Number(v); }
+  return f;
+}
 
 export function parseObs(out: string): Map<number, Obs> {
   const obs = new Map<number, Obs>();

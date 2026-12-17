@@ -2,12 +2,12 @@
 // The agreement run (D-1966): a chart's transitions driven through the host panel core (firmware/test/statechart_agree.c)
 // and the FM-1's state after each compared with the chart's. Builds the harness, plans the tree, runs it in SHARDS
 // processes, prints each kind of difference once (with the first path that shows it). Exit 1 on any difference.
-//   (in web/) npm run chart-agree -- [--chart NAME] [--held N] [--json OUT] [--shards N]
+//   (in web/) npm run chart-agree -- [--chart NAME] [--fixture F] [--held N] [--json OUT] [--shards N]
 //   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 per push, 3 nightly)
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { compare, parseObs, plan, startOf } from '../../src/controls-chart/agree.ts';
+import { compare, parseFacts, parseObs, plan, startOf } from '../../src/controls-chart/agree.ts';
 import { compile } from '../../src/controls-chart/format.ts';
 import { chartNamed } from './charts.ts';
 
@@ -17,12 +17,12 @@ const name = arg('--chart', 'spike');
 const held = Number(arg('--held', '2'));
 const shards = Number(arg('--shards', String(Math.max(1, availableParallelism() - 1))));
 const t0 = performance.now();
-const { chart, spec } = chartNamed(name);
+const { chart, spec } = chartNamed(name, process.argv.includes('--fixture') ? arg('--fixture', '') : undefined);
 const k = compile({ ...chart, maxHeld: held }, spec.settings);
 if (k.errors.length) throw new Error(`controls-chart: ${name}: ${k.errors.slice(0, 5).join('; ')}`);
 Object.assign(k.env, spec.env);
 const p = plan(k, startOf(k, spec), spec.test ? (c) => spec.test!(c, k) : undefined);
-const dir = `${ROOT}build/controls-chart/${name}-${held}`;
+const dir = `${ROOT}build/controls-chart/${name.replace(/[/+]/g, '_')}-${spec.fixture}-${held}`;
 mkdirSync(dir, { recursive: true });
 writeFileSync(`${dir}/tree.txt`, p.nodes.map((n) => `${n.id} ${n.parent} ${k.events[n.event].replace(' ', '_')} ${n.dt}`).join('\n') + '\n');
 const bin = `${ROOT}build/controls-chart/statechart_agree`;
@@ -38,6 +38,9 @@ const outs = await Promise.all(Array.from({ length: shards }, (_, s) => {
   proc.on('close', () => resolve(Buffer.concat(chunks).toString()));
   return promise;
 }));
+const facts = parseFacts(outs[0]);
+for (const [f, ok] of Object.entries(spec.facts ?? {}))
+  if (!ok.includes(facts[f])) throw new Error(`controls-chart: fixture ${spec.fixture}: ${f} is ${facts[f]}, the chart assumes ${ok.join(' or ')}`);
 const r = compare(k, p, parseObs(outs.join('\n')), spec);
 const firsts = r.mismatches.filter((m) => m.first).length;
 const secs = (performance.now() - t0) / 1000;

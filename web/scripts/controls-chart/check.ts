@@ -25,11 +25,13 @@ if (process.argv.includes('--broken')) {
   for (const r of reports) console.log(`  ${JSON.stringify(r.vals)} ${r.maxHeld} held: ${r.configs} configurations, ${r.transitions} transitions ` +
     `(${r.moving} moving), held ${JSON.stringify(r.heldHistogram)}, home in <= ${r.maxEscapeTaps} HOME taps` +
     `${r.bypassed.length ? ', bypassed: ' + r.bypassed.join(', ') : ''} (${r.seconds.toFixed(1)} s)`);
-  for (const p of [...problems, ...unreached]) console.log(`FAIL ${p.kind}: ${p.msg}`);
-  console.log(`${problems.length + unreached.length} problems, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  const fails = c.partial ? problems : [...problems, ...unreached];
+  for (const p of fails) console.log(`FAIL ${p.kind}: ${p.msg}`);
+  if (c.partial) for (const p of unreached) console.log(`  (not in this slice) ${p.kind}: ${p.msg}`);
+  console.log(`${fails.length} problems, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const j = process.argv.indexOf('--json');
   if (j > 0) writeFileSync(process.argv[j + 1], JSON.stringify({ chart: chartSize(c), reports: reports.map((r) => ({ vals: r.vals, maxHeld: r.maxHeld,
     configs: r.configs, transitions: r.transitions, moving: r.moving, heldHistogram: r.heldHistogram, maxEscapeTaps: r.maxEscapeTaps,
     bypassed: r.bypassed, seconds: r.seconds })), problems, unreached }, null, 1));
-  process.exitCode = problems.length + unreached.length ? 1 : 0;
+  process.exitCode = fails.length ? 1 : 0;
 }

@@ -1,0 +1,126 @@
+# MODERN as a statechart: how to add a slice
+
+MODERN's controls are modelled as a statechart. A build-time checker proves properties of the chart (D-1964). An
+agreement run drives the firmware through every transition the chart enumerates and compares the result
+(D-1966). The chart is checked slice by slice. A slice is one page or mode of MODERN, as listed on the plan page
+(build/design/triage/controls-data/rebuild): S1 STEPS, S2 TRACKS, S3 DEVICE, S4 SONG, S5 STEP RECORD, S6 LIVE TAKE,
+S7 MENU and GLO, S8 cards, sandbox and palette. This guide is for whoever writes the next slice.
+
+## The files
+
+| file | what it is |
+|---|---|
+| `format.ts` | The chart format: regions, states, rules, guards, timers, effects, exits. `compile` and `step` run a chart. |
+| `check.ts` | The checker. It proves determinism, no dead ends, escape (the help sheet and home), reach, and that every destructive effect fires only from its confirm state. |
+| `agree.ts` | The model side of the agreement run. `plan` builds the tree of transitions; `compare` checks the firmware's state after each one. |
+| `modern-bindings.ts` | MODERN's binding rows, the source of the firmware's 6-byte rows. `rows.test.ts` proves those rows byte for byte against `firmware/src/controls.h`. |
+| `bindings.ts` | The translator. It writes the rows out as chart rules, one guard per row per event. |
+| `modern/common.ts` | The machine that every slice shares: buttons and keys (held, used marks), the held layers' moment, a locked layer, the verbs' page of keys, the cards (help sheet, SAVE CHANGES?, quick start), the transport, ARP's fill, GLO's 2 s hold, the GLO and EDIT layer page, the hold ring, notes. |
+| `modern/fires.ts` | What an effect does beyond its row: marks, eats, the knobs an every-pass row acts on. |
+| `modern/compose.ts` | The slice contract (below) and `compose`, which builds a chart from the machine, the translated rows and the slices. |
+| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2. |
+| `modern/modern.ts` | The charts by name, the button groups, the fixtures, and each chart's agreement runs. |
+| `firmware/test/statechart_agree.c` | The firmware side of the agreement run: the host panel core, fixtures by name, one `O` line of state per event and `F` lines for the fixture's data. |
+
+## The slice contract (`compose.ts`)
+
+A slice is a `Slice` object:
+
+- **`pages`**: the states it adds to the machine's `page` region, each with the binding page class its rows
+  use (`seq`, `env`, `device`, `song`, `menu`).
+- **`regions`**: its own state, such as S1's held step, the clear's question, a drum row's key and the lock view. A
+  slice's rules may read:
+  - the machine's regions;
+  - what the rows did: `#fires:<table>.<fire>@<event>`, `#marks:<BUTTON>@<event>`, `#taken@<event>`,
+    `#reaches:<table>.<fire>@<event>`.
+
+  They must never read another slice's regions.
+- **`defs`**: what the rest of the chart asks of the slice, each saying when it holds on the slice's own pages:
+  - `cond.<name>`: a `BIND_CONDITIONS` condition that its state decides (`hand`, `step_on`, `oct_banks` ...);
+  - `hasLayer:<BUTTON>`: that button's held layer shows here (`controls.h` HL_START for the page's help state);
+  - `slice.keys@down <key>`: the page takes the key (it plays no note);
+  - `sem.*`: facts that `fires.ts` reads (`sem.rowKey` ...).
+
+  When several slices give a def of the same name, `compose` ORs them together. A def that no slice gives is false.
+- **`exits`**: every fire that leaves one of its pages. Each fire maps to `{ slice, entry }`, or to a list of
+  `{ if, exit }` when the target depends on state (S1: REC tapped goes to S5 when stopped and to S6 when running). A
+  fire can also map to a name such as `'pattern'` or `'new patch'` when the chart does not model the data it reaches.
+  - If the target slice is in the chart, the exit becomes an entry: the `page` region and the target's regions are set
+    to `entries[entry]`, and the leaving slice's regions to its `leave`.
+  - If the target slice is not in the chart, the chart ends at the exit, and the checker counts the exit as leaving.
+- **`quiet`**: the slice's part of rest (nothing pending).
+- **`conds`**: the data conditions (`@name`) it reads. The fixture's `env` sets them.
+
+The machine's state crosses every exit unchanged: the held set, marks, lock, cards, transport and fill.
+
+## Adding a slice
+
+1. Read the firmware for the page: `panel.c` (`bind_fire`, `panel_edges`, `panel_encoders`, `panel_key`), the page's
+   own `*_ui.c`, and `held_ui.c` for its layers.
+2. Write `modern/slices/<name>.ts`, returning a `Slice`:
+   - Model only what the rows do not already say.
+   - Give every condition its state decides as a `cond.*` def.
+   - Give an exit for every fire that leaves its pages.
+3. If an effect marks or eats something itself, add it to `fires.ts`. If the machine is missing a state that crosses
+   pages, add it to `common.ts`; that is a change to the machine, so say so in the PR.
+4. In `modern/modern.ts`:
+   - add the slice to `SLICES`;
+   - name its fixtures in `RUNS`;
+   - add new fixtures to `FIXTURES` and to `statechart_agree.c` (`FIXTURES[]`: a `ct_enter` state and variant from
+     `panel_test.c`, transport running, quick start).
+   - If the fixture's data matters, print it as an `F` line in `setup()` and list what the chart assumes in
+     `modernAgree` (`facts`). The run then stops when a fixture does not match.
+5. Run the checker and the agreement run (below) until both report 0. Then join the slice with its neighbours:
+   `CHARTS['S1+S2']` shows the pattern.
+
+## Running the checks (in `web/`)
+
+```sh
+npm run chart-check -- --chart S1 --held 3          # the proofs; --chart S1/play, S2/glo, S1+S2 ..; --broken: the checker's own test
+npm run chart-agree -- --chart S1 --held 2          # the agreement run from the chart's first fixture
+npm run chart-agree -- --chart S1 --fixture steps-roll --held 2
+npx vitest run src/controls-chart                    # the rows' bytes, the checker on mini and the spike chart, the broken copies
+```
+
+The agreement run needs the panel fixtures once: `npx vite-node scripts/golden.ts --panel-fixtures`.
+
+Button groups: a chart with all fourteen buttons is too large to prove (S1 alone at 2 held is over 3 million
+configurations). Each chart therefore has the core buttons (SEQ REC SEL HOME ENV OCT- OCT+) and one group:
+
+| group | buttons |
+|---|---|
+| (none) | the core only |
+| `play` | PLAY, ARP |
+| `glo` | GLO, SAVE |
+| `tempo` | GLO, PLAY |
+| `patch` | FX, LFO, EDIT |
+
+Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for K1..K4) and PRESET. The checker
+counts a locked layer as one held control (`Region.latch`). A slice alone is `partial`: anything it cannot reach
+without another slice (the ring on STEPS, a row's other pages) is listed but is not a failure. The joined chart
+answers for those.
+
+## Reading a difference
+
+The agreement run prints each kind of difference once, with the first path that shows it, the model's
+configuration before and after, and the effects. Only the first difference on a path counts; what follows it
+differs because of it. Each difference is either a model bug or a firmware bug:
+
+- **Model bug**: the chart says something the firmware never meant. Read the firmware code the rule cites, fix the
+  slice or machine, and run again.
+- **Firmware bug**: the firmware does something the owner's rules (the ledger, the controls sheet) say it must
+  not, or the checker rejects what the firmware does (a dead end, a destructive effect without its question). Name
+  it and fix it in its own PR, never inside the chart PR:
+  1. Branch off `controls-redesign`.
+  2. Add a host test that fails before the fix and passes after it (a suite in `firmware/test`, hooked into
+     `panel_test.c`).
+  3. Fix the firmware and add a CHANGELOG line.
+  4. Run `panel_test` and the slice's agreement run.
+  5. Put the build on rig A, then on GAUZE: `build/gauze-fast/push.sh <worktree> --then-gauze`. Check that no other
+     push is running first: `pgrep -fl gauze-fast/push.sh`.
+  6. Merge on green.
+
+  After the fix lands, the chart models the fixed behaviour.
+
+A binding row that never fires in the joined chart is dead: remove it in its own PR (D-1967). A row that only
+another row before it ever pre-empts is shadowed: list it for the owner and leave it unchanged.
