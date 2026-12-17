@@ -35,7 +35,10 @@ static int editor_live(void) { return 0; }
 /* (held_ui.c's, which the preview leaves out: no held layer, no STEPS caps, D-1946) */
 static int hs_want(void) { return 0; }
 static int hl_showing(uint32_t b) { (void)b; return 0; }
-static uint32_t hv_def_sig(void) { return 0; }
+static uint32_t hv_krow_sig(void) { return 0; }
+static uint32_t hv_krow(void) { return HL_NB + 1u; }
+static void hv_krow_cells(int whole) { (void)whole; }
+static uint32_t hv_fours(uint32_t b, uint32_t *at) { (void)b; *at = 0; return 0; }
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
     (void)b; (void)it; (void)n; (void)y0; (void)w; (void)draw;

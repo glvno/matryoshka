@@ -31,9 +31,7 @@ static uint8_t lcd_ovl;                             /* OVL_CARD: a card shows, t
 static uint8_t lcd_ovl_self;                        /* the card or the layer is drawing itself */
 static uint8_t lcd_ovl_kx = 240u;                   /* OVL_HELD: the key side's left edge (240: none) .. */
 static uint8_t lcd_ovl_ky1 = OVL_SY1;               /* .. and its foot (the screen's with the bar) */
-static uint8_t lcd_ovl_by = 240u;                   /* .. the bar's top row (240: none) .. */
-static uint8_t lcd_ovl_be = 240u;                   /* .. and its end (240: the screen's foot; MODERN's held step: a band
-                                                     * under the header, D-1947) */
+static uint8_t lcd_ovl_by = 240u;                   /* .. the bar's top row (240: none) */
 
 /* OVL_HELD: the page shows from x 0 up to (not with) this in row y; *end: the first row below y where that changes */
 static uint32_t lcd_ovl_cov(uint32_t y, uint32_t *end)
@@ -45,10 +43,8 @@ static uint32_t lcd_ovl_cov(uint32_t y, uint32_t *end)
         e = lcd_ovl_ky1;
     if (y < lcd_ovl_by && lcd_ovl_by < e)
         e = lcd_ovl_by;
-    else if (y >= lcd_ovl_by && y < lcd_ovl_be && lcd_ovl_be < e)
-        e = lcd_ovl_be;
     *end = e;
-    return y >= lcd_ovl_by && y < lcd_ovl_be ? 0u : y >= OVL_SY0 && y < lcd_ovl_ky1 ? lcd_ovl_kx : 240u;
+    return y >= lcd_ovl_by ? 0u : y >= OVL_SY0 && y < lcd_ovl_ky1 ? lcd_ovl_kx : 240u;
 }
 
 /* a colour (RGB565) 40 % as bright, channel by channel */
@@ -144,7 +140,7 @@ static void lcd_line_out(uint32_t x, uint32_t y, uint32_t w)
                 else
                     scr_pending[i].w = (uint16_t)(cx - tx);
             }
-            if (y < lcd_ovl_by && y + th > lcd_ovl_by) {
+            if (y + th > lcd_ovl_by) {
                 if (2u * (lcd_ovl_by - y) < th)
                     scr_pending[i].w = 0;
                 scr_pending[i].h = (uint16_t)(lcd_ovl_by - y);

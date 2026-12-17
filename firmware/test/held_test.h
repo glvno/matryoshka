@@ -127,14 +127,17 @@ static void held_overlay_suite(void)
     loop();
     memcpy(was, fb, sizeof was);
     held_down(BTN_EDIT, HL_VIEW_MS + 100u);
-    lines = hl_bar(it, hl_rows(hl_b, it, &sides, &sig), 0, 240u, 0);
-    snprintf(m, sizeof m, "EDIT held on the drum grid: its bar of caps alone, %u px tall (D-1946), the playhead's mark above it", (unsigned)lines);
-    check(m, hl_b == HL_EDIT && hl_side == HL_BAR && lcd_ovl_kx == 240u && lines == HV_KNOB_H
-          && lcd_ovl_by == 240u - lines && lcd_ovl_by > GRID_TICK_Y + 2u && px(4u, lcd_ovl_by) == P_SKY && px(4u, lcd_ovl_by + 1u) == P_SKY);
-    for (y = 0, bad = 0; y < lcd_ovl_by; y++)
+    {
+        head_t hh;
+        head_layout(&hh);
+        snprintf(m, sizeof m, "EDIT held on the drum grid: no bar of its own; the knob row under the header its four, the header "
+                 "%s > %s (D-1946)", hh.a, hh.b);
+        check(m, hl_b == HL_NONE && lcd_ovl == OVL_NONE && hv_krow() == HL_EDIT && !strcmp(hh.a, "EDIT") && on_screen("SHIFT"));
+    }
+    for (y = SEQ_KROW_Y + SEQ_KROW_H, bad = 0; y < 240u; y++)
         for (x = 0; x < 240u; x++)
             bad += fb[y * 240u + x] != was[y * 240u + x];
-    snprintf(m, sizeof m, "  the page full size above the bar: every pixel as unheld (%u differ)", (unsigned)bad);
+    snprintf(m, sizeof m, "  the grid under the knob row: every pixel as unheld (%u differ)", (unsigned)bad);
     check(m, bad == 0u);
     held_snap("edit-drum");
     held_up(BTN_EDIT);
@@ -331,12 +334,12 @@ static void hand_suite(void)
         loop();
         snprintf(m, sizeof m, "  %s: the first frame after SEL + white key: the step's bar already over the grid, none of the "
                  "older hints or messages under it (HELD:, IN HAND, LOCK)", grid ? "the roll" : "the drum grid");
-        check(m, hl_b == HL_STEP && lcd_ovl == OVL_HELD && !on_screen("HELD:") && !on_screen("IN HAND") && !on_screen("LOCK ")
+        check(m, hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && !on_screen("HELD:") && !on_screen("IN HAND") && !on_screen("LOCK ")
               && !msg_until);
         ct_key(ct_white((int)s0), 0);
         held_up(BTN_SEL);
         later(HL_VIEW_MS + 100u);
-        ok = hand_on() && seq_held == (int)s0 && hl_b == HL_STEP && hl_side == HL_BAR && page == PAGE_SEQ && g1_notes() == n0;
+        ok = hand_on() && seq_held == (int)s0 && hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && page == PAGE_SEQ && g1_notes() == n0;
         if (!grid) {
             v0 = (eng_steps_note((uint32_t)mod, s0, note) >> 19) & 127u;
             enc(3, -1);
@@ -367,23 +370,22 @@ static void hand_suite(void)
         ok &= (dn > g0 + 1u ? g == g0 + 1u : g == g0) && pi == 0u && seq_lpg > 0u;
         g0 = g;
         enc(1, 1);
-        ok &= hl_b == HL_STEP && !on_screen("HELD:") && !msg_until;   /* (the first frame of the page turned: its bar) */
+        ok &= hv_krow() == HL_STEP && !on_screen("HELD:") && !msg_until;   /* (the first frame of the page turned: its knobs) */
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
         ok &= g == g0 && (pn > 1u ? pi == 1u : pi == 0u);
         held_snap(grid ? "hand-roll-lock" : "hand-drum-lock");
         ok &= !msg_until;                               /* (SELECT, ALGO: no LOCK toast, D-1944) */
-        {                                               /* the page's header turned to the lock view, the caps under it */
+        {                                               /* the page's header turned to the lock view, the knob row its page */
             head_t h;
-            uint32_t r0 = (lcd_ovl_be - GRID_Y + GRID_RH - 1u) / GRID_RH;   /* (the grid's rows the caps cover, from the top) */
             head_layout(&h);
             snprintf(m, sizeof m, "  %s: the page's own header turns to the lock view (D-1947): %s (a dash per device, %u, the %u. "
-                     "lit) > %s (a dash per page group, %u), the caps under it (y %u..%u: %u grid rows covered), the held cell "
-                     "below them; no bar at the foot", grid ? "the roll" : "the drum grid", h.a, (unsigned)h.nd, (unsigned)h.cd + 1u,
-                     h.b, (unsigned)h.ng, (unsigned)lcd_ovl_by, (unsigned)lcd_ovl_be, (unsigned)r0);
+                     "lit) > %s (a dash per page group, %u); the knob row under it the page's four, the grid's 8 rows under it "
+                     "(D-1946), no bar over them", grid ? "the roll" : "the drum grid", h.a, (unsigned)h.nd, (unsigned)h.cd + 1u,
+                     h.b, (unsigned)h.ng);
             check(m, h.mode == HM_DEV && h.nd == dn && h.cd == g && h.a[0] && h.b[0] && strcmp(h.a, "STEP")
-                  && lcd_ovl_by == OVL_SY0 && lcd_ovl_be == OVL_SY0 + HV_KNOB_H && (grid || seq_row >= r0)
-                  && px(2u, 2u) == P_SEC1 && !on_screen("STEP "));
+                  && hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && GRID_Y >= SEQ_KROW_Y + SEQ_KROW_H
+                  && GRID_TICK_Y + 3u <= SEQ_HINT_Y_S && px(2u, 2u) == P_SEC1 && !on_screen("STEP "));
         }
         enc(1, 5 * (int32_t)pn);
         later(100u);
@@ -465,6 +467,42 @@ static void hand_suite(void)
         later(LK_TMS + 200u);
     } else
         check("MODERN ENV + PRESET: the drum grid opens", 0);
+    {   /* the owner's stale toast: PRESET turned faster than a load on the grid, SONG and TRACKS; the toast ends naming
+         * the patch it landed on */
+        static const uint32_t ON[3] = {HS_DRUM, HS_SONG, HS_ENV};
+        static const char *const NM[3] = {"STEPS", "SONG", "TRACKS"};
+        uint64_t bm = bank_mask;
+        uint32_t cp = cur_preset, s, c;
+        bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;
+        preset_loads = 1;
+        for (s = 0; s < 3u; s++) {
+            if (!ct_enter(ON[s], 0)) {
+                check("MODERN fast PRESET: the page opens", 0);
+                continue;
+            }
+            held_down(BTN_ENV, HL_VIEW_MS + 100u);
+            enc(6, 1);                                  /* the first click: its toast up */
+            later(30u);
+            pages_waiting = stop_probe;
+            stop_answer = 1;                            /* the next clicks each faster than a draw */
+            for (c = 0; c < 5u; c++) {
+                enc(6, 1);
+                fm1_ms += 10u;
+            }
+            stop_answer = 0;
+            pages_waiting = 0;
+            later(100u);
+            snprintf(m, sizeof m, "  %s: a burst of six PRESET clicks, the toast names the patch landed on (%s)", NM[s],
+                     patch_label);
+            check(m, toast_scr && toast_wanted() && toast_slot == cur_preset && on_screen(patch_label)
+                  && px(0, toast_top) == P_SAND);
+            held_up(BTN_ENV);
+            later(LK_TMS + 200u);
+        }
+        preset_loads = 0;
+        bank_mask = bm;
+        cur_preset = cp;
+    }
 }
 
 /* MODERN: the page s (0, 1 a device page, 2 TRACKS, 3 STEPS on track t, 4 SONG from STEPS), nothing held, stopped */
@@ -505,16 +543,26 @@ static void hl_bar_text(char *out, size_t size)
     const scr_text_t *t[SCR_N], *x;
     uint32_t i, j, n = 0, at = 0;
     uint16_t c, prev = P_PANEL;
+    uint32_t y0 = lcd_ovl_by, y1 = 240u;
     hb_segs = 0;
     hb_lit = -1;
-    for (i = 0; lcd_ovl_by < 240u && i < 240u; prev = c, i++)
-        if ((c = px(i, lcd_ovl_by)) != P_PANEL && c != prev) {
-            if (c == P_SKY || c == P_GOLD)
-                hb_lit = (int)hb_segs;
-            hb_segs++;
-        }
+    if (y0 == 240u && ctl_modern && page == PAGE_SEQ) {   /* (STEPS: the knob row under the header, its fours the header's
+                                                     * second level's dashes, D-1946) */
+        head_t h;
+        head_layout(&h);
+        y0 = SEQ_KROW_Y;
+        y1 = SEQ_KROW_Y + SEQ_KROW_H;
+        hb_segs = h.ng > 1u ? h.ng : 1u;
+        hb_lit = h.ng > 1u ? (int)h.cg : -1;
+    } else
+        for (i = 0; y0 < 240u && i < 240u; prev = c, i++)
+            if ((c = px(i, y0)) != P_PANEL && c != prev) {
+                if (c == P_SKY || c == P_GOLD)
+                    hb_lit = (int)hb_segs;
+                hb_segs++;
+            }
     for (i = 0; i < SCR_N; i++)
-        if (lcd_ovl_by < 240u && scr_text[i].w && scr_text[i].y >= lcd_ovl_by)
+        if (y0 < 240u && scr_text[i].w && scr_text[i].y >= y0 && scr_text[i].y < y1)
             t[n++] = &scr_text[i];
     for (i = 1; i < n; i++)
         for (j = i; j && (t[j]->y < t[j - 1u]->y || (t[j]->y == t[j - 1u]->y && t[j]->x < t[j - 1u]->x)); j--) {
@@ -536,9 +584,10 @@ static int knob_row_ok(const char *bar, const char *labels, uint32_t pg, const c
     char want[64];
     const char *l, *t;
     size_t n = strlen(labels);
-    snprintf(want, sizeof want, "/%s", labels);    /* (a value may hold a '/': 4/4) */
-    if (!(l = strstr(bar, want)) || !strchr("/@", l[1 + n]) || strstr(bar, "ALGO") || strstr(bar, " +"))
+    snprintf(want, sizeof want, "%s/", labels);    /* (the sliders: their labels first, D-1946) */
+    if (strncmp(bar, want, n + 1u) || strstr(bar, "ALGO") || strstr(bar, " +"))
         return 0;                                   /* (no button's name: D-1946) */
+    l = bar - 1;
     unsigned segs = 0;
     int lit = -1;
     if (!strrchr(bar, '@') || sscanf(strrchr(bar, '@'), "@%u:%d", &segs, &lit) != 2
@@ -761,9 +810,11 @@ static void held_suite(void)
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "step rec") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "accent")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
-    check("  EDIT held on STEPS: the tools bar alone (SHIFT, ROW, SWING NOTE, SIZE; with a pattern store, ALGO: LOAD, KEEP)",
-          g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "SHIFT") && g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "SWING")
-          && g1_layer(BTN_EDIT, HL_EDIT, HL_BAR, "SIZE"));
+    held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+    ok = hl_b == HL_NONE && hv_krow() == HL_EDIT && on_screen("SHIFT") && on_screen("SWING") && on_screen("SIZE");
+    held_up(BTN_EDIT);
+    later(NUDGE_MS + 100u);
+    check("  EDIT held on STEPS: no bar of its own, the knob row its tools (SHIFT, ROW, SWING NOTE, SIZE; D-1946)", ok);
     {                                                   /* the knob rows (D-1926) */
         char bar[400], b2[400], b3[400];
         int pt = pt_on;
@@ -775,19 +826,19 @@ static void held_suite(void)
         enc(1, 1);
         later(100u);
         hl_bar_text(b2, sizeof b2);
-        ok = hl_b == HL_EDIT && g1s.lay_pg == 1u;
+        ok = hv_krow() == HL_EDIT && g1s.lay_pg == 1u;
         enc(1, -1);
         later(100u);
         hl_bar_text(b3, sizeof b3);
         held_up(BTN_EDIT);
         later(NUDGE_MS + 100u);
         printf("      (EDIT: %s; ALGO: %s)\n", bar, b2);
-        check("G1 knob row: EDIT held on STEPS, its bar the first four alone as caps in knob order (< >, < >, 16THS, 16 over "
-              "SHIFT, ROW, SWING, SIZE), no ALGO cap: two segments on the top rule, the first lit",
-              !strncmp(bar, "< >|< >|16THS|16/", 16) && knob_row_ok(bar, "SHIFT|ROW|SWING|SIZE", 1u, 0)
+        check("G1 knob row: EDIT held on STEPS, the knob row its first four as sliders in knob order (SHIFT, ROW, SWING, SIZE "
+              "over < >, < >, 16THS, 16), no ALGO: the header's second level a dash per four, the first lit (D-1946)",
+              strstr(bar, "/< >|< >|16|16") && knob_row_ok(bar, "SHIFT|ROW|SWING|SIZE", 1u, 0)
               && !strstr(bar, "LOAD") && !strstr(bar, "KEEP"));
-        check("  ALGO turned, EDIT held: the bar the second four (LOAD, KEEP), the second segment lit; back: the first again",
-              ok && !strcmp(b2, "< >|< >/LOAD|KEEP@2:1") && knob_row_ok(b2, "LOAD|KEEP", 2u, 0) && !strcmp(b3, bar));
+        check("  ALGO turned, EDIT held: the second four (LOAD, KEEP), the second dash lit; back: the first again",
+              ok && !strcmp(b2, "LOAD|KEEP/< >|< >@2:1") && knob_row_ok(b2, "LOAD|KEEP", 2u, 0) && !strcmp(b3, bar));
         pt_on = 0;
         held_down(BTN_EDIT, HL_VIEW_MS + 100u);
         hl_bar_text(b2, sizeof b2);
@@ -797,7 +848,7 @@ static void held_suite(void)
         held_up(BTN_EDIT);
         later(NUDGE_MS + 100u);
         pt_on = pt;
-        check("  with the pattern store off: one four, no segments (the plain rule), and ALGO keeps it",
+        check("  with the pattern store off: one four, no dashes, and ALGO keeps it",
               knob_row_ok(b2, "SHIFT|ROW|SWING|SIZE", 0u, 0) && !strcmp(b2, b3));
         held_down(BTN_GLO, HL_VIEW_MS + 100u);
         hl_bar_text(bar, sizeof bar);
@@ -808,7 +859,7 @@ static void held_suite(void)
         held_up(BTN_GLO);
         later(NUDGE_MS + 100u);
         printf("      (GLO: %s; ALGO: %s)\n", bar, b2);
-        check("  GLO held: TEMPO .. TEMPO IS, the first of two segments lit, no button name (D-1946); ALGO: "
+        check("  GLO held: TEMPO .. TEMPO IS in the knob row, the first of two dashes lit, no button name (D-1946); ALGO: "
               "QUANTIZE .., the second lit",
               knob_row_ok(bar, "TEMPO|TIME SIG|CLICK|TEMPO IS", 1u, 0)
               && knob_row_ok(b2, "QUANTIZE|PREVIEW|COUNT-IN|ONCE", 2u, 0));
@@ -825,7 +876,7 @@ static void held_suite(void)
         ct_key(ct_white((int)s0), 0);
         later(NUDGE_MS + 100u);
         printf("      (a held step: %s; ALGO: %s)\n", bar, b2);
-        check("  a step held: its four as caps (STEP, VEL, LEN, CHANCE), no ALGO, no button, no step named (the header says STEP, "
+        check("  a step held: its four in the knob row (STEP, VEL, LEN, CHANCE), no ALGO, no button, no step named (the header says STEP, "
               "D-1947); SELECT: the device's page's four",
               knob_row_ok(bar, "STEP|VEL|LEN|CHANCE", 0u, 0) && !strstr(bar, "ARP") && !strstr(b2, "STEP ") && !strstr(b2, "ALGO")
               && !strstr(b2, "ARP"));
@@ -844,11 +895,30 @@ static void held_suite(void)
         later(NUDGE_MS + 100u);
     }
     check("G1: ENV held on a device page, TRACKS, STEPS and SONG: the palette on the black keys, from any page", ok);
-    for (n = 0, ok = 1; n < 5u; n++) {                  /* GLO held: its bar alone everywhere */
+    for (n = 0, ok = 1; n < 5u; n++) {                  /* GLO held: its bar alone everywhere; STEPS: its knob row */
         g1_set(n, 0);
-        ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO");
+        if (page == PAGE_SEQ) {
+            held_down(BTN_GLO, HL_VIEW_MS + 100u);
+            ok &= hl_b == HL_NONE && hv_krow() == HL_GLO && on_screen("TEMPO");
+            held_up(BTN_GLO);
+            later(NUDGE_MS + 100u);
+        } else
+            ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO");
     }
-    check("G1: GLO held on every page: its bar alone (the clock: tempo ..)", ok);
+    check("G1: GLO held on every page: its bar alone (the clock: tempo ..); on STEPS the knob row (D-1946)", ok);
+    g1_set(3, 0);                                       /* a knob's click on STEPS: its cell alone goes out (D-1946) */
+    later(NUDGE_MS + 100u);
+    {
+        uint32_t before = lcd_px_sent, sent;
+        enc(5, 1);                                      /* (K4: the track's GATE, a click) */
+        later(100u);
+        sent = lcd_px_sent - before;
+        snprintf(m, sizeof m, "STEPS: K4 clicked: %u px sent to the LCD (one knob cell is %u, the knob row %u, the screen %u)",
+                 (unsigned)sent, (unsigned)(60u * (SEQ_KROW_H - 2u)), (unsigned)(240u * (SEQ_KROW_H - 2u)), 240u * 240u);
+        check(m, sent > 0u && sent <= 60u * (SEQ_KROW_H - 2u) + 240u * 16u);   /* (its cell, and at most a line of text) */
+        enc(5, -1);
+        later(100u);
+    }
 
     /* ---- OCT under a held verb: its key side's next things; letting go goes back to the first (D-1919) */
     g1_set(2, 0);
@@ -953,7 +1023,7 @@ static void held_suite(void)
         v0 = (eng_steps_note((uint32_t)drums, s0, note) >> 19) & 127u;
         ct_key(ct_white((int)s0), 1);
         later(HL_VIEW_MS + 100u);
-        ok = hl_b == HL_STEP && hl_side == HL_BAR && lcd_ovl_kx == 240u && on_screen("VEL");
+        ok = hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && on_screen("VEL");
         enc(3, -1);                                     /* K2: the velocity, at once */
         v1 = (eng_steps_note((uint32_t)drums, s0, note) >> 19) & 127u;
         ct_key(ct_white((int)s0), 0);
@@ -1127,6 +1197,10 @@ static void held_modern_suite(void)
                 if (hl_b == b && hl_side == (HL_KEYS | HL_BAR) && bad++ < 12u) {   /* (G1: a key side or a bar, never both) */
                     snprintf(m, sizeof m, "MODERN: %.4s held in %s: key side and bar together", &HL_NAMES[4u * b], HS_NAME[s]);
                     check(m, 0);
+                }
+                if (hl_b != b && page == PAGE_SEQ && (b == HL_EDIT || b == HL_GLO) && hv_krow() == b) {
+                    t = b * HS_COUNT + s;               /* (STEPS: their knobs the knob row's, their buttons the sheet's) */
+                    seen[t] = 0xFFFFu;
                 }
                 if (hl_b == b && n) {
                     opened++;

@@ -96,9 +96,11 @@ static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_
                 FB_PUT((y + j) * 240u + x + i, c);
     fb_dirty = 1;
 }
+static uint32_t lcd_px_sent;                        /* pixels sent to the LCD (tests: what a redraw costs) */
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 {
     uint32_t i, j;
+    lcd_px_sent += w * h;
 #ifdef FB_WATCH
     if (lcd_test_transfer)
         lcd_test_transfer();
