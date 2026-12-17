@@ -6,7 +6,7 @@
  * .lowram (#273: SRAM Felucca kept for a RAM-run debug build we do not have, 0x01C06000..0x01C08000, plus what
  * .ram_text leaves of its 24 KiB; as sloop-fm1 did). crt0.S writes the SPL's state at 0x01C07F20: the region stops at
  * 0x01C07F00. main.c proves .lowram word by word and zeroes it at boot (lowram_prove), tools/build.py reports it.
- * RAM  : .data/.bss (24 KiB plus 384 B): what the audio and key-scan interrupts touch, small variables
+ * RAM  : .bss/.data (24 KiB plus 384 B): what the audio and key-scan interrupts touch, small variables
  * POOL : big zero-initialised buffers (FX lines, canvases, the parts' engine memory, the main loop's work
  *        buffers), section .pool. The same SRAM: the RAM / POOL boundary only splits the budget (1.5: 96 / 336
  *        KiB -> 24 / 408 KiB: the four voices' state and buffers live in the pool; 1.27: 128 B more to the pool, which
@@ -42,9 +42,13 @@ SECTIONS
     _c1_load = LOADADDR(.c1_text);
     .lowram (NOLOAD) : { . = ALIGN(4); _lr_start = .; *(.lowram*) . = ALIGN(4); _lr_end = .; } > RAMTEXT
     _lr_limit = ORIGIN(RAMTEXT) + LENGTH(RAMTEXT);
-    .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
+    /* .bss first, at RAM's start (its 64-byte aligned core-1 mailbox, fm1_cpu1.h, then needs no padding before it), then
+     * .data; in each the most aligned variables first, so that fewer gaps are left between them (#1975) */
+    .bss (NOLOAD) : { _bss_start = .; *(SORT_BY_ALIGNMENT(.bss*)) *(SORT_BY_ALIGNMENT(.sbss*)) *(COMMON) . = ALIGN(4);
+                      _bss_end = .; } > RAM
+    .data : { . = ALIGN(4); _data_start = .; *(SORT_BY_ALIGNMENT(.data*)) *(SORT_BY_ALIGNMENT(.sdata*)) . = ALIGN(4);
+              _data_end = .; } > RAM AT > XIP
     _data_load = LOADADDR(.data);
-    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); _bss_end = .; } > RAM
     .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
     /* hot engine code (tools/build.py FAST_TEXT) in the rest of NOINIT, copied from its load address at every boot
