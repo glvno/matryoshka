@@ -185,6 +185,39 @@ static void card_ring_suite(void)
     } else
         check("MODERN: TRACKS opens for GLO's locked layer", 0);
 
+    /* F9: SAVE + a white key on a drum grid copies the step held last; with none held since the page opened it does
+     * nothing (it used to copy step 1) */
+    if (ct_enter(HS_DRUM, 0)) {
+        int mod = seq_module(), i, k = -1, t = -1;
+        uint32_t nt = seq_grid_note(seq_map(), seq_row), before = 0, after = 0;
+        for (i = 0; i < 16 && i < seq_len(mod); i++) {
+            if (eng_steps_note((uint32_t)mod, (uint32_t)i, nt) ? k < 0 : t < 0)
+                *(eng_steps_note((uint32_t)mod, (uint32_t)i, nt) ? &k : &t) = i;
+        }
+        if (k < 0) {                                /* (no hit on the row: one on the first step) */
+            k = t == 0 ? 1 : 0;
+            ct_key(ct_white(k), 1);
+            ct_key(ct_white(k), 0);
+        } else {
+            W = ct_white(k);                        /* (the hit held and let go twice: held last, still on) */
+            ct_key(W, 1); ct_key(W, 0); ct_key(W, 1); ct_key(W, 0);
+        }
+        tap(BTN_HOME);                              /* (the page left .. */
+        tap(BTN_SEQ);                               /* .. and opened again) */
+        ok = page == PAGE_SEQ && eng_steps_note((uint32_t)mod, (uint32_t)k, nt) != 0u && t >= 0 && t != k;
+        for (i = 0; i < seq_len(mod); i++)
+            before = before * 31u + eng_steps_note((uint32_t)mod, (uint32_t)i, nt);
+        held_down(BTN_SAVE, 40u);
+        ct_key(ct_white(t), 1);
+        ct_key(ct_white(t), 0);
+        held_up(BTN_SAVE);
+        for (i = 0; i < seq_len(mod); i++)
+            after = after * 31u + eng_steps_note((uint32_t)mod, (uint32_t)i, nt);
+        check("MODERN: SAVE + a white key on the drum grid with no step held since the page opened leaves the pattern",
+              ok && before == after);
+    } else
+        check("MODERN: the drum grid opens for SAVE's copy", 0);
+
     /* F2: STEPS left with a white key down: no step held off its page */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);
