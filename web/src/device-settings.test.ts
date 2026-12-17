@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { CMD, deviceSettingsFrame, deviceSettingsMoreFrame, frame, parse, parseDeviceSettings, parseDeviceSettingsMore } from './protocol';
+import { CMD, deviceSettingsAskFrame, deviceSettingsFrame, deviceSettingsMoreFrame, frame, parse, parseDeviceSettings, parseDeviceSettingsAsk, parseDeviceSettingsMore } from './protocol';
 describe('FM-1 device settings', () => {
   it('round trips a padded ASCII name and independent return level', () => {
     const p = parse(deviceSettingsFrame({ name: ' STAGE ', returnLevel: 73 }))!;
@@ -28,5 +28,18 @@ describe('FM-1 device settings', () => {
     expect(() => parseDeviceSettingsMore(reply(0, 101))).toThrow('invalid');
     expect(() => parseDeviceSettingsMore(reply(6, 0))).toThrow('could not save');
     expect(parseDeviceSettings(reply(0))).toMatchObject({ name: 'RIG', returnLevel: 40 });   // (the plain read's reply as before)
+  });
+  it('ASK TO SAVE (D-908): read [3] after LIMITER, write [3, v]; older firmware refuses both', () => {
+    expect(parse(deviceSettingsAskFrame())).toEqual({ cmd: CMD.deviceSettings, payload: [3] });
+    expect(parse(deviceSettingsAskFrame(false))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 0] });
+    expect(parse(deviceSettingsAskFrame(true))).toEqual({ cmd: CMD.deviceSettings, payload: [3, 1] });
+    const name = [...Array.from('RIG', (c) => c.charCodeAt(0)), ...Array(13).fill(0)], serial = Array.from({ length: 16 }, (_, i) => i);
+    const reply = (status: number, ...more: number[]) => parse(frame(CMD.deviceSettingsReply, [status, ...name, 40, ...serial, ...more]));
+    expect(parseDeviceSettingsAsk(reply(0, 35, 4, 1))).toEqual({ name: 'RIG', returnLevel: 40, serial: '000102030405060708090A0B0C0D0E0F', velLevel: 35, limiter: 4, askToSave: true });
+    expect(parseDeviceSettingsAsk(reply(0, 0, 2, 0))?.askToSave).toBe(false);
+    expect(parseDeviceSettingsAsk(reply(1))).toBeNull();   // (a firmware from before it: status 1, the 34 bytes)
+    expect(() => parseDeviceSettingsAsk(reply(0, 0, 2))).toThrow('incomplete');   // (read [2]'s reply is not an answer to it)
+    expect(() => parseDeviceSettingsAsk(reply(0, 0, 2, 2))).toThrow('invalid');
+    expect(() => parseDeviceSettingsAsk(reply(6, 0, 2, 1))).toThrow('could not save');
   });
 });

@@ -532,10 +532,11 @@ static void help_close(void)
 
 /* Save changes? (#1931): a patch change made on the panel (PRESET in the menu, HOME + PRESET: panel.c patch_turn; a
  * palette tap: pal_ui.c pal_tap) asks first while the running patch has changes that are not saved. Never in sandbox
- * mode or under the editor's Live (the editor's patch, D-580), and never for a program change (main.c loads it as
- * before). ask_open: the card, holding back PRESET's clicks d or palette position pos (PAL_NONE) */
+ * mode or under the editor's Live (the editor's patch, D-580), never for a program change (main.c loads it as
+ * before), and never with GLO > SYSTEM > PANEL > ASK TO SAVE OFF (D-908: the patch loads, its changes dropped).
+ * ask_open: the card, holding back PRESET's clicks d or palette position pos (PAL_NONE) */
 static int editor_live(void);
-static int ask_first(void) { return m1_edited && !sb_on && !editor_live(); }
+static int ask_first(void) { return m1_edited && !cfg.ask_off && !sb_on && !editor_live(); }
 static void ask_open(int32_t d, uint32_t pos)
 {
     help_open(HELP_ASK);

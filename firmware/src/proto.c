@@ -1401,7 +1401,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         p2_got = 0;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
-        uint8_t out[36];                                     /* (36: the one-byte read's, D-1460, D-1128) */
+        uint8_t out[37];                                     /* (37: the read 3's, D-1460, D-1128, D-908) */
         uint32_t count=(uint32_t)m1_device_settings(d,len,out);
         m1_reply(R_DEVICE_SETTINGS,out,count);
         break;

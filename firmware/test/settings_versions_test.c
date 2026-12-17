@@ -43,7 +43,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out; } cfg;   /* (ui.c's) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off; } cfg;   /* (ui.c's) */
 static uint8_t link_on, link_peer[4], link_sync;   /* (ui.c's) */
 enum { LSYNC_OFF, LSYNC_LEAD, LSYNC_FOLLOW, LSYNC_LEAD_TOGETHER };   /* (ui.c's) */
 #define LINK_PEER_ON 1u                                       /* (ui.c's) */
@@ -75,9 +75,12 @@ static const older_t OLDER[] = {
     {"1.39.0, 1.39.1", 16u, X(7), 1, 50u, 1},
     {"1.40.0", 16u, X(7) + TUN_BYTES, 1, 50u, 1},
     {"1.41.0 .. 1.42.0", 16u, X(7) + TUN_BYTES + LINK_BYTES, 1, 50u, 1, 7u},
+    {"1.43.0 .. 1.44.0", 16u, X(7) + TUN_BYTES + LINK_BYTES, 1, 50u, 1, 0},
 };
 #define N_OLDER (sizeof OLDER / sizeof OLDER[0])
-_Static_assert(SET_EXT_N == X(7) + TUN_BYTES + LINK_BYTES, "this firmware appends FM-1 LINK and the FM-1 remembered (#595) to 1.40's extension");
+_Static_assert(SET_EXT_N == X(7) + TUN_BYTES + LINK_BYTES + 1u, "this firmware appends the flags byte (ASK TO SAVE, D-908) to 1.44's extension");
+_Static_assert(SET_EXT_LEN == SL_EXT_MAX, "the flags byte takes the last of the 64 bytes every release reads");
+#define FLAGS_RAW (FLAGS_AT - 2u)        /* (the flags byte among the extension's bytes past its head) */
 #define LINK_RAW (LINK_AT - 2u)          /* (FM-1 LINK's byte among the extension's bytes past its head) */
 /* the extension's bytes as release o has them: FM-1 LINK's byte without the bits it does not know (its load ignores
  * them, its pack writes them 0) */
@@ -110,6 +113,7 @@ static void values(int v)                /* v 0: as made; 1..3: every setting of
     cfg.tun_out = v != 0;
     for (uint32_t k = 0; k < 12u; k++) eng_tun[k] = (int16_t)(v ? 4 * (0x111 * v + (int)k) : 0);
     link_on = v != 0;
+    cfg.ask_off = v != 0;                /* (D-908: ASK TO SAVE OFF) */
     link_sync = (uint8_t)((uint32_t)v << 2);   /* (#1836: GROUP B .. D, SYNC OFF: FM-1 LINK stays ON beside it) */
     for (uint32_t i = 0; i < 4u; i++)                         /* (every byte off as made: a remembered FM-1, random or not) */
         link_peer[i] = v ? (uint8_t)(i ? 40u * (uint32_t)v + i : v == 2 ? LINK_PEER_ON : LINK_PEER_ON | LINK_PEER_RANDOM) : 0u;
@@ -375,7 +379,7 @@ int main(void)
     }
     {   /* broadcast sync (#1836, D-1476): SYNC and GROUP in bits 3..7 of FM-1 LINK's byte; every value comes back, SYNC on
          * leaves FM-1 LINK OFF, and a 1.41 or 1.42 that saves the settings leaves SYNC OFF in GROUP A, FM-1 LINK as it was */
-        const older_t *o = &OLDER[N_OLDER - 1u];
+        const older_t *o = &OLDER[N_OLDER - 2u];
         uint8_t base[16], raw[SET_EXT_N], lv;
         char nm[17];
         for (uint32_t m = 0; m < 4u; m++)
@@ -408,6 +412,54 @@ int main(void)
         cur_boot();
         assert(link_sync == 0u && !link_on && (link_peer[0] & LINK_PEER_ON));
         puts("broadcast sync: SYNC and GROUP come back, SYNC on keeps FM-1 LINK OFF, 1.41 / 1.42 leave SYNC OFF");
+    }
+    {   /* ASK TO SAVE (D-908): bit 0 of the flags byte, the extension's last. OFF comes back; ON as made writes the byte 0;
+         * the free bits 1..7 are ignored and written 0; 1.43 / 1.44 read the rest of this firmware's record whole, and a
+         * save there leaves ASK TO SAVE ON with every other setting as it was */
+        const older_t *o = &OLDER[N_OLDER - 1u];
+        uint8_t base[16], raw[SET_EXT_N], lv, ext[SET_EXT_LEN], o1[SET_EXT_N];
+        uint32_t crc;
+        char nm[17];
+        wipe();
+        cur_boot();
+        assert(!cfg.ask_off);                                 /* (an empty store: ON) */
+        values(0);
+        raw_now(raw);
+        assert(raw[FLAGS_RAW] == 0u);
+        values(1);
+        cfg.ask_off = 1;
+        raw_now(raw);
+        assert(raw[FLAGS_RAW] == 1u);
+        cur_write(b1);
+        cfg.ask_off = 0;
+        cur_boot();
+        assert(cfg.ask_off == 1u);
+        settings_ext_pack(ext);                               /* (a later release's bits 1..7 beside it: ignored) */
+        ext[FLAGS_AT] = 0xFEu;
+        crc = m1_crc16(ext, 2u + SET_EXT_N);
+        ext[2u + SET_EXT_N] = (uint8_t)crc; ext[3u + SET_EXT_N] = (uint8_t)(crc >> 8);
+        assert(!sl_write_ext(SL_SETTINGS, 0, b1, 16u, ext, SET_EXT_LEN));
+        cfg.ask_off = 1;
+        cur_boot();
+        assert(!cfg.ask_off);
+        ext[FLAGS_AT] = 0xFFu;
+        crc = m1_crc16(ext, 2u + SET_EXT_N);
+        ext[2u + SET_EXT_N] = (uint8_t)crc; ext[3u + SET_EXT_N] = (uint8_t)(crc >> 8);
+        assert(!sl_write_ext(SL_SETTINGS, 0, b1, 16u, ext, SET_EXT_LEN));
+        cur_boot();
+        raw_now(raw);
+        assert(cfg.ask_off == 1u && raw[FLAGS_RAW] == 1u);
+        values(1);                                            /* (OFF, every other setting off its default) */
+        cur_write(b2);
+        old_boot(o);
+        assert(old_read(o, base, raw, nm, &lv) && !memcmp(base, b2, 16));
+        as_older(o, v1, o1);
+        assert(!memcmp(raw, o1, o->ext));                     /* (1.44 reads all it knows) */
+        old_put(o, old_free(o, 37u), b3, raw, nm, lv);       /* (1.44 saves its settings: no flags byte) */
+        cur_boot();
+        raw_now(raw);
+        assert(!cfg.ask_off && !memcmp(raw, o1, o->ext) && raw[FLAGS_RAW] == 0u);
+        puts("ASK TO SAVE: OFF comes back, later bits ignored, 1.43 / 1.44 read the rest and a save there reads ON");
     }
     puts("Settings across versions (#1765): upgrade, downgrade and back, cut writes, the claim");
     return 0;

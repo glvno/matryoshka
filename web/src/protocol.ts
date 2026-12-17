@@ -1277,6 +1277,19 @@ export function parseDeviceSettingsLimiter(p: Parsed | null): (DeviceSettings & 
   if (p.payload[35] > 4) throw new Error('The FM-1 sent invalid settings.');
   return { ...parseDeviceSettingsMore({ ...p, payload: p.payload.slice(0, 35) })!, limiter: p.payload[35] };
 }
+/** DEVICE_SETTINGS' read [3] (1.45, D-908): read [2]'s 36 bytes, then ASK TO SAVE (GLO › SYSTEM › PANEL: 1 ON, 0 OFF); with
+ *  `askToSave` the write [3, v] sets it and the FM-1 saves it at once, answering the same. A firmware before it answers
+ *  status 1 with the 34 bytes (parseDeviceSettingsAsk: null) */
+export function deviceSettingsAskFrame(askToSave?: boolean): Uint8Array {
+  return frame(CMD.deviceSettings, askToSave === undefined ? [3] : [3, askToSave ? 1 : 0]);
+}
+/** read [3]'s reply: the settings, VEL TO LEVEL, LIMITER and ASK TO SAVE, or null from a firmware that cannot report it */
+export function parseDeviceSettingsAsk(p: Parsed | null): (DeviceSettings & { velLevel: number; limiter: number; askToSave: boolean }) | null {
+  if (p?.cmd === CMD.deviceSettingsReply && p.payload.length === 34 && p.payload[0] === 1) return null;
+  if (p?.cmd !== CMD.deviceSettingsReply || p.payload.length !== 37) throw new Error('The FM-1 sent an incomplete settings reply.');
+  if (p.payload[36] > 1) throw new Error('The FM-1 sent invalid settings.');
+  return { ...parseDeviceSettingsLimiter({ ...p, payload: p.payload.slice(0, 36) })!, askToSave: p.payload[36] === 1 };
+}
 
 // ---- the palette (#1196, feature bit 31): 8 entries, each a bank slot checked by name, its devices' presets and a pattern
 

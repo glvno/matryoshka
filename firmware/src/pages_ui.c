@@ -895,7 +895,7 @@ static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
     {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
-    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_COUNT}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
+    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
 static ppage_t pg_menu;
 static const ppage_t *menu_rows_page(void)
 {
@@ -940,7 +940,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC ? ((link_sync & 3u) == LSYNC_FOLLOW ? width : (link_sync & 3u) ? width / 2u : 0u)   /* (OFF, LEAD, FOLLOW) */
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
-         : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_TUN_OUT ? cfg.tun_out
+         : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_ASK ? !cfg.ask_off : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }
 
