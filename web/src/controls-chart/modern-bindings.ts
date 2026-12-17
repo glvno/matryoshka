@@ -27,7 +27,8 @@ export const MODERN: Layout = {
     { on: 'press PLAY', held: 'GLO', fire: 'tap_tempo', uses: 'held trig eat', rows: ['tap-tempo'] },
     { on: 'press ARP', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'eat', rows: ['held-ratchet'] },
     { on: 'press ARP', pages: ['seq', 'song'], if: '!sb', fire: 'arp_fill', uses: 'eat', rows: ['fill'] },
-    { on: 'press FX LFO EDIT ARP', pages: ['seq', 'song'], fire: 'none', uses: 'eat' },
+    // (ARP's press is the fill's above: sandbox mode never shows these pages, and takes ARP for MIDI: the chart proof found it dead, D-1964)
+    { on: 'press FX LFO EDIT', pages: ['seq', 'song'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', pages: ['menu'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', if: 'oct_banks', fire: 'drum_bank', uses: 'eat', rows: ['drum-bank'] },
     { on: 'release OCT', pages: ['seq'], if: 'npk_nsr_held', fire: 'micro', uses: 'eat', rows: ['held-micro'] },

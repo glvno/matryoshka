@@ -225,7 +225,7 @@ static const ctl_bind_t MODERN_EDGES[39] = {
     {0, 80, BH(7, 0, 0), BF_EDGES_TAP_TEMPO, 11},   /* press PLAY, GLO held: tap_tempo (held trig eat) */
     {0, 68, BH(CB_NONE, 4, BI_STEP_ON), BF_EDGES_RATCHET_BTN, 8},   /* press ARP, seq, if step_on: ratchet_btn (eat) */
     {0, 68, BH(CB_NONE, 20, BI_SB), BF_EDGES_ARP_FILL, 136},   /* press ARP, seq song, if !sb: arp_fill (eat) */
-    {100, 68, BH(CB_NONE, 20, 0), BF_EDGES_NONE, 8},   /* press FX LFO EDIT ARP, seq song: none (eat) */
+    {100, 64, BH(CB_NONE, 20, 0), BF_EDGES_NONE, 8},   /* press FX LFO EDIT, seq song: none (eat) */
     {3, 128, BH(CB_NONE, 2, 0), BF_EDGES_NONE, 8},   /* release OCT, menu: none (eat) */
     {3, 128, BH(CB_NONE, 0, BI_OCT_BANKS), BF_EDGES_DRUM_BANK, 8},   /* release OCT, if oct_banks: drum_bank (eat) */
     {3, 128, BH(CB_NONE, 4, BI_NPK_NSR_HELD), BF_EDGES_MICRO, 8},   /* release OCT, seq, if npk_nsr_held: micro (eat) */
@@ -411,7 +411,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: press PLAY, GLO held: tap_tempo (held trig eat)",
     "MODERN edges: press ARP, seq, if step_on: ratchet_btn (eat)",
     "MODERN edges: press ARP, seq song, if !sb: arp_fill (eat)",
-    "MODERN edges: press FX LFO EDIT ARP, seq song: none (eat)",
+    "MODERN edges: press FX LFO EDIT, seq song: none (eat)",
     "MODERN edges: release OCT, menu: none (eat)",
     "MODERN edges: release OCT, if oct_banks: drum_bank (eat)",
     "MODERN edges: release OCT, seq, if npk_nsr_held: micro (eat)",
