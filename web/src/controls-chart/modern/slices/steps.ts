@@ -69,7 +69,7 @@ export function steps(a: Alphabet): Slice {
       { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['ask_clear'] },
       { on: 'press REC', from: ['asking'], if: and(clear, not(hand)), to: 'idle', do: ['clear_pattern'] },
       { on: 'press REC', from: ['asking'], if: and(clear, hand), to: 'idle', do: ['clear_locks'] },
-      // (one rule split by button: on STEPS a patch button's press is eaten first, `press FX LFO EDIT ARP` none + eat)
+      // (one rule split by button; the pass row comes before the rows that eat a press, so every button reaches it, F10)
       ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['clear_cancel'], group: 'clear.cancel' })),
       ...(a.buttons.includes('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['clear_cancel'] }] : []),
       ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['clear_cancel'] })),
@@ -116,6 +116,8 @@ export function steps(a: Alphabet): Slice {
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'),
       'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
+      // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)
+      'sem.arpAnswers': 'clear:asking',
       // the held layers on STEPS (controls.h HL_START for DRUM STEPS / PIANO ROLL; EDIT's and GLO's bars are the knob
       // row's here, PLAY lists nothing)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX'].map((b) => [`hasLayer:${b}`, ON])),

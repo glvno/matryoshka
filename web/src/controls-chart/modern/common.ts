@@ -199,12 +199,13 @@ export function machine(a: Alphabet): Machine {
   };
 
   // ---- ARP's fill on the sequencer's pages (BF_EDGES_ARP_FILL / ARP_HOLD, seq_fill): held, a fill; let go within
-  // HL_VIEW_MS, to the end of the pass (latched; the running pattern's pass ends it); held longer, it ends
+  // HL_VIEW_MS, to the end of the pass (latched; the running pattern's pass ends it); held longer, it ends. A press that
+  // answered the page's question (`sem.arpAnswers`: S1's clear cancelled, clear_took_arp) starts none (F10, #2027)
   const FILL: Region = {
     id: 'fill', owner: 'machine', states: ['off', 'tap', 'hold', 'latched'], initial: 'off',
     timers: [{ id: 'fill600', ms: 600, states: ['tap'] }],
     on: has('ARP') ? [
-      { on: 'press ARP', if: fires('edges.arp_fill', 'press ARP'), to: 'tap' },
+      { on: 'press ARP', if: and(fires('edges.arp_fill', 'press ARP'), '!#sem.arpAnswers'), to: 'tap' },
       { on: 'after fill600', from: ['tap'], to: 'hold' },
       { on: 'release ARP', from: ['tap'], if: '#reaches:edges.arp_hold@release ARP', to: 'latched' },
       { on: 'release ARP', from: ['hold'], if: '#reaches:edges.arp_hold@release ARP', to: 'off' },
