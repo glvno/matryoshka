@@ -646,7 +646,8 @@ static void help_follow(void)
  * the other tab */
 static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t algo)   /* (not inlined: #1452) */
 {
-    if (help_on != HELP_SHEET)
+    if (help_on != HELP_SHEET || (!select && !algo))   /* (every pass comes here: the rows are asked only for a turn, as
+                                                       * their conditions read the factory region and the preset store) */
         return;
     if (ctl_modern) {
         uint32_t n;

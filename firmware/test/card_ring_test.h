@@ -129,6 +129,27 @@ static void card_ring_suite(void)
         check("MODERN: SEQ + a white key on STEPS, SEQ let go: TRACKS, and no step held there", ok && page == PAGE_ENV && seq_held < 0);
         ct_key(W, 0);
     }
+
+    /* the sheet open and left alone reads nothing from the flash: every main-loop pass hands it the knobs (main.c
+     * knobs_poll, no clicks), and a read there kept the interrupts off on every pass, a flicker of the glowing buttons
+     * (the device's tab asks the preset store and the factory region's presets) */
+    if (ct_enter(HS_DEVICE, 0)) {
+        int32_t none[7] = {0};
+        uint32_t i, r0, top;
+        oct_pair();
+        r0 = host_st_reads;
+        top = help_top;
+        for (i = 0; i < 10u; i++) {
+            panel_encoders(none);
+            later(20u);
+        }
+        ok = help_on == HELP_SHEET && host_st_reads == r0;
+        enc(1, 1);
+        check("MODERN: the sheet on the device's tab, ten passes with no knob turned: no flash read; ALGO still turns "
+              "its pages", ok && host_st_reads > r0 && (help_top != top || help_tab != 0u));
+        tap(BTN_HOME);
+    } else
+        check("MODERN: the sheet on a device page: ORACLE V's device page opens", 0);
     cfg.layout = 0;
     ct_reset();
 }
