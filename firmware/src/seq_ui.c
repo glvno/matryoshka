@@ -2303,10 +2303,15 @@ static void seq_copy_to(int to)
         seq_msg_due = m;
         return;
     }
+    if (to == p) {                               /* (MODERN: SAVE + the white key of the pattern showing) */
+        put(put2(put(m, "P"), p + 1), MSG_COPY_SELF)[0] = 0;
+        seq_msg_due = m;
+        return;
+    }
     for (k = 1; to < 0 && k < ENG_PATTERNS; k++)
         if ((q = ((uint32_t)p + k) % ENG_PATTERNS) != 0u && pl_free(q))
             break;
-    if (k == ENG_PATTERNS || q >= ENG_PATTERNS || (int)q == p) {
+    if (k == ENG_PATTERNS || q >= ENG_PATTERNS) {
         seq_msg_due = MSG_ALL_USED;
         return;
     }
