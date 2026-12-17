@@ -43,7 +43,7 @@ export const BIND_CONDITIONS = [   // (at most 63: a row keeps one in 6 bits)
   'sb', 'fill', 'seq_rec', 'erase', 'browser', 'oct_banks', 'drum_banks', 'sr', 'sr_mapless', 'drum_nsr', 'play_keys',
   'npk_nsr', 'npk_nsr_held', 'keep', 'undo', 'learning', 'held_step', 'held_step_nsr', 'no_step_nsr', 'lock_page',
   'held_drum', 'held_roll', 'roll', 'module', 'sr_roll', 'menu_page', 'list', 'live_keys', 'rec_white', 'help',
-  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'live_rec', 'paged', 'verb_held', 'drum', 'hand',
+  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'live_rec', 'paged', 'verb_held', 'drum', 'hand', 'keys_free',
 ] as const;
 
 const ELSEWHERE: Page[] = ['device', 'menu', 'env', 'song', 'other'];
