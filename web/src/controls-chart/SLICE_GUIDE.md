@@ -77,6 +77,7 @@ The machine's state crosses every exit unchanged: the held set, marks, lock, car
 
 ```sh
 npm run chart-check -- --chart S1 --held 3          # the proofs; --chart S1/play, S2/glo, S1+S2 ..; --broken: the checker's own test
+npm run chart-check -- --independence --chart S1+S2 # which button groups' proofs compose (below)
 npm run chart-agree -- --chart S1 --held 2          # the agreement run from the chart's first fixture
 npm run chart-agree -- --chart S1 --fixture steps-roll --held 2
 npx vitest run src/controls-chart                    # the rows' bytes, the checker on mini and the spike chart, the broken copies
@@ -99,6 +100,13 @@ Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for
 counts a locked layer as one held control (`Region.latch`). A slice alone is `partial`: anything it cannot reach
 without another slice (the ring on STEPS, a row's other pages) is listed but is not a failure. The joined chart
 answers for those.
+
+What a button does with another group's button held is outside every group's proof. The independence check
+(`independence.ts`, `--independence`) reads the rules of the chart with all fourteen buttons, explores nothing, and
+lists each pair of buttons from different groups that one rule depends on together (its trigger, its guard, a region
+one of them owns or a state only one of them reaches). A guard that treats the button as it treats a core button
+(every other button up) is no dependence. It ends with the sets of buttons that would have to be proved together for
+the group proofs to compose.
 
 ## Reading a difference
 

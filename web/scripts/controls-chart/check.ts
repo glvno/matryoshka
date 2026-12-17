@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The checker (D-1964) on a chart, for each value of its settings: prints the sizes and every problem; exit 1 on any.
 // --broken: the checker's own test, the spike chart's broken copies, each of which must be rejected.
-//   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--json OUT] [--broken]
+// --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 or S1+S2):
+// which button groups' proofs compose, and the rules that link the others. Exit 1 when any two groups interact.
+//   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--json OUT] [--broken | --independence]
 import { writeFileSync } from 'node:fs';
 import { runVariants } from '../../src/controls-chart/broken.ts';
 import { chartSize, checkAll } from '../../src/controls-chart/check.ts';
+import { independence, ruleName, whyName } from '../../src/controls-chart/independence.ts';
+import { allButtons, CORE, GROUPS } from '../../src/controls-chart/modern/modern.ts';
 import { chartNamed } from './charts.ts';
 
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
@@ -16,6 +20,24 @@ if (process.argv.includes('--broken')) {
     for (const m of r.messages) console.log(`    ${m.kind}: ${m.msg}`);
   }
   process.exitCode = res.every((r) => r.caught) ? 0 : 1;
+} else if (process.argv.includes('--independence')) {
+  const name = arg('--chart', 'S1+S2');
+  if (name !== 'S1' && name !== 'S2' && name !== 'S1+S2') throw new Error(`controls-chart: --independence takes S1, S2 or S1+S2, not ${name}`);
+  const r = independence(allButtons(name), CORE, GROUPS);
+  console.log(`${name}, all buttons; core ${CORE.join(' ')}; groups ${Object.entries(GROUPS).filter(([g]) => g).map(([g, bs]) => `${g} (${bs.join(' ')})`).join(', ')}`);
+  console.log(`  owned: ${Object.entries(r.owned).map(([reg, b]) => `${reg} by ${b}`).join(', ') || 'none'}`);
+  console.log(`  carrying: ${Object.entries(r.carries).map(([reg, m]) => `${reg} (${Object.entries(m).map(([b, by]) => `${b}: ${ruleName(by)}`).join('; ')})`).join(', ') || 'none'}`);
+  for (const p of r.pairs) {
+    if (p.coveredBy.length) { console.log(`  ${p.a} + ${p.b}: proved together (${p.coveredBy.join(', ')})`); continue; }
+    console.log(`  ${p.a} + ${p.b}: ${p.links.length ? `interact, ${p.links.length} rules` : 'independent'}`);
+    for (const l of p.links.slice(0, 4)) console.log(`      ${ruleName(l.rule)}: ${p.a} ${whyName(l.a)}, ${p.b} ${whyName(l.b)}`);
+  }
+  for (const g of r.groups) console.log(`  groups ${g.g} and ${g.h}: ${g.independent ? 'independent' : 'interact (' + g.pairs.map((p) => `${p.a} + ${p.b}`).join(', ') + ')'}`);
+  for (const n of r.needs) console.log(`  needs ${n.buttons.join(' ')} proved together: ${n.rules.length} rules, e.g. ${n.rules.slice(0, 3).map(ruleName).join(', ')}`);
+  console.log(`${r.groups.filter((g) => !g.independent).length} of ${r.groups.length} group pairs interact, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  const j = process.argv.indexOf('--json');
+  if (j > 0) writeFileSync(process.argv[j + 1], JSON.stringify(r, null, 1));
+  process.exitCode = r.groups.every((g) => g.independent) ? 0 : 1;
 } else {
   const name = arg('--chart', 'spike');
   const { chart } = chartNamed(name);

@@ -28,8 +28,8 @@ export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spik
 
 /** the buttons every chart has (the spike's), and the groups the others come in: a chart with all fourteen is too big to
  *  prove (S1 at 2 held: over 3 million configurations), so each group is proved with the core, every pair and triple
- *  of the core and the group held. What a group's button does with another group's held is a combination (held_ui.c),
- *  the same for any two; the joined proof of all fourteen is the C checker's (rebuild step 10) */
+ *  of the core and the group held. What a group's button does with another group's held is not proved here: the
+ *  independence check (independence.ts) lists the rules that link two groups */
 export const CORE = ['SEQ', 'REC', 'SEL', 'HOME', 'ENV', 'OCT-', 'OCT+'];
 export const GROUPS: Record<string, string[]> = { '': [], play: ['PLAY', 'ARP'], glo: ['GLO', 'SAVE'], tempo: ['GLO', 'PLAY'], patch: ['FX', 'LFO', 'EDIT'] };
 const alphabetOf = (g: string): Alphabet => ({ ...FULL_ALPHABET, buttons: FULL_ALPHABET.buttons.filter((b) => CORE.includes(b) || GROUPS[g].includes(b)) });
@@ -42,6 +42,10 @@ for (const g of Object.keys(GROUPS)) {
   for (const [id, sl] of Object.entries(SLICES)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id} alone, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g), (a) => [sl(a)], true);
   CHARTS['S1+S2' + suffix] = chart('S1+S2' + suffix, `MODERN S1 and S2 joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g), (a) => [steps(a), tracks(a)]);
 }
+
+/** a chart with all fourteen buttons, too big to explore: the independence check reads its rules (independence.ts) */
+export const allButtons = (id: 'S1' | 'S2' | 'S1+S2'): Chart =>
+  chart(`${id}/all`, `MODERN ${id}, every button`, FULL_ALPHABET, (a) => id === 'S1+S2' ? [steps(a), tracks(a)] : [SLICES[id](a)], id !== 'S1+S2');
 
 const stateOf = (k: Compiled, c: Cfg, r: string): string => { const i = k.regions.findIndex((x) => x.id === r); return i < 0 ? '' : k.regions[i].states[c[i]]; };
 
