@@ -247,7 +247,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'roll-keys', gesture: { do: [ANY_KEY] }, does: 'play notes', sheet: { roll: 30 }, effect: 'play_notes', hint: 'KEYS play',
     strip: 'play each key’s own note without changing the pattern',
     help: 'keys play their own pitch, except the seven Side chord buttons on a Harmonizer path; outside step record, notes are recorded only while REC and the transport run' },
-  { id: 'step', gesture: { do: [WHITE] }, does: "toggle row's step n", plain: 'step on / off', sheet: { drum: 20 }, effect: 'step', hint: 'WHITE step',
+  { id: 'step', gesture: { do: [WHITE] }, does: 'toggle rowstep n', plain: 'step on / off', sheet: { drum: 20 }, effect: 'step', hint: 'WHITE step',
     help: 'the selected drum row’s hit on that step' },
   { id: 'row-key', gesture: { do: [BLACK] }, does: 'pick a row', sheet: { drum: 10 }, effect: 'row', hint: 'BLACK row',
     help: 'black keys 1..11 pick drum rows 1..11 (from the bank’s first) and sound them while held (silently with GLO › TIME › RECORD › ROW PREVIEW OFF); a row past the 8 shown brings the grid to the 8 that hold it. While REC records, the hit goes into the nearest step and sounds (with GLO › TIME › RECORD › QUANTIZE below 100 %, keeping how early or late it came)' },
@@ -537,6 +537,7 @@ const G1_SEQ: HelpState[] = ['drum', 'roll', 'live', 'song', 'step'];
 const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, number>> => at(order, G1_SETS.filter((s) => !out.includes(s)));
 /** the modern layout's changes to CLASSIC's rows */
 const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
+  step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
   play: { everywhere: at(10, HELP_STATES) },
   rec: { everywhere: at(20, ['device', 'env', 'live', 'song', 'menu']),
     help: 'everywhere but STEPS. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
