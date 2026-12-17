@@ -310,8 +310,30 @@ static int stop_probe(void)
     stop_n++;
     return stop_answer;
 }
+static void fb_watch_reset(void)
+{
+    memset(fb_changes, 0, sizeof fb_changes);
+    memset(fb_sends, 0, sizeof fb_sends);
+}
+/* the pixels sent at least n times since fb_watch_reset() inside x0..x1-1, y0..y1-1 */
+static uint32_t fb_sent_in(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t n)
+{
+    uint32_t x, y, k = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            k += fb_sends[y * 240u + x] >= n;
+    return k;
+}
+/* the pixels sent since fb_watch_reset() inside x0..x1-1, y0..y1-1, each as often as it was sent */
+static uint32_t fb_sends_in(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+{
+    uint32_t x, y, k = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            k += fb_sends[y * 240u + x];
+    return k;
+}
 /* the pixels that blinked since fb_watch_reset(): changed value twice or more (cleared, then drawn again) */
-static void fb_watch_reset(void) { memset(fb_changes, 0, sizeof fb_changes); }
 static uint32_t fb_blinked(void)
 {
     uint32_t i, n = 0;
