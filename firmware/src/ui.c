@@ -38,7 +38,7 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT };
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_COUNT };
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -95,7 +95,10 @@ static struct {
     uint8_t tun_key, tun_out;           /* TUNING (#1795, tuning.h): 0 EQUAL, 1..12 JI on C .. B, TUN_MTS a tuning received,
                                          * TUN_ADAPT ADAPT, 15..26 ADAPT C .. B (#1834);
                                          * TUNING OUT; EQUAL and OFF as made; kept in the settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0};
+    uint8_t ask_off;                    /* ASK TO SAVE at OFF (D-908): a patch change on the panel loads without SAVE CHANGES?
+                                         * (help_ui.c ask_first), its unsaved changes dropped; 0 (ON) as made; kept in the
+                                         * settings extension */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0};
 /* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
  * made; link_peer, the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its address's three
  * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
@@ -145,6 +148,7 @@ static void cfg_defaults(void)
     cfg.mpe = MPE_AUTO;                 /* (and MPE at AUTO, #1404) */
     cfg.bluetooth = 0;                  /* (and BLUETOOTH OFF, D-1389: the radio stops at the main loop's next pass) */
     cfg.row_quiet = 0;                  /* (and ROW PREVIEW ON, #1636) */
+    cfg.ask_off = 0;                    /* (and ASK TO SAVE ON, D-908) */
     cfg.tun_out = 0;                    /* (and TUNING OUT OFF, TUNING EQUAL: the sounding notes too, #1795) */
     tun_key(0);
     link_on = 0;                       /* (and FM-1 LINK OFF, nothing remembered, #595) */

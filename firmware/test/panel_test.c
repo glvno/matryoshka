@@ -2610,8 +2610,9 @@ int main(void)
               && b.vx > b.nx + 6u + text_w(&FONT_N, b.name, -1) - 1u);
     }
     glo_to(MP_PANEL);
-    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START", menu_pg == MP_PANEL && pages_now()->nrows == 3u && pages_now()->par[0] == MR_LEDS
-          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && cfg.accel == 1u && on_screen("KNOB ACCEL") && on_screen_whole("PANEL"));
+    check("SYSTEM > PANEL: LEDS, KNOB ACCEL ON, QUICK START, ASK TO SAVE", menu_pg == MP_PANEL && pages_now()->nrows == 4u && pages_now()->par[0] == MR_LEDS
+          && pages_now()->par[1] == MR_ACCEL && pages_now()->par[2] == MR_QUICK && pages_now()->par[3] == MR_ASK && cfg.accel == 1u && on_screen("KNOB ACCEL")
+          && on_screen("ASK TO SAVE") && on_screen_whole("PANEL"));
     {
         uint8_t leds = cfg.leds;
         enc(2, leds < 2u ? 1 : -1);
@@ -2620,6 +2621,18 @@ int main(void)
         check("  and back", cfg.leds == leds);
     }
     check("  K2 left: KNOB ACCEL OFF, right: ON again", (enc(3, -1), cfg.accel == 0u && on_screen("OFF")) && (enc(3, 1), cfg.accel == 1u));
+    check("ASK TO SAVE reads ON as made (D-908)", !cfg.ask_off && setting_bar(MR_ASK, 70u) == 70u);
+    gt_due = 0;
+    enc(5, -1);
+    check("K4 left: ASK TO SAVE OFF, kept 5 s later without SAVE", cfg.ask_off == 1u && setting_bar(MR_ASK, 70u) == 0u && on_screen("OFF") && gt_due);
+    gt_due = 0;
+    enc(5, -1);
+    check("  stays OFF, nothing more to keep", cfg.ask_off == 1u && !gt_due);
+    enc(5, 1);
+    check("K4 right: ON again", !cfg.ask_off && gt_due);
+    enc(5, -1);
+    cfg_defaults();
+    check("  FACTORY RESET's defaults: ASK TO SAVE ON", !cfg.ask_off);
     glo_to(MP_UPDATE);
     check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >", menu_pg == MP_UPDATE && pages_now()->nrows == 2u
           && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")

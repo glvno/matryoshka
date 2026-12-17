@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Turn off SAVE CHANGES? on the FM-1: GLO › SYSTEM › PANEL › ASK TO SAVE** ([D-908](docs/ledger/device-ui.md#D-908), [D-1496](docs/ledger/device-ui.md#D-1496)). Since 1.44 the FM-1 asks SAVE CHANGES? before HOME + PRESET, PRESET in the settings menu or a palette key loads another patch over unsaved changes. Set ASK TO SAVE to OFF and the other patch loads at once, without the question, and the unsaved changes are lost. It is ON as made, and FACTORY RESET turns it on again. Clearing patterns, deleting SONG entries, FACTORY RESET, UPDATE MODE and the editor's Send patch still ask as before. With firmware 1.45 the editor shows the same setting as Ask to save in FM-1 & MIDI › Name & USB playback. The GUIDE's UNSAVED CHANGES entry mentions it once you install the factory sounds the editor offers.
+
 ## 1.44.0 — 2026-12-15
 
 - **Firmware 1.44.0: the FM-1 asks before it drops unsaved work, and swing on eighth notes** ([D-1774](docs/ledger/releases.md#D-1774)). A patch change on the FM-1 asks SAVE CHANGES? when the patch has unsaved changes, and a dot before the name shows them. In step record you can fix one note of a chord, swing can move eighth notes, and the 808 and 909 Kits' SC OUT ducks by how loud the kick plays. Install it from the editor's Install firmware panel, then install the factory sounds when the editor offers them. Patches and saved patterns that use SWING NOTE 8THS need firmware 1.44.
