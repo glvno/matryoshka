@@ -32,6 +32,15 @@ static void screen_back(void) {}                   /* (panel.c's: midi_learn.c l
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }   /* (no palette here: ui.c's NEXT bar) */
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 static int editor_live(void) { return 0; }
+/* (held_ui.c's, which the preview leaves out: no held layer, no STEPS caps, D-1946) */
+static int hs_want(void) { return 0; }
+static int hl_showing(uint32_t b) { (void)b; return 0; }
+static uint32_t hv_def_sig(void) { return 0; }
+static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
+{
+    (void)b; (void)it; (void)n; (void)y0; (void)w; (void)draw;
+    return 0;
+}
 /* (Save changes?, #1931: the factory patch after the one shown, as PRESET's next slot) */
 static uint32_t preset_peek(int32_t d, char *name)
 {
