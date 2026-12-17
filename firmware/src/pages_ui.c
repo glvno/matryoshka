@@ -1503,7 +1503,15 @@ static void fit(char *s, const font_t *f, uint32_t max)
 /* n dashes onto a scanline between x0 and x1 (exclusive), `gap` apart, every one as wide as the others in whole pixels and
  * the row centred in what is left; dash `on` in c_on, the rest c_off (the mock's dashes(); a row too long for its gap
  * closes it up, then is cut at x1) */
+static void dashes_iv(uint16_t *row, int32_t x0, int32_t x1, uint32_t gap, uint32_t n, int32_t on, uint16_t c_on, uint16_t c_off,
+                      int32_t iv);
 static void dashes_onto(uint16_t *row, int32_t x0, int32_t x1, uint32_t gap, uint32_t n, int32_t on, uint16_t c_on, uint16_t c_off)
+{
+    dashes_iv(row, x0, x1, gap, n, on, c_on, c_off, -1);
+}
+/* .. dash iv in ivory (MODERN's SONG header: the entry playing, D-1988) */
+static void dashes_iv(uint16_t *row, int32_t x0, int32_t x1, uint32_t gap, uint32_t n, int32_t on, uint16_t c_on, uint16_t c_off,
+                      int32_t iv)
 {
     int32_t w, used, s0, i, a, b;
     if (!n || x1 <= x0)
@@ -1515,7 +1523,7 @@ static void dashes_onto(uint16_t *row, int32_t x0, int32_t x1, uint32_t gap, uin
     used = (int32_t)n * w + (int32_t)(gap * (n - 1u));
     s0 = x0 + (used <= x1 - x0 ? (x1 - x0 - used) / 2 : 0);
     for (i = 0; i < (int32_t)n; i++) {
-        uint16_t c = i == on ? c_on : c_off;
+        uint16_t c = i == on ? c_on : i == iv ? P_INK : c_off;
         a = s0 + i * (w + (int32_t)gap);
         for (b = a; b < a + w && b < x1 && b < 240; b++)
             row[b] = c;
@@ -1544,6 +1552,7 @@ typedef struct {
                                                          * the second's SELECT's gold dashes, the third named, ALGO's sky
                                                          * dashes under it, no stack */
     uint8_t np, cp;                                     /* .. the third's dashes, the one lit */
+    uint8_t pi;                                         /* .. the second's dash drawn ivory, + 1 (SONG: the entry playing; 0 none) */
     char c[12];                                         /* .. the third's name */
 } head_t;
 static head_t hd_drawn;                                 /* what the header shows (hd_ok: known) */
@@ -1795,8 +1804,8 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
             if (y >= LK_HH - 10u && y < LK_HH - 4u)
                 squares_onto(row, 6, (h->xd - 64) >> 4, h->nd ? h->nd : 1u, h->nd ? h->cd : -1, P_SAND, P_SQ_OFF);
             if (y >= LK_HH - 7u && y < LK_HH - 4u) {
-                dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : 1u, h->ng ? h->cg : -1, c[HDC_D1],
-                            c[HDC_D1_OFF]);
+                dashes_iv(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : 1u, h->ng ? h->cg : -1, c[HDC_D1],
+                          c[HDC_D1_OFF], (int32_t)h->pi - 1);
                 dashes_onto(row, (int32_t)cx, (int32_t)w - 6, 2u, h->np ? h->np : 1u, h->np ? h->cp : -1, c[HDC_D2],
                             c[HDC_D2_OFF]);
             }
@@ -1858,7 +1867,7 @@ static void head_draw(int whole)
         a = 0;
         b = (h.xd + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }
-    if (h.ng != hd_drawn.ng || h.cg != hd_drawn.cg || !str_eq(h.b, hd_drawn.b)) {
+    if (h.ng != hd_drawn.ng || h.cg != hd_drawn.cg || h.pi != hd_drawn.pi || !str_eq(h.b, hd_drawn.b)) {
         a = a < (h.xd >> 4) - 1 ? a : (h.xd >> 4) - 1;
         b = b > (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4 ? b : (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }

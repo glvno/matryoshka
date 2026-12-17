@@ -244,7 +244,7 @@ static void card_ring_suite(void)
         ct_key(W, 1);
         ok = seq_held >= 0;
         held_up(BTN_SEQ);
-        check("MODERN: SEQ + a white key on STEPS, SEQ let go: TRACKS, and no step held there", ok && page == PAGE_ENV && seq_held < 0);
+        check("MODERN: SEQ + a white key on STEPS, SEQ let go: SONG (D-1981), and no step held there", ok && page == PAGE_SONG && seq_held < 0);
         ct_key(W, 0);
     }
 

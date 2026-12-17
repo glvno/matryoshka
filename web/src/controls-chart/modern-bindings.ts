@@ -7,8 +7,8 @@
 import type { Layout } from '../controls-layout.ts';
 
 /** the modern layout: G1, "thing, verb" (michael glaviano, 2026-12-16, D-1914..D-1921, D-1930..D-1936). SELECT picks down
- *  the list on screen, ALGO turns sideways to its next page (D-1932); SEQ jumps to STEPS (on STEPS to TRACKS), ENV on either to
- *  SONG and back; HOME back, else to the first device page. A verb button held + black key n acts on thing n of the page on
+ *  the list on screen, ALGO turns sideways to its next page (D-1932); SEQ jumps to STEPS (on STEPS to SONG), ENV on either to
+ *  TRACKS and back (D-1981); HOME back, else to the first device page. A verb button held + black key n acts on thing n of the page on
  *  screen, + white key n on place n (dev_key, copy_key, hand ..); OCT under it shows the next things (page_keys), back to the
  *  first when it is let go. A button's own job happens on its release after a tap ('unless'); held until its layer shows,
  *  its release does nothing (held_ui.c marks it used); combinations act at once. A knob turn needs at most one held control
@@ -37,7 +37,7 @@ export const MODERN: Layout = {
     { on: 'release SEQ', fire: 'fresh' },
     { on: 'press SEL', fire: 'fresh' },
     { on: 'press ENV', fire: 'fresh' },
-    { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'song_jump', uses: 'unless', rows: ['song-page', 'song-back'] },
+    { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'tracks_jump', uses: 'unless', rows: ['tracks-page', 'tracks-back'] },
     { on: 'press REC', held: 'SEQ', pages: ['seq'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
@@ -70,7 +70,7 @@ export const MODERN: Layout = {
     { on: 'turn PRESET', pages: ['device'], fire: 'device_preset', uses: 'stop', rows: ['device-presets'] },
     { on: 'pass', pages: ['device'], if: 'sb', fire: 'sandbox_knobs', uses: 'stop', inside: ['sb-adjust'] },
     { on: 'pass', pages: ['song'], fire: 'song_knobs', uses: 'stop',
-      inside: ['song-entry', 'song-pattern', 'song-add', 'song-shift', 'song-repeat', 'song-play', 'song-sel'] },
+      inside: ['song-entry', 'song-pages', 'song-pattern', 'song-add', 'song-shift', 'song-repeat', 'song-sel'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'sr', fire: 'sr_select', uses: 'eat', rows: ['sr-cursor'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_dev', uses: 'eat', rows: ['lock-devices'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
@@ -105,8 +105,12 @@ export const MODERN: Layout = {
     { on: 'down white', held: 'REC', pages: ['seq'], if: 'drum', fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down white', held: 'REC', pages: ['song'], fire: 'ring_key', uses: 'held stop', rows: ['song-delete'] },
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
+    { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-loop'] },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
+    { on: 'down white', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-cursor-key'] },
+    { on: 'down black', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-pattern-key'] },
+    { on: 'down any', pages: ['song'], fire: 'none', uses: 'stop' },   // (no notes on SONG: a key with a button held does nothing)
     { on: 'down any', if: 'paged', fire: 'none', uses: 'stop' },
   ],
 };
