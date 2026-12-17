@@ -309,7 +309,7 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
 {
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(hl_b, eb, tag);
     uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, nc = 0, ty, cell = w / 4u,
-             mh = hv_mh, co = mh ? 17u : 3u, x1 = 0, x2 = 0;
+             mh = hv_mh, co = mh ? 17u : 3u, x1 = 0, x2 = 0, d;
     uint16_t *row, rule = lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
     const char *ks, *ws, *q, *e = eb;
     struct { const char *v, *l; const font_t *f; uint16_t cx, cw, vw, fill, ink; } c[4];   /* the caps, read once */
@@ -337,7 +337,7 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
         tag[0] = 0;
         x1 = 10u + text_w(&FONT_XS, hv_ha, -1);
         x1 = x1 < 40u ? 40u : x1;
-        x2 = hv_hb[0] ? x1 + 16u + text_w(&FONT_XS, hv_hb, -1) : x1;
+        x2 = hv_hb[0] ? x1 + 18u + text_w(&FONT_XS, hv_hb, -1) : x1;   /* (its name past the point + 4, as head_row) */
     }
     tw = mh ? x2 + 2u : text_w(&FONT_S, tag, -1) + 6u;
     ty = mh ? y0 + 1u : nc ? y0 + 3u + 2u * HB_PITCH : y0 + 3u;   /* the tag's line: under the caps and their labels */
@@ -345,16 +345,19 @@ static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, i
         row = lcd_line;
         line = 0;
         if (draw) {
-            for (x = 0; x < w; x++)                 /* (the small header's sections, a band after each) */
-                row[x] = mh ? (y - y0 >= 16u ? P_PANEL : x < x1 ? P_SEC1 : x < x1 + 2u ? P_STRIP : x < x2 ? P_SEC2
-                               : x < x2 + 2u ? P_STRIP : P_PANEL)
+            d = 2u * (y - y0) + 1u;                 /* (the small header's point at this row: 6 px deep at its middle) */
+            d = y - y0 < 16u ? 6u * (16u - (d > 16u ? d - 16u : 16u - d)) / 16u : 0u;
+            for (x = 0; x < w; x++)                 /* (the small header's sections, each ending in a point, a band after
+                                                     * each, as the device page's header) */
+                row[x] = mh ? (y - y0 >= 16u ? P_PANEL : x < x1 + d ? P_SEC1 : x < x1 + d + 2u ? P_STRIP : x < x2 + d ? P_SEC2
+                               : x < x2 + d + 2u ? P_STRIP : P_PANEL)
                     : (x - 2u < tw && y - ty < FONT_S.h) || (y < y0 + 2u && hv_pn < 2u) ? rule : P_PANEL;
             if (mh) {
                 text_at(row, w, &FONT_XS, y, y0 + 10u, hv_ha, 4u, P_INK);
-                text_at(row, w, &FONT_XS, y, y0 + 10u, hv_hb, x1 + 8u, P_INK);
+                text_at(row, w, &FONT_XS, y, y0 + 10u, hv_hb, x1 + 12u, P_INK);
                 if (y - y0 - 13u < 2u) {            /* (the dashes: a device each, SELECT; a page each, ALGO) */
                     dashes_onto(row, 4, (int32_t)x1 - 2, 1u, hv_hnd, hv_hcd, P_GOLD, P_SEC1_OFF);
-                    dashes_onto(row, (int32_t)x1 + 8, (int32_t)x2 - 2, 1u, hv_hng, hv_hcg, P_SKY, P_SEC2_OFF);
+                    dashes_onto(row, (int32_t)x1 + 12, (int32_t)x2 - 2, 1u, hv_hng, hv_hcg, P_SKY, P_SEC2_OFF);
                 }
             } else if (y < y0 + 2u && hv_pn > 1u)   /* (the fours: as the device header's page dashes) */
                 dashes_onto(row, 2, (int32_t)w - 2, 2u, hv_pn, hv_pc, rule, P_SEC2_OFF);

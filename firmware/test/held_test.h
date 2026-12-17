@@ -347,6 +347,13 @@ static void hand_suite(void)
         ok &= g == g0 && (pn > 1u ? pi == 1u : pi == 0u);
         held_snap(grid ? "hand-roll-lock" : "hand-drum-lock");
         ok &= !msg_until;                               /* (SELECT, ALGO: no LOCK toast, D-1944) */
+        {                                               /* the small header's first section ends in a point, as head_row's */
+            uint32_t x1 = 10u + text_w(&FONT_XS, hv_ha, -1), yb = lcd_ovl_by;
+            x1 = x1 < 40u ? 40u : x1;
+            check("  the small header's sections end in a point, as the device page's header: deepest at its middle row, "
+                  "flush at its top (D-1941)", px(x1 + 4u, yb + 8u) == P_SEC1 && px(x1 + 4u, yb) != P_SEC1
+                  && px(x1 - 1u, yb) == P_SEC1);
+        }
         snprintf(m, sizeof m, "  %s: the bar's small header (D-1941) the device > its page, a dash per device (%u, the %u. lit) "
                  "and per page (%u, the %u. lit), as SELECT and ALGO have them; the step not named", grid ? "the roll" : "the drum grid",
                  (unsigned)hv_hnd, (unsigned)hv_hcd + 1u, (unsigned)hv_hng, (unsigned)hv_hcg + 1u);
