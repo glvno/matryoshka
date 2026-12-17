@@ -1979,6 +1979,9 @@ static void panel_edges(uint32_t p, uint32_t rel)
     if (lay_lock_bit) {                             /* MODERN: a layer locked open (#552): its button counts as held; its own
                                                      * release is not one, its tap closes it */
         panel_held |= lay_lock_bit;
+        if ((rel & lay_lock_bit) >> BTN_GLO & 1u)
+            glo_t0 = 0;                             /* (GLO let go with its layer locked: its press spent, no 2 s hold and
+                                                     * nothing left for after HOME closes the layer) */
         rel &= ~lay_lock_bit;
         if (p & lay_lock_bit) {
             p &= ~lay_lock_bit;

@@ -160,6 +160,31 @@ static void card_ring_suite(void)
     } else
         check("MODERN: TRACKS opens for GLO's mark under the sheet", 0);
 
+    /* F8: GLO let go while its layer is locked open spends its press: HOME closing the layer later leaves nothing of it,
+     * so GLO pressed under the sheet and let go once the sheet closed opens no menu (as without the lock before) */
+    if (ct_enter(HS_ENV, 1)) {
+        held_down(BTN_GLO, 40u);
+        held_down(BTN_HOME, 40u);                   /* (HOME with GLO held: GLO's layer locked open) */
+        held_up(BTN_GLO);
+        held_up(BTN_HOME);
+        ok = lay_lock_bit != 0u;
+        tap(BTN_HOME);                              /* (the layer closed, GLO up) */
+        ok = ok && lay_lock_bit == 0u;
+        held_down(BTN_OCT_DOWN, 40u);
+        held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet) */
+        held_up(BTN_OCT_UP);
+        held_up(BTN_OCT_DOWN);
+        ok = ok && help_on == HELP_SHEET;
+        held_down(BTN_GLO, 40u);                    /* (under the sheet: no press of its own) */
+        tap(BTN_HOME);                              /* (the sheet closes, GLO still held) */
+        ok = ok && help_on == 0u;
+        held_up(BTN_GLO);
+        later(100u);
+        check("MODERN: GLO's layer locked, GLO let go, the layer closed; GLO pressed under the sheet and let go once it "
+              "closed opens no menu", ok && page != PAGE_MENU);
+    } else
+        check("MODERN: TRACKS opens for GLO's locked layer", 0);
+
     /* F2: STEPS left with a white key down: no step held off its page */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);
