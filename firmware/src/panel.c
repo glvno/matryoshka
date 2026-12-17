@@ -652,7 +652,8 @@ static void tempo_change(int32_t bpm, int relative)
     }
     fmt_int(num, bpm);
     put(put(m, MSG_TEMPO), num)[0] = 0;
-    ui_msg(m, 1000);
+    if (!ctl_modern || !hl_showing(HL_GLO))     /* (MODERN, GLO held: its TEMPO cap shows it, D-1945) */
+        ui_msg(m, 1000);
     ui_rows();
 }
 
@@ -1412,7 +1413,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             } else
                 seq_br_close();
             break;
-        case BF_EDGES_CLEAR: seq_clear_press(); break;   /* (asked first, #231) */
+        case BF_EDGES_CLEAR:                        /* (asked first, #231) */
+            seq_clear_press();
+            if (ctl_modern)
+                bind_mark(BTN_REC);                 /* (MODERN: REC's release then starts no step record, D-1948) */
+            break;
         case BF_EDGES_SONG_DELETE: song_del_press(); break;
         case BF_EDGES_PATTERN_DOUBLE: seq_resize_press(0); break;   /* (D-838) */
         case BF_EDGES_PATTERN_HALVE: seq_resize_press(1); break;    /* (D-841) */
@@ -1531,12 +1536,10 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_PLAY: play_toggle(); break;
         /* (MODERN, #552; G1, D-1914..D-1921) */
         case BF_EDGES_RING:                         /* (the ring filling, REC + a key erasing; no verb held: its keys back on
-                                                     * their first page, D-1919. REC's own ring on STEPS: another button or a
-                                                     * key down with it is a combination, and the ring stops) */
-            if (g1s.ring_t0 && g1s.ring_n == RING_SELF && ((panel_held & ~(1u << BTN_REC)) || keys_now))
-                ring_stop(0);
-            else if (g1s.ring_t0 && g1s.ring_n == RING_SELF && fm1_ms - (g1s.ring_t0 & ~1u) >= RING_ASK_MS)
-                bind_mark(BTN_REC);                 /* (its question up: REC's release then does nothing, D-1917) */
+                                                     * their first page, D-1919) */
+            if (hl_cand == HL_REC && page == PAGE_SEQ && fm1_ms - hl_t0 >= HL_VIEW_MS)
+                bind_mark(BTN_REC);                 /* (REC held alone on STEPS past its layer's moment, shown or not: its
+                                                     * release does nothing, D-1948) */
             ring_poll();
             erase_poll();
             if (!((panel_held | lay_lock_bit) & PAGER_BTNS))
@@ -1583,7 +1586,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? PAGE_ENV : PAGE_SEQ); break;   /* SEQ: STEPS, on STEPS TRACKS */
         case BF_EDGES_SONG_JUMP: song_jump(); break;   /* ENV on STEPS or TRACKS: SONG; again, back */
         case BF_EDGES_HAND_DROP: hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
-        case BF_EDGES_REC_RING: ring_start(RING_SELF); break;   /* REC held on STEPS: 2 s clears the pattern on screen */
+        case BF_EDGES_CLEAR_CANCEL:                 /* (MODERN: SEQ + REC's clear asks; another button, or SEQ let go, and
+                                                     * it is not cleared, as CLASSIC's cancel_asks, D-1948) */
+            if ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ)))
+                seq_clear_cancel();
+            break;
         case BF_EDGES_UNLOCK: lay_unlock(0); break; /* (HOME again: the locked layer closes) */
         case BF_EDGES_LOCK: {                       /* a layer held + HOME: locked open, its button held until HOME again */
             int b = lay_held();
@@ -1753,12 +1760,9 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             ui_dirty = 2;
             break;
         }
-        case BF_KNOBS_STEPS_PAGE:                   /* MODERN: ALGO on STEPS, the next 16 steps (D-1932; one page of steps:
-                                                     * nothing to page to, D-249) */
-            if (seq_len(seq_module()) <= 16)
-                ui_msg(MSG_ALL_STEPS_SHOWN, NUDGE_MS);
-            else
-                seq_page_step(st[1] > 0 ? 1 : -1);
+        case BF_KNOBS_STEPS_PAGE:                   /* MODERN: ALGO on STEPS, the next 16 steps (D-1932); one page of steps:
+                                                     * nothing, the header's one bar says so (D-1945) */
+            seq_page_step(st[1] > 0 ? 1 : -1);
             break;
         case BF_KNOBS_SR_SELECT: sr_knob(st[1]); break;    /* (MODERN: ALGO is step record's cursor) */
         case BF_KNOBS_SHIFT:                        /* (D-848) */
@@ -2286,6 +2290,9 @@ static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm
 }
 static void panel_draw_now(void)
 {
+    if (hl_b == HL_NONE && hs_want())               /* (MODERN: a step taken in hand this pass: its bar opens before the page
+                                                     * draws, so the frame shows it and not the grid's hint under it) */
+        (void)hl_poll();
     panel_patch_follow();
     pal_follow();                                   /* the palette's overview (pal_ui.c) and its NEXT: bar, as the card */
     if (hl_due)

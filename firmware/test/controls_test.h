@@ -978,8 +978,10 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
                 enc(1, 1);                              /* (MODERN, G1: EDIT's bar turned to its second four, LOAD and KEEP) */
             ct_part(&r->alt[alt], r->how, dir, r->hold);
         }
-        if (!ctl_modern && (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL))
-            ct_part(&r->alt[alt], r->how, dir, r->hold);   /* (CLASSIC asks first; MODERN's ring is the hold) */
+        if ((!ctl_modern && (r->effect == CE_CLEAR || r->effect == CE_DELETE_ENTRY || r->effect == CE_CLEAR_ALL))
+            || (ctl_modern && r->effect == CE_CLEAR && r->hold == BTN_SEQ))
+            ct_part(&r->alt[alt], r->how, dir, r->hold);   /* (a clear asks first, REC again does it: CLASSIC's, and MODERN's
+                                                         * SEQ + REC, D-1927; MODERN's other clears are a hold) */
         ct_held_lpg = seq_lpg;                          /* (the lock stop before the held button's release) */
         ct_up(r->hold);
     } else

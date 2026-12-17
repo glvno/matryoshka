@@ -47,12 +47,12 @@ export function helpText(): HelpText {
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
   let flat = tabs.flat(2), specs = lines.map((l) => l.spec ?? '');
-  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1777): CLASSIC's tabs empty and
-    const half = flat.length / 2;                    // the lines only they show blank, every index kept (CLASSIC first)
+  if (process.env.FM1_PROTO_MODERN_ONLY === '1') {   // a prototype build with MODERN alone (D-1777): CLASSIC's tabs empty
+    const half = flat.length / 2;
     flat = flat.map((l, i) => (i < half ? [] : l));
-    const keep = new Set(flat.flat());
-    specs = specs.map((s, i) => (keep.has(i) ? s : ''));
   }
+  const keep = new Set(flat.flat());                 // a line no tab shows: blank (the firmware reads lines only through the
+  specs = specs.map((s, i) => (keep.has(i) ? s : ''));   // tabs, fc_help_str), every index kept
   return { strings: [...specs, ...GUIDE].map(knobCodes), nlines: lines.length, tabs: flat };   // (K1..K4 drawn as knobs, D-1493)
 }
 

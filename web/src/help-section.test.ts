@@ -43,7 +43,8 @@ describe('the HELP section (D-1466)', () => {
   it('holds the sheet\'s lines, the GUIDE and every tab, read back as the firmware reads them', () => {
     const t = helpText(), { lines, tabs } = sheetLines();
     const back = readSection(helpSection(t));
-    expect(back.strings).toEqual([...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes));   // (K1..K4 as knobs, D-1493)
+    const shown = new Set(tabs.flat(3));                // (a line no tab shows: blank, D-1945)
+    expect(back.strings).toEqual([...lines.map((l, i) => (shown.has(i) ? l.spec ?? '' : '')), ...GUIDE].map(knobCodes));   // (K1..K4 as knobs, D-1493)
     expect(back.nlines).toBe(lines.length);
     expect(back.tabs).toEqual(tabs.flat(2));
     expect(back.sig).toBe(helpSig(t));
