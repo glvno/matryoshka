@@ -500,16 +500,21 @@ fn patch_shown(t: &mut Run, m: &Machine, what: &str, name: &str, before: bool) {
     t.check(what, why.is_empty(), if why.is_empty() { String::new() } else { format!("{name}: {} at {} ms", why.join(", "), m.ms()) });
 }
 
+/// `s` on the LCD in one line, or split at a space into two (MODERN's messages beside the first section, D-1976)
+fn said(fb: &[u16], s: &str) -> bool {
+    font::on_screen(fb, s) || s.match_indices(' ').any(|(i, _)| font::on_screen(fb, &s[..i]) && font::on_screen(fb, &s[i + 1..]))
+}
+
 /// Run up to `max` ms more until `s` shows (checked every 50 ms).
 pub(crate) fn wait_text(m: &mut Machine, s: &str, max: u64) -> Result<bool, String> {
     let end = m.ms() + max;
     while m.ms() < end {
-        if font::on_screen(m.lcd(), s) {
+        if said(m.lcd(), s) {
             return Ok(true);
         }
         m.run_for(50)?;
     }
-    Ok(font::on_screen(m.lcd(), s))
+    Ok(said(m.lcd(), s))
 }
 
 /// After power-on the quick start shows over the first page (D-247): wait up to `max` ms for it, then HOME closes it
