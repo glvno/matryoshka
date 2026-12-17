@@ -3202,17 +3202,21 @@ static void seq_lrec_poll(void)
  *   y 202  TRACK n/m, ARMED, MUTED
  *   y 222  the hint line */
 static uint8_t seq_foot_due;            /* MODERN: the grid's ground went over the footer since seq_frame drew it */
-#define HV_DEF (HL_NB + 1u)             /* held_ui.c: the STEPS page's own knobs' caps, nothing held (D-1946) */
-#define SEQ_CAPS_Y 200u                 /* .. their top row, in the hint line's and the footer's place */
+#define HV_DEF (HL_NB + 1u)             /* held_ui.c: the STEPS page's own knobs, nothing held (D-1946) */
+#define HV_BAND 0x100u                  /* .. hb_draw: as the STEPS page's knob row */
+#define SEQ_KROW_Y 36u                  /* MODERN's STEPS: the knob row under the header (D-1946): its band .. */
+#define SEQ_KROW_H 31u                  /* .. 31 px, its sliders 29 */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw);
-static __attribute__((noinline)) uint32_t hv_def_sig(void);
-static uint32_t seq_caps_sig;           /* .. what they show as drawn (0: not drawn) */
-/* MODERN's STEPS with nothing held: K1..K4's caps under the grid instead of its hint line and the footer (D-1946); not
- * in step record (its knobs are the cursor's step's) */
-static int seq_caps_on(void) { return ctl_modern && page == PAGE_SEQ && !seq_lv && !sr_on && !seq_br_at && seq_module() >= 0 && !hs_want(); }
-#define SEQ_HINT_Y_M 211u                /* MODERN: the one hint line, over the footer (H-A) */
+static __attribute__((noinline)) uint32_t hv_krow_sig(void);
+static uint32_t hv_krow(void);
+static uint32_t hv_fours(uint32_t b, uint32_t *at);
+static uint32_t seq_caps_sig;           /* .. what it shows as drawn (0: not drawn) */
+/* MODERN's STEPS: the knob row is part of the page, the grid under it (D-1946) */
+static int seq_caps_on(void) { return ctl_modern && page == PAGE_SEQ && !seq_lv && !seq_br_at && seq_module() >= 0; }
+#define SEQ_HINT_Y_M 211u                /* MODERN: SONG's one hint line, over the footer (H-A) */
+#define SEQ_HINT_Y_S 225u                /* .. STEPS': under the playhead's tick, no footer (D-1946) */
 #define GRID_X 52u
-#define GRID_Y 44u
+#define GRID_Y (ctl_modern ? 70u : 44u)  /* (MODERN: under the header and the knob row, D-1946) */
 #define GRID_RH 19u
 #define GRID_CW 10u
 #define GRID_CH 15u
@@ -3616,7 +3620,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         hint = map >= 0 ? HINT(STEP_RECORD) : sr_preview ? HINT(STEP_ROLL) : HINT(STEP_SILENT);
     else if (seq_play_keys() && (seq_kbd() || seq_held >= 0 || !seq_patch_empty()))
         hint = seq_kbd() ? HINT(LIVE) : HINT(ROLL);
-    else if (seq_held >= 0)
+    else if (seq_held >= 0 && !ctl_modern)       /* (MODERN: the knob row shows the held step's four, D-1946) */
         hint = HINT(HELD_DRUM);
     else if (map >= 0 && seq_rec && seq_mod_armed(mod))
         hint = len > 16 ? HINT(DRUM_REC_LONG) : HINT(DRUM_REC);
@@ -3626,13 +3630,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         hint = len > 16 ? HINT(DRUM_LONG) : HINT(DRUM);
     else
         hint = HINT(ROLL);
-    if (!seq_caps_on() && !(ctl_modern && hs_want()))   /* (MODERN, nothing held: the knobs' caps instead, seq_frame; a
-                                                  * step held: its caps under the header say it, the footer alone) */
-        seq_grid_line(2, ctl_modern ? SEQ_HINT_Y_M : 222u, hint, C_HINT, 228);
-    else if (ctl_modern && hs_want() && seq_grid_text[2][0]) {   /* (the hint line no longer under the footer: its band) */
-        lcd_fill(0, SEQ_HINT_Y_M, 240, FOOT_Y - SEQ_HINT_Y_M, C_BG);
-        seq_grid_text[2][0] = 0;
-    }
+    seq_grid_line(2, ctl_modern ? SEQ_HINT_Y_S : 222u, hint, C_HINT, 228);
     seq_foot_due |= (uint8_t)full;               /* (its ground went over the footer: ui.c view_draw, seq_frame) */
     seq_grid_ok = 1;
 }
@@ -4225,6 +4223,8 @@ static void seq_poll(void)
     static int8_t kbd_was = -1;
     int mod;
     seq_take();
+    if (seq_caps_on() && seq_caps_sig && !ui_dirty && hv_krow_sig() != seq_caps_sig)
+        ui_dirty = 1;                            /* (the knob row's source or values changed: EDIT, GLO held, D-1946) */
     if (seq_msg_due) {
         ui_msg(seq_msg_due, seq_msg_ms ? seq_msg_ms : 800u);
         seq_msg_due = 0;
@@ -4363,20 +4363,14 @@ static __attribute__((noinline)) void seq_frame(int whole, int foot)
         head_draw(1);
     else if (head_free())
         head_draw(0);
-    if (foot >= 0 && seq_caps_on()) {            /* (STEPS: the knobs' caps, when they changed or their ground went) */
-        uint32_t sg = hv_def_sig();
+    if (foot >= 0 && seq_caps_on()) {            /* (STEPS: the knob row, when it changed or its ground went; no footer) */
+        uint32_t sg = hv_krow_sig();
         if (foot || seq_foot_due || sg != seq_caps_sig) {
-            (void)hb_draw(HV_DEF, 0, 0, SEQ_CAPS_Y, 240u, 1);
+            (void)hb_draw(hv_krow() | HV_BAND, 0, 0, SEQ_KROW_Y, 240u, 1);
             seq_caps_sig = sg;
         }
-    } else if (foot >= 0) {
-        if (seq_caps_sig) {                      /* (the caps went: their band the page's again, the footer whole) */
-            lcd_fill(0, SEQ_CAPS_Y, 240, FOOT_Y - SEQ_CAPS_Y, C_BG);
-            seq_caps_sig = 0;
-            foot = 1;
-        }
+    } else if (foot >= 0)
         foot_draw(foot || seq_foot_due);
-    }
     if (foot >= 0)
         seq_foot_due = 0;
 }
@@ -4388,6 +4382,8 @@ static void seq_trk_head(head_t *h)
     h->nd = (uint8_t)eng_steps_count();
     h->cd = seq_trk;
     seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
+    if (page == PAGE_SEQ && mod >= 0 && seq_mod_armed(mod))   /* (STEPS has no footer: ARM, REC by the name, D-1946) */
+        put(h->a + str_len(h->a), seq_rec ? " REC" : " ARM")[0] = 0;
     if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
         h->off = 1;
         put(h->a + str_len(h->a), " MUTED")[0] = 0;
@@ -4414,6 +4410,17 @@ static void seq_head(head_t *h)
         else
             put(h->b, "END")[0] = 0;
         return;
+    }
+    {                                            /* EDIT or GLO held on STEPS: their knobs in the knob row, the header names
+                                                  * them, a dash per four (D-1946) */
+        uint32_t ks = hv_krow(), at = 0;
+        if (ks == HL_EDIT || ks == HL_GLO) {
+            h->ng = (uint8_t)hv_fours(ks, &at);
+            h->cg = (uint8_t)at;
+            put(h->a, ks == HL_EDIT ? "EDIT" : "GLO")[0] = 0;
+            put(h->b, ks == HL_EDIT ? (at ? "STORE" : "TOOLS") : at ? "TAKE" : "CLOCK")[0] = 0;
+            return;
+        }
     }
     if (mod >= 0 && !sr_on && seq_held >= 0 && hs_want()) {   /* a step held or in hand: the header turns to its lock view
                                                   * (D-1947): what SELECT picks (STEP: the step's own four; a device, a dash

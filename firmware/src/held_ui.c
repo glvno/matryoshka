@@ -68,6 +68,7 @@ static char *hv_e;                                  /* hv_make: the entries' end
 static uint8_t hv_pn, hv_pc;                        /* .. its fours (the top rule's segments, 0 or 1: none) and the one showing */
 static uint8_t hv_locked;                           /* .. a lock stop's rows locked on the held step (bit k: knob k) */
 static uint8_t hv_lockpg;                           /* .. its caps are a lock stop's rows */
+static uint8_t hv_fill, hv_bip;                     /* hv_put: the next knob's fill (0: none, else 1 + 0..200) and its kind */
 /* EDIT's four showing: its second (LOAD, KEEP) only with the pattern store on */
 static uint32_t edit_pg(void) { return g1s.lay_pg && hc_pattern_store(); }
 /* the stops ALGO turns a held step through: its note, then the pages of the device its track drives (seq_lock_pages) */
@@ -77,9 +78,12 @@ static __attribute__((noinline)) uint32_t hv_stops(void) { uint16_t l[PG_PAGES];
 static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const char *a, const char *b, int32_t n)
 {
     char *p = hv_e;
-    if ((k & 15u) < 4u) {
+    if ((k & 15u) < 4u) {                           /* (knob k + 1, its fill, its kind, its label, its value) */
         *p++ = (char)((k & 15u) + 1u);
-        *p++ = 0;
+        *p++ = (char)hv_fill;
+        *p++ = (char)(hv_bip + 1u);
+        hv_fill = 0;
+        hv_bip = 0;
         p = put(p, a) + 1;
         p[-1] = 0;
     } else {
@@ -99,6 +103,18 @@ static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const ch
     }
     *p++ = 0;
     hv_e = p;
+}
+/* the next knob's fill: where its value stands in its range, 0..200 (none: no fill, a choice or a move); bip: from the
+ * middle */
+static void hv_at(uint32_t f, uint32_t bip)
+{
+    hv_fill = (uint8_t)((f > 200u ? 200u : f) + 1u);
+    hv_bip = (uint8_t)bip;
+}
+/* .. a parameter's (its range's middle a bipolar one's) */
+static void hv_par(const def_t *d, uint32_t j, int32_t v)
+{
+    hv_at(param_bar(d, j, v, 200u), def_pmin(d, j) < 0 && DEF_TOP(d, j) > 0);
 }
 /* the bar's fours: the one showing (from 1) of n */
 static void hv_page(uint32_t at, uint32_t n)
@@ -155,15 +171,21 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
                                                      * pattern's own where it has them, as seq_track_knob sets them) */
         uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
         char unit[8];
+        int32_t r = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
+                sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
+                g = eng_get_param((uint32_t)mod, STEPS_P_GATE);
+        hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
         hv_put(0, 0, "LEN", 0, seq_len(mod));
-        *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16
-                   : eng_get_param((uint32_t)mod, STEPS_P_RATE)) = 0;
+        *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, r) = 0;
+        hv_par(&DEFS[T_STEPS], STEPS_P_RATE, r);
         hv_put(1, 0, "RATE", v, 0);
-        fmt_int(v, rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16);
+        fmt_int(v, sw);
         put(v + str_len(v), "%")[0] = 0;
+        hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
         hv_put(2, 0, "SWING", v, 0);
-        value_parts(&DEFS[T_STEPS], STEPS_P_GATE, eng_get_param((uint32_t)mod, STEPS_P_GATE), num, unit);
+        value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
         put(num + str_len(num), unit)[0] = 0;
+        hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
         hv_put(3, 0, "GATE", num, 0);
     }
     if (b != HL_STEP || mod < 0)
@@ -188,8 +210,11 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             else
                 lv = eng_get_param(m, pg->par[k]);
             caps(v, pg->lab[k], pg->llen[k], 12u);
-            value_parts(&DEFS[eng_type(m)], pg->par[k], lv, num, unit);
-            put(num + str_len(num), unit)[0] = 0;  /* (80.0ms: the unit right after the number) */
+            if (!row_name(pg, k, lv, num)) {        /* (a choice by its name, no fill, as the device page's) */
+                value_parts(&DEFS[eng_type(m)], pg->par[k], lv, num, unit);
+                put(num + str_len(num), unit)[0] = 0;   /* (80.0ms: the unit right after the number) */
+                hv_par(&DEFS[eng_type(m)], pg->par[k], lv);
+            }
             hv_put(k, 0, v, num[0] ? num : "-", 0);
         }
     } else if (st >= 0) {                          /* the held step: its knobs, ALGO's stops, ARP, OCT */
@@ -211,14 +236,21 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         caps(hv_tag, hv_tag, str_len(hv_tag), 20u);
         if (!w)
             no = "-";
+        hv_at((uint32_t)st * 200u / (uint32_t)(seq_len(mod) > 1 ? seq_len(mod) - 1 : 1), 0);
         hv_put(0, 0, "STEP", 0, st + 1);
+        if (w)
+            hv_at(((w >> 19) & 127u) * 200u / 127u, 0);
         hv_put(1, 0, "VEL", no, (int32_t)((w >> 19) & 127u));
+        if (w)
+            hv_at((((w >> 6) & 63u) + 1u) * 200u / (uint32_t)seq_len(mod), 0);
         hv_put(2, 0, "LEN", no, (int32_t)((w >> 6) & 63u) + 1);
         if (w >> 26 == ENG_NOTE_COND)
             seq_cond_name(v, eng_steps_cond((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u))[0] = 0;
         else {
             fmt_int(v, 100 - 5 * (int32_t)(w >> 26 & 31u));
             put(v + str_len(v), "%")[0] = 0;
+            if (w)
+                hv_at(200u - 10u * (w >> 26 & 31u), 0);
         }
         hv_put(3, 0, "CHANCE", no ? no : v, 0);
         k = x ? ENG_TIME_RATCHET(x) : 1u;
@@ -255,6 +287,9 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
         *sides |= c & HL_KEYROW ? HL_KEYS : HL_BAR;
         m = m * 61u + l[i] + 1u;
     }
+    if (page == PAGE_SEQ && (b == HL_EDIT || b == HL_GLO))   /* (on STEPS their knobs are the knob row's, D-1946; their
+                                                     * buttons the controls sheet's) */
+        *sides &= ~HL_BAR;
     *sig = m;
     return n;
 }
@@ -276,82 +311,100 @@ static void hl_join(void)
     scr_npend--;
 }
 
-/* scanline r (0..HV_CH - 1) of a cap w px wide centred on cx: the knob's circle stretched to hold its value */
-#define HV_CH 22u                                   /* a cap's height: FONT_N's line and a margin */
-#define HV_KNOB_H 40u                               /* a bar of caps: its rule, the caps, their labels (px) */
-static void hv_cap_row(uint16_t *row, uint32_t cx, uint32_t w, uint32_t r, uint16_t c)
-{
-    int32_t dy = 2 * (int32_t)r + 1 - (int32_t)HV_CH, j, dx, h = (int32_t)HV_CH;
-    for (j = 0; j < (int32_t)w; j++) {
-        dx = j < h / 2 ? 2 * j + 1 - h : j >= (int32_t)w - h / 2 ? 2 * (j - ((int32_t)w - h)) + 1 - h : 0;
-        if (dx * dx + dy * dy <= h * h)
-            row[cx - w / 2u + (uint32_t)j] = c;
-    }
-}
+#define HV_SL_H 29u                                 /* a knob's slider: its height (a quarter of the width, less 2) */
+#define HV_KNOB_H 34u                               /* a bar of sliders at the foot: its rule, the sliders (px) */
 
-/* button b's bar (HL_STEP: the held step's, under the page's header, D-1947; HV_DEF: the STEPS page's knobs, as part of
- * the page) from the rows of it[0..n) not on the key side and hv_make's entries, w px wide from the screen's left edge,
- * drawn from row y0 (to the screen's foot, a bar of caps HV_KNOB_H rows) a scanline at a time (one band: its lines overlap their neighbours' boxes, screen_text.h) when draw; its
- * height in px. A bar of knobs (D-1926, D-1940, D-1946) is a row of caps, a quarter of w each in knob order, in the knobs'
- * own colours (font_bc.c KNOB_HUE, the controls sheet's knobs): the value inside in FONT_N (FONT_S when too wide), its
- * label under it in the knob's colour; a row locked on the held step: the cap filled, night digits; on a lock page a row
- * not locked: a night cap edged in the colour, its digits in the colour (the sheet's knob on its own colour); every other
- * cap filled. Above them the rule (2 px; the fours: a segment each, the one showing lit). No button name and no buttons:
- * the controls sheet lists them (D-1946). A bar without knobs (a drum row's feel) flows its tag and buttons as the hint lines do, HB_PITCH apart */
+/* button b's bar (HL_*; HL_STEP: the held step's; HV_DEF: the STEPS page's knobs; | HV_BAND: as the STEPS page's knob row
+ * under its header, D-1946) from the rows of it[0..n) not on the key side and hv_make's entries, w px wide from the
+ * screen's left edge, drawn from row y0 (a bar of knobs: its own height, else to the screen's foot) a scanline at a time
+ * when draw; its height in px. A bar of knobs (D-1926, D-1940, D-1946) is a row of mini sliders, a quarter of w each in
+ * knob order, as the device page's bars (pages_ui.c bar_row) made small: the panel, filled to where the value stands in
+ * its range in the knob's muted colour (KNOB_FILL, from the middle for a bipolar one), its end and an accent tab in the
+ * knob's own (KNOB_HUE, the controls sheet's knobs); a row locked on the held step framed in the knob's colour. The label
+ * top left, the value bottom right, always ivory. At the foot, a rule above them (2 px; the fours: a segment each, the
+ * one showing lit). No button name and no buttons: the controls sheet lists them. A bar without knobs (a drum row's
+ * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
-    char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(b, eb, tag);
+    char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(b & 0xFFu, eb, tag);
     uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, nc = 0, ty, cell = w / 4u,
-             co = 3u, h;
-    uint16_t *row, rule = b == HV_DEF ? P_NIGHT : lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
+             band = b & HV_BAND, ys = band ? y0 + 1u : y0 + 3u, h, r;
+    uint16_t *row, rule = band ? P_NIGHT : lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
     const char *ks, *ws, *q, *e = eb;
-    struct { const char *v, *l; const font_t *f; uint16_t cx, cw, vw, fill, edge, ink, lab; } c[4];   /* the caps, read once */
-    while (nc < 4u && e < end && (uint8_t)e[0] - 1u < 4u) {   /* knob k: label, value */
+    struct { const char *v, *l; const font_t *f, *lf; uint16_t x0, a, b, mid, vx, ux, nl, lk; uint8_t k; } c[4];   /* the
+                                                     * sliders, read once */
+    while (nc < 4u && e < end && (uint8_t)e[0] - 1u < 4u) {   /* knob k: fill, kind, label, value */
+        uint32_t f = (uint8_t)e[1], bip = (uint8_t)e[2] == 2u, x0, at, vw, uw;
         k = (uint8_t)e[0] - 1u;
-        c[nc].l = e + 2;
+        c[nc].k = (uint8_t)k;
+        c[nc].l = e + 3;
         ws = c[nc].l + str_len(c[nc].l) + 1u;
         e = ws + str_len(ws) + 1u;
-        x = !ws[0] || str_eq(ws, "-");
-        c[nc].v = x ? "-" : ws;
-        c[nc].f = text_w(&FONT_N, c[nc].v, -1) + 10u <= cell - 2u ? &FONT_N : &FONT_S;
-        c[nc].vw = (uint16_t)text_w(c[nc].f, c[nc].v, -1);
-        c[nc].cx = (uint16_t)(cell * k + cell / 2u);
-        c[nc].cw = (uint16_t)(c[nc].vw + 12u > cell - 2u ? cell - 2u : c[nc].vw + 12u < HV_CH ? HV_CH : c[nc].vw + 12u);
-        x = hv_lockpg && !(hv_locked >> k & 1u);    /* (a lock page's row not locked: the sheet's knob on its own colour) */
-        c[nc].fill = x ? P_NIGHT : KNOB_HUE[k];
-        c[nc].edge = KNOB_HUE[k];
-        c[nc].ink = x ? KNOB_HUE[k] : P_NIGHT;      /* (night on each hue 5.8..10.2 : 1; each hue on night the same) */
-        c[nc].lab = KNOB_HUE[k];                    /* (on the panel 5.1..8.8 : 1) */
+        c[nc].v = ws[0] ? ws : "-";
+        x0 = cell * k + 1u;
+        c[nc].x0 = (uint16_t)x0;
+        c[nc].mid = (uint16_t)(bip ? x0 + (cell - 2u) / 2u : 0u);
+        at = x0 + (f ? (f - 1u) * (cell - 2u) / 200u : 0u);
+        c[nc].a = (uint16_t)(f && bip && at < c[nc].mid ? at : f && bip ? c[nc].mid : x0);
+        c[nc].b = (uint16_t)(!f ? x0 : bip && at < c[nc].mid ? c[nc].mid : at);
+        for (i = 0; c[nc].v[i] && (c[nc].v[i] - '0' < 10u || c[nc].v[i] == '.' || c[nc].v[i] == '-' || c[nc].v[i] == '+'
+                                   || c[nc].v[i] == '/'); i++)
+            ;
+        c[nc].nl = (uint16_t)(i ? i : str_len(c[nc].v));   /* (the number's letters, the unit after it in FONT_S) */
+        uw = c[nc].v[c[nc].nl] ? text_w(&FONT_S, c[nc].v + c[nc].nl, -1) + 1u : 0u;
+        c[nc].f = text_w(&FONT_M, c[nc].v, (int32_t)c[nc].nl) + uw + 8u <= cell - 2u ? &FONT_M : &FONT_S;
+        vw = text_w(c[nc].f, c[nc].v, (int32_t)c[nc].nl);
+        c[nc].vx = (uint16_t)(x0 + cell - 2u - 3u - uw - vw);
+        c[nc].ux = (uint16_t)(c[nc].vx + vw + 1u);
+        c[nc].lf = text_w(&FONT_S, c[nc].l, -1) <= cell - 9u ? &FONT_S : &FONT_XS;
+        c[nc].lk = (uint16_t)(hv_lockpg && (hv_locked >> k & 1u));
         nc++;
     }
     tw = nc ? 0u : text_w(&FONT_S, tag, -1) + 6u;   /* (no button's name: D-1946) */
     ty = y0 + 3u;
-    h = nc ? HV_KNOB_H : 0u;
+    h = nc ? (band ? HV_SL_H + 2u : HV_KNOB_H) : 0u;
     for (y = y0; y < (draw ? (h ? y0 + h : 240u) : y0 + 1u); y++) {
         row = lcd_line;
         line = 0;
         if (draw) {
             for (x = 0; x < w; x++)
-                row[x] = (!nc && x - 2u < tw && y - ty < FONT_S.h) || (y < y0 + 2u && hv_pn < 2u) ? rule
-                    : b == HV_DEF ? P_NIGHT : P_PANEL;
-            if (y < y0 + 2u && hv_pn > 1u)          /* (the fours: as the device header's page dashes) */
+                row[x] = (!nc && x - 2u < tw && y - ty < FONT_S.h) || (!band && y < y0 + 2u && hv_pn < 2u) ? rule
+                    : band ? P_NIGHT : P_PANEL;
+            if (!band && y < y0 + 2u && hv_pn > 1u)  /* (the fours: as the device header's page dashes) */
                 dashes_onto(row, 2, (int32_t)w - 2, 2u, hv_pn, hv_pc, rule, P_SEC2_OFF);
             if (!nc)
                 text_at(row, w, &FONT_S, y, ty + FONT_S.base, tag, 5u, P_NIGHT);
-            for (k = 0; k < nc; k++) {              /* the caps */
-                if (y - y0 - co < HV_CH) {
-                    hv_cap_row(row, c[k].cx, c[k].cw, y - y0 - co, c[k].edge);
-                    if (c[k].fill != c[k].edge && y - y0 - co - 2u < HV_CH - 4u)   /* (its edge: 2 px of the colour) */
-                        hv_cap_row(row, c[k].cx, c[k].cw - 4u, y - y0 - co, c[k].fill);
+            for (k = 0; k < nc && (r = y - ys) < HV_SL_H; k++) {   /* the sliders */
+                uint16_t hue = KNOB_HUE[c[k].k], *p = row + c[k].x0;
+                uint32_t sw = cell - 2u, ah = (HV_SL_H * 45u + 50u) / 100u;
+                for (x = 0; x < sw; x++) {
+                    uint32_t at = c[k].x0 + x;
+                    p[x] = at >= c[k].a && at < c[k].b ? KNOB_FILL[c[k].k] : at == c[k].mid && c[k].mid && r - 3u < HV_SL_H - 6u
+                        ? P_FAINT : P_PANEL;
                 }
-                text_at(row, w, c[k].f, y, y0 + co + (HV_CH + c[k].f->h) / 2u - (c[k].f->h - c[k].f->base) + 1u, c[k].v,
-                        c[k].cx - c[k].vw / 2u, c[k].ink);
-                text_at(row, w, &FONT_S, y, y0 + co + HV_CH + 1u + FONT_S.base, c[k].l,
-                        c[k].cx - text_w(&FONT_S, c[k].l, -1) / 2u, c[k].lab);   /* (its label: capitals, hv_make) */
+                if (c[k].b > c[k].a)                /* (the fill's end in the knob's colour, as the device bar's) */
+                    p[(c[k].mid && c[k].a < c[k].mid ? c[k].a : c[k].b - 1u) - c[k].x0] = hue;
+                if (r - (HV_SL_H - ah + 1u) / 2u < ah)   /* (the accent tab) */
+                    p[1] = p[2] = hue;
+                if (c[k].lk && (r == 0u || r + 1u == HV_SL_H))   /* (locked: framed in the knob's colour) */
+                    for (x = 0; x < sw; x++)
+                        p[x] = hue;
+                if (c[k].lk)
+                    p[0] = p[sw - 1u] = hue;
+                text_at(row, w, c[k].lf, y, ys + c[k].lf->base, c[k].l, c[k].x0 + 5u, P_INK);   /* (always ivory) */
+                if (c[k].f == &FONT_M) {
+                    char nb[16];
+                    uint32_t m = c[k].nl < sizeof nb - 1u ? c[k].nl : sizeof nb - 1u;
+                    for (i = 0; i < m; i++)
+                        nb[i] = c[k].v[i];
+                    nb[m] = 0;
+                    text_at(row, w, &FONT_M, y, ys + 13u + FONT_M.base, nb, c[k].vx, P_INK);
+                    text_at(row, w, &FONT_S, y, ys + 13u + FONT_M.base, c[k].v + c[k].nl, c[k].ux, P_INK);
+                } else
+                    text_at(row, w, &FONT_S, y, ys + HV_SL_H - 2u, c[k].v, c[k].vx, P_INK);
             }
         }
-        x = tw + 8u;                                /* the buttons: every line of a
-                                                     * bar without knobs */
+        x = tw + 8u;                                /* the buttons: every line of a bar without knobs */
         for (i = 0, q = e; (i < n || q < end) && !nc; i++) {
             if (i < n && (HL_COND[it[i]] & HL_KEYROW))
                 continue;
@@ -384,12 +437,31 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
     return h ? h : 5u + HB_PITCH * (line + 1u);
 }
 static uint32_t hl_bar(const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw) { return hb_draw(hl_b, it, n, y0, w, draw); }
-/* button b's layer (HL_*) shows its bar or its key side */
-static int hl_showing(uint32_t b) { return hl_b == b && hl_side; }
-/* the STEPS page's caps (seq_ui.c seq_frame): a signature of what they show */
-static __attribute__((noinline)) uint32_t hv_def_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
+static int hv_knobs(uint32_t b);
+/* what the STEPS page's knob row shows (D-1946): EDIT's or GLO's four while held (no bar of their own there), a held
+ * step's (its own four or its lock page), else the page's own (HV_DEF) */
+static uint32_t hv_krow(void)
 {
-    char eb[HV_EB], tg[HV_TAG], *e = hv_make(HV_DEF, eb, tg), *q;
+    if (panel_held >> HL_BTN[HL_EDIT] & 1u)
+        return HL_EDIT;
+    if (panel_held >> HL_BTN[HL_GLO] & 1u)
+        return HL_GLO;
+    return hs_want() && hv_knobs(HL_STEP) ? HL_STEP : HV_DEF;
+}
+/* button b's layer (HL_*) shows its bar or its key side, or its knobs show in the STEPS page's knob row */
+static int hl_showing(uint32_t b) { return (hl_b == b && hl_side) || (ctl_modern && page == PAGE_SEQ && hv_krow() == b); }
+/* button b's fours (0 or 1: one) and the one showing, *at (seq_ui.c seq_head: EDIT's and GLO's on STEPS) */
+static __attribute__((noinline)) uint32_t hv_fours(uint32_t b, uint32_t *at)
+{
+    char eb[HV_EB], tg[HV_TAG];
+    (void)hv_make(b, eb, tg);
+    *at = hv_pc;
+    return hv_pn;
+}
+/* the STEPS page's knob row (seq_ui.c seq_frame): a signature of what it shows */
+static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
+{
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q;
     uint32_t m = 2166136261u;
     for (q = eb; q < e; q++)
         m = (m ^ (uint8_t)*q) * 16777619u;
@@ -506,12 +578,11 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     lcd_ovl_self = 0;
 }
 
-/* a held step's caps under the page's header (D-1947): a bar of caps, unless they would hide the held cell (a drum grid's
- * top two rows: then at the foot, as the other bars) */
-static __attribute__((noinline)) int hs_top(void)   /* (not inlined: its entries off hl_by's frame) */
+/* button b's bar is one of knobs (sliders) */
+static __attribute__((noinline)) int hv_knobs(uint32_t b)   /* (not inlined: its entries off its callers' frames) */
 {
-    char eb[HV_EB], tg[HV_TAG], *e = hv_make(HL_STEP, eb, tg);
-    return e > eb && (uint8_t)eb[0] - 1u < 4u && (seq_map() < 0 || seq_row >= 2u);
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(b, eb, tg);
+    return e > eb && (uint8_t)eb[0] - 1u < 4u;
 }
 /* the bar's top row for these sides: as tall as its lines (240: no bar) */
 static uint32_t hl_by(uint32_t sides)
@@ -521,8 +592,6 @@ static uint32_t hl_by(uint32_t sides)
     if (!(sides & HL_BAR))
         return 240u;
     n = hl_rows(hl_b, it, &all, &sig);
-    if (hl_b == HL_STEP && hs_top())               /* (a held step's caps: under the page's header, D-1947) */
-        return OVL_SY0;
     return 240u - hl_bar(it, n, 0, sides & HL_KEYS ? OVL_SX : 240u, 0);
 }
 
@@ -539,7 +608,6 @@ static void hl_set(uint32_t sides)
     lcd_ovl_kx = (uint8_t)(sides & HL_KEYS ? OVL_SX : 240u);
     lcd_ovl_ky1 = (uint8_t)(sides & HL_BAR ? 240u : OVL_SY1);
     lcd_ovl_by = (uint8_t)hl_by(sides);
-    lcd_ovl_be = (uint8_t)(lcd_ovl_by == OVL_SY0 ? OVL_SY0 + HV_KNOB_H : 240u);
     hl_due = (uint8_t)sides;
     ovl_changed();
 }
@@ -637,9 +705,10 @@ static uint32_t hl_poll(void)
     int due;
     panel_held |= lay_lock_bit;                     /* (a layer locked open: its button counts as held, MODERN) */
     due = b != HL_NONE && !hl_used && (panel_held & 0x3FFFu) == 1u << HL_BTN[b] && fm1_ms - hl_t0 >= HL_VIEW_MS;
-    if (hl_b == HL_STEP && (due || !hs_want()))   /* (a button's layer due: it shows instead, the step's bar after it) */
+    if (hl_b == HL_STEP && (due || !hs_want() || hv_knobs(HL_STEP)))   /* (a button's layer due: it shows instead, the
+                                                     * step's bar after it; its knobs: the STEPS page's knob row, D-1946) */
         hl_close();
-    if (hl_b == HL_NONE && !due && hs_want()) {    /* (MODERN: a held step's bar) */
+    if (hl_b == HL_NONE && !due && hs_want() && !hv_knobs(HL_STEP)) {   /* (MODERN: a drum row's feel bar) */
         hl_b = HL_STEP;
         hl_shut = 0;
         (void)hl_rows(HL_STEP, it, &sides, &hl_sig);
