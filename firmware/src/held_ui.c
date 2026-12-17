@@ -170,25 +170,49 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             hv_page(edit_pg() + 1u, 2u);
     }
     if (b == HV_DEF && mod >= 0) {                 /* STEPS, nothing held: K1..K4 the track's LEN, RATE, SWING, GATE (the
-                                                     * pattern's own where it has them, as seq_track_knob sets them) */
-        uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
+                                                     * pattern's own where it has them; a row a macro range sets, D-944: the
+                                                     * row K1..K3 turn instead, by its own name and value; seq_ui.c tk_target,
+                                                     * as seq_track_knob turns them, D-1462) */
+        uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)), r;
         char unit[8];
-        int32_t r = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
+        int32_t rv = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
                 sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
                 g = eng_get_param((uint32_t)mod, STEPS_P_GATE);
-        hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
-        hv_put(0, 0, "LEN", 0, seq_len(mod));
-        *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, r) = 0;
-        hv_par(&DEFS[T_STEPS], STEPS_P_RATE, r);
-        hv_put(1, 0, "RATE", v, 0);
-        fmt_int(v, sw);
-        put(v + str_len(v), "%")[0] = 0;
-        hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
-        hv_put(2, 0, "SWING", v, 0);
-        value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
-        put(num + str_len(num), unit)[0] = 0;
-        hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
-        hv_put(3, 0, "GATE", num, 0);
+        for (k = 0; k < 4u; k++) {
+            int t = tk_target((uint32_t)mod, k, 0, &pg, &r);
+            if (t == TK_SETBY)
+                hv_put(k, 0, "SET BY", "-", 0);
+            else if (t == TK_SRC) {
+                uint32_t m = pg->mod[r], j = pg->par[r];
+                const def_t *d = &DEFS[eng_type(m)];
+                int32_t lv = eng_get_param(m, j), lo = def_pmin(d, j), hi = row_top(m, j, d);
+                caps(v, pg->lab[r], pg->llen[r], 12u);
+                if (!row_name(pg, r, lv, num)) {
+                    value_parts(d, j, lv, num, unit);
+                    put(num + str_len(num), unit)[0] = 0;
+                }
+                hv_at(hi > lo ? (uint32_t)(((int64_t)clampi(lv, lo, hi) - lo) * 200 / (hi - lo)) : 0u, 0);   /* (a Selector:
+                                                     * 1 to its count, not its definition's top) */
+                hv_put(k, 0, v, num, 0);
+            } else if (k == 0u) {
+                hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
+                hv_put(0, 0, "LEN", 0, seq_len(mod));
+            } else if (k == 1u) {
+                *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, rv) = 0;
+                hv_par(&DEFS[T_STEPS], STEPS_P_RATE, rv);
+                hv_put(1, 0, "RATE", v, 0);
+            } else if (k == 2u) {
+                fmt_int(v, sw);
+                put(v + str_len(v), "%")[0] = 0;
+                hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
+                hv_put(2, 0, "SWING", v, 0);
+            } else {
+                value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
+                put(num + str_len(num), unit)[0] = 0;
+                hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
+                hv_put(3, 0, "GATE", num, 0);
+            }
+        }
     }
     if (b != HL_STEP || mod < 0)
         ;

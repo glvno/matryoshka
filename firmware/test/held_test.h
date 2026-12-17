@@ -59,6 +59,7 @@ static void held_wire(int b)
 }
 
 static int ct_enter(uint32_t s, uint32_t v);
+static int ct_load_factory(const char *name);
 static void ct_reset(void);
 static uint32_t ct_white(int step);
 static uint32_t ct_black(int b);
@@ -503,6 +504,39 @@ static void hand_suite(void)
         bank_mask = bm;
         cur_preset = cp;
     }
+    {   /* the owner's 909 / 808 Kits (D-1462): K2 and K3 on STEPS turn the rows a macro range sets the track's RATE and
+         * SWING with, and the knob row's cells name those rows with their new values */
+        static const char *const KIT[2] = {"909 KIT", "808 KIT"};
+        static const char *const LAB[2][2] = {{"SCALE", "SHUFFLE"}, {"PRE-SCALE", "SWING"}};
+        uint32_t kt, k, r;
+        for (kt = 0; kt < 2u; kt++) {
+            int ok = ct_load_factory(KIT[kt]) == 0;
+            if (ok) {
+                tap(BTN_SEQ);
+                later(100u);
+                ok = page == PAGE_SEQ && seq_module() >= 0 && eng_pattern_playing((uint32_t)seq_module()) == 0;
+            }
+            for (k = 1; ok && k < 3u; k++) {
+                const ppage_t *pg;
+                char ceb[HV_EB], ctg[HV_TAG], *ce, want[40];
+                int t = tk_target((uint32_t)seq_module(), k, 0, &pg, &r), moved;
+                uint32_t sm = t == TK_SRC ? pg->mod[r] : (uint32_t)seq_module(), j = t == TK_SRC ? pg->par[r] : TK_PAR[k], i;
+                int32_t was = eng_get_param(sm, j);
+                enc(2u + k, was > def_pmin(&DEFS[eng_type(sm)], j) ? -1 : 1);
+                later(100u);
+                moved = eng_get_param(sm, j) != was;
+                ce = hv_make(HV_DEF, ceb, ctg);
+                snprintf(want, sizeof want, "%s", LAB[kt][k - 1u]);
+                for (i = 0; ceb + i < ce && strcmp(ceb + i, want); i++)
+                    ;
+                snprintf(m, sizeof m, "MODERN %s: K%u turns %s (%s, moved %d), the knob row's cell names it", KIT[kt],
+                         (unsigned)k + 1u, want, t == TK_SRC ? "its macro's source" : "the track's own row", moved);
+                check(m, moved && ceb + i < ce && (strcmp(want, "SWING") ? t == TK_SRC : t == TK_ROW));
+            }
+            if (!ok)
+                check("MODERN: the factory kit's STEPS open", 0);
+        }
+    }
 }
 
 /* MODERN: the page s (0, 1 a device page, 2 TRACKS, 3 STEPS on track t, 4 SONG from STEPS), nothing held, stopped */
@@ -786,12 +820,17 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     ok = help_on == HELP_SHEET && help_tab == 0u;
     check("  the controls sheet on a device page: its tab DEVICE (no SOUND)", ok && on_screen("DEVICE"));
+    check("  its header in the card: DEVICE and EVERYWHERE, a bar per page (D-1950)", on_screen("EVERYWHERE")
+          && px(HC_IX + HC_IW - 10u, HC_M + 2u + LK_HH / 2u) != P_PANEL);
     enc(1, 1);
     later(100u);
     ok &= help_tab == 1u;
+    lcd_px = 0;
     enc(0, 1);
     later(100u);
-    check("  the controls sheet: ALGO the tabs, SELECT scrolls", ok && help_on == HELP_SHEET && (help_top == 1u || help_lines(1) <= HC_VIS));
+    snprintf(m, sizeof m, "  the controls sheet: ALGO the tabs, SELECT a page a click, one draw of the card (%u px)", (unsigned)lcd_px);
+    check(m, ok && help_on == HELP_SHEET && (help_top == HC_MVIS || help_lines(1) <= HC_MVIS)
+          && lcd_px <= HC_W * HC_W * 3u / 2u);   /* (the body, its rows over it, the header: no second draw) */
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
 

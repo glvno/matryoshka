@@ -345,6 +345,44 @@ static void help_ground(void)
     lcd_fill(HC_IX, HC_M + 2u, HC_IW, HC_W - 4u, P_PANEL);
 }
 
+/* MODERN's sheet (D-1950): the device page's header inside the card, its two sections the tabs (the one shown in ink, the
+ * other dim) and its stack a bar per page of rows (the one shown lit); SELECT turns the page, ALGO the tab, each turn one
+ * draw of the body, no rows scrolled */
+#define HC_MTOP (HC_M + 2u + LK_HH + 4u)           /* the rows: under the header */
+#define HC_MVIS ((HC_BOT - HC_MTOP) / HC_ROW)       /* rows on a page: 7 */
+static void help_sheet_modern(int full)
+{
+    static const char *const F[6] = {"SELECT", " page   ", "ALGO", " tab   ", "HOME", " close"};
+    static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
+    char b[HELP_LINE];
+    uint32_t n = help_lines(help_tab), pages = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u, i, y;
+    head_t h;
+    if (help_top >= pages * HC_MVIS)
+        help_top = (uint8_t)((pages - 1u) * HC_MVIS);
+    if (full)
+        help_ground();
+    else
+        lcd_fill(HC_IX, HC_MTOP, HC_IW, HC_M + HC_W - 2u - HC_MTOP, P_PANEL);
+    memset(&h, 0, sizeof h);
+    h.mode = HM_DEV;
+    put(h.a, help_state() == HS_ENV ? "TRACKS" : HS_NAME[help_state()])[0] = 0;
+    put(h.b, "EVERYWHERE")[0] = 0;
+    h.off = (uint8_t)(help_tab ? 1u : 2u);
+    h.ns = (uint8_t)pages;
+    h.cs = (uint8_t)(help_top / HC_MVIS);
+    h.xd = (int32_t)(text_w(&FONT_H, h.a, -1) + 14u) * 16;
+    h.xs = (int32_t)(HC_IW - 12u - LK_AD) * 16;
+    for (y = 0; y < LK_HH; y++) {
+        head_row(&h, y, lcd_line, HC_IW);
+        lcd_line_out(HC_IX, HC_M + 2u + y, HC_IW);
+    }
+    help_runs(HC_M + HC_W - 20u, pages > 1u ? F : F + 2, FC, pages > 1u ? 6u : 4u);   /* (one page: ALGO and HOME alone) */
+    for (i = help_top, y = HC_MTOP; i < n && i < help_top + HC_MVIS; i++, y += HC_ROW)
+        help_row(HC_X0, y, help_text(i, b), HC_AC, 1);
+    for (i = 0; !fc_help() && i < sizeof HELP_NONE / sizeof HELP_NONE[0]; i++)
+        text_bc(&FONT_S, HC_IX, HC_MTOP + 2u * HC_ROW + i * 16u, HELP_NONE[i] + 1, i ? P_DIM : P_INK, P_PANEL, HC_IW, TA_CENTER);
+}
+
 /* the sheet: full, the card whole; else its tabs, rows and scroll bar (ALGO, SELECT, the state changed). Without the
  * factory region's HELP section its rows are HELP_NONE (menu.c), centred */
 static void help_sheet_draw(int full)
@@ -485,6 +523,8 @@ static void help_draw(void)
         help_quick_draw();
     else if (help_on == HELP_ASK)
         help_ask_draw();
+    else if (ctl_modern)
+        help_sheet_modern((int)full);
     else
         help_sheet_draw((int)full);
     lcd_ovl_self = 0;
@@ -580,8 +620,9 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
         help_due = help_due ? help_due : 1u;
     }
     if (select) {
-        uint32_t n = help_lines(help_tab), max = n > HC_VIS ? n - HC_VIS : 0u;
-        int32_t t = (int32_t)help_top + select;
+        uint32_t n = help_lines(help_tab), vis = ctl_modern ? HC_MVIS : HC_VIS,
+                 max = ctl_modern ? (n ? (n - 1u) / vis * vis : 0u) : n > vis ? n - vis : 0u;   /* (MODERN: a page a click) */
+        int32_t t = (int32_t)help_top + select * (ctl_modern ? (int32_t)vis : 1);
         t = t < 0 ? 0 : t > (int32_t)max ? (int32_t)max : t;
         if ((uint32_t)t != help_top) {
             help_top = (uint8_t)t;

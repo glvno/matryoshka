@@ -4,7 +4,7 @@
 // lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
-import { BUTTON_ID, CONDITIONS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HELP_STATE_NAME_MODERN, HINT_ROWS, HINT_ROWS_MODERN, HINTS, hintText, knobCodes, LAYOUT_KEYS, LAYOUT_NAME, LIST_MARK, onLayer, PATCH_BUTTONS, README_END, README_START, readmeControls, rowsOf, rowSpec, sheetRows, HELD_BUTTONS, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
+import { BUTTON_ID, CONDITIONS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HELP_STATE_NAME_MODERN, HINT_ROWS, HINT_ROWS_MODERN, HINTS, hintText, knobCodes, LAYOUT_KEYS, LAYOUT_NAME, LIST_MARK, modernSheetLines, onLayer, PATCH_BUTTONS, README_END, README_START, readmeControls, rowsOf, rowSpec, sheetRows, HELD_BUTTONS, keySide, type ControlRow, type HelpState, type Part } from '../src/controls';
 import { BIND_CONDITIONS, bindRow, checkLayout, fireNames, LAYOUTS, PAGES, type Table } from '../src/controls-layout';
 
 /** what the firmware keeps of a row for the sheet and the test: its gesture, its words on the sheet, its condition and
@@ -102,11 +102,17 @@ export function sheetLines(): { lines: SheetLine[]; tabs: number[][][][]; unlist
     for (const s of Object.keys(r.doesIn ?? {}))
       lineOf.set(`${i}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
   });
+  const own = new Map<ControlRow, number[]>();          // MODERN's sheet-only lines (D-1950): no row of the table, row 255
+  for (const r of modernSheetLines()) {
+    const c = condOf(r), at = [lines.push({ spec: rowSpec(r), row: 255, ...c }) - 1];
+    own.set(r, at);
+    for (const s of Object.keys(r.doesIn ?? {})) lineOf.set(`${r.id}@${s}`, [lines.push({ spec: rowSpec(r, s as HelpState), row: 255, ...c }) - 1]);
+  }
   const patch = lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1;
   if (lines.length >= 255) throw new Error('controls: more than 254 lines');
   if (CONDITIONS.length >= 128) throw new Error('controls: more than 127 conditions (CTL_COND keeps neg in bit 7)');
   const linesOf = (r: ControlRow | typeof PATCH_BUTTONS, s?: HelpState): number[] =>
-    !('gesture' in r) ? [patch] : (s && lineOf.get(`${of.get(r)}@${s}`)) || lineOf.get(`${of.get(r)}`)!;
+    !('gesture' in r) ? [patch] : own.has(r) ? (s && lineOf.get(`${r.id}@${s}`)) || own.get(r)! : (s && lineOf.get(`${of.get(r)}@${s}`)) || lineOf.get(`${of.get(r)}`)!;
   const tabs = LAYOUT_KEYS.map((l) => (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
     const rows = sheetRows(s, tab, false, l);
     const at = rows.flatMap((r) => linesOf(r, tab === 'state' ? s : undefined));
@@ -115,7 +121,7 @@ export function sheetLines(): { lines: SheetLine[]; tabs: number[][][][]; unlist
     return at;
   })));
   const unlisted = LAYOUT_KEYS.map((l) => (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
-    sheetRows(s, tab, true, l).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => linesOf(r).slice(-1)))));
+    sheetRows(s, tab, true, l).filter((r) => 'gesture' in r && !sheetRows(s, tab, false, l).includes(r)).flatMap((r) => linesOf(r).slice(-1)))));   // (listed: false, and MODERN's combinations its sheet leaves to the held layers, D-1950: still driven)
   return { lines, tabs, unlisted };
 }
 
