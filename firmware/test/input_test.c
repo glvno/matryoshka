@@ -34,6 +34,29 @@ static int sim_arm(uint32_t ticks)
 }
 #define FM1_TICK_SPLIT_ARM(ticks) sim_arm(ticks)
 
+/* the main loop's interrupts off and on (fm1__lock, fm1__unlock, fm1_input_irq_off): on again, the interrupts that came
+ * due meanwhile run at once (sim_pending); a spin with them on lets time pass */
+static void sim_pending(void);
+#define FM1_INPUT_CLI() ((void)0)
+#define FM1_INPUT_STI() sim_pending()
+#define FM1_INPUT_SPIN() (now++, sim_pending())
+
+/* how long the LED lines stay lit at a stretch (no LED is lit in this test, so lit lines are a glow pulse) */
+static uint32_t lines_t0, lines_max;
+static int lines_on;
+static void lines_trace(uint32_t rowmask)
+{
+    if (rowmask && !lines_on) {
+        lines_on = 1;
+        lines_t0 = now;
+    } else if (!rowmask && lines_on) {
+        lines_on = 0;
+        if (now - lines_t0 > lines_max)
+            lines_max = now - lines_t0;
+    }
+}
+#define FM1_LED_TRACE(rowmask) lines_trace(rowmask)
+
 #include "../hal/fm1_input.h"
 
 /* ---- the board */
@@ -113,6 +136,23 @@ static void run_ticks(uint32_t n, uint32_t poll, int t5_first)
     }
 }
 
+/* the interrupts due now, as the main loop turns them on again: TIMER2's pulse end, then TIMER5's tick */
+static void sim_pending(void)
+{
+    if (t2_armed && now >= t2_at) {
+        t2_armed = 0;
+        fm1_input_tick_end();
+        board_commit();
+    }
+    if (now >= t5_due) {
+        fm1_input_tick();
+        board_commit();
+        t5_due += T5_PERIOD;
+        if (now >= t5_due)
+            t5_due += (now - t5_due) / T5_PERIOD * T5_PERIOD;
+    }
+}
+
 static int fails;
 static void check(const char *what, int ok)
 {
@@ -163,6 +203,25 @@ int main(void)
             check(m, !bad && !fm1_in.buttons);
         }
     check("LFO (5) held while the poll takes 1 ms: not SEQ (11)", !(hold_buttons(5, 1000, 0) >> 11 & 1u));
+    {   /* a flash read in the main loop (storage_hw.c st_read: the interrupts off, 181 us a 256-byte window on rig A) begun
+         * while a split pulse is lit: the glow must not stay lit through it (the glowing buttons flashed on every factory
+         * region or preset store read) */
+        uint32_t k, tries = 0;
+        int lit;
+        char m[160];
+        do
+            run_ticks(1, 5, 0);
+        while (!fm1__half.due && ++tries < 100u);
+        lit = fm1__half.due;
+        lines_max = 0;
+        k = fm1_input_irq_off();
+        now += 181u * FM1_TICKS_PER_US;             /* (the read) */
+        fm1__unlock(k);
+        run_ticks(FM1_NCOL * 4u, 5, 0);
+        snprintf(m, sizeof m, "a 181 us read with the interrupts off, asked while a glow pulse is lit: the pulse stays as long "
+                 "as the others (the longest %u us)", (unsigned)(lines_max / FM1_TICKS_PER_US));
+        check(m, lit && lines_max <= 2u * FM1__DIM_T(FM1_LED_DIM_HI_NS));
+    }
     {   /* PLAY's breath has one speed, a step a frame (~1.1 s a breath): no octave speeds it up any more (D-1495) */
         uint32_t ph;
         fm1_led_breath[8] = 2u;                     /* (PLAY's green LED, as main.c leds_play) */

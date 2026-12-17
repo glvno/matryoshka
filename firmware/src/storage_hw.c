@@ -42,11 +42,12 @@ static struct { uint32_t erases, progs, off_max, erase_max, prog_max, steps, uns
  * fl_step_ram, the command and its bytes included; DIAG 128's off_max counts from the command's end) with the interrupts
  * off, in TIMER4 ticks, since that page was last read, with the fm1_ms each ended at; and the fm1_ms the last write ended */
 static struct { uint32_t rd_max, rd_at, step_max, step_at, wr_end; } st_off;
-static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off windows: audio keeps up */
+static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off windows: audio keeps up; never over a lit
+                                                           * glow pulse (fm1_input_irq_off) */
 {
     uint8_t *d = dst;
     while (n) {
-        uint32_t k = n > 256u ? 256u : n, f = irq_save(), t = fm1_ticks();
+        uint32_t k = n > 256u ? 256u : n, f = fm1_input_irq_off(), t = fm1_ticks();
         int rc = FL_FAR(fl_read_ram)(off, d, k);
         t = fm1_ticks() - t;
         irq_restore(f);
