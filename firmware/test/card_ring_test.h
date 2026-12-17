@@ -218,6 +218,25 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the drum grid opens for SAVE's copy", 0);
 
+    /* F10: SEQ + REC's clear asks (D-534); a patch button pressed then cancels it, ARP too, and ARP starts no fill */
+    if (ct_enter(HS_DRUM, 0)) {
+        uint32_t bs[4] = {BTN_ACC, BTN_LFO, BTN_EDIT, BTN_ARP};
+        int i, all = 1;
+        for (i = 0; i < 4; i++) {
+            held_down(BTN_SEQ, 40u);
+            held_down(BTN_REC, 40u);                /* (CLEAR name? REC AGAIN) */
+            held_up(BTN_REC);
+            all = all && seq_clear_at != 0u;
+            held_down(bs[i], 40u);
+            all = all && seq_clear_at == 0u && seq_fill == 0u;
+            held_up(bs[i]);
+            held_up(BTN_SEQ);
+            later(100u);
+        }
+        check("MODERN: SEQ + REC's question; FX, LFO, EDIT or ARP pressed cancels it, and ARP starts no fill", all);
+    } else
+        check("MODERN: the drum grid opens for the clear's question", 0);
+
     /* F2: STEPS left with a white key down: no step held off its page */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);
