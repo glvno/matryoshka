@@ -15,23 +15,27 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def artifacts(version, normal, bridge):
+def artifacts(version, normal, bridge, layout="modern"):
+    """one image's (build.LAYOUTS, D-1962) release files and its bridge build's"""
     product, label, _ = build.release_identity(version)
+    stem = build.LAYOUTS[layout][1]
     names = {
-        "package": normal / f"matryoshka-{version}.fwsc",
-        "normal": normal / f"matryoshka-{version}-app.bin",
-        "normal_elf": normal / f"matryoshka-{version}-app.elf",
-        "normal_sidecar": normal / f"matryoshka-{version}.json",
+        "package": normal / f"{stem}-{version}.fwsc",
+        "normal": normal / f"{stem}-{version}-app.bin",
+        "normal_elf": normal / f"{stem}-{version}-app.elf",
+        "normal_sidecar": normal / f"{stem}-{version}.json",
         "font": normal / f"matryoshka-{version}-font.bin",
-        "bridge": bridge / "matryoshka-emu.bin",
-        "bridge_elf": bridge / "matryoshka-emu.elf",
-        "bridge_sidecar": bridge / "matryoshka-emu.json",
+        "bridge": bridge / f"{stem}-emu.bin",
+        "bridge_elf": bridge / f"{stem}-emu.elf",
+        "bridge_sidecar": bridge / f"{stem}-emu.json",
     }
     configs = []
     for role, expected in (("normal", "0"), ("bridge", "1")):
         side = json.loads(names[f"{role}_sidecar"].read_text())
         if (side["version"], side["product"]) != (label, product):
             raise ValueError(f"{role}: wrong release identity")
+        if side.get("layout") != layout:
+            raise ValueError(f"{role}: not the {layout.upper()} image")
         if side["app_sha256"] != sha(names[role]):
             raise ValueError(f"{role}: application disagrees with its sidecar")
         config = side["build"]
@@ -46,7 +50,7 @@ def artifacts(version, normal, bridge):
     if configs[0] != configs[1]:
         raise ValueError("normal and bridge build options differ beyond M1_EMU_MIDI")
     return {
-        "version": label, "product": product,
+        "version": label, "product": product, "layout": layout,
         "shared_build_options": configs[0],
         "variant_defines": {"normal": {"M1_EMU_MIDI": "0"}, "bridge": {"M1_EMU_MIDI": "1"}},
         "files": {role: {"name": p.name, "size": p.stat().st_size, "sha256": sha(p)}
@@ -61,10 +65,11 @@ def main():
     parser.add_argument("--bridge", type=Path, required=True)
     args = parser.parse_args()
     subprocess.run(["git", "diff", "--exit-code", "HEAD", "--"], cwd=build.SRC, check=True)
-    record = artifacts(args.version, args.normal, args.bridge)
+    images = {lay: artifacts(args.version, args.normal, args.bridge, lay) for lay in build.LAYOUTS}
+    record = {"version": images["modern"]["version"], "product": images["modern"]["product"], "images": images}
     git = lambda ref: subprocess.check_output(["git", "rev-parse", ref], cwd=build.SRC, text=True).strip()
     record.update({
-        "schema": 1, "purpose": "build provenance only; no qualification asserted",
+        "schema": 2, "purpose": "build provenance only; no qualification asserted",
         "source_commit": git("HEAD"), "source_tree": git("HEAD^{tree}"),
         "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF"),
         "workflow_sha": os.environ.get("GITHUB_WORKFLOW_SHA"),

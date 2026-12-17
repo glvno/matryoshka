@@ -28,10 +28,15 @@ export async function loadFactorySets(base = './firmware/'): Promise<FactorySet[
 }
 
 /** the newest set this firmware reads: its layout, and a patch format it plays (FACT_INFO), else null. Of two sets of the
- *  same version, the one for the newer patch format (a later build of that content: the layout-1 images kept for 1.24.x) */
+ *  same version, the one for the newer patch format (a later build of that content: the layout-1 images kept for 1.24.x),
+ *  and of two for the same format the one with the HELP section the firmware reads (FACT_INFO's signature, 1.36 on): each
+ *  firmware image has its own, LEGACY's or MODERN's (D-1962) */
 export function pickSet(sets: readonly FactorySet[], info: FactoryInfo): FactorySet | null {
+  const sig = info.helpSig?.toString(16).padStart(8, '0');
+  const reads = (s: FactorySet): boolean => sig !== undefined && !!s.help?.includes(sig);
   return sets.filter((s) => s.layout === info.reads && s.format <= info.plays)
-    .reduce<FactorySet | null>((best, s) => (!best || s.version > best.version || (s.version === best.version && s.format > best.format) ? s : best), null);
+    .reduce<FactorySet | null>((best, s) => (!best || s.version > best.version || (s.version === best.version
+      && (s.format > best.format || (s.format === best.format && reads(s) && !reads(best)))) ? s : best), null);
 }
 
 export interface FactoryOffer { text: string; action: string; set: FactorySet }

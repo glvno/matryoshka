@@ -273,7 +273,7 @@ static void fm1_fault(const fm1_crash_t *c)
 
 /* proto.c hooks */
 static int m1_flash_ok(void) { return flash_ok; }
-static uint32_t m1_panel_flags(void)            /* proto.c INFO's flags: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); MODERN (#552) */
+static uint32_t m1_panel_flags(void)            /* proto.c INFO's flags: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); the MODERN image (#552, D-1962) */
 {
     return (cfg.editor_ignore ? M1_INFO_EDITOR_IGNORE : 0u) | (CTL_LAYOUT ? M1_INFO_MODERN : 0u);
 }
@@ -803,7 +803,7 @@ static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_m
  * MONO L, a record from before reads as STEREO; bit 4: EDITOR, #702: 0 ALLOW, 1 IGNORE, a record from before reads as
  * ALLOW; bits 5..6: CLICK, 0 COUNT-IN, 1 ALWAYS, 2 OFF, so a record from before reads as COUNT-IN and a firmware before
  * CLICK ignores them, as it ignored bits 5..7, where a development build wrote USB LEVEL, #600, never released; bit 7:
- * CONTROLS, #552: 0 CLASSIC, 1 MODERN, so a record from before reads as CLASSIC and a firmware before it ignores it), the
+ * the layout of the image that wrote it, D-1962: 0 LEGACY, 1 MODERN; nothing reads it, an image has one layout, D-194), the
  * global tempo's low byte (byte 5,
  * D-907; was CPU in the bar), clock in (bit 0; bit 1: CLOCK OUT off, #473, read alike; bit 2: 3.5MM OUT off, #631, a
  * record from before reads as ON; bit 3: TRANSPORT OUT off, bit 4: TRANSPORT IN off, #596, read alike), TEMPO, the time

@@ -35,16 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off, layout; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; ASK TO SAVE, D-908; FM-1 LINK and the FM-1 remembered, #595; CONTROLS, #552) */
-static unsigned switched;                                     /* (menu.c setting_step's CONTROLS: the layout changed) */
-enum { MR_CONTROLS = 1 };
-static void setting_step(uint32_t row, int32_t s)             /* (menu.c's CONTROLS row: the layout, switched on a change) */
-{
-    if (row == MR_CONTROLS && cfg.layout != (s > 0)) {
-        cfg.layout = s > 0;
-        switched++;
-    }
-}
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; ASK TO SAVE, D-908; FM-1 LINK and the FM-1 remembered, #595) */
 static uint8_t link_on, link_peer[4];                         /* (ui.c's: FM-1 LINK and the FM-1 it remembers, #595) */
 static uint8_t link_sync;                                     /* (ui.c's: broadcast sync's SYNC and GROUP, #1836) */
 #define LINK_PEER_ON 1u                                       /* (ui.c's) */
@@ -436,18 +427,13 @@ int main(void) {
         assert(m1_device_settings(on,2,reply)==37 && reply[0]==0 && reply[36]==1 && !cfg.ask_off);
         cfg.vel_level=0; cfg.limiter=2;
     }
-    {   /* #552: 4, layout sets CONTROLS (0 CLASSIC, 1 MODERN) at once and saves the settings; a bad layout, safe mode or a
-         * bank not read yet changes nothing */
-        uint8_t modern[2]={4,1}, classic[2]={4,0}, bad[2]={4,2};
+    {   /* D-194, D-1962: the two bytes 4, layout (which set the controls layout on branch builds before the two images) are
+         * refused, status 1 with the 34 bytes, and write nothing: an image has one layout */
+        uint8_t modern[2]={4,1}, classic[2]={4,0};
         memcpy(saved,flash,sizeof flash);
-        assert(m1_device_settings(bad,2,reply)==34 && reply[0]==1 && !cfg.layout && !switched && !memcmp(flash,saved,sizeof flash));
-        boot_safe=1;
-        assert(m1_device_settings(modern,2,reply)==34 && reply[0]==6 && !cfg.layout && !switched && !memcmp(flash,saved,sizeof flash));
-        boot_safe=0;
-        assert(m1_device_settings(modern,2,reply)==34 && reply[0]==0 && cfg.layout==1 && switched==1 && memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(modern,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(classic,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
         assert(!strcmp((char *)reply+1,"RIG") && reply[17]==40);
-        assert(m1_device_settings(modern,2,reply)==34 && reply[0]==0 && cfg.layout==1 && switched==1);   /* (the same: nothing set aside) */
-        assert(m1_device_settings(classic,2,reply)==34 && reply[0]==0 && !cfg.layout && switched==2);
     }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();

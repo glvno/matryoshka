@@ -1148,7 +1148,7 @@ static uint32_t out_combo(uint32_t p, uint32_t rel)
  * runs. The layout is read at run time: a table the compiler sees whole is turned back into code, row by row, which takes
  * more room (#552's prototype). CLASSIC is 1.43's order and effects, the same in every case (tools/dispatch_diff.sh). */
 static const ctl_layout_t *ctl_lay(void) { return ctl_modern ? &CTL_LAYOUT_MODERN : &CTL_LAYOUT_CLASSIC; }   /* (the
-                                                     * layout in use, GLO > SYSTEM > UPDATE > CONTROLS: ui.c cfg.layout) */
+                                                     * layout in use: the image's, ui.c CTL_LAYOUT) */
 #ifdef BIND_COUNT
 static uint32_t bind_hits[BIND_N];                  /* (dispatch_diff.c: how often each row of CLASSIC fired) */
 #endif
@@ -1183,8 +1183,9 @@ static void lay_unlock(int tapped)
     hl_close();
     hl_cand = HL_NONE;
 }
-/* GLO > SYSTEM > UPDATE > CONTROLS turned (menu.c) or set by the editor (device_settings.c): what the other layout left
- * behind is set aside, and a linked editor hears the layout (INFO's flags bit 4) */
+#ifndef FM1_LAYOUT
+/* the layout switched where both are built (the host tests, the editor's Emu FM-1; a device image has one, D-1962): what the
+ * other layout left behind is set aside, and a linked editor hears the layout (INFO's flags bit 4) */
 static void ctl_switched(void)
 {
     uint32_t k;
@@ -1205,6 +1206,7 @@ static void ctl_switched(void)
     leds_play();
     ui_dirty = 2;
 }
+#endif
 
 /* a binding's condition (controls-layout.ts BIND_CONDITIONS), as 0 or 1 */
 static int bind_if(uint32_t c)
