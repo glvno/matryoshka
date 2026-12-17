@@ -250,7 +250,7 @@ export function check(chart: Chart, vals: Record<string, boolean>): { space: Spa
     flagged.add(f);
     const g = k.effects[f].destructive!.confirm;
     problems.push({ kind: 'destructive', msg: `${k.effects[f].id} fires on "${evName[sp.ev[x]]}" in [${show(k, cfgs[sp.from[x]])}], ` +
-      `outside its confirm state (${typeof g === 'string' ? g : JSON.stringify(g)})${card ? `, with ${Object.keys(chart.settings).map((s) => `${s} ${vals[s] ? 'on' : 'off'}`).join(', ')}` : ''}` });
+      `outside its confirm state (${typeof g === 'string' ? g : JSON.stringify(g)}), with ${Object.keys(chart.settings).map((s) => `${s} ${vals[s] ? 'on' : 'off'}`).join(', ')}` });
   }
 
   // (c) what is reached

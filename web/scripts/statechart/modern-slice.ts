@@ -252,7 +252,7 @@ const STEP: Region = {
     { on: 'release HOME', from: ['hand1', 'hand2'], if: all(STEPS, 'HOME:down', noHelp), to: 'none' },
     { on: 'release HOME', from: ['held1', 'held1.used', 'held2', 'held2.used'], if: all(STEPS, 'HOME:down', noHelp), to: 'none' },
     // the pattern cleared: no step held (seq_clear_press: seq_held = -1); with the hand, its locks go and it stays
-    { on: 'press REC', from: ['held1', 'held1.used', 'held2', 'held2.used'], if: all('clear:asking', held('SEQ'), STEPS, noHelp), to: 'none' },
+    { on: 'press REC', from: ['held1', 'held1.used', 'held2', 'held2.used'], if: all('clear:asking', held('SEQ'), STEPS, noHelp, '!lock:REC'), to: 'none' },
   ],
 };
 
