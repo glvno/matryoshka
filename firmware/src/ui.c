@@ -631,19 +631,36 @@ static const char *msg_then;                    /* a message that follows the on
 static uint32_t msg_then_ms;
 static uint8_t msg_wt_sine;                     /* the patch just loaded plays the sine for its Wavetable's frames (D-1475):
                                                  * main.c m1_engine_load sets it, panel_draw_now says so once the screen is drawn */
+/* MODERN: the octave as the footer and STEPS' header show it while it is not 0: +1, -2 (D-1977) */
+static void oct_text(char *o)
+{
+    if (octave > 0)
+        *o++ = '+';
+    fmt_int(o, octave);
+}
+static uint8_t msg_x0;                          /* MODERN: the message has the header's columns from here on, the first
+                                                 * section staying (pages_ui.c msg_slot, D-1976); 0: the whole bar */
+static uint8_t msg_part;                        /* the header's draw after such a message: only what it took (head_draw) */
+static int msg_slot(const char *s);
 static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar instead of the name */
 {
     uint32_t i;
     for (i = 0; s[i] && i < sizeof msg_text - 1u; i++)
         msg_text[i] = s[i];
     msg_text[i] = 0;
-    bar_text(msg_text, C_FG);
     msg_until = fm1_ms + ms;
+    if (ctl_modern && msg_slot(msg_text))
+        return;
+    msg_x0 = 0;
+    bar_text(msg_text, C_FG);
 }
 
 static void ui_msg_clear(void)
 {
+    msg_part = msg_x0 != 0u;
+    msg_x0 = 0;
     header_draw();
+    msg_part = 0;
 }
 
 /* the patch has an FX rack (format 66: an effect or an FX drawer; formats 55..65: the master FX bus): FX is the rack's

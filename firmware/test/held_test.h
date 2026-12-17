@@ -1564,6 +1564,115 @@ static void head_dash_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+/* MODERN's messages (D-1976, D-1977, D-1978): in the header's second and third sections, the first staying; what they
+ * send; what they leave behind; the octave by the tempo */
+static int scr_at_least(const char *s, uint32_t x)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && strstr(scr_text[i].s, s))
+            return scr_text[i].x >= x;
+    return 0;
+}
+static void toast_suite(void)
+{
+    static uint16_t keep[240 * LK_HH];
+    head_t h;
+    uint32_t x0, tip, y, x, out;
+    int ok, same;
+    char nm[TRACK_NAME_MAX + 8];
+    cfg.layout = 1;
+    if (!ct_enter(HS_DEVICE, 0)) {
+        check("MODERN's messages: a device page opens", 0);
+        return;
+    }
+    later(NUDGE_MS + 1500u);
+    ui_full = 1;                                        /* (the header as a whole draw draws it) */
+    later(100u);
+    head_layout(&h);
+    tip = ((uint32_t)h.xd >> 4) + LK_AD;
+    memcpy(keep, fb, sizeof keep);
+    fb_watch_reset();
+    ui_msg("TOO MANY NOTES TO DOUBLE", 1000);
+    x0 = msg_x0;
+    held_snap("toast-device");
+    for (y = 0, same = 1; y < LK_HH; y++)
+        for (x = 0; x < x0; x++)
+            same &= fb[y * 240u + x] == keep[y * 240u + x];
+    out = fb_sends_in(0, 0, x0, 240u) + fb_sends_in(x0, LK_HH, 240u, 240u);
+    check("MODERN, a message on a device page: the header's second and third sections ivory, the first (the device, its "
+          "dashes) untouched and not sent, nothing under the header sent (D-1976)",
+          x0 > 0u && x0 < tip && same && out == 0u && px(236u, 2u) == C_FG && px(x0 + 2u, 0) == C_FG);
+    check("  its text a FONT_S em after the chevron's point, in two lines when one does not fit",
+          scr_at_least("TOO MANY NOTES", tip + 6u + 13u) && on_screen("DOUBLE") && !on_screen("TOO MANY NOTES TO DOUBLE"));
+    fb_watch_reset();
+    later(1100u);
+    for (y = 0, same = 1; y < LK_HH * 240u; y++)
+        same &= fb[y] == keep[y];
+    check("  at its end the header is the page's again, pixel for pixel, the first section not sent again",
+          !msg_until && same && fb_sends_in(0, 0, ((uint32_t)h.xd >> 4) - 1u, LK_HH) == 0u && fb_sends_in(0, LK_HH, 240u, 240u) == 0u);
+    tap(BTN_OCT_UP);
+    later(100u);
+    held_snap("toast-octave-device");
+    check("MODERN: OCT+ shows no message; +1 by the footer's tempo while the octave is not 0 (D-1977)",
+          octave == 1 && !msg_until && on_screen_whole("+1"));
+    tap(BTN_OCT_DOWN);
+    later(100u);
+    check("  OCT- back to 0: the +1 goes", octave == 0 && !msg_until && !on_screen_whole("+1"));
+    pages_ensure();
+    dev_arm(0);
+    later(100u);
+    held_snap("toast-arm-device");
+    ok = !msg_until && mset_any(eng_arm_mask_get()) && on_screen("ARM ");
+    dev_arm(0);
+    later(100u);
+    check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
+          "(D-1976)", ok && !msg_until && !mset_any(eng_arm_mask_get()));
+    dp_none_msg(pg_ndev);
+    check("MODERN: PRESET on a device with no presets says only why: NO PRESETS HERE, no CLASSIC gesture (D-1978)",
+          !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    later(2000u);
+    ct_load_factory("909 KIT");
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 1500u);
+    seq_name(seq_trk, nm);
+    tap(BTN_OCT_UP);
+    later(100u);
+    head_layout(&h);
+    check("MODERN STEPS: OCT+ puts +1 after the track's name in the header (STEPS has no footer, D-1977)",
+          octave == 1 && !msg_until && h.three && strstr(h.b, "+1") != 0 && on_screen("+1"));
+    tap(BTN_OCT_DOWN);
+    later(100u);
+    held_down(BTN_SEQ, 50u);
+    tap(BTN_REC);
+    later(100u);
+    ok = msg_until && on_screen("CLEAR P01") && on_screen("REC AGAIN");
+    tap(BTN_REC);
+    later(100u);
+    held_up(BTN_SEQ);
+    later(100u);
+    check("MODERN STEPS: SEQ + REC asks CLEAR P01? REC AGAIN beside the track; REC again clears, and the question goes "
+          "with no message after it (the grid says it, D-1976)", ok && !msg_until && !on_screen("REC AGAIN") && !g1_notes());
+    held_down(BTN_HOME, 50u);
+    tap(BTN_OCT_DOWN);
+    later(100u);
+    held_up(BTN_HOME);
+    later(100u);
+    check("  HOME + OCT- undoes it: UNDONE, no gesture named (D-1978)", !strcmp(msg_text, MSG_UNDONE_M) && g1_notes() > 0);
+    later(1500u);
+    memcpy(keep, fb, sizeof keep);
+    ui_msg("NO TRACK ARMED", 1000);
+    held_snap("toast-steps");
+    head_layout(&h);
+    check("MODERN STEPS, a message: the track (and its ARM / REC) takes the first section, the pattern and the steps give "
+          "way (D-1976)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
+    later(1100u);
+    for (y = 0, same = 1; y < LK_HH * 240u; y++)
+        same &= fb[y] == keep[y];
+    check("  at its end STEPS' three levels again, pixel for pixel", !msg_until && same && on_screen("1-16"));
+    cfg.layout = 0;
+    ct_reset();
+}
 static void held_modern_suite(void)
 {
     static uint16_t seen[HL_NB * HS_COUNT];                     /* per (button, state) tab of MODERN's: its list's entries drawn, a bit each */

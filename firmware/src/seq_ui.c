@@ -667,7 +667,8 @@ static int seq_no_track(int b)
     }
     fmt_int(num, b + 1);
     put(put(m, MSG_NO_TRACK), num)[0] = 0;
-    ui_msg(m, 1000);
+    if (!ctl_modern)                             /* (MODERN: the key side shows the key grey, D-1976) */
+        ui_msg(m, 1000);
     return 1;
 }
 
@@ -702,7 +703,8 @@ static int seq_no_row(uint32_t i)
         return 0;
     fmt_int(num, (int32_t)i + 1);
     put(put(m, MSG_NO_ROW), num)[0] = 0;
-    ui_msg(m, 1000);
+    if (!ctl_modern)                             /* (MODERN: the key side shows the key grey, D-1976) */
+        ui_msg(m, 1000);
     return 1;
 }
 /* the row's mute changed: its new state to the editor (MUTE_NOW carries the rows), the bar says so, the grid redraws */
@@ -713,7 +715,8 @@ static void seq_row_said(int mod, uint32_t i, const char *what)
     drum_row_name(seq_rl_map, seq_rl_row, i, name);
     name[ENG_DRUM_NAME] = 0;
     put(put(m, name), what)[0] = 0;
-    ui_msg(m, 1000);
+    if (!ctl_modern)                             /* (MODERN: the row's name greys in the grid, the key side, D-1976) */
+        ui_msg(m, 1000);
     if (page == PAGE_SEQ)
         seq_track_redraw();
 }
@@ -916,10 +919,10 @@ static __attribute__((noinline)) void seq_roll_tie(int mod, uint32_t k, uint32_t
         uint32_t last = (w[t] & ENG_NOTE_WRAP) && at + n > len ? at + n - len - 1u : at + n - 1u;
         if (!eng_note_drone(w[t]) && k == last) {
             w[t] &= ~(ENG_NOTE_WRAP | 63u << 6);
-            seq_msg_due = MSG_TIE_OFF;
+            seq_msg_due = ctl_modern ? seq_msg_due : MSG_TIE_OFF;   /* (MODERN: the grid, D-1976) */
         } else {
             w[t] = eng_note_end_on(w[t], k, len);
-            seq_msg_due = MSG_TIED;
+            seq_msg_due = ctl_modern ? seq_msg_due : MSG_TIED;   /* (MODERN: the grid, D-1976) */
         }
     } else {
         for (i = 0; i < nn; i++)                 /* the row's last note starting before k */
@@ -937,10 +940,10 @@ static __attribute__((noinline)) void seq_roll_tie(int mod, uint32_t k, uint32_t
         if ((w[prev] & 63u) == k) {              /* the last note starts on k: a drone, or one step again */
             if (eng_note_drone(w[prev])) {
                 w[prev] &= ~(ENG_NOTE_WRAP | 63u << 6);
-                seq_msg_due = MSG_TIE_OFF;
+                seq_msg_due = ctl_modern ? seq_msg_due : MSG_TIE_OFF;   /* (MODERN: the grid, D-1976) */
             } else {
                 w[prev] |= ENG_NOTE_WRAP | 63u << 6;
-                seq_msg_due = MSG_DRONE;
+                seq_msg_due = ctl_modern ? seq_msg_due : MSG_DRONE;   /* (MODERN: the grid, D-1976) */
             }
             (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
             return;
@@ -963,7 +966,7 @@ static __attribute__((noinline)) void seq_roll_tie(int mod, uint32_t k, uint32_t
                 n = wrap ? len : TRACK_STEPS - at;
             w[prev] = (w[prev] & ~(63u << 6)) | (n - 1u) << 6;
         }
-        seq_msg_due = MSG_TIED;
+        seq_msg_due = ctl_modern ? seq_msg_due : MSG_TIED;   /* (MODERN: the grid, D-1976) */
     }
     (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
 }
@@ -1182,7 +1185,8 @@ static void sr_lfo(void)
         if (sr_hold[i] && sr_at[i] == sr_k) {
             sr_hold[i] = 0;
             sr_end[i] = SR_DRONE;
-            seq_msg_due = MSG_DRONE;
+            if (!ctl_modern)                     /* (MODERN: the grid, D-1976) */
+                seq_msg_due = MSG_DRONE;
         } else
             held |= sr_hold[i];
     sr_put(mod, sr_from, sr_k, 1);
@@ -1796,7 +1800,8 @@ static __attribute__((noinline)) void sr_pitch_edit(int mod, uint32_t n)
         q = put(put(q, MSG_NOTE_ADDED), num);
     }
     *q = 0;
-    seq_msg_due = seq_msg_buf;
+    if (!ctl_modern)                             /* (MODERN: the grid and the knob row's LEN, D-1976) */
+        seq_msg_due = seq_msg_buf;
 }
 
 /* K3 / K2 in step record on the roll: every note on the cursor's step gets the longest note's length + len clicks (1 to
@@ -1939,8 +1944,10 @@ static void seq_rec_msg(void)
     for (t = 0; t < eng_steps_count(); t++)
         if (seq_mod_armed(eng_steps_module((uint32_t)t)) && !n++)
             first = t;
+    if (ctl_modern && n)                         /* (MODERN: REC's light, the footer or STEPS' header, D-1976) */
+        return;
     if (!n)
-        put(m, MSG_REC_NO_TRACK)[0] = 0;
+        put(m, ctl_modern ? MSG_REC_NO_TRACK_M : MSG_REC_NO_TRACK)[0] = 0;
     else if (n == 1) {
         seq_name((uint32_t)first, name);
         put(put(m, MSG_REC), name)[0] = 0;
@@ -1961,7 +1968,8 @@ static void seq_rec_press(void)
     sr_stop();                                   /* (REC ends step record, then acts: D-808) */
     if (seq_rec) {
         seq_rec_off();
-        ui_msg(MSG_REC_OFF, 1000);
+        if (!ctl_modern)                         /* (MODERN: REC's light, the footer or STEPS' header, D-1976) */
+            ui_msg(MSG_REC_OFF, 1000);
         return;
     }
     seq_rec_go(cfg.count_in);
@@ -2034,7 +2042,8 @@ static void sr_rec_white(uint32_t n)
         return;
     if (seq_rec) {
         seq_rec_off();
-        seq_msg_due = MSG_REC_OFF_STEP;
+        if (!ctl_modern)                         /* (MODERN: STEP 05/16 in the header, D-1976) */
+            seq_msg_due = MSG_REC_OFF_STEP;
     }
     sr_stop();
     sr_start(k, (int)n);
@@ -2158,7 +2167,8 @@ static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined:
     seq_rec_sync();                              /* (REC on: it records from now on, or no longer: #395) */
     seq_name((uint32_t)b, name);
     put(put(m, name), mset_has(eng_arm_mask_get(), (uint32_t)mod) ? MSG_ARMED : MSG_DISARMED)[0] = 0;
-    ui_msg(m, 1200);
+    if (!ctl_modern)                             /* (MODERN: the footer, STEPS' header and the key side, D-1976) */
+        ui_msg(m, 1200);
     seq_track_redraw();
 }
 
@@ -2184,6 +2194,8 @@ static void seq_clear_as(int how)
     if (seq_clear_at && seq_clear_trk == seq_trk && seq_clear_gen == pages_gen() && fm1_ms - (seq_clear_at & ~1u) < SEQ_CLEAR_MS) {
         static const uint32_t none[1];
         seq_clear_at = 0;
+        if (ctl_modern && msg_until)             /* (MODERN: the question goes as it is answered, D-1976) */
+            msg_until = fm1_ms;
         if (hand) {                              /* (the locks on the page shown; on its own four, all of them) */
             hand_unlock();
             return;
@@ -2199,7 +2211,10 @@ static void seq_clear_as(int how)
             seq_held = -1;
         seq_sync(mod);
         put(put(seq_msg_buf, name), MSG_CLEARED)[0] = 0;
-        seq_msg_due = seq_msg_buf;
+        if (!ctl_modern)
+            seq_msg_due = seq_msg_buf;
+        else if (how == CLEAR_RING)              /* (MODERN: TRACKS shows no grid; STEPS' grid empties, D-1976) */
+            seq_msg_due = MSG_CLEARED_M;
         seq_msg_ms = 1200;
         ui_rows();      /* (the cells that had notes) */
         return;
@@ -2207,7 +2222,11 @@ static void seq_clear_as(int how)
     seq_clear_at = fm1_ms | 1u;
     seq_clear_gen = pages_gen();
     seq_clear_trk = seq_trk;
-    if (hand)                                    /* (CLEAR STEP 5 LOCKS? REC AGAIN) */
+    if (ctl_modern)                              /* (MODERN: CLEAR P01? REC AGAIN, CLEAR LOCKS? REC AGAIN: the header's
+                                                  * first section names the track, the step is the one in hand, D-1976) */
+        put(hand ? put(seq_msg_buf, MSG_CLEAR "LOCKS") : put2(put(seq_msg_buf, MSG_CLEAR "P"), eng_pattern() + 1),
+            MSG_REC_AGAIN)[0] = 0;
+    else if (hand)                               /* (CLEAR STEP 5 LOCKS? REC AGAIN) */
         put(put(put2(put(seq_msg_buf, MSG_CLEAR "STEP "), seq_held + 1), seq_lpg ? " LOCKS" : " ALL LOCKS"), MSG_REC_AGAIN)[0] = 0;
     else
         put(put(put(seq_msg_buf, MSG_CLEAR), name), MSG_REC_AGAIN)[0] = 0;   /* (26 characters at most: a name has 8) */
@@ -2223,8 +2242,10 @@ static int seq_clear_cancel(void)                /* (1: a clear was asked, now n
     if (!seq_clear_at)
         return 0;
     seq_clear_at = 0;
-    seq_msg_due = MSG_NOT_CLEARED;
+    seq_msg_due = ctl_modern ? 0 : MSG_NOT_CLEARED;
     seq_msg_ms = 0;
+    if (ctl_modern && msg_until)                 /* (MODERN: the question goes, and that is the answer, D-1976) */
+        msg_until = fm1_ms;
     return 1;
 }
 
@@ -2352,7 +2373,8 @@ static void seq_resize_press(int halve)
     }
     seq_held = -1;
     m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0, 0);
-    seq_say(halve ? MSG_HALVED : MSG_DOUBLED, (int32_t)most, most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER);
+    if (!ctl_modern)                             /* (MODERN: the SIZE cell and the header's pages, D-1976) */
+        seq_say(halve ? MSG_HALVED : MSG_DOUBLED, (int32_t)most, most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER);
     ui_dirty = 2;                                /* (the grid has more or fewer pages of steps now: seq_draw clamps) */
 }
 /* SEQ held + ALGO / SELECT (D-848), no step held, outside step record: the shown track's pattern (ALGO) or the selected
@@ -2488,7 +2510,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
     if (own)
         q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
     *q = 0;
-    if (!seq_caps_on())                          /* (MODERN's STEPS: its cap shows the value, D-1946) */
+    if (!ctl_modern)                             /* (MODERN: STEPS' caps, TRACKS' bars, D-1946, D-1976) */
         ui_msg(msg, 1000);
     ui_dirty = m == (uint32_t)mod && k == 0u && !ctl_modern ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of
                                                  * steps; MODERN: seq_draw clamps the page, only the grid's cells that
@@ -2531,7 +2553,7 @@ static void seq_swing_note_on(int mod, int32_t clicks, int track)   /* (track, M
     if (own)
         q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
     *q = 0;
-    if (!ctl_modern || !hl_showing(HL_EDIT))    /* (MODERN, EDIT held: its SWING cap shows it, D-1945) */
+    if (!ctl_modern)                             /* (MODERN: EDIT's SWING cap, TRACKS' SWING NOTE bar, D-1945, D-1976) */
         ui_msg(msg, 1000);
     ui_rows();
 }
@@ -2593,7 +2615,7 @@ static void seq_leave(void)
         seq_lpg = 0;
     }
     seq_br_at = seq_br_shown = 0;
-    if (seq_page_armed && page != PAGE_SONG) {   /* the page armed its track (#582): on the way out the bar says it stays so,
+    if (seq_page_armed && page != PAGE_SONG && !ctl_modern) {   /* (MODERN: the footer says ARM, D-1976) */   /* the page armed its track (#582): on the way out the bar says it stays so,
                                                   * the footer's ARM name has a reason (not on the way to the SONG page,
                                                   * the SEQ page's own: said when that is left for another) */
         static char m[32];
@@ -2623,6 +2645,17 @@ static int seq_arm_label(char *out, int *rec)
 {
     int t = seq_armed_trk(), k, more = 0;
     char name[TRACK_NAME_MAX + 8], *q;
+    if (t < 0 && ctl_modern && mset_any(eng_arm_mask_get())) {   /* (MODERN: a device armed with no track, ARM DRUM MAP:
+                                                  * the footer says it, no message does, D-1976) */
+        uint32_t d;
+        for (d = 0; d < pg_ndev && !env_armed(d); d++)
+            ;
+        if (d == pg_ndev)
+            return 0;
+        *rec = 0;
+        caps(put(out, MSG_FOOT_ARM), pg_dev[d].name, pg_dev[d].nlen, 16);
+        return 1;
+    }
     if (t < 0)
         return 0;
     for (k = 0; k < eng_steps_count(); k++)      /* (#582: the other armed tracks counted, "ARM DRUMS +1") */
@@ -3028,7 +3061,8 @@ static __attribute__((noinline)) void hand_unlock(void)
         (void)m1_patch_locks();
         m1_locks_now((uint32_t)mod, p);
     }
-    seq_say(gone ? "LOCKS CLEARED: STEP " : "NO LOCKS: STEP ", seq_held + 1, "");
+    if (!gone)                                   /* (cleared: the knob row's frames go, D-1976) */
+        seq_msg_due = MSG_NO_LOCKS_M;
     ui_rows();
 }
 
@@ -4174,7 +4208,8 @@ static void song_knobs(int32_t *st)
             eng_song_set(want);
             m1_patch_patterns();
             m1_pattern_now();
-            ui_msg(want ? "SONG PLAYS" : "PATTERN PLAYS", 1000);
+            if (!ctl_modern)                     /* (MODERN: SONG or SONG OFF in the header, D-1976) */
+                ui_msg(want ? "SONG PLAYS" : "PATTERN PLAYS", 1000);
             header_draw();
         }
     }
@@ -4198,7 +4233,10 @@ static void song_del_press(void)
         (void)eng_song_delete(song_sel, song_cur);
         song_sync();
         put(put(put(seq_msg_buf, "ENTRY "), num), " DELETED")[0] = 0;
-        seq_msg_due = seq_msg_buf;
+        if (!ctl_modern)
+            seq_msg_due = seq_msg_buf;
+        else if (msg_until)                      /* (MODERN: the list says it; the question goes, D-1976) */
+            msg_until = fm1_ms;
         seq_msg_ms = 1200;
         ui_rows();
         return;
@@ -4214,7 +4252,7 @@ static void song_del_press(void)
 static void song_cue_press(void)
 {
     if (eng_song() != song_sel + 1 || !eng_transport_running()) {
-        seq_msg_due = MSG_CUE_IDLE;
+        seq_msg_due = ctl_modern ? MSG_CUE_IDLE_M : MSG_CUE_IDLE;
         return;
     }
     if (song_cur >= song_len()) {
@@ -4562,6 +4600,10 @@ static void seq_trk_head(head_t *h)
         h->off = 1;
         put(h->a + str_len(h->a), " MUTED")[0] = 0;
     }
+    if (page == PAGE_SEQ && octave) {            /* (STEPS has no footer: the octave by the name, D-1977) */
+        put(h->a + str_len(h->a), " ")[0] = 0;
+        oct_text(h->a + str_len(h->a));
+    }
 }
 /* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942). STEPS in three levels, one knob's each: the
  * pattern (P01, P03>P04 queued, S1 P03 while song 1 plays), PRESET's, a sand square per pattern up to the track's
@@ -4802,8 +4844,7 @@ static __attribute__((noinline)) void vp_move(int32_t clicks)
     ui_rows();
 }
 /* SAVE held + white key n on a drum grid (MODERN, G1): the note of the step a white key held last (the selected row's)
- * copied onto step n of the page shown (OCT under SAVE: the next 16), its condition and timing with it; one undo
- * (COPIED TO STEP 6) */
+ * copied onto step n of the page shown (OCT under SAVE: the next 16), its condition and timing with it; one undo */
 static void vp_copy_to(uint32_t n)
 {
     int mod = seq_module(), to = seq_pg * 16 + seq_wk(n);
@@ -4816,8 +4857,7 @@ static void vp_copy_to(uint32_t n)
     (void)vp_shift(mod, w, (uint32_t)to, 1);
     seq_held = -1;
     vp_release();
-    seq_sync(mod);
-    seq_say("COPIED TO STEP ", to + 1, "");
+    seq_sync(mod);                               /* (the grid says it, D-1976) */
     ui_rows();
 }
 /* the held step let go: the hold's moves and copies end their undo */
@@ -4861,15 +4901,13 @@ static int ring_thing(void)
     g1s.verb_pg = (uint8_t)pg;
     return k;
 }
-static void ring_stop(int said)
+static void ring_stop(void)                      /* (let go: no answer, the question goes, D-1976) */
 {
     if (!g1s.ring_t0)
         return;
     g1s.ring_t0 = 0;
-    if (said)
-        ui_msg(MSG_NOT_CLEARED, 1500);
-    else if (g1s.ring_x != RING_UNDRAWN)             /* (its question showed: the bar as it was) */
-        header_draw();
+    if (g1s.ring_x != RING_UNDRAWN)              /* (its question showed: the bar as it was) */
+        ui_msg_clear();
 }
 /* each pass (panel.c's binding): let go, it stops; full, it acts; else its question, drawn once (again when anything else
  * drew the bar: msg_until is no longer the ring's), and the line's pixels filled since the last pass */
@@ -4882,7 +4920,7 @@ static void ring_poll(void)
     ring_seen = fm1_ms;
     t = fm1_ms - (g1s.ring_t0 & ~1u);
     if (!(panel_held >> BTN_REC & 1u)) {         /* (the key's release: panel.c's key_up) */
-        ring_stop(t >= RING_ASK_MS);
+        ring_stop();
         return;
     }
     if (t < RING_ASK_MS)
@@ -4917,10 +4955,10 @@ static void ring_poll(void)
         }
         fit(m, &FONT_S, 232u);
         ui_msg(m, 0);                            /* (msg_text: a whole redraw puts the question back, panel_draw) */
-        g1s.ring_x = 0;
+        g1s.ring_x = msg_x0;                     /* (MODERN: under the message's own sections, D-1976) */
     }
     msg_until = g1s.ring_until = fm1_ms + 300u;      /* (on show while it fills: the page's header waits) */
-    x = t * 240u / RING_MS;
+    x = msg_x0 + t * (240u - msg_x0) / RING_MS;
     if (x > g1s.ring_x) {                            /* (the ring: a line filling across the bar's foot) */
         lcd_fill(g1s.ring_x, bar_h() - 3u, x - g1s.ring_x, 3, C_RED);
         g1s.ring_x = (uint8_t)x;
@@ -5029,8 +5067,7 @@ static void song_copy_to(uint32_t n)
     }
     e = eng_song_get(song_sel, song_cur);
     (void)eng_song_put(song_sel, (uint32_t)k, (uint32_t)e & 0xFFu, (int8_t)(e >> 8));
-    song_sync();
-    seq_say("COPIED TO ENTRY ", k + 1, "");
+    song_sync();                                 /* (the list says it, D-1976) */
     ui_rows();
 }
 

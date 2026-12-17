@@ -11,6 +11,8 @@
 #define MSG_KEYS_WIRED "KEYS WIRED"                     /* the bar's, as the last device is disarmed */
 #define MSG_NO_KEYS_REACH "NO KEYS REACH THIS DEVICE"
 #define MSG_NOTHING_TAKES_KEYS "NOTHING HERE TAKES KEYS"
+#define MSG_NO_KEYS_REACH_M "NO KEYS REACH IT"          /* MODERN's refusals say only why, short (D-1978) */
+#define MSG_NOTHING_TAKES_KEYS_M "TAKES NO KEYS"
 #define MSG_ARMED " ARMED"                              /* after a device's or a track's name */
 #define MSG_DISARMED " DISARMED"
 #define MSG_ARMED_PLUS " + "                            /* a device + the track that came along: DRUM MAP + DRUMS ARMED */
@@ -26,6 +28,9 @@
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
+#define MSG_NONE_PATCHES_M "NO PRESETS HERE"                /* MODERN: only why, no CLASSIC gesture (D-1978) */
+#define MSG_OLD_PATCH_M "OLD PATCH"
+#define MSG_NONE_YET_M "NO PRESETS YET"
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
@@ -37,6 +42,7 @@
 #define MSG_ALL_STEPS_SHOWN "ALL 16 STEPS SHOWN"
 #define MSG_NOT_USED ": NOT USED IN PATCH"              /* after the button's name */
 #define MSG_NO_FX "NO FX IN THE RACK"                  /* FX with no effect for here (fx_button) */
+#define MSG_FX_TOGGLE_ONLY_M "NOT SWITCHED HERE"          /* MODERN: only why (D-1978) */
 #define MSG_FX_TOGGLE_ONLY "SWITCH IT WITH A TOGGLE"   /* SEL on an effect the FM-1 switches by bypass only, or on a canvas
                                                          * device of effect modules it knows no targets of (fx_sel_switch) */
 #define MSG_ON " ON"                                    /* after a button's or a track's name */
@@ -165,12 +171,15 @@
 #define MSG_REC "REC "                                  /* then the track's name, or the count and MSG_REC_TRACKS */
 #define MSG_REC_TRACKS " TRACKS"
 #define MSG_REC_NO_TRACK "REC: NO TRACK ARMED"
+#define MSG_REC_NO_TRACK_M "NO TRACK ARMED"             /* MODERN: REC's refusal beside the track (D-1976) */
+#define MSG_NO_LOCKS_M "NO LOCKS HERE"                  /* MODERN: SEQ + REC twice with a step in hand, none to clear */
 #define MSG_REC_OFF "REC OFF"
 #define MSG_REC_OFF_STEP MSG_REC_OFF ": STEP RECORD"
 #define MSG_CLEAR "CLEAR "                              /* CLEAR name? REC AGAIN */
 #define MSG_REC_AGAIN "? REC AGAIN"
 #define MSG_CLEARED " CLEARED"                          /* after the track's name */
 #define MSG_NOT_CLEARED "NOT CLEARED"
+#define MSG_CLEARED_M "CLEARED"                         /* MODERN: the ring on TRACKS, beside the track (D-1976) */
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
 #define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the white key of the pattern showing (MODERN, TRACKS): P03 IS THIS PATTERN */
@@ -184,7 +193,7 @@
 #define MSG_UNDONE_NO_REDO "UNDONE: NO ROOM FOR REDO"
 #define MSG_NOTHING_TO_UNDO "NOTHING TO UNDO"
 #define MSG_NOTHING_TO_REDO "NOTHING TO REDO"         /* MODERN: HOME + OCT+ with nothing undone */
-#define MSG_UNDONE_M "UNDONE: HOME+OCT+ REDOES"    /* MODERN: HOME + OCT- (#552) */
+#define MSG_UNDONE_M "UNDONE"                          /* MODERN: HOME + OCT- (#552); no gesture named (D-1978) */
 #define MSG_UNDO_TOO_BIG "TOO BIG TO UNDO"
 #define MSG_NOT_LOADED "NOT LOADED"
 #define MSG_NO_PATTERN_STORE "NO PATTERN STORE"
@@ -226,6 +235,7 @@
 #define MSG_CUE_OFF "NEXT: AS THE SONG GOES"            /* LFO on the entry cued: the cue goes */
 #define MSG_CUE_NEXT "NEXT: ENTRY "                     /* NEXT: ENTRY 05, from the end of the longest track's pass */
 #define MSG_CUE_IDLE "PLAY THE SONG FIRST"              /* LFO with this song not playing, or stopped */
+#define MSG_CUE_IDLE_M "SONG NOT PLAYING"               /* MODERN: only why (D-1978) */
 
 /* MIDI learn (midi_learn.c, #1067) */
 #define MSG_LEARN "LEARN "                              /* LEARN name: MOVE A CONTROL */

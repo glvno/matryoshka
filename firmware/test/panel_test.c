@@ -8053,6 +8053,7 @@ int main(void)
     controls_suite();
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
     head_dash_suite();                                  /* (D-1954: every header section's dash row) */
+    toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
     card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */

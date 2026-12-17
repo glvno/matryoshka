@@ -7275,7 +7275,8 @@ async function main() {
         await check('modernClear: SEQ + REC held: the question in the top bar', await emu.waitText('CLEAR P', 1500));
         await emu.elapse(700);
         await emu.key(B.rec, false);
-        await check('modernClear: let go before 2 s: NOT CLEARED, the hits stay', (await emu.waitText('NOT CLEARED', 1500)) && (await trackNotes()).length === before.length,
+        await emu.elapse(300);
+        await check('modernClear: let go before 2 s: the question goes, no message (D-1976), the hits stay', !(await emu.text('REC AGAIN')) && !(await emu.text('NOT CLEARED')) && (await trackNotes()).length === before.length,
           fmt(await trackNotes()));
         await emu.snap('modern-not-cleared');
         await emu.elapse(400);
@@ -7284,7 +7285,8 @@ async function main() {
         await emu.key(B.rec, false);
         await emu.key(B.seq, false);
         let ns = await notesUntil((x) => !x.length);
-        await check('modernClear: held 2 s: CLEARED, the editor\'s track empty', (await emu.waitText('CLEARED', 2000)) && !ns.length, fmt(ns));
+        await emu.elapse(300);
+        await check('modernClear: held 2 s: the grid empties, the question goes with no message (D-1976), the editor\'s track empty', !(await emu.text('REC AGAIN')) && !ns.length, fmt(ns));
         await emu.elapse(400);
         await emu.key(B.home, true);
         await emu.elapse(150);
@@ -7342,12 +7344,12 @@ async function main() {
         const n0 = (await T()).armed.length;
         const hold = async () => { await emu.key(B.scl, true); await emu.elapse(1300); await emu.key(B.scl, false); await emu.elapse(300); };
         await hold();
-        await check('modernSel: SEL held 1 s: the kit card ARMED, the editor\'s armed set grows', (await emu.waitText(' ARMED', 2000))
+        await check('modernSel: SEL held 1 s: the footer says ARM (no message, D-1976), the editor\'s armed set grows', (await emu.waitText('ARM ', 2000)) && !(await emu.text(' ARMED'))
           && !!(await until(async () => ((await T()).armed.length > n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
         await emu.elapse(1000);
         await hold();
-        await check('modernSel: held 1 s again: DISARMED (nothing armed left: KEYS WIRED), the editor\'s set as it was',
-          (await emu.waitText(n0 ? 'DISARMED' : 'KEYS WIRED', 2000))
+        await check('modernSel: held 1 s again: no message (D-1976), the editor\'s set as it was',
+          !(await emu.text('DISARMED')) && !(await emu.text('KEYS WIRED'))
           && !!(await until(async () => ((await T()).armed.length === n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
       });
     },
