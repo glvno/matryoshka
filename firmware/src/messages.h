@@ -173,6 +173,7 @@
 #define MSG_NOT_CLEARED "NOT CLEARED"
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
+#define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the white key of the pattern showing (MODERN, TRACKS): P03 IS THIS PATTERN */
 #define MSG_NOT_COPIED " EMPTY: NOT COPIED"             /* after the pattern: P03 EMPTY: NOT COPIED */
 #define MSG_FULL_NOT_COPIED "PATCH FULL: NOT COPIED"
 #define MSG_CLEAR_ALL "CLEAR ALL? HOME AGAIN"           /* SEQ held + HOME (#1178) */

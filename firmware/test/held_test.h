@@ -1144,6 +1144,12 @@ static void held_suite(void)
     ct_key(ct_white(0), 1);                             /* SAVE + white key 1 on the second 16: pattern 17 */
     ct_key(ct_white(0), 0);
     check("  SAVE + white key 1 there: the pattern copied to P17", strstr(msg_text, "P17") != 0);
+    w = (uint32_t)eng_pattern();
+    ct_key(ct_white(0), 1);                             /* .. again: P17 is the pattern showing, a copy onto itself */
+    ct_key(ct_white(0), 0);
+    check("  SAVE + white key 1 again (P17 shows): nothing copied, the bar says P17 is the pattern showing, not ALL 64 "
+          "PATTERNS USED", (uint32_t)eng_pattern() == w && w == 16u && strstr(msg_text, "P17" MSG_COPY_SELF) != 0
+          && !strstr(msg_text, MSG_ALL_USED));
     sv = (uint32_t)saved;
     held_up(BTN_SAVE);
     later(100u);
