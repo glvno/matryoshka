@@ -214,19 +214,15 @@ export function machine(a: Alphabet): Machine {
   };
 
   // ---- GLO (panel_button_set, BF_EDGES_GLO_HOLD): its press times it (glo_t0, where the layout sees it); held 2 s it does
-  // an armed row (none armed here: it only spends the press); let go after a tap, not used, the menu opens
+  // an armed row (none armed here: it only spends the press); let go after a tap, not used, the menu opens. Let go with
+  // its layer locked open (a masked release, panel_edges) the press is spent (F8, #2017)
   const gloSeen = (e: string) => `#reaches:edges.patch_buttons@${e}`;
-  // (HOME closing GLO's locked layer while GLO is up lets go of it without a release: glo_t0 stays, stale, until GLO's
-  // next press; held no more, it fires nothing)
   const GLO: Region = {
-    id: 'glo', owner: 'machine', states: ['idle', 'down', 'ripe', 'spent', 'stale', 'staleSpent'], initial: 'idle',
+    id: 'glo', owner: 'machine', states: ['idle', 'down', 'ripe', 'spent'], initial: 'idle',
     timers: [{ id: 'glo2s', ms: 2000, states: ['down'] }],
     on: has('GLO') ? [
-      { on: 'press GLO', from: ['idle', 'stale', 'staleSpent'], if: gloSeen('press GLO'), to: 'down' },
-      ...(has('HOME') && lockable.includes('GLO') ? [
-        { on: 'press HOME', from: ['down', 'ripe'], if: and('lock:GLO', upS('GLO'), fires('edges.unlock', 'press HOME')), to: 'stale' },
-        { on: 'press HOME', from: ['spent'], if: and('lock:GLO', upS('GLO'), fires('edges.unlock', 'press HOME')), to: 'staleSpent' },
-      ] : []),
+      { on: 'press GLO', from: ['idle'], if: gloSeen('press GLO'), to: 'down' },
+      ...(lockable.includes('GLO') ? [{ on: 'release GLO', from: ['down', 'ripe', 'spent'], if: 'lock:GLO', to: 'idle' }] : []),
       { on: 'after glo2s', from: ['down'], if: noHelp, to: 'spent' },
       { on: 'after glo2s', from: ['down'], if: helpUp, to: 'ripe' },
       { on: 'always', from: ['ripe'], if: noHelp, to: 'spent' },
@@ -384,8 +380,7 @@ export function machine(a: Alphabet): Machine {
   ];
 
   // rest: nothing held or pending; a locked layer, a latched fill, the transport running are modes, not pending
-  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none',
-    lockable.includes('GLO') ? or('glo:idle|stale|staleSpent', 'lock:GLO') : 'glo:idle', 'fill:off|latched',
+  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none', 'glo:idle', 'fill:off|latched',
     lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
   const regions = [...B.map(button), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER, RING, NOTES];
 

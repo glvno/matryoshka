@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The checker (D-1964) on a chart, for each value of its settings: prints the sizes and every problem; exit 1 on any.
 // --broken: the checker's own test, the spike chart's broken copies, each of which must be rejected.
+// --chart NAME/*: NAME with the core buttons and each button group in turn (modern.ts GROUPS); a rule, state or effect
+// fails reach only when no group's chart reaches it.
 // --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 or S1+S2):
 // which button groups' proofs compose, and the rules that link the others. Exit 1 when any two groups interact.
 //   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--json OUT] [--broken | --independence]
 import { writeFileSync } from 'node:fs';
 import { runVariants } from '../../src/controls-chart/broken.ts';
-import { chartSize, checkAll } from '../../src/controls-chart/check.ts';
+import { chartSize, checkAll, checkGroups, type Report } from '../../src/controls-chart/check.ts';
 import { independence, ruleName, whyName } from '../../src/controls-chart/independence.ts';
 import { allButtons, CORE, GROUPS } from '../../src/controls-chart/modern/modern.ts';
 import { chartNamed } from './charts.ts';
@@ -38,15 +40,24 @@ if (process.argv.includes('--broken')) {
   const j = process.argv.indexOf('--json');
   if (j > 0) writeFileSync(process.argv[j + 1], JSON.stringify(r, null, 1));
   process.exitCode = r.groups.every((g) => g.independent) ? 0 : 1;
+} else if (arg('--chart', '').endsWith('/*')) {
+  const base = arg('--chart', '').slice(0, -2);
+  const held = Number(arg('--held', '3'));
+  const charts = Object.keys(GROUPS).map((g) => ({ ...chartNamed(g ? `${base}/${g}` : base).chart, maxHeld: held }));
+  const { checks, unreached } = checkGroups(charts);
+  const fails = [...checks.flatMap((c) => c.problems.map((p) => ({ ...p, msg: `${c.chart.id}: ${p.msg}` }))), ...(charts[0].partial ? [] : unreached)];
+  for (const c of checks) for (const r of c.reports) console.log(`  ${c.chart.id} ${reportLine(r)}`);
+  for (const p of fails) console.log(`FAIL ${p.kind}: ${p.msg}`);
+  if (charts[0].partial) for (const p of unreached) console.log(`  (not in this slice) ${p.kind}: ${p.msg}`);
+  console.log(`${fails.length} problems, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  process.exitCode = fails.length ? 1 : 0;
 } else {
   const name = arg('--chart', 'spike');
   const { chart } = chartNamed(name);
   const c = { ...chart, maxHeld: Number(arg('--held', String(chart.maxHeld))) };
   const { reports, problems, unreached } = checkAll(c);
   console.log(`${name}: ${JSON.stringify(chartSize(c))}`);
-  for (const r of reports) console.log(`  ${JSON.stringify(r.vals)} ${r.maxHeld} held: ${r.configs} configurations, ${r.transitions} transitions ` +
-    `(${r.moving} moving), held ${JSON.stringify(r.heldHistogram)}, home in <= ${r.maxEscapeTaps} HOME taps` +
-    `${r.bypassed.length ? ', bypassed: ' + r.bypassed.join(', ') : ''} (${r.seconds.toFixed(1)} s)`);
+  for (const r of reports) console.log(`  ${reportLine(r)}`);
   const fails = c.partial ? problems : [...problems, ...unreached];
   for (const p of fails) console.log(`FAIL ${p.kind}: ${p.msg}`);
   if (c.partial) for (const p of unreached) console.log(`  (not in this slice) ${p.kind}: ${p.msg}`);
@@ -56,4 +67,10 @@ if (process.argv.includes('--broken')) {
     configs: r.configs, transitions: r.transitions, moving: r.moving, heldHistogram: r.heldHistogram, maxEscapeTaps: r.maxEscapeTaps,
     bypassed: r.bypassed, seconds: r.seconds })), problems, unreached }, null, 1));
   process.exitCode = fails.length ? 1 : 0;
+}
+
+function reportLine(r: Report): string {
+  return `${JSON.stringify(r.vals)} ${r.maxHeld} held: ${r.configs} configurations, ${r.transitions} transitions ` +
+    `(${r.moving} moving), held ${JSON.stringify(r.heldHistogram)}, home in <= ${r.maxEscapeTaps} HOME taps` +
+    `${r.bypassed.length ? ', bypassed: ' + r.bypassed.join(', ') : ''} (${r.seconds.toFixed(1)} s)`;
 }

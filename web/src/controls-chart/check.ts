@@ -277,8 +277,9 @@ export function valuations(chart: Chart): Record<string, boolean>[] {
   return Array.from({ length: 1 << names.length }, (_, m) => Object.fromEntries(names.map((nm, i) => [nm, (m >> i & 1) === 0])));
 }
 
-/** the whole check over every setting: problems (once each), and what nothing reached */
-export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem[]; unreached: Problem[] } {
+/** the whole check over every setting: problems (once each), and what nothing reached (`items`: everything reach
+ *  counts, reached or not) */
+export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
   const chart = compile(chartIn, {}).chart;    // (its event classes written out: the rules the checker counts)
   const reports = valuations(chart).map((v) => check(chart, v).report);
   const problems: Problem[] = [];
@@ -287,22 +288,38 @@ export function checkAll(chartIn: Chart): { reports: Report[]; problems: Problem
     const sig = `${p.kind}|${p.msg.replace(/\[.*?\]/g, '')}`;
     if (!seen.has(sig)) { seen.add(sig); problems.push(p); }
   }
-  const unreached: Problem[] = [];
+  const items: { p: Problem; reached: boolean }[] = [];
   const st = new Set<string>(), fx = new Set<string>();
   const ru = new Uint8Array(reports[0].firedRules.length);
   for (const r of reports) { r.reachedStates.forEach((x) => st.add(x)); r.reachedEffects.forEach((x) => fx.add(x)); r.firedRules.forEach((v, i) => { ru[i] |= v; }); }
-  for (const r of chart.regions) for (const s of r.states) if (!st.has(`${r.id}:${s}`)) unreached.push({ kind: 'unreachable state', msg: `state ${r.id}:${s} is never reached` });
-  for (const f of chart.effects) if (!fx.has(f.id)) unreached.push({ kind: 'unreachable effect', msg: `effect ${f.id} never fires` });
+  for (const r of chart.regions) for (const s of r.states) items.push({ p: { kind: 'unreachable state', msg: `state ${r.id}:${s} is never reached` }, reached: st.has(`${r.id}:${s}`) });
+  for (const f of chart.effects) items.push({ p: { kind: 'unreachable effect', msg: `effect ${f.id} never fires` }, reached: fx.has(f.id) });
   // (a group's rules are one rule split by where it leads: a binding row's, one per page; the group is dead or not)
   const groupFired = new Set<string>();
   let idx = 0;
   for (const r of chart.regions) for (const t of r.on) { if (t.group && ru[idx]) groupFired.add(t.group); idx++; }
   idx = 0;
   for (const r of chart.regions) r.on.forEach((t, ti) => {
-    if (!ru[idx] && !(t.group && groupFired.has(t.group))) unreached.push({ kind: 'dead rule', msg: `rule ${r.id}#${ti} ("${t.on}"${t.from ? ' from ' + t.from.join('|') : ''}${t.to ? ' -> ' + t.to : ''}${t.do?.length ? ' do ' + t.do.join(',') : ''}${t.exit ? ', leaves for ' + exitName(t.exit) : ''}) never fires` });
+    items.push({ p: { kind: 'dead rule', msg: `rule ${r.id}#${ti} ("${t.on}"${t.from ? ' from ' + t.from.join('|') : ''}${t.to ? ' -> ' + t.to : ''}${t.do?.length ? ' do ' + t.do.join(',') : ''}${t.exit ? ', leaves for ' + exitName(t.exit) : ''}) never fires` },
+      reached: !!ru[idx] || !!(t.group && groupFired.has(t.group)) });
     idx++;
   });
-  return { reports, problems, unreached };
+  return { reports, problems, unreached: items.filter((x) => !x.reached).map((x) => x.p), items };
+}
+
+/** a chart checked in button groups (modern.ts GROUPS), each chart the same slices with the core buttons and one group:
+ *  each group's problems, and what no group reaches (a rule, state or effect counts as unreached only when every group
+ *  chart that has it leaves it unreached; rules matched by what they do, their index aside) */
+export function checkGroups(charts: Chart[]): { checks: { chart: Chart; reports: Report[]; problems: Problem[] }[]; unreached: Problem[] } {
+  const key = (p: Problem) => `${p.kind}|${p.msg.replace(/#\d+ /, ' ')}`;
+  const reached = new Set<string>();
+  const missed = new Map<string, Problem>();
+  const checks = charts.map((chart) => {
+    const { reports, problems, items } = checkAll(chart);
+    for (const { p, reached: r } of items) if (r) reached.add(key(p)); else if (!missed.has(key(p))) missed.set(key(p), p);
+    return { chart, reports, problems };
+  });
+  return { checks, unreached: [...missed].filter(([k]) => !reached.has(k)).map(([, p]) => p) };
 }
 
 export function chartSize(chart: Chart): { regions: number; states: number; rules: number; timers: number; effects: number } {

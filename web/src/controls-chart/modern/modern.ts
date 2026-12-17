@@ -24,7 +24,8 @@ export const FULL_ALPHABET: Alphabet = {
 const chart = (id: string, doc: string, a: Alphabet, slices: (a: Alphabet) => Slice[], partial = false): Chart =>
   compose({ id, doc, alphabet: a, slices: slices(a), maxHeld: 3, homeExit: 'S3:home', partial });
 
-export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spike's controls", MINI_ALPHABET, (a) => [steps(a), tracks(a)]);
+/** (partial: what the buttons it lacks reach, it cannot; the group charts answer for reach, `S1+S2/*`) */
+export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spike's controls", MINI_ALPHABET, (a) => [steps(a), tracks(a)], true);
 
 /** the buttons every chart has (the spike's), and the groups the others come in: a chart with all fourteen is too big to
  *  prove (S1 at 2 held: over 3 million configurations), so each group is proved with the core, every pair and triple
@@ -83,7 +84,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       if (st('GLO')) o.gloUsed = up('GLO');
       // (a latched fill ends with the running pattern's pass: when, the chart does not say)
       if (st('fill') && !(st('fill') === 'latched' && st('transport') === 'running')) o.fill = ({ off: 0, tap: 1, hold: 1, latched: 2 } as Record<string, number>)[st('fill')];
-      if (st('glo')) o.glo = ({ idle: 0, down: 1, ripe: 1, spent: 3, stale: 1, staleSpent: 3 } as Record<string, number>)[st('glo')];
+      if (st('glo')) o.glo = ({ idle: 0, down: 1, ripe: 1, spent: 3 } as Record<string, number>)[st('glo')];
       if (st('layPg')) o.layPg = st('layPg') === 'p1' ? 1 : 0;
       return o;
     },
@@ -96,7 +97,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     cats: [
       { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'ring_clear'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page'] },
-      { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'], may: ['knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo'] },
+      { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
+        may: ['knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
