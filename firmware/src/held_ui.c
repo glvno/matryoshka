@@ -11,9 +11,11 @@
  * track, a drum row, a pattern on TRACKS, a step, a song entry), OCT under the verb its next ones (g1s.verb_pg, D-1919). ENV's
  * key side is the palette itself. A layer shows its key side or its bar, never both (D-1913, controls-h.ts). The other rows are
  * the bottom bar's entries, flowed as the hint lines are after a tag (SEQ +). Both sides are overlays over the page,
- * which draws at its full size under them, plain (lcd_ovl.h OVL_HELD): the key side from the top bar down to the
- * footer, the bar as tall as its lines over the page's foot, across the whole width, or left of the key side with it
- * (the key side then down to the screen's foot). The top bar stays whole. After the first combination only the side
+ * which draws at its full size under them, plain (lcd_ovl.h OVL_HELD): the key side from the top bar down to its last
+ * key with a name (a black one: the white key under it too), at least the first seven keys (D-1972), the page under it
+ * showing; the bar as tall as its lines over the page's foot, across the whole width, or left of the key side with it
+ * (the key side then down to the screen's foot). They open, change and close over the page as it is: only their own
+ * rows drawn, and what they leave (lcd_ovl_move). The top bar stays whole. After the first combination only the side
  * used stays (a key closes the bar, a knob or another button the key side); a closed side stays closed until the
  * button's next press. It closes at the button's release, which does the button's own job only when neither a combination
  * was used nor its layer showed (the cancel rule, D-1917: panel.c marks it used as it opens). Never over a card, in sandbox
@@ -32,6 +34,8 @@
 #define KS_P 16u                                    /* a white key: F3 .. A4 whole, B4 in part */
 #define KS_WE 40u                                   /* the white key ends' width; the black keys from there to the edge */
 #define KS_BT 14u                                   /* a black key's thickness: FONT_S's line */
+static const uint8_t KS_AT[8] = {1, 2, 3, 5, 6, 8, 9, 10};   /* black key i: on white key KS_AT[i]'s top edge (pal_ui.c
+                                                     * PK_AT) */
 enum { KM_PLAIN, KM_ON, KM_OFF, KM_NONE, KM_SAME };  /* a key: named; on (sky); muted (grey, named); nothing there (grey);
                                                      * its own job (plain, no name) */
 static uint8_t hl_b = HL_NONE;                      /* the button whose layer shows (HL_BTN's index) */
@@ -593,19 +597,48 @@ static void hl_tile_text(uint32_t x, uint32_t y, uint32_t th, uint32_t room, cha
     text_bc(f, x, y + (th - f->h) / 2u, s, ink, bg, room, TA_LEFT);
 }
 
-/* the key side (not HOME's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
- * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label) */
-static void hl_keys(const uint8_t *it, uint32_t n)
+/* the key side's words of rows it[0..n): the black keys' row's (*lb), the white keys' (*lw), SEL's for any key (*lk) */
+static void hl_legend(const uint8_t *it, uint32_t n, const char **lb, const char **lw, const char **lk)
 {
-    const char *lb = 0, *lw = 0, *lk = 0, *k;
-    char s[24];
-    uint32_t i, y, m, cx = OVL_SX + 4u;
-    uint16_t bg;
+    const char *k;
+    uint32_t i;
+    *lb = *lw = *lk = 0;
     for (i = 0; i < n; i++)
         if (HL_COND[it[i]] & HL_KEYROW) {
             k = hl_key(it[i]);
-            *(k[0] == 'B' ? &lb : k[0] == 'W' ? &lw : &lk) = hl_word(it[i]);
+            *(k[0] == 'B' ? lb : k[0] == 'W' ? lw : lk) = hl_word(it[i]);
         }
+}
+
+/* the key side's foot for rows it[0..n) (D-1972: "only as many keys as it needs", the owner 2026-12-17): under the last
+ * key with a name (hl_label: on, plain or muted), a black one with the white key under it, at least F3 .. B3 (seven keys,
+ * a keyboard still); B4's part to the footer when A#4 has one */
+static uint32_t hl_foot(const uint8_t *it, uint32_t n)
+{
+    const char *lb, *lw, *lk;
+    char s[24];
+    uint32_t i, m, last = 3u;
+    hl_legend(it, n, &lb, &lw, &lk);
+    for (i = 8u; i-- > 0u && KS_AT[i] > last;)
+        if ((m = hl_label(lb, lk != 0, 0, i, s)) != KM_SAME && m != KM_NONE)
+            last = KS_AT[i];
+    for (i = 10u; i-- > last;)
+        if ((m = hl_label(lw, lk != 0, 1, i, s)) != KM_SAME && m != KM_NONE)
+            last = i;
+    return last >= 10u ? OVL_SY1 : KS_Y0 + (last + 1u) * KS_P + 1u;
+}
+
+/* the key side (not HOME's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
+ * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label), down to
+ * its foot (lcd_ovl_ky1, hl_foot): the white keys above it, the black keys on their edges */
+static void hl_keys(const uint8_t *it, uint32_t n)
+{
+    const char *lb, *lw, *lk, *k;
+    char s[24];
+    uint32_t i, y, m, cx = OVL_SX + 4u, foot = lcd_ovl_ky1 < OVL_SY1 ? lcd_ovl_ky1 : OVL_SY1;
+    uint32_t last = foot >= OVL_SY1 ? 10u : (foot - 1u - KS_Y0) / KS_P - 1u;   /* (the last white key whole) */
+    uint16_t bg;
+    hl_legend(it, n, &lb, &lw, &lk);
     lcd_ovl_self = 1;
     lcd_fill(OVL_SX, OVL_SY0, KS_W, KS_Y0 - OVL_SY0, P_SKY);
     if (lk)
@@ -621,10 +654,10 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         text_bc(&FONT_S, cx, OVL_SY0 + 1u, k, P_NIGHT, P_SKY, 240u - cx, TA_LEFT);
         cx += text_w(&FONT_S, k, -1) + 5u;
     }
-    lcd_fill(OVL_SX, KS_Y0, KS_W, OVL_SY1 - KS_Y0, P_SAND);
-    for (i = 1; i <= 10u; i++)                      /* the white keys' edges */
+    lcd_fill(OVL_SX, KS_Y0, KS_W, foot - KS_Y0, P_SAND);
+    for (i = 1; i <= 10u && i <= last + 1u; i++)    /* the white keys' edges */
         lcd_fill(OVL_SX, KS_Y0 + i * KS_P, KS_W, 1, P_DIM);
-    for (i = 0; i < 10u; i++) {
+    for (i = 0; i < 10u && i <= last; i++) {
         m = hl_label(lw, lk != 0, 1, i, s);
         y = KS_Y0 + i * KS_P;
         if (m == KM_SAME)
@@ -634,10 +667,9 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         if (m != KM_NONE)
             hl_tile_text(OVL_SX + 3u, y + 1u, KS_P - 1u, KS_WE - 4u, s, P_NIGHT, bg);
     }
-    for (i = 0; i < 8u; i++) {
-        static const uint8_t AT[8] = {1, 2, 3, 5, 6, 8, 9, 10};   /* (pal_ui.c PK_AT: the white keys' edge it sits on) */
+    for (i = 0; i < 8u && KS_AT[i] <= last; i++) {
         m = hl_label(lb, lk != 0, 0, i, s);
-        y = KS_Y0 + AT[i] * KS_P - KS_BT / 2u;
+        y = KS_Y0 + KS_AT[i] * KS_P - KS_BT / 2u;
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN || m == KM_SAME ? P_NIGHT : P_DIM;
         lcd_fill(OVL_SX + KS_WE, y, KS_W - KS_WE, KS_BT, bg);
         if (m == KM_PLAIN || m == KM_ON || m == KM_OFF)
@@ -656,22 +688,45 @@ static uint32_t hl_by(uint32_t sides)
     n = hl_rows(hl_b, it, &all, &sig);
     return 240u - hl_bar(it, n, 0, sides & HL_KEYS ? OVL_SX : 240u, 0);
 }
+/* the key side's foot for these sides: to the screen's foot beside the bar, the palette's (ENV's) whole, else hl_foot */
+static uint32_t hl_ky(uint32_t sides)
+{
+    uint8_t it[HL_MAX];
+    uint32_t n, all, sig;
+    if (sides & HL_BAR)
+        return 240u;
+    if (!(sides & HL_KEYS) || hl_b == HL_ENV)
+        return OVL_SY1;
+    n = hl_rows(hl_b, it, &all, &sig);
+    return hl_foot(it, n);
+}
 
-/* the layer shows these sides (0: none): the overlay's shape, the palette for HOME's key side, all drawn again (the page
- * whole at the next panel_draw, below the top bar) */
+/* the layer shows these sides (0: none): the overlay's shape, the palette for HOME's key side, the sides drawn again.
+ * From the page or another shape of the sides (MODERN), the page stays: what the sides leave is drawn again alone
+ * (lcd_ovl_move, D-1972); else (a card, a CLASSIC sidebar) the whole screen at the next panel_draw, below the top bar */
 static void hl_set(uint32_t sides)
 {
-    scr_erase(0, OVL_SY0, 240u, 240u - OVL_SY0);   /* (the screen as text: the page and the layer as they were go; the whole
-                                                     * redraw reports them as they are) */
+    uint32_t kx = sides & HL_KEYS ? OVL_SX : 240u, ky1 = hl_ky(sides), by = hl_by(sides);
+    uint8_t ovl = sides ? OVL_HELD : help_on ? OVL_CARD : OVL_NONE;
+    if (ovl != OVL_CARD && (lcd_ovl == OVL_NONE || lcd_ovl == OVL_HELD)) {
+        lcd_ovl_move(kx, ky1, by);
+        if (lcd_win_due)
+            pg_plain = 0;                           /* (the device page's bars not all on screen: none in place until then) */
+        if (lcd_win_by < 240u)
+            batt_drawn = BATT_NONE;                 /* (the footer's battery under the bar that went) */
+    } else {
+        scr_erase(0, OVL_SY0, 240u, 240u - OVL_SY0);   /* (the screen as text: the page and the layer as they were go; the
+                                                     * whole redraw reports them as they are) */
+        ovl_changed();
+    }
     hl_side = (uint8_t)sides;
     pal_view = (uint8_t)(hl_b == HL_ENV && (sides & HL_KEYS));
     pal_due = pal_view;
-    lcd_ovl = sides ? OVL_HELD : help_on ? OVL_CARD : OVL_NONE;
-    lcd_ovl_kx = (uint8_t)(sides & HL_KEYS ? OVL_SX : 240u);
-    lcd_ovl_ky1 = (uint8_t)(sides & HL_BAR ? 240u : OVL_SY1);
-    lcd_ovl_by = (uint8_t)hl_by(sides);
+    lcd_ovl = ovl;
+    lcd_ovl_kx = (uint8_t)kx;
+    lcd_ovl_ky1 = (uint8_t)ky1;
+    lcd_ovl_by = (uint8_t)by;
     hl_due = (uint8_t)sides;
-    ovl_changed();
 }
 
 static void hl_close(void)
@@ -788,7 +843,8 @@ static uint32_t hl_poll(void)
             sides &= ~(uint32_t)hl_shut;
             if (!sides)
                 hl_close();
-            else if (sides != hl_side || hl_by(sides) != lcd_ovl_by)   /* (another shape, or the bar's lines) */
+            else if (sides != hl_side || hl_by(sides) != lcd_ovl_by || hl_ky(sides) != lcd_ovl_ky1)   /* (another shape,
+                                                     * the bar's lines, the keys with names) */
                 hl_set(sides);
             else
                 hl_due = hl_side;
@@ -818,8 +874,14 @@ static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows 
     if (hl_b == HL_NONE)
         return;
     n = hl_rows(hl_b, it, &sides, &hl_sig);
-    if ((due & hl_side & HL_KEYS) && hl_b != HL_ENV)
+    if ((due & hl_side & HL_KEYS) && hl_b != HL_ENV) {
+        if (!(hl_side & HL_BAR) && hl_foot(it, n) != lcd_ovl_ky1) {   /* (a key's job named more keys or fewer: D-1972) */
+            hl_set(hl_side);
+            due |= hl_due;
+            hl_due = 0;
+        }
         hl_keys(it, n);
+    }
     if (due & hl_side & HL_BAR) {
         lcd_ovl_self = 1;
         if (hl_side & HL_KEYS) {                    /* (left of the key side, and the footer's corner under the keys) */

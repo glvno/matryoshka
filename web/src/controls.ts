@@ -830,7 +830,7 @@ export const HINTS: HintLine[] = [
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
   { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228,
     modern: { items: [{ row: 'pattern', text: 'PRESET choose  SEL load  HOME cancel' }] } },   // (MODERN opens no browser)
-  { id: 'no_track', items: ['seq-back'], width: 224, modern: { items: ['env'] } },
+  { id: 'no_track', items: ['seq-back'], width: 224, modern: false },   // (MODERN: the page says Patch has no SEQ, D-1971)
   // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room). While the
   // song shown plays, LFO's cue takes the delete's place: deleting an entry of a playing song is what an owner who does
   // not know the cue does instead (the delete stays on the controls sheet)
@@ -841,13 +841,13 @@ export const HINTS: HintLine[] = [
     modern: { items: ['song-sel', 'song-cue', 'song-back'] } },
   // a device page's line above the footer (pages_ui.c page_row): PRESET's three jobs there; a device without presets,
   // the two held ones
+  // (MODERN has neither line, nor the settings page's: the controls sheet teaches, D-1970)
   { id: 'device', lead: 'PRESET:', items: [{ row: 'device-presets', text: 'preset' }, { row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228,
-    modern: { items: [{ row: 'device-presets', text: 'PRESET preset' }, { row: 'patch', text: 'ENV+PRESET patch' }] } },
+    modern: false },
   { id: 'device_plain', lead: 'PRESET:', items: [{ row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228,
-    modern: { items: [{ row: 'patch', text: 'ENV+PRESET patch' }] } },
+    modern: false },
   // a settings page's line (the same place): PRESET still steps the patches there
-  { id: 'menu', items: ['menu-patches', 'menu-save', { row: 'menu-back', text: 'GLO back' }], width: 228,
-    modern: { items: [{ row: 'menu-pages', text: 'ALGO page' }, 'menu-save', { row: 'menu-back', text: 'GLO back' }] } },
+  { id: 'menu', items: ['menu-patches', 'menu-save', { row: 'menu-back', text: 'GLO back' }], width: 228, modern: false },
 ];
 /** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW>; the modern layout's
  *  (HINT_ROW_<ROW>_N) stand in the same places, a row it has not got by its own row */

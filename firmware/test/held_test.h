@@ -170,6 +170,54 @@ static void held_overlay_suite(void)
     later(NUDGE_MS + 100u);
 }
 
+/* the key side as long as its keys need (D-1972): down to white key w (0..9: F3 .. A4; 10: B4's part to the footer), the
+ * page under it as unheld; opening sends only the key side's rows, letting go only those again (the page where it was),
+ * and leaves the page as a whole redraw draws it */
+static void hk_sized(uint32_t btn, uint32_t w, const char *what)
+{
+    static uint16_t was[240 * 240];
+    uint32_t foot = w >= 10u ? OVL_SY1 : KS_Y0 + (w + 1u) * KS_P + 1u, x, y, under = 0, out, in, back, stale;
+    char m[220];
+    ui_full = 1;
+    loop();
+    memcpy(was, fb, sizeof was);
+    fb_watch_reset();
+    held_down(btn, HL_VIEW_MS + 100u);
+    in = fb_sends_in(OVL_SX, OVL_SY0, 240u, foot);
+    out = fb_sends_in(0, 0, 240u, 240u) - in;
+    for (y = foot; y < 240u; y++)
+        for (x = OVL_SX; x < 240u; x++)
+            under += fb[y * 240u + x] != was[y * 240u + x];
+    snprintf(m, sizeof m, "%s: the key side down to %s (y %u), the page under it as unheld (%u differ); opening sent its rows "
+             "alone (%u px outside)", what, w >= 10u ? "the footer" : "its last white key", (unsigned)foot, (unsigned)under,
+             (unsigned)out);
+    check(m, hl_side == HL_KEYS && lcd_ovl_ky1 == foot && in > 0u && out == 0u && under == 0u);
+    fb_watch_reset();
+    held_up(btn);
+    in = fb_sends_in(OVL_SX, OVL_SY0, 240u, foot);
+    back = fb_sent_in(OVL_SX, OVL_SY0, 240u, foot, 1u);
+    out = fb_sends_in(0, 0, 240u, 240u) - in;
+    stale = fb_stale();
+    snprintf(m, sizeof m, "  let go: the page drawn again where the keys were, every pixel of it (%u of %u), nothing else (%u px), "
+             "as a whole redraw draws it (%u differ)", (unsigned)back, (unsigned)((240u - OVL_SX) * (foot - OVL_SY0)),
+             (unsigned)out, (unsigned)stale);
+    check(m, hl_b == HL_NONE && back == (240u - OVL_SX) * (foot - OVL_SY0) && out == 0u && stale == 0u);
+    later(NUDGE_MS + 100u);
+}
+static void g1_set(uint32_t s, uint32_t t);
+static void held_sized_suite(void)
+{
+    g1_set(2, 0);
+    check("(TRACKS: two tracks)", page == PAGE_ENV && eng_steps_count() == 2);
+    hk_sized(BTN_REC, 3u, "REC held on TRACKS, two tracks on F#3 and G#3: seven keys, F3 .. B3 (the least)");
+    g1_set(1, 0);
+    check("(a device page: seven devices)", page == 0u && pg_ndev == 7u);
+    hk_sized(BTN_SEL, 9u, "SEL held on a device page, the seventh device on G#4: the white key under it, A4");
+    g1_set(3, 0);
+    hk_sized(BTN_REC, 9u, "REC held on STEPS, steps 1 .. 10 on the white keys: down to A4");
+    hk_sized(BTN_SEL, 10u, "SEL held on the drum grid, its eighth row on A#4");
+}
+
 static void hl_bar_text(char *out, size_t size);
 /* the shown track's note count */
 static int g1_notes(void)
@@ -785,6 +833,7 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
 
     held_overlay_suite();
+    held_sized_suite();
 
     /* ---- the jumps (D-1914, D-1932): HOME with nothing to go back from to the first device page, as CLASSIC (D-243); SEQ to
      * STEPS, again TRACKS, again STEPS; ENV on STEPS or TRACKS to SONG, again back; no SOUNDS page */
@@ -1486,6 +1535,19 @@ static void head_dash_suite(void)
     held_snap("head-dash-steps-none");
     check("  STEPS on it: the track and pattern sections, one unlit dash each", ok && seq_headed() && hd_dash(0) == P_SEC1_OFF
           && hd_dash(1) == P_SEC2_OFF);
+    check("  .. the page says Patch has no SEQ, no hint line (D-1971)", on_screen_whole("Patch has no SEQ")
+          && !on_screen("SEQ tracks") && !on_screen("Steps module"));
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    ui_full = 1;
+    later(100u);
+    check("  its device page (no presets): no hint line above the footer (D-1970)", !hc_dev_presets() && !on_screen("PRESET")
+          && !on_screen("ENV+"));
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    check("  the settings: no hint line (D-1970)", page == PAGE_MENU && !on_screen("ALGO page") && !on_screen("SAVE close")
+          && !on_screen("GLO back"));
+    tap(BTN_GLO);
     page_show(0);
     later(NUDGE_MS + 100u);
     sandbox_live(1, fm1_ms + 20000u);

@@ -63,7 +63,6 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_BROWSE "PRESET choose  SEL load  HOME cancel"   /* 185 of 228 px */
 #define HINT_BROWSE_M "PRESET choose  SEL load  HOME cancel"   /* 185 of 228 px */
 #define HINT_NO_TRACK "SEQ back"   /* 44 of 224 px */
-#define HINT_NO_TRACK_M "SEQ tracks"   /* 51 of 224 px */
 #define HINT_SONG_1 "SELECT entry  \001 pat  \002 shift  \003 times"   /* 191 of 224 px */
 #define HINT_SONG_1_M "SELECT entry  \001 pat  \002 shift  \003 times"   /* 191 of 224 px */
 #define HINT_SONG_2 "ALGO song  PRESET pat  SEQ+REC del  SEL back"   /* 225 of 228 px */
@@ -71,11 +70,8 @@ static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0,
 #define HINT_SONG_2_RUNS "ALGO song  PRESET pat  LFO next  SEL back"   /* 205 of 228 px */
 #define HINT_SONG_2_RUNS_M "PRESET song  PLAY+WHITE next  ENV back"   /* 202 of 228 px */
 #define HINT_DEVICE "PRESET: preset  HOME+ patch  PLAY+ tempo"   /* 209 of 228 px */
-#define HINT_DEVICE_M "PRESET preset  ENV+PRESET patch"   /* 167 of 228 px */
 #define HINT_DEVICE_PLAIN "PRESET: HOME+ patch  PLAY+ tempo"   /* 172 of 228 px */
-#define HINT_DEVICE_PLAIN_M "ENV+PRESET patch"   /* 91 of 228 px */
 #define HINT_MENU "PRESET patches  SAVE close  GLO back"   /* 184 of 228 px */
-#define HINT_MENU_M "ALGO page  SAVE close  GLO back"   /* 157 of 228 px */
 #define HINT_ROW_SR_ACCENT "FX acc"
 #define HINT_ROW_SR_ACCENT_M "ALGO cursor"
 #define HINT_ROW_SR_BACK "BLACK 10 del"
