@@ -536,9 +536,12 @@ static void led_bit(uint8_t *a, uint32_t id, int on)   /* a key's bit in one of 
             }
 }
 
+static uint32_t song_led[3];            /* MODERN's SONG: the keys' lit, mid and dim levels as written (song_leds) */
+static uint8_t song_led_ok;             /* .. 0: not written since the keys went dark */
 static void seq_leds_off(void)
 {
     uint32_t n;
+    song_led_ok = 0;
     for (n = 0; n < 27u; n++) {
         led_bit(fm1_led, 14u + n, 0);
         led_bit(fm1_led_dim, 14u + n, 0);
@@ -4769,6 +4772,46 @@ static __attribute__((noinline)) void song_draw(int full)
     song_shown_play = (int16_t)play;
     song_ok = 1;
 }
+/* MODERN's SONG keys, STEPS' drum grid one level up (seq_leds; the owner, 2026-12-17: "illuminate according to the X0X
+ * entry rules that we have for pattern"): black key b is row b's pattern, bright for the cursor's entry's (the selected
+ * row), dim for the others the song has entries on; white key n, entry n of the 16 on screen, lit when it plays the
+ * selected row's pattern; the entry playing is the playhead (mid on a key not lit, a lit key dark). Written on change */
+static void song_leds(void)
+{
+    int n = song_len(), k0 = song_cur & ~15, pos = song_playing(), e = song_cur < n ? eng_song_get(song_sel, song_cur) : -1, k;
+    uint32_t lo = song_bank_now(), rows = 0, lv[3] = {0, 0, 0}, i, p;
+    for (k = 0; k < n; k++)                      /* the rows with entries, bit b: black key b's */
+        if ((p = (uint32_t)eng_song_get(song_sel, (uint32_t)k) & 63u) - lo < ENG_DRUM_ROWS)
+            rows |= 1u << (p - lo);
+    for (i = 0; i < 27u; i++) {
+        int w = seq_white(i), b = seq_black(i), on;
+        if (b >= 0 && b < (int)ENG_DRUM_ROWS) {
+            if (e >= 0 && ((uint32_t)e & 63u) == lo + (uint32_t)b)
+                lv[0] |= 1u << i;
+            else if (rows >> b & 1u)
+                lv[2] |= 1u << i;
+        } else if (w >= 0) {
+            k = k0 + w;
+            on = e >= 0 && k < n && ((eng_song_get(song_sel, (uint32_t)k) ^ e) & 63) == 0;
+            if (on && k != pos)
+                lv[0] |= 1u << i;
+            else if (!on && k == pos)
+                lv[1] |= 1u << i;
+        }
+    }
+    if (song_led_ok && lv[0] == song_led[0] && lv[1] == song_led[1] && lv[2] == song_led[2])
+        return;
+    for (i = 0; i < 27u; i++)
+        if (!song_led_ok || ((lv[0] ^ song_led[0]) | (lv[1] ^ song_led[1]) | (lv[2] ^ song_led[2])) >> i & 1u) {
+            led_bit(fm1_led, 14u + i, (int)(lv[0] >> i & 1u));
+            led_bit(fm1_led_mid, 14u + i, (int)(lv[1] >> i & 1u));
+            led_bit(fm1_led_dim, 14u + i, (int)(lv[2] >> i & 1u));
+        }
+    song_led[0] = lv[0];
+    song_led[1] = lv[1];
+    song_led[2] = lv[2];
+    song_led_ok = 1;
+}
 /* every pass (seq_poll): the SONG page's marker follows the entry playing (MODERN: the grid's marks, song_sig); a delete
  * asked in vain ends; a song left once its pattern has started is no longer named (seq_song_left) */
 static void song_poll(void)
@@ -4780,6 +4823,8 @@ static void song_poll(void)
         seq_song_left = 0;
     if (page == PAGE_SONG && (ctl_modern ? song_sig() != song_shown_sig : song_playing() != song_shown_play) && !ui_dirty)
         ui_dirty = 1;
+    if (ctl_modern && page == PAGE_SONG)
+        song_leds();
     if (!ctl_modern && page == PAGE_SONG && song_shown_run >= 0 && song_shown_run != song_bar_key()
         && (!msg_until || fm1_ms >= msg_until))
         header_draw();                           /* (PLAY or stop: SONG n PLAYS / STOPPED, #582; an entry cued or begun,
