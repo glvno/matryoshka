@@ -1343,9 +1343,11 @@ static const ctl_bind_t *bind_next(const ctl_bind_t *r, const ctl_bind_t *end, u
 
 /* the buttons (panel_edges, after the cards and sandbox mode took theirs): p pressed, rel let go (OCT's only when its
  * release is not used: oct_rel) */
+static uint8_t clear_took_arp;                      /* ARP's press this pass cancelled SEQ + REC's clear (bind_edges) */
 static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
 {
     const ctl_layout_t *l = ctl_lay();
+    clear_took_arp = 0;
     panel_held |= lay_lock_bit;                     /* (a layer locked open, MODERN: its button held) */
     const ctl_bind_t *r = l->edges, *end = r + l->n_edges;
     uint32_t t;
@@ -1562,6 +1564,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         }
         case BF_EDGES_ARP_FILL:                     /* ARP on the sequencer's sets (G1): the fill while it is down (a latched
                                                      * one held again is a held one); its press's time for its release */
+            if (clear_took_arp)
+                break;
             seq_fill = 1;
             eng_fill(1);
             fill_up_ms = fm1_ms | 1u;
@@ -1591,8 +1595,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         case BF_EDGES_HAND_DROP: hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
         case BF_EDGES_CLEAR_CANCEL:                 /* (MODERN: SEQ + REC's clear asks; another button, or SEQ let go, and
                                                      * it is not cleared, as CLASSIC's cancel_asks, D-1948) */
-            if ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ)))
-                seq_clear_cancel();
+            if (((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) && seq_clear_cancel() && (p >> BTN_ARP & 1u))
+                clear_took_arp = 1;                 /* (ARP's press answered the question: no fill with it) */
             break;
         case BF_EDGES_UNLOCK: lay_unlock(0); break; /* (HOME again: the locked layer closes) */
         case BF_EDGES_LOCK: {                       /* a layer held + HOME: locked open, its button held until HOME again */

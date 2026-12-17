@@ -18,6 +18,7 @@ export const MODERN: Layout = {
   edges: [
     { on: 'pass', if: 'fill', fire: 'arp_hold' },
     { on: 'pass', fire: 'ring' },
+    { on: 'pass', fire: 'clear_cancel' },        // (before the rows that eat a press: any other button cancels the clear, D-534)
     { on: 'press HOME', if: 'locked', fire: 'unlock', uses: 'trig eat' },
     { on: 'press HOME', if: 'layer_held', fire: 'lock', uses: 'trig eat', rows: ['lock'] },
     { on: 'press OCT', if: 'verb_held', fire: 'page_keys', uses: 'trig eat' },
@@ -38,7 +39,6 @@ export const MODERN: Layout = {
     { on: 'press ENV', fire: 'fresh' },
     { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'song_jump', uses: 'unless', rows: ['song-page', 'song-back'] },
     { on: 'press REC', held: 'SEQ', pages: ['seq'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
-    { on: 'pass', fire: 'clear_cancel' },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
     { on: 'release REC', fire: 'fresh' },

@@ -2217,14 +2217,15 @@ static void seq_clear_as(int how)
 static void seq_clear_press(void) { seq_clear_as(ctl_modern && hand_on() ? CLEAR_HAND : CLEAR_PATTERN); }
 /* anything else pressed or turned, or SEQ let go, while the clear asks: not cleared */
 static uint32_t song_del_at;
-static void seq_clear_cancel(void)
+static int seq_clear_cancel(void)                /* (1: a clear was asked, now not cleared) */
 {
     song_del_at = 0;                             /* (the SONG page's delete asks the same way) */
     if (!seq_clear_at)
-        return;
+        return 0;
     seq_clear_at = 0;
     seq_msg_due = MSG_NOT_CLEARED;
     seq_msg_ms = 0;
+    return 1;
 }
 
 /* SEQ held + GLO (#333, panel.c): one level of undo, and the same again its redo. It takes back the last live take,
