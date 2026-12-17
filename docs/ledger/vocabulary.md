@@ -2,6 +2,10 @@
 
 Terms Matryoshka uses in a specific sense. One `### Term` heading each, in alphabetical order, defined in one or two sentences of plain words. A row that uses a term in bold links here. This file is written last: its terms come from the rows.
 
+### Action
+
+A job the FM-1 can do when an owner uses its controls, such as saving a patch or muting a track, named apart from the control that sets it off. A [binding](#binding) ties an action to a [gesture](#gesture) on a [page](#page).
+
 ### Adaptive tuning
 
 A tuning that changes with the music: the FM-1 finds the chord that sounds and tunes its notes to pure ratios over the chord's root, and held notes glide when the chord changes. GLO > SOUND > TUNING > TUNING ADAPT and ADAPT C .. ADAPT B, the editor's Adapt row, and the Quantizer's adapt scales. It is either [zero-sum](#zero-sum) or [anchored](#anchored). Avoid: dynamic tuning, for this.
@@ -41,6 +45,10 @@ How close an FM-1 factory instrument can come to full parity: `fit: full`, `reac
 ### Bank
 
 The FM-1's patch slots, its only patch list: 60 slots with the [pattern store](#pattern-store), 64 on an FM-1 without one. PRESET steps the occupied slots. The editor keeps one bank, its offline copy in the browser (several named banks: issue #220).
+
+### Binding
+
+One entry of a [controls layout](#controls-layout): on this [page](#page), this [gesture](#gesture) does this [action](#action). Each binding carries its [hint](#hint).
 
 ### Blueprint
 
@@ -118,9 +126,13 @@ A factory assembly the FM-1 runs from C code made ahead of time (`firmware/src/a
 
 A release that changes the factory region's image and not the firmware, so a factory preset or a factory patch outside the firmware tier changes without a firmware release ([D-1154](releases.md#D-1154)).
 
+### Controls
+
+The owner-facing word for the FM-1's buttons, knobs and keys and what they do. Owners choose a [layout](#layout) of controls; they never see the words binding, gesture or statechart.
+
 ### Controls layout
 
-Which gesture on the FM-1 does which job: for each button, knob and key held with a button, on each page, what it does. The FM-1 has two: CLASSIC, the controls as they are in 1.43, and MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)); GLO › SYSTEM › UPDATE › CONTROLS picks one. It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). The FM-1 has one in a release, the controls as they are in 1.43, named CLASSIC in the code and [LEGACY](#legacy) to owners. A second, MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)), is developed on the `controls-redesign` branch ([D-1776](releases.md#D-1776)). Switching from one to the other is installing again from the editor ([D-194](firmware-install.md#D-194)). It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
 
 ### Controls sheet
 
@@ -294,6 +306,10 @@ A tray of audio effects that slides out from an instrument card, neutral and rai
 
 The closed [FX drawer](#fx-drawer): a tab on the instrument card's edge that covers only the output jacks the chain uses and lists the chain, each effect with its ⏻ and a mini bar of its mix, with a level meter. On a narrow canvas it is a small plug, with the chain on a strip under the card. Its other outputs stay free. When those jacks are not side by side, a window shows the free jack between them.
 
+### Gesture
+
+What an owner does with the controls, apart from what it does: a button pressed, tapped or let go, a knob turned, a key pressed, each with the set of controls held at that moment.
+
 ### Global
 
 Belonging to the FM-1, not to any patch (the MENU, which GLO opens). Avoid: global for the patch's own tempo, morph and arpeggiators. The one exception is the [global tempo](#global-tempo).
@@ -328,7 +344,11 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
+What the FM-1's screen shows while a button is held alone for a moment: the [layer](#layer) of that button, what it does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV's held layer shows the [palette](#palette) on its keys. Whether a layout has held layers is one of its switches ([D-1960](device-ui.md#D-1960)). Of the shipped layouts only MODERN has them ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
+
+### Hint
+
+The short text a [binding](#binding) shows the owner: its name in a [held layer](#held-layer), the [controls sheet](#controls-sheet) and the help. A hint belongs to its layout, so a custom layout carries its own.
 
 ### ID block
 
@@ -374,9 +394,21 @@ The note-on / note-off input of a Steps track, carrying keys like Main's; Steps 
 
 The note-on / note-off output of a Steps track or Main that plays an instrument.
 
+### Layer
+
+What a set of held controls changes: while those controls are held, other controls do other actions. The [held layer](#held-layer) is the screen that shows one.
+
+### Layout
+
+The owner-facing word for a [controls layout](#controls-layout).
+
 ### Leader
 
 The FM-1 whose clock the others play to: in [broadcast sync](#broadcast-sync) the one with SYNC at LEAD, in [FM-1 LINK](#fm-1-link) the one with FM-1 LINK ON.
+
+### LEGACY
+
+The owner-facing name of the controls layout of Matryoshka 1.44, named CLASSIC in the code. Its controls are frozen ([D-1961](device-ui.md#D-1961)).
 
 ### Lesson editor
 
@@ -492,7 +524,7 @@ Editor-only data laid over the flat module and cable list (assemblies, layout); 
 
 ### Page
 
-Four rows of a device's card that K1..K4 turn at once on the FM-1.
+Four rows of a device's card that K1..K4 turn at once on the FM-1. For the [controls](#controls), the page is also where the FM-1 is (a device page, the menu, SEQ or SONG), which decides what each [binding](#binding) does.
 
 ### Palette
 
@@ -715,6 +747,30 @@ The name a sound shows in the editor: on a [candidate](#candidate) in the Sound 
 ### Source
 
 Where a teammate can find the ruling being made: a pull request, an issue, a commit, a document, a meeting note. Never something only one person can open.
+
+### Statechart
+
+A description of how something answers input as named [states](#statechart-state) and the [rules](#statechart-rule) that move between them, with states nested and side by side in [regions](#statechart-region) (David Harel, "Statecharts: a visual formalism for complex systems", Science of Computer Programming 8, 1987). MODERN's controls are one ([D-1964](device-ui.md#D-1964)).
+
+### Statechart effect
+
+What a [statechart rule](#statechart-rule) does as it fires, such as saving a patch. Effects are C code in the firmware; the chart only says when they run. Not a sound effect.
+
+### Statechart exit
+
+A way out of a [statechart state](#statechart-state) back towards rest, such as letting go of every held control.
+
+### Statechart region
+
+A part of a [statechart](#statechart) that is in exactly one of its own [states](#statechart-state) at a time, beside the other regions: for the controls, the held set, the timers, a confirm card, the step in hand and the [page](#page) are each a region.
+
+### Statechart rule
+
+One line of a [statechart](#statechart): in this state, on this input, go to that state and run these [effects](#statechart-effect).
+
+### Statechart state
+
+One situation a [statechart region](#statechart-region) can be in, such as SEQ held or a confirm card open.
 
 ### Status line
 
