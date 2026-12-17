@@ -88,7 +88,8 @@ static uint8_t seq_held_key;            /* ... its key (MODERN: a move takes the
 #define RING_ASK_MS 600u                        /* .. held this long, its question shows (a shorter press only arms) */
 static uint8_t df_pg;                   /* TRACKS: the track's first four (0) or its second (1: SWING NOTE, CLEAR ALL) */
 static struct {                         /* MODERN's G1 state, in one object (static RAM: no padding between its bytes) */
-    uint8_t seq_last;                   /* the step a white key held last on a drum grid (SAVE + white key n copies it) */
+    uint8_t seq_last;                   /* 1 + the step a white key held last on a drum grid since the page opened (SAVE + white
+                                         * key n copies it), 0 none */
     uint8_t verb_pg;                    /* OCT under a held verb: its keys' page of things (black key n: thing 8 * verb_pg + n,
                                          * white: 16 * verb_pg + n; a drum grid's rows: the bank verb_pg on); 0 when no verb
                                          * is held (D-1919) */
@@ -1411,7 +1412,7 @@ static __attribute__((noinline)) void seq_key(uint32_t n, int down)
         }
         seq_held = (int8_t)k;
         seq_held_key = (uint8_t)n;
-        g1s.seq_last = (uint8_t)k;
+        g1s.seq_last = (uint8_t)(k + 1);
         if (!fx) {                               /* a plain press: the step held, switched on its release if not used */
             seq_held_turned = 1;                 /* (nothing to undo) */
             seq_held_tap = 1;
@@ -2575,6 +2576,7 @@ static void seq_all_cancel(void)
  * patterns' browser closes */
 static void seq_leave(void)
 {
+    g1s.seq_last = 0;                            /* (no step held since the page opened: SAVE + white key copies nothing) */
     ent_keys = 0;
     sr_stop();
     hand_drop();                                 /* (a step in hand stays on its page alone) */
@@ -2978,7 +2980,7 @@ static void hand_take(uint32_t n)
     seq_held_tap = 0;
     seq_held_turned = 1;                         /* (no FX press to undo) */
     seq_hold_ms = fm1_ms;
-    g1s.seq_last = (uint8_t)k;
+    g1s.seq_last = (uint8_t)(k + 1);
     seq_lpg = seq_map() < 0 && seq_lock_pages(l, PG_PAGES) ? 1u : 0u;
     (void)k;                                     /* (no top-bar toast: the frame and its bar show it, D-1945) */
     ui_rows();
@@ -4781,11 +4783,11 @@ static void vp_copy_to(uint32_t n)
 {
     int mod = seq_module(), to = seq_pg * 16 + seq_wk(n);
     uint32_t w;
-    if (mod < 0 || seq_held >= 0 || seq_white(n) < 0 || to >= seq_len(mod) || to == (int)g1s.seq_last)
+    if (mod < 0 || seq_held >= 0 || seq_white(n) < 0 || to >= seq_len(mod) || !g1s.seq_last || to == g1s.seq_last - 1)
         return;
-    if (!(w = eng_steps_note((uint32_t)mod, g1s.seq_last, seq_grid_note(seq_map(), seq_row))))
+    if (!(w = eng_steps_note((uint32_t)mod, g1s.seq_last - 1u, seq_grid_note(seq_map(), seq_row))))
         return;
-    seq_held = (int8_t)g1s.seq_last;
+    seq_held = (int8_t)(g1s.seq_last - 1);
     (void)vp_shift(mod, w, (uint32_t)to, 1);
     seq_held = -1;
     vp_release();
