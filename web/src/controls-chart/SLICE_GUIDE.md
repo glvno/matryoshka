@@ -1,8 +1,8 @@
 # MODERN as a statechart: how to add a slice
 
-MODERN's controls are modelled as a statechart. A build-time checker proves properties of the chart (D-1964). An
+MODERN's controls are modelled as a statechart. A build-time checker proves properties of the chart ([D-1964](../../../docs/ledger/device-ui.md#D-1964)). An
 agreement run drives the firmware through every transition the chart enumerates and compares the result
-(D-1966). The chart is checked slice by slice. A slice is one page or mode of MODERN, as listed on the plan page
+([D-1966](../../../docs/ledger/device-ui.md#D-1966)). The chart is checked slice by slice. A slice is one page or mode of MODERN, as listed on the plan page
 (build/design/triage/controls-data/rebuild): S1 STEPS, S2 TRACKS, S3 DEVICE, S4 SONG, S5 STEP RECORD, S6 LIVE TAKE,
 S7 MENU and GLO, S8 cards, sandbox and palette. This guide is for whoever writes the next slice.
 
@@ -130,5 +130,5 @@ differs because of it. Each difference is either a model bug or a firmware bug:
 
   After the fix lands, the chart models the fixed behaviour.
 
-A binding row that never fires in the joined chart is dead: remove it in its own PR (D-1967). A row that only
+A binding row that never fires in the joined chart is dead: remove it in its own PR ([D-1964](../../../docs/ledger/device-ui.md#D-1964)). A row that only
 another row before it ever pre-empts is shadowed: list it for the owner and leave it unchanged.
