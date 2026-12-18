@@ -145,6 +145,7 @@ def main():
                       "transcript (the default)")
     mode.add_argument("--bounded", dest="bounded", action="store_true", help="the bounded owner (bounded.py): glances, a notebook "
                       "of C notes, the manual as a tool")
+    ap.set_defaults(bounded=False)                  # (two actions share the dest: the first one's default, True, would win)
     for k, v in B.DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v, help="bounded: %s (default %s)" % (k, v))
     ap.add_argument("--encode-model", default="haiku", help="bounded: the notebook's encoding and the coach's model (default haiku)")
