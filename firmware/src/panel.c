@@ -1490,6 +1490,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 play_toggle();
             seq_rec_press();
             break;
+        case BF_EDGES_SONG_TAKE:                    /* MODERN's SONG: a take of the patterns played, or its end (D-1995);
+                                                     * stopped with COUNT-IN off, the transport starts as PLAY starts it */
+            if (song_take_tap())
+                play_toggle();
+            break;
         case BF_EDGES_OCTAVE: {                     /* (on release: D-245) */
             char m[12], num[8], *q = m;
             if (t & (1u << BTN_OCT_DOWN))

@@ -37,6 +37,7 @@ typedef struct {
     uint32_t lock, vpg;                                 /* MODERN (#552): a layer locked open (lay_lock_bit); TRACKS' page, a
                                                          * held layer's four (g1s.lay_pg) */
     int32_t hand;                                       /* MODERN: the step in hand (D-1930), -1 none */
+    uint32_t take;                                      /* MODERN's SONG: its take (song_rec, D-1995) */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -137,6 +138,7 @@ static void ct_take(ct_snap_t *s)
     for (k = 0; (int)k < eng_song_len(song_sel); k++)
         s->song_sum = ct_fnv(s->song_sum, (uint32_t)eng_song_get(song_sel, k));
     s->song = (uint32_t)eng_song();
+    s->take = song_rec;
     s->cue = eng_song_cued();
     s->clear_at = seq_clear_at;
     s->del_at = song_del_at;
@@ -246,6 +248,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_SONG: return a->song_sel != b->song_sel;
     case CE_SONG_CUE: return a->cue != b->cue || (ctl_modern && a->song != b->song);   /* (MODERN stopped: the song on, D-1983) */
     case CE_DELETE_ENTRY: return a->song_len + 1u == b->song_len;
+    case CE_SONG_TAKE: return a->take != b->take && !a->rec && a->page == b->page;   /* (MODERN's SONG: REC begins a take of
+                                                         * the patterns played, or ends it; no notes record, D-1995) */
     case CE_BACK_STEPS: return b->page == PAGE_SONG && a->page == PAGE_SEQ;
     case CE_MENU_AREA: return a->menu_ar != b->menu_ar;
     case CE_MENU_PAGE: return a->menu_pg != b->menu_pg && a->menu_ar == b->menu_ar;

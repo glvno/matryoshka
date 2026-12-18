@@ -1264,6 +1264,12 @@ static int8_t sw_cnt;
 static uint8_t sw_lead = 0xFFu, song_rep;
 static volatile int8_t sw_k = -1;
 static volatile uint8_t sw_ask;
+/* MODERN's SONG page records a take (D-1995): sw_rec, on while it does (the main loop's, eng_song_rec); sw_pass, written
+ * by the audio side alone, one aligned 32-bit store a pass of the longest track that begins: the passes counted (bits
+ * 0..7) | the pattern that pass begins with << 8. The panel, on the other core, reads it whole in one load (eng_song_passes),
+ * so the count and its pattern always come together, never half written */
+static volatile uint8_t sw_rec;
+static volatile uint32_t sw_pass;
 /* REC's count-in click (D-803, eng_count_in): the main loop's request (the ticks then, the bars; 0 none) counts cin_gen
  * up and a block while the transport runs takes it (cin_seen); then the bar it starts on and the one it ends on, in
  * ticks from the transport's start (eng_run_ticks), as seq_ui.c seq_cin_poll counts them */
@@ -14467,19 +14473,28 @@ static int32_t steps_turn_at(const node_t *nd, uint32_t n, int32_t *cnt)
  * start's first step, which every track takes as its own (m_steps) */
 ENG_RARE int32_t steps_sw_at(uint32_t n)
 {
-    uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u];
+    uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u], rec = sw_rec, quiet, t;
     int32_t ht;
     sw_lead = steps_lead(ENG_PATTERNS, &node, &ht, &ask) ? (uint8_t)node : 0xFFu;
     sw_ask = (uint8_t)ask;
-    if (sw_lead == 0xFFu || (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0)
-        || !inst_pool[E.node[node].inst0].s.stp.run)
+    quiet = (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0);
+    if (sw_lead == 0xFFu || (quiet && !rec) || !inst_pool[E.node[node].inst0].s.stp.run)
         return -1;
     {
         int32_t c = 0, a = steps_turn_at(&E.node[node], n, &c);
+        if (rec && a >= 0) {                     /* (a take, D-1995: the longest track's pass ends in this block, and the
+                                                  * next begins with the pattern it waits for, else its own) */
+            t = E.node[node].trk;
+            sw_pass = ((sw_pass + 1u) & 0xFFu) | (uint32_t)(E.trk_q[t] != 0xFFu ? E.trk_q[t] : E.trk_pat[t]) << 8;
+        }
+        if (quiet)                               /* (a take only counts: the tracks loop on as they would) */
+            return -1;
         sw_cnt = (int8_t)c;
         return a;
     }
 }
+void eng_song_rec(int on) { sw_rec = (uint8_t)(on != 0); }
+uint32_t eng_song_passes(void) { return sw_pass; }
 /* play once (D-820): the sample of this block where the switch ends the last pass or song entry (-1 not in this block);
  * from there no track plays a note more (steps_fire) */
 static int32_t steps_once_at(void)
@@ -18020,7 +18035,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                     }
         }
         sw_at = -1;                                     /* the switch (#1899): where every track turns together this block */
-        if (ENG_RARELY(E.running && (E.song || sw_ask || once_st == 2u)))
+        if (ENG_RARELY(E.running && (E.song || sw_ask || once_st == 2u || sw_rec)))
             sw_at = (int16_t)steps_sw_at(n);
         else if (ENG_RARELY(!E.running))
             sw_k = -1;                                  /* (stopped: no entry cued, D-543's start from the first) */

@@ -66,6 +66,7 @@ export const EFFECTS = [
   'live_lock', 'live_erase', 'live_erase_notes',
   'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue', 'step_note', 'length', 'swing_note',
   'lock_layer', 'erase_key', 'redo', 'note_move', 'note_copy', 'step_values', 'knob_page', 'seq_set', 'hand', 'entry_switch',
+  'song_take',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -542,8 +543,8 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
   play: { everywhere: at(10, HELP_STATES),
     help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG, while its song is on, it starts from the entry in the dotted frame (PLAY + a white key), else the first, and sends Song Position and Continue' },
-  rec: { everywhere: at(20, ['device', 'env', 'live', 'song', 'menu']),
-    help: 'everywhere but STEPS. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
+  rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
+    help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },
   save: { everywhere: g1(30), help: 'the patch into its slot, with the panel settings, when SAVE is let go after a tap (held, it is a verb: SAVE + a key)' },
   home: { everywhere: at(5, [...G1_SETS, 'menu']),
@@ -741,6 +742,10 @@ const MODERN_ONLY: ControlRow[] = [
   { id: 'pattern-pick', gesture: { hold: 'PLAY', do: [BLACK] }, does: 'pattern n', plain: 'pattern n plays next', sheet: { env: 60, drum: 60, roll: 190, live: 50 },
     effect: 'pattern', side: 'BLACK pattern',
     help: 'on STEPS and TRACKS: black key n is pattern n (OCT under PLAY: patterns 9 to 16, and on), as PLAY + a black key picks the song on SONG. Running, every track that has it takes it together where the longest track’s pass ends; stopped, at once. A song playing is left at that moment. The header says PATTERN 03 for a second, with NEXT while it waits, and again when it starts. While PLAY is held its key side names the patterns, the one playing lit, an empty one dim. A track without that pattern starts from the pattern in view, the one its grid shows (PATTERN 04: COPY OF 03), and takes it at once: the first edit makes it a copy of that one, which stays as it was. So PLAY + the next empty pattern copies the pattern in view. A track that has the pattern plays its own. The header’s second section names the pattern in view and the steps on screen (PATTERN 3: 17-32)' },
+  // ---- SONG's take (the owner 2026-12-18, D-1995): REC records the patterns played as entries
+  { id: 'song-take', gesture: { do: [B('REC')] }, does: 'record a take', plain: 'record the patterns you play as entries', sheet: { song: 22 }, effect: 'song_take',
+    help: 'on SONG: a take of the patterns played, after the last entry. Stopped: after COUNT-IN’s bars the transport starts with the selected row’s pattern, its first pass the take’s first entry. Running: the take begins where the pass playing ends (REC blinks until then); a song playing is left there, its pattern looping on. A black key plays its pattern next, at the end of the pass. Each pass that begins is an entry; repeats fold into TIMES (3 passes: 2X then 1X). The header says SONG 1 REC, a red tick under the entry being written. REC again ends it, the pattern looping on and the song off; PLAY ends it and stops, the song on and the take’s first entry in the dotted frame, so PLAY plays it back. One undo takes the whole take back; at 64 entries it ends (SONG FULL). White keys, PLAY + a key and PRESET do nothing meanwhile',
+    strip: 'record the patterns you play as a song (REC again or PLAY ends it)' },
 ];
 // ---- MODERN's controls sheet (D-1950, michael glaviano 2026-12-16): on each tab every control alone that works there,
 // one line per held button's role there, and the combinations that delete or overwrite. The rest of the combinations

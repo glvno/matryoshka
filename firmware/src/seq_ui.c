@@ -39,6 +39,9 @@
 static uint8_t seq_trk;                 /* the selected track (index among the patch's Steps modules) */
 static uint8_t seq_pg;                  /* the page of 16 steps */
 static uint8_t seq_rec;                 /* REC records (#395: global; the armed Steps tracks; the transport runs meanwhile) */
+static uint8_t song_rec;                /* MODERN's SONG records a take of the patterns played (D-1995, song_take_tap): 1 it
+                                         * waits for the transport (stopped: COUNT-IN's bars), 2 for the end of the pass
+                                         * playing (running), 3 it records */
 static uint8_t seq_cin;                 /* REC's count-in (#414): 2 counting with the transport running (joined to FM-1
                                          * LINK's leader's); 3 counting with the transport stopped, until it starts (#1893:
                                          * seq_count_start's, or FM-1 LINK's leader's); the tracks record once it ends
@@ -345,7 +348,10 @@ static int seq_armed_trk(void)
 /* a module is in the armed set (#191) */
 static int seq_mod_armed(int mod) { return mod >= 0 && mset_has(eng_arm_mask_get(), (uint32_t)mod); }
 /* REC's LED: lit while REC is on, blinking on the beats of the count-in */
-static int seq_rec_lit(void) { return seq_rec && (seq_cin < 2u || seq_cin_lit); }
+static int seq_rec_lit(void)                    /* (SONG's take waiting for the end of the pass: REC blinks, D-1995) */
+{
+    return song_rec == 2u ? (int)(fm1_ms / 200u & 1u) : (seq_rec || song_rec) && (seq_cin < 2u || seq_cin_lit);
+}
 /* the SEQ bar's mark: bit 0 the track shown armed (ARM / REC), bit 1 REC on (the bar red) */
 static uint8_t seq_bar_mark(void) { return (uint8_t)(seq_mod_armed(seq_module()) | (seq_rec ? 2 : 0)); }
 /* Piano-roll keys play notes outside step record, regardless of REC, transport or arming. */
@@ -1973,6 +1979,17 @@ static void seq_rec_msg(void)
     ui_msg(m, 1200);
 }
 
+/* the count-in from a stop (seq_count_start) as the bar and REC's LED show it, for REC's take and SONG's (seq_cin_poll) */
+static void seq_cin_go(uint32_t bars)
+{
+    seq_cin = 3;
+    seq_cin_bars = (uint8_t)bars;
+    seq_cin_bar = (uint8_t)eng_bar_ticks();
+    seq_cin_beat = (uint8_t)eng_beat_ticks();
+    seq_cin_shown = 0xFF;
+    seq_cin_lit = 1;
+    ui_msg(MSG_COUNT_IN, 4000);
+}
 /* REC let go (panel.c, which started the transport first when it was stopped; not after REC held + a black key armed a
  * track), on any page (#395): recording off, or on for the armed Steps tracks, after the count-in when the setting is on
  * (#414: the bar says COUNT-IN until its first beat). The page stays */
@@ -2018,15 +2035,9 @@ static void seq_rec_go(uint32_t bars)
     seq_undo_take = 0;
     if (seq_rec_join())                          /* (FM-1 LINK's leader counts in: its downbeat) */
         return;
-    if (bars && eng_once_state() == 1 && !eng_transport_running()) {
-        seq_cin = 3;
-        seq_cin_bars = (uint8_t)bars;
-        seq_cin_bar = (uint8_t)eng_bar_ticks();
-        seq_cin_beat = (uint8_t)eng_beat_ticks();
-        seq_cin_shown = 0xFF;
-        seq_cin_lit = 1;
-        ui_msg(MSG_COUNT_IN, 4000);
-    } else
+    if (bars && eng_once_state() == 1 && !eng_transport_running())
+        seq_cin_go(bars);
+    else
         seq_rec_msg();
     seq_rec_sync();
     ui_dirty = 2;
@@ -2141,10 +2152,12 @@ static void seq_cin_poll(void)
         }
         if (rel < 0)
             return;                              /* (the engine has not taken the start yet) */
-        if ((uint32_t)rel >= seq_cin_end) {      /* it ends: the armed tracks record from this bar */
+        if ((uint32_t)rel >= seq_cin_end) {      /* it ends: the armed tracks record from this bar (SONG's take: its
+                                                  * first entry, song_take_poll) */
             seq_cin = 0;
             seq_rec_sync();
-            seq_rec_msg();
+            if (seq_rec)
+                seq_rec_msg();
             ui_rows();  /* (the footer: REC and the track) */
             return;
         }
@@ -3984,6 +3997,12 @@ static uint8_t song_last;               /* the entry touched last + 1 (SAVE + a 
 static uint8_t song_pen;                /* a new entry's repeat count, in the pattern byte's top bits (K3 at rest) */
 static int8_t song_pen_sh;              /* .. its shift (K2 at rest) */
 #define SONG_UNDO_KEYS 0x4000u          /* song_undo's key for the white keys' switches: one after another, one undo */
+#define SONG_UNDO_TAKE 0x2000u          /* .. for a take's entries (song_take_add): the whole take one undo */
+static uint8_t song_rec0;               /* a take (song_rec): the song's length when it began (ENG_SONG_LEN: another patch) */
+static uint8_t song_seen;               /* .. the passes counted (eng_song_passes) as it last saw them */
+static uint8_t song_mark;               /* song_cur, the entry PLAY starts from, is framed even when it is the first (a take
+                                         * PLAY ended: its first entry); the start uses it up */
+static uint32_t song_tgen;              /* .. the patch it began in (eng_generation) */
 
 static int song_len(void) { return eng_song_len(song_sel); }
 static int song_key(uint32_t n, int side);
@@ -4001,6 +4020,7 @@ static int song_playing(void)
 static uint32_t song_play_spp(void)
 {
     int mod = seq_module(), t;
+    song_mark = 0;
     if (page != PAGE_SONG || mod < 0 || eng_song() != song_sel + 1 || !song_cur || song_cur >= song_len())
         return 0;
     t = eng_song_ticks(song_sel, song_cur);
@@ -4035,7 +4055,7 @@ static void song_prep(void)
     song_ok = 0;
     song_bank = 0xFFu;
     song_undo_key = 0;
-    song_pg = song_last = 0;
+    song_pg = song_last = song_mark = 0;
     song_hand = song_held = -1;
     song_row = (uint8_t)(eng_pattern() < 0 ? 0 : eng_pattern());
 }
@@ -4387,7 +4407,7 @@ static void song_knobs(int32_t *st)
 static void song_white(uint32_t n)
 {
     int k = song_key(n, 0);
-    if (seq_white(n) < 0)
+    if (seq_white(n) < 0 || song_rec)            /* (in a take a white key does nothing, D-1995) */
         return;
     song_hand = -1;                              /* (a white key held takes over from the entry in hand, as on STEPS) */
     song_held = (int8_t)k;
@@ -4404,6 +4424,12 @@ static void song_black(uint32_t n)
     if (b < 0 || b >= (int)ENG_DRUM_ROWS || p >= ENG_PATTERNS)
         return;
     song_row = (uint8_t)p;
+    if (song_rec) {                              /* (a take: its pattern plays next, where the longest track's pass ends;
+                                                  * the pattern playing's own key takes the choice back, D-1995) */
+        eng_pattern_set(p);
+        m1_patch_patterns();
+        m1_pattern_now();
+    }
     ui_rows();
 }
 /* .. a white key let go unused: its column's entry switched. It plays the selected row's pattern: deleted, the later ones
@@ -4439,7 +4465,7 @@ static void song_key_up(uint32_t n)
 static void song_hand_take(uint32_t n)
 {
     int k = song_key(n, 0);
-    if (seq_white(n) < 0 || k >= song_len())
+    if (seq_white(n) < 0 || k >= song_len() || song_rec)
         return;
     song_held = -1;
     song_hand = (int8_t)(song_hand == k ? -1 : k);
@@ -4453,8 +4479,9 @@ static void song_hand_take(uint32_t n)
 static void song_cue_key(uint32_t n)
 {
     int k = song_key(n, 0), on = eng_song() == song_sel + 1;
-    if (seq_white(n) < 0 || k >= song_len())
+    if (seq_white(n) < 0 || k >= song_len() || song_rec)   /* (in a take PLAY + a key does nothing, D-1995) */
         return;
+    song_mark = 0;
     if (!eng_transport_running())
         song_cur = (uint8_t)(on && song_cur == k ? 0 : k);
     if (!on) {
@@ -4474,7 +4501,7 @@ static void song_pick(uint32_t s)
 {
     int mod = seq_module(), e;
     uint32_t p;
-    if (s >= ENG_SONGS)
+    if (s >= ENG_SONGS || song_rec)              /* (in a take PLAY + a key does nothing, D-1995) */
         return;
     if (eng_song() == s + 1u) {                  /* (again: the song off, SONG 1 OFF) */
         if (eng_transport_running())
@@ -4482,7 +4509,7 @@ static void song_pick(uint32_t s)
         else
             p = (e = eng_song_get(s, song_cur < eng_song_len(s) ? song_cur : 0u)) >= 0 ? ENG_SONG_PAT((uint32_t)e) : (uint32_t)eng_pattern();
         song_sel = (uint8_t)s;
-        song_cur = 0;
+        song_cur = song_mark = 0;
         eng_pattern_set(p);
         eng_song_set(0);
     } else {
@@ -4491,7 +4518,7 @@ static void song_pick(uint32_t s)
             song_pg = song_last = 0;
             song_hand = song_held = -1;
         }
-        song_cur = 0;
+        song_cur = song_mark = 0;
         eng_song_set(s + 1u);
         if (eng_transport_running()) {           /* (stopped: the header says SONG 3 already, D-1976) */
             char *q = put(seq_msg_buf, "SONG ");
@@ -4515,12 +4542,118 @@ static void song_loop_key(uint32_t n)
     else if (eng_steps_count() && b < (int)ENG_PATTERNS)
         seq_pattern_to(b);
 }
+/* MODERN's SONG records a take of the patterns played (the owner, 2026-12-18: D-1995). The take ends: REC again (the
+ * pattern loops on, the song off); PLAY or any stop (the song on, its entry in the dotted frame the take's first, so PLAY
+ * plays the take back); the page left or another patch (as REC again). A count-in still running is dropped (seq_rec_off) */
+static void song_take_end(void)
+{
+    song_rec = 0;
+    eng_song_rec(0);
+    song_undo_key = 0;
+    seq_rec_off();
+    if (!eng_transport_running() && song_len() > (int)song_rec0) {
+        eng_song_set(song_sel + 1u);
+        m1_patch_patterns();
+        m1_pattern_now();
+        song_cur = song_rec0;
+        song_mark = 1;
+    }
+}
+/* .. a pass begun: an entry of pattern p after the last. The take's last two entries alike become one that plays twice as
+ * often (1, 2, 4, 8 times: 3 passes are 2x then 1x; D-1982's rule), never with an entry from before the take. Every entry
+ * joins the take's first one's undo. A song of 64 entries ends it: SONG FULL */
+static void song_take_add(uint32_t p)
+{
+    int len = song_len(), e;
+    song_rec = 3;
+    song_undo(SONG_UNDO_TAKE);
+    if (eng_song_put(song_sel, (uint32_t)len, p, 0)) {
+        song_done(0);
+        seq_msg_due = "SONG FULL: 64 ENTRIES";
+        song_take_end();
+        return;
+    }
+    for (len++; len - 2 >= (int)song_rec0 && (e = eng_song_get(song_sel, (uint32_t)len - 1u)) == eng_song_get(song_sel, (uint32_t)len - 2u)
+                && (e & 0xC0) != 0xC0; len--) {
+        (void)eng_song_put(song_sel, (uint32_t)len - 2u, ((uint32_t)e & 0xFFu) + 0x40u, 0);
+        (void)eng_song_delete(song_sel, (uint32_t)len - 1u);
+    }
+    song_pg = (uint8_t)((len - 1) / 16);
+    song_done(1);
+}
+/* REC on SONG (bind_edges): a take begins, or REC again ends it. The take goes after the last entry. Stopped, the
+ * selected row's pattern starts after COUNT-IN's bars, its first pass the first entry (1: panel.c then starts the
+ * transport, COUNT-IN off); running, the take begins where the pass playing ends, a song playing left there with its
+ * pattern looping on. While notes record (REC from another page), REC ends that, as on every page */
+static int song_take_tap(void)
+{
+    int run = eng_transport_running();
+    if (seq_rec) {
+        seq_rec_press();
+        return 0;
+    }
+    if (song_rec) {
+        song_take_end();
+        return 0;
+    }
+    song_rec0 = (uint8_t)song_len();
+    if (song_rec0 >= ENG_SONG_LEN) {
+        seq_msg_due = "SONG FULL: 64 ENTRIES";
+        return 0;
+    }
+    song_hand = song_held = -1;
+    song_last = 0;
+    song_pg = (uint8_t)(song_rec0 / 16u);
+    song_undo_key = 0;
+    song_tgen = eng_generation();
+    song_seen = (uint8_t)eng_song_passes();      /* (before the count: only passes that begin after it are counted) */
+    eng_song_rec(1);
+    song_rec = (uint8_t)(run ? 2u : 1u);
+    if (!run || eng_song()) {
+        eng_pattern_set(run ? (uint32_t)eng_pattern_playing((uint32_t)seq_module()) : song_row);
+        eng_song_set(0);
+        m1_patch_patterns();
+        m1_pattern_now();
+    }
+    ui_rows();
+    if (run || !seq_count_start())
+        return !run;
+    seq_cin_go(cfg.count_in);
+    return 0;
+}
+/* every pass (song_poll): the take's passes. The transport started: the first entry, the pattern it starts with; then one
+ * entry for each pass of the longest track that begins, the pattern it begins with. The count and its pattern come in one
+ * word the audio side writes on the other core (eng_song_passes), so neither can be read without the other */
+static void song_take_poll(void)
+{
+    uint32_t w, k;
+    if (!song_rec)
+        return;
+    if (song_tgen != eng_generation())
+        song_rec0 = ENG_SONG_LEN;
+    if (page != PAGE_SONG || song_rec0 == ENG_SONG_LEN || (!eng_transport_running() && eng_once_state() != 1)) {
+        song_take_end();
+        return;
+    }
+    if (!eng_transport_running())                /* (COUNT-IN's bars) */
+        return;
+    if (song_rec == 1u) {
+        song_take_add((uint32_t)eng_pattern());
+        return;
+    }
+    w = eng_song_passes();
+    for (k = (w - song_seen) & 0xFFu; k && song_rec; k--)
+        song_take_add(w >> 8 & 63u);
+    song_seen = (uint8_t)w;
+}
 /* SEQ held + REC on the SONG page: the entry at the cursor deleted, asked first (as seq_clear_press). MODERN: the whole
  * song cleared (CLEAR SONG 1? REC AGAIN), as STEPS' pattern is; one undo */
 static void song_del_press(void)
 {
     char num[4];
     uint32_t k = ctl_modern ? song_sel : song_cur;
+    if (song_rec)                                /* (in a take: nothing to clear, D-1995) */
+        return;
     if (!ctl_modern && song_cur >= song_len()) {
         seq_msg_due = "NO ENTRY HERE";
         return;
@@ -4735,9 +4868,12 @@ static __attribute__((noinline)) void song_grid(int full)
     int n = song_len(), play = song_playing(), pass = song_pass(), mod = seq_module(), run = mod >= 0 && eng_transport_running();
     int k0 = song_pg * 16, tick, k, pl = run ? eng_pattern_playing((uint32_t)mod) : -1, t = song_target(), hk = -1,
         q = run && !eng_song() ? eng_pattern_queued((uint32_t)mod) : -1,
-        cue = eng_song() != song_sel + 1 ? -1 : run ? eng_song_cued() : song_cur && song_cur < n ? song_cur : -1;
+        cue = eng_song() != song_sel + 1 ? -1 : run ? eng_song_cued() : (song_cur || song_mark) && song_cur < n ? song_cur : -1,
+        rec = song_rec == 3u ? n - 1 : -1;
     uint32_t lo = song_bank_now(), sel = song_row - lo, r, i, has = 0, mark = 0, rp, rq, tw;
     char name[8];
+    if (rec >= 0)                                /* (a take: the entry it writes has the playhead's column, D-1995) */
+        play = rec;
     if (seq_gq[0] != 4u || seq_gq[1] != 16u || seq_gq[2]) {   /* (a gap every 4 columns: the white keys' dots) */
         seq_gq[0] = 4;
         seq_gq[1] = 16;
@@ -4803,13 +4939,15 @@ static __attribute__((noinline)) void song_grid(int full)
                 seq_grid_mark_paint(i & 15u, i >= 16u, (int)(mark >> i & 1u));
     seq_grid_mark = mark;
     tick = play >= k0 && play < k0 + 16 ? play - k0 : -1;
-    tw = tick >= 0 ? GRID_CW * (uint32_t)pass / ENG_SONG_REP((uint32_t)eng_song_get(song_sel, (uint32_t)play) & 0xFFu) : 0u;
-    if (tick != seq_grid_tick || tw != song_tw) {   /* the playhead's tick: as long as the passes begun, the rest dim */
+    tw = tick < 0 ? 0u : rec >= 0 ? GRID_CW + 1u : GRID_CW * (uint32_t)pass / ENG_SONG_REP((uint32_t)eng_song_get(song_sel, (uint32_t)play) & 0xFFu);
+    if (tick != seq_grid_tick || tw != song_tw) {   /* the playhead's tick: as long as the passes begun, the rest dim; a
+                                                  * take's, red and whole */
         if (seq_grid_tick >= 0 && tick != seq_grid_tick)
             lcd_fill(seq_grid_x((uint32_t)seq_grid_tick), GRID_TICK_Y, GRID_CW, 3, C_BG);
         if (tick >= 0) {
-            lcd_fill(seq_grid_x((uint32_t)tick), GRID_TICK_Y, tw, 3, C_ACC);
-            lcd_fill(seq_grid_x((uint32_t)tick) + tw, GRID_TICK_Y, GRID_CW - tw, 3, C_HINT);
+            i = tw > GRID_CW ? GRID_CW : tw;
+            lcd_fill(seq_grid_x((uint32_t)tick), GRID_TICK_Y, i, 3, tw > GRID_CW ? C_RED : C_ACC);
+            lcd_fill(seq_grid_x((uint32_t)tick) + i, GRID_TICK_Y, GRID_CW - i, 3, C_HINT);
         }
         seq_grid_tick = (int8_t)tick;
         song_tw = (uint8_t)tw;
@@ -4907,7 +5045,7 @@ static void song_leds(void)
 {
     static const uint8_t BK[8] = {1, 3, 5, 8, 10, 13, 15, 17},   /* black key b's key, white key w's (seq_black, seq_white) */
         WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
-    int n = song_len(), k0 = song_pg * 16, pos = song_playing(), k;
+    int n = song_len(), k0 = song_pg * 16, pos = song_rec == 3u ? n - 1 : song_playing(), k;   /* (a take: the entry it writes) */
     uint32_t lo = song_bank_now(), sel = song_row, lv[3] = {0, 0, 0}, p;
     lv[0] = 1u << BK[sel - lo];
     for (k = 0; k < n; k++) {
@@ -4954,6 +5092,7 @@ static void seq_poll(void)
 {
     static int8_t kbd_was = -1;
     int mod;
+    song_take_poll();                            /* (before REC's light: SONG's take, D-1995) */
     seq_take();
     if (seq_caps_on() && seq_caps_sig && !ui_dirty && hv_krow_sig() != seq_caps_sig)
         ui_dirty = 1;                            /* (the knob row's source or values changed: EDIT, GLO held, D-1946) */
@@ -5152,7 +5291,9 @@ static void seq_head(head_t *h)
         } else {
             q = put(h->a, "SONG ");
             *q++ = (char)('1' + song_sel);
-            if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
+            if (song_rec)                        /* (a take, D-1995: SONG 1 REC) */
+                q = put(q, " REC");
+            else if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
                 q = put(q, MSG_OFF);
             *q = 0;
             h->nd = 8;
