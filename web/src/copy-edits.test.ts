@@ -59,10 +59,10 @@ async function copy(follows: boolean): Promise<Copy> {
   return { ui, at, tap, emitted, passed, dropped: () => dropped };
 }
 
-/** on TRACKS (SEQ tapped again on STEPS), REC + black key 1 held (all: ALGO to the track's second four, K4 CLEAR ALL armed, GLO held),
+/** on TRACKS (ENV tapped on STEPS, D-1981), REC + black key 1 held (all: ALGO to the track's second four, K4 CLEAR ALL armed, GLO held),
  *  the copy's clock run on by `ms` after the last press; what it emitted at the presses */
 function ring(c: Copy, ms: number, all = false): string[] {
-  c.tap(BUTTONS.seq);
+  c.tap(BUTTONS.env);
   if (all) {
     c.ui.encoder(ENCODERS.algo, 1);
     c.ui.encoder(ENCODERS.k4, 1);
