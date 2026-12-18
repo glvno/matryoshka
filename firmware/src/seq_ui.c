@@ -4286,18 +4286,6 @@ static int song_target(void)
 static void song_knobs_m(const int32_t *st)
 {
     int n = song_len(), t = song_target(), e, w, to, d, x;
-    if (st[6]) {
-        song_sel = (uint8_t)(((int32_t)song_sel + ENG_SONGS * 8 + st[6]) % ENG_SONGS);
-        song_cur = song_pg = song_last = 0;
-        song_hand = song_held = -1;
-        if (eng_song() && eng_song() != song_sel + 1) {
-            eng_song_set(song_sel + 1u);
-            m1_patch_patterns();
-            m1_pattern_now();
-        }
-        n = song_len();
-        t = -1;
-    }
     if (t >= 0) {
         if (st[0] && song_held < 0)
             song_hand = (int8_t)(t = clampi(t + st[0], 0, n - 1));
@@ -4459,9 +4447,9 @@ static void song_hand_take(uint32_t n)
     ui_rows();
 }
 /* MODERN's SONG: PLAY held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
- * entry cued takes the cue back); stopped, it is the entry PLAY starts from (the same key again: the first). PLAY held +
- * black key n, row n's pattern loops from the end of the pass and the song is left. Both at the end of the longest
- * track's pass (D-1573); the grid's dotted marks say what comes */
+ * entry cued takes the cue back); stopped, it is the entry PLAY starts from (the same key again: the first). At the end
+ * of the longest track's pass (D-1573); the grid's dotted marks say what comes. PLAY held + black key n: song n
+ * (song_pick) */
 static void song_cue_key(uint32_t n)
 {
     int k = song_key(n, 0), on = eng_song() == song_sel + 1;
@@ -4478,24 +4466,54 @@ static void song_cue_key(uint32_t n)
         (void)eng_song_cue(on && eng_song_cued() == k ? -1 : k);
     ui_rows();
 }
-static void song_loop_key(uint32_t n)
+/* PLAY held + black key n on SONG (the owner 2026-12-18, D-1983): song n, shown and on. Stopped, PLAY starts it from its
+ * first entry (or the dotted frame); running, it starts from its first entry where the longest track's pass ends, SONG 3
+ * NEXT. The key of the song that is on, again: the song off, and the pattern of the entry playing loops (stopped: of the
+ * entry PLAY would have started from) */
+static void song_pick(uint32_t s)
 {
-    int b = seq_bk(n);
-    uint32_t p = (page == PAGE_SONG ? song_bank_now() : 0u) + (uint32_t)b;
-    if (b < 0 || seq_black(n) >= (int)ENG_DRUM_ROWS || p >= ENG_PATTERNS)
+    int mod = seq_module(), e;
+    uint32_t p;
+    if (s >= ENG_SONGS)
         return;
-    if (page != PAGE_SONG) {                     /* STEPS, TRACKS: black key n, pattern n (OCT under PLAY: 8 on), the owner
-                                                  * 2026-12-18 */
-        if (eng_steps_count())
-            seq_pattern_to((int)p);
-        return;
-    }
-    eng_pattern_set(p);
-    if (eng_song())
+    if (eng_song() == s + 1u) {                  /* (again: the song off, SONG 1 OFF) */
+        if (eng_transport_running())
+            p = mod >= 0 ? (uint32_t)eng_pattern_playing((uint32_t)mod) : (uint32_t)eng_pattern();
+        else
+            p = (e = eng_song_get(s, song_cur < eng_song_len(s) ? song_cur : 0u)) >= 0 ? ENG_SONG_PAT((uint32_t)e) : (uint32_t)eng_pattern();
+        song_sel = (uint8_t)s;
+        song_cur = 0;
+        eng_pattern_set(p);
         eng_song_set(0);
+    } else {
+        if (song_sel != s) {
+            song_sel = (uint8_t)s;
+            song_pg = song_last = 0;
+            song_hand = song_held = -1;
+        }
+        song_cur = 0;
+        eng_song_set(s + 1u);
+        if (eng_transport_running()) {           /* (stopped: the header says SONG 3 already, D-1976) */
+            char *q = put(seq_msg_buf, "SONG ");
+            *q++ = (char)('1' + s);
+            put(q, " NEXT")[0] = 0;
+            ui_msg(seq_msg_buf, 1000);
+        }
+    }
     m1_patch_patterns();
     m1_pattern_now();
     ui_rows();
+}
+/* PLAY held + black key n: SONG song n (song_pick); STEPS, TRACKS pattern n (OCT under PLAY: 8 on), the owner 2026-12-18 */
+static void song_loop_key(uint32_t n)
+{
+    int b = seq_bk(n);
+    if (b < 0 || seq_black(n) >= (int)ENG_DRUM_ROWS)
+        return;
+    if (page == PAGE_SONG)
+        song_pick((uint32_t)b);
+    else if (eng_steps_count() && b < (int)ENG_PATTERNS)
+        seq_pattern_to(b);
 }
 /* SEQ held + REC on the SONG page: the entry at the cursor deleted, asked first (as seq_clear_press). MODERN: the whole
  * song cleared (CLEAR SONG 1? REC AGAIN), as STEPS' pattern is; one undo */

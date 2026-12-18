@@ -380,26 +380,62 @@ static void song_suite(void)
     check("  the same again: the cue taken back, its frame gone", eng_song_cued() < 0 && px(seq_grid_x(3) - 1u, GRID_Y + 1u) == C_BG
           && song_whole_diff() == 0u);
 
-    /* PLAY + a black key: its pattern loops from the end of the pass, the song left (D-1983); STEPS says S1 P02>P05 */
-    k = eng_pattern_playing((uint32_t)seq_module());
+    /* PLAY + black key n: song n, shown and on, from its first entry where the pass ends (SONG 3 NEXT); the key of the song
+     * that is on again: the song off, the pattern of the entry playing loops (the owner 2026-12-18, D-1983) */
+    while (eng_song_len(2) > 0)
+        (void)eng_song_delete(2, 0);
+    (void)eng_song_put(2, 0, 5, 0);                     /* (song 3: P06, P07) */
+    (void)eng_song_put(2, 1, 6, 0);
+    for (e = 7; e > 0 && eng_song_len((uint32_t)e) > 0; e--)
+        ;
     held_down(BTN_PLAY, 40u);
-    ct_key(ct_black(5), 1);
-    ct_key(ct_black(5), 0);
+    later(HL_VIEW_MS + 100u);
+    {
+        char s0[24], s1[24], s2[24];
+        uint32_t on = hl_label("song", 0, 0, 0, s0), three = hl_label("song", 0, 0, 2, s2), off = hl_label("song", 0, 0, (uint32_t)e, s1);
+        ok = hl_b == HL_PLAY && on == KM_ON && !strcmp(s0, "S1") && three == KM_PLAIN && !strcmp(s2, "S3") && e > 0 && off == KM_OFF
+             && on_screen_whole("S1") && on_screen_whole("S8");
+    }
+    held_snap("song-play-held");
+    ct_key(ct_black(2), 1);
+    ct_key(ct_black(2), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    head_layout(&h);
+    snprintf(m, sizeof m, "  SONG, song 1 playing: PLAY held names the songs (S1 lit, an empty one dim); + black key 3: %s, "
+             "song 3 shown and on (%s)", msg_until ? msg_text : "-", h.a);
+    check(m, ok && song_sel == 2u && eng_song() == 3 && msg_until && !strcmp(msg_text, "SONG 3 NEXT") && !strcmp(h.a, "SONG 3"));
+    held_snap("song-pick-next");
+    ok = song_until(5);
+    check("  .. at the end of the pass song 3 plays from its first entry (P06)", ok && eng_song_entry((uint32_t)seq_module()) == 0);
+    later(1100u);
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_black(2), 1);
+    ct_key(ct_black(2), 0);
     held_up(BTN_PLAY);
     later(HL_VIEW_MS);
     head_layout(&h);
-    check("  PLAY + black key 6: SONG 1 OFF at once, P06 queued (a dotted mark beside its row), the pattern playing goes on",
-          eng_song() == 0 && eng_pattern_queued((uint32_t)seq_module()) == 5 && !strcmp(h.a, "SONG 1 OFF") && song_dotted(5)
-          && eng_pattern_playing((uint32_t)seq_module()) == k && song_whole_diff() == 0u);
-    held_snap("song-loop-next");
+    k = eng_pattern_playing((uint32_t)seq_module());
+    check("  PLAY + black key 3 again: SONG 3 OFF, the pattern of the entry playing loops", eng_song() == 0 && eng_pattern() == k
+          && !strcmp(h.a, "SONG 3 OFF") && song_whole_diff() == 0u);
+    for (i = 0; i < 400u; i++)
+        blocks(1);
+    check("  .. and goes on looping past the pass's end", eng_pattern_playing((uint32_t)seq_module()) == k && eng_song() == 0);
+    k = eng_pattern_playing((uint32_t)seq_module());
+    held_down(BTN_PLAY, 40u);                           /* (back to song 1, shown; STEPS then) */
+    ct_key(ct_black(0), 1);
+    ct_key(ct_black(0), 0);
+    held_up(BTN_PLAY);
+    later(1100u);
+    ok = song_sel == 0u && eng_song() == 1;
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_black(0), 1);
+    ct_key(ct_black(0), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  PLAY + black key 1: song 1; again: song 1 off", ok && eng_song() == 0 && song_sel == 0u);
     tap(BTN_SEQ);
     later(100u);
-    head_layout(&h);
-    snprintf(m, sizeof m, "  STEPS meanwhile: %s > %s, the pattern in view (still the one playing) in the header", h.a, h.b);
-    check(m, page == PAGE_SEQ && steps_pat_head(&h, k, "1-16"));
-    held_snap("steps-song-left");
-    ok = song_until(5);
-    check("  .. at the end of the pass P06 loops", ok && eng_song() == 0);
 
     /* STEPS (the owner 2026-12-18, idea 4 with PLAY): PRESET loads nothing and says why; PLAY held names the patterns on
      * the black keys, the one playing lit; PLAY + black key n picks pattern n (a song playing: left at the end of the pass),
@@ -554,16 +590,36 @@ static void song_suite(void)
     tap(BTN_PLAY);
     later(100u);
 
-    /* PRESET on SONG: the song (while one plays, that one, from its first entry) (D-1984) */
+    /* PRESET on SONG loads nothing (NO PRESETS HERE); stopped, PLAY + black key n shows song n, on, and PLAY starts it
+     * there; the same key again: the song off, the pattern of the entry PLAY would have started from (the owner
+     * 2026-12-18, D-1984) */
+    tap(BTN_PLAY);                                      /* (stopped) */
+    later(100u);
     eng_song_set(1);
     tap(BTN_SEQ);
     later(100u);
     enc(6, 1);
-    check("  SONG, song 1 playing: PRESET one click shows song 2 and it plays (from its first entry at the end of the pass)",
-          page == PAGE_SONG && song_sel == 1u && eng_song() == 2);
-    enc(6, -1);
-    tap(BTN_PLAY);
+    check("  SONG, stopped: PRESET one click loads nothing, says only why (NO PRESETS HERE); song 1 stays",
+          page == PAGE_SONG && song_sel == 0u && eng_song() == 1 && msg_until && !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    later(1600u);
+    (void)eng_song_put(2, 0, 2, 0);                     /* (song 3: P03, P07 now) */
+    pt_play_black(2);
+    head_layout(&h);
+    check("  stopped, PLAY + black key 3: song 3 shown and on, the transport stopped, no message (the header says it)",
+          song_sel == 2u && eng_song() == 3 && !eng_transport_running() && !msg_until && !strcmp(h.a, "SONG 3"));
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_white(1), 1);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_PLAY);
     later(100u);
+    ok = song_cur == 1u;
+    pt_play_black(2);
+    head_layout(&h);
+    check("  .. entry 2 in the dotted frame, PLAY + black key 3 again: SONG 3 OFF, entry 2's pattern (P07) picked",
+          ok && eng_song() == 0 && eng_pattern() == 6 && eng_pattern_playing((uint32_t)seq_module()) == 6 && !strcmp(h.a, "SONG 3 OFF"));
+    while (eng_song_len(2) > 0)
+        (void)eng_song_delete(2, 0);
+    pt_play_black(0);
 
     /* ALGO: 16 entries on, up to the screen the song's end is on; the header's two sections (D-1988) */
     while (eng_song_len(0) < 20) {
