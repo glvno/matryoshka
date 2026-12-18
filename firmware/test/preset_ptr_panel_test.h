@@ -123,3 +123,41 @@ static void preset_ptr_suite(void)
         check("pointers: the 808 Kit has song 0 empty and pattern 2 bare", 0);
     pt_on = 0;
 }
+
+/* D-1678: a preset loaded on a device page never changes the selected pattern. A device with a VOICES row loads the patch
+ * again on every preset (poly_row_set), from the binary the FM-1 keeps in step with the engine: pattern 2 chosen on the SEQ
+ * page and a step entered in it stay through PRESET on the device page */
+static void preset_keeps_pattern_suite(void)
+{
+    const uint32_t nw = NW(4, 1, 43, STEP_VEL, 0);
+    uint32_t p, d = 0, r;
+    int mod = -1, k;
+    for (p = 0; p < N_PRESETS && mod < 0; p++) {
+        if (load_at(p) || eng_steps_count() <= 0)
+            continue;
+        pv_gen++;
+        pages_ensure();
+        for (d = 0; d < pg_ndev && mod < 0; d++)
+            for (r = 0; r < pg_dev[d].nrows && mod < 0; r++)
+                if (pg_dev[d].rows[2u * r] != 0xFFu && (pg_dev[d].rows[2u * r + 1u] & POLY_ROW)
+                    && (pg_dev[d].rows[2u * r + 1u] & 0x7Fu) == ENG_POLY_PARTS && dp_list(d) > 1u)
+                    mod = eng_steps_module(0);
+    }
+    check("selected pattern: a factory patch with a Steps track and a VOICES row with presets", mod >= 0);
+    if (mod < 0)
+        return;
+    d--;
+    page_set(PAGE_SEQ);
+    later(1500u);
+    enc(6, 1);                                          /* (PRESET on the SEQ page: pattern 2) */
+    check("  (pattern 2 chosen on the SEQ page)", eng_pattern() == 1);
+    check("  (a step entered in it)", eng_pattern_set_notes((uint32_t)mod, 1, &nw, 1) != 0);
+    tap(BTN_HOME);                                      /* (back to the device pages) */
+    later(600u);
+    pages_focus(d, 0);
+    for (k = 0; k < 2; k++) {
+        check("selected pattern: PRESET on the device page loads a preset", dev_preset_step(1) == 1);
+        check("  pattern 2 stays selected", eng_pattern() == 1);
+        check("  its step stays", ptr_holds((uint32_t)mod, 1, &nw, 1));
+    }
+}

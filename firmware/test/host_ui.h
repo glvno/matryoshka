@@ -482,6 +482,57 @@ static void m1_track_pattern_now(uint32_t mod, uint32_t pattern) { (void)pattern
 #include "../src/patlink.c"
 #undef m1_cur
 #undef m1_cur_len
+/* the Steps sections into pv_bin as the engine has them (the notes, the patterns and songs with the selected pattern, the
+ * P-locks; the clean linked patterns left out), as proto.c's m1_steps_write keeps m1_cur in step with every edit on the
+ * FM-1. A section that would not fit, or notes the binary's format cannot hold (ENG_WIDE), keeps the old one */
+static void host_steps_sync(void)
+{
+    static uint8_t rec[sizeof pv_bin];
+    uint32_t s, at, end, len, flag, j;
+    uint8_t *fl;
+    int n;
+    eng_patterns_omit(m1_pat_clean());
+    for (s = ENG_SEC_NOTES; s <= ENG_SEC_LOCKS; s++) {
+        fl = s == ENG_SEC_NOTES ? &pv_bin[6] : &pv_bin[7];
+        flag = s == ENG_SEC_NOTES ? 16u : s == ENG_SEC_PATTERNS ? ENG_FLAG_PATTERNS : ENG_FLAG_LOCKS;
+        if (pv_bin[1] < (s == ENG_SEC_NOTES ? 0u : s == ENG_SEC_PATTERNS ? 48u : 49u)
+            || (s != ENG_SEC_LOCKS && pv_bin[1] < ENG_WIDE && eng_notes_wide()))
+            continue;
+        at = eng_section_at(pv_bin, pv_len, s);
+        end = (*fl & flag) ? eng_section_at(pv_bin, pv_len, s + 1u) : at;
+        n = s == ENG_SEC_NOTES ? eng_notes_record(rec, sizeof rec)
+            : s == ENG_SEC_PATTERNS ? eng_patterns_record(rec, sizeof rec) : eng_locks_record(rec, sizeof rec);
+        if (!at || end < at || end > pv_len || n < 0 || (len = pv_len - (end - at) + (uint32_t)n) > sizeof pv_bin)
+            continue;
+        if (at + (uint32_t)n > end)                     /* (what follows moves: proto.c m1_splice) */
+            for (j = pv_len; j-- > end;)
+                pv_bin[j + at + (uint32_t)n - end] = pv_bin[j];
+        else
+            for (j = end; j < pv_len; j++)
+                pv_bin[j - (end - at - (uint32_t)n)] = pv_bin[j];
+        for (j = 0; j < (uint32_t)n; j++)
+            pv_bin[at + j] = rec[j];
+        pv_len = len;
+        *fl = (uint8_t)(n ? *fl | flag : *fl & ~flag);
+    }
+    eng_patterns_omit(0);
+}
+/* a poly group's setting into pv_bin, as main.c's poly_row_set into m1_cur: the voices and the unison load the patch again,
+ * which keeps the selected pattern, the song and the Steps edits (host_steps_sync) and the linked patterns (m1_pat_load).
+ * 0, or poly_patch_set's refusal */
+#include "../src/poly_edit.h"
+static int host_poly_set(uint32_t mod, uint32_t field, int32_t v)
+{
+    uint64_t priv = pl_priv;
+    int rc, reload = field == ENG_POLY_PARTS || field == ENG_POLY_UNISON;
+    if (reload)
+        host_steps_sync();
+    rc = poly_patch_set(pv_bin, pv_len, mod, field, v, eng_load);
+    if (reload)
+        m1_pat_load();
+    pl_priv = priv;
+    return rc;
+}
 #ifdef HOST_THRU_HOOK                       /* (the wasm build: what the SEQ page sounds through a track also goes to the page) */
 static void host_steps_thru(uint32_t module, uint32_t note, uint32_t vel);
 #define eng_steps_thru host_steps_thru
