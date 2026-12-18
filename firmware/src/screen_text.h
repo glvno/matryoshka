@@ -14,7 +14,9 @@
 #include <stdint.h>
 
 #define SCR_N 48u                        /* texts kept (a full device page has about 25) */
-#define SCR_CH 31u                       /* characters kept of each */
+#ifndef SCR_CH
+#define SCR_CH 31u                       /* characters kept of each (the host simulator keeps more: fm1_sim.c) */
+#endif
 #define SCR_PEND 8u                      /* texts announced for the next scanline */
 #ifndef SCR_POOL
 #define SCR_POOL                         /* (the device keeps them in the pool: modular.c) */

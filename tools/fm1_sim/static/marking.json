@@ -1,0 +1,595 @@
+{
+ "rule": "Walk-up: what a new owner needs in a first session to choose a sound, play it, start and stop, set the tempo, make a pattern (drum steps or step record), record a live take, switch patterns, keep the work (SAVE) and find the way back (HOME, the controls sheet). Manual-level: everything that refines a pattern (per-step detail, P-locks, conditions, ratchets, micro timing), arranges (songs), performs (fills, mutes, the palette), routes (arming, the environment, MIDI learn) or repairs in bulk (clear all, halve, shift).",
+ "rows": {
+  "accent": {
+   "mark": "manual",
+   "why": "named on the drum hint line, but not needed for a first beat",
+   "by": "owner 2026-12-13"
+  },
+  "adjust": {
+   "mark": "walk-up",
+   "why": "the quick start: turn a value",
+   "by": "proposed"
+  },
+  "arm": {
+   "mark": "manual",
+   "why": "needed only when the keys reach the wrong device or track",
+   "by": "owner 2026-12-13"
+  },
+  "arm-device": {
+   "mark": "manual",
+   "why": "a patch with several instruments needs it to play the second one",
+   "by": "owner 2026-12-13"
+  },
+  "arm-several": {
+   "mark": "manual",
+   "why": "layers and splits",
+   "by": "proposed"
+  },
+  "chord-add": {
+   "mark": "manual",
+   "why": "the Harmonizer's chord buttons",
+   "by": "proposed"
+  },
+  "chord-inversion": {
+   "mark": "manual",
+   "why": "the Harmonizer's inversion keys",
+   "by": "proposed"
+  },
+  "chord-quality": {
+   "mark": "manual",
+   "why": "the Harmonizer's chord buttons",
+   "by": "proposed"
+  },
+  "clear": {
+   "mark": "walk-up",
+   "why": "starting a track over is common in a first session",
+   "by": "owner 2026-12-13"
+  },
+  "clear-all": {
+   "mark": "manual",
+   "why": "bulk repair",
+   "by": "proposed"
+  },
+  "device-pages": {
+   "mark": "walk-up",
+   "why": "the quick start: a device's pages",
+   "by": "proposed"
+  },
+  "device-presets": {
+   "mark": "walk-up",
+   "why": "the quick start: a device's stored sounds",
+   "by": "proposed"
+  },
+  "devices": {
+   "mark": "walk-up",
+   "why": "the quick start's first row: move between the patch's devices",
+   "by": "proposed"
+  },
+  "drum-bank": {
+   "mark": "manual",
+   "why": "kits of more than 11 rows only",
+   "by": "proposed"
+  },
+  "drum-bank-seq": {
+   "mark": "manual",
+   "why": "kits of more than 8 rows",
+   "by": "proposed"
+  },
+  "env": {
+   "mark": "manual",
+   "why": "the environment: layers and routing",
+   "by": "proposed"
+  },
+  "env-arm": {
+   "mark": "manual",
+   "why": "the environment: layers",
+   "by": "proposed"
+  },
+  "env-first-page": {
+   "mark": "manual",
+   "why": "the environment",
+   "by": "proposed"
+  },
+  "env-presets": {
+   "mark": "manual",
+   "why": "the environment",
+   "by": "proposed"
+  },
+  "env-presets-algo": {
+   "mark": "manual",
+   "why": "the environment",
+   "by": "proposed"
+  },
+  "env-rows": {
+   "mark": "manual",
+   "why": "the environment",
+   "by": "proposed"
+  },
+  "fill": {
+   "mark": "manual",
+   "why": "performance: fills need FILL conditions first",
+   "by": "proposed"
+  },
+  "fill-latch": {
+   "mark": "manual",
+   "why": "performance: a latched fill",
+   "by": "proposed"
+  },
+  "fine": {
+   "mark": "manual",
+   "why": "fine adjustment",
+   "by": "proposed"
+  },
+  "fx-open": {
+   "mark": "walk-up",
+   "why": "reaching the effects: a natural first tweak, not needed to make music",
+   "by": "owner 2026-12-13"
+  },
+  "fx-switch": {
+   "mark": "manual",
+   "why": "effects on and off",
+   "by": "proposed"
+  },
+  "glo": {
+   "mark": "manual",
+   "why": "settings: count-in and quantize live there, but no first-session goal needs them",
+   "by": "owner 2026-12-13"
+  },
+  "held-chance-select": {
+   "mark": "manual",
+   "why": "per-step detail",
+   "by": "proposed"
+  },
+  "held-cond": {
+   "mark": "manual",
+   "why": "trig conditions",
+   "by": "proposed"
+  },
+  "held-micro": {
+   "mark": "manual",
+   "why": "micro timing",
+   "by": "proposed"
+  },
+  "held-ratchet": {
+   "mark": "manual",
+   "why": "ratchets",
+   "by": "proposed"
+  },
+  "held-row-offset": {
+   "mark": "manual",
+   "why": "per-row feel",
+   "by": "proposed"
+  },
+  "held-velocity": {
+   "mark": "manual",
+   "why": "per-step detail",
+   "by": "proposed"
+  },
+  "home": {
+   "mark": "walk-up",
+   "why": "the way back from anywhere",
+   "by": "proposed"
+  },
+  "learn-end": {
+   "mark": "manual",
+   "why": "MIDI learn",
+   "by": "proposed"
+  },
+  "learn-mode": {
+   "mark": "manual",
+   "why": "MIDI learn",
+   "by": "proposed"
+  },
+  "learn-row": {
+   "mark": "manual",
+   "why": "MIDI learn",
+   "by": "proposed"
+  },
+  "list-home": {
+   "mark": "manual",
+   "why": "patch buttons' page lists",
+   "by": "proposed"
+  },
+  "list-pages": {
+   "mark": "manual",
+   "why": "patch buttons' page lists",
+   "by": "proposed"
+  },
+  "lock-pages": {
+   "mark": "manual",
+   "why": "P-locks",
+   "by": "proposed"
+  },
+  "lock-rows": {
+   "mark": "manual",
+   "why": "P-locks",
+   "by": "proposed"
+  },
+  "menu-areas": {
+   "mark": "manual",
+   "why": "only to reach a setting",
+   "by": "owner 2026-12-13"
+  },
+  "menu-back": {
+   "mark": "walk-up",
+   "why": "the way out of the menu",
+   "by": "proposed"
+  },
+  "menu-pages": {
+   "mark": "manual",
+   "why": "only to reach a setting",
+   "by": "owner 2026-12-13"
+  },
+  "menu-patches": {
+   "mark": "manual",
+   "why": "a second way to change patch",
+   "by": "proposed"
+  },
+  "menu-run": {
+   "mark": "manual",
+   "why": "update and factory reset",
+   "by": "proposed"
+  },
+  "menu-save": {
+   "mark": "manual",
+   "why": "saving from the menu",
+   "by": "proposed"
+  },
+  "menu-scroll": {
+   "mark": "manual",
+   "why": "the GUIDE",
+   "by": "proposed"
+  },
+  "menu-set": {
+   "mark": "manual",
+   "why": "only to change a setting",
+   "by": "owner 2026-12-13"
+  },
+  "mute": {
+   "mark": "manual",
+   "why": "performance: mutes",
+   "by": "proposed"
+  },
+  "octave": {
+   "mark": "walk-up",
+   "why": "reach the notes you want",
+   "by": "proposed"
+  },
+  "out-35mm": {
+   "mark": "manual",
+   "why": "recording over USB audio",
+   "by": "proposed"
+  },
+  "palette": {
+   "mark": "manual",
+   "why": "performance recall",
+   "by": "proposed"
+  },
+  "palette-save": {
+   "mark": "manual",
+   "why": "performance recall",
+   "by": "proposed"
+  },
+  "patch": {
+   "mark": "walk-up",
+   "why": "choose a sound",
+   "by": "proposed"
+  },
+  "pattern": {
+   "mark": "walk-up",
+   "why": "switch patterns",
+   "by": "proposed"
+  },
+  "pattern-browse": {
+   "mark": "manual",
+   "why": "the pattern store",
+   "by": "proposed"
+  },
+  "pattern-copy": {
+   "mark": "walk-up",
+   "why": "a second pattern to switch to is easiest as a copy of the first",
+   "by": "owner 2026-12-13"
+  },
+  "pattern-double": {
+   "mark": "manual",
+   "why": "lengthening a pattern",
+   "by": "proposed"
+  },
+  "pattern-halve": {
+   "mark": "manual",
+   "why": "shortening a pattern",
+   "by": "proposed"
+  },
+  "pattern-load": {
+   "mark": "manual",
+   "why": "the pattern store",
+   "by": "proposed"
+  },
+  "pattern-new": {
+   "mark": "manual",
+   "why": "the pattern store",
+   "by": "proposed"
+  },
+  "pen": {
+   "mark": "manual",
+   "why": "view control",
+   "by": "proposed"
+  },
+  "play": {
+   "mark": "walk-up",
+   "why": "start and stop: the first thing anyone does",
+   "by": "proposed"
+  },
+  "play-once": {
+   "mark": "manual",
+   "why": "recording a whole take into a recorder",
+   "by": "proposed"
+  },
+  "rec": {
+   "mark": "walk-up",
+   "why": "record a live take, on any page",
+   "by": "proposed"
+  },
+  "rec-erase": {
+   "mark": "manual",
+   "why": "P-locks erased live",
+   "by": "proposed"
+  },
+  "rec-erase-notes": {
+   "mark": "manual",
+   "why": "erasing notes while recording",
+   "by": "proposed"
+  },
+  "rec-lock": {
+   "mark": "manual",
+   "why": "P-locks recorded live",
+   "by": "proposed"
+  },
+  "roll-keys": {
+   "mark": "walk-up",
+   "why": "play notes on the piano roll",
+   "by": "proposed"
+  },
+  "roll-pitch": {
+   "mark": "manual",
+   "why": "fine view control",
+   "by": "proposed"
+  },
+  "roll-view": {
+   "mark": "walk-up",
+   "why": "notes outside the 8 pitches shown are invisible without it",
+   "by": "owner 2026-12-13"
+  },
+  "row-drone": {
+   "mark": "manual",
+   "why": "per-step detail",
+   "by": "proposed"
+  },
+  "row-key": {
+   "mark": "walk-up",
+   "why": "pick the drum to program",
+   "by": "proposed"
+  },
+  "row-select": {
+   "mark": "manual",
+   "why": "a second way to pick a row",
+   "by": "proposed"
+  },
+  "save": {
+   "mark": "walk-up",
+   "why": "keep what you made",
+   "by": "proposed"
+  },
+  "seq": {
+   "mark": "walk-up",
+   "why": "the way into the sequencer",
+   "by": "proposed"
+  },
+  "seq-back": {
+   "mark": "walk-up",
+   "why": "the way out of the sequencer",
+   "by": "proposed"
+  },
+  "shift": {
+   "mark": "manual",
+   "why": "moving notes in time",
+   "by": "proposed"
+  },
+  "solo": {
+   "mark": "manual",
+   "why": "performance: solos",
+   "by": "proposed"
+  },
+  "song-add": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-back": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-cue": {
+   "mark": "manual",
+   "why": "the song queue",
+   "by": "proposed"
+  },
+  "song-delete": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-dup": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-entry": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-page": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-pattern": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-play": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-preset": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-repeat": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-sel": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "song-shift": {
+   "mark": "manual",
+   "why": "songs",
+   "by": "proposed"
+  },
+  "sr-accent": {
+   "mark": "manual",
+   "why": "accents in step record",
+   "by": "proposed"
+  },
+  "sr-back": {
+   "mark": "walk-up",
+   "why": "fix a wrong note while entering",
+   "by": "proposed"
+  },
+  "sr-back-sel": {
+   "mark": "manual",
+   "why": "drum grids of 10 rows or more",
+   "by": "proposed"
+  },
+  "sr-chord": {
+   "mark": "walk-up",
+   "why": "chords in step record",
+   "by": "owner 2026-12-13"
+  },
+  "sr-cursor": {
+   "mark": "manual",
+   "why": "moving the cursor without writing",
+   "by": "owner 2026-12-13"
+  },
+  "sr-end": {
+   "mark": "walk-up",
+   "why": "leave step record",
+   "by": "proposed"
+  },
+  "sr-keys": {
+   "mark": "walk-up",
+   "why": "write notes in step record",
+   "by": "proposed"
+  },
+  "sr-live": {
+   "mark": "manual",
+   "why": "from step record straight into a live take",
+   "by": "owner 2026-12-13"
+  },
+  "sr-preview-off": {
+   "mark": "manual",
+   "why": "note preview",
+   "by": "proposed"
+  },
+  "sr-preview-on": {
+   "mark": "manual",
+   "why": "note preview",
+   "by": "proposed"
+  },
+  "sr-rest": {
+   "mark": "walk-up",
+   "why": "rests in step record",
+   "by": "proposed"
+  },
+  "step": {
+   "mark": "walk-up",
+   "why": "drum steps on and off",
+   "by": "proposed"
+  },
+  "step-record": {
+   "mark": "walk-up",
+   "why": "enter a melody note by note",
+   "by": "proposed"
+  },
+  "step-record-there": {
+   "mark": "manual",
+   "why": "step record from a chosen step: editing",
+   "by": "proposed"
+  },
+  "steps-page": {
+   "mark": "manual",
+   "why": "only for patterns longer than 16 steps",
+   "by": "proposed (SimStatic's lean; the owner's 17 did not include it)"
+  },
+  "store": {
+   "mark": "manual",
+   "why": "storing a device's values as a preset",
+   "by": "proposed"
+  },
+  "take": {
+   "mark": "walk-up",
+   "why": "record notes live",
+   "by": "proposed"
+  },
+  "take-accent": {
+   "mark": "manual",
+   "why": "accents while recording",
+   "by": "proposed"
+  },
+  "take-erase": {
+   "mark": "manual",
+   "why": "erasing notes while recording",
+   "by": "proposed"
+  },
+  "tap-tempo": {
+   "mark": "manual",
+   "why": "a second way to set the tempo",
+   "by": "proposed"
+  },
+  "tempo": {
+   "mark": "walk-up",
+   "why": "set the tempo",
+   "by": "proposed"
+  },
+  "tie": {
+   "mark": "manual",
+   "why": "per-step detail",
+   "by": "proposed"
+  },
+  "track": {
+   "mark": "manual",
+   "why": "patches with several tracks only",
+   "by": "owner 2026-12-13"
+  },
+  "track-knobs": {
+   "mark": "walk-up",
+   "why": "length, rate and swing: swing is a first-session wish for many",
+   "by": "owner 2026-12-13"
+  },
+  "undo": {
+   "mark": "walk-up",
+   "why": "first sessions make mistakes; is undo something a new owner should find unaided?",
+   "by": "owner 2026-12-13"
+  }
+ }
+}

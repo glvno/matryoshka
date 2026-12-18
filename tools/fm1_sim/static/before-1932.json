@@ -1,0 +1,2148 @@
+{
+ "source": "tools/fm1_sim/static/analysis.json at 7c90fd4ba (sim/seq-goals before merging main: before #1926, #1927, #1932, #1933)",
+ "rows": {
+  "play": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "env",
+     "drum",
+     "drum-held",
+     "drum-rec",
+     "roll",
+     "step",
+     "live",
+     "song",
+     "song-playing",
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 2,
+   "median": 2.0,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "rec": {
+   "effort": {
+    "min": 8.0,
+    "median": 8.0,
+    "max": 8.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "env",
+     "live",
+     "song",
+     "song-playing",
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 2,
+   "median": 2,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "save": {
+   "effort": {
+    "min": 8.0,
+    "median": 9.0,
+    "max": 9.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "env",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 2,
+   "median": 2,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "home": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "env",
+     "drum",
+     "drum-held",
+     "drum-rec",
+     "roll",
+     "step",
+     "live",
+     "song",
+     "song-playing",
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 2,
+   "median": 2.0,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "glo": {
+   "effort": {
+    "min": 9.0,
+    "median": 10.0,
+    "max": 10.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "env",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 10.0,
+   "min": 2,
+   "median": 2,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "env": {
+   "effort": {
+    "min": 9.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 2,
+   "median": 2,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "seq": {
+   "effort": {
+    "min": 10.0,
+    "median": 12.0,
+    "max": 12.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 12.0,
+   "min": 2,
+   "median": 2.0,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "seq-back": {
+   "effort": {
+    "min": null,
+    "median": null,
+    "max": null,
+    "worst": []
+   },
+   "effort_nofold_max": null,
+   "min": null,
+   "median": null,
+   "max": null,
+   "named": "none",
+   "conveyance": "nowhere on the FM-1",
+   "mark": "walk-up"
+  },
+  "octave": {
+   "effort": {
+    "min": 11.0,
+    "median": 12.0,
+    "max": 28.6,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 17.0,
+   "min": 0,
+   "median": 2,
+   "max": 3,
+   "named": "some",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "drum-bank": {
+   "effort": {
+    "min": 13.0,
+    "median": 13.0,
+    "max": 13.0,
+    "worst": [
+     "device-kit"
+    ]
+   },
+   "effort_nofold_max": 13.0,
+   "min": 2,
+   "median": 2,
+   "max": 2,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "tempo": {
+   "effort": {
+    "min": 6.0,
+    "median": 12.5,
+    "max": 21.8,
+    "worst": [
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 16.0,
+   "min": 0,
+   "median": 2.0,
+   "max": 3,
+   "named": "some",
+   "conveyance": "transient (a message)",
+   "mark": "walk-up"
+  },
+  "tap-tempo": {
+   "effort": {
+    "min": 12.0,
+    "median": 21.8,
+    "max": 30.6,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 19.0,
+   "min": 2,
+   "median": 3.0,
+   "max": 4,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "manual"
+  },
+  "patch": {
+   "effort": {
+    "min": 5.0,
+    "median": 30.6,
+    "max": 39.4,
+    "worst": [
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 22.0,
+   "min": 0,
+   "median": 4,
+   "max": 5,
+   "named": "some",
+   "conveyance": "transient (a message)",
+   "mark": "walk-up"
+  },
+  "palette": {
+   "effort": {
+    "min": 13.0,
+    "median": 39.4,
+    "max": 48.2,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 25.0,
+   "min": 2,
+   "median": 5.0,
+   "max": 6,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "palette-save": {
+   "effort": {
+    "min": 21.8,
+    "median": 48.2,
+    "max": 57.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 28.0,
+   "min": 3,
+   "median": 6.0,
+   "max": 7,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "manual"
+  },
+  "store": {
+   "effort": {
+    "min": 8.0,
+    "median": 39.4,
+    "max": 57.0,
+    "worst": [
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 28.0,
+   "min": 1,
+   "median": 5.0,
+   "max": 7,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "manual"
+  },
+  "arm": {
+   "effort": {
+    "min": 39.4,
+    "median": 61.4,
+    "max": 65.8,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 31.0,
+   "min": 5,
+   "median": 7.5,
+   "max": 8,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "manual"
+  },
+  "mute": {
+   "effort": {
+    "min": 48.2,
+    "median": 70.2,
+    "max": 74.6,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 34.0,
+   "min": 6,
+   "median": 8.5,
+   "max": 9,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "solo": {
+   "effort": {
+    "min": 57.0,
+    "median": 79.0,
+    "max": 83.4,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 37.0,
+   "min": 7,
+   "median": 9.5,
+   "max": 10,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "play-once": {
+   "effort": {
+    "min": 65.8,
+    "median": 87.8,
+    "max": 92.2,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 40.0,
+   "min": 8,
+   "median": 10.5,
+   "max": 11,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "fill": {
+   "effort": {
+    "min": 74.6,
+    "median": 96.6,
+    "max": 101.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 43.0,
+   "min": 9,
+   "median": 11.5,
+   "max": 12,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "fill-latch": {
+   "effort": {
+    "min": 83.4,
+    "median": 105.4,
+    "max": 109.8,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 46.0,
+   "min": 10,
+   "median": 12.5,
+   "max": 13,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "undo": {
+   "effort": {
+    "min": 92.2,
+    "median": 114.2,
+    "max": 118.6,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 49.0,
+   "min": 11,
+   "median": 13.5,
+   "max": 14,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "walk-up"
+  },
+  "out-35mm": {
+   "effort": {
+    "min": 101.0,
+    "median": 123.0,
+    "max": 127.4,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec",
+     "live",
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 52.0,
+   "min": 12,
+   "median": 14.5,
+   "max": 15,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "devices": {
+   "effort": {
+    "min": 2.0,
+    "median": 11.0,
+    "max": 37.4,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 20.0,
+   "min": 0,
+   "median": 1.0,
+   "max": 4,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "device-pages": {
+   "effort": {
+    "min": 3.0,
+    "median": 9.0,
+    "max": 19.8,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 14.0,
+   "min": 0,
+   "median": 1.0,
+   "max": 2,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "device-presets": {
+   "effort": {
+    "min": 4.0,
+    "median": 10.0,
+    "max": 28.6,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 17.0,
+   "min": 0,
+   "median": 1.0,
+   "max": 3,
+   "named": "some",
+   "conveyance": "up front once (the quick start)",
+   "mark": "walk-up"
+  },
+  "adjust": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "power-on",
+     "device",
+     "device-kit",
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 0,
+   "median": 1.0,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "rec-lock": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 5.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "rec-erase": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "rec-erase-notes": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "learn-mode": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 9.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "fine": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 8.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "arm-device": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 10.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 10.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "arm-several": {
+   "effort": {
+    "min": 8.0,
+    "median": 8.0,
+    "max": 11.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "env-rows": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "env"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "env-first-page": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "env"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "env-presets": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "env"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "env-arm": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 5.0,
+    "worst": [
+     "env"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "fx-open": {
+   "effort": {
+    "min": 9.0,
+    "median": 28.6,
+    "max": 55.0,
+    "worst": [
+     "device-rec"
+    ]
+   },
+   "effort_nofold_max": 26.0,
+   "min": 1,
+   "median": 3,
+   "max": 6,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "roll-keys": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "step": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 5.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 0,
+   "median": 0,
+   "max": 1,
+   "named": "some",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "row-key": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 0,
+   "median": 0,
+   "max": 1,
+   "named": "some",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "row-select": {
+   "effort": {
+    "min": 12.0,
+    "median": 12.0,
+    "max": 12.0,
+    "worst": [
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 12.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "some",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "roll-view": {
+   "effort": {
+    "min": 6.0,
+    "median": 9.0,
+    "max": 12.0,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 12.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "roll-pitch": {
+   "effort": {
+    "min": 46.2,
+    "median": 46.2,
+    "max": 46.2,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 23.0,
+   "min": 5,
+   "median": 5,
+   "max": 5,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "pen": {
+   "effort": {
+    "min": 19.8,
+    "median": 37.4,
+    "max": 55.0,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 26.0,
+   "min": 2,
+   "median": 4.0,
+   "max": 6,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "drum-bank-seq": {
+   "effort": {
+    "min": 90.2,
+    "median": 90.2,
+    "max": 90.2,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 38.0,
+   "min": 10,
+   "median": 10,
+   "max": 10,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "track": {
+   "effort": {
+    "min": 8.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec",
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "pattern": {
+   "effort": {
+    "min": 9.0,
+    "median": 9.0,
+    "max": 90.2,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 38.0,
+   "min": 1,
+   "median": 1,
+   "max": 10,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "accent": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 0,
+   "median": 0,
+   "max": 1,
+   "named": "some",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "tie": {
+   "effort": {
+    "min": 99.0,
+    "median": 99.0,
+    "max": 99.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 41.0,
+   "min": 11,
+   "median": 11,
+   "max": 11,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "row-drone": {
+   "effort": {
+    "min": 107.8,
+    "median": 107.8,
+    "max": 107.8,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 44.0,
+   "min": 12,
+   "median": 12,
+   "max": 12,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "step-record": {
+   "effort": {
+    "min": 4.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "step-record-there": {
+   "effort": {
+    "min": 5.0,
+    "median": 8.0,
+    "max": 8.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "held-velocity": {
+   "effort": {
+    "min": 12.0,
+    "median": 125.4,
+    "max": 125.4,
+    "worst": [
+     "drum",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 50.0,
+   "min": 0,
+   "median": 14,
+   "max": 14,
+   "named": "some",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "held-chance-select": {
+   "effort": {
+    "min": 12.0,
+    "median": 134.2,
+    "max": 134.2,
+    "worst": [
+     "drum",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 53.0,
+   "min": 0,
+   "median": 15,
+   "max": 15,
+   "named": "some",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "held-cond": {
+   "effort": {
+    "min": 143.0,
+    "median": 143.0,
+    "max": 143.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 56.0,
+   "min": 16,
+   "median": 16,
+   "max": 16,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "held-ratchet": {
+   "effort": {
+    "min": 151.8,
+    "median": 151.8,
+    "max": 151.8,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 59.0,
+   "min": 17,
+   "median": 17,
+   "max": 17,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "held-micro": {
+   "effort": {
+    "min": 160.6,
+    "median": 160.6,
+    "max": 160.6,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 62.0,
+   "min": 18,
+   "median": 18,
+   "max": 18,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "held-row-offset": {
+   "effort": {
+    "min": 169.4,
+    "median": 169.4,
+    "max": 169.4,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 65.0,
+   "min": 19,
+   "median": 19,
+   "max": 19,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "lock-pages": {
+   "effort": {
+    "min": 12.0,
+    "median": 187.0,
+    "max": 187.0,
+    "worst": [
+     "drum",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 71.0,
+   "min": 0,
+   "median": 21,
+   "max": 21,
+   "named": "some",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "lock-rows": {
+   "effort": {
+    "min": 195.8,
+    "median": 195.8,
+    "max": 195.8,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 74.0,
+   "min": 22,
+   "median": 22,
+   "max": 22,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "song-page": {
+   "effort": {
+    "min": 7.0,
+    "median": 10.0,
+    "max": 10.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 10.0,
+   "min": 0,
+   "median": 0.5,
+   "max": 1,
+   "named": "some",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "pattern-new": {
+   "effort": {
+    "min": 8.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "pattern-load": {
+   "effort": {
+    "min": 9.0,
+    "median": 19.8,
+    "max": 19.8,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 14.0,
+   "min": 1,
+   "median": 2.0,
+   "max": 2,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "pattern-copy": {
+   "effort": {
+    "min": 10.0,
+    "median": 28.6,
+    "max": 28.6,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 17.0,
+   "min": 1,
+   "median": 3.0,
+   "max": 3,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "clear": {
+   "effort": {
+    "min": 11.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec",
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "walk-up"
+  },
+  "clear-all": {
+   "effort": {
+    "min": 72.6,
+    "median": 72.6,
+    "max": 107.8,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 44.0,
+   "min": 8,
+   "median": 8.0,
+   "max": 12,
+   "named": "none",
+   "conveyance": "transient (a message)",
+   "mark": "manual"
+  },
+  "pattern-browse": {
+   "effort": {
+    "min": 81.4,
+    "median": 81.4,
+    "max": 116.6,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 47.0,
+   "min": 9,
+   "median": 9.0,
+   "max": 13,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "pattern-double": {
+   "effort": {
+    "min": 11.0,
+    "median": 37.4,
+    "max": 37.4,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 20.0,
+   "min": 1,
+   "median": 4.0,
+   "max": 4,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "pattern-halve": {
+   "effort": {
+    "min": 19.8,
+    "median": 46.2,
+    "max": 46.2,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 23.0,
+   "min": 2,
+   "median": 5.0,
+   "max": 5,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "shift": {
+   "effort": {
+    "min": 28.6,
+    "median": 55.0,
+    "max": 55.0,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 26.0,
+   "min": 3,
+   "median": 6.0,
+   "max": 6,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "track-knobs": {
+   "effort": {
+    "min": 9.0,
+    "median": 116.6,
+    "max": 116.6,
+    "worst": [
+     "drum",
+     "drum-held",
+     "drum-rec"
+    ]
+   },
+   "effort_nofold_max": 47.0,
+   "min": 1,
+   "median": 13,
+   "max": 13,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "sr-keys": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 5.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "sr-preview-off": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "sr-chord": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "walk-up"
+  },
+  "sr-rest": {
+   "effort": {
+    "min": 8.0,
+    "median": 8.0,
+    "max": 8.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "sr-accent": {
+   "effort": {
+    "min": 9.0,
+    "median": 9.0,
+    "max": 9.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "sr-cursor": {
+   "effort": {
+    "min": 10.0,
+    "median": 10.0,
+    "max": 10.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 10.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "sr-back": {
+   "effort": {
+    "min": 11.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "sr-live": {
+   "effort": {
+    "min": 37.4,
+    "median": 37.4,
+    "max": 37.4,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 20.0,
+   "min": 4,
+   "median": 4,
+   "max": 4,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "sr-end": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "step"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "take": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "live"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 0,
+   "median": 0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "walk-up"
+  },
+  "take-accent": {
+   "effort": {
+    "min": 5.0,
+    "median": 34.4,
+    "max": 63.8,
+    "worst": [
+     "roll"
+    ]
+   },
+   "effort_nofold_max": 29.0,
+   "min": 0,
+   "median": 3.5,
+   "max": 7,
+   "named": "some",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "take-erase": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "live"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "song-entry": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-pattern": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.5,
+    "max": 5.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-add": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-dup": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "song-shift": {
+   "effort": {
+    "min": 4.0,
+    "median": 6.0,
+    "max": 8.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-repeat": {
+   "effort": {
+    "min": 4.0,
+    "median": 6.0,
+    "max": 8.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-play": {
+   "effort": {
+    "min": 10.0,
+    "median": 10.0,
+    "max": 10.0,
+    "worst": [
+     "song",
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 10.0,
+   "min": 1,
+   "median": 1.0,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-cue": {
+   "effort": {
+    "min": 11.0,
+    "median": 11.0,
+    "max": 11.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 11.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "song-sel": {
+   "effort": {
+    "min": 5.0,
+    "median": 7.0,
+    "max": 9.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-preset": {
+   "effort": {
+    "min": 5.0,
+    "median": 7.0,
+    "max": 9.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-delete": {
+   "effort": {
+    "min": 5.0,
+    "median": 7.0,
+    "max": 9.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time, repeated",
+   "mark": "manual"
+  },
+  "song-back": {
+   "effort": {
+    "min": 5.0,
+    "median": 7.0,
+    "max": 9.0,
+    "worst": [
+     "song-playing"
+    ]
+   },
+   "effort_nofold_max": 9.0,
+   "min": 0,
+   "median": 0.0,
+   "max": 0,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "menu-areas": {
+   "effort": {
+    "min": 5.0,
+    "median": 5.0,
+    "max": 5.0,
+    "worst": [
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 5.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "menu-pages": {
+   "effort": {
+    "min": 6.0,
+    "median": 6.0,
+    "max": 6.0,
+    "worst": [
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 6.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "menu-set": {
+   "effort": {
+    "min": 7.0,
+    "median": 7.0,
+    "max": 7.0,
+    "worst": [
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 7.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "all",
+   "conveyance": "just in time",
+   "mark": "manual"
+  },
+  "menu-patches": {
+   "effort": {
+    "min": 8.0,
+    "median": 8.0,
+    "max": 8.0,
+    "worst": [
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 8.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "menu-save": {
+   "effort": {
+    "min": 4.0,
+    "median": 4.0,
+    "max": 4.0,
+    "worst": [
+     "menu"
+    ]
+   },
+   "effort_nofold_max": 4.0,
+   "min": 1,
+   "median": 1,
+   "max": 1,
+   "named": "none",
+   "conveyance": "persistent (the sheet only)",
+   "mark": "manual"
+  },
+  "menu-back": {
+   "effort": {
+    "min": null,
+    "median": null,
+    "max": null,
+    "worst": []
+   },
+   "effort_nofold_max": null,
+   "min": null,
+   "median": null,
+   "max": null,
+   "named": "none",
+   "conveyance": "nowhere on the FM-1",
+   "mark": "walk-up"
+  }
+ },
+ "walkup_order": [
+  "undo",
+  "track-knobs",
+  "pattern",
+  "fx-open",
+  "patch",
+  "devices",
+  "pattern-copy",
+  "octave",
+  "device-presets",
+  "tempo",
+  "device-pages",
+  "seq",
+  "roll-view",
+  "clear",
+  "sr-back",
+  "save",
+  "rec",
+  "sr-rest",
+  "play",
+  "step-record",
+  "home",
+  "roll-keys",
+  "sr-chord",
+  "sr-keys",
+  "step",
+  "adjust",
+  "row-key",
+  "sr-end",
+  "take"
+ ],
+ "walkthrough": {
+  "counts": {
+   "A": {
+    "pass": 109,
+    "fail": 6,
+    "open": 0
+   },
+   "B": {
+    "pass": 104,
+    "fail": 11,
+    "open": 0
+   },
+   "C": {
+    "pass": 91,
+    "fail": 24,
+    "open": 0
+   },
+   "D": {
+    "pass": 102,
+    "fail": 0,
+    "open": 13
+   }
+  },
+  "fails": {
+   "B": [
+    [
+     "house",
+     "pattern-double"
+    ],
+    [
+     "rolls",
+     "held-ratchet"
+    ],
+    [
+     "jam",
+     "pattern-copy"
+    ],
+    [
+     "fill",
+     "pattern-copy"
+    ],
+    [
+     "fixnote",
+     "step-record-there"
+    ],
+    [
+     "tighten",
+     "undo"
+    ],
+    [
+     "overdub",
+     "undo"
+    ],
+    [
+     "keepsafe",
+     "pattern-new"
+    ],
+    [
+     "keepsafe",
+     "pattern-browse"
+    ],
+    [
+     "breakdown",
+     "mute"
+    ],
+    [
+     "breakdown",
+     "mute"
+    ]
+   ],
+   "C": [
+    [
+     "house",
+     "pattern-double"
+    ],
+    [
+     "house",
+     "steps-page"
+    ],
+    [
+     "house",
+     "track-knobs"
+    ],
+    [
+     "rolls",
+     "track-knobs"
+    ],
+    [
+     "rolls",
+     "held-ratchet"
+    ],
+    [
+     "jam",
+     "pattern-copy"
+    ],
+    [
+     "jam",
+     "pattern"
+    ],
+    [
+     "jam",
+     "pattern"
+    ],
+    [
+     "jam",
+     "pattern"
+    ],
+    [
+     "fill",
+     "pattern-copy"
+    ],
+    [
+     "fill",
+     "pattern"
+    ],
+    [
+     "skip",
+     "song-cue"
+    ],
+    [
+     "fixnote",
+     "step-record-there"
+    ],
+    [
+     "tighten",
+     "undo"
+    ],
+    [
+     "overdub",
+     "undo"
+    ],
+    [
+     "chorus",
+     "pattern"
+    ],
+    [
+     "chorus",
+     "track-knobs"
+    ],
+    [
+     "chorus",
+     "track-knobs"
+    ],
+    [
+     "chorus",
+     "track-knobs"
+    ],
+    [
+     "keepsafe",
+     "pattern-new"
+    ],
+    [
+     "keepsafe",
+     "track-knobs"
+    ],
+    [
+     "keepsafe",
+     "pattern-browse"
+    ],
+    [
+     "breakdown",
+     "mute"
+    ],
+    [
+     "breakdown",
+     "mute"
+    ]
+   ]
+  }
+ }
+}
