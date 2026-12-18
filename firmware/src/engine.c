@@ -1150,10 +1150,9 @@ typedef struct {
                                          * track's own render writes its byte, so the second core needs no lock */
 } eng_t;
 
-/* the slice of the pattern track t plays (one it has not got: trk_src while the track has that, else pattern 0), its first
- * note and count */
-#define TRK_S(t) ((E.pat_has[t] >> E.trk_src[t] & 1u) ? (uint32_t)E.trk_src[t] : 0u)
-#define TRK_P(t) ((E.pat_has[t] >> E.trk_pat[t] & 1u) ? (uint32_t)E.trk_pat[t] : TRK_S(t))
+/* the slice of the pattern track t plays (one it has not got: trk_src, a pattern the track has: pat_unhas sets it back to
+ * pattern 0 when that one goes), its first note and count */
+#define TRK_P(t) ((E.pat_has[t] >> E.trk_pat[t] & 1u) ? (uint32_t)E.trk_pat[t] : (uint32_t)E.trk_src[t])
 #define TRK_FIRST(t) E.pat_first[t][TRK_P(t)]
 #define TRK_N(t) PAT_N(t, TRK_P(t))
 #define PAT_N(t, p) (pat_end(t, p) - E.pat_first[t][p])
@@ -7626,11 +7625,18 @@ static void undo_touch(uint32_t t, uint32_t p);   /* (the undo, #333: below the 
 #define NW_SORT(w) (NW_AT(w) << 9 | NW_NOTE(w) << 2 | (NW_VEL(w) == 0u) << 1 | ENG_IS_TIME(w))
 #define NW_MARKED(w) (NW_VEL(w) && NW_CODE(w) == ENG_NOTE_COND)
 static void pat_from(uint32_t t, uint32_t p, uint32_t s);
+/* track t no longer has pattern p: a pattern it has not got that played p plays its pattern 1 */
+static void pat_unhas(uint32_t t, uint32_t p)
+{
+    E.pat_has[t] &= ~((uint64_t)1u << p);
+    if (E.trk_src[t] == p)
+        E.trk_src[t] = 0;
+}
 static int trk_put_at(uint32_t t, uint32_t p, uint32_t *w, uint32_t n)
 {
     uint32_t i, j, k, s;
     undo_touch(t, p);
-    if (!(E.pat_has[t] >> p & 1u) && p == E.trk_pat[t] && (s = TRK_S(t)) != 0u)
+    if (!(E.pat_has[t] >> p & 1u) && p == E.trk_pat[t] && (s = E.trk_src[t]) != 0u)
         pat_from(t, p, s);                        /* (the first edit of a pattern picked from another, D-1990: its length,
                                                    * rate, swing and locks come along) */
     for (i = 1; i < n; i++)                       /* insertion sort by (step, note), its condition word, then its timing word, after it */
@@ -7964,7 +7970,7 @@ void eng_pattern_drop(uint32_t module, uint32_t p)
         return;
     t = E.node[module].trk;
     (void)trk_put_at(t, p, &none, 0);            /* (its notes go, the slices after it move down) */
-    E.pat_has[t] &= ~((uint64_t)1u << p);
+    pat_unhas(t, p);
     E.pat_len[t][p] = 0;
     E.pat_rate[t][p] = 0xFFu;
     E.trk_lkey[t] = -2;
@@ -8651,7 +8657,7 @@ static void undo_restore(const uint32_t *s, uint32_t n)
         }
         (void)pat_put(t, p, &s[e + 2u], nw);
         if (!(s[e] >> 14 & 1u))
-            E.pat_has[t] &= ~((uint64_t)1u << p);
+            pat_unhas(t, p);
         E.pat_len[t][p] = (uint8_t)(s[e] >> 16);
         E.pat_rate[t][p] = (uint8_t)(s[e] >> 24);
         E.trk_lkey[t] = -2;
