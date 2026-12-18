@@ -876,7 +876,7 @@ static void held_suite(void)
           ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;
-        char nm[40];
+        char nm[40], pv[24];
         int mod;
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
@@ -885,12 +885,13 @@ static void held_suite(void)
         seq_name(seq_trk, nm);
         printf("      (STEPS: %s > %s, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
         held_snap("ha-steps-drum");
+        snprintf(pv, sizeof pv, "PATTERN %d: 1-16", eng_pattern_playing((uint32_t)mod) + 1);
         check("H-A on STEPS, two levels as a device page's (the owner 2026-12-18): the track (a gold dash per row of its "
-              "grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 steps), one bar; no pattern, no set "
-              "word, no rate, no info line, no hint line",
+              "grid, SELECT's row lit) > the pattern in view and the steps on screen (PATTERN 1: 1-16, a sky dash per 16 "
+              "steps), one bar; no set word, no rate, no info line, no hint line",
               mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
               && (seq_map() >= 0 ? h.nd == seq_rl_n && h.cd == seq_rl_first() + seq_row : h.nd == 8u && h.cd == seq_row)
-              && !strcmp(h.b, "1-16") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
+              && !strcmp(h.b, pv) && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
               && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) != P_SAND && !on_screen("P01") && !on_screen("TRACK ")
               && steps_no_hint());
         {                                               /* SELECT: the first section's columns alone */
@@ -923,9 +924,10 @@ static void held_suite(void)
                 head_layout(&h);
                 held_snap("ha-steps-drum-32");
                 printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.b, h.cg + 1u, h.ng, msg_until ? msg_text : "free");
-                check("  H-A pagination (D-1945): ALGO to the second 16: the second section reads 17-32, its second sky dash "
-                      "lit, only its columns of the header sent, and no top-bar toast says it",
-                      seq_len(mod) == 32 && !strcmp(h.b, "17-32") && h.ng == 2u && h.cg == 1u && seq_pg == 1u && !msg_until
+                snprintf(pv, sizeof pv, "PATTERN %d: 17-32", eng_pattern_playing((uint32_t)mod) + 1);
+                check("  H-A pagination (D-1945): ALGO to the second 16: the second section reads PATTERN 1: 17-32, its "
+                      "second sky dash lit, only its columns of the header sent, and no top-bar toast says it",
+                      seq_len(mod) == 32 && !strcmp(h.b, pv) && h.ng == 2u && h.cg == 1u && seq_pg == 1u && !msg_until
                       && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
                 enc(1, 1);
                 later(100u);

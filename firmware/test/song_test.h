@@ -26,6 +26,25 @@ static int song_partial_ok(void)
     song_px = lcd_px;
     return song_whole_diff() == 0u;
 }
+/* PLAY held, black key b (0-based) pressed and let go, PLAY let go */
+static void pt_play_black(int b)
+{
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_black(b), 1);
+    ct_key(ct_black(b), 0);
+    later(100u);
+    held_up(BTN_PLAY);
+    blocks(2);                                          /* (stopped: a track that waits takes it at its next block) */
+    later(100u);
+}
+/* STEPS' second section as the header has it now: PATTERN 3: 1-16, or P3: 1-16 where that does not fit beside the track */
+static int steps_pat_head(const head_t *h, int pat, const char *range)
+{
+    char a[32], b[32];
+    snprintf(a, sizeof a, "PATTERN %d: %s", pat + 1, range);
+    snprintf(b, sizeof b, "P%d: %s", pat + 1, range);
+    return !strcmp(h->b, a) || !strcmp(h->b, b);
+}
 /* a key tapped alone (or with the buttons held) */
 static void song_key_tap(uint32_t n)
 {
@@ -376,8 +395,8 @@ static void song_suite(void)
     tap(BTN_SEQ);
     later(100u);
     head_layout(&h);
-    snprintf(m, sizeof m, "  STEPS meanwhile: %s > %s, the pattern not in the header (the owner 2026-12-18)", h.a, h.b);
-    check(m, page == PAGE_SEQ && !strstr(h.a, "P0") && !strstr(h.b, "P0"));
+    snprintf(m, sizeof m, "  STEPS meanwhile: %s > %s, the pattern in view (still the one playing) in the header", h.a, h.b);
+    check(m, page == PAGE_SEQ && steps_pat_head(&h, k, "1-16"));
     held_snap("steps-song-left");
     ok = song_until(5);
     check("  .. at the end of the pass P06 loops", ok && eng_song() == 0);
@@ -425,8 +444,8 @@ static void song_suite(void)
     held_snap("steps-pattern-started");
     later(1100u);
     head_layout(&h);
-    check("  .. then the header is the track > the steps on screen again, no pattern", !msg_until && !strcmp(h.b, "1-16")
-          && !on_screen("PATTERN 0"));
+    check("  .. then the header is the track > the pattern in view (the one started) and the steps on screen again",
+          !msg_until && steps_pat_head(&h, e, "1-16") && on_screen(h.b));
     tap(BTN_PLAY);
     later(100u);
     held_down(BTN_PLAY, 40u);
@@ -445,6 +464,93 @@ static void song_suite(void)
     held_up(BTN_PLAY);
     later(1100u);
     check("  PLAY + black key 10 (past the eight on its keys): nothing", eng_pattern() == 0 && !msg_until);
+
+    /* PLAY + black key n on a pattern a track has not got: it starts from the pattern in view, the one its grid shows, not
+     * pattern 1, so it doubles as "copy to the next slot" (the owner 2026-12-18, D-1990); a track that has n plays its own;
+     * the copy is made by the first edit, the original stays as it was */
+    if (eng_steps_count() >= 2) {
+        uint32_t keep[TRACK_NOTES_MAX], m0 = (uint32_t)eng_steps_module(0), m1 = (uint32_t)eng_steps_module(1), j;
+        const uint32_t *w;
+        int n3, n1, l3, lk3, had3 = eng_pattern_has(m0, 2), had1;
+        head_t h2;
+        char want[32];
+        seq_select(0);
+        for (j = 4; j < 8u; j++) {                      /* (P05..P08: none on track 1; track 2 gets P05 of its own) */
+            eng_pattern_drop(m0, j);
+            eng_pattern_drop(m1, j);
+        }
+        n1 = eng_pattern_notes(m1, 0, &w);
+        memcpy(keep, w, 4u * (uint32_t)n1);
+        (void)eng_pattern_put_notes(m1, 4, keep, (uint32_t)n1);
+        had1 = eng_pattern_has(m1, 4);
+        pt_play_black(2);                               /* P03 in view on track 1, with notes P01 has not got and its own
+                                                         * length */
+        eng_steps_toggle(m0, 5, 50, STEP_VEL);
+        (void)eng_pattern_shape(m0, 2, 12, (uint32_t)eng_pattern_rt(m0, 2));
+        (void)eng_lock_set(m0, 2, 5, m0, STEPS_P_GATE, 0, 1 << 15, 1);
+        n3 = eng_pattern_notes(m0, 2, &w);
+        memcpy(keep, w, 4u * (uint32_t)n3);
+        l3 = eng_steps_len(m0);
+        lk3 = eng_locks_list(m0, 2, 0, 0);
+        later(1100u);
+        pt_play_black(4);
+        snprintf(m, sizeof m, "  stopped, P03 in view, PLAY + black key 5 (track 1 has no P05): %s", msg_until ? msg_text : "-");
+        check(m, eng_pattern_playing(m0) == 4 && !eng_pattern_has(m0, 4) && eng_pattern_slice(m0) == 2
+              && eng_steps_len(m0) == l3 && l3 == 12 && msg_until && !strcmp(msg_text, "PATTERN 05: COPY OF 03"));
+        check("  .. track 2, which has its own P05, plays that", had1 && eng_pattern_playing(m1) == 4 && eng_pattern_slice(m1) == 4);
+        later(1100u);
+        head_layout(&h2);
+        snprintf(want, sizeof want, "1-%d", l3);
+        snprintf(m, sizeof m, "  .. the header: %s > %s (the pattern in view and the steps on screen)", h2.a, h2.b);
+        check(m, steps_pat_head(&h2, 4, want) && on_screen(h2.b));
+        check("  .. the header's whole PATTERN 5: shown where it fits beside the track", !strncmp(h2.b, "PATTERN 5: ", 11));
+        eng_steps_mute(m0, 1);
+        ui_dirty = 2;
+        later(100u);
+        head_layout(&h2);
+        snprintf(m, sizeof m, "  .. the track muted (its name and MUTED wider): %s > %s, never cut", h2.a, h2.b);
+        snprintf(want, sizeof want, "P5: 1-%d", l3);
+        check(m, strstr(h2.a, "MUTED") && !strcmp(h2.b, want) && on_screen(want));
+        eng_steps_mute(m0, 0);
+        ui_dirty = 2;
+        later(100u);
+        eng_steps_toggle(m0, 7, 50, STEP_VEL);
+        check("  an edit makes P05 from P03 (its notes with the edit, its length and locks), P03 as it was",
+              eng_pattern_has(m0, 4) && eng_pattern_notes(m0, 4, &w) == n3 + 1 && eng_steps_len(m0) == 12
+              && eng_locks_list(m0, 4, 0, 0) == lk3 && lk3 > 0
+              && eng_pattern_notes(m0, 2, &w) == n3 && !memcmp(w, keep, 4u * (uint32_t)n3) && eng_locks_list(m0, 2, 0, 0) == lk3);
+        pt_play_black(0);                               /* from P01, as before */
+        later(1100u);
+        pt_play_black(6);
+        snprintf(m, sizeof m, "  P01 in view, PLAY + black key 7: %s, as before", msg_until ? msg_text : "-");
+        check(m, eng_pattern_slice(m0) == 0 && msg_until && !strcmp(msg_text, "PATTERN 07: COPY OF 01"));
+        later(1100u);
+        pt_play_black(2);                               /* running, P03 in view: track 1 takes P06 at once, its pass going on */
+        later(1100u);
+        tap(BTN_PLAY);
+        blocks(40);
+        later(100u);
+        pt_play_black(5);
+        snprintf(m, sizeof m, "  running, P03 in view, PLAY + black key 6: %s, track 1 on it at once (its pass goes on)",
+                 msg_until ? msg_text : "-");
+        check(m, eng_pattern_playing(m0) == 5 && eng_pattern_queued(m0) < 0 && eng_pattern_slice(m0) == 2
+              && !strcmp(msg_text, "PATTERN 06: COPY OF 03") && eng_steps_len(m0) == 12);
+        eng_steps_toggle(m0, 9, 50, STEP_VEL);
+        check("  .. an edit before the pass ends: in P06, P03 as it was", eng_pattern_has(m0, 5)
+              && eng_pattern_notes(m0, 2, &w) == n3 && !memcmp(w, keep, 4u * (uint32_t)n3) && eng_pattern_notes(m0, 5, &w) == n3 + 1);
+        tap(BTN_PLAY);
+        later(100u);
+        pt_play_black(0);
+        later(1100u);
+        for (j = 4; j < 8u; j++) {
+            eng_pattern_drop(m0, j);
+            eng_pattern_drop(m1, j);
+        }
+        if (!had3)
+            eng_pattern_drop(m0, 2);
+        ui_dirty = 2;
+        later(100u);
+    }
     tap(BTN_PLAY);
     later(100u);
 

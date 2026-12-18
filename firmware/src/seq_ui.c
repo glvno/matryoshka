@@ -142,6 +142,7 @@ static uint8_t seq_shown_mark = 0xFFu;  /* ... and its ARM / REC (seq_bar_mark) 
 static uint8_t seq_shown_sr = 0xFFu;    /* ... and its STEP n (step record's cursor + 1, 0 none) */
 static uint8_t seq_shown_lo = 0xFEu;    /* ... and the roll's pitches (its lowest; 0xFF a drum grid) */
 static uint8_t seq_shown_ed = 0xFFu;    /* ... and the edited dot at its left (m1_edited, #1931) */
+static uint8_t seq_bar_part;            /* MODERN: seq_bar draws only the header's sections that changed (seq_poll) */
 static uint8_t seq_pat_wait;            /* MODERN: the pattern picked + 1 while it waits for the end of the pass (said again
                                          * when it starts: PATTERN 03), 0 none */
 
@@ -2473,6 +2474,15 @@ static __attribute__((noinline)) int tk_target(uint32_t m, uint32_t k, int track
                 *pg = &pg_page[d], *r = i;
     return *pg ? TK_SRC : TK_SETBY;
 }
+/* an edit of the pattern the track plays but has not got, picked from another one it has (D-1990): the pattern made from
+ * that first (eng_locks_pattern: its notes, length, rate, swing and locks), into the patch and the editor; a pattern
+ * playing its pattern 1 stays as before (its values are the track's) */
+static void seq_make_picked(uint32_t m)
+{
+    int p = eng_pattern_playing(m);
+    if (p > 0 && !eng_pattern_has(m, (uint32_t)p) && eng_pattern_slice(m) > 0 && eng_locks_pattern(m) >= 0)
+        seq_sync((int)m);
+}
 static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int track)   /* (track, MODERN's ENV held: the track's
                                                  * own values, whatever the pattern playing) */
 {
@@ -2488,6 +2498,8 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
         return;
     m = (uint32_t)mod;
     j = TK_PAR[k];
+    if (!track && k < 3u)
+        seq_make_picked(m);
     p = eng_pattern_playing(m);
     own = (tk = tk_target(m, k, track, &pg, &r)) == TK_OWN;
     put(t, NAME[k])[0] = 0;
@@ -2554,6 +2566,8 @@ static void seq_swing_note_on(int mod, int32_t clicks, int track)   /* (track, M
     if (mod < 0 || !clicks)
         return;
     m = (uint32_t)mod;
+    if (!track)
+        seq_make_picked(m);
     p = eng_pattern_playing(m);
     own = !track && p > 0 && eng_pattern_has(m, (uint32_t)p);
     if (!own && row_set_by(m, STEPS_P_SWING))
@@ -2808,8 +2822,9 @@ static void seq_bar(void)
     seq_shown_sr = (uint8_t)(sr_on ? sr_k + 1u : 0u);
     seq_shown_lo = seq_bar_lo();
     seq_shown_ed = (uint8_t)(m1_edited != 0);
-    if (ctl_modern) {                            /* MODERN: the device page's header (seq_head) */
-        head_draw(1);
+    if (ctl_modern) {                            /* MODERN: the device page's header (seq_head); from seq_poll only the
+                                                  * sections that changed (a pattern taken: PATTERN 4: 1-16) */
+        head_draw(!seq_bar_part);
         return;
     }
     *p = 0;
@@ -2852,11 +2867,12 @@ static const ppage_t *seq_lock_page(void)
     uint32_t n = seq_lpg ? seq_lock_pages(l, PG_PAGES) : 0;
     return seq_lpg && seq_lpg <= n ? &pg_page[l[seq_lpg - 1u]] : 0;
 }
-/* the pattern whose locks the grid shows: the one the track plays, or its pattern 1 when it has not got that one */
+/* the pattern whose locks the grid shows: the one the track plays, or, when it has not got that one, its pattern 1 or the
+ * one it was picked from (D-1990) */
 static uint32_t seq_lock_pat(int mod)
 {
-    int p = eng_pattern_playing((uint32_t)mod);
-    return p > 0 && eng_pattern_has((uint32_t)mod, (uint32_t)p) ? (uint32_t)p : 0u;
+    int p = eng_pattern_slice((uint32_t)mod);
+    return p > 0 ? (uint32_t)p : 0u;
 }
 /* the lock view (ui.c seq_lv) as the held step and ALGO's stop now ask, before each draw (panel.c panel_draw_now): on a
  * device page's stop that page is put in focus (the focus before it kept) and drawn whole; ALGO to another page moves
@@ -3914,14 +3930,14 @@ static __attribute__((noinline)) void seq_draw(int full)
     p = put(p, num);
     p = put(p, "  RATE ");
     {                                            /* (the pattern's own rate and swing, else the track's) */
-        uint32_t b = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod));
+        uint32_t b = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod));
         int32_t sw = b >> 4 != 15u ? (int32_t)ENG_SWING_PCT(b >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16;
         p = put_param(p, &DEFS[T_STEPS], STEPS_P_RATE, (b & 15u) != 15u ? (int32_t)(b & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE));
         if (sw > 50) {                           /* (and the SWING NOTE it plays, #1930: SW 68% 8THS) */
             p = put(p, "  SW ");
             fmt_int(num, sw);
             p = put(p, num);
-            p = put(put(p, "% "), eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS);
+            p = put(put(p, "% "), eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod)) ? MSG_8THS : MSG_16THS);
         }
     }
     *p = 0;
@@ -4209,12 +4225,16 @@ static int seq_br_draw(int full)
 }
 /* the patch's pattern p (0..63): running, every track takes it where the longest track's pass ends, else at once; a song
  * playing is left then (MODERN). Said in the bar: PATTERN 03, NEXT while it waits (MODERN: said again when it starts,
- * seq_pat_wait), COPY OF 01 where the track has not got it */
+ * seq_pat_wait), COPY OF 01 where the track has not got it. MODERN: a track that has not got p plays the pattern in view,
+ * the one its grid shows, and takes p at once (eng_pattern_set_view, D-1990): COPY OF 03 */
 static void seq_pattern_to(int p)
 {
     char m[32], *q;
     int mod, nx;
-    eng_pattern_set((uint32_t)p);
+    if (ctl_modern)
+        eng_pattern_set_view((uint32_t)p);
+    else
+        eng_pattern_set((uint32_t)p);
     if (ctl_modern && eng_song())               /* (MODERN: PLAY + a black key, as on SONG, leaves the song at the end of
                                                  * the pass) */
         eng_song_set(0);
@@ -4225,7 +4245,10 @@ static void seq_pattern_to(int p)
     if (ctl_modern)
         seq_pat_wait = (uint8_t)(nx ? p + 1 : 0);
     q = put(put2(put(m, "PATTERN "), p + 1), !ctl_modern && eng_song() ? " (SONG PLAYS)" : nx ? " NEXT" : "");
-    if ((ctl_modern || !eng_song()) && p > 0 && mod >= 0 && !eng_pattern_has((uint32_t)mod, (uint32_t)p))
+    if (ctl_modern && p > 0 && mod >= 0 && !eng_pattern_has((uint32_t)mod, (uint32_t)p))
+        q = put2(put(q, ": COPY OF "), eng_pattern_slice((uint32_t)mod) + 1);   /* (the pattern in view; while a song plays,
+                                                 * the one in view at the switch, D-1990) */
+    else if (!eng_song() && p > 0 && mod >= 0 && !eng_pattern_has((uint32_t)mod, (uint32_t)p))
         q = put(q, ": COPY OF 01");             /* (#582: a pattern the track has not got plays its pattern 1, and an edit
                                                  * makes it from that first) */
     q[0] = 0;
@@ -4939,10 +4962,13 @@ static void seq_poll(void)
     if (page == PAGE_SEQ && !seq_lv && eng_steps_count() && (seq_pat_state() != seq_shown_pat || seq_bar_mark() != seq_shown_mark
         || seq_shown_sr != (uint8_t)(sr_on ? sr_k + 1u : 0u) || seq_shown_lo != seq_bar_lo()
             || seq_shown_ed != (uint8_t)(m1_edited != 0)) && !ui_yielding
-        && !(msg_until && (int32_t)(fm1_ms - msg_until) < 0))
+        && !(msg_until && (int32_t)(fm1_ms - msg_until) < 0)) {
+        seq_bar_part = 1;
         header_draw();                           /* (a pattern taken at the end of a pass, a song's next entry, REC ended
                                                   * by PLAY or a stop (#395), step record's cursor, the roll's pitches,
                                                   * the edited dot: the bar, once a message on it is over) */
+        seq_bar_part = 0;
+    }
     if (page != PAGE_SEQ) {
         kbd_was = -1;
         return;
@@ -5086,9 +5112,10 @@ static void seq_trk_head(head_t *h)
     }
 }
 /* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942). STEPS as a device page's, SELECT's and ALGO's
- * things alone (the owner 2026-12-18: no pattern; PLAY held names it on the keys): the track in view (ARM / REC, MUTED:
- * dim), a gold dash per row of the grid's track (a drum list's rows; the roll's eight pitches on screen), the selected one
- * lit > the steps on screen (1-16; in step record STEP 05/16), a sky dash per 16 steps, the page on screen lit. SONG the
+ * things alone (PLAY held names the patterns on the keys): the track in view (ARM / REC, MUTED: dim), a gold dash per row
+ * of the grid's track (a drum list's rows; the roll's eight pitches on screen), the selected one lit > the pattern in view
+ * and the steps on screen (PATTERN 1: 1-16, the owner 2026-12-18; in step record STEP 05/16), a sky dash per 16 steps,
+ * the page on screen lit. SONG the
  * same (D-1988): SONG 1 (dim with OFF while the pattern plays instead), a gold dash per row on screen, the selected one
  * lit > the 16 entries on screen, a sky dash per 16. An entry held or in hand: ENTRY 05, a gold dash per entry on screen,
  * its own lit (SELECT then picks the next entry) */
@@ -5188,11 +5215,23 @@ static void seq_head(head_t *h)
             q = put2(put(h->b, "STEP "), (int)sr_k + 1);
             *q++ = '/';
             fmt_int(q, len);
-        } else {
-            fmt_int(h->b, seq_pg * 16 + 1);
-            q = h->b + str_len(h->b);
+        } else {                                 /* (PATTERN 3: 17-32, the pattern in view, D-1975; where it fits, its
+                                                  * width as with the widest digits, so ALGO's pages redraw that section
+                                                  * alone; where it does not fit beside the track: P3: 17-32) */
+            char n[4], r[12];
+            int32_t room = 240 - 14 * 2 - 12 - 2 * (int32_t)LK_AD - (int32_t)text_w(&FONT_H, h->a, -1), w;
+            fmt_int(n, eng_pattern_playing((uint32_t)mod) + 1);
+            fmt_int(r, seq_pg * 16 + 1);
+            q = r + str_len(r);
             *q++ = '-';
             fmt_int(q, last < len ? last : len);
+            put(put(put(h->b, "PATTERN "), n), ": 00-00")[0] = 0;
+            w = (int32_t)text_w(&FONT_H, h->b, -1);
+            put(put(put(put(h->b, "PATTERN "), n), ": "), r)[0] = 0;
+            if (w <= room)
+                h->bmin = (uint8_t)w;
+            else if ((int32_t)text_w(&FONT_H, h->b, -1) > room)
+                put(put(put(put(h->b, "P"), n), ": "), r)[0] = 0;
         }
     }
 }
