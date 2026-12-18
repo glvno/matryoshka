@@ -55,11 +55,6 @@ static void leds_panel(void)                        /* a patch button's LED: lit
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
         fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
 }
-static void leds_octave(void)                       /* OCT- / OCT+ breathe while the octave is shifted */
-{
-    host_led_set(fm1_led_breath, BTN_OCT_DOWN, octave < 0);
-    host_led_set(fm1_led_breath, BTN_OCT_UP, octave > 0);
-}
 static void leds_avail(void)                        /* HOME and the patch buttons the patch uses glow dimly (GLO > SYSTEM > PANEL > LEDS) */
 {
     int on = cfg.leds != 0;
@@ -633,7 +628,7 @@ static int row_here(uint32_t i, uint32_t s)
     const uint8_t *l;
     for (t = 0; t < 2u; t++)
         for (u = 0; u < 2u; u++)
-            for (l = u ? CTL_UNLISTED[t][s] : CTL_SHEET[t][s]; *l != CTL_END; l++)
+            for (l = u ? CTL_UNLISTED[CTL_LAYOUT][t][s] : CTL_SHEET[CTL_LAYOUT][t][s]; *l != CTL_END; l++)
                 if (CTL_LINE_ROW[*l] == i && (!((c = CTL_COND[*l]) & 127u) || !HC_FN[c & 127u]() != !(c >> 7)))
                     return 1;
     return 0;
@@ -977,10 +972,11 @@ static void write_seq(FILE *f)
             own_rt = p ? E.pat_rate[trk][p] & 15u : 15u;
             own_sw = p ? (uint32_t)E.pat_rate[trk][p] >> 4 : 15u;
             nn = eng_pattern_notes((uint32_t)mod, p, &w);
-            fprintf(f, "%s\n      \"%u\": {\"own_length\": %u, \"own_rate\": %s%s%s, \"own_swing\": %d, \"length\": %d, \"rate\": \"%s\", \"swing\": %d, \"notes\": ",
+            fprintf(f, "%s\n      \"%u\": {\"own_length\": %u, \"own_rate\": %s%s%s, \"own_swing\": %d, \"length\": %d, \"rate\": \"%s\", \"swing\": %d, \"swing8\": %d, \"notes\": ",
                     k++ ? "," : "", (unsigned)p + 1u, (unsigned)own_len, own_rt < 9u ? "\"" : "", own_rt < 9u ? RATE[own_rt] : "null", own_rt < 9u ? "\"" : "",
                     own_sw < ENG_SWINGS ? (int)ENG_SWING_PCT(own_sw) : 0, own_len ? (int)own_len : (int)tl,
-                    RATE[own_rt < 9u ? own_rt : (uint32_t)tr], own_sw < ENG_SWINGS ? (int)ENG_SWING_PCT(own_sw) : (int)ts);
+                    RATE[own_rt < 9u ? own_rt : (uint32_t)tr], own_sw < ENG_SWINGS ? (int)ENG_SWING_PCT(own_sw) : (int)ts,
+                    eng_swing8((uint32_t)mod, p) > 0);   /* (SWING NOTE 8THS: the swing moves the off-beat eighths, #1930) */
             write_notes(f, w, nn > 0 ? nn : 0);
             fputc('}', f);
         }
@@ -1054,7 +1050,8 @@ static void write_state(const char *path, int ok_lines, int bad_line)
     if (!f)
         return;
     pages_ensure();
-    fprintf(f, "{\n  \"actions_applied\": %d,\n  \"bad_action_line\": %d,\n  \"patch_slot\": %u,\n  \"patch\": ", ok_lines, bad_line, (unsigned)cur_preset + 1u);
+    fprintf(f, "{\n  \"layout\": \"%s\",\n  \"actions_applied\": %d,\n  \"bad_action_line\": %d,\n  \"patch_slot\": %u,\n  \"patch\": ", CTL_LAYOUT_NAME[CTL_LAYOUT],
+            ok_lines, bad_line, (unsigned)cur_preset + 1u);   /* (layout: the controls in use, FM1_SIM_LAYOUT) */
     json_str(f, patch_label);
     fprintf(f, ",\n  \"page\": %u,\n  \"card\": %u,\n  \"menu_page\": %u,\n  \"octave\": %d,\n", (unsigned)page, (unsigned)help_on, (unsigned)menu_pg, (int)octave);
     {
@@ -1394,6 +1391,12 @@ int main(int argc, char **argv)
         heard = fopen(argv[4], "w");
     if (getenv("FM1_SIM_WAV") && getenv("FM1_SIM_WAV_FROM") && !serving)
         wav_from = (uint32_t)atoi(getenv("FM1_SIM_WAV_FROM"));   /* (the audio of the actions from that line on) */
+    {                                                   /* the controls layout (#552): MODERN, the image the installer puts on
+                                                         * with its legacy box unticked (D-1962); FM1_SIM_LAYOUT=legacy LEGACY.
+                                                         * The host build keeps both, cfg.layout picks, as the host tests do */
+        const char *l = getenv("FM1_SIM_LAYOUT");
+        cfg.layout = l && !strcmp(l, "legacy") ? 0u : 1u;
+    }
     host_pt_init();                                     /* the pattern store on and empty, as a new FM-1's (#901) */
     /* power-on, as main.c: the bank's first patch, the quick start over its first page (D-247) */
     if (load_at(0))

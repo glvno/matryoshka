@@ -17,11 +17,11 @@ sensitivity, not prediction: bounded simulators match people's overall accuracy,
 Tomlin & Linzen, arXiv 2610.24232)."""
 import base64, json, os, random, re, subprocess, tempfile, time
 
+import goals as G
 import perceive as P
 import server as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MANUAL = os.path.join(S.ROOT, "build", "fm1_sim", "manual.md")
 DEFAULTS = {
     "k": P.K_GLANCE,        # glance items (Sperling 1960; Cowan 2001)
     "n_words": P.N_WORDS,   # longer text is a card until read
@@ -129,7 +129,7 @@ def image(png):
 
 # ---- the printed manual and the coach
 def manual_text():
-    return open(MANUAL).read()
+    return open(G.manual_path()).read()           # (the layout in use's sheet: goals.py use_layout)
 
 
 def manual_pages(text, page_lines=DEFAULTS["page_lines"]):

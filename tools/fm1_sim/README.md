@@ -97,6 +97,10 @@ Owner ruling, 2026-12-13: once a flaw in how the FM-1 conveys a control or a beh
 
 ## The goals
 
+The simulator runs MODERN's controls, the firmware the installer puts on with its legacy box unticked ([D-1962](../../docs/ledger/device-ui.md#D-1962)); the state file names the layout. Each goal is written for one layout (`goals.py` `layout`): its prefix and `selftest.py`'s routes are that layout's gestures. Every goal below but the MODERN ones was written for LEGACY, so `run.py`, `grade.py` and `selftest.py` run it on LEGACY's controls (`FM1_SIM_LAYOUT=legacy`) with LEGACY's printed sheet (`build/fm1_sim/manual-legacy.md`); `selftest.py` marks those checks `(LEGACY)`, and the senses, bounded, hearing and side-by-side checks, which play LEGACY goals' prefixes, too. `build.sh` writes both sheets: MODERN's (`manual.md`: every control alone, a line per held button, the destructive combinations, [D-1950](../../docs/ledger/device-ui.md#D-1950)) and LEGACY's. The known gaps carry the layouts they were established on (`known_gaps.json` `layouts`); all of them are LEGACY's so far.
+
+The MODERN goals (the study of 2026-12-18): `twobeats`, two beats on the 909 KIT as two patterns, switched there and back while it plays (PLAY held + a black key picks the pattern); `hatsout`, a shuffle on a house beat and its hats dropped out and back (the knob row, SEQ held + a black key mutes a row).
+
 `patch`, `preset`, `layer`, `tempo` and `rowboat` are the first goals. `layer` can't be reached on 1.43: no factory patch has two instruments to layer.
 
 The sequencer goals say what a musician would set out to do, and the owner picks the way: a beat (`beat`, `house`, `rolls`), playing live with it (`jam`, `fill`, `breakdown`), songs (`arrange`, `skip`), keeping a groove (`keepsafe`) and, on the synth's piano roll, fixing and recording (`fixnote`, `tighten`, `octave`, `overdub`, `countin`, `chorus`).

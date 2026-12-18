@@ -7,6 +7,8 @@ run.json and summary.json; measures.py leaves the tips' rows out of its discover
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import goals as G  # noqa: E402
 
 
 def load():
@@ -23,10 +25,10 @@ def condition(bounded, manual):
 
 
 def tips(goal, cond, gaps=None):
-    """The gaps that apply to a run of goal in condition cond: [{id, row, tip}]"""
-    rows = route_rows(goal)
+    """The gaps that apply to a run of goal in condition cond, on the goal's layout: [{id, row, tip}]"""
+    rows, lay = route_rows(goal), G.layout(goal)
     return [{"id": g["id"], "row": g.get("row"), "tip": g["tip"]} for g in (gaps if gaps is not None else load())
-            if cond in g["conditions"] and ((g.get("row") and g["row"] in rows) or goal in g.get("goals", []))]
+            if cond in g["conditions"] and lay in g["layouts"] and ((g.get("row") and g["row"] in rows) or goal in g.get("goals", []))]
 
 
 TOLD = "A friend who owns an FM-1 told you this, and you remember it:"

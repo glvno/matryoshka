@@ -507,6 +507,71 @@ def check(goal, st, st0, t0, d, lines):
         mute_end = [e[3] for e in st["trace"] if e[1] == "mute" and e[2] == 0][-1]
         o.update(longest_breakdown_ms=longest, all_back=mute_end == 0 and keyset(playing(tr)) == main, stopped=stopped_after(st, t0))
         return longest >= 1700 and o["all_back"] and not o["stopped"], o
+
+    if goal == "twobeats":
+        # two different beats (each a kick and a snare or clap, 3 hits or more), heard one, the other, the first again
+        # while it ran, as the patterns were then; both kept to the end, still playing
+        tr = drum(st)
+        if not tr:
+            return False, {"drum_track": False}
+        k = kinds(tr)
+        beat = lambda ks: len(ks) >= 3 and bool({n for _, n in ks} & k["kick"]) and bool({n for _, n in ks} & k["back"])
+        then = history(d, lines, st, st0, t0, drum)
+        pl = [x for x in pass_patterns(st, t0)[1] if x[1] is not None]
+        stops = [e[0] for e in after(st, t0, ("run",)) if e[2] == 0]
+        runs = []                                   # [pattern, what each of its passes played then] in turn; None: a stop
+        for i, (t, p) in enumerate(pl):              # (a pattern edited while it plays changes from pass to pass)
+            if i and any(pl[i - 1][0] < s <= t for s in stops):
+                runs.append(None)                   # (a switch across a stop is not one while it plays)
+            t1 = (pl[i + 1][0] - 1) if i + 1 < len(pl) else (st["trace"][-1][0] if st["trace"] else t)
+            pats = then(t1)
+            ks = frozenset(keyset(pats.get(str(p)) or pats["1"]))
+            if runs and runs[-1] and runs[-1][0] == p:
+                runs[-1][1].append(ks)
+            else:
+                runs.append([p, [ks]])
+        # pattern a, then b, then a again, all while it ran: a's beat as it was left, b's as it was left, a's as it came back,
+        # each a beat, b's unlike either (a pattern picked but never changed plays the same beat)
+        back = any(None not in runs[i:i + 3] and runs[i][0] == runs[i + 2][0] and beat(runs[i][1][-1]) and beat(runs[i + 1][1][-1])
+                   and beat(runs[i + 2][1][0]) and runs[i + 1][1][-1] not in (runs[i][1][-1], runs[i + 2][1][0]) for i in range(len(runs) - 2))
+        kept = {frozenset(keyset(p)) for p in tr["patterns"].values() if beat(keyset(p))}
+        o.update(beats_kept=len(kept), there_and_back=back, heard_in_turn=len(runs), running=bool(st["transport_running"]),
+                 patterns={n: len(p["notes"]) for n, p in tr["patterns"].items()})
+        return back and len(kept) >= 2 and o["running"], o
+
+    if goal == "hatsout":
+        # the start's steps as they were, a shuffle you hear on them at the end, the hats (and only they) silent while the
+        # rest plays for 1.7 s or more (a muted row, another pattern or the hats taken out by hand), all back, never stopped
+        tr, tr0 = drum(st), drum(st0)
+        k = kinds(tr)
+        rows = [r["note"] for r in tr["rows"]]
+        main = keyset(playing(tr0))
+        used = {n for _, n in main}
+        hats, rest = k["hat"] & used, used - k["hat"]
+        then = history(d, lines, st, st0, t0, drum)
+        cuts = sorted({e[0] for e in after(st, t0, ("notes",)) if e[2] == 0})
+        parts = []
+        for a, b, pat, mute in segments(st, t0):
+            edges = [a] + [c for c in cuts if a < c < b] + [b]
+            parts += [(x, y, pat, mute) for x, y in zip(edges, edges[1:])]
+        longest, run = 0, 0
+        for a, b, pat, mute in parts:
+            pats = then(a)
+            notes = {n for _, n in keyset(pats.get(str(pat)) or pats["1"])} if pat else used
+            heard = {n for n in notes if not mute & 1 and not (n in rows and mute & (2 << rows.index(n)))}
+            if rest <= heard and not heard & hats:
+                run += b - a
+                longest = max(longest, run)
+            else:
+                run = 0
+        p = playing(tr)
+        moved = [n for n in p["notes"] if n["n"] in hats and n["s"] < p["length"] and n["s"] % (4 if p.get("swing8") else 2) == (2 if p.get("swing8") else 1)]
+        late = [n["m"] for n in p["notes"] if n["n"] in hats and n["s"] % 2 == 1]
+        shuffle = (p["swing"] >= 56 and bool(moved)) or (bool(late) and sum(late) / len(late) >= 2)
+        mute_end = [e[3] for e in st["trace"] if e[1] == "mute" and e[2] == 0][-1]
+        o.update(longest_hats_out_ms=longest, swing=p["swing"], swing_8ths=bool(p.get("swing8")), shuffle=shuffle,
+                 steps_kept=keyset(p) == main, all_back=mute_end == 0, stopped=stopped_after(st, t0))
+        return longest >= 1700 and shuffle and o["steps_kept"] and o["all_back"] and not o["stopped"], o
     raise SystemExit("no such goal: " + goal)
 
 
@@ -517,6 +582,7 @@ def plen(d):
 
 def main():
     goal = sys.argv[1]
+    G.use_layout(goal)                              # (replayed on the layout the goal is written for)
     d = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions", "latest")
     lines = [ln for ln in open(os.path.join(d, "actions.txt")).read().splitlines() if ln.strip()]
     n0 = plen(d)
@@ -530,7 +596,7 @@ def main():
     out = {"goal": goal, "reached": bool(reached), "actions": len(acts), "said": done, "seen": seen}
     if log:                                         # how well the FM-1 conveyed its controls (measures.py): measures.json
         run = next((json.load(open(os.path.join(d, f))) for f in ("run.json", "summary.json") if os.path.exists(os.path.join(d, f))), {})
-        manual = os.path.join(HERE, "..", "..", "build", "fm1_sim", "manual.md")
+        manual = G.manual_path()
         m = M.compute(goal, d, st, out, replay=lambda ls: replay(d, ls, "route"), sim=SIM,
                       manual_text=open(manual).read() if run.get("manual", True) and run.get("mode") != "bounded" and os.path.exists(manual) else None)
         json.dump(m, open(os.path.join(d, "measures.json"), "w"), indent=1)

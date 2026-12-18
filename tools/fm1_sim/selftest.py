@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Proves grade.py's checks without an agent: for each goal, an owner's actions that reach it and actions that do not,
 each played after the goal's prefix as a session in build/fm1_sim/selftest/, then graded.
+Each goal's routes are its layout's gestures (goals.py layout): a LEGACY goal's run on LEGACY's controls, marked
+(LEGACY) in the output. The owner's senses, the bounded owner, hearing and the side-by-side sessions are proved on
+LEGACY goals' prefixes, so on LEGACY too (marked so); MODERN's own checks are its goals' routes and its sheet.
   tools/fm1_sim/selftest.py [GOAL...]   exits 1 when a check says the wrong thing"""
 import json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from goals import (BLACK, CHORDS, GOOD_RIFF, WHITE, chord, held_step, prefix, row, seqheld, step_entry, steps, tap)  # noqa: E402
+from goals import (BLACK, CHORDS, GOOD_RIFF, WHITE, chord, held_step, layout, prefix, row, seqheld, step_entry, steps, tap)  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "..", "build", "fm1_sim", "selftest")
 KIT909 = ["press HOME", "down HOME", "turn PRESET 17", "up HOME", "press SEQ"]
@@ -33,6 +36,14 @@ CHORUS_SONG = ["press SEL", "turn K1 1", "turn K1 -1", "turn K3 1", "turn SELECT
 MELODY = [8, 10, 12, 13, 15, 13, 12, 10]
 WAIT0, ODUB0 = 1115, 1795       # (when the first re-played chord and the overdub's first note fall: tuned by trying)
 WILD = row(1) + steps([2, 3, 5]) + ["turn K1 4"] + row(2) + steps([1, 2, 3, 4]) + ["wait 1000"]
+
+
+def pick(n):                    # MODERN: PLAY held + black key n, pattern n (D-1990)
+    return ["down PLAY"] + tap(BLACK[n - 1]) + ["up PLAY"]
+
+
+BEAT_A = ["press SEQ"] + row(1) + steps([1, 9]) + row(3) + steps([5, 13])   # (MODERN, from the 909 KIT's device page: kick 1, 3; clap 2, 4)
+BEAT_B = row(1) + steps([4, 7, 11]) + row(4) + steps(range(1, 17, 2))       # (the pattern in view changed: more kicks, eighth hats)
 
 CASES = {   # goal: (actions that reach it, actions that do not)
     "patch": (["press HOME", "down HOME", "turn PRESET 2", "up HOME"], ["press HOME"]),
@@ -61,6 +72,12 @@ CASES = {   # goal: (actions that reach it, actions that do not)
     "keepsafe": (["down FX", "press SAVE", "up FX"] + WILD + seqheld(["press SEL"]) + ["press SEL", "wait 2000"], ["down FX", "press SAVE", "up FX"] + WILD),
     "breakdown": (seqheld(tap(BLACK[0]) + tap(BLACK[3])) + ["wait 2500"] + seqheld(tap(BLACK[0]) + tap(BLACK[3])) + ["wait 1000"],
                   seqheld(tap(BLACK[0])) + ["wait 2500"] + seqheld(tap(BLACK[0])) + ["wait 1000"]),
+    # MODERN (the 2026-12-18 study): PLAY held + black key n picks pattern n (D-1990); a pattern the track has not got plays
+    # pattern 1 until an edit makes it from that (COPY OF 01); SEQ held + a black key on a drum grid mutes that row
+    "twobeats": (BEAT_A + ["press PLAY", "wait 2500"] + pick(2) + ["wait 2500"] + BEAT_B + ["wait 2500"] + pick(1) + ["wait 2500"],
+                 BEAT_A + ["press PLAY", "wait 2500"] + pick(2) + ["wait 2500"] + BEAT_B + ["wait 2500"]),
+    "hatsout": (["turn K3 6"] + seqheld(tap(BLACK[3])) + ["wait 2500"] + seqheld(tap(BLACK[3])) + ["wait 1000"],
+                seqheld(tap(BLACK[3])) + ["wait 2500"] + seqheld(tap(BLACK[3])) + ["wait 1000"]),
 }
 HOUSE1 = row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps([3, 7, 11, 15]) + row(5) + steps([4, 8, 12, 16])
 COND_4_4 = 17                   # held step + K4 clicks from OFF to 4:4 (OFF, FILL, NOT FILL, PRE, NOT PRE, NEI, NOT NEI, 1ST, NOT 1ST, 1:2 ..)
@@ -117,6 +134,19 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                ("the riff at double speed (16ths), swung", ["turn PRESET 1", "press REC"] + step_entry([8, 8, 11, 13, 15, 13, 11, 8] * 2) + ["press REC", "turn K3 10"] + CHORUS_SONG, False)],
     "keepsafe": [("a copy to wreck, then back to pattern 1", seqheld(["press SAVE"]) + ["wait 2500"] + WILD + ["turn PRESET -1", "wait 2500"], True),
                  ("a copy wrecked straight away (#1927: the edits land in the copy, playing at once)", seqheld(["press SAVE"]) + WILD + ["turn PRESET -1", "wait 2500"], True)],
+    "twobeats": [("a copy on TRACKS (SAVE held + white key 2), edited, switched there and back", BEAT_A + ["press PLAY", "wait 2500", "press ENV", "down SAVE"]
+                  + tap(WHITE[1]) + ["up SAVE", "press ENV"] + pick(2) + ["wait 2500"] + BEAT_B + ["wait 2500"] + pick(1) + ["wait 2500"] + pick(2) + ["wait 2500"], True),
+                 ("pattern 2 picked but never changed: the same beat twice", BEAT_A + ["press PLAY", "wait 2500"] + pick(2) + ["wait 2500"] + pick(1) + ["wait 2500"], False),
+                 ("switched while stopped, not while it plays", BEAT_A + ["press PLAY", "wait 2500", "press PLAY"] + pick(2) + BEAT_B + ["press PLAY", "wait 2500", "press PLAY"]
+                  + pick(1) + ["press PLAY", "wait 2500"], False),
+                 ("the first beat changed into the second (one pattern)", BEAT_A + ["press PLAY", "wait 2500"] + BEAT_B + ["wait 2500"] + BEAT_B + ["wait 2500"], False)],
+    "hatsout": [("the hats taken out by hand and put back", ["turn K3 6"] + row(4) + steps(range(1, 17)) + ["wait 2500"] + steps(range(1, 17)) + ["wait 1000"], True),
+                ("the hats muted, never back", ["turn K3 6"] + seqheld(tap(BLACK[3])) + ["wait 2500"], False),
+                ("the whole track muted (SEQ held + black key 1 on a device page)", ["turn K3 6", "press HOME"] + seqheld(tap(BLACK[0])) + ["wait 2500"]
+                 + seqheld(tap(BLACK[0])) + ["wait 1000"], False),
+                ("the hats' row cleared for good", ["turn K3 6"] + row(4) + steps(range(1, 17)) + ["wait 2500"], False),
+                ("stopped for the breakdown", ["turn K3 6", "press PLAY"] + seqheld(tap(BLACK[3])) + ["press PLAY", "wait 2500"]
+                 + seqheld(tap(BLACK[3])) + ["wait 1000"], False)],
     "breakdown": [("the clap soloed", seqheld(tap(WHITE[2])) + ["wait 2500"] + seqheld(tap(WHITE[2])) + ["wait 1000"], True),
                   ("a clap-only pattern and back", seqheld(["press SAVE"]) + ["wait 2500"] + row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15])
                    + ["wait 2500", "turn PRESET -1", "wait 2500"], True),
@@ -125,6 +155,14 @@ ALT = {     # goal: other routes a musician might take: (name, actions, reaches 
                   ("taken out, never put back", row(1) + steps([1, 5, 9, 13]) + row(4) + steps([3, 7, 11, 15]) + ["wait 2500"], False),
                   ("the whole track muted (from a device page)", ["press HOME"] + seqheld(tap(BLACK[0])) + ["wait 2500"] + seqheld(tap(BLACK[0])) + ["wait 1000"], False)],
 }
+
+
+def legacy_env(on):
+    """The simulators this process starts on LEGACY's controls (on) or MODERN's (goals.py use_layout's variable)"""
+    if on:
+        os.environ["FM1_SIM_LAYOUT"] = "legacy"
+    else:
+        os.environ.pop("FM1_SIM_LAYOUT", None)
 
 
 def session(goal, kind, acts):
@@ -222,7 +260,7 @@ def senses():
     quiet = lambda t: "A sequence plays" not in t and ("you hear: silence" in t or "dying away, then silence" in t)
     out = [("stopped: PLAY red, silence going on", "PLAY red" in said[1] and quiet(said[1]), said[1]),
            ("PLAY pressed: PLAY green, the bassline heard going on", "PLAY green, breathing" in said[2] and "A sequence plays these, in order: C4" in said[2], said[2]),
-           ("OCT+: its light breathes", "breathing: OCT+" in said[4], said[4]),
+           ("OCT+: its light glows (one octave up, oct_leds.h)", "glowing dimly: OCT+" in said[4] and "OCT+" not in said[3], said[4]),
            ("at OCT+ 1, C5 is key 8 and C4 is no key", "keysdown 8" in act and "no key plays C4" in said[6], said[6]),
            ("back at octave 0, F3 is key 1", act.count("keysdown 1") == 1, said[8]),
            ("GLO's light lit on its page", "lit: GLO" in said[9], said[9]),
@@ -257,6 +295,34 @@ def senses():
     out += [("the owner has the controls sheet", "## The controls sheet" in with_m and "SEQ held + FX" in with_m and "<!--" not in with_m, ""),
             ("--no-manual: no sheet, and told so", "## The controls sheet" not in without and "You have no manual." in without, "")]
     return out
+
+
+def modern_senses():
+    """MODERN, the layout the simulator starts in: the state says so, the owner's printed sheet is MODERN's (D-1950), PLAY
+    held on STEPS names the patterns on its key side (D-1991) and picks one with a black key (D-1990). Each: (what, ok, said)"""
+    sim = os.path.join(HERE, "..", "..", "build", "fm1_sim", "fm1_sim")
+    d = os.path.join(OUT, "senses-modern")
+    os.makedirs(d, exist_ok=True)
+
+    def drawn(acts):                                 # the state the actions leave, and the texts drawn on the settled screen
+        open(d + "/a.txt", "w").write("".join(a + "\n" for a in acts))
+        subprocess.run([sim, d + "/a.txt", d + "/s.ppm", d + "/s.json", d + "/h.txt", d + "/t.ppm"],
+                       env=dict(os.environ, FM1_SIM_DRAWN=d + "/d.json", FM1_SIM_DRAWN_SETTLED=d + "/t.json"), capture_output=True)
+        return json.load(open(d + "/s.json")), [x["s"] for x in json.load(open(d + "/d.json"))["texts"]]
+    st, _ = drawn([])
+    kit = prefix("twobeats") + ["press SEQ"] + row(1) + steps([1, 9])
+    held, texts = drawn(kit + ["down PLAY", "wait 1200"])
+    picked, _ = drawn(kit + pick(3))
+    src = open(os.path.join(HERE, "run.py")).read()
+    ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
+    exec(src[:src.index("\ndef main(")], ns)
+    m = ns["agent_prompt"](True)
+    return [("power-on: the simulator runs MODERN's controls", st["layout"] == "MODERN", st["layout"]),
+            ("the owner's sheet is MODERN's: its TRACKS tab and PLAY's role, no LEGACY line", "### TRACKS: on TRACKS" in m
+             and "- **PLAY held + the keys**: pattern" in m and "SEQ held + FX" not in m and "<!--" not in m, ""),
+            ("PLAY held on STEPS: its key side names the patterns", held["page"] == 8 and {"P01", "P02"} <= set(texts), str(texts)),
+            ("PLAY held + black key 3 on STEPS, stopped: pattern 3 at once, the transport still stopped",
+             picked["tracks"][0]["playing"] == 3 and not picked["transport_running"], str(picked["tracks"][0]["playing"]))]
 
 
 SESSIONS = os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions")
@@ -577,29 +643,38 @@ def parallel():
 def main():
     if sys.argv[1:2] == ["--scripted"]:            # (one of parallel()'s sessions, in a process of its own)
         goal, script, _ = PAR[sys.argv[2]]
+        legacy_env(layout(goal) == "legacy")
         _, grade = scripted(sys.argv[2], goal, script)
         print(json.dumps({"reached": grade["reached"]}))
         return
     names = sys.argv[1:] or list(CASES)
     bad = 0
     if not sys.argv[1:] or "senses" in names:
-        for what, ok, txt in senses():
+        for what, ok, txt in modern_senses():
             bad += not ok
             print("%-4s senses     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
+        legacy_env(True)                            # (on LEGACY goals' prefixes: LEGACY's controls)
+        for what, ok, txt in senses():
+            bad += not ok
+            print("%-4s senses     (LEGACY) %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
+        legacy_env(False)
         names = [n for n in names if n != "senses"]
     for part, f in (("bounded", bounded), ("parallel", parallel), ("hearing", hearing)):
         if not sys.argv[1:] or part in names:
+            legacy_env(True)
             for what, ok, txt in f():
                 bad += not ok
-                print("%-4s %-10s %s%s" % ("ok" if ok else "BAD", part, what, "" if ok else "   <- " + txt[:300]))
+                print("%-4s %-10s (LEGACY) %s%s" % ("ok" if ok else "BAD", part, what, "" if ok else "   <- " + txt[:300]))
+            legacy_env(False)
             names = [n for n in names if n != part]
     for goal in names:
         runs = [("pass", CASES[goal][0], True), ("fail", CASES[goal][1], False)] + ALT.get(goal, [])
         for i, (kind, acts, want) in enumerate(runs):
-            got, seen = session(goal, "%d" % i, acts)
+            got, seen = session(goal, "%d" % i, acts)   # (grade.py replays it on the goal's layout)
             ok = got == want
             bad += not ok
-            print("%-4s %-10s %-5s %-48s reached=%-5s %s" % ("ok" if ok else "BAD", goal, "pass" if want else "fail", kind, got, json.dumps(seen)[:220]))
+            print("%-4s %-10s %-6s %-5s %-48s reached=%-5s %s" % ("ok" if ok else "BAD", goal, layout(goal).upper(), "pass" if want else "fail", kind, got,
+                                                               json.dumps(seen)[:220]))
     print("layer: not proved (no factory patch of 1.43 has two instruments to layer)" if "layer" not in names else "")
     sys.exit(1 if bad else 0)
 

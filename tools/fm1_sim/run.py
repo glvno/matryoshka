@@ -23,9 +23,6 @@ STEP_MINUTES = 3        # a bounded session's clock: --max-steps (actions) times
 STEP_USD = 0.10         # ... and its budget (a turn, Sonnet and its note, costs about $0.038)
 
 
-MANUAL = os.path.join(ROOT, "build", "fm1_sim", "manual.md")   # (build.sh makes it: tools/fm1_sim/manual.ts)
-
-
 def agent_prompt(manual=True, mode="attentive", tips=()):
     """fm1-naive-owner.md's text, without its header (the header's tools and server are given here), its parts for the
     mode (attentive or bounded), and the known gaps' tips the run gets (gaps.py: in the instructions, so they never fade,
@@ -39,7 +36,7 @@ def agent_prompt(manual=True, mode="attentive", tips=()):
     if not manual:
         return re.sub(r"<!-- manual -->.*?<!-- /manual -->", "You have no manual.", t, flags=re.S)
     t = re.sub(r"<!-- /?manual -->", "", t)
-    return t + "\n\n---\n\n" + open(MANUAL).read() if mode == "attentive" else t
+    return t + "\n\n---\n\n" + open(G.manual_path()).read() if mode == "attentive" else t   # (the goal's layout's sheet: build.sh)
 
 
 def claude(args, prompt, cwd, out_path, timeout):
@@ -155,6 +152,7 @@ def main():
                     "(default 150: the attentive runs took up to 136); its turns at most %d times that" % B.TURNS_PER_ACTION)
     a = ap.parse_args()
     goal = G.GOALS[a.goal]
+    G.use_layout(a.goal)                            # (the server, the simulator, the grader and the manual: the goal's layout)
     name = time.strftime("%Y%m%d-%H%M%S") + "-" + a.goal + "-" + re.sub(r"[^A-Za-z0-9.]+", "-", a.model)
     d = os.path.join(SESSIONS, name)
     os.makedirs(d)
@@ -164,7 +162,7 @@ def main():
     params = {k: getattr(a, k) for k in B.DEFAULTS}
     a.tips = [] if a.no_tips else gaps.tips(a.goal, gaps.condition(a.bounded, not a.no_manual))   # (known_gaps.json: given, never relearnt)
     git = lambda *x: subprocess.run(["git", "-C", ROOT] + list(x), capture_output=True, text=True).stdout.strip()
-    json.dump({"goal": a.goal, "mode": "bounded" if a.bounded else "attentive", "manual": not a.no_manual, "model": a.model,
+    json.dump({"goal": a.goal, "layout": G.layout(a.goal), "mode": "bounded" if a.bounded else "attentive", "manual": not a.no_manual, "model": a.model,
                "coach": a.coach, "params": params if a.bounded else None, "tips": a.tips,
                "commit": git("rev-parse", "--short", "HEAD"),           # (the checkout the run's simulator was built from)
                "firmware_changed": bool(git("status", "--porcelain", "firmware"))}, open(os.path.join(d, "run.json"), "w"), indent=1)

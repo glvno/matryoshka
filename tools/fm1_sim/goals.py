@@ -2,8 +2,11 @@
 """The naive-owner goals (D-134): what the owner is told, and the FM-1 it starts on. A goal starts at power-on (the
 quick start card showing) or on a prepared FM-1: a prefix of actions replayed from power-on before the owner's first one
 (the owner never sees them, only the screen they leave). grade.py checks each goal; run.py starts a session with one.
+Each goal is written for one controls layout (#552): its prefix, and selftest.py's routes, are that layout's gestures.
+The simulator starts in MODERN; a goal written for LEGACY (every goal before the MODERN study, 2026-12-18) runs on
+LEGACY's controls (fm1_sim's FM1_SIM_LAYOUT=legacy, use_layout) with LEGACY's printed sheet (manual-legacy.md).
   tools/fm1_sim/goals.py [GOAL]   lists the goals, or prints one goal's text and prefix"""
-import json, sys
+import json, os, sys
 
 WHITE = [1, 3, 5, 7, 8, 10, 12, 13, 15, 17, 19, 20, 22, 24, 25, 27]   # the keys of white key 1..16 (a drum grid's steps)
 BLACK = [2, 4, 6, 9, 11, 14, 16, 18, 21, 23, 26]                     # the keys of black key 1..11 (a drum grid's rows)
@@ -64,8 +67,14 @@ SLOPPY = (["press HOME", "press GLO", "turn ALGO 1", "turn K1 2", "press SEQ", "
           + [a for c, w in zip(CHORDS, [1770, 120, 250, 130]) for a in ["wait %d" % w] + chord(c, 200)]
           + ["press REC"])                        # the four chords recorded live, each off the beat, playing
 
+# ---- MODERN's prepared FM-1s (its gestures: ENV held + PRESET the patches, D-1914)
+KIT909_M = ["press HOME", "down ENV", "turn PRESET 17", "up ENV", "wait 1500"]   # the 909 KIT's first device page, its sequencer empty
+HOUSE16_M = (KIT909_M + ["press SEQ"] + row(1) + steps([1, 5, 9, 13]) + row(3) + steps([5, 13]) + row(4) + steps(range(1, 17))
+             + ["press PLAY"])                    # a one-bar house beat (KICK, CLAP, CL HAT on every 16th), straight, playing, on STEPS
+
 PREFIXES = {"power-on": [], "909-empty": KIT909, "house": HOUSE, "grooves": GROOVES, "song": SONG_PLAYING, "odd": ODD,
-            "riff": RIFF, "wrong-note": WRONG, "mess": MESS, "sloppy": SLOPPY}
+            "riff": RIFF, "wrong-note": WRONG, "mess": MESS, "sloppy": SLOPPY,
+            "909-device-m": KIT909_M, "house16-m": HOUSE16_M}
 
 ON = "The FM-1 has just been switched on. "
 GOALS = {
@@ -106,7 +115,29 @@ GOALS = {
                  "text": "A groove is playing on the FM-1's 909 KIT. It loops every three beats and it is just right. Keep it safe somewhere, then go wild changing the beat however you like, and finally bring the original back exactly as it was, still looping every three beats."},
     "breakdown": {"start": "house", "level": "medium", "title": "A breakdown",
                   "text": "A one-bar house beat is playing on the FM-1's 909 KIT. For a breakdown, drop the kick and the hi-hats out so only the clap plays for a bar or two, then bring everything back in, without stopping or changing the beat itself."},
+    # (the MODERN study, 2026-12-18: what is new in MODERN, as a new owner would try it)
+    "twobeats": {"start": "909-device-m", "level": "medium", "layout": "modern", "title": "Two beats, switched",
+                 "text": "The FM-1 is on with its 909 KIT drum sound loaded, and its sequencer is empty. Make a short beat on the drums (at least a kick and a snare or clap), then make a second, different beat as another pattern, keeping the first one. Then, while the music plays, switch from one beat to the other and back again. Leave it playing."},
+    "hatsout": {"start": "house16-m", "level": "medium", "layout": "modern", "title": "Shuffle, and the hats out for a bit",
+                "text": "A one-bar house beat is playing on the FM-1's 909 KIT: a kick on every beat, a clap on 2 and 4, and closed hi-hats on every 16th note. Give it a lazy shuffle. Then, for a breakdown, drop just the hi-hats out for a bar or two and bring them back, keeping the shuffle. Never stop the music, and keep the beat's steps as they are."},
 }
+LAYOUT = "legacy"               # a goal's layout when it names none (the goals from before the MODERN study)
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+
+def layout(goal):
+    """The controls layout a goal is written for: modern or legacy"""
+    return GOALS[goal].get("layout", LAYOUT)
+
+
+def use_layout(goal):
+    """This process and the simulators it starts on the goal's layout (fm1_sim reads FM1_SIM_LAYOUT; MODERN unset)"""
+    os.environ["FM1_SIM_LAYOUT"] = layout(goal)
+
+
+def manual_path():
+    """The printed controls sheet of the layout in use (build.sh makes both)"""
+    return os.path.join(ROOT, "build", "fm1_sim", "manual-legacy.md" if os.environ.get("FM1_SIM_LAYOUT") == "legacy" else "manual.md")
 
 
 def prefix(goal):
