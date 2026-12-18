@@ -1495,7 +1495,8 @@ static void pl_rotated(const uint32_t *w, uint32_t n, uint32_t len, int note, in
 }
 /* pattern p of Steps module m shifted d steps round its length (pattern-ops.ts rotatePattern, D-848) in the engine and the
  * running binary: with note 0..127 only that drum row's notes (the P-locks stay on their steps), else every note and
- * the P-locks. A track without p gets it first from its pattern 1 (D-542). 0 done (*len: the pattern's length), -2 that
+ * the P-locks. A track without p gets it first from its pattern 1 (D-542), or from the one it plays when it plays p picked
+ * from that one (D-1990; the engine's first edit brings that one's locks). 0 done (*len: the pattern's length), -2 that
  * copy would pass ENG_MAX_NOTES, -3 ENG_MAX_LOCKS, -4 the binary has no room. Refused, nothing changes: the notes before
  * wait at m1_up's start, which the spill leaves alone (pl_mark) */
 static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note, int32_t d, uint32_t *len)   /* (not inlined: #1452) */
@@ -1506,18 +1507,20 @@ static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note,
     const uint32_t *src;
     pl_mark_t mk;
     int made, ok = 1;
+    uint32_t s;
     if (eng_pattern_notes(m, 0, &src) < 0 || p >= ENG_PATTERNS)
         return -1;
     made = p && !eng_pattern_has(m, p);
-    L = pl_len(m, made ? 0u : p);
-    n = (uint32_t)eng_pattern_notes(m, made ? 0u : p, &src);
+    s = !made ? p : (int)p == eng_pattern_playing(m) ? (uint32_t)eng_pattern_slice(m) : 0u;
+    L = pl_len(m, s);
+    n = (uint32_t)eng_pattern_notes(m, s, &src);
     if (made) {
         for (t = 0; t < nt; t++)
             for (q = 0; q < ENG_PATTERNS; q++)
                 if (!q || eng_pattern_has((uint32_t)eng_steps_module(t), q))
                     words += (uint32_t)eng_pattern_notes((uint32_t)eng_steps_module(t), q, &src);
-        n = (uint32_t)eng_pattern_notes(m, 0, &src);
-        c = (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
+        n = (uint32_t)eng_pattern_notes(m, s, &src);
+        c = (uint32_t)eng_locks_list(m, s, lk, sizeof lk);
         if (words + n > ENG_MAX_NOTES)
             return -2;
         if (locks + c > ENG_MAX_LOCKS)
@@ -1529,7 +1532,7 @@ static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note,
     pl_mark(&mk, 4u * n);
     pl_rotated(src, n, L, note, d, w);
     ok &= eng_pattern_put_notes(m, p, w, n) != 0;
-    for (j = 0; made && j < c; j++)
+    for (j = 0; made && !s && j < c; j++)
         ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], pl_row_more(lk[7u * j + 1u], lk[7u * j + 2u]), rd32(lk + 7u * j + 3u), 1) == 0;
     if (note < 0)
         eng_locks_shift(m, p, L, d);

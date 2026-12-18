@@ -1537,6 +1537,8 @@ typedef struct {
     uint8_t mode, nd, cd, ng, cg, ns, cs;               /* devices, the one in focus; its page groups, the current; the group's
                                                          * pages, the current */
     uint8_t off;                                        /* the effect on show is off (fx_page_off, #1323): its name and OFF, dim */
+    uint8_t bmin;                                       /* the group's section as if its name were this wide at least, px
+                                                         * (STEPS' PATTERN 3: 17-32: as with the widest digits) */
     char a[40], b[24];                                  /* the device's and the group's names (the bands: their texts) */
     int32_t xd, xs;                                     /* where the second and the third section start, 1/16 px */
 } head_t;
@@ -1659,9 +1661,11 @@ static void head_widths(head_t *h)
     n2 = (12u + LK_AD) * 16u;                          /* what each section needs (1/16 px); long names cut to fit together */
     for (;;) {
         n0 = (text_w(&FONT_H, h->a, -1) + 14u) * 16u;
-        n1 = (text_w(&FONT_H, h->b, -1) + 14u + LK_AD) * 16u;
+        n1 = text_w(&FONT_H, h->b, -1);
+        n1 = ((n1 > h->bmin ? n1 : h->bmin) + 14u + LK_AD) * 16u;
         if (n0 + n1 + n2 <= 240u * 16u)
             break;
+        h->bmin = 0;
         if (str_len(h->a) >= str_len(h->b)) {
             char *q = h->a + str_len(h->a) - (h->off & 1u ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
             do

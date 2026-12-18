@@ -147,7 +147,7 @@ static __attribute__((noinline)) void hv_def(int mod)
     char v[40], num[24];
     uint32_t k;
     const ppage_t *pg;
-    uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)), r;
+    uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod)), r;
     char unit[8];
     int32_t rv = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
             sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
@@ -223,7 +223,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         } else {
             hv_put(0, 0, "SHIFT", "< >", 0);
             hv_put(1, 0, "ROW", "< >", 0);
-            hv_put(2, 0, "SWING", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
+            hv_put(2, 0, "SWING", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
             hv_put(3, 0, "SIZE", 0, (int32_t)seq_len(mod));
         }
         if (hc_pattern_store())
