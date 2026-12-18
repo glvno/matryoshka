@@ -39,12 +39,12 @@ static int (*const HC_FN[HC_COUNT])(void) = {0, hc_list, hc_dev_presets, hc_dev_
  * words (help_ui.c help_part's specs) and the lines of each tab are the factory region's HELP section (factory.c
  * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the
  * last, at most CTL_TAB_MAX bytes with it. CTL_PATCH_LINE: the patch buttons go there (help_patch_rows) */
-#define CTL_NLINES 216u
-#define CTL_PATCH_LINE 215u
+#define CTL_NLINES 220u
+#define CTL_PATCH_LINE 219u
 #define CTL_PATCH 255u
 #define CTL_END 255u
 #define CTL_TAB_MAX 31u
-static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 6, 6, 6, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 6, 0, 23, 21, 0, 0, 15, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 6, 6, 6, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 0, 0, 15, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the pages' hint lines, in the rows' words (controls.ts HINTS): the text and the field it fits, CLASSIC's and
  * MODERN's (_M, where MODERN draws the line); HINT(name): the layout's own (ui.c ctl_modern) */
@@ -109,7 +109,7 @@ enum { BK_PASS, BK_ON, BK_OFF };   /* every pass; a press, a turn or a key down;
 #define BU_STOP 64u
 #define BU_NOT 128u
 enum { BI_NONE, BI_SB, BI_FILL, BI_SEQ_REC, BI_ERASE, BI_BROWSER, BI_OCT_BANKS, BI_DRUM_BANKS, BI_SR, BI_SR_MAPLESS, BI_DRUM_NSR, BI_PLAY_KEYS, BI_NPK_NSR, BI_NPK_NSR_HELD, BI_KEEP, BI_UNDO, BI_LEARNING, BI_HELD_STEP, BI_HELD_STEP_NSR, BI_NO_STEP_NSR, BI_LOCK_PAGE, BI_HELD_DRUM, BI_HELD_ROLL, BI_ROLL, BI_MODULE, BI_SR_ROLL, BI_MENU_PAGE, BI_LIST, BI_LIVE_KEYS, BI_REC_WHITE, BI_HELP, BI_LAYER_HELD, BI_LOCKED, BI_STEP_ON, BI_LOCK_PAGE_M, BI_TAKE, BI_LIVE_REC, BI_PAGED, BI_VERB_HELD, BI_DRUM, BI_HAND, BI_KEYS_FREE, BI_COUNT };
-enum { BF_EDGES_FILL, BF_EDGES_FILL_HOLD, BF_EDGES_ERASE_NOTES, BF_EDGES_ERASE_HOLD, BF_EDGES_CANCEL_ASKS, BF_EDGES_BROWSER_BUTTONS, BF_EDGES_CLEAR, BF_EDGES_SONG_DELETE, BF_EDGES_PATTERN_DOUBLE, BF_EDGES_PATTERN_HALVE, BF_EDGES_NONE, BF_EDGES_DRUM_BANK, BF_EDGES_PREVIEW, BF_EDGES_DRONE, BF_EDGES_SONG_CUE, BF_EDGES_SR_LFO, BF_EDGES_MICRO, BF_EDGES_ROW_OFFSET, BF_EDGES_STEPS_PAGE, BF_EDGES_BACK, BF_EDGES_SR_STOP, BF_EDGES_OPEN_SEQ, BF_EDGES_FRESH, BF_EDGES_BROWSE, BF_EDGES_SONG_PAGE, BF_EDGES_SEL, BF_EDGES_ENV, BF_EDGES_STEP_RECORD, BF_EDGES_RECORD, BF_EDGES_OCTAVE, BF_EDGES_STORE, BF_EDGES_PATTERN_COPY, BF_EDGES_PATTERN_KEEP, BF_EDGES_SAVE, BF_EDGES_UNDO, BF_EDGES_TAP_TEMPO, BF_EDGES_PATCH_BUTTONS, BF_EDGES_PAGE_HOLD, BF_EDGES_GLO_HOLD, BF_EDGES_CLEAR_ALL, BF_EDGES_LEARN, BF_EDGES_LEARN_END, BF_EDGES_HOME, BF_EDGES_PLAY_ONCE, BF_EDGES_PLAY, BF_EDGES_ARP_HOLD, BF_EDGES_RING, BF_EDGES_CLEAR_CANCEL, BF_EDGES_UNLOCK, BF_EDGES_LOCK, BF_EDGES_PAGE_KEYS, BF_EDGES_UNDO_ONLY, BF_EDGES_REDO, BF_EDGES_RATCHET_BTN, BF_EDGES_ARP_FILL, BF_EDGES_SEQ_SET, BF_EDGES_TRACKS_JUMP, BF_EDGES_HAND_DROP, BF_KNOBS_MENU_KNOBS, BF_KNOBS_TEMPO, BF_KNOBS_BROWSER_STEP, BF_KNOBS_PATCH, BF_KNOBS_RATCHET, BF_KNOBS_PATTERN, BF_KNOBS_DEVICE_PRESET, BF_KNOBS_SANDBOX_KNOBS, BF_KNOBS_SONG_KNOBS, BF_KNOBS_LOCK_PAGE, BF_KNOBS_LOCK, BF_KNOBS_SHIFT, BF_KNOBS_TRACK, BF_KNOBS_CHANCE, BF_KNOBS_ROW, BF_KNOBS_STEP_VALUE, BF_KNOBS_CONDITION, BF_KNOBS_SR_CURSOR, BF_KNOBS_SR_STEP, BF_KNOBS_SWING_NOTE, BF_KNOBS_TRACK_KNOBS, BF_KNOBS_ENV_ROW, BF_KNOBS_ENV_PRESET, BF_KNOBS_NONE, BF_KNOBS_LEAVE_LIST, BF_KNOBS_LIST_PAGE, BF_KNOBS_DEVICE_FOCUS, BF_KNOBS_PAGE_ROWS, BF_KNOBS_ERASE_LOCKS, BF_KNOBS_LAY_PAGE, BF_KNOBS_LAYER_KNOBS, BF_KNOBS_EDIT_KNOBS, BF_KNOBS_NO_PRESETS, BF_KNOBS_SR_SELECT, BF_KNOBS_LOCK_DEV, BF_KNOBS_HELD_KNOBS, BF_KNOBS_STEPS_PAGE, BF_KNOBS_TRACK_PICK, BF_KNOBS_TRACK_WALK, BF_KEYS_ARM, BF_KEYS_MUTE, BF_KEYS_SOLO, BF_KEYS_STEP_RECORD_AT, BF_KEYS_PALETTE, BF_KEYS_PALETTE_UP, BF_KEYS_ERASE_KEY, BF_KEYS_SR_NOTE, BF_KEYS_KEY_UP, BF_KEYS_ARM_RING, BF_KEYS_HAND, BF_KEYS_DEV_KEY, BF_KEYS_RING_KEY, BF_KEYS_CUE_KEY, BF_KEYS_LOOP_KEY, BF_KEYS_COPY_KEY, BF_KEYS_SONG_KEY, BF_KEYS_NONE, BF_COUNT };
+enum { BF_EDGES_FILL, BF_EDGES_FILL_HOLD, BF_EDGES_ERASE_NOTES, BF_EDGES_ERASE_HOLD, BF_EDGES_CANCEL_ASKS, BF_EDGES_BROWSER_BUTTONS, BF_EDGES_CLEAR, BF_EDGES_SONG_DELETE, BF_EDGES_PATTERN_DOUBLE, BF_EDGES_PATTERN_HALVE, BF_EDGES_NONE, BF_EDGES_DRUM_BANK, BF_EDGES_PREVIEW, BF_EDGES_DRONE, BF_EDGES_SONG_CUE, BF_EDGES_SR_LFO, BF_EDGES_MICRO, BF_EDGES_ROW_OFFSET, BF_EDGES_STEPS_PAGE, BF_EDGES_BACK, BF_EDGES_SR_STOP, BF_EDGES_OPEN_SEQ, BF_EDGES_FRESH, BF_EDGES_BROWSE, BF_EDGES_SONG_PAGE, BF_EDGES_SEL, BF_EDGES_ENV, BF_EDGES_STEP_RECORD, BF_EDGES_RECORD, BF_EDGES_OCTAVE, BF_EDGES_STORE, BF_EDGES_PATTERN_COPY, BF_EDGES_PATTERN_KEEP, BF_EDGES_SAVE, BF_EDGES_UNDO, BF_EDGES_TAP_TEMPO, BF_EDGES_PATCH_BUTTONS, BF_EDGES_PAGE_HOLD, BF_EDGES_GLO_HOLD, BF_EDGES_CLEAR_ALL, BF_EDGES_LEARN, BF_EDGES_LEARN_END, BF_EDGES_HOME, BF_EDGES_PLAY_ONCE, BF_EDGES_PLAY, BF_EDGES_ARP_HOLD, BF_EDGES_RING, BF_EDGES_CLEAR_CANCEL, BF_EDGES_UNLOCK, BF_EDGES_LOCK, BF_EDGES_PAGE_KEYS, BF_EDGES_UNDO_ONLY, BF_EDGES_REDO, BF_EDGES_RATCHET_BTN, BF_EDGES_ARP_FILL, BF_EDGES_SEQ_SET, BF_EDGES_TRACKS_JUMP, BF_EDGES_HAND_DROP, BF_KNOBS_MENU_KNOBS, BF_KNOBS_TEMPO, BF_KNOBS_BROWSER_STEP, BF_KNOBS_PATCH, BF_KNOBS_RATCHET, BF_KNOBS_PATTERN, BF_KNOBS_DEVICE_PRESET, BF_KNOBS_SANDBOX_KNOBS, BF_KNOBS_SONG_KNOBS, BF_KNOBS_LOCK_PAGE, BF_KNOBS_LOCK, BF_KNOBS_SHIFT, BF_KNOBS_TRACK, BF_KNOBS_CHANCE, BF_KNOBS_ROW, BF_KNOBS_STEP_VALUE, BF_KNOBS_CONDITION, BF_KNOBS_SR_CURSOR, BF_KNOBS_SR_STEP, BF_KNOBS_SWING_NOTE, BF_KNOBS_TRACK_KNOBS, BF_KNOBS_ENV_ROW, BF_KNOBS_ENV_PRESET, BF_KNOBS_NONE, BF_KNOBS_LEAVE_LIST, BF_KNOBS_LIST_PAGE, BF_KNOBS_DEVICE_FOCUS, BF_KNOBS_PAGE_ROWS, BF_KNOBS_ERASE_LOCKS, BF_KNOBS_LAY_PAGE, BF_KNOBS_LAYER_KNOBS, BF_KNOBS_EDIT_KNOBS, BF_KNOBS_NO_PRESETS, BF_KNOBS_SR_SELECT, BF_KNOBS_LOCK_DEV, BF_KNOBS_HELD_KNOBS, BF_KNOBS_STEPS_PAGE, BF_KNOBS_TRACK_PICK, BF_KNOBS_TRACK_WALK, BF_KEYS_ARM, BF_KEYS_MUTE, BF_KEYS_SOLO, BF_KEYS_STEP_RECORD_AT, BF_KEYS_PALETTE, BF_KEYS_PALETTE_UP, BF_KEYS_ERASE_KEY, BF_KEYS_SR_NOTE, BF_KEYS_KEY_UP, BF_KEYS_ARM_RING, BF_KEYS_HAND, BF_KEYS_DEV_KEY, BF_KEYS_CUE_KEY, BF_KEYS_LOOP_KEY, BF_KEYS_COPY_KEY, BF_KEYS_SONG_KEY, BF_KEYS_NONE, BF_COUNT };
 typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;
 typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;
 static const ctl_bind_t CLASSIC_EDGES[56] = {
@@ -233,7 +233,7 @@ static const ctl_bind_t MODERN_EDGES[39] = {
     {8, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press SEL: fresh */
     {16, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press ENV: fresh */
     {16, 128, BH(CB_NONE, 28, 0), BF_EDGES_TRACKS_JUMP, 32},   /* release ENV, seq env song: tracks_jump (unless) */
-    {0, 96, BH(11, 4, 0), BF_EDGES_CLEAR, 11},   /* press REC, SEQ held, seq: clear (held trig eat) */
+    {0, 96, BH(11, 20, 0), BF_EDGES_CLEAR, 11},   /* press REC, SEQ held, seq song: clear (held trig eat) */
     {0, 160, BH(CB_NONE, 4, 0), BF_EDGES_STEP_RECORD, 32},   /* release REC, seq: step_record (unless) */
     {0, 160, BH(CB_NONE, 0, 0), BF_EDGES_RECORD, 48},   /* release REC: record (unless else) */
     {0, 160, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* release REC: fresh */
@@ -244,7 +244,7 @@ static const ctl_bind_t MODERN_EDGES[39] = {
     {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_PAGE_HOLD, 0},   /* pass: page_hold */
     {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_GLO_HOLD, 0},   /* pass: glo_hold */
     {0, 65, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press HOME: fresh */
-    {0, 129, BH(CB_NONE, 4, BI_HAND), BF_EDGES_HAND_DROP, 32},   /* release HOME, seq, if hand: hand_drop (unless) */
+    {0, 129, BH(CB_NONE, 20, BI_HAND), BF_EDGES_HAND_DROP, 32},   /* release HOME, seq song, if hand: hand_drop (unless) */
     {0, 129, BH(CB_NONE, 4, BI_SR), BF_EDGES_SR_STOP, 48},   /* release HOME, seq, if sr: sr_stop (unless else) */
     {0, 129, BH(CB_NONE, 0, BI_LEARNING), BF_EDGES_LEARN_END, 48},   /* release HOME, if learning: learn_end (unless else) */
     {0, 129, BH(CB_NONE, 0, 0), BF_EDGES_HOME, 48},   /* release HOME: home (unless else) */
@@ -290,12 +290,11 @@ static const ctl_bind_t MODERN_KEYS[23] = {
     {1, 64, BH(13, 8, BI_LIVE_KEYS), BF_KEYS_ARM_RING, 65},   /* down black, REC held, env, if live_keys: arm_ring (held stop) */
     {1, 64, BH(3, 8, BI_LIVE_KEYS), BF_KEYS_SOLO, 65},   /* down black, SEL held, env, if live_keys: solo (held stop) */
     {1, 64, BH(3, 4, BI_DRUM), BF_KEYS_SOLO, 65},   /* down black, SEL held, seq, if drum: solo (held stop) */
-    {2, 64, BH(3, 4, BI_SR), BF_KEYS_HAND, 193},   /* down white, SEL held, seq, if !sr: hand (held stop) */
+    {2, 64, BH(3, 20, BI_SR), BF_KEYS_HAND, 193},   /* down white, SEL held, seq song, if !sr: hand (held stop) */
     {1, 64, BH(3, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, SEL held, device, if !sb: dev_key (held stop) */
     {1, 64, BH(12, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, PLAY held, device, if !sb: dev_key (held stop) */
     {1, 64, BH(9, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, SAVE held, device, if !sb: dev_key (held stop) */
     {2, 64, BH(13, 4, BI_DRUM), BF_KEYS_STEP_RECORD_AT, 65},   /* down white, REC held, seq, if drum: step_record_at (held stop) */
-    {2, 64, BH(13, 16, 0), BF_KEYS_RING_KEY, 65},   /* down white, REC held, song: ring_key (held stop) */
     {2, 64, BH(12, 16, 0), BF_KEYS_CUE_KEY, 65},   /* down white, PLAY held, song: cue_key (held stop) */
     {1, 64, BH(12, 12, BI_SR), BF_KEYS_LOOP_KEY, 193},   /* down black, PLAY held, seq env, if !sr: loop_key (held stop) */
     {1, 64, BH(12, 16, 0), BF_KEYS_LOOP_KEY, 65},   /* down black, PLAY held, song: loop_key (held stop) */
@@ -303,6 +302,7 @@ static const ctl_bind_t MODERN_KEYS[23] = {
     {2, 64, BH(9, 4, BI_DRUM), BF_KEYS_COPY_KEY, 65},   /* down white, SAVE held, seq, if drum: copy_key (held stop) */
     {2, 64, BH(CB_NONE, 16, BI_KEYS_FREE), BF_KEYS_SONG_KEY, 64},   /* down white, song, if keys_free: song_key (stop) */
     {1, 64, BH(CB_NONE, 16, BI_KEYS_FREE), BF_KEYS_SONG_KEY, 64},   /* down black, song, if keys_free: song_key (stop) */
+    {4, 64, BH(13, 16, 0), BF_KEYS_NONE, 65},   /* down any, REC held, song: none (held stop) */
     {4, 64, BH(CB_NONE, 16, 0), BF_KEYS_NONE, 64},   /* down any, song: none (stop) */
     {4, 64, BH(CB_NONE, 0, BI_PAGED), BF_KEYS_NONE, 64},   /* down any, if paged: none (stop) */
 };
@@ -424,7 +424,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: press SEL: fresh",
     "MODERN edges: press ENV: fresh",
     "MODERN edges: release ENV, seq env song: tracks_jump (unless)",
-    "MODERN edges: press REC, SEQ held, seq: clear (held trig eat)",
+    "MODERN edges: press REC, SEQ held, seq song: clear (held trig eat)",
     "MODERN edges: release REC, seq: step_record (unless)",
     "MODERN edges: release REC: record (unless else)",
     "MODERN edges: release REC: fresh",
@@ -435,7 +435,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: pass: page_hold",
     "MODERN edges: pass: glo_hold",
     "MODERN edges: press HOME: fresh",
-    "MODERN edges: release HOME, seq, if hand: hand_drop (unless)",
+    "MODERN edges: release HOME, seq song, if hand: hand_drop (unless)",
     "MODERN edges: release HOME, seq, if sr: sr_stop (unless else)",
     "MODERN edges: release HOME, if learning: learn_end (unless else)",
     "MODERN edges: release HOME: home (unless else)",
@@ -477,12 +477,11 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN keys: down black, REC held, env, if live_keys: arm_ring (held stop)",
     "MODERN keys: down black, SEL held, env, if live_keys: solo (held stop)",
     "MODERN keys: down black, SEL held, seq, if drum: solo (held stop)",
-    "MODERN keys: down white, SEL held, seq, if !sr: hand (held stop)",
+    "MODERN keys: down white, SEL held, seq song, if !sr: hand (held stop)",
     "MODERN keys: down black, SEL held, device, if !sb: dev_key (held stop)",
     "MODERN keys: down black, PLAY held, device, if !sb: dev_key (held stop)",
     "MODERN keys: down black, SAVE held, device, if !sb: dev_key (held stop)",
     "MODERN keys: down white, REC held, seq, if drum: step_record_at (held stop)",
-    "MODERN keys: down white, REC held, song: ring_key (held stop)",
     "MODERN keys: down white, PLAY held, song: cue_key (held stop)",
     "MODERN keys: down black, PLAY held, seq env, if !sr: loop_key (held stop)",
     "MODERN keys: down black, PLAY held, song: loop_key (held stop)",
@@ -490,6 +489,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN keys: down white, SAVE held, seq, if drum: copy_key (held stop)",
     "MODERN keys: down white, song, if keys_free: song_key (stop)",
     "MODERN keys: down black, song, if keys_free: song_key (stop)",
+    "MODERN keys: down any, REC held, song: none (held stop)",
     "MODERN keys: down any, song: none (stop)",
     "MODERN keys: down any, if paged: none (stop)"};
 #endif
@@ -511,7 +511,7 @@ static const uint8_t HL_BTN[HL_NB] = {11, 12, 8, 4, 13, 3, 2, 9, 7, 6};
 #define HL_SAVE 7u
 #define HL_GLO 8u
 #define HL_EDIT 9u
-#define HL_N 22u
+#define HL_N 21u
 #define HL_KEYROW 64u
 #define HL_MAX 3u   /* the most rows a button and state list */
 static const char HL_TXT[] = "PLAY" "\000" "tap tempo" "\000"
@@ -529,17 +529,16 @@ static const char HL_TXT[] = "PLAY" "\000" "tap tempo" "\000"
     "KEYS" "\000" "accent" "\000"
     "KEY" "\000" "take off" "\000"
     "WHITE" "\000" "next" "\000"
-    "WHITE" "\000" "2s: delete" "\000"
     "OCT+" "\000" "redo" "\000"
     "KEY" "\000" "erase" "\000"
     "\001-\004" "\000" "erase locks" "\000"
     "WHITE" "\000" "in hand" "\000"
     "BLACK" "\000" "pattern" "\000"
     "BLACK" "\000" "loop" "\000";
-static const uint16_t HL_AT[HL_N] = {0, 15, 29, 41, 51, 62, 73, 83, 95, 108, 121, 136, 150, 162, 175, 186, 203, 213, 223, 239, 253, 267};
-static const uint8_t HL_COND[HL_N] = {0, 64, 64, 88, 70, 70, 6, 64, 64, 64, 64, 64, 0, 74, 64, 64, 6, 87, 21, 64, 64, 64};
-static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 15, 15, 15, 15, 18, 20, 22, 24, 26, 28, 30, 30, 32, 33, 34, 35, 36, 37, 38, 38, 38, 39, 39, 40, 42, 42, 43, 44, 44, 44, 45, 46, 47, 49, 50, 50, 50, 50, 50, 50, 50, 50, 51, 52, 53, 53, 53, 53, 54, 55, 56, 57, 57, 57, 58, 58, 58, 58, 59, 60, 61, 62, 63, 64, 65, 65, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66};
-static const uint8_t HL_LIST[66] = {4, 4, 4, 4, 4, 4, 4, 4, 8, 20, 20, 20, 20, 14, 21, 6, 16, 18, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 1, 1, 1, 1, 1, 1, 1, 3, 10, 17, 17, 15, 13, 7, 5, 19, 5, 19, 9, 12, 12, 12, 2, 11, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint16_t HL_AT[HL_N] = {0, 15, 29, 41, 51, 62, 73, 83, 95, 108, 121, 136, 150, 162, 175, 186, 196, 206, 222, 236, 250};
+static const uint8_t HL_COND[HL_N] = {0, 64, 64, 88, 70, 70, 6, 64, 64, 64, 64, 64, 0, 74, 64, 6, 87, 21, 64, 64, 64};
+static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 15, 15, 15, 15, 18, 20, 22, 24, 26, 28, 30, 30, 32, 33, 34, 35, 36, 37, 38, 38, 38, 39, 39, 40, 42, 42, 43, 43, 43, 43, 44, 45, 46, 48, 49, 49, 50, 50, 50, 50, 50, 50, 51, 52, 53, 53, 53, 53, 54, 55, 56, 57, 57, 57, 58, 58, 58, 58, 59, 60, 61, 62, 63, 64, 65, 65, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66};
+static const uint8_t HL_LIST[66] = {4, 4, 4, 4, 4, 4, 4, 4, 8, 19, 19, 19, 19, 14, 20, 6, 15, 17, 6, 15, 6, 15, 6, 15, 6, 15, 6, 15, 6, 15, 6, 15, 1, 1, 1, 1, 1, 1, 1, 3, 10, 16, 16, 13, 7, 5, 18, 5, 18, 18, 9, 12, 12, 12, 2, 11, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
  * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
@@ -563,11 +562,11 @@ static const uint8_t SIDE_TAB[HS_COUNT][15] = {
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */
-static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
+static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
 static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   {
     {
-        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 215, CTL_END},   /* device */
+        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 219, CTL_END},   /* device */
         {44, 48, 46, 45, 16, 49, CTL_END},   /* env */
         {52, 51, 61, 64, 66, 60, 75, 76, 77, 78, 82, 83, 84, 79, 80, 81, 57, 58, 62, 63, 85, 67, 68, 69, 70, 71, 72, 59, 73, 74, CTL_END},   /* drum */
         {64, 65, 41, 42, 43, 50, 75, 76, 77, 78, 82, 83, 84, 54, 55, 56, 102, 85, 59, 60, 79, 80, 81, CTL_END},   /* roll */
@@ -591,26 +590,26 @@ static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   },
   {
     {
-        {25, 27, 41, 42, 43, 30, 34, 31, 167, 36, 28, 29, 26, 134, 49, 215, 197, 200, 202, CTL_END},   /* device */
-        {180, 145, 178, 168, 152, 151, 153, 191, 198, 203, CTL_END},   /* env */
-        {52, 142, 64, 179, 213, 214, 166, 144, 85, 173, 192, 196, 204, 208, 209, 210, 211, CTL_END},   /* drum */
-        {64, 41, 42, 43, 50, 179, 143, 144, 102, 85, 213, 214, 199, 205, 209, CTL_END},   /* roll */
-        {101, 102, 166, 85, 206, CTL_END},   /* live */
-        {179, 182, 183, 104, 181, 105, 106, 159, 108, 109, 161, 162, 207, CTL_END},   /* song */
+        {25, 27, 41, 42, 43, 30, 34, 31, 169, 36, 28, 29, 26, 134, 49, 219, 199, 203, 205, CTL_END},   /* device */
+        {182, 145, 180, 170, 152, 151, 153, 194, 200, 206, CTL_END},   /* env */
+        {52, 142, 64, 181, 216, 217, 168, 144, 85, 175, 195, 198, 207, 211, 212, 213, 214, CTL_END},   /* drum */
+        {64, 41, 42, 43, 50, 181, 143, 144, 102, 85, 216, 217, 201, 208, 212, CTL_END},   /* roll */
+        {101, 102, 168, 85, 209, CTL_END},   /* live */
+        {181, 184, 185, 159, 183, 186, 160, 164, 218, 202, 210, 213, CTL_END},   /* song */
         {121, 116, 117, 118, 119, 123, CTL_END},   /* menu */
         {124, 125, 126, 127, 128, CTL_END},   /* sandbox */
-        {100, 87, 41, 42, 43, 90, 92, 157, 95, 96, 8, 99, 195, 201, 210, CTL_END},   /* step */
+        {100, 87, 41, 42, 43, 90, 92, 157, 95, 96, 8, 99, 197, 204, 213, CTL_END},   /* step */
     },
     {
-        {3, 0, 1, 2, 4, 129, 8, 9, 133, 186, 187, 188, 189, 212, CTL_END},   /* device */
-        {3, 0, 1, 2, 4, 129, 8, 9, 133, 186, 187, 188, 189, 212, CTL_END},   /* env */
-        {3, 0, 2, 4, 129, 133, 137, 186, 187, 188, 189, 212, CTL_END},   /* drum */
-        {3, 0, 2, 4, 129, 8, 133, 137, 186, 187, 188, 189, 212, CTL_END},   /* roll */
-        {3, 0, 1, 2, 4, 129, 8, 133, 137, 186, 187, 188, 189, 212, CTL_END},   /* live */
-        {3, 0, 1, 2, 4, 129, 8, 133, 137, 186, 187, 188, 189, 212, CTL_END},   /* song */
-        {3, 0, 1, 186, 187, 188, 189, CTL_END},   /* menu */
+        {3, 0, 1, 2, 4, 129, 8, 9, 133, 189, 190, 191, 192, 215, CTL_END},   /* device */
+        {3, 0, 1, 2, 4, 129, 8, 9, 133, 189, 190, 191, 192, 215, CTL_END},   /* env */
+        {3, 0, 2, 4, 129, 133, 137, 189, 190, 191, 192, 215, CTL_END},   /* drum */
+        {3, 0, 2, 4, 129, 8, 133, 137, 189, 190, 191, 192, 215, CTL_END},   /* roll */
+        {3, 0, 1, 2, 4, 129, 8, 133, 137, 189, 190, 191, 192, 215, CTL_END},   /* live */
+        {3, 0, 1, 2, 4, 129, 9, 133, 137, 189, 190, 191, 192, 215, CTL_END},   /* song */
+        {3, 0, 1, 189, 190, 191, 192, CTL_END},   /* menu */
         {0, 4, 8, CTL_END},   /* sandbox */
-        {3, 0, 2, 4, 129, 133, 186, 187, 188, 189, 212, CTL_END},   /* step */
+        {3, 0, 2, 4, 129, 133, 189, 190, 191, 192, 215, CTL_END},   /* step */
     },
   },
 };
@@ -643,30 +642,30 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][25] = {
   {
     {
         {139, 140, 141, CTL_END},   /* device */
-        {135, 136, 184, CTL_END},   /* env */
-        {61, 175, 65, 136, 184, 155, 169, 156, 154, 170, 150, 149, 177, 171, 67, 172, 146, 147, 71, 72, 53, 176, 148, 74, CTL_END},   /* drum */
-        {175, 155, 169, 156, 154, 170, 150, 149, 184, 177, CTL_END},   /* roll */
-        {184, CTL_END},   /* live */
-        {160, 185, CTL_END},   /* song */
+        {135, 136, 187, CTL_END},   /* env */
+        {61, 177, 65, 136, 187, 155, 171, 156, 154, 172, 150, 149, 179, 173, 67, 174, 146, 147, 71, 72, 53, 178, 148, 74, CTL_END},   /* drum */
+        {177, 155, 171, 156, 154, 172, 150, 149, 187, 179, CTL_END},   /* roll */
+        {187, CTL_END},   /* live */
+        {177, 173, 161, 162, 163, 188, 179, CTL_END},   /* song */
         {122, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
-        {158, 171, 172, 146, 174, CTL_END},   /* step */
+        {158, 173, 174, 146, 176, CTL_END},   /* step */
     },
     {
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* device */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* env */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* drum */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* roll */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* live */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* song */
-        {163, 130, 131, 18, 138, 164, CTL_END},   /* menu */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* device */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* env */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* drum */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* roll */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* live */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* song */
+        {165, 130, 131, 18, 138, 166, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
-        {163, 130, 131, 132, 18, 138, 164, 165, CTL_END},   /* step */
+        {165, 130, 131, 132, 18, 138, 166, 167, CTL_END},   /* step */
     },
   },
 };
 /* what each row does (firmware/test/controls_test.h checks it) */
-enum { CE_TRANSPORT, CE_PLAY_ONCE, CE_RECORD, CE_SAVE, CE_BACK, CE_MENU, CE_ENV, CE_SEQ, CE_OCTAVE, CE_TEMPO, CE_PATCH, CE_STORE, CE_ARM, CE_MUTE, CE_FOCUS, CE_DEVICE_PAGE, CE_LIST_BACK, CE_LIST_PAGE, CE_PRESET, CE_PARAM, CE_FINE, CE_STEP, CE_ROW, CE_ROLL_VIEW, CE_ROLL_PITCH, CE_JUMP, CE_TRACK, CE_PATTERN, CE_ACCENT, CE_TIE, CE_STEP_RECORD, CE_STEP_RECORD_AT, CE_VELOCITY, CE_CHANCE, CE_PITCH, CE_LOCK_PAGE, CE_LOCK, CE_SONG_PAGE, CE_CLEAR, CE_STEPS_PAGE, CE_KEYS_OCTAVE, CE_WRITE, CE_CHORD, CE_REST, CE_CURSOR, CE_BACK_CLEAR, CE_LIVE, CE_END, CE_TAKE, CE_TAKE_ACCENT, CE_DRONE, CE_PLAY_NOTES, CE_PREVIEW, CE_ENTRY, CE_ENTRY_PATTERN, CE_ADD_ENTRY, CE_DUP_ENTRY, CE_TRANSPOSE, CE_SONG_PLAY, CE_SONG, CE_DELETE_ENTRY, CE_BACK_STEPS, CE_MENU_AREA, CE_MENU_PAGE, CE_SCROLL, CE_SET, CE_SAVE_CLOSE, CE_RUN_ROW, CE_EDITOR, CE_ANALOG_OUT, CE_CHORD_BUTTON, CE_FX_OPEN, CE_PATTERN_NEW, CE_PATTERN_LOAD, CE_CONDITION, CE_FILL, CE_RATCHET, CE_MICRO, CE_DRUM_BANK, CE_LEARN_ROW, CE_LEARN_MODE, CE_LEARN_END, CE_PATTERN_COPY, CE_FILL_LATCH, CE_CLEAR_ALL, CE_PATTERN_BROWSE, CE_PATTERN_DOUBLE, CE_PALETTE_GO, CE_PALETTE_SAVE, CE_PATTERN_HALVE, CE_FX_SWITCH, CE_LIVE_LOCK, CE_LIVE_ERASE, CE_LIVE_ERASE_NOTES, CE_TAP_TEMPO, CE_SHIFT, CE_ROW_OFFSET, CE_REPEAT, CE_UNDO, CE_SONG_CUE, CE_STEP_NOTE, CE_LENGTH, CE_SWING_NOTE, CE_LOCK_LAYER, CE_ERASE_KEY, CE_REDO, CE_NOTE_MOVE, CE_NOTE_COPY, CE_STEP_VALUES, CE_KNOB_PAGE, CE_SEQ_SET, CE_HAND, CE_COUNT };
+enum { CE_TRANSPORT, CE_PLAY_ONCE, CE_RECORD, CE_SAVE, CE_BACK, CE_MENU, CE_ENV, CE_SEQ, CE_OCTAVE, CE_TEMPO, CE_PATCH, CE_STORE, CE_ARM, CE_MUTE, CE_FOCUS, CE_DEVICE_PAGE, CE_LIST_BACK, CE_LIST_PAGE, CE_PRESET, CE_PARAM, CE_FINE, CE_STEP, CE_ROW, CE_ROLL_VIEW, CE_ROLL_PITCH, CE_JUMP, CE_TRACK, CE_PATTERN, CE_ACCENT, CE_TIE, CE_STEP_RECORD, CE_STEP_RECORD_AT, CE_VELOCITY, CE_CHANCE, CE_PITCH, CE_LOCK_PAGE, CE_LOCK, CE_SONG_PAGE, CE_CLEAR, CE_STEPS_PAGE, CE_KEYS_OCTAVE, CE_WRITE, CE_CHORD, CE_REST, CE_CURSOR, CE_BACK_CLEAR, CE_LIVE, CE_END, CE_TAKE, CE_TAKE_ACCENT, CE_DRONE, CE_PLAY_NOTES, CE_PREVIEW, CE_ENTRY, CE_ENTRY_PATTERN, CE_ADD_ENTRY, CE_DUP_ENTRY, CE_TRANSPOSE, CE_SONG_PLAY, CE_SONG, CE_DELETE_ENTRY, CE_BACK_STEPS, CE_MENU_AREA, CE_MENU_PAGE, CE_SCROLL, CE_SET, CE_SAVE_CLOSE, CE_RUN_ROW, CE_EDITOR, CE_ANALOG_OUT, CE_CHORD_BUTTON, CE_FX_OPEN, CE_PATTERN_NEW, CE_PATTERN_LOAD, CE_CONDITION, CE_FILL, CE_RATCHET, CE_MICRO, CE_DRUM_BANK, CE_LEARN_ROW, CE_LEARN_MODE, CE_LEARN_END, CE_PATTERN_COPY, CE_FILL_LATCH, CE_CLEAR_ALL, CE_PATTERN_BROWSE, CE_PATTERN_DOUBLE, CE_PALETTE_GO, CE_PALETTE_SAVE, CE_PATTERN_HALVE, CE_FX_SWITCH, CE_LIVE_LOCK, CE_LIVE_ERASE, CE_LIVE_ERASE_NOTES, CE_TAP_TEMPO, CE_SHIFT, CE_ROW_OFFSET, CE_REPEAT, CE_UNDO, CE_SONG_CUE, CE_STEP_NOTE, CE_LENGTH, CE_SWING_NOTE, CE_LOCK_LAYER, CE_ERASE_KEY, CE_REDO, CE_NOTE_MOVE, CE_NOTE_COPY, CE_STEP_VALUES, CE_KNOB_PAGE, CE_SEQ_SET, CE_HAND, CE_ENTRY_SWITCH, CE_COUNT };
 /* a gesture part: a button (id: its matrix id), an encoder (id: panel_encoders' index), K1..K4 (id: a mask, bit 0 K1), a
  * white key, a black key (n: black key n, 0 any), any key, the keys played, keys together, the three highest keys */
 enum { CK_BUTTON, CK_ENCODER, CK_KNOBS, CK_WHITE, CK_BLACK, CK_ANY, CK_KEYS, CK_CHORD, CK_TOP };
@@ -683,7 +682,7 @@ typedef struct { uint8_t kind, id, n; } ctl_part_t;
  * layouts it is in (bit l) */
 enum { CX_ANY, CX_END, CX_CLEAR_ALL, CX_QUANTIZE };
 typedef struct { const char *id; uint8_t effect, first, hold, how, where, nalt, all, lays; ctl_part_t alt[5]; } ctl_row_t;
-#define CTL_NROWS 183
+#define CTL_NROWS 186
 static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"play", CE_TRANSPORT, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 12, 0}}},
     {"rec", CE_RECORD, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 13, 0}}},
@@ -787,12 +786,12 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"take", CE_TAKE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KEYS, 0, 0}}},
     {"take-accent", CE_TAKE_ACCENT, CH_NONE, CH_NONE, CW_HELD, 0, 1, 0, 3, {{CK_BUTTON, 2, 0}}},
     {"take-erase", CE_LIVE_ERASE_NOTES, CH_NONE, 11, CW_PRESS, 0, 1, 0, 1, {{CK_BUTTON, 5, 0}}},
-    {"song-entry", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_ENCODER, 0, 0}}},
-    {"song-pattern", CE_ENTRY_PATTERN, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 1, 0}}},
-    {"song-add", CE_ADD_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 1, 1, 0, 3, {{CK_KNOBS, 1, 0}}},
+    {"song-entry", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 0, 0}}},
+    {"song-pattern", CE_ENTRY_PATTERN, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 1, 0}}},
+    {"song-add", CE_ADD_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 1, 1, 0, 1, {{CK_KNOBS, 1, 0}}},
     {"song-dup", CE_DUP_ENTRY, CH_NONE, 2, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 1, 0}}},
-    {"song-shift", CE_TRANSPOSE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 2, 0}}},
-    {"song-repeat", CE_REPEAT, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 4, 0}}},
+    {"song-shift", CE_TRANSPOSE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 2, 0}}},
+    {"song-repeat", CE_REPEAT, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 4, 0}}},
     {"song-play", CE_SONG_PLAY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 8, 0}}},
     {"song-cue", CE_SONG_CUE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_BUTTON, 5, 0}}},
     {"song-sel", CE_SONG, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 1, 0}}},
@@ -841,10 +840,12 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"swing-note", CE_SWING_NOTE, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 4, 0}}},
     {"sr-cursor", CE_CURSOR, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 1, 0}}},
     {"sr-note", CE_STEP_NOTE, CH_NONE, 13, CW_PRESS, 0, 1, 0, 2, {{CK_ANY, 0, 0}}},
+    {"song-entry", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 0, 0}}},
     {"song-dup", CE_DUP_ENTRY, CH_NONE, 9, CW_PRESS, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
+    {"song-shift", CE_TRANSPOSE, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 2, 0}}},
+    {"song-repeat", CE_REPEAT, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 4, 0}}},
     {"song-cue", CE_SONG_CUE, CH_NONE, 12, CW_PRESS, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
     {"song-sel", CE_SONG, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 6, 0}}},
-    {"song-delete", CE_DELETE_ENTRY, CH_NONE, 13, CW_HOLD2S, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
     {"play-page", CE_TEMPO, CH_NONE, 7, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 15, 0}}},
     {"redo", CE_REDO, CH_NONE, 8, CW_PRESS, 0, 1, 0, 2, {{CK_BUTTON, 1, 0}}},
     {"lock", CE_LOCK_LAYER, CH_NONE, CH_LAYER, CW_PRESS, 0, 1, 0, 2, {{CK_BUTTON, 8, 0}}},
@@ -864,8 +865,9 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"tracks-page", CE_ENV, CH_NONE, CH_NONE, CW_TAP, 0, 1, 0, 2, {{CK_BUTTON, 4, 0}}},
     {"tracks-back", CE_BACK, CH_NONE, CH_NONE, CW_TAP, 0, 1, 0, 2, {{CK_BUTTON, 4, 0}}},
     {"song-pages", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 1, 0}}},
-    {"song-cursor-key", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
-    {"song-pattern-key", CE_ENTRY_PATTERN, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_BLACK, 0, 0}}},
+    {"song-cursor-key", CE_ENTRY_SWITCH, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_WHITE, 0, 0}}},
+    {"song-pattern-key", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_BLACK, 0, 0}}},
+    {"song-pen", CE_ENTRY, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 7, 0}}},
     {"pattern-pick", CE_PATTERN, CH_NONE, 12, CW_PRESS, 0, 1, 0, 2, {{CK_BLACK, 0, 0}}},
     {"song-loop", CE_PATTERN, CH_NONE, 12, CW_PRESS, 0, 1, 0, 2, {{CK_BLACK, 0, 0}}},
 };

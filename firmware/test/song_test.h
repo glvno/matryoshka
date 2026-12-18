@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* MODERN's SONG page as the owner confirmed it (the SONG grilling, 2026-12-17, build/design/triage/song-page/grill.md;
- * D-1980..D-1988): the grid, the keys alone, PLAY + a key, PRESET, the marks, SAVE's copy, the undo, the header. Each click
+ * D-1980..D-1988) and without its cursor (the owner, 2026-12-18, build/design/triage/song-map): the grid, the keys alone as
+ * STEPS' (a black key picks the row, a white key switches its entry), an entry held or in hand, the knob row, PLAY + a
+ * key, PRESET, OCT, the marks, SAVE's copy, SEQ + REC's clear, the undo, the header. Each click
  * redraws only what changed, and the screen it leaves is the screen drawn whole. Included by panel_test.c after
  * controls_test.h (ct_enter, ct_key) and held_test.h (held_down, held_snap) */
 
@@ -61,22 +63,23 @@ static uint32_t song_key_lv(uint32_t n)
              dim = host_led_mask(fm1_led_dim, 14) >> n & 1u;
     return lit + mid + dim > 1u ? 9u : lit ? 3u : mid ? 2u : dim;
 }
-/* every key as STEPS' X0X rules say for SONG (the owner, 2026-12-17): black key b, row b's pattern: lit the cursor's entry's,
- * dim another the song has entries on; white key n, entry n of the 16 on screen: lit when it plays the cursor's entry's
- * pattern, the entry playing the playhead (mid when not lit, else dark); 0 all as said, else the first key that is not + 1 */
+/* every key as STEPS' X0X rules say for SONG (the owner, 2026-12-17 and 2026-12-18): black key b, row b's pattern: lit the
+ * selected row, dim another the song has entries on; white key n, entry n of the 16 on screen: lit when it plays the
+ * selected row's pattern, the entry playing the playhead (mid when not lit, else dark); 0 all as said, else the first key
+ * that is not + 1 */
 static uint32_t song_keys_off(void)
 {
-    int n = eng_song_len(0), k0 = (int)song_cur & ~15, pos = song_playing(), e = (int)song_cur < n ? eng_song_get(0, song_cur) : -1, k;
-    uint32_t lo = song_bank_now(), i, want;
+    int n = eng_song_len(0), k0 = (int)song_pg * 16, pos = song_playing(), k;
+    uint32_t lo = song_row & 56u, i, want;
     for (i = 0; i < 27u; i++) {
         int w = seq_white(i), b = seq_black(i), on, has = 0;
         if (b >= 0) {
             for (k = 0; k < n; k++)
                 has |= (uint32_t)(eng_song_get(0, (uint32_t)k) & 63) == lo + (uint32_t)b;
-            want = b >= (int)ENG_DRUM_ROWS ? 0u : e >= 0 && (uint32_t)(e & 63) == lo + (uint32_t)b ? 3u : has ? 1u : 0u;
+            want = b >= (int)ENG_DRUM_ROWS ? 0u : lo + (uint32_t)b == song_row ? 3u : has ? 1u : 0u;
         } else {
             k = k0 + w;
-            on = e >= 0 && k < n && (eng_song_get(0, (uint32_t)k) & 63) == (e & 63);
+            on = k < n && (uint32_t)(eng_song_get(0, (uint32_t)k) & 63) == song_row;
             want = on && k != pos ? 3u : !on && k == pos ? 2u : 0u;
         }
         if (song_key_lv(i) != want)
@@ -85,6 +88,23 @@ static uint32_t song_keys_off(void)
     return 0;
 }
 
+/* held_snap, and beside it NAME.keys: the 27 keys' lights as song_key_lv reads them (one digit each), for pictures */
+static void song_snap(const char *name)
+{
+    char path[512];
+    const char *d = getenv("HELD_SNAP");
+    FILE *f;
+    uint32_t i;
+    held_snap(name);
+    if (!d)
+        return;
+    snprintf(path, sizeof path, "%s/%s.keys", d, name);
+    if ((f = fopen(path, "w")) == 0)
+        return;
+    for (i = 0; i < 27u; i++)
+        fputc((int)('0' + song_key_lv(i)), f);
+    fclose(f);
+}
 /* HOME held + OCT- (undo) or OCT+ (redo) */
 static void tap_home_oct(int redo)
 {
@@ -101,105 +121,187 @@ static void song_suite(void)
     uint32_t i;
     head_t h;
     cfg.layout = 1;
-    if (!ct_enter(HS_SONG, 0)) {                       /* (<7PH; song 1: P01, P02; the cursor on entry 1) */
+    if (!ct_enter(HS_SONG, 0)) {                       /* (<7PH; song 1: 16 entries, P01 and P02 in turn) */
         check("MODERN's SONG: the page opens", 0);
         return;
     }
+    while (eng_song_len(0) > 0)                         /* (an empty song first) */
+        (void)eng_song_delete(0, 0);
+    song_last = 0;
+    ui_dirty = 2;
     later(NUDGE_MS + 100u);
-    held_snap("song-two");
+    head_layout(&h);
+    song_snap("song-empty");
+    check("MODERN's SONG, an empty song: sixteen empty places, no cursor column; the header SONG 1 OFF > 1-16 (a gold dash per "
+          "row, P01's lit; one sky dash); PATTERN P01, SHIFT 0, TIMES 1X, BARS 0; no hint line, no footer",
+          song_cell(3, 1) != C_CUR && song_cell(3, 2) != C_CUR && song_cell(3, 1) == song_cell(3, 2) && !strcmp(h.a, "SONG 1 OFF")
+          && !strcmp(h.b, "1-16") && h.nd == 8u && h.cd == 0u && h.ng == 1u && h.cg == 0u && on_screen("PATTERN") && on_screen("P01")
+          && on_screen("TIMES") && on_screen("BARS") && song_no_foot() && !song_keys_off());
 
-    /* the body (D-1980): the grid, its knob row K1 PATTERN, K2 SHIFT, K3 TIMES, K4 empty; no hint line, no footer */
-    check("MODERN's SONG (D-1980): a row per pattern, a column per entry (entry 1 on P01, entry 2 on P02), the cursor's column "
-          "sky; the knob row PATTERN, SHIFT, TIMES and an empty K4; no hint line, no footer",
-          song_cell(0, 0) == C_FG && song_cell(1, 1) == C_FG && song_cell(1, 0) == C_CUR && song_cell(0, 1) != C_FG
-          && on_screen("PATTERN") && on_screen("SHIFT") && on_screen("TIMES") && !on_screen("PLAYS") && song_no_foot());
-    check("  its keys as STEPS' X0X rules (the owner, 2026-12-17): black key 1 (P01, the cursor's entry's) bright, black key 2 "
-          "(P02, in the song) dim, the rest dark; white key 1 (an entry on P01) lit, white key 2 dark",
-          song_key_lv(ct_black(0)) == 3u && song_key_lv(ct_black(1)) == 1u && song_key_lv(ct_black(2)) == 0u
-          && song_key_lv(ct_white(0)) == 3u && song_key_lv(ct_white(1)) == 0u && song_key_lv(ct_white(2)) == 0u
-          && !song_keys_off());
-
-    /* the keys alone (D-1982) */
+    /* the keys alone, STEPS' drum grid one level up (the owner, 2026-12-18): a white key switches the selected row's entry
+     * on its release; past the last entry it adds entries up to it; on an entry of the selected row it deletes it, the later
+     * ones closing up; presses one after another are one undo */
+    (void)eng_song_put(0, 0, 0, 0);                     /* (P01, P02, P01) */
+    (void)eng_song_put(0, 1, 1, 0);
+    (void)eng_song_put(0, 2, 0, 0);
+    ui_dirty = 2;
+    later(100u);
     n0 = eng_song_len(0);
+    check("  its keys as STEPS' X0X rules: black key 1 (P01, the selected row) bright, black key 2 (P02, in the song) dim; white "
+          "keys 1 and 3 (entries on P01) lit, white key 2 dark", song_key_lv(ct_black(0)) == 3u && song_key_lv(ct_black(1)) == 1u
+          && song_key_lv(ct_black(2)) == 0u && song_key_lv(ct_white(0)) == 3u && song_key_lv(ct_white(1)) == 0u
+          && song_key_lv(ct_white(2)) == 3u && !song_keys_off());
+    e = eng_song_get(0, 1);
+    song_key_tap(ct_black(1));
+    ok = song_partial_ok();
+    head_layout(&h);
+    snprintf(m, sizeof m, "  black key 2 alone: P02 the selected row (its name coral, the header's second dash lit), nothing in "
+             "the song changed, nothing plays (%u px)", (unsigned)song_px);
+    check(m, song_row == 1u && eng_song_len(0) == n0 && eng_song_get(0, 1) == e && h.cd == 1u && ok && !eng_transport_running());
+    song_snap("song-row");
+    check("  .. its keys: black key 2 bright, black key 1 dim; white key 2 lit, white keys 1 and 3 dark", song_key_lv(ct_black(1)) == 3u
+          && song_key_lv(ct_black(0)) == 1u && song_key_lv(ct_white(1)) == 3u && song_key_lv(ct_white(0)) == 0u && !song_keys_off());
     song_key_tap(ct_white(1));
     ok = song_partial_ok();
-    snprintf(m, sizeof m, "  white key 2 alone: the cursor to entry 2, no cue, nothing plays (%u px, the screen as drawn whole)",
-             (unsigned)song_px);
-    check(m, song_cur == 1u && eng_song_cued() < 0 && ok && song_px < 12000u);
-    e = eng_song_get(0, 1);
-    song_key_tap(ct_black(2));
+    check("  white key 2 on an entry of the selected row: deleted, the third closes up (P01, P01)", eng_song_len(0) == n0 - 1
+          && (eng_song_get(0, 1) & 63) == 0 && ok);
+    song_key_tap(ct_white(4));
     ok = song_partial_ok();
-    snprintf(m, sizeof m, "  black key 3 alone: the cursor's entry plays P03, its shift and times kept (%u px)", (unsigned)song_px);
-    check(m, (eng_song_get(0, 1) & 63) == 2 && (eng_song_get(0, 1) & ~63) == (e & ~63) && eng_song_len(0) == n0 && ok);
-    check("  .. its keys: black key 3 bright, black key 1 dim, black key 2 dark (P02 in no entry now); white key 2 lit, white "
-          "key 1 dark (P01 is not the selected row)", song_key_lv(ct_black(2)) == 3u && song_key_lv(ct_black(0)) == 1u
-          && song_key_lv(ct_black(1)) == 0u && song_key_lv(ct_white(1)) == 3u && song_key_lv(ct_white(0)) == 0u && !song_keys_off());
-    tap_home_oct(0);
-    check("  undo (HOME + OCT-) takes the black key back; redo (HOME + OCT+) puts it again (D-1987)", eng_song_get(0, 1) == e
-          && (tap_home_oct(1), (eng_song_get(0, 1) & 63) == 2));
-    song_key_tap(ct_white(2));                          /* (END) */
-    check("  on END no row selected: no black key bright, the rows with entries dim, no white key lit", song_key_lv(ct_black(0)) == 1u
-          && song_key_lv(ct_black(2)) == 1u && !(host_led_mask(fm1_led, 14) & 0x7FFFFFFu) && !song_keys_off());
-    for (i = 0; i < 4u; i++)
-        song_key_tap(ct_black(3));
-    e = eng_song_get(0, 2);
-    check("  on END black key 4 four times: one entry, P04 four times; END moved on", eng_song_len(0) == n0 + 1 && (e & 63) == 3
-          && ENG_SONG_REP((uint32_t)e & 0xFFu) == 4u && song_cur == (uint32_t)eng_song_len(0));
-    song_key_tap(ct_black(3));
-    song_key_tap(ct_black(4));
-    check("  .. once more: P04 4 times then once; another key: a new entry", eng_song_len(0) == n0 + 3
-          && (eng_song_get(0, 3) & 0xFF) == 3 && (eng_song_get(0, 4) & 63) == 4);
-    tap_home_oct(0);
-    check("  undo takes the last added entry back", eng_song_len(0) == n0 + 2);
-    held_snap("song-keys");
-
-    /* K1..K3 the cursor's entry, the clicks of a knob on an entry one undo; K4 nothing */
+    check("  white key 5, past the last: entries 3 to 5 added, all P02, once, no shift (one press)", eng_song_len(0) == 5
+          && eng_song_get(0, 2) == 1 && eng_song_get(0, 3) == 1 && eng_song_get(0, 4) == 1 && ok);
     song_key_tap(ct_white(0));
+    check("  white key 1 on an entry of another row: it plays P02, its shift and times kept", eng_song_len(0) == 5
+          && (eng_song_get(0, 0) & 63) == 1);
+    tap_home_oct(0);
+    check("  one undo takes the three presses back together (P01, P02, P01: the close-up guarded, D-1987)", eng_song_len(0) == n0
+          && (eng_song_get(0, 0) & 63) == 0 && (eng_song_get(0, 1) & 63) == 1 && (eng_song_get(0, 2) & 63) == 0);
+    tap_home_oct(1);
+    check("  .. redo puts all three again", eng_song_len(0) == 5 && (eng_song_get(0, 0) & 63) == 1);
+
+    /* the knob row at rest: what a new entry gets (K1 the row, K2 SHIFT, K3 TIMES); K4 turns nothing */
     e = eng_song_get(0, 0);
-    enc(2, 1);
-    enc(2, 1);
-    enc(2, 1);
-    ok = (eng_song_get(0, 0) & 63) == (e & 63) + 3;
-    tap_home_oct(0);
-    check("  K1 three clicks: three patterns on; one undo takes all three back (one knob, one entry)", ok && eng_song_get(0, 0) == e);
-    lcd_px = 0;
     enc(4, 1);
-    ok = song_partial_ok();
-    snprintf(m, sizeof m, "  K3 one click: 2 times, the hit cut in two (%u px: its cap and its cell)", (unsigned)song_px);
-    check(m, ENG_SONG_REP((uint32_t)eng_song_get(0, 0) & 0xFFu) == 2u && ok && song_px < 8000u);
-    tap_home_oct(0);
+    enc(3, 1);
+    later(100u);
+    ok = eng_song_get(0, 0) == e && eng_song_len(0) == 5 && song_pen == 0x40u && on_screen("+1");
+    song_key_tap(ct_white(6));
+    check("  nothing in hand, K3 and K2 one click: TIMES 2X, SHIFT +1 on the knob row, the song unchanged; white key 7 then adds "
+          "entries 6 and 7 that play twice, shifted +1", ok && eng_song_len(0) == 7 && ENG_SONG_REP((uint32_t)eng_song_get(0, 6) & 0xFFu) == 2u
+          && (int8_t)(eng_song_get(0, 6) >> 8) == 1);
+    enc(4, -1);
+    enc(3, -1);
+    enc(2, 1);
+    later(100u);
+    check("  K1 one click: the selected row P03, the grid's coral name with it", song_row == 2u && on_screen("P03"));
+    enc(2, -1);
     k = eng_song();
     enc(5, 1);
     check("  K4 turned: the song neither on nor off (no K4 switch, D-1983)", eng_song() == k && !on_screen("SONG PLAYS"));
 
-    /* SAVE + a white key: the cursor's entry copied over entry n, one after the last: added; FX + K1 inserts nothing; SEL
-     * + a white key nothing (D-1986) */
-    n0 = eng_song_len(0);
-    e = eng_song_get(0, 0);
-    held_down(BTN_SAVE, 40u);
+    /* a white key held: its entry the knob row's while it is down; a knob turned, its release switches nothing */
+    e = eng_song_get(0, 1);
+    lcd_px = 0;
     ct_key(ct_white(1), 1);
-    ct_key(ct_white(1), 0);
-    ct_key(ct_white(n0), 1);
-    ct_key(ct_white(n0), 0);
-    held_up(BTN_SAVE);
     later(100u);
-    check("  SAVE + white key 2: entry 1 copied over entry 2; + the key after the last: added", eng_song_get(0, 1) == e
-          && eng_song_get(0, n0) == e && eng_song_len(0) == n0 + 1);
-    tap_home_oct(0);
-    check("  undo takes the copy added back", eng_song_len(0) == n0);
+    head_layout(&h);
+    ok = !strcmp(h.a, "ENTRY 02") && on_screen("ENTRY");
+    enc(3, 1);
+    ct_key(ct_white(1), 0);
+    later(100u);
+    check("  white key 2 held: the header ENTRY 02, the knob row its; K2 one click shifts it +1; let go, it is not switched",
+          ok && eng_song_len(0) == 7 && (eng_song_get(0, 1) & 0xFF) == (e & 0xFF) && (int8_t)(eng_song_get(0, 1) >> 8) == (int8_t)(e >> 8) + 1);
+
+    /* in hand: SEL + a white key (STEPS' hand, D-1930); K1 moves it, K3 its TIMES, SELECT the next entry, HOME lets go */
+    later(1500u);                                       /* (the messages before it gone: the header's first section shows) */
     n0 = eng_song_len(0);
-    held_down(BTN_ACC, 40u);
-    enc(2, 1);
-    held_up(BTN_ACC);
-    k = song_cur;
     held_down(BTN_SEL, 40u);
     ct_key(ct_white(2), 1);
     ct_key(ct_white(2), 0);
     held_up(BTN_SEL);
     later(100u);
-    check("  FX + K1 inserts no copy; SEL + a white key: the cursor stays", eng_song_len(0) == n0 && song_cur == (uint32_t)k);
+    head_layout(&h);
+    check("  SEL + white key 3: entry 3 in hand (its hit in STEPS' frame), the header ENTRY 03 with a gold dash per entry, the "
+          "knob row ENTRY, SHIFT, TIMES, BARS", song_hand == 2 && !strcmp(h.a, "ENTRY 03") && h.nd == (uint8_t)n0 && h.cd == 2u
+          && on_screen("ENTRY") && on_screen("BARS") && song_whole_diff() == 0u);
+    song_snap("song-hand");
+    e = eng_song_get(0, 2);
+    k = eng_song_get(0, 3);
+    enc(2, 1);
+    enc(2, 1);
+    head_layout(&h);
+    ok = song_hand == 4 && eng_song_get(0, 4) == e && eng_song_get(0, 2) == k && !strcmp(h.a, "ENTRY 05") && eng_song_len(0) == n0;
+    tap_home_oct(0);
+    check("  K1 two clicks: it moves to entry 5, the two it passed back a place; one undo takes both clicks back", ok
+          && eng_song_get(0, 2) == e && eng_song_get(0, 3) == k);
+    song_hand = 2;
+    ui_dirty = 2;
+    later(100u);
+    enc(4, 1);
+    check("  K3 one click: the entry in hand plays twice as often", ENG_SONG_REP((uint32_t)eng_song_get(0, 2) & 0xFFu)
+          == 2u * ENG_SONG_REP((uint32_t)e & 0xFFu) && song_partial_ok());
+    enc(0, 1);
+    head_layout(&h);
+    check("  SELECT one click: the next entry in hand (ENTRY 04)", song_hand == 3 && !strcmp(h.a, "ENTRY 04"));
+    tap(BTN_HOME);
+    later(100u);
+    head_layout(&h);
+    check("  HOME: let go, the page stays; the header SONG 1 again", song_hand < 0 && page == PAGE_SONG && !strncmp(h.a, "SONG 1", 6));
+    song_snap("song-keys");
 
-    /* PLAY + a white key turns the song on (stopped: the cursor there, PLAY starts from it) (D-1983) */
+    /* SAVE + a white key: the entry touched last copied over entry n, one after the last: added (D-1986) */
+    n0 = eng_song_len(0);
+    e = eng_song_get(0, song_last - 1u);
+    held_down(BTN_SAVE, 40u);
+    ct_key(ct_white(0), 1);
+    ct_key(ct_white(0), 0);
+    ct_key(ct_white(n0), 1);
+    ct_key(ct_white(n0), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  SAVE + white key 1: the entry touched last copied over entry 1; + the key after the last: added", eng_song_get(0, 0) == e
+          && eng_song_get(0, n0) == e && eng_song_len(0) == n0 + 1);
+    tap_home_oct(0);
+    check("  undo takes the copy added back", eng_song_len(0) == n0);
+
+    /* REC + a white key held 2 s deletes nothing now (the white key's switch replaced it); OCT the next eight rows */
+    n0 = eng_song_len(0);
+    held_down(BTN_REC, 40u);
+    ct_key(ct_white(0), 1);
+    later(2200u);
+    ct_key(ct_white(0), 0);
+    held_up(BTN_REC);
+    later(100u);
+    ok = eng_song_len(0) == n0 && !seq_rec && !eng_transport_running();
+    k = song_row;
+    tap(BTN_OCT_UP);
+    later(100u);
+    check("  REC + white key 1 held 2 s: nothing deleted, nothing records; OCT+: the next eight rows, P09..P16 (the row eight "
+          "on)", ok && song_row == (uint32_t)k + 8u && on_screen("P09") && on_screen("P16") && !song_keys_off());
+    tap(BTN_OCT_DOWN);
+    later(100u);
+    check("  OCT-: P01..P08 again", song_row == (uint32_t)k && on_screen("P01"));
+
+    /* SEQ + REC twice clears the song; undo brings it back (D-1950, D-1987) */
+    n0 = eng_song_len(0);
+    held_down(BTN_SEQ, 40u);
+    tap(BTN_REC);
+    later(100u);
+    ok = eng_song_len(0) == n0 && msg_until && !strcmp(msg_text, "CLEAR SONG 1? REC AGAIN");
+    tap(BTN_REC);
+    later(100u);
+    held_up(BTN_SEQ);
+    later(100u);
+    check("  SEQ held + REC: CLEAR SONG 1? REC AGAIN; REC again: the song is empty", ok && eng_song_len(0) == 0 && page == PAGE_SONG);
+    tap_home_oct(0);
+    check("  undo brings the song back", eng_song_len(0) == n0);
+    while (eng_song_len(0) > 4)                         /* (P01, P02, P03, P04 from here on) */
+        (void)eng_song_delete(0, (uint32_t)eng_song_len(0) - 1u);
+    for (i = 0; i < 4u; i++)
+        (void)eng_song_put(0, i, i, 0);
+    ui_dirty = 2;
+    later(100u);
+
+    /* PLAY + a white key turns the song on (stopped: its column in the dotted frame, PLAY starts there) (D-1983) */
     eng_song_set(0);
     song_cur = 0;
     ui_dirty = 2;
@@ -212,31 +314,36 @@ static void song_suite(void)
     held_up(BTN_PLAY);
     later(100u);
     head_layout(&h);
-    check("  stopped, SONG 1 OFF; PLAY + white key 2: the song on (SONG 1), the cursor on entry 2, the transport still stopped",
-          ok && eng_song() == 1 && song_cur == 1u && !strcmp(h.a, "SONG 1") && !eng_transport_running());
-
-    /* running: the marks (D-1985) */
-    song_cur = 0;
+    check("  stopped, SONG 1 OFF; PLAY + white key 2: the song on (SONG 1), entry 2 in the dotted frame, the transport still "
+          "stopped", ok && eng_song() == 1 && song_cur == 1u && !strcmp(h.a, "SONG 1") && !eng_transport_running()
+          && px(seq_grid_x(1) - 1u, GRID_Y + 1u) == P_SKY);
     tap(BTN_PLAY);
     blocks(20);
-    song_key_tap(ct_white(2));
+    loop();
+    check("  PLAY: it starts from entry 2, and the start uses the mark up", song_playing() == 1 && song_cur == 0u);
+    tap(BTN_PLAY);
+    later(100u);
+
+    /* running: the marks (D-1985) */
+    tap(BTN_PLAY);
+    blocks(20);
     later(100u);
     k = song_playing();
     head_layout(&h);
-    check("  playing: the column of the entry playing lit, a coral mark beside its pattern's row, a coral tick under it; its "
-          "header dash ivory", k == 0 && song_cell((eng_song_get(0, 0) & 63) == 0 ? 1u : 0u, 0) == C_HINT
+    check("  playing: the column of the entry playing lit, a coral mark beside its pattern's row, a coral tick under it",
+          k == 0 && song_cell((eng_song_get(0, 0) & 63) == 0 ? 1u : 0u, 0) == C_HINT
           && px(1u, GRID_Y + GRID_RH * (uint32_t)(eng_song_get(0, 0) & 63) + 4u) == C_ACC
-          && px(seq_grid_x(0), GRID_TICK_Y) == C_ACC && h.pi == 1u && h.cg == 2u);
+          && px(seq_grid_x(0), GRID_TICK_Y) == C_ACC && h.cg == 0u);
     k = song_keys_off();
     check("  .. its keys: the entry playing the playhead, as STEPS' step playing (mid, or dark on an entry lit); the rest as "
-          "stopped", !k && song_key_lv(ct_white(0)) == ((eng_song_get(0, 0) ^ eng_song_get(0, 2)) & 63 ? 2u : 0u));
+          "stopped", !k && song_key_lv(ct_white(0)) == ((uint32_t)(eng_song_get(0, 0) & 63) != song_row ? 2u : 0u));
     for (i = 0; i < 3000u && song_playing() == 0; i++)
         blocks(1);
     loop();
     k = song_keys_off();
     snprintf(m, sizeof m, "  .. the next entry playing: the playhead's key moves with it (key %d not as said; 0 all are)", k);
     check(m, song_playing() == 1 && !k);
-    held_snap("song-playing");
+    song_snap("song-playing");
     held_down(BTN_PLAY, 40u);
     lcd_px = 0;
     ct_key(ct_white(3), 1);
@@ -244,8 +351,8 @@ static void song_suite(void)
     held_up(BTN_PLAY);
     later(HL_VIEW_MS);
     check("  PLAY + white key 4: entry 4 cued, its column in a dotted frame; no NEXT message (D-1985)", eng_song_cued() == 3
-          && px(seq_grid_x(3) - 1u, GRID_Y + 1u) == C_FG && !on_screen("NEXT"));
-    held_snap("song-cued");
+          && px(seq_grid_x(3) - 1u, GRID_Y + 1u) == P_SKY && !on_screen("NEXT"));
+    song_snap("song-cued");
     held_down(BTN_PLAY, 40u);
     ct_key(ct_white(3), 1);
     ct_key(ct_white(3), 0);
@@ -270,7 +377,7 @@ static void song_suite(void)
     later(100u);
     head_layout(&h);
     snprintf(m, sizeof m, "  STEPS meanwhile: %s > %s, the pattern not in the header (the owner 2026-12-18)", h.a, h.b);
-    check(m, page == PAGE_SEQ && !h.three && !strstr(h.a, "P0") && !strstr(h.b, "P0"));
+    check(m, page == PAGE_SEQ && !strstr(h.a, "P0") && !strstr(h.b, "P0"));
     held_snap("steps-song-left");
     ok = song_until(5);
     check("  .. at the end of the pass P06 loops", ok && eng_song() == 0);
@@ -352,41 +459,31 @@ static void song_suite(void)
     tap(BTN_PLAY);
     later(100u);
 
-    /* ALGO: 16 entries on; the header's three levels (D-1988) */
+    /* ALGO: 16 entries on, up to the screen the song's end is on; the header's two sections (D-1988) */
     while (eng_song_len(0) < 20) {
         (void)eng_song_put(0, (uint32_t)eng_song_len(0), (uint32_t)eng_song_len(0) & 7u, 0);
     }
-    song_cur = 2;
+    song_row = 1;
     ui_dirty = 2;
     later(100u);
     lcd_px = 0;
     enc(1, 1);
     ok = song_partial_ok();
     head_layout(&h);
-    snprintf(m, sizeof m, "  ALGO one click: entries 17-32 (the cursor on 19), the header 17-32, two sky dashes, the second lit "
-             "(%u px)", (unsigned)song_px);
-    check(m, song_cur == 18u && !strcmp(h.c, "17-32") && h.np == 2u && h.cp == 1u && h.ng == 4u && h.cg == 2u && ok);
-    held_snap("song-page2");
+    snprintf(m, sizeof m, "  ALGO one click: entries 17-32, the header SONG 1 > 17-32, two sky dashes, the second lit (%u px)",
+             (unsigned)song_px);
+    check(m, song_pg == 1u && !strcmp(h.b, "17-32") && h.ng == 2u && h.cg == 1u && ok);
+    song_snap("song-page2");
+    enc(1, 1);
+    check("  ALGO again: no further than the screen the song's end is on", song_pg == 1u);
     lcd_px = 0;
     enc(0, -1);
     ok = song_partial_ok();
-    snprintf(m, sizeof m, "  SELECT one click back: the cursor's column alone and its header dash (%u px)", (unsigned)song_px);
-    check(m, song_cur == 17u && ok && song_px < 12000u);
+    snprintf(m, sizeof m, "  SELECT one click back: P01 the selected row, its name and the keys (%u px)", (unsigned)song_px);
+    check(m, song_row == 0u && ok && song_px < 12000u && !song_keys_off());
+    enc(1, -1);
     for (i = 20; i-- > 2u;)
         (void)eng_song_delete(0, i);
-
-    /* the ring's delete and undo */
-    song_cur = 0;
-    n0 = eng_song_len(0);
-    held_down(BTN_REC, 40u);
-    ct_key(ct_white(0), 1);
-    later(2200u);
-    ct_key(ct_white(0), 0);
-    held_up(BTN_REC);
-    later(100u);
-    ok = eng_song_len(0) == n0 - 1;
-    tap_home_oct(0);
-    check("  REC + white key 1 held 2 s deletes entry 1; undo puts it back (D-1987)", ok && eng_song_len(0) == n0);
 
     /* TRACKS with one Steps track: ENV on STEPS opens it (D-1981) */
     if (!ct_load("808 KIT")) {

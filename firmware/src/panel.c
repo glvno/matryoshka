@@ -543,19 +543,20 @@ static void play_toggle(void)                       /* PLAY: the transport (the 
                                                      * record makes it a live take: REC records (the owner, 2026-11-02,
                                                      * D-804; seq_rec_press ends step record), with COUNT-IN after the
                                                      * count-in, the transport held (seq_count_start, #1893). On the SONG
-                                                     * page a start plays from the cursor's entry, with Song Position and
-                                                     * Continue (#596) */
+                                                     * page a start plays from the cursor's entry (MODERN: the dotted
+                                                     * frame's, else the first), with Song Position and Continue (#596) */
 {
     int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && sr_on;   /* (in a count-in from a
                                                      * stop, play once's or REC's: it stops, #632) */
-    uint32_t spp = run ? song_play_spp() : 0u;
+    uint32_t spp = run ? song_play_spp() : 0u, top = run && ctl_modern && page == PAGE_SONG && eng_song() == song_sel + 1;
     if (take && seq_count_start())
         seq_rec_press();
     else {
         /* (asked first: main.c sends it with the render that starts or stops; a count-in from a stop ended: the Start
          * REC's asked for is dropped, 0) */
         midi_send_play(!run ? (was ? 0xFCu : 0u) : spp ? 0xFBu : 0xFAu, spp);
-        if (spp)
+        if (spp || top)                             /* (MODERN's SONG, the song on: from the entry in the dotted frame, else
+                                                     * from its first, D-1983) */
             eng_transport_at(spp * 6u, 0);
         else
             eng_transport(run);
@@ -837,6 +838,8 @@ static int panel_key(uint32_t n, int down, int quick)
                                                      * (under a card the keys play: D-245) */
         if (page == PAGE_SEQ && !seq_play_keys())
             seq_key(n, down);
+        else if (ctl_modern && page == PAGE_SONG)
+            song_key_up(n);                         /* (MODERN's SONG: a white key held let go, its entry switched) */
         else
             seq_thru_up(n);                         /* (a black key held on a drum track's page, let go elsewhere: #368) */
         return 1;
@@ -995,6 +998,11 @@ static void drum_bank_step(int32_t d)
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
     uint32_t n = drum_rows_now(map, row), i = 0, end;
     char m[40], name[16], *q;
+    if (page == PAGE_SONG) {                        /* (MODERN's SONG: the next or previous eight patterns, D-1980) */
+        song_row = (uint8_t)clampi((int32_t)song_row + 8 * d, 0, ENG_PATTERNS - 1);
+        ui_rows();
+        return;
+    }
     if (!drum_shown(n, &i))
         return;
     drum_bank = seq_view = (uint8_t)clampi((int32_t)(page == PAGE_SEQ ? seq_view_in(n) : drum_bank_in(n)) + d, 0,
@@ -1254,7 +1262,7 @@ static int bind_if(uint32_t c)
     case BI_PAGED: return g1s.verb_pg != 0u;            /* (G1: OCT turned a held verb's keys to their next things) */
     case BI_VERB_HELD: return (panel_held & PAGER_BTNS) != 0u;
     case BI_DRUM: return seq_map() >= 0;
-    case BI_HAND: return hand_on();                 /* (a step in hand, D-1930) */
+    case BI_HAND: return hand_on() || song_hand >= 0;   /* (a step in hand, D-1930; SONG's entry) */
     case BI_KEYS_FREE: return !(panel_held & 0x3FFFu) && !help_on && !sb_on;   /* (a key alone: no button held, D-1982) */
     default: return 1;
     }
@@ -1948,20 +1956,19 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             seq_arm_key(n);
             ring_start(n);
             break;
-        case BF_KEYS_RING_KEY: ring_start(n); break;   /* SONG: REC + white key n held 2 s deletes entry n */
-        case BF_KEYS_CUE_KEY: song_cue_key(n); break;   /* SONG: PLAY + white key n, entry n of the 16 the cursor is among
-                                                     * plays next, the song on (the cursor goes there) */
+        case BF_KEYS_CUE_KEY: song_cue_key(n); break;   /* SONG: PLAY + white key n, entry n of the 16 on screen plays
+                                                     * next, the song on (stopped: PLAY starts there) */
         case BF_KEYS_LOOP_KEY: song_loop_key(n); break;   /* SONG: PLAY + black key n, row n's pattern loops next, the
                                                      * song left */
-        case BF_KEYS_SONG_KEY:                      /* SONG, a key alone: white key n, the cursor to entry n; black key n,
-                                                     * the cursor's entry's pattern (on END: added, D-1982) */
+        case BF_KEYS_SONG_KEY:                      /* SONG, a key alone: white key n held, entry n the knob row's (let go:
+                                                     * switched); black key n, row n selected (D-1982) */
             if (seq_white(n) >= 0)
                 song_white(n);
             else
                 song_black(n);
             break;
-        case BF_KEYS_COPY_KEY:                      /* SAVE + white key n: TRACKS the pattern to pattern n, SONG the cursor's
-                                                     * entry to place n, a drum grid the last step held to step n */
+        case BF_KEYS_COPY_KEY:                      /* SAVE + white key n: TRACKS the pattern to pattern n, SONG the entry
+                                                     * touched last to place n, a drum grid the last step held to step n */
             if (page == PAGE_ENV)
                 seq_copy_to(seq_wk(n));
             else if (page == PAGE_SONG)
@@ -1970,7 +1977,12 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
                 vp_copy_to(n);
             break;
         case BF_KEYS_DEV_KEY: dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
-        case BF_KEYS_HAND: hand_take(n); break;     /* STEPS: SEL + white key n, step n in hand (D-1930) */
+        case BF_KEYS_HAND:                          /* SEL + white key n: STEPS step n in hand (D-1930), SONG entry n */
+            if (page == PAGE_SONG)
+                song_hand_take(n);
+            else
+                hand_take(n);
+            break;
         case BF_KEYS_PALETTE_UP:                    /* (CLASSIC: a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
                 return 1;

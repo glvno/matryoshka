@@ -850,7 +850,7 @@ static void held_suite(void)
     ok = page == PAGE_SEQ;
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    ok &= page == PAGE_SONG && on_screen("ENTRY") | on_screen("END");
+    ok &= page == PAGE_SONG && on_screen("PATTERN");
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
     check("  SEQ tapped: STEPS; again: SONG; again: STEPS", ok && page == PAGE_SEQ);
@@ -888,7 +888,7 @@ static void held_suite(void)
         check("H-A on STEPS, two levels as a device page's (the owner 2026-12-18): the track (a gold dash per row of its "
               "grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 steps), one bar; no pattern, no set "
               "word, no rate, no info line, no hint line",
-              mod >= 0 && h.mode == HM_DEV && !h.three && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
+              mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
               && (seq_map() >= 0 ? h.nd == seq_rl_n && h.cd == seq_rl_first() + seq_row : h.nd == 8u && h.cd == seq_row)
               && !strcmp(h.b, "1-16") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
               && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) != P_SAND && !on_screen("P01") && !on_screen("TRACK ")
@@ -941,13 +941,12 @@ static void held_suite(void)
         page_show(PAGE_SONG);
         later(NUDGE_MS + 100u);
         head_layout(&h);
-        printf("      (SONG: %s > %s > %s)\n", h.a, h.b, h.c);
+        printf("      (SONG: %s > %s)\n", h.a, h.b);
         held_snap("ha-song");
-        check("  SONG's header (D-1988): SONG 1 (a sand square per song) > ENTRY 01 (END with no entries; a gold dash per entry "
-              "on screen) > 1-16 (a sky dash per 16 entries); the knob row, no footer",
-              !strncmp(h.a, "SONG ", 5) && h.three && h.nd == ENG_SONGS && h.cd == song_sel
-              && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
-              && h.ng == (uint32_t)(song_len() < 16 ? song_len() : 16) && !strcmp(h.c, "1-16") && h.np == song_len() / 16 + 1
+        check("  SONG's header (D-1988): SONG 1 (a gold dash per row on screen, the selected one lit) > 1-16 (a sky dash per 16 "
+              "entries); the knob row, no footer",
+              !strncmp(h.a, "SONG ", 5) && h.nd == 8u && h.cd == (song_row & 7u) && !strcmp(h.b, "1-16")
+              && h.ng == (uint32_t)(song_len() / 16 + 1) && h.cg == 0u
               && px(2u, 2u) == P_SEC1 && px(2u, 232u) == C_BG && on_screen("PATTERN"));
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
@@ -959,7 +958,7 @@ static void held_suite(void)
         head_layout(&h);
         held_snap("ha-steps-roll");
         check("  the piano roll's header: the track's gold dashes the eight pitches on screen, SELECT's lit",
-              !h.three && h.nd == 8u && h.cd == seq_row);
+              h.nd == 8u && h.cd == seq_row);
     }
     g1_set(1, 0);
     tap(BTN_ENV);
@@ -1018,13 +1017,14 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    song_cur = 0;
+    song_row = 0;
     enc(0, 1);
     later(100u);
-    ok = song_cur == 1u;
+    ok = song_row == 1u;
     enc(1, 1);
     later(100u);
-    check("  SONG: SELECT the entry; ALGO 16 entries on (D-1980: past the last, END)", ok && song_cur == 2u && page == PAGE_SONG);
+    check("  SONG: SELECT the row; ALGO 16 entries on, no further than the screen the song's end is on (D-1980)",
+          ok && song_pg == 0u && page == PAGE_SONG);
     g1_set(1, 0);
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
@@ -1197,8 +1197,8 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    check("G1 on SONG: PLAY next, REC 2 s delete, SAVE copy to (entry n on the white keys)",
-          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_REC, HL_REC, HL_KEYS, "delete")
+    check("G1 on SONG: PLAY next, SEL in hand, SAVE copy to (entry n on the white keys)",
+          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "in hand")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
     for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
         g1_set(n, 0);
@@ -1416,42 +1416,40 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
     scr_words(w, hl_word(e), -1);
     snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
 }
-/* MODERN's ring (G1, D-1916: REC + a black key held 2 s on TRACKS, REC + a white key on SONG): its question drawn once,
- * then each pass only the line's newly filled pixels, never the bar again (the owner on the test build, 2026-12-14);
- * partway through, the screen is the screen with the ring drawn whole */
+/* MODERN's ring (G1, D-1916: REC + a black key held 2 s on TRACKS): its question drawn once, then each pass only the line's
+ * newly filled pixels, never the bar again (the owner on the test build, 2026-12-14); partway through, the screen is the
+ * screen with the ring drawn whole */
 static void held_ring_suite(void)
 {
     static uint16_t inc[240 * 240];
-    uint32_t song, i, n, most, passes, key;
+    uint32_t i, n, most, passes, key;
     char m[224];
-    for (song = 0; song < 2u; song++) {
-        cfg.layout = 1;
-        if (!ct_enter(song ? HS_SONG : HS_ENV, 0)) {
-            check("MODERN's ring: TRACKS and SONG open", 0);
-            return;
-        }
-        later(NUDGE_MS + 100u);
-        key = song ? ct_white(0) : ct_black(0);
-        held_down(BTN_REC, 40u);
-        ct_key(key, 1);
-        later(RING_ASK_MS + 40u);                       /* (its question) */
-        for (most = 0, passes = 0; passes < 20u; passes++) {
-            lcd_px = 0;
-            later(40u);
-            most = lcd_px > most ? lcd_px : most;
-        }
-        memcpy(inc, fb, sizeof inc);
-        g1s.ring_x = RING_UNDRAWN;                      /* (the ring drawn whole at the same moment) */
-        loop();
-        for (i = 0, n = 0; i < 240u * 240u; i++)
-            n += inc[i] != fb[i];
-        snprintf(m, sizeof m, "MODERN's ring on %s: the question on show, each pass after it at most %u px (its line's new part), "
-                 "drawn so the same as drawn whole (%u px differ)", song ? "SONG" : "TRACKS", (unsigned)most, (unsigned)n);
-        check(m, on_screen(song ? "DELETE ENTRY" : "CLEAR P") && most && most < 3u * 240u && !n);
-        ct_key(key, 0);
-        held_up(BTN_REC);
-        later(NUDGE_MS + 100u);
+    cfg.layout = 1;
+    if (!ct_enter(HS_ENV, 0)) {
+        check("MODERN's ring: TRACKS opens", 0);
+        return;
     }
+    later(NUDGE_MS + 100u);
+    key = ct_black(0);
+    held_down(BTN_REC, 40u);
+    ct_key(key, 1);
+    later(RING_ASK_MS + 40u);                           /* (its question) */
+    for (most = 0, passes = 0; passes < 20u; passes++) {
+        lcd_px = 0;
+        later(40u);
+        most = lcd_px > most ? lcd_px : most;
+    }
+    memcpy(inc, fb, sizeof inc);
+    g1s.ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
+    loop();
+    for (i = 0, n = 0; i < 240u * 240u; i++)
+        n += inc[i] != fb[i];
+    snprintf(m, sizeof m, "MODERN's ring on TRACKS: the question on show, each pass after it at most %u px (its line's new part), "
+             "drawn so the same as drawn whole (%u px differ)", (unsigned)most, (unsigned)n);
+    check(m, on_screen("CLEAR P") && most && most < 3u * 240u && !n);
+    ct_key(key, 0);
+    held_up(BTN_REC);
+    later(NUDGE_MS + 100u);
 }
 /* MODERN: PLAY held + HOME locks its layer open and says so; the layer reopening locked keeps that message */
 static void held_lock_suite(void)
@@ -1522,9 +1520,9 @@ static void head_dash_suite(void)
     later(NUDGE_MS + 100u);
     held_snap("head-dash-song");
     for (i = 6, ok = 0; i < 60u; i++)
-        ok |= px(i, LK_HH - 6u) == P_SAND;
-    check("  SONG with an empty song: its sand square lit, the entry section's one dash unlit", s < ENG_SONGS && !song_len()
-          && ok && hd_dash(1) == P_SEC1_OFF);
+        ok |= px(i, LK_HH - 6u) == P_GOLD;
+    check("  SONG with an empty song: the selected row's gold dash lit, the entry section's one dash lit", s < ENG_SONGS && !song_len()
+          && ok && hd_dash(1) == P_SKY);
     song_sel = 0;
     page_show(0);
     later(NUDGE_MS + 100u);
