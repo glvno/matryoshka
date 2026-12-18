@@ -235,11 +235,10 @@ static uint32_t pal_request(uint32_t pos, uint32_t *aux)
 }
 static void pal_save(uint32_t pos) { js_pal_save(pos); }
 /* a poly group's setting from a device page: into the group record of the running patch, as main.c does on the device
- * (the page hears of it through m1_param_now and sends the edited patch again) */
-#include "../src/poly_edit.h"
+ * (host_poly_set; the page hears of it through m1_param_now and sends the edited patch again) */
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
 {
-    if (poly_patch_set(pv_bin, pv_len, mod, field, v, eng_load)) {
+    if (host_poly_set(mod, field, v)) {
         ui_msg("NO ROOM", 1500);
         ui_dirty = 2;
         return -1;

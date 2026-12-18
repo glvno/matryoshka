@@ -64,11 +64,7 @@ static void save_state(void)                        /* main.c's, without the fla
     ui_msg("SAVED", 1500);
 }
 static void settings_store(void) {}
-#include "../src/poly_edit.h"
-static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
-{
-    return poly_patch_set(pv_bin, pv_len, mod, field, v, eng_load);
-}
+static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_poly_set(mod, field, v); }
 
 static int load_at(uint32_t p)
 {

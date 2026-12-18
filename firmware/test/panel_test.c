@@ -144,14 +144,10 @@ static uint32_t pal_preset(uint32_t pos, char *out)
 }
 /* a scene of the patch playing (#1481): as the FM-1 tab says it, PAL_IX_HERE (pal_panel_test.h) */
 static int pal_here(uint32_t pos) { return pos < PAL_N && (pal_ix[pos].rsv & PAL_IX_HERE); }
-#include "../src/poly_edit.h"
 /* a set of modules as one number, its first 64, and back (#721: most patches here have fewer; the ones past 63: mset_*) */
 static uint64_t m64(eng_mset_t s) { return (uint64_t)s.w[1] << 32 | s.w[0]; }
 static eng_mset_t s64(uint64_t v) { eng_mset_t s = mset_none(); s.w[0] = (uint32_t)v; s.w[1] = (uint32_t)(v >> 32); return s; }
-static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
-{
-    return poly_patch_set(pv_bin, pv_len, mod, field, v, eng_load);
-}
+static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_poly_set(mod, field, v); }
 /* a row's value into the running binary, as proto.c's m1_patch_param does on the FM-1: a poly row's reload (above) then
  * keeps the rows a preset set before it (#448: Cassia 1's voices row comes after some of its rows) */
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
@@ -889,7 +885,8 @@ static int head_fx_shown(void)
     return ink && !dim && !off ? 0 : !ink && dim && off ? 1 : -1;
 }
 #include "fx_preset_panel_test.h"
-#include "preset_ptr_panel_test.h"                  /* 1.34: presets' pattern and song pointers through dp_load (D-1677) */
+#include "preset_ptr_panel_test.h"                  /* 1.34: presets' pattern and song pointers through dp_load (D-1677),
+                                                     * the selected pattern through a preset's reload (D-1678) */
 #include "drawer_panel_test.h"                      /* 1.34: the FX drawer rebuild on the FM-1 (#1544, D-1685, D-1686) */
 
 /* D-947 (the owner, 2026-11-25: "should be SEL, shouldn't it?", "1. yes"): SEL on an FX drawer effect's device page
@@ -8035,6 +8032,7 @@ int main(void)
     fx_preset_suite();
     fxd_preset_suite();
     preset_ptr_suite();
+    preset_keeps_pattern_suite();
     drawer_suite();
     report_suite();
     palette_panel_suite();

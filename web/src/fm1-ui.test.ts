@@ -61,6 +61,31 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(values.slice(-2)).toEqual([1 << 16, 1 << 16]);
   }, 30_000);
 
+  it('D-1678: presets on a device with a VOICES row (each may load the patch again) keep the pattern chosen on the SEQ page', async () => {
+    const patch = FM1_PRESETS['Oracle V']();
+    const pats: number[] = [];
+    const ui = await Fm1Ui.create(bytes, { pattern: (p) => pats.push(p) });
+    expect(ui.load(encodePatch(patch), 'ORACLE V')).toBe(0);
+    let t = 1000;
+    const tap = (id: number): void => { ui.tick(t += 50); ui.button(id, true); ui.tick(t += 50); ui.button(id, false); ui.tick(t += 50); };
+    const turn = (n: number, clicks: number): void => { ui.tick(t += 50); ui.encoder(n, clicks); ui.tick(t += 50); };
+    const d = devicesOf(patch, DEFS).findIndex(d => d.pages.some(p => p.rows.some(r => r.param === 'voices')));
+    expect(d).toBeGreaterThanOrEqual(0);
+    tap(BUTTONS.seq);
+    turn(ENCODERS.preset, 1);                     // PRESET on the SEQ page: pattern 2
+    expect(pats).toEqual([1]);
+    for (let k = 0; k < 12; k++) {
+      tap(BUTTONS.home);
+      ui.focus(d, 0);
+      turn(ENCODERS.preset, 1);                   // the device's next preset
+      pats.length = 0;
+      tap(BUTTONS.seq);
+      turn(ENCODERS.preset, -1);                  // pattern 2 still chosen: back to pattern 1, then pattern 2 again
+      turn(ENCODERS.preset, 1);
+      expect(pats, `after preset ${k + 1}`).toEqual([0, 1]);
+    }
+  }, 30_000);
+
   it('draws a device page pixel for pixel as the host preview of the same firmware', async () => {
     const ui = await Fm1Ui.create(bytes);
     const name = Object.keys(FM1_PRESETS)[0];
