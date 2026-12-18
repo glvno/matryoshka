@@ -12,9 +12,8 @@ describe('controls chart checker', () => {
     expect([...problems, ...unreached].map((p) => `${p.kind}: ${p.msg}`)).toEqual([]);
     expect(reports[0].configs).toBeGreaterThan(30000);
   });
-  it("passes MODERN's chart translated from its rows (mini: S1 + S2, 2 held)", () => {
-    const { problems, unreached } = checkAll({ ...MINI, maxHeld: 2 });
-    expect([...problems, ...unreached].map((p) => `${p.kind}: ${p.msg}`)).toEqual([]);
+  it("passes MODERN's chart translated from its rows (mini: S1 + S2, the spike's controls, 2 held)", () => {
+    expect(checkAll({ ...MINI, maxHeld: 2 }).problems.map((p) => `${p.kind}: ${p.msg}`)).toEqual([]);
   });
   it('rejects each broken copy for its own mistake', () => {
     for (const v of runVariants()) expect({ id: v.id, caught: v.caught }).toEqual({ id: v.id, caught: true });

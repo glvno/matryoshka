@@ -457,7 +457,7 @@ export const SPIKE_AGREE: AgreeSpec = {
   ],
   exits: {
     'step record': (_a, b) => b.sr > 0,
-    'live take': (_a, b) => b.take === 1,
+    'live take': (a, b) => b.take === 1 || (b.run === 1 && a.run === 0),
     SONG: (_a, b) => b.page === 3,
     'new patch': (a, b) => a.preset !== b.preset,
     pattern: (a, b) => a.pattern !== b.pattern,

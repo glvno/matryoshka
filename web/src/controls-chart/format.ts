@@ -42,6 +42,8 @@ export interface Region {
   control?: 'button' | 'key';   // a physical control: its 'up*' states up, 'down*' states held
   keyClass?: 'white' | 'black';
   multi?: boolean;              // one state; any number of its rules fire on one event (binding rows)
+  latch?: boolean;              // out of its initial state it holds a control for the hands' bound (a locked layer: its
+                                // button counts as held, so the checker's 3 held is a lock and two more)
   owner?: string;               // where it is written: 'machine' (common.ts), a slice id, 'bindings'
 }
 export interface Effect {
@@ -64,6 +66,8 @@ export interface Chart {
   quiet: Guard;               // rest: nothing held, nothing pending
   home: Guard;                // where HOME taps lead
   homeExit?: string;          // .. or the exit (exitName) to the slice that has home, when this chart has not
+  partial?: boolean;          // a slice alone: what it does not reach (the ring, a row's other pages) is the joined
+                              // chart's question, not a failure here
   initial?: Record<string, string>[];   // more states to start from (entries of other slices), as region -> state
 }
 
@@ -108,6 +112,7 @@ export interface Compiled {
   timers: { region: number; t: Timer; states: Set<number>; paused: (c: Cfg) => boolean }[];
   timerOfEvent: Map<number, number>;
   physical: { event: number; region: number; up: boolean }[];
+  latches: number[];                        // regions that hold a control out of their initial state (Region.latch)
   init: Cfg;
   vals: Record<string, boolean>;            // the settings' values (constant per compile)
   env: Record<string, boolean>;             // the data conditions' values now (the checker sets them before a step)
@@ -230,7 +235,7 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
   const init = new Uint8Array(regions.map((r, i) => stateIx[i].get(r.initial) ?? (errors.push(`${r.id}: no initial ${r.initial}`), 0)));
   const always = condsOf[ALWAYS] ?? new Set();
   const condsOfE = events.map((_, e) => [...new Set([...(condsOf[e] ?? []), ...always])]);
-  return { chart, regions, stateIx, events, eventIx, byEvent, effects: chart.effects, effectIx, timers, timerOfEvent, physical,
+  return { chart, regions, stateIx, events, eventIx, byEvent, effects: chart.effects, effectIx, timers, timerOfEvent, physical, latches: regions.flatMap((r, i) => (r.latch ? [i] : [])),
     init, vals, env, condsOf: condsOfE, guardOf: (g, where) => guard(g, where), errors };
 }
 
@@ -266,6 +271,7 @@ export function possible(k: Compiled, c: Cfg, e: number): boolean {
     if (!p.up) return true;
     let n = 0;
     for (const q of k.physical) if (q.up && k.regions[q.region].states[c[q.region]].startsWith('down')) n++;
+    for (const r of k.latches) if (c[r] !== k.init[r]) n++;
     return n < k.chart.maxHeld;
   }
   return k.events[e] !== 'always';

@@ -23,7 +23,8 @@ export interface Slice {
   regions: Region[];
   defs: Record<string, Guard>;
   effects: Effect[];
-  exits: Record<string, Exit>;                   // '<table>.<fire>' -> where it leaves one of its pages for
+  exits: Record<string, Exit | { if: Guard; exit: Exit }[]>;   // '<table>.<fire>' -> where it leaves one of its pages for
+                                                 // (or, by what holds then, several)
   entries: Record<string, Record<string, string>>;   // how it is entered: region -> state (the page among them)
   leave: Record<string, string>;                 // its regions once its pages are left
   quiet: Guard;                                  // its part of rest
@@ -37,6 +38,7 @@ export interface Composition {
   slices: Slice[];
   maxHeld: number;
   homeExit: string;                              // HOME's way out (exitName) while no slice has the device pages
+  partial?: boolean;                             // one slice of several: Chart.partial
 }
 
 export const OPEN_DEFS = ['fires:', 'marks:', 'reaches:', 'sem.', 'cond.', 'hasLayer:', 'slice.'];
@@ -67,7 +69,8 @@ export function compose(c: Composition): Chart {
     if (!entry) throw new Error(`controls-chart: ${from.id}: ${x.slice} has no entry ${x.entry}`);
     return { set: { ...from.leave, ...entry } };
   };
-  for (const s of c.slices) for (const [f, x] of Object.entries(s.exits)) (exits[f] ??= []).push({ if: pageOf(s), ...way(s, x) });
+  for (const s of c.slices) for (const [f, x] of Object.entries(s.exits))
+    for (const w of Array.isArray(x) ? x : [{ if: TRUE, exit: x }]) (exits[f] ??= []).push({ if: and(pageOf(s), w.if), ...way(s, w.exit) });
   for (const [f, ws] of Object.entries(exits)) for (const s of c.slices) if (!(f in s.exits)) ws.push({ if: pageOf(s) });   // (stays)
   const tr = translate(MODERN, m.context(page, cond, exits));
   const defs: Record<string, Guard> = { ...tr.defs };
@@ -95,5 +98,7 @@ export function compose(c: Composition): Chart {
     quiet: and(m.quiet, ...c.slices.map((s) => s.quiet)),
     home: FALSE,
     homeExit: c.homeExit,
+    partial: c.partial,
+    initial: [{ help: 'quick' }],   // (the boot's quick start, D-247: over whatever page the FM-1 starts on)
   };
 }
