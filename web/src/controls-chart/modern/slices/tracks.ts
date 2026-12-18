@@ -32,8 +32,8 @@ export function tracks(a: Alphabet): Slice {
     regions: [DFPG, BACK],
     defs: {
       'cond.oct_banks': and(ON, '@octBanks'),
-      // the held layers on TRACKS (controls.h HL_START for ENVIRONMENT; PLAY, FX and EDIT list nothing here)
-      ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'REC', 'SEL', 'SAVE', 'GLO'].map((b) => [`hasLayer:${b}`, ON])),
+      // the held layers on TRACKS (controls.h HL_START for ENVIRONMENT; FX and EDIT list nothing here)
+      ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'REC', 'SEL', 'SAVE', 'GLO', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
     },
     effects: [],
     exits: {
@@ -41,7 +41,7 @@ export function tracks(a: Alphabet): Slice {
       'edges.home': back({ slice: 'S3', entry: 'home' }),
       'edges.record': { slice: 'S6', entry: 'take' },
       'edges.tracks_jump': back({ slice: 'S1', entry: 'page' }),
-      'knobs.pattern': 'pattern',
+      'keys.loop_key': 'pattern n',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'TRACKS' }, fromSteps: { page: 'TRACKS', back: 'steps' } },

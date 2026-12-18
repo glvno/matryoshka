@@ -125,6 +125,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S7:menu': (_a, b) => b.page === 4,
       'new patch': (a, b) => a.preset !== b.preset,
       pattern: (a, b) => a.pattern !== b.pattern,
+      // (PLAY + black key n on STEPS or TRACKS: pattern n of the keys' page, the one already picked too; the page stays)
+      'pattern n': (a, b) => b.pattern === 8 * a.verb && b.page === a.page,
       'S8:palette': (_a, b) => b.palette === 1,
     },
     // (a verb's keys turned to their next page act on thing 8 x page + n, which this fixture may not have)

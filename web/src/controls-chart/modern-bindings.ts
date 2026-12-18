@@ -67,7 +67,7 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', held: 'EDIT', pages: ['seq'], fire: 'edit_knobs', uses: 'held stop',
       rows: ['shift', 'shift-row', 'swing-note', 'pattern-double', 'pattern-load', 'pattern-new'] },
     { on: 'pass', pages: ['menu'], fire: 'menu_knobs', inside: ['menu-areas', 'menu-pages', 'menu-scroll'] },
-    { on: 'turn PRESET', pages: ['seq', 'env'], fire: 'pattern', uses: 'stop', rows: ['pattern'] },
+    { on: 'turn PRESET', pages: ['seq', 'env'], fire: 'no_presets', uses: 'stop' },   // (STEPS and TRACKS load nothing: NO PRESETS HERE; PLAY + a black key picks the pattern, the owner 2026-12-18)
     { on: 'turn PRESET', pages: ['device'], fire: 'device_preset', uses: 'stop', rows: ['device-presets'] },
     { on: 'pass', pages: ['device'], if: 'sb', fire: 'sandbox_knobs', uses: 'stop', inside: ['sb-adjust'] },
     { on: 'pass', pages: ['song'], fire: 'song_knobs', uses: 'stop',
@@ -106,6 +106,7 @@ export const MODERN: Layout = {
     { on: 'down white', held: 'REC', pages: ['seq'], if: 'drum', fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down white', held: 'REC', pages: ['song'], fire: 'ring_key', uses: 'held stop', rows: ['song-delete'] },
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
+    { on: 'down black', held: 'PLAY', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
     { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-loop'] },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },

@@ -604,8 +604,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   track: { gesture: { do: [E('SELECT')] }, sheet: { env: 10 }, hint: 'SELECT track', help: 'on TRACKS: the track in view, down the list (the keys play it, STEPS shows it)' },
   'steps-page': { gesture: { do: [E('ALGO')] }, does: 'next 16', sheet: { drum: 90, roll: 85 }, hint: 'ALGO steps',
     help: 'on STEPS: the next or previous 16 steps of a longer pattern' },
-  pattern: { sheet: { env: 60, drum: 60, roll: 190, live: 50 },
-    help: 'the patch’s pattern, 1..64: running, every track takes it together where the longest track’s pass ends; stopped, at once. While a song plays it goes on from the pattern playing and leaves the song at the end of the pass, as PLAY + a black key on SONG; the header says so until it starts (S1 P02>P05). A track without that pattern plays its first; one that plays its first already takes it at once, so an edit makes that pattern and pattern 1 stays as it was' },
+  pattern: false,   /* (MODERN: PRESET on STEPS and TRACKS loads nothing, NO PRESETS HERE; PLAY + a black key picks the pattern: pattern-pick) */
   tie: false,
   'held-ratchet': { gesture: { hold: 'step', do: [B('ARP')] }, hint: 'ARP ratchet' },
   'held-micro': { help: 'the held note 1/24 of a step earlier or later a press (up to 23/24); in step record on the roll OCT- held + K1' },
@@ -731,8 +730,12 @@ const MODERN_ONLY: ControlRow[] = [
     help: 'on SONG: white key n is column n, entry n of the 16 on screen (one after the last: END); the cursor goes there and the knob row shows it. Nothing plays' },
   { id: 'song-pattern-key', gesture: { do: [BLACK] }, does: 'its pattern', plain: 'the cursor’s entry plays row n’s pattern; on END, added', sheet: { song: 19 }, effect: 'entry_pattern',
     help: 'on SONG: black key n is row n, a pattern of the eight shown; the cursor’s entry plays it. On END it is added as an entry and END moves on; the same key again plays it once more (two alike become one 2 times, then 4, then 8). Undo takes a press back' },
+  // ---- the pattern on STEPS and TRACKS (the owner 2026-12-18, idea 4 with PLAY of build/design/triage/header-grammar/v3.html)
+  { id: 'pattern-pick', gesture: { hold: 'PLAY', do: [BLACK] }, does: 'pattern n', plain: 'pattern n plays next', sheet: { env: 60, drum: 60, roll: 190, live: 50 },
+    effect: 'pattern', side: 'BLACK pattern',
+    help: 'on STEPS and TRACKS: black key n is pattern n (OCT under PLAY: patterns 9 to 16, and on), as PLAY + a black key loops a pattern on SONG. Running, every track takes it together where the longest track’s pass ends; stopped, at once. A song playing is left at that moment. The header says PATTERN 03 for a second, with NEXT while it waits, and again when it starts. While PLAY is held its key side names the patterns, the one playing lit, an empty one dim. A track without that pattern plays its first; one that plays its first already takes it at once, so an edit makes that pattern and pattern 1 stays as it was' },
   { id: 'song-loop', gesture: { hold: 'PLAY', do: [BLACK] }, does: 'loops next', plain: 'row n’s pattern loops next, the song off', sheet: { song: 76 }, effect: 'pattern', side: 'BLACK loop',
-    help: 'on SONG: black key n is row n’s pattern; it loops from the end of the longest track’s pass (a dotted mark beside its row) and the song is off (SONG 1 OFF; on STEPS S1 P02>P05 until it starts). PLAY + a white key turns the song on again' },
+    help: 'on SONG: black key n is row n’s pattern; it loops from the end of the longest track’s pass (a dotted mark beside its row) and the song is off (SONG 1 OFF). PLAY + a white key turns the song on again' },
 ];
 // ---- MODERN's controls sheet (D-1950, michael glaviano 2026-12-16): on each tab every control alone that works there,
 // one line per held button's role there, and the combinations that delete or overwrite. The rest of the combinations
@@ -748,7 +751,7 @@ const MODERN_ROLE: Record<string, { _: string } & Partial<Record<HelpState, stri
   REC: { _: 'arm, clear', drum: 'rec here, erase', live: 'erase a key', step: 'take a note off', song: 'delete entry' },
   SEL: { _: 'solo, in hand', env: 'solo', roll: 'in hand', device: 'alone' },
   'OCT-': { _: 'fine', step: 'micro' },
-  PLAY: { _: 'on/off', song: 'next, loop' },
+  PLAY: { _: 'on/off', song: 'next, loop', drum: 'pattern', roll: 'pattern', live: 'pattern', env: 'pattern' },
   FX: { _: 'accent' },
   EDIT: { _: 'pattern tools' },
   step: { _: 'edit, lock it' },
@@ -850,7 +853,7 @@ export const HINTS: HintLine[] = [
   { id: 'empty', lead: 'EMPTY ', items: ['pattern-browse'], width: 228, modern: false },
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
   { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228,
-    modern: { items: [{ row: 'pattern', text: 'PRESET choose  SEL load  HOME cancel' }] } },   // (MODERN opens no browser)
+    modern: { items: [{ row: 'pattern-pick', text: 'PRESET choose  SEL load  HOME cancel' }] } },   // (MODERN opens no browser)
   { id: 'no_track', items: ['seq-back'], width: 224, modern: false },   // (MODERN: the page says Patch has no SEQ, D-1971)
   // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room). While the
   // song shown plays, LFO's cue takes the delete's place: deleting an entry of a playing song is what an owner who does

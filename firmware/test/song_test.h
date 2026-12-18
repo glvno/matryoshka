@@ -269,29 +269,77 @@ static void song_suite(void)
     tap(BTN_SEQ);
     later(100u);
     head_layout(&h);
-    snprintf(pt, sizeof pt, "S1 P%02d>P06", k + 1);
-    snprintf(m, sizeof m, "  STEPS meanwhile: %s (the song left at the end of the pass)", h.a);
-    check(m, page == PAGE_SEQ && !strcmp(h.a, pt));
+    snprintf(m, sizeof m, "  STEPS meanwhile: %s > %s, the pattern not in the header (the owner 2026-12-18)", h.a, h.b);
+    check(m, page == PAGE_SEQ && !h.three && !strstr(h.a, "P0") && !strstr(h.b, "P0"));
     held_snap("steps-song-left");
     ok = song_until(5);
-    head_layout(&h);
-    check("  .. at the end of the pass P06 loops: P06, no S1", ok && !strcmp(h.a, "P06"));
+    check("  .. at the end of the pass P06 loops", ok && eng_song() == 0);
 
-    /* PRESET on STEPS while a song plays: the next pattern from the one playing, the song left (D-1984) */
+    /* STEPS (the owner 2026-12-18, idea 4 with PLAY): PRESET loads nothing and says why; PLAY held names the patterns on
+     * the black keys, the one playing lit; PLAY + black key n picks pattern n (a song playing: left at the end of the pass),
+     * PATTERN 0n NEXT while it waits and PATTERN 0n for a second when it starts; PLAY's release then neither starts nor stops */
     eng_song_set(1);
     for (i = 0; i < 3000u && eng_song_entry((uint32_t)seq_module()) < 0; i++)
         blocks(1);
     later(100u);
     k = eng_pattern_playing((uint32_t)seq_module());
-    head_layout(&h);
-    snprintf(pt, sizeof pt, "S1 P%02d", k + 1);
-    ok = !strcmp(h.a, pt);
     enc(6, 1);
+    later(100u);
+    check("  STEPS, the song playing: PRESET one click loads nothing and says only why, NO PRESETS HERE (D-1978); the song "
+          "plays on", eng_song() == 1 && eng_pattern_queued((uint32_t)seq_module()) < 0 && !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    later(1600u);
+    e = k == 2 ? 3 : 2;
+    held_down(BTN_PLAY, 40u);
+    later(HL_VIEW_MS + 100u);
+    {
+        char s0[24], s1[24];
+        uint32_t on = hl_label("pattern", 0, 0, (uint32_t)k, s0), off = hl_label("pattern", 0, 0, 7u, s1);
+        snprintf(pt, sizeof pt, "P%02d", k + 1);
+        ok = hl_b == HL_PLAY && on_screen_whole("P01") && on_screen_whole("P08") && on == KM_ON && !strcmp(s0, pt)
+             && !strcmp(s1, "P08") && (eng_pattern_has((uint32_t)seq_module(), 7u) || off == KM_OFF) && !msg_until;
+    }
+    held_snap("steps-play-held");
+    ct_key(ct_black(e), 1);
+    ct_key(ct_black(e), 0);
+    later(100u);
+    snprintf(pt, sizeof pt, "PATTERN %02d NEXT", e + 1);
+    snprintf(m, sizeof m, "  STEPS, the song playing: PLAY held names the patterns on its keys (P01..P08, P%02d lit); + black "
+             "key %d: %s, the song left at the end of the pass", k + 1, e + 1, msg_until ? msg_text : "-");
+    check(m, ok && eng_song() == 0 && eng_pattern_queued((uint32_t)seq_module()) == e && msg_until && !strncmp(msg_text, pt, strlen(pt)));
+    held_snap("steps-play-pick-next");
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  PLAY let go: the transport runs on", eng_transport_running());
+    later(1100u);
+    ok = song_until(e);
+    snprintf(pt, sizeof pt, "PATTERN %02d", e + 1);
+    snprintf(m, sizeof m, "  .. at the end of the pass P%02d plays, and the header says %s for a second", e + 1, msg_until ? msg_text : "-");
+    check(m, ok && msg_until && !strcmp(msg_text, pt));
+    held_snap("steps-pattern-started");
+    later(1100u);
     head_layout(&h);
-    snprintf(pt, sizeof pt, "S1 P%02d>P%02d", k + 1, k + 2);
-    snprintf(m, sizeof m, "  STEPS, the song playing (S1 P%02d): PRESET one click: %s, the song left at the end of the pass", k + 1, h.a);
-    check(m, ok && eng_song() == 0 && !strcmp(h.a, pt) && eng_pattern_queued((uint32_t)seq_module()) == k + 1);
-    held_snap("steps-preset-leaves");
+    check("  .. then the header is the track > the steps on screen again, no pattern", !msg_until && !strcmp(h.b, "1-16")
+          && !on_screen("PATTERN 0"));
+    tap(BTN_PLAY);
+    later(100u);
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_black(0), 1);
+    ct_key(ct_black(0), 0);
+    later(100u);
+    ok = eng_pattern_playing((uint32_t)seq_module()) == 0 && eng_pattern() == 0 && msg_until && !strcmp(msg_text, "PATTERN 01");
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  stopped: PLAY + black key 1 picks pattern 1 at once, PATTERN 01 for a second; PLAY's release does not start",
+          ok && !eng_transport_running());
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_black(9), 1);
+    ct_key(ct_black(9), 0);
+    later(100u);
+    held_up(BTN_PLAY);
+    later(1100u);
+    check("  PLAY + black key 10 (past the eight on its keys): nothing", eng_pattern() == 0 && !msg_until);
+    tap(BTN_PLAY);
+    later(100u);
 
     /* PRESET on SONG: the song (while one plays, that one, from its first entry) (D-1984) */
     eng_song_set(1);
@@ -346,6 +394,19 @@ static void song_suite(void)
         tap(BTN_ENV);
         later(100u);
         check("  ENV on STEPS with one Steps track: TRACKS", eng_steps_count() == 1 && page == PAGE_ENV);
+        later(1600u);
+        enc(6, 1);
+        later(100u);
+        ok = !strcmp(msg_text, MSG_NONE_PATCHES_M) && eng_pattern() == 0;
+        later(1600u);
+        held_down(BTN_PLAY, 40u);
+        ct_key(ct_black(1), 1);
+        ct_key(ct_black(1), 0);
+        later(100u);
+        held_up(BTN_PLAY);
+        later(100u);
+        check("  TRACKS as STEPS (proposed): PRESET says NO PRESETS HERE; PLAY + black key 2 picks pattern 2 (PATTERN 02)",
+              ok && eng_pattern() == 1 && !strncmp(msg_text, "PATTERN 02", 10) && !eng_transport_running());
     }
     cfg.layout = 0;
     ct_reset();

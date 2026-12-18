@@ -777,13 +777,13 @@ static void krow_clicks_suite(void)
         head_t h;
         uint32_t xs;
         head_layout(&h);
-        xs = (uint32_t)h.xs >> 4;
+        xs = ((uint32_t)h.xd >> 4) - 1u;
         r = krow_click(0, d, seq_grid_x(15) - 1u, seq_grid_x(15) + GRID_CW + 1u);
         krow_report("LEN 32, steps 17-32", 0, d, &r);
         ok &= !r.blinked && !r.stray && !r.stale && r.grid && r.grid == r.cols && r.head && !fb_changed_in(0, 0, xs, LK_HH)
               && !r.below && r.sent <= cell + GRID_CW * GRID_TICK_Y + (240u - xs) * LK_HH;
     }
-    check("  LEN 32 with steps 17-32 in view: 31 and back redraw step 32's column and the header's third section (17-31) "
+    check("  LEN 32 with steps 17-32 in view: 31 and back redraw step 32's column and the header's second section (17-31) "
           "alone, no pixel twice", ok && seq_len(mod) == 32);
     eng_set_param((uint32_t)mod, STEPS_P_LEN, len0 << 16);
     seq_pg = 0;
@@ -883,27 +883,25 @@ static void held_suite(void)
         mod = seq_module();
         head_layout(&h);
         seq_name(seq_trk, nm);
-        printf("      (STEPS: %s > %s > %s, %u/%u patterns, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.c, h.cd + 1u, h.nd,
-               h.cg + 1u, h.ng, h.cp + 1u, h.np);
+        printf("      (STEPS: %s > %s, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
         held_snap("ha-steps-drum");
-        check("H-A on STEPS, three levels (D-1942, D-1945): the pattern (a sand square per pattern, the playing one lit) > "
-              "the track (a gold dash per row of its grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 "
-              "steps), no stack, no set word, no rate, no info line, no hint line",
-              mod >= 0 && h.mode == HM_DEV && h.three && !strcmp(h.a, "P01") && !strncmp(h.b, nm, strlen(nm))
-              && h.nd > h.cd && h.cd == (uint32_t)eng_pattern_playing((uint32_t)mod)
-              && (seq_map() >= 0 ? h.ng == seq_rl_n && h.cg == seq_rl_first() + seq_row : h.ng == 8u && h.cg == seq_row)
-              && !strcmp(h.c, "1-16") && h.np == (uint32_t)(seq_len(mod) + 15) / 16u
-              && h.cp == seq_pg && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) == P_SAND && !on_screen("TRACK ")
+        check("H-A on STEPS, two levels as a device page's (the owner 2026-12-18): the track (a gold dash per row of its "
+              "grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 steps), one bar; no pattern, no set "
+              "word, no rate, no info line, no hint line",
+              mod >= 0 && h.mode == HM_DEV && !h.three && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
+              && (seq_map() >= 0 ? h.nd == seq_rl_n && h.cd == seq_rl_first() + seq_row : h.nd == 8u && h.cd == seq_row)
+              && !strcmp(h.b, "1-16") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
+              && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) != P_SAND && !on_screen("P01") && !on_screen("TRACK ")
               && steps_no_hint());
-        {                                               /* SELECT: the second section's columns alone */
-            uint32_t r0 = seq_row, xd = (uint32_t)h.xd >> 4, xs = ((uint32_t)h.xs + LK_AD * 16u + 40u + 15u) >> 4, out;
+        {                                               /* SELECT: the first section's columns alone */
+            uint32_t r0 = seq_row, xs = ((uint32_t)h.xd + LK_AD * 16u + 40u + 15u) >> 4, out;
             fb_watch_reset();
             enc(0, 1);
             later(100u);
             head_layout(&h);
-            out = fb_sends_in(0, 0, 240u, LK_HH) - fb_sends_in(xd - 1u, 0, xs, LK_HH);
-            check("  SELECT on STEPS: the next row; its gold dash lit, only the second section's columns of the header sent",
-                  seq_row != r0 && h.cg == (seq_map() >= 0 ? seq_rl_first() : 0u) + seq_row && fb_sends_in(xd, 0, xs, LK_HH) > 0u && out == 0u
+            out = fb_sends_in(0, 0, 240u, LK_HH) - fb_sends_in(0, 0, xs, LK_HH);
+            check("  SELECT on STEPS: the next row; its gold dash lit, only the first section's columns of the header sent",
+                  seq_row != r0 && h.cd == (seq_map() >= 0 ? seq_rl_first() : 0u) + seq_row && fb_sends_in(0, 0, xs, LK_HH) > 0u && out == 0u
                   && fb_sent_in(0, 0, 240u, LK_HH, 2u) == 0u);
             enc(0, -1);
             later(100u);
@@ -918,16 +916,16 @@ static void held_suite(void)
             loop();
             {
                 int pat = eng_pattern();
-                uint32_t xs = (uint32_t)h.xs >> 4;
+                uint32_t xs = ((uint32_t)h.xd >> 4) - 1u;
                 fb_watch_reset();
                 enc(1, 1);
                 later(100u);
                 head_layout(&h);
                 held_snap("ha-steps-drum-32");
-                printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.c, h.cp + 1u, h.np, msg_until ? msg_text : "free");
-                check("  H-A pagination (D-1945): ALGO to the second 16: the third section reads 17-32, its second sky dash "
+                printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.b, h.cg + 1u, h.ng, msg_until ? msg_text : "free");
+                check("  H-A pagination (D-1945): ALGO to the second 16: the second section reads 17-32, its second sky dash "
                       "lit, only its columns of the header sent, and no top-bar toast says it",
-                      seq_len(mod) == 32 && !strcmp(h.c, "17-32") && h.np == 2u && h.cp == 1u && seq_pg == 1u && !msg_until
+                      seq_len(mod) == 32 && !strcmp(h.b, "17-32") && h.ng == 2u && h.cg == 1u && seq_pg == 1u && !msg_until
                       && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
                 enc(1, 1);
                 later(100u);
@@ -961,7 +959,7 @@ static void held_suite(void)
         head_layout(&h);
         held_snap("ha-steps-roll");
         check("  the piano roll's header: the track's gold dashes the eight pitches on screen, SELECT's lit",
-              h.three && h.ng == 8u && h.cg == seq_row);
+              !h.three && h.nd == 8u && h.cd == seq_row);
     }
     g1_set(1, 0);
     tap(BTN_ENV);
@@ -1658,7 +1656,7 @@ static void toast_suite(void)
     later(100u);
     head_layout(&h);
     check("MODERN STEPS: OCT+ puts +1 after the track's name in the header (STEPS has no footer, D-1977)",
-          octave == 1 && !msg_until && h.three && strstr(h.b, "+1") != 0 && on_screen("+1"));
+          octave == 1 && !msg_until && strstr(h.a, "+1") != 0 && on_screen("+1"));
     seq_arm_set(mset_none());
     later(100u);
     fb_watch_reset();
@@ -1670,7 +1668,7 @@ static void toast_suite(void)
         for (x = 0; x < 240u; x++)
             same += fb[y * 240u + x] == C_RED;
     check("MODERN STEPS: an armed track's ARM in the header is the arm mark after its name, red, the header alone sent "
-          "(D-1979)", same >= 20u && strchr(h.b, ARM_ON[0]) != 0 && !strstr(h.b, " ARM")
+          "(D-1979)", same >= 20u && strchr(h.a, ARM_ON[0]) != 0 && !strstr(h.a, " ARM")
           && fb_sends_in(0, LK_HH, 240u, 240u) == 0u);
     tap(BTN_OCT_DOWN);
     later(100u);
@@ -1695,12 +1693,11 @@ static void toast_suite(void)
     ui_msg("NO TRACK ARMED", 1000);
     held_snap("toast-steps");
     head_layout(&h);
-    check("MODERN STEPS, a message: the track (and its ARM / REC) takes the first section, the pattern and the steps give "
-          "way (D-1976)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
+    check("MODERN STEPS, a message: the track (and its ARM / REC) keeps the first section, the steps give way (D-1976)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
     later(1100u);
     for (y = 0, same = 1; y < LK_HH * 240u; y++)
         same &= fb[y] == keep[y];
-    check("  at its end STEPS' three levels again, pixel for pixel", !msg_until && same && on_screen("1-16"));
+    check("  at its end STEPS' two levels again, pixel for pixel", !msg_until && same && on_screen("1-16"));
     cfg.layout = 0;
     ct_reset();
 }

@@ -1668,7 +1668,12 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             break;
         case BF_KNOBS_BROWSER_STEP: seq_br_step(st[6]); break;   /* (#1202 G8) */
         case BF_KNOBS_PATCH: patch_turn(st[6]); break;           /* (#395) */
-        case BF_KNOBS_PATTERN: seq_pattern_step(st[6]); break;   /* (#375, D-541) */
+        case BF_KNOBS_PATTERN:                      /* (#375, D-541; CLASSIC's alone: MODERN picks it with PLAY + a black key) */
+            if (!ctl_modern)
+                seq_pattern_step(st[6]);
+            break;
+        case BF_KNOBS_NO_PRESETS: ui_msg(MSG_NONE_PATCHES_M, 1500); break;   /* (MODERN's STEPS and TRACKS: only why, D-1978;
+                                                     * PLAY + a black key picks the pattern there) */
         case BF_KNOBS_DEVICE_PRESET:                /* the focused device's presets (#198; a module has none), loaded as it
                                                      * turns; in sandbox mode the editor's Live holds it */
             if (sb_on)

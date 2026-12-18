@@ -119,8 +119,8 @@ export function steps(a: Alphabet): Slice {
       // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)
       'sem.arpAnswers': 'clear:asking',
       // the held layers on STEPS (controls.h HL_START for DRUM STEPS / PIANO ROLL; EDIT's and GLO's bars are the knob
-      // row's here, PLAY lists nothing)
-      ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX'].map((b) => [`hasLayer:${b}`, ON])),
+      // row's here; PLAY's keys the patterns, the owner 2026-12-18)
+      ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
       'hasLayer:REC': DRUM, 'hasLayer:SAVE': DRUM,
       ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, and(DRUM, noHelp)])),
     },
@@ -142,7 +142,8 @@ export function steps(a: Alphabet): Slice {
       // (REC tapped with the transport running: a take, sr_rec_tap)
       'edges.step_record': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'record' } }, { if: 'transport:running', exit: { slice: 'S6', entry: 'take' } }],
       'keys.step_record_at': { slice: 'S5', entry: 'at' },
-      'knobs.pattern': 'pattern',
+      // (PLAY + a black key: that pattern, PRESET loads nothing here, the owner 2026-12-18)
+      'keys.loop_key': 'pattern n',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'STEPS' } },
