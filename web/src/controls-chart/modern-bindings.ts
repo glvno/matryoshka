@@ -41,6 +41,7 @@ export const MODERN: Layout = {
     { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'tracks_jump', uses: 'unless', rows: ['tracks-page', 'tracks-back'] },
     { on: 'press REC', held: 'SEQ', pages: ['seq', 'song'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
+    { on: 'release REC', pages: ['song'], fire: 'song_take', uses: 'unless else', rows: ['song-take'] },   // (SONG: a take of the patterns played, D-1995)
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
     { on: 'release REC', fire: 'fresh' },
     { on: 'press SAVE', fire: 'fresh' },

@@ -1138,6 +1138,9 @@ int eng_song_cue(int32_t k);                         /* the SONG page's cue (#18
 int eng_song_cued(void);                             /* the entry cued, -1 none */
 int eng_song_left(void);                             /* the passes the entry playing has left after this one (its repeat
                                                       * count less the passes begun), 0 no song */
+void eng_song_rec(int on);                           /* MODERN's SONG take (D-1995): count the longest track's passes */
+uint32_t eng_song_passes(void);                      /* .. its passes begun (bits 0..7) | the pattern the last began with << 8,
+                                                      * written whole by the audio side */
 int eng_song_get(uint32_t s, uint32_t k);            /* entry k: its pattern byte (ENG_SONG_PAT) | (shift & 0xFF) << 8, -1 none */
 int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift);   /* entry k set (pat: its pattern byte; k = its length:
                                                                           * appended); 0 = done */
