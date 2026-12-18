@@ -21,6 +21,7 @@ typedef struct {
     int32_t micro_sum;
     uint32_t song_sel, song_cur, song_len, song_sum, song, clear_at, del_at, msg_sum;
     int32_t cue;                                        /* the SONG page's entry cued (#1899), -1 none */
+    uint32_t song_row, song_pg;                         /* MODERN's SONG: the selected row, the 16 entries on screen */
     uint32_t fx_focus;                                  /* the device in focus is an effect in an FX drawer (fx_focus_effect) */
     uint32_t fx_on;                                     /* the effects switched on (eng_fx_on, bit e) */
     uint32_t bank;                                      /* the drum bank (D-520) */
@@ -82,14 +83,14 @@ static void ct_take(ct_snap_t *s)
     s->out_off = out_off;
     s->lock = lay_lock_bit;
     s->vpg = df_pg | (uint32_t)g1s.lay_pg << 1;
-    s->hand = hand_on() ? seq_held : -1;
+    s->hand = hand_on() ? seq_held : song_hand >= 0 ? 100 + song_hand : -1;   /* (SONG's entry in hand: 100 + it) */
     s->octave = octave;
     s->tempo = (panel >= 0 ? eng_get_param((uint32_t)panel, FM1_P_TEMPO) : 0) + (int32_t)eng_tempo_global_get();
     s->params = ct_params();
     s->fx_focus = (uint32_t)fx_focus_effect();
     for (i = 0; i < eng_fx_count(); i++)
         s->fx_on |= (uint32_t)eng_fx_on(i) << i;
-    s->bank = drum_bank;
+    s->bank = page == PAGE_SONG ? song_row & 56u : drum_bank;   /* (MODERN's SONG: OCT's eight rows of patterns) */
     for (i = 0; (int)i < eng_nmodules(); i++)
         for (k = 0; eng_type(i) == T_DRUMMAP && k < ENG_DRUM_ROWS; k++)
             s->rowoff_sum += eng_get_param(i, DRUMMAP_P_OFF1 + k);
@@ -129,6 +130,8 @@ static void ct_take(ct_snap_t *s)
     }
     s->song_sel = song_sel;
     s->song_cur = song_cur;
+    s->song_row = song_row;
+    s->song_pg = song_pg;
     s->song_len = (uint32_t)eng_song_len(song_sel);
     s->song_sum = 0x811c9dc5u;
     for (k = 0; (int)k < eng_song_len(song_sel); k++)
@@ -217,7 +220,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_LOCK_PAGE: return ct_held_lpg != b->lpg;   /* (while the step is held: its release goes back to the grid, #1213) */
     case CE_LOCK: return a->locks != b->locks;
     case CE_SONG_PAGE: return a->page == PAGE_SONG && b->page != PAGE_SONG;
-    case CE_CLEAR: return a->notes_n == 0 && b->notes_n > 0;
+    case CE_CLEAR: return (a->notes_n == 0 && b->notes_n > 0) || (a->page == PAGE_SONG && b->song_len && !a->song_len);   /* (MODERN's
+                                                         * SONG: the song) */
     case CE_STEPS_PAGE: return a->seq_pg != b->seq_pg;
     case CE_WRITE: return a->notes_n > b->notes_n && a->sr_k != b->sr_k;   /* (on an empty track) */
     case CE_CHORD: return a->notes_n >= b->notes_n + 2 && a->sr_k != b->sr_k;
@@ -232,9 +236,12 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_PLAY_NOTES: return a->notes_sum == b->notes_sum && sent(b->mlen, 0x90u | cfg.ch, 79u + 12u * octave, STEP_VEL);
     case CE_TAKE_ACCENT: return a->acc_n != b->acc_n || sent(b->mlen, 0x90u | cfg.ch, 57u + 12u * octave, ACCENT_VEL);
     case CE_TAKE: return a->notes_sum != b->notes_sum;
-    case CE_ENTRY: return a->song_cur != b->song_cur;
+    case CE_ENTRY: return a->song_cur != b->song_cur || a->song_row != b->song_row || a->song_pg != b->song_pg || a->hand != b->hand;
     case CE_ENTRY_PATTERN: case CE_TRANSPOSE: case CE_REPEAT: return a->song_len == b->song_len && a->song_sum != b->song_sum;
-    case CE_ADD_ENTRY: case CE_DUP_ENTRY: return a->song_len == b->song_len + 1u;
+    case CE_ENTRY_SWITCH: return a->song_len != b->song_len || a->song_sum != b->song_sum;   /* (MODERN's white key: entry n
+                                                         * switched to the selected row, deleted, or added up to) */
+    case CE_ADD_ENTRY: return a->song_len == b->song_len + 1u;
+    case CE_DUP_ENTRY: return a->song_len == b->song_len + 1u || (ctl_modern && a->song_len == b->song_len && a->song_sum != b->song_sum);
     case CE_SONG_PLAY: return a->song != b->song;
     case CE_SONG: return a->song_sel != b->song_sel;
     case CE_SONG_CUE: return a->cue != b->cue || (ctl_modern && a->song != b->song);   /* (MODERN stopped: the song on, D-1983) */
@@ -312,7 +319,9 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_LOCK_LAYER: return a->lock && !b->lock && a->page == b->page;   /* (locked open; HOME went nowhere) */
     case CE_ERASE_KEY: return a->notes_n < b->notes_n && a->page == b->page;   /* (the key's notes the playhead passed) */
     case CE_REDO: return !strcmp(msg_text, MSG_REDONE) && a->page == b->page;   /* (ct_drive's change, taken back, back again) */
-    case CE_NOTE_MOVE: return a->notes_n == b->notes_n && a->notes_sum != b->notes_sum && a->page == b->page;
+    case CE_NOTE_MOVE: return (a->notes_n == b->notes_n && a->notes_sum != b->notes_sum && a->page == b->page)
+                              || (a->page == PAGE_SONG && a->song_len == b->song_len && a->song_sum != b->song_sum);   /* (SONG: an
+                                                         * entry moved) */
     case CE_NOTE_COPY: return a->notes_n > b->notes_n && a->page == b->page;
     case CE_STEP_VALUES: return (a->vel_sum != b->vel_sum || a->len_sum != b->len_sum || a->chance_sum != b->chance_sum
                                  || a->pitch_sum != b->pitch_sum || a->cond_n != b->cond_n) && a->page == b->page;
@@ -714,11 +723,15 @@ static int ct_enter(uint32_t s, uint32_t v)
         ct_seq(1, 0, 0);
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
+        for (uint32_t k = 2; ctl_modern && k < 16u; k++)   /* (MODERN: 16 entries, P01 and P02 in turn, so ALGO has a
+                                                         * second screen to show) */
+            (void)eng_song_put(0, k, k & 1u, 0);
         if (ctl_modern)
             tap(BTN_SEQ);                               /* (MODERN: SEQ on STEPS, D-1981) */
         else
             tap(BTN_SEL);
         song_cur = 0;
+        song_last = 2;                                  /* (MODERN: entry 2 touched last, SAVE + a white key's copy) */
         if (v) {
             eng_song_set(1);
             tap(BTN_PLAY);
