@@ -1443,7 +1443,7 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
     for (k = 0; s[k]; k++) {
         uint32_t c = (uint8_t)s[k], gw, j;
         const fglyph_t *g;
-        const uint8_t *bits;
+        int32_t nb;
         uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
         if (c - 1u < 4u) {                              /* a knob (font_bc.c knob_row) */
             knob_row(row, w, f, r, c - 1u, px);
@@ -1473,9 +1473,9 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
             continue;
         g = &f->g[gi];
         gw = g->w;
-        bits = glyph_row(f, g, r);
-        for (j = 0; bits && j < gw; j++) {
-            uint32_t a = (j & 1u) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = px + (uint32_t)((int32_t)j + g->x);
+        nb = glyph_row(g, r);
+        for (j = 0; nb >= 0 && j < gw; j++) {
+            uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
             if (a && at < w)
                 row[at] = mix565(fg, row[at], a + (a > 7u ? 1u : 0u));
         }

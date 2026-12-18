@@ -17,11 +17,11 @@ static uint8_t font_ok;                         /* the font area holds this firm
 #endif
 
 /* the font f's tables, or FONT_S's in f's line box (in fb) while the font area does not hold this firmware's font (FONT_S
- * and FONT_XS are the firmware's own) */
+ * is the firmware's own) */
 static const font_t *font_use(const font_t *f, font_t *fb)
 {
 #if FONT_AREA
-    if (!font_ok && f->bits != font_s_bits && f->bits != font_xs_bits) {
+    if (!font_ok && f->bits != font_s_bits) {
         fb->h = f->h;
         fb->base = f->base;
         fb->map = font_s_map;
@@ -163,12 +163,19 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
     return w;
 }
 
-/* the coverage of glyph g's row r of the line box (two pixels a byte, high nibble first), or 0 for an empty row: font_bc.h
- * keeps only a glyph's ink rows, from g->y until the next glyph's begin */
-static const uint8_t *glyph_row(const font_t *f, const fglyph_t *g, uint32_t r)
+/* glyph g's row r of the line box: the nibble of its first pixel in its font's bits (two pixels a byte, high nibble
+ * first, the rows with no padding: D-195), or -1 for an empty row. font_bc.h keeps only a glyph's ink rows, from g->y
+ * until the next glyph's begin */
+static int32_t glyph_row(const fglyph_t *g, uint32_t r)
 {
-    uint32_t o = g->off + (r - g->y) * ((g->w + 1u) / 2u);
-    return r >= g->y && o < g[1].off ? f->bits + o : 0;
+    uint32_t o = 2u * g->off + (r - g->y) * g->w;
+    return r >= g->y && o + g->w <= 2u * g[1].off ? (int32_t)o : -1;
+}
+
+/* the coverage (0..15) of nibble q of bits */
+static inline uint32_t glyph_a(const uint8_t *bits, uint32_t q)
+{
+    return q & 1u ? bits[q >> 1] & 15u : bits[q >> 1] >> 4;
 }
 
 /* the ink -> paper ramp of one text (16 coverage steps) */
@@ -204,9 +211,9 @@ static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint
     text_ramp(lut, bg, c);
     for (x = px + 4u, q = 0; lab[q]; q++) {
         const fglyph_t *g = &s->g[s->map[lab[q] - 0x20u]];
-        const uint8_t *bits = glyph_row(s, g, (uint32_t)i - 1u);
-        for (j = 0; bits && j < (int32_t)g->w; j++) {
-            uint32_t a = (j & 1) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = x + (uint32_t)(j + g->x);
+        int32_t n = glyph_row(g, (uint32_t)i - 1u);
+        for (j = 0; n >= 0 && j < (int32_t)g->w; j++) {
+            uint32_t a = glyph_a(s->bits, (uint32_t)(n + j)), at = x + (uint32_t)(j + g->x);
             if (a && at < w)
                 row[at] = lut[a];
         }
@@ -245,7 +252,7 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
         for (k = 0; s[k] && (n < 0 || k < n); k++) {
             uint32_t c = (uint8_t)s[k], gw, j;
             const fglyph_t *g;
-            const uint8_t *bits;
+            int32_t nb;
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
             if (c - 1u < 4u) {                   /* a knob */
                 knob_row(row, w, f, r, c - 1u, px);
@@ -275,9 +282,9 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
                 continue;
             g = &f->g[gi];
             gw = g->w;
-            bits = glyph_row(f, g, r);
-            for (j = 0; bits && j < gw; j++) {
-                uint32_t a = (j & 1u) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = px + (uint32_t)((int32_t)j + g->x);
+            nb = glyph_row(g, r);
+            for (j = 0; nb >= 0 && j < gw; j++) {
+                uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
                 if (a && at < w)
                     row[at] = lut[a];
             }

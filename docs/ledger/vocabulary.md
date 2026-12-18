@@ -284,7 +284,7 @@ An FM-1 with GLO › LINK › BT SYNC › SYNC at FOLLOW: it listens to the [lea
 
 ### Font area
 
-The 10 flash sectors outside the firmware that hold the screen type's larger sizes, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
+The 10 flash sectors outside the firmware that hold the screen type's sizes other than its small type, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
 
 ### Format 35
 
