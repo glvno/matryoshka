@@ -1130,6 +1130,8 @@ int eng_song_ticks(uint32_t s, uint32_t k);          /* clock ticks from song s'
 int eng_song_cue(int32_t k);                         /* the SONG page's cue (#1899): entry k of the song playing next, from
                                                       * the switch (k < 0: none); 0 done, -1 no song plays or stopped */
 int eng_song_cued(void);                             /* the entry cued, -1 none */
+int eng_song_left(void);                             /* the passes the entry playing has left after this one (its repeat
+                                                      * count less the passes begun), 0 no song */
 int eng_song_get(uint32_t s, uint32_t k);            /* entry k: its pattern byte (ENG_SONG_PAT) | (shift & 0xFF) << 8, -1 none */
 int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift);   /* entry k set (pat: its pattern byte; k = its length:
                                                                           * appended); 0 = done */
@@ -1183,17 +1185,23 @@ int eng_locks_record(uint8_t *out, uint32_t cap);
  * throws it away. eng_undo_swap puts the kept patterns back and keeps what they had become (its redo, the same call): 1
  * done (ENG_UNDO_NONE after it when there was no room to keep the redo), 0 nothing to undo, -1 the patch's notes or
  * locks have no room for it (nothing changed). eng_undo_entry: the i-th track (its module) and pattern it keeps, and
- * whether the track has that pattern now (1, 0), -1 past the last. ENG_UNDO_BIG: the last change touched more than the
+ * whether the track has that pattern now (1, 0), -1 past the last (a song's edits: none, eng_undo_song). The song edits
+ * of the FM-1's SONG page are kept the same way, the song's entries as they were. ENG_UNDO_BIG: the last change touched more than the
  * undo keeps (about 240 notes and locks); a patch load empties it */
 #define ENG_UNDO_NONE 0
 #define ENG_UNDO_UNDO 1
 #define ENG_UNDO_REDO 2
 #define ENG_UNDO_BIG 3
 void eng_undo_begin(int join);
+void eng_undo_song_begin(int join);                  /* .. a song edit's (the FM-1's SONG page): only its changes to songs
+                                                      * are kept, as eng_undo_begin's are to patterns; a song changed with no
+                                                      * such change open throws an undo that keeps it away */
 void eng_undo_end(void);
 int eng_undo_state(void);
 int eng_undo_swap(void);
 int eng_undo_entry(uint32_t i, uint32_t *module, uint32_t *pat);
+int eng_undo_song(void);                             /* the song (0-based) the undo or redo keeps, the FM-1's SONG page's
+                                                      * edits (eng_song_put, _insert, _delete), -1 none */
 /* arming and recording from the keys (#139): the armed Steps module (-1 none); live recording on a track; the notes it
  * recorded, one at a time (0: none); cursor entry's chord; a recorded note laid over the track */
 void eng_arm(int module);

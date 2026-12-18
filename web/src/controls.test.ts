@@ -38,14 +38,19 @@ describe('the controls table (#553)', () => {
   it('MODERN (#552): CLASSIC\'s rows as they were, its own gestures, each gesture once per state', () => {
     const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
     expect(rowsOf('classic')).toBe(CONTROLS);
-    for (const gone of ['out-35mm', 'seq', 'sr-lock-pages', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode']) expect(ids.has(gone), gone).toBe(false);
-    for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page', 'hand', 'lock-devices', 'track-page']) expect(ids.has(own), own).toBe(true);
+    for (const gone of ['out-35mm', 'seq', 'sr-lock-pages', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode',
+      'song-page', 'song-back', 'song-play']) expect(ids.has(gone), gone).toBe(false);
+    for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page', 'hand', 'lock-devices', 'track-page',
+      'tracks-page', 'tracks-back', 'song-pages', 'song-cursor-key', 'song-pattern-key', 'song-loop']) expect(ids.has(own), own).toBe(true);
     for (const kept of ['held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
-    // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to TRACKS), ENV to SONG; SELECT down, ALGO
-    // sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; ENV held + PRESET the patches
-    expect([g('song-page'), g('track'), g('track-page'), g('steps-page'), g('hand'), g('lock-devices'), g('patch')]).toEqual([
+    // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS (D-1981); SELECT
+    // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; ENV held + PRESET the patches;
+    // on SONG the keys alone and PLAY + a key (D-1982, D-1983)
+    expect([g('tracks-page'), g('track'), g('track-page'), g('steps-page'), g('hand'), g('lock-devices'), g('patch')]).toEqual([
       'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'ENV held + PRESET']);
+    expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-loop')]).toEqual([
+      'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'PLAY held + a black key']);
     expect([g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('song-delete'), g('fx-switch'), g('pattern-copy')]).toEqual([
       'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
       'REC held + a white key held 2 s', 'PLAY held + a black key', 'SAVE held + a white key']);

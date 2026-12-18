@@ -267,9 +267,9 @@ static void screen_back(void)
     page_mask();
 }
 
-/* ---- MODERN's jumps (D-1914, D-1932): SEQ to STEPS (the grid of the track in view), on STEPS to TRACKS, on TRACKS back;
- * ENV on either to SONG and back (song_jump); HOME with nothing to go back from to the first device page. TRACKS, STEPS
- * and SONG need a Steps track. A jump to STEPS or TRACKS is no dive: it leaves no step on the trail */
+/* ---- MODERN's jumps (D-1914, D-1932, D-1981): SEQ to STEPS (the grid of the track in view), on STEPS to SONG, on SONG
+ * back; ENV on STEPS or SONG to TRACKS and back (tracks_jump); HOME with nothing to go back from to the first device page.
+ * TRACKS, STEPS and SONG need a Steps track. A jump with SEQ is no dive: it leaves no step on the trail */
 static void set_go(uint32_t p)
 {
     if (p && !eng_steps_count()) {
@@ -287,17 +287,19 @@ static void set_go(uint32_t p)
     if (p == PAGE_ENV)
         seq_arm_shown(1);                           /* (TRACKS: the keys play the track in view, as on STEPS) */
 }
-/* ENV tapped on STEPS or TRACKS: SONG, a step on the trail; on SONG, back (a song is an environment of patterns) */
-static void song_jump(void)
+/* ENV tapped on STEPS or SONG: TRACKS, a step on the trail (the keys play the track in view, as on STEPS); on TRACKS, back
+ * (the environment: the patch's tracks, armed there) */
+static void tracks_jump(void)
 {
-    if (page == PAGE_SONG) {
+    if (page == PAGE_ENV) {
         if (trail_n)
             screen_back();
         else
             set_go(PAGE_SEQ);
     } else if (eng_steps_count()) {
-        song_prep();
-        page_set(PAGE_SONG);
+        df_pg = 0;
+        page_set(PAGE_ENV);
+        seq_arm_shown(1);
     }
 }
 
@@ -1253,6 +1255,7 @@ static int bind_if(uint32_t c)
     case BI_VERB_HELD: return (panel_held & PAGER_BTNS) != 0u;
     case BI_DRUM: return seq_map() >= 0;
     case BI_HAND: return hand_on();                 /* (a step in hand, D-1930) */
+    case BI_KEYS_FREE: return !(panel_held & 0x3FFFu) && !help_on && !sb_on;   /* (a key alone: no button held, D-1982) */
     default: return 1;
     }
 }
@@ -1591,8 +1594,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             vp_unhold(h);
             break;
         }
-        case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? PAGE_ENV : PAGE_SEQ); break;   /* SEQ: STEPS, on STEPS TRACKS */
-        case BF_EDGES_SONG_JUMP: song_jump(); break;   /* ENV on STEPS or TRACKS: SONG; again, back */
+        case BF_EDGES_SEQ_SET: set_go(page == PAGE_SEQ ? PAGE_SONG : PAGE_SEQ); break;   /* SEQ: STEPS, on STEPS SONG */
+        case BF_EDGES_TRACKS_JUMP: tracks_jump(); break;   /* ENV on STEPS or SONG: TRACKS; again, back */
         case BF_EDGES_HAND_DROP: hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
         case BF_EDGES_CLEAR_CANCEL:                 /* (MODERN: SEQ + REC's clear asks; another button, or SEQ let go, and
                                                      * it is not cleared, as CLASSIC's cancel_asks, D-1948) */
@@ -1941,16 +1944,17 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             ring_start(n);
             break;
         case BF_KEYS_RING_KEY: ring_start(n); break;   /* SONG: REC + white key n held 2 s deletes entry n */
-        case BF_KEYS_CUE_KEY: {                     /* SONG: PLAY + white key n, entry n of the 16 the cursor is among plays
-                                                     * next (the cursor goes there) */
-            int k = song_key(n, 0);
-            if (k < song_len()) {
-                song_cur = (uint8_t)k;
-                ui_rows();
-            }
-            song_cue_press();
+        case BF_KEYS_CUE_KEY: song_cue_key(n); break;   /* SONG: PLAY + white key n, entry n of the 16 the cursor is among
+                                                     * plays next, the song on (the cursor goes there) */
+        case BF_KEYS_LOOP_KEY: song_loop_key(n); break;   /* SONG: PLAY + black key n, row n's pattern loops next, the
+                                                     * song left */
+        case BF_KEYS_SONG_KEY:                      /* SONG, a key alone: white key n, the cursor to entry n; black key n,
+                                                     * the cursor's entry's pattern (on END: added, D-1982) */
+            if (seq_white(n) >= 0)
+                song_white(n);
+            else
+                song_black(n);
             break;
-        }
         case BF_KEYS_COPY_KEY:                      /* SAVE + white key n: TRACKS the pattern to pattern n, SONG the cursor's
                                                      * entry to place n, a drum grid the last step held to step n */
             if (page == PAGE_ENV)

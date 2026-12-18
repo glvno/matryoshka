@@ -173,8 +173,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_RECORD: return a->rec != b->rec;
     case CE_HAND: return a->hand >= 0 && b->hand < 0 && a->page == b->page;   /* (MODERN: SEL + a white key, the step stays
                                                          * in hand once both are let go, D-1930) */
-    case CE_SEQ_SET:                                    /* (MODERN, G1: SEQ, STEPS; on STEPS, TRACKS) */
-        return b->page == PAGE_SEQ ? a->page == PAGE_ENV : a->page == PAGE_SEQ;
+    case CE_SEQ_SET:                                    /* (MODERN, G1: SEQ, STEPS; on STEPS, SONG: D-1981) */
+        return b->page == PAGE_SEQ ? a->page == PAGE_SONG : a->page == PAGE_SEQ;
     case CE_SAVE: return a->saved != b->saved;
     case CE_BACK: return moved || (b->sr_on && !a->sr_on);
     case CE_MENU: return a->page == PAGE_MENU && b->page != PAGE_MENU;
@@ -237,7 +237,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_ADD_ENTRY: case CE_DUP_ENTRY: return a->song_len == b->song_len + 1u;
     case CE_SONG_PLAY: return a->song != b->song;
     case CE_SONG: return a->song_sel != b->song_sel;
-    case CE_SONG_CUE: return a->cue != b->cue;
+    case CE_SONG_CUE: return a->cue != b->cue || (ctl_modern && a->song != b->song);   /* (MODERN stopped: the song on, D-1983) */
     case CE_DELETE_ENTRY: return a->song_len + 1u == b->song_len;
     case CE_BACK_STEPS: return b->page == PAGE_SONG && a->page == PAGE_SEQ;
     case CE_MENU_AREA: return a->menu_ar != b->menu_ar;
@@ -626,15 +626,15 @@ static int ct_enter(uint32_t s, uint32_t v)
         }
         return 0;
     case HS_ENV:
-        if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ twice, STEPS then TRACKS, a patch with
-                                                         * Steps tracks: <7PH; the 808 Kit, its 12 drum rows in two banks on
-                                                         * the keys) */
+        if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ, then ENV on STEPS (D-1981), a patch
+                                                         * with Steps tracks: <7PH; the 808 Kit, its 12 drum rows in two banks
+                                                         * on the keys) */
             if (v > 1 || ct_load(v ? "808 KIT" : "<7PH"))
                 return 0;
             tap(BTN_SEQ);
             later(500);
             if (page == PAGE_SEQ) {
-                tap(BTN_SEQ);
+                tap(BTN_ENV);
                 later(500);
             }
             return page == PAGE_ENV;
@@ -715,7 +715,7 @@ static int ct_enter(uint32_t s, uint32_t v)
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
         if (ctl_modern)
-            tap(BTN_ENV);                               /* (MODERN: ENV on STEPS, D-1932) */
+            tap(BTN_SEQ);                               /* (MODERN: SEQ on STEPS, D-1981) */
         else
             tap(BTN_SEL);
         song_cur = 0;
@@ -822,9 +822,9 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ;
         enc(2u + k, dir);
         break;
-    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; MODERN's REC on SONG: entry 1; else step
-                                                         * 3's) */
-        k = hold == 11u || (ctl_modern && page == PAGE_SONG && hold == 13u) ? ct_white(0) : ct_white(CT_STEP);
+    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; MODERN's REC or PLAY on SONG: entry 1;
+                                                         * else step 3's) */
+        k = hold == 11u || (ctl_modern && page == PAGE_SONG && (hold == 13u || hold == 12u)) ? ct_white(0) : ct_white(CT_STEP);
         ct_key(k, 1);
         if (how == CW_HOLD2S)                           /* (MODERN: REC + white key n held 2 s, entry n deleted) */
             later(2100);

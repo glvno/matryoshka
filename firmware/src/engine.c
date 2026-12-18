@@ -1165,6 +1165,7 @@ static uint64_t pat_omit;
  * change open, 1 opened (its first touch throws the undo before away), 2 recording one. In the pool (the 1 KiB #1904 freed,
  * D-373); a patch load empties it (eng_load) */
 #define UNDO_WORDS 248u
+#define UNDO_SONG 255u                           /* an entry's track: a song's entries instead (undo_song_capture) */
 static struct {
     uint16_t n;                                  /* the words of w its entries take */
     uint8_t state, open;                         /* ENG_UNDO_* */
@@ -7968,6 +7969,7 @@ int eng_song_cue(int32_t k)
     return 0;
 }
 int eng_song_cued(void) { return sw_k; }
+int eng_song_left(void) { return E.loaded && E.song ? song_rep : 0; }
 int eng_song(void) { return E.loaded ? E.song : 0; }
 int eng_song_entry(uint32_t module) { return steps_inst(module) && E.song ? E.trk_spos[E.node[module].trk] : -1; }
 int eng_song_len(uint32_t s) { return E.loaded && s < ENG_SONGS ? E.song_n[s] : 0; }
@@ -7979,6 +7981,7 @@ int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift)
 {
     if (!E.loaded || s >= ENG_SONGS || k > E.song_n[s] || k >= ENG_SONG_LEN || pat > 255u)
         return -1;
+    undo_touch(UNDO_SONG, s);
     E.song_pat[s][k] = (uint8_t)pat;
     E.song_shift[s][k] = (int8_t)clampi(shift, -ENG_SHIFT_MAX, ENG_SHIFT_MAX);
     if (k == E.song_n[s])
@@ -7990,6 +7993,7 @@ int eng_song_insert(uint32_t s, uint32_t k)
     uint32_t i;
     if (!E.loaded || s >= ENG_SONGS || k >= E.song_n[s] || E.song_n[s] >= ENG_SONG_LEN)
         return -1;
+    undo_touch(UNDO_SONG, s);
     for (i = E.song_n[s]; i > k; i--) {
         E.song_pat[s][i] = E.song_pat[s][i - 1u];
         E.song_shift[s][i] = E.song_shift[s][i - 1u];
@@ -8002,6 +8006,7 @@ int eng_song_delete(uint32_t s, uint32_t k)
     uint32_t i;
     if (!E.loaded || s >= ENG_SONGS || k >= E.song_n[s])
         return -1;
+    undo_touch(UNDO_SONG, s);
     for (i = k; i + 1u < E.song_n[s]; i++) {
         E.song_pat[s][i] = E.song_pat[s][i + 1u];
         E.song_shift[s][i] = E.song_shift[s][i + 1u];
@@ -8409,7 +8414,9 @@ int eng_locks_record(uint8_t *out, uint32_t cap)
  * kept as they were before it (the struct `undo`, beside E). An entry: h0 = track | pattern << 8 | had << 14 | its own
  * length << 16 | its rate byte << 24; h1 = words | rows << 9 | locks << 15; the words; each row its locks use (its rank
  * among the track's rows | pairs << 8 | module << 16 | parameter << 24, then its further pairs, two to a word); each
- * lock (step | its row's place among the entry's rows << 8, then its value) */
+ * lock (step | its row's place among the entry's rows << 8, then its value). A song's entry (its edits on the FM-1's SONG
+ * page): h0 = UNDO_SONG | song << 8 | its length << 16; h1 = words; its entries' pattern bytes, then their shifts, four to
+ * a word */
 static uint32_t undo_size(const uint32_t *e)
 {
     uint32_t at = 2u + (e[1] & 511u), r;
@@ -8433,11 +8440,44 @@ static uint32_t undo_locks(uint32_t t, uint32_t p)
         n += E.lk[i].trk == t && E.lk[i].pat == p;
     return n;
 }
+/* song s's entries (UNDO_SONG) as they are now into d (cap words): the words written, 0 when they do not fit */
+static uint32_t undo_song_capture(uint32_t *d, uint32_t cap, uint32_t s)
+{
+    uint32_t n = E.song_n[s], nw = (2u * n + 3u) / 4u, i;
+    if (2u + nw > cap)
+        return 0;
+    d[0] = UNDO_SONG | s << 8 | n << 16;
+    d[1] = nw;
+    for (i = 0; i < nw; i++)
+        d[2u + i] = 0;
+    for (i = 0; i < n; i++) {
+        d[2u + i / 4u] |= (uint32_t)E.song_pat[s][i] << 8u * (i & 3u);
+        d[2u + (n + i) / 4u] |= (uint32_t)(uint8_t)E.song_shift[s][i] << 8u * ((n + i) & 3u);
+    }
+    return 2u + nw;
+}
+/* .. put back (undo_restore) */
+static void undo_song_put(const uint32_t *e)
+{
+    uint32_t s = e[0] >> 8 & 7u, n = e[0] >> 16 & 127u, i;
+    E.song_n[s] = (uint8_t)n;
+    for (i = 0; i < n; i++) {
+        E.song_pat[s][i] = (uint8_t)(e[2u + i / 4u] >> 8u * (i & 3u));
+        E.song_shift[s][i] = (int8_t)(e[2u + (n + i) / 4u] >> 8u * ((n + i) & 3u));
+    }
+    if (E.song == s + 1u && sw_k >= (int32_t)n)  /* (an entry cued past the song's end: no cue) */
+        sw_k = -1;
+}
 /* track t's pattern p as it is now into d (cap words): the words written, 0 when they do not fit */
 static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
 {
-    uint32_t has = (uint32_t)undo_had(t, p), nw = has ? PAT_N(t, p) : 0u, nl = undo_locks(t, p), nr = 0, need, i, k, r, at;
+    uint32_t has, nw, nl, nr = 0, need, i, k, r, at;
     uint8_t rows[ENG_LOCK_TARGETS];
+    if (t == UNDO_SONG)
+        return undo_song_capture(d, cap, p);
+    has = (uint32_t)undo_had(t, p);
+    nw = has ? PAT_N(t, p) : 0u;
+    nl = undo_locks(t, p);
     for (r = 0; r < E.nlt; r++) {                /* the rows its locks use, in their order */
         for (i = 0; i < E.nlk && !(E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].row == r); i++)
             ;
@@ -8474,11 +8514,17 @@ static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
 }
 /* a change to track t's pattern p is about to be made (trk_put_at, the P-lock edits): kept first while a change is open
  * (eng_undo_begin; its first throws the undo before away), else the undo goes when it holds that pattern */
+static uint8_t undo_songs;                       /* the change open is a song edit's (eng_undo_song_begin): songs join it */
 static void undo_touch(uint32_t t, uint32_t p)
 {
     uint32_t w;
     if (p >= ENG_PATTERNS || !E.loaded)
         return;
+    if (t == UNDO_SONG && !undo_songs) {         /* (a song changed by anything else: as a pattern with no change open) */
+        if ((undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && undo_find(t, p))
+            undo.state = ENG_UNDO_NONE;
+        return;
+    }
     if (undo.open == 1u) {
         undo.open = 2u;
         undo.n = 0;
@@ -8557,6 +8603,10 @@ static void undo_restore(const uint32_t *s, uint32_t n)
         uint32_t nw = s[e + 1u] & 511u, nr = s[e + 1u] >> 9 & 63u, nl = s[e + 1u] >> 15 & 127u, rows = e + 2u + nw, j;
         t = s[e] & 255u;
         p = s[e] >> 8 & 63u;
+        if (t == UNDO_SONG) {
+            undo_song_put(&s[e]);
+            continue;
+        }
         (void)pat_put(t, p, &s[e + 2u], nw);
         if (!(s[e] >> 14 & 1u))
             E.pat_has[t] &= ~((uint64_t)1u << p);
@@ -8584,7 +8634,16 @@ void eng_undo_begin(int join)
 {
     undo.open = (uint8_t)(join && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_BIG) ? 2u : 1u);
 }
-void eng_undo_end(void) { undo.open = 0; }
+void eng_undo_song_begin(int join)
+{
+    eng_undo_begin(join);
+    undo_songs = 1;
+}
+void eng_undo_end(void)
+{
+    undo.open = 0;
+    undo_songs = 0;
+}
 int eng_undo_state(void) { return E.loaded ? undo.state : ENG_UNDO_NONE; }
 int eng_undo_swap(void)
 {
@@ -8596,8 +8655,10 @@ int eng_undo_swap(void)
     for (e = 0; e < undo.n; e += undo_size(&undo.w[e])) {   /* (what they are now kept after them: the redo) */
         t = undo.w[e] & 255u;
         p = undo.w[e] >> 8 & 63u;
-        notes += (undo.w[e + 1u] & 511u) - (undo_had(t, p) ? PAT_N(t, p) : 0u);
-        locks += (undo.w[e + 1u] >> 15 & 127u) - undo_locks(t, p);
+        if (t != UNDO_SONG) {
+            notes += (undo.w[e + 1u] & 511u) - (undo_had(t, p) ? PAT_N(t, p) : 0u);
+            locks += (undo.w[e + 1u] >> 15 & 127u) - undo_locks(t, p);
+        }
         if (ok && (w = undo_capture(&undo.w[at], UNDO_WORDS - at, t, p)))
             at += w;
         else
@@ -8619,13 +8680,19 @@ int eng_undo_swap(void)
 int eng_undo_entry(uint32_t i, uint32_t *module, uint32_t *pat)
 {
     uint32_t e;
-    for (e = 0; E.loaded && e < undo.n; e += undo_size(&undo.w[e]))
+    for (e = 0; E.loaded && e < undo.n && (undo.w[e] & 255u) != UNDO_SONG; e += undo_size(&undo.w[e]))
         if (!i--) {
             *module = (uint32_t)eng_steps_module(undo.w[e] & 255u);
             *pat = undo.w[e] >> 8 & 63u;
             return undo_had(undo.w[e] & 255u, *pat);
         }
     return -1;
+}
+
+int eng_undo_song(void)
+{
+    return E.loaded && undo.n && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && (undo.w[0] & 255u) == UNDO_SONG
+        ? (int)(undo.w[0] >> 8 & 7u) : -1;
 }
 
 int eng_steps_pos(uint32_t module)

@@ -231,6 +231,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
     }
     if (b == HV_DEF && mod >= 0)
         hv_def(mod);
+    if (b == HV_SONG)
+        song_caps();
     if (b != HL_STEP || mod < 0)
         ;
     else if (!sr_on && seq_held < 0) {             /* a drum row's black key held: its feel offset (D-844) */
@@ -499,6 +501,8 @@ static int hs_knobs(void) { return sr_on || seq_held >= 0; }
  * step's (its own four or its lock page), else the page's own (HV_DEF) */
 static uint32_t hv_krow(void)
 {
+    if (page == PAGE_SONG)                          /* (SONG: its own, D-1980) */
+        return HV_SONG;
     if (panel_held >> HL_BTN[HL_EDIT] & 1u)
         return HL_EDIT;
     if (panel_held >> HL_BTN[HL_GLO] & 1u)
@@ -562,6 +566,13 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         } else
             fmt_int(put(s, "step "), seq_pg * 16 + k + 1);   /* a drum grid's steps (REC, SAVE, FX) */
         return KM_PLAIN;
+    }
+    if (page == PAGE_SONG) {                        /* SONG: the pattern of row k (PLAY: it loops next), lit while it loops */
+        uint32_t p = song_bank_now() + (uint32_t)k;
+        if (p >= ENG_PATTERNS)
+            return KM_NONE;
+        put2(put(s, "P"), (int32_t)p + 1)[0] = 0;
+        return !eng_song() && seq_module() >= 0 && eng_transport_running() && eng_pattern_playing((uint32_t)seq_module()) == (int)p ? KM_ON : KM_PLAIN;
     }
     if (page == 0u) {                               /* SOUND: device k, sky when it takes the keys */
         if (k >= (int)pg_ndev)

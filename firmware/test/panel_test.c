@@ -603,6 +603,7 @@ static uint32_t panel_buttons_at(void)
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
 #include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
+#include "song_test.h"                              /* MODERN's SONG page (the owner's SONG grilling 2026-12-17, D-1980..D-1988) */
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
@@ -8055,6 +8056,7 @@ int main(void)
     head_dash_suite();                                  /* (D-1954: every header section's dash row) */
     toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
     card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
+    song_suite();                                       /* (MODERN's SONG page: song_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */

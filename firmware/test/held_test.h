@@ -599,7 +599,7 @@ static void g1_set(uint32_t s, uint32_t t)
         set_go(s == 2u ? PAGE_ENV : PAGE_SEQ);
     else if (s == 4u) {
         set_go(PAGE_SEQ);
-        song_jump();
+        set_go(PAGE_SONG);
     }
     later(NUDGE_MS + 100u);
 }
@@ -835,8 +835,8 @@ static void held_suite(void)
     held_overlay_suite();
     held_sized_suite();
 
-    /* ---- the jumps (D-1914, D-1932): HOME with nothing to go back from to the first device page, as CLASSIC (D-243); SEQ to
-     * STEPS, again TRACKS, again STEPS; ENV on STEPS or TRACKS to SONG, again back; no SOUNDS page */
+    /* ---- the jumps (D-1914, D-1932, D-1981): HOME with nothing to go back from to the first device page, as CLASSIC
+     * (D-243); SEQ to STEPS, again SONG, again STEPS; ENV on STEPS or SONG to TRACKS, again back; no SOUNDS page */
     g1_set(3, 1);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
@@ -850,13 +850,13 @@ static void held_suite(void)
     ok = page == PAGE_SEQ;
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    ok &= page == PAGE_ENV && on_screen("DEFAULTS");
+    ok &= page == PAGE_SONG && on_screen("ENTRY") | on_screen("END");
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    check("  SEQ tapped: STEPS; again: TRACKS; again: STEPS", ok && page == PAGE_SEQ);
+    check("  SEQ tapped: STEPS; again: SONG; again: STEPS", ok && page == PAGE_SEQ);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
-    ok = page == PAGE_SONG;
+    ok = page == PAGE_ENV && on_screen("DEFAULTS");
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
     ok &= page == PAGE_SEQ;
@@ -864,10 +864,16 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
+    ok &= page == PAGE_ENV;
+    tap(BTN_ENV);
+    later(NUDGE_MS + 100u);
     ok &= page == PAGE_SONG;
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
-    check("  ENV tapped on STEPS: SONG, again back to STEPS; on TRACKS: SONG, again back to TRACKS", ok && page == PAGE_ENV);
+    tap(BTN_SEQ);
+    later(NUDGE_MS + 100u);
+    check("  ENV tapped on STEPS: TRACKS, again back to STEPS; on SONG: TRACKS, again back to SONG; SEQ on TRACKS: STEPS",
+          ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;
         char nm[40];
@@ -937,11 +943,14 @@ static void held_suite(void)
         page_show(PAGE_SONG);
         later(NUDGE_MS + 100u);
         head_layout(&h);
-        printf("      (SONG: %s > %s)\n", h.a, h.b);
+        printf("      (SONG: %s > %s > %s)\n", h.a, h.b, h.c);
         held_snap("ha-song");
-        check("  H-A on SONG: SONG > ENTRY 01 (END with no entries), a dash per entry; the footer",
-              !strncmp(h.a, "SONG", 4) && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
-              && h.ng == (uint32_t)song_len() && px(2u, 2u) == P_SEC1 && px(2u, 232u) == P_SAND);
+        check("  SONG's header (D-1988): SONG 1 (a sand square per song) > ENTRY 01 (END with no entries; a gold dash per entry "
+              "on screen) > 1-16 (a sky dash per 16 entries); the knob row, no footer",
+              !strncmp(h.a, "SONG ", 5) && h.three && h.nd == ENG_SONGS && h.cd == song_sel
+              && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
+              && h.ng == (uint32_t)(song_len() < 16 ? song_len() : 16) && !strcmp(h.c, "1-16") && h.np == song_len() / 16 + 1
+              && px(2u, 2u) == P_SEC1 && px(2u, 232u) == C_BG && on_screen("PATTERN"));
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
     }
@@ -1017,7 +1026,7 @@ static void held_suite(void)
     ok = song_cur == 1u;
     enc(1, 1);
     later(100u);
-    check("  SONG: SELECT the entry; ALGO nothing", ok && song_cur == 1u && page == PAGE_SONG);
+    check("  SONG: SELECT the entry; ALGO 16 entries on (D-1980: past the last, END)", ok && song_cur == 2u && page == PAGE_SONG);
     g1_set(1, 0);
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
@@ -1514,8 +1523,10 @@ static void head_dash_suite(void)
     page_show(PAGE_SONG);
     later(NUDGE_MS + 100u);
     held_snap("head-dash-song");
-    check("  SONG with an empty song: SONG's one dash lit, the entry section's one unlit", s < ENG_SONGS && !song_len()
-          && hd_dash(0) == P_GOLD && hd_dash(1) == P_SEC2_OFF);
+    for (i = 6, ok = 0; i < 60u; i++)
+        ok |= px(i, LK_HH - 6u) == P_SAND;
+    check("  SONG with an empty song: its sand square lit, the entry section's one dash unlit", s < ENG_SONGS && !song_len()
+          && ok && hd_dash(1) == P_SEC1_OFF);
     song_sel = 0;
     page_show(0);
     later(NUDGE_MS + 100u);
