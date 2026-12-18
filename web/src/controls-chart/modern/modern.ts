@@ -108,7 +108,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
-      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm_ring'], may: ['ring_clear', 'edges.seq_set', 'edges.home', 'knobs.track_pick'] },
+      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm_ring'], may: ['ring_clear', 'edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick'] },
       { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [],
         may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset', 'edges.micro'] },
       { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play'] },
@@ -117,9 +117,10 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S5:record': (_a, b) => b.sr > 0,
       'S5:at': (_a, b) => b.sr > 0,
       'S6:take': (a, b) => b.take === 1 || (b.run === 1 && a.run === 0),
-      'S4:jump': (_a, b) => b.page === 3,
+      'S4:page': (_a, b) => b.page === 3,
       'S3:home': (_a, b) => b.page === 0,
       'S2:page': (_a, b) => b.page === 2,
+      'S2:fromSteps': (_a, b) => b.page === 2,
       'S1:page': (_a, b) => b.page === 1,
       'S7:menu': (_a, b) => b.page === 4,
       'new patch': (a, b) => a.preset !== b.preset,
@@ -139,9 +140,10 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'steps-drum-quick': { env: { drum: true }, start: { help: 'quick' } },
   'steps-roll': { env: { drum: false } },
   'steps-roll-run': { env: { drum: false }, start: { transport: 'running' } },
-  tracks: { env: { drum: true } },
-  'tracks-run': { env: { drum: true }, start: { transport: 'running' } },
-  'tracks-quick': { env: { drum: true }, start: { help: 'quick' } },
+  // (TRACKS by ENV on STEPS, controls_test.h ct_enter: STEPS its step back, D-1981)
+  tracks: { env: { drum: true }, start: { back: 'steps' } },
+  'tracks-run': { env: { drum: true }, start: { transport: 'running', back: 'steps' } },
+  'tracks-quick': { env: { drum: true }, start: { help: 'quick', back: 'steps' } },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
 export const RUNS: Record<string, string[]> = { mini: ['steps-drum'] };

@@ -361,6 +361,8 @@ export function machine(a: Alphabet): Machine {
     paged: '!verb:p0', verb_held: verbHeld, live_keys: noHelp, rec_white: has('SEQ') ? and(noHelp, not(held('SEQ'))) : noHelp,
     undo: TRUE, sb: FALSE, menu_page: FALSE, list: FALSE, learning: FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
+    // (a key alone: no button held, a locked layer's counting, and no card; SONG's keys, D-1982)
+    keys_free: and(...B.map((b) => not(held(b))), noHelp),
   };
 
   const effects: Effect[] = [
