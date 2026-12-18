@@ -4510,7 +4510,7 @@ static void song_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, int cu
         for (k = 0; s[k]; k++) {
             uint32_t c = (uint8_t)s[k], j;
             const fglyph_t *g;
-            const uint8_t *bits;
+            int32_t nb;
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? FONT_S.map[c - 0x20u] : 255u;
             uint16_t col;
             if (c - 1u < 4u) {                   /* a knob (font_bc.c knob_row) */
@@ -4524,9 +4524,9 @@ static void song_line(uint32_t n, uint32_t y, const char *s, uint16_t fg, int cu
             num += c >= '0' && c <= '9' && num == (uint32_t)k;   /* (the leading digits: the entry's number) */
             col = mark > 0 && (uint32_t)k < num ? acc : ink;
             g = &FONT_S.g[gi];
-            bits = glyph_row(&FONT_S, g, r);
-            for (j = 0; bits && j < g->w; j++) {
-                uint32_t a = (j & 1u) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = px + (uint32_t)((int32_t)j + g->x);
+            nb = glyph_row(g, r);
+            for (j = 0; nb >= 0 && j < g->w; j++) {
+                uint32_t a = glyph_a(FONT_S.bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
                 if (a && at < field)
                     row[at] = mix565(col, bg, a + (a > 7u ? 1u : 0u));
             }
