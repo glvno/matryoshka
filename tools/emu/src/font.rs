@@ -200,14 +200,15 @@ pub fn render_bc(s: &str, f: usize) -> (usize, usize, Vec<u8>) {
             continue;
         }
         let Some(&(gw, adv, gx, gy, off, end)) = gl(c) else { continue };
-        let rb = (gw + 1) / 2;
+        // (a glyph's rows one after another with no padding, two pixels a byte, high nibble first: D-195)
         for r in gy..font.h {
-            if off + (r - gy) * rb >= end {
+            let row = 2 * off + (r - gy) * gw;
+            if row + gw > 2 * end {
                 break;
             }
             for j in 0..gw {
-                let b = font.bits[off + (r - gy) * rb + j / 2];
-                let a = if j % 2 == 1 { b & 15 } else { b >> 4 };
+                let b = font.bits[(row + j) / 2];
+                let a = if (row + j) % 2 == 1 { b & 15 } else { b >> 4 };
                 let at = x as i32 + j as i32 + gx;
                 if a > 0 && at >= 0 && (at as usize) < w {
                     px[r * w + at as usize] = a;
