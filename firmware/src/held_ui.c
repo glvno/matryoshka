@@ -578,12 +578,21 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
     }
-    if (page == PAGE_SONG) {                        /* SONG: the pattern of row k (PLAY: it loops next), lit while it loops */
+    if (page == PAGE_SONG && hl_b == HL_PLAY) {     /* SONG, PLAY held: song k (the owner 2026-12-18), the one on lit, an
+                                                     * empty one dim */
+        if (k >= (int)ENG_SONGS)
+            return KM_NONE;
+        s[0] = 'S';
+        s[1] = (char)('1' + k);
+        s[2] = 0;
+        return eng_song() == k + 1 ? KM_ON : !eng_song_len((uint32_t)k) ? KM_OFF : KM_PLAIN;
+    }
+    if (page == PAGE_SONG) {                        /* SONG: the pattern of row k */
         uint32_t p = song_bank_now() + (uint32_t)k;
         if (p >= ENG_PATTERNS)
             return KM_NONE;
         put2(put(s, "P"), (int32_t)p + 1)[0] = 0;
-        return !eng_song() && seq_module() >= 0 && eng_transport_running() && eng_pattern_playing((uint32_t)seq_module()) == (int)p ? KM_ON : KM_PLAIN;
+        return KM_PLAIN;
     }
     if (page == 0u) {                               /* SOUND: device k, sky when it takes the keys */
         if (k >= (int)pg_ndev)
