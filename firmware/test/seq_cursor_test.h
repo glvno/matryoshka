@@ -227,3 +227,46 @@ static void seq_cursor_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+/* MODERN: a step in hand on a lock stop with a poly group's setting (Basic Poly's VOICES: a row, not a module's
+ * parameter) shows its other rows and no cell for it. The held bar read that row as a parameter of the Part, past its
+ * definition: the FM-1 crashed (red CRASH screen, then one core), the host faulted (GAUZE, 2026-12-19) */
+static void hand_poly_suite(void)
+{
+    const ppage_t *pg = 0;
+    char m[160], lab[16];
+    uint32_t i, k;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN step in hand on VOICES: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SEL, 50u);
+    ct_key(ct_white(CT_STEP), 1);
+    ct_key(ct_white(CT_STEP), 0);
+    held_up(BTN_SEL);
+    later(HL_VIEW_MS + 100u);
+    for (i = 0; i < 12u && !((pg = seq_lock_page()) && (pg->par[0] & POLY_ROW)); i++) {   /* (SELECT the devices on, ALGO
+                                                         * their pages) */
+        uint8_t was = seq_lpg;
+        enc(1, 1);
+        if (seq_lpg == was)
+            enc(0, 1);
+        later(100u);
+    }
+    later(NUDGE_MS + 100u);
+    for (k = 1; pg && k < pg->nrows && (pg->par[k] & POLY_ROW); k++)
+        ;
+    lab[0] = 0;
+    if (pg && k < pg->nrows)
+        caps(lab, pg->lab[k], pg->llen[k], 12u);
+    snprintf(m, sizeof m, "MODERN: a step in hand on BASIC POLY's lock stop with VOICES: no cell for it, the stop's other rows "
+             "shown (%s)", lab);
+    check(m, hand_on() && pg && (pg->par[0] & POLY_ROW) && hv_krow() == HL_STEP && !on_screen("VOICES") && lab[0]
+          && on_screen(lab));
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
