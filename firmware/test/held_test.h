@@ -1670,6 +1670,7 @@ static void toast_suite(void)
     uint32_t x0, tip, y, x, out;
     int ok, same;
     char nm[TRACK_NAME_MAX + 8];
+    char m[160];
     cfg.layout = 1;
     if (!ct_enter(HS_DEVICE, 0)) {
         check("MODERN's messages: a device page opens", 0);
@@ -1725,9 +1726,26 @@ static void toast_suite(void)
     check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
           "(D-1976)", ok && !msg_until && !mset_any(eng_arm_mask_get()));
     dp_none_msg(pg_ndev);
-    check("MODERN: PRESET on a device with no presets says only why: NO PRESETS HERE, no CLASSIC gesture (D-1978)",
-          !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    check("MODERN: PRESET on a module says where its patches are: PATCHES: HOLD ENV (D-1978, #2048)",
+          !strcmp(msg_text, MSG_NONE_PATCHES_M) && on_screen("PATCHES:") && on_screen("HOLD ENV"));
     later(2000u);
+    {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
+         * two lines, nothing cut (msg_slot's split) */
+        static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
+                                           MSG_REC_NO_TRACK_M};
+        uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
+        char a[40], b[40], bad[64] = "";
+        for (i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {
+            uint32_t na;
+            put(a, SAYS[i])[0] = 0;
+            msg_split(a, b, max);
+            na = str_len(a);
+            if (strncmp(a, SAYS[i], na) || (b[0] ? SAYS[i][na] != ' ' || strcmp(b, SAYS[i] + na + 1u) : SAYS[i][na] != 0))
+                put(bad, SAYS[i])[0] = 0;
+        }
+        snprintf(m, sizeof m, "MODERN: every refusal that says where to go fits the top bar in two lines (%s)", bad[0] ? bad : "all fit");
+        check(m, !bad[0]);
+    }
     ct_load_factory("909 KIT");
     ct_seq(0, 0, 0);
     later(NUDGE_MS + 1500u);

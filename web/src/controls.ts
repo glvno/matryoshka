@@ -544,7 +544,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   play: { everywhere: at(10, HELP_STATES),
     help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG, while its song is on, it starts from the entry in the dotted frame (PLAY + a white key), else the first, and sends Song Position and Continue' },
   rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
-    help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM A TRACK: TRACKS, REC + BLACK',
+    help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM ON TRACKS: HOLD REC',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },
   save: { everywhere: g1(30), help: 'the patch into its slot, with the panel settings, when SAVE is let go after a tap (held, it is a verb: SAVE + a key)' },
   home: { everywhere: at(5, [...G1_SETS, 'menu']),
@@ -608,7 +608,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'steps-page': { gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a step a click', when: undefined, sheet: { drum: 90, roll: 85 },
     effect: 'cursor', hint: 'ALGO step',
     help: 'on STEPS: the cursor, a sky column on the selected row, a step a click (past the last step, the first); past step 16 the grid shows 17-32. It is always on screen, and REC starts step record there' },
-  pattern: false,   /* (MODERN: PRESET on STEPS is the track (track-preset), on TRACKS nothing (NO PRESETS HERE); PLAY + a black key picks the pattern: pattern-pick) */
+  pattern: false,   /* (MODERN: PRESET on STEPS is the track (track-preset), on TRACKS nothing (PATTERNS: HOLD PLAY); PLAY + a black key picks the pattern: pattern-pick) */
   tie: false,
   'held-ratchet': { gesture: { hold: 'step', do: [B('ARP')] }, hint: 'ARP ratchet' },
   'held-micro': { help: 'the held note 1/24 of a step earlier or later a press (up to 23/24); in step record on the roll OCT- held + K1' },

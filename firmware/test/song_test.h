@@ -605,7 +605,7 @@ static void song_suite(void)
     tap(BTN_PLAY);
     later(100u);
 
-    /* PRESET on SONG loads nothing (NO PRESETS HERE); stopped, PLAY + black key n shows song n, on, and PLAY starts it
+    /* PRESET on SONG shows the song (D-1997); stopped, PLAY + black key n shows song n, on, and PLAY starts it
      * there; the same key again: the song off, the pattern of the entry PLAY would have started from (the owner
      * 2026-12-18, D-1984) */
     tap(BTN_PLAY);                                      /* (stopped) */
@@ -691,7 +691,7 @@ static void song_suite(void)
         later(1600u);
         enc(6, 1);
         later(100u);
-        ok = !strcmp(msg_text, MSG_NONE_PATCHES_M) && eng_pattern() == 0;
+        ok = !strcmp(msg_text, MSG_PATTERNS_M) && eng_pattern() == 0;
         later(1600u);
         held_down(BTN_PLAY, 40u);
         ct_key(ct_black(1), 1);
@@ -699,7 +699,7 @@ static void song_suite(void)
         later(100u);
         held_up(BTN_PLAY);
         later(100u);
-        check("  TRACKS as STEPS (proposed): PRESET says NO PRESETS HERE; PLAY + black key 2 picks pattern 2 (PATTERN 02)",
+        check("  TRACKS as STEPS: PRESET says where patterns are, PATTERNS: HOLD PLAY (#2048); PLAY + black key 2 picks pattern 2 (PATTERN 02)",
               ok && eng_pattern() == 1 && !strncmp(msg_text, "PATTERN 02", 10) && !eng_transport_running());
     }
     cfg.layout = 0;
