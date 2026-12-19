@@ -1,10 +1,11 @@
 # Changelog
 
 ## Unreleased
+
+- **Fixed (MODERN): a key or knob used while PLAY is held no longer stops or starts the music** ([D-2011](docs/ledger/device-ui.md#D-2011), [D-1917](docs/ledger/device-ui.md#D-1917)). Before, holding PLAY, tapping a white key on STEPS and letting go of PLAY quickly switched a step and stopped the music. Now a white key does nothing while PLAY is held, on STEPS and on a device page, and letting go of PLAY after any key or knob leaves the transport as it was.
 - **MODERN: with a selected step on the piano roll, the keys add or delete its notes** ([D-2008](docs/ledger/device-ui.md#D-2008)). A lit key takes its note off the step; any other key adds its pitch, as long and as loud as the step's longest note. The step's notes light their keys.
 - **MODERN: the C keys no longer light up on the piano roll** ([D-2009](docs/ledger/device-ui.md#D-2009)). A key lights only when it is held or when its note is on the step the keys stand for.
 - **MODERN: LFO in step record writes a rest or a tie, as LEGACY does** ([D-2003](docs/ledger/device-ui.md#D-2003)). With no key held it clears the step under the cursor and moves on one; with keys held it ties their notes through the next step. The controls sheet says REC + a key takes a note off the step.
-
 - **MODERN: "in hand" is now "selected step"** ([D-2006](docs/ledger/device-ui.md#D-2006)). SEL held + a white key now reads "select step n" on the controls sheet and "select" on SEL's layer; on SONG it selects an entry.
 - **MODERN: SEL held shows the steps on the piano roll, and moves the step record cursor** ([D-2007](docs/ledger/device-ui.md#D-2007)). While SEL is held on the piano roll, or in step record, the white keys light as steps: dim where a step has notes, bright for the selected step or the cursor. In step record, SEL + a white key moves the cursor to that step without writing a note.
 - **Fixed (MODERN): SELECT on a selected step's lock pages no longer jumps back to the first page** ([D-1933](docs/ledger/device-ui.md#D-1933), [D-1947](docs/ledger/device-ui.md#D-1947)). With a step selected on the piano roll, turning SELECT past the first or last device, or on a track with one device, used to show that device's first page again; now nothing changes. The header no longer shows a dash for a STEP device the piano roll does not have.

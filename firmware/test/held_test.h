@@ -1371,6 +1371,50 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     check("  SEL, ENV tapped alone: nothing (no page, no layer, D-1917)", page == 0u && hl_b == HL_NONE);
 
+    /* ---- PLAY held + a key or a knob, let go before its layer (#2048, D-1917): the key does nothing, the knob its job,
+     * and PLAY's release then neither stops nor starts */
+    g1_set(3, 0);
+    tap(BTN_PLAY);
+    later(NUDGE_MS + 100u);
+    ok = eng_transport_running();
+    k = g1_notes();
+    held_down(BTN_PLAY, 50u);
+    ct_key(ct_white(1), 1);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("G1: running, PLAY held + white key 1 on STEPS, let go at once: no step switched, the music plays on",
+          ok && eng_transport_running() && g1_notes() == k);
+    if (!eng_transport_running())
+        tap(BTN_PLAY);
+    later(100u);
+    ok = eng_transport_running();
+    held_down(BTN_PLAY, 50u);
+    {
+        int32_t st[7] = {0, 0, 0, 1, 0, 0, 0};
+        panel_encoders(st);
+        loop();
+    }
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  PLAY held + K2 turned, let go at once: the music plays on", ok && eng_transport_running());
+    g1_set(1, 0);
+    if (!eng_transport_running())
+        tap(BTN_PLAY);
+    later(100u);
+    w = eng_transport_running();
+    held_down(BTN_PLAY, 50u);
+    ct_key(ct_white(1), 1);
+    ok = w && !(key_sounding >> ct_white(1) & 1u);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  on a device page: PLAY held + a white key plays no note, and PLAY's release does not stop",
+          ok && eng_transport_running());
+    tap(BTN_PLAY);
+    blocks(400);
+    later(NUDGE_MS + 100u);
+
     /* ---- REC + black key on TRACKS (D-1916): the track armed at the press, before REC's layer; the hold reaching the
      * 2 s clear undoes the arm and clears the pattern */
     g1_set(2, 0);
