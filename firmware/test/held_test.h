@@ -1919,3 +1919,42 @@ static void held_modern_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+/* MODERN's STEPS, EDIT held in a take on the piano roll and in step record (the owner's PAD track, playing, REC on,
+ * 2026-12-19: the grid went and the knob row stayed empty, its knobs still working): the grid stays, the knob row is
+ * EDIT's four with their values, as with nothing recording; let go, the page's own four again */
+static void edit_rec_suite(void)
+{
+    static const uint32_t ST[2] = {HS_LIVE, HS_STEP};
+    static const char *const NM[2] = {"a live take on the piano roll (playing, REC on)", "step record"};
+    char bar[300], m[300];
+    uint32_t i, grid;
+    int in, krow, back;
+    cfg.layout = 1;
+    for (i = 0; i < 2u; i++) {
+        in = ct_enter(ST[i], 0) && help_state() == ST[i];
+        fb_watch_reset();
+        held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+        grid = fb_changed_in(0, SEQ_KROW_Y + SEQ_KROW_H, 240u, GRID_TICK_Y);
+        hl_bar_text(bar, sizeof bar);
+        krow = hv_krow() == HL_EDIT && !strncmp(bar, "SHIFT|ROW|SWING|SIZE/< >|< >|", 29u) && on_screen("TOOLS");
+        held_snap(i ? "edit-steprec" : "edit-take");
+        held_up(BTN_EDIT);
+        later(NUDGE_MS + 100u);
+        back = hv_krow() != HL_EDIT && help_state() == ST[i];
+        printf("      (%s, EDIT held: %u grid px changed; the knob row: %s)\n", NM[i], (unsigned)grid, bar);
+        snprintf(m, sizeof m, "MODERN STEPS, %s: EDIT held, the grid stays and the knob row shows SHIFT, ROW, SWING, SIZE "
+                 "with values; let go, EDIT's four go, still recording", NM[i]);
+        check(m, in && krow && grid < GRID_CW * GRID_TICK_Y && back);
+        if (sr_on)
+            tap(BTN_REC);
+        if (eng_transport_running())
+            tap(BTN_PLAY);
+        later(300u);
+        if (seq_rec)
+            tap(BTN_REC);
+        later(NUDGE_MS + 100u);
+    }
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
