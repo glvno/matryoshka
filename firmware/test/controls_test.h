@@ -1280,3 +1280,27 @@ static void hand_roll_suite(void)
     later(NUDGE_MS + 100u);
     cfg.layout = 0;
 }
+
+/* MODERN: the keys light only for what they mean on the page, no C dim as a place marker (the owner 2026-12-19); LEGACY
+ * keeps its C */
+static void c_lights_suite(void)
+{
+    uint32_t v, c = 0, l;
+    int in = 0;
+    for (l = 0; l < 2u; l++) {
+        cfg.layout = 1u - l;
+        for (v = 0; v < 2u; v++) {
+            in += (v ? ct_enter(HS_STEP, 0) : ct_enter(HS_ROLL, 0)) != 0;
+            later(100);
+            c |= (host_led_mask(fm1_led_dim, 14) >> K_C4 & 1u) << (l * 2u + v);
+            if (sr_on)
+                tap(BTN_REC);
+            later(100);
+        }
+    }
+    check("MODERN, the piano roll and step record on it: C4's key not lit as a place marker", in == 4 && !(c & 3u));
+    check("  LEGACY: the Cs still dim on the roll's keyboard and in step record", (c & 12u) == 12u);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
