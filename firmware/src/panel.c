@@ -803,6 +803,15 @@ static int panel_key(uint32_t n, int down, int quick)
     eng_midi_channel(cfg.ch);
     if (bind_keys(n, down))                        /* a key with a button held (the layout's) */
         return 1;
+    if (ctl_modern && hand_on() && hc_roll() && (down || !((key_sounding | key_chord) & bit))) {   /* MODERN: a step in hand on
+                                                    * the roll, a key adds its pitch to the step or deletes it (an added
+                                                    * note heard once), as REC + a key in step record (the owner 2026-12-19) */
+        if (down) {
+            sr_pitch_edit(seq_module(), n, (uint32_t)seq_held);
+            ui_rows();
+        }
+        return 1;
+    }
     if (down && (n < CHORD_KEYS || n >= INV_KEY0) && !sb_on
         && chord_button_of(n, sr_on ? eng_steps_harm((uint32_t)seq_module()) : eng_keys_harm()) >= 0) {   /* the keys reach a Harmonizer
                                                      * (#598): its Side layout, the lowest keys its chord buttons whatever the

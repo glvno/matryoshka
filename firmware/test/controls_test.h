@@ -1247,3 +1247,36 @@ static void modern_rest_suite(void)
     later(NUDGE_MS + 100u);
     cfg.layout = 0;
 }
+
+/* MODERN: a step in hand on the piano roll (SEL + a white key), a key adds its pitch to the step or deletes it, as REC + a
+ * key in step record (the owner 2026-12-19) */
+static void hand_roll_suite(void)
+{
+    uint32_t k = CT_STEP, p;
+    int mod, in, added, lit, gone;
+    cfg.layout = 1;
+    in = ct_enter(HS_ROLL, 0);
+    mod = seq_module();
+    sr_empty(mod);
+    ct_down(BTN_SEL);
+    ct_key(ct_white((int)k), 1);
+    ct_key(ct_white((int)k), 0);
+    ct_up(BTN_SEL);
+    in = in && hand_on() && seq_held == (int)k;
+    p = (uint32_t)(53 + K_C4 + 12 * octave);
+    ct_key(K_C4, 1);
+    ct_key(K_C4, 0);
+    later(100);
+    added = sr_len_at(mod, k, p) == 1u && sr_notes(mod) == 1 && hand_on() && page == PAGE_SEQ;
+    lit = (host_led_mask(fm1_led_mid, 14) >> K_C4 & 1u) != 0u;
+    ct_key(K_C4, 1);
+    ct_key(K_C4, 0);
+    later(100);
+    gone = sr_notes(mod) == 0 && hand_on();
+    check("MODERN, a step in hand on the piano roll: an unlit key adds its pitch to the step (one step), its key lit",
+          in && added && lit);
+    check("  the same key again (lit): the note deleted, the step still in hand", gone);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
