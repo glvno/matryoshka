@@ -103,7 +103,7 @@ static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
 }
 static void observe(int id)
 {
-    char line[400];
+    char line[480];
     const uint32_t *ws = 0;
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
     int step = 0, ring, lock, pg, n;
@@ -140,7 +140,7 @@ static void observe(int id)
     ah = fnv32(0x811C9DC5u, &am, sizeof am);
     for (k = 0; k < (uint32_t)mlen; k++)
         ons += (mlog[k][0] & 0xF0u) == 0x90u;
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -148,7 +148,8 @@ static void observe(int id)
              param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms,
              (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
              (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
-             (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk);
+             (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk, (unsigned)pg_list_peek, (unsigned)learn_live(),
+             (unsigned)(pg_cur_dev * 64u + pg_cur_page), (unsigned)trail_n);
     (void)!write(1, line, strlen(line));
 }
 
@@ -189,6 +190,12 @@ static void dfs(int i)
  * steps CT_STEP + 1 and + 2) and B1 (the first black key); whether every step gets a lock (for SEQ + REC's clear of a
  * step in hand's locks) */
 static const struct { const char *name; uint32_t hs, v; int locks, run, quick; } FIXTURES[] = {
+    {"device", HS_DEVICE, 0, 0, 0, 0},                  /* ORACLE V's assembly, its second page (no Steps track) */
+    {"device-quick", HS_DEVICE, 0, 0, 0, 1},
+    {"device-run", HS_DEVICE, 0, 0, 1, 0},
+    {"device-list", HS_DEVICE, 1, 0, 0, 0},             /* the 808 Kit, LFO a Page button, its list on */
+    {"device-fx", HS_DEVICE, 4, 0, 0, 0},               /* a patch with an FX drawer: FX opens it */
+    {"device-learn", HS_DEVICE, 5, 0, 0, 0},            /* ORACLE V in learn mode, waiting for a knob */
     {"steps-drum", HS_DRUM, 0, 1, 0, 0},                /* the 808 Kit's drum grid on STEPS */
     {"steps-drum-run", HS_DRUM, 0, 1, 1, 0},            /* .. the transport running */
     {"steps-drum-quick", HS_DRUM, 0, 1, 0, 1},          /* .. under the quick start (the boot's card, D-247) */
@@ -264,7 +271,12 @@ static void setup(const char *fixture)
             printf("F kind.%s %u\nF job.%s %d\n", PN[i], (unsigned)eng_button_kind(PB[i]), PN[i], panel_btn_job(PB[i]) ? 1 : 0);
         printf("F fxTakes %d\nF fxTarget %d\n", !sb_on && (fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0))),
                d < pg_ndev);
-        printf("F tracks %d\n", eng_steps_count() > 1);   /* (PRESET on STEPS: another track, or ONE TRACK, D-1997) */
+        printf("F tracks %d\n", eng_steps_count() > 1);
+        printf("F steps %d\n", eng_steps_count() > 0);   /* (SEQ on a device page: STEPS, or NO STEPS) */
+        {
+            const uint8_t *l;
+            printf("F lfoList %d\n", eng_button_kind(3) == ENG_BTN_PAGE && pages_list(3, &l) > 0);
+        }   /* (PRESET on STEPS: another track, or ONE TRACK, D-1997) */
     }
 }
 

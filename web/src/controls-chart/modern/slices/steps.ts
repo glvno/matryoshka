@@ -116,7 +116,7 @@ export function steps(a: Alphabet): Slice {
       'cond.npk_nsr_held': and(drum, stepHeld), 'cond.npk_nsr': drum, 'cond.play_keys': and(ON, '!@drum'),
       'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.drum': drum, 'cond.roll': and(ON, '!@drum'),
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
-      'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'),
+      'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
       'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
       // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)
       'sem.arpAnswers': 'clear:asking',

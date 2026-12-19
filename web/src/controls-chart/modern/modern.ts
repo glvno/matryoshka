@@ -10,6 +10,7 @@ import { BUTTON_ID, type Button } from '../../controls.ts';
 import type { Cfg, Chart, Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
+import { device } from './slices/device.ts';
 import { steps } from './slices/steps.ts';
 import { tracks } from './slices/tracks.ts';
 
@@ -39,7 +40,7 @@ export const GROUPS: Record<string, string[]> = {
   '': [], play: ['PLAY', 'ARP'], tempo: ['GLO', 'PLAY'], layers: ['FX', 'EDIT', 'GLO', 'SAVE'], keys: ['FX', 'LFO', 'SAVE', 'ARP', 'PLAY'], verbs: ['SAVE', 'PLAY'],
 };
 const alphabetOf = (g: string): Alphabet => ({ ...FULL_ALPHABET, buttons: FULL_ALPHABET.buttons.filter((b) => CORE.includes(b) || GROUPS[g].includes(b)) });
-const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks };
+const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device };
 
 /** the charts by name: 'S1', 'S1/play' .. (a slice alone with a group), 'S1+S2', 'S1+S2/glo' .. (joined) */
 export const CHARTS: Record<string, Chart> = { mini: MINI };
@@ -60,13 +61,18 @@ const stateOf = (k: Compiled, c: Cfg, r: string): string => { const i = k.region
  *  firmware has it. The fixture's patch buttons (FX LFO EDIT ARP) must be Gates or unassigned with no job: their other
  *  kinds (a Page list, a Toggle, FX's effects) are S3's */
 export function modernAgree(fixture: string, env: Record<string, boolean>, start: Record<string, string> = {}): AgreeSpec {
+  // (a Gate, or unassigned; on a device page a Toggle too: its press switches modules the chart does not watch)
+  const dev = start.page === 'DEVICE', gate = dev ? [0, 1, 2] : [0, 1], job = dev ? [0, 1] : [0];
   return {
     fixture,
-    env: { edited: true, octBanks: true, ...env },
+    env: { edited: true, octBanks: true, steps: true, lfoPage: false, fxTakes: false, learnRow: true, ...env },
     start,
     settings: { askToSave: true },
-    facts: { 'kind.FX': [0, 1], 'kind.LFO': [0, 1], 'kind.EDIT': [0, 1], 'kind.ARP': [0, 1], 'job.FX': [0], 'job.LFO': [0], 'job.EDIT': [0], 'job.ARP': [0], fxTakes: [0],
-      tracks: [env.tracks ? 1 : 0] },
+    // (the patch buttons: Gates or unassigned with no job, but LFO a Page button with a list where @lfoPage, FX taking the
+    // drawer where @fxTakes)
+    facts: { 'kind.FX': env.fxTakes ? [0, 1, 2, 3] : gate, 'kind.LFO': env.lfoPage ? [3] : gate, 'kind.EDIT': gate, 'kind.ARP': gate,
+      'job.FX': env.fxTakes ? [0, 1] : job, 'job.LFO': env.lfoPage ? [0, 1] : job, 'job.EDIT': job, 'job.ARP': job, fxTakes: [env.fxTakes ? 1 : 0],
+      lfoList: [env.lfoPage ? 1 : 0], tracks: [env.tracks ? 1 : 0], steps: [env.steps === false ? 0 : 1] },
     expect(k, c) {
       const st = (r: string) => stateOf(k, c, r);
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
@@ -92,6 +98,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       if (st('fill') && !(st('fill') === 'latched' && st('transport') === 'running')) o.fill = ({ off: 0, tap: 1, hold: 1, latched: 2 } as Record<string, number>)[st('fill')];
       if (st('glo')) o.glo = ({ idle: 0, down: 1, ripe: 1, spent: 3 } as Record<string, number>)[st('glo')];
       if (st('layPg')) o.layPg = st('layPg') === 'p1' ? 1 : 0;
+      // S3: a Page button's list (its peek shows the list too: LFO, panel button 3), learn mode
+      if (st('list')) { o.list = (st('list') === 'on' && st('pb') !== 'peek.gone') || st('pb') === 'peek' ? 4 : 0; o.peek = st('pb').startsWith('peek') ? 1 : 0; }
+      if (st('learn')) o.learn = ({ off: 0, knob: 1, midi: 2 } as Record<string, number>)[st('learn')];
       return o;
     },
     also(k, c, got) {
@@ -103,15 +112,19 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     cats: [
       { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'ring_clear', 'hand_note'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
-          'keys.copy_key'] },
+          'keys.copy_key', 'knobs.device_preset'] },
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
-        may: ['knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key'] },
-      { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo'] },
+        may: ['knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset'] },
+      { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo', 'knobs.device_preset'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
-      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm_ring'], may: ['ring_clear', 'edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick'] },
+      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm_ring'], may: ['ring_clear', 'edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick', 'keys.dev_key'] },
       { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [],
-        may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset', 'edges.micro'] },
+        may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset', 'edges.micro',
+          'knobs.device_preset', 'keys.dev_key'] },
+      // (the device page in focus: S3's moves)
+      { name: 'focus', changed: (a, b) => a.focus !== b.focus, must: [],
+        may: ['knobs.device_focus', 'edges.home', 'list_open', 'list_step', 'list_peek', 'list_peek_end', 'knobs.list_page', 'fx_open', 'fx_back'] },
       { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note'] },
     ],
     exits: {
@@ -132,13 +145,14 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S8:palette': (_a, b) => b.palette === 1,
     },
     // (a verb's keys turned to their next page act on thing 8 x page + n, which this fixture may not have)
-    loose: (k, c) => stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : [],
+    // (no Steps track: a mute has no track to mute)
+    loose: (k, c) => stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : env.steps === false ? ['keys.mute'] : [],
   };
 }
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
 
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
-export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string> }> = {
+export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string>; test?: AgreeSpec['test'] }> = {
   // (tracks: more than one Steps track, so PRESET on STEPS shows another, D-1997: the 808 Kit, the drum grid's and TRACKS'
   // patch, has one; <7PH, the roll's, two)
   'steps-drum': { env: { drum: true, tracks: false } },
@@ -150,6 +164,14 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
   'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
+  // (S3: ORACLE V; the 808 Kit with LFO a Page button, its list on; a patch with an FX drawer; learn mode)
+  device: { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE' } },
+  'device-quick': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', help: 'quick' } },
+  'device-run': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', transport: 'running' } },
+  'device-list': { env: { drum: true, tracks: false, lfoPage: true }, start: { page: 'DEVICE', list: 'on' } },
+  'device-fx': { env: { drum: false, tracks: false, steps: false, octBanks: false, fxTakes: true }, start: { page: 'DEVICE' } },
+  // (learn mode: once the focus moved, the row K2 picks is another page's, which the run does not know: not tested)
+  'device-learn': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', learn: 'knob' }, test: (c, k) => stateOf(k, c, 'away') === 'no' || stateOf(k, c, 'learn') !== 'knob' },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
 export const RUNS: Record<string, string[]> = { mini: ['steps-drum'] };
@@ -158,6 +180,7 @@ for (const g of Object.keys(GROUPS)) {
   const run = GROUPS[g].includes('PLAY');
   RUNS['S1' + sx] = ['steps-drum', 'steps-roll', ...(g === '' ? ['steps-drum-quick'] : []), ...(run ? ['steps-drum-run', 'steps-roll-run'] : [])];
   RUNS['S2' + sx] = ['tracks', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
+  RUNS['S3' + sx] = ['device', 'device-list', 'device-fx', 'device-learn', ...(g === '' ? ['device-quick'] : []), ...(run ? ['device-run'] : [])];
   RUNS['S1+S2' + sx] = ['steps-drum', 'tracks'];
 }
-export const specOf = (fixture: string): AgreeSpec => modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start);
+export const specOf = (fixture: string): AgreeSpec => ({ ...modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start), test: FIXTURES[fixture].test });
