@@ -205,6 +205,8 @@
 #define MSG_DOUBLED "DOUBLED: "                         /* DOUBLED: 32 STEPS (SEQ held + OCT+, D-838: the longest track) */
 #define MSG_STEPS_AFTER " STEPS"
 #define MSG_DOUBLE_STEPS "64 STEPS MAX: NOT DOUBLED"
+#define MSG_SIZE_MAX "64 STEPS MAX"                   /* MODERN: PAD: 64 STEPS MAX (EDIT + K4, the track in view) */
+#define MSG_SIZE_MIN "1 STEP MIN"
 #define MSG_DOUBLE_NOTES "TOO MANY NOTES TO DOUBLE"
 #define MSG_DOUBLE_LOCKS "TOO MANY P-LOCKS TO DOUBLE"
 #define MSG_DOUBLE_FULL "PATCH FULL: NOT DOUBLED"

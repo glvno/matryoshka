@@ -242,7 +242,8 @@
 //                                                    op 1 pattern `from` of every track copied to `to` (SEQ held + SAVE), op 2
 //                                                    every pattern and song cleared (SEQ held + HOME); hash 0 for both; op
 //                                                    4 pattern `from` of every track doubled (SEQ held + OCT+, D-838), op 5
-//                                                    halved (SEQ held + OCT-, D-841), to 0 for both; op 6 pattern `from` of
+//                                                    halved (SEQ held + OCT-, D-841), to 0 for both; hash
+//                                                    bit 0 set (MODERN's SIZE): only the Steps module `to`'s; op 6 pattern `from` of
 //                                                    the Steps module `to` shifted a step round its length (SEQ held + ALGO
 //                                                    / SELECT, D-848): hash byte 0 the steps as a signed byte, byte 1 the
 //                                                    drum row's note + 1 (0 the whole pattern); op 7 a stored pattern

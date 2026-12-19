@@ -1206,6 +1206,11 @@ static void pl_clear_all(void)
 /* ---- the SEQ page's double (D-838) and halve (D-841): web/src/pattern-ops.ts doublePattern, halvePattern on the running
  * patch */
 
+/* MODERN's SIZE (EDIT held + K4, D-838, D-841): the Steps module + 1 a double or halve acts on alone, the other tracks
+ * untouched; 0 every track (LEGACY's SEQ held + OCT+ / OCT-). A refused -1 leaves the track that refused in pl_refused */
+static uint32_t pl_sole, pl_refused;
+static int pl_skip(uint32_t m) { return pl_sole && m + 1u != pl_sole; }
+
 /* a pattern's n words on len steps doubled (pattern-ops.ts doubled) into out (0: only counted), their count: steps
  * len..2len-1 become a copy of steps 0..len-1, the words from step 2len on stay. A note that ran past the end keeps the
  * length it sounded for (the first copy without its tie, the second with it); a drone stays one. A note's condition and
@@ -1258,6 +1263,8 @@ static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, 
     nl = b[at++];
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
+        if (pl_skip(m))
+            continue;
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
@@ -1300,16 +1307,20 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     int ok = 1;
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
-        has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
-        len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
-        if (2u * len[t] > TRACK_STEPS)
-            return -1;
         for (q = 0; q < ENG_PATTERNS; q++)
             if (!q || eng_pattern_has(m, q))
                 words += (uint32_t)eng_pattern_notes(m, q, &src);
+        if (pl_skip(m))                          /* (its words still count towards the patch's) */
+            continue;
+        has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
+        len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
+        if (2u * len[t] > TRACK_STEPS)
+            return pl_refused = t, -1;
     }
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
+        if (pl_skip(m))
+            continue;
         sp = has[t] ? p : 0u;
         n = (uint32_t)eng_pattern_notes(m, sp, &src);
         k = pl_doubled(src, n, len[t], 0);
@@ -1331,6 +1342,8 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     pl_mark(&mk, s.n);
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
+        if (pl_skip(m))
+            continue;
         L = len[t];
         sp = has[t] ? p : 0u;
         pin[t] = 0;
@@ -1360,7 +1373,7 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     }
     ok = ok && m1_patterns_fit();
     for (t = 0; ok && !p && t < nt; t++)
-        ok = m1_track_fit((uint32_t)eng_steps_module(t), -1);
+        ok = pl_skip((uint32_t)eng_steps_module(t)) || m1_track_fit((uint32_t)eng_steps_module(t), -1);
     if (ok) {
         m1_edited = 1;
         pl_unmark(&mk, 1);
@@ -1370,7 +1383,8 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     pl_undouble(p, m1_up, len, has, was, pin);
     (void)m1_patterns_fit();
     for (t = 0; !p && t < nt; t++)
-        (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
+        if (!pl_skip((uint32_t)eng_steps_module(t)))
+            (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
     pl_unmark(&mk, 0);
     return -4;
 }
@@ -1392,13 +1406,15 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     int ok = 1;
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
-        has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
-        len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
-        if (len[t] < 2u)
-            return -1;
         for (q = 0; q < ENG_PATTERNS; q++)
             if (!q || eng_pattern_has(m, q))
                 words += (uint32_t)eng_pattern_notes(m, q, &src);
+        if (pl_skip(m))                          /* (its words still count towards the patch's) */
+            continue;
+        has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
+        len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
+        if (len[t] < 2u)
+            return pl_refused = t, -1;
         if (!has[t]) {                           /* (the copy of its pattern 1 it gets) */
             words += (uint32_t)eng_pattern_notes(m, 0, &src);
             locks += (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
@@ -1411,6 +1427,8 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     pl_mark(&mk, 0);
     for (t = 0; t < nt; t++) {
         m = (uint32_t)eng_steps_module(t);
+        if (pl_skip(m))
+            continue;
         pin[t] = 0;
         was[t] = eng_get_param(m, STEPS_P_LEN);
         rn[t] = (uint8_t)m1_track_npar(m);
@@ -1434,7 +1452,7 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     }
     ok = ok && m1_patterns_fit();
     for (t = 0; ok && !p && t < nt; t++)
-        ok = m1_track_fit((uint32_t)eng_steps_module(t), -1);
+        ok = pl_skip((uint32_t)eng_steps_module(t)) || m1_track_fit((uint32_t)eng_steps_module(t), -1);
     if (ok) {
         m1_edited = 1;
         pl_unmark(&mk, 1);
@@ -1443,6 +1461,8 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     }
     for (t = 0; t < nt; t++) {                   /* (undone) */
         m = (uint32_t)eng_steps_module(t);
+        if (pl_skip(m))
+            continue;
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
@@ -1459,7 +1479,8 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     }
     (void)m1_patterns_fit();
     for (t = 0; !p && t < nt; t++)
-        (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
+        if (!pl_skip((uint32_t)eng_steps_module(t)))
+            (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
     pl_unmark(&mk, 0);
     return -4;
 }

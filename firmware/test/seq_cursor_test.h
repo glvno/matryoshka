@@ -270,3 +270,66 @@ static void hand_poly_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* MODERN's SIZE (EDIT held + K4 on STEPS, D-838, D-841): the track in view's pattern alone doubled (right) or halved
+ * (left), the other tracks keeping their lengths (the owner, 2026-12-19: shorter and longer loops on different tracks are
+ * normal); refused only by that track, the bar naming it (PATTERN: 64 STEPS MAX) */
+static char size_bar[80];                              /* (the bar with EDIT still held) */
+static uint32_t size_trk;                              /* (the track in view then) */
+static void size_turn(uint32_t t, int32_t d)
+{
+    if (page != PAGE_SEQ)
+        ct_seq(0, 0, 0);
+    if (t != seq_trk) {                                 /* (PRESET picks the track in view, D-1997) */
+        enc(6, (int32_t)t - (int32_t)seq_trk);
+        later(100u);
+    }
+    size_trk = seq_trk;
+    held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+    enc(5, d);
+    later(100u);
+    snprintf(size_bar, sizeof size_bar, "%s", msg_text);
+    held_up(BTN_EDIT);
+    later(NUDGE_MS + 100u);
+}
+static void size_view_suite(void)
+{
+    char want[40], nm[16];
+    uint32_t told;
+    int m0, m1;
+    cfg.layout = 1;
+    if (ct_load("<7PH")) {                              /* (two tracks: DRUMS, PATTERN) */
+        check("MODERN's SIZE: <7PH loads", 0);
+        return;
+    }
+    m0 = eng_steps_module(0);
+    m1 = eng_steps_module(1);
+    eng_set_param((uint32_t)m0, STEPS_P_LEN, 32 << 16);
+    eng_set_param((uint32_t)m1, STEPS_P_LEN, 64 << 16);
+    told = host_op_told;
+    size_turn(0, 1);
+    check("MODERN SIZE x2 on the 32-step track beside a 64-step one: it alone doubles to 64, the other stays 64; the editor "
+          "told (PATTERN_OP double, the module, hash 1)", eng_steps_len((uint32_t)m0) == 64 && eng_steps_len((uint32_t)m1) == 64
+          && host_op_told == told + 1u && host_op_last[0] == 4u && host_op_last[2] == (uint32_t)m0 && host_op_last[3] == 1u);
+    told = host_op_told;
+    size_turn(1, 1);
+    seq_name(1, nm);
+    snprintf(want, sizeof want, "%s: %s", nm, MSG_SIZE_MAX);
+    check("  x2 on the 64-step track: refused, the bar naming it (PATTERN: 64 STEPS MAX), nothing changes, the editor not told",
+          size_trk == 1u && strstr(size_bar, want) != 0 && eng_steps_len((uint32_t)m0) == 64 && eng_steps_len((uint32_t)m1) == 64 && host_op_told == told);
+    eng_set_param((uint32_t)m1, STEPS_P_LEN, 16 << 16);
+    size_turn(0, -1);
+    check("  /2 on the 64-step track beside a 16-step one: it alone halves to 32, the other stays 16",
+          eng_steps_len((uint32_t)m0) == 32 && eng_steps_len((uint32_t)m1) == 16);
+    eng_set_param((uint32_t)m0, STEPS_P_LEN, 1 << 16);
+    told = host_op_told;
+    size_turn(0, -1);
+    seq_name(0, nm);
+    snprintf(want, sizeof want, "%s: %s", nm, MSG_SIZE_MIN);
+    check("  /2 on a 1-step track: refused, the bar naming it (DRUMS: 1 STEP MIN), nothing changes",
+          strstr(size_bar, want) != 0 && eng_steps_len((uint32_t)m0) == 1 && eng_steps_len((uint32_t)m1) == 16 && host_op_told == told);
+    size_turn(1, -1);
+    check("  /2 on the 16-step track beside the 1-step one: it halves to 8, the 1-step track as it was",
+          eng_steps_len((uint32_t)m1) == 8 && eng_steps_len((uint32_t)m0) == 1);
+    cfg.layout = 0;
+}

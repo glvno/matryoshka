@@ -2400,7 +2400,8 @@ static void seq_copy_to(int to)
     seq_msg_due = m;
     ui_rows();
 }
-/* SEQ held + OCT+ (D-838) / OCT- (D-841, halve): the selected pattern of every track doubled (pl_double: twice as long,
+/* SEQ held + OCT+ (D-838) / OCT- (D-841, halve), MODERN's EDIT held + K4 SIZE on the track in view alone: the selected
+ * pattern of every track doubled (pl_double: twice as long,
  * its steps repeated in the new half) or halved (pl_halve: half as long, rounded down, its notes as they were). Running,
  * it goes on playing (doubled: the playhead in the first half; halved: as after LAST STEP). The bar says DOUBLED: 32 STEPS
  * or HALVED: 8 STEPS (the longest track), or why nothing changed. A key handler: state only, the bar is the loop's
@@ -2416,13 +2417,19 @@ static void seq_resize_press(int halve)
         return;
     }
     seq_msg_ms = 1500;
+    pl_sole = ctl_modern ? (uint32_t)seq_module() + 1u : 0u;   /* (MODERN: the track in view alone, D-838) */
     rc = halve ? pl_halve((uint32_t)p, &most) : pl_double((uint32_t)p, &most);
     if (rc) {
         seq_msg_due = why[halve != 0][-rc - 1];
+        if (rc == -1 && ctl_modern) {            /* (PAD: 64 STEPS MAX) */
+            seq_name(pl_refused, seq_msg_buf);
+            put(put(seq_msg_buf + str_len(seq_msg_buf), ": "), halve ? MSG_SIZE_MIN : MSG_SIZE_MAX)[0] = 0;
+            seq_msg_due = seq_msg_buf;
+        }
         return;
     }
     seq_held = -1;
-    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0, 0);
+    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, pl_sole ? pl_sole - 1u : 0u, pl_sole != 0u);
     if (!ctl_modern)                             /* (MODERN: the SIZE cell and the header's pages, D-1976) */
         seq_say(halve ? MSG_HALVED : MSG_DOUBLED, (int32_t)most, most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER);
     ui_dirty = 2;                                /* (the grid has more or fewer pages of steps now: seq_draw clamps) */

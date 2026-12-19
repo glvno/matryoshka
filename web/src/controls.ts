@@ -633,7 +633,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
     strip: 'arm CLEAR ALL, then hold GLO 2 s' },
   'pattern-browse': false,
   'pattern-double': { gesture: { hold: 'EDIT', do: [K('4')] }, does: 'SIZE x2 /2', plain: 'double the pattern (right) or halve it (left)', side: '-', sheet: { drum: 74.3, roll: 64.3 },
-    help: 'EDIT held on STEPS, its first four: K4 SIZE right doubles the pattern (its steps twice), left halves it; the bar shows its length (size 16)' },
+    help: 'EDIT held on STEPS, its first four: K4 SIZE right doubles the pattern of the track in view (its steps twice), left halves it; the other tracks keep their lengths. The bar shows its length (size 16), or why nothing changed (PAD: 64 STEPS MAX, PAD: 1 STEP MIN)' },
   'pattern-halve': false,   /* (pattern-double: K4 left) */
   shift: { gesture: { hold: 'EDIT', do: [K('1')] }, does: 'SHIFT', plain: 'shift the pattern a step a click', side: '-', sheet: { drum: 74, roll: 64 },
     help: 'EDIT held on STEPS, its first four: K1 SHIFT moves the whole pattern a step a click', strip: 'shift the pattern a step' },
