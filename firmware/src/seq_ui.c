@@ -622,7 +622,7 @@ static void seq_leds(void)
             uint32_t note = (uint32_t)clampi(53 + (int32_t)n + 12 * octave, 0, 127);   /* C dim (to find your place; */
             lit = (int)((sr_on ? sr_keys : ent_keys) >> n & 1u);                       /* a drum grid: its rows' keys; */
             mid = !lit && (step >> n & 1u);                                            /* the cursor's step's notes mid) */
-            dim = !lit && !mid && (sr_on && map >= 0 ? drum_key_row(seq_rl_n, b) >= 0 : note % 12u == 0u);
+            dim = !lit && !mid && (sr_on && map >= 0 ? drum_key_row(seq_rl_n, b) >= 0 : !ctl_modern && note % 12u == 0u);   /* (MODERN: no C, D-2009) */
         } else if (mod >= 0 && b >= 0 && map >= 0) {   /* a drum track's rows: the keys' 11 (D-520), the selected one bright
                                                      * (blinking: the track or the row muted), the others with notes dim
                                                      * (blinking: the row muted, #1510) */
