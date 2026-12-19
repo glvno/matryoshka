@@ -8065,6 +8065,8 @@ int main(void)
     seq_cursor_suite();                                 /* (MODERN's sequencer cursor: seq_cursor_test.h) */
     size_view_suite();                                  /* (MODERN's SIZE, the track in view alone: seq_cursor_test.h) */
     hand_poly_suite();                                  /* (a step in hand on a lock stop with VOICES: seq_cursor_test.h) */
+    roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
+                                                         * step in hand: seq_cursor_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */

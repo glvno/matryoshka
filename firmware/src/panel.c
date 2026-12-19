@@ -1991,6 +1991,7 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             else
                 hand_take(n);
             break;
+        BF_CASE(BF_KEYS_SR_JUMP) sr_jump(n); break;   /* (MODERN: SEL + white key n in step record, the cursor on step n) */
         BF_CASE(BF_KEYS_PALETTE_UP)                  /* (CLASSIC: a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
                 return 1;

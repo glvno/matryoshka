@@ -271,6 +271,144 @@ static void hand_poly_suite(void)
     ct_reset();
 }
 
+/* SEL held on STEPS as a verb over the white keys (the owner, 2026-12-19): white key n stands for step n of the 16 shown,
+ * so on the piano roll and in step record the white keys show the steps, dim with notes, bright the step in hand or the
+ * cursor's; in step record SEL + white key n moves the cursor there. A step in hand on the roll: SELECT moves the device
+ * section alone, a device's first page shown only when the device changed (one device: nothing moves) */
+static uint32_t rs_white_bits(uint32_t steps)          /* (bit w of steps: step w's white key; as key bits) */
+{
+    uint32_t w, m = 0;
+    for (w = 0; w < 16u; w++)
+        if (steps >> w & 1u)
+            m |= 1u << ct_white((int)w);
+    return m;
+}
+static int rs_whites(uint32_t lit, uint32_t dim)       /* the white keys lit and dim exactly as given (steps as bits) */
+{
+    uint32_t all = rs_white_bits(0xFFFFu);
+    return (host_led_mask(fm1_led, 14) & all) == rs_white_bits(lit) && (host_led_mask(fm1_led_dim, 14) & all) == rs_white_bits(dim)
+           && !(host_led_mask(fm1_led_mid, 14) & all);
+}
+static uint32_t rs_notes_sig(void)
+{
+    const uint32_t *ws;
+    int i, n = eng_steps_notes((uint32_t)seq_module(), &ws);
+    uint32_t h = 2166136261u;
+    for (i = 0; i < n; i++)
+        h = (h ^ ws[i]) * 16777619u;
+    return h ^ (uint32_t)n;
+}
+static void rs_hand(uint32_t step)                     /* SEL + white key: the step in hand, SEL let go */
+{
+    held_down(BTN_SEL, 50u);
+    ct_key(ct_white((int)step), 1);
+    ct_key(ct_white((int)step), 0);
+    held_up(BTN_SEL);
+    later(HL_VIEW_MS + 100u);
+}
+static void roll_sel_suite(void)
+{
+    head_t h;
+    int mod;
+    uint32_t sig, a, b, c;
+    cfg.layout = 1;
+    if (ct_load("<7PH")) {
+        check("MODERN roll SEL: <7PH loads", 0);
+        return;
+    }
+    ct_seq(1, 0, 1);                                    /* (the roll, PATTERN, emptied: notes on steps 3 and 6) */
+    mod = seq_module();
+    seq_roll_aim(mod);
+    eng_steps_toggle((uint32_t)mod, (uint32_t)CT_STEP, seq_grid_note(-1, seq_row), STEP_VEL);
+    eng_steps_toggle((uint32_t)mod, 5u, seq_grid_note(-1, seq_row), STEP_VEL);
+    seq_sync(mod);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SEL, 50u);
+    check("MODERN roll, stopped: SEL held lights the white keys of the steps with notes dim (steps 3, 6), none bright",
+          seq_map() < 0 && rs_whites(0, 1u << CT_STEP | 1u << 5));
+    ct_key(ct_white(5), 1);
+    ct_key(ct_white(5), 0);
+    check("  SEL still held, step 6 taken in hand: its key bright, step 3's dim", hand_on() && rs_whites(1u << 5, 1u << CT_STEP));
+    held_up(BTN_SEL);
+    check("  SEL let go: the keys play pitches again (step 6's key not lit as a step)", page == PAGE_SEQ && !rs_whites(1u << 5, 1u << CT_STEP));
+    later(HL_VIEW_MS + 100u);
+    enc(1, 1);
+    later(100u);
+    a = seq_lpg;
+    enc(0, 1);
+    later(100u);
+    b = seq_lpg;
+    enc(0, -1);
+    later(100u);
+    c = seq_lpg;
+    memset(&h, 0, sizeof h);
+    seq_head(&h);
+    check("MODERN roll, a step in hand on a one-device track (Silver Box, 2 pages): ALGO its second page; SELECT either way "
+          "keeps it there, the header one device dash, lit", a == 2u && b == 2u && c == 2u && h.nd == 1u && h.cd == 0u);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    tap(BTN_REC);                                       /* (step record at the cursor, step 1) */
+    sig = rs_notes_sig();
+    held_down(BTN_SEL, 50u);
+    check("MODERN roll, step record: SEL held lights the cursor's step bright (1), the steps with notes dim (3, 6)",
+          sr_on && sr_k == 0u && rs_whites(1u, 1u << CT_STEP | 1u << 5));
+    ct_key(ct_white(5), 1);
+    ct_key(ct_white(5), 0);
+    check("  SEL + white key 6: the cursor on step 6, nothing written, its key bright, step 3's dim",
+          sr_on && sr_k == 5u && rs_notes_sig() == sig && rs_whites(1u << 5, 1u << CT_STEP));
+    held_up(BTN_SEL);
+    check("  SEL let go: still step record on STEPS, the cursor on step 6", sr_on && sr_k == 5u && page == PAGE_SEQ);
+    tap(BTN_REC);
+    later(NUDGE_MS + 100u);
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll SEL: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    rs_hand(CT_STEP);
+    enc(1, 1);
+    later(100u);
+    a = seq_lpg;
+    enc(0, -1);
+    later(100u);
+    b = seq_lpg;
+    enc(0, 1);
+    later(100u);
+    c = seq_lpg;
+    memset(&h, 0, sizeof h);
+    seq_head(&h);
+    check("MODERN roll, a step in hand, two devices (Arpeggiator, basic poly): SELECT left on the first device's second page "
+          "keeps it; right, the next device's first page, the header two device dashes, the second lit",
+          a == 2u && b == 2u && c == 3u && h.nd == 2u && h.cd == 1u && h.cg == 0u);
+    enc(1, 1);
+    later(100u);
+    a = seq_lpg;
+    enc(0, 1);
+    later(100u);
+    check("  ALGO its second page; SELECT right on the last device keeps it", a == 4u && seq_lpg == 4u);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    if (ct_load("808 KIT")) {
+        check("MODERN roll SEL: 808 KIT loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    tap(BTN_REC);
+    sig = rs_notes_sig();
+    held_down(BTN_SEL, 50u);
+    ct_key(ct_white(5), 1);
+    ct_key(ct_white(5), 0);
+    check("MODERN drum grid, step record: SEL + white key 6 moves the cursor to step 6, nothing written, its key bright",
+          sr_on && sr_k == 5u && rs_notes_sig() == sig && (host_led_mask(fm1_led, 14) >> ct_white(5) & 1u));
+    held_up(BTN_SEL);
+    tap(BTN_REC);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
 /* MODERN's SIZE (EDIT held + K4 on STEPS, D-838, D-841): the track in view's pattern alone doubled (right) or halved
  * (left), the other tracks keeping their lengths (the owner, 2026-12-19: shorter and longer loops on different tracks are
  * normal); refused only by that track, the bar naming it (PATTERN: 64 STEPS MAX) */

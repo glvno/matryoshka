@@ -582,6 +582,11 @@ static void seq_leds(void)
     int mod = seq_module(), pos = mod >= 0 ? eng_steps_pos((uint32_t)mod) : -1;
     int blink = (fm1_ms / 200u) & 1u, kbd = seq_play_keys(), map = seq_map();
     uint32_t n, rows = 0, rn = mod >= 0 ? seq_grid_note(map, seq_row) : 0u, sel = seq_rl_first() + seq_row, step = 0, lv[3] = {0, 0, 0};
+    uint32_t has = 0;                            /* MODERN, SEL held on the roll or in step record: bit w, white key w's step
+                                                  * has notes (the keys are the steps, sel_steps) */
+    int sel_steps = ctl_modern && mod >= 0 && (panel_held >> BTN_PEN & 1u) && (sr_on || map < 0),
+        cur = sr_on ? (int)sr_k : seq_held,      /* (.. bright: the cursor's step, or the step held or in hand) */
+        k0 = seq_pg * 16 + 16 * (int)g1s.verb_pg;   /* (.. white key 0's step: seq_wk) */
     if (mod >= 0) {                              /* the rows with notes, bit b: black key b's row (the roll's: 7 - b) */
         const uint32_t *ws;
         int i, nn = eng_steps_notes((uint32_t)mod, &ws), k;
@@ -595,6 +600,9 @@ static void seq_leds(void)
                 if (((ws[i] >> 12) & 127u) == note && (int)(ws[i] & 63u) < seq_len(mod))
                     rows |= 1u << r;
         }
+        for (i = 0; sel_steps && i < nn; i++)
+            if ((ws[i] >> 19 & 127u) && (int)(ws[i] & 63u) < seq_len(mod) && (uint32_t)((int)(ws[i] & 63u) - k0) < 16u)
+                has |= 1u << ((int)(ws[i] & 63u) - k0);
         for (i = 0; sr_on && map < 0 && i < nn; i++) {   /* step record on the roll: the keys of the cursor's step's notes
                                                      * (D-1577), bit n: key n */
             k = (int)((ws[i] >> 12) & 127u) - 53 - 12 * octave;
@@ -604,7 +612,11 @@ static void seq_leds(void)
     }
     for (n = 0; n < 27u; n++) {
         int w = seq_white(n), b = seq_black(n), lit = 0, mid = 0, dim = 0;
-        if (kbd || sr_on) {                      /* the armed track's keyboard, step record's: the keys held bright, every */
+        if (sel_steps && w >= 0) {               /* SEL held: white key w is step w of the 16 shown (sr_jump, hand_take) */
+            int k = k0 + w;
+            lit = k == cur && k < seq_len(mod);
+            dim = !lit && (has >> w & 1u);
+        } else if (kbd || sr_on) {               /* the armed track's keyboard, step record's: the keys held bright, every */
             uint32_t note = (uint32_t)clampi(53 + (int32_t)n + 12 * octave, 0, 127);   /* C dim (to find your place; */
             lit = (int)((sr_on ? sr_keys : ent_keys) >> n & 1u);                       /* a drum grid: its rows' keys; */
             mid = !lit && (step >> n & 1u);                                            /* the cursor's step's notes mid) */
@@ -2089,6 +2101,16 @@ static void sr_rec_white(uint32_t n)
     sr_start(k, (int)n);
 }
 
+/* MODERN, SEL held + white key n in step record: the cursor on step n of the 16 shown, nothing written; with a chord's
+ * keys held, nothing (their notes are the cursor's step's). A key handler: state only */
+static void sr_jump(uint32_t n)
+{
+    int mod = seq_module(), w = seq_wk(n), k = seq_pg * 16 + w;
+    if (!sr_guard() || !sr_on || mod < 0 || w < 0 || k >= seq_len(mod) || sr_keys)
+        return;
+    sr_move(mod, k - (int)sr_k);
+}
+
 /* the bar's COUNT-IN and the beat k (0.. over `bars` bars of `beats`: with two bars the bar before it, 1.3) */
 static void seq_cin_msg(uint32_t k, uint32_t bars, uint32_t beats)
 {
@@ -3017,13 +3039,18 @@ static uint32_t lock_axes(uint32_t s, uint32_t want, uint32_t *g, uint32_t *at, 
     return c;
 }
 /* the held step's (or the step in hand's) lock stop as two axes, for the page's header (seq_head, D-1947): its device *dg of
- * *dn (0: STEP, the step's own four), the page *pi of that device's *pn (from 0); its pg_dev index, -1 STEP */
+ * *dn (0: STEP, the step's own four; the piano roll has no STEP, its first device 0), the page *pi of that device's *pn
+ * (from 0); its pg_dev index, -1 STEP */
 static int seq_lock_where(uint32_t *dg, uint32_t *dn, uint32_t *pi, uint32_t *pn)
 {
     uint32_t at, f;
     int dev;
     *dn = lock_axes(seq_lpg, 0, dg, &at, pn, &dev, &f);
     *pi = seq_lpg - at;
+    if (seq_map() < 0 && *dg) {                  /* (the roll: no dash for a STEP SELECT never reaches) */
+        --*dn;
+        --*dg;
+    }
     return dev;
 }
 /* MODERN: SELECT (dev) or ALGO with a step held or in hand, d clicks: the device d on (on its first page) or that device's
@@ -3048,7 +3075,10 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (no
         int32_t lo = seq_map() < 0;              /* (the roll: lock pages alone) */
         ng = lock_axes(seq_lpg, 0, &g, &at, &cnt, &di, &first);
         if (dev) {
+            uint32_t was = g;
             g = (uint32_t)clampi((int32_t)g + d, lo, (int32_t)ng - 1);
+            if (g == was)                        /* (at the end, or one device: its page stays) */
+                return;
             (void)lock_axes(seq_lpg, g, &g, &at, &cnt, &di, &first);
             s = (int32_t)first;
         } else
