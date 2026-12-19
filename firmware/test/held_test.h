@@ -1279,8 +1279,8 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    check("G1 on SONG: PLAY next, SEL in hand, SAVE copy to (entry n on the white keys)",
-          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "in hand")
+    check("G1 on SONG: PLAY next, SEL select, SAVE copy to (entry n on the white keys)",
+          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
     for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
         g1_set(n, 0);
