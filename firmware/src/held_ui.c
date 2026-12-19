@@ -249,7 +249,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         hv_lockpg = 1;                              /* (the page's header names the device and the page, D-1947) */
         for (k = 0; k < pg->nrows && k < 4u; k++) {
             m = pg->mod[k];
-            if (m >= (uint32_t)eng_nmodules())
+            if ((pg->par[k] & POLY_ROW) || !row_ok(m, pg->par[k]))   /* (only a module's parameter locks: not a poly
+                                                     * group's setting, VOICES, nor a setting's or a DX7 voice's row) */
                 continue;
             if (eng_lock_get((uint32_t)mod, seq_lock_pat(mod), (uint32_t)st, m, pg->par[k], &lv))
                 hv_locked |= (uint8_t)(1u << k);
