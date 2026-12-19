@@ -147,9 +147,9 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'steps-roll': { env: { drum: false, tracks: true } },
   'steps-roll-run': { env: { drum: false, tracks: true }, start: { transport: 'running' } },
   // (TRACKS by ENV on STEPS, controls_test.h ct_enter: STEPS its step back, D-1981)
-  tracks: { env: { drum: true, tracks: false }, start: { back: 'steps' } },
-  'tracks-run': { env: { drum: true, tracks: false }, start: { transport: 'running', back: 'steps' } },
-  'tracks-quick': { env: { drum: true, tracks: false }, start: { help: 'quick', back: 'steps' } },
+  tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
+  'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
+  'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
 export const RUNS: Record<string, string[]> = { mini: ['steps-drum'] };
