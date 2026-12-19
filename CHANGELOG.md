@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **MODERN: LFO in step record writes a rest or a tie, as LEGACY does** ([D-2003](docs/ledger/device-ui.md#D-2003)). With no key held it clears the step under the cursor and moves on one; with keys held it ties their notes through the next step. The controls sheet says REC + a key takes a note off the step.
 
 - **MODERN: a refusal says where to go** ([D-2004](docs/ledger/device-ui.md#D-2004), [D-2005](docs/ledger/device-ui.md#D-2005)). Turning PRESET on TRACKS now says PATTERNS: HOLD PLAY instead of NO PRESETS HERE. PRESET on a module says PATCHES: HOLD ENV, a device with no presets yet says STORE ONE: HOLD SAVE, REC with no track armed says ARM ON TRACKS: HOLD REC, and an old patch or an effect only a Toggle switches say what to do, as LEGACY does.
 - **MODERN: the controls sheet says "mute a row" on a drum grid** ([D-1950](docs/ledger/device-ui.md#D-1950)). SEQ held with a black key mutes a drum row there, and the sheet's line for SEQ now says so; elsewhere it reads "mute a track".

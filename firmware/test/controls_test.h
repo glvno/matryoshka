@@ -1203,3 +1203,47 @@ static void controls_suite(void)
     ct_reset();
     memcpy(pal_ix, pal_was, sizeof pal_was);
 }
+
+/* MODERN step record: LFO a rest or a tie, as LEGACY's (the owner 2026-12-19): no key held, the cursor's step cleared and
+ * the cursor on one; keys held, their notes tied through the next step. On the piano roll and on the drum grid */
+static uint32_t sr_len_any(int mod, uint32_t k)
+{
+    uint32_t note, len = 0;
+    for (note = 0; note < 128u; note++)
+        if (sr_len_at(mod, k, note) > len)
+            len = sr_len_at(mod, k, note);
+    return len;
+}
+static void modern_rest_suite(void)
+{
+    static const char *const NM[2] = {"the piano roll", "the drum grid"};
+    char m[200];
+    uint32_t v, key, k0;
+    int mod, in, n0;
+    cfg.layout = 1;
+    for (v = 0; v < 2u; v++) {
+        in = ct_enter(HS_STEP, v);
+        mod = seq_module();
+        sr_empty(mod);
+        sr_held = 0;
+        key = v ? ct_black(0) : K_C4;
+        k0 = sr_k;
+        sr_tap_key(key);
+        enc(1, -1);                                     /* (ALGO: the cursor back onto the note) */
+        n0 = sr_notes(mod);
+        tap(BTN_LFO);
+        snprintf(m, sizeof m, "MODERN step record on %s: LFO with no key held clears the cursor's step and moves the cursor on one", NM[v]);
+        check(m, in && sr_on && n0 >= 1 && sr_k == k0 + 1u && sr_notes(mod) == 0 && sr_len_any(mod, k0) == 0u);
+        sr_down(key);
+        tap(BTN_LFO);
+        sr_up(key);
+        snprintf(m, sizeof m, "  %s: a key held + LFO ties its note through the next step, the cursor after it", NM[v]);
+        check(m, sr_notes(mod) == 1 && sr_len_any(mod, k0 + 1u) == 2u && sr_k == k0 + 3u);
+        if (sr_on)
+            tap(BTN_REC);
+        later(300u);
+    }
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
