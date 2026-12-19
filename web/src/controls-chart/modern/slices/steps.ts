@@ -48,6 +48,8 @@ export function steps(a: Alphabet): Slice {
     id: 'step', owner: 'S1', states: ['none', ...held, ...hands], initial: 'none',
     on: [
       ...whites.flatMap(stepOn),
+      // a key with the roll's step in hand: its pitch added to the step or deleted (panel_key, after the table; D-2008)
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: hands, if: and(ON, '!@drum', not(taken(`down ${k.id}`))), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`], if: and(ON, knobOpen), to: `held.${w}.used` }))),
       // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
@@ -122,10 +124,11 @@ export function steps(a: Alphabet): Slice {
       // row's here; PLAY's keys the patterns, the owner 2026-12-18)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
       'hasLayer:REC': DRUM, 'hasLayer:SAVE': DRUM,
-      ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, and(DRUM, noHelp)])),
+      ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, or(and(DRUM, noHelp), and(ON, '!@drum', hand))])),
     },
     effects: [
       { id: 'step_toggle', kind: 'job', doc: 'a step switched on or off' }, { id: 'hand_drop', kind: 'side' },
+      { id: 'hand_note', kind: 'job', doc: "the roll's step in hand: a key's pitch added to it or deleted" },
       { id: 'step_tie', kind: 'job', doc: "LFO held: the row's note tied to the step" },
       { id: 'step_accent', kind: 'job', doc: "FX held: the step's accent switched" },
       { id: 'row_pick', kind: 'job', doc: "a drum row's key: the row picked (and heard)" },

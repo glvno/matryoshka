@@ -714,7 +714,7 @@ const MODERN_ONLY: ControlRow[] = [
     help: 'in step record on the roll: OCT- held + K1 the micro timing of the cursor step’s note, 1/24 of a step a click (up to 23/24)', strip: 'nudge the cursor step’s note earlier or later' },
   { id: 'hand', gesture: { hold: 'SEL', do: [WHITE] }, does: 'select step', plain: 'select step n: it stays selected, HOME lets go',
     sheet: { drum: 41, roll: 41, song: 41 }, effect: 'hand', side: 'WHITE select',
-    help: 'on STEPS: step n stays selected once let go, its bar over the grid: K1..K4 act at once, SELECT and ALGO turn to its lock pages (the piano roll: its column framed, its bar on the lock pages, the keys still playing). HOME lets go; so do another track, pattern or page, and step record. On SONG: entry n selected, its hit in the frame, the header ENTRY 05: K1 moves it, K2 its SHIFT, K3 its TIMES, SELECT the next entry; the same key again, HOME or another page lets go',
+    help: 'on STEPS: step n stays selected once let go, its bar over the grid: K1..K4 act at once, SELECT and ALGO turn to its lock pages (the piano roll: its column framed, its bar on the lock pages; a key whose note is on the step (lit) deletes that note, any other key adds its pitch, as long and as loud as the step’s longest note, heard once). HOME lets go; so do another track, pattern or page, and step record. On SONG: entry n selected, its hit in the frame, the header ENTRY 05: K1 moves it, K2 its SHIFT, K3 its TIMES, SELECT the next entry; the same key again, HOME or another page lets go',
     strip: 'select a step (HOME lets go)' },
   { id: 'sr-jump', gesture: { hold: 'SEL', do: [WHITE] }, does: 'cursor to n', plain: 'the cursor to step n of the 16 shown',
     sheet: { step: 61 }, effect: 'cursor', side: 'WHITE cursor',

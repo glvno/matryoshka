@@ -360,7 +360,7 @@ static void g1_steps_suite(void)
  * the patch's toast shows over STEPS, ENV's release opens no SONG, and the toast's end leaves the page whole */
 static void hand_suite(void)
 {
-    uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0, i;
+    uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0;
     int grid, ok, mod, n0, played;
     char m[240];
     for (grid = 0; grid < 2; grid++) {
@@ -399,15 +399,16 @@ static void hand_suite(void)
                      "no note switched; K2 sets its velocity at once (%u > %u)", (unsigned)s0 + 1u, (unsigned)s0 + 1u, (unsigned)v0, (unsigned)v1);
             check(m, ok && v1 != v0 && hand_on());
         } else {
-            mlen = 0;
             ct_key(ct_white(9), 1);
             ct_key(ct_white(9), 0);
-            for (i = 0, played = 0; i < (uint32_t)mlen; i++)
-                played |= (mlog[i][0] & 0xF0u) == 0x90u;
+            loop();
+            played = g1_notes() != n0;                  /* (a key adds its pitch to the step in hand, the owner 2026-12-19) */
+            ct_key(ct_white(9), 1);
+            ct_key(ct_white(9), 0);
             loop();
             check("MODERN step in hand (piano roll): SEL + white key n, let go: in hand, its whole column framed, its bar on the "
-                  "first lock page; a key still plays its pitch, the step staying in hand",
-                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && hand_on() && seq_held == (int)s0);
+                  "first lock page; a key adds its pitch to the step and again takes it off, the step staying in hand",
+                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
         }
         (void)seq_lock_where(&g0, &dn, &pi, &pn);
         enc(0, -1);

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **MODERN: with a selected step on the piano roll, the keys add or delete its notes** ([D-2008](docs/ledger/device-ui.md#D-2008)). A lit key takes its note off the step; any other key adds its pitch, as long and as loud as the step's longest note. The step's notes light their keys.
 - **MODERN: LFO in step record writes a rest or a tie, as LEGACY does** ([D-2003](docs/ledger/device-ui.md#D-2003)). With no key held it clears the step under the cursor and moves on one; with keys held it ties their notes through the next step. The controls sheet says REC + a key takes a note off the step.
 
 - **MODERN: "in hand" is now "selected step"** ([D-2006](docs/ledger/device-ui.md#D-2006)). SEL held + a white key now reads "select step n" on the controls sheet and "select" on SEL's layer; on SONG it selects an entry.
