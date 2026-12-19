@@ -1304,3 +1304,36 @@ static void c_lights_suite(void)
     later(NUDGE_MS + 100u);
     cfg.layout = 0;
 }
+
+/* MODERN step record on the piano roll: OCT- held + K1 the cursor step's micro timing, K1's cell showing it while OCT- is
+ * held (MICRO +3/24), the other cells as they were (the owner 2026-12-19) */
+static void sr_micro_suite(void)
+{
+    char bar[300], b0[300], m[400];
+    int mod, in;
+    cfg.layout = 1;
+    in = ct_enter(HS_STEP, 0);
+    mod = seq_module();
+    sr_empty(mod);
+    sr_held = 0;
+    sr_tap_key(K_C4);
+    enc(1, -1);                                         /* (ALGO: the cursor back onto the note) */
+    later(HL_VIEW_MS + 100u);
+    hl_bar_text(b0, sizeof b0);
+    ct_down(BTN_OCT_DOWN);
+    enc(2, 3);
+    later(100u);
+    hl_bar_text(bar, sizeof bar);
+    snprintf(m, sizeof m, "MODERN step record on the roll: OCT- held + K1 three clicks, the note 3/24 late and K1's cell MICRO +3/24 "
+             "(%s; before %s)", bar, b0);
+    check(m, in && sr_on && strstr(bar, "MICRO") && hv_mask == 1u && strstr(bar, "+3/24") && ENG_TIME_MICRO(eng_steps_time((uint32_t)mod, sr_k, 60u)) == 3 && strstr(bar, "VEL") && strstr(bar, "LEN"));
+    ct_up(BTN_OCT_DOWN);
+    later(HL_VIEW_MS + 100u);
+    hl_bar_text(bar, sizeof bar);
+    check("  OCT- let go: K1's cell back to STEP", !strstr(bar, "MICRO") && strstr(bar, "STEP"));
+    if (sr_on)
+        tap(BTN_REC);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
