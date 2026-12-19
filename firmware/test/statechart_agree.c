@@ -103,7 +103,9 @@ static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
 }
 static void observe(int id)
 {
-    char line[480];
+    char line[640];
+    uint32_t sh = 0x811C9DC5u, sk1, sk2;
+    int sj;
     const uint32_t *ws = 0;
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
     int step = 0, ring, lock, pg, n;
@@ -140,7 +142,14 @@ static void observe(int id)
     ah = fnv32(0x811C9DC5u, &am, sizeof am);
     for (k = 0; k < (uint32_t)mlen; k++)
         ons += (mlog[k][0] & 0xF0u) == 0x90u;
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
+    for (sj = 0; sj < song_len(); sj++) {              /* (the song shown: its entries) */
+        int e = eng_song_get(song_sel, (uint32_t)sj);
+        sh = fnv32(sh, &e, sizeof e);
+    }
+    sk1 = song_pg * 16u + (uint32_t)seq_white(W1);     /* (the entries W1 and W2 stand for on SONG, a verb's OCT aside) */
+    sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
+#define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -149,7 +158,11 @@ static void observe(int id)
              (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
              (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
              (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk, (unsigned)pg_list_peek, (unsigned)learn_live(),
-             (unsigned)(pg_cur_dev * 64u + pg_cur_page), (unsigned)trail_n);
+             (unsigned)(pg_cur_dev * 64u + pg_cur_page), (unsigned)trail_n,
+             SONG_AT(song_held), (unsigned)song_used, SONG_AT(song_hand), (unsigned)(song_del_at != 0), (unsigned)song_rec,
+             (unsigned)song_len(), (unsigned)song_row, song_last ? SONG_AT((int)song_last - 1) : 0u, (unsigned)sh, (unsigned)song_pg,
+             (unsigned)song_sel, sk1 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk1) & 63) : 255u,
+             sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state());
     (void)!write(1, line, strlen(line));
 }
 
@@ -190,6 +203,12 @@ static void dfs(int i)
  * steps CT_STEP + 1 and + 2) and B1 (the first black key); whether every step gets a lock (for SEQ + REC's clear of a
  * step in hand's locks) */
 static const struct { const char *name; uint32_t hs, v; int locks, run, quick; } FIXTURES[] = {
+    {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
+    {"song-run", HS_SONG, 0, 0, 1, 0},
+    {"song-quick", HS_SONG, 0, 0, 0, 1},
+    {"song-row", HS_SONG, 0, 0, 0, 0},                  /* .. 12 entries of P01, the selected row */
+    {"song-short", HS_SONG, 0, 0, 0, 0},                /* .. 3 entries of P01: W1's the last */
+    {"song-empty", HS_SONG, 0, 0, 0, 0},                /* .. no entry */
     {"device", HS_DEVICE, 0, 0, 0, 0},                  /* ORACLE V's assembly, its second page (no Steps track) */
     {"device-quick", HS_DEVICE, 0, 0, 0, 1},
     {"device-run", HS_DEVICE, 0, 0, 1, 0},
@@ -242,6 +261,19 @@ static void setup(const char *fixture)
             for (s = 0; s < 16u; s++)
                 (void)eng_lock_set((uint32_t)mod0, (uint32_t)p, s, pgp->mod[0], pgp->par[0], 0, x, 1);
         }
+    }
+    if (FIXTURES[fx].hs == HS_SONG) {                   /* (SONG: 12 entries, every one P02, the selected row P01, entry 2
+                                                         * touched last: a white key's switch replaces; song-row: P01, a
+                                                         * switch deletes; song-short: 3 of P01; song-empty: none) */
+        uint32_t n = !strcmp(fixture, "song-short") ? 3u : !strcmp(fixture, "song-empty") ? 0u : 12u;
+        uint32_t pat = !strcmp(fixture, "song-row") || !strcmp(fixture, "song-short") ? 0u : 1u;
+        while (song_len())
+            (void)eng_song_delete(song_sel, 0);
+        for (i = 0; i < n; i++)
+            (void)eng_song_put(song_sel, i, pat, 0);
+        song_row = 0;
+        song_last = 2;
+        song_sync();
     }
     W1 = ct_white(CT_STEP);
     W2 = ct_white(CT_STEP + 1);

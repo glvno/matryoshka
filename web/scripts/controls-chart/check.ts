@@ -25,7 +25,6 @@ if (process.argv.includes('--broken')) {
   process.exitCode = res.every((r) => r.caught) ? 0 : 1;
 } else if (process.argv.includes('--independence')) {
   const name = arg('--chart', 'S1+S2');
-  if (name !== 'S1' && name !== 'S2' && name !== 'S1+S2') throw new Error(`controls-chart: --independence takes S1, S2 or S1+S2, not ${name}`);
   const r = independence(allButtons(name), CORE, GROUPS);
   console.log(`${name}, all buttons; core ${CORE.join(' ')}; groups ${Object.entries(GROUPS).filter(([g]) => g).map(([g, bs]) => `${g} (${bs.join(' ')})`).join(', ')}`);
   console.log(`  owned: ${Object.entries(r.owned).map(([reg, b]) => `${reg} by ${b}`).join(', ') || 'none'}`);

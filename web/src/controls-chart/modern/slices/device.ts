@@ -13,7 +13,7 @@
 //   (learn_knob takes the turn), HOME ends it (learn_end) instead of going home.
 import { and, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
-import type { Alphabet } from '../common.ts';
+import { HL_ORDER, type Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
 export function device(a: Alphabet): Slice {
@@ -28,19 +28,23 @@ export function device(a: Alphabet): Slice {
    *  page_hold_poll: every pass the buttons' table runs, so not under a card), let go after a tap it opens or steps the
    *  list, let go after the peek the page before shows again; let go under a card it only ends (panel_release_quiet).
    *  HOME during the peek with no list under it (home_tap, the trail empty): the list goes, the peek stays marked
-   *  (peek.gone) until LFO is let go; with a list under it, the list goes one step back and the peek shows again */
+   *  (peek.gone) until LFO is let go; with a list under it, the list goes one step back and the peek shows again.
+   *  Another button pressed before the peek (any press panel_edges sees, a card up or not; a locked layer's tap is none)
+   *  makes it a combination (held.used, page_used): let go then, it does nothing (D-1917) */
   const lfo = has('LFO');
   const PB: Region = {
-    id: 'pb', owner: 'S3', states: ['idle', 'held', 'ripe', 'peek', 'peek.gone'], initial: 'idle',
-    timers: [{ id: 'pb400', ms: 400, states: ['held'] }],
+    id: 'pb', owner: 'S3', states: ['idle', 'held', 'held.used', 'ripe', 'peek', 'peek.gone'], initial: 'idle',
+    timers: [{ id: 'pb400', ms: 400, states: ['held', 'held.used'] }],
     on: lfo ? [
       { on: 'press LFO', from: ['idle'], if: and(ON, '@lfoPage', reaches('press LFO')), to: 'held' },
-      { on: 'after pb400', from: ['held'], if: noHelp, to: 'peek', do: ['list_peek'] },
-      { on: 'after pb400', from: ['held'], if: helpUp, to: 'ripe' },
+      ...a.buttons.filter((b) => b !== 'LFO').map((b): Transition => ({ on: `press ${b}`, from: ['held'],
+        if: HL_ORDER.includes(b) && b !== 'HOME' ? `!lock:${b}` : undefined, to: 'held.used', group: 'pb.combo' })),
+      { on: 'after pb400', from: ['held', 'held.used'], if: noHelp, to: 'peek', do: ['list_peek'] },
+      { on: 'after pb400', from: ['held', 'held.used'], if: helpUp, to: 'ripe' },
       { on: 'always', from: ['ripe'], if: noHelp, to: 'peek', do: ['list_peek'] },
-      { on: 'release LFO', from: ['held'], if: reaches('release LFO'), to: 'idle' },
+      { on: 'release LFO', from: ['held', 'held.used'], if: reaches('release LFO'), to: 'idle' },
       { on: 'release LFO', from: ['peek', 'peek.gone'], if: reaches('release LFO'), to: 'idle', do: ['list_peek_end'] },
-      { on: 'release LFO', from: ['held', 'ripe'], if: helpUp, to: 'idle' },
+      { on: 'release LFO', from: ['held', 'held.used', 'ripe'], if: helpUp, to: 'idle' },
       { on: 'release LFO', from: ['peek', 'peek.gone'], if: helpUp, to: 'idle', do: ['list_peek_end'] },
       ...(has('HOME') ? [{ on: 'release HOME', from: ['peek'], if: and(home, 'list:off'), to: 'peek.gone' }] : []),
     ] : [],
@@ -74,7 +78,7 @@ export function device(a: Alphabet): Slice {
     ]),
     ...(has('HOME') ? [{ on: 'release HOME', from: ['no'], if: home, to: 'yes' }] : []),
     ...(lfo ? [{ on: 'release LFO', from: ['no'], if: and('pb:held', reaches('release LFO')), to: 'yes' },
-      { on: 'after pb400', from: ['no'], if: and('pb:held', noHelp), to: 'yes' }, { on: 'always', from: ['no'], if: and('pb:ripe', noHelp), to: 'yes' }] : []),
+      { on: 'after pb400', from: ['no'], if: and('pb:held|held.used', noHelp), to: 'yes' }, { on: 'always', from: ['no'], if: and('pb:ripe', noHelp), to: 'yes' }] : []),
     ...(has('FX') ? [{ on: 'press FX', from: ['no'], if: fxPress, to: 'yes' }] : []),
   ];
   const AWAY: Region = { id: 'away', owner: 'S3', states: ['no', 'yes'], initial: 'no', on: moves };

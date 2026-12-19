@@ -71,6 +71,33 @@ export interface Chart {
   initial?: Record<string, string>[];   // more states to start from (entries of other slices), as region -> state
 }
 
+/** the chart without the regions nothing reads: no guard, def, rest, home or timer names one of their states, and no
+ *  rule of theirs fires an effect, leaves or sets another region (the agreement run's bookkeeping, such as S4's `edit`,
+ *  or a page of knobs no rule of this chart reads). Such a region changes no other region's state, so the
+ *  configurations of the rest, the events possible in each and their outcomes are the same without it: every property
+ *  the checker proves holds for both */
+export function withoutObservers(chart: Chart): Chart {
+  const read = new Set<string>();
+  const walk = (g: Guard | undefined): void => {
+    if (g === undefined) return;
+    if (typeof g === 'string') { const m = /^!?([^:@$#!]+):/.exec(g); if (m) read.add(m[1]); return; }
+    if ('all' in g) g.all.forEach(walk); else if ('any' in g) g.any.forEach(walk); else walk(g.not);
+  };
+  for (const r of chart.regions) { r.on.forEach((t) => walk(t.if)); r.timers?.forEach((t) => walk(t.paused)); }
+  Object.values(chart.defs).forEach(walk);
+  walk(chart.quiet);
+  walk(chart.home);
+  const gone = new Set(chart.regions.filter((r) => !read.has(r.id) && !r.control && !r.multi && !r.latch
+    && !r.on.some((t) => t.do?.length || t.exit || t.set)).map((r) => r.id));
+  if (!gone.size) return chart;
+  const keep = (s: Record<string, string>) => Object.fromEntries(Object.entries(s).filter(([r]) => !gone.has(r)));
+  return {
+    ...chart,
+    regions: chart.regions.filter((r) => !gone.has(r.id)).map((r) => ({ ...r, on: r.on.map((t) => (t.set ? { ...t, set: keep(t.set) } : t)) })),
+    initial: chart.initial?.map(keep),
+  };
+}
+
 // ---- event classes
 
 const CLASS = /^(press|release|down|up|turn) (\*|white|black)(?: except (.+))?$/;

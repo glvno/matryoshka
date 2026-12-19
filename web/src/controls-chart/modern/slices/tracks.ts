@@ -12,10 +12,10 @@ export function tracks(a: Alphabet): Slice {
   const ON: Guard = 'page:TRACKS';
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
   /** the page TRACKS goes back to (the trail's top): none (entered with SEQ, or a fixture: ENV goes to STEPS, HOME to the
-   *  first device page), STEPS (entered with ENV there). SONG's way in (ENV there, a state 'song' going back to S4) comes
-   *  with S4: no chart without S4 reaches it */
-  const BACK: Region = { id: 'back', owner: 'S2', states: ['none', 'steps'], initial: 'none', on: [] };
-  const back = (none: Exit) => [{ if: 'back:none', exit: none }, { if: 'back:steps', exit: { slice: 'S1', entry: 'page' } }];
+   *  first device page), STEPS (entered with ENV there), SONG (entered with ENV there) */
+  const BACK: Region = { id: 'back', owner: 'S2', states: ['none', 'steps', 'song'], initial: 'none', on: [] };
+  const back = (none: Exit) => [{ if: 'back:none', exit: none }, { if: 'back:steps', exit: { slice: 'S1', entry: 'page' } },
+    { if: 'back:song', exit: { slice: 'S4', entry: 'back' } }];
   /** the track's knobs page (df_pg): ALGO turned right, its second four (SWING NOTE, CLEAR ALL), left the first; SELECT
    *  picks the next track on its first four (BF_KNOBS_TRACK_WALK, TRACK_PICK, D-1932) */
   const DFPG: Region = {
@@ -44,7 +44,7 @@ export function tracks(a: Alphabet): Slice {
       'keys.loop_key': 'pattern n',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { page: { page: 'TRACKS' }, fromSteps: { page: 'TRACKS', back: 'steps' } },
+    entries: { page: { page: 'TRACKS' }, fromSteps: { page: 'TRACKS', back: 'steps' }, fromSong: { page: 'TRACKS', back: 'song' } },
     leave: { back: 'none' },
     quiet: and(),
     conds: ['octBanks'],

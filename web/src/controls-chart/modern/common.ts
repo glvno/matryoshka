@@ -51,7 +51,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   const B = a.buttons, has = (b: string) => B.includes(b);
   const lockable = HL_ORDER.filter((b) => b !== 'HOME' && has(b));
   const layered = HL_ORDER.filter((b) => has(b) && FLAG[b] !== 'none');   // a layer whose moment marks a used flag
-  const downS = (b: string) => FLAG[b] === 'none' ? `${b}:down` : `${b}:down|down.used`;
+  const downS = (b: string) => FLAG[b] === 'none' ? `${b}:down` : FLAG[b] === 'oct' ? `${b}:down|down.ripe|down.used` : `${b}:down|down.used`;
   const upS = (b: string) => FLAG[b] === 'press' && !ALWAYS_FRESH.includes(b) ? `${b}:up|up.used` : `${b}:up`;
   /** b counted as held: physically, or its layer locked open (panel_edges: panel_held |= lay_lock_bit) */
   const held = (b: string): Guard => lockable.includes(b) ? or(downS(b), `lock:${b}`) : has(b) ? downS(b) : FALSE;
@@ -76,6 +76,12 @@ export function machine(a: Alphabet, learn = false): Machine {
   };
   const alone = (b: string): Guard => and(...B.filter((x) => x !== b).map(upS), lockable.length ? 'lock:none' : TRUE);
   const hasLayer = (b: string): Guard => `#hasLayer:${b}`;
+  /** the buttons used at their layer's moment even after a combination (BF_EDGES_RING, D-1948, D-2016): REC on the SEQ
+   *  page (`sem.recMoment`), GLO on every page but the menu (`sem.gloTaps`: where a tap goes back) */
+  const MOMENT: Record<string, Guard> = { REC: '#sem.recMoment', GLO: '!#sem.gloTaps' };
+  const timed = layered.filter((b) => b in MOMENT);
+  const momentUsed = (b: string): Transition[] => timed.includes(b)
+    ? [{ on: 'always', from: ['down'], if: and(`layer:blockedRipe.${b}`, noHelp, MOMENT[b]), to: 'down.used' }] : [];
   const marks = (b: string, e: string): Guard => `#marks:${b}@${e}`;
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
 
@@ -110,20 +116,26 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: `release ${b}`, to: 'up' },     // (its release row `fresh`; under a card panel_release_quiet)
         ...usedBy(['down'], 'down.used'), ...unlock, ...layerShown,
         // REC held alone past its moment on the SEQ page is used, its layer shown or not (BF_EDGES_RING, D-1948)
-        ...(b === 'REC' ? [{ on: 'always', from: ['down'], if: and('layer:blockedRipe.REC', noHelp, '#sem.recMoment'), to: 'down.used' }] : []),
+        ...momentUsed(b),
       ],
     };
     if (f === 'oct') {
       const o = b === 'OCT-' ? 'OCT+' : 'OCT-';
-      const pairs = has(o) ? `${o}:down|down.used` : FALSE;
+      const pairs = has(o) ? downS(o) : FALSE;
+      // held HL_VIEW_MS from its press (oct_t0, a card up or not): used, its release no octave (D-2016); the buttons'
+      // table marks it, so under a card once the card closes (ripe)
       return {
-        id: b, control: 'button', owner: 'machine', states: ['up', 'down', 'down.used'], initial: 'up',
+        id: b, control: 'button', owner: 'machine', states: ['up', 'down', 'down.ripe', 'down.used'], initial: 'up',
+        timers: [{ id: `hold${b}`, ms: 600, states: ['down'] }],
         on: [
           { on: `press ${b}`, from: ['up'], if: or(pairs, marks(b, `press ${b}`)), to: 'down.used' },   // the pair: both used
           { on: `press ${b}`, from: ['up'], if: not(or(pairs, marks(b, `press ${b}`))), to: 'down' },
-          ...(has(o) ? [{ on: `press ${o}`, from: ['down'], to: 'down.used' }] : []),
+          ...(has(o) ? [{ on: `press ${o}`, from: ['down', 'down.ripe'], to: 'down.used' }] : []),
           { on: `release ${b}`, to: 'up' },
-          ...usedBy(['down'], 'down.used').filter((t) => t.on !== `press ${o}`),
+          ...usedBy(['down', 'down.ripe'], 'down.used').filter((t) => t.on !== `press ${o}`),
+          { on: `after hold${b}`, from: ['down'], if: noHelp, to: 'down.used' },
+          { on: `after hold${b}`, from: ['down'], if: helpUp, to: 'down.ripe' },
+          { on: 'always', from: ['down.ripe'], if: noHelp, to: 'down.used' },
         ],
       };
     }
@@ -149,7 +161,7 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: `press ${b}`, from: ['up.used'], if: and(not(used), not(b === 'HOME' ? or(seen, helpUp) : seen)), to: 'down.used' },
         { on: `release ${b}`, from: ['down'], to: 'up' },
         { on: `release ${b}`, from: ['down.used'], to: 'up.used' },
-        ...usedBy(['down'], 'down.used'), ...unlock, ...layerShown,
+        ...usedBy(['down'], 'down.used'), ...unlock, ...layerShown, ...momentUsed(b),
         ...(lockable.includes(b) && has('HOME') ? [{ on: 'press HOME', from: ['up.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'up' }] : []),
       ],
     };
@@ -191,12 +203,22 @@ export function machine(a: Alphabet, learn = false): Machine {
   // ---- the transport (play_toggle): PLAY tapped (BF_EDGES_PLAY; under a card help_edges)
   const TRANSPORT: Region = {
     id: 'transport', owner: 'machine', states: ['stopped', 'running'], initial: 'stopped',
-    on: has('PLAY') ? [
+    on: [
+      // (REC tapped where a take starts the transport: SONG's take, `sem.recStarts`)
+      ...(has('REC') ? [{ on: 'release REC', from: ['stopped'], if: '#sem.recStarts', to: 'running' }] : []),
+      ...(has('PLAY') ? [
       { on: 'release PLAY', from: ['stopped'], if: fires('edges.play', 'release PLAY'), to: 'running' },
       { on: 'release PLAY', from: ['running'], if: fires('edges.play', 'release PLAY'), to: 'stopped' },
       { on: 'release PLAY', from: ['stopped'], if: and(helpUp, 'PLAY:down', lockable.includes('PLAY') ? '!lock:PLAY' : TRUE), to: 'running', do: ['play_toggle'] },
       { on: 'release PLAY', from: ['running'], if: and(helpUp, 'PLAY:down', lockable.includes('PLAY') ? '!lock:PLAY' : TRUE), to: 'stopped', do: ['play_toggle'] },
-    ] : [],
+      ] : []),
+      // (GLO's layer turned to its second four: K4 right is ONCE, play_once_press. Running, it stops; stopped, one bar
+      // counted in and the pattern or song played once, which the chart does not follow. The patch has a Steps track)
+      ...(a.knobs.includes('K4') ? [
+        { on: 'turn K4', from: ['running'], if: and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1'), to: 'stopped' },
+        { on: 'turn K4', from: ['stopped'], if: and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1'), exit: 'play once' },
+      ] : []),
+    ],
   };
 
   // ---- ARP's fill on the sequencer's pages (BF_EDGES_ARP_FILL / ARP_HOLD, seq_fill): held, a fill; let go within
@@ -271,14 +293,15 @@ export function machine(a: Alphabet, learn = false): Machine {
 
   // ---- the held layers' moment (held_ui.c hl_press / hl_combo / hl_poll): a layer button pressed alone is the candidate;
   // held alone HL_VIEW_MS with no combination first, its layer shows and its release does nothing. Under a card the
-  // moment waits (ripe). REC's: used at that moment on the SEQ page even after a combination (blocked: BF_EDGES_RING)
-  const R = layered.includes('REC');
-  const others = layered.filter((b) => b !== 'REC');
+  // moment waits (ripe). REC's and GLO's: used at that moment even after a combination, where MOMENT says (blocked:
+  // BF_EDGES_RING)
+  const others = layered.filter((b) => !timed.includes(b));
+  const all4 = (b: string) => [`wait.${b}`, `ripe.${b}`, `blocked.${b}`, `blockedRipe.${b}`];
   const homeLocks = has('HOME') ? and(noHelp, or('!lock:none', lockedHeld)) : FALSE;
   const LAYER: Region = {
     id: 'layer', owner: 'machine', initial: 'none',
-    states: ['none', ...layered.map((b) => `wait.${b}`), ...layered.map((b) => `ripe.${b}`), ...(R ? ['blocked.REC', 'blockedRipe.REC'] : [])],
-    timers: [{ id: 'hl600', ms: 600, states: [...layered.map((b) => `wait.${b}`), ...(R ? ['blocked.REC'] : [])] }],
+    states: ['none', ...layered.map((b) => `wait.${b}`), ...layered.map((b) => `ripe.${b}`), ...timed.flatMap((b) => [`blocked.${b}`, `blockedRipe.${b}`])],
+    timers: [{ id: 'hl600', ms: 600, states: [...layered.map((b) => `wait.${b}`), ...timed.map((b) => `blocked.${b}`)] }],
     on: [
       ...layered.map((b): Transition => ({ on: `press ${b}`, if: alone(b), to: `wait.${b}` })),
       ...HL_ORDER.filter((b) => has(b) && !layered.includes(b)).map((b): Transition => ({ on: `press ${b}`, if: alone(b), to: 'none' })),
@@ -287,29 +310,29 @@ export function machine(a: Alphabet, learn = false): Machine {
       ...B.flatMap((y): Transition[] => layered.filter((b) => b !== y).flatMap((b): Transition[] => {
         if ((y === 'OCT-' || y === 'OCT+') && PAGERS.includes(b)) return [];
         const g = y === 'HOME' ? not(homeLocks) : undefined;
-        return b === 'REC'
-          ? [{ on: `press ${y}`, from: ['wait.REC'], if: g, to: 'blocked.REC' }, { on: `press ${y}`, from: ['ripe.REC'], if: g, to: 'blockedRipe.REC' }]
+        return timed.includes(b)
+          ? [{ on: `press ${y}`, from: [`wait.${b}`], if: g, to: `blocked.${b}` }, { on: `press ${y}`, from: [`ripe.${b}`], if: g, to: `blockedRipe.${b}` }]
           : [{ on: `press ${y}`, from: [`wait.${b}`, `ripe.${b}`], if: g, to: 'none' }];
       })),
-      ...(has('HOME') ? [{ on: 'press HOME', from: [...others.filter((b) => b !== 'HOME').map((b) => `wait.${b}`), ...(R ? ['wait.REC', 'ripe.REC', 'blocked.REC', 'blockedRipe.REC'] : [])], if: homeLocks, to: 'none' }] : []),
+      ...(has('HOME') ? [{ on: 'press HOME', from: [...others.filter((b) => b !== 'HOME').map((b) => `wait.${b}`), ...timed.flatMap(all4)], if: homeLocks, to: 'none' }] : []),
       ...a.keys.flatMap((k): Transition[] => [
         { on: `down ${k.id}`, from: others.filter((b) => b !== 'ENV').flatMap((b) => [`wait.${b}`, `ripe.${b}`]), to: 'none' },
-        ...(R ? [{ on: `down ${k.id}`, from: ['wait.REC'], to: 'blocked.REC' }, { on: `down ${k.id}`, from: ['ripe.REC'], to: 'blockedRipe.REC' }] : []),
+        ...timed.flatMap((b): Transition[] => [{ on: `down ${k.id}`, from: [`wait.${b}`], to: `blocked.${b}` }, { on: `down ${k.id}`, from: [`ripe.${b}`], to: `blockedRipe.${b}` }]),
       ]),
       ...a.knobs.flatMap((n): Transition[] => [
         { on: `turn ${n}`, from: others.flatMap((b) => [`wait.${b}`, `ripe.${b}`]), if: open(`turn ${n}`), to: 'none' },
-        ...(R ? [{ on: `turn ${n}`, from: ['wait.REC'], if: open(`turn ${n}`), to: 'blocked.REC' }] : []),
+        ...timed.map((b): Transition => ({ on: `turn ${n}`, from: [`wait.${b}`], if: open(`turn ${n}`), to: `blocked.${b}` })),
       ]),
-      ...layered.map((b): Transition => ({ on: `release ${b}`, from: b === 'REC' ? ['wait.REC', 'ripe.REC', 'blocked.REC', 'blockedRipe.REC'] : [`wait.${b}`, `ripe.${b}`], to: 'none' })),
+      ...layered.map((b): Transition => ({ on: `release ${b}`, from: timed.includes(b) ? all4(b) : [`wait.${b}`, `ripe.${b}`], to: 'none' })),
       ...layered.flatMap((b): Transition[] => [
         { on: 'after hl600', from: [`wait.${b}`], if: and(noHelp, hasLayer(b)), to: 'none', do: ['layer_shown'] },
         { on: 'after hl600', from: [`wait.${b}`], if: helpUp, to: `ripe.${b}` },
-        { on: 'after hl600', from: [`wait.${b}`], if: and(noHelp, not(hasLayer(b))), to: b === 'REC' ? 'blockedRipe.REC' : 'none' },
+        { on: 'after hl600', from: [`wait.${b}`], if: and(noHelp, not(hasLayer(b))), to: timed.includes(b) ? `blockedRipe.${b}` : 'none' },
       ]),
-      ...(R ? [
-        { on: 'after hl600', from: ['blocked.REC'], to: 'blockedRipe.REC' },
-        { on: 'always', from: ['blockedRipe.REC'], if: and(noHelp, '#sem.recMoment'), to: 'none' },
-      ] : []),
+      ...timed.flatMap((b): Transition[] => [
+        { on: 'after hl600', from: [`blocked.${b}`], to: `blockedRipe.${b}` },
+        { on: 'always', from: [`blockedRipe.${b}`], if: and(noHelp, MOMENT[b]), to: 'none' },
+      ]),
     ],
   };
 
