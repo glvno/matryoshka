@@ -761,7 +761,7 @@ const MODERN_DESTRUCTIVE: Record<string, true> = { clear: true, 'pattern-copy': 
 const MODERN_ROLE: Record<string, { _: string } & Partial<Record<HelpState, string>>> = {
   GLO: { _: 'tempo, rec, tap' },
   ENV: { _: 'palette, patches' },
-  SEQ: { _: 'mute tracks' },
+  SEQ: { _: 'mute a track', drum: 'mute a row' },   // (a drum grid mutes its rows: #2048)
   HOME: { _: 'undo, redo', device: 'undo, erase locks' },
   REC: { _: 'arm, clear', drum: 'rec here, erase', live: 'erase a key', step: 'take a note off' },
   SEL: { _: 'solo, in hand', env: 'solo', roll: 'in hand', song: 'in hand', device: 'alone' },
