@@ -4749,7 +4749,7 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
     uint32_t mod = e & 0xFFu;
     int on = e & FX_SEL_MODULE ? eng_bypass(mod) : !eng_fx_on(e);
     if (e == FX_SEL_TOGGLE || (!(e & FX_SEL_MODULE) && !eng_fx_targets(e, 0))) {
-        ui_msg(ctl_modern ? MSG_FX_TOGGLE_ONLY_M : MSG_FX_TOGGLE_ONLY, 1200);
+        ui_msg(MSG_FX_TOGGLE_ONLY, 1200);
         return;
     }
     if (e & FX_SEL_MODULE) {
@@ -5553,15 +5553,12 @@ static void dp_deleted(uint32_t structure, const char *name)
 /* why a device has no presets to show, in the bar (26 characters): a plain module never has any (and HOME held + PRESET
  * steps the patches, which a newcomer turning PRESET there is after: #450); an assembly in a patch
  * stored before format 34 has no structure to match them by (the bank's slots keep the format they were saved in: the
- * editor's Send or Live, then SAVE, rewrites it); else none stored yet */
+ * editor's Send or Live, then SAVE, rewrites it); else none stored yet. Each says where to go (MODERN's words: its
+ * gestures, D-1978) */
 static void dp_none_msg(uint32_t d)
 {
-    if (ctl_modern)                                     /* (MODERN: only why, D-1978) */
-        ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES_M
-               : !pg_dev[d].structure ? MSG_OLD_PATCH_M : MSG_NONE_YET_M, 1500);
-    else
-        ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES
-               : !pg_dev[d].structure ? MSG_OLD_PATCH : MSG_NONE_YET, 1500);
+    ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? ctl_modern ? MSG_NONE_PATCHES_M : MSG_NONE_PATCHES
+           : !pg_dev[d].structure ? MSG_OLD_PATCH : ctl_modern ? MSG_NONE_YET_M : MSG_NONE_YET, 1500);
 }
 
 /* PRESET on a device page (#395), PRESET or ALGO on the environment (#198): the focused device's next / previous preset,

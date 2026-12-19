@@ -1689,7 +1689,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        BF_CASE(BF_KNOBS_NO_PRESETS) ui_msg(MSG_NONE_PATCHES_M, 1500); break;   /* (MODERN's TRACKS: only why, D-1978; PLAY + a
+        BF_CASE(BF_KNOBS_NO_PRESETS) ui_msg(MSG_PATTERNS_M, 1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
                                                      * black key picks the pattern there) */
         BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS the track, SONG the song, D-1997) */
         BF_CASE(BF_KNOBS_DEVICE_PRESET)              /* the focused device's presets (#198; a module has none), loaded as it

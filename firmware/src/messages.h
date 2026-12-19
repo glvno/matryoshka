@@ -11,7 +11,7 @@
 #define MSG_KEYS_WIRED "KEYS WIRED"                     /* the bar's, as the last device is disarmed */
 #define MSG_NO_KEYS_REACH "NO KEYS REACH THIS DEVICE"
 #define MSG_NOTHING_TAKES_KEYS "NOTHING HERE TAKES KEYS"
-#define MSG_NO_KEYS_REACH_M "NO KEYS REACH IT"          /* MODERN's refusals say only why, short (D-1978) */
+#define MSG_NO_KEYS_REACH_M "NO KEYS REACH IT"          /* MODERN's refusals, short, say where to go when the FM-1 has a place (D-1978) */
 #define MSG_NOTHING_TAKES_KEYS_M "TAKES NO KEYS"
 #define MSG_ARMED " ARMED"                              /* after a device's or a track's name */
 #define MSG_DISARMED " DISARMED"
@@ -28,10 +28,10 @@
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
-#define MSG_NONE_PATCHES_M "NO PRESETS HERE"                /* MODERN: only why, no CLASSIC gesture (D-1978) */
+#define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
+#define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS; PLAY held + a black key picks the pattern (D-1978) */
 #define MSG_ONE_TRACK "ONE TRACK"                      /* MODERN: PRESET on STEPS, a patch of one Steps track (D-1997) */
-#define MSG_OLD_PATCH_M "OLD PATCH"
-#define MSG_NONE_YET_M "NO PRESETS YET"
+#define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
@@ -43,7 +43,6 @@
 #define MSG_ALL_STEPS_SHOWN "ALL 16 STEPS SHOWN"
 #define MSG_NOT_USED ": NOT USED IN PATCH"              /* after the button's name */
 #define MSG_NO_FX "NO FX IN THE RACK"                  /* FX with no effect for here (fx_button) */
-#define MSG_FX_TOGGLE_ONLY_M "NOT SWITCHED HERE"          /* MODERN: only why (D-1978) */
 #define MSG_FX_TOGGLE_ONLY "SWITCH IT WITH A TOGGLE"   /* SEL on an effect the FM-1 switches by bypass only, or on a canvas
                                                          * device of effect modules it knows no targets of (fx_sel_switch) */
 #define MSG_ON " ON"                                    /* after a button's or a track's name */
@@ -172,7 +171,7 @@
 #define MSG_REC "REC "                                  /* then the track's name, or the count and MSG_REC_TRACKS */
 #define MSG_REC_TRACKS " TRACKS"
 #define MSG_REC_NO_TRACK "REC: NO TRACK ARMED"
-#define MSG_REC_NO_TRACK_M "NO TRACK ARMED"             /* MODERN: REC's refusal beside the track (D-1976) */
+#define MSG_REC_NO_TRACK_M "ARM ON TRACKS: HOLD REC"    /* MODERN: REC's refusal beside the track (D-1976); REC held + a black key on TRACKS arms (D-1978) */
 #define MSG_NO_LOCKS_M "NO LOCKS HERE"                  /* MODERN: SEQ + REC twice with a step in hand, none to clear */
 #define MSG_REC_OFF "REC OFF"
 #define MSG_REC_OFF_STEP MSG_REC_OFF ": STEP RECORD"
