@@ -302,18 +302,23 @@ export function readPresets(img: Uint8Array): RegionPreset[] {
   return out;
 }
 
+/** the patterns section: 24 bytes a pattern, then the note words, each run kept once, then the names, each kept once (a
+ *  name may end another, namePool). Every entry points at its notes and name by offset (factory.c fc_pattern), so patterns
+ *  that share them read the same as with copies of their own */
 function patternSection(patterns: RegionPattern[]): number[] {
   const w = new Writer();
   w.raw(new Array(24 * patterns.length).fill(0));
+  const runs = new Map<string, number>();
+  const names = patterns.map((p) => ascii(p.name, PNAME));
+  const pool = namePool(names);
   patterns.forEach((p, i) => {
     if (p.notes.length > PATTERN_NOTES) throw new Error(`pattern ${p.name}: ${p.notes.length} notes, over ${PATTERN_NOTES}`);
-    const e = 24 * i, notes = w.at;
+    const e = 24 * i;
     const nb: number[] = [];
     for (const n of p.notes) nb.push(n & 0xff, n >>> 8 & 0xff, n >>> 16 & 0xff, n >>> 24 & 0xff);
-    w.raw(nb);
-    const name = w.at;
-    w.text(ascii(p.name, PNAME), ascii(p.name, PNAME).length + 1);
-    if (w.at > 0xffff) throw new Error('the factory patterns outgrow their 16-bit offsets');
+    const key = nb.join(',');
+    let notes = runs.get(key);
+    if (notes === undefined) { notes = w.at; runs.set(key, notes); w.raw(nb); }
     w.set32(e, p.identity >>> 0);
     w.set32(e + 4, parseInt(p.structure, 16));
     w.set16(e + 8, notes);
@@ -323,9 +328,12 @@ function patternSection(patterns: RegionPattern[]): number[] {
     w.bytes[e + 13] = p.swing;
     w.bytes[e + 14] = p.dir;
     w.set32(e + 16, p.gate | 0);
-    w.set16(e + 20, name);
     w.set16(e + 22, crc16(nb));
   });
+  const base = w.at;
+  w.raw(pool.bytes);
+  if (w.at > 0xffff) throw new Error('the factory patterns outgrow their 16-bit offsets');
+  names.forEach((name, i) => w.set16(24 * i + 20, base + pool.at.get(name)!));
   return w.bytes;
 }
 
