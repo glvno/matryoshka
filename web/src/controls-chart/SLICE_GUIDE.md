@@ -18,7 +18,7 @@ S7 MENU and GLO, S8 cards, sandbox and palette. This guide is for whoever writes
 | `modern/common.ts` | The machine that every slice shares: buttons and keys (held, used marks), the held layers' moment, a locked layer, the verbs' page of keys, the cards (help sheet, SAVE CHANGES?, quick start), the transport, ARP's fill, GLO's 2 s hold, the GLO and EDIT layer page, the hold ring, notes. |
 | `modern/fires.ts` | What an effect does beyond its row: marks, eats, the knobs an every-pass row acts on. |
 | `modern/compose.ts` | The slice contract (below) and `compose`, which builds a chart from the machine, the translated rows and the slices. |
-| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2. |
+| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2, `device.ts` is S3. |
 | `modern/modern.ts` | The charts by name, the button groups, the fixtures, and each chart's agreement runs. |
 | `firmware/test/statechart_agree.c` | The firmware side of the agreement run: the host panel core, fixtures by name, one `O` line of state per event and `F` lines for the fixture's data. |
 
@@ -39,6 +39,7 @@ A slice is a `Slice` object:
   - `cond.<name>`: a `BIND_CONDITIONS` condition that its state decides (`hand`, `step_on`, `oct_banks` ...);
   - `hasLayer:<BUTTON>`: that button's held layer shows here (`controls.h` HL_START for the page's help state);
   - `slice.keys@down <key>`: the page takes the key (it plays no note);
+  - `slice.takes@turn <knob>`: the page takes the turn before the knobs' table (S3: learn mode's K1..K4);
   - `sem.*`: facts that `fires.ts` reads (`sem.rowKey` ...).
 
   When several slices give a def of the same name, `compose` ORs them together. A def that no slice gives is false.
@@ -50,6 +51,11 @@ A slice is a `Slice` object:
   - If the target slice is not in the chart, the chart ends at the exit, and the checker counts the exit as leaving.
 - **`quiet`**: the slice's part of rest (nothing pending).
 - **`conds`**: the data conditions (`@name`) it reads. The fixture's `env` sets them.
+- **`home`** (optional): where HOME taps lead, on the slice that has it (S3's device page with no list). A chart
+  without it checks escape through the exit `S3:home`.
+- **`starts`** (optional): more states the slice starts in, for an entry from a slice not written yet (S3: learn mode,
+  which the menu's LEARN row turns on). The join check replaces them with the real entries.
+- **`learn`** (optional): learn mode can be on here. The machine then has its `learn` region, which outlives the page.
 
 The machine's state crosses every exit unchanged: the held set, marks, lock, cards, transport and fill.
 

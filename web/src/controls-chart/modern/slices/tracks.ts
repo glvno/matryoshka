@@ -31,7 +31,7 @@ export function tracks(a: Alphabet): Slice {
     pages: [{ state: 'TRACKS', cls: 'env' }],
     regions: [DFPG, BACK],
     defs: {
-      'cond.oct_banks': and(ON, '@octBanks'),
+      'cond.oct_banks': and(ON, '@octBanks'), 'cond.undo': ON,
       // the held layers on TRACKS (controls.h HL_START for ENVIRONMENT; FX and EDIT list nothing here)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'REC', 'SEL', 'SAVE', 'GLO', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
     },

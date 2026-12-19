@@ -46,7 +46,8 @@ export interface Machine {
   downS: (b: string) => string;
 }
 
-export function machine(a: Alphabet): Machine {
+/** learn: some slice of the chart enters learn mode (S3: a device page, where the menu's LEARN row turns it on) */
+export function machine(a: Alphabet, learn = false): Machine {
   const B = a.buttons, has = (b: string) => B.includes(b);
   const lockable = HL_ORDER.filter((b) => b !== 'HOME' && has(b));
   const layered = HL_ORDER.filter((b) => has(b) && FLAG[b] !== 'none');   // a layer whose moment marks a used flag
@@ -335,6 +336,21 @@ export function machine(a: Alphabet): Machine {
     ] : [],
   };
 
+  // ---- learn mode (D-939, midi_learn.c): entered from the menu's LEARN row (S7) on a device page or TRACKS, it outlives the
+  // page: waiting for a knob (K1..K4 turned there pick their row, learn_knob: `slice.takes@turn K`), then for a MIDI control
+  // (the row picked takes MIDI: the page's `sem.learnRow`, else it still waits for a knob). HOME's release ends it (learn_end) instead of
+  // its own job; LEARN_MS without a step ends it too, longer than any path here
+  const LEARN: Region = {
+    id: 'learn', owner: 'machine', states: ['off', 'knob', 'midi'], initial: 'off',
+    on: !learn ? [] : [
+      ...(has('HOME') ? [{ on: 'release HOME', from: ['knob', 'midi'], if: fires('edges.learn_end', 'release HOME'), to: 'off' }] : []),
+      ...a.knobs.filter((n) => /^K[1-4]$/.test(n)).flatMap((n): Transition[] => [
+        { on: `turn ${n}`, from: ['knob'], if: and(`#slice.takes@turn ${n}`, '#sem.learnRow'), to: 'midi', do: ['learn_row'] },
+        { on: `turn ${n}`, from: ['knob'], if: and(`#slice.takes@turn ${n}`, '!#sem.learnRow'), do: ['learn_row'] },
+      ]),
+    ],
+  };
+
   // ---- a key's note: no row took it and no page took it (panel_key after bind_keys)
   const NOTES: Region = {
     id: 'notes', owner: 'machine', states: ['-'], initial: '-', multi: true,
@@ -348,6 +364,7 @@ export function machine(a: Alphabet): Machine {
     return v === 'press' && (b === 'OCT-' || b === 'OCT+') ? and(open(e), not(pair(b))) : open(e);
   };
   const there = (t: string, e: string): Guard => {
+    if (t === 'knobs') return `!#slice.takes@${e}`;                 // (a page took the turn first: learn mode's knobs)
     if (t !== 'edges') return TRUE;
     const [v, b] = e.split(' ');
     if (lockable.includes(b)) return `!lock:${b}`;                  // a locked button's edges are masked
@@ -359,7 +376,7 @@ export function machine(a: Alphabet): Machine {
   const conds: Record<string, Guard> = {
     help: helpUp, locked: lockable.length ? '!lock:none' : FALSE, layer_held: lockable.length ? and('lock:none', lockedHeld) : FALSE,
     paged: '!verb:p0', verb_held: verbHeld, live_keys: noHelp, rec_white: has('SEQ') ? and(noHelp, not(held('SEQ'))) : noHelp,
-    undo: TRUE, sb: FALSE, menu_page: FALSE, list: FALSE, learning: FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
+    sb: FALSE, menu_page: FALSE, learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
     // (a key alone: no button held, a locked layer's counting, and no card; SONG's keys, D-1982)
     keys_free: and(...B.map((b) => not(held(b))), noHelp),
@@ -380,12 +397,13 @@ export function machine(a: Alphabet): Machine {
     { id: 'patch_save', kind: 'job', doc: 'SAVE CHANGES? answered SAVE: saved, then the next patch' },
     { id: 'play_toggle', kind: 'job', doc: 'PLAY under a card: the transport starts or stops' },
     { id: 'menu_open', kind: 'job', doc: 'GLO tapped: the menu' },
+    ...(learn ? [{ id: 'learn_row', kind: 'job' as const, doc: 'learn mode: the row the knob turns waits for a MIDI control' }] : []),
   ];
 
   // rest: nothing held or pending; a locked layer, a latched fill, the transport running are modes, not pending
   const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none', 'glo:idle', 'fill:off|latched',
     lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
-  const regions = [...B.map(button), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER, RING, NOTES];
+  const regions = [...B.map(button), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER, RING, ...(learn ? [LEARN] : []), NOTES];
 
   const context = (page: Context['page'], cond: Context['cond'], exits: Context['exits']): Context => ({
     page, cond, buttons: B, keys: a.keys, knobs: a.knobs, held, fresh, runs: runs as Context['runs'], there: there as Context['there'],
