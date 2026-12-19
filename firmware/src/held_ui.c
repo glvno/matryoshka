@@ -215,8 +215,9 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         }
         hv_page(g1s.lay_pg + 1u, 2u);
     }
-    if (b == HL_EDIT && mod >= 0 && (help_state() == HS_DRUM || help_state() == HS_ROLL)) {   /* EDIT on STEPS: the pattern's
-                                                     * tools, ALGO: the pattern store's */
+    if (b == HL_EDIT && mod >= 0 && page == PAGE_SEQ) {   /* EDIT on STEPS (a take, step record too: its knobs work there,
+                                                     * controls.h edit_knobs): the pattern's tools, ALGO: the pattern
+                                                     * store's */
         if (edit_pg()) {                            /* (a knob that moves things: "< >", turn it either way) */
             hv_put(0, 0, "LOAD", "< >", 0);
             hv_put(1, 0, "KEEP", "< >", 0);
@@ -370,7 +371,7 @@ static void hl_join(void)
  * knob's own (KNOB_HUE, the controls sheet's knobs); a row locked on the held step framed in the knob's colour. The label
  * top left, the value bottom right, always ivory. At the foot, a rule above them (2 px; the fours: a segment each, the
  * one showing lit). No button name and no buttons: the controls sheet lists them. A bar without knobs (a drum row's
- * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart */
+ * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart (the knob row never: empty cells) */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(b & 0xFFu, eb, tag);
@@ -409,7 +410,8 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
     }
     tw = nc ? 0u : text_w(&FONT_S, tag, -1) + 6u;   /* (no button's name: D-1946) */
     ty = y0 + 3u;
-    h = nc ? (band ? HV_SL_H + 2u : HV_KNOB_H) : 0u;
+    h = band ? HV_SL_H + 2u : nc ? HV_KNOB_H : 0u;  /* (the knob row its own height, even with no knob: never down over the
+                                                     * grid) */
     for (y = y0; y < (draw ? (h ? y0 + h : 240u) : y0 + 1u); y++) {
         row = lcd_line;
         line = 0;

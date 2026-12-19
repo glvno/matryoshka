@@ -8055,6 +8055,7 @@ int main(void)
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
+    edit_rec_suite();                                   /* (EDIT held in a take or step record: the grid and its knob row) */
     head_dash_suite();                                  /* (D-1954: every header section's dash row) */
     toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
     card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
