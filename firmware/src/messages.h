@@ -29,6 +29,7 @@
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
 #define MSG_NONE_PATCHES_M "NO PRESETS HERE"                /* MODERN: only why, no CLASSIC gesture (D-1978) */
+#define MSG_ONE_TRACK "ONE TRACK"                      /* MODERN: PRESET on STEPS, a patch of one Steps track (D-1997) */
 #define MSG_OLD_PATCH_M "OLD PATCH"
 #define MSG_NONE_YET_M "NO PRESETS YET"
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */

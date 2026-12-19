@@ -140,7 +140,7 @@ static void observe(int id)
     ah = fnv32(0x811C9DC5u, &am, sizeof am);
     for (k = 0; k < (uint32_t)mlen; k++)
         ons += (mlog[k][0] & 0xF0u) == 0x90u;
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -148,7 +148,7 @@ static void observe(int id)
              param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms,
              (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
              (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
-             (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0));
+             (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk);
     (void)!write(1, line, strlen(line));
 }
 
@@ -264,6 +264,7 @@ static void setup(const char *fixture)
             printf("F kind.%s %u\nF job.%s %d\n", PN[i], (unsigned)eng_button_kind(PB[i]), PN[i], panel_btn_job(PB[i]) ? 1 : 0);
         printf("F fxTakes %d\nF fxTarget %d\n", !sb_on && (fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0))),
                d < pg_ndev);
+        printf("F tracks %d\n", eng_steps_count() > 1);   /* (PRESET on STEPS: another track, or ONE TRACK, D-1997) */
     }
 }
 

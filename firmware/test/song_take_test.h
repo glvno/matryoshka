@@ -87,7 +87,7 @@ static void song_take_suite(void)
     head_layout(&h);
     check("SONG take: REC stopped, COUNT-IN 1: it counts in with the transport held, COUNT-IN in the header's message, the "
           "header SONG 1 REC, nothing written yet", !eng_transport_running() && eng_once_state() == 1 && song_rec == 1u
-          && msg_until && !strncmp(msg_text, MSG_COUNT_IN, strlen(MSG_COUNT_IN)) && !strcmp(h.a, "SONG 1 REC") && !h.off
+          && msg_until && !strncmp(msg_text, MSG_COUNT_IN, strlen(MSG_COUNT_IN)) && !strncmp(h.b, "SONG 1 REC:", 11) && !h.off
           && eng_song_len(0) == 0);
     on = off = 0;
     for (i = 0; i < 8000u && !eng_transport_running(); i++) {
@@ -103,8 +103,9 @@ static void song_take_suite(void)
              (unsigned)on, (unsigned)off);
     check(m, on > 0u && off > 0u && eng_transport_running());
     head_layout(&h);
-    check("  .. its first pass is the take's first entry, P01 once; SONG 1 REC on screen; the entry has the playhead's lit "
-          "column and a red tick; REC lit", take_is((const uint8_t[]){0}, 1) && song_rec == 3u && on_screen("SONG 1 REC")
+    check("  .. its first pass is the take's first entry, P01 once; SONG 1 REC in the header (under COUNT-IN's message while "
+          "it shows, D-1976); the entry has the playhead's lit column and a red tick; REC lit", take_is((const uint8_t[]){0}, 1)
+          && song_rec == 3u && !strncmp(h.b, "SONG 1 REC:", 11) && (msg_until || on_screen("SONG 1 REC"))
           && take_tick(0) == C_RED && song_cell(3, 0) != song_cell(3, 1) && take_rec_lit());
     held_snap("song-take-first");
     ok = take_run(1);
@@ -167,7 +168,7 @@ static void song_take_suite(void)
     later(100u);
     head_layout(&h);
     check("  PLAY: the transport stops and the take ends; the song is on (SONG 1), the take's first entry (entry 1) in the "
-          "dotted frame, REC dark", !eng_transport_running() && !song_rec && eng_song() == 1 && !strcmp(h.a, "SONG 1")
+          "dotted frame, REC dark", !eng_transport_running() && !song_rec && eng_song() == 1 && !strncmp(h.b, "SONG 1:", 7)
           && px(seq_grid_x(0) - 1u, GRID_Y + 1u) == P_SKY && take_tick(0) != C_RED && !take_rec_lit() && take_is(F, 5));
     held_snap("song-take-play-end");
     tap_home_oct(0);
@@ -194,7 +195,7 @@ static void song_take_suite(void)
     head_layout(&h);
     snprintf(m, sizeof m, "  REC while the song plays (entry 1, P01): the take waits for the end of the pass, REC blinking (lit %u, "
              "dark %u); SONG 1 REC; the song off, nothing written yet", (unsigned)on, (unsigned)off);
-    check(m, song_rec == 2u && on && off && !strcmp(h.a, "SONG 1 REC") && eng_song() == 0 && take_is(F, 5) && e == 0);
+    check(m, song_rec == 2u && on && off && !strncmp(h.b, "SONG 1 REC:", 11) && eng_song() == 0 && take_is(F, 5) && e == 0);
     held_snap("song-take-wait");
     ok = take_run(1);
     snprintf(m, sizeof m, "  .. the pass ends: the pattern that played loops on and is entry 6, after the last: %s", take_text());
@@ -203,7 +204,7 @@ static void song_take_suite(void)
     later(50u);
     head_layout(&h);
     check("  REC again: the take ends, the pattern loops on, the song off (SONG 1 OFF)", !song_rec && eng_transport_running()
-          && eng_song() == 0 && !strcmp(h.a, "SONG 1 OFF") && eng_song_len(0) == 6);
+          && eng_song() == 0 && !strncmp(h.b, "SONG 1 OFF:", 11) && eng_song_len(0) == 6);
     n0 = eng_song_len(0);
     blocks(400);
     later(20u);

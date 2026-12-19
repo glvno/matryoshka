@@ -142,14 +142,16 @@ export function steps(a: Alphabet): Slice {
       // (REC tapped with the transport running: a take, sr_rec_tap)
       'edges.step_record': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'record' } }, { if: 'transport:running', exit: { slice: 'S6', entry: 'take' } }],
       'keys.step_record_at': { slice: 'S5', entry: 'at' },
-      // (PLAY + a black key: that pattern, PRESET loads nothing here, the owner 2026-12-18)
+      // (PLAY + a black key: that pattern, the owner 2026-12-18)
       'keys.loop_key': 'pattern n',
+      // (PRESET: the next track, armed, a step held or in hand let go; one track: ONE TRACK, nothing changes, D-1997)
+      'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'STEPS' } },
     leave: { step: 'none', clear: 'idle', lpg: 'off' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', `step:none|${hands.join('|')}`),
-    conds: ['drum'],
+    conds: ['drum', 'tracks'],
   };
 }

@@ -998,11 +998,6 @@ static void drum_bank_step(int32_t d)
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
     uint32_t n = drum_rows_now(map, row), i = 0, end;
     char m[40], name[16], *q;
-    if (page == PAGE_SONG) {                        /* (MODERN's SONG: the next or previous eight patterns, D-1980) */
-        song_row = (uint8_t)clampi((int32_t)song_row + 8 * d, 0, ENG_PATTERNS - 1);
-        ui_rows();
-        return;
-    }
     if (!drum_shown(n, &i))
         return;
     drum_bank = seq_view = (uint8_t)clampi((int32_t)(page == PAGE_SEQ ? seq_view_in(n) : drum_bank_in(n)) + d, 0,
@@ -1448,7 +1443,10 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 rel &= ~(uint32_t)OCT_BTNS;
             break;
         case BF_EDGES_STEPS_PAGE:                   /* a long track's steps, 16 at a time (one page of steps: nothing to
-                                                     * page to, D-249) */
+                                                     * page to, D-249); CLASSIC's alone: MODERN's ALGO moves the cursor
+                                                     * (D-1998) */
+            if (ctl_modern)
+                break;
             if (seq_module() >= 0 && seq_len(seq_module()) <= 16)
                 ui_msg(MSG_ALL_STEPS_SHOWN, NUDGE_MS);
             else if (t & (1u << BTN_OCT_DOWN))
@@ -1685,8 +1683,9 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        case BF_KNOBS_NO_PRESETS: ui_msg(MSG_NONE_PATCHES_M, 1500); break;   /* (MODERN's STEPS and TRACKS: only why, D-1978;
-                                                     * PLAY + a black key picks the pattern there) */
+        case BF_KNOBS_NO_PRESETS: ui_msg(MSG_NONE_PATCHES_M, 1500); break;   /* (MODERN's TRACKS: only why, D-1978; PLAY + a
+                                                     * black key picks the pattern there) */
+        case BF_KNOBS_LEVEL: seq_level(st[6]); break;   /* (MODERN: STEPS the track, SONG the song, D-1997) */
         case BF_KNOBS_DEVICE_PRESET:                /* the focused device's presets (#198; a module has none), loaded as it
                                                      * turns; in sandbox mode the editor's Live holds it */
             if (sb_on)
@@ -1789,10 +1788,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             ui_dirty = 2;
             break;
         }
-        case BF_KNOBS_STEPS_PAGE:                   /* MODERN: ALGO on STEPS, the next 16 steps (D-1932); one page of steps:
-                                                     * nothing, the header's one bar says so (D-1945) */
-            seq_page_step(st[1] > 0 ? 1 : -1);
-            break;
+        case BF_KNOBS_CURSOR: sr_move(seq_module(), st[1]); break;   /* MODERN: ALGO on STEPS, the cursor a step a click,
+                                                     * the page following it (D-1998) */
         case BF_KNOBS_SR_SELECT: sr_knob(st[1]); break;    /* (MODERN: ALGO is step record's cursor) */
         case BF_KNOBS_SHIFT:                        /* (D-848) */
             if (st[1])

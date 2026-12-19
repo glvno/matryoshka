@@ -151,10 +151,11 @@ static void song_suite(void)
     later(NUDGE_MS + 100u);
     head_layout(&h);
     song_snap("song-empty");
-    check("MODERN's SONG, an empty song: sixteen empty places, no cursor column; the header SONG 1 OFF > 1-16 (a gold dash per "
-          "row, P01's lit; one sky dash); PATTERN P01, SHIFT 0, TIMES 1X, BARS 0; no hint line, no footer",
-          song_cell(3, 1) != C_CUR && song_cell(3, 2) != C_CUR && song_cell(3, 1) == song_cell(3, 2) && !strcmp(h.a, "SONG 1 OFF")
-          && !strcmp(h.b, "1-16") && h.nd == 8u && h.cd == 0u && h.ng == 1u && h.cg == 0u && on_screen("PATTERN") && on_screen("P01")
+    check("MODERN's SONG, an empty song: sixteen empty places, the cursor on the first (D-1998); the header P01 > SONG 1 OFF: "
+          "1-16 (a gold dash per row, P01's lit; one sky dash); PATTERN P01, SHIFT 0, TIMES 1X, BARS 0; no hint line, no footer",
+          song_cell(3, 0) == C_CUR && song_cell(3, 1) != C_CUR && song_cell(3, 2) != C_CUR && song_cell(3, 1) == song_cell(3, 2)
+          && !strcmp(h.a, "P01") && !strcmp(h.b, "SONG 1 OFF: 1-16") && h.nd == 8u && h.cd == 0u && h.ng == 1u && h.cg == 0u
+          && on_screen("PATTERN") && on_screen("P01")
           && on_screen("TIMES") && on_screen("BARS") && song_no_foot() && !song_keys_off());
 
     /* the keys alone, STEPS' drum grid one level up (the owner, 2026-12-18): a white key switches the selected row's entry
@@ -264,7 +265,8 @@ static void song_suite(void)
     tap(BTN_HOME);
     later(100u);
     head_layout(&h);
-    check("  HOME: let go, the page stays; the header SONG 1 again", song_hand < 0 && page == PAGE_SONG && !strncmp(h.a, "SONG 1", 6));
+    check("  HOME: let go, the page stays; the header the selected row and SONG 1 again", song_hand < 0 && page == PAGE_SONG
+          && h.a[0] == 'P' && !strncmp(h.b, "SONG 1", 6));
     song_snap("song-keys");
 
     /* SAVE + a white key: the entry touched last copied over entry n, one after the last: added (D-1986) */
@@ -294,11 +296,19 @@ static void song_suite(void)
     k = song_row;
     tap(BTN_OCT_UP);
     later(100u);
-    check("  REC + white key 1 held 2 s: nothing deleted, nothing records; OCT+: the next eight rows, P09..P16 (the row eight "
-          "on)", ok && song_row == (uint32_t)k + 8u && on_screen("P09") && on_screen("P16") && !song_keys_off());
+    check("  REC + white key 1 held 2 s: nothing deleted, nothing records; OCT+: the keys' octave alone, the rows as they were "
+          "(D-2000)", ok && song_row == (uint32_t)k && octave == 1 && !on_screen("P09") && !song_keys_off());
     tap(BTN_OCT_DOWN);
     later(100u);
-    check("  OCT-: P01..P08 again", song_row == (uint32_t)k && on_screen("P01"));
+    for (i = 0; i < 8u; i++)
+        enc(0, 1);
+    later(100u);
+    ok = song_row == (uint32_t)k + 8u && on_screen("P09") && on_screen("P16") && !song_keys_off();
+    for (i = 0; i < 8u; i++)
+        enc(0, -1);
+    later(100u);
+    check("  OCT-: the octave back; SELECT eight clicks: the next eight rows, P09..P16 (the row eight on); back: P01..P08",
+          ok && octave == 0 && song_row == (uint32_t)k && on_screen("P01"));
 
     /* SEQ + REC twice clears the song; undo brings it back (D-1950, D-1987) */
     n0 = eng_song_len(0);
@@ -326,7 +336,7 @@ static void song_suite(void)
     ui_dirty = 2;
     later(100u);
     head_layout(&h);
-    ok = !strcmp(h.a, "SONG 1 OFF");
+    ok = !strcmp(h.b, "SONG 1 OFF: 1-16");
     held_down(BTN_PLAY, 40u);
     ct_key(ct_white(1), 1);
     ct_key(ct_white(1), 0);
@@ -334,7 +344,7 @@ static void song_suite(void)
     later(100u);
     head_layout(&h);
     check("  stopped, SONG 1 OFF; PLAY + white key 2: the song on (SONG 1), entry 2 in the dotted frame, the transport still "
-          "stopped", ok && eng_song() == 1 && song_cur == 1u && !strcmp(h.a, "SONG 1") && !eng_transport_running()
+          "stopped", ok && eng_song() == 1 && song_cur == 1u && !strcmp(h.b, "SONG 1: 1-16") && !eng_transport_running()
           && px(seq_grid_x(1) - 1u, GRID_Y + 1u) == P_SKY);
     tap(BTN_PLAY);
     blocks(20);
@@ -404,7 +414,7 @@ static void song_suite(void)
     head_layout(&h);
     snprintf(m, sizeof m, "  SONG, song 1 playing: PLAY held names the songs (S1 lit, an empty one dim); + black key 3: %s, "
              "song 3 shown and on (%s)", msg_until ? msg_text : "-", h.a);
-    check(m, ok && song_sel == 2u && eng_song() == 3 && msg_until && !strcmp(msg_text, "SONG 3 NEXT") && !strcmp(h.a, "SONG 3"));
+    check(m, ok && song_sel == 2u && eng_song() == 3 && msg_until && !strcmp(msg_text, "SONG 3 NEXT") && !strcmp(h.b, "SONG 3: 1-16"));
     held_snap("song-pick-next");
     ok = song_until(5);
     check("  .. at the end of the pass song 3 plays from its first entry (P06)", ok && eng_song_entry((uint32_t)seq_module()) == 0);
@@ -417,7 +427,7 @@ static void song_suite(void)
     head_layout(&h);
     k = eng_pattern_playing((uint32_t)seq_module());
     check("  PLAY + black key 3 again: SONG 3 OFF, the pattern of the entry playing loops", eng_song() == 0 && eng_pattern() == k
-          && !strcmp(h.a, "SONG 3 OFF") && song_whole_diff() == 0u);
+          && !strcmp(h.b, "SONG 3 OFF: 1-16") && song_whole_diff() == 0u);
     for (i = 0; i < 400u; i++)
         blocks(1);
     check("  .. and goes on looping past the pass's end", eng_pattern_playing((uint32_t)seq_module()) == k && eng_song() == 0);
@@ -445,10 +455,15 @@ static void song_suite(void)
         blocks(1);
     later(100u);
     k = eng_pattern_playing((uint32_t)seq_module());
+    n0 = (int)seq_trk;
     enc(6, 1);
     later(100u);
-    check("  STEPS, the song playing: PRESET one click loads nothing and says only why, NO PRESETS HERE (D-1978); the song "
-          "plays on", eng_song() == 1 && eng_pattern_queued((uint32_t)seq_module()) < 0 && !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    ok = (int)seq_trk == (n0 + 1) % eng_steps_count() && seq_mod_armed(seq_module());
+    enc(6, -1);
+    later(100u);
+    check("  STEPS, the song playing: PRESET one click shows the next track, armed, and back (D-1997); the song plays on, no "
+          "pattern queued", ok && (int)seq_trk == n0 && eng_song() == 1 && eng_pattern_queued((uint32_t)seq_module()) < 0
+          && !msg_until);
     later(1600u);
     e = k == 2 ? 3 : 2;
     held_down(BTN_PLAY, 40u);
@@ -544,9 +559,9 @@ static void song_suite(void)
         ui_dirty = 2;
         later(100u);
         head_layout(&h2);
-        snprintf(m, sizeof m, "  .. the track muted (its name and MUTED wider): %s > %s, never cut", h2.a, h2.b);
-        snprintf(want, sizeof want, "P5: 1-%d", l3);
-        check(m, strstr(h2.a, "MUTED") && !strcmp(h2.b, want) && on_screen(want));
+        snprintf(m, sizeof m, "  .. the track muted: MUTED in the band under the grid, the header whole: %s > %s", h2.a, h2.b);
+        snprintf(want, sizeof want, "PATTERN 5: 1-%d", l3);
+        check(m, strstr(band_text(), "MUTED") && !strstr(h2.a, "MUTED") && !strcmp(h2.b, want) && on_screen(want));
         eng_steps_mute(m0, 0);
         ui_dirty = 2;
         later(100u);
@@ -598,15 +613,21 @@ static void song_suite(void)
     eng_song_set(1);
     tap(BTN_SEQ);
     later(100u);
+    lcd_px = 0;
     enc(6, 1);
-    check("  SONG, stopped: PRESET one click loads nothing, says only why (NO PRESETS HERE); song 1 stays",
-          page == PAGE_SONG && song_sel == 0u && eng_song() == 1 && msg_until && !strcmp(msg_text, MSG_NONE_PATCHES_M));
-    later(1600u);
+    ok = song_partial_ok();
+    head_layout(&h);
+    snprintf(m, sizeof m, "  SONG, stopped: PRESET one click shows song 2, not on (%s > %s, %u px); song 1 still on (D-1997)",
+             h.a, h.b, (unsigned)song_px);
+    check(m, ok && page == PAGE_SONG && song_sel == 1u && eng_song() == 1 && !msg_until && !strcmp(h.b, "SONG 2 OFF: 1-16"));
+    enc(6, -1);
+    later(100u);
+    check("  PRESET back: song 1, on", song_sel == 0u && eng_song() == 1);
     (void)eng_song_put(2, 0, 2, 0);                     /* (song 3: P03, P07 now) */
     pt_play_black(2);
     head_layout(&h);
     check("  stopped, PLAY + black key 3: song 3 shown and on, the transport stopped, no message (the header says it)",
-          song_sel == 2u && eng_song() == 3 && !eng_transport_running() && !msg_until && !strcmp(h.a, "SONG 3"));
+          song_sel == 2u && eng_song() == 3 && !eng_transport_running() && !msg_until && !strcmp(h.b, "SONG 3: 1-16"));
     held_down(BTN_PLAY, 40u);
     ct_key(ct_white(1), 1);
     ct_key(ct_white(1), 0);
@@ -616,28 +637,42 @@ static void song_suite(void)
     pt_play_black(2);
     head_layout(&h);
     check("  .. entry 2 in the dotted frame, PLAY + black key 3 again: SONG 3 OFF, entry 2's pattern (P07) picked",
-          ok && eng_song() == 0 && eng_pattern() == 6 && eng_pattern_playing((uint32_t)seq_module()) == 6 && !strcmp(h.a, "SONG 3 OFF"));
+          ok && eng_song() == 0 && eng_pattern() == 6 && eng_pattern_playing((uint32_t)seq_module()) == 6 && !strcmp(h.b, "SONG 3 OFF: 1-16"));
     while (eng_song_len(2) > 0)
         (void)eng_song_delete(2, 0);
     pt_play_black(0);
 
-    /* ALGO: 16 entries on, up to the screen the song's end is on; the header's two sections (D-1988) */
+    /* ALGO: the cursor a place a click; past the 16th, 17-32; past one after the last entry, the first (D-1998) */
     while (eng_song_len(0) < 20) {
         (void)eng_song_put(0, (uint32_t)eng_song_len(0), (uint32_t)eng_song_len(0) & 7u, 0);
     }
     song_row = 1;
+    song_to(0);
     ui_dirty = 2;
+    later(100u);
+    lcd_px = 0;
+    enc(1, 1);
+    ok = song_partial_ok() && song_cx == 1u && song_pg == 0u && song_cell(7, 1) == C_CUR && song_cell(7, 0) != C_CUR;
+    snprintf(m, sizeof m, "  ALGO one click: the cursor on place 2, its column alone redrawn (%u px)", (unsigned)song_px);
+    check(m, ok && song_px < 3000u);
+    for (i = 0; i < 14u; i++)
+        enc(1, 1);
     later(100u);
     lcd_px = 0;
     enc(1, 1);
     ok = song_partial_ok();
     head_layout(&h);
-    snprintf(m, sizeof m, "  ALGO one click: entries 17-32, the header SONG 1 > 17-32, two sky dashes, the second lit (%u px)",
+    snprintf(m, sizeof m, "  ALGO's 16th click: entries 17-32, the header P02 > SONG 1: 17-32, two sky dashes, the second lit (%u px)",
              (unsigned)song_px);
-    check(m, song_pg == 1u && !strcmp(h.b, "17-32") && h.ng == 2u && h.cg == 1u && ok);
+    check(m, song_cx == 16u && song_pg == 1u && !strcmp(h.b, "SONG 1: 17-32") && h.ng == 2u && h.cg == 1u && ok);
     song_snap("song-page2");
-    enc(1, 1);
-    check("  ALGO again: no further than the screen the song's end is on", song_pg == 1u);
+    for (i = 0; i < 5u; i++)
+        enc(1, 1);
+    later(100u);
+    check("  ALGO on: one after the last entry (21), then the first again", song_cx == 0u && song_pg == 0u);
+    for (i = 0; i < 16u; i++)
+        enc(1, 1);
+    later(100u);
     lcd_px = 0;
     enc(0, -1);
     ok = song_partial_ok();

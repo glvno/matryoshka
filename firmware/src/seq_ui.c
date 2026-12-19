@@ -389,8 +389,8 @@ static uint32_t drum_rows_now(uint8_t *map, uint8_t *row)
 static int drum_bank_oct(void)
 {
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
-    return (ctl_modern && page == PAGE_SONG) || ((page == 0 || page == PAGE_ENV) && drum_rows_now(map, row) > DRUM_KEYS);   /* (MODERN's
-                                                 * SONG: its eight rows of patterns, D-1980) */
+    return (page == 0 || page == PAGE_ENV) && drum_rows_now(map, row) > DRUM_KEYS;   /* (MODERN's SONG: the octave, its rows
+                                                 * SELECT's, D-2000) */
 }
 /* the rows of n the bank control pages here, list rows *first .. the end returned - 1: on the SEQ page the grid's 8 while
  * its list has more than 8, elsewhere (the lock view too: a device page, P2) the black keys' 11 while they reach more than
@@ -477,15 +477,22 @@ static void seq_name(uint32_t t, char *out)
     }
 }
 
-/* a page of the selected track that exists, a track that exists (after a patch change, a len change) */
+/* a page of the selected track that exists, a track that exists (after a patch change, a len change). MODERN: the cursor
+ * (sr_k, at rest too: step record writes at it) a step of the pattern, and the page shown its 16 (always on screen) */
 static void seq_clamp(void)
 {
-    int32_t pages;
+    int32_t pages, len;
     if (seq_trk >= (uint32_t)eng_steps_count())
         seq_trk = 0;
-    pages = (seq_len(seq_module()) + 15) / 16;
+    len = seq_len(seq_module());
+    pages = (len + 15) / 16;
     if (seq_pg >= pages)
         seq_pg = (uint8_t)(pages - 1);
+    if (ctl_modern) {
+        if (sr_k >= len)
+            sr_k = (uint8_t)(len - 1);
+        seq_pg = (uint8_t)(sr_k / 16u);
+    }
 }
 
 /* the roll (#241): pitch p on the selected row. The view moves only if p is off screen (or `jump`), to the fixed page
@@ -636,6 +643,8 @@ static void seq_select(uint32_t t)
     sr_stop();                                   /* (another track: step record ends, D-808) */
     seq_trk = (uint8_t)t;
     seq_pg = 0;
+    if (ctl_modern)
+        sr_k = 0;                                /* (MODERN: the cursor on the new track's first step) */
     seq_held = -1;
     seq_lpg = 0;
     seq_row = 0;
@@ -1136,7 +1145,10 @@ static void sr_clear(int mod, uint32_t k)
     sr_put(mod, k, k, 0);
 }
 
-/* the cursor d steps on (a negative d back), wrapping at the pattern's ends; the view shows its 16 steps (D-806) */
+/* where step record starts: CLASSIC the first step of the page shown, MODERN the cursor (always on screen, D-1998) */
+#define SR_HOME (ctl_modern ? (int)sr_k : seq_pg * 16)
+/* the cursor d steps on (a negative d back), wrapping at the pattern's ends; the view shows its 16 steps (D-806). MODERN:
+ * ALGO at rest too, one step a click (D-1998) */
 static void sr_move(int mod, int32_t d)
 {
     int32_t len = seq_len(mod), k = ((int32_t)sr_k + d) % len;
@@ -1868,7 +1880,7 @@ static void seq_page_step(int d)
     *q++ = '-';
     fmt_int(num, pg * 16 + 16);
     put(q, num)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: the header's right section shows the page, D-1945) */
+    if (!ctl_modern)                             /* (CLASSIC's OCT alone: MODERN's ALGO moves the cursor, D-1998) */
         ui_msg(m, 800);
     ui_dirty = ui_dirty < 2u ? 1 : 2;           /* (the grid redraws its cells in place) */
 }
@@ -1915,7 +1927,7 @@ static void seq_rec_off(void)
     ent_keys = 0;
     ui_dirty = 2;
     if (back)
-        sr_start(seq_pg * 16, -1);
+        sr_start(SR_HOME, -1);
 }
 
 /* the armed set becomes `mask` (#395: SEL on a device page or an environment row, the SEQ page's track), the editor's FM-1
@@ -1940,6 +1952,8 @@ static void seq_arm_shown(int opening)
     if (opening && seq_rec && t >= 0 && (uint32_t)t != seq_trk) {
         seq_trk = (uint8_t)t;
         seq_pg = 0;
+        if (ctl_modern)
+            sr_k = 0;
         seq_row = 0;
         seq_view = drum_bank;
         seq_held = -1;
@@ -2055,7 +2069,7 @@ static void sr_rec_tap(void)
     else if (seq_module() < 0)
         ui_msg("NO STEPS MODULE", 1000);
     else
-        sr_start(seq_pg * 16, -1);
+        sr_start(SR_HOME, -1);
 }
 
 /* REC held + white key n on the SEQ page (panel.c): step record from that step, stopped or running (in step record: the
@@ -3571,6 +3585,48 @@ static int seq_grid_off(int map, uint32_t r)
 #else
 #define seq_grid_off(map, r) 0
 #endif
+/* the cursor's tick (step record's; MODERN's cursor at rest and SONG's, D-1998): off the old column, onto column c (-1 none) */
+static void grid_cur_tick(int c)
+{
+    if (c == seq_grid_cur)
+        return;
+    if (seq_grid_cur >= 0)
+        lcd_fill(seq_grid_x((uint32_t)seq_grid_cur), GRID_CUR_Y, GRID_CW, 2, C_BG);
+    if (c >= 0)
+        lcd_fill(seq_grid_x((uint32_t)c), GRID_CUR_Y, GRID_CW, 2, P_SKY);
+    seq_grid_cur = (int8_t)c;
+}
+/* MODERN's band under the grid (D-1999): the track in view, its name with the arm circle (REC while it records), MUTED and
+ * the keys' octave after it, dim when muted; under it a dash per track, the one in view lit, as the header draws its
+ * dashes. Drawn only when what it shows changed (seq_band_sig, as drawn; the grid's whole redraw draws it), the line's
+ * field edge to edge, nothing cleared first */
+#define BAND_Y 227u                     /* (under the cursor's tick: the 13 rows to the foot) */
+static uint32_t seq_band_sig;
+static __attribute__((noinline)) void seq_band(int mod)
+{
+    char t[40], *q;
+    uint32_t n = (uint32_t)eng_steps_count(), w, x, a = seq_mod_armed(mod), muted = eng_steps_muted((uint32_t)mod),
+             sig = n | (uint32_t)seq_trk << 8 | a << 16 | (uint32_t)seq_rec << 17 | muted << 18 | (uint32_t)(octave + 4) << 20;
+    if (seq_grid_ok && sig == seq_band_sig)
+        return;
+    seq_band_sig = sig;
+    seq_name(seq_trk, t);
+    q = t + str_len(t);
+    if (a)
+        q = put(q, seq_rec ? " REC" : " " ARM_ON);
+    if (muted)
+        q = put(q, " MUTED");
+    *q = 0;
+    if (octave) {
+        *q++ = ' ';
+        oct_text(q);
+    }
+    text_bc(&FONT_XS, 6, BAND_Y, t, muted ? C_DIM : C_FG, C_BG, 234u, TA_LEFT);
+    w = n < 5u ? (42u - 2u * n) / n : 6u;        /* (the dash row, a dash per track 2 px apart, as the header's; its gaps
+                                                  * the ground the grid's whole redraw left) */
+    for (x = 0; x < n; x++)
+        lcd_fill(6u + x * (w + 2u), BAND_Y + FONT_XS.h, w, 240u - BAND_Y - FONT_XS.h, x == seq_trk ? P_SAND : P_DARK);
+}
 /* the frame around cell c (row * 16 + column), outside it: solid, or dotted (a dot every third pixel), in colour col */
 static void seq_grid_frame(int c, int dotted, uint16_t col)
 {
@@ -3730,14 +3786,15 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         seq_grid_gaps();
         if (tx < 240u)
             lcd_fill(tx, GRID_TICK_Y, GRID_CW, 3, C_BG);
-        if (cx < 240u)
+        if (cx < 240u && seq_grid_x((uint32_t)seq_grid_cur) != cx) {   /* (the cursor's tick: only where its column moved) */
             lcd_fill(cx, GRID_CUR_Y, GRID_CW, 2, C_BG);
+            seq_grid_cur = -2;
+        }
         for (r = 0; r < ENG_DRUM_ROWS; r++)
             for (i = 0; i < 16u; i++)
                 seq_grid_cell[r][i] = GRID_NONE;
         seq_grid_hf = seq_grid_ff = -1;
         seq_grid_tick = -2;
-        seq_grid_cur = -2;
         seq_grid_mark = 0;
     }
     if (full || !seq_grid_ok) {
@@ -3800,7 +3857,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             seq_grid_of = (uint8_t)(of ? seq_grid_of | 1u << r : seq_grid_of & ~(1u << r));
         }
         for (i = 0; i < 16u; i++) {
-            uint32_t s = seq_grid_state(cell[r][i], k0 + (int)i, len, pos, tint, sr_on && k0 + (int)i == sr_k);
+            uint32_t s = seq_grid_state(cell[r][i], k0 + (int)i, len, pos, tint, (sr_on || ctl_modern) && k0 + (int)i == sr_k);
             if ((locked >> i & 1u) && s != GRID_PAST && s != GRID_TIE && (hit >> i & 1u ? cell[r][i] > 1u : r == seq_row))
                 s |= GRID_LOCK;                  /* (on the step's hits; a step without one: the selected row's cell) */
             if (s != GRID_PAST && cell[r][i] > 1u && eng_note_drone(cell[r][i]))
@@ -3844,15 +3901,10 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             lcd_fill(seq_grid_x((uint32_t)tick), GRID_TICK_Y, GRID_CW, 3, C_ACC);
         seq_grid_tick = (int8_t)tick;
     }
-    tick = sr_on && sr_k >= k0 && sr_k < k0 + 16 ? sr_k - k0 : -1;
-    if (tick != seq_grid_cur) {                  /* step record's cursor tick: off the old column, onto the new */
-        if (seq_grid_cur >= 0)
-            lcd_fill(seq_grid_x((uint32_t)seq_grid_cur), GRID_CUR_Y, GRID_CW, 2, C_BG);
-        if (tick >= 0)
-            lcd_fill(seq_grid_x((uint32_t)tick), GRID_CUR_Y, GRID_CW, 2, P_SKY);
-        seq_grid_cur = (int8_t)tick;
-    }
+    grid_cur_tick((sr_on || ctl_modern) && sr_k >= k0 && sr_k < k0 + 16 ? sr_k - k0 : -1);
     seq_shown_pos = (int8_t)pos;
+    if (ctl_modern)
+        seq_band(mod);
     fmt_int(num, (int32_t)seq_trk + 1);
     p = put(line, "TRACK ");
     p = put(p, num);
@@ -3989,7 +4041,8 @@ static int16_t song_shown_run = -1;     /* the transport and the entry cued as t
 static uint8_t song_del_k;              /* ... the entry it asked for (MODERN: the song, SEQ + REC clearing it) */
 /* MODERN's SONG without a cursor (the owner, 2026-12-18: build/design/triage/song-map): STEPS' drum grid one level up */
 static uint8_t song_row;                /* the selected row: a pattern (0..63); the grid shows the eight it is among */
-static uint8_t song_pg;                 /* the 16 entries on screen (ALGO) */
+static uint8_t song_cx, song_pg;        /* the cursor, a place (ALGO, one a click, D-1998); the 16 entries on screen, its
+                                         * (song_to) */
 static int8_t song_held = -1;           /* the entry whose white key is down (the knob row's while it is), -1 none */
 static uint8_t song_hkey;               /* .. that key */
 static uint8_t song_used;               /* .. a knob turned meanwhile: its release switches nothing */
@@ -4005,6 +4058,12 @@ static uint8_t song_mark;               /* song_cur, the entry PLAY starts from,
 static uint32_t song_tgen;              /* .. the patch it began in (eng_generation) */
 
 static int song_len(void) { return eng_song_len(song_sel); }
+/* MODERN's SONG: the cursor on place k, its 16 on screen (D-1998) */
+static void song_to(int k)
+{
+    song_cx = (uint8_t)k;
+    song_pg = (uint8_t)(k / 16);
+}
 static int song_key(uint32_t n, int side);
 /* the entry the selected track plays in the song shown, -1 when that song does not play or the transport is stopped
  * (#582: stopped, no marker) */
@@ -4055,7 +4114,7 @@ static void song_prep(void)
     song_ok = 0;
     song_bank = 0xFFu;
     song_undo_key = 0;
-    song_pg = song_last = song_mark = 0;
+    song_cx = song_pg = song_last = song_mark = 0;
     song_hand = song_held = -1;
     song_row = (uint8_t)(eng_pattern() < 0 ? 0 : eng_pattern());
 }
@@ -4332,13 +4391,17 @@ static void song_knobs_m(const int32_t *st)
             song_done(1);
         }
         if (!st[1])
-            song_pg = (uint8_t)(t / 16);
+            song_to(t);
     } else {
         song_row = (uint8_t)clampi((int32_t)song_row + st[0] + st[2], 0, ENG_PATTERNS - 1);
         song_pen_sh = (int8_t)clampi(song_pen_sh + st[3], -ENG_SHIFT_MAX, ENG_SHIFT_MAX);
         song_pen = (uint8_t)(clampi((song_pen >> 6) + (st[4] > 0) - (st[4] < 0), 0, 3) << 6);
     }
-    song_pg = (uint8_t)clampi((int32_t)song_pg + st[1], 0, n < (int)ENG_SONG_LEN ? n / 16 : 3);
+    if (st[1]) {                                 /* ALGO: the cursor a place a click, round the places to one after the
+                                                  * last (the 64th: the last) */
+        n = n < (int)ENG_SONG_LEN ? n + 1 : n;
+        song_to((song_cx + n * 8 + st[1]) % n);
+    }
     ui_rows();
 }
 /* the knobs on the SONG page (panel.c panel_encoders): st[0..6] = SELECT, ALGO, K1..K4, PRESET */
@@ -4497,6 +4560,7 @@ static void song_cue_key(uint32_t n)
  * first entry (or the dotted frame); running, it starts from its first entry where the longest track's pass ends, SONG 3
  * NEXT. The key of the song that is on, again: the song off, and the pattern of the entry playing loops (stopped: of the
  * entry PLAY would have started from) */
+static void song_show(uint32_t s);
 static void song_pick(uint32_t s)
 {
     int mod = seq_module(), e;
@@ -4513,12 +4577,7 @@ static void song_pick(uint32_t s)
         eng_pattern_set(p);
         eng_song_set(0);
     } else {
-        if (song_sel != s) {
-            song_sel = (uint8_t)s;
-            song_pg = song_last = 0;
-            song_hand = song_held = -1;
-        }
-        song_cur = song_mark = 0;
+        song_show(s);
         eng_song_set(s + 1u);
         if (eng_transport_running()) {           /* (stopped: the header says SONG 3 already, D-1976) */
             char *q = put(seq_msg_buf, "SONG ");
@@ -4530,6 +4589,33 @@ static void song_pick(uint32_t s)
     m1_patch_patterns();
     m1_pattern_now();
     ui_rows();
+}
+/* song s shown on SONG (another: its cursor on the first place, nothing in hand), nothing framed to start from */
+static void song_show(uint32_t s)
+{
+    if (song_sel != s) {
+        song_sel = (uint8_t)s;
+        song_cx = song_pg = song_last = 0;
+        song_hand = song_held = -1;
+    }
+    song_cur = song_mark = 0;
+}
+/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: ONE TRACK), on SONG the next song,
+ * shown and edited but not turned on: PLAY + its black key does that (D-1997). In a take PRESET does nothing (D-1996) */
+static void seq_level(int32_t d)
+{
+    uint32_t n = page == PAGE_SONG ? ENG_SONGS : (uint32_t)eng_steps_count();
+    if (page != PAGE_SONG && n < 2u) {
+        if (n)
+            ui_msg(MSG_ONE_TRACK, 1000);
+        return;
+    }
+    if (page != PAGE_SONG)
+        seq_select((seq_trk + n * 8u + (uint32_t)d) % n);
+    else if (!song_rec) {
+        song_show((song_sel + n * 8u + (uint32_t)d) % n);
+        ui_rows();
+    }
 }
 /* PLAY held + black key n: SONG song n (song_pick); STEPS, TRACKS pattern n (OCT under PLAY: 8 on), the owner 2026-12-18 */
 static void song_loop_key(uint32_t n)
@@ -4578,7 +4664,7 @@ static void song_take_add(uint32_t p)
         (void)eng_song_put(song_sel, (uint32_t)len - 2u, ((uint32_t)e & 0xFFu) + 0x40u, 0);
         (void)eng_song_delete(song_sel, (uint32_t)len - 1u);
     }
-    song_pg = (uint8_t)((len - 1) / 16);
+    song_to(len - 1);
     song_done(1);
 }
 /* REC on SONG (bind_edges): a take begins, or REC again ends it. The take goes after the last entry. Stopped, the
@@ -4603,7 +4689,7 @@ static int song_take_tap(void)
     }
     song_hand = song_held = -1;
     song_last = 0;
-    song_pg = (uint8_t)(song_rec0 / 16u);
+    song_to(song_rec0);
     song_undo_key = 0;
     song_tgen = eng_generation();
     song_seen = (uint8_t)eng_song_passes();      /* (before the count: only passes that begin after it are counted) */
@@ -4665,7 +4751,7 @@ static void song_del_press(void)
             song_undo(0);
             while (song_len())
                 (void)eng_song_delete(song_sel, 0);
-            song_cur = song_pg = song_last = 0;
+            song_cur = song_cx = song_pg = song_last = 0;
             song_hand = -1;
             if (msg_until)
                 msg_until = fm1_ms;
@@ -4887,7 +4973,7 @@ static __attribute__((noinline)) void song_grid(int full)
             for (i = 0; i < 16u; i++)
                 seq_grid_cell[r][i] = GRID_NONE;
         seq_grid_hf = seq_grid_ff = -1;
-        seq_grid_tick = -2;
+        seq_grid_tick = seq_grid_cur = -2;
         seq_grid_mark = 0;
         song_bank = 0xFFu;
         song_rows = 0xFFu;
@@ -4921,7 +5007,8 @@ static __attribute__((noinline)) void song_grid(int full)
                 hk = row != 0xFFu ? (int)(row * 16u + i) : GRID_COLUMN + (int)i;
         }
         for (r = 0; r < ENG_DRUM_ROWS; r++) {
-            s = r == row ? code : k == play ? 0x80u : 0u;
+            s = r == row ? code : k == play ? 0x80u : k == (int)song_cx ? GRID_CUR : 0u;   /* (the cursor's column under the
+                                                  * entry playing's, D-2001) */
             if (s == seq_grid_cell[r][i])
                 continue;
             seq_grid_paint(r, i, s & ~SONG_COMB, seq_grid_cell[r][i] & ~SONG_COMB);
@@ -4952,6 +5039,7 @@ static __attribute__((noinline)) void song_grid(int full)
         seq_grid_tick = (int8_t)tick;
         song_tw = (uint8_t)tw;
     }
+    grid_cur_tick(song_cx >= k0 && song_cx < k0 + 16 ? song_cx - k0 : -1);
     rp = pl >= (int)lo && pl < (int)lo + 8 ? (uint32_t)pl - lo : 8u;
     rq = q >= (int)lo && q < (int)lo + 8 && q != pl ? (uint32_t)q - lo : 8u;
     if ((rp | rq << 4) != song_rows)             /* beside the names: coral, the pattern playing; dotted, the one queued */
@@ -5249,7 +5337,8 @@ static __attribute__((noinline)) void seq_frame(int whole, int foot)
     if (foot >= 0)
         seq_foot_due = 0;
 }
-/* the header's first level on STEPS and TRACKS: the track in view, a dash per track; muted: dim, with MUTED */
+/* the header's first level on TRACKS (and on STEPS with no Steps track): the track in view, a dash per track; muted: dim,
+ * with MUTED */
 static void seq_trk_head(head_t *h)
 {
     int mod = eng_steps_module(seq_trk);
@@ -5257,55 +5346,73 @@ static void seq_trk_head(head_t *h)
     h->nd = (uint8_t)eng_steps_count();
     h->cd = seq_trk;
     seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
-    if (page == PAGE_SEQ && mod >= 0 && seq_mod_armed(mod))   /* (STEPS has no footer: ARM, REC by the name, D-1946) */
-        put(h->a + str_len(h->a), seq_rec ? " REC" : ctl_modern ? " " ARM_ON : " ARM")[0] = 0;   /* (MODERN: the arm mark, D-1979) */
     if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
         h->off = 1;
         put(h->a + str_len(h->a), " MUTED")[0] = 0;
     }
-    if (page == PAGE_SEQ && octave) {            /* (STEPS has no footer: the octave by the name, D-1977) */
-        put(h->a + str_len(h->a), " ")[0] = 0;
-        oct_text(h->a + str_len(h->a));
+}
+/* the header's second section (seq_head): name (PATTERN 3, SONG 1 OFF; from its space k on, its first letter there, its
+ * short form: P3, S1 OFF), then the places on screen, PATTERN 3: 17-32. Where it fits, its width as with the widest
+ * digits, so ALGO's pages redraw that section alone; where it does not fit beside the first section: P3: 17-32 (D-1975) */
+static void seq_head_b(head_t *h, char *name, uint32_t k, int from, int to)
+{
+    char r[16], *q;
+    int32_t room = 240 - 14 * 2 - 12 - 2 * (int32_t)LK_AD - (int32_t)text_w(&FONT_H, h->a, -1), w;
+    q = put(r, ": ");
+    fmt_int(q, from);
+    q += str_len(q);
+    *q++ = '-';
+    fmt_int(q, to);
+    put(put(h->b, name), ": 00-00")[0] = 0;
+    w = (int32_t)text_w(&FONT_H, h->b, -1);
+    put(put(h->b, name), r)[0] = 0;
+    if (w <= room)
+        h->bmin = (uint8_t)w;
+    else if ((int32_t)text_w(&FONT_H, h->b, -1) > room) {
+        name[k] = name[0];
+        put(put(h->b, name + k), r)[0] = 0;
     }
 }
-/* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942). STEPS as a device page's, SELECT's and ALGO's
- * things alone (PLAY held names the patterns on the keys): the track in view (ARM / REC, MUTED: dim), a gold dash per row
- * of the grid's track (a drum list's rows; the roll's eight pitches on screen), the selected one lit > the pattern in view
- * and the steps on screen (PATTERN 1: 1-16, the owner 2026-12-18; in step record STEP 05/16), a sky dash per 16 steps,
- * the page on screen lit. SONG the
- * same (D-1988): SONG 1 (dim with OFF while the pattern plays instead), a gold dash per row on screen, the selected one
- * lit > the 16 entries on screen, a sky dash per 16. An entry held or in hand: ENTRY 05, a gold dash per entry on screen,
- * its own lit (SELECT then picks the next entry) */
+/* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942, D-1999). As a device page's, SELECT's and ALGO's
+ * things alone (PLAY held names the patterns on the keys; the track is in the band under the grid, seq_band): the
+ * selected row by its name (KICK, C3; SONG: P02), a gold dash per row (a drum list's rows; the roll's and SONG's eight on
+ * screen), the selected one lit > the pattern in view and the steps on screen (PATTERN 1: 1-16, the owner 2026-12-18; in
+ * step record STEP 05/16; SONG: SONG 1: 1-16, dim with OFF while the pattern plays instead, REC in a take), a sky dash
+ * per 16 steps, the page on screen (the cursor's) lit. SONG, an entry held or in hand: ENTRY 05, a gold dash per entry
+ * on screen, its own lit (SELECT then picks the next entry) */
 static void seq_head(head_t *h)
 {
     int mod = seq_module();
     char *q;
     h->mode = HM_DEV;
     h->ns = 1;
-    if (page == PAGE_SONG) {                     /* (SONG 1 > 1-16; ENTRY 05 > 1-16) */
+    if (page == PAGE_SONG) {                     /* (P02 > SONG 1: 1-16; ENTRY 05 > SONG 1: 1-16) */
         int n = song_len(), k0 = song_pg * 16, t = song_target();
         if (t >= 0) {
             put2(put(h->a, "ENTRY "), t + 1)[0] = 0;
             h->nd = (uint8_t)clampi(n - k0, 0, 16);
             h->cd = (uint8_t)(t >= k0 && t < k0 + 16 ? t - k0 : 0xFF);
         } else {
-            q = put(h->a, "SONG ");
-            *q++ = (char)('1' + song_sel);
-            if (song_rec)                        /* (a take, D-1995: SONG 1 REC) */
-                q = put(q, " REC");
-            else if ((h->off = (uint8_t)(eng_song() != song_sel + 1)) != 0)
-                q = put(q, MSG_OFF);
-            *q = 0;
+            put2(put(h->a, "P"), song_row + 1)[0] = 0;
             h->nd = 8;
             h->cd = song_row & 7u;
         }
-        h->ng = (uint8_t)(n < (int)ENG_SONG_LEN ? n / 16 + 1 : 4);   /* (ALGO's: a sky dash per 16 entries, the page on
-                                                  * screen lit) */
-        h->cg = song_pg;
-        fmt_int(h->b, k0 + 1);
-        q = h->b + str_len(h->b);
-        *q++ = '-';
-        fmt_int(q, k0 + 16);
+        {
+            char s[16];
+            q = put(s, "SONG ");
+            *q++ = (char)('1' + song_sel);
+            *q = 0;
+            if (song_rec)                        /* (a take, D-1995: SONG 1 REC) */
+                put(q, " REC")[0] = 0;
+            else if (eng_song() != song_sel + 1) {
+                h->off = 2;
+                put(q, MSG_OFF)[0] = 0;
+            }
+            h->ng = (uint8_t)(n < (int)ENG_SONG_LEN ? n / 16 + 1 : 4);   /* (ALGO's: a sky dash per 16 entries, the page
+                                                  * on screen lit) */
+            h->cg = song_pg;
+            seq_head_b(h, s, 4, k0 + 1, k0 + 16);
+        }
         return;
     }
     {                                            /* EDIT or GLO held on STEPS: their knobs in the knob row, the header names
@@ -5356,15 +5463,18 @@ static void seq_head(head_t *h)
             caps(h->b, pg->name, pg->nlen, 16);
         return;
     }
-    seq_trk_head(h);
-    if (mod < 0)
+    if (mod < 0) {
+        seq_trk_head(h);
         return;
+    }
     if (seq_map() >= 0) {                        /* (SELECT's: the drum list's rows, or the roll's eight on screen) */
         h->nd = seq_rl_n;
         h->cd = (uint8_t)(seq_rl_first() + seq_row);
+        seq_row_name(0, seq_row, h->a);
     } else {
         h->nd = 8;
         h->cd = seq_row;
+        seq_note_name(h->a, seq_grid_note(-1, seq_row))[0] = 0;
     }
     {                                            /* (ALGO's: a dash per 16 steps, the page on screen lit) */
         int len = seq_len(mod), last = seq_pg * 16 + 16;
@@ -5374,23 +5484,10 @@ static void seq_head(head_t *h)
             q = put2(put(h->b, "STEP "), (int)sr_k + 1);
             *q++ = '/';
             fmt_int(q, len);
-        } else {                                 /* (PATTERN 3: 17-32, the pattern in view, D-1975; where it fits, its
-                                                  * width as with the widest digits, so ALGO's pages redraw that section
-                                                  * alone; where it does not fit beside the track: P3: 17-32) */
-            char n[4], r[12];
-            int32_t room = 240 - 14 * 2 - 12 - 2 * (int32_t)LK_AD - (int32_t)text_w(&FONT_H, h->a, -1), w;
-            fmt_int(n, eng_pattern_playing((uint32_t)mod) + 1);
-            fmt_int(r, seq_pg * 16 + 1);
-            q = r + str_len(r);
-            *q++ = '-';
-            fmt_int(q, last < len ? last : len);
-            put(put(put(h->b, "PATTERN "), n), ": 00-00")[0] = 0;
-            w = (int32_t)text_w(&FONT_H, h->b, -1);
-            put(put(put(put(h->b, "PATTERN "), n), ": "), r)[0] = 0;
-            if (w <= room)
-                h->bmin = (uint8_t)w;
-            else if ((int32_t)text_w(&FONT_H, h->b, -1) > room)
-                put(put(put(put(h->b, "P"), n), ": "), r)[0] = 0;
+        } else {                                 /* (PATTERN 3: 17-32, the pattern in view, D-1975) */
+            char n[12];
+            fmt_int(put(n, "PATTERN "), eng_pattern_playing((uint32_t)mod) + 1);
+            seq_head_b(h, n, 7, seq_pg * 16 + 1, last < len ? last : len);
         }
     }
 }
@@ -5487,7 +5584,7 @@ static __attribute__((noinline)) uint32_t vp_shift(int mod, uint32_t w, uint32_t
     if (t)
         (void)eng_steps_time_set((uint32_t)mod, to, note, ENG_TIME_RATCHET(t), ENG_TIME_MICRO(t));
     seq_held = (int8_t)to;
-    if (sr_on)
+    if (sr_on || ctl_modern)                     /* (MODERN: the cursor with it, so the page shown follows it, D-2001) */
         sr_k = (uint8_t)to;
     if (seq_pg != to / 16u) {
         seq_pg = (uint8_t)(to / 16u);
