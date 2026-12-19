@@ -61,6 +61,8 @@ export const MODERN: Layout = {
     { on: 'release PLAY', fire: 'play', uses: 'unless', rows: ['play'], inside: ['sr-live'] },
   ],
   knobs: [
+    // (PLAY held + any knob: the knob does its job and PLAY's release then does nothing of its own, D-1917, #2048)
+    { on: 'turn SELECT ALGO K1-K4 PRESET', held: 'PLAY', fire: 'none', uses: 'held' },
     { on: 'turn K1-K4', held: 'HOME', if: 'live_rec', fire: 'erase_locks', uses: 'held stop', rows: ['erase-locks'] },
     { on: 'turn PRESET', held: 'ENV', fire: 'patch', uses: 'held stop', rows: ['patch'] },
     { on: 'turn ALGO', held: 'GLO', fire: 'lay_page', uses: 'held eat' },
@@ -114,6 +116,8 @@ export const MODERN: Layout = {
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
     { on: 'down black', held: 'PLAY', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
     { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
+    // (PLAY held + any other key: nothing, and PLAY's release then does nothing of its own, D-1917, #2048)
+    { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
     { on: 'down white', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-cursor-key'] },

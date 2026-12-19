@@ -36,7 +36,7 @@ export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spik
  *  - verbs: PLAY's locked layer tapped closed keeps the keys' page while SAVE, another verb, is held */
 export const CORE = ['SEQ', 'REC', 'SEL', 'HOME', 'ENV', 'OCT-', 'OCT+'];
 export const GROUPS: Record<string, string[]> = {
-  '': [], play: ['PLAY', 'ARP'], tempo: ['GLO', 'PLAY'], layers: ['FX', 'EDIT', 'GLO', 'SAVE'], keys: ['FX', 'LFO', 'SAVE', 'ARP'], verbs: ['SAVE', 'PLAY'],
+  '': [], play: ['PLAY', 'ARP'], tempo: ['GLO', 'PLAY'], layers: ['FX', 'EDIT', 'GLO', 'SAVE'], keys: ['FX', 'LFO', 'SAVE', 'ARP', 'PLAY'], verbs: ['SAVE', 'PLAY'],
 };
 const alphabetOf = (g: string): Alphabet => ({ ...FULL_ALPHABET, buttons: FULL_ALPHABET.buttons.filter((b) => CORE.includes(b) || GROUPS[g].includes(b)) });
 const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks };
