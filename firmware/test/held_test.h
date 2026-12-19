@@ -413,7 +413,7 @@ static void hand_suite(void)
         enc(0, -1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
-        ok = g == (grid ? 1u : 0u) && g0 == g;
+        ok = g == 0u && g0 == g;                        /* (the roll's first device, its STEP not counted; the drum grid's STEP) */
         enc(0, 1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
