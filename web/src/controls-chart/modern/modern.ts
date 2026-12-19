@@ -65,7 +65,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     env: { edited: true, octBanks: true, ...env },
     start,
     settings: { askToSave: true },
-    facts: { 'kind.FX': [0, 1], 'kind.LFO': [0, 1], 'kind.EDIT': [0, 1], 'kind.ARP': [0, 1], 'job.FX': [0], 'job.LFO': [0], 'job.EDIT': [0], 'job.ARP': [0], fxTakes: [0] },
+    facts: { 'kind.FX': [0, 1], 'kind.LFO': [0, 1], 'kind.EDIT': [0, 1], 'kind.ARP': [0, 1], 'job.FX': [0], 'job.LFO': [0], 'job.EDIT': [0], 'job.ARP': [0], fxTakes: [0],
+      tracks: [env.tracks ? 1 : 0] },
     expect(k, c) {
       const st = (r: string) => stateOf(k, c, r);
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
@@ -125,6 +126,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S7:menu': (_a, b) => b.page === 4,
       'new patch': (a, b) => a.preset !== b.preset,
       pattern: (a, b) => a.pattern !== b.pattern,
+      track: (a, b) => a.track !== b.track,
       // (PLAY + black key n on STEPS or TRACKS: pattern n of the keys' page, the one already picked too; the page stays)
       'pattern n': (a, b) => b.pattern === 8 * a.verb && b.page === a.page,
       'S8:palette': (_a, b) => b.palette === 1,
@@ -137,15 +139,17 @@ export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
 
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
 export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string> }> = {
-  'steps-drum': { env: { drum: true } },
-  'steps-drum-run': { env: { drum: true }, start: { transport: 'running' } },
-  'steps-drum-quick': { env: { drum: true }, start: { help: 'quick' } },
-  'steps-roll': { env: { drum: false } },
-  'steps-roll-run': { env: { drum: false }, start: { transport: 'running' } },
+  // (tracks: more than one Steps track, so PRESET on STEPS shows another, D-1997: the 808 Kit, the drum grid's and TRACKS'
+  // patch, has one; <7PH, the roll's, two)
+  'steps-drum': { env: { drum: true, tracks: false } },
+  'steps-drum-run': { env: { drum: true, tracks: false }, start: { transport: 'running' } },
+  'steps-drum-quick': { env: { drum: true, tracks: false }, start: { help: 'quick' } },
+  'steps-roll': { env: { drum: false, tracks: true } },
+  'steps-roll-run': { env: { drum: false, tracks: true }, start: { transport: 'running' } },
   // (TRACKS by ENV on STEPS, controls_test.h ct_enter: STEPS its step back, D-1981)
-  tracks: { env: { drum: true }, start: { back: 'steps' } },
-  'tracks-run': { env: { drum: true }, start: { transport: 'running', back: 'steps' } },
-  'tracks-quick': { env: { drum: true }, start: { help: 'quick', back: 'steps' } },
+  tracks: { env: { drum: true, tracks: false }, start: { back: 'steps' } },
+  'tracks-run': { env: { drum: true, tracks: false }, start: { transport: 'running', back: 'steps' } },
+  'tracks-quick': { env: { drum: true, tracks: false }, start: { help: 'quick', back: 'steps' } },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
 export const RUNS: Record<string, string[]> = { mini: ['steps-drum'] };

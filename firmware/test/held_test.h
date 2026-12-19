@@ -604,13 +604,22 @@ static void g1_set(uint32_t s, uint32_t t)
     later(NUDGE_MS + 100u);
 }
 /* MODERN's STEPS: no text under the grid, no hint line (D-1942: the controls sheet teaches) */
-static int steps_no_hint(void)
+static int steps_no_hint(void)                          /* (the band under it: the track, D-1999) */
 {
     uint32_t i;
     for (i = 0; i < SCR_N; i++)
-        if (scr_text[i].w && scr_text[i].y >= GRID_TICK_Y)
+        if (scr_text[i].w && scr_text[i].y >= GRID_TICK_Y && scr_text[i].y < BAND_Y)
             return 0;
     return 1;
+}
+/* the band under the grid's text as reported (MODERN STEPS: the track, D-1999), "" none */
+static const char *band_text(void)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && scr_text[i].y == BAND_Y)
+            return scr_text[i].s;
+    return "";
 }
 /* a button held to its layer: the layer that shows is the button's, with the word, a key side or a bar alone (never
  * both, D-1918) */
@@ -770,6 +779,7 @@ static void krow_clicks_suite(void)
     }
     check("  LEN 32 with steps 1-16 in view: 33 and 31 change the header's pages of steps and K1's cell, the grid untouched", ok);
     seq_pg = 1;                                         /* steps 17-32 in view: LEN 31 and back, column 16 alone */
+    sr_k = 16;                                          /* (MODERN: the cursor's page, D-1998) */
     ui_dirty = 2;
     later(100u);
     ok = seq_pg == 1u;
@@ -787,6 +797,7 @@ static void krow_clicks_suite(void)
           "alone, no pixel twice", ok && seq_len(mod) == 32);
     eng_set_param((uint32_t)mod, STEPS_P_LEN, len0 << 16);
     seq_pg = 0;
+    sr_k = 0;
     ui_full = 1;
     later(100u);
     note = (uint32_t)seq_grid_note(seq_map(), seq_row);   /* a step held: its own four, then SELECT's device page */
@@ -798,9 +809,10 @@ static void krow_clicks_suite(void)
         for (d = 1; d >= -1; d -= 2) {
             r = krow_click(k, d, 0, 240u);
             krow_report("a step held", k, d, &r);
-            ok &= !r.blinked && !r.stray && !r.stale && !r.below && r.sent <= cell + head + r.grid * 2u;
+            ok &= !r.blinked && !r.stray && !r.stale && r.below <= (k ? 0u : 4u * GRID_CW) && r.sent <= cell + head + r.grid * 2u;
         }
-    check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell", ok);
+    check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell (K1 "
+          "moves the note, the cursor's tick with it, D-2001)", ok);
     enc(0, 1);                                          /* (SELECT: the first device's lock page, D-1933) */
     later(200u);
     for (k = 0, ok = hv_krow() == HL_STEP && hv_lockpg; k < 4u; k++)
@@ -876,20 +888,24 @@ static void held_suite(void)
           ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;
-        char nm[40], pv[24];
+        char nm[40], pv[24], rn[16];
         int mod;
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
         mod = seq_module();
         head_layout(&h);
         seq_name(seq_trk, nm);
+        if (seq_map() >= 0)
+            seq_row_name(0, seq_row, rn);
+        else
+            seq_note_name(rn, seq_grid_note(-1, seq_row))[0] = 0;
         printf("      (STEPS: %s > %s, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
         held_snap("ha-steps-drum");
         snprintf(pv, sizeof pv, "PATTERN %d: 1-16", eng_pattern_playing((uint32_t)mod) + 1);
-        check("H-A on STEPS, two levels as a device page's (the owner 2026-12-18): the track (a gold dash per row of its "
-              "grid, SELECT's row lit) > the pattern in view and the steps on screen (PATTERN 1: 1-16, a sky dash per 16 "
-              "steps), one bar; no set word, no rate, no info line, no hint line",
-              mod >= 0 && h.mode == HM_DEV && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
+        check("H-A on STEPS, two levels as a device page's (D-1999): the selected row by its name (a gold dash per row of "
+              "its grid, SELECT's row lit) > the pattern in view and the steps on screen (PATTERN 1: 1-16, a sky dash per 16 "
+              "steps), one bar; no set word, no rate, no info line, no hint line; the track in the band under the grid",
+              mod >= 0 && h.mode == HM_DEV && !strcmp(h.a, rn) && h.ns == 1u && on_screen(nm)
               && (seq_map() >= 0 ? h.nd == seq_rl_n && h.cd == seq_rl_first() + seq_row : h.nd == 8u && h.cd == seq_row)
               && !strcmp(h.b, pv) && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
               && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) != P_SAND && !on_screen("P01") && !on_screen("TRACK ")
@@ -916,8 +932,11 @@ static void held_suite(void)
             ui_full = 1;
             loop();
             {
-                int pat = eng_pattern();
+                int pat = eng_pattern(), c;
                 uint32_t xs = ((uint32_t)h.xd >> 4) - 1u;
+                for (c = 0, sr_k = 0, ui_full = 1, loop(); c < 15; c++)
+                    enc(1, 1);
+                later(100u);
                 fb_watch_reset();
                 enc(1, 1);
                 later(100u);
@@ -925,17 +944,16 @@ static void held_suite(void)
                 held_snap("ha-steps-drum-32");
                 printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.b, h.cg + 1u, h.ng, msg_until ? msg_text : "free");
                 snprintf(pv, sizeof pv, "PATTERN %d: 17-32", eng_pattern_playing((uint32_t)mod) + 1);
-                check("  H-A pagination (D-1945): ALGO to the second 16: the second section reads PATTERN 1: 17-32, its "
-                      "second sky dash lit, only its columns of the header sent, and no top-bar toast says it",
-                      seq_len(mod) == 32 && !strcmp(h.b, pv) && h.ng == 2u && h.cg == 1u && seq_pg == 1u && !msg_until
-                      && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
-                enc(1, 1);
+                check("  H-A pagination (D-1998): ALGO's 16th click, the cursor past step 16: the second section reads "
+                      "PATTERN 1: 17-32, its second sky dash lit, only its columns of the header sent, and no top-bar toast "
+                      "says it", seq_len(mod) == 32 && sr_k == 16u && !strcmp(h.b, pv) && h.ng == 2u && h.cg == 1u && seq_pg == 1u
+                      && !msg_until && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
+                for (c = 0; c < 16; c++)
+                    enc(1, 1);
                 later(100u);
-                check("  ALGO on the last page: it stays there, the pattern unchanged (it never reaches another pattern)",
-                      seq_pg == 1u && eng_pattern() == pat);
+                check("  ALGO past the last step: the cursor on step 1 again, 1-16 shown, the pattern unchanged (it never "
+                      "reaches another pattern)", sr_k == 0u && seq_pg == 0u && eng_pattern() == pat);
             }
-            enc(1, -1);
-            later(100u);
             eng_set_param((uint32_t)mod, STEPS_P_LEN, len0);
             ui_full = 1;
             loop();
@@ -945,9 +963,10 @@ static void held_suite(void)
         head_layout(&h);
         printf("      (SONG: %s > %s)\n", h.a, h.b);
         held_snap("ha-song");
-        check("  SONG's header (D-1988): SONG 1 (a gold dash per row on screen, the selected one lit) > 1-16 (a sky dash per 16 "
-              "entries); the knob row, no footer",
-              !strncmp(h.a, "SONG ", 5) && h.nd == 8u && h.cd == (song_row & 7u) && !strcmp(h.b, "1-16")
+        snprintf(pv, sizeof pv, "P%02u", (unsigned)song_row + 1u);
+        check("  SONG's header (D-1999): the selected row, P01 (a gold dash per row on screen, the selected one lit) > SONG 1: "
+              "1-16 (a sky dash per 16 entries); the knob row, no footer",
+              !strcmp(h.a, pv) && h.nd == 8u && h.cd == (song_row & 7u) && !strncmp(h.b, "SONG 1", 6) && strstr(h.b, ": 1-16")
               && h.ng == (uint32_t)(song_len() / 16 + 1) && h.cg == 0u
               && px(2u, 2u) == P_SEC1 && px(2u, 232u) == C_BG && on_screen("PATTERN"));
         page_show(PAGE_SEQ);
@@ -1000,7 +1019,7 @@ static void held_suite(void)
           ok && seq_trk == 1u && df_pg == 0u && page == PAGE_ENV);
     g1_set(3, 0);
     {
-        uint32_t r0 = seq_row, pg0 = seq_pg;
+        uint32_t r0 = seq_row, pg0 = seq_pg, k0 = sr_k;
         int mod = seq_module();
         enc(0, 1);
         later(100u);
@@ -1010,7 +1029,7 @@ static void held_suite(void)
         later(100u);
         enc(1, 1);
         later(100u);
-        check("  STEPS (a drum grid): SELECT the row, ALGO the next 16 steps", ok && seq_pg == pg0 + 1u);
+        check("  STEPS (a drum grid): SELECT the row, ALGO the cursor one step (D-1998)", ok && sr_k == k0 + 1u && !sr_on);
         enc(1, -1);
         if (mod >= 0)
             seq_resize_press(1);
@@ -1025,8 +1044,7 @@ static void held_suite(void)
     ok = song_row == 1u;
     enc(1, 1);
     later(100u);
-    check("  SONG: SELECT the row; ALGO 16 entries on, no further than the screen the song's end is on (D-1980)",
-          ok && song_pg == 0u && page == PAGE_SONG);
+    check("  SONG: SELECT the row; ALGO the cursor a place (D-1998)", ok && song_cx == 1u && song_pg == 0u && page == PAGE_SONG);
     g1_set(1, 0);
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
@@ -1655,21 +1673,19 @@ static void toast_suite(void)
     tap(BTN_OCT_UP);
     later(100u);
     head_layout(&h);
-    check("MODERN STEPS: OCT+ puts +1 after the track's name in the header (STEPS has no footer, D-1977)",
-          octave == 1 && !msg_until && strstr(h.a, "+1") != 0 && on_screen("+1"));
+    check("MODERN STEPS: OCT+ puts +1 after the track's name in the band under the grid (STEPS has no footer, D-1977, "
+          "D-1999)", octave == 1 && !msg_until && !strstr(h.a, "+1") && strstr(band_text(), "+1") != 0 && on_screen("+1"));
     seq_arm_set(mset_none());
     later(100u);
     fb_watch_reset();
     seq_arm_set(mset_one((uint32_t)eng_steps_module(seq_trk)));
     later(100u);
     held_snap("arm-steps");
-    head_layout(&h);
-    for (y = 0, same = 0; y < LK_HH; y++)
+    for (y = BAND_Y, same = 0; y < 240u; y++)
         for (x = 0; x < 240u; x++)
             same += fb[y * 240u + x] == C_RED;
-    check("MODERN STEPS: an armed track's ARM in the header is the arm mark after its name, red, the header alone sent "
-          "(D-1979)", same >= 20u && strchr(h.a, ARM_ON[0]) != 0 && !strstr(h.a, " ARM")
-          && fb_sends_in(0, LK_HH, 240u, 240u) == 0u);
+    check("MODERN STEPS: an armed track's arm mark after its name in the band, red, the band alone sent (D-1979, D-1999)",
+          same >= 15u && strstr(band_text(), "ARMED") && fb_sends_in(0, 0, 240u, BAND_Y) == 0u);
     tap(BTN_OCT_DOWN);
     later(100u);
     held_down(BTN_SEQ, 50u);
@@ -1693,7 +1709,7 @@ static void toast_suite(void)
     ui_msg("NO TRACK ARMED", 1000);
     held_snap("toast-steps");
     head_layout(&h);
-    check("MODERN STEPS, a message: the track (and its ARM / REC) keeps the first section, the steps give way (D-1976)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
+    check("MODERN STEPS, a message: the first section stays, the track (and its arm / REC) in the band, the steps give way (D-1976, D-1999)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
     later(1100u);
     for (y = 0, same = 1; y < LK_HH * 240u; y++)
         same &= fb[y] == keep[y];

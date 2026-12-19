@@ -1,0 +1,229 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 glvno */
+/* MODERN's sequencer pages as the owner confirmed them on 2026-12-18 (build/design/triage/select-track/grill.md,
+ * D-1997..D-2003): PRESET the level above the grid (STEPS the track, armed; SONG the song shown), SELECT the rows, ALGO the
+ * cursor a step a click, always on screen, step record at it; the header's left names SELECT's row, the band under the
+ * grid the track with a dash per track; OCT the octave alone. Each click redraws only what changed, and the screen it
+ * leaves is the screen drawn whole. Included by panel_test.c after song_test.h (song_whole_diff, song_cell) */
+
+/* the band's dash row (its bottom pixel row): how many dashes, which one sand (lit, -1 none) */
+static uint32_t band_dashes(int *lit)
+{
+    uint32_t x, n = 0;
+    uint16_t c, prev = C_BG;
+    *lit = -1;
+    for (x = 0; x < 240u; prev = c, x++)
+        if ((c = px(x, 239u)) != C_BG && c != prev) {
+            if (c == P_SAND)
+                *lit = (int)n;
+            n++;
+        }
+    return n;
+}
+/* a cursor column cell's colour in column i, row r (an empty cell: C_CUR in the cursor's column) */
+static uint16_t sc_cell(uint32_t r, uint32_t i) { return px(seq_grid_x(i) + 5u, GRID_Y + GRID_RH * r + 1u); }
+/* the cursor's tick under column i is drawn (sky) */
+static int sc_tick(uint32_t i) { return px(seq_grid_x(i) + 2u, GRID_CUR_Y) == P_SKY; }
+/* the empty row of the grid shown (-1 none): where the cursor's column shows as C_CUR */
+static int sc_empty_row(void)
+{
+    uint32_t r, i, hit;
+    for (r = 0; r < ENG_DRUM_ROWS; r++) {
+        for (i = 0, hit = 0; i < 16u; i++)
+            hit |= sc_cell(r, i) == C_FG || sc_cell(r, i) == C_ACC;
+        if (!hit)
+            return (int)r;
+    }
+    return -1;
+}
+
+static void seq_cursor_suite(void)
+{
+    char m[220], nm[40];
+    head_t h;
+    int ok, lit, mod, r, c;
+    uint32_t n, k0, lo, row0, px0;
+    cfg.layout = 1;
+    if (ct_load("<7PH")) {                              /* (two tracks: DRUMS a drum grid, PATTERN a piano roll) */
+        check("MODERN's sequencer cursor: <7PH loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    mod = seq_module();
+    seq_name(seq_trk, nm);
+    head_layout(&h);
+    n = band_dashes(&lit);
+    held_snap("sc-drum");
+    snprintf(m, sizeof m, "MODERN STEPS, a drum grid (D-1999): the header's left names the selected row (%s, a gold dash per "
+             "row); the band under the grid the track (%s, its arm circle) with a dash per track, the one in view lit (%u, %d)",
+             h.a, band_text(), (unsigned)n, lit);
+    seq_row_name(0, seq_row, nm + 20);
+    check(m, mod >= 0 && seq_map() >= 0 && !strcmp(h.a, nm + 20) && h.nd == seq_rl_n && on_screen(nm)
+          && strstr(band_text(), "ARMED") && n == 2u && lit == 0);
+    r = sc_empty_row();
+    check("  the cursor on its step (step 1 on a new track), always drawn: its column's empty cells sky, its tick under it",
+          sr_k == 0u && r >= 0 && sc_cell((uint32_t)r, 0) == C_CUR && sc_cell((uint32_t)r, 1) != C_CUR && sc_tick(0) && !sc_tick(1));
+
+    /* ALGO: the cursor a step a click; only its two columns and their ticks redrawn */
+    ui_full = 1;                                        /* (the fixture's step put in without a draw) */
+    later(100u);
+    fb_watch_reset();
+    lcd_px = 0;
+    enc(1, 1);
+    later(100u);
+    px0 = lcd_px;
+    ok = fb_sends_in(0, 0, 240u, GRID_Y - 3u) == 0u && fb_sends_in(0, BAND_Y, 240u, 240u) == 0u
+         && fb_sends_in(0, 0, seq_grid_x(0), 240u) == 0u && fb_sends_in(seq_grid_x(2), 0, 240u, 240u) == 0u;
+    ok &= song_whole_diff() == 0u;
+    snprintf(m, sizeof m, "  ALGO one click: the cursor on step 2, only the two columns and their ticks sent (%u px), nothing "
+             "of the header, the knob row or the band", (unsigned)px0);
+    check(m, ok && sr_k == 1u && sc_cell((uint32_t)r, 1) == C_CUR && sc_cell((uint32_t)r, 0) != C_CUR && sc_tick(1) && px0 <= 4000u);
+    held_snap("sc-drum-cursor");
+    enc(1, -1);
+    later(100u);
+
+    /* SELECT: the row, its name in the header's first section alone */
+    row0 = seq_row;
+    head_layout(&h);
+    {
+        uint32_t xs = ((uint32_t)h.xd + LK_AD * 16u + 40u + 15u) >> 4;
+        fb_watch_reset();
+        enc(0, 1);
+        later(100u);
+        head_layout(&h);
+        seq_row_name(0, seq_row, nm + 20);
+        check("  SELECT one click: the next row, named in the header's left (its dash lit), the header's other sections, the "
+              "cursor's tick and the band not sent", seq_row == row0 + 1u && !strcmp(h.a, nm + 20) && h.cd == seq_rl_first() + seq_row
+              && fb_sends_in(xs, 0, 240u, LK_HH) == 0u && fb_sends_in(0, GRID_TICK_Y, 240u, 240u) == 0u && song_whole_diff() == 0u);
+        enc(0, -1);
+        later(100u);
+    }
+
+    /* ALGO's page turn at 16, the header's middle with it; step record at the cursor */
+    eng_set_param((uint32_t)mod, STEPS_P_LEN, 32 << 16);
+    ui_full = 1;
+    later(100u);
+    for (c = 0; c < 15; c++)
+        enc(1, 1);
+    later(100u);
+    head_layout(&h);
+    ok = sr_k == 15u && seq_pg == 0u && sc_tick(15);
+    enc(1, 1);
+    later(100u);
+    head_layout(&h);
+    held_snap("sc-drum-17-32");
+    snprintf(m, sizeof m, "  ALGO to step 16, then one more: 17-32 shows (%s), the cursor on its first column", h.b);
+    check(m, ok && sr_k == 16u && seq_pg == 1u && strstr(h.b, ": 17-32") && sc_tick(0) && song_whole_diff() == 0u);
+    for (c = 0; c < 4; c++)
+        enc(1, 1);
+    later(100u);
+    tap(BTN_REC);
+    later(100u);
+    head_layout(&h);
+    check("  REC (stopped): step record starts at the cursor (step 21, STEP 21/32), the page staying (D-1998)",
+          sr_on && sr_k == 20u && seq_pg == 1u && !strcmp(h.b, "STEP 21/32"));
+    enc(1, 2);
+    later(100u);
+    tap(BTN_REC);
+    later(100u);
+    check("  ALGO in step record moves the same cursor; REC ends it and the cursor stays (step 23)", !sr_on && sr_k == 22u
+          && seq_pg == 1u && sc_tick(6));
+    for (c = 0; c < 10; c++)
+        enc(1, 1);
+    later(100u);
+    check("  ALGO past the last step: the first again, 1-16 shown", sr_k == 0u && seq_pg == 0u && sc_tick(0));
+    eng_set_param((uint32_t)mod, STEPS_P_LEN, 16 << 16);
+    ui_full = 1;
+    later(100u);
+
+    /* OCT: the keys' octave alone, the rows and the view as they were (D-2000) */
+    row0 = seq_row;
+    lo = seq_view;
+    tap(BTN_OCT_UP);
+    later(100u);
+    check("  OCT+ on the drum grid: the octave, the rows and their bank as they were; +1 after the track in the band",
+          octave == 1 && seq_row == row0 && seq_view == lo && strstr(band_text(), "+1"));
+    tap(BTN_OCT_DOWN);
+    later(100u);
+
+    /* PRESET: the next track, armed; its first step the cursor; back */
+    sr_k = 5;
+    ui_full = 1;
+    later(100u);
+    enc(6, 1);
+    later(NUDGE_MS + 100u);
+    head_layout(&h);
+    n = band_dashes(&lit);
+    seq_name(seq_trk, nm);
+    held_snap("sc-roll");
+    snprintf(m, sizeof m, "  PRESET one click: the next track (%s), armed (its arm circle in the band), its second dash lit; the "
+             "roll, its selected pitch named at the header's left (%s); the cursor on its first step", band_text(), h.a);
+    seq_note_name(nm + 20, seq_grid_note(-1, seq_row))[0] = 0;
+    check(m, seq_trk == 1u && seq_map() < 0 && seq_mod_armed(seq_module()) && !seq_mod_armed(mod) && on_screen(nm)
+          && strstr(band_text(), "ARMED") && n == 2u && lit == 1 && !strcmp(h.a, nm + 20) && h.nd == 8u && sr_k == 0u
+          && sc_tick(0) && !msg_until);
+
+    /* the roll: SELECT a pitch a click, the highlight through the eight rows, the view a pitch at its edge; OCT leaves it */
+    lo = seq_roll_lo;
+    for (c = 0; c < 8 && seq_roll_lo == lo; c++)
+        enc(0, 1);
+    later(100u);
+    check("  the roll: SELECT a pitch a click, the view scrolling a pitch only at its edge, a row kept beyond the highlight",
+          seq_roll_lo == lo - 1u && seq_row == 6u && c >= 1);
+    lo = seq_roll_lo;
+    row0 = seq_row;
+    tap(BTN_OCT_UP);
+    later(100u);
+    check("  OCT+ on the roll: the keys' octave alone, the roll's view and pitch as they were", octave == 1 && seq_roll_lo == lo
+          && seq_row == row0);
+    tap(BTN_OCT_DOWN);
+    later(100u);
+    enc(1, 3);
+    later(100u);
+    check("  the roll: ALGO the cursor too (step 4)", sr_k == 3u && sc_tick(3));
+    enc(6, 1);
+    later(NUDGE_MS + 100u);
+    check("  PRESET on the last track: round to the first (the drum grid), armed", seq_trk == 0u && seq_map() >= 0
+          && seq_mod_armed(mod));
+
+    /* one track: ONE TRACK */
+    if (!ct_load("808 KIT")) {
+        ct_seq(0, 0, 0);
+        later(NUDGE_MS + 100u);
+        enc(6, 1);
+        later(100u);
+        n = band_dashes(&lit);
+        held_snap("sc-one-track");
+        check("  a patch of one Steps track: PRESET says ONE TRACK, the track stays; one dash in the band, lit (D-1997)",
+              seq_trk == 0u && msg_until && !strcmp(msg_text, MSG_ONE_TRACK) && n == 1u && lit == 0);
+        later(NUDGE_MS + 100u);
+    }
+
+    /* SONG: the cursor a place a click (song_test.h has its pages), PRESET the song shown, OCT the octave */
+    if (!ct_enter(HS_SONG, 0)) {
+        check("  SONG opens", 0);
+    } else {
+        k0 = song_cx;
+        lo = song_row;
+        enc(1, 2);
+        later(100u);
+        ok = song_cx == k0 + 2u && song_cell(7, song_cx) == C_CUR && sc_tick(song_cx);
+        tap(BTN_OCT_UP);
+        later(100u);
+        ok &= song_row == lo && octave == 1;
+        tap(BTN_OCT_DOWN);
+        later(100u);
+        enc(6, 1);
+        later(100u);
+        head_layout(&h);
+        held_snap("sc-song");
+        snprintf(m, sizeof m, "  SONG: ALGO the cursor two places, its column sky; OCT the octave alone; PRESET song 2 shown "
+                 "(%s > %s), its cursor on the first place, not turned on", h.a, h.b);
+        check(m, ok && song_sel == 1u && song_cx == 0u && eng_song() != 2 && !strncmp(h.b, "SONG 2", 6) && song_whole_diff() == 0u);
+        enc(6, -1);
+        later(100u);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}

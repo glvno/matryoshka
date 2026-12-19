@@ -21,7 +21,8 @@ typedef struct {
     int32_t micro_sum;
     uint32_t song_sel, song_cur, song_len, song_sum, song, clear_at, del_at, msg_sum;
     int32_t cue;                                        /* the SONG page's entry cued (#1899), -1 none */
-    uint32_t song_row, song_pg;                         /* MODERN's SONG: the selected row, the 16 entries on screen */
+    uint32_t song_row, song_pg, song_cx;                /* MODERN's SONG: the selected row, the 16 entries on screen, the
+                                                         * cursor (D-1998) */
     uint32_t fx_focus;                                  /* the device in focus is an effect in an FX drawer (fx_focus_effect) */
     uint32_t fx_on;                                     /* the effects switched on (eng_fx_on, bit e) */
     uint32_t bank;                                      /* the drum bank (D-520) */
@@ -133,6 +134,7 @@ static void ct_take(ct_snap_t *s)
     s->song_cur = song_cur;
     s->song_row = song_row;
     s->song_pg = song_pg;
+    s->song_cx = song_cx;
     s->song_len = (uint32_t)eng_song_len(song_sel);
     s->song_sum = 0x811c9dc5u;
     for (k = 0; (int)k < eng_song_len(song_sel); k++)
@@ -209,7 +211,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_ROLL_PITCH:                                 /* (the selected pitch, a pitch up or down) */
         return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
-    case CE_TRACK: return a->trk != b->trk;
+    case CE_TRACK: return a->trk != b->trk || (eng_steps_count() == 1 && a->msg_sum != b->msg_sum);   /* (MODERN's PRESET, one
+                                                         * track: ONE TRACK, D-1997) */
     case CE_PATTERN: return a->pattern != b->pattern;
     case CE_ACCENT: return a->acc_n != b->acc_n;
     case CE_TIE: return a->len_sum != b->len_sum;
@@ -238,7 +241,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_PLAY_NOTES: return a->notes_sum == b->notes_sum && sent(b->mlen, 0x90u | cfg.ch, 79u + 12u * octave, STEP_VEL);
     case CE_TAKE_ACCENT: return a->acc_n != b->acc_n || sent(b->mlen, 0x90u | cfg.ch, 57u + 12u * octave, ACCENT_VEL);
     case CE_TAKE: return a->notes_sum != b->notes_sum;
-    case CE_ENTRY: return a->song_cur != b->song_cur || a->song_row != b->song_row || a->song_pg != b->song_pg || a->hand != b->hand;
+    case CE_ENTRY: return a->song_cur != b->song_cur || a->song_row != b->song_row || a->song_pg != b->song_pg || a->hand != b->hand
+        || a->song_cx != b->song_cx;
     case CE_ENTRY_PATTERN: case CE_TRANSPOSE: case CE_REPEAT: return a->song_len == b->song_len && a->song_sum != b->song_sum;
     case CE_ENTRY_SWITCH: return a->song_len != b->song_len || a->song_sum != b->song_sum;   /* (MODERN's white key: entry n
                                                          * switched to the selected row, deleted, or added up to) */
