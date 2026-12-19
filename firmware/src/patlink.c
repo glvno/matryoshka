@@ -1206,11 +1206,6 @@ static void pl_clear_all(void)
 /* ---- the SEQ page's double (D-838) and halve (D-841): web/src/pattern-ops.ts doublePattern, halvePattern on the running
  * patch */
 
-/* MODERN's SIZE (EDIT held + K4, D-838, D-841): the Steps module + 1 a double or halve acts on alone, the other tracks
- * untouched; 0 every track (LEGACY's SEQ held + OCT+ / OCT-). A refused -1 leaves the track that refused in pl_refused */
-static uint32_t pl_sole, pl_refused;
-static int pl_skip(uint32_t m) { return pl_sole && m + 1u != pl_sole; }
-
 /* a pattern's n words on len steps doubled (pattern-ops.ts doubled) into out (0: only counted), their count: steps
  * len..2len-1 become a copy of steps 0..len-1, the words from step 2len on stay. A note that ran past the end keeps the
  * length it sounded for (the first copy without its tie, the second with it); a drone stays one. A note's condition and
@@ -1255,16 +1250,14 @@ static uint32_t pl_doubled(const uint32_t *w, uint32_t n, uint32_t len, uint32_t
  * the payload's there back. len[t]: track t's length before, has[t]: it had p, was[t]: its length parameter before,
  * pin[t]: its patterns that took the track's length as their own (p 0) */
 static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, const uint8_t *len, const uint8_t *has,
-                                                  const int32_t *was, const uint64_t *pin)   /* (not inlined: #1452) */
+                                                  const int32_t *was, const uint64_t *pin, uint32_t t0, uint32_t t1)   /* (#1452) */
 {
     uint8_t lk[7u * ENG_PAT_LOCKS];
     uint32_t nt = (uint32_t)eng_steps_count(), at = PL_FIRST(b), got, t, m, q, j, c, k, nl, lo, hi;
     (void)pl_apply_notes(p, 0, nt, b, &at, &got, 0);
     nl = b[at++];
-    for (t = 0; t < nt; t++) {
+    for (t = t0; t < t1; t++) {
         m = (uint32_t)eng_steps_module(t);
-        if (pl_skip(m))
-            continue;
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
@@ -1285,14 +1278,15 @@ static __attribute__((noinline)) void pl_undouble(uint32_t p, const uint8_t *b, 
             }
     }
 }
-/* pattern p of every track doubled (pattern-ops.ts doublePattern, D-838) in the engine and the running binary: 0 done
+/* pattern p of tracks t0 .. t1 - 1 (every track; MODERN's SIZE the track in view alone, its others untouched) doubled
+ * (pattern-ops.ts doublePattern, D-838) in the engine and the running binary: 0 done
  * (*longest: the longest new length), -1 a track would pass TRACK_STEPS, -2 a pattern TRACK_NOTES_MAX words or the patch
  * ENG_MAX_NOTES, -3 a pattern ENG_PAT_LOCKS locks or the patch ENG_MAX_LOCKS, -4 the binary has no room. Refused,
  * nothing changes: the undo is p's payload at m1_up's start, where m1_pat_spill leaves it, and the patterns the spill sent
  * to the store meanwhile are linked as before (pl_mark). Pattern 1 doubles the track's length, and the track's other
  * patterns on the track's length get it as their own; a track without p gets it first from its pattern 1 (D-542). Links
  * and origins stay: a linked pattern is no longer clean (pl_hash), as after an edit. The playhead goes on where it is */
-static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   /* (not inlined: one of the two at a time, #1452) */
+static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest, uint32_t t0, uint32_t t1)   /* (one at a time, #1452) */
 {
     uint32_t w[TRACK_NOTES_MAX];
     uint8_t lk[7u * ENG_PAT_LOCKS], len[ENG_MAX_TRACKS], has[ENG_MAX_TRACKS];
@@ -1310,17 +1304,15 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
         for (q = 0; q < ENG_PATTERNS; q++)
             if (!q || eng_pattern_has(m, q))
                 words += (uint32_t)eng_pattern_notes(m, q, &src);
-        if (pl_skip(m))                          /* (its words still count towards the patch's) */
+        if (t - t0 >= t1 - t0)                   /* (a track it leaves: its words still count) */
             continue;
         has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
         len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
         if (2u * len[t] > TRACK_STEPS)
-            return pl_refused = t, -1;
+            return -1;
     }
-    for (t = 0; t < nt; t++) {
+    for (t = t0; t < t1; t++) {
         m = (uint32_t)eng_steps_module(t);
-        if (pl_skip(m))
-            continue;
         sp = has[t] ? p : 0u;
         n = (uint32_t)eng_pattern_notes(m, sp, &src);
         k = pl_doubled(src, n, len[t], 0);
@@ -1340,10 +1332,8 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
     if (s.n > s.cap)
         return -4;
     pl_mark(&mk, s.n);
-    for (t = 0; t < nt; t++) {
+    for (t = t0; t < t1; t++) {
         m = (uint32_t)eng_steps_module(t);
-        if (pl_skip(m))
-            continue;
         L = len[t];
         sp = has[t] ? p : 0u;
         pin[t] = 0;
@@ -1372,29 +1362,28 @@ static __attribute__((noinline)) int pl_double(uint32_t p, uint32_t *longest)   
         most = 2u * L > most ? 2u * L : most;
     }
     ok = ok && m1_patterns_fit();
-    for (t = 0; ok && !p && t < nt; t++)
-        ok = pl_skip((uint32_t)eng_steps_module(t)) || m1_track_fit((uint32_t)eng_steps_module(t), -1);
+    for (t = t0; ok && !p && t < t1; t++)
+        ok = m1_track_fit((uint32_t)eng_steps_module(t), -1);
     if (ok) {
         m1_edited = 1;
         pl_unmark(&mk, 1);
         *longest = most;
         return 0;
     }
-    pl_undouble(p, m1_up, len, has, was, pin);
+    pl_undouble(p, m1_up, len, has, was, pin, t0, t1);
     (void)m1_patterns_fit();
-    for (t = 0; !p && t < nt; t++)
-        if (!pl_skip((uint32_t)eng_steps_module(t)))
-            (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
+    for (t = t0; !p && t < t1; t++)
+        (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
     pl_unmark(&mk, 0);
     return -4;
 }
-/* pattern p of every track halved (pattern-ops.ts halvePattern, D-841) in the engine and the running binary: its length
+/* pattern p of tracks t0 .. t1 - 1 (as pl_double's) halved (pattern-ops.ts halvePattern, D-841) in the engine and the running binary: its length
  * halved, rounded down, its notes and P-locks as they were (as LAST STEP shortens it). 0 done (*longest: the longest new
  * length), -1 a track of 1 step, -2 the patch would pass ENG_MAX_NOTES, -3 ENG_MAX_LOCKS (a track without p gets it first
  * from its pattern 1, D-542), -4 the binary has no room. Refused, nothing changes (the patterns m1_pat_spill sent to the
  * store meanwhile linked as before, pl_unmark). Which length is pl_double's: pattern 1 halves the track's length, and the
  * track's other patterns on the track's length get it as their own. The playhead goes on as after LAST STEP */
-static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /* (not inlined: one of the two at a time, #1452) */
+static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest, uint32_t t0, uint32_t t1)   /* (one at a time, #1452) */
 {
     uint32_t w[TRACK_NOTES_MAX];
     uint8_t lk[7u * ENG_PAT_LOCKS], len[ENG_MAX_TRACKS], has[ENG_MAX_TRACKS], own[ENG_MAX_TRACKS], rn[ENG_MAX_TRACKS];
@@ -1409,12 +1398,12 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         for (q = 0; q < ENG_PATTERNS; q++)
             if (!q || eng_pattern_has(m, q))
                 words += (uint32_t)eng_pattern_notes(m, q, &src);
-        if (pl_skip(m))                          /* (its words still count towards the patch's) */
+        if (t - t0 >= t1 - t0)                   /* (a track it leaves: its words still count) */
             continue;
         has[t] = (uint8_t)(!p || eng_pattern_has(m, p));
         len[t] = (uint8_t)pl_len(m, has[t] ? p : 0u);
         if (len[t] < 2u)
-            return pl_refused = t, -1;
+            return -1;
         if (!has[t]) {                           /* (the copy of its pattern 1 it gets) */
             words += (uint32_t)eng_pattern_notes(m, 0, &src);
             locks += (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
@@ -1425,10 +1414,8 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     if (locks > ENG_MAX_LOCKS)
         return -3;
     pl_mark(&mk, 0);
-    for (t = 0; t < nt; t++) {
+    for (t = t0; t < t1; t++) {
         m = (uint32_t)eng_steps_module(t);
-        if (pl_skip(m))
-            continue;
         pin[t] = 0;
         was[t] = eng_get_param(m, STEPS_P_LEN);
         rn[t] = (uint8_t)m1_track_npar(m);
@@ -1451,18 +1438,16 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         most = len[t] / 2u > most ? len[t] / 2u : most;
     }
     ok = ok && m1_patterns_fit();
-    for (t = 0; ok && !p && t < nt; t++)
-        ok = pl_skip((uint32_t)eng_steps_module(t)) || m1_track_fit((uint32_t)eng_steps_module(t), -1);
+    for (t = t0; ok && !p && t < t1; t++)
+        ok = m1_track_fit((uint32_t)eng_steps_module(t), -1);
     if (ok) {
         m1_edited = 1;
         pl_unmark(&mk, 1);
         *longest = most;
         return 0;
     }
-    for (t = 0; t < nt; t++) {                   /* (undone) */
+    for (t = t0; t < t1; t++) {                   /* (undone) */
         m = (uint32_t)eng_steps_module(t);
-        if (pl_skip(m))
-            continue;
         if (!p) {
             eng_set_param(m, STEPS_P_LEN, was[t]);
             for (q = 1; q < ENG_PATTERNS; q++)
@@ -1478,9 +1463,8 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
         }
     }
     (void)m1_patterns_fit();
-    for (t = 0; !p && t < nt; t++)
-        if (!pl_skip((uint32_t)eng_steps_module(t)))
-            (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
+    for (t = t0; !p && t < t1; t++)
+        (void)m1_track_fit((uint32_t)eng_steps_module(t), (int)rn[t]);
     pl_unmark(&mk, 0);
     return -4;
 }

@@ -314,7 +314,7 @@ static void size_view_suite(void)
     told = host_op_told;
     size_turn(1, 1);
     seq_name(1, nm);
-    snprintf(want, sizeof want, "%s: %s", nm, MSG_SIZE_MAX);
+    snprintf(want, sizeof want, "%s: 64 STEPS MAX", nm);
     check("  x2 on the 64-step track: refused, the bar naming it (PATTERN: 64 STEPS MAX), nothing changes, the editor not told",
           size_trk == 1u && strstr(size_bar, want) != 0 && eng_steps_len((uint32_t)m0) == 64 && eng_steps_len((uint32_t)m1) == 64 && host_op_told == told);
     eng_set_param((uint32_t)m1, STEPS_P_LEN, 16 << 16);
@@ -325,7 +325,7 @@ static void size_view_suite(void)
     told = host_op_told;
     size_turn(0, -1);
     seq_name(0, nm);
-    snprintf(want, sizeof want, "%s: %s", nm, MSG_SIZE_MIN);
+    snprintf(want, sizeof want, "%s: 1 STEP MIN", nm);
     check("  /2 on a 1-step track: refused, the bar naming it (DRUMS: 1 STEP MIN), nothing changes",
           strstr(size_bar, want) != 0 && eng_steps_len((uint32_t)m0) == 1 && eng_steps_len((uint32_t)m1) == 16 && host_op_told == told);
     size_turn(1, -1);
