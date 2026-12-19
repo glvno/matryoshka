@@ -641,9 +641,9 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
     help: 'EDIT held on STEPS, its first four: K3 SWING NOTE of the pattern playing, right 8THS, left 16THS; the bar shows it (swing 16THS)' },
   'sr-preview-off': false,   /* (rec-page: GLO held, ALGO, K2 PREVIEW) */
   'sr-preview-on': false,
-  'sr-rest': false,
+  'sr-rest': { help: 'no key held: the cursor’s step cleared (a rest) and the cursor on one. Keys held: their notes go on through the next step; from the last step the tie goes on across the loop point to step 1, and a note tied round onto its own step becomes a drone that keeps sounding across passes (DRONE)' },
   'sr-cursor': { gesture: { do: [E('ALGO')] }, hint: 'ALGO cursor' },
-  'sr-note': { gesture: { hold: 'REC', do: [ANY_KEY] }, does: 'take off', plain: 'take that note off the step', side: 'KEY take off', hint: 'REC+KEY off', help: 'in step record: REC held + a lit key takes that note off the cursor’s step (to add one, play the chord again)' },
+  'sr-note': { gesture: { hold: 'REC', do: [ANY_KEY] }, does: 'take off', plain: 'take that note off the step', side: 'KEY take off', strip: 'take that note off the step (lit keys: on it)', hint: 'REC+KEY off', help: 'in step record: REC held + a lit key takes that note off the cursor’s step (to add one, play the chord again)' },
   'sr-back': false,
   'sr-back-sel': false,
   'step-record': { help: 'step record on or off, on REC’s release after a tap; REC held alone shows its layer, and its release then does nothing (not in a take)' },

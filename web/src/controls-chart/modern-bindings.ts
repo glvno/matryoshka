@@ -28,6 +28,8 @@ export const MODERN: Layout = {
     { on: 'press ARP', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'eat', rows: ['held-ratchet'] },
     { on: 'press ARP', pages: ['seq', 'song'], if: '!sb', fire: 'arp_fill', uses: 'eat', rows: ['fill'] },
     // (ARP's press is the fill's above: sandbox mode never shows these pages, and takes ARP for MIDI: the chart proof found it dead, D-1964)
+    // (LFO in step record a rest or a tie, as LEGACY's, the owner 2026-12-19, D-2003; the row below eats its press)
+    { on: 'press LFO', pages: ['seq'], if: 'sr', fire: 'sr_lfo', rows: ['sr-rest'] },
     { on: 'press FX LFO EDIT', pages: ['seq', 'song'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', pages: ['menu'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', if: 'oct_banks', fire: 'drum_bank', uses: 'eat', rows: ['drum-bank'] },
