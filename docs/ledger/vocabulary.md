@@ -684,6 +684,10 @@ The FM-1 chip's other processor core (core 1). The firmware runs on core 0; the 
 
 The rows under one card heading; it holds one or more groups.
 
+### Selected step
+
+In the MODERN controls layout, a step selected with SEL held and its white key on STEPS. It stays held after both are let go, under its bar, until HOME is tapped ([D-1930](device-ui.md#D-1930)). On SONG an entry is selected the same way.
+
 ### Selector
 
 The control for a choice parameter: a notched groove with the jack on the live choice.
@@ -762,7 +766,7 @@ A way out of a [statechart state](#statechart-state) back towards rest, such as 
 
 ### Statechart region
 
-A part of a [statechart](#statechart) that is in exactly one of its own [states](#statechart-state) at a time, beside the other regions: for the controls, the held set, the timers, a confirm card, the step in hand and the [page](#page) are each a region.
+A part of a [statechart](#statechart) that is in exactly one of its own [states](#statechart-state) at a time, beside the other regions: for the controls, the held set, the timers, a confirm card, the selected step and the [page](#page) are each a region.
 
 ### Statechart rule
 
@@ -775,10 +779,6 @@ One situation a [statechart region](#statechart-region) can be in, such as SEQ h
 ### Status line
 
 The line under the deck with hover help, messages, the FM-1 budget and the FM-1 chip.
-
-### Step in hand
-
-In the MODERN controls layout, a step taken with SEL held and its white key on STEPS. It stays held after both are let go, under its bar, until HOME is tapped ([D-1930](device-ui.md#D-1930)).
 
 ### Step record
 
