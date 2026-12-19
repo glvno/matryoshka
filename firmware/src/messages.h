@@ -204,7 +204,7 @@
 #define MSG_BACKING_UP "BACKING UP SLOT "               /* SLOT_GET mode 1 (#1202 P2): BACKING UP SLOT 3 */
 #define MSG_DOUBLED "DOUBLED: "                         /* DOUBLED: 32 STEPS (SEQ held + OCT+, D-838: the longest track) */
 #define MSG_STEPS_AFTER " STEPS"
-#define MSG_DOUBLE_STEPS "64 STEPS MAX: NOT DOUBLED"
+#define MSG_DOUBLE_STEPS "64 STEPS MAX: NOT DOUBLED"    /* (MODERN: PAD: 64 STEPS MAX, its words before the colon) */
 #define MSG_DOUBLE_NOTES "TOO MANY NOTES TO DOUBLE"
 #define MSG_DOUBLE_LOCKS "TOO MANY P-LOCKS TO DOUBLE"
 #define MSG_DOUBLE_FULL "PATCH FULL: NOT DOUBLED"

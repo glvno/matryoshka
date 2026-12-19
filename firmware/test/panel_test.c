@@ -8062,6 +8062,7 @@ int main(void)
     song_suite();                                       /* (MODERN's SONG page: song_test.h) */
     song_take_suite();                                  /* (MODERN's SONG take: song_take_test.h) */
     seq_cursor_suite();                                 /* (MODERN's sequencer cursor: seq_cursor_test.h) */
+    size_view_suite();                                  /* (MODERN's SIZE, the track in view alone: seq_cursor_test.h) */
     hand_poly_suite();                                  /* (a step in hand on a lock stop with VOICES: seq_cursor_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */

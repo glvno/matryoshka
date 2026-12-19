@@ -271,7 +271,7 @@ static void ops(void)
             fprintf(stderr, "case %s: clear all differs from the editor's\n", PATTERN_CASES[c].name);
         OK(na && na == nb && !memcmp(a, b, na));
         OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
-        OK(pl_double(from, &most) == PATTERN_OPS[c].doubled_rc);
+        OK(pl_double(from, &most, 0, (uint32_t)eng_steps_count()) == PATTERN_OPS[c].doubled_rc);
         if (!PATTERN_OPS[c].doubled_rc) {
             na = content(m1_cur, m1_cur_len, a);
             nb = content(PATTERN_OPS[c].doubled, PATTERN_OPS[c].doubled_len, b);
@@ -280,7 +280,7 @@ static void ops(void)
             OK(na && na == nb && !memcmp(a, b, na));
         }
         OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
-        OK(pl_halve(from, &most) == PATTERN_OPS[c].halved_rc);
+        OK(pl_halve(from, &most, 0, (uint32_t)eng_steps_count()) == PATTERN_OPS[c].halved_rc);
         if (!PATTERN_OPS[c].halved_rc) {
             na = content(m1_cur, m1_cur_len, a);
             nb = content(PATTERN_OPS[c].halved, PATTERN_OPS[c].halved_len, b);
@@ -322,12 +322,12 @@ static uint32_t case_of(const char *name)
 }
 /* a double or halve (op: pl_double, pl_halve) refused with rc: the binary byte for byte as it was, and the engine's
  * patterns too */
-static int refused(int (*op)(uint32_t, uint32_t *), uint32_t p, int rc)
+static int refused(int (*op)(uint32_t, uint32_t *, uint32_t, uint32_t), uint32_t p, int rc)
 {
     static uint8_t bin[M1_PATCH_MAX], a[24576], b[24576];
     uint32_t len = m1_cur_len, na = state(a), nb, most = 0;
     memcpy(bin, m1_cur, len);
-    if (op(p, &most) != rc)
+    if (op(p, &most, 0, (uint32_t)eng_steps_count()) != rc)
         return 0;
     nb = state(b);
     return m1_cur_len == len && !memcmp(bin, m1_cur, len) && na == nb && !memcmp(a, b, na);
@@ -361,8 +361,8 @@ static void doubles(void)
     OK(all < N_PATTERN_CASES && one < N_PATTERN_CASES);
     OK(!load_patch(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
     m = (uint32_t)eng_steps_module(1);
-    OK(pl_double(1, &most) == 0 && most == 32u && eng_pattern_len(m, 1) == 32);
-    OK(pl_double(1, &most) == 0 && most == 64u && eng_pattern_len(m, 1) == 64);
+    OK(pl_double(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 32u && eng_pattern_len(m, 1) == 32);
+    OK(pl_double(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 64u && eng_pattern_len(m, 1) == 64);
     n = (uint32_t)eng_pattern_notes(m, 1, &x);   /* (steps 32..63 the same as 0..31: the doubled pattern repeated) */
     for (j = 0, ok = n > 0u; j < n; j++)
         if (NW_VEL(x[j]) && NW_AT(x[j]) < 32u && !eng_note_drone(x[j])) {
@@ -374,7 +374,7 @@ static void doubles(void)
     OK(eng_pattern_len((uint32_t)eng_steps_module(0), 1) == 48 && eng_pattern_len((uint32_t)eng_steps_module(2), 1) == 32);
     OK(refused(pl_double, 1, -1));
     OK(!load_patch(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
-    OK(pl_double(0, &most) == 0 && most == 64u);  /* (its second track's 32 steps to 64: the next double is refused) */
+    OK(pl_double(0, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 64u);  /* (its second track's 32 steps to 64: the next double is refused) */
     OK(refused(pl_double, 0, -1));
     OK(!load_patch(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
     m = (uint32_t)eng_steps_module(0);
@@ -426,17 +426,17 @@ static void halves(void)
     n0 = (uint32_t)eng_pattern_notes(m0, 1, &x);
     n1 = (uint32_t)eng_pattern_notes(m1, 0, &x);
     OK(!eng_pattern_has(m1, 1));
-    OK(pl_halve(1, &most) == 0 && most == 8u);
+    OK(pl_halve(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 8u);
     OK(eng_pattern_len(m0, 1) == 7 && eng_pattern_rate(m0, 1) == 3 && eng_pattern_notes(m0, 1, &x) == (int)n0);
     OK(eng_pattern_has(m1, 1) && eng_pattern_len(m1, 1) == 8 && eng_pattern_notes(m1, 1, &x) == (int)n1 && eng_locks_list(m1, 1, (uint8_t *)w, sizeof w) == 1);
     OK(eng_pattern_len(m2, 1) == 4);
-    OK(pl_halve(1, &most) == 0 && most == 4u && eng_pattern_len(m0, 1) == 3 && eng_pattern_len(m2, 1) == 2);
-    OK(pl_halve(1, &most) == 0 && most == 2u && eng_pattern_len(m0, 1) == 1);
+    OK(pl_halve(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 4u && eng_pattern_len(m0, 1) == 3 && eng_pattern_len(m2, 1) == 2);
+    OK(pl_halve(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 2u && eng_pattern_len(m0, 1) == 1);
     OK(refused(pl_halve, 1, -1));                /* (the first track at 1 step: nothing halves) */
     OK(eng_pattern_notes(m0, 1, &x) == (int)n0);
     OK(!load_patch(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
     m0 = (uint32_t)eng_steps_module(0);
-    OK(pl_halve(0, &most) == 0 && most == 16u);  /* (16 and 32 steps to 8 and 16; pattern 2 on the track's length keeps 16) */
+    OK(pl_halve(0, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 16u);  /* (16 and 32 steps to 8 and 16; pattern 2 on the track's length keeps 16) */
     OK(eng_steps_len(m0) == 8 && eng_pattern_len(m0, 1) == 16 && eng_pattern_len(m0, 2) == 10);
     OK(!load_patch(PATTERN_CASES[odd].patch, PATTERN_CASES[odd].patch_len));
     m0 = (uint32_t)eng_steps_module(0);
@@ -1122,7 +1122,7 @@ static void double_spill(void)
     OK(!kit_909(0));
     kit_pattern(1, 8, 8);
     nreplies = 0;
-    OK(pl_double(1, &most) == 0 && most == 32u && (id = pl_link(1)) != 0u && link_told(1, id) && (pl_priv >> 1 & 1u));
+    OK(pl_double(1, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 32u && (id = pl_link(1)) != 0u && link_told(1, id) && (pl_priv >> 1 & 1u));
     OK(links_ok(&clean) == 1u && clean == 2u);      /* (the stored entry is the doubled P02) */
     store_fill(0, 0);
     OK(!kit_909(0));
@@ -1179,7 +1179,7 @@ static void pattern1_spill(void)
     OK(!kit_909(1));
     kit_pattern(0, 8, 32);
     nreplies = 0;
-    OK(pl_double(0, &most) == 0 && most == 32u && (id = pl_link(0)) != 0u && link_told(0, id) && m1_valid(m1_cur, m1_cur_len));
+    OK(pl_double(0, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 32u && (id = pl_link(0)) != 0u && link_told(0, id) && m1_valid(m1_cur, m1_cur_len));
     na = state(a);
     nw = all_payloads(was, sizeof was);
     OK(pl_commit("909 KIT", 7) == 0 && (id = pl_link(0)) != 0u && !sl_write(7, "909 KIT", m1_cur, m1_cur_len));

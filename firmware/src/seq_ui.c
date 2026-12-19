@@ -2400,7 +2400,8 @@ static void seq_copy_to(int to)
     seq_msg_due = m;
     ui_rows();
 }
-/* SEQ held + OCT+ (D-838) / OCT- (D-841, halve): the selected pattern of every track doubled (pl_double: twice as long,
+/* SEQ held + OCT+ (D-838) / OCT- (D-841, halve), MODERN's EDIT held + K4 SIZE on the track in view alone: the selected
+ * pattern of every track doubled (pl_double: twice as long,
  * its steps repeated in the new half) or halved (pl_halve: half as long, rounded down, its notes as they were). Running,
  * it goes on playing (doubled: the playhead in the first half; halved: as after LAST STEP). The bar says DOUBLED: 32 STEPS
  * or HALVED: 8 STEPS (the longest track), or why nothing changed. A key handler: state only, the bar is the loop's
@@ -2410,19 +2411,35 @@ static void seq_resize_press(int halve)
     static const char *const why[2][4] = { { MSG_DOUBLE_STEPS, MSG_DOUBLE_NOTES, MSG_DOUBLE_LOCKS, MSG_DOUBLE_FULL },
                                            { MSG_HALVE_STEPS, MSG_HALVE_NOTES, MSG_HALVE_LOCKS, MSG_HALVE_FULL } };
     int p = eng_pattern(), rc;
-    uint32_t most = 0;
+    uint32_t most = 0, t0, t1;
     if (p < 0 || !eng_steps_count()) {
         seq_msg_due = MSG_NO_STEPS;
         return;
     }
     seq_msg_ms = 1500;
-    rc = halve ? pl_halve((uint32_t)p, &most) : pl_double((uint32_t)p, &most);
+    t0 = ctl_modern ? seq_trk : 0u;              /* (MODERN: the track in view alone, D-838) */
+    t1 = ctl_modern ? t0 + 1u : (uint32_t)eng_steps_count();
+    rc = halve ? pl_halve((uint32_t)p, &most, t0, t1) : pl_double((uint32_t)p, &most, t0, t1);
     if (rc) {
         seq_msg_due = why[halve != 0][-rc - 1];
+        if (rc == -1 && ctl_modern) {            /* (the track in view refused: PAD: 64 STEPS MAX, the reason's words
+                                                  * before its colon) */
+            const char *r = seq_msg_due;
+            char *q = seq_msg_buf;
+            seq_name(seq_trk, q);
+            while (*q)
+                q++;
+            *q++ = ':';
+            *q++ = ' ';
+            while (*r != ':')
+                *q++ = *r++;
+            *q = 0;
+            seq_msg_due = seq_msg_buf;
+        }
         return;
     }
     seq_held = -1;
-    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0, 0);
+    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, ctl_modern ? (uint32_t)seq_module() : 0u, ctl_modern);
     if (!ctl_modern)                             /* (MODERN: the SIZE cell and the header's pages, D-1976) */
         seq_say(halve ? MSG_HALVED : MSG_DOUBLED, (int32_t)most, most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER);
     ui_dirty = 2;                                /* (the grid has more or fewer pages of steps now: seq_draw clamps) */

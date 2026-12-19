@@ -2298,14 +2298,14 @@ export class Editor {
    *  D-841): an undo step, and the status line says DOUBLED: 32 STEPS or HALVED: 8 STEPS (the longest track). Refused,
    *  nothing changes and the status line says why, as the FM-1's bar does; one the FM-1 ran (`fromDevice`) is not checked
    *  against the patch bytes (it fitted there) */
-  resizePatterns(how: 'double' | 'halve', p = this.pattern, fromDevice = false): void {
+  resizePatterns(how: 'double' | 'halve', p = this.pattern, fromDevice = false, id?: number): void {
     const run = how === 'double' ? doublePatternIn : halvePatternIn;
     const trial = structuredClone(this.patch);
-    const r = run(trial, p);
+    const r = run(trial, p, id);
     if ('refused' in r) return this.ev.onError(RESIZE_REFUSED[how][r.refused]);
     if (!fromDevice && encodedSize(trial) > Math.max(DEVICE.bytes, encodedSize(this.patch))) return this.ev.onError(RESIZE_REFUSED[how].full);
     this.touch();
-    run(this.patch, p);
+    run(this.patch, p, id);
     this.ev.onStructure(this.patch);
     this.rebuild();
     this.refreshStrips();
@@ -2324,7 +2324,8 @@ export class Editor {
   }
   /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-838, D-841, D-848): the same here, an undo
    *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything
-   *  cleared; op 4: pattern `from` of every track doubled; op 5: halved; op 6: pattern `from` of the Steps module `to`
+   *  cleared; op 4: pattern `from` of every track doubled (hash bit 0: of the Steps module `to` alone, device form); op 5:
+   *  halved; op 6: pattern `from` of the Steps module `to`
    *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set; op
    *  7: the Steps module `to`'s length, rate and swing set to the hash's byte 0, byte 1 - 1 and the swing level byte 2 - 1
    *  (0: firmware before 1.43; a level that is the track's swing's nearest leaves it) (a stored pattern loaded into its
@@ -2338,7 +2339,10 @@ export class Editor {
       this.copyPattern(from, to);
       this.selectPattern(to);
     } else if (op === PATTERN_OP.clearAll) this.clearAllPatterns();
-    else if ((op === PATTERN_OP.double || op === PATTERN_OP.halve) && from >= 0 && from < PATTERNS_MAX) this.resizePatterns(op === PATTERN_OP.double ? 'double' : 'halve', from, true);
+    else if ((op === PATTERN_OP.double || op === PATTERN_OP.halve) && from >= 0 && from < PATTERNS_MAX) {
+      const id = hash & 1 ? deviceView(this.patch, true).patch.modules[to]?.id : undefined;
+      if (!(hash & 1) || id !== undefined) this.resizePatterns(op === PATTERN_OP.double ? 'double' : 'halve', from, true, id);
+    }
     else if (op === PATTERN_OP.rotate && from >= 0 && from < PATTERNS_MAX) {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, row = (hash >> 8) & 0xff;
       if (id !== undefined) this.rotatePattern(from, id, ((hash & 0xff) << 24) >> 24, row ? row - 1 : undefined);
