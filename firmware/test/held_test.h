@@ -735,6 +735,65 @@ static void krow_report(const char *what, uint32_t k, int32_t d, const krow_clic
            "other cells %u, stale %u)\n", what, (unsigned)k + 1u, d > 0 ? "+" : "-", (unsigned)r->sent, (unsigned)r->head,
            (unsigned)r->grid, (unsigned)r->cols, (unsigned)r->below, (unsigned)r->blinked, (unsigned)r->stray, (unsigned)r->stale);
 }
+/* the value knob k's cell in the STEPS page's knob row should show now (hv_make's entries, as hb_draw reads them) into
+ * v (24 bytes), "" no entry */
+static void krow_value(uint32_t k, char *v)
+{
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q = eb, *l;
+    v[0] = 0;
+    while (q < e && (uint8_t)q[0] - 1u < 4u) {
+        l = q + 3;
+        q = l + strlen(l) + 1u;
+        if ((uint8_t)l[-3] - 1u == k)
+            snprintf(v, 24, "%s", q);
+        q += strlen(q) + 1u;
+    }
+}
+/* MODERN's STEPS: button btn held (GLO, EDIT: their knobs in the knob row, D-1946), ALGO to its four pg, each knob of
+ * mask clicked left then right (and left again where the first click was at an end, so the value is as it was): every
+ * click draws the cells whose values changed while the button is still held, each changed cell's pixels and no other
+ * cell's, no pixel cleared and drawn again, and a whole redraw then changes nothing (the owner's GLO + K, 2026-12-19:
+ * the value stayed until GLO was let go) */
+static void held_krow_clicks(uint32_t btn, int pg, uint32_t mask, const char *what)
+{
+    char v0[4][24], v1[4][24], m[300];
+    uint32_t k, j, cell = 240u / 4u, n = 0, bad = 0, moved = 0, still = 0;
+    int32_t d;
+    g1_set(3, 0);
+    held_down(btn, HL_VIEW_MS + 100u);
+    if (pg)
+        enc(1, 1);
+    later(100u);
+    for (k = 0; k < 4u; k++)
+        for (d = -1; (mask >> k & 1u) && d <= 1; d += 2) {
+            for (j = 0; j < 4u; j++)
+                krow_value(j, v0[j]);
+            fb_watch_reset();
+            enc(2u + k, d);
+            for (j = 0; j < 4u; j++) {
+                uint32_t ch = fb_changed_in(cell * j, SEQ_KROW_Y, cell * (j + 1u), SEQ_KROW_Y + SEQ_KROW_H);
+                krow_value(j, v1[j]);
+                if (strcmp(v0[j], v1[j]) ? !ch : ch != 0u) {
+                    bad++;
+                    printf("      (%s K%u %+d: cell %u \"%s\" -> \"%s\", %u px changed)\n", what, (unsigned)k + 1u, (int)d,
+                           (unsigned)j + 1u, v0[j], v1[j], (unsigned)ch);
+                }
+            }
+            j = strcmp(v0[k], v1[k]) != 0;
+            moved |= j << k;
+            bad += fb_blinked() + fb_stale();
+            n++;
+            if (d < 0)
+                still = !j;                         /* (at its lower end: the right click moves it, a left one back) */
+            else if (still && j)
+                enc(2u + k, -1);
+        }
+    held_up(btn);
+    later(NUDGE_MS + 100u);
+    snprintf(m, sizeof m, "%s: each knob clicked each way (%u clicks), its new value in its cell at once with the button "
+             "still held, the other cells untouched, no blink, nothing stale", what, (unsigned)n);
+    check(m, !bad && moved == mask && page == PAGE_SEQ);
+}
 static void krow_clicks_suite(void)
 {
     static const char *const NM[4] = {"LEN", "RATE", "SWING", "GATE"};
@@ -824,6 +883,9 @@ static void krow_clicks_suite(void)
     check("  the step's device lock page: its four clicked each way, the same", ok);
     ct_key(ct_white((int)s0), 0);
     later(NUDGE_MS + 100u);
+    held_krow_clicks(BTN_GLO, 0, 15u, "STEPS, GLO held: TEMPO, TIME SIG, CLICK, TEMPO IS");
+    held_krow_clicks(BTN_GLO, 1, 7u, "  ALGO turned, GLO held: QUANTIZE, PREVIEW, COUNT-IN");
+    held_krow_clicks(BTN_EDIT, 0, 4u, "  EDIT held: SWING NOTE");
 }
 static void held_suite(void)
 {

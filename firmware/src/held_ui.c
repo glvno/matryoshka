@@ -533,15 +533,22 @@ static uint32_t hv_fours(uint32_t b, uint32_t *at)   /* (as hv_make's hv_page, w
 }/* the STEPS page's knob row (seq_ui.c seq_frame): a signature of what it shows */
 static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
 {
-    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q;
-    uint32_t m = 2166136261u, k = 4u;
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q = eb, *s;
+    uint32_t m = 2166136261u, k, c;
     hv_cell_sig[0] = hv_cell_sig[1] = hv_cell_sig[2] = hv_cell_sig[3] = 0;   /* (a knob with no entry: an empty cell) */
-    for (q = eb; q < e; q++) {                      /* (and each cell's own, hv_cell_sig: which of them changed) */
-        if (q < e && (uint8_t)q[0] - 1u < 4u && (q == eb || !q[-1]) && k != (uint8_t)q[0] - 1u)
-            k = (uint8_t)q[0] - 1u, hv_cell_sig[k] = 2166136261u;
+    while (q < e) {                                 /* (and each cell's own, hv_cell_sig: which of them changed) entry by
+                                                     * entry, as hb_draw reads them: a knob's head (its fill 0 for a choice
+                                                     * or a move) then its label and value, a button's two texts */
+        k = (uint8_t)*q - 1u;
+        s = q;
+        q += k < 4u ? 3u : 0u;
+        q += str_len(q) + 1u;
+        q += str_len(q) + 1u;
+        for (c = 2166136261u; s < q; s++)
+            c = (c ^ (uint8_t)*s) * 16777619u;
+        m = (m ^ c) * 16777619u;
         if (k < 4u)
-            hv_cell_sig[k] = (hv_cell_sig[k] ^ (uint8_t)*q) * 16777619u;
-        m = (m ^ (uint8_t)*q) * 16777619u;
+            hv_cell_sig[k] = c;
     }
     return m | 1u;
 }
