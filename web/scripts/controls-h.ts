@@ -131,10 +131,11 @@ function layoutLines(panelC: string): string[] {
   const L: string[] = [];
   const w = (s = ''): number => L.push(s);
   const fires = fireNames();
+  const caseOf = (n: string): boolean => panelC.includes(`case ${n}:`) || panelC.includes(`_CASE(${n})`);
   for (const f of fires)
-    if (!f.endsWith('_none') && !panelC.includes(`case BF_${cname(f)}:`)) throw new Error(`controls: the effect ${f} has no case BF_${cname(f)} in panel.c`);
+    if (!f.endsWith('_none') && !caseOf(`BF_${cname(f)}`)) throw new Error(`controls: the effect ${f} has no case BF_${cname(f)} in panel.c`);
   for (const c of BIND_CONDITIONS)
-    if (!panelC.includes(`case BI_${cname(c)}:`)) throw new Error(`controls: the condition ${c} has no case BI_${cname(c)} in panel.c bind_if`);
+    if (!caseOf(`BI_${cname(c)}`)) throw new Error(`controls: the condition ${c} has no case BI_${cname(c)} in panel.c bind_if`);
   w('/* the layouts (#552, web/src/controls-layout.ts): for each pass of input panel.c walks a list of bindings, the buttons\'');
   w(' * (bind_edges), the knobs\' (bind_knobs) and the keys held with a button (bind_keys), in order. A row: the trigger\'s');
   w(' * mask (buttons by matrix id; knobs by panel_encoders\' index; keys BK_BLACK, BK_WHITE, BK_ANY), its bits 8..13 and its');
@@ -150,6 +151,20 @@ function layoutLines(panelC: string): string[] {
   ['HELD', 'TRIG', 'PEN', 'EAT', 'ELSE', 'UNLESS', 'STOP', 'NOT'].forEach((u, i) => w(`#define BU_${u} ${1 << i}u`));
   w(`enum { BI_NONE, ${BIND_CONDITIONS.map((c) => `BI_${cname(c)}`).join(', ')}, BI_COUNT };`);
   w(`enum { ${fires.map((f) => `BF_${cname(f)}`).join(', ')}, BF_COUNT };`);
+  const bfUsers = fires.map(() => 0), biUsers = [0, ...BIND_CONDITIONS.map(() => 0)];
+  LAYOUTS.forEach((l, li) => {
+    for (const t of ['edges', 'knobs', 'keys'] as Table[])
+      for (const b of l[t]) {
+        const r = bindRow(t, b, fires);
+        bfUsers[r[5]] |= 1 << li;
+        biUsers[r[4]] |= 1 << li;
+      }
+  });
+  const users = (u: number[]): string => u.map((x) => `\\${x}`).join('');
+  w('/* the layouts with a row for each effect (BF_*) and each condition (BI_*): bit n, layout n (CTL_LAYOUT_NAME). A device');
+  w(' * image has one layout (D-1962): the cases only another layout reaches are compiled out (panel.c BF_CASE, BI_CASE) */');
+  w(`#define CTL_BF_USERS "${users(bfUsers)}"`);
+  w(`#define CTL_BI_USERS "${users(biUsers)}"`);
   w('typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;');
   w('typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;');
   const what: string[] = [];

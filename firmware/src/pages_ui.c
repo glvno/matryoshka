@@ -1007,8 +1007,9 @@ static int pages_focus(uint32_t d, uint32_t g)
     return 1;
 }
 
-/* SELECT: the next / previous device (wrapping), on its first page */
-static int pages_select(int32_t s)
+/* SELECT: the next / previous device (wrapping), on its first page. Kept out of line: it is fast text (tools/build.py
+ * FAST_TEXT), and MODERN's image calls it from one place (panel.c BF_KNOBS_DEVICE_FOCUS), where it would be inlined */
+static __attribute__((noinline)) int pages_select(int32_t s)
 {
     pages_ensure();
     if (!pg_ndev || !s)
