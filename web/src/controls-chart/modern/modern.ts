@@ -176,9 +176,10 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         // (REC + a key in a take: its notes go as the playhead passes them, whatever happens meanwhile)
         mayIf: (k, c) => !['', 'none'].includes(stateOf(k, c, 'erase')) },
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
+      // (EDIT's SIZE doubles the pattern with its P-locks, LOAD loads another's)
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
         may: ['clear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
-          'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'clear_all'] },
+          'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'clear_all', 'knobs.edit_knobs'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo', 'knobs.device_preset'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
