@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SLICES = {'S1': 'steps', 'S2': 'tracks', 'S3': 'device', 'S4': 'song', 'S5': 'steprec', 'S6': 'take', 'S7': 'menu', 'S8': 'cards'}
+S6_CHARTS = ['S1+S6', 'S2+S6', 'S3+S6', 'S1+S5+S6']
 SLICE_DIR = 'web/src/controls-chart/modern/slices/'
 # what every slice's proof reads: the format and checker, the machine, the rows, the composition, this workflow
 SHARED = ['web/src/controls-chart/*.ts', 'web/src/controls-chart/modern/*.ts', 'web/scripts/controls-chart/*',
@@ -51,6 +52,9 @@ def main():
     base = a.base if a.base and set(a.base) != {'0'} else 'HEAD~1'
     changed = [] if a.mode != 'targeted' else subprocess.check_output(['git', 'diff', '--name-only', f'{base}...HEAD'], cwd=ROOT).decode().split()
     p = plan(changed, a.mode, present)
+    # (S6 has no page of its own: its charts are the slices it is joined with, modern.ts JOINS)
+    joins = lambda xs: [c for x in xs for c in (S6_CHARTS if x == 'S6' else [x])]
+    p['check'], p['agree'] = joins(p['check']), joins(p['agree'])
     print(f"check={json.dumps(p['check'])}\njoin={'true' if p['join'] else 'false'}\nagree={json.dumps(p['agree'])}\nheld={p['held']}")
 
 
