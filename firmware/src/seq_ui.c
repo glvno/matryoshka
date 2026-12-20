@@ -4715,14 +4715,15 @@ static void song_show(uint32_t s)
     }
     song_cur = song_mark = 0;
 }
-/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: PATTERNS: HOLD PLAY, D-2004), on SONG the next song,
+static void patterns_where(uint32_t ms);       /* (panel.c) */
+/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: patterns_where, D-2004), on SONG the next song,
  * shown and edited but not turned on: PLAY + its black key does that (D-1997). In a take PRESET does nothing (D-1996) */
 static void seq_level(int32_t d)
 {
     uint32_t n = page == PAGE_SONG ? ENG_SONGS : (uint32_t)eng_steps_count();
     if (page != PAGE_SONG && n < 2u) {
         if (n)
-            ui_msg(MSG_PATTERNS_M, 1000);
+            patterns_where(1000);
         return;
     }
     if (page != PAGE_SONG)

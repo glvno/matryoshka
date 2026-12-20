@@ -717,6 +717,12 @@ static __attribute__((noinline)) void tap_tempo(void)
     span = tap_ms[tap_n - 1u] - tap_ms[0];
     tempo_change((int32_t)((60000u * (tap_n - 1u) + span / 2u) / (span ? span : 1u)), 0);
 }
+/* MODERN: PRESET where it picks no pattern (TRACKS, STEPS with one track) says where the patterns are: PATTERNS: HOLD PLAY,
+ * or with PLAY held already PATTERNS: BLACK KEYS (D-2004) */
+static void patterns_where(uint32_t ms)
+{
+    ui_msg((panel_held >> BTN_PLAY & 1u) ? MSG_PATTERNS_KEYS_M : MSG_PATTERNS_M, ms);
+}
 static void bind_knobs(int32_t *st);                /* (the layout's knobs, keys and buttons: below) */
 static int bind_keys(uint32_t n, int down);
 /* the encoders turned: st[0..6] = SELECT, ALGO, K1..K4, PRESET (clicks since the last call; the array is used up) */
@@ -1790,7 +1796,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        BF_CASE(BF_KNOBS_NO_PRESETS) ui_msg(MSG_PATTERNS_M, 1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
+        BF_CASE(BF_KNOBS_NO_PRESETS) patterns_where(1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
                                                      * black key picks the pattern there) */
         BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS the track, SONG the song, D-1997) */
         BF_CASE(BF_KNOBS_DEVICE_PRESET)              /* the focused device's presets (#198; a module has none), loaded as it
