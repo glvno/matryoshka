@@ -76,7 +76,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.join == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360   # (GitHub's ceiling: core took 64 min on a laptop at 3 held)
     strategy:
       fail-fast: false
       matrix:
