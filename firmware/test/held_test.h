@@ -931,7 +931,11 @@ static void held_suite(void)
     check("  SEQ tapped: STEPS; again: SONG; again: STEPS", ok && page == PAGE_SEQ);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
-    ok = page == PAGE_ENV && on_screen("DEFAULTS");
+    {                                                   /* (its header's second section names the page as the sheet does, #2048) */
+        head_t h;
+        head_layout(&h);
+        ok = page == PAGE_ENV && !strcmp(h.b, "TRACKS") && !on_screen("DEFAULTS");
+    }
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
     ok &= page == PAGE_SEQ;
@@ -947,7 +951,7 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    check("  ENV tapped on STEPS: TRACKS, again back to STEPS; on SONG: TRACKS, again back to SONG; SEQ on TRACKS: STEPS",
+    check("  ENV tapped on STEPS: TRACKS (its header TRACKS), again back to STEPS; on SONG: TRACKS, again back to SONG; SEQ on TRACKS: STEPS",
           ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;

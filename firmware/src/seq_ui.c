@@ -4701,14 +4701,14 @@ static void song_show(uint32_t s)
     }
     song_cur = song_mark = 0;
 }
-/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: ONE TRACK), on SONG the next song,
+/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: PATTERNS: HOLD PLAY, D-2004), on SONG the next song,
  * shown and edited but not turned on: PLAY + its black key does that (D-1997). In a take PRESET does nothing (D-1996) */
 static void seq_level(int32_t d)
 {
     uint32_t n = page == PAGE_SONG ? ENG_SONGS : (uint32_t)eng_steps_count();
     if (page != PAGE_SONG && n < 2u) {
         if (n)
-            ui_msg(MSG_ONE_TRACK, 1000);
+            ui_msg(MSG_PATTERNS_M, 1000);
         return;
     }
     if (page != PAGE_SONG)
@@ -5391,9 +5391,9 @@ static int vp_k(void) { return sr_on && seq_held < 0 ? (int)sr_k : seq_held; }
 
 #define SR_ SETTING_ROW
 static const ppage_t VP_PG[2] = {
-    {"DEFAULTS", 8, 0, 2, 0, 4, {0}, {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE}, {6, 4, 5, 4},
+    {"TRACKS", 8, 0, 2, 0, 4, {0}, {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE}, {6, 4, 5, 4},
      {"LENGTH", "RATE", "SWING", "GATE"}, {0}},
-    {"DEFAULTS", 8, 1, 2, 0, 4, {SR_, SR_, SR_, SR_}, {MR_SWING_NOTE, MR_COUNT, MR_COUNT, MR_CLEAR_ALL}, {10, 0, 0, 9},
+    {"TRACKS", 8, 1, 2, 0, 4, {SR_, SR_, SR_, SR_}, {MR_SWING_NOTE, MR_COUNT, MR_COUNT, MR_CLEAR_ALL}, {10, 0, 0, 9},
      {"SWING NOTE", "", "", "CLEAR ALL"}, {0}}};
 #undef SR_
 static const ppage_t *vp_page(void)
