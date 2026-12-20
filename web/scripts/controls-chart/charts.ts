@@ -13,6 +13,6 @@ export function chartNamed(name: string, fixture?: string): { chart: Chart; spec
   const fixtures = RUNS[name];
   const f = fixture ?? fixtures[0];
   if (!fixtures.includes(f)) throw new Error(`controls-chart: ${name} runs from ${fixtures.join(', ')}, not ${f}`);
-  return { chart, spec: specOf(f), fixtures };
+  return { chart, spec: specOf(f, name), fixtures };
 }
 export const chartNames = (): string[] => ['spike', ...Object.keys(CHARTS)];

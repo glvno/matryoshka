@@ -39,6 +39,7 @@ static int ct_mod;                                      /* the track shown when 
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
 static uint32_t ct_held_lpg;                            /* ALGO's lock stop (seq_lpg) just before a held step's release */
 static uint32_t ct_eff;                                 /* the effect of the row ct_drive drives */
+static int ct_undo_made;                                /* the change an undo or redo row takes back made already (pal_wait_test.h) */
 
 static uint32_t ct_fnv(uint32_t h, uint32_t v) { return (h ^ v) * 0x01000193u; }
 static uint32_t ct_params(void)
@@ -207,7 +208,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
         return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
     case CE_TRACK: return a->trk != b->trk || (eng_steps_count() == 1 && a->msg_sum != b->msg_sum);   /* (MODERN's PRESET, one
-                                                         * track: ONE TRACK, D-1997) */
+                                                         * track: PATTERNS: HOLD PLAY, D-1997, D-2004) */
     case CE_PATTERN: return a->pattern != b->pattern;
     case CE_ACCENT: return a->acc_n != b->acc_n;
     case CE_TIE: return a->len_sum != b->len_sum;
@@ -331,4 +332,3 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_KNOB_PAGE: return a->vpg != b->vpg && a->page == b->page;
     default: return 0;
     }
-}

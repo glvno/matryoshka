@@ -24,11 +24,18 @@ export function MODERN_FIRES(lockable: string[], pagers: string[], held: (b: str
     // ENV + PRESET (patch_turn): HOME held is marked too (home_turned); what follows is the cards' (common.ts)
     'knobs.patch': { marks: { HOME: held('HOME') } },
     'knobs.track_knobs': { marks: FINE(held) },
+    // (a key held on the roll: the turn refused, OCT- held still marked, D-2036)
+    'knobs.step_where': { marks: FINE(held) },
+    // (HOME + a knob in a take on a device page: the row's locks erased; OCT- held, a fine turn, marked as page_rows marks it)
+    'knobs.erase_locks': { marks: FINE(held) },
     'knobs.page_rows': { marks: FINE(held), knobs: ['K1', 'K2', 'K3', 'K4'] },
-    'knobs.menu_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
+    // (the menu: SELECT the area, ALGO the page; K1..K4 scroll the GUIDE, which the chart does not follow)
+    'knobs.menu_knobs': { knobs: ['SELECT', 'ALGO'] },
     'knobs.song_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
     'knobs.sandbox_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4'] },
     'knobs.device_focus': { knobs: ['SELECT', 'ALGO'] },
+    // SELECT with a Page button's list open: the list closes beside SELECT's own job, the device moved (the row after it)
+    'knobs.leave_list': { kind: 'side' },
     // a palette key (black 1..8) down with ENV held: ENV marked (pal_key_down)
     'keys.palette': { marks: { ENV: held('ENV') } },
     // a key let go: the ring it held stops (common.ts); an erase's or a palette key's release is taken

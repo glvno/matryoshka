@@ -29,9 +29,11 @@
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
 #define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
-#define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS; PLAY held + a black key picks the pattern (D-1978) */
-#define MSG_ONE_TRACK "ONE TRACK"                      /* MODERN: PRESET on STEPS, a patch of one Steps track (D-1997) */
+#define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS, and on STEPS with one track; PLAY held + a black key picks the pattern (D-2004) */
 #define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
+#define MSG_COPY_WHERE_M "COPY PATTERNS: ON TRACKS"    /* MODERN: SAVE held + a white key with no copy here (D-2032) */
+#define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
+#define MSG_STEP_WHERE_M "SELECT A STEP: HOLD SEL"     /* MODERN: a key held on the roll + K1..K4 or ARP: a note, not a step (D-2036) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
@@ -121,6 +123,7 @@
 #define MSG_PAL_SAVED_AND ", PALETTE "
 #define MSG_PAL_BANK_FULL "BANK FULL: NOT SAVED"
 #define MSG_PAL_NEXT "NEXT: "                           /* the bar while a switch waits: NEXT: 3 BRIGHT PAD (D-942) */
+#define MSG_PAL_NO_EDIT "SWITCHING AT NEXT BAR"         /* an edit refused while a switch waits (ui.c pal_refuse) */
 #define MSG_PAL_SEP " | "                               /* the mirror's name: presets, then the patch (ui.c pal_label) */
 #define MSG_PAL_HOLD_TO_SAVE "HOLD A BLACK KEY TO SAVE"  /* the sidebar of an empty palette, over the first three keys */
 #define MSG_PAL_UNNAMED "PATCH "                        /* a patch from the editor stored with no name sent: PATCH 31 */
@@ -175,6 +178,7 @@
 #define MSG_NO_LOCKS_M "NO LOCKS HERE"                  /* MODERN: SEQ + REC twice with a step in hand, none to clear */
 #define MSG_REC_OFF "REC OFF"
 #define MSG_REC_OFF_STEP MSG_REC_OFF ": STEP RECORD"
+#define MSG_SR_OFF "STEP RECORD OFF"           /* (MODERN: HOME ended step record, D-2023) */
 #define MSG_CLEAR "CLEAR "                              /* CLEAR name? REC AGAIN */
 #define MSG_REC_AGAIN "? REC AGAIN"
 #define MSG_CLEARED " CLEARED"                          /* after the track's name */

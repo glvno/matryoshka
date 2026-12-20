@@ -26,7 +26,7 @@ static void m1_param_now(uint32_t mod, uint32_t par, int32_t v)
     }
 }
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v);   /* (below: into pv_bin, as proto.c's into m1_cur) */
-static void m1_panel_on(uint32_t mask) { (void)mask; }
+static void m1_panel_on(uint32_t mask) { (void)mask; host_patch_wrote++; }
 static void m1_patch_bypass(uint32_t mod, int on);
 /* KEYS_NOW (#549): each key edge panel_key took, with the keys and buttons held then (report_test.h) */
 #define M1_KEYS_NOW
@@ -158,6 +158,8 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = eng_records_at(pv_bin, pv_len), i;
+    if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
+        host_patch_wrote++;
     if (!at || mod >= pv_bin[2])
         return;
     for (i = 0; i < mod; i++) {
@@ -602,6 +604,7 @@ static uint32_t panel_buttons_at(void)
     return at;
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
+#include "pal_wait_test.h"                          /* a palette switch waiting: no edits (the owner 2026-12-20) */
 #include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
 #include "song_test.h"                              /* MODERN's SONG page (the owner's SONG grilling 2026-12-17, D-1980..D-1988) */
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
@@ -609,8 +612,10 @@ static uint32_t panel_buttons_at(void)
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
 #include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
+#include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
+#include "page_peek_test.h"                         /* MODERN: HOME while a Page button peeks (the statechart's S3) */
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
@@ -3007,7 +3012,9 @@ int main(void)
         tap(3);
         check("SEL a third time: armed again", mset_eq(eng_arm_mask_get(), kit) && !strcmp(msg_text, "808 KIT" MSG_ARMED));
         {                                               /* armed with another (a bit of the set): SEL takes it out, the other stays */
-            eng_arm_mask(mset_or(kit, mset_one(om)));
+            eng_mset_t both = kit;
+            mset_put(&both, om);
+            eng_arm_mask(both);
             later(1500);
             tap(3);
             check("SEL on a device armed with another: taken out, the other stays", !mset_has(kit, om) && mset_eq(eng_arm_mask_get(), mset_one(om))
@@ -8043,7 +8050,9 @@ int main(void)
             tap(BTN_SEL);
             check("  SEL again: disarmed, the keys WIRED (the cables: all hear them)", !mset_any(eng_arm_mask_get())
                   && !strcmp(msg_text, MSG_KEYS_WIRED) && eng_hears_keys((uint32_t)dm) && eng_hears_keys((uint32_t)part));
-            eng_arm_mask(mset_or(mset_one(0u), mset_one((uint32_t)dm)));   /* (the editor's wide ARMS: words 0 and 2) */
+            eng_mset_t wide = mset_one(0u);
+            mset_put(&wide, (uint32_t)dm);
+            eng_arm_mask(wide);                     /* (the editor's wide ARMS: words 0 and 2) */
             check("  a set across the words (Main and the Drum map): both bits kept, the Drum map hears the keys",
                   mset_has(eng_arm_mask_get(), 0u) && mset_has(eng_arm_mask_get(), (uint32_t)dm) && eng_hears_keys((uint32_t)dm)
                   && !eng_hears_keys((uint32_t)part));
@@ -8059,6 +8068,8 @@ int main(void)
     steprec_suite();
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
+    pal_wait_sweep();                                   /* (a palette switch waiting refuses every edit, the owner 2026-12-20) */
+    pal_wait_suite();                                   /* (the owner's case: K1 during the wait, both layouts) */
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
     edit_rec_suite();                                   /* (EDIT held in a take or step record: the grid and its knob row) */
     c_lights_suite();                                   /* (MODERN: no C lit as a place marker, the owner 2026-12-19) */
@@ -8066,6 +8077,7 @@ int main(void)
     modern_rest_suite();                                /* (MODERN step record: LFO a rest or a tie, the owner 2026-12-19) */
     hand_roll_suite();                                  /* (MODERN: a step in hand on the roll, a key edits its notes, the owner 2026-12-19) */
     head_dash_suite();                                  /* (D-1954: every header section's dash row) */
+    sb_menu_suite();                                    /* (D-232: sandbox mode begun in the settings goes back to its page) */
     toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
     card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
     song_suite();                                       /* (MODERN's SONG page: song_test.h) */
@@ -8077,9 +8089,19 @@ int main(void)
                                                          * step in hand: seq_cursor_test.h) */
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
     roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
+    roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
+    roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
+    roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
+    roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
+    roll_jump_suite();                                  /* (SEL + a black key on the roll: roll_fix_test.h) */
+    roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
+    key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
+    save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
+    roll_key_suite();                                   /* (a key held on the roll + K1..K4 or ARP: nothing, D-2036: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
+    page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */

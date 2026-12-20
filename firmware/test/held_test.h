@@ -407,14 +407,14 @@ static void hand_suite(void)
             ct_key(ct_white(9), 0);
             loop();
             check("MODERN step in hand (piano roll): SEL + white key n, let go: in hand, its whole column framed, its bar on the "
-                  "first lock page; a key adds its pitch to the step and again takes it off, the step staying in hand",
-                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
+                  "step's own four (STEP, D-1933); a key adds its pitch to the step and again takes it off, the step staying in hand",
+                  ok && seq_lpg == 0u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
         }
         (void)seq_lock_where(&g0, &dn, &pi, &pn);
         enc(0, -1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
-        ok = g == 0u && g0 == g;                        /* (the roll's first device, its STEP not counted; the drum grid's STEP) */
+        ok = g == 0u && g0 == g;                        /* (STEP, the step's own four, first on both) */
         enc(0, 1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
@@ -931,7 +931,11 @@ static void held_suite(void)
     check("  SEQ tapped: STEPS; again: SONG; again: STEPS", ok && page == PAGE_SEQ);
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
-    ok = page == PAGE_ENV && on_screen("DEFAULTS");
+    {                                                   /* (its header's second section names the page as the sheet does, #2048) */
+        head_t h;
+        head_layout(&h);
+        ok = page == PAGE_ENV && !strcmp(h.b, "TRACKS") && !on_screen("DEFAULTS");
+    }
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
     ok &= page == PAGE_SEQ;
@@ -947,7 +951,7 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    check("  ENV tapped on STEPS: TRACKS, again back to STEPS; on SONG: TRACKS, again back to SONG; SEQ on TRACKS: STEPS",
+    check("  ENV tapped on STEPS: TRACKS (its header TRACKS), again back to STEPS; on SONG: TRACKS, again back to SONG; SEQ on TRACKS: STEPS",
           ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;
@@ -1609,6 +1613,29 @@ static uint16_t hd_dash(uint32_t k)
     x1 = (uint32_t)((k ? h.xs : h.xd) - 64) >> 4;
     return px((x0 + x1) / 2u, LK_HH - 6u);
 }
+/* sandbox mode begun by the editor's LIVE while the settings show, opened from STEPS: the settings stay, and GLO's way
+ * back is the sandbox page, not STEPS, which does not open in sandbox mode (D-232) */
+static void sb_menu_suite(void)
+{
+    cfg.layout = 1;
+    ct_load_factory("909 KIT");
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    check("sandbox mode begun in the settings: GLO on STEPS opens them", page == PAGE_MENU && trail_n && trail[trail_n - 1u].page == PAGE_SEQ);
+    sandbox_live(1, fm1_ms + 20000u);
+    later(200u);
+    check("  the editor's LIVE begins sandbox mode: the settings stay", sb_on && page == PAGE_MENU);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    check("  GLO goes back to the sandbox page, not to STEPS (D-232)", sb_on && page == 0u);
+    sandbox_live(0, 0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
 /* MODERN: every section of the chevron header has its dash row (D-1954): alone, one dash, lit; nothing to count, one
  * unlit dash. SONG, EDIT held on STEPS, a step in hand on STEP > NOTE, a patch with no Steps track (TRACKS, STEPS),
  * sandbox mode before the editor's device; HELD_SNAP: each as head-dash-<case> */
@@ -1777,7 +1804,8 @@ static void toast_suite(void)
     {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
          * two lines, nothing cut (msg_slot's split) */
         static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
-                                           MSG_REC_NO_TRACK_M};
+                                           MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_STORE_WHERE_M,
+                                           MSG_STEP_WHERE_M};
         uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
         char a[40], b[40], bad[64] = "";
         for (i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {

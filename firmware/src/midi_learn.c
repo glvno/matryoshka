@@ -414,6 +414,7 @@ static int map_has(uint32_t src)
 /* a CC (src 0..119, raw 0..127), pitch bend (ENG_MAP_BEND, raw 0..16383) or note (ENG_MAP_NOTE + n, raw its velocity, 0
  * a note-off) on the MIDI channel: 1 when a learn or a mapping took it, so it does nothing else (midi_input.h); 0, it does
  * its fixed job */
+static int pal_refuse(void);                            /* (ui.c: a palette switch waits, the patch is not edited) */
 static int map_midi(uint32_t src, uint32_t raw)
 {
     const uint8_t *e = 0;
@@ -450,7 +451,7 @@ static int map_midi(uint32_t src, uint32_t raw)
             u = (int32_t)(raw * 65536u / 127u);
         u = (int32_t)(((int64_t)lo * 65536 + (int64_t)(hi - lo) * u) / 255);
     }
-    if (!pages_map_move(m, j, u, i, &mod, &par, &v))
+    if (pal_refuse() || !pages_map_move(m, j, u, i, &mod, &par, &v))   /* (a palette switch waits: the row stays) */
         return src >= ENG_MAP_NOTE;                     /* (a mapped note is never played, even on a row it cannot move) */
     map_report(i, mod, par, v);
     return 1;

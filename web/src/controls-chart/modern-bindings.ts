@@ -26,6 +26,9 @@ export const MODERN: Layout = {
     { on: 'press OCT+', held: 'HOME', if: 'undo', fire: 'redo', uses: 'held trig eat', rows: ['redo'] },
     { on: 'press PLAY', held: 'GLO', fire: 'tap_tempo', uses: 'held trig eat', rows: ['tap-tempo'] },
     { on: 'press ARP', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'eat', rows: ['held-ratchet'] },
+    // (a key held on the roll is a note, not a step: ARP does nothing, the bar says SELECT A STEP: HOLD SEL, the owner
+    // 2026-12-20, D-2036)
+    { on: 'press ARP', pages: ['seq'], if: 'roll_key', fire: 'step_where', uses: 'eat' },
     { on: 'press ARP', pages: ['seq', 'song'], if: '!sb', fire: 'arp_fill', uses: 'eat', rows: ['fill'] },
     // (ARP's press is the fill's above: sandbox mode never shows these pages, and takes ARP for MIDI: the chart proof found it dead, D-1964)
     // (LFO in step record a rest or a tie, as LEGACY's, the owner 2026-12-19, D-2003; the row below eats its press)
@@ -85,15 +88,18 @@ export const MODERN: Layout = {
     { on: 'turn ALGO', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'lock_page_m', fire: 'lock', uses: 'eat', rows: ['lock-rows'] },
     { on: 'turn K2 K3', pages: ['seq'], if: 'sr_roll', fire: 'sr_step', uses: 'eat', rows: ['sr-velocity', 'sr-length'] },
-    { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'sr_roll', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
+    { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'eat', rows: ['held-move', 'held-velocity', 'held-length', 'held-cond'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'cursor', uses: 'eat', rows: ['steps-page'] },   // (the cursor a step a click, D-1998)
+    { on: 'turn K1-K4', pages: ['seq'], if: 'roll_key', fire: 'step_where', uses: 'eat' },   // (as ARP above, D-2036)
     { on: 'turn K1-K4', pages: ['seq'], if: 'no_step_nsr', fire: 'track_knobs', uses: 'eat', rows: ['track-knobs'] },
     { on: 'turn SELECT', pages: ['env'], fire: 'track_pick', uses: 'eat', rows: ['track'] },
     { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track-page'] },
     { on: 'turn K1-K4', pages: ['env'], fire: 'page_rows', uses: 'eat', rows: ['track-defaults', 'clear-all'] },
     { on: 'pass', pages: ['menu', 'seq', 'song', 'env', 'other'], if: '!menu_page', fire: 'none', uses: 'stop' },
+    // (SELECT with a Page button's list open: the list closes as SELECT moves the device, as in LEGACY: the owner 2026-12-20)
+    { on: 'turn SELECT', if: 'list', fire: 'leave_list' },
     { on: 'turn ALGO', if: 'list', fire: 'list_page', uses: 'eat', rows: ['list-pages'] },
     { on: 'pass', pages: ['device'], fire: 'device_focus', inside: ['devices', 'device-pages'] },
     { on: 'pass', fire: 'page_rows', inside: ['adjust', 'rec-lock', 'fine', 'menu-set'] },
@@ -107,6 +113,7 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'REC', pages: ['env'], if: 'live_keys', fire: 'arm_ring', uses: 'held stop', rows: ['arm', 'clear'] },
     { on: 'down black', held: 'SEL', pages: ['env'], if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
     { on: 'down black', held: 'SEL', pages: ['seq'], if: 'drum', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    { on: 'down black', held: 'SEL', pages: ['seq'], if: '!drum', fire: 'roll_jump', uses: 'held stop', rows: ['pen'] },
     { on: 'down white', held: 'SEL', pages: ['seq', 'song'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },
     { on: 'down white', held: 'SEL', pages: ['seq'], if: 'sr', fire: 'sr_jump', uses: 'held stop', rows: ['sr-jump'] },
     { on: 'down black', held: 'SEL', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['arm-device'] },
@@ -120,6 +127,9 @@ export const MODERN: Layout = {
     { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
+    // (SAVE held + any other key: SAVE used, so its release saves nothing; the bar says where SAVE + that key works, D-1917,
+    // D-2004, #2048)
+    { on: 'down any', held: 'SAVE', if: '!sb', fire: 'save_where', uses: 'held stop' },
     { on: 'down white', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-cursor-key'] },
     { on: 'down black', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-pattern-key'] },
     { on: 'down any', held: 'REC', pages: ['song'], fire: 'none', uses: 'held stop' },   // (SONG: REC + a key does nothing, and REC's release then records nothing)

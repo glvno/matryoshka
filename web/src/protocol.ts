@@ -294,7 +294,9 @@
 //               LEGACY one, #552, D-1962)]. Also unasked after a LIVE when MIDI OUT changed since the editor last heard
 //               (feature bit 8) and when EDITOR changed after a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
-//                                                    4 flash error, 5 unknown command, 6 nothing to store
+//                                                    4 flash error, 5 unknown command, 6 nothing to store; 11 a palette
+//                                                    switch waits, the edit refused (unasked for an edit with no ACK of
+//                                                    its own, after its report of the value kept where one exists, D-2039)
 
 import type { LayoutKey } from './controls';
 import { meterOf } from './modules';
@@ -324,7 +326,13 @@ export const parseVoiceNow = (payload: number[]): { module: number; voice: Uint8
   payload.length >= 129 ? { module: payload[0], voice: Uint8Array.from(payload.slice(1, 129)) } : null;
 export const PROTO_VERSION = 1;
 export const CHUNK_BYTES = 384;
-export const STATUS_TEXT = ['ok', 'bad offset or size', 'checksum mismatch', 'the firmware refused the patch', 'flash error', 'unknown command', 'nothing to store', 'the preset store is full', 'no such preset', 'still in use', 'the bank holds more than 48 patches'];
+/** what the editor says when the FM-1 refused an edit because a palette switch waits for the bar line (D-2039): the FM-1's
+ *  own bar text (messages.h MSG_PAL_NO_EDIT) */
+export const SWITCH_WAITS = 'SWITCHING AT NEXT BAR';
+export const STATUS_TEXT = ['ok', 'bad offset or size', 'checksum mismatch', 'the firmware refused the patch', 'flash error', 'unknown command', 'nothing to store', 'the preset store is full', 'no such preset', 'still in use', 'the bank holds more than 48 patches', SWITCH_WAITS];
+/** an ACK's status for an edit (PARAM, ATT, RANGE, MAP, VOICE, TRACK, PATTERN, SONG, BYPASS, PRESET_LIVE, PRESET_LOAD) the
+ *  FM-1 refused while a palette switch waits for the bar line, unasked but for PRESET_LOAD's (D-2039, STATUS_TEXT[11]) */
+export const STATUS_SWITCH_WAITS = 11;
 /** an ACK's status for PRESET_PUT when the FM-1's preset store has no room (STATUS_TEXT[7]) */
 export const STATUS_PRESETS_FULL = 7;
 /** an ACK's status for PRESET_DEL when the FM-1 has no preset of that structure and name (STATUS_TEXT[8]) */

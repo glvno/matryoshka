@@ -584,8 +584,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         later(50);
         return;
     }
-    if ((r->effect == CE_UNDO || r->effect == CE_REDO) && ct_mod >= 0) {   /* (#333: a change to take back, made as a take would;
-                                                         * MODERN's redo: taken back first) */
+    if ((r->effect == CE_UNDO || r->effect == CE_REDO) && ct_mod >= 0 && !ct_undo_made) {   /* (#333: a change to take back,
+                                                         * made as a take would; MODERN's redo: taken back first) */
         eng_undo_begin(0);
         eng_steps_toggle((uint32_t)ct_mod, 5u, 60u, STEP_VEL);
         eng_undo_end();

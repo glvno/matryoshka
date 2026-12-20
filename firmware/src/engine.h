@@ -159,32 +159,36 @@ static inline int mset_eq(eng_mset_t a, eng_mset_t b)
             return 0;
     return 1;
 }
-static inline eng_mset_t mset_or(eng_mset_t a, eng_mset_t b)
-{
-    uint32_t i;
-    for (i = 0; i < ENG_MSET_WORDS; i++)
-        a.w[i] |= b.w[i];
-    return a;
-}
-static inline eng_mset_t mset_and(eng_mset_t a, eng_mset_t b)
-{
-    uint32_t i;
-    for (i = 0; i < ENG_MSET_WORDS; i++)
-        a.w[i] &= b.w[i];
-    return a;
-}
-static inline eng_mset_t mset_minus(eng_mset_t a, eng_mset_t b)   /* a without b */
-{
-    uint32_t i;
-    for (i = 0; i < ENG_MSET_WORDS; i++)
-        a.w[i] &= ~b.w[i];
-    return a;
-}
-static inline eng_mset_t mset_flip(eng_mset_t s, uint32_t m)      /* m in or out */
+static inline void mset_put(eng_mset_t *s, uint32_t m)   /* m in (nothing past ENG_MAX_MODULES) */
 {
     if (m < ENG_MAX_MODULES)
-        s.w[m >> 5] ^= 1u << (m & 31u);
-    return s;
+        s->w[m >> 5] |= 1u << (m & 31u);
+}
+/* *a with b's members (mset_or) / without them (mset_minus), in place: the 32-byte sets copied in and out at each use cost
+ * the firmware about 0.7 KB */
+static inline void mset_or(eng_mset_t *a, const eng_mset_t *b)
+{
+    uint32_t i;
+    for (i = 0; i < ENG_MSET_WORDS; i++)
+        a->w[i] |= b->w[i];
+}
+static inline int mset_meets(const eng_mset_t *a, const eng_mset_t *b)   /* a and b have a member in common */
+{
+    uint32_t i, x = 0;
+    for (i = 0; i < ENG_MSET_WORDS; i++)
+        x |= a->w[i] & b->w[i];
+    return x != 0u;
+}
+static inline void mset_minus(eng_mset_t *a, const eng_mset_t *b)
+{
+    uint32_t i;
+    for (i = 0; i < ENG_MSET_WORDS; i++)
+        a->w[i] &= ~b->w[i];
+}
+static inline void mset_flip(eng_mset_t *s, uint32_t m)      /* m in or out, in place */
+{
+    if (m < ENG_MAX_MODULES)
+        s->w[m >> 5] ^= 1u << (m & 31u);
 }
 /* from n u32 LE words (the link; the rest 0), into ENG_MSET_WORDS of them (4 * ENG_MSET_WORDS bytes) */
 static inline eng_mset_t mset_read(const uint8_t *p, uint32_t n)

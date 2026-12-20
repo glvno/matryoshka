@@ -25,6 +25,8 @@ static volatile uint8_t snd_muted;         /* audio.c: sandbox mode muted the FM
 static volatile uint8_t out_mono;          /* audio.c: GLO > SOUND > OUTPUT > OUTPUT: 0 STEREO, 1 MONO, 2 MONO L (#612) */
 static volatile uint8_t out_off;           /* audio.c: GLO > SOUND > OUTPUT > 3.5MM OUT: 1 OFF, the speaker and the jack silent (#631) */
 static uint8_t m1_edited;                  /* proto.c: the running patch was edited */
+static uint32_t host_patch_wrote;           /* the stand-ins below that write the running patch on the FM-1 (proto.c marks it
+                                             * edited there): how often they ran (pal_wait_test.h) */
 #define M1_SLOTS 64u
 static uint32_t bank_slots = 60u;          /* proto.c / slotstore.c: the slots there are (the pattern store on) */
 static uint64_t bank_mask = 0x3FFFu;     /* slotstore.c: the occupied slots (the preview: the factory patches) */
@@ -429,13 +431,14 @@ static void m1_voice_edited(uint32_t mod)
         return;
     eng_set_voice(mod, v);
     host_voice_told++;
+    host_patch_wrote++;
 #ifdef HOST_VOICE_HOOK
     host_voice_notify(mod, v);
 #endif
 }
-static void m1_patch_step(uint32_t mod, uint32_t k, uint32_t b) { eng_steps_set(mod, k, b); }
-static void m1_patch_notes(uint32_t mod) { (void)mod; }
-static void m1_patch_patterns(void) {}             /* (the preview keeps no patch: the engine has the patterns and songs) */
+static void m1_patch_step(uint32_t mod, uint32_t k, uint32_t b) { eng_steps_set(mod, k, b); host_patch_wrote++; }
+static void m1_patch_notes(uint32_t mod) { (void)mod; host_patch_wrote++; }
+static void m1_patch_patterns(void) { host_patch_wrote++; }             /* (the preview keeps no patch: the engine has the patterns and songs) */
 static int m1_drum_name(uint32_t map, uint32_t r, char *out) { return eng_drum_name(pv_bin, pv_len, map, r, out); }
 #ifndef HOST_STEP_HOOKS                     /* (the wasm build tells the page instead) */
 static uint32_t host_track_told;                    /* (panel_test.c: TRACK_NOW sent) */
@@ -471,14 +474,14 @@ static void m1_origins_drop(void)                    /* (clear all, #1178: every
         for (at += 2u; at < end; at += 6u)
             host_set_origin(pv_bin[at], pv_bin[at + 1u], 0);
 }
-static int m1_patch_locks(void) { return 1; }      /* (the preview keeps no patch: the engine has the locks) */
+static int m1_patch_locks(void) { host_patch_wrote++; return 1; }      /* (the preview keeps no patch: the engine has the locks) */
 /* the pattern store's glue (patlink.c, #901) on the previewed binary: what proto.c sends stood in (its status codes above) */
-static int m1_steps_write(uint32_t s, uint64_t omit) { (void)s; (void)omit; return 1; }   /* (the preview keeps no patch) */
+static int m1_steps_write(uint32_t s, uint64_t omit) { (void)s; (void)omit; host_patch_wrote++; return 1; }   /* (the preview keeps no patch) */
 static int m1_steps_sec(uint32_t s) { (void)s; return 1; }
 static int m1_can_wide(void) { return 0; }                /* (pattern 1 never goes to the store in the preview, #1292) */
 static int32_t m1_steps_cost(uint32_t s, uint64_t omit) { (void)s; (void)omit; return 0; }
 static const char *m1_patch_name(void) { return "PREVIEW"; }
-static int m1_patch_links(const uint8_t *s, uint32_t n) { (void)s; (void)n; return 1; }   /* (no links in the preview) */
+static int m1_patch_links(const uint8_t *s, uint32_t n) { (void)s; (void)n; host_patch_wrote++; return 1; }   /* (no links in the preview) */
 static uint32_t host_link_told;             /* (panel_test.c: PAT_LINK_NOW sent) */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash) { (void)p; (void)id; (void)hash; host_link_told++; }
 static void m1_track_pattern_now(uint32_t mod, uint32_t pattern) { (void)pattern; m1_track_now(mod); }

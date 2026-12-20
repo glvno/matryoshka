@@ -25,7 +25,7 @@ export function steprec(a: Alphabet): Slice {
   /** the key has a pitch here: the roll every key, a drum grid its black keys' rows (and its white keys where the map
    *  repeats its rows) */
   const pitch = (k: { id: string; keyClass: string }): Guard => k.keyClass === 'black' ? ON : or('!@drum', '@repeat');
-  const restart = (k: string) => fires('keys.step_record_at', `down ${k}`);
+  const restart = (k: string) => and(ON, fires('keys.step_record_at', `down ${k}`));
   const keyRegions: Region[] = a.keys.map((k): Region => {
     const others = keys.filter((x) => x !== k.id).map((x) => `${kr(x)}:chord`);
     const join = and(ON, noHelp, `!#taken@down ${k.id}`, pitch(k));
@@ -60,7 +60,8 @@ export function steprec(a: Alphabet): Slice {
 
   /** SEQ + REC twice clears the pattern, as on STEPS (seq_clear_press: CLEAR name? REC AGAIN, 3 s); another button the
    *  layout has not eaten, SEQ let go, a key, a knob cancels */
-  const clear = fires('edges.clear', 'press REC');
+  // (on step record's page only: STEPS has its own question, S1's `clear`)
+  const clear = and(ON, fires('edges.clear', 'press REC'));
   const CLEAR: Region = {
     id: 'srclear', owner: 'S5', states: ['idle', 'asking'], initial: 'idle',
     timers: [{ id: 'srclear3s', ms: 3000, states: ['asking'] }],

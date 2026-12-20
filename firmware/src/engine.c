@@ -967,7 +967,8 @@ typedef struct {
 typedef char key_memory_size_check[sizeof(key_memory_t) == 8040u ? 1 : -1];
 static key_memory_t *key_memory;
 static uint32_t load_generation;
-uint32_t eng_generation(void) { return load_generation; }
+__attribute__((noinline)) uint32_t eng_generation(void) { return load_generation; }   /* (the main loop's: a call is smaller
+                                                 * than the variable's address at each use) */
 #define thru_ring (key_memory ? key_memory->thru : thru_legacy)
 #define took_ring (key_memory ? key_memory->took : took_legacy)
 #define thru_down (key_memory->down)
@@ -3073,7 +3074,7 @@ const uint8_t *eng_skip_fx(const uint8_t *p, const uint8_t *end, uint16_t flags)
         for (k = 0; k < n; k++) {
             uint32_t m = p[k];
             if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
-            seen = mset_or(seen, mset_one(m));
+            mset_put(&seen, m);
         }
         p += n;
     }
@@ -3104,7 +3105,7 @@ uint32_t eng_rack_end(const uint8_t *p, uint32_t len, uint32_t at)
         for (k = 0; k < n; k++) {
             uint32_t m = q[k];
             if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
-            seen = mset_or(seen, mset_one(m));
+            mset_put(&seen, m);
         }
         q += n;
     }
@@ -4565,7 +4566,7 @@ void eng_set_bypass(uint32_t module, int on)
     toggles_sync();
 }
 
-uint32_t eng_button_kind(uint32_t b) { return b < ENG_PANEL_BUTTONS ? E.btn_kind[b] : ENG_BTN_NOTHING; }
+__attribute__((noinline)) uint32_t eng_button_kind(uint32_t b) { return b < ENG_PANEL_BUTTONS ? E.btn_kind[b] : ENG_BTN_NOTHING; }
 uint32_t eng_button_targets(uint32_t b, const uint8_t **list)
 {
     if (b >= ENG_PANEL_BUTTONS || E.btn_kind[b] != ENG_BTN_TOGGLE)
@@ -6950,7 +6951,7 @@ void eng_arm_mask(eng_mset_t mask)
         return;
     for (m = 0; m < ENG_MAX_MODULES; m++)        /* (only the patch's modules) */
         if (m >= E.nmod && mset_has(mask, m))
-            mask = mset_flip(mask, m);
+            mset_flip(&mask, m);
     E.arm_wait = 0;
     if (mset_eq(mask, E.armm))
         return;
@@ -6977,7 +6978,7 @@ static eng_mset_t key_chain(uint32_t n)
         return mset_none();
     b = mset_none();
     for (uint32_t i = 0; i < 3u && n < E.nmod; i++) {
-        b = mset_flip(b, n);
+        mset_flip(&b, n);
         if (E.node[n].ksrc < 2u) break;
         n = E.node[n].ksrc - 2u;
     }
@@ -7030,11 +7031,13 @@ static int keys_maps(eng_mset_t *maps)
         int d = -1;
         if (E.node[m].type == T_DRUMMAP && E.node[m].ksrc == 1u && (!E.armany || ARMED(m))) {
             d = (int)m;
-            *maps = mset_or(*maps, mset_one(m));
+            mset_put(maps, m);
         } else if (E.node[m].type == T_STEPS && hears_trk(m)) {
+            eng_mset_t s;
             if ((d = eng_steps_drummap(m)) < 0)
                 return -1;
-            *maps = mset_or(*maps, steps_maps(m));
+            s = steps_maps(m);
+            mset_or(maps, &s);
         }
         if (map < 0)
             map = d;
@@ -7196,7 +7199,7 @@ uint32_t eng_buttons_lit(void)
         arps = (t = E.node[E.btn_list[E.btn_first[b] + k]].type) == T_ARP || t == T_NOUT;
     return arps ? panel_buttons ^ (1u << b) : panel_buttons;
 }
-uint32_t eng_ticks(void) { return E.ticks; }
+__attribute__((noinline)) uint32_t eng_ticks(void) { return E.ticks; }
 int32_t eng_run_ticks(void) { return E.running ? (int32_t)(E.ticks - E.run_ticks) : -1; }
 int eng_clock_is_external(void) { return clk_ext; }
 /* the clock's tempo in whole bpm, as render_voice ticks it: the global tempo, else the Main module's, else the default */
@@ -8684,7 +8687,7 @@ static void undo_restore(const uint32_t *s, uint32_t n)
         }
     }
 }
-void eng_undo_begin(int join)
+__attribute__((noinline)) void eng_undo_begin(int join)   /* (the main loop's alone, as eng_generation) */
 {
     undo.open = (uint8_t)(join && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_BIG) ? 2u : 1u);
 }
@@ -8958,7 +8961,7 @@ static eng_mset_t steps_maps(uint32_t module)
         return s;
     for (i = 0; i < E.nmod; i++)
         if (E.node[i].type == T_DRUMMAP && (E.node[i].ksrc >= 2u && key_after(E.node[i].ksrc - 2u, module)))
-            s = mset_or(s, mset_one(i));
+            mset_put(&s, i);
     return s;
 }
 int eng_steps_drummap(uint32_t module)

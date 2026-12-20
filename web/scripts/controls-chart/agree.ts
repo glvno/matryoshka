@@ -41,7 +41,9 @@ const outs = await Promise.all(Array.from({ length: shards }, (_, s) => {
 const facts = parseFacts(outs[0]);
 for (const [f, ok] of Object.entries(spec.facts ?? {}))
   if (!ok.includes(facts[f])) throw new Error(`controls-chart: fixture ${spec.fixture}: ${f} is ${facts[f]}, the chart assumes ${ok.join(' or ')}`);
-const r = compare(k, p, parseObs(outs.join('\n')), spec);
+// (each shard's lines parsed alone: all of them joined can pass the longest string V8 makes)
+const obs = new Map(outs.flatMap((o) => [...parseObs(o)]));
+const r = compare(k, p, obs, spec);
 const firsts = r.mismatches.filter((m) => m.first).length;
 const secs = (performance.now() - t0) / 1000;
 console.log(`${name}, ${held} held, fixture ${spec.fixture}: ${p.cfgs.length} configurations; ${p.enumerated} transitions enumerated, ` +

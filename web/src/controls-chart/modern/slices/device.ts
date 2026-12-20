@@ -3,8 +3,10 @@
 // page, K1..K4 its rows, PRESET its presets; SEL, PLAY or SAVE + black key n device n: dev_key; HOME the device's first
 // page, then the home page: home_tap). What the rows do not say is the slice's:
 // - a Page button (#117: LFO here, when the patch makes it one with a list): a tap opens its list of pages, a step on the
-//   trail, or steps it; held PAGE_HOLD_MS, its first page shows until it is let go (the peek: page_hold_poll); HOME with
-//   the list on goes one step back along the trail, which on this page only ever holds device pages without a list;
+//   trail, or steps it; held PAGE_HOLD_MS, its first page shows until it is let go (the peek: page_hold_poll); HOME
+//   during the peek ends it as letting go would (the owner 2026-12-20); HOME with the list on goes one step back along
+//   the trail, which on this page only ever holds device pages without a list; SELECT turned closes the list as it moves
+//   the device (leave_list, the owner 2026-12-20);
 // - the FX drawer (fx_button: a patch with an FX rack): FX opens the effect's first page, a step on the trail; FX again
 //   there goes back. A move of the focus (SELECT, ALGO, HOME) leaves it there; a Page button's list over it, and HOME
 //   back, finds it again. (A patch with both a Page button and an FX drawer: the drawer opened over a list goes back to
@@ -27,13 +29,13 @@ export function device(a: Alphabet): Slice {
   /** LFO as a Page button: its press times its hold (page_button), held PAGE_HOLD_MS its first page shows (the peek,
    *  page_hold_poll: every pass the buttons' table runs, so not under a card), let go after a tap it opens or steps the
    *  list, let go after the peek the page before shows again; let go under a card it only ends (panel_release_quiet).
-   *  HOME during the peek with no list under it (home_tap, the trail empty): the list goes, the peek stays marked
-   *  (peek.gone) until LFO is let go; with a list under it, the list goes one step back and the peek shows again.
+   *  HOME during the peek (home_tap) ends it as letting LFO go would: the page before it shows again, and LFO's release
+   *  then does nothing (the owner 2026-12-20).
    *  Another button pressed before the peek (any press panel_edges sees, a card up or not; a locked layer's tap is none)
    *  makes it a combination (held.used, page_used): let go then, it does nothing (D-1917) */
   const lfo = has('LFO');
   const PB: Region = {
-    id: 'pb', owner: 'S3', states: ['idle', 'held', 'held.used', 'ripe', 'peek', 'peek.gone'], initial: 'idle',
+    id: 'pb', owner: 'S3', states: ['idle', 'held', 'held.used', 'ripe', 'peek'], initial: 'idle',
     timers: [{ id: 'pb400', ms: 400, states: ['held', 'held.used'] }],
     on: lfo ? [
       { on: 'press LFO', from: ['idle'], if: and(ON, '@lfoPage', reaches('press LFO')), to: 'held' },
@@ -43,10 +45,10 @@ export function device(a: Alphabet): Slice {
       { on: 'after pb400', from: ['held', 'held.used'], if: helpUp, to: 'ripe' },
       { on: 'always', from: ['ripe'], if: noHelp, to: 'peek', do: ['list_peek'] },
       { on: 'release LFO', from: ['held', 'held.used'], if: reaches('release LFO'), to: 'idle' },
-      { on: 'release LFO', from: ['peek', 'peek.gone'], if: reaches('release LFO'), to: 'idle', do: ['list_peek_end'] },
+      { on: 'release LFO', from: ['peek'], if: reaches('release LFO'), to: 'idle', do: ['list_peek_end'] },
       { on: 'release LFO', from: ['held', 'held.used', 'ripe'], if: helpUp, to: 'idle' },
-      { on: 'release LFO', from: ['peek', 'peek.gone'], if: helpUp, to: 'idle', do: ['list_peek_end'] },
-      ...(has('HOME') ? [{ on: 'release HOME', from: ['peek'], if: and(home, 'list:off'), to: 'peek.gone' }] : []),
+      { on: 'release LFO', from: ['peek'], if: helpUp, to: 'idle', do: ['list_peek_end'] },
+      ...(has('HOME') ? [{ on: 'release HOME', from: ['peek'], if: home, to: 'idle', do: ['list_peek_end'] }] : []),
     ] : [],
   };
 
@@ -61,11 +63,13 @@ export function device(a: Alphabet): Slice {
       { on: 'press FX', from: ['there', 'there.list'], if: fxPress, to: 'off', do: ['fx_back'] },
       ...(lfo ? [{ on: 'release LFO', from: ['there', 'there.list'], if: and('pb:held', reaches('release LFO')), to: 'under' }] : []),
       ...(has('HOME') ? [
-        { on: 'release HOME', from: ['there', 'there.list'], if: home, to: 'off' },
-        { on: 'release HOME', from: ['under'], if: home, to: 'there' },
+        { on: 'release HOME', from: ['there', 'there.list'], if: and(home, '!pb:peek'), to: 'off' },
+        { on: 'release HOME', from: ['under'], if: and(home, '!pb:peek'), to: 'there' },
       ] : []),
       ...(['SELECT', 'ALGO'] as const).filter((n) => a.knobs.includes(n))
         .map((n): Transition => ({ on: `turn ${n}`, from: ['there', 'there.list'], if: fires('knobs.device_focus', `turn ${n}`), to: 'off' })),
+      // (SELECT closing a list opened over the drawer: the focus moves off it, and HOME no longer goes back to it)
+      ...(lfo && a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['under'], if: fires('knobs.leave_list', 'turn SELECT'), to: 'off' }] : []),
     ] : [],
   };
 
@@ -91,8 +95,10 @@ export function device(a: Alphabet): Slice {
         { on: 'release LFO', from: ['off'], if: and('pb:held', reaches('release LFO')), to: 'on', do: ['list_open'] },
         { on: 'release LFO', from: ['on'], if: and('pb:held', reaches('release LFO')), do: ['list_step'] },
       ] : []),
-      // HOME with the list on (or peeking): one step back, a device page with no list
-      ...(has('HOME') ? [{ on: 'release HOME', from: ['on'], if: home, to: 'off' }] : []),
+      // HOME with the list on: one step back, a device page with no list (during a peek it ends the peek alone)
+      ...(has('HOME') ? [{ on: 'release HOME', from: ['on'], if: and(home, '!pb:peek'), to: 'off' }] : []),
+      // SELECT with the list on: it closes (and SELECT moves the device)
+      ...(a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['on'], if: fires('knobs.leave_list', 'turn SELECT'), to: 'off' }] : []),
       ...(has('FX') ? [
         { on: 'press FX', from: ['on'], if: and(fxPress, 'fx:off|under'), to: 'off' },
         { on: 'press FX', from: ['off'], if: and(fxPress, 'fx:there.list'), to: 'on' },
@@ -106,7 +112,9 @@ export function device(a: Alphabet): Slice {
     pages: [{ state: 'DEVICE', cls: 'device' }],
     regions: [PB, FXR, LIST, AWAY],
     defs: {
-      'cond.list': and(ON, 'list:on', '!pb:peek|peek.gone'),
+      'cond.list': and(ON, 'list:on', '!pb:peek'),
+      // (a take records the device in focus: K1..K4 lock the step playing, HOME + a knob erases, hc_live_rec)
+      'cond.live_rec': and(ON, '#cond.take', '@liveRec'),
       // (the keys' drum map in banks: OCT pages it here too, hc_oct_banks)
       'cond.oct_banks': and(ON, '@octBanks'),
       // (HOME + OCT undo and redo: a patch with a Steps track, BI_UNDO)
@@ -137,7 +145,7 @@ export function device(a: Alphabet): Slice {
     entries: { home: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' }, page: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' } },
     leave: { list: 'off', pb: 'idle', fx: 'off', away: 'no' },
     quiet: 'pb:idle',
-    conds: ['steps', 'lfoPage', 'fxTakes', 'learnRow', 'learnRowAway', 'octBanks'],
+    conds: ['steps', 'lfoPage', 'fxTakes', 'learnRow', 'learnRowAway', 'octBanks', 'liveRec'],
     home: and(ON, 'list:off', 'learn:off'),
     // (learn mode: the menu's LEARN row, S7)
     starts: [{ page: 'DEVICE', learn: 'knob' }],

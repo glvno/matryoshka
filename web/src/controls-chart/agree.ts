@@ -67,7 +67,8 @@ export function plan(k: Compiled, start: Cfg = k.init, test?: (c: Cfg) => boolea
 export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'ring', 'lock', 'verb', 'seqUsed', 'recUsed', 'homeTurned', 'envUsed',
   'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms',
   'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list', 'track', 'peek', 'learn', 'focus', 'trail',
-  'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'slast', 'song', 'spg', 'ssel', 'se1', 'se2', 'once'] as const;
+  'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'slast', 'song', 'spg', 'ssel', 'se1', 'se2', 'once',
+  'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq', 'erase'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
@@ -80,11 +81,12 @@ export interface AgreeSpec {
   facts?: Record<string, number[]>;                       // the fixture's data the chart assumes (the harness's 'F' lines)
   expect: (k: Compiled, c: Cfg) => Partial<Obs>;
   also?: (k: Compiled, c: Cfg, got: Obs) => string | null;  // more checks: what differs, in words
-  cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[] }[];
+  cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[]; mayIf?: (k: Compiled, c: Cfg) => boolean }[];
   exits: Record<string, (a: Obs, b: Obs) => boolean>;
   loose?: (k: Compiled, c: Cfg) => string[];               // effects that may change nothing from c (the data's: a thing
                                                            // the fixture has not got)
   test?: (c: Cfg, k: Compiled) => boolean;                 // the configurations whose transitions this run tests
+  skip?: (c: Cfg, k: Compiled, event: string) => boolean;  // .. and of those, transitions it does not test (data it cannot know)
 }
 
 export interface Mismatch { field: string; want: string; got: string; path: string[]; from: string; to: string; effects: string[]; first: boolean }
@@ -118,6 +120,7 @@ export function compare(k: Compiled, p: Plan, obs: Map<number, Obs>, spec: Agree
     const got = obs.get(n.id), before = obs.get(n.parent);
     if (!got || !before) continue;
     if (spec.test && !spec.test(cfgs[n.from], k)) continue;
+    if (spec.skip?.(cfgs[n.from], k, k.events[n.event])) { bad.add(n.id); continue; }   // (and what follows it)
     tested++;
     const fx = n.effects.map((f) => k.effects[f].id);
     const first = !bad.has(n.parent);
@@ -138,7 +141,7 @@ export function compare(k: Compiled, p: Plan, obs: Map<number, Obs>, spec: Agree
     if (more) miss('also', more, '');
     for (const cat of spec.cats) {
       const ch = cat.changed(before, got);
-      const must = fx.some((f) => cat.must.includes(f) && !loose.has(f)), may = fx.some((f) => cat.must.includes(f) || cat.may.includes(f));
+      const must = fx.some((f) => cat.must.includes(f) && !loose.has(f)), may = fx.some((f) => cat.must.includes(f) || cat.may.includes(f)) || !!cat.mayIf?.(k, cfgs[n.from]);
       if (ch && !may) miss(cat.name, 'unchanged', 'changed');
       if (!ch && must) miss(cat.name, `changed (${fx.join(',')})`, 'unchanged');
     }

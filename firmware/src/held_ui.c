@@ -267,8 +267,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
     } else if (st >= 0) {                          /* the held step: its knobs, ALGO's stops, ARP, OCT */
         const char *no = 0;
         w = eng_steps_note((uint32_t)mod, (uint32_t)st, seq_grid_note(map, seq_row));
-        if (!w && map < 0 && sr_on)
-            w = sr_step_main(mod, sr_k);                 /* (as vp_word, without aiming the roll) */
+        if (!w && map < 0)
+            w = sr_step_main(mod, (uint32_t)st);         /* (as vp_word, without aiming the roll) */
         x = w ? eng_steps_time((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u) : 0u;
         q = put(hv_tag, "STEP ");
         fmt_int(q, st + 1);
@@ -283,8 +283,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         caps(hv_tag, hv_tag, str_len(hv_tag), 20u);
         if (!w)
             no = "-";
-        if (sr_on && map < 0 && (panel_held & 1u)) {   /* (OCT- (button 0) held in step record on the roll: K1 the
-                                                     * cursor step's micro timing, its cell alone redrawn, D-2010) */
+        if (panel_held & 1u) {                      /* (OCT- (button 0) held: K1 the step's micro timing, its cell alone
+                                                     * redrawn, D-2010, D-2021) */
             if (w)
                 hv_at((uint32_t)((x ? ENG_TIME_MICRO(x) : 0) + MICRO_MAX) * 200u / (2u * MICRO_MAX), 1);
             hv_put(0u | HV_24, 0, "MICRO", no, x ? ENG_TIME_MICRO(x) : 0);

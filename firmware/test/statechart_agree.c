@@ -17,6 +17,7 @@
 static uint32_t held_btn, held_keys;
 static uint32_t W1, W2, B1;                             /* the keys: steps 3 and 4's white keys, the first black key */
 static int mod0 = -1;
+static int sb_keep;                                     /* sandbox mode: the editor's LIVE keeps coming (sandbox_live) */
 
 /* one pass of main.c's loop, as dispatch_diff.c's the_loop */
 static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
@@ -24,6 +25,8 @@ static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
     int32_t st[7] = {0};
     if (turn)
         memcpy(st, turn, sizeof st);
+    if (sb_keep)
+        sb_until = fm1_ms + SB_HOLD_MS;
     panel_status();
     panel_held = held_btn;
     panel_keys(held_keys);
@@ -103,8 +106,8 @@ static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
 }
 static void observe(int id)
 {
-    char line[640];
-    uint32_t sh = 0x811C9DC5u, sk1, sk2;
+    char line[800];
+    uint32_t sh = 0x811C9DC5u, sk1, sk2, wipe;
     int sj;
     const uint32_t *ws = 0;
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
@@ -148,13 +151,14 @@ static void observe(int id)
     }
     sk1 = song_pg * 16u + (uint32_t)seq_white(W1);     /* (the entries W1 and W2 stand for on SONG, a verb's OCT aside) */
     sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
+    wipe = fnv32(fnv32(0x811C9DC5u, pad_note, sizeof pad_note), &(int[2]){host_updates, host_defaults}, 2 * sizeof(int));   /* (S7's armed rows) */
 #define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
              (unsigned)notes, (unsigned)nh, (unsigned)eng_locks_count(), (unsigned)mh, (int)octave, (unsigned)drum_bank, (unsigned)ah,
-             param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms,
+             param_now, ons, presets_stepped, eng_pattern(), (unsigned)(pal_timing | (pal_key != PAL_KEY_NONE && pal_fired) << 1), (unsigned)fm1_ms,
              (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
              (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
              (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk, (unsigned)pg_list_peek, (unsigned)learn_live(),
@@ -162,7 +166,11 @@ static void observe(int id)
              SONG_AT(song_held), (unsigned)song_used, SONG_AT(song_hand), (unsigned)(song_del_at != 0), (unsigned)song_rec,
              (unsigned)song_len(), (unsigned)song_row, song_last ? SONG_AT((int)song_last - 1) : 0u, (unsigned)sh, (unsigned)song_pg,
              (unsigned)song_sel, sk1 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk1) & 63) : 255u,
-             sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state());
+             sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state(), (unsigned)menu_pg,
+             menu_armed != MR_COUNT && fm1_ms - (update_arm & ~1u) <= MENU_ARM_MS
+             && page == (menu_armed == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU) ? (unsigned)menu_armed : 255u, (unsigned)wipe, (unsigned)sb_on,
+             (unsigned)pal_saves, (unsigned)pal_requests,
+             erase_key < 0 ? 0u : (uint32_t)erase_key == W1 ? 1u : (uint32_t)erase_key == W2 ? 2u : (uint32_t)erase_key == B1 ? 3u : 9u);
     (void)!write(1, line, strlen(line));
 }
 
@@ -207,6 +215,19 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"steprec-drum", HS_STEP, 1, 0, 0, 0},              /* .. on the 808 Kit's empty drum grid */
     {"steprec-quick", HS_STEP, 1, 0, 0, 1},
     {"steprec-live", HS_DRUM, 0, 0, 0, 0},              /* .. the 808 Kit, begun with the transport running (below) */
+    {"menu", HS_MENU, 0, 0, 0, 0},                      /* <7PH, the menu opened with GLO: TIME > TEMPO (below) */
+    {"menu-quick", HS_MENU, 0, 0, 0, 1},
+    {"menu-run", HS_MENU, 0, 0, 1, 0},
+    {"menu-update", HS_MENU, 0, 0, 0, 0},               /* .. on SYSTEM > UPDATE, nothing armed */
+    {"cards", HS_DEVICE, 0, 0, 0, 0},                   /* ORACLE V's device page: the palette's host (S8) */
+    {"cards-quick", HS_DEVICE, 0, 0, 0, 1},
+    {"cards-run", HS_DEVICE, 0, 0, 1, 0},
+    {"sandbox", HS_SANDBOX, 0, 0, 0, 0},                /* <7PH in sandbox mode, from its device page */
+    {"sandbox-quick", HS_SANDBOX, 0, 0, 0, 1},
+    {"take-drum", HS_DRUM, 4, 1, 0, 0},                 /* a live take on the 808 Kit's drum grid (PLAY, REC) */
+    {"take-roll", HS_LIVE, 1, 1, 0, 0},                 /* .. on <7PH's roll, a note on every step */
+    {"take-device", HS_DEVICE, 8, 0, 0, 0},             /* .. the 808 Kit's drums recording, a device page whose K1 locks */
+    {"take-tracks", HS_ENV, 1, 1, 1, 0},                /* .. on TRACKS: the 808 Kit, its drums armed (below) */
     {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
     {"song-run", HS_SONG, 0, 0, 1, 0},
     {"song-quick", HS_SONG, 0, 0, 0, 1},
@@ -290,10 +311,20 @@ static void setup(const char *fixture)
     if (FIXTURES[fx].run && !eng_transport_running())
         play_toggle();
     run_ms(3000);
+    if (!strcmp(fixture, "take-tracks")) {              /* (REC tapped on TRACKS with the transport running: the take) */
+        tap(BTN_REC);
+        run_ms(100);
+    }
     if (!strcmp(fixture, "steprec-live")) {             /* (step record begun running: sr_on 1, as REC + a white key then) */
         play_toggle();
         run_ms(100);
         sr_start((int)sr_k, -1);
+    }
+    sb_keep = FIXTURES[fx].hs == HS_SANDBOX;
+    if (FIXTURES[fx].hs == HS_MENU) {                   /* (the page GLO opens; a pad mapped, for CLEAR ALL to clear) */
+        menu_go(strcmp(fixture, "menu-update") ? MP_TEMPO : MP_UPDATE);
+        pad_note[0] = 36;
+        panel_draw();
     }
     if (FIXTURES[fx].quick)
         help_open(HELP_QUICK);
@@ -318,7 +349,7 @@ static void setup(const char *fixture)
         {
             const uint8_t *l;
             printf("F lfoList %d\n", eng_button_kind(3) == ENG_BTN_PAGE && pages_list(3, &l) > 0);
-        }   /* (PRESET on STEPS: another track, or ONE TRACK, D-1997) */
+        }   /* (PRESET on STEPS: another track, or PATTERNS: HOLD PLAY, D-1997) */
     }
 }
 

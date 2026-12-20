@@ -77,3 +77,174 @@ static void roll_arp_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* Gap 1 (D-1935 reversed, the owner 2026-12-20): a selected step on the roll opens on its own four (STEP), K2 and K3 on
+ * every note on the step, then SELECT to the devices' lock pages */
+static void roll_step_suite(void)
+{
+    head_t h;
+    int mod;
+    uint32_t p, k = (uint32_t)CT_STEP;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll step: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 1);
+    mod = seq_module();
+    seq_roll_aim(mod);
+    p = seq_grid_note(-1, seq_row);
+    rf_chord(k, p);
+    rs_hand(k);
+    memset(&h, 0, sizeof h);
+    seq_head(&h);
+    check("MODERN roll, a step selected: its bar opens on the step's own four, the header STEP NOTE with a dash for STEP "
+          "before the devices'", hand_on() && seq_lpg == 0u && !strcmp(h.a, "STEP") && !strcmp(h.b, "NOTE") && h.cd == 0u && h.nd >= 2u);
+    enc(3, -1);
+    later(100u);
+    enc(4, 1);
+    later(100u);
+    check("  K2 the velocity and K3 the length of every note on the step (99, 2 steps), none added",
+          rf_count(k) == 2u && (eng_steps_note((uint32_t)mod, k, p) >> 19 & 127u) == STEP_VEL - 1u
+          && (eng_steps_note((uint32_t)mod, k, p + 4u) >> 19 & 127u) == STEP_VEL - 1u
+          && (eng_steps_note((uint32_t)mod, k, p) >> 6 & 63u) == 1u && (eng_steps_note((uint32_t)mod, k, p + 4u) >> 6 & 63u) == 1u);
+    enc(0, 1);
+    later(100u);
+    check("  SELECT: the first device's first lock page", seq_lpg == 1u);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* a roll note with micro timing shows a mark on the grid (the owner 2026-12-20, D-2022) */
+static void roll_mark_suite(void)
+{
+    int mod;
+    uint32_t k = (uint32_t)CT_STEP, p, r, x, y, code;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll mark: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    mod = seq_module();
+    seq_roll_aim(mod);
+    p = seq_grid_note(-1, seq_row);
+    r = seq_row;
+    (void)eng_steps_time_set((uint32_t)mod, k, p, 1u, 3);
+    seq_sync(mod);
+    ui_full = 1;
+    later(200u);
+    code = seq_grid_cell[r][k];
+    x = seq_grid_x(k) + GRID_CW - 2u;
+    y = GRID_Y + GRID_RH * r + GRID_CH - 1u;
+    check("MODERN roll: a note 3/24 late shows a lilac edge down the cell's right side, top to foot",
+          (code >> GRID_TIME_SHIFT) % 3u == 2u && px(x, y) == P_LILAC && px(x, GRID_Y + GRID_RH * r) == P_LILAC
+          && px(x, GRID_Y + GRID_RH * r + GRID_CH / 2u) == P_LILAC);
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* HOME ending step record says so (the owner 2026-12-20, D-2023) */
+static void roll_home_suite(void)
+{
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN home: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    tap(BTN_REC);
+    later(100u);
+    tap(BTN_HOME);
+    later(100u);
+    check("MODERN step record: HOME ends it, STEP RECORD OFF on screen, STEPS stays", !sr_on && page == PAGE_SEQ && on_screen("STEP RECORD OFF"));
+    later(NUDGE_MS + 1500u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* selecting a step moves the cursor there: one current step (the owner 2026-12-20, D-2024) */
+static void roll_cur_suite(void)
+{
+    int g;
+    cfg.layout = 1;
+    for (g = 0; g < 2; g++) {
+        if (ct_load(g ? "808 KIT" : "BASIC POLY")) {
+            check("MODERN cursor: the patch loads", 0);
+            return;
+        }
+        ct_seq(0, 0, 0);
+        rs_hand(5u);
+        check(g ? "MODERN drum grid: SEL + white key 6 selects step 6 and puts the cursor there"
+                : "MODERN roll: SEL + white key 6 selects step 6 and puts the cursor there", hand_on() && seq_held == 5 && sr_k == 5u);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        check("  HOME lets it go, the cursor stays on step 6", !hand_on() && sr_k == 5u);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* SEL held + a black key on the roll brings that key's pitch into view, selected (the owner 2026-12-20, D-2025) */
+static void roll_jump_suite(void)
+{
+    uint32_t sig, b = ct_black(2), want;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll jump: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    octave = 2;                                         /* (the keys two octaves up: a pitch far off the roll's view) */
+    want = 53u + b + 24u;
+    sig = rs_notes_sig();
+    held_down(BTN_SEL, 50u);
+    ct_key(b, 1);
+    ct_key(b, 0);
+    held_up(BTN_SEL);
+    later(100u);
+    check("MODERN roll: SEL + a black key shows that key's pitch, selected, nothing written",
+          seq_grid_note(-1, seq_row) == want && rs_notes_sig() == sig && page == PAGE_SEQ);
+    octave = 0;
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* OCT- held + K1 on any selected step, both grids: its micro timing, K1's cell MICRO (the owner 2026-12-20, D-2021) */
+static void roll_micro_suite(void)
+{
+    int mod, oct0, g;
+    uint32_t k = (uint32_t)CT_STEP, p, x;
+    char bar[256];
+    cfg.layout = 1;
+    for (g = 0; g < 2; g++) {
+        if (ct_load(g ? "808 KIT" : "BASIC POLY")) {
+            check("MODERN micro: the patch loads", 0);
+            return;
+        }
+        ct_seq(0, 0, 0);
+        mod = seq_module();
+        if (seq_map() < 0)
+            seq_roll_aim(mod);
+        p = seq_grid_note(seq_map(), seq_row);
+        rs_hand(k);
+        oct0 = octave;
+        ct_down(BTN_OCT_DOWN);
+        enc(2, 3);
+        later(100u);
+        hl_bar_text(bar, sizeof bar);
+        ct_up(BTN_OCT_DOWN);
+        later(100u);
+        x = eng_steps_time((uint32_t)mod, k, p);
+        check(g ? "MODERN drum grid, a step selected: OCT- held + K1 three clicks, the note 3/24 late, K1's cell MICRO +3/24, "
+                  "the octave kept" : "MODERN roll, a step selected: OCT- held + K1 three clicks, the note 3/24 late, K1's cell "
+                  "MICRO +3/24, the octave kept",
+              hand_on() && x && ENG_TIME_MICRO(x) == 3 && strstr(bar, "MICRO") && strstr(bar, "+3/24") && octave == oct0);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}

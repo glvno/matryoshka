@@ -184,8 +184,8 @@ static void panel_button_set(uint32_t b, int down)
     } else {
         mask = down ? mask | 1u << b : mask & ~(1u << b);
     }
-    if (mask == was)
-        return;
+    if (mask == was || (((tog >> b) & 1u || eng_button_kind(b) == ENG_BTN_TOGGLE) && pal_refuse()))
+        return;                                     /* (a palette switch waits: what SAVE keeps stays as it is) */
     eng_buttons(mask);                              /* (a Toggle bypasses its modules, engine.c) */
     mask = eng_buttons_get();
     if (eng_button_kind(b) == ENG_BTN_TOGGLE) {     /* ... in the running binary too: SAVE keeps a switched one */
@@ -309,12 +309,19 @@ static void tracks_jump(void)
  * (pages_home: the first device that is no frame), drawn as SELECT / ALGO draw a page; the home page itself: nothing. A
  * move between device pages is no step on the trail, and landing on the home page clears it. The menu: its area's first
  * page, from there one step back (#1861, menu_home). A dive (the menu, SEQ, SONG, the environment), a Page button's list
- * showing on a device page, and sandbox mode (the page is the editor's): one step back along the trail */
+ * showing on a device page, and sandbox mode (the page is the editor's): one step back along the trail. MODERN: a Page
+ * button held and peeking, its peek ends as its release would end it, and the release then does nothing (the owner
+ * 2026-12-20, page_peek_test.h) */
+static void page_peek_drop(void);
 static void home_tap(void)
 {
     uint32_t home;
     if (page == PAGE_MENU && menu_home())
         return;
+    if (ctl_modern && pg_list_peek) {
+        page_peek_drop();
+        return;
+    }
     if (ctl_modern && !trail_n && !sb_on && page != 0u) {   /* (MODERN: nothing to go back from, the first device page,
                                                      * as from a device page, D-243) */
         pg_list_btn = -1;
@@ -490,6 +497,14 @@ static void page_button(uint32_t b, int down)
     page_mask();
 }
 
+/* MODERN: HOME tapped while a Page button peeks (home_tap): the hold ends as if the button were let go */
+static void page_peek_drop(void)
+{
+    page_held = -1;
+    page_peek_end();
+    page_mask();
+}
+
 /* a Page button held long enough: its first page shows until it is let go (from panel_edges, every pass) */
 static void page_hold_poll(void)
 {
@@ -657,6 +672,8 @@ static void tempo_change(int32_t bpm, int relative)
     else if (eng_clock_is_external()) {
         ui_msg(MSG_TEMPO_MIDI_CLOCK, 1000);
         return;
+    } else if (!eng_tempo_row((uint32_t)panel, FM1_P_TEMPO) && pal_refuse()) {
+        return;                                 /* (TEMPO IS PATCH: the patch's tempo stays while a palette switch waits) */
     } else {
         bpm = clampi(relative ? ((eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16) + bpm : bpm, 20, 300);
         eng_set_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
@@ -741,6 +758,8 @@ static void panel_encoders(int32_t *st)
                 seq_br_close();
         }
     learn_knob(st);
+    if (ctl_modern && (st[2] | st[3] | st[4] | st[5]))
+        sr_keys_use();                              /* (keys held in step record + K1..K4: their release writes nothing) */
     if (page == PAGE_SEQ && seq_held >= 0 && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         seq_held_tap = 0;                           /* any knob turned with a step held: the step used, its release switches
                                                      * nothing (the owner's 1.9.0 device check, 2026-11-03) */
@@ -774,6 +793,7 @@ static uint32_t rec_down_ms;                     /* fm1_ms of REC's press */
 static uint8_t rec_held_used;                    /* REC is held and a black key armed a track: its release does not record */
 /* the keys as the panel last took them (bit n: key n down) */
 static uint32_t keys_now;
+static uint8_t step_where_said;                  /* MODERN: SELECT A STEP said in this held keys' gesture (D-2036) */
 /* every key edge the panel takes goes to the editor (#549: KEYS_NOW, main.c), so its copy of the panel logic takes the
  * same keys; a build without the hook (the FM-1 tab's copy, the host tests) reports nothing */
 #ifdef M1_KEYS_NOW
@@ -798,6 +818,8 @@ static int panel_key(uint32_t n, int down, int quick)
                                                 || (seq_white(n) >= 0 && (panel_held >> BTN_SEQ & 1u))))
         return 0;
     keys_now ^= bit;
+    if (!keys_now)
+        step_where_said = 0;                        /* (the keys all let go: the next held key's gesture says it again) */
     m1_keys_now(n, down);
     if (down && ctl_modern)
         hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
@@ -815,7 +837,7 @@ static int panel_key(uint32_t n, int down, int quick)
     if (ctl_modern && hand_on() && hc_roll() && (down || !((key_sounding | key_chord) & bit))) {   /* MODERN: a step in hand on
                                                     * the roll, a key adds its pitch to the step or deletes it (an added
                                                     * note heard once), as REC + a key in step record (the owner 2026-12-19) */
-        if (down) {
+        if (down && !pal_refuse()) {
             sr_pitch_edit(seq_module(), n, (uint32_t)seq_held);
             ui_rows();
         }
@@ -854,8 +876,17 @@ static int panel_key(uint32_t n, int down, int quick)
     }
     if (!(key_sounding & bit) && ((page == PAGE_SEQ && !seq_play_keys() && !help_on) || !down)) {   /* the SEQ page: steps and tracks
                                                      * (under a card the keys play: D-245) */
-        if (page == PAGE_SEQ && !seq_play_keys())
+        if (page == PAGE_SEQ && !seq_play_keys()) {
+            if (pal_next != PAL_NONE && !sr_on && seq_white(n) >= 0) {
+                if (down ? pal_refuse() : seq_held_tap && pal_refuse())
+                    seq_held_tap = 0;               /* (a palette switch waits: a step's key changes no step; one held
+                                                     * from before lets go without its switch) */
+                if (down)
+                    return 1;
+            } else if (sr_on && pal_refuse())       /* (step record's keys write nothing) */
+                return 1;
             seq_key(n, down);
+        }
         else if (ctl_modern && page == PAGE_SONG)
             song_key_up(n);                         /* (MODERN's SONG: a white key held let go, its entry switched) */
         else
@@ -958,6 +989,8 @@ static void sel_open(void)
         screen_back();
     } else if (page == 0 && (e = fx_sel_effect()) != UINT32_MAX) {
         const uint8_t *pn = m1_panel();
+        if (pal_refuse())                           /* (a palette switch waits: the effect stays on or off) */
+            return;
         uint32_t tog = pn ? ((uint32_t)pn[0] | (uint32_t)pn[1] << 8) & ~FIXED_BTNS : 0u, was = eng_buttons_get();
         fx_sel_switch(e);
         if ((eng_buttons_get() ^ was) & tog)
@@ -1238,6 +1271,16 @@ static void ctl_switched(void)
 }
 #endif
 
+/* MODERN: a key held on the roll is a note, not a step: K1..K4 and ARP then do nothing, and the bar says how to select a
+ * step, once while keys are held (the owner 2026-12-20, D-2036) */
+static void step_where(void)
+{
+    if (!step_where_said) {
+        step_where_said = 1;
+        ui_msg(MSG_STEP_WHERE_M, 1500);
+    }
+}
+
 /* a binding's condition (controls-layout.ts BIND_CONDITIONS), as 0 or 1 */
 static int bind_if(uint32_t c)
 {
@@ -1283,6 +1326,7 @@ static int bind_if(uint32_t c)
     BI_CASE(BI_DRUM) return seq_map() >= 0;
     BI_CASE(BI_HAND) return hand_on() || song_hand >= 0;   /* (a step in hand, D-1930; SONG's entry) */
     BI_CASE(BI_KEYS_FREE) return !(panel_held & 0x3FFFu) && !help_on && !sb_on;   /* (a key alone: no button held, D-1982) */
+    BI_CASE(BI_ROLL_KEY) return keys_now && seq_held < 0 && seq_play_keys();   /* (a note held on the roll, no step, D-2036) */
     default: return 1;
     }
 }
@@ -1371,6 +1415,31 @@ static const ctl_bind_t *bind_next(const ctl_bind_t *r, const ctl_bind_t *end, u
     return 0;
 }
 
+/* the bindings whose effect edits the running patch: while a palette switch waits their row does nothing (ui.c
+ * pal_refuse, the owner 2026-12-20). p: the buttons pressed. Edits reached from several bindings are refused where they
+ * are done instead (seq_clear_as, dp_store, tempo_change, ..) */
+static int pal_edit_fire(uint32_t f, uint32_t p)
+{
+    switch (f) {
+    case BF_EDGES_ERASE_NOTES: case BF_EDGES_PATTERN_DOUBLE: case BF_EDGES_PATTERN_HALVE: case BF_EDGES_DRONE:
+    case BF_EDGES_SR_LFO: case BF_EDGES_MICRO: case BF_EDGES_ROW_OFFSET: case BF_EDGES_PATTERN_COPY: case BF_EDGES_UNDO:
+    case BF_EDGES_RATCHET_BTN: case BF_EDGES_UNDO_ONLY: case BF_EDGES_REDO:
+    case BF_KNOBS_ENV_PRESET: case BF_KNOBS_LEVEL: case BF_KNOBS_RATCHET: case BF_KNOBS_LOCK: case BF_KNOBS_HELD_KNOBS:
+    case BF_KNOBS_EDIT_KNOBS: case BF_KNOBS_SHIFT: case BF_KNOBS_CHANCE: case BF_KNOBS_STEP_VALUE: case BF_KNOBS_CONDITION:
+    case BF_KNOBS_SR_STEP: case BF_KNOBS_SWING_NOTE: case BF_KNOBS_TRACK_KNOBS: case BF_KNOBS_ERASE_LOCKS:
+    case BF_KNOBS_PATTERN:
+    case BF_KEYS_STEP_RECORD_AT: case BF_KEYS_ERASE_KEY: case BF_KEYS_SR_NOTE: case BF_KEYS_COPY_KEY: case BF_KEYS_LOOP_KEY:
+    case BF_KEYS_CUE_KEY:
+        return 1;
+    case BF_KNOBS_DEVICE_PRESET: return !sb_on;          /* (sandbox mode: the editor's presets) */
+    case BF_EDGES_RECORD: return !seq_rec;               /* (a take's start; its end goes on) */
+    case BF_EDGES_STEP_RECORD: return !sr_on;
+    case BF_EDGES_SONG_TAKE: return !song_rec;
+    case BF_EDGES_BROWSER_BUTTONS: return (int)(p >> BTN_SEL & 1u);   /* (SEL: the stored pattern loaded) */
+    default: return 0;
+    }
+}
+
 /* the buttons (panel_edges, after the cards and sandbox mode took theirs): p pressed, rel let go (OCT's only when its
  * release is not used: oct_rel) */
 static uint8_t clear_took_arp;                      /* ARP's press this pass cancelled SEQ + REC's clear (bind_edges) */
@@ -1387,6 +1456,10 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
 #ifdef BIND_COUNT
         bind_hits[r - l->edges]++;
 #endif
+        if (pal_edit_fire(r->fire, p) && pal_refuse()) {   /* (a palette switch waits: the row does nothing) */
+            if (r->fire == BF_EDGES_ROW_OFFSET)
+                rel &= ~(uint32_t)OCT_BTNS;         /* (its OCT then changes no octave either) */
+        } else
         switch (r->fire) {
         BF_CASE(BF_EDGES_FILL)                       /* FILL while FX is held (#674, D-830); FX again within FILL_TWICE_MS
                                                      * of its release latches it: each track's fill plays to the end of
@@ -1479,7 +1552,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 seq_page_step(1);
             break;
         BF_CASE(BF_EDGES_BACK) screen_back(); break;
-        BF_CASE(BF_EDGES_SR_STOP) sr_stop(); break;    /* (#532, D-808: the page stays) */
+        BF_CASE(BF_EDGES_SR_STOP)                    /* (#532, D-808: the page stays; MODERN says so, D-2023) */
+            sr_stop();
+            if (ctl_modern)
+                seq_msg_due = MSG_SR_OFF;
+            break;
         BF_CASE(BF_EDGES_OPEN_SEQ)                   /* from a Steps track's device page: that track's steps (#196) */
             if (page == 0 && pages_focus_track() >= 0)
                 seq_select((uint32_t)pages_focus_track());
@@ -1603,6 +1680,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             hl_show_now();
             break;
         }
+        BF_CASE(BF_EDGES_STEP_WHERE) step_where(); break;   /* (MODERN: a key held on the roll + ARP, D-2036) */
         BF_CASE(BF_EDGES_ARP_FILL)                   /* ARP on the sequencer's sets (G1): the fill while it is down (a latched
                                                      * one held again is a held one); its press's time for its release */
             if (clear_took_arp)
@@ -1683,6 +1761,9 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
 #ifdef BIND_COUNT
         bind_hits[l->n_edges + (r - l->knobs)]++;
 #endif
+        if (pal_edit_fire(r->fire, 0) && pal_refuse())
+            ;                                       /* (a palette switch waits: the row does nothing) */
+        else
         switch (r->fire) {
         BF_CASE(BF_KNOBS_MENU_KNOBS) {                 /* the menu (#395, #1861): SELECT the area, ALGO its page, K1..K4 the
                                                      * GUIDE's scroll (menu.c); PRESET steps the patches, PLAY held + PRESET
@@ -1747,16 +1828,20 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                 for (k = 0; k < 4u; k++)
                     if (st[2u + k])
                         seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
-            } else if (BF_ON(BF_KNOBS_HELD_KNOBS) && (!sr_on || vp_word(seq_module(), seq_held))) {   /* MODERN: a held
-                                                     * step's (step record: the cursor's) K1 move (OCT- held in step
-                                                     * record: micro timing), K2 velocity, K3 length, K4 chance, conditions */
-                if (st[2] && sr_on && fine)
+            } else if (BF_ON(BF_KNOBS_HELD_KNOBS) && ((!sr_on && seq_map() >= 0) || vp_word(seq_module(), seq_held))) {
+                                                    /* MODERN: a held step's (step record: the cursor's) K1 move (OCT-
+                                                     * held in step record: micro timing), K2 velocity, K3 length, K4
+                                                     * chance, conditions; the roll: the step's own notes alone, K2 and
+                                                     * K3 all of them (as step record's) */
+                if (st[2] && fine)
                     seq_timing(0, st[2]);
                 else if (st[2])
                     vp_move(st[2]);
-                if (st[3])
+                if ((st[3] || st[4]) && seq_map() < 0)
+                    sr_step_knob(st[4], st[3], knob_fast(3u, st[3]));
+                else if (st[3])
                     seq_value(0, st[3], knob_fast(3u, st[3]));
-                if (st[4])
+                if (st[4] && seq_map() >= 0)
                     vp_len(st[4]);
                 if (st[5])
                     vp_chance(st[5]);
@@ -1846,6 +1931,12 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         BF_CASE(BF_KNOBS_SR_CURSOR) sr_knob(st[5]); break;     /* (#532) */
         BF_CASE(BF_KNOBS_SR_STEP) sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3])); break;   /* (D-1577) */
         BF_CASE(BF_KNOBS_SWING_NOTE) seq_swing_note(st[4]); break;   /* (#1930, D-1499) */
+        BF_CASE(BF_KNOBS_STEP_WHERE)                 /* (MODERN: a key held on the roll + K1..K4, D-2036; OCT- held: used, its
+                                                     * release then changes no octave, D-1917) */
+            step_where();
+            if (fine)
+                bind_mark(fb);
+            break;
         BF_CASE(BF_KNOBS_TRACK_KNOBS)                /* the shown track's LEN, RATE, SWING, GATE (D-1462; HOME held: fine) */
             for (k = 0; k < 4u; k++)
                 if (st[2u + k]) {
@@ -1901,6 +1992,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                     continue;
                 if (fine)
                     bind_mark(fb);
+                if (pages_edits(k) && pal_refuse()) /* (a palette switch waits: a row of the patch stays; a setting moves) */
+                    continue;
                 fast = knob_fast(2u + k, c);        /* (once a turn: it keeps the knob's last click) */
                 if ((rr = seq_lrec_turn(k, c, fast)) != 0) {   /* a device page while REC records: a P-lock on the step
                                                      * playing, not the row's normal value (#519 Q2); SEQ held: erased */
@@ -1953,6 +2046,9 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
 #ifdef BIND_COUNT
         bind_hits[l->n_edges + l->n_knobs + (r - l->keys)]++;
 #endif
+        if (down && pal_edit_fire(r->fire, 0) && pal_refuse())
+            ;                                       /* (a palette switch waits: the row does nothing) */
+        else
         switch (r->fire) {
         BF_CASE(BF_KEYS_ARM) seq_arm_key(n); break;             /* (#139) */
         BF_CASE(BF_KEYS_MUTE) seq_mute_key(n); break;
@@ -2005,12 +2101,16 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
                 vp_copy_to(n);
             break;
         BF_CASE(BF_KEYS_DEV_KEY) dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
+        BF_CASE(BF_KEYS_SAVE_WHERE)                  /* MODERN: SAVE + a key with no SAVE job here: where it has one (D-2004) */
+            ui_msg(seq_white(n) >= 0 ? MSG_COPY_WHERE_M : MSG_STORE_WHERE_M, 1500);
+            break;
         BF_CASE(BF_KEYS_HAND)                        /* SEL + white key n: STEPS step n in hand (D-1930), SONG entry n */
             if (page == PAGE_SONG)
                 song_hand_take(n);
             else
                 hand_take(n);
             break;
+        BF_CASE(BF_KEYS_ROLL_JUMP) seq_roll_jump(n); break;   /* (MODERN: SEL + a black key on the roll, its pitch shown, D-2025) */
         BF_CASE(BF_KEYS_SR_JUMP) sr_jump(n); break;   /* (MODERN: SEL + white key n in step record, the cursor on step n) */
         BF_CASE(BF_KEYS_PALETTE_UP)                  /* (CLASSIC: a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
@@ -2051,6 +2151,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
         } else
             oct_used &= (uint8_t)~(p & OCT_BTNS);
     }
+    if (ctl_modern && (p & (1u << BTN_ARP | OCT_BTNS)))
+        sr_keys_use();                              /* (keys held in step record + ARP or OCT: their release writes nothing) */
     if (ctl_modern && page_held >= 0 && (p & ~(1u << PANEL_BTN_ID[page_held])))
         page_used = 1;                              /* (a Page button held and another pressed: a combination, D-1917) */
     oct_rel = rel & OCT_BTNS & ~(uint32_t)oct_used;
@@ -2139,6 +2241,13 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         sb_home_due = 0;
         if (sb_on && page != 0u && page != PAGE_MENU)
             page_show(0u);
+        if (sb_on && page == PAGE_MENU && trail_n) {   /* (the settings stay; their way back is the sandbox page, not the
+                                                     * SEQ, environment or SONG page they were opened from: D-232) */
+            trail_n = 1;
+            trail[0].page = 0;
+            trail[0].lbtn = -1;
+            trail[0].lstep = 0;
+        }
         sb_mout_due = sb_on && !cfg.midi_out;       /* (MIDI OUT off: the nudge at once) */
     }
     if (sb_mout_due) {                              /* a key in sandbox mode with MIDI OUT off (panel_key), or sandbox mode began */
@@ -2148,6 +2257,11 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
     }
     if (pal_poll((panel_held & 0x3FFFu) == 1u << BTN_HOME))   /* the palette (#1196): a key's tap or hold; CLASSIC's overview */
         home_turned = 1;                            /* (the overview opened: HOME's release only closes it) */
+    if (pal_refused_due) {                          /* an edit refused while a palette switch waits (ui.c pal_refuse) */
+        pal_refused_due = 0;
+        if (pal_next != PAL_NONE)
+            ui_msg(MSG_PAL_NO_EDIT, NUDGE_MS);
+    }
     {                                               /* play once (#632): the transport as the engine starts and stops it (the
                                                      * PLAY LED, the editor's FM-1 tab); the count-in's beats in the bar */
         static int8_t run_seen = -1;
