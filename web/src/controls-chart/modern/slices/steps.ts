@@ -77,7 +77,7 @@ export function steps(a: Alphabet): Slice {
     on: [
       ...whites.flatMap(stepOn),
       // a key with the roll's step in hand: its pitch added to the step or deleted when it is let go after a tap; held
-      // while anything else was used, neither (panel_key, after the table; hand_keys_used, D-1917, D-2008)
+      // while anything else was used, neither (panel_key, after the table; OU_KEYS, D-1917, D-2008)
       ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free'), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       // (but GLO's ONCE stopping a take on the roll lets it go, below)
@@ -107,16 +107,18 @@ export function steps(a: Alphabet): Slice {
     ],
   };
 
-  /** the held keys' gesture (panel.c hand_keys_used): used once a button is pressed, a knob turned or a key goes down that
-   *  the roll's step in hand does not take, while a key is held; free again once every key is let go. A key let go on the
-   *  step in hand edits it only while free (the cancel rule, D-1917, D-2008) */
+  /** the held keys' gesture (panel.c OU_KEYS): used once a button is pressed or a knob turned while a key is held, or a key
+   *  goes down that a row of the layout takes; free again once every key is let go. A key let go on the step in hand edits
+   *  it only while free (the cancel rule, D-1917, D-2008). The firmware marks it on every page; the chart follows it on
+   *  the roll alone, the one place it is read (a step comes into hand there only by SEL, a press, with its key taken) */
   const anyKey: Guard = or(...a.keys.map((k) => `${k.id}:down`));
+  const ROLL: Guard = and(ON, '!@drum');
   const HKEYS: Region = {
     id: 'hkeys', owner: 'S1', states: ['free', 'used'], initial: 'free',
     on: [
-      ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: ['free'], if: anyKey, to: 'used' })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['free'], if: and(anyKey, knobOpen), to: 'used' })),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['free'], if: not(and(ON, '!@drum', hand, not(taken(`down ${k.id}`)))), to: 'used' })),
+      ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: ['free'], if: and(ROLL, anyKey), to: 'used' })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['free'], if: and(ROLL, anyKey, knobOpen), to: 'used' })),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['free'], if: and(ROLL, taken(`down ${k.id}`)), to: 'used' })),
       { on: 'always', from: ['used'], if: not(anyKey), to: 'free' },
     ],
   };
