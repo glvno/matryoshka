@@ -24,6 +24,8 @@ export function MODERN_FIRES(lockable: string[], pagers: string[], held: (b: str
     // ENV + PRESET (patch_turn): HOME held is marked too (home_turned); what follows is the cards' (common.ts)
     'knobs.patch': { marks: { HOME: held('HOME') } },
     'knobs.track_knobs': { marks: FINE(held) },
+    // (a key held on the roll: the turn refused, OCT- held still marked, D-2036)
+    'knobs.step_where': { marks: FINE(held) },
     // (HOME + a knob in a take on a device page: the row's locks erased; OCT- held, a fine turn, marked as page_rows marks it)
     'knobs.erase_locks': { marks: FINE(held) },
     'knobs.page_rows': { marks: FINE(held), knobs: ['K1', 'K2', 'K3', 'K4'] },

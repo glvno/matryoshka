@@ -156,6 +156,15 @@ static void roll_key_suite(void)
     enc(3, -1);
     later(100u);
     check("  no key held: K2 turns RATE again", ok && eng_get_param((uint32_t)mod, STEPS_P_RATE) == was[1]);
+    octave = 0;
+    held_down(BTN_OCT_DOWN, 50u);
+    ct_key(n, 1);
+    enc(3, 1);
+    ct_key(n, 0);
+    held_up(BTN_OCT_DOWN);
+    later(100u);
+    check("  OCT- held, a key held + K2 (refused), OCT- let go: OCT- was used, the octave stays (D-1917, D-2016, D-2036)",
+          octave == 0 && eng_get_param((uint32_t)mod, STEPS_P_RATE) == was[1]);
     cfg.layout = 0;
     ct_reset();
 }
