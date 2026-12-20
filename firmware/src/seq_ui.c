@@ -5279,6 +5279,9 @@ static void seq_poll(void)
         seq_clear_at = 0;                        /* (the clear asked in vain: its message ends with it) */
     if (seq_all_at && fm1_ms - (seq_all_at & ~1u) >= SEQ_CLEAR_MS)
         seq_all_at = 0;                          /* (clear all asked in vain) */
+    if (seq_fill == 2u && !eng_fill_on())
+        seq_fill = 0;                            /* (a latched fill played to the end of its pass, or a stop ended it,
+                                                  * #1903: no fill now, so FX accents again and ARP starts a new one) */
     song_poll();
     if (page == PAGE_SEQ && eng_steps_count()) {
         static uint8_t seq_cells_pl = 0xFFu;     /* the playing pattern the cells were last asked to show */
