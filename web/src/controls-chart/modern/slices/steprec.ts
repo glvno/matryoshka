@@ -50,7 +50,7 @@ export function steprec(a: Alphabet): Slice {
     id: 'srun', owner: 'S5', states: ['stopped', 'running'], initial: 'stopped',
     on: [
       // (PLAY under a card from a stop: the transport starts, a take)
-      ...(has('PLAY') ? [{ on: 'release PLAY', if: and(ON, 'transport:stopped', '!help:closed', 'PLAY:down', '!lock:PLAY'), exit: { slice: 'S6', entry: 'take' } }] : []),
+      ...(has('PLAY') ? [{ on: 'release PLAY', if: and(ON, 'transport:stopped', '!help:closed', 'PLAY:down', '!lock:PLAY'), exit: { slice: 'S6', entry: 'steps' } }] : []),
       ...a.keys.filter((x) => x.keyClass === 'white').flatMap((w): Transition[] => [
         { on: `down ${w.id}`, from: ['stopped'], if: and(restart(w.id), 'transport:running'), to: 'running' },
         { on: `down ${w.id}`, from: ['running'], if: and(restart(w.id), 'transport:stopped'), to: 'stopped' },
@@ -65,12 +65,12 @@ export function steprec(a: Alphabet): Slice {
     id: 'srclear', owner: 'S5', states: ['idle', 'asking'], initial: 'idle',
     timers: [{ id: 'srclear3s', ms: 3000, states: ['asking'] }],
     on: has('REC') ? [
-      { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['ask_clear'] },
-      { on: 'press REC', from: ['asking'], if: clear, to: 'idle', do: ['clear_pattern'] },
-      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['clear_cancel'], group: 'srclear.cancel' })),
-      ...(has('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['clear_cancel'] }] : []),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['clear_cancel'] })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: 'help:closed|quick', to: 'idle', do: ['clear_cancel'] })),
+      { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['sr_ask_clear'] },
+      { on: 'press REC', from: ['asking'], if: clear, to: 'idle', do: ['sr_clear_pattern'] },
+      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['sr_clear_cancel'], group: 'srclear.cancel' })),
+      ...(has('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['sr_clear_cancel'] }] : []),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['sr_clear_cancel'] })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: 'help:closed|quick', to: 'idle', do: ['sr_clear_cancel'] })),
       { on: 'after srclear3s', from: ['asking'], to: 'idle' },
     ] : [],
   };
@@ -90,9 +90,9 @@ export function steprec(a: Alphabet): Slice {
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL'].map((b) => [`hasLayer:${b}`, ON])),
     },
     effects: [
-      { id: 'ask_clear', kind: 'side', doc: 'CLEAR P01? REC AGAIN (3 s), beside the track' },
-      { id: 'clear_pattern', kind: 'side', destructive: { confirm: 'srclear:asking' }, doc: "the shown track's pattern cleared" },
-      { id: 'clear_cancel', kind: 'side', doc: 'the question goes, no message' },
+      { id: 'sr_ask_clear', kind: 'side', doc: 'CLEAR P01? REC AGAIN (3 s), beside the track' },
+      { id: 'sr_clear_pattern', kind: 'side', destructive: { confirm: 'srclear:asking' }, doc: "the shown track's pattern cleared" },
+      { id: 'sr_clear_cancel', kind: 'side', doc: 'the question goes, no message' },
       { id: 'sr_chord', kind: 'side', doc: "a key joins the chord on the cursor's step (and sounds)" },
       { id: 'sr_write', kind: 'job', doc: "the chord's last key let go: the chord written, the cursor on one" },
     ],
@@ -104,7 +104,7 @@ export function steprec(a: Alphabet): Slice {
       'edges.undo_only': { slice: 'S1', entry: 'page' },
       'edges.seq_set': { slice: 'S4', entry: 'page' },
       'edges.tracks_jump': { slice: 'S2', entry: 'fromSteps' },
-      'edges.play': [{ if: 'transport:stopped', exit: { slice: 'S6', entry: 'take' } }],
+      'edges.play': [{ if: 'transport:stopped', exit: { slice: 'S6', entry: 'steps' } }],
       'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },

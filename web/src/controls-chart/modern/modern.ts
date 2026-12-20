@@ -141,7 +141,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       return ok ? null : `octUsed ${got.octUsed} for OCT-=${m} OCT+=${p}`;
     },
     cats: [
-      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'ring_clear', 'hand_note'],
+      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
           'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord'] },
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
@@ -168,6 +168,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S5:at': (_a, b) => b.sr > 0,
       'S5:atRun': (_a, b) => b.sr === 1,
       'S6:take': (a, b) => b.take === 1 || (b.run === 1 && a.run === 0),
+      'S6:steps': (_a, b) => b.take === 1 && b.page === 1 && b.sr === 0,
       'S4:page': (_a, b) => b.page === 3,
       'S4:back': (_a, b) => b.page === 3,
       'S3:home': (_a, b) => b.page === 0,
@@ -190,7 +191,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     // (no Steps track: a mute has no track to mute)
     // (step record's fixtures start on an empty pattern: a clear may find nothing to clear)
     loose: (k, c) => [...(stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : env.steps === false ? ['keys.mute'] : []),
-      ...(start.page === 'STEPREC' ? ['clear_pattern'] : [])],
+      ...(start.page === 'STEPREC' ? ['sr_clear_pattern'] : [])],
   };
 }
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
