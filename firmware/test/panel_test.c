@@ -3009,7 +3009,9 @@ int main(void)
         tap(3);
         check("SEL a third time: armed again", mset_eq(eng_arm_mask_get(), kit) && !strcmp(msg_text, "808 KIT" MSG_ARMED));
         {                                               /* armed with another (a bit of the set): SEL takes it out, the other stays */
-            eng_arm_mask(mset_or(kit, mset_one(om)));
+            eng_mset_t both = kit;
+            mset_put(&both, om);
+            eng_arm_mask(both);
             later(1500);
             tap(3);
             check("SEL on a device armed with another: taken out, the other stays", !mset_has(kit, om) && mset_eq(eng_arm_mask_get(), mset_one(om))
@@ -8045,7 +8047,9 @@ int main(void)
             tap(BTN_SEL);
             check("  SEL again: disarmed, the keys WIRED (the cables: all hear them)", !mset_any(eng_arm_mask_get())
                   && !strcmp(msg_text, MSG_KEYS_WIRED) && eng_hears_keys((uint32_t)dm) && eng_hears_keys((uint32_t)part));
-            eng_arm_mask(mset_or(mset_one(0u), mset_one((uint32_t)dm)));   /* (the editor's wide ARMS: words 0 and 2) */
+            eng_mset_t wide = mset_one(0u);
+            mset_put(&wide, (uint32_t)dm);
+            eng_arm_mask(wide);                     /* (the editor's wide ARMS: words 0 and 2) */
             check("  a set across the words (Main and the Drum map): both bits kept, the Drum map hears the keys",
                   mset_has(eng_arm_mask_get(), 0u) && mset_has(eng_arm_mask_get(), (uint32_t)dm) && eng_hears_keys((uint32_t)dm)
                   && !eng_hears_keys((uint32_t)part));

@@ -2261,11 +2261,14 @@ static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined:
     mod = eng_steps_module((uint32_t)b);
     eng_mset_t mask = eng_arm_mask_get(), chain = eng_arms((uint32_t)mod);
     if (mset_has(mask, (uint32_t)mod)) {
-        mask = mset_minus(mask, chain);
+        mset_minus(&mask, &chain);
         /* Shared upstream processors still belong to the other armed devices. */
         for (uint32_t m = 0; m < (uint32_t)eng_nmodules(); m++)
-            if (mset_has(mask, m)) mask = mset_or(mask, eng_arms(m));
-    } else mask = mset_or(mask, chain);
+            if (mset_has(mask, m)) {
+                eng_mset_t a = eng_arms(m);
+                mset_or(&mask, &a);
+            }
+    } else mset_or(&mask, &chain);
     eng_arm_mask(mask);
     m1_arms_now(eng_arm_mask_get());
     seq_rec_sync();                              /* (REC on: it records from now on, or no longer: #395) */

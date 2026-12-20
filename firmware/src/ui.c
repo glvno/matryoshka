@@ -199,7 +199,7 @@ static struct {
     uint32_t last, worst, n;
 } ui_time[UT_N];
 static uint32_t ui_time_t0[UT_N];
-static void ut_begin(uint32_t k) { ui_time_t0[k] = fm1_ticks(); }
+static __attribute__((noinline)) void ut_begin(uint32_t k) { ui_time_t0[k] = fm1_ticks(); }   /* (not inlined: smaller) */
 static void ut_end(uint32_t k)
 {
     uint32_t us = (fm1_ticks() - ui_time_t0[k]) / FM1_TICKS_PER_US;
