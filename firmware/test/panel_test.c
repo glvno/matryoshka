@@ -8080,6 +8080,7 @@ int main(void)
     roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
     roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
+    roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */

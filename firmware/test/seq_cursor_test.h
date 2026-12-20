@@ -355,6 +355,8 @@ static void roll_sel_suite(void)
           a == 2u && b == 2u && c == 0u && seq_lpg == 1u && h.nd == 2u && h.cd == 1u);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
+    enc(1, -(int32_t)sr_k);                             /* (the cursor went with the selected step: back to step 1) */
+    later(100u);
     tap(BTN_REC);                                       /* (step record at the cursor, step 1) */
     sig = rs_notes_sig();
     held_down(BTN_SEL, 50u);
