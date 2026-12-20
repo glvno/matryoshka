@@ -309,12 +309,19 @@ static void tracks_jump(void)
  * (pages_home: the first device that is no frame), drawn as SELECT / ALGO draw a page; the home page itself: nothing. A
  * move between device pages is no step on the trail, and landing on the home page clears it. The menu: its area's first
  * page, from there one step back (#1861, menu_home). A dive (the menu, SEQ, SONG, the environment), a Page button's list
- * showing on a device page, and sandbox mode (the page is the editor's): one step back along the trail */
+ * showing on a device page, and sandbox mode (the page is the editor's): one step back along the trail. MODERN: a Page
+ * button held and peeking, its peek ends as its release would end it, and the release then does nothing (the owner
+ * 2026-12-20, page_peek_test.h) */
+static void page_peek_drop(void);
 static void home_tap(void)
 {
     uint32_t home;
     if (page == PAGE_MENU && menu_home())
         return;
+    if (ctl_modern && pg_list_peek) {
+        page_peek_drop();
+        return;
+    }
     if (ctl_modern && !trail_n && !sb_on && page != 0u) {   /* (MODERN: nothing to go back from, the first device page,
                                                      * as from a device page, D-243) */
         pg_list_btn = -1;
@@ -487,6 +494,14 @@ static void page_button(uint32_t b, int down)
         }
         list_focus();
     }
+    page_mask();
+}
+
+/* MODERN: HOME tapped while a Page button peeks (home_tap): the hold ends as if the button were let go */
+static void page_peek_drop(void)
+{
+    page_held = -1;
+    page_peek_end();
     page_mask();
 }
 

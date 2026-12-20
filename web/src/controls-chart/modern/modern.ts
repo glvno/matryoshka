@@ -121,7 +121,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       if (st('glo')) o.glo = ({ idle: 0, down: 1, ripe: 1, spent: 3 } as Record<string, number>)[st('glo')];
       if (st('layPg')) o.layPg = st('layPg') === 'p1' ? 1 : 0;
       // S3: a Page button's list (its peek shows the list too: LFO, panel button 3), learn mode
-      if (st('list')) { o.list = (st('list') === 'on' && st('pb') !== 'peek.gone') || st('pb') === 'peek' ? 4 : 0; o.peek = st('pb').startsWith('peek') ? 1 : 0; }
+      if (st('list')) { o.list = st('list') === 'on' || st('pb') === 'peek' ? 4 : 0; o.peek = st('pb') === 'peek' ? 1 : 0; }
       if (st('learn')) o.learn = ({ off: 0, knob: 1, midi: 2 } as Record<string, number>)[st('learn')];
       // S4: the entry held, in hand, touched last; the clear's question
       if (st('sheld')) {
