@@ -112,7 +112,7 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'SEL', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['arm-device'] },
     { on: 'down black', held: 'PLAY', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['fx-switch'] },
     { on: 'down black', held: 'SAVE', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['store'] },
-    { on: 'down white', held: 'REC', pages: ['seq'], if: 'drum', fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
+    { on: 'down white', held: 'REC', pages: ['seq'], fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
     { on: 'down black', held: 'PLAY', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
     { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },

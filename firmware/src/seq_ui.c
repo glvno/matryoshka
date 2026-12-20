@@ -5629,7 +5629,8 @@ static __attribute__((noinline)) void vp_chance(int32_t clicks)
         i += 19;
     } else
         i = (int32_t)(w >> 26 & 31u);
-    i = clampi(i + clicks, 0, 19 + SEQ_CONDS - 1);
+    i = clampi(i - clicks, 0, 19 + SEQ_CONDS - 1);   /* (right: the chance up, to 100 %, as its cell fills; left: down, then
+                                                  * the conditions) */
     if (i < 20) {
         if (w >> 26 == ENG_NOTE_COND)
             (void)eng_steps_cond_set((uint32_t)mod, (uint32_t)seq_held, note, 0);

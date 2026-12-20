@@ -607,6 +607,7 @@ static uint32_t panel_buttons_at(void)
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
 #include "seq_cursor_test.h"                        /* MODERN's sequencer cursor, PRESET's level, the band (D-1997..D-2003) */
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
+#include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
@@ -8075,6 +8076,7 @@ int main(void)
     roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
                                                          * step in hand: seq_cursor_test.h) */
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
+    roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
