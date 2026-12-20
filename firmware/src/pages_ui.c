@@ -2828,15 +2828,21 @@ static eng_mset_t env_listeners(uint32_t d)
     if (pg_dev[d].unreached || (pg_dev[d].module >= 0 && (eng_type((uint32_t)pg_dev[d].module) == T_ARP || eng_type((uint32_t)pg_dev[d].module) == T_HARM)))
         return mask;                             /* (a Harmonizer alone neither, #598: arm.ts KEY_SOURCES) */
     if (pg_dev[d].mem) {
-        for (k = 0; k < pg_dev[d].nmem; k++)
-            mask = mset_or(mask, eng_arms(pg_mem(d, k)));
+        for (k = 0; k < pg_dev[d].nmem; k++) {
+            eng_mset_t a = eng_arms(pg_mem(d, k));
+            mset_or(&mask, &a);
+        }
     } else if (pg_dev[d].module >= 0) {
         mask = eng_arms((uint32_t)pg_dev[d].module);
     }
     return mask;
 }
 
-static int env_armed(uint32_t d) { return mset_any(mset_and(eng_arm_mask_get(), env_listeners(d))); }
+static int env_armed(uint32_t d)
+{
+    eng_mset_t a = eng_arm_mask_get(), l = env_listeners(d);
+    return mset_meets(&a, &l);
+}
 
 /* the patch's sounds (#582): its devices that take keys, the tracks, Main and an Arpeggiator alone apart (a track arms
  * with what it plays: that one counts) */
@@ -2880,6 +2886,7 @@ static void dev_arm(int layer)
 {
     eng_mset_t l, mask;
     char m[32], t[20];
+    int on;
     pages_ensure();
     if (pg_cur_dev >= pg_ndev)
         return;
@@ -2888,7 +2895,12 @@ static void dev_arm(int layer)
                : ctl_modern ? MSG_NOTHING_TAKES_KEYS_M : MSG_NOTHING_TAKES_KEYS, 1200);
         return;
     }
-    mask = env_armed(pg_cur_dev) ? mset_minus(eng_arm_mask_get(), l) : layer ? mset_or(eng_arm_mask_get(), l) : l;
+    on = env_armed(pg_cur_dev);
+    mask = on || layer ? eng_arm_mask_get() : l;
+    if (on)
+        mset_minus(&mask, &l);
+    else if (layer)
+        mset_or(&mask, &l);
     seq_arm_set(mask);
     if (ctl_modern)                                     /* (MODERN: the footer's ARM and the key side, D-1976) */
         return;
@@ -4270,17 +4282,21 @@ static uint32_t dp_pattern_tracks(uint32_t d, uint8_t *mods)
     for (k = 0; k < pg_dev[d].nmem; k++) {
         uint32_t member = pg_mem(d, k);
         int type = eng_type(member);
-        if (type != T_DRUMMAP && type != T_STEPS && type != T_ARP && type != T_HARM)
-            sources = mset_or(sources, eng_arms(member));
+        if (type != T_DRUMMAP && type != T_STEPS && type != T_ARP && type != T_HARM) {
+            eng_mset_t a = eng_arms(member);
+            mset_or(&sources, &a);
+        }
         for (i = 0; i < (uint32_t)eng_ncables(); i++) {
             int source;
+            eng_mset_t a;
             eng_cable(i, &f, &fp, &t, &tp);
             if (t != member || type < 0 || tp >= 32u || !(PRESET_GATE_IN[type] & (1u << tp))) continue;
             source = eng_type(f);
             if ((source != T_STEPS && source != T_ARP && source != T_HARM && source != T_DRUMMAP)
                 || fp >= 32u || !(PRESET_GATE_OUT[source] & (1u << fp))) continue;
-            if (source == T_DRUMMAP) { has_map = 1; maps = mset_or(maps, eng_arms(f)); }
-            else sources = mset_or(sources, eng_arms(f));
+            a = eng_arms(f);
+            if (source == T_DRUMMAP) { has_map = 1; mset_or(&maps, &a); }
+            else mset_or(&sources, &a);
         }
     }
     /* The drum map owns the drum default when a Steps track reaches it; companion melodic tracks keep their patterns. Maps

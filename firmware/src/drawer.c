@@ -318,7 +318,7 @@ static void drw_rot(uint8_t *p, uint32_t a, uint32_t m, uint32_t b)
  * growth to 4 bytes a cable takes none of the patch's room): u16 n, n x (from, output, to, input), then its side section
  * (sized as the copy's format has them); drw_cbl its bytes. drw_cab_put puts them back, grouped again where they can be */
 static uint32_t drw_cbn(void) { return drw_rd16(drw_cb); }
-static uint8_t *drw_cab(uint32_t i) { return drw_cb + 2u + 4u * i; }
+static __attribute__((noinline)) uint8_t *drw_cab(uint32_t i) { return drw_cb + 2u + 4u * i; }   /* (not inlined: smaller) */
 
 /* delete cable q, its side entry with it */
 static void drw_cab_del(const uint8_t *p, uint32_t q)
