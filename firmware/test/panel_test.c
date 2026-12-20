@@ -607,6 +607,7 @@ static uint32_t panel_buttons_at(void)
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
 #include "seq_cursor_test.h"                        /* MODERN's sequencer cursor, PRESET's level, the band (D-1997..D-2003) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
+#include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
@@ -8072,6 +8073,7 @@ int main(void)
     roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
                                                          * step in hand: seq_cursor_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
+    roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */

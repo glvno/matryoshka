@@ -2486,9 +2486,12 @@ static void seq_resize_press(int halve)
  * row's notes of it (SELECT: a drum row, the roll's pitch) shifted a step a click, right later, wrapping round its
  * length (pl_rotate); the whole pattern's P-locks go with it, a row's stay on their steps. The bar says SHIFT +1 (a row:
  * BD SHIFT -1), or why nothing changed */
+static uint8_t seq_tool_undo;           /* MODERN: EDIT's SHIFT or ROW turned since EDIT went down (its next click joins that
+                                         * undo: one undo for the gesture; seq_poll clears it once EDIT is up) */
 static void seq_shift_turn(int32_t clicks, int row)
 {
-    int mod = seq_module(), map = seq_map(), rc, note = -1;
+    int mod = seq_module(), map = seq_map(), rc, note = -1, own = ctl_modern && !sr_on && !seq_rec;   /* (own: its undo; in a
+                                                  * run or a take, part of theirs) */
     int32_t d = clampi(clicks, -16, 16);
     uint32_t p, len = 0;
     char m[40], *q = m, num[8];
@@ -2506,7 +2509,15 @@ static void seq_shift_turn(int32_t clicks, int row)
             q = seq_note_name(m, (uint32_t)note);
         *q++ = ' ';
     }
+    if (own) {
+        eng_undo_begin(seq_tool_undo);
+        seq_undo_take = 0;
+    }
     rc = pl_rotate((uint32_t)mod, p, note, d, &len);
+    if (own) {
+        eng_undo_end();
+        seq_tool_undo |= !rc;
+    }
     if (rc) {
         ui_msg(rc == -2 ? MSG_SHIFT_NOTES : rc == -3 ? MSG_SHIFT_LOCKS : MSG_SHIFT_FULL, 1500);
         return;
@@ -5244,6 +5255,8 @@ static void seq_poll(void)
     static int8_t kbd_was = -1;
     int mod;
     song_take_poll();                            /* (before REC's light: SONG's take, D-1995) */
+    if (!(panel_held >> BTN_EDIT & 1u))
+        seq_tool_undo = 0;
     seq_take();
     if (seq_caps_on() && seq_caps_sig && !ui_dirty && hv_krow_sig() != seq_caps_sig)
         ui_dirty = 1;                            /* (the knob row's source or values changed: EDIT, GLO held, D-1946) */
