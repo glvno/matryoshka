@@ -101,6 +101,7 @@ static struct {                         /* MODERN's G1 state, in one object (sta
     uint8_t ring_x;                     /* the ring's line's pixels drawn; RING_UNDRAWN: its question not drawn yet */
     uint32_t ring_t0;                   /* the ring: fm1_ms | 1 of REC's press, 0 none */
     uint32_t ring_until;                /* the ring's msg_until it set last (another value: something else drew the bar) */
+    uint32_t lock_until;                /* the lock's LOCKED: HOME AGAIN CLOSES, its msg_until (held_ui.c lay_msg_end) */
 } g1s;
 static uint8_t vp_moved;                /* a move or copy of this hold began its undo (one undo for the hold's) */
 static int8_t vp_from = -1;             /* .. the step the held note came from (a dotted frame there), -1 none */
@@ -2134,11 +2135,13 @@ static void sr_rec_white(uint32_t n)
 }
 
 /* MODERN, SEL held + black key n on the piano roll: its pitch (the keys' octave) shown and selected, nothing written. A key
- * handler: state only */
+ * handler: state, and a redraw asked for */
 static void seq_roll_jump(uint32_t n)
 {
-    if (seq_module() >= 0 && seq_map() < 0)
+    if (seq_module() >= 0 && seq_map() < 0) {
         seq_roll_show(53 + (int32_t)n + 12 * octave, 0);
+        ui_rows();                               /* (its row and the header's pitch at the next frame) */
+    }
 }
 
 /* MODERN, SEL held + white key n in step record: the cursor on step n of the 16 shown, nothing written; with a chord's
