@@ -410,6 +410,8 @@ static int fx_button(uint32_t b, int down)
  * (home_tap), SELECT too as it moves the device. */
 #define PAGE_HOLD_MS 400u
 static int8_t page_held = -1;                       /* the Page button down now, -1 none */
+static uint8_t page_used;                           /* MODERN: another button pressed while it is down, its release then
+                                                     * does nothing of its own (the cancel rule, D-1917) */
 static uint32_t page_t0;                            /* fm1_ms of its press */
 static int8_t peek_btn;                             /* what showed before a hold peeked: the list, its step, the focus */
 static uint8_t peek_step, peek_dev, peek_pg;
@@ -461,6 +463,7 @@ static void page_button(uint32_t b, int down)
     uint32_t n = pages_list(b, &l);
     if (down) {
         page_held = (int8_t)b;
+        page_used = 0;
         page_t0 = fm1_ms;
         page_mask();
         return;
@@ -470,7 +473,7 @@ static void page_button(uint32_t b, int down)
     page_held = -1;
     if (pg_list_peek) {                             /* the hold ends: back to what showed before it */
         page_peek_end();
-    } else if (n) {                                 /* a tap: the next page of the list, or into it */
+    } else if (n && !page_used) {                   /* a tap: the next page of the list, or into it */
         if (pg_list_btn == (int8_t)b && page == 0u) {
             pg_list_step = (uint8_t)((pg_list_step + 1u) % n);
         } else {
@@ -2039,6 +2042,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
         } else
             oct_used &= (uint8_t)~(p & OCT_BTNS);
     }
+    if (ctl_modern && page_held >= 0 && (p & ~(1u << PANEL_BTN_ID[page_held])))
+        page_used = 1;                              /* (a Page button held and another pressed: a combination, D-1917) */
     oct_rel = rel & OCT_BTNS & ~(uint32_t)oct_used;
     if (help_on == HELP_QUICK && !pair && (p & ~(OCT_BTNS | 1u << BTN_HOME | 1u << BTN_SAVE))) {
         help_close();                               /* the quick start: a button other than HOME, SAVE and the OCT pair closes
