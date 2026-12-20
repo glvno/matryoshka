@@ -793,6 +793,7 @@ static uint32_t rec_down_ms;                     /* fm1_ms of REC's press */
 static uint8_t rec_held_used;                    /* REC is held and a black key armed a track: its release does not record */
 /* the keys as the panel last took them (bit n: key n down) */
 static uint32_t keys_now;
+static uint8_t step_where_said;                  /* MODERN: SELECT A STEP said in this held keys' gesture (D-2036) */
 /* every key edge the panel takes goes to the editor (#549: KEYS_NOW, main.c), so its copy of the panel logic takes the
  * same keys; a build without the hook (the FM-1 tab's copy, the host tests) reports nothing */
 #ifdef M1_KEYS_NOW
@@ -817,6 +818,8 @@ static int panel_key(uint32_t n, int down, int quick)
                                                 || (seq_white(n) >= 0 && (panel_held >> BTN_SEQ & 1u))))
         return 0;
     keys_now ^= bit;
+    if (!keys_now)
+        step_where_said = 0;                        /* (the keys all let go: the next held key's gesture says it again) */
     m1_keys_now(n, down);
     if (down && ctl_modern)
         hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
@@ -1268,6 +1271,16 @@ static void ctl_switched(void)
 }
 #endif
 
+/* MODERN: a key held on the roll is a note, not a step: K1..K4 and ARP then do nothing, and the bar says how to select a
+ * step, once while keys are held (the owner 2026-12-20, D-2036) */
+static void step_where(void)
+{
+    if (!step_where_said) {
+        step_where_said = 1;
+        ui_msg(MSG_STEP_WHERE_M, 1500);
+    }
+}
+
 /* a binding's condition (controls-layout.ts BIND_CONDITIONS), as 0 or 1 */
 static int bind_if(uint32_t c)
 {
@@ -1313,6 +1326,7 @@ static int bind_if(uint32_t c)
     BI_CASE(BI_DRUM) return seq_map() >= 0;
     BI_CASE(BI_HAND) return hand_on() || song_hand >= 0;   /* (a step in hand, D-1930; SONG's entry) */
     BI_CASE(BI_KEYS_FREE) return !(panel_held & 0x3FFFu) && !help_on && !sb_on;   /* (a key alone: no button held, D-1982) */
+    BI_CASE(BI_ROLL_KEY) return keys_now && seq_held < 0 && seq_play_keys();   /* (a note held on the roll, no step, D-2036) */
     default: return 1;
     }
 }
@@ -1666,6 +1680,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             hl_show_now();
             break;
         }
+        BF_CASE(BF_EDGES_STEP_WHERE) step_where(); break;   /* (MODERN: a key held on the roll + ARP, D-2036) */
         BF_CASE(BF_EDGES_ARP_FILL)                   /* ARP on the sequencer's sets (G1): the fill while it is down (a latched
                                                      * one held again is a held one); its press's time for its release */
             if (clear_took_arp)
@@ -1916,6 +1931,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         BF_CASE(BF_KNOBS_SR_CURSOR) sr_knob(st[5]); break;     /* (#532) */
         BF_CASE(BF_KNOBS_SR_STEP) sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3])); break;   /* (D-1577) */
         BF_CASE(BF_KNOBS_SWING_NOTE) seq_swing_note(st[4]); break;   /* (#1930, D-1499) */
+        BF_CASE(BF_KNOBS_STEP_WHERE) step_where(); break;   /* (MODERN: a key held on the roll + K1..K4, D-2036) */
         BF_CASE(BF_KNOBS_TRACK_KNOBS)                /* the shown track's LEN, RATE, SWING, GATE (D-1462; HOME held: fine) */
             for (k = 0; k < 4u; k++)
                 if (st[2u + k]) {

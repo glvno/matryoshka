@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed (MODERN): a key held on the piano roll no longer lets the knobs change the pattern** ([D-2036](docs/ledger/device-ui.md#D-2036)). Outside step record, turning K1 to K4 or pressing ARP while a key is held on the roll now does nothing, and the top bar says SELECT A STEP: HOLD SEL. Before, K2 changed the pattern's rate and ARP started a fill.
 - **Fixed: an edit made while a palette switch waits is no longer lost** ([D-2038](docs/ledger/device-ui.md#D-2038), [D-2039](docs/ledger/device-ui.md#D-2039)). A palette key tapped while the music runs switches at the next bar line. Until then the running patch cannot be edited, and an edit tried then shows SWITCHING AT NEXT BAR. Before, the edit went through and was then lost at the bar line. The keys, the transport, HOME, the palette keys and moving between pages still work.
 - **Fixed: sandbox mode begun while the settings show goes back to the sandbox page** ([D-232](docs/ledger/device-ui.md#D-232)). When the editor started sandbox mode with the FM-1's settings open from STEPS, TRACKS or SONG, leaving the settings showed that page in sandbox mode, where it does not open. Leaving them now goes to the sandbox page.
 - **Fixed (MODERN): a key used in step record writes nothing when it is let go** ([D-2031](docs/ledger/device-ui.md#D-2031)). In step record, holding a key and pressing ARP, turning K1 to K4 or pressing OCT no longer writes the note again when the key is let go. Before, a ratchet set with ARP while a key was held was wiped on release, and the cursor moved on.

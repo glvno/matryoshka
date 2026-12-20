@@ -183,6 +183,8 @@ export function steps(a: Alphabet): Slice {
       'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.drum': drum, 'cond.roll': and(ON, '!@drum'),
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
+      // (a key down on the roll with no step in hand: a note, so K1..K4 and ARP only say SELECT A STEP, D-2036)
+      'cond.roll_key': and(ON, '!@drum', 'step:none', or(...a.keys.map((k) => `${k.id}:down`))),
       'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
       // (a take stopped here goes back to step record, S6)
       'sem.takeBack': ON,

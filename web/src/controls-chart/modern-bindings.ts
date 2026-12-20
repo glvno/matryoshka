@@ -26,6 +26,9 @@ export const MODERN: Layout = {
     { on: 'press OCT+', held: 'HOME', if: 'undo', fire: 'redo', uses: 'held trig eat', rows: ['redo'] },
     { on: 'press PLAY', held: 'GLO', fire: 'tap_tempo', uses: 'held trig eat', rows: ['tap-tempo'] },
     { on: 'press ARP', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'eat', rows: ['held-ratchet'] },
+    // (a key held on the roll is a note, not a step: ARP does nothing, the bar says SELECT A STEP: HOLD SEL, the owner
+    // 2026-12-20, D-2036)
+    { on: 'press ARP', pages: ['seq'], if: 'roll_key', fire: 'step_where', uses: 'eat' },
     { on: 'press ARP', pages: ['seq', 'song'], if: '!sb', fire: 'arp_fill', uses: 'eat', rows: ['fill'] },
     // (ARP's press is the fill's above: sandbox mode never shows these pages, and takes ARP for MIDI: the chart proof found it dead, D-1964)
     // (LFO in step record a rest or a tie, as LEGACY's, the owner 2026-12-19, D-2003; the row below eats its press)
@@ -89,6 +92,7 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'eat', rows: ['held-move', 'held-velocity', 'held-length', 'held-cond'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'cursor', uses: 'eat', rows: ['steps-page'] },   // (the cursor a step a click, D-1998)
+    { on: 'turn K1-K4', pages: ['seq'], if: 'roll_key', fire: 'step_where', uses: 'eat' },   // (as ARP above, D-2036)
     { on: 'turn K1-K4', pages: ['seq'], if: 'no_step_nsr', fire: 'track_knobs', uses: 'eat', rows: ['track-knobs'] },
     { on: 'turn SELECT', pages: ['env'], fire: 'track_pick', uses: 'eat', rows: ['track'] },
     { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track-page'] },
