@@ -118,6 +118,7 @@ static int8_t song_hand = -1;           /* MODERN's SONG: the entry in hand (SEL
 static int seq_caps_on(void);
 static int hl_showing(uint32_t b);      /* held_ui.c: button b's layer (HL_*) shows */
 static void hand_drop(void);
+static uint32_t seq_lock_pat(int mod);
 static uint8_t seq_lpg;                 /* P-locks (#524, #519 Q2, #1213): ALGO's stop with a step held, 0 its note (the grid,
                                          * K1..K3 as ever), n the n-th page of the devices the track drives (the page itself
                                          * shown, K1..K4 lock its rows on the held step); a new hold starts at 0 */
@@ -2285,6 +2286,15 @@ static void seq_clear_as(int how)
             seq_undo_take = 0;
         }
         (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+        if (ctl_modern) {                        /* (MODERN: the pattern on screen whole, its P-locks too, D-1948) */
+            uint32_t p = seq_lock_pat(mod);
+            uint8_t l[7];
+            while (eng_locks_list((uint32_t)mod, p, l, 7u) > 0   /* (the first one each time, till none) */
+                   && !eng_lock_set((uint32_t)mod, p, l[0], l[1], l[2], 0, 0, 0))
+                ;
+            (void)m1_patch_locks();
+            m1_locks_now((uint32_t)mod, p);
+        }
         if (!sr_on && !seq_rec)
             eng_undo_end();
         if (how != CLEAR_RING)

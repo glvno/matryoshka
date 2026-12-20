@@ -609,6 +609,7 @@ static uint32_t panel_buttons_at(void)
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
+#include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
@@ -8076,6 +8077,7 @@ int main(void)
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
+    roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */
