@@ -14,8 +14,8 @@
 // - LEARN (K3 on MIDI > LEARN) turned right: the menu goes back and learn mode starts there (map_step);
 // - sandbox mode (sb_on, S8): opened from the sandbox page, or begun by the editor's LIVE while the menu shows (it stays
 //   up: panel_status), REC SEQ ENV SEL go out as MIDI and only nudge, SAVE keeps its job (panel_edges, D-249), and the
-//   way back is the device page in sandbox mode. Begun with the menu opened from STEPS, TRACKS or SONG, the way back
-//   is that page with sandbox mode on, which no slice models (D-232: those pages do not open in sandbox mode).
+//   way back is the device page in sandbox mode, from whichever page GLO opened the menu (D-232: STEPS, TRACKS and
+//   SONG do not open in sandbox mode; #2108).
 // What the chart does not follow: a setting's value (a right turn sets or raises it; none changes what a control does
 // here but ASK TO SAVE, which the fixture has on and a right turn keeps on).
 import { and } from '../../bindings.ts';
@@ -44,9 +44,9 @@ export function menu(a: Alphabet): Slice {
   const BACKS = ['device', 'steps', 'tracks', 'song'];
   const TO: Record<string, Exit> = { device: { slice: 'S3', entry: 'home' }, steps: { slice: 'S1', entry: 'page' }, tracks: { slice: 'S2', entry: 'page' },
     song: { slice: 'S4', entry: 'back' } };
-  /** the way back to b, sandbox mode on or not (on: the device page's sandbox view; another page, a page no slice models) */
-  const ways = BACKS.flatMap((b) => [{ g: and(`mback:${b}`, 'msb:off'), exit: TO[b] },
-    { g: and(`mback:${b}`, 'msb:on'), exit: b === 'device' ? { slice: 'S8', entry: 'sandbox' } : `sandbox on ${b}` }]);
+  /** the way back: to b, or with sandbox mode on to the sandbox page from whichever page GLO opened it (menu_back, #2108) */
+  const ways: { g: Guard; exit: Exit }[] = [...BACKS.map((b) => ({ g: and(`mback:${b}`, 'msb:off'), exit: TO[b] })),
+    { g: 'msb:on', exit: { slice: 'S8', entry: 'sandbox' } }];
   const back = (g: Guard) => ways.map((w) => ({ if: and(g, w.g), exit: w.exit }));
   /** LEARN turned right: back, learn mode on that page (map_step) */
   const learnWays = ways.map((w) => ({ g: w.g, exit: typeof w.exit === 'string' ? w.exit : { slice: w.exit.slice, entry: 'learn' } }));

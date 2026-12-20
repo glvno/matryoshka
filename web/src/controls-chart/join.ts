@@ -7,7 +7,8 @@
 // - what a slice hands over: the machine's regions as the event left them, the target's own regions as its entry sets
 //   them (else as they were when it was left: its `leave`), the palette key's region as it is; a region the leaving
 //   chart left out (withoutObservers: nothing there reads it) may be in any state. A region the leaving slice has out of
-//   its first state that the entered chart has not got is a hand-over the entered slice cannot take: a problem;
+//   its first state that the entered chart has not got, nor left out that way, is a hand-over the entered slice cannot
+//   take: a problem;
 // - the entered configuration's eventless rules run first, as the step that entered it in one chart would run them;
 // - escape across slices: a HOME tap that leaves for another slice (a chart's `homeExit`) must hand over a rest of that
 //   slice (whose own HOME taps the slice's check proves), and those hand-overs must not go round: the bound on HOME taps
@@ -72,7 +73,8 @@ export function join(parts: JoinPart[], limit?: number): JoinResult {
       const kt = kOf.get(x.slice)!;
       const own = new Set(to.slice.regions.map((r) => r.id));
       const srcIx = new Map(k.regions.map((r, i) => [r.id, i]));
-      const tIds = new Set(kt.regions.map((r) => r.id));
+      // (a region the entered chart left out because nothing there reads it is not a loss: it leaves that chart in any state)
+      const tIds = new Set([...kt.regions, ...to.chart.regions].map((r) => r.id));
       // a region the leaving slice holds out of its first state that the entered chart has not got (its own regions aside)
       for (const [r, i] of srcIx) {
         const reg = k.regions[i];
