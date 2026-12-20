@@ -1931,7 +1931,12 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         BF_CASE(BF_KNOBS_SR_CURSOR) sr_knob(st[5]); break;     /* (#532) */
         BF_CASE(BF_KNOBS_SR_STEP) sr_step_knob(st[4], st[3], st[3] && knob_fast(3u, st[3])); break;   /* (D-1577) */
         BF_CASE(BF_KNOBS_SWING_NOTE) seq_swing_note(st[4]); break;   /* (#1930, D-1499) */
-        BF_CASE(BF_KNOBS_STEP_WHERE) step_where(); break;   /* (MODERN: a key held on the roll + K1..K4, D-2036) */
+        BF_CASE(BF_KNOBS_STEP_WHERE)                 /* (MODERN: a key held on the roll + K1..K4, D-2036; OCT- held: used, its
+                                                     * release then changes no octave, D-1917) */
+            step_where();
+            if (fine)
+                bind_mark(fb);
+            break;
         BF_CASE(BF_KNOBS_TRACK_KNOBS)                /* the shown track's LEN, RATE, SWING, GATE (D-1462; HOME held: fine) */
             for (k = 0; k < 4u; k++)
                 if (st[2u + k]) {
