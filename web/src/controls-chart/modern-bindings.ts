@@ -122,6 +122,9 @@ export const MODERN: Layout = {
     { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
+    // (SAVE held + any other key: SAVE used, so its release saves nothing; the bar says where SAVE + that key works, D-1917,
+    // D-2004, #2048)
+    { on: 'down any', held: 'SAVE', if: '!sb', fire: 'save_where', uses: 'held stop' },
     { on: 'down white', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-cursor-key'] },
     { on: 'down black', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-pattern-key'] },
     { on: 'down any', held: 'REC', pages: ['song'], fire: 'none', uses: 'held stop' },   // (SONG: REC + a key does nothing, and REC's release then records nothing)

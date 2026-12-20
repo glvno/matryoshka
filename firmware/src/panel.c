@@ -2030,6 +2030,9 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
                 vp_copy_to(n);
             break;
         BF_CASE(BF_KEYS_DEV_KEY) dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
+        BF_CASE(BF_KEYS_SAVE_WHERE)                  /* MODERN: SAVE + a key with no SAVE job here: where it has one (D-2004) */
+            ui_msg(seq_white(n) >= 0 ? MSG_COPY_WHERE_M : MSG_STORE_WHERE_M, 1500);
+            break;
         BF_CASE(BF_KEYS_HAND)                        /* SEL + white key n: STEPS step n in hand (D-1930), SONG entry n */
             if (page == PAGE_SONG)
                 song_hand_take(n);
