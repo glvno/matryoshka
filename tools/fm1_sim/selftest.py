@@ -240,7 +240,7 @@ def senses():
     calls = [("look", {}), ("press", {"button": "PLAY", "expect": "-"}), ("press", {"button": "HOME", "expect": "-"}), ("press", {"button": "OCT+", "expect": "-"}),
              ("play_key", {"keys": ["C5"], "expect": "-"}), ("play_key", {"keys": ["C4"], "expect": "-"}), ("press", {"button": "OCT-", "expect": "-"}),
              ("play_key", {"keys": ["F3"], "expect": "-"}), ("press", {"button": "GLO", "expect": "-"}), ("press", {"button": "PLAY", "expect": "-"}),
-             ("play_along", {"notes": [{"keys": ["C4", "E4"], "beat": 1, "length": 0.5}, {"keys": [8], "beat": 2.5, "length": 1}], "start": "next bar line", "expect": "-"}),
+             ("play_along", {"notes": [{"keys": ["C4", "E4"], "beat": 1, "length": 0.5}, {"keys": ["white 5"], "beat": 2.5, "length": 1}], "start": "next bar line", "expect": "-"}),
              ("play_along", {"notes": [{"keys": ["C9"], "beat": 1, "length": 0.5}], "start": "now", "expect": "-"}),
              ("hold", {"button": "SEQ", "expect": "-"}), ("key_down", {"keys": ["C4"], "expect": "-"}), ("key_up", {"keys": ["C4"], "expect": "-"}),
              ("release", {"button": "SEQ", "expect": "-"}), ("hold", {"button": "SEQ", "expect": "-"}), ("press", {"button": "SEQ", "expect": "-"})]
@@ -261,7 +261,7 @@ def senses():
     out = [("stopped: PLAY red, silence going on", "PLAY red" in said[1] and quiet(said[1]), said[1]),
            ("PLAY pressed: PLAY green, the bassline heard going on", "PLAY green, breathing" in said[2] and "A sequence plays these, in order: C4" in said[2], said[2]),
            ("OCT+: its light glows (one octave up, oct_leds.h)", "glowing dimly: OCT+" in said[4] and "OCT+" not in said[3], said[4]),
-           ("at OCT+ 1, C5 is key 8 and C4 is no key", "keysdown 8" in act and "no key plays C4" in said[6], said[6]),
+           ("at OCT+ 1, C5 is key 8 and C4 is no key", "keysdown 8" in act and "no key C4" in said[6], said[6]),
            ("back at octave 0, F3 is key 1", act.count("keysdown 1") == 1, said[8]),
            ("GLO's light lit on its page", "lit: GLO" in said[9], said[9]),
            ("PLAY again: red, the music stops (a tail dies away)", "PLAY red" in said[10] and quiet(said[10]), said[10]),
@@ -270,7 +270,7 @@ def senses():
            ("play_along refuses a note no key plays, and plays nothing", "Nothing happened: each note needs 1 to 10 keys" in said[12], said[12]),
            ("play_along: told what it heard while it played", "While you played, you hear: sound" in said[11], said[11]),
            ("the hands: SEQ held, then a key too, then the key let go, then nothing", "holding down: SEQ." in said[13]
-            and "holding down: SEQ, key 8 (C4)." in said[14] and "holding down: SEQ." in said[15] and "holding down" not in said[16], said[14]),
+            and "holding down: SEQ, white key 5 (C4)." in said[14] and "holding down: SEQ." in said[15] and "holding down" not in said[16], said[14]),
            ("every action logs its lights and hearing", all(e.get("lights") and e.get("around") for e in log if e["tool"] != "start"), ""),
            ("SEQ held, then pressed: the press lets it go, and the hands feel it", "holding down: SEQ." in said[17] and "holding down" not in said[18], said[18])]
     def feel(acts):                                 # what a listen hears of the timing (fm1_sim's feel line)
@@ -313,6 +313,10 @@ def modern_senses():
     kit = prefix("twobeats") + ["press SEQ"] + row(1) + steps([1, 9])
     held, texts = drawn(kit + ["down PLAY", "wait 1200"])
     picked, _ = drawn(kit + pick(3))
+    import server as S
+    _, layer = drawn(kit + S.lines_for("hold", {"button": "SEQ"}, 0))   # (the owner's hold, as server.py plays it)
+    _, quick = drawn(kit + ["down SEQ"])                                # (a hold of ACTION_MS alone, the old simulator's)
+    named = [S.key_of(x, 0) for x in ("white 1", "step 16", "black 1", "Black 11", "C4", "white 17", "black 12", 8)]
     src = open(os.path.join(HERE, "run.py")).read()
     ns = {"__file__": os.path.join(HERE, "run.py"), "__name__": "selftest"}
     exec(src[:src.index("\ndef main(")], ns)
@@ -322,7 +326,67 @@ def modern_senses():
              and "- **PLAY held + the keys**: pattern" in m and "SEQ held + FX" not in m and "<!--" not in m, ""),
             ("PLAY held on STEPS: its key side names the patterns", held["page"] == 8 and {"P01", "P02"} <= set(texts), str(texts)),
             ("PLAY held + black key 3 on STEPS, stopped: pattern 3 at once, the transport still stopped",
-             picked["tracks"][0]["playing"] == 3 and not picked["transport_running"], str(picked["tracks"][0]["playing"]))]
+             picked["tracks"][0]["playing"] == 3 and not picked["transport_running"], str(picked["tracks"][0]["playing"])),
+            ("the owner's hold lasts long enough for SEQ's layer (mute) to show on STEPS; a 50 ms hold showed none",
+             "mute" in layer and "mute" not in quick, "%s / %s" % (layer, quick)),
+            ("keys named by place or note: white 1 F3, step 16 G5, black 1 F#3, black 11 F#5, C4; no white 17, black 12 or number",
+             named == [1, 27, 2, 26, 8, None, None, None], str(named))]
+
+
+def series_check():
+    """The task series (series.py, server.py's task mode) through server.py itself: the twelve tasks of drums then roll,
+    each by a working route (or left undone), task_done between them, a task's cap ending it; each segment's verdict and
+    actions to done. Each: (what, ok, said)"""
+    import series as SR
+    E = lambda t, **a: (t, dict(a, expect="-"))
+    key = lambda t, n: E(t, keys=[n])
+    tapk = lambda n: key("play_key", n)
+    held = lambda n, acts: [key("key_down", n)] + acts + [key("key_up", n)]
+    sel = lambda n: [E("hold", button="SEL"), tapk(n), E("release", button="SEL")]
+    switch = lambda b: [E("hold", button="PLAY"), tapk(b), E("release", button="PLAY"), E("wait", ms=2500)]
+    clear = [E("hold", button="SEQ"), E("press", button="REC"), E("press", button="REC"), E("release", button="SEQ")]
+    drums = [[tapk("white %d" % s) for s in (1, 5, 9, 13)],
+             held("white 9", [E("turn", knob="K2", clicks=-20)]),
+             [tapk("white 5")],
+             held("white 13", [E("press", button="ARP")]),
+             switch("black 2")[:3] + [tapk("white 3"), E("press", button="PLAY"), E("wait", ms=2500)] + switch("black 1") + switch("black 2") + switch("black 1"),
+             clear]
+    roll = [[E("press", button="REC")] + [x for n in ("C4", "D#4", "G4", "C5") for x in [tapk(n)] + [E("press", button="LFO")] * 3][:-3] + [E("press", button="REC")],
+            [E("press", button="REC")] + sel("white 9") + [E("turn", knob="K2", clicks=-20), E("press", button="REC")],
+            sel("white 5") + [tapk("D#4")],
+            [E("press", button="REC")] + sel("white 13") + [E("press", button="ARP"), E("press", button="REC")],
+            switch("black 2")[:3] + [E("press", button="REC"), tapk("A4"), E("press", button="REC"), E("press", button="PLAY"), E("wait", ms=2500)]
+            + switch("black 1") + switch("black 2") + switch("black 1"),
+            clear]
+    plan = SR.tasks("drums") + SR.tasks("roll")
+    name = "selftest-series"
+    run_dir = os.path.join(SESSIONS, name)
+    shutil.rmtree(run_dir, ignore_errors=True)
+    os.makedirs(run_dir)
+    plan[6]["cap"] = 3                              # (roll's enter: ended by its cap, undone)
+    script = []
+    for i, acts in enumerate(drums + roll):
+        script += [tapk("white 1")] * 3 if i == 6 else acts + [E("task_done", result="reached", belief="-")]
+    script.append(("done", {"result": "reached", "belief": "-"}))
+    tf = os.path.join(run_dir, "tasks.json")
+    json.dump({"run": name, "tasks": plan}, open(tf, "w"))
+    json.dump({"order": "drums-roll", "tasks": plan}, open(os.path.join(run_dir, "series.json"), "w"))
+    req = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}]
+    req += [{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(script)]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FM1_SIM_")}
+    r = subprocess.run([sys.executable, os.path.join(HERE, "server.py")], input="".join(json.dumps(x) + "\n" for x in req),
+                       capture_output=True, text=True, env=dict(env, FM1_SIM_TASKS=tf))
+    said = [" | ".join(c.get("text", "") for c in json.loads(ln)["result"]["content"] if c["type"] == "text") for ln in r.stdout.splitlines()[1:]]
+    m = SR.grade_run(run_dir, None)
+    done = [g["done"] for g in m["grades"]]
+    want = [True] * 6 + [False] + [True] * 5
+    return [("series: twelve segments, one per task, in order", SR.segments(run_dir) == ["%02d-%s" % (i + 1, t["name"]) for i, t in enumerate(plan)],
+             str(SR.segments(run_dir))),
+            ("series: each task done by its route; roll's enter ended by its cap of 3, undone", done == want, str(done)),
+            ("series: the cap told the owner, and the next task given with its screen", any("Time is up" in s and "Task 8 of 12" in s for s in said), ""),
+            ("series: actions to done counted (drums' enter: done at its fourth action)", m["grades"][0]["actions_to_done"] == 4,
+             str(m["grades"][0]["actions_to_done"])),
+            ("series: done refused while tasks remain; after the last, accepted", "There are tasks left" not in said[-1] and "Noted" in said[-1], said[-1][:200])]
 
 
 SESSIONS = os.path.join(HERE, "..", "..", "build", "fm1_sim", "sessions")
@@ -659,6 +723,11 @@ def main():
             print("%-4s senses     (LEGACY) %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
         legacy_env(False)
         names = [n for n in names if n != "senses"]
+    if not sys.argv[1:] or "series" in names:
+        for what, ok, txt in series_check():
+            bad += not ok
+            print("%-4s series     %s%s" % ("ok" if ok else "BAD", what, "" if ok else "   <- " + txt[:300]))
+        names = [n for n in names if n != "series"]
     for part, f in (("bounded", bounded), ("parallel", parallel), ("hearing", hearing)):
         if not sys.argv[1:] or part in names:
             legacy_env(True)

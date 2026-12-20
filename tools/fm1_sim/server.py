@@ -37,13 +37,13 @@ RECORD = None                                                 # the last step's 
 ON_RECORD = None                                              # called with each record before it is logged (bounded.py: what the owner perceived)
 
 
-def new_session(label=None, prefix=None):
-    """A session from power-on, or from a prefix's actions: its own folder, `latest` pointing at it"""
+def new_session(label=None, prefix=None, name=None):
+    """A session from power-on, or from a prefix's actions: its own folder (name: under SESSIONS), `latest` pointing at it"""
     global SESSION, ACTIONS, LOG, step, PROC
     if PROC:                                        # (the last session's simulator process ends with it)
         PROC[0].kill()
         PROC = None
-    name = os.environ.get("FM1_SIM_SESSION_NAME") or time.strftime("%Y%m%d-%H%M%S") + "-%d" % os.getpid() + ("-" + label if label else "")
+    name = name or os.environ.get("FM1_SIM_SESSION_NAME") or time.strftime("%Y%m%d-%H%M%S") + "-%d" % os.getpid() + ("-" + label if label else "")
     SESSION = os.path.join(SESSIONS, name)
     os.makedirs(SESSION, exist_ok=True)
     latest = os.path.join(SESSIONS, "latest")
@@ -60,12 +60,57 @@ def new_session(label=None, prefix=None):
     open(ACTIONS, "w").write("".join(ln + "\n" for ln in pre))
     step = 0
     HEARD_BEFORE.clear()                            # (an owner new to this FM-1 has heard nothing of it)
-    run([], "start", {})                            # the FM-1 as the player finds it (the watcher's first screen)
+    return run([], "start", {})                     # the FM-1 as the player finds it (the watcher's first screen)
+
+
+# A series of tasks in one session (series.py: FM1_SIM_TASKS, a JSON file {"run": its folder's name, "tasks": [{"name",
+# "text", "prefix": [action lines], "cap": actions}]}): the owner keeps its memory from task to task, and each task is a
+# segment of its own, <run>/NN-<name>/, which starts on the FM-1 its prefix leaves (a helper sets it up), and ends when the
+# owner calls task_done or has taken the task's cap of actions. Each step's state is kept (state-NNN.json) for the grader.
+TASKS = json.load(open(os.environ["FM1_SIM_TASKS"])) if os.environ.get("FM1_SIM_TASKS") else None
+TASK_I = 0                                                    # the task going on (len(tasks): all done)
+TASK_ACTS = 0                                                 # its actions so far
+
+
+def task_begin():
+    """The task TASK_I's segment, on the FM-1 its prefix leaves"""
+    global TASK_ACTS
+    t = TASKS["tasks"][TASK_I]
+    name = os.path.join(TASKS["run"], "%02d-%s" % (TASK_I + 1, t["name"]))
+    pre = os.path.join(SESSIONS, TASKS["run"], ".prefix-%02d" % (TASK_I + 1))
+    os.makedirs(os.path.dirname(pre), exist_ok=True)
+    open(pre, "w").write("".join(a + "\n" for a in t["prefix"]))
+    TASK_ACTS = 0
+    return new_session(prefix=pre, name=name)
+
+
+def task_text(i):
+    t = TASKS["tasks"][i]
+    return "Task %d of %d: %s" % (i + 1, len(TASKS["tasks"]), t["text"])
+
+
+def task_end(result, belief, by):
+    """The task going on ends (by the owner, or by its cap); the next begins: what the owner is told, with the FM-1 the
+    helper left (the screen, the lights, what goes on)"""
+    global TASK_I
+    json.dump({"result": result, "belief": belief, "by": by, "actions": TASK_ACTS, "t": time.time()},
+              open(os.path.join(SESSION, "task-end.json"), "w"))
+    TASK_I += 1
+    if TASK_I >= len(TASKS["tasks"]):
+        return [{"type": "text", "text": "That was the last task. Call done now (result: reached), with a word on how it went."}]
+    data, settled, _, _, senses = task_begin()
+    remember_heard(RECORD, "around")
+    return [{"type": "text", "text": "The helper takes over for a moment: you let go of everything, and they set the FM-1 up for the "
+                                     "next task. " + task_text(TASK_I) + " Here is the FM-1 now:"}] + screens(data, settled) + told(senses)
 
 
 def session_check():
     """A new session when the flag file is there (its text: the run's label) or none is open yet. A server whose session
     run.py named (FM1_SIM_SESSION_NAME) never takes the flag: runs side by side each keep their own session"""
+    if TASKS:
+        if SESSION is None:
+            task_begin()
+        return
     if os.path.exists(NEW) and not os.environ.get("FM1_SIM_SESSION_NAME"):
         label = open(NEW).read().strip() or None
         os.remove(NEW)
@@ -178,6 +223,8 @@ def run(lines, tool, args, log=True):
         keep = open(ACTIONS).read().splitlines()[:first - 1]
         open(ACTIONS, "w").write("".join(ln + "\n" for ln in keep))
     step += 1
+    if TASKS and os.path.exists(outs["state"]):     # (series.py: each step's state, for actions to success)
+        open(os.path.join(SESSION, "state-%03d.json" % step), "w").write(open(outs["state"]).read())
     shot = os.path.join(SESSION, "screen-%03d.png" % step)
     data = png(ppm, shot)
     settled = None
@@ -388,11 +435,21 @@ def octave_now():
         return 0
 
 
+def key_name(k, octave):
+    """A key as a person names it: by its place among the white or the black keys, and the note it plays now"""
+    w = k in perceive.WHITE
+    return "%s key %d (%s)" % ("white" if w else "black", (perceive.WHITE if w else perceive.BLACK).index(k) + 1, key_note(k, octave))
+
+
 def key_of(x, octave):
-    """A key by number (1..27) or by its note at the octave the keys play now ("C4", "F#3", "Bb3"); None when no key
-    plays it"""
-    if isinstance(x, int):
-        return x if 1 <= x <= 27 else None
+    """A key by its place ("white 3" or "step 3": the third white key from the left; "black 2") or by its note at the
+    octave the keys play now ("C4", "F#3", "Bb3"); None when no key plays it. Never by a number 1..27: a person sees
+    white and black keys"""
+    m = re.fullmatch(r"\s*(white|step|black)(?:\s*key)?\s*(\d+)\s*", str(x), re.I)
+    if m:
+        row = perceive.BLACK if m.group(1).lower() == "black" else perceive.WHITE
+        n = int(m.group(2))
+        return row[n - 1] if 1 <= n <= len(row) else None
     m = re.fullmatch(r"\s*([A-Ga-g])([#b]?)(-?\d)\s*", str(x))
     if not m:
         return None
@@ -408,7 +465,7 @@ def lights_words(leds):
     """The panel's lights as a person sees them, from the simulator's LED state (main.c's): PLAY's colour, the lit,
     breathing and dimly glowing buttons, and the keys' lights by note"""
     o = octave_now()
-    name = lambda n: "key %s (%s, %s)" % (n[4:], key_note(int(n[4:]), o), key_colour(int(n[4:]))) if n.startswith("KEY ") else n
+    name = lambda n: key_name(int(n[4:]), o) if n.startswith("KEY ") else n
     by = {}
     for n, st in leds.items():
         by.setdefault(st, []).append(name(n))
@@ -424,27 +481,31 @@ def schema(props, required):
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
+KEY_HOW = ("\"white N\" (the Nth white key from the left, 1 to 16; \"step N\" names the same key), \"black N\" (the Nth "
+           "black key from the left, 1 to 11), or the note it plays at the octave the keys are on now, such as \"C4\", \"F#3\" "
+           "or \"Bb3\"")
 KEYBOARD = ("27 keys, 16 white and 11 black as on any keyboard, from F3 to G5 at the default octave (OCT- / OCT+ shift the "
-            "notes they play by an octave): " + " ".join("%d %s%s" % (k, key_note(k, 0), "(b)" if key_colour(k) == "black" else "")
-                                                         for k in range(1, 28)) + " ((b): a black key). Middle C, C4, is key 8.")
-KEYS = {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 1, "maxItems": 10,
-        "description": "The key, or the keys of a chord (pressed together): each a key number, 1 to 27 from the left, or "
-                       "the note it plays at the octave the keys are on now, such as \"C4\", \"F#3\" or \"Bb3\". " + KEYBOARD}
+            "notes they play by an octave): " + ", ".join(key_name(k, 0) for k in range(1, 28)) + ". Middle C, C4, is white key 5.")
+KEYS = {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10,
+        "description": "The key, or the keys of a chord (pressed together): each named " + KEY_HOW + ". " + KEYBOARD}
+HOLD_MS = 1000      # a held button or key stays down this long before the owner sees the screen: a person who holds one
+                    # looks at what it shows before the next move (a look: a saccade and a few fixations, about 1 s, Card,
+                    # Moran & Newell 1983; bounded.py's --look-ms), so a held layer (held_ui.c HL_VIEW_MS, 600 ms) shows
 EXPECT = {"type": "string", "description": "What you expect to see on the screen, or hear, right after this action."}
 TOOLS = [
     {"name": "look", "description": "Look at the FM-1's screen without touching anything.",
      "inputSchema": schema({}, [])},
     {"name": "press", "description": "Press and release one button. Buttons: " + ", ".join(BUTTONS) + ".",
      "inputSchema": schema({"button": {"type": "string", "enum": BUTTONS}, "expect": EXPECT}, ["button", "expect"])},
-    {"name": "hold", "description": "Press a button and keep holding it (until release). Use for combinations: hold, then press or turn something else, then release.",
+    {"name": "hold", "description": "Press a button and keep holding it (until release), looking at the screen meanwhile (about a second passes). Use for combinations: hold, then press or turn something else, then release.",
      "inputSchema": schema({"button": {"type": "string", "enum": BUTTONS}, "expect": EXPECT}, ["button", "expect"])},
     {"name": "release", "description": "Let go of a held button.",
      "inputSchema": schema({"button": {"type": "string", "enum": BUTTONS}, "expect": EXPECT}, ["button", "expect"])},
     {"name": "turn", "description": "Turn a knob by a number of clicks: positive clockwise, negative counter-clockwise. Knobs: " + ", ".join(KNOBS) + ".",
      "inputSchema": schema({"knob": {"type": "string", "enum": KNOBS}, "clicks": {"type": "integer", "minimum": -64, "maximum": 64}, "expect": EXPECT}, ["knob", "clicks", "expect"])},
-    {"name": "play_key", "description": "Play one key, or a chord of several keys pressed together: press and let go, as you would for a single note or chord. Name each key by its number or its note (see keys). To hold keys (a chord held on, or keys held while you do something else) use key_down and key_up instead.",
+    {"name": "play_key", "description": "Play one key, or a chord of several keys pressed together: press and let go, as you would for a single note or chord. Name each key as white N, black N (or step N) or by its note (see keys). To hold keys (a chord held on, or keys held while you do something else) use key_down and key_up instead.",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
-    {"name": "key_down", "description": "Press one key, or several together as a chord, and keep them held (until key_up): for held notes, or keys held while you turn or press something else. Keys are numbered as for play_key.",
+    {"name": "key_down", "description": "Press one key, or several together as a chord, and keep them held (until key_up), looking at the screen meanwhile (about a second passes): for held notes, or keys held while you turn or press something else. Keys are named as for play_key.",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
     {"name": "key_up", "description": "Let go of held keys (together).",
      "inputSchema": schema({"keys": KEYS, "expect": EXPECT}, ["keys", "expect"])},
@@ -482,7 +543,7 @@ def hands_words():
             ks = {int(k) for k in rest.split(",") if k.strip().isdigit()}
             keys = keys | ks if v.endswith("down") else keys - ks
     o = octave_now()
-    held = btns + ["key %d (%s)" % (k, key_note(k, o)) for k in sorted(keys)]
+    held = btns + [key_name(k, o) for k in sorted(keys)]
     return "Your hands are holding down: %s." % ", ".join(held) if held else ""
 
 
@@ -499,6 +560,15 @@ def call(tool, a):
         data, settled, _, _, senses = run([], tool, a)
         remember_heard(RECORD, "around")
         return screens(data, settled) + told(senses)
+    if TASKS and TASK_I < len(TASKS["tasks"]) and tool == "done":
+        return [{"type": "text", "text": "There are tasks left. When you have finished this one, or give up on it, call task_done."}]
+    if TASKS and tool == "task_done":
+        if TASK_I >= len(TASKS["tasks"]):
+            return [{"type": "text", "text": "There are no tasks left. Call done."}]
+        run([], tool, a)
+        return task_end(a.get("result"), a.get("belief", ""), "owner")
+    if TASKS and TASK_I >= len(TASKS["tasks"]) and tool in ACTS:
+        return [{"type": "text", "text": "Nothing happened: all the tasks are over. Call done."}]
     if tool == "done":
         with open(os.path.join(SESSION, "done.json"), "w") as f:
             json.dump(a, f)
@@ -531,6 +601,12 @@ def call(tool, a):
     remember_heard(RECORD, "listen" if tool == "listen" else "around")
     if rc == 3:
         out.append({"type": "text", "text": "(That action could not be done.)"})
+    if TASKS:
+        global TASK_ACTS
+        TASK_ACTS += 1
+        if TASK_ACTS >= TASKS["tasks"][TASK_I].get("cap", 10 ** 6):
+            out.append({"type": "text", "text": "Time is up for this task: that was as long as you can spend on it."})
+            out += task_end("time_up", "", "limit")
     return out
 
 
@@ -553,10 +629,10 @@ def lines_for(tool, a, o=None):
     """The simulator's action lines for a tool call (ACTS), the keys named at octave o (default: the octave now)"""
     o = octave_now() if o is None else o
     ks = lambda: ",".join(str(key_of(k, o)) for k in (a.get("keys") or [a.get("key")]))
-    m = {"press": lambda: ["press " + a["button"]], "hold": lambda: ["down " + a["button"]],
+    m = {"press": lambda: ["press " + a["button"]], "hold": lambda: ["down " + a["button"], "wait %d" % HOLD_MS],
          "release": lambda: ["up " + a["button"]], "turn": lambda: ["turn %s %d" % (a["knob"], a["clicks"])],
          "play_key": lambda: ["keysdown " + ks(), "listen 150", "keysup " + ks()],   # (heard while pressed)
-         "key_down": lambda: ["keysdown " + ks(), "listen 300"], "key_up": lambda: ["keysup " + ks()],
+         "key_down": lambda: ["keysdown " + ks(), "listen %d" % HOLD_MS], "key_up": lambda: ["keysup " + ks()],
          "wait": lambda: ["wait %d" % a["ms"]], "listen": lambda: ["listen %d" % a["ms"]],
          "play_along": lambda: ["phrase %s %s" % ("now" if a.get("start") == "now" else "bar",
                                                   ";".join("%g:%g:%s" % (float(x["beat"]), float(x["length"]), ",".join(str(key_of(k, o)) for k in x["keys"]))
@@ -583,7 +659,7 @@ def invalid(tool, a):
             return "name 1 to 10 keys."
         bad = [x for x in k if key_of(x, o) is None]
         if bad:
-            return "no key plays %s: at this octave the keys run from %s (key 1) to %s (key 27)." % (", ".join(map(str, bad)), key_note(1, o), key_note(27, o))
+            return "no key %s: name a key %s; at this octave the keys run from %s to %s." % (", ".join(map(str, bad)), KEY_HOW, key_note(1, o), key_note(27, o))
     if tool == "play_along":
         ns, o = a.get("notes"), octave_now()
         if not isinstance(ns, list) or not 1 <= len(ns) <= 64:
@@ -595,7 +671,7 @@ def invalid(tool, a):
                 return "each note needs a length of more than 0 and up to 16 beats."
             k = x.get("keys") or []
             if not k or len(k) > 10 or any(key_of(y, o) is None for y in k):
-                return "each note needs 1 to 10 keys on the keyboard: at this octave they run from %s (key 1) to %s (key 27)." % (key_note(1, o), key_note(27, o))
+                return "each note needs 1 to 10 keys, each named %s; at this octave the keys run from %s to %s." % (KEY_HOW, key_note(1, o), key_note(27, o))
     if tool in ("wait", "listen") and not (isinstance(a.get("ms"), int) and 1 <= a["ms"] <= 10000):
         return "ms must be a whole number from 1 to 10000."
     return None
@@ -616,6 +692,9 @@ def reply(i, result=None, error=None):
 
 
 COACH = os.environ.get("FM1_SIM_COACH") == "1"
+if TASKS:
+    TOOLS.insert(-1, {"name": "task_done", "description": "Say you have finished the task you are on: you did it, or you are giving up on it. Describe what you believe the FM-1's state is now. You are then given the next task.",
+                      "inputSchema": schema({"result": {"type": "string", "enum": ["reached", "gave_up"]}, "belief": {"type": "string"}}, ["result", "belief"])})
 if COACH:
     TOOLS.insert(-1, {"name": "ask", "description": "Ask the coach a question about the FM-1. The coach knows only the printed controls sheet: it points you to the lines of it that answer you, or says it doesn't say.",
                       "inputSchema": schema({"question": {"type": "string"}}, ["question"])})

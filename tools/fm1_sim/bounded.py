@@ -250,8 +250,8 @@ def owner_prompt(persona, manual_on):
 
 def owner_schema(manual_on, plan=False):
     props = {"button": {"type": "string"}, "knob": {"type": "string"}, "clicks": {"type": "integer"},
-             "keys": {"type": "array", "items": {"type": ["integer", "string"]}}, "ms": {"type": "integer"},
-             "notes": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": ["integer", "string"]}},
+             "keys": {"type": "array", "items": {"type": "string"}}, "ms": {"type": "integer"},
+             "notes": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": "string"}},
                                                                                   "beat": {"type": "number"}, "length": {"type": "number"}}}},
              "start": {"type": "string", "enum": ["next bar line", "now"]}, "result": {"type": "string", "enum": ["reached", "gave_up"]},
              "belief": {"type": "string"}}
