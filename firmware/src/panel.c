@@ -43,6 +43,7 @@ static uint8_t home_turned;                   /* PRESET turned the patch, or K1.
  * pressed while it was held; both down opens the controls sheet. The bits (matrix ids 0, 1) of the OCTs whose release
  * does nothing; MODERN's SAVE and GLO used since their press (OU_*: their release then does nothing of its own) */
 static uint8_t oct_used;
+static uint32_t oct_t0;                             /* MODERN: fm1_ms of the last OCT press (held past HL_VIEW_MS: used) */
 #define OU_SAVE 0x40u
 #define OU_GLO 0x80u
 
@@ -1572,9 +1573,13 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         /* (MODERN, #552; G1, D-1914..D-1921) */
         BF_CASE(BF_EDGES_RING)                       /* (the ring filling, REC + a key erasing; no verb held: its keys back on
                                                      * their first page, D-1919) */
-            if (hl_cand == HL_REC && page == PAGE_SEQ && fm1_ms - hl_t0 >= HL_VIEW_MS)
-                bind_mark(BTN_REC);                 /* (REC held alone on STEPS past its layer's moment, shown or not: its
-                                                     * release does nothing, D-1948) */
+            if ((hl_cand == HL_REC ? page == PAGE_SEQ : hl_cand == HL_GLO && page != PAGE_MENU) && fm1_ms - hl_t0 >= HL_VIEW_MS)
+                bind_mark(HL_BTN[hl_cand]);         /* (REC held alone on STEPS, GLO off the menu, past its layer's moment,
+                                                     * shown or not: its release does nothing, D-1948) */
+            if (p & OCT_BTNS)
+                oct_t0 = fm1_ms;
+            else if ((panel_held & OCT_BTNS) && fm1_ms - oct_t0 >= HL_VIEW_MS)
+                oct_used |= (uint8_t)(panel_held & OCT_BTNS);   /* (an OCT held as long: its release no octave either) */
             ring_poll();
             erase_poll();
             if (!((panel_held | lay_lock_bit) & PAGER_BTNS))
