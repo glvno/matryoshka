@@ -98,6 +98,9 @@ export function join(parts: JoinPart[], limit?: number): JoinResult {
       const home = k.events[e] === 'release HOME' && [k.chart.homeExit ?? []].flat().includes(name);
       for (const m of maps) {
         const out = settled(kt, withStates(kt, kt.init, m));
+        // (into data the chart does not model, 'new patch' when a stop meets a palette switch waiting: it leaves there, as
+        // the leaving slice's own step would; into a slice, the entry should have set it)
+        if (typeof out.exit === 'string') continue;
         if (out.exit) { problem('join', `${src}'s hand-over at ${name} leaves ${to.id} at once, for ${exitName(out.exit)}`); continue; }
         const c = out.next;
         if (home) {
