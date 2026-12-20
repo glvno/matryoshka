@@ -332,6 +332,11 @@ static void roll_sel_suite(void)
     held_up(BTN_SEL);
     check("  SEL let go: the keys play pitches again (step 6's key not lit as a step)", page == PAGE_SEQ && !rs_whites(1u << 5, 1u << CT_STEP));
     later(HL_VIEW_MS + 100u);
+    memset(&h, 0, sizeof h);
+    seq_head(&h);
+    check("MODERN roll, a step in hand: the step's own four first (STEP NOTE in the header, two device dashes: STEP, Silver "
+          "Box)", seq_lpg == 0u && !strcmp(h.a, "STEP") && h.nd == 2u && h.cd == 0u);
+    enc(0, 1);
     enc(1, 1);
     later(100u);
     a = seq_lpg;
@@ -341,10 +346,13 @@ static void roll_sel_suite(void)
     enc(0, -1);
     later(100u);
     c = seq_lpg;
+    enc(0, 1);
+    later(100u);
     memset(&h, 0, sizeof h);
     seq_head(&h);
-    check("MODERN roll, a step in hand on a one-device track (Silver Box, 2 pages): ALGO its second page; SELECT either way "
-          "keeps it there, the header one device dash, lit", a == 2u && b == 2u && c == 2u && h.nd == 1u && h.cd == 0u);
+    check("MODERN roll, a step in hand on a one-device track (Silver Box, 2 pages): SELECT, ALGO its second page; SELECT right "
+          "keeps it there, left goes back to STEP, right again the device's first page; the header two dashes, the device's lit",
+          a == 2u && b == 2u && c == 0u && seq_lpg == 1u && h.nd == 2u && h.cd == 1u);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
     tap(BTN_REC);                                       /* (step record at the cursor, step 1) */
@@ -367,6 +375,7 @@ static void roll_sel_suite(void)
     ct_seq(0, 0, 0);
     later(NUDGE_MS + 100u);
     rs_hand(CT_STEP);
+    enc(0, 1);                                          /* (from STEP to the first device) */
     enc(1, 1);
     later(100u);
     a = seq_lpg;
@@ -378,9 +387,10 @@ static void roll_sel_suite(void)
     c = seq_lpg;
     memset(&h, 0, sizeof h);
     seq_head(&h);
-    check("MODERN roll, a step in hand, two devices (Arpeggiator, basic poly): SELECT left on the first device's second page "
-          "keeps it; right, the next device's first page, the header two device dashes, the second lit",
-          a == 2u && b == 2u && c == 3u && h.nd == 2u && h.cd == 1u && h.cg == 0u);
+    check("MODERN roll, a step in hand, two devices (Arpeggiator, basic poly): SELECT left from the first device's second "
+          "page goes to STEP; right, the first device's first page, the header three dashes (STEP and two devices)",
+          a == 2u && b == 0u && c == 1u && h.nd == 3u && h.cd == 1u && h.cg == 0u);
+    enc(0, 1);
     enc(1, 1);
     later(100u);
     a = seq_lpg;

@@ -77,3 +77,42 @@ static void roll_arp_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* Gap 1 (D-1935 reversed, the owner 2026-12-20): a selected step on the roll opens on its own four (STEP), K2 and K3 on
+ * every note on the step, then SELECT to the devices' lock pages */
+static void roll_step_suite(void)
+{
+    head_t h;
+    int mod;
+    uint32_t p, k = (uint32_t)CT_STEP;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll step: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 1);
+    mod = seq_module();
+    seq_roll_aim(mod);
+    p = seq_grid_note(-1, seq_row);
+    rf_chord(k, p);
+    rs_hand(k);
+    memset(&h, 0, sizeof h);
+    seq_head(&h);
+    check("MODERN roll, a step selected: its bar opens on the step's own four, the header STEP NOTE with a dash for STEP "
+          "before the devices'", hand_on() && seq_lpg == 0u && !strcmp(h.a, "STEP") && !strcmp(h.b, "NOTE") && h.cd == 0u && h.nd >= 2u);
+    enc(3, -1);
+    later(100u);
+    enc(4, 1);
+    later(100u);
+    check("  K2 the velocity and K3 the length of every note on the step (99, 2 steps), none added",
+          rf_count(k) == 2u && (eng_steps_note((uint32_t)mod, k, p) >> 19 & 127u) == STEP_VEL - 1u
+          && (eng_steps_note((uint32_t)mod, k, p + 4u) >> 19 & 127u) == STEP_VEL - 1u
+          && (eng_steps_note((uint32_t)mod, k, p) >> 6 & 63u) == 1u && (eng_steps_note((uint32_t)mod, k, p + 4u) >> 6 & 63u) == 1u);
+    enc(0, 1);
+    later(100u);
+    check("  SELECT: the first device's first lock page", seq_lpg == 1u);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}

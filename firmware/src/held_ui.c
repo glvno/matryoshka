@@ -267,8 +267,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
     } else if (st >= 0) {                          /* the held step: its knobs, ALGO's stops, ARP, OCT */
         const char *no = 0;
         w = eng_steps_note((uint32_t)mod, (uint32_t)st, seq_grid_note(map, seq_row));
-        if (!w && map < 0 && sr_on)
-            w = sr_step_main(mod, sr_k);                 /* (as vp_word, without aiming the roll) */
+        if (!w && map < 0)
+            w = sr_step_main(mod, (uint32_t)st);         /* (as vp_word, without aiming the roll) */
         x = w ? eng_steps_time((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u) : 0u;
         q = put(hv_tag, "STEP ");
         fmt_int(q, st + 1);

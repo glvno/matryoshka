@@ -1747,16 +1747,20 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                 for (k = 0; k < 4u; k++)
                     if (st[2u + k])
                         seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
-            } else if (BF_ON(BF_KNOBS_HELD_KNOBS) && (!sr_on || vp_word(seq_module(), seq_held))) {   /* MODERN: a held
-                                                     * step's (step record: the cursor's) K1 move (OCT- held in step
-                                                     * record: micro timing), K2 velocity, K3 length, K4 chance, conditions */
+            } else if (BF_ON(BF_KNOBS_HELD_KNOBS) && ((!sr_on && seq_map() >= 0) || vp_word(seq_module(), seq_held))) {
+                                                    /* MODERN: a held step's (step record: the cursor's) K1 move (OCT-
+                                                     * held in step record: micro timing), K2 velocity, K3 length, K4
+                                                     * chance, conditions; the roll: the step's own notes alone, K2 and
+                                                     * K3 all of them (as step record's) */
                 if (st[2] && sr_on && fine)
                     seq_timing(0, st[2]);
                 else if (st[2])
                     vp_move(st[2]);
-                if (st[3])
+                if ((st[3] || st[4]) && seq_map() < 0)
+                    sr_step_knob(st[4], st[3], knob_fast(3u, st[3]));
+                else if (st[3])
                     seq_value(0, st[3], knob_fast(3u, st[3]));
-                if (st[4])
+                if (st[4] && seq_map() >= 0)
                     vp_len(st[4]);
                 if (st[5])
                     vp_chance(st[5]);

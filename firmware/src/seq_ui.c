@@ -1866,15 +1866,16 @@ static __attribute__((noinline)) void sr_pitch_edit(int mod, uint32_t n, uint32_
         seq_msg_due = seq_msg_buf;
 }
 
-/* K3 / K2 in step record on the roll: every note on the cursor's step gets the longest note's length + len clicks (1 to
- * the pattern's length; past its last step tied across the loop point, D-807) / its velocity + vel clicks (5 a click turned
- * fast, 1..127). The bar names the value (LEN 2, VEL 96); an empty step: nothing */
+/* K3 / K2 in step record on the roll, or with a step selected there on its own four: every note on the cursor's (the
+ * selected) step gets the longest note's length + len clicks (1 to the pattern's length; past its last step tied across
+ * the loop point, D-807) / its velocity + vel clicks (5 a click turned fast, 1..127). The bar names the value (LEN 2, VEL
+ * 96); an empty step: nothing */
 static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t vel_clicks, int fast)
 {
-    uint32_t w[TRACK_NOTES_MAX], len, x, l, v;
+    uint32_t w[TRACK_NOTES_MAX], len, x, l, v, sk = sr_on ? sr_k : (uint32_t)seq_held;
     const uint32_t *ws;
     int i, nn, mod = seq_module();
-    if (!sr_guard() || mod < 0 || sr_keys || !(x = sr_step_main(mod, sr_k)))
+    if (!sr_guard() || mod < 0 || sr_keys || (!sr_on && seq_held < 0) || !(x = sr_step_main(mod, sk)))
         return;
     len = (uint32_t)seq_len(mod);
     l = (uint32_t)clampi((int32_t)((x >> 6) & 63u) + 1 + len_clicks, 1, (int32_t)len);
@@ -1882,9 +1883,9 @@ static __attribute__((noinline)) void sr_step_knob(int32_t len_clicks, int32_t v
     nn = eng_steps_notes((uint32_t)mod, &ws);
     for (i = 0; i < nn; i++) {
         uint32_t y = ws[i];
-        if ((y & 63u) == sr_k && (y >> 19 & 127u)) {
+        if ((y & 63u) == sk && (y >> 19 & 127u)) {
             if (len_clicks)
-                y = (y & ~(ENG_NOTE_WRAP | 63u << 6)) | (l - 1u) << 6 | (sr_k + l > len ? ENG_NOTE_WRAP : 0u);
+                y = (y & ~(ENG_NOTE_WRAP | 63u << 6)) | (l - 1u) << 6 | (sk + l > len ? ENG_NOTE_WRAP : 0u);
             if (vel_clicks)
                 y = (y & ~(127u << 19)) | v << 19;
         }
@@ -3042,8 +3043,8 @@ static void seq_held_undo(int mod)
     (void)eng_steps_set_notes((uint32_t)mod, seq_held_notes, seq_held_n);
     seq_sync(mod);
 }
-/* the lock stops as the device view's two axes (MODERN, D-1932): the step's own four first (STEP; none on the piano roll,
- * where a step's notes keep their own values in step record), then each device the track drives, with its pages. For stop
+/* the lock stops as the device view's two axes (MODERN, D-1932): the step's own four first (STEP, on a drum grid and the
+ * piano roll alike, D-1933), then each device the track drives, with its pages. For stop
  * s: its device's place *g among them, its first stop *at and its count of pages *n, its pg_dev index *dev (-1: STEP);
  * *first: device want's first stop. Returns the devices' count, STEP counted */
 static uint32_t lock_axes(uint32_t s, uint32_t want, uint32_t *g, uint32_t *at, uint32_t *n, int *dev, uint32_t *first)
@@ -3076,18 +3077,13 @@ static uint32_t lock_axes(uint32_t s, uint32_t want, uint32_t *g, uint32_t *at, 
     return c;
 }
 /* the held step's (or the step in hand's) lock stop as two axes, for the page's header (seq_head, D-1947): its device *dg of
- * *dn (0: STEP, the step's own four; the piano roll has no STEP, its first device 0), the page *pi of that device's *pn
- * (from 0); its pg_dev index, -1 STEP */
+ * *dn (0: STEP, the step's own four), the page *pi of that device's *pn (from 0); its pg_dev index, -1 STEP */
 static int seq_lock_where(uint32_t *dg, uint32_t *dn, uint32_t *pi, uint32_t *pn)
 {
     uint32_t at, f;
     int dev;
     *dn = lock_axes(seq_lpg, 0, dg, &at, pn, &dev, &f);
     *pi = seq_lpg - at;
-    if (seq_map() < 0 && *dg) {                  /* (the roll: no dash for a STEP SELECT never reaches) */
-        --*dn;
-        --*dg;
-    }
     return dev;
 }
 /* MODERN: SELECT (dev) or ALGO with a step held or in hand, d clicks: the device d on (on its first page) or that device's
@@ -3109,19 +3105,16 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (no
         return;
     }
     if (ctl_modern) {
-        int32_t lo = seq_map() < 0;              /* (the roll: lock pages alone) */
         ng = lock_axes(seq_lpg, 0, &g, &at, &cnt, &di, &first);
         if (dev) {
             uint32_t was = g;
-            g = (uint32_t)clampi((int32_t)g + d, lo, (int32_t)ng - 1);
+            g = (uint32_t)clampi((int32_t)g + d, 0, (int32_t)ng - 1);
             if (g == was)                        /* (at the end, or one device: its page stays) */
                 return;
             (void)lock_axes(seq_lpg, g, &g, &at, &cnt, &di, &first);
             s = (int32_t)first;
         } else
             s = clampi((int32_t)seq_lpg + d, (int32_t)at, (int32_t)(at + cnt) - 1);
-        if (s < lo)
-            s = lo;
         if (s == (int32_t)seq_lpg)
             return;
     }
@@ -3149,12 +3142,11 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (no
 }
 /* ---- a step in hand (MODERN, D-1930): SEL held + white key n on STEPS (a drum grid or the piano roll) takes step n of the
  * 16 shown (OCT under SEL: the next 16) in hand. It stays held with no key down: its bar over the grid (held_ui.c), K1..K4
- * at once, SELECT and ALGO its lock stops (on the piano roll its bar opens on the first lock page, its whole column framed,
- * a key adding its pitch to the step or deleting it, the owner 2026-12-19). HOME lets it go; so do step record, another step's key, track, pattern or page */
+ * at once, SELECT and ALGO its lock stops, the step's own four first (on the piano roll its whole column framed, a key
+ * adding its pitch to the step or deleting it, the owner 2026-12-19). HOME lets it go; so do step record, another step's key, track, pattern or page */
 static int hand_on(void) { return seq_held_key == HAND_KEY && seq_held >= 0 && !sr_on && page == PAGE_SEQ; }
 static void hand_take(uint32_t n)
 {
-    uint16_t l[PG_PAGES];
     int mod = seq_module(), k = seq_pg * 16 + seq_wk(n);
     if (mod < 0 || sr_on || seq_white(n) < 0 || k >= seq_len(mod))
         return;
@@ -3169,8 +3161,7 @@ static void hand_take(uint32_t n)
     seq_held_turned = 1;                         /* (no FX press to undo) */
     seq_hold_ms = fm1_ms;
     g1s.seq_last = (uint8_t)(k + 1);
-    seq_lpg = seq_map() < 0 && seq_lock_pages(l, PG_PAGES) ? 1u : 0u;
-    (void)k;                                     /* (no top-bar toast: the frame and its bar show it, D-1945) */
+    seq_lpg = 0;                                 /* (no top-bar toast: the frame and its bar show it, D-1945) */
     ui_rows();
 }
 static void hand_drop(void)
