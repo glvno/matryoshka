@@ -268,6 +268,21 @@ static void card_ring_suite(void)
         tap(BTN_HOME);
     } else
         check("MODERN: the sheet on a device page: ORACLE V's device page opens", 0);
+
+    /* a Page button used in a combination does nothing when it is let go (the owner's cancel rule): LFO held, SEQ
+     * tapped, LFO let go on STEPS. It brought the device page back with LFO's list open */
+    if (ct_enter(HS_DEVICE, 1)) {
+        tap(BTN_HOME);                              /* (the list closes: the trail is empty) */
+        ok = page == 0u && pg_list_btn < 0;
+        held_down(BTN_LFO, 50u);
+        tap(BTN_SEQ);
+        ok = ok && page == PAGE_SEQ;
+        held_up(BTN_LFO);
+        check("MODERN: LFO (a Page button) held, SEQ tapped, LFO let go on STEPS: STEPS stays, no list, nothing on the trail",
+              ok && page == PAGE_SEQ && pg_list_btn < 0 && trail_n == l0 && !(eng_buttons_get() >> 3 & 1u));
+        tap(BTN_HOME);
+    } else
+        check("MODERN: a Page button used with SEQ: the 808 Kit with LFO a Page button opens", 0);
     cfg.layout = 0;
     ct_reset();
 }

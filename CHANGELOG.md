@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed (MODERN): a Page button used with another button no longer opens its list when it is let go** ([D-1917](docs/ledger/device-ui.md#D-1917)). Before, holding a Page button on a device page, tapping SEQ and letting go of the Page button on STEPS brought the device page back with the button's list open. Now its release does nothing, as for any button used in a combination.
 - **Fixed (MODERN): OCT- and GLO held a moment and let go do nothing** ([D-2016](docs/ledger/device-ui.md#D-2016)). As with REC, a long hold of OCT- or OCT+ no longer changes the octave when let go, and a long hold of GLO no longer opens the settings. A tap still does.
 - **Fixed (MODERN): ARP on the piano roll no longer adds a stray note** ([D-2012](docs/ledger/device-ui.md#D-2012)). On a selected step, and in step record, ARP now adds a hit to every note on the step. Before, it ratcheted only the note at the selected pitch, and added a note there when the step had none.
 - **Fixed (MODERN): EDIT + K1 SHIFT and K2 ROW can be undone** ([D-2015](docs/ledger/device-ui.md#D-2015)). HOME + OCT- now takes back the whole shift made while EDIT was held. Before, a shift could not be undone and it threw away the undo of the edit before it.
