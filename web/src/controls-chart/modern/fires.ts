@@ -25,7 +25,8 @@ export function MODERN_FIRES(lockable: string[], pagers: string[], held: (b: str
     'knobs.patch': { marks: { HOME: held('HOME') } },
     'knobs.track_knobs': { marks: FINE(held) },
     'knobs.page_rows': { marks: FINE(held), knobs: ['K1', 'K2', 'K3', 'K4'] },
-    'knobs.menu_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
+    // (the menu: SELECT the area, ALGO the page; K1..K4 scroll the GUIDE, which the chart does not follow)
+    'knobs.menu_knobs': { knobs: ['SELECT', 'ALGO'] },
     'knobs.song_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
     'knobs.sandbox_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4'] },
     'knobs.device_focus': { knobs: ['SELECT', 'ALGO'] },
