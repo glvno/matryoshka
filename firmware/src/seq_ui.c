@@ -2295,7 +2295,7 @@ static void seq_clear_as(int how)
     int hand = how == CLEAR_HAND;
     int mod = seq_module();
     char name[TRACK_NAME_MAX + 8];
-    if (mod < 0)
+    if (mod < 0 || pal_refuse())                 /* (a palette switch waits: no clear, asked or answered) */
         return;
     seq_name(seq_trk, name);
     if (seq_clear_at && seq_clear_trk == seq_trk && seq_clear_gen == pages_gen() && fm1_ms - (seq_clear_at & ~1u) < SEQ_CLEAR_MS) {
@@ -2729,6 +2729,8 @@ static uint32_t seq_all_at;             /* fm1_ms | 1 of the press that asked, 0
 static uint32_t seq_all_gen;            /* ... the patch then */
 static void seq_clear_all_press(void)
 {
+    if (pal_refuse())                            /* (a palette switch waits: no clear, asked or answered) */
+        return;
     if (!eng_steps_count()) {
         seq_msg_due = MSG_NO_STEPS;
         return;
@@ -2869,6 +2871,8 @@ static void seq_take(void)
     int32_t micro;
     int last = -1;
     while (eng_steps_took(&m, &w, &micro)) {     /* (with the micro timing QUANTIZE kept: D-843) */
+        if (pal_refuse())                        /* (a palette switch waits: the note played, nothing recorded) */
+            continue;
         if (!seq_rec && seq_undo_take && !join++)
             eng_undo_begin(1);                   /* (a key let go after REC: its note joins the take's undo, #333) */
         eng_steps_overdub_at(m, w, micro);
@@ -2884,7 +2888,7 @@ static void seq_take(void)
     }
     if (last >= 0)
         seq_sync(last);
-    if (seq_erase && seq_rec && !seq_cin)
+    if (seq_erase && seq_rec && !seq_cin && !pal_refuse())
         done |= seq_erase_notes();
     if (done && page == PAGE_SEQ)
         ui_rows();
@@ -4512,6 +4516,13 @@ static void song_knobs_m(const int32_t *st)
 static void song_knobs(int32_t *st)
 {
     int n = song_len(), changed = 0, e;
+    if ((ctl_modern ? song_target() >= 0 && (st[2] | st[3] | st[4])   /* (a palette switch waits: the turns that edit the */
+                    : (st[2] | st[3] | st[4] | st[5] | st[6] | (eng_song() ? st[1] : 0)))   /* song, or which plays, do nothing) */
+        && pal_refuse()) {
+        st[2] = st[3] = st[4] = 0;
+        if (!ctl_modern)
+            st[1] = st[5] = st[6] = 0;
+    }
     if (ctl_modern) {
         song_knobs_m(st);
         return;
@@ -4609,7 +4620,7 @@ static void song_key_up(uint32_t n)
     if (k < 0 || n != song_hkey)
         return;
     song_held = -1;
-    if (song_used) {
+    if (song_used || pal_refuse()) {             /* (a palette switch waits: the entry stays) */
         ui_rows();
         return;
     }
@@ -4842,7 +4853,7 @@ static void song_del_press(void)
 {
     char num[4];
     uint32_t k = ctl_modern ? song_sel : song_cur;
-    if (song_rec)                                /* (in a take: nothing to clear, D-1995) */
+    if (song_rec || pal_refuse())                /* (in a take: nothing to clear, D-1995; a palette switch waits: nothing) */
         return;
     if (!ctl_modern && song_cur >= song_len()) {
         seq_msg_due = "NO ENTRY HERE";

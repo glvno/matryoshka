@@ -655,6 +655,23 @@ static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar in
     bar_text(msg_text, C_FG);
 }
 
+/* a palette switch waits for the bar line (#1196): the bar line loads another patch over the running one, so nothing edits
+ * it meanwhile (the owner 2026-12-20). 1: the edit is refused, and the bar says so once a gesture (a refused edit more than
+ * PAL_REFUSE_GAP_MS after the one before begins another; the loop's panel_status shows it: an input never draws, D-228);
+ * 0: no switch waits, the edit goes on */
+#define PAL_REFUSE_GAP_MS 600u
+static uint32_t pal_refused_ms;                 /* fm1_ms | 1 of the last refused edit, 0 none */
+static uint8_t pal_refused_due;                 /* the bar's message is due */
+static int pal_refuse(void)
+{
+    if (pal_next == PAL_NONE)
+        return 0;
+    if (!pal_refused_ms || fm1_ms - (pal_refused_ms & ~1u) > PAL_REFUSE_GAP_MS)
+        pal_refused_due = 1;
+    pal_refused_ms = fm1_ms | 1u;
+    return 1;
+}
+
 static void ui_msg_clear(void)
 {
     msg_part = msg_x0 != 0u;
