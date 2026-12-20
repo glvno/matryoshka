@@ -49,8 +49,10 @@ static void m1_keys_now(uint32_t n, int down)
 #include "../src/panel.c"
 /* the hooks */
 static int presets_stepped, saved, midi_out;
+#ifndef HOST_LED_HOOKS                              /* (statechart_agree.c lights them as main.c does) */
 static void leds_play(void) {}
 static void leds_panel(void) {}
+#endif
 /* MIDI out: the messages in order (status, d1, d2; a real-time byte with d1 = d2 = 0xFF) */
 static uint8_t mlog[256][3];
 static int mlen;
