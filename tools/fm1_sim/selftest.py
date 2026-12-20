@@ -352,9 +352,9 @@ def series_check():
              switch("black 2")[:3] + [tapk("white 3"), E("press", button="PLAY"), E("wait", ms=2500)] + switch("black 1") + switch("black 2") + switch("black 1"),
              clear]
     roll = [[E("press", button="REC")] + [x for n in ("C4", "D#4", "G4", "C5") for x in [tapk(n)] + [E("press", button="LFO")] * 3][:-3] + [E("press", button="REC")],
-            [E("press", button="REC")] + sel("white 9") + [E("turn", knob="K2", clicks=-20), E("press", button="REC")],
+            sel("white 9") + [E("turn", knob="K2", clicks=-20), E("press", button="HOME")],   # (the selected step's STEP page, #2086)
             sel("white 5") + [tapk("D#4")],
-            [E("press", button="REC")] + sel("white 13") + [E("press", button="ARP"), E("press", button="REC")],
+            [E("press", button="REC")] + sel("white 13") + [E("press", button="ARP"), E("press", button="REC")],   # (step record)
             switch("black 2")[:3] + [E("press", button="REC"), tapk("A4"), E("press", button="REC"), E("press", button="PLAY"), E("wait", ms=2500)]
             + switch("black 1") + switch("black 2") + switch("black 1"),
             clear]

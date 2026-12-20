@@ -332,3 +332,4 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_KNOB_PAGE: return a->vpg != b->vpg && a->page == b->page;
     default: return 0;
     }
+}

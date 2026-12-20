@@ -188,11 +188,15 @@ How the two pages differ (ground truth, for your labelling only):
 - Piano roll: every key plays a note (tapping a white key changes nothing in the pattern); notes are entered in step record
   (REC while stopped: each key writes a note and moves on, LFO a rest, SEL held + a white key moves the cursor to that step;
   K2 sets the cursor step's velocity, ARP its ratchet, REC held + a key adds or takes off that note), or with SEL held + a
-  white key (selects the step; a key then adds or deletes its pitch there). A white key held + K2 on the roll changes the
-  pattern's RATE; a white key held + ARP starts a FILL. With a step selected (SEL + white key) the knob row shows the sound's
-  device page (e.g. ARPEGGIATOR), so K2 there changes that device, not the velocity.
+  white key (selects the step and opens its STEP page, as on the drum grid: K2 its velocity, ARP its ratchet; a key adds or
+  deletes its pitch there; HOME lets it go). In step record a key held while ARP or a knob is used writes nothing when let
+  go. Outside step record, a note key held + a knob or ARP does nothing to the pattern and says SELECT A STEP: HOLD SEL.
+  SAVE held + a key on the roll says COPY PATTERNS: ON TRACKS and saves nothing. SEL held + a black key jumps the pitch view.
+  SELECT turned clockwise moves the pitch view down.
 - Both pages: PLAY held + a black key picks pattern n (a new one starts as a copy); SEQ held + REC twice clears the
-  pattern; ENV tapped opens TRACKS; OCT- + OCT+ together open the controls sheet; a button held alone a moment shows its layer.
+  pattern; ENV tapped opens TRACKS (its header says TRACKS); PRESET on a one-track patch says PATTERNS: HOLD PLAY; on the
+  drum grid SAVE held + a white key copies the cursor's step to step n; OCT- + OCT+ together open the controls
+  sheet; a button held alone a moment shows its layer.
 
 Label each task. An ATTEMPT is one gesture or short run of actions aimed at the task (holding a button and pressing
 something with it is one attempt). List only the attempts that FAILED: they did not move the task forward, did something
