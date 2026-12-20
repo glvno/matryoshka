@@ -407,14 +407,14 @@ static void hand_suite(void)
             ct_key(ct_white(9), 0);
             loop();
             check("MODERN step in hand (piano roll): SEL + white key n, let go: in hand, its whole column framed, its bar on the "
-                  "first lock page; a key adds its pitch to the step and again takes it off, the step staying in hand",
-                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
+                  "step's own four (STEP, D-1933); a key adds its pitch to the step and again takes it off, the step staying in hand",
+                  ok && seq_lpg == 0u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
         }
         (void)seq_lock_where(&g0, &dn, &pi, &pn);
         enc(0, -1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
-        ok = g == 0u && g0 == g;                        /* (the roll's first device, its STEP not counted; the drum grid's STEP) */
+        ok = g == 0u && g0 == g;                        /* (STEP, the step's own four, first on both) */
         enc(0, 1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
