@@ -10,7 +10,9 @@
 //   before, or after ENV, it is a tap: the patch at that place, SAVE CHANGES? first while the patch is edited and ASK TO
 //   SAVE is on (pal_tap: ask_first). Saved, its release does nothing. A switch with the music running waits for the next
 //   bar line (palette.c pal_request, pal_fade.h): the page plays on meanwhile, the key tapped again cancels it, held 1 s
-//   it still saves, and a stop switches at once. Its region acts on every page the chart has: the exit other slices name
+//   it still saves, and a stop switches at once. Nothing edits the patch while it waits (ui.c pal_refuse, D-2038), so
+//   the bar line throws edits away only when they were there at the tap, ASK TO SAVE off; with it on the patch was
+//   unedited then and still is. Its region acts on every page the chart has: the exit other slices name
 //   for it (`keys.palette` to S8's `palette`) is an overlay entry, the page stays (`palette`: the region alone, which the
 //   join check adds to every slice's chart).
 // S8 alone hosts the palette on HOST, a device page standing for the page it is played over (S3's fixture `device`: no
@@ -40,6 +42,9 @@ export function palette(a: Alphabet): Slice {
     { on: 'release ENV', from: [`${w}saved.${k}`], if: '!lock:ENV', to: `${w}saved.up.${k}` },
   ] : [];
   const waits: Guard = and('transport:running', or('!@edited', '!$askToSave'));
+  // (at the switch: edits are refused while it waits, D-2038, so an edited patch there was edited at the tap, which with
+  // ASK TO SAVE on asks instead of waiting: with it on the patch the switch replaces is unedited)
+  const lost: Guard = and('@edited', '!$askToSave'), kept: Guard = or('!@edited', '$askToSave');
   const PAL: Region = {
     id: 'pal', owner: 'S8', states: ['idle', ...PS], initial: 'idle',
     timers: blacks.flatMap((k) => [{ id: `pal1s.${k}`, ms: 1000, states: [`timing.${k}`] }, { id: `palw1s.${k}`, ms: 1000, states: [`w.timing.${k}`] },
@@ -63,10 +68,10 @@ export function palette(a: Alphabet): Slice {
       { on: `up ${k}`, from: [`w.timing.${k}`, `w.tap.${k}`], to: 'idle', do: ['pal_cancel'] },
       { on: `up ${k}`, from: [`w.saved.${k}`, `w.saved.up.${k}`], to: `wait.${k}` },
       // the bar line, or a stop (the fade at once): the switch
-      { on: `after bar.${k}`, from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: '@edited', to: 'idle', exit: 'new patch', do: ['patch_discard'] },
-      { on: `after bar.${k}`, from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: '!@edited', to: 'idle', exit: 'new patch', do: ['patch_new'] },
-      { on: 'always', from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: and('transport:stopped', '@edited'), to: 'idle', exit: 'new patch', do: ['patch_discard'] },
-      { on: 'always', from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: and('transport:stopped', '!@edited'), to: 'idle', exit: 'new patch', do: ['patch_new'] },
+      { on: `after bar.${k}`, from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: lost, to: 'idle', exit: 'new patch', do: ['patch_discard'] },
+      { on: `after bar.${k}`, from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: kept, to: 'idle', exit: 'new patch', do: ['patch_new'] },
+      { on: 'always', from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: and('transport:stopped', lost), to: 'idle', exit: 'new patch', do: ['patch_discard'] },
+      { on: 'always', from: [`wait.${k}`, ...held.map((s) => `w.${s}.${k}`)], if: and('transport:stopped', kept), to: 'idle', exit: 'new patch', do: ['patch_new'] },
     ]),
   };
   return {
