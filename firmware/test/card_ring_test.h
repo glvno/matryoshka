@@ -140,6 +140,27 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the drum grid opens for ARP's fill", 0);
 
+    /* a latched fill (ARP tapped, #1903) ends with its pass, and a stop ends it: then there is no fill (FX accents again) */
+    if (ct_enter(HS_DRUM, 0)) {
+        tap(BTN_PLAY);
+        later(100u);
+        held_down(BTN_ARP, 40u);
+        held_up(BTN_ARP);
+        later(100u);
+        ok = seq_fill == 2u && eng_fill_on() == 2;
+        blocks(3000);                               /* (8 s: past the end of the pass) */
+        later(100u);
+        check("MODERN: ARP tapped running latches a fill, which ends with its pass", ok && eng_fill_on() == 0 && seq_fill == 0u);
+        held_down(BTN_ARP, 40u);
+        held_up(BTN_ARP);
+        later(100u);
+        ok = seq_fill == 2u;
+        tap(BTN_PLAY);
+        blocks(4);
+        later(100u);
+        check("MODERN: a stop ends a latched fill", ok && !eng_transport_running() && eng_fill_on() == 0 && seq_fill == 0u);
+    }
+
     /* F7: the OCT pair (the sheet) leaves MODERN's GLO and SAVE marks alone: GLO used (ALGO, its layer's page), the sheet
      * opened and closed under it, GLO's release opens no menu */
     if (ct_enter(HS_ENV, 1)) {
