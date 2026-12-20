@@ -8081,6 +8081,7 @@ int main(void)
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
     roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
+    roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */

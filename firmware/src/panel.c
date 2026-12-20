@@ -1756,7 +1756,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                                                      * held in step record: micro timing), K2 velocity, K3 length, K4
                                                      * chance, conditions; the roll: the step's own notes alone, K2 and
                                                      * K3 all of them (as step record's) */
-                if (st[2] && sr_on && fine)
+                if (st[2] && fine)
                     seq_timing(0, st[2]);
                 else if (st[2])
                     vp_move(st[2]);

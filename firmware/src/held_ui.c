@@ -283,8 +283,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         caps(hv_tag, hv_tag, str_len(hv_tag), 20u);
         if (!w)
             no = "-";
-        if (sr_on && map < 0 && (panel_held & 1u)) {   /* (OCT- (button 0) held in step record on the roll: K1 the
-                                                     * cursor step's micro timing, its cell alone redrawn, D-2010) */
+        if (panel_held & 1u) {                      /* (OCT- (button 0) held: K1 the step's micro timing, its cell alone
+                                                     * redrawn, D-2010, D-2021) */
             if (w)
                 hv_at((uint32_t)((x ? ENG_TIME_MICRO(x) : 0) + MICRO_MAX) * 200u / (2u * MICRO_MAX), 1);
             hv_put(0u | HV_24, 0, "MICRO", no, x ? ENG_TIME_MICRO(x) : 0);
