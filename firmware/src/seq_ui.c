@@ -170,7 +170,10 @@ static uint8_t sr_trk;                  /* the track it runs on, and the patch t
 static uint32_t sr_gen;
 static uint32_t sr_keys;                /* the keys of the chord held now (bit n: key n) */
 static uint32_t sr_skip;                /* keys held as it started (REC's white key) or past a tie made drones: their
-                                         * release is nobody's */
+                                         * release is nobody's; SR_USED, MODERN: ARP, K1..K4 or OCT used while the chord's
+                                         * keys were held, so its last release writes nothing and the cursor stays (the
+                                         * cancel rule for keys, D-1904, D-1917, D-2031) */
+#define SR_USED (1u << 31)
 static uint8_t sr_n;                    /* the chord's notes: pitch, velocity, first and last step, keys holding it */
 static uint8_t sr_legacy_note[27], sr_legacy_vel[27], sr_legacy_at[27], sr_legacy_end[27], sr_legacy_hold[27];
 static uint8_t sr_legacy_of[27];
@@ -1316,7 +1319,10 @@ static void sr_key(uint32_t n, int down)
             if (i < sr_n && sr_hold[i] && !--sr_hold[i]) sr_end[i] = sr_k;
         }
         sr_key_count_set(n, 0);
-        if (!sr_keys) {                          /* the last key let go: the chord written, the cursor on one */
+        if (!sr_keys && (sr_skip & SR_USED)) {   /* (its hold used: nothing written) */
+            sr_n = 0;
+            ui_rows();
+        } else if (!sr_keys) {                   /* the last key let go: the chord written, the cursor on one */
             int wrote = sr_put(mod, sr_from, sr_k, 1);
             sr_n = 0;
             if (wrote) sr_move(mod, 1);
@@ -1333,6 +1339,7 @@ static void sr_key(uint32_t n, int down)
         seq_row_show((uint32_t)drum_key_row(seq_rl_n, seq_black(n)));   /* (a row past the bank shown: its bank, D-521) */
     if (!sr_keys) {                              /* a new chord on the cursor's step, over the track as it is now */
         sr_n = 0;
+        sr_skip &= ~SR_USED;
         sr_from = sr_k;
         sr_wrap = 0;
         seq_held_keep(mod);
@@ -1366,6 +1373,13 @@ static void sr_key(uint32_t n, int down)
         }
     }
     sr_keys |= bit;
+}
+
+/* MODERN: ARP pressed, K1..K4 turned or OCT pressed (panel.c): a chord's keys held in step record are used */
+static void sr_keys_use(void)
+{
+    if (sr_on && sr_keys)
+        sr_skip |= SR_USED;
 }
 
 /* Toggling preview does not write, move the cursor, or change the held chord. */

@@ -756,6 +756,8 @@ static void panel_encoders(int32_t *st)
                 seq_br_close();
         }
     learn_knob(st);
+    if (ctl_modern && (st[2] | st[3] | st[4] | st[5]))
+        sr_keys_use();                              /* (keys held in step record + K1..K4: their release writes nothing) */
     if (page == PAGE_SEQ && seq_held >= 0 && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         seq_held_tap = 0;                           /* any knob turned with a step held: the step used, its release switches
                                                      * nothing (the owner's 1.9.0 device check, 2026-11-03) */
@@ -2074,6 +2076,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
         } else
             oct_used &= (uint8_t)~(p & OCT_BTNS);
     }
+    if (ctl_modern && (p & (1u << BTN_ARP | OCT_BTNS)))
+        sr_keys_use();                              /* (keys held in step record + ARP or OCT: their release writes nothing) */
     if (ctl_modern && page_held >= 0 && (p & ~(1u << PANEL_BTN_ID[page_held])))
         page_used = 1;                              /* (a Page button held and another pressed: a combination, D-1917) */
     oct_rel = rel & OCT_BTNS & ~(uint32_t)oct_used;
