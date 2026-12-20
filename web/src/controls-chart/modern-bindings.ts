@@ -109,6 +109,7 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'REC', pages: ['env'], if: 'live_keys', fire: 'arm_ring', uses: 'held stop', rows: ['arm', 'clear'] },
     { on: 'down black', held: 'SEL', pages: ['env'], if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
     { on: 'down black', held: 'SEL', pages: ['seq'], if: 'drum', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    { on: 'down black', held: 'SEL', pages: ['seq'], if: '!drum', fire: 'roll_jump', uses: 'held stop', rows: ['pen'] },
     { on: 'down white', held: 'SEL', pages: ['seq', 'song'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },
     { on: 'down white', held: 'SEL', pages: ['seq'], if: 'sr', fire: 'sr_jump', uses: 'held stop', rows: ['sr-jump'] },
     { on: 'down black', held: 'SEL', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['arm-device'] },

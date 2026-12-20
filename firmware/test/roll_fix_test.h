@@ -186,3 +186,28 @@ static void roll_cur_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* SEL held + a black key on the roll brings that key's pitch into view, selected (the owner 2026-12-20, D-2025) */
+static void roll_jump_suite(void)
+{
+    uint32_t sig, b = ct_black(2), want;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll jump: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    octave = 2;                                         /* (the keys two octaves up: a pitch far off the roll's view) */
+    want = 53u + b + 24u;
+    sig = rs_notes_sig();
+    held_down(BTN_SEL, 50u);
+    ct_key(b, 1);
+    ct_key(b, 0);
+    held_up(BTN_SEL);
+    later(100u);
+    check("MODERN roll: SEL + a black key shows that key's pitch, selected, nothing written",
+          seq_grid_note(-1, seq_row) == want && rs_notes_sig() == sig && page == PAGE_SEQ);
+    octave = 0;
+    cfg.layout = 0;
+    ct_reset();
+}

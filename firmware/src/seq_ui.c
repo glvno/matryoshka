@@ -2133,6 +2133,14 @@ static void sr_rec_white(uint32_t n)
     sr_start(k, (int)n);
 }
 
+/* MODERN, SEL held + black key n on the piano roll: its pitch (the keys' octave) shown and selected, nothing written. A key
+ * handler: state only */
+static void seq_roll_jump(uint32_t n)
+{
+    if (seq_module() >= 0 && seq_map() < 0)
+        seq_roll_show(53 + (int32_t)n + 12 * octave, 0);
+}
+
 /* MODERN, SEL held + white key n in step record: the cursor on step n of the 16 shown, nothing written; with a chord's
  * keys held, nothing (their notes are the cursor's step's). A key handler: state only */
 static void sr_jump(uint32_t n)
