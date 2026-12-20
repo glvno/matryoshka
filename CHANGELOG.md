@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: sandbox mode begun while the settings show goes back to the sandbox page** ([D-232](docs/ledger/device-ui.md#D-232)). When the editor started sandbox mode with the FM-1's settings open from STEPS, TRACKS or SONG, leaving the settings showed that page in sandbox mode, where it does not open. Leaving them now goes to the sandbox page.
 - **Fixed (MODERN): a key used in step record writes nothing when it is let go** ([D-2031](docs/ledger/device-ui.md#D-2031)). In step record, holding a key and pressing ARP, turning K1 to K4 or pressing OCT no longer writes the note again when the key is let go. Before, a ratchet set with ARP while a key was held was wiped on release, and the cursor moved on.
 - **Fixed (MODERN): SAVE held with a key no longer saves the patch when it is let go** ([D-2032](docs/ledger/device-ui.md#D-2032), [D-2033](docs/ledger/device-ui.md#D-2033)). Where SAVE + a key has no job, as on the piano roll or a device page's white keys, the key now plays nothing and the bar says where it works: COPY PATTERNS: ON TRACKS for a white key, STORE PRESETS: ON DEVICES for a black key. Before, the patch was saved and the bar said SAVED, which read as a pattern copied.
 - **MODERN: OCT- + K1 sets the micro timing of a selected step** ([D-2021](docs/ledger/device-ui.md#D-2021)). On a drum grid and on the piano roll, as in step record: while OCT- is held, K1's cell reads MICRO and the offset.
