@@ -203,6 +203,10 @@ static void dfs(int i)
  * steps CT_STEP + 1 and + 2) and B1 (the first black key); whether every step gets a lock (for SEQ + REC's clear of a
  * step in hand's locks) */
 static const struct { const char *name; uint32_t hs, v; int locks, run, quick; } FIXTURES[] = {
+    {"steprec-roll", HS_STEP, 0, 0, 0, 0},              /* step record on <7PH's empty roll (preview on) */
+    {"steprec-drum", HS_STEP, 1, 0, 0, 0},              /* .. on the 808 Kit's empty drum grid */
+    {"steprec-quick", HS_STEP, 1, 0, 0, 1},
+    {"steprec-live", HS_DRUM, 0, 0, 0, 0},              /* .. the 808 Kit, begun with the transport running (below) */
     {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
     {"song-run", HS_SONG, 0, 0, 1, 0},
     {"song-quick", HS_SONG, 0, 0, 0, 1},
@@ -286,6 +290,11 @@ static void setup(const char *fixture)
     if (FIXTURES[fx].run && !eng_transport_running())
         play_toggle();
     run_ms(3000);
+    if (!strcmp(fixture, "steprec-live")) {             /* (step record begun running: sr_on 1, as REC + a white key then) */
+        play_toggle();
+        run_ms(100);
+        sr_start((int)sr_k, -1);
+    }
     if (FIXTURES[fx].quick)
         help_open(HELP_QUICK);
     mlen = 0;
@@ -304,7 +313,8 @@ static void setup(const char *fixture)
         printf("F fxTakes %d\nF fxTarget %d\n", !sb_on && (fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0))),
                d < pg_ndev);
         printf("F tracks %d\n", eng_steps_count() > 1);
-        printf("F steps %d\n", eng_steps_count() > 0);   /* (SEQ on a device page: STEPS, or NO STEPS) */
+        printf("F steps %d\n", eng_steps_count() > 0);
+        printf("F repeat %d\n", seq_map() >= 0 && eng_drummap_repeat((uint32_t)seq_map()));   /* (a drum grid's white keys play) */   /* (SEQ on a device page: STEPS, or NO STEPS) */
         {
             const uint8_t *l;
             printf("F lfoList %d\n", eng_button_kind(3) == ENG_BTN_PAGE && pages_list(3, &l) > 0);

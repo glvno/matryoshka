@@ -12,6 +12,7 @@ import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
 import { device } from './slices/device.ts';
 import { song } from './slices/song.ts';
+import { steprec } from './slices/steprec.ts';
 import { steps } from './slices/steps.ts';
 import { tracks } from './slices/tracks.ts';
 
@@ -45,7 +46,7 @@ const alphabetOf = (g: string, slice = ''): Alphabet => ({ ...FULL_ALPHABET, but
 /** K4 is not K2 with GLO held on GLO's second four: there it is ONCE (play once, or a stop). The `tempo` charts (GLO with
  *  PLAY) have it; elsewhere K2 stands for K1..K4 */
 const TEMPO_KNOBS = ['SELECT', 'ALGO', 'K2', 'K4', 'PRESET'];
-const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song };
+const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec };
 /** a slice whose knobs K1..K4 differ, by button group: its charts have them all but one that acts as another (SONG: K1
  *  moves the entry, K2 SHIFT stands for K3 TIMES, K4 does nothing but GLO's ONCE on GLO's second four). SONG's `layers`
  *  chart leaves K4 out: K4's rules there read PLAY, HOME and GLO and the GLO layer's page, which FX, EDIT and SAVE move only
@@ -53,6 +54,9 @@ const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, 
  *  K4 the layer's page is read by nothing, which halves the `layers` chart (format.ts withoutObservers) */
 const SLICE_KNOBS: Record<string, (g: string) => string[]> = {
   S4: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
+  // (step record: K1 with OCT- held the micro timing on the roll (D-2010), else nothing, as K4 does; K2 stands for K3,
+  // the cursor step's velocity and length on the roll)
+  S5: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'tempo' ? ['K4'] : []), 'PRESET'],
 };
 
 /** the charts by name: 'S1', 'S1/play' .. (a slice alone with a group), 'S1+S2', 'S1+S2/glo' .. (joined) */
@@ -86,16 +90,16 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     // drawer where @fxTakes)
     facts: { 'kind.FX': env.fxTakes ? [0, 1, 2, 3] : gate, 'kind.LFO': env.lfoPage ? [3] : gate, 'kind.EDIT': gate, 'kind.ARP': gate,
       'job.FX': env.fxTakes ? [0, 1] : job, 'job.LFO': env.lfoPage ? [0, 1] : job, 'job.EDIT': job, 'job.ARP': job, fxTakes: [env.fxTakes ? 1 : 0],
-      lfoList: [env.lfoPage ? 1 : 0], tracks: [env.tracks ? 1 : 0], steps: [env.steps === false ? 0 : 1] },
+      lfoList: [env.lfoPage ? 1 : 0], ...(start.page === 'STEPREC' ? { repeat: [env.repeat ? 1 : 0] } : {}), tracks: [env.tracks ? 1 : 0], steps: [env.steps === false ? 0 : 1] },
     expect(k, c) {
       const st = (r: string) => stateOf(k, c, r);
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
       const o: Partial<Obs> = {
-        page: ({ DEVICE: 0, STEPS: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
+        page: ({ DEVICE: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
         help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
-        sr: 0, take: 0,
+        sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: 0,
         step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6 } as Record<string, number>)[st('step') || 'none'],
-        clear: st('clear') === 'asking' ? 1 : 0,
+        clear: st('clear') === 'asking' || st('srclear') === 'asking' ? 1 : 0,
         ring: st('ring').startsWith('arming') ? 1 : st('ring').startsWith('asking') ? 2 : 0,
         lockBtn: st('lock') === 'none' ? 15 : BUTTON_ID[st('lock') as Button],
         verb: Number(st('verb').slice(1)),
@@ -140,12 +144,13 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       return ok ? null : `octUsed ${got.octUsed} for OCT-=${m} OCT+=${p}`;
     },
     cats: [
-      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'ring_clear', 'hand_note'],
+      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
-          'keys.copy_key', 'knobs.device_preset'] },
+          'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord'] },
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
-        may: ['clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset'] },
+        may: ['clear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
+          'sr_write', 'edges.sr_lfo', 'knobs.sr_select'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo', 'knobs.device_preset'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
@@ -159,12 +164,14 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       // (the device page in focus: S3's moves)
       { name: 'focus', changed: (a, b) => a.focus !== b.focus, must: [],
         may: ['knobs.device_focus', 'edges.home', 'list_open', 'list_step', 'list_peek', 'list_peek_end', 'knobs.list_page', 'fx_open', 'fx_back'] },
-      { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note'] },
+      { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note', 'sr_chord', 'keys.sr_note'] },
     ],
     exits: {
       'S5:record': (_a, b) => b.sr > 0,
       'S5:at': (_a, b) => b.sr > 0,
+      'S5:atRun': (_a, b) => b.sr === 1,
       'S6:take': (a, b) => b.take === 1 || (b.run === 1 && a.run === 0),
+      'S6:steps': (_a, b) => b.take === 1 && b.page === 1 && b.sr === 0,
       'S4:page': (_a, b) => b.page === 3,
       'S4:back': (_a, b) => b.page === 3,
       'S3:home': (_a, b) => b.page === 0,
@@ -172,7 +179,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S2:fromSteps': (_a, b) => b.page === 2,
       'S2:fromSong': (_a, b) => b.page === 2,
       song: (a, b) => a.ssel !== b.ssel,
-      'S1:page': (_a, b) => b.page === 1,
+      'S1:page': (_a, b) => b.page === 1 && b.sr === 0,
       'S7:menu': (_a, b) => b.page === 4,
       'new patch': (a, b) => a.preset !== b.preset,
       pattern: (a, b) => a.pattern !== b.pattern,
@@ -185,7 +192,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     },
     // (a verb's keys turned to their next page act on thing 8 x page + n, which this fixture may not have)
     // (no Steps track: a mute has no track to mute)
-    loose: (k, c) => stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : env.steps === false ? ['keys.mute'] : [],
+    // (step record's fixtures start on an empty pattern: a clear may find nothing to clear)
+    loose: (k, c) => [...(stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : env.steps === false ? ['keys.mute'] : []),
+      ...(start.page === 'STEPREC' ? ['sr_clear_pattern'] : [])],
   };
 }
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
@@ -206,6 +215,11 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
   'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
+  // (S5: step record on <7PH's empty roll, on the 808 Kit's empty drum grid, there begun with the transport running)
+  'steprec-roll': { env: { drum: false, tracks: true, repeat: false }, start: { page: 'STEPREC' } },
+  'steprec-drum': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC' } },
+  'steprec-quick': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', help: 'quick' } },
+  'steprec-live': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', srun: 'running', transport: 'running' } },
   // (S4: <7PH's song 1: 12 entries of P02, P01 the selected row, entry 2 touched last; the same of P01; three of P01; none)
   song: { env: SONG_ENV, start: { page: 'SONG' }, test: songTest },
   'song-run': { env: SONG_ENV, start: { page: 'SONG', transport: 'running' }, test: songTest },
@@ -229,6 +243,7 @@ for (const g of Object.keys(GROUPS)) {
   const run = GROUPS[g].includes('PLAY');
   RUNS['S1' + sx] = ['steps-drum', 'steps-roll', ...(g === '' ? ['steps-drum-quick'] : []), ...(run ? ['steps-drum-run', 'steps-roll-run'] : [])];
   RUNS['S2' + sx] = ['tracks', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
+  RUNS['S5' + sx] = ['steprec-drum', 'steprec-roll', 'steprec-live', ...(g === '' ? ['steprec-quick'] : [])];
   RUNS['S4' + sx] = ['song', 'song-row', 'song-short', 'song-empty', ...(g === '' ? ['song-quick'] : []), ...(run ? ['song-run'] : [])];
   RUNS['S3' + sx] = ['device', 'device-list', 'device-fx', 'device-learn', ...(g === '' ? ['device-quick'] : []), ...(run ? ['device-run'] : [])];
   RUNS['S1+S2' + sx] = ['steps-drum', 'tracks'];

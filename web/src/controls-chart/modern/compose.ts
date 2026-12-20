@@ -32,6 +32,7 @@ export interface Slice {
   home?: Guard;                                  // where HOME taps lead, if it has it (S3's home page)
   starts?: Record<string, string>[];             // more states it starts in, entered by a slice not written yet (region -> state)
   learn?: boolean;                               // learn mode can be on here (the machine's `learn` region)
+  homeVia?: string[];                            // exits HOME taps leave it by for a slice whose HOME goes on home (S5: STEPS)
 }
 
 export interface Composition {
@@ -100,7 +101,8 @@ export function compose(c: Composition): Chart {
     maxHeld: c.maxHeld,
     quiet: and(m.quiet, ...c.slices.map((s) => s.quiet)),
     home: or(...c.slices.map((s) => s.home ?? FALSE)),
-    homeExit: c.homeExit,
+    // (a HOME tap's way into a slice the chart has is an entry, no exit)
+    homeExit: [c.homeExit, ...c.slices.flatMap((s) => s.homeVia ?? [])].filter((x) => !bySlice.has(x.split(':')[0])),
     partial: c.partial,
     // (the boot's quick start, D-247: over whatever page the FM-1 starts on; and the slices' other starts)
     initial: [{ help: 'quick' }, ...c.slices.flatMap((s) => s.starts ?? [])],

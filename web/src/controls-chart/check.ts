@@ -186,7 +186,8 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
 
   // (b) escape: from every rest, HOME taps reach home; a tap never destroys anything or leaves the slice
   const pH = k.eventIx.get('press HOME')!, rH = k.eventIx.get('release HOME')!;
-  const homeExit = chart.homeExit === undefined ? undefined : sp.exits.indexOf(chart.homeExit);   // (home in another slice)
+  // (home in another slice, or the way to the slice whose HOME leads there: S5's HOME into STEPS)
+  const homeExits = new Set((chart.homeExit === undefined ? [] : [chart.homeExit].flat()).map((x) => sp.exits.indexOf(x)));
   const destructive = new Set(k.effects.map((f, i) => (f.destructive ? i : -1)).filter((i) => i >= 0));
   const harmless = (x: number | undefined) => x !== undefined && sp.to[x] >= 0 && ![...sp.effects(x)].some((f) => destructive.has(f));
   let maxTaps = 0, escapes = 0;
@@ -198,7 +199,7 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
       if (!harmless(a)) { bad = 'HOME press'; break; }
       const b = edgesOf(sp.to[a!]).find((x) => sp.ev[x] === rH);
       taps++;
-      if (b !== undefined && sp.to[b] < 0 && homeExit !== undefined && sp.exitOf.get(b) === homeExit && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
+      if (b !== undefined && sp.to[b] < 0 && homeExits.has(sp.exitOf.get(b)!) && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
       if (!harmless(b)) { bad = 'HOME release'; break; }
       j = sp.to[b!];
     }

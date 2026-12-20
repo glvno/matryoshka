@@ -65,7 +65,8 @@ export interface Chart {
   maxHeld: number;            // the hands: at most this many controls held at once (the checker states it)
   quiet: Guard;               // rest: nothing held, nothing pending
   home: Guard;                // where HOME taps lead
-  homeExit?: string;          // .. or the exit (exitName) to the slice that has home, when this chart has not
+  homeExit?: string | string[];   // .. or the exits (exitName) HOME taps may leave by: to the slice that has home, when this
+                              // chart has not, or to a slice whose HOME leads there (the join check follows the chain)
   partial?: boolean;          // a slice alone: what it does not reach (the ring, a row's other pages) is the joined
                               // chart's question, not a failure here
   initial?: Record<string, string>[];   // more states to start from (entries of other slices), as region -> state
