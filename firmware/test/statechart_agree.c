@@ -59,9 +59,13 @@ static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
     if (sb_keep)
         sb_until = fm1_ms + SB_HOLD_MS;
     panel_status();
-    panel_held = held_btn;
+    panel_held = held_btn;                              /* (each poll starts from the buttons scanned, as main.c's keys_poll,
+                                                         * buttons_poll and knobs_poll do: a locked layer's bit that
+                                                         * panel_edges ORs in is not held for the keys or the knobs) */
     panel_keys(held_keys);
+    panel_held = held_btn;
     panel_edges(p, rel);
+    panel_held = held_btn;
     panel_encoders(st);
     seq_poll();
     panel_draw();
@@ -490,6 +494,7 @@ static void setup(const char *fixture)
     panel_keys(0);
     if (FIXTURES[fx].run && !eng_transport_running())
         play_toggle();
+    booting = 0;                                        /* (main.c's boot ends: a closed layer's area is drawn again) */
     leds_play();                                        /* (as main.c's boot lights them) */
     leds_avail();
     run_ms(3000);
