@@ -118,7 +118,7 @@ export function device(a: Alphabet): Slice {
       // (the keys' drum map in banks: OCT pages it here too, hc_oct_banks)
       'cond.oct_banks': and(ON, '@octBanks'),
       // (HOME + OCT undo and redo: a patch with a Steps track, BI_UNDO)
-      'cond.undo': and(ON, '@steps'),
+      'cond.undo': and(ON, '@steps'), 'sem.noSteps': and(ON, '!@steps'),
       // learn mode waiting for a knob: K1..K4's turn picks the row (learn_knob, before the knobs' table; a card first)
       ...Object.fromEntries(kr.map((k) => [`slice.takes@turn ${k}`, and(ON, 'learn:knob', 'help:closed|quick')])),
       // (the row the knob picks takes MIDI: the entry page's (@learnRow), or another's once the focus moved)

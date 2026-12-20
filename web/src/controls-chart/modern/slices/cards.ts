@@ -111,7 +111,7 @@ export function cards(a: Alphabet): Slice {
       // (sandbox mode: these buttons' edges go out as MIDI, a nudge says where they work)
       ...Object.fromEntries(SB_MASKED.filter(has).flatMap((b) => [[`slice.masks@press ${b}`, SB], [`slice.masks@release ${b}`, SB]])),
       // HOST: a device page (S3's conditions and held layers there)
-      'cond.oct_banks': and(HOST, '@octBanks'), 'cond.undo': and(HOST, '@steps'),
+      'cond.oct_banks': and(HOST, '@octBanks'), 'cond.undo': and(HOST, '@steps'), 'sem.noSteps': and(HOST, '!@steps'),
       ...Object.fromEntries(['ENV', 'SEL', 'SAVE', 'PLAY', 'GLO'].map((b) => [`hasLayer:${b}`, HOST])),
       'hasLayer:SEQ': and(HOST, '@steps'), 'hasLayer:HOME': and(HOST, '@steps'),
     },

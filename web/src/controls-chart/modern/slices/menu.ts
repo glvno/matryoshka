@@ -106,7 +106,7 @@ export function menu(a: Alphabet): Slice {
       // a page of settings (BI_MENU_PAGE: not INFO, not GUIDE)
       'cond.menu_page': and(ON, '!mpg:INFO|GUIDE'),
       // (HOME + OCT undo and redo: a patch with a Steps track, BI_UNDO)
-      'cond.undo': and(ON, '@steps'),
+      'cond.undo': and(ON, '@steps'), 'sem.noSteps': and(ON, '!@steps'),
       // GLO tapped here goes back, and its moment marks no use (D-2016)
       'sem.gloTaps': ON,
       // the held layers on the menu (controls.h HL_START for MENU: SEQ's mute and HOME's undo with a Steps track)
