@@ -204,6 +204,12 @@ export function machine(a: Alphabet, learn = false): Machine {
   };
 
   // ---- the transport (play_toggle): PLAY tapped (BF_EDGES_PLAY; under a card help_edges)
+  /** the events that stop a running transport, and when: PLAY tapped, or let go under a card; GLO's ONCE (K4 right on
+   *  GLO's second four). The fill and a take end with a stop too (`sem.stops@<event>`) */
+  const STOPS: [string, Guard][] = [
+    ...(has('PLAY') ? [['release PLAY', or(fires('edges.play', 'release PLAY'), and(helpUp, 'PLAY:down', lockable.includes('PLAY') ? '!lock:PLAY' : TRUE))] as [string, Guard]] : []),
+    ...(a.knobs.includes('K4') ? [['turn K4', and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1')] as [string, Guard]] : []),
+  ];
   const TRANSPORT: Region = {
     id: 'transport', owner: 'machine', states: ['stopped', 'running'], initial: 'stopped',
     on: [
@@ -225,18 +231,24 @@ export function machine(a: Alphabet, learn = false): Machine {
   };
 
   // ---- ARP's fill on the sequencer's pages (BF_EDGES_ARP_FILL / ARP_HOLD, seq_fill): held, a fill; let go within
-  // HL_VIEW_MS, to the end of the pass (latched; the running pattern's pass ends it); held longer, it ends. A press that
-  // answered the page's question (`sem.arpAnswers`: S1's clear cancelled, clear_took_arp) starts none (F10, #2027)
+  // HL_VIEW_MS, to the end of the pass (latched); held longer, it ends. A latched fill waits while the transport is stopped
+  // (latched), then plays (latched.run) to the end of the running pattern's pass (`after fillPass`: where in the pass it
+  // began is the playhead's, so the chart takes the longest, one pass of 16 steps at 120 BPM), or a stop ends it (#1903,
+  // #2081). A press that answered the page's question (`sem.arpAnswers`: S1's clear cancelled, clear_took_arp) starts none
+  // (F10, #2027)
   const FILL: Region = {
-    id: 'fill', owner: 'machine', states: ['off', 'tap', 'hold', 'latched'], initial: 'off',
-    timers: [{ id: 'fill600', ms: 600, states: ['tap'] }],
+    id: 'fill', owner: 'machine', states: ['off', 'tap', 'hold', 'latched', 'latched.run'], initial: 'off',
+    timers: [{ id: 'fill600', ms: 600, states: ['tap'] }, { id: 'fillPass', ms: 2000, states: ['latched.run'] }],
     on: has('ARP') ? [
+      { on: 'always', from: ['latched'], if: 'transport:running', to: 'latched.run' },
+      { on: 'always', from: ['latched.run'], if: 'transport:stopped', to: 'off' },
+      { on: 'after fillPass', from: ['latched.run'], to: 'off' },
       { on: 'press ARP', if: and(fires('edges.arp_fill', 'press ARP'), '!#sem.arpAnswers'), to: 'tap' },
       { on: 'after fill600', from: ['tap'], to: 'hold' },
       { on: 'release ARP', from: ['tap'], if: '#reaches:edges.arp_hold@release ARP', to: 'latched' },
       { on: 'release ARP', from: ['hold'], if: '#reaches:edges.arp_hold@release ARP', to: 'off' },
       // (let go under a card: ended, as CLASSIC's FX FILL is, panel_release_quiet; F6, #2014)
-      { on: 'release ARP', from: ['tap', 'hold', 'latched'], if: helpUp, to: 'off' },
+      { on: 'release ARP', from: ['tap', 'hold', 'latched', 'latched.run'], if: helpUp, to: 'off' },
     ] : [],
   };
 
@@ -405,7 +417,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   const conds: Record<string, Guard> = {
     help: helpUp, locked: lockable.length ? '!lock:none' : FALSE, layer_held: lockable.length ? and('lock:none', lockedHeld) : FALSE,
     paged: '!verb:p0', verb_held: verbHeld, live_keys: and(noHelp, '!#cond.sb'), rec_white: and(noHelp, '!#cond.sb', has('SEQ') ? not(held('SEQ')) : TRUE),
-    learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
+    learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
     // (a key alone: no button held, a locked layer's counting, and no card; SONG's keys, D-1982)
     keys_free: and(...B.map((b) => not(held(b))), noHelp, '!#cond.sb'),
@@ -430,7 +442,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   ];
 
   // rest: nothing held or pending; a locked layer, a latched fill, the transport running are modes, not pending
-  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none', 'glo:idle', 'fill:off|latched',
+  const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'ring:idle', 'layer:none', 'glo:idle', 'fill:off|latched|latched.run',
     lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
   const regions = [...B.map(button), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER, RING, ...(learn ? [LEARN] : []), NOTES];
 
@@ -441,6 +453,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   // SAVE CHANGES? answered: REC's press is used (ask_answer: rec_held_used); HOME held + PRESET there is no cancel at
   // HOME's release (panel_encoders: home_turned); the quick start turned off (HOME + SAVE): HOME's release does nothing
   const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask', 'marks:HOME@turn PRESET': 'help:ask',
-    ...(has('SAVE') && has('HOME') ? { 'marks:HOME@press SAVE': and('help:quick', '!lock:SAVE') } : {}) };
+    ...(has('SAVE') && has('HOME') ? { 'marks:HOME@press SAVE': and('help:quick', '!lock:SAVE') } : {}),
+    ...Object.fromEntries(STOPS.map(([e, g]) => [`sem.stops@${e}`, and('transport:running', g)])) };
   return { regions, effects, conds, defs, quiet, context, held, fresh, noHelp, open, helpUp, verbHeld, pair, lockable, upS, downS };
 }

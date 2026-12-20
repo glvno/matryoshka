@@ -15,6 +15,7 @@ import { device } from './slices/device.ts';
 import { ARMS, menu, MENU_PAGES } from './slices/menu.ts';
 import { song } from './slices/song.ts';
 import { steprec } from './slices/steprec.ts';
+import { take } from './slices/take.ts';
 import { steps } from './slices/steps.ts';
 import { tracks } from './slices/tracks.ts';
 
@@ -65,11 +66,15 @@ const SLICE_KNOBS: Record<string, (g: string) => string[]> = {
   S7: (g) => ['SELECT', 'ALGO', 'K1', 'K2', 'K3', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
 };
 
+/** the slices joined for a mode with no page of its own (S6's take) and its way in from step record */
+const JOINS: Record<string, ((a: Alphabet) => Slice)[]> = { 'S1+S6': [steps, take], 'S2+S6': [tracks, take], 'S3+S6': [device, take], 'S1+S5+S6': [steps, steprec, take] };
 /** the charts by name: 'S1', 'S1/play' .. (a slice alone with a group), 'S1+S2', 'S1+S2/glo' .. (joined) */
 export const CHARTS: Record<string, Chart> = { mini: MINI };
 for (const g of Object.keys(GROUPS)) {
   const suffix = g ? `/${g}` : '';
   for (const [id, sl] of Object.entries(SLICES)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id} alone, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g, id), (a) => [sl(a)], true);
+  // (a join's knobs are the plain ones, K2 standing for K1..K4: S5's K1 is proved by S5's own charts)
+  for (const [id, sl] of Object.entries(JOINS)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id.split('+').join(', ')} joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g), (a) => sl.map((f) => f(a)), true);
   // (SONG, S4, enters TRACKS too: ENV there opens it with back:song, which nothing in S1 + S2 reaches. The joined chart
   // starts there as well, as S4 hands it over, and HOME's way back to SONG counts as a way home: SONG's own HOME goes to
   // the home page (S4's charts prove it). Until step 10's join check adds every exit's state to the slice it enters)
@@ -93,7 +98,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
   const dev = start.page === 'DEVICE' || start.page === 'HOST', gate = dev ? [0, 1, 2] : [0, 1], job = dev ? [0, 1] : [0];
   return {
     fixture,
-    env: { edited: true, octBanks: true, steps: true, lfoPage: false, fxTakes: false, learnRow: true, ...env },
+    env: { edited: true, octBanks: true, steps: true, lfoPage: false, fxTakes: false, learnRow: true, rows9: true, ...env },
     start,
     settings: { askToSave: true },
     // (the patch buttons: Gates or unassigned with no job, but LFO a Page button with a list where @lfoPage, FX taking the
@@ -107,7 +112,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       const o: Partial<Obs> = {
         page: ({ DEVICE: 0, HOST: 0, SANDBOX: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
         help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
-        sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: 0,
+        sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: st('take') === 'on' ? 1 : 0,
         step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6 } as Record<string, number>)[st('step') || 'none'],
         clear: st('clear') === 'asking' || st('srclear') === 'asking' ? 1 : 0,
         ring: st('ring').startsWith('arming') ? 1 : st('ring').startsWith('asking') ? 2 : 0,
@@ -122,12 +127,13 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       if (st('PLAY').startsWith('down')) o.playUsed = up('PLAY');
       if (st('SAVE')) o.saveUsed = up('SAVE');
       if (st('GLO')) o.gloUsed = up('GLO');
-      // (a latched fill ends with the running pattern's pass: when, the chart does not say)
-      if (st('fill') && !(st('fill') === 'latched' && st('transport') === 'running')) o.fill = ({ off: 0, tap: 1, hold: 1, latched: 2 } as Record<string, number>)[st('fill')];
+      // (a latched fill's pass never ends in the harness, which renders no audio: `after fillPass` is not tested)
+      if (st('fill')) o.fill = ({ off: 0, tap: 1, hold: 1, latched: 2, 'latched.run': 2 } as Record<string, number>)[st('fill')];
       if (st('glo')) o.glo = ({ idle: 0, down: 1, ripe: 1, spent: 3 } as Record<string, number>)[st('glo')];
       if (st('layPg')) o.layPg = st('layPg') === 'p1' ? 1 : 0;
       // S3: a Page button's list (its peek shows the list too: LFO, panel button 3), learn mode
       if (st('list')) { o.list = st('list') === 'on' || st('pb') === 'peek' ? 4 : 0; o.peek = st('pb') === 'peek' ? 1 : 0; }
+      if (st('erase')) o.erase = ({ W1: 1, W2: 2, B1: 3 } as Record<string, number>)[st('erase')] ?? 0;
       if (st('learn')) o.learn = ({ off: 0, knob: 1, midi: 2 } as Record<string, number>)[st('learn')];
       // S4: the entry held, in hand, touched last; the clear's question
       if (st('sheld')) {
@@ -166,7 +172,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     cats: [
       { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note', 'clear_all'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
-          'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord'] },
+          'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord', 'keys.erase_key'],
+        // (REC + a key in a take: its notes go as the playhead passes them, whatever happens meanwhile)
+        mayIf: (k, c) => !['', 'none'].includes(stateOf(k, c, 'erase')) },
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
         may: ['clear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
@@ -222,7 +230,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     // (no Steps track: a mute has no track to mute)
     // (step record's fixtures start on an empty pattern: a clear may find nothing to clear)
     loose: (k, c) => [...(stateOf(k, c, 'verb') !== 'p0' ? ['keys.mute', 'keys.arm_ring', 'ring_clear'] : env.steps === false ? ['keys.mute'] : []),
-      ...(start.page === 'STEPREC' ? ['sr_clear_pattern'] : [])],
+      ...(start.page === 'STEPREC' ? ['sr_clear_pattern', 'clear_pattern', 'clear_locks'] : [])],
   };
 }
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
@@ -230,8 +238,11 @@ export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
 // (S4: what the song's content says until the first edit, after which no transition is tested)
 const SONG_ENV = { drum: false, tracks: true, w1: true, w2: true, w1Row: false, w2Row: false, more: true, copy1: true, copy2: true, past16: false };
 const songTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'edit') !== 'yes';
+// (HOME + OCT- with a step in hand: whether there is something to undo, which lets the step go, is data the run does not
+// know once a take or an edit may have left something)
+const undoInHand: AgreeSpec['skip'] = (c, k, e) => e === 'press OCT-' && (stateOf(k, c, 'step') ?? '').startsWith('hand');
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
-export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string>; test?: AgreeSpec['test'] }> = {
+export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string>; test?: AgreeSpec['test']; skip?: AgreeSpec['skip'] }> = {
   // (tracks: more than one Steps track, so PRESET on STEPS shows another, D-1997: the 808 Kit, the drum grid's and TRACKS'
   // patch, has one; <7PH, the roll's, two)
   'steps-drum': { env: { drum: true, tracks: false } },
@@ -243,11 +254,20 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
   'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
+  // (S6: a live take on the drum grid, on the roll (a note on every step), on a device page recording locks)
+  'take-drum': { env: { drum: true, tracks: false, repeat: false, rows9: true }, start: { take: 'on', transport: 'running' }, skip: undoInHand },
+  'take-roll': { env: { drum: false, tracks: true, repeat: false }, start: { take: 'on', transport: 'running' }, skip: undoInHand },
+  // (.. on TRACKS: the 808 Kit, its drums armed by the SEQ page, PLAY then REC there)
+  'take-tracks': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', take: 'on', transport: 'running', back: 'steps' } },
+  // (once the focus moved, whether the page shown records is another page's data: not tested)
+  'take-device': { env: { drum: true, tracks: false, lfoPage: false, liveRec: true, rows9: true }, start: { page: 'DEVICE', take: 'on', transport: 'running' },
+    test: (c, k) => stateOf(k, c, 'away') === 'no' },
   // (S5: step record on <7PH's empty roll, on the 808 Kit's empty drum grid, there begun with the transport running)
   'steprec-roll': { env: { drum: false, tracks: true, repeat: false }, start: { page: 'STEPREC' } },
-  'steprec-drum': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC' } },
+  // (steprec-drum and steprec-live: in S1 + S5 + S6, a take begun from step record may leave something to undo)
+  'steprec-drum': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC' }, skip: undoInHand },
   'steprec-quick': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', help: 'quick' } },
-  'steprec-live': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', srun: 'running', transport: 'running' } },
+  'steprec-live': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', srun: 'running', transport: 'running' }, skip: undoInHand },
   // (S4: <7PH's song 1: 12 entries of P02, P01 the selected row, entry 2 touched last; the same of P01; three of P01; none)
   song: { env: SONG_ENV, start: { page: 'SONG' }, test: songTest },
   'song-run': { env: SONG_ENV, start: { page: 'SONG', transport: 'running' }, test: songTest },
@@ -283,6 +303,10 @@ for (const g of Object.keys(GROUPS)) {
   const run = GROUPS[g].includes('PLAY');
   RUNS['S1' + sx] = ['steps-drum', 'steps-roll', ...(g === '' ? ['steps-drum-quick'] : []), ...(run ? ['steps-drum-run', 'steps-roll-run'] : [])];
   RUNS['S2' + sx] = ['tracks', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
+  RUNS['S1+S6' + sx] = ['take-drum', 'take-roll'];
+  RUNS['S2+S6' + sx] = ['take-tracks'];
+  RUNS['S3+S6' + sx] = ['take-device'];
+  RUNS['S1+S5+S6' + sx] = ['steprec-drum', 'steprec-live'];
   RUNS['S5' + sx] = ['steprec-drum', 'steprec-roll', 'steprec-live', ...(g === '' ? ['steprec-quick'] : [])];
   RUNS['S4' + sx] = ['song', 'song-row', 'song-short', 'song-empty', ...(g === '' ? ['song-quick'] : []), ...(run ? ['song-run'] : [])];
   RUNS['S3' + sx] = ['device', 'device-list', 'device-fx', 'device-learn', ...(g === '' ? ['device-quick'] : []), ...(run ? ['device-run'] : [])];
@@ -296,5 +320,10 @@ for (const g of Object.keys(GROUPS)) {
 const MENU_KINDS = new Set(['TEMPO', 'RECORD', 'LEARN', 'PADS', 'UPDATE', 'INFO', 'GUIDE']);
 const CHART_TEST: Record<string, AgreeSpec['test']> = Object.fromEntries(['tempo', 'layers', 'keys', 'verbs'].map((g) => [`S7/${g}`,
   (c: Cfg, k: Compiled) => MENU_KINDS.has(stateOf(k, c, 'mpg'))]));
-export const specOf = (fixture: string, chart = ''): AgreeSpec => ({ ...modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start),
-  test: FIXTURES[fixture].test ?? CHART_TEST[chart] });
+// (a latched fill's pass end: the harness renders no audio, so no pass ends there; the chart's `after fillPass` is not tested)
+const passEnd: AgreeSpec['skip'] = (_c, _k, e) => e === 'after fillPass';
+export const specOf = (fixture: string, chart = ''): AgreeSpec => {
+  const own = FIXTURES[fixture].skip;
+  return { ...modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start), test: FIXTURES[fixture].test ?? CHART_TEST[chart],
+    skip: (c, k, e) => passEnd!(c, k, e) || !!own?.(c, k, e) };
+};

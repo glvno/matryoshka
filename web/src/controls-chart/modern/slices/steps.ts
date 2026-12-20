@@ -51,11 +51,15 @@ export function steps(a: Alphabet): Slice {
       // a key with the roll's step in hand: its pitch added to the step or deleted (panel_key, after the table; D-2008)
       ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: hands, if: and(ON, '!@drum', not(taken(`down ${k.id}`))), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
-      ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`], if: and(ON, knobOpen), to: `held.${w}.used` }))),
+      // (but GLO's ONCE stopping a take on the roll lets it go, below)
+      ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`], if: and(ON, knobOpen, `!#sem.takeFlips@turn ${n}`), to: `held.${w}.used` }))),
       // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
       ...octs.flatMap((o): Transition[] => whites.map((w) => ({ on: `release ${o}`, from: [`held.${w}`], if: fires('edges.micro', `release ${o}`), to: `held.${w}.used` }))),
       ...(a.buttons.includes('ARP') ? whites.map((w): Transition => ({ on: 'press ARP', from: [`held.${w}`], if: fires('edges.ratchet_btn', 'press ARP'), to: `held.${w}.used` })) : []),
       ...(a.buttons.includes('HOME') ? [{ on: 'release HOME', from: hands, if: fires('edges.hand_drop', 'release HOME'), to: 'none' }] : []),
+      // a take begun or ended on the roll (S6): its keyboard comes or goes, the step held or in hand let go (seq_poll)
+      ...['release REC', 'release PLAY', 'press OCT-', 'turn K4'].filter((e) => [...a.buttons, ...a.knobs].includes(e.split(' ')[1]))
+        .map((e): Transition => ({ on: e, from: [...held, ...hands], if: and(ON, '!@drum', `#sem.takeFlips@${e}`), to: 'none' })),
       // the pattern cleared: no step held (seq_clear_press: seq_held = -1); with the hand, its locks go and it stays
       ...(a.buttons.includes('REC') ? [{ on: 'press REC', from: held, if: and('clear:asking', fires('edges.clear', 'press REC')), to: 'none' }] : []),
     ],
@@ -68,9 +72,9 @@ export function steps(a: Alphabet): Slice {
     id: 'clear', owner: 'S1', states: ['idle', 'asking'], initial: 'idle',
     timers: [{ id: 'clear3s', ms: 3000, states: ['asking'] }],
     on: a.buttons.includes('REC') ? [
-      { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['ask_clear'] },
-      { on: 'press REC', from: ['asking'], if: and(clear, not(hand)), to: 'idle', do: ['clear_pattern'] },
-      { on: 'press REC', from: ['asking'], if: and(clear, hand), to: 'idle', do: ['clear_locks'] },
+      { on: 'press REC', from: ['idle'], if: and(ON, clear), to: 'asking', do: ['ask_clear'] },
+      { on: 'press REC', from: ['asking'], if: and(ON, clear, not(hand)), to: 'idle', do: ['clear_pattern'] },
+      { on: 'press REC', from: ['asking'], if: and(ON, clear, hand), to: 'idle', do: ['clear_locks'] },
       // (one rule split by button; the pass row comes before the rows that eat a press, so every button reaches it, F10)
       ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['clear_cancel'], group: 'clear.cancel' })),
       ...(a.buttons.includes('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['clear_cancel'] }] : []),
@@ -118,6 +122,8 @@ export function steps(a: Alphabet): Slice {
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
       'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
+      // (a take stopped here goes back to step record, S6)
+      'sem.takeBack': ON,
       // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)
       'sem.arpAnswers': 'clear:asking',
       // the held layers on STEPS (controls.h HL_START for DRUM STEPS / PIANO ROLL; EDIT's and GLO's bars are the knob
@@ -153,7 +159,7 @@ export function steps(a: Alphabet): Slice {
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'STEPS' } },
-    leave: { step: 'none', clear: 'idle', lpg: 'off' },
+    leave: { step: 'none', clear: 'idle', lpg: 'off', rowkey: 'none' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', `step:none|${hands.join('|')}`),
     conds: ['drum', 'tracks'],

@@ -153,7 +153,7 @@ static void observe(int id)
     sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
     wipe = fnv32(fnv32(0x811C9DC5u, pad_note, sizeof pad_note), &(int[2]){host_updates, host_defaults}, 2 * sizeof(int));   /* (S7's armed rows) */
 #define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -169,7 +169,8 @@ static void observe(int id)
              sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state(), (unsigned)menu_pg,
              menu_armed != MR_COUNT && fm1_ms - (update_arm & ~1u) <= MENU_ARM_MS
              && page == (menu_armed == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU) ? (unsigned)menu_armed : 255u, (unsigned)wipe, (unsigned)sb_on,
-             (unsigned)pal_saves, (unsigned)pal_requests);
+             (unsigned)pal_saves, (unsigned)pal_requests,
+             erase_key < 0 ? 0u : (uint32_t)erase_key == W1 ? 1u : (uint32_t)erase_key == W2 ? 2u : (uint32_t)erase_key == B1 ? 3u : 9u);
     (void)!write(1, line, strlen(line));
 }
 
@@ -223,6 +224,10 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"cards-run", HS_DEVICE, 0, 0, 1, 0},
     {"sandbox", HS_SANDBOX, 0, 0, 0, 0},                /* <7PH in sandbox mode, from its device page */
     {"sandbox-quick", HS_SANDBOX, 0, 0, 0, 1},
+    {"take-drum", HS_DRUM, 4, 1, 0, 0},                 /* a live take on the 808 Kit's drum grid (PLAY, REC) */
+    {"take-roll", HS_LIVE, 1, 1, 0, 0},                 /* .. on <7PH's roll, a note on every step */
+    {"take-device", HS_DEVICE, 8, 0, 0, 0},             /* .. the 808 Kit's drums recording, a device page whose K1 locks */
+    {"take-tracks", HS_ENV, 1, 1, 1, 0},                /* .. on TRACKS: the 808 Kit, its drums armed (below) */
     {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
     {"song-run", HS_SONG, 0, 0, 1, 0},
     {"song-quick", HS_SONG, 0, 0, 0, 1},
@@ -306,6 +311,10 @@ static void setup(const char *fixture)
     if (FIXTURES[fx].run && !eng_transport_running())
         play_toggle();
     run_ms(3000);
+    if (!strcmp(fixture, "take-tracks")) {              /* (REC tapped on TRACKS with the transport running: the take) */
+        tap(BTN_REC);
+        run_ms(100);
+    }
     if (!strcmp(fixture, "steprec-live")) {             /* (step record begun running: sr_on 1, as REC + a white key then) */
         play_toggle();
         run_ms(100);

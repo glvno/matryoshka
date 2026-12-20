@@ -113,6 +113,8 @@ export function device(a: Alphabet): Slice {
     regions: [PB, FXR, LIST, AWAY],
     defs: {
       'cond.list': and(ON, 'list:on', '!pb:peek'),
+      // (a take records the device in focus: K1..K4 lock the step playing, HOME + a knob erases, hc_live_rec)
+      'cond.live_rec': and(ON, '#cond.take', '@liveRec'),
       // (the keys' drum map in banks: OCT pages it here too, hc_oct_banks)
       'cond.oct_banks': and(ON, '@octBanks'),
       // (HOME + OCT undo and redo: a patch with a Steps track, BI_UNDO)
@@ -143,7 +145,7 @@ export function device(a: Alphabet): Slice {
     entries: { home: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' }, page: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' } },
     leave: { list: 'off', pb: 'idle', fx: 'off', away: 'no' },
     quiet: 'pb:idle',
-    conds: ['steps', 'lfoPage', 'fxTakes', 'learnRow', 'learnRowAway', 'octBanks'],
+    conds: ['steps', 'lfoPage', 'fxTakes', 'learnRow', 'learnRowAway', 'octBanks', 'liveRec'],
     home: and(ON, 'list:off', 'learn:off'),
     // (learn mode: the menu's LEARN row, S7)
     starts: [{ page: 'DEVICE', learn: 'knob' }],
