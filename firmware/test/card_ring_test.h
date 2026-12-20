@@ -106,7 +106,8 @@ static void card_ring_suite(void)
     } else
         check("MODERN: TRACKS opens", 0);
 
-    /* F5: OCT under a verb held after HOME: HOME's layer stays shut, its tap still goes home */
+    /* F5: OCT under a verb held after HOME: HOME's layer stays shut; SEQ pressed while HOME is held used HOME, so its
+     * release goes nowhere (the tap rule, D-2041) */
     if (ct_enter(HS_DRUM, 0)) {
         held_down(BTN_HOME, 40u);
         held_down(BTN_SEQ, 40u);
@@ -115,8 +116,8 @@ static void card_ring_suite(void)
         later(HL_VIEW_MS + 100u);
         held_up(BTN_HOME);
         later(100u);
-        check("MODERN: HOME held, SEQ + OCT+ (its keys' page), SEQ let go: HOME's layer does not open, its release goes to "
-              "the device page", page == 0u && hl_b == HL_NONE);
+        check("MODERN: HOME held, SEQ + OCT+ (its keys' page), SEQ let go: HOME's layer does not open, and HOME used by SEQ "
+              "goes nowhere when let go (D-2041)", page == PAGE_SEQ && hl_b == HL_NONE);
     }
 
     /* F6: ARP's fill (MODERN, G1) let go under a card ends, as FX's FILL does in CLASSIC; FX let go there ends none */
@@ -265,8 +266,22 @@ static void card_ring_suite(void)
         ct_key(W, 1);
         ok = seq_held >= 0;
         held_up(BTN_SEQ);
-        check("MODERN: SEQ + a white key on STEPS, SEQ let go: SONG (D-1981), and no step held there", ok && page == PAGE_SONG && seq_held < 0);
+        check("MODERN: SEQ + a white key on STEPS, SEQ let go: SEQ used by the key, STEPS stays and its step is held (D-2041)",
+              ok && page == PAGE_SEQ && seq_held >= 0);
         ct_key(W, 0);
+    }
+    /* .. a white key held, SEQ tapped (SEQ pressed after the key: not used, the key is): SONG, and no step held there */
+    if (ct_enter(HS_DRUM, 0)) {
+        uint32_t n0 = g1_notes();
+        W = ct_white(CT_STEP);
+        ct_key(W, 1);
+        ok = seq_held >= 0;
+        tap(BTN_SEQ);
+        later(100u);
+        check("MODERN: a white key held on STEPS, SEQ tapped: SONG (D-1981), and no step held there", ok && page == PAGE_SONG
+              && seq_held < 0);
+        ct_key(W, 0);
+        check("  the key let go there: no step switched (D-2041)", g1_notes() == n0);
     }
 
     /* the sheet open and left alone reads nothing from the flash: every main-loop pass hands it the knobs (main.c

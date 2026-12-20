@@ -258,8 +258,7 @@ static const ctl_bind_t MODERN_EDGES[42] = {
     {0, 80, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press PLAY: fresh */
     {0, 144, BH(CB_NONE, 0, 0), BF_EDGES_PLAY, 32},   /* release PLAY: play (unless) */
 };
-static const ctl_bind_t MODERN_KNOBS[32] = {
-    {127, 64, BH(12, 0, 0), BF_KNOBS_NONE, 1},   /* turn SELECT ALGO K1-K4 PRESET, PLAY held: none (held) */
+static const ctl_bind_t MODERN_KNOBS[31] = {
     {60, 64, BH(8, 0, BI_LIVE_REC), BF_KNOBS_ERASE_LOCKS, 65},   /* turn K1-K4, HOME held, if live_rec: erase_locks (held stop) */
     {64, 64, BH(4, 0, 0), BF_KNOBS_PATCH, 65},   /* turn PRESET, ENV held: patch (held stop) */
     {2, 64, BH(7, 0, 0), BF_KNOBS_LAY_PAGE, 9},   /* turn ALGO, GLO held: lay_page (held eat) */
@@ -321,10 +320,10 @@ static const ctl_bind_t MODERN_KEYS[27] = {
     {4, 64, BH(CB_NONE, 16, 0), BF_KEYS_NONE, 64},   /* down any, song: none (stop) */
     {4, 64, BH(CB_NONE, 0, BI_PAGED), BF_KEYS_NONE, 64},   /* down any, if paged: none (stop) */
 };
-static const ctl_layout_t CTL_LAYOUT_MODERN = {MODERN_EDGES, MODERN_KNOBS, MODERN_KEYS, 42, 32, 27};
+static const ctl_layout_t CTL_LAYOUT_MODERN = {MODERN_EDGES, MODERN_KNOBS, MODERN_KEYS, 42, 31, 27};
 #ifdef BIND_COUNT
 /* each row's words, the layouts' tables in order (dispatch_diff.c's coverage) */
-#define BIND_N 192u
+#define BIND_N 191u
 static const char *const BIND_WHAT[BIND_N] = {
     "CLASSIC edges: press FX, SEQ held, if !sb: fill (held)",
     "CLASSIC edges: pass, if fill: fill_hold",
@@ -459,7 +458,6 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: release HOME: home (unless else)",
     "MODERN edges: press PLAY: fresh",
     "MODERN edges: release PLAY: play (unless)",
-    "MODERN knobs: turn SELECT ALGO K1-K4 PRESET, PLAY held: none (held)",
     "MODERN knobs: turn K1-K4, HOME held, if live_rec: erase_locks (held stop)",
     "MODERN knobs: turn PRESET, ENV held: patch (held stop)",
     "MODERN knobs: turn ALGO, GLO held: lay_page (held eat)",

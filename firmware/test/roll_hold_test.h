@@ -34,8 +34,8 @@ static void roll_hold_suite(void)
         tap(BTN_GLO);
     later(100u);
     check("  GLO tapped: the settings open", menu_after_tap);
-    /* the 0.6 s count from the OCT's own press, a press under a card too: OCT- pressed under the controls sheet a second
-     * after the pair opened it, the sheet closed (HOME), OCT- let go 150 ms after its press: a tap, the octave down one */
+    /* OCT- pressed under the controls sheet a second after the pair opened it, the sheet closed by HOME pressed meanwhile,
+     * OCT- let go 150 ms after its press: HOME's press used OCT-, the octave stays (the tap rule, D-2041) */
     oct0 = octave;
     held_down(BTN_OCT_DOWN, 50u);
     held_down(BTN_OCT_UP, 50u);
@@ -48,10 +48,8 @@ static void roll_hold_suite(void)
     later(50u);
     held_up(BTN_OCT_DOWN);
     later(100u);
-    check("MODERN: OCT- pressed under the sheet, the sheet closed, OCT- let go 150 ms after its press: the octave down one",
-          menu_after_tap && !help_on && octave == oct0 - 1);
-    tap(BTN_OCT_UP);
-    later(100u);
+    check("MODERN: OCT- pressed under the sheet, HOME tapped meanwhile (the sheet closes), OCT- let go: the octave stays "
+          "(D-2041)", menu_after_tap && !help_on && octave == oct0);
     /* an armed row works only where it was armed (D-2016: in the settings a 2 s hold works an armed row): FACTORY RESET
      * armed on SYSTEM > UPDATE, GLO tapped back to STEPS, GLO held 2 s there within the arm's 5 s: nothing is reset */
     host_defaults = 0;

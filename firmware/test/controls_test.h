@@ -371,6 +371,8 @@ static void ct_reset(void)
     sandbox_set(0);
     out_off = 0;
     panel_held = 0;
+    seq_held_used = rec_held_used = 0;              /* (the buttons let go without their edges: SEQ's and REC's marks, which
+                                                     * end with a release, go too; MODERN's tap rule marks a long hold) */
     panel_keys(0);
     for (i = 0; i < 2u; i++)
         loop();

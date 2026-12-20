@@ -610,6 +610,7 @@ static uint32_t panel_buttons_at(void)
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
 #include "seq_cursor_test.h"                        /* MODERN's sequencer cursor, PRESET's level, the band (D-1997..D-2003) */
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
+#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
 #include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
 #include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
@@ -8088,6 +8089,7 @@ int main(void)
     roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
                                                          * step in hand: seq_cursor_test.h) */
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
+    tap_rule_suite();                                   /* (the tap rule for every button and key: tap_rule_test.h) */
     roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
     roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */

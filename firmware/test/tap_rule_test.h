@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 glvno */
+/* MODERN's tap rule (D-2041, the owner's cancel rule made uniform): a button's or a key's own job happens on its release
+ * only after a tap. Anything else pressed or turned while it is down, or a hold until its layer's moment (0.6 s), whether
+ * a layer shows there or not, and letting go does nothing. One case per kind of mark: the buttons whose mark ends with
+ * their release (SEQ, REC), with their next press (SAVE, ENV, GLO), at every press (HOME, PLAY), OCT's, ARP's fill, a
+ * Page button, and the keys (a drum step, a SONG entry), with the exceptions kept (a second step key, step record's
+ * keys). From build/design/triage/consistency (findings 4, 5 and 8). Included by panel_test.c after roll_hold_test.h */
+
+/* the song shown, as one number: its entries and length */
+static uint32_t tr_song(void)
+{
+    uint32_t k, s = (uint32_t)song_len();
+    for (k = 0; k < 16u; k++)
+        s = s * 31u + (uint32_t)eng_song_get(song_sel, k);
+    return s;
+}
+
+/* step k of the drum grid's selected row on */
+static int tr_on(uint32_t k)
+{
+    return eng_steps_note((uint32_t)seq_module(), k, seq_grid_note(seq_map(), seq_row)) != 0u;
+}
+
+static void tap_rule_suite(void)
+{
+    uint32_t n0, s0, W, W2;
+    int run, oct0, ok;
+    cfg.layout = 1;
+
+    /* a knob turned while a button is held: the button's release does nothing of its own */
+    if (ct_enter(HS_DRUM, 0)) {
+        held_down(BTN_SEQ, 40u);
+        enc(1, 1);
+        held_up(BTN_SEQ);
+        later(100u);
+        check("MODERN tap rule: SEQ held, ALGO turned within 0.6 s, SEQ let go: STEPS stays (no SONG)", page == PAGE_SEQ);
+        held_down(BTN_HOME, 40u);
+        enc(1, 1);
+        held_up(BTN_HOME);
+        later(100u);
+        check("  HOME held, ALGO turned, HOME let go: STEPS stays (HOME used)", page == PAGE_SEQ);
+        held_down(BTN_ENV, 40u);
+        enc(1, 1);
+        held_up(BTN_ENV);
+        later(100u);
+        check("  ENV held, ALGO turned, ENV let go: STEPS stays (no TRACKS)", page == PAGE_SEQ);
+        n0 = saved;
+        held_down(BTN_SAVE, 40u);
+        enc(1, 1);
+        held_up(BTN_SAVE);
+        later(100u);
+        check("  SAVE held, ALGO turned, SAVE let go: nothing saved", saved == n0);
+        tap(BTN_SAVE);
+        later(100u);
+        check("  SAVE tapped: saved", saved == n0 + 1u);
+        oct0 = octave;
+        held_down(BTN_OCT_DOWN, 40u);
+        tap(BTN_SEL);
+        held_up(BTN_OCT_DOWN);
+        later(100u);
+        check("  OCT- held, SEL tapped, OCT- let go: the octave stays (another button)", octave == oct0);
+        held_down(BTN_GLO, 40u);
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        held_up(BTN_GLO);
+        later(100u);
+        check("  GLO held, a black key, GLO let go: the settings stay shut (a key)", page == PAGE_SEQ);
+        held_down(BTN_ARP, 40u);
+        ok = seq_fill == 1u;
+        enc(1, 1);
+        held_up(BTN_ARP);
+        later(100u);
+        check("  ARP held (a fill), ALGO turned, ARP let go: the fill ends, not latched", ok && seq_fill == 0u);
+        tap(BTN_ARP);
+        later(100u);
+        check("  ARP tapped: the fill latched to the end of the pass", seq_fill == 2u);
+        ct_reset();
+    } else
+        check("MODERN tap rule: the drum grid opens", 0);
+
+    /* held its layer's moment and let go: nothing, where no layer shows too (finding 8) */
+    if (ct_enter(HS_ROLL, 0)) {
+        n0 = saved;
+        held_down(BTN_SAVE, HL_VIEW_MS + 200u);
+        held_up(BTN_SAVE);
+        later(100u);
+        check("MODERN tap rule: SAVE held 0.8 s on the piano roll (no layer there): nothing saved", saved == n0);
+    }
+    if (ct_enter(HS_STEP, 0)) {
+        run = eng_transport_running();
+        n0 = saved;
+        held_down(BTN_PLAY, HL_VIEW_MS + 200u);
+        held_up(BTN_PLAY);
+        later(100u);
+        held_down(BTN_SAVE, HL_VIEW_MS + 200u);
+        held_up(BTN_SAVE);
+        later(100u);
+        check("MODERN tap rule: PLAY and SAVE held 0.8 s in step record: the transport as it was, nothing saved",
+              eng_transport_running() == run && !seq_rec && saved == n0 && sr_on);
+        s0 = sr_k;
+        W = ct_white(0);
+        ct_key(W, 1);
+        later(HL_VIEW_MS + 200u);
+        ct_key(W, 0);
+        later(100u);
+        check("  a key held 0.8 s in step record still writes its note and moves the cursor on (D-2031, playing)", sr_k != s0);
+    }
+    if (ct_enter(HS_MENU, 0)) {
+        run = eng_transport_running();
+        held_down(BTN_PLAY, HL_VIEW_MS + 200u);
+        held_up(BTN_PLAY);
+        later(100u);
+        held_down(BTN_REC, HL_VIEW_MS + 200u);
+        held_up(BTN_REC);
+        later(100u);
+        check("MODERN tap rule: PLAY and REC held 0.8 s in the settings: the transport as it was, no take",
+              eng_transport_running() == run && !seq_rec && page == PAGE_MENU);
+        ct_reset();
+    }
+    if (ct_enter(HS_DEVICE, 0)) {
+        held_down(BTN_REC, HL_VIEW_MS + 200u);
+        held_up(BTN_REC);
+        later(100u);
+        check("MODERN tap rule: REC held 0.8 s on a device page: no take, the transport stopped", !seq_rec && !eng_transport_running());
+        ct_reset();
+    }
+
+    /* a Page button: a knob turned while it is held, its release steps no page of its list */
+    if (ct_page_button()) {
+        s0 = pg_list_step;
+        held_down(5, 40u);
+        enc(3, 1);
+        held_up(5);
+        later(100u);
+        check("MODERN tap rule: a Page button held, K2 turned, let go: its list's page stays", pg_list_btn == 3
+              && pg_list_step == s0 && !pg_list_peek);
+        ct_reset();
+    }
+
+    /* the keys: a drum step and a SONG entry switch on a tap only (finding 5) */
+    if (ct_enter(HS_DRUM, 0)) {
+        int a0, b0;
+        W = ct_white(2);
+        W2 = ct_white(5);
+        a0 = tr_on(2u);
+        ct_key(W, 1);
+        later(HL_VIEW_MS + 200u);
+        ct_key(W, 0);
+        later(100u);
+        check("MODERN tap rule: a drum step held 0.8 s to look at it, let go: not switched", tr_on(2u) == a0);
+        ct_key(W, 1);
+        tap(BTN_PLAY);
+        run = eng_transport_running();
+        ct_key(W, 0);
+        later(100u);
+        check("  a drum step held, PLAY tapped to hear it, the step let go: the music starts, the step not switched",
+              run && tr_on(2u) == a0);
+        tap(BTN_PLAY);
+        later(100u);
+        ct_key(W, 1);
+        ct_key(W, 0);
+        later(100u);
+        check("  a drum step tapped: switched", tr_on(2u) != a0);
+        a0 = tr_on(2u);
+        b0 = tr_on(5u);
+        ct_key(W, 1);
+        ct_key(W2, 1);
+        ct_key(W, 0);
+        ct_key(W2, 0);
+        later(100u);
+        check("  two step keys rolled (the second pressed before the first is let go): both switched (the owner's 1.9.0 check)",
+              tr_on(2u) != a0 && tr_on(5u) != b0);
+        ct_reset();
+    }
+    if (ct_enter(HS_SONG, 0)) {
+        W = ct_white(0);
+        s0 = tr_song();
+        ct_key(W, 1);
+        later(HL_VIEW_MS + 200u);
+        ct_key(W, 0);
+        later(100u);
+        check("MODERN tap rule: a SONG entry held 0.8 s, let go: the song unchanged", tr_song() == s0);
+        ct_key(W, 1);
+        ct_key(ct_black(1), 1);
+        ct_key(ct_black(1), 0);
+        ct_key(W, 0);
+        later(100u);
+        check("  a SONG entry held, a black key pressed meanwhile, the entry let go: the song unchanged", tr_song() == s0);
+        ct_key(W, 1);
+        ct_key(W, 0);
+        later(100u);
+        check("  a SONG entry tapped: switched", tr_song() != s0);
+        ct_reset();
+    }
+    cfg.layout = 0;
+}

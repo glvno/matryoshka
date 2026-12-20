@@ -10,8 +10,9 @@ import type { Layout } from '../controls-layout.ts';
  *  the list on screen, ALGO turns sideways to its next page (D-1932); SEQ jumps to STEPS (on STEPS to SONG), ENV on either to
  *  TRACKS and back (D-1981); HOME back, else to the first device page. A verb button held + black key n acts on thing n of the page on
  *  screen, + white key n on place n (dev_key, copy_key, hand ..); OCT under it shows the next things (page_keys), back to the
- *  first when it is let go. A button's own job happens on its release after a tap ('unless'); held until its layer shows,
- *  its release does nothing (held_ui.c marks it used); combinations act at once. A knob turn needs at most one held control
+ *  first when it is let go. A button's own job happens on its release after a tap ('unless'); anything else pressed or turned
+ *  meanwhile, or a hold until its layer's moment, and its release does nothing (panel.c tap_use, D-2041); combinations act
+ *  at once. A knob turn needs at most one held control
  *  (owner, 2026-12-14; checkOneHeld) */
 export const MODERN: Layout = {
   key: 'modern',
@@ -64,8 +65,6 @@ export const MODERN: Layout = {
     { on: 'release PLAY', fire: 'play', uses: 'unless', rows: ['play'], inside: ['sr-live'] },
   ],
   knobs: [
-    // (PLAY held + any knob: the knob does its job and PLAY's release then does nothing of its own, D-1917, #2048)
-    { on: 'turn SELECT ALGO K1-K4 PRESET', held: 'PLAY', fire: 'none', uses: 'held' },
     { on: 'turn K1-K4', held: 'HOME', if: 'live_rec', fire: 'erase_locks', uses: 'held stop', rows: ['erase-locks'] },
     { on: 'turn PRESET', held: 'ENV', fire: 'patch', uses: 'held stop', rows: ['patch'] },
     { on: 'turn ALGO', held: 'GLO', fire: 'lay_page', uses: 'held eat' },

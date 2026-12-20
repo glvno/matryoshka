@@ -36,7 +36,6 @@ export function steps(a: Alphabet): Slice {
   const hand: Guard = `step:${hands.join('|')}`;
   const taken = (e: string): Guard => `#taken@${e}`;
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
-  const octs = a.buttons.filter((b) => b === 'OCT-' || b === 'OCT+');
   const has = (b: string) => a.buttons.includes(b);
   /** knob n lets go of the step held or in hand: EDIT's K4 SIZE doubling the pattern (its first four, or no pattern store),
    *  EDIT's K1 LOAD (ALGO turned under EDIT, a pattern store) */
@@ -59,7 +58,6 @@ export function steps(a: Alphabet): Slice {
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: plain, to: `held.${w}`, do: ['step_toggle'] },   // the other's tap first
       { on: `down ${w}`, from: hands, if: plain, to: `held.${w}`, do: ['hand_drop'] },                           // a key takes over
       { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: tie, do: ['step_tie'] },
-      ...others.map((o): Transition => ({ on: `down ${w}`, from: [`held.${o}`], if: tie, to: `held.${o}.used`, do: ['step_toggle', 'step_tie'] })),
       { on: `down ${w}`, from: hands, if: tie, to: 'none', do: ['hand_drop', 'step_tie'] },
       { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: accent, to: `held.${w}.used`, do: ['step_accent'] },
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: accent, to: `held.${w}.used`, do: ['step_toggle', 'step_accent'] },
@@ -72,17 +70,28 @@ export function steps(a: Alphabet): Slice {
       ...whites.filter((o) => next(o) === w && movers.includes(o)).map((o): Transition => ({ on: `up ${w}`, from: [`held.${o}.moved`], to: 'none' })),
     ];
   };
+  /** the events that let go of the step held, by the rules below: the pattern cleared (REC), a take begun or ended on the
+   *  roll (OCT-'s press, K4: `sem.takeFlips`), EDIT's SIZE or LOAD (drops) */
+  const flips = (e: string): Guard => (['press OCT-', 'turn K4'].includes(e) ? and(ON, '!@drum', `#sem.takeFlips@${e}`) : FALSE);
   const STEP: Region = {
     id: 'step', owner: 'S1', states: ['none', ...held, ...hands], initial: 'none',
+    timers: whites.map((w) => ({ id: `stepTap${w}`, ms: 600, states: [`held.${w}`] })),
     on: [
       ...whites.flatMap(stepOn),
       // a key with the roll's step in hand: its pitch added to the step or deleted when it is let go after a tap; held
       // while anything else was used, neither (panel_key, after the table; OU_KEYS, D-1917, D-2008)
-      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free'), do: ['hand_note'] })),
-      // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
-      // (but GLO's ONCE stopping a take on the roll lets it go, below)
-      ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`],
-        if: and(ON, knobOpen, `!#sem.takeFlips@turn ${n}`, not(drops(n)), n === 'K1' && movers.includes(w) ? not(and(k1Moves, '@move1')) : TRUE), to: `held.${w}.used` }))),
+      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free|free.b'), do: ['hand_note'] })),
+      // the tap rule (D-2041, panel.c tap_use): a knob turned, a button or a black key pressed while the step is held,
+      // under a card too, or the key held 0.6 s, and its release switches nothing (seq_held_tap = 0). (Another white key
+      // switches it at once instead: the rules above, the owner's 1.9.0 device check.) But what lets go of it, below
+      ...whites.flatMap((w): Transition[] => [
+        ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: [`held.${w}`],
+          if: and(not(flips(`turn ${n}`)), not(drops(n)), n === 'K1' && movers.includes(w) ? not(and(ON, knobOpen, k1Moves, '@move1')) : TRUE), to: `held.${w}.used` })),
+        ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: [`held.${w}`],
+          if: and(not(flips(`press ${b}`)), b === 'REC' ? not(and('clear:asking', fires('edges.clear', 'press REC'))) : TRUE), to: `held.${w}.used` })),
+        ...blacks.map((k): Transition => ({ on: `down ${k}`, from: [`held.${w}`], to: `held.${w}.used` })),
+        { on: `after stepTap${w}`, from: [`held.${w}`], to: `held.${w}.used` },
+      ]),
       // EDIT's SIZE or LOAD: no step held, the white key still down (its release then switches nothing)
       ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: [...held, ...hands], if: drops(n), to: 'none' })),
       // K1 on the step in hand: its note a step on, the step in hand with it (vp_shift); a step past W2's is off the keys
@@ -95,9 +104,6 @@ export function steps(a: Alphabet): Slice {
           { on: 'turn K1', from: [`held.${w}.moved`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.used` },
         ]),
       ] : []),
-      // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
-      ...octs.flatMap((o): Transition[] => whites.map((w) => ({ on: `release ${o}`, from: [`held.${w}`], if: fires('edges.micro', `release ${o}`), to: `held.${w}.used` }))),
-      ...(a.buttons.includes('ARP') ? whites.map((w): Transition => ({ on: 'press ARP', from: [`held.${w}`], if: fires('edges.ratchet_btn', 'press ARP'), to: `held.${w}.used` })) : []),
       ...(a.buttons.includes('HOME') ? [{ on: 'release HOME', from: hands, if: fires('edges.hand_drop', 'release HOME'), to: 'none' }] : []),
       // a take begun or ended on the roll (S6): its keyboard comes or goes, the step held or in hand let go (seq_poll)
       ...['release REC', 'release PLAY', 'press OCT-', 'turn K4'].filter((e) => [...a.buttons, ...a.knobs].includes(e.split(' ')[1]))
@@ -113,12 +119,22 @@ export function steps(a: Alphabet): Slice {
    *  the roll alone, the one place it is read (a step comes into hand there only by SEL, a press, with its key taken) */
   const anyKey: Guard = or(...a.keys.map((k) => `${k.id}:down`));
   const ROLL: Guard = and(ON, '!@drum');
+  // (the tap rule, D-2041: a turn under a card too, and a hold of 0.6 s since the last key went down, panel.c tap_use; each
+  // key that goes down free starts that time again, so free and free.b take turns)
+  const FREE = ['free', 'free.b'];
   const HKEYS: Region = {
-    id: 'hkeys', owner: 'S1', states: ['free', 'used'], initial: 'free',
+    id: 'hkeys', owner: 'S1', states: [...FREE, 'used'], initial: 'free',
+    timers: [{ id: 'keysTap', ms: 600, states: ['free'], paused: not(anyKey) }, { id: 'keysTapB', ms: 600, states: ['free.b'], paused: not(anyKey) }],
     on: [
-      ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: ['free'], if: and(ROLL, anyKey), to: 'used' })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['free'], if: and(ROLL, anyKey, knobOpen), to: 'used' })),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['free'], if: and(ROLL, taken(`down ${k.id}`)), to: 'used' })),
+      ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: FREE, if: and(ROLL, anyKey), to: 'used' })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: FREE, if: and(ROLL, anyKey), to: 'used' })),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: FREE, if: and(ROLL, taken(`down ${k.id}`)), to: 'used' })),
+      ...a.keys.flatMap((k): Transition[] => [
+        { on: `down ${k.id}`, from: ['free'], if: not(and(ROLL, taken(`down ${k.id}`))), to: 'free.b' },
+        { on: `down ${k.id}`, from: ['free.b'], if: not(and(ROLL, taken(`down ${k.id}`))), to: 'free' },
+      ]),
+      { on: 'after keysTap', from: ['free'], if: ROLL, to: 'used' },
+      { on: 'after keysTapB', from: ['free.b'], if: ROLL, to: 'used' },
       { on: 'always', from: ['used'], if: not(anyKey), to: 'free' },
     ],
   };
@@ -202,7 +218,7 @@ export function steps(a: Alphabet): Slice {
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
       // (a key down on the roll with no step in hand: a note, so K1..K4 and ARP only say SELECT A STEP, D-2036)
       'cond.roll_key': and(ON, '!@drum', 'step:none', or(...a.keys.map((k) => `${k.id}:down`))),
-      'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
+      'sem.rowKey': `!rowkey:none`,
       // (a take stopped here goes back to step record, S6)
       'sem.takeBack': ON,
       // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)

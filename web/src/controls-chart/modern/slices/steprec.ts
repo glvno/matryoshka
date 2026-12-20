@@ -84,7 +84,7 @@ export function steprec(a: Alphabet): Slice {
     defs: {
       'cond.sr': ON, 'cond.sr_roll': and(ON, '!@drum'), 'cond.sr_mapless': and(ON, '!@drum'), 'cond.step_on': ON, 'cond.module': ON,
       'cond.drum': and(ON, '@drum'), 'cond.roll': and(ON, '!@drum'), 'cond.undo': ON,
-      'sem.recMoment': ON, 'sem.arpAnswers': 'srclear:asking',
+      'sem.arpAnswers': 'srclear:asking',
       // (the keys play into the chord, not notes)
       ...Object.fromEntries(keys.map((k) => [`slice.keys@down ${k}`, and(ON, noHelp)])),
       // the held layers in step record (controls.h HL_START for STEP RECORD)
