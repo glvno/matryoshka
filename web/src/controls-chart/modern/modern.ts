@@ -54,6 +54,9 @@ const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, 
  *  K4 the layer's page is read by nothing, which halves the `layers` chart (format.ts withoutObservers) */
 const SLICE_KNOBS: Record<string, (g: string) => string[]> = {
   S4: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
+  // (step record: K1 with OCT- held the micro timing on the roll (D-2010), else nothing, as K4 does; K2 stands for K3,
+  // the cursor step's velocity and length on the roll)
+  S5: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'tempo' ? ['K4'] : []), 'PRESET'],
 };
 
 /** the charts by name: 'S1', 'S1/play' .. (a slice alone with a group), 'S1+S2', 'S1+S2/glo' .. (joined) */
