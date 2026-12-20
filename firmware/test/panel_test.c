@@ -8084,6 +8084,7 @@ int main(void)
     roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
     roll_jump_suite();                                  /* (SEL + a black key on the roll: roll_fix_test.h) */
+    roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
     save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */

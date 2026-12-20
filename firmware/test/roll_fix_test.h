@@ -211,3 +211,40 @@ static void roll_jump_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* OCT- held + K1 on any selected step, both grids: its micro timing, K1's cell MICRO (the owner 2026-12-20, D-2021) */
+static void roll_micro_suite(void)
+{
+    int mod, oct0, g;
+    uint32_t k = (uint32_t)CT_STEP, p, x;
+    char bar[256];
+    cfg.layout = 1;
+    for (g = 0; g < 2; g++) {
+        if (ct_load(g ? "808 KIT" : "BASIC POLY")) {
+            check("MODERN micro: the patch loads", 0);
+            return;
+        }
+        ct_seq(0, 0, 0);
+        mod = seq_module();
+        if (seq_map() < 0)
+            seq_roll_aim(mod);
+        p = seq_grid_note(seq_map(), seq_row);
+        rs_hand(k);
+        oct0 = octave;
+        ct_down(BTN_OCT_DOWN);
+        enc(2, 3);
+        later(100u);
+        hl_bar_text(bar, sizeof bar);
+        ct_up(BTN_OCT_DOWN);
+        later(100u);
+        x = eng_steps_time((uint32_t)mod, k, p);
+        check(g ? "MODERN drum grid, a step selected: OCT- held + K1 three clicks, the note 3/24 late, K1's cell MICRO +3/24, "
+                  "the octave kept" : "MODERN roll, a step selected: OCT- held + K1 three clicks, the note 3/24 late, K1's cell "
+                  "MICRO +3/24, the octave kept",
+              hand_on() && x && ENG_TIME_MICRO(x) == 3 && strstr(bar, "MICRO") && strstr(bar, "+3/24") && octave == oct0);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}
