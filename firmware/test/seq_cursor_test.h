@@ -187,7 +187,7 @@ static void seq_cursor_suite(void)
     check("  PRESET on the last track: round to the first (the drum grid), armed", seq_trk == 0u && seq_map() >= 0
           && seq_mod_armed(mod));
 
-    /* one track: ONE TRACK */
+    /* one track: PATTERNS: HOLD PLAY */
     if (!ct_load("808 KIT")) {
         ct_seq(0, 0, 0);
         later(NUDGE_MS + 100u);
@@ -195,8 +195,8 @@ static void seq_cursor_suite(void)
         later(100u);
         n = band_dashes(&lit);
         held_snap("sc-one-track");
-        check("  a patch of one Steps track: PRESET says ONE TRACK, the track stays; one dash in the band, lit (D-1997)",
-              seq_trk == 0u && msg_until && !strcmp(msg_text, MSG_ONE_TRACK) && n == 1u && lit == 0);
+        check("  a patch of one Steps track: PRESET says PATTERNS: HOLD PLAY, the track stays; one dash in the band, lit "
+              "(D-1997, D-2004)", seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD PLAY") && n == 1u && lit == 0);
         later(NUDGE_MS + 100u);
     }
 

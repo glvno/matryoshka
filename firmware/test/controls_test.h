@@ -212,7 +212,7 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
         return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
     case CE_TRACK: return a->trk != b->trk || (eng_steps_count() == 1 && a->msg_sum != b->msg_sum);   /* (MODERN's PRESET, one
-                                                         * track: ONE TRACK, D-1997) */
+                                                         * track: PATTERNS: HOLD PLAY, D-1997, D-2004) */
     case CE_PATTERN: return a->pattern != b->pattern;
     case CE_ACCENT: return a->acc_n != b->acc_n;
     case CE_TIE: return a->len_sum != b->len_sum;

@@ -742,7 +742,7 @@ const MODERN_ONLY: ControlRow[] = [
   { id: 'song-pages', gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a place a click', sheet: { song: 21 }, effect: 'entry',
     help: 'on SONG: the cursor, a sky column, a place a click up to one after the last entry (then the first), as on STEPS; past place 16 the grid shows 17-32' },
   { id: 'track-preset', gesture: { do: [E('PRESET')] }, does: 'track', plain: 'the next track, armed', sheet: { drum: 95, roll: 87 }, effect: 'track',
-    help: 'on STEPS: the next or previous Steps track, armed as it shows (the same list as TRACKS’, round from the last to the first); its name, arm circle and a dash per track in the band under the grid. A patch of one track says ONE TRACK',
+    help: 'on STEPS: the next or previous Steps track, armed as it shows (the same list as TRACKS’, round from the last to the first); its name, arm circle and a dash per track in the band under the grid. A patch of one track says PATTERNS: HOLD PLAY',
     strip: 'show and arm the next track' },
   { id: 'song-cursor-key', gesture: { do: [WHITE] }, does: "toggle row's entry n", plain: 'entry n plays the selected row’s pattern', sheet: { song: 18 }, effect: 'entry_switch',
     help: 'on SONG, on its release: white key n is entry n of the 16 on screen. An entry of another row now plays the selected row’s pattern, its shift and times kept; an entry of the selected row is deleted and the later ones close up; a key past the last entry adds entries up to it, all the selected row’s with the knob row’s SHIFT and TIMES. Held, the knob row is its entry’s, and turning a knob means its release switches nothing. Presses one after another are one undo' },

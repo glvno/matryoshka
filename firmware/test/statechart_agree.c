@@ -318,7 +318,7 @@ static void setup(const char *fixture)
         {
             const uint8_t *l;
             printf("F lfoList %d\n", eng_button_kind(3) == ENG_BTN_PAGE && pages_list(3, &l) > 0);
-        }   /* (PRESET on STEPS: another track, or ONE TRACK, D-1997) */
+        }   /* (PRESET on STEPS: another track, or PATTERNS: HOLD PLAY, D-1997) */
     }
 }
 
