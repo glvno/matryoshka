@@ -64,7 +64,11 @@ export const CHARTS: Record<string, Chart> = { mini: MINI };
 for (const g of Object.keys(GROUPS)) {
   const suffix = g ? `/${g}` : '';
   for (const [id, sl] of Object.entries(SLICES)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id} alone, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g, id), (a) => [sl(a)], true);
-  CHARTS['S1+S2' + suffix] = chart('S1+S2' + suffix, `MODERN S1 and S2 joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g), (a) => [steps(a), tracks(a)]);
+  // (SONG, S4, enters TRACKS too: ENV there opens it with back:song, which nothing in S1 + S2 reaches. The joined chart
+  // starts there as well, as S4 hands it over, and HOME's way back to SONG counts as a way home: SONG's own HOME goes to
+  // the home page (S4's charts prove it). Until step 10's join check adds every exit's state to the slice it enters)
+  CHARTS['S1+S2' + suffix] = chart('S1+S2' + suffix, `MODERN S1 and S2 joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g),
+    (a) => { const t = tracks(a); return [steps(a), { ...t, starts: [...(t.starts ?? []), t.entries.fromSong], homeVia: [...(t.homeVia ?? []), 'S4:back'] }]; });
 }
 
 /** a chart with all fourteen buttons, too big to explore: the independence check reads its rules (independence.ts) */
