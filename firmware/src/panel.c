@@ -43,7 +43,8 @@ static uint8_t home_turned;                   /* PRESET turned the patch, or K1.
  * pressed while it was held; both down opens the controls sheet. The bits (matrix ids 0, 1) of the OCTs whose release
  * does nothing; MODERN's SAVE and GLO used since their press (OU_*: their release then does nothing of its own) */
 static uint8_t oct_used;
-static uint32_t oct_t0;                             /* MODERN: fm1_ms of the last OCT press (held past HL_VIEW_MS: used) */
+static uint32_t oct_t0;                             /* MODERN: fm1_ms of the last OCT press, a card up or not (held past
+                                                     * HL_VIEW_MS: used) */
 #define OU_SAVE 0x40u
 #define OU_GLO 0x80u
 
@@ -1583,9 +1584,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             if ((hl_cand == HL_REC ? page == PAGE_SEQ : hl_cand == HL_GLO && page != PAGE_MENU) && fm1_ms - hl_t0 >= HL_VIEW_MS)
                 bind_mark(HL_BTN[hl_cand]);         /* (REC held alone on STEPS, GLO off the menu, past its layer's moment,
                                                      * shown or not: its release does nothing, D-1948) */
-            if (p & OCT_BTNS)
-                oct_t0 = fm1_ms;
-            else if ((panel_held & OCT_BTNS) && fm1_ms - oct_t0 >= HL_VIEW_MS)
+            if ((panel_held & OCT_BTNS) && fm1_ms - oct_t0 >= HL_VIEW_MS)
                 oct_used |= (uint8_t)(panel_held & OCT_BTNS);   /* (an OCT held as long: its release no octave either) */
             ring_poll();
             erase_poll();
@@ -2045,6 +2044,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         }
     }
     if (p & OCT_BTNS) {                             /* an OCT down while the other is (or both at once): the pair (D-245) */
+        oct_t0 = fm1_ms;                            /* (MODERN: its 0.6 s from here, under a card too, D-2016) */
         if ((panel_held & OCT_BTNS) == OCT_BTNS) {
             oct_used |= (uint8_t)OCT_BTNS;          /* (both OCTs used; MODERN's SAVE and GLO marks kept) */
             pair = !(panel_held >> BTN_HOME & 1u);  /* (HOME held: 3.5MM OUT's hold instead, out_combo) */
