@@ -1262,6 +1262,7 @@ static void lay_unlock(int tapped)
     uint32_t b = bind_btn(lay_lock_bit);
     if (!lay_lock_bit)
         return;
+    lay_msg_end();
     lay_lock_bit = 0;
     panel_held &= ~(1u << b);
     if (tapped)
@@ -1754,6 +1755,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             memcpy(nm, &HL_NAMES[4u * (uint32_t)b], 4);
             put(put(m, nm), " LOCKED: HOME AGAIN CLOSES")[0] = 0;
             ui_msg(m, 2000);
+            g1s.lock_until = msg_until;
             break;
         }
         BF_CASE(BF_EDGES_UNDO_ONLY) seq_undo_only(0); break;
@@ -2507,6 +2509,7 @@ static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm
 }
 static void panel_draw_now(void)
 {
+    int win;
     if (hl_b == HL_NONE && hs_want())               /* (MODERN: a step taken in hand this pass: its bar opens before the page
                                                      * draws, so the frame shows it and not the grid's hint under it) */
         (void)hl_poll();
@@ -2527,18 +2530,7 @@ static void panel_draw_now(void)
         } else
             ui_msg_clear();
     }
-    if (lcd_win_due) {                              /* a held layer's side went or shrank (held_ui.c hl_set, D-1972): the
-                                                     * page where it was, alone (a whole redraw due: that) */
-        if (!ui_full && !booting) {
-            lcd_win = 1;
-            view_draw(1);
-            lcd_win = 0;
-        }
-        lcd_win_due = 0;
-        lcd_win_kx = 240u;
-        lcd_win_ky1 = OVL_SY0;
-        lcd_win_by = 240u;
-    }
+    win = lcd_win_due && !ui_full && !booting;     /* (a whole redraw due: that instead) */
     if (ui_full) {                                  /* (a message still on show, such as the boot's, stays) */
         uint32_t left = msg_until && fm1_ms < msg_until ? msg_until - fm1_ms : 0u;
         ui_full = 0;
@@ -2555,6 +2547,20 @@ static void panel_draw_now(void)
         ui_dirty = 0;
         view_draw(full);
         leds_octave();                              /* (the bank, the page, the focus or the patch may have changed) */
+    }
+    if (lcd_win_due) {                              /* a held layer's side went or shrank (held_ui.c hl_set, D-1972): the
+                                                     * page where it was, alone, after the page's own changes: the window
+                                                     * draws the page's lines as drawn, so one changed this pass, drawn
+                                                     * through it first, stayed old outside it */
+        if (win) {
+            lcd_win = 1;
+            view_draw(1);
+            lcd_win = 0;
+        }
+        lcd_win_due = 0;
+        lcd_win_kx = 240u;
+        lcd_win_ky1 = OVL_SY0;
+        lcd_win_by = 240u;
     }
     if (ctl_modern && !help_on)
         toast_over();                               /* (PRESET's toast over STEPS and SONG, after their draw, D-1934) */

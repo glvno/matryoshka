@@ -777,6 +777,14 @@ static void hl_set(uint32_t sides)
     hl_due = (uint8_t)sides;
 }
 
+/* MODERN: the lock's message, still on show, ends as the layer is used or closes, so the header it covers is drawn at the
+ * next frame, only its own sections (the feedback audit's 4 and 7) */
+static void lay_msg_end(void)
+{
+    if (msg_until && msg_until == g1s.lock_until)
+        msg_until = fm1_ms;
+}
+
 static void hl_close(void)
 {
     if (hl_b == HL_NONE)
@@ -811,6 +819,7 @@ static void hl_show_now(void)
  * HOME + a key (a palette key held to save) still opens the palette alone, as D-942 does */
 static void hl_combo(uint32_t keep)
 {
+    lay_msg_end();                                  /* (a locked layer's button is not in panel_held under a knob or a key) */
     if (hl_cand == HL_NONE || !(panel_held >> HL_BTN[hl_cand] & 1u))
         return;
     if (hl_b == HL_NONE || hl_b == HL_STEP) {       /* (its layer not open: it opens no more this hold) */

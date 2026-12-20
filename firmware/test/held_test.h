@@ -1603,6 +1603,70 @@ static void held_lock_suite(void)
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
 }
+/* MODERN: what a locked layer's message covers, and what its sides leave, is drawn at the next frame, in part (the feedback
+ * audit's 4 and 7). SEL locked as the audit locks it (SEL, HOME, SEL let go, HOME let go, 20 ms apart), then: HOME again
+ * on a drum grid, the sides and LOCKED gone; PRESET on SONG, the next song in the header; SEL + a black key on the roll,
+ * its pitch in the header and the roll. A knob or a key finds the locked button out of panel_held, as main.c's knobs_poll
+ * and keys_poll leave it. Last, SEL held past its layer on SONG (not locked) + PRESET: the layer closes as the song
+ * changes, and the rows it never covered are the new song's too */
+static void lock_redraw_suite(void)
+{
+    static const uint32_t ST[4] = {HS_DRUM, HS_SONG, HS_ROLL, HS_SONG};
+    static const char *const NM[4] = {"SEL locked, STEPS, drum grid: HOME again drops the layer's sides and LOCKED",
+                                      "SEL locked, SONG: PRESET drops LOCKED, the header names the next song",
+                                      "SEL locked, the roll: SEL + a black key drops LOCKED, its pitch shown",
+                                      "SEL held on SONG, its layer up: PRESET closes it, every row the next song's"};
+    char m[300];
+    uint32_t i, sends, stale;
+    int in, before, after;
+    cfg.layout = 1;
+    for (i = 0; i < 4u; i++) {
+        in = ct_enter(ST[i], 0);
+        later(NUDGE_MS + 100u);
+        ui_full = 1;                                    /* (the fixture's notes, put in directly, on screen) */
+        loop();
+        if (i < 3u) {
+            held_down(BTN_SEL, 20u);
+            held_down(BTN_HOME, 20u);
+            held_up(BTN_SEL);
+            later(20u);
+            held_up(BTN_HOME);
+            later(20u);
+            before = lay_lock_bit != 0u && hl_b == HL_SEL && on_screen("SEL LOCKED");
+        } else {
+            held_down(BTN_SEL, HL_VIEW_MS + 100u);
+            before = hl_b == HL_SEL && !lay_lock_bit;
+        }
+        fb_watch_reset();
+        if (i == 0u) {
+            panel_held |= 1u << BTN_HOME;
+            panel_edges(1u << BTN_HOME, 0);
+            later(10u);
+        } else {
+            panel_held &= ~lay_lock_bit;
+            if (i == 2u)
+                ct_key(ct_black(1), 1);
+            else
+                enc(6, 1);
+        }
+        sends = fb_sends_in(0, 0, 240u, 240u);
+        after = !on_screen("LOCKED") && (i ? i < 3u || hl_b == HL_NONE : !lay_lock_bit && hl_b == HL_NONE);
+        stale = fb_stale();
+        snprintf(m, sizeof m, "MODERN, %s at the next frame, in part (%u pixels sent), nothing stale (%u)", NM[i],
+                 (unsigned)sends, (unsigned)stale);
+        check(m, in && before && after && sends && sends < 240u * 240u && !stale);
+        if (i == 0u)
+            held_up(BTN_HOME);
+        else if (i == 3u)
+            held_up(BTN_SEL);
+        else {
+            if (i == 2u)
+                ct_key(ct_black(1), 0);
+            tap(BTN_HOME);
+        }
+        later(NUDGE_MS + 100u);
+    }
+}
 /* the header's dash row under section k (0 the first, 1 the second): its colour in the middle of the section's dashes */
 static uint16_t hd_dash(uint32_t k)
 {
@@ -2007,6 +2071,7 @@ static void held_modern_suite(void)
     check(m, entries > 0u && shown == entries && !bad);
     held_ring_suite();
     held_lock_suite();
+    lock_redraw_suite();
     cfg.layout = 0;
     ct_reset();
 }
