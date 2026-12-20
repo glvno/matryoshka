@@ -112,6 +112,7 @@ static uint8_t erase_note, erase_pos = 0xFFu;   /* .. its pitch, the step it las
 static ppage_t pg_vp;
 static void vp_release(void);
 static int vp_k(void);
+static uint32_t vp_word(int mod, int k);
 static int hand_on(void);
 static int8_t song_hand = -1;           /* MODERN's SONG: the entry in hand (SEL + its white key, D-1930's rule), -1 none */
 static int seq_caps_on(void);
@@ -1582,21 +1583,33 @@ static void seq_cond(int32_t clicks)
  * MICRO +5/24 (OFF at x1 and 0) */
 static void seq_timing(int32_t ratchet_clicks, int32_t micro_clicks)
 {
-    int mod = seq_module(), map = seq_map();
-    uint32_t w, x, note, r;
+    int mod = seq_module(), map = seq_map(), roll = ctl_modern && map < 0;
+    uint32_t w, x, note, r, on[4] = {0, 0, 0, 0};
     int32_t m;
     char msg[24], num[8], *p;
-    if (mod < 0 || seq_held < 0 || !(w = seq_grid_held(map, mod)))
-        return;
+    if (mod < 0 || seq_held < 0 || (roll && !vp_word(mod, seq_held)) || !(w = seq_grid_held(map, mod)))
+        return;                                  /* (MODERN's roll: the step's own notes alone, none added) */
     seq_held_tap = 0;                            /* (the step used: its release switches nothing) */
     note = (w >> 12) & 127u;
     x = eng_steps_time((uint32_t)mod, (uint32_t)seq_held, note);
     r = (uint32_t)clampi((int32_t)(x ? ENG_TIME_RATCHET(x) : 1u) + ratchet_clicks, 1, (int32_t)ENG_HITS_FLAM);
     m = clampi((x ? ENG_TIME_MICRO(x) : 0) + micro_clicks, -MICRO_MAX, MICRO_MAX);
-    if (eng_steps_time_set((uint32_t)mod, (uint32_t)seq_held, note, r, m) < 0) {
-        ui_msg("TRACK FULL: 256 NOTES", 1500);
-        return;
+    on[note >> 5] = 1u << (note & 31u);
+    if (roll && ratchet_clicks) {                /* (ARP on the roll: every note on the step takes that ratchet) */
+        const uint32_t *ws;
+        int i, nn = eng_steps_notes((uint32_t)mod, &ws);
+        for (i = 0; i < nn; i++)
+            if ((ws[i] & 63u) == (uint32_t)seq_held && (ws[i] >> 19 & 127u))
+                on[ws[i] >> 17 & 3u] |= 1u << (ws[i] >> 12 & 31u);
     }
+    for (note = 0; note < 128u; note++)
+        if (on[note >> 5] >> (note & 31u) & 1u) {
+            x = eng_steps_time((uint32_t)mod, (uint32_t)seq_held, note);
+            if (eng_steps_time_set((uint32_t)mod, (uint32_t)seq_held, note, r, ratchet_clicks ? (x ? ENG_TIME_MICRO(x) : 0) : m) < 0) {
+                ui_msg("TRACK FULL: 256 NOTES", 1500);
+                return;
+            }
+        }
     seq_sync(mod);
     if (ratchet_clicks && r == ENG_HITS_FLAM)
         p = put(msg, "FLAM");
@@ -5317,8 +5330,8 @@ static void vp_unhold(int h)
     if (h)
         seq_held = -1;
 }
-/* the held step's note the knobs edit: the selected row's (a drum grid), the roll's selected pitch, else the step's
- * longest (step record on the roll); 0 none */
+/* the held step's note the knobs and ARP edit: the selected row's (a drum grid), the roll's selected pitch, else the
+ * step's longest (the roll, the row aimed at it); 0 none */
 static uint32_t vp_word(int mod, int k)
 {
     int map = seq_map();
@@ -5327,7 +5340,7 @@ static uint32_t vp_word(int mod, int k)
         return 0;
     if ((w = eng_steps_note((uint32_t)mod, (uint32_t)k, seq_grid_note(map, seq_row))) != 0u || map >= 0)
         return w;
-    if (sr_on && (w = sr_step_main(mod, sr_k)) != 0u)
+    if ((w = sr_step_main(mod, (uint32_t)k)) != 0u)
         seq_roll_show((int32_t)((w >> 12) & 127u), 0);   /* (the roll's row on it: K1 moves it) */
     return w;
 }
