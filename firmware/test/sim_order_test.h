@@ -168,3 +168,42 @@ static void roll_key_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* PRESET turned while PLAY is already held, where PRESET picks no pattern (D-2004): the bar sends the owner to the black
+ * keys, not to PLAY (the rerun: PATTERNS: HOLD PLAY read as wrong with PLAY held, roll-drums-1) */
+static void preset_play_suite(void)
+{
+    int ok;
+    cfg.layout = 1;
+    if (ct_load("808 KIT")) {
+        check("MODERN PRESET + PLAY: 808 KIT loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_PLAY, 50u);
+    enc(6, 1);
+    later(100u);
+    ok = seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: BLACK KEYS");
+    held_up(BTN_PLAY);
+    later(100u);
+    check("MODERN STEPS, one track: PLAY held + PRESET says PATTERNS: BLACK KEYS, and PLAY's release starts nothing (D-1997, "
+          "D-2004, #2048)", ok && !eng_transport_running());
+    later(1600u);
+    enc(6, 1);
+    later(100u);
+    check("  PRESET alone still says PATTERNS: HOLD PLAY", msg_until && !strcmp(msg_text, "PATTERNS: HOLD PLAY"));
+    later(1600u);
+    tap(BTN_ENV);
+    later(1600u);
+    ok = page == PAGE_ENV;
+    held_down(BTN_PLAY, 50u);
+    enc(6, 1);
+    later(100u);
+    ok = ok && msg_until && !strcmp(msg_text, "PATTERNS: BLACK KEYS");
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  TRACKS: PLAY held + PRESET says PATTERNS: BLACK KEYS too", ok && !eng_transport_running() && eng_pattern() == 0);
+    cfg.layout = 0;
+    ct_reset();
+}

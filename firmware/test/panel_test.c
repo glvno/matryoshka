@@ -8099,6 +8099,7 @@ int main(void)
     key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
     save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
     roll_key_suite();                                   /* (a key held on the roll + K1..K4 or ARP: nothing, D-2036: sim_order_test.h) */
+    preset_play_suite();                                /* (PLAY held + PRESET where it picks no pattern: the black keys: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */

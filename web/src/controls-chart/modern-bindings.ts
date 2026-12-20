@@ -76,7 +76,8 @@ export const MODERN: Layout = {
       rows: ['shift', 'shift-row', 'swing-note', 'pattern-double', 'pattern-load', 'pattern-new'] },
     { on: 'pass', pages: ['menu'], fire: 'menu_knobs', inside: ['menu-areas', 'menu-pages', 'menu-scroll'] },
     // (PRESET the level above the grid: STEPS the track, armed as it shows; SONG the song shown, D-1997. TRACKS loads
-    // nothing: PATTERNS: HOLD PLAY; PLAY + a black key picks the pattern or the song, the owner 2026-12-18)
+    // nothing: PATTERNS: HOLD PLAY, PLAY held PATTERNS: BLACK KEYS; PLAY + a black key picks the pattern or the song, the owner
+    // 2026-12-18, D-2004)
     { on: 'turn PRESET', pages: ['seq', 'song'], fire: 'level', uses: 'stop', rows: ['track-preset', 'song-preset'] },
     { on: 'turn PRESET', pages: ['env'], fire: 'no_presets', uses: 'stop' },
     { on: 'turn PRESET', pages: ['device'], fire: 'device_preset', uses: 'stop', rows: ['device-presets'] },

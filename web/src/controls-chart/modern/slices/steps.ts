@@ -218,7 +218,7 @@ export function steps(a: Alphabet): Slice {
       'keys.step_record_at': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'at' } }, { if: 'transport:running', exit: { slice: 'S5', entry: 'atRun' } }],
       // (PLAY + a black key: that pattern, the owner 2026-12-18)
       'keys.loop_key': 'pattern n',
-      // (PRESET: the next track, armed, a step held or in hand let go; one track: PATTERNS: HOLD PLAY, nothing changes, D-1997, D-2004)
+      // (PRESET: the next track, armed, a step held or in hand let go; one track: PATTERNS: HOLD PLAY, PLAY held PATTERNS: BLACK KEYS, nothing changes, D-1997, D-2004)
       'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
