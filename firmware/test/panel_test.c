@@ -609,6 +609,7 @@ static uint32_t panel_buttons_at(void)
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
 #include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
+#include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
 #include "page_peek_test.h"                         /* MODERN: HOME while a Page button peeks (the statechart's S3) */
@@ -8083,6 +8084,7 @@ int main(void)
     roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
+    key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */
