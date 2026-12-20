@@ -8072,6 +8072,7 @@ int main(void)
     modern_rest_suite();                                /* (MODERN step record: LFO a rest or a tie, the owner 2026-12-19) */
     hand_roll_suite();                                  /* (MODERN: a step in hand on the roll, a key edits its notes, the owner 2026-12-19) */
     head_dash_suite();                                  /* (D-1954: every header section's dash row) */
+    sb_menu_suite();                                    /* (D-232: sandbox mode begun in the settings goes back to its page) */
     toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
     card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
     song_suite();                                       /* (MODERN's SONG page: song_test.h) */

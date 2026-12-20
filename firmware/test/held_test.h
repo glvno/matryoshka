@@ -1613,6 +1613,29 @@ static uint16_t hd_dash(uint32_t k)
     x1 = (uint32_t)((k ? h.xs : h.xd) - 64) >> 4;
     return px((x0 + x1) / 2u, LK_HH - 6u);
 }
+/* sandbox mode begun by the editor's LIVE while the settings show, opened from STEPS: the settings stay, and GLO's way
+ * back is the sandbox page, not STEPS, which does not open in sandbox mode (D-232) */
+static void sb_menu_suite(void)
+{
+    cfg.layout = 1;
+    ct_load_factory("909 KIT");
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    check("sandbox mode begun in the settings: GLO on STEPS opens them", page == PAGE_MENU && trail_n && trail[trail_n - 1u].page == PAGE_SEQ);
+    sandbox_live(1, fm1_ms + 20000u);
+    later(200u);
+    check("  the editor's LIVE begins sandbox mode: the settings stay", sb_on && page == PAGE_MENU);
+    tap(BTN_GLO);
+    later(NUDGE_MS + 100u);
+    check("  GLO goes back to the sandbox page, not to STEPS (D-232)", sb_on && page == 0u);
+    sandbox_live(0, 0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
 /* MODERN: every section of the chevron header has its dash row (D-1954): alone, one dash, lit; nothing to count, one
  * unlit dash. SONG, EDIT held on STEPS, a step in hand on STEP > NOTE, a patch with no Steps track (TRACKS, STEPS),
  * sandbox mode before the editor's device; HELD_SNAP: each as head-dash-<case> */

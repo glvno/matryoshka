@@ -2170,6 +2170,13 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         sb_home_due = 0;
         if (sb_on && page != 0u && page != PAGE_MENU)
             page_show(0u);
+        if (sb_on && page == PAGE_MENU && trail_n) {   /* (the settings stay; their way back is the sandbox page, not the
+                                                     * SEQ, environment or SONG page they were opened from: D-232) */
+            trail_n = 1;
+            trail[0].page = 0;
+            trail[0].lbtn = -1;
+            trail[0].lstep = 0;
+        }
         sb_mout_due = sb_on && !cfg.midi_out;       /* (MIDI OUT off: the nudge at once) */
     }
     if (sb_mout_due) {                              /* a key in sandbox mode with MIDI OUT off (panel_key), or sandbox mode began */
