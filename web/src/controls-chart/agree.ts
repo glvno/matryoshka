@@ -68,7 +68,7 @@ export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'ring', 'l
   'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms',
   'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list', 'track', 'peek', 'learn', 'focus', 'trail',
   'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'slast', 'song', 'spg', 'ssel', 'se1', 'se2', 'once',
-  'mpg', 'armed', 'wipe'] as const;
+  'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
