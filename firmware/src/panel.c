@@ -534,6 +534,10 @@ static void panel_patch_follow(void)
     for (i = 0; i < trail_n; i++)
         trail[i].lbtn = -1;
     seq_hold_drop();
+    if (ctl_modern) {                              /* (MODERN: STEPS' cursor back on step 1, its 16 on screen, D-1998) */
+        sr_k = 0;
+        seq_pg = 0;
+    }
     page_mask();
     if (octave && panel_booted) {
         octave = 0;
