@@ -29,6 +29,8 @@ export function MODERN_FIRES(lockable: string[], pagers: string[], held: (b: str
     'knobs.song_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
     'knobs.sandbox_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4'] },
     'knobs.device_focus': { knobs: ['SELECT', 'ALGO'] },
+    // SELECT with a Page button's list open: the list closes beside SELECT's own job, the device moved (the row after it)
+    'knobs.leave_list': { kind: 'side' },
     // a palette key (black 1..8) down with ENV held: ENV marked (pal_key_down)
     'keys.palette': { marks: { ENV: held('ENV') } },
     // a key let go: the ring it held stops (common.ts); an erase's or a palette key's release is taken
