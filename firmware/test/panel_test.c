@@ -8078,6 +8078,7 @@ int main(void)
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
     roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
     roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
+    roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */

@@ -116,3 +116,32 @@ static void roll_step_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* a roll note with micro timing shows a mark on the grid (the owner 2026-12-20, D-2022) */
+static void roll_mark_suite(void)
+{
+    int mod;
+    uint32_t k = (uint32_t)CT_STEP, p, r, x, y, code;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll mark: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    mod = seq_module();
+    seq_roll_aim(mod);
+    p = seq_grid_note(-1, seq_row);
+    r = seq_row;
+    (void)eng_steps_time_set((uint32_t)mod, k, p, 1u, 3);
+    seq_sync(mod);
+    ui_full = 1;
+    later(200u);
+    code = seq_grid_cell[r][k];
+    x = seq_grid_x(k) + GRID_CW - 2u;
+    y = GRID_Y + GRID_RH * r + GRID_CH - 1u;
+    check("MODERN roll: a note 3/24 late shows a lilac edge down the cell's right side, top to foot",
+          (code >> GRID_TIME_SHIFT) % 3u == 2u && px(x, y) == P_LILAC && px(x, GRID_Y + GRID_RH * r) == P_LILAC
+          && px(x, GRID_Y + GRID_RH * r + GRID_CH / 2u) == P_LILAC);
+    cfg.layout = 0;
+    ct_reset();
+}

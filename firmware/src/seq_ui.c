@@ -3626,7 +3626,10 @@ static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
         else {
             for (k = 1; k < rt; k++)
                 lcd_fill(x + GRID_CW * k / rt, y + GRID_CH - fill, 1, fill, empty);
-            if (v % 3u)
+            if (v % 3u && ctl_modern)            /* (MODERN: a lilac edge the cell's height, left early, right late, so
+                                                  * it shows on a short hit too: the owner 2026-12-20, D-2022) */
+                lcd_fill(v % 3u == 1u ? x : x + GRID_CW - 2u, y, 2, GRID_CH, P_LILAC);
+            else if (v % 3u)
                 lcd_fill(v % 3u == 1u ? x : x + GRID_CW - 3u, y + GRID_CH - 2u, 3, 2, P_LILAC);
         }
     }
