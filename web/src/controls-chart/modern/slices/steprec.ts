@@ -39,7 +39,7 @@ export function steprec(a: Alphabet): Slice {
         { on: `up ${k.id}`, from: ['chord'], if: and(...others.map((o) => `!${o}`)), to: 'none', do: ['sr_write'] },
         { on: `up ${k.id}`, from: ['sound'], to: 'none' },
         // (REC + a white key on a drum grid: step record anew, the chord held not written)
-        ...a.keys.filter((x) => x.keyClass === 'white').map((w): Transition => ({ on: `down ${w.id}`, from: ['chord'], if: restart(w.id), to: 'none' })),
+        ...a.keys.filter((x) => x.keyClass === 'white' && x.id !== k.id).map((w): Transition => ({ on: `down ${w.id}`, from: ['chord'], if: restart(w.id), to: 'none' })),
       ],
     };
   });
