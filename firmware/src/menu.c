@@ -378,11 +378,12 @@ static void menu_open(void)             /* GLO (panel.c): the menu on TIME > TEM
 
 static void seq_clear_all_press(void);          /* (seq_ui.c) */
 /* GLO held 2 s in the menu (panel.c panel_edges): the row a turn armed (UPDATE MODE, FACTORY RESET, CLEAR ALL; MODERN's
- * TRACKS: its CLEAR ALL), while its MENU_ARM_MS last. 1 = taken */
+ * TRACKS: its CLEAR ALL), while its MENU_ARM_MS last, on the page it was armed on (MODERN holds GLO on every page: a row
+ * armed in the menu and left is not done by a hold elsewhere). 1 = taken */
 static __attribute__((noinline)) int menu_fire(void)
 {
     uint32_t row = menu_armed;
-    if (row == MR_COUNT || fm1_ms - (update_arm & ~1u) > MENU_ARM_MS)
+    if (row == MR_COUNT || fm1_ms - (update_arm & ~1u) > MENU_ARM_MS || page != (row == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU))
         return 0;
     menu_armed = MR_COUNT;
     update_arm = 0;

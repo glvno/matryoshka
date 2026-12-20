@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -577,6 +578,13 @@ class RigFakes:
         fi.Updater.install = lambda up, dev, image, product, *a, **k: self.installed.append((up.backend.location, dev.id.text))
         self.old_read = fm1_usb.read_mark
         fm1_usb.read_mark = lambda link: self.old_read(link, tries=1, wait=0.05)
+        # the bundled package with a sidecar naming this checkout's screen font: the bundled release's own sidecar names
+        # the font it shipped with, which this checkout's differs from after a font change until the next release (D-195)
+        self.pkg = os.path.join(os.path.dirname(self.rig_file), "matryoshka.fwsc")
+        shutil.copy(OURS, self.pkg)
+        with open(fi.FONT_BIN, "rb") as f:
+            with open(os.path.join(os.path.dirname(self.rig_file), "matryoshka.json"), "w") as g:
+                json.dump({"font": f"{fi.font_image_id(f.read()):08x}"}, g)
 
     def tearDown(self):
         fi.DELAY.update(self.old)
@@ -593,7 +601,7 @@ class RigFakes:
     def run_rig(self, usb, *extra):
         import io
         buf = io.StringIO()
-        code = fi.main([OURS, "--rig", "--yes", *extra], backend=self.backend(usb), out=buf)
+        code = fi.main([self.pkg, "--rig", "--yes", *extra], backend=self.backend(usb), out=buf)
         return code, buf.getvalue()
 
 
@@ -636,12 +644,12 @@ class RigPin(RigFakes, unittest.TestCase):
         calls = []
         usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
         buf = io.StringIO()
-        code = fi.main([OURS, "--rig", "--yes"], backend=self.backend(usb), out=buf,
+        code = fi.main([self.pkg, "--rig", "--yes"], backend=self.backend(usb), out=buf,
                        factory=lambda a, out: calls.append(a.location))
         self.assertEqual(code, 0, buf.getvalue())
         self.assertEqual(calls, [f"{RIG:#010x}"])
         buf = io.StringIO()
-        code = fi.main([OURS, "--rig", "--yes", "--no-factory"], backend=self.backend(usb), out=buf,
+        code = fi.main([self.pkg, "--rig", "--yes", "--no-factory"], backend=self.backend(usb), out=buf,
                        factory=lambda a, out: calls.append(a.location))
         self.assertEqual((code, len(calls)), (0, 1))
         self.assertIn("--no-factory", buf.getvalue())
@@ -808,7 +816,7 @@ class EditorSteps(RigFakes, unittest.TestCase):
         import io
         usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
         buf = io.StringIO()
-        code = fi.main([OURS, "--rig", "--yes"], backend=self.backend(usb), out=buf,
+        code = fi.main([self.pkg, "--rig", "--yes"], backend=self.backend(usb), out=buf,
                        font_step=fi.install_font, factory=fi.install_factory)
         return code, buf.getvalue()
 

@@ -29,6 +29,10 @@ export interface Slice {
   leave: Record<string, string>;                 // its regions once its pages are left
   quiet: Guard;                                  // its part of rest
   conds: string[];                               // the data conditions ('@name') it reads
+  home?: Guard;                                  // where HOME taps lead, if it has it (S3's home page)
+  starts?: Record<string, string>[];             // more states it starts in, entered by a slice not written yet (region -> state)
+  learn?: boolean;                               // learn mode can be on here (the machine's `learn` region)
+  homeVia?: string[];                            // exits HOME taps leave it by for a slice whose HOME goes on home (S5: STEPS)
 }
 
 export interface Composition {
@@ -44,7 +48,7 @@ export interface Composition {
 export const OPEN_DEFS = ['fires:', 'marks:', 'reaches:', 'sem.', 'cond.', 'hasLayer:', 'slice.'];
 
 export function compose(c: Composition): Chart {
-  const m = machine(c.alphabet);
+  const m = machine(c.alphabet, c.slices.some((s) => s.learn));
   const bySlice = new Map(c.slices.map((s) => [s.id, s]));
   const pageOf = (s: Slice): Guard => `page:${s.pages.map((p) => p.state).join('|')}`;
   const page: Partial<Record<Page, Guard>> = {};
@@ -96,9 +100,11 @@ export function compose(c: Composition): Chart {
     settings: { askToSave: { doc: 'GLO > ... ASK TO SAVE (Q12, not built yet): SAVE CHANGES? before a patch change', bypasses: 'save-changes' } },
     maxHeld: c.maxHeld,
     quiet: and(m.quiet, ...c.slices.map((s) => s.quiet)),
-    home: FALSE,
-    homeExit: c.homeExit,
+    home: or(...c.slices.map((s) => s.home ?? FALSE)),
+    // (a HOME tap's way into a slice the chart has is an entry, no exit)
+    homeExit: [c.homeExit, ...c.slices.flatMap((s) => s.homeVia ?? [])].filter((x) => !bySlice.has(x.split(':')[0])),
     partial: c.partial,
-    initial: [{ help: 'quick' }],   // (the boot's quick start, D-247: over whatever page the FM-1 starts on)
+    // (the boot's quick start, D-247: over whatever page the FM-1 starts on; and the slices' other starts)
+    initial: [{ help: 'quick' }, ...c.slices.flatMap((s) => s.starts ?? [])],
   };
 }

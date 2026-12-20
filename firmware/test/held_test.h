@@ -360,7 +360,7 @@ static void g1_steps_suite(void)
  * the patch's toast shows over STEPS, ENV's release opens no SONG, and the toast's end leaves the page whole */
 static void hand_suite(void)
 {
-    uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0, i;
+    uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0;
     int grid, ok, mod, n0, played;
     char m[240];
     for (grid = 0; grid < 2; grid++) {
@@ -399,21 +399,22 @@ static void hand_suite(void)
                      "no note switched; K2 sets its velocity at once (%u > %u)", (unsigned)s0 + 1u, (unsigned)s0 + 1u, (unsigned)v0, (unsigned)v1);
             check(m, ok && v1 != v0 && hand_on());
         } else {
-            mlen = 0;
             ct_key(ct_white(9), 1);
             ct_key(ct_white(9), 0);
-            for (i = 0, played = 0; i < (uint32_t)mlen; i++)
-                played |= (mlog[i][0] & 0xF0u) == 0x90u;
+            loop();
+            played = g1_notes() != n0;                  /* (a key adds its pitch to the step in hand, the owner 2026-12-19) */
+            ct_key(ct_white(9), 1);
+            ct_key(ct_white(9), 0);
             loop();
             check("MODERN step in hand (piano roll): SEL + white key n, let go: in hand, its whole column framed, its bar on the "
-                  "first lock page; a key still plays its pitch, the step staying in hand",
-                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && hand_on() && seq_held == (int)s0);
+                  "first lock page; a key adds its pitch to the step and again takes it off, the step staying in hand",
+                  ok && seq_lpg == 1u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
         }
         (void)seq_lock_where(&g0, &dn, &pi, &pn);
         enc(0, -1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
-        ok = g == (grid ? 1u : 0u) && g0 == g;
+        ok = g == 0u && g0 == g;                        /* (the roll's first device, its STEP not counted; the drum grid's STEP) */
         enc(0, 1);
         later(100u);
         (void)seq_lock_where(&g, &dn, &pi, &pn);
@@ -604,13 +605,22 @@ static void g1_set(uint32_t s, uint32_t t)
     later(NUDGE_MS + 100u);
 }
 /* MODERN's STEPS: no text under the grid, no hint line (D-1942: the controls sheet teaches) */
-static int steps_no_hint(void)
+static int steps_no_hint(void)                          /* (the band under it: the track, D-1999) */
 {
     uint32_t i;
     for (i = 0; i < SCR_N; i++)
-        if (scr_text[i].w && scr_text[i].y >= GRID_TICK_Y)
+        if (scr_text[i].w && scr_text[i].y >= GRID_TICK_Y && scr_text[i].y < BAND_Y)
             return 0;
     return 1;
+}
+/* the band under the grid's text as reported (MODERN STEPS: the track, D-1999), "" none */
+static const char *band_text(void)
+{
+    uint32_t i;
+    for (i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && scr_text[i].y == BAND_Y)
+            return scr_text[i].s;
+    return "";
 }
 /* a button held to its layer: the layer that shows is the button's, with the word, a key side or a bar alone (never
  * both, D-1918) */
@@ -726,6 +736,65 @@ static void krow_report(const char *what, uint32_t k, int32_t d, const krow_clic
            "other cells %u, stale %u)\n", what, (unsigned)k + 1u, d > 0 ? "+" : "-", (unsigned)r->sent, (unsigned)r->head,
            (unsigned)r->grid, (unsigned)r->cols, (unsigned)r->below, (unsigned)r->blinked, (unsigned)r->stray, (unsigned)r->stale);
 }
+/* the value knob k's cell in the STEPS page's knob row should show now (hv_make's entries, as hb_draw reads them) into
+ * v (24 bytes), "" no entry */
+static void krow_value(uint32_t k, char *v)
+{
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q = eb, *l;
+    v[0] = 0;
+    while (q < e && (uint8_t)q[0] - 1u < 4u) {
+        l = q + 3;
+        q = l + strlen(l) + 1u;
+        if ((uint8_t)l[-3] - 1u == k)
+            snprintf(v, 24, "%s", q);
+        q += strlen(q) + 1u;
+    }
+}
+/* MODERN's STEPS: button btn held (GLO, EDIT: their knobs in the knob row, D-1946), ALGO to its four pg, each knob of
+ * mask clicked left then right (and left again where the first click was at an end, so the value is as it was): every
+ * click draws the cells whose values changed while the button is still held, each changed cell's pixels and no other
+ * cell's, no pixel cleared and drawn again, and a whole redraw then changes nothing (the owner's GLO + K, 2026-12-19:
+ * the value stayed until GLO was let go) */
+static void held_krow_clicks(uint32_t btn, int pg, uint32_t mask, const char *what)
+{
+    char v0[4][24], v1[4][24], m[300];
+    uint32_t k, j, cell = 240u / 4u, n = 0, bad = 0, moved = 0, still = 0;
+    int32_t d;
+    g1_set(3, 0);
+    held_down(btn, HL_VIEW_MS + 100u);
+    if (pg)
+        enc(1, 1);
+    later(100u);
+    for (k = 0; k < 4u; k++)
+        for (d = -1; (mask >> k & 1u) && d <= 1; d += 2) {
+            for (j = 0; j < 4u; j++)
+                krow_value(j, v0[j]);
+            fb_watch_reset();
+            enc(2u + k, d);
+            for (j = 0; j < 4u; j++) {
+                uint32_t ch = fb_changed_in(cell * j, SEQ_KROW_Y, cell * (j + 1u), SEQ_KROW_Y + SEQ_KROW_H);
+                krow_value(j, v1[j]);
+                if (strcmp(v0[j], v1[j]) ? !ch : ch != 0u) {
+                    bad++;
+                    printf("      (%s K%u %+d: cell %u \"%s\" -> \"%s\", %u px changed)\n", what, (unsigned)k + 1u, (int)d,
+                           (unsigned)j + 1u, v0[j], v1[j], (unsigned)ch);
+                }
+            }
+            j = strcmp(v0[k], v1[k]) != 0;
+            moved |= j << k;
+            bad += fb_blinked() + fb_stale();
+            n++;
+            if (d < 0)
+                still = !j;                         /* (at its lower end: the right click moves it, a left one back) */
+            else if (still && j)
+                enc(2u + k, -1);
+        }
+    held_up(btn);
+    later(NUDGE_MS + 100u);
+    snprintf(m, sizeof m, "%s: each knob clicked each way (%u clicks), its new value in its cell at once with the button "
+             "still held, the other cells untouched, no blink, nothing stale", what, (unsigned)n);
+    check(m, !bad && moved == mask && page == PAGE_SEQ);
+}
 static void krow_clicks_suite(void)
 {
     static const char *const NM[4] = {"LEN", "RATE", "SWING", "GATE"};
@@ -770,6 +839,7 @@ static void krow_clicks_suite(void)
     }
     check("  LEN 32 with steps 1-16 in view: 33 and 31 change the header's pages of steps and K1's cell, the grid untouched", ok);
     seq_pg = 1;                                         /* steps 17-32 in view: LEN 31 and back, column 16 alone */
+    sr_k = 16;                                          /* (MODERN: the cursor's page, D-1998) */
     ui_dirty = 2;
     later(100u);
     ok = seq_pg == 1u;
@@ -787,6 +857,7 @@ static void krow_clicks_suite(void)
           "alone, no pixel twice", ok && seq_len(mod) == 32);
     eng_set_param((uint32_t)mod, STEPS_P_LEN, len0 << 16);
     seq_pg = 0;
+    sr_k = 0;
     ui_full = 1;
     later(100u);
     note = (uint32_t)seq_grid_note(seq_map(), seq_row);   /* a step held: its own four, then SELECT's device page */
@@ -798,9 +869,10 @@ static void krow_clicks_suite(void)
         for (d = 1; d >= -1; d -= 2) {
             r = krow_click(k, d, 0, 240u);
             krow_report("a step held", k, d, &r);
-            ok &= !r.blinked && !r.stray && !r.stale && !r.below && r.sent <= cell + head + r.grid * 2u;
+            ok &= !r.blinked && !r.stray && !r.stale && r.below <= (k ? 0u : 4u * GRID_CW) && r.sent <= cell + head + r.grid * 2u;
         }
-    check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell", ok);
+    check("  a step held: its four clicked each way, no pixel cleared and drawn again, the knob row only the knob's cell (K1 "
+          "moves the note, the cursor's tick with it, D-2001)", ok);
     enc(0, 1);                                          /* (SELECT: the first device's lock page, D-1933) */
     later(200u);
     for (k = 0, ok = hv_krow() == HL_STEP && hv_lockpg; k < 4u; k++)
@@ -812,6 +884,9 @@ static void krow_clicks_suite(void)
     check("  the step's device lock page: its four clicked each way, the same", ok);
     ct_key(ct_white((int)s0), 0);
     later(NUDGE_MS + 100u);
+    held_krow_clicks(BTN_GLO, 0, 15u, "STEPS, GLO held: TEMPO, TIME SIG, CLICK, TEMPO IS");
+    held_krow_clicks(BTN_GLO, 1, 7u, "  ALGO turned, GLO held: QUANTIZE, PREVIEW, COUNT-IN");
+    held_krow_clicks(BTN_EDIT, 0, 4u, "  EDIT held: SWING NOTE");
 }
 static void held_suite(void)
 {
@@ -850,7 +925,7 @@ static void held_suite(void)
     ok = page == PAGE_SEQ;
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
-    ok &= page == PAGE_SONG && on_screen("ENTRY") | on_screen("END");
+    ok &= page == PAGE_SONG && on_screen("PATTERN");
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
     check("  SEQ tapped: STEPS; again: SONG; again: STEPS", ok && page == PAGE_SEQ);
@@ -876,21 +951,26 @@ static void held_suite(void)
           ok && page == PAGE_SEQ);
     {                                                   /* the sequencer's heading (H-A, D-1942) */
         head_t h;
-        char nm[40];
+        char nm[40], pv[24], rn[16];
         int mod;
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
         mod = seq_module();
         head_layout(&h);
         seq_name(seq_trk, nm);
+        if (seq_map() >= 0)
+            seq_row_name(0, seq_row, rn);
+        else
+            seq_note_name(rn, seq_grid_note(-1, seq_row))[0] = 0;
         printf("      (STEPS: %s > %s, %u/%u rows, %u/%u pages)\n", h.a, h.b, h.cd + 1u, h.nd, h.cg + 1u, h.ng);
         held_snap("ha-steps-drum");
-        check("H-A on STEPS, two levels as a device page's (the owner 2026-12-18): the track (a gold dash per row of its "
-              "grid, SELECT's row lit) > the steps on screen (1-16, a sky dash per 16 steps), one bar; no pattern, no set "
-              "word, no rate, no info line, no hint line",
-              mod >= 0 && h.mode == HM_DEV && !h.three && !strncmp(h.a, nm, strlen(nm)) && h.ns == 1u
+        snprintf(pv, sizeof pv, "PATTERN %d: 1-16", eng_pattern_playing((uint32_t)mod) + 1);
+        check("H-A on STEPS, two levels as a device page's (D-1999): the selected row by its name (a gold dash per row of "
+              "its grid, SELECT's row lit) > the pattern in view and the steps on screen (PATTERN 1: 1-16, a sky dash per 16 "
+              "steps), one bar; no set word, no rate, no info line, no hint line; the track in the band under the grid",
+              mod >= 0 && h.mode == HM_DEV && !strcmp(h.a, rn) && h.ns == 1u && on_screen(nm)
               && (seq_map() >= 0 ? h.nd == seq_rl_n && h.cd == seq_rl_first() + seq_row : h.nd == 8u && h.cd == seq_row)
-              && !strcmp(h.b, "1-16") && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
+              && !strcmp(h.b, pv) && h.ng == (uint32_t)(seq_len(mod) + 15) / 16u && h.cg == seq_pg
               && px(2u, 2u) == P_SEC1 && px(7u, LK_HH - 6u) != P_SAND && !on_screen("P01") && !on_screen("TRACK ")
               && steps_no_hint());
         {                                               /* SELECT: the first section's columns alone */
@@ -915,25 +995,28 @@ static void held_suite(void)
             ui_full = 1;
             loop();
             {
-                int pat = eng_pattern();
+                int pat = eng_pattern(), c;
                 uint32_t xs = ((uint32_t)h.xd >> 4) - 1u;
+                for (c = 0, sr_k = 0, ui_full = 1, loop(); c < 15; c++)
+                    enc(1, 1);
+                later(100u);
                 fb_watch_reset();
                 enc(1, 1);
                 later(100u);
                 head_layout(&h);
                 held_snap("ha-steps-drum-32");
                 printf("      (32 steps, ALGO: %s, %u/%u pages, top bar %s)\n", h.b, h.cg + 1u, h.ng, msg_until ? msg_text : "free");
-                check("  H-A pagination (D-1945): ALGO to the second 16: the second section reads 17-32, its second sky dash "
-                      "lit, only its columns of the header sent, and no top-bar toast says it",
-                      seq_len(mod) == 32 && !strcmp(h.b, "17-32") && h.ng == 2u && h.cg == 1u && seq_pg == 1u && !msg_until
-                      && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
-                enc(1, 1);
+                snprintf(pv, sizeof pv, "PATTERN %d: 17-32", eng_pattern_playing((uint32_t)mod) + 1);
+                check("  H-A pagination (D-1998): ALGO's 16th click, the cursor past step 16: the second section reads "
+                      "PATTERN 1: 17-32, its second sky dash lit, only its columns of the header sent, and no top-bar toast "
+                      "says it", seq_len(mod) == 32 && sr_k == 16u && !strcmp(h.b, pv) && h.ng == 2u && h.cg == 1u && seq_pg == 1u
+                      && !msg_until && fb_sends_in(xs, 0, 240u, LK_HH) > 0u && fb_sends_in(0, 0, xs, LK_HH) == 0u && steps_no_hint());
+                for (c = 0; c < 16; c++)
+                    enc(1, 1);
                 later(100u);
-                check("  ALGO on the last page: it stays there, the pattern unchanged (it never reaches another pattern)",
-                      seq_pg == 1u && eng_pattern() == pat);
+                check("  ALGO past the last step: the cursor on step 1 again, 1-16 shown, the pattern unchanged (it never "
+                      "reaches another pattern)", sr_k == 0u && seq_pg == 0u && eng_pattern() == pat);
             }
-            enc(1, -1);
-            later(100u);
             eng_set_param((uint32_t)mod, STEPS_P_LEN, len0);
             ui_full = 1;
             loop();
@@ -941,13 +1024,13 @@ static void held_suite(void)
         page_show(PAGE_SONG);
         later(NUDGE_MS + 100u);
         head_layout(&h);
-        printf("      (SONG: %s > %s > %s)\n", h.a, h.b, h.c);
+        printf("      (SONG: %s > %s)\n", h.a, h.b);
         held_snap("ha-song");
-        check("  SONG's header (D-1988): SONG 1 (a sand square per song) > ENTRY 01 (END with no entries; a gold dash per entry "
-              "on screen) > 1-16 (a sky dash per 16 entries); the knob row, no footer",
-              !strncmp(h.a, "SONG ", 5) && h.three && h.nd == ENG_SONGS && h.cd == song_sel
-              && (song_cur < song_len() ? !strncmp(h.b, "ENTRY ", 6) : !strcmp(h.b, "END"))
-              && h.ng == (uint32_t)(song_len() < 16 ? song_len() : 16) && !strcmp(h.c, "1-16") && h.np == song_len() / 16 + 1
+        snprintf(pv, sizeof pv, "P%02u", (unsigned)song_row + 1u);
+        check("  SONG's header (D-1999): the selected row, P01 (a gold dash per row on screen, the selected one lit) > SONG 1: "
+              "1-16 (a sky dash per 16 entries); the knob row, no footer",
+              !strcmp(h.a, pv) && h.nd == 8u && h.cd == (song_row & 7u) && !strncmp(h.b, "SONG 1", 6) && strstr(h.b, ": 1-16")
+              && h.ng == (uint32_t)(song_len() / 16 + 1) && h.cg == 0u
               && px(2u, 2u) == P_SEC1 && px(2u, 232u) == C_BG && on_screen("PATTERN"));
         page_show(PAGE_SEQ);
         later(NUDGE_MS + 100u);
@@ -959,7 +1042,7 @@ static void held_suite(void)
         head_layout(&h);
         held_snap("ha-steps-roll");
         check("  the piano roll's header: the track's gold dashes the eight pitches on screen, SELECT's lit",
-              !h.three && h.nd == 8u && h.cd == seq_row);
+              h.nd == 8u && h.cd == seq_row);
     }
     g1_set(1, 0);
     tap(BTN_ENV);
@@ -999,7 +1082,7 @@ static void held_suite(void)
           ok && seq_trk == 1u && df_pg == 0u && page == PAGE_ENV);
     g1_set(3, 0);
     {
-        uint32_t r0 = seq_row, pg0 = seq_pg;
+        uint32_t r0 = seq_row, pg0 = seq_pg, k0 = sr_k;
         int mod = seq_module();
         enc(0, 1);
         later(100u);
@@ -1009,7 +1092,7 @@ static void held_suite(void)
         later(100u);
         enc(1, 1);
         later(100u);
-        check("  STEPS (a drum grid): SELECT the row, ALGO the next 16 steps", ok && seq_pg == pg0 + 1u);
+        check("  STEPS (a drum grid): SELECT the row, ALGO the cursor one step (D-1998)", ok && sr_k == k0 + 1u && !sr_on);
         enc(1, -1);
         if (mod >= 0)
             seq_resize_press(1);
@@ -1018,13 +1101,13 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    song_cur = 0;
+    song_row = 0;
     enc(0, 1);
     later(100u);
-    ok = song_cur == 1u;
+    ok = song_row == 1u;
     enc(1, 1);
     later(100u);
-    check("  SONG: SELECT the entry; ALGO 16 entries on (D-1980: past the last, END)", ok && song_cur == 2u && page == PAGE_SONG);
+    check("  SONG: SELECT the row; ALGO the cursor a place (D-1998)", ok && song_cx == 1u && song_pg == 0u && page == PAGE_SONG);
     g1_set(1, 0);
     tap(BTN_GLO);
     later(NUDGE_MS + 100u);
@@ -1197,8 +1280,8 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    check("G1 on SONG: PLAY next, REC 2 s delete, SAVE copy to (entry n on the white keys)",
-          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_REC, HL_REC, HL_KEYS, "delete")
+    check("G1 on SONG: PLAY next, SEL select, SAVE copy to (entry n on the white keys)",
+          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
     for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
         g1_set(n, 0);
@@ -1287,6 +1370,50 @@ static void held_suite(void)
     tap(BTN_ENV);
     later(NUDGE_MS + 100u);
     check("  SEL, ENV tapped alone: nothing (no page, no layer, D-1917)", page == 0u && hl_b == HL_NONE);
+
+    /* ---- PLAY held + a key or a knob, let go before its layer (#2048, D-1917): the key does nothing, the knob its job,
+     * and PLAY's release then neither stops nor starts */
+    g1_set(3, 0);
+    tap(BTN_PLAY);
+    later(NUDGE_MS + 100u);
+    ok = eng_transport_running();
+    k = g1_notes();
+    held_down(BTN_PLAY, 50u);
+    ct_key(ct_white(1), 1);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("G1: running, PLAY held + white key 1 on STEPS, let go at once: no step switched, the music plays on",
+          ok && eng_transport_running() && g1_notes() == k);
+    if (!eng_transport_running())
+        tap(BTN_PLAY);
+    later(100u);
+    ok = eng_transport_running();
+    held_down(BTN_PLAY, 50u);
+    {
+        int32_t st[7] = {0, 0, 0, 1, 0, 0, 0};
+        panel_encoders(st);
+        loop();
+    }
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  PLAY held + K2 turned, let go at once: the music plays on", ok && eng_transport_running());
+    g1_set(1, 0);
+    if (!eng_transport_running())
+        tap(BTN_PLAY);
+    later(100u);
+    w = eng_transport_running();
+    held_down(BTN_PLAY, 50u);
+    ct_key(ct_white(1), 1);
+    ok = w && !(key_sounding >> ct_white(1) & 1u);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  on a device page: PLAY held + a white key plays no note, and PLAY's release does not stop",
+          ok && eng_transport_running());
+    tap(BTN_PLAY);
+    blocks(400);
+    later(NUDGE_MS + 100u);
 
     /* ---- REC + black key on TRACKS (D-1916): the track armed at the press, before REC's layer; the hold reaching the
      * 2 s clear undoes the arm and clears the pattern */
@@ -1416,42 +1543,40 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
     scr_words(w, hl_word(e), -1);
     snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
 }
-/* MODERN's ring (G1, D-1916: REC + a black key held 2 s on TRACKS, REC + a white key on SONG): its question drawn once,
- * then each pass only the line's newly filled pixels, never the bar again (the owner on the test build, 2026-12-14);
- * partway through, the screen is the screen with the ring drawn whole */
+/* MODERN's ring (G1, D-1916: REC + a black key held 2 s on TRACKS): its question drawn once, then each pass only the line's
+ * newly filled pixels, never the bar again (the owner on the test build, 2026-12-14); partway through, the screen is the
+ * screen with the ring drawn whole */
 static void held_ring_suite(void)
 {
     static uint16_t inc[240 * 240];
-    uint32_t song, i, n, most, passes, key;
+    uint32_t i, n, most, passes, key;
     char m[224];
-    for (song = 0; song < 2u; song++) {
-        cfg.layout = 1;
-        if (!ct_enter(song ? HS_SONG : HS_ENV, 0)) {
-            check("MODERN's ring: TRACKS and SONG open", 0);
-            return;
-        }
-        later(NUDGE_MS + 100u);
-        key = song ? ct_white(0) : ct_black(0);
-        held_down(BTN_REC, 40u);
-        ct_key(key, 1);
-        later(RING_ASK_MS + 40u);                       /* (its question) */
-        for (most = 0, passes = 0; passes < 20u; passes++) {
-            lcd_px = 0;
-            later(40u);
-            most = lcd_px > most ? lcd_px : most;
-        }
-        memcpy(inc, fb, sizeof inc);
-        g1s.ring_x = RING_UNDRAWN;                      /* (the ring drawn whole at the same moment) */
-        loop();
-        for (i = 0, n = 0; i < 240u * 240u; i++)
-            n += inc[i] != fb[i];
-        snprintf(m, sizeof m, "MODERN's ring on %s: the question on show, each pass after it at most %u px (its line's new part), "
-                 "drawn so the same as drawn whole (%u px differ)", song ? "SONG" : "TRACKS", (unsigned)most, (unsigned)n);
-        check(m, on_screen(song ? "DELETE ENTRY" : "CLEAR P") && most && most < 3u * 240u && !n);
-        ct_key(key, 0);
-        held_up(BTN_REC);
-        later(NUDGE_MS + 100u);
+    cfg.layout = 1;
+    if (!ct_enter(HS_ENV, 0)) {
+        check("MODERN's ring: TRACKS opens", 0);
+        return;
     }
+    later(NUDGE_MS + 100u);
+    key = ct_black(0);
+    held_down(BTN_REC, 40u);
+    ct_key(key, 1);
+    later(RING_ASK_MS + 40u);                           /* (its question) */
+    for (most = 0, passes = 0; passes < 20u; passes++) {
+        lcd_px = 0;
+        later(40u);
+        most = lcd_px > most ? lcd_px : most;
+    }
+    memcpy(inc, fb, sizeof inc);
+    g1s.ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
+    loop();
+    for (i = 0, n = 0; i < 240u * 240u; i++)
+        n += inc[i] != fb[i];
+    snprintf(m, sizeof m, "MODERN's ring on TRACKS: the question on show, each pass after it at most %u px (its line's new part), "
+             "drawn so the same as drawn whole (%u px differ)", (unsigned)most, (unsigned)n);
+    check(m, on_screen("CLEAR P") && most && most < 3u * 240u && !n);
+    ct_key(key, 0);
+    held_up(BTN_REC);
+    later(NUDGE_MS + 100u);
 }
 /* MODERN: PLAY held + HOME locks its layer open and says so; the layer reopening locked keeps that message */
 static void held_lock_suite(void)
@@ -1522,9 +1647,9 @@ static void head_dash_suite(void)
     later(NUDGE_MS + 100u);
     held_snap("head-dash-song");
     for (i = 6, ok = 0; i < 60u; i++)
-        ok |= px(i, LK_HH - 6u) == P_SAND;
-    check("  SONG with an empty song: its sand square lit, the entry section's one dash unlit", s < ENG_SONGS && !song_len()
-          && ok && hd_dash(1) == P_SEC1_OFF);
+        ok |= px(i, LK_HH - 6u) == P_GOLD;
+    check("  SONG with an empty song: the selected row's gold dash lit, the entry section's one dash lit", s < ENG_SONGS && !song_len()
+          && ok && hd_dash(1) == P_SKY);
     song_sel = 0;
     page_show(0);
     later(NUDGE_MS + 100u);
@@ -1590,6 +1715,7 @@ static void toast_suite(void)
     uint32_t x0, tip, y, x, out;
     int ok, same;
     char nm[TRACK_NAME_MAX + 8];
+    char m[160];
     cfg.layout = 1;
     if (!ct_enter(HS_DEVICE, 0)) {
         check("MODERN's messages: a device page opens", 0);
@@ -1645,9 +1771,26 @@ static void toast_suite(void)
     check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
           "(D-1976)", ok && !msg_until && !mset_any(eng_arm_mask_get()));
     dp_none_msg(pg_ndev);
-    check("MODERN: PRESET on a device with no presets says only why: NO PRESETS HERE, no CLASSIC gesture (D-1978)",
-          !strcmp(msg_text, MSG_NONE_PATCHES_M));
+    check("MODERN: PRESET on a module says where its patches are: PATCHES: HOLD ENV (D-1978, #2048)",
+          !strcmp(msg_text, MSG_NONE_PATCHES_M) && on_screen("PATCHES:") && on_screen("HOLD ENV"));
     later(2000u);
+    {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
+         * two lines, nothing cut (msg_slot's split) */
+        static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
+                                           MSG_REC_NO_TRACK_M};
+        uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
+        char a[40], b[40], bad[64] = "";
+        for (i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {
+            uint32_t na;
+            put(a, SAYS[i])[0] = 0;
+            msg_split(a, b, max);
+            na = str_len(a);
+            if (strncmp(a, SAYS[i], na) || (b[0] ? SAYS[i][na] != ' ' || strcmp(b, SAYS[i] + na + 1u) : SAYS[i][na] != 0))
+                put(bad, SAYS[i])[0] = 0;
+        }
+        snprintf(m, sizeof m, "MODERN: every refusal that says where to go fits the top bar in two lines (%s)", bad[0] ? bad : "all fit");
+        check(m, !bad[0]);
+    }
     ct_load_factory("909 KIT");
     ct_seq(0, 0, 0);
     later(NUDGE_MS + 1500u);
@@ -1655,21 +1798,19 @@ static void toast_suite(void)
     tap(BTN_OCT_UP);
     later(100u);
     head_layout(&h);
-    check("MODERN STEPS: OCT+ puts +1 after the track's name in the header (STEPS has no footer, D-1977)",
-          octave == 1 && !msg_until && strstr(h.a, "+1") != 0 && on_screen("+1"));
+    check("MODERN STEPS: OCT+ puts +1 after the track's name in the band under the grid (STEPS has no footer, D-1977, "
+          "D-1999)", octave == 1 && !msg_until && !strstr(h.a, "+1") && strstr(band_text(), "+1") != 0 && on_screen("+1"));
     seq_arm_set(mset_none());
     later(100u);
     fb_watch_reset();
     seq_arm_set(mset_one((uint32_t)eng_steps_module(seq_trk)));
     later(100u);
     held_snap("arm-steps");
-    head_layout(&h);
-    for (y = 0, same = 0; y < LK_HH; y++)
+    for (y = BAND_Y, same = 0; y < 240u; y++)
         for (x = 0; x < 240u; x++)
             same += fb[y * 240u + x] == C_RED;
-    check("MODERN STEPS: an armed track's ARM in the header is the arm mark after its name, red, the header alone sent "
-          "(D-1979)", same >= 20u && strchr(h.a, ARM_ON[0]) != 0 && !strstr(h.a, " ARM")
-          && fb_sends_in(0, LK_HH, 240u, 240u) == 0u);
+    check("MODERN STEPS: an armed track's arm mark after its name in the band, red, the band alone sent (D-1979, D-1999)",
+          same >= 15u && strstr(band_text(), "ARMED") && fb_sends_in(0, 0, 240u, BAND_Y) == 0u);
     tap(BTN_OCT_DOWN);
     later(100u);
     held_down(BTN_SEQ, 50u);
@@ -1693,7 +1834,7 @@ static void toast_suite(void)
     ui_msg("NO TRACK ARMED", 1000);
     held_snap("toast-steps");
     head_layout(&h);
-    check("MODERN STEPS, a message: the track (and its ARM / REC) keeps the first section, the steps give way (D-1976)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
+    check("MODERN STEPS, a message: the first section stays, the track (and its arm / REC) in the band, the steps give way (D-1976, D-1999)", msg_x0 > 0u && scr_at_least(nm, 0u) && !on_screen("1-16") && on_screen("NO TRACK ARMED"));
     later(1100u);
     for (y = 0, same = 1; y < LK_HH * 240u; y++)
         same &= fb[y] == keep[y];
@@ -1840,4 +1981,43 @@ static void held_modern_suite(void)
     held_lock_suite();
     cfg.layout = 0;
     ct_reset();
+}
+/* MODERN's STEPS, EDIT held in a take on the piano roll and in step record (the owner's PAD track, playing, REC on,
+ * 2026-12-19: the grid went and the knob row stayed empty, its knobs still working): the grid stays, the knob row is
+ * EDIT's four with their values, as with nothing recording; let go, the page's own four again */
+static void edit_rec_suite(void)
+{
+    static const uint32_t ST[2] = {HS_LIVE, HS_STEP};
+    static const char *const NM[2] = {"a live take on the piano roll (playing, REC on)", "step record"};
+    char bar[300], m[300];
+    uint32_t i, grid;
+    int in, krow, back;
+    cfg.layout = 1;
+    for (i = 0; i < 2u; i++) {
+        in = ct_enter(ST[i], 0) && help_state() == ST[i];
+        fb_watch_reset();
+        held_down(BTN_EDIT, HL_VIEW_MS + 100u);
+        grid = fb_changed_in(0, SEQ_KROW_Y + SEQ_KROW_H, 240u, GRID_TICK_Y);
+        hl_bar_text(bar, sizeof bar);
+        krow = hv_krow() == HL_EDIT && !strncmp(bar, "SHIFT|ROW|SWING|SIZE/< >|< >|", 29u) && on_screen("TOOLS");
+        held_snap(i ? "edit-steprec" : "edit-take");
+        held_up(BTN_EDIT);
+        later(NUDGE_MS + 100u);
+        back = hv_krow() != HL_EDIT && help_state() == ST[i];
+        printf("      (%s, EDIT held: %u grid px changed; the knob row: %s)\n", NM[i], (unsigned)grid, bar);
+        snprintf(m, sizeof m, "MODERN STEPS, %s: EDIT held, the grid stays and the knob row shows SHIFT, ROW, SWING, SIZE "
+                 "with values; let go, EDIT's four go, still recording", NM[i]);
+        check(m, in && krow && grid < GRID_CW * GRID_TICK_Y && back);
+        if (sr_on)
+            tap(BTN_REC);
+        if (eng_transport_running())
+            tap(BTN_PLAY);
+        later(300u);
+        if (seq_rec)
+            tap(BTN_REC);
+        later(NUDGE_MS + 100u);
+    }
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
 }

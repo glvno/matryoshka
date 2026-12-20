@@ -3,7 +3,7 @@
 // --broken: the checker's own test, the spike chart's broken copies, each of which must be rejected.
 // --chart NAME/*: NAME with the core buttons and each button group in turn (modern.ts GROUPS); a rule, state or effect
 // fails reach only when no group's chart reaches it.
-// --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 or S1+S2):
+// --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 .., or S1+S2):
 // which button groups' proofs compose, and the rules that link the others. Exit 1 when a rule depends on buttons that no group holds together.
 //   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--limit CONFIGS] [--json OUT] [--broken | --independence]
 import { writeFileSync } from 'node:fs';
@@ -25,7 +25,6 @@ if (process.argv.includes('--broken')) {
   process.exitCode = res.every((r) => r.caught) ? 0 : 1;
 } else if (process.argv.includes('--independence')) {
   const name = arg('--chart', 'S1+S2');
-  if (name !== 'S1' && name !== 'S2' && name !== 'S1+S2') throw new Error(`controls-chart: --independence takes S1, S2 or S1+S2, not ${name}`);
   const r = independence(allButtons(name), CORE, GROUPS);
   console.log(`${name}, all buttons; core ${CORE.join(' ')}; groups ${Object.entries(GROUPS).filter(([g]) => g).map(([g, bs]) => `${g} (${bs.join(' ')})`).join(', ')}`);
   console.log(`  owned: ${Object.entries(r.owned).map(([reg, b]) => `${reg} by ${b}`).join(', ') || 'none'}`);

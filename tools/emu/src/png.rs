@@ -1,6 +1,6 @@
 //! The LCD as a PNG (uncompressed deflate blocks: no dependencies).
 
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut c = 0xffff_ffffu32;
     for &b in data {
         c ^= b as u32;

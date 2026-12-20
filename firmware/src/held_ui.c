@@ -147,7 +147,7 @@ static __attribute__((noinline)) void hv_def(int mod)
     char v[40], num[24];
     uint32_t k;
     const ppage_t *pg;
-    uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)), r;
+    uint32_t rt = (uint32_t)eng_pattern_rt((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod)), r;
     char unit[8];
     int32_t rv = (rt & 15u) != 15u ? (int32_t)(rt & 15u) << 16 : eng_get_param((uint32_t)mod, STEPS_P_RATE),
             sw = rt >> 4 != 15u ? (int32_t)ENG_SWING_PCT(rt >> 4) : (eng_get_param((uint32_t)mod, STEPS_P_SWING) + 32768) >> 16,
@@ -215,15 +215,16 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         }
         hv_page(g1s.lay_pg + 1u, 2u);
     }
-    if (b == HL_EDIT && mod >= 0 && (help_state() == HS_DRUM || help_state() == HS_ROLL)) {   /* EDIT on STEPS: the pattern's
-                                                     * tools, ALGO: the pattern store's */
+    if (b == HL_EDIT && mod >= 0 && page == PAGE_SEQ) {   /* EDIT on STEPS (a take, step record too: its knobs work there,
+                                                     * controls.h edit_knobs): the pattern's tools, ALGO: the pattern
+                                                     * store's */
         if (edit_pg()) {                            /* (a knob that moves things: "< >", turn it either way) */
             hv_put(0, 0, "LOAD", "< >", 0);
             hv_put(1, 0, "KEEP", "< >", 0);
         } else {
             hv_put(0, 0, "SHIFT", "< >", 0);
             hv_put(1, 0, "ROW", "< >", 0);
-            hv_put(2, 0, "SWING", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_playing((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
+            hv_put(2, 0, "SWING", eng_swing8((uint32_t)mod, (uint32_t)eng_pattern_slice((uint32_t)mod)) ? MSG_8THS : MSG_16THS, 0);
             hv_put(3, 0, "SIZE", 0, (int32_t)seq_len(mod));
         }
         if (hc_pattern_store())
@@ -248,7 +249,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         hv_lockpg = 1;                              /* (the page's header names the device and the page, D-1947) */
         for (k = 0; k < pg->nrows && k < 4u; k++) {
             m = pg->mod[k];
-            if (m >= (uint32_t)eng_nmodules())
+            if ((pg->par[k] & POLY_ROW) || !row_ok(m, pg->par[k]))   /* (only a module's parameter locks: not a poly
+                                                     * group's setting, VOICES, nor a setting's or a DX7 voice's row) */
                 continue;
             if (eng_lock_get((uint32_t)mod, seq_lock_pat(mod), (uint32_t)st, m, pg->par[k], &lv))
                 hv_locked |= (uint8_t)(1u << k);
@@ -266,7 +268,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         const char *no = 0;
         w = eng_steps_note((uint32_t)mod, (uint32_t)st, seq_grid_note(map, seq_row));
         if (!w && map < 0 && sr_on)
-            w = sr_step_main(mod);                 /* (as vp_word, without aiming the roll) */
+            w = sr_step_main(mod, sr_k);                 /* (as vp_word, without aiming the roll) */
         x = w ? eng_steps_time((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u) : 0u;
         q = put(hv_tag, "STEP ");
         fmt_int(q, st + 1);
@@ -281,8 +283,15 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         caps(hv_tag, hv_tag, str_len(hv_tag), 20u);
         if (!w)
             no = "-";
-        hv_at((uint32_t)st * 200u / (uint32_t)(seq_len(mod) > 1 ? seq_len(mod) - 1 : 1), 0);
-        hv_put(0, 0, "STEP", 0, st + 1);
+        if (sr_on && map < 0 && (panel_held & 1u)) {   /* (OCT- (button 0) held in step record on the roll: K1 the
+                                                     * cursor step's micro timing, its cell alone redrawn, D-2010) */
+            if (w)
+                hv_at((uint32_t)((x ? ENG_TIME_MICRO(x) : 0) + MICRO_MAX) * 200u / (2u * MICRO_MAX), 1);
+            hv_put(0u | HV_24, 0, "MICRO", no, x ? ENG_TIME_MICRO(x) : 0);
+        } else {
+            hv_at((uint32_t)st * 200u / (uint32_t)(seq_len(mod) > 1 ? seq_len(mod) - 1 : 1), 0);
+            hv_put(0, 0, sr_on ? "MOVE" : "STEP", 0, st + 1);   /* (step record: K1 moves the note, the cursor with it) */
+        }
         if (w)
             hv_at(((w >> 19) & 127u) * 200u / 127u, 0);
         hv_put(1, 0, "VEL", no, (int32_t)((w >> 19) & 127u));
@@ -370,7 +379,7 @@ static void hl_join(void)
  * knob's own (KNOB_HUE, the controls sheet's knobs); a row locked on the held step framed in the knob's colour. The label
  * top left, the value bottom right, always ivory. At the foot, a rule above them (2 px; the fours: a segment each, the
  * one showing lit). No button name and no buttons: the controls sheet lists them. A bar without knobs (a drum row's
- * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart */
+ * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart (the knob row never: empty cells) */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(b & 0xFFu, eb, tag);
@@ -409,7 +418,8 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
     }
     tw = nc ? 0u : text_w(&FONT_S, tag, -1) + 6u;   /* (no button's name: D-1946) */
     ty = y0 + 3u;
-    h = nc ? (band ? HV_SL_H + 2u : HV_KNOB_H) : 0u;
+    h = band ? HV_SL_H + 2u : nc ? HV_KNOB_H : 0u;  /* (the knob row its own height, even with no knob: never down over the
+                                                     * grid) */
     for (y = y0; y < (draw ? (h ? y0 + h : 240u) : y0 + 1u); y++) {
         row = lcd_line;
         line = 0;
@@ -533,15 +543,22 @@ static uint32_t hv_fours(uint32_t b, uint32_t *at)   /* (as hv_make's hv_page, w
 }/* the STEPS page's knob row (seq_ui.c seq_frame): a signature of what it shows */
 static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: its entries off seq_frame's frame) */
 {
-    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q;
-    uint32_t m = 2166136261u, k = 4u;
+    char eb[HV_EB], tg[HV_TAG], *e = hv_make(hv_krow(), eb, tg), *q = eb, *s;
+    uint32_t m = 2166136261u, k, c;
     hv_cell_sig[0] = hv_cell_sig[1] = hv_cell_sig[2] = hv_cell_sig[3] = 0;   /* (a knob with no entry: an empty cell) */
-    for (q = eb; q < e; q++) {                      /* (and each cell's own, hv_cell_sig: which of them changed) */
-        if (q < e && (uint8_t)q[0] - 1u < 4u && (q == eb || !q[-1]) && k != (uint8_t)q[0] - 1u)
-            k = (uint8_t)q[0] - 1u, hv_cell_sig[k] = 2166136261u;
+    while (q < e) {                                 /* (and each cell's own, hv_cell_sig: which of them changed) entry by
+                                                     * entry, as hb_draw reads them: a knob's head (its fill 0 for a choice
+                                                     * or a move) then its label and value, a button's two texts */
+        k = (uint8_t)*q - 1u;
+        s = q;
+        q += k < 4u ? 3u : 0u;
+        q += str_len(q) + 1u;
+        q += str_len(q) + 1u;
+        for (c = 2166136261u; s < q; s++)
+            c = (c ^ (uint8_t)*s) * 16777619u;
+        m = (m ^ c) * 16777619u;
         if (k < 4u)
-            hv_cell_sig[k] = (hv_cell_sig[k] ^ (uint8_t)*q) * 16777619u;
-        m = (m ^ (uint8_t)*q) * 16777619u;
+            hv_cell_sig[k] = c;
     }
     return m | 1u;
 }
@@ -578,12 +595,21 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
     }
-    if (page == PAGE_SONG) {                        /* SONG: the pattern of row k (PLAY: it loops next), lit while it loops */
+    if (page == PAGE_SONG && hl_b == HL_PLAY) {     /* SONG, PLAY held: song k (the owner 2026-12-18), the one on lit, an
+                                                     * empty one dim */
+        if (k >= (int)ENG_SONGS)
+            return KM_NONE;
+        s[0] = 'S';
+        s[1] = (char)('1' + k);
+        s[2] = 0;
+        return eng_song() == k + 1 ? KM_ON : !eng_song_len((uint32_t)k) ? KM_OFF : KM_PLAIN;
+    }
+    if (page == PAGE_SONG) {                        /* SONG: the pattern of row k */
         uint32_t p = song_bank_now() + (uint32_t)k;
         if (p >= ENG_PATTERNS)
             return KM_NONE;
         put2(put(s, "P"), (int32_t)p + 1)[0] = 0;
-        return !eng_song() && seq_module() >= 0 && eng_transport_running() && eng_pattern_playing((uint32_t)seq_module()) == (int)p ? KM_ON : KM_PLAIN;
+        return KM_PLAIN;
     }
     if (page == 0u) {                               /* SOUND: device k, sky when it takes the keys */
         if (k >= (int)pg_ndev)

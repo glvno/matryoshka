@@ -48,6 +48,8 @@ export function steps(a: Alphabet): Slice {
     id: 'step', owner: 'S1', states: ['none', ...held, ...hands], initial: 'none',
     on: [
       ...whites.flatMap(stepOn),
+      // a key with the roll's step in hand: its pitch added to the step or deleted (panel_key, after the table; D-2008)
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: hands, if: and(ON, '!@drum', not(taken(`down ${k.id}`))), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`], if: and(ON, knobOpen), to: `held.${w}.used` }))),
       // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
@@ -114,7 +116,7 @@ export function steps(a: Alphabet): Slice {
       'cond.npk_nsr_held': and(drum, stepHeld), 'cond.npk_nsr': drum, 'cond.play_keys': and(ON, '!@drum'),
       'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.drum': drum, 'cond.roll': and(ON, '!@drum'),
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
-      'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'),
+      'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
       'sem.rowKey': `!rowkey:none`, 'sem.recMoment': ON,
       // (ARP's press cancels the clear's question, the pass row before ARP's: the press starts no fill, F10)
       'sem.arpAnswers': 'clear:asking',
@@ -122,10 +124,11 @@ export function steps(a: Alphabet): Slice {
       // row's here; PLAY's keys the patterns, the owner 2026-12-18)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
       'hasLayer:REC': DRUM, 'hasLayer:SAVE': DRUM,
-      ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, and(DRUM, noHelp)])),
+      ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, or(and(DRUM, noHelp), and(ON, '!@drum', hand))])),
     },
     effects: [
       { id: 'step_toggle', kind: 'job', doc: 'a step switched on or off' }, { id: 'hand_drop', kind: 'side' },
+      { id: 'hand_note', kind: 'job', doc: "the roll's step in hand: a key's pitch added to it or deleted" },
       { id: 'step_tie', kind: 'job', doc: "LFO held: the row's note tied to the step" },
       { id: 'step_accent', kind: 'job', doc: "FX held: the step's accent switched" },
       { id: 'row_pick', kind: 'job', doc: "a drum row's key: the row picked (and heard)" },
@@ -141,15 +144,18 @@ export function steps(a: Alphabet): Slice {
       'edges.home': { slice: 'S3', entry: 'home' },
       // (REC tapped with the transport running: a take, sr_rec_tap)
       'edges.step_record': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'record' } }, { if: 'transport:running', exit: { slice: 'S6', entry: 'take' } }],
-      'keys.step_record_at': { slice: 'S5', entry: 'at' },
-      // (PLAY + a black key: that pattern, PRESET loads nothing here, the owner 2026-12-18)
+      // (REC + a white key: step record from that step, stopped or running: sr_on 2 or 1)
+      'keys.step_record_at': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'at' } }, { if: 'transport:running', exit: { slice: 'S5', entry: 'atRun' } }],
+      // (PLAY + a black key: that pattern, the owner 2026-12-18)
       'keys.loop_key': 'pattern n',
+      // (PRESET: the next track, armed, a step held or in hand let go; one track: ONE TRACK, nothing changes, D-1997)
+      'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'STEPS' } },
     leave: { step: 'none', clear: 'idle', lpg: 'off' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', `step:none|${hands.join('|')}`),
-    conds: ['drum'],
+    conds: ['drum', 'tracks'],
   };
 }

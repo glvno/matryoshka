@@ -1096,6 +1096,12 @@ int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n);   /* as set, 
  * (D-1575); eng_pattern_set_copy: p was just copied from `from`, so a track playing `from` takes it at once */
 void eng_pattern_set(uint32_t p);
 void eng_pattern_set_copy(uint32_t p, uint32_t from);
+/* MODERN's pick (D-1990): as eng_pattern_set, but a track that has not got p plays the pattern in view (the one it plays;
+ * while a song plays, the one it plays at the switch) instead of its pattern 1, and takes p at once; its first edit makes
+ * p from that one (notes, length, rate, swing, locks) */
+void eng_pattern_set_view(uint32_t p);
+int eng_pattern_slice(uint32_t module);              /* the pattern whose notes a track plays (its own, else the one
+                                                      * eng_pattern_set_view picked it from, else its first), -1 */
 int eng_pattern(void);                               /* the selected pattern (0-based), -1 no patch */
 int eng_pattern_playing(uint32_t module);            /* the pattern a track plays (0-based; one it has not got plays its first), -1 */
 int eng_pattern_queued(uint32_t module);             /* the pattern a track plays from the end of its pass, -1 none */
@@ -1132,6 +1138,9 @@ int eng_song_cue(int32_t k);                         /* the SONG page's cue (#18
 int eng_song_cued(void);                             /* the entry cued, -1 none */
 int eng_song_left(void);                             /* the passes the entry playing has left after this one (its repeat
                                                       * count less the passes begun), 0 no song */
+void eng_song_rec(int on);                           /* MODERN's SONG take (D-1995): count the longest track's passes */
+uint32_t eng_song_passes(void);                      /* .. its passes begun (bits 0..7) | the pattern the last began with << 8,
+                                                      * written whole by the audio side */
 int eng_song_get(uint32_t s, uint32_t k);            /* entry k: its pattern byte (ENG_SONG_PAT) | (shift & 0xFF) << 8, -1 none */
 int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift);   /* entry k set (pat: its pattern byte; k = its length:
                                                                           * appended); 0 = done */

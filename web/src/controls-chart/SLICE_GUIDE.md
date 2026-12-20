@@ -18,7 +18,7 @@ S7 MENU and GLO, S8 cards, sandbox and palette. This guide is for whoever writes
 | `modern/common.ts` | The machine that every slice shares: buttons and keys (held, used marks), the held layers' moment, a locked layer, the verbs' page of keys, the cards (help sheet, SAVE CHANGES?, quick start), the transport, ARP's fill, GLO's 2 s hold, the GLO and EDIT layer page, the hold ring, notes. |
 | `modern/fires.ts` | What an effect does beyond its row: marks, eats, the knobs an every-pass row acts on. |
 | `modern/compose.ts` | The slice contract (below) and `compose`, which builds a chart from the machine, the translated rows and the slices. |
-| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2. |
+| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2, `device.ts` is S3, `song.ts` is S4. |
 | `modern/modern.ts` | The charts by name, the button groups, the fixtures, and each chart's agreement runs. |
 | `firmware/test/statechart_agree.c` | The firmware side of the agreement run: the host panel core, fixtures by name, one `O` line of state per event and `F` lines for the fixture's data. |
 
@@ -35,10 +35,16 @@ A slice is a `Slice` object:
     `#reaches:<table>.<fire>@<event>`.
 
   They must never read another slice's regions.
+
+  A region that nothing reads (no guard, def, rest or home names its states, and its rules fire no effect, leave or
+  set another region) is left out of the checker's proofs (`withoutObservers` in `format.ts`). The agreement run still
+  follows it: S4's `edit`, what the run still knows of the fixture's data, and a page of knobs no rule of the chart reads
+  (the machine's `layPg` where K4 is not in the chart, S2's `dfPg`). It costs the proofs nothing.
 - **`defs`**: what the rest of the chart asks of the slice, each saying when it holds on the slice's own pages:
   - `cond.<name>`: a `BIND_CONDITIONS` condition that its state decides (`hand`, `step_on`, `oct_banks` ...);
   - `hasLayer:<BUTTON>`: that button's held layer shows here (`controls.h` HL_START for the page's help state);
   - `slice.keys@down <key>`: the page takes the key (it plays no note);
+  - `slice.takes@turn <knob>`: the page takes the turn before the knobs' table (S3: learn mode's K1..K4);
   - `sem.*`: facts that `fires.ts` reads (`sem.rowKey` ...).
 
   When several slices give a def of the same name, `compose` ORs them together. A def that no slice gives is false.
@@ -50,6 +56,11 @@ A slice is a `Slice` object:
   - If the target slice is not in the chart, the chart ends at the exit, and the checker counts the exit as leaving.
 - **`quiet`**: the slice's part of rest (nothing pending).
 - **`conds`**: the data conditions (`@name`) it reads. The fixture's `env` sets them.
+- **`home`** (optional): where HOME taps lead, on the slice that has it (S3's device page with no list). A chart
+  without it checks escape through the exit `S3:home`.
+- **`starts`** (optional): more states the slice starts in, for an entry from a slice not written yet (S3: learn mode,
+  which the menu's LEARN row turns on). The join check replaces them with the real entries.
+- **`learn`** (optional): learn mode can be on here. The machine then has its `learn` region, which outlives the page.
 
 The machine's state crosses every exit unchanged: the held set, marks, lock, cards, transport and fill.
 
@@ -92,11 +103,14 @@ configurations). Each chart therefore has the core buttons (SEQ REC SEL HOME ENV
 |---|---|
 | (none) | the core only |
 | `play` | PLAY, ARP |
-| `glo` | GLO, SAVE |
 | `tempo` | GLO, PLAY |
-| `patch` | FX, LFO, EDIT |
+| `layers` | FX, EDIT, GLO, SAVE |
+| `keys` | FX, LFO, SAVE, ARP, PLAY |
+| `verbs` | SAVE, PLAY |
 
-Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for K1..K4) and PRESET. The checker
+Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for K1..K4) and PRESET. K4 is not K2 with GLO held on its second four (ONCE): the `tempo` charts have K4 too. A slice whose
+K1..K4 differ names its knobs in `SLICE_KNOBS` (modern.ts): SONG's charts have K1 (it moves an entry) and K4 (nothing on SONG,
+ONCE on GLO's second four) as well, with K2 standing for K3; its `layers` chart leaves K4 out (modern.ts says why). The checker
 counts a locked layer as one held control (`Region.latch`). A slice alone is `partial`: anything it cannot reach
 without another slice (the ring on STEPS, a row's other pages) is listed but is not a failure. The joined chart
 answers for those.

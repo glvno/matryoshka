@@ -28,6 +28,8 @@ export const MODERN: Layout = {
     { on: 'press ARP', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'eat', rows: ['held-ratchet'] },
     { on: 'press ARP', pages: ['seq', 'song'], if: '!sb', fire: 'arp_fill', uses: 'eat', rows: ['fill'] },
     // (ARP's press is the fill's above: sandbox mode never shows these pages, and takes ARP for MIDI: the chart proof found it dead, D-1964)
+    // (LFO in step record a rest or a tie, as LEGACY's, the owner 2026-12-19, D-2003; the row below eats its press)
+    { on: 'press LFO', pages: ['seq'], if: 'sr', fire: 'sr_lfo', rows: ['sr-rest'] },
     { on: 'press FX LFO EDIT', pages: ['seq', 'song'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', pages: ['menu'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', if: 'oct_banks', fire: 'drum_bank', uses: 'eat', rows: ['drum-bank'] },
@@ -39,8 +41,9 @@ export const MODERN: Layout = {
     { on: 'press SEL', fire: 'fresh' },
     { on: 'press ENV', fire: 'fresh' },
     { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'tracks_jump', uses: 'unless', rows: ['tracks-page', 'tracks-back'] },
-    { on: 'press REC', held: 'SEQ', pages: ['seq'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
+    { on: 'press REC', held: 'SEQ', pages: ['seq', 'song'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
+    { on: 'release REC', pages: ['song'], fire: 'song_take', uses: 'unless else', rows: ['song-take'] },   // (SONG: a take of the patterns played, D-1995)
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
     { on: 'release REC', fire: 'fresh' },
     { on: 'press SAVE', fire: 'fresh' },
@@ -50,7 +53,7 @@ export const MODERN: Layout = {
     { on: 'pass', fire: 'page_hold' },
     { on: 'pass', fire: 'glo_hold', inside: ['menu-run', 'clear-all'] },
     { on: 'press HOME', fire: 'fresh' },
-    { on: 'release HOME', pages: ['seq'], if: 'hand', fire: 'hand_drop', uses: 'unless' },
+    { on: 'release HOME', pages: ['seq', 'song'], if: 'hand', fire: 'hand_drop', uses: 'unless' },
     { on: 'release HOME', pages: ['seq'], if: 'sr', fire: 'sr_stop', uses: 'unless else' },
     { on: 'release HOME', if: 'learning', fire: 'learn_end', uses: 'unless else', rows: ['learn-end'] },
     { on: 'release HOME', fire: 'home', uses: 'unless else', rows: ['home', 'list-home', 'menu-back'] },
@@ -58,6 +61,8 @@ export const MODERN: Layout = {
     { on: 'release PLAY', fire: 'play', uses: 'unless', rows: ['play'], inside: ['sr-live'] },
   ],
   knobs: [
+    // (PLAY held + any knob: the knob does its job and PLAY's release then does nothing of its own, D-1917, #2048)
+    { on: 'turn SELECT ALGO K1-K4 PRESET', held: 'PLAY', fire: 'none', uses: 'held' },
     { on: 'turn K1-K4', held: 'HOME', if: 'live_rec', fire: 'erase_locks', uses: 'held stop', rows: ['erase-locks'] },
     { on: 'turn PRESET', held: 'ENV', fire: 'patch', uses: 'held stop', rows: ['patch'] },
     { on: 'turn ALGO', held: 'GLO', fire: 'lay_page', uses: 'held eat' },
@@ -67,11 +72,14 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', held: 'EDIT', pages: ['seq'], fire: 'edit_knobs', uses: 'held stop',
       rows: ['shift', 'shift-row', 'swing-note', 'pattern-double', 'pattern-load', 'pattern-new'] },
     { on: 'pass', pages: ['menu'], fire: 'menu_knobs', inside: ['menu-areas', 'menu-pages', 'menu-scroll'] },
-    { on: 'turn PRESET', pages: ['seq', 'env'], fire: 'no_presets', uses: 'stop' },   // (STEPS and TRACKS load nothing: NO PRESETS HERE; PLAY + a black key picks the pattern, the owner 2026-12-18)
+    // (PRESET the level above the grid: STEPS the track, armed as it shows; SONG the song shown, D-1997. TRACKS loads
+    // nothing: PATTERNS: HOLD PLAY; PLAY + a black key picks the pattern or the song, the owner 2026-12-18)
+    { on: 'turn PRESET', pages: ['seq', 'song'], fire: 'level', uses: 'stop', rows: ['track-preset', 'song-preset'] },
+    { on: 'turn PRESET', pages: ['env'], fire: 'no_presets', uses: 'stop' },
     { on: 'turn PRESET', pages: ['device'], fire: 'device_preset', uses: 'stop', rows: ['device-presets'] },
     { on: 'pass', pages: ['device'], if: 'sb', fire: 'sandbox_knobs', uses: 'stop', inside: ['sb-adjust'] },
     { on: 'pass', pages: ['song'], fire: 'song_knobs', uses: 'stop',
-      inside: ['song-entry', 'song-pages', 'song-pattern', 'song-add', 'song-shift', 'song-repeat', 'song-sel'] },
+      inside: ['song-entry', 'song-pages', 'song-pen', 'held-move', 'song-shift', 'song-repeat'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'sr', fire: 'sr_select', uses: 'eat', rows: ['sr-cursor'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_dev', uses: 'eat', rows: ['lock-devices'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
@@ -80,7 +88,7 @@ export const MODERN: Layout = {
     { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'sr_roll', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'eat', rows: ['held-move', 'held-velocity', 'held-length', 'held-cond'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
-    { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'steps_page', uses: 'eat', rows: ['steps-page'] },
+    { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'cursor', uses: 'eat', rows: ['steps-page'] },   // (the cursor a step a click, D-1998)
     { on: 'turn K1-K4', pages: ['seq'], if: 'no_step_nsr', fire: 'track_knobs', uses: 'eat', rows: ['track-knobs'] },
     { on: 'turn SELECT', pages: ['env'], fire: 'track_pick', uses: 'eat', rows: ['track'] },
     { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track-page'] },
@@ -99,19 +107,22 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'REC', pages: ['env'], if: 'live_keys', fire: 'arm_ring', uses: 'held stop', rows: ['arm', 'clear'] },
     { on: 'down black', held: 'SEL', pages: ['env'], if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
     { on: 'down black', held: 'SEL', pages: ['seq'], if: 'drum', fire: 'solo', uses: 'held stop', rows: ['solo'] },
-    { on: 'down white', held: 'SEL', pages: ['seq'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },
+    { on: 'down white', held: 'SEL', pages: ['seq', 'song'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },
+    { on: 'down white', held: 'SEL', pages: ['seq'], if: 'sr', fire: 'sr_jump', uses: 'held stop', rows: ['sr-jump'] },
     { on: 'down black', held: 'SEL', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['arm-device'] },
     { on: 'down black', held: 'PLAY', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['fx-switch'] },
     { on: 'down black', held: 'SAVE', pages: ['device'], if: '!sb', fire: 'dev_key', uses: 'held stop', rows: ['store'] },
-    { on: 'down white', held: 'REC', pages: ['seq'], if: 'drum', fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
-    { on: 'down white', held: 'REC', pages: ['song'], fire: 'ring_key', uses: 'held stop', rows: ['song-delete'] },
+    { on: 'down white', held: 'REC', pages: ['seq'], fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
     { on: 'down black', held: 'PLAY', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
-    { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-loop'] },
+    { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
+    // (PLAY held + any other key: nothing, and PLAY's release then does nothing of its own, D-1917, #2048)
+    { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
     { on: 'down white', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-cursor-key'] },
     { on: 'down black', pages: ['song'], if: 'keys_free', fire: 'song_key', uses: 'stop', rows: ['song-pattern-key'] },
+    { on: 'down any', held: 'REC', pages: ['song'], fire: 'none', uses: 'held stop' },   // (SONG: REC + a key does nothing, and REC's release then records nothing)
     { on: 'down any', pages: ['song'], fire: 'none', uses: 'stop' },   // (no notes on SONG: a key with a button held does nothing)
     { on: 'down any', if: 'paged', fire: 'none', uses: 'stop' },
   ],

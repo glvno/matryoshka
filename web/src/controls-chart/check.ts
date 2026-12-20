@@ -11,7 +11,7 @@
 //  (d) a destructive effect fires only in its confirm state; a setting that bypasses a card bypasses only that card.
 // A rule leaving for another slice ({ slice, entry }) or for something no slice models counts as reaching rest, help and
 // home: the slice it enters answers for those. The command: web/scripts/controls-chart/check.ts.
-import { compile, exitName, keyOf, possible, show, step, withStates, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
+import { compile, exitName, keyOf, possible, show, step, withStates, withoutObservers, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
 
 export interface Problem { kind: string; msg: string }
 
@@ -59,7 +59,9 @@ function* condValues(k: Compiled, e: number): Generator<void> {
   }
 }
 
-export function explore(chart: Chart, vals: Record<string, boolean>, limit = 3_000_000): Space {
+/** (the default bound: S3's keys group at 3 held, the largest chart, is 4.6 million configurations, about 5 GB and 2 minutes
+ *  for each setting; V8's Map holds under 16.7 million) */
+export function explore(chart: Chart, vals: Record<string, boolean>, limit = 6_000_000): Space {
   const k = compile(chart, vals);
   const sp = new Space(k);
   sp.problems.push(...k.errors.map((m) => ({ kind: 'chart', msg: m })));
@@ -184,7 +186,8 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
 
   // (b) escape: from every rest, HOME taps reach home; a tap never destroys anything or leaves the slice
   const pH = k.eventIx.get('press HOME')!, rH = k.eventIx.get('release HOME')!;
-  const homeExit = chart.homeExit === undefined ? undefined : sp.exits.indexOf(chart.homeExit);   // (home in another slice)
+  // (home in another slice, or the way to the slice whose HOME leads there: S5's HOME into STEPS)
+  const homeExits = new Set((chart.homeExit === undefined ? [] : [chart.homeExit].flat()).map((x) => sp.exits.indexOf(x)));
   const destructive = new Set(k.effects.map((f, i) => (f.destructive ? i : -1)).filter((i) => i >= 0));
   const harmless = (x: number | undefined) => x !== undefined && sp.to[x] >= 0 && ![...sp.effects(x)].some((f) => destructive.has(f));
   let maxTaps = 0, escapes = 0;
@@ -196,7 +199,7 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
       if (!harmless(a)) { bad = 'HOME press'; break; }
       const b = edgesOf(sp.to[a!]).find((x) => sp.ev[x] === rH);
       taps++;
-      if (b !== undefined && sp.to[b] < 0 && homeExit !== undefined && sp.exitOf.get(b) === homeExit && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
+      if (b !== undefined && sp.to[b] < 0 && homeExits.has(sp.exitOf.get(b)!) && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
       if (!harmless(b)) { bad = 'HOME release'; break; }
       j = sp.to[b!];
     }
@@ -280,7 +283,7 @@ export function valuations(chart: Chart): Record<string, boolean>[] {
 /** the whole check over every setting: problems (once each), and what nothing reached (`items`: everything reach
  *  counts, reached or not) */
 export function checkAll(chartIn: Chart, limit?: number): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
-  const chart = compile(chartIn, {}).chart;    // (its event classes written out: the rules the checker counts)
+  const chart = compile(withoutObservers(chartIn), {}).chart;   // (its event classes written out: the rules the checker counts)
   const reports = valuations(chart).map((v) => check(chart, v, limit).report);
   const problems: Problem[] = [];
   const seen = new Set<string>();

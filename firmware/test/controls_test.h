@@ -405,11 +405,15 @@ static int ct_enter(uint32_t s, uint32_t v)
         ct_seq(1, 0, 0);
         (void)eng_song_put(0, 0, 0, 0);                 /* (an entry to edit) */
         (void)eng_song_put(0, 1, 1, 0);
+        for (uint32_t k = 2; ctl_modern && k < 16u; k++)   /* (MODERN: 16 entries, P01 and P02 in turn, so ALGO has a
+                                                         * second screen to show) */
+            (void)eng_song_put(0, k, k & 1u, 0);
         if (ctl_modern)
             tap(BTN_SEQ);                               /* (MODERN: SEQ on STEPS, D-1981) */
         else
             tap(BTN_SEL);
         song_cur = 0;
+        song_last = 2;                                  /* (MODERN: entry 2 touched last, SAVE + a white key's copy) */
         if (v) {
             eng_song_set(1);
             tap(BTN_PLAY);
@@ -631,8 +635,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         if (r->effect == CE_LOCK || (ctl_modern && r->effect == CE_LOCK_PAGE && r->alt[alt].id == 1u))
             enc(ctl_modern ? 0 : 1, 1);                 /* (ALGO: the device's first page to lock; MODERN: SELECT, the
                                                          * first device, D-1932) */
-        ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? 1 : dir, r->hold);   /* (MODERN's K4: from
-                                                         * 100 % on the right) */
+        ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? -1 : dir, r->hold);   /* (MODERN's K4: left
+                                                         * lowers it from 100 %) */
         ct_held_lpg = seq_lpg;
         if (!sr_on)
             ct_key(n, 0);
@@ -872,4 +876,138 @@ static void controls_suite(void)
     check("every row of the controls table does what it says in each state it works in (web/src/controls.ts)", bad == 0u);
     ct_reset();
     memcpy(pal_ix, pal_was, sizeof pal_was);
+}
+
+/* MODERN step record: LFO a rest or a tie, as LEGACY's (the owner 2026-12-19): no key held, the cursor's step cleared and
+ * the cursor on one; keys held, their notes tied through the next step. On the piano roll and on the drum grid */
+static uint32_t sr_len_any(int mod, uint32_t k)
+{
+    uint32_t note, len = 0;
+    for (note = 0; note < 128u; note++)
+        if (sr_len_at(mod, k, note) > len)
+            len = sr_len_at(mod, k, note);
+    return len;
+}
+static void modern_rest_suite(void)
+{
+    static const char *const NM[2] = {"the piano roll", "the drum grid"};
+    char m[200];
+    uint32_t v, key, k0;
+    int mod, in, n0;
+    cfg.layout = 1;
+    for (v = 0; v < 2u; v++) {
+        in = ct_enter(HS_STEP, v);
+        mod = seq_module();
+        sr_empty(mod);
+        sr_held = 0;
+        key = v ? ct_black(0) : K_C4;
+        k0 = sr_k;
+        sr_tap_key(key);
+        enc(1, -1);                                     /* (ALGO: the cursor back onto the note) */
+        n0 = sr_notes(mod);
+        tap(BTN_LFO);
+        snprintf(m, sizeof m, "MODERN step record on %s: LFO with no key held clears the cursor's step and moves the cursor on one", NM[v]);
+        check(m, in && sr_on && n0 >= 1 && sr_k == k0 + 1u && sr_notes(mod) == 0 && sr_len_any(mod, k0) == 0u);
+        sr_down(key);
+        tap(BTN_LFO);
+        sr_up(key);
+        snprintf(m, sizeof m, "  %s: a key held + LFO ties its note through the next step, the cursor after it", NM[v]);
+        check(m, sr_notes(mod) == 1 && sr_len_any(mod, k0 + 1u) == 2u && sr_k == k0 + 3u);
+        if (sr_on)
+            tap(BTN_REC);
+        later(300u);
+    }
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
+
+/* MODERN: a step in hand on the piano roll (SEL + a white key), a key adds its pitch to the step or deletes it, as REC + a
+ * key in step record (the owner 2026-12-19) */
+static void hand_roll_suite(void)
+{
+    uint32_t k = CT_STEP, p;
+    int mod, in, added, lit, gone;
+    cfg.layout = 1;
+    in = ct_enter(HS_ROLL, 0);
+    mod = seq_module();
+    sr_empty(mod);
+    ct_down(BTN_SEL);
+    ct_key(ct_white((int)k), 1);
+    ct_key(ct_white((int)k), 0);
+    ct_up(BTN_SEL);
+    in = in && hand_on() && seq_held == (int)k;
+    p = (uint32_t)(53 + K_C4 + 12 * octave);
+    ct_key(K_C4, 1);
+    ct_key(K_C4, 0);
+    later(100);
+    added = sr_len_at(mod, k, p) == 1u && sr_notes(mod) == 1 && hand_on() && page == PAGE_SEQ;
+    lit = (host_led_mask(fm1_led_mid, 14) >> K_C4 & 1u) != 0u;
+    ct_key(K_C4, 1);
+    ct_key(K_C4, 0);
+    later(100);
+    gone = sr_notes(mod) == 0 && hand_on();
+    check("MODERN, a step in hand on the piano roll: an unlit key adds its pitch to the step (one step), its key lit",
+          in && added && lit);
+    check("  the same key again (lit): the note deleted, the step still in hand", gone);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
+
+/* MODERN: the keys light only for what they mean on the page, no C dim as a place marker (the owner 2026-12-19); LEGACY
+ * keeps its C */
+static void c_lights_suite(void)
+{
+    uint32_t v, c = 0, l;
+    int in = 0;
+    for (l = 0; l < 2u; l++) {
+        cfg.layout = 1u - l;
+        for (v = 0; v < 2u; v++) {
+            in += (v ? ct_enter(HS_STEP, 0) : ct_enter(HS_ROLL, 0)) != 0;
+            later(100);
+            c |= (host_led_mask(fm1_led_dim, 14) >> K_C4 & 1u) << (l * 2u + v);
+            if (sr_on)
+                tap(BTN_REC);
+            later(100);
+        }
+    }
+    check("MODERN, the piano roll and step record on it: C4's key not lit as a place marker", in == 4 && !(c & 3u));
+    check("  LEGACY: the Cs still dim on the roll's keyboard and in step record", (c & 12u) == 12u);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+}
+
+/* MODERN step record on the piano roll: OCT- held + K1 the cursor step's micro timing, K1's cell showing it while OCT- is
+ * held (MICRO +3/24), the other cells as they were (the owner 2026-12-19) */
+static void sr_micro_suite(void)
+{
+    char bar[300], b0[300], m[400];
+    int mod, in;
+    cfg.layout = 1;
+    in = ct_enter(HS_STEP, 0);
+    mod = seq_module();
+    sr_empty(mod);
+    sr_held = 0;
+    sr_tap_key(K_C4);
+    enc(1, -1);                                         /* (ALGO: the cursor back onto the note) */
+    later(HL_VIEW_MS + 100u);
+    hl_bar_text(b0, sizeof b0);
+    ct_down(BTN_OCT_DOWN);
+    enc(2, 3);
+    later(100u);
+    hl_bar_text(bar, sizeof bar);
+    snprintf(m, sizeof m, "MODERN step record on the roll: OCT- held + K1 three clicks, the note 3/24 late and K1's cell MICRO +3/24 "
+             "(%s; before %s)", bar, b0);
+    check(m, in && sr_on && strstr(bar, "MICRO") && hv_mask == 1u && strstr(bar, "+3/24") && ENG_TIME_MICRO(eng_steps_time((uint32_t)mod, sr_k, 60u)) == 3 && strstr(bar, "VEL") && strstr(bar, "LEN"));
+    ct_up(BTN_OCT_DOWN);
+    later(HL_VIEW_MS + 100u);
+    hl_bar_text(bar, sizeof bar);
+    check("  OCT- let go: K1's cell back to MOVE", !strstr(bar, "MICRO") && strstr(bar, "MOVE"));
+    if (sr_on)
+        tap(BTN_REC);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
 }

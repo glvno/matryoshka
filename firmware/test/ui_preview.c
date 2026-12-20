@@ -26,6 +26,27 @@
 
 #include "host_ui.h"
 
+/* The host tests' region image (factory_region.h) has no LOGO section, so that help text for both layouts fits (export-defs).
+ * The loading screen reads the MODERN image as it ships instead, from the checkout's root: the logo the FM-1 gets
+ * (D-1465). 0: in the region and scanned; -1: the file is missing or too long for the region */
+#define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory.bin"
+static int preview_logo_region(void)
+{
+    FILE *f = fopen(PREVIEW_LOGO_IMG, "rb");
+    size_t n;
+    int more;
+    if (!f)
+        return -1;
+    host_fr_blank();
+    n = fread(host_fr_flash, 1, HOST_FR_SIZE, f);
+    more = fgetc(f) != EOF;
+    fclose(f);
+    if (!n || more)
+        return -1;
+    fc_scan();
+    return 0;
+}
+
 #ifndef UI_PREVIEW_LIB
 static void m1_param_now(uint32_t mod, uint32_t par, int32_t v) { (void)mod; (void)par; (void)v; }   /* (host_ui.h: a harness's) */
 static void screen_back(void) {}                   /* (panel.c's: midi_learn.c leaves the menu as a learn starts) */
@@ -223,6 +244,8 @@ int main(int argc, char **argv)
                                                              * edited dot, #1931) */
         m1_edited = 1;
     if (page == 9u && !getenv("ENVPAGE")) {                 /* the loading screen, the bar 60 % in (PLAIN=1: without the logo) */
+        if (preview_logo_region())
+            fprintf(stderr, "%s missing: the loading screen without the logo\n", PREVIEW_LOGO_IMG);
         splash_draw(getenv("PLAIN") != 0);
         splash_line("LOADING PATCH");
         splash_bar(SPLASH_BAR_W * 3u / 5u);

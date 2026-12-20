@@ -10,7 +10,7 @@ import { Fm1Engine } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
 import { DEFS } from './modules';
 import { addModule, emptyPatch, type ModuleInst, type Patch } from './patch';
-import { doublePattern } from './pattern-ops';
+import { doublePattern, halvePattern } from './pattern-ops';
 import { FM1_PRESETS } from './presets';
 import { condAB, type StepNote } from './track';
 import './factory-presets';
@@ -70,6 +70,19 @@ describe('the double (D-838)', () => {
     const was = structuredClone(p);
     expect(doublePattern(p, 1)).toEqual({ refused: 'steps' });
     expect(p).toEqual(was);
+  });
+
+  it('one track (the FM-1\'s MODERN SIZE): it alone doubles or halves, the others keep their lengths; only it refuses', () => {
+    const { p, a, b, c } = rig();
+    a.params.len = 32;
+    b.params.len = 64;
+    expect(doublePattern(p, 0, a.id)).toEqual({ len: 64 });
+    expect([a.params.len, b.params.len, c.params.len]).toEqual([64, 64, 16]);
+    const was = structuredClone(p);
+    expect(doublePattern(p, 0, b.id)).toEqual({ refused: 'steps' });
+    expect(p).toEqual(was);
+    expect(halvePattern(p, 0, b.id)).toEqual({ len: 32 });
+    expect([a.params.len, b.params.len, c.params.len]).toEqual([64, 32, 16]);
   });
 
   it('refuses, changing nothing, past 256 note words in a pattern, 1536 in the patch, 64 P-locks in a pattern, 256 in the patch', () => {
