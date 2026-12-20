@@ -20,7 +20,7 @@ import { compile, exitName, settled, withStates, withoutObservers, type Cfg, typ
 import type { Slice } from './modern/compose.ts';
 
 /** one slice's chart for the join: the slice, and its chart alone (one group, the palette key composed in) */
-export interface JoinPart { id: string; slice: Slice; chart: Chart }
+export interface JoinPart { id: string; slice: Slice; chart: Chart; overlays?: Slice[] }   // (overlays: the modes with no page composed in)
 export interface Item { p: Problem; reached: boolean }
 export interface JoinResult {
   checks: { id: string; chart: Chart; reports: Report[]; problems: Problem[] }[];
@@ -65,12 +65,15 @@ export function join(parts: JoinPart[], limit?: number): JoinResult {
       const sig = `${name}|${s.next.join(',')}`;
       if (seen.get(src)!.has(sig)) return;
       seen.get(src)!.add(sig);
-      const to = byId.get(x.slice);
+      // (into a mode with no page of its own: the slice whose page its entry names, which has the mode composed in)
+      const mode = byId.has(x.slice) ? undefined : parts.flatMap((p) => p.overlays ?? []).find((o) => o.id === x.slice);
+      const mEntry = mode?.entries[x.entry];
+      const to = mode ? parts.find((p) => p.overlays?.some((o) => o.id === x.slice) && mEntry && 'page' in mEntry && p.slice.pages.some((q) => q.state === mEntry.page)) : byId.get(x.slice);
       if (!to) { leaves.add(`${src} -> ${name}`); return; }
-      const entry = to.slice.entries[x.entry];
+      const entry = mode ? mEntry! : to.slice.entries[x.entry];
       if (!entry) { problem('join', `${src} leaves for ${name}, which ${x.slice} has no entry for`); return; }
       if (!('page' in entry)) { problem('join', `${src} leaves for the overlay ${name}, which its chart should have composed in`); return; }
-      const kt = kOf.get(x.slice)!;
+      const kt = kOf.get(to.id)!;
       const own = new Set(to.slice.regions.map((r) => r.id));
       const srcIx = new Map(k.regions.map((r, i) => [r.id, i]));
       // (a region the entered chart left out because nothing there reads it is not a loss: it leaves that chart in any state)
@@ -95,18 +98,18 @@ export function join(parts: JoinPart[], limit?: number): JoinResult {
       const home = k.events[e] === 'release HOME' && [k.chart.homeExit ?? []].flat().includes(name);
       for (const m of maps) {
         const out = settled(kt, withStates(kt, kt.init, m));
-        if (out.exit) { problem('join', `${src}'s hand-over at ${name} leaves ${x.slice} at once, for ${exitName(out.exit)}`); continue; }
+        if (out.exit) { problem('join', `${src}'s hand-over at ${name} leaves ${to.id} at once, for ${exitName(out.exit)}`); continue; }
         const c = out.next;
         if (home) {
-          homeTo.get(src)!.add(x.slice);
-          if (!guard(kt, x.slice, 'quiet')(c) && !guard(kt, x.slice, 'home')(c) && guard(k, src, 'quiet')(s.next))
-            problem('escape', `a HOME tap leaves ${src} for ${name} in a configuration of ${x.slice} that is not at rest: [${kt.regions.map((r, i) => (c[i] === kt.init[i] ? '' : `${r.id}=${r.states[c[i]]}`)).filter(Boolean).join(' ')}]`);
+          homeTo.get(src)!.add(to.id);
+          if (!guard(kt, to.id, 'quiet')(c) && !guard(kt, to.id, 'home')(c) && guard(k, src, 'quiet')(s.next))
+            problem('escape', `a HOME tap leaves ${src} for ${name} in a configuration of ${to.id} that is not at rest: [${kt.regions.map((r, i) => (c[i] === kt.init[i] ? '' : `${r.id}=${r.states[c[i]]}`)).filter(Boolean).join(' ')}]`);
         }
         const key = c.join(',');
-        const h = handed.get(x.slice)!;
+        const h = handed.get(to.id)!;
         if (h.has(key)) continue;
         h.set(key, Object.fromEntries(kt.regions.map((r, i) => [r.id, r.states[c[i]]])));
-        pending.add(x.slice);
+        pending.add(to.id);
       }
     };
     // the fixed point by exploring alone (a slice handed new configurations is explored again); then each slice's

@@ -77,6 +77,8 @@ export function compose(c: Composition): Chart {
   const way = (from: Slice, x: Exit): Omit<Way, 'if'> => {
     if (typeof x === 'string' || !bySlice.has(x.slice)) return { exit: x };
     const to = bySlice.get(x.slice)!, entry = to.entries[x.entry];
+    // (a mode's entry onto a page the chart has not got leaves: S6's `steps` from step record without STEPS)
+    if (entry && 'page' in entry && !allPages.includes(entry.page)) return { exit: x };
     // (an overlay alone stands for its slice's region over other pages: an entry to the slice's pages leaves)
     if (!entry && !to.pages.length) return { exit: x };
     if (!entry) throw new Error(`controls-chart: ${from.id}: ${x.slice} has no entry ${x.entry}`);

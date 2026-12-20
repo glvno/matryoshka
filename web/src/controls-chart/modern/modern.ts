@@ -81,11 +81,13 @@ for (const g of Object.keys(GROUPS)) {
 }
 
 /** the join check's charts for button group g (join.ts): each slice alone, with the palette key's region over its pages
- *  (S8's own chart has it, on HOST and in sandbox mode) and the machine's learn mode, which outlives the page */
+ *  (S8's own chart has it, on HOST and in sandbox mode), S6's take and the machine's learn mode, which outlives the page */
 export const joinParts = (g: string): JoinPart[] => Object.entries(SLICES).map(([id, sl]) => {
   const a = alphabetOf(g, id), slice = sl(a);
+  // (S6's take, a mode with no page of its own, crosses every page: each slice's chart has it)
+  const overlays = (x: Alphabet) => (id === 'S8' ? [take(x)] : [palette(x), take(x)]);
   return { id, slice, chart: chart(`${id}${g ? '/' + g : ''}+palette`, `MODERN ${id} alone with the palette key, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`,
-    a, () => (id === 'S8' ? [slice] : [slice, palette(a)]), true, true) };
+    a, () => [slice, ...overlays(a)], true, true), overlays: overlays(a) };
 });
 
 /** a chart with all fourteen buttons, too big to explore: the independence check reads its rules (independence.ts) */
