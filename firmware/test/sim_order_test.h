@@ -62,3 +62,50 @@ static void key_used_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* SAVE held + a key with no SAVE job on the page (D-1917, D-2004): the key uses SAVE up, so its release saves nothing,
+ * and the bar says where SAVE + that key works; the key plays no note (the study: SAVED read as "pattern copied") */
+static void save_key_suite(void)
+{
+    int ok, sv;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN SAVE + key: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    sv = saved;
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_white(1), 1);
+    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: ON TRACKS");
+    ct_key(ct_white(1), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("MODERN roll: SAVE held + a white key, let go at once: COPY PATTERNS: ON TRACKS, no note, and SAVE's release "
+          "saves nothing (D-1917, D-2004, #2048)", ok && saved == sv && seq_play_keys() && page == PAGE_SEQ);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_black(1), 1);
+    ok = !(key_sounding >> ct_black(1) & 1u) && msg_until && !strcmp(msg_text, "STORE PRESETS: ON DEVICES");
+    ct_key(ct_black(1), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  SAVE held + a black key on STEPS: STORE PRESETS: ON DEVICES, no note, nothing saved", ok && saved == sv);
+    later(NUDGE_MS + 100u);
+    page_show(0);
+    later(NUDGE_MS + 100u);
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_white(1), 1);
+    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: ON TRACKS");
+    ct_key(ct_white(1), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  on a device page, SAVE held + a white key: the same, nothing saved", ok && saved == sv && page == 0u);
+    later(NUDGE_MS + 100u);
+    tap(BTN_SAVE);
+    later(NUDGE_MS + 100u);
+    check("  SAVE tapped alone still saves", saved == sv + 1);
+    cfg.layout = 0;
+    ct_reset();
+}

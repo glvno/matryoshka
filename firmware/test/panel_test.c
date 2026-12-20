@@ -8085,6 +8085,7 @@ int main(void)
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
     roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
     key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
+    save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */
