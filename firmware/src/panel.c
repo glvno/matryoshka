@@ -2236,6 +2236,11 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
     }
     if (pal_poll((panel_held & 0x3FFFu) == 1u << BTN_HOME))   /* the palette (#1196): a key's tap or hold; CLASSIC's overview */
         home_turned = 1;                            /* (the overview opened: HOME's release only closes it) */
+    if (pal_refused_due) {                          /* an edit refused while a palette switch waits (ui.c pal_refuse) */
+        pal_refused_due = 0;
+        if (pal_next != PAL_NONE)
+            ui_msg(MSG_PAL_NO_EDIT, NUDGE_MS);
+    }
     {                                               /* play once (#632): the transport as the engine starts and stops it (the
                                                      * PLAY LED, the editor's FM-1 tab); the count-in's beats in the bar */
         static int8_t run_seen = -1;
