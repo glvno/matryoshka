@@ -25,13 +25,18 @@ export function steps(a: Alphabet): Slice {
   const blacks = a.keys.filter((k) => k.keyClass === 'black').map((k) => k.id);
   // (hand.off: a step in hand under neither W1 nor W2 on the steps shown: K1 moved it past W2's, or SEL took one with the
   // keys turned to steps 17.. The chart does not follow which: SEL with a key there again changes nothing in it)
-  const held = whites.flatMap((w) => [`held.${w}`, `held.${w}.used`]), keyHands = whites.map((w) => `hand.${w}`);
+  // (held.W1.moved: W1 holds its step, which K1 moved onto W2's: letting go of either key lets go of it (seq_key's release
+  // matches the step or the key; the firmware's "a move takes the step away from it"))
+  const k1 = a.knobs.includes('K1');
+  const next = (w: string) => whites[whites.indexOf(w) + 1];
+  const movers = k1 ? whites.filter((w) => next(w)) : [];
+  const usedOf = (w: string) => [`held.${w}.used`, ...(movers.includes(w) ? [`held.${w}.moved`] : [])];
+  const held = whites.flatMap((w) => [`held.${w}`, ...usedOf(w)]), keyHands = whites.map((w) => `hand.${w}`);
   const hands = [...keyHands, 'hand.off'];
   const hand: Guard = `step:${hands.join('|')}`;
   const taken = (e: string): Guard => `#taken@${e}`;
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
   const octs = a.buttons.filter((b) => b === 'OCT-' || b === 'OCT+');
-  const k1 = a.knobs.includes('K1');
   const has = (b: string) => a.buttons.includes(b);
   /** knob n lets go of the step held or in hand: EDIT's K4 SIZE doubling the pattern (its first four, or no pattern store),
    *  EDIT's K1 LOAD (ALGO turned under EDIT, a pattern store) */
@@ -50,20 +55,21 @@ export function steps(a: Alphabet): Slice {
     const tie = and(key, LFO), accent = and(key, not(LFO), FX), plain = and(key, not(LFO), not(FX));
     const others = whites.filter((x) => x !== w);
     return [
-      { on: `down ${w}`, from: ['none', ...others.map((o) => `held.${o}.used`)], if: plain, to: `held.${w}` },
+      { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: plain, to: `held.${w}` },
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: plain, to: `held.${w}`, do: ['step_toggle'] },   // the other's tap first
       { on: `down ${w}`, from: hands, if: plain, to: `held.${w}`, do: ['hand_drop'] },                           // a key takes over
-      { on: `down ${w}`, from: ['none', ...others.map((o) => `held.${o}.used`)], if: tie, do: ['step_tie'] },
+      { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: tie, do: ['step_tie'] },
       ...others.map((o): Transition => ({ on: `down ${w}`, from: [`held.${o}`], if: tie, to: `held.${o}.used`, do: ['step_toggle', 'step_tie'] })),
       { on: `down ${w}`, from: hands, if: tie, to: 'none', do: ['hand_drop', 'step_tie'] },
-      { on: `down ${w}`, from: ['none', ...others.map((o) => `held.${o}.used`)], if: accent, to: `held.${w}.used`, do: ['step_accent'] },
+      { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: accent, to: `held.${w}.used`, do: ['step_accent'] },
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: accent, to: `held.${w}.used`, do: ['step_toggle', 'step_accent'] },
       { on: `down ${w}`, from: hands, if: accent, to: `held.${w}.used`, do: ['hand_drop', 'step_accent'] },
       // (OCT under SEL turned its white keys to steps 17..: past a 16-step pattern the key takes nothing, D-1919)
       { on: `down ${w}`, from: ['none', ...others.map((o) => `hand.${o}`), 'hand.off'], if: and(fires('keys.hand', `down ${w}`), 'verb:p0'), to: `hand.${w}` },
       { on: `down ${w}`, from: ['none', ...keyHands], if: and(fires('keys.hand', `down ${w}`), '!verb:p0', '@past16'), to: 'hand.off' },
       { on: `up ${w}`, from: [`held.${w}`], to: 'none', do: ['step_toggle'] },                                  // a tap switches it
-      { on: `up ${w}`, from: [`held.${w}.used`], to: 'none' },
+      { on: `up ${w}`, from: usedOf(w), to: 'none' },
+      ...whites.filter((o) => next(o) === w && movers.includes(o)).map((o): Transition => ({ on: `up ${w}`, from: [`held.${o}.moved`], to: 'none' })),
     ];
   };
   const STEP: Region = {
@@ -74,13 +80,19 @@ export function steps(a: Alphabet): Slice {
       ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: hands, if: and(ON, '!@drum', not(taken(`down ${k.id}`))), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       // (but GLO's ONCE stopping a take on the roll lets it go, below)
-      ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`], if: and(ON, knobOpen, `!#sem.takeFlips@turn ${n}`, not(drops(n))), to: `held.${w}.used` }))),
+      ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`],
+        if: and(ON, knobOpen, `!#sem.takeFlips@turn ${n}`, not(drops(n)), n === 'K1' && movers.includes(w) ? not(and(k1Moves, '@move1')) : TRUE), to: `held.${w}.used` }))),
       // EDIT's SIZE or LOAD: no step held, the white key still down (its release then switches nothing)
       ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: [...held, ...hands], if: drops(n), to: 'none' })),
       // K1 on the step in hand: its note a step on, the step in hand with it (vp_shift); a step past W2's is off the keys
       ...(k1 ? [
         { on: 'turn K1', from: ['hand.W1'], if: and(k1Moves, '@move1'), to: 'hand.W2' },
         { on: 'turn K1', from: ['hand.W2'], if: and(k1Moves, '@move2'), to: 'hand.off' },
+        // K1 on a held step: W1's note onto W2's step, the step held with it; a second move takes it past W2's
+        ...movers.flatMap((w): Transition[] => [
+          { on: 'turn K1', from: [`held.${w}`, `held.${w}.used`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.moved` },
+          { on: 'turn K1', from: [`held.${w}.moved`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.used` },
+        ]),
       ] : []),
       // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
       ...octs.flatMap((o): Transition[] => whites.map((w) => ({ on: `release ${o}`, from: [`held.${w}`], if: fires('edges.micro', `release ${o}`), to: `held.${w}.used` }))),

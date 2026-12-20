@@ -112,7 +112,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         page: ({ DEVICE: 0, HOST: 0, SANDBOX: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
         help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
         sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: st('take') === 'on' ? 1 : 0,
-        step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6, 'hand.off': 7 } as Record<string, number>)[st('step') || 'none'],
+        step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W1.moved': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6, 'hand.off': 7 } as Record<string, number>)[st('step') || 'none'],
         clear: st('clear') === 'asking' || st('srclear') === 'asking' ? 1 : 0,
         ring: st('ring').startsWith('arming') ? 1 : st('ring').startsWith('asking') ? 2 : 0,
         lockBtn: st('lock') === 'none' ? 15 : BUTTON_ID[st('lock') as Button],
@@ -244,10 +244,11 @@ const undoInHand: AgreeSpec['skip'] = (c, k, e) => e === 'press OCT-' && (stateO
 // (S1: the fixture's pattern: W1's step has the note K1 moves, W2's step not that note; W2's step has none on the drum
 // grid, one on the roll that the step after it has not got (move2); 16 steps, so
 // SIZE doubles it and OCT under SEL turns the white keys to steps it has not got. Until its notes change no step in hand
-// is tested, until its length changes nothing)
+// is tested, nor a step K1 moved (whether W2's step had the note decides which key lets go of it), until its length
+// changes nothing)
 const STEPS_DATA = { move1: true, move2: true, past16: false, doubles: true };
 const stepsTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'plen') !== 'changed'
-  && (stateOf(k, c, 'pnotes') !== 'changed' || !stateOf(k, c, 'step').startsWith('hand'));
+  && (stateOf(k, c, 'pnotes') !== 'changed' || !/^hand|\.moved$/.test(stateOf(k, c, 'step')));
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
 export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string>; test?: AgreeSpec['test']; skip?: AgreeSpec['skip'] }> = {
   // (tracks: more than one Steps track, so PRESET on STEPS shows another, D-1997: the 808 Kit, the drum grid's and TRACKS'
