@@ -85,7 +85,7 @@ export const MODERN: Layout = {
     { on: 'turn ALGO', pages: ['seq'], if: 'held_step_nsr', fire: 'lock_page', uses: 'eat', rows: ['lock-pages'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'lock_page_m', fire: 'lock', uses: 'eat', rows: ['lock-rows'] },
     { on: 'turn K2 K3', pages: ['seq'], if: 'sr_roll', fire: 'sr_step', uses: 'eat', rows: ['sr-velocity', 'sr-length'] },
-    { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'sr_roll', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
+    { on: 'turn K1', held: 'OCT-', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'held eat', rows: ['sr-micro'] },
     { on: 'turn K1-K4', pages: ['seq'], if: 'step_on', fire: 'held_knobs', uses: 'eat', rows: ['held-move', 'held-velocity', 'held-length', 'held-cond'] },
     { on: 'turn SELECT', pages: ['seq'], if: 'module', fire: 'row', uses: 'eat', rows: ['row-select', 'roll-pitch'] },
     { on: 'turn ALGO', pages: ['seq'], if: 'module', fire: 'cursor', uses: 'eat', rows: ['steps-page'] },   // (the cursor a step a click, D-1998)

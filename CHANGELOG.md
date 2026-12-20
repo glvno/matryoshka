@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **MODERN: OCT- + K1 sets the micro timing of a selected step** ([D-2021](docs/ledger/device-ui.md#D-2021)). On a drum grid and on the piano roll, as in step record: while OCT- is held, K1's cell reads MICRO and the offset.
 - **MODERN: a selected step on the piano roll opens on its own four** ([D-2020](docs/ledger/device-ui.md#D-2020)). SEL + a white key on the roll now shows STEP first, as on a drum grid: K1 moves the note, K2 sets the velocity and K3 the length of every note on the step, and K4 the chance. SELECT then goes on to the devices' lock pages.
 - **Fixed (MODERN): a row armed in the settings is done only there** ([D-2016](docs/ledger/device-ui.md#D-2016)). Before, FACTORY RESET or UPDATE MODE armed on SYSTEM > UPDATE, then GLO tapped to leave the settings, and GLO held 2 s on another page within 5 s did the row there. Now a hold outside the settings does nothing to it; TRACKS' CLEAR ALL still works only on TRACKS.
 - **Fixed: a fill latched to the end of its pass is over once that pass ends** (#1903). Before, the FM-1 still counted it as on after it stopped playing, so FX + a key added no accent until the fill button was pressed again. A stop ends a latched fill the same way.
