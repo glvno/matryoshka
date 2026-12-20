@@ -52,6 +52,22 @@ static void roll_hold_suite(void)
           menu_after_tap && !help_on && octave == oct0 - 1);
     tap(BTN_OCT_UP);
     later(100u);
+    /* an armed row works only where it was armed (D-2016: in the settings a 2 s hold works an armed row): FACTORY RESET
+     * armed on SYSTEM > UPDATE, GLO tapped back to STEPS, GLO held 2 s there within the arm's 5 s: nothing is reset */
+    host_defaults = 0;
+    tap(BTN_GLO);
+    later(100u);
+    glo_to(MP_UPDATE);
+    enc(3, 1);
+    menu_after_tap = page == PAGE_MENU && menu_armed == MR_DEFAULTS;
+    tap(BTN_GLO);
+    later(100u);
+    held_down(BTN_GLO, 2100u);
+    held_up(BTN_GLO);
+    later(100u);
+    check("MODERN: FACTORY RESET armed, GLO tapped back to STEPS, GLO held 2 s there: nothing reset",
+          menu_after_tap && page == PAGE_SEQ && host_defaults == 0);
+    host_defaults = 0;
     cfg.layout = 0;
     ct_reset();
 }
