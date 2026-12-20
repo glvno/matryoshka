@@ -103,8 +103,8 @@ static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
 }
 static void observe(int id)
 {
-    char line[640];
-    uint32_t sh = 0x811C9DC5u, sk1, sk2;
+    char line[800];
+    uint32_t sh = 0x811C9DC5u, sk1, sk2, wipe;
     int sj;
     const uint32_t *ws = 0;
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0;
@@ -148,8 +148,9 @@ static void observe(int id)
     }
     sk1 = song_pg * 16u + (uint32_t)seq_white(W1);     /* (the entries W1 and W2 stand for on SONG, a verb's OCT aside) */
     sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
+    wipe = fnv32(fnv32(0x811C9DC5u, pad_note, sizeof pad_note), &(int[2]){host_updates, host_defaults}, 2 * sizeof(int));   /* (S7's armed rows) */
 #define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -162,7 +163,9 @@ static void observe(int id)
              SONG_AT(song_held), (unsigned)song_used, SONG_AT(song_hand), (unsigned)(song_del_at != 0), (unsigned)song_rec,
              (unsigned)song_len(), (unsigned)song_row, song_last ? SONG_AT((int)song_last - 1) : 0u, (unsigned)sh, (unsigned)song_pg,
              (unsigned)song_sel, sk1 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk1) & 63) : 255u,
-             sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state());
+             sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state(), (unsigned)menu_pg,
+             menu_armed != MR_COUNT && fm1_ms - (update_arm & ~1u) <= MENU_ARM_MS
+             && page == (menu_armed == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU) ? (unsigned)menu_armed : 255u, (unsigned)wipe);
     (void)!write(1, line, strlen(line));
 }
 
@@ -207,6 +210,10 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"steprec-drum", HS_STEP, 1, 0, 0, 0},              /* .. on the 808 Kit's empty drum grid */
     {"steprec-quick", HS_STEP, 1, 0, 0, 1},
     {"steprec-live", HS_DRUM, 0, 0, 0, 0},              /* .. the 808 Kit, begun with the transport running (below) */
+    {"menu", HS_MENU, 0, 0, 0, 0},                      /* <7PH, the menu opened with GLO: TIME > TEMPO (below) */
+    {"menu-quick", HS_MENU, 0, 0, 0, 1},
+    {"menu-run", HS_MENU, 0, 0, 1, 0},
+    {"menu-update", HS_MENU, 0, 0, 0, 0},               /* .. on SYSTEM > UPDATE, nothing armed */
     {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
     {"song-run", HS_SONG, 0, 0, 1, 0},
     {"song-quick", HS_SONG, 0, 0, 0, 1},
@@ -294,6 +301,11 @@ static void setup(const char *fixture)
         play_toggle();
         run_ms(100);
         sr_start((int)sr_k, -1);
+    }
+    if (FIXTURES[fx].hs == HS_MENU) {                   /* (the page GLO opens; a pad mapped, for CLEAR ALL to clear) */
+        menu_go(strcmp(fixture, "menu-update") ? MP_TEMPO : MP_UPDATE);
+        pad_note[0] = 36;
+        panel_draw();
     }
     if (FIXTURES[fx].quick)
         help_open(HELP_QUICK);

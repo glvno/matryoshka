@@ -11,6 +11,7 @@ import type { Cfg, Chart, Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
 import { device } from './slices/device.ts';
+import { ARMS, menu, MENU_PAGES } from './slices/menu.ts';
 import { song } from './slices/song.ts';
 import { steprec } from './slices/steprec.ts';
 import { steps } from './slices/steps.ts';
@@ -46,7 +47,7 @@ const alphabetOf = (g: string, slice = ''): Alphabet => ({ ...FULL_ALPHABET, but
 /** K4 is not K2 with GLO held on GLO's second four: there it is ONCE (play once, or a stop). The `tempo` charts (GLO with
  *  PLAY) have it; elsewhere K2 stands for K1..K4 */
 const TEMPO_KNOBS = ['SELECT', 'ALGO', 'K2', 'K4', 'PRESET'];
-const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec };
+const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec, S7: menu };
 /** a slice whose knobs K1..K4 differ, by button group: its charts have them all but one that acts as another (SONG: K1
  *  moves the entry, K2 SHIFT stands for K3 TIMES, K4 does nothing but GLO's ONCE on GLO's second four). SONG's `layers`
  *  chart leaves K4 out: K4's rules there read PLAY, HOME and GLO and the GLO layer's page, which FX, EDIT and SAVE move only
@@ -57,6 +58,10 @@ const SLICE_KNOBS: Record<string, (g: string) => string[]> = {
   // (step record: K1 with OCT- held the micro timing on the roll (D-2010), else nothing, as K4 does; K2 stands for K3,
   // the cursor step's velocity and length on the roll)
   S5: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'tempo' ? ['K4'] : []), 'PRESET'],
+  // (the menu: each knob's row differs by page, K1 K2 K4 arm a row that takes a hold, K3 LEARN. Its `layers` chart leaves
+  // K4 out, as SONG's does: there K4 arms CLEAR ALL as K1 and K2 arm theirs, with FX, EDIT and SAVE held or not, and turns
+  // ONCE with GLO held on its second four, which the `tempo` chart proves; without K4 nothing reads GLO's layer page)
+  S7: (g) => ['SELECT', 'ALGO', 'K1', 'K2', 'K3', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
 };
 
 /** the charts by name: 'S1', 'S1/play' .. (a slice alone with a group), 'S1+S2', 'S1+S2/glo' .. (joined) */
@@ -132,6 +137,10 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         o.shand = hk(st('shand'));
         o.sdel = st('sdel') === 'asking' ? 1 : 0;
       }
+      // S7: the menu's page, the row armed (its MR_* row, 255 none)
+      if (st('mpg')) o.mpg = MENU_PAGES.indexOf(st('mpg'));
+      if (st('tarm')) o.armed = st('tarm') === 'off' ? 255 : 54;
+      if (st('armed')) o.armed = st('armed') === 'off' ? 255 : ARMS.find((r) => st('armed').startsWith(r.id))!.row;
       return o;
     },
     also(k, c, got) {
@@ -148,13 +157,13 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       return ok ? null : `octUsed ${got.octUsed} for OCT-=${m} OCT+=${p}`;
     },
     cats: [
-      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note'],
+      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note', 'clear_all'],
         may: ['step_tie', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
           'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord'] },
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
         may: ['clear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
-          'sr_write', 'edges.sr_lfo', 'knobs.sr_select'] },
+          'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'clear_all'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo', 'knobs.device_preset'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
@@ -164,10 +173,12 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
           'knobs.device_preset', 'keys.dev_key'] },
       // (the song shown: S4's edits)
       { name: 'song', changed: (a, b) => a.song !== b.song, must: ['song_switch'],
-        may: ['song_clear', 'keys.copy_key', 'knobs.song_knobs', 'edges.song_take'] },
+        may: ['song_clear', 'keys.copy_key', 'knobs.song_knobs', 'edges.song_take', 'clear_all'] },
       // (the device page in focus: S3's moves)
       { name: 'focus', changed: (a, b) => a.focus !== b.focus, must: [],
         may: ['knobs.device_focus', 'edges.home', 'list_open', 'list_step', 'list_peek', 'list_peek_end', 'knobs.list_page', 'fx_open', 'fx_back'] },
+      // (S7: UPDATE MODE, FACTORY RESET, the pad map cleared)
+      { name: 'wipe', changed: (a, b) => a.wipe !== b.wipe, must: ['menu_update', 'menu_reset', 'menu_pads'], may: ['knobs.page_rows'] },
       { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note', 'sr_chord', 'keys.sr_note'] },
     ],
     exits: {
@@ -185,6 +196,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       song: (a, b) => a.ssel !== b.ssel,
       'S1:page': (_a, b) => b.page === 1 && b.sr === 0,
       'S7:menu': (_a, b) => b.page === 4,
+      // (the menu: one step back, to the page it was opened on; LEARN: back, learn mode on)
+      back: (a, b) => a.page === 4 && b.page !== 4,
+      learn: (a, b) => a.page === 4 && b.page !== 4 && b.learn === 1,
       'new patch': (a, b) => a.preset !== b.preset,
       pattern: (a, b) => a.pattern !== b.pattern,
       track: (a, b) => a.track !== b.track,
@@ -238,6 +252,12 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'device-list': { env: { drum: true, tracks: false, lfoPage: true }, start: { page: 'DEVICE', list: 'on' } },
   'device-fx': { env: { drum: false, tracks: false, steps: false, octBanks: false, fxTakes: true }, start: { page: 'DEVICE' } },
   // (learn mode: once the focus moved, the row K2 picks is another page's, which the run does not know: not tested)
+  // (S7: <7PH, the menu opened from its first device page with GLO: TIME > TEMPO, as GLO opens it)
+  menu: { env: { drum: false, tracks: true }, start: { page: 'MENU' } },
+  'menu-quick': { env: { drum: false, tracks: true }, start: { page: 'MENU', help: 'quick' } },
+  'menu-run': { env: { drum: false, tracks: true }, start: { page: 'MENU', transport: 'running' } },
+  // (.. on SYSTEM > UPDATE: its rows that take a hold one turn away)
+  'menu-update': { env: { drum: false, tracks: true }, start: { page: 'MENU', mpg: 'UPDATE' } },
   'device-learn': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', learn: 'knob' }, test: (c, k) => stateOf(k, c, 'away') === 'no' || stateOf(k, c, 'learn') !== 'knob' },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
@@ -250,6 +270,14 @@ for (const g of Object.keys(GROUPS)) {
   RUNS['S5' + sx] = ['steprec-drum', 'steprec-roll', 'steprec-live', ...(g === '' ? ['steprec-quick'] : [])];
   RUNS['S4' + sx] = ['song', 'song-row', 'song-short', 'song-empty', ...(g === '' ? ['song-quick'] : []), ...(run ? ['song-run'] : [])];
   RUNS['S3' + sx] = ['device', 'device-list', 'device-fx', 'device-learn', ...(g === '' ? ['device-quick'] : []), ...(run ? ['device-run'] : [])];
+  RUNS['S7' + sx] = ['menu', 'menu-update', ...(g === '' ? ['menu-quick'] : []), ...(run ? ['menu-run'] : [])];
   RUNS['S1+S2' + sx] = ['steps-drum', 'tracks'];
 }
-export const specOf = (fixture: string): AgreeSpec => ({ ...modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start), test: FIXTURES[fixture].test });
+/** a chart's own limit on the configurations its runs test (else the fixture's). S7 with a group whose run is too big to
+ *  test every page (over 5 million transitions): one page of each kind (an area's first and a later page of settings,
+ *  LEARN, PADS and UPDATE with their rows, INFO, GUIDE); its core and `play` runs test all sixteen */
+const MENU_KINDS = new Set(['TEMPO', 'RECORD', 'LEARN', 'PADS', 'UPDATE', 'INFO', 'GUIDE']);
+const CHART_TEST: Record<string, AgreeSpec['test']> = Object.fromEntries(['tempo', 'layers', 'keys', 'verbs'].map((g) => [`S7/${g}`,
+  (c: Cfg, k: Compiled) => MENU_KINDS.has(stateOf(k, c, 'mpg'))]));
+export const specOf = (fixture: string, chart = ''): AgreeSpec => ({ ...modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start),
+  test: FIXTURES[fixture].test ?? CHART_TEST[chart] });

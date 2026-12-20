@@ -250,7 +250,9 @@ export function machine(a: Alphabet, learn = false): Machine {
       { on: 'after glo2s', from: ['down'], if: noHelp, to: 'spent' },
       { on: 'after glo2s', from: ['down'], if: helpUp, to: 'ripe' },
       { on: 'always', from: ['ripe'], if: noHelp, to: 'spent' },
-      { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down'), to: 'idle', exit: { slice: 'S7', entry: 'menu' }, do: ['menu_open'] },
+      { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down', '!#sem.gloTaps'), to: 'idle', exit: { slice: 'S7', entry: 'menu' }, do: ['menu_open'] },
+      // (in the menu a tap goes back: screen_back, S7's way out)
+      { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down', '#sem.gloTaps'), to: 'idle' },
       { on: 'release GLO', from: ['down'], if: and(gloSeen('release GLO'), 'GLO:down.used'), to: 'idle' },
       { on: 'release GLO', from: ['ripe', 'spent'], if: gloSeen('release GLO'), to: 'idle' },
       { on: 'release GLO', from: ['down', 'ripe', 'spent'], if: and(helpUp, '!lock:GLO'), to: 'idle' },   // (panel_release_quiet)
@@ -399,7 +401,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   const conds: Record<string, Guard> = {
     help: helpUp, locked: lockable.length ? '!lock:none' : FALSE, layer_held: lockable.length ? and('lock:none', lockedHeld) : FALSE,
     paged: '!verb:p0', verb_held: verbHeld, live_keys: noHelp, rec_white: has('SEQ') ? and(noHelp, not(held('SEQ'))) : noHelp,
-    sb: FALSE, menu_page: FALSE, learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
+    sb: FALSE, learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
     // (a key alone: no button held, a locked layer's counting, and no card; SONG's keys, D-1982)
     keys_free: and(...B.map((b) => not(held(b))), noHelp),
