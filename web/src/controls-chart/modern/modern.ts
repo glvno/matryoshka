@@ -51,19 +51,14 @@ const alphabetOf = (g: string, slice = ''): Alphabet => ({ ...FULL_ALPHABET, but
 const TEMPO_KNOBS = ['SELECT', 'ALGO', 'K2', 'K4', 'PRESET'];
 const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec, S7: menu, S8: cards };
 /** a slice whose knobs K1..K4 differ, by button group: its charts have them all but one that acts as another (SONG: K1
- *  moves the entry, K2 SHIFT stands for K3 TIMES, K4 does nothing but GLO's ONCE on GLO's second four). SONG's `layers`
- *  chart leaves K4 out: K4's rules there read PLAY, HOME and GLO and the GLO layer's page, which FX, EDIT and SAVE move only
- *  as a core layer button does (pressed alone, back to the first four). The `tempo` chart proves K4 with GLO, and without
- *  K4 the layer's page is read by nothing, which halves the `layers` chart (format.ts withoutObservers) */
+ *  moves the entry, K2 SHIFT stands for K3 TIMES, K4 does nothing but GLO's ONCE on GLO's second four) */
 const SLICE_KNOBS: Record<string, (g: string) => string[]> = {
-  S4: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
+  S4: () => ['SELECT', 'ALGO', 'K1', 'K2', 'K4', 'PRESET'],
   // (step record: K1 with OCT- held the micro timing on the roll (D-2010), else nothing, as K4 does; K2 stands for K3,
   // the cursor step's velocity and length on the roll)
   S5: (g) => ['SELECT', 'ALGO', 'K1', 'K2', ...(g === 'tempo' ? ['K4'] : []), 'PRESET'],
-  // (the menu: each knob's row differs by page, K1 K2 K4 arm a row that takes a hold, K3 LEARN. Its `layers` chart leaves
-  // K4 out, as SONG's does: there K4 arms CLEAR ALL as K1 and K2 arm theirs, with FX, EDIT and SAVE held or not, and turns
-  // ONCE with GLO held on its second four, which the `tempo` chart proves; without K4 nothing reads GLO's layer page)
-  S7: (g) => ['SELECT', 'ALGO', 'K1', 'K2', 'K3', ...(g === 'layers' ? [] : ['K4']), 'PRESET'],
+  // (the menu: each knob's row differs by page, K1 K2 K4 arm a row that takes a hold, K3 LEARN)
+  S7: () => ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'],
 };
 
 /** the slices joined for a mode with no page of its own (S6's take) and its way in from step record */

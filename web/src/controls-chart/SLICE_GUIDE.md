@@ -115,7 +115,7 @@ configurations). Each chart therefore has the core buttons (SEQ REC SEL HOME ENV
 
 Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for K1..K4) and PRESET. K4 is not K2 with GLO held on its second four (ONCE): the `tempo` charts have K4 too. A slice whose
 K1..K4 differ names its knobs in `SLICE_KNOBS` (modern.ts): SONG's charts have K1 (it moves an entry) and K4 (nothing on SONG,
-ONCE on GLO's second four) as well, with K2 standing for K3; its `layers` chart leaves K4 out (modern.ts says why). The
+ONCE on GLO's second four) as well, with K2 standing for K3. The
 menu's charts (S7) have all four: on each page of settings every knob turns another row, and K1, K2 and K4 arm a row
 that takes GLO's 2 s hold. The checker
 counts a locked layer as one held control (`Region.latch`). A slice alone is `partial`: anything it cannot reach
