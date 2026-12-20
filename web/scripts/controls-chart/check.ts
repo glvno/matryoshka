@@ -3,7 +3,7 @@
 // --broken: the checker's own test, the spike chart's broken copies, each of which must be rejected.
 // --chart NAME/*: NAME with the core buttons and each button group in turn (modern.ts GROUPS); a rule, state or effect
 // fails reach only when no group's chart reaches it.
-// --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 or S1+S2):
+// --independence: the static check (independence.ts) on a slice with all fourteen buttons (--chart S1, S2 .., or S1+S2):
 // which button groups' proofs compose, and the rules that link the others. Exit 1 when a rule depends on buttons that no group holds together.
 //   (in web/) npm run chart-check -- [--chart NAME] [--held N] [--limit CONFIGS] [--json OUT] [--broken | --independence]
 import { writeFileSync } from 'node:fs';
