@@ -1479,7 +1479,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 seq_page_step(1);
             break;
         BF_CASE(BF_EDGES_BACK) screen_back(); break;
-        BF_CASE(BF_EDGES_SR_STOP) sr_stop(); break;    /* (#532, D-808: the page stays) */
+        BF_CASE(BF_EDGES_SR_STOP)                    /* (#532, D-808: the page stays; MODERN says so, D-2023) */
+            sr_stop();
+            if (ctl_modern)
+                seq_msg_due = MSG_SR_OFF;
+            break;
         BF_CASE(BF_EDGES_OPEN_SEQ)                   /* from a Steps track's device page: that track's steps (#196) */
             if (page == 0 && pages_focus_track() >= 0)
                 seq_select((uint32_t)pages_focus_track());

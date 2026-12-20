@@ -175,6 +175,7 @@
 #define MSG_NO_LOCKS_M "NO LOCKS HERE"                  /* MODERN: SEQ + REC twice with a step in hand, none to clear */
 #define MSG_REC_OFF "REC OFF"
 #define MSG_REC_OFF_STEP MSG_REC_OFF ": STEP RECORD"
+#define MSG_SR_OFF "STEP RECORD OFF"           /* (MODERN: HOME ended step record, D-2023) */
 #define MSG_CLEAR "CLEAR "                              /* CLEAR name? REC AGAIN */
 #define MSG_REC_AGAIN "? REC AGAIN"
 #define MSG_CLEARED " CLEARED"                          /* after the track's name */
