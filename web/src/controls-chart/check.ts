@@ -11,43 +11,123 @@
 //  (d) a destructive effect fires only in its confirm state; a setting that bypasses a card bypasses only that card.
 // A rule leaving for another slice ({ slice, entry }) or for something no slice models counts as reaching rest, help and
 // home: the slice it enters answers for those. The command: web/scripts/controls-chart/check.ts.
-import { compile, exitName, keyOf, possible, show, step, withStates, withoutObservers, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
+import { compile, exitName, possible, show, step, withStates, withoutObservers, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
 
 export interface Problem { kind: string; msg: string }
 
-/** the reachable space: configurations and edges (an edge: a configuration, an event, a value of the conditions) */
+/** the reachable space: configurations and edges (an edge: a configuration, an event, a value of the conditions).
+ *  Sized for tens of millions of configurations: each configuration is packed into a few 32-bit words (each region's
+ *  state in the bits it needs; MODERN's charts take two words), kept in one typed array and found by an open-addressing
+ *  hash table over those words, so neither V8's Map (under 16.7 million entries) nor an object per configuration bounds
+ *  it. A configuration's edges are contiguous (they are added while it is explored, in order): `start[i] .. start[i + 1]`.
+ *  An edge that changes nothing, fires nothing and leaves nothing on an event no proof reads it for (anything but a
+ *  release, a key let go, a timer, HOME) is counted and not stored: every proof below reads only edges that move the
+ *  configuration, fire an effect or leave, besides the let-go, timer and HOME edges, which are all kept. */
 export class Space {
-  cfgs: Cfg[] = [];
-  ix = new Map<string, number>();
-  n = 0;                                   // edges
-  from = new Int32Array(1 << 20);
+  readonly W: number;                      // words per configuration
+  private readonly wd: Uint8Array;         // region -> word, shift, mask
+  private readonly sh: Uint8Array;
+  private readonly mask: Uint32Array;
+  pool = new Uint32Array(1 << 20);
+  size = 0;                                // configurations
+  private table = new Int32Array(1 << 21); // configuration index + 1, 0: empty
+  private readonly key: Uint32Array;
+  start = new Int32Array(1 << 18);
+  n = 0;                                   // edges stored
+  total = 0;                               // edges, stored or not
   to = new Int32Array(1 << 20);            // -1: left the slice
   ev = new Uint16Array(1 << 20);
-  fx0 = new Int32Array(1 << 20);           // effects: fxPool[fx0[i] .. fx0[i + 1])
-  fxPool = new Uint16Array(1 << 20);
-  fxN = 0;
+  oc = new Uint16Array(1 << 20);           // the edge's outcome: its effects and exit (outcomes[oc]; 0: none)
+  private readonly outcomes: { effects: Uint16Array; exit: number }[] = [{ effects: new Uint16Array(0), exit: -1 }];
+  private readonly ocIx = new Map<string, number>([['|', 0]]);
   exits: string[] = [];
-  exitOf = new Map<number, number>();      // edge -> exits index
-  out: number[][] = [];
   problems: Problem[] = [];
   firedRules: Uint8Array;
   k: Compiled;
-  constructor(k: Compiled) { this.k = k; this.firedRules = new Uint8Array(k.chart.regions.reduce((a, r) => a + r.on.length, 0)); }
-  add(from: number, e: number, s: StepOut, to: number): void {
-    if (this.n + 1 >= this.from.length) {
-      const grow = <T extends Int32Array | Uint16Array>(a: T): T => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
-      this.from = grow(this.from); this.to = grow(this.to); this.ev = grow(this.ev); this.fx0 = grow(this.fx0);
-    }
-    if (this.fxN + s.effects.length >= this.fxPool.length) { const b = new Uint16Array(this.fxPool.length * 2); b.set(this.fxPool); this.fxPool = b; }
-    const i = this.n++;
-    this.from[i] = from; this.to[i] = to; this.ev[i] = e; this.fx0[i] = this.fxN;
-    for (const f of s.effects) this.fxPool[this.fxN++] = f;
-    this.fx0[i + 1] = this.fxN;
-    if (s.exit) { const nm = exitName(s.exit); let x = this.exits.indexOf(nm); if (x < 0) x = this.exits.push(nm) - 1; this.exitOf.set(i, x); }
-    for (const t of s.fired) this.firedRules[t.index] = 1;
-    (this.out[from] ??= []).push(i);
+  constructor(k: Compiled) {
+    this.k = k;
+    this.firedRules = new Uint8Array(k.chart.regions.reduce((a, r) => a + r.on.length, 0));
+    const R = k.regions.length;
+    this.wd = new Uint8Array(R); this.sh = new Uint8Array(R); this.mask = new Uint32Array(R);
+    let w = 0, bit = 0;
+    k.regions.forEach((r, i) => {
+      const b = Math.max(1, Math.ceil(Math.log2(r.states.length)));
+      if (bit + b > 32) { w++; bit = 0; }
+      this.wd[i] = w; this.sh[i] = bit; this.mask[i] = b === 32 ? 0xffffffff : (1 << b) - 1;
+      bit += b;
+    });
+    this.W = w + 1;
+    this.key = new Uint32Array(this.W);
   }
-  effects(i: number): Uint16Array { return this.fxPool.subarray(this.fx0[i], this.fx0[i + 1]); }
+  /** configuration i, unpacked into `out` (a new array when omitted) */
+  cfg(i: number, out: Cfg = new Uint8Array(this.k.regions.length)): Cfg {
+    const b = i * this.W;
+    for (let r = 0; r < out.length; r++) out[r] = (this.pool[b + this.wd[r]] >>> this.sh[r]) & this.mask[r];
+    return out;
+  }
+  private slot(): number {
+    const W = this.W, key = this.key, pool = this.pool, t = this.table, m = t.length - 1;
+    let h = 0x811c9dc5;
+    for (let j = 0; j < W; j++) h = Math.imul(h ^ key[j], 0x01000193) ^ (h >>> 15);
+    h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) ^ (h >>> 16);
+    for (let s = h & m; ; s = (s + 1) & m) {
+      const v = t[s];
+      if (v === 0) return s;
+      const b = (v - 1) * W;
+      let same = true;
+      for (let j = 0; j < W; j++) if (pool[b + j] !== key[j]) { same = false; break; }
+      if (same) return s;
+    }
+  }
+  /** configuration c's index, added when new */
+  find(c: Cfg): number {
+    const key = this.key;
+    key.fill(0);
+    for (let r = 0; r < c.length; r++) key[this.wd[r]] |= c[r] << this.sh[r];
+    const s = this.slot();
+    if (this.table[s]) return this.table[s] - 1;
+    const i = this.size++;
+    if (this.size * this.W > this.pool.length) { const b = new Uint32Array(this.pool.length * 2); b.set(this.pool); this.pool = b; }
+    this.pool.set(key, i * this.W);
+    if (this.size * 2 > this.table.length) this.rehash(); else this.table[s] = i + 1;
+    return i;
+  }
+  private rehash(): void {
+    this.table = new Int32Array(this.table.length * 2);
+    for (let i = 0; i < this.size; i++) {
+      this.key.set(this.pool.subarray(i * this.W, (i + 1) * this.W));
+      this.table[this.slot()] = i + 1;
+    }
+  }
+  /** configuration i's edges begin (configurations are explored in order) */
+  begin(i: number): void {
+    if (i + 2 > this.start.length) { const b = new Int32Array(this.start.length * 2); b.set(this.start); this.start = b; }
+    this.start[i] = this.n;
+  }
+  /** close the edge index: configurations not explored (the size bound) have none */
+  end(explored: number): void {
+    if (this.size + 1 > this.start.length) { const b = new Int32Array(this.size + 1); b.set(this.start); this.start = b; }
+    for (let i = explored; i <= this.size; i++) this.start[i] = this.n;
+  }
+  add(e: number, s: StepOut, to: number): void {
+    if (this.n + 1 >= this.to.length) {
+      const grow = <T extends Int32Array | Uint16Array>(a: T): T => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
+      this.to = grow(this.to); this.ev = grow(this.ev); this.oc = grow(this.oc);
+    }
+    let exit = -1;
+    if (s.exit) { const nm = exitName(s.exit); exit = this.exits.indexOf(nm); if (exit < 0) exit = this.exits.push(nm) - 1; }
+    const sig = `${s.effects.join(',')}|${exit < 0 ? '' : exit}`;
+    let o = this.ocIx.get(sig);
+    if (o === undefined) {
+      o = this.outcomes.push({ effects: Uint16Array.from(s.effects), exit }) - 1;
+      if (o > 0xffff) throw new Error('controls-chart: more than 65535 distinct outcomes');
+      this.ocIx.set(sig, o);
+    }
+    const i = this.n++;
+    this.to[i] = to; this.ev[i] = e; this.oc[i] = o;
+  }
+  effects(x: number): Uint16Array { return this.outcomes[this.oc[x]].effects; }
+  exitOf(x: number): number { return this.outcomes[this.oc[x]].exit; }
 }
 
 /** each value of the conditions event e reads, set into k.env in turn */
@@ -59,22 +139,24 @@ function* condValues(k: Compiled, e: number): Generator<void> {
   }
 }
 
-/** (the default bound: S3's keys group at 3 held, the largest chart, is 4.6 million configurations, about 5 GB and 2 minutes
- *  for each setting; V8's Map holds under 16.7 million) */
-export function explore(chart: Chart, vals: Record<string, boolean>, limit = 6_000_000): Space {
+/** (the default bound, about 8 GB: the space and the proofs take about 150 bytes a configuration. The largest charts at
+ *  3 held, S3+S6's keys group and S7's layers group, are under 9 million configurations, 1.9 GB and 3.5 minutes a
+ *  setting) */
+/** onExit: called for every step that leaves the slice (s.exit set; s.next the machine after the event); `from` is a
+ *  buffer reused for the next configuration: copy it to keep it */
+export function explore(chart: Chart, vals: Record<string, boolean>, limit = 50_000_000, onExit?: (from: Cfg, event: number, s: StepOut, k: Compiled) => void): Space {
   const k = compile(chart, vals);
   const sp = new Space(k);
   sp.problems.push(...k.errors.map((m) => ({ kind: 'chart', msg: m })));
-  for (const c of [k.init, ...(chart.initial ?? []).map((s) => withStates(k, k.init, s))]) {
-    if (sp.ix.has(keyOf(c))) continue;
-    sp.ix.set(keyOf(c), sp.cfgs.length);
-    sp.cfgs.push(c);
-  }
+  for (const c of [k.init, ...(chart.initial ?? []).map((s) => withStates(k, k.init, s))]) sp.find(c);
   const seenConflict = new Set<string>();
   const condText = (e: number) => k.condsOf[e].length ? ` (${k.condsOf[e].map((c) => (k.env[c] ? '' : '!') + '@' + c).join(' ')})` : '';
-  for (let i = 0; i < sp.cfgs.length && sp.cfgs.length < limit; i++) {
-    const c = sp.cfgs[i];
-    sp.out[i] ??= [];
+  const kept = new Uint8Array(k.events.map((e) => (/^(release|up|after) /.test(e) || e === 'press HOME' ? 1 : 0)));
+  const c = new Uint8Array(k.regions.length);
+  let i = 0;
+  for (; i < sp.size && sp.size < limit; i++) {
+    sp.cfg(i, c);
+    sp.begin(i);
     for (let e = 0; e < k.events.length; e++) {
       if (!possible(k, c, e)) continue;
       const outcomes = new Set<string>();
@@ -90,21 +172,20 @@ export function explore(chart: Chart, vals: Record<string, boolean>, limit = 6_0
               `[${show(k, c)}]${condText(e)}: ${l.map((t) => `${k.regions[t.region].id}#${k.regions[t.region].on.indexOf(t.src)} ${t.src.from ? t.src.from.join('|') + ' -> ' : ''}${t.src.to ?? '(stays)'}${t.effects.length ? ' do ' + t.effects.map((f) => k.effects[f].id).join(',') : ''}`).join('  vs  ')}` });
         }
         if (s.livelock) sp.problems.push({ kind: 'livelock', msg: `eventless transitions never settle after "${k.events[e]}" in [${show(k, c)}]` });
-        let to = -1;
-        if (!s.exit) {
-          const key = keyOf(s.next);
-          let j = sp.ix.get(key);
-          if (j === undefined) { j = sp.cfgs.length; sp.ix.set(key, j); sp.cfgs.push(s.next); }
-          to = j;
-        }
+        for (const t of s.fired) sp.firedRules[t.index] = 1;
+        if (s.exit && onExit) onExit(c, e, s, k);
+        const to = s.exit ? -1 : sp.find(s.next);
         const sig = `${to}|${s.exit ? exitName(s.exit) : ''}|${s.effects.join(',')}`;
-        if (outcomes.has(sig)) { for (const t of s.fired) sp.firedRules[t.index] = 1; continue; }
+        if (outcomes.has(sig)) continue;
         outcomes.add(sig);
-        sp.add(i, e, s, to);
+        sp.total++;
+        if (to === i && !s.effects.length && !kept[e]) continue;
+        sp.add(e, s, to);
       }
     }
   }
-  if (sp.cfgs.length >= limit) sp.problems.push({ kind: 'size', msg: `more than ${limit} configurations: stopped` });
+  sp.end(i);
+  if (sp.size >= limit) sp.problems.push({ kind: 'size', msg: `more than ${limit} configurations: stopped` });
   return sp;
 }
 
@@ -125,44 +206,50 @@ export interface Report {
   seconds: number;
 }
 
-export function check(chart: Chart, vals: Record<string, boolean>, limit?: number): { space: Space; report: Report } {
+export function check(chart: Chart, vals: Record<string, boolean>, limit?: number, onExit?: Parameters<typeof explore>[3]): { space: Space; report: Report } {
   const t0 = performance.now();
-  const sp = explore(chart, vals, limit);
-  const { k, cfgs, out } = sp;
+  const sp = explore(chart, vals, limit, onExit);
+  const { k, start, to } = sp;
   const problems = sp.problems;
   const quiet = k.guardOf(chart.quiet, 'quiet'), home = k.guardOf(chart.home, 'home');
-  const n = cfgs.length;
+  const n = sp.size;
   const evName = k.events;
   const releaseLike = new Uint8Array(evName.map((e) => (/^(release|up|after) /.test(e) ? 1 : 0)));
-  const edgesOf = (i: number) => out[i] ?? [];
+  const c = new Uint8Array(k.regions.length), d = new Uint8Array(k.regions.length);
+  /** configuration i's first edge on event e, or -1 */
+  const edgeOn = (i: number, e: number) => { for (let x = start[i]; x < start[i + 1]; x++) if (sp.ev[x] === e) return x; return -1; };
 
   // (b) every timer resolves: where it runs (not paused) its event leaves its states
   for (const t of k.timers) {
     const e = k.eventIx.get(`after ${t.t.id}`)!;
     for (let i = 0; i < n; i++) {
-      const c = cfgs[i];
+      sp.cfg(i, c);
       if (!t.states.has(c[t.region]) || t.paused(c)) continue;
-      const eds = edgesOf(i).filter((x) => sp.ev[x] === e);
-      const stuck = eds.find((x) => sp.to[x] >= 0 && t.states.has(cfgs[sp.to[x]][t.region]));
-      if (eds.length && !stuck) continue;
+      let eds = 0, stuck = -1;
+      for (let x = start[i]; x < start[i + 1]; x++) {
+        if (sp.ev[x] !== e) continue;
+        eds++;
+        if (stuck < 0 && to[x] >= 0 && t.states.has(sp.cfg(to[x], d)[t.region])) stuck = x;
+      }
+      if (eds && stuck < 0) continue;
       problems.push({ kind: 'timer', msg: `timer ${t.t.id} (${t.t.ms} ms, region ${k.regions[t.region].id}) never resolves in ` +
-        `[${show(k, c)}]: ${eds.length ? `"after ${t.t.id}" keeps it in ${k.regions[t.region].states[cfgs[sp.to[stuck!]][t.region]]}` : `nothing happens at "after ${t.t.id}"`}` });
+        `[${show(k, c)}]: ${eds ? `"after ${t.t.id}" keeps it in ${k.regions[t.region].states[sp.cfg(to[stuck], d)[t.region]]}` : `nothing happens at "after ${t.t.id}"`}` });
       break;
     }
   }
 
   // (b) let go of everything: every order of releases and timeouts ends at rest or leaves the slice
   const good = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (quiet(cfgs[i])) good[i] = 1;
+  for (let i = 0; i < n; i++) if (quiet(sp.cfg(i, c))) good[i] = 1;
   for (let changed = true; changed;) {
     changed = false;
     for (let i = n - 1; i >= 0; i--) {
       if (good[i]) continue;
       let any = false, ok = true;
-      for (const x of edgesOf(i)) {
+      for (let x = start[i]; x < start[i + 1]; x++) {
         if (!releaseLike[sp.ev[x]]) continue;
         any = true;
-        if (sp.to[x] >= 0 && !good[sp.to[x]]) { ok = false; break; }
+        if (to[x] >= 0 && !good[to[x]]) { ok = false; break; }
       }
       if (any && ok) { good[i] = 1; changed = true; }
     }
@@ -173,14 +260,15 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
     let j = i;
     const path: string[] = [];
     for (let s = 0; s < 12; s++) {
-      const nx = edgesOf(j).find((x) => releaseLike[sp.ev[x]] && sp.to[x] >= 0 && !good[sp.to[x]]);
-      if (nx === undefined) break;
+      let nx = -1;
+      for (let x = start[j]; x < start[j + 1]; x++) if (releaseLike[sp.ev[x]] && to[x] >= 0 && !good[to[x]]) { nx = x; break; }
+      if (nx < 0) break;
       path.push(evName[sp.ev[nx]]);
-      if (sp.to[nx] === j) { path.push('(and again)'); break; }
-      j = sp.to[nx];
+      if (to[nx] === j) { path.push('(and again)'); break; }
+      j = to[nx];
     }
-    problems.push({ kind: 'dead end', msg: `letting go of everything from [${show(k, cfgs[i])}] does not return to rest: ` +
-      `${path.length ? path.join(', ') + ' leaves' : 'no release or timeout can happen in'} [${show(k, cfgs[j])}]` });
+    problems.push({ kind: 'dead end', msg: `letting go of everything from [${show(k, sp.cfg(i))}] does not return to rest: ` +
+      `${path.length ? path.join(', ') + ' leaves' : 'no release or timeout can happen in'} [${show(k, sp.cfg(j))}]` });
   }
   if (dead > 3) problems.push({ kind: 'dead end', msg: `.. and ${dead - 3} more configurations` });
 
@@ -189,48 +277,54 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
   // (home in another slice, or the way to the slice whose HOME leads there: S5's HOME into STEPS)
   const homeExits = new Set((chart.homeExit === undefined ? [] : [chart.homeExit].flat()).map((x) => sp.exits.indexOf(x)));
   const destructive = new Set(k.effects.map((f, i) => (f.destructive ? i : -1)).filter((i) => i >= 0));
-  const harmless = (x: number | undefined) => x !== undefined && sp.to[x] >= 0 && ![...sp.effects(x)].some((f) => destructive.has(f));
+  const destroys = (x: number) => [...sp.effects(x)].some((f) => destructive.has(f));
+  const harmless = (x: number) => x >= 0 && to[x] >= 0 && !destroys(x);
   let maxTaps = 0, escapes = 0;
   for (let i = 0; i < n; i++) {
-    if (!quiet(cfgs[i])) continue;
+    if (!quiet(sp.cfg(i, c))) continue;
     let j = i, taps = 0, bad = '', left = false;
-    while (!home(cfgs[j]) && taps < 6) {
-      const a = edgesOf(j).find((x) => sp.ev[x] === pH);
+    while (!home(sp.cfg(j, d)) && taps < 6) {
+      const a = edgeOn(j, pH);
       if (!harmless(a)) { bad = 'HOME press'; break; }
-      const b = edgesOf(sp.to[a!]).find((x) => sp.ev[x] === rH);
+      const b = edgeOn(to[a], rH);
       taps++;
-      if (b !== undefined && sp.to[b] < 0 && homeExits.has(sp.exitOf.get(b)!) && ![...sp.effects(b)].some((f) => destructive.has(f))) { left = true; break; }
+      if (b >= 0 && to[b] < 0 && homeExits.has(sp.exitOf(b)) && !destroys(b)) { left = true; break; }
       if (!harmless(b)) { bad = 'HOME release'; break; }
-      j = sp.to[b!];
+      j = to[b];
     }
-    if (!left && !home(cfgs[j]) && escapes++ < 3)
-      problems.push({ kind: 'escape', msg: `HOME taps from [${show(k, cfgs[i])}] ${bad ? `stop at the ${bad} in [${show(k, cfgs[j])}]` : `do not reach home (6 taps: [${show(k, cfgs[j])}])`}` });
+    if (!left && !home(sp.cfg(j, d)) && escapes++ < 3)
+      problems.push({ kind: 'escape', msg: `HOME taps from [${show(k, c)}] ${bad ? `stop at the ${bad} in [${show(k, d)}]` : `do not reach home (6 taps: [${show(k, d)}])`}` });
     maxTaps = Math.max(maxTaps, taps);
   }
 
   // (b) the help sheet and home reachable from everywhere (backward reachability)
   const predN = new Int32Array(n + 1);
-  for (let x = 0; x < sp.n; x++) if (sp.to[x] >= 0) predN[sp.to[x] + 1]++;
+  for (let x = 0; x < sp.n; x++) if (to[x] >= 0) predN[to[x] + 1]++;
   for (let i = 0; i < n; i++) predN[i + 1] += predN[i];
   const pred = new Int32Array(predN[n]);
   const fill = predN.slice();
-  for (let x = 0; x < sp.n; x++) if (sp.to[x] >= 0) pred[fill[sp.to[x]]++] = sp.from[x];
-  const back = (seed: (i: number) => boolean): Uint8Array => {
-    const r = new Uint8Array(n);
-    const q: number[] = [];
-    for (let i = 0; i < n; i++) if (seed(i)) { r[i] = 1; q.push(i); }
-    while (q.length) { const j = q.pop()!; for (let p = predN[j]; p < predN[j + 1]; p++) if (!r[pred[p]]) { r[pred[p]] = 1; q.push(pred[p]); } }
-    return r;
+  for (let i = 0; i < n; i++) for (let x = start[i]; x < start[i + 1]; x++) if (to[x] >= 0) pred[fill[to[x]]++] = i;
+  const back = (seed: Uint8Array): Uint8Array => {
+    const q = new Int32Array(n);
+    let qn = 0;
+    for (let i = 0; i < n; i++) if (seed[i]) q[qn++] = i;
+    while (qn) { const j = q[--qn]; for (let p = predN[j]; p < predN[j + 1]; p++) if (!seed[pred[p]]) { seed[pred[p]] = 1; q[qn++] = pred[p]; } }
+    return seed;
   };
   // (a gesture that leaves the slice hands the way out to the slice it enters: it counts as reaching both)
   const helpFx = k.effectIx.get('help_open') ?? -1;
-  const leaves = (i: number) => edgesOf(i).some((x) => sp.to[x] < 0);
-  const canHelp = back((i) => leaves(i) || edgesOf(i).some((x) => sp.effects(x).includes(helpFx)));
-  const canHome = back((i) => leaves(i) || home(cfgs[i]));
+  const leaves = new Uint8Array(n), helps = new Uint8Array(n);
+  for (let i = 0; i < n; i++) for (let x = start[i]; x < start[i + 1]; x++) {
+    if (to[x] < 0) leaves[i] = 1;
+    if (sp.effects(x).includes(helpFx)) helps[i] = 1;
+  }
+  const canHelp = back(helps.map((h, i) => h | leaves[i]));
+  for (let i = 0; i < n; i++) if (home(sp.cfg(i, c))) leaves[i] = 1;
+  const canHome = back(leaves);
   let noHelpN = 0, noHomeN = 0;
   for (let i = 0; i < n; i++) {
-    if (!canHelp[i] && noHelpN++ < 2) problems.push({ kind: 'escape', msg: `the help sheet cannot be reached from [${show(k, cfgs[i])}]` });
-    if (!canHome[i] && noHomeN++ < 2) problems.push({ kind: 'escape', msg: `home cannot be reached from [${show(k, cfgs[i])}]` });
+    if (!canHelp[i] && noHelpN++ < 2) problems.push({ kind: 'escape', msg: `the help sheet cannot be reached from [${show(k, sp.cfg(i))}]` });
+    if (!canHome[i] && noHomeN++ < 2) problems.push({ kind: 'escape', msg: `home cannot be reached from [${show(k, sp.cfg(i))}]` });
   }
 
   // (d) destructive effects only in their confirm state; a setting turned off bypasses only its own card
@@ -239,37 +333,39 @@ export function check(chart: Chart, vals: Record<string, boolean>, limit?: numbe
   const bypassable = new Set(Object.entries(chart.settings).filter(([s, d]) => d.bypasses && vals[s] === false).map(([, d]) => d.bypasses!));
   const bypassed = new Set<string>();
   const flagged = new Set<number>();
-  for (let x = 0; x < sp.n; x++) for (const f of sp.effects(x)) {
+  if (confirm.size) for (let i = 0; i < n; i++) for (let x = start[i]; x < start[i + 1]; x++) for (const f of sp.effects(x)) {
     const ok = confirm.get(f);
-    if (!ok || ok(cfgs[sp.from[x]])) continue;
+    if (!ok || ok(sp.cfg(i, c))) continue;
     const card = k.effects[f].destructive!.card;
     if (card && bypassable.has(card)) { bypassed.add(`${k.effects[f].id} skips ${card}`); continue; }
     if (flagged.has(f)) continue;
     flagged.add(f);
     const g = k.effects[f].destructive!.confirm;
-    problems.push({ kind: 'destructive', msg: `${k.effects[f].id} fires on "${evName[sp.ev[x]]}" in [${show(k, cfgs[sp.from[x]])}], ` +
+    problems.push({ kind: 'destructive', msg: `${k.effects[f].id} fires on "${evName[sp.ev[x]]}" in [${show(k, c)}], ` +
       `outside its confirm state (${typeof g === 'string' ? g : JSON.stringify(g)}), with ${Object.keys(chart.settings).map((s) => `${s} ${vals[s] ? 'on' : 'off'}`).join(', ')}` });
   }
 
   // (c) what is reached
   const reachedStates = new Set<string>();
   const seenState = k.regions.map((r) => new Uint8Array(r.states.length));
-  for (const c of cfgs) for (let r = 0; r < c.length; r++) seenState[r][c[r]] = 1;
+  const heldHistogram: number[] = [];
+  const phys = k.physical.filter((p) => p.up).map((p) => p.region);
+  for (let i = 0; i < n; i++) {
+    sp.cfg(i, c);
+    for (let r = 0; r < c.length; r++) seenState[r][c[r]] = 1;
+    let h = 0;
+    for (const r of phys) if (k.regions[r].states[c[r]].startsWith('down')) h++;
+    heldHistogram[h] = (heldHistogram[h] ?? 0) + 1;
+  }
   k.regions.forEach((r, i) => r.states.forEach((s, j) => { if (seenState[i][j]) reachedStates.add(`${r.id}:${s}`); }));
   const reachedEffects = new Set<string>();
   let moving = 0;
-  for (let x = 0; x < sp.n; x++) {
+  for (let i = 0; i < n; i++) for (let x = start[i]; x < start[i + 1]; x++) {
     const f = sp.effects(x);
     for (const e of f) reachedEffects.add(k.effects[e].id);
-    if (sp.to[x] < 0 || f.length || sp.to[x] !== sp.from[x]) moving++;
+    if (to[x] < 0 || f.length || to[x] !== i) moving++;
   }
-  const heldHistogram: number[] = [];
-  const phys = k.physical.filter((p) => p.up).map((p) => p.region);
-  for (const c of cfgs) {
-    const h = phys.filter((i) => k.regions[i].states[c[i]].startsWith('down')).length;
-    heldHistogram[h] = (heldHistogram[h] ?? 0) + 1;
-  }
-  return { space: sp, report: { vals, maxHeld: chart.maxHeld, configs: n, transitions: sp.n, moving,
+  return { space: sp, report: { vals, maxHeld: chart.maxHeld, configs: n, transitions: sp.total, moving,
     heldHistogram: Array.from(heldHistogram, (x) => x ?? 0), maxEscapeTaps: maxTaps, bypassed: [...bypassed], problems,
     reachedStates, reachedEffects, reachedExits: new Set(sp.exits), firedRules: sp.firedRules, seconds: (performance.now() - t0) / 1000 } };
 }
@@ -282,9 +378,9 @@ export function valuations(chart: Chart): Record<string, boolean>[] {
 
 /** the whole check over every setting: problems (once each), and what nothing reached (`items`: everything reach
  *  counts, reached or not) */
-export function checkAll(chartIn: Chart, limit?: number): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
+export function checkAll(chartIn: Chart, limit?: number, onExit?: Parameters<typeof explore>[3]): { reports: Report[]; problems: Problem[]; unreached: Problem[]; items: { p: Problem; reached: boolean }[] } {
   const chart = compile(withoutObservers(chartIn), {}).chart;   // (its event classes written out: the rules the checker counts)
-  const reports = valuations(chart).map((v) => check(chart, v, limit).report);
+  const reports = valuations(chart).map((v) => check(chart, v, limit, onExit).report);
   const problems: Problem[] = [];
   const seen = new Set<string>();
   for (const r of reports) for (const p of r.problems) {

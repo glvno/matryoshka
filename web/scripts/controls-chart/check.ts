@@ -14,7 +14,7 @@ import { allButtons, CORE, GROUPS } from '../../src/controls-chart/modern/modern
 import { chartNamed } from './charts.ts';
 
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
-const limit = process.argv.includes('--limit') ? Number(arg('--limit', '0')) : undefined;   // (configurations per check; V8 Map: under 16.7M)
+const limit = process.argv.includes('--limit') ? Number(arg('--limit', '0')) : undefined;   // (configurations per check: check.ts explore, 50 million by default)
 const t0 = performance.now();
 if (process.argv.includes('--broken')) {
   const res = runVariants();
