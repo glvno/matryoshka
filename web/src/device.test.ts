@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { recoveredLines } from './test-buffer-budget';
 // Connecting the FM-1 syncs by default (#171): the decision on connect and the chip's state; Live over the budget (#200).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chipState, DeviceLink, type DeviceEvent, holdsFactoryLinks, IGNORED_NOW, ignoredFound, linkCandidates, type LinkCandidate, liveSync, notFound, sysexRefused, sandboxChip, SANDBOX_HOVER, sameBinary, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, takesTrackCards, transportOf } from './device';
 import { attachMidi } from './input';
 import { legacyFactoryStore } from './pattern-store';
@@ -9,7 +9,7 @@ import { DEFS } from './modules';
 import { addModule, connect, newPatch, removeModule } from './patch';
 import { deviceBudget, encodePatch, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, VERSION } from './patchbin';
 import { factoryWithPatterns, FM1_PRESETS } from './presets';
-import { CMD, FEATURE5_FORMAT_67, FEATURE_ARMS, FEATURE_WIDE_ARMS, frame, liveFrame, PADS_CMD, parse } from './protocol';
+import { CMD, STATUS_SWITCH_WAITS, STATUS_TEXT, SWITCH_WAITS, FEATURE5_FORMAT_67, FEATURE_ARMS, FEATURE_WIDE_ARMS, frame, liveFrame, PADS_CMD, parse } from './protocol';
 import { subtractiveSaw } from './test-patches';
 import { withFxBus } from './factory-bank';
 import { convertLegacyBus } from './fx-drawer';
@@ -530,6 +530,35 @@ describe('DeviceLink.connect', () => {
     link.clearPads();
     link.padsOn(false);
     expect(fm1.o.sent.map((d) => parse(d)!.payload)).toEqual([[2, 40], [3, 0xff], [0xfe], [0xfd, 0]]);
+  });
+  it('says SWITCHING AT NEXT BAR once a gesture when the FM-1 refuses an edit while a palette switch waits (D-2039)', async () => {
+    const fm1 = { i: port('w', 'FM-1'), o: port('W', 'FM-1') };
+    answering(fm1.o, fm1.i);
+    const link = new DeviceLink();
+    const said: string[] = [];
+    link.onStatus = (m) => said.push(m);
+    await withMidi([fm1.i], [fm1.o], () => link.connect());
+    said.length = 0;
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const refused = (cmd: number): void => fm1.i.onmidimessage?.({ data: frame(CMD.ack, [cmd, 0, STATUS_SWITCH_WAITS, 0]) });
+      refused(CMD.param);
+      now += 25;
+      refused(CMD.param);   // (the same knob dragged on: one gesture)
+      now += 25;
+      refused(CMD.att);
+      expect(said).toEqual([SWITCH_WAITS]);
+      now += 1000;
+      refused(CMD.track);   // (a later edit: said again)
+      expect(said).toEqual([SWITCH_WAITS, SWITCH_WAITS]);
+      fm1.i.onmidimessage?.({ data: frame(CMD.ack, [CMD.param, 0, 1, 0]) });   // (another status unasked: nothing said)
+      expect(said).toHaveLength(2);
+      expect(SWITCH_WAITS).toBe('SWITCHING AT NEXT BAR');
+      expect(STATUS_TEXT[STATUS_SWITCH_WAITS]).toBe(SWITCH_WAITS);   // (an ACK waited for, PRESET_LOAD's, reads the same)
+    } finally {
+      clock.mockRestore();
+    }
   });
   it('sends no PADS to an FM-1 without the pad map', async () => {
     const fm1 = { i: port('q', 'FM-1'), o: port('Q', 'FM-1') };

@@ -332,6 +332,14 @@ static uint32_t m1_font_commit(const uint8_t *h);
 static uint32_t m1_fx_count(void);
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
 static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
+static int pal_waits;                                          /* a palette switch waits for the bar line (ui.c pal_refuse's
+                                                                * stand-in): the editor's edits are refused */
+static int pal_refused;
+static int pal_refuse(void)
+{
+    pal_refused += pal_waits;
+    return pal_waits;
+}
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;
@@ -1302,6 +1310,42 @@ static int param_range_test(const char *path)
         }
     }
     free(kit);
+    {                                                    /* D-2039: a palette switch waits: the editor's PARAM, ATT and
+                                                          * PATTERN are refused, nothing marked edited; each answered by an
+                                                          * unasked ACK with S_WAIT, PARAM also by PARAM_NOW with the value the
+                                                          * FM-1 keeps (an editor of any version follows it back) */
+        int32_t was = eng_get_param(ch, CHORUS_P_DEPTH), v = ENG_ONE / 4, got;
+        uint8_t pl[6] = {(uint8_t)ch, CHORUS_P_DEPTH, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)((uint32_t)v >> 24)};
+        uint8_t at[6] = {(uint8_t)ch, 0, 0, 0, 1, 0}, pt[2] = {3, 0}, q[16];
+        uint32_t from, j, acks = 0, nows = 0, ackw = 0;
+        int pat = eng_pattern();
+        CHECK(was != v);
+        memcpy(keep, m1_cur, m1_cur_len);
+        keep_len = m1_cur_len;
+        m1_edited = 0;
+        pal_waits = 1;
+        from = nreplies;
+        CHECK(send_frame(C_PARAM, pl, 6u) == 1 && send_frame(C_ATT, at, 6u) == 1 && send_frame(C_PATTERN, pt, 2u) == 1);
+        pal_waits = 0;
+        for (k = 0; k < 100u; k++)
+            eng_render(l, r, 128);
+        for (j = from; j < nreplies; j++) {
+            uint32_t n = m1_unpack7(replies[j] + 5, reply_len[j] - 6u, q, sizeof q);
+            if (replies[j][4] == R_ACK && n >= 3u && q[2] == S_WAIT) {
+                acks++;
+                ackw |= 1u << (q[0] == C_PARAM ? 0 : q[0] == C_ATT ? 1 : q[0] == C_PATTERN ? 2 : 3);
+            }
+            if (replies[j][4] == R_PARAM_NOW && n >= 6u && q[0] == ch && q[1] == CHORUS_P_DEPTH) {
+                got = (int32_t)((uint32_t)q[2] | (uint32_t)q[3] << 8 | (uint32_t)q[4] << 16 | (uint32_t)q[5] << 24);
+                nows += got == was;
+            }
+        }
+        CHECK(eng_get_param(ch, CHORUS_P_DEPTH) == was && eng_pattern() == pat && !m1_edited && m1_cur_len == keep_len
+              && !memcmp(keep, m1_cur, keep_len));
+        CHECK(acks == 3u && ackw == 7u && nows == 1u && pal_refused == 3);
+        CHECK(send_frame(C_PARAM, pl, 6u) == 1 && eng_get_param(ch, CHORUS_P_DEPTH) == v && m1_edited);   /* (no switch: taken) */
+        printf("PARAM ok: a palette switch waiting refuses the editor's edits, answered ACK S_WAIT and PARAM_NOW (D-2039)\n");
+    }
     printf("PARAM ok: values, parameters and modules the patch does not have dropped; the ends of a range and the Delay's reach taken\n");
     return 0;
 }

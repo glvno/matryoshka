@@ -227,7 +227,8 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_SLOTS 64u                                         /* the bank's ids (slotstore.c) */
 static uint32_t bank_slots = M1_SLOTS;                       /* the slots there are (slotstore.c pt_claim: 60 once the pattern store is on) */
 #define M1_NAME 20u
-enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK };
+enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK, S_WAIT };   /* (S_WAIT: a
+                                                              * palette switch waits for the bar line, the edit refused, D-2039) */
 #ifdef M1_SAMPLES
 static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
 #endif
@@ -1385,6 +1386,34 @@ static __attribute__((noinline)) void m1_cmd_fact_read(const uint8_t *d, uint32_
 #define M1_RX_A (2u + 4u * M1_TRACK_WORDS + 8u)                 /* TRACK */
 #define M1_RX_B (5u + M1_PNAME + 4u * M1_PVALS)                 /* PRESET_PUT (PRESET_GET builds its reply, as long, in d) */
 #define M1_RX_MAX (M1_RX_A > M1_RX_B ? M1_RX_A : M1_RX_B)
+static int pal_refuse(void);                                 /* (ui.c: a palette switch waits, the patch is not edited) */
+/* an edit from the editor while a palette switch waits for the bar line (D-2038, D-2039): refused, as the panel's are.
+ * The editor hears an unasked ACK cmd, 0, S_WAIT (it says SWITCHING AT NEXT BAR; an older one ignores an ACK it did not
+ * ask for), and where a report exists the value the FM-1 keeps, so an editor of any version follows it back. 1: refused */
+static __attribute__((noinline)) int m1_wait_refused(uint32_t cmd, const uint8_t *d, uint32_t len)
+{
+    switch (cmd) {
+    case C_PARAM: case C_ATT: case C_RANGE: case C_MAP: case C_VOICE: case C_TRACK: case C_PATTERN: case C_SONG:
+    case C_BYPASS: case C_PRESET_LIVE: case C_PRESET_LOAD:
+        break;
+    default:
+        return 0;
+    }
+    if (!pal_refuse())
+        return 0;
+    if (cmd == C_PARAM && len >= 2u && eng_param_ok(d[0], d[1], eng_get_param(d[0], d[1])))
+        m1_param_now(d[0], d[1], eng_get_param(d[0], d[1]));
+    else if (cmd == C_TRACK && len >= 2u && eng_type(d[0]) == T_STEPS)
+        m1_track_now(d[0]);
+    else if (cmd == C_PATTERN)
+        m1_pattern_now();
+    else if (cmd == C_SONG && len >= 1u && d[0] < ENG_SONGS)
+        m1_song_now(d[0]);
+    else if (cmd == C_MAP)
+        m1_map_now(0, 0, 0);
+    m1_ack(cmd, 0, S_WAIT, 0);
+    return 1;
+}
 static int m1_handle(const uint8_t *f, uint32_t n)
 {
     static uint8_t d[M1_RX_MAX] ENG_POOL;              /* (the largest frame: TRACK or PRESET_PUT; static, in the pool) */
@@ -1402,6 +1431,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_slot_back();                                      /* (a mode 1 SLOT_GET cut off: the running patch back first) */
     if (f[3] == C_PRESET_GET || f[3] == C_PRESET_PUT)
         p2_got = 0;
+    if (m1_wait_refused(f[3], d, len))
+        return 1;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
         uint8_t out[37];                                     /* (37: the read 3's, D-1460, D-1128, D-908) */
