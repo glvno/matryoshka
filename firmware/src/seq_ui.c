@@ -3162,6 +3162,7 @@ static void hand_take(uint32_t n)
     seq_hold_ms = fm1_ms;
     g1s.seq_last = (uint8_t)(k + 1);
     seq_lpg = 0;                                 /* (no top-bar toast: the frame and its bar show it, D-1945) */
+    sr_k = (uint8_t)k;                           /* (the cursor on it: one current step, the owner 2026-12-20, D-2024) */
     ui_rows();
 }
 static void hand_drop(void)

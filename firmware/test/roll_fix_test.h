@@ -164,3 +164,25 @@ static void roll_home_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* selecting a step moves the cursor there: one current step (the owner 2026-12-20, D-2024) */
+static void roll_cur_suite(void)
+{
+    int g;
+    cfg.layout = 1;
+    for (g = 0; g < 2; g++) {
+        if (ct_load(g ? "808 KIT" : "BASIC POLY")) {
+            check("MODERN cursor: the patch loads", 0);
+            return;
+        }
+        ct_seq(0, 0, 0);
+        rs_hand(5u);
+        check(g ? "MODERN drum grid: SEL + white key 6 selects step 6 and puts the cursor there"
+                : "MODERN roll: SEL + white key 6 selects step 6 and puts the cursor there", hand_on() && seq_held == 5 && sr_k == 5u);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        check("  HOME lets it go, the cursor stays on step 6", !hand_on() && sr_k == 5u);
+    }
+    cfg.layout = 0;
+    ct_reset();
+}
