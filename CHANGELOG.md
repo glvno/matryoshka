@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed (MODERN): OCT- and GLO held a moment and let go do nothing** ([D-2016](docs/ledger/device-ui.md#D-2016)). As with REC, a long hold of OCT- or OCT+ no longer changes the octave when let go, and a long hold of GLO no longer opens the settings. A tap still does.
 - **Fixed (MODERN): ARP on the piano roll no longer adds a stray note** ([D-2012](docs/ledger/device-ui.md#D-2012)). On a selected step, and in step record, ARP now adds a hit to every note on the step. Before, it ratcheted only the note at the selected pitch, and added a note there when the step had none.
 - **Fixed (MODERN): a key or knob used while PLAY is held no longer stops or starts the music** ([D-2011](docs/ledger/device-ui.md#D-2011), [D-1917](docs/ledger/device-ui.md#D-1917)). Before, holding PLAY, tapping a white key on STEPS and letting go of PLAY quickly switched a step and stopped the music. Now a white key does nothing while PLAY is held, on STEPS and on a device page, and letting go of PLAY after any key or knob leaves the transport as it was.
 - **MODERN: with a selected step on the piano roll, the keys add or delete its notes** ([D-2008](docs/ledger/device-ui.md#D-2008)). A lit key takes its note off the step; any other key adds its pitch, as long and as loud as the step's longest note. The step's notes light their keys.
