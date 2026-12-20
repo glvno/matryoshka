@@ -19,7 +19,10 @@ import { machine, type Alphabet } from './common.ts';
 export interface Slice {
   id: string;
   doc: string;
-  pages: { state: string; cls: Page }[];         // its pages: the page region's states, each of a binding page class
+  pages: { state: string; cls: Page; menu?: string }[];   // its pages: the page region's states, each of a binding page class
+                                                 // (menu: S7's entry GLO tapped opens there, the way back it remembers;
+                                                 // default 'menu', a device page). A slice with no pages is an overlay
+                                                 // over every page (S8's palette key, join.ts)
   regions: Region[];
   defs: Record<string, Guard>;
   effects: Effect[];
@@ -43,12 +46,14 @@ export interface Composition {
   maxHeld: number;
   homeExit: string;                              // HOME's way out (exitName) while no slice has the device pages
   partial?: boolean;                             // one slice of several: Chart.partial
+  learn?: boolean;                               // the machine's learn region though no slice enters learn mode (join.ts:
+                                                 // learn mode outlives the page, another slice may hand it over)
 }
 
 export const OPEN_DEFS = ['fires:', 'marks:', 'reaches:', 'sem.', 'cond.', 'hasLayer:', 'slice.'];
 
 export function compose(c: Composition): Chart {
-  const m = machine(c.alphabet, c.slices.some((s) => s.learn));
+  const m = machine(c.alphabet, c.learn || c.slices.some((s) => s.learn));
   const bySlice = new Map(c.slices.map((s) => [s.id, s]));
   const pageOf = (s: Slice): Guard => `page:${s.pages.map((p) => p.state).join('|')}`;
   const page: Partial<Record<Page, Guard>> = {};
@@ -72,6 +77,8 @@ export function compose(c: Composition): Chart {
   const way = (from: Slice, x: Exit): Omit<Way, 'if'> => {
     if (typeof x === 'string' || !bySlice.has(x.slice)) return { exit: x };
     const to = bySlice.get(x.slice)!, entry = to.entries[x.entry];
+    // (an overlay alone stands for its slice's region over other pages: an entry to the slice's pages leaves)
+    if (!entry && !to.pages.length) return { exit: x };
     if (!entry) throw new Error(`controls-chart: ${from.id}: ${x.slice} has no entry ${x.entry}`);
     // (an entry with no page is an overlay over the page it is entered from: S8's palette key, S6's take. The page and its
     // slice stay; an empty one leaves the slice's own rules to act)
@@ -91,7 +98,14 @@ export function compose(c: Composition): Chart {
   }) });
   for (const s of c.slices) for (const [f, x] of Object.entries(s.exits))
     for (const w of Array.isArray(x) ? x : [{ if: TRUE, exit: x }]) (exits[f] ??= []).push({ if: and(pageOf(s), w.if), ...way(s, w.exit) });
-  for (const [f, ws] of Object.entries(exits)) for (const s of c.slices) if (s.pages.length && !(f in s.exits)) ws.push({ if: pageOf(s) });   // (stays)
+  for (const [f, ws] of Object.entries(exits)) for (const s of c.slices) if (!(f in s.exits) && s.pages.length) ws.push({ if: pageOf(s) });   // (stays)
+  // GLO tapped opens the menu (the machine's exit to S7's `menu`): S7's entry of the page it is tapped on, which
+  // remembers the way back (a slice's `menu`), as an entry when the chart has S7
+  const menuOpen = (r: Region): Region => ({ ...r, on: r.on.flatMap((t) => typeof t.exit !== 'object' || t.exit.slice !== 'S7' ? [t]
+    : c.slices.flatMap((s) => s.pages.map((p) => {
+      const w = way(s, { slice: 'S7', entry: p.menu ?? 'menu' });
+      return { ...t, if: and(t.if ?? TRUE, `page:${p.state}`), exit: w.exit, set: w.set, group: t.group ?? `${r.id}.menu` };
+    }))) });
   const tr = translate(MODERN, m.context(page, cond, exits));
   const defs: Record<string, Guard> = { ...tr.defs };
   for (const src of [m.defs, sliceDefs]) for (const [n, g] of Object.entries(src)) defs[n] = n in defs ? or(defs[n], g) : g;
@@ -107,7 +121,7 @@ export function compose(c: Composition): Chart {
   return {
     id: c.id,
     doc: c.doc,
-    regions: [...m.regions, PAGE, ...c.slices.flatMap((s) => s.regions), tr.region].map(resolve).map(prune),
+    regions: [...m.regions.map(menuOpen), PAGE, ...c.slices.flatMap((s) => s.regions), tr.region].map(resolve).map(prune),
     knobs: c.alphabet.knobs,
     effects: [...effects.values()],
     defs,
@@ -118,7 +132,8 @@ export function compose(c: Composition): Chart {
     quiet: and(m.quiet, ...c.slices.map((s) => s.quiet)),
     home: or(...c.slices.map((s) => s.home ?? FALSE)),
     // (a HOME tap's way into a slice the chart has is an entry, no exit)
-    homeExit: [c.homeExit, ...c.slices.flatMap((s) => s.homeVia ?? [])].filter((x) => !bySlice.has(x.split(':')[0])),
+    // (an overlay alone has none of its slice's pages: an exit there stays an exit)
+    homeExit: [c.homeExit, ...c.slices.flatMap((s) => s.homeVia ?? [])].filter((x) => !bySlice.get(x.split(':')[0])?.pages.length),
     partial: c.partial,
     // (the boot's quick start, D-247: over whatever page the FM-1 starts on; and the slices' other starts)
     initial: [{ help: 'quick' }, ...c.slices.flatMap((s) => s.starts ?? [])],

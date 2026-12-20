@@ -142,7 +142,9 @@ export function device(a: Alphabet): Slice {
       'edges.record': { slice: 'S6', entry: 'take' },
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { home: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' }, page: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' } },
+    entries: { home: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' }, page: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no' },
+      // (the menu's LEARN row: back, learn mode on, map_step)
+      learn: { page: 'DEVICE', list: 'off', pb: 'idle', fx: 'off', away: 'no', learn: 'knob' } },
     leave: { list: 'off', pb: 'idle', fx: 'off', away: 'no' },
     quiet: 'pb:idle',
     conds: ['steps', 'lfoPage', 'fxTakes', 'learnRow', 'learnRowAway', 'octBanks', 'liveRec'],

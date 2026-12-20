@@ -332,6 +332,17 @@ export function step(k: Compiled, c: Cfg, e: number): StepOut {
   const A = k.eventIx.get('always')!;
   if (e === A) return out;
   micro(k, c, e, out);
+  return eventless(k, out);
+}
+
+/** configuration c with its eventless rules run until stable: an entry handed over at another slice's exit, as the
+ *  step that entered it in a chart with both slices would run them (join.ts) */
+export function settled(k: Compiled, c: Cfg): StepOut {
+  return eventless(k, { next: c.slice(), effects: [], fired: [], exit: null, conflicts: [], livelock: false });
+}
+
+function eventless(k: Compiled, out: StepOut): StepOut {
+  const A = k.eventIx.get('always')!;
   for (let i = 0; !out.exit; i++) {      // eventless rules until stable; one that changes nothing, or a chain that never
     const before = out.next.slice();      // settles, is a livelock (it would run every pass)
     const n0 = out.fired.length;

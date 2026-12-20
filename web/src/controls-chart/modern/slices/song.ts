@@ -154,7 +154,7 @@ export function song(a: Alphabet): Slice {
   return {
     id: 'S4',
     doc: 'SONG: an entry held, in hand, switched; the clear; a take of the patterns played',
-    pages: [{ state: 'SONG', cls: 'song' }],
+    pages: [{ state: 'SONG', cls: 'song', menu: 'fromSong' }],
     regions: [HAND, HELD, DEL, REC, EDIT],
     defs: {
       'cond.hand': and(ON, '!shand:none'), 'cond.undo': ON,
@@ -180,7 +180,8 @@ export function song(a: Alphabet): Slice {
     },
     // (page: SEQ on STEPS, song_prep; back: ENV or HOME on TRACKS, one step back, the page as it was left)
     entries: { page: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
-      back: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' } },
+      back: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
+      learn: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no', learn: 'knob' } },
     leave: { shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
     quiet: and('sheld:none', 'sdel:idle'),
     conds: ['w1', 'w2', 'w1Row', 'w2Row', 'more', 'copy1', 'copy2', 'past16'],

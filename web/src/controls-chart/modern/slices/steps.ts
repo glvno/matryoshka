@@ -192,7 +192,7 @@ export function steps(a: Alphabet): Slice {
   return {
     id: 'S1',
     doc: 'STEPS: the steps on the keys, the step held and in hand, the clear, a drum row\'s key, the lock view',
-    pages: [{ state: 'STEPS', cls: 'seq' }],
+    pages: [{ state: 'STEPS', cls: 'seq', menu: 'fromSteps' }],
     regions: [noted(STEP), noted(CLEAR), ROWKEY, LPG, HKEYS, PNOTES, PLEN],
     defs: {
       'cond.hand': hand, 'cond.held_step': stepHeld, 'cond.held_step_nsr': stepHeld, 'cond.no_step_nsr': and(ON, 'step:none'),
@@ -239,7 +239,7 @@ export function steps(a: Alphabet): Slice {
       'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { page: { page: 'STEPS' } },
+    entries: { page: { page: 'STEPS' }, learn: { page: 'STEPS', learn: 'knob' } },
     leave: { step: 'none', clear: 'idle', lpg: 'off', rowkey: 'none' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', `step:none|${hands.join('|')}`),
