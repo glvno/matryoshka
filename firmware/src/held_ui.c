@@ -290,7 +290,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             hv_put(0u | HV_24, 0, "MICRO", no, x ? ENG_TIME_MICRO(x) : 0);
         } else {
             hv_at((uint32_t)st * 200u / (uint32_t)(seq_len(mod) > 1 ? seq_len(mod) - 1 : 1), 0);
-            hv_put(0, 0, "STEP", 0, st + 1);
+            hv_put(0, 0, sr_on ? "MOVE" : "STEP", 0, st + 1);   /* (step record: K1 moves the note, the cursor with it) */
         }
         if (w)
             hv_at(((w >> 19) & 127u) * 200u / 127u, 0);

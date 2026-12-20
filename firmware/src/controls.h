@@ -39,12 +39,12 @@ static int (*const HC_FN[HC_COUNT])(void) = {0, hc_list, hc_dev_presets, hc_dev_
  * words (help_ui.c help_part's specs) and the lines of each tab are the factory region's HELP section (factory.c
  * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the
  * last, at most CTL_TAB_MAX bytes with it. CTL_PATCH_LINE: the patch buttons go there (help_patch_rows) */
-#define CTL_NLINES 224u
-#define CTL_PATCH_LINE 223u
+#define CTL_NLINES 229u
+#define CTL_PATCH_LINE 228u
 #define CTL_PATCH 255u
 #define CTL_END 255u
 #define CTL_TAB_MAX 31u
-static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 6, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 0, 0, 15, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 6, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 0, 0, 15, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the pages' hint lines, in the rows' words (controls.ts HINTS): the text and the field it fits, CLASSIC's and
  * MODERN's (_M, where MODERN draws the line); HINT(name): the layout's own (ui.c ctl_modern) */
@@ -303,7 +303,7 @@ static const ctl_bind_t MODERN_KEYS[25] = {
     {1, 64, BH(3, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, SEL held, device, if !sb: dev_key (held stop) */
     {1, 64, BH(12, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, PLAY held, device, if !sb: dev_key (held stop) */
     {1, 64, BH(9, 1, BI_SB), BF_KEYS_DEV_KEY, 193},   /* down black, SAVE held, device, if !sb: dev_key (held stop) */
-    {2, 64, BH(13, 4, BI_DRUM), BF_KEYS_STEP_RECORD_AT, 65},   /* down white, REC held, seq, if drum: step_record_at (held stop) */
+    {2, 64, BH(13, 4, 0), BF_KEYS_STEP_RECORD_AT, 65},   /* down white, REC held, seq: step_record_at (held stop) */
     {2, 64, BH(12, 16, 0), BF_KEYS_CUE_KEY, 65},   /* down white, PLAY held, song: cue_key (held stop) */
     {1, 64, BH(12, 12, BI_SR), BF_KEYS_LOOP_KEY, 193},   /* down black, PLAY held, seq env, if !sr: loop_key (held stop) */
     {1, 64, BH(12, 16, 0), BF_KEYS_LOOP_KEY, 65},   /* down black, PLAY held, song: loop_key (held stop) */
@@ -496,7 +496,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN keys: down black, SEL held, device, if !sb: dev_key (held stop)",
     "MODERN keys: down black, PLAY held, device, if !sb: dev_key (held stop)",
     "MODERN keys: down black, SAVE held, device, if !sb: dev_key (held stop)",
-    "MODERN keys: down white, REC held, seq, if drum: step_record_at (held stop)",
+    "MODERN keys: down white, REC held, seq: step_record_at (held stop)",
     "MODERN keys: down white, PLAY held, song: cue_key (held stop)",
     "MODERN keys: down black, PLAY held, seq env, if !sr: loop_key (held stop)",
     "MODERN keys: down black, PLAY held, song: loop_key (held stop)",
@@ -543,7 +543,7 @@ static const char HL_TXT[] = "PLAY" "\000" "tap tempo" "\000"
     "WHITE" "\000" "step rec" "\000"
     "WHITE" "\000" "copy to" "\000"
     "KEYS" "\000" "accent" "\000"
-    "KEY" "\000" "take off" "\000"
+    "KEY" "\000" "add/off" "\000"
     "WHITE" "\000" "next" "\000"
     "BLACK" "\000" "song" "\000"
     "OCT+" "\000" "redo" "\000"
@@ -552,10 +552,10 @@ static const char HL_TXT[] = "PLAY" "\000" "tap tempo" "\000"
     "WHITE" "\000" "select" "\000"
     "WHITE" "\000" "cursor" "\000"
     "BLACK" "\000" "pattern" "\000";
-static const uint16_t HL_AT[HL_N] = {0, 15, 29, 41, 51, 62, 73, 83, 95, 108, 121, 136, 150, 162, 175, 186, 197, 207, 217, 233, 246, 259};
+static const uint16_t HL_AT[HL_N] = {0, 15, 29, 41, 51, 62, 73, 83, 95, 108, 121, 136, 150, 162, 174, 185, 196, 206, 216, 232, 245, 258};
 static const uint8_t HL_COND[HL_N] = {0, 64, 64, 88, 70, 70, 6, 64, 64, 64, 64, 64, 0, 74, 64, 64, 6, 87, 21, 64, 64, 64};
-static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 15, 15, 15, 15, 18, 20, 22, 24, 26, 28, 30, 30, 32, 33, 34, 35, 36, 37, 38, 38, 38, 39, 39, 40, 42, 42, 43, 43, 43, 43, 44, 45, 46, 48, 49, 49, 50, 50, 50, 51, 51, 51, 52, 53, 54, 54, 54, 54, 55, 56, 57, 58, 58, 58, 59, 59, 59, 59, 60, 61, 62, 63, 64, 65, 66, 66, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67};
-static const uint8_t HL_LIST[67] = {4, 4, 4, 4, 4, 4, 4, 4, 8, 21, 21, 21, 21, 14, 15, 6, 16, 18, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 1, 1, 1, 1, 1, 1, 1, 3, 10, 17, 17, 13, 7, 5, 19, 5, 19, 19, 20, 9, 12, 12, 12, 2, 11, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t HL_START[HL_NB * HS_COUNT + 1u] = {0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 15, 15, 15, 15, 18, 20, 22, 24, 26, 28, 30, 30, 32, 33, 34, 35, 36, 37, 38, 38, 38, 39, 39, 40, 42, 43, 44, 44, 44, 44, 45, 46, 47, 49, 50, 50, 51, 51, 51, 52, 52, 52, 53, 54, 55, 55, 55, 55, 56, 57, 58, 59, 59, 59, 60, 60, 60, 60, 61, 62, 63, 64, 65, 66, 67, 67, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68};
+static const uint8_t HL_LIST[68] = {4, 4, 4, 4, 4, 4, 4, 4, 8, 21, 21, 21, 21, 14, 15, 6, 16, 18, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 6, 16, 1, 1, 1, 1, 1, 1, 1, 3, 10, 17, 10, 17, 13, 7, 5, 19, 5, 19, 19, 20, 9, 12, 12, 12, 2, 11, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* SEQ's sidebar (help_ui.c seq_side, SEQ held alone a moment): the rows held with SEQ, each its control (ink) and
  * its word (grey), shown when HC_FN[SIDE_COND[i] & 127]() is not SIDE_COND[i] >> 7; each state's rows in order,
@@ -579,11 +579,11 @@ static const uint8_t SIDE_TAB[HS_COUNT][15] = {
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */
-static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
+static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
 static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   {
     {
-        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 223, CTL_END},   /* device */
+        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 228, CTL_END},   /* device */
         {44, 48, 46, 45, 16, 49, CTL_END},   /* env */
         {52, 51, 61, 64, 66, 60, 75, 76, 77, 78, 82, 83, 84, 79, 80, 81, 57, 58, 62, 63, 85, 67, 68, 69, 70, 71, 72, 59, 73, 74, CTL_END},   /* drum */
         {64, 65, 41, 42, 43, 50, 75, 76, 77, 78, 82, 83, 84, 54, 55, 56, 102, 85, 59, 60, 79, 80, 81, CTL_END},   /* roll */
@@ -607,26 +607,26 @@ static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   },
   {
     {
-        {25, 27, 41, 42, 43, 30, 34, 31, 170, 36, 28, 29, 26, 134, 49, 223, 203, 207, 209, CTL_END},   /* device */
-        {184, 145, 182, 171, 152, 151, 153, 198, 204, 210, CTL_END},   /* env */
-        {52, 142, 64, 183, 220, 221, 169, 144, 186, 85, 176, 199, 202, 211, 215, 216, 217, 218, CTL_END},   /* drum */
-        {64, 41, 42, 43, 50, 183, 143, 144, 186, 102, 85, 220, 221, 205, 212, 216, CTL_END},   /* roll */
-        {101, 102, 169, 85, 213, CTL_END},   /* live */
-        {183, 187, 188, 159, 185, 191, 165, 189, 160, 222, 206, 214, 217, CTL_END},   /* song */
+        {25, 27, 41, 42, 43, 30, 34, 31, 170, 36, 28, 29, 26, 134, 49, 228, 204, 209, 211, CTL_END},   /* device */
+        {184, 145, 182, 171, 152, 151, 153, 198, 205, 212, CTL_END},   /* env */
+        {52, 142, 64, 183, 222, 223, 169, 144, 186, 85, 176, 199, 203, 213, 217, 218, 219, 220, CTL_END},   /* drum */
+        {64, 41, 42, 43, 50, 183, 143, 144, 186, 102, 85, 222, 223, 200, 206, 214, 218, CTL_END},   /* roll */
+        {101, 102, 169, 85, 215, CTL_END},   /* live */
+        {183, 187, 188, 159, 185, 191, 165, 189, 160, 227, 207, 216, 219, CTL_END},   /* song */
         {121, 116, 117, 118, 119, 123, CTL_END},   /* menu */
         {124, 125, 126, 127, 128, CTL_END},   /* sandbox */
-        {100, 87, 41, 42, 43, 90, 91, 92, 157, 95, 96, 8, 99, 201, 202, 208, 217, CTL_END},   /* step */
+        {100, 87, 41, 42, 43, 90, 91, 92, 157, 95, 96, 224, 225, 226, 8, 99, 202, 208, 210, CTL_END},   /* step */
     },
     {
-        {3, 0, 1, 2, 4, 129, 8, 9, 133, 192, 193, 194, 196, 219, CTL_END},   /* device */
-        {3, 0, 1, 2, 4, 129, 8, 9, 133, 192, 193, 194, 196, 219, CTL_END},   /* env */
-        {3, 0, 2, 4, 129, 133, 137, 192, 193, 194, 196, 219, CTL_END},   /* drum */
-        {3, 0, 2, 4, 129, 8, 133, 137, 192, 193, 194, 196, 219, CTL_END},   /* roll */
-        {3, 0, 1, 2, 4, 129, 8, 133, 137, 192, 193, 194, 196, 219, CTL_END},   /* live */
-        {3, 0, 2, 4, 129, 133, 137, 192, 193, 194, 196, 219, CTL_END},   /* song */
+        {3, 0, 1, 2, 4, 129, 8, 9, 133, 192, 193, 194, 196, 221, CTL_END},   /* device */
+        {3, 0, 1, 2, 4, 129, 8, 9, 133, 192, 193, 194, 196, 221, CTL_END},   /* env */
+        {3, 0, 2, 4, 129, 133, 137, 192, 193, 194, 196, 221, CTL_END},   /* drum */
+        {3, 0, 2, 4, 129, 8, 133, 137, 192, 193, 194, 196, 221, CTL_END},   /* roll */
+        {3, 0, 1, 2, 4, 129, 8, 133, 137, 192, 193, 194, 196, 221, CTL_END},   /* live */
+        {3, 0, 2, 4, 129, 133, 137, 192, 193, 194, 196, 221, CTL_END},   /* song */
         {3, 0, 1, 192, 193, 194, 196, CTL_END},   /* menu */
         {0, 4, 8, CTL_END},   /* sandbox */
-        {3, 0, 2, 4, 129, 133, 192, 193, 194, 196, 219, CTL_END},   /* step */
+        {3, 0, 2, 4, 129, 133, 192, 193, 194, 196, 221, CTL_END},   /* step */
     },
   },
 };
@@ -661,12 +661,12 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][25] = {
         {139, 140, 141, CTL_END},   /* device */
         {135, 136, 190, CTL_END},   /* env */
         {61, 178, 65, 136, 190, 155, 172, 156, 154, 173, 150, 149, 181, 174, 67, 175, 146, 147, 71, 72, 53, 180, 148, 74, CTL_END},   /* drum */
-        {178, 155, 172, 156, 154, 173, 150, 149, 190, 181, CTL_END},   /* roll */
+        {178, 65, 155, 172, 156, 154, 173, 150, 149, 190, 181, CTL_END},   /* roll */
         {190, CTL_END},   /* live */
         {178, 174, 161, 162, 163, 164, 181, CTL_END},   /* song */
         {122, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
-        {179, 158, 174, 175, 146, 177, CTL_END},   /* step */
+        {179, 158, 177, CTL_END},   /* step */
     },
     {
         {166, 130, 131, 132, 18, 138, 167, 168, CTL_END},   /* device */

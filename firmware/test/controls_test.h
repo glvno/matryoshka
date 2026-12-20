@@ -961,8 +961,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         if (r->effect == CE_LOCK || (ctl_modern && r->effect == CE_LOCK_PAGE && r->alt[alt].id == 1u))
             enc(ctl_modern ? 0 : 1, 1);                 /* (ALGO: the device's first page to lock; MODERN: SELECT, the
                                                          * first device, D-1932) */
-        ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? 1 : dir, r->hold);   /* (MODERN's K4: from
-                                                         * 100 % on the right) */
+        ct_part(&r->alt[alt], r->how, r->effect == CE_CHANCE && ctl_modern ? -1 : dir, r->hold);   /* (MODERN's K4: left
+                                                         * lowers it from 100 %) */
         ct_held_lpg = seq_lpg;
         if (!sr_on)
             ct_key(n, 0);
@@ -1330,7 +1330,7 @@ static void sr_micro_suite(void)
     ct_up(BTN_OCT_DOWN);
     later(HL_VIEW_MS + 100u);
     hl_bar_text(bar, sizeof bar);
-    check("  OCT- let go: K1's cell back to STEP", !strstr(bar, "MICRO") && strstr(bar, "STEP"));
+    check("  OCT- let go: K1's cell back to MOVE", !strstr(bar, "MICRO") && strstr(bar, "MOVE"));
     if (sr_on)
         tap(BTN_REC);
     page_show(0);
