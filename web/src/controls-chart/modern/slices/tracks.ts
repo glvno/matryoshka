@@ -52,6 +52,8 @@ export function tracks(a: Alphabet): Slice {
       'cond.oct_banks': and(ON, '@octBanks'), 'cond.undo': ON,
       // the held layers on TRACKS (controls.h HL_START for ENVIRONMENT; FX and EDIT list nothing here)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'REC', 'SEL', 'SAVE', 'GLO', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
+      // (REC's one row, a black key arms, is not there in a take, where REC + a key erases: hc_rec_arms)
+      'hasLayer:REC': and(ON, '!#cond.take'),
     },
     effects: [
       { id: 'menu_arm', kind: 'side', doc: 'a row that takes a hold turned right: armed for 5 s, HOLD GLO' },

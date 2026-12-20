@@ -67,16 +67,31 @@ export function compose(c: Composition): Chart {
   for (const n of BIND_CONDITIONS) cond[n] = m.conds[n] ?? (`cond.${n}` in sliceDefs ? `#cond.${n}` : FALSE);
   // the exits: into a slice the chart has, its entry
   const exits: Record<string, Way[]> = {};
+  // (into a mode with no page of its own, S6's take: an entry that names no page sets only its regions; one with none
+  // leaves the mode's own rules to act, the page staying)
   const way = (from: Slice, x: Exit): Omit<Way, 'if'> => {
     if (typeof x === 'string' || !bySlice.has(x.slice)) return { exit: x };
     const to = bySlice.get(x.slice)!, entry = to.entries[x.entry];
     if (!entry) throw new Error(`controls-chart: ${from.id}: ${x.slice} has no entry ${x.entry}`);
-    // (an entry with no page is an overlay over the page it is entered from: S8's palette key. The page and its slice stay)
-    return { set: 'page' in entry ? { ...from.leave, ...entry } : entry };
+    // (an entry with no page is an overlay over the page it is entered from: S8's palette key, S6's take. The page and its
+    // slice stay; an empty one leaves the slice's own rules to act)
+    if (!('page' in entry)) return Object.keys(entry).length ? { set: entry } : {};
+    return { set: { ...from.leave, ...entry } };
   };
+  // a region's own rule that leaves for a slice the chart has: its entry, once for each page it can leave from
+  const resolve = (r: Region): Region => ({ ...r, on: r.on.flatMap((t) => {
+    if (!t.exit || typeof t.exit === 'string' || !bySlice.has(t.exit.slice)) return [t];
+    // (a slice with no page of its own, S6, leaves from whichever page shows: each such slice's leave)
+    const own = bySlice.get(r.owner ?? '');
+    return (own?.pages.length ? [own] : c.slices.filter((s) => s.pages.length)).map((s) => {
+      const w = way(s, t.exit as Exit);
+      const { exit: _x, ...rest } = t;
+      return { ...rest, if: own?.pages.length ? t.if : and(t.if ?? TRUE, pageOf(s)), ...(w.exit ? { exit: w.exit } : {}), ...(w.set ? { set: { ...t.set, ...w.set } } : {}) };
+    });
+  }) });
   for (const s of c.slices) for (const [f, x] of Object.entries(s.exits))
     for (const w of Array.isArray(x) ? x : [{ if: TRUE, exit: x }]) (exits[f] ??= []).push({ if: and(pageOf(s), w.if), ...way(s, w.exit) });
-  for (const [f, ws] of Object.entries(exits)) for (const s of c.slices) if (!(f in s.exits)) ws.push({ if: pageOf(s) });   // (stays)
+  for (const [f, ws] of Object.entries(exits)) for (const s of c.slices) if (s.pages.length && !(f in s.exits)) ws.push({ if: pageOf(s) });   // (stays)
   const tr = translate(MODERN, m.context(page, cond, exits));
   const defs: Record<string, Guard> = { ...tr.defs };
   for (const src of [m.defs, sliceDefs]) for (const [n, g] of Object.entries(src)) defs[n] = n in defs ? or(defs[n], g) : g;
@@ -92,7 +107,7 @@ export function compose(c: Composition): Chart {
   return {
     id: c.id,
     doc: c.doc,
-    regions: [...m.regions, PAGE, ...c.slices.flatMap((s) => s.regions), tr.region].map(prune),
+    regions: [...m.regions, PAGE, ...c.slices.flatMap((s) => s.regions), tr.region].map(resolve).map(prune),
     knobs: c.alphabet.knobs,
     effects: [...effects.values()],
     defs,
