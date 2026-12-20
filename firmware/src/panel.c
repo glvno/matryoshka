@@ -723,6 +723,12 @@ static void patterns_where(uint32_t ms)
 {
     ui_msg((panel_held >> BTN_PLAY & 1u) ? MSG_PATTERNS_KEYS_M : MSG_PATTERNS_M, ms);
 }
+/* the keys as the panel last took them (bit n: key n down) */
+static uint32_t keys_now;
+static uint8_t step_where_said;                  /* MODERN: SELECT A STEP said in this held keys' gesture (D-2036) */
+static uint8_t hand_keys_used;                   /* MODERN: in this held keys' gesture a button was pressed, a knob turned or
+                                                  * a key went down that the roll's selected step did not take: a key let go
+                                                  * there then adds or deletes nothing (the cancel rule, D-1917, D-2008) */
 static void bind_knobs(int32_t *st);                /* (the layout's knobs, keys and buttons: below) */
 static int bind_keys(uint32_t n, int down);
 /* the encoders turned: st[0..6] = SELECT, ALGO, K1..K4, PRESET (clicks since the last call; the array is used up) */
@@ -766,6 +772,8 @@ static void panel_encoders(int32_t *st)
     learn_knob(st);
     if (ctl_modern && (st[2] | st[3] | st[4] | st[5]))
         sr_keys_use();                              /* (keys held in step record + K1..K4: their release writes nothing) */
+    if (keys_now && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
+        hand_keys_used = 1;                         /* (keys held + a knob: their release on the selected step edits nothing) */
     if (page == PAGE_SEQ && seq_held >= 0 && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         seq_held_tap = 0;                           /* any knob turned with a step held: the step used, its release switches
                                                      * nothing (the owner's 1.9.0 device check, 2026-11-03) */
@@ -797,9 +805,6 @@ static int chord_button_of(uint32_t n, int h)
 static uint8_t rec_hinted;                       /* REC held alone a moment: the bar named the tracks' black keys (#582) */
 static uint32_t rec_down_ms;                     /* fm1_ms of REC's press */
 static uint8_t rec_held_used;                    /* REC is held and a black key armed a track: its release does not record */
-/* the keys as the panel last took them (bit n: key n down) */
-static uint32_t keys_now;
-static uint8_t step_where_said;                  /* MODERN: SELECT A STEP said in this held keys' gesture (D-2036) */
 /* every key edge the panel takes goes to the editor (#549: KEYS_NOW, main.c), so its copy of the panel logic takes the
  * same keys; a build without the hook (the FM-1 tab's copy, the host tests) reports nothing */
 #ifdef M1_KEYS_NOW
@@ -826,6 +831,8 @@ static int panel_key(uint32_t n, int down, int quick)
     keys_now ^= bit;
     if (!keys_now)
         step_where_said = 0;                        /* (the keys all let go: the next held key's gesture says it again) */
+    else if (keys_now == bit && down)
+        hand_keys_used = 0;                         /* (a new gesture) */
     m1_keys_now(n, down);
     if (down && ctl_modern)
         hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
@@ -838,17 +845,22 @@ static int panel_key(uint32_t n, int down, int quick)
     if (down && sb_on && !cfg.midi_out && !help_on && !(panel_held >> BTN_HOME & 1u))
         sb_mout_due = 1;                            /* (sandbox mode: the note reaches nothing; panel_status nudges, D-228) */
     eng_midi_channel(cfg.ch);
-    if (bind_keys(n, down))                        /* a key with a button held (the layout's) */
+    if (bind_keys(n, down)) {                       /* a key with a button held (the layout's) */
+        hand_keys_used |= (uint8_t)down;
         return 1;
+    }
     if (ctl_modern && hand_on() && hc_roll() && (down || !((key_sounding | key_chord) & bit))) {   /* MODERN: a step in hand on
                                                     * the roll, a key adds its pitch to the step or deletes it (an added
-                                                    * note heard once), as REC + a key in step record (the owner 2026-12-19) */
-        if (down && !pal_refuse()) {
+                                                    * note heard once), as REC + a key in step record (the owner 2026-12-19),
+                                                    * when it is let go after a tap: held while anything else was used, it
+                                                    * does neither (D-1917, D-2008) */
+        if (!down && !hand_keys_used && !pal_refuse()) {
             sr_pitch_edit(seq_module(), n, (uint32_t)seq_held);
             ui_rows();
         }
         return 1;
     }
+    hand_keys_used |= (uint8_t)down;
     if (down && (n < CHORD_KEYS || n >= INV_KEY0) && !sb_on
         && chord_button_of(n, sr_on ? eng_steps_harm((uint32_t)seq_module()) : eng_keys_harm()) >= 0) {   /* the keys reach a Harmonizer
                                                      * (#598): its Side layout, the lowest keys its chord buttons whatever the
@@ -2137,6 +2149,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
     uint32_t oct_rel;
     int pair = 0;
     panel_patch_follow();
+    if (keys_now && p)
+        hand_keys_used = 1;                         /* (keys held + a button: their release on the selected step edits nothing) */
     if (lay_lock_bit) {                             /* MODERN: a layer locked open (#552): its button counts as held; its own
                                                      * release is not one, its tap closes it */
         panel_held |= lay_lock_bit;
