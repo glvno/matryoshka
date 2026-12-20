@@ -145,3 +145,22 @@ static void roll_mark_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* HOME ending step record says so (the owner 2026-12-20, D-2023) */
+static void roll_home_suite(void)
+{
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN home: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    tap(BTN_REC);
+    later(100u);
+    tap(BTN_HOME);
+    later(100u);
+    check("MODERN step record: HOME ends it, STEP RECORD OFF on screen, STEPS stays", !sr_on && page == PAGE_SEQ && on_screen("STEP RECORD OFF"));
+    later(NUDGE_MS + 1500u);
+    cfg.layout = 0;
+    ct_reset();
+}
