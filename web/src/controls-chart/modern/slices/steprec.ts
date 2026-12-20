@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// S5 STEP RECORD (seq_ui.c sr_*, D-804..D-808): STEPS with REC's step record on, on the drum grid or the roll. The keys
+// play into a chord on the cursor's step; the last one let go writes it and moves the cursor on (sr_key). Its rows do the
+// rest: LFO a rest (no key held) or a tie (sr_lfo, D-2003), ALGO the cursor or a tie (sr_knob), SEL + a white key the
+// cursor there (sr_jump), REC + a white key on a drum grid step record anew from that step (sr_rec_white), REC + a key on
+// the roll that pitch on the cursor's step or off it, K2 and K3 the cursor step's velocity and length on the roll. REC
+// tapped or HOME ends it (the page stays); PLAY from a stop is a live take (seq_take: sr_on 2 and the transport running).
+// What the slice holds: each key's part (in the chord, or sounding as a note: pressed under a card, panel_key), and
+// whether step record began stopped (sr_on 2) or running (sr_on 1: REC + a white key with the transport running, which
+// a stop leaves so). A start of the transport by PLAY makes either a take.
+// A drum grid's white key plays a row only where its map repeats its rows (@repeat), else it is silent and joins nothing
+// (D-805). A tie that brings a held note round onto its own step (a drone, D-819) needs the pattern's length in LFO
+// presses: the chart's chord stays held.
+import { and, or } from '../../bindings.ts';
+import type { Guard, Region, Transition } from '../../format.ts';
+import type { Alphabet } from '../common.ts';
+import type { Slice } from '../compose.ts';
+
+export function steprec(a: Alphabet): Slice {
+  const ON: Guard = 'page:STEPREC', noHelp: Guard = 'help:closed';
+  const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
+  const has = (b: string) => a.buttons.includes(b);
+  const keys = a.keys.map((k) => k.id);
+  const kr = (id: string) => `sr${id}`;
+  /** the key has a pitch here: the roll every key, a drum grid its black keys' rows (and its white keys where the map
+   *  repeats its rows) */
+  const pitch = (k: { id: string; keyClass: string }): Guard => k.keyClass === 'black' ? ON : or('!@drum', '@repeat');
+  const restart = (k: string) => fires('keys.step_record_at', `down ${k}`);
+  const keyRegions: Region[] = a.keys.map((k): Region => {
+    const others = keys.filter((x) => x !== k.id).map((x) => `${kr(x)}:chord`);
+    const join = and(ON, noHelp, `!#taken@down ${k.id}`, pitch(k));
+    return {
+      id: kr(k.id), owner: 'S5', states: ['none', 'chord', 'sound'], initial: 'none',
+      on: [
+        { on: `down ${k.id}`, from: ['none'], if: join, to: 'chord', do: ['sr_chord'] },
+        { on: `down ${k.id}`, from: ['none'], if: and(ON, '!help:closed', `!#taken@down ${k.id}`), to: 'sound' },
+        // (the last key of the chord let go: written, the cursor on one)
+        { on: `up ${k.id}`, from: ['chord'], if: or(...others), to: 'none' },
+        { on: `up ${k.id}`, from: ['chord'], if: and(...others.map((o) => `!${o}`)), to: 'none', do: ['sr_write'] },
+        { on: `up ${k.id}`, from: ['sound'], to: 'none' },
+        // (REC + a white key on a drum grid: step record anew, the chord held not written)
+        ...a.keys.filter((x) => x.keyClass === 'white').map((w): Transition => ({ on: `down ${w.id}`, from: ['chord'], if: restart(w.id), to: 'none' })),
+      ],
+    };
+  });
+
+  /** step record began stopped (sr_on 2) or running (sr_on 1: it stays so when PLAY stops the transport); REC + a white
+   *  key begins it anew, as the transport is then. Any start of the transport by PLAY makes it a take (play_toggle) */
+  const SRUN: Region = {
+    id: 'srun', owner: 'S5', states: ['stopped', 'running'], initial: 'stopped',
+    on: [
+      // (PLAY under a card from a stop: the transport starts, a take)
+      ...(has('PLAY') ? [{ on: 'release PLAY', if: and(ON, 'transport:stopped', '!help:closed', 'PLAY:down', '!lock:PLAY'), exit: { slice: 'S6', entry: 'take' } }] : []),
+      ...a.keys.filter((x) => x.keyClass === 'white').flatMap((w): Transition[] => [
+        { on: `down ${w.id}`, from: ['stopped'], if: and(restart(w.id), 'transport:running'), to: 'running' },
+        { on: `down ${w.id}`, from: ['running'], if: and(restart(w.id), 'transport:stopped'), to: 'stopped' },
+      ]),
+    ],
+  };
+
+  /** SEQ + REC twice clears the pattern, as on STEPS (seq_clear_press: CLEAR name? REC AGAIN, 3 s); another button the
+   *  layout has not eaten, SEQ let go, a key, a knob cancels */
+  const clear = fires('edges.clear', 'press REC');
+  const CLEAR: Region = {
+    id: 'srclear', owner: 'S5', states: ['idle', 'asking'], initial: 'idle',
+    timers: [{ id: 'srclear3s', ms: 3000, states: ['asking'] }],
+    on: has('REC') ? [
+      { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['ask_clear'] },
+      { on: 'press REC', from: ['asking'], if: clear, to: 'idle', do: ['clear_pattern'] },
+      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['clear_cancel'], group: 'srclear.cancel' })),
+      ...(has('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['clear_cancel'] }] : []),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['clear_cancel'] })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: 'help:closed|quick', to: 'idle', do: ['clear_cancel'] })),
+      { on: 'after srclear3s', from: ['asking'], to: 'idle' },
+    ] : [],
+  };
+
+  return {
+    id: 'S5',
+    doc: 'STEP RECORD: the chord on the cursor\'s step, written as its last key is let go; stopped or running',
+    pages: [{ state: 'STEPREC', cls: 'seq' }],
+    regions: [SRUN, CLEAR, ...keyRegions],
+    defs: {
+      'cond.sr': ON, 'cond.sr_roll': and(ON, '!@drum'), 'cond.sr_mapless': and(ON, '!@drum'), 'cond.step_on': ON, 'cond.module': ON,
+      'cond.drum': and(ON, '@drum'), 'cond.roll': and(ON, '!@drum'), 'cond.undo': ON,
+      'sem.recMoment': ON, 'sem.arpAnswers': 'srclear:asking',
+      // (the keys play into the chord, not notes)
+      ...Object.fromEntries(keys.map((k) => [`slice.keys@down ${k}`, and(ON, noHelp)])),
+      // the held layers in step record (controls.h HL_START for STEP RECORD)
+      ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL'].map((b) => [`hasLayer:${b}`, ON])),
+    },
+    effects: [
+      { id: 'ask_clear', kind: 'side', doc: 'CLEAR P01? REC AGAIN (3 s), beside the track' },
+      { id: 'clear_pattern', kind: 'side', destructive: { confirm: 'srclear:asking' }, doc: "the shown track's pattern cleared" },
+      { id: 'clear_cancel', kind: 'side', doc: 'the question goes, no message' },
+      { id: 'sr_chord', kind: 'side', doc: "a key joins the chord on the cursor's step (and sounds)" },
+      { id: 'sr_write', kind: 'job', doc: "the chord's last key let go: the chord written, the cursor on one" },
+    ],
+    exits: {
+      'edges.step_record': { slice: 'S1', entry: 'page' },
+      'edges.sr_stop': { slice: 'S1', entry: 'page' },
+      // (HOME + OCT-: undo ends step record first, seq_undo_press; HOME + OCT+ finds nothing to redo, the run's undo
+      // begun with it: it stays)
+      'edges.undo_only': { slice: 'S1', entry: 'page' },
+      'edges.seq_set': { slice: 'S4', entry: 'page' },
+      'edges.tracks_jump': { slice: 'S2', entry: 'fromSteps' },
+      'edges.play': [{ if: 'transport:stopped', exit: { slice: 'S6', entry: 'take' } }],
+      'knobs.level': [{ if: '@tracks', exit: 'track' }],
+      'keys.palette': { slice: 'S8', entry: 'palette' },
+    },
+    entries: {
+      record: { page: 'STEPREC', srun: 'stopped', ...Object.fromEntries(keys.map((k) => [kr(k), 'none'])) },
+      at: { page: 'STEPREC', srun: 'stopped', ...Object.fromEntries(keys.map((k) => [kr(k), 'none'])) },
+      atRun: { page: 'STEPREC', srun: 'running', ...Object.fromEntries(keys.map((k) => [kr(k), 'none'])) },
+    },
+    leave: { srun: 'stopped', srclear: 'idle', ...Object.fromEntries(keys.map((k) => [kr(k), 'none'])) },
+    quiet: and('srclear:idle', ...keys.map((k) => `${kr(k)}:none`)),
+    conds: ['drum', 'repeat', 'tracks'],
+    starts: [{ page: 'STEPREC', srun: 'running', transport: 'running' }],
+    // (HOME ends step record: STEPS, whose HOME goes on home)
+    homeVia: ['S1:page'],
+  };
+}

@@ -144,7 +144,8 @@ export function steps(a: Alphabet): Slice {
       'edges.home': { slice: 'S3', entry: 'home' },
       // (REC tapped with the transport running: a take, sr_rec_tap)
       'edges.step_record': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'record' } }, { if: 'transport:running', exit: { slice: 'S6', entry: 'take' } }],
-      'keys.step_record_at': { slice: 'S5', entry: 'at' },
+      // (REC + a white key: step record from that step, stopped or running: sr_on 2 or 1)
+      'keys.step_record_at': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'at' } }, { if: 'transport:running', exit: { slice: 'S5', entry: 'atRun' } }],
       // (PLAY + a black key: that pattern, the owner 2026-12-18)
       'keys.loop_key': 'pattern n',
       // (PRESET: the next track, armed, a step held or in hand let go; one track: ONE TRACK, nothing changes, D-1997)
