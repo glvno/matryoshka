@@ -94,6 +94,8 @@ export const MODERN: Layout = {
     { on: 'turn ALGO', pages: ['env'], fire: 'track_walk', uses: 'eat', rows: ['track-page'] },
     { on: 'turn K1-K4', pages: ['env'], fire: 'page_rows', uses: 'eat', rows: ['track-defaults', 'clear-all'] },
     { on: 'pass', pages: ['menu', 'seq', 'song', 'env', 'other'], if: '!menu_page', fire: 'none', uses: 'stop' },
+    // (SELECT with a Page button's list open: the list closes as SELECT moves the device, as in LEGACY: the owner 2026-12-20)
+    { on: 'turn SELECT', if: 'list', fire: 'leave_list' },
     { on: 'turn ALGO', if: 'list', fire: 'list_page', uses: 'eat', rows: ['list-pages'] },
     { on: 'pass', pages: ['device'], fire: 'device_focus', inside: ['devices', 'device-pages'] },
     { on: 'pass', fire: 'page_rows', inside: ['adjust', 'rec-lock', 'fine', 'menu-set'] },

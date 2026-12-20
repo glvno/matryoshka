@@ -5,7 +5,8 @@
 // - a Page button (#117: LFO here, when the patch makes it one with a list): a tap opens its list of pages, a step on the
 //   trail, or steps it; held PAGE_HOLD_MS, its first page shows until it is let go (the peek: page_hold_poll); HOME
 //   during the peek ends it as letting go would (the owner 2026-12-20); HOME with the list on goes one step back along
-//   the trail, which on this page only ever holds device pages without a list;
+//   the trail, which on this page only ever holds device pages without a list; SELECT turned closes the list as it moves
+//   the device (leave_list, the owner 2026-12-20);
 // - the FX drawer (fx_button: a patch with an FX rack): FX opens the effect's first page, a step on the trail; FX again
 //   there goes back. A move of the focus (SELECT, ALGO, HOME) leaves it there; a Page button's list over it, and HOME
 //   back, finds it again. (A patch with both a Page button and an FX drawer: the drawer opened over a list goes back to
@@ -67,6 +68,8 @@ export function device(a: Alphabet): Slice {
       ] : []),
       ...(['SELECT', 'ALGO'] as const).filter((n) => a.knobs.includes(n))
         .map((n): Transition => ({ on: `turn ${n}`, from: ['there', 'there.list'], if: fires('knobs.device_focus', `turn ${n}`), to: 'off' })),
+      // (SELECT closing a list opened over the drawer: the focus moves off it, and HOME no longer goes back to it)
+      ...(lfo && a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['under'], if: fires('knobs.leave_list', 'turn SELECT'), to: 'off' }] : []),
     ] : [],
   };
 
@@ -94,6 +97,8 @@ export function device(a: Alphabet): Slice {
       ] : []),
       // HOME with the list on: one step back, a device page with no list (during a peek it ends the peek alone)
       ...(has('HOME') ? [{ on: 'release HOME', from: ['on'], if: and(home, '!pb:peek'), to: 'off' }] : []),
+      // SELECT with the list on: it closes (and SELECT moves the device)
+      ...(a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['on'], if: fires('knobs.leave_list', 'turn SELECT'), to: 'off' }] : []),
       ...(has('FX') ? [
         { on: 'press FX', from: ['on'], if: and(fxPress, 'fx:off|under'), to: 'off' },
         { on: 'press FX', from: ['off'], if: and(fxPress, 'fx:there.list'), to: 'on' },

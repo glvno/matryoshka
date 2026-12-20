@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* MODERN's Page buttons on a device page (the statechart's S3, the owner 2026-12-20): HOME tapped while a Page button is
- * held and peeking ends the peek as letting go of the button would, and the button's release then does nothing. Included
+ * held and peeking ends the peek as letting go of the button would, and the button's release then does nothing; SELECT
+ * turned with a Page button's list open closes the list as it moves the device, as in LEGACY. Included
  * by panel_test.c after controls_test.h (ct_page_button: LFO on the 808 Kit, panel id 5, button 3) */
 
 static void page_peek_suite(void)
@@ -40,6 +41,10 @@ static void page_peek_suite(void)
     held_up(5);
     check("  let go: the list stays on page 2 (no step, no peek)", !pg_list_peek && pg_list_btn == 3 && pg_list_step == 1
           && pg_cur_dev == 1 && pg_cur_page == 1);
+
+    enc(0, 1);
+    check("MODERN: SELECT with LFO's list open closes the list, unlit, and moves the device (from the 808 kit card)",
+          pg_list_btn < 0 && !(eng_buttons_get() >> 3 & 1u) && pg_cur_dev != 1);
     cfg.layout = 0;
     ct_reset();
 }
