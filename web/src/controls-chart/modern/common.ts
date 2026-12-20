@@ -186,6 +186,8 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: 'release HOME', from: ['ask'], if: 'HOME:down', to: 'closed', do: ['ask_cancel'] },
       ] : []),
       ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: '!lock:REC', exit: 'new patch', do: ['patch_discard'] }] : []),
+      // (a palette key tapped, the patch edited: SAVE CHANGES? first, S8's `slice.asks`)
+      ...a.keys.filter((k) => k.keyClass === 'black').map((k): Transition => ({ on: `up ${k.id}`, from: ['closed'], if: `#slice.asks@up ${k.id}`, to: 'ask', do: ['ask_save'] })),
       ...(has('SAVE') ? [
         { on: 'press SAVE', from: ['ask'], if: '!lock:SAVE', exit: 'new patch', do: ['patch_save'] },
         ...(has('HOME') ? [{ on: 'press SAVE', from: ['quick'], if: and('!lock:SAVE', downS('HOME')), to: 'closed', do: ['quick_off'] }] : []),
@@ -193,9 +195,10 @@ export function machine(a: Alphabet, learn = false): Machine {
       ...B.filter((b) => !quickKeeps(b)).map((b): Transition => ({ on: `press ${b}`, from: ['quick'], if: lockable.includes(b) ? `!lock:${b}` : undefined, to: 'closed', do: ['quick_close'] })),
       ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['quick'], if: n === 'PRESET' ? not(patch) : undefined, to: 'closed', do: ['quick_close'] })),
       ...(a.knobs.includes('PRESET') ? [
-        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '$askToSave'), to: 'ask', do: ['ask_save'] },
-        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '!$askToSave'), exit: 'new patch', do: ['patch_discard'] },
-        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '!@edited'), exit: 'new patch', do: ['patch_new'] },
+        // (sandbox mode, S8: no patch change, the editor's Live holds it: preset_step waits)
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '$askToSave', '!#cond.sb'), to: 'ask', do: ['ask_save'] },
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '@edited', '!$askToSave', '!#cond.sb'), exit: 'new patch', do: ['patch_discard'] },
+        { on: 'turn PRESET', from: ['closed', 'quick'], if: and(patch, '!@edited', '!#cond.sb'), exit: 'new patch', do: ['patch_new'] },
       ] : []),
     ],
   };
@@ -392,19 +395,20 @@ export function machine(a: Alphabet, learn = false): Machine {
     if (t === 'knobs') return `!#slice.takes@${e}`;                 // (a page took the turn first: learn mode's knobs)
     if (t !== 'edges') return TRUE;
     const [v, b] = e.split(' ');
-    if (lockable.includes(b)) return `!lock:${b}`;                  // a locked button's edges are masked
-    if (v === 'release' && FLAG[b] === 'oct') return `${b}:down`;   // OCT's release only when nothing used it
-    return TRUE;
+    // (a page that takes the button's edges before the table: sandbox mode's, which go out as MIDI, S8)
+    if (lockable.includes(b)) return and(`!lock:${b}`, `!#slice.masks@${e}`);   // a locked button's edges are masked
+    if (v === 'release' && FLAG[b] === 'oct') return and(`${b}:down`, `!#slice.masks@${e}`);   // OCT's release only when nothing used it
+    return `!#slice.masks@${e}`;
   };
 
   /** the conditions the machine answers (BI_*); a slice's state answers the rest (`cond.*` defs) */
   const conds: Record<string, Guard> = {
     help: helpUp, locked: lockable.length ? '!lock:none' : FALSE, layer_held: lockable.length ? and('lock:none', lockedHeld) : FALSE,
-    paged: '!verb:p0', verb_held: verbHeld, live_keys: noHelp, rec_white: has('SEQ') ? and(noHelp, not(held('SEQ'))) : noHelp,
-    sb: FALSE, learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
+    paged: '!verb:p0', verb_held: verbHeld, live_keys: and(noHelp, '!#cond.sb'), rec_white: and(noHelp, '!#cond.sb', has('SEQ') ? not(held('SEQ')) : TRUE),
+    learning: learn ? '!learn:off' : FALSE, fill: has('ARP') ? '!fill:off' : FALSE, take: FALSE, live_rec: FALSE,
     browser: FALSE, erase: FALSE, seq_rec: FALSE, lock_page: FALSE, drum_banks: FALSE,
     // (a key alone: no button held, a locked layer's counting, and no card; SONG's keys, D-1982)
-    keys_free: and(...B.map((b) => not(held(b))), noHelp),
+    keys_free: and(...B.map((b) => not(held(b))), noHelp, '!#cond.sb'),
   };
 
   const effects: Effect[] = [

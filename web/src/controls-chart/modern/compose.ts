@@ -71,7 +71,8 @@ export function compose(c: Composition): Chart {
     if (typeof x === 'string' || !bySlice.has(x.slice)) return { exit: x };
     const to = bySlice.get(x.slice)!, entry = to.entries[x.entry];
     if (!entry) throw new Error(`controls-chart: ${from.id}: ${x.slice} has no entry ${x.entry}`);
-    return { set: { ...from.leave, ...entry } };
+    // (an entry with no page is an overlay over the page it is entered from: S8's palette key. The page and its slice stay)
+    return { set: 'page' in entry ? { ...from.leave, ...entry } : entry };
   };
   for (const s of c.slices) for (const [f, x] of Object.entries(s.exits))
     for (const w of Array.isArray(x) ? x : [{ if: TRUE, exit: x }]) (exits[f] ??= []).push({ if: and(pageOf(s), w.if), ...way(s, w.exit) });

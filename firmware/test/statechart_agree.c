@@ -17,6 +17,7 @@
 static uint32_t held_btn, held_keys;
 static uint32_t W1, W2, B1;                             /* the keys: steps 3 and 4's white keys, the first black key */
 static int mod0 = -1;
+static int sb_keep;                                     /* sandbox mode: the editor's LIVE keeps coming (sandbox_live) */
 
 /* one pass of main.c's loop, as dispatch_diff.c's the_loop */
 static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
@@ -24,6 +25,8 @@ static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
     int32_t st[7] = {0};
     if (turn)
         memcpy(st, turn, sizeof st);
+    if (sb_keep)
+        sb_until = fm1_ms + SB_HOLD_MS;
     panel_status();
     panel_held = held_btn;
     panel_keys(held_keys);
@@ -150,12 +153,12 @@ static void observe(int id)
     sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
     wipe = fnv32(fnv32(0x811C9DC5u, pad_note, sizeof pad_note), &(int[2]){host_updates, host_defaults}, 2 * sizeof(int));   /* (S7's armed rows) */
 #define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
              (unsigned)notes, (unsigned)nh, (unsigned)eng_locks_count(), (unsigned)mh, (int)octave, (unsigned)drum_bank, (unsigned)ah,
-             param_now, ons, presets_stepped, eng_pattern(), (unsigned)pal_timing, (unsigned)fm1_ms,
+             param_now, ons, presets_stepped, eng_pattern(), (unsigned)(pal_timing | (pal_key != PAL_KEY_NONE && pal_fired) << 1), (unsigned)fm1_ms,
              (unsigned)eng_transport_running(), (unsigned)play_turned, (unsigned)((oct_used & OU_SAVE) != 0), (unsigned)((oct_used & OU_GLO) != 0),
              (unsigned)seq_fill, lay_lock_bit ? (unsigned)bind_btn(lay_lock_bit) : 15u, (unsigned)(glo_t0 & 3u), (unsigned)g1s.lay_pg,
              (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk, (unsigned)pg_list_peek, (unsigned)learn_live(),
@@ -165,7 +168,8 @@ static void observe(int id)
              (unsigned)song_sel, sk1 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk1) & 63) : 255u,
              sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state(), (unsigned)menu_pg,
              menu_armed != MR_COUNT && fm1_ms - (update_arm & ~1u) <= MENU_ARM_MS
-             && page == (menu_armed == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU) ? (unsigned)menu_armed : 255u, (unsigned)wipe);
+             && page == (menu_armed == MR_CLEAR_ALL ? PAGE_ENV : PAGE_MENU) ? (unsigned)menu_armed : 255u, (unsigned)wipe, (unsigned)sb_on,
+             (unsigned)pal_saves, (unsigned)pal_requests);
     (void)!write(1, line, strlen(line));
 }
 
@@ -214,6 +218,11 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"menu-quick", HS_MENU, 0, 0, 0, 1},
     {"menu-run", HS_MENU, 0, 0, 1, 0},
     {"menu-update", HS_MENU, 0, 0, 0, 0},               /* .. on SYSTEM > UPDATE, nothing armed */
+    {"cards", HS_DEVICE, 0, 0, 0, 0},                   /* ORACLE V's device page: the palette's host (S8) */
+    {"cards-quick", HS_DEVICE, 0, 0, 0, 1},
+    {"cards-run", HS_DEVICE, 0, 0, 1, 0},
+    {"sandbox", HS_SANDBOX, 0, 0, 0, 0},                /* <7PH in sandbox mode, from its device page */
+    {"sandbox-quick", HS_SANDBOX, 0, 0, 0, 1},
     {"song", HS_SONG, 0, 0, 0, 0},                      /* <7PH's song 1 on SONG: 12 entries of P02 (the fixture's below) */
     {"song-run", HS_SONG, 0, 0, 1, 0},
     {"song-quick", HS_SONG, 0, 0, 0, 1},
@@ -302,6 +311,7 @@ static void setup(const char *fixture)
         run_ms(100);
         sr_start((int)sr_k, -1);
     }
+    sb_keep = FIXTURES[fx].hs == HS_SANDBOX;
     if (FIXTURES[fx].hs == HS_MENU) {                   /* (the page GLO opens; a pad mapped, for CLEAR ALL to clear) */
         menu_go(strcmp(fixture, "menu-update") ? MP_TEMPO : MP_UPDATE);
         pad_note[0] = 36;

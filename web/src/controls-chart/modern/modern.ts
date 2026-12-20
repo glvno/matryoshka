@@ -10,6 +10,7 @@ import { BUTTON_ID, type Button } from '../../controls.ts';
 import type { Cfg, Chart, Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
+import { cards } from './slices/cards.ts';
 import { device } from './slices/device.ts';
 import { ARMS, menu, MENU_PAGES } from './slices/menu.ts';
 import { song } from './slices/song.ts';
@@ -47,7 +48,7 @@ const alphabetOf = (g: string, slice = ''): Alphabet => ({ ...FULL_ALPHABET, but
 /** K4 is not K2 with GLO held on GLO's second four: there it is ONCE (play once, or a stop). The `tempo` charts (GLO with
  *  PLAY) have it; elsewhere K2 stands for K1..K4 */
 const TEMPO_KNOBS = ['SELECT', 'ALGO', 'K2', 'K4', 'PRESET'];
-const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec, S7: menu };
+const SLICES: Record<string, (a: Alphabet) => Slice> = { S1: steps, S2: tracks, S3: device, S4: song, S5: steprec, S7: menu, S8: cards };
 /** a slice whose knobs K1..K4 differ, by button group: its charts have them all but one that acts as another (SONG: K1
  *  moves the entry, K2 SHIFT stands for K3 TIMES, K4 does nothing but GLO's ONCE on GLO's second four). SONG's `layers`
  *  chart leaves K4 out: K4's rules there read PLAY, HOME and GLO and the GLO layer's page, which FX, EDIT and SAVE move only
@@ -89,7 +90,7 @@ const stateOf = (k: Compiled, c: Cfg, r: string): string => { const i = k.region
  *  kinds (a Page list, a Toggle, FX's effects) are S3's */
 export function modernAgree(fixture: string, env: Record<string, boolean>, start: Record<string, string> = {}): AgreeSpec {
   // (a Gate, or unassigned; on a device page a Toggle too: its press switches modules the chart does not watch)
-  const dev = start.page === 'DEVICE', gate = dev ? [0, 1, 2] : [0, 1], job = dev ? [0, 1] : [0];
+  const dev = start.page === 'DEVICE' || start.page === 'HOST', gate = dev ? [0, 1, 2] : [0, 1], job = dev ? [0, 1] : [0];
   return {
     fixture,
     env: { edited: true, octBanks: true, steps: true, lfoPage: false, fxTakes: false, learnRow: true, ...env },
@@ -104,7 +105,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       const st = (r: string) => stateOf(k, c, r);
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
       const o: Partial<Obs> = {
-        page: ({ DEVICE: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
+        page: ({ DEVICE: 0, HOST: 0, SANDBOX: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
         help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
         sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: 0,
         step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6 } as Record<string, number>)[st('step') || 'none'],
@@ -136,6 +137,12 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         if (o.sheld) o.sused = /\.(used|moved)$/.test(st('sheld')) ? 1 : 0;
         o.shand = hk(st('shand'));
         o.sdel = st('sdel') === 'asking' ? 1 : 0;
+      }
+      // S8: sandbox mode; the palette key (its 1 s timed: 1; saved, the key still down: 2)
+      if (st('pal')) {
+        o.sb = st('page') === 'SANDBOX' ? 1 : 0;
+        const ps = st('pal');
+        o.palette = (/^(timing|saved)\.[^u]/.test(ps) && !ps.startsWith('saved.up') ? 1 : 0) + (ps.startsWith('saved') ? 2 : 0);
       }
       // S7: the menu's page, the row armed (its MR_* row, 255 none)
       if (st('mpg')) o.mpg = MENU_PAGES.indexOf(st('mpg'));
@@ -171,6 +178,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [],
         may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset', 'edges.micro',
           'knobs.device_preset', 'keys.dev_key'] },
+      // (S8: a palette place saved)
+      { name: 'palette saved', changed: (a, b) => a.palSaved !== b.palSaved, must: ['pal_save'], may: [] },
       // (the song shown: S4's edits)
       { name: 'song', changed: (a, b) => a.song !== b.song, must: ['song_switch'],
         may: ['song_clear', 'keys.copy_key', 'knobs.song_knobs', 'edges.song_take', 'clear_all'] },
@@ -199,7 +208,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       // (the menu: one step back, to the page it was opened on; LEARN: back, learn mode on)
       back: (a, b) => a.page === 4 && b.page !== 4,
       learn: (a, b) => a.page === 4 && b.page !== 4 && b.learn === 1,
-      'new patch': (a, b) => a.preset !== b.preset,
+      // (another patch: PRESET's, or a palette place's, S8: palette.c pal_request)
+      'new patch': (a, b) => a.preset !== b.preset || a.palReq !== b.palReq,
       pattern: (a, b) => a.pattern !== b.pattern,
       track: (a, b) => a.track !== b.track,
       // (PLAY + black key n on STEPS or TRACKS: pattern n of the keys' page, the one already picked too; the page stays)
@@ -258,6 +268,12 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'menu-run': { env: { drum: false, tracks: true }, start: { page: 'MENU', transport: 'running' } },
   // (.. on SYSTEM > UPDATE: its rows that take a hold one turn away)
   'menu-update': { env: { drum: false, tracks: true }, start: { page: 'MENU', mpg: 'UPDATE' } },
+  // (S8: ORACLE V's device page as the palette's host; <7PH in sandbox mode, the editor's LIVE kept coming)
+  cards: { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'HOST' } },
+  'cards-quick': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'HOST', help: 'quick' } },
+  'cards-run': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'HOST', transport: 'running' } },
+  sandbox: { env: { drum: false, tracks: true, octBanks: false }, start: { page: 'SANDBOX' } },
+  'sandbox-quick': { env: { drum: false, tracks: true, octBanks: false }, start: { page: 'SANDBOX', help: 'quick' } },
   'device-learn': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', learn: 'knob' }, test: (c, k) => stateOf(k, c, 'away') === 'no' || stateOf(k, c, 'learn') !== 'knob' },
 };
 /** each chart's agreement runs: the fixtures it is driven from (the first is the default) */
@@ -271,6 +287,7 @@ for (const g of Object.keys(GROUPS)) {
   RUNS['S4' + sx] = ['song', 'song-row', 'song-short', 'song-empty', ...(g === '' ? ['song-quick'] : []), ...(run ? ['song-run'] : [])];
   RUNS['S3' + sx] = ['device', 'device-list', 'device-fx', 'device-learn', ...(g === '' ? ['device-quick'] : []), ...(run ? ['device-run'] : [])];
   RUNS['S7' + sx] = ['menu', 'menu-update', ...(g === '' ? ['menu-quick'] : []), ...(run ? ['menu-run'] : [])];
+  RUNS['S8' + sx] = ['cards', 'sandbox', ...(g === '' ? ['cards-quick', 'sandbox-quick'] : []), ...(run ? ['cards-run'] : [])];
   RUNS['S1+S2' + sx] = ['steps-drum', 'tracks'];
 }
 /** a chart's own limit on the configurations its runs test (else the fixture's). S7 with a group whose run is too big to
