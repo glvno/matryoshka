@@ -34,6 +34,24 @@ static void roll_hold_suite(void)
         tap(BTN_GLO);
     later(100u);
     check("  GLO tapped: the settings open", menu_after_tap);
+    /* the 0.6 s count from the OCT's own press, a press under a card too: OCT- pressed under the controls sheet a second
+     * after the pair opened it, the sheet closed (HOME), OCT- let go 150 ms after its press: a tap, the octave down one */
+    oct0 = octave;
+    held_down(BTN_OCT_DOWN, 50u);
+    held_down(BTN_OCT_UP, 50u);
+    held_up(BTN_OCT_UP);
+    held_up(BTN_OCT_DOWN);
+    later(1000u);
+    menu_after_tap = help_on == HELP_SHEET;
+    held_down(BTN_OCT_DOWN, 50u);
+    tap(BTN_HOME);
+    later(50u);
+    held_up(BTN_OCT_DOWN);
+    later(100u);
+    check("MODERN: OCT- pressed under the sheet, the sheet closed, OCT- let go 150 ms after its press: the octave down one",
+          menu_after_tap && !help_on && octave == oct0 - 1);
+    tap(BTN_OCT_UP);
+    later(100u);
     cfg.layout = 0;
     ct_reset();
 }
