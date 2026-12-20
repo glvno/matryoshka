@@ -473,16 +473,70 @@ def session_page(r, out_dir):
     return "sessions/%s/index.html" % name
 
 
-def report(out_dir, dirs):
+def task_counts(runs, order, page, tk):
+    """(done, first attempt right, transfer errors, tasks) for one task of one order's page"""
+    gs = [g for r in runs if r["order"] == order for g in r["grades"] if g["page"] == page and g["task"] == tk]
+    jt = [t for r in runs if r["order"] == order for t in (r.get("judge") or {}).get("tasks", [])
+          if t.get("segment", "").endswith("%s-%s" % (page, tk))]
+    return (sum(g["done"] for g in gs), sum(bool(t.get("first_attempt_right")) for t in jt),
+            sum(f.get("label") == "transfer_error" for t in jt for f in t.get("failed", [])), len(gs))
+
+
+def rerun_section(runs, reruns, rr, links):
+    """The rerun on a later build beside the first run: per order and page, each task's done, first try right and transfer
+    errors before and after; the totals by page done first and second; what the rerun showed (rr: analysis.json's rerun)"""
+    arrow = lambda a, b: "%s → <b>%s</b>" % (a, b)
+    b = ["<h2 id='rerun'>Rerun on the fixed build</h2><p class='muted'>%s</p>" % e(rr["build"])]
+    b += ["<p>%s</p>" % p for p in rr["headline"]]
+    b.append("<h3>Totals: before → after</h3><table><tr><th>Page</th><th>Done</th><th>First try right</th><th>Failed attempts</th>"
+             "<th>Transfer errors</th><th>Median actions to done</th></tr>")
+    for page in PAGE_WORDS:
+        for first in (True, False):
+            x, y = page_totals(runs, page, first), page_totals(reruns, page, first)
+            b.append("<tr><td>%s, done %s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                e(PAGE_WORDS[page]), "first" if first else "second", arrow("%d / %d" % (x["done"], x["n"]), "%d / %d" % (y["done"], y["n"])),
+                arrow("%d / %d" % (x["first"], x["fa_n"]), "%d / %d" % (y["first"], y["fa_n"])), arrow(x["fails"], y["fails"]),
+                arrow(x["transfer"], y["transfer"]), arrow("—" if x["atd"] is None else "%g" % x["atd"], "—" if y["atd"] is None else "%g" % y["atd"])))
+    b.append("</table>")
+    for order in ORDER_WORDS:
+        for page in order.split("-"):
+            rows = []
+            for tk in TASK_WORDS:
+                x, y = task_counts(runs, order, page, tk), task_counts(reruns, order, page, tk)
+                rows.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                    e(TASK_WORDS[tk]), arrow("%d/%d" % (x[0], x[3]), "%d/%d" % (y[0], y[3])), arrow(x[1], y[1]), arrow(x[2], y[2])))
+            b.append("<h3>%s — %s: before → after</h3><table><tr><th>Task</th><th>Done</th><th>First try right</th><th>Transfer errors</th></tr>%s</table>"
+                     % (e(ORDER_WORDS[order]), e(PAGE_WORDS[page]), "".join(rows)))
+    for key, title in (("disappeared", "Collisions that disappeared"), ("remain", "Collisions that remain"), ("new", "New trouble"),
+                       ("remedies", "Remaining remedies"), ("check_changes", "Changes to the task checks")):
+        if rr.get(key):
+            b.append("<h3>%s</h3><ul>%s</ul>" % (title, "".join("<li>%s</li>" % p for p in rr[key])))
+    b.append("<h3>Rerun sessions</h3><table><tr><th>Session</th><th>Order</th><th>Tasks done</th><th>Actions</th><th>Owner USD</th><th>Judge USD</th></tr>%s</table>" % "".join(
+        "<tr><td><a href='%s'>%s</a></td><td>%s</td><td>%d / %d</td><td>%d</td><td>%.2f</td><td>%.2f</td></tr>" % (
+            links[r["dir"]], e(os.path.basename(r["dir"])), e(ORDER_WORDS[r["order"]]), sum(g["done"] for g in r["grades"]), len(r["grades"]),
+            sum(g["actions"] for g in r["grades"]), r.get("owner_cost_usd") or 0, r.get("judge_cost_usd") or 0) for r in reruns))
+    spend = sum((r.get("owner_cost_usd") or 0) + (r.get("judge_cost_usd") or 0) for r in reruns)
+    b.append("<p>Rerun spend: <b>USD %.2f</b> (8 sessions' owners and judges).</p>" % spend)
+    return b
+
+
+def report(out_dir, dirs, rerun_dirs=()):
     """The results page: the design, the measures, a table per order and page, the order effect, the transfer findings
     ranked by how many runs showed them (analysis.json in out_dir: the findings' groups and remedies, written by hand from
-    the judged attempts), and each session's log"""
+    the judged attempts), and each session's log; with rerun_dirs, the rerun on a later build beside it (analysis.json's
+    rerun)"""
     runs = load_runs(dirs)
+    reruns = load_runs(rerun_dirs)
     an = json.load(open(os.path.join(out_dir, "analysis.json")))
-    links = {r["dir"]: session_page(r, out_dir) for r in runs}
+    links = {r["dir"]: session_page(r, out_dir) for r in runs + reruns}
     spend = sum((r.get("owner_cost_usd") or 0) + (r.get("judge_cost_usd") or 0) for r in runs) + an.get("other_spend_usd", 0)
     b = ["<h1>%s</h1>" % e(an["title"]), "<p class='muted'>%s</p>" % e(an["byline"])]
-    b += ["<h2>What we found</h2>"] + ["<p>%s</p>" % p for p in an["headline"]]
+    if reruns:
+        b.append("<p><a href='#rerun'>The rerun on the fixed build</a> follows the first run's findings.</p>")
+    b += ["<h2>%s</h2>" % ("What the first run found" if reruns else "What we found")] + ["<p>%s</p>" % p for p in an["headline"]]
+    if reruns:
+        b += rerun_section(runs, reruns, an["rerun"], links)
+        b.append("<h2>The first run in detail</h2>")
     b += ["<h2>How the study worked</h2>"] + ["<p>%s</p>" % p for p in an["design"]]
     b.append("<table><tr><th>#</th><th>Drum grid (909 KIT)</th><th>Piano roll (MONOLITH D)</th></tr>%s</table>" % "".join(
         "<tr><td>%s</td><td>%s</td><td>%s</td></tr>" % (e(TASK_WORDS[t["task"]]), e(t["text"]), e(u["text"]))
@@ -544,9 +598,10 @@ if __name__ == "__main__":
     a3 = sub.add_parser("report")
     a3.add_argument("out")
     a3.add_argument("dirs", nargs="+")
+    a3.add_argument("--rerun", nargs="+", default=[], help="a rerun's sessions, shown beside the first run's")
     a = ap.parse_args()
     if a.cmd == "report":
-        report(a.out, [os.path.abspath(d) for d in a.dirs])
+        report(a.out, [os.path.abspath(d) for d in a.dirs], [os.path.abspath(d) for d in a.rerun])
     if a.cmd == "run":
         with cf.ThreadPoolExecutor(a.n) as ex:
             for f in [ex.submit(run_one, a.order, a.first + i, a.model, a.judge_model) for i in range(a.n)]:
