@@ -76,8 +76,9 @@ export function steps(a: Alphabet): Slice {
     id: 'step', owner: 'S1', states: ['none', ...held, ...hands], initial: 'none',
     on: [
       ...whites.flatMap(stepOn),
-      // a key with the roll's step in hand: its pitch added to the step or deleted (panel_key, after the table; D-2008)
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: hands, if: and(ON, '!@drum', not(taken(`down ${k.id}`))), do: ['hand_note'] })),
+      // a key with the roll's step in hand: its pitch added to the step or deleted when it is let go after a tap; held
+      // while anything else was used, neither (panel_key, after the table; OU_KEYS, D-1917, D-2008)
+      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free'), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       // (but GLO's ONCE stopping a take on the roll lets it go, below)
       ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`],
@@ -103,6 +104,22 @@ export function steps(a: Alphabet): Slice {
         .map((e): Transition => ({ on: e, from: [...held, ...hands], if: and(ON, '!@drum', `#sem.takeFlips@${e}`), to: 'none' })),
       // the pattern cleared: no step held (seq_clear_press: seq_held = -1); with the hand, its locks go and it stays
       ...(a.buttons.includes('REC') ? [{ on: 'press REC', from: held, if: and('clear:asking', fires('edges.clear', 'press REC')), to: 'none' }] : []),
+    ],
+  };
+
+  /** the held keys' gesture (panel.c OU_KEYS): used once a button is pressed or a knob turned while a key is held, or a key
+   *  goes down that a row of the layout takes; free again once every key is let go. A key let go on the step in hand edits
+   *  it only while free (the cancel rule, D-1917, D-2008). The firmware marks it on every page; the chart follows it on
+   *  the roll alone, the one place it is read (a step comes into hand there only by SEL, a press, with its key taken) */
+  const anyKey: Guard = or(...a.keys.map((k) => `${k.id}:down`));
+  const ROLL: Guard = and(ON, '!@drum');
+  const HKEYS: Region = {
+    id: 'hkeys', owner: 'S1', states: ['free', 'used'], initial: 'free',
+    on: [
+      ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: ['free'], if: and(ROLL, anyKey), to: 'used' })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['free'], if: and(ROLL, anyKey, knobOpen), to: 'used' })),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['free'], if: and(ROLL, taken(`down ${k.id}`)), to: 'used' })),
+      { on: 'always', from: ['used'], if: not(anyKey), to: 'free' },
     ],
   };
 
@@ -176,7 +193,7 @@ export function steps(a: Alphabet): Slice {
     id: 'S1',
     doc: 'STEPS: the steps on the keys, the step held and in hand, the clear, a drum row\'s key, the lock view',
     pages: [{ state: 'STEPS', cls: 'seq' }],
-    regions: [noted(STEP), noted(CLEAR), ROWKEY, LPG, PNOTES, PLEN],
+    regions: [noted(STEP), noted(CLEAR), ROWKEY, LPG, HKEYS, PNOTES, PLEN],
     defs: {
       'cond.hand': hand, 'cond.held_step': stepHeld, 'cond.held_step_nsr': stepHeld, 'cond.no_step_nsr': and(ON, 'step:none'),
       'cond.npk_nsr_held': and(drum, stepHeld), 'cond.npk_nsr': drum, 'cond.play_keys': and(ON, '!@drum'),

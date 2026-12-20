@@ -207,3 +207,63 @@ static void preset_play_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* the cancel rule on a selected roll step (D-1917, D-2008): a key adds or deletes its pitch when it is let go after a
+ * tap; a key held while ARP or a knob is used does neither (the rerun: the step's lit key pressed to hold it, as on a
+ * drum grid, deleted the note before ARP could ratchet it) */
+static void hand_hold_suite(void)
+{
+    int mod, ok;
+    uint32_t k = (uint32_t)CT_STEP, n = ct_white(3), m = ct_white(5), p, q;
+    static const uint32_t none[1];
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN hand hold: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 1);
+    mod = seq_module();
+    octave = 0;
+    p = 53u + n;
+    q = 53u + m;
+    (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+    eng_steps_toggle((uint32_t)mod, k, p, STEP_VEL);
+    seq_sync(mod);
+    later(100u);
+    held_down(BTN_SEL, 50u);
+    ct_key(ct_white((int)k), 1);
+    ct_key(ct_white((int)k), 0);
+    held_up(BTN_SEL);
+    later(100u);
+    ok = hand_on() && seq_held == (int)k;
+    ct_key(n, 1);
+    ok = ok && rf_count(k) == 1u;
+    tap(BTN_ARP);
+    later(100u);
+    ct_key(n, 0);
+    later(100u);
+    check("MODERN roll, a selected step: its lit key held + ARP, let go: the note stays, ratcheted x2 (the cancel rule, "
+          "D-1917, D-2008, #2048)", ok && rf_count(k) == 1u && rf_ratchet(k, p) == 2u && hand_on());
+    ct_key(m, 1);
+    enc(3, 1);
+    ct_key(m, 0);
+    later(100u);
+    check("  an unlit key held + K2, let go: no note added", rf_count(k) == 1u && !eng_steps_note((uint32_t)mod, k, q)
+          && hand_on());
+    ct_key(m, 1);
+    ok = rf_count(k) == 1u;
+    ct_key(m, 0);
+    later(100u);
+    check("  the unlit key tapped alone: its pitch added when it is let go", ok && rf_count(k) == 2u
+          && eng_steps_note((uint32_t)mod, k, q));
+    ct_key(m, 1);
+    ct_key(n, 1);
+    ct_key(m, 0);
+    ct_key(n, 0);
+    later(100u);
+    check("  both lit keys tapped together: both notes deleted", rf_count(k) == 0u && hand_on());
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
