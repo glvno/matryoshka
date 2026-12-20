@@ -161,9 +161,8 @@ static void midi_drain_mode(int quick)
                         (int32_t)(v * 65536u / 127u));
             } else if (st == 0xB0u && n >= 16u && n <= 19u) {   /* CC 16..19: K1..K4, the rows of the device page in focus */
                 uint32_t mod, par;
-                int32_t val, r = pages_edits(n - 16u) && pal_refuse() ? -1   /* (a palette switch waits: the row stays) */
-                    : pages_set_unit(n - 16u, (int32_t)(v * 65536u / 127u), &mod, &par, &val);
-                if (r >= 0) {
+                int32_t val, r = pages_set_unit(n - 16u, (int32_t)(v * 65536u / 127u), &mod, &par, &val);
+                if (r >= 0 && !pal_refuse()) {          /* (a palette switch waits: the row stays) */
                     if (r == 1) {
                         if (poly_row_set(mod, par & 0x7Fu, val))
                             continue;
