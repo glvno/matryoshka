@@ -66,7 +66,8 @@ export function plan(k: Compiled, start: Cfg = k.init, test?: (c: Cfg) => boolea
 /** the harness's fields, in the order statechart_agree.c observe prints them */
 export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'ring', 'lock', 'verb', 'seqUsed', 'recUsed', 'homeTurned', 'envUsed',
   'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms',
-  'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list', 'track', 'peek', 'learn', 'focus', 'trail'] as const;
+  'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list', 'track', 'peek', 'learn', 'focus', 'trail',
+  'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'slast', 'song', 'spg', 'ssel', 'se1', 'se2', 'once'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
