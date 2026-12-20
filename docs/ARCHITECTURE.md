@@ -1086,7 +1086,11 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     is under 60 ms away (`pal_draw_held`), and the loop drains MIDI before its next redraw. Any other patch change
     (`m1_apply`, `preset_load`) cancels a waiting switch and clears `pal_cur`. While a switch (or a scene) waits, nothing edits the running
     patch: each path that would mark it edited asks `ui.c` `pal_refuse` first, which refuses and has the loop's `panel_status` put
-    `SWITCHING AT NEXT BAR` in the bar once a gesture (an input never draws) ([D-2038](ledger/device-ui.md#D-2038), [D-2039](ledger/device-ui.md#D-2039)). DIAG pages 200 / 201 turn the fades off /
+    `SWITCHING AT NEXT BAR` in the bar once a gesture (an input never draws). The editor's edits are refused the same way (`proto.c` `m1_wait_refused`: PARAM, ATT, RANGE, MAP,
+    VOICE, TRACK, PATTERN, SONG, BYPASS, PRESET_LIVE, PRESET_LOAD): first the report of the value the FM-1 keeps where one
+    exists (PARAM_NOW, TRACK_NOW, PATTERN_NOW, SONG_NOW, MAP_NOW), so an editor of any version follows it back, then an
+    ACK of the command with status 11 (`S_WAIT`), unasked but for PRESET_LOAD's; the editor says `SWITCHING AT NEXT BAR`
+    on its status line once a gesture (`device.ts` `switchWaits`), and an older one ignores the ACK ([D-2038](ledger/device-ui.md#D-2038), [D-2039](ledger/device-ui.md#D-2039)). DIAG pages 200 / 201 turn the fades off /
     on in the device test mode (for measuring); page 202 reads the last switch's run tick, the bar's ticks and the
     switches since power-on, then the scenes loaded in place since power-on, the last one's bar line (its run tick, -1 at
     once), the samples from the next audio half to it when its pass began, the pass's microseconds, and the halves
