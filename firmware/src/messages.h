@@ -122,6 +122,7 @@
 #define MSG_PAL_SAVED_AND ", PALETTE "
 #define MSG_PAL_BANK_FULL "BANK FULL: NOT SAVED"
 #define MSG_PAL_NEXT "NEXT: "                           /* the bar while a switch waits: NEXT: 3 BRIGHT PAD (D-942) */
+#define MSG_PAL_NO_EDIT "SWITCHING AT NEXT BAR"         /* an edit refused while a switch waits (ui.c pal_refuse) */
 #define MSG_PAL_SEP " | "                               /* the mirror's name: presets, then the patch (ui.c pal_label) */
 #define MSG_PAL_HOLD_TO_SAVE "HOLD A BLACK KEY TO SAVE"  /* the sidebar of an empty palette, over the first three keys */
 #define MSG_PAL_UNNAMED "PATCH "                        /* a patch from the editor stored with no name sent: PATCH 31 */

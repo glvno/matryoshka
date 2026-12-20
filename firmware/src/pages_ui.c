@@ -1060,6 +1060,14 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
     return 0;
 }
 
+/* knob k's row on the page in focus edits the running patch (a module's row, a DX7 voice's, a poly group's, MODERN's
+ * DEFAULTS SWING NOTE), not an FM-1 setting (panel.c: refused while a palette switch waits) */
+static int pages_edits(uint32_t k)
+{
+    const ppage_t *pg = pages_now();
+    return pg && k < pg->nrows && (pg->mod[k] != SETTING_ROW || pg->par[k] == MR_SWING_NOTE);
+}
+
 /* knob k turned by `clicks` (fast: five times as far; fine, HOME held: a tenth of a click, never under the editor's step,
  * #340): its row's new value; *mod / *par say which parameter. -1: no row */
 static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *mod, uint32_t *par, int32_t *v)
@@ -5533,6 +5541,8 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
 /* ENV held + SAVE: the device in focus's values as a preset (dp_save); the message says what happened */
 static void dp_store(uint32_t d)
 {
+    if (pal_refuse())                            /* (a palette switch waits: the preset's name would go into the patch) */
+        return;
     char nm[17], m[40];
     uint32_t what;
     int rc = dp_save(d, nm, &what);

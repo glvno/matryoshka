@@ -26,7 +26,7 @@ static void m1_param_now(uint32_t mod, uint32_t par, int32_t v)
     }
 }
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v);   /* (below: into pv_bin, as proto.c's into m1_cur) */
-static void m1_panel_on(uint32_t mask) { (void)mask; }
+static void m1_panel_on(uint32_t mask) { (void)mask; host_patch_wrote++; }
 static void m1_patch_bypass(uint32_t mod, int on);
 /* KEYS_NOW (#549): each key edge panel_key took, with the keys and buttons held then (report_test.h) */
 #define M1_KEYS_NOW
@@ -158,6 +158,8 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = eng_records_at(pv_bin, pv_len), i;
+    if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
+        host_patch_wrote++;
     if (!at || mod >= pv_bin[2])
         return;
     for (i = 0; i < mod; i++) {
@@ -602,6 +604,7 @@ static uint32_t panel_buttons_at(void)
     return at;
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
+#include "pal_wait_test.h"                          /* a palette switch waiting: no edits (the owner 2026-12-20) */
 #include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
 #include "song_test.h"                              /* MODERN's SONG page (the owner's SONG grilling 2026-12-17, D-1980..D-1988) */
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
@@ -8065,6 +8068,8 @@ int main(void)
     steprec_suite();
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
+    pal_wait_sweep();                                   /* (a palette switch waiting refuses every edit, the owner 2026-12-20) */
+    pal_wait_suite();                                   /* (the owner's case: K1 during the wait, both layouts) */
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
     edit_rec_suite();                                   /* (EDIT held in a take or step record: the grid and its knob row) */
     c_lights_suite();                                   /* (MODERN: no C lit as a place marker, the owner 2026-12-19) */

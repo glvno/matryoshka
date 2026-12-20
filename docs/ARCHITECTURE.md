@@ -1084,7 +1084,9 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     the engine; `pal_switch_poll`, right after `panel_status` in the main loop, loads (`m1_engine_load`, the silent gap), fades
     in over 128 samples, sets the current patch and sends SLOT_NOW then PALETTE_NOW. `panel_draw` waits while the stop
     is under 60 ms away (`pal_draw_held`), and the loop drains MIDI before its next redraw. Any other patch change
-    (`m1_apply`, `preset_load`) cancels a waiting switch and clears `pal_cur`. DIAG pages 200 / 201 turn the fades off /
+    (`m1_apply`, `preset_load`) cancels a waiting switch and clears `pal_cur`. While a switch (or a scene) waits, nothing edits the running
+    patch: each path that would mark it edited asks `ui.c` `pal_refuse` first, which refuses and puts `SWITCHING AT NEXT
+    BAR` in the bar once a gesture ([D-2038](ledger/device-ui.md#D-2038), [D-2039](ledger/device-ui.md#D-2039)). DIAG pages 200 / 201 turn the fades off /
     on in the device test mode (for measuring); page 202 reads the last switch's run tick, the bar's ticks and the
     switches since power-on, then the scenes loaded in place since power-on, the last one's bar line (its run tick, -1 at
     once), the samples from the next audio half to it when its pass began, the pass's microseconds, and the halves

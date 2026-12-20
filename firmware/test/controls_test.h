@@ -44,6 +44,7 @@ static int ct_mod;                                      /* the track shown when 
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
 static uint32_t ct_held_lpg;                            /* ALGO's lock stop (seq_lpg) just before a held step's release */
 static uint32_t ct_eff;                                 /* the effect of the row ct_drive drives */
+static int ct_undo_made;                                /* the change an undo or redo row takes back made already (pal_wait_test.h) */
 
 static uint32_t ct_fnv(uint32_t h, uint32_t v) { return (h ^ v) * 0x01000193u; }
 static uint32_t ct_params(void)
@@ -910,8 +911,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         later(50);
         return;
     }
-    if ((r->effect == CE_UNDO || r->effect == CE_REDO) && ct_mod >= 0) {   /* (#333: a change to take back, made as a take would;
-                                                         * MODERN's redo: taken back first) */
+    if ((r->effect == CE_UNDO || r->effect == CE_REDO) && ct_mod >= 0 && !ct_undo_made) {   /* (#333: a change to take back,
+                                                         * made as a take would; MODERN's redo: taken back first) */
         eng_undo_begin(0);
         eng_steps_toggle((uint32_t)ct_mod, 5u, 60u, STEP_VEL);
         eng_undo_end();
