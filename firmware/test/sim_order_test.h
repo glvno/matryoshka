@@ -109,3 +109,53 @@ static void save_key_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* a key held on the piano roll outside step record is a note, not a step (the owner 2026-12-20, D-2036): K1..K4 and ARP
+ * do nothing, and the bar says SELECT A STEP: HOLD SEL, once a gesture (the study: a key held then K2 changed RATE, ARP
+ * started a FILL, in all 8 sessions) */
+static void roll_key_suite(void)
+{
+    static const uint32_t P[4] = {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE};
+    int32_t was[4];
+    uint32_t i, n = ct_white(3);
+    int mod, ok, same;
+    cfg.layout = 1;
+    if (ct_load("BASIC POLY")) {
+        check("MODERN roll key: BASIC POLY loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    mod = seq_module();
+    for (i = 0; i < 4u; i++)
+        was[i] = eng_get_param((uint32_t)mod, P[i]);
+    ct_key(n, 1);
+    enc(3, 1);
+    ok = seq_play_keys() && msg_until && !strcmp(msg_text, "SELECT A STEP: HOLD SEL");
+    later(2000u);
+    enc(5, -1);
+    tap(BTN_ARP);
+    later(100u);
+    ok = ok && !msg_until && !seq_fill;
+    ct_key(n, 0);
+    later(100u);
+    for (i = 0, same = 1; i < 4u; i++)
+        same &= eng_get_param((uint32_t)mod, P[i]) == was[i];
+    check("MODERN roll: a key held + K2, K4, ARP: nothing changes (no RATE, no FILL), the bar says SELECT A STEP: HOLD SEL "
+          "once (D-2036, #2048)", ok && same);
+    ct_key(n, 1);
+    tap(BTN_ARP);
+    later(100u);
+    ok = msg_until && !strcmp(msg_text, "SELECT A STEP: HOLD SEL") && !seq_fill;
+    ct_key(n, 0);
+    later(2000u);
+    check("  the keys let go and held again: it says so again", ok);
+    enc(3, 1);
+    later(100u);
+    ok = eng_get_param((uint32_t)mod, STEPS_P_RATE) != was[1];
+    enc(3, -1);
+    later(100u);
+    check("  no key held: K2 turns RATE again", ok && eng_get_param((uint32_t)mod, STEPS_P_RATE) == was[1]);
+    cfg.layout = 0;
+    ct_reset();
+}
