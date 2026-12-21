@@ -664,10 +664,9 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'song-repeat': { gesture: { hold: 'step', do: [K('3')] }, does: "entry's times", plain: 'how many times the held entry plays', hint: undefined,
     help: 'an entry held (its white key down) or selected: how many passes it plays before the next, 1, 2, 4 or 8 times (its hit cut in 2, 4, a comb for 8). K4’s cap reads BARS, how long it lasts' },
   'song-play': false,   /* (no switch on K4: PLAY + a key, D-1983) */
-  'song-sel': { gesture: { hold: 'PLAY', do: [BLACK] }, does: 'song n', plain: 'song n, shown and on', sheet: { song: 76 }, side: 'BLACK song', hint: undefined,
-    help: 'on SONG: black key n is song n (1..8), shown and on, as PLAY + a black key picks the pattern on STEPS. Stopped, PLAY starts it from its first entry, or from the dotted frame; running, it plays from its first entry where the longest track’s pass ends (SONG 3 NEXT). The key of the song that is on, again: the song is off (SONG 1 OFF) and the pattern of the entry playing loops; stopped, the pattern of the entry PLAY would have started from. While PLAY is held its key side names the songs, the one on lit, an empty one dim. PRESET shows another song without turning it on' },
+  'song-sel': false,   /* (experiment B, exp/song-play-black: PRESET picks the song, song-preset; PLAY + a black key loops row n's pattern, pattern-pick) */
   'song-preset': { does: 'song', plain: 'the song shown, not turned on', sheet: { song: 23 }, effect: 'song', hint: undefined,
-    help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY + its black key turns it on); during a take, nothing' },
+    help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY + a white key turns it on and cues that entry); during a take, nothing' },
   'song-delete': false,   /* (a white key on an entry of the selected row deletes it, song-cursor-key; SEQ + REC twice clears the song, seq-clear) */
   'song-back': false,   /* (SEQ on SONG: env's row, D-1981) */
   'menu-patches': false,
@@ -751,9 +750,9 @@ const MODERN_ONLY: ControlRow[] = [
   { id: 'song-pen', gesture: { do: [K('123')] }, does: "new entry's values", plain: 'the selected row, SHIFT and TIMES a new entry gets', sheet: { song: 30 }, effect: 'entry',
     help: 'on SONG, nothing held or selected: K1 PATTERN the selected row (all 64), K2 SHIFT and K3 TIMES the values the next entries a white key adds get; they stay until changed. K4’s cap reads BARS, the whole song’s length' },
   // ---- the pattern on STEPS and TRACKS (the owner 2026-12-18, idea 4 with PLAY of build/design/triage/header-grammar/v3.html)
-  { id: 'pattern-pick', gesture: { hold: 'PLAY', do: [BLACK] }, does: 'pattern n', plain: 'pattern n plays next', sheet: { env: 60, drum: 60, roll: 190, live: 50 },
+  { id: 'pattern-pick', gesture: { hold: 'PLAY', do: [BLACK] }, does: 'pattern n', plain: 'pattern n plays next', sheet: { env: 60, drum: 60, roll: 190, live: 50, song: 76 },
     effect: 'pattern', side: 'BLACK pattern',
-    help: 'on STEPS and TRACKS: black key n is pattern n (OCT under PLAY: patterns 9 to 16, and on), as PLAY + a black key picks the song on SONG. Running, every track that has it takes it together where the longest track’s pass ends; stopped, at once. A song playing is left at that moment. The header says PATTERN 03 for a second, with NEXT while it waits, and again when it starts. While PLAY is held its key side names the patterns, the one playing lit, an empty one dim. A track without that pattern starts from the pattern in view, the one its grid shows (PATTERN 04: COPY OF 03), and takes it at once: the first edit makes it a copy of that one, which stays as it was. So PLAY + the next empty pattern copies the pattern in view. A track that has the pattern plays its own. The header’s second section names the pattern in view and the steps on screen (PATTERN 3: 17-32)' },
+    help: 'on STEPS and TRACKS: black key n is pattern n (OCT under PLAY: patterns 9 to 16, and on); on SONG, row n’s pattern, and the song goes off (SONG 1 OFF), its pattern looping. Running, every track that has it takes it together where the longest track’s pass ends; stopped, at once. A song playing is left at that moment. The header says PATTERN 03 for a second, with NEXT while it waits, and again when it starts. While PLAY is held its key side names the patterns, the one playing lit, an empty one dim. A track without that pattern starts from the pattern in view, the one its grid shows (PATTERN 04: COPY OF 03), and takes it at once: the first edit makes it a copy of that one, which stays as it was. So PLAY + the next empty pattern copies the pattern in view. A track that has the pattern plays its own. The header’s second section names the pattern in view and the steps on screen (PATTERN 3: 17-32)' },
   // ---- SONG's take (the owner 2026-12-18, D-1995): REC records the patterns played as entries
   { id: 'song-take', gesture: { do: [B('REC')] }, does: 'record a take', plain: 'record the patterns you play as entries', sheet: { song: 22 }, effect: 'song_take',
     help: 'on SONG: a take of the patterns played, after the last entry. Stopped: after COUNT-IN’s bars the transport starts with the selected row’s pattern, its first pass the take’s first entry. Running: the take begins where the pass playing ends (REC blinks until then); a song playing is left there, its pattern looping on. A black key plays its pattern next, at the end of the pass. Each pass that begins is an entry; repeats fold into TIMES (3 passes: 2X then 1X). The header says SONG 1 REC, a red tick under the entry being written. REC again ends it, the pattern looping on and the song off; PLAY ends it and stops, the song on and the take’s first entry in the dotted frame, so PLAY plays it back. One undo takes the whole take back; at 64 entries it ends (SONG FULL). White keys, PLAY + a key and PRESET do nothing meanwhile',
@@ -773,7 +772,7 @@ const MODERN_ROLE: Record<string, { _: string } & Partial<Record<HelpState, stri
   REC: { _: 'arm, clear', drum: 'rec here, erase', roll: 'rec here', live: 'erase a key', step: 'add, take off' },
   SEL: { _: 'solo, select step', env: 'solo', roll: 'select step', song: 'select entry', device: 'alone', step: 'cursor' },
   'OCT-': { _: 'fine', drum: 'fine, micro', roll: 'fine, micro', step: 'micro' },
-  PLAY: { _: 'on/off', song: 'next, loop', drum: 'pattern', roll: 'pattern', live: 'pattern', env: 'pattern' },
+  PLAY: { _: 'on/off', song: 'next, pattern', drum: 'pattern', roll: 'pattern', live: 'pattern', env: 'pattern' },
   FX: { _: 'accent' },
   EDIT: { _: 'pattern tools' },
   step: { _: 'edit, lock it' },

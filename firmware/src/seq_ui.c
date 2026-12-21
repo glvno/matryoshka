@@ -4655,8 +4655,8 @@ static void song_hand_take(uint32_t n)
 }
 /* MODERN's SONG: PLAY held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
  * entry cued takes the cue back); stopped, it is the entry PLAY starts from (the same key again: the first). At the end
- * of the longest track's pass (D-1573); the grid's dotted marks say what comes. PLAY held + black key n: song n
- * (song_pick) */
+ * of the longest track's pass (D-1573); the grid's dotted marks say what comes. PLAY held + black key n: row n's pattern
+ * (song_loop_key, experiment B) */
 static void song_cue_key(uint32_t n)
 {
     int k = song_key(n, 0), on = eng_song() == song_sel + 1;
@@ -4672,40 +4672,6 @@ static void song_cue_key(uint32_t n)
     }
     if (eng_transport_running())
         (void)eng_song_cue(on && eng_song_cued() == k ? -1 : k);
-    ui_rows();
-}
-/* PLAY held + black key n on SONG (the owner 2026-12-18, D-1983): song n, shown and on. Stopped, PLAY starts it from its
- * first entry (or the dotted frame); running, it starts from its first entry where the longest track's pass ends, SONG 3
- * NEXT. The key of the song that is on, again: the song off, and the pattern of the entry playing loops (stopped: of the
- * entry PLAY would have started from) */
-static void song_show(uint32_t s);
-static void song_pick(uint32_t s)
-{
-    int mod = seq_module(), e;
-    uint32_t p;
-    if (s >= ENG_SONGS || song_rec)              /* (in a take PLAY + a key does nothing, D-1995) */
-        return;
-    if (eng_song() == s + 1u) {                  /* (again: the song off, SONG 1 OFF) */
-        if (eng_transport_running())
-            p = mod >= 0 ? (uint32_t)eng_pattern_playing((uint32_t)mod) : (uint32_t)eng_pattern();
-        else
-            p = (e = eng_song_get(s, song_cur < eng_song_len(s) ? song_cur : 0u)) >= 0 ? ENG_SONG_PAT((uint32_t)e) : (uint32_t)eng_pattern();
-        song_sel = (uint8_t)s;
-        song_cur = song_mark = 0;
-        eng_pattern_set(p);
-        eng_song_set(0);
-    } else {
-        song_show(s);
-        eng_song_set(s + 1u);
-        if (eng_transport_running()) {           /* (stopped: the header says SONG 3 already, D-1976) */
-            char *q = put(seq_msg_buf, "SONG ");
-            *q++ = (char)('1' + s);
-            put(q, " NEXT")[0] = 0;
-            ui_msg(seq_msg_buf, 1000);
-        }
-    }
-    m1_patch_patterns();
-    m1_pattern_now();
     ui_rows();
 }
 /* song s shown on SONG (another: its cursor on the first place, nothing in hand), nothing framed to start from */
@@ -4736,15 +4702,21 @@ static void seq_level(int32_t d)
         ui_rows();
     }
 }
-/* PLAY held + black key n: SONG song n (song_pick); STEPS, TRACKS pattern n (OCT under PLAY: 8 on), the owner 2026-12-18 */
+/* PLAY held + black key n: STEPS, TRACKS pattern n (OCT under PLAY: 8 on), the owner 2026-12-18. Experiment B
+ * (exp/song-play-black): on SONG row n's pattern, of the eight the grid shows, loops as on STEPS, the song off and its row
+ * selected; PRESET picks the song and PLAY + a white key turns it on */
 static void song_loop_key(uint32_t n)
 {
     int b = seq_bk(n);
     if (b < 0 || seq_black(n) >= (int)ENG_DRUM_ROWS)
         return;
-    if (page == PAGE_SONG)
-        song_pick((uint32_t)b);
-    else if (eng_steps_count() && b < (int)ENG_PATTERNS)
+    if (page == PAGE_SONG) {
+        if (song_rec || !eng_steps_count() || (b += (int)song_bank_now()) >= (int)ENG_PATTERNS)
+            return;
+        song_row = (uint8_t)b;
+        song_cur = song_mark = 0;
+        seq_pattern_to(b);
+    } else if (eng_steps_count() && b < (int)ENG_PATTERNS)
         seq_pattern_to(b);
 }
 /* MODERN's SONG records a take of the patterns played (the owner, 2026-12-18: D-1995). The take ends: REC again (the

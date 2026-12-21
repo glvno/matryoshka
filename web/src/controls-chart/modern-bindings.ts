@@ -123,7 +123,7 @@ export const MODERN: Layout = {
     { on: 'down white', held: 'REC', pages: ['seq'], fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down white', held: 'PLAY', pages: ['song'], fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
     { on: 'down black', held: 'PLAY', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
-    { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
+    { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
     // (PLAY held + any other key: nothing, and PLAY's release then does nothing of its own, D-1917, #2048)
     { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },

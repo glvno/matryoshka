@@ -586,23 +586,17 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
             fmt_int(put(s, "step "), seq_pg * 16 + k + 1);   /* a drum grid's steps (REC, SAVE, FX) */
         return KM_PLAIN;
     }
-    if (hl_b == HL_PLAY && page && page != PAGE_SONG) {   /* STEPS, TRACKS: pattern k (PLAY: it plays next, the owner
-                                                     * 2026-12-18), the one playing lit, one the track has not got dim */
+    if (hl_b == HL_PLAY && page) {                  /* STEPS, TRACKS: pattern k (PLAY: it plays next, the owner
+                                                     * 2026-12-18), the one playing lit, one the track has not got dim;
+                                                     * SONG (experiment B): row k's pattern */
+        if (page == PAGE_SONG)
+            k += (int)song_bank_now();
         if (k >= (int)ENG_PATTERNS)
             return KM_NONE;
         put2(put(s, "P"), k + 1)[0] = 0;
         mod = seq_module();
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
-    }
-    if (page == PAGE_SONG && hl_b == HL_PLAY) {     /* SONG, PLAY held: song k (the owner 2026-12-18), the one on lit, an
-                                                     * empty one dim */
-        if (k >= (int)ENG_SONGS)
-            return KM_NONE;
-        s[0] = 'S';
-        s[1] = (char)('1' + k);
-        s[2] = 0;
-        return eng_song() == k + 1 ? KM_ON : !eng_song_len((uint32_t)k) ? KM_OFF : KM_PLAIN;
     }
     if (page == PAGE_SONG) {                        /* SONG: the pattern of row k */
         uint32_t p = song_bank_now() + (uint32_t)k;

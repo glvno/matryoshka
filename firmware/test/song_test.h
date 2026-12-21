@@ -390,60 +390,67 @@ static void song_suite(void)
     check("  the same again: the cue taken back, its frame gone", eng_song_cued() < 0 && px(seq_grid_x(3) - 1u, GRID_Y + 1u) == C_BG
           && song_whole_diff() == 0u);
 
-    /* PLAY + black key n: song n, shown and on, from its first entry where the pass ends (SONG 3 NEXT); the key of the song
-     * that is on again: the song off, the pattern of the entry playing loops (the owner 2026-12-18, D-1983) */
+    /* experiment B (exp/song-play-black): PLAY held names row n's pattern on the black keys, the one playing lit; PLAY +
+     * black key n loops row n's pattern as on STEPS: the song off at once, the entry playing finishing its pass (PATTERN 0n
+     * NEXT); PRESET picks the song, shown and not on (SONG 3 OFF); PLAY + white key 1 then turns it on from its first entry */
     while (eng_song_len(2) > 0)
         (void)eng_song_delete(2, 0);
     (void)eng_song_put(2, 0, 5, 0);                     /* (song 3: P06, P07) */
     (void)eng_song_put(2, 1, 6, 0);
-    for (e = 7; e > 0 && eng_song_len((uint32_t)e) > 0; e--)
-        ;
+    k = eng_pattern_playing((uint32_t)seq_module());
+    e = (k + 1) % 4;                                    /* (another of song 1's patterns, P01..P04) */
     held_down(BTN_PLAY, 40u);
     later(HL_VIEW_MS + 100u);
     {
-        char s0[24], s1[24], s2[24];
-        uint32_t on = hl_label("song", 0, 0, 0, s0), three = hl_label("song", 0, 0, 2, s2), off = hl_label("song", 0, 0, (uint32_t)e, s1);
-        ok = hl_b == HL_PLAY && on == KM_ON && !strcmp(s0, "S1") && three == KM_PLAIN && !strcmp(s2, "S3") && e > 0 && off == KM_OFF
-             && on_screen_whole("S1") && on_screen_whole("S8");
+        char s0[24], s1[24], w0[8], w1[8];
+        uint32_t lit = hl_label("pattern", 0, 0, (uint32_t)k, s0), other = hl_label("pattern", 0, 0, (uint32_t)e, s1);
+        snprintf(w0, sizeof w0, "P%02d", k + 1);
+        snprintf(w1, sizeof w1, "P%02d", e + 1);
+        ok = hl_b == HL_PLAY && song_bank_now() == 0u && lit == KM_ON && !strcmp(s0, w0) && (other == KM_PLAIN || other == KM_OFF) && !strcmp(s1, w1)
+             && on_screen_whole("P01") && on_screen_whole("P08") && !on_screen_whole("S1");
     }
     held_snap("song-play-held");
-    ct_key(ct_black(2), 1);
-    ct_key(ct_black(2), 0);
+    ct_key(ct_black(e), 1);
+    ct_key(ct_black(e), 0);
     held_up(BTN_PLAY);
     later(100u);
     head_layout(&h);
-    snprintf(m, sizeof m, "  SONG, song 1 playing: PLAY held names the songs (S1 lit, an empty one dim); + black key 3: %s, "
-             "song 3 shown and on (%s)", msg_until ? msg_text : "-", h.a);
-    check(m, ok && song_sel == 2u && eng_song() == 3 && msg_until && !strcmp(msg_text, "SONG 3 NEXT") && !strcmp(h.b, "SONG 3: 1-16"));
-    held_snap("song-pick-next");
-    ok = song_until(5);
-    check("  .. at the end of the pass song 3 plays from its first entry (P06)", ok && eng_song_entry((uint32_t)seq_module()) == 0);
-    later(1100u);
-    held_down(BTN_PLAY, 40u);
-    ct_key(ct_black(2), 1);
-    ct_key(ct_black(2), 0);
-    held_up(BTN_PLAY);
-    later(HL_VIEW_MS);
-    head_layout(&h);
-    k = eng_pattern_playing((uint32_t)seq_module());
-    check("  PLAY + black key 3 again: SONG 3 OFF, the pattern of the entry playing loops", eng_song() == 0 && eng_pattern() == k
-          && !strcmp(h.b, "SONG 3 OFF: 1-16") && song_whole_diff() == 0u);
+    snprintf(m, sizeof m, "  B: SONG, song 1 playing: PLAY held names the rows' patterns (P%02d lit); + black key %d: %s, the song "
+             "off (%s), row %d selected", k + 1, e + 1, msg_until ? msg_text : "-", h.b, e + 1);
+    {
+        char want[24];
+        snprintf(want, sizeof want, "PATTERN %02d NEXT", e + 1);
+        check(m, ok && eng_song() == 0 && eng_pattern() == e && song_row == (uint32_t)e && song_sel == 0u && msg_until
+              && !strncmp(msg_text, want, strlen(want)) && !strcmp(h.b, "SONG 1 OFF: 1-16"));
+    }
+    held_snap("song-loop-next");
+    ok = song_until(e);
     for (i = 0; i < 400u; i++)
         blocks(1);
-    check("  .. and goes on looping past the pass's end", eng_pattern_playing((uint32_t)seq_module()) == k && eng_song() == 0);
-    k = eng_pattern_playing((uint32_t)seq_module());
-    held_down(BTN_PLAY, 40u);                           /* (back to song 1, shown; STEPS then) */
-    ct_key(ct_black(0), 1);
-    ct_key(ct_black(0), 0);
-    held_up(BTN_PLAY);
+    check("  B: .. at the end of the pass row's pattern plays, and loops on past the next pass's end",
+          ok && eng_pattern_playing((uint32_t)seq_module()) == e && eng_song() == 0 && song_whole_diff() == 0u);
     later(1100u);
-    ok = song_sel == 0u && eng_song() == 1;
+    enc(6, 2);                                          /* PRESET two clicks: song 3, shown, not on */
+    later(100u);
+    head_layout(&h);
+    ok = song_sel == 2u && eng_song() == 0 && !strcmp(h.b, "SONG 3 OFF: 1-16") && eng_pattern_playing((uint32_t)seq_module()) == e;
+    held_down(BTN_PLAY, 40u);
+    ct_key(ct_white(0), 1);
+    ct_key(ct_white(0), 0);
+    held_up(BTN_PLAY);
+    later(100u);
+    check("  B: PRESET two clicks: SONG 3 OFF, the pattern looping on; PLAY + white key 1: song 3 on, entry 1 cued",
+          ok && eng_song() == 3 && eng_song_cued() == 0);
+    ok = song_until(5);
+    check("  B: .. at the end of the pass song 3 plays from its first entry (P06)", ok && eng_song_entry((uint32_t)seq_module()) == 0);
+    enc(6, -2);                                         /* (back to song 1, shown; its row 1's pattern looping: STEPS then) */
+    later(100u);
     held_down(BTN_PLAY, 40u);
     ct_key(ct_black(0), 1);
     ct_key(ct_black(0), 0);
     held_up(BTN_PLAY);
-    later(100u);
-    check("  PLAY + black key 1: song 1; again: song 1 off", ok && eng_song() == 0 && song_sel == 0u);
+    later(1100u);
+    check("  B: PRESET back to song 1; PLAY + black key 1: P01 next, the song off", eng_song() == 0 && song_sel == 0u && eng_pattern() == 0);
     tap(BTN_SEQ);
     later(100u);
 
@@ -623,24 +630,19 @@ static void song_suite(void)
     enc(6, -1);
     later(100u);
     check("  PRESET back: song 1, on", song_sel == 0u && eng_song() == 1);
-    (void)eng_song_put(2, 0, 2, 0);                     /* (song 3: P03, P07 now) */
-    pt_play_black(2);
+    pt_play_black(2);                                   /* (experiment B: stopped, PLAY + black key 3 is row 3's pattern) */
     head_layout(&h);
-    check("  stopped, PLAY + black key 3: song 3 shown and on, the transport stopped, no message (the header says it)",
-          song_sel == 2u && eng_song() == 3 && !eng_transport_running() && !msg_until && !strcmp(h.b, "SONG 3: 1-16"));
+    check("  B: stopped, PLAY + black key 3: P03 at once, the song off (SONG 1 OFF), song 1 still shown, row 3 selected",
+          song_sel == 0u && eng_song() == 0 && eng_pattern() == 2 && song_row == 2u && !eng_transport_running()
+          && !strcmp(h.b, "SONG 1 OFF: 1-16"));
     held_down(BTN_PLAY, 40u);
-    ct_key(ct_white(1), 1);
-    ct_key(ct_white(1), 0);
+    ct_key(ct_white(0), 1);
+    ct_key(ct_white(0), 0);
     held_up(BTN_PLAY);
     later(100u);
-    ok = song_cur == 1u;
-    pt_play_black(2);
     head_layout(&h);
-    check("  .. entry 2 in the dotted frame, PLAY + black key 3 again: SONG 3 OFF, entry 2's pattern (P07) picked",
-          ok && eng_song() == 0 && eng_pattern() == 6 && eng_pattern_playing((uint32_t)seq_module()) == 6 && !strcmp(h.b, "SONG 3 OFF: 1-16"));
-    while (eng_song_len(2) > 0)
-        (void)eng_song_delete(2, 0);
-    pt_play_black(0);
+    check("  B: PLAY + white key 1: song 1 on again, the transport stopped", eng_song() == 1 && !eng_transport_running()
+          && !strcmp(h.b, "SONG 1: 1-16"));
 
     /* ALGO: the cursor a place a click; past the 16th, 17-32; past one after the last entry, the first (D-1998) */
     while (eng_song_len(0) < 20) {
