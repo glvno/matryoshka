@@ -158,7 +158,7 @@ def check(task, page, states):
 def read_answer(belief):
     """the pattern numbers the owner named, in order: from the first sentence that names two or more (the reasons after it
     name patterns too: "P01 or P02")"""
-    for part in re.split(r"(?<!\d)\.(?!\d)|\n", (belief or "").lower()):
+    for part in re.split(r"\.\s|\.$|\n", (belief or "").lower()):
         ns = re.findall(r"(?:\bpatterns?\s*|\bp)0?(\d)\b", part) or re.findall(r"\b(\d)\b", part)
         if len(ns) >= 2:
             return [int(x) for x in ns]
