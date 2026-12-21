@@ -52,3 +52,59 @@ static void roll_clear_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* SEQ + REC twice on TRACKS clears the track in view's pattern, as on STEPS (the owner 2026-12-20, D-1948): asked first,
+ * its P-locks too, one undo; the other tracks keep theirs; REC's own job (a take) does not happen */
+static void tracks_clear_suite(void)
+{
+    int m0, m1, ok;
+    uint32_t p, n0, k0;
+    const uint32_t *w;
+    cfg.layout = 1;
+    if (ct_load("<7PH")) {                              /* (two tracks: DRUMS, PATTERN) */
+        check("MODERN TRACKS clear: <7PH loads", 0);
+        return;
+    }
+    ct_seq(1, 0, 0);                                    /* (PATTERN, a note on a step) */
+    m1 = seq_module();
+    m0 = eng_steps_module(0);
+    rs_hand(0);
+    enc(0, 1);
+    later(100u);
+    enc(3, 3);
+    later(100u);
+    p = seq_lock_pat(m1);
+    n0 = (uint32_t)eng_locks_list((uint32_t)m1, p, 0, 0);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    k0 = (uint32_t)eng_pattern_notes((uint32_t)m0, p, &w);
+    g1_set(2, 1);
+    held_down(BTN_SEQ, 50u);
+    tap(BTN_REC);
+    later(100u);
+    ok = page == PAGE_ENV && msg_until && strstr(msg_text, "REC AGAIN") && eng_pattern_notes((uint32_t)m1, p, &w) > 0;
+    tap(BTN_REC);
+    later(100u);
+    held_up(BTN_SEQ);
+    later(100u);
+    check("MODERN TRACKS: SEQ + REC asks, REC again clears the track in view's pattern with its P-locks; the other track "
+          "keeps its notes, nothing records, the page stays (D-1948)", ok && n0 > 0u && k0 > 0u && page == PAGE_ENV
+          && eng_pattern_notes((uint32_t)m1, p, &w) == 0 && eng_locks_list((uint32_t)m1, p, 0, 0) == 0
+          && (uint32_t)eng_pattern_notes((uint32_t)m0, p, &w) == k0 && !seq_rec && !eng_transport_running()
+          && msg_until && !strcmp(msg_text, "CLEARED"));
+    held_down(BTN_HOME, 50u);
+    tap(BTN_OCT_DOWN);
+    held_up(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    check("  undo brings the notes and the locks back", eng_pattern_notes((uint32_t)m1, p, &w) > 0
+          && eng_locks_list((uint32_t)m1, p, 0, 0) == (int)n0);
+    held_down(BTN_SEQ, 50u);
+    tap(BTN_REC);
+    later(100u);
+    held_up(BTN_SEQ);
+    later(100u);
+    check("  SEQ let go after one REC: not cleared, no take, the page stays", eng_pattern_notes((uint32_t)m1, p, &w) > 0
+          && !seq_rec && page == PAGE_ENV);
+    cfg.layout = 0;
+    ct_reset();
+}

@@ -8103,6 +8103,7 @@ int main(void)
     hand_hold_suite();                                  /* (a selected roll step's key held and used: nothing on release: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
+    tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
     page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */

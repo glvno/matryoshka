@@ -113,7 +113,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
         sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: st('take') === 'on' ? 1 : 0,
         step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W1.moved': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6, 'hand.off': 7 } as Record<string, number>)[st('step') || 'none'],
-        clear: st('clear') === 'asking' || st('srclear') === 'asking' ? 1 : 0,
+        clear: st('clear') === 'asking' || st('srclear') === 'asking' || st('tclear') === 'asking' ? 1 : 0,
         ring: st('ring').startsWith('arming') ? 1 : st('ring').startsWith('asking') ? 2 : 0,
         lockBtn: st('lock') === 'none' ? 15 : BUTTON_ID[st('lock') as Button],
         verb: Number(st('verb').slice(1)),
@@ -170,7 +170,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     },
     cats: [
       // (notesHash takes the selected row's timing: a drum row's key picks another row, row_pick)
-      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note', 'clear_all'],
+      { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'tclear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note', 'clear_all'],
         may: ['step_tie', 'row_pick', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
           'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord', 'keys.erase_key'],
         // (REC + a key in a take: its notes go as the playhead passes them, whatever happens meanwhile)
@@ -178,7 +178,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       // (the clear and TRACKS' hold ring take the pattern's P-locks too, D-2013: seq_clear_as)
       // (EDIT's SIZE doubles the pattern with its P-locks, LOAD loads another's)
       { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'],
-        may: ['clear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
+        may: ['clear_pattern', 'tclear_pattern', 'sr_clear_pattern', 'ring_clear', 'knobs.lock', 'knobs.held_knobs', 'edges.undo_only', 'edges.redo', 'keys.copy_key', 'knobs.device_preset',
           'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'clear_all', 'knobs.edit_knobs'] },
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['keys.mute'], may: ['keys.solo', 'knobs.device_preset'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },

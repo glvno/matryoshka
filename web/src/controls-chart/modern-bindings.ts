@@ -44,7 +44,9 @@ export const MODERN: Layout = {
     { on: 'press SEL', fire: 'fresh' },
     { on: 'press ENV', fire: 'fresh' },
     { on: 'release ENV', pages: ['seq', 'env', 'song'], fire: 'tracks_jump', uses: 'unless', rows: ['tracks-page', 'tracks-back'] },
-    { on: 'press REC', held: 'SEQ', pages: ['seq', 'song'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
+    // (SEQ + REC twice: STEPS and TRACKS the pattern of the track in view, SONG the song, D-1948; TRACKS too, the owner
+    // 2026-12-20)
+    { on: 'press REC', held: 'SEQ', pages: ['seq', 'env', 'song'], fire: 'clear', uses: 'held trig eat', rows: ['seq-clear'] },
     { on: 'release REC', pages: ['seq'], fire: 'step_record', uses: 'unless', rows: ['step-record', 'sr-end'] },
     { on: 'release REC', pages: ['song'], fire: 'song_take', uses: 'unless else', rows: ['song-take'] },   // (SONG: a take of the patterns played, D-1995)
     { on: 'release REC', fire: 'record', uses: 'unless else', rows: ['rec'] },
