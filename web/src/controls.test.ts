@@ -53,7 +53,7 @@ describe('the controls table (#553)', () => {
       'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'PLAY held + a black key', 'K1..K3', 'a held step + K2']);
     expect([g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('fx-switch'), g('pattern-copy')]).toEqual([
       'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
-      'PLAY held + a black key', 'SAVE held + a white key']);
+      'PLAY held + a black key', 'SAVE held + a black key']);
     expect(g('undo')).toBe('HOME held + OCT-');
     expect(g('clear-all')).toBe('K4');
     expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });

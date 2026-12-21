@@ -126,7 +126,10 @@ export const MODERN: Layout = {
     { on: 'down black', held: 'PLAY', pages: ['song'], fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
     // (PLAY held + any other key: nothing, and PLAY's release then does nothing of its own, D-1917, #2048)
     { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
-    { on: 'down white', held: 'SAVE', pages: ['env', 'song'], fire: 'copy_key', uses: 'held stop', rows: ['pattern-copy', 'song-dup'] },
+    // (SAVE + black key n: the pattern on screen copied to pattern n on STEPS, TRACKS and SONG; + white key n: SONG the
+    // selected entry, a drum grid the selected step, to place n, the owner 2026-12-20)
+    { on: 'down black', held: 'SAVE', pages: ['seq', 'env', 'song'], fire: 'pattern_copy', uses: 'held stop', rows: ['pattern-copy'] },
+    { on: 'down white', held: 'SAVE', pages: ['song'], fire: 'copy_key', uses: 'held stop', rows: ['song-dup'] },
     { on: 'down white', held: 'SAVE', pages: ['seq'], if: 'drum', fire: 'copy_key', uses: 'held stop', rows: ['held-copy'] },
     // (SAVE held + any other key: SAVE used, so its release saves nothing; the bar says where SAVE + that key works, D-1917,
     // D-2004, #2048)

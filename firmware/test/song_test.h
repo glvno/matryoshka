@@ -146,7 +146,6 @@ static void song_suite(void)
     }
     while (eng_song_len(0) > 0)                         /* (an empty song first) */
         (void)eng_song_delete(0, 0);
-    song_last = 0;
     ui_dirty = 2;
     later(NUDGE_MS + 100u);
     head_layout(&h);
@@ -269,9 +268,24 @@ static void song_suite(void)
           && h.a[0] == 'P' && !strncmp(h.b, "SONG 1", 6));
     song_snap("song-keys");
 
-    /* SAVE + a white key: the entry touched last copied over entry n, one after the last: added (D-1986) */
+    /* SAVE + a white key: the selected entry copied over entry n, one after the last: added (D-1986); none selected:
+     * SELECT AN ENTRY: HOLD SEL, nothing copied (the owner 2026-12-20) */
     n0 = eng_song_len(0);
-    e = eng_song_get(0, song_last - 1u);
+    k = (uint32_t)eng_song_get(0, 0);
+    held_down(BTN_SAVE, 40u);
+    ct_key(ct_white(0), 1);
+    ct_key(ct_white(0), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  SAVE + white key 1, no entry selected: SELECT AN ENTRY: HOLD SEL, nothing copied", msg_until
+          && !strcmp(msg_text, "SELECT AN ENTRY: HOLD SEL") && (uint32_t)eng_song_get(0, 0) == k && eng_song_len(0) == n0);
+    later(1600u);
+    held_down(BTN_SEL, 40u);
+    ct_key(ct_white(2), 1);
+    ct_key(ct_white(2), 0);
+    held_up(BTN_SEL);
+    later(100u);
+    e = eng_song_get(0, 2);
     held_down(BTN_SAVE, 40u);
     ct_key(ct_white(0), 1);
     ct_key(ct_white(0), 0);
@@ -279,8 +293,10 @@ static void song_suite(void)
     ct_key(ct_white(n0), 0);
     held_up(BTN_SAVE);
     later(100u);
-    check("  SAVE + white key 1: the entry touched last copied over entry 1; + the key after the last: added", eng_song_get(0, 0) == e
-          && eng_song_get(0, n0) == e && eng_song_len(0) == n0 + 1);
+    check("  entry 3 selected, SAVE + white key 1: it is copied over entry 1; + the key after the last: added", song_hand == 2
+          && eng_song_get(0, 0) == e && eng_song_get(0, n0) == e && eng_song_len(0) == n0 + 1);
+    tap(BTN_HOME);
+    later(100u);
     tap_home_oct(0);
     check("  undo takes the copy added back", eng_song_len(0) == n0);
 

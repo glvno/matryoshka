@@ -210,7 +210,7 @@ export function steps(a: Alphabet): Slice {
       // the held layers on STEPS (controls.h HL_START for DRUM STEPS / PIANO ROLL; EDIT's and GLO's bars are the knob
       // row's here; PLAY's keys the patterns, the owner 2026-12-18)
       ...Object.fromEntries(['SEQ', 'HOME', 'ENV', 'SEL', 'FX', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
-      'hasLayer:REC': DRUM, 'hasLayer:SAVE': DRUM,
+      'hasLayer:REC': DRUM, 'hasLayer:SAVE': ON,
       ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, or(and(DRUM, noHelp), and(ON, '!@drum', hand))])),
     },
     effects: [
@@ -233,8 +233,10 @@ export function steps(a: Alphabet): Slice {
       'edges.step_record': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'record' } }, { if: 'transport:running', exit: { slice: 'S6', entry: 'take' } }],
       // (REC + a white key: step record from that step, stopped or running: sr_on 2 or 1)
       'keys.step_record_at': [{ if: 'transport:stopped', exit: { slice: 'S5', entry: 'at' } }, { if: 'transport:running', exit: { slice: 'S5', entry: 'atRun' } }],
-      // (PLAY + a black key: that pattern, the owner 2026-12-18)
+      // (PLAY + a black key: that pattern, the owner 2026-12-18; SAVE + a black key: the pattern copied there, the copy
+      // playing, the owner 2026-12-20)
       'keys.loop_key': 'pattern n',
+      'keys.pattern_copy': 'pattern copy',
       // (PRESET: the next track, armed, a step held or in hand let go; one track: PATTERNS: HOLD PLAY, PLAY held PATTERNS: BLACK KEYS, nothing changes, D-1997, D-2004)
       'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },

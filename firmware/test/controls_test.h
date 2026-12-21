@@ -279,8 +279,10 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_LIVE_ERASE_NOTES: return a->notes_n < b->notes_n && a->params == b->params && a->page == b->page && a->rec && !seq_erase;
                                                         /* (#1900: notes gone, still recording; the erase let go with LFO,
                                                          * whose own job and SEQ's release's were not done) */
-    case CE_PATTERN_COPY: return a->pattern != b->pattern && a->pat_sum == b->pat_sum && a->page == b->page;   /* (the copy
-                                                         * selected: the same notes on every track; the page stays) */
+    case CE_PATTERN_COPY: return (a->pattern != b->pattern || (a->page == PAGE_SONG && a->song_row != b->song_row))
+                                 && a->pat_sum == b->pat_sum && a->page == b->page;   /* (the copy selected: the same notes
+                                                         * on every track; the page stays. MODERN's SONG: the selected row
+                                                         * the copy, the pattern playing as it was) */
     case CE_CLEAR_ALL: return b->notes_n > 0 && a->notes_n == 0 && !a->pattern && !a->song_len && !a->song && a->page == b->page;
     case CE_PATTERN_BROWSE: return a->page == b->page && ((a->br && !b->br) || (!a->stored && a->msg_sum != b->msg_sum));
                                                         /* (the browser open on the SEQ page; an empty store: the bar says so) */
@@ -740,7 +742,6 @@ static int ct_enter(uint32_t s, uint32_t v)
         else
             tap(BTN_SEL);
         song_cur = 0;
-        song_last = 2;                                  /* (MODERN: entry 2 touched last, SAVE + a white key's copy) */
         if (v) {
             eng_song_set(1);
             tap(BTN_PLAY);
@@ -1016,17 +1017,26 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
 static void ct_prep(const ctl_row_t *r)
 {
     if (ctl_modern && r->effect == CE_NOTE_COPY && !sr_on && ct_mod >= 0 && seq_map() >= 0) {   /* (MODERN, G1: SAVE + white
-                                                         * key n copies the step touched last: an empty step of the row tapped
-                                                         * on first, step 3 emptied for the copy) */
+                                                         * key n copies the selected step: an empty step of the row tapped on
+                                                         * and selected first, step 3 emptied for the copy) */
         uint32_t note = seq_grid_note(seq_map(), seq_row), s;
         if (eng_steps_note((uint32_t)ct_mod, CT_STEP, note))
             eng_steps_toggle((uint32_t)ct_mod, CT_STEP, note, STEP_VEL);
         seq_sync(ct_mod);
         for (s = 0; s < 16u && (s == CT_STEP || eng_steps_note((uint32_t)ct_mod, s, note)); s++)
             ;
+        ct_key(ct_white((int)s), 1);                    /* (a note there, then that step selected: SEL + its key) */
+        ct_key(ct_white((int)s), 0);
+        panel_held |= 1u << BTN_SEL;
+        panel_edges(1u << BTN_SEL, 0);
         ct_key(ct_white((int)s), 1);
         ct_key(ct_white((int)s), 0);
+        panel_held &= ~(1u << BTN_SEL);
+        panel_edges(0, 1u << BTN_SEL);
+        loop();
     }
+    if (ctl_modern && r->effect == CE_DUP_ENTRY && page == PAGE_SONG && song_len() > 1)
+        song_hand = 1;                                  /* (MODERN: SAVE + a white key copies the selected entry, entry 2) */
     if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO
         || ((r->effect == CE_RATCHET || r->effect == CE_CHANCE || r->effect == CE_VELOCITY || r->effect == CE_LENGTH) && r->hold == CH_STEP))
         && !vp_word(ct_mod, sr_k)) {

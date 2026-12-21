@@ -32,7 +32,9 @@
 #define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS, and on STEPS with one track; PLAY held + a black key picks the pattern (D-2004) */
 #define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"          /* MODERN: the same with PLAY held already (D-2004) */
 #define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
-#define MSG_COPY_WHERE_M "COPY PATTERNS: ON TRACKS"    /* MODERN: SAVE held + a white key with no copy here (D-2032) */
+#define MSG_COPY_WHERE_M "COPY PATTERNS: ON STEPS"     /* MODERN: SAVE held + a white key off the sequencer's pages (D-2032) */
+#define MSG_COPY_KEYS_M "COPY PATTERNS: BLACK KEYS"    /* MODERN: .. on one with no copy for it: SAVE + a black key copies the pattern */
+#define MSG_ENTRY_WHERE_M "SELECT AN ENTRY: HOLD SEL"  /* MODERN: SAVE + a white key on SONG, no entry selected */
 #define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
 #define MSG_STEP_WHERE_M "SELECT A STEP: HOLD SEL"     /* MODERN: a key held on the roll + K1..K4 or ARP: a note, not a step (D-2036) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
@@ -187,7 +189,9 @@
 #define MSG_CLEARED_M "CLEARED"                         /* MODERN: the ring on TRACKS, beside the track (D-1976) */
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
-#define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the white key of the pattern showing (MODERN, TRACKS): P03 IS THIS PATTERN */
+#define MSG_REPLACE "REPLACE "                          /* MODERN: SAVE + a black key over a pattern in use: REPLACE P04? */
+#define MSG_COPY_PLAYING " IS PLAYING"                  /* .. over one a track plays: P04 IS PLAYING (D-1574) */
+#define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the black key of the pattern showing (MODERN): P03 IS THIS PATTERN */
 #define MSG_NOT_COPIED " EMPTY: NOT COPIED"             /* after the pattern: P03 EMPTY: NOT COPIED */
 #define MSG_FULL_NOT_COPIED "PATCH FULL: NOT COPIED"
 #define MSG_CLEAR_ALL "CLEAR ALL? HOME AGAIN"           /* SEQ held + HOME (#1178) */

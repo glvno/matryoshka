@@ -223,6 +223,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       track: (a, b) => a.track !== b.track,
       // (PLAY + black key n on STEPS or TRACKS: pattern n of the keys' page, the one already picked too; the page stays)
       'pattern n': (a, b) => b.pattern === 8 * a.verb && b.page === a.page,
+      // (SAVE + B1 on STEPS or TRACKS: the pattern copied to pattern 8 x page + 1 and picked; or refused, an empty pattern
+      // or the one showing: none picked)
+      'pattern copy': (a, b) => (b.pattern === 8 * a.verb || b.pattern === a.pattern) && b.page === a.page,
       'S8:palette': (_a, b) => b.palette === 1,
       // (GLO's ONCE from a stop: counting in, eng_once_state 1)
       'play once': (_a, b) => b.once === 1 && b.run === 0,
@@ -237,7 +240,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
 
 // (S4: what the song's content says until the first edit, after which no transition is tested)
-const SONG_ENV = { drum: false, tracks: true, w1: true, w2: true, w1Row: false, w2Row: false, more: true, copy1: true, copy2: true, past16: false };
+const SONG_ENV = { drum: false, tracks: true, w1: true, w2: true, w1Row: false, w2Row: false, more: true, past16: false };
 const songTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'edit') !== 'yes';
 // (HOME + OCT- with a step in hand: whether there is something to undo, which lets the step go, is data the run does not
 // know once a take or an edit may have left something)
@@ -283,7 +286,7 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'song-quick': { env: SONG_ENV, start: { page: 'SONG', help: 'quick' }, test: songTest },
   'song-row': { env: { ...SONG_ENV, w1Row: true, w2Row: true }, start: { page: 'SONG' }, test: songTest },
   'song-short': { env: { ...SONG_ENV, w2: false, w1Row: true, more: false }, start: { page: 'SONG' }, test: songTest },
-  'song-empty': { env: { ...SONG_ENV, w1: false, w2: false, more: false, copy1: false, copy2: false }, start: { page: 'SONG' }, test: songTest },
+  'song-empty': { env: { ...SONG_ENV, w1: false, w2: false, more: false }, start: { page: 'SONG' }, test: songTest },
   // (S3: ORACLE V; the 808 Kit with LFO a Page button, its list on; a patch with an FX drawer; learn mode)
   device: { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE' } },
   'device-quick': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', help: 'quick' } },
