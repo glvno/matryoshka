@@ -156,12 +156,13 @@ def check(task, page, states):
 
 
 def read_answer(belief):
-    """the pattern numbers the owner named, in order"""
-    b = (belief or "").lower()
-    ns = re.findall(r"(?:\bpattern\s*|\bp)0?(\d)\b", b)
-    if not ns:
-        ns = re.findall(r"\b(\d)\b", b)
-    return [int(x) for x in ns]
+    """the pattern numbers the owner named, in order: from the first sentence that names two or more (the reasons after it
+    name patterns too: "P01 or P02")"""
+    for part in re.split(r"(?<!\d)\.(?!\d)|\n", (belief or "").lower()):
+        ns = re.findall(r"(?:\bpatterns?\s*|\bp)0?(\d)\b", part) or re.findall(r"\b(\d)\b", part)
+        if len(ns) >= 2:
+            return [int(x) for x in ns]
+    return []
 
 
 def grade_segment(seg, t):
@@ -170,7 +171,7 @@ def grade_segment(seg, t):
         end = json.load(open(os.path.join(seg, "task-end.json"))) if os.path.exists(os.path.join(seg, "task-end.json")) else {}
         ans = read_answer(end.get("belief"))
         g["answer"] = ans
-        g["done"] = bool(g["done"]) and ans[:len(SONG_OF[3])] == SONG_OF[3] and len(ans) in (len(SONG_OF[3]), len(SONG_OF[3]) + 1)
+        g["done"] = bool(g["done"]) and ans == SONG_OF[3]
         g["false_success"] = g.get("said") == "reached" and not g["done"]
         g["actions_to_done"] = g["actions"] if g["done"] else None
     return g
@@ -363,9 +364,10 @@ def selftest(variant):
             print("%s %-13s want %-5s got %-5s %s %s" % ("ok  " if ok else "FAIL", t["task"], want, got, json.dumps(found),
                                                         " / ".join(" ".join(s) for s in steps)[:90]))
     for b, want in (("pattern 2, pattern 2, pattern 1, pattern 2, pattern 1", True), ("P02 P02 P01 P02 P01", True),
-                    ("2, 2, 1, 2, 1", True), ("pattern 1, pattern 2", False)):
+                    ("2, 2, 1, 2, 1", True), ("pattern 1, pattern 2", False),
+                    ("Song 3 plays: pattern 2, pattern 2, pattern 1, pattern 2, pattern 1. The squares show which pattern (P01 or P02) plays.", True)):
         a = read_answer(b)
-        got = a[:5] == SONG_OF[3] and len(a) in (5, 6)
+        got = a == SONG_OF[3]
         fails += got != want
         print("%s read %-55r -> %s" % ("ok  " if got == want else "FAIL", b, a))
     print("selftest %s: %s" % (variant, "FAILED (%d)" % fails if fails else "passed"))
