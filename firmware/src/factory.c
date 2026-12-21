@@ -144,6 +144,10 @@ static int fc_rd(int region, uint32_t off, void *dst, uint32_t n)
         d[i] = FC_TIER[off + i];
     return 0;
 }
+/* fc_rd(1, ..), the region's bytes, a shorter call at its ~30 places */
+static __attribute__((noinline)) int fc_rd1(uint32_t off, void *dst, uint32_t n) { return fc_rd(1, off, dst, n); }
+#define fc_rd(region, off, dst, n) (__builtin_constant_p(region) && (region) == 1 ? fc_rd1((off), (dst), (n)) \
+                                    : (fc_rd)((region), (off), (dst), (n)))
 
 static uint32_t fc_crc32(uint32_t c, const uint8_t *p, uint32_t n)   /* CRC-32 (IEEE), c from ~0, inverted at the end */
 {

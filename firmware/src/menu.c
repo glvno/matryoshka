@@ -152,7 +152,7 @@ static void menu_value(uint32_t row, char *out)
         }
         *p++ = '-';
         fmt_int(p, 3 * cfg.limiter);
-        p = put(p + str_len(p), " DB");
+        p = put(str_end(p), " DB");
         break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */

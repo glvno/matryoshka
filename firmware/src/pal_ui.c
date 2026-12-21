@@ -51,7 +51,7 @@ static void pal_go(uint32_t pos)
     }
     q = put(m, MSG_PAL);                            /* PALETTE 3 EMPTY: HOLD KEY, PALETTE 3: MISSING (25, 18 characters) */
     *q++ = (char)('1' + pos);
-    put(q, pal_ix[pos].state == PAL_MISSING ? MSG_PAL_MISSING : MSG_PAL_EMPTY)[0] = 0;
+    put0(q, pal_ix[pos].state == PAL_MISSING ? MSG_PAL_MISSING : MSG_PAL_EMPTY);
     ui_msg(m, PAL_NUDGE_MS);
 }
 static void pal_tap(uint32_t pos)
@@ -237,7 +237,7 @@ static void pal_draw(void)
             int star = pal_name(s + 1, i);          /* (the live asterisk kept past the cut, N7; the edited dot before) */
             fit(s + 1, &FONT_S, PK_ROOM - (star == 1 ? text_w(&FONT_S, "*", -1) : star ? ED_ADV(&FONT_S) : 0u));
             if (star == 1)
-                put(s + 1 + str_len(s + 1), "*")[0] = 0;
+                put0(s + 1 + str_len(s + 1), "*");
             s[0] = ED_DOT[0];
             text_bc(&FONT_S, PK_TX, y, star == 2 ? s : s + 1, ink, bg, PK_ROOM, TA_LEFT);
             if (pal_ix[i].rsv & PAL_IX_SCENE)

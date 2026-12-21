@@ -8257,7 +8257,7 @@ void eng_locks_clear(uint32_t p)
     for (i = 0; i < E.ntrk; i++)
         E.trk_lkey[i] = -2;
 }
-int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, const uint8_t *also, int32_t v, int on)
+int (eng_lock_set)(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, const uint8_t *also, int32_t v, int on)
 {
     uint32_t t, r, i, n = 0;
     if (!steps_inst(module) || !lock_ok(m, j) || p >= ENG_PATTERNS || k >= TRACK_STEPS)
@@ -8311,6 +8311,7 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
     E.nlk++;
     return 0;
 }
+int eng_lock_drop(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j) { return (eng_lock_set)(module, p, k, m, j, 0, 0, 0); }
 /* pattern p of track t, not made yet, takes pattern s's length, rate, swing and locks (D-1990) */
 static void pat_from(uint32_t t, uint32_t p, uint32_t s)
 {

@@ -221,7 +221,7 @@ static __attribute__((noinline)) int pal_prepare(uint32_t pos)   /* (not inlined
         pal_tempo_into(bank_buf, &len, M1_PATCH_MAX, tempo);
     pal_buf_len = len;
     pal_buf_slot = e[0];
-    put(pal_buf_name, name)[0] = 0;
+    put0(pal_buf_name, name);
     return 0;
 }
 
@@ -229,15 +229,13 @@ static __attribute__((noinline)) int pal_prepare(uint32_t pos)   /* (not inlined
  * they were); SCENE 3: NOTHING FITS (nothing changed) */
 static void pal_scene_msg(uint32_t pos, uint32_t got, uint32_t left)
 {
-    char m[9u + PAL_PJOIN + 1u], num[4], *p;
+    char m[9u + PAL_PJOIN + 1u], *p;
     uint32_t n, i;
-    fmt_int(num, (int32_t)pos + 1);
-    p = put(put(put(m, MSG_SCENE), num), ": ");
+    p = put(put_int(put(m, MSG_SCENE), (int32_t)pos + 1), ": ");
     if (!got)
         p = put(p, MSG_SCENE_NONE);
     else if (left) {
-        fmt_int(num, (int32_t)left);
-        p = put(put(p, num), MSG_SCENE_LEFT);
+        p = put(put_int(p, (int32_t)left), MSG_SCENE_LEFT);
     } else
         for (n = pal_preset(pos, p), i = 0; i < n; i++, p++)
             if (*p >= 'a' && *p <= 'z')
@@ -400,11 +398,10 @@ static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: o
     if (pos == PAL_NONE || (!pal_fade_stopped() && (eng_run || pal_fade_st)))
         return;
     if (pal_slot_name(pal_buf_slot, name, &i) || !pal_name_eq(name, pal_buf_name)) {   /* gone meanwhile */
-        char m[27], num[4];
+        char m[27];
         (void)pal_unwait();
         (void)pal_check();
-        fmt_int(num, (int32_t)pos + 1);
-        put(put(put(m, MSG_PAL), num), MSG_PAL_MISSING)[0] = 0;
+        put0(put_int(put(m, MSG_PAL), (int32_t)pos + 1), MSG_PAL_MISSING);
         ui_msg(m, NUDGE_MS);
         pal_changed();
         return;
@@ -455,7 +452,7 @@ static __attribute__((noinline)) void pal_scene_save(uint32_t pos)
 {
     uint8_t e[PAL_ENTRY_MAX], o[PAL_ENTRY_MAX], from[PAL_N];
     uint32_t n = pal_entry(pos, e), mk, i;
-    char m[27], num[4];
+    char m[27];
     (void)pal_unwait();
     if (!pal_devs_end(e, n, &mk) || !mk || !(n = pal_scene_names(e, n, mk, o))) {
         ui_msg("ERROR", NUDGE_MS);
@@ -469,8 +466,7 @@ static __attribute__((noinline)) void pal_scene_save(uint32_t pos)
     }
     (void)pal_check();
     pal_cur = (uint8_t)pos;
-    fmt_int(num, (int32_t)pos + 1);
-    put(put(put(m, MSG_SCENE), num), MSG_SCENE_UPDATED)[0] = 0;
+    put0(put_int(put(m, MSG_SCENE), (int32_t)pos + 1), MSG_SCENE_UPDATED);
     ui_msg(m, NUDGE_MS);
     pal_changed();
 }
@@ -483,7 +479,7 @@ static void pal_unnamed(char *name, uint32_t slot)
     fmt_int(num, (int32_t)slot + 1);
     if (slot < 9u)
         *p++ = '0';
-    put(p, num)[0] = 0;
+    put0(p, num);
 }
 
 static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inlined: off panel_status's frame, #1452) */
@@ -513,7 +509,7 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
         for (i = 0; i <= M1_NAME; i++)
             label_buf[i] = 0;
         if (pal_live_name[0])
-            put(label_buf, pal_live_name)[0] = 0;
+            put0(label_buf, pal_live_name);
         else
             pal_unnamed(label_buf, slot);
         cur_preset = slot;
@@ -545,12 +541,10 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
     pal_cur = (uint8_t)pos;
     fmt_int(num, (int32_t)pos + 1);
     if (slot != PAL_NONE) {
-        char sn[4];
-        fmt_int(sn, (int32_t)slot + 1);
-        p = put(put(m, MSG_PAL_SAVED_SLOT), sn);
-        put(put(p, MSG_PAL_SAVED_AND), num)[0] = 0;
+        p = put_int(put(m, MSG_PAL_SAVED_SLOT), (int32_t)slot + 1);
+        put_ab0(p, MSG_PAL_SAVED_AND, num);
     } else {
-        put(put(m, MSG_PAL_SAVED), num)[0] = 0;
+        put_ab0(m, MSG_PAL_SAVED, num);
     }
     ui_msg(m, NUDGE_MS);
     pal_changed();

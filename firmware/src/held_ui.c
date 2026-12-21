@@ -134,7 +134,7 @@ static __attribute__((noinline)) void hv_src(uint32_t k, const ppage_t *pg, uint
     caps(lab, pg->lab[r], pg->llen[r], 12u);
     if (!row_name(pg, r, lv, num)) {
         value_parts(d, j, lv, num, unit);
-        put(num + str_len(num), unit)[0] = 0;
+        append(num, unit);
     }
     hv_at(hi > lo ? (uint32_t)(((int64_t)clampi(lv, lo, hi) - lo) * 200 / (hi - lo)) : 0u, 0);
     hv_put(k, 0, lab, num, 0);
@@ -167,12 +167,12 @@ static __attribute__((noinline)) void hv_def(int mod)
             hv_put(1, 0, "RATE", v, 0);
         } else if (k == 2u) {
             fmt_int(v, sw);
-            put(v + str_len(v), "%")[0] = 0;
+            append(v, "%");
             hv_par(&DEFS[T_STEPS], STEPS_P_SWING, sw << 16);
             hv_put(2, 0, "SWING", v, 0);
         } else {
             value_parts(&DEFS[T_STEPS], STEPS_P_GATE, g, num, unit);
-            put(num + str_len(num), unit)[0] = 0;
+            append(num, unit);
             hv_par(&DEFS[T_STEPS], STEPS_P_GATE, g);
             hv_put(3, 0, "GATE", num, 0);
         }
@@ -240,7 +240,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         v[0] = 0;
         if (seq_row_list < seq_rl_n)
             drum_row_name(seq_rl_map, seq_rl_row, seq_row_list, v);
-        put(put(hv_tag, "ROW "), v)[0] = 0;
+        put_ab0(hv_tag, "ROW ", v);
         hv_put(9u | HV_24, "OCT-/+", "feel ", 0, seq_row_off(seq_row_list));
     } else if ((pg = seq_lock_page()) != 0) {      /* a lock stop: its rows at the held step's values (STEP 5 > KICK) */
         uint32_t m;
@@ -259,7 +259,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             caps(v, pg->lab[k], pg->llen[k], 12u);
             if (!row_name(pg, k, lv, num)) {        /* (a choice by its name, no fill, as the device page's) */
                 value_parts(&DEFS[eng_type(m)], pg->par[k], lv, num, unit);
-                put(num + str_len(num), unit)[0] = 0;   /* (80.0ms: the unit right after the number) */
+                append(num, unit);   /* (80.0ms: the unit right after the number) */
                 hv_par(&DEFS[eng_type(m)], pg->par[k], lv);
             }
             hv_put(k, 0, v, num[0] ? num : "-", 0);
@@ -382,8 +382,9 @@ static void hl_join(void)
  * feel) flows its tag and buttons as the hint lines do, HB_PITCH apart (the knob row never: empty cells) */
 static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
 {
+    const font_t *fs = FM1_OPAQUE(&FONT_S);         /* (through a pointer: one register, not the address again at each use) */
     char tag[HV_TAG + 4u], eb[HV_EB], *end = hv_make(b & 0xFFu, eb, tag);
-    uint32_t i, x, y, line = 0, base, sp = text_w(&FONT_S, " ", -1), tw, kw, ew, k, nc = 0, ty, cell = w / 4u,
+    uint32_t i, x, y, line = 0, base, sp = text_w(fs, " ", -1), tw, kw, ew, k, nc = 0, ty, cell = w / 4u,
              band = b & HV_BAND, ys = band ? y0 + 1u : y0 + 3u, h, r;
     uint16_t *row, rule = band ? P_NIGHT : lay_lock_bit ? P_GOLD : P_SKY;   /* (locked open, MODERN: gold) */
     const char *ks, *ws, *q, *e = eb;
@@ -395,7 +396,7 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
         c[nc].k = (uint8_t)k;
         c[nc].l = e + 3;
         ws = c[nc].l + str_len(c[nc].l) + 1u;
-        e = ws + str_len(ws) + 1u;
+        e = str_end(ws) + 1u;
         c[nc].v = ws[0] ? ws : "-";
         x0 = cell * k + 1u;
         c[nc].x0 = (uint16_t)x0;
@@ -407,16 +408,16 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
                                    || c[nc].v[i] == '/'); i++)
             ;
         c[nc].nl = (uint16_t)(i ? i : str_len(c[nc].v));   /* (the number's letters, the unit after it in FONT_S) */
-        uw = c[nc].v[c[nc].nl] ? text_w(&FONT_S, c[nc].v + c[nc].nl, -1) + 1u : 0u;
-        c[nc].f = text_w(&FONT_M, c[nc].v, (int32_t)c[nc].nl) + uw + 8u <= cell - 2u ? &FONT_M : &FONT_S;
+        uw = c[nc].v[c[nc].nl] ? text_w(fs, c[nc].v + c[nc].nl, -1) + 1u : 0u;
+        c[nc].f = text_w(&FONT_M, c[nc].v, (int32_t)c[nc].nl) + uw + 8u <= cell - 2u ? &FONT_M : fs;
         vw = text_w(c[nc].f, c[nc].v, (int32_t)c[nc].nl);
         c[nc].vx = (uint16_t)(x0 + cell - 2u - 3u - uw - vw);
         c[nc].ux = (uint16_t)(c[nc].vx + vw + 1u);
-        c[nc].lf = text_w(&FONT_S, c[nc].l, -1) <= cell - 9u ? &FONT_S : &FONT_XS;
+        c[nc].lf = text_w(fs, c[nc].l, -1) <= cell - 9u ? fs : &FONT_XS;
         c[nc].lk = (uint16_t)(hv_lockpg && (hv_locked >> k & 1u));
         nc++;
     }
-    tw = nc ? 0u : text_w(&FONT_S, tag, -1) + 6u;   /* (no button's name: D-1946) */
+    tw = nc ? 0u : text_w(fs, tag, -1) + 6u;   /* (no button's name: D-1946) */
     ty = y0 + 3u;
     h = band ? HV_SL_H + 2u : nc ? HV_KNOB_H : 0u;  /* (the knob row its own height, even with no knob: never down over the
                                                      * grid) */
@@ -430,7 +431,7 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
             if (!band && y < y0 + 2u && hv_pn > 1u)  /* (the fours: as the device header's page dashes) */
                 dashes_onto(row, 2, (int32_t)w - 2, 2u, hv_pn, hv_pc, rule, P_SEC2_OFF);
             if (!nc)
-                text_at(row, w, &FONT_S, y, ty + FONT_S.base, tag, 5u, P_NIGHT);
+                text_at(row, w, fs, y, ty + FONT_S.base, tag, 5u, P_NIGHT);
             for (k = 0; k < nc && (r = y - ys) < HV_SL_H; k++) {   /* the sliders */
                 uint16_t hue = KNOB_HUE[c[k].k], *p = row + c[k].x0;
                 uint32_t sw = cell - 2u, ah = (HV_SL_H * 45u + 50u) / 100u;
@@ -456,9 +457,9 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
                         nb[i] = c[k].v[i];
                     nb[m] = 0;
                     text_at(row, w, &FONT_M, y, ys + 13u + FONT_M.base, nb, c[k].vx, P_INK);
-                    text_at(row, w, &FONT_S, y, ys + 13u + FONT_M.base, c[k].v + c[k].nl, c[k].ux, P_INK);
+                    text_at(row, w, fs, y, ys + 13u + FONT_M.base, c[k].v + c[k].nl, c[k].ux, P_INK);
                 } else
-                    text_at(row, w, &FONT_S, y, ys + HV_SL_H - 2u, c[k].v, c[k].vx, P_INK);
+                    text_at(row, w, fs, y, ys + HV_SL_H - 2u, c[k].v, c[k].vx, P_INK);
             }
         }
         x = tw + 8u;                                /* the buttons: every line of a bar without knobs */
@@ -470,19 +471,19 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
                 ws = hl_word(it[i]);
             } else {                                /* (the values after the rows) */
                 ks = q;
-                ws = ks + str_len(ks) + 1u;
-                q = ws + str_len(ws) + 1u;
+                ws = str_end(ks) + 1u;
+                q = str_end(ws) + 1u;
             }
-            kw = text_w(&FONT_S, ks, -1);
-            ew = kw + sp + text_w(&FONT_S, ws, -1);
+            kw = text_w(fs, ks, -1);
+            ew = kw + sp + text_w(fs, ws, -1);
             if (x + ew > w - 2u) {
                 x = 4u;
                 line++;
             }
             if (draw) {
                 base = ty + line * HB_PITCH + FONT_S.base;
-                text_at(row, w, &FONT_S, y, base, ks, x, P_INK);
-                text_at(row, w, &FONT_S, y, base, ws, x + kw + sp, P_DIM);
+                text_at(row, w, fs, y, base, ks, x, P_INK);
+                text_at(row, w, fs, y, base, ws, x + kw + sp, P_DIM);
                 if (y + FONT_S.base == base)
                     hl_join();
             }
@@ -581,7 +582,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
                                                      * last adds one); TRACKS: pattern k */
             if (page == PAGE_SONG && (k = song_key(i, white)) >= song_len() + (hl_b == HL_SAVE))
                 return KM_NONE;
-            put2(put(s, page == PAGE_SONG ? "E" : "P"), k + 1)[0] = 0;
+            put2(put(s, page == PAGE_SONG ? "E" : "P"), k + 1);
         } else
             fmt_int(put(s, "step "), seq_pg * 16 + k + 1);   /* a drum grid's steps (REC, SAVE, FX) */
         return KM_PLAIN;
@@ -590,7 +591,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
                                                      * 2026-12-18), the one playing lit, one the track has not got dim */
         if (k >= (int)ENG_PATTERNS)
             return KM_NONE;
-        put2(put(s, "P"), k + 1)[0] = 0;
+        put2(put(s, "P"), k + 1);
         mod = seq_module();
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
@@ -608,7 +609,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         uint32_t p = song_bank_now() + (uint32_t)k;
         if (p >= ENG_PATTERNS)
             return KM_NONE;
-        put2(put(s, "P"), (int32_t)p + 1)[0] = 0;
+        put2(put(s, "P"), (int32_t)p + 1);
         return KM_PLAIN;
     }
     if (page == 0u) {                               /* SOUND: device k, sky when it takes the keys */

@@ -11,6 +11,26 @@
 #define C_TRACK 0x2145u                         /* a bar's empty part, a hot row (the panel colour) */
 #define C_HINT 0x6B6Du                          /* hint lines */
 
+/* shorter calls for the screen's code, the same drawing: lcd_fill in the night colour (C_BG) passes no colour (its fifth
+ * argument goes on the stack), with another constant colour and a constant height both in one argument; text_bc passes
+ * its two colours as one argument */
+static __attribute__((noinline)) void lcd_fill_bg(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { lcd_fill(x, y, w, h, C_BG); }
+static __attribute__((noinline)) void lcd_fill_hc(uint32_t x, uint32_t y, uint32_t w, uint32_t hc)
+{
+    lcd_fill(x, y, w, hc & 0xFFFFu, (uint16_t)(hc >> 16));
+}
+#define lcd_fill(x, y, w, h, c) (__builtin_constant_p(c) && (c) == C_BG ? lcd_fill_bg((x), (y), (w), (h)) \
+                                 : __builtin_constant_p(c) && __builtin_constant_p(h) && (h) < 65536u \
+                                 ? lcd_fill_hc((x), (y), (w), (uint32_t)(h) | (uint32_t)(uint16_t)(c) << 16) \
+                                 : (lcd_fill)((x), (y), (w), (h), (c)))
+static __attribute__((noinline)) uint32_t text_bc2(const font_t *f, uint32_t x, uint32_t y, const char *s, uint32_t fgbg, uint32_t field,
+                                                   uint32_t align)
+{
+    return text_bcn(f, x, y, s, -1, (uint16_t)fgbg, (uint16_t)(fgbg >> 16), field, align);
+}
+#define text_bc(f, x, y, s, fg, bg, field, align) \
+    text_bc2((f), (x), (y), (s), (uint32_t)(uint16_t)(fg) | (uint32_t)(uint16_t)(bg) << 16, (field), (align))
+
 #include "messages.h"                           /* the bar's, the toasts' and the footer's words */
 
 /* the panel state of the patch: the preset in the list, the module the knobs act on (SELECT turns it), its load error and name */
@@ -233,6 +253,25 @@ static char *put(char *d, const char *s)
         *d++ = *s++;
     return d;
 }
+/* put, the text ended there: one call instead of a put and a 0 stored after it at each of ~150 places */
+static char *put0(char *d, const char *s)
+{
+    d = put(d, s);
+    *d = 0;
+    return d;
+}
+/* the end of the text at s (its 0); append: s after it, the text ended there (a put0 at its end) */
+static char *str_end(const char *s) { return (char *)(uintptr_t)s + str_len(s); }
+static char *append(char *d, const char *s) { return put0(str_end(d), s); }
+/* put(put(d, a), b), one call (put_ab0: the text ended after b, as put0) */
+static char *put_ab(char *d, const char *a, const char *b) { return put(put(d, a), b); }
+static char *put_ab0(char *d, const char *a, const char *b) { return put0(put(d, a), b); }
+/* the number v there, the text ended after it; its end: one call for a fmt_int into a buffer and a put of it */
+static char *put_int(char *d, int32_t v)
+{
+    fmt_int(d, v);
+    return str_end(d);
+}
 
 static char *pad(char *d, const char *start, uint32_t width)
 {
@@ -245,9 +284,7 @@ static char *pad(char *d, const char *start, uint32_t width)
 /* a poly group's part count: 1 PART / 4 PARTS */
 static char *put_parts(char *d, int32_t n)
 {
-    char num[12];
-    fmt_int(num, n);
-    d = put(d, num);
+    d = put_int(d, n);
     return put(d, n == 1 ? " PART" : " PARTS");
 }
 
@@ -255,15 +292,12 @@ static char *put_parts(char *d, int32_t n)
 static char *put_hundredths(char *d, int32_t x, int decimals)
 {
     int32_t a = x < 0 ? -x : x;
-    char num[12];
     if (x < 0)
         *d++ = '-';
     if (decimals == 0) {
-        fmt_int(num, (a + 50) / 100);
-        return put(d, num);
+        return put_int(d, (a + 50) / 100);
     }
-    fmt_int(num, a / 100);
-    d = put(d, num);
+    d = put_int(d, a / 100);
     *d++ = '.';
     if (decimals == 1) {
         *d++ = (char)('0' + (a / 10) % 10);
@@ -295,7 +329,7 @@ static char *put_value(char *d, const def_t *def, uint32_t j, int32_t q16)
         int64_t h = (int64_t)q16 * 100, x = (h + (h < 0 ? -32768 : 32768)) / 65536;   /* hundredths, rounded as put_num */
         if (x % 100 == 0) {
             fmt_int(d, (int32_t)(x / 100));
-            return d + str_len(d);
+            return str_end(d);
         }
     }
     return put_num(d, q16);
@@ -307,10 +341,8 @@ static char *seq_note_name(char *p, uint32_t n);        /* (seq_ui.c: C4 is note
  * NOTE and a note name, a ratio in hundredths) */
 static char *choice_put(char *d, uint32_t k, uint32_t i)
 {
-    char num[8];
     if (k == CH_RATIO) {
-        fmt_int(num, RATIO_X100[i] / 100u);
-        d = put(d, num);
+        d = put_int(d, RATIO_X100[i] / 100u);
         *d++ = '.';
         *d++ = (char)('0' + RATIO_X100[i] / 10u % 10u);
         *d++ = (char)('0' + RATIO_X100[i] % 10u);
@@ -318,8 +350,7 @@ static char *choice_put(char *d, uint32_t k, uint32_t i)
     }
     if (k == CH_SIDE) {
         if (i < 128u) {
-            fmt_int(num, (int32_t)i);
-            return put(put(d, "CC "), num);
+            return put_int(put(d, "CC "), (int32_t)i);
         }
         return seq_note_name(put(d, "NOTE "), i - 128u);
     }
@@ -642,7 +673,7 @@ static uint8_t msg_x0;                          /* MODERN: the message has the h
                                                  * section staying (pages_ui.c msg_slot, D-1976); 0: the whole bar */
 static uint8_t msg_part;                        /* the header's draw after such a message: only what it took (head_draw) */
 static int msg_slot(const char *s);
-static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar instead of the name */
+static void ui_msg_ms(const char *s, uint32_t ms)   /* a short message in the bar instead of the name, for ms */
 {
     uint32_t i;
     for (i = 0; s[i] && i < sizeof msg_text - 1u; i++)
@@ -654,6 +685,15 @@ static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar in
     msg_x0 = 0;
     bar_text(msg_text, C_FG);
 }
+/* ui_msg(s, ms): a message for a constant time goes through a shorter call, 1.5 s (most of them) with no time at all,
+ * another whole tenth of a second in tenths: a smaller argument at each of the firmware's ~150 messages */
+static __attribute__((noinline)) void ui_msg_ds(const char *s, uint32_t ds) { ui_msg_ms(s, ds * 100u); }
+static __attribute__((noinline)) void ui_msg15(const char *s) { ui_msg_ms(s, 1500u); }
+static __attribute__((noinline)) void ui_msg10(const char *s) { ui_msg_ms(s, 1000u); }
+#define ui_msg(s, ms) (__builtin_constant_p(ms) && (ms) == 1500u ? ui_msg15(s) \
+                       : __builtin_constant_p(ms) && (ms) == 1000u ? ui_msg10(s) \
+                       : __builtin_constant_p(ms) && (ms) % 100u == 0u && (ms) / 100u < 128u ? ui_msg_ds((s), (ms) / 100u) \
+                       : ui_msg_ms((s), (ms)))
 
 /* a palette switch waits for the bar line (#1196): the bar line loads another patch over the running one, so nothing edits
  * it meanwhile (the owner 2026-12-20). 1: the edit is refused, and the bar says so once a gesture (a refused edit more than

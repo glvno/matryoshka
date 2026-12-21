@@ -656,7 +656,7 @@ static void learn_knob(int32_t *st)
 static void tempo_change(int32_t bpm, int relative)
 {
     int panel = eng_find(T_FM1);
-    char m[16], num[8];
+    char m[16];
     if (sb_on) {
         int32_t c = relative ? bpm : bpm - (int32_t)sb.tempo;
         if (!cfg.midi_out) {                     /* (without MIDI OUT the editor hears nothing) */
@@ -683,8 +683,7 @@ static void tempo_change(int32_t bpm, int relative)
         eng_set_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
         m1_patch_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
     }
-    fmt_int(num, bpm);
-    put(put(m, MSG_TEMPO), num)[0] = 0;
+    put_int(put(m, MSG_TEMPO), bpm);
     if (!ctl_modern)                            /* (MODERN: the footer, GLO's TEMPO cap, the settings row, D-1945, D-1976) */
         ui_msg(m, 1000);
     ui_rows();
@@ -1082,7 +1081,7 @@ static void drum_bank_step(int32_t d)
         seq_row = (uint8_t)clampi(seq_row, 0, (int32_t)seq_bank_rows() - 1);
     ui_rows();             /* (the footer; the SEQ page's names and cells, the keys' lights) */
     (void)drum_bank_label(m);
-    q = m + str_len(m);
+    q = str_end(m);
     *q++ = ':';
     for (end = drum_shown(n, &i); i < end; i++) {
         drum_row_name(map, row, i, name);
@@ -1621,7 +1620,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 play_toggle();
             break;
         BF_CASE(BF_EDGES_OCTAVE) {                     /* (on release: D-245) */
-            char m[12], num[8], *q = m;
+            char m[12], *q = m;
             if (t & (1u << BTN_OCT_DOWN))
                 octave = octave > -3 ? octave - 1 : octave;
             if (t & (1u << BTN_OCT_UP))
@@ -1631,8 +1630,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             q = put(q, MSG_OCTAVE);
             if (octave > 0)
                 *q++ = '+';
-            fmt_int(num, octave);
-            put(q, num)[0] = 0;                     /* (put does not end the text) */
+            put_int(q, octave);
             if (!ctl_modern)                        /* (MODERN: +1 by the tempo, on STEPS by the track, D-1977) */
                 ui_msg(m, 1000);
             break;
@@ -1657,7 +1655,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 if ((p >> PANEL_BTN_ID[b] & 1u) && !(FIXED_BTNS >> b & 1u) && !panel_btn_job(b) && !fx_takes(b)
                     && !((page == PAGE_SEQ || page == PAGE_SONG) && (PANEL_BTN_ID[b] == BTN_ACC || PANEL_BTN_ID[b] == BTN_LFO))) {
                     char m[28];
-                    put(put(m, PANEL_BTN_NAME[b]), MSG_NOT_USED)[0] = 0;
+                    put_ab0(m, PANEL_BTN_NAME[b], MSG_NOT_USED);
                     ui_msg(m, NUDGE_MS);
                 }
                 if (p >> PANEL_BTN_ID[b] & 1u)
@@ -1753,7 +1751,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             bind_mark(HL_BTN[b]);
             hl_lock((uint32_t)b);
             memcpy(nm, &HL_NAMES[4u * (uint32_t)b], 4);
-            put(put(m, nm), " LOCKED: HOME AGAIN CLOSES")[0] = 0;
+            put_ab0(m, nm, " LOCKED: HOME AGAIN CLOSES");
             ui_msg(m, 2000);
             g1s.lock_until = msg_until;
             break;
@@ -2374,7 +2372,7 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         eng_harm_name((uint32_t)chord_due, name);
         chord_due = -1;
         if (!help_on) {
-            put(put(m, str_len(name) + sizeof MSG_CHORD - 1u > 26u ? "" : MSG_CHORD), name[0] ? name : MSG_CHORD_NONE)[0] = 0;   /* (at
+            put_ab0(m, str_len(name) + sizeof MSG_CHORD - 1u > 26u ? "" : MSG_CHORD, name[0] ? name : MSG_CHORD_NONE);   /* (at
                                                      * most 26 characters, D-249: a name too long for CHORD: before it, such
                                                      * as MAJ ADD2 ADD4 ADD9 INV3, shows alone) */
             ui_msg(m, NUDGE_MS);
@@ -2405,9 +2403,9 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             for (k = 0; k < n && eng_type(t[k]) == T_NOUT; k++)
                 ;
             if ((sc = n && k == n))
-                put(name, MSG_SIDECHAIN_OUT)[0] = 0;
+                put0(name, MSG_SIDECHAIN_OUT);
             else if (!m1_panel_label(b, name))
-                put(name, PANEL_BTN_NAME[b])[0] = 0;
+                put0(name, PANEL_BTN_NAME[b]);
             q = put(q, name);
             q = put(q, panel_lights() >> b & 1u ? MSG_ON : MSG_OFF);
             if (sc && panel_lights() >> b & 1u) {   /* and where its messages go now (D-1464): what is connected */
@@ -2416,7 +2414,7 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
                 if (d & MIDI_OUT_USB)
                     q = put(q, MSG_TO_USB);
                 if (d & (MIDI_OUT_BT | MIDI_OUT_LINK))
-                    q = put(put(q, d & MIDI_OUT_USB ? MSG_TO_AND : ""), d & MIDI_OUT_LINK ? MSG_TO_LINK : MSG_TO_BT);
+                    q = put_ab(q, d & MIDI_OUT_USB ? MSG_TO_AND : "", d & MIDI_OUT_LINK ? MSG_TO_LINK : MSG_TO_BT);
                 if (!d)
                     q = put(q, MSG_TO_NONE);
             }
