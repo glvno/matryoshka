@@ -750,6 +750,8 @@ static void panel_encoders(int32_t *st)
     if (ctl_modern && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6])) {
         hl_combo(HL_BAR);                           /* a button held + a knob: its held layer keeps its bar alone (held_ui.c,
                                                      * D-1901; HOME's palette goes, the knob does its job, #1196) */
+        if (st[1] | st[2] | st[3] | st[4] | st[5])
+            hl_glo_knob();                          /* (GLO held: its bar, so the setting moved shows) */
         keys_knob();
     }
     else if ((panel_held >> BTN_HOME & 1u) && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
@@ -1299,6 +1301,12 @@ static void ctl_switched(void)
 
 /* MODERN: a key held on the roll is a note, not a step: K1..K4 and ARP then do nothing, and the bar says how to select a
  * step, once while keys are held (the owner 2026-12-20, D-2036) */
+/* MODERN: a knob that turns nothing says why, once a gesture: not again while the same words still show (D-2004) */
+static void knob_say(const char *m)
+{
+    if (!(msg_until && fm1_ms < msg_until && str_eq(msg_text, m)))
+        ui_msg(m, NUDGE_MS);
+}
 static void step_where(void)
 {
     if (!step_where_said) {
@@ -1691,8 +1699,10 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
                 oct_used |= (uint8_t)(panel_held & OCT_BTNS);   /* (an OCT held as long: its release no octave either) */
             ring_poll();
             erase_poll();
-            if (!((panel_held | lay_lock_bit) & PAGER_BTNS))
+            if (!((panel_held | lay_lock_bit) & PAGER_BTNS) && g1s.verb_pg) {
                 g1s.verb_pg = 0;
+                leds_octave();                      /* (the OCT lights back to the octave or the bank) */
+            }
             break;
         BF_CASE(BF_EDGES_PAGE_KEYS) {                  /* OCT under a held verb: its keys' next things (D-1919), its key side at
                                                      * once; the verbs held are used (their release does nothing) */
@@ -1700,6 +1710,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             uint32_t b;
             if (v >= 0 && v <= 3)
                 g1s.verb_pg = (uint8_t)v;
+            leds_octave();                          /* (the keys' page on the OCT lights, as a kit's bank, D-1495) */
             for (b = 0; b < 14u; b++)
                 if ((panel_held >> b & 1u) && (PAGER_BTNS >> b & 1u))
                     bind_mark(b);
@@ -1707,6 +1718,13 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             break;
         }
         BF_CASE(BF_EDGES_STEP_WHERE) step_where(); break;   /* (MODERN: a key held on the roll + ARP, D-2036) */
+        BF_CASE(BF_EDGES_NONE)                       /* (MODERN: FX or LFO on STEPS or SONG, where they have no job (LFO in
+                                                     * step record is the rest, above): where they work, D-2004) */
+            if (ctl_modern && (t & (1u << BTN_ACC | (sr_on ? 0u : 1u << BTN_LFO))))
+                ui_msg(t >> BTN_ACC & 1u ? MSG_FX_WHERE_M : MSG_LFO_WHERE_M, NUDGE_MS);
+            else if (ctl_modern && (t & OCT_BTNS))  /* (OCT let go in the settings: the octave is the pages') */
+                ui_msg(MSG_OCT_WHERE_M, NUDGE_MS);
+            break;
         BF_CASE(BF_EDGES_ARP_FILL)                   /* ARP on the sequencer's sets (G1): the fill while it is down (a latched
                                                      * one held again is a held one); its press's time for its release */
             if (clear_took_arp)
@@ -2028,8 +2046,11 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                         bind_mark(ctl_modern ? BTN_HOME : BTN_SEQ);   /* (the erase's held button: its release does nothing) */
                     continue;
                 }
-                if ((rr = pages_turn(k, c, fast, fine, &mod, &par, &v)) < 0)
+                if ((rr = pages_turn(k, c, fast, fine, &mod, &par, &v)) < 0) {
+                    if (ctl_modern)
+                        knob_say(MSG_NO_ROW_M);     /* (no row on this knob here, D-1940's dash) */
                     continue;
+                }
                 if (rr == 2) {                      /* the menu: an FM-1 setting (pages_turn set it) */
                     ui_rows();
                     continue;
@@ -2232,8 +2253,10 @@ static void panel_edges(uint32_t p, uint32_t rel)
                                                      * no verb held, its keys back on their first page, so the keys play
                                                      * under the card (D-245, D-1919) */
             ring_card();
-            if (!(panel_held & PAGER_BTNS))
+            if (!(panel_held & PAGER_BTNS) && g1s.verb_pg) {
                 g1s.verb_pg = 0;
+                leds_octave();
+            }
         }
         help_edges(p, rel, pair);
         return;
@@ -2507,9 +2530,15 @@ static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm
     }
     batt_draw();                                    /* the battery's cell, LOW BATTERY, its menu row (menu.c) */
 }
+static uint8_t fill_lit;                            /* MODERN: ARP's light shows a fill (ui.c panel_lights) */
+static uint32_t msg_sig;                            /* MODERN: the header under the message on show (head_sig, D-2042) */
 static void panel_draw_now(void)
 {
     int win;
+    if (ctl_modern && (seq_fill != 0) != fill_lit) {   /* (a fill begun or ended: ARP's light follows) */
+        fill_lit ^= 1u;
+        leds_panel();
+    }
     if (hl_b == HL_NONE && hs_want())               /* (MODERN: a step taken in hand this pass: its bar opens before the page
                                                      * draws, so the frame shows it and not the grid's hint under it) */
         (void)hl_poll();
@@ -2523,6 +2552,16 @@ static void panel_draw_now(void)
     help_follow();                                  /* a card first (help_ui.c), then the page: under it, a dim frame */
     if (help_due)
         help_draw();
+    if (ctl_modern && msg_until && msg_until != g1s.ring_until && !help_on) {   /* a message ends when the header it covers
+                                                     * changes: the header as the page shows it, taken at the first draw
+                                                     * after the message, so the gesture's own change stays under it (D-2042) */
+        uint32_t s = head_sig();
+        if (msg_sig_due)
+            msg_sig = s;
+        else if (s != msg_sig)
+            msg_until = fm1_ms;
+        msg_sig_due = 0;
+    }
     if (msg_until && fm1_ms >= msg_until) {
         if (msg_then) {                             /* (a message that follows it: main.c's FACTORY SOUNDS MISSING, #915) */
             ui_msg(msg_then, msg_then_ms);

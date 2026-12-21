@@ -31,6 +31,12 @@
 #define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
 #define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS, and on STEPS with one track; PLAY held + a black key picks the pattern (D-2004) */
 #define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"          /* MODERN: the same with PLAY held already (D-2004) */
+#define MSG_FX_WHERE_M "FX: ON A DEVICE PAGE"               /* MODERN: FX on STEPS or SONG, where it has no job (D-2004) */
+#define MSG_LFO_WHERE_M "LFO: ON A DEVICE PAGE"             /* .. LFO the same (step record's rest aside) */
+#define MSG_OCT_WHERE_M "OCTAVE: ON THE PAGES"               /* MODERN: OCT let go in the settings, where it changes nothing */
+#define MSG_BARS_M "BARS IS THE SONG'S LENGTH"              /* MODERN: SONG's K4, under its BARS cap, turns nothing */
+#define MSG_NO_ROW_M "NO ROW ON THIS KNOB HERE"             /* MODERN: K1..K4 with nothing on them on this page */
+#define MSG_LOCK_PAGES_M "SELECT: LOCK PAGES"               /* MODERN: ALGO on a selected step's stop of one page */
 #define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
 #define MSG_COPY_WHERE_M "COPY PATTERNS: ON TRACKS"    /* MODERN: SAVE held + a white key with no copy here (D-2032) */
 #define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
@@ -104,6 +110,7 @@
 #define MSG_ASK_DONT "DON'T SAVE"
 #define MSG_ASK_CANCEL "CANCEL"
 #define MSG_ASK_KEYS "THE KEYS STILL PLAY"
+#define MSG_ASK_BLACK_M "THE BLACK KEYS STILL PLAY"     /* MODERN, a drum grid on STEPS: its white keys do nothing then */
 
 /* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
  * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */

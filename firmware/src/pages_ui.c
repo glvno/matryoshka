@@ -1832,6 +1832,17 @@ static void head_draw(int whole)
 /* the header's band is the page's (no message, no OVERLOAD or LOAD ERR, no palette switch waiting: ui.c's NEXT bar) */
 static int head_free(void) { return !msg_until && !eng_overload && !load_err && pal_next == PAL_NONE; }
 
+/* MODERN: a signature of the header as the page would draw it now (D-2042: a message ends when what it covers changes) */
+static uint32_t head_sig(void)
+{
+    head_t h;
+    uint32_t i, m = page;
+    head_layout(&h);
+    for (i = 0; i < sizeof h; i++)
+        m = m * 33u + ((const uint8_t *)&h)[i];
+    return m;
+}
+
 /* MODERN's messages (D-1976): the header's second and third sections turn ivory and hold the message, one line or two
  * (cut after ':', '?' or '.', else at the last space that fits), a FONT_S em after the chevron's point; the first section
  * stays as it is, so the device or track and its ARM / REC stay on screen (STEPS: the track takes the first section
@@ -1870,6 +1881,17 @@ static int msg_slot(const char *s)
     head_layout(&h);
     if (h.mode != HM_DEV)
         return 0;
+    if (msg_head) {                                     /* (a note, ui_note: the first section names it, the rest stays) */
+        put(h.a, s)[0] = 0;
+        h.off = (uint8_t)(msg_head - 1u);
+        head_widths(&h);
+        head_out(&h, 0, 240);
+        hd_drawn = h;
+        hd_drawn.b[0] = 1;                              /* (its end draws the header whole: msg_x0 0) */
+        hd_ok = 1;
+        msg_x0 = 0;
+        return 1;
+    }
     h.b[0] = 0;                                         /* (the names it covers are not drawn under it: the screen's text
                                                          * would list them) */
     if (h.xd > (int32_t)(104u * 16u)) {                 /* (a long first name gives the message its share back) */

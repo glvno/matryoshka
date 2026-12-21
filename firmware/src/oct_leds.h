@@ -12,7 +12,8 @@ static void leds_octave(void)
 {
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
     uint32_t b, n = page == 0 || page == PAGE_ENV ? drum_rows_now(map, row) : 0u;
-    int32_t s = n > DRUM_KEYS ? (int32_t)drum_bank_in(n) : octave;
+    int32_t s = ctl_modern && g1s.verb_pg ? (int32_t)g1s.verb_pg   /* (MODERN: a held verb's keys page, OCT under it, D-1919) */
+              : n > DRUM_KEYS ? (int32_t)drum_bank_in(n) : octave;
     uint32_t m = (uint32_t)(s < 0 ? -s : s);
     for (b = 0; b < 2u; b++) {                      /* BTN_OCT_DOWN 0, BTN_OCT_UP 1 */
         uint32_t lv = (b ? s > 0 : s < 0) ? m : 0u;

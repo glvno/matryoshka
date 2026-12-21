@@ -539,7 +539,8 @@ static void help_ask_draw(void)
     for (i = 0; i < 3u; i++)
         help_row(HC_X0 + 40u, HC_M + 100u + i * 24u, R[i], HC_X0 + 96u, 1);
     lcd_fill(HC_X0, HC_M + 174u, HC_W - 16u, 1, P_TRACK);
-    text_bc(&FONT_S, HC_IX, HC_M + 182u, MSG_ASK_KEYS, P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, HC_M + 182u, ctl_modern && page == PAGE_SEQ && seq_map() >= 0 ? MSG_ASK_BLACK_M : MSG_ASK_KEYS,
+            P_DIM, P_PANEL, HC_IW, TA_CENTER);       /* (MODERN's drum grid: its white keys are steps, D-1496) */
 }
 
 /* the card, as help_due asks (panel.c panel_draw, before the page's own drawing) */
