@@ -171,7 +171,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     cats: [
       // (notesHash takes the selected row's timing: a drum row's key picks another row, row_pick)
       { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'step_accent', 'clear_pattern', 'sr_clear_pattern', 'ring_clear', 'hand_note', 'clear_all'],
-        may: ['step_tie', 'row_pick', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.micro', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
+        may: ['step_tie', 'row_pick', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
           'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'keys.sr_note', 'sr_chord', 'keys.erase_key'],
         // (REC + a key in a take: its notes go as the playhead passes them, whatever happens meanwhile)
         mayIf: (k, c) => !['', 'none'].includes(stateOf(k, c, 'erase')) },
@@ -185,7 +185,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
       { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm_ring'], may: ['ring_clear', 'edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick', 'keys.dev_key'] },
       { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [],
-        may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset', 'edges.micro',
+        may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset',
           'knobs.device_preset', 'keys.dev_key'] },
       // (S8: a palette place saved)
       { name: 'palette saved', changed: (a, b) => a.palSaved !== b.palSaved, must: ['pal_save'], may: [] },

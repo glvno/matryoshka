@@ -39,10 +39,10 @@ describe('the controls table (#553)', () => {
     const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
     expect(rowsOf('classic')).toBe(CONTROLS);
     for (const gone of ['out-35mm', 'seq', 'sr-lock-pages', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode',
-      'song-page', 'song-back', 'song-play', 'song-delete', 'song-pattern', 'song-add']) expect(ids.has(gone), gone).toBe(false);
+      'song-page', 'song-back', 'song-play', 'song-delete', 'song-pattern', 'song-add', 'held-micro']) expect(ids.has(gone), gone).toBe(false);
     for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page', 'hand', 'lock-devices', 'track-page',
       'tracks-page', 'tracks-back', 'song-pages', 'song-cursor-key', 'song-pattern-key', 'song-pen']) expect(ids.has(own), own).toBe(true);
-    for (const kept of ['held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
+    for (const kept of ['held-velocity', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
     // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS (D-1981); SELECT
     // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; ENV held + PRESET the patches;

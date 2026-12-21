@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **MODERN: an OCT tapped with a drum step held or selected changes the octave** ([D-2044](docs/ledger/device-ui.md#D-2044)). Micro timing is now set only with OCT- held and K1, on every grid and in step record, so tapping OCT never edits a pattern.
 - **Fixed (MODERN): a locked layer's message and the screen behind it update at once** ([D-2042](docs/ledger/device-ui.md#D-2042)). The message that locking a layer shows (SEL LOCKED: HOME AGAIN CLOSES) now goes when HOME closes the layer, and when any knob, key or button is used. Before, it stayed for 2 seconds and hid header changes such as the song PRESET picks on SONG. On the piano roll, SEL and a black key now show the chosen pitch at once. A held layer that closes while the page changes no longer leaves part of the page out of date.
 - **Fixed (MODERN): PRESET turned while PLAY is held says PATTERNS: BLACK KEYS** ([D-2004](docs/ledger/device-ui.md#D-2004)). On TRACKS, and on STEPS with one track, PRESET picks no pattern. With PLAY already held it now says to press a black key, instead of PATTERNS: HOLD PLAY.
 - **Fixed (MODERN): a key held on a selected roll step no longer deletes its note** ([D-2008](docs/ledger/device-ui.md#D-2008)). With a step selected on the piano roll, a key now adds or deletes its note when it is let go after a tap. A key held while ARP is pressed or a knob is turned does neither, so holding the step's lit key and pressing ARP ratchets the note. Before, the note was deleted as soon as its key went down.

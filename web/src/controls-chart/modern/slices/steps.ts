@@ -36,7 +36,6 @@ export function steps(a: Alphabet): Slice {
   const hand: Guard = `step:${hands.join('|')}`;
   const taken = (e: string): Guard => `#taken@${e}`;
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
-  const octs = a.buttons.filter((b) => b === 'OCT-' || b === 'OCT+');
   const has = (b: string) => a.buttons.includes(b);
   /** knob n lets go of the step held or in hand: EDIT's K4 SIZE doubling the pattern (its first four, or no pattern store),
    *  EDIT's K1 LOAD (ALGO turned under EDIT, a pattern store) */
@@ -95,8 +94,7 @@ export function steps(a: Alphabet): Slice {
           { on: 'turn K1', from: [`held.${w}.moved`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.used` },
         ]),
       ] : []),
-      // OCT on it: its micro timing; ARP on it: its ratchet (seq_timing marks it)
-      ...octs.flatMap((o): Transition[] => whites.map((w) => ({ on: `release ${o}`, from: [`held.${w}`], if: fires('edges.micro', `release ${o}`), to: `held.${w}.used` }))),
+      // ARP on it: its ratchet (seq_timing marks it; an OCT tapped is the octave, D-2044)
       ...(a.buttons.includes('ARP') ? whites.map((w): Transition => ({ on: 'press ARP', from: [`held.${w}`], if: fires('edges.ratchet_btn', 'press ARP'), to: `held.${w}.used` })) : []),
       ...(a.buttons.includes('HOME') ? [{ on: 'release HOME', from: hands, if: fires('edges.hand_drop', 'release HOME'), to: 'none' }] : []),
       // a take begun or ended on the roll (S6): its keyboard comes or goes, the step held or in hand let go (seq_poll)
