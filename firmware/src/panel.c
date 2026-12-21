@@ -41,12 +41,16 @@ static uint8_t home_turned;                   /* PRESET turned the patch, or K1.
                                                * not go back (#395, #340) */
 /* OCT- and OCT+ act when let go (D-245): a release changes the octave or the step page only if the other OCT was not
  * pressed while it was held; both down opens the controls sheet. The bits (matrix ids 0, 1) of the OCTs whose release
- * does nothing; MODERN's SAVE and GLO used since their press (OU_*: their release then does nothing of its own) */
+ * does nothing; MODERN's SAVE and GLO used since their press (OU_*: their release then does nothing of its own); OU_KEYS,
+ * MODERN: the held keys used since the first went down (a button pressed, a knob turned, or a key taken by a row of
+ * the layout), so a key let go on the roll's selected step adds or deletes nothing (the cancel rule, D-1917, D-2008) */
 static uint8_t oct_used;
 static uint32_t oct_t0;                             /* MODERN: fm1_ms of the last OCT press, a card up or not (held past
                                                      * HL_VIEW_MS: used) */
+#define OU_KEYS 0x20u
 #define OU_SAVE 0x40u
 #define OU_GLO 0x80u
+static void keys_knob(void);                        /* (below) */
 
 static const uint8_t PANEL_BTN_ID[ENG_PANEL_BUTTONS] = {2, 3, 4, 5, 6, 7, 10};   /* (SEQ 11 and REC 13: the step page, seq_ui.c) */
 
@@ -717,6 +721,12 @@ static __attribute__((noinline)) void tap_tempo(void)
     span = tap_ms[tap_n - 1u] - tap_ms[0];
     tempo_change((int32_t)((60000u * (tap_n - 1u) + span / 2u) / (span ? span : 1u)), 0);
 }
+/* MODERN: PRESET where it picks no pattern (TRACKS, STEPS with one track) says where the patterns are: PATTERNS: HOLD PLAY,
+ * or with PLAY held already PATTERNS: BLACK KEYS (D-2004) */
+static void patterns_where(uint32_t ms)
+{
+    ui_msg((panel_held >> BTN_PLAY & 1u) ? MSG_PATTERNS_KEYS_M : MSG_PATTERNS_M, ms);
+}
 static void bind_knobs(int32_t *st);                /* (the layout's knobs, keys and buttons: below) */
 static int bind_keys(uint32_t n, int down);
 /* the encoders turned: st[0..6] = SELECT, ALGO, K1..K4, PRESET (clicks since the last call; the array is used up) */
@@ -737,9 +747,11 @@ static void panel_encoders(int32_t *st)
         help_knobs_turn(st[0], st[1]);
         return;
     }
-    if (ctl_modern && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
+    if (ctl_modern && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6])) {
         hl_combo(HL_BAR);                           /* a button held + a knob: its held layer keeps its bar alone (held_ui.c,
                                                      * D-1901; HOME's palette goes, the knob does its job, #1196) */
+        keys_knob();
+    }
     else if ((panel_held >> BTN_HOME & 1u) && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         pal_combo();                                /* CLASSIC: HOME held + a knob (fine K1..K4, PRESET's patches): the palette's
                                                      * overview goes, the knob does its job (#1196) */
@@ -794,6 +806,12 @@ static uint8_t rec_held_used;                    /* REC is held and a black key 
 /* the keys as the panel last took them (bit n: key n down) */
 static uint32_t keys_now;
 static uint8_t step_where_said;                  /* MODERN: SELECT A STEP said in this held keys' gesture (D-2036) */
+/* keys held + a knob: their release on the roll's selected step edits nothing (OU_KEYS) */
+static void keys_knob(void)
+{
+    if (keys_now)
+        oct_used |= OU_KEYS;
+}
 /* every key edge the panel takes goes to the editor (#549: KEYS_NOW, main.c), so its copy of the panel logic takes the
  * same keys; a build without the hook (the FM-1 tab's copy, the host tests) reports nothing */
 #ifdef M1_KEYS_NOW
@@ -820,6 +838,8 @@ static int panel_key(uint32_t n, int down, int quick)
     keys_now ^= bit;
     if (!keys_now)
         step_where_said = 0;                        /* (the keys all let go: the next held key's gesture says it again) */
+    else if (keys_now == bit && down)
+        oct_used &= (uint8_t)~OU_KEYS;              /* (a new gesture) */
     m1_keys_now(n, down);
     if (down && ctl_modern)
         hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
@@ -832,12 +852,17 @@ static int panel_key(uint32_t n, int down, int quick)
     if (down && sb_on && !cfg.midi_out && !help_on && !(panel_held >> BTN_HOME & 1u))
         sb_mout_due = 1;                            /* (sandbox mode: the note reaches nothing; panel_status nudges, D-228) */
     eng_midi_channel(cfg.ch);
-    if (bind_keys(n, down))                        /* a key with a button held (the layout's) */
+    if (bind_keys(n, down)) {                       /* a key with a button held (the layout's) */
+        if (down && ctl_modern)
+            oct_used |= OU_KEYS;                    /* (a key a row took: the gesture used, D-1917) */
         return 1;
+    }
     if (ctl_modern && hand_on() && hc_roll() && (down || !((key_sounding | key_chord) & bit))) {   /* MODERN: a step in hand on
                                                     * the roll, a key adds its pitch to the step or deletes it (an added
-                                                    * note heard once), as REC + a key in step record (the owner 2026-12-19) */
-        if (down && !pal_refuse()) {
+                                                    * note heard once), as REC + a key in step record (the owner 2026-12-19),
+                                                    * when it is let go after a tap: held while anything else was used, it
+                                                    * does neither (OU_KEYS, D-1917, D-2008) */
+        if (!down && !(oct_used & OU_KEYS) && !pal_refuse()) {
             sr_pitch_edit(seq_module(), n, (uint32_t)seq_held);
             ui_rows();
         }
@@ -1237,6 +1262,7 @@ static void lay_unlock(int tapped)
     uint32_t b = bind_btn(lay_lock_bit);
     if (!lay_lock_bit)
         return;
+    lay_msg_end();
     lay_lock_bit = 0;
     panel_held &= ~(1u << b);
     if (tapped)
@@ -1729,6 +1755,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
             memcpy(nm, &HL_NAMES[4u * (uint32_t)b], 4);
             put(put(m, nm), " LOCKED: HOME AGAIN CLOSES")[0] = 0;
             ui_msg(m, 2000);
+            g1s.lock_until = msg_until;
             break;
         }
         BF_CASE(BF_EDGES_UNDO_ONLY) seq_undo_only(0); break;
@@ -1790,7 +1817,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        BF_CASE(BF_KNOBS_NO_PRESETS) ui_msg(MSG_PATTERNS_M, 1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
+        BF_CASE(BF_KNOBS_NO_PRESETS) patterns_where(1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
                                                      * black key picks the pattern there) */
         BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS the track, SONG the song, D-1997) */
         BF_CASE(BF_KNOBS_DEVICE_PRESET)              /* the focused device's presets (#198; a module has none), loaded as it
@@ -2131,6 +2158,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
     uint32_t oct_rel;
     int pair = 0;
     panel_patch_follow();
+    if (ctl_modern && keys_now && p)
+        oct_used |= OU_KEYS;                        /* (keys held + a button: their release on the selected step edits nothing) */
     if (lay_lock_bit) {                             /* MODERN: a layer locked open (#552): its button counts as held; its own
                                                      * release is not one, its tap closes it */
         panel_held |= lay_lock_bit;
@@ -2480,6 +2509,7 @@ static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm
 }
 static void panel_draw_now(void)
 {
+    int win;
     if (hl_b == HL_NONE && hs_want())               /* (MODERN: a step taken in hand this pass: its bar opens before the page
                                                      * draws, so the frame shows it and not the grid's hint under it) */
         (void)hl_poll();
@@ -2500,18 +2530,7 @@ static void panel_draw_now(void)
         } else
             ui_msg_clear();
     }
-    if (lcd_win_due) {                              /* a held layer's side went or shrank (held_ui.c hl_set, D-1972): the
-                                                     * page where it was, alone (a whole redraw due: that) */
-        if (!ui_full && !booting) {
-            lcd_win = 1;
-            view_draw(1);
-            lcd_win = 0;
-        }
-        lcd_win_due = 0;
-        lcd_win_kx = 240u;
-        lcd_win_ky1 = OVL_SY0;
-        lcd_win_by = 240u;
-    }
+    win = lcd_win_due && !ui_full && !booting;     /* (a whole redraw due: that instead) */
     if (ui_full) {                                  /* (a message still on show, such as the boot's, stays) */
         uint32_t left = msg_until && fm1_ms < msg_until ? msg_until - fm1_ms : 0u;
         ui_full = 0;
@@ -2528,6 +2547,20 @@ static void panel_draw_now(void)
         ui_dirty = 0;
         view_draw(full);
         leds_octave();                              /* (the bank, the page, the focus or the patch may have changed) */
+    }
+    if (lcd_win_due) {                              /* a held layer's side went or shrank (held_ui.c hl_set, D-1972): the
+                                                     * page where it was, alone, after the page's own changes: the window
+                                                     * draws the page's lines as drawn, so one changed this pass, drawn
+                                                     * through it first, stayed old outside it */
+        if (win) {
+            lcd_win = 1;
+            view_draw(1);
+            lcd_win = 0;
+        }
+        lcd_win_due = 0;
+        lcd_win_kx = 240u;
+        lcd_win_ky1 = OVL_SY0;
+        lcd_win_by = 240u;
     }
     if (ctl_modern && !help_on)
         toast_over();                               /* (PRESET's toast over STEPS and SONG, after their draw, D-1934) */
