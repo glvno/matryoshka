@@ -6,15 +6,15 @@
 //   it is let go), another becomes the selected row's, a place past the last adds entries up to it;
 // - SEL + a white key takes its entry in hand (song_hand_take, the same key again lets it go; HOME too); SELECT moves it a
 //   place on, to the last;
-// - SAVE + a white key copies the entry touched last there (song_copy_to);
+// - SAVE + a white key copies the entry in hand there (song_copy_to), SAVE + a black key the selected row's pattern to row
+//   n's, the row then the copy (seq_copy_key); in a take neither;
 // - SEQ + REC asks to clear the song, REC again within 3 s clears it (song_del_press), anything else cancels;
 // - REC tapped records a take of the patterns played (song_take_tap, D-1995): stopped, the transport starts; REC again, a
 //   stop or leaving the page ends it. In a take the white keys, SEL + a key, PLAY + a key and PRESET do nothing.
 // What a key does depends on the song's content, which is data: @w1 @w2 (W1's, W2's entry exists), @w1Row @w2Row (.. and
-// is the selected row's pattern: a switch deletes it), @more (an entry after W2's), @copy1 @copy2 (SAVE + W1, W2 copies:
-// the entry touched last exists and is another), @past16 (the song reaches the entries OCT under SEL or SAVE turns the
+// is the selected row's pattern: a switch deletes it), @more (an entry after W2's), @past16 (the song reaches the entries OCT under SEL or SAVE turns the
 // white keys to). The agreement run knows them for its fixture's song until the first edit
-// (`edit`: a switch, a copy, the clear, a take's first entry, another selected row); it tests no transition after that.
+// (`edit`: a switch, a copy (taken as a change whenever an entry is in hand), the clear, a take's first entry, another selected row); it tests no transition after that.
 // The knobs (song_knobs_m): K1 moves the target (the entry held, else the one in hand) a place on, to the last; with no
 // target it turns the selected row. K2 (SHIFT) stands for K3 (TIMES): both edit the target. K1, K2 and K3 use an entry
 // held, also where K1 cannot move it. K4 does nothing (its cap reads BARS). SONG's charts have K1 and K4 besides the
@@ -139,7 +139,7 @@ export function song(a: Alphabet): Slice {
     on: [
       ...KS.flatMap(([w]): Transition[] => [
         { on: `up ${w}`, from: ['no'], if: `sheld:${w}`, to: 'yes' },
-        { on: `down ${w}`, from: ['no'], if: and(fires('keys.copy_key', `down ${w}`), or(and('verb:p0', `@copy${w === W1 ? 1 : 2}`), and('!verb:p0', '@past16'))), to: 'yes' },
+        { on: `down ${w}`, from: ['no'], if: and(fires('keys.copy_key', `down ${w}`), '!shand:none', noTake), to: 'yes' },
       ]),
       ...(has('REC') ? [
         ...(has('SEQ') ? [{ on: 'press REC', from: ['no'], if: clears, to: 'yes' }] : []),
@@ -147,7 +147,8 @@ export function song(a: Alphabet): Slice {
       ] : []),
       ...(sel ? [{ on: 'turn SELECT', from: ['no'], if: and(songKnob('SELECT'), noTarget), to: 'yes' }] : []),
       ...(k1 ? [{ on: 'turn K1', from: ['no'], if: and(songKnob('K1'), or(noTarget, not(k1Stays))), to: 'yes' }] : []),
-      ...(B1 ? [{ on: `down ${B1}`, from: ['no'], if: fires('keys.song_key', `down ${B1}`), to: 'yes' }] : []),
+      ...(B1 ? [{ on: `down ${B1}`, from: ['no'], if: fires('keys.song_key', `down ${B1}`), to: 'yes' },
+        { on: `down ${B1}`, from: ['no'], if: and(fires('keys.pattern_copy', `down ${B1}`), noTake), to: 'yes' }] : []),
     ],
   };
 
@@ -183,6 +184,6 @@ export function song(a: Alphabet): Slice {
       back: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' } },
     leave: { shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
     quiet: and('sheld:none', 'sdel:idle'),
-    conds: ['w1', 'w2', 'w1Row', 'w2Row', 'more', 'copy1', 'copy2', 'past16'],
+    conds: ['w1', 'w2', 'w1Row', 'w2Row', 'more', 'past16'],
   };
 }

@@ -577,17 +577,18 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     if (!row)
         return KM_SAME;
     if (white) {
-        if (page == PAGE_SONG || page == PAGE_ENV) {   /* SONG: entry k of the 16 the cursor is among (SAVE: one past the
-                                                     * last adds one); TRACKS: pattern k */
-            if (page == PAGE_SONG && (k = song_key(i, white)) >= song_len() + (hl_b == HL_SAVE))
+        if (page == PAGE_SONG) {                    /* SONG: entry k of the 16 the cursor is among (SAVE: one past the
+                                                     * last adds one) */
+            if ((k = song_key(i, white)) >= song_len() + (hl_b == HL_SAVE))
                 return KM_NONE;
-            put2(put(s, page == PAGE_SONG ? "E" : "P"), k + 1)[0] = 0;
+            put2(put(s, "E"), k + 1)[0] = 0;
         } else
             fmt_int(put(s, "step "), seq_pg * 16 + k + 1);   /* a drum grid's steps (REC, SAVE, FX) */
         return KM_PLAIN;
     }
-    if (hl_b == HL_PLAY && page && page != PAGE_SONG) {   /* STEPS, TRACKS: pattern k (PLAY: it plays next, the owner
-                                                     * 2026-12-18), the one playing lit, one the track has not got dim */
+    if ((hl_b == HL_PLAY || hl_b == HL_SAVE) && page && page != PAGE_SONG) {   /* STEPS, TRACKS: pattern k (PLAY: it plays
+                                                     * next, the owner 2026-12-18; SAVE: copied to it), the one playing lit,
+                                                     * one the track has not got dim */
         if (k >= (int)ENG_PATTERNS)
             return KM_NONE;
         put2(put(s, "P"), k + 1)[0] = 0;

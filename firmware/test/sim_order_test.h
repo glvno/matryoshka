@@ -78,30 +78,31 @@ static void save_key_suite(void)
     sv = saved;
     held_down(BTN_SAVE, 50u);
     ct_key(ct_white(1), 1);
-    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: ON TRACKS");
+    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: BLACK KEYS");
     ct_key(ct_white(1), 0);
     held_up(BTN_SAVE);
     later(100u);
-    check("MODERN roll: SAVE held + a white key, let go at once: COPY PATTERNS: ON TRACKS, no note, and SAVE's release "
+    check("MODERN roll: SAVE held + a white key, let go at once: COPY PATTERNS: BLACK KEYS, no note, and SAVE's release "
           "saves nothing (D-1917, D-2004, #2048)", ok && saved == sv && seq_play_keys() && page == PAGE_SEQ);
     later(NUDGE_MS + 100u);
     held_down(BTN_SAVE, 50u);
     ct_key(ct_black(1), 1);
-    ok = !(key_sounding >> ct_black(1) & 1u) && msg_until && !strcmp(msg_text, "STORE PRESETS: ON DEVICES");
+    ok = !(key_sounding >> ct_black(1) & 1u) && msg_until && strstr(msg_text, MSG_COPIED_TO "P02") != 0;
     ct_key(ct_black(1), 0);
     held_up(BTN_SAVE);
     later(100u);
-    check("  SAVE held + a black key on STEPS: STORE PRESETS: ON DEVICES, no note, nothing saved", ok && saved == sv);
+    check("  SAVE held + black key 2 on the roll: the pattern copied to P02 and playing, no note, nothing saved (the owner "
+          "2026-12-20)", ok && saved == sv && eng_pattern() == 1);
     later(NUDGE_MS + 100u);
     page_show(0);
     later(NUDGE_MS + 100u);
     held_down(BTN_SAVE, 50u);
     ct_key(ct_white(1), 1);
-    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: ON TRACKS");
+    ok = !(key_sounding >> ct_white(1) & 1u) && msg_until && !strcmp(msg_text, "COPY PATTERNS: ON STEPS");
     ct_key(ct_white(1), 0);
     held_up(BTN_SAVE);
     later(100u);
-    check("  on a device page, SAVE held + a white key: the same, nothing saved", ok && saved == sv && page == 0u);
+    check("  on a device page, SAVE held + a white key: COPY PATTERNS: ON STEPS, nothing saved", ok && saved == sv && page == 0u);
     later(NUDGE_MS + 100u);
     tap(BTN_SAVE);
     later(NUDGE_MS + 100u);
@@ -264,6 +265,88 @@ static void hand_hold_suite(void)
     check("  both lit keys tapped together: both notes deleted", rf_count(k) == 0u && hand_on());
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
+    cfg.layout = 0;
+    ct_reset();
+}
+
+/* SAVE + a key on the sequencer's pages (the owner 2026-12-20): black key n copies the pattern on screen to pattern n on
+ * STEPS, TRACKS and SONG, as PLAY + black key n picks it; white key n copies only the selected step (a drum grid) or the
+ * selected entry (SONG); TRACKS' white keys copy nothing and say where patterns are copied */
+static void save_copy_suite(void)
+{
+    int mod, ok, row;
+    uint32_t note, s;
+    cfg.layout = 1;
+    if (ct_load("808 KIT")) {
+        check("MODERN SAVE copy: 808 KIT loads", 0);
+        return;
+    }
+    ct_seq(0, 0, 0);
+    later(NUDGE_MS + 100u);
+    mod = seq_module();
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_black(2), 1);
+    ct_key(ct_black(2), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("MODERN drum grid: SAVE + black key 3 copies the pattern to P03, which plays, every note with it", eng_pattern() == 2
+          && strstr(msg_text, "P01" MSG_COPIED_TO "P03") != 0 && eng_pattern_has((uint32_t)mod, 2));
+    later(1600u);
+    note = seq_grid_note(seq_map(), seq_row);
+    for (s = 0; s < 16u && eng_steps_note((uint32_t)mod, s, note); s++)
+        ;
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_white((int)s), 1);
+    ct_key(ct_white((int)s), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  SAVE + a white key, no step selected: SELECT A STEP: HOLD SEL, nothing copied (the step held last no longer "
+          "counts)", msg_until && !strcmp(msg_text, "SELECT A STEP: HOLD SEL") && !eng_steps_note((uint32_t)mod, s, note));
+    later(1600u);
+    held_down(BTN_SEL, 50u);
+    ct_key(ct_white(CT_STEP), 1);
+    ct_key(ct_white(CT_STEP), 0);
+    held_up(BTN_SEL);
+    later(100u);
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_white((int)s), 1);
+    ct_key(ct_white((int)s), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  step 3 selected, SAVE + that white key: its note copied to the step, the copy selected", eng_steps_note((uint32_t)mod,
+          s, note) != 0u && eng_steps_note((uint32_t)mod, CT_STEP, note) != 0u && seq_held == (int)s);
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    g1_set(2, 0);
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_white(1), 1);
+    ct_key(ct_white(1), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  TRACKS: SAVE + a white key copies nothing and says COPY PATTERNS: BLACK KEYS", eng_pattern() == 2 && msg_until
+          && !strcmp(msg_text, "COPY PATTERNS: BLACK KEYS"));
+    later(1600u);
+    held_down(BTN_SAVE, 50u);
+    ct_key(ct_black(4), 1);
+    ct_key(ct_black(4), 0);
+    held_up(BTN_SAVE);
+    later(100u);
+    check("  TRACKS: SAVE + black key 5 copies the pattern to P05", eng_pattern() == 4 && strstr(msg_text, "P03" MSG_COPIED_TO "P05") != 0);
+    later(1600u);
+    if (!ct_enter(HS_SONG, 0)) {
+        check("  SONG opens", 0);
+    } else {
+        int pat = eng_pattern();
+        row = song_row;
+        held_down(BTN_SAVE, 50u);
+        ct_key(ct_black(5), 1);
+        ct_key(ct_black(5), 0);
+        held_up(BTN_SAVE);
+        later(100u);
+        check("  SONG: SAVE + black key 6 copies the selected row's pattern to row 6's (P06), the row then P06, the pattern "
+              "playing as it was", song_row == (int)(song_bank_now() + 5u) && song_row != row && eng_pattern() == pat
+              && strstr(msg_text, MSG_COPIED_TO "P06") != 0);
+    }
     cfg.layout = 0;
     ct_reset();
 }

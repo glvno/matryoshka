@@ -1202,11 +1202,11 @@ static void held_suite(void)
           g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "on/off")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store"));
     g1_set(2, 0);
-    check("G1 on TRACKS: REC arm, SEL solo, SEQ mute (track n on the black keys), SAVE copy to (pattern n on the white keys)",
+    check("G1 on TRACKS: REC arm, SEL solo, SEQ mute (track n on the black keys), SAVE copy to (pattern n on the black keys)",
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "arm") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute") && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
     g1_set(3, 0);
-    check("G1 on STEPS (the drum grid): REC step rec, FX accent, SAVE copy to (step n on the white keys), SEL solo, SEQ mute (row n)",
+    check("G1 on STEPS (the drum grid): REC step rec, FX accent, SAVE copy (pattern n on the black keys, step n on the white), SEL solo, SEQ mute (row n)",
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "step rec") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "accent")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
@@ -1312,32 +1312,32 @@ static void held_suite(void)
     g1_set(2, 0);
     w = octave;
     held_down(BTN_SAVE, HL_VIEW_MS + 100u);
-    ok = hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P17");
+    ok = hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P09");
     tap(BTN_OCT_UP);
     later(100u);
-    check("G1: SAVE held on TRACKS + OCT+: its white keys patterns 17 .. (P17 shown, P01 gone), the octave as it was",
-          ok && g1s.verb_pg == 1u && hl_b == HL_SAVE && on_screen_whole("P17") && !on_screen_whole("P01") && octave == w);
+    check("G1: SAVE held on TRACKS + OCT+: its black keys patterns 9 .. (P09 shown, P01 gone), the octave as it was",
+          ok && g1s.verb_pg == 1u && hl_b == HL_SAVE && on_screen_whole("P09") && !on_screen_whole("P01") && octave == w);
     tap(BTN_OCT_DOWN);
     tap(BTN_OCT_DOWN);
     later(100u);
-    check("  OCT- twice: back to the first 16, and no further (P01)", g1s.verb_pg == 0u && on_screen_whole("P01") && octave == w);
+    check("  OCT- twice: back to the first 8, and no further (P01)", g1s.verb_pg == 0u && on_screen_whole("P01") && octave == w);
     tap(BTN_OCT_UP);
     later(100u);
-    ct_key(ct_white(0), 1);                             /* SAVE + white key 1 on the second 16: pattern 17 */
-    ct_key(ct_white(0), 0);
-    check("  SAVE + white key 1 there: the pattern copied to P17", strstr(msg_text, "P17") != 0);
+    ct_key(ct_black(0), 1);                             /* SAVE + black key 1 on the second 8: pattern 9 */
+    ct_key(ct_black(0), 0);
+    check("  SAVE + black key 1 there: the pattern copied to P09", strstr(msg_text, "P09") != 0);
     w = (uint32_t)eng_pattern();
-    ct_key(ct_white(0), 1);                             /* .. again: P17 is the pattern showing, a copy onto itself */
-    ct_key(ct_white(0), 0);
-    check("  SAVE + white key 1 again (P17 shows): nothing copied, the bar says P17 is the pattern showing, not ALL 64 "
-          "PATTERNS USED", (uint32_t)eng_pattern() == w && w == 16u && strstr(msg_text, "P17" MSG_COPY_SELF) != 0
+    ct_key(ct_black(0), 1);                             /* .. again: P09 is the pattern showing, a copy onto itself */
+    ct_key(ct_black(0), 0);
+    check("  SAVE + black key 1 again (P09 shows): nothing copied, the bar says P09 is the pattern showing, not ALL 64 "
+          "PATTERNS USED", (uint32_t)eng_pattern() == w && w == 8u && strstr(msg_text, "P09" MSG_COPY_SELF) != 0
           && !strstr(msg_text, MSG_ALL_USED));
     sv = (uint32_t)saved;
     held_up(BTN_SAVE);
     later(100u);
     check("  SAVE let go: its keys back on their first page; nothing saved (it was used)", g1s.verb_pg == 0u && (uint32_t)saved == sv);
     held_down(BTN_SAVE, HL_VIEW_MS + 100u);
-    check("  SAVE held again: P01 on its first white key", hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P17"));
+    check("  SAVE held again: P01 on its first black key", hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P09"));
     held_up(BTN_SAVE);
     later(NUDGE_MS + 100u);
 
@@ -1868,7 +1868,7 @@ static void toast_suite(void)
     {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
          * two lines, nothing cut (msg_slot's split) */
         static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_PATTERNS_KEYS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
-                                           MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_STORE_WHERE_M,
+                                           MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_COPY_KEYS_M, MSG_ENTRY_WHERE_M, MSG_STORE_WHERE_M,
                                            MSG_STEP_WHERE_M};
         uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
         char a[40], b[40], bad[64] = "";

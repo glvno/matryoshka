@@ -153,7 +153,7 @@ static void observe(int id)
     sk2 = song_pg * 16u + (uint32_t)seq_white(W2);
     wipe = fnv32(fnv32(0x811C9DC5u, pad_note, sizeof pad_note), &(int[2]){host_updates, host_defaults}, 2 * sizeof(int));   /* (S7's armed rows) */
 #define SONG_AT(x) ((x) < 0 ? 0u : (uint32_t)(x) == sk1 ? 1u : (uint32_t)(x) == sk2 ? 2u : (uint32_t)(x) == 1u ? 4u : 3u)
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u\n", id, pg,
+    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), ring, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -164,7 +164,7 @@ static void observe(int id)
              (unsigned)(pg_list_btn >= 0 ? pg_list_btn + 1 : 0), (unsigned)seq_trk, (unsigned)pg_list_peek, (unsigned)learn_live(),
              (unsigned)(pg_cur_dev * 64u + pg_cur_page), (unsigned)trail_n,
              SONG_AT(song_held), (unsigned)song_used, SONG_AT(song_hand), (unsigned)(song_del_at != 0), (unsigned)song_rec,
-             (unsigned)song_len(), (unsigned)song_row, song_last ? SONG_AT((int)song_last - 1) : 0u, (unsigned)sh, (unsigned)song_pg,
+             (unsigned)song_len(), (unsigned)song_row, (unsigned)sh, (unsigned)song_pg,
              (unsigned)song_sel, sk1 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk1) & 63) : 255u,
              sk2 < (uint32_t)song_len() ? (unsigned)(eng_song_get(song_sel, sk2) & 63) : 255u, eng_once_state(), (unsigned)menu_pg,
              menu_armed != MR_COUNT && fm1_ms - (update_arm & ~1u) <= MENU_ARM_MS
@@ -287,8 +287,8 @@ static void setup(const char *fixture)
                 (void)eng_lock_set((uint32_t)mod0, (uint32_t)p, s, pgp->mod[0], pgp->par[0], 0, x, 1);
         }
     }
-    if (FIXTURES[fx].hs == HS_SONG) {                   /* (SONG: 12 entries, every one P02, the selected row P01, entry 2
-                                                         * touched last: a white key's switch replaces; song-row: P01, a
+    if (FIXTURES[fx].hs == HS_SONG) {                   /* (SONG: 12 entries, every one P02, the selected row P01, a white key's
+                                                         * switch replaces; song-row: P01, a
                                                          * switch deletes; song-short: 3 of P01; song-empty: none) */
         uint32_t n = !strcmp(fixture, "song-short") ? 3u : !strcmp(fixture, "song-empty") ? 0u : 12u;
         uint32_t pat = !strcmp(fixture, "song-row") || !strcmp(fixture, "song-short") ? 0u : 1u;
@@ -297,7 +297,6 @@ static void setup(const char *fixture)
         for (i = 0; i < n; i++)
             (void)eng_song_put(song_sel, i, pat, 0);
         song_row = 0;
-        song_last = 2;
         song_sync();
     }
     W1 = ct_white(CT_STEP);

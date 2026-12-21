@@ -91,8 +91,6 @@ static uint8_t seq_held_key;            /* ... its key (MODERN: a move takes the
 #define RING_ASK_MS 600u                        /* .. held this long, its question shows (a shorter press only arms) */
 static uint8_t df_pg;                   /* TRACKS: the track's first four (0) or its second (1: SWING NOTE, CLEAR ALL) */
 static struct {                         /* MODERN's G1 state, in one object (static RAM: no padding between its bytes) */
-    uint8_t seq_last;                   /* 1 + the step a white key held last on a drum grid since the page opened (SAVE + white
-                                         * key n copies it), 0 none */
     uint8_t verb_pg;                    /* OCT under a held verb: its keys' page of things (black key n: thing 8 * verb_pg + n,
                                          * white: 16 * verb_pg + n; a drum grid's rows: the bank verb_pg on); 0 when no verb
                                          * is held (D-1919) */
@@ -1480,7 +1478,6 @@ static __attribute__((noinline)) void seq_key(uint32_t n, int down)
         }
         seq_held = (int8_t)k;
         seq_held_key = (uint8_t)n;
-        g1s.seq_last = (uint8_t)(k + 1);
         if (!fx) {                               /* a plain press: the step held, switched on its release if not used */
             seq_held_turned = 1;                 /* (nothing to undo) */
             seq_held_tap = 1;
@@ -2433,13 +2430,14 @@ static int seq_patch_empty(void)
  * P02), which is then selected: a track playing the pattern copied takes the copy at once, its pass going on, so an edit
  * reaches the copy and never the original (#1919, D-1574); any other at the switch, as PRESET. A key handler: state only,
  * the bar is the loop's (D-228) */
+static uint8_t song_row;                /* (SONG's selected row: below) */
 static void seq_copy_to(int to);
 static void seq_copy_press(void) { seq_copy_to(-1); }
-/* .. to pattern `to` (MODERN, G1: SAVE held + white key n on TRACKS, OCT under SAVE the next 16), over what it holds; -1:
- * the next empty one */
+/* .. to pattern `to` (MODERN: SAVE held + black key n on STEPS, TRACKS and SONG, seq_copy_key), over what it holds; -1: the
+ * next empty one. On SONG the selected row's pattern, the row then the copy's; the pattern playing stays */
 static void seq_copy_to(int to)
 {
-    int p = eng_pattern();
+    int p = page == PAGE_SONG ? song_row : eng_pattern();
     uint32_t q = (uint32_t)to, k;
     char *m = seq_msg_buf;
     if (p < 0 || !eng_steps_count()) {
@@ -2452,7 +2450,7 @@ static void seq_copy_to(int to)
         seq_msg_due = m;
         return;
     }
-    if (to == p) {                               /* (MODERN: SAVE + the white key of the pattern showing) */
+    if (to == p) {                               /* (MODERN: SAVE + the black key of the pattern showing) */
         put(put2(put(m, "P"), p + 1), MSG_COPY_SELF)[0] = 0;
         seq_msg_due = m;
         return;
@@ -2469,7 +2467,10 @@ static void seq_copy_to(int to)
         seq_msg_due = MSG_FULL_NOT_COPIED;
         return;
     }
-    eng_pattern_set_copy(q, (uint32_t)p);
+    if (page == PAGE_SONG)
+        song_row = (uint8_t)q;
+    else
+        eng_pattern_set_copy(q, (uint32_t)p);
     m1_patch_patterns();
     m1_pattern_op_now(PATTERN_OP_COPY, (uint32_t)p, q, 0);
     m1_pattern_now();
@@ -2774,7 +2775,6 @@ static void seq_all_cancel(void)
  * patterns' browser closes */
 static void seq_leave(void)
 {
-    g1s.seq_last = 0;                            /* (no step held since the page opened: SAVE + white key copies nothing) */
     ent_keys = 0;
     sr_stop();
     hand_drop();                                 /* (a step in hand stays on its page alone) */
@@ -3192,7 +3192,6 @@ static void hand_take(uint32_t n)
     seq_held_tap = 0;
     seq_held_turned = 1;                         /* (no FX press to undo) */
     seq_hold_ms = fm1_ms;
-    g1s.seq_last = (uint8_t)(k + 1);
     seq_lpg = 0;                                 /* (no top-bar toast: the frame and its bar show it, D-1945) */
     sr_k = (uint8_t)k;                           /* (the cursor on it: one current step, the owner 2026-12-20, D-2024) */
     ui_rows();
@@ -4157,7 +4156,6 @@ static uint8_t song_cx, song_pg;        /* the cursor, a place (ALGO, one a clic
 static int8_t song_held = -1;           /* the entry whose white key is down (the knob row's while it is), -1 none */
 static uint8_t song_hkey;               /* .. that key */
 static uint8_t song_used;               /* .. a knob turned meanwhile: its release switches nothing */
-static uint8_t song_last;               /* the entry touched last + 1 (SAVE + a white key copies it), 0 none */
 static uint8_t song_pen;                /* a new entry's repeat count, in the pattern byte's top bits (K3 at rest) */
 static int8_t song_pen_sh;              /* .. its shift (K2 at rest) */
 #define SONG_UNDO_KEYS 0x4000u          /* song_undo's key for the white keys' switches: one after another, one undo */
@@ -4225,7 +4223,7 @@ static void song_prep(void)
     song_ok = 0;
     song_bank = 0xFFu;
     song_undo_key = 0;
-    song_cx = song_pg = song_last = song_mark = 0;
+    song_cx = song_pg = song_mark = 0;
     song_hand = song_held = -1;
     song_row = (uint8_t)(eng_pattern() < 0 ? 0 : eng_pattern());
 }
@@ -4498,7 +4496,6 @@ static void song_knobs_m(const int32_t *st)
                 song_held = (int8_t)t;
             else
                 song_hand = (int8_t)t;
-            song_last = (uint8_t)(t + 1);
             song_done(1);
         }
         if (!st[1])
@@ -4594,8 +4591,6 @@ static void song_white(uint32_t n)
     song_held = (int8_t)k;
     song_hkey = (uint8_t)n;
     song_used = 0;
-    if (k < song_len())
-        song_last = (uint8_t)(k + 1);
     ui_rows();
 }
 static void song_black(uint32_t n)
@@ -4639,7 +4634,6 @@ static void song_key_up(uint32_t n)
     } else
         for (; len <= k; len++)
             (void)eng_song_put(song_sel, (uint32_t)len, song_row | song_pen, song_pen_sh);
-    song_last = (uint8_t)(k + 1);
     song_done(1);
 }
 /* SEL held + white key n on SONG: entry n in hand, the same key again lets it go (STEPS' hand_take, D-1930) */
@@ -4650,7 +4644,6 @@ static void song_hand_take(uint32_t n)
         return;
     song_held = -1;
     song_hand = (int8_t)(song_hand == k ? -1 : k);
-    song_last = (uint8_t)(k + 1);
     ui_rows();
 }
 /* MODERN's SONG: PLAY held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
@@ -4713,7 +4706,7 @@ static void song_show(uint32_t s)
 {
     if (song_sel != s) {
         song_sel = (uint8_t)s;
-        song_cx = song_pg = song_last = 0;
+        song_cx = song_pg = 0;
         song_hand = song_held = -1;
     }
     song_cur = song_mark = 0;
@@ -4746,6 +4739,16 @@ static void song_loop_key(uint32_t n)
         song_pick((uint32_t)b);
     else if (eng_steps_count() && b < (int)ENG_PATTERNS)
         seq_pattern_to(b);
+}
+/* SAVE held + black key n (MODERN, the owner 2026-12-20): the pattern on screen copied to pattern n, as PLAY + black key
+ * n picks it (OCT under SAVE: 8 on; SONG: row n's pattern, the selected row's copied, seq_copy_to). In a take, nothing
+ * (D-1996) */
+static void seq_copy_key(uint32_t n)
+{
+    int b = seq_bk(n);
+    if (seq_black(n) >= (int)ENG_DRUM_ROWS || song_rec)
+        return;
+    seq_copy_to(page == PAGE_SONG ? b + (int)song_bank_now() : b);
 }
 /* MODERN's SONG records a take of the patterns played (the owner, 2026-12-18: D-1995). The take ends: REC again (the
  * pattern loops on, the song off); PLAY or any stop (the song on, its entry in the dotted frame the take's first, so PLAY
@@ -4807,7 +4810,6 @@ static int song_take_tap(void)
         return 0;
     }
     song_hand = song_held = -1;
-    song_last = 0;
     song_to(song_rec0);
     song_undo_key = 0;
     song_tgen = eng_generation();
@@ -4870,7 +4872,7 @@ static void song_del_press(void)
             song_undo(0);
             while (song_len())
                 (void)eng_song_delete(song_sel, 0);
-            song_cur = song_cx = song_pg = song_last = 0;
+            song_cur = song_cx = song_pg = 0;
             song_hand = -1;
             if (msg_until)
                 msg_until = fm1_ms;
@@ -5741,19 +5743,20 @@ static __attribute__((noinline)) void vp_move(int32_t clicks)
         seq_say("MOVED: STEP ", seq_held + 1, "");
     ui_rows();
 }
-/* SAVE held + white key n on a drum grid (MODERN, G1): the note of the step a white key held last (the selected row's)
- * copied onto step n of the page shown (OCT under SAVE: the next 16), its condition and timing with it; one undo */
+/* SAVE held + white key n on a drum grid (MODERN, G1): the selected step's note (the selected row's) copied onto step n of
+ * the page shown (OCT under SAVE: the next 16), its condition and timing with it, the copy then the selected step; one
+ * undo. No step selected: SELECT A STEP: HOLD SEL (the owner 2026-12-20, D-2004) */
 static void vp_copy_to(uint32_t n)
 {
     int mod = seq_module(), to = seq_pg * 16 + seq_wk(n);
     uint32_t w;
-    if (mod < 0 || seq_held >= 0 || seq_white(n) < 0 || to >= seq_len(mod) || !g1s.seq_last || to == g1s.seq_last - 1)
+    if (!hand_on()) {
+        ui_msg(MSG_STEP_WHERE_M, 1500);
         return;
-    if (!(w = eng_steps_note((uint32_t)mod, g1s.seq_last - 1u, seq_grid_note(seq_map(), seq_row))))
+    }
+    if (to >= seq_len(mod) || to == seq_held || !(w = seq_grid_held(seq_map(), mod)))
         return;
-    seq_held = (int8_t)(g1s.seq_last - 1);
     (void)vp_shift(mod, w, (uint32_t)to, 1);
-    seq_held = -1;
     vp_release();
     seq_sync(mod);                               /* (the grid says it, D-1976) */
     ui_rows();
@@ -5939,16 +5942,20 @@ static int song_key(uint32_t n, int side)
 {
     return song_pg * 16 + (side ? (int)n + 16 * (int)g1s.verb_pg : seq_wk(n));
 }
-/* SAVE held + white key n on SONG (MODERN, G1, D-1986): the entry touched last (in hand, held, or switched) copied over
- * entry n of the 16 on screen (one after the last: added), as a step is; one undo */
+/* SAVE held + white key n on SONG (MODERN, G1, D-1986): the selected entry copied over entry n of the 16 on screen (one
+ * after the last: added), as a step is; one undo. None selected: SELECT AN ENTRY: HOLD SEL (the owner 2026-12-20) */
 static void song_copy_to(uint32_t n)
 {
     int k = song_key(n, 0), e;
-    if (!song_last || song_last > song_len() || seq_white(n) < 0 || k > song_len() || k >= ENG_SONG_LEN || k == song_last - 1) {
+    if (song_hand < 0) {
+        ui_msg(MSG_ENTRY_WHERE_M, 1500);
+        return;
+    }
+    if (k > song_len() || k >= ENG_SONG_LEN || k == song_hand) {
         seq_msg_due = "NO ENTRY HERE";
         return;
     }
-    e = eng_song_get(song_sel, song_last - 1u);
+    e = eng_song_get(song_sel, (uint32_t)song_hand);
     song_undo(0);
     (void)eng_song_put(song_sel, (uint32_t)k, (uint32_t)e & 0xFFu, (int8_t)(e >> 8));
     song_done(1);                                /* (the grid says it, D-1976) */

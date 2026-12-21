@@ -1454,7 +1454,7 @@ static int pal_edit_fire(uint32_t f, uint32_t p)
     case BF_KNOBS_EDIT_KNOBS: case BF_KNOBS_SHIFT: case BF_KNOBS_CHANCE: case BF_KNOBS_STEP_VALUE: case BF_KNOBS_CONDITION:
     case BF_KNOBS_SR_STEP: case BF_KNOBS_SWING_NOTE: case BF_KNOBS_TRACK_KNOBS: case BF_KNOBS_ERASE_LOCKS:
     case BF_KNOBS_PATTERN:
-    case BF_KEYS_STEP_RECORD_AT: case BF_KEYS_ERASE_KEY: case BF_KEYS_SR_NOTE: case BF_KEYS_COPY_KEY: case BF_KEYS_LOOP_KEY:
+    case BF_KEYS_STEP_RECORD_AT: case BF_KEYS_ERASE_KEY: case BF_KEYS_SR_NOTE: case BF_KEYS_COPY_KEY: case BF_KEYS_PATTERN_COPY: case BF_KEYS_LOOP_KEY:
     case BF_KEYS_CUE_KEY:
         return 1;
     case BF_KNOBS_DEVICE_PRESET: return !sb_on;          /* (sandbox mode: the editor's presets) */
@@ -2118,18 +2118,18 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             else
                 song_black(n);
             break;
-        BF_CASE(BF_KEYS_COPY_KEY)                    /* SAVE + white key n: TRACKS the pattern to pattern n, SONG the entry
-                                                     * touched last to place n, a drum grid the last step held to step n */
-            if (page == PAGE_ENV)
-                seq_copy_to(seq_wk(n));
-            else if (page == PAGE_SONG)
-                song_copy_to(n);
-            else
+        BF_CASE(BF_KEYS_PATTERN_COPY) seq_copy_key(n); break;   /* SAVE + black key n: the pattern to pattern n */
+        BF_CASE(BF_KEYS_COPY_KEY)                    /* SAVE + white key n: SONG the selected entry to place n, a drum grid
+                                                     * the selected step to step n; in a take, nothing (D-1996) */
+            if (page != PAGE_SONG)
                 vp_copy_to(n);
+            else if (!song_rec)
+                song_copy_to(n);
             break;
         BF_CASE(BF_KEYS_DEV_KEY) dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
-        BF_CASE(BF_KEYS_SAVE_WHERE)                  /* MODERN: SAVE + a key with no SAVE job here: where it has one (D-2004) */
-            ui_msg(seq_white(n) >= 0 ? MSG_COPY_WHERE_M : MSG_STORE_WHERE_M, 1500);
+        BF_CASE(BF_KEYS_SAVE_WHERE)                  /* MODERN: SAVE + a key with no SAVE job here: where it has one (D-2004;
+                                                     * a sequencer page's white key: the black keys copy patterns there) */
+            ui_msg(seq_white(n) < 0 ? MSG_STORE_WHERE_M : page && page != PAGE_MENU ? MSG_COPY_KEYS_M : MSG_COPY_WHERE_M, 1500);
             break;
         BF_CASE(BF_KEYS_HAND)                        /* SEL + white key n: STEPS step n in hand (D-1930), SONG entry n */
             if (page == PAGE_SONG)

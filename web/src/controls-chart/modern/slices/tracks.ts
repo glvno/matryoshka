@@ -65,6 +65,7 @@ export function tracks(a: Alphabet): Slice {
       'edges.record': { slice: 'S6', entry: 'take' },
       'edges.tracks_jump': back({ slice: 'S1', entry: 'page' }),
       'keys.loop_key': 'pattern n',
+      'keys.pattern_copy': 'pattern copy',   // (SAVE + a black key, the owner 2026-12-20)
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: { page: { page: 'TRACKS', tarm: 'off' }, fromSteps: { page: 'TRACKS', back: 'steps', tarm: 'off' }, fromSong: { page: 'TRACKS', back: 'song', tarm: 'off' } },
