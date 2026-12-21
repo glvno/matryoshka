@@ -9,6 +9,7 @@
 //   (in web/) npm run chart-feedback -- [--charts S1,S4/play ..] [--held N] [--samples N] [--out DIR] [--strict]
 //   npm run chart-feedback -- --snap OUT/looks.jsonl KEY..   (the before and after pictures of gestures, OUT/snaps)
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { closeSync, createReadStream, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { deflateSync } from 'node:zlib';
@@ -89,7 +90,7 @@ interface Look {
 
 /** the harness, built once */
 function build(): string {
-  const bin = `${ROOT}build/controls-chart/statechart_agree`;
+  const bin = `${out}/statechart_agree`;
   const cc = spawnSync('gcc', ['-O1', '-w', '-Wno-macro-redefined', '-o', bin, `${ROOT}firmware/test/statechart_agree.c`], { cwd: ROOT, encoding: 'utf8' });
   if (cc.status !== 0) throw new Error(cc.stderr);
   return bin;
@@ -103,15 +104,19 @@ const waiting: (() => void)[] = [];
 async function drive(bin: string, tree: string, fixture: string, snap?: string): Promise<{ obs: Map<number, Obs>; v: Map<number, number[]> }> {
   while (active >= LIMIT) await new Promise<void>((r) => waiting.push(r));
   active++;
-  const { promise, resolve: done, reject } = Promise.withResolvers<string>();
   const file = `${tree}.out`, fd = openSync(file, 'w');
-  const proc = spawn(bin, [tree, '0', '1', fixture], { cwd: ROOT, stdio: ['ignore', fd, 'inherit'],
-    env: { ...process.env, AGREE_LOOK: '1', ...(snap ? { AGREE_SNAP: snap } : {}) } });
-  proc.on('error', reject);
-  proc.on('close', () => { closeSync(fd); done(readFileSync(file, 'utf8')); rmSync(file); });
-  const o = await promise;
-  active--;
-  waiting.shift()?.();
+  try {
+    const proc = spawn(bin, [tree, '0', '1', fixture], { cwd: ROOT, stdio: ['ignore', fd, 'inherit'],
+      env: { ...process.env, AGREE_LOOK: '1', ...(snap ? { AGREE_SNAP: snap } : {}) } });
+    const [code, signal] = await once(proc, 'close');
+    if (code !== 0) throw new Error(`feedback: ${tree}: harness exited with ${signal ?? code}`);
+  } finally {
+    closeSync(fd);
+    active--;
+    waiting.shift()?.();
+  }
+  const o = readFileSync(file, 'utf8');
+  rmSync(file);
   const v = new Map<number, number[]>();
   for (const line of o.split('\n')) if (line.startsWith('V ')) { const x = line.split(' ').slice(1).map(Number); v.set(x[0], x.slice(1)); }
   return { obs: parseObs(o), v };
@@ -182,7 +187,8 @@ async function snapMode(): Promise<void> {
     writeFileSync(tree, l.path.map(([e, dt], i) => `${i} ${i - 1} ${e.replace(' ', '_')} ${dt} ${i === last ? 1 : 0}`).join('\n') + '\n');
     const tmp = `${dir}/tmp`;
     mkdirSync(tmp, { recursive: true });
-    await drive(bin, tree, l.fixture, tmp);
+    const { v } = await drive(bin, tree, l.fixture, tmp);
+    if (!v.has(last)) throw new Error(`feedback: incomplete replay for ${key}`);
     for (const s of ['c0', 'e0', 'c500', 'e500']) {
       writeFileSync(`${dir}/${ix}-${s}.png`, png(readFileSync(`${tmp}/${last}-${s}.ppm`)));
       writeFileSync(`${dir}/${ix}-${s}.led`, readFileSync(`${tmp}/${last}-${s}.led`));
@@ -201,7 +207,7 @@ async function take(bin: string, what: string, fixture: string, tree: string, id
   rmSync(tree);
   for (const [id, li] of ids) {
     const l = looks[li], a = obs.get(parentOf.get(id)!), b = obs.get(id), x = v.get(id);
-    if (!a || !b || !x) { l.verdict = 'not run'; continue; }
+    if (!a || !b || !x) throw new Error(`feedback: ${what}: incomplete harness output for ${id} (${l.key})`);
     l.first = x[0];
     l.ledOnly = x[1] === 1;
     l.px = x[2];
@@ -291,7 +297,7 @@ async function audit(): Promise<void> {
   writeFileSync(`${out}/gestures.json`, JSON.stringify(flagged));   // (the flagged ones; looks.jsonl has them all)
   const count = (f: string) => looks.filter((l) => l.verdict === f).length;
   console.log(`feedback: ${looks.length} looks at ${gestures.length} gestures (${[...totals.values()].reduce((a, b) => a + b, 0)} transitions of the runs), ` +
-    `${['shown', 'heard', 'silent change', 'late', 'silent no-op', 'silent tap', 'unbound', 'stand-in', 'not run'].map((f) => `${count(f)} ${f}`).join(', ')} ` +
+    `${['shown', 'heard', 'silent change', 'late', 'silent no-op', 'silent tap', 'unbound', 'stand-in'].map((f) => `${count(f)} ${f}`).join(', ')} ` +
     `(${((performance.now() - t0) / 1000).toFixed(0)} s)`);
   for (const g of flagged.slice(0, Number(arg('--print', '60')))) console.log(`  ${g.flag.padEnd(13)} ${String(g.total).padStart(8)}  ${g.key}  ${g.kinds.join(',')}`);
   const content = gestures.filter((g) => g.flag === 'silent change' && g.rank === 0).length;
