@@ -354,9 +354,23 @@ static void song_suite(void)
     tap(BTN_PLAY);
     later(100u);
     check("  PLAY again: stopped, song 1 still on", !eng_transport_running() && eng_song() == 1 && page == PAGE_SONG);
+    while (eng_song_len(1) > 0)                         /* (song 2: P02, P01) */
+        (void)eng_song_delete(1, 0);
+    (void)eng_song_put(1, 0, 1, 0);
+    (void)eng_song_put(1, 1, 0, 0);
+    enc(6, 1);                                          /* (PRESET: song 2 shown, song 1 still on) */
+    later(100u);
+    ok = song_sel == 1u && eng_song() == 1;
+    tap(BTN_PLAY);
+    blocks(20);
+    later(100u);
+    check("  song 1 on, PRESET shows song 2: PLAY starts song 2 from its first entry (P02), song 2 on", ok && eng_transport_running()
+          && eng_song() == 2 && eng_song_entry((uint32_t)seq_module()) == 0 && eng_pattern_playing((uint32_t)seq_module()) == 1);
+    tap(BTN_PLAY);
+    later(100u);
     for (e = 7; e > 0 && eng_song_len((uint32_t)e) > 0; e--)
         ;
-    eng_song_set(0);
+    eng_song_set(1);
     eng_pattern_set(2);
     song_show((uint32_t)e);
     ui_dirty = 2;
@@ -364,10 +378,12 @@ static void song_suite(void)
     tap(BTN_PLAY);
     blocks(20);
     later(100u);
-    check("  an empty song shown: PLAY loops the pattern picked (P03), the song stays off", e > 0 && eng_transport_running()
+    check("  song 1 on, an empty song shown: PLAY loops the pattern picked (P03), no song on", e > 0 && eng_transport_running()
           && eng_song() == 0 && eng_pattern_playing((uint32_t)seq_module()) == 2);
     tap(BTN_PLAY);
     later(100u);
+    while (eng_song_len(1) > 0)
+        (void)eng_song_delete(1, 0);
     song_show(0);
     tap(BTN_SEQ);                                       /* (STEPS) */
     later(100u);

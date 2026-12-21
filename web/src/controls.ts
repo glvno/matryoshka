@@ -542,7 +542,7 @@ const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, numbe
 const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
   play: { everywhere: at(10, HELP_STATES),
-    help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG it starts the song shown, also with SONG 1 OFF in the header, the song then on: from the entry in the dotted frame (PLAY + a white key), else the first, sending Song Position and Continue (an empty song: the pattern). On STEPS it plays the pattern' },
+    help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG it starts the song shown, also with SONG 1 OFF in the header, the song then on: from the entry in the dotted frame (PLAY + a white key), else the first, sending Song Position and Continue (an empty song: the pattern, no song on). On STEPS it plays the pattern' },
   rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
     help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM ON TRACKS: HOLD REC',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },

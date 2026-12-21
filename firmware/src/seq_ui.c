@@ -4653,10 +4653,12 @@ static void song_hand_take(uint32_t n)
     song_last = (uint8_t)(k + 1);
     ui_rows();
 }
-/* the song shown on (the patch plays it, the editor told) */
+/* the song shown on (the patch plays it, the editor told); an empty one: no song, the pattern plays (D-2045) */
 static void song_turn_on(void)
 {
-    eng_song_set(song_sel + 1u);
+    eng_song_set(song_len() ? song_sel + 1u : 0u);
+    if (!song_len())                             /* (stopped: the pattern picked at once, not after a pass of the song's) */
+        eng_pattern_set((uint32_t)eng_pattern());
     m1_patch_patterns();
     m1_pattern_now();
 }
