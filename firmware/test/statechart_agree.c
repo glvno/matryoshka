@@ -7,12 +7,43 @@
  * transition the model enumerates runs once from the state the model says it starts in. After each event the FM-1's
  * state is printed, the input layer (page, cards, the held step, the clear's question, the ring, the lock, the used marks)
  * and what the effects touched (the pattern, locks, mutes, octave, drum bank, arms, parameters, notes out, patch).
- *   statechart_agree TREE SHARD SHARDS FIXTURE   (TREE lines: id parent event dt; output: O id fields..) */
+ *   statechart_agree TREE SHARD SHARDS FIXTURE   (TREE lines: id parent event dt [look]; output: O id fields..)
+ * The feedback audit (web/scripts/controls-chart/feedback.ts): with AGREE_LOOK=1 a node whose TREE line ends in 1 is
+ * also looked at. Two copies of the process run on from the node's parent for 2 s, one with the node's event and one
+ * without it, and their LCD and LEDs are compared pass by pass: a V line says when the two first differ (or -1), whether
+ * only the LEDs did, where on the LCD the event's own moment differs, whether the settings changed, the notes sent and
+ * whether a parameter's value changed. AGREE_SNAP=dir writes both copies' LCD and LEDs for the nodes looked at. */
+#define HOST_LED_HOOKS                                  /* (the LEDs as main.c lights them: leds_play .. below) */
 #define main panel_test_main
 #include "panel_test.c"
 #undef main
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+/* the LEDs as main.c lights them (wasm/fm1_ui.c's copy, without the page): PLAY red stopped, green breathing running;
+ * a patch button lit while held or on, GLO and ENV on their pages; HOME and the patch buttons the patch uses glow */
+static void leds_play(void)
+{
+    int run = eng_transport_running();
+    fm1_led_key(BTN_PLAY, !run);
+    host_led_set(fm1_led_breath, BTN_PLAY, run);
+}
+static void leds_panel(void)
+{
+    uint32_t b, mask = panel_lights();
+    for (b = 0; b < ENG_PANEL_BUTTONS; b++)
+        fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
+}
+static void leds_avail(void)
+{
+    int on = cfg.leds != 0;
+    uint32_t b, used = panel_used();
+    host_led_set(fm1_led_dim, BTN_HOME, on);
+    for (b = 0; b < ENG_PANEL_BUTTONS; b++)
+        host_led_set(fm1_led_dim, PANEL_BTN_ID[b], on && (used >> b & 1u));
+    leds_panel();
+}
 
 static uint32_t held_btn, held_keys;
 static uint32_t W1, W2, B1;                             /* the keys: steps 3 and 4's white keys, the first black key */
@@ -28,9 +59,13 @@ static void pass(uint32_t p, uint32_t rel, const int32_t *turn)
     if (sb_keep)
         sb_until = fm1_ms + SB_HOLD_MS;
     panel_status();
-    panel_held = held_btn;
+    panel_held = held_btn;                              /* (each poll starts from the buttons scanned, as main.c's keys_poll,
+                                                         * buttons_poll and knobs_poll do: a locked layer's bit that
+                                                         * panel_edges ORs in is not held for the keys or the knobs) */
     panel_keys(held_keys);
+    panel_held = held_btn;
     panel_edges(p, rel);
+    panel_held = held_btn;
     panel_encoders(st);
     seq_poll();
     panel_draw();
@@ -174,8 +209,155 @@ static void observe(int id)
     (void)!write(1, line, strlen(line));
 }
 
+/* the feedback audit: what the player sees, the LCD's pixels and the buttons' and keys' LEDs */
+static int look_on;
+static const char *snap_dir;
+static uint16_t *look_fb0;                              /* (shared: the copy without the event's LCD at the event's moment) */
+#define LOOK_N 81                                       /* the moments looked at: the event's, every 10 ms to 0.5 s, every 50 ms to 2 s */
+static uint32_t look_dt(int j) { return j == 0 ? 0u : j <= 50 ? 10u : 50u; }
+static uint64_t led_hash(void)
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    uint32_t i;
+    for (i = 0; i < FM1_NCOL; i++)
+        h = (h ^ ((uint64_t)fm1_led[i] | (uint64_t)fm1_led_dim[i] << 8 | (uint64_t)fm1_led_mid[i] << 16
+                  | (uint64_t)fm1_led_breath[i] << 24)) * 0x100000001B3ull;
+    return h;
+}
+static uint64_t fb_hash(void)
+{
+    uint64_t h = 0xCBF29CE484222325ull, w;
+    uint32_t i;
+    for (i = 0; i < sizeof fb / 8u; i++) {
+        memcpy(&w, (const uint8_t *)fb + 8u * i, 8);
+        h = (h ^ w) * 0x100000001B3ull;
+    }
+    return h;
+}
+static uint32_t par_hash(void)                         /* every module's parameter values (param_now counts sends) */
+{
+    uint32_t h = 0x811C9DC5u, m, q;
+    for (m = 0; m < (uint32_t)eng_nmodules(); m++)
+        for (q = 0; q < 64u; q++) {
+            int32_t v = eng_get_param(m, q);
+            h = fnv32(h, &v, sizeof v);
+        }
+    return h;
+}
+static uint32_t set_hash(void)                         /* the settings (ui.c's cfg) and the global tempo */
+{
+    uint32_t t = eng_tempo_global_get();
+    return fnv32(fnv32(0x811C9DC5u, &cfg, sizeof cfg), &t, sizeof t);
+}
+static void look_snap(int id, const char *who, int ms)
+{
+    char path[512];
+    FILE *f;
+    if (!snap_dir)
+        return;
+    snprintf(path, sizeof path, "%s/%d-%s%d.ppm", snap_dir, id, who, ms);
+    snap_to(path);
+    snprintf(path, sizeof path, "%s/%d-%s%d.led", snap_dir, id, who, ms);
+    if ((f = fopen(path, "w"))) {
+        fprintf(f, "%u %u %u %u %u %u %u %u\n", host_led_mask(fm1_led, 0), host_led_mask(fm1_led, 32), host_led_mask(fm1_led_dim, 0),
+                host_led_mask(fm1_led_dim, 32), host_led_mask(fm1_led_mid, 0), host_led_mask(fm1_led_mid, 32),
+                host_led_mask(fm1_led_breath, 0), host_led_mask(fm1_led_breath, 32));
+        fclose(f);
+    }
+}
+/* node i's event and the same time without it, from here (its parent's state), each in its own copy, in step: the copy
+ * with the event asks for the next moment's hashes of the one without, and stops it once they first differ */
+static void apply(const char *ev, uint32_t dt);
+static void advance(int j) { if (look_dt(j) == 10u) run_ms(10); else { fm1_ms += 50u; pass(0, 0, 0); } }
+static void look(int id, const char *ev, uint32_t dt)
+{
+    pid_t pc, pe;
+    int j, up[2], down[2];
+    uint64_t h[2];
+    if (pipe(up) || pipe(down))
+        exit(2);
+    if ((pc = fork()) == 0) {                           /* without: the same passes as apply's, no input */
+        char b;
+        close(up[0]);
+        close(down[1]);
+        if (dt > 1u)
+            run_ms(dt - 1u);
+        fm1_ms += 1u;
+        pass(0, 0, 0);
+        fm1_ms += 1u;
+        pass(0, 0, 0);
+        memcpy(look_fb0, fb, sizeof fb);
+        look_snap(id, "c", 0);
+        for (j = 0; j < LOOK_N; j++) {
+            if (j) {
+                if (read(down[0], &b, 1) != 1)
+                    break;
+                advance(j);
+            }
+            h[0] = led_hash();
+            h[1] = fb_hash();
+            if (write(up[1], h, sizeof h) != (ssize_t)sizeof h)
+                break;
+            if (j == 50)
+                look_snap(id, "c", 500);
+        }
+        _exit(0);
+    }
+    if ((pe = fork()) == 0) {                           /* with the event */
+        char line[200];
+        uint32_t s0 = set_hash(), s1, p0 = par_hash(), p1, x0 = 240u, x1 = 0u, y0 = 240u, y1 = 0u, k, npx = 0, ms = 0, ons = 0;
+        int first = -1, ledonly = 0;
+        close(up[1]);
+        close(down[0]);
+        apply(ev, dt);
+        s1 = set_hash() != s0;
+        p1 = par_hash() != p0;
+        for (k = 0; k < (uint32_t)mlen; k++)
+            ons += (mlog[k][0] & 0xF0u) == 0x90u;
+        look_snap(id, "e", 0);
+        for (j = 0; j < LOOK_N; j++) {
+            if (j) {
+                (void)!write(down[1], "n", 1);
+                advance(j);
+                ms += look_dt(j);
+            }
+            if (read(up[0], h, sizeof h) != (ssize_t)sizeof h)
+                break;
+            if (!j)                                     /* (the copy without has its LCD of this moment in look_fb0 now) */
+                for (k = 0; k < 240u * 240u; k++)
+                    if (fb[k] != look_fb0[k]) {
+                        npx++;
+                        x0 = k % 240u < x0 ? k % 240u : x0;
+                        x1 = k % 240u > x1 ? k % 240u : x1;
+                        y0 = k / 240u < y0 ? k / 240u : y0;
+                        y1 = k / 240u > y1 ? k / 240u : y1;
+                    }
+            if (first < 0) {
+                int fd = fb_hash() != h[1], ld = led_hash() != h[0];
+                if (fd || ld) {
+                    first = (int)ms;
+                    ledonly = !fd;
+                }
+            }
+            if (j == 50)
+                look_snap(id, "e", 500);
+            if (first >= 0 && !snap_dir)
+                break;
+        }
+        snprintf(line, sizeof line, "V %d %d %d %u %u %u %u %u %u %u %u\n", id, first, ledonly, npx, x0, y0, x1, y1, s1, ons, p1);
+        (void)!write(1, line, strlen(line));
+        _exit(0);
+    }
+    close(up[0]);
+    close(up[1]);
+    close(down[0]);
+    close(down[1]);
+    waitpid(pe, 0, 0);
+    waitpid(pc, 0, 0);
+}
+
 /* the tree */
-typedef struct { int id, parent; char ev[24]; uint32_t dt; int kid0, nkids; } tnode_t;
+typedef struct { int id, parent; char ev[24]; uint32_t dt; int kid0, nkids, look; } tnode_t;
 static tnode_t *nodes;
 static int *kids, n_nodes;
 static int node_ix(int id)
@@ -191,6 +373,8 @@ static int node_ix(int id)
 static void dfs(int i)
 {
     int c;
+    if (look_on && nodes[i].look)
+        look(nodes[i].id, nodes[i].ev, nodes[i].dt);
     apply(nodes[i].ev, nodes[i].dt);
     observe(nodes[i].id);
     for (c = 0; c < nodes[i].nkids; c++) {
@@ -310,6 +494,9 @@ static void setup(const char *fixture)
     panel_keys(0);
     if (FIXTURES[fx].run && !eng_transport_running())
         play_toggle();
+    booting = 0;                                        /* (main.c's boot ends: a closed layer's area is drawn again) */
+    leds_play();                                        /* (as main.c's boot lights them) */
+    leds_avail();
     run_ms(3000);
     if (!strcmp(fixture, "take-tracks")) {              /* (REC tapped on TRACKS with the transport running: the take) */
         tap(BTN_REC);
@@ -368,10 +555,16 @@ int main(int argc, char **argv)
         if (n_nodes == cap)
             nodes = realloc(nodes, (size_t)(cap *= 2) * sizeof *nodes);
         nd = &nodes[n_nodes];
-        if (sscanf(line, "%d %d %23s %u", &nd->id, &nd->parent, nd->ev, &nd->dt) == 4)
+        nd->look = 0;
+        if (sscanf(line, "%d %d %23s %u %d", &nd->id, &nd->parent, nd->ev, &nd->dt, &nd->look) >= 4)
             n_nodes++;
     }
     fclose(f);
+    if (getenv("AGREE_LOOK")) {
+        look_on = 1;
+        snap_dir = getenv("AGREE_SNAP");
+        look_fb0 = mmap(0, sizeof fb, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    }
     {                                                   /* children by parent, in file order (ids ascending) */
         int *cnt = calloc((size_t)n_nodes + 1u, sizeof(int)), nroots = 0, r;
         kids = malloc((size_t)n_nodes * sizeof(int));
