@@ -576,7 +576,12 @@ static void play_toggle(void)                       /* PLAY: the transport (the 
 {
     int was = eng_transport_running(), run = !was && eng_once_state() != 1, take = run && sr_on;   /* (in a count-in from a
                                                      * stop, play once's or REC's: it stops, #632) */
-    uint32_t spp = run ? song_play_spp() : 0u, top = run && ctl_modern && page == PAGE_SONG && eng_song() == song_sel + 1;
+    uint32_t spp, top;
+    if (run && ctl_modern && page == PAGE_SONG && !song_rec && song_len() && eng_song() != song_sel + 1 && !pal_refuse())
+        song_turn_on();                             /* (MODERN's SONG: a start plays the song shown, SONG 1 OFF too, D-2045; a
+                                                     * palette switch waiting: the pattern, the song left off) */
+    spp = run ? song_play_spp() : 0u;
+    top = run && ctl_modern && page == PAGE_SONG && eng_song() == song_sel + 1;
     if (take && seq_count_start())
         seq_rec_press();
     else {

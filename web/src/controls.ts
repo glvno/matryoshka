@@ -542,7 +542,7 @@ const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, numbe
 const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
   play: { everywhere: at(10, HELP_STATES),
-    help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG, while its song is on, it starts from the entry in the dotted frame (PLAY + a white key), else the first, and sends Song Position and Continue' },
+    help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG it starts the song shown, also with SONG 1 OFF in the header, the song then on: from the entry in the dotted frame (PLAY + a white key), else the first, sending Song Position and Continue (an empty song: the pattern). On STEPS it plays the pattern' },
   rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
     help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM ON TRACKS: HOLD REC',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },
@@ -665,9 +665,9 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
     help: 'an entry held (its white key down) or selected: how many passes it plays before the next, 1, 2, 4 or 8 times (its hit cut in 2, 4, a comb for 8). K4’s cap reads BARS, how long it lasts' },
   'song-play': false,   /* (no switch on K4: PLAY + a key, D-1983) */
   'song-sel': { gesture: { hold: 'PLAY', do: [BLACK] }, does: 'song n', plain: 'song n, shown and on', sheet: { song: 76 }, side: 'BLACK song', hint: undefined,
-    help: 'on SONG: black key n is song n (1..8), shown and on, as PLAY + a black key picks the pattern on STEPS. Stopped, PLAY starts it from its first entry, or from the dotted frame; running, it plays from its first entry where the longest track’s pass ends (SONG 3 NEXT). The key of the song that is on, again: the song is off (SONG 1 OFF) and the pattern of the entry playing loops; stopped, the pattern of the entry PLAY would have started from. While PLAY is held its key side names the songs, the one on lit, an empty one dim. PRESET shows another song without turning it on' },
+    help: 'on SONG: black key n is song n (1..8), shown and on, as PLAY + a black key picks the pattern on STEPS. Stopped, PLAY starts it from its first entry, or from the dotted frame; running, it plays from its first entry where the longest track’s pass ends (SONG 3 NEXT). The key of the song that is on, again: the song is off (SONG 1 OFF) and the pattern of the entry playing loops; stopped, the pattern of the entry PLAY would have started from, which STEPS’ PLAY loops (PLAY on SONG starts the song). While PLAY is held its key side names the songs, the one on lit, an empty one dim. PRESET shows another song without turning it on' },
   'song-preset': { does: 'song', plain: 'the song shown, not turned on', sheet: { song: 23 }, effect: 'song', hint: undefined,
-    help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY + its black key turns it on); during a take, nothing' },
+    help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY starts it or PLAY + its black key turns it on); during a take, nothing' },
   'song-delete': false,   /* (a white key on an entry of the selected row deletes it, song-cursor-key; SEQ + REC twice clears the song, seq-clear) */
   'song-back': false,   /* (SEQ on SONG: env's row, D-1981) */
   'menu-patches': false,
