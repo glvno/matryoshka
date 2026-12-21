@@ -661,8 +661,11 @@ static void seq_select(uint32_t t)
     seq_row = 0;
     seq_view = drum_bank;                        /* (a drum grid shows the keys' bank) */
     seq_roll_trk = -1;                           /* (a roll opens around its notes again) */
-    if (page != PAGE_SEQ)
-        return;                                  /* (from another page: the caller's page_set draws the SEQ page whole) */
+    if (page != PAGE_SEQ) {
+        if (page != PAGE_ENV)
+            return;                              /* (from another page: the caller's page_set draws the SEQ page whole) */
+        df_pg = 0;                               /* (MODERN's TRACKS, SELECT or PRESET: the track's first four, D-1997) */
+    }
     seq_arm_shown(0);                            /* (ALGO: the track shown is the one armed, #395; REC on: it records) */
     header_draw();
     ui_dirty = 2;
@@ -4677,8 +4680,8 @@ static void song_show(uint32_t s)
     song_cur = song_mark = 0;
 }
 static void patterns_where(uint32_t ms);       /* (panel.c) */
-/* MODERN: PRESET on STEPS, the next track (armed as it shows, seq_select; one track: patterns_where, D-2004), on SONG the next song,
- * shown and edited but not turned on: PLAY + its black key does that (D-1997). In a take PRESET does nothing (D-1996) */
+/* MODERN: PRESET on STEPS and TRACKS, the next track (armed as it shows, seq_select; one track: patterns_where, D-2004), on SONG the next song, shown and edited but not turned on: PLAY + its black key
+ * does that (D-1997). In a take PRESET does nothing (D-1996) */
 static void seq_level(int32_t d)
 {
     uint32_t n = page == PAGE_SONG ? ENG_SONGS : (uint32_t)eng_steps_count();

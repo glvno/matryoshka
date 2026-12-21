@@ -1815,9 +1815,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        BF_CASE(BF_KNOBS_NO_PRESETS) patterns_where(1500); break;   /* (MODERN's TRACKS: where to go, D-1978; PLAY + a
-                                                     * black key picks the pattern there) */
-        BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS the track, SONG the song, D-1997) */
+        BF_CASE(BF_KNOBS_TRACK_PRESET)               /* (MODERN: TRACKS the track, as STEPS, D-1997) */
+        BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS and TRACKS the track, SONG the song, D-1997) */
         BF_CASE(BF_KNOBS_DEVICE_PRESET)              /* the focused device's presets (#198; a module has none), loaded as it
                                                      * turns; in sandbox mode the editor's Live holds it */
             if (sb_on)
@@ -1918,10 +1917,7 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             uint32_t n = (uint32_t)eng_steps_count();
             if (!n)
                 break;
-            df_pg = 0;
-            seq_select((seq_trk + n * 8u + (uint32_t)st[0]) % n);
-            seq_arm_shown(0);
-            ui_dirty = 2;
+            seq_select((seq_trk + n * 8u + (uint32_t)st[0]) % n);   /* (armed, its first four: seq_select) */
             break;
         }
         BF_CASE(BF_KNOBS_CURSOR) sr_move(seq_module(), st[1]); break;   /* MODERN: ALGO on STEPS, the cursor a step a click,

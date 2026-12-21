@@ -610,7 +610,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'steps-page': { gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a step a click', when: undefined, sheet: { drum: 90, roll: 85 },
     effect: 'cursor', hint: 'ALGO step',
     help: 'on STEPS: the cursor, a sky column on the selected row, a step a click (past the last step, the first); past step 16 the grid shows 17-32. It is always on screen, and REC starts step record there' },
-  pattern: false,   /* (MODERN: PRESET on STEPS is the track (track-preset), on TRACKS nothing (PATTERNS: HOLD PLAY); PLAY + a black key picks the pattern: pattern-pick) */
+  pattern: false,   /* (MODERN: PRESET on STEPS and TRACKS is the track (track-preset); PLAY + a black key picks the pattern: pattern-pick) */
   tie: false,
   'held-ratchet': { gesture: { hold: 'step', do: [B('ARP')] }, hint: 'ARP ratchet',
     help: 'a step held or selected, or the cursor’s step in step record: each press one more hit inside the step, 1 to 5, then a flam, where it stops. On a drum grid the selected row’s note; on the piano roll every note on the step, never adding one (an empty step: nothing). The cell is cut into as many slices' },
@@ -741,8 +741,8 @@ const MODERN_ONLY: ControlRow[] = [
   // ---- SONG's grid (the owner's SONG grilling, 2026-12-17: D-1980, D-1982, D-1983)
   { id: 'song-pages', gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a place a click', sheet: { song: 21 }, effect: 'entry',
     help: 'on SONG: the cursor, a sky column, a place a click up to one after the last entry (then the first), as on STEPS; past place 16 the grid shows 17-32' },
-  { id: 'track-preset', gesture: { do: [E('PRESET')] }, does: 'track', plain: 'the next track, armed', sheet: { drum: 95, roll: 87 }, effect: 'track',
-    help: 'on STEPS: the next or previous Steps track, armed as it shows (the same list as TRACKS’, round from the last to the first); its name, arm circle and a dash per track in the band under the grid. A patch of one track says PATTERNS: HOLD PLAY, or PATTERNS: BLACK KEYS when PLAY is held already',
+  { id: 'track-preset', gesture: { do: [E('PRESET')] }, does: 'track', plain: 'the next track, armed', sheet: { drum: 95, roll: 87, env: 10.5 }, effect: 'track',
+    help: 'on STEPS and TRACKS: the next or previous Steps track, armed as it shows (the same list as TRACKS’, round from the last to the first); its name, arm circle and a dash per track in the band under the grid. A patch of one track says PATTERNS: HOLD PLAY, or PATTERNS: BLACK KEYS when PLAY is held already',
     strip: 'show and arm the next track' },
   { id: 'song-cursor-key', gesture: { do: [WHITE] }, does: "toggle row's entry n", plain: 'entry n plays the selected row’s pattern', sheet: { song: 18 }, effect: 'entry_switch',
     help: 'on SONG, on its release: white key n is entry n of the 16 on screen. An entry of another row now plays the selected row’s pattern, its shift and times kept; an entry of the selected row is deleted and the later ones close up; a key past the last entry adds entries up to it, all the selected row’s with the knob row’s SHIFT and TIMES. Held, the knob row is its entry’s, and turning a knob means its release switches nothing. Presses one after another are one undo' },
