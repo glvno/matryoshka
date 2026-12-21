@@ -267,3 +267,39 @@ static void hand_hold_suite(void)
     cfg.layout = 0;
     ct_reset();
 }
+
+/* PRESET on TRACKS picks the track as on STEPS (the owner 2026-12-20, D-1997): the next track down the list, armed, the
+ * track's first four on K1..K4, as SELECT there; round from the last to the first; with one track PATTERNS: HOLD PLAY */
+static void preset_tracks_suite(void)
+{
+    int ok, mod0, mod1;
+    cfg.layout = 1;
+    if (ct_load("<7PH")) {                              /* (two tracks: DRUMS, PATTERN) */
+        check("MODERN PRESET on TRACKS: <7PH loads", 0);
+        return;
+    }
+    g1_set(2, 0);
+    mod0 = eng_steps_module(0);
+    mod1 = eng_steps_module(1);
+    df_pg = 1;
+    enc(6, 1);
+    later(100u);
+    ok = page == PAGE_ENV && seq_trk == 1u && seq_mod_armed(mod1) && !seq_mod_armed(mod0) && df_pg == 0u && !msg_until;
+    check("MODERN TRACKS: PRESET one click shows the next track, armed, on its first four, the page staying (D-1997)", ok);
+    enc(6, 1);
+    later(100u);
+    check("  PRESET on the last track: round to the first, armed", page == PAGE_ENV && seq_trk == 0u && seq_mod_armed(mod0)
+          && !seq_mod_armed(mod1));
+    enc(6, -1);
+    later(100u);
+    check("  PRESET back: the last again", seq_trk == 1u && seq_mod_armed(mod1));
+    if (!ct_load("808 KIT")) {
+        g1_set(2, 0);
+        enc(6, 1);
+        later(100u);
+        check("  a patch of one Steps track: PRESET on TRACKS says PATTERNS: HOLD PLAY, the track stays", page == PAGE_ENV
+              && seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD PLAY"));
+    }
+    cfg.layout = 0;
+    ct_reset();
+}
