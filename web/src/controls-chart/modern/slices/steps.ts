@@ -133,8 +133,9 @@ export function steps(a: Alphabet): Slice {
         { on: `down ${k.id}`, from: ['free'], if: not(and(ROLL, taken(`down ${k.id}`))), to: 'free.b' },
         { on: `down ${k.id}`, from: ['free.b'], if: not(and(ROLL, taken(`down ${k.id}`))), to: 'free' },
       ]),
-      { on: 'after keysTap', from: ['free'], if: ROLL, to: 'used' },
-      { on: 'after keysTapB', from: ['free.b'], if: ROLL, to: 'used' },
+      // (on every page, as the firmware's timestamp: off the roll nothing reads it, so the timer resolves there too)
+      { on: 'after keysTap', from: ['free'], to: 'used' },
+      { on: 'after keysTapB', from: ['free.b'], to: 'used' },
       { on: 'always', from: ['used'], if: not(anyKey), to: 'free' },
     ],
   };
