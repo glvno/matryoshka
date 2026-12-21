@@ -2299,7 +2299,8 @@ static void seq_clear_as(int how)
         put_ab0(seq_msg_buf, name, MSG_CLEARED);
         if (!ctl_modern)
             seq_msg_due = seq_msg_buf;
-        else if (how == CLEAR_RING)              /* (MODERN: TRACKS shows no grid; STEPS' grid empties, D-1976) */
+        else if (how == CLEAR_RING || page == PAGE_ENV)   /* (MODERN: TRACKS shows no grid, the ring's or SEQ + REC's
+                                                  * there; STEPS' grid empties, D-1976) */
             seq_msg_due = MSG_CLEARED_M;
         seq_msg_ms = 1200;
         ui_rows();      /* (the cells that had notes) */

@@ -239,7 +239,7 @@ static const ctl_bind_t MODERN_EDGES[42] = {
     {8, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press SEL: fresh */
     {16, 64, BH(CB_NONE, 0, 0), BF_EDGES_FRESH, 0},   /* press ENV: fresh */
     {16, 128, BH(CB_NONE, 28, 0), BF_EDGES_TRACKS_JUMP, 32},   /* release ENV, seq env song: tracks_jump (unless) */
-    {0, 96, BH(11, 20, 0), BF_EDGES_CLEAR, 11},   /* press REC, SEQ held, seq song: clear (held trig eat) */
+    {0, 96, BH(11, 28, 0), BF_EDGES_CLEAR, 11},   /* press REC, SEQ held, seq env song: clear (held trig eat) */
     {0, 160, BH(CB_NONE, 4, 0), BF_EDGES_STEP_RECORD, 32},   /* release REC, seq: step_record (unless) */
     {0, 160, BH(CB_NONE, 16, 0), BF_EDGES_SONG_TAKE, 48},   /* release REC, song: song_take (unless else) */
     {0, 160, BH(CB_NONE, 0, 0), BF_EDGES_RECORD, 48},   /* release REC: record (unless else) */
@@ -441,7 +441,7 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: press SEL: fresh",
     "MODERN edges: press ENV: fresh",
     "MODERN edges: release ENV, seq env song: tracks_jump (unless)",
-    "MODERN edges: press REC, SEQ held, seq song: clear (held trig eat)",
+    "MODERN edges: press REC, SEQ held, seq env song: clear (held trig eat)",
     "MODERN edges: release REC, seq: step_record (unless)",
     "MODERN edges: release REC, song: song_take (unless else)",
     "MODERN edges: release REC: record (unless else)",
@@ -670,7 +670,7 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][25] = {
   {
     {
         {139, 140, 141, CTL_END},   /* device */
-        {135, 136, 191, CTL_END},   /* env */
+        {135, 182, 136, 191, CTL_END},   /* env */
         {61, 179, 65, 136, 191, 156, 173, 157, 155, 174, 151, 150, 182, 175, 67, 176, 147, 148, 71, 72, 53, 181, 149, 74, CTL_END},   /* drum */
         {179, 65, 144, 156, 173, 157, 155, 174, 151, 150, 191, 182, CTL_END},   /* roll */
         {191, CTL_END},   /* live */
