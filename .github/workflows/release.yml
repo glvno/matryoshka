@@ -64,6 +64,15 @@ jobs:
         run: |
           npm run export-defs
           git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/factory-sets.json ../README.md || { echo "::error::generated firmware files are stale: run 'npm run export-defs' and commit"; exit 1; }
+      # (D-1780: MODERN ships only when the checker passes on all of MODERN; export-defs above refused a record that does
+      # not cover the chart as it is, the controls workflow's join check proves the record)
+      - name: MODERN's controls chart passes the join check at 3 held
+        working-directory: web
+        run: |
+          if [ -f src/controls-chart/proof.json ]; then
+            n=$(jq '.problems | length' src/controls-chart/proof.json)
+            [ "$n" -eq 0 ] || { jq -r '.problems[]' src/controls-chart/proof.json; echo "::error::MODERN's proof record lists $n problems (D-1780)"; exit 1; }
+          fi
       - name: build the release, no warnings, pool headroom >= 8 KB
         env:
           VERSION: ${{ inputs.version }}

@@ -10,7 +10,8 @@ import { BUTTON_ID, type Button } from '../../controls.ts';
 import type { Cfg, Chart, Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
-import { cards } from './slices/cards.ts';
+import type { JoinPart } from '../join.ts';
+import { cards, palette } from './slices/cards.ts';
 import { device } from './slices/device.ts';
 import { ARMS, menu, MENU_PAGES } from './slices/menu.ts';
 import { song } from './slices/song.ts';
@@ -27,8 +28,8 @@ export const FULL_ALPHABET: Alphabet = {
   knobs: ['SELECT', 'ALGO', 'K2', 'PRESET'],
 };
 
-const chart = (id: string, doc: string, a: Alphabet, slices: (a: Alphabet) => Slice[], partial = false): Chart =>
-  compose({ id, doc, alphabet: a, slices: slices(a), maxHeld: 3, homeExit: 'S3:home', partial });
+const chart = (id: string, doc: string, a: Alphabet, slices: (a: Alphabet) => Slice[], partial = false, learn = false): Chart =>
+  compose({ id, doc, alphabet: a, slices: slices(a), maxHeld: 3, homeExit: 'S3:home', partial, learn });
 
 /** (partial: what the buttons it lacks reach, it cannot; the group charts answer for reach, `S1+S2/*`) */
 export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spike's controls", MINI_ALPHABET, (a) => [steps(a), tracks(a)], true);
@@ -74,12 +75,20 @@ for (const g of Object.keys(GROUPS)) {
   for (const [id, sl] of Object.entries(SLICES)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id} alone, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g, id), (a) => [sl(a)], true);
   // (a join's knobs are the plain ones, K2 standing for K1..K4: S5's K1 is proved by S5's own charts)
   for (const [id, sl] of Object.entries(JOINS)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id.split('+').join(', ')} joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g), (a) => sl.map((f) => f(a)), true);
-  // (SONG, S4, enters TRACKS too: ENV there opens it with back:song, which nothing in S1 + S2 reaches. The joined chart
-  // starts there as well, as S4 hands it over, and HOME's way back to SONG counts as a way home: SONG's own HOME goes to
-  // the home page (S4's charts prove it). Until step 10's join check adds every exit's state to the slice it enters)
+  // (partial: SONG, S4, enters TRACKS too, with back:song; the join check, join.ts, answers for all of MODERN)
   CHARTS['S1+S2' + suffix] = chart('S1+S2' + suffix, `MODERN S1 and S2 joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g),
-    (a) => { const t = tracks(a); return [steps(a), { ...t, starts: [...(t.starts ?? []), t.entries.fromSong], homeVia: [...(t.homeVia ?? []), 'S4:back'] }]; });
+    (a) => [steps(a), tracks(a)], true);
 }
+
+/** the join check's charts for button group g (join.ts): each slice alone, with the palette key's region over its pages
+ *  (S8's own chart has it, on HOST and in sandbox mode), S6's take and the machine's learn mode, which outlives the page */
+export const joinParts = (g: string): JoinPart[] => Object.entries(SLICES).map(([id, sl]) => {
+  const a = alphabetOf(g, id), slice = sl(a);
+  // (S6's take, a mode with no page of its own, crosses every page: each slice's chart has it)
+  const overlays = (x: Alphabet) => (id === 'S8' ? [take(x)] : [palette(x), take(x)]);
+  return { id, slice, chart: chart(`${id}${g ? '/' + g : ''}+palette`, `MODERN ${id} alone with the palette key, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`,
+    a, () => [slice, ...overlays(a)], true, true), overlays: overlays(a) };
+});
 
 /** a chart with all fourteen buttons, too big to explore: the independence check reads its rules (independence.ts) */
 export const allButtons = (id: string): Chart =>
@@ -214,9 +223,14 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       song: (a, b) => a.ssel !== b.ssel,
       'S1:page': (_a, b) => b.page === 1 && b.sr === 0,
       'S7:menu': (_a, b) => b.page === 4,
+      'S7:fromSteps': (_a, b) => b.page === 4,
+      'S7:fromTracks': (_a, b) => b.page === 4,
+      'S7:fromSong': (_a, b) => b.page === 4,
+      'S7:fromSandbox': (_a, b) => b.page === 4,
+      'S8:sandbox': (_a, b) => b.sb === 1,
       // (the menu: one step back, to the page it was opened on; LEARN: back, learn mode on)
       back: (a, b) => a.page === 4 && b.page !== 4,
-      learn: (a, b) => a.page === 4 && b.page !== 4 && b.learn === 1,
+      ...Object.fromEntries(['S1', 'S2', 'S3', 'S4', 'S8'].map((s) => [`${s}:learn`, (a: Obs, b: Obs) => a.page === 4 && b.page !== 4 && b.learn === 1])),
       // (another patch: PRESET's, or a palette place's, S8: palette.c pal_request)
       'new patch': (a, b) => a.preset !== b.preset || a.palReq !== b.palReq,
       pattern: (a, b) => a.pattern !== b.pattern,
