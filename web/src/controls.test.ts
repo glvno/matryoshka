@@ -49,8 +49,9 @@ describe('the controls table (#553)', () => {
     // on SONG the keys alone as STEPS' (no cursor), an entry held or in hand, and PLAY + a key (D-1982, D-1983)
     expect([g('tracks-page'), g('track'), g('track-page'), g('steps-page'), g('hand'), g('lock-devices'), g('patch')]).toEqual([
       'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'ENV held + PRESET']);
-    expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-sel'), g('song-pen'), g('song-shift')]).toEqual([
-      'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'PLAY held + a black key', 'K1..K3', 'a held step + K2']);
+    expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-pen'), g('song-shift')]).toEqual([
+      'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'K1..K3', 'a held step + K2']);
+    expect(ids.has('song-sel')).toBe(false);   // (experiment B: PLAY + a black key on SONG is pattern-pick)
     expect([g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('fx-switch'), g('pattern-copy')]).toEqual([
       'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
       'PLAY held + a black key', 'SAVE held + a white key']);
