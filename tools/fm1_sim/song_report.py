@@ -22,6 +22,7 @@ VAR_WORDS = {"A": "A: PLAY + black = song n (today)", "B": "B: PLAY + black = ro
 LABELS = SR.LABELS
 SR.ORDER_WORDS.update({"song-A": VAR_WORDS["A"], "song-B": VAR_WORDS["B"]})
 e = lambda x: html.escape(str(x))
+short = lambda run: run.rsplit("song-", 1)[-1].replace("-", "")   # (20261220-185901-song-A-10: A10)
 
 
 def med(xs):
@@ -136,22 +137,26 @@ def report(out, A, B, prose):
     b.append(P("expect_note"))
     b.append("<details><summary>Every use, with the owner's words</summary><table><tr><th>Variant</th><th>Session</th><th>Task</th><th>Key</th><th>Expected</th><th>Owner's words</th><th>What happened</th><th>Did the job</th></tr>%s</table></details>" % "".join(
         "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-            v, e(p["run"][-8:]), e(p.get("segment", "")), e(p.get("key", "")), e(p.get("expected", "")), e(p.get("quote", "")), e(p.get("happened", "")),
+            v, e(short(p["run"])), e(p.get("segment", "")), e(p.get("key", "")), e(p.get("expected", "")), e(p.get("quote", "")), e(p.get("happened", "")),
             "yes" if p.get("worked_for_task") else "no") for v, ps in (("A", pa), ("B", pb)) for p in ps))
     wa, wb = switches(A), switches(B)
     b.append("<h2>How owners tried to switch songs</h2>")
-    b.append(counter_table("Method (each attempt)", ["play_black", "preset", "play_white", "select", "algo", "steps", "stop_start", "other"],
-                           [w.get("method") for w in wa], [w.get("method") for w in wb]))
+    six = lambda ws: [w.get("method") for w in ws if "switch" in w.get("segment", "")]
+    b.append(counter_table("Method, task 6 (each attempt)", ["play_black", "preset", "play_white", "select", "algo", "steps", "stop_start", "other"],
+                           six(wa), six(wb)))
     first = lambda runs, ws: collections.Counter(next((w.get("method") for w in ws if w["run"] == os.path.basename(r["dir"]) and "switch" in w.get("segment", "")), "none")
                                                  for r in runs)
     fa, fb = first(A, wa), first(B, wb)
-    b.append("<p>First method tried in task 6: A %s; B %s. Attempts that worked: A %d of %d, B %d of %d.</p>" % (
+    ok6 = lambda ws: [bool(w.get("worked")) for w in ws if "switch" in w.get("segment", "")]
+    b.append("<p>First method tried in task 6: A %s; B %s. Task 6 attempts that worked: A %d of %d, B %d of %d. The judge also listed "
+             "attempts in tasks 3, 5 and 7 that tried to change what plays (mostly PLAY alone, stopping and starting); they are in the "
+             "full list below.</p>" % (
         ", ".join("%s %d" % kv for kv in fa.most_common()), ", ".join("%s %d" % kv for kv in fb.most_common()),
-        sum(bool(w.get("worked")) for w in wa), len(wa), sum(bool(w.get("worked")) for w in wb), len(wb)))
+        sum(ok6(wa)), len(ok6(wa)), sum(ok6(wb)), len(ok6(wb))))
     b.append(P("switch_note"))
     b.append("<details><summary>Every attempt</summary><table><tr><th>Variant</th><th>Session</th><th>Task</th><th>Method</th><th>Worked</th><th>Owner's words</th></tr>%s</table></details>" % "".join(
         "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-            v, e(w["run"][-8:]), e(w.get("segment", "")), e(w.get("method", "")), "yes" if w.get("worked") else "no", e(w.get("quote", "")))
+            v, e(short(w["run"])), e(w.get("segment", "")), e(w.get("method", "")), "yes" if w.get("worked") else "no", e(w.get("quote", "")))
         for v, ws in (("A", wa), ("B", wb)) for w in ws))
     ra, rb = readings(A), readings(B)
     b.append("<h2>How owners read SONG's rows</h2>")
@@ -159,7 +164,7 @@ def report(out, A, B, prose):
                            [x[1].get("reading") for x in ra], [x[1].get("reading") for x in rb]))
     b.append("<table><tr><th>Variant</th><th>Session</th><th>Reading</th><th>Evidence</th><th>Task 7 answer</th><th>Right</th></tr>%s</table>" % "".join(
         "<tr><td>%s</td><td><a href='%s'>%s</a></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-            v, links[r["dir"]], e(n[-8:]), e(rr.get("reading", "")), e(rr.get("quote", "")), e(" ".join("P%d" % x for x in g.get("answer", [])) or (ans.get("answer") or "")),
+            v, links[r["dir"]], e(short(n)), e(rr.get("reading", "")), e(rr.get("quote", "")), e(" ".join("P%d" % x for x in g.get("answer", [])) or (ans.get("answer") or "")),
             "yes" if g.get("done") else "no") for v, runs, rs in (("A", A, ra), ("B", B, rb)) for r, (n, rr, ans, g) in zip(runs, rs)))
     b.append(P("reading_note"))
     b.append("<h2>Against the analogy model's prediction</h2>%s" % P("analogy"))
@@ -167,7 +172,7 @@ def report(out, A, B, prose):
     b.append("<h2>Limits</h2>%s" % L("limits"))
     b.append("<h2>Sessions</h2><table><tr><th>Session</th><th>Variant</th><th>Tasks done</th><th>Actions</th><th>Owner USD</th><th>Judge USD</th><th>Judge's summary</th></tr>%s</table>" % "".join(
         "<tr><td><a href='%s'>%s</a></td><td>%s</td><td>%d / %d</td><td>%d</td><td>%.2f</td><td>%.2f</td><td>%s</td></tr>" % (
-            links[r["dir"]], e(os.path.basename(r["dir"])), r["variant"], sum(g["done"] for g in r["grades"]), len(r["grades"]),
+            links[r["dir"]], e(short(os.path.basename(r["dir"]))), r["variant"], sum(g["done"] for g in r["grades"]), len(r["grades"]),
             sum(g["actions"] for g in r["grades"]), r.get("owner_cost_usd") or 0, r.get("judge_cost_usd") or 0, e((r.get("judge") or {}).get("summary", "")))
         for r in A + B))
     b.append("<p class='muted'>The design was written before the runs: <a href='design.md'>design.md</a>. Harness: <code>tools/fm1_sim/song_series.py</code> and "
