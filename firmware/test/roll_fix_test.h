@@ -245,6 +245,29 @@ static void roll_micro_suite(void)
         tap(BTN_HOME);
         later(NUDGE_MS + 100u);
     }
+    /* a drum step held (its white key down, not selected with SEL): OCT- held + K1 its micro timing too (D-2021: "a
+     * selected or held step"; bind_knobs' held_knobs row, step_on: seq_held >= 0, fine = OCT- held: seq_timing) */
+    if (!ct_load("808 KIT")) {
+        ct_seq(0, 0, 0);
+        mod = seq_module();
+        p = seq_grid_note(seq_map(), seq_row);
+        ct_key(ct_white((int)k), 1);
+        later(HL_VIEW_MS + 100u);
+        oct0 = octave;
+        ct_down(BTN_OCT_DOWN);
+        enc(2, 2);
+        later(100u);
+        hl_bar_text(bar, sizeof bar);
+        ct_up(BTN_OCT_DOWN);
+        later(100u);
+        x = eng_steps_time((uint32_t)mod, k, p);
+        ct_key(ct_white((int)k), 0);
+        later(100u);
+        check("MODERN drum grid, a step held (its key down): OCT- held + K1 two clicks, the note 2/24 late, K1's cell MICRO +2/24, "
+              "the octave kept, the note still there when the key is let go",
+              x && ENG_TIME_MICRO(x) == 2 && strstr(bar, "MICRO") && strstr(bar, "+2/24") && octave == oct0
+              && eng_steps_note((uint32_t)mod, k, p));
+    }
     cfg.layout = 0;
     ct_reset();
 }
