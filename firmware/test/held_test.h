@@ -59,6 +59,7 @@ static void held_wire(int b)
 }
 
 static int ct_enter(uint32_t s, uint32_t v);
+static int ct_load(const char *name);
 static int ct_load_factory(const char *name);
 static void ct_seq(uint32_t t, int longer, int empty);
 static void ct_reset(void);
@@ -1667,6 +1668,77 @@ static void lock_redraw_suite(void)
         later(NUDGE_MS + 100u);
     }
 }
+/* MODERN: the empty piano roll says PRESS REC TO WRITE NOTES where its cells would be (the owner, 2026-12-20, D-2043).
+ * A note written takes it away in part, the pattern emptied again brings it back, step record and a selected step take
+ * it away; nothing stale each time. A drum grid and CLASSIC never say it */
+static int empty_roll_says(void)
+{
+    return on_screen("PRESS REC") && on_screen("TO WRITE NOTES");
+}
+static void empty_roll_suite(void)
+{
+    static const uint32_t none[1];
+    char m[400];
+    int mod, says[6];
+    uint32_t sends[3], stale[6];
+    cfg.layout = 1;
+    if (ct_load("<7PH"))
+        return;
+    ct_seq(1, 0, 1);
+    mod = seq_module();
+    later(NUDGE_MS + 100u);
+    ui_full = 1;
+    loop();
+    says[0] = seq_map() < 0 && empty_roll_says();
+    stale[0] = fb_stale();
+    fb_watch_reset();                                   /* a note written: the words go, the grid back */
+    eng_steps_toggle((uint32_t)mod, 2u, seq_grid_note(-1, seq_row), STEP_VEL);
+    seq_sync(mod);
+    ui_rows();
+    loop();
+    says[1] = !empty_roll_says();
+    sends[0] = fb_sends_in(0, 0, 240u, 240u);
+    stale[1] = fb_stale();
+    fb_watch_reset();                                   /* emptied again: the words back */
+    (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+    seq_sync(mod);
+    ui_rows();
+    loop();
+    says[2] = empty_roll_says();
+    sends[1] = fb_sends_in(0, 0, 240u, 240u);
+    stale[2] = fb_stale();
+    fb_watch_reset();                                   /* step record: the words go */
+    tap(BTN_REC);
+    later(100u);
+    says[3] = sr_on && !empty_roll_says();
+    sends[2] = fb_sends_in(0, 0, 240u, 240u);
+    stale[3] = fb_stale();
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    held_key(BTN_SEL, ct_white(2));                     /* a step selected: the words go; HOME lets go, back */
+    later(100u);
+    says[4] = !sr_on && hand_on() && !empty_roll_says();
+    stale[4] = fb_stale();
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    says[4] = says[4] && !hand_on() && empty_roll_says();
+    cfg.layout = 0;                                     /* CLASSIC: never */
+    ct_load("<7PH");
+    ct_seq(1, 0, 1);
+    later(NUDGE_MS + 100u);
+    ui_full = 1;
+    loop();
+    says[5] = seq_map() < 0 && !empty_roll_says();
+    stale[5] = fb_stale();
+    snprintf(m, sizeof m, "MODERN's empty roll says PRESS REC TO WRITE NOTES (%d), a note takes it away (%d, %u px sent), emptied "
+             "it comes back (%d, %u px), step record (%d, %u px) and a selected step (%d) take it away; CLASSIC never (%d); "
+             "nothing stale (%u %u %u %u %u %u)", says[0], says[1], (unsigned)sends[0], says[2], (unsigned)sends[1], says[3],
+             (unsigned)sends[2], says[4], says[5], (unsigned)stale[0], (unsigned)stale[1], (unsigned)stale[2], (unsigned)stale[3],
+             (unsigned)stale[4], (unsigned)stale[5]);
+    check(m, says[0] && says[1] && says[2] && says[3] && says[4] && says[5] && sends[0] < 240u * 240u && sends[1] < 240u * 240u
+          && !stale[0] && !stale[1] && !stale[2] && !stale[3] && !stale[4] && !stale[5]);
+    cfg.layout = 1;
+}
 /* the header's dash row under section k (0 the first, 1 the second): its colour in the middle of the section's dashes */
 static uint16_t hd_dash(uint32_t k)
 {
@@ -2072,6 +2144,7 @@ static void held_modern_suite(void)
     held_ring_suite();
     held_lock_suite();
     lock_redraw_suite();
+    empty_roll_suite();
     cfg.layout = 0;
     ct_reset();
 }
