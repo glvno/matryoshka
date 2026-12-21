@@ -82,6 +82,8 @@ export function palette(a: Alphabet): Slice {
     defs: {
       // (a palette key tapped, the patch edited, ASK TO SAVE on: SAVE CHANGES?, help_ui.c ask_first; not in sandbox mode)
       ...Object.fromEntries(blacks.map((k) => [`slice.asks@up ${k}`, and(`pal:timing.${k}|tap.${k}`, '@edited', '$askToSave')])),
+      // (the palette key's release is taken: pal_key_up, BF_KEYS_KEY_UP; the alphabets have one black key)
+      'sem.keyUpTaken': `pal:${blacks.flatMap((k) => [...held.map((s) => `${s}.${k}`), ...held.map((s) => `w.${s}.${k}`)]).join('|')}`,
     },
     effects: [
       { id: 'pal_save', kind: 'job', doc: 'a palette key held 1 s with ENV: the running sound saved at its place' },

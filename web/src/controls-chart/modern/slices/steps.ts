@@ -78,7 +78,7 @@ export function steps(a: Alphabet): Slice {
       ...whites.flatMap(stepOn),
       // a key with the roll's step in hand: its pitch added to the step or deleted when it is let go after a tap; held
       // while anything else was used, neither (panel_key, after the table; OU_KEYS, D-1917, D-2008)
-      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free'), do: ['hand_note'] })),
+      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, '!@drum', 'hkeys:free', not(taken(`up ${k.id}`))), do: ['hand_note'] })),
       // any knob turned with a step held: used (panel_encoders: seq_held_tap = 0)
       // (but GLO's ONCE stopping a take on the roll lets it go, below)
       ...a.knobs.flatMap((n): Transition[] => whites.map((w) => ({ on: `turn ${n}`, from: [`held.${w}`],
