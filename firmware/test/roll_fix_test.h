@@ -245,6 +245,72 @@ static void roll_micro_suite(void)
         tap(BTN_HOME);
         later(NUDGE_MS + 100u);
     }
+    /* a drum step held (its white key down, not selected with SEL): OCT- held + K1 its micro timing too (D-2021: "a
+     * selected or held step"; bind_knobs' held_knobs row, step_on: seq_held >= 0, fine = OCT- held: seq_timing) */
+    if (!ct_load("808 KIT")) {
+        ct_seq(0, 0, 0);
+        mod = seq_module();
+        p = seq_grid_note(seq_map(), seq_row);
+        ct_key(ct_white((int)k), 1);
+        later(HL_VIEW_MS + 100u);
+        oct0 = octave;
+        ct_down(BTN_OCT_DOWN);
+        enc(2, 2);
+        later(100u);
+        hl_bar_text(bar, sizeof bar);
+        ct_up(BTN_OCT_DOWN);
+        later(100u);
+        x = eng_steps_time((uint32_t)mod, k, p);
+        ct_key(ct_white((int)k), 0);
+        later(100u);
+        check("MODERN drum grid, a step held (its key down): OCT- held + K1 two clicks, the note 2/24 late, K1's cell MICRO +2/24, "
+              "the octave kept, the note still there when the key is let go",
+              x && ENG_TIME_MICRO(x) == 2 && strstr(bar, "MICRO") && strstr(bar, "+2/24") && octave == oct0
+              && eng_steps_note((uint32_t)mod, k, p));
+    }
+    cfg.layout = 0;
+    ct_reset();
+}
+/* OCT tapped never edits a pattern: with a step selected or held, on both grids, it changes the octave and leaves the
+ * step's micro timing, which is OCT- held + K1's alone (the owner 2026-12-20, D-2044) */
+static void oct_tap_suite(void)
+{
+    int mod, oct0, g, h;
+    uint32_t k = (uint32_t)CT_STEP, p, sig, x0, x;
+    char m[200];
+    cfg.layout = 1;
+    for (g = 0; g < 2; g++)
+        for (h = 0; h < 2; h++) {
+            if (ct_load(g ? "808 KIT" : "BASIC POLY")) {
+                check("MODERN OCT tap: the patch loads", 0);
+                return;
+            }
+            ct_seq(0, 0, 0);
+            mod = seq_module();
+            if (seq_map() < 0)
+                seq_roll_aim(mod);
+            p = seq_grid_note(seq_map(), seq_row);
+            x0 = eng_steps_time((uint32_t)mod, k, p);
+            if (h)
+                ct_key(ct_white((int)k), 1);            /* (a step held: its white key down) */
+            else
+                rs_hand(k);
+            later(100u);
+            sig = rs_notes_sig();
+            oct0 = octave;
+            tap(BTN_OCT_UP);
+            later(100u);
+            x = eng_steps_time((uint32_t)mod, k, p);
+            snprintf(m, sizeof m, "MODERN %s, a step %s: OCT+ tapped, the octave up, the pattern and the step's micro timing "
+                     "as they were", g ? "drum grid" : "roll", h ? "held" : "selected");
+            check(m, octave == oct0 + 1 && rs_notes_sig() == sig && (x ? ENG_TIME_MICRO(x) : 0) == (x0 ? ENG_TIME_MICRO(x0) : 0));
+            if (h)
+                ct_key(ct_white((int)k), 0);
+            else
+                tap(BTN_HOME);
+            later(NUDGE_MS + 100u);
+            octave = 0;
+        }
     cfg.layout = 0;
     ct_reset();
 }

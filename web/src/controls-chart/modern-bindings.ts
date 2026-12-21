@@ -36,7 +36,7 @@ export const MODERN: Layout = {
     { on: 'press FX LFO EDIT', pages: ['seq', 'song'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', pages: ['menu'], fire: 'none', uses: 'eat' },
     { on: 'release OCT', if: 'oct_banks', fire: 'drum_bank', uses: 'eat', rows: ['drum-bank'] },
-    { on: 'release OCT', pages: ['seq'], if: 'npk_nsr_held', fire: 'micro', uses: 'eat', rows: ['held-micro'] },
+    // (an OCT tapped with a step held or selected is the octave: micro timing is OCT- held + K1 alone, the owner 2026-12-20, D-2044)
     { on: 'release OCT', pages: ['seq'], if: '!play_keys', fire: 'row_offset', rows: ['held-row-offset'] },
     { on: 'release OCT', fire: 'octave', rows: ['octave'] },
     { on: 'release SEQ', fire: 'seq_set', uses: 'unless', rows: ['env'] },

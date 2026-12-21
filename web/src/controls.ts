@@ -614,7 +614,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   tie: false,
   'held-ratchet': { gesture: { hold: 'step', do: [B('ARP')] }, hint: 'ARP ratchet',
     help: 'a step held or selected, or the cursor’s step in step record: each press one more hit inside the step, 1 to 5, then a flam, where it stops. On a drum grid the selected row’s note; on the piano roll every note on the step, never adding one (an empty step: nothing). The cell is cut into as many slices' },
-  'held-micro': { help: 'the held note 1/24 of a step earlier or later a press (up to 23/24); in step record on the roll OCT- held + K1' },
+  'held-micro': false,   /* (OCT tapped is the octave: sr-micro, OCT- held + K1, D-2044) */
   'lock-pages': { does: 'lock pages', plain: 'the lock device’s next page in the step’s bar', sheet: { drum: 150 },
     help: 'a step held or selected: its bar shows the next page of the device SELECT picked, its four rows at the step’s values; K1..K4 lock them. The grid stays' },
   'lock-rows': { sheet: { drum: 160 }, help: 'on a lock page in the bar: that row locked on the held step (P-lock); turned back to the row’s normal value, the lock goes' },

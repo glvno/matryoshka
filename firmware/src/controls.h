@@ -112,8 +112,8 @@ enum { BI_NONE, BI_SB, BI_FILL, BI_SEQ_REC, BI_ERASE, BI_BROWSER, BI_OCT_BANKS, 
 enum { BF_EDGES_FILL, BF_EDGES_FILL_HOLD, BF_EDGES_ERASE_NOTES, BF_EDGES_ERASE_HOLD, BF_EDGES_CANCEL_ASKS, BF_EDGES_BROWSER_BUTTONS, BF_EDGES_CLEAR, BF_EDGES_SONG_DELETE, BF_EDGES_PATTERN_DOUBLE, BF_EDGES_PATTERN_HALVE, BF_EDGES_NONE, BF_EDGES_DRUM_BANK, BF_EDGES_PREVIEW, BF_EDGES_DRONE, BF_EDGES_SONG_CUE, BF_EDGES_SR_LFO, BF_EDGES_MICRO, BF_EDGES_ROW_OFFSET, BF_EDGES_STEPS_PAGE, BF_EDGES_BACK, BF_EDGES_SR_STOP, BF_EDGES_OPEN_SEQ, BF_EDGES_FRESH, BF_EDGES_BROWSE, BF_EDGES_SONG_PAGE, BF_EDGES_SEL, BF_EDGES_ENV, BF_EDGES_STEP_RECORD, BF_EDGES_RECORD, BF_EDGES_OCTAVE, BF_EDGES_STORE, BF_EDGES_PATTERN_COPY, BF_EDGES_PATTERN_KEEP, BF_EDGES_SAVE, BF_EDGES_UNDO, BF_EDGES_TAP_TEMPO, BF_EDGES_PATCH_BUTTONS, BF_EDGES_PAGE_HOLD, BF_EDGES_GLO_HOLD, BF_EDGES_CLEAR_ALL, BF_EDGES_LEARN, BF_EDGES_LEARN_END, BF_EDGES_HOME, BF_EDGES_PLAY_ONCE, BF_EDGES_PLAY, BF_EDGES_ARP_HOLD, BF_EDGES_RING, BF_EDGES_CLEAR_CANCEL, BF_EDGES_UNLOCK, BF_EDGES_LOCK, BF_EDGES_PAGE_KEYS, BF_EDGES_UNDO_ONLY, BF_EDGES_REDO, BF_EDGES_RATCHET_BTN, BF_EDGES_STEP_WHERE, BF_EDGES_ARP_FILL, BF_EDGES_SEQ_SET, BF_EDGES_TRACKS_JUMP, BF_EDGES_SONG_TAKE, BF_EDGES_HAND_DROP, BF_KNOBS_MENU_KNOBS, BF_KNOBS_TEMPO, BF_KNOBS_BROWSER_STEP, BF_KNOBS_PATCH, BF_KNOBS_RATCHET, BF_KNOBS_PATTERN, BF_KNOBS_DEVICE_PRESET, BF_KNOBS_SANDBOX_KNOBS, BF_KNOBS_SONG_KNOBS, BF_KNOBS_LOCK_PAGE, BF_KNOBS_LOCK, BF_KNOBS_SHIFT, BF_KNOBS_TRACK, BF_KNOBS_CHANCE, BF_KNOBS_ROW, BF_KNOBS_STEP_VALUE, BF_KNOBS_CONDITION, BF_KNOBS_SR_CURSOR, BF_KNOBS_SR_STEP, BF_KNOBS_SWING_NOTE, BF_KNOBS_TRACK_KNOBS, BF_KNOBS_ENV_ROW, BF_KNOBS_ENV_PRESET, BF_KNOBS_NONE, BF_KNOBS_LEAVE_LIST, BF_KNOBS_LIST_PAGE, BF_KNOBS_DEVICE_FOCUS, BF_KNOBS_PAGE_ROWS, BF_KNOBS_ERASE_LOCKS, BF_KNOBS_LAY_PAGE, BF_KNOBS_LAYER_KNOBS, BF_KNOBS_EDIT_KNOBS, BF_KNOBS_LEVEL, BF_KNOBS_NO_PRESETS, BF_KNOBS_SR_SELECT, BF_KNOBS_LOCK_DEV, BF_KNOBS_HELD_KNOBS, BF_KNOBS_CURSOR, BF_KNOBS_STEP_WHERE, BF_KNOBS_TRACK_PICK, BF_KNOBS_TRACK_WALK, BF_KEYS_ARM, BF_KEYS_MUTE, BF_KEYS_SOLO, BF_KEYS_STEP_RECORD_AT, BF_KEYS_PALETTE, BF_KEYS_PALETTE_UP, BF_KEYS_ERASE_KEY, BF_KEYS_SR_NOTE, BF_KEYS_KEY_UP, BF_KEYS_ARM_RING, BF_KEYS_ROLL_JUMP, BF_KEYS_HAND, BF_KEYS_SR_JUMP, BF_KEYS_DEV_KEY, BF_KEYS_CUE_KEY, BF_KEYS_LOOP_KEY, BF_KEYS_NONE, BF_KEYS_COPY_KEY, BF_KEYS_SAVE_WHERE, BF_KEYS_SONG_KEY, BF_COUNT };
 /* the layouts with a row for each effect (BF_*) and each condition (BI_*): bit n, layout n (CTL_LAYOUT_NAME). A device
  * image has one layout (D-1962): the cases only another layout reaches are compiled out (panel.c BF_CASE, BI_CASE) */
-#define CTL_BF_USERS "\1\1\1\1\1\1\3\1\1\1\3\3\1\1\1\3\3\3\1\1\3\1\3\1\1\1\1\3\3\3\1\1\1\3\1\3\3\3\3\1\1\3\3\1\3\2\2\2\2\2\2\2\2\2\2\2\2\2\2\2\3\1\1\3\1\1\3\3\3\3\3\1\1\1\3\1\1\1\3\1\3\1\1\3\3\3\3\3\2\2\2\2\2\2\2\2\2\2\2\2\2\1\3\3\3\3\1\2\2\2\2\2\2\2\2\2\2\2\2\2\2"
-#define CTL_BI_USERS "\3\3\3\1\1\1\3\1\3\1\1\3\1\3\1\3\3\1\3\3\1\1\1\0\3\3\3\3\3\1\3\2\2\2\2\2\2\2\2\2\2\2\2"
+#define CTL_BF_USERS "\1\1\1\1\1\1\3\1\1\1\3\3\1\1\1\3\1\3\1\1\3\1\3\1\1\1\1\3\3\3\1\1\1\3\1\3\3\3\3\1\1\3\3\1\3\2\2\2\2\2\2\2\2\2\2\2\2\2\2\2\3\1\1\3\1\1\3\3\3\3\3\1\1\1\3\1\1\1\3\1\3\1\1\3\3\3\3\3\2\2\2\2\2\2\2\2\2\2\2\2\2\1\3\3\3\3\1\2\2\2\2\2\2\2\2\2\2\2\2\2\2"
+#define CTL_BI_USERS "\3\3\3\1\1\1\3\1\3\1\1\3\1\1\1\3\3\1\3\3\1\1\1\0\3\3\3\3\3\1\3\2\2\2\2\2\2\2\2\2\2\2\2"
 typedef struct { uint8_t on, on_hi; uint16_t hpc; uint8_t fire, uses; } ctl_bind_t;
 typedef struct { const ctl_bind_t *edges, *knobs, *keys; uint8_t n_edges, n_knobs, n_keys; } ctl_layout_t;
 static const ctl_bind_t CLASSIC_EDGES[56] = {
@@ -214,7 +214,7 @@ static const ctl_bind_t CLASSIC_KEYS[6] = {
     {4, 128, BH(CB_NONE, 0, 0), BF_KEYS_PALETTE_UP, 0},   /* up any: palette_up */
 };
 static const ctl_layout_t CTL_LAYOUT_CLASSIC = {CLASSIC_EDGES, CLASSIC_KNOBS, CLASSIC_KEYS, 56, 29, 6};
-static const ctl_bind_t MODERN_EDGES[42] = {
+static const ctl_bind_t MODERN_EDGES[41] = {
     {0, 0, BH(CB_NONE, 0, BI_FILL), BF_EDGES_ARP_HOLD, 0},   /* pass, if fill: arp_hold */
     {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_RING, 0},   /* pass: ring */
     {0, 0, BH(CB_NONE, 0, 0), BF_EDGES_CLEAR_CANCEL, 0},   /* pass: clear_cancel */
@@ -231,7 +231,6 @@ static const ctl_bind_t MODERN_EDGES[42] = {
     {100, 64, BH(CB_NONE, 20, 0), BF_EDGES_NONE, 8},   /* press FX LFO EDIT, seq song: none (eat) */
     {3, 128, BH(CB_NONE, 2, 0), BF_EDGES_NONE, 8},   /* release OCT, menu: none (eat) */
     {3, 128, BH(CB_NONE, 0, BI_OCT_BANKS), BF_EDGES_DRUM_BANK, 8},   /* release OCT, if oct_banks: drum_bank (eat) */
-    {3, 128, BH(CB_NONE, 4, BI_NPK_NSR_HELD), BF_EDGES_MICRO, 8},   /* release OCT, seq, if npk_nsr_held: micro (eat) */
     {3, 128, BH(CB_NONE, 4, BI_PLAY_KEYS), BF_EDGES_ROW_OFFSET, 128},   /* release OCT, seq, if !play_keys: row_offset */
     {3, 128, BH(CB_NONE, 0, 0), BF_EDGES_OCTAVE, 0},   /* release OCT: octave */
     {0, 136, BH(CB_NONE, 0, 0), BF_EDGES_SEQ_SET, 32},   /* release SEQ: seq_set (unless) */
@@ -321,10 +320,10 @@ static const ctl_bind_t MODERN_KEYS[27] = {
     {4, 64, BH(CB_NONE, 16, 0), BF_KEYS_NONE, 64},   /* down any, song: none (stop) */
     {4, 64, BH(CB_NONE, 0, BI_PAGED), BF_KEYS_NONE, 64},   /* down any, if paged: none (stop) */
 };
-static const ctl_layout_t CTL_LAYOUT_MODERN = {MODERN_EDGES, MODERN_KNOBS, MODERN_KEYS, 42, 32, 27};
+static const ctl_layout_t CTL_LAYOUT_MODERN = {MODERN_EDGES, MODERN_KNOBS, MODERN_KEYS, 41, 32, 27};
 #ifdef BIND_COUNT
 /* each row's words, the layouts' tables in order (dispatch_diff.c's coverage) */
-#define BIND_N 192u
+#define BIND_N 191u
 static const char *const BIND_WHAT[BIND_N] = {
     "CLASSIC edges: press FX, SEQ held, if !sb: fill (held)",
     "CLASSIC edges: pass, if fill: fill_hold",
@@ -433,7 +432,6 @@ static const char *const BIND_WHAT[BIND_N] = {
     "MODERN edges: press FX LFO EDIT, seq song: none (eat)",
     "MODERN edges: release OCT, menu: none (eat)",
     "MODERN edges: release OCT, if oct_banks: drum_bank (eat)",
-    "MODERN edges: release OCT, seq, if npk_nsr_held: micro (eat)",
     "MODERN edges: release OCT, seq, if !play_keys: row_offset",
     "MODERN edges: release OCT: octave",
     "MODERN edges: release SEQ: seq_set (unless)",
@@ -642,7 +640,7 @@ static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   },
 };
 /* the lines of the rows the sheet leaves out (controls.ts `listed: false`) in the tabs where they work, as CTL_SHEET */
-static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][25] = {
+static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][24] = {
   {
     {
         {CTL_END},   /* device */
@@ -671,7 +669,7 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][25] = {
     {
         {139, 140, 141, CTL_END},   /* device */
         {135, 136, 191, CTL_END},   /* env */
-        {61, 179, 65, 136, 191, 156, 173, 157, 155, 174, 151, 150, 182, 175, 67, 176, 147, 148, 71, 72, 53, 181, 149, 74, CTL_END},   /* drum */
+        {61, 179, 65, 136, 191, 156, 173, 157, 155, 174, 151, 150, 182, 175, 67, 176, 147, 148, 72, 53, 181, 149, 74, CTL_END},   /* drum */
         {179, 65, 144, 156, 173, 157, 155, 174, 151, 150, 191, 182, CTL_END},   /* roll */
         {191, CTL_END},   /* live */
         {179, 175, 162, 163, 164, 165, 182, CTL_END},   /* song */
@@ -781,7 +779,7 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"held-chance-select", CE_CHANCE, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 0, 0}}},
     {"held-cond", CE_CONDITION, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 1, {{CK_KNOBS, 8, 0}}},
     {"held-ratchet", CE_RATCHET, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 6, 0}}},
-    {"held-micro", CE_MICRO, CH_NONE, CH_STEP, CW_PRESS, 0, 2, 0, 3, {{CK_BUTTON, 0, 0}, {CK_BUTTON, 1, 0}}},
+    {"held-micro", CE_MICRO, CH_NONE, CH_STEP, CW_PRESS, 0, 2, 0, 1, {{CK_BUTTON, 0, 0}, {CK_BUTTON, 1, 0}}},
     {"held-row-offset", CE_ROW_OFFSET, CH_NONE, CH_ROW, CW_PRESS, 0, 2, 0, 3, {{CK_BUTTON, 0, 0}, {CK_BUTTON, 1, 0}}},
     {"lock-pages", CE_LOCK_PAGE, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 1, 0}}},
     {"lock-rows", CE_LOCK, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 15, 0}}},

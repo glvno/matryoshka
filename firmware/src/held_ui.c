@@ -309,7 +309,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         hv_put(3, 0, "CHANCE", no ? no : v, 0);
         k = x ? ENG_TIME_RATCHET(x) : 1u;
         hv_put(9, "ARP", "ratchet ", k == ENG_HITS_FLAM ? "flam" : 0, (int32_t)k);
-        hv_put(9u | HV_24, sr_on && map < 0 ? "OCT-+\001" : "OCT-/+", "micro ", 0, x ? ENG_TIME_MICRO(x) : 0);
+        hv_put(9u | HV_24, "OCT-+\001", "micro ", 0, x ? ENG_TIME_MICRO(x) : 0);   /* (OCT- held + K1 alone: an OCT tapped
+                                                     * is the octave, D-2044) */
     }
     return hv_e;
 }
