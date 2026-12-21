@@ -622,6 +622,7 @@ static uint32_t panel_buttons_at(void)
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
 #include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
@@ -8088,6 +8089,7 @@ int main(void)
     roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
                                                          * step in hand: seq_cursor_test.h) */
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
+    tap_rule_suite();                                   /* (the tap rule for every button and key: tap_rule_test.h) */
     roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
     roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */

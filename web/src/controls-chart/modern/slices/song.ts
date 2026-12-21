@@ -31,7 +31,7 @@ export function song(a: Alphabet): Slice {
   const [W1, W2] = a.keys.filter((k) => k.keyClass === 'white').map((k) => k.id);
   const B1 = a.keys.find((k) => k.keyClass === 'black')?.id;
   const KS: [string, string][] = [[W1, '1'], [W2, '2']];
-  const k1 = a.knobs.includes('K1'), k2 = a.knobs.includes('K2'), sel = a.knobs.includes('SELECT');
+  const k1 = a.knobs.includes('K1'), sel = a.knobs.includes('SELECT');
   const noTake: Guard = 'srec:off';
 
   const keyAlone = (w: string) => and(fires('keys.song_key', `down ${w}`), noTake);
@@ -86,19 +86,26 @@ export function song(a: Alphabet): Slice {
   const HELDS = ['none', W1, `${W1}.used`, `${W1}.moved`, W2, `${W2}.used`, `${W2}.moved`];
   const HELD: Region = {
     id: 'sheld', owner: 'S4', states: HELDS, initial: 'none',
+    timers: KS.map(([w]) => ({ id: `entryTap${w}`, ms: 600, states: [w] })),
     on: [
-      ...KS.flatMap(([w, n]): Transition[] => [
-        { on: `down ${w}`, from: HELDS.filter((h) => h !== w), if: keyAlone(w), to: w },
-        { on: `up ${w}`, from: [w], to: 'none', do: ['song_switch'] },
-        { on: `up ${w}`, from: [`${w}.used`, `${w}.moved`], to: 'none' },
-        ...(k2 ? [{ on: 'turn K2', from: [w], if: and(songKnob('K2'), `@w${n}`), to: `${w}.used` }] : []),
-        ...(k1 ? [
-          { on: 'turn K1', from: [w, `${w}.used`], if: and(songKnob('K1'), `@w${n}`, n === '1' ? '@w2' : '@more'), to: `${w}.moved` },
-          { on: 'turn K1', from: [w], if: and(songKnob('K1'), `@w${n}`, n === '1' ? '!@w2' : '!@more'), to: `${w}.used` },
-        ] : []),
-        // (SEL + a white key on an entry: in hand, the key held before lets go of it)
-        { on: `down ${w}`, from: HELDS.filter((h) => h !== 'none'), if: handKey(w, n), to: 'none' },
-      ]),
+      ...KS.flatMap(([w, n]): Transition[] => {
+        const k1Moves = and(songKnob('K1'), `@w${n}`, n === '1' ? '@w2' : '@more');
+        return [
+          { on: `down ${w}`, from: HELDS.filter((h) => h !== w), if: keyAlone(w), to: w },
+          { on: `up ${w}`, from: [w], to: 'none', do: ['song_switch'] },
+          { on: `up ${w}`, from: [`${w}.used`, `${w}.moved`], to: 'none' },
+          ...(k1 ? [{ on: 'turn K1', from: [w, `${w}.used`], if: k1Moves, to: `${w}.moved` }] : []),
+          // (SEL + a white key on an entry: in hand, the key held before lets go of it)
+          { on: `down ${w}`, from: HELDS.filter((h) => h !== 'none'), if: handKey(w, n), to: 'none' },
+          // the tap rule (D-2041, panel.c tap_use): a button pressed, another key pressed, a knob turned while the key is
+          // down, or the key held 0.6 s, and its release switches nothing (song_used)
+          ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: [w], to: `${w}.used` })),
+          ...a.keys.filter((k) => k.id !== w).map((k): Transition => ({ on: `down ${k.id}`, from: [w],
+            if: KS.some(([x]) => x === k.id) ? not(or(keyAlone(k.id), handKey(k.id, KS.find(([x]) => x === k.id)![1]))) : undefined, to: `${w}.used` })),
+          ...a.knobs.map((m): Transition => ({ on: `turn ${m}`, from: [w], if: m === 'K1' && k1 ? not(k1Moves) : undefined, to: `${w}.used` })),
+          { on: `after entryTap${w}`, from: [w], to: `${w}.used` },
+        ];
+      }),
       ...(has('REC') ? [{ on: 'release REC', from: HELDS.filter((h) => h !== 'none'), if: takeStart, to: 'none' }] : []),
     ],
   };
