@@ -717,7 +717,8 @@ static int seq_no_track(int b)
     }
     fmt_int(num, b + 1);
     put(put(m, MSG_NO_TRACK), num)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: the key side shows the key grey, D-1976) */
+    if (!ctl_modern || lcd_ovl_kx >= 240u)       /* (MODERN: the key side shows the key grey, D-1976; with none showing, the
+                                                  * bar says it, the feedback audit) */
         ui_msg(m, 1000);
     return 1;
 }
@@ -728,6 +729,18 @@ static int seq_no_track(int b)
 static void seq_track_redraw(void)
 {
     ui_rows();
+}
+
+/* a mute or a solo said: LEGACY in the bar; MODERN in the header's first section, where the track or row is named (ui_note,
+ * dim: muted; the feedback audit, D-1976), and the page that shows mutes drawn again (STEPS' grid and band, TRACKS' header) */
+static void seq_said(const char *m, int dim)
+{
+    if (ctl_modern)
+        ui_note(m, dim);
+    else
+        ui_msg(m, 1000);
+    if (page == PAGE_SEQ || (ctl_modern && page == PAGE_ENV))
+        seq_track_redraw();
 }
 
 /* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then.
@@ -753,28 +766,25 @@ static int seq_no_row(uint32_t i)
         return 0;
     fmt_int(num, (int32_t)i + 1);
     put(put(m, MSG_NO_ROW), num)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: the key side shows the key grey, D-1976) */
+    if (!ctl_modern || lcd_ovl_kx >= 240u)       /* (MODERN: the key side shows the key grey, D-1976; none: the bar) */
         ui_msg(m, 1000);
     return 1;
 }
 /* the row's mute changed: its new state to the editor (MUTE_NOW carries the rows), the bar says so, the grid redraws */
-static void seq_row_said(int mod, uint32_t i, const char *what)
+static void seq_row_said(int mod, uint32_t i, const char *what, int dim)
 {
     char m[32], name[16];
     m1_mute_now((uint32_t)mod, eng_steps_muted((uint32_t)mod));
     drum_row_name(seq_rl_map, seq_rl_row, i, name);
     name[ENG_DRUM_NAME] = 0;
     put(put(m, name), what)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: the row's name greys in the grid, the key side, D-1976) */
-        ui_msg(m, 1000);
-    if (page == PAGE_SEQ)
-        seq_track_redraw();
+    seq_said(m, dim);                            /* (MODERN: the header's first section, the row's name greys in the grid) */
 }
 /* SEQ held + black key n on a drum-grid track (any page, #1510, D-1552): the row that key plays (D-520: the keys' bank)
  * muted / unmuted; a solo on ends, its mutes as they are now */
 static void seq_row_mute_key(int mod, uint32_t n)
 {
-    int b = seq_black(n), k = drum_key_row(seq_rl_n, b);
+    int b = seq_black(n), k = drum_key_row(seq_rl_n, b), dim;
     uint32_t note;
     if (k < 0) {
         (void)seq_no_row(drum_bank_in(seq_rl_n) * ENG_DRUM_ROWS + (uint32_t)b);
@@ -783,7 +793,8 @@ static void seq_row_mute_key(int mod, uint32_t n)
     seq_solo = -1;
     note = seq_list_note((uint32_t)k);
     eng_steps_row_mute((uint32_t)mod, note, !eng_steps_row_muted((uint32_t)mod, note));
-    seq_row_said(mod, (uint32_t)k, eng_steps_row_muted((uint32_t)mod, note) ? MSG_MUTED : MSG_ON);
+    dim = eng_steps_row_muted((uint32_t)mod, note);
+    seq_row_said(mod, (uint32_t)k, dim ? MSG_MUTED : MSG_ON, dim);
 }
 /* SEQ held + white key n on a drum-grid track (any page, #1510, D-1552): row n of the keys' bank soloed (white key 1 its
  * first row, as black key 1: rows 8b + 1 .. 8b + 16), every other row of the list muted (a row of the same note plays
@@ -817,7 +828,7 @@ static void seq_row_solo_key(int mod, uint32_t n)
     if (!off)
         rows[note >> 5] &= ~(1u << (note & 31u));
     eng_steps_row_mutes((uint32_t)mod, rows);
-    seq_row_said(mod, i, off ? MSG_SOLO_OFF : MSG_SOLO);
+    seq_row_said(mod, i, off ? MSG_SOLO_OFF : MSG_SOLO, 0);
 }
 
 /* SEQ held + a black key (any page): that track muted / unmuted; a solo on ends, its mutes as they are now. On a
@@ -838,10 +849,7 @@ static void seq_mute_key(uint32_t n)
     m1_mute_now((uint32_t)mod, eng_steps_muted((uint32_t)mod));
     seq_name((uint32_t)b, name);
     put(put(m, name), eng_steps_muted((uint32_t)mod) ? MSG_MUTED : MSG_ON)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: SEQ's key side greys the key, the header dims the name, D-1945) */
-        ui_msg(m, 1000);
-    if (page == PAGE_SEQ)                        /* (no other page shows mutes) */
-        seq_track_redraw();
+    seq_said(m, eng_steps_muted((uint32_t)mod));
 }
 
 /* SEQ held + white key n (any page, D-849): track n soloed, every other track muted through the mute (the editor follows:
@@ -882,10 +890,7 @@ static void seq_solo_key(uint32_t n)
         }
     seq_name((uint32_t)w, name);
     put(put(m, name), off ? MSG_SOLO_OFF : MSG_SOLO)[0] = 0;
-    if (!ctl_modern)                             /* (MODERN: SEL's key side lights the key, D-1945) */
-        ui_msg(m, 1000);
-    if (page == PAGE_SEQ)
-        seq_track_redraw();
+    seq_said(m, 0);
 }
 
 static void seq_sync(int mod);
@@ -2676,7 +2681,9 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
     if (own)
         q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
     *q = 0;
-    if (!ctl_modern)                             /* (MODERN: STEPS' caps, TRACKS' bars, D-1946, D-1976) */
+    if (!ctl_modern || (page == PAGE_SEQ && lcd_ovl == OVL_HELD && (k + 1u) * 60u > lcd_ovl_kx))   /* (MODERN: STEPS' caps,
+                                                 * TRACKS' bars, D-1946, D-1976; a cap a held layer's key side covers: the
+                                                 * header says it, the owner 2026-12-20) */
         ui_msg(msg, 1000);
     ui_dirty = m == (uint32_t)mod && k == 0u && !ctl_modern ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of
                                                  * steps; MODERN: seq_draw clamps the page, only the grid's cells that
@@ -3121,6 +3128,7 @@ static int seq_lock_where(uint32_t *dg, uint32_t *dn, uint32_t *pi, uint32_t *pn
 /* MODERN: SELECT (dev) or ALGO with a step held or in hand, d clicks: the device d on (on its first page) or that device's
  * page d on, as on a device page; both stay at the ends. CLASSIC: ALGO, the next / previous stop of one list (0
  * the note, then the devices' pages) */
+static void knob_say(const char *m);           /* (panel.c: a knob that turns nothing says why) */
 static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (not inlined: its locals off panel_encoders'
                                                  * frame, #1452) */
 {
@@ -3147,8 +3155,12 @@ static __attribute__((noinline)) void seq_lock_step(int32_t d, int dev)   /* (no
             s = (int32_t)first;
         } else
             s = clampi((int32_t)seq_lpg + d, (int32_t)at, (int32_t)(at + cnt) - 1);
-        if (s == (int32_t)seq_lpg)
+        if (s == (int32_t)seq_lpg) {
+            if (!dev && di < 0)                  /* (ALGO on the step's own four, a stop of one page: SELECT reaches the
+                                                  * devices' lock pages, D-2004, D-2020) */
+                knob_say(MSG_LOCK_PAGES_M);
             return;
+        }
     }
     seq_lpg = (uint8_t)s;
     if (!s)
@@ -3959,7 +3971,9 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                     hit |= 1u << i;
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {
-        int tint = map < 0 && note[r] % 12u == 0u, rm = map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]);
+        int tint = map < 0 && note[r] % 12u == 0u, rm = (map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]))
+                                                       || (ctl_modern && eng_steps_muted((uint32_t)mod));   /* (MODERN: a muted
+                                                  * track's row names grey too, the feedback audit) */
         int of = seq_grid_off(map, r);
         if (!seq_grid_ok || ((int)r == seq_grid_row) != (r == seq_row) || lo != seq_grid_lo || (seq_grid_rm >> r & 1u) != (uint32_t)rm
             || (seq_grid_of >> r & 1u) != (uint32_t)of) {
@@ -4476,6 +4490,8 @@ static int song_target(void)
 static void song_knobs_m(const int32_t *st)
 {
     int n = song_len(), t = song_target(), e, w, to, d, x;
+    if (st[5])
+        knob_say(MSG_BARS_M);                    /* (K4 turns nothing: its cap reads the length, the rows' BARS) */
     if (t >= 0) {
         if (st[0] && song_held < 0)
             song_hand = (int8_t)(t = clampi(t + st[0], 0, n - 1));

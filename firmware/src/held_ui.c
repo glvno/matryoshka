@@ -839,6 +839,27 @@ static void hl_combo(uint32_t keep)
     }
 }
 
+/* MODERN: a knob turned with GLO held: GLO's bar opens at once, whatever was used since its press or is held with it, so
+ * the setting the knob moves shows (the owner 2026-12-20, the feedback audit). On STEPS the knob row shows GLO's knobs
+ * already (D-1946); GLO's release closes the bar */
+static void hl_glo_knob(void)
+{
+    uint8_t it[HL_MAX];
+    uint32_t sides, sig;
+    if (!(panel_held >> HL_BTN[HL_GLO] & 1u) || hl_b == HL_GLO || help_on || sb_on)
+        return;
+    (void)hl_rows(HL_GLO, it, &sides, &sig);
+    if (!(sides & HL_BAR))
+        return;
+    hl_close();
+    hl_cand = HL_GLO;
+    hl_used = 1;
+    hl_shut = HL_KEYS;
+    hl_b = HL_GLO;
+    hl_sig = sig;
+    hl_set(HL_BAR);
+}
+
 /* buttons pressed (panel_edges, before anything uses them): another button while the button is held is a combination;
  * a button of HL_BTN pressed alone is the one whose layer may open */
 static void hl_press(uint32_t p)

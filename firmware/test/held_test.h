@@ -1869,7 +1869,8 @@ static void toast_suite(void)
          * two lines, nothing cut (msg_slot's split) */
         static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_PATTERNS_KEYS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
                                            MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_STORE_WHERE_M,
-                                           MSG_STEP_WHERE_M};
+                                           MSG_STEP_WHERE_M, MSG_FX_WHERE_M, MSG_LFO_WHERE_M, MSG_OCT_WHERE_M,
+                                           MSG_BARS_M, MSG_NO_ROW_M, MSG_LOCK_PAGES_M};
         uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
         char a[40], b[40], bad[64] = "";
         for (i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {

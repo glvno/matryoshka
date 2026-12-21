@@ -622,6 +622,7 @@ static uint32_t panel_buttons_at(void)
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "feedback_test.h"                          /* MODERN: the feedback audit's fixes (the owner 2026-12-20) */
 #include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
@@ -8100,6 +8101,7 @@ int main(void)
     save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
     roll_key_suite();                                   /* (a key held on the roll + K1..K4 or ARP: nothing, D-2036: sim_order_test.h) */
     preset_play_suite();                                /* (PLAY held + PRESET where it picks no pattern: the black keys: sim_order_test.h) */
+    feedback_suite();                                   /* (what a control changes or refuses shows: feedback_test.h) */
     hand_hold_suite();                                  /* (a selected roll step's key held and used: nothing on release: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */

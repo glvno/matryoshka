@@ -641,10 +641,15 @@ static void oct_text(char *o)
 static uint8_t msg_x0;                          /* MODERN: the message has the header's columns from here on, the first
                                                  * section staying (pages_ui.c msg_slot, D-1976); 0: the whole bar */
 static uint8_t msg_part;                        /* the header's draw after such a message: only what it took (head_draw) */
+static uint8_t msg_head;                        /* MODERN: the message is a note in the header's first section (ui_note) */
+static uint8_t msg_sig_due;                     /* MODERN: the header under the message is taken at the next draw (D-2042) */
 static int msg_slot(const char *s);
 static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar instead of the name */
 {
     uint32_t i;
+    if (s != msg_text)                          /* (msg_text: the one on show put back after a full redraw, as it was) */
+        msg_head = 0;
+    msg_sig_due = 1;
     for (i = 0; s[i] && i < sizeof msg_text - 1u; i++)
         msg_text[i] = s[i];
     msg_text[i] = 0;
@@ -653,6 +658,14 @@ static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar in
         return;
     msg_x0 = 0;
     bar_text(msg_text, C_FG);
+}
+/* MODERN: a mute or a solo said where the track or row is named, the header's first section (BASS MUTED, KICK ON,
+ * D-1976; dim: muted): in the settings, the whole bar */
+static void ui_note(const char *s, int dim)
+{
+    msg_head = (uint8_t)(1 + dim);
+    put(msg_text, s)[0] = 0;
+    ui_msg(msg_text, 1200);
 }
 
 /* a palette switch waits for the bar line (#1196): the bar line loads another patch over the running one, so nothing edits
@@ -721,6 +734,7 @@ static int panel_btn_job(uint32_t b)
 }
 
 static int fx_focus_effect(void);                   /* pages_ui.c: the device in focus is an effect in an FX drawer */
+static uint8_t seq_fill;                            /* (seq_ui.c: the fill, 1 held, 2 latched) */
 /* Format 55's verified Harmony Toggle shows enabled state even without an added FX rack. In a patch with an FX rack FX
  * is lit while an effect of an FX drawer is in focus. Older formats keep their bypass light; FX's sequencer contexts keep
  * their existing meaning. */
@@ -742,6 +756,8 @@ static uint32_t panel_lights(void)
         if (harmony)
             mask = on ? mask | 8u : mask & ~8u;
     }
+    if (ctl_modern && seq_fill)                     /* (MODERN: ARP lit while its fill plays or waits, held or latched) */
+        mask |= 8u;
     return mask;
 }
 
