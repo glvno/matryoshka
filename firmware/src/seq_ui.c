@@ -3513,6 +3513,7 @@ static uint8_t seq_grid_of;             /* .. drawn with a feel offset's mark (b
 static int16_t seq_grid_hf = -1, seq_grid_ff = -1;   /* MODERN: the held cell's frame, the dotted one where its note came
                                                       * from (row * 16 + column), as drawn; -1 none */
 static uint8_t seq_grid_ok;             /* the grid is on the LCD (else the next draw is a whole one) */
+static uint8_t seq_grid_hush;           /* MODERN: the empty roll's PRESS REC TO WRITE NOTES drawn over its cells */
 static uint32_t seq_grid_mark;          /* the roll's markers as drawn: bit c a note above the window on column c, bit 16 + c
                                          * one below */
 static char seq_grid_text[3][48] UI_POOL;   /* the info, track and hint lines as drawn (pages_ui.c UI_POOL) */
@@ -3907,6 +3908,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         seq_grid_hf = seq_grid_ff = -1;
         seq_grid_tick = -2;
         seq_grid_mark = 0;
+        seq_grid_hush = 0;
     }
     if (full || !seq_grid_ok) {
         if (full)
@@ -3919,6 +3921,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
         seq_grid_tick = -2;
         seq_grid_cur = -2;
         seq_grid_mark = 0;
+        seq_grid_hush = 0;
         seq_grid_ok = 0;
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {        /* the page's notes, by row, from one pass over the track's notes */
@@ -3958,6 +3961,24 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                 if (cell[r][i] > 1u)
                     hit |= 1u << i;
     }
+    {                                            /* MODERN: the empty roll says where notes come from, where its cells would
+                                                  * be, until it has a note, step record starts, a take records or a step is
+                                                  * selected (the owner, 2026-12-20, D-2043) */
+        uint32_t hush = ctl_modern && map < 0 && !nn && !sr_on && !seq_rec && !hand_on();
+        if (hush != seq_grid_hush) {
+            if (!hush)                           /* (gone: the words' band, the cells painted whole over it next) */
+                lcd_fill(seq_grid_x(0), GRID_Y + 56u, 240u - seq_grid_x(0), 38u, C_BG);
+            else {
+                lcd_fill(seq_grid_x(0), GRID_Y, 240u - seq_grid_x(0), GRID_TICK_Y - GRID_Y, C_BG);
+                text_bc(&FONT_M, seq_grid_x(0), GRID_Y + 56u, "PRESS REC", C_DIM, C_BG, 240u - seq_grid_x(0), TA_CENTER);
+                text_bc(&FONT_M, seq_grid_x(0), GRID_Y + 76u, "TO WRITE NOTES", C_DIM, C_BG, 240u - seq_grid_x(0), TA_CENTER);
+            }
+            for (r = 0; r < ENG_DRUM_ROWS; r++)  /* (the cells painted whole again when it goes) */
+                for (i = 0; i < 16u; i++)
+                    seq_grid_cell[r][i] = GRID_NONE;
+            seq_grid_hush = (uint8_t)hush;
+        }
+    }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {
         int tint = map < 0 && note[r] % 12u == 0u, rm = map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]);
         int of = seq_grid_off(map, r);
@@ -3977,7 +3998,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                 s |= GRID_COND;
             if (s != GRID_PAST && cell[r][i] > 1u)
                 s |= (uint32_t)tim[r][i] << GRID_TIME_SHIFT;
-            if (s != seq_grid_cell[r][i]) {
+            if (s != seq_grid_cell[r][i] && !seq_grid_hush) {
                 seq_grid_paint(r, i, s, seq_grid_cell[r][i]);
                 seq_grid_cell[r][i] = (uint16_t)s;
             }
@@ -3985,7 +4006,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     }
     {                                            /* MODERN: the held cell framed, a dotted frame where its note came from */
         int k = vp_k(), hk = -1, fk = -1;
-        if (ctl_modern && k >= k0 && k < k0 + 16)
+        if (ctl_modern && k >= k0 && k < k0 + 16 && !seq_grid_hush)
             hk = map < 0 && hand_on() ? GRID_COLUMN + k - k0 : (int)seq_row * 16 + k - k0;   /* (the roll's step in hand: its
                                                  * whole column, D-1930) */
         if (ctl_modern && hk >= 0 && vp_from >= k0 && vp_from < k0 + 16 && vp_from != k)
