@@ -1140,6 +1140,8 @@ static void ask_answer(int save)
     help_close();
     home_turned = 1;
     if (save) {
+        if (ctl_modern)
+            oct_used |= OU_SAVE;                    /* (MODERN: SAVE answered the card, its release saves nothing more, D-2041) */
         save_state();
         if (m1_edited)
             return;

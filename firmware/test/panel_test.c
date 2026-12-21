@@ -610,7 +610,6 @@ static uint32_t panel_buttons_at(void)
 #include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
 #include "seq_cursor_test.h"                        /* MODERN's sequencer cursor, PRESET's level, the band (D-1997..D-2003) */
 #include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
-#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
 #include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
 #include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
@@ -623,6 +622,7 @@ static uint32_t panel_buttons_at(void)
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
 #include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */

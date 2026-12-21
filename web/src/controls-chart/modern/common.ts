@@ -423,9 +423,9 @@ export function machine(a: Alphabet, learn = false): Machine {
     page, cond, buttons: B, keys: a.keys, knobs: a.knobs, held, fresh, runs: runs as Context['runs'], there: there as Context['there'],
     fires: MODERN_FIRES(), exits,
   });
-  // SAVE CHANGES? answered: REC's press is used (ask_answer: rec_held_used). (HOME held + PRESET there, HOME + SAVE on the
-  // quick start: HOME used by the tap rule, its release does nothing)
-  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask',
+  // SAVE CHANGES? answered: the button that answered is used (ask_answer: rec_held_used, SAVE's mark), so its release does
+  // nothing (D-2041). (HOME held + PRESET there, HOME + SAVE on the quick start: HOME used by the tap rule)
+  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask', 'marks:SAVE@press SAVE': and('help:ask', '!lock:SAVE'),
     ...Object.fromEntries(STOPS.map(([e, g]) => [`sem.stops@${e}`, and('transport:running', g)])) };
   return { regions, effects, conds, defs, quiet, context, held, fresh, noHelp, open, helpUp, verbHeld, pair, lockable, upS, downS };
 }

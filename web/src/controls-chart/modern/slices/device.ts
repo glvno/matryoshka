@@ -15,7 +15,7 @@
 //   (learn_knob takes the turn), HOME ends it (learn_end) instead of going home.
 import { and, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
-import { HL_ORDER, type Alphabet } from '../common.ts';
+import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
 export function device(a: Alphabet): Slice {
@@ -31,16 +31,18 @@ export function device(a: Alphabet): Slice {
    *  list, let go after the peek the page before shows again; let go under a card it only ends (panel_release_quiet).
    *  HOME during the peek (home_tap) ends it as letting LFO go would: the page before it shows again, and LFO's release
    *  then does nothing (the owner 2026-12-20).
-   *  Another button pressed before the peek (any press panel_edges sees, a card up or not; a locked layer's tap is none)
-   *  makes it a combination (held.used, page_used): let go then, it does nothing (D-1917) */
+   *  Another button pressed, a key or a knob before the peek (a card up or not) uses it (held.used, page_used): let go
+   *  then, it does nothing (D-1917, D-2041) */
   const lfo = has('LFO');
   const PB: Region = {
     id: 'pb', owner: 'S3', states: ['idle', 'held', 'held.used', 'ripe', 'peek'], initial: 'idle',
     timers: [{ id: 'pb400', ms: 400, states: ['held', 'held.used'] }],
     on: lfo ? [
       { on: 'press LFO', from: ['idle'], if: and(ON, '@lfoPage', reaches('press LFO')), to: 'held' },
-      ...a.buttons.filter((b) => b !== 'LFO').map((b): Transition => ({ on: `press ${b}`, from: ['held'],
-        if: HL_ORDER.includes(b) && b !== 'HOME' ? `!lock:${b}` : undefined, to: 'held.used', group: 'pb.combo' })),
+      // (the tap rule, D-2041: any other press, a locked layer's tap too, a key or a knob, panel.c tap_use)
+      ...a.buttons.filter((b) => b !== 'LFO').map((b): Transition => ({ on: `press ${b}`, from: ['held'], to: 'held.used', group: 'pb.combo' })),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['held'], to: 'held.used' })),
+      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['held'], to: 'held.used' })),
       { on: 'after pb400', from: ['held', 'held.used'], if: noHelp, to: 'peek', do: ['list_peek'] },
       { on: 'after pb400', from: ['held', 'held.used'], if: helpUp, to: 'ripe' },
       { on: 'always', from: ['ripe'], if: noHelp, to: 'peek', do: ['list_peek'] },

@@ -5,7 +5,7 @@
  * a layer shows there or not, and letting go does nothing. One case per kind of mark: the buttons whose mark ends with
  * their release (SEQ, REC), with their next press (SAVE, ENV, GLO), at every press (HOME, PLAY), OCT's, ARP's fill, a
  * Page button, and the keys (a drum step, a SONG entry), with the exceptions kept (a second step key, step record's
- * keys). From build/design/triage/consistency (findings 4, 5 and 8). Included by panel_test.c after roll_hold_test.h */
+ * keys). From build/design/triage/consistency (findings 4, 5 and 8). Included by panel_test.c after ask_test.h */
 
 /* the song shown, as one number: its entries and length */
 static uint32_t tr_song(void)
@@ -135,6 +135,39 @@ static void tap_rule_suite(void)
         later(100u);
         check("MODERN tap rule: a Page button held, K2 turned, let go: its list's page stays", pg_list_btn == 3
               && pg_list_step == s0 && !pg_list_peek);
+        ct_reset();
+    }
+
+    /* SAVE CHANGES? answered while another button is held (the feedback audit's finding 5): the button that answered and
+     * the one held do nothing of their own when let go */
+    if (ct_enter(HS_DRUM, 0)) {
+        m1_edited = 1;
+        cfg.ask_off = 0;
+        ask_turn_modern(1);
+        ok = help_on == HELP_ASK;
+        held_down(BTN_SEQ, 40u);
+        tap(BTN_REC);
+        held_up(BTN_SEQ);
+        later(100u);
+        check("MODERN tap rule: SAVE CHANGES? up, SEQ held, REC answers (don't save), SEQ let go: the card gone, no SONG, "
+              "no step record", ok && !help_on && page == PAGE_SEQ && !sr_on);
+        m1_edited = 1;
+        ask_turn_modern(1);
+        ok = help_on == HELP_ASK;
+        n0 = saved;
+        tap(BTN_SAVE);
+        later(100u);
+        check("  SAVE CHANGES? answered SAVE: saved once, SAVE's release saves nothing more", ok && !help_on && saved == n0 + 1u);
+        m1_edited = 1;
+        ask_turn_modern(1);
+        ok = help_on == HELP_ASK;
+        held_down(BTN_GLO, 40u);
+        tap(BTN_HOME);
+        held_up(BTN_GLO);
+        later(100u);
+        check("  SAVE CHANGES? up, GLO held, HOME tapped (cancel), GLO let go: the card gone, the settings stay shut",
+              ok && !help_on && page == PAGE_SEQ);
+        m1_edited = 0;
         ct_reset();
     }
 
