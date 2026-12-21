@@ -189,6 +189,8 @@
 #define MSG_CLEARED_M "CLEARED"                         /* MODERN: the ring on TRACKS, beside the track (D-1976) */
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
+#define MSG_REPLACE "REPLACE "                          /* MODERN: SAVE + a black key over a pattern in use: REPLACE P04? */
+#define MSG_COPY_PLAYING " IS PLAYING"                  /* .. over one a track plays: P04 IS PLAYING (D-1574) */
 #define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the black key of the pattern showing (MODERN): P03 IS THIS PATTERN */
 #define MSG_NOT_COPIED " EMPTY: NOT COPIED"             /* after the pattern: P03 EMPTY: NOT COPIED */
 #define MSG_FULL_NOT_COPIED "PATCH FULL: NOT COPIED"

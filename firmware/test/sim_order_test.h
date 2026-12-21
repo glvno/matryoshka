@@ -331,7 +331,56 @@ static void save_copy_suite(void)
     ct_key(ct_black(4), 0);
     held_up(BTN_SAVE);
     later(100u);
-    check("  TRACKS: SAVE + black key 5 copies the pattern to P05", eng_pattern() == 4 && strstr(msg_text, "P03" MSG_COPIED_TO "P05") != 0);
+    check("  TRACKS: SAVE + black key 5 copies the pattern to P05 at once (unused)", eng_pattern() == 4
+          && strstr(msg_text, "P03" MSG_COPIED_TO "P05") != 0);
+    later(1600u);
+    {                                                   /* (over a pattern in use: asked first, the owner 2026-12-20) */
+        const uint32_t *w;
+        int n1 = eng_pattern_notes((uint32_t)mod, 0, &w), sv = saved, ok2;
+        for (s = 0; s < 16u && eng_steps_note((uint32_t)mod, s, note); s++)
+            ;
+        eng_steps_toggle((uint32_t)mod, s, note, STEP_VEL);   /* (P05, shown: a note more than P01) */
+        seq_sync(mod);
+        held_down(BTN_SAVE, 50u);
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        ok = eng_pattern() == 4 && eng_pattern_notes((uint32_t)mod, 0, &w) == n1 && msg_until && !strcmp(msg_text, "REPLACE P01?");
+        held_up(BTN_SAVE);
+        later(100u);
+        held_down(BTN_SAVE, 50u);
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        ok2 = eng_pattern() == 4 && eng_pattern_notes((uint32_t)mod, 0, &w) == n1 && !strcmp(msg_text, "REPLACE P01?");
+        enc(2, 1);                                      /* (a knob: the question goes) */
+        later(100u);
+        ok2 = ok2 && !msg_until;
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        ok2 = ok2 && eng_pattern() == 4 && eng_pattern_notes((uint32_t)mod, 0, &w) == n1;
+        later(3100u);
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        check("  TRACKS: SAVE + black key 1 over P01 (in use) asks REPLACE P01? and copies nothing; SAVE let go, a knob "
+              "turned or 3 s passing takes the question back, so the key asks again", ok && ok2 && eng_pattern() == 4
+              && eng_pattern_notes((uint32_t)mod, 0, &w) == n1 && !strcmp(msg_text, "REPLACE P01?"));
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        ok = eng_pattern() == 0 && eng_pattern_notes((uint32_t)mod, 0, &w) > n1 && strstr(msg_text, "P05" MSG_COPIED_TO "P01") != 0;
+        held_up(BTN_SAVE);
+        later(100u);
+        check("  the same key again within 3 s, SAVE still down: P05 copied over P01, which plays; nothing saved, the "
+              "transport as it was", ok && saved == sv && !eng_transport_running());
+        held_down(BTN_HOME, 50u);
+        tap(BTN_OCT_DOWN);
+        held_up(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        check("  undo (HOME + OCT-): P01's notes back on the track", eng_pattern_notes((uint32_t)mod, 0, &w) == n1);
+    }
     later(1600u);
     if (!ct_enter(HS_SONG, 0)) {
         check("  SONG opens", 0);
@@ -346,6 +395,23 @@ static void save_copy_suite(void)
         check("  SONG: SAVE + black key 6 copies the selected row's pattern to row 6's (P06), the row then P06, the pattern "
               "playing as it was", song_row == (int)(song_bank_now() + 5u) && song_row != row && eng_pattern() == pat
               && strstr(msg_text, MSG_COPIED_TO "P06") != 0);
+        later(1600u);
+        tap(BTN_PLAY);
+        later(200u);
+        held_down(BTN_SAVE, 50u);
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        ok = song_row == 5 && msg_until && !strcmp(msg_text, "P01 IS PLAYING");
+        ct_key(ct_black(0), 1);
+        ct_key(ct_black(0), 0);
+        later(100u);
+        held_up(BTN_SAVE);
+        later(100u);
+        check("  SONG, running: SAVE + black key 1 over P01, which plays, copies nothing, even pressed again: P01 IS PLAYING "
+              "(D-1574)", ok && song_row == 5 && !strcmp(msg_text, "P01 IS PLAYING") && eng_transport_running());
+        tap(BTN_PLAY);
+        later(200u);
     }
     cfg.layout = 0;
     ct_reset();

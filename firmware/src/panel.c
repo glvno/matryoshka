@@ -1740,8 +1740,11 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         BF_CASE(BF_EDGES_HAND_DROP) hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
         BF_CASE(BF_EDGES_CLEAR_CANCEL)               /* (MODERN: SEQ + REC's clear asks; another button, or SEQ let go, and
                                                      * it is not cleared, as CLASSIC's cancel_asks, D-1948) */
-            if (((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) && seq_clear_cancel() && (p >> BTN_ARP & 1u))
-                clear_took_arp = 1;                 /* (ARP's press answered the question: no fill with it) */
+            if ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) {
+                if (seq_clear_cancel() && (p >> BTN_ARP & 1u))
+                    clear_took_arp = 1;             /* (ARP's press answered the question: no fill with it) */
+            } else if (p | rel)
+                copy_cancel();                      /* (MODERN's REPLACE P04?: REC, or a button let go, SAVE too) */
             break;
         BF_CASE(BF_EDGES_UNLOCK) lay_unlock(0); break; /* (HOME again: the locked layer closes) */
         BF_CASE(BF_EDGES_LOCK) {                       /* a layer held + HOME: locked open, its button held until HOME again */

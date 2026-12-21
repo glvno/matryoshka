@@ -97,6 +97,9 @@ static struct {                         /* MODERN's G1 state, in one object (sta
     uint8_t ring_n;                     /* the ring's key held with REC (its thing: TRACKS' track) */
     uint8_t lay_pg;                     /* GLO's and EDIT's knobs (held_ui.c): their first four (0) or ALGO's second (1) */
     uint8_t ring_x;                     /* the ring's line's pixels drawn; RING_UNDRAWN: its question not drawn yet */
+    uint8_t copy_ask, copy_was;         /* REPLACE P04?: the pattern asked for + 1, 0 none; what the input now taking place
+                                         * took back (copy_cancel) */
+    uint32_t copy_t;                    /* .. fm1_ms it was asked */
     uint32_t ring_t0;                   /* the ring: fm1_ms | 1 of REC's press, 0 none */
     uint32_t ring_until;                /* the ring's msg_until it set last (another value: something else drew the bar) */
     uint32_t lock_until;                /* the lock's LOCKED: HOME AGAIN CLOSES, its msg_until (held_ui.c lay_msg_end) */
@@ -2359,9 +2362,11 @@ static void seq_clear_press(void)
 }
 /* anything else pressed or turned, or SEQ let go, while the clear asks: not cleared */
 static uint32_t song_del_at;
+static void copy_cancel(void);
 static int seq_clear_cancel(void)                /* (1: a clear was asked, now not cleared) */
 {
-    uint32_t song = ctl_modern && song_del_at;   /* (the SONG page's delete asks the same way; MODERN: its clear) */
+    uint32_t song = ctl_modern && song_del_at;
+    copy_cancel();   /* (the SONG page's delete asks the same way; MODERN: its clear) */
     song_del_at = 0;
     if (!seq_clear_at && !song)
         return 0;
@@ -2431,6 +2436,17 @@ static int seq_patch_empty(void)
  * reaches the copy and never the original (#1919, D-1574); any other at the switch, as PRESET. A key handler: state only,
  * the bar is the loop's (D-228) */
 static uint8_t song_row;                /* (SONG's selected row: below) */
+/* MODERN's copy over a pattern in use asks first (the owner 2026-12-20): REPLACE P04?, and the same key again within 3 s,
+ * SAVE still down, copies. copy_ask: the pattern asked for + 1 (0 none); anything else pressed, turned or let go meanwhile
+ * takes it back (copy_cancel, from seq_clear_cancel and the buttons' pass row): copy_was then holds what that input took
+ * back, so the key's own press, which cancels first, still finds its question */
+static void copy_cancel(void)
+{
+    g1s.copy_was = g1s.copy_ask;
+    if (g1s.copy_ask && msg_until)               /* (the question goes, D-1976) */
+        msg_until = fm1_ms;
+    g1s.copy_ask = 0;
+}
 static void seq_copy_to(int to);
 static void seq_copy_press(void) { seq_copy_to(-1); }
 /* .. to pattern `to` (MODERN: SAVE held + black key n on STEPS, TRACKS and SONG, seq_copy_key), over what it holds; -1: the
@@ -2462,8 +2478,30 @@ static void seq_copy_to(int to)
         seq_msg_due = MSG_ALL_USED;
         return;
     }
+    if (to >= 0 && eng_transport_running() && eng_pattern_playing(seq_module()) == to) {   /* (MODERN: what plays never
+                                                  * changes under a copy, D-1574) */
+        put(put2(put(m, "P"), (int32_t)q + 1), MSG_COPY_PLAYING)[0] = 0;
+        seq_msg_due = m;
+        return;
+    }
+    if (to >= 0 && (q ? !pl_free(q) : pl_has(0)) && !(g1s.copy_was == q + 1u && fm1_ms - g1s.copy_t < SEQ_CLEAR_MS)) {
+        g1s.copy_ask = (uint8_t)(q + 1u);        /* (in use, on a track, its P-locks or a link: asked first) */
+        g1s.copy_t = fm1_ms;
+        put(put2(put(m, MSG_REPLACE "P"), (int32_t)q + 1), "?")[0] = 0;
+        seq_msg_due = m;
+        seq_msg_ms = SEQ_CLEAR_MS;
+        return;
+    }
     seq_held = -1;
-    if (pl_copy((uint32_t)p, q)) {
+    if (to >= 0 && !sr_on && !seq_rec) {         /* (MODERN: one undo, the pattern overwritten back on every track, where
+                                                  * it fits; in a take or a run: part of theirs) */
+        eng_undo_begin(0);
+        seq_undo_take = 0;
+    }
+    k = (uint32_t)pl_copy((uint32_t)p, q);
+    if (to >= 0 && !sr_on && !seq_rec)
+        eng_undo_end();
+    if (k) {
         seq_msg_due = MSG_FULL_NOT_COPIED;
         return;
     }
