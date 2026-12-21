@@ -562,7 +562,7 @@ STACK_GUARDED = {
 }
 # (caller, callee): (the calls (a, b) never made anywhere below that call, why)
 _MIDI_QUICK = ("preset_load", "pages_patch_ask", "poly_row_set", "panel_button_set", "eng_knob_param", "pages_also",
-               "m1_param_now", "pages_now", "row_set_unit", "ui_msg", "learn_mode", "pad_prompt", "pad_name", "pad_set",
+               "m1_param_now", "pages_now", "row_set_unit", "ui_msg_ms", "learn_mode", "pad_prompt", "pad_name", "pad_set",
                "gt_changed", "m1_pads_now")
 _MAP_QUICK = ("eng_get_param", "eng_knob_param", "eng_type", "lag_note", "learn_bind", "m1_param_now", "m1_patch_param",
               "map_switch", "more_set", "pages_now", "row_find", "row_more", "row_set_unit")

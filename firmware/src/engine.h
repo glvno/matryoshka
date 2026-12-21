@@ -6,6 +6,9 @@
  * (1..ENG_MAX_PARTS), as the reference. */
 #pragma once
 #include <stdint.h>
+#ifndef FM1_OPAQUE                  /* (a device build: hal/fm1_cc.h; the host builds and the editor's engine: the value as it is) */
+#define FM1_OPAQUE(p) (p)
+#endif
 
 /* Step-entry scratch belongs to the loaded chained-keys patch, not every firmware session. */
 typedef struct {
@@ -1178,6 +1181,11 @@ int eng_locks_step(uint32_t module, uint32_t p, uint32_t k);
  * binary has them, ENG_ROW_MORE: u8 n, n (module, parameter); 0 none). 0 done, -1 no room (ENG_PAT_LOCKS, ENG_MAX_LOCKS,
  * ENG_LOCK_TARGETS) or not a lockable parameter */
 int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, const uint8_t *also, int32_t v, int on);
+/* eng_lock_set(module, p, k, m, j, 0, 0, 0) (a lock dropped): a shorter call, three fewer arguments on the stack */
+int eng_lock_drop(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j);
+#define eng_lock_set(module, p, k, m, j, also, v, on) \
+    (__builtin_constant_p(also) && !(also) && __builtin_constant_p(v) && !(v) && __builtin_constant_p(on) && !(on) \
+     ? eng_lock_drop((module), (p), (k), (m), (j)) : (eng_lock_set)((module), (p), (k), (m), (j), (also), (v), (on)))
 /* the pattern the SEQ page's locks go into: the one the track plays; one it has not got is made first, from its pattern 1
  * (its notes and its locks: track.ts, the editor's setLocks). -1 none */
 int eng_locks_pattern(uint32_t module);

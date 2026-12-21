@@ -127,10 +127,10 @@ static uint32_t help_patch_rows(uint32_t want, char *out)
             continue;
         if (p && n == want) {
             if (!m1_panel_label(b, lab))
-                put(lab, PANEL_BTN_NAME[b])[0] = 0;
+                put0(lab, PANEL_BTN_NAME[b]);
             for (k = 0; lab[k]; k++)
                 lab[k] = lab[k] >= 'A' && lab[k] <= 'Z' ? (char)(lab[k] + 32) : lab[k];
-            p = put(put(put(p, "k:"), PANEL_BTN_NAME[b]), "~");
+            p = put_ab(put(p, "k:"), PANEL_BTN_NAME[b], "~");
             p = put(p, lab);
             p = put(p, kind == ENG_BTN_PAGE ? " pages" : kind == ENG_BTN_TOGGLE || (tog >> b & 1u) ? " on/off" : " held");
             *p = 0;
@@ -153,7 +153,7 @@ static const char *help_fill(char *b)
     if (!*m || pg_list_btn < 0)
         return b;
     if (!m1_panel_label((uint32_t)pg_list_btn, lab))
-        put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+        put0(lab, PANEL_BTN_NAME[pg_list_btn]);
     for (;;) {
         p = t;
         for (d = b; d < m && p < t + 40; d++)
@@ -169,7 +169,7 @@ static const char *help_fill(char *b)
             *put(b, t) = 0;
             return b;
         }
-        put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+        put0(lab, PANEL_BTN_NAME[pg_list_btn]);
     }
 }
 
@@ -295,7 +295,7 @@ static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, i
         lcd_fill(x + 1u, y + 2u, 5, 13, P_NIGHT);
         {
             char t[40];
-            *(n ? put(put(t, "BLACK "), buf) : put(t, "BLACK")) = 0;
+            *(n ? put_ab(t, "BLACK ", buf) : put(t, "BLACK")) = 0;
             text_bc(&FONT_S, x + 11u, y + 2u, t, P_INK, P_PANEL, w - 10u, TA_LEFT);
         }
         break;
@@ -514,7 +514,7 @@ static void help_ask_draw(void)
     text_bc(&FONT_M, HC_IX, HC_M + 3u, MSG_ASK_TITLE, P_NIGHT, P_SKY, HC_IW, TA_CENTER);
     caps(t, patch_label && patch_label[0] ? patch_label : MSG_ASK_PATCH, patch_label && patch_label[0] ? str_len(patch_label)
          : sizeof MSG_ASK_PATCH - 1u, M1_NAME);
-    put(t + str_len(t), MSG_ASK_HAS)[0] = 0;
+    append(t, MSG_ASK_HAS);
     fit(t, &FONT_S, HC_IW - 8u);
     text_bc(&FONT_S, HC_IX, HC_M + 32u, t, P_INK, P_PANEL, HC_IW, TA_CENTER);
     text_bc(&FONT_S, HC_IX, HC_M + 48u, MSG_ASK_NOT_SAVED, P_INK, P_PANEL, HC_IW, TA_CENTER);

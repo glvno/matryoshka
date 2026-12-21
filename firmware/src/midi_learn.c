@@ -77,7 +77,7 @@ static char *map_src_name(char *p, uint32_t src)
         return seq_note_name(put(p, "NOTE "), src - ENG_MAP_NOTE);
     p = put(p, "CC ");
     fmt_int(p, (int32_t)src);
-    return p + str_len(p);
+    return str_end(p);
 }
 
 /* module m's row byte j by its row's name in capitals (at most 12 characters), "?" when no page has it */
@@ -91,7 +91,7 @@ static char *map_row_name(char *p, uint32_t m, uint32_t j)
         return p;
     }
     caps(p, pg->lab[k], pg->llen[k], 12u);
-    return p + str_len(p);
+    return str_end(p);
 }
 
 /* a row with two positions (a two-way choice, or a 0..1 switch in whole steps): a learn of it needs two values, a note
@@ -157,7 +157,7 @@ static void learn_mode(int on)
         if (ml.on == 3 && ml.par) {                     /* (pads learned this time: how many rows have one now) */
             char text[24];
             fmt_int(put(text, MSG_PADS), (int32_t)pad_count());
-            put(text + str_len(text), MSG_PADS_LEARNED)[0] = 0;
+            append(text, MSG_PADS_LEARNED);
             ui_msg(text, 2000);
         } else if (ml.on)
             ui_msg(MSG_LEARN_OFF, 1500);
@@ -184,7 +184,7 @@ static void learn_mode(int on)
 static void pad_prompt(void)
 {
     char text[40];
-    put(pad_name(text, ml.mod, 12u), MSG_PAD_HIT)[0] = 0;
+    put0(pad_name(text, ml.mod, 12u), MSG_PAD_HIT);
     ui_msg(text, LEARN_MS);
 }
 
@@ -282,7 +282,7 @@ static void learn_row(uint32_t k)
     ml.on = 2;
     p = put(text, MSG_LEARN);
     caps(p, pg->lab[k], pg->llen[k], 12u);
-    put(p + str_len(p), MSG_LEARN_MOVE)[0] = 0;
+    append(p, MSG_LEARN_MOVE);
     ui_msg(text, LEARN_MS);
 }
 
@@ -307,7 +307,7 @@ static void learn_bind(uint32_t src)
     m1_map_now(src, also, na);
     if (first < 9u) {
         p = put(map_src_name(text, FIXED_CC[first]), MSG_LEARN_ALSO);
-        put(p, FIXED_JOB[first])[0] = 0;
+        put0(p, FIXED_JOB[first]);
         ui_msg(text, 4000);
         return;
     }
@@ -474,7 +474,7 @@ static const char *map_label(void)
     p = map_src_name(t, src);
     p = put(p, src >= ENG_MAP_NOTE ? " " : "  ");
     fmt_int(p, map_sel + 1);
-    p = put(p + str_len(p), "/");
+    p = put(str_end(p), "/");
     fmt_int(p, (int32_t)n);
     return t;
 }
@@ -569,7 +569,7 @@ static void map_step(uint32_t row, int32_t s)
         pad_sel = (uint8_t)(v < 0 ? 0 : v > top ? top : v);
     } else if (row == MR_PAD_CLEAR && s > 0 && pad_note[pad_sel] != PAD_NONE) {
         char text[24];
-        put(map_src_name(text, ENG_MAP_NOTE + pad_note[pad_sel]), MSG_MAP_CLEARED)[0] = 0;
+        put0(map_src_name(text, ENG_MAP_NOTE + pad_note[pad_sel]), MSG_MAP_CLEARED);
         pad_set(pad_sel, PAD_NONE);
         gt_changed(fm1_ms);
         m1_pads_now();
@@ -585,7 +585,7 @@ static void map_step(uint32_t row, int32_t s)
         src = e[ENG_MAP_BYTES * map_sel];
         if (m1_patch_map(src, 0, 0, 0, 0, 0)) {
             m1_map_now(src, 0, 0);
-            put(map_src_name(text, src), MSG_MAP_CLEARED)[0] = 0;
+            put0(map_src_name(text, src), MSG_MAP_CLEARED);
             ui_msg(text, 1500);
         }
     }

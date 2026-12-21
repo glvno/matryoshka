@@ -140,7 +140,11 @@ static uint32_t letters_w(const font_t *f, const char *s)
 }
 
 /* the width of the first n characters of s (n < 0: all of it) */
-static uint32_t text_w(const font_t *f, const char *s, int32_t n)
+static uint32_t text_w(const font_t *f, const char *s, int32_t n);
+/* text_w(f, s, -1), the whole text's width, a shorter call at its ~50 places */
+static __attribute__((noinline)) uint32_t text_w1(const font_t *f, const char *s) { return text_w(f, s, -1); }
+#define text_w(f, s, n) (__builtin_constant_p(n) && (n) == -1 ? text_w1((f), (s)) : (text_w)((f), (s), (n)))
+static uint32_t (text_w)(const font_t *f, const char *s, int32_t n)
 {
     font_t fb;
     uint32_t w = 0;

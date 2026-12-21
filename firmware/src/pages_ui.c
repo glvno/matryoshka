@@ -449,17 +449,17 @@ static void dx7_show(uint32_t m, uint32_t f, char *num, char *unit, uint32_t wid
             *q++ = '+';
         fmt_int(q, v);
         if (DX7_FIELD[f][3] == DXK_TRANS)
-            put(unit, "st")[0] = 0;
+            put0(unit, "st");
         return;
     case DXK_CURVE:
-        put(num, CURVE[v])[0] = 0;
+        put0(num, CURVE[v]);
         return;
     case DXK_WAVE:
-        put(num, WAVE[v])[0] = 0;
+        put0(num, WAVE[v]);
         return;
     case DXK_ONOFF:
     case DXK_MODE:
-        put(num, DX7_FIELD[f][3] == DXK_MODE ? (v ? "FIXED" : "RATIO") : v ? "ON" : "OFF")[0] = 0;
+        put0(num, DX7_FIELD[f][3] == DXK_MODE ? (v ? "FIXED" : "RATIO") : v ? "ON" : "OFF");
         return;
     case DXK_NOTE:
         v += 21;
@@ -470,10 +470,10 @@ static void dx7_show(uint32_t m, uint32_t f, char *num, char *unit, uint32_t wid
         return;
     case DXK_COARSE:                                    /* (fixed: 10 ^ (coarse & 3) Hz; a ratio: coarse 0 is 0.50) */
         if (dx7_get(m, DXF_MODE)) {
-            put(num, (v & 3) == 0 ? "1" : (v & 3) == 1 ? "10" : (v & 3) == 2 ? "100" : "1000")[0] = 0;
-            put(unit, "Hz")[0] = 0;
+            put0(num, (v & 3) == 0 ? "1" : (v & 3) == 1 ? "10" : (v & 3) == 2 ? "100" : "1000");
+            put0(unit, "Hz");
         } else if (!v)
-            put(num, "0.50")[0] = 0;
+            put0(num, "0.50");
         else
             fmt_int(num, v);
         return;
@@ -857,7 +857,7 @@ static void pages_ensure(void)
                                                          * CLASSIC gesture, the controls sheet teaches, D-1978) */
                     static char m[32];
                     m[0] = (char)('0' + (n > 9u ? 9u : n));
-                    put(m + 1, " SOUNDS: ENV THEN SEL")[0] = 0;   /* (as the sheet says it: "ENV+SEL" read as both at once) */
+                    put0(m + 1, " SOUNDS: ENV THEN SEL");   /* (as the sheet says it: "ENV+SEL" read as both at once) */
                     ui_msg(m, 2000);
                 }
             }
@@ -1256,17 +1256,17 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
         return;
     }
     if (d == &DEFS[T_LFO] && j == LFO_P_BPM && (q16 + 32768) >> 16 <= LFO_TEMPO) {   /* the engine's clock (#956) */
-        put(num, "TEMPO")[0] = 0;
+        put0(num, "TEMPO");
         return;
     }
     if (str_eq(u, "HZ") && q16 >= (1000 << 16)) {        /* kilohertz */
         *put_num(num, (int32_t)(((int64_t)q16 + 500) / 1000)) = 0;
-        put(unit, "kHz")[0] = 0;
+        put0(unit, "kHz");
         return;
     }
     if (str_eq(u, "HZ") && q16 > 0 && q16 < 655) {      /* below 0.01 Hz: millihertz, so a slow LFO never displays zero */
         *put_num(num, q16 * 1000) = 0;
-        put(unit, "mHz")[0] = 0;
+        put0(unit, "mHz");
         return;
     }
     if (str_eq(u, "S") && q16 < 65536) {                 /* below a second: milliseconds (to a tenth below 100) */
@@ -1276,16 +1276,16 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
             fmt_int(num, (t + 5) / 10);
         else {
             fmt_int(num, t / 10);
-            e = num + str_len(num);
+            e = str_end(num);
             *e++ = '.';
             *e++ = (char)('0' + t % 10);
             *e = 0;
         }
-        put(unit, "ms")[0] = 0;
+        put0(unit, "ms");
         return;
     }
     *put_value(num, d, j, q16) = 0;
-    put(unit, str_eq(u, "HZ") ? "Hz" : str_eq(u, "S") ? "s" : str_eq(u, "MS") ? "ms" : str_eq(u, "DB") ? "dB" : str_eq(u, "BPM") ? "bpm" : str_eq(u, "CT") ? "ct" : str_eq(u, "ST") ? "st" : str_eq(u, "OCT") ? "oct" : u)[0] = 0;
+    put0(unit, str_eq(u, "HZ") ? "Hz" : str_eq(u, "S") ? "s" : str_eq(u, "MS") ? "ms" : str_eq(u, "DB") ? "dB" : str_eq(u, "BPM") ? "bpm" : str_eq(u, "CT") ? "ct" : str_eq(u, "ST") ? "st" : str_eq(u, "OCT") ? "oct" : u);
 }
 
 /* the value a row plays, where a switch of its module stretches it (the editor's card shows the same): the ADSR's long
@@ -1328,16 +1328,16 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
         static const char *const UNI[3] = {"OFF", "ON", "SHARE"};
         unit[0] = 0;
         if (f == ENG_POLY_STACK && !v)
-            put(num, "ALL")[0] = 0;
+            put0(num, "ALL");
         else if (f == 0u || f == ENG_POLY_STACK)
             fmt_int(num, v);
         else
-            put(num, f == 1u ? POLY_ASSIGN_NAME[clampi(v, 0, 3)] : f == 2u ? POLY_LEGATO_NAME[clampi(v, 0, 2)] : f == 3u ? POLY_PRIORITY_NAME[clampi(v, 0, 2)] : UNI[clampi(v, 0, 2)])[0] = 0;
+            put0(num, f == 1u ? POLY_ASSIGN_NAME[clampi(v, 0, 3)] : f == 2u ? POLY_LEGATO_NAME[clampi(v, 0, 2)] : f == 3u ? POLY_PRIORITY_NAME[clampi(v, 0, 2)] : UNI[clampi(v, 0, 2)]);
         *base = *live = (uint32_t)(clampi(v, 0, poly_top(pg, k)) * (int32_t)width / poly_top(pg, k));
         return;
     }
     if (eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar) {   /* a row that is not the running patch's: nothing to show */
-        put(num, "-")[0] = 0;
+        put0(num, "-");
         unit[0] = 0;
         *base = *live = 0;
         return;
@@ -1353,7 +1353,7 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
             value_parts(d, j, stretched(m, j, v), num, unit);
             if (eng_type(m) == T_STEPS && j == STEPS_P_SWING && eng_swing8(m, 0))   /* (the track's SWING NOTE at 8THS beside
                                                          * it, #1930: 68% 8THS) */
-                put(unit + str_len(unit), " " MSG_8THS)[0] = 0;
+                append(unit, " " MSG_8THS);
         }
         if (top != DEF_TOP(d, j)) {                     /* a Selector's position: the bar spans the positions in use */
             *base = (uint32_t)(((int64_t)(clampi(v, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
@@ -1566,7 +1566,7 @@ static int fx_page_off(void);
 static void head_layout(head_t *h)
 {
     uint32_t i;
-    char num[8], *q;
+    char *q;
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
@@ -1592,14 +1592,14 @@ static void head_layout(head_t *h)
         h->ng = (uint8_t)(MA_P0[a + 1u] - MA_P0[a]);
         h->cg = (uint8_t)(menu_pg - MA_P0[a]);
         h->ns = 1;
-        put(h->a, MENU_AREA_NAME[a])[0] = 0;
-        put(h->b, MENU_PAGE_NAME[menu_pg])[0] = 0;
+        put0(h->a, MENU_AREA_NAME[a]);
+        put0(h->b, MENU_PAGE_NAME[menu_pg]);
         head_widths(h);
         return;
     }
     if (!pg_ndev) {
         h->mode = HM_NONE;
-        put(h->a, "NO DEVICES ON THIS PATCH")[0] = 0;
+        put0(h->a, "NO DEVICES ON THIS PATCH");
         return;
     }
     if (pg_list_btn >= 0) {                             /* a Page button's list: "SEL 2/3 - AMP ENV" */
@@ -1609,24 +1609,20 @@ static void head_layout(head_t *h)
         char t[12];
         h->mode = HM_LIST;
         if (!m1_panel_label((uint32_t)pg_list_btn, t))
-            put(t, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+            put0(t, PANEL_BTN_NAME[pg_list_btn]);
         q = put(h->a, t);
         *q++ = ' ';
-        fmt_int(num, (int32_t)(pg_list_peek ? 1u : pg_list_step + 1u));
-        q = put(q, num);
+        q = put_int(q, (int32_t)(pg_list_peek ? 1u : pg_list_step + 1u));
         *q++ = '/';
-        fmt_int(num, (int32_t)cnt);
-        q = put(q, num);
+        q = put_int(q, (int32_t)cnt);
         q = put(q, " - ");
         caps(q, pg->name, pg->nlen, 14);
         q += str_len(q);
         if (pg->parts > 1u) {
             *q++ = ' ';
-            fmt_int(num, pg->part + 1);
-            q = put(q, num);
+            q = put_int(q, pg->part + 1);
             *q++ = '/';
-            fmt_int(num, pg->parts);
-            q = put(q, num);
+            q = put_int(q, pg->parts);
         }
         *q = 0;
         fit(h->a, &FONT_H, 228u);
@@ -1654,9 +1650,9 @@ static void head_layout(head_t *h)
         pg = &pg_page[g0 + gs];
         caps(h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
         if ((h->off = (uint8_t)fx_page_off()) != 0)
-            put(h->a + str_len(h->a), MSG_OFF)[0] = 0;
+            append(h->a, MSG_OFF);
         if (pages_unheaded(pg, &pg_dev[pg_cur_dev]))
-            put(h->b, "PAGE")[0] = 0;
+            put0(h->b, "PAGE");
         else
             caps(h->b, pg->name, pg->nlen, 16);
     }
@@ -1676,7 +1672,7 @@ static void head_widths(head_t *h)
             break;
         h->bmin = 0;
         if (str_len(h->a) >= str_len(h->b)) {
-            char *q = h->a + str_len(h->a) - (h->off & 1u ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
+            char *q = str_end(h->a) - (h->off & 1u ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
             do
                 q[0] = q[1];
             while (*q++);
@@ -1852,7 +1848,7 @@ static void msg_split(char *a, char *b, uint32_t max)
         if (a[i - 1u] == ' ' && text_w(&FONT_S, a, (int32_t)i - 1) <= max)
             cut = i - 1u;
     if (cut) {
-        put(b, a + cut + 1u)[0] = 0;
+        put0(b, a + cut + 1u);
         a[cut] = 0;
         fit(b, &FONT_S, max);
     }
@@ -1918,7 +1914,7 @@ static void pages_strip(void)
             q = put(q, num);
             *q++ = ' ';
         }
-        put(q, patch_label ? patch_label : "")[0] = 0;
+        put0(q, patch_label ? patch_label : "");
         nm[22] = 0;
         bar_fill(P_LILAC);
         text_bc(&FONT_S, 8, 3, "ENVIRONMENT", P_NIGHT, P_LILAC, 100, TA_LEFT);
@@ -2265,14 +2261,14 @@ static uint32_t foot_layout(foot_t *f)
         }
         ed = m1_edited ? ED_ADV(&FONT_F) : 0u;          /* (the edited dot's room, taken from the name) */
         if (eng_clock_is_external())
-            put(f->t, "MIDI")[0] = 0;
+            put0(f->t, "MIDI");
         else
             fmt_int(f->t, panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120);
         if (ctl_modern && octave)
             oct_text(f->v);
     }
     {
-        put(f->o, MSG_FOOT_HELP)[0] = 0;
+        put0(f->o, MSG_FOOT_HELP);
         wt = text_w(&FONT_F, f->t, -1) + 8u + (f->v[0] ? text_w(&FONT_F, f->v, -1) + 4u : 0u);
         wo = text_w(&FONT_F, f->o, -1);
         {
@@ -2913,7 +2909,7 @@ static void dev_arm(int layer)
     if (ctl_modern)                                     /* (MODERN: the footer's ARM and the key side, D-1976) */
         return;
     caps(t, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 14);
-    put(put(m, t), env_armed(pg_cur_dev) ? MSG_ARMED : MSG_DISARMED)[0] = 0;
+    put_ab0(m, t, env_armed(pg_cur_dev) ? MSG_ARMED : MSG_DISARMED);
     if (env_armed(pg_cur_dev) && env_track_no(pg_cur_dev) < 0) {   /* (#582: a track that came along is named too, as the
                                                      * footer then names it: SILVER BOX + PATTERN ARMED; 26 characters, else
                                                      * the track's name alone) */
@@ -2926,9 +2922,9 @@ static void dev_arm(int layer)
             seq_name((uint32_t)k, tn);
             caps(tc, tn, str_len(tn), TRACK_NAME_MAX + 7u);
             if (str_len(t) + sizeof MSG_ARMED_PLUS - 1u + str_len(tc) + sizeof MSG_ARMED - 1u <= 26u)
-                put(put(put(put(m, t), MSG_ARMED_PLUS), tc), MSG_ARMED)[0] = 0;
+                put_ab0(put(put(m, t), MSG_ARMED_PLUS), tc, MSG_ARMED);
             else
-                put(put(m, tc), MSG_ARMED)[0] = 0;
+                put_ab0(m, tc, MSG_ARMED);
             break;
         }
     }
@@ -2954,15 +2950,15 @@ static void env_status(uint32_t d, char *out)
     char num[12];
     out[0] = 0;
     if (env_armed(d)) {
-        put(out, ctl_modern ? ARM_ON : MSG_ROW_ARMED)[0] = 0;    /* (MODERN: the arm mark, D-1979) */
+        put0(out, ctl_modern ? ARM_ON : MSG_ROW_ARMED);    /* (MODERN: the arm mark, D-1979) */
     } else if (env_wired(d)) {
-        put(out, MSG_ROW_WIRED)[0] = 0;
+        put0(out, MSG_ROW_WIRED);
     } else if (t == T_FM1) {
         fmt_int(num, (eng_get_param((uint32_t)m, FM1_P_TEMPO) + 32768) >> 16);
-        put(put(out, num), " BPM")[0] = 0;
+        put_ab0(out, num, " BPM");
     } else if ((m = pg_track_mod(d)) >= 0) {           /* (a track, or a card with its track inside: #1202 K2) */
         fmt_int(num, (eng_get_param((uint32_t)m, STEPS_P_LEN) + 32768) >> 16);
-        put(put(out, num), " STEPS")[0] = 0;
+        put_ab0(out, num, " STEPS");
     }
 }
 
@@ -3114,7 +3110,7 @@ static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined
     row_show(pg, k, num, unit, 100, &base, &live);
     q = put(val, num);
     if (unit[0])
-        q = put(put(q, " "), unit);
+        q = put_ab(q, " ", unit);
     *q = 0;
     if (str_len(val) > 14u)
         val[14] = 0;
@@ -3123,9 +3119,9 @@ static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined
     r = pg->llen[k] < room - d ? pg->llen[k] : room - d;
     d = dv->nlen < room - r ? dv->nlen : room - r;
     caps(m, dv->name, d, d);
-    q = put(m + str_len(m), ": ");
+    q = put(str_end(m), ": ");
     caps(q, pg->lab[k], r, r);
-    q = put(q + str_len(q), " ");
+    q = put(str_end(q), " ");
     q = put(q, val);
     *q = 0;
     ui_msg(m, 1000);
@@ -4785,7 +4781,7 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
     if (ctl_modern)                                     /* (MODERN: the page's header, OFF dim, D-1976) */
         return;
     caps(m, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
-    put(m + str_len(m), on ? MSG_ON : MSG_OFF)[0] = 0;
+    append(m, on ? MSG_ON : MSG_OFF);
     ui_msg(m, 1200);
 }
 
@@ -5383,12 +5379,11 @@ static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int
 {
     int p = eng_pattern();
     uint32_t len, id = 0, k;
-    char pn[PT_NAME + 1u], num[4];
+    char pn[PT_NAME + 1u];
     if (p >= 0 && !dp_pattern_unedited(d, (uint32_t)p) && (len = dp_pattern_payload(d, (uint32_t)p, m1_up, sizeof m1_up)) != 0u) {
         for (k = 0; k < PT_NAME - 4u && nm[k]; k++)    /* (named after the preset: VELOUR BASS P03, as patlink.c pl_name) */
             pn[k] = nm[k] >= 'a' && nm[k] <= 'z' ? (char)(nm[k] - 32) : nm[k];
-        fmt_int(num, p + 1);
-        put(put(put(pn + k, " P"), p < 9 ? "0" : ""), num)[0] = 0;
+        put_int(put_ab(pn + k, " P", p < 9 ? "0" : ""), p + 1);
         if (!pt_put(&id, pn, m1_up, len, 0)) {
             w[0] = (int32_t)(PS_SEC_PATTERN | 3u << 16);
             w[1] = (int32_t)id;
@@ -5418,7 +5413,7 @@ static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int
  * PS_V1_MAXV values. Tells the editor (PRESET_STORED). DS_OK and *what (DS_PATTERN, DS_PATFULL), else a DS_ code */
 static int dp_save(uint32_t d, char *nm, uint32_t *what)
 {
-    char base[17], num[8];
+    char base[17];
     int32_t op[3], pw[4];
     const int32_t *sec;
     uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np, older[2];
@@ -5454,8 +5449,7 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
             base[k - 1u] = 0;
         for (k = 2; k < 100u; k++) {
             uint32_t i;
-            fmt_int(num, (int32_t)k);
-            put(put(put(nm, base), " "), num)[0] = 0;
+            put_int(put_ab(nm, base, " "), (int32_t)k);
             taken = 0;
             for (i = 0; i < m && !taken; i++) {
                 char other[17];
@@ -5551,7 +5545,7 @@ static void dp_store(uint32_t d)
                : rc == DS_FULL ? "PRESETS FULL" : "PRESET NOT STORED", rc == DS_ASSEMBLY ? 1200 : 1500);
         return;
     }
-    put(put(put(m, "STORED "), nm), what & DS_PATTERN ? MSG_SAVED_PATTERN : "")[0] = 0;
+    put_ab0(put(m, "STORED "), nm, what & DS_PATTERN ? MSG_SAVED_PATTERN : "");
     ui_msg(m, 1500);
 }
 
@@ -5614,7 +5608,7 @@ static int dev_preset_step(int32_t st)
         return 1;
     }
     caps(t, pg_pname[pg_cur_dev], str_len(pg_pname[pg_cur_dev]), 16);
-    put(put(m, MSG_PRESET), t)[0] = 0;
+    put_ab0(m, MSG_PRESET, t);
     ui_msg(m, 1000);
     return 1;
 }

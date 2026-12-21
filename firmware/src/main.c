@@ -989,7 +989,7 @@ static int preset_load(uint32_t n)
     }
     cur_preset = n;
     cur_from_editor = 0;
-    put(label_buf, slot_name)[0] = 0;
+    put0(label_buf, slot_name);
     patch_label = label_buf;
     if (shadow) {
         pages_ensure();
