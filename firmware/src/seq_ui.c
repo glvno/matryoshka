@@ -4611,6 +4611,15 @@ static void song_hand_take(uint32_t n)
     song_last = (uint8_t)(k + 1);
     ui_rows();
 }
+/* the song shown on (the patch plays it, the editor told); an empty one: no song, the pattern plays (D-2045) */
+static void song_turn_on(void)
+{
+    eng_song_set(song_len() ? song_sel + 1u : 0u);
+    if (!song_len())                             /* (stopped: the pattern picked at once, not after a pass of the song's) */
+        eng_pattern_set((uint32_t)eng_pattern());
+    m1_patch_patterns();
+    m1_pattern_now();
+}
 /* MODERN's SONG: PLAY held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
  * entry cued takes the cue back); stopped, it is the entry PLAY starts from (the same key again: the first). At the end
  * of the longest track's pass (D-1573); the grid's dotted marks say what comes. PLAY held + black key n: song n
@@ -4623,11 +4632,8 @@ static void song_cue_key(uint32_t n)
     song_mark = 0;
     if (!eng_transport_running())
         song_cur = (uint8_t)(on && song_cur == k ? 0 : k);
-    if (!on) {
-        eng_song_set(song_sel + 1u);
-        m1_patch_patterns();
-        m1_pattern_now();
-    }
+    if (!on)
+        song_turn_on();
     if (eng_transport_running())
         (void)eng_song_cue(on && eng_song_cued() == k ? -1 : k);
     ui_rows();
@@ -4715,9 +4721,7 @@ static void song_take_end(void)
     song_undo_key = 0;
     seq_rec_off();
     if (!eng_transport_running() && song_len() > (int)song_rec0) {
-        eng_song_set(song_sel + 1u);
-        m1_patch_patterns();
-        m1_pattern_now();
+        song_turn_on();
         song_cur = song_rec0;
         song_mark = 1;
     }
