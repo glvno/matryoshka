@@ -144,9 +144,12 @@ static void tap_rule_suite(void)
         m1_edited = 1;
         cfg.ask_off = 0;
         ask_turn_modern(1);
-        ok = help_on == HELP_ASK;
+        ok = help_on == HELP_ASK && on_screen(MSG_ASK_TITLE);
         held_down(BTN_SEQ, 40u);
         tap(BTN_REC);
+        later(20u);
+        check("  SAVE CHANGES? answered while SEQ is held: the card's picture goes at once, not at SEQ's release",
+              ok && !help_on && !on_screen(MSG_ASK_TITLE));
         held_up(BTN_SEQ);
         later(100u);
         check("MODERN tap rule: SAVE CHANGES? up, SEQ held, REC answers (don't save), SEQ let go: the card gone, no SONG, "
@@ -163,6 +166,9 @@ static void tap_rule_suite(void)
         ok = help_on == HELP_ASK;
         held_down(BTN_GLO, 40u);
         tap(BTN_HOME);
+        later(20u);
+        check("  SAVE CHANGES? cancelled while GLO is held: the card's picture goes at once",
+              help_on == 0 && !on_screen(MSG_ASK_TITLE));
         held_up(BTN_GLO);
         later(100u);
         check("  SAVE CHANGES? up, GLO held, HOME tapped (cancel), GLO let go: the card gone, the settings stay shut",
