@@ -171,6 +171,39 @@ static void tap_rule_suite(void)
         ct_reset();
     }
 
+    /* a selected step on the piano roll (D-2008): a key held 0.8 s adds nothing when let go */
+    if (ct_load("BASIC POLY") == 0) {
+        int mod;
+        uint32_t k = (uint32_t)CT_STEP, m = ct_white(5), q;
+        static const uint32_t none[1];
+        ct_seq(0, 0, 1);
+        mod = seq_module();
+        octave = 0;
+        q = 53u + m;
+        (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+        seq_sync(mod);
+        later(100u);
+        held_down(BTN_SEL, 50u);
+        ct_key(ct_white((int)k), 1);
+        ct_key(ct_white((int)k), 0);
+        held_up(BTN_SEL);
+        later(100u);
+        ok = hand_on();
+        ct_key(m, 1);
+        later(HL_VIEW_MS + 200u);
+        ct_key(m, 0);
+        later(100u);
+        check("MODERN tap rule: a key held 0.8 s on a selected roll step, let go: no note added", ok && hand_on()
+              && !eng_steps_note((uint32_t)mod, k, q));
+        ct_key(m, 1);
+        ct_key(m, 0);
+        later(100u);
+        check("  the key tapped: its note added", eng_steps_note((uint32_t)mod, k, q) != 0u);
+        tap(BTN_HOME);
+        later(NUDGE_MS + 100u);
+        ct_reset();
+    }
+
     /* the keys: a drum step and a SONG entry switch on a tap only (finding 5) */
     if (ct_enter(HS_DRUM, 0)) {
         int a0, b0;
