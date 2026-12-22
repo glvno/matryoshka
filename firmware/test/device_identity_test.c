@@ -35,7 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off; } cfg = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; ASK TO SAVE, D-908; FM-1 LINK and the FM-1 remembered, #595) */
+static struct { uint8_t clock_delay, mpe, vel_level, quantize, limiter, bluetooth, row_quiet, ch, tun_key, tun_out, ask_off, clock_in, clock_out, transport_in, transport_out; } cfg = {.limiter = 2};   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460; QUANTIZE, D-843; LIMITER, D-1128; BLUETOOTH, D-1389; ROW PREVIEW, #1636; MIDI CHANNEL; TUNING and TUNING OUT, #1795; ASK TO SAVE, D-908; FM-1 LINK and the FM-1 remembered, #595) */
 static uint8_t link_on, link_peer[4];                         /* (ui.c's: FM-1 LINK and the FM-1 it remembers, #595) */
 static uint8_t link_sync;                                     /* (ui.c's: broadcast sync's SYNC and GROUP, #1836) */
 #define LINK_PEER_ON 1u                                       /* (ui.c's) */
@@ -355,6 +355,11 @@ static void settings_ext_test(void)
     assert(sl_write_ext(SL_SETTINGS, 0, payload, SL_EXT_AT + 1u, ext, SET_EXT_LEN) == -1);   /* (a record over the extension) */
     puts("Settings extension: kept beside the record, older records and damage read flat, atomic with the record");
 }
+/* midi_ble.c's: this FM-1's address, the link's state, and what ends a link to the FM-1 remembered before */
+static uint8_t ble_addr[6]={0x11,0x22,0x33,0x44,0x55,0xC6}, ble_forced;
+static struct { struct { uint8_t st, sync; } run; } blk;
+static int forgot;
+static void blk_forget(void) { forgot++; }
 #include "../src/device_settings.c"
 int main(void) {
     uint8_t p[20]={0}, payload[16]={1,2,3}, read[16]; uint32_t n;
@@ -381,7 +386,7 @@ int main(void) {
     sl_clear_all(); /* physical serial is outside the erased settings */
     for(unsigned i=0;i<16;i++) assert(di_serial[i]==i+1);
     memcpy(flash,saved,sizeof flash); sl_scan();
-    uint8_t request[17]={ 'R','I','G' }, reply[37]; request[16]=40;
+    uint8_t request[17]={ 'R','I','G' }, reply[DS_LINK_N]; request[16]=40;
     memcpy(saved,flash,sizeof flash); boot_safe=1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==6);
     assert(!memcmp(flash,saved,sizeof flash)); /* safe mode must never touch an unscanned bank */
@@ -434,6 +439,31 @@ int main(void) {
         assert(m1_device_settings(modern,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
         assert(m1_device_settings(classic,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
         assert(!strcmp((char *)reply+1,"RIG") && reply[17]==40);
+    }
+    {   /* D-1870: the read 5 adds FM-1 LINK's settings and state; 5, role[, address] sets them in one saved change */
+        uint8_t ask=5, lead[5]={5,1,0xA1,0xB2,0xC3}, follow[2]={5,2}, off[2]={5,0}, bad[2]={5,3}, bare[2]={5,1}, extra[3]={5,2,0};
+        memcpy(saved,flash,sizeof flash); link_sync=2u|5u<<2; blk.run.st=3;
+        assert(m1_device_settings(&ask,1,reply)==45 && reply[0]==0 && reply[36]==1 && reply[37]==2u<<4 && reply[38]==3);
+        assert(reply[39]==0x11 && reply[40]==0x22 && reply[41]==0x33 && !memcmp(flash,saved,sizeof flash));
+        blk.run.sync=1; assert(m1_device_settings(&ask,1,reply)==45 && reply[38]==0); blk.run.sync=0;
+        /* refused: an unknown role, a leader with no peer, a follower with more, safe mode, a save that fails */
+        assert(m1_device_settings(bad,2,reply)==34 && reply[0]==1);
+        assert(m1_device_settings(bare,2,reply)==34 && reply[0]==1);
+        assert(m1_device_settings(extra,3,reply)==34 && reply[0]==1);
+        boot_safe=1; assert(m1_device_settings(lead,5,reply)==45 && reply[0]==6); boot_safe=0;
+        cut=0; assert(m1_device_settings(lead,5,reply)==45 && reply[0]==6); cut=-1;
+        assert(!cfg.bluetooth && !link_on && !link_peer[0] && link_sync==(2u|5u<<2) && !cfg.clock_out && !forgot);
+        /* lead: that FM-1 and no other, SYNC off with its GROUP kept, the clock and the transport out */
+        ble_forced=1;
+        assert(m1_device_settings(lead,5,reply)==45 && reply[0]==0 && reply[37]==(DS_LINK_BT|DS_LINK_ON|DS_LINK_PEER));
+        assert(!memcmp(reply+42,lead+2,3) && link_peer[0]==(LINK_PEER_ON|LINK_PEER_RANDOM) && link_sync==5u<<2 && !ble_forced);
+        assert(cfg.clock_out && cfg.transport_out && !cfg.clock_in && forgot==1);
+        assert(m1_device_settings(lead,5,reply)==45 && forgot==1);          /* (the same peer again: its link stays) */
+        lead[2]=0xA2; assert(m1_device_settings(lead,5,reply)==45 && forgot==2);
+        /* follow: BLUETOOTH on, not leading, the clock and the transport in; off leaves BLUETOOTH */
+        assert(m1_device_settings(follow,2,reply)==45 && reply[0]==0 && reply[37]==(DS_LINK_BT|DS_LINK_PEER) && cfg.clock_in && cfg.transport_in);
+        assert(m1_device_settings(off,2,reply)==45 && reply[0]==0 && cfg.bluetooth && !link_on);
+        cfg.bluetooth=0; link_sync=0; memset(link_peer,0,sizeof link_peer);
     }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();
