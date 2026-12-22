@@ -477,8 +477,10 @@ HOT uint32_t blep_pos(uint32_t t, uint32_t dt, uint32_t *rc)
     return q;
 }
 
-/* poly-BLEP residual, phase t and increment dt in u32 turns -> Q16 (rc: blep_pos's cache, one per phase) */
-HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
+/* poly-BLEP residual, phase t and increment dt in u32 turns -> Q16 (rc: blep_pos's cache, one per phase). Only the two
+ * samples beside an edge have one, so its sums are out of line, one copy for every waveform's loop: inlined, they made
+ * each loop several times longer to fetch from the flash. (dt 0: every t but 0 gets here, and has none.) */
+static __attribute__((noinline)) int32_t blep_edge(uint32_t t, uint32_t dt, uint32_t *rc)
 {
     if (dt == 0u)
         return 0;
@@ -491,6 +493,10 @@ HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
         return (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
     }
     return 0;
+}
+HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
+{
+    return t < dt || t > 0u - dt ? blep_edge(t, dt, rc) : 0;
 }
 
 /* the waveforms of modules.ts wave(): 0 sine, 1 triangle, 2 saw, 3 square. phase and pw in u32 turns */
@@ -583,36 +589,42 @@ static void ana_init(ana_t *a, int32_t amt, const int16_t *tol, uint32_t dw, int
 
 static inline uint32_t mulhu(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a * b) >> 32); }
 
+/* what the curved saw's reset, dip and dip's end add near them (ana_saw); out of line as blep_edge */
+static __attribute__((noinline)) int32_t ana_edge(uint32_t ph, uint32_t dt, const ana_t *a, uint32_t *rc)
+{
+    int32_t v = 0;
+    uint32_t w = dt * a->dwi + mulhu(dt, a->dwf);
+    if (w > 0x40000000u)
+        w = 0x40000000u;
+    if (ph < dt || ph > 0u - dt) {                        /* the reset */
+        int32_t u, b, y;
+        if (ph < dt) {
+            u = (int32_t)blep_pos(ph, dt, rc);
+            b = 2 * u - (int32_t)(((int64_t)u * u) >> 16) - ENG_ONE;
+        } else {
+            u = (int32_t)blep_pos(0u - ph, dt, rc);
+            b = (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
+        }
+        y = ENG_ONE - u;
+        y = mul16(mul16(y, y), y);                        /* x^3; the corner: 2 c dt x^3 / 6 */
+        v += mul16((int32_t)(((int64_t)a->c * dt) >> 31), mul16(y, 10923)) - mul16(a->hb, b);
+    }
+    if (ph < w)                                           /* the dip, and its end */
+        v -= a->h;
+    return v + mul16(a->h >> 1, poly_blep(ph - w, dt, rc));
+}
+
 /* the curved saw: band-limited reset (polyBLEP, the dip's first half with it), corner (polyBLAMP) and dip's end (polyBLEP).
  * `a` by value: an inlined copy the compiler keeps in registers (a pointer's fields would be loaded again after each store
  * to the output, which may alias them) */
-HOT int32_t ana_saw(uint32_t ph, uint32_t dt, const ana_t a, uint32_t *rc)
+HOT int32_t ana_saw(uint32_t ph, uint32_t dt, const ana_t a, const ana_t *pa, uint32_t *rc)   /* pa: where a is, for ana_edge (&a would copy it every sample) */
 {
     uint32_t x = mulhu(ph, a.cs), i = x >> 25;
     int32_t t = ANALOG_SAWC_T[i] + (((ANALOG_SAWC_T[i + 1u] - ANALOG_SAWC_T[i]) * (int32_t)((x >> 16) & 511u)) >> 9);
     int32_t v = (int32_t)(mulhu(ph, mulhu((uint32_t)t << 1, a.inv2)) >> 13) - a.off;
-    if (ph + dt < dt * a.ek || dt > 0x30000000u) {        /* -dt <= ph < (ek - 1) dt, more than the dip and its end:
+    if (ph + dt < dt * a.ek || dt > 0x30000000u)          /* -dt <= ph < (ek - 1) dt, more than the dip and its end:
                                                            * (ek dt wraps above a quarter of a turn a sample) */
-        uint32_t w = dt * a.dwi + mulhu(dt, a.dwf);
-        if (w > 0x40000000u)
-            w = 0x40000000u;
-        if (ph < dt || ph > 0u - dt) {                    /* the reset */
-            int32_t u, b, y;
-            if (ph < dt) {
-                u = (int32_t)blep_pos(ph, dt, rc);
-                b = 2 * u - (int32_t)(((int64_t)u * u) >> 16) - ENG_ONE;
-            } else {
-                u = (int32_t)blep_pos(0u - ph, dt, rc);
-                b = (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
-            }
-            y = ENG_ONE - u;
-            y = mul16(mul16(y, y), y);                    /* x^3; the corner: 2 c dt x^3 / 6 */
-            v += mul16((int32_t)(((int64_t)a.c * dt) >> 31), mul16(y, 10923)) - mul16(a.hb, b);
-        }
-        if (ph < w)                                       /* the dip, and its end */
-            v -= a.h;
-        v += mul16(a.h >> 1, poly_blep(ph - w, dt, rc));
-    }
+        v += ana_edge(ph, dt, pa, rc);
     return v;
 }
 
@@ -622,7 +634,7 @@ HOT int32_t ana_tri(uint32_t ph, const ana_t a)
 }
 
 /* modules.ts waveAnalog: the kinds of wave() */
-HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, uint32_t *rc)
+HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, const ana_t *pa, uint32_t *rc)
 {
     switch (kind) {
     case 0:
@@ -630,11 +642,11 @@ HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, uint
     case 1:
         return ana_tri(ph, a);
     case 2:
-        return ana_saw(ph, dt, a, rc);
+        return ana_saw(ph, dt, a, pa, rc);
     case 4:
-        return (ana_tri(ph, a) + ana_saw(ph, dt, a, rc)) >> 1;
+        return (ana_tri(ph, a) + ana_saw(ph, dt, a, pa, rc)) >> 1;
     case 5:
-        return -ana_saw(ph, dt, a, rc);
+        return -ana_saw(ph, dt, a, pa, rc);
     default:
         return wave_square(ph, dt, a.pw, rc);
     }
@@ -9319,10 +9331,10 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
     for (j = 1; j < nu; j++)
         ph[j] = it->s.osc.ph[j - 1];
     const ana_t A = *a;
-#define ANA_SAW(p, d, r) ana_saw(p, d, A, r)
+#define ANA_SAW(p, d, r) ana_saw(p, d, A, a, r)
 #define ANA_TRI(p, d, r) ((void)(r), ana_tri(p, A))
-#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, r)) >> 1)
-#define ANA_REV(p, d, r) (-ana_saw(p, d, A, r))
+#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, a, r)) >> 1)
+#define ANA_REV(p, d, r) (-ana_saw(p, d, A, a, r))
 #define ANA_SQR(p, d, r) wave_square(p, d, A.pw, r)
 #define ANA_SYNC                                                                        \
             if (synced) {                       /* a rising edge on sync restarts the phases */ \
@@ -9453,6 +9465,7 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
         return;
     }
     ana_init(&a, amt, it->s.osc.tol, 2u * ANALOG_DIP_SAMPLES_Q16, pw_q);   /* at the doubled rate: the dip twice the samples */
+    const ana_t A = a;                                                     /* (the loops' own copy, in registers) */
     phase = it->s.osc.phase;
     s1 = it->s.osc.s1;
     y1 = it->s.osc.y1;
@@ -9478,11 +9491,11 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
             out[i] = mul16((p0 + p1) >> 1, lvl);                                        \
         }
         switch (kind) {
-        case 1: ANA_FM(ana_tri(ph, a)) break;
-        case 2: ANA_FM(ana_saw(ph, dt, a, frc)) break;
-        case 4: ANA_FM((ana_tri(ph, a) + ana_saw(ph, dt, a, frc)) >> 1) break;
-        case 5: ANA_FM(-ana_saw(ph, dt, a, frc)) break;
-        default: ANA_FM(wave_square(ph, dt, a.pw, frc)) break;
+        case 1: ANA_FM(ana_tri(ph, A)) break;
+        case 2: ANA_FM(ana_saw(ph, dt, A, &a, frc)) break;
+        case 4: ANA_FM((ana_tri(ph, A) + ana_saw(ph, dt, A, &a, frc)) >> 1) break;
+        case 5: ANA_FM(-ana_saw(ph, dt, A, &a, frc)) break;
+        default: ANA_FM(wave_square(ph, dt, A.pw, frc)) break;
         }
 #undef ANA_FM
         s1 = n ? sync[n - 1] : s1;
@@ -9501,7 +9514,7 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
             phase += dt;
             ph = phase + (uint32_t)(((int64_t)mul16(idx, sub ? pm_now : pm_mid) * TURN_PER_RAD) >> 16)
                        + (uint32_t)((int64_t)mul16(fb, (y1 + y2) >> 1) << 15);
-            y = ana_wave(kind, ph, dt, a, frc);
+            y = ana_wave(kind, ph, dt, A, &a, frc);
             y2 = y1;
             y1 = y;
             if (sub) {
