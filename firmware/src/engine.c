@@ -156,8 +156,9 @@ static void wt_build(int16_t *t)
 #define ENG_MAX_CABLES 255           /* (the HELLO reply carries it in a byte) */
 #define MAX_SUM 160                 /* summed inputs (an input of an instance with two or more sources) */
 #define MAX_SRC 320                 /* their sources: a shared input reading a per-note output has one per note */
-#define ENG_MAX_INST 254u           /* module instances (copies): a shared module has one, a per-note module one per note
-                                     * (node_t inst0 is a byte, and copy 0 of the arena is the spare: inst_pool) */
+#define ENG_MAX_INST 383u           /* module instances (copies): a shared module has one, a per-note module one per note
+                                     * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (264 B
+                                     * each); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
 #define ENG_MAX_LINES 128u          /* lines (eng_load's lists of them are on the main loop's stack, load_scratch_t) */
 #define SCH_KMAX 4u                 /* Reverb kernels with an item of their own (D-1103; a further one runs in m_reverb) */
@@ -826,7 +827,7 @@ typedef struct {
     uint16_t conn;                   /* bit i: input i has a cable (the Selector has 11 inputs) */
     uint8_t morph;                   /* this module has a B side; legacy binaries morph every module */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
-    uint8_t inst0, ninst;            /* its instances in inst_pool[]: one per part of its poly group, else one */
+    uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
     uint8_t grp;                     /* its poly group (E.grp[]): 0 = it runs once and plays the shared keyboard */
     uint8_t cvp;                     /* bit s: parameter input s (p1, p2) has a cable and parameters in the matrix (eng_load,
                                       * for apply_cv; in what was padding, so a node is no larger) */
@@ -1375,6 +1376,7 @@ typedef struct {
 } sched_t;
 #define SCH_PUB 0x8000u
 typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 255u ? 1 : -1];   /* (it[]'s fields) */
+typedef char inst0_bits_check[ENG_MAX_INST <= 511u ? 1 : -1];                               /* (node_t) */
 static sched_t sch ENG_NOINIT;
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
  * window phase and increment (u32 turns, half a turn over the grain), samples left) */
@@ -3873,8 +3875,8 @@ int eng_load(const uint8_t *p, uint32_t len)
             }
             for (k = 0; k < nc; k++)
                 inst_pool[i0 + (int)k].eff = par_spare;
-            nd->inst0 = (uint8_t)i0;
-            nd->ninst = (uint8_t)nc;
+            nd->inst0 = (uint32_t)i0 & 511u;
+            nd->ninst = nc & 15u;
             E.ninst = (uint16_t)(E.ninst + nd->ninst);
         }
         if (nd->type == T_FM1 && E.main == NO_MAIN)
@@ -17823,6 +17825,12 @@ static void sched_build(load_scratch_t *s)
         for (k = 0; k < SCH_KMAX; k++)
             b.kl[k] = s->sch.keep[sizeof inst_lane + k];
         sch_plan(&b, 0, 1, &total_t);
+    }
+    if (sch.n[0] > 255u || sch.n[1] > 255u) {    /* (need and at hold a lane's places in a byte: no plan leaves this many
+                                                  * on one lane but by most modules having to run there) */
+        ar_lo = lo;
+        sched_off();
+        return;
     }
     sch.on = 1;
     n0 = sch.n[0];
