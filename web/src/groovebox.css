@@ -35,7 +35,7 @@ dialog.groove {
 @keyframes gb-wait { to { box-shadow: 0 0 0 6px color-mix(in srgb, var(--secondary) 35%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .gb-transport[data-wait] .gb-play { animation: none; opacity: .6; } }
 .gb-status { font-size: 15px; }
-.gb-status.warn, .gb-note.warn, .gb-fx.lost { color: var(--warning); }
+.gb-warn, .gb-fx.lost { color: var(--warning); }
 .gb-transport select { width: 128px; margin-left: auto; }
 
 .gb-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -97,24 +97,44 @@ dialog.groove {
 .gb-meter i i { display: block; height: 100%; background: var(--secondary); }
 .gb-meter.near i i { background: var(--warning); }
 .gb-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.gb-note { font-size: 13px; color: var(--muted); }
+.gb-note { font-size: 13px; }
+.gb-note:not(.gb-warn) { color: var(--muted); }
 
 @media (max-width: 760px) {
-  .gb-body { padding: 12px 10px; }
+  .gb-body { padding: 10px; gap: 10px; }
   .groove header { padding-left: 12px; }
-  .gb-deck { grid-template-columns: minmax(0, 1fr); }
+  .gb-deck { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  /* a slot is a strip: kind, instrument and × on one line, then voices, effects and options */
+  .gb-slot { flex-flow: row wrap; align-items: center; gap: 4px 8px; padding: 6px 4px 6px 10px; }
+  .gb-top { display: contents; }
+  .gb-top > span { color: var(--kind); font: 600 14px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; }
+  .gb-top > span:first-child { width: 44px; }
+  .gb-top > .gb-unit { color: var(--panel); }
+  /* the rest of the line, less the kind, the A / B badge and ×, so the voices start the next one */
+  .groove .gb-pick { order: 1; flex: 1 1 calc(100% - 130px); min-width: 0; min-height: 44px; gap: 3px; padding: 6px 10px; }
+  .gb-pick b { font-size: 18px; }
+  .groove .gb-top .gb-x { order: 2; width: 40px; height: 44px; margin: 0; }
+  .gb-voices { order: 3; }
+  .gb-voices:has(.gb-pips) { width: 100%; grid-template-columns: minmax(0, 240px) minmax(84px, 1fr); align-items: center; gap: 8px; }
+  .gb-fx { order: 4; flex: 1; min-width: 0; min-height: 0; }
+  .gb-slot details { order: 5; margin: 0 6px 0 auto; }
+  .gb-slot summary { padding: 5px 0; }
+  .gb-slot details[open] { width: 100%; }
+  .gb-options { grid-template-columns: 1fr 1fr; padding-top: 0; }
+  .gb-options label { min-height: 36px; }
   .gb-picker { order: 0; }
-  .gb-slot.empty { flex-direction: row; padding-bottom: 0; }
-  .gb-slot.empty .gb-pick { min-height: 48px; }
-  .gb-transport { flex-wrap: wrap; }
-  .gb-status { flex: 1; }
-  .gb-transport select { width: 100%; }
+  .gb-slot.empty { padding-block: 0; }
+  .gb-slot.empty .gb-pick { min-height: 44px; }
+  .gb-transport { gap: 10px; }
+  .gb-status { flex: 1; min-width: 0; line-height: 1.2; }
+  .gb-transport select { width: 104px; }
+  .gb-transport button:not([hidden]) + select { display: none; }
   .gb-seg { order: 1; width: 100%; }
   .gb-seg button { flex: 1; }
   .gb-groups { display: grid; }
   .gb-group { display: grid; grid-template-columns: 1fr 1fr; }
   .gb-group h4 { grid-column: 1 / -1; }
   .gb-rest > div { grid-template-columns: 110px minmax(0, 1fr) auto; padding: 4px 0; }
-  .gb-machine { grid-template-columns: minmax(0, 1fr); }
+  .gb-machine { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
   .gb-machine details { grid-column: 1; }
 }

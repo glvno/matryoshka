@@ -440,7 +440,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     });
     if (plan.unmatched.length) {
       const who = plan.unmatched.map(i => slots[at[i]]!.name).join(', ');
-      result.append(el('p', `${who}: Sidechain in needs Sidechain out on the other FM-1. A kick on the same FM-1 won’t trigger it.`, 'gb-note warn'));
+      result.append(el('p', `${who}: Sidechain in needs Sidechain out on the other FM-1. A kick on the same FM-1 won’t trigger it.`, 'gb-note gb-warn'));
     }
     const has = (keys: readonly (typeof features[number][0])[]) => slots.some(p => p && keys.some(k => p[k]));
     if (has(features.map(([key]) => key)))
@@ -461,7 +461,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     const id = ++revision;
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
-    status.classList.remove('warn');
+    status.classList.remove('gb-warn');
     if (!slots.some(Boolean)) {
       patches = [];
       result.replaceChildren();
@@ -485,7 +485,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
       stop();
       result.replaceChildren();
       draw.forEach(d => d());
-      status.classList.add('warn');
+      status.classList.add('gb-warn');
       status.textContent = units === 1 ? `This doesn’t fit one FM-1: ${lineup.reason}.` : 'No split of this fits two FM-1s.';
       undo.hidden = !good;
     });
