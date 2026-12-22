@@ -785,7 +785,7 @@ typedef struct {
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
-        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; } ch;   /* rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
+        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; uint16_t still; } ch;   /* still: how many samples in a row its input was 0, up to CH_LEN (the whole line is 0 then); rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
@@ -10702,6 +10702,28 @@ static void shape_run(const node_t *nd, inst_t *it, uint32_t n)
     }
 }
 
+/* the input is 0 for the block: does the curve put out one value for all of it? Then that value is in out[0]. Without the
+ * oversampler it holds nothing; with it, while the resampling filters are at 0 and stay there */
+static int shape_still(const node_t *nd, inst_t *it)
+{
+    int32_t *ap = it->s.shp.ap, any = it->s.shp.xb;
+    uint32_t i;
+    if (EF(it, SHAPE_P_OS) >= 32768) {
+        for (i = 0; i < 16u; i++)
+            any |= ap[i];
+        if (any || EF(it, SHAPE_P_SYM))
+            return 0;
+    }
+    shape_run(nd, it, 1);
+    for (any = it->s.shp.xb, i = 0; i < 16u; i++)
+        any |= ap[i];
+    if (EF(it, SHAPE_P_OS) < 32768 || !any)
+        return 1;
+    for (it->s.shp.xb = 0, i = 0; i < 16u; i++)  /* (a curve that moves them from 0: as they were) */
+        ap[i] = 0;
+    return 0;
+}
+
 /* The Waveshaper's DC filter (dc, #1469; modules.ts shape): y = x - x1 + (1 - a) y, a one-pole high pass at 5 Hz. The
  * input (held to +-SHAPE_DC_LIM_Q16) is differenced exactly, so a constant input adds nothing; the output y is kept in
  * Q28 (its magnitude stays within twice the input's: 2^30 at most) and a y is taken off it rounded to nearest, so the
@@ -10713,11 +10735,23 @@ static __attribute__((noinline)) void m_shape(const node_t *nd, inst_t *it, uint
     esig_t *out = it->out[0];
     int32_t dx, dy;
     uint32_t i;
-    shape_run(nd, it, n);
-    if (EF(it, SHAPE_P_DC) < 32768)
+    const int held = n && ring_quiet(it->in[SHAPE_I_IN], n) && shape_still(nd, it);
+    if (!held)
+        shape_run(nd, it, n);
+    if (EF(it, SHAPE_P_DC) < 32768) {
+        if (held)
+            fill(out, out[0], n);
         return;
+    }
     dx = it->s.shp.dx;
     dy = it->s.shp.dy;
+    if (held) {
+        if (dx == clampi(out[0], -SHAPE_DC_LIM_Q16, SHAPE_DC_LIM_Q16) && !mulr(dy, SHAPE_DC_A_Q32, 32)) {   /* (the filter stands) */
+            fill(out, (dy + (1 << (SHAPE_DC_SHIFT - 1))) >> SHAPE_DC_SHIFT, n);
+            return;
+        }
+        fill(out, out[0], n);
+    }
     for (i = 0; i < n; i++) {
         int32_t x = clampi(out[i], -SHAPE_DC_LIM_Q16, SHAPE_DC_LIM_Q16);
         dy += (int32_t)((uint32_t)(x - dx) << SHAPE_DC_SHIFT) - mulr(dy, SHAPE_DC_A_Q32, 32);
@@ -11541,6 +11575,21 @@ static void m_dyn(const node_t *nd, inst_t *it, uint32_t n)
     int32_t slope = ENG_ONE - (int32_t)((1ull << 32) / (uint32_t)ratio);                 /* 1 - 1 / ratio */
     int32_t thr24 = (int32_t)exp2_q16(thr_log + (24 << 16)), makeup = (int32_t)exp2_q16(makeup_log + (16 << 16));   /* (exp2_q16 gives a plain integer: + 16 octaves for Q16, + 24 for Q24) */
     uint32_t i;
+    if (ring_quiet(in, n)) {                     /* silence at any gain is silence: only the follower moves */
+        fill(out, 0, n);
+        if (det == in && !env) {
+            fill(eo, 0, n);
+            return;
+        }
+        for (i = 0; i < n; i++) {
+            int32_t a = det[i] < 0 ? -det[i] : det[i];
+            a = (a > (1 << 23) - 1 ? (1 << 23) - 1 : a) << 8;
+            env += mulq(a > env ? ka : kr, a - env, 30);
+            eo[i] = (env + 128) >> 8;
+        }
+        it->s.dyn.env = env;
+        return;
+    }
     for (i = 0; i < n; i++) {
         int32_t a = det[i] < 0 ? -det[i] : det[i], g;
         a = (a > (1 << 23) - 1 ? (1 << 23) - 1 : a) << 8;
@@ -13916,10 +13965,22 @@ static void m_chorus(const node_t *nd, inst_t *it, uint32_t n)
                 w = 0;
         }
         it->s.ch.w = w;
+        it->s.ch.still = 0;
         it->s.ch.phase += n * hz_turns((uint32_t)EF(it, CHORUS_P_RATE));
         return;
     }
 #endif
+    if (!ring_quiet(it->in[CHORUS_I_IN], n) || (nd->conn >> CHORUS_I_R & 1u && !ring_quiet(it->in[CHORUS_I_R], n)))
+        it->s.ch.still = 0;
+    else if (it->s.ch.still < CH_LEN)
+        it->s.ch.still = (uint16_t)(it->s.ch.still + n);
+    else {                                       /* silence in, and nothing but silence in the line: silence out, the sweep moves on */
+        fill(it->out[CHORUS_O_L], 0, n);
+        fill(it->out[CHORUS_O_R], 0, n);
+        it->s.ch.w = (it->s.ch.w + n) % CH_LEN;
+        it->s.ch.phase += n * hz_turns((uint32_t)EF(it, CHORUS_P_RATE));
+        return;
+    }
     if (nd->conn >> CHORUS_I_R & 1u)
         fx_lr(nd, it, n, ch_run, EF(it, CHORUS_P_MIX));
     else
