@@ -16,6 +16,7 @@ import snare from './assemblies/snare.json';
 import spokes from './assemblies/spokes-6.json';
 import { factoryCompressorDef, factoryCompressorName } from './factory-compressor';
 import { addDrawer, drawerOutput, insertEffect, removeDrawer, removeEffect } from './fx-drawer';
+import { foldScales } from './groove-lean';
 import { addSharedEffects } from './groove-sends';
 import { DEFS, SIDE_CC, SIDE_CHANNEL } from './modules';
 import { addModule, connect, newPatch, sameEnd, validatePatch, type Cable, type ModuleInst, type Patch } from './patch';
@@ -295,6 +296,7 @@ function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidat
     }), main, out);
   }
   validatePatch(p, DEFS);
+  if (p.modules.length > DEVICE.modules) foldScales(p);
   const setters = refs.map(({ card, track, alloc }, i) => {
     const rows = alloc ? assembliesOf(p).flatMap(a => a.params.filter(r => r.module === alloc.id && r.param === 'voices')
       .map(row => ({ row, top: row.top }))) : [];
