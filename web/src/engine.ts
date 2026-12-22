@@ -10,7 +10,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsLead, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
@@ -23,6 +23,7 @@ import { voiceBytes } from './dx7-voice';
 import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
+import { restOrder } from './rest';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { adapt, adaptTable, adFind, adSlew, adStep, AD_HOLD, tuneQ16 } from './tuning';
 
@@ -128,6 +129,10 @@ interface Node {
   /** the P-locks on it now (#524): per parameter the value a track's step locks it to, in place of `params` (null: none) */
   lock: Record<string, number> | null;
   fx: { effect: FxEffect; run: FxRun } | null;
+  /** the VCA it rests with (rest.ts): while that one's cv is 0, nobody hears this module and it does not run (unheard) */
+  closer: Node | null;
+  /** a VCA others rest with: the envelope or gate source that shuts it (rest.ts) */
+  root: Node | null;
 }
 
 /** a Steps track's P-locks as it plays them (locks.ts lockPlan): per locked row the parameters it sets, per pattern its
@@ -258,6 +263,9 @@ export class Engine {
   /** the clock: 24 ppqn ticks so far (from the Main module's tempo, or MIDI clock while it comes in), the internal
    * clock's remainder (in 1 / (60 sr) of a tick), MIDI clock ticks not yet counted, and the transport */
   private ticks = 0;
+  /** modules nobody hears rest (rest.ts). Off only in tests that compare the engines sample for sample (scripts/golden.ts):
+   * an envelope can finish a block apart in them, and a sound source then goes on from another place in its wave */
+  resting = true;
   /** blocks mod IDLE_CHECK (never reset, engine.c idle_blk): which idle parts run their check */
   private idleBlk = 0;
   /** the samples since the patch loaded (engine.c E.frames): each block's start goes to Voice.frames */
@@ -599,6 +607,8 @@ export class Engine {
             flawParams: FLAW_KEYS3.flatMap((key) => (FLAW_TARGETS[key][m.type] ?? []).map((name) => ({ key, pd: impl.def.params.find((q) => q.name === name)! }))),
             lock: null,
             fx: null,
+            closer: null,
+            root: null,
           };
       node.lock = null;
       node.group = group;
@@ -690,8 +700,10 @@ export class Engine {
         }
       });
     });
-    const { order } = processingOrder(patch);
-    this.order = order.map((id) => next.get(id)!);
+    const { order, closer, root } = restOrder(fm);
+    this.order = order.map((m) => next.get(patch.modules[m].id)!);
+    const at = (m: number): Node | null => (m >= 0 ? next.get(patch.modules[m].id)! : null);
+    patch.modules.forEach((m, i) => { const node = next.get(m.id)!; node.closer = at(closer[i]); node.root = at(root[i]); });
     this.outputs = this.order.filter((n) => n.type === 'output');
     this.velBuild();
     this.modeParts = this.order.filter((n) => n.type === 'part' && n.group >= 0 && VOICING_CABLE_INPUTS.some((port) => n.connected[port])).sort((a, b) => a.group - b.group);
@@ -2362,6 +2374,17 @@ export class Engine {
   }
 
   /** Render `left.length` frames (any length; processed in blocks of up to BLOCK). */
+  /** is copy v of a module that rests heard by nobody this block: the envelope that shuts its VCA is finished, and that VCA's
+   * cv is 0 (under one step of Q16) for the whole block and it is not bypassed (engine.c unheard, the same rule) */
+  private unheard(node: Node, v: number, n: number): boolean {
+    if (!this.resting) return false;
+    const c = node.closer!;
+    const e = c.root!;
+    if (c.bypass || (ENVELOPE_TYPES.has(e.type) && (e.inst[e.group >= 0 ? v : 0].state as { stage: number }).stage !== 0)) return false;
+    const cv = c.inst[c.group >= 0 ? v : 0].feeds.find((f) => f.port === 'cv')!.src;
+    for (let i = 0; i < n; i++) if (Math.abs(cv[i]) >= 1 / 65536) return false;
+    return true;
+  }
   /**
    * Is part v of poly group g idle (engine.c part_quiet, the same rule)? Its envelopes (ADSR / level envelope, at least one)
    * have all finished (ENVELOPE_TYPES) and every output leaving the group stayed within IDLE (6 in Q16) for the whole block.
@@ -2610,6 +2633,10 @@ export class Engine {
         for (let v = 0; v < node.inst.length; v++) {
           if (parts?.[v].skip) continue;
           const inst = node.inst[v];
+          if (node.closer && this.unheard(node, v, n)) {
+            for (const port in inst.out) inst.out[port].fill(0); // (a scope on it shows silence)
+            continue;
+          }
           this.gather(inst, n);
           this.applyCv(node, inst, n);
           if (parts && node.flawParams.length) this.applyFlaws(node, inst, flawOf(this.groups[node.group].cfg, v));

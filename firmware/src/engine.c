@@ -828,6 +828,7 @@ typedef struct {
     uint8_t morph;                   /* this module has a B side; legacy binaries morph every module */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
+    uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
     uint8_t grp;                     /* its poly group (E.grp[]): 0 = it runs once and plays the shared keyboard */
     uint8_t cvp;                     /* bit s: parameter input s (p1, p2) has a cable and parameters in the matrix (eng_load,
                                       * for apply_cv; in what was padding, so a node is no larger) */
@@ -839,12 +840,13 @@ typedef struct {
                                       * positions (0..65535 of the range, octaves for a log parameter); par_spare until it loads */
     uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
-    uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd) */
+    uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
+                                      * shuts it (rest_root) */
     uint8_t locked;                  /* a P-lock (#524) can set one of its parameters (apply_cv: lock_base) */
     uint8_t ksrc;                    /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
                                       * Arpeggiator's index); a Steps module: 1 = a cable from Main's keys into its keys in
                                       * (engine.ts fed); an Arpeggiator: 0 Main's keys, 2 + the Steps module cabled into its
-                                      * keys in (engine.ts ArpRun.feed: it plays that track's notes) */
+                                      * keys in (engine.ts ArpRun.feed: it plays that track's notes); a module that rests: its VCA */
     uint8_t fxrun;                   /* an effect's target (fx_effect): 1 + its run (fx.run), 0 an ordinary module (in what
                                       * was the node's last padding byte, so a node is no larger) */
 } node_t;
@@ -1623,6 +1625,7 @@ static void cab_index(void)
  * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
  * main stack per module, #1452): node[d] is the module at depth d, next[d] where its search goes on in its cables in
  * cab_in (cables and modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+static uint32_t rest_cv(uint32_t v);
 static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
     uint32_t k, d = 0;
@@ -1639,6 +1642,13 @@ static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
             node[d] = E.from_m[cab_in[k]];
             next[d] = cab_in0[node[d]];
             st[node[d]] = 1;
+            continue;
+        }
+        if (E.node[m].rest && st[k = rest_cv(E.node[m].ksrc)] == 0) {   /* (it rests: what opens its VCA first, rest.ts) */
+            next[d++] = (uint8_t)end;
+            node[d] = (uint8_t)k;
+            next[d] = cab_in0[k];
+            st[k] = 1;
             continue;
         }
         st[m] = 2;
@@ -3473,6 +3483,145 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
         return t == T_OUTPUT ? def_pdef(d, j) : hi;
     return v < lo ? lo : v;
 }
+/* Modules that rest while nobody can hear them (rest.ts, the same rule): a VCA whose cv is 0 for a whole block puts out
+ * silence whatever its input is, so what only feeds that input keeps the state it has and does not run until the VCA opens
+ * (unheard). The types: they make or shape a signal and hold no time a listener could miss (REST_TYPES). A sound source and
+ * the filter after it stop together and go on together, as an idle part's do (part_quiet), so nothing jumps */
+static int rest_type(uint32_t t)
+{
+    switch (t) {
+    case T_OSC: case T_NOISE: case T_WAVETABLE: case T_PD: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
+    case T_CRUSH: case T_EQ: case T_MIXER: case T_XFADE: case T_SELECT: case T_SCALE: case T_MATH: case T_LOGIC: case T_COMP:
+    case T_RANGE: case T_RATIO: case T_PAN: case T_VCA: return 1;
+    default: return 0;
+    }
+}
+#define NO_REST 0xFFu
+/* the module that input j of v hears, when one plain cable brings it: one of v's own group, or one that runs once */
+static uint32_t rest_from(uint32_t v, uint32_t j)
+{
+    const node_t *nd = &E.node[v], *f;
+    uint32_t k, c = 0, n = 0;
+    int32_t g, o;
+    if ((!nd->grp && nd->ninst > 1u) || (nd->disabled_inputs >> j & 1u))
+        return NO_REST;
+    for (k = cab_in0[v]; k < cab_in0[v + 1u]; k++)
+        if (CAB_TP(cab_in[k]) == j) {
+            c = cab_in[k];
+            n++;
+        }
+    if (n != 1u || CAB_SIDE(c) || (E.nscab && cab_scale(c, &g, &o)))
+        return NO_REST;
+    f = &E.node[E.from_m[c]];
+    return (f->grp ? f->grp == nd->grp : f->ninst == 1u) ? E.from_m[c] : NO_REST;
+}
+/* the envelope or gate source that shuts VCA v: behind its cv, itself or through VCAs and Scales (an envelope times a
+ * velocity). An envelope counts while it is finished: both engines finish it on the same sample */
+static uint32_t rest_root(uint32_t v)
+{
+    uint32_t f = rest_from(v, VCA_I_CV), d;
+    for (d = 0; d < 8u && f != NO_REST; d++)
+        switch (E.node[f].type) {
+        case T_ADSR: case T_ENV: case T_ENV8: case T_RATEENV:
+        case T_FM1: case T_PART: case T_STEPS: case T_DRUMMAP: case T_PULSE: return f;
+        case T_VCA: f = rest_from(f, VCA_I_IN); break;
+        case T_SCALE: f = rest_from(f, SCALE_I_IN); break;
+        default: return NO_REST;
+        }
+    return NO_REST;
+}
+/* the module whose signal is VCA v's cv, when that shuts it */
+static uint32_t rest_cv(uint32_t v)
+{
+    return E.node[v].type == T_VCA && rest_root(v) != NO_REST ? rest_from(v, VCA_I_CV) : NO_REST;
+}
+/* E.order is each module after its sources. Finds what rests, then orders again with what opens its VCA before it. When a
+ * cable would then read another block than it did, nothing rests in this patch. st, node, next: scratch (visit's) */
+static void order_walk(uint8_t *st, uint8_t *node, uint8_t *next)
+{
+    uint32_t i;
+    for (i = 0; i < E.nmod; i++)
+        st[i] = 0;
+    E.norder = 0;
+    for (i = 0; i < E.nmod; i++)
+        if (st[i] == 0)
+            visit(i, st, node, next);
+}
+static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
+{
+#if !ENG_AOT
+    uint32_t fwd[(ENG_MAX_CABLES + 31u) / 32u] = {0}, k, q, c, any = 0;
+    for (k = 0; k < E.norder; k++)
+        st[E.order[k]] = (uint8_t)k;             /* each module's place */
+    for (c = 0; c < E.ncab; c++)
+        fwd[c >> 5] |= (uint32_t)(st[E.from_m[c]] < st[E.to_m[c]]) << (c & 31u);
+    for (k = E.norder; k-- > 0;) {               /* from the last module back: every reader is settled before its source */
+        const uint32_t m = E.order[k];
+        node_t *nd = &E.node[m];
+        uint32_t by = NO_REST;
+        if (!rest_type(nd->type) || cab_out0[m] == cab_out0[m + 1u])
+            continue;
+        for (q = cab_out0[m]; q < cab_out0[m + 1u]; q++) {
+            const uint32_t t = E.to_m[c = cab_out[q]];
+            const node_t *r = &E.node[t];
+            uint32_t v = st[t] <= k || r->grp != nd->grp ? NO_REST
+                       : r->type == T_VCA && CAB_TP(c) == VCA_I_IN && rest_cv(t) != NO_REST ? t : r->rest ? r->ksrc : NO_REST;
+            if (v == NO_REST || (by != NO_REST && v != by))
+                break;
+            by = v;
+        }
+        if (q == cab_out0[m + 1u]) {
+            nd->rest = 1;
+            nd->ksrc = (uint8_t)by;
+            E.node[by].trk = (uint8_t)rest_root(by);
+            any = 1;
+        }
+    }
+    if (!any)
+        return;
+    order_walk(st, node, next);
+    for (k = 0; k < E.norder; k++)
+        st[E.order[k]] = (uint8_t)k;
+    for (c = 0; c < E.ncab && (st[E.from_m[c]] < st[E.to_m[c]]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
+        ;
+    for (k = 0; k < E.nmod; k++)
+        if (E.node[k].rest && (c < E.ncab || st[rest_cv(E.node[k].ksrc)] >= st[k])) {   /* (or it makes its own cv) */
+            next[k] = 1;                         /* (marked first: rest_cv and the walk read rest and ksrc of the others) */
+        } else
+            next[k] = 0;
+    for (k = 0; k < E.nmod; k++)
+        if (next[k])
+            E.node[k].rest = E.node[k].ksrc = 0;
+    if (c < E.ncab)
+        order_walk(st, node, next);
+#else
+    (void)st;
+    (void)node;
+    (void)next;
+#endif
+}
+/* is an envelope finished: at rest since its last release ended (part_quiet the same) */
+static int env_done(const node_t *nd, const inst_t *it)
+{
+    return nd->type == T_ADSR ? !it->s.adsr.stage : nd->type == T_ENV ? !it->s.env.stage
+         : nd->type == T_ENV8 ? !it->s.env8.stage : nd->type != T_RATEENV || !it->s.rateenv.stage;
+}
+/* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
+ * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
+static int ring_quiet(const esig_t *in, uint32_t n);
+#ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
+#define ENG_REST 1
+#endif
+static __attribute__((noinline)) int unheard(const node_t *nd, uint32_t v, uint32_t n)
+{
+#if !ENG_REST
+    return 0;
+#endif
+    const node_t *c = &E.node[nd->ksrc], *e = &E.node[c->trk];
+    return !c->bypass && env_done(e, &inst_pool[e->inst0 + (e->grp ? v : 0u)]) &&
+           ring_quiet(inst_pool[c->inst0 + (c->grp ? v : 0u)].in[VCA_I_CV], n);
+}
+
 /* Sparse signals: an oscillator reads its pitch at every INC_SPAN-th sample and the block's last (inc_start, inc_span), the
  * Multimode filter its cv at every 4th (filter_run). A Scale, a Selector or a sum that only such inputs read, directly or
  * through more of them, is worked out at those samples alone (SPARSE: every 4th and the last, 33 of 128); the rest of its
@@ -4391,12 +4540,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         E.outputs = E.order + E.nmod;
     }
     /* the order the modules run in: each after its sources (a feedback cable reads the block before) */
-    for (i = 0; i < E.nmod; i++)
-        st[i] = 0;
-    E.norder = 0;
-    for (i = 0; i < E.nmod; i++)
-        if (st[i] == 0)
-            visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
+    order_walk(st, member, held);                /* (member and held: its walk's, not needed past the morph set) */
+    rest_build(st, member, held);
 #if ENG_SPARSE
     sparse_build(st);                            /* (st: not needed past the order) */
     reader_build(st);
@@ -17554,6 +17699,8 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
                                                                              * poly group, once for the rest */
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
+            if (nd->rest && unheard(nd, v, n))
+                continue;
             render_item(E.order[k], v, n, prev, means);
             item_after(E.order[k], v, n);
             prev = &inst_pool[nd->inst0 + v];
@@ -17676,6 +17823,10 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
     }
     if (v && nd->fxrun)
         sch_dep(a, nd->inst0);
+    if (nd->rest) {                              /* what opens its VCA (unheard reads that cv) */
+        const node_t *f = &E.node[rest_cv(nd->ksrc)];
+        sch_dep(a, f->inst0 + (f->grp ? v : 0u));
+    }
     if (nd->type == T_STEPS) {
         for (o = 0; o < E.nmod; o++)
             if (pos[o] < pos[m])
@@ -17931,6 +18082,8 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
         return;
     }
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
+        return;
+    if (nd->rest && unheard(nd, v, n))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
     item_after(m, v, n);

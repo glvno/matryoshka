@@ -2963,6 +2963,39 @@ kit(
   },
   3,
 );
+// modules that rest while their VCA is shut (rest.ts): two drums and a bass, each a source through a filter into a VCA. The
+// notes end inside a block and long before the next, so both engines rest and wake on the same blocks. The noise's envelope
+// goes through a second VCA (a velocity), and a VCA the first one feeds shuts both
+kit('rest-drums', (add, wire) => {
+  const kb = add('fm1', 0, 0);
+  const out = add('output', 0, 0, { level: 0.8 });
+  const mix = add('mixer', 0, 0, { l1: 0.7, l2: 0.6, l3: 0.6 });
+  const env = [0.05, 0.12, 0.2].map((r) => add('adsr', 0, 0, { a: 0.001, d: r, s: 0.3, r }));
+  for (const e of env) wire(kb, 'gate', e, 'gate');
+  const osc = add('osc', 0, 0, { wave: 1, level: 0.8 }), low = add('filter', 0, 0, { cutoff: 700, res: 0.4 }), bass = add('vca', 0, 0);
+  wire(kb, 'pitch', osc, 'pitch');
+  wire(osc, 'out', low, 'in');
+  wire(low, 'lp24', bass, 'in');
+  wire(env[2], 'env', bass, 'cv');
+  const nz = add('noise', 0, 0, { level: 0.8, color: 0.3 }), hp = add('filter', 0, 0, { cutoff: 5000, res: 0.2 }), hat = add('vca', 0, 0), vel = add('vca', 0, 0);
+  wire(nz, 'out', hp, 'in');
+  wire(hp, 'hp', hat, 'in');
+  wire(env[0], 'env', vel, 'in');
+  wire(kb, 'vel', vel, 'cv');
+  wire(vel, 'out', hat, 'cv');
+  const tone = add('osc', 0, 0, { wave: 3, coarse: -12, level: 0.7 }), lad = add('ladder', 0, 0, { cutoff: 500, res: 0.6 }), first = add('vca', 0, 0), body = add('vca', 0, 0);
+  wire(kb, 'pitch', tone, 'pitch');
+  wire(tone, 'out', lad, 'in');
+  wire(lad, 'lp12', first, 'in');
+  wire(env[1], 'env', first, 'cv');
+  wire(first, 'out', body, 'in');
+  wire(env[1], 'env', body, 'cv');
+  [bass, hat, body].forEach((v, i) => wire(v, 'out', mix, `in${i + 1}`));
+  wire(mix, 'out', out, 'l');
+  wire(mix, 'out', out, 'r');
+});
+events['rest-drums'] = [0, 1, 2, 3].flatMap((k): Ev[] => [[128 * (4 + 260 * k), 'on', 45 + 5 * k], [128 * (20 + 260 * k), 'off', 45 + 5 * k]]);
+ends['rest-drums'] = 128 * 1040;
 // more module copies than a byte counts (#2139): eight voices of 42 modules each, a chain of Scales, VCAs and filters after
 // an oscillator, every stage mixed out, so a copy that took another's place is heard
 kit(
@@ -6274,6 +6307,7 @@ if (process.env.GOLDEN_PATCHES) {
 for (const [name, patch] of Object.entries(tests)) {
   if (process.env.GOLDEN_ONLY && name !== process.env.GOLDEN_ONLY) continue;
   const e = new Engine(SR);
+  e.resting = name.startsWith('rest-');   // (golden.sh: the C engine the same)
   tuneQ16.fill(0);   // (the global tuning is the module's, tuning.ts: a kit before may have left one; the C engine starts each kit equal)
   e.load(withinRange(patch, DEFS));   // (as the FM-1 gets it: encodePatch puts a kit's value past its range back in it)
   const END = ends[name] ?? END_DEFAULT;
