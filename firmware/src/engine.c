@@ -3463,12 +3463,29 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
 #ifndef ENG_SPARSE
 #define ENG_SPARSE (!ENG_AOT)        /* (compiled assemblies read their members' signals themselves) */
 #endif
-#define SPARSE(BODY) do {                                                               \
-        UNROLL4                                                                         \
-        for (i = 0; i < n; i += 4u) { BODY }                                            \
-        if (n && ((n - 1u) & 3u)) { i = n - 1u; BODY }                                  \
-    } while (0)
 #if ENG_SPARSE
+/* out = in x g + o at the sparse points: a Scale's, and a Selector's with g 1. Small and out of line on purpose, one copy
+ * for both: on the FM-1 each 64 bytes of code a block touches cost about 2 us to fetch, more than these loops' branches */
+static __attribute__((noinline)) void sparse_scale(esig_t *out, const esig_t *in, int32_t g, int32_t o, uint32_t n)
+{
+    uint32_t i = 0;
+    while (i < n) {
+        out[i] = mul16(in[i], g) + o;
+        i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u;
+    }
+}
+/* the unweighted sum of the ns sources at p, at the sparse points */
+static __attribute__((noinline)) void sparse_sum(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
+{
+    uint32_t i = 0, q;
+    while (i < n) {
+        int32_t y = p[0][i] + p[1][i];
+        for (q = 2; q < ns; q++)
+            y += p[q][i];
+        dst[i] = y;
+        i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u;
+    }
+}
 /* does module m read its input j at the sparse points only */
 static int sparse_in(uint32_t m, uint32_t j)
 {
@@ -4426,8 +4443,11 @@ int eng_load(const uint8_t *p, uint32_t len)
                     E.sum[E.nsum].first = (uint16_t)first;
                     E.sum[E.nsum].n = (uint16_t)(n | (w ? SUM_SCL : 0u));
 #if ENG_SPARSE
-                    if (!w && sparse_in(i, j))
-                        E.sum[E.nsum].n |= SUM_SP;
+                    if (!w && sparse_in(i, j)) {     /* (a weighted sum is worked out whole) */
+                        for (v = 0; v < n && !E.sum_w[first + v]; v++)
+                            ;
+                        E.sum[E.nsum].n |= v == n ? SUM_SP : 0u;
+                    }
 #endif
                     if (w) {
                         E.sum_w[first] = (uint16_t)sw;   /* (a scaled sum's words, not its first source's weight) */
@@ -9646,20 +9666,30 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
 
 /* One plain saw (2), reversed saw (5) or square (3) at an increment that holds for the block, in runs: between the edges'
  * poly-BLEPs a square is one level and a saw a straight line, so only the samples beside an edge ask where they are. The
- * same value at every sample as OSC_PLAIN's. dt: 1 .. OSC_RUN_DT (32 samples a cycle at least; shorter runs gain nothing).
- * The phase at the block's end. */
+ * same value at every sample as OSC_PLAIN's. 0: the pitch moves, or an increment past OSC_RUN_DT (32 samples a cycle at
+ * least; shorter runs gain nothing), nothing done; else *phase is the block's end's. */
 #define OSC_RUN_DT (1u << 27)
-static __attribute__((noinline)) uint32_t osc_runs(esig_t *out, uint32_t n, uint32_t phase, uint32_t dt, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc)
+static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, esig_t *out, uint32_t n, uint32_t *phase, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc)
 {
-    const uint32_t top = 0u - dt;
     const int saw = kind == 2 || kind == 5;
-    const int32_t sg = kind == 5 ? -1 : 1;
-    uint32_t i = 0, ph = phase + dt;
+    const int32_t sg = kind == 5 ? -lvl : lvl;
+    uint32_t i, ph, dt, top;
+    for (i = INC_SPAN; i < n; i += INC_SPAN)     /* (every sample INC_LOOP reads) */
+        if (pitch[i] != pitch[0])
+            return 0;
+    if (!n || pitch[n - 1u] != pitch[0])
+        return 0;
+    dt = inc_at(pitch[0] + off);
+    if (!dt || dt > OSC_RUN_DT)
+        return 0;
+    top = 0u - dt;
+    ph = *phase + dt;
+    i = 0;
     while (i < n) {
         const uint32_t q = saw ? ph : ph - pw, hi = ph > q ? ph : q;
         uint32_t e;
         if (ph < dt || q < dt || hi > top) {
-            out[i++] = mul16(saw ? sg * wave_saw(ph, dt, rc) : wave_square(ph, dt, pw, rc), lvl);
+            out[i++] = mul16(wave(kind, ph, dt, pw, rc), lvl);
             ph += dt;
             continue;
         }
@@ -9667,28 +9697,18 @@ static __attribute__((noinline)) uint32_t osc_runs(esig_t *out, uint32_t n, uint
         e = e < n - i ? i + e : n;
         if (saw) {
             UNROLL4
-            for (; i < e; i++) {
-                out[i] = mul16(sg * ((int32_t)(ph >> 15) - ENG_ONE), lvl);
+            for (; i < e; i++) {                 /* (-y x lvl is y x -lvl: the same product, the same rounding) */
+                out[i] = mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
                 ph += dt;
             }
         } else {
-            const int32_t y = mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl);
+            fill(out + i, mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl), e - i);
             ph += (e - i) * dt;
-            UNROLL4
-            for (; i < e; i++)
-                out[i] = y;
+            i = e;
         }
     }
-    return ph - dt;
-}
-/* does the pitch hold at every sample an oscillator reads (INC_LOOP) */
-static int pitch_still(const esig_t *pitch, uint32_t n)
-{
-    uint32_t i, d = n ? (uint32_t)(pitch[n - 1u] ^ pitch[0]) : 0u;
-    UNROLL4
-    for (i = INC_SPAN; i < n; i += INC_SPAN)
-        d |= (uint32_t)(pitch[i] ^ pitch[0]);
-    return !d;
+    *phase = ph - dt;
+    return 1;
 }
 static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 {
@@ -9747,10 +9767,7 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 out[i] = mul16((Y), lvl);                                               \
             }
             if (!(nd->conn & (1u << OSC_I_SYNC))) {
-                const uint32_t dt0 = kind != 0 && kind != 1 && kind != 4 && n && pitch_still(pitch, n) ? inc_at(pitch[0] + d0) : 0u;
-                if (dt0 && dt0 <= OSC_RUN_DT)
-                    phase = osc_runs(out, n, phase, dt0, kind, pw, lvl, r);
-                else switch (kind) {
+                if (kind == 0 || kind == 1 || kind == 4 || !osc_runs(pitch, d0, out, n, &phase, kind, pw, lvl, r)) switch (kind) {
                 case 0: OSC_PLAIN(sin_turn(phase)) break;
                 case 1: OSC_PLAIN(wave_tri(phase)) break;
                 case 2: OSC_PLAIN(wave_saw(phase, dt, r)) break;
@@ -10183,8 +10200,10 @@ static void m_scale(const node_t *nd, inst_t *it, uint32_t n)
     uint32_t i;
     if (!g || in == zero_buf) {
         fill(out, o, n);
+#if ENG_SPARSE
     } else if (it->sp) {
-        SPARSE(out[i] = mul16(in[i], g) + o;);
+        sparse_scale(out, in, g, o, n);
+#endif
     } else if (g == ENG_ONE) {
         UNROLL4
         for (i = 0; i < n; i++)
@@ -10758,10 +10777,10 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
             jc2 = clampf(2.0f * w2 - jc2, FLT_LIM);
             out[i] = (int32_t)(w2 + (h - w2) * mf);
         }
-    } else if (!osc && (lp_only || used == (1u << FILTER_O_LP24) || used == (1u << FILTER_O_HP))) {
+    } else if (!osc && (used == (1u << FILTER_O_LP24) || (!drv && lp_only))) {
         /* One connected output, no self-oscillation: the loop below without its unused ports and choices, the coefficients
          * worked out between stretches of 4 samples. The same operations on the same values, so the same output. */
-        esig_t *const out = it->out[lp_only ? FILTER_O_LP12 : st2 ? FILTER_O_LP24 : FILTER_O_HP];
+        esig_t *const out = it->out[lp_only ? FILTER_O_LP12 : FILTER_O_LP24];
 #define FILTER_ONE(BODY)                                                                \
         for (i = 0; i < n;) {                                                           \
             const uint32_t e = i + 4u < n ? i + 4u : n;                                 \
@@ -10791,10 +10810,8 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
         if (st2)
             FILTER_ONE(float w3 = v2 - jc2; float w1 = d.a1 * jc1 + d.a2 * w3; float w2 = jc2 + d.a2 * jc1 + d.a3 * w3;
                        jc1 = clampf(2.0f * w1 - jc1, FLT_LIM); jc2 = clampf(2.0f * w2 - jc2, FLT_LIM); out[i] = (int32_t)w2;)
-        else if (lp_only)
+        else if (!drv)
             FILTER_ONE(out[i] = (int32_t)v2;)
-        else
-            FILTER_ONE(float kv1 = v1 * (drv ? ke : k); float h = v0 - kv1 - v2; out[i] = (int32_t)h;)
 #undef FILTER_ONE
     } else
         for (i = 0; i < n; i++) {
@@ -10874,12 +10891,9 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
 static __attribute__((noinline)) void m_filter(const node_t *nd, inst_t *it, uint32_t n)
 {
     int drv = EF(it, FILTER_P_DRIVE) > 0 && EF(it, FILTER_P_RES) > 0;   /* without resonance the drive has nothing to clip */
-    if (filter_over(it)) {
-        if (drv)
-            filter_run(nd, it, n, 1, 1);
-        else
-            filter_run(nd, it, n, 1, 0);
-    } else if (drv)
+    if (filter_over(it))                         /* (drive 0 adds exactly 0 to the damping there: one loop for both) */
+        filter_run(nd, it, n, 1, 1);
+    else if (drv)
         filter_run(nd, it, n, 0, 1);
     else
         filter_run(nd, it, n, 0, 0);
@@ -15660,8 +15674,10 @@ static void m_select(inst_t *it, uint32_t n)
         int32_t v = EF(it, SELECT_P_V1 + k);
         if (x == zero_buf)
             fill(out, v, n);
+#if ENG_SPARSE
         else if (it->sp)
-            SPARSE(out[i] = x[i] + v;);
+            sparse_scale(out, x, ENG_ONE, v, n);
+#endif
         else if (!IS_DUMMY(out)) {
             UNROLL4
             for (i = 0; i < n; i++)
@@ -17076,18 +17092,8 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
             continue;
         }
 #if ENG_SPARSE
-        if (sm->n & SUM_SP) {                       /* read at the sparse points only: two sources a pass */
-            const uint32_t ns = sm->n & ~SUM_SP;
-            for (q = 0; q < ns; q += 2u) {
-                const esig_t *a = E.sum_src[sm->first + q], *b = q + 1u < ns ? E.sum_src[sm->first + q + 1u] : zero_buf;
-                const int32_t wa = E.sum_w[sm->first + q], wb = q + 1u < ns ? E.sum_w[sm->first + q + 1u] : 0;
-                if (wa || wb)
-                    SPARSE(dst[i] = (q ? dst[i] : 0) + (wa ? mul16(a[i], wa) : a[i]) + (wb ? mul16(b[i], wb) : b[i]););
-                else if (q)
-                    SPARSE(dst[i] += a[i] + b[i];);
-                else
-                    SPARSE(dst[i] = a[i] + b[i];);
-            }
+        if (sm->n & SUM_SP) {                       /* read at the sparse points only */
+            sparse_sum(dst, &E.sum_src[sm->first], sm->n & ~SUM_SP, n);
             continue;
         }
 #endif
