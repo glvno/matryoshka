@@ -10,16 +10,16 @@ import { exitName, heldCount, possible, show, step, withStates, type Cfg, type C
 
 export const GAP = 20;
 
-export interface Node { id: number; parent: number; event: number; dt: number; from: number; to: number; exit: Exit | null; effects: number[] }
+export interface Node { id: number; parent: number; event: number; coincident?: number[]; dt: number; from: number; to: number; exit: Exit | null; effects: number[] }
 export interface Plan { cfgs: Cfg[]; nodes: Node[]; untimed: number; enumerated: number }
 
 /** every transition from every configuration reachable from `start` (and playable in time), as a tree of nodes; `test`
  *  (if given) picks the configurations whose transitions are tested, the others only lead on */
 export function plan(k: Compiled, start: Cfg = k.init, test?: (c: Cfg) => boolean): Plan {
   const cfgs = [start], nodes: Node[] = [], via = [-1];
-  const { untimed, enumerated } = enumerate(k, start, test, (from, to, event, dt, s, fresh) => {
+  const { untimed, enumerated } = enumerate(k, start, test, (from, to, event, dt, s, fresh, coincident) => {
     if (fresh) { cfgs.push(s.next); via.push(nodes.length); }
-    nodes.push({ id: nodes.length, parent: via[from], event, dt, from, to, exit: s.exit, effects: s.effects });
+    nodes.push({ id: nodes.length, parent: via[from], event, coincident, dt, from, to, exit: s.exit, effects: s.effects });
   });
   return { cfgs, nodes, untimed, enumerated };
 }
@@ -46,7 +46,23 @@ class CountdownQueue {
 }
 
 interface PackedCfgs { length: number; cfg(i: number, out?: Cfg): Cfg }
-type Add = (from: number, to: number, event: number, dt: number, s: StepOut, fresh: boolean) => void;
+type Add = (from: number, to: number, event: number, dt: number, s: StepOut, fresh: boolean, coincident?: number[]) => void;
+
+function advance(k: Compiled, c: Cfg, event: number, coincident?: number[]) {
+  const s = step(k, c, event);
+  if (coincident) for (const e of coincident) {
+    if (s.exit) break;
+    if (!possible(k, s.next, e)) continue;
+    const next = step(k, s.next, e);
+    s.next = next.next;
+    s.effects.push(...next.effects);
+    s.fired.push(...next.fired);
+    s.conflicts.push(...next.conflicts);
+    s.livelock ||= next.livelock;
+    s.exit = next.exit;
+  }
+  return s;
+}
 
 // Breadth first in both runners: changing the visit order can change the first playable path and its timer values.
 function enumerate(k: Compiled, start: Cfg, test: ((c: Cfg) => boolean) | undefined, add: Add) {
@@ -84,18 +100,8 @@ function enumerate(k: Compiled, start: Cfg, test: ((c: Cfg) => boolean) | undefi
       for (const x of running)
         if (remaining[x] - adv < 5 && (tIx === undefined || remaining[x] !== remaining[tIx])) { ok = false; break; }
       if (!ok) { if (tested) untimed++; continue; }
-      const s = step(k, c, e);
-      for (let j = 1; tIx !== undefined && j < due.length && !s.exit; j++) {
-        const event = expiry[due[j]];
-        if (!possible(k, s.next, event)) continue;
-        const next = step(k, s.next, event);
-        s.next = next.next;
-        s.effects.push(...next.effects);
-        s.fired.push(...next.fired);
-        s.conflicts.push(...next.conflicts);
-        s.livelock ||= next.livelock;
-        s.exit = next.exit;
-      }
+      const coincident = tIx !== undefined && due.length > 1 ? due.slice(1).map((x) => expiry[x]) : undefined;
+      const s = advance(k, c, e, coincident);
       const next = space.size, to = s.exit ? -1 : space.find(s.next), fresh = to === next;
       if (fresh) {
         for (let x = 0; x < k.timers.length; x++) {
@@ -104,7 +110,7 @@ function enumerate(k: Compiled, start: Cfg, test: ((c: Cfg) => boolean) | undefi
           queue.push(!t.states.has(c[t.region]) || (tIx !== undefined && due.includes(x)) ? t.t.ms : t.paused(c) ? remaining[x] : remaining[x] - adv);
         }
       }
-      if (tested || fresh) add(i, to, e, dt, s, fresh);
+      if (tested || fresh) add(i, to, e, dt, s, fresh, coincident);
     }
   }
   const cfgs: PackedCfgs = { length: space.size, cfg: space.cfg.bind(space) };
@@ -119,7 +125,7 @@ interface Visit { node: Node; depth: number; prefix: boolean }
  *  root is never new, so -1 remains unambiguous for exits. */
 export function replayPlan(k: Compiled, start: Cfg, test?: (c: Cfg) => boolean) {
   const edges: { dest: Int32Array; code: Uint16Array | Uint32Array }[] = [];
-  const outcomes: Pick<Node, 'event' | 'exit' | 'effects' | 'dt'>[] = [];
+  const outcomes: Pick<Node, 'event' | 'coincident' | 'exit' | 'effects' | 'dt'>[] = [];
   const index = k.events.map(() => new Map<Exit | null, Map<number | string, number>>());
   const starts: Float64Array[] = [];
   let count = 0, next = 0;
@@ -131,16 +137,16 @@ export function replayPlan(k: Compiled, start: Cfg, test?: (c: Cfg) => boolean) 
     }
   }
   const startAt = (i: number) => starts[Math.floor(i / BLOCK)][i % BLOCK];
-  const plan = enumerate(k, start, test, (from, to, event, dt, { exit, effects }, fresh) => {
+  const plan = enumerate(k, start, test, (from, to, event, dt, { exit, effects }, fresh, coincident) => {
     begin(from);
     let variants = index[event].get(exit);
     if (!variants) index[event].set(exit, variants = new Map());
-    const key = effects.length ? `${dt}:${effects.join(',')}` : dt;
+    const key = coincident ? `${dt}:${effects.join(',')}:${coincident.join(',')}` : effects.length ? `${dt}:${effects.join(',')}` : dt;
     let code = variants.get(key);
     if (code === undefined) {
       code = outcomes.length;
       variants.set(key, code);
-      outcomes.push({ event, exit, effects, dt: dt | 0 });
+      outcomes.push({ event, coincident, exit, effects, dt: dt | 0 });
     }
     const pos = count++ % BLOCK;
     if (!pos) edges.push({ dest: new Int32Array(BLOCK), code: new Uint16Array(BLOCK) });
@@ -167,8 +173,8 @@ export function replayPlan(k: Compiled, start: Cfg, test?: (c: Cfg) => boolean) 
       const block = edges[Math.floor(id / BLOCK)], offset = id % BLOCK, dest = block.dest[offset];
       const to = dest < -1 ? ~dest : dest, children = dest < -1 ? size[to] : 0;
       if (pos + children >= lo) {
-        const { event, exit, effects, dt } = outcomes[block.code[offset]];
-        yield { node: { id, parent, from, to, dt, event, exit, effects }, depth, prefix: pos < lo };
+        const { event, coincident, exit, effects, dt } = outcomes[block.code[offset]];
+        yield { node: { id, parent, from, to, dt, event, coincident, exit, effects }, depth, prefix: pos < lo };
         if (children) yield* walk(lo, hi, to, pos + 1, depth + 1, id);
       }
       pos += children + 1;
@@ -195,7 +201,8 @@ export interface AgreeSpec {
   env: Record<string, boolean>;
   settings: Record<string, boolean>;
   facts?: Record<string, number[]>;                       // the fixture's data the chart assumes (the harness's 'F' lines)
-  expect: (k: Compiled, c: Cfg, before?: Obs, effects?: string[]) => Partial<Obs>;
+  resolve?: (k: Compiled, to: Cfg, before: Obs, effects: string[]) => Cfg; // data-dependent state after this input
+  expect: (k: Compiled, c: Cfg) => Partial<Obs>;
   also?: (k: Compiled, c: Cfg, got: Obs, before: Obs, event: string, effects: string[]) => string | null;
   cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[]; mayIf?: (k: Compiled, c: Cfg) => boolean }[];
   exits: Record<string, (a: Obs, b: Obs) => boolean>;
@@ -253,14 +260,24 @@ function reader(k: Compiled, cfgs: Cfg[] | PackedCfgs) {
  *  original BFS order even when shards finish out of order. A replayed prefix sets the path's bad flags only. */
 export function comparison(k: Compiled, cfgs: Cfg[] | PackedCfgs, spec: AgreeSpec, mismatches?: Mismatch[]) {
   const readFrom = reader(k, cfgs), readTo = reader(k, cfgs);
+  // A data-dependent transition can leave the planned path. Keep its state only for that parent,
+  // including shard prefixes. Never mutate shared configurations or infer the result from the observed output.
+  const resolved = new WeakMap<Obs, Cfg>();
   const groups = new Map<string, { n: number; first: Mismatch; id: number; order: number }>();
   let tested = 0, fields = 0, firsts = 0;
   function check(n: Node, before: Obs, got: Obs, first: boolean, prefix: boolean, pathOf: (n: Node) => string[]): boolean {
-    const from = readFrom(n.from);
+    const override = resolved.get(before);
+    const from = override ?? readFrom(n.from);
+    const replay = override && advance(k, from, n.event, n.coincident);
+    const exit = replay ? replay.exit : n.exit;
+    const fx = (replay ?? n).effects.map((f) => k.effects[f].id);
+    const planned = n.exit ? undefined : readTo(n.to);
+    const next = replay?.next ?? planned;
+    const to = !exit && next && spec.resolve ? spec.resolve(k, next, before, fx) : next;
+    if (!exit && to && to !== planned && (!planned || to.some((v, i) => v !== planned[i]))) resolved.set(got, to);
     if (spec.test && !spec.test(from, k)) return false;
     if (spec.skip?.(from, k, k.events[n.event])) return true;
     if (!prefix) tested++;
-    const fx = n.effects.map((f) => k.effects[f].id);
     let bad = false, order = 0;
     const miss = (field: string, want: string, gotS: string) => {
       bad = true;
@@ -272,20 +289,20 @@ export function comparison(k: Compiled, cfgs: Cfg[] | PackedCfgs, spec: AgreeSpe
       const group = groups.get(key);
       if (group) group.n++;
       if (!mismatches && (!first || (group && group.id <= n.id))) return;
-      const m = { field, want, got: gotS, path: pathOf(n), from: show(k, from), to: n.exit ? `(leaves for ${exitName(n.exit)})` : show(k, readTo(n.to)), effects: fx, first };
+      const m = { field, want, got: gotS, path: pathOf(n), from: show(k, from), to: exit ? `(leaves for ${exitName(exit)})` : show(k, to!), effects: fx, first };
       mismatches?.push(m);
       if (first && (!group || n.id < group.id)) groups.set(key, { n: group?.n ?? 1, first: m, id: n.id, order });
     };
-    if (n.exit) {
-      const seen = spec.exits[exitName(n.exit)];
-      if (!seen) miss('exit', exitName(n.exit), 'no way to see it (AgreeSpec.exits)');
-      else if (!seen(before, got)) miss('exit', exitName(n.exit), `page ${got.page} sr ${got.sr} take ${got.take} preset ${got.preset} palette ${got.palette}`);
+    if (exit) {
+      const seen = spec.exits[exitName(exit)];
+      if (!seen) miss('exit', exitName(exit), 'no way to see it (AgreeSpec.exits)');
+      else if (!seen(before, got)) miss('exit', exitName(exit), `page ${got.page} sr ${got.sr} take ${got.take} preset ${got.preset} palette ${got.palette}`);
       return bad;
     }
     const loose = spec.loose?.(k, from, before);
-    const to = readTo(n.to), want = spec.expect(k, to, before, fx);
+    const want = spec.expect(k, to!);
     for (const [f, v] of Object.entries(want)) if (got[f as keyof Obs] !== v) miss(f, String(v), String(got[f as keyof Obs]));
-    const more = spec.also?.(k, to, got, before, k.events[n.event], fx);
+    const more = spec.also?.(k, to!, got, before, k.events[n.event], fx);
     if (more) miss('also', more, '');
     for (const cat of spec.cats) {
       const ch = cat.changed(before, got);

@@ -7,7 +7,7 @@
 // stopped and running, and under the quick start; S2 the same on TRACKS.
 import type { AgreeSpec, Obs } from '../agree.ts';
 import { BUTTON_ID, type Button } from '../../controls.ts';
-import type { Cfg, Chart, Compiled } from '../format.ts';
+import { settled, withStates, type Cfg, type Chart, type Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
 import type { JoinPart } from '../join.ts';
@@ -128,7 +128,13 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       ...(start.page === 'STEPREC' || start.take ? { repeat: [env.repeat ? 1 : 0], firstTrack: [env.firstTrack === false ? 0 : 1] } : {}),
       tracks: [env.tracks ? 1 : 0], steps: [env.steps === false ? 0 : 1],
     },
-    expect(k, c, before, effects) {
+    resolve(k, to, before, effects) {
+      // seq_undo_press releases the selection only when history swaps. Its dependent regions
+      // (lock page, pitch selection) must settle before interpreting the next input.
+      return before.step && swapsHistory(before, effects) && stateOf(k, to, 'step') !== 'none'
+        ? settled(k, withStates(k, to, { step: 'none' })).next : to;
+    },
+    expect(k, c) {
       const st = (r: string) => stateOf(k, c, r);
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
       const o: Partial<Obs> = {
@@ -141,11 +147,6 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         verb: Number(st('verb').slice(1)),
         envUsed: up('ENV'),
       };
-      // The pattern's undo buffer is data, not a button state. A successful swap releases the
-      // step (seq_undo_press); a refused undo or redo leaves the chart's selection intact.
-      if (before?.step && effects && swapsHistory(before, effects)) {
-        o.step = 0;
-      }
       if (st('SEQ').startsWith('down')) o.seqUsed = up('SEQ');
       if (st('REC').startsWith('down')) o.recUsed = up('REC');
       if (st('HOME') === 'down' || st('HOME') === 'down.used') o.homeTurned = up('HOME');

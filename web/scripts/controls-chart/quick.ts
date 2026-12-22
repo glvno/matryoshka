@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME]
-// No filters: replay the failures from PR #2132. Explicit targets without a failure: try every first input.
+// No filters: replay earlier failures. Explicit targets without a failure: try every first input.
 // This is local feedback, not a substitute for the agreement walk.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -37,7 +37,15 @@ record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT
 record(['S1/keys', 'S1/layers'], 'steps-drum', 'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2');
 record(['S2+S6/keys', 'S2+S6/layers'], 'take-tracks', 'press REC, down B1, release REC, press LFO, up B1, turn SELECT, down B1');
 record(['S1+S6/history', 'S1+S6/layers'], 'take-roll',
-  `press EDIT, press OCT-, release OCT-, press SEL, turn ALGO, release EDIT, down W1, up W1, press SEQ, release SEL, ${clear}`);
+  `press EDIT, press OCT-, release OCT-, press SEL, turn ALGO, release EDIT, down W1, up W1, press SEQ, release SEL, ${clear}`,
+  ...['W1', 'W2'].flatMap((key) => {
+    const start = `press SEL, press REC, release REC, down ${key}, release SEL, press EDIT, up ${key}`;
+    return [
+      ...['release EDIT', 'release OCT-', 'turn SELECT', 'turn ALGO', 'turn K2'].map((e) => `${start}, press OCT-, ${e}`),
+      `${start}, press OCT+, release OCT+, release EDIT, turn SELECT`,
+      `${start}, press OCT-, release OCT-, release EDIT, press SEL, down ${key}`,
+    ];
+  }));
 record(['S1+S2/history', 'S1+S2/layers'], 'tracks', ...['W1', 'W2'].map((key) =>
   `press SEL, press ENV, release ENV, down ${key}, release SEL, press EDIT, up ${key}, turn K2, press OCT-`));
 const card = 'press ENV, down B1, release ENV, press ARP, up B1, ';
