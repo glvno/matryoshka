@@ -2390,11 +2390,12 @@ export class Editor {
    *  step; nothing when there is nothing to clear */
   clearAllPatterns(): void {
     if (patternsEmpty(this.patch)) return;
+    const previousSong = this.song;
     this.endSweeps();
     this.touch();
     clearAllPatternsIn(this.patch);
     this.ev.onStructure(this.patch);
-    this.patternShown();
+    this.patternShown(previousSong);
   }
   /** the shown pattern (`p`) of every Steps track doubled or halved (pattern-ops.ts doublePattern, halvePattern; D-838,
    *  D-841): an undo step, and the status line says DOUBLED: 32 STEPS or HALVED: 8 STEPS (the longest track). Refused,

@@ -162,7 +162,8 @@ it('replays every live lane after FM-1 startup and structural reloads', async ()
     await host.start();
     const check = () => {
       const messages = node.port.postMessage.mock.calls.map(([m]) => m as HostMsg);
-      const lastLoad = messages.findLastIndex((m) => m.t === 'fm1' && m.o.op === 'load');
+      let lastLoad = -1;
+      messages.forEach((m, i) => { if (m.t === 'fm1' && m.o.op === 'load') lastLoad = i; });
       expect(lastLoad).toBeGreaterThanOrEqual(0);
       const locks = messages.slice(lastLoad + 1).flatMap((m) => m.t === 'fm1' && m.o.op === 'locks' ? [m.o] : []);
       for (const [i, value] of [52429, null].entries()) {
