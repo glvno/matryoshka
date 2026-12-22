@@ -3,17 +3,18 @@
 // they fit. One stored pattern is one pattern number across a patch's Steps tracks, written as a payload that the firmware
 // (patlink.c) writes byte for byte the same (firmware/test/pattern_cases.h, scripts/pattern-vectors.ts, checks it):
 //
-//   u8  version       PAYLOAD_SWING (3) since 1.43 (#1898: firmware before 1.43 refuses it); before, PAYLOAD_VERSION, or
-//                     PAYLOAD_WIDE when a track's n passes TRACK_NOTES_1_26 (#1292: firmware before 1.27 refuses it)
+//   u8  version       PAYLOAD_MOTION (5) for motion, PAYLOAD_8THS (4) for SWING NOTE 8THS, else PAYLOAD_SWING (3).
+//                     Before 1.43: PAYLOAD_VERSION (1), or PAYLOAD_WIDE (2) when n passes TRACK_NOTES_1_26.
+//                     Firmware before 1.43 refuses version 3; firmware before 1.27 refuses version 2.
 //   u32 LE layout     0 when the pattern has no P-locks, else the patch's layout fingerprint (layoutOf)
 //   u8  T             tracks written: 1 + the last track that has this pattern (at least 1)
 //   versions 4, 5:    u16 LE: bit k, track k plays SWING NOTE 8THS (#1930: its own, else its track's); present even
 //                     when zero for a pattern with knob motion (PAYLOAD_MOTION, #2131)
 //   per track k < T (track k: the k-th Steps module of the binary's module order):
-//       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (versions 2 and 3:
+//       n             0xFF: the track has no such pattern (it plays its pattern 1); else n words 0..128 (versions 2 through 5:
 //                     0..TRACK_NOTES_MAX, track.ts countBytes)
 //       if n != 0xFF: u8 len (bits 0..6: the pattern's length, 1..64, its own or the track's; 0 only in payloads written
-//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (version 3:
+//                     before 1.43, where it meant the track's length, #1892; bit 7: short words), u8 rate (versions 3 through 5:
 //                     the STEPS_RATES index and swing level the pattern plays, its own or the track's, as track.ts rtByte;
 //                     before, the rate alone, 0xFF the track's), n words: u16 LE short ones when every note is short
 //                     (track.ts isShortNote, shortWord), else u32 LE (noteWords: a note with a trig condition, #674, and
