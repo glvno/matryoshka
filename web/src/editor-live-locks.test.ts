@@ -386,3 +386,66 @@ for (const pause of [0, LIVE_LOCK_MS]) {
     editor.setRec(false);
   });
 }
+
+for (const continued of [false, true]) for (const gesture of [false, true]) {
+  it(`orders recording, ${gesture ? 'gesture' : 'structural edit'}, and continued recording (${continued})`, () => {
+    const { editor, track, row, at, turn, far } = recording();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    track().locks = [old, { ...old, at: 6 }];
+    const original = structuredClone(track());
+    at(1);
+    turn(far);
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    const recorded = structuredClone(track());
+    if (gesture) {
+      editor.touch();
+      track().x += 20;
+      editor.endGesture();
+    } else editor.transact(() => { track().x += 20; });
+    const edited = structuredClone(track());
+    if (continued) at(4);
+    editor.setRec(false);
+    const final = structuredClone(track());
+    if (continued) { editor.undo(); expect(track()).toEqual(edited); }
+    editor.undo(); expect(track()).toEqual(recorded);
+    editor.undo(); expect(track()).toEqual(original);
+    editor.redo(); expect(track()).toEqual(recorded);
+    editor.redo(); expect(track()).toEqual(edited);
+    if (continued) { editor.redo(); expect(track()).toEqual(final); }
+  });
+}
+
+for (const device of [false, true]) {
+  it(`preserves the source tail on immediate ${device ? 'device' : 'browser'} selection`, () => {
+    const { editor, track, row, at, turn, far } = recording();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    track().locks = [old, { ...old, at: 6 }];
+    at(1);
+    turn(far);
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    const saved = structuredClone(track().locks);
+    if (device) editor.patternFromDevice(1, 0);
+    else editor.selectPattern(1);
+    at(2, 0, 1);
+    editor.setRec(false);
+    expect(track().locks).toEqual(saved);
+    expect(track().locks).toContainEqual({ ...old, at: 6 });
+  });
+}
+
+it('keeps recording on same-pattern selection and through a queued switch until wrap', () => {
+  const { editor, track, row, at, turn, far } = recording();
+  const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+  track().locks = [old, { ...old, at: 3 }, { ...old, at: 6 }];
+  track().patterns = [{ notes: [] }];
+  at(1);
+  turn(far);
+  editor.selectPattern(0);
+  at(4);
+  expect(track().locks).not.toContainEqual({ ...old, at: 3 });
+  editor.selectPattern(1);
+  at(5);
+  expect(track().locks).toContainEqual({ ...old, at: 6 });
+  at(0, 0, 1);
+  expect(track().locks).not.toContainEqual({ ...old, at: 6 });
+});

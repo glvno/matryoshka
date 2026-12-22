@@ -4787,7 +4787,7 @@ static void locks_step(const node_t *nd, const inst_t *it)
             if (x->trk != t)
                 continue;
             x->left = x->right = 0;
-            if (x->punch && key >= 0) {
+            if (x->punch && key >= 0 && !(x->reached & 0x8000u)) {
                 if (p != x->punch >> 10 || x->pass != (uint8_t)it->s.stp.loop) {
                     x->reached = UINT16_MAX;
                     x->on = 0;
@@ -7940,6 +7940,16 @@ static void pattern_choose(uint32_t p, uint32_t same, uint32_t view)
         s = view && !has ? TRK_P(t) : 0u;        /* (view: one the track has not got plays the pattern in view, D-1990) */
         E.trk_qsrc[t] = (uint8_t)(view && !has);
         if (!song && (E.trk_pat[t] == same || TRK_P(t) == (has ? p : s))) {
+            if (E.trk_pat[t] != p) {
+                for (uint32_t r = 0; r < E.nlt; r++) {
+                    lrow_t *x = &E.lt[r];
+                    if (x->trk == t && x->punch) {
+                        x->reached |= 0x8000u;
+                        x->on = 0;
+                    }
+                }
+                E.trk_lkey[t] = -2;
+            }
             E.trk_pat[t] = (uint8_t)p;
             E.trk_q[t] = 0xFFu;
             E.trk_src[t] = (uint8_t)s;
@@ -8430,6 +8440,7 @@ static int motion_trim(uint32_t mod, uint32_t p, uint32_t r, uint32_t end)
     uint32_t from = x->punch & 1023u, len = motion_length(mod, p), edge = 0;
     int32_t v;
     int changed = 0;
+    if (end != UINT16_MAX) end &= 0x7FFFu;
     if (end <= from)
         return 0;
     if (end < len)
@@ -8469,7 +8480,7 @@ int eng_motion_finish(uint32_t module, int recording)
     for (r = 0; r < E.nlt; r++) {
         lrow_t *x = &E.lt[r];
         uint32_t p = x->punch >> 10;
-        if (x->trk != t || !x->punch || (recording && x->reached != UINT16_MAX))
+        if (x->trk != t || !x->punch || (recording && !(x->reached & 0x8000u)))
             continue;
         if (motion_trim(module, p, r, x->reached))
             sync = (int)p;

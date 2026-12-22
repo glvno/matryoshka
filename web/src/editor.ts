@@ -1029,6 +1029,7 @@ export class Editor {
   /** the patch before a discrete change (a snap): a gesture of keys or the wheel still open ends first, so the two stay
    * separate steps; a pointer gesture stays open (a drag's drop into a frame is part of the drag) */
   private mark(): string {
+    this.endPass();
     if (this.gesture !== null && !this.gesturePointer) this.endGesture();
     return this.snap();
   }
@@ -1043,6 +1044,7 @@ export class Editor {
 
   /** a control is about to change the patch: open a gesture, or keep the open one going */
   touch(): void {
+    this.endPass();
     if (this.gesture !== null && !this.gesturePointer && this.pointerHeld) this.endGesture(); // keys, then a drag: two steps
     if (this.gesture === null) {
       this.gesture = this.snap();
@@ -1073,6 +1075,7 @@ export class Editor {
   /** open one undo step for every change until the returned function is called (a Quick patch chain); an undo or another
    *  patch in between drops it, and the function then does nothing */
   beginStep(): () => void {
+    this.endPass();
     this.endGesture();
     const step = { s: this.snap() };
     this.chain = step;
@@ -1815,8 +1818,14 @@ export class Editor {
       const end = at.pat !== s.pat || tick < s.motion.through;
       // Finish even the last unreported eighths of a forward loop. Never draw across a backwards/random jump.
       if (s.id === armed && !jump) {
-        const locks = s.motion.advance(t, s.pat, end ? patternOf(t, s.pat).len * 8 - 1 : tick);
-        if (locks) this.setLocks(t, locks, s.pat);
+        const locks = s.motion.advance(t, s.pat, tick < s.motion.through ? patternOf(t, s.pat).len * 8 - 1 : tick);
+        if (locks) {
+          if (!this.pass) {
+            this.endGesture();
+            this.pass = { id: s.id, before: this.snap() };
+          }
+          this.setLocks(t, locks, s.pat);
+        }
       }
       if (end || jump || s.id !== armed) this.endSweep(key);
       else if (at.pos !== prev && !s.timer) redraw = true;
@@ -2244,6 +2253,12 @@ export class Editor {
     this.patternShown();
   }
   private patternShown(): void {
+    if (!this.song) for (const [key, s] of this.sweeps) {
+      const t = this.patch.modules.find((m) => m.id === s.id)!;
+      const effective = (p: number): number => p && t.patterns?.[p - 1] ? p : 0;
+      if (s.pat !== this.pattern && effective(s.pat) === effective(this.pattern)) this.endSweep(key);
+    }
+    if (!this.sweeps.size) this.endPass();
     this.ev.onPattern?.(this.pattern, this.song);
     for (const g of this.stepGrids.values()) g.refresh();
     this.refreshStrips();
