@@ -14,8 +14,8 @@
 // "+N more" toggle; the choice is remembered per viewer.
 import { kindOf, mainOf, switches } from './buttons';
 import {
-  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, knobParts, HELP_STATE_TITLE, HELP_STATES, sheetRows, stateRows, stripDoes,
-  type Button, type Condition, type ControlRow, type HelpState,
+  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, knobParts, HELP_STATES, sheetRows, stateRows, stateTitle, stripDoes,
+  type Button, type Condition, type ControlRow, type HelpState, type LayoutKey,
 } from './controls';
 import { buttonLabel } from './modules';
 import { panelLabel, type Patch } from './patch';
@@ -113,22 +113,22 @@ const usesModifier = (r: ControlRow, m: Modifier): boolean =>
 
 /** a state whose K1..K4 act only on a held step (the drum grid): every row of it that turns one holds a
  * step */
-export function knobsOnlyHeld(s: HelpState): boolean {
-  const k = stateRows(s).filter((r) => r.gesture.do.some((d) => 'knobs' in d));
+export function knobsOnlyHeld(s: HelpState, l: LayoutKey = 'classic'): boolean {
+  const k = stateRows(s, l).filter((r) => r.gesture.do.some((d) => 'knobs' in d));
   return k.length > 0 && k.every((r) => r.gesture.hold === 'step');
 }
 
-/** the strip for a panel state: the controls table's rows for that state, in its order, with what is held; with the
- * loaded patch, its patch buttons where the sheet puts them and the device page's knob names */
-export function stripView(p: StripInput, patch: StripPatch | null = null): StripView {
+/** the strip for a panel state in a layout (#552): the controls table's rows for that state, in its order, with what is
+ * held; with the loaded patch, its patch buttons where the sheet puts them and the device page's knob names */
+export function stripView(p: StripInput, patch: StripPatch | null = null, l: LayoutKey = 'classic'): StripView {
   const state = HELP_STATES[p.state] ?? 'device';
   const holds = (r: ControlRow): boolean => conditionHolds(r.when, p.conditions);
   const tab = (t: 'state' | 'everywhere'): StripRow[] =>
-    sheetRows(state, t).flatMap((r): StripRow[] => (!('gesture' in r) ? patch?.buttons ?? [] : holds(r) ? [r] : []));
+    sheetRows(state, t, false, l).flatMap((r): StripRow[] => (!('gesture' in r) ? patch?.buttons ?? [] : holds(r) ? [r] : []));
   const ownAll = tab('state');
   const own = ownAll.filter(isControl);
   const everywhere = tab('everywhere').filter(isControl);
-  const base = { state, name: HELP_STATE_NAME[state], title: HELP_STATE_TITLE[state] };
+  const base = { state, name: HELP_STATE_NAME[state], title: stateTitle(state, l) };
   const split = (rows: StripRow[]): { rows: StripRow[]; more: StripRow[] } => ({ rows: rows.slice(0, SHEET_ROWS), more: rows.slice(SHEET_ROWS) });
   // on a device page: the names of the rows K1..K4 turn on the page in focus (unknown without the patch)
   const names = state === 'device' && p.device !== undefined && p.devicePage !== undefined ? patch?.pages[p.device]?.[p.devicePage] : undefined;
@@ -139,7 +139,7 @@ export function stripView(p: StripInput, patch: StripPatch | null = null): Strip
     const rows = [...own, ...everywhere].filter((r) => usesModifier(r, m));
     if (rows.length) return { ...base, held: m, ...split(rows), everywhere: [], knobs: pageKnobs ?? knobsOf(rows, state) };
   }
-  const knobs = pageKnobs ?? (p.stepHeld || knobsOnlyHeld(state) ? null : knobsOf(own.filter((r) => !r.gesture.hold), state));
+  const knobs = pageKnobs ?? (p.stepHeld || knobsOnlyHeld(state, l) ? null : knobsOf(own.filter((r) => !r.gesture.hold), state));
   return { ...base, held: null, ...split(ownAll), everywhere, knobs };
 }
 
@@ -244,13 +244,14 @@ export class ControlsStrip {
     this.redraw?.();
   }
 
-  /** draw the strip for a panel state (null: nothing known yet, hidden); `patch`: the loaded patch's buttons and pages,
-   * when the FM-1 shown plays the editor's patch */
-  draw(p: StripInput | null, source: StripSource, patch: StripPatch | null = null): void {
+  /** draw the strip for a panel state (null: nothing known yet, hidden) in the layout of the FM-1 it follows; `patch`: the
+   * loaded patch's buttons and pages, when the FM-1 shown plays the editor's patch */
+  draw(p: StripInput | null, source: StripSource, patch: StripPatch | null = null, l: LayoutKey = 'classic'): void {
     if (!p) { this.el.hidden = true; this.last = ''; this.redraw = null; return; }
-    this.redraw = () => this.draw(p, source, patch);
-    const v = stripView(p, patch);
-    const key = JSON.stringify([source, v.state, v.held, v.rows.map((r) => r.id), v.more.map((r) => r.id), v.everywhere.map((r) => r.id),
+    this.redraw = () => this.draw(p, source, patch, l);
+    const v = stripView(p, patch, l);
+    this.el.dataset.layout = l;
+    const key = JSON.stringify([source, l, v.state, v.held, v.rows.map((r) => r.id), v.more.map((r) => r.id), v.everywhere.map((r) => r.id),
       v.knobs, patch?.buttons.map((b) => b.does), this.expanded]);
     this.el.hidden = false;
     if (key === this.last) return;

@@ -3,8 +3,9 @@
 /* The FM-1 teaching its own controls (#450): the controls sheet (OCT- + OCT+, D-245 / D-246) and the quick start after
  * power-on (D-247). Both are a card 16 px in from the screen's edges, with a 2 px sky edge, over the page dimmed to 40 %
  * (lcd_ovl.h: the page goes on drawing itself as a dim frame around it). After seq_ui.c, before panel.c, which routes the
- * controls while a card shows (help_edges, help_knobs): the note keys and PLAY work, HOME closes, the sheet's ALGO switches
- * its tabs and SELECT scrolls it by whole rows; every other control does nothing.
+ * controls while a card shows (help_edges, help_knobs): the note keys and PLAY work, HOME closes, the sheet's knobs turn
+ * it (help_knobs_turn: CLASSIC's ALGO its tabs and SELECT its rows, MODERN's SELECT its tabs and ALGO its pages); every
+ * other control does nothing.
  *
  * The sheet's rows are specs: parts separated by '|', then '~' and the description. A part: k:NAME a button (an outlined
  * keycap), n:NAME a grey knob and its name, c:DIGITS coloured knobs K1..K4 with their numbers, w: a white key, b: a
@@ -64,9 +65,9 @@ static uint32_t help_state_sig(void)
 {
     int mod = page == PAGE_SEQ ? seq_module() : -1;
     uint32_t s = help_state(), len = mod >= 0 ? (uint32_t)seq_len(mod) > 16u : 0u;
-    return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(pg_list_btn >= 0) << 10
+    return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(ctl_modern ? hc_taking() : pg_list_btn >= 0) << 10
          | (page == PAGE_MENU ? menu_pg : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
-         | (uint32_t)(!sr_preview) << 30 | (uint32_t)(eng_keys_harm() >= 0) << 31;
+         | (uint32_t)(!sr_preview) << 30 | ((uint32_t)(eng_keys_harm() >= 0) << 31 ^ (uint32_t)CTL_LAYOUT << 9);   /* (the layout: #552) */
 }
 
 /* the rows' conditions (controls.ts CONDITIONS): the device in focus has presets to step / can store one (an assembly) /
@@ -103,6 +104,7 @@ static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }  
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 static int hc_song_runs(void) { return eng_song() == song_sel + 1 && eng_transport_running(); }   /* (the song shown plays: LFO
                                                      * plays the cursor's entry next, seq_ui.c song_cue_press, #1899) */
+static int hc_taking(void) { return seq_rec && !seq_cin && eng_transport_running(); }   /* LFO + key erases during a take */
 
 /* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): how
  * many, and with out row `want` into out (at least 40 bytes): the button by its own name, then its job: a Toggle "name
@@ -123,10 +125,10 @@ static uint32_t help_patch_rows(uint32_t want, char *out)
             continue;
         if (p && n == want) {
             if (!m1_panel_label(b, lab))
-                put(lab, PANEL_BTN_NAME[b])[0] = 0;
+                put0(lab, PANEL_BTN_NAME[b]);
             for (k = 0; lab[k]; k++)
                 lab[k] = lab[k] >= 'A' && lab[k] <= 'Z' ? (char)(lab[k] + 32) : lab[k];
-            p = put(put(put(p, "k:"), PANEL_BTN_NAME[b]), "~");
+            p = put_ab(put(p, "k:"), PANEL_BTN_NAME[b], "~");
             p = put(p, lab);
             p = put(p, kind == ENG_BTN_PAGE ? " pages" : kind == ENG_BTN_TOGGLE || (tog >> b & 1u) ? " on/off" : " held");
             *p = 0;
@@ -149,7 +151,7 @@ static const char *help_fill(char *b)
     if (!*m || pg_list_btn < 0)
         return b;
     if (!m1_panel_label((uint32_t)pg_list_btn, lab))
-        put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+        put0(lab, PANEL_BTN_NAME[pg_list_btn]);
     for (;;) {
         p = t;
         for (d = b; d < m && p < t + 40; d++)
@@ -165,7 +167,7 @@ static const char *help_fill(char *b)
             *put(b, t) = 0;
             return b;
         }
-        put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+        put0(lab, PANEL_BTN_NAME[pg_list_btn]);
     }
 }
 
@@ -178,13 +180,14 @@ static uint32_t help_lines(uint32_t t)
     uint8_t l[CTL_TAB_MAX + 1u];
     const uint8_t *p;
     uint32_t n = 0, k, c;
-    if (fc_help_tab(fc_help(), (t ? HS_COUNT : 0u) + help_state(), l, sizeof l))
+    if (fc_help_tab(fc_help(), CTL_LAYOUT * 2u * HS_COUNT + (t ? HS_COUNT : 0u) + help_state(), l, sizeof l))   /* (the layout's own
+                                                     * tabs, #552) */
         return 0;
     for (p = l; *p != CTL_END && *p < CTL_NLINES && n < HC_ROWS; p++) {
         c = CTL_COND[*p];
         if ((c & 127u) && !HC_FN[c & 127u]() == !(c >> 7))
             continue;
-        if (*p == CTL_PATCH_LINE) {
+        if (!ctl_modern && *p == CTL_PATCH_LINE) {
             for (k = help_patch_rows(0, 0); k && n < HC_ROWS; k--)
                 help_line[n++] = (uint8_t)CTL_PATCH;
         } else
@@ -198,7 +201,7 @@ static uint32_t help_lines(uint32_t t)
 static const char *help_text(uint32_t i, char *b)
 {
     uint32_t k, j = 0;
-    if (help_line[i] == CTL_PATCH) {
+    if (!ctl_modern && help_line[i] == CTL_PATCH) {
         for (k = 0; k < i; k++)
             j += help_line[k] == CTL_PATCH;
         b[0] = 0;
@@ -207,7 +210,7 @@ static const char *help_text(uint32_t i, char *b)
     }
     if (fc_help_str(fc_help(), help_line[i], 1u, b, HELP_LINE) < 0)
         b[0] = 0;
-    return help_fill(b);
+    return ctl_modern ? b : help_fill(b);
 }
 
 /* ---- drawing (the card draws itself plain: lcd_ovl_self) */
@@ -290,7 +293,7 @@ static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, i
         lcd_fill(x + 1u, y + 2u, 5, 13, P_NIGHT);
         {
             char t[40];
-            *(n ? put(put(t, "BLACK "), buf) : put(t, "BLACK")) = 0;
+            *(n ? put_ab(t, "BLACK ", buf) : put(t, "BLACK")) = 0;
             text_bc(&FONT_S, x + 11u, y + 2u, t, P_INK, P_PANEL, w - 10u, TA_LEFT);
         }
         break;
@@ -341,13 +344,82 @@ static void help_ground(void)
     lcd_fill(HC_IX, HC_M + 2u, HC_IW, HC_W - 4u, P_PANEL);
 }
 
+/* MODERN's sheet (D-1950, D-1953): a tab strip across the card, HC_TB high, its two tabs equals: the state's list and
+ * EVERYWHERE, each a cell as wide as the other, a straight 2 px band of the strip's colour between them (the header's
+ * band between sections, without its point). Each tab its name in the header's type over its own dashes, one per page of
+ * its rows (the header's dashes: 3 px, 2 px apart; sky, as every dash ALGO moves along). The tab shown: on the header's
+ * first tint, its name in ink, the page shown its lit dash; the other: on its third, its name grey, no dash lit. ALGO
+ * turns the page, on from a tab's last into the other tab; SELECT the other tab. A turn draws the body once (one fill,
+ * then each row once) and of the strip only what changed; the page under the card never */
+#define HC_TB 26u                                   /* the tab strip's height .. */
+#define HC_TBASE 15u                                /* .. its names' baseline row .. */
+#define HC_TD (HC_TB - 6u)                          /* .. its dashes' first row */
+#define HC_MTOP (HC_M + 2u + HC_TB + 2u)            /* the rows: under the strip */
+#define HC_MVIS ((HC_BOT - HC_MTOP) / HC_ROW)       /* rows on a page: 8 */
+static uint8_t help_hd = 255u, help_hd_cs, help_hd_ns;   /* the strip as drawn: help_tab << 7 | the state (255: none yet),
+                                                     * the page shown, both tabs' pages (the state's + 16 x EVERYWHERE's) */
+
+/* the strip's scanline y in row: tab k's cell, HC_TC wide, from x0 (the first one's band after it); each tab the same:
+ * its name centred over its dashes, the dashes 6 px in from both of the cell's edges, one even for a single page */
+#define HC_TC ((HC_IW - 2u) / 2u)
+static void help_tabs_row(uint32_t y, uint16_t *row, const char *name, const uint32_t *np, uint32_t cs)
+{
+    uint32_t k, x;
+    for (k = 0; k < 2u; k++) {
+        const char *t = k ? "EVERYWHERE" : name;
+        uint32_t x0 = k * (HC_TC + 2u), x1 = x0 + HC_TC, on = k == help_tab, tw = text_w(&FONT_H, t, -1);
+        for (x = x0; x < x1; x++)
+            row[x] = on ? P_SEC1 : P_SEC3;
+        if (!k)
+            row[x1] = row[x1 + 1u] = P_STRIP;
+        text_at(row, x1 - 2u, &FONT_H, y, HC_TBASE, t, x0 + (tw + 4u < HC_TC ? (HC_TC - tw) / 2u : 2u), on ? P_INK : P_DIM);
+        if (y >= HC_TD && y < HC_TD + 3u)
+            dashes_onto(row, (int32_t)x0 + 6, (int32_t)x1 - 6, 2u, np[k], on ? (int32_t)cs : -1, P_SKY, P_SEC2_OFF);
+    }
+}
+
+static __attribute__((noinline)) void help_sheet_modern(int full)   /* (not inlined: its strip off panel_draw's frame) */
+{
+    static const char *const F[6] = {"SELECT", " tab   ", "ALGO", " page   ", "HOME", " close"};
+    static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
+    char b[HELP_LINE];
+    uint32_t s = help_state(), np[2], n, i, y, y0 = 0, y1 = HC_TB, cs, hd = (uint32_t)help_tab << 7 | s;
+    n = help_lines(help_tab ^ 1u);
+    np[help_tab ^ 1u] = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u;
+    n = help_lines(help_tab);                       /* (the tab shown last: help_line its rows) */
+    np[help_tab] = n ? (n + HC_MVIS - 1u) / HC_MVIS : 1u;
+    if (help_top >= np[help_tab] * HC_MVIS)
+        help_top = (uint8_t)((np[help_tab] - 1u) * HC_MVIS);
+    cs = help_top / HC_MVIS;
+    if (full)
+        help_ground();
+    else {
+        lcd_fill(HC_IX, HC_MTOP, HC_IW, HC_M + HC_W - 2u - HC_MTOP, P_PANEL);
+        if (hd == help_hd)                          /* the same tab: its dashes' rows, if another page or another count */
+            y0 = cs == help_hd_cs && np[0] + 16u * np[1] == help_hd_ns ? HC_TB : HC_TD, y1 = HC_TD + 3u;
+    }
+    for (y = y0; y < y1; y++) {
+        help_tabs_row(y, lcd_line, s == HS_ENV ? "TRACKS" : HS_NAME[s], np, cs);
+        line_out(HC_IX, HC_M + 2u + y, HC_IW, 0, HC_IW);
+    }
+    help_hd = (uint8_t)hd;
+    help_hd_cs = (uint8_t)cs;
+    help_hd_ns = (uint8_t)(np[0] + 16u * np[1]);
+    help_runs(HC_M + HC_W - 20u, F, FC, 6u);
+    for (i = help_top, y = HC_MTOP; i < n && i < help_top + HC_MVIS; i++, y += HC_ROW)
+        help_row(HC_X0, y, help_text(i, b), HC_AC, 1);
+    for (i = 0; !fc_help() && i < sizeof HELP_NONE / sizeof HELP_NONE[0]; i++)
+        text_bc(&FONT_S, HC_IX, HC_MTOP + 2u * HC_ROW + i * 16u, HELP_NONE[i] + 1, i ? P_DIM : P_INK, P_PANEL, HC_IW, TA_CENTER);
+}
+
 /* the sheet: full, the card whole; else its tabs, rows and scroll bar (ALGO, SELECT, the state changed). Without the
  * factory region's HELP section its rows are HELP_NONE (menu.c), centred */
 static void help_sheet_draw(int full)
 {
     char b[HELP_LINE];
     uint32_t n = help_lines(help_tab), i, y, total = n * HC_ROW, win = HC_BOT - HC_TOP;
-    const char *title = HS_NAME[help_state()];
+    uint32_t hs = help_state();
+    const char *title = ctl_modern && hs == HS_ENV ? "TRACKS" : HS_NAME[hs];   /* (MODERN: TRACKS, D-1914) */
     uint32_t w1 = text_w(&FONT_S, title, -1) + 20u, w2 = HC_IW - w1;
     uint16_t on = help_pct(P_SKY, 75u);
     int t = help_tab != 0;
@@ -357,7 +429,7 @@ static void help_sheet_draw(int full)
         help_ground();
     else
         lcd_fill(HC_IX, HC_TOP, HC_IW, HC_M + HC_W - 2u - HC_TOP, P_PANEL);
-    {                                               /* the bottom line: SELECT only when the rows scroll (D-246) */
+    {                                               /* the bottom line: the scroll only when the rows scroll (D-246) */
         static const char *const F[6] = {"ALGO", " tab   ", "SELECT", " scroll   ", "HOME", " close"};
         static const char *const F2[4] = {"ALGO", " tab   ", "HOME", " close"};
         static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
@@ -386,9 +458,13 @@ static void help_sheet_draw(int full)
 /* the quick start (D-247) */
 static void help_quick_draw(void)
 {
-    static const char *const R[7] = {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
-                                     "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
-                                     "k:SEQ|t:+|k:GLO~undo"};
+    static const char *const RL[2][7] = {{"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
+                                          "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
+                                          "k:SEQ|t:+|k:GLO~undo"},
+                                         {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",   /* (MODERN, #552) */
+                                          "k:ENV|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
+                                          "k:EDIT|t:+|k:OCT-~undo"}};
+    const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
     static const char *const K[2] = {"OCT-", "OCT+"};
@@ -436,7 +512,7 @@ static void help_ask_draw(void)
     text_bc(&FONT_M, HC_IX, HC_M + 3u, MSG_ASK_TITLE, P_NIGHT, P_SKY, HC_IW, TA_CENTER);
     caps(t, patch_label && patch_label[0] ? patch_label : MSG_ASK_PATCH, patch_label && patch_label[0] ? str_len(patch_label)
          : sizeof MSG_ASK_PATCH - 1u, M1_NAME);
-    put(t + str_len(t), MSG_ASK_HAS)[0] = 0;
+    append(t, MSG_ASK_HAS);
     fit(t, &FONT_S, HC_IW - 8u);
     text_bc(&FONT_S, HC_IX, HC_M + 32u, t, P_INK, P_PANEL, HC_IW, TA_CENTER);
     text_bc(&FONT_S, HC_IX, HC_M + 48u, MSG_ASK_NOT_SAVED, P_INK, P_PANEL, HC_IW, TA_CENTER);
@@ -461,7 +537,8 @@ static void help_ask_draw(void)
     for (i = 0; i < 3u; i++)
         help_row(HC_X0 + 40u, HC_M + 100u + i * 24u, R[i], HC_X0 + 96u, 1);
     lcd_fill(HC_X0, HC_M + 174u, HC_W - 16u, 1, P_TRACK);
-    text_bc(&FONT_S, HC_IX, HC_M + 182u, MSG_ASK_KEYS, P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, HC_M + 182u, ctl_modern && page == PAGE_SEQ && seq_map() >= 0 ? MSG_ASK_BLACK_M : MSG_ASK_KEYS,
+            P_DIM, P_PANEL, HC_IW, TA_CENTER);       /* (MODERN's drum grid: its white keys are steps, D-1496) */
 }
 
 /* the card, as help_due asks (panel.c panel_draw, before the page's own drawing) */
@@ -476,6 +553,8 @@ static void help_draw(void)
         help_quick_draw();
     else if (help_on == HELP_ASK)
         help_ask_draw();
+    else if (ctl_modern)
+        help_sheet_modern((int)full);
     else
         help_sheet_draw((int)full);
     lcd_ovl_self = 0;
@@ -483,8 +562,9 @@ static void help_draw(void)
 
 /* ---- opening, closing, following */
 
-/* a card or the palette's sidebar (pal_ui.c) opened or went: the whole screen at the next panel_draw, the footer's
- * battery too. Until then the bars on screen are not the page as it draws them (dimmed, under the card, or narrowed),
+/* a card, a CLASSIC sidebar (the palette's, SEQ's) or a MODERN held layer (held_ui.c) opened, went or changed shape: the
+ * whole screen at the next panel_draw, the footer's battery too. Until then the bars on screen are not the page as it
+ * draws them (dimmed, narrowed, or under a held layer),
  * so nothing draws in place over them: PRESET's next patch (screen_patch) keeps the whole redraw rather than staging
  * its page over the old one (#1222: the overview left between the next patch's bars) */
 static void ovl_changed(void)
@@ -521,11 +601,7 @@ static void help_close(void)
     lcd_ovl = 0;
     ovl_changed();
     if (help_msg) {
-        uint32_t i;
-        for (i = 0; help_msg[i] && i < sizeof msg_text - 1u; i++)
-            msg_text[i] = help_msg[i];
-        msg_text[i] = 0;
-        msg_until = fm1_ms + help_msg_ms;           /* (panel_draw's full redraw puts it in the bar) */
+        msg_prepare(help_msg, help_msg_ms);         /* panel_draw's full redraw puts it in the bar */
         help_msg = 0;
     }
 }
@@ -560,11 +636,34 @@ static void help_follow(void)
     help_due = help_due ? help_due : 1u;
 }
 
-/* SELECT on the sheet: whole rows, as far as the last row; ALGO: the other tab */
+/* the knobs on the sheet. MODERN (D-1950): ALGO a page a click, from a tab's last page on into the other tab's first
+ * (back: its last), round; SELECT the other tab, its first page. CLASSIC: SELECT whole rows, as far as the last row; ALGO
+ * the other tab */
 static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t algo)   /* (not inlined: #1452) */
 {
-    if (help_on != HELP_SHEET)
+    if (help_on != HELP_SHEET || (!select && !algo))   /* (every pass comes here: the rows are asked only for a turn, as
+                                                       * their conditions read the factory region and the preset store) */
         return;
+    if (ctl_modern) {
+        uint32_t n;
+        if (select & 1) {
+            help_tab ^= 1u;
+            help_top = 0;
+            help_due = help_due ? help_due : 1u;
+        }
+        n = help_lines(help_tab);
+        for (; algo; algo += algo > 0 ? -1 : 1) {
+            if (algo > 0 ? help_top + HC_MVIS < n : help_top != 0u)
+                help_top = (uint8_t)(algo > 0 ? help_top + HC_MVIS : help_top - HC_MVIS);
+            else {
+                help_tab ^= 1u;
+                n = help_lines(help_tab);
+                help_top = (uint8_t)(algo > 0 || !n ? 0u : (n - 1u) / HC_MVIS * HC_MVIS);
+            }
+            help_due = help_due ? help_due : 1u;
+        }
+        return;
+    }
     if (algo && (algo > 0) != (help_tab != 0)) {     /* right: EVERYWHERE, left: the state's tab */
         help_tab = (uint8_t)(algo > 0);
         help_top = 0;
@@ -581,8 +680,8 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
     }
 }
 
-/* ---- SEQ's sidebar (D-1486, D-1489): SEQ held alone a moment lists what SEQ held + another control does where the FM-1
- * is: each row of the controls table held with SEQ that works in the state, its condition holding (controls.h SIDE_*),
+/* ---- SEQ's sidebar (D-1486, D-1489; the CLASSIC layout's alone, D-1912: MODERN's SEQ shows its held layer, held_ui.c):
+ * SEQ held alone a moment lists what SEQ held + another control does where the FM-1 is: each row of the controls table held with SEQ that works in the state, its condition holding (controls.h SIDE_*),
  * the control in ink and its word in grey. It stands along the right edge as HOME's palette does (pal_ui.c, D-942:
  * lcd_ovl.h OVL_SIDE), the page beside it plain and the header whole, so a combination's result shows in the bar and on
  * the page while it stays. It stays while SEQ is held, through the combinations, and follows the state; SEQ's release

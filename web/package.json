@@ -1,7 +1,7 @@
 {
   "name": "matryoshka-web",
   "private": true,
-  "version": "1.44.0",
+  "version": "1.45.0",
   "type": "module",
   "license": "GPL-3.0-only",
   "scripts": {
@@ -16,6 +16,11 @@
     "firmware": "node scripts/sync-firmware.mjs",
     "flash": "node scripts/flash.mjs",
     "export-defs": "vite-node scripts/export-defs.ts",
+    "chart-check": "vite-node scripts/controls-chart/check.ts --",
+    "chart-quick": "vite-node scripts/controls-chart/quick.ts --",
+    "chart-agree": "vite-node scripts/controls-chart/agree.ts --",
+    "chart-join": "vite-node scripts/controls-chart/join.ts --",
+    "chart-feedback": "vite-node scripts/controls-chart/feedback.ts --",
     "presets": "vite-node scripts/presets.ts",
     "cpu-costs": "vite-node scripts/cpu-costs.ts",
     "cpu-costs-emu": "vite-node scripts/cpu-costs-emu.ts",

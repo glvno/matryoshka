@@ -26,7 +26,7 @@ static void m1_param_now(uint32_t mod, uint32_t par, int32_t v)
     }
 }
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v);   /* (below: into pv_bin, as proto.c's into m1_cur) */
-static void m1_panel_on(uint32_t mask) { (void)mask; }
+static void m1_panel_on(uint32_t mask) { (void)mask; host_patch_wrote++; }
 static void m1_patch_bypass(uint32_t mod, int on);
 /* KEYS_NOW (#549): each key edge panel_key took, with the keys and buttons held then (report_test.h) */
 #define M1_KEYS_NOW
@@ -45,11 +45,14 @@ static void m1_keys_now(uint32_t n, int down)
     kr_n++;
 }
 #include "../src/pal_ui.c"                          /* the palette's keys and overview (#1196): pal_request, pal_save below */
+#include "../src/held_ui.c"                         /* the held layers (D-1900; MODERN's alone, D-1912) */
 #include "../src/panel.c"
 /* the hooks */
 static int presets_stepped, saved, midi_out;
+#ifndef HOST_LED_HOOKS                              /* (statechart_agree.c lights them as main.c does) */
 static void leds_play(void) {}
 static void leds_panel(void) {}
+#endif
 /* MIDI out: the messages in order (status, d1, d2; a real-time byte with d1 = d2 = 0xFF) */
 static uint8_t mlog[256][3];
 static int mlen;
@@ -153,6 +156,8 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_p
 static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = eng_records_at(pv_bin, pv_len), i;
+    if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
+        host_patch_wrote++;
     if (!at || mod >= pv_bin[2])
         return;
     for (i = 0; i < mod; i++) {
@@ -305,8 +310,30 @@ static int stop_probe(void)
     stop_n++;
     return stop_answer;
 }
+static void fb_watch_reset(void)
+{
+    memset(fb_changes, 0, sizeof fb_changes);
+    memset(fb_sends, 0, sizeof fb_sends);
+}
+/* the pixels sent at least n times since fb_watch_reset() inside x0..x1-1, y0..y1-1 */
+static uint32_t fb_sent_in(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t n)
+{
+    uint32_t x, y, k = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            k += fb_sends[y * 240u + x] >= n;
+    return k;
+}
+/* the pixels sent since fb_watch_reset() inside x0..x1-1, y0..y1-1, each as often as it was sent */
+static uint32_t fb_sends_in(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+{
+    uint32_t x, y, k = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            k += fb_sends[y * 240u + x];
+    return k;
+}
 /* the pixels that blinked since fb_watch_reset(): changed value twice or more (cleared, then drawn again) */
-static void fb_watch_reset(void) { memset(fb_changes, 0, sizeof fb_changes); }
 static uint32_t fb_blinked(void)
 {
     uint32_t i, n = 0;
@@ -560,6 +587,7 @@ static uint32_t help_rows(uint32_t t, const char **r)
 }
 
 #include "help_test.h"                              /* #450: OCT on release, the controls sheet, the quick start */
+#include "held_test.h"                              /* the held layers (D-1900, MODERN's: D-1912): held_suite, from nudge_test.h */
 #include "nudge_test.h"                             /* #450: the nudges (D-249), ENV in the menu */
 #include "steprec_test.h"                           /* #532: step record on the SEQ page */
 /* Page-button fixture insertion walks forward, like the format readers: later optional sections stay intact. */
@@ -574,12 +602,28 @@ static uint32_t panel_buttons_at(void)
     return at;
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
+#include "pal_wait_test.h"                          /* a palette switch waiting: no edits (the owner 2026-12-20) */
+#include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
+#include "song_test.h"                              /* MODERN's SONG page (the owner's SONG grilling 2026-12-17, D-1980..D-1988) */
+#include "song_take_test.h"                         /* MODERN's SONG take (D-1995, #2044) */
+#include "seq_cursor_test.h"                        /* MODERN's sequencer cursor, PRESET's level, the band (D-1997..D-2003) */
+#include "roll_hold_test.h"                         /* MODERN: OCT and GLO held long, nothing on release (roll-guide audit) */
+#include "roll_text_test.h"                         /* MODERN: the roll's words, REC on the roll (roll-guide audit) */
+#include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
+#include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
+#include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
+#include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
+#include "candidate_factory_test.h"
+#include "candidate_rec_test.h"
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
+#include "feedback_test.h"                          /* MODERN: the feedback audit's fixes (the owner 2026-12-20) */
+#include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
 static const char *harm_notes(int h)
@@ -1706,11 +1750,16 @@ int main(void)
     check("Cassia loads for voice edit", load("CASSIA 1") == 0);
     for (mod = 0; mod < (uint32_t)eng_nmodules() && !eng_module_group(mod); mod++)
         ;
+    cfg.layout = 1;
+    eng_arm_mask(mset_one(mod));
     poly_row_set(mod, 0, 4);
     check("Cassia accepts four voices in memory", eng_poly_get(0, 0) == 4);
+    check("MODERN: changing voices keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));
     arena_size = ENG_ARENA - arena_free();   /* (#649: the arena holds Cassia's eight voices; made as small as four take) */
     poly_row_set(mod, 0, 5);
     check("a rejected fifth voice restores the engine and patch", eng_poly_get(0, 0) == 4 && pv_bin[8] == 4);
+    check("MODERN: a rejected voice change keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));
+    cfg.layout = 0;
     poly_row_set(mod, 0, 2);
     check("voices can be reduced after a rejected edit", eng_poly_get(0, 0) == 2 && pv_bin[8] == 2);
     check("no-steal row changes the engine and saved flag", poly_row_set(mod, ENG_POLY_STEAL, 0) == 0 && eng_poly_get(0, ENG_POLY_STEAL) == 0 && (pv_bin[11] & 0x80u));
@@ -2631,9 +2680,10 @@ int main(void)
     cfg_defaults();
     check("  FACTORY RESET's defaults: ASK TO SAVE ON", !cfg.ask_off);
     glo_to(MP_UPDATE);
-    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >", menu_pg == MP_UPDATE && pages_now()->nrows == 2u
-          && pages_now()->par[0] == MR_UPDATE && pages_now()->par[1] == MR_DEFAULTS && on_screen("UPDATE MODE") && on_screen("FACTORY RESET")
-          && on_screen("TURN >") && hc_menu_run());
+    check("SYSTEM > UPDATE: UPDATE MODE and FACTORY RESET, each TURN >; no CONTROLS (an image has one layout, D-194)",
+          menu_pg == MP_UPDATE && pages_now()->nrows == 2u && pages_now()->par[0] == MR_UPDATE
+          && pages_now()->par[1] == MR_DEFAULTS && pages_now()->par[2] == MR_COUNT && on_screen("UPDATE MODE")
+          && on_screen("FACTORY RESET") && on_screen("TURN >") && hc_menu_run());
     glo_to(MP_INFO);
     check("SYSTEM > INFO: a list, not a page, under the area's header; the footer", menu_pg == MP_INFO && !menu_page() && on_screen("BANK SLOTS")
           && on_screen("VERSION") && on_screen_whole("SYSTEM") && on_screen_whole("INFO") && px(2, 2) == P_SAND && px(2, FOOT_Y + 2u) == P_SAND);
@@ -2969,7 +3019,9 @@ int main(void)
         tap(3);
         check("SEL a third time: armed again", mset_eq(eng_arm_mask_get(), kit) && !strcmp(msg_text, "808 KIT" MSG_ARMED));
         {                                               /* armed with another (a bit of the set): SEL takes it out, the other stays */
-            eng_arm_mask(mset_or(kit, mset_one(om)));
+            eng_mset_t both = kit;
+            mset_put(&both, om);
+            eng_arm_mask(both);
             later(1500);
             tap(3);
             check("SEL on a device armed with another: taken out, the other stays", !mset_has(kit, om) && mset_eq(eng_arm_mask_get(), mset_one(om))
@@ -8005,7 +8057,9 @@ int main(void)
             tap(BTN_SEL);
             check("  SEL again: disarmed, the keys WIRED (the cables: all hear them)", !mset_any(eng_arm_mask_get())
                   && !strcmp(msg_text, MSG_KEYS_WIRED) && eng_hears_keys((uint32_t)dm) && eng_hears_keys((uint32_t)part));
-            eng_arm_mask(mset_or(mset_one(0u), mset_one((uint32_t)dm)));   /* (the editor's wide ARMS: words 0 and 2) */
+            eng_mset_t wide = mset_one(0u);
+            mset_put(&wide, (uint32_t)dm);
+            eng_arm_mask(wide);                     /* (the editor's wide ARMS: words 0 and 2) */
             check("  a set across the words (Main and the Drum map): both bits kept, the Drum map hears the keys",
                   mset_has(eng_arm_mask_get(), 0u) && mset_has(eng_arm_mask_get(), (uint32_t)dm) && eng_hears_keys((uint32_t)dm)
                   && !eng_hears_keys((uint32_t)part));
@@ -8021,6 +8075,49 @@ int main(void)
     steprec_suite();
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
+    pal_wait_sweep();                                   /* (a palette switch waiting refuses every edit, the owner 2026-12-20) */
+    pal_wait_suite();                                   /* (the owner's case: K1 during the wait, both layouts) */
+    held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
+    edit_rec_suite();                                   /* (EDIT held in a take or step record: the grid and its knob row) */
+    c_lights_suite();                                   /* (MODERN: no C lit as a place marker, the owner 2026-12-19) */
+    sr_micro_suite();                                   /* (MODERN step record: OCT- + K1 shows the micro timing, the owner 2026-12-19) */
+    modern_rest_suite();                                /* (MODERN step record: LFO a rest or a tie, the owner 2026-12-19) */
+    hand_roll_suite();                                  /* (MODERN: a step in hand on the roll, a key edits its notes, the owner 2026-12-19) */
+    head_dash_suite();                                  /* (D-1954: every header section's dash row) */
+    sb_menu_suite();                                    /* (D-232: sandbox mode begun in the settings goes back to its page) */
+    toast_suite();                                      /* (D-1976 .. D-1978: MODERN's messages beside the first section) */
+    card_ring_suite();                                  /* (MODERN under a card, the ring, the held step: card_ring_test.h) */
+    song_suite();                                       /* (MODERN's SONG page: song_test.h) */
+    song_take_suite();                                  /* (MODERN's SONG take: song_take_test.h) */
+    seq_cursor_suite();                                 /* (MODERN's sequencer cursor: seq_cursor_test.h) */
+    size_view_suite();                                  /* (MODERN's SIZE, the track in view alone: seq_cursor_test.h) */
+    hand_poly_suite();                                  /* (a step in hand on a lock stop with VOICES: seq_cursor_test.h) */
+    roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
+                                                         * step in hand: seq_cursor_test.h) */
+    roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
+    tap_rule_suite();                                   /* (the tap rule for every button and key: tap_rule_test.h) */
+    roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
+    roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
+    roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
+    roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
+    roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
+    roll_jump_suite();                                  /* (SEL + a black key on the roll: roll_fix_test.h) */
+    roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
+    oct_tap_suite();                                    /* (OCT tapped on a selected or held step: the octave alone) */
+    roll_ratchet_suite();                               /* (FX on the roll: the step's notes, none added: roll_fix_test.h) */
+    key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
+    save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
+    save_copy_suite();                                  /* (SAVE + black: the pattern; + white: the selected step or entry: sim_order_test.h) */
+    roll_key_suite();                                   /* (a key held on the roll + K1..K4 or FX: nothing, D-2036: sim_order_test.h) */
+    preset_seq_suite();
+    preset_tracks_suite();                              /* (PRESET on TRACKS: the track, as on STEPS, D-1997: sim_order_test.h) */
+    feedback_suite();                                   /* (what a control changes or refuses shows: feedback_test.h) */
+    hand_hold_suite();                                  /* (a selected roll step's key held and used: nothing on release: sim_order_test.h) */
+    roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
+    roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
+    tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
+    candidate_factory_suite();
+    candidate_rec_suite();
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */
@@ -8037,6 +8134,7 @@ int main(void)
     report_suite();
     palette_panel_suite();
     held_load_suite();
+    row_offset_suite();
     ask_suite();
     {   /* Big Screen's whole screen (fm1live.c, #1716): panel_repaint draws every pixel again, as the page already stood,
          * on the pages (ENV's keeps a band ui_full alone does not draw) and under a card */

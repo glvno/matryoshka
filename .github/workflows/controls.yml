@@ -1,0 +1,230 @@
+name: controls
+# MODERN (D-1964, D-1966). Split the largest charts by starting point.
+# A join follows every hand-over for one button group and setting, then reach combines all of them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '41 8 * * *'    # 08:41 UTC, before the nightly smoke
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'targeted (the jobs this change needs) or rc (every job on every slice, agreement at 3 held)'
+        type: choice
+        options: [targeted, rc]
+        default: targeted
+      base:
+        description: 'comparison commit for targeted dispatch'
+        type: string
+      rc_sha:
+        description: 'exact frozen 40-character commit (rc mode)'
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.mode == 'rc' && format('rc-{0}', inputs.rc_sha) || github.ref }}
+  cancel-in-progress: ${{ inputs.mode != 'rc' && github.event_name != 'schedule' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      check: ${{ steps.plan.outputs.check }}
+      groups: ${{ steps.plan.outputs.groups }}
+      charts: ${{ steps.plan.outputs.charts }}
+      held: ${{ steps.plan.outputs.held }}
+      inputs: ${{ steps.panel.outputs.inputs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - id: plan
+        working-directory: web
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          MODE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.mode || 'targeted' }}
+          RC_SHA: ${{ inputs.rc_sha }}
+        run: npx vite-node scripts/controls-chart/list-runs.ts -- --ci >> "$GITHUB_OUTPUT"
+      - name: Replay previous failures and prepare the panel once
+        id: panel
+        if: steps.plan.outputs.charts != '[]'
+        run: |
+          npm --prefix web run chart-quick
+          # Ship this run's binary and fixtures together. Never execute a binary from a prior run.
+          tar --sort=name --mtime=@0 --owner=0 --group=0 -cf panel.tar build/controls-chart/statechart_agree-* build/panel-fixtures
+          digest=$({ git ls-tree HEAD -- web firmware tools .github/workflows/controls.yml; node --version; sha256sum panel.tar; } | sha256sum)
+          echo "inputs=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.charts != '[]'
+        with:
+          name: controls-panel
+          path: panel.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  join:
+    needs: plan
+    if: needs.plan.outputs.groups != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+        setting: [0, 1]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: The join check, group ${{ matrix.group }}, at 3 held
+        working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=14000
+        run: npm run chart-join -- --held 3 --group ${{ matrix.group }} --setting ${{ matrix.setting }} --json ../join-${{ matrix.group }}-${{ matrix.setting }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: join-${{ matrix.group }}-${{ matrix.setting }}
+          path: join-${{ matrix.group }}-${{ matrix.setting }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+  join-reach:
+    needs: [plan, join]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.groups != '[]' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: join-*
+          merge-multiple: true
+          path: join
+      - name: Reach over every group, and every group's problems
+        working-directory: web
+        run: npm run chart-join -- --combine ../join/*.json
+
+  agree:
+    needs: plan
+    if: needs.plan.outputs.charts != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.charts) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=11000
+      CHART: ${{ matrix.chart }}
+      FIXTURES: ${{ matrix.fixtures }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Identify this comparison, including any symbolic check
+        id: key
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          INPUTS: ${{ needs.plan.outputs.inputs }}
+          SYMBOLIC: ${{ needs.plan.outputs.check == 'true' && matrix.check }}
+        run: |
+          test -n "$INPUTS"
+          digest=$(printf '%s\0' "$INPUTS" "$CHART" "$FIXTURES" "$PART" "$SYMBOLIC" '${{ needs.plan.outputs.held }}' "$ImageVersion" "$(node --version)" | sha256sum)
+          echo "value=agree-${{ github.event.number }}-${digest%% *}" >> "$GITHUB_OUTPUT"
+      # Only a successful job saves its reports. No prefix matches, restored code or reuse on nightly/RC runs.
+      - uses: actions/cache/restore@v5
+        if: steps.key.outputs.value != ''
+        id: previous
+        with:
+          key: ${{ steps.key.outputs.value }}
+          path: build/agreement
+          lookup-only: true
+      - if: steps.previous.outputs.cache-hit != 'true'
+        run: npm ci
+        working-directory: web
+      - uses: actions/download-artifact@v4
+        if: steps.previous.outputs.cache-hit != 'true'
+        with:
+          name: controls-panel
+      - name: Check the chart at three held
+        if: steps.previous.outputs.cache-hit != 'true' && needs.plan.outputs.check == 'true' && matrix.check
+        working-directory: web
+        run: |
+          # Check STEPS + TRACKS together in the base job. The full join enforces reach across pages.
+          case "$CHART" in
+            S1+S2) chart='S1+S2/*' ;;
+            S1+S2/*) exit 0 ;;
+            *) chart=$CHART ;;
+          esac
+          npm run chart-check -- --chart "$chart" --held 3 --symbolic
+      - name: Compare each fixture with the panel
+        if: steps.previous.outputs.cache-hit != 'true'
+        run: |
+          tar -xf panel.tar
+          harness=("$PWD"/build/controls-chart/statechart_agree-*)
+          test "${#harness[@]}" = 1
+          test -x "${harness[0]}"
+          mkdir -p build/agreement
+          for fixture in $FIXTURES; do
+            npm --prefix web run chart-agree -- --chart "$CHART" --fixture "$fixture" --held ${{ needs.plan.outputs.held }} --part "$PART" --shards 4 --harness "${harness[0]}" --json "$PWD/build/agreement/$fixture.json"
+          done
+      - uses: actions/cache/save@v5
+        if: success() && steps.key.outputs.value != '' && steps.previous.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.key.outputs.value }}
+          path: build/agreement
+
+  nightly-issue:
+    needs: [plan, join, join-reach, agree]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RED: ${{ contains(needs.*.result, 'failure') }}
+    steps:
+      - name: Open or update the controls-nightly issue, or close it once green
+        run: |
+          if [ "$RED" = true ]; then
+            gh label create controls-nightly --force --color B60205 --description "MODERN's controls chart fails its nightly checks (D-1964)"
+            body="The controls chart's nightly checks (the checker, the join check, the agreement runs at 3 held) failed at $GITHUB_SHA: $RUN_URL"
+            issue=$(gh issue list --label controls-nightly --state open --limit 1 --json number --jq '.[0].number // empty')
+            if [ -n "$issue" ]; then gh issue comment "$issue" --body "$body"; else gh issue create --label controls-nightly --title "controls chart: the nightly checks fail" --body "$body"; fi
+          else
+            for issue in $(gh issue list --label controls-nightly --state open --json number --jq '.[].number'); do
+              gh issue close "$issue" --comment "Green again at $GITHUB_SHA: $RUN_URL"
+            done
+          fi

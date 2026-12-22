@@ -54,6 +54,8 @@ export interface SelectedFactoryOptions extends FactoryMeasurementOptions {
   /** Owner-approved final Output that brings the patch as it is onto the factory loudness rule (#448, levels.ts): a pure
    * gain after everything, which moves every preset of the patch by the same factor. Melodic selections only. */
   outputLevel?: number;
+  /** the name of the patch's PATTERN track, when the band's "PATTERN ARMED" would read wrong (owner 2026-12-20) */
+  trackName?: string;
 }
 
 /** Owner-approved factory selections.
@@ -72,7 +74,8 @@ export const selectedFactoryProfile: Readonly<Record<string, SelectedFactoryOpti
   // (drive omitted to make room for the pin board's tile names: owner in chat 2026-11-15, "briefcase 3: drop drive", D-1052)
   'Briefcase 3': { omit: ['drive'], harmonizer: 'removed', configurationId: 'briefcase-3-pin-board-chorus-delay-no-harm' },
   // (each of the next four gains its missing stage, bypassed, so its presets sound as before: issue #937, D-1200)
-  Wanderer: { configurationId: 'wanderer-v2-drive-chorus-delay-reverb' },
+  // (its track LINE: "PATTERN ARMED" in the band read as the pattern, not the track: owner 2026-12-20)
+  Wanderer: { configurationId: 'wanderer-v2-drive-chorus-delay-reverb', trackName: 'LINE' },
   // (drive joins at four voices, as the fifth voice does not fit: owner in chat 2026-11-16, "agree with amended effects order", D-1200)
   'Cassia 1': { configurationId: 'cassia-1-v5-drive-chorus-delay-reverb' },
   'Vernon 100': { configurationId: 'vernon-100-v2-drive-chorus-delay-reverb' },
@@ -103,7 +106,7 @@ export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProf
  *  without their patterns and songs; `full` keeps them, as bank.json holds them (test and measurement material only). Each
  *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too */
 export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): FactoryCandidate[] {
-  const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...options }]) => [name, options]));
+  const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, trackName: _track, ...options }]) => [name, options]));
   // every melodic instrument's drawer gains the factory Compressor (D-1241; Cassia 1's too since 1.34, D-1682), every kit
   // of SC_OUT_KITS its SC OUT
   for (const { name } of AUDIT) measurements[name] = { ...measurements[name], compressor: true };
@@ -116,6 +119,12 @@ export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): Factory
       throw new Error(`${sourceName}: selected Output must be within the Output's range`);
     const patch = bank.find(entry => entry.name === (options.bankName ?? sourceName))!.patch;
     patch.modules.find(module => module.type === 'output')!.params.level = options.outputLevel;
+  }
+  for (const [sourceName, { bankName, trackName }] of Object.entries(selectedFactoryProfile)) {
+    if (trackName === undefined) continue;
+    const tracks = bank.find(entry => entry.name === (bankName ?? sourceName))!.patch.modules.filter(m => m.type === 'steps' && m.name === 'PATTERN');
+    if (tracks.length !== 1) throw new Error(`${sourceName}: trackName needs the patch's one PATTERN track`);
+    tracks[0].name = trackName;
   }
   for (const c of bank) applyFactoryLayout(c.patch, c.name);
   return opts.full ? bank : shippedFactoryBank(bank);

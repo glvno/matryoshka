@@ -54,9 +54,10 @@ export async function findBuild() {
 }
 
 /** a firmware CI run's matryoshka-firmware artifact in build/flash/<run> (downloaded once); its folder. A run of release.yml
- *  has the release package instead (matryoshka-release-X.Y.Z, #783): its package, sidecar, app and screen font (#602, from
- *  1.26) are copied to the names a CI build has (matryoshka.fwsc, .json, .bin, matryoshka-font.bin), so the gates and the
- *  installer take release bytes as they take a CI build */
+ *  has the release package instead (matryoshka-release-X.Y.Z, #783): each image's package, sidecar and app (MODERN's and,
+ *  from the two images, LEGACY's: D-1962) and the screen font (#602, from 1.26) are copied to the names a CI build has
+ *  (matryoshka[-legacy].fwsc, .json, .bin, matryoshka-font.bin), so the gates and the installer take release bytes as they
+ *  take a CI build */
 export async function download(id) {
   const dir = join(ROOT, 'build/flash', String(id));
   if (existsSync(join(dir, 'matryoshka.fwsc')) && existsSync(join(dir, 'matryoshka.json'))) return dir;
@@ -71,11 +72,15 @@ export async function download(id) {
     mkdirSync(dir, { recursive: true });
     const v = rel.slice('matryoshka-release-'.length);
     const got = await run('gh', ['run', 'download', String(id), '-R', REPO, '-n', rel, '-D', dir]);
-    const [pkg, side, app, font] = [`matryoshka-${v}.fwsc`, `matryoshka-${v}.json`, `matryoshka-${v}-app.bin`, `matryoshka-${v}-font.bin`].map((f) => join(dir, f));
-    if (got.code === 0 && existsSync(pkg) && existsSync(side)) {
-      copyFileSync(pkg, join(dir, 'matryoshka.fwsc'));
-      copyFileSync(side, join(dir, 'matryoshka.json'));
-      if (existsSync(app)) copyFileSync(app, join(dir, 'matryoshka.bin'));
+    const font = join(dir, `matryoshka-${v}-font.bin`);
+    if (got.code === 0 && existsSync(join(dir, `matryoshka-${v}.fwsc`)) && existsSync(join(dir, `matryoshka-${v}.json`))) {
+      for (const stem of ['matryoshka', 'matryoshka-legacy']) {
+        const [pkg, side, app] = [`${stem}-${v}.fwsc`, `${stem}-${v}.json`, `${stem}-${v}-app.bin`].map((f) => join(dir, f));
+        if (!existsSync(pkg) || !existsSync(side)) continue;   // (a release from before the two images: MODERN's names alone)
+        copyFileSync(pkg, join(dir, `${stem}.fwsc`));
+        copyFileSync(side, join(dir, `${stem}.json`));
+        if (existsSync(app)) copyFileSync(app, join(dir, `${stem}.bin`));
+      }
       if (existsSync(font)) copyFileSync(font, join(dir, 'matryoshka-font.bin'));
       console.log(`run ${id} is release ${v}: its package, as built (${rel})`);
       return dir;
@@ -87,9 +92,9 @@ export async function download(id) {
 /** a run's matryoshka-emu-midi artifact (the M1_EMU_MIDI=1 build of the same commit) in <dir>/emu-midi (downloaded
  * once); its matryoshka-emu.bin, or null when there is none. A release run from before #783 has none: then the one of the
  * firmware CI run of the same commit, the same sources */
-export async function downloadEmuMidi(id, dir) {
+export async function downloadEmuMidi(id, dir, stem) {
   const emuDir = join(dir, 'emu-midi');
-  const bin = join(emuDir, 'matryoshka-emu.bin');
+  const bin = join(emuDir, `${stem}-emu.bin`);
   if (existsSync(bin)) return bin;
   const fetch = async (from) => {
     rmSync(emuDir, { recursive: true, force: true });
@@ -110,10 +115,13 @@ export async function downloadEmuMidi(id, dir) {
   return null;
 }
 
+// Older smoke.passed markers in the run's root could mean LEGACY even when installing MODERN.
+export const gateDir = (dir, stem) => join(dir, stem);
+
 /** A gate's state on a downloaded build: 'passed', 'failed', 'running' or 'none'. `gate`: 'smoke' (emu:smoke, the full
  * smoke test) or 'boot' (emu:boot, the boot check; D-123: enough for the test rig only). Kept as files next to the
  * package: <gate>.passed, <gate>.failed, <gate>.running (the pid), <gate>.log */
-export function gateState(dir, gate = 'smoke') {
+function gateState(dir, gate) {
   if (existsSync(join(dir, `${gate}.passed`))) return 'passed';
   if (existsSync(join(dir, `${gate}.failed`))) return 'failed';
   if (existsSync(join(dir, `${gate}.running`))) {
@@ -129,12 +137,13 @@ export function gateState(dir, gate = 'smoke') {
 }
 
 /** the smoke test of a downloaded build: 'passed', 'failed', 'running' or 'none' */
-export const smokeState = (dir) => gateState(dir, 'smoke');
+export const smokeState = (dir, stem) => gateState(gateDir(dir, stem), 'smoke');
 
 /** run a gate (emu:smoke or emu:boot) on a downloaded build (its .bin) once; resolves to true when it passed. `quiet`: the
  * output only to <gate>.log (the dev server), else to the terminal too. emu:boot takes the run's M1_EMU_MIDI=1 build
  * (downloadEmuMidi) for its link checks and fails without it. */
-async function runGate(dir, gate, quiet) {
+async function runGate(build, stem, gate, quiet) {
+  const dir = gateDir(build, stem);
   const state = gateState(dir, gate);
   if (state === 'passed' || state === 'failed') return state === 'passed';
   if (state === 'running')                                // (started elsewhere: wait for its result)
@@ -147,12 +156,13 @@ async function runGate(dir, gate, quiet) {
         }
       }, 2000);
     });
-  const bin = join(dir, existsSync(join(dir, 'matryoshka.bin')) ? 'matryoshka.bin' : 'matryoshka.fwsc');
+  mkdirSync(dir, { recursive: true });
+  const bin = join(build, existsSync(join(build, `${stem}.bin`)) ? `${stem}.bin` : `${stem}.fwsc`);
   let extra = [];
   if (gate === 'boot') {
-    const link = await downloadEmuMidi(basename(dir), dir);
+    const link = await downloadEmuMidi(basename(build), build, stem);
     if (!link) {
-      writeFileSync(join(dir, 'boot.log'), `run ${basename(dir)} has no matryoshka-emu-midi artifact: the boot check needs it\n`);
+      writeFileSync(join(dir, 'boot.log'), `run ${basename(build)} has no ${stem}-emu.bin: the boot check needs it\n`);
       return false;                                       // (no .failed marker: a later download may find it)
     }
     extra = ['--link', link];
@@ -175,7 +185,7 @@ async function runGate(dir, gate, quiet) {
 }
 
 /** run emu:smoke on a downloaded build once; true when it passed */
-export const smoke = (dir, quiet = false) => runGate(dir, 'smoke', quiet);
+export const smoke = (dir, stem, quiet = false) => runGate(dir, stem, 'smoke', quiet);
 
 /** run emu:boot (the boot check) on a downloaded build once; true when it passed */
-export const boot = (dir, quiet = false) => runGate(dir, 'boot', quiet);
+export const boot = (dir, stem) => runGate(dir, stem, 'boot', false);

@@ -11,14 +11,15 @@
 // endian:
 //   12 bytes: u8 version (HELP_V), u8 blocks, u16 strings of the sheet (its lines), u16 strings of the GUIDE, u8 tabs, u8
 //     spare, u32 the signature (helpSig: factory_tier.h FC_HELP_SIG, the firmware's own);
-//   u16 per tab, the offset of its lines from the section's start (tab t * 9 + state, as controls.h HS_*);
+//   u16 per tab, the offset of its lines from the section's start (tab (layout * 2 + t) * 9 + state, as controls.h HS_*:
+//     each layout's state tabs, then its EVERYWHERE tabs, CLASSIC first);
 //   8 bytes per block: u16 offset of its bytes from the section's start, u16 their length, u16 the block's length, u16 its
 //     first string. Equal lengths: stored; else coded with the factory coder (factory-coder.ts mcPack), which the firmware
 //     unpacks in place into a HELP_BLOCK buffer;
 //   each tab's lines (controls.h CTL_COND's indexes), 0xFF after the last;
 //   the blocks: the strings in order, the sheet's lines and then the GUIDE's, each NUL-ended (the patch buttons' place:
 //     an empty string), no string split between blocks.
-import { GUIDE, GUIDE_COLS } from '../src/fm1-guide';
+import { GUIDE, GUIDE_COLS, GUIDE_MODERN } from '../src/fm1-guide';
 import { knobCodes } from '../src/controls';
 import { sheetLines } from './controls-h';
 import { mcCheckInPlace, mcPack } from './factory-coder';
@@ -37,15 +38,28 @@ const bytesOf = (s: string, what: string): number[] => [...s].map((c) => {
   return k;
 });
 
-/** today's: controls.ts's lines and tabs, the GUIDE (each GUIDE line checked against D-200's rules) */
-export function helpText(): HelpText {
+/** an image's controls layout (D-1962: one firmware image per layout, tools/build.py FM1_LAYOUT), its factory region
+ *  holding that layout's tabs alone; undefined: both, the host tests' build (test/factory_region.h) */
+export type ImageLayout = 'legacy' | 'modern';
+
+/** today's: controls.ts's lines and tabs, the GUIDE (each GUIDE line checked against D-200's rules); for one image's
+ *  `layout`, the other layout's tabs empty and the lines only they show blank */
+export function helpText(layout?: ImageLayout): HelpText {
   const { lines, tabs } = sheetLines();
-  GUIDE.forEach((l, i) => {
+  const guide = layout === 'modern' ? GUIDE_MODERN : GUIDE;
+  guide.forEach((l, i) => {
     if (l.length > GUIDE_COLS + 1) throw new Error(`help: GUIDE line ${i} "${l}" is longer than ${GUIDE_COLS} characters`);
     if (l.includes(';') || /[a-z]/.test(l)) throw new Error(`help: GUIDE line ${i} "${l}" has a ';' or a small letter (D-200)`);
     if (l && !'# ~'.includes(l[0])) throw new Error(`help: GUIDE line ${i} "${l}" does not start with '#', ' ' or '~'`);
   });
-  return { strings: [...lines.map((l) => l.spec ?? ''), ...GUIDE].map(knobCodes), nlines: lines.length, tabs: tabs.flat() };   // (K1..K4 drawn as knobs, D-1493)
+  let flat = tabs.flat(2), specs = lines.map((l) => l.spec ?? '');
+  if (layout) {                                      // (CLASSIC's, LEGACY's, tabs first: controls.h HS_*)
+    const half = flat.length / 2, first = layout === 'legacy';
+    flat = flat.map((l, i) => (i < half === first ? l : []));
+  }
+  const keep = new Set(flat.flat());                 // a line no tab shows: blank (the firmware reads lines only through the
+  specs = specs.map((s, i) => (keep.has(i) ? s : ''));   // tabs, fc_help_str), every index kept
+  return { strings: [...specs, ...guide].map(knobCodes), nlines: lines.length, tabs: flat };   // (K1..K4 drawn as knobs, D-1493)
 }
 
 /** the content's FNV-1a (32 bits) over the version, the counts, every string NUL-ended and every tab 0xFF-ended: the

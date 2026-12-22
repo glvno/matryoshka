@@ -38,13 +38,14 @@ it('switches only the untouched drum default, including after save/reload', () =
   expect(loaded.modules.filter((m) => m.type === 'steps' && m.id !== t.id)).toEqual(others);
   expect(loaded.modules.find((m) => m.type === 'fm1')).toEqual(main);
 });
-it.each(['note', 'velocity', 'chance', 'tie', 'lock', 'length', 'rate', 'swing', 'gate', 'direction'])('preserves a user edit to %s while loading the sound', (edit) => {
+it.each(['note', 'velocity', 'chance', 'tie', 'lock', 'motion', 'length', 'rate', 'swing', 'gate', 'direction'])('preserves a user edit to %s while loading the sound', (edit) => {
   const { p, a, t, presets } = fixture();
   if (edit === 'note') t.notes![0].note++;
   if (edit === 'velocity') t.notes![0].vel--;
   if (edit === 'chance') t.notes![0].chance = 50;
   if (edit === 'tie') t.notes![0].wrap = true;
   if (edit === 'lock') t.locks = [{ at: 0, module: a.params[0].module, param: a.params[0].param, value: 0.1 }];
+  if (edit === 'motion') t.locks = [{ at: 0, module: a.params[0].module, param: a.params[0].param, value: 0.1, motion: 0 }];
   if (edit === 'length') t.params.len = 12;
   if (edit === 'rate') t.params.rate = 3;
   if (edit === 'swing') t.params.swing = 60;

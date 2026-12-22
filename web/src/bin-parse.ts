@@ -10,9 +10,9 @@ import {
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
-  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS,
+  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
 } from './patchbin';
-import { COUNT_ESC, type SongEntry } from './track';
+import { COUNT_ESC, lockMotion, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
 import { readTables, type Scale } from './scales';
 
@@ -62,7 +62,7 @@ export interface BinPatternSet {
   tracks: { module: number; patterns: ({ words: number[]; short: boolean; len: number; rate: number } | null)[]; swing8?: bigint }[];
   songs: SongEntry[][];
 }
-export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number }[] }[] }
+export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number; motion?: number }[] }[] }
 export interface BinPatch {
   version: number;
   flags: number;
@@ -278,8 +278,14 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       t.rows.push(row);
     }
     for (let n = r.u8(); n > 0; n--) {
-      const p = r.u8(), list: { at: number; row: number; value: number }[] = [];
-      for (let q = r.u8(); q > 0; q--) list.push({ at: r.u8(), row: r.u8(), value: r.i32() });
+      const p = r.u8(), list: BinLocks['pats'][number]['locks'] = [];
+      for (let q = r.u8(); q > 0; q--) {
+        const at = r.u8(), row = r.u8(), value = r.i32();
+        if (at & 0x80) {
+          if (v < FORMAT_MOTION) return null;
+          list.push({ at: at & 63, row: row & 31, value, ...lockMotion(at, row) });
+        } else list.push({ at, row, value });
+      }
       t.pats.push({ p, locks: list });
     }
     locks.push(t);

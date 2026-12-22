@@ -26,12 +26,50 @@
 
 #include "host_ui.h"
 
+/* The host tests' region image (factory_region.h) has no LOGO section, so that help text for both layouts fits (export-defs).
+ * Read the selected image as it ships (default MODERN) from the checkout's root: the logo the FM-1 gets
+ * (D-1465). 0: in the region and scanned; -1: the file is missing or too long for the region */
+#if defined(FM1_LAYOUT) && !FM1_LAYOUT
+#define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory-legacy.bin"
+#else
+#define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory.bin"
+#endif
+static int preview_logo_region(void)
+{
+    FILE *f = fopen(PREVIEW_LOGO_IMG, "rb");
+    size_t n;
+    int more;
+    if (!f)
+        return -1;
+    host_fr_blank();
+    n = fread(host_fr_flash, 1, HOST_FR_SIZE, f);
+    more = fgetc(f) != EOF;
+    fclose(f);
+    if (!n || more)
+        return -1;
+    fc_scan();
+    return 0;
+}
+
 #ifndef UI_PREVIEW_LIB
 static void m1_param_now(uint32_t mod, uint32_t par, int32_t v) { (void)mod; (void)par; (void)v; }   /* (host_ui.h: a harness's) */
 static void screen_back(void) {}                   /* (panel.c's: midi_learn.c leaves the menu as a learn starts) */
 static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; return 0; }   /* (no palette here: ui.c's NEXT bar) */
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 static int editor_live(void) { return 0; }
+/* (held_ui.c's, which the preview leaves out: no held layer, no STEPS caps, D-1946) */
+static const char *erase_hint(const ppage_t *pg, uint32_t k) { (void)pg; (void)k; return 0; }
+static int hs_want(void) { return 0; }
+static int hl_showing(uint32_t b) { (void)b; return 0; }
+static uint32_t hv_krow_sig(void) { return 0; }
+static uint32_t hv_krow(void) { return HL_NB + 1u; }
+static void hv_krow_cells(int whole) { (void)whole; }
+static uint32_t hv_fours(uint32_t b, uint32_t *at) { (void)b; *at = 0; return 0; }
+static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, uint32_t w, int draw)
+{
+    (void)b; (void)it; (void)n; (void)y0; (void)w; (void)draw;
+    return 0;
+}
 /* (Save changes?, #1931: the factory patch after the one shown, as PRESET's next slot) */
 static uint32_t preset_peek(int32_t d, char *name)
 {
@@ -211,6 +249,8 @@ int main(int argc, char **argv)
                                                              * edited dot, #1931) */
         m1_edited = 1;
     if (page == 9u && !getenv("ENVPAGE")) {                 /* the loading screen, the bar 60 % in (PLAIN=1: without the logo) */
+        if (preview_logo_region())
+            fprintf(stderr, "%s missing: the loading screen without the logo\n", PREVIEW_LOGO_IMG);
         splash_draw(getenv("PLAIN") != 0);
         splash_line("LOADING PATCH");
         splash_bar(SPLASH_BAR_W * 3u / 5u);

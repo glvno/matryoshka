@@ -102,21 +102,27 @@ static inline __attribute__((always_inline)) void wt_terms(int64_t *s, const int
  * puts right the samples the rounding misses by one */
 static void wt_build(int16_t *t)
 {
-    const uint8_t *cv = WT_CVAL;
     int32_t c[64];
     uint16_t a[64], o[64];
     uint32_t f, i, j;
     _Static_assert(WT_MIPS == 3u && WT_TOTAL == WT_FRAMES * (257u + 129u + 65u), "wt_build: levels of 256, 128 and 64 samples");
     for (f = 0; f < WT_FRAMES; f++) {
         uint32_t nc = 0, n8 = 0, n16 = 0, ns = 0, sym, last;
+        uint32_t frame = WT_CMASK[f], wrap = frame >> 12;
+        const uint8_t *mask = WT_CVAL + (frame & 4095u), *cv = mask + wrap + 1u;
         int16_t *y0 = t + WT_OFF[0] + f * 257u, *y1 = t + WT_OFF[1] + f * 129u, *y2 = t + WT_OFF[2] + f * 65u;
         for (j = 0; j < 64u; j++)                /* (j = 2 (k - 1), + 1 for the sine: harmonic order) */
-            if (WT_CMASK[f][j >> 3] >> (j & 7u) & 1u) {
-                c[nc] = (int32_t)((uint32_t)cv[0] << 8 | (uint32_t)cv[1] << 16 | (uint32_t)cv[2] << 24) >> 8;
+            if (mask[(j >> 3) & wrap] >> (j & 7u) & 1u) {
+                const uint8_t *p = cv++;
+                if (*p >= 240u)
+                    p = WT_CVAL + 2u * (*p - 240u);
+                else
+                    cv += *p < 160u ? 2u : 1u;
+                int32_t hi = p[0] * 256 + p[1];
+                c[nc] = hi < (160 << 8) ? hi * 256 + p[2] - (80 << 16) : hi - (200 << 8);
                 a[nc] = (uint16_t)(4u * ((j >> 1) + 1u));
                 o[nc] = (uint16_t)((j & 1u) ? 0u : 256u);
                 ns += j & 1u;
-                cv += 3;
                 nc++;
                 if (j < 16u)
                     n8 = nc;
@@ -924,9 +930,16 @@ typedef struct {
 #define SND_WRAP 0x80u
 typedef struct { uint8_t key, left, thru, dr; int32_t cnt; } snd_t;
 /* a locked row (#524): its track, its parameters (module, parameter; its own first), a lock on it now and its value */
-typedef struct { uint8_t trk, n, on, mod[ENG_LOCK_PAIRS], par[ENG_LOCK_PAIRS]; int32_t v; } lrow_t;
-/* a lock: its track, pattern, step, row (E.lt index) and value (Q16, the row's parameter's units) */
-typedef struct { uint8_t trk, pat, at, row; int32_t v; } lock_t;
+typedef struct {
+    uint8_t trk, n, on, mod[ENG_LOCK_PAIRS], par[ENG_LOCK_PAIRS];
+    uint8_t pass;
+    int32_t v;
+    uint16_t left, right;              /* bounding motion points, indices + 1; refreshed on each eighth or edit */
+    uint16_t punch, reached;           /* pattern:6, first untouched eighth:10 (0 inactive); end reached by audio */
+} lrow_t;
+/* The phase shares the row byte, as on disk. A manual lock and a point at the start of its step are distinct. */
+typedef struct { uint8_t trk, pat, at, row:5, phase:3; int32_t v; } lock_t;
+_Static_assert(sizeof(lock_t) == 8 && ENG_LOCK_TARGETS <= 32 && MAX_PAR <= 32, "motion shares the lock pool");
 
 /* keys in (#139; engine.ts arm / thru): the keys played into a track (the armed one, or one a cable from Main's keys
  * feeds) wait in a ring the main loop fills and the audio side empties at the start of a block (eng_note_on runs
@@ -967,7 +980,8 @@ typedef struct {
 typedef char key_memory_size_check[sizeof(key_memory_t) == 8040u ? 1 : -1];
 static key_memory_t *key_memory;
 static uint32_t load_generation;
-uint32_t eng_generation(void) { return load_generation; }
+__attribute__((noinline)) uint32_t eng_generation(void) { return load_generation; }   /* (the main loop's: a call is smaller
+                                                 * than the variable's address at each use) */
 #define thru_ring (key_memory ? key_memory->thru : thru_legacy)
 #define took_ring (key_memory ? key_memory->took : took_legacy)
 #define thru_down (key_memory->down)
@@ -1081,6 +1095,10 @@ typedef struct {
     uint64_t pat_has[ENG_MAX_TRACKS];    /* bit p: the track has pattern p (bit 0 always); one it has not got plays pattern 0 */
     uint8_t trk_pat[ENG_MAX_TRACKS];     /* the pattern each track plays (TRK_P: the slice), the one it plays from the end */
     uint8_t trk_q[ENG_MAX_TRACKS];       /* of its pass (0xFF none; stopped: from its next block), the song entry it plays */
+    uint8_t trk_src[ENG_MAX_TRACKS];     /* the pattern one the track has not got plays (TRK_P; 0, its first, unless MODERN's
+                                          * PLAY + a black key picked it from another: eng_pattern_set_view, D-1990) */
+    uint8_t trk_qsrc[ENG_MAX_TRACKS];    /* 1: the pattern queued (trk_q), if the track has not got it, plays the one it
+                                          * plays at the switch (eng_pattern_set_view while a song plays) */
     int8_t trk_spos[ENG_MAX_TRACKS];     /* (-1: the next pass plays the first), the entry's shift (semitones; 0 on a track */
     int8_t trk_shift[ENG_MAX_TRACKS];    /* that plays a Drum map: trk_drum) */
     uint8_t trk_drum[ENG_MAX_TRACKS];
@@ -1136,7 +1154,7 @@ typedef struct {
     lrow_t lt[ENG_LOCK_TARGETS];     /* lock sets them now and to what */
     uint16_t nlk;                    /* the locks, by track, then pattern (as the binary lists them) */
     lock_t lk[ENG_MAX_LOCKS];
-    int16_t trk_lkey[ENG_MAX_TRACKS];   /* the pattern and step a track's locks were applied for (locks_step; -1 none, -2 again) */
+    int32_t trk_lkey[ENG_MAX_TRACKS];   /* pattern and step, plus length and eighth for motion (-1 none, -2 again) */
     uint8_t trk_once[ENG_MAX_TRACKS];   /* play once (#632, modules.ts StepsState.once): 0 not, 1 its passes played (it
                                          * loops on until the last ends: steps_fire), n >= 2: n - 1 pass ends to go (the start counts as
                                          * one; steps_turn counts) */
@@ -1146,8 +1164,9 @@ typedef struct {
                                          * track's own render writes its byte, so the second core needs no lock */
 } eng_t;
 
-/* the slice of the pattern track t plays (one it has not got: pattern 0), its first note and count */
-#define TRK_P(t) ((E.pat_has[t] >> E.trk_pat[t] & 1u) ? (uint32_t)E.trk_pat[t] : 0u)
+/* the slice of the pattern track t plays (one it has not got: trk_src, a pattern the track has: pat_unhas sets it back to
+ * pattern 0 when that one goes), its first note and count */
+#define TRK_P(t) ((E.pat_has[t] >> E.trk_pat[t] & 1u) ? (uint32_t)E.trk_pat[t] : (uint32_t)E.trk_src[t])
 #define TRK_FIRST(t) E.pat_first[t][TRK_P(t)]
 #define TRK_N(t) PAT_N(t, TRK_P(t))
 #define PAT_N(t, p) (pat_end(t, p) - E.pat_first[t][p])
@@ -1165,8 +1184,9 @@ static uint64_t pat_omit;
  * change open, 1 opened (its first touch throws the undo before away), 2 recording one. In the pool (the 1 KiB #1904 freed,
  * D-373); a patch load empties it (eng_load) */
 #define UNDO_WORDS 248u
+#define UNDO_SONG 255u                           /* an entry's track: a song's entries instead (undo_song_capture) */
 static struct {
-    uint16_t n;                                  /* the words of w its entries take */
+    uint8_t n, extra;                            /* entries from the start; patlink.c's copy settings from the end */
     uint8_t state, open;                         /* ENG_UNDO_* */
     uint32_t w[UNDO_WORDS];
 } undo ENG_POOL;
@@ -1258,6 +1278,12 @@ static int8_t sw_cnt;
 static uint8_t sw_lead = 0xFFu, song_rep;
 static volatile int8_t sw_k = -1;
 static volatile uint8_t sw_ask;
+/* MODERN's SONG page records a take (D-1995): sw_rec, on while it does (the main loop's, eng_song_rec); sw_pass, written
+ * by the audio side alone, one aligned 32-bit store a pass of the longest track that begins: the passes counted (bits
+ * 0..7) | the pattern that pass begins with << 8. The panel, on the other core, reads it whole in one load (eng_song_passes),
+ * so the count and its pattern always come together, never half written */
+static volatile uint8_t sw_rec;
+static volatile uint32_t sw_pass;
 /* REC's count-in click (D-803, eng_count_in): the main loop's request (the ticks then, the bars; 0 none) counts cin_gen
  * up and a block while the transport runs takes it (cin_seen); then the bar it starts on and the one it ends on, in
  * ticks from the transport's start (eng_run_ticks), as seq_ui.c seq_cin_poll counts them */
@@ -2716,7 +2742,7 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
  * where that bit marks the patch's wavetables (#1473), and one with wavetables is not raised across ENG_SCALES, where the
  * section ends with the custom scales' count (#1710). 0 done, -1 not counted, an FX bus, flag bit 2 across ENG_WTABS or
  * ENG_SCALES, malformed or too big for cap (left as it was) */
-static int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
+int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
 {
     if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < (v >= ENG_SCALES ? ENG_SCALES : ENG_WTABS) && v >= ENG_WTABS)
         || (p[1] < ENG_WIDE && *len + 1u > cap)
@@ -3061,7 +3087,7 @@ const uint8_t *eng_skip_fx(const uint8_t *p, const uint8_t *end, uint16_t flags)
         for (k = 0; k < n; k++) {
             uint32_t m = p[k];
             if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
-            seen = mset_or(seen, mset_one(m));
+            mset_put(&seen, m);
         }
         p += n;
     }
@@ -3092,7 +3118,7 @@ uint32_t eng_rack_end(const uint8_t *p, uint32_t len, uint32_t at)
         for (k = 0; k < n; k++) {
             uint32_t m = q[k];
             if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
-            seen = mset_or(seen, mset_one(m));
+            mset_put(&seen, m);
         }
         q += n;
     }
@@ -3484,7 +3510,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_MAX_TRACKS; i++)
         steps_nhits[i] = 0;
     E.nnotes = 0;
-    undo.n = 0;                                  /* (the undo was the last patch's, #333) */
+    undo.n = undo.extra = 0;                     /* (the undo was the last patch's, #333) */
     undo.state = ENG_UNDO_NONE;
     undo.open = 0;
     E.pat_sel = E.song = 0;
@@ -3660,6 +3686,8 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.pat_has[nd->trk] = 1u;
             E.trk_pat[nd->trk] = 0;
             E.trk_q[nd->trk] = 0xFFu;
+            E.trk_src[nd->trk] = 0;
+            E.trk_qsrc[nd->trk] = 0;
             E.trk_spos[nd->trk] = -1;
             E.trk_shift[nd->trk] = 0;
             E.trk_nsnd[nd->trk] = 0;
@@ -4046,6 +4074,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 x->trk = (uint8_t)t;
                 x->n = p[at];
                 x->on = 0;
+                x->punch = 0;
                 x->v = 0;
                 for (k = 0; k < x->n; k++) {
                     uint32_t m = p[at + 1u + 2u * k], j = p[at + 2u + 2u * k];
@@ -4066,11 +4095,18 @@ int eng_load(const uint8_t *p, uint32_t len)
                 if (pat >= ENG_PATTERNS || n > ENG_PAT_LOCKS || E.nlk + n > ENG_MAX_LOCKS || at + 6u * n > len) return -3;
                 for (r = 0; r < n; r++, at += 6u) {
                     lock_t *l = &E.lk[E.nlk++];
-                    if (p[at] >= TRACK_STEPS || p[at + 1u] >= nr) return -3;
+                    uint32_t row = p[at + 1u] & 31u;
+                    if (row >= nr) return -3;
+                    if (p[at] & ENG_MOTION) {
+                        const lrow_t *x = &E.lt[row0 + row];
+                        if (p[1] < ENG_MOTION_FMT || DEF_FIXED(E.node[x->mod[0]].type, x->par[0])
+                            || ((p[at] & ENG_JOIN) && eng_motion_stepped(x->mod[0], x->par[0]))) return -3;
+                    } else if (p[at] >= TRACK_STEPS || p[at + 1u] != row) return -3;
                     l->trk = (uint8_t)t;
                     l->pat = (uint8_t)pat;
                     l->at = p[at];
-                    l->row = (uint8_t)(row0 + p[at + 1u]);
+                    l->row = (uint8_t)(row0 + row);
+                    l->phase = p[at + 1u] >> 5;
                     l->v = rd32(p + at + 2u);
                 }
             }
@@ -4551,7 +4587,7 @@ void eng_set_bypass(uint32_t module, int on)
     toggles_sync();
 }
 
-uint32_t eng_button_kind(uint32_t b) { return b < ENG_PANEL_BUTTONS ? E.btn_kind[b] : ENG_BTN_NOTHING; }
+__attribute__((noinline)) uint32_t eng_button_kind(uint32_t b) { return b < ENG_PANEL_BUTTONS ? E.btn_kind[b] : ENG_BTN_NOTHING; }
 uint32_t eng_button_targets(uint32_t b, const uint8_t **list)
 {
     if (b >= ENG_PANEL_BUTTONS || E.btn_kind[b] != ENG_BTN_TOGGLE)
@@ -4720,31 +4756,105 @@ HOT const int32_t *lock_base(const node_t *nd, const int32_t *par, uint32_t npar
     return any ? lock_buf[lane] : par;
 }
 
-/* track t's P-locks after its block (#524; engine.ts locksStep, the same rule): while it plays (the transport runs, or a
- * clock is in clk; not bypassed) and its playhead moved to another step or pattern, its locked rows go back to their normal
- * values and the locks of the step it is on (of the pattern it plays, TRK_P) set theirs. The modules after it in the
- * processing order play them from this block, the others from the next. */
+static int32_t steps_len(const inst_t *it, uint32_t t);
+static uint32_t motion_phase(const inst_t *it)
+{
+    int32_t n = it->s.stp.slen, ago = it->s.stp.sst;
+    return n <= 0 || ago <= 0 ? 0u : ago >= n ? 1023u : (uint32_t)ago * 1024u / (uint32_t)n;
+}
+static uint32_t motion_tick(const lock_t *l) { return (l->at & 63u) * 8u + l->phase; }
+/* Distance going forward from a to b on a loop of n eighths. */
+static uint32_t motion_gap(uint32_t a, uint32_t b, uint32_t n) { return b - a + (b < a ? n : 0u); }
+#define LOCK_LIVE 2u
+/* After each Steps block (#524, #2131; engine.ts locksStep). A live turn wins even on the first block of a new step.
+ * Find the neighbours only when the playhead crosses a point's time grid. The value between them moves every block. */
 static void locks_step(const node_t *nd, const inst_t *it)
 {
-    uint32_t t = nd->trk, r, i, p = TRK_P(t);
-    int32_t key = !nd->bypass && it->s.stp.pos >= 0 && (E.running || ((nd->conn >> STEPS_I_CLK) & 1u)) ? (int32_t)(p * 64u) + it->s.stp.pos : -1;
+    uint32_t t = nd->trk, r, i, p = TRK_P(t), pos = (uint32_t)it->s.stp.pos;
+    int32_t key = !nd->bypass && it->s.stp.pos >= 0 && (E.running || ((nd->conn >> STEPS_I_CLK) & 1u)) ? (int32_t)(p * 64u + pos) : -1;
+    uint32_t phase, now, len;
+    int32_t dynamic;
     if (key == E.trk_lkey[t])
         return;
-    E.trk_lkey[t] = (int16_t)key;
-    for (r = 0; r < E.nlt; r++)
-        if (E.lt[r].trk == t)
-            E.lt[r].on = 0;
-    if (key < 0)
-        return;
-    for (i = 0; i < E.nlk; i++) {
-        const lock_t *l = &E.lk[i];
-        if (l->trk == t && l->pat == p && l->at == (uint32_t)it->s.stp.pos) {
-            E.lt[l->row].on = 1;
-            E.lt[l->row].v = l->v;
+    phase = motion_phase(it);
+    now = pos * 8u + (phase >> 7);
+    len = (uint32_t)steps_len(it, t) * 8u;
+    dynamic = key < 0 ? -1 : key | (int32_t)((phase >> 7) << 12 | len << 15);
+    if (dynamic != E.trk_lkey[t]) {
+        E.trk_lkey[t] = key;
+        for (r = 0; r < E.nlt; r++) {
+            lrow_t *x = &E.lt[r];
+            if (x->trk != t)
+                continue;
+            x->left = x->right = 0;
+            if (x->punch && key >= 0) {
+                if (p != x->punch >> 10 || x->pass != (uint8_t)it->s.stp.loop) {
+                    x->reached = UINT16_MAX;
+                    x->on = 0;
+                } else if (now >= x->reached)
+                    x->reached = (uint16_t)(now + 1u);
+                E.trk_lkey[t] = dynamic;
+            }
+            if (key < 0 || x->on != LOCK_LIVE)
+                x->on = 0;
         }
+        if (key < 0)
+            return;
+        for (i = 0; i < E.nlk; i++) {
+            const lock_t *l = &E.lk[i];
+            lrow_t *x;
+            uint32_t d;
+            if (l->trk != t || l->pat != p)
+                continue;
+            x = &E.lt[l->row];
+            if (x->on == LOCK_LIVE)
+                continue;
+            if (l->at == pos) {
+                x->on = 1;
+                x->v = l->v;
+                x->left = 0;
+            } else if ((l->at & ENG_MOTION) && !x->on) {
+                E.trk_lkey[t] = dynamic;
+                if (motion_tick(l) >= len || now >= len
+                    || (x->punch && p == x->punch >> 10 && motion_tick(l) >= (x->punch & 1023u)))
+                    continue;
+                d = motion_gap(motion_tick(l), now, len);
+                if (!x->left || d < motion_gap(motion_tick(&E.lk[x->left - 1u]), now, len))
+                    x->left = (uint16_t)(i + 1u);
+                if (!x->right || d > motion_gap(motion_tick(&E.lk[x->right - 1u]), now, len))
+                    x->right = (uint16_t)(i + 1u);
+            }
+        }
+        if (E.trk_lkey[t] == key)
+            return;
+    }
+    for (r = 0; r < E.nlt; r++) {
+        lrow_t *x = &E.lt[r];
+        const lock_t *a, *b;
+        uint32_t span, u;
+        if (x->trk != t || !x->left || x->on == LOCK_LIVE)
+            continue;
+        a = &E.lk[x->left - 1u];
+        b = &E.lk[x->right - 1u];
+        span = motion_gap(motion_tick(a), motion_tick(b), len);
+        x->v = a->v;
+        if ((a->at & ENG_JOIN) && span) {
+            u = motion_gap(motion_tick(a), now, len) * 128u + (phase & 127u);
+            x->v = (int32_t)(a->v + ((int64_t)b->v - a->v) * u / (span * 128u));
+            x->on = 1;
+        } else
+            x->on = (uint8_t)(motion_tick(a) <= now);
     }
 }
 int eng_locks_count(void) { return E.loaded ? E.nlk : 0; }
+int eng_has_motion(void)
+{
+    uint32_t i;
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].at & ENG_MOTION)
+            return 1;
+    return 0;
+}
 
 /* the base values apply_cv works from: the node's, or a copy with its pending ramps added (a preset load's glides too, and
  * the old values of the stepped rows it holds until its dip's bottom, #1545) */
@@ -6936,7 +7046,7 @@ void eng_arm_mask(eng_mset_t mask)
         return;
     for (m = 0; m < ENG_MAX_MODULES; m++)        /* (only the patch's modules) */
         if (m >= E.nmod && mset_has(mask, m))
-            mask = mset_flip(mask, m);
+            mset_flip(&mask, m);
     E.arm_wait = 0;
     if (mset_eq(mask, E.armm))
         return;
@@ -6963,7 +7073,7 @@ static eng_mset_t key_chain(uint32_t n)
         return mset_none();
     b = mset_none();
     for (uint32_t i = 0; i < 3u && n < E.nmod; i++) {
-        b = mset_flip(b, n);
+        mset_flip(&b, n);
         if (E.node[n].ksrc < 2u) break;
         n = E.node[n].ksrc - 2u;
     }
@@ -7016,11 +7126,13 @@ static int keys_maps(eng_mset_t *maps)
         int d = -1;
         if (E.node[m].type == T_DRUMMAP && E.node[m].ksrc == 1u && (!E.armany || ARMED(m))) {
             d = (int)m;
-            *maps = mset_or(*maps, mset_one(m));
+            mset_put(maps, m);
         } else if (E.node[m].type == T_STEPS && hears_trk(m)) {
+            eng_mset_t s;
             if ((d = eng_steps_drummap(m)) < 0)
                 return -1;
-            *maps = mset_or(*maps, steps_maps(m));
+            s = steps_maps(m);
+            mset_or(maps, &s);
         }
         if (map < 0)
             map = d;
@@ -7182,7 +7294,7 @@ uint32_t eng_buttons_lit(void)
         arps = (t = E.node[E.btn_list[E.btn_first[b] + k]].type) == T_ARP || t == T_NOUT;
     return arps ? panel_buttons ^ (1u << b) : panel_buttons;
 }
-uint32_t eng_ticks(void) { return E.ticks; }
+__attribute__((noinline)) uint32_t eng_ticks(void) { return E.ticks; }
 int32_t eng_run_ticks(void) { return E.running ? (int32_t)(E.ticks - E.run_ticks) : -1; }
 int eng_clock_is_external(void) { return clk_ext; }
 /* the clock's tempo in whole bpm, as render_voice ticks it: the global tempo, else the Main module's, else the default */
@@ -7616,10 +7728,21 @@ static void undo_touch(uint32_t t, uint32_t p);   /* (the undo, #333: below the 
  * (#675, #677) stays only after its note (or its note's condition word): a note that goes takes it along */
 #define NW_SORT(w) (NW_AT(w) << 9 | NW_NOTE(w) << 2 | (NW_VEL(w) == 0u) << 1 | ENG_IS_TIME(w))
 #define NW_MARKED(w) (NW_VEL(w) && NW_CODE(w) == ENG_NOTE_COND)
+static void pat_from(uint32_t t, uint32_t p, uint32_t s);
+/* track t no longer has pattern p: a pattern it has not got that played p plays its pattern 1 */
+static void pat_unhas(uint32_t t, uint32_t p)
+{
+    E.pat_has[t] &= ~((uint64_t)1u << p);
+    if (E.trk_src[t] == p)
+        E.trk_src[t] = 0;
+}
 static int trk_put_at(uint32_t t, uint32_t p, uint32_t *w, uint32_t n)
 {
-    uint32_t i, j, k;
+    uint32_t i, j, k, s;
     undo_touch(t, p);
+    if (!(E.pat_has[t] >> p & 1u) && p == E.trk_pat[t] && (s = E.trk_src[t]) != 0u)
+        pat_from(t, p, s);                        /* (the first edit of a pattern picked from another, D-1990: its length,
+                                                   * rate, swing and locks come along) */
     for (i = 1; i < n; i++)                       /* insertion sort by (step, note), its condition word, then its timing word, after it */
         for (j = i; j > 0 && NW_SORT(w[j - 1]) > NW_SORT(w[j]); j--) {
             uint32_t x = w[j];
@@ -7805,25 +7928,37 @@ int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n)
  * pass goes on, so an edit reaches p and never the pattern it played: the same slice (p itself, or a pattern it has not
  * got while it plays its pattern 1: TRK_P), or `same`, the pattern p was just copied from (ENG_PATTERNS: none). Any other
  * track waits for the switch (m_steps; at once while stopped), as every track while a song plays */
-static void pattern_choose(uint32_t p, uint32_t same)
+static void pattern_choose(uint32_t p, uint32_t same, uint32_t view)
 {
-    uint32_t t, song;
+    uint32_t t, song, has, s;
     if (!E.loaded || p >= ENG_PATTERNS)
         return;
     song = E.song && E.song_n[E.song - 1u];
     E.pat_sel = (uint8_t)p;
     for (t = 0; t < E.ntrk; t++) {
-        if (!song && (E.trk_pat[t] == same || TRK_P(t) == ((E.pat_has[t] >> p & 1u) ? p : 0u))) {
+        has = E.pat_has[t] >> p & 1u;
+        s = view && !has ? TRK_P(t) : 0u;        /* (view: one the track has not got plays the pattern in view, D-1990) */
+        E.trk_qsrc[t] = (uint8_t)(view && !has);
+        if (!song && (E.trk_pat[t] == same || TRK_P(t) == (has ? p : s))) {
             E.trk_pat[t] = (uint8_t)p;
             E.trk_q[t] = 0xFFu;
+            E.trk_src[t] = (uint8_t)s;
             continue;
         }
         E.trk_q[t] = (uint8_t)p;
         sw_ask = 1;
     }
 }
-void eng_pattern_set(uint32_t p) { pattern_choose(p, ENG_PATTERNS); }
-void eng_pattern_set_copy(uint32_t p, uint32_t from) { pattern_choose(p, from); }
+/* track t takes its queued pattern: one it has not got plays its first, or (trk_qsrc) the one it played */
+static void pattern_take(uint32_t t)
+{
+    E.trk_src[t] = (uint8_t)(E.trk_qsrc[t] ? TRK_P(t) : 0u);
+    E.trk_pat[t] = E.trk_q[t];
+}
+void eng_pattern_set(uint32_t p) { pattern_choose(p, ENG_PATTERNS, 0); }
+void eng_pattern_set_copy(uint32_t p, uint32_t from) { pattern_choose(p, from, 0); }
+void eng_pattern_set_view(uint32_t p) { pattern_choose(p, ENG_PATTERNS, 1); }
+int eng_pattern_slice(uint32_t module) { return steps_inst(module) ? (int)TRK_P(E.node[module].trk) : -1; }
 int eng_pattern(void) { return E.loaded ? E.pat_sel : -1; }
 int eng_pattern_playing(uint32_t module) { return steps_inst(module) ? E.trk_pat[E.node[module].trk] : -1; }
 int eng_pattern_queued(uint32_t module)
@@ -7939,7 +8074,7 @@ void eng_pattern_drop(uint32_t module, uint32_t p)
         return;
     t = E.node[module].trk;
     (void)trk_put_at(t, p, &none, 0);            /* (its notes go, the slices after it move down) */
-    E.pat_has[t] &= ~((uint64_t)1u << p);
+    pat_unhas(t, p);
     E.pat_len[t][p] = 0;
     E.pat_rate[t][p] = 0xFFu;
     E.trk_lkey[t] = -2;
@@ -7968,6 +8103,7 @@ int eng_song_cue(int32_t k)
     return 0;
 }
 int eng_song_cued(void) { return sw_k; }
+int eng_song_left(void) { return E.loaded && E.song ? song_rep : 0; }
 int eng_song(void) { return E.loaded ? E.song : 0; }
 int eng_song_entry(uint32_t module) { return steps_inst(module) && E.song ? E.trk_spos[E.node[module].trk] : -1; }
 int eng_song_len(uint32_t s) { return E.loaded && s < ENG_SONGS ? E.song_n[s] : 0; }
@@ -7979,6 +8115,7 @@ int eng_song_put(uint32_t s, uint32_t k, uint32_t pat, int32_t shift)
 {
     if (!E.loaded || s >= ENG_SONGS || k > E.song_n[s] || k >= ENG_SONG_LEN || pat > 255u)
         return -1;
+    undo_touch(UNDO_SONG, s);
     E.song_pat[s][k] = (uint8_t)pat;
     E.song_shift[s][k] = (int8_t)clampi(shift, -ENG_SHIFT_MAX, ENG_SHIFT_MAX);
     if (k == E.song_n[s])
@@ -7990,6 +8127,7 @@ int eng_song_insert(uint32_t s, uint32_t k)
     uint32_t i;
     if (!E.loaded || s >= ENG_SONGS || k >= E.song_n[s] || E.song_n[s] >= ENG_SONG_LEN)
         return -1;
+    undo_touch(UNDO_SONG, s);
     for (i = E.song_n[s]; i > k; i--) {
         E.song_pat[s][i] = E.song_pat[s][i - 1u];
         E.song_shift[s][i] = E.song_shift[s][i - 1u];
@@ -8002,6 +8140,7 @@ int eng_song_delete(uint32_t s, uint32_t k)
     uint32_t i;
     if (!E.loaded || s >= ENG_SONGS || k >= E.song_n[s])
         return -1;
+    undo_touch(UNDO_SONG, s);
     for (i = k; i + 1u < E.song_n[s]; i++) {
         E.song_pat[s][i] = E.song_pat[s][i + 1u];
         E.song_shift[s][i] = E.song_shift[s][i + 1u];
@@ -8149,11 +8288,12 @@ static uint32_t lock_row(uint32_t t, uint32_t m, uint32_t j)
     return ENG_LOCK_TARGETS;
 }
 /* track t's lock on step k of pattern p on row r (E.lk), E.nlk none */
-static uint32_t lock_at(uint32_t t, uint32_t p, uint32_t k, uint32_t r)
+static uint32_t lock_at(uint32_t t, uint32_t p, uint32_t k, uint32_t r, uint32_t phase)
 {
     uint32_t i;
     for (i = 0; i < E.nlk; i++)
-        if (E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].at == k && E.lk[i].row == r)
+        if (E.lk[i].trk == t && E.lk[i].pat == p && (E.lk[i].at & ~ENG_JOIN) == (k & ~ENG_JOIN)
+            && E.lk[i].row == r && E.lk[i].phase == phase)
             return i;
     return E.nlk;
 }
@@ -8163,14 +8303,17 @@ static int lock_ok(uint32_t m, uint32_t j) { return m < E.nmod && E.node[m].type
 int eng_lock_get(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, int32_t *v)
 {
     uint32_t t, r, i;
-    if (!steps_inst(module) || !lock_ok(m, j))
+    uint32_t phase = j >> 5;
+    if (k & ENG_MOTION)
+        j &= 31u;
+    if (!steps_inst(module) || !lock_ok(m, j) || (k >= TRACK_STEPS && !(k & ENG_MOTION)))
         return 0;
     t = E.node[module].trk;
-    if ((r = lock_row(t, m, j)) == ENG_LOCK_TARGETS || (i = lock_at(t, p, k, r)) == E.nlk)
+    if ((r = lock_row(t, m, j)) == ENG_LOCK_TARGETS || (i = lock_at(t, p, k, r, phase)) == E.nlk)
         return 0;
     if (v)
         *v = E.lk[i].v;
-    return 1;
+    return 1 + !!(E.lk[i].at & ENG_JOIN);
 }
 int eng_locks_step(uint32_t module, uint32_t p, uint32_t k)
 {
@@ -8179,7 +8322,7 @@ int eng_locks_step(uint32_t module, uint32_t p, uint32_t k)
         return 0;
     t = E.node[module].trk;
     for (i = 0; i < E.nlk; i++)
-        n += E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].at == k;
+        n += E.lk[i].trk == t && E.lk[i].pat == p && (E.lk[i].at & 63u) == k;
     return (int)n;
 }
 /* lock i goes; when no lock is left on its row, the row goes and the rows after it move down */
@@ -8189,6 +8332,9 @@ static void lock_drop(uint32_t i)
     for (; i + 1u < E.nlk; i++)
         E.lk[i] = E.lk[i + 1u];
     E.nlk--;
+    /* Compaction can move a cached endpoint even on another track. */
+    for (i = 0; i < E.ntrk; i++)
+        E.trk_lkey[i] = -2;
     for (i = 0; i < E.nlk && E.lk[i].row != r; i++)
         ;
     if (i == E.nlk) {
@@ -8199,6 +8345,191 @@ static void lock_drop(uint32_t i)
             if (E.lk[i].row > r)
                 E.lk[i].row--;
     }
+}
+int eng_motion_stepped(uint32_t m, uint32_t j)
+{
+    return !lock_ok(m, j) || DEF_FIXED(E.node[m].type, j) || gl_stepped(&DEFS[E.node[m].type], j);
+}
+uint32_t eng_motion_pass(uint32_t module)
+{
+    const inst_t *it = steps_inst(module);
+    return it ? it->s.stp.loop : 0;
+}
+uint32_t eng_motion_phase(uint32_t module)
+{
+    const inst_t *it = steps_inst(module);
+    return it ? motion_phase(it) >> 7 : 0;
+}
+int eng_motion_get(uint32_t module, uint32_t m, uint32_t j, int32_t *value)
+{
+    uint32_t r;
+    if (!steps_inst(module) || (r = lock_row(E.node[module].trk, m, j)) == ENG_LOCK_TARGETS || !E.lt[r].on)
+        return 0;
+    *value = E.lt[r].v;
+    return 1;
+}
+void eng_motion_monitor(uint32_t module, uint32_t m, uint32_t j, int32_t value, int on)
+{
+    uint32_t t, r;
+    if (!steps_inst(module))
+        return;
+    t = E.node[module].trk;
+    r = lock_row(t, m, j);
+    if (r == ENG_LOCK_TARGETS)
+        return;
+    if (on) {
+        E.lt[r].v = value;
+        E.lt[r].on = LOCK_LIVE;
+    } else if (E.lt[r].on == LOCK_LIVE)
+        E.lt[r].on = 0;
+    E.trk_lkey[t] = -2;
+}
+/* An overdub can start and stop inside two different ramps. Sample the underlying motion, not a manual
+ * exception or the live monitor. At a cut, end the old ramp; at a resume, keep its remaining slope. */
+static int motion_edge(uint32_t r, uint32_t p, uint32_t len, uint32_t tick, uint32_t from, int cut, int32_t *v)
+{
+    const lock_t *a = 0, *b = 0;
+    uint32_t i, back = len, ahead = len;
+    for (i = 0; i < E.nlk; i++) {
+        const lock_t *l = &E.lk[i];
+        uint32_t t = motion_tick(l), d;
+        if (l->row != r || l->pat != p || !(l->at & ENG_MOTION) || t >= len)
+            continue;
+        d = motion_gap(t, tick, len);
+        if (d < back) { a = l; back = d; }
+        if (len - d < ahead) { b = l; ahead = len - d; }
+    }
+    if (!a || motion_tick(a) < from || (!cut && !back))
+        return 0;
+    *v = a->v;
+    if ((a->at & ENG_JOIN) && b && a != b) {
+        *v += (int32_t)(((int64_t)b->v - a->v) * back / (back + ahead));
+        return cut ? ENG_MOTION : ENG_MOTION | ENG_JOIN;
+    }
+    return !cut && back <= tick ? ENG_MOTION : 0;
+}
+
+static int motion_put(uint32_t mod, uint32_t p, lrow_t *x, uint32_t tick, uint32_t flags, int32_t v)
+{
+    return eng_lock_set(mod, p, (tick >> 3) | flags, x->mod[0], x->par[0] | (tick & 7u) << 5, 0, v, 1);
+}
+
+static uint32_t motion_length(uint32_t mod, uint32_t p)
+{
+    uint32_t len = p && p < ENG_PATTERNS ? E.pat_len[E.node[mod].trk][p] & ~ENG_LEN_8THS : 0u;
+    return (len ? len : (uint32_t)clampi(round_q16(eng_get_param(mod, STEPS_P_LEN)), 1, TRACK_STEPS)) * 8u;
+}
+
+static int motion_remove(uint32_t r, uint32_t p, uint32_t len, uint32_t first, uint32_t end, int cut);
+
+/* Leave the untouched tail in the pool, inaudible while latched. The first turn reserves any resume point.
+ * Moving it later can only reuse or free slots: we never write one point per passing step. */
+static int motion_trim(uint32_t mod, uint32_t p, uint32_t r, uint32_t end)
+{
+    lrow_t *x = &E.lt[r];
+    uint32_t from = x->punch & 1023u, len = motion_length(mod, p), edge = 0;
+    int32_t v;
+    int changed = 0;
+    if (end <= from)
+        return 0;
+    if (end < len)
+        edge = motion_edge(r, p, len, end, from, 0, &v);
+    if (from)
+        changed = motion_remove(r, p, len, from, end, 0);
+    if (edge && motion_put(mod, p, x, end, edge, v) < 0)
+        return -1;
+    if (!from) {
+        uint32_t tick = end - 1u, left = tick ? tick - 1u : len - 1u;
+        if (tick && motion_edge(r, p, len, 0, 0, 0, &v) && motion_put(mod, p, x, 0, ENG_MOTION | ENG_JOIN, v) < 0)
+            return -1;
+        if (motion_edge(r, p, len, left, 0, 1, &v) && motion_put(mod, p, x, left, ENG_MOTION, v) < 0)
+            return -1;
+    }
+    return changed;
+}
+
+int eng_motion_splice(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t tick)
+{
+    uint32_t r = lock_row(E.node[module].trk, m, j);
+    return r == ENG_LOCK_TARGETS ? 0 : motion_trim(module, p, r, tick + 1u);
+}
+
+void eng_motion_latch(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t tick)
+{
+    lrow_t *x = &E.lt[lock_row(E.node[module].trk, m, j)];
+    x->pass = (uint8_t)eng_motion_pass(module);
+    x->punch = (uint16_t)((p << 10) | (tick + 1u));
+    x->reached = (uint16_t)(tick + 1u);
+}
+
+int eng_motion_finish(uint32_t module, int recording)
+{
+    uint32_t r, t = E.node[module].trk;
+    int sync = -1;
+    for (r = 0; r < E.nlt; r++) {
+        lrow_t *x = &E.lt[r];
+        uint32_t p = x->punch >> 10;
+        if (x->trk != t || !x->punch || (recording && x->reached != UINT16_MAX))
+            continue;
+        if (motion_trim(module, p, r, x->reached))
+            sync = (int)p;
+        x->punch = 0;
+        E.trk_lkey[t] = -2;
+    }
+    return sync;
+}
+
+int eng_motion_clear(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t first, uint32_t end, int cut)
+{
+    uint32_t t, r;
+    int changed = 0;
+    if (!steps_inst(module))
+        return 0;
+    t = E.node[module].trk;
+    r = lock_row(t, m, j);
+    if (r == ENG_LOCK_TARGETS)
+        return 0;
+    if (cut && E.lt[r].punch && E.lt[r].punch >> 10 == p) {
+        /* An explicit erase takes over from a recording, not the other way around. */
+        changed = motion_trim(module, p, r, E.lt[r].reached);
+        E.lt[r].punch = 0;
+        E.trk_lkey[t] = -2;
+    }
+    return motion_remove(r, p, motion_length(module, p), first, end, cut) || changed;
+}
+
+static int motion_remove(uint32_t r, uint32_t p, uint32_t len, uint32_t first, uint32_t end, int cut)
+{
+    uint32_t t = E.lt[r].trk, rows = E.nlt, i, near = len + 1u, best = 0;
+    int changed = 0;
+    for (i = 0; i < E.nlk;) {
+        lock_t *l = &E.lk[i];
+        uint32_t q = motion_tick(l);
+        if (l->trk == t && l->pat == p && l->row == r && (l->at & ENG_MOTION) && q < len) {
+            if (first <= end ? q >= first && q < end : q >= first || q < end) {
+                if (!changed)
+                    undo_touch(t, p);
+                changed = 1;
+                lock_drop(i);
+                if (E.nlt != rows)
+                    return 1;
+                continue;
+            }
+            if (cut && q != first && motion_gap(q, first, len) < near) {
+                near = motion_gap(q, first, len);
+                best = i;
+            }
+        }
+        i++;
+    }
+    if (near <= len && (E.lk[best].at & ENG_JOIN)) {
+        if (!changed)
+            undo_touch(t, p);
+        E.lk[best].at &= (uint8_t)~ENG_JOIN;
+        E.trk_lkey[t] = -2;
+        changed = 1;
+    }
+    return changed;
 }
 void eng_locks_clear(uint32_t p)
 {
@@ -8213,15 +8544,19 @@ void eng_locks_clear(uint32_t p)
     for (i = 0; i < E.ntrk; i++)
         E.trk_lkey[i] = -2;
 }
-int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, const uint8_t *also, int32_t v, int on)
+int (eng_lock_set)(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, const uint8_t *also, int32_t v, int on)
 {
     uint32_t t, r, i, n = 0;
-    if (!steps_inst(module) || !lock_ok(m, j) || p >= ENG_PATTERNS || k >= TRACK_STEPS)
+    uint32_t phase = j >> 5;
+    if (k & ENG_MOTION)
+        j &= 31u;
+    if (!steps_inst(module) || p >= ENG_PATTERNS || k > 255u || phase > 7u
+        || !lock_ok(m, j) || (k & ENG_MOTION ? DEF_FIXED(E.node[m].type, j) || ((k & ENG_JOIN) && eng_motion_stepped(m, j)) : k >= TRACK_STEPS))
         return -1;
     t = E.node[module].trk;
     undo_touch(t, p);
     r = lock_row(t, m, j);
-    i = r == ENG_LOCK_TARGETS ? E.nlk : lock_at(t, p, k, r);
+    i = r == ENG_LOCK_TARGETS ? E.nlk : lock_at(t, p, k, r, phase);
     E.trk_lkey[t] = -2;                          /* (applied again after the track's next block) */
     if (!on) {
         if (i == E.nlk)
@@ -8230,6 +8565,7 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
         return 0;
     }
     if (i < E.nlk) {
+        E.lk[i].at = (uint8_t)k;
         E.lk[i].v = v;
         return 0;
     }
@@ -8242,6 +8578,7 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
         x->trk = (uint8_t)t;
         x->n = 1;
         x->on = 0;
+        x->punch = 0;
         x->v = 0;
         x->mod[0] = (uint8_t)m;
         x->par[0] = (uint8_t)j;
@@ -8262,14 +8599,29 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
     E.lk[E.nlk].trk = (uint8_t)t;
     E.lk[E.nlk].pat = (uint8_t)p;
     E.lk[E.nlk].at = (uint8_t)k;
+    E.lk[E.nlk].phase = (uint8_t)phase;
     E.lk[E.nlk].row = (uint8_t)r;
     E.lk[E.nlk].v = v;
     E.nlk++;
     return 0;
 }
+int eng_lock_drop(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j) { return (eng_lock_set)(module, p, k, m, j, 0, 0, 0); }
+/* pattern p of track t, not made yet, takes pattern s's length, rate, swing and locks (D-1990) */
+static void pat_from(uint32_t t, uint32_t p, uint32_t s)
+{
+    uint32_t i, n = E.nlk;
+    E.pat_len[t][p] = E.pat_len[t][s];
+    E.pat_rate[t][p] = E.pat_rate[t][s];
+    for (i = 0; i < n && E.nlk < ENG_MAX_LOCKS; i++)
+        if (E.lk[i].trk == t && E.lk[i].pat == s) {
+            E.lk[E.nlk] = E.lk[i];
+            E.lk[E.nlk++].pat = (uint8_t)p;
+        }
+    E.trk_lkey[t] = -2;
+}
 int eng_locks_pattern(uint32_t module)
 {
-    uint32_t t, p, i, n;
+    uint32_t t, p, i, n, s;
     const uint32_t *w;
     if (!steps_inst(module))
         return -1;
@@ -8277,7 +8629,10 @@ int eng_locks_pattern(uint32_t module)
     p = E.trk_pat[t];
     if (E.pat_has[t] >> p & 1u)
         return (int)p;
-    n = (uint32_t)eng_pattern_notes(module, 0, &w);   /* the pattern made from pattern 1: its notes, then its locks */
+    s = TRK_P(t);
+    n = (uint32_t)eng_pattern_notes(module, s, &w);   /* the pattern made from the one it plays (pattern 1, or the one it
+                                                       * was picked from: trk_put_at brings that one's locks): its notes,
+                                                       * then its locks */
     {
         uint32_t copy[TRACK_NOTES_MAX];
         for (i = 0; i < n; i++)
@@ -8285,6 +8640,8 @@ int eng_locks_pattern(uint32_t module)
         if (!trk_put_at(t, p, copy, n))
             return -1;
     }
+    if (s)
+        return (int)p;
     n = E.nlk;
     for (i = 0; i < n && E.nlk < ENG_MAX_LOCKS; i++)
         if (E.lk[i].trk == t && E.lk[i].pat == 0u) {
@@ -8293,6 +8650,92 @@ int eng_locks_pattern(uint32_t module)
         }
     E.trk_lkey[t] = -2;
     return (int)p;
+}
+int eng_step_occupied(uint32_t module, uint32_t step)
+{
+    uint32_t t, s, i;
+    if (!steps_inst(module) || step >= TRACK_STEPS)
+        return 0;
+    t = E.node[module].trk;
+    if (steps_first(t, step) >= 0)
+        return 1;
+    s = TRK_P(t);
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].trk == t && E.lk[i].pat == s && E.lk[i].at == step)
+            return 1;
+    return 0;
+}
+/* The first edit of a pattern picked from s also needs room for the whole inherited slice. Check both
+ * pools before spending the undo. A step's words already have their pitch, condition and timing order:
+ * leave a gap at the new start rather than insertion-sorting the chord past the rest of the pattern. */
+__attribute__((noinline)) int eng_step_transfer(uint32_t module, uint32_t from, uint32_t to, int copy)
+{
+    uint32_t t, p, s, i, n, nw = 0, at = 0, nl = 0, locks = 0, total;
+    const uint32_t *src;
+    int len = eng_steps_len(module), taken = 0;
+    if (len < 0 || from >= (uint32_t)len || to >= (uint32_t)len)
+        return -3;
+    t = E.node[module].trk;
+    p = E.trk_pat[t];
+    s = TRK_P(t);
+    src = &E.trk_note[E.pat_first[t][s]];
+    n = PAT_N(t, s);
+    for (i = 0; i < n; i++) {
+        uint32_t k = NW_AT(src[i]);
+        nw += k == from;
+        at += k < to && (copy || k != from);
+        taken |= k == to;
+    }
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].trk == t && E.lk[i].pat == s) {
+            locks++;
+            nl += E.lk[i].at == from;            /* exact step byte excludes motion, even on the same row */
+            taken |= E.lk[i].at == to;
+        }
+    if (!nw && !nl)
+        return -3;
+    if (taken)
+        return 0;
+    total = n + (copy ? nw : 0u);
+    if (total > TRACK_NOTES_MAX || E.nnotes + total - (p == s ? n : 0u) > ENG_MAX_NOTES)
+        return -1;
+    if (locks + (copy ? nl : 0u) > ENG_PAT_LOCKS || E.nlk + (p != s ? locks : 0u) + (copy ? nl : 0u) > ENG_MAX_LOCKS)
+        return -2;
+
+    undo_touch(t, p);
+    if (p != s)
+        pat_from(t, p, s);
+    if (nw || p != s) {
+        uint32_t w[TRACK_NOTES_MAX], left = 0, right = at + nw;
+        for (i = 0; i < n; i++) {
+            uint32_t x = src[i];
+            if (NW_AT(x) == from) {
+                uint32_t y = (x & ~63u) | to;
+                if (NW_VEL(x) && !eng_note_drone(x))
+                    y = (y & ~ENG_NOTE_WRAP) | (to + NW_LEN(x) > (uint32_t)len ? ENG_NOTE_WRAP : 0u);
+                w[at++] = y;
+                if (!copy)
+                    continue;
+            }
+            w[NW_AT(x) < to ? left++ : right++] = x;
+        }
+        (void)pat_put(t, p, w, total);
+    }
+    if (nl) {
+        uint32_t end = E.nlk;
+        for (i = 0; i < end; i++) {
+            lock_t *l = &E.lk[i];
+            if (l->trk != t || l->pat != p || l->at != from)
+                continue;
+            if (copy) {
+                E.lk[E.nlk] = *l;                /* retain the row, including every extra parameter */
+                l = &E.lk[E.nlk++];
+            }
+            l->at = (uint8_t)to;
+        }
+        E.trk_lkey[t] = -2;
+    }
+    return (nw || p != s) | ((nl || (p != s && locks)) << 1);
 }
 /* pattern p's locks on steps 0..len-1 moved d steps round them (a track's shift, D-848: track.ts rotateLocks); those from
  * len on stay */
@@ -8304,8 +8747,10 @@ void eng_locks_shift(uint32_t module, uint32_t p, uint32_t len, int32_t d)
     t = E.node[module].trk;
     undo_touch(t, p);
     for (i = 0; i < E.nlk; i++)
-        if (E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].at < len)
-            E.lk[i].at = (uint8_t)((((int32_t)E.lk[i].at + d) % (int32_t)len + (int32_t)len) % (int32_t)len);
+        if (E.lk[i].trk == t && E.lk[i].pat == p && (E.lk[i].at & 63u) < len) {
+            int32_t k = E.lk[i].at & 63u;
+            E.lk[i].at = (uint8_t)((E.lk[i].at & 192u) | (uint32_t)(((k + d) % (int32_t)len + (int32_t)len) % (int32_t)len));
+        }
     E.trk_lkey[t] = -2;
 }
 int eng_locks_list(uint32_t module, uint32_t p, uint8_t *out, uint32_t cap)
@@ -8322,7 +8767,7 @@ int eng_locks_list(uint32_t module, uint32_t p, uint8_t *out, uint32_t cap)
             uint8_t *o = out + 7u * n;
             o[0] = l->at;
             o[1] = E.lt[l->row].mod[0];
-            o[2] = E.lt[l->row].par[0];
+            o[2] = (uint8_t)(E.lt[l->row].par[0] | l->phase << 5);
             o[3] = (uint8_t)l->v;
             o[4] = (uint8_t)((uint32_t)l->v >> 8);
             o[5] = (uint8_t)((uint32_t)l->v >> 16);
@@ -8393,7 +8838,7 @@ int eng_locks_record(uint8_t *out, uint32_t cap)
                 if (l->trk != t || l->pat != p)
                     continue;
                 PUT(l->at);
-                PUT(idx[l->row]);
+                PUT(idx[l->row] | l->phase << 5);
                 PUT(l->v);
                 PUT((uint32_t)l->v >> 8);
                 PUT((uint32_t)l->v >> 16);
@@ -8409,7 +8854,9 @@ int eng_locks_record(uint8_t *out, uint32_t cap)
  * kept as they were before it (the struct `undo`, beside E). An entry: h0 = track | pattern << 8 | had << 14 | its own
  * length << 16 | its rate byte << 24; h1 = words | rows << 9 | locks << 15; the words; each row its locks use (its rank
  * among the track's rows | pairs << 8 | module << 16 | parameter << 24, then its further pairs, two to a word); each
- * lock (step | its row's place among the entry's rows << 8, then its value) */
+ * lock (step | its row's place among the entry's rows << 8, then its value). A song's entry (its edits on the FM-1's SONG
+ * page): h0 = UNDO_SONG | song << 8 | its length << 16; h1 = words; its entries' pattern bytes, then their shifts, four to
+ * a word */
 static uint32_t undo_size(const uint32_t *e)
 {
     uint32_t at = 2u + (e[1] & 511u), r;
@@ -8433,11 +8880,45 @@ static uint32_t undo_locks(uint32_t t, uint32_t p)
         n += E.lk[i].trk == t && E.lk[i].pat == p;
     return n;
 }
-/* track t's pattern p as it is now into d (cap words): the words written, 0 when they do not fit */
+/* song s's entries (UNDO_SONG) as they are now into d (cap words): the words written, 0 when they do not fit */
+static uint32_t undo_song_capture(uint32_t *d, uint32_t cap, uint32_t s)
+{
+    uint32_t n = E.song_n[s], nw = (2u * n + 3u) / 4u, i;
+    if (!d || 2u + nw > cap)
+        return 2u + nw > cap ? 0u : 2u + nw;
+    d[0] = UNDO_SONG | s << 8 | n << 16;
+    d[1] = nw;
+    for (i = 0; i < nw; i++)
+        d[2u + i] = 0;
+    for (i = 0; i < n; i++) {
+        d[2u + i / 4u] |= (uint32_t)E.song_pat[s][i] << 8u * (i & 3u);
+        d[2u + (n + i) / 4u] |= (uint32_t)(uint8_t)E.song_shift[s][i] << 8u * ((n + i) & 3u);
+    }
+    return 2u + nw;
+}
+/* .. put back (undo_restore) */
+static void undo_song_put(const uint32_t *e)
+{
+    uint32_t s = e[0] >> 8 & 7u, n = e[0] >> 16 & 127u, i;
+    E.song_n[s] = (uint8_t)n;
+    for (i = 0; i < n; i++) {
+        E.song_pat[s][i] = (uint8_t)(e[2u + i / 4u] >> 8u * (i & 3u));
+        E.song_shift[s][i] = (int8_t)(e[2u + (n + i) / 4u] >> 8u * ((n + i) & 3u));
+    }
+    if (E.song == s + 1u && sw_k >= (int32_t)n)  /* (an entry cued past the song's end: no cue) */
+        sw_k = -1;
+}
+/* track t's pattern p as it is now into d (cap words): the words written, 0 when they do not fit.
+ * A pattern copy sizes a recording's other patterns with d = 0 before spending any undo space. */
 static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
 {
-    uint32_t has = (uint32_t)undo_had(t, p), nw = has ? PAT_N(t, p) : 0u, nl = undo_locks(t, p), nr = 0, need, i, k, r, at;
+    uint32_t has, nw, nl, nr = 0, need, i, k, r, at;
     uint8_t rows[ENG_LOCK_TARGETS];
+    if (t == UNDO_SONG)
+        return undo_song_capture(d, cap, p);
+    has = (uint32_t)undo_had(t, p);
+    nw = has ? PAT_N(t, p) : 0u;
+    nl = undo_locks(t, p);
     for (r = 0; r < E.nlt; r++) {                /* the rows its locks use, in their order */
         for (i = 0; i < E.nlk && !(E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].row == r); i++)
             ;
@@ -8447,8 +8928,8 @@ static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
     need = 2u + nw + 2u * nl;
     for (k = 0; k < nr; k++)
         need += 1u + E.lt[rows[k]].n / 2u;
-    if (need > cap)
-        return 0;
+    if (!d || need > cap)
+        return need > cap ? 0u : need;
     d[0] = t | p << 8 | has << 14 | (uint32_t)E.pat_len[t][p] << 16 | (uint32_t)E.pat_rate[t][p] << 24;
     d[1] = nw | nr << 9 | nl << 15;
     for (i = 0; i < nw; i++)
@@ -8467,35 +8948,53 @@ static uint32_t undo_capture(uint32_t *d, uint32_t cap, uint32_t t, uint32_t p)
         if (E.lk[i].trk == t && E.lk[i].pat == p) {
             for (k = 0; rows[k] != E.lk[i].row; k++)
                 ;
-            d[at++] = E.lk[i].at | k << 8;
+            d[at++] = E.lk[i].at | k << 8 | (uint32_t)E.lk[i].phase << 16;
             d[at++] = (uint32_t)E.lk[i].v;
         }
     return at;
 }
 /* a change to track t's pattern p is about to be made (trk_put_at, the P-lock edits): kept first while a change is open
  * (eng_undo_begin; its first throws the undo before away), else the undo goes when it holds that pattern */
-static void undo_touch(uint32_t t, uint32_t p)
+static uint8_t undo_songs;                       /* the change open is a song edit's (eng_undo_song_begin): songs join it */
+/* A copy can still be refused after writing the engine. It supplies the entry it kept before the write only
+ * once the binary accepts it, so a refusal never spends a previous undo or a take's undo space. */
+static void undo_keep(uint32_t t, uint32_t p, const uint32_t *before)
 {
     uint32_t w;
     if (p >= ENG_PATTERNS || !E.loaded)
         return;
+    if (t == UNDO_SONG && !undo_songs) {         /* (a song changed by anything else: as a pattern with no change open) */
+        if ((undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && undo_find(t, p))
+            undo.state = ENG_UNDO_NONE;
+        return;
+    }
     if (undo.open == 1u) {
         undo.open = 2u;
-        undo.n = 0;
+        undo.n = undo.extra = 0;
         undo.state = ENG_UNDO_UNDO;
     }
     if (undo.open == 2u) {
         if (undo.state != ENG_UNDO_UNDO || undo_find(t, p))
             return;
-        if ((w = undo_capture(&undo.w[undo.n], UNDO_WORDS - undo.n, t, p)))
-            undo.n = (uint16_t)(undo.n + w);
+        if (before) {
+            w = undo_size(before);
+            if (w > UNDO_WORDS - undo.extra - undo.n)
+                w = 0;
+            else
+                for (uint32_t i = 0; i < w; i++)
+                    undo.w[undo.n + i] = before[i];
+        } else
+            w = undo_capture(&undo.w[undo.n], UNDO_WORDS - undo.extra - undo.n, t, p);
+        if (w)
+            undo.n = (uint8_t)(undo.n + w);
         else {
             undo.state = ENG_UNDO_BIG;
-            undo.n = 0;
+            undo.n = undo.extra = 0;
         }
     } else if ((undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && undo_find(t, p))
         undo.state = ENG_UNDO_NONE;
 }
+static void undo_touch(uint32_t t, uint32_t p) { undo_keep(t, p, 0); }
 /* a row an entry keeps (its word w) back among track t's rows at its rank */
 static void undo_row_put(uint32_t t, const uint32_t *w)
 {
@@ -8519,6 +9018,7 @@ static void undo_row_put(uint32_t t, const uint32_t *w)
     x->trk = (uint8_t)t;
     x->n = (uint8_t)n;
     x->on = 0;
+    x->punch = 0;
     x->v = 0;
     x->mod[0] = (uint8_t)(w[0] >> 16);
     x->par[0] = (uint8_t)(w[0] >> 24);
@@ -8535,10 +9035,19 @@ static void undo_row_put(uint32_t t, const uint32_t *w)
 static void undo_restore(const uint32_t *s, uint32_t n)
 {
     uint32_t e, i, k, at, t, p;
-    for (e = 0; e < n; e += undo_size(&s[e]))   /* their locks now go (a row left with none goes too) */
-        for (t = s[e] & 255u, p = s[e] >> 8 & 63u, i = E.nlk; i-- > 0;)
+    for (e = 0; e < n; e += undo_size(&s[e])) {
+        uint32_t nw = s[e + 1u] & 511u;
+        t = s[e] & 255u;
+        p = s[e] >> 8 & 63u;
+        if (t == UNDO_SONG)
+            continue;
+        /* Restore slices that fit in place first. A growing track may need the last track's freed words. */
+        if (nw <= PAT_N(t, p))
+            (void)pat_put(t, p, &s[e + 2u], nw);
+        for (i = E.nlk; i-- > 0;)                /* their locks now go (a row left with none goes too) */
             if (E.lk[i].trk == t && E.lk[i].pat == p)
                 lock_drop(i);
+    }
     while (E.nlt < ENG_LOCK_TARGETS) {          /* their rows back, a track's lowest rank first */
         const uint32_t *best = 0;
         uint32_t bt = 0;
@@ -8557,9 +9066,14 @@ static void undo_restore(const uint32_t *s, uint32_t n)
         uint32_t nw = s[e + 1u] & 511u, nr = s[e + 1u] >> 9 & 63u, nl = s[e + 1u] >> 15 & 127u, rows = e + 2u + nw, j;
         t = s[e] & 255u;
         p = s[e] >> 8 & 63u;
-        (void)pat_put(t, p, &s[e + 2u], nw);
+        if (t == UNDO_SONG) {
+            undo_song_put(&s[e]);
+            continue;
+        }
+        if (nw > PAT_N(t, p))
+            (void)pat_put(t, p, &s[e + 2u], nw);
         if (!(s[e] >> 14 & 1u))
-            E.pat_has[t] &= ~((uint64_t)1u << p);
+            pat_unhas(t, p);
         E.pat_len[t][p] = (uint8_t)(s[e] >> 16);
         E.pat_rate[t][p] = (uint8_t)(s[e] >> 24);
         E.trk_lkey[t] = -2;
@@ -8574,17 +9088,27 @@ static void undo_restore(const uint32_t *s, uint32_t n)
             E.lk[E.nlk].trk = (uint8_t)t;
             E.lk[E.nlk].pat = (uint8_t)p;
             E.lk[E.nlk].at = (uint8_t)(s[at] & 255u);
+            E.lk[E.nlk].phase = (uint8_t)(s[at] >> 16);
             E.lk[E.nlk].row = (uint8_t)r;
             E.lk[E.nlk].v = (int32_t)s[at + 1u];
             E.nlk++;
         }
     }
 }
-void eng_undo_begin(int join)
+__attribute__((noinline)) void eng_undo_begin(int join)   /* (the main loop's alone, as eng_generation) */
 {
     undo.open = (uint8_t)(join && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_BIG) ? 2u : 1u);
 }
-void eng_undo_end(void) { undo.open = 0; }
+void eng_undo_song_begin(int join)
+{
+    eng_undo_begin(join);
+    undo_songs = 1;
+}
+void eng_undo_end(void)
+{
+    undo.open = 0;
+    undo_songs = 0;
+}
 int eng_undo_state(void) { return E.loaded ? undo.state : ENG_UNDO_NONE; }
 int eng_undo_swap(void)
 {
@@ -8596,9 +9120,11 @@ int eng_undo_swap(void)
     for (e = 0; e < undo.n; e += undo_size(&undo.w[e])) {   /* (what they are now kept after them: the redo) */
         t = undo.w[e] & 255u;
         p = undo.w[e] >> 8 & 63u;
-        notes += (undo.w[e + 1u] & 511u) - (undo_had(t, p) ? PAT_N(t, p) : 0u);
-        locks += (undo.w[e + 1u] >> 15 & 127u) - undo_locks(t, p);
-        if (ok && (w = undo_capture(&undo.w[at], UNDO_WORDS - at, t, p)))
+        if (t != UNDO_SONG) {
+            notes += (undo.w[e + 1u] & 511u) - (undo_had(t, p) ? PAT_N(t, p) : 0u);
+            locks += (undo.w[e + 1u] >> 15 & 127u) - undo_locks(t, p);
+        }
+        if (ok && (w = undo_capture(&undo.w[at], UNDO_WORDS - undo.extra - at, t, p)))
             at += w;
         else
             ok = 0;
@@ -8612,20 +9138,26 @@ int eng_undo_swap(void)
     }
     for (e = undo.n; e < at; e++)
         undo.w[e - undo.n] = undo.w[e];
-    undo.n = (uint16_t)(at - undo.n);
+    undo.n = (uint8_t)(at - undo.n);
     undo.state = undo.state == ENG_UNDO_UNDO ? ENG_UNDO_REDO : ENG_UNDO_UNDO;
     return 1;
 }
 int eng_undo_entry(uint32_t i, uint32_t *module, uint32_t *pat)
 {
     uint32_t e;
-    for (e = 0; E.loaded && e < undo.n; e += undo_size(&undo.w[e]))
+    for (e = 0; E.loaded && e < undo.n && (undo.w[e] & 255u) != UNDO_SONG; e += undo_size(&undo.w[e]))
         if (!i--) {
             *module = (uint32_t)eng_steps_module(undo.w[e] & 255u);
             *pat = undo.w[e] >> 8 & 63u;
             return undo_had(undo.w[e] & 255u, *pat);
         }
     return -1;
+}
+
+int eng_undo_song(void)
+{
+    return E.loaded && undo.n && (undo.state == ENG_UNDO_UNDO || undo.state == ENG_UNDO_REDO) && (undo.w[0] & 255u) == UNDO_SONG
+        ? (int)(undo.w[0] >> 8 & 7u) : -1;
 }
 
 int eng_steps_pos(uint32_t module)
@@ -8837,7 +9369,7 @@ static eng_mset_t steps_maps(uint32_t module)
         return s;
     for (i = 0; i < E.nmod; i++)
         if (E.node[i].type == T_DRUMMAP && (E.node[i].ksrc >= 2u && key_after(E.node[i].ksrc - 2u, module)))
-            s = mset_or(s, mset_one(i));
+            mset_put(&s, i);
     return s;
 }
 int eng_steps_drummap(uint32_t module)
@@ -9305,6 +9837,20 @@ static inline uint32_t osc_ph0(const inst_t *it)
     return (uint32_t)(((uint64_t)(uint32_t)EF(it, OSC_P_PHASE) * 11930465u) >> 16);
 }
 
+/* Reverse saw shares the saw loops. Negate the gain at the first multiply, before the right shift:
+ * for a stack this is each copy's blend weight, not the final level. FM needs the signed wave itself. */
+static inline void osc_saw_gain(int32_t *kind, int32_t *lvl, int32_t nu, int32_t *wq)
+{
+    if (*kind != 5)
+        return;
+    *kind = 2;
+    if (nu == 1)
+        *lvl = -*lvl;
+    else
+        for (int32_t j = 0; j < nu; j++)
+            wq[j] = -wq[j];
+}
+
 /* The plain oscillator with the analog shape (#673): any copy count, the sync input, a loop per wave. */
 static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint32_t n, int32_t kind, int32_t base, int32_t lvl,
                                               int32_t nu, const int32_t *doct, const int32_t *wq, const ana_t *a)
@@ -9322,7 +9868,6 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
 #define ANA_SAW(p, d, r) ana_saw(p, d, A, r)
 #define ANA_TRI(p, d, r) ((void)(r), ana_tri(p, A))
 #define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, r)) >> 1)
-#define ANA_REV(p, d, r) (-ana_saw(p, d, A, r))
 #define ANA_SQR(p, d, r) wave_square(p, d, A.pw, r)
 #define ANA_SYNC                                                                        \
             if (synced) {                       /* a rising edge on sync restarts the phases */ \
@@ -9376,7 +9921,6 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
         case 1: ANA_ONE(ANA_TRI) break;
         case 2: ANA_ONE(ANA_SAW) break;
         case 4: ANA_ONE(ANA_SHARK) break;
-        case 5: ANA_ONE(ANA_REV) break;
         default: ANA_ONE(ANA_SQR) break;
         }
     } else {
@@ -9384,14 +9928,12 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
         case 1: ANA_UNI(ANA_TRI) break;
         case 4: ANA_UNI(ANA_SHARK) break;
         case 2: ANA_UNI(ANA_SAW) break;
-        case 5: ANA_UNI(ANA_REV) break;
         default: ANA_UNI(ANA_SQR) break;
         }
     }
 #undef ANA_SAW
 #undef ANA_TRI
 #undef ANA_SHARK
-#undef ANA_REV
 #undef ANA_SQR
 #undef ANA_SYNC
 #undef ANA_ONE
@@ -9446,6 +9988,7 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
                 wq[j] = (int32_t)(((int64_t)w[j] << 16) / sum);
         }
         ana_init(&a, amt, it->s.osc.tol, ANALOG_DIP_SAMPLES_Q16, pw_q);
+        osc_saw_gain(&kind, &lvl, nu, wq);
         osc_ana(nd, it, n, kind, base, lvl, nu, doct, wq, &a);
         it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
         for (i = 0; i < 8; i++)
@@ -9557,6 +10100,7 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 wq[j] = (int32_t)(((int64_t)w[j] << 16) / sum);
         }
         uint32_t dts[5], (*rc)[2] = it->s.osc.rc;
+        osc_saw_gain(&kind, &lvl, nu, wq);
         if (nu == 1) {                                                      /* one phase: the wave picked once a block */
             uint32_t *r = rc[0];
             int32_t d0 = base + doct[0];
@@ -9583,7 +10127,6 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 case 1: OSC_PLAIN(wave_tri(phase)) break;
                 case 2: OSC_PLAIN(wave_saw(phase, dt, r)) break;
                 case 4: OSC_PLAIN(wave_shark(phase, dt, r)) break;
-                case 5: OSC_PLAIN(-wave_saw(phase, dt, r)) break;
                 default: OSC_PLAIN(wave_square(phase, dt, pw, r)) break;
                 }
                 s1 = n ? sync[n - 1] : s1;                                  /* (the unconnected sync input reads 0) */
@@ -9593,7 +10136,6 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 case 1: OSC_SYNC(wave_tri(phase)) break;
                 case 2: OSC_SYNC(wave_saw(phase, dt, r)) break;
                 case 4: OSC_SYNC(wave_shark(phase, dt, r)) break;
-                case 5: OSC_SYNC(-wave_saw(phase, dt, r)) break;
                 default: OSC_SYNC(wave_square(phase, dt, pw, r)) break;
                 }
             }
@@ -9614,7 +10156,6 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 #define OSC_SAW(p, d, r) wave_saw(p, d, r)
 #define OSC_SQR(p, d, r) wave_square(p, d, pw, r)
 #define OSC_SHARK(p, d, r) wave_shark(p, d, r)
-#define OSC_REVERSE(p, d, r) (-wave_saw(p, d, r))
 #define OSC_UNI(W)                                                                      \
             for (i = 0, lastp = pitch[0], mv = 1; i < n;) {                             \
                 uint32_t e_ = INC_END(i);                                               \
@@ -9651,7 +10192,6 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
             case 1: OSC_UNI(OSC_TRI) break;
             case 2: OSC_UNI(OSC_SAW) break;
             case 4: OSC_UNI(OSC_SHARK) break;
-            case 5: OSC_UNI(OSC_REVERSE) break;
             default: OSC_UNI(OSC_SQR) break;
             }
 #undef OSC_UNI
@@ -9660,7 +10200,6 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 #undef OSC_SAW
 #undef OSC_SQR
 #undef OSC_SHARK
-#undef OSC_REVERSE
             for (j = 0; j < 4; j++)
                 ph[j] = lph[j];
         }
@@ -13838,6 +14377,7 @@ static int steps_turn(inst_t *it, uint32_t t, uint32_t how)
             : E.trk_spos[t] + 1 >= (int32_t)E.song_n[s - 1u] ? 0u : (uint32_t)(E.trk_spos[t] + 1);
         E.trk_spos[t] = (int8_t)k;
         E.trk_pat[t] = (uint8_t)ENG_SONG_PAT(E.song_pat[s - 1u][k]);
+        E.trk_src[t] = 0;
         E.trk_shift[t] = E.trk_drum[t] ? 0 : E.song_shift[s - 1u][k];
         E.trk_q[t] = 0xFFu;
         it->s.stp.rep = (uint8_t)(ENG_SONG_REP(E.song_pat[s - 1u][k]) - 1u);
@@ -13847,7 +14387,7 @@ static int steps_turn(inst_t *it, uint32_t t, uint32_t how)
     }
     E.trk_shift[t] = 0;
     if (E.trk_q[t] != 0xFFu)
-        E.trk_pat[t] = E.trk_q[t];
+        pattern_take(t);
     E.trk_q[t] = 0xFFu;
     return 0;
 }
@@ -13882,7 +14422,7 @@ static uint32_t steps_lead(uint32_t p, uint32_t *node, int32_t *ht, uint32_t *as
             continue;
         it = &inst_pool[x->inst0];
         t = x->trk;
-        q = p >= ENG_PATTERNS ? TRK_P(t) : (E.pat_has[t] >> p & 1u) ? p : 0u;
+        q = p >= ENG_PATTERNS ? TRK_P(t) : (E.pat_has[t] >> p & 1u) ? p : E.trk_qsrc[t] ? TRK_P(t) : 0u;
         h = RATE_HT[steps_rate(t, q, EF(it, STEPS_P_RATE))];
         d = (uint32_t)(steps_cycle(q && (E.pat_len[t][q] & ~ENG_LEN_8THS) ? E.pat_len[t][q] & ~ENG_LEN_8THS : clampi(round_q16(EF(it, STEPS_P_LEN)), 1, TRACK_STEPS),
                                    clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)) * h);
@@ -14082,7 +14622,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     int32_t swi = ext ? -1 : sw_at;              /* (the switch: this track turns with the others, #1899) */
     uint32_t i, e8;
     if (E.trk_q[t] != 0xFFu && !E.running) {     /* stopped: a chosen pattern plays at once */
-        E.trk_pat[t] = E.trk_q[t];
+        pattern_take(t);
         E.trk_q[t] = 0xFFu;
     }
     len = steps_len(it, t);                      /* the pattern's own length and rate, else the track's (modules.ts shape) */
@@ -14351,19 +14891,28 @@ static int32_t steps_turn_at(const node_t *nd, uint32_t n, int32_t *cnt)
  * start's first step, which every track takes as its own (m_steps) */
 ENG_RARE int32_t steps_sw_at(uint32_t n)
 {
-    uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u];
+    uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u], rec = sw_rec, quiet, t;
     int32_t ht;
     sw_lead = steps_lead(ENG_PATTERNS, &node, &ht, &ask) ? (uint8_t)node : 0xFFu;
     sw_ask = (uint8_t)ask;
-    if (sw_lead == 0xFFu || (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0)
-        || !inst_pool[E.node[node].inst0].s.stp.run)
+    quiet = (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0);
+    if (sw_lead == 0xFFu || (quiet && !rec) || !inst_pool[E.node[node].inst0].s.stp.run)
         return -1;
     {
         int32_t c = 0, a = steps_turn_at(&E.node[node], n, &c);
+        if (rec && a >= 0) {                     /* (a take, D-1995: the longest track's pass ends in this block, and the
+                                                  * next begins with the pattern it waits for, else its own) */
+            t = E.node[node].trk;
+            sw_pass = ((sw_pass + 1u) & 0xFFu) | (uint32_t)(E.trk_q[t] != 0xFFu ? E.trk_q[t] : E.trk_pat[t]) << 8;
+        }
+        if (quiet)                               /* (a take only counts: the tracks loop on as they would) */
+            return -1;
         sw_cnt = (int8_t)c;
         return a;
     }
 }
+void eng_song_rec(int on) { sw_rec = (uint8_t)(on != 0); }
+uint32_t eng_song_passes(void) { return sw_pass; }
 /* play once (D-820): the sample of this block where the switch ends the last pass or song entry (-1 not in this block);
  * from there no track plays a note more (steps_fire) */
 static int32_t steps_once_at(void)
@@ -17904,7 +18453,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                     }
         }
         sw_at = -1;                                     /* the switch (#1899): where every track turns together this block */
-        if (ENG_RARELY(E.running && (E.song || sw_ask || once_st == 2u)))
+        if (ENG_RARELY(E.running && (E.song || sw_ask || once_st == 2u || sw_rec)))
             sw_at = (int16_t)steps_sw_at(n);
         else if (ENG_RARELY(!E.running))
             sw_k = -1;                                  /* (stopped: no entry cued, D-543's start from the first) */

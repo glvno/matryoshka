@@ -5,8 +5,8 @@ import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pa
 import { DEFS } from './modules';
 import { safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
-import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, VERSION, type BudgetStore, type LinkStore } from './patchbin';
-import { FNV0, fnv, PAYLOAD_MAX, storePlan, withLinks } from './pattern-store';
+import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, VERSION, type BudgetStore, type LinkStore } from './patchbin';
+import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
@@ -23,6 +23,7 @@ export function deviceLayoutKey(patch: Patch): string {
 import { FEATURE_DEVICE_SETTINGS, deviceSettingsFrame, parseDeviceSettings, deviceSettingsMoreFrame, parseDeviceSettingsMore, type DeviceSettings, FEATURE_MASTER_EQ, MASTER_EQ, masterEqFrame, parseMasterEq, type MasterEq, armsFrame, parseArmsNow, FEATURE_WIDE_ARMS, editorSkips, FEATURE_ARMS, FEATURE_LONG_PRESETS, FEATURE_PANEL_REPORT, parseKeysNow, parseGuideNow, type KeysNow, type PanelState, PRESET_VALUES_MAX, PRESET_VALUES_OLD, FEATURE_TEMPO, parseTempoNow, tempoFrame, RIG_STRUCTURE, sandboxFrame, FEATURE_SANDBOX, type SandboxPage, devicePresetName, parsePresetData, parsePresetEntry, parsePresetStored, presetDelFrame, presetGetFrame, presetPutFrame, presetsFrame, type DevicePresetEntry, muteFrame, trackFrames, parseTrack, parseLocksNow, type RawLock, patternFrame, songFrame, parsePatternNow, parseSongNow, focusFrame, liveFrame, transportFrame, attFrame, bypassFrame, chunkFrames, CMD, parseSlot, rangeFrame, slotEraseFrame, slotFrame, slotInfoFrame, slotCount, type SlotInfo, commitFrame, helloFrame, paramFrame, parse, parseAck, parseInfo, STATUS_TEXT, storeFrame, type Ack, type Info } from './protocol';
 import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD, parseLinkNow, parsePatEntry, parsePatStored, PAT_FULL, PAT_MISSING, PAT_OK, PAT_RANGE, PAT_STATUS, PAT_USED, patDelFrame, patPutFrames, patsFrame, readStoredPattern, type PatListItem, type StoredPatternEntry } from './protocol';
 import { deviceSettingsLimiterFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
+import type { LayoutKey } from './controls';
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
@@ -30,6 +31,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
+import { STATUS_SWITCH_WAITS, SWITCH_WAITS } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
@@ -237,6 +239,9 @@ export function sysexRefused(e: unknown): string {
     : `Web MIDI did not open: ${(e as Error | null)?.message ?? String(e)}`;
 }
 const ACK_TIMEOUT = 700;
+/** a refusal for a waiting palette switch this long after the last one begins another gesture, said again (the FM-1's
+ *  ui.c PAL_REFUSE_GAP_MS) */
+const SWITCH_WAITS_GAP = 600;
 const FLASH_TIMEOUT = 2500; // a flash sector erase and program
 const DRAWER_SWITCH_MS = 20000; // a rebuilt drawer switches in on the bar line while the transport runs: 12/8 at 20 BPM is 18 s
 const TRIES = 3;
@@ -281,7 +286,7 @@ export type DeviceEvent =
   | { kind: 'guide'; state: PanelState }
   /** the running patch's link of pattern `pattern` changed on the FM-1 (PAT_LINK_NOW, #901): the stored id (0 none) and its
    *  payload hash */
-  | { kind: 'link'; pattern: number; id: number; hash: number }
+  | { kind: 'link'; pattern: number; id: number; hash: number; referenceOnly?: boolean }
   /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-848): op 1 pattern `from` copied to `to`, op 2
    *  everything cleared, op 4 pattern `from` doubled, op 5 halved, op 6 a track's pattern shifted (protocol.ts
    *  PATTERN_OP); the editor runs it on its patch too */
@@ -637,10 +642,21 @@ export class DeviceLink {
         this.info = info;
         this.onEvent({ kind: 'info' });
       }
+      if (p?.cmd === CMD.ack && p.payload[2] === STATUS_SWITCH_WAITS) return this.switchWaits();
       // (an answer to this link's own COMMIT arrives within its tries: a second answer to a resent one is not another's)
       if (p?.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0 && performance.now() - this.ownCommit > ACK_TIMEOUT * (TRIES + 1))
         this.onEvent({ kind: 'committed' });
     };
+  }
+
+  /** when the last refusal for a waiting palette switch came (performance.now), 0 none */
+  private waitsAt = 0;
+  /** the FM-1 refused an edit: a palette switch waits for the bar line (an unasked ACK, STATUS_SWITCH_WAITS, D-2039). Said
+   *  once a gesture, as the FM-1's bar says it: again only after SWITCH_WAITS_GAP with no refusal */
+  private switchWaits(): void {
+    const t = performance.now(), quiet = !this.waitsAt || t - this.waitsAt > SWITCH_WAITS_GAP;
+    this.waitsAt = t;
+    if (quiet) this.onStatus(SWITCH_WAITS);
   }
 
   private request(frame: Uint8Array, match: (p: ReturnType<typeof parse>) => boolean, timeout = ACK_TIMEOUT, most = TRIES): Promise<NonNullable<ReturnType<typeof parse>>> {
@@ -773,6 +789,8 @@ export class DeviceLink {
    * sends this binary before it puts the next patch's patterns. Runs inside the serial queue.
    */
   private async storeFirst(patch: Patch, name: string): Promise<Sent> {
+    // A later sendChunks refusal would leave the patch's earlier patterns in the store.
+    if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
     const plan = storePlan(patch, await this.readPatterns(), name, this.spillsPatternOne && patternOneSpills(patch));
     const links = { ...plan.links };
     const inline: number[] = [];
@@ -1039,6 +1057,7 @@ export class DeviceLink {
 
   /** putPattern inside the serial queue: the PAT_STORED of its last chunk (or of the first one refused) */
   private putEntry(id: number, name: string, payload: Uint8Array, kept = false): Promise<{ id: number; status: number }> {
+    if (payload[0] === PAYLOAD_MOTION && (this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION) throw new Error(UPDATE_TO_SYNC);
     const frames = patPutFrames(id, name, payload, kept);
     return this.transfer(async () => {
       for (let i = 0; ; i++) {

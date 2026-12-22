@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* The font area (#602, docs/ledger/firmware-install.md D-184): the screen type's larger sizes (FONT_M .. FONT_T, about
- * 37 KB) live in 10 flash sectors outside the firmware, which the installer writes after the firmware, as it does the
- * factory region. The sectors (font_bc.h FA_SECTOR_LIST, tools/gen_font.py AREA_RUNS) are three runs: 0x93000 .. 0x96FFF
- * (never written before), 0xD0000 .. 0xD2FFF (the three lowest of the bank's old sectors, which the 1.26 layout of
- * slotstore.c leaves to the font area: sl_font_room) and 0xFC000 .. 0xFEFFF (Felucca's globals); the image's sector n is
- * the list's n. Never 0xE8000 / 0xE9000: the stock firmware's VM and Bluetooth address. The update loader never writes
- * them (it writes only the firmware's area below 0x93000), and an older firmware never reads them: it has its type
- * compiled in (1.25 and before may write bank records over 0xD0000 .. 0xD2FFF: the font is then refused at the next
- * boot and installed again).
+/* The font area (#602, docs/ledger/firmware-install.md D-184, D-195): the screen type's sizes but FONT_S (FONT_XS and
+ * FONT_M .. FONT_T, about 37 KB) live in 10 flash sectors outside the firmware, which the installer writes after the
+ * firmware, as it does the factory region. The sectors (font_bc.h FA_SECTOR_LIST, tools/gen_font.py AREA_RUNS) are three
+ * runs: 0x93000 .. 0x96FFF (never written before), 0xD0000 .. 0xD2FFF (the three lowest of the bank's old sectors, which
+ * the 1.26 layout of slotstore.c leaves to the font area: sl_font_room) and 0xFC000 .. 0xFEFFF (Felucca's globals); the
+ * image's sector n is the list's n. Never 0xE8000 / 0xE9000: the stock firmware's VM and Bluetooth address. The update
+ * loader never writes them (it writes only the firmware's area below 0x93000), and an older firmware never reads them: it
+ * has its type compiled in (1.25 and before may write bank records over 0xD0000 .. 0xD2FFF: the font is then refused at
+ * the next boot and installed again).
  *
  * The font area's second run is the font's only while the bank fits the 1.26 layout (48 slots): on an FM-1 whose bank
  * holds more patches the claim keeps an older layout whose bank owns those sectors, so the font is not taken (fa_scan)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The dev server's Flash tab installs this checkout's firmware, not the package the app bundles: firmware/matryoshka.json,
-// .fwsc and the screen font that goes with it (matryoshka-font.bin, #602) are answered with the firmware CI build of the
+// The dev server's Flash tab installs this checkout's firmware, not the packages the app bundles: firmware/matryoshka.json,
+// .fwsc (MODERN's), matryoshka-legacy.json and .fwsc (LEGACY's, D-1962) and the screen font that goes with it (matryoshka-font.bin, #602) are answered with the firmware CI build of the
 // checked-out commit (scripts/branch-firmware.mjs: never an older firmware), after emu:smoke passed on it (started on the
 // first request, about four minutes; the tab polls); the font is a 404 when the run has none. The published site and
 // `npm run build` are unchanged. MATRYOSHKA_BUNDLED_FIRMWARE=1 npm run dev serves the bundled one.
@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { download, findBuild, smoke, smokeState } from '../scripts/branch-firmware.mjs';
+import { download, findBuild, gateDir, smoke, smokeState } from '../scripts/branch-firmware.mjs';
 
 interface Build { id?: string; headSha?: string; sha: string; branch: string; same?: boolean; dirty: boolean; error?: string }
 
@@ -33,9 +33,11 @@ export function branchFirmware(): Plugin {
       if (process.env.MATRYOSHKA_BUNDLED_FIRMWARE) return;
       server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         const path = (req.url ?? '').split('?')[0];
-        const isJson = path.endsWith('/firmware/matryoshka.json');
+        // (each image's, D-1962: matryoshka.* MODERN's, matryoshka-legacy.* LEGACY's)
+        const own = /\/firmware\/(matryoshka(?:-legacy)?)\.(json|fwsc)$/.exec(path), stem = own?.[1] ?? 'matryoshka';
+        const isJson = own?.[2] === 'json';
         const isFont = path.endsWith('/firmware/matryoshka-font.bin');
-        if (!isJson && !isFont && !path.endsWith('/firmware/matryoshka.fwsc')) return next();
+        if (!own && !isFont) return next();
         try {
           const b = await build();
           const label = b.id
@@ -47,28 +49,33 @@ export function branchFirmware(): Plugin {
             return send(res, 409, 'text/plain', b.error ?? 'no build');
           }
           const dir: string = await download(b.id);
-          let state: string = smokeState(dir);
+          // Both images use the same font. A font request must not start a test of the other layout.
+          if (isFont) {
+            const font = join(dir, 'matryoshka-font.bin');
+            if (!existsSync(font)) return send(res, 404, 'text/plain', `run ${b.id} has no screen font`);
+            if (![stem, 'matryoshka-legacy'].some(name => smokeState(dir, name) === 'passed'))
+              return send(res, 409, 'text/plain', 'emu:smoke has not passed on this build');
+            return send(res, 200, 'application/octet-stream', readFileSync(font));
+          }
+          if (!existsSync(join(dir, `${stem}.json`))) return send(res, 404, 'text/plain', `run ${b.id} has no ${stem}.json`);
+          const log = join(gateDir(dir, stem), 'smoke.log');
+          let state: string = smokeState(dir, stem);
           if (state === 'none') {
-            void smoke(dir, true).then((ok: boolean) => server.config.logger.info(`[branch-firmware] emu:smoke ${ok ? 'passed' : 'FAILED'} on run ${b.id} (${join(dir, 'smoke.log')})`));
-            server.config.logger.info(`[branch-firmware] emu:smoke started on run ${b.id}`);
+            void smoke(dir, stem, true).then((ok: boolean) => server.config.logger.info(`[branch-firmware] emu:smoke ${ok ? 'passed' : 'FAILED'} on run ${b.id} (${log})`));
+            server.config.logger.info(`[branch-firmware] emu:smoke started on run ${b.id} (${stem})`);
             state = 'running';
           }
           if (isJson) {
-            const side = JSON.parse(readFileSync(join(dir, 'matryoshka.json'), 'utf8')) as { font?: string | number };
+            const side = JSON.parse(readFileSync(join(dir, `${stem}.json`), 'utf8')) as { font?: string | number };
             // (build.py names the font in hex; the Install panel takes the number, as sync-firmware.mjs writes it)
             if (typeof side.font === 'string') side.font = Number.parseInt(side.font, 16);
             const wait = state === 'running' ? 'emu:smoke is running on it (about four minutes); installing opens when it passes.'
-              : state === 'failed' ? `emu:smoke failed on this build: nothing to install (${join(dir, 'smoke.log')}; delete smoke.failed there to run it again).`
+              : state === 'failed' ? `emu:smoke failed on this build: nothing to install (${log}; delete smoke.failed there to run it again).`
               : undefined;
             return json(res, { ...side, dev: `dev server: ${label}`, ...(wait ? { wait } : {}) });
           }
           if (state !== 'passed') return send(res, 409, 'text/plain', 'emu:smoke has not passed on this build');
-          if (isFont) {
-            const font = join(dir, 'matryoshka-font.bin');
-            if (!existsSync(font)) return send(res, 404, 'text/plain', `run ${b.id} has no screen font`);
-            return send(res, 200, 'application/octet-stream', readFileSync(font));
-          }
-          return send(res, 200, 'application/octet-stream', readFileSync(join(dir, 'matryoshka.fwsc')));
+          return send(res, 200, 'application/octet-stream', readFileSync(join(dir, `${stem}.fwsc`)));
         } catch (e) {
           if (isJson) return json(res, { version: '?', product: '?', size: 0, sha256: '', dev: `dev server: ${(e as Error).message}`, wait: 'Nothing to install.' });
           return send(res, 500, 'text/plain', (e as Error).message);

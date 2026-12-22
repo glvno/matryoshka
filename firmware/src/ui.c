@@ -11,6 +11,26 @@
 #define C_TRACK 0x2145u                         /* a bar's empty part, a hot row (the panel colour) */
 #define C_HINT 0x6B6Du                          /* hint lines */
 
+/* shorter calls for the screen's code, the same drawing: lcd_fill in the night colour (C_BG) passes no colour (its fifth
+ * argument goes on the stack), with another constant colour and a constant height both in one argument; text_bc passes
+ * its two colours as one argument */
+static __attribute__((noinline)) void lcd_fill_bg(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { lcd_fill(x, y, w, h, C_BG); }
+static __attribute__((noinline)) void lcd_fill_hc(uint32_t x, uint32_t y, uint32_t w, uint32_t hc)
+{
+    lcd_fill(x, y, w, hc & 0xFFFFu, (uint16_t)(hc >> 16));
+}
+#define lcd_fill(x, y, w, h, c) (__builtin_constant_p(c) && (c) == C_BG ? lcd_fill_bg((x), (y), (w), (h)) \
+                                 : __builtin_constant_p(c) && __builtin_constant_p(h) && (h) < 65536u \
+                                 ? lcd_fill_hc((x), (y), (w), (uint32_t)(h) | (uint32_t)(uint16_t)(c) << 16) \
+                                 : (lcd_fill)((x), (y), (w), (h), (c)))
+static __attribute__((noinline)) uint32_t text_bc2(const font_t *f, uint32_t x, uint32_t y, const char *s, uint32_t fgbg, uint32_t field,
+                                                   uint32_t align)
+{
+    return text_bcn(f, x, y, s, -1, (uint16_t)fgbg, (uint16_t)(fgbg >> 16), field, align);
+}
+#define text_bc(f, x, y, s, fg, bg, field, align) \
+    text_bc2((f), (x), (y), (s), (uint32_t)(uint16_t)(fg) | (uint32_t)(uint16_t)(bg) << 16, (field), (align))
+
 #include "messages.h"                           /* the bar's, the toasts' and the footer's words */
 
 /* the panel state of the patch: the preset in the list, the module the knobs act on (SELECT turns it), its load error and name */
@@ -20,11 +40,12 @@ static const char *patch_label;
 #define PAGE_MENU 5u                            /* GLO: the settings menu (menu.c, #395), in areas of pages (#1861): the pages
                                                  * of settings are drawn as a device page (pages_ui.c menu_rows_page); INFO
                                                  * and GUIDE are a list and a text under the area's header */
-#define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw) */
+#define PAGE_ENV 9u                             /* ENV: the environment (#197, pages_ui.c env_draw); MODERN: TRACKS */
 static uint8_t page;                            /* 0: the device page, 5 the menu (6, GLO's own page, went into it: #395), 8 the SEQ page, 9 the environment,
                                                  * 11 the SONG page (seq_ui.c); (7, the legend, is gone: #114; 10, the preset list, too: #395) */
 static void seq_bar(void);
 static void seq_draw(int full);
+static void seq_frame(int whole, int foot);
 static void song_bar(void);                     /* the SONG page (seq_ui.c, #375) */
 static void song_draw(int full);
 static uint8_t booting = 1;                     /* the loading screen is up (main.c boot_step): the pages stay unseen */
@@ -38,7 +59,10 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
        MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_LIMITER, MR_BLUETOOTH, MR_ROW_PREVIEW, MR_TUNING, MR_TUN_OUT, MR_CLICK, MR_LINK, MR_FORGET,
-       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_COUNT };
+       MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_ASK, MR_BPM, MR_SWING_NOTE, MR_CLEAR_ALL, MR_COUNT };   /* (MR_ASK:
+                                         * ASK TO SAVE, D-908; MR_BPM: the tempo alone, MODERN's TIME >
+                                         * TEMPO K1; MR_SWING_NOTE and MR_CLEAR_ALL the track's second four on MODERN's TRACKS,
+                                         * seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
  * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
@@ -98,7 +122,21 @@ static struct {
     uint8_t ask_off;                    /* ASK TO SAVE at OFF (D-908): a patch change on the panel loads without SAVE CHANGES?
                                          * (help_ui.c ask_first), its unsaved changes dropped; 0 (ON) as made; kept in the
                                          * settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0};
+    uint8_t layout;                     /* the host tests' and the editor's Emu FM-1's controls layout (#552): 0 CLASSIC (LEGACY),
+                                         * 1 MODERN (controls.h CTL_LAYOUT_*: panel.c dispatches from its table, the hints, the
+                                         * held layers and the controls sheet are its own). A device image has one layout,
+                                         * FM1_LAYOUT (below), and no setting for it (D-194, D-1962) */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO, 0, 0, 2, 0, 0, 0, 0, 0, 0};
+#ifdef FM1_LAYOUT                              /* a device image (tools/build.py, D-1962): one layout, FM1_LAYOUT its index,
+                                                 * the other's paths and tables compiled out */
+#define ctl_modern (FM1_LAYOUT != 0)           /* the MODERN layout is the one in use */
+#define CTL_LAYOUT ((uint32_t)FM1_LAYOUT)      /* .. its index (controls.h CTL_LAYOUT_*) */
+#else                                          /* (the host tests and the Emu FM-1: both, cfg.layout picks) */
+#define ctl_modern (cfg.layout != 0u)
+#define CTL_LAYOUT ((uint32_t)cfg.layout)
+#endif
+static uint32_t lay_lock_bit;                  /* MODERN: the button (a matrix id's bit) whose layer is locked open (a layer
+                                                 * held + HOME, panel.c): it counts as held until HOME again or its tap, 0 none */
 /* FM-1 LINK (#595): link_on, this FM-1 leads, connecting out to another over Bluetooth (midi_ble.c, ble_link.h), OFF as
  * made; link_peer, the FM-1 it linked to last (ble_link.h): LINK_PEER_ON / LINK_PEER_RANDOM, then its address's three
  * lowest octets, all 0: none (FORGET). Both kept in the settings extension. In the pool, not in cfg: RAM has no room to
@@ -158,8 +196,11 @@ static void cfg_defaults(void)
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */
 static volatile uint8_t ui_dirty;               /* 1: the knob rows need a redraw, 2: the module changed too (title, picture) */
+/* the knob rows need a redraw (a module's change already asked for stays asked): one call, not the test at each place */
+static __attribute__((noinline)) void ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }
 static uint8_t ui_full;                         /* a patch was loaded: the whole screen (header too) at the next panel_draw */
 static uint32_t panel_held;                     /* the buttons held now, matrix ids as bits (main.c sets it from the HAL, panel.c) */
+static uint8_t perf_stage;                      /* ARP owns the black key lights while its panel shows */
 static int32_t octave;                          /* the keys' octave shift, -3..3 (OCT- / OCT+) */
 static uint32_t msg_until;                      /* a message in the top bar (SAVED ...) until this fm1_ms */
 /* the device test mode (#291): the last fm1_ms a key or knob came over the editor link (main.c m1_test_key / m1_test_turn),
@@ -179,7 +220,7 @@ static struct {
     uint32_t last, worst, n;
 } ui_time[UT_N];
 static uint32_t ui_time_t0[UT_N];
-static void ut_begin(uint32_t k) { ui_time_t0[k] = fm1_ticks(); }
+static __attribute__((noinline)) void ut_begin(uint32_t k) { ui_time_t0[k] = fm1_ticks(); }   /* (not inlined: smaller) */
 static void ut_end(uint32_t k)
 {
     uint32_t us = (fm1_ticks() - ui_time_t0[k]) / FM1_TICKS_PER_US;
@@ -213,6 +254,25 @@ static char *put(char *d, const char *s)
         *d++ = *s++;
     return d;
 }
+/* put, the text ended there: one call instead of a put and a 0 stored after it at each of ~150 places */
+static char *put0(char *d, const char *s)
+{
+    d = put(d, s);
+    *d = 0;
+    return d;
+}
+/* the end of the text at s (its 0); append: s after it, the text ended there (a put0 at its end) */
+static char *str_end(const char *s) { return (char *)(uintptr_t)s + str_len(s); }
+static char *append(char *d, const char *s) { return put0(str_end(d), s); }
+/* put(put(d, a), b), one call (put_ab0: the text ended after b, as put0) */
+static char *put_ab(char *d, const char *a, const char *b) { return put(put(d, a), b); }
+static char *put_ab0(char *d, const char *a, const char *b) { return put0(put(d, a), b); }
+/* the number v there, the text ended after it; its end: one call for a fmt_int into a buffer and a put of it */
+static char *put_int(char *d, int32_t v)
+{
+    fmt_int(d, v);
+    return str_end(d);
+}
 
 static char *pad(char *d, const char *start, uint32_t width)
 {
@@ -225,9 +285,7 @@ static char *pad(char *d, const char *start, uint32_t width)
 /* a poly group's part count: 1 PART / 4 PARTS */
 static char *put_parts(char *d, int32_t n)
 {
-    char num[12];
-    fmt_int(num, n);
-    d = put(d, num);
+    d = put_int(d, n);
     return put(d, n == 1 ? " PART" : " PARTS");
 }
 
@@ -235,15 +293,12 @@ static char *put_parts(char *d, int32_t n)
 static char *put_hundredths(char *d, int32_t x, int decimals)
 {
     int32_t a = x < 0 ? -x : x;
-    char num[12];
     if (x < 0)
         *d++ = '-';
     if (decimals == 0) {
-        fmt_int(num, (a + 50) / 100);
-        return put(d, num);
+        return put_int(d, (a + 50) / 100);
     }
-    fmt_int(num, a / 100);
-    d = put(d, num);
+    d = put_int(d, a / 100);
     *d++ = '.';
     if (decimals == 1) {
         *d++ = (char)('0' + (a / 10) % 10);
@@ -275,7 +330,7 @@ static char *put_value(char *d, const def_t *def, uint32_t j, int32_t q16)
         int64_t h = (int64_t)q16 * 100, x = (h + (h < 0 ? -32768 : 32768)) / 65536;   /* hundredths, rounded as put_num */
         if (x % 100 == 0) {
             fmt_int(d, (int32_t)(x / 100));
-            return d + str_len(d);
+            return str_end(d);
         }
     }
     return put_num(d, q16);
@@ -287,10 +342,8 @@ static char *seq_note_name(char *p, uint32_t n);        /* (seq_ui.c: C4 is note
  * NOTE and a note name, a ratio in hundredths) */
 static char *choice_put(char *d, uint32_t k, uint32_t i)
 {
-    char num[8];
     if (k == CH_RATIO) {
-        fmt_int(num, RATIO_X100[i] / 100u);
-        d = put(d, num);
+        d = put_int(d, RATIO_X100[i] / 100u);
         *d++ = '.';
         *d++ = (char)('0' + RATIO_X100[i] / 10u % 10u);
         *d++ = (char)('0' + RATIO_X100[i] % 10u);
@@ -298,8 +351,7 @@ static char *choice_put(char *d, uint32_t k, uint32_t i)
     }
     if (k == CH_SIDE) {
         if (i < 128u) {
-            fmt_int(num, (int32_t)i);
-            return put(put(d, "CC "), num);
+            return put_int(put(d, "CC "), (int32_t)i);
         }
         return seq_note_name(put(d, "NOTE "), i - 128u);
     }
@@ -413,9 +465,13 @@ static void ui_battery(int32_t sample, int host)
  * step held on a device page, seq_ui.c seq_lock_follow, #1213): a header and a footer of their own (pages_ui.c); the
  * other pages have the 20 px top bar */
 static uint8_t seq_lv;                          /* seq_ui.c: the SEQ page shows a device's real page for its held step's locks */
-static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv); }   /* (the menu: its area's header) */
+static int dev_like(void) { return page == 0u || page == PAGE_MENU || (page == 8u && seq_lv) || (page == PAGE_ENV && ctl_modern); }   /* (the menu:
+                                                 * its area's header; MODERN's ENV: the track's defaults, seq_ui.c vp_*) */
 static uint32_t page_bar_h(void);               /* pages_ui.c: the header's height (LK_HH) */
-static uint32_t bar_h(void) { return dev_like() ? page_bar_h() : BAR_H; }
+/* MODERN's sequencer pages (STEPS, SONG): the device page's header (H-A, D-1942: the track > its pattern) and footer
+ * around their own drawing */
+static int seq_headed(void) { return ctl_modern && ((page == 8u && !seq_lv) || page == 11u); }
+static uint32_t bar_h(void) { return dev_like() || seq_headed() ? page_bar_h() : BAR_H; }
 
 /* a top bar's ground, the whole width (on the device page the header's height: a message covers it) */
 static void bar_fill(uint16_t bg)
@@ -607,19 +663,80 @@ static const char *msg_then;                    /* a message that follows the on
 static uint32_t msg_then_ms;
 static uint8_t msg_wt_sine;                     /* the patch just loaded plays the sine for its Wavetable's frames (D-1475):
                                                  * main.c m1_engine_load sets it, panel_draw_now says so once the screen is drawn */
-static void ui_msg(const char *s, uint32_t ms)  /* a short message in the bar instead of the name */
+/* MODERN: the octave as the footer and STEPS' header show it while it is not 0: +1, -2 (D-1977) */
+static void oct_text(char *o)
+{
+    if (octave > 0)
+        *o++ = '+';
+    fmt_int(o, octave);
+}
+static uint8_t msg_x0;                          /* MODERN: the message has the header's columns from here on, the first
+                                                 * section staying (pages_ui.c msg_slot, D-1976); 0: the whole bar */
+static uint8_t msg_part;                        /* the header's draw after such a message: only what it took (head_draw) */
+static uint8_t msg_head;                        /* MODERN: the message is a note in the header's first section (ui_note) */
+static uint8_t msg_sig_due;                     /* MODERN: the header under the message is taken at the next draw (D-2042) */
+static int msg_slot(const char *s);
+/* A new message needs the header underneath it sampled even when the draw is deferred until the card closes. */
+static void msg_prepare(const char *s, uint32_t ms)
 {
     uint32_t i;
+    if (s != msg_text)                          /* (msg_text: the one on show put back after a full redraw, as it was) */
+        msg_head = 0;
+    msg_sig_due = 1;
     for (i = 0; s[i] && i < sizeof msg_text - 1u; i++)
         msg_text[i] = s[i];
     msg_text[i] = 0;
-    bar_text(msg_text, C_FG);
     msg_until = fm1_ms + ms;
+}
+static void ui_msg_ms(const char *s, uint32_t ms)   /* a short message in the bar instead of the name, for ms */
+{
+    msg_prepare(s, ms);
+    if (ctl_modern && msg_slot(msg_text))
+        return;
+    msg_x0 = 0;
+    bar_text(msg_text, C_FG);
+}
+/* ui_msg(s, ms): a message for a constant time goes through a shorter call, 1.5 s (most of them) with no time at all,
+ * another whole tenth of a second in tenths: a smaller argument at each of the firmware's ~150 messages */
+static __attribute__((noinline)) void ui_msg_ds(const char *s, uint32_t ds) { ui_msg_ms(s, ds * 100u); }
+static __attribute__((noinline)) void ui_msg15(const char *s) { ui_msg_ms(s, 1500u); }
+static __attribute__((noinline)) void ui_msg10(const char *s) { ui_msg_ms(s, 1000u); }
+#define ui_msg(s, ms) (__builtin_constant_p(ms) && (ms) == 1500u ? ui_msg15(s) \
+                       : __builtin_constant_p(ms) && (ms) == 1000u ? ui_msg10(s) \
+                       : __builtin_constant_p(ms) && (ms) % 100u == 0u && (ms) / 100u < 128u ? ui_msg_ds((s), (ms) / 100u) \
+                       : ui_msg_ms((s), (ms)))
+/* MODERN: a mute or a solo said where the track or row is named, the header's first section (BASS MUTED, KICK ON,
+ * D-1976; dim: muted): in the settings, the whole bar */
+static void ui_note(const char *s, int dim)
+{
+    msg_head = (uint8_t)(1 + dim);
+    put(msg_text, s)[0] = 0;
+    ui_msg(msg_text, 1200);
+}
+
+/* a palette switch waits for the bar line (#1196): the bar line loads another patch over the running one, so nothing edits
+ * it meanwhile (the owner 2026-12-20). 1: the edit is refused, and the bar says so once a gesture (a refused edit more than
+ * PAL_REFUSE_GAP_MS after the one before begins another; the loop's panel_status shows it: an input never draws, D-228);
+ * 0: no switch waits, the edit goes on */
+#define PAL_REFUSE_GAP_MS 600u
+static uint32_t pal_refused_ms;                 /* fm1_ms | 1 of the last refused edit, 0 none */
+static uint8_t pal_refused_due;                 /* the bar's message is due */
+static int pal_refuse(void)
+{
+    if (pal_next == PAL_NONE)
+        return 0;
+    if (!pal_refused_ms || fm1_ms - (pal_refused_ms & ~1u) > PAL_REFUSE_GAP_MS)
+        pal_refused_due = 1;
+    pal_refused_ms = fm1_ms | 1u;
+    return 1;
 }
 
 static void ui_msg_clear(void)
 {
+    msg_part = msg_x0 != 0u;
+    msg_x0 = 0;
     header_draw();
+    msg_part = 0;
 }
 
 /* the patch has an FX rack (format 66: an effect or an FX drawer; formats 55..65: the master FX bus): FX is the rack's
@@ -631,6 +748,8 @@ static int fx_rack(void) { return eng_rack_count() || eng_fx_count(); }
 static uint32_t panel_used(void)
 {
     uint32_t i, from, fp, to, tp, used = fx_rack() ? 1u : 0u;
+    if (ctl_modern)
+        return (1u << ENG_PANEL_BUTTONS) - 1u;
     int main = eng_find(T_FM1);
     for (i = 0; i < ENG_PANEL_BUTTONS; i++)
         if (eng_button_kind(i) != ENG_BTN_NOTHING)
@@ -663,11 +782,14 @@ static int panel_btn_job(uint32_t b)
 }
 
 static int fx_focus_effect(void);                   /* pages_ui.c: the device in focus is an effect in an FX drawer */
+static uint8_t seq_fill;                            /* (seq_ui.c: the fill, 1 held, 2 latched) */
 /* Format 55's verified Harmony Toggle shows enabled state even without an added FX rack. In a patch with an FX rack FX
  * is lit while an effect of an FX drawer is in focus. Older formats keep their bypass light; FX's sequencer contexts keep
  * their existing meaning. */
 static uint32_t panel_lights(void)
 {
+    if (ctl_modern)
+        return (seq_fill || (!page && fx_focus_effect())) | (perf_stage >= 2u ? 8u : 0u);
     uint32_t mask = eng_buttons_lit();
     if (eng_format() >= 55u && !sb_on && page != 8u && page != 11u) {
         const uint8_t *targets;
@@ -701,11 +823,15 @@ static void view_draw(int full)                 /* whichever page is showing */
         pg_plain = 0;
     if (page == PAGE_MENU && !menu_page())
         menu_draw(full);                        /* (INFO, GUIDE; a page of settings is drawn as a device page) */
-    else if (page == 8u && !seq_lv)
-        seq_draw(full);                         /* (its lock view: the device page, below) */
-    else if (page == 11u)
-        song_draw(full);
-    else if (page == PAGE_ENV)
+    else if ((page == 8u && !seq_lv) || page == 11u) {
+        if (page == 8u)
+            seq_draw(full);                     /* (its lock view: the device page, below) */
+        else
+            song_draw(full);
+        if (seq_headed())                       /* MODERN: the device page's header and footer (H-A) */
+            seq_frame(0, full);
+    }
+    else if (page == PAGE_ENV && !ctl_modern)
         env_draw(full);
     else if (sb_on && page == 0u)
         sandbox_draw(full);

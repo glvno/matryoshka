@@ -4,7 +4,7 @@
 // crossfade between them), so the two can be compared while playing. The displays (Scope screens, slider sources,
 // envelope dots, Steps playheads, live values) always show the browser engine.
 import { setStoredSample } from './adpcm';
-import { Engine } from './engine';
+import { Engine, type LiveLockEdit } from './engine';
 import { Fm1Engine, type Fm1Op } from './fm1-engine';
 import type { Patch, Range } from './patch';
 import type { SongEntry, StepNote } from './track';
@@ -52,6 +52,7 @@ export type HostMsg =
   | { t: 'button'; i: number; on: boolean }
   /** a Steps module's notes edited (#133), a Steps module muted */
   | { t: 'track'; id: number; notes: StepNote[] | undefined; pat?: number }
+  | ({ t: 'locks' } & LiveLockEdit)
   /** a DX7's voice edited (#1338, ModuleInst.voice as hex): its copies play it, no reload */
   | { t: 'voice'; id: number; voice: string }
   /** stored sample `num`'s pieces for the Sampler (D-1613; null: none), from Library > Samples (adpcm.ts setStoredSample) */
@@ -284,6 +285,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'tune') this.engine.setTuning(m.q16, true);
         else if (m.t === 'button') this.engine.setButton(m.i, m.on);
         else if (m.t === 'track') this.engine.setTrack(m.id, m.notes, m.pat);
+        else if (m.t === 'locks') this.engine.liveLocks(m);
         else if (m.t === 'voice') this.engine.setVoice(m.id, m.voice);
         else if (m.t === 'pattern') this.engine.setPattern(m.p);
         else if (m.t === 'song') this.engine.setSong(m.n);

@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isMatryoshkaProduct, productOf } from '../src/flasher/fm1pkg.js';
-import { REPO, ROOT, download, findBuild, smoke, smokeState, venvPython } from './branch-firmware.mjs';
+import { REPO, ROOT, download, findBuild, gateDir, smoke, smokeState, venvPython } from './branch-firmware.mjs';
 
 const VENV = join(ROOT, 'build/venv');
 const PY = join(VENV, 'bin/python');
@@ -90,11 +90,12 @@ if (!flag('--no-smoke') && given) {
   if (run('node', [join(ROOT, 'web/scripts/emu.mjs'), '--smoke', fw]) !== 0) fail('\nthe smoke test failed: nothing installed');
 } else if (!flag('--no-smoke')) {                          // (a CI build: its result is kept, for the Flash tab too)
   const dir = dirname(pkg);
-  const cached = smokeState(dir);
-  if (cached === 'passed') console.log('\nemu:smoke passed on this build before (build/flash/<run>/smoke.log)');
+  const stem = 'matryoshka'; // packagePath's CI image
+  const log = join(gateDir(dir, stem), 'smoke.log');
+  if (smokeState(dir, stem) === 'passed') console.log(`\nemu:smoke passed on this build before (${log})`);
   else {
     console.log(`\nemu:smoke on ${dir} (about four minutes; --no-smoke skips it)`);
-    if (!(await smoke(dir))) fail('\nthe smoke test failed: nothing installed (smoke.log next to the package)');
+    if (!(await smoke(dir, stem))) fail(`\nthe smoke test failed: nothing installed (${log})`);
   }
 }
 

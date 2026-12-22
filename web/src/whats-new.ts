@@ -12,6 +12,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.45': [
+    'Choose your FM-1 controls in the installer. Keep “Use legacy controls layout” ticked for the controls you know, or untick it for MODERN.',
+    'In MODERN, tap SEQ to open STEPS. Hold HOME to adjust an armed instrument without leaving the grid. SELECT picks the instrument and ALGO turns its pages.',
+    'Record a knob sweep in the editor or on the FM-1. When you stop turning, the value holds. To send a patch with a sweep, install firmware 1.45.',
+    'Update the factory sounds when prompted. They include the controls sheet for your layout.',
+  ],
   '1.44': [
     'Before a patch change on the FM-1 would drop unsaved changes it asks SAVE CHANGES?, and a dot before the patch\'s name shows them.',
     'Swing can move eighth notes (SWING NOTE 8THS), and in step record on the piano roll SEL + a key adds or deletes one note of a chord.',

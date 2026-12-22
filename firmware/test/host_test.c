@@ -326,11 +326,11 @@ int main(int argc, char **argv)
             fscanf(ev, "%d %d", &a, &b);
 #ifdef ENG_MSET_WORDS
             {
-                eng_mset_t s = mset_none();
+                eng_mset_t s = mset_none();     /* (the bits set here, as "arms" does: older engines' mset_* differ) */
                 if (a >= 0)
-                    s = mset_flip(s, (uint32_t)a);
-                if (b >= 0 && b != a)
-                    s = mset_flip(s, (uint32_t)b);
+                    s.w[a >> 5] |= 1u << (a & 31);
+                if (b >= 0)
+                    s.w[b >> 5] |= 1u << (b & 31);
                 eng_arm_mask(s);
             }
 #endif

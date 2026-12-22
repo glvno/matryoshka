@@ -171,11 +171,11 @@ static void sb_head(head_t *h)
  * and the editor's tempo ("--" when it sent none) */
 static void sb_foot(char *name, char *tempo)
 {
-    put(name, sb_have && (sb.flags & SB_UNSAVED) ? MSG_SANDBOX_EDITED : MSG_SANDBOX)[0] = 0;
+    put0(name, sb_have && (sb.flags & SB_UNSAVED) ? MSG_SANDBOX_EDITED : MSG_SANDBOX);
     if (sb_have && sb.tempo)
         fmt_int(tempo, (int32_t)sb.tempo);
     else
-        put(tempo, "--")[0] = 0;
+        put0(tempo, "--");
 }
 
 /* the header, whole (ui.c header_draw: a message's end) */
@@ -189,10 +189,10 @@ static void sandbox_card(void)
 {
     char t[40];
     text_bc(&FONT_L, 0, 74, "SANDBOX", P_GOLD, P_NIGHT, 240, TA_CENTER);
-    put(t, MSG_BROWSER_PLAYS)[0] = 0;
+    put0(t, MSG_BROWSER_PLAYS);
     fit(t, &FONT_S, 232u);
     text_bc(&FONT_S, 0, 112, t, P_INK, P_NIGHT, 240, TA_CENTER);
-    put(t, "KEYS AND KNOBS DRIVE IT FROM HERE")[0] = 0;
+    put0(t, "KEYS AND KNOBS DRIVE IT FROM HERE");
     fit(t, &FONT_S, 232u);
     text_bc(&FONT_S, 0, 132, t, P_DIM, P_NIGHT, 240, TA_CENTER);
 }
@@ -224,8 +224,8 @@ static void sandbox_draw(int full)
             b.used = (uint8_t)(sb.rows >> k & 1u);
             b.grid = 0;
             caps(b.name, sb.label[k], b.used ? str_len(sb.label[k]) : 0u, SB_LABEL);
-            put(b.num, b.used ? sb.value[k] : "")[0] = 0;
-            put(b.unit, b.used ? sb.unit[k] : "")[0] = 0;
+            put0(b.num, b.used ? sb.value[k] : "");
+            put0(b.unit, b.used ? sb.unit[k] : "");
             b.base = b.live = (uint32_t)sb.pos[k] * BAR_W / 255u;
             bar_layout(&b);
             row_bar(k, &b);

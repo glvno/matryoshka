@@ -33,8 +33,20 @@ import { releasedFactoryHas } from './released-factory-names';
 import { packedListC } from './factory-lz';
 import { patternCasesHeader } from './pattern-vectors';
 import { adpcmCasesHeader } from './adpcm-vectors';
-import { helpSection, helpSig, helpSigs, helpText } from './help-section';
+import { helpSection, helpSig, helpSigs, helpText, type HelpText } from './help-section';
 import { radioAt, radioSection } from './radio-section';
+import { readProof, staleProof } from './controls-chart/proof';
+
+// MODERN's controls.h only from a chart the join check proved at 3 held (D-1964): a changed chart needs its proof record
+// first (npm run chart-join -- --stamp); a record with problems is written out, with what it found (the release gate,
+// D-1780, refuses it)
+{
+  const record = readProof();
+  const stale = staleProof(record);
+  if (stale) throw new Error(`export-defs: ${stale}. Prove MODERN's chart first: npm run chart-join -- --stamp (every group, 3 held), then commit src/controls-chart/proof.json`);
+  const found = record?.problems ?? [];
+  if (found.length) console.warn(`export-defs: MODERN's proof record lists ${found.length} problems (the release gate refuses them, D-1780):\n  ${found.join('\n  ')}`);
+}
 const FACTORY_PRESETS = [...factoryPresets(), ...factoryRackPresets()];
 
 const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -244,7 +256,7 @@ w('    uint8_t stretch;        /* 1: a parameter reaches past its max (ParamDef.
 w('    uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group\'s mix weighs (engine.c para_w) */');
 w('    uint16_t name;          /* its name\'s place in DEF_NAMES (def_name) */');
 w('    const uint8_t *pkind;   /* per parameter its kind, the place of its range, default, knob click, step, log and unit in the');
-w('                             * PAR_ rows (def_pmin .. def_punit), or 0: no parameters */');
+w('                             * PAR_KINDS (def_pmin .. def_punit), or 0: no parameters */');
 w('    const char *pname;      /* the parameters\' names, upper case, packed: one after another, each NUL-ended (def_pname) */');
 w('    const uint8_t *inname;  /* per input its name\'s place in DEF_INNAMES (def_inname), or 0: no inputs */');
 w('    const uint8_t *pchoice; /* per parameter its choice list (0: not a choice; CH_NOTE .. CH_RATIO: one ui.c choice_put');
@@ -253,16 +265,17 @@ w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appe
 w('                             * older format holds fewer (engine.c eng_npar) */');
 w('} def_t;');
 w('/* parameter j\'s range, Q16.16 */');
-w('#define def_pmin(d, j) PAR_MIN[(d)->pkind[j]]');
-w('#define def_pmax(d, j) PAR_MAX[(d)->pkind[j]]');
+w('#define def_kind(d, j) PAR_KINDS[(d)->pkind[j]]');
+w('#define def_pmin(d, j) DEF_VALS[def_kind(d, j).lo]');
+w('#define def_pmax(d, j) DEF_VALS[def_kind(d, j).hi]');
 w('/* the most parameter j of def d takes: its stretch past its max (ParamDef.top), else its max */');
-w('#define DEF_TOP(d, j) PAR_TOP[(d)->pkind[j]]');
+w('#define DEF_TOP(d, j) DEF_VALS[def_kind(d, j).top]');
 w('/* 1: a logarithmic parameter, 2: logarithmic and bent (the filter cutoff), 0: linear */');
-w('#define def_plog(d, j) PAR_LOG[(d)->pkind[j]]');
+w('#define def_plog(d, j) def_kind(d, j).curve');
 w('/* parameter j\'s default, knob click and step (the editor\'s ParamDef.step, the least a fine knob click moves), Q16.16 */');
-w('#define def_pdef(d, j) DEF_VALS[PAR_DEF[(d)->pkind[j]]]');
-w('#define def_pinc(d, j) DEF_VALS[PAR_INC[(d)->pkind[j]]]');
-w('#define def_pstep(d, j) DEF_VALS[PAR_STEP[(d)->pkind[j]]]');
+w('#define def_pdef(d, j) DEF_VALS[def_kind(d, j).initial]');
+w('#define def_pinc(d, j) DEF_VALS[def_kind(d, j).inc]');
+w('#define def_pstep(d, j) DEF_VALS[def_kind(d, j).step]');
 {
   // the rows set when a patch loads (ParamDef.fixed): no knob, preset, input or edit moves them while it plays
   const fixed = TYPE_ORDER.flatMap((t) => DEFS[t].params.filter((p) => p.fixed).map((p) => `((t) == T_${up(t)} && (j) == ${up(t)}_P_${up(p.name)})`));
@@ -322,14 +335,13 @@ const inc = (p: ParamDef): number => {
   const step = p.step ?? 0, c = Math.max(step, (p.max - p.min) / 100);
   return step >= 1 && Number.isInteger(step) ? Math.max(1, Math.round(c / step)) * step : c;
 };
-// the defaults, knob clicks and steps are a byte each: the place of the Q16.16 value in DEF_VALS, the few distinct ones
-// (#1904: 4,188 B of 32-bit rows became 1,047 B and a table of 84 values)
-const VALS = [...new Set(TYPE_ORDER.flatMap((t) => DEFS[t].params.flatMap((p) => [p.default, inc(p), p.step ?? 0].map(toQ16))))].sort((a, b) => a - b);
-if (VALS.length > 256) throw new Error('PAR_DEF, PAR_INC and PAR_STEP number their values in 8 bits');
-const val = (v: number): number => VALS.indexOf(toQ16(v));
-// a parameter's kind: its min, max, top, default, knob click, step, log and unit, written once in the PAR_ rows for every
-// parameter that has the same (#1904: 349 parameters have 153 kinds; 3,080 B of 32-bit range rows, the byte rows and
-// eight def_t pointers per type became a byte per parameter and the kinds)
+// Number each distinct fixed-point value once, including the range endpoints. Each kind then fits in eight bytes.
+const values = new Map<number, number>();
+const val = (v: number): number => {
+  const q = toQ16(v);
+  if (!values.has(q)) values.set(q, values.size);
+  return values.get(q)!;
+};
 const units = new Map<string, number>([['', 0]]);                  // DEF_UNITS: 0 is none
 const unitOf = (p: ParamDef): number => {
   const u = (p.unit ?? '').toUpperCase();
@@ -339,7 +351,7 @@ const unitOf = (p: ParamDef): number => {
 const kinds = new Map<string, number>();
 const kindRows: number[][] = [];
 const kindOf = (p: ParamDef): number => {
-  const k = [toQ16(p.min), toQ16(p.max), toQ16(p.top ?? p.max), val(p.default), val(inc(p)), val(p.step ?? 0), p.log ? (p.bend ? 2 : 1) : 0, unitOf(p)];
+  const k = [val(p.min), val(p.max), val(p.top ?? p.max), val(p.default), val(inc(p)), val(p.step ?? 0), p.log ? (p.bend ? 2 : 1) : 0, unitOf(p)];
   const key = k.join(',');
   if (!kinds.has(key)) { kinds.set(key, kindRows.length); kindRows.push(k); }
   return kinds.get(key)!;
@@ -389,27 +401,21 @@ for (const t of TYPE_ORDER) {
   if (ch.some((c) => c)) w(`static const uint8_t ${up(t)}_CH[] = {${ch.join(', ')}};`);
 }
 if (CODED.length + 1 + stored.length > 256) throw new Error('def_t pchoice numbers the choice lists in 8 bits');
-if (units.size > 256 || innames.size > 256) throw new Error('PAR_UNIT and def_t inname number the units and the input names in 8 bits');
+if (units.size > 256 || innames.size > 256) throw new Error('Parameter units and input names are numbered in 8 bits');
 if (kindRows.length > 256) throw new Error('def_t pkind numbers the parameter kinds in 8 bits');
-w('/* the Q16.16 values of the parameters\' defaults, knob clicks and steps (PAR_DEF, PAR_INC, PAR_STEP) */');
-w(`static const int32_t DEF_VALS[${VALS.length}] = {${VALS.join(', ')}};`);
-w('/* the parameter kinds (def_t pkind): min, max and top, Q16.16; default, knob click and step, each the place of its value in');
-w(' * DEF_VALS; log (def_plog); unit, its place in DEF_UNITS (0: none) */');
-const kindCol = (c: number): string => kindRows.map((k) => k[c]).join(', ');
-w(`static const int32_t PAR_MIN[${kindRows.length}] = {${kindCol(0)}};`);
-w(`static const int32_t PAR_MAX[${kindRows.length}] = {${kindCol(1)}};`);
-w(`static const int32_t PAR_TOP[${kindRows.length}] = {${kindCol(2)}};`);
-w(`static const uint8_t PAR_DEF[${kindRows.length}] = {${kindCol(3)}};`);
-w(`static const uint8_t PAR_INC[${kindRows.length}] = {${kindCol(4)}};`);
-w(`static const uint8_t PAR_STEP[${kindRows.length}] = {${kindCol(5)}};`);
-w(`static const uint8_t PAR_LOG[${kindRows.length}] = {${kindCol(6)}};`);
-w(`static const uint8_t PAR_UNIT[${kindRows.length}] = {${kindCol(7)}};`);
+if (values.size > 256) throw new Error('Parameter kinds number their fixed-point values in 8 bits');
+w('/* One row per distinct parameter kind. The first six fields index DEF_VALS (Q16.16), the last indexes DEF_UNITS. */');
+w(`static const int32_t DEF_VALS[${values.size}] = {${[...values.keys()].join(', ')}};`);
+w('typedef struct { uint8_t lo, hi, top, initial, inc, step, curve, unit; } par_kind_t;');
+w(`static const par_kind_t PAR_KINDS[${kindRows.length}] = {`);
+for (const row of kindRows) w(`    {${row.join(', ')}},`);
+w('};');
 w('/* the input names, upper case, packed (def_t inname) */');
 w(`static const char DEF_INNAMES[] = ${packed([...innames.keys()])};`);
-w('/* the units, packed (PAR_UNIT: 0 is none) */');
+w('/* the units, packed (0 is none) */');
 w(`static const char DEF_UNITS[] = ${packed([...units.keys()])};`);
 w('/* parameter j\'s unit\'s place in DEF_UNITS (0: none), and its name ("": none) */');
-w('#define def_punit_n(d, j) PAR_UNIT[(d)->pkind[j]]');
+w('#define def_punit_n(d, j) def_kind(d, j).unit');
 w('#define def_punit(d, j) def_nth(DEF_UNITS, def_punit_n(d, j))');
 w('/* the stored choice lists, packed, each ended by an empty name; list k from CH_STORED at CHOICE_AT[k - CH_STORED] */');
 {
@@ -663,19 +669,27 @@ const tier = buildRegion({ kind: KIND_TIER, set: setId, version, released: [], c
 // It ends with the radio section (radio-section.ts: the Bluetooth radio's start-up program, firmware 1.38, D-1374), today's
 // HELP section (help-section.ts: the controls sheet's and the GUIDE's words, firmware 1.36, D-1466) and the boot logo
 // (tools/gen_splash.py: firmware 1.35's loading screen), all outside the set's fingerprint
-const helpNow = helpText();
-const region = buildRegion({
+// One firmware image per controls layout, each with its own factory region (D-1962): the same set, only the HELP section
+// differs, holding that layout's controls sheet alone (help-section.ts helpText). MODERN's is matryoshka-factory.bin,
+// LEGACY's matryoshka-factory-legacy.bin (tools/build.py LAYOUTS); the host tests build both layouts and read a region with
+// both layouts' sheets (test/factory_region.h), which no FM-1 gets. That region leaves the boot logo out, so both sheets
+// fit; the loading screen's tests read the logo from the MODERN image (firmware/test/ui_preview.c preview_logo_region)
+const splashLogo = new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url)));
+const regionWith = (help: HelpText, logo?: Uint8Array): Uint8Array => buildRegion({
   kind: KIND_REGION, set: setId, version, released: imageReleased([...regionIndexes, ...otherIndexes]), minFormat: FORMAT_1_30,
   copies: imageCopies([...regionPatches, ...otherPatches], releasedCopies), others: otherPatches,
   patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
-  help: [helpSection(helpNow)], radio: radioSection(),
-  logo: new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url))),
+  help: [helpSection(help)], radio: radioSection(), logo,
 });
-writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url), region);
+const helps = { modern: helpText('modern'), legacy: helpText('legacy'), both: helpText() };
+const images = { modern: regionWith(helps.modern, splashLogo), legacy: regionWith(helps.legacy, splashLogo) };
+const region = regionWith(helps.both);   // (the host tests': no logo)
+const IMAGE_FILE = { modern: 'matryoshka-factory.bin', legacy: 'matryoshka-factory-legacy.bin' } as const;
+for (const lay of ['modern', 'legacy'] as const) writeFileSync(new URL(`../public/firmware/${IMAGE_FILE[lay]}`, import.meta.url), images[lay]);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares
   // (web/public/firmware/factory/*.bin, docs/ledger/process.md's content-only update). The editor offers the newest one
-  // whose layout the FM-1 reads and whose patch format it plays; `help`: the signatures of its HELP sections (D-1466);
-  // `radio`: the format of its radio section's program (D-1374)
+  // whose layout the FM-1 reads and whose patch format it plays, of today's two the one with the HELP section its firmware
+  // reads; `help`: the signatures of its HELP sections (D-1466); `radio`: the format of its radio section's program (D-1374)
   const kept = new URL('../public/firmware/factory/', import.meta.url);
   const entry = (file: string, img: Uint8Array): Record<string, string | number | string[]> => {
     const h = readHeader(img);
@@ -683,14 +697,15 @@ writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.u
     const help = helpSigs(img).map((s) => s.toString(16).padStart(8, '0')), radio = radioAt(img);
     return { file, version: h.version, set: h.set.toString(16).padStart(6, '0'), layout: h.layout, format: h.format, bytes: img.length, ...(help.length ? { help } : {}), ...(radio >= 0 ? { radio: img[radio] } : {}) };
   };
-  const sets = [entry('matryoshka-factory.bin', region),
+  const sets = [entry(IMAGE_FILE.modern, images.modern), entry(IMAGE_FILE.legacy, images.legacy),
     ...(existsSync(kept) ? readdirSync(kept).filter((f) => f.endsWith('.bin')).sort().map((f) => entry(`factory/${f}`, new Uint8Array(readFileSync(new URL(f, kept))))) : [])];
   writeFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), JSON.stringify({ sets }, null, 2) + '\n');
 }
 writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), [
   '/* SPDX-License-Identifier: GPL-3.0-only */',
-  '/* Generated by web/scripts/export-defs.ts. Do not edit. The factory region\'s image (web/public/firmware/matryoshka-factory.bin)',
-  '   for the host tests: their simulated flash holds it at 0xEA000 (factory.c, #915). */',
+  '/* Generated by web/scripts/export-defs.ts. Do not edit. The factory region\'s image for the host tests, with the HELP section',
+  '   of both layouts and no boot logo (no FM-1 gets it: each image has its own, D-1962): their simulated flash holds it at',
+  '   0xEA000 (factory.c, #915). The loading screen\'s tests read the logo from the MODERN image (ui_preview.c). */',
   '#pragma once', '#include <stdint.h>',
   `static const uint8_t FACTORY_REGION_IMG[${region.length}] = {${Array.from(region).join(',')}};`, ''].join('\n'));
 { // what the firmware compiles in: safe mode's fallback patch and the firmware tier
@@ -702,10 +717,17 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
     `   factory region's layout (web/scripts/factory-region.ts): ${FIRMWARE_TIER.join(', ')}. */`,
     '#pragma once', '#include <stdint.h>',
     `#define FALLBACK_NAME "${FALLBACK_NAME}"`,
-    `#define FC_HELP_SIG 0x${helpSig(helpNow).toString(16).padStart(8, '0')}u   /* the HELP section this firmware reads (help-section.ts, D-1466) */`,
+    ...(['modern', 'legacy', 'both'] as const).map((l) => `#define FC_HELP_SIG_${l.toUpperCase()} 0x${helpSig(helps[l]).toString(16).padStart(8, '0')}u`),
+    '/* the HELP section this firmware reads (help-section.ts, D-1466): its image\'s (tools/build.py FM1_LAYOUT, D-1962), both',
+    '   layouts\' in the host tests */',
+    '#if !defined(FM1_LAYOUT)', '#define FC_HELP_SIG FC_HELP_SIG_BOTH', '#elif FM1_LAYOUT', '#define FC_HELP_SIG FC_HELP_SIG_MODERN',
+    '#else', '#define FC_HELP_SIG FC_HELP_SIG_LEGACY', '#endif',
     `static const uint8_t FALLBACK_PATCH[${fallback.length}] = {${Array.from(fallback).join(',')}};`,
     `static const uint8_t FC_TIER[${tier.length}] = {${Array.from(tier).join(',')}};`, ''].join('\n'));
-  console.log(`firmware tier: ${tier.length} bytes (${tierIndexes.length} patches, ${readHeader(tier)!.copies} released copies); factory region: ${region.length} of ${REGION_SIZE} bytes (${REGION_SIZE - region.length} free; ${regionIndexes.length} patches, ${readHeader(region)!.copies} released copies, ${regionPresets.length} presets, ${regionPatterns.length} patterns, radio ${radioSection().length} bytes, HELP ${helpSection(helpNow).length} bytes)`);
+  console.log(`firmware tier: ${tier.length} bytes (${tierIndexes.length} patches, ${readHeader(tier)!.copies} released copies); factory region: ${regionIndexes.length} patches, ${readHeader(region)!.copies} released copies, ${regionPresets.length} presets, ${regionPatterns.length} patterns, radio ${radioSection().length} bytes`);
+  for (const lay of ['modern', 'legacy'] as const)
+    console.log(`  ${lay.toUpperCase()} (${IMAGE_FILE[lay]}): ${images[lay].length} of ${REGION_SIZE} bytes (${REGION_SIZE - images[lay].length} free), HELP ${helpSection(helps[lay]).length} bytes`);
+  console.log(`  both layouts, no logo (test/factory_region.h): ${region.length} of ${REGION_SIZE} bytes, HELP ${helpSection(helps.both).length} bytes`);
 }
 // the stored pattern payload's cross-language vectors (#901, pattern-vectors.ts; firmware/test reads them)
 writeFileSync(new URL('../../firmware/test/pattern_cases.h', import.meta.url), patternCasesHeader());
@@ -720,4 +742,4 @@ writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), control
 }
 writeFileSync(new URL('../../firmware/src/aot_gen.h', import.meta.url), aotHeader());   // the compiled factory assemblies (#808)
 writeFileSync(new URL('../../firmware/src/drawer_older.h', import.meta.url), drawerOlderHeader());   // older drawer forms (D-1684)
-console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, test/adpcm_cases.h, aot_gen.h, drawer_older.h');
+console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin and matryoshka-factory-legacy.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, test/adpcm_cases.h, aot_gen.h, drawer_older.h');

@@ -6,7 +6,9 @@ Stdlib only: a small TrueType reader (cmap 4, loca, glyf with simple and composi
 scanline fill as gen_splash.py, 4 x 4 samples per pixel. Each size keeps a line box (ascent + descent in pixels) so a
 row of text is one block of `h` rows; a glyph stores its ink columns (w), where they start (x) and its advance, its ink
 rows only (from the first, y, to the last: the line box's other rows are empty, which keeps the brand type about 17 KB
-smaller in the flash), and 4-bit coverage per pixel (two per byte, rows padded to a byte). Each size's glyph list ends
+smaller in the flash), and 4-bit coverage per pixel (two per byte, high nibble first; a glyph's rows follow each other with
+no padding, so an odd-width row may start in a byte's low nibble, and only the glyph's last byte may end in an unused
+nibble: D-195). Each size's glyph list ends
 with an entry no character maps to, whose offset ends the last glyph's rows. The firmware blends coverage between the
 text's ink and paper colours (font_bc.c); the emulator's text reader (tools/emu/src/font.rs) parses this file to find
 strings.
@@ -27,6 +29,7 @@ CAPS = "".join(chr(c) for c in range(0x20, 0x60))      # space .. _: capitals, d
 # the owner's mock's (pages_ui.c's look constants check them against the _PX defines written here)
 SIZES = [
     ("FONT_S", 13, ASCII),     # small captions, the menu's lines, the lists' notes
+    ("FONT_XS", 11, CAPS),     # a held layer's key label that FONT_S cannot fit (held_ui.c, D-1902)
     ("FONT_M", 17, ASCII),     # the lists' names, the menu
     ("FONT_L", 24, ASCII),     # the menu's title, the sandbox card
     ("FONT_F", 14, CAPS + "bcdkmopstz"),   # the device page's footer (its height - 1) and the bars' units (kHz ms dB bpm ct st oct)
@@ -37,8 +40,10 @@ SIZES = [
 ]
 SS = 4
 # The font area (#602): the sizes whose tables a device build reads from flash outside the firmware. FONT_S stays in the
-# firmware: the menu, the lists and the messages use it, and without the font area every size draws its letters.
-AREA = ["FONT_M", "FONT_L", "FONT_F", "FONT_H", "FONT_N", "FONT_V", "FONT_T"]
+# firmware: the menu, the lists and the messages use it, and without the font area every size draws its letters. FONT_XS,
+# MODERN's key labels, moved there on 2026-12-18 (D-184, D-195). Tables with the same bytes (the character maps of the
+# sizes that carry the same characters) are stored once.
+AREA = ["FONT_XS", "FONT_M", "FONT_L", "FONT_F", "FONT_H", "FONT_N", "FONT_V", "FONT_T"]
 # its flash sectors (offset / 4096, run length; D-184): 0x93..0x96 between the firmware's area and the bank, never written
 # before; 0xD0..0xD2, the three lowest sectors of the bank's old range that the pattern store's 1.26 layout leaves out
 # (slotstore.c: the font area's only once the bank fits 48 slots); 0xFC..0xFE between the factory region and the flash
@@ -290,12 +295,9 @@ def glyph_data(f, px, chars):
         ink = [r for r in range(h) if any(cov[r * w:(r + 1) * w])]
         y = ink[0] if ink else 0
         glyphs.append((w, adv, x, y, len(bits)))
-        rowb = (w + 1) // 2
-        for r in range(y, ink[-1] + 1 if ink else 0):
-            for k in range(rowb):
-                hi = cov[r * w + 2 * k] if 2 * k < w else 0
-                lo = cov[r * w + 2 * k + 1] if 2 * k + 1 < w else 0
-                bits.append(hi << 4 | lo)
+        nib = [cov[r * w + c] for r in range(y, ink[-1] + 1 if ink else 0) for c in range(w)]   # (rows unpadded)
+        nib += [0] * (len(nib) & 1)
+        bits += [nib[k] << 4 | nib[k + 1] for k in range(0, len(nib), 2)]
     glyphs.append((0, 0, 0, 0, len(bits)))         # the end of the last glyph's rows (no character maps to it)
     for c in range(ord("a"), ord("z") + 1):     # a font of capitals: a lowercase letter it lacks draws as its capital
         if cmap[c - 0x20] == 255 and chr(c).upper() in chars:
@@ -334,7 +336,10 @@ def pack_area(tables):
     runs[0][2] = AREA_HDR
     img = bytearray(b"\xFF" * at)
     where = {}
-    for name, data, align in sorted(tables, key=lambda t: -len(t[1])):
+    first = {}                                   # a table's bytes -> the name it is stored under
+    for name, data, _ in tables:
+        first.setdefault(data, name)
+    for name, data, align in sorted((t for t in tables if first[t[1]] == t[0]), key=lambda t: -len(t[1])):
         fits = [r for r in runs if (r[2] + align - 1) // align * align + len(data) <= r[1]]
         if not fits:
             raise SystemExit(f"gen_font: {name} ({len(data)} bytes) fits in no run of the font area: it is full")
@@ -343,6 +348,8 @@ def pack_area(tables):
         img[o:o + len(data)] = data
         r[2] = o + len(data)
         where[name] = o
+    for name, data, _ in tables:                 # (a table stored once: every name with its bytes reads it there)
+        where[name] = where[first[data]]
     img = img[:max(r[2] for r in runs if r[2] > r[0])]
     secs = [base + i for base, n in AREA_RUNS for i in range(n)]
     for s in range(len(secs)):                   # (the update loader erases a sector that holds an update record)
@@ -373,8 +380,9 @@ def main():
         "/* The glyph bitmaps below are derived from Barlow Condensed SemiBold, Copyright 2017 The Barlow Project Authors",
         " * (https://github.com/jpt/barlow), licensed under the SIL Open Font License 1.1 (web/public/fonts/OFL-BarlowCondensed.txt).",
         " * The surrounding code (tools/gen_font.py's output format): GPL-3.0-only. */",
-        "/* generated by tools/gen_font.py: do not edit. 4-bit coverage, two pixels per byte (high nibble first), rows padded;",
-        " * a glyph keeps only its ink rows: rows y.. while inside its bits (up to the next glyph's off; a last entry ends them) */",
+        "/* generated by tools/gen_font.py: do not edit. 4-bit coverage, two pixels per byte (high nibble first), a glyph's rows",
+        " * one after another with no padding (pixel j of row i is nibble i * w + j from off); a glyph keeps only its ink rows:",
+        " * rows y.. while inside its bits (up to the next glyph's off; a last entry ends them) */",
         "#pragma once",
         "#include <stdint.h>",
         "",

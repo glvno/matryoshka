@@ -195,6 +195,13 @@ export function presetStepped(pd: ParamDef): boolean {
   return !!pd.choices || (pd.step !== undefined && pd.step >= 1 && Number.isInteger(pd.step) && !pd.unit);
 }
 
+/** Only continuous rows can interpolate between recorded values. */
+export const motionRow = (pd: ParamDef): boolean => !pd.fixed && !pd.toggle && !presetStepped(pd);
+
+/** Keep manual locks. Choices, switches and counts can hold a point, but cannot join it to the next. */
+export const lockAllowed = (pd: ParamDef, motion?: number): boolean =>
+  motion === undefined || (motion & 8 ? motionRow(pd) : !pd.fixed);
+
 /** the most a parameter input's depth (attenuverter) reaches either way: twice the parameter's range (#526) */
 export const DEPTH_MAX = 2;
 /**
@@ -913,21 +920,21 @@ export function removeModule(p: Patch, id: number): boolean {
     p.midiLearn = p.midiLearn.filter((b) => b.module !== id);
     if (!p.midiLearn.length) delete p.midiLearn;
   }
-  dropLocks(p, (m) => m === id);
+  dropLocks(p, (l) => l.module === id);
   dropPanelRefs(p, { module: id });
   return true;
 }
 
-/** the P-locks on modules `gone` names taken out of every Steps module's patterns (pattern 1's and patterns 2..'s) */
-function dropLocks(p: Patch, gone: (module: number) => boolean): void {
+/** Remove invalid locks from every Steps module's patterns (pattern 1's and patterns 2..'s). */
+function dropLocks(p: Patch, gone: (l: StepLock) => boolean): void {
   for (const m of p.modules) {
     if (m.locks) {
-      m.locks = m.locks.filter((l) => !gone(l.module));
+      m.locks = m.locks.filter((l) => !gone(l));
       if (!m.locks.length) delete m.locks;
     }
     for (const pat of m.patterns ?? []) {
       if (!pat?.locks) continue;
-      pat.locks = pat.locks.filter((l) => !gone(l.module));
+      pat.locks = pat.locks.filter((l) => !gone(l));
       if (!pat.locks.length) delete pat.locks;
     }
   }
@@ -1152,7 +1159,13 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
         if (device[0] === 'm' ? !mods.has(id) : !asms.has(id)) gone.push(device[0] === 'm' ? { module: id } : { asm: id });
       }
     for (const g of gone) dropPanelRefs(p as Patch, g);
-    dropLocks(p as Patch, (id) => !mods.has(id));
+    dropLocks(p as Patch, (l) => {
+      if (!mods.has(l.module)) return true;
+      if (l.motion === undefined) return false;
+      const target = byId.get(l.module);
+      const pd = target && defs[target.type].params.find((q) => q.name === l.param);
+      return !pd || !lockAllowed(pd, l.motion);
+    });
   }
   p.name = String(p.name ?? 'patch');
   if (typeof p.notes !== 'string' || !p.notes.trim()) delete p.notes;

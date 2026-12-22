@@ -32,18 +32,24 @@ export function nextEmptyPattern(patch: Patch, from: number): number {
 }
 
 /** pattern `from` of every track copied to pattern `to`: notes, P-locks, its own length and rate; a track without `from`
- *  loses `to` too. A plain pattern: no link and no pattern origin go with it */
-export function copyPattern(patch: Patch, from: number, to: number): void {
+ *  loses `to` too. A plain pattern: no link and no pattern origin go with it. MODERN's SAVE + black
+ *  supplies a scope (all or one Steps module) and carries the timing into P01 too. */
+export function copyPattern(patch: Patch, from: number, to: number, scope?: number | 'all'): void {
   if (from === to || to < 0 || to >= PATTERNS_MAX) return;
   for (const m of tracks(patch)) {
+    if (typeof scope === 'number' && scope !== m.id) continue;
     const src: Pattern | null = from <= 0 ? { ...(m.notes ? { notes: m.notes } : {}), ...(m.locks ? { locks: m.locks } : {}) } : m.patterns?.[from - 1] ?? null;
-    if (to <= 0) {
-      if (src) {
-        if (src.notes?.length) m.notes = structuredClone(src.notes);
-        else delete m.notes;
-        if (src.locks?.length) m.locks = structuredClone(src.locks);
-        else delete m.locks;
+    if (to === 0) {
+      // P01 always exists: a track without the source gets an empty P01, not its previous notes and locks.
+      if (src && scope !== undefined) {
+        const { len, rate, swing, swingNote } = patternOf(m, from);
+        const was = patternOf(m, 0);
+        setTrackTiming(m, len, rate, swingLevel(was.swing) === swingLevel(swing) ? was.swing : swing, swingNote);
       }
+      if (src?.notes?.length) m.notes = structuredClone(src.notes);
+      else delete m.notes;
+      if (src?.locks?.length) m.locks = structuredClone(src.locks);
+      else delete m.locks;
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -54,7 +60,7 @@ export function copyPattern(patch: Patch, from: number, to: number): void {
     else delete m.patterns;
   }
   const main = mainOf(patch);
-  if (to > 0 && main?.seq?.links?.[to]) {
+  if (main?.seq?.links?.[to]) {
     const s: SeqState = structuredClone(main.seq);
     delete s.links![to];
     const v = fixSeq(s);
@@ -113,6 +119,13 @@ function trackLocks(m: ModuleInst): number {
   return (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0);
 }
 
+/** the Steps tracks a double or halve acts on: every one, or with `id` the track with that module id alone (the FM-1's
+ *  MODERN SIZE, the track in view: D-838); the note words and P-locks of the others, which still count towards the patch's */
+function resized(patch: Patch, id?: number): { ts: ModuleInst[]; words: number; locks: number } {
+  const all = tracks(patch), ts = id === undefined ? all : all.filter((m) => m.id === id), rest = all.filter((m) => !ts.includes(m));
+  return { ts, words: rest.reduce((k, m) => k + trackWords(m), 0), locks: rest.reduce((k, m) => k + trackLocks(m), 0) };
+}
+
 /** pattern 1 of a track made `len` steps long at rate `rate` (a STEPS_RATES index), swing `swing` (%) and SWING NOTE
  *  `note`: the track's length, rate, swing and SWING NOTE, the track's other patterns that took the one that changes
  *  keeping the old one as their own (the swing as its nearest level, track.ts swingLevel, with the old SWING NOTE: a
@@ -135,14 +148,14 @@ export function setTrackTiming(m: ModuleInst, len: number, rate = patternOf(m, 0
   else delete m.swingNote;
 }
 
-/** the pattern p (0-based) of every Steps track doubled (D-838): twice its length, its steps copied into the new second
+/** the pattern p (0-based) of every Steps track (with `id` that track alone) doubled (D-838): twice its length, its steps copied into the new second
  *  half (doubled), so it plays the same twice. Pattern p's own length doubles; one on the track's length gets its own,
  *  twice that; pattern 1 (which has none) doubles the track's length, and the track's other patterns on the track's
  *  length get it as their own, so they do not change. A track without pattern p gets it first, from its pattern 1 (notes
  *  and P-locks, D-542). All or nothing: the refusal when a limit would be passed. Links and pattern origins stay (the
  *  link's hash tells the content changed, as after any edit). Returns the longest new length */
-export function doublePattern(patch: Patch, p: number): { len: number } | { refused: ResizeRefusal } {
-  const ts = tracks(patch);
+export function doublePattern(patch: Patch, p: number, id?: number): { len: number } | { refused: ResizeRefusal } {
+  const { ts, words, locks: lockSum } = resized(patch, id);
   const plan = ts.map((m) => {
     const x = p > 0 ? m.patterns?.[p - 1] ?? null : null;
     const { notes, len } = patternOf(m, p);
@@ -153,8 +166,8 @@ export function doublePattern(patch: Patch, p: number): { len: number } | { refu
   });
   const sum = (f: (t: (typeof plan)[number]) => number): number => plan.reduce((k, t) => k + f(t), 0);
   if (plan.some((t) => 2 * t.len > STEPS_MAX)) return { refused: 'steps' };
-  if (plan.some((t) => wordCount(t.notes) > TRACK_NOTES_MAX) || sum((t) => trackWords(t.m) - t.was.n + wordCount(t.notes)) > PATCH_NOTES_MAX) return { refused: 'notes' };
-  if (plan.some((t) => t.locks.length > LOCKS_MAX) || sum((t) => trackLocks(t.m) - t.was.l + t.locks.length) > PATCH_LOCKS_MAX) return { refused: 'locks' };
+  if (plan.some((t) => wordCount(t.notes) > TRACK_NOTES_MAX) || words + sum((t) => trackWords(t.m) - t.was.n + wordCount(t.notes)) > PATCH_NOTES_MAX) return { refused: 'notes' };
+  if (plan.some((t) => t.locks.length > LOCKS_MAX) || lockSum + sum((t) => trackLocks(t.m) - t.was.l + t.locks.length) > PATCH_LOCKS_MAX) return { refused: 'locks' };
   for (const { m, len, notes, locks } of plan) {
     const n = fixNotes(notes), l = fixLocks(locks);
     if (p === 0) {
@@ -178,19 +191,20 @@ export function doublePattern(patch: Patch, p: number): { len: number } | { refu
   return { len: Math.max(0, ...plan.map((t) => 2 * t.len)) };
 }
 
-/** the pattern p (0-based) of every Steps track halved (D-841): its length halved, rounded down (15 steps become 7), as
+/** the pattern p (0-based) of every Steps track (with `id` that track alone) halved (D-841): its length halved, rounded down (15 steps become 7), as
  *  the length box shortens it: its notes and P-locks stay as they are, those past the new end unplayed, and a note that
  *  crosses it plays as in any shortened pattern. Which length follows the double's rules: pattern p's own halves; one on
  *  the track's length gets its own, half that; pattern 1 halves the track's length, and the track's other patterns on the
  *  track's length get it as their own, so they do not change. A track without pattern p gets it first, from its pattern
  *  1 (notes and P-locks, D-542). All or nothing: a track of 1 step, or that first copy passing the patch's 1536 notes or
  *  256 P-locks, refuses. Returns the longest new length */
-export function halvePattern(patch: Patch, p: number): { len: number } | { refused: ResizeRefusal } {
-  const plan = tracks(patch).map((m) => ({ m, len: patternOf(m, p).len, has: p === 0 || !!m.patterns?.[p - 1] }));
+export function halvePattern(patch: Patch, p: number, id?: number): { len: number } | { refused: ResizeRefusal } {
+  const { ts, words, locks } = resized(patch, id);
+  const plan = ts.map((m) => ({ m, len: patternOf(m, p).len, has: p === 0 || !!m.patterns?.[p - 1] }));
   const sum = (f: (t: (typeof plan)[number]) => number): number => plan.reduce((k, t) => k + f(t), 0);
   if (plan.some((t) => t.len < 2)) return { refused: 'steps' };
-  if (sum((t) => trackWords(t.m) + (t.has ? 0 : wordCount(t.m.notes))) > PATCH_NOTES_MAX) return { refused: 'notes' };
-  if (sum((t) => trackLocks(t.m) + (t.has ? 0 : t.m.locks?.length ?? 0)) > PATCH_LOCKS_MAX) return { refused: 'locks' };
+  if (words + sum((t) => trackWords(t.m) + (t.has ? 0 : wordCount(t.m.notes))) > PATCH_NOTES_MAX) return { refused: 'notes' };
+  if (locks + sum((t) => trackLocks(t.m) + (t.has ? 0 : t.m.locks?.length ?? 0)) > PATCH_LOCKS_MAX) return { refused: 'locks' };
   for (const { m, len, has } of plan) {
     const half = Math.floor(len / 2);
     if (p === 0) {

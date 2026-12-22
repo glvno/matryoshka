@@ -57,6 +57,45 @@ its siblings `R = R << #i` / `>>` / `>>>` (`c0 e1`: destination bits 28..31, sou
 fm1-core already ran it as a rotate right from those bits (`cargo test` in `tools/emu`: `rotate_right_immediate`). The
 firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tracing such faults to a function.
 
+## Local development builds
+
+Run these commands from the repository root with the web dependencies installed. On macOS, install Docker and
+Python 3. Use `tools/get_toolchain.sh` for the JieLi compiler in `~/.jieli/toolchain`, or set `JIELI_TOOLCHAIN`
+to its directory. Put the AC79 software development kit (SDK) in
+`~/.jieli/ac79-sdk` or set `AC79_SDK` to its checkout. To prepare the same SDK and Linux tools as the build uses:
+
+```sh
+git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/.jieli/ac79-sdk
+docker build --platform linux/amd64 -t m1build - <<'EOF'
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-numpy python3-pil llvm make
+EOF
+```
+
+Each `tools/build.py` invocation runs the whole build in one container on macOS. It uses `m1build:latest`,
+or the image named by `JIELI_DOCKER_IMAGE`.
+
+`bash tools/local_build.sh` prepares the generated files and builds MODERN and LEGACY. It prints a new output
+directory under `build/`. Each layout has a package, a space report and a second build for the editor link in the
+emulator. Never install the link build. To boot both images, add `--boot`. To also run a named editor scenario
+on both, use `bash tools/local_build.sh --only seqKnobs`. The emulator needs Rust and Cargo. The editor scenarios
+also need Chrome and the WebAssembly tools (`brew install llvm lld`). Neither command touches an FM-1.
+
+For a change in progress, run both commands below: `firmware` runs the affected host tests and `web` runs the
+affected web tests. They include staged and unstaged changes and untracked files that Git does not ignore.
+They compare with the branch point on `origin/main` unless you pass `--base REF`. Check the printed
+plan files for manual steps. For changes to controls, see [the chart checks](../web/src/controls-chart/SLICE_GUIDE.md#running-the-checks-in-web).
+
+```sh
+python3 tools/ci_checks.py local --area firmware
+python3 tools/ci_checks.py local --area web
+```
+
+Record the revision, commands and results. On the owner's pull requests, a passing local check counts when its
+inputs match. There is no need to wait for an optional copy of that check on GitHub. Required checks still apply.
+A development build cannot qualify a release. Run the release checks locally on the exact packages built by
+`release.yml` ([D-100](ledger/releases.md#D-100)).
+
 ## Choosing checks
 
 The firmware CI runs the full emulator suite only on an outside contributor's firmware pull request, a pull request
@@ -66,8 +105,8 @@ runs once a night on `main` ([D-1773](ledger/releases.md#D-1773), Decided; below
 - **Agent branches → `main` → frozen candidate:** [D-145](ledger/releases.md#D-145) defines branch roles;
   [D-144](ledger/releases.md#D-144) defines targeted checks and review before the freeze.
   On a pull request, "targeted" means `emu:scenarios -- --only NAME` for each scenario the change adds or changes.
-  The owner's pull requests (the agents' included) are merged when the checks their change touches are green: CI, the
-  host tests and vitest files they change or depend on, and those targeted scenarios. The full `emu:smoke` and
+  The owner's pull requests (the agents' included) need the required CI checks, the affected host tests and
+  Vitest files, and those targeted scenarios to pass. The full `emu:smoke` and
   `emu:scenarios` run once, on the frozen candidate; the firmware CI does not run them on the owner's pull requests.
   Installs ask for their own: `emu:boot` before the test rig ([D-123](ledger/releases.md#D-123)), `emu:smoke` before any other FM-1, except a prototype build on the owner's GAUZE, which needs only `emu:boot` before the install ([D-153](ledger/firmware-install.md#D-153)). A prototype goes on the test rig first and on GAUZE once it passes there ([D-193](ledger/firmware-install.md#D-193)).
 - **Frozen release candidate and fixes:** [D-144](ledger/releases.md#D-144) defines the full run and affected revalidation;
@@ -259,7 +298,11 @@ fm1-emu has no USB controller, so the checks that cross the editor link (Sync, L
 editor, the reconnect) run against a firmware built for it ([D-119](ledger/releases.md#D-119), issue #290):
 
 - **The firmware:** `M1_EMU_MIDI=1 python3 tools/build.py` (CI does this after the normal build: artifact
-  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF). Its `usb_poll` moves USB-MIDI event packets through a mailbox
+  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF, and LEGACY's `matryoshka-legacy-emu.bin`: one image per
+  controls layout, [D-1962](ledger/device-ui.md#D-1962)). `emu:boot`, `emu:smoke` and `emu:scenarios` give the emulator
+  the factory region of the image they run: LEGACY's (`matryoshka-factory-legacy.bin`) for a `matryoshka-legacy*` file,
+  else the new layout's (`matryoshka-factory.bin`). The full checks run on both images. Each uses its own controls.
+  Only MODERN runs the `modern*` scenarios. The bridge's `usb_poll` moves USB-MIDI event packets through a mailbox
   in RAM (`m1_emu_mb` in `firmware/src/usb.c`, found by its magic words `M1EM` `MIDI`) instead of EP1; the rest of the
   MIDI path (the rings, SysEx, the editor protocol) is the normal one. It is never packaged or installed. The normal
   build does not change: the flag defaults to 0 (checked by comparing the CI builds' sha256 before and after).
@@ -291,8 +334,8 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   only the emulator's MIDI port, so a real FM-1 plugged in is never touched. A development-server hook (`__m1test` in
   `main.ts`) opens patches by name and reports the link's state. Without BIN it fetches the `matryoshka-emu-midi`
   artifact of this commit's firmware run (else its branch's, else main's). Results and LCD snapshots go to
-  `build/emu/scenarios/`; about five minutes. A run of every scenario that passes writes `scenarios.passed` (the
-  build's sha256) beside the build: in `build/flash/RUN/` for a build in its `emu-midi/` folder, else in the build's own
+  `build/emu/scenarios/`; about five minutes. A full run that passes writes `scenarios.passed` (`scenarios-legacy.passed` for LEGACY). It saves the
+  build's sha256 beside the build: in `build/flash/RUN/` for a build in its `emu-midi/` folder, else in the build's own
   folder; a failed run removes it.
 - **Several emulators at once (`--shards N`, [D-1157](ledger/releases.md#D-1157)):** a full run uses four unless
   `--shards N` says otherwise; a run of `--only` uses one. With `--smoke APP` the candidate's `emu:smoke` runs beside
@@ -417,27 +460,28 @@ link as `m1emu serve` drives the emulator:
   socket, the rig is registered again (alone; the mark stays). `npm run rig -- check` names the rig among the connected
   FM-1s and says whether the FM-1 at the rig's USB location carries the mark. `tools/fm1_usb.py list` prints each USB
   MIDI device's location.
-- **`cd web && npm run device:scenarios [-- --install RUN [--gate full]] [--only NAME,..] [--headed]`:** on the rig, only
+- **`cd web && npm run device:scenarios [-- --install RUN [--controls legacy|new] [--gate full]] [--only NAME,..] [--headed]`:** on the rig, only
   the scenarios whose result needs the hardware: `RIG_SCENARIOS` in `emu-scenarios.mjs` (`clock`, `drumHold`,
   `checkOutput`, `checkFlashWrite`, `checkDualCore`, [D-1151](ledger/releases.md#D-1151)). The emulator
   stands in for every other scenario, so they run in `emu:scenarios` only, and `--only` refuses them on the rig. The rig's
   page (`/__rig` on the dev server, `web/dev/rig-client.ts`) finds the FM-1s,
   asks each its INFO and the mark (nothing else), and drives only the rig; the editor's page sees only the rig's ports.
+  Use `--controls legacy` to test and install LEGACY. The default, `--controls new`, picks MODERN.
   `--install RUN` first installs that firmware CI run on the rig ([D-123](ledger/releases.md#D-123)): after the boot
   check passed on that run's builds (`--gate full`: after `emu:smoke` and `emu:scenarios`), through `tools/fm1_install.py --rig`. That installer sees only the
   MIDI ports at the rig's USB location, reads the mark there before it sends anything, and refuses when the FM-1 there
   is not the rig (exit code 9). Another FM-1 may stay connected: nothing reaches it (issue #698). `--rig --dry-run` runs
   the same checks and says what it would install where, sending only the identity handshake and the mark's read. A rig registered before
   #698, with no location kept, must still be the one FM-1 connected. A rig left in update mode is finished by hand,
-  `tools/fm1_install.py PACKAGE --location 0x01130000`, never by a script. A build whose
-  `scenarios.passed` holds its sha256 is not run through `emu:scenarios` again, as `smoke.passed` skips `emu:smoke`. The
+  `tools/fm1_install.py PACKAGE --location 0x01130000`, never by a script. The installer reuses a full scenario
+  result when the image's sha256 matches. It reuses a smoke result only for that image of the same run. The
   boot check (`emu:boot` on the run's two builds, about 30 s) is the default since issue #783: the owner's iteration
   checks and the candidate runs of [D-141](ledger/releases.md#D-141) take it. This install gate does not choose the
   integration, candidate, or release checks; use [Choosing checks](#choosing-checks). RUN may be a run of `release.yml`:
   its package installs as a CI build's does. Its `M1_EMU_MIDI=1` build for the
   boot check is that run's `matryoshka-emu-midi` artifact, or, for a release run from before issue #783, the one of the
   firmware CI run of the same commit (named in `emu-midi/from-run`). Each gate's result is kept next to the download
-  (`build/flash/RUN/smoke.passed`, `boot.passed`, `.failed`, `.log`), and `build/device/scenarios/install.json` and the
+  (`smoke.passed`, `boot.passed`, `.failed`, `.log` under `build/flash/RUN/matryoshka/` or `build/flash/RUN/matryoshka-legacy/`), and `build/device/scenarios/install.json` and the
   run's last lines say which gate the installed build passed. The Install panel of the dev server and `npm run flash`
   install on any FM-1, so they keep `emu:smoke` ([D-171](ledger/firmware-install.md#D-171)). Results and the
   screen as text go to `build/device/scenarios/`. Before the scenarios the runner taps HOME until the screen reports

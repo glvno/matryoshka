@@ -18,6 +18,7 @@ import { bankCandidates, knownCopy } from './bank';
 import { backupFile } from './migrate';
 import { savePatch } from './saved';
 import { bufferAllocation } from './signal-buffers';
+import { IMAGE_STEM, LEGACY_LABEL, LEGACY_NOTE, legacyByDefault, type ImageLayout } from './install-layout';
 
 /** the Install panel's factory sounds box (#915): ticked by default; unticked, this warning shows */
 export const FACTORY_LABEL = ' Install factory instruments and presets (recommended)';
@@ -247,10 +248,15 @@ async function readPatList(link: { send(b: Uint8Array): boolean; read(ms: number
   throw new Error('the FM-1 did not send its pattern store’s list');
 }
 
-/** the firmware package that comes with this copy of the app (web/public/firmware, made by `npm run firmware`) */
+/** a firmware package that comes with this copy of the app (web/public/firmware, made by `npm run firmware`): one per
+ *  controls layout (D-1962), matryoshka.json the new layout's, matryoshka-legacy.json LEGACY's */
 interface Bundle {
   version: string;
   product: string;
+  /** its controls layout (tools/build.py's sidecar; absent from a package from before the two images) */
+  layout?: ImageLayout;
+  /** its package's file in ./firmware/ (loadBundles) */
+  file: string;
   size: number;
   sha256: string;
   /** the dev server's branch build (dev/branch-firmware.ts): where it comes from */
@@ -262,12 +268,12 @@ interface Bundle {
   font?: number;
 }
 
-async function loadBundle(): Promise<Bundle | null> {
+async function loadBundle(lay: ImageLayout): Promise<Bundle | null> {
   try {
-    const r = await fetch('./firmware/matryoshka.json', { cache: 'no-cache' });
+    const r = await fetch(`./firmware/${IMAGE_STEM[lay]}.json`, { cache: 'no-cache' });
     if (!r.ok) return null;
     const b = (await r.json()) as Bundle; // a dev server answers a missing file with the page itself: that is not JSON
-    return b && typeof b.version === 'string' && typeof b.product === 'string' ? b : null;
+    return b && typeof b.version === 'string' && typeof b.product === 'string' ? { ...b, file: `${IMAGE_STEM[lay]}.fwsc` } : null;
   } catch {
     return null;
   }
@@ -290,8 +296,16 @@ export function guardUnload(target: EventTarget): { arm(): void; disarm(): void 
 /** why Escape leaves the Install panel open while an install runs (D-1525) */
 export const INSTALL_HOLDS_ESCAPE = 'Installing: Escape keeps this panel open until the install ends. Close hides it, and the install goes on.';
 
-/** the Install panel's page in `root`; `escapeHeld` is why Escape must leave it open now (shown on the page too), or null */
-export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null = () => null): { escapeHeld(): string | null } {
+/** the bundled images, each layout's (null: not bundled). A matryoshka.json that names no layout is a release from before
+ *  the two images (1.44 and older), whose controls are LEGACY's alone */
+async function loadBundles(): Promise<Record<ImageLayout, Bundle | null>> {
+  const [modern, legacy] = await Promise.all([loadBundle('modern'), loadBundle('legacy')]);
+  return modern && !modern.layout && !modern.dev ? { modern: null, legacy: legacy ?? modern } : { modern, legacy };
+}
+
+/** the Install panel's page in `root`; `escapeHeld` is why Escape must leave it open now (shown on the page too), or null;
+ *  `switchControls` sets the legacy box for a reinstall with the other layout's image (FM-1 & MIDI › Controls, D-194) */
+export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null = () => null): { escapeHeld(): string | null; switchControls(legacy: boolean): void } {
   const logEl = el('pre', { class: 'log', textContent: 'Ready.\n' });
   const bar = el('progress', { max: 100, value: 0 });
   /** the step the bar is at */
@@ -315,13 +329,27 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   let busy = false;
   /** one of the install runs is going (not Check the connection) */
   let installing = false;
-  let bundle: Bundle | null = null;
+  let bundles: Record<ImageLayout, Bundle | null> = { modern: null, legacy: null };
+  /** the bundled package shown and polled (the dev server's wait): the new layout's, else LEGACY's */
+  const bundle = (): Bundle | null => bundles.modern ?? bundles.legacy;
 
   const ack = el('input', { type: 'checkbox', id: 'ack' });
   // the factory sounds after a Matryoshka install (#915): ticked by default, a warning when unticked
   const factoryBox = el('input', { type: 'checkbox', id: 'install-factory', checked: true });
   const factoryWarn = el('p', { class: 'card warn', hidden: true, textContent: FACTORY_WARNING });
   factoryBox.onchange = () => (factoryWarn.hidden = factoryBox.checked);
+  // the controls layout's image (D-194, D-1962): by the FM-1's identity until the box is changed
+  const legacyBox = el('input', { type: 'checkbox', id: 'install-legacy' });
+  let legacyChosen = false;
+  legacyBox.onchange = () => (legacyChosen = true, switchNote.hidden = true);
+  /** shown after FM-1 & MIDI › Controls asked for the other layout */
+  const switchNote = el('p', { class: 'card warn', hidden: true });
+  /** the box as D-194 has it for the FM-1 found, unless it was changed by hand */
+  const legacyFor = (fm1: { text: string; loader: boolean } | null): void => {
+    if (!fm1 || legacyChosen) return;
+    legacyBox.checked = legacyByDefault(fm1.text, fm1.loader);
+    log(`Use legacy controls layout: ${legacyBox.checked ? 'ticked' : 'unticked'} (this FM-1 ${fm1.loader ? 'waits in update mode' : `runs ${fm1.text}`})`);
+  };
   // installing over Felucca (#73): shown once the FM-1 reports a Felucca identity, needed for any non-stock install then
   const feluccaAck = el('input', { type: 'checkbox', id: 'ack-felucca' });
   const feluccaNote = el('div', { class: 'card warn', hidden: true }, el('h2', { textContent: 'Felucca projects, samples and presets' }), el('p', { textContent: FELUCCA_WARNING }), el('label', {}, feluccaAck, ' I have saved what I need: install anyway'));
@@ -355,6 +383,17 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       if (others.some((id) => midi.inputs.get(id)?.state !== 'connected')) throw new Error(OTHER_CHANGED);
     };
     return new Updater(midi, log, { skip: ignoresEditor, avoid: (p: MIDIPort) => avoid.has(p.id), check: others.length ? check : undefined });
+  };
+
+  /** the FM-1 an install goes on, its identity and whether it waits in an update loader (null: none found; install()
+   *  then says so) */
+  const foundFm1 = async (): Promise<{ text: string; loader: boolean } | null> => {
+    const up = await access();
+    if (plan?.target) return plan.target;
+    const dev = await up.find();
+    if (!dev) return null;
+    dev.link.close();
+    return { text: dev.id.text, loader: /^ota-/i.test(dev.id.model) };
   };
 
   /** every button's action; `installs` (the four install runs, not Check the connection) guards the page against
@@ -717,28 +756,35 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   installBtn.onclick = () => {
     const factory = factoryBox.checked;
     void run('install Matryoshka', async () => {
-      if (!bundle) throw new Error('no firmware package is bundled with this copy of the app');
-      const r = await fetch(`./firmware/matryoshka.fwsc?v=${bundle.sha256}`, { cache: 'no-cache' });
+      if (!bundle()) throw new Error('no firmware package is bundled with this copy of the app');
+      legacyFor(await foundFm1());                       // (the FM-1 this press installs on: the box's default, D-194)
+      const lay: ImageLayout = legacyBox.checked ? 'legacy' : 'modern', b = bundles[lay];
+      if (!b) throw new Error(`nothing was sent: the ${lay === 'legacy' ? 'legacy controls layout' : 'new controls layout'}'s firmware does not come with this copy of the app`);
+      log(`controls: ${lay === 'legacy' ? 'the legacy layout (LEGACY)' : 'the new layout'}, ${b.file}`);
+      const r = await fetch(`./firmware/${b.file}?v=${b.sha256}`, { cache: 'no-cache' });
       if (!r.ok) throw new Error('the bundled firmware package could not be loaded');
       const raw = new Uint8Array(await r.arrayBuffer());
       const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)), (b) => b.toString(16).padStart(2, '0')).join('');
-      if (sum !== bundle.sha256) throw new Error('the bundled firmware package does not match its checksum');
-      await install(raw, factory, bundle.font);
+      if (sum !== b.sha256) throw new Error('the bundled firmware package does not match its checksum');
+      await install(raw, factory, b.font);
+      switchNote.hidden = true;
     }, true);
   };
-  const showBundle = (b: Bundle | null): void => {
-    bundle = b;
+  const showBundle = (got: Record<ImageLayout, Bundle | null>): void => {
+    bundles = got;
+    const b = bundle();
     const what = b && `${/^matryoshka/i.test(b.version) ? b.version : `Matryoshka ${b.version}`} (${b.product}, ${Math.round(b.size / 1024)} KB)`;
+    const both = got.modern && got.legacy ? ', with the new controls and with the legacy ones' : got.legacy ? ', with the legacy controls only' : ', with the new controls only';
     bundleInfo.textContent = !b
       ? 'No firmware package comes with this copy of the app. Run npm run firmware -- --ci in web/ (the newest CI build) and reload; or choose a .fwsc file below.'
       : b.dev
-        ? `${b.size ? `${what}: ` : ''}${b.dev}.${b.wait ? ` ${b.wait}` : ''}`
-        : `${what} comes with this app. GPL-3.0; three JieLi SDK files inside are Apache-2.0.`;
+        ? `${b.size ? `${what}${both}: ` : ''}${b.dev}.${b.wait ? ` ${b.wait}` : ''}`
+        : `${what} comes with this app${both}. GPL-3.0; three JieLi SDK files inside are Apache-2.0.`;
     setButtons();
     // (the dev server's smoke test: asked again until it is done)
-    if (b?.wait && /running/.test(b.wait)) setTimeout(() => void loadBundle().then(showBundle), 5000);
+    if (b?.wait && /running/.test(b.wait)) setTimeout(() => void loadBundles().then(showBundle), 5000);
   };
-  void loadBundle().then(showBundle);
+  void loadBundles().then(showBundle);
 
   const findBtn = el('button', { textContent: 'Check the connection' });
   findBtn.onclick = () =>
@@ -753,11 +799,12 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       const dev = await (await access()).find();
       if (!dev) throw Object.assign(new Error('not found'), { code: 'notfound' });
       log(`${dev.id.text}  [${/^ota-/i.test(dev.id.model) ? 'update loader: an update was not finished' : 'running'}]  port: ${dev.name}`);
+      legacyFor({ text: dev.id.text, loader: /^ota-/i.test(dev.id.model) });
       const ignored = !/^ota-/i.test(dev.id.model) && (await ignoresEditor(dev.link, dev.id));
       dev.link.close();
       if (/^ota-/i.test(dev.id.model)) return;
       if (ignored) log(IGNORED_CHECK);
-      const older = updateOffer(runningVersion(null, dev.id.text), bundle?.dev ? null : bundle?.version);   // (#216)
+      const older = updateOffer(runningVersion(null, dev.id.text), bundle()?.dev ? null : bundle()?.version);   // (#216)
       if (older) log(`${older} Install Matryoshka firmware updates it.`);
       noteForeign(dev.id.text);
       if (runsFelucca(dev.id.text)) (feluccaNote.hidden = false), log('this FM-1 runs Felucca: read the note about its projects and samples before installing');
@@ -830,7 +877,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
 
   function setButtons(): void {
     findBtn.disabled = busy || !supported;
-    installBtn.disabled = busy || !supported || !accepted() || !bundle || !!bundle.wait;
+    installBtn.disabled = busy || !supported || !accepted() || !bundle() || !!bundle()?.wait;
     for (const b of [pkgBtn, stockBtn, stockFileBtn, openBtn]) b.disabled = busy || !supported || !accepted();
   }
   ack.onchange = setButtons;
@@ -883,7 +930,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     feluccaNote,
     // the progress and the log above the buttons, where an install's result is seen without scrolling (#1872)
     el('div', { class: 'card' }, bar, stage, keepOpen, escHeld, logEl),
-    card('Install Matryoshka', bundleInfo, el('label', {}, factoryBox, FACTORY_LABEL), factoryWarn, el('div', { class: 'row' }, installBtn, findBtn), licences),
+    card('Install Matryoshka', bundleInfo, el('label', {}, legacyBox, LEGACY_LABEL), el('p', { class: 'muted', textContent: LEGACY_NOTE }), switchNote,
+      el('label', {}, factoryBox, FACTORY_LABEL), factoryWarn, el('div', { class: 'row' }, installBtn, findBtn), licences),
     card(
       'Return to stock',
       el('p', { class: 'muted', textContent: "M-VAVE's official firmware V15 comes with this app; its size and checksum are checked before it is sent." }),
@@ -910,6 +958,13 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       if (!installing) return null;
       escHeld.hidden = false;
       return INSTALL_HOLDS_ESCAPE;
+    },
+    switchControls: (legacy: boolean) => {
+      legacyBox.checked = legacy;
+      legacyChosen = true;
+      switchNote.textContent = `To switch this FM-1 to the ${legacy ? 'legacy' : 'new'} controls, install again: the box above is ${legacy ? 'ticked' : 'unticked'}, so Install Matryoshka firmware puts that layout's firmware and its factory sounds on it. It takes about 2 minutes; your patches, the palette and the settings stay.`;
+      switchNote.hidden = false;
+      switchNote.scrollIntoView({ block: 'nearest' });
     },
   };
 }

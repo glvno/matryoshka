@@ -19,7 +19,7 @@ import { devicesOf } from '../src/pages';
 import { presetsOf } from '../src/device-presets';
 import { factoryPresets } from '../src/factory-presets';
 import { presetPattern, seedPresetPattern } from '../src/preset-patterns';
-import { allModules, exposePort, insertAssembly, makeAssembly, rowTargets } from '../src/assembly';
+import { allModules, bypassAssembly, exposePort, insertAssembly, makeAssembly, rowTargets } from '../src/assembly';
 import { FACTORY } from '../src/assemblies';
 import { wireEngine } from '../src/engines';
 import { withParts } from '../src/test-poly';
@@ -35,6 +35,7 @@ import { validatePatch, withinRange } from '../src/patch';
 import { packedListC } from './factory-lz';
 import { EQUAL, jiTable, tuneQ16 } from '../src/tuning';
 import { writeFxPanelFixtures, writeLabelFixtures } from './panel-fixtures';
+import { factoryCompressorDef } from '../src/factory-compressor';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
 import { builtinScale, parseScala, SCALE_ADAPT, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
@@ -5041,6 +5042,52 @@ tests['steps-locks'] = make('steps-locks', (add, wire) => {
   ends['steps-locks'] = 128 * 700;
 }
 
+// Live motion (#2131): left, a ramp from mid-step, then a reversal and a hold. Manual locks mask one step of each.
+// Right, a segment across the end of the pass, ignoring a point beyond the playing length. Stop releases both.
+tests['steps-motion'] = make('steps-motion', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 180 });
+  add('steps', 200, 0, { len: 6, rate: 4 });
+  const a = add('const', 400, 0, { value: 0.125 }), b = add('const', 400, 200, { value: -0.125 });
+  const out = add('output', 600, 0, { level: 0.5 });
+  wire(a, 'out', out, 'l'); wire(b, 'out', out, 'r');
+});
+{
+  const p = tests['steps-motion'];
+  const [a, b] = p.modules.filter((m) => m.type === 'const');
+  p.modules.find((m) => m.type === 'steps')!.locks = [
+    { at: 0, module: a.id, param: 'value', value: -0.5, motion: 12 },
+    { at: 1, module: a.id, param: 'value', value: 0.75 },
+    { at: 1, module: b.id, param: 'value', value: -0.5, motion: 2 },
+    { at: 3, module: a.id, param: 'value', value: 0.5, motion: 11 },
+    { at: 3, module: a.id, param: 'value', value: -0.25, motion: 7 },
+    { at: 4, module: a.id, param: 'value', value: 0.375 },
+    { at: 4, module: b.id, param: 'value', value: 0.5, motion: 14 },
+    { at: 6, module: b.id, param: 'value', value: 1, motion: 0 },
+  ];
+}
+events['steps-motion'] = [[0, 'run', 0], [128 * 380, 'stop', 0]];
+ends['steps-motion'] = 128 * 400;
+
+// Unjoined choices (#2131): each change lands partway through a step and lasts until the next change or wrap.
+tests['steps-motion-wave'] = make('steps-motion-wave', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 180 });
+  add('steps', 200, 0, { len: 6, rate: 4 });
+  const osc = add('osc', 400, 0, { wave: 0, level: 0.5 });
+  const out = add('output', 600, 0, { level: 0.5 });
+  wire(osc, 'out', out, 'l');
+});
+{
+  const p = tests['steps-motion-wave'];
+  const row = { module: p.modules.find((m) => m.type === 'osc')!.id, param: 'wave' };
+  p.modules.find((m) => m.type === 'steps')!.locks = [
+    { ...row, at: 0, value: 3, motion: 6 },
+    { ...row, at: 2, value: 1 },
+    { ...row, at: 4, value: 2, motion: 3 },
+  ];
+}
+events['steps-motion-wave'] = [[0, 'run', 0]];
+ends['steps-motion-wave'] = 128 * 400;
+
 // P-locks on a poly device (#524, #519 Q5): a track of chords into three voices (an oscillator, two filters in series, an
 // envelope, a VCA); the device's cutoff row sets both filters (a row's further parameter, PageRow.also), so a lock on it
 // moves both, in every voice; a lock on the envelope's decay (no page row: it still plays)
@@ -5587,6 +5634,39 @@ for (const [mode, retrig] of [['all', 1], ['diff', 2]] as const) {
 if (process.argv.includes('--panel-fixtures')) {
   const out = new URL('../../build/panel-fixtures/', import.meta.url);
   mkdirSync(out, { recursive: true });
+  // Two independent key chains: only the kit sends the kick, only the pad has Harmony and ducking.
+  {
+    const p = newPatch(DEFS);
+    const [main, output] = p.modules;
+    const wire = (from: number, src: string, to: number, dst: string) => {
+      if (!connect(p, DEFS, { module: from, port: src }, { module: to, port: dst })) throw new Error('performance: ' + src + ' -> ' + dst);
+    };
+    for (const [name, y] of [['drum kit', 0], ['basic poly', 900]] as const) {
+      const card = insertAssembly(p, DEFS, FACTORY.find(d => d.name === name)!, 900, y);
+      let player = addModule(p, DEFS.steps, 0, y);
+      wire(main.id, 'keys', player.id, 'keys');
+      for (const type of name === 'drum kit' ? ['arp'] : ['harm', 'arp']) {
+        const next = addModule(p, DEFS[type], player.x + 300, y);
+        next.bypass = true;
+        wire(player.id, 'keys', next.id, 'keys');
+        player = next;
+      }
+      wire(player.id, 'keys', card.inputs[0].module, 'keys');
+      for (const side of ['l', 'r']) wire(card.outputs[0].module, card.outputs[0].port, output.id, side);
+      if (name === 'drum kit') {
+        const sender = addModule(p, DEFS.nout, 1500, y);
+        sender.bypass = true;
+        sender.name = 'SC OUT';
+        const map = card.inputs[0].module;
+        exposePort(card, 'out', map, 'g1');
+        wire(map, 'g1', sender.id, 'gate');
+      } else {
+        const effect = insertEffect(p, addDrawer(p, card.id), { def: factoryCompressorDef() });
+        bypassAssembly(p, effect, true);
+      }
+    }
+    writeFileSync(new URL('performance.m1p', out), encodePatch(p, false, 0, 1));
+  }
   // Panel regressions exercise the original graph/card shapes, not whichever audition ROM
   // export-defs last selected. Keep the real ROM's assembly presets and pattern tables.
   // The 808 Kit's own factory pattern provenance gives the section-splice regression a section after the Page-button

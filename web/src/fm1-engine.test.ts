@@ -99,6 +99,80 @@ it('takes a parameter edit live, as the device link’s PARAM, and the edits the
   expect(bridge.translate(patch, { t: 'on', note: 60, vel: 1 })).toEqual([]);
 });
 
+it('monitors live motion through a note, then plays the edited curve without restarting the track', () => {
+  const patch = newPatch(DEFS);
+  const st = addModule(patch, DEFS.steps, 0, 0);
+  st.params.len = 4;
+  const k = addModule(patch, DEFS.const, 0, 0);
+  k.params.value = -0.5;
+  const out = patch.modules.find((m) => m.type === 'output')!;
+  out.params.level = 1;
+  connect(patch, DEFS, { module: k.id, port: 'out' }, { module: out.id, port: 'l' });
+  const bridge = new Fm1Bridge(), fm1 = new Fm1Engine(module, SR);
+  expect(fm1.apply(bridge.load(patch))).toBe(0);
+  fm1.hear({ t: 'limiter', v: 0 }); // Read the parameter directly, without the output's −6 dB cap.
+  fm1.hear({ t: 'transport', on: true });
+  const render = (n: number) => frames((l, r) => fm1.render(l, r), n);
+  const row = { module: k.id, param: 'value' };
+  const send = (m: HostMsg): void => {
+    const ops = bridge.translate(patch, m);
+    if (ops === 'reload') throw new Error('a live knob turn must not reload the instrument');
+    for (const o of ops) fm1.apply(o);
+  };
+  render(2048);
+  send({ t: 'locks', id: st.id, pat: 0, ...row, locks: [{ ...row, at: 1, value: -1, motion: 0 }], value: 0.75 });
+  fm1.hear({ t: 'on', note: 69, vel: 1 });
+  expect(render(5120)[4800]).toBeCloseTo(0.75, 2);
+  send({ t: 'locks', id: st.id, pat: 0, ...row, locks: [
+    { ...row, at: 0, value: 0, motion: 12 }, { ...row, at: 2, value: 0.8, motion: 4 },
+  ], value: null });
+  const l = render(19456);
+  expect(l[1800]).toBeCloseTo(0.4, 1); // about 9000 frames in: midway between the two points
+  expect(l[8500]).toBeCloseTo(0.8, 2);
+  expect(l[16000]).toBeCloseTo(0.8, 2); // still held near the end of step four
+  expect(l[18000]).toBeCloseTo(-0.5, 2); // wrapped, before the first point
+});
+
+it.each(['browser', 'FM-1'])('%s switches waveforms at the recorded eighth and holds through a manual exception', (which) => {
+  const { patch, osc, out } = sinePatch(0.4);
+  patch.modules.find((m) => m.id === out)!.params.level = 1;
+  patch.modules.find((m) => m.type === 'fm1')!.params.tempo = 120;
+  const st = addModule(patch, DEFS.steps, 0, 0);
+  st.params.len = 6;
+  const row = { module: osc, param: 'wave' };
+  st.locks = [
+    { ...row, at: 0, value: 3, motion: 4 }, // square halfway through step one
+    { ...row, at: 2, value: 0 },            // sine for step three alone
+    { ...row, at: 4, value: 1, motion: 4 }, // triangle halfway through step five
+  ];
+  let engine: Engine | Fm1Engine;
+  if (which === 'browser') {
+    engine = new Engine(SR);
+    engine.load(patch);
+    engine.transport(true);
+    engine.noteOn(69, 1);
+  } else {
+    engine = new Fm1Engine(module, SR);
+    expect(engine.apply(new Fm1Bridge().load(patch))).toBe(0);
+    engine.hear({ t: 'limiter', v: 0 });
+    engine.hear({ t: 'transport', on: true });
+    engine.hear({ t: 'on', note: 69, vel: 1 });
+  }
+  const audio = frames((l, r) => engine.render(l, r), 38400);
+  // 6000 frames per step. The waves have the same peak but different RMS levels.
+  const rms = (at: number) => measure(audio.subarray(at + 600, at + 2400)).rms;
+  const sine = 0.4 / Math.sqrt(2), triangle = 0.4 / Math.sqrt(3);
+  expect(rms(0)).toBeCloseTo(sine, 1);
+  expect(rms(3000)).toBeCloseTo(0.4, 1);
+  expect(rms(6000)).toBeCloseTo(0.4, 1);
+  expect(rms(12000)).toBeCloseTo(sine, 1);
+  expect(rms(18000)).toBeCloseTo(0.4, 1);
+  expect(rms(24000)).toBeCloseTo(0.4, 1);
+  expect(rms(27000)).toBeCloseTo(triangle, 1);
+  expect(rms(30000)).toBeCloseTo(triangle, 1);
+  expect(rms(36000)).toBeCloseTo(sine, 1);
+});
+
 it('is silent after a binary it cannot load', () => {
   const fm1 = new Fm1Engine(module, SR);
   fm1.apply(new Fm1Bridge().load(sinePatch().patch));

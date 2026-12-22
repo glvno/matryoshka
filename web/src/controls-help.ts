@@ -2,25 +2,40 @@
 // The ? card's "On the FM-1" section, made from the controls table (controls.ts, #553): what the FM-1 does that is no
 // single control, then the controls that work everywhere, then each state's, in the controls sheet's order.
 import { withKnobs } from './controls-strip';
-import { everywhereRows, FM1_NOTES, gestureText, HELP_STATES, HELP_STATE_TITLE, onlyIn, rowHelp, stateRows, type HelpState } from './controls';
+import { everywhereRows, FM1_NOTES, modernSheetLines, gestureText, HELP_STATES, LAYOUT_LABEL, onlyIn, rowHelp, stateRows, stateTitle, type HelpState, type LayoutKey } from './controls';
 
 export interface HelpGroup { title: string | null; state?: HelpState; rows: { keys: string; text: string }[] }
 
-/** the section's groups: the notes (no title), Everywhere, then one per state */
-export function fm1HelpGroups(): HelpGroup[] {
+/** MODERN's controls sheet (D-1950), as its note says it */
+const NOTES_MODERN = [
+  { keys: 'OCT- + OCT+', text: 'open the controls sheet for this page. SELECT changes tabs, ALGO turns pages and HOME closes the sheet' },
+  { keys: 'tap or hold', text: 'tap for less than 0.6 seconds. Hold a button to see its combinations. Releasing after a hold or a combination never taps the button' },
+  { keys: 'numbered keys', text: 'with a button held, black keys choose items and white keys choose positions. Where there are more, tap OCT- or OCT+ to page by eight black keys or sixteen white keys' },
+  { keys: 'FX on STEPS', text: 'order matters. Hold FX before playing a key for an accent. Hold or select a step first, then tap FX to repeat the hit. In step record, tap FX at the cursor. For a fill, hold PLAY first, then hold FX or tap it to fill to the end of the pass' },
+  { keys: 'save changes?', text: 'before switching patches with ENV + PRESET or the palette, SAVE saves and switches, REC switches without saving and HOME cancels' },
+  ...FM1_NOTES.filter((n) => n.keys === 'quick start' || n.keys === 'SAVE held at power-on'),
+];
+
+/** the section's groups in a layout (#552): the notes (no title), Everywhere, then one per state */
+export function fm1HelpGroups(l: LayoutKey = 'classic'): HelpGroup[] {
   const cap = (t: string): string => t[0].toUpperCase() + t.slice(1);
   return [
-    { title: null, rows: FM1_NOTES },
-    { title: 'Everywhere', rows: everywhereRows().map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) + onlyIn(r) })) },
-    ...HELP_STATES.map((s) => ({ title: cap(HELP_STATE_TITLE[s]), state: s, rows: stateRows(s).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) })),
+    { title: null, rows: l === 'modern' ? NOTES_MODERN : FM1_NOTES },
+    ...(l === 'modern' ? [{ title: 'Held buttons', rows: modernSheetLines().filter((r) => r.id.startsWith('role-')).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) }] : []),
+    { title: 'Everywhere', rows: everywhereRows(l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) + onlyIn(r) })) },
+    ...HELP_STATES.filter((s) => stateRows(s, l).length).map((s) => ({ title: cap(stateTitle(s, l)), state: s, rows: stateRows(s, l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) })),   // (a state a layout never shows: none, CLASSIC's SOUNDS)
   ];
 }
 
-/** fills the section (its h3 kept) */
-export function renderFm1Help(section: HTMLElement): void {
+/** fills the section (its h3 kept) with a layout's controls, the layout named first */
+export function renderFm1Help(section: HTMLElement, l: LayoutKey = 'classic'): void {
   const h3 = section.querySelector('h3');
-  section.replaceChildren(...(h3 ? [h3] : []));
-  for (const g of fm1HelpGroups()) {
+  const which = document.createElement('p');
+  which.className = 'muted';
+  which.dataset.layout = l;
+  which.textContent = `The ${LAYOUT_LABEL[l]} controls (each has its own firmware: FM-1 & MIDI › Controls switches them by installing the other).`;
+  section.replaceChildren(...(h3 ? [h3] : []), which);
+  for (const g of fm1HelpGroups(l)) {
     if (g.title) {
       const h = document.createElement('h4');
       h.textContent = g.title;

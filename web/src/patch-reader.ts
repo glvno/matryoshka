@@ -328,7 +328,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
         const [mi, q] = t.rows[l.row]?.[0] ?? [];
         const target = mi === undefined ? undefined : b.modules[mi];
         const pd: ParamDef | undefined = target ? DEFS[target.type].params[q] : undefined;
-        return pd ? [{ at: l.at, module: at(mi!), param: pd.name, value: fromQ(l.value) }] : [];
+        return pd ? [{ at: l.at, module: at(mi!), param: pd.name, value: fromQ(l.value), motion: l.motion }] : [];
       });
       if (!pi) m.locks = list;
       else {

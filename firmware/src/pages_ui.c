@@ -44,6 +44,7 @@
 typedef struct {
     const char *name;
     uint8_t nlen, pg0, npg;
+    uint8_t last;                                       /* MODERN: this track's last instrument page in pg_page, 0xFF none */
     int16_t module;                                     /* >= 0: a plain module */
     uint8_t bin, track;                                 /* its index in the binary's device list; the device that drives it (0xFF none) */
     uint32_t structure;                                 /* format 34's extras: an assembly's structure (0 none) */
@@ -82,6 +83,8 @@ static uint32_t pg_pstructure[PG_DEVS] UI_POOL;        /* remembered namespace; 
 static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
 static uint32_t pg_cur_dev, pg_cur_page;                /* the focus: the device and its page K1..K4 turn */
+static uint8_t home_count, home_index, home_mod;        /* HOME held on STEPS: the armed devices, this one's index and driver */
+static int home_view(void) { return ctl_modern && home_count; }
 static uint8_t pg_strip_dirty = 1;                      /* the header needs a redraw (the focus moved) */
 static uint8_t pg_row_dirty;                            /* K1..K4 turned these rows: redrawn where they changed (#298) */
 static struct {
@@ -449,17 +452,17 @@ static void dx7_show(uint32_t m, uint32_t f, char *num, char *unit, uint32_t wid
             *q++ = '+';
         fmt_int(q, v);
         if (DX7_FIELD[f][3] == DXK_TRANS)
-            put(unit, "st")[0] = 0;
+            put0(unit, "st");
         return;
     case DXK_CURVE:
-        put(num, CURVE[v])[0] = 0;
+        put0(num, CURVE[v]);
         return;
     case DXK_WAVE:
-        put(num, WAVE[v])[0] = 0;
+        put0(num, WAVE[v]);
         return;
     case DXK_ONOFF:
     case DXK_MODE:
-        put(num, DX7_FIELD[f][3] == DXK_MODE ? (v ? "FIXED" : "RATIO") : v ? "ON" : "OFF")[0] = 0;
+        put0(num, DX7_FIELD[f][3] == DXK_MODE ? (v ? "FIXED" : "RATIO") : v ? "ON" : "OFF");
         return;
     case DXK_NOTE:
         v += 21;
@@ -470,10 +473,10 @@ static void dx7_show(uint32_t m, uint32_t f, char *num, char *unit, uint32_t wid
         return;
     case DXK_COARSE:                                    /* (fixed: 10 ^ (coarse & 3) Hz; a ratio: coarse 0 is 0.50) */
         if (dx7_get(m, DXF_MODE)) {
-            put(num, (v & 3) == 0 ? "1" : (v & 3) == 1 ? "10" : (v & 3) == 2 ? "100" : "1000")[0] = 0;
-            put(unit, "Hz")[0] = 0;
+            put0(num, (v & 3) == 0 ? "1" : (v & 3) == 1 ? "10" : (v & 3) == 2 ? "100" : "1000");
+            put0(unit, "Hz");
         } else if (!v)
-            put(num, "0.50")[0] = 0;
+            put0(num, "0.50");
         else
             fmt_int(num, v);
         return;
@@ -558,6 +561,7 @@ static void pages_extras(const uint8_t *p, uint32_t len)
         pg_dev[i].mrun = 0;
         pg_dev[i].unreached = 0;
         if (pg_names_fresh) {
+            pg_dev[i].last = 0xFFu;
             pg_pname[i][0] = 0;
             pg_pstructure[i] = 0;
         }
@@ -757,11 +761,12 @@ static void pages_build(void)
 }
 
 /* Main, a Steps track, an Arpeggiator, a Harmonizer or the Output: the environment's frame, not where a patch opens
- * (pages.ts homeDevice, #196; a Tidy puts a Harmonizer before the instrument it plays, D-1458) */
-static int pages_frame(uint32_t d)
+ * (pages.ts homeDevice, #196; a Tidy puts a Harmonizer before the instrument it plays, D-1458). For a track's HOME,
+ * skip a plain Drum map too: the kit it drives follows it. A kit card with Steps inside is itself an instrument. */
+static int pages_frame(uint32_t d, int track)
 {
     int t = pg_dev[d].module >= 0 ? eng_type((uint32_t)pg_dev[d].module) : -1;
-    return t == T_FM1 || t == T_STEPS || t == T_ARP || t == T_HARM || t == T_OUTPUT;
+    return t == T_FM1 || t == T_STEPS || t == T_ARP || t == T_HARM || t == T_OUTPUT || (track && t == T_DRUMMAP);
 }
 
 /* where a fresh patch's focus goes: the first device that is no frame, else the first */
@@ -769,9 +774,20 @@ static uint32_t pages_home(void)
 {
     uint32_t d;
     for (d = 0; d < pg_ndev; d++)
-        if (!pages_frame(d))
+        if (!pages_frame(d, 0))
             return d;
     return 0;
+}
+
+/* The device whose track drives the lock pages and HOME's instrument, pg_ndev if none. */
+static uint32_t pages_track_device(int mod)
+{
+    uint32_t e;
+    if (mod >= 0)
+        for (e = 0; e < pg_ndev; e++)
+            if (pg_track_mod(e) == mod)
+                return e;
+    return pg_ndev;
 }
 
 /* the Steps track (its index among the patch's tracks) the device in focus is, -1 when it is none (#196) */
@@ -853,10 +869,11 @@ static void pages_ensure(void)
                 pg_patch_ask = 0;
                 toast_start();
                 pg_algo_due = 1;
-                if (n > 1u) {                           /* (#582: a patch that can layer says so, and how) */
+                if (n > 1u && !ctl_modern) {            /* (#582: a patch that can layer says so, and how; MODERN: a
+                                                         * CLASSIC gesture, the controls sheet teaches, D-1978) */
                     static char m[32];
                     m[0] = (char)('0' + (n > 9u ? 9u : n));
-                    put(m + 1, " SOUNDS: ENV THEN SEL")[0] = 0;   /* (as the sheet says it: "ENV+SEL" read as both at once) */
+                    put0(m + 1, " SOUNDS: ENV THEN SEL");   /* (as the sheet says it: "ENV+SEL" read as both at once) */
                     ui_msg(m, 2000);
                 }
             }
@@ -883,6 +900,12 @@ static void menu_value(uint32_t row, char *out);
 static const char *const ROW_NAME[MR_COUNT];            /* menu.c: each row's name */
 static uint8_t menu_armed = MR_COUNT;                   /* menu.c: the row a turn armed for GLO's hold (MR_COUNT: none) */
 static const char *map_label(void);                     /* midi_learn.c: MIDI > LEARN's mapping row's label */
+static uint32_t vp_kind(void);                          /* seq_ui.c: MODERN's page of values on show (the track's
+                                                         * defaults), 0 none; the page, a row's value, bar, turn */
+static const ppage_t *vp_page(void);
+static char *vp_value(uint32_t row, char *p);
+static uint32_t vp_bar(uint32_t row, uint32_t width);
+static void vp_step(uint32_t row, int32_t s, int fast);
 static uint32_t map_bar(uint32_t row, uint32_t width);
 static const char *pad_label(void);                     /* midi_learn.c: MIDI > PADS's row label (1 BASS DRUM) */
 static const char *const MENU_AREA_NAME[MA_COUNT] = {"TIME", "MIDI", "SOUND", "LINK", "SYSTEM"};
@@ -895,7 +918,12 @@ static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
     {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
-    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};
+    {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};   /* (no CONTROLS: each image
+                                                         * has one layout, D-194) */
+/* MODERN's TIME > TEMPO and TIME > RECORD (#552 stage 2: PLAY's and REC's layers show them): the tempo alone on K1 and
+ * GLOBAL or PATCH on K4 (TEMPO IS); COUNT-IN with REC's settings, PREVIEW (ROW PREVIEW, which step record's notes follow
+ * too) */
+static const uint8_t MENU_ROWS_M[2][PG_ROWS] = {{MR_BPM, MR_METER, MR_CLICK, MR_TEMPO}, {MR_QUANT, MR_ROW_PREVIEW, MR_CIN, MR_COUNT}};
 static ppage_t pg_menu;
 static const ppage_t *menu_rows_page(void)
 {
@@ -907,11 +935,12 @@ static const ppage_t *menu_rows_page(void)
     pg_menu.display = 0;
     pg_menu.nrows = 0;
     for (k = 0; k < PG_ROWS; k++) {
-        r = MENU_ROWS[menu_pg][k];
+        r = ctl_modern && menu_pg <= MP_RECORD ? MENU_ROWS_M[menu_pg][k] : MENU_ROWS[menu_pg][k];
         pg_menu.mod[k] = SETTING_ROW;
         pg_menu.par[k] = (uint8_t)r;
-        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ROW_NAME[r];   /* (the
-                                                         * mapping shown: CC 1  1/2; the pad map's row: 1 BASS DRUM) */
+        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ctl_modern && r == MR_TEMPO
+                         ? "TEMPO IS" : ctl_modern && r == MR_ROW_PREVIEW ? "PREVIEW" : ROW_NAME[r];   /* (the mapping shown: CC 1
+                                                         * 1/2; the pad map's row: 1 BASS DRUM) */
         pg_menu.llen[k] = (uint8_t)str_len(pg_menu.lab[k]);
         if (r != MR_COUNT)
             pg_menu.nrows = (uint8_t)(k + 1u);
@@ -931,7 +960,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_VEL_LEVEL ? cfg.vel_level * width / 100u
          : row == MR_QUANT ? cfg.quantize * width / 2u     /* (100%, 50%, OFF) */
          : row == MR_LIMITER ? cfg.limiter * width / 4u    /* (OFF, -3 .. -12 dB) */
-         : row == MR_UPDATE || row == MR_DEFAULTS || row == MR_PADS_CLEAR ? (menu_armed == row ? width : 0u)
+         : row == MR_UPDATE || row == MR_DEFAULTS || row == MR_PADS_CLEAR || row == MR_CLEAR_ALL ? (menu_armed == row ? width : 0u)
          : row == MR_LEARN || row == MR_MAPS || row == MR_MAP_CLEAR || row == MR_PAD_ROW || row == MR_PAD_CLEAR ? map_bar(row, width)
          : row == MR_PADS_ON ? pad_on * width
          : row == MR_MPE ? cfg.mpe * width / 2u        /* (OFF, AUTO, ON) */
@@ -940,6 +969,7 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
          : row == MR_SYNC ? ((link_sync & 3u) == LSYNC_FOLLOW ? width : (link_sync & 3u) ? width / 2u : 0u)   /* (OFF, LEAD, FOLLOW) */
          : row == MR_SYNC_GROUP ? (link_sync >> 2 & 7u) * width / 7u   /* (A .. H) */
          : row == MR_SYNC_START ? ((link_sync & 3u) == LSYNC_LEAD_TOGETHER ? width : 0u)   /* (AT ONCE, TOGETHER) */
+         : row == MR_SWING_NOTE ? vp_bar(row, width) : row == MR_BPM ? 0u
          : (row == MR_CLOCK ? cfg.clock_in : row == MR_MOUT ? cfg.midi_out : row == MR_CLKOUT ? cfg.clock_out : row == MR_TIN ? cfg.transport_in : row == MR_TOUT ? cfg.transport_out : row == MR_QUICK ? cfg.quick : row == MR_TEMPO ? gt_patch : row == MR_OUT35 ? !out_off : row == MR_BLUETOOTH ? cfg.bluetooth : row == MR_ROW_PREVIEW ? !cfg.row_quiet : row == MR_ASK ? !cfg.ask_off : row == MR_TUN_OUT ? cfg.tun_out
             : row == MR_LINK ? link_on : row == MR_FORGET ? link_peer[0] & LINK_PEER_ON : cfg.accel) ? width : 0u;
 }
@@ -947,6 +977,8 @@ static uint32_t setting_bar(uint32_t row, uint32_t width)
 static const ppage_t *pages_now(void)
 {
     pages_ensure();
+    if (vp_kind())
+        return vp_page();
     if (menu_page())
         return menu_rows_page();
     return pg_ndev ? &pg_page[pg_dev[pg_cur_dev].pg0 + pg_cur_page] : 0;
@@ -986,13 +1018,56 @@ static int pages_focus(uint32_t d, uint32_t g)
         return 0;
     pg_cur_dev = d;
     pg_cur_page = g;
+    if (ctl_modern && !pg_list_peek && pg_dev[d].track < pg_ndev && !pages_frame(d, 1))
+        pg_dev[pg_dev[d].track].last = (uint8_t)(pg_dev[d].pg0 + g);
     pg_strip_dirty = 1;
     toast_end();
     return 1;
 }
 
-/* SELECT: the next / previous device (wrapping), on its first page */
-static int pages_select(int32_t s)
+/* HOME on STEPS: a tap opens the track's instrument. Held, SELECT wraps through the instruments of the armed
+ * tracks only. Open on this track's remembered page if available, else its first instrument, else the first armed. */
+static eng_mset_t home_arms UI_POOL;
+static __attribute__((noinline)) int pages_track_home(int mod, int held, int32_t step)
+{
+    uint8_t list[PG_DEVS];
+    uint32_t d, n = 0, at = PG_DEVS, g = 0;
+    if (held)
+        home_arms = eng_arm_mask_get();
+    for (d = 0; d < pg_ndev; d++) {
+        uint32_t e = pg_dev[d].track;
+        int t;
+        if (e >= pg_ndev || (t = pg_track_mod(e)) < 0 || (held ? !mset_has(home_arms, (uint32_t)t) : t != mod)
+            || pages_frame(d, 1))
+            continue;
+        if (home_view() ? d == pg_cur_dev : t == mod) {
+            uint32_t p = home_view() ? pg_cur_page : (uint32_t)pg_dev[e].last - pg_dev[d].pg0;
+            if (at == PG_DEVS || p < pg_dev[d].npg) {
+                at = n;
+                g = p < pg_dev[d].npg ? p : 0u;
+            }
+        }
+        list[n++] = (uint8_t)d;
+    }
+    if (at == PG_DEVS)
+        at = 0;
+    if (held) {
+        if (step && n > 1u) {
+            at = (uint32_t)(((int32_t)at + step % (int32_t)n + (int32_t)n) % (int32_t)n);
+            g = 0;
+        }
+        home_count = (uint8_t)n;
+        home_index = (uint8_t)at;
+        if (!n)
+            return 0;
+        home_mod = (uint8_t)pg_track_mod(pg_dev[list[at]].track);
+    }
+    return pages_focus(n ? list[at] : pages_home(), g);
+}
+
+/* SELECT: the next / previous device (wrapping), on its first page. Kept out of line: it is fast text (tools/build.py
+ * FAST_TEXT), and MODERN's image calls it from one place (panel.c BF_KNOBS_DEVICE_FOCUS), where it would be inlined */
+static __attribute__((noinline)) int pages_select(int32_t s)
 {
     pages_ensure();
     if (!pg_ndev || !s)
@@ -1043,14 +1118,24 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
     return 0;
 }
 
+/* knob k's row on the page in focus edits the running patch (a module's row, a DX7 voice's, a poly group's, MODERN's
+ * DEFAULTS SWING NOTE), not an FM-1 setting (panel.c: refused while a palette switch waits) */
+static int pages_edits(uint32_t k)
+{
+    const ppage_t *pg = pages_now();
+    return pg && k < pg->nrows && (pg->mod[k] != SETTING_ROW || pg->par[k] == MR_SWING_NOTE);
+}
+
 /* knob k turned by `clicks` (fast: five times as far; fine, HOME held: a tenth of a click, never under the editor's step,
- * #340): its row's new value; *mod / *par say which parameter. -1: no row */
+ * #340): its row's new value; *mod / *par say which parameter. A missing row needs a message; on -1 param_turn
+ * already explained why the row cannot turn. */
+enum { PAGE_NO_ROW = -2 };
 static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *mod, uint32_t *par, int32_t *v)
 {
     const ppage_t *pg = pages_now();
     uint32_t m, j;
     if (!pg || k >= pg->nrows || !clicks)
-        return -1;
+        return PAGE_NO_ROW;
     m = pg->mod[k];
     j = pg->par[k];
     pg_row_dirty |= (uint8_t)(1u << k);                 /* (the row moves where it is, #298) */
@@ -1059,7 +1144,10 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
     *par = j;
     if (m == SETTING_ROW) {                             /* GLO: an FM-1 setting, one step a click, applied here (CLOCK IN
                                                          * DELAY's 200 steps: turned fast, five, as a device page's row) */
-        setting_step(j, j == MR_CLK_DELAY && fast ? clicks * 5 : clicks);
+        if (j == MR_SWING_NOTE)
+            vp_step(j, clicks, fast);                   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
+        else
+            setting_step(j, (j == MR_CLK_DELAY || j == MR_BPM) && fast ? clicks * 5 : clicks);
         *v = 0;
         return 2;
     }
@@ -1075,6 +1163,14 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
     return param_turn(k, m, j, clicks, fast, fine, v);
 }
 
+/* The rows a lock turn can reach, also the ones HOME + LFO marks before the first turn. */
+static int pages_lockable(const ppage_t *pg, uint32_t k)
+{
+    int t = eng_type(pg->mod[k]);
+    return pg->mod[k] != SETTING_ROW && pg->mod[k] != VOICE_ROW && !(pg->par[k] & POLY_ROW)
+        && t >= 0 && t != T_PART && !DEF_FIXED((uint32_t)t, pg->par[k]);
+}
+
 /* row k of page pg turned by `clicks` from the value cur (a P-lock's, #524: not the parameter's), as pages_turn steps it:
  * a choice a name a click, a logarithmic row 1/100 of its octaves, else its increment (fast: five times as far). 0 and
  * the new value in *v; -1 for a row that cannot be locked (an FM-1 setting, a poly group's setting) */
@@ -1082,8 +1178,7 @@ static int pages_lock_turn(const ppage_t *pg, uint32_t k, int32_t cur, int32_t c
 {
     const def_t *d;
     uint32_t m, j;
-    if (!pg || k >= pg->nrows || !clicks || pg->mod[k] == SETTING_ROW || pg->mod[k] == VOICE_ROW || (pg->par[k] & POLY_ROW) || eng_type(pg->mod[k]) == T_PART
-        || (eng_type(pg->mod[k]) >= 0 && DEF_FIXED((uint32_t)eng_type(pg->mod[k]), pg->par[k])))   /* (a row set when the patch loads: no lock) */
+    if (!pg || k >= pg->nrows || !clicks || !pages_lockable(pg, k))
         return -1;
     m = pg->mod[k];
     j = pg->par[k];
@@ -1172,8 +1267,7 @@ static int pages_map_move(uint32_t m, uint32_t j, int32_t u, uint32_t slot, uint
     if (pg == pages_now()) {                            /* (on screen: the row moves where it is, #298) */
         pg_row_dirty |= (uint8_t)(1u << k);
         lag_note(k, *mod, *par);
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
     }
     eng_knob_param(ENG_KNOBS + slot % ENG_MAP_RAMPS, *mod, *par, *v);
     m1_patch_param(*mod, *par, *v);
@@ -1229,17 +1323,17 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
         return;
     }
     if (d == &DEFS[T_LFO] && j == LFO_P_BPM && (q16 + 32768) >> 16 <= LFO_TEMPO) {   /* the engine's clock (#956) */
-        put(num, "TEMPO")[0] = 0;
+        put0(num, "TEMPO");
         return;
     }
     if (str_eq(u, "HZ") && q16 >= (1000 << 16)) {        /* kilohertz */
         *put_num(num, (int32_t)(((int64_t)q16 + 500) / 1000)) = 0;
-        put(unit, "kHz")[0] = 0;
+        put0(unit, "kHz");
         return;
     }
     if (str_eq(u, "HZ") && q16 > 0 && q16 < 655) {      /* below 0.01 Hz: millihertz, so a slow LFO never displays zero */
         *put_num(num, q16 * 1000) = 0;
-        put(unit, "mHz")[0] = 0;
+        put0(unit, "mHz");
         return;
     }
     if (str_eq(u, "S") && q16 < 65536) {                 /* below a second: milliseconds (to a tenth below 100) */
@@ -1249,16 +1343,16 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
             fmt_int(num, (t + 5) / 10);
         else {
             fmt_int(num, t / 10);
-            e = num + str_len(num);
+            e = str_end(num);
             *e++ = '.';
             *e++ = (char)('0' + t % 10);
             *e = 0;
         }
-        put(unit, "ms")[0] = 0;
+        put0(unit, "ms");
         return;
     }
     *put_value(num, d, j, q16) = 0;
-    put(unit, str_eq(u, "HZ") ? "Hz" : str_eq(u, "S") ? "s" : str_eq(u, "MS") ? "ms" : str_eq(u, "DB") ? "dB" : str_eq(u, "BPM") ? "bpm" : str_eq(u, "CT") ? "ct" : str_eq(u, "ST") ? "st" : str_eq(u, "OCT") ? "oct" : u)[0] = 0;
+    put0(unit, str_eq(u, "HZ") ? "Hz" : str_eq(u, "S") ? "s" : str_eq(u, "MS") ? "ms" : str_eq(u, "DB") ? "dB" : str_eq(u, "BPM") ? "bpm" : str_eq(u, "CT") ? "ct" : str_eq(u, "ST") ? "st" : str_eq(u, "OCT") ? "oct" : u);
 }
 
 /* the value a row plays, where a switch of its module stretches it (the editor's card shows the same): the ADSR's long
@@ -1301,16 +1395,16 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
         static const char *const UNI[3] = {"OFF", "ON", "SHARE"};
         unit[0] = 0;
         if (f == ENG_POLY_STACK && !v)
-            put(num, "ALL")[0] = 0;
+            put0(num, "ALL");
         else if (f == 0u || f == ENG_POLY_STACK)
             fmt_int(num, v);
         else
-            put(num, f == 1u ? POLY_ASSIGN_NAME[clampi(v, 0, 3)] : f == 2u ? POLY_LEGATO_NAME[clampi(v, 0, 2)] : f == 3u ? POLY_PRIORITY_NAME[clampi(v, 0, 2)] : UNI[clampi(v, 0, 2)])[0] = 0;
+            put0(num, f == 1u ? POLY_ASSIGN_NAME[clampi(v, 0, 3)] : f == 2u ? POLY_LEGATO_NAME[clampi(v, 0, 2)] : f == 3u ? POLY_PRIORITY_NAME[clampi(v, 0, 2)] : UNI[clampi(v, 0, 2)]);
         *base = *live = (uint32_t)(clampi(v, 0, poly_top(pg, k)) * (int32_t)width / poly_top(pg, k));
         return;
     }
     if (eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar) {   /* a row that is not the running patch's: nothing to show */
-        put(num, "-")[0] = 0;
+        put0(num, "-");
         unit[0] = 0;
         *base = *live = 0;
         return;
@@ -1319,14 +1413,17 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
                                                          * the live tick stays the engine's, #1213) */
         const def_t *d = &DEFS[eng_type(m)];
         int32_t v = eng_get_param(m, j), e = eff_now(m, j, d, v), top = row_top(m, j, d);
-        (void)seq_lock_value(m, j, &v);
+        if (home_view())
+            (void)eng_motion_get(home_mod, m, j, &v);
+        else
+            (void)seq_lock_value(m, j, &v);
         if (row_name(pg, k, v, num))                    /* a Selector's position by the name its card row gives it (#358) */
             unit[0] = 0;
         else {
             value_parts(d, j, stretched(m, j, v), num, unit);
             if (eng_type(m) == T_STEPS && j == STEPS_P_SWING && eng_swing8(m, 0))   /* (the track's SWING NOTE at 8THS beside
                                                          * it, #1930: 68% 8THS) */
-                put(unit + str_len(unit), " " MSG_8THS)[0] = 0;
+                append(unit, " " MSG_8THS);
         }
         if (top != DEF_TOP(d, j)) {                     /* a Selector's position: the bar spans the positions in use */
             *base = (uint32_t)(((int64_t)(clampi(v, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
@@ -1398,7 +1495,7 @@ static const uint16_t KNOB_FILL[4] = {RGB565(MIX24(0xE7775Du, C24_PANEL, 400u)),
 #define FOOT_BASE BASE6(2u * FOOT_Y + LK_FH + 1u, LK_FH - 1u)   /* its type's baseline */
 #define BAR_X 6u
 #define BAR_W_FULL 228u
-#define BAR_W_SIDE (OVL_SX - 2u * BAR_X)               /* beside the palette's sidebar (pal_ui.c, D-942): 6 px before it */
+#define BAR_W_SIDE (OVL_SX - 2u * BAR_X)               /* beside CLASSIC's sidebars (pal_ui.c, help_ui.c): 6 px before */
 static uint8_t bar_w = BAR_W_FULL;                     /* the bars' width now: the layout (bar_layout) keeps the value whole */
 #define BAR_W ((uint32_t)bar_w)
 #define ROW_GAP 4u
@@ -1425,7 +1522,7 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
     for (k = 0; s[k]; k++) {
         uint32_t c = (uint8_t)s[k], gw, j;
         const fglyph_t *g;
-        const uint8_t *bits;
+        int32_t nb;
         uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
         if (c - 1u < 4u) {                              /* a knob (font_bc.c knob_row) */
             knob_row(row, w, f, r, c - 1u, px);
@@ -1439,6 +1536,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
                 break;
             continue;
         }
+        if (c - 14u < 2u) {                             /* the arm mark (font_bc.c arm_row) */
+            arm_row(row, w, f, r, c == 14u, px, fg);
+            if ((px += ARM_ADV(f)) >= w)
+                break;
+            continue;
+        }
         if (c - 6u < 2u) {                              /* an OCT keycap (font_bc.c cap_row) */
             cap_row(row, w, f, r, c - 6u, px, fg);
             if ((px += CAP_ADV(c - 6u)) >= w)
@@ -1449,9 +1552,9 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
             continue;
         g = &f->g[gi];
         gw = g->w;
-        bits = glyph_row(f, g, r);
-        for (j = 0; bits && j < gw; j++) {
-            uint32_t a = (j & 1u) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = px + (uint32_t)((int32_t)j + g->x);
+        nb = glyph_row(g, r);
+        for (j = 0; nb >= 0 && j < gw; j++) {
+            uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
             if (a && at < w)
                 row[at] = mix565(fg, row[at], a + (a > 7u ? 1u : 0u));
         }
@@ -1513,6 +1616,9 @@ typedef struct {
     uint8_t mode, nd, cd, ng, cg, ns, cs;               /* devices, the one in focus; its page groups, the current; the group's
                                                          * pages, the current */
     uint8_t off;                                        /* the effect on show is off (fx_page_off, #1323): its name and OFF, dim */
+    uint8_t bmin;                                       /* the group's section as if its name were this wide at least, px
+                                                         * (STEPS' PATTERN 3: 17-32: as with the widest digits) */
+    uint8_t clear;                                      /* SEQ held: REC TWICE above the clear target in b */
     char a[40], b[24];                                  /* the device's and the group's names (the bands: their texts) */
     int32_t xd, xs;                                     /* where the second and the third section start, 1/16 px */
 } head_t;
@@ -1522,17 +1628,33 @@ static uint32_t page_bar_h(void) { return LK_HH; }
 
 static int pages_unheaded(const ppage_t *pg, const pdev_t *d);
 static void sb_head(head_t *h);                         /* sandbox_ui.c: the editor's device page's header */
+static void vp_head(head_t *h);                         /* seq_ui.c: TRACKS, STEPS and SONG, including SEQ held */
+static void seq_head(head_t *h);                        /* seq_ui.c: MODERN's STEPS and SONG headers */
 static void head_widths(head_t *h);
 static int fx_page_off(void);
+
+/* Same target in the held hint and the question. A queued pattern is not on the grid yet. */
+static char *put2(char *p, int32_t v);
+static char *clear_target(char *s, int mod, int hand, int lock_page)
+{
+    if (hand)
+        return put(s, lock_page ? MSG_CLEAR "PAGE LOCKS" : MSG_CLEAR "ALL LOCKS");
+    return put2(put(s, MSG_CLEAR "P"), eng_pattern_playing((uint32_t)mod) + 1);
+}
 
 /* the header as it is now */
 static void head_layout(head_t *h)
 {
     uint32_t i;
-    char num[8], *q;
+    char *q;
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
         sb_head(h);
+        head_widths(h);
+        return;
+    }
+    if (seq_headed() || vp_kind()) {
+        vp_head(h);
         head_widths(h);
         return;
     }
@@ -1545,14 +1667,14 @@ static void head_layout(head_t *h)
         h->ng = (uint8_t)(MA_P0[a + 1u] - MA_P0[a]);
         h->cg = (uint8_t)(menu_pg - MA_P0[a]);
         h->ns = 1;
-        put(h->a, MENU_AREA_NAME[a])[0] = 0;
-        put(h->b, MENU_PAGE_NAME[menu_pg])[0] = 0;
+        put0(h->a, MENU_AREA_NAME[a]);
+        put0(h->b, MENU_PAGE_NAME[menu_pg]);
         head_widths(h);
         return;
     }
     if (!pg_ndev) {
         h->mode = HM_NONE;
-        put(h->a, "NO DEVICES ON THIS PATCH")[0] = 0;
+        put0(h->a, "NO DEVICES ON THIS PATCH");
         return;
     }
     if (pg_list_btn >= 0) {                             /* a Page button's list: "SEL 2/3 - AMP ENV" */
@@ -1562,24 +1684,20 @@ static void head_layout(head_t *h)
         char t[12];
         h->mode = HM_LIST;
         if (!m1_panel_label((uint32_t)pg_list_btn, t))
-            put(t, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
+            put0(t, PANEL_BTN_NAME[pg_list_btn]);
         q = put(h->a, t);
         *q++ = ' ';
-        fmt_int(num, (int32_t)(pg_list_peek ? 1u : pg_list_step + 1u));
-        q = put(q, num);
+        q = put_int(q, (int32_t)(pg_list_peek ? 1u : pg_list_step + 1u));
         *q++ = '/';
-        fmt_int(num, (int32_t)cnt);
-        q = put(q, num);
+        q = put_int(q, (int32_t)cnt);
         q = put(q, " - ");
         caps(q, pg->name, pg->nlen, 14);
         q += str_len(q);
         if (pg->parts > 1u) {
             *q++ = ' ';
-            fmt_int(num, pg->part + 1);
-            q = put(q, num);
+            q = put_int(q, pg->part + 1);
             *q++ = '/';
-            fmt_int(num, pg->parts);
-            q = put(q, num);
+            q = put_int(q, pg->parts);
         }
         *q = 0;
         fit(h->a, &FONT_H, 228u);
@@ -1607,9 +1725,9 @@ static void head_layout(head_t *h)
         pg = &pg_page[g0 + gs];
         caps(h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
         if ((h->off = (uint8_t)fx_page_off()) != 0)
-            put(h->a + str_len(h->a), MSG_OFF)[0] = 0;
+            append(h->a, MSG_OFF);
         if (pages_unheaded(pg, &pg_dev[pg_cur_dev]))
-            put(h->b, "PAGE")[0] = 0;
+            put0(h->b, "PAGE");
         else
             caps(h->b, pg->name, pg->nlen, 16);
     }
@@ -1623,11 +1741,13 @@ static void head_widths(head_t *h)
     n2 = (12u + LK_AD) * 16u;                          /* what each section needs (1/16 px); long names cut to fit together */
     for (;;) {
         n0 = (text_w(&FONT_H, h->a, -1) + 14u) * 16u;
-        n1 = (text_w(&FONT_H, h->b, -1) + 14u + LK_AD) * 16u;
+        n1 = text_w(&FONT_H, h->b, -1);
+        n1 = ((n1 > h->bmin ? n1 : h->bmin) + 14u + LK_AD) * 16u;
         if (n0 + n1 + n2 <= 240u * 16u)
             break;
+        h->bmin = 0;
         if (str_len(h->a) >= str_len(h->b)) {
-            char *q = h->a + str_len(h->a) - (h->off ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
+            char *q = str_end(h->a) - (h->off & 1u ? 5u : 1u);   /* (an effect that is off keeps its OFF) */
             do
                 q[0] = q[1];
             while (*q++);
@@ -1678,14 +1798,14 @@ static const uint16_t HEAD_C[2][HDC_N] = {
     {P_SAND, P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 820u)), P_NIGHT, RGB565(MIX24(C24_SAND, C24_NIGHT, 660u)), P_NIGHT, P_NIGHT,
      RGB565(MIX24(C24_SAND, C24_NIGHT, 700u)), RGB565(C24_RUST), RGB565(MIX24(C24_SAND, C24_NIGHT, 600u)), RGB565(MIX24(C24_SAND, C24_NIGHT, 380u))}};
 
-/* the header's scanline y */
-static void head_row(const head_t *h, uint32_t y, uint16_t *row)
+/* the header's scanline y, w px wide (the screen's 240; the controls sheet's card: narrower, D-1950) */
+static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
 {
     uint32_t x = 0, i;
     const uint16_t *c = HEAD_C[h->mode == HM_GLO];
     if (h->mode != HM_DEV && h->mode != HM_GLO) {
         uint16_t bg = h->mode == HM_LIST ? P_SEA : P_STRIP;
-        for (i = 0; i < 240u; i++)
+        for (i = 0; i < w; i++)
             row[i] = bg;
         if (h->mode == HM_LIST)
             text_at(row, 240, &FONT_H, y, BAND_BASE, h->a, (240u - text_w(&FONT_H, h->a, -1)) / 2u, P_NIGHT);
@@ -1700,10 +1820,10 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
         e[2] = h->xs + t;
         e[3] = e[2] + 40;
         for (i = 0; i < 5u; i++) {
-            hi = i < 4u ? e[i] : 240 * 16;
-            for (; (int32_t)(x + 1u) * 16 <= hi && x < 240u; x++)
+            hi = i < 4u ? e[i] : (int32_t)w * 16;
+            for (; (int32_t)(x + 1u) * 16 <= hi && x < w; x++)
                 row[x] = c[i];
-            if (i < 4u && x < 240u && (int32_t)x * 16 < hi) {   /* (the pixel the edge crosses: by how much of it) */
+            if (i < 4u && x < w && (int32_t)x * 16 < hi) {   /* (the pixel the edge crosses: by how much of it) */
                 row[x] = mix565(c[i], c[i + 1u], (uint32_t)(hi - (int32_t)x * 16));
                 x++;
             }
@@ -1711,11 +1831,19 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
     }
     {
         uint32_t px = ((uint32_t)h->xd + (LK_AD + 6u) * 16u + 8u) >> 4;   /* the group's name: the second section + A + 6 */
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off ? P_DIM : c[HDC_INK]);
-        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, c[HDC_INK]);
-        if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's */
-            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd, h->cd, c[HDC_D1], c[HDC_D1_OFF]);
-            dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng, h->cg, c[HDC_D2], c[HDC_D2_OFF]);
+        text_at(row, 240, &FONT_H, y, HEAD_BASE, h->a, 6u, h->off & 1u ? P_DIM : c[HDC_INK]);
+        if (h->clear) {
+            text_at(row, 240, &FONT_S, y, BASE6(LK_HH - 15u, FONT_S_PX), "REC TWICE", px, P_SKY);
+            text_at(row, 240, &FONT_S, y, BASE6(LK_HH + 15u, FONT_S_PX), h->b, px, P_INK);
+        } else
+            text_at(row, 240, &FONT_H, y, HEAD_BASE, h->b, px, h->off & 2u ? P_DIM : c[HDC_INK]);
+        if (y >= LK_HH - 7u && y < LK_HH - 4u) {        /* the dashes: 3 px, their bottom 4 above the header's; in MODERN
+                                                         * every section has its row (D-1954): none to count, one unlit
+                                                         * dash (LEGACY's sandbox header as 1.44's: D-1961) */
+            dashes_onto(row, 6, (h->xd - 64) >> 4, 2u, h->nd ? h->nd : ctl_modern, h->nd ? h->cd : -1, c[HDC_D1], c[HDC_D1_OFF]);
+            if (!h->clear)
+                dashes_onto(row, (int32_t)px, (h->xs - 64) >> 4, 2u, h->ng ? h->ng : ctl_modern, h->ng ? h->cg : -1, c[HDC_D2],
+                            c[HDC_D2_OFF]);
         }
     }
     if (y >= LK_SI && y < LK_HH - LK_SI) {              /* the stack: a bar per page of the group, the left edge along the notch */
@@ -1725,7 +1853,7 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row)
                      y1 = (2u * (LK_SI * n + k * (span + LK_SG) + span - LK_SG * (n - 1u)) + n) / (2u * n);
             if (y >= y0 && y < (y1 > y0 ? y1 : y0 + 1u)) {
                 l = ((uint32_t)h->xs + (uint32_t)head_tri(y) + (LK_SG + 1u) * 16u + 8u) >> 4;
-                for (x = l; x < 236u; x++)
+                for (x = l; x < w - 4u; x++)
                     row[x] = n == 1u || k == h->cs ? c[HDC_STACK] : P_DARK;
                 break;
             }
@@ -1739,7 +1867,7 @@ static void head_out(const head_t *h, uint32_t x0, uint32_t x1)
 {
     uint32_t y;
     for (y = 0; y < LK_HH; y++) {
-        head_row(h, y, lcd_line);
+        head_row(h, y, lcd_line, 240u);
         line_out(0, y, 240, x0, x1);
     }
     hd_drawn = *h;
@@ -1753,6 +1881,8 @@ static void head_draw(int whole)
 {
     head_t h;
     int32_t a = 240, b = 0;
+    if (msg_part)                                       /* (a message's end, MODERN: only what it took, msg_slot) */
+        whole = 0;
     head_layout(&h);
     if (whole || !hd_ok || h.mode != hd_drawn.mode || h.xd != hd_drawn.xd || h.xs != hd_drawn.xs || h.mode != HM_DEV) {
         if (whole || !hd_ok || memcmp(&h, &hd_drawn, sizeof h))
@@ -1763,7 +1893,7 @@ static void head_draw(int whole)
         a = 0;
         b = (h.xd + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }
-    if (h.ng != hd_drawn.ng || h.cg != hd_drawn.cg || !str_eq(h.b, hd_drawn.b)) {
+    if (h.clear != hd_drawn.clear || h.ng != hd_drawn.ng || h.cg != hd_drawn.cg || !str_eq(h.b, hd_drawn.b)) {
         a = a < (h.xd >> 4) - 1 ? a : (h.xd >> 4) - 1;
         b = b > (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4 ? b : (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }
@@ -1778,10 +1908,112 @@ static void head_draw(int whole)
 /* the header's band is the page's (no message, no OVERLOAD or LOAD ERR, no palette switch waiting: ui.c's NEXT bar) */
 static int head_free(void) { return !msg_until && !eng_overload && !load_err && pal_next == PAL_NONE; }
 
+/* MODERN: a signature of the header as the page would draw it now (D-2042: a message ends when what it covers changes) */
+static uint32_t head_sig(void)
+{
+    head_t h;
+    uint32_t i, m = page;
+    head_layout(&h);
+    for (i = 0; i < sizeof h; i++)
+        m = m * 33u + ((const uint8_t *)&h)[i];
+    return m;
+}
+
+/* MODERN's messages (D-1976): the header's second and third sections turn ivory and hold the message, one line or two
+ * (cut after ':', '?' or '.', else at the last space that fits), a FONT_S em after the chevron's point; the first section
+ * stays as it is, so the device or track and its ARM / REC stay on screen (STEPS: the track takes the first section
+ * meanwhile, its pattern giving way). Only the columns from the band before the second section are sent when the first
+ * section is drawn already. Not the menu's sand header, sandbox mode or a page without the chevron header: 0, the bar as
+ * before */
+#define MSG_PAD 13u                                     /* the em after the point: FONT_S's height */
+static void msg_split(char *a, char *b, uint32_t max)
+{
+    uint32_t n = str_len(a), i, cut = 0;
+    b[0] = 0;
+    if (text_w(&FONT_S, a, -1) <= max)
+        return;
+    for (i = 1; i + 1u < n && !cut; i++)
+        if ((a[i - 1u] == ':' || a[i - 1u] == '?' || a[i - 1u] == '.') && a[i] == ' ' && text_w(&FONT_S, a, (int32_t)i) <= max)
+            cut = i;
+    for (i = n; i > 1u && !cut; i--)
+        if (a[i - 1u] == ' ' && text_w(&FONT_S, a, (int32_t)i - 1) <= max)
+            cut = i - 1u;
+    if (cut) {
+        put0(b, a + cut + 1u);
+        a[cut] = 0;
+        fit(b, &FONT_S, max);
+    }
+    fit(a, &FONT_S, max);
+}
+static int msg_slot(const char *s)
+{
+    head_t h;
+    char a[40], b[40];
+    uint32_t y, x, px, x0;
+    int whole;
+    if (page == PAGE_MENU || (sb_on && page == 0u) || !(dev_like() || seq_headed()) || eng_overload || load_err
+        || pal_next != PAL_NONE)
+        return 0;
+    head_layout(&h);
+    if (h.mode != HM_DEV)
+        return 0;
+    if (msg_head) {                                     /* (a note, ui_note: the first section names it, the rest stays) */
+        put(h.a, s)[0] = 0;
+        h.off = (uint8_t)(msg_head - 1u);
+        /* Keep the whole action (especially SOLO OFF). If the two labels cannot fit,
+         * leave just the page dashes rather than cutting either the action or the range. */
+        h.bmin = 0;
+        if (text_w(&FONT_H, h.a, -1) + text_w(&FONT_H, h.b, -1) > 240u - 2u * LK_AD - 40u)
+            h.b[0] = 0;
+        head_widths(&h);
+        head_out(&h, 0, 240);
+        hd_drawn = h;
+        hd_drawn.b[0] = 1;                              /* (its end draws the header whole: msg_x0 0) */
+        hd_ok = 1;
+        msg_x0 = 0;
+        return 1;
+    }
+    h.clear = 0;
+    h.b[0] = 0;                                         /* (the names it covers are not drawn under it: the screen's text
+                                                         * would list them) */
+    if (h.xd > (int32_t)(104u * 16u)) {                 /* (a long first name gives the message its share back) */
+        h.xd = (int32_t)(104u * 16u);
+        fit(h.a, &FONT_H, 104u - 14u);
+    }
+    whole = !hd_ok || hd_drawn.mode != HM_DEV || hd_drawn.xd != h.xd || hd_drawn.nd != h.nd
+            || hd_drawn.cd != h.cd || (hd_drawn.off & 1u) != (h.off & 1u) || !str_eq(hd_drawn.a, h.a);
+    px = ((uint32_t)h.xd + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4;
+    put(a, s)[0] = 0;
+    msg_split(a, b, 240u - 6u - px);
+    x0 = whole ? 0u : ((uint32_t)h.xd + 40u) >> 4;
+    for (y = 0; y < LK_HH; y++) {
+        int32_t e = h.xd + head_tri(y) + 40;
+        head_row(&h, y, lcd_line, 240u);
+        x = (uint32_t)e >> 4;
+        if ((uint32_t)e & 15u)
+            lcd_line[x] = mix565(P_STRIP, C_FG, (uint32_t)e & 15u), x++;
+        for (; x < 240u; x++)
+            lcd_line[x] = C_FG;
+        if (b[0]) {
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH - 15u, FONT_S_PX), a, px, P_NIGHT);
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH + 15u, FONT_S_PX), b, px, P_NIGHT);
+        } else
+            text_at(lcd_line, 240, &FONT_S, y, BASE6(LK_HH, FONT_S_PX), a, px, P_NIGHT);
+        line_out(0, y, 240, x0, 240);
+    }
+    hd_drawn = h;                                       /* (what shows: the first section; the rest never matches, so the
+                                                         * header's next draw puts back what the message took) */
+    hd_drawn.b[0] = 1;
+    hd_drawn.ns = 0xFFu;
+    hd_ok = 1;
+    msg_x0 = (uint8_t)(((uint32_t)h.xd + 40u) >> 4);
+    return 1;
+}
+
 /* the top bar of page 0, GLO and ENV (ui.c header_draw): the device page's header; ENV's bar */
 static void pages_strip(void)
 {
-    if (page == PAGE_ENV) {                             /* the environment: ENVIRONMENT and the patch, on lilac */
+    if (page == PAGE_ENV && !ctl_modern) {              /* the environment: ENVIRONMENT and the patch, on lilac */
         char nm[32], num[8], *q = nm;
         if (cur_preset < bank_slots) {
             fmt_int(num, (int32_t)cur_preset + 1);
@@ -1790,7 +2022,7 @@ static void pages_strip(void)
             q = put(q, num);
             *q++ = ' ';
         }
-        put(q, patch_label ? patch_label : "")[0] = 0;
+        put0(q, patch_label ? patch_label : "");
         nm[22] = 0;
         bar_fill(P_LILAC);
         text_bc(&FONT_S, 8, 3, "ENVIRONMENT", P_NIGHT, P_LILAC, 100, TA_LEFT);
@@ -1972,7 +2204,11 @@ static void bar_row(const bar_t *b, uint32_t k, uint32_t r, uint16_t *row, uint3
 static uint32_t toast_until;
 static uint8_t toast_scr;                               /* it is on the screen (the page leaves its rows alone) */
 static uint32_t toast_top = 240u;                       /* its first row while it shows */
-static int toast_wanted(void) { return toast_until && fm1_ms < toast_until && !sb_on && page == 0u; }
+static uint32_t toast_slot = UINT32_MAX;                /* the slot its drawn band names (a faster turn: drawn again) */
+static int toast_wanted(void)                           /* (MODERN: on every page but the settings, D-1934) */
+{
+    return toast_until && fm1_ms < toast_until && !sb_on && (page == 0u || (ctl_modern && page != PAGE_MENU));
+}
 static int toast_up(void) { return toast_scr && toast_wanted(); }
 static void toast_end(void) { toast_until = 0; }
 
@@ -2048,7 +2284,41 @@ static void toast_first(void)
         lcd_line_out(0, y, 240);
     }
     toast_scr = 1;
+    toast_slot = cur_preset;
     ut_end(UT_TOAST);
+}
+
+/* MODERN (D-1934): the toast over a page that draws itself (STEPS, SONG), after its draw: kept off by the overlay's bar
+ * (lcd_ovl.h OVL_HELD across the whole width from toast_top, toast_clip) so the page's redraws go around it; drawn again
+ * when a held layer took the overlay meanwhile; its time up (or a device page reached), the page whole again */
+static int toast_clip(void) { return lcd_ovl == OVL_HELD && lcd_ovl_kx == 240u && lcd_ovl_by == toast_top; }
+static void toast_over(void)
+{
+    if (pg_patch_ask)
+        pages_ensure();                                 /* (a load the page did not build yet: its toast now) */
+    if (!dev_like() && toast_wanted()) {
+        if (toast_clip() && (!toast_scr || toast_slot != cur_preset)) {   /* PRESET turned faster than the toast:
+                                                                           * the patch it landed on, never a stale name */
+            lcd_ovl_self = 1;
+            toast_first();
+            lcd_ovl_self = 0;
+        } else if (lcd_ovl == OVL_NONE) {
+            lcd_ovl = OVL_HELD;
+            lcd_ovl_kx = 240u;
+            lcd_ovl_ky1 = OVL_SY1;
+            lcd_ovl_by = (uint8_t)toast_top;
+            lcd_ovl_self = 1;
+            toast_first();
+            lcd_ovl_self = 0;
+        }
+        return;
+    }
+    if (toast_clip()) {
+        lcd_ovl = OVL_NONE;
+        lcd_ovl_by = 240u;
+        toast_scr = 0;
+        ui_full = 1;
+    }
 }
 
 /* ---- the footer (LK_FH high, sand): the sound's name (N7, snd_name: its engines' presets joined with " + ", each with its
@@ -2063,6 +2333,8 @@ static void sb_foot(char *name, char *tempo);           /* sandbox_ui.c */
 typedef struct {
     uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
     char a[40], t[8], o[12];                            /* the name, the tempo, the help hint */
+    char v[4];                                          /* MODERN: the octave while it is not 0, after the tempo's note
+                                                         * (+1, -2: D-1977) */
     uint32_t xa, xt, xo;                                /* where each goes */
 } foot_t;
 static uint32_t ft_drawn;                               /* the hash of the footer as drawn (0: not on the screen) */
@@ -2097,13 +2369,15 @@ static uint32_t foot_layout(foot_t *f)
         }
         ed = m1_edited ? ED_ADV(&FONT_F) : 0u;          /* (the edited dot's room, taken from the name) */
         if (eng_clock_is_external())
-            put(f->t, "MIDI")[0] = 0;
+            put0(f->t, "MIDI");
         else
             fmt_int(f->t, panel >= 0 ? (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16 : 120);
+        if (ctl_modern && octave)
+            oct_text(f->v);
     }
     {
-        put(f->o, MSG_FOOT_HELP)[0] = 0;
-        wt = text_w(&FONT_F, f->t, -1) + 8u;
+        put0(f->o, MSG_FOOT_HELP);
+        wt = text_w(&FONT_F, f->t, -1) + 8u + (f->v[0] ? text_w(&FONT_F, f->v, -1) + 4u : 0u);
         wo = text_w(&FONT_F, f->o, -1);
         {
             if (named)
@@ -2154,6 +2428,7 @@ static void foot_row(const foot_t *f, uint32_t y, uint16_t *row)
     {
         uint32_t nx = f->xt + text_w(&FONT_F, f->t, -1) + 2u;
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->t, f->xt, P_INK2);
+        text_at(row, 240, &FONT_F, y, FOOT_BASE, f->v, nx + 8u, P_INK2);
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->o, f->xo, P_INK2);
         if (y + 5u >= FOOT_MID && y <= FOOT_MID + 3u)   /* the quarter note: rows -5..3 around the middle */
             for (i = 0; i < 6u; i++) {
@@ -2246,6 +2521,7 @@ static void row_bar_part(uint32_t k, const bar_t *b, uint32_t r0, uint32_t r1, u
 }
 static void row_bar(uint32_t k, const bar_t *b) { row_bar_part(k, b, 0, row_h(), 0, BAR_W); }
 
+static const char *erase_hint(const ppage_t *pg, uint32_t k);
 /* knob k's row of page pg (or an empty slot) as its bar shows it */
 static void pages_row(const ppage_t *pg, uint32_t k, bar_t *b)
 {
@@ -2257,6 +2533,11 @@ static void pages_row(const ppage_t *pg, uint32_t k, bar_t *b)
     b->base = b->live = 0;
     if (b->used) {
         row_show(pg, k, b->num, b->unit, BAR_W, &b->base, &b->live);
+        const char *hint = erase_hint(pg, k);
+        if (hint) {
+            put0(b->num, hint);
+            b->unit[0] = 0;
+        }
         caps(b->name, pg->lab[k], pg->llen[k], 16);
     }
     if (b->grid) {                                      /* input k's row: no live tick, its name IN1..IN4 */
@@ -2330,7 +2611,7 @@ static void page_row(uint32_t y, uint16_t *row)
 {
     uint32_t i, k;
     if (y < LK_HH) {
-        head_row(&hd_now, y, row);
+        head_row(&hd_now, y, row, 240u);
         return;
     }
     if (y >= FOOT_Y) {
@@ -2353,12 +2634,13 @@ static void page_row(uint32_t y, uint16_t *row)
 
 /* ---- the hint line (D-1487): a line in the controls table's words (controls.ts HINTS) between the bars and the footer,
  * as the SEQ page has under its grid. A device page: what PRESET turns there, alone (the device's presets, when it has
- * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO */
+ * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO.
+ * MODERN has none: its band stays blank, the controls sheet teaches (D-1970) */
 static const char *page_hint(void)
 {
-    if (bar_w != BAR_W_FULL)                            /* (a sidebar shows, the palette or SEQ's: no line beside it) */
+    if (ctl_modern || bar_w != BAR_W_FULL)              /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
         return 0;
-    return menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
+    return vp_kind() ? 0 : menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
 }
 /* the hint line again when another device changed it (SELECT, ALGO: pages_staged) */
 static void hint_draw(void)
@@ -2445,8 +2727,7 @@ static void screen_patch(void)
     pages_ensure();
     if (!booting && page == 0 && !sb_on && pg_plain && toast_wanted()) {
         ui_full = 0;
-        if (!ui_dirty)
-            ui_dirty = 1;
+        ui_rows();
         return;
     }
     screen_idle();
@@ -2483,8 +2764,7 @@ static int pages_stop(void)
 {
     if (!pages_waiting || !pages_waiting())
         return 0;
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
     return 1;
 }
 
@@ -2532,7 +2812,7 @@ static void pages_staged(const ppage_t *pg)
 
 /* the device page (page 0) and the menu's settings tabs (menu_page); full: everything, else what changed (the header's sections, the bars
  * in place, the footer, PRESET's toast going) */
-static void pages_draw(int full)
+static __attribute__((noinline)) void pages_draw(int full)
 {
     const ppage_t *pg = pages_now();
     uint32_t k;
@@ -2666,15 +2946,21 @@ static eng_mset_t env_listeners(uint32_t d)
     if (pg_dev[d].unreached || (pg_dev[d].module >= 0 && (eng_type((uint32_t)pg_dev[d].module) == T_ARP || eng_type((uint32_t)pg_dev[d].module) == T_HARM)))
         return mask;                             /* (a Harmonizer alone neither, #598: arm.ts KEY_SOURCES) */
     if (pg_dev[d].mem) {
-        for (k = 0; k < pg_dev[d].nmem; k++)
-            mask = mset_or(mask, eng_arms(pg_mem(d, k)));
+        for (k = 0; k < pg_dev[d].nmem; k++) {
+            eng_mset_t a = eng_arms(pg_mem(d, k));
+            mset_or(&mask, &a);
+        }
     } else if (pg_dev[d].module >= 0) {
         mask = eng_arms((uint32_t)pg_dev[d].module);
     }
     return mask;
 }
 
-static int env_armed(uint32_t d) { return mset_any(mset_and(eng_arm_mask_get(), env_listeners(d))); }
+static int env_armed(uint32_t d)
+{
+    eng_mset_t a = eng_arm_mask_get(), l = env_listeners(d);
+    return mset_meets(&a, &l);
+}
 
 /* the patch's sounds (#582): its devices that take keys, the tracks, Main and an Arpeggiator alone apart (a track arms
  * with what it plays: that one counts) */
@@ -2718,17 +3004,26 @@ static void dev_arm(int layer)
 {
     eng_mset_t l, mask;
     char m[32], t[20];
+    int on;
     pages_ensure();
     if (pg_cur_dev >= pg_ndev)
         return;
     if (!mset_any(l = env_listeners(pg_cur_dev))) {
-        ui_msg(dev_keys_input(pg_cur_dev) ? MSG_NO_KEYS_REACH : MSG_NOTHING_TAKES_KEYS, 1200);
+        ui_msg(dev_keys_input(pg_cur_dev) ? ctl_modern ? MSG_NO_KEYS_REACH_M : MSG_NO_KEYS_REACH
+               : ctl_modern ? MSG_NOTHING_TAKES_KEYS_M : MSG_NOTHING_TAKES_KEYS, 1200);
         return;
     }
-    mask = env_armed(pg_cur_dev) ? mset_minus(eng_arm_mask_get(), l) : layer ? mset_or(eng_arm_mask_get(), l) : l;
+    on = env_armed(pg_cur_dev);
+    mask = on || layer ? eng_arm_mask_get() : l;
+    if (on)
+        mset_minus(&mask, &l);
+    else if (layer)
+        mset_or(&mask, &l);
     seq_arm_set(mask);
+    if (ctl_modern)                                     /* (MODERN: the footer's ARM and the key side, D-1976) */
+        return;
     caps(t, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 14);
-    put(put(m, t), env_armed(pg_cur_dev) ? MSG_ARMED : MSG_DISARMED)[0] = 0;
+    put_ab0(m, t, env_armed(pg_cur_dev) ? MSG_ARMED : MSG_DISARMED);
     if (env_armed(pg_cur_dev) && env_track_no(pg_cur_dev) < 0) {   /* (#582: a track that came along is named too, as the
                                                      * footer then names it: SILVER BOX + PATTERN ARMED; 26 characters, else
                                                      * the track's name alone) */
@@ -2741,9 +3036,9 @@ static void dev_arm(int layer)
             seq_name((uint32_t)k, tn);
             caps(tc, tn, str_len(tn), TRACK_NAME_MAX + 7u);
             if (str_len(t) + sizeof MSG_ARMED_PLUS - 1u + str_len(tc) + sizeof MSG_ARMED - 1u <= 26u)
-                put(put(put(put(m, t), MSG_ARMED_PLUS), tc), MSG_ARMED)[0] = 0;
+                put_ab0(put(put(m, t), MSG_ARMED_PLUS), tc, MSG_ARMED);
             else
-                put(put(m, tc), MSG_ARMED)[0] = 0;
+                put_ab0(m, tc, MSG_ARMED);
             break;
         }
     }
@@ -2769,15 +3064,15 @@ static void env_status(uint32_t d, char *out)
     char num[12];
     out[0] = 0;
     if (env_armed(d)) {
-        put(out, MSG_ROW_ARMED)[0] = 0;
+        put0(out, ctl_modern ? ARM_ON : MSG_ROW_ARMED);    /* (MODERN: the arm mark, D-1979) */
     } else if (env_wired(d)) {
-        put(out, MSG_ROW_WIRED)[0] = 0;
+        put0(out, MSG_ROW_WIRED);
     } else if (t == T_FM1) {
         fmt_int(num, (eng_get_param((uint32_t)m, FM1_P_TEMPO) + 32768) >> 16);
-        put(put(out, num), " BPM")[0] = 0;
+        put_ab0(out, num, " BPM");
     } else if ((m = pg_track_mod(d)) >= 0) {           /* (a track, or a card with its track inside: #1202 K2) */
         fmt_int(num, (eng_get_param((uint32_t)m, STEPS_P_LEN) + 32768) >> 16);
-        put(put(out, num), " STEPS")[0] = 0;
+        put_ab0(out, num, " STEPS");
     }
 }
 
@@ -2929,7 +3224,7 @@ static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined
     row_show(pg, k, num, unit, 100, &base, &live);
     q = put(val, num);
     if (unit[0])
-        q = put(put(q, " "), unit);
+        q = put_ab(q, " ", unit);
     *q = 0;
     if (str_len(val) > 14u)
         val[14] = 0;
@@ -2938,9 +3233,9 @@ static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined
     r = pg->llen[k] < room - d ? pg->llen[k] : room - d;
     d = dv->nlen < room - r ? dv->nlen : room - r;
     caps(m, dv->name, d, d);
-    q = put(m + str_len(m), ": ");
+    q = put(str_end(m), ": ");
     caps(q, pg->lab[k], r, r);
-    q = put(q + str_len(q), " ");
+    q = put(str_end(q), " ");
     q = put(q, val);
     *q = 0;
     ui_msg(m, 1000);
@@ -2983,6 +3278,58 @@ static int fx_focus_effect(void)
 {
     return (page == 0u || page == PAGE_ENV) && pg_cur_dev < pg_ndev && fx_drawer_at(pg_dev[pg_cur_dev].bin) != UINT32_MAX;
 }
+/* MODERN: FX + Main's black key holds a gate, not a bypass. Installed Sallen 20 and Canvas wire the EDIT
+ * output (older copies: FX). Follow the cable, never a button's Toggle, page list or switched state. The
+ * label names the signal on the key strip; it does not decide what the key does. Returns its signal bit. */
+static uint32_t dev_gate_label(uint32_t d, char *out)
+{
+    int main = pg_dev[d].module;
+    uint32_t i, from, fp, to, tp, b;
+    const uint8_t *pn;
+    if (main < 0 || eng_type((uint32_t)main) != T_FM1)
+        return 0;
+    pn = m1_panel();
+    for (i = 0; i < (uint32_t)eng_ncables(); i++) {
+        eng_cable(i, &from, &fp, &to, &tp);
+        if (from != (uint32_t)main || (fp != FM1_O_EDIT && fp != FM1_O_FX))
+            continue;
+        b = fp - FM1_O_FX;
+        if (eng_button_kind(b) != ENG_BTN_GATE || (pn && (pn[0] >> b & 1u)))
+            continue;
+        if (out && !m1_panel_label(b, out))
+            put0(out, "GATE");
+        return 1u << b;
+    }
+    return 0;
+}
+static uint8_t dev_gate_bit, dev_gate_key;
+static uint32_t dev_gate_gen;
+static int dev_gate_down(uint32_t d, uint32_t n)
+{
+    uint32_t bit = dev_gate_label(d, 0);
+    if (!bit)
+        return 0;
+    dev_gate_bit = (uint8_t)bit;
+    dev_gate_key = (uint8_t)n;
+    dev_gate_gen = pages_gen();
+    eng_buttons(eng_buttons_get() | bit);
+    return 1;
+}
+static void dev_gate_up(uint32_t n)
+{
+    if (dev_gate_bit && (n == dev_gate_key || n == 27u)) {   /* release the key or FX, in either order */
+        if (dev_gate_gen == pages_gen())
+            eng_buttons(eng_buttons_get() & ~(uint32_t)dev_gate_bit);
+        dev_gate_bit = 0;
+    }
+}
+
+/* MODERN switches these processors directly by device number, even without a Toggle in the patch. */
+static int dev_processor_on(uint32_t d)
+{
+    int m = pg_dev[d].module, t = m < 0 ? -1 : eng_type((uint32_t)m);
+    return t == T_ARP || t == T_HARM || t == T_NOUT ? !eng_bypass((uint32_t)m) : -1;
+}
 /* fx_sel_effect's canvas effects outside the FX rack: FX_SEL_MODULE | m, the device of the one module m (SEL bypasses it);
  * FX_SEL_TOGGLE, a device of several modules, all of effect types */
 #define FX_SEL_MODULE 0x100u
@@ -3001,6 +3348,8 @@ static uint32_t fx_sel_effect(void)
     uint32_t e, bin, k, j, n, d = pg_cur_dev, rack = 0;
     if (page != 0u || d >= pg_ndev)
         return UINT32_MAX;
+    if (ctl_modern && dev_processor_on(d) >= 0)
+        return FX_SEL_MODULE | (uint32_t)pg_dev[d].module;
     bin = pg_dev[d].bin;
     for (e = 0; e < eng_fx_count(); e++) {         /* (formats 55..65: every stage is the Output drawer's) */
         if (eng_fx_device(e) != bin)
@@ -3047,7 +3396,7 @@ static void fx_head_follow(void)
 {
     if (page == 0u && !sb_on && pg_plain && hd_ok && hd_drawn.mode == HM_DEV && head_free()
         && (uint32_t)fx_page_off() != hd_drawn.off)
-        ui_dirty = ui_dirty ? ui_dirty : 1;
+        ui_rows();
 }
 /* the effect FX goes to (pages_ensure first): the first of the drawer of the instrument on show (an effect's page counts
  * as its drawer's instrument's), else of the first armed instrument with one, else of the Output drawer, the first that
@@ -4055,7 +4404,7 @@ static void dp_name_set(uint32_t d, const char *name)
  * Live. The begin names the device's modules to the engine (its dip) and the PARAMs after it glide or dip
  * (eng_preset_param); the end gives the device the preset's name, as a PRESET turn does (dp_name_set). A device the
  * running patch does not have: a load with no module named (what reaches the Output dips), no name */
-static void m1_preset_live(uint32_t dev, int begin, const char *name)
+static __attribute__((noinline)) void m1_preset_live(uint32_t dev, int begin, const char *name)
 {
     uint32_t d, i;
     pages_ensure();
@@ -4105,17 +4454,21 @@ static uint32_t dp_pattern_tracks(uint32_t d, uint8_t *mods)
     for (k = 0; k < pg_dev[d].nmem; k++) {
         uint32_t member = pg_mem(d, k);
         int type = eng_type(member);
-        if (type != T_DRUMMAP && type != T_STEPS && type != T_ARP && type != T_HARM)
-            sources = mset_or(sources, eng_arms(member));
+        if (type != T_DRUMMAP && type != T_STEPS && type != T_ARP && type != T_HARM) {
+            eng_mset_t a = eng_arms(member);
+            mset_or(&sources, &a);
+        }
         for (i = 0; i < (uint32_t)eng_ncables(); i++) {
             int source;
+            eng_mset_t a;
             eng_cable(i, &f, &fp, &t, &tp);
             if (t != member || type < 0 || tp >= 32u || !(PRESET_GATE_IN[type] & (1u << tp))) continue;
             source = eng_type(f);
             if ((source != T_STEPS && source != T_ARP && source != T_HARM && source != T_DRUMMAP)
                 || fp >= 32u || !(PRESET_GATE_OUT[source] & (1u << fp))) continue;
-            if (source == T_DRUMMAP) { has_map = 1; maps = mset_or(maps, eng_arms(f)); }
-            else sources = mset_or(sources, eng_arms(f));
+            a = eng_arms(f);
+            if (source == T_DRUMMAP) { has_map = 1; mset_or(&maps, &a); }
+            else mset_or(&sources, &a);
         }
     }
     /* The drum map owns the drum default when a Steps track reaches it; companion melodic tracks keep their patterns. Maps
@@ -4320,6 +4673,7 @@ static int dp_song_unedited(uint32_t d, uint32_t s)
     return 1;
 }
 
+static const char *const SEQ_PL_LOADED[] = { "PATCH FULL", MSG_NOT_LOADED, "", "LOCKS LEFT OUT: OTHER LAYOUT" };   /* pl_load_entry / pl_preset_load + 2 */
 /* device d takes n's pattern and song (the pointers of the preset it loads), judged against the preset it is set to now:
  * its PATTERN entry into the selected pattern of its driving tracks, its song's patterns into theirs, each only where
  * that pattern is unedited (dp_pattern_unedited); its song only where that song is empty or the current preset's. The
@@ -4329,27 +4683,22 @@ static void dp_ptrs_apply(uint32_t d, const dp_ptrs_t *n)
     uint8_t mods[ENG_MAX_TRACKS];
     uint32_t nm, nt, k, p, id, kept = 0, song_ok = 0, s = n->song_index;
     uint64_t done = 0;
-    int sel = eng_pattern();
+    int sel = eng_pattern(), err = 0;
     if ((!n->pat_id && !n->has_song) || !dp_tracks_of(d, mods, &nm))
         return;
     if (n->has_song)
         song_ok = dp_song_unedited(d, s);
-    if (n->pat_id && sel >= 0) {
-        done |= (uint64_t)1u << sel;
-        if (dp_pattern_unedited(d, (uint32_t)sel) && (nt = dp_tracks_of(d, mods, &nm)) != 0u)
-            (void)pl_preset_load((uint32_t)sel, n->pat_id, mods, nt, pg_dev[d].structure, dp_mem, nm);
-        else
-            kept++;
-    }
-    for (k = 0; k < n->song_n; k++) {
-        p = n->song[k] & 0xFFu;
-        id = n->song[k] >> 16;
+    for (k = 0; k <= n->song_n; k++) {                  /* PATTERN first: its entry wins over a song's for the same pattern */
+        p = k ? n->song[k - 1u] & 0xFFu : (uint32_t)sel;
+        id = k ? n->song[k - 1u] >> 16 : n->pat_id;
         if (!id || p >= ENG_PATTERNS || (done >> p & 1u))
             continue;
         done |= (uint64_t)1u << p;
-        if (dp_pattern_unedited(d, p) && (nt = dp_tracks_of(d, mods, &nm)) != 0u)
-            (void)pl_preset_load(p, id, mods, nt, pg_dev[d].structure, dp_mem, nm);
-        else
+        if (dp_pattern_unedited(d, p) && (nt = dp_tracks_of(d, mods, &nm)) != 0u) {
+            int rc = pl_preset_load(p, id, mods, nt, pg_dev[d].structure, dp_mem, nm);
+            if (rc && !err)
+                err = rc;
+        } else
             kept++;
     }
     if (song_ok) {
@@ -4363,9 +4712,9 @@ static void dp_ptrs_apply(uint32_t d, const dp_ptrs_t *n)
     } else if (n->has_song)
         kept++;
     pages_ensure();                                     /* (notes precede page metadata: every row pointer can move) */
-    if (kept)
-        ui_msg(MSG_PATTERN_KEPT, 1500);
-    dp_kept = kept != 0u;
+    dp_kept = err || kept;
+    if (dp_kept)
+        ui_msg(err ? SEQ_PL_LOADED[err + 2] : MSG_PATTERN_KEPT, 1500);
 }
 
 /* the pointers of the user preset device d is set to now into its patterns and song, by the same rule (a factory slot
@@ -4476,6 +4825,8 @@ static int dp_poly_set(uint32_t mod, uint32_t field, int32_t v)
 {
     if (dp_quiet && (field == ENG_POLY_PARTS || field == ENG_POLY_UNISON || dp_ph == DP_PH_BIN))
         return 0;
+    if (ctl_modern && (field == ENG_POLY_PARTS || field == ENG_POLY_UNISON) && v == poly_value(mod, field))
+        return 0;                               /* a preset with the same voices needs no engine reload */
     return poly_row_set(mod, field, v);
 }
 
@@ -4593,8 +4944,10 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
         m1_param_now(mod, 0xFFu, on ? 0 : 65536);
     } else
         ds_fx_switch(dp_eng(&s, pg_cur_dev), e, on);
+    if (ctl_modern)                                     /* (MODERN: the page's header, OFF dim, D-1976) */
+        return;
     caps(m, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
-    put(m + str_len(m), on ? MSG_ON : MSG_OFF)[0] = 0;
+    append(m, on ? MSG_ON : MSG_OFF);
     ui_msg(m, 1200);
 }
 
@@ -5049,6 +5402,8 @@ static __attribute__((unused, noinline)) uint32_t pal_scene_load(const uint8_t *
     }
     pr_at = pr_vals;
     dp_quiet = 0;
+    if (w)
+        ui_rows();                                     /* redraw the values and preset name even when stopped */
     return w;
 }
 /* a scene updated (palette.c pal_save): entry e (n bytes, its marker at mk) into out (PAL_ENTRY_MAX bytes), each device
@@ -5192,12 +5547,11 @@ static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int
 {
     int p = eng_pattern();
     uint32_t len, id = 0, k;
-    char pn[PT_NAME + 1u], num[4];
+    char pn[PT_NAME + 1u];
     if (p >= 0 && !dp_pattern_unedited(d, (uint32_t)p) && (len = dp_pattern_payload(d, (uint32_t)p, m1_up, sizeof m1_up)) != 0u) {
         for (k = 0; k < PT_NAME - 4u && nm[k]; k++)    /* (named after the preset: VELOUR BASS P03, as patlink.c pl_name) */
             pn[k] = nm[k] >= 'a' && nm[k] <= 'z' ? (char)(nm[k] - 32) : nm[k];
-        fmt_int(num, p + 1);
-        put(put(put(pn + k, " P"), p < 9 ? "0" : ""), num)[0] = 0;
+        put_int(put_ab(pn + k, " P", p < 9 ? "0" : ""), p + 1);
         if (!pt_put(&id, pn, m1_up, len, 0)) {
             w[0] = (int32_t)(PS_SEC_PATTERN | 3u << 16);
             w[1] = (int32_t)id;
@@ -5227,7 +5581,7 @@ static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int
  * PS_V1_MAXV values. Tells the editor (PRESET_STORED). DS_OK and *what (DS_PATTERN, DS_PATFULL), else a DS_ code */
 static int dp_save(uint32_t d, char *nm, uint32_t *what)
 {
-    char base[17], num[8];
+    char base[17];
     int32_t op[3], pw[4];
     const int32_t *sec;
     uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np, older[2];
@@ -5263,8 +5617,7 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
             base[k - 1u] = 0;
         for (k = 2; k < 100u; k++) {
             uint32_t i;
-            fmt_int(num, (int32_t)k);
-            put(put(put(nm, base), " "), num)[0] = 0;
+            put_int(put_ab(nm, base, " "), (int32_t)k);
             taken = 0;
             for (i = 0; i < m && !taken; i++) {
                 char other[17];
@@ -5350,6 +5703,8 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
 /* ENV held + SAVE: the device in focus's values as a preset (dp_save); the message says what happened */
 static void dp_store(uint32_t d)
 {
+    if (pal_refuse())                            /* (a palette switch waits: the preset's name would go into the patch) */
+        return;
     char nm[17], m[40];
     uint32_t what;
     int rc = dp_save(d, nm, &what);
@@ -5358,7 +5713,7 @@ static void dp_store(uint32_t d)
                : rc == DS_FULL ? "PRESETS FULL" : "PRESET NOT STORED", rc == DS_ASSEMBLY ? 1200 : 1500);
         return;
     }
-    put(put(put(m, "STORED "), nm), what & DS_PATTERN ? MSG_SAVED_PATTERN : "")[0] = 0;
+    put_ab0(put(m, "STORED "), nm, what & DS_PATTERN ? MSG_SAVED_PATTERN : "");
     ui_msg(m, 1500);
 }
 
@@ -5386,11 +5741,12 @@ static void dp_deleted(uint32_t structure, const char *name)
 /* why a device has no presets to show, in the bar (26 characters): a plain module never has any (and HOME held + PRESET
  * steps the patches, which a newcomer turning PRESET there is after: #450); an assembly in a patch
  * stored before format 34 has no structure to match them by (the bank's slots keep the format they were saved in: the
- * editor's Send or Live, then SAVE, rewrites it); else none stored yet */
+ * editor's Send or Live, then SAVE, rewrites it); else none stored yet. Each says where to go (MODERN's words: its
+ * gestures, D-1978) */
 static void dp_none_msg(uint32_t d)
 {
-    ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? MSG_NONE_PATCHES
-           : !pg_dev[d].structure ? MSG_OLD_PATCH : MSG_NONE_YET, 1500);
+    ui_msg(d >= pg_ndev || pg_dev[d].module >= 0 ? ctl_modern ? MSG_NONE_PATCHES_M : MSG_NONE_PATCHES
+           : !pg_dev[d].structure ? MSG_OLD_PATCH : ctl_modern ? MSG_NONE_YET_M : MSG_NONE_YET, 1500);
 }
 
 /* PRESET on a device page (#395), PRESET or ALGO on the environment (#198): the focused device's next / previous preset,
@@ -5420,7 +5776,7 @@ static int dev_preset_step(int32_t st)
         return 1;
     }
     caps(t, pg_pname[pg_cur_dev], str_len(pg_pname[pg_cur_dev]), 16);
-    put(put(m, MSG_PRESET), t)[0] = 0;
+    put_ab0(m, MSG_PRESET, t);
     ui_msg(m, 1000);
     return 1;
 }
