@@ -1184,6 +1184,10 @@ export class Editor {
     }
     this.report(reconcileAll(this.patch, DEFS).map((l) => `assembly "${l}" is empty and was removed`));
     syncTied(this.patch, DEFS);   // (what a card row sets follows its first: a cable, a route or a range made on it, #357)
+    for (const [key, s] of this.sweeps) {
+      if (!this.patch.modules.some((m) => m.id === s.id && m.type === 'steps') ||
+          !this.patch.modules.some((m) => m.id === s.module)) this.endSweep(key);
+    }
     if (!this.commit(before)) return false;
     after?.();
     this.rebuild();

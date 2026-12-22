@@ -6,7 +6,7 @@ import { Editor, type EditorEvents } from './editor';
 import { LIVE_LOCK_MS } from './live-locks';
 import { motionValue } from './motion';
 import { fixLocks, type StepLock } from './track';
-import { motionRow } from './patch';
+import { motionRow, removeModule } from './patch';
 import { findRow } from './pages';
 import { FM1_PRESETS } from './presets';
 import { encodePayload } from './pattern-store';
@@ -288,4 +288,51 @@ it('keeps an overdub running when another pattern is loaded or dropped', () => {
   at(5);
   editor.setRec(false);
   expect(track().locks).not.toContainEqual({ ...old, at: 4 });
+});
+
+for (const anotherLane of [false, true]) {
+  it(`deleting a recording target preserves ${anotherLane ? 'the other active lane' : 'an empty lock list'}`, () => {
+    const { editor, id, track, row, at, turn, far } = recording();
+    const other = editor.lockRows(id).find((r) => r.module !== row.module && r.param === 'pos')!;
+    expect(other).toBeDefined();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    const choice = { at: 0, module: other.module, param: other.param, value: other.value, motion: 0 };
+    track().locks = fixLocks([old, { ...old, at: 4 }, ...(anotherLane ? [choice, { ...choice, at: 4 }] : [])]);
+    at(1);
+    turn(far);
+    if (anotherLane) {
+      const loc = findRow(editor.devices, other.module, other.param)!;
+      editor.focusFrom({ device: editor.devices[loc.device].key, page: loc.page });
+      editor.nudgeKnob(loc.row, other.value === other.pd.min ? 1 : -1);
+    }
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    editor.selectOnly([row.module]);
+    expect(editor.removeSelected()).toBe(true);
+    expect(editor.armedTrack).toBe(id);
+    expect(editor.patch.modules.some((m) => m.id === row.module)).toBe(false);
+    at(5);
+    editor.setRec(false);
+    expect(track().locks?.some((l) => l.module === row.module) ?? false).toBe(false);
+    if (anotherLane) {
+      expect(track().locks?.length).toBeGreaterThan(0);
+      expect(track().locks).not.toContainEqual({ ...choice, at: 4 });
+      expect(motionValue(track().locks!, 16, 5)).not.toBe(other.value);
+    } else expect(track().locks).toBeUndefined();
+  });
+}
+
+it('keeps a sweep through unrelated structural edits and cancels it when its track goes', () => {
+  const { editor, id, track, row, at, turn, far, monitor } = recording();
+  const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+  track().locks = [old, { ...old, at: 4 }];
+  at(1);
+  turn(far);
+  vi.advanceTimersByTime(LIVE_LOCK_MS);
+  expect(editor.transact(() => { editor.patch.name = 'Renamed during recording'; })).toBe(false);
+  expect(editor.transact(() => { track().x += 10; })).toBe(true);
+  at(5);
+  expect(track().locks).not.toContainEqual({ ...old, at: 4 });
+  expect(editor.transact(() => removeModule(editor.patch, id))).toBe(true);
+  expect(monitor.at(-1)).toBeNull();
+  expect(() => at(6)).not.toThrow();
 });
