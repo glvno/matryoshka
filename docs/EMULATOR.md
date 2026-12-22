@@ -57,6 +57,43 @@ its siblings `R = R << #i` / `>>` / `>>>` (`c0 e1`: destination bits 28..31, sou
 fm1-core already ran it as a rotate right from those bits (`cargo test` in `tools/emu`: `rotate_right_immediate`). The
 firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tracing such faults to a function.
 
+## Local development builds
+
+Run these commands from the repository root with the web dependencies installed. On macOS, install Docker and
+Python 3. Use `tools/get_toolchain.sh` for the JieLi compiler in `~/.jieli/toolchain`, or set `JIELI_TOOLCHAIN`
+to its directory. Put the AC79 software development kit (SDK) in
+`~/.jieli/ac79-sdk` or set `AC79_SDK` to its checkout. To prepare the same SDK and Linux tools as the build uses:
+
+```sh
+git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/.jieli/ac79-sdk
+docker build --platform linux/amd64 -t m1build - <<'EOF'
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-numpy python3-pil llvm make
+EOF
+```
+
+Each `tools/build.py` invocation runs the whole build in one container on macOS. It uses `m1build:latest`,
+or the image named by `JIELI_DOCKER_IMAGE`.
+
+`bash tools/local_build.sh` prepares the generated files and builds MODERN and LEGACY. It prints a new output
+directory under `build/`. Each layout has a package, a space report and a second build for the editor link in the
+emulator. Never install the link build. To boot both images, add `--boot`. To also run a named editor scenario
+on both, use `bash tools/local_build.sh --only seqKnobs`. The emulator needs Rust and Cargo. The editor scenarios
+also need Chrome and the WebAssembly tools (`brew install llvm lld`). Neither command touches an FM-1.
+
+For a change in progress, run both commands below: `firmware` runs the affected host tests and `web` runs the
+affected web tests. They include staged and unstaged changes and untracked files that Git does not ignore.
+They compare with the branch point on `origin/main` unless you pass `--base REF`. Check the printed
+plan files for manual steps. For changes to controls, see [the chart checks](../web/src/controls-chart/SLICE_GUIDE.md#running-the-checks-in-web).
+
+```sh
+python3 tools/ci_checks.py local --area firmware
+python3 tools/ci_checks.py local --area web
+```
+
+Local results guide development. They do not replace required checks before merge or qualify a release. Run the
+release checks below on the exact packages built by `release.yml` ([D-100](ledger/releases.md#D-100)).
+
 ## Choosing checks
 
 The firmware CI runs the full emulator suite only on an outside contributor's firmware pull request, a pull request

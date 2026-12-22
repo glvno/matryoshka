@@ -32,6 +32,7 @@ class ReleaseBuild(unittest.TestCase):
                                               SDK_SHA256={}))
         # The host compiler needs PATH to locate its subprocesses; isolate build options only.
         self.stack.enter_context(patch.dict(os.environ, {"PATH": os.environ.get("PATH", os.defpath)}, clear=True))
+        self.stack.enter_context(patch.object(build, "use_docker", return_value=False))
         self.stack.enter_context(patch.object(build, "build_loader", return_value=b"loader"))
         self.stack.enter_context(patch.object(build, "build_app", side_effect=self.compile_app))
         self.stack.enter_context(patch.object(build, "check", return_value=([], [])))

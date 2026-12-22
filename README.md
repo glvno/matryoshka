@@ -206,7 +206,7 @@ If Matryoshka is useful to you: [GitHub Sponsors](https://github.com/sponsors/gl
 
 - Run it yourself: `cd web && npm install && npm run dev`
 - Edit tutorial writing locally: choose **Edit lesson writing** in the dev app sidebar, or open <http://localhost:5173/lesson-editor>. Save writes the lesson source; it does not publish. See [the lesson editor guide](docs/TUTORIAL.md#writing-lessons-locally).
-- Build the firmware: CI builds it on every push (`.github/workflows/firmware.yml`, artifact `matryoshka-firmware`). Locally it needs the JieLi toolchain (`tools/get_toolchain.sh`), then `python3 tools/build.py`: it builds both firmware images, the new layout's `build/matryoshka.fwsc` and LEGACY's `build/matryoshka-legacy.fwsc` (`--layout modern` or `--layout legacy` builds one). `cd web && npm run firmware -- --ci` puts the newest CI build of `main`, both images, into the app's Flash tab (`npm run firmware -- path/to/x.fwsc` a package of your own)
+- [Build and check both firmware layouts locally](docs/EMULATOR.md#local-development-builds) with `bash tools/local_build.sh`. For just one image, use `python3 tools/build.py --layout modern` or `--layout legacy`. From `web/`, `npm run firmware -- --ci` puts the newest CI build of `main` into the app's Flash tab.
 
 ## License
 

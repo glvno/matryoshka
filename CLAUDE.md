@@ -14,7 +14,7 @@ Nord Modular–style patchable synth for the **M-VAVE FM-1**: a browser editor (
 - The device is a **patch player** (#57): top-level modules / assemblies are devices paged by SELECT / ALGO, K1..K4 edit the focused page (docs/ARCHITECTURE.md "Device pages").
 - Factory patches are our own (`web/scripts/gen-presets.ts` from the factory assemblies), not upstream's.
 - Wording: in user-visible text a stored sound is a "patch" (the PRESET knob steps patches); a "preset" is one assembly device's stored card values (#192); in the web app "voices" = polyphony. Terms: `docs/ledger/vocabulary.md`.
-- The user works on macOS only. The JieLi firmware build runs in CI (`.github/workflows/firmware.yml`).
+- The user works on macOS only. [Build and check locally](docs/EMULATOR.md#local-development-builds) while iterating. Required CI checks still apply before merge. Only CI builds final release packages ([D-100](docs/ledger/releases.md#D-100)).
 
 ## Not verified — do not claim otherwise
 

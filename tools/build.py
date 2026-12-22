@@ -15,14 +15,14 @@ loader) and matryoshka-font.bin (the font area's image both need). A release bui
 and the licence files.
 Identity: FM-1_7MMmmpp (7, then major, minor and patch as two digits each: 1.8.0 = FM-1_7010800); dev and CI builds
 FM-1_7000000 (#216).
-See BUILDING.md for the toolchain and the SDK.
+See docs/EMULATOR.md, "Local development builds", for the toolchain and the SDK.
 
 Every build is for the AC791N's single-precision FPU (FPU_FLAGS, the toolchain's r3 libraries; #979, D-1111). M1_BENCH=1
 (a measurement build, never released, #950) compiles in the CPU benchmark (firmware/src/bench.c, DIAG pages 178..,
 tools/m1_link.py fpubench) and links the toolchain's libm. It defaults to 0.
 
 The JieLi toolchain is Linux x86-64 only. JIELI_TOOLCHAIN points at it; on
-macOS (or with JIELI_DOCKER=1) each tool runs in a linux/amd64 container.
+macOS (or with JIELI_DOCKER=1) the build runs in one linux/amd64 container.
 """
 import argparse
 import hashlib
@@ -52,7 +52,7 @@ APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL j
 APP_SLOT = fm1pkg_make.APP_SLOT
 LOADER_LOAD = 0x01C0A800
 LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
-DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
+DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "m1build:latest")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
 APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                 "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
@@ -135,7 +135,7 @@ def check_identity(product):
 
 
 def toolchain():
-    tc = os.environ.get("JIELI_TOOLCHAIN")
+    tc = os.environ.get("JIELI_TOOLCHAIN", Path.home() / ".jieli/toolchain")
     if not tc or not (Path(tc) / "pi32v2" / "bin" / "clang").exists():
         raise SystemExit("JIELI_TOOLCHAIN must point at the JieLi Linux toolchain "
                          "(the directory with pi32v2/ and common/; see tools/get_toolchain.sh)")
@@ -147,16 +147,32 @@ def use_docker():
     return os.environ.get("JIELI_DOCKER", "0" if native else "1") == "1"
 
 
+def docker_build(args):
+    """Keep clang, objcopy and ld in the same filesystem. In particular ld needs the container's r3 libraries."""
+    sdk = Path(args.sdk or os.environ.get("AC79_SDK", Path.home() / ".jieli/ac79-sdk")).resolve()
+    if not (sdk / "cpu/wl82/tools").is_dir():
+        raise SystemExit(f"build: no AC79 SDK at {sdk}; set AC79_SDK or pass --sdk")
+    cmd = ["docker", "run", "--rm", "--platform", "linux/amd64", "--network", "none",
+           "-v", f"{SRC}:/work:ro", "-v", f"{OUT}:/work/{OUT.relative_to(SRC)}",
+           "-v", f"{toolchain()}:/opt/jieli:ro", "-v", f"{sdk}:/sdk:ro", "-w", "/work",
+           "-e", "JIELI_TOOLCHAIN=/opt/jieli", "-e", "AC79_SDK=/sdk", "-e", "JIELI_DOCKER=0"]
+    for name in (*APP_SWITCHES, "ENG_RAMCODE", "FELUCCA_SPEED", "FELUCCA_USB_LAYOUT"):
+        if name in os.environ:
+            cmd.extend(["-e", name])
+    cmd.extend([DOCKER_IMAGE, "python3", "tools/build.py", "--layout", args.layout])
+    if args.out_dir:
+        cmd.extend(["--out-dir", str(OUT.relative_to(SRC))])
+    if args.release:
+        cmd.extend(["--release", args.release])
+    return subprocess.run(cmd, cwd=SRC).returncode
+
+
 def tc(tool, *args):
     """run a toolchain binary (pi32v2/bin/..., common/bin/...) with cwd SRC; paths relative to SRC"""
     rel = [str(Path(a).resolve().relative_to(SRC)) if isinstance(a, Path) else a for a in args]
     if tool == "cc":                # the toolchain's cc wrapper needs python3; call clang directly
         tool, rel = "pi32v2/bin/clang", ["-target", "pi32v2", *rel]
-    if use_docker():
-        cmd = ["docker", "run", "--rm", "--platform", "linux/amd64", "-v", f"{SRC}:/work",
-               "-v", f"{toolchain()}:/opt/jieli:ro", "-w", "/work", DOCKER_IMAGE, f"/opt/jieli/{tool}", *rel]
-    else:
-        cmd = [str(toolchain() / tool), *rel]
+    cmd = [str(toolchain() / tool), *rel]
     r = subprocess.run(cmd, cwd=SRC, capture_output=True, text=True)
     if r.returncode:
         sys.stderr.write(r.stdout + r.stderr)
@@ -841,11 +857,13 @@ def main():
         if a.layout != "both":
             ap.error("a release carries both images, LEGACY and MODERN (D-1962): leave out --layout and FM1_LAYOUT")
         PRODUCT, VERSION, FW_VERSION = release_identity(a.release)
+    OUT.mkdir(parents=True, exist_ok=True)
+    if use_docker():
+        return docker_build(a)
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
-    OUT.mkdir(parents=True, exist_ok=True)
     # the font area's image both images need (#602, firmware/src/font_area.c): next to the packages as
     # matryoshka[-X.Y.Z]-font.bin, its id in each sidecar, so the installers write the font that goes with the firmware
     font = FONT_BIN.read_bytes()

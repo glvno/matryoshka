@@ -63,11 +63,14 @@ def changed_paths(base, head='HEAD', merge_base=False, root=ROOT):
     """Keep both sides of renames and deleted paths for domain selection."""
     base = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}', root=root)
     if merge_base:
-        base = git('merge-base', base, head, root=root)
+        base = git('merge-base', base, head or 'HEAD', root=root)
     raw = subprocess.check_output(
-        ['git', 'diff', '--name-status', '-z', '--find-renames', base, head, '--'], cwd=root
+        ['git', 'diff', '--name-status', '-z', '--find-renames', base, *([head] if head else []), '--'], cwd=root
     ).decode().split('\0')
     paths = set()
+    if head is None:  # The local plan includes files not yet added to git.
+        new = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=root)
+        paths.update(new.decode().split('\0')[:-1])
     i = 0
     while i < len(raw) and raw[i]:
         status = raw[i]
@@ -88,23 +91,27 @@ def applicable_host(checks, config, root):
             or (root / config['optional_host'][name]).is_file()}
 
 
-def select(paths, config, area, root=ROOT):
+def select(paths, config, area, root=ROOT, local=False):
     host, web, explanations = set(), set(), {}
     firmware = any(matches(p, config['firmware_paths']) for p in paths)
     for path in paths:
+        rules = [r for r in config['rules'] if matches(path, r['paths'])]
         relevant = (matches(path, config['firmware_paths']) if area == 'firmware'
                     else path.startswith(('web/', 'firmware/', 'release/coverage/'))
                     or path.startswith(('tools/ci_checks', 'tools/coverage_record'))
                     or path.startswith('.github/workflows/'))
+        if local:
+            relevant = bool(rules) or matches(path, config['firmware_paths']) or path.startswith('web/')
         if not relevant:
             explanations[path] = ['outside this CI area']
             continue
-        rules = [r for r in config['rules'] if matches(path, r['paths'])]
         reasons = [r['name'] for r in rules]
         for rule in rules:
             if rule.get('manual'):
                 reasons.append('MANUAL REVIEW (not an automated pass): ' + rule['manual'])
             host.update(rule['host'])
+            if local:
+                host.update(rule.get('local_host', []))
             web.update(rule['web'])
         # Companion tests are an explicit local domain, including changed test files.
         if path.startswith('web/'):
@@ -119,7 +126,7 @@ def select(paths, config, area, root=ROOT):
             reasons.append('non-runtime documentation or asset; build checks still apply')
         if not reasons:
             # No rule names this path: run more rather than fail planning.
-            if area == 'firmware':
+            if area == 'firmware' and matches(path, config['firmware_paths']):
                 host.update(config['full_host'])
                 reasons.append('no rule: the full host suite')
             else:
@@ -244,7 +251,8 @@ def execute(plan_path, area, group=None, part=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'run'])
+    parser.add_argument('action', choices=['plan', 'run', 'local'])
+    parser.add_argument('--base', help='local only: compare the working tree with the branch point (default origin/main)')
     parser.add_argument('--area', choices=['firmware', 'web'], required=True)
     parser.add_argument('--file', type=Path, default=ROOT / 'build/ci-plan.json')
     parser.add_argument('--allow-package', action='store_true')
@@ -254,6 +262,20 @@ def main():
                         help="plan the full emulator suite whatever changed (the emu-full label, D-1195)")
     args = parser.parse_args()
     try:
+        if args.base and args.action != 'local':
+            parser.error('--base is only for local checks')
+        if args.action == 'local':
+            if args.group or args.part or args.emu_full or args.allow_package:
+                parser.error('local runs only the affected host or web tests')
+            paths = changed_paths(args.base or 'origin/main', head=None, merge_base=True)
+            chosen = select(paths, json.loads(CONFIG.read_text()), args.area, local=True)
+            chosen.update(mode='targeted', commit=git('rev-parse', 'HEAD'), changed=paths, area=args.area, emu=False)
+            path = ROOT / 'build' / f'local-{args.area}-plan.json'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(chosen, indent=2) + '\n')
+            print(f'Local checks: {path} (review manual checks separately)', flush=True)
+            execute(path, args.area)
+            return
         if args.action == 'run':
             m = re.fullmatch(r'(\d+)/(\d+)', args.part or '')
             if args.part and not m:
