@@ -4,7 +4,8 @@
 # patch (firmware/test/exact_factory.c) with the engine of git revision BASE and with the working tree's, and compares the
 # two outputs sample for sample (for optimizations that must not change a single bit).
 #   EXACT_CFLAGS=-DENG_AOT=1 also checks the compiled assemblies against BASE.
-#   Its output (build/exact, about 1.3 GB) is deleted when every check passes; KEEP_EXACT=1 keeps it.
+#   Each check's renders are deleted once they match, the rest (build/exact) when every check passes; KEEP_EXACT=1 keeps them
+#   all (about 1.3 GB).
 #   tools/engine_exact.sh [BASE]        (default HEAD)
 set -e
 cd "$(dirname "$0")/.."
@@ -28,9 +29,11 @@ for p in build/golden/*.m1p; do
   else echo "new  $b (BASE does not load it: nothing to compare)"; continue; fi
   HOST_TEST_DUMP="$T/out/$b.new" "$T/new_test" "$p" "$k.ev" "$k.f32" > /dev/null || true
   n=$((n + 1))
-  if ! cmp -s "$T/out/$b.base" "$T/out/$b.new"; then echo "DIFFERS $b"; fail=1; fi
+  same=1
+  if ! cmp -s "$T/out/$b.base" "$T/out/$b.new"; then echo "DIFFERS $b"; fail=1 same=0; fi
   HOST_TEST_DUMP="$T/out/$b.poison" "$T/poison_test" "$p" "$k.ev" "$k.f32" > /dev/null || true
-  if ! cmp -s "$T/out/$b.base" "$T/out/$b.poison"; then echo "DIFFERS $b (buffers poisoned outside their life)"; fail=1; fi
+  if ! cmp -s "$T/out/$b.base" "$T/out/$b.poison"; then echo "DIFFERS $b (buffers poisoned outside their life)"; fail=1 same=0; fi
+  if [ $same = 1 ] && [ "${KEEP_EXACT:-0}" != 1 ]; then rm -f "$T/out/$b.base" "$T/out/$b.new" "$T/out/$b.poison"; fi
 done
 # Changing modes exercises retained oscillator state; partial blocks and idle/wake exercise shared-input means.
 gcc -O1 -w -I"$T/base/src" -o "$T/base_transition" firmware/test/exact_transition.c -lm -lpthread
@@ -52,6 +55,7 @@ for kind in reverb filter filter_outputs chorus control pd steps; do
     "$T/new_$kind" > "$T/out/$kind.new"
     if ! cmp -s "$T/out/$kind.base" "$T/out/$kind.new"; then
         echo "DIFFERS $kind transitions/state"; fail=1
+    elif [ "${KEEP_EXACT:-0}" != 1 ]; then rm -f "$T/out/$kind.base" "$T/out/$kind.new"
     fi
 done
 # Every factory patch, the working tree's set for both engines (#781: the kits hold none of them).

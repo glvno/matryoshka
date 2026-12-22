@@ -77,14 +77,13 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # back to the flash when format 73's wavetables (#1473) grew eng_section_at past NOINIT's last 0 B.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
-    "bt_c1_job", "m_const", "eng_tempo_moved", "m_xfade", "test_input_recent", "eng_limiter_muted", "input_unused",
-    "steps_countdown", "fill", "eng_click_mix", "signal_mean", "sch_item", "eng_once_state", "steps_swing_of",
-    "m_fm1", "steps_e8", "ear_guard", "m_noise", "sparse_scale", "env_rate_q8", "learn_keys", "steps_len", "nf_check",
-    "pages_at", "ctl_keeps", "eng_bar_ticks", "dev_like", "seq_rec_lit", "fm1_alnk0_irq", "sig_held", "m_mixer",
-    "eng_transport_running", "ana_init", "m_math", "unit_of", "ctl_rate", "value_of", "m_delay", "eng_lane_run",
-    "uac_tap", "ctl_ramp30", "out_block", "head_free", "ctl_ramp16", "uac_render_start", "exp2_scale", "m_sh",
-    "pg_mem", "eng_steps_module", "sch_lane", "blep_edge", "fm1_adc_read", "osc_quiet", "m_bypass", "steps_sounding",
-    "exp2_q16", "panel_key_queue",
+    "eng_once_state", "steps_sounding", "mset_none", "steps_len", "bt_c1_job", "m_const", "head_free",
+    "steps_countdown", "m_vca", "eng_tempo_moved", "steps_swing_of", "ear_guard", "ctl_keeps", "steps_ht", "pg_mem",
+    "lk_linked", "test_input_recent", "m_fm1", "eng_click_mix", "dev_like", "m_mixer", "eng_steps_count", "sig_held",
+    "sum_plain", "process", "fm1_alnk0_irq", "sparse_scale", "sin_turn", "input_unused", "fill",
+    "eng_transport_running", "uac_tap", "signal_mean", "sparse_sum", "value_of", "pal_fade_due", "blep_edge",
+    "m_noise", "render_item", "eng_lane_run", "sig_low", "m_sh", "m_scale", "osc_quiet", "sch_lane",
+    "eng_steps_module", "uac_render_start", "steps_e8", "pages_at",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 

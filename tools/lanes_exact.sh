@@ -5,7 +5,8 @@
 # BASE and by the working tree's under every mode of the second core's host double (firmware/test/lanes_host.h): none
 # (core 0 alone), 1 (lane 1 deferred to the wait, or rendered by core 0 when it waits for it), 2 (a thread), 2 with random
 # delays, 2 with every 7th job lost (core 0 renders that lane); then mode 2 under ThreadSanitizer.
-#   Its output (build/lanes, up to about 0.9 GB) is deleted when every check passes; KEEP_EXACT=1 keeps it.
+#   A kit's renders are deleted once they match, the rest (build/lanes) when every check passes; KEEP_EXACT=1 keeps them
+#   all (up to about 0.9 GB).
 #   tools/lanes_exact.sh [BASE]     (default origin/main; BASE must load the working tree's factory patches)
 set -e
 cd "$(dirname "$0")/.."
@@ -26,8 +27,10 @@ for p in build/golden/*.m1p; do
     set -- $mode
     tag="c$1${2:+-x$2}${3:+-l$3}"
     HOST_CORES=$1 HOST_CHAOS=${2:-0} HOST_LOST=${3:--1} HOST_TEST_DUMP="$T/out/$b.$tag" "$T/new_test" "$p" "$k.ev" "$k.f32" > /dev/null || true
-    if ! cmp -s "$T/out/$b.base" "$T/out/$b.$tag"; then echo "DIFFERS $b ($tag)"; fail=1; fi
+    if ! cmp -s "$T/out/$b.base" "$T/out/$b.$tag"; then echo "DIFFERS $b ($tag)"; fail=1
+    elif [ "${KEEP_EXACT:-0}" != 1 ]; then rm -f "$T/out/$b.$tag"; fi
   done
+  [ "${KEEP_EXACT:-0}" = 1 ] || rm -f "$T/out/$b.base"
   n=$((n + 1))
 done
 [ $fail = 0 ] && echo "all $n kits bit-identical to $BASE in every mode (none, deferred, thread, thread with delays, lost jobs)"
